@@ -3,20 +3,20 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 /**
- * Храповик «одна відмова — одне сповіщення» (L9-01).
+ * Ratchet "one failure — one notification" (L9-01).
  *
- * ⛔ Предмет. Глобальна сітка `MutationCache.onError` (`app/queryClient.ts`)
- * кидає тост для кожної зміни без `onError` і без `meta: { handled: true }`.
- * Зміна, що сама показує відмову в рендері (`x.error` / `x.isError` →
- * `ErrorAlert`), без `handled` дає ДВА сповіщення на одну відмову.
+ * ⛔ Subject. The global net `MutationCache.onError` (`app/queryClient.ts`)
+ * throws a toast for every mutation without `onError` and without `meta: { handled: true }`.
+ * A mutation that itself shows the failure in render (`x.error` / `x.isError` →
+ * `ErrorAlert`), without `handled`, gives TWO notifications for one failure.
  *
- * ⚠ Перелік винятків порожній (L9-01/AN-85: `VersionMigrationDialog` і `RegistryImpactPage` отримали
- * `handled`). Перевірка ОДНОБІЧНА свідомо: зайвий рядок у переліку не червоніє. Новий виняток — лише разом
- * із поясненням, чому відмову не можна позначити.
+ * ⚠ The exceptions list is empty (L9-01/AN-85: `VersionMigrationDialog` and `RegistryImpactPage` received
+ * `handled`). The check is ONE-SIDED deliberately: an extra row in the list does not go red. A new exception — only together
+ * with an explanation of why the failure cannot be marked.
  *
- * ⚠ Дві форми оголошення: `const x = useMutation({…})` (змінна в тому ж файлі) і хук
- * `return useMutation({…})` (L9-01): для другої споживачі шукаються по всьому дереву — `const x = useHook(…)`
- * і `x.error`/`x.isError` у файлі споживача.
+ * ⚠ Two declaration forms: `const x = useMutation({…})` (a variable in the same file) and a hook
+ * `return useMutation({…})` (L9-01): for the second, consumers are searched across the whole tree — `const x = useHook(…)`
+ * and `x.error`/`x.isError` in the consumer's file.
  */
 const Ledger: ReadonlySet<string> = new Set<string>([]);
 
@@ -35,12 +35,12 @@ function sources(dir: string): string[] {
   });
 }
 
-/** Код без коментарів: згадка в поясненні — не місце. */
+/** Code without comments: a mention in an explanation is not the place. */
 function codeOf(text: string): string {
   return text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:'"`\\])\/\/.*$/gm, '$1');
 }
 
-/** Текст параметрів `useMutation({…})` від початку збігу до парної `}`. */
+/** The text of the `useMutation({…})` parameters from the start of the match to the paired `}`. */
 function optionsAt(code: string, match: RegExpMatchArray): string {
   let end = (match.index ?? 0) + match[0].length;
   let depth = 1;
@@ -53,7 +53,7 @@ function optionsAt(code: string, match: RegExpMatchArray): string {
   return code.slice(match.index, end);
 }
 
-/** Імена змін без `onError`/`handled`, чию помилку файл показує сам. */
+/** Names of mutations without `onError`/`handled` whose error the file shows itself. */
 function unhandledShown(text: string): string[] {
   const code = codeOf(text);
   const found: string[] = [];
@@ -68,7 +68,7 @@ function unhandledShown(text: string): string[] {
   return found;
 }
 
-/** Хуки `function useX() { return useMutation({…}) }` без `onError`/`handled`. */
+/** Hooks `function useX() { return useMutation({…}) }` without `onError`/`handled`. */
 function silentHooks(text: string): string[] {
   const code = codeOf(text);
   const hooks: string[] = [];
@@ -84,7 +84,7 @@ function silentHooks(text: string): string[] {
   return hooks;
 }
 
-/** Змінні, у які споживач кладе результат хука, якщо файл читає їхню помилку в рендері. */
+/** Variables into which the consumer puts the hook result, if the file reads their error in render. */
 function consumersShowing(text: string, hook: string): string[] {
   const code = codeOf(text);
   const shown: string[] = [];

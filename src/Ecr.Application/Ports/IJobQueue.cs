@@ -173,6 +173,25 @@ public interface IJobQueue
         => Task.FromResult(false);
 
     /// <summary>
+    /// ✎ integ-recalc-whole-doc-onejob (PR5): the step is done and the SAME execution may run the next step without a queue
+    /// transition (one claim, one job cache). Only if nothing is waiting for the job: no cancel request, no queued job on the
+    /// same target (it would absorb the chain), no waiting cell edit of the document and no job parked by this one on a done
+    /// period. Then the row keeps the claim and gets <paramref name="payloadJson"/> (a crash resumes from the next step).
+    /// </summary>
+    /// <param name="claim">The step's lease.</param>
+    /// <param name="payloadJson">Body of the next step.</param>
+    /// <param name="stepPeriod">The period this step computed.</param>
+    /// <param name="yieldToQueuedAfter">
+    /// Review #1366 MED (fairness): also yield when a job of ANOTHER target has been available in the job's lane at least
+    /// this long (it waits for a slot this press holds); zero or less — no such check.
+    /// </param>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns><c>false</c> — yield: continue through <see cref="ContinueAsync"/> as before.</returns>
+    public Task<bool> TryContinueInPlaceAsync(
+        JobClaimToken claim, string payloadJson, int stepPeriod, TimeSpan yieldToQueuedAfter, CancellationToken ct)
+        => Task.FromResult(false);
+
+    /// <summary>
     /// ✎ Огляд M1: покривна СПРАВДІ порахувала період <paramref name="periodKey"/> (і він уже актуальний) — запарковані
     /// нею на нього закриваються <c>Succeeded</c>. Решту запаркованих її кінець поверне в чергу.
     /// </summary>

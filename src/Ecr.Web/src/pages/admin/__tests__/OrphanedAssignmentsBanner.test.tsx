@@ -9,8 +9,8 @@ const shown = vi.hoisted(() => ({ done: vi.fn(), error: vi.fn() }));
 vi.mock('@/shared/ui/notify', () => ({ showDone: shown.done, showApiError: shown.error }));
 
 /**
- * ✎ access-gaps AC-19: «Стан системи» — кількість передач із вимкненим видавцем і масова переприв'язка до власників.
- * Нуль — банера немає; дія — `POST …/reassign`, після неї перелік перечитується.
+ * ✎ access-gaps AC-19: "System status" — the number of assignments with a disabled issuer and bulk re-binding to owners.
+ * Zero — no banner; the action is `POST …/reassign`, after it the list is re-read.
  */
 function serve(count: () => number, calls: string[]): void {
   vi.stubGlobal(

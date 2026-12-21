@@ -9,14 +9,14 @@ import { TemplateCardPage } from '@/pages/admin/TemplateCardPage';
 import { testTheme } from '@/test/render';
 
 /**
- * b14 document-move (D-579, рішення людини 25.11): картка шаблону показує, до коли правляться річні дані
- * («рік проєкту + зміщення» чи «за станом місяця»), і перемикає це дією з «More» тим самим `PUT …/document-policy`,
- * передаючи прапорець B151 поточним (дія вікна не змінює правила «один документ на проєкт»).
+ * b14 document-move (D-579, human decision 25.11): the template card shows until when annual data can be edited
+ * («project year + offset» or «by month state»), and switches it with an action from «More» via the same `PUT …/document-policy`,
+ * passing the B151 flag as current (the window action does not change the «one document per project» rule).
  *
- * ⛔ Мутації (локально, 26.11): прибрати рядок `templates.yearEditWindow` з `KeyValue` → червоний перший тест;
- * у `setTemplateYearEditWindow` не передавати `maxDocumentsPerProject` поточним (завжди `null`) → червоний другий.
+ * ⛔ Mutations (locally, 26.11): remove the `templates.yearEditWindow` row from `KeyValue` → the first test goes red;
+ * in `setTemplateYearEditWindow` do not pass `maxDocumentsPerProject` as current (always `null`) → the second goes red.
  *
- * ⚠ Підписи звіряються з КЛЮЧАМИ каталогу (`⟦templates.…⟧`): каталог у цьому наборі не завантажується.
+ * ⚠ Labels are matched against catalog KEYS (`⟦templates.…⟧`): the catalog is not loaded in this suite.
  */
 const Card = {
   code: 'HSE401',

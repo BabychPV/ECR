@@ -7,8 +7,8 @@ import { ExportButton } from '../ExportButton';
 import { testTheme } from '@/test/render';
 
 /**
- * AN-28 P2-2: експорт спершу зберігає набране (L8-01); у цьому вікні кнопка була
- * активною, і другий клік ставив у чергу другу задачу експорту.
+ * AN-28 P2-2: export first saves what was typed (L8-01); during that window the button was
+ * active, and a second click queued a second export job.
  */
 
 vi.mock('@mantine/notifications', () => ({ notifications: { show: vi.fn() } }));

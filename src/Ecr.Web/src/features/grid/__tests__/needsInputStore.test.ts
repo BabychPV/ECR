@@ -21,8 +21,8 @@ vi.mock('@/shared/ui/notify', async (importOriginal) => ({
 }));
 
 /**
- * ✎ DOCUX L2 (AC L2-3): F8 / Shift+F8 і ‹ › переводять до наступної / попередньої порожньої обов'язкової комірки АРКУША:
- * після останньої в таблиці — перша наступної таблиці; після останньої на аркуші — «більше немає».
+ * ✎ DOCUX L2 (AC L2-3): F8 / Shift+F8 and < > move to the next / previous empty required cell of the SHEET:
+ * after the last one in a table, the first of the next table; after the last on the sheet, "no more".
  */
 function cell(rowKey: string, columnCode: string, rowIndex: number, columnIndex: number, level: 'block' | 'warn' = 'block'): NeedsInputCell {
   return { rowKey, columnCode, level, source: 'template', methodologies: [], rowIndex, columnIndex };
@@ -62,7 +62,7 @@ describe('needsInputStore: обхід порожніх обов’язкових
 
   it('від курсора: наступна в таблиці, далі — перша наступної таблиці, після останньої — false', () => {
     publishTwoTables();
-    // Курсор на a1:C1 таблиці 11 (відрендерена колонка = 0 + колонка підпису).
+    // Cursor on a1:C1 of table 11 (rendered column = 0 + label column).
     publishFocus(11, 202609, { rowIndex: 0, columnIndex: 1 });
 
     expect(stepNeedsInput(1)).toBe(true);

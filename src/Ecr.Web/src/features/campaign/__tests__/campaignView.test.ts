@@ -3,10 +3,10 @@ import type { CampaignDocumentRow, CampaignDocuments } from '@/features/campaign
 import { attentionTone, groupRows, periodDocuments, stageFilter } from '@/features/campaign/campaignView';
 
 /**
- * Розкладка кампанії по секціях (макет ★).
+ * Campaign layout by sections (mockup ★).
  *
- * ⛔ Клієнт НЕ пересортовує: порядок рядків усередині секції й порядок секцій — з серверного порядку
- * (перша поява). Пересортована сторінка видавала б себе за весь перелік.
+ * ⛔ The client does NOT re-sort: the order of rows within a section and the order of sections — from the server order
+ * (first appearance). A re-sorted page would pass itself off as the whole list.
  */
 
 function row(id: number, projectId: number, extra: Partial<CampaignDocumentRow> = {}): CampaignDocumentRow {

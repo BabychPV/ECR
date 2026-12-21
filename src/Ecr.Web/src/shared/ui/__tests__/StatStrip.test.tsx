@@ -14,12 +14,12 @@ import {
 } from '@/shared/ui/StatStrip';
 
 /**
- * `UI-06`, шар 3: смуга показників переліку.
+ * `UI-06`, layer 3: the list's stat strip.
  *
- * Перевіряються рівно ті твердження, які директива №15 §0 записала як
- * правила: `L4` (≤ 4 цифри — і в ТИПІ, і в рантаймі), клац фільтрує й
- * позначається `aria-pressed`, `L3` (колір лише в показника-проблеми),
- * `D15-06` (без даних не малюється).
+ * Exactly those assertions are checked which directive No. 15 §0 recorded as
+ * rules: `L4` (≤ 4 figures — both in the TYPE and at runtime), a click filters and
+ * is marked `aria-pressed`, `L3` (colour only for a problem metric),
+ * `D15-06` (not drawn without data).
  */
 
 function stat(id: string, value: number, extra: Partial<StatItem> = {}): StatItem {
@@ -72,21 +72,21 @@ describe('StatStrip — одна приглушена смуга (KIT.md §1.6)'
   it('число йде через formatNumber — локаллю продукту, а не рядком', () => {
     const container = show(<StatStrip label="Summary" items={[stat('sheets', 12_345)]} />);
 
-    // `12,345`, а не `12345`: інакше жоден роздільник тисяч не перевірений.
+    // `12,345`, not `12345`: otherwise no thousands separator is checked.
     expect(container.querySelector('[data-stat-value]')?.textContent).toBe('12,345');
   });
 });
 
 describe('L4: показників не більше чотирьох', () => {
   /*
-   * ⛔ Перша половина доказу — ТИПОМ. Директива §0 вимагає саме цього:
-   * «тип `StatStripProps.items` — кортеж довжини ≤ 4». Рядок нижче
-   * компілюється ТІЛЬКИ тому, що `@ts-expect-error` гасить справжню помилку
-   * компілятора; варто розширити `StatStripItems` до `readonly StatItem[]` —
-   * і `tsc --noEmit` упаде вже на цьому файлі з «Unused '@ts-expect-error'
-   * directive». Тобто перевірка живе в гейті `client`, а не лише тут.
+   * ⛔ The first half of the proof — BY TYPE. Directive §0 requires exactly this:
+   * «type `StatStripProps.items` — a tuple of length ≤ 4». The line below
+   * compiles ONLY because `@ts-expect-error` suppresses the real compiler
+   * error; if `StatStripItems` were widened to `readonly StatItem[]` —
+   * `tsc --noEmit` would fail on this very file with «Unused '@ts-expect-error'
+   * directive». So the check lives in the `client` gate, not only here.
    */
-  // @ts-expect-error L4: п'ятий показник не підходить до жодного з чотирьох кортежів
+  // @ts-expect-error L4: a fifth metric fits none of the four tuples
   const five: StatStripItems = [
     stat('a', 1),
     stat('b', 2),
@@ -107,9 +107,9 @@ describe('L4: показників не більше чотирьох', () => {
   });
 
   /*
-   * ⛔ Друга половина — РАНТАЙМ, для того, що прийшло повз типи (`as`,
-   * відповідь сервера). Саме виняток, а не `console.warn` прототипу: тихо
-   * відкинутий п'ятий показник доїхав би до користувача.
+   * ⛔ The second half — RUNTIME, for what came in bypassing the types (`as`,
+   * a server response). Specifically an exception, not a prototype `console.warn`: a silently
+   * dropped fifth metric would reach the user.
    */
   it('п’ятий показник у режимі розробки — виняток, а не тихе відкидання', () => {
     expect(() => capItems(five)).toThrowError(/L4/);
@@ -217,15 +217,15 @@ describe('Клац по показнику фільтрує перелік', () 
     const container = show(<StatStrip label="Summary" items={items} />);
     const nodes = container.querySelectorAll('[data-stat]');
 
-    // ⛔ Голого `title` більше немає — `Hint` описує показник через
-    // `aria-describedby`, що вказує на прихований вузол із тим самим текстом.
+    // ⛔ There is no bare `title` any more — `Hint` describes the metric through
+    // `aria-describedby` pointing to a hidden node with the same text.
     expect(nodes[0]?.hasAttribute('title')).toBe(false);
 
     const describedBy = nodes[0]?.getAttribute('aria-describedby') ?? null;
     expect(describedBy).toBeTruthy();
 
-    // ⚠ `useId()` дає значення з двокрапками (`:r3c:`) — не валідний CSS-
-    // селектор без екранування, тож пошук іде через `getElementById`, не
+    // ⚠ `useId()` gives a value with colons (`:r3c:`) — not a valid CSS
+    // selector without escaping, so the lookup goes through `getElementById`, not
     // `querySelector('#...')`.
     const description = describedBy === null ? null : container.ownerDocument.getElementById(describedBy);
     expect(description?.textContent).toBe('Filter the list: validation errors');
@@ -237,10 +237,10 @@ describe('Клац по показнику фільтрує перелік', () 
 
 describe('L3: колір — лише в показника-ПРОБЛЕМИ', () => {
   /*
-   * ⚠ Перевіряється РОЗМІТКА (`data-stat-tone`), а не обчислений CSS-колір:
-   * jsdom не рахує розкладки, `getComputedStyle` над змінною теми віддав би
-   * порожній рядок, і тест був би зеленим за будь-якого кольору. Тон —
-   * рішення компонента, і саме воно тут і стережеться.
+   * ⚠ The MARKUP (`data-stat-tone`) is checked, not the computed CSS colour:
+   * jsdom does not compute layout, `getComputedStyle` over a theme variable would give
+   * an empty string, and the test would be green for any colour. The tone is
+   * the component's decision, and that is what is guarded here.
    */
   it('7 validation errors — тон danger', () => {
     const container = show(
@@ -280,7 +280,7 @@ describe('L3: колір — лише в показника-ПРОБЛЕМИ', (
 
     const style = container.querySelector('[data-stat-value]')?.getAttribute('style') ?? '';
 
-    // `toneFills.danger.text` — дослівно цей токен (`StatusBadge.tsx`).
+    // `toneFills.danger.text` — verbatim this token (`StatusBadge.tsx`).
     expect(style).toContain('var(--ecr-danger)');
   });
 

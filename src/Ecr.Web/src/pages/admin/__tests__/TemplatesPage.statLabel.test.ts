@@ -3,18 +3,18 @@ import { matchesStat, publishedCount, type TemplateListRow } from '@/features/te
 import { readSeedEnCatalog, readSeedSql } from '@/test/seedSql';
 
 /**
- * AN-96: плитка `templates.stat.published` рахує ШАБЛОНИ з опублікованою версією (`publishedCount` =
- * предикат фільтра плитки), а підпис казав «published versions» — число й слово розходились.
+ * AN-96: the `templates.stat.published` tile counts TEMPLATES with a published version (`publishedCount` =
+ * the tile's filter predicate), while the label said «published versions» — the number and the word diverged.
  *
- * ⛔ Мутаційний доказ: поверни «published versions» у MERGE (en) або «опубликованных версий» (ru) — падає.
+ * ⛔ Mutation proof: bring back «published versions» in MERGE (en) or the Russian «published versions» (ru) — it fails.
  *
- * ⚠ Підпис читається з САМОГО сіду (тести клієнта показують ключі `⟦…⟧`, не тексти) — той самий прийом, що в
+ * ⚠ The label is read from the SEED itself (client tests show `⟦…⟧` keys, not texts) — the same technique as in
  * `sheet-fill-summary.label.test.ts`.
  */
 const seed = readSeedSql();
 
 function mergeText(lang: 'en' | 'ru'): string {
-  // ✎ en — порції `#UiEn` (readSeedEnCatalog); ru — порції `#I18N` (після спільних «змінених текстів» прологу).
+  // ✎ en — `#UiEn` portions (readSeedEnCatalog); ru — `#I18N` portions (after the shared «changed texts» of the prelude).
   const merge = lang === 'en' ? readSeedEnCatalog() : seed.slice(seed.indexOf('INSERT INTO #I18N'));
   const row = new RegExp(String.raw`\(N'templates\.stat\.published',\s*N'${lang}',\s*N'([^']*)'`).exec(merge);
   expect(row, `09-seed.sql: немає templates.stat.published (${lang}) після MERGE`).not.toBeNull();

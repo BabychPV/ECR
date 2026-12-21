@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { searchData } from '@/features/search/api';
 
-/** Пошук даних палітри (BE-19): адреса, кодування запиту й мінімум довжини. */
+/** Palette data search (BE-19): address, query encoding and minimum length. */
 
 const original = globalThis.fetch;
 

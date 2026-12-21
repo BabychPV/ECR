@@ -15,7 +15,7 @@ import { findMonthUnit } from './names';
 import { useTypeLifecycle } from './useTypeLifecycle';
 import { useUnitOptions } from './useUnitOptions';
 
-/** Ідентифікатори діалогів у `?dialog=` (ті самі, що в мокапі). */
+/** Dialog identifiers in `?dialog=` (the same as in the mockup). */
 export const TypeEditorDialogIds = {
   addTable: 'add-table',
   addColumn: 'add-column',
@@ -27,30 +27,30 @@ export const TypeEditorDialogIds = {
 } as const;
 
 /**
- * Хост діалогів конструктора типу дозволу (Permits, PM-08c): читає `?dialog=<id>` і показує
- * відповідний діалог. Діалоги самодостатні; хост лише зводить їх зі станом сторінки.
+ * Host of the permit type builder dialogs (Permits, PM-08c): reads `?dialog=<id>` and shows
+ * the corresponding dialog. Dialogs are self-sufficient; the host only ties them to the page state.
  *
- * Контракт зі сторінкою редактора:
- * - `onChange(change)` — локальна правка (таблиця, стовпці, перевірка) як чиста функція над робочою
- *   копією (`draftModel`); сторінка застосовує її до своєї чернетки. Сервер тут не викликається.
- * - `settle()` — перед публікацією й новою версією: зберегти чернетку й повернути найсвіжіший тип
- *   сервера (його `rowVersion` іде в запит) або `null`, якщо зберегти не вдалося — тоді нічого не шлемо.
- * - `onTypeReplaced(next)` — відповідь сервера після публікації / відкриття нової версії.
- * - `onReload()` — `409 ECR-PRM-4093`: визначення змінили, його треба перечитати.
- * - `onDeleted()` — тип видалено, сторінку треба покинути.
- * - `onSelectTable(code)` — щойно додану таблицю варто вибрати в дереві.
+ * Contract with the editor page:
+ * - `onChange(change)` — a local edit (table, columns, validation) as a pure function over the working
+ *   copy (`draftModel`); the page applies it to its draft. The server is not called here.
+ * - `settle()` — before publishing and a new version: save the draft and return the freshest server
+ *   type (its `rowVersion` goes into the request) or `null` if saving failed — then we send nothing.
+ * - `onTypeReplaced(next)` — the server response after publishing / opening a new version.
+ * - `onReload()` — `409 ECR-PRM-4093`: the definition was changed, it must be re-read.
+ * - `onDeleted()` — the type is deleted, the page must be left.
+ * - `onSelectTable(code)` — a just-added table is worth selecting in the tree.
  *
- * ⚠ `onSelectTable` викликається синхронно слідом за `onChange`, а закриває майстер сам; два записи адреси
- * в одному такті не компонуються (`useUrlState`: UI-аудит, lane 3), тому ХОСТ сторінки не пише адресу, доки
- * `?dialog=` ще в ній, а відкладає вибір до зникнення діалогу (`DialogsHost`, без таймерів).
+ * ⚠ `onSelectTable` is called synchronously right after `onChange`, and the wizard closes itself; two address writes
+ * in one tick do not compose (`useUrlState`: UI audit, lane 3), so the page HOST does not write the address while
+ * `?dialog=` is still in it, but defers the selection until the dialog disappears (`DialogsHost`, no timers).
  */
 export interface TypeEditorDialogsProps {
   readonly type: PermitType;
 
-  /** Вибрана в дереві таблиця (для «Add column» / «Add 12 months»); `null` — вибрано шапку. */
+  /** Table selected in the tree (for "Add column" / "Add 12 months"); `null` — the header is selected. */
   readonly selectedTableCode: string | null;
 
-  /** Кількість наявних дозволів типу, якщо сторінка її знає (рядок переліку). */
+  /** Number of existing permits of the type, if the page knows it (list row). */
   readonly permitCount?: number | undefined;
   readonly onChange: (change: (draft: TypeDraft) => TypeDraft) => void;
   readonly settle?: (() => Promise<PermitType | null>) | undefined;
@@ -60,12 +60,12 @@ export interface TypeEditorDialogsProps {
   readonly onSelectTable?: ((code: string) => void) | undefined;
 
   /**
-   * Чи має користувач право змінювати типи (і не в симуляції). `false` — жоден діалог (усі вони пишуть) не
-   * відкривається, а `?dialog=` у адресі прибирається. Типово `true`: хост сторінки передає справжнє значення.
+   * Whether the user has the right to change types (and not in simulation). `false` — no dialog (they all write) is
+   * opened, and `?dialog=` is removed from the address. Default `true`: the page host passes the real value.
    */
   readonly mayEdit?: boolean | undefined;
 
-  /** Чи має користувач право публікувати; `false` — діалог `publish-type` не відкривається. Типово `true`. */
+  /** Whether the user has the right to publish; `false` — the `publish-type` dialog is not opened. Default `true`. */
   readonly mayPublish?: boolean | undefined;
 }
 
@@ -85,7 +85,7 @@ export function TypeEditorDialogs({
   const [dialog, setDialog] = useUrlState('dialog');
   const [settling, setSettling] = useState(false);
 
-  // Діалог, відкритий ЗАРАЗ (а не на мить старту `settle`): закритий чи покинутий під час збереження — не шлемо.
+  // The dialog open RIGHT NOW (not at the moment `settle` started): closed or abandoned during saving — we do not send.
   const openNow = useRef<string | null>(dialog);
   useEffect(() => {
     openNow.current = dialog;
@@ -95,15 +95,15 @@ export function TypeEditorDialogs({
   }, [dialog]);
 
   const known = (Object.values(TypeEditorDialogIds) as string[]).includes(dialog ?? '');
-  // Усі діалоги хоста пишуть у тип; публікація — ще й окреме право.
+  // All host dialogs write to the type; publishing — also a separate right.
   const denied = known && (!mayEdit || (dialog === TypeEditorDialogIds.publish && !mayPublish));
   useEffect(() => {
     if (denied) setDialog(null);
   }, [denied, setDialog]);
 
   /**
-   * Спершу зберігає чернетку (`settle`), і лише з найсвіжішим типом шле запит; не збереглась — не шле.
-   * Закрили діалог, поки йшло збереження, — запиту теж немає (людина відмовилась).
+   * First saves the draft (`settle`), and only with the freshest type sends the request; not saved — does not send.
+   * The dialog was closed while saving was going on, — no request either (the person declined).
    */
   const afterSettle = (id: string, send: (fresh: PermitType) => void): void => {
     setSettling(true);
@@ -160,8 +160,8 @@ export function TypeEditorDialogs({
           type={type}
           units={units}
           onApply={(added) => {
-            // ⚠ Закриває сам майстер (`api.close` → `onClose`): другий `close()` у тому ж такті
-            // губив би обидві зміни адреси.
+            // ⚠ Closed by the wizard itself (`api.close` → `onClose`): a second `close()` in the same tick
+            // would lose both address changes.
             onChange((draft) => addTable(draft, added));
             onSelectTable?.(added.code);
           }}

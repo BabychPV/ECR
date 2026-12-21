@@ -4,15 +4,15 @@ import { t } from '@/shared/i18n';
 import './typeEditor.css';
 
 export interface UnderTheHoodProps {
-  /** Код реєстру таблиці (`PRM_<тип>_<таблиця>`). */
+  /** Table registry code (`PRM_<type>_<table>`). */
   readonly registryCode: string;
-  /** Код реєстру шапки, частиною якого є таблиця; для самої шапки не задається. */
+  /** Code of the header registry the table is part of; not set for the header itself. */
   readonly parentCode?: string | undefined;
 }
 
 /**
- * Згорнута довідка «Under the hood» (мокап: `E.Collapsible`): таблиця типу зберігається як реєстр, що
- * належить шапці. Нативний `<details>`: розгортається з клавіатури й читалкою без стану React.
+ * Collapsed «Under the hood» note (mockup: `E.Collapsible`): a type table is stored as a registry that
+ * belongs to the header. A native `<details>`: expands from the keyboard and by a reader without React state.
  */
 export function UnderTheHood({ registryCode, parentCode }: UnderTheHoodProps): JSX.Element {
   return (

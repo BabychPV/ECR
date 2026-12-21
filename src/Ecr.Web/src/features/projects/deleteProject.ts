@@ -3,23 +3,23 @@ import { apiFetch } from '@/api/client';
 import { projectsQuery } from './allProjects';
 
 /**
- * ✎ UAT 08.11 (c): видалення проєкту — `DELETE /api/v1/projects/{id}`. Сервер дозволяє лише ЧЕРНЕТКУ без документів
- * і без історії (грант Manage, запис у журналі змін); інакше — `409 ECR-PRD-0409` з ключем умови
- * (`deleteNotDraft` зі станом і кількістю документів, `deleteHasDocuments`, `deleteHasHistory`).
+ * ✎ UAT 08.11 (c): deleting a project — `DELETE /api/v1/projects/{id}`. The server allows only a DRAFT without documents
+ * and without history (Manage grant, an entry in the change log); otherwise — `409 ECR-PRD-0409` with a condition key
+ * (`deleteNotDraft` with the state and document count, `deleteHasDocuments`, `deleteHasHistory`).
  *
- * Споживач — вкладка Lifecycle проєкту (`ProjectLifecycleTab`, «Delete draft project…», рядок c1).
+ * Consumer — the project's Lifecycle tab (`ProjectLifecycleTab`, "Delete draft project…", row c1).
  */
 export function deleteProject(projectId: number): Promise<void> {
   return apiFetch<void>(`/api/v1/projects/${String(projectId)}`, { method: 'DELETE' });
 }
 
-/** Видалення проєкту як мутація; після успіху перелік проєктів перечитується. */
+/** Project deletion as a mutation; after success the project list is re-read. */
 export function useDeleteProject(onDeleted?: () => void): UseMutationResult<void, unknown, number> {
   const queryClient = useQueryClient();
 
   return useMutation({
     mutationFn: deleteProject,
-    // L9-01: відмову (409 ECR-PRD-0409) показує споживач сам (`ProjectLifecycleTab`, `showApiError`).
+    // L9-01: the refusal (409 ECR-PRD-0409) is shown by the consumer itself (`ProjectLifecycleTab`, `showApiError`).
     meta: { handled: true },
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: projectsQuery.queryKey });

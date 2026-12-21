@@ -1,16 +1,16 @@
 import { can, useSession } from '@/shared/session/useSession';
 
 /**
- * Право вести дозволи: заводити, змінювати шапку, рядки таблиць і керувати життєвим циклом
- * (сервер: `Registry.EditData` або ресурсний грант на реєстр шапки типу — `PermitsController`).
+ * The right to maintain permits: create, change the header, table rows and manage the lifecycle
+ * (server: `Registry.EditData` or a resource grant on the type's header registry — `PermitsController`).
  *
- * ⚠ Читання дозволів — `Registry.View` (право маршруту). Ресурсний грант клієнт не бачить: людина з одним лише
- * грантом без `Registry.EditData` бачить екран лише для читання, хоча сервер їй запис дозволив би. Це
- * обережна сторона: кнопка, яка не з'явилась, краща за кнопку, що дасть 403.
+ * ⚠ Reading permits — `Registry.View` (route right). The client does not see a resource grant: a person with only a
+ * grant without `Registry.EditData` sees the screen read-only, although the server would allow them to write. This is the
+ * cautious side: a button that did not appear is better than a button that gives 403.
  */
 export const PermitDataPermission = 'Registry.EditData';
 
-/** Чи може ПОТОЧНИЙ користувач змінювати дозволи: має право й сеанс не є симуляцією (симуляція лише читає). */
+/** Whether the CURRENT user may change permits: has the right and the session is not a simulation (a simulation only reads). */
 export function useMayEditPermits(): boolean {
   const session = useSession();
   return can(session.data, PermitDataPermission) && session.data?.isSimulation !== true;

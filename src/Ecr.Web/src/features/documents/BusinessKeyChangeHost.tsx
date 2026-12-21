@@ -9,11 +9,11 @@ import { BusinessKeyMaxLength, changeDocumentBusinessKey } from './api';
 import { BusinessKeyChangeDialog } from './BusinessKeyChangeDialog';
 
 /*
- * ✎ b18 D-132: мутація, поля форми й діалог зміни ключа — окремий чанк (`BusinessKeyChangeAction` лишає в маршруті лише
- * пункт меню й прапорець «відкрито»). Вантажиться з першим відкриттям (на наведенні на пункт — заздалегідь).
+ * ✎ b18 D-132: the mutation, form fields and the key-change dialog — a separate chunk (`BusinessKeyChangeAction` leaves in the route only
+ * the menu item and the "opened" flag). Loaded with the first opening (on hover over the item — in advance).
  */
 
-/** `422 rekeyKeyInvalid` — під полем ключа, а не банером: людина може одразу виправити. */
+/** `422 rekeyKeyInvalid` — under the key field, not a banner: the person can fix it at once. */
 function isRekeyKeyInvalid(error: unknown): boolean {
   return (
     error instanceof EcrApiError
@@ -22,7 +22,7 @@ function isRekeyKeyInvalid(error: unknown): boolean {
   );
 }
 
-/** `422 rekeyReasonRequired` — під полем причини. */
+/** `422 rekeyReasonRequired` — under the reason field. */
 function isRekeyReasonRequired(error: unknown): boolean {
   return (
     error instanceof EcrApiError
@@ -32,11 +32,11 @@ function isRekeyReasonRequired(error: unknown): boolean {
 }
 
 /**
- * `409 rekeyStale`: чинний ключ на сервері вже не той, що бачила людина —
- * хтось змінив його першим.
+ * `409 rekeyStale`: the current key on the server is no longer the one the person saw —
+ * someone changed it first.
  *
- * ⚠ Єдина відмова, після якої форму НЕ можна просто повторити: значення
- * `expectedBusinessKey`, з яким пішов запит, застаріле, а не невалідне.
+ * ⚠ The only refusal after which the form can NOT simply be repeated: the value
+ * `expectedBusinessKey` the request went with is stale, not invalid.
  */
 function isRekeyStale(error: unknown): boolean {
   return (
@@ -49,11 +49,11 @@ function isRekeyStale(error: unknown): boolean {
 export interface BusinessKeyChangeHostProps {
   readonly documentId: number;
   readonly document: DocumentSummary;
-  /** Період — частина ключа кешу документа (R-A6), потрібен для інвалідизації. */
+  /** Period — part of the document cache key (R-A6), needed for invalidation. */
   readonly periodKey: number;
   readonly opened: boolean;
   readonly onClose: () => void;
-  /** Відмова `rekeyStale` (або `null`) — банер рисує власник, ПІСЛЯ закриття діалогу. */
+  /** The `rekeyStale` refusal (or `null`) — the banner is drawn by the owner, AFTER the dialog closes. */
   readonly onRefusal: (error: unknown) => void;
 }
 
@@ -80,9 +80,9 @@ export default function BusinessKeyChangeHost({
     onSuccess: async () => {
       onClose();
 
-      // ⚠ Перелік документів теж показує бізнес-ключ (`DocumentsPage`) —
-      // спільний префікс `['documents']` оновлює і його, і зведення над ним
-      // (той самий прийом, що `useDocumentListSummary`).
+      // ⚠ The document list also shows the business key (`DocumentsPage`) —
+      // the shared prefix `['documents']` refreshes both it and the summary above it
+      // (the same technique as `useDocumentListSummary`).
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['document', documentId, periodKey] }),
         queryClient.invalidateQueries({ queryKey: ['documents'] }),
@@ -91,9 +91,9 @@ export default function BusinessKeyChangeHost({
       showDone(t('documents.keyChanged'));
     },
     onError: async (error) => {
-      // ⚠ ЛИШЕ `rekeyStale` закриває діалог і перечитує документ: чинний
-      // ключ на сервері вже не той, з яким пішов запит, — надсилати ту саму
-      // форму ще раз нема чим, доки людина не побачить новий ключ.
+      // ⚠ ONLY `rekeyStale` closes the dialog and re-reads the document: the current
+      // key on the server is no longer the one the request went with — there is nothing to send the same
+      // form again with until the person sees the new key.
       if (isRekeyStale(error)) {
         onClose();
         await queryClient.invalidateQueries({ queryKey: ['document', documentId, periodKey] });
@@ -103,10 +103,10 @@ export default function BusinessKeyChangeHost({
 
   const { reset: resetChange } = change;
 
-  // ⚠ Поля очищаються при КОЖНОМУ відкритті — той самий прийом, що
-  // `ReasonModal`/`TestDataSourceModal`: причина чи ключ, що лишилися з
-  // попередньої спроби, тут особливо небезпечні, бо йдуть в аудит зміни
-  // бізнес-ключа.
+  // ⚠ Fields are cleared on EVERY open — the same technique as
+  // `ReasonModal`/`TestDataSourceModal`: a reason or key left over from
+  // the previous attempt is especially dangerous here, because it goes into the audit of the business
+  // key change.
   useEffect(() => {
     if (opened) {
       setNewKey('');
@@ -139,8 +139,8 @@ export default function BusinessKeyChangeHost({
     ? (shownProblem?.detail ?? shownProblem?.title ?? null)
     : null;
 
-  // Решта відмов (duplicate/locked, або щось геть інше — 403/404/500):
-  // банер під полями, форма лишається на екрані.
+  // Other refusals (duplicate/locked, or something entirely different — 403/404/500):
+  // a banner under the fields, the form stays on screen.
   const dialogBannerError =
     change.error !== null && !isRekeyStale(change.error) && keyServerError === null && reasonServerError === null
       ? change.error

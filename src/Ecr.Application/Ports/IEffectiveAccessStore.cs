@@ -18,8 +18,8 @@ namespace Ecr.Application.Ports;
 /// <param name="Level">Рівень гранта; <c>null</c> для рядка про функціональне право.</param>
 /// <param name="IsDeny">Явна заборона.</param>
 /// <param name="RoleIgnoresScope">
-/// ✎ b48: роль — адміністратор усього (<c>AccessProfile.RoleIgnoresScope</c>): збережена область <paramref name="ScopeJson"/>
-/// не діє, призначення показується як безобласне — так само, як його рахує профіль.
+/// ✎ b48: the role is an administrator of everything (<c>AccessProfile.RoleIgnoresScope</c>): the stored scope <paramref name="ScopeJson"/>
+/// does not apply, the assignment is shown as scope-less — the same way the profile counts it.
 /// </param>
 public sealed record AccessSourceRow(
     int RoleId,
@@ -34,14 +34,14 @@ public sealed record AccessSourceRow(
     bool IsDeny,
     bool RoleIgnoresScope = false);
 
-/// <summary>Ланцюжок предків аркуша, таблиці чи колонки в шаблоні проєкту (ФВ-6.16).</summary>
-/// <param name="SheetDefId">Аркуш (для самого аркуша — він сам).</param>
-/// <param name="SheetCode">Код аркуша: від нього залежить, чи діє шар ролі, звуженої аркушами.</param>
-/// <param name="TableDefId">Таблиця; <c>null</c> для аркуша.</param>
-/// <param name="ColumnDefId">Колонка; <c>null</c> для аркуша й таблиці.</param>
+/// <summary>Chain of ancestors of a sheet, table or column in the project template (FR-6.16).</summary>
+/// <param name="SheetDefId">Sheet (for the sheet itself — itself).</param>
+/// <param name="SheetCode">Sheet code: whether the layer of a role narrowed by sheets applies depends on it.</param>
+/// <param name="TableDefId">Table; <c>null</c> for a sheet.</param>
+/// <param name="ColumnDefId">Column; <c>null</c> for a sheet and a table.</param>
 public sealed record ResourceChain(int SheetDefId, string SheetCode, int? TableDefId, int? ColumnDefId);
 
-/// <summary>Читання джерел доступу для розрізу «ресурс → рівень → грант ролі».</summary>
+/// <summary>Reading access sources for the "resource → level → role grant" breakdown.</summary>
 public interface IEffectiveAccessStore
 {
     /// <summary>
@@ -62,8 +62,8 @@ public interface IEffectiveAccessStore
     public Task<bool> ResourceExistsAsync(ResourceKind kind, int resourceId, CancellationToken ct);
 
     /// <summary>
-    /// Призначення людини (особисті й адресовані <paramref name="groupSids"/>) і те, що їхні
-    /// ролі кажуть про ресурс.
+    /// A person's assignments (personal and addressed to <paramref name="groupSids"/>) and what their
+    /// roles say about the resource.
     /// </summary>
     /// <param name="userId">Людина.</param>
     /// <param name="groupSids">Групи сесії; порожньо для чужого запису (`P-02`).</param>
@@ -73,9 +73,9 @@ public interface IEffectiveAccessStore
     /// <param name="utcNow">Момент (UTC), на який рахується чинність призначень (місцева доба).</param>
     /// <param name="ct">Токен скасування.</param>
     /// <remarks>
-    /// ⛔ Відбір призначень — той самий, що будує профіль (<c>AccessDecisionService.LoadAsync</c>):
-    /// особисті плюс групові, найновіші першими, з тією самою стелею. Інший відбір показував би
-    /// не те, за чим система вирішує доступ.
+    /// ⛔ The selection of assignments is the same one that builds the profile (<c>AccessDecisionService.LoadAsync</c>):
+    /// personal plus group, newest first, with the same ceiling. A different selection would show
+    /// not what the system decides access by.
     /// </remarks>
     public Task<IReadOnlyList<AccessSourceRow>> ListSourcesAsync(
         int userId,

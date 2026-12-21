@@ -7,11 +7,11 @@ import { ConfirmModal } from '../ConfirmModal';
 import { ReasonModal } from '../ReasonModal';
 
 /**
- * PA-U-03: модалка, що монтується вже відкритою (`?dialog=`, лінивий чанк), після Esc повертає фокус на
- * кнопку-виклик, а не на `BODY`.
+ * PA-U-03: a modal mounted already open (`?dialog=`, lazy chunk), after Esc returns focus to
+ * the trigger button, not to `BODY`.
  *
- * Мутаційний доказ (вручну, відновлено): прибрати `useRestoreFocus(opened)` з `ConfirmModal` — фокус після
- * Esc лишається на `BODY`, обидва тести червоні.
+ * Mutation proof (manual, restored): remove `useRestoreFocus(opened)` from `ConfirmModal` - focus after
+ * Esc stays on `BODY`, both tests are red.
  */
 function Host({ mountOnly }: { readonly mountOnly: boolean }): JSX.Element {
   const [open, setOpen] = useState(false);
@@ -22,7 +22,7 @@ function Host({ mountOnly }: { readonly mountOnly: boolean }): JSX.Element {
         Trigger
       </button>
       {mountOnly ? (
-        // Як `?dialog=`: діалог існує в дереві лише відкритим.
+        // As with `?dialog=`: the dialog exists in the tree only when open.
         open && <ConfirmModal opened title="Sure?" verb="Do" onConfirm={() => undefined} onClose={() => setOpen(false)} />
       ) : (
         <ConfirmModal opened={open} title="Sure?" verb="Do" onConfirm={() => undefined} onClose={() => setOpen(false)} />
@@ -32,8 +32,8 @@ function Host({ mountOnly }: { readonly mountOnly: boolean }): JSX.Element {
 }
 
 /**
- * P3-F2: діалог відкрито пунктом меню («More» → «End this permit early…»): пункт зникає разом із випадним списком, тож
- * запам'ятований елемент уже не в дереві. Фокус має повернутись на кнопку меню, а без неї - на заголовок, не на `BODY`.
+ * P3-F2: the dialog is opened via a menu item («More» → «End this permit early…»): the item disappears together with the dropdown, so
+ * the remembered element is no longer in the tree. Focus must return to the menu button, and without it to the heading, not to `BODY`.
  */
 function MenuHost({
   mountOnly,
@@ -43,8 +43,8 @@ function MenuHost({
   readonly mountOnly: boolean;
   readonly hideTriggerOnOpen: boolean;
   /**
-   * Через скільки список меню закривається після кліку по пункту (у браузері - перехід `exit`). Це змодельована
-   * затримка, а не очікування в асерті: усі перевірки йдуть через `waitFor`. Таймінг-перевірка 20.10: 20/20 поспіль.
+   * How long until the menu list closes after clicking an item (in the browser - the `exit` transition). This is a simulated
+   * delay, not a wait in the assert: all checks go through `waitFor`. Timing check 20.10: 20/20 in a row.
    */
   readonly closeDelayMs?: number;
 }): JSX.Element {
@@ -65,7 +65,7 @@ function MenuHost({
   return (
     <MantineProvider theme={testTheme}>
       <h1>Permit page</h1>
-      {/* Список закривається ПІСЛЯ відкриття діалогу (у браузері - перехід `exit` Mantine): пункт ще в дереві, коли хук запам'ятовує фокус. */}
+      {/* The list closes AFTER the dialog opens (in the browser - Mantine's `exit` transition): the item is still in the tree when the hook remembers focus. */}
       <Menu opened={menuOpened} onChange={setMenuOpened} closeOnItemClick={false}>
         <Menu.Target>
           {triggerShown ? <button type="button">More</button> : <span />}
@@ -111,8 +111,8 @@ describe('useRestoreFocus: діалог відкрито пунктом меню
     });
   }
 
-  // Реальний порядок гонки (CI integ-y31): клік по пункту -> діалог відкрито -> Esc, ПОКИ пункт ще в дереві (меню згасає)
-  // -> пункт розмонтовується. Фокус мав би лишитись на «More», а не піти разом із пунктом на BODY.
+  // The real race order (CI integ-y31): click on the item -> dialog opened -> Esc WHILE the item is still in the tree (the menu is fading)
+  // -> the item unmounts. Focus should have stayed on «More», not gone with the item to BODY.
   for (const mountOnly of [true, false]) {
     it(`Esc до того, як меню розмонтувалось: фокус лишається на «More» (${mountOnly ? 'змонтовано відкритим' : 'opened перемикається'})`, async () => {
       render(<MenuHost mountOnly={mountOnly} hideTriggerOnOpen={false} closeDelayMs={400} />);
@@ -151,7 +151,7 @@ describe('useRestoreFocus', () => {
   for (const [mountOnly, strict] of [
     [true, false],
     [false, false],
-    [true, true], // dev-режим: StrictMode монтує ефекти двічі (так працює стенд e2e)
+    [true, true], // dev mode: StrictMode mounts effects twice (this is how the e2e stand works)
   ] as const) {
     it(`Esc повертає фокус на кнопку-виклик (${mountOnly ? 'змонтовано відкритим' : 'opened перемикається'}${strict ? ', StrictMode' : ''})`, async () => {
       render(strict ? <StrictMode><Host mountOnly={mountOnly} /></StrictMode> : <Host mountOnly={mountOnly} />);

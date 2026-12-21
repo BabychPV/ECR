@@ -11,18 +11,18 @@ import type {
 } from './types';
 
 /*
- * ⛔ Адреса кожної дії записана повністю, а не збирається з помічника: сторож
- * `Кожна_дія_сервера_має_споживача_в_інтерфейсі` шукає літерал `/api/v1/…` разом із методом поруч
- * (Permits, PM-04; інтерфейсу ще немає — його додає PM-07).
+ * ⛔ The address of each action is written out in full, not assembled from a helper: the guard
+ * `Кожна_дія_сервера_має_споживача_в_інтерфейсі` looks for the literal `/api/v1/…` with the method next to it
+ * (Permits, PM-04; there is no UI yet — PM-07 adds it).
  *
- * Рядки таблиць дозволу тут НЕ читаються й не пишуться: для них є загальні `/registries/{PRM_…}/rows?parentEntryId=`
- * (код реєстру — `Permit.tables[].registryCode`) і `entries/batch`. Закінчений дозвіл у сітці лише для читання — це
- * правило інтерфейсу, сервер записів у таблиці закінченого дозволу не блокує.
+ * Permit table rows are NOT read or written here: there are the common `/registries/{PRM_…}/rows?parentEntryId=`
+ * (registry code — `Permit.tables[].registryCode`) and `entries/batch` for them. An expired permit in the grid is read-only — this is a
+ * UI rule; the server does not block writes to the tables of an expired permit.
  */
 
 type PermitPage = components['schemas']['PagedResultOfPermitListItemDto'];
 
-/** Перелік дозволів усіх доступних типів. Право `Registry.View`. `422 ECR-PRM-0422`, якщо стан чи курсор хибні. */
+/** List of permits of all accessible types. Right `Registry.View`. `422 ECR-PRM-0422` if the state or cursor is invalid. */
 export function listPermits(params: PermitListParams = {}): Promise<PermitPage> {
   const query = new URLSearchParams();
   if (params.type) query.set('type', params.type);
@@ -36,7 +36,7 @@ export function listPermits(params: PermitListParams = {}): Promise<PermitPage> 
   return apiFetch<PermitPage>(query.size > 0 ? `${path}?${query.toString()}` : path);
 }
 
-/** Дозвіл: шапка, стан на `asOf` (типово сьогодні), таблиці з підсумками. `404 ECR-PRM-0404`, якщо його немає. */
+/** Permit: header, state at `asOf` (today by default), tables with totals. `404 ECR-PRM-0404` if it does not exist. */
 export function getPermit(id: number, asOf?: string): Promise<Permit> {
   const path = `/api/v1/permits/${id}`;
 
@@ -44,8 +44,8 @@ export function getPermit(id: number, asOf?: string): Promise<Permit> {
 }
 
 /**
- * Заводить дозвіл ЧЕРНЕТКОЮ за опублікованим типом. `409 ECR-PRM-4095` — такий номер з таким початком уже є; `422
- * ECR-PRM-0422` — номер, дати, тип не опублікований. Право `Registry.EditData`.
+ * Creates a permit as a DRAFT for a published type. `409 ECR-PRM-4095` — such a number with such a start already exists; `422
+ * ECR-PRM-0422` — number, dates, type not published. Right `Registry.EditData`.
  */
 export function createPermit(body: CreatePermitRequest): Promise<Permit> {
   return apiFetch<Permit>('/api/v1/permits', {
@@ -56,8 +56,8 @@ export function createPermit(body: CreatePermitRequest): Promise<Permit> {
 }
 
 /**
- * Змінює шапку чернетки чи чинного дозволу. `409 ECR-PRM-4096` — токен застарів (`changed`) чи дозвіл закінчився
- * (`notEditable`); `409 ECR-PRM-4092` — перетин із іншим чинним дозволом того самого номера.
+ * Changes the header of a draft or valid permit. `409 ECR-PRM-4096` — the token is stale (`changed`) or the permit has expired
+ * (`notEditable`); `409 ECR-PRM-4092` — overlap with another valid permit of the same number.
  */
 export function updatePermit(id: number, body: UpdatePermitRequest): Promise<Permit> {
   return apiFetch<Permit>(`/api/v1/permits/${id}`, {
@@ -67,17 +67,17 @@ export function updatePermit(id: number, body: UpdatePermitRequest): Promise<Per
   });
 }
 
-/** Видаляє чернетку разом із рядками її таблиць. `409 ECR-PRM-4096` — не чернетка (`notDraft`) чи є посилання (`inUse`). */
+/** Deletes a draft together with its table rows. `409 ECR-PRM-4096` — not a draft (`notDraft`) or there are references (`inUse`). */
 export function deletePermit(id: number): Promise<void> {
   return apiFetch<void>(`/api/v1/permits/${id}`, { method: 'DELETE' });
 }
 
-/** Активує чернетку. `409 ECR-PRM-4092` — перетин із чинним дозволом того самого номера; `409 ECR-PRM-4096` — не чернетка. */
+/** Activates a draft. `409 ECR-PRM-4092` — overlap with a valid permit of the same number; `409 ECR-PRM-4096` — not a draft. */
 export function activatePermit(id: number): Promise<Permit> {
   return apiFetch<Permit>(`/api/v1/permits/${id}/activate`, { method: 'POST' });
 }
 
-/** Достроково завершує чинний дозвіл (причина ≥ 10 символів). `409 ECR-PRM-4096` (`notActive`), `422 ECR-PRM-0422`. */
+/** Terminates a valid permit early (reason ≥ 10 characters). `409 ECR-PRM-4096` (`notActive`), `422 ECR-PRM-0422`. */
 export function endPermit(id: number, body: EndPermitRequest): Promise<Permit> {
   return apiFetch<Permit>(`/api/v1/permits/${id}/end`, {
     method: 'POST',
@@ -87,8 +87,8 @@ export function endPermit(id: number, body: EndPermitRequest): Promise<Permit> {
 }
 
 /**
- * Поновлює дозвіл: повертає НОВУ чернетку (початок = кінець поточного, рядки скопійовано). `409 ECR-PRM-4096`
- * (`notRenewable` для чернетки), `409 ECR-PRM-4095` — вже поновлено.
+ * Renews a permit: returns a NEW draft (start = end of the current one, rows copied). `409 ECR-PRM-4096`
+ * (`notRenewable` for a draft), `409 ECR-PRM-4095` — already renewed.
  */
 export function renewPermit(id: number, body?: RenewPermitRequest): Promise<Permit> {
   return apiFetch<Permit>(

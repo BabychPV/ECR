@@ -6,9 +6,9 @@ import { HealthPage } from '@/pages/admin/HealthPage';
 import { formatNumber } from '@/shared/format/number';
 
 /**
- * Стенд, ручний прохід: картка «Database» показувала сирі ключі
- * `rawDataPointRows 0` / `rawDataPointWarnRows 20000000`, а `limitations` —
- * повні речення, зліплені через кому в один рядок.
+ * Stand, manual pass: the "Database" card showed raw keys
+ * `rawDataPointRows 0` / `rawDataPointWarnRows 20000000`, and `limitations` —
+ * full sentences glued by commas into one line.
  */
 const limitations = [
   'Index maintenance runs in a short window (ONLINE = ON is not available).',

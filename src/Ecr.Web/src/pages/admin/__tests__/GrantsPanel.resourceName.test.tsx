@@ -9,24 +9,24 @@ import type { RoleView } from '@/api/types';
 import { withTestDefaults } from '@/test/render';
 
 /**
- * Колонка розв'язаної назви ресурсу в переліку грантів (`Q-299`).
+ * The resolved resource name column in the grants list (`Q-299`).
  *
- * ⛔ До цієї картки адміністратор бачив голий `resourceId` і не мав способу
- * дізнатися, якому аркушу/таблиці/колонці він відповідає. Сервер тепер
- * повертає `resourceName` (`ListResourceGrantsHandler`), а ця сторінка мусить
- * ПОКАЗАТИ його — три окремі стани, які нічим одне на одного не схожі:
- * розв'язано (рядок коду), не розв'язано (`null` — «осиротіле» посилання) і
- * ще не відомо (`undefined` — щойно додано, сервер ще не бачив).
+ * ⛔ Before this card the administrator saw a bare `resourceId` and had no way
+ * to find out which sheet/table/column it corresponds to. The server now
+ * returns `resourceName` (`ListResourceGrantsHandler`), and this page must
+ * SHOW it — three separate states that look nothing alike:
+ * resolved (a code string), not resolved (`null` — an "orphaned" reference) and
+ * not yet known (`undefined` — just added, the server has not seen it yet).
  */
 
 /**
- * ✎ Тут стояв «~166с на ОДИН клік по `Select`» і заглушка всього
- * `@mantine/core`. Вимір був правдивий, а пояснення — ні: справа не в
- * Mantine чи floating-ui, а у взаємній рекурсії jsdom ↔ nwsapi на станових
- * псевдокласах (`:modal`/`:fullscreen`), яку запускає пастка фокуса
- * випадного списку. Обрив рекурсії живе в `src/test/setup.ts`; той самий
- * клік тепер коштує мілісекунди, тож заглушку прибрано і роль обирається у
- * справжньому `Select`.
+ * ✎ Here used to stand "~166s for ONE click on `Select`" and a stub of the whole
+ * `@mantine/core`. The measurement was true, but the explanation was not: it is not
+ * Mantine or floating-ui, but the mutual recursion of jsdom ↔ nwsapi on state
+ * pseudo-classes (`:modal`/`:fullscreen`), which is triggered by the focus trap
+ * of the dropdown. The recursion break lives in `src/test/setup.ts`; the same
+ * click now costs milliseconds, so the stub is removed and the role is chosen in
+ * a real `Select`.
  */
 
 const SeededStrings: Record<string, string> = {
@@ -45,9 +45,9 @@ const SeededStrings: Record<string, string> = {
   'grants.empty': 'Empty',
   'grants.emptyHint': 'Empty hint',
   'common.save': 'Save',
-  // ⚠ `AsyncBoundary` показує це в стані очікування (`common.loading`) —
-  // без нього рядок не падає (`t()` повертає видимий заповнювач, не кидає
-  // винятку), але консоль скаржиться на кожному прогоні дарма.
+  // ⚠ `AsyncBoundary` shows this in the waiting state (`common.loading`) —
+  // without it the row does not fail (`t()` returns a visible placeholder, does not throw
+  // an exception), but the console complains on every run for nothing.
   'common.loading': 'Loading',
 };
 
@@ -115,10 +115,10 @@ function renderPanel() {
 }
 
 /**
- * Обирає роль у справжньому `Select`: клік по полю розкриває список, клік по
- * опції обирає її.
+ * Chooses a role in a real `Select`: a click on the field opens the list, a click on
+ * the option chooses it.
  *
- * ⚠ Опції рендеряться в порталі поза деревом панелі — звідси `screen`.
+ * ⚠ Options render in a portal outside the panel tree — hence `screen`.
  */
 async function selectRole(name: string): Promise<void> {
   if (!Roles.some((r) => r.code === name)) {
@@ -139,29 +139,29 @@ describe('GrantsPanel: колонка розв\'язаної назви ресу
     await screen.findByLabelText('Role');
     await selectRole('Auditor');
 
-    // Ресурс, який резолвер знайшов: код видно поряд із числовим id.
-    // ⚠ `findByText` сам кидає виняток, якщо елемента немає — додаткове
-    // `expect(...).not.toBeNull()` перевіряє те саме, без матчера
-    // `jest-dom`, якого цей проєкт свідомо не підключає (`SecurityPage`-
-    // тести поруч роблять так само).
+    // A resource the resolver found: the code is visible next to the numeric id.
+    // ⚠ `findByText` itself throws if the element is absent — the additional
+    // `expect(...).not.toBeNull()` checks the same, without the `jest-dom`
+    // matcher, which this project deliberately does not wire in (the `SecurityPage`
+    // tests alongside do the same).
     const resolved = await screen.findByText('BS');
     expect(resolved).not.toBeNull();
 
-    // ⛔ Мутаційний доказ: `null` — це НЕ порожня комірка і не сам код, а
-    // окремий видимий стан. Якби компонент показував `grant.resourceName`
-    // напряму без розрізнення `null`, ця комірка була б порожньою.
+    // ⛔ Mutation proof: `null` is NOT an empty cell and not the code itself, but
+    // a separate visible state. If the component showed `grant.resourceName`
+    // directly without distinguishing `null`, this cell would be empty.
     const unknown = await screen.findByText('Not found — resource deleted or the id is wrong');
     expect(unknown).not.toBeNull();
 
-    // Обидва стани — у тій самій таблиці, по рядку на грант.
-    // ⚠ Числового поля `resourceId` більше немає (аудит U6: ресурс обирається
-    // за назвою), тож рядки рахуються за полем виду ресурсу.
+    // Both states — in the same table, one row per grant.
+    // ⚠ The numeric `resourceId` field is gone (audit U6: the resource is chosen
+    // by name), so rows are counted by the resource kind field.
     const table = resolved.closest('table');
     expect(table).not.toBeNull();
     expect(within(table as HTMLElement).getByRole('textbox', { name: 'Resource kind 1' })).not.toBeNull();
     expect(within(table as HTMLElement).getByRole('textbox', { name: 'Resource kind 2' })).not.toBeNull();
-    // ⚠ Прихований `<input type="hidden">` Mantine `Select` несе id для форми —
-    // це не показ; видимого поля з голим id бути не повинно.
+    // ⚠ The hidden `<input type="hidden">` of the Mantine `Select` carries the id for the form —
+    // that is not a display; there must be no visible field with a bare id.
     const visibleIds = within(table as HTMLElement)
       .queryAllByDisplayValue('501')
       .filter((el) => (el as HTMLInputElement).type !== 'hidden');
@@ -181,8 +181,8 @@ describe('GrantsPanel: колонка розв\'язаної назви ресу
 
     fireEvent.click(screen.getByRole('button', { name: 'Add grant' }));
 
-    // ⛔ Новий рядок ще не пройшов через сервер: немає ні коду, ні
-    // «Not found» — лише нейтральний прочерк, доки чернетку не збережено.
+    // ⛔ The new row has not yet gone through the server: neither a code nor
+    // "Not found" — only a neutral dash until the draft is saved.
     const dashes = screen.getAllByText('—');
     expect(dashes.length).toBeGreaterThan(0);
   });

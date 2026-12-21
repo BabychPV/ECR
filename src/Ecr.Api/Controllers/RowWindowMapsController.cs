@@ -8,7 +8,7 @@ using Ecr.Domain.Entities.External;
 namespace Ecr.Api.Controllers;
 
 /// <summary>
-/// Прив'язки PI «атрибут → колонка, вікно = рядок» (<c>ext.RowWindowMap</c>): налаштування (HSE301 A1,
+/// PI "attribute → column, window = row" bindings (<c>ext.RowWindowMap</c>): settings (HSE301 A1,
 /// FEATURE-HSE301-VIEW §4.4).
 /// </summary>
 /// <remarks>

@@ -10,7 +10,7 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace Ecr.Api.Controllers;
 
-/// <summary>Ролі, користувачі, симуляція, зміна пароля.</summary>
+/// <summary>Roles, users, simulation, password change.</summary>
 [ApiController]
 [Route("api/v1")]
 [Authorize]
@@ -113,8 +113,8 @@ public sealed class SecurityController(
     [HttpGet("roles")]
     [ProducesResponseType<IReadOnlyList<Ecr.Application.Security.RoleView>>(StatusCodes.Status200OK)]
     public async Task<IActionResult> ListRoles(CancellationToken ct)
-        // Небезпечні права віддаються ОКРЕМИМ списком: у складені ролі вони не
-        // входять навмисно, і адміністратор має бачити різницю (ФВ-6.12, D-40).
+        // Dangerous rights are returned as a SEPARATE list: they are deliberately not
+        // part of composite roles, and the administrator must see the difference (FR-6.12, D-40).
         => Ok(await listRoles.HandleAsync(ct).ConfigureAwait(false));
 
     /// <summary>
@@ -351,15 +351,15 @@ public sealed class SecurityController(
     public async Task<IActionResult> ListUsers(
         [FromQuery] int limit, [FromQuery] string? cursor, CancellationToken ct)
     {
-        // ⛔ Перевірка `page.IsValid` переїхала в `ListUsersHandler`: тут стояв
-        // `BadRequest(new { error = "limit поза межами 1..N" })` — звичайний
-        // JSON повз `ExceptionHandlingMiddleware`, українське речення і жодного
-        // коду помилки. Обробник кидає `ECR-REQ-0422` з реченням із каталогу,
-        // і контролер лишається тим, чим має бути, — делегуванням.
+        // ⛔ The `page.IsValid` check moved to `ListUsersHandler`: here stood
+        // `BadRequest(new { error = "limit out of range 1..N" })` — plain
+        // JSON bypassing `ExceptionHandlingMiddleware`, a Ukrainian sentence and no
+        // error code. The handler throws `ECR-REQ-0422` with a sentence from the catalog,
+        // and the controller stays what it should be — delegation.
         var page = new CursorRequest(limit == 0 ? 50 : limit, cursor);
 
-        // ⛔ Хеш пароля і сіль не покидають сховище: у проєкції UserView їх
-        // немає за побудовою, а не «не додали» (ФВ-6.11).
+        // ⛔ The password hash and salt do not leave the store: the UserView projection
+        // does not have them by construction, not because "they were not added" (FR-6.11).
         return Ok(await listUsers.HandleAsync(page, clock.UtcNow, ct).ConfigureAwait(false));
     }
 
@@ -380,7 +380,7 @@ public sealed class SecurityController(
                 request.Sid, request.InitialPassword, request.RoleCodes ?? [], request.Email, ct)
             .ConfigureAwait(false);
 
-        // ⛔ У відповіді немає ні пароля, ні його хеша — лише ідентифікатор.
+        // ⛔ The response contains neither the password nor its hash — only the identifier.
         return Created($"/api/v1/users/{userId}", new Contracts.UserIdResponse(userId));
     }
 
@@ -574,19 +574,19 @@ public sealed class SecurityController(
     {
         ArgumentNullException.ThrowIfNull(request);
 
-        // Право, симуляція себе і порожня причина перевіряються в обробнику:
-        // правило має діяти незалежно від того, звідки його викликали.
+        // The right, self-simulation and an empty reason are checked in the handler:
+        // the rule must apply regardless of where it was called from.
         var sessionId = await startSimulation
             .HandleAsync(request.SubjectUserId, request.Reason, ct)
             .ConfigureAwait(false);
 
-        // ⛔ V-06: сеанс прив'язується до ЦЬОГО входу — claim у cookie. Без
-        // нього сеанс лише писався в журнал, а наступний же запит (і `/me`)
-        // будував профіль адміністратора з усіма правами.
+        // ⛔ V-06: the session is bound to THIS sign-in — a claim in the cookie. Without
+        // it the session was only written to the log, and the very next request (and `/me`)
+        // built an administrator profile with all rights.
         await ReissueCookieAsync(sessionId).ConfigureAwait(false);
 
-        // ⚠ Клієнт зобов'язаний показувати банер увесь сеанс — саме тому
-        // відповідь несе і суб'єкта, і прапорець, а не лише ідентифікатор.
+        // ⚠ The client must show the banner for the whole session — that is why
+        // the response carries both the subject and the flag, not just the identifier.
         return Created(
             $"/api/v1/security/simulation/{sessionId}",
             new Contracts.SimulationSessionResponse(sessionId, request.SubjectUserId, ReadOnly: true));
@@ -607,14 +607,14 @@ public sealed class SecurityController(
 
         try
         {
-            // Чужий сеанс — 403 з обробника: обрив чужого сеансу псує чужий аудит.
+            // Someone else's session — 403 from the handler: terminating someone else's session spoils someone else's audit.
             await endSimulation.HandleAsync(target, ct).ConfigureAwait(false);
         }
         catch (Ecr.Application.Errors.NotFoundException) when (target == own)
         {
-            // ⚠ Сеанс цього входу вже закритий (наприклад, в іншій вкладці до
-            // того, як ця отримала нову cookie): прибрати слід із cookie — і
-            // це й є завершення, а не помилка.
+            // ⚠ The session of this sign-in is already closed (for example, in another tab before
+            // this one received the new cookie): it should be removed from the cookie — and
+            // that is the termination, not an error.
         }
 
         if (target == own)
@@ -662,8 +662,8 @@ public sealed class SecurityController(
     [HttpPost("auth/change-password")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
-    // S9: запис заблоковано невдалими спробами (спільний із входом лічильник) —
-    // `ECR-AUTH-0423`; межа частоти на користувача — `ECR-REQ-0429`.
+    // S9: the account is blocked by failed attempts (a counter shared with sign-in) —
+    // `ECR-AUTH-0423`; the per-user rate limit — `ECR-REQ-0429`.
     [ProducesResponseType(StatusCodes.Status423Locked)]
     [ProducesResponseType(StatusCodes.Status429TooManyRequests)]
     public async Task<IActionResult> ChangePassword(
@@ -671,15 +671,15 @@ public sealed class SecurityController(
     {
         ArgumentNullException.ThrowIfNull(request);
 
-        // ⛔ Ні старий, ні новий пароль не потрапляють у лог, трасування чи
-        // відповідь (ФВ-6.11): вони існують лише як аргументи цього виклику.
+        // ⛔ Neither the old nor the new password gets into a log, trace or
+        // response (FR-6.11): they exist only as arguments of this call.
         await changePassword
             .HandleAsync(request.CurrentPassword, request.NewPassword, ct)
             .ConfigureAwait(false);
 
-        // ⚠ SecurityStamp у cookie застарів разом із паролем, і наступний запит
-        // отримав би 401 від SecurityStampMiddleware. Явний вихід зрозуміліший
-        // за раптову відмову на випадковому екрані.
+        // ⚠ The SecurityStamp in the cookie became stale together with the password, and the next request
+        // would get 401 from SecurityStampMiddleware. An explicit sign-out is clearer
+        // than a sudden refusal on a random screen.
         await HttpContext
             .SignOutAsync(Microsoft.AspNetCore.Authentication.Cookies.CookieAuthenticationDefaults.AuthenticationScheme)
             .ConfigureAwait(false);
@@ -723,10 +723,10 @@ public sealed record ReplaceRolePermissionsRequest(IReadOnlyList<string> Permiss
 /// <param name="RoleCodes">Ролі, які призначити одразу.</param>
 /// <param name="Email">Адреса для сповіщень; без неї листи не надходять (`ФВ-12`).</param>
 /// <remarks>
-/// ⚠ Три останні поля додані понад форму <c>05h</c>: без пароля неможливо
-/// створити локальний запис, а без ролей новий користувач не має жодного
-/// права — і «створили, але не працює» виглядало б як дефект системи.
-/// Позиційний префікс контракту не змінений (<c>D3-18</c>).
+/// ⚠ The last three fields were added beyond the <c>05h</c> form: without a password a local
+/// account cannot be created, and without roles a new user has no
+/// right at all — and "created but does not work" would look like a system defect.
+/// The positional prefix of the contract is not changed (<c>D3-18</c>).
 /// </remarks>
 public sealed record CreateUserRequest(
     string UserName,

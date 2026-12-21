@@ -6,15 +6,15 @@ import { GridFormulaBar } from '../GridFormulaBar';
 import { publishFocus, resetFocus } from '../focusStore';
 
 /**
- * Рядок формули на екрані (`UI-08`).
+ * Formula bar on screen (`UI-08`).
  *
- * ⛔ Фокус приходить зі СХОВИЩА (`focusStore.ts`), а не пропом: саме це й
- * перевіряється — компонент оновлюється від публікації фокуса, без жодного
- * перемальовування сітки навколо.
+ * ⛔ Focus comes from the STORE (`focusStore.ts`), not via a prop: this is exactly
+ * what is verified — the component updates from a focus publication, with no
+ * redraw of the grid around it.
  *
- * ⚠ Каталог у тесті не завантажений (той самий випадок, що й у
- * `gridColumns.requiredIndicator.test.ts`): `t()` повертає позначений ключ, і
- * твердження дивляться на ключ. Людський текст несе `09-seed.sql`.
+ * ⚠ The catalog is not loaded in the test (the same case as in
+ * `gridColumns.requiredIndicator.test.ts`): `t()` returns the marked key, and
+ * the assertions look at the key. The human text is carried by `09-seed.sql`.
  */
 
 function column(overrides: Partial<ColumnDto> = {}): ColumnDto {
@@ -82,9 +82,9 @@ function bar(): HTMLElement {
 }
 
 afterEach(() => {
-  // ⛔ Сховище модульне й переживає кінець тесту — так само, як
-  // `pendingStore.resetPending`: фокус одного сценарію інакше потрапив би в
-  // наступний.
+  // ⛔ The store is module-level and outlives the end of a test — just like
+  // `pendingStore.resetPending`: one scenario's focus would otherwise leak into
+  // the next.
   resetFocus();
 });
 
@@ -109,9 +109,9 @@ describe('GridFormulaBar', () => {
 
   it('фокус ЧУЖОГО зрізу цей рядок не чіпає', () => {
     /*
-     * ⛔ На аркуші одночасно змонтовано кілька сіток (`SheetTables.tsx`).
-     * Мутація, яку це ловить: спільний фокус на весь модуль — тоді клік в
-     * одній таблиці посував би рядок формули в усіх.
+     * ⛔ Several grids are mounted on a sheet at once (`SheetTables.tsx`).
+     * The mutation this catches: a shared focus for the whole module — then a click in
+     * one table would move the formula bar in all of them.
      */
     show();
 
@@ -130,8 +130,8 @@ describe('GridFormulaBar', () => {
     });
 
     /*
-     * ⛔ Мутаційний доказ вимоги «рядок формули»: прибери гілку `expression`
-     * із `GridFormulaBar` — і цього вузла в DOM не буде, тест падає
+     * ⛔ Mutation proof of the "formula bar" requirement: remove the `expression` branch
+     * from `GridFormulaBar` — and this node will not be in the DOM, the test fails with
      * `Рядка формули немає` / `expected null not to be null`.
      */
     const expression = bar().querySelector('[data-formula-bar-expression]');
@@ -140,8 +140,8 @@ describe('GridFormulaBar', () => {
   });
 
   it('обчислювана комірка без виразу КАЖЕ про це, а не мовчить', () => {
-    // ⚠ Порожнє місце тут читалося б як «формули немає»; сервер виразу поки
-    // не віддає взагалі (`formulaBar.ts`), і це названо словами.
+    // ⚠ An empty space here would read as "no formula"; the server does not yet return the
+    // expression at all (`formulaBar.ts`), and this is said in words.
     show();
 
     act(() => {

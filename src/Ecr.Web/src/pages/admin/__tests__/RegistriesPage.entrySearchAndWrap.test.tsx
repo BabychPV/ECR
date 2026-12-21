@@ -8,18 +8,18 @@ import { RegistriesPage } from '../RegistriesPage';
 import { testTheme } from '@/test/render';
 
 /**
- * UI-аудит-пас 8, lane4, два незалежні пункти на одній сторінці:
+ * UI audit pass 8, lane4, two independent items on one page:
  *
- * 1. (п.5) Довге ім'я запису довідника без пробілів (~570 символів у «Name ·
- *    English») не переноситься і не обтинається — розтягує клітинку, таблицю
- *    й ВСЮ сторінку.
- * 2. (п.6) Таблиця записів довідника — голий список без пошуку чи фільтра.
+ * 1. (item 5) A long registry entry name without spaces (~570 characters in "Name ·
+ *    English") is neither wrapped nor truncated — it stretches the cell, the table
+ *    and the WHOLE page.
+ * 2. (item 6) The registry entries table is a bare list with no search or filter.
  *
- * ✎ Тут довідник-пікер у шапці (`Select`) був заглушений легким `<select>`
- * як «той, що зависає під jsdom» (`Q-299`). Причина зависання знайдена й
- * усунена (рекурсія jsdom ↔ nwsapi на станових псевдокласах — коментар у
- * `src/test/setup.ts`); справжній `Select` рендериться тут без жодної зміни
- * тверджень.
+ * âœŽ Here the registry picker in the header (`Select`) used to be stubbed with a light `<select>`
+ * as "the one that hangs under jsdom" (`Q-299`). The cause of the hang was found and
+ * eliminated (jsdom â†” nwsapi recursion on stateful pseudo-classes â€” see the comment in
+ * `src/test/setup.ts`); the real `Select` is rendered here with no change to the
+ * assertions.
  */
 
 const SeededStrings: Record<string, string> = {
@@ -56,8 +56,8 @@ const registry = {
   sourceKind: 'Master',
 };
 
-// ⛔ П.5: ~570 символів без жодного пробілу — той самий розмір, що описаний
-// в аудиті ("~570 символів").
+// â›” Item 5: ~570 characters with no spaces â€” the same size as described
+// in the audit ("~570 characters").
 const longName = 'x'.repeat(570);
 
 const entries = [
@@ -128,12 +128,12 @@ describe('RegistriesPage: записи довідника (аудит-пас 8, 
 
     const cell = await screen.findByText(longName);
 
-    // ⛔ Мутаційний доказ: значення НЕ обрізане в коді (повне значення в
-    // DOM — обрізання, якщо колись знадобиться, мало б лишатися на боці
-    // CSS/браузера, а не ховати дані) і клітинка несе клас, що дозволяє
-    // браузеру переносити рядок замість розтягування таблиці. Видалення
-    // `className="ecr-wrap-anywhere"` у `RegistriesPage.tsx` зробить другий
-    // `expect` червоним.
+    // â›” Mutation proof: the value is NOT truncated in code (the full value is in the
+    // DOM â€” truncation, if ever needed, should stay on the side of
+    // CSS/the browser rather than hide data) and the cell carries a class that lets the
+    // browser wrap the line instead of stretching the table. Removing
+    // `className="ecr-wrap-anywhere"` in `RegistriesPage.tsx` turns the second
+    // `expect` red.
     expect(cell.textContent).toBe(longName);
     expect(cell.className).toContain('ecr-wrap-anywhere');
   });
@@ -150,8 +150,8 @@ describe('RegistriesPage: записи довідника (аудит-пас 8, 
     const search = screen.getByLabelText('Search');
     fireEvent.change(search, { target: { value: 'short' } });
 
-    // ⛔ Головне твердження: рядок «LONG» зникає, «SHORT» лишається —
-    // фільтр застосований, а не косметичний інпут без ефекту.
+    // â›” Main assertion: the "LONG" row disappears, "SHORT" stays â€”
+    // the filter is applied, not a cosmetic input with no effect.
     expect(screen.getByText('Kilogram')).toBeDefined();
     expect(screen.queryByText(longName)).toBeNull();
   });

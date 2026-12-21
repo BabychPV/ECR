@@ -6,10 +6,10 @@ import { cellChangeOrigins, isHumanOrigin } from '@/features/audit/api';
 import { testTheme } from '@/test/render';
 
 /**
- * ✎ C-1 (D-475): журнал змін комірок — подія «Помилка розрахунку» (`CalcError`) і її усунення (`CalcErrorResolved`).
- * Обидві — у фільтрі вкладки, з підписом каталогу й піктограмою, системні (не людські); код і входи — у причині.
+ * ✎ C-1 (D-475): cell change journal — the «Calculation error» event (`CalcError`) and its resolution (`CalcErrorResolved`).
+ * Both are in the tab filter, with a catalog label and an icon, system (not human); the code and inputs are in the reason.
  *
- * ⚠ Каталог у тестах не завантажено — `t` дає позначений ключ `⟦ключ⟧`.
+ * ⚠ The catalog is not loaded in tests — `t` gives a marked key `⟦key⟧`.
  */
 
 const Base: CellChange = {

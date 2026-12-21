@@ -2,11 +2,11 @@
 namespace Ecr.Application.Ports;
 
 /// <summary>
-/// ✎ D-565 (PERF-03): читання записаного трейсу — кроки рядка в прогоні й профілі прогонів (факт «чиї кроки записано»).
+/// ✎ D-565 (PERF-03): reading the written trace — row steps in a run and run profiles (the fact "whose steps were written").
 /// </summary>
 /// <remarks>
-/// ⚠ Мінімальне читання для діагностики проблеми рядка <c>StepError</c>: «який крок упав і з якими входами». Повний екран
-/// «Чому це число?» (FEATURE-HSE301-VIEW §10.3) — окрема робота; він бере ті самі кроки за адресою кроку.
+/// ⚠ Minimal read for diagnosing the <c>StepError</c> row issue: "which step failed and with which inputs". The full "Why is this
+/// number?" screen (FEATURE-HSE301-VIEW §10.3) is a separate piece of work; it takes the same steps by step address.
 /// </remarks>
 public interface ICalculationTraceReader
 {

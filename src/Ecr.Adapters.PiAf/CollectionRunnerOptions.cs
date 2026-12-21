@@ -3,66 +3,66 @@ using System.Globalization;
 namespace Ecr.Adapters.PiAf;
 
 /// <summary>
-/// Налаштування збирача (D-462): довжина шматка читання і видалення сирих точок, яких більше немає в джерелі.
+/// Collector settings (D-462): the read chunk length and deletion of raw points that no longer exist in the source.
 /// </summary>
 /// <param name="ChunkSize">
-/// Довжина шматка, на які ріжеться кожен інтервал читання; <c>null</c> — інтервал читається цілком (як до D-462).
+/// Length of the chunk each read interval is cut into; <c>null</c> - the interval is read whole (as before D-462).
 /// </param>
 /// <param name="DeleteMissingPoints">
-/// Чи видаляти сирі точки, яких джерело не віддало за ПОВНІСТЮ прочитаний шматок запитаного діапазону.
+/// Whether to delete raw points that the source did not return for a FULLY read chunk of the requested range.
 /// </param>
 /// <param name="DeleteMissingOnSecondary">
-/// ✎ Аудит 31.10 (G5): чи видаляти зниклі точки й тоді, коли шматок обслужила ЗАПАСНА адреса (може відставати);
-/// типово <c>false</c>.
+/// ✎ Audit 31.10 (G5): whether to delete vanished points even when the chunk was served by the FALLBACK address (may lag);
+/// default <c>false</c>.
 /// </param>
 /// <remarks>
-/// ⚠ Ключі читає <c>Program.cs</c> і передає в <see cref="DependencyInjection.AddPiAfAdapters"/>: адаптер не
-/// бере залежності від конфігурації, як і решта його налаштувань (секрети — за іменем, запити — через
+/// ⚠ The keys are read by <c>Program.cs</c> and passed to <see cref="DependencyInjection.AddPiAfAdapters"/>: the adapter does not
+/// depend on configuration, like the rest of its settings (secrets - by name, queries - via
 /// <c>ISecretProvider</c>).
 /// </remarks>
 public sealed record CollectionRunnerOptions(TimeSpan? ChunkSize, bool DeleteMissingPoints, bool DeleteMissingOnSecondary = false)
 {
-    /// <summary>Ключ перемикача видалення зниклих точок за відповіддю запасної адреси (G5).</summary>
+    /// <summary>Key of the switch for deleting vanished points based on the fallback address response (G5).</summary>
     public const string DeleteMissingOnSecondaryKey = "Collection:DeleteMissingOnSecondary";
 
-    /// <summary>Ключ довжини шматка в добах; <c>0</c> — без нарізки.</summary>
+    /// <summary>Key of the chunk length in days; <c>0</c> - no cutting.</summary>
     public const string ChunkDaysKey = "Collection:ChunkDays";
 
-    /// <summary>Ключ перемикача видалення зниклих точок.</summary>
+    /// <summary>Key of the switch for deleting vanished points.</summary>
     public const string DeleteMissingPointsKey = "Collection:DeleteMissingPoints";
 
-    /// <summary>Типова довжина шматка — 7 діб (рішення власника продукту, D-462).</summary>
+    /// <summary>Default chunk length - 7 days (product owner decision, D-462).</summary>
     /// <remarks>
-    /// ⛔ Нарізка НЕ змінює кількості запитів звичайного прогону: діапазон, що вміщається в шматок, читається
-    /// одним інтервалом, як до D-462. Сім діб — типове перекриття розкладу (<c>LookbackDays</c> = 7), тож плановий
-    /// прогін за замовчуванням — один запит на тег. Нарізаються лише довші діапазони (ручний збір за місяці,
-    /// довга прогалина) — заради продовження з місця зупинки. Розклад із <c>LookbackDays</c> понад
-    /// <c>Collection:ChunkDays</c> нарізався б — для нього треба підняти ключ.
+    /// ⛔ Cutting does NOT change the number of requests of an ordinary run: a range that fits in a chunk is read
+    /// as one interval, as before D-462. Seven days is the typical schedule overlap (<c>LookbackDays</c> = 7), so a scheduled
+    /// run is by default one request per tag. Only longer ranges are cut (manual collection over months,
+    /// a long gap) - in order to resume from where it stopped. A schedule with <c>LookbackDays</c> above
+    /// <c>Collection:ChunkDays</c> would be cut - for it the key must be raised.
     /// </remarks>
     public const int DefaultChunkDays = 7;
 
     /// <summary>
-    /// Стеля міток одного атрибута в одному шматку, за якої видалення зниклих точок ще ведеться.
+    /// Ceiling of timestamps of one attribute in one chunk up to which deletion of vanished points is still performed.
     /// </summary>
     /// <remarks>
-    /// Мільйон міток — 200 сторінок (<see cref="CollectionRunner.DefaultMaxPagesPerRead"/>), тобто вся стеля
-    /// читання атрибута за прогін; понад неї шматок не видаляє нічого.
+    /// A million timestamps is 200 pages (<see cref="CollectionRunner.DefaultMaxPagesPerRead"/>), i.e. the entire ceiling
+    /// of attribute reading per run; beyond it the chunk deletes nothing.
     /// </remarks>
     public const int MaxTrackedTimestamps = 1_000_000;
 
-    /// <summary>Поведінка до D-462: без нарізки і без видалення.</summary>
+    /// <summary>Behavior before D-462: no cutting and no deletion.</summary>
     public static CollectionRunnerOptions Off { get; } = new(null, false);
 
-    /// <summary>Типові значення продукту: доба, видалення ввімкнено.</summary>
+    /// <summary>Product default values: a day, deletion enabled.</summary>
     public static CollectionRunnerOptions Default { get; } =
         new(TimeSpan.FromDays(DefaultChunkDays), DeleteMissingPoints: true);
 
-    /// <summary>Налаштування з рядкових значень конфігурації; порожнє — типове.</summary>
-    /// <param name="chunkDays">Значення <see cref="ChunkDaysKey"/>.</param>
-    /// <param name="deleteMissingPoints">Значення <see cref="DeleteMissingPointsKey"/>.</param>
-    /// <param name="deleteMissingOnSecondary">Значення <see cref="DeleteMissingOnSecondaryKey"/>; порожнє — <c>false</c>.</param>
-    /// <returns>Налаштування збирача.</returns>
-    /// <exception cref="FormatException">Значення не читається (перевірку старту обійдено).</exception>
+    /// <summary>Settings from string configuration values; empty - default.</summary>
+    /// <param name="chunkDays">Value of <see cref="ChunkDaysKey"/>.</param>
+    /// <param name="deleteMissingPoints">Value of <see cref="DeleteMissingPointsKey"/>.</param>
+    /// <param name="deleteMissingOnSecondary">Value of <see cref="DeleteMissingOnSecondaryKey"/>; empty - <c>false</c>.</param>
+    /// <returns>Collector settings.</returns>
+    /// <exception cref="FormatException">The value cannot be read (startup validation was bypassed).</exception>
     public static CollectionRunnerOptions From(string? chunkDays, string? deleteMissingPoints, string? deleteMissingOnSecondary = null)
     {
         var days = string.IsNullOrWhiteSpace(chunkDays)

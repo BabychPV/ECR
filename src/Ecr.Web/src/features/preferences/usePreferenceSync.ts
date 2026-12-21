@@ -25,12 +25,12 @@ import {
 import { getPreferences } from './api';
 import { PreferenceSync, reportFailure, type PreferenceBinding } from './sync';
 
-/** Ключ запиту налаштувань. */
+/** Settings query key. */
 export const PreferencesQueryKey = ['me', 'preferences'] as const;
 
 /**
- * Ключ, під яким Mantine тримає тему в `localStorage`
- * (`localStorageColorSchemeManager` за замовчуванням).
+ * Key under which Mantine keeps the theme in `localStorage`
+ * (`localStorageColorSchemeManager` by default).
  */
 const ColorSchemeStorageKey = 'mantine-color-scheme-value';
 
@@ -49,23 +49,23 @@ function storedScheme(): MantineColorScheme | undefined {
   }
 }
 
-/** Код мови з реєстру: `en`, `kz`, … Довільний рядок у `setLanguage` не йде. */
+/** Language code from the registry: `en`, `kz`, … An arbitrary string does not go into `setLanguage`. */
 const LanguagePattern = /^[a-z]{2,3}$/;
 
 /**
- * Синхронізує щільність, мову, тему й згорнуте меню з сервером (`BE-20`).
+ * Synchronises density, language, theme and the collapsed menu with the server (`BE-20`).
  *
- * ⛔ `enabled` — лише після входу. Анонім на сторінці входу працює локально й
- * не робить жодного запиту.
+ * ⛔ `enabled` — only after sign-in. An anonymous user on the sign-in page works locally and
+ * makes no request.
  *
- * ⚠ localStorage лишається кешем першого рендера (без блимання); значення
- * сервера приходить пізніше й перемагає. Відмова `GET`/`PUT` мовчазна.
+ * ⚠ localStorage remains the first-render cache (no flash); the server
+ * value arrives later and wins. A `GET`/`PUT` failure is silent.
  *
- * `loginLanguage` (A3, A4-01) — мова, обрана на екрані входу (хай і збігається з профілем: збережене в
- * налаштуваннях значення може відрізнятися від профілю); `null` — вибору не було.
+ * `loginLanguage` (A3, A4-01) — the language chosen on the sign-in screen (even if it coincides with the profile: the value saved in
+ * settings may differ from the profile); `null` — there was no choice.
  *
- * @returns Номер покоління: зростає, коли застосовано значення сервера, яке
- * компонент із власним станом (перемикач щільності) мусить перечитати.
+ * @returns Generation number: grows when a server value is applied that
+ * a component with its own state (the density switch) must re-read.
  */
 export function usePreferenceSync(enabled: boolean, loginLanguage: string | null = null): number {
   const { colorScheme, setColorScheme } = useMantineColorScheme();
@@ -140,7 +140,7 @@ export function usePreferenceSync(enabled: boolean, loginLanguage: string | null
     refetchOnWindowFocus: false,
   });
 
-  // Вибір людини → сервер. Лише поки користувач увійшов.
+  // Person's choice → server. Only while the user is signed in.
   useEffect(() => {
     if (!enabled) return undefined;
 
@@ -165,16 +165,16 @@ export function usePreferenceSync(enabled: boolean, loginLanguage: string | null
     };
   }, [enabled, sync]);
 
-  // A3: мова, обрана на екрані входу (до відповіді сервера), — це вибір людини: пишеться на сервер і
-  // позначає ключ «зміненим», тож значення профілю з БД його не перекриє (`reconcile` такі пропускає).
+  // A3: the language chosen on the sign-in screen (before the server response) is a person's choice: it is written to the server and
+  // marks the key «changed», so the profile value from the DB does not override it (`reconcile` skips such keys).
   useEffect(() => {
     if (!enabled || loginLanguage === null || !LanguagePattern.test(loginLanguage)) return;
 
     sync.changed('language', loginLanguage);
   }, [enabled, loginLanguage, sync]);
 
-  // Тема живе в Mantine: зміну видно лише як новий `colorScheme`.
-  // ⚠ Перше значення — це кеш першого рендера, а не вибір: його не пишемо.
+  // The theme lives in Mantine: the change is visible only as a new `colorScheme`.
+  // ⚠ The first value is the first-render cache, not a choice: we do not write it.
   const lastScheme = useRef(colorScheme);
   useEffect(() => {
     if (lastScheme.current === colorScheme) return;
@@ -182,7 +182,7 @@ export function usePreferenceSync(enabled: boolean, loginLanguage: string | null
     if (enabled) sync.changed('theme', colorScheme);
   }, [colorScheme, enabled, sync]);
 
-  // Відповідь сервера застосовується рівно раз за сеанс.
+  // The server response is applied exactly once per session.
   const reconciled = useRef(false);
   useEffect(() => {
     if (!enabled || reconciled.current || query.data === undefined) return;

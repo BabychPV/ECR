@@ -3,11 +3,11 @@ using Ecr.Domain.ValueObjects;
 namespace Ecr.Application.Ports;
 
 /// <summary>
-/// Запис аудиту. Пакетний **навмисно**: окремий <c>INSERT</c> на кожну комірку
-/// не вкладається в бюджет збереження діапазону (300 мс на 100 комірок).
+/// Audit writes. Batched **on purpose**: a separate <c>INSERT</c> per cell
+/// does not fit the range save budget (300 ms per 100 cells).
 /// </summary>
 /// <remarks>
-/// ⛔ C4. Два різновиди подій, і різниця між ними — не стиль, а правда журналу:
+/// ⛔ C4. Two kinds of events, and the difference between them is not style but the truth of the journal:
 /// <list type="bullet">
 /// <item><b>Результатна</b> подія («роль перейменовано», «версію
 /// опубліковано») описує зміну і мусить жити РІВНО стільки, скільки вона:
@@ -24,15 +24,15 @@ namespace Ecr.Application.Ports;
 /// </remarks>
 public interface IAuditWriter
 {
-    /// <summary>Записує зміни комірок однією операцією, у тій самій транзакції.</summary>
+    /// <summary>Writes cell changes in one operation, in the same transaction.</summary>
     public Task WriteCellChangesAsync(IReadOnlyList<CellChangeRecord> changes, CancellationToken ct);
 
-    /// <summary>Записує структурну зміну.</summary>
+    /// <summary>Writes a structural change.</summary>
     public Task WriteStructureChangeAsync(StructureChangeRecord change, CancellationToken ct);
 
     /// <summary>
-    /// Записує групу структурних змін — по запису на зміну, як <see cref="WriteStructureChangeAsync"/>, але за
-    /// мінімум походів до сервера. За замовчуванням — поштучно; сховище перевизначає пакетним <c>INSERT</c>.
+    /// Writes a group of structural changes — one record per change, like <see cref="WriteStructureChangeAsync"/>, but with the
+    /// minimum of server round trips. By default — one by one; the store overrides it with a batch <c>INSERT</c>.
     /// </summary>
     public async Task WriteStructureChangesAsync(IReadOnlyList<StructureChangeRecord> changes, CancellationToken ct)
     {
@@ -43,14 +43,14 @@ public interface IAuditWriter
         }
     }
 
-    /// <summary>Записує подію безпеки.</summary>
+    /// <summary>Writes a security event.</summary>
     public Task WriteSecurityEventAsync(SecurityEventRecord evt, CancellationToken ct);
 
     /// <summary>
-    /// Записує групу подій безпеки за мінімум походів до сервера, у тій самій
-    /// транзакції. Для одиночної події лишається <see cref="WriteSecurityEventAsync"/>
-    /// — цей метод не замінює його, а додається поруч для викликачів, які й так
-    /// збирають список (наприклад, пер-рядковий слід імпорту CSV довідника).
+    /// Writes a group of security events with the minimum of server round trips, in the same
+    /// transaction. For a single event <see cref="WriteSecurityEventAsync"/> remains
+    /// — this method does not replace it but is added alongside for callers that
+    /// already collect a list (for example the per-row trace of a registry CSV import).
     /// </summary>
     public Task WriteSecurityEventsAsync(IReadOnlyList<SecurityEventRecord> events, CancellationToken ct);
 
@@ -64,7 +64,7 @@ public interface IAuditWriter
     /// </remarks>
     public Task WriteIndependentSecurityEventAsync(SecurityEventRecord evt, CancellationToken ct);
 
-    /// <summary>Записує подію публікації з diff <b>результатів</b>, а не коду (ФВ-9.6).</summary>
+    /// <summary>Writes a publication event with a diff of <b>results</b>, not of code (FR-9.6).</summary>
     public Task WritePublicationEventAsync(PublicationEventRecord evt, CancellationToken ct);
 }
 
@@ -85,13 +85,13 @@ public interface IAuditWriter
 /// <paramref name="IsLateEdit"/>.
 /// </param>
 /// <param name="IsOverwrite">
-/// ✎ D-447: правка свідомо перезаписала рядок, змінений кимось іншим після експорту книги
-/// (AN-114/D-338, <c>overwrittenRowKeys</c>). Окремо від <paramref name="Origin"/>: на поданому
-/// аркуші погоджувача <c>Origin = ApproverEdit</c>, і без цього прапорця позначка перезапису губилася.
+/// ✎ D-447: the edit deliberately overwrote a row changed by someone else after the workbook export
+/// (AN-114/D-338, <c>overwrittenRowKeys</c>). Separate from <paramref name="Origin"/>: on a submitted
+/// approver sheet <c>Origin = ApproverEdit</c>, and without this flag the overwrite mark would be lost.
 /// </param>
 /// <param name="Reason">
-/// ✎ D-461: причина ручного значення замість формули (<c>Origin = FormulaOverride</c>, <c>aud.CellChange.Reason</c>);
-/// <c>null</c> — для решти походжень.
+/// ✎ D-461: reason for a manual value instead of a formula (<c>Origin = FormulaOverride</c>, <c>aud.CellChange.Reason</c>);
+/// <c>null</c> for other origins.
 /// </param>
 public sealed record CellChangeRecord(
     DateTime ChangedAt,
@@ -108,7 +108,7 @@ public sealed record CellChangeRecord(
     bool IsOverwrite = false,
     string? Reason = null);
 
-/// <summary>Структурна зміна метаданих.</summary>
+/// <summary>Structural metadata change.</summary>
 public sealed record StructureChangeRecord(
     DateTime ChangedAt, int TemplateVersionId, string EntityType, int EntityId,
     Domain.Enums.ChangeClass ChangeClass, string Operation,
@@ -119,7 +119,7 @@ public sealed record SecurityEventRecord(
     DateTime ChangedAt, string EventType, int? TargetUserId, int? TargetRoleId,
     string? DetailsJson, int ChangedByUserId, string? CorrelationId);
 
-/// <summary>Публікація версії шаблону або методології.</summary>
+/// <summary>Publication of a template or methodology version.</summary>
 public sealed record PublicationEventRecord(
     DateTime ChangedAt, string EntityType, int EntityId,
     string? ResultDiffJson, string ChangeReason, int ChangedByUserId);

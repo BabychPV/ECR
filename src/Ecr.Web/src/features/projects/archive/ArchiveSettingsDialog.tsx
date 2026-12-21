@@ -15,14 +15,14 @@ import {
 } from './archiveSettingsApi';
 
 /**
- * ✎ project-window (етап 7, порція 2, P1): системні перемикачі архіву — автопозначка «заархівовано» після закриття вікна
- * і нічне перенесення повністю готового року в архів. `GET/PUT /api/v1/settings/project-archive`, глобальне
+ * ✎ project-window (stage 7, portion 2, P1): system archive switches — auto-mark "archived" after the window closes
+ * and nightly transfer of a fully ready year to the archive. `GET/PUT /api/v1/settings/project-archive`, global
  * `Project.Manage`.
  *
- * ⚠ Перемикачі діють на ВСІ проєкти: попередження видно завжди. Типові, коли значення ще не задавали: обидва
- * увімкнені (рішення власника 15.12) — їх показує сервер, клієнт не вгадує.
- * Сервер шле лише змінене (`null` — не змінювати), тож випадкове збереження не створює рядка перенесення.
- * ✎ archive-tails: розділ «що буде перенесено найближчої ночі» — `GET …/transfer-preview`, лише відкритим діалогом.
+ * ⚠ The switches affect ALL projects: the warning is always visible. Defaults when the value was never set: both
+ * enabled (owner decision 15.12) — shown by the server, the client does not guess.
+ * The server sends only what changed (`null` — do not change), so an accidental save does not create a transfer row.
+ * ✎ archive-tails: the "what will be transferred tonight" section — `GET …/transfer-preview`, only with the dialog open.
  */
 export function ArchiveSettingsDialog({
   opened,
@@ -44,7 +44,7 @@ export function ArchiveSettingsDialog({
   const [transfer, setTransfer] = useState(true);
   const [filled, setFilled] = useState(false);
 
-  // Поля — зі збереженого при КОЖНОМУ відкритті (щойно воно прочитане); фонове перечитування набраного не стирає.
+  // Fields come from the stored values on EVERY opening (as soon as read); a background re-read does not erase what was typed.
   useEffect(() => {
     if (!opened) setFilled(false);
   }, [opened]);
@@ -60,7 +60,7 @@ export function ArchiveSettingsDialog({
     mutationFn: saveProjectArchiveSettings,
     onSuccess: async (next) => {
       queryClient.setQueryData(projectArchiveSettingsKey, next);
-      // Панель готовності проєкту показує стан автопозначки.
+      // The project readiness panel shows the auto-mark state.
       await queryClient.invalidateQueries({
         predicate: (query) => query.queryKey[0] === 'projects' && query.queryKey[2] === 'archive-readiness',
       });
@@ -124,7 +124,7 @@ export function ArchiveSettingsDialog({
               loading={saving}
               data-dialog-primary
               onClick={() => {
-                // ⛔ B149 (KIT §6.9): кнопка закритого `Modal` нічого не міняє; і один запит за раз.
+                // ⛔ B149 (KIT §6.9): the button of a closed `Modal` changes nothing; and one request at a time.
                 if (!opened || save.isPending || disabledReason !== null) return;
                 save.mutate({
                   autoMark: autoMarkChanged ? autoMark : null,
@@ -142,8 +142,8 @@ export function ArchiveSettingsDialog({
 }
 
 /**
- * ✎ archive-tails: що нічне перенесення забрало б найближчої ночі — рік → проєкти (усі проєкти року переїжджають разом).
- * Лише читання; запит — щоразу, як діалог відкривають (план залежить від готовності, що змінюється протягом дня).
+ * ✎ archive-tails: what the nightly transfer would take tonight — year → projects (all projects of a year move together).
+ * Read-only; the request runs each time the dialog opens (the plan depends on readiness, which changes during the day).
  */
 function TransferPreview({ opened }: { readonly opened: boolean }): JSX.Element {
   const preview = useQuery({
@@ -183,10 +183,10 @@ function TransferPreview({ opened }: { readonly opened: boolean }): JSX.Element 
           })}
         </Text>
       ))}
-      {/* ✎ restore-tails: рік із чекаючим поверненням з архіву — не переїде цієї ночі (причина з сервера). */}
+      {/* ✎ restore-tails: a year with a pending restore from the archive — will not move tonight (reason from the server). */}
       {data?.blocked.map((year) => (
         <Text size="sm" c="dimmed" key={`blocked-${year.year}`} data-archive-transfer-preview-blocked={year.year}>
-          {/* Єдина причина блокування з сервера — ключ літералом (сторож EndpointCoverage). */}
+          {/* The single blocking reason from the server — a key as a literal (EndpointCoverage guard). */}
           {t('projects.archiveTransferPreview.restorePending', {
             year: year.year,
             projects: year.projects.map((project) => project.code).join(', '),

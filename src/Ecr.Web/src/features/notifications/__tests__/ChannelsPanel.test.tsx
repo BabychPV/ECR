@@ -6,16 +6,16 @@ import { ChannelsPanel } from '@/features/notifications/ChannelsPanel';
 import { testTheme } from '@/test/render';
 
 /**
- * Канали сповіщень (`BE-33`, екран `/admin/notifications`).
+ * Notification channels (`BE-33`, the `/admin/notifications` screen).
  *
- * ⛔ Два твердження, заради яких цей файл існує:
- *   1. відмова `GET …/channels` не виглядає як «каналів не заведено»
- *      (директива D15 §0, правило L10) — інакше адміністратор заводить канал,
- *      який уже є, а на сусідній панелі та сама відмова забирає вісь матриці
- *      правил;
- *   2. канал БЕЗ секрету названий попередженням, а не порожньою коміркою: він
- *      ввімкнений і не доставить нічого, і дізнаються про це рівно тоді, коли
- *      сповіщення були потрібні.
+ * ⛔ Two assertions this file exists for:
+ *   1. a refusal of `GET …/channels` does not look like "no channels set up"
+ *      (directive D15 §0, rule L10) - otherwise the administrator creates a channel
+ *      that already exists, and on the neighbouring panel the same refusal takes away the matrix axis
+ *      of rules;
+ *   2. a channel WITHOUT a secret is named by a warning, not an empty cell: it is
+ *      enabled and will deliver nothing, and this is discovered exactly when
+ *      notifications were needed.
  */
 
 const Refusal = {
@@ -25,7 +25,7 @@ const Refusal = {
   detail: 'перелік каналів прочитати не вдалося',
   errorCode: 'ECR-SYS-0500',
   correlationId: 'cid-channels-1',
-  // ⚠ Без ознаки подробиця до екрана не доходить (рішення про мову).
+    // ⚠ Without the flag the detail does not reach the screen (language decision).
   messageKey: 'err.ECR-SYS-0500.unexpected',
 };
 
@@ -95,8 +95,8 @@ afterEach(() => {
 });
 
 /**
- * U-3 (аудит 2026-11): «Remove URL» стирає секретну адресу вебхука, яку сервер не віддає назад — незворотно, тож
- * через підтвердження з назвою каналу (як видалення каналу, R-06/X-01).
+ * U-3 (audit 2026-11): "Remove URL" erases the secret webhook URL, which the server does not return - irreversibly, so
+ * via a confirmation with the channel name (like channel deletion, R-06/X-01).
  */
 describe('ChannelsPanel: «Remove URL» вебхука', () => {
   it('U-3: Remove URL питає підтвердження і лише після нього шле secret: null', async () => {
@@ -121,7 +121,7 @@ describe('ChannelsPanel: «Remove URL» вебхука', () => {
     const secretDialog = await screen.findByRole('dialog', { name: /notifications\.setWebhook/ });
     fireEvent.click(within(secretDialog).getByRole('button', { name: /notifications\.clearWebhook/ }));
 
-    // Запиту ще немає: спершу — діалог підтвердження з назвою каналу.
+        // No request yet: first the confirmation dialog with the channel name.
     const confirm = await screen.findByRole('dialog', { name: /notifications\.clearWebhookTitle/ });
     expect(secretCalls).toEqual([]);
 
@@ -144,10 +144,10 @@ describe('ChannelsPanel: відмова переліку ≠ «каналів н
     expect(screen.queryByRole('table')).toBeNull();
 
     /*
-     * ⚠ «Додати канал» ЛИШАЄТЬСЯ доступним, і це рішення, а не недогляд:
-     * завести канал при непрочитаному переліку законно, а заборона відняла б
-     * роботу, не відвернувши псування даних (дублікат видаляється). Заборонено
-     * рівно те, що псує дані, — як у запобіжнику архівації періодів.
+          * ⚠ "Add channel" REMAINS available, and this is a decision, not an oversight:
+          * creating a channel while the list is unread is legitimate, and a ban would take away
+          * work without preventing data corruption (a duplicate gets deleted). Exactly
+          * what corrupts data is forbidden - as in the period archiving guard.
      */
     expect(screen.getByText(/notifications\.addChannel/)).toBeDefined();
   }, 30_000);
@@ -156,8 +156,8 @@ describe('ChannelsPanel: відмова переліку ≠ «каналів н
     mockServer('ok');
     show();
 
-    // ⚠ Дзеркало: спершу дочекатися самих даних — інакше «банера немає» зелене
-    // на будь-якому коді.
+        // ⚠ Mirror: first wait for the data itself - otherwise "no banner" is green
+        // on any code.
     await screen.findByText('Ops mailbox');
 
     expect(screen.queryByRole('alert')).toBeNull();
@@ -169,8 +169,8 @@ describe('ChannelsPanel: відмова переліку ≠ «каналів н
 
     const row = await screen.findByRole('row', { name: /Duty channel/ });
 
-    // ⛔ Саме в рядку каналу без адреси — пошук по всьому екрану лишався б
-    // зеленим, якби попередження стояло не там.
+        // ⛔ Specifically in the row of a channel without an address - a search across the whole screen would stay
+        // green if the warning were placed elsewhere.
     expect(row.textContent ?? '').toContain('notifications.webhookMissing');
   }, 30_000);
 
@@ -181,17 +181,17 @@ describe('ChannelsPanel: відмова переліку ≠ «каналів н
     const row = await screen.findByRole('row', { name: /Ops mailbox/ });
 
     /*
-     * ⛔ Перевірено в коді сервера, а не за назвами контракту: секрет каналу
-     * читає лише `TeamsWebhookSender` (для нього це адреса вебхука), а
-     * `SmtpChannelSender` бере пароль із транспорту процесу. Тому «немає
-     * секрету» для пошти читалося б як незавершене налаштування — і
-     * адміністратор шукав би пароль, якого цей канал не спитає ніколи.
+          * ⛔ Verified in the server code, not by contract names: the channel secret
+          * is read only by `TeamsWebhookSender` (for it this is the webhook URL), while
+          * `SmtpChannelSender` takes the password from the process transport. So "no
+          * secret" for mail would read as an unfinished setup - and
+          * the administrator would look for a password this channel will never ask for.
      */
     expect(row.textContent ?? '').toContain('notifications.notApplicable');
     expect(row.textContent ?? '').not.toContain('notifications.webhookMissing');
 
-    // ⚠ Чому «не застосовується» — опис самої позначки, і вона в порядку
-    // табуляції: `title`, яким це пояснювалось раніше, не видно з клавіатури.
+        // ⚠ Why "not applicable" is the description of the badge itself, and it is in the
+        // tab order: the `title` that explained this earlier is not visible from the keyboard.
     const notApplicable = within(row).getByText(/notifications\.notApplicable/);
     expect(notApplicable.hasAttribute('title')).toBe(false);
     expect(notApplicable.tabIndex).toBe(0);
@@ -199,7 +199,7 @@ describe('ChannelsPanel: відмова переліку ≠ «каналів н
       within(row).queryAllByRole('paragraph', { description: /notifications\.secretNotUsedSmtp/ }),
     ).toContain(notApplicable);
 
-    // ⚠ І дії теж немає: збережена адреса для пошти нікуди не піде.
+        // ⚠ And there is no action either: a stored address for mail will go nowhere.
     expect(within(row).queryByText(/notifications\.setWebhook/)).toBeNull();
   }, 30_000);
 
@@ -209,15 +209,15 @@ describe('ChannelsPanel: відмова переліку ≠ «каналів н
 
     fireEvent.click(await screen.findByText(/notifications\.addChannel/));
 
-    // ⚠ Спершу дочекатися самої форми — інакше твердження про відсутність
-    // полів зелене просто тому, що модалка ще не відкрилася.
+        // ⚠ First wait for the form itself - otherwise the assertion about the absence of
+        // fields is green simply because the modal has not opened yet.
     await screen.findByLabelText(/notifications\.smtpRecipients/);
 
     /*
-     * ⛔ Полів `host`/`port`/`from`/`useTls` немає ні у формі, ні в контракті
-     * (рішення 2026-09-20): транспорт береться з налаштувань застосунку, а
-     * спроба зберегти їх — `422`. Показані, вони обіцяли б налаштування, якого
-     * не станеться.
+          * ⛔ The `host`/`port`/`from`/`useTls` fields are neither in the form nor in the contract
+          * (decision 2026-09-20): the transport is taken from the application settings, and
+          * an attempt to save them is `422`. If shown, they would promise a setting that
+          * will not happen.
      */
     expect(screen.queryByLabelText(/notifications\.smtpHost/)).toBeNull();
     expect(screen.queryByLabelText(/notifications\.smtpPort/)).toBeNull();
@@ -230,10 +230,10 @@ describe('ChannelsPanel: відмова переліку ≠ «каналів н
     show();
 
     /*
-     * ⚠ Каталог у тесті не вантажиться, тож `t()` повертає позначений ключ
-     * `⟦notifications.noChannels⟧`. Закриваюча дужка в шаблоні обов'язкова:
-     * без неї той самий вираз збігся б і з `noChannelsHint`, і випадок
-     * проходив би, навіть якби лишилася сама підказка без заголовка.
+          * ⚠ The catalog is not loaded in the test, so `t()` returns the marked key
+          * `⟦notifications.noChannels⟧`. The closing bracket in the template is required:
+          * without it the same expression would match `noChannelsHint` too, and the case
+          * would pass even if only the hint remained without the heading.
      */
     await screen.findByText(/notifications\.noChannels⟧/);
 

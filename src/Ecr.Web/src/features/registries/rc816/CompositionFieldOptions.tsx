@@ -11,7 +11,7 @@ import {
   type ParentDeletePolicy,
 } from './composition';
 
-/** Текст порушення — літералом, щоб сторож каталогу бачив кожен ключ. */
+/** The violation text — as a literal, so the catalog guard sees every key. */
 function issueText(issue: CompositionIssue): string {
   switch (issue) {
     case 'registries.rc816.issueMoreThanOne':
@@ -25,19 +25,19 @@ function issueText(issue: CompositionIssue): string {
   }
 }
 
-/** Нове поле конструктора в тій мірі, в якій його стосується композиція. */
+/** The constructor's new field to the extent that composition concerns it. */
 type Draft = CompositionDraft & { readonly dataType: string; readonly lookupRegistryDefId: number | null };
 
 /**
- * Перемикач «Частина батька» і політика видалення батька для НОВОГО поля `Lookup`
- * (`ФВ-8.16`, FEATURE-REGISTRY-TABLES §8.3: «композиція задається під час створення поля»).
+ * The "Part of parent" switch and the parent deletion policy for a NEW `Lookup` field
+ * (`FR-8.16`, FEATURE-REGISTRY-TABLES §8.3: "composition is set when the field is created").
  *
- * ⛔ Лише для нового поля: відношення наявного сервер не змінює
- * (`err.ECR-REG-0422.relationKindImmutable`) — наявні записи раптом стали б частинами, невидимими
- * без батька. Тому в рядку наявного поля цього контролю немає зовсім.
+ * ⛔ Only for a new field: the server does not change the relation of an existing one
+ * (`err.ECR-REG-0422.relationKindImmutable`) — existing entries would suddenly become parts, invisible
+ * without a parent. So an existing field's row has no such control at all.
  *
- * ⚠ Порушення (друге поле композиції, ціль — сам довідник, темпоральний довідник) показуються
- * словами до збереження; збереження однаково вирішує сервер (`RegistryCompositionRules.Validate`).
+ * ⚠ Violations (a second composition field, the target is the registry itself, a temporal registry) are shown
+ * in words before saving; the server decides the save anyway (`RegistryCompositionRules.Validate`).
  */
 export function CompositionFieldOptions<T extends Draft>({
   definition,

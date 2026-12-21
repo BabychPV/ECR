@@ -12,12 +12,12 @@ using Ecr.Domain.ValueObjects;
 namespace Ecr.Adapters.Excel;
 
 /// <summary>
-/// Імпорт із <c>.xlsx</c> — **завжди** через попередній перегляд diff (ФВ-4.3).
+/// Import from <c>.xlsx</c> - **always** through a diff preview (FR-4.3).
 /// </summary>
 /// <remarks>
-/// Імпорт без перегляду — це спосіб непомітно перезаписати чужу роботу.
-/// Тому застосування розділене на два кроки, і між ними користувач бачить,
-/// що саме зміниться, що конфліктує і що буде відхилено.
+/// Import without a preview is a way to quietly overwrite someone else's work.
+/// So applying is split into two steps, and between them the user sees
+/// exactly what will change, what conflicts and what will be rejected.
 /// </remarks>
 public sealed class ExcelImporter(
     IMetadataCache metadata,
@@ -32,36 +32,36 @@ public sealed class ExcelImporter(
     IUnitOfWork uow,
     IBackgroundJobScheduler jobs,
 
-    // ⛔ Спільні блокування аркушів книги беруться ЗАЗДАЛЕГІДЬ і в стабільному
-    // порядку (`ExcelImportSheetLockOrderTests`) — див. `ApplyAsync`.
+    // ⛔ Shared locks on the workbook sheets are taken IN ADVANCE and in a stable
+    // order (`ExcelImportSheetLockOrderTests`) - see `ApplyAsync`.
     ISheetEditGate sheetGate,
 
-    // Порти оверлею необов'язкові лише заради тестів, що конструюють імпортер
-    // вручну; у контейнері розв'язуються завжди.
+    // The overlay ports are optional only for the sake of tests that construct the importer
+    // by hand; always resolved in the container.
     IMethodologyStore? methodologies = null,
     ICalculationResultStore? results = null,
 
-    // ⛔ Y5-03: межі періоду — дата чинності запису довідника в перегляді (C7, D-158).
-    // Необов'язковий лише заради тестів, що конструюють імпортер вручну; без нього
-    // перевірки на дату в перегляді немає (решта причин діють), як і в PATCH без періоду.
+    // ⛔ Y5-03: period bounds - the effective date of a reference book record in the preview (C7, D-158).
+    // Optional only for the sake of tests that construct the importer by hand; without it
+    // the preview has no date check (the other reasons apply), as in a PATCH without a period.
     IPeriodStore? periods = null,
 
-    // ⛔ Permits PM-10: таблиці з прив'язкою «рядки з дозволу» не приймають нових рядків і зіставлених колонок з книги
-    // (`PermitBoundImportGuard`). Необов'язковий лише заради тестів, що конструюють імпортер вручну; `null` - без охоронця.
+    // ⛔ Permits PM-10: tables with a "rows from permit" binding accept no new rows or mapped columns from the workbook
+    // (`PermitBoundImportGuard`). Optional only for the sake of tests that construct the importer by hand; `null` - no guard.
     IPermitBindingStore? permitBindings = null,
 
-    // Permits PRMG: ціль-група читається як обʼєднання записів реєстрів-членів (`LookupTargetEntries`). `null` - груп немає.
+    // Permits PRMG: a group target is read as a union of member registry records (`LookupTargetEntries`). `null` - no groups.
     Ecr.Application.Permits.Groups.ILookupTargetResolver? groups = null,
 
-    // ✎ Q-17: за прапора `Collection:MonthColumnRouting` аркуші з таблицями «місяці в колонках» блокуються на ВСІ місяці року
-    // одним впорядкованим набором (див. `ApplyAsync`). `null` — поведінка до Q-17.
+    // ✎ Q-17: under the `Collection:MonthColumnRouting` flag, sheets with "months in columns" tables are locked for ALL months of the year
+    // as one ordered set (see `ApplyAsync`). `null` - behaviour before Q-17.
     IMonthColumnRouter? monthRouter = null,
 
-    // ✎ B20: назви груп і копій аркушів — для назви аркуша-копії в рядках перегляду («Vessel 2»). `null` — без назв
-    // (ручні конструкції в тестах); у контейнері розв'язується завжди.
+    // ✎ B20: group and sheet copy names - for the name of a copy sheet in preview rows ("Vessel 2"). `null` - no names
+    // (manual constructions in tests); always resolved in the container.
     IDocumentSheetCopyStore? sheetCopies = null) : IExcelImporter
 {
-    /// <summary>Порожній зріз — таблиця без жодного рядка чи непорожньої комірки.</summary>
+    /// <summary>Empty slice - a table without any row or non-empty cell.</summary>
     private static readonly IReadOnlyDictionary<string, long> EmptyRowIds =
         new Dictionary<string, long>(StringComparer.Ordinal);
 
@@ -71,17 +71,17 @@ public sealed class ExcelImporter(
     private static readonly IReadOnlyList<CellRecord> EmptySlice = [];
 
     /// <summary>
-    /// Скільки живе побудований diff.
+    /// How long a built diff lives.
     /// </summary>
     /// <remarks>
-    /// ⚠ Пів години — це час на перегляд, а не на робочий день. Diff — знімок
-    /// чужих даних на момент побудови; застосований назавтра, він перезаписав
-    /// би все, що зробили після нього, і виглядало б це як «імпорт зіпсував
-    /// документ».
+    /// ⚠ Half an hour is time for a review, not for a working day. A diff is a snapshot
+    /// of someone else's data at build time; applied the next day, it would overwrite
+    /// everything done after it, and it would look like "import corrupted the
+    /// document".
     /// </remarks>
     public static TimeSpan PreviewLifetime => TimeSpan.FromMinutes(30);
 
-    /// <summary>Налаштування збереження diff; спільні на всі виклики.</summary>
+    /// <summary>Diff storage settings; shared across all calls.</summary>
     private static readonly JsonSerializerOptions Options = new(JsonSerializerDefaults.Web);
 
     /// <inheritdoc />
@@ -89,9 +89,9 @@ public sealed class ExcelImporter(
     {
         ArgumentNullException.ThrowIfNull(file);
 
-        // ⛔ S10: огляд zip-каталогу потребує позиціювання. Потік без нього
-        // буферизується з тією ж стелею, що й тіло запиту, — інакше сам буфер
-        // став би обходом запобіжника.
+        // ⛔ S10: inspecting the zip directory needs positioning. A stream without it
+        // is buffered with the same ceiling as the request body - otherwise the buffer itself
+        // would become a way around the safeguard.
         var seekable = await XlsxSafetyGate.SeekableAsync(file, ct).ConfigureAwait(false)
                        ?? throw XlsxSafetyGate.Rejection("файл більший за стелю пакета");
         await using var buffered = ReferenceEquals(seekable, file) ? null : seekable;
@@ -99,9 +99,9 @@ public sealed class ExcelImporter(
         using var workbook = Open(seekable);
         var map = ReadMap(workbook);
 
-        // ⛔ Книга з чужого документа не імпортується в цей. Однакова
-        // структура шаблону робить таку книгу правдоподібною до останньої
-        // комірки — і саме тому перевірка тут, а не в очах користувача.
+        // ⛔ A workbook from another document is not imported into this one. An identical
+        // template structure makes such a workbook plausible down to the last
+        // cell - and that is why the check is here, not in the user's eyes.
         if (map.DocumentId != documentId)
         {
             throw new BusinessRuleException(
@@ -117,32 +117,32 @@ public sealed class ExcelImporter(
 
         var period = new PeriodKey(map.PeriodKey);
 
-        // ⛔ Q-236 (аудит фази 3, Excel-обмін). ВЕРСІЯ ШАБЛОНУ РЕЗОЛВИТЬСЯ З
-        // БД за documentId/period, а НЕ береться з `map.TemplateVersionId`.
-        // Той самий принцип, що й у `IRowStore.ResolveTableInstanceAsync`
-        // («клієнт не має диктувати, за якою версією тлумачити дані») —
-        // книга .xlsx тут рівно такий самий «клієнт», як і тіло HTTP-запиту:
-        // до `A7-29`/цього фікса код довіряв полю, записаному в файл на
-        // момент ЕКСПОРТУ, і republish шаблону між експортом і імпортом
-        // (звичайна подія за рік звітності) робив ВЕСЬ diff порівнянням проти
-        // структури, якої вже нема — з мовчазним ризиком не лише хибного
-        // типу комірки (`Read` нижче бере тип з цього знімка), а й того, що
-        // `ApplyAsync` впаде на `PatchCellsHandler` (він завжди резолвить
-        // ПОТОЧНУ версію) лише на ПІВ книги, лишивши решту незастосованою без
-        // жодного натяку в перегляді.
+        // ⛔ Q-236 (phase 3 audit, Excel exchange). The TEMPLATE VERSION IS RESOLVED FROM
+        // THE DB by documentId/period, NOT taken from `map.TemplateVersionId`.
+        // The same principle as in `IRowStore.ResolveTableInstanceAsync`
+        // ("the client must not dictate which version to interpret data by") -
+        // an .xlsx workbook is exactly such a "client" here, like an HTTP request body:
+        // before `A7-29`/this fix the code trusted a field written into the file at
+        // EXPORT time, and a template republish between export and import
+        // (an ordinary event over a reporting year) made the WHOLE diff a comparison against a
+        // structure that no longer exists - with a silent risk not only of a wrong
+        // cell type (`Read` below takes the type from this snapshot), but also that
+        // `ApplyAsync` would fail on `PatchCellsHandler` (it always resolves the
+        // CURRENT version) for only HALF of the workbook, leaving the rest unapplied without
+        // any hint in the preview.
         //
-        // ⚠ Той самий виклик заразом дає список `TableInstanceId`, які СПРАВДІ
-        // належать цьому документу за цей період — блок книги з чужим
-        // (чи вигаданим) `TableInstanceId` інакше пішов би прямо в пакетні
-        // читання рядків/комірок нижче без жодної перевірки належності.
-        // ⛔ Екземпляри таблиць створюються при ПЕРШОМУ відкритті документа
-        // (`GetDocumentTablesHandler`, `A7-30`). Документ, створений і ще не
-        // відкритий, їх не має, і перегляд імпорту відмовляв «документа не існує або він
-        // порожній» — хоча документ є і шаблон дає йому таблиці (UX-прохід
-        // 2026-09-24, живий стенд). Виклик ідемпотентний.
-        // ⛔ CNT-4 (аудит 2026-12): `map.PeriodKey` — дані з ФАЙЛУ, а створення екземплярів період не перевіряє
-        // (`doc.fn_VersionOf` дає версію для будь-якого ключа: 209912 теж). Періоду немає в проєкті документа — та сама
-        // відмова «періоду немає», що нижче, і ДО будь-якого запису.
+        // ⚠ The same call also yields the list of `TableInstanceId`s that REALLY
+        // belong to this document for this period - a workbook block with a foreign
+        // (or invented) `TableInstanceId` would otherwise go straight into the batch
+        // row/cell reads below without any ownership check.
+        // ⛔ Table instances are created on the FIRST opening of a document
+        // (`GetDocumentTablesHandler`, `A7-30`). A document that was created and not yet
+        // opened has none, and the import preview refused with "the document does not exist or is
+        // empty" - although the document exists and the template gives it tables (UX pass
+        // 2026-09-24, live stand). The call is idempotent.
+        // ⛔ CNT-4 (audit 2026-12): `map.PeriodKey` is data from the FILE, and instance creation does not check the period
+        // (`doc.fn_VersionOf` gives a version for any key: 209912 too). The period is not in the document's project - the same
+        // "no such period" refusal as below, and BEFORE any write.
         if (!await DocumentPeriodGuard.ExistsAsync(periods, documentId, map.PeriodKey, ct).ConfigureAwait(false))
         {
             throw PeriodMissing(documentId, map.PeriodKey);
@@ -169,12 +169,12 @@ public sealed class ExcelImporter(
         var profile = await access.BuildProfileAsync(userId, ct).ConfigureAwait(false);
         var (lookups, unusableLookups, ambiguousLookups, hiddenLookups) = await LookupsAsync(snapshot, documentId, map.PeriodKey, profile, ct).ConfigureAwait(false);
 
-        // ⛔ S6 (ФВ-6.6): межі читання того, хто імпортує. Перегляд порівнює
-        // книгу з ПОТОЧНИМИ значеннями, і будь-яка відповідь, що залежить від
-        // значення прихованої комірки («нічого не зміниться» проти «відмова»),
-        // — оракул: підставляючи числа в книгу, прочитати приховане можна було
-        // без жодного права на читання. Приховане порівнянню не віддається
-        // зовсім (див. нижче і `ImportDiffBuilder.Build`).
+        // ⛔ S6 (FR-6.6): read limits of the importer. The preview compares the
+        // workbook with CURRENT values, and any answer that depends on
+        // the value of a hidden cell ("nothing will change" versus "refusal")
+        // is an oracle: by substituting numbers into the workbook one could read hidden data
+        // without any read right. Hidden data is not given to the comparison
+        // at all (see below and `ImportDiffBuilder.Build`).
         var readable = (await access.ReadScopeAsync(profile, documentId, ct).ConfigureAwait(false)).InPeriod(period);
 
         var diffs = new List<TableDiff>(map.Tables.Count);
@@ -182,27 +182,27 @@ public sealed class ExcelImporter(
         var rejected = new List<ImportRejection>();
         var overwritable = new List<ImportChange>();
 
-        // ⛔ Q-168 (аудит фази 2, продуктивність). Таблиці з файлу, яких немає
-        // в чинній версії шаблону, відхиляються ТУТ, ДО пакетного читання —
-        // інакше довелося б або читати рядки/комірки для екземпляра, який
-        // діагностика все одно відкине, або гілкувати пакетний запит під
-        // список, що звужується в циклі.
+        // ⛔ Q-168 (phase 2 audit, performance). Tables from the file that are absent
+        // from the current template version are rejected HERE, BEFORE the batch read -
+        // otherwise we would have to either read rows/cells for an instance that
+        // diagnostics would reject anyway, or branch the batch query on
+        // a list that narrows in the loop.
         var validBlocks = new List<(ExcelTableBlock Block, TableDef Table)>(map.Tables.Count);
 
         foreach (var block in map.Tables)
         {
-            // ⛔ Q-236: екземпляр з файлу має належати ЦЬОМУ документу за
-            // ЦЕЙ період, і його `TableDefId` — збігатися з тим, що зараз
-            // справді стоїть у БД за цим `TableInstanceId`. Без цієї
-            // перевірки книга з чужого документа (той самий шаблон, інший
-            // проєкт) могла б підмінити `TableInstanceId` і змусити код нижче
-            // прочитати рядки й комірки ЧУЖОГО екземпляра ще ДО будь-якого
-            // рішення про доступ.
+            // ⛔ Q-236: an instance from the file must belong to THIS document for
+            // THIS period, and its `TableDefId` must match what is
+            // actually in the DB now for this `TableInstanceId`. Without this
+            // check a workbook from another document (same template, different
+            // project) could substitute `TableInstanceId` and make the code below
+            // read rows and cells of a FOREIGN instance even BEFORE any
+            // access decision.
             //
-            // ⛔ S6: таблиця під забороною читання — та сама відмова, що й
-            // неіснуючий екземпляр, і ДО читання її рядків і комірок. Інакше
-            // відмова несла б код і назву прихованої таблиці зі знімка, а
-            // «зміна проти відмови» — чи збігається її значення з книжковим.
+            // ⛔ S6: a table forbidden for reading gets the same refusal as a
+            // non-existent instance, and BEFORE its rows and cells are read. Otherwise
+            // the refusal would carry the code and name of the hidden table from the snapshot, and
+            // "change versus refusal" - whether its value matches the workbook one.
             if (!validInstances.TryGetValue(block.TableInstanceId, out var actualTableDefId)
                 || actualTableDefId != block.TableDefId
                 || !readable.CanReadTable(actualTableDefId))
@@ -228,12 +228,12 @@ public sealed class ExcelImporter(
                 continue;
             }
 
-            // ⛔ Y5-04 (аудит 7): аркуш таблиці перейменовано або видалено в Excel після
-            // експорту. `workbook.Worksheet(name)` нижче кидав ArgumentException, а той ішов у
-            // 500 ECR-SYS-0500 — і переглянути не можна було жодної таблиці книги. Тепер —
-            // відмова цієї таблиці з поясненням; решта книги переглядається як звичайно.
-            // ⚠ Назву аркуша в текст не вставляємо: людина бачить таблицю в переліку відмов,
-            // а файл — Deny-контекст (`DenyLeakGuardTests`).
+            // ⛔ Y5-04 (audit 7): the table's sheet was renamed or deleted in Excel after
+            // export. `workbook.Worksheet(name)` below threw ArgumentException, which went into
+            // 500 ECR-SYS-0500 - and no table of the workbook could be previewed. Now -
+            // refusal of this table with an explanation; the rest of the workbook is previewed as usual.
+            // ⚠ We do not insert the sheet name into the text: the person sees the table in the refusal list,
+            // and the file is a Deny context (`DenyLeakGuardTests`).
             if (!workbook.Worksheets.TryGetWorksheet(block.SheetName, out _))
             {
                 rejected.Add(new ImportRejection(
@@ -251,20 +251,20 @@ public sealed class ExcelImporter(
 
         var tableInstanceIds = validBlocks.ConvertAll(v => v.Block.TableInstanceId);
 
-        // ⛔ Три пакетні запити на ВСЮ книгу замість трьох на КОЖНУ таблицю
-        // (~90 у типовому шаблоні): GetRowIdsBatchAsync і GetRowVersionsBatchAsync
-        // поруч, ReadSlicesAsync — той самий прийом, що вже закрив Q-165 для
+        // ⛔ Three batch queries for the WHOLE workbook instead of three for EACH table
+        // (~90 in a typical template): GetRowIdsBatchAsync and GetRowVersionsBatchAsync
+        // side by side, ReadSlicesAsync - the same technique that Q-165 already closed for
         // ValidateDocumentHandler.
         var rowIdsBatch = await rowStore.GetRowIdsBatchAsync(tableInstanceIds, period, ct).ConfigureAwait(false);
         var versionsBatch = await rowStore.GetRowVersionsBatchAsync(tableInstanceIds, period, ct).ConfigureAwait(false);
         var slicesBatch = await cellStore.ReadSlicesAsync(tableInstanceIds, period, ct).ConfigureAwait(false);
 
-        // ⛔ P1 (живий прохід 2026-10-01): експорт пише в колонку `Calculated`
-        // ЧИСЛО методології (`CalculatedCellOverlay`, F-02), а не формулу, тож
-        // пропуск «обчислювана з формулою» не спрацьовує, а в `doc.CellValue`
-        // значення такої колонки немає — незмінена книга давала ECR-CELL-4221.
-        // Порівнюємо з тим самим оверлеєм, що пише експорт: рівне — мовчки
-        // пропуск, змінене — відхилення як і раніше.
+        // ⛔ P1 (live pass 2026-10-01): export writes into the `Calculated` column the
+        // methodology NUMBER (`CalculatedCellOverlay`, F-02), not a formula, so
+        // the "calculated with a formula" skip does not fire, and `doc.CellValue` has no
+        // value for such a column - an unchanged workbook gave ECR-CELL-4221.
+        // We compare with the same overlay that export writes: equal - silently
+        // skipped, changed - rejected as before.
         if (methodologies is not null && results is not null)
         {
             var included = tableInstanceIds.ToHashSet();
@@ -280,33 +280,33 @@ public sealed class ExcelImporter(
                 .ConfigureAwait(false);
         }
 
-        // ⚠ Рішення про доступ — ПАКЕТНО на зріз. Поштучна перевірка
-        // тисяч комірок імпорту не вкладається в жоден бюджет і саме тому
-        // спокушає її пропустити.
-        // ⛔ P8 (перф-аудит): і не на зріз по черзі, а одним викликом на ВСЮ
-        // книгу. Доти `CanEditSliceAsync` на кожну таблицю коштував ~5–7
-        // звернень, тобто ~91 × 6 на типовий шаблон; тепер — стала кількість,
-        // незалежна від числа таблиць (`ImportPreviewAccessQueryCountTests`).
-        // ✎ P-1201-SUBMIT-LOCK: поданий аркуш — `DocumentSubmitted` кожному, і тут, і під блокуванням застосування
+        // ⚠ The access decision is BATCHED per slice. A per-item check of
+        // thousands of import cells fits no budget and that is exactly why
+        // it tempts one to skip it.
+        // ⛔ P8 (perf audit): and not slice by slice, but with one call for the WHOLE
+        // workbook. Before that `CanEditSliceAsync` per table cost ~5-7
+        // calls, i.e. ~91 × 6 for a typical template; now a constant number,
+        // independent of the number of tables (`ImportPreviewAccessQueryCountTests`).
+        // ✎ P-1201-SUBMIT-LOCK: a submitted sheet - `DocumentSubmitted` for everyone, both here and under the apply lock
         // (`PatchCellsHandler.EnsureWorkbookSheetsEditableAsync`).
         var decisionsBatch = await access
             .CanEditSlicesAsync(profile, tableInstanceIds, ct)
             .ConfigureAwait(false);
 
-        // ⛔ PM-10: один дешевий запит; прив'язки читаються лише коли вони є. Без прив'язок (усі таблиці Land та решта)
-        // шлях імпорту не змінюється.
+        // ⛔ PM-10: one cheap query; bindings are read only when there are any. Without bindings (all Land tables and the rest)
+        // the import path does not change.
         var permitLocked = await PermitLockedColumnsAsync(validBlocks.ConvertAll(v => v.Table.Id), ct).ConfigureAwait(false);
 
-        // ✎ B20 (F13 #829, C-3): у групі з копіями та сама таблиця стоїть на кожному аркуші, і рядок перегляду з лише
-        // назвою таблиці не казав, чий це рядок — «Vessel 1» чи «Vessel 2».
+        // ✎ B20 (F13 #829, C-3): in a group with copies the same table stands on every sheet, and a preview row with only
+        // the table name did not say whose row it is - "Vessel 1" or "Vessel 2".
         var sheetCopyNames = await SheetCopyNamesAsync(documentId, snapshot.Sheets, tables, instances, ct).ConfigureAwait(false);
 
         foreach (var (block, table) in validBlocks)
         {
             var worksheet = workbook.Worksheet(block.SheetName);
 
-            // ⛔ Немає рішень на екземпляр — відмова, а не порожній словник:
-            // `ImportDiffBuilder` читає відсутнє рішення як «заборони немає».
+            // ⛔ No decisions for an instance - refusal, not an empty dictionary:
+            // `ImportDiffBuilder` reads a missing decision as "no prohibition".
             if (!decisionsBatch.TryGetValue(block.TableInstanceId, out var decisions))
             {
                 throw new InvalidOperationException(
@@ -333,8 +333,8 @@ public sealed class ExcelImporter(
                 diff = PermitBoundImportGuard.Apply(diff, lockedCodes);
             }
 
-            // ✎ B20/B27: кожен рядок перегляду — зі своїм екземпляром (перезапис позначає саме його) і, у групі з
-            // копіями, з назвою аркуша-копії.
+            // ✎ B20/B27: every preview row comes with its instance (an overwrite marks exactly it) and, in a group with
+            // copies, with the name of the copy sheet.
             diff = WithSource(diff, block.TableInstanceId, sheetCopyNames.GetValueOrDefault(block.TableInstanceId));
 
             diffs.Add(diff);
@@ -343,9 +343,9 @@ public sealed class ExcelImporter(
             overwritable.AddRange(diff.Overwritable ?? []);
         }
 
-        // ⛔ `V-10`: значення поза рядками таблиць (порожній документ, рядок під
-        // таблицею) — відмова з поясненням, а не мовчазний пропуск, після якого
-        // діалог каже «файл збігається з аркушем».
+        // ⛔ `V-10`: values outside table rows (an empty document, a row under
+        // a table) - a refusal with an explanation, not a silent skip, after which
+        // the dialog says "the file matches the sheet".
         foreach (var sheet in validBlocks.GroupBy(v => v.Block.SheetName, StringComparer.OrdinalIgnoreCase))
         {
             rejected.AddRange(StrayValueDetector.Find(workbook.Worksheet(sheet.Key), [.. sheet]));
@@ -356,9 +356,9 @@ public sealed class ExcelImporter(
         await previews
             .SaveAsync(
                 token,
-                // ⛔ L6-02 / N1-04: версія шаблону, за якою побудовано перегляд, їде в план — під
-                // замком структури `ApplyAsync` звіряє її з версією проєкту.
-                // ✎ RC21 (EA-6): виконавець із передачею — «все або нічого» при застосуванні.
+                // ⛔ L6-02 / N1-04: the template version the preview was built on goes into the plan - under
+                // the structure lock `ApplyAsync` checks it against the project version.
+                // ✎ RC21 (EA-6): an assignee with a delegation - "all or nothing" on apply.
                 JsonSerializer.Serialize(
                     new ImportPlan(
                         documentId, map.PeriodKey, diffs, userId, instances[0].TemplateVersionId,
@@ -369,17 +369,17 @@ public sealed class ExcelImporter(
                 ct)
             .ConfigureAwait(false);
 
-        // Конфліктів на етапі перегляду ще немає: вони з'являються, якщо між
-        // переглядом і застосуванням хтось правив ті самі рядки. Показувати їх
-        // наперед означало б вигадати їх.
+        // There are no conflicts at the preview stage yet: they appear if between
+        // preview and apply someone edited the same rows. Showing them
+        // in advance would mean inventing them.
         return new ImportPreview(
             token, changes, rejected, [], overwritable, OutdatedWorkbook(map) ? [ImportMessageKeys.OutdatedWorkbook] : null);
     }
 
     /// <summary>
-    /// ✎ B20: показувана назва аркуша кожного екземпляра таблиці, чия група аркуша має копії («&lt;Назва&gt; N»,
-    /// <see cref="SheetCopyNaming"/> — те саме правило, що вкладки API й аркуші книги). Екземпляри аркушів без копій
-    /// сюди не потрапляють: там досить назви таблиці.
+    /// ✎ B20: displayed sheet name of every table instance whose sheet group has copies ("&lt;Name&gt; N",
+    /// <see cref="SheetCopyNaming"/> - the same rule as API tabs and workbook sheets). Sheet instances without copies
+    /// are not included: the table name is enough there.
     /// </summary>
     private async Task<Dictionary<long, LocalizedText>> SheetCopyNamesAsync(
         long documentId,
@@ -426,8 +426,8 @@ public sealed class ExcelImporter(
     }
 
     /// <summary>
-    /// ✎ B20/B27: кожен рядок diff таблиці (зміни, відмови, перезаписувані) несе свій екземпляр таблиці і назву
-    /// аркуша-копії (<c>null</c> — аркуш без копій).
+    /// ✎ B20/B27: every table diff row (changes, refusals, overwritable) carries its table instance and the name
+    /// of the copy sheet (<c>null</c> - a sheet without copies).
     /// </summary>
     private static TableDiff WithSource(TableDiff diff, long tableInstanceId, LocalizedText? sheetName) => diff with
     {
@@ -439,7 +439,7 @@ public sealed class ExcelImporter(
             .Select(c => c with { TableInstanceId = tableInstanceId, SheetNameL10n = sheetName }).ToList(),
     };
 
-    /// <summary>Таблиця → коди її зіставлених колонок, для таблиць із чинною прив'язкою «рядки з дозволу».</summary>
+    /// <summary>Table → codes of its mapped columns, for tables with an effective "rows from permit" binding.</summary>
     private async Task<IReadOnlyDictionary<int, IReadOnlySet<string>>> PermitLockedColumnsAsync(
         List<int> tableDefIds, CancellationToken ct)
     {
@@ -464,20 +464,20 @@ public sealed class ExcelImporter(
     }
 
     /// <summary>
-    /// Чи вивантажено книгу до того, як карта почала нести версії рядків (D1-02)
-    /// і відбитки введених комірок (AN-118).
+    /// Whether the workbook was exported before the map began to carry row versions (D1-02)
+    /// and entered cell fingerprints (AN-118).
     /// </summary>
     /// <remarks>
-    /// ⛔ AN-118 (R1-02). Без версії рядок, змінений після експорту, не стає
-    /// конфліктом, а без відбитка незмінена комірка конфліктного рядка не
-    /// відрізняється від правки: застаріле значення з такої книги повертає
-    /// новіше чуже і, бувши записане імпортом, стає «людським» (`HumanOriginsSql`)
-    /// — інтеграція його більше не виправить. Відмовляти таку книгу не можна:
-    /// у ній бувають тижні офлайн-правок (D-41), і відмова змусила б людину
-    /// вводити їх наново. Тож — попередження в перегляді: людина бачить перелік
-    /// змін і може вивантажити книгу заново.
-    /// ⚠ Блок без введених колонок відбитка не має й не потребує; рядок без
-    /// версії в новій книзі не буває (експорт бере версії тим самим пакетом, що й рядки).
+    /// ⛔ AN-118 (R1-02). Without a version a row changed after export does not become
+    /// a conflict, and without a fingerprint an unchanged cell of a conflicting row is not
+    /// distinguished from an edit: a stale value from such a workbook brings back
+    /// someone else's newer one and, once written by import, becomes "human" (`HumanOriginsSql`)
+    /// - integration will no longer correct it. Rejecting such a workbook is not allowed:
+    /// weeks of offline edits can sit in it (D-41), and a refusal would force a person
+    /// to enter them again. So - a warning in the preview: the person sees the list
+    /// of changes and can export the workbook again.
+    /// ⚠ A block without entered columns has no fingerprint and needs none; a row without a
+    /// version does not occur in a new workbook (export takes versions in the same batch as rows).
     /// </remarks>
     public static bool OutdatedWorkbook(ExcelWorkbookMap map)
     {
@@ -488,7 +488,7 @@ public sealed class ExcelImporter(
             && block.Rows.Any(row => row.Version is null || row.Cells is null));
     }
 
-    /// <summary>Скільки комірок змінить diff без перезапису конфліктних рядків (AN-103).</summary>
+    /// <summary>How many cells the diff will change without overwriting conflicting rows (AN-103).</summary>
     public Task<int> CountPendingChangesAsync(long documentId, string previewToken, CancellationToken ct)
         => CountPendingChangesAsync(documentId, previewToken, null, ct);
 
@@ -501,60 +501,60 @@ public sealed class ExcelImporter(
         return Effective(plan, overwriteRows).Plan.Tables.Sum(t => t.Changes.Count);
     }
 
-    /// <summary>Застосовує diff без перезапису конфліктних рядків (AN-103).</summary>
+    /// <summary>Applies the diff without overwriting conflicting rows (AN-103).</summary>
     public Task<PatchCellsResponse> ApplyAsync(long documentId, string previewToken, CancellationToken ct)
         => ApplyAsync(documentId, previewToken, null, ct);
 
     /// <inheritdoc />
     /// <remarks>
-    /// ⛔ `DAT-05` («усе або нічого»). До цієї правки цикл нижче кликав
-    /// <c>patch.HandleAsync</c> на КОЖНУ таблицю окремо — кожну зі своєю
-    /// транзакцією і своєю задачею перерахунку. Конфлікт на третій із десяти
-    /// означав: дві вже застосовано й закомічено, клієнт отримує помилку БЕЗ
-    /// переліку застосованого, документ лишається в стані, якого ніхто не
-    /// замовляв. Головний аргумент не в транзакціях: користувач щойно бачив
-    /// diff ЦІЛОЇ КНИГИ і натиснув «Apply» на нього — часткове застосування не
-    /// відповідає жодному екрану системи (`D14-04`). Альтернатива «частковий
-    /// результат із переліком» відхилена свідомо: вона чесніша за колишню
-    /// поведінку, але вимагає нового екрана «застосовано 2 з 10» і лишає той
-    /// самий незамовлений стан.
+    /// ⛔ `DAT-05` ("all or nothing"). Before this change the loop below called
+    /// <c>patch.HandleAsync</c> for EACH table separately - each with its
+    /// own transaction and its own recalculation job. A conflict on the third of ten
+    /// meant: two already applied and committed, the client gets an error WITHOUT
+    /// a list of what was applied, and the document is left in a state nobody
+    /// ordered. The main argument is not transactions: the user had just seen the
+    /// diff of the WHOLE WORKBOOK and pressed "Apply" on it - a partial apply
+    /// matches no screen of the system (`D14-04`). The alternative "partial
+    /// result with a list" was rejected deliberately: it is more honest than the former
+    /// behaviour, but requires a new "applied 2 of 10" screen and leaves the same
+    /// unordered state.
     ///
-    /// ⚠ Одна транзакція на всю книгу працює без змін у сховищах:
-    /// <c>NormalizedCellStore.ApplyAsync</c> приєднується до ambient-транзакції
-    /// (<c>db.Database.CurrentTransaction</c>) замість відкриття власної,
-    /// <c>RowStore</c>, <c>DocumentStore</c> і <c>AuditWriter</c> ідуть через
-    /// ТОЙ САМИЙ <c>EcrDbContext</c> (один DI-скоуп), а вкладений
-    /// <c>ExecuteInTransactionAsync</c> усередині <c>PatchCellsHandler</c>
-    /// бачить відкриту транзакцію і просто виконує тіло, лишаючи коміт нам.
+    /// ⚠ One transaction for the whole workbook works without changes in the stores:
+    /// <c>NormalizedCellStore.ApplyAsync</c> joins the ambient transaction
+    /// (<c>db.Database.CurrentTransaction</c>) instead of opening its own,
+    /// <c>RowStore</c>, <c>DocumentStore</c> and <c>AuditWriter</c> go through
+    /// the SAME <c>EcrDbContext</c> (one DI scope), and the nested
+    /// <c>ExecuteInTransactionAsync</c> inside <c>PatchCellsHandler</c>
+    /// sees the open transaction and simply runs the body, leaving the commit to us.
     ///
-    /// ⚠ Ціна — довша транзакція; межу задає розмір книги (`S-16`/`S-17`), а
-    /// під RCSI читачів вона не блокує.
+    /// ⚠ The price is a longer transaction; the limit is set by the workbook size (`S-16`/`S-17`), and
+    /// under RCSI it does not block readers.
     ///
-    /// ⚠ Перерахунок ставиться ОДИН на документ. Момент — за планувальником
+    /// ⚠ Recalculation is queued ONCE per document. The moment depends on the scheduler
     /// (MI-02 (в), <see cref="IBackgroundJobScheduler.EnlistsInCallerTransaction"/>):
-    /// черга в базі — ОСТАННІМ оператором транзакції книги, після всього запису
-    /// (відкат книги відкочує й задачу); Quartz тримає чергу в пам'яті — ПІСЛЯ
-    /// коміту, бо воркер стартує раніше за коміт і прочитав би або старі дані,
-    /// або — після відкату — дані, яких не було ніколи.
+    /// a database queue - as the LAST statement of the workbook transaction, after all writes
+    /// (a workbook rollback rolls back the job too); Quartz keeps the queue in memory - AFTER
+    /// the commit, because the worker starts before the commit and would read either old data
+    /// or - after a rollback - data that never existed.
     ///
-    /// ⛔ Саме останнім (умова «Аудиту» 2): постановка на ціль бере
-    /// UPDLOCK+HOLDLOCK на слот у <c>UX_JobProgress_Target_Queued</c> до кінця
-    /// транзакції, і на початку чи посередині книги він тримався б увесь її
-    /// запис (<c>ExcelImportTransactionalEnqueueTests</c> — тест порядку).
+    /// ⛔ Precisely last (condition "Audit" 2): enqueueing on a target takes
+    /// UPDLOCK+HOLDLOCK on a slot in <c>UX_JobProgress_Target_Queued</c> until the end of the
+    /// transaction, and at the start or middle of the workbook it would be held through its whole
+    /// write (<c>ExcelImportTransactionalEnqueueTests</c> - the order test).
     ///
-    /// ⛔ P8 (застосування 3/3): книга пише ОДНИМ книжковим шляхом
-    /// (<see cref="PatchCellsHandler.HandleWorkbookAsync"/>), а не циклом
-    /// поштучних PATCH — ~18 звернень до бази НА КОЖНУ таблицю (219 на книгу з
-    /// 12 таблиць) стали сталими на книгу (<c>ExcelImportApplyWorkbookTests</c>).
-    /// Правила ті самі — той самий обробник, ті самі методи правил.
+    /// ⛔ P8 (apply 3/3): the workbook writes by ONE workbook path
+    /// (<see cref="PatchCellsHandler.HandleWorkbookAsync"/>), not a loop of
+    /// per-item PATCHes - ~18 database calls PER TABLE (219 for a workbook of
+    /// 12 tables) became constant per workbook (<c>ExcelImportApplyWorkbookTests</c>).
+    /// The rules are the same - the same handler, the same rule methods.
     /// </remarks>
     public async Task<PatchCellsResponse> ApplyAsync(
         long documentId, string previewToken, IReadOnlyList<ImportOverwriteRow>? overwriteRows, CancellationToken ct)
     {
         var loaded = await LoadPlanAsync(previewToken, documentId, ct).ConfigureAwait(false);
 
-        // ✎ AN-114 (D-338): план із доданими змінами рядків, які людина явно
-        // позначила «перезаписати», — далі весь шлях працює саме з ним.
+        // ✎ AN-114 (D-338): the plan with added changes of rows that a person explicitly
+        // marked "overwrite" - from here on the whole path works with it.
         var (plan, overwritten) = Effective(loaded, overwriteRows);
 
         var applied = 0;
@@ -562,7 +562,7 @@ public sealed class ExcelImporter(
         var validation = new List<ValidationMessageDto>();
         var seeds = new List<RecalculationSeed>();
         var rowWindowChanges = new List<RowWindowChange>();
-        // Q-17: насіння екземплярів ВЛАСНИКІВ (колонки з іншим власником, за прапором) - окрема задача на період власника.
+        // Q-17: seeds of OWNER instances (columns with another owner, under the flag) - a separate job for the owner's period.
         var ownerRecalcs = new List<PatchCellsHandler.WorkbookOwnerRecalc>();
         long seedTableInstanceId = 0;
         var diffs = plan.Tables.Where(t => t.Changes.Count > 0).ToList();
@@ -572,15 +572,15 @@ public sealed class ExcelImporter(
 
         var enlist = jobs.EnlistsInCallerTransaction;
 
-        // ⚠ Одна задача на ВСЮ книгу, а не одна на таблицю. Каскад і так
-        // документний: `RecalculationService.RunAsync` резолвить документ із
-        // переданого екземпляра таблиці й далі читає ВСІ таблиці документа за
-        // період — формула сусіднього аркуша має право читати цю. Тому
-        // `TableInstanceId` тут — лише точка входу в документ, а насіння
-        // (`seeds`) зібране з усіх таблиць книги.
-        // ⛔ W-1 (аудит 2026-11): id задачі формул КНИГИ — у відповідь (`PatchCellsResponse.RecalculationJobId`): без
-        // нього клієнт перечитував зрізи ДО перерахунку й показував обчислені колонки старими (той самий клас, що D-1/CL-01).
-        // Задачі власників (`ownerRecalcs`) — інший період; клієнт стежить за періодом документа, тож їх не повертаємо.
+        // ⚠ One job for the WHOLE workbook, not one per table. The cascade is
+        // document-wide anyway: `RecalculationService.RunAsync` resolves the document from
+        // the passed table instance and then reads ALL tables of the document for the
+        // period - a neighbouring sheet's formula may read this one. So
+        // `TableInstanceId` here is only an entry point into the document, and the seeds
+        // (`seeds`) are collected from all tables of the workbook.
+        // ⛔ W-1 (audit 2026-11): the id of the WORKBOOK formula job goes into the response (`PatchCellsResponse.RecalculationJobId`): without
+        // it the client re-read slices BEFORE recalculation and showed calculated columns stale (the same class as D-1/CL-01).
+        // Owner jobs (`ownerRecalcs`) are another period; the client watches the document period, so we do not return them.
         string? recalculationJobId = null;
 
         async Task EnqueueRecalculationAsync(CancellationToken token)
@@ -588,7 +588,7 @@ public sealed class ExcelImporter(
             recalculationJobId = null;
             if (seeds.Count > 0)
             {
-                // O1: злиття за документо-періодом (системна постановка — ціль без автора).
+                // O1: merge by document-period (system enqueue - a target without an author).
                 recalculationJobId = await jobs
                     .EnqueueCoalescedAsync<IFormulaRecalculationJob>(
                         FormulaRecalculationTarget.Of(documentId, plan.PeriodKey, createdByUserId: null),
@@ -623,25 +623,25 @@ public sealed class ExcelImporter(
         await uow.ExecuteInTransactionAsync(
             async innerCt =>
             {
-                // ⛔ Першою дією транзакції — спільні блокування ВСІХ аркушів
-                // книги в порядку ключа «документ × аркуш × період» (у межах
-                // книги — `SheetDefId` за зростанням), той самий порядок, що в
-                // `RecalculationService`. Доти їх брав кожен
-                // `PatchCellsHandler` сам — у порядку ТАБЛИЦЬ КНИГИ: черга
-                // блокувань FIFO, спільний запит стає за винятковим (подання),
-                // що вже чекає, і імпорт (B, потім A) проти перерахунку
-                // (A, потім B) з двома поданнями в черзі давав цикл. Повторне
-                // спільне блокування того самого аркуша в обробнику — той самий
-                // власник, воно видається одразу.
+                // ⛔ The first action of the transaction - shared locks on ALL sheets of the
+                // workbook in the order of the key "document × sheet × period" (within the
+                // workbook - `SheetDefId` ascending), the same order as in
+                // `RecalculationService`. Before that each
+                // `PatchCellsHandler` took them itself - in the order of the WORKBOOK TABLES: the
+                // lock queue is FIFO, a shared request queues behind an exclusive one (submit)
+                // already waiting, and import (B, then A) against recalculation
+                // (A, then B) with two submits in the queue gave a cycle. A repeated
+                // shared lock on the same sheet in the handler - the same
+                // owner, it is granted at once.
                 //
-                // ⚠ Стан аркуша тут не перевіряється: це робить
-                // `PatchCellsHandler` своєю відмовою (`ECR-ACCS-0403`), тож двох
-                // правд про «подано» не з'являється. Прочитаний тут під
-                // блокуванням стан він отримує готовим — без другого звернення.
-                // ⛔ L6-02: ще раніше — структура документа (порядок `doc-structure` →
-                // `sheet-edit`). Аркуші вище прочитано за версією ДО транзакції;
-                // перенос, що зафіксувався відтоді, — відмова, а не блокування
-                // аркушів старої структури.
+                // ⚠ Sheet state is not checked here: `PatchCellsHandler`
+                // does that with its own refusal (`ECR-ACCS-0403`), so two
+                // truths about "submitted" do not appear. The state read here under
+                // the lock it receives ready-made - without a second call.
+                // ⛔ L6-02: even earlier - the document structure (order `doc-structure` →
+                // `sheet-edit`). Sheets above were read by version BEFORE the transaction;
+                // a move that was committed since then is a refusal, not a lock
+                // on sheets of the old structure.
                 var locked = await sheetGate.EnterStructureForPeriodAsync(documentId, exclusive: false, plan.PeriodKey, innerCt)
                     .ConfigureAwait(false);
                 foreach (var version in templateVersions)
@@ -649,40 +649,40 @@ public sealed class ExcelImporter(
                     DocumentStructure.EnsureUnchanged(locked, version, documentId);
                 }
 
-                // ⛔ L6-02 / N1-04. `templateVersions` вище — з екземплярів, прочитаних ПРИ застосуванні, тож
-                // після переносу між переглядом і застосуванням вони вже нової версії й збігаються
-                // з `locked`: розбіжність приховувалась. Перегляд (відхилення, коди довідників, типи комірок)
-                // побудовано за версією з плану — вона і є міркою. Плани до цієї правки версії не мають.
+                // ⛔ L6-02 / N1-04. `templateVersions` above come from instances read AT apply time, so
+                // after a move between preview and apply they are already of the new version and match
+                // `locked`: the mismatch was hidden. The preview (rejections, reference book codes, cell types)
+                // was built by the version from the plan - and that is the yardstick. Plans from before this change have no version.
                 if (plan.TemplateVersionId is { } previewedVersion)
                 {
                     DocumentStructure.EnsureUnchanged(locked, previewedVersion, documentId);
                 }
 
-                // ⛔ R7-Y2-02 (X6-02): чекати (до 30 с) дозволено лише ПЕРШИЙ аркуш, поки імпорт ще не
-                // тримає жодного. Наступні — без черги (`EnterEditNoWaitAsync`): черга `sp_getapplock` FIFO, і
-                // імпорт, що чекав аркуш N (його саме подають), тримаючи S на аркушах 1…N-1, ставив за собою
-                // подання тих аркушів, а за ними — автозбереження всіх, хто їх правив. Відмова
-                // (`409 ECR-DOC-4091 sheetBeingSubmitted`) відкочує транзакцію й звільняє все взяте:
-                // синхронний імпорт клієнт повторює як минущий, фоновий (`ExcelImportJob`) відкладає себе.
-                // ⛔ C-3 (аудит 2026-11): копія аркуша (RS) має ВЛАСНИЙ замок і стан — ключ `(аркуш, копія)`, як у
-                // поштучного PATCH (`EnterEditOfAsync`). Доти книга брала замок і стан ОРИГІНАЛУ: імпорт у копію-чернетку
-                // відмовляв, щойно подано оригінал, а подання копії не конфліктувало з імпортом у неї.
+                // ⛔ R7-Y2-02 (X6-02): waiting (up to 30 s) is allowed only for the FIRST sheet, while import does not yet
+                // hold any. The following ones - without a queue (`EnterEditNoWaitAsync`): the `sp_getapplock` queue is FIFO, and
+                // an import that waited for sheet N (it is being submitted), holding S on sheets 1…N-1, queued behind itself
+                // the submits of those sheets, and behind them - the autosave of everyone who edited them. A refusal
+                // (`409 ECR-DOC-4091 sheetBeingSubmitted`) rolls back the transaction and releases everything taken:
+                // a synchronous import is retried by the client as transient, a background one (`ExcelImportJob`) postpones itself.
+                // ⛔ C-3 (audit 2026-11): a sheet copy (RS) has its OWN lock and state - key `(sheet, copy)`, as in
+                // the per-item PATCH (`EnterEditOfAsync`). Before that the workbook took the lock and state of the ORIGINAL: import into a draft copy
+                // was refused as soon as the original was submitted, and submitting a copy did not conflict with an import into it.
                 var statuses = new Dictionary<(int SheetDefId, long? SheetCopyId), Ecr.Domain.Enums.DocumentStatus>();
                 var holdsAny = false;
                 foreach (var (sheetDefId, sheetCopyId) in sheets)
                 {
-                    // ⛔ Q-17: аркуш із таблицями «місяці в колонках» (прапор увімкнено) блокується на ВСІ місяці року
-                    // одним набором за зростанням ключа періоду — обробник книги (власники й річні періоди) потім лише
-                    // повторно бере вже тримані замки. Без цього імпорт тримав би «жовтень» і чекав «січень», а
-                    // CreateRow/DeleteRow (виняткові, 1..12) — навпаки: цикл.
+                    // ⛔ Q-17: a sheet with "months in columns" tables (flag on) is locked for ALL months of the year
+                    // as one set in ascending period key order - the workbook handler (owners and annual periods) then only
+                    // re-takes the locks already held. Without this import would hold "October" and wait for "January", while
+                    // CreateRow/DeleteRow (exclusive, 1..12) - the reverse: a cycle.
                     var keys = monthSheets.Contains(sheetDefId)
                         ? Enumerable.Range(1, 12).Select(m => (period.Year * 100) + m).Append(period.Value).Distinct().Order().ToList()
                         : [period.Value];
 
                     foreach (var key in keys)
                     {
-                        // ⚠ Місяці-колонки ІНШИХ періодів обробник книги бере за аркушем без копії
-                        // (`EnsureColumnPeriodsEditableAsync`) — тут той самий ключ, щоб його взяття було повторним.
+                        // ⚠ Month columns of OTHER periods are taken by the workbook handler per the sheet without a copy
+                        // (`EnsureColumnPeriodsEditableAsync`) - here the same key, so that its taking is a repeat.
                         var copy = key == period.Value ? sheetCopyId : null;
                         var status = holdsAny
                             ? await sheetGate.EnterEditNoWaitOfAsync(documentId, sheetDefId, new PeriodKey(key), copy, innerCt).ConfigureAwait(false)
@@ -696,11 +696,11 @@ public sealed class ExcelImporter(
                     }
                 }
 
-                // ⚠ Накопичувачі скидаються НА ПОЧАТКУ замикання, а не поруч із
-                // оголошенням: <c>ExecuteInTransactionAsync</c> віддає тіло
-                // стратегії повторів EF (<c>EnableRetryOnFailure</c>), яка має
-                // право виконати його ще раз після транзієнтного збою. Без
-                // скидання другий прохід додав би свої числа до чисел першого.
+                // ⚠ Accumulators are reset AT THE START of the closure, not next to
+                // the declaration: <c>ExecuteInTransactionAsync</c> hands the body to the
+                // EF retry strategy (<c>EnableRetryOnFailure</c>), which is
+                // entitled to run it again after a transient failure. Without
+                // the reset the second pass would add its numbers to the first one's.
                 applied = 0;
                 versions.Clear();
                 validation.Clear();
@@ -709,15 +709,15 @@ public sealed class ExcelImporter(
                 ownerRecalcs.Clear();
                 seedTableInstanceId = 0;
 
-                // ⚠ Версії рядків беруться з ПЕРЕГЛЯДУ і передаються як
-                // baseVersion. Саме це змушує звичайний шлях запису відхилити
-                // всю книгу, якщо між переглядом і застосуванням хтось правив ті
-                // самі рядки (ECR-CELL-0409) — тобто конфлікт ловить одна
-                // перевірка, а не дві, які вміють розійтися.
+                // ⚠ Row versions are taken from the PREVIEW and passed as
+                // baseVersion. This is what makes the ordinary write path reject
+                // the whole workbook if between preview and apply someone edited the same
+                // rows (ECR-CELL-0409) - i.e. the conflict is caught by one
+                // check, not two that can diverge.
                 //
-                // ⚠ Той самий обробник, що й batch-PATCH, із Origin = "Import":
-                // окремий шлях запису означав би, що аудит, валідація і
-                // перерахунок для імпорту працюють інакше.
+                // ⚠ The same handler as batch PATCH, with Origin = "Import":
+                // a separate write path would mean audit, validation and
+                // recalculation work differently for import.
                 var requests = diffs
                     .Select(diff => new PatchCellsRequest(
                         diff.TableInstanceId,
@@ -731,7 +731,7 @@ public sealed class ExcelImporter(
                                 [.. g.Select(c => new PatchCell(
                                     c.ColumnCode,
                                     c.NewValue,
-                                    // ✎ D-461: ручне значення замість формули з книги — фіксована причина імпорту.
+                                    // ✎ D-461: a manual value instead of a formula from the workbook - a fixed import reason.
                                     OverrideReason: c.ReplacesFormula ? PatchCellsHandler.ExcelImportOverrideReason : null))]))]))
                     .ToList();
 
@@ -760,7 +760,7 @@ public sealed class ExcelImporter(
 
                 seedTableInstanceId = diffs.Count > 0 ? diffs[0].TableInstanceId : 0;
 
-                // ⛔ MI-02 (в): останній оператор транзакції — див. remarks.
+                // ⛔ MI-02 (в): the last statement of the transaction - see remarks.
                 if (enlist)
                 {
                     await EnqueueRecalculationAsync(innerCt).ConfigureAwait(false);
@@ -774,30 +774,30 @@ public sealed class ExcelImporter(
             await EnqueueRecalculationAsync(ct).ConfigureAwait(false);
         }
 
-        // ⛔ L6-11: підтягування вікон рядків — лише ПІСЛЯ коміту книги, як у
-        // поштучного PATCH: задача, поставлена всередині транзакції, читала б
-        // дані до коміту, а після відкату лишалась би без даних узагалі.
+        // ⛔ L6-11: pulling in row windows - only AFTER the workbook commit, as in the
+        // per-item PATCH: a job enqueued inside the transaction would read
+        // data before the commit, and after a rollback would be left with no data at all.
         await patch.NotifyRowWindowsAsync(rowWindowChanges, ct).ConfigureAwait(false);
 
-        // Прибирається ЛИШЕ після успіху: якщо застосування впало на конфлікті,
-        // користувач має змогу подивитися перегляд ще раз, а не будувати його
-        // наново з файлу, якого може вже не бути під рукою.
+        // Removed ONLY after success: if apply failed on a conflict,
+        // the user can look at the preview again, rather than build it
+        // anew from a file that may no longer be at hand.
         await previews.RemoveAsync(previewToken, ct).ConfigureAwait(false);
 
         return new PatchCellsResponse(applied, versions, validation, recalculationJobId);
     }
 
-    /// <summary>Версія рядка з перегляду для <c>baseVersion</c> застосування (L6-08).</summary>
-    /// <param name="versions">Версії рядків таблиці на момент перегляду.</param>
-    /// <param name="rowKey">Рядок книги.</param>
-    /// <returns>Версія з перегляду; рядка тоді не було — нульова версія, якої не буває в живого рядка.</returns>
+    /// <summary>Row version from the preview for the apply <c>baseVersion</c> (L6-08).</summary>
+    /// <param name="versions">Table row versions at preview time.</param>
+    /// <param name="rowKey">Workbook row.</param>
+    /// <returns>Version from the preview; if the row was not there then - a zero version that a live row never has.</returns>
     /// <remarks>
-    /// ⛔ Що було: рядок без версії йшов із <c>baseVersion = null</c>, а це для
-    /// <c>PatchCellsHandler</c> намір СТВОРИТИ рядок (R-B2). Рядки книги — ті, що
-    /// існували на експорті; рядок, якого не стало до перегляду, імпорт мовчки
-    /// відтворював би, а в таблиці зі стелею створення бере виняткове блокування
-    /// аркуша поверх уже взятого спільного — прихований дедлок двох імпортів.
-    /// Нульова версія — звичайний конфлікт <c>ECR-CELL-0409</c> («рядок змінився»).
+    /// ⛔ What it was: a row without a version went with <c>baseVersion = null</c>, and for
+    /// <c>PatchCellsHandler</c> that is the intent to CREATE a row (R-B2). Workbook rows are those that
+    /// existed at export; a row that disappeared before the preview would be silently recreated
+    /// by import, and in a table with a creation ceiling it takes an exclusive sheet lock on top
+    /// of the shared one already taken - a hidden deadlock of two imports.
+    /// A zero version is an ordinary <c>ECR-CELL-0409</c> conflict ("the row changed").
     /// </remarks>
     public static string BaseRowVersion(IReadOnlyDictionary<string, string> versions, string rowKey)
     {
@@ -805,31 +805,31 @@ public sealed class ExcelImporter(
         return versions.GetValueOrDefault(rowKey) ?? MissingRowVersion;
     }
 
-    /// <summary>Нульовий <c>rowversion</c> у base64: живий рядок такої версії не має.</summary>
+    /// <summary>Zero <c>rowversion</c> in base64: a live row never has such a version.</summary>
     public static readonly string MissingRowVersion = Convert.ToBase64String(new byte[8]);
 
     /// <summary>
-    /// План, який справді застосовується: збережений перегляд плюс зміни рядків,
-    /// що людина явно позначила «перезаписати» (AN-114, D-338), і ці рядки по
-    /// екземплярах — для журналу.
+    /// The plan that is actually applied: the saved preview plus row changes
+    /// that a person explicitly marked "overwrite" (AN-114, D-338), and these rows grouped
+    /// by instance - for the log.
     /// </summary>
-    /// <param name="plan">Збережений план перегляду.</param>
-    /// <param name="overwriteRows">Позначені рядки; <c>null</c>/порожньо — план без змін (AN-103).</param>
-    /// <returns>План для застосування і перезаписані рядки (<c>TableInstanceId</c> → <c>RowKey</c>).</returns>
+    /// <param name="plan">Saved preview plan.</param>
+    /// <param name="overwriteRows">Marked rows; <c>null</c>/empty - the plan unchanged (AN-103).</param>
+    /// <returns>The plan to apply and the overwritten rows (<c>TableInstanceId</c> → <c>RowKey</c>).</returns>
     /// <remarks>
-    /// ⛔ Перезаписати можна ЛИШЕ рядок, який перегляд показав конфліктом «змінено
-    /// після експорту» (<see cref="TableDiff.Overwritable"/>). Будь-який інший —
-    /// відмова всього застосування (<c>ECR-IMP-0422</c>, <c>overwriteNotConflict</c>),
-    /// а не мовчазний пропуск: клієнт, що просить перезаписати не те, побачив
-    /// не той перегляд. Відмови прав, типу й меж у <c>Overwritable</c> не
-    /// потрапляють узагалі (<see cref="ImportDiffBuilder"/>), тож прапорець їх не обходить.
+    /// ⛔ ONLY a row that the preview showed as a "changed after export"
+    /// conflict can be overwritten (<see cref="TableDiff.Overwritable"/>). Any other is
+    /// a refusal of the whole apply (<c>ECR-IMP-0422</c>, <c>overwriteNotConflict</c>),
+    /// not a silent skip: a client that asks to overwrite the wrong thing saw
+    /// a different preview. Refusals of rights, type and bounds do not get into <c>Overwritable</c>
+    /// at all (<see cref="ImportDiffBuilder"/>), so the flag does not bypass them.
     /// <para>
-    /// ⚠ Версія рядка для <c>baseVersion</c> — та сама, з ПЕРЕГЛЯДУ: перезапис
-    /// погоджено на чуже значення, яке людина бачила; правка, що прийшла вже після
-    /// перегляду, і далі відхиляє книгу конфліктом <c>ECR-CELL-0409</c>.
+    /// ⚠ The row version for <c>baseVersion</c> is the same one, from the PREVIEW: the overwrite
+    /// is agreed for someone else's value that the person saw; an edit that arrived after the
+    /// preview still rejects the workbook with a <c>ECR-CELL-0409</c> conflict.
     /// </para>
     /// </remarks>
-    /// <exception cref="BusinessRuleException"><c>ECR-IMP-0422</c> — рядок не був конфліктом.</exception>
+    /// <exception cref="BusinessRuleException"><c>ECR-IMP-0422</c> - the row was not a conflict.</exception>
     public static (ImportPlan Plan, IReadOnlyDictionary<long, IReadOnlySet<string>>? Overwritten) Effective(
         ImportPlan plan, IReadOnlyList<ImportOverwriteRow>? overwriteRows)
     {
@@ -840,9 +840,9 @@ public sealed class ExcelImporter(
             return (plan, null);
         }
 
-        // ✎ B27: позначка — на (таблиця, рядок, ЕКЗЕМПЛЯР): та сама таблиця з тим самим ключем рядка стоїть на кожному
-        // аркуші-копії, і без екземпляра позначка рядка «Vessel 2» перезаписувала й «Vessel 1». Екземпляр `null` —
-        // клієнт до B27: колишня поведінка (усі екземпляри з цими таблицею й рядком).
+        // ✎ B27: the mark is on (table, row, INSTANCE): the same table with the same row key stands on every
+        // copy sheet, and without the instance a mark on the "Vessel 2" row overwrote "Vessel 1" too. Instance `null` -
+        // a pre-B27 client: the former behaviour (all instances with this table and row).
         var wanted = new HashSet<(string TableCode, string RowKey, long? TableInstanceId)>();
         foreach (var row in overwriteRows)
         {
@@ -890,7 +890,7 @@ public sealed class ExcelImporter(
         return (plan with { Tables = tables }, overwritten);
     }
 
-    /// <summary>Відмова: просять перезаписати рядок, який не був конфліктом «змінено після експорту».</summary>
+    /// <summary>Refusal: asked to overwrite a row that was not a "changed after export" conflict.</summary>
     private static BusinessRuleException OverwriteNotConflict(string? tableCode, string? rowKey)
         => new(
             "ECR-IMP-0422",
@@ -903,15 +903,15 @@ public sealed class ExcelImporter(
             });
 
     /// <summary>
-    /// Аркуші таблиць книги, у які застосування пише, — у порядку, у якому
-    /// береться їхнє блокування (<c>SheetDefId</c> за зростанням), і версії шаблону,
-    /// за якими їх визначено (звіряються під блокуванням структури, L6-02).
+    /// Table sheets of the workbook that apply writes into - in the order in which
+    /// their lock is taken (<c>SheetDefId</c> ascending), and the template versions
+    /// they were determined by (checked under the structure lock, L6-02).
     /// </summary>
     /// <remarks>
-    /// ⚠ Читається ДО транзакції: це структура (екземпляр → таблиця → аркуш),
-    /// яка між переглядом і застосуванням не змінюється. Екземпляр, якого вже
-    /// немає в документі, сюди не потрапляє — його відхилить сам
-    /// <c>PatchCellsHandler</c> своєю відмовою.
+    /// ⚠ Read BEFORE the transaction: this is structure (instance → table → sheet)
+    /// that does not change between preview and apply. An instance that is no longer
+    /// in the document does not get here - <c>PatchCellsHandler</c> will reject it
+    /// with its own refusal.
     /// </remarks>
     private async Task<(IReadOnlyList<(int SheetDefId, long? SheetCopyId)> Sheets, IReadOnlyList<int> TemplateVersions, IReadOnlySet<int> MonthSheets)>
         SheetsInLockOrderAsync(long documentId, PeriodKey period, ImportPlan plan, CancellationToken ct)
@@ -922,13 +922,13 @@ public sealed class ExcelImporter(
             return ([], [], new HashSet<int>());
         }
 
-        // Q-17: чи діє маршрутизація власників для документа (прапор + місячний проєкт).
+        // Q-17: whether owner routing is in effect for the document (flag + monthly project).
         var routing = monthRouter is { Enabled: true }
                       && await monthRouter.GetDocumentAsync(documentId, ct).ConfigureAwait(false) is not null;
         var monthSheets = new HashSet<int>();
 
         var instances = await rowStore.GetTableInstancesAsync(documentId, period, ct).ConfigureAwait(false);
-        // C-3: екземпляр копії (RS) — свій ключ; порядок `(SheetDefId, SheetCopyId ?? 0)`, як `RecalculationService.EnterSheetsAsync`.
+        // C-3: a copy instance (RS) has its own key; order `(SheetDefId, SheetCopyId ?? 0)`, like `RecalculationService.EnterSheetsAsync`.
         var sheets = new HashSet<(int SheetDefId, long? SheetCopyId)>();
         var templateVersions = new List<int>();
 
@@ -957,20 +957,20 @@ public sealed class ExcelImporter(
     }
 
     /// <summary>
-    /// Конфлікт версії таблиці, на якій книга спинилася, — лише з комірками, що
-    /// змінилися після перегляду; <c>null</c> — відмову лишити як є.
+    /// Version conflict of the table the workbook stopped at - only with cells that
+    /// changed after the preview; <c>null</c> - leave the refusal as is.
     /// </summary>
     /// <remarks>
-    /// ⚠ Номер таблиці (<c>tableInstanceId</c>) відмова вже несе — його додає
-    /// книжковий шлях (<see cref="PatchCellsHandler.HandleWorkbookAsync"/>) тим
-    /// самим ключем, що додавав тут колишній поштучний цикл. Лишилося те, чого
-    /// обробник знати не може: що показав перегляд.
+    /// ⚠ The table number (<c>tableInstanceId</c>) is already carried by the refusal - it is added by the
+    /// workbook path (<see cref="PatchCellsHandler.HandleWorkbookAsync"/>) with the same
+    /// key that the former per-item loop added here. What remains is what the
+    /// handler cannot know: what the preview showed.
     ///
-    /// ⛔ F-24: конфлікт версії — РЯДКОВИЙ, і обробник запису перелічує КОЖНУ
-    /// комірку батчу в розбіжному рядку. Для імпорту це означало список
-    /// комірок, яких ніхто, крім самого імпорту, не чіпав: їхнє чинне
-    /// значення рівно те, що перегляд показав як «було». Лишаються ті, що
-    /// справді змінилися після перегляду, — саме їх людині треба звірити.
+    /// ⛔ F-24: a version conflict is ROW-level, and the write handler lists EVERY
+    /// cell of the batch in the mismatching row. For import this meant a list of
+    /// cells that nobody but import itself touched: their current
+    /// value is exactly what the preview showed as "was". What remains are those that
+    /// really changed after the preview - these are what the person needs to check.
     /// </remarks>
     private static ConcurrencyConflictException? Blame(EcrException error, IReadOnlyList<TableDiff> diffs)
     {
@@ -995,12 +995,12 @@ public sealed class ExcelImporter(
     }
 
     /// <summary>
-    /// Розбіжності, у яких чинне значення комірки вже НЕ те, що перегляд
-    /// показав як «було» (F-24).
+    /// Mismatches where the cell's current value is NO LONGER what the preview
+    /// showed as "was" (F-24).
     /// </summary>
     /// <remarks>
-    /// ⚠ Комірка без пари в плані лишається: невідомо, що бачив перегляд, —
-    /// а прибрати справжню розбіжність гірше, ніж показати зайву.
+    /// ⚠ A cell without a pair in the plan stays: it is unknown what the preview saw -
+    /// and removing a real mismatch is worse than showing an extra one.
     /// </remarks>
     private static List<CellConflictDto> ChangedSincePreview(
         IEnumerable<CellConflictDto> conflicts, TableDiff diff)
@@ -1021,8 +1021,8 @@ public sealed class ExcelImporter(
     }
 
     /// <summary>
-    /// Чи те саме значення: з плану (після JSON — <see cref="JsonElement"/>) і
-    /// з бази (скаляр CLR).
+    /// Whether it is the same value: from the plan (after JSON - <see cref="JsonElement"/>) and
+    /// from the database (a CLR scalar).
     /// </summary>
     private static bool SameScalar(object? previewed, object? current)
     {
@@ -1073,25 +1073,25 @@ public sealed class ExcelImporter(
     }
 
     /// <summary>
-    /// Читає й розбирає раніше збережений <see cref="ImportPlan"/>.
+    /// Reads and parses a previously saved <see cref="ImportPlan"/>.
     /// </summary>
-    /// <param name="previewToken">Токен перегляду.</param>
+    /// <param name="previewToken">Preview token.</param>
     /// <param name="documentId">
-    /// Документ застосування; <c>null</c> — виклик лише РАХУЄ зміни
-    /// (<c>CountPendingChangesAsync</c>) і документ ще невідомий обробнику.
+    /// Apply document; <c>null</c> - the call only COUNTS changes
+    /// (<c>CountPendingChangesAsync</c>) and the document is not yet known to the handler.
     /// </param>
     /// <param name="ct">Скасування.</param>
     /// <remarks>
-    /// ⚠ Спільна для <c>CountPendingChangesAsync</c> і
-    /// <c>ApplyAsync</c> (директива №11, T10 #45): порогове рішення
-    /// «синхронно чи в чергу» рахує зміни ТИМ САМИМ читанням, яким їх потім
-    /// застосовують, — другий незалежний розбір <c>previewToken</c> міг би
-    /// одного дня порахувати інакше, ніж застосує.
+    /// ⚠ Shared by <c>CountPendingChangesAsync</c> and
+    /// <c>ApplyAsync</c> (directive №11, T10 #45): the threshold decision
+    /// "synchronously or queued" counts changes with THE SAME read by which they are then
+    /// applied - a second independent parse of <c>previewToken</c> could
+    /// one day count differently from what it applies.
     /// </remarks>
     private async Task<ImportPlan> LoadPlanAsync(string previewToken, long? documentId, CancellationToken ct)
     {
-        // ⛔ Порожній токен — той самий «перегляду немає», а не `ArgumentException`:
-        // він приходить із тіла запиту (`{"previewToken": ""}`) і давав 500.
+        // ⛔ An empty token is the same "no preview", not `ArgumentException`:
+        // it comes from the request body (`{"previewToken": ""}`) and gave a 500.
         var stored = (string.IsNullOrWhiteSpace(previewToken)
                          ? null
                          : await previews.FindAsync(previewToken, ct).ConfigureAwait(false))
@@ -1099,8 +1099,8 @@ public sealed class ExcelImporter(
                          "ECR-IMP-0422",
                          "Перегляд імпорту не знайдено або його строк вийшов: побудуйте його заново.",
 
-                         // ⛔ F-24: без ключа деталь приїжджала українським
-                         // реченням під англійським заголовком.
+                         // ⛔ F-24: without a key the detail arrived as a Ukrainian
+                         // sentence under an English heading.
                          new Dictionary<string, object?> { ["messageKey"] = "err.ECR-IMP-0422.previewExpired" });
 
         var plan = JsonSerializer.Deserialize<ImportPlan>(stored, Options)
@@ -1108,8 +1108,8 @@ public sealed class ExcelImporter(
                        "ECR-IMP-0422", "The saved import preview cannot be read.",
                        new Dictionary<string, object?> { ["messageKey"] = "err.ECR-IMP-0422.previewUnreadable" });
 
-        // ⛔ L1-20: токен перегляду належить користувачеві, що його збудував; чужий токен — той самий «перегляду
-        // немає» (не розкриваємо, що він існує). Плани без власника (до цієї правки) лишаються чинними до спливу строку.
+        // ⛔ L1-20: the preview token belongs to the user who built it; someone else's token is the same "no preview"
+        // (we do not disclose that it exists). Plans without an owner (before this change) stay valid until they expire.
         if (plan.UserId is { } owner && owner != currentUser.UserId)
         {
             throw new BusinessRuleException(
@@ -1131,19 +1131,19 @@ public sealed class ExcelImporter(
         return plan;
     }
 
-    /// <summary>Скільки заборонених комірок названо у відмові (решта — лише число).</summary>
+    /// <summary>How many forbidden cells are named in a refusal (the rest - only a number).</summary>
     public const int MaxDeniedCellsShown = 20;
 
     /// <summary>
-    /// Чи будує перегляд виконавець із чинною передачею місяця: хоч одне рішення про комірку дозволено САМЕ
-    /// передачею, або заборонено станом передачі (Заповнено / Валідовано / Строк минув).
+    /// Whether the preview is built by an assignee with an effective month delegation: at least one cell decision is allowed PRECISELY by
+    /// the delegation, or forbidden by the delegation state (Filled / Validated / Deadline passed).
     /// </summary>
-    /// <param name="decisions">Рішення про доступ на всю книгу (екземпляр → комірка → рішення).</param>
-    /// <returns><c>true</c> — діє модель EA для цього користувача.</returns>
+    /// <param name="decisions">Access decisions for the whole workbook (instance → cell → decision).</param>
+    /// <returns><c>true</c> - the EA model is in effect for this user.</returns>
     /// <remarks>
-    /// ⚠ Не «документ має передачі» (<c>AssignmentsPresent</c>): ту ознаку несуть рішення й для власника
-    /// та сторонніх ролей, а правило «все або нічого» — про виконавця. <c>LockedByOwner</c> теж не рахується:
-    /// його отримує і ТОЙ, кому передачі не видано.
+    /// ⚠ Not "the document has delegations" (<c>AssignmentsPresent</c>): that flag is carried by decisions for the owner
+    /// and for outside roles too, while the "all or nothing" rule is about the assignee. <c>LockedByOwner</c> is not counted either:
+    /// it is also received by the one who has been given no delegation.
     /// </remarks>
     public static bool IsUnderAssignment(
         IReadOnlyDictionary<long, IReadOnlyDictionary<CellAddress, EditDecision>> decisions)
@@ -1170,22 +1170,22 @@ public sealed class ExcelImporter(
     }
 
     /// <summary>
-    /// ⛔ RC21 (EA-6, рішення людини 12.10, квіз 5 №13): перегляд виконавця з передачею місяця, у якому є хоч
-    /// одна заборонена йому комірка, не застосовується ВЗАГАЛІ — 403, нічого не записано.
+    /// ⛔ RC21 (EA-6, human decision 12.10, quiz 5 №13): a preview of an assignee with a month delegation, containing at least
+    /// one cell forbidden to them, is NOT applied AT ALL - 403, nothing written.
     /// </summary>
-    /// <param name="plan">План перегляду.</param>
+    /// <param name="plan">Preview plan.</param>
     /// <exception cref="AccessDeniedException"><c>ECR-ACCS-0403</c>, <c>importDeniedCells</c>.</exception>
     /// <remarks>
-    /// ⚠ Нерозкриття: названі лише комірки, які виконавець бачить (колонки його читання), до
-    /// <see cref="MaxDeniedCellsShown"/>; комірки прихованих колонок лише входять у <c>deniedCount</c>.
-    /// Перевірка — у <see cref="LoadPlanAsync"/>, тобто ДО порогу «у чергу», ДО транзакції і ДО будь-якого запису.
-    /// Лише для відмов ПРАВАМИ (<c>ECR-ACCS-0403</c>): обчислювана комірка, тип, межі й конфлікт версії
-    /// лишаються показаними відмовами перегляду, як і було.
+    /// ⚠ Non-disclosure: only cells the assignee sees (their read columns) are named, up to
+    /// <see cref="MaxDeniedCellsShown"/>; cells of hidden columns are only included in <c>deniedCount</c>.
+    /// The check is in <see cref="LoadPlanAsync"/>, i.e. BEFORE the "to queue" threshold, BEFORE the transaction and BEFORE any write.
+    /// Only for refusals by RIGHTS (<c>ECR-ACCS-0403</c>): a calculated cell, type, bounds and version conflict
+    /// stay shown as preview refusals, as before.
     /// </remarks>
     private static void EnsureAllOrNothing(ImportPlan plan)
     {
-        // ✎ P53 (слово людини 12.10 + P2-A): ЗМІНА в місячній колонці закритого/поданого/погодженого місяця відмовляє весь
-        // пакет — тією ж відмовою, що й PATCH (`err.ECR-ACCS-0403.deniedCells`, `reason`). Незалежно від передач.
+        // ✎ P53 (human word 12.10 + P2-A): a CHANGE in a monthly column of a closed/submitted/approved month rejects the whole
+        // batch - with the same refusal as PATCH (`err.ECR-ACCS-0403.deniedCells`, `reason`). Regardless of delegations.
         var periodDenied = plan.Tables.SelectMany(t => t.PeriodDenied ?? []).ToList();
         if (periodDenied.Count > 0)
         {
@@ -1205,15 +1205,15 @@ public sealed class ExcelImporter(
             EnsureNoDeniedCells(plan);
         }
 
-        // ✎ AN-143 (слово людини p53: «все або нічого», відмова на СЕРВЕРІ): будь-яка відмова перегляду (тип, межі,
-        // обчислювана комірка, відсутня таблиця тощо) відхиляє ВЕСЬ пакет - нічого не записано. Раніше це тримав
-        // лише клієнт (блокував «Застосувати»), а прямий виклик застосовував валідні зміни інших рядків.
-        // ⚠ Конфлікт «рядок змінено після експорту» - не відмова: людина вирішує його окремо (пропустити або
-        // `overwriteRows`, AN-103/AN-114); клієнт теж не рахує його відхиленим (`ImportPanel.isRowConflict`).
-        // ✎ P1 12.11 (рішення координатора, Land doc 96): обчислювана комірка (`ECR-CELL-4221`: змінена в книзі або
-        // перерахована після експорту) - ПОПЕРЕДЖЕННЯ, не відмова: значення з файлу в неї не пишеться (у плані змін її
-        // немає), решта книги застосовується. Доти одна така комірка відхиляла весь пакет. Ручне значення замість
-        // формули (D-461, `ReplacesFormula`) іде звичайною зміною і цим не зачеплене.
+        // ✎ AN-143 (human word p53: "all or nothing", refusal on the SERVER): any preview refusal (type, bounds,
+        // calculated cell, missing table, etc.) rejects the WHOLE batch - nothing is written. Before, only
+        // the client held this (it blocked "Apply"), while a direct call applied valid changes of other rows.
+        // ⚠ A "row changed after export" conflict is not a refusal: the person resolves it separately (skip or
+        // `overwriteRows`, AN-103/AN-114); the client does not count it as rejected either (`ImportPanel.isRowConflict`).
+        // ✎ P1 12.11 (coordinator decision, Land doc 96): a calculated cell (`ECR-CELL-4221`: changed in the workbook or
+        // recalculated after export) is a WARNING, not a refusal: the value from the file is not written to it (it is not
+        // in the change plan), the rest of the workbook is applied. Before, one such cell rejected the whole batch. A manual value instead of a
+        // formula (D-461, `ReplacesFormula`) goes as an ordinary change and is not affected by this.
         var rejectedCount = plan.Tables.Sum(t => t.Rejected.Count(
                                 r => !string.Equals(r.MessageKey, ImportMessageKeys.RowChangedSinceExport, StringComparison.Ordinal)
                                      && !ImportMessageKeys.IsCalculatedSkip(r.MessageKey)))
@@ -1231,7 +1231,7 @@ public sealed class ExcelImporter(
         }
     }
 
-    /// <summary>Ключ каталогу відмови «у перегляді є відхилені комірки: нічого не застосовано» (AN-143).</summary>
+    /// <summary>Catalog key of the refusal "the preview has rejected cells: nothing applied" (AN-143).</summary>
     public const string ImportRejectedMessageKey = "err.ECR-IMP-0422.importHasRejected";
 
     private static void EnsureNoDeniedCells(ImportPlan plan)
@@ -1286,12 +1286,12 @@ public sealed class ExcelImporter(
             });
     }
 
-    /// <summary>Відкриває книгу або каже, що це не книга.</summary>
+    /// <summary>Opens the workbook or says that it is not a workbook.</summary>
     /// <remarks>
-    /// ⛔ S10: спершу — <see cref="XlsxSafetyGate"/> (межі розпакованого
-    /// розміру, стиснення й кількості записів) ПОЗА <c>try</c> нижче: його
-    /// відмова вже має код і ключ, а ClosedXML не бачить непридатного пакета
-    /// взагалі.
+    /// ⛔ S10: first - <see cref="XlsxSafetyGate"/> (limits of unpacked
+    /// size, compression and entry count) OUTSIDE the <c>try</c> below: its
+    /// refusal already has a code and key, and ClosedXML does not see an unsuitable package
+    /// at all.
     /// </remarks>
     internal static XLWorkbook Open(Stream file)
     {
@@ -1301,14 +1301,14 @@ public sealed class ExcelImporter(
         {
             return new XLWorkbook(file);
         }
-        // ⛔ F-07: файл, що не є книгою, ClosedXML відхиляє чим завгодно, крім
-        // того, що тут перелічували: текст і PDF — `OpenXmlPackageException`,
-        // zip без частини книги — навіть `NullReferenceException` зсередини
-        // `XLWorkbook.LoadSpreadsheetDocument`. Кожне з них ставало 500. Тому
-        // фільтр — не за типом, а за місцем: конструктор лише РОЗБИРАЄ файл, і
-        // будь-яка його відмова означає «це не книга» (скасування — не
-        // відмова розбору, воно йде далі як є).
-#pragma warning disable CA1031 // Причина — у ⛔ вище: перелік типів відмов стороннього розбору не закривається.
+        // ⛔ F-07: a file that is not a workbook ClosedXML rejects with anything but
+        // what was listed here: text and PDF - `OpenXmlPackageException`,
+        // a zip without a workbook part - even a `NullReferenceException` from inside
+        // `XLWorkbook.LoadSpreadsheetDocument`. Each of these became a 500. So the
+        // filter is not by type but by place: the constructor only PARSES the file, and
+        // any failure of it means "this is not a workbook" (cancellation is not a
+        // parse failure, it propagates as is).
+#pragma warning disable CA1031 // The reason is in the ⛔ above: the list of third-party parser failure types is not closed.
         catch (Exception ex) when (ex is not OperationCanceledException)
 #pragma warning restore CA1031
         {
@@ -1318,7 +1318,7 @@ public sealed class ExcelImporter(
         }
     }
 
-    /// <summary>Відмова «документа за період не існує або він порожній» (одна на обидві причини, CNT-4).</summary>
+    /// <summary>Refusal "the document for the period does not exist or is empty" (one for both reasons, CNT-4).</summary>
     private static NotFoundException PeriodMissing(long documentId, int periodKey)
         => new(
             "ECR-DOC-0404",
@@ -1330,14 +1330,14 @@ public sealed class ExcelImporter(
                 ["periodKey"] = periodKey.ToString(System.Globalization.CultureInfo.InvariantCulture),
             });
 
-    /// <summary>Карта книги з прихованого аркуша.</summary>
+    /// <summary>Workbook map from the hidden sheet.</summary>
     /// <remarks>
-    /// ⛔ Книга без карти не імпортується: без неї невідомо, яка таблиця, колонка й
-    /// рядок стоять де.
-    /// ⚠ Y5-01 (аудит 7): сама карта від зсуву НЕ захищає — вона тримає позиції на
-    /// момент експорту, і вставлена користувачем колонка зсуває дані на одну вправо
-    /// так само. Зсув ловлять відбитки підписів рядків і заголовків колонок
-    /// (<see cref="LayoutFingerprint"/>, звірка — на початку <c>ImportDiffBuilder.Build</c>).
+    /// ⛔ A workbook without a map is not imported: without it it is unknown which table, column and
+    /// row stand where.
+    /// ⚠ Y5-01 (audit 7): the map itself does NOT protect against shifts - it holds positions at
+    /// export time, and a column inserted by the user shifts data one place to the right
+    /// just the same. A shift is caught by fingerprints of row labels and column headers
+    /// (<see cref="LayoutFingerprint"/>, the check - at the start of <c>ImportDiffBuilder.Build</c>).
     /// </remarks>
     private static ExcelWorkbookMap ReadMap(XLWorkbook workbook)
     {
@@ -1350,13 +1350,13 @@ public sealed class ExcelImporter(
                 new Dictionary<string, object?> { ["messageKey"] = "err.ECR-IMP-0422.noMapSheet" });
         }
 
-        // ⚠ Карта складається з усіх непорожніх комірок стовпця A: експортер
-        // ріже її на шматки по 30 000 символів, бо в одну комірку більше за
-        // 32 767 Excel не приймає (`A7-29`). Книги, збережені до цього,
-        // читаються тим самим кодом: у них шматок рівно один.
-        // ⛔ CNT-1 (аудит 2026-12): карта — перше, що читається з чужого файлу, ще до будь-якої її перевірки. Доти
-        // `GetString()` ОБЧИСЛЮВАВ формулу в стовпці A (формула-рядок без збереженого результату ставала JSON карти).
-        // Експорт пише карту лише текстом, тож будь-яка формула тут — зіпсована карта, і читається лише текст.
+        // ⚠ The map consists of all non-empty cells of column A: the exporter
+        // cuts it into chunks of 30 000 characters, because Excel does not accept more than
+        // 32 767 in one cell (`A7-29`). Workbooks saved before this
+        // are read by the same code: they have exactly one chunk.
+        // ⛔ CNT-1 (audit 2026-12): the map is the first thing read from a foreign file, before any check of it. Before that
+        // `GetString()` EVALUATED a formula in column A (a string formula without a stored result became the map JSON).
+        // Export writes the map as text only, so any formula here is a corrupted map, and only text is read.
         var cells = sheet.Column(1)
             .CellsUsed()
             .OrderBy(c => c.Address.RowNumber)
@@ -1375,7 +1375,7 @@ public sealed class ExcelImporter(
         }
         catch (JsonException)
         {
-            // ⚠ Зіпсована вручну карта — та сама відмова, що й порожня, а не 500.
+            // ⚠ A hand-corrupted map - the same refusal as an empty one, not a 500.
             map = null;
         }
 
@@ -1386,19 +1386,19 @@ public sealed class ExcelImporter(
     }
 
     /// <summary>
-    /// Коди записів довідників (<c>RegistryDefId</c> → код → <c>Id</c>) і записи, які
-    /// застосування відхилило б за <c>C7</c> (<c>Id</c> → ключ тексту відмови перегляду).
+    /// Codes of reference book records (<c>RegistryDefId</c> → code → <c>Id</c>) and records that
+    /// apply would reject by <c>C7</c> (<c>Id</c> → key of the preview refusal text).
     /// </summary>
     /// <remarks>
-    /// ⛔ Y5-03 (аудит 7). <see cref="IRegistryStore.ListEntriesAsync"/> повертає ВСІ записи
-    /// — видалені, вимкнені, нечинні, — і код такого запису розв'язувався в перегляді в
-    /// звичайну зміну. Застосування ж (<c>PatchCellsHandler.CheckLookupStandings</c>)
-    /// відхиляло його <c>ECR-CELL-4223</c> на ВСЮ книгу, вже після погодженого перегляду.
-    /// Тепер стан запису рахується тут тим самим правилом і в тому ж порядку причин
-    /// (видалений → вимкнений → нечинний на останній день періоду, D-158), і
-    /// <see cref="ImportDiffBuilder"/> відхиляє таку комірку однією відмовою в перегляді.
-    /// Значення, яке вже стоїть у комірці, — не новий вибір (як і в C7): його відсіює
-    /// порівняння з поточним раніше.
+    /// ⛔ Y5-03 (audit 7). <see cref="IRegistryStore.ListEntriesAsync"/> returns ALL records
+    /// - deleted, disabled, not in force - and the code of such a record was resolved in the preview into
+    /// an ordinary change. Apply (<c>PatchCellsHandler.CheckLookupStandings</c>)
+    /// rejected it with <c>ECR-CELL-4223</c> for the WHOLE workbook, after an already approved preview.
+    /// Now the record state is computed here by the same rule and in the same order of reasons
+    /// (deleted → disabled → not in force on the last day of the period, D-158), and
+    /// <see cref="ImportDiffBuilder"/> rejects such a cell with a single preview refusal.
+    /// A value already in the cell is not a new choice (as in C7): it is filtered out
+    /// earlier by the comparison with the current one.
     /// </remarks>
     private async Task<(IReadOnlyDictionary<int, IReadOnlyDictionary<string, long>> Codes,
         IReadOnlyDictionary<long, string> Unusable,
@@ -1422,20 +1422,20 @@ public sealed class ExcelImporter(
             return (result, unusable, ambiguousByTarget, hiddenByTarget);
         }
 
-        // Дата чинності — останній день періоду (D-158), як у пікері сітки й у C7.
+        // Effective date is the last day of the period (D-158), as in the grid picker and in C7.
         var bounds = periods is null
             ? null
             : await periods.FindPeriodBoundsAsync(documentId, periodKey, ct).ConfigureAwait(false);
         var asOf = bounds?.PeriodEnd;
 
-        // Рішення 26.10: проєкт документа - лише для профілю без глобального View зі scoped-ролями.
+        // Decision 26.10: the document project - only for a profile without a global View with scoped roles.
         var viewProject = Ecr.Application.Permits.Groups.LookupTargetMatcher.ViewProjectNeeded(profile)
             ? await access.DocumentProjectIdAsync(documentId, ct).ConfigureAwait(false)
             : null;
 
         foreach (var registryId in registryIds)
         {
-            // Permits PRMG: ціль-група = обʼєднання записів реєстрів-членів; для решти - записи самого реєстру.
+            // Permits PRMG: a group target = union of member registry records; for the rest - records of the registry itself.
             var targetEntries = await Ecr.Application.Permits.Groups.LookupTargetEntries
                 .ListAsync(registries, groups, registryId, ct, profile, viewProject).ConfigureAwait(false);
             Ecr.Application.Permits.Groups.LookupTargetEntries.BuildImportCodes(targetEntries, out var codes, out var ambiguous);
@@ -1458,10 +1458,10 @@ public sealed class ExcelImporter(
                 }
             }
 
-            // ⛔ C-12 (аудит 2026-11): експорт пише код з ПОВНОГО переліку, а коди вище — лише записи, які профіль
-            // може обрати. Код запису, якого профіль обрати не може, що вже стоїть у комірці, ставав «нерозпізнаним» і
-            // відхиляв усю книгу. Коди таких записів — окремо: `ImportDiffBuilder` впізнає їх ЛИШЕ як незмінене
-            // поточне значення (інакше — як неіснуючий код, без оракула існування, S18).
+            // ⛔ C-12 (audit 2026-11): export writes the code from the FULL list, while the codes above are only records the profile
+            // can choose. The code of a record the profile cannot choose, already in the cell, became "unrecognised" and
+            // rejected the whole workbook. Codes of such records are kept separately: `ImportDiffBuilder` recognises them ONLY as an unchanged
+            // current value (otherwise - as a non-existent code, with no existence oracle, S18).
             var allEntries = await Ecr.Application.Permits.Groups.LookupTargetEntries
                 .ListAsync(registries, groups, registryId, ct).ConfigureAwait(false);
             var choosable = targetEntries.Select(e => e.Entry.Id).ToHashSet();
@@ -1478,25 +1478,25 @@ public sealed class ExcelImporter(
     }
 }
 
-/// <summary>Збережений між переглядом і застосуванням план імпорту.</summary>
-/// <param name="DocumentId">Документ.</param>
-/// <param name="PeriodKey">Період.</param>
-/// <param name="Tables">Diff-и таблиць.</param>
-/// <param name="UserId">Користувач, що збудував перегляд (L1-20); <c>null</c> — план до прив'язки.</param>
+/// <summary>Import plan saved between preview and apply.</summary>
+/// <param name="DocumentId">Document.</param>
+/// <param name="PeriodKey">Period.</param>
+/// <param name="Tables">Table diffs.</param>
+/// <param name="UserId">User who built the preview (L1-20); <c>null</c> - a plan from before the binding.</param>
 /// <param name="TemplateVersionId">
-/// Версія шаблону, за якою збудовано перегляд (L6-02 / N1-04); <c>null</c> — план до цієї правки,
-/// звірка версії тоді лише за екземплярами, прочитаними при застосуванні.
+/// Template version the preview was built on (L6-02 / N1-04); <c>null</c> - a plan from before this change,
+/// the version check is then only by instances read at apply time.
 /// </param>
 /// <param name="AllOrNothing">
-/// ✎ RC21 (EA-6, рішення людини 12.10): перегляд будував виконавець із чинною передачею місяця
-/// (<see cref="ExcelImporter.IsUnderAssignment"/>). Тоді хоч одна комірка, заборонена йому правами,
-/// відхиляє ВЕСЬ перелік змін при застосуванні — нічого не записується. <c>null</c>/<c>false</c> —
-/// колишня поведінка (заборонені комірки лише показані, решта застосовується).
+/// ✎ RC21 (EA-6, human decision 12.10): the preview was built by an assignee with an effective month delegation
+/// (<see cref="ExcelImporter.IsUnderAssignment"/>). Then at least one cell forbidden to them by rights
+/// rejects the WHOLE change list on apply - nothing is written. <c>null</c>/<c>false</c> -
+/// the former behaviour (forbidden cells are only shown, the rest is applied).
 /// </param>
 /// <param name="RejectedOutsideTables">
-/// ✎ AN-143 (рішення людини p53 «все або нічого»): відмови перегляду, яких немає в <c>Tables[].Rejected</c> —
-/// таблиця з файлу відсутня/аркуш перейменовано, значення поза рядками таблиць. Разом із відмовами таблиць
-/// вони відхиляють застосування цілком. <c>null</c> — план до цієї правки.
+/// ✎ AN-143 (human decision p53 "all or nothing"): preview refusals absent from <c>Tables[].Rejected</c> -
+/// a table from the file is missing/the sheet was renamed, values outside table rows. Together with table refusals
+/// they reject the apply entirely. <c>null</c> - a plan from before this change.
 /// </param>
 public sealed record ImportPlan(
     long DocumentId,

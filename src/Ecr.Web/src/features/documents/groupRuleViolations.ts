@@ -1,9 +1,9 @@
 import type { TemplateStructureDto } from '@/api/types';
 
 /**
- * Рівно те, що читає перевірка: аркуш — ідентифікатор і група. ⚠ Не вся
- * структура: діалог створення документа бере аркуші з
- * `GET /projects/{id}/document-template` (V-12), де таблиць немає.
+ * Exactly what the check reads: a sheet — identifier and group. ⚠ Not the whole
+ * structure: the document creation dialog takes sheets from
+ * `GET /projects/{id}/document-template` (V-12), where there are no tables.
  */
 type Composition = {
   sheets: readonly Pick<TemplateStructureDto['sheets'][number], 'id' | 'sheetGroup'>[];
@@ -11,30 +11,30 @@ type Composition = {
 };
 import { t } from '@/shared/i18n';
 
-/** Правило «усі аркуші групи обов'язкові» — той самий код, що на сервері. */
+/** /** Rule "all sheets of the group are mandatory" — the same code as on the server. */
 const RequiresAll = 0;
 
-/** Правило «хоча б один аркуш групи» — той самий код, що на сервері. */
+/** /** Rule "at least one sheet of the group" — the same code as on the server. */
 const RequiresOne = 1;
 
 /**
- * Live-попередження про порушення `SheetGroupRule` (директива "live-
- * попередження про порушення SheetGroupRule", `ФВ-3.2`).
+ * Live warning about `SheetGroupRule` violations (the directive "live
+ * warning about SheetGroupRule violations", `FR-3.2`).
  *
- * ⛔ До цього порушення складу дізнавалися лише після кліку «Save» —
- * `CreateDocumentModal.tsx` не мав жодної клієнтської перевірки, і сервер
- * (`DocumentStore.ValidateCompositionAsync`) був єдиним, хто це рахував.
+ * ⛔ Before this, composition violations were learned only after clicking "Save" —
+ * `CreateDocumentModal.tsx` had no client-side check at all, and the server
+ * (`DocumentStore.ValidateCompositionAsync`) was the only one that computed it.
  *
- * ⚠ Навмисно дзеркалить РІВНО ту саму пару правил, що сервер справді
- * перевіряє сьогодні — `RequiresAll` (0) і `RequiresOne` (1).
- * `Excludes` (2) сервер не перевіряє (`DocumentStore.ValidateCompositionAsync`
- * не має гілки для нього), і попереджати про правило, яке сервер не
- * застосовує, означало б розійтися з ним, а не підстрахувати його: клієнт
- * заблокував би комбінацію, яку сервер прийняв би без жодних заперечень.
+ * ⚠ Deliberately mirrors EXACTLY the same pair of rules that the server really
+ * checks today — `RequiresAll` (0) and `RequiresOne` (1).
+ * `Excludes` (2) is not checked by the server (`DocumentStore.ValidateCompositionAsync`
+ * has no branch for it), and warning about a rule the server does not
+ * apply would mean diverging from it rather than backing it up: the client
+ * would block a combination that the server would accept without any objection.
  *
- * ⚠ Сервер лишається останньою лінією правди навмисно (кнопка «Save» тут не
- * блокується) — про всяк випадок, якщо ця копія колись розійдеться з
- * оригіналом.
+ * ⚠ The server deliberately remains the last line of truth (the "Save" button here is not
+ * blocked) — just in case this copy ever diverges from
+ * the original.
  */
 export function groupRuleViolations(
   structure: Composition | undefined,

@@ -3,13 +3,13 @@ import type { ConvertLegacyMapsRequest, LegacyMapConversionRow } from './binding
 import type { LegacyScopeKey } from './bindingQueries';
 
 /**
- * ✎ D-603 крок 10: модель діалогу «Перевести на прив'язку» — запит за межами й текст відмови рядка.
+ * ✎ D-603 step 10: model of the «Convert to binding» dialog — the request by bounds and the row refusal text.
  *
- * ⚠ Межі — рівно одне з трьох (сутність джерела, таблиця, версія шаблону): сервер інше відхиляє `422`.
+ * ⚠ Bounds — exactly one of three (source entity, table, template version): the server rejects anything else with `422`.
  */
 export type LegacyScope = LegacyScopeKey;
 
-/** Запит пробного запуску (`fieldMapIds = null` — усі мапінги меж) або застосування до вибраних. */
+/** Dry-run request (`fieldMapIds = null` — all mappings of the bounds) or applying to the chosen ones. */
 export function legacyRequestOf(
   scope: LegacyScope,
   dryRun: boolean,
@@ -24,15 +24,15 @@ export function legacyRequestOf(
   };
 }
 
-/** Мапінги, що проходять, крім тих, з яких людина зняла позначку. */
+/** Mappings that pass, except those the person unchecked. */
 export function pickedIds(rows: readonly LegacyMapConversionRow[], excluded: ReadonlySet<number>): number[] {
   return rows.filter((r) => r.ok && !excluded.has(r.fieldMapId)).map((r) => r.fieldMapId);
 }
 
 /**
- * Текст відмови рядка з ключа каталогу й параметрів сервера; невідомий ключ — сам ключ (видно, що саме не перекладено).
+ * Row refusal text from a catalog key and server parameters; an unknown key — the key itself (it shows what exactly is untranslated).
  *
- * ⚠ Кожен ключ — літералом (сторож `EndpointCoverageTests` бачить лише літерали в `t(…)`).
+ * ⚠ Each key is a literal (the guard `EndpointCoverageTests` sees only literals in `t(…)`).
  */
 export function legacyRefusalText(row: LegacyMapConversionRow): string {
   const params: Record<string, string> = { ...(row.params ?? {}) };

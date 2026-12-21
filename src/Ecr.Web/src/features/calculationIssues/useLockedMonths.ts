@@ -5,10 +5,10 @@ import { fetchSubmissionTarget, submissionTargetKey, type MonthColumnStatus, typ
 import { lockedMonthKey, lockedMonthNumberKey } from './lockedMonths';
 
 /**
- * ✎ integ-required-inputs-submit-gap AC-3: місяці, заблоковані робочим процесом (аркуш за період ПОДАНО чи ЗАТВЕРДЖЕНО) —
- * ключі `lockedMonthKey` / `lockedMonthNumberKey`. Джерело — той самий `GET …/submission-target`, що читає рядок дій і сітка
- * (`monthColumns[].sheetStatus`; ключ кешу спільний). `enabled` — лише річна розкладка (місячних колонок інакше немає);
- * відповіді немає (вантажиться, збій, старіший сервер) — нічого не ховаємо.
+ * ✎ integ-required-inputs-submit-gap AC-3: months locked by the workflow (the sheet for the period is SUBMITTED or APPROVED) —
+ * keys `lockedMonthKey` / `lockedMonthNumberKey`. The source is the same `GET …/submission-target` that the actions row and grid read
+ * (`monthColumns[].sheetStatus`; the cache key is shared). `enabled` — only the annual layout (there are no monthly columns otherwise);
+ * no response (loading, failure, older server) — we hide nothing.
  */
 export function useLockedMonths(documentId: number, periodKey: number, enabled: boolean, tables: readonly DocumentTableDto[]): ReadonlySet<string> {
   const sheets = useMemo(() => {
@@ -24,8 +24,8 @@ export function useLockedMonths(documentId: number, periodKey: number, enabled: 
   const targets = useQueries({
     queries: sheets.map(({ sheetDefId, copyId }) => ({
       queryKey: submissionTargetKey(documentId, sheetDefId, periodKey, copyId),
-      // ✎ perf-live-doc96: усі аркуші одного такту — ОДИН пакетний запит (`fetchSubmissionTarget`), тож фонова черга (≤ 2
-      // запити, login-docopen-speed) тут більше не потрібна: вона розтягувала 20 запитів у ~2,8 с хвоста.
+      // ✎ perf-live-doc96: all sheets of one tick — ONE batch request (`fetchSubmissionTarget`), so the background queue (≤ 2
+      // requests, login-docopen-speed) is no longer needed here: it stretched 20 requests into a ~2.8 s tail.
       queryFn: () => fetchSubmissionTarget(documentId, sheetDefId, periodKey, copyId),
       enabled,
       retry: false,
@@ -36,17 +36,17 @@ export function useLockedMonths(documentId: number, periodKey: number, enabled: 
   return useMemo(() => lockedMonthsOf(targets), [targets]);
 }
 
-/** Дані запитів (`useQueries.combine`): модульна функція — стабільне посилання. */
+/** Request data (`useQueries.combine`): a module-level function — a stable reference. */
 function dataOfResults(results: readonly { readonly data?: SubmissionTarget | undefined }[]): (SubmissionTarget | null)[] {
   return results.map((result) => result.data ?? null);
 }
 
-/** Подано чи затверджено — місяць заблоковано робочим процесом (чернетка й відхилене — ні: там попередження повертаються). */
+/** Submitted or approved — the month is locked by the workflow (draft and rejected are not: warnings come back there). */
 export function isLockedByWorkflow(status: string): boolean {
   return status === 'Submitted' || status === 'Approved';
 }
 
-/** Ключі заблокованих місяців за відповідями `submission-target` (відповідь без переліку пропускається). */
+/** Keys of locked months from the `submission-target` responses (a response without a list is skipped). */
 export function lockedMonthsOf(targets: readonly (Pick<SubmissionTarget, 'monthColumns'> | null)[]): ReadonlySet<string> {
   const locked = new Set<string>();
   for (const target of targets) {

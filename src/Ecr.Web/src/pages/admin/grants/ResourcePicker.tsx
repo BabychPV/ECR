@@ -15,25 +15,25 @@ import { truncatedOption } from '@/shared/ui/truncatedOption';
 import type { ResourceKind } from './grantLabels';
 
 /**
- * Вибір ресурсу гранта за НАЗВОЮ (аудит U6) замість голого `NumberInput`.
+ * Choosing a grant resource by NAME (audit U6) instead of a bare `NumberInput`.
  *
- * ⛔ Доти адміністратор вписував внутрішній id, і помилка на одну цифру
- * відкривала доступ до ЧУЖОГО ресурсу — мовчки: назва з'являлась лише після
- * збереження.
+ * ⛔ Until then the administrator typed an internal id, and a one-digit mistake
+ * opened access to SOMEONE ELSE'S resource — silently: the name appeared only after
+ * saving.
  *
- * ⚠ Аркуш/таблиця/колонка обираються каскадом «шаблон → версія → аркуш →
- * таблиця → колонка», а не «проєкт → аркуш»: `SheetDef`/`TableDef`/`ColumnDef`
- * належать ВЕРСІЇ ШАБЛОНУ (`ListResourceGrantsHandler`, Q-299), а шлях через
- * проєкт (`/projects/{id}/document-template`) вимагає `Document.Create` і
- * гранта `Write` на сам проєкт — адміністратор безпеки його зазвичай не має.
+ * ⚠ Sheet/table/column are chosen by a cascade «template → version → sheet →
+ * table → column», not «project → sheet»: `SheetDef`/`TableDef`/`ColumnDef`
+ * belong to the TEMPLATE VERSION (`ListResourceGrantsHandler`, Q-299), and the path through
+ * a project (`/projects/{id}/document-template`) requires `Document.Create` and
+ * a `Write` grant on the project itself — a security administrator usually does not have it.
  *
- * ⚠ Ключі кешу — ті самі, що й на інших екранах, і з тією самою формою
- * відповіді (`queryKeys.templates.*`, `queryKeys.registries.list()`):
- * розбіжні ключі кешу для тих самих даних — відомий клас дефекту. Проєкти —
- * окремий довідник зі своїм ключем (див. нижче, D-207 п.2).
+ * ⚠ The cache keys are the same as on other screens, and with the same response
+ * shape (`queryKeys.templates.*`, `queryKeys.registries.list()`):
+ * divergent cache keys for the same data are a known defect class. Projects are
+ * a separate catalog with their own key (see below, D-207 item 2).
  */
 
-/** Проміжні рівні каскаду — стан рядка чернетки, на сервер не йде. */
+/** Intermediate cascade levels — the draft row state, not sent to the server. */
 export interface PickPath {
   readonly templateId: number | null;
   readonly versionId: number | null;
@@ -44,9 +44,9 @@ export interface PickPath {
 export const EmptyPath: PickPath = { templateId: null, versionId: null, sheetId: null, tableId: null };
 
 interface PickResult {
-  /** `0` — ресурс ще не обрано до кінця. */
+  /** `0` — the resource is not yet chosen to the end. */
   readonly resourceId: number;
-  /** Код обраного ресурсу — та сама форма, що й `resourceName` від сервера. */
+  /** Code of the chosen resource — the same shape as `resourceName` from the server. */
   readonly code: string | null;
   readonly path: PickPath;
 }
@@ -57,11 +57,11 @@ interface ResourcePickerProps {
   readonly resourceId: number;
   readonly path: PickPath;
   readonly onChange: (next: PickResult) => void;
-  /** Лише перегляд (симуляція, `L9-18`): поля показують вибір, але не змінюються. */
+  /** View only (simulation, `L9-18`): the fields show the choice but do not change. */
   readonly readOnly?: boolean;
 }
 
-/** Глибина каскаду всередині структури версії: аркуш 1, таблиця 2, колонка 3. */
+/** Cascade depth inside the version structure: sheet 1, table 2, column 3. */
 function structureDepth(kind: ResourceKind): number {
   if (kind === 'Sheet') return 1;
   if (kind === 'Table') return 2;
@@ -74,11 +74,11 @@ function nameWithCode(name: string, code: string): string {
 }
 
 /**
- * A1-05: `403` на ланцюзі «шаблон → версія → структура» — це брак `Template.View`
- * (адмін безпеки `BootstrapAdministrator` його не має), і загальне «не вдалося
- * завантажити» не називає причини. Для `403` — окреме речення з назвою права;
- * решта відмов лишаються «не вдалося завантажити». Лише для вибору в шаблоні:
- * проєкти й довідники мають інші права.
+ * A1-05: `403` on the «template → version → structure» chain is a lack of `Template.View`
+ * (the security admin `BootstrapAdministrator` does not have it), and the generic «failed to
+ * load» does not name the cause. For `403` — a separate sentence naming the permission;
+ * other refusals stay «failed to load». Only for the choice in a template:
+ * projects and registries have other permissions.
  */
 function loadErrorText(cause: unknown): string {
   const forbidden = cause instanceof EcrApiError && cause.problem.status === 403;
@@ -106,17 +106,17 @@ export function ResourcePicker({
   const n = index + 1;
 
   /*
-   * ⛔ D-207 п.2 (рішення людини 2026-09-29, варіант B): довідник проєктів для
-   * гранта — `GET /security/projects` (код і назва ВСІХ проєктів, право
-   * `Security.ManageRoles`), а не `GET /projects`. Той фільтрує за грантами й
-   * вимагає `Document.View`, тож адміністратор безпеки без грантів бачив тут
-   * порожній вибір і не міг видати грант на проєкт нікому. Панель грантів
-   * існує лише під `Security.ManageRoles` (без нього сервер не віддає й самих
-   * грантів), тому окремої гілки «без права» тут немає.
+   * ⛔ D-207 item 2 (human decision 2026-09-29, option B): the project catalog for
+   * a grant is `GET /security/projects` (code and name of ALL projects, permission
+   * `Security.ManageRoles`), not `GET /projects`. The latter filters by grants and
+   * requires `Document.View`, so a security administrator without grants saw here
+   * an empty choice and could not issue a grant on a project to anyone. The grants panel
+   * exists only under `Security.ManageRoles` (without it the server does not return the
+   * grants themselves), so there is no separate «without permission» branch here.
    *
-   * ⚠ Ключ кешу — власний, не `['projects']`: інша форма відповіді (масив
-   * `{id, code, nameL10n}`, а не сторінка `ProjectSummary`), і спільний ключ
-   * для різних форм — відомий клас дефекту.
+   * ⚠ The cache key is its own, not `['projects']`: a different response shape (an array
+   * of `{id, code, nameL10n}`, not a `ProjectSummary` page), and a shared key
+   * for different shapes is a known defect class.
    */
   const projects = useQuery({
     queryKey: ['security', 'projects'],
@@ -130,7 +130,7 @@ export function ResourcePicker({
     enabled: kind === 'Registry',
   });
 
-  // ⛔ PSS-19c: усі шаблони й версії, а не перші 100 мовчки (`templateQueries.ts`).
+  // ⛔ PSS-19c: all templates and versions, not the first 100 silently (`templateQueries.ts`).
   const templates = useQuery({ ...templatesListQuery, enabled: inTemplate });
 
   const versions = useQuery({
@@ -145,8 +145,8 @@ export function ResourcePicker({
     enabled: inTemplate && path.versionId !== null,
   });
 
-  // ⚠ `aria-label` стоїть на кожному полі явно, а не в спільних пропах: так
-  // його бачить лінт ФВ-14.20.
+  // ⚠ `aria-label` is set on each field explicitly, not in shared props: that way
+  // the FR-14.20 lint sees it.
   const aria = (label: string): string => `${label} ${n}`;
   const common = (label: string, failed: boolean, cause?: unknown) => ({
     size: 'xs' as const,
@@ -197,7 +197,7 @@ export function ResourcePicker({
   const sheet = sheets.find((s) => s.id === path.sheetId);
   const table = sheet?.tables.find((tb) => tb.id === path.tableId);
 
-  // Проміжний рівень лише зберігає шлях; кінцевий — ставить id і код ресурсу.
+  // An intermediate level only stores the path; the final one sets the id and code of the resource.
   const pick = (level: number, id: number | null, code: string | undefined, next: PickPath): void => {
     const final = level === depth;
     onChange({ resourceId: final ? (id ?? 0) : 0, code: final && id !== null ? (code ?? null) : null, path: next });

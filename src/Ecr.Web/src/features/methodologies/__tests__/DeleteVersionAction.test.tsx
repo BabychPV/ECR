@@ -10,11 +10,11 @@ import { showDone } from '@/shared/ui/notify';
 import { testTheme } from '@/test/render';
 
 /**
- * «Видалити чернетку» версії методології (`BE-25`).
+ * "Delete draft" of a methodology version (`BE-25`).
  *
- * ⛔ Сервер — `fetch`-стаб із `application/problem+json`, а не підмінений
- * `deleteMethodologyVersion`: відмова проходить той самий розбір
- * (`apiFetch` → `EcrApiError` → `messageKey`), що й у продукті.
+ * ⛔ The server is a `fetch` stub with `application/problem+json`, not a replaced
+ * `deleteMethodologyVersion`: a refusal goes through the same parsing
+ * (`apiFetch` → `EcrApiError` → `messageKey`) as in the product.
  */
 vi.mock('@/shared/ui/notify', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/shared/ui/notify')>()),
@@ -130,7 +130,7 @@ describe('useDeleteVersionAction: показ кнопки', () => {
   it('без права Calculation.EditFormula кнопки НЕМАЄ', () => {
     show(false);
 
-    // Спершу — що рядки намальовані, інакше «кнопки немає» було б правдою з іншої причини.
+    // First — that the rows are drawn, otherwise "no button" would be true for another reason.
     expect(screen.getByTestId('row-2026.2')).toBeDefined();
     expect(screen.queryByRole('button', DeleteButton)).toBeNull();
   });
@@ -168,10 +168,10 @@ describe('useDeleteVersionAction: успіх', () => {
 });
 
 /**
- * ⚠ Відмова 409 іде стандартним `ErrorAlert`. Причину сервер збирає з
- * каталогу за `messageKey` і віддає в `detail` (`ExceptionHandlingMiddleware`);
- * тексти `detail` нижче — рядки `09-seed.sql` для цих ключів із підставленими
- * параметрами, тобто те, що сервер справді надіслав би мовою `en`.
+ * ⚠ A 409 refusal goes through the standard `ErrorAlert`. The server assembles the reason from
+ * the catalog by `messageKey` and returns it in `detail` (`ExceptionHandlingMiddleware`);
+ * the `detail` texts below are `09-seed.sql` strings for these keys with the parameters
+ * substituted, i.e. what the server would really send in `en`.
  */
 describe('useDeleteVersionAction: відмова 409 — причина за messageKey', () => {
   it('versionUsedInCalculations — «вже рахували», а не загальна відмова', async () => {
@@ -193,7 +193,7 @@ describe('useDeleteVersionAction: відмова 409 — причина за mes
     expect(alert.textContent).toContain(
       'Methodology version 2026.2 has already been used in calculations and cannot be deleted.',
     );
-    // Заголовок — нейтральна назва коду з каталогу, а не «не вдалося».
+    // The title is a neutral name of the code from the catalog, not "failed".
     expect(alert.textContent).toContain('⟦err.ECR-CALC-0409⟧');
     expect(alert.textContent).not.toContain('⟦state.errorTitle⟧');
     expect(alert.textContent).toContain('ECR-CALC-0409');
@@ -240,7 +240,7 @@ describe('useDeleteVersionAction: відмова 409 — причина за mes
 
     await screen.findByRole('alert');
     expect(screen.getAllByRole('alert')).toHaveLength(1);
-    // «Повторити» означало б видалення без підтвердження.
+    // "Retry" would mean deletion without confirmation.
     expect(screen.queryByRole('button', { name: '⟦common.retry⟧' })).toBeNull();
   });
 

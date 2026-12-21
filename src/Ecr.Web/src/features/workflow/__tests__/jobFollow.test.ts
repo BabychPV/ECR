@@ -2,12 +2,12 @@
 import { FannedOut, PollMs, SucceededWithErrors, outcomeOf, pollInterval } from '../jobFollow';
 
 /**
- * Стеження за фоновою задачею (директива №09 `W8` п.7).
+ * Following a background task (directive №09 `W8` item 7).
  *
- * ⛔ Цього не було зовсім: «Перерахувати» показувало один тост «поставлено в
- * чергу як `4f2c…`» і забувало про задачу назавжди. Оператор отримував GUID і
- * не дізнавався ні коли числа оновилися, ні що задача впала — при тому, що
- * `GET /api/v1/jobs/{id}` існував, а експорт цей самий дефект уже пройшов
+ * ⛔ This did not exist at all: "Recalculate" showed a single toast "queued as
+ * `4f2c…`" and forgot about the task forever. The operator got a GUID and
+ * did not learn either when the numbers were updated or that the task failed — even though
+ * `GET /api/v1/jobs/{id}` existed, and export had already gone through this same defect
  * (`ExportButton.tsx:60-73`).
  */
 describe('стеження за фоновою задачею', () => {
@@ -17,8 +17,8 @@ describe('стеження за фоновою задачею', () => {
   });
 
   it('на кінцевому стані опитування ЗУПИНЯЄТЬСЯ', () => {
-    // ⚠ Інакше готова задача опитувалася б вічно — запит на секунду від
-    // кожної відкритої вкладки.
+    // ⚠ Otherwise a finished task would be polled forever — a request per second from
+    // every open tab.
     expect(pollInterval('Succeeded')).toBe(false);
     expect(pollInterval('Failed')).toBe(false);
     expect(pollInterval(undefined)).toBe(false);
@@ -33,21 +33,21 @@ describe('стеження за фоновою задачею', () => {
   });
 
   it('«стан прочитати не вдалося» — це не «ще виконується»', () => {
-    // ⛔ `GET /jobs/{id}` вимагає окремого права (`System.ViewHealth`,
-    // `Q-156`). Без нього кнопка крутилася б вічно: оператор бачив би
-    // «перераховується» на задачі, стан якої йому просто не показують.
+    // ⛔ `GET /jobs/{id}` requires a separate permission (`System.ViewHealth`,
+    // `Q-156`). Without it the button would spin forever: the operator would see
+    // "recalculating" on a task whose state is simply not shown to them.
     expect(outcomeOf(undefined, true)).toBe('unknown');
     expect(outcomeOf('Running', true)).toBe('unknown');
   });
 });
 
 /**
- * P4 ФВ-9.8: батько-розклад `Succeeded` одразу після розкладу — документи ще не
- * пораховані. «Завершено» — лише коли виконано M = N і помилок K = 0.
+ * P4 FR-9.8: the schedule parent is `Succeeded` right after fan-out — the documents are not yet
+ * calculated. "Completed" — only when M = N are done and errors K = 0.
  */
 describe('стеження за розкладом перерахунку проєкту', () => {
   it('розкладено, дочірні ще рахуються — опитування триває, підсумок «виконується»', () => {
-    // ⛔ Мутація «без `effectiveState`» дає тут `false` і `succeeded`.
+    // ⛔ The mutation "without `effectiveState`" gives `false` and `succeeded` here.
     expect(pollInterval('Succeeded', FannedOut)).toBe(PollMs);
     expect(outcomeOf('Succeeded', false, FannedOut)).toBe('running');
   });

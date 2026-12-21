@@ -12,11 +12,11 @@ import {
 import { Methodologies, PackageJson, planReport } from './methodologyPackageFixtures';
 
 /**
- * Модель пакета методологій: файл відсіюється ДО запиту (розмір, JSON, формат, версія), вибір версії для експорту,
- * тексти рядків звіту.
+ * Methodology package model: a file is filtered out BEFORE the request (size, JSON, format, version), choice of a version for export,
+ * report row texts.
  *
- * ⛔ Мутації: прибрати гілку `legacy` у `parsePackageText` — пакет формул v1 пішов би на сервер; дозволити `unchanged` в
- * `isImportable` — червоний останній тест.
+ * ⛔ Mutations: remove the `legacy` branch in `parsePackageText` — a v1 formula package would go to the server; allow `unchanged` in
+ * `isImportable` — the last test is red.
  */
 describe('parsePackageText', () => {
   it('приймає пакет версії 2', () => {
@@ -54,7 +54,7 @@ describe('версії для експорту', () => {
 
     expect(defaultExportVersion(flare!, '2020-06-01')?.id).toBe(10);
     expect(defaultExportVersion(flare!, '2026-12-08')?.id).toBe(11);
-    // Жодна ще не чинна — найновіша.
+    // None is in force yet — the newest.
     expect(defaultExportVersion(flare!, '2019-01-01')?.id).toBe(11);
   });
 
@@ -74,7 +74,7 @@ describe('звіт', () => {
   });
 
   it('зведення вивантаженого файлу: число методологій і зауваги; зіпсований файл не ламає', async () => {
-    // jsdom не має `Blob.text()` — зведенню потрібен лише цей метод.
+    // jsdom has no `Blob.text()` — the reduction needs only this method.
     const blobOf = (text: string): Blob => ({ text: () => Promise.resolve(text) }) as Blob;
     const blob = blobOf(
       JSON.stringify({ methodologies: [{}, {}], warnings: [{ code: 'libraryNotIncluded', params: {}, detail: 'd' }] }),

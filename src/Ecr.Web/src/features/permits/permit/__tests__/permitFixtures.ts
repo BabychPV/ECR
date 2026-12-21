@@ -1,7 +1,7 @@
 import type { RegistryRow } from '@/features/registries/rows/api';
 import type { Permit, PermitType, PermitTypeColumn, PermitTypeTable } from '../../api/types';
 
-/* Заготовки для тестів екрана дозволу (PM-07): дозвіл, тип із двома таблицями, рядки реєстрів. */
+/* Fixtures for permit screen tests (PM-07): a permit, a type with two tables, registry rows. */
 
 export function column(code: string, over: Partial<PermitTypeColumn> = {}): PermitTypeColumn {
   return {
@@ -140,7 +140,7 @@ export function page(items: RegistryRow[]) {
   return { items, nextCursor: null, totalCount: items.length };
 }
 
-/** Рядки реєстрів, які читає екран: таблиці дозволу, список типу, спільний довідник. */
+/** Registry rows read by the screen: permit tables, the type list, the shared reference. */
 export function rowsFor(code: string, parentEntryId?: number) {
   void parentEntryId;
   switch (code) {

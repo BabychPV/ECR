@@ -3,41 +3,41 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 /**
- * Храповик миттєвого спінера (`ФВ-14.26`).
+ * Ratchet of the instant spinner (`FR-14.26`).
  *
- * ⛔ Предмет. `loading={mutation.isPending}` вмикає спінер із першого кадру:
- * дія на 80 мс блимає ним, хоча `ФВ-14.26` каже «`< 100 мс` — нічого».
- * Правильна форма — `loading={usePendingLoading(x.isPending)}`
- * (`features/common/usePendingLoading.ts`, пороги — `useDurationIndicator`).
+ * ⛔ Subject. `loading={mutation.isPending}` turns the spinner on from the first frame:
+ * an 80 ms action flashes it, although `FR-14.26` says "`< 100 ms` — nothing".
+ * The right form is `loading={usePendingLoading(x.isPending)}`
+ * (`features/common/usePendingLoading.ts`, thresholds — `useDurationIndicator`).
  *
- * ⚠ Перелік файлів із числом, а не заборона: місць було ~100. Переведено
- * адміністративні екрани поза графом бюджетних сторінок (методології, реєстри,
- * одиниці, канали сповіщень, задачі, знімки, імпорт) і повтор збереження /
- * новий рядок сітки. Перевірка В ОБИДВА БОКИ: переведене місце вимагає
- * зменшити число, інакше перелік перестає бути заміром.
+ * ⚠ A list of files with a number, not a ban: there were ~100 places. Converted were
+ * admin screens outside the budget page graph (methodologies, registries,
+ * units, notification channels, jobs, snapshots, import) and the save retry /
+ * new grid row. The check goes BOTH WAYS: a converted place requires
+ * decreasing the number, otherwise the list stops being a measurement.
  *
- * ✎ UI-14: `SheetActions.tsx` і `DocumentPage.tsx` переведено разом із панеллю
- * дій документа (модуль хука вже в графі сторінки).
+ * ✎ UI-14: `SheetActions.tsx` and `DocumentPage.tsx` were converted together with the document
+ * actions panel (the hook module is already in the page graph).
  *
- * ⚠ `PeriodsPage.tsx` — у переліку СВІДОМО, хоча це щоденні шляхи: вони в графі сторінок із бюджетом `D-132`
- * (≈235/234 КБ із 250), і переведення додавало ~0.2 КБ gzip кожній; те саме
- * для `PeriodPolicyManager` (статичний у `PeriodsPage`)
- * і `VersionMigrationDialog` (статичний у `DocumentPage`). Правило
- * лейна — бюджет не збільшувати. Переводити разом із розвантаженням графа.
+ * ⚠ `PeriodsPage.tsx` is in the list DELIBERATELY, although these are daily paths: they are in the page graph with budget `D-132`
+ * (≈235/234 KB of 250), and the conversion added ~0.2 KB gzip to each; the same
+ * for `PeriodPolicyManager` (static in `PeriodsPage`)
+ * and `VersionMigrationDialog` (static in `DocumentPage`). The lane
+ * rule — do not increase the budget. Convert together with unloading the graph.
  *
- * ⚠ `shared/ui/ConfirmModal.tsx` і `ReasonModal.tsx` — у переліку свідомо:
- * `shared/ui` цей лейн не чіпає (правило зон), а їхній `isPending` приходить
- * від споживача.
+ * ⚠ `shared/ui/ConfirmModal.tsx` and `ReasonModal.tsx` are in the list deliberately:
+ * this lane does not touch `shared/ui` (zone rule), and their `isPending` comes
+ * from the consumer.
  */
 
-/** Замір: файл (від `src/`) → скільки `loading={…isPending…}` дозволено. */
+/** Measurement: file (from `src/`) → how many `loading={…isPending…}` are allowed. */
 const Ledger: Readonly<Record<string, number>> = {
-  // ✎ client debt (D-132): діалог зміни ключа винесено в лінивий чанк — те саме місце, інший файл.
+  // ✎ client debt (D-132): the key-change dialog was moved into a lazy chunk — the same place, another file.
   'features/documents/BusinessKeyChangeDialog.tsx': 1,
   'features/documents/DocumentHeaderPanel.tsx': 1,
   'features/documents/VersionMigrationDialog.tsx': 2,
   'features/expressions/TestCaseRunner.tsx': 1,
-  // ✎ Period clarity: перерахунок проєкту переїхав із PeriodsPage (той самий запис, інший файл).
+  // ✎ Period clarity: the project recalculation moved from PeriodsPage (the same entry, another file).
   'features/documents/ProjectRecalculateAction.tsx': 1,
   'features/integration/AddSourceEntityModal.tsx': 1,
   'features/integration/DataSourceFormModal.tsx': 1,
@@ -51,7 +51,7 @@ const Ledger: Readonly<Record<string, number>> = {
   'features/projects/CreateProjectModal.tsx': 1,
   'features/registries/CreateRegistryModal.tsx': 1,
   'features/registries/RegistryExternalKeysPanel.tsx': 1,
-  // ✎ client debt (D-132): діалог перемикання master винесено в лінивий чанк — те саме місце, інший файл.
+  // ✎ client debt (D-132): the master-switch dialog was moved into a lazy chunk — the same place, another file.
   'features/registries/SourceKindSwitchDialog.tsx': 1,
   'features/registries/impact/RegistryImpactPage.tsx': 1,
   'features/security/CreateRoleModal.tsx': 1,
@@ -74,10 +74,10 @@ const Ledger: Readonly<Record<string, number>> = {
   'features/units/UnitEditModal.tsx': 1,
   'features/workflow/WorkflowHistory.tsx': 1,
   'pages/admin/GrantsPanel.tsx': 1,
-  // ✎ Period clarity (07.11): 7 = 1 (перевідкриття) + 5 (налаштування проєкту) + 1 (перерахунок, перелік документів) —
-  // ті самі кнопки переїхали з PeriodsPage, нових записів немає.
+  // ✎ Period clarity (07.11): 7 = 1 (reopen) + 5 (project settings) + 1 (recalculation, document list) —
+  // the same buttons moved from PeriodsPage, there are no new entries.
   'pages/admin/PeriodsPage.tsx': 1,
-  // ✎ Projects (08.11): активацію, клон і архів перенесено на вкладку Lifecycle — там уже `usePendingLoading`.
+  // ✎ Projects (08.11): activation, clone and archive were moved to the Lifecycle tab — it already has `usePendingLoading`.
   'pages/admin/ProjectSettingsPage.tsx': 1,
   'pages/admin/TableRelationsPage.tsx': 1,
   'pages/admin/TemplateCardPage.tsx': 1,
@@ -100,7 +100,7 @@ function sources(dir: string): string[] {
   });
 }
 
-/** Код без коментарів: згадка в поясненні — не місце. */
+/** Code without comments: a mention in an explanation is not the place. */
 function codeOf(file: string): string {
   return readFileSync(file, 'utf8')
     .replace(/\/\*[\s\S]*?\*\//g, '')

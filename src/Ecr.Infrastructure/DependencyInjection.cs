@@ -504,6 +504,9 @@ public static class DependencyInjection
         // S1 review (MED): clock skew bound of the "written after the previous run" check (Jobs:Recalculation:CellChangeSkewSeconds).
         Jobs.RecalculationJob.ConfigureCellChangeSkew(configuration);
 
+        // PR5: budget of a chain step that continues in place (Jobs:Recalculation:StepBudgetMs; 0 - one month per step).
+        Jobs.RecalculationJob.ConfigureStepBudget(configuration);
+
         // ✎ integ-recalc-source-skew (#1353, "no hardcode" rule): the limit and eviction share of the source-state fingerprint
         // cache come from configuration (Jobs:Recalculation:SourceStateCacheLimit / SourceStateCacheCompactionPercent).
         Persistence.DocumentSourceIssues.ConfigureStateCache(Persistence.DocumentSourceIssues.ReadStateCacheSettings(configuration));

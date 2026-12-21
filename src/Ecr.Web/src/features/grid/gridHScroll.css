@@ -1,13 +1,13 @@
 /*
- * ✎ ui-sheet-bottom: горизонтальна прокрутка таблиці в нижньому рядку (макет A «вкладки і скрол в одному
- * рядку»). Нативна смуга; штатний скрол RevoGrid лишається в DOM (він рахує прокрутку), але виведений із
- * потоку й невидимий — смуга сітки більше не з'їдає висоту під таблицею.
+ * ✎ ui-sheet-bottom: horizontal table scrolling in the bottom row (mockup A "tabs and scroll in one
+ * row"). A native bar; RevoGrid's standard scroll stays in the DOM (it counts the scroll), but is taken out of the
+ * flow and invisible - the grid bar no longer eats the height under the table.
  */
 /*
- * Горизонтальна прокрутка: обгортка 10 px = нативний контейнер (колесо, клавіатура, `scrollLeft`) + ПОВЕРХ
- * нього власні доріжка й повзунок. Нативний скролбар приховано: на overlay-системах (macOS, headless
- * Chromium) його не видно взагалі, тож «порожня зона» замість прокрутки. Доріжка малюється ЗАВЖДИ (фон
- * `--ecr-sunken`, радіус 5); коли прокручувати нічого — доріжка лишається, повзунок ховається.
+ * Horizontal scrolling: a 10 px wrapper = the native container (wheel, keyboard, `scrollLeft`) + ON TOP of
+ * it a custom track and thumb. The native scrollbar is hidden: on overlay systems (macOS, headless
+ * Chromium) it is not visible at all, so an "empty zone" instead of scrolling. The track is ALWAYS drawn (background
+ * `--ecr-sunken`, radius 5); when there is nothing to scroll the track stays, the thumb hides.
  */
 .ecr-hscroll-wrap {
   position: relative;
@@ -72,7 +72,7 @@
 .ecr-hscroll-thumb:active {
   cursor: grabbing;
 }
-/* Рамка панелі таблиці: назва, тулбар, сітка і нижній рядок «вкладки + прокрутка» (макет A). */
+/* Table panel frame: title, toolbar, grid and the bottom "tabs + scroll" row (mockup A). */
 .ecr-sheet-panel {
   display: flex;
   flex-direction: column;
@@ -91,7 +91,7 @@
   min-height: 12rem;
 }
 
-/* ⚠ Відступи — на панелі, не на слотах таблиць: висота слота (TableSlotMinHeight) — умова лінивого монтування. */
+/* ⚠ Padding is on the panel, not on table slots: the slot height (TableSlotMinHeight) is a condition of lazy mounting. */
 .ecr-sheet-panel {
   padding: 8px 10px 0;
 }
@@ -102,9 +102,9 @@
 }
 
 /*
- * Штатний горизонтальний скрол RevoGrid лишається в DOM (він рахує прокрутку), але виведений із потоку й
- * невидимий: його місце під сіткою займає нижній рядок. `position: relative` на хості — щоб ширина
- * (`width: 100%`) рахувалась від сітки, а не від предка.
+ * RevoGrid's standard horizontal scroll stays in the DOM (it counts the scroll), but is taken out of the flow and
+ * invisible: its place under the grid is taken by the bottom row. `position: relative` on the host - so that the width
+ * (`width: 100%`) is computed from the grid, not from the ancestor.
  */
 .ecr-sheet-panel--bar revo-grid {
   position: relative;
@@ -118,8 +118,8 @@
   pointer-events: none;
 }
 /*
- * Липкий нижній рядок (36 px) не повинен накривати те, до чого прокручує браузер (фокус на комірці, перехід
- * від зауваження): запас знизу для прокрутки сторінки й повноекранної панелі.
+ * The sticky bottom row (36 px) must not cover what the browser scrolls to (focus on a cell, jump
+ * from a remark): bottom margin for page scrolling and the full-screen panel.
  */
 html:has(.ecr-sheet-panel--bar) {
   scroll-padding-bottom: 48px;

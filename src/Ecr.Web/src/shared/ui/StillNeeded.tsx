@@ -3,19 +3,19 @@ import { Text } from '@mantine/core';
 import { t } from '@/shared/i18n';
 
 /**
- * Рядок «Still needed: …» під формою створення — чого бракує, щоб її надіслати.
+ * The «Still needed: …» line under a create form — what is missing to submit it.
  *
- * ⛔ Спільний, а не скопійований у кожен діалог (`U-18`). Доки він жив лише в
- * `CreateProjectModal`, сусідній «New registry» мав вимкнену кнопку без
- * жодного пояснення: два діалоги створення в одному продукті — два різні
- * контракти. Один компонент — один контракт: вимкнена кнопка підтвердження
- * завжди йде разом із переліком того, чого бракує.
+ * ⛔ Shared, not copied into each dialog (`U-18`). While it lived only in
+ * `CreateProjectModal`, the neighboring «New registry» had a disabled button with
+ * no explanation: two create dialogs in one product — two different
+ * contracts. One component — one contract: a disabled confirm button
+ * always comes with a list of what is missing.
  *
- * ⚠ Приймає вже перекладені підписи полів, а не ключі: підпис поля в переліку
- * мусить бути ТИМ САМИМ, що й над полем, і його знає лише форма.
+ * ⚠ Accepts already translated field labels, not keys: the field label in the list
+ * must be THE SAME as above the field, and only the form knows it.
  *
- * ⚠ Порожній перелік — нічого не малюється: форма готова, і рядок «ще
- * потрібно:» без жодного пункту читався б як збій.
+ * ⚠ An empty list — nothing is drawn: the form is ready, and a «still
+ * needed:» line with no items would read as a failure.
  */
 export function StillNeeded({ fields }: { fields: readonly string[] }): JSX.Element | null {
   if (fields.length === 0) return null;

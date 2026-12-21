@@ -6,13 +6,13 @@ import { usePendingLoading } from '@/features/common/usePendingLoading';
 import { useRestoreFocus } from '@/shared/ui/useRestoreFocus';
 import type { ConfirmedImpact, SourceImpact, SourceImpactAction } from './sourceImpact';
 
-/** Скільки бейджів аркушів показує період; решта — «+N» (документ може мати десятки аркушів). */
+/** How many sheet badges a period shows; the rest — "+N" (a document can have dozens of sheets). */
 const MAX_SHEET_BADGES = 20;
 
 /**
- * ✎ D-7: стан залежного періоду. `approved` — період затверджено повністю (не буде перерахований); `partial` — період
- * перерахується, але частина його аркушів затверджена й лишиться як є (підсумок «затверджених періодів» рахує і такі —
- * бейдж не має суперечити йому); `pending` — перерахується повністю.
+ * ✎ D-7: state of the dependent period. `approved` — the period is fully approved (will not be recalculated); `partial` — the period
+ * will be recalculated, but some of its sheets are approved and will stay as is (the "approved periods" total counts these too —
+ * the badge must not contradict it); `pending` — will be fully recalculated.
  */
 function periodState(c: SourceImpact['consumers'][number]): 'approved' | 'partial' | 'pending' {
   if (!c.willRecalculate) return 'approved';
@@ -20,7 +20,7 @@ function periodState(c: SourceImpact['consumers'][number]): 'approved' | 'partia
   return c.sheets.some((s) => !s.willRecalculate) ? 'partial' : 'pending';
 }
 
-/** Ключ статусу періоду: затверджений чи «не буде перераховано» з іншої причини (`skipReason`: закритий, зв'язка не перераховує, не можна писати). */
+/** Period status key: approved or "will not be recalculated" for another reason (`skipReason`: closed, link does not recalculate, cannot write). */
 function statusKey(c: SourceImpact['consumers'][number]): string {
   const state = periodState(c);
   if (state !== 'approved') return `sourceImpact.status.${state}`;
@@ -31,8 +31,8 @@ function statusKey(c: SourceImpact['consumers'][number]): string {
 }
 
 /**
- * ✎ Огляд L2: статус аркуша. Затверджений — «затверджено»; незатверджений у періоді, який НЕ перераховується (закритий,
- * зв'язка вимкнена, частково затверджений період без чого рахувати), — причина періоду, а не хибне «затверджено».
+ * ✎ Review L2: sheet status. Approved — "approved"; not approved in a period that is NOT recalculated (closed,
+ * link disabled, partially approved period with nothing to calculate from) — the period reason, not a false "approved".
  */
 function sheetStatusKey(c: SourceImpact['consumers'][number], sheet: SourceImpact['consumers'][number]['sheets'][number]): string {
   if (sheet.willRecalculate) return 'sourceImpact.status.pending';
@@ -42,9 +42,9 @@ function sheetStatusKey(c: SourceImpact['consumers'][number], sheet: SourceImpac
 }
 
 /**
- * ✎ Чому період у переліку (людина: «змінила січень, а вікно показало ще 2 місяці» — без пояснення). Причину дає сервер тим
- * самим правилом, що й каскад: власник зміненого місяця, увесь рік (чому — `wholeYearReason`), шаблон читає рік, міжмісячна
- * формула (який місяць читає), якір року, прохід читача методології.
+ * ✎ Why a period is in the list (a person: "I changed January, and the window showed 2 more months" — without an explanation). The reason is given by the server with the
+ * same rule as the cascade: owner of the changed month, the whole year (why — `wholeYearReason`), a template reads the year, a cross-month
+ * formula (which month it reads), the year anchor, a methodology reader pass.
  */
 function whyText(c: SourceImpact['consumers'][number]): string {
   return c.reason === 'crossMonth' && c.readsPeriodKey !== null && c.readsPeriodKey !== undefined
@@ -53,19 +53,19 @@ function whyText(c: SourceImpact['consumers'][number]): string {
 }
 
 /**
- * B80 N5 (D-554): діалог впливу затвердження / повернення аркуша-джерела на залежні документи.
+ * B80 N5 (D-554): dialog of the impact of approving / returning a source sheet on dependent documents.
  *
- * Показує, які залежні документи й періоди зачепить дія і які з них уже затверджено (затверджений період не
- * перераховується — він застаріє), а далі за політикою зв'язки: `Warn` — підтвердження; `ConfirmWithReason` —
- * підтвердження з причиною (іде в журнал безпеки); `Block` — пояснення відмови без кнопки підтвердження.
+ * Shows which dependent documents and periods the action will affect and which of them are already approved (an approved period is not
+ * recalculated — it will go stale), and then per link policy: `Warn` — confirmation; `ConfirmWithReason` —
+ * confirmation with a reason (goes to the security log); `Block` — an explanation of the refusal without a confirm button.
  *
- * ✎ Рішення людини 19.11: діалог показується ЗАВЖДИ, коли є залежні (`required = false` — лише відомості: хто буде
- * перерахований, а хто ні); адміністратору з правом `Calculation.RecalculateApprovedDependents` — галочка «перерахувати також
- * затверджені» з обов'язковою причиною. `action = 'edit'` — перша правка аркуша-джерела за сесію: «Continue editing» і
- * «не питати до кінця сесії для цього аркуша»; для правки галочка «й затверджені» виконується ПІСЛЯ збереження правок.
+ * ✎ Human decision 19.11: the dialog is ALWAYS shown when there are dependents (`required = false` — information only: who will be
+ * recalculated and who will not); for an administrator with the `Calculation.RecalculateApprovedDependents` right — a checkbox "recalculate approved
+ * as well" with a mandatory reason. `action = 'edit'` — the first edit of a source sheet in a session: "Continue editing" and
+ * "do not ask until the end of the session for this sheet"; for an edit the "and approved" checkbox is executed AFTER the edits are saved.
  *
- * ⛔ Фокус на «Cancel» (правило `L6`): `Enter` не виконує дію, поки людина не прочитала вплив. Підтвердження несе
- * відбиток впливу, який бачила людина, — сервер відмовить, якщо вплив змінився.
+ * ⛔ Focus on "Cancel" (rule `L6`): `Enter` does not perform the action until the person has read the impact. The confirmation carries
+ * the impact fingerprint the person saw — the server will refuse if the impact has changed.
  */
 export function SourceImpactModal({
   opened,
@@ -88,7 +88,7 @@ export function SourceImpactModal({
   useRestoreFocus(opened);
   const pendingLoading = usePendingLoading(isPending === true);
 
-  // ⚠ Причина й галочки очищаються при КОЖНОМУ відкритті: причина попередньої дії не підписує наступну.
+  // ⚠ The reason and checkboxes are cleared on EVERY opening: the reason of the previous action does not sign the next one.
   useEffect(() => {
     if (opened) {
       setReason('');
@@ -100,13 +100,13 @@ export function SourceImpactModal({
   if (impact === null) return null;
 
   const blocked = impact.blocked;
-  // Галочку «й затверджені» бачить лише той, хто має право, і лише коли є що перераховувати (затверджені залежні).
+  // The "and approved" checkbox is seen only by someone with the right, and only when there is something to recalculate (approved dependents).
   const mayRecalculateApproved = !blocked && impact.canRecalculateApproved && impact.approvedCount > 0;
   const approvedChecked = mayRecalculateApproved && recalculateApproved;
   const needsReason = (impact.reasonRequired && !blocked) || approvedChecked;
   const trimmed = reason.trim();
   const confirmDisabled = needsReason && trimmed.length === 0;
-  // ✎ Рішення людини 19.11: діалог показується ЗАВЖДИ, коли є залежні; `required = false` — лише відомості.
+  // ✎ Human decision 19.11: the dialog is shown ALWAYS when there are dependents; `required = false` — information only.
   const required = impact.required;
   const policyKey = blocked ? 'block' : needsReason ? 'confirmWithReason' : required ? 'warn' : 'info';
 
@@ -131,10 +131,10 @@ export function SourceImpactModal({
               {t('sourceImpact.list')}
             </Text>
             {/*
-              * ✎ D-7: горизонтальний скрол тіла (scrollWidth 627 > clientWidth 620). Причина: `List` ставить маркер
-              * ВСЕРЕДИНІ (`list-style-position: inside`), а `li` має `white-space: nowrap` — маркер стає в тому ж рядку, що й
-              * `inline-flex`-обгортка з бейджами, і рядок не переноситься, а виходить за край на ширину маркера (≈7 px).
-              * Маркер ззовні (у відступі `withPadding`) не забирає ширину в рядка — Group з `wrap` вміщується в тіло.
+              * ✎ D-7: horizontal scroll of the body (scrollWidth 627 > clientWidth 620). Cause: `List` puts the marker
+              * INSIDE (`list-style-position: inside`), while `li` has `white-space: nowrap` — the marker sits on the same line as the
+              * `inline-flex` wrapper with badges, and the line does not wrap but goes past the edge by the marker width (≈7 px).
+              * A marker outside (in the `withPadding` indent) does not take width from the line — the Group with `wrap` fits in the body.
               */}
             <List
               size="sm"
@@ -227,7 +227,7 @@ export function SourceImpactModal({
               loading={pendingLoading}
               disabled={confirmDisabled}
               onClick={() => {
-                // ⛔ B145: закритий діалог не підтверджує (анімація закриття ще ~200 мс тримає кнопку в DOM).
+                // ⛔ B145: a closed dialog does not confirm (the closing animation still holds the button in the DOM for ~200 ms).
                 if (opened && isPending !== true) {
                   onConfirm(
                     {

@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { gridShortcut } from '../shortcutKey';
 
 /**
- * N3-11: літера ярлика - це латинська `key`, а `code` (фізична клавіша) - запасний варіант.
- * QWERTZ: Z і Y поміняні місцями; AZERTY: «z» лежить на фізичній `KeyW`.
+ * N3-11: the shortcut letter is the Latin `key`, and `code` (the physical key) is the fallback.
+ * QWERTZ: Z and Y are swapped; AZERTY: "z" sits on the physical `KeyW`.
  */
 const ev = (code: string, key: string, shiftKey = false) => ({ code, key, shiftKey, altKey: false });
 

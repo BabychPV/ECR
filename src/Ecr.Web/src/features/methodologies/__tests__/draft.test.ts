@@ -4,17 +4,17 @@ import { createMethodologyVersion } from '@/features/methodologies/api';
 import { mayEditContent } from '@/features/methodologies/draft';
 
 /**
- * Редагування методології у вебі (`ФВ-9.15`).
+ * Methodology editing on the web (`FR-9.15`).
  *
- * ⛔ Вимога говорить саме про **веб**, і покрити її серверними перевірками
- * публікації не можна: до `A7-53` трейт `ФВ-9.15` уже стояв на тестах
- * `MethodologyPublishChecks`, екрана при цьому не існувало, а матриця
- * трасування показувала покриття. Тому тут перевіряється те, що робить
- * клієнт: куди він шле правку, що кладе в тіло і коли взагалі показує дії.
+ * ⛔ The requirement speaks exactly of the **web**, and it cannot be covered by server
+ * publication checks: before `A7-53` the trait `FR-9.15` already stood on the
+ * `MethodologyPublishChecks` tests, while the screen did not exist, and the traceability
+ * matrix showed coverage. So what is checked here is what the
+ * client does: where it sends the edit, what it puts in the body, and when it shows actions at all.
  *
- * ⚠ Перевіряються чисті модулі, а не рендер: Mantine у jsdom малює цю сторінку
- * хвилинами, і тест, який іде дві хвилини, вимикають. Сам рендер лишається
- * під сторожем доступності, який обходить кожен маршрут.
+ * ⚠ Pure modules are tested, not the render: Mantine in jsdom draws this page for
+ * minutes, and a test that runs two minutes gets disabled. The render itself stays
+ * under the accessibility guard, which walks every route.
  */
 
 function version(over: Partial<MethodologyDraftVersionDto>): MethodologyDraftVersionDto {
@@ -38,13 +38,13 @@ describe('Конфігуратор методологій', () => {
     const published = version({ id: 1, isEditable: false });
     const draft = version({ id: 2, versionNumber: '2.0', status: 'Draft', isEditable: true });
 
-    // ⛔ Головне твердження екрана: опублікована версія незмінна (`ФВ-13.2`),
-    // бо її числа вже в поданих формах. Кнопка правки на ній вела б у
-    // `ECR-CALC-0409` — тобто обіцяла б дію, якої система не робить ніколи.
+    // ⛔ The main claim of the screen: a published version is immutable (`FR-13.2`),
+    // because its numbers are already in submitted forms. An edit button on it would lead to
+    // `ECR-CALC-0409` - i.e. promise an action the system never performs.
     expect(mayEditContent(published, true)).toBe(false);
     expect(mayEditContent(draft, true)).toBe(true);
 
-    // Друга умова окремо: без права правка дасть `403`.
+    // The second condition separately: without the permission the edit gives `403`.
     expect(mayEditContent(draft, false)).toBe(false);
     expect(mayEditContent(undefined, true)).toBe(false);
   });
@@ -83,9 +83,9 @@ describe('Звернення конфігуратора методологій',
       engine: 'Script',
     });
 
-    // ⛔ Без `copyFromVersionId` сервер зробив би ПОРОЖНЮ чернетку. Для
-    // методології з сорока формулами це не «майже те саме»: опублікувати таку
-    // версію означало б зупинити розрахунок, а не змінити одну формулу.
+    // ⛔ Without `copyFromVersionId` the server would make an EMPTY draft. For
+    // a methodology of forty formulas this is not "almost the same": publishing such
+    // a version would stop the calculation, not change one formula.
     expect(JSON.parse(String(calls[0]?.init?.body))).toStrictEqual({
       versionNumber: '2.0',
       copyFromVersionId: 9,
@@ -101,7 +101,7 @@ describe('Звернення конфігуратора методологій',
     });
 
     expect(JSON.parse(String(calls[1]?.init?.body)).copyFromVersionId).toBeNull();
-    // ⛔ Рушій іде завжди явно (✎ 24.11: лише `Script` — формульний рушій виведено з інтерфейсу).
+    // ⛔ The engine always goes explicitly (✎ 24.11: only `Script` - the formula engine is removed from the interface).
     expect(JSON.parse(String(calls[1]?.init?.body)).engine).toBe('Script');
   });
 });

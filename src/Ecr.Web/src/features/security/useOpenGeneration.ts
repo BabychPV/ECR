@@ -1,12 +1,12 @@
 import { useState } from 'react';
 
 /**
- * Номер «відкриття» діалогу: росте щоразу, коли `opened` стає `true`.
+ * The dialog "opening" number: grows every time `opened` becomes `true`.
  *
- * ⛔ Потрібен як `key` форми. Закритий `Modal` розмонтовує вміст лише ПІСЛЯ
- * анімації закриття, і повторне відкриття в цьому вікні (Cancel → одразу
- * «New role») підхопило б ту саму, ще живу форму зі старою чернеткою
- * (аудит-пас 5, `SecurityPage.modalStaleData.test.tsx`).
+ * ⛔ Needed as the form `key`. A closed `Modal` unmounts its content only AFTER the
+ * closing animation, and reopening within that window (Cancel → immediately
+ * "New role") would pick up the same, still live form with the old draft
+ * (audit pass 5, `SecurityPage.modalStaleData.test.tsx`).
  */
 export function useOpenGeneration(opened: boolean): number {
   const [previous, setPrevious] = useState(opened);

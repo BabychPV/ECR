@@ -4,10 +4,10 @@ import { loadCatalog } from '@/shared/i18n';
 import { addRowDenialText } from '../useAddRow';
 
 /**
- * D9 (приймальна Land 12.10): «Add row» від viewer давала «…: InsufficientGrantLevel» — сирий код.
- * Причина береться з каталогу за тим самим `deny.<Причина>`, що й підказка сірої комірки.
+ * D9 (Land acceptance 12.10): "Add row" by a viewer gave "…: InsufficientGrantLevel" — a raw code.
+ * The reason is taken from the catalog by the same `deny.<Reason>` as the grey cell hint.
  *
- * ⛔ Мутаційний доказ: поверни `reason` без `denyText` — падає «причина — текст каталогу».
+ * ⛔ Mutation proof: return `reason` without `denyText` — "reason — catalog text" fails.
  */
 const Strings = {
   'err.ECR-ACCS-0403.addRowDenied': 'В таблицу нельзя добавить строку: {reason}.',

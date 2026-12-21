@@ -1,16 +1,16 @@
 import { EcrApiError } from '@/api/client';
 import { formatPeriodKey } from '@/shared/format';
 
-/** Рядок «чиї дані зникнуть» для діалогу видалення. */
+/** The «whose data will disappear» row for the delete dialog. */
 export interface LostDataRow {
   readonly name: string;
-  /** Аркуш · таблиця · період (аркуш, якого людина не бачить, сервер не називає). */
+  /** Sheet · table · period (a sheet the person does not see is not named by the server). */
   readonly place: string;
   readonly edits: number;
 }
 
 /**
- * ✎ P-1129-ACCESS (R1): перелік із `409 ECR-DOC-0409 deleteHasAssigneeData`; `null` — відмова інша (чи її немає).
+ * ✎ P-1129-ACCESS (R1): the list from `409 ECR-DOC-0409 deleteHasAssigneeData`; `null` — another refusal (or none).
  */
 export function lostDataLines(error: unknown): readonly LostDataRow[] | null {
   if (!(error instanceof EcrApiError)) return null;

@@ -2,7 +2,7 @@ using Ecr.Application.Documents.Dto;
 
 namespace Ecr.Application.Ports;
 
-/// <summary>Імпорт із <c>.xlsx</c> — завжди через попередній перегляд diff (ФВ-4.3).</summary>
+/// <summary>Import from <c>.xlsx</c> — always via a diff preview (FR-4.3).</summary>
 public interface IExcelImporter
 {
     /// <summary>
@@ -26,8 +26,8 @@ public interface IExcelImporter
         long documentId, string previewToken, IReadOnlyList<ImportOverwriteRow>? overwriteRows, CancellationToken ct);
 
     /// <summary>
-    /// Скільки комірок змінить раніше побудований diff — БЕЗ застосування
-    /// (директива №11, T10 #45).
+    /// How many cells a previously built diff will change — WITHOUT applying it
+    /// (directive No. 11, T10 #45).
     /// </summary>
     /// <remarks>
     /// ⚠ Потрібен ДО рішення «синхронно чи в чергу»: щоб не запускати
@@ -40,8 +40,8 @@ public interface IExcelImporter
     /// <c>ECR-IMP-0422</c> (<c>previewOtherDocument</c>) ще ДО постановки в чергу, а не лише всередині задачі.
     /// </para>
     /// <para>
-    /// ✎ AN-114: рахує й перезаписувані рядки (<paramref name="overwriteRows"/>) — їх
-    /// застосування теж пише.
+    /// ✎ AN-114: also counts the overwritable rows (<paramref name="overwriteRows"/>) — their
+    /// application writes too.
     /// </para>
     public Task<int> CountPendingChangesAsync(
         long documentId, string previewToken, IReadOnlyList<ImportOverwriteRow>? overwriteRows, CancellationToken ct);

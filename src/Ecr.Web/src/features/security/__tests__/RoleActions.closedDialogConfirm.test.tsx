@@ -10,28 +10,28 @@ import { RoleBrowser } from '@/features/security/RoleBrowser';
 import { keepMountedModalsTheme } from '@/test/keepMountedModals';
 
 /**
- * B145: діалог видалення ролі, що вже закрився, не видаляє ВДРУГЕ — і тим паче не видаляє ІНШУ роль.
+ * B145: a role deletion dialog that has already closed does not delete A SECOND time, let alone a DIFFERENT role.
  *
- * ⛔ Діра (зонд на базі b746a5add, справжній `RoleBrowser` + перелік ролей із сервера): у шапці обрана
- * роль `Twin` (id 3) → More → Delete → підтвердження: `DELETE /roles/3`. Після відповіді перелік
- * перечитано — ролі 3 в ньому вже немає, і панель показує ПЕРШУ роль, `NightShift` (id 2): `RoleActions`
- * при цьому не перемонтовується, йому лише приходить інший `role`. Далі `close()`, і власний `Modal`
- * діалогу ще ~200 мс у DOM із кнопкою «Delete», яка читала `role.id` на момент кліку — другий клік
- * подвійного кліку слав `DELETE /roles/2`: видалення іншої ролі, якого ніхто не підтверджував.
+ * ⛔ The hole (probe on base b746a5add, the real `RoleBrowser` + role list from the server): in the header the selected
+ * role `Twin` (id 3) → More → Delete → confirmation: `DELETE /roles/3`. After the response the list
+ * is re-read: role 3 is no longer in it, and the panel shows the FIRST role, `NightShift` (id 2): `RoleActions`
+ * is not remounted, it just receives a different `role`. Then `close()`, and the dialog's own `Modal`
+ * stays in the DOM for ~200 ms with a "Delete" button that read `role.id` at the moment of the click: the second click
+ * of a double click sent `DELETE /roles/2`: deletion of another role that nobody confirmed.
  *
- * Захист — у самому `RoleActions` (власний `Modal`; кореневий захист `shared/ui/ConfirmModal` сюди не
- * дістає): кнопка діє лише у відкритому діалозі й не під час запиту, а ціль (`id`, `code`) зафіксована в
- * момент відкриття.
+ * The protection is in `RoleActions` itself (its own `Modal`; the root protection `shared/ui/ConfirmModal` does not
+ * reach here): the button acts only in an open dialog and not during a request, and the target (`id`, `code`) is fixed at the
+ * moment of opening.
  *
- * Мутаційні докази (`RoleActions.tsx`):
- * - прибрати `action !== 'delete'` з умови кнопки «Delete» → червоний перший тест
- *   (`expected [ 'DELETE /api/v1/roles/3', …(1) ] to deeply equal [ 'DELETE /api/v1/roles/3' ]`; на базі
- *   другим ішов `DELETE /api/v1/roles/2`, із зафіксованою ціллю — повторний `DELETE /api/v1/roles/3`);
- * - слати `role.id` замість зафіксованого `target.id` → червоний другий тест
+ * Mutation proofs (`RoleActions.tsx`):
+ * - remove `action !== 'delete'` from the "Delete" button condition → the first test goes red
+ *   (`expected [ 'DELETE /api/v1/roles/3', …(1) ] to deeply equal [ 'DELETE /api/v1/roles/3' ]`; on the base
+ *   the second one was `DELETE /api/v1/roles/2`, with the fixed target a repeated `DELETE /api/v1/roles/3`);
+ * - send `role.id` instead of the fixed `target.id` → the second test goes red
  *   (`expected [ 'DELETE /api/v1/roles/2' ] to deeply equal [ 'DELETE /api/v1/roles/3' ]`).
  *
- * ⚠ Без залежності від часу: `Modal` справжній, тема `keepMountedModalsTheme` лишає закритий діалог у DOM
- * назавжди; відповіді сервера віддає тест.
+ * ⚠ No time dependence: `Modal` is real, the `keepMountedModalsTheme` theme leaves a closed dialog in the DOM
+ * forever; server responses are released by the test.
  */
 
 const NightShift: RoleView = {
@@ -52,11 +52,11 @@ const Twin: RoleView = {
   dangerousPermissions: [],
 };
 
-/** Що зараз віддає `GET /roles`. */
+/** What `GET /roles` currently returns. */
 let roles: RoleView[] = [];
-/** Запити запису, що дійшли до «сервера». */
+/** Write requests that reached the "server". */
 const sent: string[] = [];
-/** Відпускає відповідь на останній `DELETE`; `null` — запиту ще не було. */
+/** Releases the response to the last `DELETE`; `null` means there was no request yet. */
 let respond: (() => void) | null = null;
 
 function json(body: unknown, status = 200): Response {
@@ -75,7 +75,7 @@ function mockServer(): void {
         await new Promise<void>((resolve) => {
           respond = resolve;
         });
-        // Сервер видалив: у переліку ролі більше немає.
+        // The server deleted it: the role is no longer in the list.
         roles = roles.filter((role) => !url.endsWith(`/roles/${String(role.id)}`));
 
         return new Response(null, { status: 204 });
@@ -88,7 +88,7 @@ function mockServer(): void {
   );
 }
 
-/** Як `SecurityPage`: перелік ролей — запитом `['roles']`, який `RoleActions` інвалідує після дії. */
+/** Like `SecurityPage`: the role list is the `['roles']` query that `RoleActions` invalidates after an action. */
 function Host(): JSX.Element | null {
   const list = useQuery({ queryKey: ['roles'], queryFn: () => apiFetch<RoleView[]>('/api/v1/roles') });
 
@@ -111,7 +111,7 @@ function show(): QueryClient {
   return client;
 }
 
-/** Відкриває діалог видалення обраної ролі й повертає його кнопку «Delete». */
+/** Opens the delete dialog of the selected role and returns its "Delete" button. */
 async function openDelete(): Promise<{ dialog: HTMLElement; confirm: HTMLButtonElement }> {
   fireEvent.click(await screen.findByTestId('role-more'));
   fireEvent.click(await screen.findByRole('menuitem', { name: '⟦common.delete⟧' }));
@@ -148,7 +148,7 @@ describe('B145: видалення ролі — діалог, що закрив�
       expect(sent).toEqual(['DELETE /api/v1/roles/3']);
     });
 
-    // Сервер видалив, перелік перечитано: панель показує іншу роль, діалог закрито, зайнятість знято.
+    // The server deleted it, the list was re-read: the panel shows another role, the dialog is closed, the busy flag is cleared.
     respond?.();
     await waitFor(() => {
       expect(shownRole()).toBe('Night shift');
@@ -156,15 +156,15 @@ describe('B145: видалення ролі — діалог, що закрив�
       expect(screen.queryByRole('dialog')).toBeNull();
     });
 
-    // Клік по кнопці діалогу, що закрився: вона ще в DOM і не вимкнена.
+    // Click on the button of the closed dialog: it is still in the DOM and not disabled.
     expect(confirm.isConnected).toBe(true);
     fireEvent.click(confirm);
 
-    // Незахищена мутація стартує одразу: кілька тіків циклу подій — і другий DELETE вже був би в журналі.
+    // An unprotected mutation starts immediately: a few event-loop ticks and the second DELETE would already be in the log.
     await new Promise<void>((resolve) => setImmediate(resolve));
     await new Promise<void>((resolve) => setImmediate(resolve));
     expect(sent).toEqual(['DELETE /api/v1/roles/3']);
-    // І справді нічого не видалено понад підтверджене.
+    // And indeed nothing was deleted beyond what was confirmed.
     expect(roles).toEqual([NightShift]);
   });
 
@@ -179,14 +179,14 @@ describe('B145: видалення ролі — діалог, що закрив�
     const { dialog, confirm } = await openDelete();
     expect(dialog.textContent).toContain('Twin');
 
-    // Поки діалог відкритий, перелік перечитався без обраної ролі (її прибрав інший адміністратор).
+    // While the dialog is open, the list was re-read without the selected role (another administrator removed it).
     roles = [NightShift];
     await client.invalidateQueries({ queryKey: ['roles'] });
     await waitFor(() => {
       expect(shownRole()).toBe('Night shift');
     });
 
-    // Діалог далі питає про ту роль, для якої його відкрили, — і видаляє саме її.
+    // The dialog still asks about the role it was opened for, and deletes exactly that one.
     expect(dialog.textContent).toContain('Twin');
     expect(dialog.textContent).not.toContain('Night shift');
     fireEvent.click(confirm);

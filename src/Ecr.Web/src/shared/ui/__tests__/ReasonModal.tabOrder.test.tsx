@@ -4,8 +4,8 @@ import { MantineProvider } from '@mantine/core';
 import { ReasonModal } from '@/shared/ui/ReasonModal';
 
 /**
- * CL-22 (B-8): порядок Tab у діалогах дорівнює візуальному - «Close (x)» у правому верхньому куті стоїть у DOM ПЕРЕД
- * кнопками дій внизу («Cancel», «Confirm»), а не після них.
+ * CL-22 (B-8): Tab order in dialogs equals the visual one - «Close (x)» in the top right corner comes in the DOM BEFORE
+ * the action buttons at the bottom («Cancel», «Confirm»), not after them.
  */
 afterEach(cleanup);
 

@@ -1,8 +1,8 @@
 import { waitFor } from '@testing-library/react';
 
 /**
- * Сторінка з'єднання (ux-sources-panel, 16.12): колишня шухляда `role="dialog"` тепер — повноширинна сторінка за тим
- * самим `?panel=<code>`. Тести шукають її за `data-connection-page`, щоб не сплутати з модальними вікнами поверх неї.
+ * The connection page (ux-sources-panel, 16.12): the former `role="dialog"` drawer is now a full-width page at the same
+ * `?panel=<code>`. Tests look for it by `data-connection-page`, so as not to confuse it with modal windows over it.
  */
 export async function findConnectionPage(code?: string): Promise<HTMLElement> {
   return waitFor(

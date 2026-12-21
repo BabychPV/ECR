@@ -4,17 +4,17 @@ import type { ReasonModal as ReasonModalImpl } from '@/shared/ui/ReasonModal';
 import type { SourceImpactModal as SourceImpactModalImpl } from './SourceImpactModal';
 
 /**
- * Діалоги підтвердження для екрана документа, що вантажаться при ПЕРШОМУ
- * відкритті, а не разом зі сторінкою (бюджет D-132: `DocumentPage` стоїть
- * упритул до 250 КБ gzip).
+ * Confirmation dialogs for the document screen, loaded on the FIRST
+ * open rather than together with the page (budget D-132: `DocumentPage` sits
+ * right at 250 KB gzip).
  *
- * ⚠ Поведінка та сама: діалог монтується, щойно `opened` став `true`, і
- * лишається змонтованим після закриття, тож анімація закриття й стан полів
- * `Modal` працюють як раніше. Різниця лише в першому відкритті: чанк (~2 КБ)
- * довантажується, доки діалог не намальований.
+ * ⚠ The behaviour is the same: the dialog mounts as soon as `opened` becomes `true`, and
+ * stays mounted after closing, so the closing animation and the `Modal` field
+ * state work as before. The difference is only on the first open: the chunk (~2 KB)
+ * is loaded while the dialog is not yet drawn.
  *
- * ⛔ Обгортки тут, а не в `shared/ui/**`: там самі діалоги, і їхній статичний
- * імпорт потрібен усім іншим сторінкам, які платять за нього у своєму чанку.
+ * ⛔ The wrappers are here, not in `shared/ui/**`: the dialogs themselves are there, and their static
+ * import is needed by all the other pages, which pay for it in their own chunk.
  */
 const ConfirmModalChunk = lazy(async () => ({
   default: (await import('@/shared/ui/ConfirmModal')).ConfirmModal,
@@ -24,7 +24,7 @@ const ReasonModalChunk = lazy(async () => ({
   default: (await import('@/shared/ui/ReasonModal')).ReasonModal,
 }));
 
-/** `true` від першого відкриття й назавжди (до розмонтування власника). */
+/** `true` from the first open and forever (until the owner unmounts). */
 function useEverOpened(opened: boolean): boolean {
   const [ever, setEver] = useState(opened);
   if (opened && !ever) setEver(true);
@@ -33,14 +33,14 @@ function useEverOpened(opened: boolean): boolean {
 }
 
 /**
- * ⛔ B145: закритий діалог не підтверджує. `Modal` після `opened = false` ще ~200 мс лишається в DOM
- * (анімація закриття), і кнопка підтвердження далі викликала `onConfirm`. Власник у цю мить дію вже
- * завершив і зайнятість зняв (`useSettledAction`, `isPending`), тож клік по діалогу, що закривається,
- * запускав дію ВДРУГЕ: зонд дав 5 `POST …/submit` замість одного. Людині досить подвійного кліку,
- * повільнішого за відповідь сервера.
+ * ⛔ B145: a closed dialog does not confirm. After `opened = false` the `Modal` stays in the DOM for ~200 ms
+ * (closing animation), and the confirm button still called `onConfirm`. The owner had by then already
+ * finished the action and released the busy state (`useSettledAction`, `isPending`), so a click on a closing dialog
+ * started the action a SECOND time: the probe gave 5 `POST …/submit` instead of one. A double click is enough for a person,
+ * if it is slower than the server response.
  *
- * ⚠ Тут, а не у власниках: відкритість знає сам діалог, а умова одна для всіх, хто ним користується
- * (подання, погодження, повернення, видалення документа/рядка/копії аркуша).
+ * ⚠ Here, not in the owners: the dialog itself knows whether it is open, and the condition is the same for everyone who uses it
+ * (submission, approval, return, deletion of a document/row/sheet copy).
  */
 function ignore(): void {}
 
@@ -71,8 +71,8 @@ const SourceImpactModalChunk = lazy(async () => ({
 }));
 
 /**
- * ✎ B80 N5 (D-554): діалог впливу дії над джерелом на залежні документи — окремим чанком (бюджет `D-132`): потрібен лише
- * коли сервер каже, що вплив є. Закритий діалог не підтверджує (B145), як у решти.
+ * ✎ B80 N5 (D-554): the dialog for the impact of an action on a source on dependent documents — a separate chunk (budget `D-132`): needed only
+ * when the server says there is an impact. A closed dialog does not confirm (B145), like the rest.
  */
 export function LazySourceImpactModal(props: ComponentProps<typeof SourceImpactModalImpl>): JSX.Element | null {
   const mounted = useEverOpened(props.opened);

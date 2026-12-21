@@ -7,17 +7,17 @@ import { markSlicesStale } from '@/features/grid/sliceCache';
 import { UnchangedPollSteps, unchangedBackoffMs } from '@/shared/polling/pollBackoff';
 import { isProjectRecalculation, isRecalcActive, progressOf, type RecalcProgress } from './recalcProgress';
 
-/** Опитування, поки перерахунок іде. */
+/** Polling while a recalculation is running. */
 export const RecalcPollMs = 3_000;
 
-/** Скільки останніх перерахунків проєктів читає банер без обраного проєкту (перелік документів «All projects»). */
+/** How many latest project recalculations the banner reads without a selected project (the "All projects" document list). */
 export const AnyProjectLimit = 5;
 
 /**
- * Адреса останніх ВЛАСНИХ перерахунків проєкту (або будь-якого проєкту).
+ * URL of the latest OWN recalculations of a project (or of any project).
  *
- * ⚠ `mine=true` — рішення координатора 08.11: банер бачить ініціатор (сценарій a1–a6 перевіряє саме його), і це не
- * вимагає `System.ViewHealth`. `kind=projectRecalculation` — лише батьки розкладу, без 92 документних дітей.
+ * ⚠ `mine=true` — the coordinator's decision 08.11: the banner is seen by the initiator (scenario a1–a6 checks exactly them), and this does not
+ * require `System.ViewHealth`. `kind=projectRecalculation` — only schedule parents, without 92 document children.
  */
 export function projectRecalcUrl(projectId: number | null): string {
   return projectId === null
@@ -26,41 +26,41 @@ export function projectRecalcUrl(projectId: number | null): string {
 }
 
 /**
- * Рядки переліку; будь-що, крім масиву (старий сервер, заглушка відповіді, проксі-сторінка), — порожньо.
- * ⚠ Банер не має права покласти сторінку, на якій змонтований (документ, перелік, Periods).
+ * List rows; anything but an array (an old server, a stub response, a proxy page) — empty.
+ * ⚠ The banner must not take down the page it is mounted on (document, list, Periods).
  */
 export function rowsOf(data: unknown): JobSummary[] {
   return Array.isArray(data) ? (data as JobSummary[]) : [];
 }
 
-/** Ключ запиту; префікс `['jobs']` — інвалідації переліку задач (повтор, скасування) зачіпають і його. */
+/** Query key; the `['jobs']` prefix — job list invalidations (retry, cancel) affect it too. */
 export function projectRecalcKey(projectId: number | null): readonly unknown[] {
   return ['jobs', 'project-recalc', projectId];
 }
 
 /**
- * ✎ a1 (приймання 08.11, P3): скільки документів поставлено в чергу — відомо клієнту ДО розкладу.
+ * ✎ a1 (acceptance 08.11, P3): how many documents are queued — known to the client BEFORE fan-out.
  *
- * ⚠ Перерахунок року (`periodKey: null`) розкладає ВСІ документи проєкту (`RecalculationJob.ProjectDocumentIdsAsync`),
- * тобто рівно `ProjectSummary.documentCount` (`ProjectStore`: `COUNT(*) FROM doc.Document WHERE ProjectId`). Поки
- * батько ще в черзі, лічильників розкладу (`fanOut`) немає, і банер казав «Queued recalculation of X…» без N. Тепер
- * він бере N, запам'ятане при постановці; щойно сервер віддасть `fanOut.total`, діє воно.
+ * ⚠ A year recalculation (`periodKey: null`) fans out ALL documents of the project (`RecalculationJob.ProjectDocumentIdsAsync`),
+ * i.e. exactly `ProjectSummary.documentCount` (`ProjectStore`: `COUNT(*) FROM doc.Document WHERE ProjectId`). While
+ * the parent is still queued, there are no fan-out counters (`fanOut`), and the banner said "Queued recalculation of X…" without N. Now
+ * it takes the N remembered at queuing; as soon as the server gives `fanOut.total`, that takes effect.
  */
 const expectedTotals = new Map<string, number>();
 
 /**
- * ✎ debt-1109 x5: перезавантаження ДО розкладу губило N (карта жила лише в пам'яті) — банер знову казав «Queued
- * recalculation of X…». Тепер N ще й у `sessionStorage` вкладки; кожне звернення в try/catch, без сховища — як раніше.
+ * ✎ debt-1109 x5: a reload BEFORE fan-out lost N (the map lived only in memory) — the banner again said "Queued
+ * recalculation of X…". Now N is also in the tab's `sessionStorage`; every access in try/catch, without storage — as before.
  */
 const StoragePrefix = 'ecr.recalcTotal.';
 
-/** Запам'ятати очікуване N для задачі перерахунку проєкту (відповідь `POST /projects/{id}/recalculate`). */
+/** Remember the expected N for a project recalculation job (the `POST /projects/{id}/recalculate` response). */
 export function rememberRecalcTotal(jobId: string, total: number): void {
   expectedTotals.set(jobId, total);
   try {
     globalThis.sessionStorage?.setItem(`${StoragePrefix}${jobId}`, String(total));
   } catch {
-    // Сховище недоступне — N живе до перезавантаження.
+    // Storage is unavailable — N lives until reload.
   }
 }
 
@@ -74,14 +74,14 @@ function storedTotal(jobId: string): number | undefined {
   }
 }
 
-/** Стан із N: серверне `fanOut.total`, а до розкладу — запам'ятане при постановці (і після перезавантаження). */
+/** State with N: the server's `fanOut.total`, and before fan-out — the one remembered at queuing (and after a reload). */
 export function withExpectedTotal(progress: RecalcProgress): RecalcProgress {
   if (progress.total !== null) return progress;
   const expected = expectedTotals.get(progress.jobId) ?? storedTotal(progress.jobId);
   return expected === undefined ? progress : { ...progress, total: expected };
 }
 
-/** Стан із N за переліком проєктів (`documentCount`), коли ні сервер, ні вкладка N не знають. */
+/** State with N from the project list (`documentCount`), when neither the server nor the tab knows N. */
 export function withProjectTotal(
   progress: RecalcProgress,
   projects: readonly { readonly id: number; readonly documentCount?: number | null | undefined }[] | undefined,
@@ -93,15 +93,15 @@ export function withProjectTotal(
 }
 
 /**
- * Перерахунки проєкту з СЕРВЕРА — щоб сторінка, на яку повернулись (перелік документів, Periods, документ), бачила
- * прогрес, а не лише «Мої задачі» (людина 08.11: «якщо я залишу сторінку з документами і повернуся я не бачу
- * прогресу»).
+ * Project recalculations from the SERVER — so that the page returned to (document list, Periods, document) sees
+ * the progress, not only "My tasks" (human 08.11: "if I leave the page with documents and come back I do not see
+ * the progress").
  *
- * ⚠ Самодостатній: жодного стану сторінки, лише `projectId` (`null` — будь-який власний). Тому банер можна
- * перенести на вкладку Periods майбутньої сторінки проєкту без змін.
+ * ⚠ Self-sufficient: no page state, only `projectId` (`null` — any own). So the banner can
+ * be moved to the Periods tab of a future project page without changes.
  *
- * ⛔ Кеш сіток і перелік документів скидаються на ПЕРЕХОДІ «йде → завершено», побаченому цим хуком, а не на
- * постановці в чергу: до завершення дітей числа ще старі.
+ * ⛔ The grids cache and the document list are reset on the "running → finished" TRANSITION seen by this hook, not on
+ * queuing: until the children finish the numbers are still old.
  */
 export function useProjectRecalcProgress(projectId: number | null, enabled = true): {
   readonly items: readonly RecalcProgress[];
@@ -120,15 +120,15 @@ export function useProjectRecalcProgress(projectId: number | null, enabled = tru
       // PERF-08: RecalcPollMs (3 s) while the counters move; unchanged counters back off to ~15 s (+-20 %).
       return unchangedBackoffMs(q, q.state.dataUpdatedAt, JSON.stringify(active), [RecalcPollMs, ...UnchangedPollSteps.slice(1)]);
     },
-    // ⚠ Без права на перелік (чужа сесія, анонім) банера просто немає — не червоне.
+    // ⚠ Without the right to the list (another session, anonymous) there is simply no banner — not red.
     retry: false,
   });
 
   const known = rowsOf(query.data).filter(isProjectRecalculation).map(progressOf).map(withExpectedTotal);
 
-  // ✎ debt-1109 x5: перезавантаження ще ДО відповіді на постановку (сховище вкладки порожнє) — N беремо з переліку
-  // проєктів (`documentCount`, те саме N, що рік розкладає), щойно він приїде. Запит — лише коли N справді бракує;
-  // `fetchAllProjects` — ледачим `import()`: статичний імпорт додав би ~1 КБ gzip до сторінки документа (D-132).
+  // ✎ debt-1109 x5: a reload even BEFORE the response to queuing (the tab storage is empty) — we take N from the project
+  // list (`documentCount`, the same N the year fans out), as soon as it arrives. A request — only when N is really missing;
+  // `fetchAllProjects` — a lazy `import()`: a static import would add ~1 KB gzip to the document page (D-132).
   const needsTotal = known.some((item) => item.total === null && item.projectId !== null && isRecalcActive(item));
   const projects = useQuery({
     queryKey: queryKeys.projects.all(),
@@ -137,7 +137,7 @@ export function useProjectRecalcProgress(projectId: number | null, enabled = tru
   });
   const items = needsTotal ? known.map((item) => withProjectTotal(item, projects.data?.items)) : known;
 
-  // Перехід «йде → завершено» по кожній задачі.
+  // "Running → finished" transition for each job.
   const seenActive = useRef(new Set<string>());
   const stamp = items.map((item) => `${item.jobId}:${item.phase}`).join(',');
 
@@ -157,7 +157,7 @@ export function useProjectRecalcProgress(projectId: number | null, enabled = tru
       void queryClient.invalidateQueries({ queryKey: ['document'] });
       void queryClient.invalidateQueries({ queryKey: ['documents'] });
     }
-    // ⚠ Лише `stamp`: він описує `items` повністю (масив новий щорендера).
+    // ⚠ Only `stamp`: it fully describes `items` (the array is new on every render).
   }, [stamp]);
 
   return { items, isPending: enabled && query.isPending };

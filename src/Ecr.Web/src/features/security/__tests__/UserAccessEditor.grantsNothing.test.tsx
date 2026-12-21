@@ -7,17 +7,17 @@ import { UserAccessEditor } from '@/features/security/UserAccessEditor';
 import { testTheme } from '@/test/render';
 
 /**
- * UI-аудит, lane 1: `lane1-zero-permission-role-no-warning.md` —
- * призначений перелік ролей МІГ бути непорожнім і водночас не давати
- * жодного права. `AsyncBoundary`'s «ролей немає» (`Q-254`) цього не бачить
- * узагалі: з погляду мультиселекту роль ПРИЗНАЧЕНА, форма виглядає готовою
- * до збереження, і жодного натяку, чому обліковий запис і далі нічого не
- * бачить, немає.
+ * UI audit, lane 1: `lane1-zero-permission-role-no-warning.md` —
+ * the assigned list of roles COULD be non-empty and at the same time grant
+ * no right at all. `AsyncBoundary`'s "no roles" (`Q-254`) does not see this
+ * at all: from the multiselect's point of view the role is ASSIGNED, the form looks ready
+ * to save, and there is no hint as to why the account still
+ * sees nothing.
  *
- * ✎ Тут `MultiSelect` підмінявся стаб-контролом із двома кнопками — нібито
- * тому, що справжній «зависає під jsdom». Причина зависання знайдена й
- * усунена: взаємна рекурсія jsdom ↔ nwsapi на станових псевдокласах
- * (коментар у `src/test/setup.ts`). Роль обирається у справжньому списку.
+ * ✎ Here `MultiSelect` was replaced by a stub control with two buttons — supposedly
+ * because the real one "hangs under jsdom". The cause of the hang was found and
+ * eliminated: mutual recursion jsdom ↔ nwsapi on state pseudo-classes
+ * (comment in `src/test/setup.ts`). The role is chosen in the real list.
  */
 
 const user: UserView = {
@@ -78,7 +78,7 @@ afterEach(() => {
 
 const RolesLabel = '⟦security.roles⟧';
 
-/** Обрані ролі так, як їх показує `MultiSelect` — «пігулками» над полем. */
+/** The selected roles as `MultiSelect` shows them — as "pills" above the field. */
 function selectedRoles(): string[] {
   return Array.from(document.querySelectorAll('.mantine-Pill-label')).map(
     (pill) => pill.textContent ?? '',
@@ -86,10 +86,10 @@ function selectedRoles(): string[] {
 }
 
 /**
- * Обирає роль у справжньому списку.
+ * Chooses a role in the real list.
  *
- * ⚠ Поле береться ДО розкриття списку: щойно список відкрито, підпис «ролі»
- * мають два елементи, і `getByLabelText` стає неоднозначним.
+ * ⚠ The field is taken BEFORE the list is opened: as soon as the list is open, the "roles" label
+ * has two elements, and `getByLabelText` becomes ambiguous.
  */
 async function pickRole(code: string): Promise<void> {
   const field = await screen.findByLabelText(RolesLabel);
@@ -106,8 +106,8 @@ describe('UserAccessEditor: попередження, коли обрані ро
 
     await pickRole('Empty role');
 
-    // ⛔ Мутаційний доказ: попередження з'являється РІВНО тоді, коли всі
-    // обрані ролі порожні на права.
+    // ⛔ Mutation proof: the warning appears EXACTLY when all the
+    // selected roles are empty of rights.
     expect(await screen.findByText('⟦security.rolesGrantNothingTitle⟧')).toBeDefined();
   });
 
@@ -121,8 +121,8 @@ describe('UserAccessEditor: попередження, коли обрані ро
       expect(selectedRoles()).toEqual(['Granting role']);
     });
 
-    // ⛔ І РІВНО НЕ з'являється, коли обрана роль щось дає — інакше
-    // «показувати завжди» пройшло б так само, як і правильний фікс.
+    // ⛔ And EXACTLY does not appear when the selected role gives something — otherwise
+    // "show always" would pass the same as the correct fix.
     expect(screen.queryByText('⟦security.rolesGrantNothingTitle⟧')).toBeNull();
   });
 });

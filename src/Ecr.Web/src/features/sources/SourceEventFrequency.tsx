@@ -14,12 +14,12 @@ import { ErrorAlert } from '@/shared/ui/ErrorAlert';
 import { t } from '@/shared/i18n';
 import { cronOfFrequency, DefaultEventFrequency, EventFrequencies, frequencyOfCron } from './eventFrequency';
 
-/** Значення `Select` для cron поза набором частот. */
+/** `Select` value for a cron outside the set of frequencies. */
 const Custom = 'custom';
 
 const HintId = 'source-event-frequency-hint';
 
-/** Підпис частоти — ЛІТЕРАЛАМИ ключів: сторож `EndpointCoverageTests` не знає, що доходить у `t(змінна)`. */
+/** Frequency label as KEY LITERALS: the `EndpointCoverageTests` guard does not know what reaches `t(variable)`. */
 function frequencyLabel(value: string): string {
   switch (value) {
     case 'PT5M':
@@ -42,14 +42,14 @@ function frequencyLabel(value: string): string {
 }
 
 /**
- * Частота синку подій PI сутності-шаблону (Q-2, людина 06.11: «це має бути параметр налаштування в UI»).
+ * PI event sync frequency of the template entity (Q-2, person 06.11: "this must be a setting parameter in the UI").
  *
- * ⚠ Пише той самий розклад збору (`/api/v1/collection-schedules`), що вкладка «Розклад»: розкладу немає — створює
- * (увімкненим), є — міняє лише cron, зберігаючи стан, вікно й залежність. Сервер сам ставить розклад у планувальник,
- * а збір сутності-шаблону подій запускає синк подій (`CollectionJob` → `SourceEventSyncJob`).
+ * ⚠ Writes the same collection schedule (`/api/v1/collection-schedules`) as the "Schedule" tab: if there is no schedule, creates one
+ * (enabled); if there is, changes only the cron, keeping state, window and dependency. The server itself puts the schedule in the scheduler,
+ * and collection of the event template entity starts the event sync (`CollectionJob` → `SourceEventSyncJob`).
  *
- * ⛔ Розкладу немає — синк іде лише вручну й після повернення аркуша; тоді вибрано типову частоту (щогодини) з
- * підказкою «збережіть», а не мовчазне «щогодини», якого насправді немає.
+ * ⛔ With no schedule the sync runs only manually and after the sheet returns; then the default frequency (hourly) is chosen with
+ * a "save" hint, rather than a silent "hourly" that does not actually exist.
  */
 export function SourceEventFrequency({
   sourceEntityId,
@@ -83,7 +83,7 @@ export function SourceEventFrequency({
     onError: () => void queryClient.invalidateQueries({ queryKey: collectionSchedulesKey(dataSource) }),
   });
 
-  // ФВ-14.26: відкладений спінер (без миготіння на швидкій відповіді), не миттєвий.
+  // FR-14.26: a deferred spinner (no flicker on a fast response), not an immediate one.
   const saveLoading = usePendingLoading(save.isPending);
 
   if (schedules.isPending) return <Loader size="sm" role="status" aria-label={t('common.loading')} />;
@@ -124,7 +124,7 @@ export function SourceEventFrequency({
           {t('sourceEvents.frequency.save')}
         </Button>
       </Group>
-      {/* ✎ fx-b82-ui-meds: підказка під рядком «вибір + кнопка», а не в описі вибору — інакше кнопка вирівнювалась по підказці, а не по полю. */}
+      {/* ✎ fx-b82-ui-meds: the hint is under the "choice + button" row, not in the choice description: otherwise the button aligned to the hint rather than to the field. */}
       <Text size="xs" c="dimmed" id={HintId} data-source-event-frequency-hint="">
         {t('sourceEvents.frequency.hint')}
       </Text>

@@ -2,8 +2,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { installGridKeyNav, keyNavTarget, pageRowsOf, FallbackPageRows } from '../gridKeyNav';
 
 /**
- * ✎ integ-fx-grid-freshness AC-4 (тестер A-15): Home/End/Ctrl+Home/Ctrl+End/PageUp/PageDown у сітці не працювали, End і PageDown
- * прокручували сторінку. Тепер — переходи в межах сітки, як в Excel; сторінка на місці.
+ * ✎ integ-fx-grid-freshness AC-4 (tester A-15): Home/End/Ctrl+Home/Ctrl+End/PageUp/PageDown did not work in the grid, End and PageDown
+ * scrolled the page. Now - jumps within the grid, as in Excel; the page stays put.
  */
 const extent = { rows: 40, columns: 6, pageRows: 10 };
 const key = (name: string, ctrl = false) => ({ key: name, ctrlKey: ctrl, metaKey: false, altKey: false, shiftKey: false });
@@ -52,7 +52,7 @@ describe('installGridKeyNav', () => {
     document.body.appendChild(container);
     const go = vi.fn();
     const dispose = installGridKeyNav(container, { extent: () => extent, pinnedStart: () => 0, go });
-    // Фокус RevoGrid на комірці (рядок 12, колонка 3).
+    // RevoGrid focus on a cell (row 12, column 3).
     container.dispatchEvent(new CustomEvent('focuscell', { bubbles: true, detail: { rowType: 'rgRow', colType: 'rgCol', focus: { x: 3, y: 12 } } }));
 
     return { container, cell, go, dispose };
@@ -70,7 +70,7 @@ describe('installGridKeyNav', () => {
 
     expect(event.defaultPrevented).toBe(true);
     expect(grid.go).toHaveBeenCalledWith({ rowIndex: 12, columnIndex: 5 });
-    // Наступна клавіша рахується від нової комірки.
+    // The next key is counted from the new cell.
     press(grid.cell, 'PageDown');
     expect(grid.go).toHaveBeenLastCalledWith({ rowIndex: 22, columnIndex: 5 });
     grid.dispose();

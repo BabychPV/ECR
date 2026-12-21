@@ -9,8 +9,8 @@ import { ApprovalQueueSection } from '@/features/jobs/ApprovalQueueSection';
 import { approvalQueueHref, type ApprovalQueueItem } from '@/features/jobs/useApprovalQueue';
 
 /**
- * Блок «До погодження» (ФВ-12.5): мок `GET /api/v1/me/approval-queue` за схемою контракту.
- * Мутація: приберіть `sheet=`/`periodKey=` з `approvalQueueHref` або курсор у запиті наступної сторінки - тести червоні.
+ * The "Pending approval" block (FR-12.5): a mock of `GET /api/v1/me/approval-queue` per the contract schema.
+ * Mutation: remove `sheet=`/`periodKey=` from `approvalQueueHref` or the cursor in the next page request - the tests go red.
  */
 
 const calls: string[] = [];
@@ -81,7 +81,7 @@ describe('ApprovalQueueSection', () => {
     expect(calls[0]).toBe('/api/v1/me/approval-queue?limit=50');
   });
 
-  // ✎ fx-live-leftovers-2 (AC-3). Мутація: у `approvalItemTitle` повернути `item.documentKey` замість назви — червоний.
+  // ✎ fx-live-leftovers-2 (AC-3). Mutation: in `approvalItemTitle` return `item.documentKey` instead of the name — red.
   it('документ і аркуш - назвами, а не ключем і кодом; без назви - ключ', async () => {
     show(() => ({
       status: 200,
@@ -176,7 +176,7 @@ describe('ApprovalQueueSection', () => {
 });
 
 describe('ApprovalQueueSection: місяці одного аркуша - однією групою (UAT my-tasks-collapse)', () => {
-  // Мутація: ключ групи без sheetDefId (лише документ) або без групування - тести червоні.
+  // Mutation: a group key without sheetDefId (document only) or without grouping - the tests go red.
   const months = [202601, 202602, 202603, 202604, 202605, 202606, 202607, 202608];
 
   it('8 місяців одного аркуша - 1 рядок-група з 8 дітьми; одиночний - звичайний рядок; порядок сервера', async () => {
@@ -198,7 +198,7 @@ describe('ApprovalQueueSection: місяці одного аркуша - одн�
       return el as HTMLElement;
     });
     const button = group.querySelector('[data-action="toggle-approval-group"]') as HTMLElement;
-    // Каталогу в тестах немає (`t()` дає ⟦ключ⟧): форма множини - `.other` для 8 в en; текст - сід (тест нижче).
+    // There is no catalog in tests (`t()` gives ⟦key⟧): the plural form - `.other` for 8 in en; the text - the seed (test below).
     expect(button.textContent).toContain('AIR-2026-09 · Stationary — ');
     expect(button.textContent).toContain('myTasks.approval.months.other');
     expect(button.getAttribute('aria-expanded')).toBe('false');
@@ -213,7 +213,7 @@ describe('ApprovalQueueSection: місяці одного аркуша - одн�
     expect(button.getAttribute('aria-expanded')).toBe('true');
     expect(document.getElementById(button.getAttribute('aria-controls') ?? '')?.hidden).toBe(false);
 
-    // Одиночні рядки - не групи; група стоїть на місці першого свого рядка.
+    // Single rows are not groups; a group stands at the place of its first row.
     expect(document.querySelectorAll('[data-approval-group]').length).toBe(1);
     const order = [...document.querySelectorAll('[data-approval-group], [data-approval-document="12"], [data-approval-sheet="Mobile"]')]
       .map((el) => el.getAttribute('data-approval-group') ?? el.getAttribute('data-approval-document') ?? '');
@@ -229,7 +229,7 @@ describe('ApprovalQueueSection: місяці одного аркуша - одн�
       },
     }));
     const toggle = await screen.findByTestId('my-tasks-approval-show-all');
-    // 8 місяців групи + 1 одиночний рядок = 9; каталогу в тестах немає - параметр видно в позначеному ключі.
+    // 8 months of the group + 1 single row = 9; there is no catalog in tests - the parameter is visible in the marked key.
     expect(toggle.textContent).toContain('myTasks.approval.showAll');
     expect(toggle.textContent).toContain('9');
     const group = document.querySelector('[data-approval-group="11:3"]') as HTMLElement;
@@ -266,8 +266,8 @@ describe('ApprovalQueueSection: місяці одного аркуша - одн�
 });
 
 describe('ApprovalQueueSection: позначка «перераховано після подання» (B79, Q13)', () => {
-  // Мутація: приберіть умову `recalculatedAfterSubmission(item)` (позначка завжди) - червоніє другий тест;
-  // приберіть сам Badge - червоніє перший; порівняння `=== true` замініть на `!== false` - червоніє третій.
+  // Mutation: remove the `recalculatedAfterSubmission(item)` condition (the badge always) - the second test goes red;
+  // remove the Badge itself - the first goes red; replace the `=== true` comparison with `!== false` - the third goes red.
   const badge = (card: HTMLElement): Element | null => card.querySelector('[data-recalculated-after-submission]');
 
   async function card(): Promise<HTMLElement> {
@@ -335,7 +335,7 @@ describe('approvalQueueHref', () => {
     expect(approvalQueueHref(item({ sheetCode: 'A B' }))).toBe('/documents/11?periodKey=202609&sheet=A%20B');
   });
 
-  // ✎ D-6: «Review» несе місяць черги окремо — `?periodKey` річного документа нормалізується до якоря.
+  // ✎ D-6: "Review" carries the queue's month separately — the `?periodKey` of a yearly document is normalized to the anchor.
   it('для «Review»: додає decide=<місяць черги>; без опції — адреса як була', () => {
     expect(approvalQueueHref(item({ periodKey: 202604 }), { decide: true })).toBe(
       '/documents/11?periodKey=202604&sheet=Stationary&decide=202604',

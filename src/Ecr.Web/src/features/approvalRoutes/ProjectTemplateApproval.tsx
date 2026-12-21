@@ -10,25 +10,25 @@ import { fetchApproverRoles, fetchProjectTemplateRoutes, type ApproverRoleDto, t
 import { approverRolesKey, normalizeList, projectTemplateRoutesKey, roleNameOf, sourceLabel } from './approvalRouteModel';
 import { ScopedApprovalRouteEditor } from './ScopedApprovalRouteEditor';
 
-/** Кроки маршруту назвами ролей через «→»; порожньо — `null`. */
+/** Route steps as role names joined with "→"; empty — `null`. */
 function stepsText(roles: readonly ApproverRoleDto[] | undefined, steps: ReadonlyArray<{ roleId: number }>): string | null {
   return steps.length === 0 ? null : steps.map((step) => roleNameOf(roles, step.roleId)).join(' → ');
 }
 
 /**
- * ✎ 24.11 (рішення людини «Одна таблиця шаблонів»): погодження на вкладці проєкту Templates — без другої таблиці.
+ * ✎ 24.11 (human decision "One table of templates"): approval on the project's Templates tab — without a second table.
  *
- * - `toolbar` — рядок «Маршрут погодження для всіх шаблонів: <кроки> [Edit approval route…]» (маршрут ПРОЄКТУ,
- *   `GET /projects/{id}/approval-route`, той самий ключ кешу, що й у діалозі `ApprovalRouteEditor`);
- * - `extension` — колонка «Approval» (джерело маршруту, що діє, і його кроки з `GET /projects/{id}/template-routes`),
- *   дія «Edit exception» і редактор винятку проєкту × шаблон під рядком (B155, варіант C).
+ * - `toolbar` — the row "Approval route for all templates: <steps> [Edit approval route…]" (the PROJECT route,
+ *   `GET /projects/{id}/approval-route`, the same cache key as in the `ApprovalRouteEditor` dialog);
+ * - `extension` — the "Approval" column (the source of the effective route and its steps from `GET /projects/{id}/template-routes`),
+ *   the "Edit exception" action and the project × template exception editor under the row (B155, variant C).
  *
- * ⚠ Сервер не змінено: обидва запити — наявні; зіставлення з рядком таблиці шаблонів — за `templateId`. Шаблон,
- * якого ще немає в відповіді маршрутів (щойно приєднаний, перечитування в дорозі), показує порожню клітинку, а не
- * чужий маршрут.
+ * ⚠ The server is unchanged: both requests already exist; matching to a templates table row is by `templateId`. A template
+ * that is not yet in the routes response (just attached, refetch in flight) shows an empty cell rather than
+ * someone else's route.
  *
- * ⛔ Лише для `Project.Manage` + гранта Manage (як раніше розділи «Approval route» і «Templates: approval»):
- * `enabled=false` — нічого не читає й не повертає розширення.
+ * ⛔ Only for `Project.Manage` + the Manage grant (as with the earlier "Approval route" and "Templates: approval" sections):
+ * `enabled=false` — reads nothing and returns no extension.
  */
 export function useProjectTemplateApproval(
   projectId: number,
@@ -52,7 +52,7 @@ export function useProjectTemplateApproval(
     queryFn: async () => normalizeList<ApproverRoleDto>(await fetchApproverRoles()),
     enabled,
   });
-  // Той самий ключ і адреса, що в `ApprovalRouteEditor`: збереження там перечитує і цей рядок.
+  // The same key and URL as in `ApprovalRouteEditor`: saving there refetches this row too.
   const projectRoute = useQuery({
     queryKey: ['approval-route', projectId],
     queryFn: () => apiFetch<ApprovalRouteDto>(`/api/v1/projects/${String(projectId)}/approval-route`),
@@ -74,13 +74,13 @@ export function useProjectTemplateApproval(
           {projectRoute.isSuccess ? (stepsText(roles.data, projectSteps) ?? t('workflow.routeNone')) : '…'}
         </Text>
       </Text>
-      {/* Опис дії — для читалки (`aria-describedby`), як у `SettingsAction`; на екрані рядок уже каже, що це маршрут. */}
+      {/* The action description is for the screen reader (`aria-describedby`), as in `SettingsAction`; on screen the row already says it is a route. */}
       <VisuallyHidden id={routeDescriptionId}>{t('projectSettings.routeActionDesc')}</VisuallyHidden>
       <ApprovalRouteEditor
         projectId={projectId}
         openerLabel={t('projectSettings.routeAction')}
         describedBy={routeDescriptionId}
-        // Маршрут проєкту — джерело «From the project» у колонці: після збереження перечитати і її.
+        // The project route is the source of "From the project" in the column: after saving, refetch it as well.
         onSaved={() => void queryClient.invalidateQueries({ queryKey: projectTemplateRoutesKey(projectId) })}
       />
     </Group>

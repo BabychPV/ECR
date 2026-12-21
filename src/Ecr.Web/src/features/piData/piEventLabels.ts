@@ -1,12 +1,12 @@
 import { t } from '@/shared/i18n';
 
 /*
- * Підписи порівняння «PI каже / у комірці» і причин (`D-465`, `PiValueComparison` / `PiValueReason` сервера).
+ * Labels of the «PI says / in the cell» comparison and reasons (`D-465`, server `PiValueComparison` / `PiValueReason`).
  *
- * ⛔ Кожна гілка — ЛІТЕРАЛ ключа: сторож каталогу бачить лише літерали, ключ із шаблону пройшов би повз нього.
+ * ⛔ Each branch is a KEY LITERAL: the catalog guard sees only literals, a key from a template would slip past it.
  */
 
-/** Порівняння значення мовою інтерфейсу; невідоме — як є. */
+/** Comparison in the interface language; unknown — as is. */
 export function comparisonLabel(comparison: string): string {
   switch (comparison) {
     case 'Match':
@@ -28,7 +28,7 @@ export function comparisonLabel(comparison: string): string {
   }
 }
 
-/** Колір бейджа порівняння (семантичні кольори теми — обидві теми). */
+/** Comparison badge colour (semantic theme colours — both themes). */
 export function comparisonColor(comparison: string): string {
   switch (comparison) {
     case 'Match':
@@ -42,7 +42,7 @@ export function comparisonColor(comparison: string): string {
   }
 }
 
-/** Причина мовою інтерфейсу; невідома — як є. */
+/** Reason in the interface language; unknown — as is. */
 export function reasonLabel(reason: string): string {
   switch (reason) {
     case 'Open':

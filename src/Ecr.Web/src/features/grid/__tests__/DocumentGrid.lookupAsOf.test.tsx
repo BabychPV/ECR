@@ -8,29 +8,29 @@ import { resetPending } from '../pendingStore';
 import { DocumentGrid, forgetAsOfRequired } from '../DocumentGrid';
 
 /**
- * `GET …/registries/{code}/entries` для Lookup-колонки сітки — `asOf` лише
- * для ТЕМПОРАЛЬНОГО довідника, і саме дата КІНЦЯ ПЕРІОДУ документа, а не
- * «сьогодні» (`GetRegistryEntriesHandler.cs`, той самий PR).
+ * `GET …/registries/{code}/entries` for the grid's Lookup column — `asOf` only
+ * for a TEMPORAL registry, and specifically the document's PERIOD END date, not
+ * "today" (`GetRegistryEntriesHandler.cs`, the same PR).
  *
- * ⛔ Дефект живого прогону: перевірка `asOf` на сервері була БЕЗУМОВНОЮ, а
- * жоден клієнтський Lookup-піцкер його не надсилав НІКОЛИ — тобто відмовляв
- * `422` для КОЖНОГО довідника, включно з нетемпоральним (наприклад,
- * Substance). `DocumentGrid.lookupError.test.tsx` (сусідній набір) цього не
- * ловив: реєстр там без `isTemporal` (`undefined`), і жодна перевірка не
- * дивилася на сам рядок запиту.
+ * ⛔ Live-run defect: the server's `asOf` check was UNCONDITIONAL, and
+ * no client Lookup picker ever sent it — so it rejected with
+ * `422` for EVERY registry, including non-temporal ones (for example
+ * Substance). `DocumentGrid.lookupError.test.tsx` (the neighbouring suite) did not
+ * catch this: the registry there has no `isTemporal` (`undefined`), and no check
+ * looked at the request string itself.
  */
 
 vi.mock('@revolist/react-datagrid', () => ({
   RevoGrid: () => <div data-testid="revogrid-stub" />,
 }));
 
-/** Період — вересень 2026: кінець `2026-09-30`, останній день місяця. */
+/** Period — September 2026: end `2026-09-30`, the last day of the month. */
 const PeriodKey = 202609;
 const ExpectedPeriodEnd = '2026-09-30';
 
 /**
- * Квартальний Q2 2026: ключ `202602`, але кінець — `2026-06-30` (D1-02).
- * Арифметика `YYYYMM` дала б `2026-02-28`.
+ * Quarterly Q2 2026: key `202602`, but the end is `2026-06-30` (D1-02).
+ * `YYYYMM` arithmetic would give `2026-02-28`.
  */
 const QuarterKey = 202602;
 const QuarterEnd = '2026-06-30';
@@ -72,7 +72,7 @@ function sliceFixture(periodKey: number = PeriodKey): TableSliceDto {
   };
 }
 
-/** Кожен GET `…/entries`: сирий рядок запиту (без `?`), чи `null` — немає. */
+/** Every GET `…/entries`: the raw query string (without `?`), or `null` — none. */
 const entriesRequests: (string | null)[] = [];
 
 function mockServer(isTemporal: boolean): void {
@@ -155,13 +155,13 @@ describe('DocumentGrid: asOf у запиті записів довідника L
 
     await waitFor(() => expect(entriesRequests.length).toBeGreaterThan(0));
 
-    // ⛔ Мутаційний доказ: прибери гейт `isTemporal` перед `asOf` у
-    // `DocumentGrid.tsx` (лишити `null` завжди) — цей рядок почервоніє: у
-    // темпорального довідника запит лишиться без параметра.
+    // ⛔ Mutation proof: remove the `isTemporal` gate before `asOf` in
+    // `DocumentGrid.tsx` (leave `null` always) — this line goes red: for a
+    // temporal registry the request stays without the parameter.
     //
-    // ⚠ Саме КІНЕЦЬ періоду (`2026-09-30`), а не сьогоднішня системна дата
-    // тесту: якби `DocumentGrid` рахував "сьогодні" замість дати періоду
-    // документа, це порівняння впало б будь-якого дня, крім 30 вересня.
+    // ⚠ Specifically the period END (`2026-09-30`), not the test's current system
+    // date: if `DocumentGrid` counted "today" instead of the document's period
+    // date, this comparison would fail on any day except September 30.
     expect(entriesRequests[0]).toBe(`asOf=${ExpectedPeriodEnd}`);
   });
 
@@ -173,15 +173,15 @@ describe('DocumentGrid: asOf у запиті записів довідника L
 
     await waitFor(() => expect(entriesRequests.length).toBeGreaterThan(0));
 
-    // ⛔ Мутаційний доказ: поверни виведення дати з `periodKey` — запит
-    // піде з `asOf=2026-02-28`, і PATCH відхилить вибране на 2026-06-30.
+    // ⛔ Mutation proof: bring back deriving the date from `periodKey` — the request
+    // will go with `asOf=2026-02-28`, and PATCH will reject the selection on 2026-06-30.
     expect(entriesRequests[0]).toBe(`asOf=${QuarterEnd}`);
   });
 });
 
 /**
- * P-1201-VERIFY-LIVE (AC-1): читач без глобального `Registry.View` (заступник проєкту) — цілі й записи через документ,
- * дата та сама. Мутаційний доказ: завжди загальний перелік (`lookupTargetsQuery()`) — банер 403, записів немає.
+ * P-1201-VERIFY-LIVE (AC-1): a reader without global `Registry.View` (project deputy) — targets and entries via the document,
+ * the date is the same. Mutation proof: always the general list (`lookupTargetsQuery()`) — a 403 banner, no entries.
  */
 describe('DocumentGrid: право на довідник з ролі на проєкт документа', () => {
   it('цілі — `?documentId=`, записи — `asOf` і `accessDocumentId`; банера прав немає', async () => {
@@ -234,8 +234,8 @@ describe('DocumentGrid: право на довідник з ролі на про
 });
 
 /**
- * D1-06: довідник-ЧАСТИНА композиції з темпоральним батьком сам нетемпоральний, але сервер вимагає `asOf`
- * (`422 err.ECR-REQ-0422.asOfRequired`) — клієнт слав дату лише за `isTemporal`, і пікер лишався порожнім.
+ * D1-06: a registry that is a PART of a composition with a temporal parent is itself non-temporal, but the server requires `asOf`
+ * (`422 err.ECR-REQ-0422.asOfRequired`) — the client sent the date only for `isTemporal`, and the picker stayed empty.
  */
 describe('DocumentGrid: asOf для частини композиції з темпоральним батьком (D1-06)', () => {
   const requests: (string | null)[] = [];
@@ -249,7 +249,7 @@ describe('DocumentGrid: asOf для частини композиції з те�
         const [path, query] = url.split('?');
 
         if (path?.endsWith('/api/v1/registries') === true) {
-          // `isTemporal: false` — як у переліку довідників: темпоральний лише батько.
+          // `isTemporal: false` — as in the registry list: only the parent is temporal.
           return new Response(JSON.stringify([{ id: 42, code: 'PARTS', nameL10n: { values: {} }, isTemporal: false }]), {
             status: 200,
             headers: { 'Content-Type': 'application/json' },
@@ -292,7 +292,7 @@ describe('DocumentGrid: asOf для частини композиції з те�
 
     await screen.findByTestId('revogrid-stub');
 
-    // ⛔ Мутація: прибрати `isAsOfRequired`-гілку в `queryFn` — запит лишається без `asOf` (і єдиним).
+    // ⛔ Mutation: remove the `isAsOfRequired` branch in `queryFn` — the request stays without `asOf` (and the only one).
     await waitFor(() => expect(requests).toContain(`asOf=${ExpectedPeriodEnd}`));
     expect(requests[0]).toBeNull();
     expect(screen.queryByRole('alert')).toBeNull();

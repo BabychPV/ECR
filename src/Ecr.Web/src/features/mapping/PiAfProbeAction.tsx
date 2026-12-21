@@ -15,23 +15,23 @@ import {
 } from './piafProbeApi';
 
 /**
- * Кнопка «Перевірити» біля поля шляху мапінгу (`ФВ-13.17`): пробне читання
- * ОДНОГО значення в РЕАЛЬНОМУ джерелі, тим самим адаптером, яким потім
- * збиратимуть, і нічого не зберігає.
+ * The "Check" button next to the mapping path field (`FR-13.17`): a trial read
+ * of ONE value in the REAL source, with the same adapter that will later be used for
+ * collection, and it saves nothing.
  *
- * ⛔ До цієї кнопки одруківка в шляху мапінгу виявлялася лише за місяць: збір
- * «успішно» завершувався нулем точок, а перегляд мапінгу не відрізняв такий
- * мапінг від справного (`MappingGaps.brokenHint`, `NoData`). «Перевірити»
- * ходить у джерело до того, як мапінг узагалі заведено.
+ * ⛔ Before this button a typo in the mapping path was discovered only a month later: collection
+ * "successfully" finished with zero points, and the mapping preview could not tell such a
+ * mapping from a healthy one (`MappingGaps.brokenHint`, `NoData`). "Check"
+ * goes to the source before the mapping is created at all.
  *
- * ⛔ Кнопки немає БЕЗ права `Integration.Manage` — те саме право, що вимагає
- * сервер, і те саме, що ховає кнопку каталогу (`PiAfCatalogButton`). Не заміна
- * серверній перевірці — та лишається єдиним рішенням.
+ * ⛔ The button is absent WITHOUT the `Integration.Manage` right — the same right the
+ * server requires, and the same one that hides the catalogue button (`PiAfCatalogButton`). It does not replace
+ * the server check — that remains the only decision.
  *
- * ⚠ Право `CatalogPermission` (`Integration.Manage`) навмисно те саме, що для
- * каталогу (`ФВ-13.13`): проба і каталог — дві дії на тому самому ресурсі
- * (з'єднанні), і різні права на них означали б, що людина бачить кнопку,
- * клік на яку сервер відмовить.
+ * ⚠ The `CatalogPermission` right (`Integration.Manage`) is deliberately the same as for
+ * the catalogue (`FR-13.13`): the probe and the catalogue are two actions on the same resource
+ * (the connection), and different rights for them would mean that a person sees a button
+ * whose click the server will refuse.
  */
 export function PiAfProbeAction({
   dataSourceId,
@@ -40,16 +40,16 @@ export function PiAfProbeAction({
 }: {
   readonly dataSourceId: number;
 
-  /** Поточний (можливо, ще не збережений) шлях із поля форми. */
+  /** The current (possibly not yet saved) path from the form field. */
   readonly path: string;
 
-  /** Підставляє підказку в поле шляху мапінгу — те саме поле, що читає `path`. */
+  /** Substitutes a hint into the mapping path field — the same field that `path` reads. */
   readonly onPickSuggestion: (value: string) => void;
 }): JSX.Element | null {
   const session = useSession();
 
   const probe = useMutation({
-    // ⚠ Відмову показує `ErrorAlert` у рендері — без `handled` сітка додала б тост (L9-01).
+    // ⚠ The failure is shown by `ErrorAlert` in the render — without `handled` the grid would add a toast (L9-01).
     meta: { handled: true },
     mutationFn: (value: string) => probeSourcePath(dataSourceId, value),
   });
@@ -74,11 +74,11 @@ export function PiAfProbeAction({
       </Button>
 
       {/*
-        ⛔ Стан «джерело не відповідає» — ТОЙ САМИЙ, що в каталозі
-        (`isSourceOutage`, `503`/`502`), і подається так само: окремий блок із
-        причиною і «повторити», а не помилка під полем. Виправити мовчання
-        чужої системи в полі шляху неможливо, і показ такої відмови там читався
-        б як «ти ввела не те».
+        ⛔ The "source does not respond" state is THE SAME as in the catalogue
+        (`isSourceOutage`, `503`/`502`), and is presented the same way: a separate block with
+        the reason and "retry", not an error under the field. The silence of
+        a foreign system cannot be fixed in the path field, and showing such a failure there would read
+        as "you entered the wrong thing".
       */}
       {outage && (
         <Alert color="statusWarning" title={t('mapping.catalogUnavailable')} data-probe-state="unavailable">
@@ -95,17 +95,17 @@ export function PiAfProbeAction({
       )}
 
       {/*
-        ⛔ `404` з підказками — окремий стан, а не звичайна `ErrorAlert`: сама
-        подія («шляху немає») передбачувана й ненайближчі кандидати ЦЬОГО Ж
-        рівня — саме те, що допомагає виправити одруківку на місці, без
-        повторного походу в каталог.
+        ⛔ `404` with hints is a separate state, not an ordinary `ErrorAlert`: the event
+        itself ("there is no such path") is predictable, and the nearest candidates of THE SAME
+        level are exactly what helps fix a typo on the spot, without
+        another trip to the catalogue.
       */}
       {notFound && (
         <Alert color="statusError" title={problemText(failure).title} role="alert" data-probe-state="not-found">
           <Stack gap="xs" align="flex-start">
             {problemText(failure).detail !== null && <Text size="sm">{problemText(failure).detail}</Text>}
 
-            {/* `L10`: порожній перелік підказок — блок не малюється взагалі. */}
+            {/* `L10`: an empty hint list — the block is not drawn at all. */}
             {probeSuggestions(failure).length > 0 && (
               <Stack gap="xs" align="flex-start" data-probe-suggestions>
                 <Text size="xs" c="dimmed">
@@ -131,8 +131,8 @@ export function PiAfProbeAction({
         </Alert>
       )}
 
-      {/* Решта відмов (403, 422, збій мережі) — звичайний збій запиту з кодом
-          і кореляцією, показаний одразу під полем шляху й кнопкою. */}
+      {/* The remaining failures (403, 422, network failure) — an ordinary request failure with a code
+          and correlation, shown right under the path field and the button. */}
       {otherFailure && <ErrorAlert error={failure} />}
 
       {probe.data !== undefined && <ProbeResult result={probe.data} />}
@@ -141,15 +141,15 @@ export function PiAfProbeAction({
 }
 
 /**
- * Наслідок успішної проби: значення й контекст, або пояснення, чому значення
- * немає.
+ * The outcome of a successful probe: the value and context, or an explanation of why there is
+ * no value.
  */
 function ProbeResult({ result }: { readonly result: SourcePathProbeResult }): JSX.Element {
   /*
-   * ⛔ `hasValue: false` — це НЕ помилка й НЕ порожнеча без пояснення (`L10`):
-   * шлях підтверджений каталогом, просто в пробному вікні (30 днів) для нього
-   * немає жодної точки. Показ як «нічого немає» без цього речення читався б
-   * як «шлях невірний» — а він вірний.
+   * ⛔ `hasValue: false` is NOT an error and NOT emptiness without explanation (`L10`):
+   * the path is confirmed by the catalogue, there is simply no point at all for it in the probe
+   * window (30 days). Showing it as "nothing there" without this sentence would read
+   * as "the path is wrong" — and it is right.
    */
   if (!result.hasValue) {
     return (

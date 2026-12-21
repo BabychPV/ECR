@@ -1,10 +1,10 @@
 /**
- * Чи контейнер сітки ЗАРАЗ намальований (N3-12): сам і всі його предки без `display: none` (у режимі однієї
- * таблиці прихована сітка не розмонтовується, а ховається — `SheetTables.tsx`, тож її слухачі на `document` живі).
+ * Whether the grid container is painted RIGHT NOW (N3-12): itself and all its ancestors without `display: none` (in single-table
+ * mode a hidden grid is not unmounted but hidden — `SheetTables.tsx`, so its `document` listeners are alive).
  *
- * ⚠ Не `getClientRects().length === 0`: jsdom не має розкладки й повертає порожній перелік для КОЖНОГО елемента,
- * тож перевірка вважала б прихованою кожну сітку в тестах. Обхід предків за обчисленим `display` однаково
- * працює в браузері й у jsdom (`style`/`hidden` враховуються обома).
+ * ⚠ Not `getClientRects().length === 0`: jsdom has no layout and returns an empty list for EVERY element,
+ * so the check would consider every grid in tests hidden. Walking ancestors by computed `display` works
+ * the same in the browser and in jsdom (`style`/`hidden` are honoured by both).
  */
 export function isContainerRendered(container: HTMLElement): boolean {
   const view = container.ownerDocument.defaultView;

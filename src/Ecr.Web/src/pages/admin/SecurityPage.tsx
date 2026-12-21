@@ -32,92 +32,92 @@ import { Timestamp } from '@/shared/ui/Timestamp';
 import { useUrlState } from '@/shared/ui/useUrlState';
 import { t } from '@/shared/i18n';
 
-/** Скільки користувачів за один запит (X-07): сторінка, а не стеля переліку. */
+/** How many users per request (X-07): a page, not a list ceiling. */
 const UsersPageSize = 200;
 
-/** Без адреси алерти нікуди надсилати — перемикач вимкнено з названою причиною (`D-125`). */
+/** Without an address there is nowhere to send alerts — the toggle is disabled with a named reason (`D-125`). */
 function noEmail(user: UserView): boolean {
   return user.email === null || user.email === '';
 }
 
-/** Id видимої причини поруч із вимкненим перемикачем — ціль `aria-describedby`. */
+/** Id of the visible reason next to the disabled toggle — the target of `aria-describedby`. */
 function alertsReasonId(userId: number): string {
   return `security-alerts-reason-${userId}`;
 }
 
 /**
- * Вкладка грантів — за `import()`.
+ * Grants tab — behind `import()`.
  *
- * ⛔ Та сама причина, що й на `TemplateVersionPage`: маршрут стояв на 249.3 КБ
- * зі стелі 250 (`D-132`), тобто мав 0.7 КБ запасу на ВСІ майбутні правки
- * спільного коду. Гранти — окрема вкладка (`tab === 'grants'`), і за
- * замовчуванням відкривається вкладка ролей: код, який більшість відвідувачів
- * не показує жодного разу, платився кожним.
+ * ⛔ Same reason as on `TemplateVersionPage`: the route stood at 249.3 KB
+ * of the 250 ceiling (`D-132`), i.e. it had 0.7 KB of headroom for ALL future edits
+ * of shared code. Grants are a separate tab (`tab === 'grants'`), and by
+ * default the roles tab opens: code that most visitors
+ * never see was paid for by everyone.
  *
- * ⚠ `fallback={null}`: перемикач вкладок (`SegmentedControl`) лишається на
- * місці й уже показує, що вкладка змінилася — порожнеча під ним триває рівно
- * стільки, скільки йде чанк із того самого походження. Скелет таблиці тут був
- * би гіршим: `GrantsPanel` сам малює власний `AsyncBoundary` зі скелетом, і
- * два скелети поспіль блимали б один в одного.
+ * ⚠ `fallback={null}`: the tab switcher (`SegmentedControl`) stays in
+ * place and already shows that the tab changed — the emptiness under it lasts exactly
+ * as long as the chunk loads from the same origin. A table skeleton here would
+ * be worse: `GrantsPanel` draws its own `AsyncBoundary` with a skeleton, and
+ * two skeletons in a row would flicker against each other.
  */
 const GrantsPanel = lazy(async () => ({
   default: (await import('@/pages/admin/GrantsPanel')).GrantsPanel,
 }));
 
 /**
- * ⛔ `UserAccessEditor` носить `<Modal opened={user !== null}>` усередині себе,
- * тобто рендериться ЗАВЖДИ. Гейт нижче (`accessUsed`) тому односторонній:
- * `editingAccess !== null` знімав би компонент із дерева в ту саму мить, коли
- * діалог починає закриватися, і `lazy` перестав би бути лише моментом
- * завантаження — він зіпсував би анімацію закриття. Доки кнопку «Access» не
- * натиснули, у дереві немає нічого (закрита `Modal` і так не рендерить рамки);
- * після першого натискання — рівно те, що було до цієї правки.
+ * ⛔ `UserAccessEditor` carries `<Modal opened={user !== null}>` inside itself,
+ * so it is rendered ALWAYS. The gate below (`accessUsed`) is therefore one-way:
+ * `editingAccess !== null` would remove the component from the tree at the very moment when the
+ * dialog starts closing, and `lazy` would stop being merely a moment of
+ * loading — it would spoil the closing animation. Until the "Access" button is
+ * pressed, there is nothing in the tree (a closed `Modal` renders no frames anyway);
+ * after the first press — exactly what it was before this edit.
  */
 const UserAccessEditor = lazy(async () => ({
   default: (await import('@/features/security/UserAccessEditor')).UserAccessEditor,
 }));
 
 /**
- * Вкладка «Ролі» (UI-37: список ролей, права групами, порівняння) — за
- * `import()`. Маршрут стоїть під стелею 250 КБ (`D-132`), а список із групами
- * прав і власним CSS — це +5.8 КБ, які платив би й той, хто прийшов на
- * «Users» чи «Grants». Поки чанк їде, `AsyncBoundary` уже показав дані, тож
- * пауза — частка секунди без скелета (той самий вибір, що й для грантів).
+ * "Roles" tab (UI-37: role list, rights in groups, comparison) — behind
+ * `import()`. The route sits under the 250 KB ceiling (`D-132`), and a list with groups of
+ * rights and its own CSS is +5.8 KB, which would also be paid by whoever came for
+ * "Users" or "Grants". While the chunk loads, `AsyncBoundary` has already shown the data, so
+ * the pause is a fraction of a second without a skeleton (the same choice as for grants).
  */
 const RoleBrowser = lazy(async () => ({
   default: (await import('@/features/security/RoleBrowser')).RoleBrowser,
 }));
 
-/** Вкладка «Session» (D-471, вихід після бездіяльності) — за `import()`: бюджет маршруту, як і решта вкладок. */
+/** "Session" tab (D-471, logout after inactivity) — behind `import()`: route budget, like the other tabs. */
 const SessionSettingsPanel = lazy(async () => ({
   default: (await import('@/features/security/SessionSettingsPanel')).SessionSettingsPanel,
 }));
 
-/** ✎ B155: типовий маршрут погодження — за `import()`, як і решта панелей: бюджет маршруту. */
+/** ✎ B155: default approval route — behind `import()`, like the other panels: route budget. */
 const ApprovalRouteSection = lazy(async () => ({
   default: (await import('@/features/approvalRoutes/ApprovalRouteSection')).ApprovalRouteSection,
 }));
 
-/** Ролі груп каталогу — за `import()` з тієї ж причини, що й гранти: бюджет маршруту. */
+/** Roles of catalog groups — behind `import()` for the same reason as grants: route budget. */
 const GroupAssignmentsPanel = lazy(async () => ({
   default: (await import('@/features/security/GroupAssignmentsPanel')).GroupAssignmentsPanel,
 }));
 
 /**
- * Адміністрування безпеки: ролі (одна роль або порівняння), гранти, користувачі.
+ * Security administration: roles (one role or comparison), grants, users.
  *
- * ⚠ Матриця показує **оголошені** права ролей. Ефективні права конкретного
- * користувача рахує сервер і віддає в `/me`: складати їх тут означало б
- * другу реалізацію правил, яка рано чи пізно покаже дозвіл там, де сервер
- * відмовить.
+ * ⚠ The matrix shows the **declared** rights of roles. The effective rights of a specific
+ * user are computed by the server and returned in `/me`: composing them here would be
+ * a second implementation of the rules, which sooner or later would show a permission where the server
+ * would deny.
  *
- * ⛔ Форми беруться зі згенерованої схеми. До аудиту (`A7-05`) екран оголошував
- * власні `RoleDto` і `UserDto` з полями `name`, `login`, `isLocal` і `roles` —
- * жодного з них сервер не віддає, і обидві таблиці малювалися порожніми.
+ * ⛔ Forms are taken from the generated schema. Before the audit (`A7-05`) the screen declared
+ * its own `RoleDto` and `UserDto` with fields `name`, `login`, `isLocal` and `roles` —
+ * the server returns none of them, and both tables were drawn empty.
  */
 export function SecurityPage(): JSX.Element {
-  // ⚠ Вкладка — теж в адресі: «подивись гранти цієї ролі» без неї означає
-  // «відкрий безпеку і перемкнись на другу вкладку».
+  // ⚠ The tab is also in the URL: "look at this role's grants" without it means
+  // "open security and switch to the second tab".
   const [rawTab, setTab] = useUrlState('tab');
   const [, setRoleParam] = useUrlState('role');
   const tab = rawTab ?? 'roles';
@@ -125,47 +125,47 @@ export function SecurityPage(): JSX.Element {
   const session = useSession();
 
   /*
-   * ⛔ L9-18: під симуляцією «очима користувача» сервер відхиляє КОЖЕН не-GET
-   * (`SimulationReadOnlyMiddleware`, `ECR-SIM-0403`), а `can()` бачить права ЦІЛІ. Без цієї
-   * перевірки екран показував повний режим правки, і кожна дія давала 403. Те саме правило, що
-   * `SheetActions.tsx` (`!me.isSimulation`). Безпеки не зачіпає — сервер стереже сам.
+   * ⛔ L9-18: under a "through the user's eyes" simulation the server rejects EVERY non-GET
+   * (`SimulationReadOnlyMiddleware`, `ECR-SIM-0403`), while `can()` sees the rights of the TARGET. Without this
+   * check the screen showed full edit mode, and every action gave a 403. The same rule as
+   * `SheetActions.tsx` (`!me.isSimulation`). Does not affect security — the server guards itself.
    */
   const simulated = session.data?.isSimulation === true;
   const canWrite = (permission: string): boolean => !simulated && can(session.data, permission);
 
-  // ⛔ Сторінка знає лише «діалог відкрито/закрито». Чернетки «New role» і
-  // «New user» живуть у самих діалогах (`CreateRoleModal`, `CreateUserModal`):
-  // коли вони були станом сторінки, кожен символ перерендерював матрицю
-  // ролей × 41 право — медіана 97–120 мс на символ на стенді (2026-09-24).
+  // ⛔ The page knows only "dialog open/closed". The drafts of "New role" and
+  // "New user" live in the dialogs themselves (`CreateRoleModal`, `CreateUserModal`):
+  // when they were page state, every character re-rendered the matrix of
+  // roles × 41 rights — median 97–120 ms per character on the stand (2026-09-24).
   const [creatingRole, setCreatingRole] = useState(false);
   const [creatingUser, setCreatingUser] = useState(false);
 
-  // Кого редагуємо: `null` — діалог закритий.
+  // Whom we are editing: `null` — dialog closed.
   const [editingAccess, setEditingAccess] = useState<UserView | null>(null);
 
-  // ⚠ «Діалог доступу вже відкривали». Назад у `false` не вертається навмисно —
-  // див. коментар біля `UserAccessEditor` вище.
+  // ⚠ "The access dialog has already been opened". Deliberately not reset to `false` —
+  // see the comment next to `UserAccessEditor` above.
   const [accessUsed, setAccessUsed] = useState(false);
 
-  // ⛔ WCAG 2.4.3: діалог лінивий і при першому відкритті монтується вже відкритим — Mantine тоді не
-  // знає відкривача, і Escape лишав фокус на `body` (`SecurityPage.accessFocusReturn.test.tsx`).
+  // ⛔ WCAG 2.4.3: the dialog is lazy and on first open mounts already open — Mantine then does not
+  // know the opener, and Escape left focus on `body` (`SecurityPage.accessFocusReturn.test.tsx`).
   const accessFocus = useOpenerFocusReturn();
 
-  // ⛔ Аудит U6: вкладка «Гранти», раз відкрита, лишається змонтованою (лише
-  // ховається). Вкладка живе в адресі (`?tab=`), а `UnsavedGuard` блокує лише
-  // зміну ШЛЯХУ — тож перехід на «Ролі» розмонтовував `GrantsPanel` і мовчки
-  // губив незбережену чернетку грантів. Змонтована панель тримає і чернетку,
-  // і свою реєстрацію в `UnsavedGuard` (вихід зі сторінки питає далі).
-  // ⚠ Назад у `false` не вертається — той самий взірець, що й `accessUsed`.
+  // ⛔ Audit U6: the "Grants" tab, once opened, stays mounted (it is only
+  // hidden). The tab lives in the URL (`?tab=`), and `UnsavedGuard` blocks only
+  // a PATH change — so switching to "Roles" unmounted `GrantsPanel` and silently
+  // lost the unsaved grants draft. A mounted panel keeps both the draft
+  // and its registration in `UnsavedGuard` (leaving the page still asks).
+  // ⚠ Not reset to `false` — the same pattern as `accessUsed`.
   const [grantsUsed, setGrantsUsed] = useState(tab === 'grants');
   useEffect(() => {
     if (tab === 'grants') setGrantsUsed(true);
   }, [tab]);
   const grantsMounted = grantsUsed || tab === 'grants';
 
-  // ⛔ Адресати алертів — ДАНІ, а не конфігурація (`D-125`). Перелік у змінних
-  // оточення довелося б міняти розгортанням щоразу, коли хтось іде у
-  // відпустку, — і саме тому його б не міняли.
+  // ⛔ Alert recipients are DATA, not configuration (`D-125`). A list in environment
+  // variables would have to be changed by a deployment every time someone goes on
+  // vacation — and that is exactly why it would not be changed.
   const alerts = useMutation({
     mutationFn: (target: { id: number; value: boolean }) =>
       apiFetch(`/api/v1/users/${target.id}/alerts`, {
@@ -175,8 +175,8 @@ export function SecurityPage(): JSX.Element {
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ['users'] });
     },
-    // ⚠ Причина показується як є: «немає пошти» — це те, що людина може
-    // виправити, а «не вдалося» — ні.
+    // ⚠ The reason is shown as is: "no email" is something a person can
+    // fix, while "failed" is not.
     onError: showApiError,
   });
 
@@ -185,13 +185,13 @@ export function SecurityPage(): JSX.Element {
     queryFn: () => apiFetch<RoleView[]>('/api/v1/roles'),
   });
 
-  // ⛔ `X-07`: перелік мовчки обрізався на 200 (`?limit=200` і жодного слова
-  // про решту). Відповідь курсорна — сторінки довантажуються кнопкою під
-  // таблицею, і скільки показано з усіх, видно поруч.
+  // ⛔ `X-07`: the list was silently truncated at 200 (`?limit=200` and not a word
+  // about the rest). The response is cursor-based — pages are loaded with a button under
+  // the table, and how many of the total are shown is visible next to it.
   //
-  // ⚠ Ключ `['users', 'list']`, а не `['users']`: під `['users']` лежить
-  // звичайна сторінка `UserPage` (`RegistryConstructorPage`), а тут —
-  // сторінки нескінченного запиту. Інвалідація `['users']` зачіпає обидва.
+  // ⚠ The key is `['users', 'list']`, not `['users']`: under `['users']` lies
+  // the regular `UserPage` page (`RegistryConstructorPage`), while here — the
+  // pages of an infinite query. Invalidating `['users']` affects both.
   const users = useInfiniteQuery({
     queryKey: ['users', 'list'],
     queryFn: ({ pageParam }: { pageParam: string | null }) =>
@@ -216,25 +216,25 @@ export function SecurityPage(): JSX.Element {
   }, [users.data]);
 
   /**
-   * ПОВНИЙ каталог прав (директива №11, T2) — а не перетин того, що вже
-   * оголошено в наявних ролях.
+   * The FULL rights catalog (directive #11, T2) — not the intersection of what is already
+   * declared in existing roles.
    *
-   * ⛔ До цього запиту перелік складався як
-   * `[...new Set(roles.flatMap(r => r.permissions))]`: право, якого ще жодна
-   * роль не отримала, не існувало для форми створення ролі взагалі —
-   * призначити його вперше можна було лише прямим записом у базу.
+   * ⛔ Before this request the list was composed as
+   * `[...new Set(roles.flatMap(r => r.permissions))]`: a right that no
+   * role had yet received did not exist for the role creation form at all —
+   * it could be assigned for the first time only by writing directly to the database.
    */
   const permissionCatalog = useQuery({
     queryKey: ['permissions'],
     queryFn: () => apiFetch<PermissionCatalogItem[]>('/api/v1/permissions'),
   });
 
-  // ⚠ `?? []` лишається лише для «ще їде» й заглушок із `null`. ВІДМОВА сюди
-  // не доходить: матриця стоїть за `AsyncBoundary` з `permissionCatalog.error`,
-  // форма ролі — за `ErrorAlert`. Інакше відмова каталогу малювала матрицю без
-  // жодної колонки прав, і це читалося як «у ролей немає прав».
-  // ⚠ `useMemo` — щоб `RoleMatrix` (`memo`) отримував те саме посилання, доки
-  // каталог не змінився.
+  // ⚠ `?? []` remains only for "still loading" and stubs with `null`. A FAILURE does not
+  // reach here: the matrix sits behind `AsyncBoundary` with `permissionCatalog.error`,
+  // the role form — behind `ErrorAlert`. Otherwise a catalog failure drew a matrix without
+  // a single rights column, and this read as "roles have no rights".
+  // ⚠ `useMemo` — so that `RoleMatrix` (`memo`) gets the same reference until
+  // the catalog changes.
   const permissions = useMemo(
     () => [...(permissionCatalog.data ?? [])].sort((a, b) => a.code.localeCompare(b.code)),
     [permissionCatalog.data],
@@ -245,7 +245,7 @@ export function SecurityPage(): JSX.Element {
     if (permissionCatalog.error !== null) void permissionCatalog.refetch();
   };
 
-  // ✎ UI-37: пояснення під назвою — своє на кожну вкладку (макет
+  // ✎ UI-37: the explanation under the title — its own for each tab (mockup
   // `screens-ops.js` `paintHead`: «A role is a set of permissions…» /
   // «Who can reach which…» / «People and service accounts…»).
   const description =
@@ -262,13 +262,13 @@ export function SecurityPage(): JSX.Element {
       <PageHeader
         title={t('security.title')}
         description={description}
-        // C-14: пояснення різне на кожній вкладці — смуга вкладок не має стрибати.
+        // C-14: the explanation differs on each tab — the tab strip must not jump).
         reserveDescriptionLines
         actions={
           <Group gap="xs">
-            {/* ⚠ Кнопка створення належить ВКЛАДЦІ, а не екрану: «створити»
-                поруч із правами ролей і поруч із переліком користувачів
-                означає різне, і одна кнопка на обидві була б загадкою. */}
+            {/* ⚠ The create button belongs to the TAB, not the screen: "create"
+                next to role rights and next to the user list
+                means different things, and one button for both would be a riddle. */}
             {tab === 'roles' && canWrite('Security.ManageRoles') && (
               <Button onClick={() => setCreatingRole(true)}>
                 {t('security.createRole')}
@@ -290,9 +290,9 @@ export function SecurityPage(): JSX.Element {
         </Alert>
       )}
 
-      {/* ✎ UI-37: вкладки — під шапкою, як у макеті (`E.Tabs` під
-          `PageHeader`), а не перемикач у ряду дій шапки. Вкладка й далі в
-          адресі (`?tab=`). */}
+      {/* ✎ UI-37: tabs — under the header, as in the mockup (`E.Tabs` under
+          `PageHeader`), not a switcher in the header's action row. The tab is still in
+          the URL (`?tab=`). */}
       <Tabs
         value={tab}
         onChange={(next) => setTab(next === 'roles' ? null : next)}
@@ -302,7 +302,7 @@ export function SecurityPage(): JSX.Element {
           <Tabs.Tab value="roles">{t('security.roles')}</Tabs.Tab>
           <Tabs.Tab value="grants">{t('security.grants')}</Tabs.Tab>
           <Tabs.Tab value="users">{t('security.users')}</Tabs.Tab>
-          {/* D-471: налаштування сеансу — лише тим, хто керує обліковими записами (право сервера те саме). */}
+          {/* D-471: session settings — only for those who manage accounts (the server right is the same). */}
           {can(session.data, 'Security.ManageUsers') && (
             <Tabs.Tab value="session">{t('security.session')}</Tabs.Tab>
           )}
@@ -311,9 +311,9 @@ export function SecurityPage(): JSX.Element {
         <Tabs.Panel value="roles">
           <AsyncBoundary<RoleView[]>
             isPending={roles.isPending || permissionCatalog.isPending}
-            // ⛔ Права ролі — це ролі × каталог прав: без каталогу є лише
-            // перелік ролей із порожніми групами. Тому відмова БУДЬ-ЯКОГО з
-            // двох запитів — відмова вкладки, а не «малюємо, що приїхало».
+            // ⛔ Role rights are roles × the rights catalog: without the catalog there is only
+            // a list of roles with empty groups. So a failure of ANY of the
+            // two requests is a failure of the tab, not "draw what arrived".
             error={roles.error ?? permissionCatalog.error}
             data={roles.data}
             isEmpty={(all) => all.length === 0}
@@ -333,8 +333,8 @@ export function SecurityPage(): JSX.Element {
             )}
           </AsyncBoundary>
 
-          {/* ✎ B155 (варіант C): типовий маршрут майданчика — там, де ні шаблон, ні проєкт не мають власного.
-              Читає й змінює лише `Security.ManageRoles` (так само стереже сервер). */}
+          {/* ✎ B155 (variant C): the site's default route — where neither the template nor the project has its own.
+              Read and changed only by `Security.ManageRoles` (the server guards it the same way). */}
           {can(session.data, 'Security.ManageRoles') && (
             <Box mt="lg">
               <Suspense fallback={null}>
@@ -349,15 +349,15 @@ export function SecurityPage(): JSX.Element {
           )}
         </Tabs.Panel>
 
-        {/* ⛔ Ролі потрібні ВСІМ вкладкам (вибір ролі в грантах, групах, доступі),
-            а межа помилки вище живе лише на «Ролях». Без цього банера відмова
-            `GET /roles` на інших вкладках давала порожні випадні списки мовчки. */}
+        {/* ⛔ Roles are needed by ALL tabs (role choice in grants, groups, access),
+            while the error boundary above lives only on "Roles". Without this banner a failure
+            of `GET /roles` on the other tabs gave empty dropdown lists silently. */}
         {tab !== 'roles' && <ErrorAlert error={roles.error} onRetry={retryReferences} />}
 
-        {/* ⛔ Гранти — окрема вкладка, а не колонка в правах ролі. Права
-            відповідають на питання «що людина вміє», гранти — «до чого саме»;
-            без другої відповіді перша не відкриває нічого (`A7-22`).
-            ⚠ `keepMounted` лише на цій панелі — див. `grantsUsed` вище. */}
+        {/* ⛔ Grants are a separate tab, not a column in role rights. Rights
+            answer the question "what a person can do", grants — "to what exactly";
+            without the second answer the first opens nothing (`A7-22`).
+            ⚠ `keepMounted` only on this panel — see `grantsUsed` above. */}
         <Tabs.Panel value="grants" keepMounted>
           {grantsMounted && (
             <div hidden={tab !== 'grants'} data-testid="grants-tab">
@@ -410,15 +410,15 @@ export function SecurityPage(): JSX.Element {
             </Table.Thead>
             <Table.Tbody>
               {page.items.map((user) => (
-                // ⛔ `X-06`: без `opacity` на рядку. Прозорість гасила й КНОПКИ
-                // рядка — контраст тексту й дій падав нижче AA, а неактивність і
-                // так позначена бейджем поруч із логіном.
+                // ⛔ `X-06`: no `opacity` on the row. Transparency dimmed the row's BUTTONS
+                // too — text and action contrast fell below AA, while inactivity is
+                // already marked by a badge next to the login.
                 <Table.Tr key={user.id} data-inactive={user.isActive ? undefined : ''}>
                   <Table.Td>
                     {user.userName}
-                    {/* ⛔ Той самий дефект, що й у таблиці ролей: `opacity={0.5}`
-                        на рядку — єдиний сигнал неактивності, невидимий читалці
-                        й непомітний на бляклому екрані (UX-аудит, знахідка 2/3). */}
+                    {/* ⛔ The same defect as in the roles table: `opacity={0.5}`
+                        on a row is the only inactivity signal, invisible to a screen reader
+                        and unnoticeable on a washed-out screen (UX audit, finding 2/3). */}
                     {!user.isActive && (
                       <Badge ml="xs" size="xs" color="gray" variant="outline">
                         {t('security.inactive')}
@@ -427,20 +427,20 @@ export function SecurityPage(): JSX.Element {
                   </Table.Td>
                   <Table.Td>{user.displayName}</Table.Td>
                   <Table.Td>
-                    {/* Локальний і доменний вхід дають ту саму сесію; різниця
-                        лише в тому, хто зберігає пароль. */}
+                    {/* Local and domain sign-in give the same session; the difference
+                        is only in who stores the password. */}
                     <Badge variant="light">{user.provider}</Badge>
                   </Table.Td>
                   <Table.Td>
-                    {/* ⛔ Ролі й адреса правляться ТУТ (`A7-61`, `A7-62`).
-                        Способу призначити роль наявному користувачеві не
-                        існувало взагалі, а адреса не присвоювалася ніде —
-                        обліковий запис виходив безправним і без сповіщень. */}
+                    {/* ⛔ Roles and address are edited HERE (`A7-61`, `A7-62`).
+                        There was no way to assign a role to an existing user,
+                        and the address was not assigned anywhere —
+                        the account came out rightless and without notifications. */}
                     <Button
                       size="xs"
                       variant="subtle"
                       disabled={simulated}
-                      // G5: у кожному рядку — та сама «Access»; ім'я з логіном, як у перемикача сповіщень поруч.
+                      // G5: in every row — the same "Access"; name with login, like the notification toggle next to it.
                       aria-label={`${t('security.access')} · ${user.userName}`}
                       onClick={() => {
                         accessFocus.remember();
@@ -452,27 +452,27 @@ export function SecurityPage(): JSX.Element {
                     </Button>
                   </Table.Td>
                   <Table.Td>
-                    {/* ⛔ Без пошти перемикач ВИМКНЕНИЙ, а не «вмикається і
-                        мовчки не працює»: увімкнений адресат, якому нічого не
-                        надсилається, виглядає як налаштований (`D-125`).
-                        ⚠ Причину видно ТЕКСТОМ поруч і прив'язано
-                        `aria-describedby`, а не `Tooltip`: вимкнений перемикач
-                        не фокусується і не отримує наведення в частині
-                        браузерів, тож причина під мишею була недосяжна з
-                        клавіатури взагалі. */}
+                    {/* ⛔ Without an email the toggle is DISABLED, not "turns on and
+                        silently does not work": an enabled recipient to whom nothing
+                        is sent looks configured (`D-125`).
+                        ⚠ The reason is visible as TEXT next to it and bound with
+                        `aria-describedby`, not a `Tooltip`: a disabled toggle
+                        is not focusable and gets no hover in some
+                        browsers, so the reason under the mouse was unreachable from the
+                        keyboard altogether. */}
                     <Group gap="xs" wrap="nowrap">
                       <Switch
                         size="xs"
                         aria-label={`${t('security.alerts')} · ${user.userName}`}
                         checked={user.receivesAlerts}
-                        // ⛔ Аудит 2026-09-16 §10.8: тут стояло голе
-                        // `alerts.isPending` — ОДНЕ значення однієї мутації на
-                        // весь перелік, тож перемикання адресата для одного
-                        // користувача гасило перемикачі ВСІХ решти. Адресати
-                        // алертів — це ДАНІ (`D-125`), і їх міняють саме
-                        // списком: чекати кожен запит, не розуміючи, чому поля
-                        // погасли, — рівно та поведінка, від якої список
-                        // перестає бути списком.
+                        // ⛔ Audit 2026-09-16 §10.8: here stood a bare
+                        // `alerts.isPending` — ONE value of one mutation for
+                        // the whole list, so toggling a recipient for one
+                        // user disabled the toggles of ALL the rest. Alert recipients
+                        // are DATA (`D-125`), and they are changed precisely
+                        // as a list: waiting for each request without understanding why the fields
+                        // went gray is exactly the behavior from which a list
+                        // stops being a list.
                         disabled={
                           simulated ||
                           noEmail(user) ||
@@ -492,9 +492,9 @@ export function SecurityPage(): JSX.Element {
                   </Table.Td>
                   <Table.Td>
                     <Group gap="xs">
-                      {/* ⚠ Разовий пароль і блокування видно в переліку:
-                          «користувач не може увійти» найчастіше пояснюється
-                          саме ними, а не правами. */}
+                      {/* ⚠ One-time password and lockout are visible in the list:
+                          "the user cannot sign in" is most often explained
+                          by them, not by rights. */}
                       {user.mustChangePassword && (
                         <Badge size="sm" color="statusWarning" variant="light">
                           {t('security.mustChangePassword')}
@@ -511,27 +511,27 @@ export function SecurityPage(): JSX.Element {
                         </Badge>
                       )}
 
-                      {/* ⛔ «Подивитися його правами» (`ФВ-6.16`). Бадж
-                          симуляції в шапці малювався від Етапу 7, а
-                          ввімкнути її не було чим: система вміла показати
-                          стан, у який не могла увійти (`A7-39`).
+                      {/* ⛔ "View with their rights" (`FV-6.16`). The simulation
+                          badge in the header had been drawn since Stage 7, but
+                          there was nothing to turn it on with: the system could show
+                          a state it could not enter (`A7-39`).
 
-                          ⚠ Себе симулювати не можна — сервер відмовить, і
-                          кнопки тут немає навмисно. */}
+                          ⚠ One cannot simulate oneself — the server will refuse, and
+                          the button is deliberately absent here. */}
                       {canWrite('Security.Simulate') &&
                         user.id !== session.data?.userId && (
                           <StartSimulationButton userId={user.id} />
                         )}
 
-                      {/* Блокування й скидання пароля (`BE-12`); право і «не себе» — всередині. */}
+                      {/* Lockout and password reset (`BE-12`); the right and "not oneself" — inside. */}
                       <UserAdminActions user={user} />
                     </Group>
                   </Table.Td>
                   <Table.Td>
-                    {/* ⛔ `null` — «жодного разу не входив», а не «дані ще не
-                        приїхали» (`BE-12`): дефолтне тире `Timestamp`
-                        перекрито тим самим ключем каталогу, що вже несе це
-                        значення для `CollectionScheduleTab.lastRunAt`. */}
+                    {/* ⛔ `null` — "never signed in", not "data has not
+                        arrived yet" (`BE-12`): the default dash of `Timestamp`
+                        is overridden by the same catalog key that already carries this
+                        value for `CollectionScheduleTab.lastRunAt`. */}
                     <Timestamp value={user.lastSignInAt} fallback={t('sources.never')} />
                   </Table.Td>
                 </Table.Tr>
@@ -539,7 +539,7 @@ export function SecurityPage(): JSX.Element {
             </Table.Tbody>
           </Table>
 
-          {/* ⛔ `X-07`: скільки показано — і дія, щоб побачити решту. */}
+          {/* ⛔ `X-07`: how many are shown — and an action to see the rest. */}
           {page.nextCursor !== null && (
             <Group gap="sm" mt="md" data-users-more="">
               <Text size="sm" c="dimmed">
@@ -569,7 +569,7 @@ export function SecurityPage(): JSX.Element {
         permissions={permissions}
         permissionCatalogError={permissionCatalog.error}
         onRetry={retryReferences}
-        // LOW: нова роль одразу обрана в списку (`?role=` читає `RoleBrowser`).
+        // LOW: the new role is immediately selected in the list (`?role=` is read by `RoleBrowser`).
         onCreated={(code) => setRoleParam(code)}
       />
 

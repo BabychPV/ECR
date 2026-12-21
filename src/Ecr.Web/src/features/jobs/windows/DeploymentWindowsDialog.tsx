@@ -8,12 +8,12 @@ import { DialogFooter, DisabledReason, FormModal } from '@/shared/ui/FormModal';
 import { showDone } from '@/shared/ui/notify';
 import { isDeploymentWindowsText, jobWindowsKey, saveDeploymentWindows, type DeploymentWindowsView } from './jobWindowsApi';
 
-/** Найдовша причина, яку приймає сервер (`JobWindowHandlers.MaxReasonLength`). */
+/** The longest reason the server accepts (`JobWindowHandlers.MaxReasonLength`). */
 const ReasonMaxLength = 300;
 
 /**
- * ✎ огляд #1307 (HIGH): зміна вікон викладки майданчика — перелік `HH:mm-HH:mm` через кому (порожньо — вікон немає) з
- * ОБОВ'ЯЗКОВОЮ причиною (журнал безпеки). Вікна — дані: код їх не знає, попередження про перетин рахує сервер.
+ * ✎ review #1307 (HIGH): changing the deployment windows of the site: a comma-separated list `HH:mm-HH:mm` (empty means no windows) with a
+ * MANDATORY reason (security journal). Windows are data: the code does not know them, the overlap warning is computed by the server.
  */
 export function DeploymentWindowsDialog({
   view,
@@ -33,9 +33,9 @@ export function DeploymentWindowsDialog({
     setReason('');
   }, [view]);
 
-  // ✎ fx-jobwin-dialog-flash AC-1: після Save батько скидає `view` в `null`, а діалог ще кілька кадрів закривається з уже
-  // збереженим текстом — межа 0 робила його «недійсним», і на мить світилося червоне «at most 0 windows». Межа лишається
-  // останньою відомою (з відкриття), а повідомлення валідації показується лише в відкритому діалозі.
+  // ✎ fx-jobwin-dialog-flash AC-1: after Save the parent resets `view` to `null`, and the dialog is still closing for a few frames with the already
+  // saved text: a limit of 0 made it "invalid", and for a moment a red "at most 0 windows" showed. The limit stays
+  // the last known one (from opening), and the validation message is shown only in an open dialog.
   const lastMax = useRef(0);
   if (view !== null) lastMax.current = view.maxCount;
   const max = view?.maxCount ?? lastMax.current;
@@ -43,7 +43,7 @@ export function DeploymentWindowsDialog({
   const valid = isDeploymentWindowsText(trimmed, max);
 
   const save = useMutation({
-    // Відмову показує банер діалогу — глобальний тост її не дублює.
+    // The refusal is shown by the dialog banner: the global toast does not duplicate it.
     meta: { handled: true },
     mutationFn: (input: { value: string; reason: string }) => saveDeploymentWindows(input.value, input.reason),
     onSuccess: async () => {
@@ -107,7 +107,7 @@ export function DeploymentWindowsDialog({
               loading={saving}
               data-dialog-primary
               onClick={() => {
-                // ⛔ B149 (KIT §6.9): кнопка закритого `Modal` нічого не міняє; і один запит за раз.
+                // ⛔ B149 (KIT §6.9): a closed `Modal` button changes nothing; and one request at a time.
                 if (view === null || save.isPending || disabledReason !== null) return;
                 save.mutate({ value: trimmed, reason: reason.trim() });
               }}

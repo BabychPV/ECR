@@ -7,9 +7,9 @@ import { HealthPage, diagnostics } from '@/pages/admin/HealthPage';
 vi.mock('@/shared/ui/notify', () => ({ showDone: vi.fn(), showApiError: vi.fn() }));
 
 /**
- * ✎ P4 (direct-ref cleanup): прапор складу HSE400 («читати склад з документа») і його попередження знято — склад
- * читає пряме посилання DOCVALUE, а не довідник. Сервер більше не віддає ці поля; екран не має ні рядка, ні банера,
- * ні рядка в діагностиці — навіть якщо старий процес ще віддав би їх у блоці calculations.
+ * ✎ P4 (direct-ref cleanup): the HSE400 composition flag ("read composition from the document") and its warning are removed — the composition
+ * is read by the direct DOCVALUE reference, not by the reference list. The server no longer returns these fields; the screen has no row, no banner,
+ * no diagnostics row — even if an old process still returned them in the calculations block.
  */
 const Facts = {
   productVersion: '1.4.2',

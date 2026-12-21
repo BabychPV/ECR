@@ -1,27 +1,27 @@
 import type { IssueSummary } from './issues/documentIssuesModel';
 
 /**
- * ✎ fx-issues-counters-1215 (людина, live b74): тост «Validate» рахується з ТОГО САМОГО підсумку, що кнопка Issues, вкладки
- * і «!» шапки (`issueSummary`), і називає обидві області — увесь документ і цей аркуш.
+ * ✎ fx-issues-counters-1215 (human, live b74): the "Validate" toast is computed from the SAME total as the Issues button, the tabs
+ * and the header "!" (`issueSummary`), and names both scopes — the whole document and this sheet.
  *
- * ⛔ Доти (b26) тост зводив помилки правил із відповіді перевірки (один період) з пунктами Issues поза правилами (увесь
- * документ, знімок ДО перевірки) і казав «Data rules: no errors. Issues still lists 24 error(s)» поруч із «0 on this sheet ·
- * 49 in document»: три числа, три області, жодна не названа. Тепер «немає помилок» тост каже лише коли в документі їх
- * справді 0.
+ * ⛔ Until then (b26) the toast merged rule errors from the check response (one period) with Issues items outside rules (the whole
+ * document, a snapshot BEFORE the check) and said "Data rules: no errors. Issues still lists 24 error(s)" next to "0 on this sheet ·
+ * 49 in document": three numbers, three scopes, none named. Now the toast says "no errors" only when the document
+ * really has 0.
  */
 export interface ValidationToast {
   readonly color: 'green' | 'statusWarning' | 'statusError';
   readonly key: 'document.validation.summaryErrors' | 'document.validation.summaryWarnings' | 'document.validation.clean';
   readonly params: Readonly<Record<string, string | number>>;
-  /** Чи пропонувати «Show issues». */
+  /** Whether to offer "Show issues". */
   readonly offerIssues: boolean;
 }
 
 /**
- * Що сказати після ручної перевірки:
- * - у документі є помилки — червоний: документ (помилки, попередження) і цей аркуш (помилки, попередження);
- * - лише попередження — жовтий, ті самі області;
- * - нічого — зелений.
+ * What to say after a manual check:
+ * - the document has errors — red: the document (errors, warnings) and this sheet (errors, warnings);
+ * - warnings only — yellow, the same scopes;
+ * - nothing — green.
  */
 export function validationToastFor(summary: IssueSummary, sheetName: string): ValidationToast {
   const params = {

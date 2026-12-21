@@ -8,9 +8,9 @@ import { MethodologySection } from '../MethodologySection';
 import { readSectionChoices, sectionsStorageKey } from '../methodologySections';
 
 /**
- * Згортувані секції сторінки версії методології: заголовок `h2` з кнопкою
- * `aria-expanded`/`aria-controls`, тіло ховається `hidden` (не розмонтовується),
- * вибір пам'ятається НА КОРИСТУВАЧА, зіпсоване/недоступне сховище — не падіння.
+ * Collapsible sections of the methodology version page: an `h2` heading with an
+ * `aria-expanded`/`aria-controls` button, the body is hidden with `hidden` (not unmounted),
+ * the choice is remembered PER USER, corrupted/unavailable storage is not a crash.
  */
 
 function show(options: { userId?: number; defaultExpanded?: boolean } = {}): QueryClient {
@@ -57,7 +57,7 @@ describe('Секція сторінки методології', () => {
     expect(body?.textContent).toBe('Body of constants');
     expect(body?.hidden).toBe(false);
 
-    // Секція названа своїм заголовком — читалка оголошує її як регіон «Constants».
+    // The section is named by its heading — a screen reader announces it as the "Constants" region.
     expect(screen.getByRole('region', { name: 'Constants' })).toBeTruthy();
   });
 
@@ -80,7 +80,7 @@ describe('Секція сторінки методології', () => {
     toggle().focus();
     expect(document.activeElement).toBe(toggle());
 
-    // ⚠ jsdom не перетворює Enter на click сам; нативна `<button>` у браузері — так (e2e це й перевіряє).
+    // ⚠ jsdom does not turn Enter into a click by itself; a native `<button>` in the browser does (e2e checks this).
     fireEvent.click(toggle());
     expect(toggle().getAttribute('aria-expanded')).toBe('false');
   });
@@ -97,7 +97,7 @@ describe('Секція сторінки методології', () => {
     expect(toggle().getAttribute('aria-expanded')).toBe('false');
     cleanup();
 
-    // Інший користувач на тому ж браузері — за замовчуванням.
+    // Another user in the same browser — the default.
     show({ userId: 8 });
     expect(toggle().getAttribute('aria-expanded')).toBe('true');
   });

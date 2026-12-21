@@ -8,21 +8,21 @@ import { localized } from '@/shared/i18n/localized';
 import './scopeFields.css';
 
 /**
- * Область дії призначення ролі за проєктами (ФВ-6.14) — спільне для форми
- * ролей користувача й групових призначень.
+ * Scope of a role assignment by projects (FR-6.14) — shared by the user
+ * roles form and group assignments.
  *
- * ⚠ Порожній перелік тут — «усі проєкти» (на сервер області тоді не шлемо).
- * Сервер порожньої області не приймає (`422`): роль, що не діє ніде, —
- * не те, що адміністратор мав на увазі, лишивши поле порожнім.
+ * ⚠ An empty list here means "all projects" (no scope is sent to the server then).
+ * The server does not accept an empty scope (`422`): a role that applies nowhere is
+ * not what the administrator meant by leaving the field empty.
  */
 
-/** Довідник проєктів для вибору області — той самий, що й у гранті (D-207 п.2). */
+/** Project reference list for choosing a scope — the same as in the grant (D-207 p.2). */
 export function useGrantableProjects(enabled: boolean): {
   readonly projects: readonly GrantableProject[];
   readonly failed: boolean;
 } {
-  // ⚠ Ключ і форма відповіді — ті самі, що в `ResourcePicker`: розбіжні ключі
-  // для тих самих даних — відомий клас дефекту.
+  // ⚠ The key and the response shape are the same as in `ResourcePicker`: divergent keys
+  // for the same data are a known defect class.
   const query = useQuery({
     queryKey: ['security', 'projects'],
     queryFn: () => apiFetch<GrantableProject[]>('/api/v1/security/projects'),
@@ -45,11 +45,11 @@ function projectLabel(project: GrantableProject): string {
 }
 
 /**
- * Варіанти мультивибору проєктів.
+ * Options of the project multi-select.
  *
- * ⚠ Проєкт області, якого немає в довіднику (довідник не завантажився або
- * права на нього немає), лишається обраним під своїм номером: зникнути з поля
- * він не має права — збереження тоді мовчки звузило б область.
+ * ⚠ A scope project that is absent from the reference list (the list did not load or
+ * there is no right to it) stays selected under its number: it has no right to vanish from the
+ * field — saving would then silently narrow the scope.
  */
 function projectOptions(
   projects: readonly GrantableProject[],
@@ -63,7 +63,7 @@ function projectOptions(
   return [...known, ...missing];
 }
 
-/** Назва проєкту для підпису; невідомий довіднику — під своїм номером. */
+/** Project name for the label; one unknown to the reference list — under its number. */
 function projectName(projects: readonly GrantableProject[], id: number): string {
   const known = projects.find((p) => p.id === id);
 
@@ -71,16 +71,16 @@ function projectName(projects: readonly GrantableProject[], id: number): string 
 }
 
 /**
- * ✎ ux-tester-b48-meds AC-6: роль адміністратора всього (`Document.AdministerAll`) областю не звужується (сервер: 422
- * `ECR-REQ-0422`), тож поле області для неї - підказка, а не поле, яке виглядає редагованим.
+ * ✎ ux-tester-b48-meds AC-6: the role of an all-administrator (`Document.AdministerAll`) is not narrowed by scope (server: 422
+ * `ECR-REQ-0422`), so the scope field for it is a hint, not a field that looks editable.
  */
 export function isAdministratorRole(role: { readonly permissions: readonly string[] } | undefined): boolean {
   return (role?.permissions ?? []).includes('Document.AdministerAll');
 }
 
 /**
- * ✎ P-1201-LIMITS: роль супервізора чи заступника власника (`Document.ViewAll` разом з `ApproveAny` або `ActAsDeputy`). У режимі
- * власника вона діє і на вибрані аркуші й місяці — форма пояснює, що саме відкриває область.
+ * ✎ P-1201-LIMITS: the role of a supervisor or owner's deputy (`Document.ViewAll` together with `ApproveAny` or `ActAsDeputy`). In owner
+ * mode it also applies to the selected sheets and months — the form explains what exactly the scope opens up.
  */
 export function isDocumentRole(role: { readonly permissions: readonly string[] } | undefined): boolean {
   const permissions = role?.permissions ?? [];
@@ -92,9 +92,9 @@ export function isDocumentRole(role: { readonly permissions: readonly string[] }
 }
 
 /**
- * Область однієї ролі у формі (D-214): проєкти, коди аркушів і межі періодів
- * ТЕКСТОМ, як їх набрано (`2026-01`), — щоб незавершене введення не губилося.
- * Порожнє — «усі».
+ * Scope of one role in the form (D-214): projects, sheet codes and period boundaries
+ * AS TEXT, as typed (`2026-01`), — so that unfinished input is not lost.
+ * Empty — "all".
  */
 export interface ScopeEntry {
   readonly projects: readonly number[];
@@ -102,17 +102,17 @@ export interface ScopeEntry {
   readonly from: string;
   readonly to: string;
   /**
-   * ✎ project-window (перехід року, варіант B): ВЛАСНІ межі періодів окремих проєктів (ключ — Id проєкту). Їх ставить
-   * перехід року (наступник дістає межі попередника, зсунуті на рік); форма їх показує й повертає серверу БЕЗ змін —
-   * інакше збереження мовчки зняло б з наступника його межі. Проєкт без запису бере спільні `from`/`to`.
+   * ✎ project-window (year transition, variant B): the OWN period boundaries of individual projects (key — project Id). They are set by
+   * the year transition (the successor gets the predecessor's boundaries shifted by a year); the form shows them and returns them to the server UNCHANGED —
+   * otherwise saving would silently remove its boundaries from the successor. A project without an entry takes the shared `from`/`to`.
    */
   readonly projectPeriods?: ProjectPeriods | undefined;
 }
 
-/** Власні межі періодів проєктів області: Id проєкту → ключі періодів (`202701`). */
+/** Own period boundaries of the scope's projects: project Id → period keys (`202701`). */
 export type ProjectPeriods = Readonly<Record<string, { readonly from?: number | null; readonly to?: number | null }>>;
 
-/** Власні межі лише тих проєктів, що лишились в області; `undefined` — жодних. */
+/** Own boundaries only of the projects remaining in the scope; `undefined` — none. */
 function keptProjectPeriods(
   own: ProjectPeriods | null | undefined,
   projectIds: readonly number[],
@@ -128,7 +128,7 @@ function keptProjectPeriods(
 
 export const EmptyScope: ScopeEntry = { projects: [], sheets: [], from: '', to: '' };
 
-/** Ключ періоду (`202601`) у вигляді для людини (`2026-01`). */
+/** Period key (`202601`) in human form (`2026-01`). */
 export function formatPeriod(key: number | null | undefined): string {
   if (key === null || key === undefined) return '';
 
@@ -136,8 +136,8 @@ export function formatPeriod(key: number | null | undefined): string {
 }
 
 /**
- * Межа періоду з тексту: `2026-01`, `2026/1` чи `202601` → `202601`;
- * порожньо — `null` (межа відкрита); не період — `undefined`.
+ * Period boundary from text: `2026-01`, `2026/1` or `202601` → `202601`;
+ * empty — `null` (open boundary); not a period — `undefined`.
  */
 export function parsePeriod(text: string): number | null | undefined {
   const trimmed = text.trim();
@@ -153,11 +153,11 @@ export function parsePeriod(text: string): number | null | undefined {
 }
 
 /**
- * Чи можна надіслати область: межі — періоди, «з» не пізніше «по».
+ * Whether the scope can be sent: the boundaries are periods, "from" is not later than "to".
  *
- * ⛔ L9-11: без проєктів область не звужується зовсім (`scopeToDto` → `null`), а поля періодів
- * вимкнені — тож лишений у них текст не валідується. Доти `2026-1x` у вимкненому полі після зняття
- * всіх проєктів блокував «Save»/«Assign», і виправити поле було неможливо.
+ * ⛔ L9-11: without projects the scope is not narrowed at all (`scopeToDto` → `null`), and the period fields
+ * are disabled — so text left in them is not validated. Before this, `2026-1x` in a disabled field after removing
+ * all projects blocked "Save"/"Assign", and the field could not be fixed.
  */
 export function scopeValid(entry: ScopeEntry): boolean {
   if (entry.projects.length === 0) return true;
@@ -168,7 +168,7 @@ export function scopeValid(entry: ScopeEntry): boolean {
   return from !== undefined && to !== undefined && (from === null || to === null || from <= to);
 }
 
-/** Область із відповіді сервера у форму; `null` — роль діє скрізь. */
+/** Scope from the server response into the form; `null` — the role applies everywhere. */
 export function scopeFromDto(dto: RoleScopeDto | null | undefined): ScopeEntry {
   if (dto === null || dto === undefined) return EmptyScope;
 
@@ -184,18 +184,18 @@ export function scopeFromDto(dto: RoleScopeDto | null | undefined): ScopeEntry {
 }
 
 /**
- * Область для сервера; `null` — без області (порожні проєкти — усі проєкти).
+ * Scope for the server; `null` — no scope (empty projects — all projects).
  *
- * ⚠ Незадані аркуші й періоди не шлються зовсім: область лише з проєктами —
- * дослівно та сама, що до D-214. Аркуші й періоди без проєктів сенсу не мають —
- * без проєктів область не шлеться ніяк.
+ * ⚠ Unset sheets and periods are not sent at all: a scope with projects only is
+ * literally the same as before D-214. Sheets and periods without projects make no sense —
+ * without projects the scope is not sent in any way.
  */
 export function scopeToDto(entry: ScopeEntry): RoleScopeDto | null {
   if (entry.projects.length === 0) return null;
 
   const from = parsePeriod(entry.from) ?? null;
   const to = parsePeriod(entry.to) ?? null;
-  // ⛔ Варіант B: власні межі проєктів, що лишились в області, — назад серверу дослівно; межі знятого проєкту не шлемо.
+  // ⛔ Variant B: the own boundaries of the projects remaining in the scope go back to the server verbatim; the boundaries of a removed project are not sent.
   const own = keptProjectPeriods(entry.projectPeriods, entry.projects);
 
   return {
@@ -206,7 +206,7 @@ export function scopeToDto(entry: ScopeEntry): RoleScopeDto | null {
   };
 }
 
-/** Аркуші чинних версій шаблонів проєктів — довідник області за аркушами (D-214). */
+/** Sheets of the current template versions of projects — the reference for a scope by sheets (D-214). */
 export function useProjectSheets(enabled: boolean): { readonly sheets: readonly GrantableSheet[] } {
   const query = useQuery({
     queryKey: ['security', 'project-sheets'],
@@ -225,9 +225,9 @@ export function useProjectSheets(enabled: boolean): { readonly sheets: readonly 
 }
 
 /**
- * Варіанти аркушів: коди аркушів ОБРАНИХ проєктів (однаковий код у кількох
- * проєктах — один варіант). Обраний код, якого в довіднику немає, лишається
- * під своїм кодом — з тієї ж причини, що й проєкт у `projectOptions`.
+ * Sheet options: sheet codes of the SELECTED projects (the same code in several
+ * projects — one option). A selected code that is not in the reference list stays
+ * under its own code — for the same reason as the project in `projectOptions`.
  */
 function sheetOptions(
   sheets: readonly GrantableSheet[],
@@ -251,9 +251,9 @@ function sheetOptions(
 }
 
 /**
- * Три прості поля області однієї ролі: «Проєкти», «Аркуші», «Періоди з … по …».
- * Порожнє поле — «усі»; аркуші й періоди звужують роль усередині обраних
- * проєктів, тож без проєктів вони вимкнені.
+ * Three simple scope fields of one role: "Projects", "Sheets", "Periods from … to …".
+ * An empty field — "all"; sheets and periods narrow the role within the selected
+ * projects, so without projects they are disabled.
  */
 export function ScopeFields({
   value,
@@ -269,15 +269,15 @@ export function ScopeFields({
   onChange: (next: ScopeEntry) => void;
   projects: readonly GrantableProject[];
   sheets: readonly GrantableSheet[];
-  /** Додаток до підпису поля (код ролі), коли ролей у формі кілька. */
+  /** Addition to the field label (role code) when the form has several roles. */
   suffix?: string | undefined;
-  /** Підказка під полем проєктів. */
+  /** Hint under the projects field. */
   hint?: string | undefined;
   error?: string | undefined;
-  /** Роль супервізора чи заступника (`isDocumentRole`): під аркушами — що саме відкриває область. */
+  /** Role of a supervisor or deputy (`isDocumentRole`): under the sheets — what exactly the scope opens up. */
   documentRole?: boolean | undefined;
 }): JSX.Element {
-  // ⚠ Ключ — літералом у кожному виклику `t` (сторож `EndpointCoverageTests`).
+  // ⚠ The key is a literal in every `t` call (guard `EndpointCoverageTests`).
   const label = (text: string): string => (suffix === undefined ? text : `${text} · ${suffix}`);
   const narrowing = value.projects.length > 0;
   const from = parsePeriod(value.from);
@@ -324,7 +324,7 @@ export function ScopeFields({
           value={value.from}
           onChange={(event) => onChange({ ...value, from: event.currentTarget.value })}
           disabled={!narrowing}
-          // ⚠ L9-11: вимкнене поле не валідується (див. `scopeValid`) — і помилки біля нього немає.
+          // ⚠ L9-11: a disabled field is not validated (see `scopeValid`) — and there is no error next to it.
           error={narrowing && from === undefined ? t('security.scopePeriodInvalid') : undefined}
         />
         <TextInput
@@ -346,7 +346,7 @@ export function ScopeFields({
         />
       </div>
       {ownPeriods.length > 0 && (
-        // ✎ Варіант B переходу року: власні межі проєктів — лише для читання; зберігаються разом з областю без змін.
+        // ✎ Variant B of the year transition: the projects' own boundaries are read-only; they are saved together with the scope unchanged.
         <div data-testid="scope-project-periods">
           <Text size="xs" c="dimmed">
             {t('security.scopeProjectPeriods')}
@@ -362,7 +362,7 @@ export function ScopeFields({
   );
 }
 
-/** Область у рядку таблиці: назви проєктів або «усі проєкти»; аркуші й періоди — коли звужено. */
+/** Scope in a table row: project names or "all projects"; sheets and periods — when narrowed. */
 export function ScopeSummary({
   projectIds,
   projects,
@@ -382,8 +382,8 @@ export function ScopeSummary({
     );
   }
 
-  // ⛔ Порожній перелік від сервера — область не розібралася, роль не діє
-  // НІДЕ. «Усі проєкти» тут було б неправдою в бік ширших прав.
+  // ⛔ An empty list from the server — the scope was not parsed, the role applies
+  // NOWHERE. "All projects" here would be untrue in the direction of broader rights.
   if (projectIds.length === 0) {
     return (
       <Text size="sm" c="statusWarning" data-scope="nowhere">
@@ -422,9 +422,9 @@ export function ScopeSummary({
 }
 
 /**
- * ⛔ Роль, звужена аркушами чи періодами, відкриває документи своїх проєктів,
- * але прав на весь проєкт (розрахунки, звіти, створення й видалення
- * документа, керування) не дає ніде — сервер їх із такої ролі не бере.
+ * ⛔ A role narrowed by sheets or periods opens the documents of its projects,
+ * but gives no rights on the whole project (calculations, reports, creating and deleting
+ * a document, management) anywhere — the server does not take them from such a role.
  */
 export function ScopeNarrowedWarning(): JSX.Element {
   return (
@@ -435,10 +435,10 @@ export function ScopeNarrowedWarning(): JSX.Element {
 }
 
 /**
- * ⛔ Роль з областю не дає ГЛОБАЛЬНИХ прав (`Security.*`, `Template.*`,
- * `Registry.*` тощо) — вони не прив'язані до проєкту, і сервер їх із такої
- * ролі не бере. Без попередження адміністратор обмежував би роль проєктом і
- * дивувався, куди зникло керування шаблонами.
+ * ⛔ A role with a scope gives no GLOBAL rights (`Security.*`, `Template.*`,
+ * `Registry.*` etc.) — they are not tied to a project, and the server does not take them from such
+ * a role. Without a warning the administrator would limit a role to a project and
+ * wonder where template management went.
  */
 export function ScopeGlobalWarning(): JSX.Element {
   return (
@@ -449,8 +449,8 @@ export function ScopeGlobalWarning(): JSX.Element {
 }
 
 /**
- * Відмова сервера про область: `403 noProjectManageGrant` (немає `Manage` на
- * проєкт) або `422` з кодом ролі. `null` — відмова про інше.
+ * Server failure about the scope: `403 noProjectManageGrant` (no `Manage` on
+ * the project) or `422` with the role code. `null` — a failure about something else.
  */
 export function scopeProblem(error: unknown): { roleCode: string | null; projectId: number | null } | null {
   if (!(error instanceof EcrApiError)) return null;

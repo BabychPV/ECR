@@ -21,13 +21,13 @@ import {
   type WaiverScope,
 } from './archiveReadinessApi';
 
-/** Найбільша довжина причини — та сама, що на сервері (`SheetPeriodWaiver.MaxReasonLength`). */
+/** Maximum reason length — the same as on the server (`SheetPeriodWaiver.MaxReasonLength`). */
 export const MaxWaiverReasonLength = 400;
 
 /**
- * Підпис перешкоди.
+ * Obstacle label.
  *
- * ⚠ Ключі — ЛІТЕРАЛАМИ, а не шаблоном: сторож каталогу бачить лише літерал.
+ * ⚠ Keys are LITERALS, not a template: the catalog guard sees only a literal.
  */
 export function blockerText(
   blocker: string,
@@ -53,7 +53,7 @@ export function blockerText(
   }
 }
 
-/** Стан аркуша тим самим словом, що й бейдж (`status.sheet.*`); `Draft` — повернуто в чернетку. */
+/** Sheet state in the same word as the badge (`status.sheet.*`); `Draft` — returned to draft. */
 function sheetStatus(status: string): string {
   if (status === 'Submitted') return t(statusKey('sheet', 'Submitted'));
   if (status === 'Rejected') return t(statusKey('sheet', 'Rejected'));
@@ -64,17 +64,17 @@ function period(periodKey: number | null | undefined): string {
   return periodKey == null ? t('projects.archiveReadiness.wholeYear') : formatPeriodKey(periodKey) || String(periodKey);
 }
 
-/** Ключ рядка «аркуш×період». */
+/** Key of a "sheet×period" row. */
 function pendingKey(row: ArchivePendingSheet): string {
   return `${String(row.documentSheetId)}:${String(row.periodKey)}`;
 }
 
 /**
- * ✎ project-window (план 12.12, етап 7, §10.1–10.2): готовність року до архіву на вкладці Lifecycle — що заважає
- * позначці, повернуті на доопрацювання й подані-непогоджені аркуші, дія «не подається» з причиною і перелік знятих (зі скасуванням).
+ * ✎ project-window (plan 12.12, stage 7, §10.1–10.2): year readiness for archive on the Lifecycle tab — what blocks
+ * the mark, sheets returned for rework and submitted-unapproved, the "not submitted" action with a reason and the list of waived ones (with undo).
  *
- * ⛔ Право й видимість вирішує сервер: без керування проєктом чи без видимості всіх документів запит повертає 403, і
- * панель не показується. Знятий аркуш не блокує архів і в кампанії лічиться окремо, а не як прострочений.
+ * ⛔ The right and visibility are decided by the server: without managing the project or without visibility of all documents the request returns 403, and
+ * the panel is not shown. A waived sheet does not block the archive and is counted separately in the campaign, not as overdue.
  */
 export function ArchiveReadinessPanel({ projectId }: { readonly projectId: number }): JSX.Element | null {
   const queryClient = useQueryClient();
@@ -84,14 +84,14 @@ export function ArchiveReadinessPanel({ projectId }: { readonly projectId: numbe
     retry: false,
   });
   const [waiving, setWaiving] = useState<ArchivePendingSheet | null>(null);
-  /** Місяці для вибору (аркуша; документа; відхилені): їх більше одного — у діалозі вибір місяця за обсягом. */
+  /** Months to choose from (sheet; document; rejected): there is more than one — the dialog picks a month by scope. */
   const [waivingTarget, setWaivingTarget] = useState<WaiveTarget | null>(null);
   const [scope, setScope] = useState<WaiverScope>('sheetMonth');
   const [reason, setReason] = useState('');
 
   const refresh = async (): Promise<void> => {
     await queryClient.invalidateQueries({ queryKey: archiveReadinessKey(projectId) });
-    // Зведення кампанії й лічильники «не подано» календаря теж змінились.
+    // The campaign summary and the calendar's "not submitted" counters changed too.
     await queryClient.invalidateQueries({ queryKey: ['periods', projectId] });
     await queryClient.invalidateQueries({ queryKey: ['campaign'] });
   };
@@ -125,13 +125,13 @@ export function ArchiveReadinessPanel({ projectId }: { readonly projectId: numbe
     );
   }
 
-  // 403/404: панель не для цього користувача — нічого не показуємо (дії життєвого циклу пояснюють самі).
+  // 403/404: the panel is not for this user — show nothing (the lifecycle actions explain themselves).
   if (readiness.data === undefined) return null;
 
   const view = readiness.data;
   const canWaive = view.canWaive;
 
-  // Подані, але не погоджені — плоский перелік (дій тут немає: зняти можна лише повернутий).
+  // Submitted but not approved — a flat list (no actions here: only a returned one can be waived).
   const pendingColumns: readonly DataTableColumn<ArchivePendingSheet>[] = [
     { key: 'document', label: t('projects.archiveReadiness.column.document'), mono: true, render: (row) => row.documentName },
     {
@@ -182,10 +182,10 @@ export function ArchiveReadinessPanel({ projectId }: { readonly projectId: numbe
       : []),
   ];
 
-  /** Місяці для вибору за обсягом: аркуш×місяць — місяці аркуша, документ×місяць — усі повернуті місяці документа. */
+  /** Months to choose by scope: sheet×month — the sheet's months, document×month — all returned months of the document. */
   const monthsFor = (value: WaiverScope): readonly number[] =>
     waivingTarget === null ? [] : value === 'sheetMonth' ? waivingTarget.sheetMonths : value === 'documentMonth' ? waivingTarget.documentMonths : [];
-  /** Вибраний місяць; стан аркуша — відхилений чи чернетка саме цього місяця. */
+  /** The chosen month; sheet state — rejected or draft of exactly this month. */
   const pickMonth = (periodKey: number): void => {
     if (waiving === null) return;
     const rejected = waivingTarget?.rejectedMonths.includes(periodKey) === true;
@@ -285,7 +285,7 @@ export function ArchiveReadinessPanel({ projectId }: { readonly projectId: numbe
             onChange={(value) => {
               const next = value as WaiverScope;
               setScope(next);
-              // Місяць документа може бути поза місяцями аркуша і навпаки — тримаємо вибраний у переліку обсягу.
+              // A document's month may be outside the sheet's months and vice versa — we keep the chosen one in the scope list.
               const months = monthsFor(next);
               if (waiving !== null && months.length > 0 && !months.includes(waiving.periodKey)) pickMonth(months[0] ?? waiving.periodKey);
             }}

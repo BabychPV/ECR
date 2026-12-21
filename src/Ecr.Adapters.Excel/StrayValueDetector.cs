@@ -5,25 +5,25 @@ using Ecr.Domain.Entities.Configuration;
 namespace Ecr.Adapters.Excel;
 
 /// <summary>
-/// Значення книги, які стоять ПОЗА рядками таблиць карти — під таблицею, у
-/// таблиці без жодного рядка, між блоками.
+/// Workbook values that lie OUTSIDE the rows of the map's tables - below a table, in a
+/// table with no rows, between blocks.
 /// </summary>
 /// <remarks>
-/// ⛔ `V-10`. Diff обходить лише комірки рядків із карти (<see cref="ExcelTableBlock.Rows"/>).
-/// На порожньому документі в таблиці немає жодного рядка, і число, введене
-/// користувачем одразу під заголовком, мовчки ігнорувалося — а діалог казав
-/// «The file matches the sheet». Тепер таке значення — відмова з поясненням
-/// («імпорт рядків не створює»), а не тиша.
+/// ⛔ `V-10`. The diff walks only the cells of rows from the map (<see cref="ExcelTableBlock.Rows"/>).
+/// In an empty document a table has no rows, and a number entered
+/// by the user right under the header was silently ignored - while the dialog said
+/// "The file matches the sheet". Now such a value is a rejection with an explanation
+/// ("row import does not create"), not silence.
 ///
-/// ⚠ «Відоме» — рівно те, що пише експорт: назва таблиці (рядок над
-/// заголовком, колонка 1), рядок заголовка і комірки рядків карти. Усе інше
-/// непорожнє на аркуші таблиць — вміст, якого система не прийме.
+/// ⚠ "Known" is exactly what the export writes: the table name (the row above the
+/// header, column 1), the header row and the cells of map rows. Everything else
+/// non-empty on a table sheet is content the system will not accept.
 /// </remarks>
 public static class StrayValueDetector
 {
-    /// <summary>Відмови на кожне значення поза рядками таблиць аркуша.</summary>
-    /// <param name="worksheet">Аркуш книги.</param>
-    /// <param name="blocks">Блоки карти, що лежать на цьому аркуші, з описами таблиць.</param>
+    /// <summary>Rejections for each value outside the table rows of the sheet.</summary>
+    /// <param name="worksheet">Workbook sheet.</param>
+    /// <param name="blocks">Map blocks lying on this sheet, with table descriptions.</param>
     public static IReadOnlyList<ImportRejection> Find(
         IXLWorksheet worksheet, IReadOnlyList<(ExcelTableBlock Block, TableDef Table)> blocks)
     {
@@ -37,7 +37,7 @@ public static class StrayValueDetector
         {
             known.Add((block.TitleRow, 1));
 
-            // Групи заголовків: комірки рядків груп над колонками даних - відоме (їх пише експорт).
+            // Header groups: cells of group rows above data columns are known (the export writes them).
             for (var groupRow = block.HeaderRow - (block.GroupRows ?? 0); groupRow < block.HeaderRow; groupRow++)
             {
                 foreach (var column in block.Columns)
@@ -46,10 +46,10 @@ public static class StrayValueDetector
                 }
             }
 
-            // T4-04: стовпець підписів рядків праворуч від колонок даних —
-            // довідковий: значень із нього імпорт не бере і сторонніми їх не вважає.
-            // ⛔ Y5-01: але звіряє з відбитками експорту (`LayoutFingerprint`), тож
-            // правило «де цей стовпець» — одне на обидва місця.
+            // T4-04: the row-label column to the right of the data columns -
+            // reference only: the import takes no values from it and does not treat them as stray.
+            // ⛔ Y5-01: but it is checked against export fingerprints (`LayoutFingerprint`), so
+            // the rule "where this column is" is one for both places.
             var labelColumn = LayoutFingerprint.LabelColumn(block);
             known.Add((block.HeaderRow, labelColumn));
 
@@ -81,8 +81,8 @@ public static class StrayValueDetector
                 continue;
             }
 
-            // Таблиця — найближча ВИЩЕ за комірку: саме під її рядками людина
-            // й дописала значення.
+            // The table is the nearest one ABOVE the cell: that is where the person
+            // wrote the value, below its rows.
             var owner = ordered.LastOrDefault(b => b.Block.TitleRow <= address.RowNumber);
             var column = owner.Block?.Columns.FirstOrDefault(c => c.Number == address.ColumnNumber);
 

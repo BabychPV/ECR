@@ -2,32 +2,32 @@ import type { ProvenanceSource } from './cellProvenance';
 import { useSyncExternalStore } from 'react';
 
 /**
- * Комірка, яку показують вкладки History та Info інспектора документа (`UI-25`).
+ * The cell shown by the History and Info tabs of the document inspector (`UI-25`).
  *
- * ⛔ Сховище модульне, а не проп: комірку під курсором знає рядок формули
- * сітки (`GridFormulaBar` у лінивому чанку `SheetTables`), а інспектор —
- * інший лінивий чанк. Прямого зв'язку між ними немає (той самий прийом, що й
- * `focusStore.ts`/`cellNavigation.ts`). Модуль крихітний і НЕ тягне ні
- * RevoGrid, ні React-дерева сітки, тож бюджет `D-132` не зачіпає.
+ * ⛔ The store is a module, not a prop: the cell under the cursor is known by the grid's
+ * formula bar (`GridFormulaBar` in the lazy `SheetTables` chunk), and the inspector is
+ * another lazy chunk. There is no direct link between them (the same technique as
+ * `focusStore.ts`/`cellNavigation.ts`). The module is tiny and does NOT pull in either
+ * RevoGrid or the grid's React tree, so the `D-132` budget is not affected.
  *
- * ⚠ ОДНА комірка на застосунок — остання, на яку поставили курсор. На аркуші
- * змонтовано кілька сіток, і інспектор показує ту, з якою людина працювала
- * щойно, а не першу на сторінці.
+ * ⚠ ONE cell per application — the last one the cursor was placed on. Several grids are
+ * mounted on a sheet, and the inspector shows the one the person worked with
+ * just now, not the first on the page.
  */
 export interface InspectedCell {
   readonly tableInstanceId: number;
-  /** Період ПЕРЕГЛЯДУ (зрізу сітки) — адреса сторінки; комірка іншого періоду інспектору не показується. */
+  /** The VIEW period (grid slice) — the page address; a cell of another period is not shown to the inspector. */
   readonly periodKey: number;
   /**
-   * ✎ LAND-YEAR L7b (п. 3 плану): період-ВЛАСНИК комірки — місячна колонка m таблиці «місяці в колонках» належить
-   * періоду m (``monthColumns`` відповіді ``submission-target``: ``monthNumber`` + ``periodKey``); ``null`` — колонка не
-   * місячна (власник — період перегляду / якір року) або місяць ще невідомий.
+   * ✎ LAND-YEAR L7b (plan item 3): the period that OWNS the cell — the monthly column m of a "months in columns" table belongs to
+   * period m (``monthColumns`` of the ``submission-target`` response: ``monthNumber`` + ``periodKey``); ``null`` — the column is not
+   * monthly (the owner is the view period / year anchor) or the month is not yet known.
    */
   readonly ownerPeriodKey?: number | null;
   readonly rowKey: string;
   readonly rowLabel: string;
   readonly columnCode: string;
-  /** `ColumnDto.id` — адреса для `GET /audit/cells` (`columnDefId`). */
+  /** `ColumnDto.id` — the address for `GET /audit/cells` (`columnDefId`). */
   readonly columnDefId: number;
   readonly columnHeader: string;
   readonly unitSymbol: string | null;
@@ -35,11 +35,11 @@ export interface InspectedCell {
   readonly scale: number | null;
   readonly isCalculated: boolean;
   readonly isReadOnly: boolean;
-  /** Значення в канонічному записі; порожній рядок — не заповнено. */
+  /** Value in canonical form; an empty string — not filled in. */
   readonly value: string;
-  /** ✎ DOCUX: показ комірки, коли він не збігається із записом (`Lookup`: назва запису, а запис — id); `null` — збігається. */
+  /** ✎ DOCUX: the cell display when it does not match the record (`Lookup`: the record name, while the record is an id); `null` — matches. */
   readonly valueLabel?: string | null;
-  /** ✎ DOCUX: походження колонки зі зрізу (D-577) — «Calculated by» / «Read by» в Info. */
+  /** ✎ DOCUX: the column's origin from the slice (D-577) — "Calculated by" / "Read by" in Info. */
   readonly provenance?: ProvenanceSource | null;
 }
 
@@ -53,10 +53,10 @@ function same(a: InspectedCell | null, b: InspectedCell | null): boolean {
 }
 
 /**
- * Записує комірку під курсором.
+ * Records the cell under the cursor.
  *
- * ⚠ Та сама комірка з тим самим значенням нікого не будить: рядок формули
- * перемальовується частіше, ніж змінюється комірка.
+ * ⚠ The same cell with the same value wakes nobody: the formula bar
+ * is redrawn more often than the cell changes.
  */
 export function publishInspectedCell(cell: InspectedCell | null): void {
   if (same(current, cell)) return;
@@ -65,7 +65,7 @@ export function publishInspectedCell(cell: InspectedCell | null): void {
   for (const listener of listeners) listener();
 }
 
-/** Остання комірка під курсором; `null` — курсор у сітку ще не ставили. */
+/** The last cell under the cursor; `null` — the cursor has not yet been placed in the grid. */
 export function inspectedCell(): InspectedCell | null {
   return current;
 }
@@ -78,12 +78,12 @@ function subscribe(listener: () => void): () => void {
   };
 }
 
-/** Хук для інспектора. */
+/** Hook for the inspector. */
 export function useInspectedCell(): InspectedCell | null {
   return useSyncExternalStore(subscribe, inspectedCell, inspectedCell);
 }
 
-/** Скидає комірку — сторінка документа розмонтовується або змінюється документ. */
+/** Resets the cell — the document page unmounts or the document changes. */
 export function clearInspectedCell(): void {
   publishInspectedCell(null);
 }

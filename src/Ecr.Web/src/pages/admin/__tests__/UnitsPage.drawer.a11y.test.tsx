@@ -7,13 +7,13 @@ import { Catalog, FullAccessPermissions, ScanShell, Themes, createScanClient, se
 import { UnitsPage } from '../UnitsPage';
 
 /**
- * Доступність довідника одиниць З ВІДКРИТОЮ шторкою (UI-21) в обох темах.
+ * Accessibility of the units reference WITH the drawer open (UI-21) in both themes.
  *
- * ⚠ Шторка — у порталі, поза `container`: сканується `document.body`, інакше
- * «порушень немає» було б правдою про сам перелік, а не про шторку.
+ * ⚠ The drawer is in a portal, outside `container`: `document.body` is scanned, otherwise
+ * "no violations" would be true about the list itself, not about the drawer.
  *
- * ⚠ Мутаційний доказ (локально): кнопка коду без тексту (`{unit.code}` →
- * `''`) → `button-name` critical, обидві теми червоні.
+ * ⚠ Mutation proof (local): a code button without text (`{unit.code}` →
+ * `''`) → `button-name` critical, both themes red.
  */
 const units = [
   { id: 1, code: 'kg', dimensionId: 1, factorToBase: '1.0000000000', offsetToBase: '0.0000000000', dimensionCode: 'Mass' },

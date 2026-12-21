@@ -3,8 +3,8 @@ import type { RegistryDefDto, RegistryDefinitionDto } from '@/api/types';
 import type { RegistryBatchRequest, RegistryRow } from '../../rows/api';
 
 /**
- * Сервер редактора master-detail для тестів (`ФВ-8.16`): кейси потоку (`STREAM_CASE`) зі складом
- * газу (`GAS_COMPOSITION`, частина кейсу) і компонентами (`COMPONENT`, просте посилання складу).
+ * The master-detail editor server for tests (`FR-8.16`): stream cases (`STREAM_CASE`) with gas
+ * composition (`GAS_COMPOSITION`, a case part) and components (`COMPONENT`, a plain composition reference).
  */
 
 type Field = RegistryDefinitionDto['fields'][number];
@@ -64,8 +64,8 @@ const Composition: RegistryDefinitionDto = {
 const Component: RegistryDefinitionDto = { ...Cases, id: 4, code: 'COMPONENT', fields: [], rules: [] };
 
 /**
- * Третій рівень згори (`STREAM → STREAM_CASE → GAS_COMPOSITION`, саме той ланцюжок, що описує
- * `ФВ-8.16`): кейси стають частиною потоку.
+ * The third level from the top (`STREAM → STREAM_CASE → GAS_COMPOSITION`, exactly the chain that
+ * `FR-8.16` describes): cases become a part of the stream.
  */
 const Streams: RegistryDefinitionDto = { ...Cases, id: 1, code: 'STREAM', nameL10n: { values: { en: 'Streams' } }, fields: [], rules: [] };
 
@@ -103,7 +103,7 @@ function row(id: number, code: string, values: Record<string, string>, display =
 }
 
 const CaseRows = [row(77, 'E77', { CASE_NAME: '370 Summer' }, '370 Summer'), row(78, 'E78', { CASE_NAME: '370 Winter' }, '370 Winter')];
-// ⚠ Назва кейсу повторюється між потоками (PK — `(STREAM, CASE_NAME)`): «370 Winter» є і в S2.
+// ⚠ A case name repeats between streams (PK — `(STREAM, CASE_NAME)`): "370 Winter" is in S2 too.
 const StreamCaseRows = [
   row(77, 'E77', { STREAM: '11', CASE_NAME: '370 Summer' }, '370 Summer'),
   row(78, 'E78', { STREAM: '11', CASE_NAME: '370 Winter' }, '370 Winter'),
@@ -129,19 +129,19 @@ export interface Server {
   readonly rowQueries: string[];
 }
 
-/** Варіанти стенда. */
+/** Stand variants. */
 export interface ServerOptions {
-  /** Три рівні: `STREAM → STREAM_CASE → GAS_COMPOSITION`. */
+  /** Three levels: `STREAM → STREAM_CASE → GAS_COMPOSITION`. */
   readonly threeLevels?: boolean;
-  /** Збереження (не `dryRun`) відповідає лише після цього проміса — «запит у дорозі». */
+  /** A save (not `dryRun`) answers only after this promise — "request in flight". */
   readonly holdCommit?: Promise<unknown>;
   /**
-   * Кейси верхньої панелі — двома сторінками: перша з `nextCursor`, друга — `E999`. Перша сторінка
-   * навмисно мала: суть перевірки — склейка сторінок і незмінність правки, а не обсяг; 100 рядків
-   * Mantine-полів у jsdom рендеряться ~2 с і на одному ядрі впирались у 5-секундний `asyncUtilTimeout`.
+   * Top panel cases — in two pages: the first with `nextCursor`, the second — `E999`. The first page
+   * is deliberately small: the point of the check is page stitching and the edit staying unchanged, not volume; 100 rows of
+   * Mantine fields in jsdom render in ~2 s and on one core hit the 5-second `asyncUtilTimeout`.
    */
   readonly pagedCases?: boolean;
-  /** Сеанс симуляції «очима користувача» (`/me.isSimulation`). */
+  /** A "through the user's eyes" simulation session (`/me.isSimulation`). */
   readonly simulation?: boolean;
 }
 

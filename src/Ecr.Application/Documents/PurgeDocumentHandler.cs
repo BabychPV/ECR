@@ -321,7 +321,7 @@ public sealed class PurgeDocumentHandler(
         }
 
         throw new ConcurrencyConflictException(
-            ErrorCodes.DocumentSubmitted, $"Документ {facts.Code} читають інші документи: спершу приберіть залежність.", details);
+            ErrorCodes.DocumentSubmitted, $"Document {facts.Code} is read by other documents: remove the dependency first.", details);
     }
 
     private static NotFoundException NotFound(long documentId)

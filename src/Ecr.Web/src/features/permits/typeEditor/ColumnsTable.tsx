@@ -6,13 +6,13 @@ import './typeEditor.css';
 
 export interface ColumnsTableProps {
   readonly columns: readonly PermitTypeColumn[];
-  /** Усі таблиці типу: для підпису «Link → таблиця». */
+  /** All tables of the type: for the "Link → table" label. */
   readonly tables: readonly PermitTypeTable[];
-  /** Код стовпця, відкритого в інспекторі. */
+  /** Code of the column opened in the inspector. */
   readonly selectedCode: string | null;
-  /** Одиниця за ідентифікатором; невідома — `''` (число замість одиниці не показуємо). */
+  /** Unit by identifier; unknown — `''` (we do not show a number instead of a unit). */
   readonly unitCode: (unitId: number) => string;
-  /** Поля шапки лише читаються: клік нічого не відкриває. */
+  /** Header fields are read-only: a click opens nothing. */
   readonly readOnly?: boolean | undefined;
   readonly onSelect: (columnCode: string) => void;
 }
@@ -27,8 +27,8 @@ const Mark = ({ on, label }: { on: boolean; label: string }): JSX.Element =>
   );
 
 /**
- * Таблиця стовпців (мокап: `.pm-t.pm-map`): назва з другою мовою, код, тип, одиниця, «обовʼязковий»,
- * «частина ключа», група. Рядок — кнопка за клавіатурою (Enter/Space) і за мишею; вибраний має
+ * Column table (mockup: `.pm-t.pm-map`): name with the second language, code, type, unit, "required",
+ * "part of key", group. A row is a button by keyboard (Enter/Space) and by mouse; the selected one has
  * `aria-selected`.
  */
 export function ColumnsTable({ columns, tables, selectedCode, unitCode, readOnly = false, onSelect }: ColumnsTableProps): JSX.Element {
@@ -39,9 +39,9 @@ export function ColumnsTable({ columns, tables, selectedCode, unitCode, readOnly
     }
   };
 
-  // PA3-U-02: область прокручується на вузькій ширині - axe `scrollable-region-focusable`. Раніше фокусованою вона
-  // ставала лише без рядків; тепер за ЗАГАЛЬНОЮ умовою: вміст ширший за область (`scrollWidth > clientWidth`, міряємо
-  // на монтуванні, зміні стовпців і зміні розміру), незалежно від кількості стовпців. Вузька область зайвого `tabIndex` не має.
+  // PA3-U-02: the area scrolls at narrow width - axe `scrollable-region-focusable`. Previously it was focusable
+  // only without rows; now under a GENERAL condition: the content is wider than the area (`scrollWidth > clientWidth`, measured
+  // on mount, on column change and on resize), regardless of the number of columns. A narrow area has no extra `tabIndex`.
   const wrap = useRef<HTMLDivElement>(null);
   const [scrolls, setScrolls] = useState(false);
   useLayoutEffect(() => {

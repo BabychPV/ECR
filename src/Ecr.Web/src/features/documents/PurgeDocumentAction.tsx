@@ -2,31 +2,31 @@ import { lazy, Suspense, useState, type JSX } from 'react';
 import { Menu } from '@mantine/core';
 import { t } from '@/shared/i18n';
 
-/** ✎ 29.11 (document-purge): діалог — окремий чанк; у маршруті лишається лише пункт меню (D-132). */
+/** /** ✎ 29.11 (document-purge): the dialog is a separate chunk; only the menu item stays in the route (D-132). */
 const loadPurgeDocumentModal = () => import('./PurgeDocumentModal');
 const PurgeDocumentModal = lazy(loadPurgeDocumentModal);
 
-/** Право, під яким сервер приймає `POST /api/v1/documents/{id}/purge` (глобальне, лише SystemAdministrator). */
+/** /** The permission under which the server accepts `POST /api/v1/documents/{id}/purge` (global, SystemAdministrator only). */
 export const PurgeDocumentPermission = 'Project.DeleteWithData';
 
 interface PurgeDocumentActionArgs {
   readonly documentId: number;
-  /** Ключ документа; `undefined` — документ ще не приїхав: пункту немає. */
+  /** The document key; `undefined` — the document has not arrived yet: no item. */
   readonly businessKey: string | undefined;
-  /** Чи має сесія право `Project.DeleteWithData`. */
+  /** Whether the session has the `Project.DeleteWithData` permission. */
   readonly allowed: boolean;
 }
 
 interface PurgeDocumentAction {
-  /** Пункт меню «More»; `null`, якщо дії немає. */
+  /** The "More" menu item; `null` if there is no action. */
   readonly menuItem: JSX.Element | null;
-  /** Діалог — ОКРЕМО від пункту: меню розмонтовує свій вміст, щойно закривається (як `useDeleteDocumentAction`). */
+  /** The dialog is SEPARATE from the item: the menu unmounts its content as soon as it closes (like `useDeleteDocumentAction`). */
   readonly dialog: JSX.Element | null;
 }
 
 /**
- * Дія «Видалити документ з даними…» на сторінці документа — для адміністратора, документ будь-якого стану (на відміну
- * від «Видалити чернетку»). Попередній перегляд, причина й набраний ключ — у діалозі.
+ * The "Delete document with data…" action on the document page — for an administrator, a document in any state (unlike
+ * "Delete draft"). Preview, reason and the typed key — in the dialog.
  */
 export function usePurgeDocumentAction({ documentId, businessKey, allowed }: PurgeDocumentActionArgs): PurgeDocumentAction {
   const [opened, setOpened] = useState(false);

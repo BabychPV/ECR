@@ -1,13 +1,13 @@
 import { can, useSession } from '@/shared/session/useSession';
 
 /**
- * Право писати дозволи: створення, активація, дострокове завершення, поновлення, видалення чернетки.
- * Сервер (`PermitsController`) вимагає для всіх цих дій одне й те саме право `Registry.EditData`; читання
- * переліку — `Registry.View` (його має кожен, хто бачить розділ).
+ * Right to write permits: creation, activation, early termination, renewal, deleting a draft.
+ * The server (`PermitsController`) requires the same right `Registry.EditData` for all these actions; reading
+ * the list — `Registry.View` (everyone who sees the section has it).
  */
 export const PermitWritePermission = 'Registry.EditData';
 
-/** Чи є право писати дозволи в ІМЕНИ ЦЬОГО сеансу (мінус симуляція: вона лише читає). */
+/** Whether there is a right to write permits in THIS session's NAME (minus simulation: it only reads). */
 export function mayWritePermits(
   me: Parameters<typeof can>[0],
 ): boolean {
@@ -15,8 +15,8 @@ export function mayWritePermits(
 }
 
 /**
- * Чи може поточний користувач писати дозволи. Поки сеанс не завантажено — `false`: кнопки не з'являються
- * «на вірку», а потім не зникають. Недоступну дію ХОВАЄМО, а не вимикаємо.
+ * Whether the current user can write permits. While the session is not loaded — `false`: buttons do not appear
+ * "on trust" and then disappear. An unavailable action is HIDDEN, not disabled.
  */
 export function useMayWritePermits(): boolean {
   const session = useSession();

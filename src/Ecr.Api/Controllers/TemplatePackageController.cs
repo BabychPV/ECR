@@ -23,8 +23,8 @@ public sealed class TemplatePackageController(ExportTemplatePackageHandler expor
     /// <param name="id">Версія шаблону.</param>
     /// <param name="ct">Токен скасування.</param>
     [HttpGet("export")]
-    [EnableRateLimiting(DocumentExportRateLimitPolicy.PolicyName)] // той самий кошик, що й експорт документа (PT-6)
-    // ⚠ Відповідь — ФАЙЛ (як `GET /documents/{id}/export/{exportId}`): схеми тіла в OpenAPI немає навмисно.
+    [EnableRateLimiting(DocumentExportRateLimitPolicy.PolicyName)] // the same bucket as document export (PT-6)
+    // ⚠ The response is a FILE (like `GET /documents/{id}/export/{exportId}`): there is deliberately no body schema in OpenAPI.
     [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(FileResult))]
     [Produces(ExportTemplatePackageHandler.ContentType)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -33,7 +33,7 @@ public sealed class TemplatePackageController(ExportTemplatePackageHandler expor
     {
         var file = await export.HandleAsync(id, ct).ConfigureAwait(false);
 
-        // ⛔ X-1: ім'я — явним заголовком (`filename*=UTF-8''…` + ASCII-запасне), як у експорті документа.
+        // ⛔ X-1: the name is given by an explicit header (`filename*=UTF-8''…` + an ASCII fallback), as in document export.
         Response.Headers.ContentDisposition =
             ExportAttachment.Header(file.FileBaseName, "template", ExportTemplatePackageHandler.FileExtension);
 

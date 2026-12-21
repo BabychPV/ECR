@@ -8,22 +8,22 @@ import { optionsFor, scopeOf, type PickerSources } from '../lib/pickerScope';
 import type { RowValues } from '../lib/rowForm';
 
 /**
- * Модель екрана дозволу (PM-07): сервер описує стовпці типу (`PermitTypeColumn`), а клієнтські модулі PM-06
- * (`PermitDefTable`, `rowForm`, `pickerScope`, `pasteRows`) говорять мовою `PermitColumn`. Тут — переклад в обидва
- * боки; жодних запитів і React.
+ * Permit screen model (PM-07): the server describes the type columns (`PermitTypeColumn`), and the PM-06 client modules
+ * (`PermitDefTable`, `rowForm`, `pickerScope`, `pasteRows`) speak the `PermitColumn` language. Here — translation in both
+ * directions; no requests and no React.
  *
- * ⚠ Рядки таблиць пишуться наявним `entries/batch` довідника `PRM_…`: поле композиції — `PERMIT` (id дозволу),
- * значення ідуть РЯДКАМИ (число — інваріантно, дата — `yyyy-MM-dd`, логічне — `true`/`false`, `Lookup` — id запису).
+ * ⚠ Table rows are written by the existing `entries/batch` of the `PRM_…` reference: the composition field is `PERMIT` (permit id),
+ * values go as STRINGS (number — invariantly, date — `yyyy-MM-dd`, boolean — `true`/`false`, `Lookup` — record id).
  */
 export const PermitParentField = 'PERMIT';
 
-/** Стовпець таблиці: клієнтський опис і серверне джерело (точність, область списку). */
+/** Table column: the client description and the server source (precision, list scope). */
 export interface PermitField {
   readonly column: PermitColumn;
   readonly source: PermitTypeColumn;
 }
 
-/** Рядок із сервера: клієнтський рядок, токен конкуренції, id записів-цілей для `Lookup` і сирі значення. */
+/** Row from the server: client row, concurrency token, target record ids for `Lookup` and raw values. */
 export interface LoadedRow {
   readonly row: PermitRow;
   readonly version: string;
@@ -31,10 +31,10 @@ export interface LoadedRow {
   readonly raw: Readonly<Record<string, string>>;
 }
 
-/** Значення форми рядка: усе рядками, як у полях вводу; `Lookup` — id запису-цілі, `Bool` — `true`/`false`. */
+/** Row form values: all strings, as in input fields; `Lookup` — target record id, `Bool` — `true`/`false`. */
 export type FormValues = Readonly<Record<string, string>>;
 
-// Назви — у `names.ts` (без розбору вставки; бюджет маршруту, D-132); тут — реекспорт для наявних імпортів.
+// Names — in `names.ts` (without paste parsing; route budget, D-132); here — a re-export for existing imports.
 export { localName, unitLabels } from './names';
 
 function columnType(source: PermitTypeColumn): PermitColumnType {
@@ -61,7 +61,7 @@ function refOf(source: PermitTypeColumn): string | undefined {
   return source.listScope === 'SharedRegistry' ? (source.listRegistryCode ?? undefined) : undefined;
 }
 
-/** Стовпці таблиці типу за порядком. */
+/** Table columns of the type in order. */
 export function fieldsOf(table: PermitTypeTable, units: ReadonlyMap<number, string>): PermitField[] {
   return [...table.columns]
     .sort((a, b) => a.order - b.order)
@@ -83,7 +83,7 @@ export function fieldsOf(table: PermitTypeTable, units: ReadonlyMap<number, stri
     });
 }
 
-/** Чи стовпець — посилання на запис (`Lookup`): його значення в пакеті — id цілі. */
+/** Whether the column is a record reference (`Lookup`): its value in the batch is the target id. */
 export function isLookup(column: PermitColumn): boolean {
   return column.type === 'choice' || column.type === 'link';
 }
@@ -107,7 +107,7 @@ function cellOf(column: PermitColumn, raw: string, display: string | null): Perm
   }
 }
 
-/** Рядок сервера → рядок таблиці. */
+/** Server row → table row. */
 export function loadRow(fields: readonly PermitField[], source: RegistryRow): LoadedRow {
   const values: Record<string, PermitCellValue> = {};
   const lookupIds: Record<string, string> = {};
@@ -124,7 +124,7 @@ export function loadRow(fields: readonly PermitField[], source: RegistryRow): Lo
   return { row: { id: String(source.id), ...values }, version: source.version, lookupIds, raw };
 }
 
-/** Початкові значення форми: нового рядка — порожні (`Bool` — `false`), наявного — з сервера. */
+/** Initial form values: for a new row — empty (`Bool` — `false`), for an existing one — from the server. */
 export function initialForm(fields: readonly PermitField[], loaded?: LoadedRow): FormValues {
   const form: Record<string, string> = {};
   for (const { column } of fields) {
@@ -134,10 +134,10 @@ export function initialForm(fields: readonly PermitField[], loaded?: LoadedRow):
   return form;
 }
 
-/** Помилка поля форми: що саме не так (текст — з каталогу, вирішує форма). */
+/** Form field error: what exactly is wrong (the text — from the catalog, decided by the form). */
 export type FieldProblem = 'notNumber' | 'notInteger' | 'notDate';
 
-/** Чи значення стовпця у формі прочитується; порожнє — завжди так (обов'язковість рахує `validateRow`). */
+/** Whether the column value in the form is readable; empty — always so (required-ness is counted by `validateRow`). */
 export function fieldProblem(field: PermitField, text: string): FieldProblem | null {
   const value = text.trim();
   if (value === '') return null;
@@ -151,7 +151,7 @@ export function fieldProblem(field: PermitField, text: string): FieldProblem | n
   return null;
 }
 
-/** Значення форми → значення для `validateRow` (число розібране, `Lookup` — підпис за id). */
+/** Form values → values for `validateRow` (number parsed, `Lookup` — label by id). */
 export function toRowValues(
   fields: readonly PermitField[],
   form: FormValues,
@@ -177,7 +177,7 @@ export function toRowValues(
   return values;
 }
 
-/** Запис значення форми для пакета: число — інваріантно, дата — ISO, решта як є. */
+/** Writing a form value for the batch: number — invariantly, date — ISO, the rest as is. */
 export function wireValue(field: PermitField, text: string): string {
   const value = text.trim();
   if (value === '') return '';
@@ -186,7 +186,7 @@ export function wireValue(field: PermitField, text: string): string {
   return value;
 }
 
-/** Пакет для нового рядка: порожні значення не надсилаються, поле композиції — id дозволу; код присвоює сервер. */
+/** Batch for a new row: empty values are not sent, the composition field — permit id; the code is assigned by the server. */
 export function newRowItem(
   clientRowId: string,
   permitId: number,
@@ -202,8 +202,8 @@ export function newRowItem(
 }
 
 /**
- * Пакет для наявного рядка: лише змінені поля, очищене — `null`; `baseVersion` — токен, з яким рядок відкрили (чужу
- * зміну сервер назве `entryChanged`). Нічого не змінено — `null`.
+ * Batch for an existing row: only changed fields, cleared — `null`; `baseVersion` — the token with which the row was opened (a foreign
+ * change the server will name `entryChanged`). Nothing changed — `null`.
  */
 export function updateRowItem(
   clientRowId: string,
@@ -223,26 +223,26 @@ export function updateRowItem(
   return { clientRowId, op: 'upsert', id: Number(loaded.row.id), code: null, baseVersion: loaded.version, values };
 }
 
-/** Пакет видалення рядка. */
+/** Row delete batch. */
 export function deleteRowItem(clientRowId: string, loaded: LoadedRow): RegistryBatchItem {
   return { clientRowId, op: 'delete', id: Number(loaded.row.id), code: null, baseVersion: loaded.version, values: null };
 }
 
-/** Підсумок головного стовпця для рядка «Σ …» (сервер віддає `total` рядком). */
+/** Total of the main column for the "Σ …" row (the server returns `total` as a string). */
 export function totalSums(totalColumnCode: string | null, total: string | null): Readonly<Record<string, number>> {
   if (totalColumnCode === null || total === null) return {};
   const value = Number(total);
   return Number.isFinite(value) ? { [totalColumnCode]: value } : {};
 }
 
-/** Значення пікерів: підписи для `optionsFor` і id записів за підписом. */
+/** Picker values: labels for `optionsFor` and record ids by label. */
 export interface PickerData {
   readonly sources: PickerSources;
-  /** `код реєстру → (підпис → id)`; ключ `permit:<код таблиці>` — рядки сестринської таблиці цього дозволу. */
+  /** `registry code → (label → id)`; key `permit:<table code>` — rows of the sibling table of this permit. */
   readonly ids: Readonly<Record<string, ReadonlyMap<string, string>>>;
 }
 
-/** Ключ у {@link PickerData.ids} для стовпця-посилання (`null` — не посилання). */
+/** Key in {@link PickerData.ids} for a reference column (`null` — not a reference). */
 export function pickerKey(column: PermitColumn, source: PermitTypeColumn): string | null {
   if (!isLookup(column)) return null;
   if (scopeOf(column) === 'permit') return source.siblingTableCode == null ? null : `permit:${source.siblingTableCode}`;
@@ -250,9 +250,9 @@ export function pickerKey(column: PermitColumn, source: PermitTypeColumn): strin
 }
 
 /**
- * Рівень, яким звужується спільний перелік стовпця-посилання (`null` — без звуження). Типи дозволів рівня не задають,
- * тож правило клієнтське: стовпець на дереві НАЕ (роль `nae.tree`, код — від сервера) пропонує лише вузли джерела (`SRC`), без регіонів, районів, майданчиків
- * (людина 05.11: «має бути тільки nae»). Сервер тримає власну перевірку.
+ * Level by which the shared list of a reference column is narrowed (`null` — no narrowing). Permit types do not set the level,
+ * so the rule is client-side: a column on the NAE tree (role `nae.tree`, code — from the server) offers only source nodes (`SRC`), without regions, districts, sites
+ * (human 05.11: "only nae must be"). The server keeps its own check.
  */
 export function pickerLevel(source: PermitTypeColumn, naeRegistryCode: string | null): string | null {
   return source.listScope === 'SharedRegistry' && naeRegistryCode !== null && source.listRegistryCode === naeRegistryCode
@@ -260,7 +260,7 @@ export function pickerLevel(source: PermitTypeColumn, naeRegistryCode: string | 
     : null;
 }
 
-/** Варіанти вибору стовпця: підпис + id запису; підпис без id у реєстрі відкидається (його не записати). */
+/** Column choice options: label + record id; a label without an id in the registry is dropped (it cannot be written). */
 export function pickerOptions(
   field: PermitField,
   data: PickerData,
@@ -273,7 +273,7 @@ export function pickerOptions(
   });
 }
 
-/** Підпис за id серед варіантів стовпця. */
+/** Label by id among the column options. */
 export function labelOfId(field: PermitField | undefined, data: PickerData, id: string): string | null {
   if (field === undefined) return null;
   return pickerOptions(field, data).find((option) => option.value === id)?.label ?? null;

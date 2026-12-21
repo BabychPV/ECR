@@ -10,8 +10,8 @@ import {
 } from '../scriptLanguage';
 
 /**
- * Мінімальний симулятор Monarch: достатньо для станів, `next` і `cases` цієї
- * мови. `monaco.editor.tokenize` у jsdom не працює, тому перевіряємо правила.
+ * Minimal Monarch simulator: enough for the states, `next` and `cases` of this
+ * language. `monaco.editor.tokenize` does not work in jsdom, so we check the rules.
  */
 function tokenize(text: string): [string, string][] {
   const monarch = buildScriptMonarch();
@@ -68,7 +68,7 @@ describe('токенізатор ecr-script', () => {
     }
     expect(ScriptKeywords).toContain('table');
     expect(ScriptKeywords).toContain('foreach');
-    // `param` — ключове слово сервера (`ScriptLexer.Keywords`): без нього підсвітка й друк ключів розходяться з ним.
+    // `param` is a server keyword (`ScriptLexer.Keywords`): without it, highlighting and key printing diverge from it.
     expect(ScriptKeywords).toContain('param');
   });
 
@@ -94,7 +94,7 @@ describe('токенізатор ecr-script', () => {
     expect(tokenize('"a\\"b"').map(([t]) => t).join('')).toBe('"a\\"b"');
     expect(tokens('"a\\"b"')).toContain('string.escape');
     expect(tokens("'x\\'y'")).toContain('string.escape');
-    // Усередині рядка ключове слово — не keyword.
+    // Inside a string a keyword is not a keyword.
     expect(tokens('"rows from"')).not.toContain('keyword');
   });
 

@@ -7,18 +7,18 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { JobsPage } from '@/pages/admin/JobsPage';
 
 /**
- * BE-08: «лише мої задачі» на екрані черги.
+ * BE-08: «only my jobs» on the queue screen.
  *
- * ⛔ `mine=true` — межа доступу, а не косметика: власні задачі сервер віддає
- * БЕЗ права `System.ViewHealth` (`Q-156`), чужі — ні, і без цього параметра
- * перелік власних перерахунків був недосяжний узагалі. Тому прапорець має
- * доходити до АДРЕСИ: галочка, яка лише фільтрує вже отриманий масив, не
- * зробила б нічого — сервер такому користувачеві відповів би `403` ще до
- * фільтрації.
+ * ⛔ `mine=true` is an access boundary, not cosmetics: the server returns own jobs
+ * WITHOUT the `System.ViewHealth` right (`Q-156`), others' — no, and without this parameter
+ * the list of own recalculations was unreachable altogether. So the flag must
+ * reach the ADDRESS: a checkbox that only filters an already received array would
+ * do nothing — the server would answer such a user `403` before
+ * filtering.
  *
- * ⚠ Ідентифікатора власника в адресі немає і бути не може: сервер бере його з
- * сеансу. Тест на це живе на сервері (`JobListMineTests`) — там, де є
- * прив'язка моделі, яку тільки й можна спробувати обійти.
+ * ⚠ There is no owner id in the address and there cannot be: the server takes it from
+ * the session. The test for that lives on the server (`JobListMineTests`) — where there is
+ * a model binding that is the only thing one can try to bypass.
  */
 
 const allJobs = [
@@ -40,10 +40,10 @@ const allJobs = [
   },
 ];
 
-/** Те саме, що віддав би сервер на `mine=true`: чужої задачі в наборі немає. */
+/** The same as the server would return for `mine=true`: there is no other user's job in the set. */
 const mineJobs = [allJobs[0]];
 
-/** Усі адреси переліку, куди сторінка сходила. */
+/** All list addresses the page went to. */
 const requested: string[] = [];
 
 function mockFetch(): void {
@@ -85,16 +85,16 @@ function show(): void {
 }
 
 /**
- * Чи є в переліку рядок у цьому стані.
+ * Whether the list has a row in this state.
  *
- * ✎ 2026-09-19. Тут стояло `screen.getByText('Succeeded')` — пошук за КОДОМ
- * СЕРВЕРА як за видимим текстом. Відколи стан малює `StatusBadge`, підпис
- * береться з каталогу (`status.job.*`): код сервера не є текстом інтерфейсу й
- * не перекладається. Локатор переведено на `data-status-state` — атрибут, який
- * набір кладе в розмітку саме для тестів і e2e.
+ * ✎ 2026-09-19. Here stood `screen.getByText('Succeeded')` — a search by SERVER
+ * CODE as by visible text. Since the state is drawn by `StatusBadge`, the label
+ * comes from the catalog (`status.job.*`): the server code is not interface text and
+ * is not translated. The locator was moved to `data-status-state` — an attribute that
+ * the suite puts into the markup specifically for tests and e2e.
  *
- * ⚠ Твердження тесту НЕ змінилося: чужа задача має зникнути, своя — лишитись.
- * Атрибут прив'язаний до стану точніше, ніж збіг слова в тексті.
+ * ⚠ The test assertion did NOT change: the other user's job must disappear, own must remain.
+ * The attribute is bound to the state more precisely than a word match in text.
  */
 function hasState(state: string): boolean {
   return document.querySelector(`[data-status-state="${state}"]`) !== null;
@@ -111,23 +111,23 @@ describe('JobsPage: лише мої задачі', () => {
     const user = userEvent.setup();
     show();
 
-    // Спершу — уся черга: екран відкривається лише з `System.ViewHealth`, і
-    // для його власника звуження до своїх було б несподіванкою.
+    // First — the whole queue: the screen opens only with `System.ViewHealth`, and
+    // for its owner narrowing to own would be a surprise.
     await waitFor(() => expect(hasState('Succeeded')).toBe(true));
     await waitFor(() => expect(requested.length).toBeGreaterThan(0));
     expect(requested.every((u) => !u.includes('mine='))).toBe(true);
 
     await user.click(screen.getByRole('checkbox', { name: '⟦jobs.mineOnly⟧' }));
 
-    // ⛔ Мутаційний доказ: приберіть `mine` з адреси в `recentJobsUrl`
-    // (`features/jobs/api.ts`) або з ключа запиту в `useRecentJobs` — і сюди
-    // ніколи не приїде адреса з `mine=true`: у першому випадку її не буде
-    // взагалі, у другому React Query віддасть кешовану відповідь на ІНШЕ
-    // питання, не сходивши на сервер.
+    // ⛔ Mutation proof: remove `mine` from the address in `recentJobsUrl`
+    // (`features/jobs/api.ts`) or from the query key in `useRecentJobs` — and an address
+    // with `mine=true` will never arrive here: in the first case it will not exist
+    // at all, in the second React Query will return a cached answer to a DIFFERENT
+    // question without going to the server.
     await waitFor(() => expect(requested.some((u) => u.includes('mine=true'))).toBe(true));
 
-    // Чужа задача зникла, своя лишилася — тобто показано те, що віддав сервер
-    // на звужений запит, а не відфільтрований на клієнті старий масив.
+    // The other user's job disappeared, own remained — i.e. what the server returned
+    // for the narrowed query is shown, not an old array filtered on the client.
     await waitFor(() => expect(hasState('Succeeded')).toBe(false));
     expect(hasState('Running')).toBe(true);
   });
@@ -137,16 +137,16 @@ describe('JobsPage: лише мої задачі', () => {
     show();
 
     /*
-     * ⚠ Поле `startedAt` додано сервером у цьому ж PR. Колонка, яку ніхто не
-     * показує, зробила б його «даними, що доїхали й нікому не потрібні»:
-     * питання «коли це почалося» стоїть першим, щойно задача висить.
+     * ⚠ The `startedAt` field was added by the server in this same PR. A column nobody
+     * shows would make it «data that arrived and nobody needs»:
+     * the question «when did this start» comes first as soon as a job hangs.
      *
-     * ✎ 2026-09-19, ЗМІНА ПОВЕДІНКИ, а не підгін локатора. Тут стояло
-     * `findByText('2026-09-19T09:58:00Z')` — і воно падало б, бо користувач
-     * СИРОГО рядка більше не бачить: момент малює `Timestamp` (`UI-07`).
-     * Локатор переведено на `<time dateTime>` саме тому, що точне значення
-     * нікуди не діло́ся — воно в розмітці. Твердження тесту не змінилося:
-     * момент старту першої задачі є на екрані.
+     * ✎ 2026-09-19, A BEHAVIOUR CHANGE, not a locator tweak. Here stood
+     * `findByText('2026-09-19T09:58:00Z')` — and it would fail, because the user
+     * no longer sees the RAW string: the moment is drawn by `Timestamp` (`UI-07`).
+     * The locator was moved to `<time dateTime>` precisely because the exact value
+     * did not go anywhere — it is in the markup. The test assertion did not change:
+     * the start moment of the first job is on screen.
      */
     await waitFor(() =>
       expect(

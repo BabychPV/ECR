@@ -24,12 +24,12 @@ import {
 import { replaceHeaderGroups } from './headerGroupsApi';
 
 /**
- * Діалог «Групи колонок»: дерево до 3 рівнів, назви мовами каталогу, порядок серед сусідів.
- * Зберігається ВСЕ дерево одним PUT — презентаційна операція, доступна й на опублікованій версії.
+ * The "Column groups" dialog: a tree of up to 3 levels, names in catalog languages, order among siblings.
+ * The WHOLE tree is saved by one PUT — a presentation operation, available on a published version too.
  *
- * ⚠ Монтується лише відкритим (чернетка береться зі структури при монтуванні), тож повторне
- * відкриття не показує незбережене введення попередньої спроби.
- * ⛔ Помилка сервера (зокрема `ECR-TMPL-4229`, неоднакові сусіди) — у самому діалозі, текстом із каталогу.
+ * ⚠ Mounted only when open (the draft is taken from the structure on mounting), so a repeated
+ * opening does not show the unsaved input of the previous attempt.
+ * ⛔ A server error (in particular `ECR-TMPL-4229`, unequal siblings) — in the dialog itself, as catalog text.
  */
 export function ColumnGroupsDialog({
   templateVersionId,
@@ -46,7 +46,7 @@ export function ColumnGroupsDialog({
   const [drafts, setDrafts] = useState<GroupDraft[]>(() => draftsOf(groups));
 
   const save = useMutation({
-    // Відмову (зокрема ECR-TMPL-4229) показує сам діалог — без другого тосту глобальної сітки.
+    // The refusal (in particular ECR-TMPL-4229) is shown by the dialog itself — without a second toast of the global net.
     meta: { handled: true },
     mutationFn: () => replaceHeaderGroups(templateVersionId, tableId, toRequest(drafts)),
     onSuccess: async (result) => {
@@ -151,7 +151,7 @@ export function ColumnGroupsDialog({
             disabled={!valid}
             loading={saveLoading}
             onClick={() => {
-              // ⛔ B149 (KIT §6.9): спінер вмикається лише через 100 мс — другий клік слав другий PUT.
+              // ⛔ B149 (KIT §6.9): the spinner turns on only after 100 ms — a second click sent a second PUT.
               if (save.isPending) return;
               save.mutate();
             }}

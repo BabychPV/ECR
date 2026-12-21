@@ -3,19 +3,19 @@ import { apiFetch } from '@/api/client';
 import type { components } from '@/api/schema';
 
 /*
- * ⛔ Адреса записана повністю поруч із `apiFetch` — сторож
- * `Кожна_дія_сервера_має_споживача_в_інтерфейсі` шукає саме літерал `/api/v1/…`.
+ * ⛔ The address is written in full next to `apiFetch` — the guard
+ * `Кожна_дія_сервера_має_споживача_в_інтерфейсі` looks for exactly the `/api/v1/…` literal.
  */
 
-/** Один збіг пошуку даних палітри (BE-19). Маршрут будує клієнт за `kind`. */
+/** One palette data search match (BE-19). The client builds the route from `kind`. */
 export type SearchHit = components['schemas']['SearchHitDto'];
 
-/** Той самий мінімум, що на сервері: коротший запит не йде в мережу взагалі. */
+/** The same minimum as on the server: a shorter query does not go to the network at all. */
 export const searchMinLength = 2;
 
 /**
- * Документи, шаблони й довідники за підрядком коду чи назви — лише видимі
- * користувачу (права й гранти перевіряє сервер).
+ * Documents, templates and registries by a substring of code or name — only those visible
+ * to the user (rights and grants are checked by the server).
  */
 export function searchData(query: string, limit?: number): Promise<SearchHit[]> {
   const term = query.trim();
@@ -31,7 +31,7 @@ export function searchData(query: string, limit?: number): Promise<SearchHit[]> 
   return apiFetch<SearchHit[]>(`/api/v1/search?${params.toString()}`);
 }
 
-/** Хук для палітри: вимкнений, доки запит коротший за мінімум. */
+/** Hook for the palette: disabled while the query is shorter than the minimum. */
 export function useDataSearch(query: string): UseQueryResult<SearchHit[]> {
   const term = query.trim();
 
@@ -40,7 +40,7 @@ export function useDataSearch(query: string): UseQueryResult<SearchHit[]> {
     queryFn: () => searchData(term),
     enabled: term.length >= searchMinLength,
     staleTime: 30_000,
-    // Повернення у вікно під час очікування після 429 перезапитало б заморожений ключ.
+    // Returning to the window while waiting after a 429 would re-request the frozen key.
     refetchOnWindowFocus: false,
   });
 }

@@ -9,15 +9,15 @@ import type { PermissionCatalogItem, RolePermissionsPreview, RoleView } from '@/
 import { withTestDefaults } from '@/test/render';
 
 /**
- * (v) рішення людини 08.11: права власної ролі правляться — «Edit permissions» → прапорці → перегляд впливу →
- * окреме підтвердження небезпечних → `PUT …/permissions` з `If-Match`. Вбудована — замок і причина текстом.
+ * (v) human decision 08.11: the permissions of a custom role are editable — "Edit permissions" → checkboxes → impact preview →
+ * separate confirmation of dangerous ones → `PUT …/permissions` with `If-Match`. A built-in one — a lock and the reason as text.
  *
- * ⛔ Мутаційні докази:
- *  - кнопка «Edit permissions» і для вбудованої → червоний 1-й;
- *  - «Save» не чекає прапорця небезпечних → червоний 2-й (кнопка ввімкнена до підтвердження);
- *  - `If-Match` не з перегляду / без `confirmDangerous` → червоний 2-й (тіло й заголовок PUT);
- *  - без звірки `current` перегляду з основою правки → червоний 3-й;
- *  - `409 permissionsStale` лише тостом → червоний 4-й.
+ * ⛔ Mutation proofs:
+ *  - the "Edit permissions" button for a built-in role too → the 1st is red;
+ *  - "Save" does not wait for the dangerous-permissions checkbox → the 2nd is red (the button is enabled before confirmation);
+ *  - `If-Match` not from the preview / without `confirmDangerous` → the 2nd is red (the PUT body and header);
+ *  - without comparing the preview's `current` with the edit baseline → the 3rd is red;
+ *  - `409 permissionsStale` only as a toast → the 4th is red.
  */
 
 const Catalog: PermissionCatalogItem[] = [
@@ -164,9 +164,9 @@ describe('RoleBrowser: правка прав власної ролі ((v) 08.11)
     const sent = calls.find((c) => c.url.endsWith('/roles/11/permissions/preview'));
     expect(sent?.body).toEqual({ permissionCodes: ['Document.Reopen'] });
 
-    // Носії й групи — до збереження.
+    // Carriers and groups — before saving.
     const user = within(impact).getByText('Land owner').closest('tr') as HTMLElement;
-    // Назва права (тут — без каталогу, тож код), код — у підказці.
+    // The permission name (here — without the catalogue, so the code), the code is in the hint.
     const gained = user.querySelector('[data-change="added"]') as HTMLElement;
     expect(gained.getAttribute('title')).toBe('Document.Reopen');
     expect(gained.textContent).toContain('Document.Reopen');
@@ -197,8 +197,8 @@ describe('RoleBrowser: правка прав власної ролі ((v) 08.11)
     fireEvent.click(within(screen.getByTestId('role-dangerous-confirm')).getByRole('checkbox'));
     expect((within(impact).getByRole('button', { name: /security\.savePermissions/ }) as HTMLButtonElement).disabled).toBe(true);
 
-    // ✎ debt-1109 v-P3 (F13 p216): перелік — що змінив хтось інший (база → сервер), а не «застаріла чернетка проти
-    // новішого набору». ⛔ Червоне без фіксу: заголовок «impactChangesTitle (added=…, removed=…)» над чужою різницею.
+    // ✎ debt-1109 v-P3 (F13 p216): the list shows what someone else changed (baseline → server), not a "stale draft against
+    // a newer set". ⛔ Red without the fix: the heading "impactChangesTitle (added=…, removed=…)" above someone else's difference.
     const meanwhile = within(impact).getByTestId('role-changed-meanwhile');
     expect(meanwhile.textContent).toContain('security.roleChangedMeanwhileTitle (added=1, removed=0)');
     expect(meanwhile.querySelector('[data-change="added"]')?.getAttribute('data-permission')).toBe('Document.Reopen');
@@ -228,7 +228,7 @@ describe('RoleBrowser: правка прав власної ролі ((v) 08.11)
     fireEvent.click(within(impact).getByRole('button', { name: /security\.savePermissions/ }));
 
     const conflict = await within(impact).findByTestId('role-permissions-conflict');
-    // P3 09.11: роль названо назвою, а не кодом.
+    // P3 09.11: the role is named by its name, not by its code.
     expect(conflict.textContent).toContain('code=Land restricted');
     expect(conflict.textContent).not.toContain('code=LandRestricted');
     expect(within(conflict).getByRole('button', { name: /security\.reloadRole/ })).not.toBeNull();

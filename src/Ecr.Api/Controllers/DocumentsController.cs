@@ -10,10 +10,10 @@ using Microsoft.AspNetCore.RateLimiting;
 
 namespace Ecr.Api.Controllers;
 
-/// <summary>Документи: перелік, створення, читання, валідація, робочий процес.</summary>
+/// <summary>Documents: list, create, read, validation, workflow.</summary>
 /// <remarks>
-/// Комірки і рядки — в окремому <see cref="CellsController"/>: у них інший
-/// профіль навантаження і власний бюджет часу.
+/// Cells and rows live in a separate <see cref="CellsController"/>: they have a different
+/// load profile and their own time budget.
 /// </remarks>
 [ApiController]
 [Route("api/v1/documents")]
@@ -52,14 +52,14 @@ public sealed class DocumentsController(
     DocumentSheetCopyHandler sheetCopies) : ControllerBase
 {
     /// <summary>
-    /// Стеля тіла запиту перегляду імпорту — рівно стандартна межа Kestrel
-    /// (<c>30 000 000</c>), оголошена на ендпоінті явно (`S10`).
+    /// Ceiling for the import-preview request body - exactly the standard Kestrel limit
+    /// (<c>30 000 000</c>), declared explicitly on the endpoint (`S10`).
     /// </summary>
     /// <remarks>
-    /// ⚠ Явно — щоб межа не залежала від налаштувань сервера: підняте колись
-    /// глобально <c>MaxRequestBodySize</c> мовчки підняло б і розмір книги, яку
-    /// приймає імпорт. Розпакований розмір стримує <c>XlsxSafetyGate</c>
-    /// (Adapters.Excel) — ця стеля лише для стиснутого файлу.
+    /// ⚠ Explicit - so the limit does not depend on server settings: a <c>MaxRequestBodySize</c> raised
+    /// globally at some point would silently raise the size of the workbook accepted
+    /// by the import. The unpacked size is restrained by <c>XlsxSafetyGate</c>
+    /// (Adapters.Excel) - this ceiling is only for the compressed file.
     /// </remarks>
     public const long MaxImportBodyBytes = 30_000_000;
     /// <summary>Перелік документів. Право <c>Document.View</c>.</summary>
@@ -96,26 +96,26 @@ public sealed class DocumentsController(
     {
         var page = new CursorRequest(limit == 0 ? 50 : limit, cursor);
 
-        // ⛔ Перевірки `page.IsValid` тут БІЛЬШЕ НЕМАЄ, і це не послаблення.
-        // Той самий `page` перевіряє `ListDocumentsHandler` — і перевіряє
-        // ПРАВИЛЬНО: `BusinessRuleException(ErrorCodes.RequestInvalid, …)`,
-        // тобто `problem+json` із кодом `ECR-REQ-0422`, який клієнт уміє
-        // розрізнити, і з реченням із каталогу
+        // ⛔ The `page.IsValid` check is NO LONGER here, and this is not a weakening.
+        // The same `page` is checked by `ListDocumentsHandler` - and checks it
+        // CORRECTLY: `BusinessRuleException(ErrorCodes.RequestInvalid, …)`,
+        // i.e. `problem+json` with code `ECR-REQ-0422`, which the client can
+        // distinguish, and with a sentence from the catalog
         // (`err.ECR-REQ-0422.pageSizeOutOfRange`).
         //
-        // ⚠ Тут же стояв `BadRequest(new { error = "limit поза межами 1..N" })`
-        // — звичайний JSON повз `ExceptionHandlingMiddleware`, українське
-        // речення БЕЗ коду помилки, і він ПЕРЕХОПЛЮВАВ правильну відмову,
-        // до якої справа просто не доходила (`UI-WALKTHROUGH.md`, F1/F4).
-        // Дві перевірки того самого — це не подвійна надійність, а гарантія,
-        // що працює гірша з двох.
+        // ⚠ Here there also stood `BadRequest(new { error = "limit out of range 1..N" })`
+        // - plain JSON bypassing `ExceptionHandlingMiddleware`, a Ukrainian
+        // sentence WITHOUT an error code, and it INTERCEPTED the correct refusal,
+        // which simply never got reached (`UI-WALKTHROUGH.md`, F1/F4).
+        // Two checks of the same thing are not double reliability, but a guarantee
+        // that the worse of the two is the one that works.
 
-        // ⛔ Зведений стан рахується запитом по wf.ApprovalState і лише коли
-        // вказано період: без періоду «стан документа» не визначений — аркуші
-        // за різні періоди бувають у різних станах одночасно (D-93).
-        // ✎ 2026-11-07 Period clarity: `year` — смуга `periodStates` за періоди року і стан за рік без періоду
-        // (п'ятистанове правило над клітинками «аркуш × розпочатий період», `02-contracts.md`).
-        // ✎ B109: `templateCode` — версія шаблону, чинна в періоді / році, має шаблон з цим кодом («Відкрити HSE400»).
+        // ⛔ The aggregate state is computed by query over wf.ApprovalState and only when a
+        // period is given: without a period the "document state" is not defined - sheets
+        // for different periods can be in different states at the same time (D-93).
+        // ✎ 2026-11-07 Period clarity: `year` - the `periodStates` strip over the periods of the year and the state for the year without a period
+        // (the five-state rule over "sheet x started period" cells, `02-contracts.md`).
+        // ✎ B109: `templateCode` - the template version current in the period / year has a template with this code ("Open HSE400").
         return Ok(await listDocuments
             .HandleAsync(
                 projectId, periodKey, state, mine, hasLateEdits, q, resultsStale, staleBy, ownerUserId, sort, templateVersions,
@@ -184,7 +184,7 @@ public sealed class DocumentsController(
     /// <summary>Створює документ. Право <c>Document.Create</c>.</summary>
     [HttpPost]
     [ProducesResponseType<Contracts.DocumentIdResponse>(StatusCodes.Status201Created)]
-    [ProducesResponseType(StatusCodes.Status409Conflict)] // ✎ B151: documentExistsForTemplate (+ інші 409 створення)
+    [ProducesResponseType(StatusCodes.Status409Conflict)] // ✎ B151: documentExistsForTemplate (+ other create 409s)
     public async Task<IActionResult> Create([FromBody] CreateDocumentRequest request, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(request);
@@ -204,18 +204,18 @@ public sealed class DocumentsController(
     {
         var document = await getDocument.HandleAsync(id, periodKey, includeStepApprovers: true, ct).ConfigureAwait(false);
 
-        // ⛔ Кидок, а не `NotFound(new { errorCode })` — і це знайдено проходом
-        // інтерфейсу як користувач (`docs/build/UI-WALKTHROUGH.md`, F4).
-        // Анонімний об'єкт — це звичайний JSON, а не `application/problem+json`:
-        // `ExceptionHandlingMiddleware` такої відповіді не бачить жодним боком,
-        // тож у тілі немає ні `title`, ні `detail`. Клієнт підставляв свій
-        // запасний варіант (`api/client.ts`, `problemOf`: `HTTP ${status}`), а
-        // `EcrApiError` (`detail ?? title`) робив із нього ще й текст — звідси
-        // «HTTP 404» ДВІЧІ на екрані при живому `errorCode`.
+        // ⛔ A throw, not `NotFound(new { errorCode })` - and this was found by walking the
+        // interface as a user (`docs/build/UI-WALKTHROUGH.md`, F4).
+        // An anonymous object is plain JSON, not `application/problem+json`:
+        // `ExceptionHandlingMiddleware` does not see such a response at all,
+        // so the body has neither `title` nor `detail`. The client substituted its own
+        // fallback (`api/client.ts`, `problemOf`: `HTTP ${status}`), and
+        // `EcrApiError` (`detail ?? title`) made text of it too - hence
+        // "HTTP 404" TWICE on screen with a live `errorCode`.
         //
-        // ⚠ Речення в каталозі було весь час: `err.ECR-DOC-0404.document` =
-        // «Document {documentId} was not found.» Механізм справний — до цього
-        // шляху його просто не довели.
+        // ⚠ The sentence had been in the catalog all along: `err.ECR-DOC-0404.document` =
+        // "Document {documentId} was not found." The mechanism works - it just was not wired to
+        // this path.
         return document is null
             ? throw new Ecr.Application.Errors.NotFoundException(
                 "ECR-DOC-0404",
@@ -240,7 +240,7 @@ public sealed class DocumentsController(
     [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<IActionResult> Delete(long id, [FromQuery] bool confirmLostData, CancellationToken ct)
     {
-        // ✎ P-1129-ACCESS (R1): у режимі власника правки інших людей — 409 deleteHasAssigneeData без підтвердження.
+        // ✎ P-1129-ACCESS (R1): in owner-edit mode, other people's edits - 409 deleteHasAssigneeData without confirmation.
         await delete.HandleAsync(id, confirmLostData, ct).ConfigureAwait(false);
         return NoContent();
     }
@@ -299,12 +299,12 @@ public sealed class DocumentsController(
     /// запису не заважають.
     /// </remarks>
     [HttpPost("{id:long}/validate")]
-    [EnableRateLimiting(DocumentValidateRateLimitPolicy.PolicyName)] // P1-08: 100/хв на користувача
+    [EnableRateLimiting(DocumentValidateRateLimitPolicy.PolicyName)] // P1-08: 100/min per user
     [ProducesResponseType(StatusCodes.Status429TooManyRequests)]
 
-    // ⛔ Тип відповіді оголошений явно, а тіло — іменований запис, а не
-    // анонімний об'єкт: в анонімного немає імені в схемі OpenAPI, тому
-    // згенерувати клієнтський тип ні з чого і клієнт описує його рукописно
+    // ⛔ The response type is declared explicitly, and the body is a named record, not an
+    // anonymous object: an anonymous one has no name in the OpenAPI schema, so there is nothing
+    // to generate a client type from and the client describes it by hand
     // (`A7-16`, `A7-32`).
     [ProducesResponseType<ValidationResultResponse>(StatusCodes.Status200OK)]
     public async Task<IActionResult> Validate(
@@ -315,23 +315,23 @@ public sealed class DocumentsController(
     {
         ArgumentNullException.ThrowIfNull(request);
 
-        // ⛔ Період БЕРЕТЬСЯ З ТІЛА і перевіряється. До `A7-28` він читався з
-        // рядка запиту, а клієнт надсилав його в тілі: параметр не зв'язувався,
-        // ставав нулем, і валідація йшла по неіснуючому періоду — відповідаючи
-        // «помилок немає». Зелений результат, який нічого не означає, гірший за
-        // помилку: на нього спираються, подаючи звітність.
+        // ⛔ The period is TAKEN FROM THE BODY and checked. Before `A7-28` it was read from the
+        // query string, while the client sent it in the body: the parameter was not bound,
+        // became zero, and validation went over a non-existent period - answering
+        // "no errors". A green result that means nothing is worse than an
+        // error: people rely on it when submitting reports.
         var periodKey = request.PeriodKey;
         var messages = await validate.HandleAsync(id, PeriodKey.Parse(periodKey), ct).ConfigureAwait(false);
 
-        // Повертаються ВСІ рівні. Рішення «чи можна подавати» ухвалює клієнт
-        // за наявністю Error, а не сервер за кодом відповіді: 200 тут означає
-        // «перевірку виконано», а не «зауважень немає».
+        // ALL levels are returned. The decision "can it be submitted" is made by the client
+        // by the presence of Error, not by the server by response code: 200 here means
+        // "validation ran", not "no remarks".
         return Ok(new ValidationResultResponse(
             id,
             periodKey,
             [.. messages.Select(m => ValidationFindingDto.From(m))],
             Validated: true,
-            // ✎ UAT 08.11 (d4): момент цього прогону; збережений підсумок має той самий з точністю до мілісекунд.
+            // ✎ UAT 08.11 (d4): the moment of this run; the saved summary has the same one to millisecond precision.
             ValidatedAt: DateTime.SpecifyKind(clock.UtcNow, DateTimeKind.Utc)));
     }
 
@@ -370,8 +370,8 @@ public sealed class DocumentsController(
     public async Task<IActionResult> LastValidation(
         long id, [FromQuery] int periodKey, CancellationToken ct, [FromQuery] bool year = false)
     {
-        // ✎ LAND-YEAR L6: `year=true` — останні результати всіх місяців року (документ річної розкладки), кожне
-        // зауваження з `periodKey` прогону; інша розкладка — один період, зауваження з цим періодом.
+        // ✎ LAND-YEAR L6: `year=true` - the latest results of all months of the year (a yearly-layout document), each
+        // remark with the `periodKey` of the run; another layout - one period, remarks with this period.
         if (year)
         {
             var yearResult = await validationResult
@@ -395,8 +395,8 @@ public sealed class DocumentsController(
             .ReadAsync(id, PeriodKey.Parse(periodKey), ct)
             .ConfigureAwait(false);
 
-        // ⚠ `X-32`: «ще не перевіряли» — `200` з `validated: false`, а не `404`
-        // (коментар над дією).
+        // ⚠ `X-32`: "not yet validated" - `200` with `validated: false`, not `404`
+        // (comment above the action).
         if (stored is null)
         {
             return Ok(new ValidationResultResponse(id, periodKey, [], Validated: false));
@@ -407,11 +407,11 @@ public sealed class DocumentsController(
         return Ok(new ValidationResultResponse(
                 id,
                 periodKey,
-                // ⚠ Тут значення приходить зі ЗБЕРЕЖЕНОГО підсумку, а не з
-                // щойно порахованого: `wf.ValidationResult.MessagesJson` —
-                // це серіалізований `List<ValidationMessage>` цілком
-                // (`ValidateDocumentHandler.cs:106`), тож таблиця в ньому
-                // вже є і міграція для цього поля не потрібна.
+                // ⚠ Here the value comes from the SAVED summary, not from the
+                // just computed one: `wf.ValidationResult.MessagesJson` is
+                // a whole serialized `List<ValidationMessage>`
+                // (`ValidateDocumentHandler.cs:106`), so the table is already
+                // in it and no migration is needed for this field.
                 [.. messages.Select(m => ValidationFindingDto.From(m))],
                 Validated: true,
                 ValidatedAt: DateTime.SpecifyKind(stored.RunAt, DateTimeKind.Utc)));
@@ -431,8 +431,8 @@ public sealed class DocumentsController(
     public async Task<IActionResult> Recalculate(
         long id, [FromBody] RecalculateDocumentRequest request, CancellationToken ct)
     {
-        // Контролер лише делегує: рішення про чергу, payload і умови — у
-        // прикладному шарі, інакше те саме правило почало б жити у двох місцях.
+        // The controller only delegates: decisions about the queue, payload and conditions are in
+        // the application layer, otherwise the same rule would start living in two places.
         ArgumentNullException.ThrowIfNull(request);
 
         var periodKey = request.PeriodKey;
@@ -440,12 +440,12 @@ public sealed class DocumentsController(
             .RequestAsync(id, PeriodKey.Parse(periodKey), request.SheetDefId, request.Full, ct)
             .ConfigureAwait(false);
 
-        // ⚠ Конвенція 202 (ApiConventionTests): 202 несе jobId; 200 — лише «рахувати нічого», задачі немає.
+        // ⚠ The 202 convention (ApiConventionTests): 202 carries jobId; 200 - only "nothing to calculate", there is no job.
         var jobId = outcome.JobId;
         var body = new Contracts.RecalculationAcceptedResponse(
             jobId, id, periodKey, outcome.Skipped, outcome.SkippedTruncated, outcome.NothingToRecalculate);
 
-        // ✎ UAT-recalc-ux: «рахувати нічого» (подано все) — 200 без задачі, з переліком пропущених.
+        // ✎ UAT-recalc-ux: "nothing to calculate" (everything submitted) - 200 without a job, with a list of skipped ones.
         return outcome.NothingToRecalculate ? Ok(body) : Accepted(body);
     }
 
@@ -838,7 +838,7 @@ public sealed class DocumentsController(
     /// <param name="request">Рік, розкладка, виходи «як відфільтровано».</param>
     /// <param name="ct">Токен скасування.</param>
     [HttpPost("{id:long}/calculation-results/year/export")]
-    [EnableRateLimiting(DocumentExportRateLimitPolicy.PolicyName)] // PT-6: 6/хв на користувача, кошик спільний з експортом документа
+    [EnableRateLimiting(DocumentExportRateLimitPolicy.PolicyName)] // PT-6: 6/min per user, the bucket is shared with document export
     [ProducesResponseType<Contracts.JobAcceptedResponse>(StatusCodes.Status202Accepted)]
     [ProducesResponseType(StatusCodes.Status429TooManyRequests)]
     public async Task<IActionResult> ExportCalculationResultsYear(
@@ -904,16 +904,16 @@ public sealed class DocumentsController(
 
     /// <summary>Експорт у <c>.xlsx</c>. Право <c>Document.Export</c>.</summary>
     [HttpPost("{id:long}/export")]
-    [EnableRateLimiting(DocumentExportRateLimitPolicy.PolicyName)] // PT-6: 6/хв на користувача
+    [EnableRateLimiting(DocumentExportRateLimitPolicy.PolicyName)] // PT-6: 6/min per user
     [ProducesResponseType<Contracts.JobAcceptedResponse>(StatusCodes.Status202Accepted)]
     [ProducesResponseType(StatusCodes.Status429TooManyRequests)]
     public async Task<IActionResult> Export(long id, [FromBody] ExportRequest request, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(request);
 
-        // ⚠ 202 з jobId, а не файл у відповіді. Бюджет експорту — 10 с p95, і
-        // це середнє: книга на 500×60×12 будується довше за будь-який
-        // розумний таймаут проксі.
+        // ⚠ 202 with jobId, not a file in the response. The export budget is 10 s p95, and
+        // that is an average: a 500x60x12 workbook takes longer to build than any
+        // reasonable proxy timeout.
         var jobId = await export
             .HandleAsync(
                 id,
@@ -936,9 +936,9 @@ public sealed class DocumentsController(
     /// момент побудови.
     /// </remarks>
     [HttpGet("{id:long}/export/{exportId}")]
-    // ⚠ Тут відповідь — ФАЙЛ, а не JSON, тому схеми в неї немає і бути не
-    // може. Форма `Type = typeof(FileResult)` каже це прямо; узагальнена
-    // `ProducesResponseType<T>` описувала б неіснуючий об'єкт.
+    // ⚠ Here the response is a FILE, not JSON, so it has no schema and cannot
+    // have one. The form `Type = typeof(FileResult)` says this directly; the generic
+    // `ProducesResponseType<T>` would describe a non-existent object.
     [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(FileResult))]
     [Produces(
         "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
@@ -950,9 +950,9 @@ public sealed class DocumentsController(
         var book = await downloadExport.HandleAsync(exportId, ct).ConfigureAwait(false);
         var (contentType, extension) = Ecr.Application.Documents.DocumentExportFormat.OfContent(book.Content);
 
-        // ⛔ X-1 (аудит 2026-11): людське ім'я з книги; id — із книги, а не з маршруту (маршрут може назвати інший
-        // документ). Заголовок — ЯВНО: `filename*=UTF-8''…` (RFC 5987, повне ім'я) + ASCII `filename` (запасне для
-        // старих клієнтів); `File` без імені заголовка не пише.
+        // ⛔ X-1 (audit 2026-11): human-readable name from the workbook; id - from the workbook, not from the route (the route may name another
+        // document). The header is EXPLICIT: `filename*=UTF-8''…` (RFC 5987, full name) + ASCII `filename` (fallback for
+        // old clients); `File` does not write a name header.
         _ = id;
         var fallbackName = string.Create(System.Globalization.CultureInfo.InvariantCulture, $"document-{book.DocumentId}");
         Response.Headers.ContentDisposition =
@@ -972,17 +972,17 @@ public sealed class DocumentsController(
         ArgumentNullException.ThrowIfNull(file);
         ArgumentNullException.ThrowIfNull(previewGate);
 
-        // ⛔ P1-04 = S1-02: розбір книги — повна модель ClosedXML у пам'яті процесу; одночасних
-        // розборів не більше за межу, понад чергу — 429 (`ImportPreviewGate`).
+        // ⛔ P1-04 = S1-02: parsing the workbook is a full ClosedXML model in process memory; concurrent
+        // parses are limited, beyond the queue - 429 (`ImportPreviewGate`).
         //
-        // ⛔ AN-123 (R1-04 = R2-02): місце береться ТУТ, після прив'язки `IFormFile`, — тіло вже
-        // прийняте. Доти `[EnableRateLimiting]` брав його в проміжному ПЗ до прив'язки, і
-        // повільне вивантаження (до 30 МБ) займало місце розбору, нічого не розбираючи.
+        // ⛔ AN-123 (R1-04 = R2-02): the slot is taken HERE, after binding `IFormFile`, - the body is already
+        // accepted. Until then `[EnableRateLimiting]` took it in middleware before binding, and a
+        // slow upload (up to 30 MB) occupied a parse slot without parsing anything.
         using var parsePermit = await previewGate.EnterAsync(ct).ConfigureAwait(false);
 
-        // ⛔ Перегляд НЕ застосовує нічого. Це не проміжний крок майстра, а
-        // сам механізм захисту: імпорт без перегляду непомітно перезаписує
-        // чужу роботу (ФВ-4.3).
+        // ⛔ The preview applies NOTHING. This is not an intermediate wizard step, but
+        // the protection mechanism itself: an import without a preview silently overwrites
+        // someone else's work (FR-4.3).
         await using var stream = file.OpenReadStream();
 
         return Ok(await previewImport.HandleAsync(id, stream, ct).ConfigureAwait(false));
@@ -1006,9 +1006,9 @@ public sealed class DocumentsController(
     {
         ArgumentNullException.ThrowIfNull(request);
 
-        // Конфлікт версій рядків підіймається зі звичайного шляху запису як
-        // ECR-CELL-0409 і перетворюється на 409 середовищем обробки помилок:
-        // окрема перевірка тут була б другою, яка вміє розійтися з першою.
+        // A row-version conflict is raised from the ordinary write path as
+        // ECR-CELL-0409 and turned into 409 by the error handling environment:
+        // a separate check here would be a second one that can diverge from the first.
         var result = await applyImport
             .HandleAsync(id, request.PreviewToken, request.OverwriteRows, ct)
             .ConfigureAwait(false);
@@ -1256,8 +1256,8 @@ public sealed record ImportApplyRequest(
 /// (`X-32`, `A7-28`).
 /// </param>
 /// <remarks>
-/// ⚠ <c>200</c> означає «перевірку виконано», а не «зауважень немає»: рішення,
-/// чи можна подавати, ухвалює клієнт за наявністю рівня <c>Error</c>.
+/// ⚠ <c>200</c> means "validation ran", not "no remarks": the decision
+/// whether it can be submitted is made by the client by the presence of an <c>Error</c> level.
 /// </remarks>
 /// <param name="ValidatedAt">
 /// ✎ UAT 08.11 (d4): коли виконано перевірку (UTC); <c>null</c> — перевірку ще не запускали. Порожній перелік
@@ -1320,10 +1320,10 @@ public sealed record ValidationFindingDto(
     string? MessageKey = null)
 {
     /// <summary>
-    /// Знахідка відповіді з повідомлення перевірки — ОДНЕ відображення для «Перевірити», збереженого результату й року.
+    /// A response finding from a validation message - ONE mapping for "Validate", the stored result and the year.
     /// </summary>
-    /// <param name="message">Повідомлення перевірки (уже локалізоване читачеві).</param>
-    /// <param name="periodKey">Період прогону — лише річне читання.</param>
+    /// <param name="message">Validation message (already localized for the reader).</param>
+    /// <param name="periodKey">Run period - yearly read only.</param>
     public static ValidationFindingDto From(Ecr.Application.Validation.ValidationMessage message, int? periodKey = null)
     {
         ArgumentNullException.ThrowIfNull(message);
@@ -1338,8 +1338,8 @@ public sealed record ValidationFindingDto(
     private const string RelationPrefix = "REL-";
 
     /// <summary>
-    /// Код для показу: <c>REL-CHK_TOT_v5</c> → <c>CHK_TOT</c>. Лише кінцевий суфікс <c>_v</c> + цифри;
-    /// коди не-зв'язків (<c>cfg.ValidationRule</c>, <c>ECR-…</c>) — як є.
+    /// Code for showing: <c>REL-CHK_TOT_v5</c> → <c>CHK_TOT</c>. Only the trailing <c>_v</c> + digits suffix;
+    /// codes of non-relations (<c>cfg.ValidationRule</c>, <c>ECR-…</c>) - as is.
     /// </summary>
     /// <param name="ruleCode">Код правила.</param>
     public static string DisplayCodeOf(string ruleCode)

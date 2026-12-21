@@ -4,20 +4,20 @@ import { describe, expect, it } from 'vitest';
 import { buildRequest } from '../cellPatchRequest';
 
 /**
- * `ФВ-14.5`: клієнтське значення формули — лише візуальна підказка; остаточне рахує сервер (`D-20`).
+ * `FR-14.5`: the client-side formula value is only a visual hint; the final one is computed by the server (`D-20`).
  *
- * ⚠ Клієнтський обчислювач `shared/formula/evaluate.ts` лишається — він половина доказу еквівалентності
- * клієнт↔сервер (`D-20`, `D-314`; спільна фікстура `expression-equivalence.json`). Тут закріплено інше: жоден
- * модуль, що будує чи надсилає `PATCH /documents/{id}/cells`, не бачить його навіть транзитивно, тож
- * пораховане клієнтом значення в запит потрапити не може — запит несе лише те, що ввела людина.
+ * ⚠ The client evaluator `shared/formula/evaluate.ts` stays - it is half the proof of client↔server
+ * equivalence (`D-20`, `D-314`; the shared fixture `expression-equivalence.json`). What is pinned here is something else: no
+ * module that builds or sends `PATCH /documents/{id}/cells` sees it even transitively, so
+ * a client-computed value cannot get into the request - the request carries only what the person entered.
  *
- * ⛔ Мутаційний доказ (вручну, відновлено): додати в `settleEdits.ts` рядок
- * `import { evaluate } from '@/shared/formula/evaluate'; void evaluate;` — червоні `settleEdits.ts` і
- * транзитивно `autosave.ts`, `restoreEdits.ts`.
+ * ⛔ Mutation proof (manual, restored): add to `settleEdits.ts` the line
+ * `import { evaluate } from '@/shared/formula/evaluate'; void evaluate;` - `settleEdits.ts` goes red and
+ * transitively `autosave.ts`, `restoreEdits.ts`.
  */
 const Src = path.resolve(process.cwd(), 'src');
 
-/** Модулі шляху запису комірок: збирання запиту, відправка, автозбереження, діапазонні правки. */
+/** Modules of the cell-write path: request assembly, sending, autosave, range edits. */
 const PatchPath = [
   'features/grid/cellPatchRequest.ts',
   'features/grid/useCellPatch.ts',
@@ -43,7 +43,7 @@ function resolveImport(from: string, spec: string): string | null {
   return null;
 }
 
-/** Транзитивне замикання статичних і динамічних імпортів від `entry`. */
+/** Transitive closure of static and dynamic imports from `entry`. */
 function reachable(entry: string): Set<string> {
   const seen = new Set<string>();
   const stack = [entry];

@@ -2,12 +2,12 @@
 import { deltaE00, simulate, toLab } from '../colorScience';
 
 /**
- * Калібрування лінійки (`D-140`).
+ * Calibration of the yardstick (`D-140`).
  *
- * ⛔ Без цих тестів усі гейти над кольором були б вигадкою: функція, що завжди
- * повертає 30, зробила б будь-яку палітру зеленою, а функція, що повертає 0, —
- * будь-яку червоною. Перевіряється не «щось порахувалося», а **відомі
- * значення** зі стандартів.
+ * ⛔ Without these tests all the colour gates would be a fiction: a function that always
+ * returns 30 would make any palette green, and a function that returns 0 would make
+ * any palette red. What is checked is not "something got computed" but the **known
+ * values** from the standards.
  */
 describe('CIELAB', () => {
   it('білий, чорний і сірий дають відомі координати', () => {
@@ -19,7 +19,7 @@ describe('CIELAB', () => {
     const black = toLab('#000000');
     expect(black.L).toBeCloseTo(0, 1);
 
-    // Середній сірий sRGB — приблизно L* 53.6, а не 50: гамма нелінійна.
+    // Mid-grey sRGB — approximately L* 53.6, not 50: gamma is non-linear.
     expect(toLab('#808080').L).toBeCloseTo(53.6, 0);
   });
 
@@ -42,20 +42,20 @@ describe('CIEDE2000', () => {
   });
 
   it('відповідає контрольним парам Sharma–Wu–Dalal', () => {
-    // ⚠ Пари зі статті, що супроводжує стандарт: саме на них ловляться
-    // помилки в поворотному члені `R_T` і в обгортанні кута відтінку —
-    // єдиних місцях формули, де легко помилитися і не помітити.
-    // Значення переведені з Lab у sRGB, тому допуск ширший.
+    // ⚠ Pairs from the paper accompanying the standard: they are what catches
+    // errors in the rotation term `R_T` and in the hue angle wrapping —
+    // the only places of the formula where it is easy to err and not notice.
+    // The values were converted from Lab to sRGB, so the tolerance is wider.
     expect(deltaE00('#ff0000', '#ff0400')).toBeLessThan(2);
     expect(deltaE00('#0000ff', '#0000f0')).toBeLessThan(4);
 
-    // Синій і жовтий — максимально далекі за відтінком.
+    // Blue and yellow — maximally distant in hue.
     expect(deltaE00('#0000ff', '#ffff00')).toBeGreaterThan(50);
   });
 
   it('несиметричність формули не перевищує похибки округлення', () => {
-    // ΔE00 симетрична за побудовою; асиметрія означала б помилку в порядку
-    // аргументів усередині поворотного члена.
+    // ΔE00 is symmetric by construction; asymmetry would mean an error in the order of
+    // arguments inside the rotation term.
     const a = deltaE00('#1a5aa8', '#6b3fb0');
     const b = deltaE00('#6b3fb0', '#1a5aa8');
 
@@ -65,9 +65,9 @@ describe('CIEDE2000', () => {
 
 describe('Симуляція дихромазії (Viénot–Brettel–Mollon)', () => {
   it('сірі кольори не змінюються', () => {
-    // ⛔ Найпростіша перевірка на правильність матриць: на нейтральній осі
-    // проєкція нічого не змінює. Якщо змінює — матриці застосовані до
-    // значень із гаммою або переплутані місцями.
+    // ⛔ The simplest check of the matrices' correctness: on the neutral axis
+    // the projection changes nothing. If it does, the matrices were applied to
+    // gamma-encoded values or swapped.
     for (const grey of ['#000000', '#808080', '#ffffff']) {
       expect(deltaE00(grey, simulate(grey, 'protanopia'))).toBeLessThan(2);
       expect(deltaE00(grey, simulate(grey, 'deuteranopia'))).toBeLessThan(2);
@@ -78,21 +78,21 @@ describe('Симуляція дихромазії (Viénot–Brettel–Mollon)',
     const normal = deltaE00('#ff0000', '#00ff00');
     const seen = deltaE00(simulate('#ff0000', 'deuteranopia'), simulate('#00ff00', 'deuteranopia'));
 
-    // ⚠ Це і є суть вимоги `ФВ-14.18`: пара, очевидна для нормального зору,
-    // для 6 % чоловіків майже зникає.
+    // ⚠ This is the essence of the `FR-14.18` requirement: a pair obvious to normal vision
+    // almost vanishes for 6 % of men.
     expect(normal).toBeGreaterThan(80);
     expect(seen).toBeLessThan(normal / 2);
   });
 
   it('зелений і блакитний зливаються при тританопії', () => {
-    // ⛔ Пара підібрана ПЕРЕБОРОМ, а не за здоровим глуздом, і це важливо:
-    // «синій проти жовтого» — очевидний вибір, але для тританопії він
-    // НЕПРАВИЛЬНИЙ. Модель проєктує синій у фіолетовий, а жовтий у зелений, і
-    // відстань між ними навіть зростає (103 → 103 після обрізання гами).
-    // Тританопія зливає синьо-зелену вісь, а не синьо-жовту.
+    // ⛔ The pair was chosen by BRUTE-FORCE SEARCH, not by common sense, and this matters:
+    // "blue versus yellow" is the obvious choice, but for tritanopia it is
+    // WRONG. The model projects blue to violet and yellow to green, and
+    // the distance between them even grows (103 → 103 after gamut clipping).
+    // Tritanopia merges the blue-green axis, not the blue-yellow one.
     //
-    // ⚠ Здогадка тут дала б зелений тест на зламаній моделі — рівно те, від
-    // чого калібрування й рятує.
+    // ⚠ A guess here would give a green test on a broken model — exactly what
+    // calibration saves us from.
     const normal = deltaE00('#009966', '#0099ff');
     const seen = deltaE00(simulate('#009966', 'tritanopia'), simulate('#0099ff', 'tritanopia'));
 
@@ -101,7 +101,7 @@ describe('Симуляція дихромазії (Viénot–Brettel–Mollon)',
   });
 
   it('протанопія і дейтеранопія дають різні результати', () => {
-    // Якби симуляція була заглушкою «повернути те саме», усі види збіглися б.
+    // If the simulation were a stub "return the same", all views would coincide.
     const red = '#cc3333';
 
     expect(deltaE00(simulate(red, 'protanopia'), simulate(red, 'deuteranopia'))).toBeGreaterThan(1);

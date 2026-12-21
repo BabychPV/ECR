@@ -2,21 +2,21 @@ import { queryKeys } from '@/api/queryKeys';
 import type { PagedProjects } from '@/api/types';
 
 /**
- * УСІ видимі проєкти — для вибору проєкту (`X-07`).
+ * ALL visible projects — for project selection (`X-07`).
  *
- * ⛔ Екрани просили `?limit=200` і показували те, що прийшло: 201-й проєкт
- * просто не існував для вибору, і ніщо на екрані не казало, що перелік
- * обрізано. Відповідь курсорна, тож тут — прохід сторінками до кінця
- * (`fetchAllPages`: 500 на сторінку, запобіжник 20 сторінок — PSS-19c зробив
- * цей прохід спільним для всіх переліків).
+ * ⛔ Screens asked for `?limit=200` and showed what came: the 201st project
+ * simply did not exist for selection, and nothing on screen said the list
+ * was truncated. The response is cursor-based, so here — page-by-page traversal to the end
+ * (`fetchAllPages`: 500 per page, safety stop at 20 pages — PSS-19c made
+ * this traversal shared by all lists).
  *
- * ⚠ Форма відповіді та сама (`PagedProjects`), і ключ кешу той самий
- * (`['projects']`): сусідні екрани, що читають його, отримують той самий об'єкт.
- * `nextCursor` не `null` лише тоді, коли спрацював запобіжник — тобто перелік
- * справді неповний, і викликач може це сказати.
+ * ⚠ The response shape is the same (`PagedProjects`), and the cache key is the same
+ * (`['projects']`): neighbouring screens that read it get the same object.
+ * `nextCursor` is not `null` only when the safety stop fired — i.e. the list
+ * is truly incomplete, and the caller can say so.
  *
- * ⚠ `fetchAllPages` — ледачим `import()` (рецензія L10, M3): цей модуль у вхідному чанку застосунку
- * (`breadcrumbResolvers`), і статичний імпорт поклав би прохід сторінками на рахунок КОЖНОГО маршруту (`D-132`).
+ * ⚠ `fetchAllPages` — via a lazy `import()` (review L10, M3): this module is in the app's entry chunk
+ * (`breadcrumbResolvers`), and a static import would put the page traversal on the account of EVERY route (`D-132`).
  */
 export async function fetchAllProjects(context: { signal?: AbortSignal } = {}): Promise<PagedProjects> {
   const { fetchAllPages } = await import('@/api/fetchAllPages');
@@ -25,11 +25,11 @@ export async function fetchAllProjects(context: { signal?: AbortSignal } = {}): 
 }
 
 /**
- * Єдиний опис запиту «усі проєкти» (AN-91 / L8-10): ключ + `queryFn` разом, щоб жоден екран не клав під
- * `['projects']` власну форму (обрізаний `?limit=200` тощо). Вживати як `useQuery({ ...projectsQuery, enabled })`.
+ * The single description of the "all projects" query (AN-91 / L8-10): key + `queryFn` together, so that no screen puts under
+ * `['projects']` its own shape (truncated `?limit=200` etc.). Use as `useQuery({ ...projectsQuery, enabled })`.
  *
- * ⚠ `DocumentPage` переліку проєктів більше не читає (PSS-19a: стан проєкту — з картки документа); сторож
- * `projectsQueryKey.guard.test.ts` вимагає, щоб кожен, хто бере ключ `['projects']`, брав і `fetchAllProjects`.
+ * ⚠ `DocumentPage` no longer reads the project list (PSS-19a: project state — from the document card); the guard
+ * `projectsQueryKey.guard.test.ts` requires that everyone who takes the `['projects']` key also takes `fetchAllProjects`.
  */
 export const projectsQuery = {
   queryKey: queryKeys.projects.all(),

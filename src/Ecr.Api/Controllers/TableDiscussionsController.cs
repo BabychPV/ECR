@@ -47,9 +47,9 @@ public sealed class TableDiscussionsController(
             .ConfigureAwait(false);
 
         Response.Headers[HeaderNames.ETag] = etag;
-        // ⛔ WEB-5 (аудит 2026-12): no-store, а не «private, no-cache» — no-cache дозволяв браузеру класти тексти чату в
-        // дисковий кеш профілю (лишались після виходу на спільному ПК). Опитуванню 304 це не заважає: ETag клієнт
-        // тримає сам і шле If-None-Match явно (features/tableChat/api.ts).
+        // ⛔ WEB-5 (audit 2026-12): no-store, not "private, no-cache" — no-cache let the browser put chat texts into the
+        // profile's disk cache (they stayed after sign-out on a shared PC). This does not hinder 304 polling: the client
+        // keeps the ETag itself and sends If-None-Match explicitly (features/tableChat/api.ts).
         Response.Headers[HeaderNames.CacheControl] = SecurityHeadersMiddleware.NoStore;
 
         return summary is null ? StatusCode(StatusCodes.Status304NotModified) : Ok(summary);
@@ -87,7 +87,7 @@ public sealed class TableDiscussionsController(
             .ConfigureAwait(false);
 
         Response.Headers[HeaderNames.ETag] = etag;
-        Response.Headers[HeaderNames.CacheControl] = SecurityHeadersMiddleware.NoStore; // WEB-5: див. Summary
+        Response.Headers[HeaderNames.CacheControl] = SecurityHeadersMiddleware.NoStore; // WEB-5: see Summary
 
         return page is null ? StatusCode(StatusCodes.Status304NotModified) : Ok(page);
     }
@@ -95,7 +95,7 @@ public sealed class TableDiscussionsController(
     /// <summary>Кандидати у згадки: лише користувачі, які самі бачать цю таблицю (і період <c>periodKey</c>, якщо задано) (≥ 2 символи, до 20).</summary>
     /// <remarks>Імена користувачів без доступу не повертаються ніколи. <c>404</c> — таблиця невидима.</remarks>
     [HttpGet("tables/{tableCode}/mention-candidates")]
-    [EnableRateLimiting(SearchRateLimitPolicy.PolicyName)] // S-6: межа на користувача, 429 — той самий кошик, що пошук і кандидати передач (T8)
+    [EnableRateLimiting(SearchRateLimitPolicy.PolicyName)] // S-6: per-user limit, 429 — the same bucket as search and transfer candidates (T8)
     [ProducesResponseType<IReadOnlyList<TableDiscussionMentionCandidateDto>>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -113,7 +113,7 @@ public sealed class TableDiscussionsController(
     /// лише прийняті.
     /// </remarks>
     [HttpPost("tables/{tableCode}/messages")]
-    [EnableRateLimiting(TableDiscussionPostRateLimitPolicy.PolicyName)] // S-6: 20/хв на користувача — обіцяна в описі 429
+    [EnableRateLimiting(TableDiscussionPostRateLimitPolicy.PolicyName)] // S-6: 20/min per user — as promised in the 429 description
     [ProducesResponseType<TableDiscussionMessageDto>(StatusCodes.Status201Created)]
     [ProducesResponseType<TableDiscussionMessageDto>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status409Conflict)]
@@ -126,7 +126,7 @@ public sealed class TableDiscussionsController(
     {
         var (message, created) = await commands.PostAsync(documentId, tableCode, request, sheetCopyId, sheetCode, ct).ConfigureAwait(false);
 
-        // 201 — нове повідомлення; 200 — повтор із тим самим clientMessageId (повернуто існуюче, друге не створено).
+        // 201 — a new message; 200 — a retry with the same clientMessageId (the existing one is returned, a second is not created).
         return created ? StatusCode(StatusCodes.Status201Created, message) : Ok(message);
     }
 

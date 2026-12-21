@@ -1,12 +1,12 @@
 /**
- * C-1: захист від формул Excel у буфері обміну. Окремий модуль без залежностей: його бере і сітка
- * (`tsvClipboard`), і матриця наборів даних, не тягнучи код сітки в спільний чанк (бюджет PSS-20).
+ * C-1: protection against Excel formulas in the clipboard. A separate module without dependencies: it is used by both the grid
+ * (`tsvClipboard`) and the dataset matrix, without pulling grid code into the shared chunk (budget PSS-20).
  */
 const FORMULA_TRIGGERS = '=+-@\t\r';
-/** Звичайне число: Excel читає його числом, а не формулою, тож `'` не потрібен. */
+/** An ordinary number: Excel reads it as a number, not a formula, so `'` is not needed. */
 const PLAIN_NUMBER = /^-?\d+(?:[.,]\d+)?$/;
 
-/** З початку поля, пропустивши апострофи, пробіли й лапки, стоїть тригер формули (дзеркало `CsvFormat.StartsFormula`). */
+/** From the start of the field, skipping apostrophes, spaces and quotes, there is a formula trigger (mirror of `CsvFormat.StartsFormula`). */
 function startsFormula(text: string): boolean {
   let i = 0;
   while (i < text.length && (text[i] === "'" || text[i] === ' ' || text[i] === '"')) i++;
@@ -14,14 +14,14 @@ function startsFormula(text: string): boolean {
 }
 
 /**
- * C-1: Excel виконує як формулу комірку, що починається з `= + - @ TAB CR`. Префікс `'` робить її текстом;
- * звичайні числа (`-5`, `-0,25`) лишаються як є. Зворотне — {@link unescapeFormula}.
+ * C-1: Excel executes as a formula a cell starting with `= + - @ TAB CR`. The prefix `'` makes it text;
+ * ordinary numbers (`-5`, `-0,25`) stay as they are. The reverse is {@link unescapeFormula}.
  */
 export function neutralizeFormula(field: string): string {
   return startsFormula(field) && !PLAIN_NUMBER.test(field) ? `'${field}` : field;
 }
 
-/** Знімає рівно один `'`, поставлений {@link neutralizeFormula}: власний буфер вставляється назад без змін. */
+/** Removes exactly one `'` put by {@link neutralizeFormula}: your own clipboard is pasted back unchanged. */
 export function unescapeFormula(field: string): string {
   return field.startsWith("'") && startsFormula(field.slice(1)) ? field.slice(1) : field;
 }

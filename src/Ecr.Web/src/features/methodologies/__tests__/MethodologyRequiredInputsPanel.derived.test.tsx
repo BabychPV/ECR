@@ -6,11 +6,11 @@ import { loadCatalog } from '@/shared/i18n';
 import { testTheme } from '@/test/render';
 
 /**
- * ✎ D-578 (рішення людини 26.11): редактор методології показує ВИВЕДЕНІ обов'язкові входи — поля, які читає скрипт
- * версії, — лише для читання, з винятком методолога (Optional/Warn/Block), а без автоматичного переліку — попередження.
+ * ✎ D-578 (human decision 26.11): the methodology editor shows DERIVED required inputs — the fields the version's script
+ * reads — read-only, with a methodologist exception (Optional/Warn/Block), and a warning when there is no automatic list.
  *
- * ⛔ Мутаційний доказ: прибрати `<DerivedInputsTable …/>` з `MethodologyRequiredInputsPanel` — обидва тести червоні;
- * у `DerivedInputsTable` прибрати гілку `status !== 'available'` — червоний другий.
+ * ⛔ Mutation proof: remove `<DerivedInputsTable …/>` from `MethodologyRequiredInputsPanel` — both tests are red;
+ * in `DerivedInputsTable` remove the `status !== 'available'` branch — the second is red.
  */
 const Strings: Record<string, string> = {
   'methodologies.requiredInputs': 'Required input columns',
@@ -88,7 +88,7 @@ describe('MethodologyRequiredInputsPanel: виведені входи (D-578)', 
     expect(screen.queryByTestId('methodology-derived-unavailable')).toBeNull();
   });
 
-  // ✎ fx-live-leftovers-2 (AC-2). Мутація: у `DerivedFieldLabel` повернути лише `code` — червоний.
+  // ✎ fx-live-leftovers-2 (AC-2). Mutation: in `DerivedFieldLabel` return only `code` — red.
   it('поле — назвою колонки, код дрібно поруч; без назви — лише код', async () => {
     mockApi({
       methodologyVersionId: 10,
@@ -110,8 +110,8 @@ describe('MethodologyRequiredInputsPanel: виведені входи (D-578)', 
     expect(document.querySelector('[data-derived-field="Land_Measure_Gas"]')?.textContent).toBe('Land_Measure_Gas');
   });
 
-  // ✎ ms-script-inputs-names: вимога, якої скрипт НЕ читає (немає в derived-inputs), несе назву в самому переліку вимог.
-  // Мутація: у рядку вимоги прибрати `requiredInput.nameL10n` — назви немає, тест червоний.
+  // ✎ ms-script-inputs-names: a requirement the script does NOT read (absent from derived-inputs) carries its name in the requirements list itself.
+  // Mutation: remove `requiredInput.nameL10n` in the requirement row — no name, the test is red.
   it('вимога без читання скриптом — назва колонки з переліку вимог, код дрібно поруч', async () => {
     mockApi(
       { methodologyVersionId: 10, status: 'available', fields: [] },
@@ -136,8 +136,8 @@ describe('MethodologyRequiredInputsPanel: виведені входи (D-578)', 
     expect(screen.getByText('The automatic list is not available for this version.')).toBeDefined();
   });
 
-  // ✎ fx-live-b87-meds AC-5 (тестер b87): стовпець «Where the data comes from» був вужчий за свій текст і переносився на 5 рядків.
-  // Розкладки в jsdom немає, тож перевіряється мінімальна ширина заголовка стовпця (авторозкладка таблиці бере її як нижню межу).
+  // ✎ fx-live-b87-meds AC-5 (tester b87): the column «Where the data comes from» was narrower than its text and wrapped onto 5 lines.
+  // There is no layout in jsdom, so the column header's minimum width is checked (the table's auto-layout takes it as the lower bound).
   it.each([
     { name: 'поля без збирача', fields: ['Fuel'], collected: false },
     { name: 'поля зі збирачем PI і довгим підписом', fields: ['Land_Measure_Fuel', 'Land_Measure_Gas', 'Water'], collected: true },

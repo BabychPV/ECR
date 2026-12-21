@@ -5,7 +5,7 @@ import { Timestamp } from '@/shared/ui/Timestamp';
 import { t } from '@/shared/i18n';
 import type { RawCollectionStatus } from './api';
 
-/** Останній прогін, останній успіх і частка покриття. Спільне для «Дані з PI» і «Звідки це значення». */
+/** Last run, last success and coverage share. Shared by «PI data» and «Where this value comes from». */
 export function lastCollectionItems(last: RawCollectionStatus, percent?: number): KeyValueItem[] {
   const lastRunAt = last.lastRunFinishedAt ?? last.lastRunStartedAt;
   const items: KeyValueItem[] = [

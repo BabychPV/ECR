@@ -20,11 +20,11 @@ import { Timestamp } from '@/shared/ui/Timestamp';
 import { t } from '@/shared/i18n';
 
 /**
- * Конвеєр однієї сутності джерела: п'ять кроків (`pipelineSteps.ts`) із
- * реальними точками після кожного й редагуванням наявними компонентами.
+ * The pipeline of one source entity: five steps (`pipelineSteps.ts`) with
+ * real points after each and editing by existing components.
  *
- * ⚠ Ключі запитів ті самі, що й на `/admin/mapping` і в шухляді з'єднання:
- * кеш спільний, і дія на одному екрані не лишає іншого застарілим.
+ * ⚠ The query keys are the same as on `/admin/mapping` and in the connection drawer:
+ * the cache is shared, and an action on one screen does not leave the other stale.
  */
 export function EntityPipeline({
   entity,
@@ -34,29 +34,29 @@ export function EntityPipeline({
   readonly entity: SourceEntityStatus;
   readonly allowed: boolean;
 
-  /** Адреса екрана з'єднань; приходить від сторінки — `features` не імпортує `app/routes`. */
+  /** The connections screen URL; comes from the page — `features` does not import `app/routes`. */
   readonly sourcesHref: string;
 }): JSX.Element {
   const queryClient = useQueryClient();
   const [createOpened, setCreateOpened] = useState(false);
 
-  // ⚠ Той самий ключ і ті самі опції, що й `useCollectionSchedules` —
-  // вкладка розкладу нижче читає той самий запис кешу, а не робить другий
-  // запит.
+  // ⚠ The same key and the same options as `useCollectionSchedules` —
+  // the schedule tab below reads the same cache entry rather than making a second
+  // request.
   const schedules = useQuery({
     queryKey: collectionSchedulesKey(entity.dataSourceCode),
     queryFn: () => listCollectionSchedules({ dataSource: entity.dataSourceCode }),
     refetchOnWindowFocus: false,
   });
 
-  // ⚠ Вікно — один раз на монтування: інакше ключ зсувався б щорендеру.
+  // ⚠ The window — once per mount: otherwise the key would shift on every render.
   const window = useMemo(() => windowFrom(new Date()), []);
 
   const preview = useQuery({
     queryKey: ['mapping-preview', entity.id, window.fromUtc],
     queryFn: () => fetchMappingPreview(entity.id, window),
-    // Неактивну сутність сервер не переглядає (404 `sourceEntity`): кроки 3–5
-    // тоді `idle` без запиту, а не картка помилки.
+    // The server does not preview an inactive entity (404 `sourceEntity`): steps 3–5
+    // are then `idle` without a request, not an error card.
     enabled: entity.isActive,
   });
 
@@ -106,7 +106,7 @@ export function EntityPipeline({
                     hint={t('pipeline.stepHint.collect')}
                     zeroHint={t('pipeline.zero.collect')}
                   >
-                    {/* ⛔ Урізана серія дає правдоподібне число — мовчати не можна. */}
+                    {/* ⛔ A truncated series gives a plausible number — we must not stay silent. */}
                     {data.isTruncated && (
                       <Alert color="statusWarning" title={t('mapping.truncated')}>
                         {t('mapping.truncatedHint')}
@@ -158,7 +158,7 @@ export function EntityPipeline({
   );
 }
 
-/** Кроки 3–5 неактивної сутності: даних до них не доходить, причина — на кроці 1. */
+/** Steps 3–5 of an inactive entity: no data reaches them, the reason is at step 1. */
 function IdleSteps({ head }: { readonly head: readonly PipelineStep[] }): JSX.Element {
   return (
     <>

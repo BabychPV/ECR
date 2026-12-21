@@ -46,6 +46,8 @@
          вилізла б аж на екрані входу. Порядок частин — SeedScript.Order;
          LogicalName без перекодування імен тек, щоб ім'я файла фічі = ім'я ресурсу. -->
     <EmbeddedResource Include="Persistence\Sql\seed\**\*.sql" LogicalName="EcrSeed/%(RecursiveDir)%(Filename)%(Extension)" />
+    <!-- integ-data-integrity-invariants: the same SQL file is run by the nightly check and by tools\check-data-integrity.ps1. -->
+    <EmbeddedResource Include="Persistence\Sql\integrity\*.sql" LogicalName="EcrIntegrity/%(Filename)%(Extension)" />
   </ItemGroup>
 
 </Project>

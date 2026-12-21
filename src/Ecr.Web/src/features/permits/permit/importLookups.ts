@@ -3,17 +3,17 @@ import { pickerResolver, type DerivedHit, type LookupHit, type LookupResolver } 
 import { isLookup, type PermitField, type PickerData } from './model';
 
 /*
- * Значення стовпців-посилань вставки → записи (людина 06.11: NAE, Region, Area з різних реєстрів). Спільні реєстри й списки типу
- * розв'язує СЕРВЕР за кодом або назвою будь-якою мовою (`POST …/import/lookups`); таблицю того самого дозволу
- * (`SamePermitTable`) - пікер, як і раніше: її рядки належать дозволу, а не реєстру.
+ * Values of reference columns of a paste → records (human 06.11: NAE, Region, Area from different registries). Shared registries and type lists
+ * are resolved by the SERVER by code or name in any language (`POST …/import/lookups`); a table of the same permit
+ * (`SamePermitTable`) - a picker, as before: its rows belong to the permit, not to a registry.
  */
 
-/** Стовпець розв'язує сервер: посилання на спільний реєстр або список типу. */
+/** A column resolved by the server: a reference to a shared registry or a type list. */
 export function resolvedOnServer(field: PermitField): boolean {
   return isLookup(field.column) && field.source.listScope !== 'SamePermitTable';
 }
 
-/** Різні непорожні значення кожного серверного стовпця-посилання (у порядку стовпців таблиці). */
+/** Distinct non-empty values of each server reference column (in table column order). */
 export function lookupRequest(
   lines: readonly (readonly string[])[],
   fields: readonly PermitField[],
@@ -32,8 +32,8 @@ const ServerReason: Readonly<Record<string, 'unknownValue' | 'ambiguous' | 'notS
 };
 
 /**
- * Резолвер плану: серверні стовпці - з відповіді `result` (`undefined` - ще не прийшла: значення «у перевірці»), решта - пікери.
- * `derive` - Region/Area джерела НАЕ з тієї ж відповіді; `derivable`/`naeColumns` - зі збереженого зіставлення.
+ * Plan resolver: server columns - from the `result` response (`undefined` - not arrived yet: the value is «being checked»), the rest - pickers.
+ * `derive` - Region/Area of the NAE source from the same response; `derivable`/`naeColumns` - from the saved mapping.
  */
 export function serverResolver(
   fields: readonly PermitField[],
@@ -74,8 +74,8 @@ export function serverResolver(
     resolve: (field, text) => {
       if (!resolvedOnServer(field)) return local.resolve(field, text);
       if (result === undefined) return null;
-      // Стовпця немає у відповіді - сервер його не знає (реєстру немає): значення не розв'язане. Значення поза відповіддю -
-      // ще не перевірене (запит із новим набором у дорозі).
+      // The column is not in the response - the server does not know it (no such registry): the value is not resolved. A value outside the response -
+      // not checked yet (a request with the new set is on the way).
       const column = byColumn.get(field.column.code);
       if (column === undefined) return { reason: 'unknownValue' };
       return column.get(text.trim()) ?? null;

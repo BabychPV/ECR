@@ -6,8 +6,8 @@ import { ArchiveWindowDays, archiveWindow } from '@/features/audit/api';
 import { testTheme } from '@/test/render';
 
 /**
- * НФ-8.9.6 / D-247: рядок журналу змін комірок, прочитаний з архіву аудиту, позначений «Archive»;
- * кнопка «Archive» ставить вікно на 90 днів перед межею гарячого журналу.
+ * NFR-8.9.6 / D-247: a cell change journal row read from the audit archive is marked «Archive»;
+ * the «Archive» button sets a 90-day window before the hot journal boundary.
  */
 
 const Base: CellChange = {
@@ -50,7 +50,7 @@ describe('CellChangesTable: позначка архіву аудиту (НФ-8.9
       { ...Base, rowKey: 'B', fromArchive: false },
     ]);
 
-    // Мутація «прибрати гілку fromArchive» лишає archived без позначки.
+    // Mutation «remove the fromArchive branch» leaves archived without a marker.
     const mark = (archived as HTMLElement).querySelector('[data-audit-archive]') as HTMLElement;
     expect(mark).not.toBeNull();
     expect(mark.textContent).toBe('⟦audit.fromArchive⟧');
@@ -64,7 +64,7 @@ describe('archiveWindow: вікно перед межею гарячого жу�
   it('закінчується днем перед першим числом місяця 24 місяці тому, 90 днів включно', () => {
     expect(archiveWindow(new Date(2026, 9, 11))).toEqual({ from: '2024-07-03', to: '2024-09-30' });
 
-    // Через межу року: місяць, що відраховується, — січень.
+    // Across the year boundary: the month being counted back is January.
     expect(archiveWindow(new Date(2026, 0, 15))).toEqual({ from: '2023-10-03', to: '2023-12-31' });
   });
 

@@ -15,29 +15,29 @@ import { NewGroupPanel, filterGroups, groupName, groupsStatParam, groupsStats } 
 import { usePermitGroups } from './useGroups';
 
 /**
- * Шторка групи — окремим чанком (`D-132`): відкривається кліком по рядку чи «New group», а тягнула в маршрут
- * Mantine `Drawer`/`MultiSelect`/`Switch`/`Textarea`, перелік типів і підтвердження. Вантажиться заздалегідь,
- * щойно приїхав перелік (див. `useEffect` нижче). Стиль — `loadX`/`lazy(async () => ...)`, як
+ * The group drawer is a separate chunk (`D-132`): opened by clicking a row or "New group", and it pulled into the route
+ * Mantine `Drawer`/`MultiSelect`/`Switch`/`Textarea`, the type list and confirmation. It is loaded in advance,
+ * as soon as the list arrives (see `useEffect` below). The style is `loadX`/`lazy(async () => ...)`, like
  * `BusinessKeyChangeAction.tsx`.
  */
 const loadGroupDrawer = () => import('./GroupDrawer');
 const GroupDrawer = lazy(async () => ({ default: (await loadGroupDrawer()).GroupDrawer }));
 
 /**
- * Групи типів дозволів (`/admin/permits/groups`): іменований набір ОПУБЛІКОВАНИХ типів, що стає списком вибору цілі
- * Lookup у шаблонах і аркушах. Будова - як у «Lists»: шапка → смуга розділів → показники → пошук → таблиця; клік по
- * рядку відкриває шторку (`?panel=<код>`), «New group» - `?panel=_new`.
+ * Permit type groups (`/admin/permits/groups`): a named set of PUBLISHED types that becomes the target choice list
+ * Lookup in templates and sheets. Structure - as in "Lists": header → section strip → indicators → search → table; a click on a
+ * row opens the drawer (`?panel=<code>`), "New group" - `?panel=_new`.
  *
- * Макет: KIT §6.4/§6.5/§6.8/§6.9. Екрана Groups у макеті немає - це нейтральний дефолт за аналогією зі списками
- * (потребує макетного рішення). Читання - `Registry.View`; керування - `Permit.EditType` (без права кнопок немає).
+ * Mockup: KIT §6.4/§6.5/§6.8/§6.9. There is no Groups screen in the mockup - this is a neutral default by analogy with Lists
+ * (needs a mockup decision). Reading - `Registry.View`; management - `Permit.EditType` (without the right there are no buttons).
  */
 export function GroupsPage(): JSX.Element {
   const groups = usePermitGroups();
   const setParams = useUrlParamsSetter();
   const [query] = useUrlState('q');
   const [statParam, setStat] = useUrlState('stat');
-  // ⚠ `?panel=` — через `useUrlState`, а не `useDetailPanel` з `DetailDrawer`: той тягнув Mantine `Drawer` у
-  // маршрут, хоча шторка лінива. Ключ той самий — `panel`.
+  // ⚠ `?panel=` — via `useUrlState`, not `useDetailPanel` from `DetailDrawer`: that pulled Mantine `Drawer` into
+  // the route although the drawer is lazy. The key is the same — `panel`.
   const [panel] = useUrlState('panel');
   const canEdit = useMayEditPermitTypes();
 
@@ -53,14 +53,14 @@ export function GroupsPage(): JSX.Element {
   const hasGroups = all.length > 0;
   const openNew = (): void => setParams({ panel: NewGroupPanel });
 
-  // Чанк шторки — заздалегідь, щойно є перелік: перший клік відкриває її без очікування мережі.
+  // The drawer chunk — in advance, as soon as the list exists: the first click opens it without waiting for the network.
   const listed = groups.data !== undefined;
   useEffect(() => {
     if (listed) void loadGroupDrawer();
   }, [listed]);
 
-  // Клік по рядку ІНШОГО запису на широкому екрані (затемнення немає) перемонтував би шторку `key={code}` і мовчки
-  // згубив незбережене: при незбереженому спершу те саме підтвердження «Discard», що й при закритті шторки.
+  // A click on a row of ANOTHER record on a wide screen (no dimming) would remount the drawer `key={code}` and silently
+  // lose unsaved changes: with unsaved changes, first the same "Discard" confirmation as when closing the drawer.
   const dirtyRef = useRef(false);
   const [switchTo, setSwitchTo] = useState<string | null>(null);
   const openRow = (code: string): void => {
@@ -68,7 +68,7 @@ export function GroupsPage(): JSX.Element {
     if (dirtyRef.current) setSwitchTo(code);
     else setParams({ panel: code });
   };
-  // Адреса змінилась (інший запис, закриття, мертвий `?panel=`) - запит на перемикання застарів.
+  // The address changed (another record, closing, a dead `?panel=`) - the switch request is stale.
   useEffect(() => setSwitchTo(null), [panel]);
   const answerSwitch = (discard: boolean): void => {
     const next = switchTo;
@@ -79,9 +79,9 @@ export function GroupsPage(): JSX.Element {
     dirtyRef.current = dirty;
   }, []);
 
-  // Мертвий `?panel=` (`_new` без права, неіснуючий код, групу видалили деінде) не лишається в адресі: шторки немає,
-  // а повернення по історії давало б той самий порожній екран. Чекаємо, доки приїдуть і групи, і профіль:
-  // до профілю `canEdit` хибно-`false`, і чинний `?panel=_new` було б знято передчасно.
+  // A dead `?panel=` (`_new` without the right, a nonexistent code, the group deleted elsewhere) does not stay in the address: there is no drawer,
+  // and going back through history would give the same empty screen. We wait until both the groups and the profile arrive:
+  // before the profile `canEdit` is falsely `false`, and a valid `?panel=_new` would be cleared prematurely.
   const session = useSession();
   const profileKnown = session.data !== undefined;
   const dead = panel !== null && opened === undefined && !(panel === NewGroupPanel && canEdit);
@@ -142,7 +142,7 @@ export function GroupsPage(): JSX.Element {
           onClearFilters={() => setParams({ q: null, stat: null })}
           clearFiltersLabel={t('filters.clear')}
           onRowClick={(group) => openRow(group.code)}
-          // У клітинках немає посилання на шторку - рядок мусить відкриватися клавіатурою (Tab -> Enter/Space).
+          // The cells have no link to the drawer - the row must be openable by keyboard (Tab -> Enter/Space).
           rowFocusable
           rowLabel={(group) => groupName(group)}
         />

@@ -12,19 +12,19 @@ import {
   useNeedsInputSummary,
 } from '@/features/grid/needsInputStore';
 
-/** Ідентифікатор повідомлення «Cannot submit…» у рядку повідомлень. */
+/** Identifier of the "Cannot submit…" message in the message row. */
 export const CannotSubmitNoticeId = 'cannot-submit';
 
 /**
- * ✎ DOCUX L9 (§4.5 плану, рішення людини Q6): «Submit» з порожніми обов'язковими комірками (шаблон і входи методологій)
- * запиту НЕ шле: фокус — на першу порожню, рамка 2 px на всіх, у рядку повідомлень — «Cannot submit: N required cells
- * empty · Go to next (F8)». Повідомлення знімається саме, щойно все заповнено.
+ * ✎ DOCUX L9 (§4.5 of the plan, human's decision Q6): "Submit" with empty required cells (template and methodology inputs)
+ * does NOT send the request: focus goes to the first empty one, a 2 px border on all of them, and the message row shows "Cannot submit: N required cells
+ * empty · Go to next (F8)". The message clears itself as soon as everything is filled.
  *
- * ⚠ Видно лише змонтовані сітки аркуша (`needsInputStore`); про ще не відкриті таблиці рядок каже прямо («N tables not
- * opened yet…»); остаточне слово — за сервером (Submit його перевіряє, L6).
- * ⚠ Річна розкладка (`month`): лише комірки місяця, що подається, і колонки без місяця.
+ * ⚠ Only mounted sheet grids are visible (`needsInputStore`); for tables not yet opened the row says so directly ("N tables not
+ * opened yet…"); the final word belongs to the server (Submit checks it, L6).
+ * ⚠ Yearly layout (`month`): only the cells of the month being submitted, and columns without a month.
  *
- * @returns `true` — подання зупинено (є що заповнити), `false` — можна подавати.
+ * @returns `true` means submission was stopped (there is something to fill in), `false` means it can be submitted.
  */
 export function guardSubmitNeedsInput(month: number | null = null): boolean {
   if (needsInputSummary(month).count === 0) return false;
@@ -41,7 +41,7 @@ function CannotSubmitNotice({ month }: { readonly month: number | null }): JSX.E
 
   useEffect(() => {
     if (count > 0) return;
-    // Усе заповнено — повідомлення й підсилення знімаються (наступна спроба покаже їх знову).
+    // Everything is filled: the message and the highlighting are cleared (the next attempt will show them again).
     emphasizeNeedsInput(false);
     withdrawNotice(CannotSubmitNoticeId);
   }, [count]);
@@ -59,7 +59,7 @@ function CannotSubmitNotice({ month }: { readonly month: number | null }): JSX.E
       testId="notice-cannot-submit"
       actions={[
         { label: t('document.notices.goToNext'), keys: 'F8', run: () => void stepNeedsInput(1), testId: 'notice-cannot-submit-next' },
-        // ✎ D-584: повний перелік того, що заважає поданню, — в Issues (той самий, що на кнопці над сіткою).
+        // ✎ D-584: the full list of what prevents submission is in Issues (the same as on the button above the grid).
         { label: t('document.notices.showIssues'), run: requestIssuesTab, testId: 'notice-cannot-submit-issues' },
       ]}
       onDismiss={() => {
@@ -70,33 +70,33 @@ function CannotSubmitNotice({ month }: { readonly month: number | null }): JSX.E
   );
 }
 
-/** Ідентифікатор повідомлення «подання чекає власного перерахунку». */
+/** Identifier of the message "submission is waiting for its own recalculation". */
 export const SubmitWaitsRecalcNoticeId = 'submit-waits-recalc';
 
-/** ✎ submitted-months AC-3: подання відмовлено, бо місяць уже не чернетка (інше вікно подало раніше): `ECR-DOC-0409` submitWrongState. */
+/** ✎ submitted-months AC-3: submission refused because the month is no longer a draft (another window submitted earlier): `ECR-DOC-0409` submitWrongState. */
 export function isSubmitWrongState(error: unknown): boolean {
   if (!(error instanceof EcrApiError)) return false;
   const extensions = error.problem.extensions2;
   if (extensions?.['messageKey'] === 'err.ECR-DOC-0409.submitWrongState') return true;
 
-  // ⛔ Те саме чує й подання ПІСЛЯ чужого подання, що вже закомітилось: ворота прав (`CanSubmit`) бачать поданий/затверджений
-  // аркуш раніше за домен і відмовляють `403 submitDenied` з причиною стану; `409 submitWrongState` — лише при гонці.
-  // Інші причини `submitDenied` (грант, період) лишаються звичайною відмовою.
+  // ⛔ The same is heard by a submission AFTER someone else's submission that has already committed: the permission gate (`CanSubmit`) sees a submitted/approved
+  // sheet earlier than the domain and refuses `403 submitDenied` with a state reason; `409 submitWrongState` only on a race.
+  // Other `submitDenied` reasons (grant, period) remain an ordinary refusal.
   const reason = extensions?.['reason'];
   return (
     extensions?.['messageKey'] === 'err.ECR-ACCS-0403.submitDenied' && (reason === 'DocumentSubmitted' || reason === 'DocumentApproved')
   );
 }
 
-/** Відмова подання, бо власний перерахунок після правок ще йде (`ECR-SUB-4221` ownRecalculationPending, ворота Q2). */
+/** Submission refusal because the own recalculation after edits is still running (`ECR-SUB-4221` ownRecalculationPending, gate Q2). */
 export function isOwnRecalculationPending(error: unknown): boolean {
   return error instanceof EcrApiError && error.problem.extensions2?.['messageKey'] === 'err.ECR-SUB-4221.ownRecalculationPending';
 }
 
 /**
- * ✎ DOCUX (RC b18): людина правила й одразу подає — сервер свідомо чекає тихого перерахунку її правок (Q2). Це не тупик і
- * не помилка: рядок повідомлень каже, що відбувається (чип показує «Queued / Recalculating»), і дає «Submit again»;
- * знімається після успішного подання чи хрестиком.
+ * ✎ DOCUX (RC b18): a person edited and submits at once: the server deliberately waits for the quiet recalculation of their edits (Q2). This is not a dead end and
+ * not an error: the message row says what is happening (the chip shows "Queued / Recalculating") and offers "Submit again";
+ * it clears after a successful submission or with the cross.
  */
 export function showSubmitWaitsRecalc(retry: () => void): void {
   publishNotice({

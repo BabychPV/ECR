@@ -5,8 +5,8 @@ import { TruncatedListNote } from '../TruncatedListNote';
 import { TruncatedOptionValue, truncatedOption } from '../truncatedOption';
 
 /**
- * PSS-19c / рецензія L10, L4: перелік, який `fetchAllPages` дочитав лише до запобіжника, каже про це — приміткою під
- * переліком або неактивним останнім пунктом вибору. Повний перелік — без жодного сліду.
+ * PSS-19c / review L10, L4: a list that `fetchAllPages` read only up to the safety limit says so - with a note under
+ * the list or an inactive last choice item. A complete list - without any trace.
  */
 
 const full = { items: [1, 2, 3], nextCursor: null };

@@ -8,14 +8,14 @@ import { RowWindowMapsPanel } from '../RowWindowMapsPanel';
 import { SourceEventMapModal } from '../SourceEventMapModal';
 
 /**
- * B149: «Row window map» і «Source event map» — один запис на «Save» (зонд: ЗАКРИТО, база 826f654e4).
+ * B149: "Row window map" and "Source event map": one record per "Save" (probe: CLOSED, base 826f654e4).
  *
- * Власники монтують обидва діалоги лише за `{canManage && editing !== null && …}` (`RowWindowMapsPanel`,
- * `SourceEventsTab`), самі діалоги — `<Modal opened>` без закритого стану, `onSuccess` закриває одразу. «Save» —
- * `loading={save.isPending}`: кнопка вимкнена з наступним рендером, тож другий клік подвійного кліку (наступний тік)
- * нічого не шле. RowWindowMapModal зондовано через справжнього власника `RowWindowMapsPanel`.
+ * Owners mount both dialogs only under `{canManage && editing !== null && …}` (`RowWindowMapsPanel`,
+ * `SourceEventsTab`), the dialogs themselves are `<Modal opened>` without a closed state, `onSuccess` closes at once. "Save" is
+ * `loading={save.isPending}`: the button is disabled with the next render, so the second click of a double click (the next tick)
+ * sends nothing. RowWindowMapModal is probed through the real owner `RowWindowMapsPanel`.
  *
- * Тест тримає це: `loading={save.isPending}` → `loading={false}` — червоний відповідний тест.
+ * The test holds this: `loading={save.isPending}` → `loading={false}` turns the corresponding test red.
  */
 
 const Columns = {
@@ -54,7 +54,7 @@ function read(url: string): unknown {
   return [];
 }
 
-/** Наступний тік: `isPending` мутації вже дійшов до рендера (так приходить другий клік подвійного кліку). */
+/** Next tick: the mutation's `isPending` has already reached the render (this is how the second click of a double click arrives). */
 async function nextTick(): Promise<void> {
   await act(async () => {
     await new Promise<void>((resolve) => setTimeout(resolve, 0));

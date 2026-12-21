@@ -1,23 +1,23 @@
 import { useSyncExternalStore } from 'react';
 
 /**
- * Згорнуте бічне меню («лише іконки») — налаштування вигляду користувача.
+ * Collapsed side menu ("icons only") - a user appearance setting.
  *
- * ⚠ Та сама модель, що й щільність (`preferences.ts`): `localStorage` — кеш
- * першого рендера (без стрибка ширини після F5), сервер (`BE-20`, ключ
- * `navbarCollapsed`) — джерело правди між пристроями; синхронізує
+ * ⚠ The same model as density (`preferences.ts`): `localStorage` is the cache of the
+ * first render (no width jump after F5), the server (`BE-20`, key
+ * `navbarCollapsed`) is the source of truth between devices; it synchronizes
  * `usePreferenceSync`.
  */
 const StorageKey = 'ecr.navbarCollapsed';
 
-/** Ключ налаштування на сервері (`PUT /api/v1/me/preferences/navbarCollapsed`). */
+/** Setting key on the server (`PUT /api/v1/me/preferences/navbarCollapsed`). */
 export const NavbarCollapsedPreferenceKey = 'navbarCollapsed';
 
 /**
- * Вибір користувача; `undefined` — не обирав.
+ * User choice; `undefined` - they never chose.
  *
- * ⚠ Читання не падає ніколи: у приватному вікні звернення до `localStorage`
- * кидає виняток, а налаштування вигляду не привід не підняти застосунок.
+ * ⚠ Reading never fails: in a private window access to `localStorage`
+ * throws an exception, and an appearance setting is no reason not to bring the app up.
  */
 export function storedNavbarCollapsed(): boolean | undefined {
   try {
@@ -37,7 +37,7 @@ function navbarCollapsed(): boolean {
 const listeners = new Set<() => void>();
 const chosenListeners = new Set<(value: boolean) => void>();
 
-/** Підписує на ВИБІР (для сервера); повертає відписку. */
+/** Subscribes to the CHOICE (for the server); returns an unsubscribe. */
 export function onNavbarCollapsedChosen(listener: (value: boolean) => void): () => void {
   chosenListeners.add(listener);
 
@@ -46,15 +46,15 @@ export function onNavbarCollapsedChosen(listener: (value: boolean) => void): () 
   };
 }
 
-/** Запам'ятовує стан меню і перемальовує підписників. */
+/** Remembers the menu state and re-renders subscribers. */
 export function setNavbarCollapsed(value: boolean): void {
   try {
     globalThis.localStorage?.setItem(StorageKey, String(value));
   } catch {
-    // Налаштування вигляду — не привід ламати роботу.
+        // An appearance setting is no reason to break work.
   }
 
-  // ⚠ Копії наборів: підписник має право відписатися прямо з обробника.
+    // ⚠ Copies of the sets: a subscriber may unsubscribe straight from the handler.
   for (const notify of [...listeners]) notify();
   for (const notify of [...chosenListeners]) notify(value);
 }
@@ -67,7 +67,7 @@ function subscribe(listener: () => void): () => void {
   };
 }
 
-/** Чи згорнуте меню — підписка, що сама перемальовує компонент. */
+/** Whether the menu is collapsed - a subscription that re-renders the component itself. */
 export function useNavbarCollapsed(): boolean {
   return useSyncExternalStore(subscribe, navbarCollapsed, navbarCollapsed);
 }

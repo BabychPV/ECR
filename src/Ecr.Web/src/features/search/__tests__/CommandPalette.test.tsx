@@ -15,14 +15,14 @@ import { SearchLauncher } from '@/features/search/SearchLauncher';
 import { matchCommands, type CommandItem } from '@/features/search/commandItems';
 
 /**
- * UI-30: командна палітра — екрани (лише з правами), дії оболонки, пошук даних.
- * Макет: `docs/design/hybrid/kit.js` `openPalette`.
+ * UI-30: command palette — screens (only with rights), shell actions, data search.
+ * Mockup: `docs/design/hybrid/kit.js` `openPalette`.
  *
- * Що доводиться: (1) порожній запит показує екрани з меню користувача і дії;
- * (2) запит фільтрує екрани й окремо шукає дані; (3) Enter на екрані веде на
- * нього, на дії — виконує її, закриває палітру й повертає фокус; (4) вузька
- * роль (область — один аркуш) бачить лише свої екрани і лише те, що повернув
- * сервер, без жодних інших запитів; (5) axe в обох темах.
+ * What is proved: (1) an empty query shows screens from the user's menu and actions;
+ * (2) a query filters screens and separately searches data; (3) Enter on a screen leads to
+ * it, on an action — executes it, closes the palette and returns focus; (4) a narrow
+ * role (scope — one sheet) sees only its own screens and only what the
+ * server returned, without any other requests; (5) axe in both themes.
  */
 
 beforeAll(async () => {
@@ -41,7 +41,7 @@ function json(body: unknown): Response {
   return new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
 }
 
-/** Підміняє мережу; повертає УСІ шляхи запитів у порядку надходження. */
+/** Replaces the network; returns ALL request paths in order of arrival. */
 function serve(hits: unknown[]): { paths: () => string[] } {
   const paths: string[] = [];
   globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
@@ -121,7 +121,7 @@ describe('UI-30: командна палітра', () => {
       t('palette.action.densityComfortable'),
       t('palette.action.collapseMenu'),
     ]);
-    // Порожній запит — не пошук: рядок стану мовчить, у мережу нічого не йде.
+    // An empty query is not a search: the status line is silent, nothing goes to the network.
     expect(screen.getByRole('status').textContent).toBe('');
   });
 
@@ -135,7 +135,7 @@ describe('UI-30: командна палітра', () => {
     expect(optionsIn(t('palette.screens'))).toEqual([`${t('nav.units')}${t('nav.group.configure')}`]);
     await waitFor(() => expect(optionsIn(t('nav.documents'))).toEqual(['Units reportDOC-42']));
     expect(net.paths()).toEqual(['/api/v1/search?q=units']);
-    // Курсор — на першому рядку, екрані.
+    // The cursor is on the first row, a screen.
     const [first] = screen.getAllByRole('option');
     expect(first?.textContent).toContain(t('nav.units'));
     expect(first?.getAttribute('aria-selected')).toBe('true');
@@ -184,8 +184,8 @@ describe('UI-30: командна палітра', () => {
   });
 
   it('Scope: роль з областю в один аркуш бачить лише свої екрани й лише те, що повернув сервер', async () => {
-    // Оператор вводу: жодного адміністративного права; область даних звужує
-    // СЕРВЕР — він і повертає один документ. Палітра нічого не дописує.
+    // Input operator: no administrative right; the data scope is narrowed
+    // by the SERVER — it returns one document. The palette adds nothing.
     const narrow = me([]);
     const net = serve([{ kind: 'document', id: 7, code: 'DOC-7', title: 'Sheet A only' }]);
     mount(narrow);
@@ -201,14 +201,14 @@ describe('UI-30: командна палітра', () => {
 
     await user.type(input, 'Sheet');
     await waitFor(() => expect(optionsIn(t('nav.documents'))).toEqual(['Sheet A onlyDOC-7']));
-    // Даних — рівно стільки, скільки повернув сервер; інших видів і лічильників немає.
+    // Data — exactly as much as the server returned; no other kinds or counters.
     expect(optionsIn(t('nav.templates'))).toEqual([]);
     expect(optionsIn(t('nav.registries'))).toEqual([]);
     const dataOptions = within(screen.getByRole('listbox'))
       .getAllByRole('option')
       .filter((option) => option.hasAttribute('data-route'));
     expect(dataOptions.map((option) => option.getAttribute('data-route'))).toEqual(['/documents/7']);
-    // Жодного запиту, крім пошуку: ні переліку документів, ні аркушів, ні лічильників.
+    // No requests except search: no document list, no sheets, no counters.
     expect(net.paths().every((path) => path.startsWith('/api/v1/search?'))).toBe(true);
   });
 

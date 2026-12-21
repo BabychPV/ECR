@@ -4,7 +4,7 @@ using Ecr.Domain.ValueObjects;
 namespace Ecr.Application.Ports;
 
 /// <summary>
-/// Запис комірок від імені інтеграції (<c>D-118</c>).
+/// Writing cells on behalf of an integration (<c>D-118</c>).
 /// </summary>
 /// <remarks>
 /// ⛔ Порт існує, щоб інтеграція писала ТИМ САМИМ шляхом, що й людина, а не
@@ -12,8 +12,8 @@ namespace Ecr.Application.Ports;
 /// саме другий шлях дав `A7-27` — там мапа колонок будувалася інакше, ніж на
 /// основному, і адресація розійшлася.
 ///
-/// ⚠ Порт у прикладному шарі, а реалізація поверх <c>PatchCellsHandler</c>:
-/// задача живе в інфраструктурі й не має посилатися на обробники напряму.
+/// ⚠ The port is in the application layer, and the implementation sits on top of <c>PatchCellsHandler</c>:
+/// the job lives in infrastructure and must not reference handlers directly.
 /// </remarks>
 public interface ICellPatcher
 {
@@ -38,8 +38,8 @@ public interface ICellPatcher
         CancellationToken ct);
 
     /// <summary>
-    /// Записує рядки від інтеграції з типізованими значеннями — створює
-    /// відсутні й оновлює наявні (HSE301 A5a, <c>FEATURE-HSE301-VIEW.md</c> §4.7.4 п. 5).
+    /// Writes rows from an integration with typed values — creates
+    /// missing ones and updates existing ones (HSE301 A5a, <c>FEATURE-HSE301-VIEW.md</c> §4.7.4 item 5).
     /// </summary>
     /// <param name="documentId">Документ.</param>
     /// <param name="tableInstanceId">Екземпляр таблиці.</param>
@@ -47,19 +47,19 @@ public interface ICellPatcher
     /// <param name="rows">Рядки: ключ і типізовані значення колонок.</param>
     /// <param name="ct">Токен скасування.</param>
     /// <returns>
-    /// Той самий наслідок, що й у <see cref="ApplyIntegrationAsync"/>, плюс
-    /// <see cref="IntegrationWriteResult.Rejected"/> — значення, яких колонка не приймає.
+    /// The same outcome as in <see cref="ApplyIntegrationAsync"/>, plus
+    /// <see cref="IntegrationWriteResult.Rejected"/> — values the column does not accept.
     /// </returns>
     /// <remarks>
-    /// ⛔ Ті самі гарантії, що й у <see cref="ApplyIntegrationAsync"/>, і той
-    /// самий шлях запису: правка людини не перезаписується, незмінене не
-    /// пишеться, конфлікт версії — обмежений повтор. Версію рядка викликач НЕ
-    /// передає: її бере реалізація (наявний рядок — його версія, відсутній —
-    /// <c>null</c>, R-B2), і рядок, який хтось створив між читанням і записом,
-    /// стає оновленням, а не дублем.
+    /// ⛔ The same guarantees as in <see cref="ApplyIntegrationAsync"/>, and the same
+    /// write path: a human edit is not overwritten, unchanged data is not
+    /// written, a version conflict — a bounded retry. The caller does NOT pass the row version:
+    /// the implementation takes it (an existing row — its version, a missing one —
+    /// <c>null</c>, R-B2), and a row that someone created between the read and the write
+    /// becomes an update, not a duplicate.
     ///
-    /// ⚠ Тіло за замовчуванням — відмова: метод адитивний, а підробки порту в
-    /// тестах (<c>ICellPatcher</c> поверх справжнього) пишуть лише комірки.
+    /// ⚠ The default body is a refusal: the method is additive, and port fakes in
+    /// tests (<c>ICellPatcher</c> on top of the real one) write only cells.
     /// </remarks>
     public Task<IntegrationWriteResult> ApplyIntegrationRowsAsync(
         long documentId,
@@ -77,8 +77,8 @@ public interface ICellPatcher
     /// <param name="ct">Токен скасування.</param>
     /// <returns>Наслідок кожного екземпляра — у порядку <paramref name="writes"/>.</returns>
     /// <remarks>
-    /// ⚠ Відмова екземпляра (виняток, який поштучний виклик кинув би) — у <see cref="IntegrationBatchOutcome.Refusal"/>,
-    /// а не виняток пакета. Тіло за замовчуванням — поштучні виклики (підробки порту в тестах).
+    /// ⚠ An instance refusal (the exception a one-by-one call would throw) goes into <see cref="IntegrationBatchOutcome.Refusal"/>,
+    /// not into an exception of the batch. The default body — one-by-one calls (port fakes in tests).
     /// </remarks>
     public async Task<IReadOnlyList<IntegrationBatchOutcome>> ApplyIntegrationBatchAsync(
         IReadOnlyList<IntegrationInstanceWrite> writes, CancellationToken ct)
@@ -118,9 +118,9 @@ public sealed record IntegrationInstanceWrite(
 /// <param name="Refusal">Виняток, який кинув би поштучний виклик; <c>null</c> — записано.</param>
 public sealed record IntegrationBatchOutcome(IntegrationWriteResult? Written, Exception? Refusal);
 
-/// <summary>Одне згорнуте значення для запису.</summary>
-/// <param name="RowKey">Рядок-адресат із мапінгу.</param>
-/// <param name="ColumnDefId">Колонка-адресат.</param>
+/// <summary>One collapsed value to write.</summary>
+/// <param name="RowKey">Target row from the mapping.</param>
+/// <param name="ColumnDefId">Target column.</param>
 /// <param name="Value">
 /// Згорнуте значення; <c>null</c> — ОЧИСТИТИ комірку (D-462: усі точки періоду видалено в джерелі; порожньо, не 0).
 /// </param>
@@ -131,17 +131,17 @@ public sealed record IntegrationBatchOutcome(IntegrationWriteResult? Written, Ex
 /// </param>
 public sealed record IntegrationCellValue(string RowKey, int ColumnDefId, decimal? Value, bool Governed = false);
 
-/// <summary>Рядок від інтеграції: ключ і типізовані значення колонок (HSE301 A5a).</summary>
-/// <param name="RowKey">Ключ рядка; для події — <see cref="EventRowKey"/>.</param>
-/// <param name="Cells">Значення колонок; колонки, яких тут немає, не чіпаються.</param>
+/// <summary>Row from an integration: key and typed column values (HSE301 A5a).</summary>
+/// <param name="RowKey">Row key; for an event — <see cref="EventRowKey"/>.</param>
+/// <param name="Cells">Column values; columns not listed here are not touched.</param>
 public sealed record IntegrationRowUpsert(string RowKey, IReadOnlyList<IntegrationRowCell> Cells)
 {
-    /// <summary>Префікс ключа рядка, заведеного з події джерела.</summary>
+    /// <summary>Prefix of a row key created from a source event.</summary>
     public const string EventPrefix = "EF-";
 
     /// <summary>
-    /// Ключ рядка події: <c>EF-</c> + ID події, якщо разом вони проходять
-    /// <see cref="Ecr.Domain.ValueObjects.RowKey.Pattern"/>, інакше <c>EF-</c> + 32 hex SHA-256 від ID (§4.7.4 п. 2).
+    /// Event row key: <c>EF-</c> + event ID, if together they pass
+    /// <see cref="Ecr.Domain.ValueObjects.RowKey.Pattern"/>, otherwise <c>EF-</c> + 32 hex SHA-256 of the ID (§4.7.4 item 2).
     /// </summary>
     /// <param name="eventId">ID події в джерелі.</param>
     /// <remarks>
@@ -170,12 +170,12 @@ public sealed record IntegrationRowUpsert(string RowKey, IReadOnlyList<Integrati
 public sealed record IntegrationRowCell(int ColumnDefId, IntegrationValue Value);
 
 /// <summary>
-/// Значення від інтеграції з явним видом: число, текст, дата або запис довідника.
+/// Value from an integration with an explicit kind: number, text, date or registry entry.
 /// </summary>
 /// <remarks>
-/// ⚠ Вид — частина значення, а не здогадка за колонкою: Id запису довідника й
-/// число однаково приходять цілими, і лише вид відрізняє «запис 12» від «12».
-/// Колонка <c>Lookup</c> приймає лише <see cref="IntegrationValueKind.Lookup"/>, і навпаки.
+/// ⚠ The kind is part of the value, not a guess from the column: a registry entry Id and a
+/// number both arrive as integers, and only the kind distinguishes "entry 12" from "12".
+/// A <c>Lookup</c> column accepts only <see cref="IntegrationValueKind.Lookup"/>, and vice versa.
 /// </remarks>
 public sealed record IntegrationValue
 {
@@ -185,16 +185,16 @@ public sealed record IntegrationValue
         Raw = raw;
     }
 
-    /// <summary>Вид значення.</summary>
+    /// <summary>Value kind.</summary>
     public IntegrationValueKind Kind { get; }
 
     /// <summary>
-    /// Значення для запису: <see cref="decimal"/>, <see cref="string"/>,
-    /// <see cref="DateTime"/> або <see cref="long"/> (Id запису).
+    /// Value to write: <see cref="decimal"/>, <see cref="string"/>,
+    /// <see cref="DateTime"/> or <see cref="long"/> (entry Id).
     /// </summary>
     /// <remarks>
-    /// ⛔ Ніколи не <c>null</c>: <c>PatchCell</c> з <c>null</c> означає «СТЕРТИ
-    /// комірку» (R-B4), а не «порожнє значення».
+    /// ⛔ Never <c>null</c>: <c>PatchCell</c> with <c>null</c> means "ERASE
+    /// the cell" (R-B4), not "empty value".
     /// </remarks>
     public object Raw { get; }
 
@@ -211,12 +211,12 @@ public sealed record IntegrationValue
     /// <param name="value">Значення.</param>
     public static IntegrationValue Date(DateTime value) => new(IntegrationValueKind.Date, value);
 
-    /// <summary>Запис довідника колонки.</summary>
-    /// <param name="entryId">Id запису.</param>
+    /// <summary>Column registry entry.</summary>
+    /// <param name="entryId">Entry Id.</param>
     public static IntegrationValue Lookup(long entryId) => new(IntegrationValueKind.Lookup, entryId);
 }
 
-/// <summary>Вид значення від інтеграції.</summary>
+/// <summary>Kind of integration value.</summary>
 public enum IntegrationValueKind
 {
     /// <summary>Число.</summary>
@@ -225,29 +225,29 @@ public enum IntegrationValueKind
     /// <summary>Текст.</summary>
     Text,
 
-    /// <summary>Дата й час.</summary>
+    /// <summary>Date and time.</summary>
     Date,
 
-    /// <summary>Id запису довідника.</summary>
+    /// <summary>Registry entry Id.</summary>
     Lookup,
 }
 
-/// <summary>Наслідок запису від інтеграції.</summary>
-/// <param name="Applied">Скільки комірок записано.</param>
+/// <summary>Outcome of a write from an integration.</summary>
+/// <param name="Applied">How many cells were written.</param>
 /// <param name="KeptManual">
-/// Комірки, лишені за людиною: <c>rowKey:columnCode</c>. ⛔ Лише справжні
-/// правки людини (і видалені колонки) — не повтори й не підтвердження: кожен
-/// елемент тут стає в журналі «має правку людини».
+/// Cells left to the human: <c>rowKey:columnCode</c>. ⛔ Only genuine
+/// human edits (and deleted columns) — not repeats or confirmations: every
+/// item here becomes "has a human edit" in the log.
 /// </param>
 /// <param name="AwaitingConfirmation">
-/// Комірки, на які правило періоду вимагає підтвердження людини
-/// (<c>ФВ-2.16</c>, <c>AllowWithConfirmation</c>): інтеграція підтверджувати не
-/// може, тож їх не записано. <c>null</c> — таких немає.
+/// Cells for which the period rule requires human confirmation
+/// (<c>FR-2.16</c>, <c>AllowWithConfirmation</c>): the integration cannot
+/// confirm, so they were not written. <c>null</c> — there are none.
 /// </param>
 /// <param name="WriteConflicts">
-/// Комірки, не записані через те, що рядок змінювали під час запису, і
-/// обмежені повтори вичерпано: <c>rowKey:columnCode</c>. <c>null</c> — таких
-/// немає. Людина їх не правила — окремо від <paramref name="KeptManual"/>.
+/// Cells not written because the row was being changed during the write and
+/// the bounded retries were exhausted: <c>rowKey:columnCode</c>. <c>null</c> — there are
+/// none. The human did not edit them — separate from <paramref name="KeptManual"/>.
 /// </param>
 /// <param name="Rejected">
 /// Лише для <see cref="ICellPatcher.ApplyIntegrationRowsAsync"/>: значення, яких
@@ -256,8 +256,8 @@ public enum IntegrationValueKind
 /// <c>rowKey:columnCode</c>. Не записані, решта рядка — записана. <c>null</c> — таких немає.
 /// </param>
 /// <param name="SkippedClosedPeriod">
-/// D-462 (Q-17, варіант A): комірки колонок, чий власник — ЗАКРИТИЙ період (якір року), не записані:
-/// <c>rowKey:columnCode@periodKey</c>; решту батча записано. <c>null</c> — таких немає.
+/// D-462 (Q-17, option A): cells of columns whose owner is a CLOSED period (the year anchor) were not written:
+/// <c>rowKey:columnCode@periodKey</c>; the rest of the batch was written. <c>null</c> — there are none.
 /// </param>
 public sealed record IntegrationWriteResult(
     int Applied,
@@ -268,12 +268,12 @@ public sealed record IntegrationWriteResult(
     IReadOnlyList<string>? SkippedClosedPeriod = null);
 
 /// <summary>
-/// Журнал покриття збору (<c>itg.CollectionCoverage</c>).
+/// Collection coverage log (<c>itg.CollectionCoverage</c>).
 /// </summary>
 /// <remarks>
-/// ⚠ **Ознака здоров'я — саме журнал, а не тиша.** Прогалина в покритті
-/// означає, що даних за проміжок немає, — і це видно, лише якщо покриття
-/// записується (ІНТ-3.3).
+/// ⚠ **The health signal is the log itself, not silence.** A gap in coverage
+/// means there is no data for the interval — and this is visible only if coverage
+/// is recorded (INT-3.3).
 /// </remarks>
 public interface ICoverageJournal
 {
@@ -286,11 +286,11 @@ public interface ICoverageJournal
     public Task RecordAsync(
         int sourceEntityId, PeriodKey periodKey, string status, string details, CancellationToken ct);
 
-    /// <summary>Записує кілька подій покриття ОДНИМ <c>SaveChangesAsync</c>.</summary>
+    /// <summary>Records several coverage events with ONE <c>SaveChangesAsync</c>.</summary>
     /// <remarks>
-    /// ⛔ Q-170 (аудит фази 2, продуктивність). Виклик <see cref="RecordAsync"/>
-    /// у циклі на кожен конфлікт «залишено за людиною» коштує окремого
-    /// <c>SaveChangesAsync</c> на кожен запис; тут — один похід на весь набір.
+    /// ⛔ Q-170 (phase 2 audit, performance). Calling <see cref="RecordAsync"/>
+    /// in a loop for each "left to the human" conflict costs a separate
+    /// <c>SaveChangesAsync</c> per record; here — one trip for the whole set.
     /// </remarks>
     public Task RecordManyAsync(IReadOnlyList<CoverageEvent> events, CancellationToken ct);
 }

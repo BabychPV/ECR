@@ -6,23 +6,23 @@ import { createQueryClient } from '@/app/queryClient';
 import { applySliceCachePolicy, invalidateSlices, markSliceHidden, markSlicesStale } from '../sliceCache';
 
 /**
- * `CL-02` (`DIRECTIVE-14-ARCH.md` §3.5): інвалідація зрізів адресна, а
- * повернення до вкладки не перезапитує нічого.
+ * `CL-02` (`DIRECTIVE-14-ARCH.md` §3.5): slice invalidation is targeted, and
+ * returning to the tab refetches nothing.
  *
- * ⛔ Доказ — ЛІЧИЛЬНИК ЗАПИТІВ на кожен зріз окремо. «Швидше» тут нічого не
- * означає: вада в тому, що один імпорт піднімав до 91 читання зрізу, і
- * перевіряти треба саме це число.
+ * ⛔ The proof is a REQUEST COUNTER per slice. "Faster" means nothing
+ * here: the defect is that one import triggered up to 91 slice reads, and
+ * that is exactly the number to verify.
  *
- * ⚠ Спостерігачі створюються напряму (`QueryObserver`), без React: активність
- * запиту — це наявність підписника, і рендер компонента тут нічого не додав
- * би, крім часу.
+ * ⚠ Observers are created directly (`QueryObserver`), without React: a query's
+ * activity is the presence of a subscriber, and rendering a component would add
+ * nothing here except time.
  */
 
 const PeriodKey = 202609;
 const OtherPeriodKey = 202512;
 const DocumentId = 5;
 
-/** Аркуш 1 — таблиці 700 і 701; аркуш 2 — таблиця 800. */
+/** Sheet 1 - tables 700 and 701; sheet 2 - table 800. */
 function documentTables(): DocumentTableDto[] {
   return [
     { sheetDefId: 1, tableInstanceId: 700 },
@@ -33,23 +33,23 @@ function documentTables(): DocumentTableDto[] {
 
 interface Stand {
   client: QueryClient;
-  /** Скільки разів запитували зріз таблиці. */
+  /** How many times a table slice was requested. */
   reads: (tableInstanceId: number, periodKey?: number) => number;
   stop: () => void;
 }
 
 /**
- * ⚠ `null`, а не `undefined`, для «переліку таблиць у кеші немає»: явний
- * `undefined` в аргументі підставляє ЗНАЧЕННЯ ЗА ЗАМОВЧУВАННЯМ, тобто тест
- * «без переліку» мовчки отримував би перелік і перевіряв не те (перевірено:
- * саме так він і поводився, доки тут стояв `undefined`).
+ * ⚠ `null`, not `undefined`, for "no table list in the cache": an explicit
+ * `undefined` argument substitutes the DEFAULT VALUE, so the test
+ * "without a list" would silently get a list and check the wrong thing (verified:
+ * that is exactly how it behaved while `undefined` stood here).
  *
- * ⛔ `policy` застосовується ДО створення спостерігачів, і це не порядок
- * рядків заради охайності: `setQueryDefaults` діє в мить, коли спостерігач
- * розв'язує свої опції. Політика, ввімкнена після `watch()`, не діє на вже
- * створені запити взагалі — і перевірка «не перезапитує на фокус» проходила б
- * навіть із увімкненим `refetchOnWindowFocus` (перевірено мутацією: так воно
- * й було).
+ * ⛔ `policy` is applied BEFORE creating observers, and this is not line order
+ * for tidiness: `setQueryDefaults` takes effect at the moment an observer
+ * resolves its options. A policy enabled after `watch()` does not affect already
+ * created queries at all - and the "does not refetch on focus" check would pass
+ * even with `refetchOnWindowFocus` enabled (verified by mutation: that is how it
+ * was).
  */
 function stand(
   options: { tables?: DocumentTableDto[] | null; policy?: boolean } = {},
@@ -61,10 +61,10 @@ function stand(
 
   if (options.policy === true) applySliceCachePolicy(client);
 
-  // ⛔ Без `mount()` клієнт не підписаний на `focusManager` взагалі, і подія
-  // фокуса не доходить до жодного запиту: перевірка «не перезапитує на
-  // фокус» проходила б завжди, хоч із політикою, хоч без неї. У застосунку це
-  // робить `QueryClientProvider`.
+  // ⛔ Without `mount()` the client is not subscribed to `focusManager` at all, and the focus
+  // event reaches no query: the "does not refetch on
+  // focus" check would always pass, with or without the policy. In the app
+  // `QueryClientProvider` does this.
   client.mount();
 
   if (tables !== null) {
@@ -111,7 +111,7 @@ describe('CL-02 · адресна інвалідація', () => {
   it('інвалідація аркуша не чіпає зрізів інших аркушів і періодів', async () => {
     const { client, reads, stop } = stand();
 
-    // Перше читання — монтування спостерігачів; далі рахуємо лише приріст.
+    // First read - observers mounting; then we count only the increment.
     await vi.waitFor(() => expect(reads(700)).toBe(1));
     await vi.waitFor(() => expect(reads(800)).toBe(1));
 
@@ -120,7 +120,7 @@ describe('CL-02 · адресна інвалідація', () => {
     expect(reads(700)).toBe(2);
     expect(reads(701)).toBe(2);
 
-    // ⛔ Ядро перевірки: сусідній аркуш і сусідній період не запитувалися.
+    // ⛔ Core of the check: the neighboring sheet and neighboring period were not requested.
     expect(reads(800)).toBe(1);
     expect(reads(900, OtherPeriodKey)).toBe(1);
 
@@ -146,7 +146,7 @@ describe('CL-02 · адресна інвалідація', () => {
   it('імпорт без аркуша бере всі таблиці документа того самого періоду', async () => {
     const { client, reads, stop } = stand();
     await vi.waitFor(() => expect(reads(800)).toBe(1));
-    // Початкові читання мають ЗАВЕРШИТИСЬ до інвалідації: успіх у польоті скидає позначку (react-query 5.108 завершує пізніше).
+    // Initial reads must COMPLETE before invalidation: an in-flight success clears the mark (react-query 5.108 completes later).
     await vi.waitFor(() => expect(client.isFetching()).toBe(0));
 
     await invalidateSlices(client, { documentId: DocumentId, periodKey: PeriodKey });
@@ -161,7 +161,7 @@ describe('CL-02 · адресна інвалідація', () => {
   it('без переліку таблиць у кеші намір звужується періодом, а не зникає', async () => {
     const { client, reads, stop } = stand({ tables: null });
     await vi.waitFor(() => expect(reads(700)).toBe(1));
-    // Початкові читання мають ЗАВЕРШИТИСЬ до інвалідації: успіх у польоті скидає позначку (react-query 5.108 завершує пізніше).
+    // Initial reads must COMPLETE before invalidation: an in-flight success clears the mark (react-query 5.108 completes later).
     await vi.waitFor(() => expect(client.isFetching()).toBe(0));
 
     await invalidateSlices(client, { documentId: DocumentId, periodKey: PeriodKey, sheetDefId: 1 });
@@ -169,7 +169,7 @@ describe('CL-02 · адресна інвалідація', () => {
     expect(reads(700)).toBe(2);
     expect(reads(800)).toBe(2);
 
-    // Інший період лишається незайманим навіть без переліку.
+    // The other period stays untouched even without a list.
     expect(reads(900, OtherPeriodKey)).toBe(1);
 
     stop();
@@ -199,8 +199,8 @@ describe('CL-02 · політика кешу зрізів', () => {
 
     await vi.waitFor(() => expect(reads(700)).toBe(1));
 
-    // Зріз явно застарілий — тобто єдине, що стримує перезапит, це сама
-    // політика, а не свіжість даних.
+    // The slice is clearly stale - so the only thing holding back a refetch is the
+    // policy itself, not data freshness.
     await markSlicesStale(client);
     expect(reads(700)).toBe(1);
 
@@ -217,16 +217,16 @@ describe('CL-02 · політика кешу зрізів', () => {
 
   it('політику застосовано до КЛІЄНТА застосунку, а не лише оголошено', () => {
     /*
-     * ⛔ Сторож був ПО ТЕКСТУ `App.tsx` (`toContain('applySliceCachePolicy(
-     * queryClient)')`) — і причина була поважна: створення клієнта жило
-     * модульною змінною в `App.tsx`, дістати його з тесту було нічим, а
-     * монтувати `App` разом із роутером і всіма сторінками заради однієї
-     * перевірки — задорого.
+     * ⛔ The guard was BY THE TEXT of `App.tsx` (`toContain('applySliceCachePolicy(
+     * queryClient)')`) - and the reason was legitimate: the client was created as a
+     * module variable in `App.tsx`, there was no way to get it from the test, and
+     * mounting `App` together with the router and all pages for a single
+     * check was too expensive.
      *
-     * ⚠ Після `UI-00` клієнт створює `createQueryClient()`, і підпірка більше
-     * не потрібна: тест бере рівно той екземпляр, який отримує
-     * `QueryClientProvider`, і питає в нього САМУ політику. Текстовий сторож
-     * лишився б зеленим після перейменування виклику; цей — ні.
+     * ⚠ After `UI-00` the client is created by `createQueryClient()`, and the crutch is no longer
+     * needed: the test takes exactly the instance that `QueryClientProvider` receives, and asks it
+     * for the policy ITSELF. A text guard would have stayed green after renaming the call;
+     * this one would not.
      */
     const client = createQueryClient();
 
@@ -242,7 +242,7 @@ describe('CL-02 · політика кешу зрізів', () => {
     expect(client.getQueryDefaults(queryKeys.slices.one(700, PeriodKey)).structuralSharing).toBe(false);
     expect(client.getQueryDefaults(['documents']).structuralSharing).toBeUndefined();
 
-    // setQueryData не перебудовує дані: посилання на нові дані зберігається, replaceEqualDeep не викликається.
+    // setQueryData does not rebuild the data: the reference to the new data is kept, replaceEqualDeep is not called.
     const key = queryKeys.slices.one(700, PeriodKey);
     const first = { cellPermissions: { a: 1 } };
     const equalCopy = { cellPermissions: { a: 1 } };
@@ -259,8 +259,8 @@ describe('CL-02 · політика кешу зрізів', () => {
     expect(forSlice.staleTime).toBeGreaterThanOrEqual(5 * 60_000);
     expect(forSlice.refetchOnWindowFocus).toBe(false);
 
-    // ⚠ Політика адресна: перелік документів або довідник від неї не
-    // застигають на п'ять хвилин.
+    // ⚠ The policy is targeted: the document list or a reference book does not
+    // freeze for five minutes because of it.
     expect(client.getQueryDefaults(['documents']).refetchOnWindowFocus).toBeUndefined();
     expect(client.getQueryDefaults(queryKeys.registries.list()).staleTime).toBeUndefined();
   });
@@ -274,18 +274,18 @@ describe('C1-01 · приховані сітки «одна таблиця» н�
 
     const release = markSliceHidden(701, PeriodKey);
 
-    // Перерахунок, що щось записав: намір — увесь документ і період (`settleRecalculation`).
+    // A recalculation that wrote something: the intent is the whole document and period (`settleRecalculation`).
     await invalidateSlices(client, { documentId: DocumentId, periodKey: PeriodKey });
 
     expect(reads(700)).toBe(2);
-    // ⛔ Ядро: прихований зріз не запитувався, але позначений інвалідованим — сітка дочитає його при показі.
+    // ⛔ Core: the hidden slice was not requested but is marked invalidated - the grid will re-read it when shown.
     expect(reads(701)).toBe(1);
     expect(
       client.getQueryCache().find({ queryKey: queryKeys.slices.one(701, PeriodKey) })?.state.isInvalidated,
     ).toBe(true);
 
     release();
-    // Подвійне зняття не має знімати чужу позначку.
+    // A double clear must not remove someone else's mark.
     release();
 
     await invalidateSlices(client, { documentId: DocumentId, periodKey: PeriodKey });

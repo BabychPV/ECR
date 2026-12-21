@@ -9,18 +9,18 @@ import { testTheme } from '@/test/render';
 import { readSeedEnCatalog } from '@/test/seedSql';
 
 /**
- * ✎ project-general-ui (людина 18.12: «це функціонал теж має залишитися і всі інші параметри які дійсно потрібні»):
- * ПЕРЕЛІК усього, що дає вкладка General проєкту, і доказ, що після переробки на компактні рядки кожна дія досяжна —
- * за тими самими правами. Тексти — ключі (`⟦ключ⟧`): назва кнопки лишилась повною, як до переробки.
+ * ✎ project-general-ui (human 18.12: "this functionality must stay too, and all the other parameters that are really needed"):
+ * an INVENTORY of everything the project's General tab provides, and proof that after the rework into compact rows every action is reachable —
+ * under the same rights. The texts are keys (`⟦key⟧`): the button name stayed full, as before the rework.
  *
- * Перелік (рядок → дія → право):
+ * Inventory (row → action → right):
  *  Periods        — Current period → Pin… (Period.Configure + Manage) · Project window → Change window… (Manage) ·
- *                   Project owner → Change owner… (Manage) · Window system default → System default… (глобальне Project.Manage)
- *  Close policy   — Manage period policies… (глобальне Project.Manage)
+ *                   Project owner → Change owner… (Manage) · Window system default → System default… (global Project.Manage)
+ *  Close policy   — Manage period policies… (global Project.Manage)
  *  Year end       — Next-year project → Change year rollover… (Manage) · Rollover recipients → Edit… (Manage) ·
- *                   Rollover system default → Year rollover system defaults… (глобальне)
- *  Time zone etc. — Site time zone → Change… (чернетка + Manage) · Archive settings… (глобальне)
- *  PI data        — Strict PI stream rules → Enable… (Manage; є лише з полем `streamEnforcement`)
+ *                   Rollover system default → Year rollover system defaults… (global)
+ *  Time zone etc. — Site time zone → Change… (draft + Manage) · Archive settings… (global)
+ *  PI data        — Strict PI stream rules → Enable… (Manage; present only with the `streamEnforcement` field)
  */
 configure({ asyncUtilTimeout: 30_000 });
 
@@ -117,14 +117,14 @@ describe('ProjectSettingsPage, вкладка General: перелік дій п�
     serve({ grants: { 'Project:7': 'Manage' }, permissions: ['Project.Manage', 'Period.Configure', 'Security.ManageUsers'], status: 'Draft' });
     render(wrap(<ProjectSettingsPage projectId={7} view="general" />));
 
-    // Менеджер політик і діалоги — за `import()`, рядки rollover — після запитів: чекаємо кожну дію.
+    // The policy manager and the dialogs are behind `import()`, the rollover rows come after the requests: we wait for each action.
     for (const action of Actions) await waitFor(() => expect(button(action), action).not.toBeNull());
     for (const group of Groups) expect(document.querySelector(`[data-settings-group]`), group).not.toBeNull();
     expect([...document.querySelectorAll('[data-settings-group]')].map((g) => g.getAttribute('data-settings-group'))).toEqual([
       'periods', 'close-policy', 'year-end', 'time-zone-archive', 'pi-data',
     ]);
     expect([...document.querySelectorAll('[data-setting-row]')].map((r) => r.getAttribute('data-setting-row'))).toEqual([...Rows]);
-    // Пояснення — не на сторінці: у рядку лише «?», а довгий текст у діалозі.
+    // The explanation is not on the page: the row has only "?", and the long text is in the dialog.
     expect(document.querySelector('[data-current-period-explain]')).toBeNull();
     expect(document.querySelectorAll('[data-setting-row] [data-hint-text]').length).toBeGreaterThanOrEqual(Rows.length);
   });

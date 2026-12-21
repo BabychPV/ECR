@@ -6,13 +6,13 @@ import { MemoryRouter } from 'react-router-dom';
 import { SourcesPage } from '@/pages/admin/SourcesPage';
 
 /**
- * `/admin/sources` лише з `Integration.View` (сервер `0e73e80e`): з'єднання
- * видно, дій немає, а перелік СУТНОСТЕЙ збору (`/api/v1/sources`, лише
- * `Manage`) відповідає `403` — і сторінка має це сказати, а не показати
- * «сутностей немає» (`L10`: «немає прав» ≠ «порожньо»).
+ * `/admin/sources` with only `Integration.View` (server `0e73e80e`): connections are
+ * visible, there are no actions, and the list of collection ENTITIES (`/api/v1/sources`, only
+ * `Manage`) answers `403` — and the page has to say so, rather than show
+ * «no entities» (`L10`: «no permission» ≠ «empty»).
  *
- * ⚠ Сервер тут відтворено відповідями, а не перевіркою прав у клієнті: сама
- * сторінка прав на перелік не перевіряє, вона показує те, що відповів сервер.
+ * ⚠ The server here is reproduced by responses, not by a permission check in the client: the page
+ * itself does not check permissions for the list, it shows what the server answered.
  */
 const Connection = {
   catalog: 'ProdAF',
@@ -41,7 +41,7 @@ const Entity = {
   transport: 'Rest',
 };
 
-/** Та сама форма, якою сервер відмовляє в праві (`ECR-AUTH-0403`). */
+/** The same shape in which the server denies a permission (`ECR-AUTH-0403`). */
 const EntitiesForbidden = {
   title: 'Access denied',
   status: 403,
@@ -55,7 +55,7 @@ function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 }
 
-/** Сервер: з'єднання — за View або Manage; сутності — лише за Manage. */
+/** Server: connections — by View or Manage; entities — only by Manage. */
 function serve(permissions: string[]): void {
   const has = (permission: string): boolean => permissions.includes(permission);
 
@@ -105,7 +105,7 @@ function show(): void {
   );
 }
 
-/** Таблиця сутностей збору — єдина таблиця сторінки поза секцією з'єднань. */
+/** The table of collection entities is the only table of the page outside the connections section. */
 function entitiesTable(): HTMLElement | null {
   return (
     [...document.querySelectorAll<HTMLElement>('[data-table-state]')].find(
@@ -125,8 +125,8 @@ describe('SourcesPage лише з Integration.View', () => {
 
     await screen.findByText('Main PI server');
 
-    // Дочекатися профілю: інакше «кнопки немає» було б правдою лише тому,
-    // що `useSession` ще не відповів.
+    // Wait for the profile: otherwise «there is no button» would be true only because
+    // `useSession` has not answered yet.
     await waitFor(() => expect(entitiesTable()?.querySelector('[role="alert"]')).toBeTruthy());
 
     expect(document.querySelector('[data-new-connection]')).toBeNull();
@@ -147,7 +147,7 @@ describe('SourcesPage лише з Integration.View', () => {
     expect(alert.textContent).toContain('ECR-AUTH-0403');
     expect(entitiesTable()?.textContent ?? '').not.toMatch(/sources\.empty/);
 
-    // Сторінка не зламалась: з'єднання поруч на місці.
+    // The page did not break: the connections next to it are in place.
     expect(await screen.findByText('Main PI server')).toBeTruthy();
   });
 });
@@ -157,7 +157,7 @@ describe('SourcesPage лише з Integration.Manage', () => {
     serve(['Integration.Manage']);
     show();
 
-    // ✎ integ-pi-wizard-6: назву з'єднання видно двічі — картка з його сутностями і перелік з'єднань.
+    // ✎ integ-pi-wizard-6: the connection name is visible twice — the card with its entities and the list of connections.
     await screen.findAllByText('Main PI server');
     await screen.findByText('Field weather feed');
 

@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { expect, test, type Page } from '@playwright/test';
 
 /**
@@ -6,8 +8,21 @@ import { expect, test, type Page } from '@playwright/test';
  */
 const Admin = { user: 'e2e-admin', password: 'E2E-Adm1n-Work-2026!' };
 
-/** Скільки правил пише прохід (`ConsistencyCheckJob.KnownRules`). */
-const KnownRules = 14;
+/**
+ * Rules the pass writes (`ConsistencyCheckJob.KnownRules`), read from the client list `ConsistencyRuleCodes` with the same
+ * pattern as the `ConsistencyRuleCatalogTests` guard, which keeps it equal to the server list: adding a rule needs no edit here.
+ */
+const KnownRules = readRuleCodes();
+
+/** Integrity rules (integ-data-integrity-invariants, human 20.12) - must be in the block. */
+const IntegrityRules = [
+  'CALC_DUPLICATE_CURRENT_RESULT',
+  'CALC_CURRENT_RUN_NOT_SUCCEEDED',
+  'CALC_UNMARKED_INPUT_CHANGE',
+  'CALC_PERIOD_MIXED_RUNS',
+  'CALC_ORPHAN_CURRENT_RESULT',
+  'CALC_DUPLICATE_SOURCE_ROW',
+];
 
 const PeriodKey = process.env['ECR_E2E_PERIOD'] ?? '';
 
@@ -28,7 +43,11 @@ test.describe('Consistency issues: перевірки останнього пр�
 
     const block = page.locator('[data-checks-performed]');
     await expect(block, 'немає блоку «перевірки останнього прогону»').toBeVisible({ timeout: 30_000 });
-    await expect(block.getByRole('listitem')).toHaveCount(KnownRules);
+    await expect(block.getByRole('listitem')).toHaveCount(KnownRules.length);
+    for (const rule of IntegrityRules) {
+      expect(KnownRules, `client list misses ${rule}`).toContain(rule);
+      await expect(block.locator(`[data-rule="${rule}"]`)).toBeVisible();
+    }
     await expect(block.locator('[data-rule="CALC_RESULT_VERSION_NOT_EFFECTIVE"]')).toBeVisible();
 
     // Клік по правилу — фільтр журналу за ним (у адресі й у кнопці).
@@ -48,6 +67,19 @@ test.describe('Consistency issues: перевірки останнього пр�
     }
   });
 });
+
+function readRuleCodes(): string[] {
+  const source = readFileSync(
+    fileURLToPath(new URL('../src/features/consistency/consistencyRules.ts', import.meta.url)),
+    'utf8',
+  );
+  const body = /ConsistencyRuleCodes = \[(?<body>[^\]]*)\]/.exec(source)?.groups?.['body'] ?? '';
+  const codes = [...body.matchAll(/'([A-Z_]+)'/g)].map((m) => m[1] ?? '');
+  if (codes.length === 0) {
+    throw new Error('ConsistencyRuleCodes not found in consistencyRules.ts');
+  }
+  return codes;
+}
 
 async function signIn(page: Page, user: string, password: string): Promise<void> {
   await page.goto('/login');

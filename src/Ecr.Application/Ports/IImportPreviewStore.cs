@@ -3,7 +3,7 @@
 namespace Ecr.Application.Ports;
 
 /// <summary>
-/// Тимчасове сховище побудованих diff-ів імпорту.
+/// Temporary store of built import diffs.
 /// </summary>
 /// <remarks>
 /// ⚠ Імпорт розділений на перегляд і застосування (ФВ-4.3), а між ними
@@ -12,18 +12,18 @@ namespace Ecr.Application.Ports;
 /// пам'яті він знайшовся б лише тоді, коли пощастило потрапити на той самий
 /// інстанс, і «застосувати» ламалося б випадково.
 /// <para>
-/// ⛔ Строк життя обмежений навмисно. Diff — це знімок чужих даних на момент
-/// перегляду; застосований через добу, він перезаписав би роботу, зроблену
-/// після нього. Строк уводить межу, після якої треба переглянути ще раз.
+/// ⛔ The lifetime is limited deliberately. A diff is a snapshot of someone else's data at the moment of
+/// preview; applied a day later, it would overwrite work done
+/// after it. The lifetime introduces a bound after which one must preview again.
 /// </para>
 /// </remarks>
 public interface IImportPreviewStore
 {
-    /// <summary>Зберігає diff під токеном.</summary>
-    /// <param name="token">Токен перегляду.</param>
-    /// <param name="payloadJson">Серіалізований diff.</param>
-    /// <param name="lifetime">Скільки живе.</param>
-    /// <param name="ct">Скасування.</param>
+    /// <summary>Stores a diff under a token.</summary>
+    /// <param name="token">Preview token.</param>
+    /// <param name="payloadJson">Serialized diff.</param>
+    /// <param name="lifetime">How long it lives.</param>
+    /// <param name="ct">Cancellation.</param>
     public Task SaveAsync(string token, string payloadJson, TimeSpan lifetime, CancellationToken ct);
 
     /// <summary>Читає diff; <c>null</c> — токена немає або строк вийшов.</summary>
@@ -31,13 +31,13 @@ public interface IImportPreviewStore
     /// <param name="ct">Скасування.</param>
     public Task<string?> FindAsync(string token, CancellationToken ct);
 
-    /// <summary>Прибирає застосований diff.</summary>
-    /// <param name="token">Токен перегляду.</param>
-    /// <param name="ct">Скасування.</param>
+    /// <summary>Removes an applied diff.</summary>
+    /// <param name="token">Preview token.</param>
+    /// <param name="ct">Cancellation.</param>
     /// <remarks>
-    /// ⚠ Прибирається саме після застосування: інакше той самий diff можна
-    /// було б застосувати двічі, а вдруге він уже писав би поверх власного
-    /// результату, вважаючи його чужою правкою.
+    /// ⚠ It is removed precisely after applying: otherwise the same diff could
+    /// be applied twice, and the second time it would write over its own
+    /// result, taking it for someone else's edit.
     /// </remarks>
     public Task RemoveAsync(string token, CancellationToken ct);
 }

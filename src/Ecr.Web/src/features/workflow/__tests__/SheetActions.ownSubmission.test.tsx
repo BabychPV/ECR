@@ -5,13 +5,13 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { SheetActions } from '../SheetActions';
 
 /**
- * D-440 (BRIEF-1021 П.4): правило чотирьох очей скасоване — автор подання з
- * грантом `Approve` бачить «Approve»/«Reject» на власному аркуші (доти A2-08
- * ховав їх за ознакою сервера `canRecall`). Без гранта `Approve` кнопок, як і
- * раніше, немає: доступ розподіляють лише ролі.
+ * D-440 (BRIEF-1021 П.4): the four-eyes rule is cancelled - a submission author with
+ * the `Approve` grant sees "Approve"/"Reject" on their own sheet (until then A2-08
+ * hid them by the server marker `canRecall`). Without the `Approve` grant there are no buttons, as
+ * before: access is distributed only by roles.
  *
- * ⛔ Мутація: повернути приховування за `canRecall` у `canApprove`/`canReject` —
- * червоніє перший тест.
+ * ⛔ Mutation: return the hiding by `canRecall` into `canApprove`/`canReject` -
+ * the first test turns red.
  */
 
 const DocumentId = 1;
@@ -52,8 +52,8 @@ function show(canRecall: boolean, grant: 'Approve' | 'Write' = 'Approve'): void 
     'fetch',
     vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
-      // ✎ PB2-P2-2: Approve/Reject на поданому аркуші вирішує відповідь сервера, не грант `/me`; тут сервер
-      // відповідає так, як відповів би за цим грантом (Approve → погоджувач, Write → ні).
+      // ✎ PB2-P2-2: Approve/Reject on a submitted sheet is decided by the server answer, not the `/me` grant; here the server
+      // answers the way it would by this grant (Approve → approver, Write → no).
       if (url.includes('/approver-edit')) return json({ canApproverEdit: grant === 'Approve' });
       if (url.includes('/api/v1/me')) return json({ ...Me, grants: { 'Project:7': grant } });
       if (url.includes('/recall?')) {
@@ -82,7 +82,7 @@ function show(canRecall: boolean, grant: 'Approve' | 'Write' = 'Approve'): void 
   );
 }
 
-// ⚠ Каталогу немає: назви кнопок — ключі в маркерах (`⟦workflow.approve⟧`).
+// ⚠ There is no catalog: the button names are keys in markers (`⟦workflow.approve⟧`).
 const ApproveButton = /workflow\.approve\W?$/i;
 const RejectButton = /workflow\.reject\W?$/i;
 const RecallButton = /workflow\.recall\W?$/i;

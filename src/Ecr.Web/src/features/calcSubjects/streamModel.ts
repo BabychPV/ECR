@@ -4,17 +4,17 @@ import { t } from '@/shared/i18n';
 import type { CalcSubjectPipeline, CalcSubjectPipelineStep, CalcSubjectResult, CalcSubjectStream, CalcSubjectSyncState } from './api';
 
 /**
- * Модель розділу «Зовнішні розрахунки» — чисті функції без знання конкретного потоку (DESIGN calc-universal-pi §0):
- * порожня конфігурація, людський опис cron, стан кроків ланцюга з відповіді `…/pipeline` і зведення результатів у рядки.
- * ⛔ Жодних кодів потоків, форм чи назв колонок: усе, що тут є, — загальні механізми над конфігурацією.
+ * Model of the «External calculations» section — pure functions with no knowledge of a concrete stream (DESIGN calc-universal-pi §0):
+ * empty configuration, human description of cron, chain step state from the `…/pipeline` response and result roll-up into rows.
+ * ⛔ No stream codes, forms or column names: everything here is a general mechanism over configuration.
  */
 
-/** Потік без налаштування: старий розрахунок із власним запитом (не потік) — сервер віддає 404 на `…/pipeline` і `…/stream`. */
+/** A stream without settings: an old calculation with its own query (not a stream) — the server returns 404 on `…/pipeline` and `…/stream`. */
 export function isNotStream(error: unknown): boolean {
   return error instanceof EcrApiError && error.problem.status === 404;
 }
 
-/** ✎ fx-live-b64-meds (AC-2): сервер віддає розрахунку без потоку 200 з порожнім ланцюгом (без 404 у консолі). */
+/** ✎ fx-live-b64-meds (AC-2): for a calculation without a stream the server returns 200 with an empty chain (no 404 in the console). */
 export function isEmptyChain(pipeline: CalcSubjectPipeline | undefined): boolean {
   return pipeline !== undefined && pipeline.steps.length === 0;
 }
@@ -24,7 +24,7 @@ export const GRAINS = ['Event', 'Day', 'Month'] as const;
 export const DATA_TYPES = ['Text', 'Number', 'Date'] as const;
 export const VIEW_KINDS = ['Input', 'Output', 'Permit', 'Service'] as const;
 
-/** Порожній потік для майстра «Новий потік»: адмін заповнює все з нуля. */
+/** Empty stream for the «New stream» wizard: the admin fills everything from scratch. */
 export function emptyStream(): CalcSubjectStream {
   return {
     code: '',
@@ -58,7 +58,7 @@ export function emptyStream(): CalcSubjectStream {
   };
 }
 
-/** Людський опис cron (5 полів): типові форми словами, решта — «за власним розкладом». `null` — порожньо. */
+/** Human description of cron (5 fields): typical forms in words, the rest — «on its own schedule». `null` — empty. */
 export function describeCron(cron: string | null): string | null {
   const text = (cron ?? '').trim();
   if (text.length === 0) return null;
@@ -79,16 +79,16 @@ export function describeCron(cron: string | null): string | null {
   return t('extcalc.cron.custom', { cron: text });
 }
 
-/** Кроки ланцюга, які сервер ще не віддає в `…/pipeline`: показуються як «ще недоступно». */
+/** Chain steps the server does not return in `…/pipeline` yet: shown as «not available yet». */
 export type ChainKey = 'source' | 'receive' | 'calc' | 'permit' | 'datasets';
 export const CHAIN: readonly ChainKey[] = ['source', 'receive', 'calc', 'permit', 'datasets'];
 
 export interface ChainStep {
   readonly key: ChainKey;
   readonly state: PipelineStepState;
-  /** Головне число кроку (рядків / результатів); `null` — крок не рахує. */
+  /** Main number of a step (rows / results); `null` — the step does not count. */
   readonly points: number | null;
-  /** `false` — сервер цього кроку ще не віддає. */
+  /** `false` — the server does not return this step yet. */
   readonly available: boolean;
 }
 
@@ -96,19 +96,19 @@ function count(steps: readonly CalcSubjectPipelineStep[], key: string): number {
   return steps.filter((s) => s.step === key).reduce((sum, s) => sum + s.count, 0);
 }
 
-/** Крок `step` відповіді ланцюга (перший із таким ім'ям). */
+/** Step `step` of the chain response (the first with such a name). */
 export function stepOf(pipeline: CalcSubjectPipeline | undefined, key: string): CalcSubjectPipelineStep | undefined {
   return pipeline?.steps.find((s) => s.step === key);
 }
 
 /**
- * Стан п'яти кроків із відповіді сервера. Перший крок, що звузив набір до нуля, — `zero` (рамка й текст причини);
- * наступні — `idle` (їхньої вини немає), як у «Конвеєрі даних».
+ * State of the five steps from the server response. The first step that narrowed the set to zero is `zero` (frame and reason text);
+ * the following are `idle` (not their fault), as in the «Data pipeline».
  */
 export function chainOf(
   pipeline: CalcSubjectPipeline | undefined,
   syncState?: CalcSubjectSyncState,
-  /** ✎ fx-live-b72-meds (AC-1): новий синк уже йде — крок «Джерело» не показує FAILED минулого прогону. */
+  /** ✎ fx-live-b72-meds (AC-1): a new sync is already running — the «Source» step does not show FAILED of the previous run. */
   syncActive = false,
 ): ChainStep[] {
   const steps = pipeline?.steps ?? [];
@@ -118,7 +118,7 @@ export function chainOf(
   const hasPermit = steps.some((s) => s.step === 'permitMatched' || s.step === 'permitUnknown');
   const matched = count(steps, 'permitMatched');
   const unknown = count(steps, 'permitUnknown');
-  // `reportView` — вʼюха `rpt.cs_<Код>`, з якої читають звітні набори потоку (✎ calc-pi-2b).
+  // `reportView` — the view `rpt.cs_<Code>` from which the stream's report sets are read (✎ calc-pi-2b).
   const hasDatasets = steps.some((s) => s.step === 'reportView');
 
   const settledState: PipelineStepState = status === 'Failed' ? 'error' : status === 'Never' ? 'idle' : 'ok';
@@ -132,8 +132,8 @@ export function chainOf(
   const receive: ChainStep = {
     key: 'receive',
     points: stored,
-    // ✎ fx-live-b70-meds: збережені рядки — це «одержано», навіть коли останній синк Failed (тайм-аут PI): невдача синку —
-    // попередження, а не «дані не доходять». Idle — лише коли рядків немає, а джерело ще не відпрацювало.
+    // ✎ fx-live-b70-meds: stored rows mean «received» even when the last sync is Failed (PI timeout): a sync failure is
+    // a warning, not «data is not arriving». Idle — only when there are no rows and the source has not worked yet.
     state: stored > 0 ? (settledState !== 'ok' || receiveWarn ? 'warn' : 'ok') : settledState !== 'ok' ? 'idle' : 'zero',
     available: true,
   };
@@ -160,23 +160,23 @@ export function chainOf(
       available: hasDatasets,
     },
   ];
-  // ✎ all1217-pi-data-flow (дефект людини 17.12): синк іде — «дані не доходять» (idle) неправда, дані якраз ідуть; показуємо
-  // «синхронізується…». Решта станів (ok/warn/zero/off) — як були: вони про вже збережене.
+  // ✎ all1217-pi-data-flow (human defect 17.12): a sync is running — «data is not arriving» (idle) is untrue, data is just arriving; show
+  // «synchronizing…». The remaining states (ok/warn/zero/off) are as they were: they concern what is already stored.
   return syncActive ? steps5.map((s) => (s.state === 'idle' ? { ...s, state: 'syncing' } : s)) : steps5;
 }
 
-/** Одиниця результату для показу: безрозмірна «one» — не підпис («0,00000193 one»), а відсутність одиниці. */
+/** Result unit for display: the dimensionless «one» is not a label («0,00000193 one») but the absence of a unit. */
 export function displayUnit(unitCode: string | undefined | null): string {
   return unitCode === undefined || unitCode === null || unitCode === 'one' ? '' : unitCode;
 }
 
-/** Один рядок таблиці «вхід | розраховане | дозвіл»: результати, зведені за ключем рядка джерела. */
+/** One row of the «input | calculated | permit» table: results grouped by the source row key. */
 export interface RowGroup {
   readonly key: string;
   readonly outputs: readonly CalcSubjectResult[];
 }
 
-/** Зводить плоскі результати прогону в рядки за `sourceRowKey` (порядок першої появи). */
+/** Groups flat run results into rows by `sourceRowKey` (order of first appearance). */
 export function groupResultRows(items: readonly CalcSubjectResult[]): RowGroup[] {
   const map = new Map<string, CalcSubjectResult[]>();
   for (const item of items) {
@@ -188,7 +188,7 @@ export function groupResultRows(items: readonly CalcSubjectResult[]): RowGroup[]
   return [...map.entries()].map(([key, outputs]) => ({ key, outputs }));
 }
 
-/** Додає у вигляд колонки Input з колонок preview, яких там ще немає («Заповнити з останнього синку»). */
+/** Adds Input columns to the view from preview columns that are not there yet («Fill from the last sync»). */
 export function fillViewColumns(stream: CalcSubjectStream, columns: readonly string[]): CalcSubjectStream['viewColumns'] {
   const known = new Set(stream.viewColumns.map((c) => c.sourceName.toLowerCase()));
   const added = [...columns, ...stream.slots.map((s) => s.name)]

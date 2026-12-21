@@ -8,19 +8,19 @@ import { resetPending } from '../pendingStore';
 import { DocumentGrid } from '../DocumentGrid';
 
 /**
- * Відмова довідника в комірці `Lookup` виглядала як «довідник не наповнили».
+ * A registry failure in a `Lookup` cell looked like "the registry was not populated".
  *
- * ⛔ Це єдине місце класу «невдалий запит = даних немає», яке щодня бачить
- * ОПЕРАТОР, а не адміністратор. Відмова `GET /api/v1/registries` (чи
- * `…/entries`) робила випадний список у комірці порожнім і мовчала. Оператор
- * читав це як «конфігуратор не завів записи» — і далі або зупиняв заповнення
- * з неправдивою скаргою, або, оскільки комірка деградує до текстового поля,
- * вписував значення руками: у документ їхав рядок, якого в довіднику немає.
+ * ⛔ This is the only place of the "failed request = no data" class that is seen every day by the
+ * OPERATOR, not the administrator. A failure of `GET /api/v1/registries` (or
+ * `…/entries`) left the dropdown in the cell empty and said nothing. The operator
+ * read this as "the configurator did not enter any records" — and then either stopped filling in
+ * with a false complaint, or, since the cell degrades to a text field,
+ * typed the value by hand: a string that is not in the registry went into the document.
  *
- * ⚠ Деградація сама по собі ПРАВИЛЬНА і залишена: коментар у `gridColumns`
- * пояснює, що редактор не має падати, поки довідник їде або поки колонку
- * налаштовано без нього. Дефект був у тому, що третій випадок — сервер
- * ВІДМОВИВ — потрапляв у ту саму гілку без жодного сліду на екрані.
+ * ⚠ The degradation itself is CORRECT and kept: the comment in `gridColumns`
+ * explains that the editor must not fail while the registry is loading or while the column is
+ * configured without one. The defect was that the third case — the server
+ * REFUSED — fell into the same branch with no trace on screen.
  */
 
 vi.mock('@revolist/react-datagrid', () => ({
@@ -44,8 +44,8 @@ function sliceFixture(): TableSliceDto {
         isReadOnly: false,
         isRequired: false,
         isRequiredByMethodology: false,
-        // ⚠ Саме непорожній `lookupRegistryDefId`: без нього сітка не запитує
-        // довідників узагалі, і тест лишався б зеленим на будь-якому коді.
+        // ⚠ Specifically a non-empty `lookupRegistryDefId`: without it the grid does not request
+        // registries at all, and the test would stay green on any code.
         lookupRegistryDefId: 42,
         ordinal: 0,
         unitId: null,
@@ -73,8 +73,8 @@ const RegistriesRefusal = {
   detail: 'перелік довідників прочитати не вдалося',
   errorCode: 'ECR-SYS-0500',
   correlationId: 'cid-lookup-1',
-  // ⚠ Без цієї ознаки подробиця до екрана не доходить (рішення людини про
-  // мову, `problemText.ts`) — а тест саме про те, що людина бачить причину.
+  // ⚠ Without this marker the detail does not reach the screen (human decision on
+  // language, `problemText.ts`) — and the test is exactly about the person seeing the cause.
   messageKey: 'err.ECR-SYS-0500.unexpected',
 };
 
@@ -145,10 +145,10 @@ describe('DocumentGrid: відмова довідника не виглядає 
     await screen.findByTestId('revogrid-stub');
 
     /*
-     * ⛔ Головне твердження. До правки тут не було НІЧОГО: відмова
-     * `registriesList` лишала `lookupEntriesByRegistryId` порожньою мапою, і
-     * єдина `AsyncBoundary` цієї сітки стереже лише `slice.error`, тобто зовсім
-     * інший запит.
+     * ⛔ The main assertion. Before the fix there was NOTHING here: a `registriesList`
+     * failure left `lookupEntriesByRegistryId` an empty map, and
+     * this grid's only `AsyncBoundary` guards just `slice.error`, i.e. a completely
+     * different request.
      */
     const alert = await waitFor(() => screen.getByRole('alert'));
 
@@ -158,22 +158,22 @@ describe('DocumentGrid: відмова довідника не виглядає 
 
   it('сітка при цьому ЛИШАЄТЬСЯ робочою — відмова довідника не забирає таблицю', async () => {
     /*
-     * ⚠ Дзеркало, і воно тут не формальне. Спокуса «показати помилку» —
-     * підняти її в `AsyncBoundary` і сховати сітку цілком. Це було б гірше за
-     * мовчання: одна колонка з довідником зробила б увесь аркуш
-     * незаповнюваним, хоч решта колонок працює.
+     * ⚠ A mirror, and not a formal one here. The temptation "to show the error" is to
+     * lift it into `AsyncBoundary` and hide the whole grid. That would be worse than
+     * silence: one column with a registry would make the whole sheet
+     * unfillable, even though the other columns work.
      */
     mockServer(true);
     show();
 
     /*
-     * ⛔ Порядок тут — половина доказу, і перша редакція цього випадку його не
-     * мала. Я просто питав, чи є сітка, — і вона була, бо на той момент
-     * відмова довідника ще не приїхала. Мутація «підняти `lookupError` у
-     * `AsyncBoundary`» (тобто сховати сітку цілком) лишала тест ЗЕЛЕНИМ.
+     * ⛔ The order here is half of the proof, and the first edition of this case did not
+     * have it. I simply asked whether the grid exists — and it did, because at that moment
+     * the registry failure had not yet arrived. The mutation "lift `lookupError` into
+     * `AsyncBoundary`" (i.e. hide the whole grid) left the test GREEN.
      *
-     * ⚠ Тому спершу чекаємо на банер — це і є момент, коли відмова вже в
-     * стані, — і лише ПІСЛЯ цього питаємо про сітку.
+     * ⚠ So we first wait for the banner — that is the moment when the failure is already in
+     * state — and only AFTER that ask about the grid.
      */
     await waitFor(() => screen.getByRole('alert'));
 
@@ -187,8 +187,8 @@ describe('DocumentGrid: відмова довідника не виглядає 
 
     await screen.findByTestId('revogrid-stub');
 
-    // ⚠ Дочекатися саме тиші: `getByRole` одразу після монтування був би
-    // зеленим і на зламаному коді, бо запит ще в дорозі.
+    // ⚠ Wait specifically for quiet: `getByRole` right after mount would be
+    // green even on broken code, because the request is still in flight.
     await waitFor(() => {
       expect(screen.getByRole('button', { name: /grid\.undo/ })).toBeTruthy();
     });

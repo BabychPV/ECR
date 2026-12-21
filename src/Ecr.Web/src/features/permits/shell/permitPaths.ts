@@ -1,9 +1,9 @@
 /**
- * Адреси розділів Permits для компонентів `features/permits`.
+ * Addresses of the Permits sections for the `features/permits` components.
  *
- * ⛔ Не `routes.adminPermits.path`: шари клієнта йдуть лише вниз (`features ↛ app`,
- * `ClientLayerRulesTests`), тож `features` не імпортує реєстр маршрутів. Збіг цих адрес із
- * реєстром стереже `app/__tests__/permitsRoutes.test.tsx`.
+ * ⛔ Not `routes.adminPermits.path`: client layers go only downwards (`features ↛ app`,
+ * `ClientLayerRulesTests`), so `features` does not import the route registry. The match of these addresses with
+ * the registry is guarded by `app/__tests__/permitsRoutes.test.tsx`.
  */
 export const PermitsPaths = {
   permits: '/admin/permits',
@@ -14,12 +14,12 @@ export const PermitsPaths = {
   nae: '/admin/permits/nae',
 } as const;
 
-/** Майстер імпорту лімітів із Excel для дозволу (NAE-план N5): `/admin/permits/:id/import`. */
+/** Wizard for importing limits from Excel for a permit (NAE plan N5): `/admin/permits/:id/import`. */
 export function permitImportPath(permitId: number): string {
   return `${PermitsPaths.permits}/${String(permitId)}/import`;
 }
 
-/** Адреса редактора типу за кодом (код — літери, цифри й `_`, але кодується про всяк випадок). */
+/** Address of the type editor by code (the code is letters, digits and `_`, but encoded just in case). */
 export function typeEditorPath(code: string): string {
   return `${PermitsPaths.types}/${encodeURIComponent(code)}`;
 }

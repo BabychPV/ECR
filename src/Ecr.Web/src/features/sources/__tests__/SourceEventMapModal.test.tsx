@@ -8,9 +8,9 @@ import { SourceEventMapModal } from '../SourceEventMapModal';
 import type { SourceEventMap } from '../sourceEventsApi';
 
 /**
- * Форма мапінгу подій (HSE301 A6-UI) проти заглушки `fetch`: новий мапінг не зберігається, доки відома наперед
- * відмова (`$start`/`$end`, документ, таблиця); наявний — `PUT` рівно з тим, що в сітці; проба йде з шаблоном
- * сутності й атрибутами мапінгу, а незіставлене значення PI додається в таблицю відповідностей одним кліком.
+ * Event mapping form (HSE301 A6-UI) against a `fetch` stub: a new mapping is not saved while a refusal is known in advance
+ * (`$start`/`$end`, document, table); an existing one sends `PUT` with exactly what is in the grid; the probe goes with the entity
+ * template and the mapping attributes, and an unmapped PI value is added to the correspondence table in one click.
  */
 
 interface Sent {
@@ -161,7 +161,7 @@ describe('SourceEventMapModal', () => {
     for (const problem of ['documentRequired', 'tableRequired', 'startEndRequired']) {
       expect(form.querySelector(`[data-source-event-map-problem="${problem}"]`)).not.toBeNull();
     }
-    // $start і $end — уже рядками сітки, людина лише обирає колонку.
+    // $start and $end are already grid rows; the person only chooses the column.
     expect(form.querySelector('[data-source-event-field="$start"]')).not.toBeNull();
     expect(form.querySelector('[data-source-event-field="$end"]')).not.toBeNull();
   });
@@ -187,7 +187,7 @@ describe('SourceEventMapModal', () => {
     expect(put?.body).toEqual({
       volumeMode: 'None',
       isActive: true,
-      // AN-40 / L9-06: версія, з якої відкрито форму, — у тілі PUT.
+      // AN-40 / L9-06: the version from which the form was opened is in the PUT body.
       rowVersion: '00000000000007D1',
       filterAttribute: null,
       filterScope: null,
@@ -224,22 +224,22 @@ describe('SourceEventMapModal', () => {
       maxEvents: 20,
     });
 
-    // V6 уже зіставлено — пропонується лише V8.
+    // V6 is already mapped: only V8 is offered.
     expect(form.querySelector('[data-source-event-probe-add="V6"]')).toBeNull();
     fireEvent.click(form.querySelector<HTMLElement>('[data-source-event-probe-add="V8"]')!);
 
     await waitFor(() => expect(form.querySelectorAll('[data-source-event-value-pair]')).toHaveLength(2));
-    // Нова пара без запису довідника — зберегти не можна, доки його не обрано.
+    // A new pair without a reference record cannot be saved until one is chosen.
     expect(form.querySelector('[data-source-event-map-problem="valueMapIncomplete"]')).not.toBeNull();
   });
 });
 
 /**
- * Клавіатура у формі мапінгу (WCAG 2.4.3, 2.4.6, 2.1.1).
+ * Keyboard in the mapping form (WCAG 2.4.3, 2.4.6, 2.1.1).
  *
- * ⛔ Мутаційні докази (перевірено руками 2026-09-30): прибрати `summary.current?.focus()` у
- * `SourceEventProbePanel` → червоний «підсумок проби»; прибрати `aria-label` у кнопок «Прибрати» → червоний
- * «різні імена»; прибрати `tabIndex={0}` з контейнера таблиці проби → червоний «прокрутка».
+ * ⛔ Mutation proofs (checked by hand 2026-09-30): remove `summary.current?.focus()` in
+ * `SourceEventProbePanel` → red "probe summary"; remove `aria-label` on the "Remove" buttons → red
+ * "different names"; remove `tabIndex={0}` from the probe table container → red "scrolling".
  */
 describe('SourceEventMapModal — клавіатура', () => {
   it('підсумок проби отримує фокус; таблицю проби можна прокрутити з клавіатури', async () => {

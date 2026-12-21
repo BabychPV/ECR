@@ -4,7 +4,7 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace Ecr.Api.Controllers;
 
-/// <summary>Операції над періодом.</summary>
+/// <summary>Operations on a period.</summary>
 [ApiController]
 [Route("api/v1/periods")]
 [Authorize]
@@ -40,8 +40,8 @@ public sealed class PeriodsController(ReopenPeriodHandler reopen) : ControllerBa
     {
         ArgumentNullException.ThrowIfNull(request);
 
-        // Право Period.Reopen перевіряє обробник: воно небезпечне, і рішення
-        // має ухвалюватися там само, де виконується дія.
+        // The Period.Reopen right is checked by the handler: it is dangerous, and the decision
+        // must be made in the same place where the action is performed.
         await reopen.HandleAsync(id, request.Reason, request.Until, ct).ConfigureAwait(false);
         return NoContent();
     }

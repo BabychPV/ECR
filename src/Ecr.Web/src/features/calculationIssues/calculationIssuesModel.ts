@@ -4,21 +4,21 @@ import { isLockedMissingInput } from './lockedMonths';
 import { isPersonFacingIssue } from './personFacing';
 
 /**
- * Проблеми, що стосуються таблиць активного аркуша.
+ * Issues that concern the tables of the active sheet.
  *
- * Запит повертає проблеми всіх таблиць документа для копії (або для оригіналів), а екран показує один аркуш,
- * тому зайве відсікається: за копією аркуша (`sheetCopyId` збігається) і за кодом таблиці серед таблиць аркуша.
- * Порядок - як у відповіді сервера.
+ * The request returns the issues of all tables of the document for the copy (or for the originals), while the screen shows one sheet,
+ * so the excess is cut off: by the sheet copy (`sheetCopyId` matches) and by the table code among the sheet's tables.
+ * The order is as in the server response.
  */
 export function issuesOfSheet(
   data: CalculationIssues | undefined,
   tables: readonly DocumentTableDto[],
   sheetCopyId: number | null,
-  /** ✎ integ-required-inputs-submit-gap AC-3: заблоковані робочим процесом місяці (`lockedMonths.ts`) — їхній «Missing input» бейджа не дає. */
+  /** ✎ integ-required-inputs-submit-gap AC-3: months locked by the workflow (`lockedMonths.ts`) — their "Missing input" gives no badge. */
   lockedMonths: ReadonlySet<string> = new Set(),
   periodKey: number | null = null,
 ): readonly CalculationIssue[] {
-  // `items` обов'язковий у контракті; перевірка лишається, бо відповідь без нього не має валити сторінку.
+  // `items` is required in the contract; the check stays because a response without it must not bring down the page.
   const items: readonly CalculationIssue[] | undefined = data?.items;
   if (!Array.isArray(items)) return [];
 
@@ -34,8 +34,8 @@ export function issuesOfSheet(
 }
 
 /**
- * Група причини рядка — той самий поділ, що `groupUnmatchedRows` (`unmatchedRowsModel.ts`): у переліку Issues кожна група
- * таблиці — один пункт («N rows»).
+ * The row reason group — the same split as `groupUnmatchedRows` (`unmatchedRowsModel.ts`): in the Issues list each group
+ * of a table is one item ("N rows").
  */
 function causeGroupOf(kind: string): string {
   switch (kind) {
@@ -51,12 +51,12 @@ function causeGroupOf(kind: string): string {
 }
 
 /**
- * Скільки пунктів Issues дає кожна таблиця (за кодом); таблиці без проблем у мапі немає.
+ * How many Issues items each table gives (by code); a table without issues is absent from the map.
  *
- * ✎ integ-issues-freshness AC-2: лише проблеми, які бачить людина (`isPersonFacingIssue` — те саме правило, що в Issues):
- * рядок, відсіяний фільтром активності, бейджа не дає — інакше «1» біля таблиці поруч із «Nothing to fix».
- * ✎ Рішення координатора 29.11 (Q2): число бейджа = число ПУНКТІВ Issues цієї таблиці (група причини — один пункт), а не
- * сирих рядків: людина не бачить «1» біля таблиці поруч із «3» у переліку.
+ * ✎ integ-issues-freshness AC-2: only issues the person sees (`isPersonFacingIssue` — the same rule as in Issues):
+ * a row dropped by the activity filter gives no badge — otherwise "1" next to a table beside "Nothing to fix".
+ * ✎ Coordinator decision 29.11 (Q2): the badge number = the number of Issues ITEMS of this table (a reason group is one item), not
+ * raw rows: the person must not see "1" next to a table beside "3" in the list.
  */
 export function countByTable(issues: readonly CalculationIssue[]): ReadonlyMap<string, number> {
   const groups = new Map<string, Set<string>>();

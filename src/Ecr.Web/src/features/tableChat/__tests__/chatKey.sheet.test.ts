@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { chatKey, chatParams, parseChatKey, sheetCodeOf, tableCodeOf, tableRef } from '@/features/tableChat/chatKey';
 
-/** P-1129-ACCESS (порція 6): код таблиці може бути на кількох аркушах — адреса чату несе аркуш. Мутація: `tableRef` без аркуша. */
+/** P-1129-ACCESS (portion 6): a table code can be on several sheets — the chat address carries the sheet. Mutation: `tableRef` without a sheet. */
 describe('chatKey: аркуш', () => {
   it('КОД[@АРКУШ][#копія] туди й назад', () => {
     expect(chatKey('T7_00', null)).toBe('T7_00');

@@ -5,43 +5,43 @@ import { cssVariablesResolver } from '../cssVariables';
 import { brand, cellState, surfaces, theme } from '../theme';
 
 /**
- * Токени макета доходять до CSS — і доходять ЧИТАБЕЛЬНИМИ (`UI-01`, `ФВ-14.17`).
+ * Layout tokens reach the CSS, and reach it READABLE (`UI-01`, `FR-14.17`).
  *
- * ⛔ Навіщо окремий набір, коли поруч уже є `contrast.test.ts`. Той рахує
- * контраст над ЗНАЧЕННЯМИ з `theme.ts` — тобто доводить, що в об'єкті лежать
- * добрі числа. Він лишиться зеленим, якщо резолвер не віддасть змінну взагалі,
- * віддасть її лише для однієї схеми або переплутає світлу з темною: на екрані
- * буде дефолт Mantine, а гейт — зелений. Тут перевіряється ВИВІД резолвера, і
- * пари беруться за ІМЕНАМИ змінних, а не за значеннями з теми.
+ * ⛔ Why a separate suite when `contrast.test.ts` already exists. That one computes
+ * contrast over the VALUES from `theme.ts`, i.e. proves that good numbers lie in the
+ * object. It stays green if the resolver does not emit a variable at all,
+ * emits it for only one scheme or mixes up light and dark: the screen
+ * would show the Mantine default while the gate is green. Here the resolver's OUTPUT is checked, and
+ * pairs are taken by variable NAMES, not by values from the theme.
  *
- * ⚠ Обидва боки, і другий важливіший за перший. Перший бік — зіпсований токен
- * (поверхню темної теми зробили світлою) мусить завалити перевірку контрасту.
- * Другий бік — ЗНИКЛА змінна теж мусить завалити її, а не «пройти, бо нічого
- * не порушено». Саме ця пастка щойно коштувала нам `expectFocusRing`: зонд не
- * знаходив елемента й повертав «порушень немає». Тому доступ до змінної йде
- * через `readVar()`, який КИДАЄ виняток на відсутньому імені, а не повертає
- * `undefined`; його поведінка перевіряється окремо, нижче.
+ * ⚠ Both sides, and the second matters more than the first. First side: a corrupted token
+ * (the dark theme surface made light) must fail the contrast check.
+ * Second side: a MISSING variable must fail it too, not "pass because nothing
+ * is violated". This very trap just cost us `expectFocusRing`: the probe
+ * did not find the element and returned "no violations". So access to a variable goes
+ * through `readVar()`, which THROWS on a missing name rather than returning
+ * `undefined`; its behaviour is checked separately, below.
  */
 
 const Schemes = ['light', 'dark'] as const;
 type Scheme = (typeof Schemes)[number];
 
-/** Реальний вивід резолвера для однієї схеми, як його побачить браузер. */
+/** The resolver's real output for one scheme, as the browser will see it. */
 function resolve(scheme: Scheme): Record<string, string> {
   const full = mergeMantineTheme(DEFAULT_THEME, theme);
   const out = cssVariablesResolver(full);
 
-  // Порядок той самий, що в Mantine: спільні змінні, поверх них — схема.
+  // Same order as in Mantine: shared variables, the scheme on top of them.
   return { ...out.variables, ...out[scheme] };
 }
 
 /**
- * Значення змінної; відсутня змінна — ПАДІННЯ, не `undefined`.
+ * Variable value; a missing variable is a FAILURE, not `undefined`.
  *
- * ⛔ Це і є другий бік доказу. Повернути `undefined` означало б, що будь-яка
- * перевірка нижче мовчки перетвориться на `expect(undefined)` — або впаде з
- * незрозумілим повідомленням, або (як `expectFocusRing`) взагалі порахує
- * відсутність носія за відсутність проблеми.
+ * ⛔ This is the second side of the proof. Returning `undefined` would mean any
+ * check below silently turns into `expect(undefined)`: it would either fail with an
+ * unclear message or (like `expectFocusRing`) count the
+ * absence of the carrier as the absence of a problem.
  */
 function readVar(vars: Record<string, string>, name: string): string {
   const value = vars[name];
@@ -56,31 +56,31 @@ function readVar(vars: Record<string, string>, name: string): string {
   return value;
 }
 
-/** Усі імена, що їх зобов'язаний віддати резолвер для КОЖНОЇ схеми. */
+/** All names the resolver must emit for EVERY scheme. */
 const Required = [
-  // Перевизначення самої Mantine.
+  // Mantine's own overrides.
   '--mantine-color-body',
   '--mantine-color-text',
   '--mantine-color-dimmed',
   '--mantine-color-default-border',
 
-  // Поверхні.
+  // Surfaces.
   '--ecr-ground',
   '--ecr-surface',
   '--ecr-sunken',
   '--ecr-raised',
 
-  // Лінії.
+  // Lines.
   '--ecr-border',
   '--ecr-border-strong',
   '--ecr-grid-line',
 
-  // Текст.
+  // Text.
   '--ecr-text',
   '--ecr-muted',
   '--ecr-faint',
 
-  // Акцент і виділення.
+  // Accent and highlight.
   '--ecr-accent',
   '--ecr-accent-text',
   '--ecr-accent-soft',
@@ -88,19 +88,19 @@ const Required = [
   '--ecr-hover',
   '--ecr-focus',
 
-  // Статуси.
+  // Statuses.
   '--ecr-success',
   '--ecr-warning',
   '--ecr-danger',
   '--ecr-warning-soft',
   '--ecr-danger-soft',
 
-  // Сітка.
+  // Grid.
   '--ecr-calc-bg',
   '--ecr-hatch',
 ] as const;
 
-/** Поверхні, на яких у застосунку може опинитися текст. */
+/** Surfaces on which text may end up in the application. */
 const Backdrops = [
   '--ecr-ground',
   '--ecr-surface',
@@ -110,20 +110,20 @@ const Backdrops = [
   '--ecr-hover',
   '--ecr-calc-bg',
   '--ecr-accent-soft',
-  // UI-27: тло бейджів «увага» / «проблема» — на ньому лежить підпис стану.
+  // UI-27: background of the "attention" / "problem" badges; the state label sits on it.
   '--ecr-warning-soft',
   '--ecr-danger-soft',
 ] as const;
 
-/** Поверхні-«сторінки»: на них лягає контентний текст і статуси. */
+/** "Page" surfaces: content text and statuses sit on them. */
 const Pages = ['--ecr-ground', '--ecr-surface', '--ecr-sunken', '--ecr-raised'] as const;
 
 describe('UI-01: резолвер віддає токени макета обом схемам', () => {
   it.each(Schemes)('схема «%s»: жодна змінна не загубилася', (scheme) => {
     const vars = resolve(scheme);
 
-    // ⛔ Саме `readVar`, а не `toHaveProperty`: та сама функція, через яку
-    // йдуть усі виміри нижче, — інакше перелік і виміри могли б розійтися.
+    // ⛔ Exactly `readVar`, not `toHaveProperty`: the same function through which
+    // all the measurements below go, otherwise the list and the measurements could diverge.
     for (const name of Required) {
       expect(() => readVar(vars, name), name).not.toThrow();
     }
@@ -133,8 +133,8 @@ describe('UI-01: резолвер віддає токени макета обо�
     const vars = resolve(scheme);
 
     for (const name of Required) {
-      // `contrast` кидає на нерозбірному і на напівпрозорому — і те, й те тут
-      // дефект: напівпрозора поверхня зробила б усі виміри нижче вигадкою.
+      // `contrast` throws on an unparseable and on a semi-transparent value, and both are
+      // a defect here: a semi-transparent surface would make all the measurements below fiction.
       expect(() => contrast(readVar(vars, name), '#ffffff'), name).not.toThrow();
     }
   });
@@ -154,11 +154,11 @@ describe('UI-01: резолвер віддає токени макета обо�
   it.each(Schemes)('схема «%s»: `faint` тримає поріг неконтентного на кожній поверхні', (scheme) => {
     const vars = resolve(scheme);
 
-    // ⚠ `AA.nonText`, а не `AA.text`, і це не послаблення заради проходження:
-    // `faint` за домовленістю директиви №15 §1 — лише роздільники й
-    // плейсхолдер, тобто неконтентне. Саме тому макетне `#8b91a5` тут НЕ
-    // прийняте: воно провалює навіть цей поріг (2.58–2.93 на всіх світлих
-    // поверхнях, крім чистого білого).
+    // ⚠ `AA.nonText`, not `AA.text`, and this is not a loosening to get a pass:
+    // `faint` by the convention of directive №15 §1 is only separators and
+    // placeholder, i.e. non-content. That is exactly why the mockup's `#8b91a5` is NOT
+    // accepted here: it fails even this threshold (2.58–2.93 on all light
+    // surfaces except pure white).
     for (const bg of Backdrops) {
       const value = contrast(readVar(vars, '--ecr-faint'), readVar(vars, bg));
 
@@ -170,20 +170,20 @@ describe('UI-01: резолвер віддає токени макета обо�
     const vars = resolve(scheme);
 
     /*
-     * ⛔ Ця перевірка з'явилася після того, як `theme.ts` носив виміряний
-     * дефект у ВЛАСНОМУ коментарі («обидва нижчі за 3:1») і жоден із 1200+
-     * тестів його не бачив: набір міряв `faint`, `focus`, лінії станів і
-     * текст — усе, крім межі КЕРУВАННЯ. Названий у коментарі дефект, якого
-     * ніхто не міряє, живе рівно доти, доки коментар не перестануть читати.
+     * ⛔ This check appeared after `theme.ts` carried a measured
+     * defect in its OWN comment ("both below 3:1") and none of the 1200+
+     * tests saw it: the suite measured `faint`, `focus`, state lines and
+     * text, everything except the CONTROL border. A defect named in a comment that
+     * nobody measures lives exactly as long as nobody stops reading the comment.
      *
-     * ⚠ Міряється `--mantine-color-default-border`, а не `--ecr-border-strong`:
-     * на екрані межу поля малює саме перша, і якби резолвер колись перестав
-     * виводити її з `borderStrong`, перевірка на `--ecr-*` лишилася б зеленою
-     * при невидимій межі. Те, що вони сьогодні рівні, стереже окрема `it`
-     * нижче («власні змінні Mantine перебиті нашими»).
+     * ⚠ What is measured is `--mantine-color-default-border`, not `--ecr-border-strong`:
+     * on screen the field border is drawn by the former, and if the resolver ever stopped
+     * deriving it from `borderStrong`, a check on `--ecr-*` would stay green
+     * with an invisible border. That they are equal today is guarded by a separate `it`
+     * below ("Mantine's own variables are overridden by ours").
      *
-     * ⚠ `AA.nonText` (3:1) — поріг графічного елемента керування (WCAG 1.4.11),
-     * а не послаблення заради проходження: межа поля не несе тексту.
+     * ⚠ `AA.nonText` (3:1) is the threshold for a graphical control element (WCAG 1.4.11),
+     * not a loosening to get a pass: the field border carries no text.
      */
     for (const bg of Backdrops) {
       const value = contrast(readVar(vars, '--mantine-color-default-border'), readVar(vars, bg));
@@ -195,8 +195,8 @@ describe('UI-01: резолвер віддає токени макета обо�
   it.each(Schemes)('схема «%s»: піктограма бейджа видна на власному м\'якому тлі (UI-27)', (scheme) => {
     const vars = resolve(scheme);
 
-    // ⚠ `AA.nonText`: піктограма — графічний знак поруч із підписом, текст
-    // несе сам підпис (його контраст на цих тлах міряє `Backdrops` вище).
+    // ⚠ `AA.nonText`: the icon is a graphical sign next to a label, the text
+    // is carried by the label itself (its contrast on these backgrounds is measured by `Backdrops` above).
     for (const [icon, bg] of [
       ['--ecr-warning', '--ecr-warning-soft'],
       ['--ecr-danger', '--ecr-danger-soft'],
@@ -233,9 +233,9 @@ describe('UI-01: резолвер віддає токени макета обо�
   it.each(Schemes)('схема «%s»: напис на заливці акценту читається', (scheme) => {
     const vars = resolve(scheme);
 
-    // Біла мітка на `variant="filled"` — та сама пара, що вже гейтиться в
-    // `contrast.test.ts` через `brand[6]`/`brand[5]`; тут вона перевіряється з
-    // боку ВИВОДУ, тобто ловить і те, що резолвер узяв не той відтінок.
+    // White label on `variant="filled"`: the same pair already gated in
+    // `contrast.test.ts` via `brand[6]`/`brand[5]`; here it is checked from the
+    // OUTPUT side, i.e. it also catches the resolver picking the wrong shade.
     expect(
       contrast('#ffffff', readVar(vars, '--ecr-accent')),
       `${scheme}: білий напис на --ecr-accent`,
@@ -248,9 +248,9 @@ describe('UI-01: вивід не розходиться з `theme.ts`', () => {
     const vars = resolve(scheme);
     const s = surfaces[scheme];
 
-    // ⛔ Не косметика: резолвер, який віддає СВІТЛІ значення в темний блок,
-    // проходить усі перевірки контрасту вище (світла пара контрастна сама
-    // по собі) і при цьому робить темну тему білою.
+    // ⛔ Not cosmetics: a resolver that emits LIGHT values into the dark block
+    // passes all the contrast checks above (a light pair is contrasty on its
+    // own) and still turns the dark theme white.
     expect(readVar(vars, '--ecr-ground')).toBe(s.ground);
     expect(readVar(vars, '--ecr-surface')).toBe(s.surface);
     expect(readVar(vars, '--ecr-sunken')).toBe(s.sunken);
@@ -267,8 +267,8 @@ describe('UI-01: вивід не розходиться з `theme.ts`', () => {
   it.each(Schemes)('схема «%s»: власні змінні Mantine перебиті нашими', (scheme) => {
     const vars = resolve(scheme);
 
-    // Без цих чотирьох рядків макет діяв би лише там, де хтось явно написав
-    // `var(--ecr-*)`, а решта сторінки лишилася б на дефолтах Mantine.
+    // Without these four lines the layout would apply only where someone explicitly wrote
+    // `var(--ecr-*)`, and the rest of the page would stay on Mantine defaults.
     expect(readVar(vars, '--mantine-color-body')).toBe(readVar(vars, '--ecr-ground'));
     expect(readVar(vars, '--mantine-color-text')).toBe(readVar(vars, '--ecr-text'));
     expect(readVar(vars, '--mantine-color-dimmed')).toBe(readVar(vars, '--ecr-muted'));
@@ -278,9 +278,9 @@ describe('UI-01: вивід не розходиться з `theme.ts`', () => {
   });
 
   it('акцент виводиться з `brand`, а не дублює його літералом', () => {
-    // ⛔ Умова `Q15-01b`: фірмовий колір має замінюватися в ОДНОМУ місці.
-    // Якби резолвер ніс власну копію індиго, відповідь замовника коштувала б
-    // двох правок, і друга неминуче відстала б.
+    // ⛔ Condition `Q15-01b`: the brand colour must be replaceable in ONE place.
+    // If the resolver carried its own copy of the indigo, the customer's answer would cost
+    // two edits, and the second would inevitably lag behind.
     expect(readVar(resolve('light'), '--ecr-accent')).toBe(brand[6]);
     expect(readVar(resolve('dark'), '--ecr-accent')).toBe(brand[5]);
     expect(readVar(resolve('light'), '--ecr-focus')).toBe(brand[6]);
@@ -291,8 +291,8 @@ describe('UI-01: вивід не розходиться з `theme.ts`', () => {
     const light = resolve('light');
     const dark = resolve('dark');
 
-    // ⚠ Найдешевший спосіб зламати резолвер — повернути `light` обома полями.
-    // Усі виміри контрасту при цьому лишаються зеленими.
+    // ⚠ The cheapest way to break the resolver is to return `light` in both fields.
+    // All the contrast measurements stay green in that case.
     for (const name of ['--ecr-ground', '--ecr-surface', '--ecr-text', '--ecr-muted'] as const) {
       expect(readVar(light, name), name).not.toBe(readVar(dark, name));
     }
@@ -301,10 +301,10 @@ describe('UI-01: вивід не розходиться з `theme.ts`', () => {
 
 describe('UI-01: нове тло сторінки не зіпсувало сітку', () => {
   /**
-   * ⛔ `--mantine-color-body` зрушився з `#ffffff`/`#242424` на `ground`, а
-   * межі станів комірки гейтяться (`cellStateMeasured.test.ts`, гейт 3) проти
-   * `themeSurface`, тобто проти СТАРОГО тла. Ця перевірка закриває проміжок:
-   * лінії мають лишатися видимими й на тому тлі, яке тепер справді на екрані.
+   * ⛔ `--mantine-color-body` moved from `#ffffff`/`#242424` to `ground`, and
+   * cell state borders are gated (`cellStateMeasured.test.ts`, gate 3) against
+   * `themeSurface`, i.e. against the OLD background. This check closes the gap:
+   * the lines must stay visible on the background that is now really on screen.
    */
   it.each(Schemes)('схема «%s»: межі станів видно на новому тлі', (scheme) => {
     const vars = resolve(scheme);
@@ -322,9 +322,9 @@ describe('UI-01: нове тло сторінки не зіпсувало сіт
 
 describe('UI-01: сама перевірка ловить обидва боки', () => {
   /**
-   * ⚠ Калібрування, без якого все вище могло б бути зеленим із неправильної
-   * причини. Перевіряється не продукт, а лінійка: що `readVar` падає на
-   * зниклій змінній і що вимір падає на зіпсованому значенні.
+   * ⚠ Calibration without which everything above could be green for the wrong
+   * reason. What is checked is not the product but the ruler: that `readVar` fails on a
+   * missing variable and that the measurement fails on a corrupted value.
    */
   it('зникла змінна — падіння, а не «порушень немає»', () => {
     const vars = resolve('dark');
@@ -341,16 +341,16 @@ describe('UI-01: сама перевірка ловить обидва боки'
   it('зіпсована поверхня темної теми валить вимір контрасту', () => {
     const vars = { ...resolve('dark'), '--ecr-surface': '#ffffff' };
 
-    // Рівно та мутація, що названа в описі PR: зробити темну поверхню світлою.
-    // Текст темної теми (`#e6e8f0`) на білому дає ~1.2:1.
+    // Exactly the mutation named in the PR description: make the dark surface light.
+    // Dark theme text (`#e6e8f0`) on white gives ~1.2:1.
     expect(contrast(readVar(vars, '--ecr-text'), readVar(vars, '--ecr-surface'))).toBeLessThan(
       AA.text,
     );
   });
 
   it('обчислення контрасту дає відомі значення', () => {
-    // Лінійка сама по собі: функція, що завжди повертає 21, зробила б усе
-    // вище зеленим.
+    // The ruler itself: a function that always returns 21 would make everything
+    // above green.
     expect(contrast('#000000', '#ffffff')).toBeCloseTo(21, 5);
     expect(contrast('#ffffff', '#ffffff')).toBeCloseTo(1, 5);
   });

@@ -2,30 +2,30 @@ import type { CSSProperties, JSX } from 'react';
 import { Stack, Text } from '@mantine/core';
 
 /**
- * Пояснення до полів ряду фільтрів — ПІД рядом, а не під підписом поля (`U-21`).
+ * Explanations for the filter row fields — UNDER the row, not under the field label (`U-21`).
  *
- * ⛔ Чому не видимий `description` у самих полях. Ряд вирівняний `align="end"`,
- * і поле з поясненням під підписом вище за поле без нього: у журналі комірок
- * два поля з чотирьох мали пояснення, два — ні, тож підписи стояли на двох
- * рівнях, і ряд читався як зсунутий. Дописати пояснення всім означало б
- * вигадати тексти, яким нема чого сказати («Origin» пояснення не потребує), і
- * завести нові ключі в `09-seed.sql`; перенести пояснення під поле — розсунуло
- * б уже самі поля. Тому ВИДИМА будова всіх полів однакова — «підпис + поле», а
- * видимий текст пояснень живе тут.
+ * ⛔ Why not a visible `description` in the fields themselves. The row is aligned `align="end"`,
+ * and a field with an explanation under the label is taller than a field without one: in the cell log
+ * two fields of four had explanations, two did not, so the labels stood on two
+ * levels, and the row read as shifted. Adding explanations to all would mean
+ * inventing texts that have nothing to say ("Origin" needs no explanation), and
+ * adding new keys to `09-seed.sql`; moving the explanation under the field would push
+ * the fields themselves apart. So the VISIBLE structure of all fields is identical — "label + field", and
+ * the visible explanation text lives here.
  *
- * ⛔ Чому `description` при цьому ЛИШАЄТЬСЯ в полі, лише прихований для ока.
- * Перша спроба — власний `aria-describedby` на полі — тихо не працювала:
- * Mantine (`Input.mjs`) розгортає свій `aria-describedby` ПІСЛЯ пропсів
- * викликача, і той, коли `description`/`error` немає, дорівнює `undefined`.
- * Тобто пояснення зникало для читалки без жодної помилки. `description` —
- * єдиний шлях, яким Mantine сам зв'язує пояснення з полем.
+ * ⛔ Why `description` still REMAINS in the field, merely hidden from the eye.
+ * The first attempt — its own `aria-describedby` on the field — silently did not work:
+ * Mantine (`Input.mjs`) spreads its own `aria-describedby` AFTER the caller's
+ * props, and it equals `undefined` when there is no `description`/`error`.
+ * That is, the explanation vanished for the screen reader without any error. `description` is
+ * the only way by which Mantine itself links an explanation to a field.
  *
- * ⚠ Тому цей блок `aria-hidden`: читалка вже отримує той самий текст через
- * поле, і без цього читала б його двічі. Обидва тексти — з одного ключа
- * каталогу, розійтися їм нема де.
+ * ⚠ That is why this block is `aria-hidden`: the screen reader already gets the same text through
+ * the field, and without this would read it twice. Both texts come from one catalog
+ * key, so they have no way to diverge.
  *
- * ⚠ `c="dimmed"` — токен теми, а не зашитий колір: однаково читається в обох
- * темах (гейти `a11y (dark)`/`a11y (light)`).
+ * ⚠ `c="dimmed"` is a theme token, not a hardcoded color: it reads equally well in both
+ * themes (gates `a11y (dark)`/`a11y (light)`).
  */
 export function FilterHints({
   texts,
@@ -33,9 +33,9 @@ export function FilterHints({
 }: {
   readonly texts: readonly string[];
   /**
-   * Пояснення, яке ЗАРАЗ пояснює, чому набране в полі не застосовано до
-   * запиту. Воно виділяється (звичайний колір і жирність замість `dimmed`),
-   * але не червоним: це не помилка людини, а підказка, чого бракує.
+   * An explanation that RIGHT NOW explains why what is typed in the field is not applied to
+   * the query. It is emphasized (normal color and weight instead of `dimmed`),
+   * but not in red: it is not the person's error, but a hint about what is missing.
    */
   readonly active?: string | null;
 }): JSX.Element | null {
@@ -59,11 +59,11 @@ export function FilterHints({
 }
 
 /**
- * Стиль, що ховає `description` поля від ока, але не від читалки.
+ * A style that hides the field's `description` from the eye but not from the screen reader.
  *
- * ⚠ Той самий прийом, що в `VisuallyHidden` Mantine: елемент поза потоком, тож
- * він не додає висоти над полем — а саме ця висота й зсувала підписи.
- * Передається як `styles={readerOnlyDescription}`.
+ * ⚠ The same technique as Mantine's `VisuallyHidden`: the element is out of flow, so
+ * it adds no height above the field — and that height is what shifted the labels.
+ * Passed as `styles={readerOnlyDescription}`.
  */
 const visuallyHidden: CSSProperties = {
   position: 'absolute',

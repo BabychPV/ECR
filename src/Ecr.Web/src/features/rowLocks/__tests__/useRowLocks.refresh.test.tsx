@@ -8,12 +8,12 @@ import { useCreateRowLocks } from '../useCreateRowLocks';
 import { useReleaseRowLock, useRowLocksRefresh } from '../useRowLocks';
 
 /**
- * ✎ B139 (F13, пункт a): після створення чи зняття блокування застарілими стають І перелік блокувань документа
- * (`rowLocksKey`), І зрізи таблиць документа за період — `cellPermissions` (причина `RowLocked`) рахує сервер, тож
- * без нового зрізу комірки заблокованого рядка лишалися б «правними» до перезавантаження.
+ * ✎ B139 (F13, item a): after creating or releasing a lock BOTH the document lock list become stale
+ * (`rowLocksKey`) AND the document table slices for the period — `cellPermissions` (reason `RowLocked`) is computed by the server, so
+ * without a new slice the cells of a locked row would stay «editable» until reload.
  *
- * ⛔ Мутації (`refreshAfterChange` у `useRowLocks.ts`): прибрати `client.invalidateQueries({ queryKey: rowLocksKey… })`
- * — червоніє перевірка переліку; прибрати `invalidateSlices(…)` — червоніє перевірка зрізу. Обидві — в обох тестах.
+ * ⛔ Mutations (`refreshAfterChange` in `useRowLocks.ts`): remove `client.invalidateQueries({ queryKey: rowLocksKey… })`
+ * — the list check goes red; remove `invalidateSlices(…)` — the slice check goes red. Both — in both tests.
  */
 const DocumentId = 96;
 const PeriodKey = 202611;
@@ -25,7 +25,7 @@ const SliceKey = queryKeys.slices.one(TableInstanceId, PeriodKey);
 function seededClient(): QueryClient {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   client.setQueryData(LocksKey, []);
-  // Перелік таблиць документа — за ним `invalidateSlices` вирішує, які зрізи в межах наміру.
+  // The document table list — by it `invalidateSlices` decides which slices are within intent.
   client.setQueryData(['document-tables', DocumentId, PeriodKey], [{ tableInstanceId: TableInstanceId, sheetDefId: 1 }]);
   client.setQueryData(SliceKey, { rows: [], columns: [] });
 

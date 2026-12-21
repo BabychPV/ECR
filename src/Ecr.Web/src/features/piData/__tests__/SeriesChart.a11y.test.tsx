@@ -6,8 +6,8 @@ import { SeriesChart } from '../SeriesChart';
 import type { RawSeriesView } from '../api';
 
 /**
- * D-463: графік «Даних з PI» в обох темах — без блокуючих порушень axe; `role="img"` з підсумком словами, а
- * значення кошика доступне з клавіатури (стрілки) через живий регіон.
+ * D-463: the «PI data» chart in both themes — no blocking axe violations; `role="img"` with a summary in words, and the
+ * bucket value is reachable from the keyboard (arrows) through a live region.
  */
 const Series: RawSeriesView = {
   fromUtc: '2026-01-01T00:00:00Z',
@@ -34,7 +34,7 @@ describe('SeriesChart — доступність', () => {
     const readout = container.querySelector('[data-pi-chart-readout]');
     expect(readout?.getAttribute('aria-live')).toBe('polite');
 
-    // ⚠ jsdom не має розмітки — ширина до виміру задана явно (`initialWidth`), інакше SVG не малюється.
+    // ⚠ jsdom has no layout — the width before measurement is set explicitly (`initialWidth`), otherwise the SVG is not drawn.
     const svg = container.querySelector('svg[role="img"]');
     expect(svg).not.toBeNull();
     expect(svg?.getAttribute('aria-label')).toContain('piData.chartSummary');

@@ -3,15 +3,15 @@
 namespace Ecr.Application.Ports;
 
 /// <summary>
-/// Виконавець збору із зовнішнього джерела.
+/// Executor of collection from an external source.
 /// </summary>
 /// <remarks>
-/// ⚠ Порт існує з причини компонування, а не з любові до абстракцій:
-/// <c>CollectionJob</c> живе в <c>Ecr.Infrastructure</c>, а
-/// <c>CollectionRunner</c> — в <c>Ecr.Adapters.PiAf</c>, і це <b>сусідні</b>
-/// проєкти (05-skeleton §4). Без порту задача не могла б викликати збирача
-/// взагалі — або довелося б з'єднати інфраструктуру з адаптером посиланням,
-/// яке архітектурний тест ловить одразу.
+/// ⚠ The port exists for a composition reason, not out of love for abstractions:
+/// <c>CollectionJob</c> lives in <c>Ecr.Infrastructure</c>, and
+/// <c>CollectionRunner</c> in <c>Ecr.Adapters.PiAf</c>, and these are <b>sibling</b>
+/// projects (05-skeleton §4). Without the port the job could not call the collector
+/// at all — or infrastructure would have to be linked to the adapter by a reference
+/// that the architecture test catches immediately.
 /// </remarks>
 public interface ICollectionRunner
 {
@@ -27,9 +27,9 @@ public interface ICollectionRunner
     /// не можна взагалі — зламана конфігурація або змінена одиниця джерела.
     /// </remarks>
     /// <returns>
-    /// Що прогін насправді змінив: наздоганяння читає прогалини й ДО
-    /// <paramref name="fromUtc"/>, і задача мусить знати, за який діапазон
-    /// переносити зібране в комірки (аудит I1-01).
+    /// What the run actually changed: catch-up also reads gaps BEFORE
+    /// <paramref name="fromUtc"/>, and the job must know for which range
+    /// to carry the collected data into cells (audit I1-01).
     /// </returns>
     public Task<CollectionRunSummary> RunAsync(
         int sourceEntityId, DateTime fromUtc, DateTime toUtc, IJobProgress progress, CancellationToken ct);
@@ -37,8 +37,8 @@ public interface ICollectionRunner
 
 /// <summary>Підсумок прогону збору.</summary>
 /// <param name="ReadFromUtc">
-/// Від якого моменту в сирому шарі могли змінитися дані: запитаний початок або,
-/// якщо наздоганяння записало давніші точки, мітка найранішої з них.
+/// From which moment the raw layer data could have changed: the requested start or,
+/// if catch-up wrote older points, the timestamp of the earliest of them.
 /// </param>
 /// <param name="PointsWritten">Скільки точок записано.</param>
 /// <param name="Degraded">
@@ -46,18 +46,18 @@ public interface ICollectionRunner
 /// в наздоганяння). Точки, що встигли записатися, - записані; але це НЕ успішний прогін розкладу (I1-06).
 /// </param>
 /// <param name="NothingRead">
-/// Огляд #1092: у сутності немає жодної адреси для читання (шаблон без мапінгів, атрибут шаблону без
-/// елементів). Прогін розкладу фіксується (<c>LastRunAt</c>, залежні не чекають), але watermark НЕ рухається:
-/// «зібраного до» моменту немає.
+/// Review #1092: the entity has no address to read at all (a template without mappings, a template attribute without
+/// elements). The schedule run is recorded (<c>LastRunAt</c>, dependents do not wait), but the watermark does NOT move:
+/// there is no "collected up to" moment.
 /// </param>
 /// <param name="ResumeFromUtc">
 /// D-462: прогін обірвав годинник (Q-250) посеред ЗАПИТАНОГО діапазону — момент, з якого його продовжити;
 /// <c>null</c> — запитаний діапазон пройдено до кінця або прогін обірвано не годинником.
 /// </param>
 /// <remarks>
-/// ⛔ Аудит I1-01: без цього матеріалізація ставилася лише на запитане вікно, і
-/// точки, які наздоганяння дописало за минулий місяць, у його комірки не
-/// потрапляли ніколи — звіт ішов із заниженим числом.
+/// ⛔ Audit I1-01: without this, materialization was enqueued only for the requested window, and
+/// points that catch-up added for last month never
+/// reached its cells — the report went out with an understated number.
 /// </remarks>
 public sealed record CollectionRunSummary(
     DateTime ReadFromUtc, int PointsWritten, bool Degraded = false, DateTime? ResumeFromUtc = null,

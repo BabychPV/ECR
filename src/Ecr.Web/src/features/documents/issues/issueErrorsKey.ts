@@ -1,10 +1,10 @@
 /**
- * ✎ integ-fx-grid-freshness AC-2 (тестер A-02: червона «!» у шапці після вставки 3×3, а інспектор «No issues»): помилки
- * документа з МОДЕЛІ Issues, яку інспектор кладе в кеш запитів. Шапка (`SheetFillSummary`) читає те саме, а не сирий
- * `errorCount` з `tables/status` (той рахує й «ще перераховується», «результати застаріли» та знахідки щойно виправлених
- * комірок, які Issues не показує). Запиту за цим ключем немає.
+ * ✎ integ-fx-grid-freshness AC-2 (tester A-02: a red "!" in the header after pasting 3×3, while the inspector says "No issues"): document
+ * errors from the Issues MODEL that the inspector puts into the query cache. The header (`SheetFillSummary`) reads the same, not the raw
+ * `errorCount` from `tables/status` (which also counts "still recalculating", "results out of date" and findings of just-fixed
+ * cells that Issues does not show). There is no request for this key.
  *
- * ✎ fx-issues-counters-1215: значення — `IssueSummary` (`issueSummary`: документ і активний аркуш, помилки й попередження),
- * той самий підсумок, що в кнопки Issues і тосту; `null` — перевірки моделі ще немає.
+ * ✎ fx-issues-counters-1215: the value is `IssueSummary` (`issueSummary`: document and active sheet, errors and warnings),
+ * the same summary as for the Issues button and the toast; `null` — the model validation is not there yet.
  */
 export const issueErrorsKey = (documentId: number, periodKey: number) => ['document', documentId, periodKey, 'issue-errors'] as const;

@@ -84,7 +84,7 @@ export function HeaderSplitDialog({ documentId, periodKey, lines, slices, onClos
   const anyInvalid = lines.some(invalidOf);
 
   const submit = (): void => {
-    // ⛔ B149 (KIT §6.9): спінер вмикається лише через 100 мс — другий сабміт слав другий PUT.
+    // ⛔ B149 (KIT §6.9): the spinner turns on only after 100 ms — a second submit sent a second PUT.
     if (save.isPending) return;
     const items = lines
       .filter((line) => line.table !== null && texts.has(lineKey(line)))

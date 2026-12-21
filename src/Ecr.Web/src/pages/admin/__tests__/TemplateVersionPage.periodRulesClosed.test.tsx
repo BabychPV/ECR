@@ -5,20 +5,20 @@ import { TemplateVersionPage } from '@/pages/admin/TemplateVersionPage';
 import { holdWrites, renderKeepMounted, settle } from '@/test/closedDialogProbe';
 
 /**
- * B149: «Period access rules» на сторінці версії шаблону — жодного запису з закритого вікна.
+ * B149: "Period access rules" on the template version page - no write from a closed window.
  *
- * Зонд (база 826f654e4, справжня сторінка, `keepMounted`): вікно правил змонтоване завжди (`opened={periodRulesOpen}`),
- * обидві форми після закриття на місці. Подвійний клік — ЗАКРИТО (`loading={saving}` вимикає кнопки з наступним
- * рендером; після створення форма скидається ключем). Закрите вікно — ВІДКРИТО: введений id правила лишається, «Save»
- * активна — клік у закритому `Modal` слав `PUT /api/v1/template-versions/1/period-access-rules/7` уже після закриття
- * (так само «Add» — `POST …/period-access-rules`, «Delete» іде через `ConfirmModal` із захистом у `shared/ui`).
+ * Probe (base 826f654e4, real page, `keepMounted`): the rules window is always mounted (`opened={periodRulesOpen}`),
+ * both forms stay in place after closing. Double click - CLOSED (`loading={saving}` disables the buttons with the next
+ * render; after creation the form is reset by key). Closed window - OPEN: the entered rule id stays, "Save"
+ * is active - a click in the closed `Modal` sent `PUT /api/v1/template-versions/1/period-access-rules/7` after closing
+ * (likewise "Add" - `POST …/period-access-rules`, "Delete" goes through `ConfirmModal` with protection in `shared/ui`).
  *
- * Мутаційний доказ: прибрати `!periodRulesOpen ||` з `onSave` у `TemplateVersionPage.tsx` → червоний
+ * Mutation proof: remove `!periodRulesOpen ||` from `onSave` in `TemplateVersionPage.tsx` -> red
  * (`expected [ Array(1) ] to deeply equal []`).
  *
- * F13: те саме для `onSubmit` нового правила («Add») і `onDelete` — кожен має власний тест, червоний без свого
- * `!periodRulesOpen ||`. «Delete» закритого вікна відкриває ВЛАСНЕ підтвердження (`ConfirmModal` з `opened = true`),
- * тож захист `shared/ui` там не допомагає — лишається лише захист `onDelete`.
+ * F13: the same for `onSubmit` of a new rule ("Add") and `onDelete` - each has its own test, red without its own
+ * `!periodRulesOpen ||`. "Delete" of a closed window opens its OWN confirmation (`ConfirmModal` with `opened = true`),
+ * so the `shared/ui` protection does not help there - only the `onDelete` protection remains.
  */
 
 function structureDto(): unknown {
@@ -79,11 +79,11 @@ async function openRules(): Promise<void> {
   await screen.findByRole('dialog');
 }
 
-/** Форма нового правила: ціль — аркуш (без цілі «Add» заблокована). Повертає «Add». */
+/** New rule form: the target is a sheet (without a target "Add" is blocked). Returns "Add". */
 async function fillCreate(): Promise<HTMLElement> {
   const sheet = (await screen.findAllByRole('textbox', { name: /periodRules\.sheet/ }))[0]!;
   fireEvent.click(sheet);
-  // ⚠ Не будь-яка `option`: `NativeSelect` форми (вид правила тощо) теж має `<option>` — лише список `Select` аркуша.
+  // ⚠ Not any `option`: the form's `NativeSelect` (rule kind etc.) also has `<option>` - only the sheet `Select` list.
   const list = await screen.findByRole('listbox', { hidden: true });
   fireEvent.click(within(list).getAllByRole('option', { hidden: true })[0]!);
   const add = screen.getByRole('button', { name: /periodRules\.add/ });
@@ -94,10 +94,10 @@ async function fillCreate(): Promise<HTMLElement> {
   return add;
 }
 
-/** Закрити вікно правил Escape-ом; `Modal` лишається в DOM (`keepMounted`). */
+/** Close the rules window with Escape; `Modal` stays in the DOM (`keepMounted`). */
 async function closeRules(): Promise<void> {
   fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
-  // ✎ G1 (тестер 06.12): Esc із введеним питає «Discard unsaved changes?» — тут відповідь «Discard».
+  // ✎ G1 (tester 06.12): Esc with input asks "Discard unsaved changes?" - here the answer is "Discard".
   discardIfAsked();
   await waitFor(() => {
     expect(screen.queryByRole('dialog')).toBeNull();
@@ -130,8 +130,8 @@ describe('B149: правила доступу до періоду — жодно
     });
 
     await closeRules();
-    // Кнопка закритого вікна ще в DOM і активна: клік відкриває ВЛАСНЕ підтвердження (його `opened` — істина),
-    // тож захист `ConfirmModal` (`if (opened)`) запис не зупиняє — лишається лише `!periodRulesOpen` в `onDelete`.
+    // The closed window's button is still in the DOM and active: the click opens its OWN confirmation (its `opened` is true),
+    // so the `ConfirmModal` protection (`if (opened)`) does not stop the write - only `!periodRulesOpen` in `onDelete` remains.
     expect(remove.isConnected).toBe(true);
     fireEvent.click(remove);
     const confirm = await screen.findByRole('dialog');
@@ -159,7 +159,7 @@ describe('B149: правила доступу до періоду — жодно
 
     fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
 
-    // ✎ G1 (тестер 06.12): Esc із введеним питає «Discard unsaved changes?» — тут відповідь «Discard».
+    // ✎ G1 (tester 06.12): Esc with input asks "Discard unsaved changes?" - here the answer is "Discard".
 
     discardIfAsked();
     await waitFor(() => {
@@ -174,7 +174,7 @@ describe('B149: правила доступу до періоду — жодно
   }, 60_000);
 });
 
-/** Оболонка діалогу (`dialogGuard.tsx`): після Esc із введеним — питання; «Discard» закриває вікно. */
+/** Dialog shell (`dialogGuard.tsx`): after Esc with input - a question; "Discard" closes the window. */
 function discardIfAsked(): void {
   const discard = screen.queryByTestId('dialog-discard-confirm');
   if (discard !== null) fireEvent.click(discard);

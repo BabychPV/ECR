@@ -1,14 +1,14 @@
 /**
- * Діалоги життєвого циклу, що живуть в `?dialog=` адреси. Окремий малий модуль: сторінка читає адресу статично, а
- * самі діалоги (`LifecycleDialogs`) — ліниво, тож константи не можуть лежати в чанку діалогів.
+ * Lifecycle dialogs that live in the `?dialog=` address. A separate small module: the page reads the address statically, and
+ * the dialogs themselves (`LifecycleDialogs`) — lazily, so the constants cannot live in the dialogs chunk.
  */
 export const LifecycleDialogIds = ['activate', 'end', 'renew', 'delete'] as const;
 export type LifecycleDialogId = (typeof LifecycleDialogIds)[number];
 
-/** Параметр адреси відкритого діалогу. */
+/** Address parameter of the open dialog. */
 export const DialogParam = 'dialog';
 
-/** Діалог з адреси; невідомий — `null`. */
+/** Dialog from the address; unknown — `null`. */
 export function readLifecycleDialog(value: string | null): LifecycleDialogId | null {
   return (LifecycleDialogIds as readonly string[]).includes(value ?? '') ? (value as LifecycleDialogId) : null;
 }

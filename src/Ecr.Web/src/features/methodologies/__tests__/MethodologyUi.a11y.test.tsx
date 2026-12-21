@@ -6,11 +6,11 @@ import { RouteShell, Themes } from '@/test/__tests__/a11yFixtures';
 import { MethodologyVersionsPage } from '@/pages/admin/MethodologyVersionsPage';
 
 /**
- * Сторінка методології після виведення формульного рушія з інтерфейсу (✎ 24.11, «має бути тільки наш новий
- * редактор»): картка поточної версії-скрипта, таблиця скриптів, режими, прив'язки, трасування, журнал публікацій і
- * формульних версій немає (лише в базі) — axe без блокуючих порушень в обох темах, з журналом згорнутим і розгорнутим.
+ * The methodology page after the formula engine was removed from the interface (✎ 24.11, "only our new
+ * editor should remain"): the card of the current script version, the scripts table, modes, bindings, tracing, the publication log, and
+ * formula versions are absent (only in the database) — axe without blocking violations in both themes, with the log collapsed and expanded.
  *
- * ⚠ Контраст axe у jsdom не рахує (`test/a11y.ts`); його доводить e2e `methodologyUi.spec.ts` справжнім браузером.
+ * ⚠ axe does not compute contrast in jsdom (`test/a11y.ts`); it is proven by the e2e `methodologyUi.spec.ts` in a real browser.
  */
 
 const Base = { numericMode: 'Strict', calendarMode: 'Actual', traceLevel: 'Off', createdByUserId: 1, level: 'Configuration' };
@@ -55,7 +55,7 @@ function mockApi(): void {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
-  // Вибір «згорнуто/розгорнуто» секції пам'ятається в сховищі браузера — кожна тема починає зі згорнутого журналу.
+  // The "collapsed/expanded" choice of a section is remembered in browser storage — each theme starts with the log collapsed.
   localStorage.clear();
 });
 
@@ -79,7 +79,7 @@ describe('Сторінка методології (лише скрипти) — 
     const collapsed = await findViolations(container);
     expect(collapsed, describeViolations(collapsed)).toHaveLength(0);
 
-    // Журнал публікацій розгорнуто — теж без порушень.
+    // The publication log is expanded — also without violations.
     fireEvent.click(screen.getByTestId('methodology-section-toggle-publications'));
     expect(screen.getByTestId('methodology-section-toggle-publications').getAttribute('aria-expanded')).toBe('true');
     const expanded = await findViolations(container);

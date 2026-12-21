@@ -7,7 +7,7 @@ using Microsoft.Net.Http.Headers;
 
 namespace Ecr.Api.Controllers;
 
-/// <summary>Живе оновлення сітки: дешеве опитування «чи змінив хтось дані аркуша, відколи я читав».</summary>
+/// <summary>Live grid refresh: cheap polling "has anyone changed the sheet data since I read it".</summary>
 [ApiController]
 [Route("api/v1/documents")]
 [Authorize]

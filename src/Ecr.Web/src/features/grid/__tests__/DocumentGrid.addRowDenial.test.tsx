@@ -9,10 +9,10 @@ import { cellKey } from '../permissions';
 import { DocumentGrid } from '../DocumentGrid';
 
 /**
- * D9 (приймальна Land): читач без гранту на жодну вхідну комірку не може додати рядок - «Add row» вимкнена, причина
- * названа підказкою (`title`) і зв'язана через `aria-describedby` з існуючим елементом.
+ * D9 (Land acceptance): a reader without a grant on any input cell cannot add a row - "Add row" is disabled, the reason
+ * is named by a hint (`title`) and linked via `aria-describedby` to an existing element.
  *
- * Мутація: прибрати `addRowDenial !== null ||` з `disabled` кнопки в `DocumentGrid.tsx` - перший тест червоніє.
+ * Mutation: remove `addRowDenial !== null ||` from the button's `disabled` in `DocumentGrid.tsx` - the first test turns red.
  */
 
 vi.mock('@revolist/react-datagrid', () => ({

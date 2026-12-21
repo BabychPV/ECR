@@ -8,16 +8,16 @@ import { showApiError, showDone } from '@/shared/ui/notify';
 import { t } from '@/shared/i18n';
 
 /**
- * Маршрут погодження проєкту (`ФВ-5.17`).
+ * Project approval route (`FR-5.17`).
  *
- * ⛔ Сутність `ApprovalRoute` і таблиця `wf.ApprovalStep` існували від Етапу 3,
- * були покриті конфігурацією EF — і не мали ЖОДНОГО способу наповнення:
- * список кроків приватний, ендпоінта немає, seed нічого не створює. Дві
- * таблиці, якими ніхто не користується, — той самий клас, що дав `A7-25`.
+ * ⛔ The `ApprovalRoute` entity and the `wf.ApprovalStep` table have existed since Stage 3,
+ * were covered by EF configuration — and had NO way of being populated:
+ * the step list is private, there is no endpoint, the seed creates nothing. Two
+ * tables nobody uses — the same class that gave `A7-25`.
  *
- * ⚠ Порожній маршрут — законний і найчастіший стан: затвердження одноетапне,
- * як було. Прибрати маршрут можна тією самою кнопкою, якою його заведено:
- * інакше помилково створений лишався б назавжди.
+ * ⚠ An empty route is legitimate and the most common state: approval is single-stage,
+ * as it was. A route can be removed with the same button that created it:
+ * otherwise a mistakenly created one would stay forever.
  */
 export function ApprovalRouteEditor({
   projectId,
@@ -26,11 +26,11 @@ export function ApprovalRouteEditor({
   onSaved,
 }: {
   projectId: number;
-  /** ✎ 24.11: після збереження (вкладка Templates перечитує маршрути шаблонів — джерело «From the project»). */
+  /** ✎ 24.11: after saving (the Templates tab re-reads the template routes — the "From the project" source). */
   onSaved?: () => void;
-  /** ✎ UAT project-settings: повна назва кнопки-відкривача; без неї — «Approval route». */
+  /** ✎ UAT project-settings: full name of the opener button; without it — "Approval route". */
   openerLabel?: string;
-  /** Id опису дії поруч із кнопкою (`aria-describedby`). */
+  /** Id of the action description next to the button (`aria-describedby`). */
   describedBy?: string;
 }): JSX.Element {
   const queryClient = useQueryClient();
@@ -49,9 +49,9 @@ export function ApprovalRouteEditor({
     enabled: opened,
   });
 
-  // ⚠ Стан форми наповнюється тим, що ВЖЕ налаштовано. Порожній список на
-  // відкритті виглядав би як «маршруту немає», і збереження мовчки стерло б
-  // наявний маршрут.
+  // ⚠ The form state is filled with what is ALREADY configured. An empty list on
+  // opening would look like "no route", and saving would silently erase the
+  // existing route.
   useEffect(() => {
     if (route.data !== undefined) {
       setSteps(route.data.steps.map((step) => step.roleId));
@@ -73,8 +73,8 @@ export function ApprovalRouteEditor({
       );
     },
 
-    // ⚠ Дві однакові ролі поспіль і неіснуюча роль приходять поясненням, а не
-    // «не вдалося зберегти»: обидві помилки виправні прямо тут.
+    // ⚠ Two identical roles in a row and a non-existent role arrive as an explanation, not as
+    // "could not save": both errors are fixable right here.
     onError: showApiError,
   });
 
@@ -95,10 +95,10 @@ export function ApprovalRouteEditor({
         </Alert>
 
         {/*
-         * ⛔ Невдалий запит маршруту чи ролей раніше виглядав ТОЧНІСІНЬКО як
-         * порожній маршрут: обидва — порожній `Stack` із тим самим текстом
-         * «кроків немає», і причину не було звідки взяти (`Q-254`, той самий
-         * клас дефекту, що й `A7-04`). `AsyncBoundary` малює помилку окремо.
+         * ⛔ A failed route or roles request used to look EXACTLY like
+         * an empty route: both — an empty `Stack` with the same text
+         * "no steps", and there was nowhere to get the reason from (`Q-254`, the same
+         * defect class as `A7-04`). `AsyncBoundary` draws the error separately.
          */}
         <AsyncBoundary<ApprovalRouteDto>
           isPending={opened && (route.isPending || roles.isPending)}
@@ -114,8 +114,8 @@ export function ApprovalRouteEditor({
           {() => (
             <Stack gap="xs" mt="md">
               {steps.map((roleId, index) => (
-                // Порядок кроків і є маршрутом, тож ключ — позиція: та сама
-                // роль може законно стояти на двох різних кроках.
+                // The step order IS the route, so the key is the position: the same
+                // role may legitimately stand on two different steps.
                 <Group key={`${index}:${roleId}`} gap="xs">
                   <Badge variant="light">{index + 1}</Badge>
                   <Text style={{ flex: 1 }}>{roleName(roleId)}</Text>
@@ -151,17 +151,17 @@ export function ApprovalRouteEditor({
           <Button variant="default" onClick={() => setOpened(false)}>
             {t('common.cancel')}
           </Button>
-          {/* ⛔ Заблоковано, поки `route` не підтвердив саме поточний
-              маршрут: PUT тут — повна заміна (порожній `roleIds` знімає
-              весь маршрут), і невдалий запит лишає `steps` порожнім — без
-              цього збереження мовчки стерло б наявний маршрут після
-              звичайного збою мережі. */}
+          {/* ⛔ Blocked until `route` has confirmed exactly the current
+              route: PUT here is a full replacement (an empty `roleIds` removes
+              the whole route), and a failed request leaves `steps` empty — without
+              this, saving would silently erase the existing route after
+              an ordinary network failure. */}
           <Button
             loading={save.isPending}
             disabled={route.isPending || Boolean(route.error)}
             onClick={() => {
-              // ⛔ B145b: діалог, що закривається (ще ~200 мс у DOM), і запит у польоті не зберігають
-              // удруге — зонд: другий клік слав другий `PUT` (повну заміну маршруту) з тим самим тілом.
+              // ⛔ B145b: a closing dialog (still ~200 ms in the DOM) and a request in flight do not save
+              // a second time — probe: a second click sent a second `PUT` (a full route replacement) with the same body.
               if (!opened || save.isPending) return;
 
               save.mutate();

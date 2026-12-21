@@ -2,18 +2,18 @@ import { useEffect, useRef, useState, type JSX, type KeyboardEvent, type Pointer
 import { t } from '@/shared/i18n';
 
 /**
- * ✎ integ-ux-inspector-textsize-required AC-0 (людина 29.11, doc 96 Other Equipment, Issues 364: «потрібно, щоб ця
- * область зсувалася по горизонталі, бо не зручно дивитися»): лівий край інспектора тягнеться мишею (і стрілками з
- * клавіатури — `role="separator"`), ширина — між мінімумом і 60 % вікна, запам'ятовується в цьому браузері.
+ * ✎ integ-ux-inspector-textsize-required AC-0 (person 29.11, doc 96 Other Equipment, Issues 364: "this
+ * area needs to shift horizontally, because it is not convenient to look at"): the left edge of the inspector is dragged with the mouse (and with arrows from the
+ * keyboard — `role="separator"`), the width is between the minimum and 60 % of the window, remembered in this browser.
  *
- * Ширина — змінна CSS `--ecr-insp-width` на `<html>`: її читають і сам інспектор, і відступ робочої області
- * (`inspector.css`), тож сітка звужується разом із ним, а не ховається під ним.
+ * The width is the CSS variable `--ecr-insp-width` on `<html>`: it is read both by the inspector itself and by the workspace offset
+ * (`inspector.css`), so the grid narrows together with it rather than hiding under it.
  */
 export const InspectorWidthKey = 'ecr.inspector.width';
 export const InspectorMinWidth = 280;
 export const InspectorDefaultWidth = 320;
 const InspectorMaxWidthPx = 720;
-/** Крок стрілки з клавіатури. */
+/** Keyboard arrow step. */
 export const InspectorWidthStep = 16;
 
 export function inspectorMaxWidth(viewport: number): number {
@@ -39,7 +39,7 @@ function writeInspectorWidth(width: number): void {
   try {
     window.localStorage.setItem(InspectorWidthKey, String(width));
   } catch {
-    // Сховище недоступне (приватний режим) — ширина діє до перезавантаження.
+    // Storage unavailable (private mode) — the width applies until reload.
   }
 }
 
@@ -47,7 +47,7 @@ function applyInspectorWidth(width: number): void {
   document.documentElement.style.setProperty('--ecr-insp-width', `${String(width)}px`);
 }
 
-/** Ручка зміни ширини на лівому краї інспектора. */
+/** Handle for changing the width on the left edge of the inspector. */
 export function InspectorResizeHandle(): JSX.Element {
   const [width, setWidth] = useState(() => clampInspectorWidth(readInspectorWidth() ?? InspectorDefaultWidth, window.innerWidth));
   const dragging = useRef(false);
@@ -79,7 +79,7 @@ export function InspectorResizeHandle(): JSX.Element {
     commit(window.innerWidth - event.clientX);
   };
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
-    // Ручка — на ЛІВОМУ краї: стрілка вліво розширює, вправо — звужує.
+    // The handle is on the LEFT edge: the left arrow widens, the right one narrows.
     if (event.key === 'ArrowLeft') commit(width + InspectorWidthStep);
     else if (event.key === 'ArrowRight') commit(width - InspectorWidthStep);
     else if (event.key === 'Home') commit(InspectorMinWidth);

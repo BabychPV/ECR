@@ -30,9 +30,9 @@ public interface IDocumentListSummaryStore
         SummaryRestrictions? restrictions, int? currentUserId, CancellationToken ct);
 
     /// <summary>
-    /// ✎ 2026-11-07 Period clarity: лічильники за РІК — ОДНИМ агрегованим запитом, за тим самим правилом, що й фільтр
-    /// стану переліку за рік (<c>02-contracts.md</c>, «Period clarity»): клітинка — «видимий аркуш складу × розпочатий
-    /// (не <c>Scheduled</c>) період проєкту в році».
+    /// ✎ 2026-11-07 Period clarity: counters for the YEAR — in ONE aggregated query, by the same rule as the list's
+    /// state filter for the year (<c>02-contracts.md</c>, "Period clarity"): a cell is "a visible composition sheet × a started
+    /// (not <c>Scheduled</c>) project period in the year".
     /// </summary>
     /// <param name="projectId">Фільтр за проєктом; <c>null</c> — усі видимі.</param>
     /// <param name="year">Рік.</param>
@@ -48,11 +48,11 @@ public interface IDocumentListSummaryStore
         SummaryRestrictions? restrictions, int? currentUserId, CancellationToken ct);
 
     /// <summary>
-    /// По одному документу кожного зрізу «проєкт × шаблон документа» — щоб побудувати межі читання зрізу. ⛔ Не одного на
-    /// проєкт: структура документа іншого шаблону інша, і межі чужого шаблону ховали б його аркуші (або не ховали заборонених).
+    /// One document of each "project × document template" slice — to build the slice's read boundaries. ⛔ Not one per
+    /// project: the structure of a document of another template differs, and the boundaries of a foreign template would hide its sheets (or fail to hide forbidden ones).
     /// </summary>
-    /// <param name="projectIds">Проєкти.</param>
-    /// <param name="ct">Токен скасування.</param>
+    /// <param name="projectIds">Projects.</param>
+    /// <param name="ct">Cancellation token.</param>
     public Task<IReadOnlyDictionary<DocumentSlice, long>> SampleDocumentPerSliceAsync(
         IReadOnlyCollection<int> projectIds, CancellationToken ct);
 
@@ -67,9 +67,9 @@ public interface IDocumentListSummaryStore
         IReadOnlyCollection<int> projectIds, int ownerUserId, CancellationToken ct);
 }
 
-/// <summary>Обмеження читача для зведення: приховані аркуші й зрізи «проєкт × шаблон» зі звуженням.</summary>
-/// <param name="HiddenSheets">Пари «зріз, код аркуша», яких читач не бачить (код аркуша належить шаблону, не проєкту).</param>
-/// <param name="NarrowedSlices">Зрізи, де читач не бачить хоч щось (аркуш, таблицю чи колонку).</param>
+/// <summary>Reader restrictions for the summary: hidden sheets and "project × template" slices with narrowing.</summary>
+/// <param name="HiddenSheets">"Slice, sheet code" pairs the reader does not see (the sheet code belongs to the template, not the project).</param>
+/// <param name="NarrowedSlices">Slices where the reader does not see at least something (a sheet, table or column).</param>
 /// <param name="Participants">
 /// D-444 (AN-131): документи, відкриті читачеві наданням учасника, — ДОДАТКОВО до проєктів; <c>null</c> — немає.
 /// </param>
@@ -87,12 +87,12 @@ public sealed record SummaryRestrictions(
     DocumentRoleScope? RoleScope = null);
 
 /// <summary>
-/// D-444 (AN-131): документи учасника в зведенні — та сама множина, що додає перелік (<c>DocumentParticipationFilter</c>).
+/// D-444 (AN-131): participant documents in the summary — the same set the list adds (<c>DocumentParticipationFilter</c>).
 /// </summary>
-/// <param name="DocumentIds">Документи з діючим наданням учасника.</param>
-/// <param name="DeniedProjectIds">Проєкти з забороною ролі: їхніх документів жодне надання не відкриває.</param>
+/// <param name="DocumentIds">Documents with an active participant grant.</param>
+/// <param name="DeniedProjectIds">Projects with a role denial: no grant opens their documents.</param>
 /// <param name="HiddenSheets">
-/// Пари «документ, код аркуша», яких учасник у ЦЬОМУ документі не бачить: межі документа-надання власні (не проєкту).
+/// "Document, sheet code" pairs that the participant does not see in THIS document: the grant document's boundaries are its own (not the project's).
 /// </param>
 /// <param name="WholeDocumentIds">
 /// ✎ D-446: документи-надання, які учасник бачить ЦІЛКОМ (жодного схованого аркуша, таблиці чи колонки), — лише вони

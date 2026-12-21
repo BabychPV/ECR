@@ -6,17 +6,17 @@ import { loadCatalog } from '@/shared/i18n';
 import { testTheme } from '@/test/render';
 
 /**
- * Директива "пошук колонки за назвою замість голого ColumnDefId", панель
- * `MethodologyRequiredInputsPanel`: до цього поле приймало `ColumnDefId`
- * голим числом у `NumberInput` — адміністратор мав пам'ятати внутрішній
- * ідентифікатор напам'ять. Тепер це вибір зі списку, наповненого `GET
- * /api/v1/column-defs/search`, той самий прийом, що вибір довідника в
+ * Directive "column search by name instead of a bare ColumnDefId", panel
+ * `MethodologyRequiredInputsPanel`: before this the field accepted `ColumnDefId`
+ * as a bare number in a `NumberInput` — the administrator had to remember the internal
+ * identifier by heart. Now it is a choice from a list filled by `GET
+ * /api/v1/column-defs/search`, the same technique as the reference choice in
  * `ColumnEditor.tsx`.
  *
- * ✎ Тут стояла заглушка `Select` легким `<select>` — нібито тому, що
- * справжній «зависає під jsdom». Причина зависання знайдена й усунена
- * (рекурсія jsdom ↔ nwsapi на станових псевдокласах — коментар у
- * `src/test/setup.ts`), тож тест працює зі справжнім `Select searchable`.
+ * ✎ Here stood a stub of `Select` as a light `<select>` — supposedly because
+ * the real one "hangs under jsdom". The cause of the hang was found and removed
+ * (jsdom ↔ nwsapi recursion on stateful pseudo-classes — a comment in
+ * `src/test/setup.ts`), so the test works with the real `Select searchable`.
  */
 
 const Strings: Record<string, string> = {
@@ -124,7 +124,7 @@ describe('MethodologyRequiredInputsPanel: вибір колонки за наз�
 
     fireEvent.click(await screen.findByRole('button', { name: 'Add required input' }));
 
-    // Колонка обирається за назвою — це і є предмет директиви.
+    // The column is chosen by name — that is the subject of the directive.
     fireEvent.click(await screen.findByLabelText('Column'));
     fireEvent.click(
       await screen.findByRole('option', { name: 'Volume extracted (VOL) · SHEET/TBL' }),

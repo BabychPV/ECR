@@ -3,59 +3,59 @@ import { formatLocale } from '@/shared/format';
 import { readNumber } from './clipboard';
 
 /**
- * Округлення при вставці (`ФВ-9.16c`, `D-116`).
+ * Rounding on paste (`FR-9.16c`, `D-116`).
  *
- * ⛔ Округлює **лише вставка**. Ручне введення і API зайвого знака не
- * отримують: там це помилка автора, і сервер відхиляє її кодом
- * `ECR-CELL-0422`. У вставці з Excel зайві знаки трапляються постійно —
- * аркуш замовника рахує у своїх формулах із повною точністю, — і відхилення
- * сотень комірок зробило б **головний шлях введення** непридатним.
+ * ⛔ Rounds **paste only**. Manual input and the API do not get
+ * extra digits rounded: there it is an author error, and the server rejects it with code
+ * `ECR-CELL-0422`. Pasting from Excel constantly brings extra digits -
+ * the customer's sheet computes in its formulas at full precision - and rejecting
+ * hundreds of cells would make the **main input path** unusable.
  *
- * ⚠ Тому округлення відбувається на КЛІЄНТІ, до надсилання. Сервер лишається
- * суворим і нічого не округлює мовчки: правило «мовчки округлювати не можна
- * ніде» виконується тим, що користувач бачить позначку і лічильник одразу.
+ * ⚠ So rounding happens on the CLIENT, before sending. The server stays
+ * strict and rounds nothing silently: the rule "never round silently
+ * anywhere" is met by the user seeing the marker and counter immediately.
  *
- * ⛔ Увесь шлях округлення — РЯДКОВИЙ: ані `10 ** scale`, ані `Number(...)`.
- * До 2026-09-20 тут множили на `10 ** scale`, і при `scale = 16` множник
- * (10^16) більший за `Number.MAX_SAFE_INTEGER` (9 007 199 254 740 991) —
- * зсунуте значення втрачало цілі одиниці, тож округлення мовчки давало інше
- * число. `decimal(25,16)` — не екзотика: саме в такому масштабі оголошені
- * проміжні колонки газового складу (`NumericPolicy.OutputScale`, коментар).
+ * ⛔ The whole rounding path is STRING-based: neither `10 ** scale` nor `Number(...)`.
+ * Until 2026-09-20 this multiplied by `10 ** scale`, and at `scale = 16` the multiplier
+ * (10^16) exceeds `Number.MAX_SAFE_INTEGER` (9 007 199 254 740 991) -
+ * the shifted value lost whole units, so rounding silently produced a different
+ * number. `decimal(25,16)` is not exotic: the intermediate gas-composition columns
+ * are declared at exactly this scale (`NumericPolicy.OutputScale`, comment).
  */
 
-/** Комірка, значення якої змінилося округленням. */
+/** A cell whose value was changed by rounding. */
 export interface RoundedCell {
   rowKey: string;
   columnCode: string;
-  /** Те, що було в буфері. */
+  /** What was in the buffer. */
   original: string;
   /**
-   * Те, що піде на сервер.
+   * What will go to the server.
    *
-   * ✎ 2026-09-21: борг закрито. Тут стояло ЧИСЛО з поясненням «контракт
-   * десяткове рядком ще не приймає», і `DocumentGrid` робив `Number(...)` на
-   * межі відправлення — тобто весь рядковий шлях округлення закінчувався
-   * поверненням у `double` за один крок до мережі. Після `e470777a` сервер
-   * приймає й віддає `decimal` рядком (`PatchCell.value` — `unknown`), тож
-   * рядок їде як є, і другої точки втрати точності більше немає.
+   * ✎ 2026-09-21: debt closed. This used to be a NUMBER with the explanation "the contract
+   * does not yet accept decimal as a string", and `DocumentGrid` did `Number(...)` at the
+   * send boundary - so the whole string rounding path ended
+   * by returning to `double` one step before the network. After `e470777a` the server
+   * accepts and returns `decimal` as a string (`PatchCell.value` is `unknown`), so the
+   * string goes as is, and there is no second point of precision loss.
    */
   applied: string;
 }
 
 /**
- * Округлює значення до масштабу колонки.
+ * Rounds a value to the column scale.
  *
- * Вхід — текст, **як він прийшов із буфера**; вихід — рядок округленого
- * значення або `null`.
+ * Input is text, **as it came from the buffer**; output is the rounded
+ * value string or `null`.
  *
- * ⛔ Не `number`: до числа вже дійшов би `Number(text)`, а `double` тримає
- * ~15–17 значущих цифр — округлювати його до 16 знаків після коми безглуздо.
- * Рядок дозволяє показати рівно те, що ввів користувач.
+ * ⛔ Not `number`: `Number(text)` would already have been applied, and `double` holds
+ * ~15-17 significant digits - rounding it to 16 decimal places is meaningless.
+ * A string lets us show exactly what the user entered.
  *
- * ⚠ Повертає `null`, коли округлювати нічого: колонка не десяткова, масштаб
- * не заданий, значення не число або воно вже вкладається в масштаб. `null`
- * означає саме «нічого не змінилося», і викликач не ставить позначки —
- * позначка лише на ЗМІНЕНІ комірки, інакше лічильник втрачає сенс.
+ * ⚠ Returns `null` when there is nothing to round: the column is not decimal, the scale
+ * is not set, the value is not a number, or it already fits the scale. `null`
+ * means exactly "nothing changed", and the caller sets no markers -
+ * a marker only on CHANGED cells, otherwise the counter loses its meaning.
  */
 export function roundToScale(
   text: string,
@@ -71,11 +71,11 @@ export function roundToScale(
 }
 
 /**
- * Ядро `roundToScale` без прив'язки до колонки: текст → округлений до `scale`
- * знаків (AwayFromZero), суто рядково. `null` — вже в масштабі або не число.
+ * The core of `roundToScale` without column binding: text -> rounded to `scale`
+ * digits (AwayFromZero), purely string-based. `null` - already in scale or not a number.
  *
- * ⚠ Спільне для вводу (`roundToScale`, лише `Decimal`) і для ПОКАЗУ
- * (`cellDisplay`, усі числові типи зі `scale`) — одне правило, не дві копії.
+ * ⚠ Shared by input (`roundToScale`, `Decimal` only) and DISPLAY
+ * (`cellDisplay`, all numeric types with `scale`) - one rule, not two copies.
  */
 function roundDecimalText(
   text: string,
@@ -87,58 +87,58 @@ function roundDecimalText(
   const parts = parseDecimal(text, locale);
   if (parts === null) return null;
 
-  // ⚠ Дробова частина вже без хвостових нулів, тож «знаків не більше за
-  // масштаб» — це і є «вже в масштабі»: `12.3400` при масштабі 2 не змінюється
-  // і позначки не отримує. Інакше половина вставки з Excel, який охоче дописує
-  // нулі до формату колонки, світилася б як «округлено».
+  // ⚠ The fractional part is already without trailing zeros, so "digits no more than the
+  // scale" is exactly "already in scale": `12.3400` at scale 2 is unchanged
+  // and gets no marker. Otherwise half of a paste from Excel, which readily appends
+  // zeros to the column format, would light up as "rounded".
   if (parts.frac.length <= scale) return null;
 
   return roundHalfAwayFromZero(parts, scale);
 }
 
-/** Розібране десяткове: знак і дві групи цифр, точка — між ними. */
+/** Parsed decimal: sign and two digit groups, the point between them. */
 interface DecimalParts {
-  /** `'-'` або порожній рядок. */
+  /** `'-'` or an empty string. */
   sign: string;
-  /** Ціла частина без ведучих нулів, щонайменше `'0'`. */
+  /** Integer part without leading zeros, at least `'0'`. */
   int: string;
-  /** Дробова частина без хвостових нулів, можливо порожня. */
+  /** Fractional part without trailing zeros, possibly empty. */
   frac: string;
 }
 
 /**
- * Найбільший показник степеня, який розгортається в позиційний запис.
+ * The largest exponent that is expanded into positional notation.
  *
- * ⚠ Не захист від «дивного вводу», а захист пам'яті: `1e+1000000` розгорнувся
- * б у мільйон нулів. 400 із запасом перекриває діапазон `double` (~1e308), за
- * яким `parseNumber` (`clipboard.ts`) однаково віддає `null`.
+ * ⚠ Not a guard against "weird input" but memory protection: `1e+1000000` would expand
+ * into a million zeros. 400 comfortably covers the `double` range (~1e308), beyond
+ * which `parseNumber` (`clipboard.ts`) returns `null` anyway.
  */
 const MaxExponent = 400;
 
 /**
- * Розбирає текст буфера в десяткове без втрати знаків.
+ * Parses buffer text into a decimal without losing digits.
  *
- * ⚠ Нормалізація — ТА САМА функція, що в `parseNumber` (`readNumber`,
- * `clipboard.ts`), через яку той самий текст проходить у `coerce`: пробіли
- * (зокрема нерозривні) відкидаються, кома й крапка читаються за роздільниками
- * локалі інтерфейсу. Розійтися ці двоє не мають права: значення, яке `coerce` вважає числом, а
- * округлення — ні, поїхало б на сервер неокругленим і отримало б
- * `ECR-CELL-0422` на головному шляху введення.
+ * ⚠ Normalisation is THE SAME function as in `parseNumber` (`readNumber`,
+ * `clipboard.ts`), through which the same text passes in `coerce`: spaces
+ * (including non-breaking) are dropped, comma and point are read per the separators of the
+ * UI locale. The two must not diverge: a value that `coerce` considers a number but
+ * rounding does not would go to the server unrounded and get
+ * `ECR-CELL-0422` on the main input path.
  *
- * ⛔ Тому `'1,5'` тут НЕ відхиляється (уточнення до початкової постановки, де
- * кома була в переліку «не число»): аркуш в uk-UA пише десяткову саме комою,
- * і `parseNumber` це вже приймає. Відхиляються `'abc'`, порожній рядок,
- * `'1.2,3'`, `'1.'`, `'.5'`, `Infinity`/`NaN` — усе, що й `parseNumber`.
+ * ⛔ So `'1,5'` is NOT rejected here (a refinement of the original spec, where
+ * the comma was in the "not a number" list): a uk-UA sheet writes decimals with a comma,
+ * and `parseNumber` already accepts it. Rejected: `'abc'`, empty string,
+ * `'1.2,3'`, `'1.'`, `'.5'`, `Infinity`/`NaN` - everything `parseNumber` rejects.
  *
- * ⚠ Експоненційний запис ПІДТРИМАНО: Excel показує великі й малі числа саме
- * так, `parseNumber` його приймає, а мовчки лишити такі комірки
- * неокругленими означало б відхилення на сервері. Показник розгортається
- * зсувом десяткової точки — теж суто рядково.
+ * ⚠ Exponential notation is SUPPORTED: Excel shows large and small numbers exactly
+ * that way, `parseNumber` accepts it, and silently leaving such cells
+ * unrounded would mean rejection on the server. The exponent is expanded
+ * by shifting the decimal point - also purely string-based.
  */
 function parseDecimal(text: string, locale: string): DecimalParts | null {
-  // ⛔ Роздільники — за локаллю інтерфейсу, тим самим `readNumber`, що й
-  // `parseNumber`: до 2026-09-28 тут стояла «єдина кома — десяткова», і
-  // `1,234` з en-US Excel округлювалося як `1.234`. Неоднозначне — не число.
+  // ⛔ Separators follow the UI locale, via the same `readNumber` as
+  // `parseNumber`: until 2026-09-28 this had "a single comma is decimal", and
+  // `1,234` from en-US Excel was rounded as `1.234`. Ambiguous - not a number.
   const reading = readNumber(text, locale);
   if (reading.kind !== 'number') return null;
 
@@ -151,7 +151,7 @@ function parseDecimal(text: string, locale: string): DecimalParts | null {
   const exponent = match[4] === undefined ? 0 : Number(match[4]);
   if (!Number.isInteger(exponent) || Math.abs(exponent) > MaxExponent) return null;
 
-  // Позиція десяткової точки в `digits` після зсуву на показник.
+  // Position of the decimal point in `digits` after shifting by the exponent.
   const point = (match[2] ?? '').length + exponent;
 
   let int: string;
@@ -176,21 +176,21 @@ function parseDecimal(text: string, locale: string): DecimalParts | null {
 }
 
 /**
- * Ввід оператора чи буфера → десятковий ЗАПИС, який приймає контракт.
+ * Operator or buffer input -> a decimal NOTATION accepted by the contract.
  *
- * ⛔ Заведено тут, а не поруч із `normalizeDecimal` (`shared/format/decimal.ts`),
- * і це межа відповідальності, а не зручність. Той канон описує ДРІТ: сервер
- * друкує `decimal` інваріантною культурою, тобто ні коми, ні розрядних
- * пробілів, ні експоненти там не буває — і він їх свідомо відхиляє. А в буфері
- * Excel усі три є щодня. Отже розгортає їх той, хто ввід і читає, — цей файл,
- * у якому потрібний розбір уже стояв для округлення.
+ * ⛔ Placed here, not next to `normalizeDecimal` (`shared/format/decimal.ts`),
+ * and this is a responsibility boundary, not a convenience. That canon describes the WIRE: the server
+ * prints `decimal` in the invariant culture, so there are no commas, no thousands
+ * spaces, no exponents - and it deliberately rejects them. But in an Excel buffer
+ * all three occur daily. So whoever reads the input expands them - this file,
+ * where the needed parsing already existed for rounding.
  *
- * ⚠ Результат `parseDecimal` уже канонічний (ведучі нулі цілої й хвостові нулі
- * дробу зрізані), тож `normalizeDecimal` над ним був би тотожним: ці дві
- * функції зобов'язані давати той самий канон, і це твердження в тесті, а не
- * домовленість.
+ * ⚠ The `parseDecimal` result is already canonical (leading zeros of the integer part and trailing zeros of the
+ * fraction trimmed), so `normalizeDecimal` over it would be identity: the two
+ * functions must produce the same canon, and this is asserted in a test, not
+ * agreed by convention.
  *
- * @returns Десятковий запис без експоненти; `null` — вхід не є числом.
+ * @returns A decimal notation without an exponent; `null` - the input is not a number.
  */
 export function decimalTextOf(text: string, locale: string = formatLocale()): string | null {
   const quick = quickDecimalText(text);
@@ -204,17 +204,17 @@ export function decimalTextOf(text: string, locale: string = formatLocale()): st
 const CanonicalShape = /^(-?)(0|[1-9]\d*)(?:\.(\d+))?$/;
 
 /**
- * Швидкий шлях для запису, який сервер і так віддає: `-?цифри[.цифри]`, без
- * пробілів, коми, плюса й експоненти (`P2`: на 232×500 комірок розбір через
- * `readNumber`/`parseDecimal` з'їдав сотні мілісекунд до першої видимої комірки).
+ * Fast path for notation the server returns anyway: `-?digits[.digits]`, no
+ * spaces, comma, plus or exponent (`P2`: on 232x500 cells parsing via
+ * `readNumber`/`parseDecimal` ate hundreds of milliseconds before the first visible cell).
  *
- * ⛔ Результат ТОТОЖНИЙ повільному шляху, а не «схожий»: той самий канон (ведучі
- * нулі цілої зрізані regex-ом, хвостові нулі дробу — тут, `-0` → `0`). Єдина
- * структурно неоднозначна форма — `1–3 цифри`.`3 цифри`, де вирішує локаль
- * (`readNumber`, правило 4); її швидкий шлях НЕ чіпає (`undefined`). Тест
- * `rounding.test.ts` звіряє обидва шляхи на випадкових рядках у кількох локалях.
+ * ⛔ The result is IDENTICAL to the slow path, not "similar": the same canon (leading
+ * zeros of the integer part trimmed by regex, trailing zeros of the fraction here, `-0` -> `0`). The only
+ * structurally ambiguous form is `1-3 digits`.`3 digits`, where the locale decides
+ * (`readNumber`, rule 4); the fast path does NOT touch it (`undefined`). Test
+ * `rounding.test.ts` compares both paths on random strings in several locales.
  *
- * @returns `undefined` — форма не швидка, рахувати повільним шляхом.
+ * @returns `undefined` - not a fast form, compute via the slow path.
  */
 function quickDecimalText(text: string): string | undefined {
   const match = CanonicalShape.exec(text);
@@ -232,28 +232,28 @@ function quickDecimalText(text: string): string | undefined {
   return magnitude === '0' ? '0' : sign + magnitude;
 }
 
-/** Знак і цифри в один рядок; `-0` зводиться до `0`. */
+/** Sign and digits into one string; `-0` reduces to `0`. */
 function magnitudeOf(parts: DecimalParts): string {
   const magnitude = parts.frac.length > 0 ? `${parts.int}.${parts.frac}` : parts.int;
 
-  // ⚠ `-0.4` при масштабі 0 дає `0`, а не `-0`: `decimal` від'ємного нуля не
-  // має, тож знак тут лише зашумив би і позначку «округлено», і порівняння.
+  // ⚠ `-0.4` at scale 0 gives `0`, not `-0`: `decimal` has no negative zero,
+  // so the sign would only add noise to both the "rounded" marker and the comparison.
   return magnitude === '0' ? '0' : parts.sign + magnitude;
 }
 
 /**
- * Округлення «половина від нуля» — те саме правило, що й на сервері
+ * "Half away from zero" rounding - the same rule as on the server
  * (`ColumnDef.Validate`: `decimal.Round(dec, scale, MidpointRounding.AwayFromZero)`).
  *
- * ⛔ НЕ «половина вгору» і не `Math.round`: обидва округлюють −2.5 до −2
- * (до +∞), а .NET — до −3. Різниця в один знак на від'ємному значенні означає,
- * що клієнт надішле число, яке сервер вважатиме неокругленим, і вставка
- * відхилиться там, де мала пройти. Тому вирішує ПЕРША відкинута цифра
- * модуля, а знак приписується назад уже після.
+ * ⛔ NOT "half up" and not `Math.round`: both round -2.5 to -2
+ * (toward +inf), while .NET rounds to -3. A one-digit difference on a negative value means
+ * the client would send a number the server considers unrounded, and the paste
+ * would be rejected where it should pass. So the FIRST discarded digit
+ * of the absolute value decides, and the sign is reattached afterwards.
  *
- * ⚠ Ніякого `Number.EPSILON`: поправка потрібна була рівно тому, що
- * `1.005 * 100` у подвійній точності дає `100.49999999999999`. Тут множення
- * немає — цифри беруться з тексту як є.
+ * ⚠ No `Number.EPSILON`: the correction was needed precisely because
+ * `1.005 * 100` in double precision gives `100.49999999999999`. There is no multiplication
+ * here - digits are taken from the text as is.
  */
 function roundHalfAwayFromZero(parts: DecimalParts, scale: number): string {
   const kept = parts.frac.slice(0, scale);
@@ -272,7 +272,7 @@ function roundHalfAwayFromZero(parts: DecimalParts, scale: number): string {
   });
 }
 
-/** Додає одиницю до рядка цифр; `'999'` → `'1000'`. */
+/** Adds one to a digit string; `'999'` -> `'1000'`. */
 function increment(digits: string): string {
   const out = digits.split('');
 

@@ -2,30 +2,30 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
 /**
- * Мінімальний резолвер каскаду CSS для перевірки контрасту комірок сітки.
+ * A minimal CSS cascade resolver for checking grid cell contrast.
  *
- * ⛔ Навіщо він узагалі потрібен, хоч контраст уже перевіряється в
- * `shared/theme/__tests__/contrast.test.ts`. Той тест бере пару «фон стану» +
- * `themeSurface.dark.text` — і це ПРИПУЩЕННЯ, а не факт. Насправді колір
- * тексту комірки задає не наша тема, а пакет: `revo-grid[theme=compact]
- * revogr-data .rgCell { color: rgba(0, 0, 0, 0.87) }`. У темній темі це давало
- * 1.35:1 — введене оператором значення було невидиме, — а тест лишався
- * зеленим, бо перевіряв колір, якого на екрані немає.
+ * ⛔ Why it is needed at all, even though contrast is already checked in
+ * `shared/theme/__tests__/contrast.test.ts`. That test takes a pair "state background" +
+ * `themeSurface.dark.text`, and that is an ASSUMPTION, not a fact. In reality the cell text
+ * color is set not by our theme but by the package: `revo-grid[theme=compact]
+ * revogr-data .rgCell { color: rgba(0, 0, 0, 0.87) }`. In the dark theme this gave
+ * 1.35:1: the value entered by the operator was invisible, while the test stayed
+ * green because it checked a color that is not on the screen.
  *
- * ⛔ Тому тут читається САМЕ той CSS, що постачається (`node_modules`), а не
- * його переказ. Переказ розійшовся б із пакетом при першому ж оновленні
- * версії, і перевірка знову доводила б власне припущення.
+ * ⛔ Therefore this reads EXACTLY the CSS that ships (`node_modules`), not
+ * a retelling of it. A retelling would diverge from the package on the first version
+ * update, and the check would again prove its own assumption.
  *
- * ⚠ Чому не `getComputedStyle` в jsdom: jsdom не реалізує ані каскад за
- * специфічністю для довільних селекторів, ані розкладку, потрібну axe для
- * правила `color-contrast` (`test/a11y.ts` це вже фіксує). Резолвер нижче
- * навмисно вузький — рівно те, що зустрічається в цих двох таблицях стилів:
- * тип, клас, атрибут, `:root`, нащадок. Селектор із псевдокласом
- * (`:hover`, `::before`) до статичного стану комірки не застосовний і
- * відкидається цілком, а не «майже правильно» матчиться.
+ * ⚠ Why not `getComputedStyle` in jsdom: jsdom implements neither the cascade by
+ * specificity for arbitrary selectors nor the layout axe needs for the
+ * `color-contrast` rule (`test/a11y.ts` already records this). The resolver below is
+ * deliberately narrow: exactly what occurs in these two stylesheets:
+ * type, class, attribute, `:root`, descendant. A selector with a pseudo-class
+ * (`:hover`, `::before`) is not applicable to the static cell state and
+ * is discarded entirely, not matched "almost correctly".
  */
 
-/** Елемент у ланцюжку предків: тип, атрибути, класи. */
+/** Element in the ancestor chain: type, attributes, classes. */
 export interface El {
   readonly tag: string;
   readonly attrs?: Readonly<Record<string, string>>;
@@ -38,12 +38,12 @@ interface Rule {
   readonly decls: ReadonlyMap<string, string>;
 }
 
-/** Специфічність без ідентифікаторів: [класи+атрибути+псевдокласи, типи]. */
+/** Specificity without identifiers: [classes+attributes+pseudo-classes, types]. */
 type Specificity = readonly [number, number];
 
 const WebRoot = process.cwd();
 
-/** CSS пакета RevoGrid — той самий файл, що потрапляє в застосунок. */
+/** RevoGrid package CSS: the same file that ends up in the application. */
 export const PackageCss = readFileSync(
   path.resolve(
     WebRoot,
@@ -52,7 +52,7 @@ export const PackageCss = readFileSync(
   'utf8',
 );
 
-/** CSS редактора комірки — окремий файл того самого пакета. */
+/** Cell editor CSS: a separate file of the same package. */
 export const PackageEditorCss = readFileSync(
   path.resolve(
     WebRoot,
@@ -62,13 +62,13 @@ export const PackageEditorCss = readFileSync(
 );
 
 /**
- * CSS шапки — ще один файл того самого пакета.
+ * Header CSS: another file of the same package.
  *
- * ⚠ Він потрібен у каскаді з тієї самої причини, що й два вище: вигляд
- * `.rgHeaderCell` складають ОБИДВА файли пакета (`revogr-header-style.css`
- * задає `display: flex` і `align-*`, `revo-grid-style.css` — тему `compact`),
- * і перевірка, що наше правило їх переважає, без одного з них доводила б
- * менше, ніж стверджує.
+ * ⚠ It is needed in the cascade for the same reason as the two above: the look of
+ * `.rgHeaderCell` is made up by BOTH package files (`revogr-header-style.css`
+ * sets `display: flex` and `align-*`, `revo-grid-style.css` sets the `compact` theme),
+ * and a check that our rule overrides them, without one of them, would prove
+ * less than it claims.
  */
 export const PackageHeaderCss = readFileSync(
   path.resolve(
@@ -78,13 +78,13 @@ export const PackageHeaderCss = readFileSync(
   'utf8',
 );
 
-/** Наш CSS станів комірки. */
+/** Our cell state CSS. */
 export const AppCss = readFileSync(
   path.resolve(WebRoot, 'src/shared/theme/cell-states.css'),
   'utf8',
 );
 
-/** Розбирає таблицю стилів на плоский перелік правил. */
+/** Parses a stylesheet into a flat list of rules. */
 export function parseCss(css: string): Rule[] {
   const clean = css.replace(/\/\*[\s\S]*?\*\//g, '');
   const rules: Rule[] = [];
@@ -99,9 +99,9 @@ export function parseCss(css: string): Rule[] {
       const prop = line.slice(0, at).trim().toLowerCase();
       if (prop.length === 0) continue;
 
-      // ⚠ `background-color` і `background` зводяться до одного ключа: вони
-      // змагаються за той самий піксель, і розділені вони дали б два
-      // «переможці» там, де переможець рівно один.
+      // ⚠ `background-color` and `background` are reduced to one key: they
+      // compete for the same pixel, and separated they would give two
+      // "winners" where there is exactly one winner.
       decls.set(prop === 'background' ? 'background-color' : prop, line.slice(at + 1).trim());
     }
 
@@ -116,13 +116,13 @@ export function parseCss(css: string): Rule[] {
 }
 
 /**
- * Каскад: правила ПАКЕТА йдуть першими навмисно.
+ * Cascade: PACKAGE rules go first deliberately.
  *
- * ⛔ При однаковій специфічності перемагає те правило, що оголошене пізніше, а
- * порядок вставки стилів Stencil у `<head>` відносно нашого бандла не
- * гарантований. Тому тут при рівності перемагає ПАКЕТ — песимістичне
- * припущення: наше перевизначення мусить вигравати специфічністю СТРОГО, а не
- * сподіватися на порядок завантаження.
+ * ⛔ With equal specificity the rule declared later wins, and the
+ * order of Stencil style insertion into `<head>` relative to our bundle is not
+ * guaranteed. So here on a tie the PACKAGE wins: a pessimistic
+ * assumption; our override must win STRICTLY by specificity, not
+ * rely on load order.
  */
 export function gridCascade(): Rule[] {
   return [
@@ -133,10 +133,10 @@ export function gridCascade(): Rule[] {
   ];
 }
 
-/** Токени одного компаунда селектора. */
+/** Tokens of one selector compound. */
 const CompoundToken = /([a-zA-Z][\w-]*)|(\.[\w-]+)|(\[[^\]]+\])|(::?[\w-]+)/g;
 
-/** Чи відповідає один компаунд одному елементу; `null` — селектор непридатний. */
+/** Whether one compound matches one element; `null` means the selector is unusable. */
 function matchesCompound(compound: string, el: El): boolean | null {
   let ok = true;
 
@@ -146,9 +146,9 @@ function matchesCompound(compound: string, el: El): boolean | null {
     if (text.startsWith('::')) return null;
 
     if (text.startsWith(':')) {
-      // Єдиний псевдоклас, що описує статичний стан. Решта (`:hover`,
-      // `:not`, `:focus`) до комірки в спокої не застосовна — і селектор із
-      // ними відкидається цілком, а не матчиться «десь поруч».
+      // The only pseudo-class that describes a static state. The rest (`:hover`,
+      // `:not`, `:focus`) are not applicable to a cell at rest, and a selector with
+      // them is discarded entirely, not matched "somewhere nearby".
       if (text !== ':root') return null;
       if (el.isRoot !== true) ok = false;
       continue;
@@ -180,7 +180,7 @@ function matchesCompound(compound: string, el: El): boolean | null {
   return ok;
 }
 
-/** Специфічність компаунда. */
+/** Specificity of a compound. */
 function specificityOf(selector: string): Specificity {
   let classes = 0;
   let types = 0;
@@ -196,11 +196,11 @@ function specificityOf(selector: string): Specificity {
 }
 
 /**
- * Чи відповідає селектор ланцюжку предків (останній елемент — цільовий).
+ * Whether the selector matches the ancestor chain (the last element is the target).
  *
- * ⚠ `>` зводиться до нащадка: у цих двох таблицях стилів немає жодного
- * випадку, де різниця між прямим і непрямим нащадком змінила б результат для
- * комірки, — а повний матчер тут був би окремою бібліотекою з власними вадами.
+ * ⚠ `>` is reduced to descendant: in these two stylesheets there is no
+ * case where the difference between a direct and indirect descendant would change the result for
+ * a cell, and a full matcher here would be a separate library with its own flaws.
  */
 function matches(selector: string, chain: readonly El[]): boolean {
   const compounds = selector.replace(/\s*>\s*/g, ' ').trim().split(/\s+/);
@@ -233,7 +233,7 @@ function matches(selector: string, chain: readonly El[]): boolean {
   return true;
 }
 
-/** Значення властивості, що виграє каскад; `null` — не оголошена ніде. */
+/** Value of the property that wins the cascade; `null` means not declared anywhere. */
 export function declared(
   rules: readonly Rule[],
   chain: readonly El[],
@@ -249,8 +249,8 @@ export function declared(
 
     const spec = specificityOf(rule.selector);
 
-    // Строго більша специфічність — див. `gridCascade`: при рівності
-    // лишається той, кого вже знайшли, тобто пакет.
+    // STRICTLY greater specificity; see `gridCascade`: on a tie
+    // the one already found stays, i.e. the package.
     if (spec[0] > bestSpec[0] || (spec[0] === bestSpec[0] && spec[1] > bestSpec[1])) {
       best = value;
       bestSpec = spec;
@@ -260,7 +260,7 @@ export function declared(
   return best;
 }
 
-/** Розкриває `var(--x)` через значення, оголошені на кореневому елементі. */
+/** Expands `var(--x)` using the values declared on the root element. */
 export function resolveVar(
   rules: readonly Rule[],
   root: El,

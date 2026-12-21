@@ -2,23 +2,23 @@ import { describe, expect, it } from 'vitest';
 import { installEnterKeyCompat, isEnterKeyEvent } from '../keyboardCompat';
 
 /**
- * Finding 1 (Critical, Stage 1): Enter не підтверджував правку в клітинці —
- * значення тихо губилося при навігації геть, тоді як Tab підтверджував і
- * автозберігав одразу.
+ * Finding 1 (Critical, Stage 1): Enter did not confirm an edit in the cell —
+ * the value was silently lost on navigating away, while Tab confirmed and
+ * autosaved at once.
  *
- * ⛔ Корінь, доведений живим RevoGrid у браузері (Chrome DevTools Protocol,
- * синтетична подія без сучасного `KeyboardEvent.key`): вбудований текстовий
- * редактор RevoGrid розпізнає Enter ЛИШЕ строгим порівнянням
- * `event.key === 'Enter'`, без запасного варіанту на legacy `keyCode`/`which`
- * — джерела вводу поза стандартною клавіатурою (термінали збору даних,
- * клавіатурні емулятори сканерів, деякі RDP/Citrix-проксі) традиційно
- * заповнюють ЛИШЕ числовий код. `keyboardCompat.ts` дописує `key` РАНІШЕ, ніж
- * RevoGrid встигає його прочитати.
+ * ⛔ Root cause, proven with a live RevoGrid in a browser (Chrome DevTools Protocol,
+ * a synthetic event without a modern `KeyboardEvent.key`): RevoGrid's built-in text
+ * editor recognizes Enter ONLY by the strict comparison
+ * `event.key === 'Enter'`, with no fallback to legacy `keyCode`/`which`
+ * — input sources outside the standard keyboard (data-collection terminals,
+ * scanner keyboard emulators, some RDP/Citrix proxies) traditionally
+ * fill ONLY the numeric code. `keyboardCompat.ts` adds `key` EARLIER than
+ * RevoGrid manages to read it.
  *
- * ⚠ RevoGrid у ці тести НЕ монтується (як і в `DocumentGrid.a11y-status.test.tsx`
- * — реальний веб-компонент у jsdom лише заважає): перевіряється чистий
- * предикат і сам DOM-механізм нормалізації (реальний `<input>` + реальний
- * `KeyboardEvent`, без React і без RevoGrid).
+ * ⚠ RevoGrid is NOT mounted in these tests (as in `DocumentGrid.a11y-status.test.tsx`
+ * — a real web component in jsdom only gets in the way): the pure
+ * predicate and the DOM normalization mechanism itself are verified (a real `<input>` + a real
+ * `KeyboardEvent`, without React and without RevoGrid).
  */
 
 describe('isEnterKeyEvent — розпізнавання Enter без сучасного `key`', () => {
@@ -39,8 +39,8 @@ describe('isEnterKeyEvent — розпізнавання Enter без сучас
   });
 
   it('заповнений `key`, який НЕ "Enter" (наприклад, "Tab") — НЕ Enter, навіть якщо keyCode=13', () => {
-    // ⚠ Легасі-код розглядається ЛИШЕ коли сучасне поле відсутнє: якщо
-    // джерело вводу explicit назвало клавішу інакше, довіряємо йому.
+    // ⚠ The legacy code is considered ONLY when the modern field is absent: if
+    // the input source explicitly named the key otherwise, we trust it.
     expect(isEnterKeyEvent({ key: 'Tab', keyCode: 13 })).toBe(false);
   });
 
@@ -69,10 +69,10 @@ describe('installEnterKeyCompat — нормалізація на реально
     Object.defineProperty(event, 'keyCode', { value: 13, configurable: true });
     input.dispatchEvent(event);
 
-    // ⛔ Це і є доказ Finding 1: БЕЗ нормалізації `<input>` (а отже й
-    // RevoGrid-редактор всередині нього) бачить `key === ''` — саме те, на
-    // чому `isEnterKeyValue` бібліотеки мовчки нічого не робить, і введене
-    // губиться. З нормалізацією той самий `<input>` бачить звичайний Enter.
+    // ⛔ This is the proof of Finding 1: WITHOUT normalization the `<input>` (and hence the
+    // RevoGrid editor inside it) sees `key === ''` — exactly what the library's `isEnterKeyValue`
+    // silently does nothing on, and the typed input
+    // is lost. With normalization the same `<input>` sees an ordinary Enter.
     expect(seen).toEqual(['Enter']);
 
     unregister();

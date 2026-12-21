@@ -1,11 +1,11 @@
 import type { DatasetSpec } from './draftModel';
 
-/** Схема вʼюх звітних наборів: `rpt_reader` має на неї `SELECT`. */
+/** The schema of report dataset views: `rpt_reader` has `SELECT` on it. */
 const ViewSchema = 'rpt';
 
 /**
- * Службові колонки, з яких починається заготовка запиту: за ними звіт фільтрує (проєкт, період, стан, архів) і
- * розрізняє гілки. Повний перелік службових колонок вʼюхи довший — заготовка бере потрібні звіту майже завжди.
+ * Service columns the query template starts with: a report filters by them (project, period, state, archive) and
+ * tells branches apart. The full list of view service columns is longer — the template takes those a report almost always needs.
  */
 const StubServiceColumns = ['_ProjectCode', '_PeriodKey', '_Status', '_SourceOrdinal'] as const;
 
@@ -13,21 +13,21 @@ function quoted(name: string): string {
   return `[${name.replaceAll(']', ']]')}]`;
 }
 
-/** Повне імʼя вʼюхи набору, як його пише звіт: `rpt.ds_WaterIntake`. */
+/** Full view name of a dataset as a report writes it: `rpt.ds_WaterIntake`. */
 export function contractViewName(viewName: string): string {
   return `${ViewSchema}.${viewName}`;
 }
 
-/** Колонки контракту текстом — «код, таб, тип» рядками: вставляється в таблицю чи лист без правок. */
+/** Contract columns as text — «code, tab, type» in rows: pastes into a table or letter without edits. */
 export function contractColumnsText(spec: DatasetSpec): string {
   return spec.columns.map((column) => `${column.code}\t${column.kind}`).join('\n');
 }
 
 /**
- * Заготовка запиту для звіту: службові колонки, колонки набору в порядку контракту й типові фільтри.
+ * A query template for a report: service columns, dataset columns in contract order and typical filters.
  *
- * ⚠ Фільтри — саме за службовими колонками без обгорток: лише такі умови доходять до таблиць крізь `UNION ALL`
- * гілок (17-rpt-datasets.sql). `_PeriodKey` = рік × 100 + місяць.
+ * ⚠ Filters are exactly by service columns without wrappers: only such conditions reach the tables through the `UNION ALL`
+ * of branches (17-rpt-datasets.sql). `_PeriodKey` = year × 100 + month.
  */
 export function contractSelectText(viewName: string, spec: DatasetSpec): string {
   const columns = [...StubServiceColumns, ...spec.columns.map((column) => column.code)].map(quoted);

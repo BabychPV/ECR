@@ -8,12 +8,12 @@ import { UnitsPage } from '../UnitsPage';
 import { testTheme } from '@/test/render';
 
 /**
- * `X-36`: результат конвертора одиниць (`/admin/units`) друкував рядок
- * `decimal(28,16)`, яким його віддав сервер, — прямо, без жодного форматування.
- * Хвостові нулі («0.4535923700000000») і відсутній розділювач тисяч
- * («1234567.45359237» замість «1,234,567.45359237») розходились із рештою
- * продукту: колонки «Factor to base»/«Offset to base» ЦІЄЇ Ж сторінки й
- * `SnapshotRowsModal` показують те саме подання лише через канонічний
+ * `X-36`: the result of the unit converter (`/admin/units`) printed the
+ * `decimal(28,16)` string as the server returned it - directly, without any formatting.
+ * Trailing zeros ("0.4535923700000000") and a missing thousands separator
+ * ("1234567.45359237" instead of "1,234,567.45359237") diverged from the rest of the
+ * product: the "Factor to base"/"Offset to base" columns of THIS same page and
+ * `SnapshotRowsModal` show the same representation only through the canonical
  * `formatDecimal` (`shared/format/number.ts`).
  */
 
@@ -47,7 +47,7 @@ const seededUnits = [
   { id: 2, code: 'g', dimensionId: 1, factorToBase: '0.0010000000', offsetToBase: '0.0000000000', dimensionCode: 'Mass' },
 ];
 
-/** Хвостові нулі й достатньо цифр у цілій частині, щоб потребувати розділювач тисяч. */
+/** Trailing zeros and enough digits in the integer part to need a thousands separator. */
 const RawConvertedValue = '1234567.4535923700000000';
 const ExpectedShown = '1,234,567.45359237';
 
@@ -119,7 +119,7 @@ describe('UnitsPage: результат конверсії показаний ч
     const table = await screen.findByRole('table');
     await within(table).findAllByText('kg');
 
-    // UI-21: конвертор — діалог за другою дією шапки, а не поля в шапці.
+    // UI-21: the converter is a dialog behind the second header action, not fields in the header.
     fireEvent.click(await screen.findByRole('button', { name: 'Check a conversion' }));
     await screen.findByRole('dialog', { name: 'Check a conversion' });
 
@@ -132,13 +132,13 @@ describe('UnitsPage: результат конверсії показаний ч
 
     fireEvent.click(screen.getByRole('button', { name: 'Convert' }));
 
-    // ⛔ Мутаційний доказ: поверніть `{result.value} {result.unit}` без
-    // `formatDecimal` — цей `findByText` не знайде нічого, бо на екрані
-    // лишиться сирий `1234567.4535923700000000 g`.
+    // ⛔ Mutation proof: return `{result.value} {result.unit}` without
+    // `formatDecimal` - this `findByText` will find nothing, because the raw
+    // `1234567.4535923700000000 g` will remain on screen.
     const shown = await waitFor(() => screen.getByText(`${ExpectedShown} g`));
     expect(shown).toBeDefined();
 
-    // Сирий рядок сервера на екрані більше не з'являється взагалі.
+    // The server's raw string no longer appears on screen at all.
     expect(screen.queryByText(new RegExp(RawConvertedValue.replace('.', '\\.')))).toBeNull();
   });
 });

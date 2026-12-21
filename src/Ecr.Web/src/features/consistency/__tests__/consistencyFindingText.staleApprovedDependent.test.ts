@@ -2,10 +2,10 @@ import { describe, it, expect } from 'vitest';
 import { consistencyFindingText } from '@/features/consistency/consistencyFindingText';
 
 /**
- * ✎ B80 N4: знахідка `STALE_APPROVED_DEPENDENT` (затверджений місяць споживача, чиє джерело змінилося) приходить
- * конвертом `consistency.finding.STALE_APPROVED_DEPENDENT`; сід має один текст на обидві причини. Каталог у тесті
- * порожній, тож `t()` повертає позначку `⟦ключ (параметри)⟧`.
- * Мутація: прибрати гілку зі `switch` — сирий JSON (`translated: false`), червоний.
+ * ✎ B80 N4: a `STALE_APPROVED_DEPENDENT` finding (an approved month of a consumer whose source changed) arrives
+ * as the envelope `consistency.finding.STALE_APPROVED_DEPENDENT`; the seed has one text for both reasons. The catalog in the test
+ * is empty, so `t()` returns the marker `⟦key (parameters)⟧`.
+ * Mutation: remove the branch from the `switch` — raw JSON (`translated: false`), red.
  */
 describe('consistencyFindingText: STALE_APPROVED_DEPENDENT', () => {
   it.each(['notApproved', 'reapproved'])('перекладає конверт (reason=%s), а не показує сирий JSON', (reason) => {

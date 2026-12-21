@@ -5,11 +5,11 @@ import { ConfirmModal } from '@/shared/ui/ConfirmModal';
 import { pickName } from './names';
 
 /**
- * Підтвердження «Open a new version» (мокап `new-version`; Permits, PM-08c): з опублікованого
- * типу відкривається чернетка наступної версії.
+ * Confirmation "Open a new version" (mockup `new-version`; Permits, PM-08c): from a published
+ * type a draft of the next version is opened.
  *
- * ⚠ Не небезпечна дія (`danger={false}`): опублікована версія не змінюється, а дозволи далі
- * працюють з нею, доки чернетку не опублікують.
+ * ⚠ Not a dangerous action (`danger={false}`): the published version does not change, and permits keep
+ * working with it until the draft is published.
  */
 export interface NewVersionConfirmProps {
   readonly opened: boolean;

@@ -11,9 +11,9 @@ import { testTheme } from '@/test/render';
 import { myAssignment } from './fixture';
 
 /**
- * EA-5b: смуга виконавця. Мок API - за контрактом `DESIGN-OWNER-EDIT-GRANTS-2026-10-11.md` §6:
- * `GET /me/edit-assignments` БЕЗ параметрів -> `{assignedToMe, awaitingMyValidation}` (смуга сама вибирає свій документ),
- * `POST …/{id}/fill`; сервера не чекаємо.
+ * EA-5b: the executor strip. API mock - per the contract of `DESIGN-OWNER-EDIT-GRANTS-2026-10-11.md` §6:
+ * `GET /me/edit-assignments` WITHOUT parameters -> `{assignedToMe, awaitingMyValidation}` (the strip picks its own document itself),
+ * `POST …/{id}/fill`; we do not wait for the server.
  */
 
 const DocumentId = 7;
@@ -86,7 +86,7 @@ function mockApi(
 }
 
 function show(): void {
-  // Справжня сітка застосунку: без `meta.handled` відмова «Заповнено» дала б ще й другий (глобальний) тост.
+  // The real application net: without `meta.handled` the «Filled» refusal would give a second (global) toast too.
   const client = createQueryClient();
   client.setDefaultOptions({ queries: { retry: false } });
 
@@ -121,7 +121,7 @@ describe('ExecutorStrip', () => {
     expect(strip.getAttribute('role')).toBe('status');
     expect(within(strip).getByTestId('executor-strip-text').textContent).toContain('editAssign.bar.assigned');
     expect(within(strip).getByTestId('executor-strip-text').textContent).toContain('slice=January');
-    // Текст власника - звичайний текст: розмітка не виконується.
+    // The owner's text is plain text: markup is not executed.
     expect(within(strip).getByTestId('executor-strip-note').textContent).toContain('Due Friday <b>x</b>');
     expect(strip.querySelector('b')).toBeNull();
     expect(within(strip).getByRole('button', { name: /editAssign\.bar\.markFilled/ })).toBeTruthy();
@@ -143,7 +143,7 @@ describe('ExecutorStrip', () => {
     expect(calls.fills).toEqual([`/api/v1/documents/${String(DocumentId)}/edit-assignments/11/fill`]);
     expect(screen.queryByTestId('executor-strip-fill')).toBeNull();
     expect(screen.getByTestId('executor-strip-text').textContent).toContain('editAssign.bar.filled');
-    // Фокус не провалюється в body: його бере сама смуга.
+    // Focus does not fall into body: the strip itself takes it.
     expect(document.activeElement).toBe(screen.getByTestId('executor-strip'));
   });
 
@@ -186,7 +186,7 @@ describe('ExecutorStrip', () => {
 
     await waitFor(() => expect(calls.fills).toHaveLength(1));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    // Один тост, а не два: виклик показує помилку сам, сітка мовчить (meta.handled).
+    // One toast, not two: the call shows the error itself, the net is silent (meta.handled).
     expect(shown).toHaveBeenCalledTimes(1);
     shown.mockRestore();
     expect(screen.getByTestId('executor-strip-row').getAttribute('data-status')).toBe('Assigned');

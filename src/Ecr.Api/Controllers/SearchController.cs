@@ -7,7 +7,7 @@ using Microsoft.AspNetCore.RateLimiting;
 
 namespace Ecr.Api.Controllers;
 
-/// <summary>Пошук даних для командної палітри (BE-19).</summary>
+/// <summary>Data search for the command palette (BE-19).</summary>
 [ApiController]
 [Route("api/v1/search")]
 [Authorize]

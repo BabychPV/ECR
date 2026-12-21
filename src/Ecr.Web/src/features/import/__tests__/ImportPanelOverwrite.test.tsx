@@ -13,19 +13,19 @@ vi.mock('@/shared/ui/notify', async (importOriginal) => ({
 }));
 
 /**
- * AN-114 (D-338, HU-13 Q1 «+ прапорець перезаписати»): рядок книги, змінений
- * кимось після експорту, більше не блокує Apply всієї книги — людина або
- * свідомо перезаписує його своїми значеннями, або лишає чуже й застосовує решту.
+ * AN-114 (D-338, HU-13 Q1 «+ overwrite flag»): a workbook row changed
+ * by someone after the export no longer blocks the Apply of the whole workbook — the person either
+ * deliberately overwrites it with their values, or leaves someone else's and applies the rest.
  *
- * ⚠ Сервер підмінено на рівні `fetch`: предмет — що діалог вирішує й надсилає.
- * Що сервер робить із `overwriteRows` — `ExcelImportOverwriteTests`.
+ * ⚠ The server is replaced at the `fetch` level: the subject is what the dialog decides and sends.
+ * What the server does with `overwriteRows` — `ExcelImportOverwriteTests`.
  */
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 }
 
-/** Тіла запитів застосування, у порядку надсилання. */
+/** Apply request bodies, in the order sent. */
 function mockServer(preview: ImportPreview): unknown[] {
   const applied: unknown[] = [];
 
@@ -103,7 +103,7 @@ describe('ImportPanel: рядки, змінені після експорту (A
     expect(cells.getByRole('cell', { name: '7' })).toBeTruthy();
     expect(cells.getByRole('cell', { name: '5' })).toBeTruthy();
 
-    // ⛔ Мутація: повернути `blocked` з усіма `rejected` — Apply не ввімкнеться ніколи.
+    // ⛔ Mutation: bring back `blocked` with all `rejected` — Apply will never be enabled.
     expect(applyButton().hasAttribute('disabled')).toBe(true);
 
     await userEvent.click(screen.getByRole('checkbox', { name: /⟦import\.overwriteRow⟧ — T1 · R1/ }));
@@ -123,7 +123,7 @@ describe('ImportPanel: рядки, змінені після експорту (A
 
     await openPreview();
 
-    // ⛔ Мовчання — не рішення: без згоди Apply вимкнений, хоч зміни є.
+    // ⛔ Silence is not a decision: without consent Apply is disabled although there are changes.
     expect(applyButton().hasAttribute('disabled')).toBe(true);
 
     await userEvent.click(screen.getByRole('checkbox', { name: '⟦import.overwriteSkip⟧' }));

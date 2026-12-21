@@ -24,24 +24,24 @@ import type {
 } from '@/api/types';
 
 /*
- * ⛔ Адреса в КОЖНІЙ функції записана повністю, а не збирається з помічника.
- * Це не багатослівність: сторож `Кожна_дія_сервера_має_споживача_в_інтерфейсі`
- * шукає в коді клієнта саме літерали `/api/v1/…` разом із методом поруч.
- * Винесений у помічник префікс зробив би половину дій сервера «недосяжними з
- * інтерфейсу» — тобто сторож почав би вимагати кнопок, які вже є.
+ * ⛔ The address in EACH function is written out in full, not assembled from a helper.
+ * This is not verbosity: the guard `Кожна_дія_сервера_має_споживача_в_інтерфейсі`
+ * looks in the client code for exactly the `/api/v1/…` literals together with the method next to them.
+ * A prefix moved into a helper would make half of the server actions "unreachable from
+ * the interface", i.e. the guard would start demanding buttons that already exist.
  */
 
 /**
- * Звернення конфігуратора методологій (`ФВ-9.15`).
+ * Calls of the methodology configurator (`FR-9.15`).
  *
- * ⛔ Читання тут **не те саме**, що `GET /api/v1/methodologies`. Той перелік
- * віддає лише опубліковані версії — те, чим рахують. Конфігуратор питає про
- * те, що правлять, а правити можна лише чернетку, тож йому потрібні і вона
- * теж. Спроба обійтися одним переліком закінчилася б тим, що кнопка
- * «Опублікувати» стоїть для версій, яких у переліку немає за побудовою.
+ * ⛔ Reading here is **not the same** as `GET /api/v1/methodologies`. That list
+ * returns only published versions, the ones used for calculation. The configurator asks about
+ * what is being edited, and only a draft can be edited, so it needs the draft
+ * too. An attempt to make do with a single list would end with the "Publish" button
+ * standing for versions that, by construction, are not in the list.
  */
 
-/** Усі версії методології, включно з чернетками. */
+/** All versions of a methodology, including drafts. */
 export function methodologyVersions(
   methodologyId: number,
 ): Promise<MethodologyDraftVersionDto[]> {
@@ -51,10 +51,10 @@ export function methodologyVersions(
 }
 
 /**
- * Створює версію-чернетку: клон наявної або порожню.
+ * Creates a draft version: a clone of an existing one or an empty one.
  *
- * ⛔ Клон — **єдиний спосіб змінити опубліковану версію** (`ФВ-9.1`): вона
- * незмінна, бо на її числа посилаються вже подані форми.
+ * ⛔ A clone is **the only way to change a published version** (`FR-9.1`): it is
+ * immutable, because already submitted forms refer to its numbers.
  */
 export function createMethodologyVersion(
   methodologyId: number,
@@ -62,7 +62,7 @@ export function createMethodologyVersion(
     readonly versionNumber: string;
     readonly copyFromVersionId: number | null;
     readonly level: CalculationLevel;
-    /** ⛔ Явно і лише скрипт (✎ 24.11: формульний рушій виведено з інтерфейсу). */
+    /** ⛔ Explicitly and script only (✎ 24.11: the formula engine was removed from the interface). */
     readonly engine: 'Script';
   },
 ): Promise<MethodologyDraftVersionDto> {
@@ -82,13 +82,13 @@ export function createMethodologyVersion(
 }
 
 /**
- * Публікує версію-чернетку. Право `Calculation.Publish` — **небезпечне**
- * (`sec.Permission.IsDangerous`), вбудованим ролям seed-ом не видається
+ * Publishes a draft version. The `Calculation.Publish` permission is **dangerous**
+ * (`sec.Permission.IsDangerous`), and is not granted to built-in roles by the seed
  * (`PublishMethodologyHandler`).
  *
- * ⛔ Причина зміни й дата набуття чинності обов'язкові на сервері
- * (`ECR-CALC-0422`, ФВ-14.7): без дати незрозуміло, які періоди рахувати цією
- * версією, а які — попередньою.
+ * ⛔ The reason for the change and the effective date are mandatory on the server
+ * (`ECR-CALC-0422`, FR-14.7): without a date it is unclear which periods to calculate with this
+ * version and which with the previous one.
  */
 export function publishMethodologyVersion(
   methodologyId: number,
@@ -106,12 +106,12 @@ export function publishMethodologyVersion(
 }
 
 /**
- * Заводить методологію-контейнер — **без жодної версії**.
+ * Creates a container methodology, **without any version**.
  *
- * ⛔ Перша версія створюється окремою дією, і це не зайвий крок: у неї свій
- * рівень драбини виразності і свої режими обчислення, тож склеїти обидві дії
- * означало б ухвалити ці рішення за методолога в момент, коли він ще навіть не
- * назвав методологію.
+ * ⛔ The first version is created by a separate action, and this is not a redundant step: it has its own
+ * expressiveness ladder level and its own calculation modes, so merging both actions
+ * would mean making these decisions for the methodologist at a moment when they have not even
+ * named the methodology yet.
  */
 export function createMethodology(body: CreateMethodologyRequest): Promise<MethodologySummaryDto> {
   return apiFetch<MethodologySummaryDto>('/api/v1/methodologies', {
@@ -122,8 +122,8 @@ export function createMethodology(body: CreateMethodologyRequest): Promise<Metho
 }
 
 /**
- * Обов'язкові вхідні колонки версії (директива «обов'язкові вхідні колонки
- * методології», gate перед збереженням клітинки).
+ * Required input columns of a version (directive "required input columns
+ * of a methodology", gate before saving a cell).
  */
 export function methodologyRequiredInputs(
   methodologyId: number,
@@ -135,8 +135,8 @@ export function methodologyRequiredInputs(
 }
 
 /**
- * ✎ D-578: виведені обов'язкові входи версії — поля, які читає скрипт (лише читання), з винятком методолога
- * (Block/Warn/Optional) з переліку `required-inputs`. `status` ≠ `available` — автоматичного переліку немає.
+ * ✎ D-578: derived required inputs of a version: fields the script reads (read-only), with the methodologist's exception
+ * (Block/Warn/Optional) from the `required-inputs` list. `status` ≠ `available` means there is no automatic list.
  */
 export function methodologyDerivedInputs(
   methodologyId: number,
@@ -148,11 +148,11 @@ export function methodologyDerivedInputs(
 }
 
 /**
- * Заводить або змінює обов'язкову вхідну колонку.
+ * Creates or changes a required input column.
  *
- * ⚠ Ключ — `ColumnDefId`, а не код: на відміну від правил і виходів, ця
- * вимога не має природного коду, унікальність тримається на парі
- * (версія, колонка).
+ * ⚠ The key is `ColumnDefId`, not a code: unlike rules and outputs, this
+ * requirement has no natural code, and uniqueness is held by the pair
+ * (version, column).
  */
 export function saveMethodologyRequiredInput(
   methodologyId: number,
@@ -166,7 +166,7 @@ export function saveMethodologyRequiredInput(
   );
 }
 
-/** Прибирає обов'язкову вхідну колонку чернетки (✎ P-1124-1: «list/edit/remove»). */
+/** Removes a required input column of a draft (✎ P-1124-1: "list/edit/remove"). */
 export function deleteMethodologyRequiredInput(
   methodologyId: number,
   versionId: number,
@@ -178,7 +178,7 @@ export function deleteMethodologyRequiredInput(
   );
 }
 
-/** Золотий набір версії (`ФВ-13.7`). */
+/** Golden set of a version (`FR-13.7`). */
 export function methodologyTestCases(
   methodologyId: number,
   versionId: number,
@@ -189,10 +189,10 @@ export function methodologyTestCases(
 }
 
 /**
- * Записує тест золотого набору.
+ * Records a golden set test.
  *
- * ⛔ Не «тести заради тестів», а умова публікації (`ФВ-9.12`): порожній набір
- * НЕ зелений, і версія без нього не публікується взагалі.
+ * ⛔ Not "tests for the sake of tests" but a publication condition (`FR-9.12`): an empty set is
+ * NOT green, and a version without it is not published at all.
  */
 export function saveMethodologyTestCase(
   methodologyId: number,
@@ -207,11 +207,11 @@ export function saveMethodologyTestCase(
 }
 
 /**
- * Задає режими обчислення чернетки.
+ * Sets the calculation modes of a draft.
  *
- * ⛔ Обидва перші режими тихо змінюють **усі** числа версії, не змінивши жодної
- * формули (`ФВ-9.9`, `ФВ-16.11`). Тому це окрема дія, а не поле у створенні
- * версії, і тому обидва обов'язкові в diff публікації (`D-78`).
+ * ⛔ The first two modes silently change **all** the numbers of a version without changing a single
+ * formula (`FR-9.9`, `FR-16.11`). That is why this is a separate action rather than a field when creating
+ * a version, and why both are mandatory in the publication diff (`D-78`).
  */
 export function saveMethodologyModes(
   methodologyId: number,
@@ -225,15 +225,15 @@ export function saveMethodologyModes(
 }
 
 /**
- * Прапор методології «трасувати проміжні кроки» (`D-565`, PERF-03).
+ * Methodology flag "trace intermediate steps" (`D-565`, PERF-03).
  *
- * ⚠ Живе на МЕТОДОЛОГІЇ, а не на версії: чисел не змінює, тож вмикається без чернетки й публікації.
+ * ⚠ Lives on the METHODOLOGY, not on the version: it does not change numbers, so it is switched on without a draft or publication.
  */
 export function methodologyTraceSteps(methodologyId: number): Promise<MethodologyTraceStepsDto> {
   return apiFetch<MethodologyTraceStepsDto>(`/api/v1/methodologies/${String(methodologyId)}/trace-steps`);
 }
 
-/** Вмикає чи вимикає запис проміжних кроків методології (`D-565`). */
+/** Turns recording of a methodology's intermediate steps on or off (`D-565`). */
 export function saveMethodologyTraceSteps(
   methodologyId: number,
   body: SetTraceStepsRequest,
@@ -245,8 +245,8 @@ export function saveMethodologyTraceSteps(
 }
 
 /**
- * Перейменовує методологію (ms-rename): одна назва для кожної мови інтерфейсу; порожня — назвою стає код.
- * Право `Calculation.EditFormula`; код не змінюється.
+ * Renames a methodology (ms-rename): one name per interface language; if empty, the code becomes the name.
+ * Permission `Calculation.EditFormula`; the code does not change.
  */
 export function renameMethodology(methodologyId: number, body: RenameMethodologyRequest): Promise<MethodologyNameDto> {
   return apiFetch<MethodologyNameDto>(
@@ -256,10 +256,10 @@ export function renameMethodology(methodologyId: number, body: RenameMethodology
 }
 
 /**
- * Прив'язки методології до колонок документів.
+ * Bindings of a methodology to document columns.
  *
- * ⚠ Прив'язка живе на МЕТОДОЛОГІЇ, а не на її версії: вона переживає всі версії
- * одразу і клонуванням не копіюється. Тому в адресі немає версії.
+ * ⚠ A binding lives on the METHODOLOGY, not on its version: it outlives all versions
+ * at once and is not copied by cloning. So there is no version in the address.
  */
 export function calculationBindings(methodologyId: number): Promise<CalculationBindingDto[]> {
   return apiFetch<CalculationBindingDto[]>(
@@ -268,15 +268,15 @@ export function calculationBindings(methodologyId: number): Promise<CalculationB
 }
 
 /**
- * Прив'язує вихід методології до колонки документа.
+ * Binds a methodology output to a document column.
  *
- * ⛔ Без прив'язки перерахунок документа завершується успіхом і не рахує
- * нічого: планувальник бере методології саме з `cfg.CalculationBinding`, а
- * порожній набір прив'язок помилкою не є.
+ * ⛔ Without a binding, a document recalculation completes successfully and calculates
+ * nothing: the scheduler takes methodologies precisely from `cfg.CalculationBinding`, and
+ * an empty set of bindings is not an error.
  *
- * ⚠ Таблиця в запиті НЕ передається — вона виводиться з колонки: два поля про
- * те саме розходяться мовчки, а прив'язка з чужою таблицею просто не
- * спрацьовує.
+ * ⚠ The table is NOT passed in the request: it is derived from the column. Two fields about
+ * the same thing diverge silently, and a binding with a foreign table simply
+ * does not fire.
  */
 export function saveCalculationBinding(
   methodologyId: number,
@@ -291,11 +291,11 @@ export function saveCalculationBinding(
 }
 
 /**
- * Числа, які дав актуальний прогін розрахунку на документі.
+ * Numbers produced by the current calculation run on a document.
  *
- * ⛔ Окреме читання, а не поле зрізу таблиці, і це `D-69`: результат методології
- * не потрапляє в `doc.CellValue` — у документ він приходить посиланням через
- * `cfg.CalculationBinding`. Доти побачити це число не було де взагалі.
+ * ⛔ A separate read, not a field of the table slice, and this is `D-69`: a methodology result
+ * does not end up in `doc.CellValue`; it reaches the document by reference through
+ * `cfg.CalculationBinding`. Until then there was nowhere at all to see this number.
  */
 export function calculationResults(
   documentId: number,
@@ -306,13 +306,13 @@ export function calculationResults(
   );
 }
 
-/** Покриття версії (`BE-25`): вихід → колонки, і колонки, що чекають на вихід, якого версія не оголошує. */
+/** Coverage of a version (`BE-25`): output → columns, and columns waiting for an output the version does not declare. */
 export type MethodologyCoverageDto = components['schemas']['MethodologyCoverageDto'];
 
-/** Різниця двох версій (`BE-25`): формули, константи, тести. */
+/** Difference between two versions (`BE-25`): formulas, constants, tests. */
 export type MethodologyVersionDiffDto = components['schemas']['MethodologyVersionDiffDto'];
 
-/** Матриця покриття версії. Вимкнені прив'язки сервер не рахує ні покриттям, ні очікуванням. */
+/** Coverage matrix of a version. Disabled bindings are counted by the server neither as coverage nor as expectation. */
 export function methodologyCoverage(
   methodologyId: number,
   versionId: number,
@@ -322,7 +322,7 @@ export function methodologyCoverage(
   );
 }
 
-/** Що змінилося у версії `versionId` порівняно з `baseVersionId` тієї самої методології. */
+/** What changed in version `versionId` compared with `baseVersionId` of the same methodology. */
 export function methodologyVersionDiff(
   methodologyId: number,
   versionId: number,
@@ -334,10 +334,10 @@ export function methodologyVersionDiff(
 }
 
 /**
- * Видаляє версію-чернетку.
+ * Deletes a draft version.
  *
- * ⚠ Опублікована, виведена з обігу або вже використана в розрахунку — `409`
- * `ECR-CALC-0409`, причина в `reason` (`Published`, `Deprecated`, `UsedInCalculations`).
+ * ⚠ Published, deprecated or already used in a calculation: `409`
+ * `ECR-CALC-0409`, the reason is in `reason` (`Published`, `Deprecated`, `UsedInCalculations`).
  */
 export function deleteMethodologyVersion(methodologyId: number, versionId: number): Promise<void> {
   return apiFetch<void>(

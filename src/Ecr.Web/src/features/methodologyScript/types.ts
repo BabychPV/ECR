@@ -1,19 +1,19 @@
 import type { components } from '@/api/schema';
 
 /**
- * DTO скрипта методології (план `METHODOLOGY-SCRIPT-PLAN.md`, розд. 5.4) —
- * псевдоніми згенерованих схем, а не друга копія полів. Решта фічі імпортує
- * типи лише звідси.
+ * DTO of the methodology script (plan `METHODOLOGY-SCRIPT-PLAN.md`, sect. 5.4):
+ * aliases of generated schemas, not a second copy of fields. The rest of the feature imports
+ * types only from here.
  */
 type Schemas = components['schemas'];
 
-/** Рушій версії методології. */
+/** Methodology version engine. */
 export type ScriptEngine = Schemas['MethodologyEngine'];
 
-/** Діагностика: рядок, колонка й довжина — з одиниці. */
+/** Diagnostic: line, column and length are 1-based. */
 export type ScriptDiagnosticDto = Schemas['ScriptDiagnosticDto'];
 
-/** Таблиця, згадана в скрипті (`alias` — лише для `table Alias = …`). */
+/** Table mentioned in the script (`alias` only for `table Alias = …`). */
 export type ScriptOutlineTableDto = Schemas['ScriptOutlineTableDto'];
 export type ScriptOutlineInputDto = Schemas['ScriptOutlineInputDto'];
 export type ScriptOutlineOutputDto = Schemas['ScriptOutlineOutputDto'];
@@ -22,31 +22,31 @@ export type ScriptOutlineVariableDto = Schemas['ScriptOutlineVariableDto'];
 export type ScriptOutlineFunctionDto = Schemas['ScriptOutlineFunctionDto'];
 export type ScriptOutlineDto = Schemas['ScriptOutlineDto'];
 
-/** Склад речовин версії. */
+/** Substance composition of a version. */
 export type MethodologySubstancesDto = Schemas['MethodologySubstancesDto'];
 
 export type MethodologyScriptDto = Schemas['MethodologyScriptDto'];
 export type SaveScriptRequest = Schemas['SaveMethodologyScriptRequest'];
-/** Тіло `validate` і `format-const`. */
+/** Body of `validate` and `format-const`. */
 export type ScriptTextRequest = Schemas['ScriptTextRequest'];
 export type ScriptValidationDto = Schemas['ScriptValidationDto'];
 export type PreviewScriptRequest = Schemas['PreviewMethodologyScriptRequest'];
 export type ScriptPreviewDto = Schemas['ScriptPreviewDto'];
 export type ScriptPreviewTableDto = Schemas['ScriptPreviewTable'];
 export type ScriptPreviewRowDto = Schemas['ScriptPreviewRow'];
-/** Жива таблиця з колонками для підказок: `GET /api/v1/methodologies/script/tables?codes=`. */
+/** Live table with columns for completion: `GET /api/v1/methodologies/script/tables?codes=`. */
 export type ScriptTableDto = Schemas['ScriptTableDto'];
 export type ScriptPreviewValueDto = Schemas['ScriptPreviewValue'];
-/** Вхід вибраного рядка: `{ name, value, text, unitId }` — з нього складається тест «з рядка». */
+/** Input of the selected row: `{ name, value, text, unitId }`; the "from row" test is built from it. */
 export type ScriptPreviewInputDto = Schemas['ScriptPreviewInput'];
-/** `{ text | null, kind | null, diagnostics[] }`: `text = null` — літерал не розібрано. */
+/** `{ text | null, kind | null, diagnostics[] }`: `text = null` means the literal is not parsed. */
 export type FormatConstResultDto = Schemas['FormatConstDto'];
 
-/** Значення `ScriptPreviewRowDto.state` (малими літерами, як віддає сервер). */
+/** Values of `ScriptPreviewRowDto.state` (lowercase, as the server returns it). */
 export type ScriptPreviewRowState = 'selected' | 'inactive' | 'notSelected' | 'rejected';
 
-/** Значення `ScriptPreviewRowDto.issue`. */
+/** Values of `ScriptPreviewRowDto.issue`. */
 export type ScriptPreviewIssue = 'missingInputs' | 'stepError' | 'rejected';
 
-/** Значення `ScriptOutlineConstantDto.kind`. */
+/** Values of `ScriptOutlineConstantDto.kind`. */
 export type ScriptConstantKind = 'scalar' | 'map';

@@ -5,13 +5,13 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { SheetActions } from '../SheetActions';
 
 /**
- * AN-28 / L8-02: після Recall/Return/Reopen сітка лишалась сірою до F5.
+ * AN-28 / L8-02: after Recall/Return/Reopen the grid stayed grey until F5.
  *
- * Причина: `refresh` інвалідував лише `['document', id, period]`, а
- * `cellPermissions` (EditRules.CanEdit -> DocumentSubmitted) лежать у зрізі
- * `['table-slice', tableInstanceId, period]` зі `staleTime` 5 хв і без
- * `refetchOnWindowFocus`. Перехід стану аркуша мусить інвалідувати зрізи ЦЬОГО
- * аркуша (і лише його - CL-02).
+ * Cause: `refresh` invalidated only `['document', id, period]`, while
+ * `cellPermissions` (EditRules.CanEdit -> DocumentSubmitted) live in the slice
+ * `['table-slice', tableInstanceId, period]` with `staleTime` 5 min and no
+ * `refetchOnWindowFocus`. A sheet state transition must invalidate the slices of THIS
+ * sheet (and only it - CL-02).
  */
 
 const CurrentUser = {
@@ -53,7 +53,7 @@ describe('AN-28 L8-02: Recall інвалідує зрізи аркуша', () =>
     mockFetch();
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 
-    // Таблиця 7 - аркуш 42 (той, що відкликається); таблиця 8 - інший аркуш.
+    // Table 7 - sheet 42 (the one being recalled); table 8 - another sheet.
     client.setQueryData(['document-tables', 1, 202601], [
       { tableInstanceId: 7, sheetDefId: 42 },
       { tableInstanceId: 8, sheetDefId: 43 },

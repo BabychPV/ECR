@@ -10,9 +10,9 @@ import { columnOptions } from '@/features/audit/filterOptions';
 import { testTheme } from '@/test/render';
 
 /**
- * audit-filters-followup AC-11 (людина 26.11, живий прохід): «після вибору з списку на 1 сек бачу айді» — Column показував
- * «#110545», поки журнал перезавантажувався з новим фільтром (сторінок із цією колонкою на мить немає).
- * Відповідь на запит із `columnDefId` тут ЗАТРИМАНА й порожня: поле має весь цей час показувати назву обраного пункту.
+ * audit-filters-followup AC-11 (human 26.11, live walkthrough): «after choosing from the list I see the id for 1 sec» - Column showed
+ * «#110545» while the log reloaded with the new filter (there are momentarily no pages with this column).
+ * The response to the request with `columnDefId` is HELD and empty here: the field must show the name of the chosen item the whole time.
  */
 const SlowEnvTimeout = 120_000;
 const json = (body: unknown, status = 200): Response =>
@@ -102,7 +102,7 @@ describe('AuditPage: обраний пункт не показується як 
       await user.click(await screen.findByRole('option', { name: OilLabel }));
       await waitFor(() => expect(location).toContain('columnDefId=73810'));
 
-      // Одразу після вибору і весь час, поки йде затримана порожня відповідь: назва, а не «#73810».
+      // Right after the choice and the whole time the held empty response is in progress: the name, not «#73810».
       expect(field.value).toBe(OilLabel);
       await new Promise((resolve) => setTimeout(resolve, 1000));
       expect(field.value).toBe(OilLabel);
@@ -119,7 +119,7 @@ describe('columnOptions: мітка щойно обраного', () => {
     const picked = { value: '73810', label: OilLabel };
     expect(columnOptions([], 96, 73810, picked)).toEqual([picked]);
     expect(columnOptions([], 96, 73810, null)).toEqual([{ value: '73810', label: '#73810' }]);
-    // Мітка іншого пункту обраному не належить.
+    // A label of another item does not belong to the chosen one.
     expect(columnOptions([], 96, 5, picked)).toEqual([{ value: '5', label: '#5' }]);
   });
 });

@@ -4,19 +4,19 @@ import type { UnitRef } from '@/api/types';
 import { holdWrites, renderKeepMounted, settle } from '@/test/closedDialogProbe';
 import UnitConvertModal from '../UnitConvertModal';
 
-// ⚠ Спінер (`usePendingLoading`) вмикається за 100 мс РЕАЛЬНОГО часу й вимикає кнопку: під навантаженням CPU тест
-// доходив би до другого кліку вже після нього й був би зеленим і без захисту в обробнику. Подвійний клік людини
-// швидший за 100 мс, тож тут спінера немає — доказ лише про обробник.
+// ⚠ The spinner (`usePendingLoading`) turns on after 100 ms of REAL time and disables the button: under CPU load the test
+// would reach the second click only after it and would be green even without the handler guard. A person's double click is
+// faster than 100 ms, so there is no spinner here — the proof is only about the handler.
 vi.mock('@/features/common/usePendingLoading', () => ({ usePendingLoading: () => false }));
 
 /**
- * B149: «Check a conversion» — один `POST /units/convert` на натиск (зонд: ЗАКРИТО, база 826f654e4).
+ * B149: "Check a conversion" — one `POST /units/convert` per press (probe: CLOSED, base 826f654e4).
  *
- * Запис тут не відбувається (лише розрахунок), власник (`UnitsPage`) монтує діалог лише за `{converting !== null && …}`.
- * Обробник уже звіряє `convert.isPending`, тож другий клік подвійного кліку нічого не шле; повторний натиск ПІСЛЯ
- * відповіді — законна перевірка ще раз, не дефект.
+ * No write happens here (only a calculation), the owner (`UnitsPage`) mounts the dialog only under `{converting !== null && …}`.
+ * The handler already checks `convert.isPending`, so the second click of a double click sends nothing; a repeated press AFTER
+ * the response is a legitimate re-check, not a defect.
  *
- * Тест тримає це: без `if (convert.isPending) return;` — червоний.
+ * The test holds this: without `if (convert.isPending) return;` — red.
  */
 
 const Units = [
@@ -24,7 +24,7 @@ const Units = [
   { code: 'kg', dimensionId: 1 },
 ] as unknown as UnitRef[];
 
-/** Наступний тік: `isPending` мутації вже дійшов до рендера (так приходить другий клік подвійного кліку). */
+/** Next tick: the mutation's `isPending` has already reached the render (this is how the second click of a double click arrives). */
 async function nextTick(): Promise<void> {
   await act(async () => {
     await new Promise<void>((resolve) => setTimeout(resolve, 0));

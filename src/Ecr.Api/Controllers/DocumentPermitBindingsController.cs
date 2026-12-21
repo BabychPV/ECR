@@ -7,7 +7,7 @@ using Microsoft.AspNetCore.Mvc;
 namespace Ecr.Api.Controllers;
 
 /// <summary>
-/// Прив'язки аркуша до дозволів на рівні ДОКУМЕНТА: «оновити з дозволу» (Permits, PM-10).
+/// Sheet bindings to permits at the DOCUMENT level: "update from permit" (Permits, PM-10).
 /// </summary>
 [ApiController]
 [Route("api/v1/documents/{documentId:long}")]

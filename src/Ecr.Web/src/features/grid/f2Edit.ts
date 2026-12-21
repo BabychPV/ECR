@@ -1,37 +1,37 @@
 /**
- * A2: F2 у сітці документа відкриває редактор поточної комірки (як в Excel).
+ * A2: F2 in the document grid opens the editor of the current cell (as in Excel).
  *
- * RevoGrid 4.11 F2 не знає зовсім (`KeyboardService.keyDown`: Enter → `change()`, символ →
- * `change(key)`, решта - навігація), тож у `DocumentGrid` F2 нічого не робив, хоча
- * TESTER-SCENARIOS п. «Клавіатура» його згадує.
+ * RevoGrid 4.11 does not know F2 at all (`KeyboardService.keyDown`: Enter → `change()`, a character →
+ * `change(key)`, the rest is navigation), so in `DocumentGrid` F2 did nothing, although
+ * TESTER-SCENARIOS item "Keyboard" mentions it.
  *
- * ⚠ Не власний шлях відкриття: F2 стає Enter для ВСІХ подальших читачів цієї самої події (як
- * `keyboardCompat.ts` для legacy-Enter). Тоді й перевірка права - та сама, що для Enter:
- * `canEdit()` RevoGrid (атрибут `readonly` сітки - закритий період, перегляд - і `readonly`
- * колонки з `decide()`, рядок підсумків); і черга вводу `keyCommitGate.ts` бачить звичайний
- * Enter: тримає вікно «відкриття» (символ одразу після F2 не губиться) і НЕ вважає редактор
- * «набраним» (A1-03) - стрілки рухають курсор у тексті, Esc скасовує, Enter/Tab зберігають.
+ * ⚠ Not our own opening path: F2 becomes Enter for ALL subsequent readers of this same event (as
+ * `keyboardCompat.ts` does for legacy Enter). Then the permission check is the same as for Enter:
+ * RevoGrid `canEdit()` (the grid's `readonly` attribute - closed period, view - and column `readonly`
+ * from `decide()`, totals row); and the input queue `keyCommitGate.ts` sees a plain
+ * Enter: it holds the "opening" window (a character right after F2 is not lost) and does NOT consider the editor
+ * "typed into" (A1-03) - arrows move the cursor in the text, Esc cancels, Enter/Tab save.
  *
- * ⛔ Слухач - на `window` у фазі capture: черга вводу слухає `document` (capture) і мусить
- * побачити вже Enter. `window` у capture-фазі завжди раніше за `document`.
+ * ⛔ The listener is on `window` in the capture phase: the input queue listens on `document` (capture) and must
+ * already see Enter. `window` in the capture phase always runs before `document`.
  *
- * Відмінність від Enter одна: курсор у кінці значення (Enter лишає його там, куди поставив
- * браузер).
+ * There is one difference from Enter: the cursor at the end of the value (Enter leaves it where the
+ * browser put it).
  */
 
 const EditWrapper = '.edit-input-wrapper';
 
-/** Скільки після F2 чекаємо фокус поля редактора, щоб поставити курсор у кінець. */
+/** How long after F2 we wait for the editor field focus to put the cursor at the end. */
 const CaretWaitMs = 1500;
 
-/** Типи `<input>`, де працює API виділення. */
+/** `<input>` types where the selection API works. */
 const TextLike = new Set(['text', 'search', 'url', 'tel', 'password']);
 
 function inEditor(target: EventTarget | null): boolean {
   return target instanceof Element && target.closest(EditWrapper) !== null;
 }
 
-/** Чи це F2, який має відкрити редактор: без модифікаторів, поза полем редактора. */
+/** Whether this is an F2 that should open the editor: no modifiers, outside the editor field. */
 export function isOpenEditorF2(event: KeyboardEvent): boolean {
   if (event.key !== 'F2' || event.isComposing) return false;
   if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return false;
@@ -39,7 +39,7 @@ export function isOpenEditorF2(event: KeyboardEvent): boolean {
   return !inEditor(event.target);
 }
 
-/** Встановлює F2 на контейнері сітки; повертає функцію відписки. */
+/** Installs F2 on the grid container; returns an unsubscribe function. */
 export function installF2Edit(container: HTMLElement): () => void {
   const doc = container.ownerDocument;
   const win = doc.defaultView;
@@ -50,11 +50,11 @@ export function installF2Edit(container: HTMLElement): () => void {
 
     const target = event.target;
     if (!(target instanceof Node) || !container.contains(target)) return;
-    // Редактор уже відкритий (фокус ще не дійшов до поля) - Enter тут зберіг би його.
+    // The editor is already open (focus has not reached the field yet) - Enter here would save it.
     if (container.querySelector(EditWrapper) !== null) return;
 
-    // ⚠ `key` у прототипі - лише геттер: власна властивість екранує його для всіх подальших
-    // слухачів цієї події (черга вводу, RevoGrid). F2 у браузері дії за замовчуванням не має.
+    // ⚠ `key` on the prototype is only a getter: an own property shadows it for all subsequent
+    // listeners of this event (input queue, RevoGrid). F2 has no default action in the browser.
     Object.defineProperty(event, 'key', { value: 'Enter', configurable: true });
     caretUntil = Date.now() + CaretWaitMs;
   };

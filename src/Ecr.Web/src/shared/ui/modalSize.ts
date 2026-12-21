@@ -1,44 +1,44 @@
 /**
- * Розмір вікна, яке людина може розгорнути чи потягнути за кут (`ResizableModal`, P44).
+ * The size of a window that the person can maximize or drag by the corner (`ResizableModal`, P44).
  *
- * ⚠ Чиста логіка окремо від компонента: рендер Mantine у jsdom дорогий (`D1-12`), а обмеження,
- * крок клавіш і читання сховища — саме те, що ламається мовчки (вікно «стрибає» за екран або
- * забуває розмір). Тут усе перевіряється без жодного рендера.
+ * ⚠ Pure logic separate from the component: Mantine rendering in jsdom is expensive (`D1-12`), and the limits,
+ * the key step and storage reading are exactly what breaks silently (the window «jumps» off screen or
+ * forgets its size). Here everything is verified without any rendering.
  *
- * ⛔ `localStorage` — лише зручність одного браузера (як ширини колонок до D-201): його може не
- * бути (приватне вікно, заблоковані дані сайту), а сам доступ — кинути `SecurityError`. Тому
- * КОЖНЕ читання й запис — у `try/catch`, і без сховища вікно просто відкривається звичайним.
+ * ⛔ `localStorage` is only a convenience of one browser (like column widths before D-201): it may not
+ * exist (private window, blocked site data), and access itself can throw `SecurityError`. So
+ * EVERY read and write is in `try/catch`, and without storage the window simply opens at the normal size.
  */
 
-/** Звичайний розмір (як задав екран), на весь екран або потягнутий рукою. */
+/** Normal size (as set by the screen), full screen, or dragged by hand. */
 export type ModalSize =
   | { readonly mode: 'normal' }
   | { readonly mode: 'full' }
   | { readonly mode: 'custom'; readonly width: number; readonly height: number };
 
-/** Ширина й висота вікна в пікселях. */
+/** Window width and height in pixels. */
 export interface Box {
   readonly width: number;
   readonly height: number;
 }
 
-/** Найменше вікно, у якому ще поміщається форма з редактором. */
+/** The smallest window in which a form with an editor still fits. */
 export const MinWidth = 480;
 export const MinHeight = 320;
 
-/** Крок стрілки на ручці і крок зі `Shift`. */
+/** The arrow step on the handle and the step with `Shift`. */
 export const KeyStep = 16;
 export const KeyStepLarge = 64;
 
 /**
- * Частка екрана, яку може зайняти вікно: Mantine лишає `5vw`/`5dvh` з кожного боку
- * (`--modal-x-offset`, `--modal-y-offset`), і більше вікно однаково обрізав би `max-height`.
+ * The fraction of the screen a window may take: Mantine leaves `5vw`/`5dvh` on each side
+ * (`--modal-x-offset`, `--modal-y-offset`), and a larger window would be clipped by `max-height` anyway.
  */
 const ViewportShare = 0.9;
 
 export const NormalSize: ModalSize = { mode: 'normal' };
 
-/** Межі розміру для поточного екрана; на малому екрані мінімум не більший за максимум. */
+/** Size limits for the current screen; on a small screen the minimum is no greater than the maximum. */
 export function sizeLimits(viewport: Box): { readonly min: Box; readonly max: Box } {
   const max = {
     width: Math.max(1, Math.floor(viewport.width * ViewportShare)),
@@ -51,7 +51,7 @@ export function sizeLimits(viewport: Box): { readonly min: Box; readonly max: Bo
   };
 }
 
-/** Розмір у межах екрана й мінімуму. */
+/** A size within the screen and the minimum. */
 export function clampBox(box: Box, viewport: Box): Box {
   const { min, max } = sizeLimits(viewport);
 
@@ -62,9 +62,9 @@ export function clampBox(box: Box, viewport: Box): Box {
 }
 
 /**
- * Новий розмір після натиску клавіші на ручці; `null` — клавіша не про розмір.
+ * The new size after a key press on the handle; `null` - the key is not about size.
  *
- * Стрілки вліво/вправо — ширина, вгору/вниз — висота (як тягнути правий нижній кут).
+ * Left/right arrows - width, up/down - height (like dragging the bottom-right corner).
  */
 export function keyResize(box: Box, key: string, large: boolean, viewport: Box): Box | null {
   const step = large ? KeyStepLarge : KeyStep;
@@ -84,11 +84,11 @@ export function keyResize(box: Box, key: string, large: boolean, viewport: Box):
 }
 
 /**
- * Розмір під час перетягування кута.
+ * The size while dragging the corner.
  *
- * ⚠ Вікно Mantine стоїть по центру горизонталі: ширшає на обидва боки, тож кут іде за курсором
- * лише тоді, коли ширина росте на ПОДВІЙНИЙ зсув. По вертикалі вікно притиснуте догори і росте
- * вниз, якщо його не відцентровано (`centered`), — тоді теж подвійний.
+ * ⚠ The Mantine window is horizontally centered: it widens on both sides, so the corner follows the cursor
+ * only when the width grows by a DOUBLE offset. Vertically the window is pinned to the top and grows
+ * downward if it is not centered (`centered`) - then also a double one.
  */
 export function dragResize(start: Box, dx: number, dy: number, centered: boolean, viewport: Box): Box {
   return clampBox(
@@ -97,12 +97,12 @@ export function dragResize(start: Box, dx: number, dy: number, centered: boolean
   );
 }
 
-/** Ключ сховища для виду вікна. */
+/** Storage key for the window kind. */
 export function storageKey(sizeKey: string): string {
   return `ecr.modalSize.${sizeKey}`;
 }
 
-/** Сховище, якщо воно є і доступ до нього не кидає. */
+/** The storage, if it exists and access to it does not throw. */
 function storage(): Storage | null {
   try {
     return globalThis.localStorage ?? null;
@@ -111,7 +111,7 @@ function storage(): Storage | null {
   }
 }
 
-/** Розбір збереженого значення; будь-що незрозуміле — звичайний розмір. */
+/** Parsing the saved value; anything unclear - the normal size. */
 export function parseSize(raw: string | null): ModalSize {
   if (raw === null) return NormalSize;
 
@@ -134,13 +134,13 @@ export function parseSize(raw: string | null): ModalSize {
       return { mode: 'custom', width: Math.round(width), height: Math.round(height) };
     }
   } catch {
-    // Пошкоджений рядок — те саме, що його відсутність.
+    // A corrupted string is the same as its absence.
   }
 
   return NormalSize;
 }
 
-/** Останній розмір цього виду вікна; без сховища — звичайний. */
+/** The last size of this window kind; without storage - normal. */
 export function readSize(sizeKey: string): ModalSize {
   try {
     return parseSize(storage()?.getItem(storageKey(sizeKey)) ?? null);
@@ -150,10 +150,10 @@ export function readSize(sizeKey: string): ModalSize {
 }
 
 /**
- * Запам'ятовує розмір. Звичайний розмір стирає запис: «Згорнути» — це й є скидання.
+ * Remembers the size. The normal size erases the entry: «Collapse» is the reset.
  *
- * ⚠ Відмова запису (переповнене сховище, заборона) мовчазна навмисно: розмір — зручність,
- * і помилка про неї посеред роботи з формулою важила б більше за саму зручність.
+ * ⚠ A write failure (full storage, a ban) is silent on purpose: the size is a convenience,
+ * and an error about it in the middle of working on a formula would weigh more than the convenience itself.
  */
 export function writeSize(sizeKey: string, size: ModalSize): void {
   try {
@@ -163,6 +163,6 @@ export function writeSize(sizeKey: string, size: ModalSize): void {
     if (size.mode === 'normal') target.removeItem(storageKey(sizeKey));
     else target.setItem(storageKey(sizeKey), JSON.stringify(size));
   } catch {
-    // Див. коментар над функцією.
+    // See the comment above the function.
   }
 }

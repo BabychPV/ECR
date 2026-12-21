@@ -3,16 +3,16 @@ import { apiFetch } from '@/api/client';
 import type { GroupBy, JobStatistics, PeriodWindow } from './jobStatisticsModel';
 
 /**
- * Статистика продуктивності задач за період (`GET /jobs/statistics`).
+ * Job performance statistics for a period (`GET /jobs/statistics`).
  *
- * ⚠ Межі періоду йдуть на сервер МОМЕНТАМИ (ISO, UTC), порахованими з місцевого календаря читача: «доба» — це його
- * доба, а не доба UTC.
+ * ⚠ The period bounds go to the server as MOMENTS (ISO, UTC), computed from the reader's local calendar: a "day" is their
+ * day, not a UTC day.
  *
- * ⚠ `mine` — та сама межа, що в журналі: без права `System.ViewHealth` сервер віддає лише власні запуски
- * (`?mine=true`), інакше `403`.
+ * ⚠ `mine` — the same boundary as in the log: without the `System.ViewHealth` permission the server returns only own runs
+ * (`?mine=true`), otherwise `403`.
  *
- * ⚠ Попередня відповідь лишається на екрані, поки летить наступна (`keepPreviousData`): перемикання групування чи
- * періоду не має блимати порожнім екраном.
+ * ⚠ The previous response stays on screen while the next one is in flight (`keepPreviousData`): switching the grouping or
+ * the period must not flash an empty screen.
  */
 export function useJobStatistics(window: PeriodWindow, groupBy: GroupBy, mine: boolean): UseQueryResult<JobStatistics> {
   const from = window.from.toISOString();

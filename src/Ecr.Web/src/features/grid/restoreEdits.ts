@@ -4,72 +4,72 @@ import { putPendingEdits } from './pendingStore';
 import { scheduleAutosave } from './autosave';
 
 /**
- * Рішення про кожну збережену правку: повертати чи показати конфлікт
+ * Decision for each saved edit: restore or show a conflict
  * (`ФВ-3.6`, `ФВ-3.7`).
  *
- * ⛔ Правка їхала з `baseVersion` — версією рядка на момент, коли її вводили.
- * Поки сесія лежала, той самий рядок міг змінити хтось інший. Застосувати
- * правку мовчки означало б одне з двох: або `409` від сервера через дві
- * секунди після того, як людина натиснула «Відновити» (і тоді незрозуміло, за
- * що), або — якби ми підставили свіжу версію — ТИХЕ затирання чужого числа
- * звітності. Обидва варіанти гірші за «рядок змінився, правку пропущено».
+ * ⛔ The edit travelled with `baseVersion` - the row version at the moment it was typed.
+ * While the session was gone, someone else could have changed the same row. Applying
+ * the edit silently would mean one of two things: either a `409` from the server two
+ * seconds after the person pressed "Restore" (and then it is unclear what
+ * for), or - if we substituted the fresh version - a SILENT overwrite of someone else's reported
+ * number. Both are worse than "the row changed, the edit was skipped".
  *
- * ⚠ Тому модуль чистий: жодного React, жодного `fetch`. Версії рядків йому
- * ПЕРЕДАЮТЬ — саме це й дозволяє перевірити правило конфлікту без сервера,
- * сітки й сторінки.
+ * ⚠ So the module is pure: no React, no `fetch`. Row versions are
+ * PASSED to it - this is exactly what lets the conflict rule be tested without a server,
+ * grid, or page.
  */
 
-/** Чому правку не застосовано. */
+/** Why the edit was not applied. */
 type RestoreConflictReason =
-  /** Версія рядка змінилася, доки сесія лежала. */
+  /** The row version changed while the session was gone. */
   | 'version'
-  /** Зріз прочитати не вдалося — версії невідомі, а гадати ми не будемо. */
+  /** The slice could not be read - versions unknown, and we will not guess. */
   | 'unavailable';
 
-/** Правка, яку повертати не можна, і чому саме. */
+/** An edit that cannot be restored, and exactly why. */
 export interface RestoreConflict {
   readonly tableInstanceId: number;
   readonly periodKey: number;
   readonly edit: PendingEdit;
   readonly reason: RestoreConflictReason;
-  /** Версія рядка ЗАРАЗ; `null` — рядка в зрізі немає (або зріз недоступний). */
+  /** Row version NOW; `null` - the row is not in the slice (or the slice is unavailable). */
   readonly currentVersion: string | null;
 }
 
-/** Правка, яку повертаємо в сховище незбереженого. */
+/** An edit we put back into the unsaved store. */
 interface RestoreApplied {
   readonly tableInstanceId: number;
   readonly periodKey: number;
   readonly edit: PendingEdit;
 }
 
-/** Що буде зроблено, якщо натиснути «Застосувати». */
+/** What will be done if "Apply" is pressed. */
 interface RestorePlan {
   readonly applied: readonly RestoreApplied[];
   readonly conflicts: readonly RestoreConflict[];
 }
 
 /**
- * Версії рядків зрізу: `rowKey` → `rowVersion`; `null` — зріз недоступний.
+ * Row versions of the slice: `rowKey` → `rowVersion`; `null` - slice unavailable.
  *
- * ⛔ `null` і порожня мапа — РІЗНІ відповіді. Порожня мапа означає «зріз
- * прочитано, рядків у ньому немає», тобто правка створення рядка
- * (`baseVersion: null`, `R-B2`) законно застосовується. `null` означає «не
- * знаємо», і приймати його за порожній зріз — це вигадати факт про дані.
+ * ⛔ `null` and an empty map are DIFFERENT answers. An empty map means "the slice
+ * was read, there are no rows in it", i.e. a row-creation edit
+ * (`baseVersion: null`, `R-B2`) is legitimately applied. `null` means "we do not
+ * know", and taking it for an empty slice would invent a fact about the data.
  */
 export type SliceVersions = ReadonlyMap<string, string> | null;
 
 /**
- * Розподіляє збережені правки на «повернути» і «конфлікт».
+ * Splits saved edits into "restore" and "conflict".
  *
- * ⚠ Правило одне й симетричне: правка повертається тоді й лише тоді, коли
- * версія рядка ЗАРАЗ дорівнює тій, з якою правку вводили. Звідси випливає
- * решта випадків без окремих гілок:
- *   — рядок на місці й не змінювався (`'AAA=' === 'AAA='`) → повертаємо;
- *   — рядок змінив хтось інший (`'BBB=' !== 'AAA='`) → конфлікт;
- *   — правка створювала рядок (`null`), і рядка досі немає → повертаємо;
- *   — правка створювала рядок, а він уже існує (хтось додав) → конфлікт;
- *   — рядок був, а тепер його немає (`null !== 'AAA='`) → конфлікт.
+ * ⚠ One symmetric rule: an edit is restored if and only if the
+ * row version NOW equals the one the edit was typed with. The remaining cases
+ * follow from it without separate branches:
+ *   — the row is in place and unchanged (`'AAA=' === 'AAA='`) → restore;
+ *   — the row was changed by someone else (`'BBB=' !== 'AAA='`) → conflict;
+ *   — the edit created a row (`null`) and the row still does not exist → restore;
+ *   — the edit created a row, and it already exists (someone added it) → conflict;
+ *   — the row existed, and now it does not (`null !== 'AAA='`) → conflict.
  */
 export function planRestore(
   slices: readonly RestoreSlice[],
@@ -104,19 +104,19 @@ export function planRestore(
 }
 
 /**
- * Кладе відібрані правки назад у сховище незбереженого.
+ * Puts the selected edits back into the unsaved store.
  *
- * ⚠ Саме в `pendingStore`, а не прямим `PATCH`: відновлена правка — це
- * звичайна незбережена зміна, і далі з нею працює той самий автозбереження
- * (`scheduleAutosave`), той самий сторож виходу (`unsavedSources`), той самий
- * показ відмов. Окремий шлях надсилання довелося б тримати в синхроні з
- * головним, а розійшлися б вони мовчки.
+ * ⚠ Exactly into `pendingStore`, not a direct `PATCH`: a restored edit is an
+ * ordinary unsaved change, and the same autosave
+ * (`scheduleAutosave`), the same exit guard (`unsavedSources`), the same
+ * rejection display keep working with it. A separate sending path would have to be kept in sync with
+ * the main one, and they would diverge silently.
  *
- * @returns Скільки правок повернуто.
+ * @returns How many edits were restored.
  */
 export function applyRestorePlan(plan: RestorePlan): number {
-  // ⚠ Пакетом на зріз, а не поштучно: поштучний запис копіює весь зріз на
-  // кожну правку (квадратично) і сповіщає підписників стільки ж разів.
+  // ⚠ In a batch per slice, not one by one: one-by-one writing copies the whole slice on
+  // every edit (quadratic) and notifies subscribers as many times.
   const bySlice = new Map<string, { tableInstanceId: number; periodKey: number; edits: PendingEdit[] }>();
   for (const item of plan.applied) {
     const key = `${String(item.tableInstanceId)}:${String(item.periodKey)}`;

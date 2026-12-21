@@ -1,14 +1,14 @@
 import type { DatasetColumnSpec } from './draftModel';
 
 /**
- * Вибір колонок набору прапорцями (масові дії «видалити / перемістити вибрані»). Це не виділення клітинок матриці:
- * вибір тут — множина кодів колонок, окрема від клітинок, які редагує бічна панель.
+ * Choosing dataset columns by checkboxes (bulk actions «delete / move selected»). This is not the matrix cell selection:
+ * the choice here is a set of column codes, separate from the cells edited by the side panel.
  */
 export type CheckedColumns = ReadonlySet<string>;
 
 export const NoChecked: CheckedColumns = new Set<string>();
 
-/** Ставить чи знімає один прапорець. */
+/** Sets or clears one checkbox. */
 export function setChecked(current: CheckedColumns, code: string, on: boolean): CheckedColumns {
   if (current.has(code) === on) {
     return current;
@@ -25,8 +25,8 @@ export function setChecked(current: CheckedColumns, code: string, on: boolean): 
 }
 
 /**
- * Клік по прапорцю. Зі Shift — ставить чи знімає весь діапазон між попереднім клікнутим (`anchor`) і цим, у порядку
- * переліку; без Shift або без опорної колонки — лише одну.
+ * A checkbox click. With Shift — sets or clears the whole range between the previously clicked one (`anchor`) and this one, in list
+ * order; without Shift or without an anchor column — only one.
  */
 export function applyCheck(
   current: CheckedColumns,
@@ -63,7 +63,7 @@ export function allChecked(columns: readonly DatasetColumnSpec[]): CheckedColumn
   return new Set(columns.map((column) => column.code));
 }
 
-/** Лишає в виборі тільки колонки, що ще є в описі (колонку могли прибрати чи перейменувати). */
+/** Keeps in the selection only the columns still present in the description (a column could have been removed or renamed). */
 export function pruneChecked(current: CheckedColumns, columns: readonly DatasetColumnSpec[]): CheckedColumns {
   if (current.size === 0) {
     return current;
@@ -74,7 +74,7 @@ export function pruneChecked(current: CheckedColumns, columns: readonly DatasetC
   return kept.length === current.size ? current : new Set(kept);
 }
 
-/** Вибрані коди в порядку переліку колонок. */
+/** Selected codes in the column list order. */
 export function checkedInOrder(current: CheckedColumns, columns: readonly DatasetColumnSpec[]): string[] {
   return columns.filter((column) => current.has(column.code)).map((column) => column.code);
 }

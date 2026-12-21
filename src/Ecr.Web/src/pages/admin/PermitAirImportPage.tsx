@@ -12,7 +12,7 @@ import { usePermit } from '@/features/permits/permit/permitQueries';
 import { PermitEditorHead } from '@/features/permits/shell/PermitEditorHead';
 import { PermitsPaths } from '@/features/permits/shell/permitPaths';
 
-// AIR-ON-AIR (людина 02.11: «а не як окремий тип»): таблиці параметрів належать типу AIR.
+// AIR-ON-AIR (human 02.11: "not as a separate type"): parameter tables belong to the AIR type.
 const AirTypeCode = 'AIR';
 const EditDefinition = 'Registry.EditDefinition';
 const EditType = 'Permit.EditType';
@@ -45,8 +45,8 @@ function ImportScreen({ permit }: { readonly permit: Permit }): JSX.Element {
 }
 
 /**
- * Майстер «Import parameters…» для дозволу типу AIR (`/admin/permits/:id/import`, NAE-план N5, AIR-ON-AIR).
- * Без права `Registry.EditData` (або для закінченого дозволу) кроки лише читаються: «Next»/«Apply» вимкнено.
+ * The "Import parameters…" wizard for an AIR-type permit (`/admin/permits/:id/import`, NAE plan N5, AIR-ON-AIR).
+ * Without the `Registry.EditData` right (or for an expired permit) the steps are read-only: "Next"/"Apply" are disabled.
  */
 export function PermitAirImportPage(): JSX.Element {
   const { id } = useParams();

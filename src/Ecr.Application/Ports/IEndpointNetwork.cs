@@ -3,45 +3,45 @@
 namespace Ecr.Application.Ports;
 
 /// <summary>
-/// Мережеві відомості, потрібні політиці адреси джерела
-/// (<see cref="Integration.DataSourceEndpointPolicy"/>): список дозволених
-/// хостів з конфігурації й розв'язання імені хоста в IP-адреси.
+/// Network information needed by the source address policy
+/// (<see cref="Integration.DataSourceEndpointPolicy"/>): the list of allowed
+/// hosts from configuration and resolution of a host name to IP addresses.
 /// </summary>
 /// <remarks>
-/// Порт, а не прямі <c>Dns</c>/<c>IConfiguration</c> в Application: політика
-/// лишається чистою й перевіряється в тесті з підробленим розв'язувачем.
+/// A port, not direct <c>Dns</c>/<c>IConfiguration</c> in Application: the policy
+/// stays pure and is tested with a fake resolver.
 /// </remarks>
 public interface IEndpointNetwork
 {
     /// <summary>
-    /// <c>PiWebApi:AllowedHosts</c>: порожній — обмеження немає (діє лише
-    /// блок-лист); інакше хост адреси має збігатися точно або як <c>*.domain</c>.
+    /// <c>PiWebApi:AllowedHosts</c>: empty — no restriction (only the
+    /// block list applies); otherwise the address host must match exactly or as <c>*.domain</c>.
     /// </summary>
     public IReadOnlyList<string> AllowedHosts { get; }
 
     /// <summary>
-    /// <c>Smtp:AllowedPorts</c>: порти SMTP, ДОДАТКОВІ до стандартних 25/465/587/2525 (ent6 S4);
-    /// порожньо за замовчуванням.
+    /// <c>Smtp:AllowedPorts</c>: SMTP ports ADDITIONAL to the standard 25/465/587/2525 (ent6 S4);
+    /// empty by default.
     /// </summary>
     public IReadOnlyList<int> SmtpAllowedPorts => [];
 
     /// <summary>
-    /// <c>PiWebApi:AllowInsecureHttp</c> (PT-5): чи дозволено джерелу PI Web API із секретом у заголовку
-    /// (<c>Basic</c>/<c>Bearer</c>) адресу <c>http://</c>. За замовчуванням — ні: секрет і зібрані значення не йдуть
-    /// мережею відкритим текстом. Windows-автентифікації (Negotiate) це не стосується.
+    /// <c>PiWebApi:AllowInsecureHttp</c> (PT-5): whether a PI Web API source with a secret in the header
+    /// (<c>Basic</c>/<c>Bearer</c>) is allowed an <c>http://</c> address. By default — no: the secret and collected values do not travel
+    /// over the network in clear text. Windows authentication (Negotiate) is not affected.
     /// </summary>
     public bool AllowInsecureHttp => false;
 
     /// <summary>
-    /// <c>PiSqlClient:AllowedDrivers</c> (SRC-1): імена драйверів ODBC, дозволені PiSqlClient ПОНАД
-    /// <c>PI SQL Client</c>; за замовчуванням порожньо.
+    /// <c>PiSqlClient:AllowedDrivers</c> (SRC-1): ODBC driver names allowed to PiSqlClient IN ADDITION to
+    /// <c>PI SQL Client</c>; empty by default.
     /// </summary>
     public IReadOnlyList<string> PiSqlClientAllowedDrivers => [];
 
-    /// <summary><c>PiSqlClient:AllowedDsns</c> (SRC-1): системні DSN, дозволені PiSqlClient; за замовчуванням порожньо — <c>DSN=</c> заборонено.</summary>
+    /// <summary><c>PiSqlClient:AllowedDsns</c> (SRC-1): system DSNs allowed to PiSqlClient; empty by default — <c>DSN=</c> is forbidden.</summary>
     public IReadOnlyList<string> PiSqlClientAllowedDsns => [];
 
-    /// <summary>Усі A/AAAA-адреси імені; порожній список — не розв'язалось.</summary>
+    /// <summary>All A/AAAA addresses of a name; an empty list — did not resolve.</summary>
     public Task<IReadOnlyList<IPAddress>> ResolveAsync(string host, CancellationToken ct);
 }
 

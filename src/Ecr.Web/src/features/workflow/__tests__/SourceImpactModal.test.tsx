@@ -7,10 +7,10 @@ import { SourceImpactModal } from '../SourceImpactModal';
 import type { SourceImpact } from '../sourceImpact';
 
 /**
- * B80 N5 (D-554): діалог впливу дії над джерелом на залежні документи — за політикою зв'язки: `Warn` (підтвердження),
- * `ConfirmWithReason` (обов'язкова причина), `Block` (пояснення без кнопки підтвердження).
+ * B80 N5 (D-554): dialog of the impact of an action on a source on dependent documents — per link policy: `Warn` (confirmation),
+ * `ConfirmWithReason` (mandatory reason), `Block` (explanation without a confirm button).
  *
- * ⚠ Каталогу в тесті немає: підписи — ключі в маркерах (`⟦sourceImpact.confirm.reopen⟧`).
+ * ⚠ There is no catalogue in the test: labels are keys in markers (`⟦sourceImpact.confirm.reopen⟧`).
  */
 
 afterEach(cleanup);
@@ -133,7 +133,7 @@ describe('SourceImpactModal', () => {
     const sheets = await screen.findByTestId('source-impact-sheets');
     expect(sheets.textContent).toContain('SH_APPROVED');
     expect(sheets.textContent).toContain('SH_DRAFT');
-    // Стан аркуша — не лише кольором (a11y): текстом поруч із кодом.
+    // Sheet state — not by colour alone (a11y): text next to the code.
     expect(sheets.textContent).toContain('SH_APPROVED · ⟦sourceImpact.status.approved⟧');
     expect(sheets.textContent).toContain('SH_DRAFT · ⟦sourceImpact.status.pending⟧');
   });
@@ -153,7 +153,7 @@ describe('SourceImpactModal', () => {
 
     await screen.findByRole('dialog');
     expect(screen.getAllByText('⟦sourceImpact.status.partial⟧')).toHaveLength(1);
-    // Період-рівневі бейджі: 1 partial, 1 approved, 1 pending (бейджі аркушів мають суфікс « · ... » у складі Group, тож шукаємо точний текст).
+    // Period-level badges: 1 partial, 1 approved, 1 pending (sheet badges have the suffix " · ... " inside the Group, so we look for the exact text).
     expect(screen.getAllByText('⟦sourceImpact.status.approved⟧')).toHaveLength(1);
     expect(screen.getAllByText('⟦sourceImpact.status.pending⟧')).toHaveLength(1);
   });
@@ -315,8 +315,8 @@ describe('SourceImpactModal: перекриття «й затверджені» 
   });
 
   it('Поки дія виконується (isPending), повторне натискання не підтверджує вдруге', async () => {
-    // F13 (мутація: прибрати `&& isPending !== true` з обробника кнопки): до порогу usePendingLoading Mantine не
-    // блокує кнопку, тож без цього захисту швидкий подвійний клік слав би підтвердження двічі.
+    // F13 (mutation: remove `&& isPending !== true` from the button handler): before the usePendingLoading threshold Mantine does not
+    // block the button, so without this guard a quick double click would send the confirmation twice.
     const onConfirm = vi.fn();
     render(
       <MantineProvider theme={theme}>

@@ -15,21 +15,21 @@ import {
 
 type SourceEvent = components['schemas']['SourceEvent'];
 
-/** Колонка джерела до вибору: ім'я, тип, підказана роль. */
+/** A source column before choice: name, type, suggested role. */
 export interface SourceColumn {
   readonly name: string;
   readonly dataType: string | null;
   readonly suggestedRole: PiColumnRole;
 }
 
-/** Що крок 2 бере з PI: колонки, приклади й рядки перегляду (значення за іменем колонки). */
+/** What step 2 takes from PI: columns, examples and preview rows (values by column name). */
 export interface ColumnSource {
   readonly columns: readonly SourceColumn[];
   readonly examples: ReadonlyMap<string, string | null>;
   readonly rows: readonly ReadonlyMap<string, unknown>[];
 }
 
-/** Поля події, які шаблон подій має завжди (ключ, межі, ім'я) — роль підказано так само, як для вʼюхи. */
+/** Event fields that an event template always has (key, bounds, name) — the role is suggested the same way as for a view. */
 const EventFields: readonly SourceColumn[] = [
   { name: 'ID', dataType: 'guid', suggestedRole: 'Key' },
   { name: 'StartTime', dataType: 'datetime', suggestedRole: 'Start' },
@@ -60,8 +60,8 @@ function rowsByName(names: readonly string[], rows: readonly (readonly unknown[]
 }
 
 /**
- * Джерело колонок кроку 2 за способом: вʼюха — метадані ODBC + перегляд; запит — колонки перегляду; шаблон подій —
- * поля події + атрибути шаблону + 5 подій; шаблон елементів — ім'я елемента + атрибути з вузла каталогу.
+ * The column source of step 2 by way: a view — ODBC metadata + preview; a query — preview columns; an event template —
+ * event fields + template attributes + 5 events; an element template — the element name + attributes from the catalog node.
  */
 export function useColumnSource(
   dataSourceId: number,
@@ -128,7 +128,7 @@ export function useColumnSource(
       return { columns, examples, rows };
     }
     if (node.data === undefined) return null;
-    // ✎ all1217-pi-data-flow: тип значення атрибута — з каталогу (роль за замовчуванням для атрибута, обраного в дереві).
+    // ✎ all1217-pi-data-flow: attribute value type — from the catalog (the default role for an attribute chosen in the tree).
     const types = new Map<string, string | null>();
     for (const item of node.data.items) {
       if (item.kind !== 'TemplateAttribute' && item.kind !== 'Attribute') continue;
@@ -149,7 +149,7 @@ export function useColumnSource(
   }, [view, sql, events, picked.code, viewColumns.data, preview.data, templates.data, latest.data, node.data]);
 
   const failed = [viewColumns, preview, templates, node].find((query) => query.isError);
-  // ⚠ Перегляд вʼюхи не обов'язковий для колонок (метадані окремо): його відмова не блокує крок, лише прибирає приклади.
+  // ⚠ The view preview is not required for columns (metadata is separate): its refusal does not block the step, it only removes the examples.
   const blocking = failed === preview && view ? undefined : failed;
 
   return {

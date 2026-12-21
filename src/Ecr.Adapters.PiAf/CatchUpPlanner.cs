@@ -5,23 +5,23 @@ using Ecr.Domain.Abstractions;
 namespace Ecr.Adapters.PiAf;
 
 /// <summary>
-/// Планує дозбір пропущених інтервалів за журналом покриття.
+/// Plans catch-up of missed intervals based on the coverage log.
 /// </summary>
 /// <remarks>
-/// <c>Watermark</c> у розкладі — **оптимізація, а не стан** (ER-I-03): його
-/// втрата не має коштувати даних, тому справжнім джерелом істини є
+/// <c>Watermark</c> in the schedule is an **optimization, not state** (ER-I-03): losing
+/// it must not cost data, so the real source of truth is
 /// <c>itg.CollectionCoverage</c>.
 /// </remarks>
 public sealed class CatchUpPlanner(ICollectionStore store, IClock clock)
 {
-    /// <summary>Скільки прогалин має сенс віддати за раз; межа спільна з <see cref="GapFinder"/>.</summary>
+    /// <summary>How many gaps are worth returning at once; the limit is shared with <see cref="GapFinder"/>.</summary>
     public const int MaxGaps = GapFinder.MaxGaps;
 
-    /// <summary>Знаходить непокриті інтервали за період lookback.</summary>
-    /// <param name="sourceEntityId">Сутність джерела.</param>
-    /// <param name="notBefore">Нижня межа огляду; давніше не шукаємо.</param>
-    /// <param name="ct">Скасування.</param>
-    /// <returns>Прогалини від найстарішої: спершу закриваємо давнє.</returns>
+    /// <summary>Finds uncovered intervals within the lookback period.</summary>
+    /// <param name="sourceEntityId">Source entity.</param>
+    /// <param name="notBefore">Lower bound of the scan; we do not look further back.</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns>Gaps starting from the oldest: old ones are closed first.</returns>
     public async Task<IReadOnlyList<(DateTime From, DateTime To)>> PlanAsync(
         int sourceEntityId, DateTime notBefore, CancellationToken ct)
     {
@@ -29,23 +29,23 @@ public sealed class CatchUpPlanner(ICollectionStore store, IClock clock)
             .GetCoverageAsync(sourceEntityId, notBefore, ct)
             .ConfigureAwait(false);
 
-        // ⚠ Верхня межа — «зараз», а не кінець доби. Прогалина «до кінця
-        // сьогоднішнього дня» існувала б завжди, і наздоганяння ганяло б
-        // джерело за даними, яких ще немає.
+        // ⚠ The upper bound is "now", not the end of the day. A gap "until the end of
+        // today" would always exist, and catch-up would chase the source
+        // for data that does not exist yet.
         return FindGaps(covered, notBefore, clock.UtcNow);
     }
 
     /// <summary>
-    /// Доповнення покриття до суцільного інтервалу.
+    /// Complement of coverage to a contiguous interval.
     /// </summary>
-    /// <param name="covered">Покриті інтервали в будь-якому порядку.</param>
-    /// <param name="from">Початок огляду.</param>
-    /// <param name="to">Кінець огляду.</param>
+    /// <param name="covered">Covered intervals in any order.</param>
+    /// <param name="from">Start of the scan.</param>
+    /// <param name="to">End of the scan.</param>
     /// <remarks>
-    /// ⚠ Делегує в <see cref="GapFinder"/>, який живе в <c>Ecr.Application</c>.
-    /// Те саме питання — «що таке дірка» — ставить і екран джерел, який будує
-    /// <c>Ecr.Infrastructure</c>; проєкти сусідні, і без спільного місця тут
-    /// з'явилася б друга реалізація, яка розійшлася б із цією мовчки
+    /// ⚠ Delegates to <see cref="GapFinder"/>, which lives in <c>Ecr.Application</c>.
+    /// The same question - "what is a hole" - is asked by the sources screen, which is built by
+    /// <c>Ecr.Infrastructure</c>; the projects are siblings, and without a shared place a second
+    /// implementation would appear here, silently diverging from this one
     /// (`A7-03`).
     /// </remarks>
     public static IReadOnlyList<(DateTime From, DateTime To)> FindGaps(

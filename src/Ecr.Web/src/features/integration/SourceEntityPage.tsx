@@ -23,16 +23,16 @@ import { InactiveEntityChip, SourceEntityActiveToggle } from './SourceEntityActi
 import { sourceEntityKind, sourceEntityLabel } from './sourceEntityKind';
 
 /**
- * Події сутності — та сама панель, що на сторінці «Дані PI» (збережені події + стан зв'язку з рядками). ⚠ Не
- * `source-events`: той перелік відмовляє вимкненій сутності (`404 sourceEntity`), а сторінка сутності відкривається й
- * для вимкненої. Окремий лінивий чанк (`D-132`).
+ * Entity events — the same panel as on the "PI data" page (stored events + the state of the link to rows). ⚠ Not
+ * `source-events`: that list refuses a disabled entity (`404 sourceEntity`), while the entity page also opens
+ * for a disabled one. A separate lazy chunk (`D-132`).
  */
 const PiEventsPanel = lazy(() => import('@/features/piData/PiEventsPanel'));
 
-/** Вкладки сторінки сутності. */
+/** Entity page tabs. */
 type EntityTab = 'events' | 'reads';
 
-/** Блок ланцюга «звідки → куди». */
+/** "From where → where to" chain block. */
 interface ChainNode {
   readonly caption: string;
   readonly title: string;
@@ -40,8 +40,8 @@ interface ChainNode {
 }
 
 /**
- * Сторінка сутності збору (макет 11.12, екран 6): ланцюг «PI → атрибути → куди пишемо → методологія» вгорі, нижче —
- * повноширинна таблиця подій замість вузької бічної панелі. Відкривається з картки з'єднання (`?entity=<id>`).
+ * The collection entity page (layout 11.12, screen 6): the chain "PI → attributes → where we write → methodology" on top, below —
+ * a full-width event table instead of a narrow side panel. Opened from the connection card (`?entity=<id>`).
  */
 export function SourceEntityPage({
   entityId,
@@ -78,18 +78,18 @@ export function SourceEntityPage({
     queryFn: () => listCollectionSchedules(),
     enabled: canSchedule,
   });
-  // Вікно подій — останні 30 днів (як типовий діапазон «Дані PI»); фіксується на час показу сторінки.
+  // The event window — the last 30 days (like the default "PI data" range); fixed for the time the page is shown.
   const eventsWindow = useMemo(() => presetWindow('30d', new Date()), []);
   const streams = useStreamsBySourceEntity(canManage);
-  // ✎ fx-live-b87-meds AC-1 (тестер b87; задум #1313): «Події» — лише коли в сутності є зіставлення подій. Той самий запит і ключ
-  // кешу, що в панелі «Події», тож відкриття вкладки не платить удруге.
+  // ✎ fx-live-b87-meds AC-1 (tester b87; idea #1313): "Events" — only when the entity has event mappings. The same query and cache
+  // key as in the "Events" panel, so opening the tab does not pay twice.
   const eventMaps = useQuery({
     queryKey: piEventMapsKey(entityId, eventsWindow),
     queryFn: () => fetchPiEventMaps(entityId, eventsWindow),
   });
-  // ✎ D-603 крок 10: «Перевести на прив'язку…» — мапінги цієї сутності на одну комірку стають прив'язками комірок до PI.
+  // ✎ D-603 step 10: "Switch to binding…" — this entity's mappings to one cell become cell bindings to PI.
   const legacy = useLegacyConvertModal();
-  // Вибір людини; `null` — типова вкладка (залежить від того, куди пише сутність, — див. `showEvents` нижче).
+  // The person's choice; `null` — the default tab (depends on where the entity writes — see `showEvents` below).
   const [pickedTab, setPickedTab] = useState<EntityTab | null>(null);
 
   if (entities.isError) return <ErrorAlert error={entities.error} onRetry={() => void entities.refetch()} />;
@@ -113,11 +113,11 @@ export function SourceEntityPage({
   const kind = sourceEntityKind(entity);
   const target = writesTo(entity, streams, registries.data ?? []);
   const schedule = schedules.data?.find((candidate) => candidate.sourceEntityId === entity.id);
-  // ⛔ Людина (Live): сутність зовнішнього розрахунку чи реєстру завжди відкривалась на «Подіях» з порожнім «немає
-  // зіставлень подій» — зіставлення подій пишуть у таблицю документа, а такі сутності пишуть у розрахунок/реєстр.
-  // «Події» — лише для сутностей, що не йдуть у розрахунок чи реєстр; решта відкривається на «Читаннях».
-  // ⚠ Потоки розрахунків вантажаться окремо: поки їх немає, ціль — `None`; вкладка, якої вже немає, падає на «Читання».
-  // ⚠ Зіставлень ще не знаємо (запит іде) чи запит не вдався — вкладки немає: «Читання» відкриваються одразу, «Події» з'являються, щойно вони є.
+  // ⛔ Human (Live): an external-calculation or registry entity always opened on "Events" with an empty "no
+  // event mappings" — event mappings write into a document table, while such entities write into a calculation/registry.
+  // "Events" — only for entities that do not go into a calculation or registry; the rest opens on "Readings".
+  // ⚠ Calculation streams load separately: until they are there, the target is `None`; a tab that is gone falls back to "Readings".
+  // ⚠ Mappings are not known yet (the request is running) or the request failed — there is no tab: "Readings" opens at once, "Events" appears as soon as they exist.
   const hasEventMaps = (eventMaps.data?.maps.length ?? 0) > 0;
   const showEvents = target.kind !== 'Calc' && target.kind !== 'Registry' && hasEventMaps;
   const activeTab: EntityTab = pickedTab === 'events' && !showEvents ? 'reads' : (pickedTab ?? (showEvents ? 'events' : 'reads'));
@@ -167,7 +167,7 @@ export function SourceEntityPage({
           {t('sources.title')}
         </Anchor>
         {' › '}
-        {/* ux-sources-panel: з'єднання в ланцюжку — посилання на його сторінку (`?panel=`), звідки сутність і відкрили. */}
+        {/* ux-sources-panel: the connection in the chain — a link to its page (`?panel=`), from where the entity was opened. */}
         <Anchor component={Link} to={`?panel=${encodeURIComponent(connection?.code ?? entity.dataSourceCode)}`} size="sm" data-source-entity-connection="">
           {connection?.code ?? entity.dataSourceCode}
         </Anchor>
@@ -190,7 +190,7 @@ export function SourceEntityPage({
             />
           )}
           {mayCollect && (
-            // fx-source-entity-active-toggle: вимкнена сутність не читається — кнопка недоступна, причина в підказці.
+            // fx-source-entity-active-toggle: a disabled entity is not read — the button is unavailable, the reason is in the hint.
             <Hint label={t('sources.entityActive.collectDisabled')} disabled={entity.isActive} focusable={!entity.isActive}>
               <span>
                 <Button
@@ -308,13 +308,13 @@ export function SourceEntityPage({
                     </Text>
                   </Table.Th>
                   <Table.Td>
-                    {/* Вимкнена сутність не збирається — її прогалина не дефект (як і в здоров'ї джерел). */}
+                    {/* A disabled entity is not collected — its gap is not a defect (as in source health). */}
                     {entity.oldestGap === null || !entity.isActive ? <Text size="sm">—</Text> : <Timestamp value={entity.oldestGap} />}
                   </Table.Td>
                 </Table.Tr>
               </Table.Tbody>
             </Table>
-            {/* Прочитані точки сутності — на сторінці «Дані PI» (`?entity=` — той самий параметр, що читає PiDataPage). */}
+            {/* The entity's read points — on the "PI data" page (`?entity=` — the same parameter PiDataPage reads). */}
             <Text size="sm">
               <Anchor
                 component={Link}

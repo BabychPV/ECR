@@ -73,7 +73,7 @@ public sealed class MethodologyScriptController(
     /// <param name="request">Текст скрипта.</param>
     /// <param name="ct">Токен скасування.</param>
     [HttpPost("validate")]
-    [EnableRateLimiting(ScriptCheckRateLimitPolicy.PolicyName)] // PSS-21: кошик перевірок, спільний із format-const
+    [EnableRateLimiting(ScriptCheckRateLimitPolicy.PolicyName)] // PSS-21: the checks bucket, shared with format-const
     [ProducesResponseType<ScriptValidationDto>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
@@ -94,7 +94,7 @@ public sealed class MethodologyScriptController(
     /// <param name="ct">Токен скасування.</param>
     /// <remarks>Нічого не записує. Текст із діагностиками не виконується — повертаються лише діагностики. Понад 30 с — 422 scriptPreviewTimeout.</remarks>
     [HttpPost("preview")]
-    [EnableRateLimiting(ScriptAuthoringRateLimitPolicy.PolicyName)] // PSS-21: кошик прогонів, спільний із паритетом
+    [EnableRateLimiting(ScriptAuthoringRateLimitPolicy.PolicyName)] // PSS-21: the runs bucket, shared with parity
     [ProducesResponseType<ScriptPreviewDto>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -116,7 +116,7 @@ public sealed class MethodologyScriptController(
     /// <param name="request">Літерал константи: число, рядок або мапа.</param>
     /// <param name="ct">Токен скасування.</param>
     [HttpPost("format-const")]
-    [EnableRateLimiting(ScriptCheckRateLimitPolicy.PolicyName)] // PSS-21: той самий кошик, що validate
+    [EnableRateLimiting(ScriptCheckRateLimitPolicy.PolicyName)] // PSS-21: the same bucket as validate
     [ProducesResponseType<FormatConstDto>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]

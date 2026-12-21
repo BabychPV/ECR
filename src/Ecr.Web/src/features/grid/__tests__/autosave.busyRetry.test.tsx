@@ -25,13 +25,13 @@ import { showApiError } from '@/shared/ui/notify';
 vi.mock('@/shared/ui/notify', () => ({ showApiError: vi.fn() }));
 
 /**
- * AN-123 (`R1-03` = `R2-01`): `409 ECR-DOC-4091` з `messageKey` `lockTimeout` — сервер
- * не дочекався блокування (перенос версії, великий імпорт), нічого не записано.
- * Це НЕ остаточна відмова: правки лишаються придатними до надсилання, автозбереження
- * повторює їх саме з відступом, маячок закриття вкладки не блокується, тосту немає.
+ * AN-123 (`R1-03` = `R2-01`): `409 ECR-DOC-4091` with `messageKey` `lockTimeout` - the server
+ * did not wait for the lock (version transfer, large import), nothing was written.
+ * This is NOT a final rejection: edits remain eligible for sending, autosave
+ * retries them with backoff, the tab-close beacon is not blocked, no toast.
  *
- * ⛔ До виправлення `rejectionMarksOf` утримував увесь пакет (`V-01`): повтору не було,
- * а закриття вкладки питало «Покинути сторінку?» замість маячка.
+ * ⛔ Before the fix `rejectionMarksOf` held the whole batch (`V-01`): there was no retry,
+ * and closing the tab asked "Leave the page?" instead of the beacon.
  */
 
 const Table = 4;
@@ -64,7 +64,7 @@ function ok(): Response {
   });
 }
 
-/** Сервер: перші `busyCount` PATCH — `409 lockTimeout`, далі `200`. */
+/** Server: the first `busyCount` PATCHes are `409 lockTimeout`, then `200`. */
 function mockServer(busyCount: number): ReturnType<typeof vi.fn> {
   let patches = 0;
   const fetchMock = vi.fn((_path: string, init?: RequestInit) => {
@@ -82,12 +82,12 @@ function patchCalls(fetchMock: ReturnType<typeof vi.fn>): unknown[][] {
   return fetchMock.mock.calls.filter((call) => (call[1] as RequestInit | undefined)?.method === 'PATCH');
 }
 
-/** Час на місці; лише довести до кінця відповіді сервера (розбір тіла — проміси). */
+/** Time stays put; only bring the server responses to completion (body parsing - promises). */
 async function settle(): Promise<void> {
   for (let i = 0; i < 20; i += 1) await vi.advanceTimersByTimeAsync(0);
 }
 
-/** Зсунути годинник на `ms` і дати відповідям дійти. */
+/** Advance the clock by `ms` and let responses arrive. */
 async function advance(ms: number): Promise<void> {
   await vi.advanceTimersByTimeAsync(ms);
   await settle();
@@ -95,7 +95,7 @@ async function advance(ms: number): Promise<void> {
 
 beforeEach(() => {
   vi.useFakeTimers();
-  // Розкид відступу — нижня межа (×0.5): тест не залежить від випадковості.
+  // Backoff jitter - lower bound (×0.5): the test does not depend on randomness.
   vi.spyOn(Math, 'random').mockReturnValue(0);
 });
 
@@ -119,13 +119,13 @@ describe('AN-123: 409 lockTimeout повторюється з відступом
     await advance(500);
 
     expect(patchCalls(fetchMock)).toHaveLength(1);
-    // ⛔ Мутація: прибрати `isTransientBusy` у `rejectionMarksOf` — правка утримана, `sendable` порожній.
+    // ⛔ Mutation: remove `isTransientBusy` in `rejectionMarksOf` - the edit is held, `sendable` is empty.
     expect(pendingRejections(Table, Period).size).toBe(0);
     expect(sendableEdits(Table, Period)).toEqual([edit]);
     expect(isBusyRetryWaiting()).toBe(true);
     expect(showApiError).not.toHaveBeenCalled();
 
-    // Перший відступ: 5 с × 0.5.
+    // First backoff: 5 s × 0.5.
     await advance(2_500);
 
     expect(patchCalls(fetchMock)).toHaveLength(2);
@@ -143,7 +143,7 @@ describe('AN-123: 409 lockTimeout повторюється з відступом
     await advance(2_500);
     expect(patchCalls(fetchMock)).toHaveLength(2);
 
-    // Другий відступ: 10 с × 0.5 = 5 с — за 4,9 с повтору ще немає.
+    // Second backoff: 10 s × 0.5 = 5 s - at 4.9 s there is no retry yet.
     await advance(4_900);
     expect(patchCalls(fetchMock)).toHaveLength(2);
 
@@ -152,11 +152,11 @@ describe('AN-123: 409 lockTimeout повторюється з відступом
     expect(hasPending()).toBe(false);
   });
 
-  // ✎ R5-G1 / G1-03: було «маячок іде, питання немає». Маячок у мить, коли дані
-  // зайняті (перенос версії тримає блокування хвилинами), дістає той самий
-  // `409 lockTimeout` і губиться мовчки. Тепер — рідне питання браузера і
-  // звичайне збереження після нього; правка при цьому НЕ утримана (суть AN-123
-  // лишається: `sendable` не порожній, повтор іде сам).
+  // ✎ R5-G1 / G1-03: it used to be "the beacon goes, no prompt". The beacon, at the moment the data
+  // is busy (a version transfer holds the lock for minutes), gets the same
+  // `409 lockTimeout` and is silently lost. Now - the browser's native prompt and
+  // a regular save after it; the edit is NOT held (the essence of AN-123
+  // remains: `sendable` is not empty, the retry goes by itself).
   it('закриття вкладки після 409 lockTimeout: питання браузера, маячка немає, правка не утримана', async () => {
     const fetchMock = mockServer(1);
     renderHook(() => useDocumentPending(1), { wrapper });
@@ -177,7 +177,7 @@ describe('AN-123: 409 lockTimeout повторюється з відступом
   });
 });
 
-/** `503 ECR-SYS-0503 databaseBusy` з `Retry-After` — як пише `ExceptionHandlingMiddleware` (E1-04). */
+/** `503 ECR-SYS-0503 databaseBusy` with `Retry-After` - as `ExceptionHandlingMiddleware` writes it (E1-04). */
 function databaseBusy(retryAfter: string): Response {
   return new Response(
     JSON.stringify({
@@ -208,16 +208,16 @@ describe('X8-06: 503 ECR-SYS-0503 databaseBusy повторюється сам, 
     await advance(500);
 
     expect(patchCalls(fetchMock)).toHaveLength(1);
-    // ⛔ Мутація: прибрати гілку `ECR-SYS-0503` в `isTransientBusy` — повтору немає (лише `noteSaveFailed`).
+    // ⛔ Mutation: remove the `ECR-SYS-0503` branch in `isTransientBusy` - no retry (only `noteSaveFailed`).
     expect(isBusyRetryWaiting()).toBe(true);
     expect(pendingRejections(Table, Period).size).toBe(0);
     expect(sendableEdits(Table, Period)).toEqual([edit]);
     expect(showApiError).not.toHaveBeenCalled();
 
-    // Власний відступ — 2,5 с, але сервер назвав 8 с: раніше повтору немає.
-    // ⚠ 8 с рахуються від ВІДПОВІДІ 503 (на 500 мс, після дебаунсу), а не від правки:
-    // повтор — на 8 500 мс від початку тесту.
-    // ⛔ Мутація: повернути `status !== 429` у `retryAfterOf` — повтор уже на 2,5 с.
+    // Own backoff is 2.5 s, but the server named 8 s: no retry earlier.
+    // ⚠ The 8 s are counted from the 503 RESPONSE (at 500 ms, after the debounce), not from the edit:
+    // the retry is at 8,500 ms from the start of the test.
+    // ⛔ Mutation: bring back `status !== 429` in `retryAfterOf` - the retry is already at 2.5 s.
     await advance(7_900);
     expect(patchCalls(fetchMock)).toHaveLength(1);
 
@@ -247,19 +247,19 @@ describe('X8-06: 503 ECR-SYS-0503 databaseBusy повторюється сам, 
 
     expect(patchCalls(fetchMock)).toHaveLength(1);
     expect(isBusyRetryWaiting()).toBe(false);
-    // Правка лишається придатною до надсилання (5xx минущий, `saveErrors.ts`), але без автоповтору.
+    // The edit remains eligible for sending (5xx is transient, `saveErrors.ts`), but without an auto-retry.
     expect(sendableEdits(Table, Period)).toEqual([edit]);
   });
 });
 
 /**
- * R7-Y8 / Y8-02: `503 databaseBusy` повторюється НЕ безмежно. Сервер дає його і на
- * тайм-аут команди (`-2`), а той буває детермінованим для самого запиту (велика
- * вставка на піку): повтор нічого не лікує, а людина годинами бачить «чекає» без
- * «Retry save». Після `DatabaseBusyAutoRetries` повторів — «збереження не дійшло».
+ * R7-Y8 / Y8-02: `503 databaseBusy` is NOT retried indefinitely. The server gives it for a
+ * command timeout too (`-2`), and that can be deterministic for the request itself (a large
+ * paste at peak): a retry cures nothing, and the person sees "waiting" for hours with no
+ * "Retry save". After `DatabaseBusyAutoRetries` retries - "the save did not arrive".
  *
- * Мутація: прибрати межу в `holdRejectedEdits` — PATCH-ів більше за 1 + межа,
- * `isBusyRetryWaiting()` лишається `true`, `hasFailedSave` — `false`.
+ * Mutation: remove the limit in `holdRejectedEdits` - more PATCHes than 1 + limit,
+ * `isBusyRetryWaiting()` stays `true`, `hasFailedSave` - `false`.
  */
 describe('Y8-02: 503 databaseBusy — межа автоповторів, далі відмова людині', () => {
   it('постійний 503: рівно 1 + DatabaseBusyAutoRetries PATCH, далі повтору немає, зріз — «не збережено», правка ціла', async () => {
@@ -276,13 +276,13 @@ describe('Y8-02: 503 databaseBusy — межа автоповторів, дал�
     await advance(500);
     expect(hasFailedSave(Table, Period)).toBe(false);
 
-    // Відступи з Retry-After 5 і розкидом ×0.5: 5 + 5 + 10 + 15 + 15 = 50 с; з запасом — 10 хв.
+    // Backoffs with Retry-After 5 and jitter ×0.5: 5 + 5 + 10 + 15 + 15 = 50 s; with margin - 10 min.
     for (let i = 0; i < 20; i += 1) await advance(30_000);
 
     expect(patchCalls(fetchMock)).toHaveLength(1 + DatabaseBusyAutoRetries);
     expect(isBusyRetryWaiting()).toBe(false);
     expect(hasFailedSave(Table, Period)).toBe(true);
-    // ⛔ Дані не губляться: правка не утримана й не скинута — її довезе «Retry save».
+    // ⛔ Data is not lost: the edit is not held and not dropped - "Retry save" will deliver it.
     expect(sendableEdits(Table, Period)).toEqual([edit]);
     expect(pendingRejections(Table, Period).size).toBe(0);
   });
@@ -304,8 +304,8 @@ describe('Y8-02: 503 databaseBusy — межа автоповторів, дал�
 });
 
 /**
- * Y8-03: `Retry-After` — нижня межа відступу, а не його заміна. Раніше `max(розкид, Retry-After)` при
- * типовому `Retry-After: 5` віддавав усім клієнтам рівно 5 с — повтор синхронний.
+ * Y8-03: `Retry-After` is the lower bound of the backoff, not its replacement. Before, `max(jitter, Retry-After)` with
+ * a typical `Retry-After: 5` gave all clients exactly 5 s - the retry is synchronous.
  */
 describe('Y8-03: розкид відступу додається поверх Retry-After', () => {
   async function firstRetryAfterMs(random: number): Promise<number[]> {
@@ -325,7 +325,7 @@ describe('Y8-03: розкид відступу додається поверх R
     await advance(500);
     expect(patchCalls(fetchMock)).toHaveLength(1);
 
-    // Хвилини спостереження від відповіді 503: крок 100 мс, фіксуємо момент повтору.
+    // Minutes of observation from the 503 response: step 100 ms, record the moment of the retry.
     for (let t = 100; t <= 10_000; t += 100) {
       await advance(100);
       if (patchCalls(fetchMock).length === 2) return [t];
@@ -335,7 +335,7 @@ describe('Y8-03: розкид відступу додається поверх R
   }
 
   it('найбільший розкид відступає від Retry-After: повтор не раніше 5 с + розкиду', async () => {
-    // ⛔ Мутація: повернути `Math.max(jittered, retryAfter)` — повтор рівно на 5 000 мс для будь-якого розкиду.
+    // ⛔ Mutation: bring back `Math.max(jittered, retryAfter)` - the retry is exactly at 5,000 ms for any jitter.
     const [late] = await firstRetryAfterMs(0.99);
 
     expect(late).toBeGreaterThan(5_100);
@@ -349,8 +349,8 @@ describe('Y8-03: розкид відступу додається поверх R
 });
 
 /**
- * Y8-04: успіх ІНШОГО зрізу не скасовує запланований повтор. `clearBusyRetry` був глобальним: зріз A
- * дістав «зайнято», зріз B зберігся — і повтор A зникав разом із планом.
+ * Y8-04: the success of ANOTHER slice does not cancel a scheduled retry. `clearBusyRetry` was global: slice A
+ * got "busy", slice B saved - and A's retry vanished together with the plan.
  */
 describe('Y8-04: повтор зайнятого зрізу переживає успіх іншого зрізу', () => {
   it('A: 503 → повтор заплановано; B успішно зберігся пізніше → A усе одно повторюється й зберігається', async () => {
@@ -362,7 +362,7 @@ describe('Y8-04: повтор зайнятого зрізу переживає �
 
       if (table === 4) return Promise.resolve(calls[4] === 1 ? databaseBusy('1') : ok());
 
-      // Зріз B відповідає ПІСЛЯ відмови A (1 с після відправлення).
+      // Slice B responds AFTER A's failure (1 s after sending).
       return new Promise<Response>((resolve) => {
         setTimeout(() => resolve(ok()), 1_000);
       });
@@ -376,11 +376,11 @@ describe('Y8-04: повтор зайнятого зрізу переживає �
     await advance(500);
     expect(isBusyRetryWaiting()).toBe(true);
 
-    // B відповів успіхом (500 + 1000 мс); повтор A (Retry-After 1 с + розкид) іще попереду або вже минув.
+    // B responded with success (500 + 1000 ms); A's retry (Retry-After 1 s + jitter) is still ahead or already passed.
     await advance(1_200);
     await advance(10_000);
 
-    // ⛔ Мутація: повернути глобальний `clearBusyRetry()` на успіху зрізу — A лишається з 1 PATCH і правкою в сховищі.
+    // ⛔ Mutation: bring back the global `clearBusyRetry()` on a slice's success - A is left with 1 PATCH and the edit in storage.
     expect(calls[4]).toBe(2);
     expect(pendingSlice(4, Period).size).toBe(0);
     expect(isBusyRetryWaiting()).toBe(false);

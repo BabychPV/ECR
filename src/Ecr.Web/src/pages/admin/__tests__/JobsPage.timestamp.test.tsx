@@ -7,22 +7,22 @@ import { JobsPage } from '@/pages/admin/JobsPage';
 import { formatDateTime } from '@/shared/format';
 
 /**
- * `UI-07`: момент старту задачі читабельний на екрані й ТОЧНИЙ у розмітці.
+ * `UI-07`: the job start moment is readable on screen and EXACT in the markup.
  *
- * ⛔ Тверджень обов'язково ДВА, і жодне з них поодинці нічого не доводить:
+ * ⛔ There must be TWO assertions, and neither proves anything alone:
  *
- *   1. видимий текст НЕ дорівнює сирому входу. Без цього рівність із
- *      `formatDateTime(...)` лишилася б зеленою й на компоненті, який нічого
- *      не форматує (`formatDateTime` сирого ISO не повертає — але це треба
- *      сказати тестом, а не вірою);
- *   2. `dateTime` дорівнює РІВНО тому рядку, що віддав сервер. Це та половина,
- *      заради якої знято заперечення з коментаря в `JobsPage`: перелік задач
- *      звіряють із журналом аудиту, і момент мусить лишатися однозначним.
+ *   1. the visible text does NOT equal the raw input. Without this, equality with
+ *      `formatDateTime(...)` would stay green even on a component that formats
+ *      nothing (`formatDateTime` does not return a raw ISO — but that must be
+ *      said by a test, not taken on faith);
+ *   2. `dateTime` equals EXACTLY the string the server returned. This is the half
+ *      for the sake of which the objection in the `JobsPage` comment was lifted: the job list
+ *      is reconciled against the audit log, and the moment must stay unambiguous.
  *
- * ⚠ Очікуваний текст береться з `formatDateTime(...)` того самого модуля, а не
- * пишеться дослівно («Sep 19, 2026, 9:58 AM»). Дослівний рядок був би тестом
- * версії ICU у Node і мови набору: він почервонів би від оновлення Node,
- * нічого не зламавши.
+ * ⚠ The expected text is taken from `formatDateTime(...)` of the same module, and is not
+ * written literally («Sep 19, 2026, 9:58 AM»). A literal string would be a test of
+ * the ICU version in Node and the suite's language: it would turn red from a Node update
+ * without anything being broken.
  */
 const Started = '2026-09-19T09:58:00Z';
 
@@ -69,7 +69,7 @@ function show(): void {
   );
 }
 
-/** Чекає момент старту в розмітці й віддає сам елемент. */
+/** Waits for the start moment in the markup and returns the element itself. */
 async function moment(): Promise<HTMLTimeElement> {
   return await waitFor(() => {
     const node = document.querySelector('time');
@@ -91,7 +91,7 @@ describe('JobsPage: момент старту — читабельний на е
 
     const node = await moment();
 
-    // ⛔ Половина перша: користувач більше не бачить сирого ISO.
+    // ⛔ First half: the user no longer sees the raw ISO.
     expect(node.textContent).not.toBe(Started);
     expect(node.textContent).not.toMatch(/T\d{2}:\d{2}/);
     expect(screen.queryByText(Started), 'сирий рядок лишився видимим текстом').toBeNull();
@@ -105,7 +105,7 @@ describe('JobsPage: момент старту — читабельний на е
 
     const node = await moment();
 
-    // ⛔ Половина друга: РІВНО те, що віддав сервер, а не «схоже на нього».
+    // ⛔ Second half: EXACTLY what the server returned, not «something similar».
     expect(node.getAttribute('datetime')).toBe(Started);
     expect(node.getAttribute('title')).toBe(Started);
   });

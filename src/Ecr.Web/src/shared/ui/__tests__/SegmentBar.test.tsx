@@ -6,10 +6,10 @@ import { theme } from '@/shared/theme/theme';
 import { SegmentBar } from '@/shared/ui/SegmentBar';
 
 /**
- * `SegmentBar` (`UI-15`/`UI-19`, `KIT.md` §6.7): смужка станів аркушів.
+ * `SegmentBar` (`UI-15`/`UI-19`, `KIT.md` §6.7): a strip of sheet states.
  *
- * ⚠ Каталог тут не завантажено, тож підписи — позначені ключі `⟦…⟧` (`D-138`):
- * саме вони доводять, що підпис іде через каталог, а не через код стану.
+ * ⚠ The catalog is not loaded here, so the labels are marked keys `⟦…⟧` (`D-138`):
+ * these prove that the label goes through the catalog, not through the state code.
  */
 afterEach(() => {
   cleanup();
@@ -52,7 +52,7 @@ describe('SegmentBar', () => {
   it('«N of M approved» рахує затверджені з ПЕРЕДАНИХ сегментів', () => {
     const root = bar(<SegmentBar segments={sheets} />);
 
-    // ⛔ Мутаційний доказ: рахувати `Submitted` як готовий — тут «2/4».
+    // ⛔ Mutation proof: count `Submitted` as done — here «2/4».
     expect(root.querySelector('[data-segment-summary]')?.getAttribute('data-segment-summary')).toBe('1/4');
   });
 

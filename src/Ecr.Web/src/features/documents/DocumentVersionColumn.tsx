@@ -4,13 +4,13 @@ import { t } from '@/shared/i18n';
 import { resolveTemplateVersion, type VersionSort, type VersionSource } from './documentVersion';
 
 /**
- * Колонка «Version» переліку документів: типова версія ШАБЛОНУ документа (`templateVersion`, контракт RPT-STABLE).
- * ✎ Projects/Documents 08.11: перелік лише за рік — помісячної версії (`templateVersionByPeriod`) і підказки «за
- * період» тут більше немає.
+ * "Version" column of the document list: the default document TEMPLATE version (`templateVersion`, contract RPT-STABLE).
+ * ✎ Projects/Documents 08.11: the list is by year only — the per-month version (`templateVersionByPeriod`) and the "by
+ * period" hint are no longer here.
  *
- * Макет: окремого екрана колонки в `docs/design/hybrid/` немає — стиль найближчої колонки «Issues»
- * (приглушений текст у комірці, «—» для невідомого) + `Badge variant="outline"` з KIT для коду версії.
- * ⛔ Версії немає (`null`) — видиме «—» з поясненням у `title`, а не порожня комірка і не вигадане «v0».
+ * Layout: there is no separate column screen in `docs/design/hybrid/` — the style of the nearest "Issues" column
+ * (muted text in the cell, "—" for unknown) + `Badge variant="outline"` from KIT for the version code.
+ * ⛔ No version (`null`) — a visible "—" with an explanation in `title`, not an empty cell and not an invented "v0".
  */
 export function DocumentVersionCell({ source }: { readonly source: VersionSource }): JSX.Element {
   const version = resolveTemplateVersion(source);
@@ -30,8 +30,8 @@ export function DocumentVersionCell({ source }: { readonly source: VersionSource
       radius="sm"
       size="sm"
       tt="none"
-      // ⚠ Текст - кольором тексту теми: `outline` + `gray` у світлій темі малює gray-6 (#868e96) на білому, < AA
-      // (справжній axe на живому стенді); рамка лишається сірою.
+      // ⚠ Text - in the theme text colour: `outline` + `gray` in the light theme paints gray-6 (#868e96) on white, < AA
+      // (real axe on the live stand); the border stays grey.
       c="var(--mantine-color-text)"
       data-document-version={version}
     >
@@ -41,10 +41,10 @@ export function DocumentVersionCell({ source }: { readonly source: VersionSource
 }
 
 /**
- * Заголовок колонки «Version», що сортує. `aria-sort` на колонці; кнопка має підпис і стан словом.
+ * Header of the sorting "Version" column. `aria-sort` on the column; the button has a label and a state in words.
  *
- * ⚠ Сортується ЗАВАНТАЖЕНА сторінка (сервер параметра не має) - це сказано в `title` кнопки, щоб людина не вважала
- * порядок глобальним.
+ * ⚠ The LOADED page is sorted (the server has no such parameter) - this is said in the button `title`, so the person does not consider
+ * the order global.
  */
 export function DocumentVersionTh({
   sort,

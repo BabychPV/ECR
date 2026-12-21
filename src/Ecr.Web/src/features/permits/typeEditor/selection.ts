@@ -3,8 +3,8 @@ import { findTable, type TypeDraft } from './draftModel';
 import { EditorParams, HeadNode } from './editorActions';
 
 /**
- * Вибраний вузол дерева конструктора: `?t=` (код таблиці або `__head`); немає чи невідомий — перша
- * таблиця, а коли таблиць ще немає — шапка. Один розбір на «Structure» і на діалоги (Add column…).
+ * Selected node of the builder tree: `?t=` (table code or `__head`); missing or unknown — the first
+ * table, and when there are no tables yet — the header. One parse for "Structure" and for dialogs (Add column…).
  */
 export function selectedNode(params: URLSearchParams, draft: TypeDraft): string {
   const requested = params.get(EditorParams.table);
@@ -13,13 +13,13 @@ export function selectedNode(params: URLSearchParams, draft: TypeDraft): string 
     : (draft.tables[0]?.code ?? HeadNode);
 }
 
-/** Код вибраної таблиці для діалогів; `null` — вибрано шапку. */
+/** Code of the selected table for dialogs; `null` — the header is selected. */
 export function selectedTableCode(params: URLSearchParams, draft: TypeDraft): string | null {
   const node = selectedNode(params, draft);
   return node === HeadNode ? null : node;
 }
 
-/** Тип сервера з накладеною робочою копією: те, що бачить людина, а не лише збережене. */
+/** Server type with the working copy overlaid: what the person sees, not just what is saved. */
 export function typeWithDraft(type: PermitType, draft: TypeDraft): PermitType {
   return { ...type, nameL10n: draft.nameL10n, category: draft.category, rules: [...draft.rules], tables: [...draft.tables] };
 }

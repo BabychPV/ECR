@@ -8,43 +8,43 @@ import { rowKeyText } from './rowKeyText';
 import { conflictTimeLabel } from './useCellPatch';
 import { hasCurrentVersion, type OpenConflict } from './conflictModel';
 
-/** Властивості панелі конфлікту. */
+/** Conflict panel properties. */
 interface ConflictPanelProps {
   readonly conflict: OpenConflict;
 
-  /** Підпис рядка, яким його бачить людина (`label`, інакше ключ). */
+  /** Row label as the person sees it (`label`, otherwise the key). */
   readonly rowLabel: (rowKey: string) => string;
 
-  /** Номер рядка на екрані (1-based) — для рядка без підпису; не задано — «this row». */
+  /** Row number on screen (1-based) - for a row without a label; unset - "this row". */
   readonly rowOrdinal?: ((rowKey: string) => number | null) | undefined;
 
-  /** Заголовок колонки; невідома колонка — її код. */
+  /** Column header; an unknown column - its code. */
   readonly columnHeader: (columnCode: string) => string;
 
-  /** Чи йде зараз збереження — кнопки чекають його кінця. */
+  /** Whether a save is in progress - the buttons wait for its end. */
   readonly busy: boolean;
 
-  /** Повторити МОЇ значення з чинною версією рядка. */
+  /** Repeat MY values with the current row version. */
   readonly onKeepMine: () => void;
 
-  /** Викинути мої значення й показати чинні. */
+  /** Discard my values and show the current ones. */
   readonly onDiscardMine: () => void;
 }
 
 /**
- * Розбіжність версій: моє значення проти чинного — і два виходи (`B-09`).
+ * Version discrepancy: my value versus the current one - and two ways out (`B-09`).
  *
- * ⛔ Доти панель показувала лише ЧУЖЕ значення, а виходу з конфлікту не було
- * жодного: «Retry save» слав ту саму правку з тією самою старою версією рядка,
- * сервер знову відповідав `409` — і так вічно. Людина бачила «хтось змінив ці
- * комірки» без способу ні наполягти на своєму, ні погодитись із чужим.
+ * ⛔ Until now the panel showed only the OTHER party's value, and there was no way out of the conflict
+ * at all: "Retry save" sent the same edit with the same old row version,
+ * the server answered `409` again - and so forever. The person saw "someone changed these
+ * cells" with no way either to insist on their own or to accept the other's.
  *
- * ⚠ «Перезаписати мовчки» так і не стало опцією: «Keep mine» — свідома дія
- * людини, яка щойно побачила обидва значення поруч. Версію для повтору дає
- * сервер (`conflicts[].currentVersion`), а не клієнт.
+ * ⚠ "Overwrite silently" never became an option: "Keep mine" is a deliberate action
+ * of a person who has just seen both values side by side. The retry version is given by the
+ * server (`conflicts[].currentVersion`), not by the client.
  *
- * ⚠ Рядок, якого більше немає (`columnCode === '*'`, версія порожня),
- * наполягти не дає: писати нема куди. Для нього лишається «Discard».
+ * ⚠ A row that no longer exists (`columnCode === '*'`, empty version)
+ * does not allow insisting: there is nowhere to write. "Discard" remains for it.
  */
 export function ConflictPanel({
   conflict,
@@ -56,8 +56,8 @@ export function ConflictPanel({
   onDiscardMine,
 }: ConflictPanelProps): JSX.Element {
   const canKeep = conflict.conflicts.some(hasCurrentVersion);
-  // ✎ doc-flow-ui-polish AC-1: рядок без підпису (доданий користувачем) має ключ-GUID — людині «Row N» (за номером на екрані,
-  // якщо сітка його знає), а не 32 символи hex.
+  // ✎ doc-flow-ui-polish AC-1: a row without a label (added by the user) has a GUID key - to the person "Row N" (by the on-screen number,
+  // if the grid knows it), not 32 hex characters.
   const rowText = (rowKey: string): string => {
     const label = rowLabel(rowKey);
 
@@ -76,13 +76,13 @@ export function ConflictPanel({
               : t('grid.conflictItem', {
                   row: rowText(item.rowKey),
                   column: columnHeader(item.columnCode),
-                  // ⚠ `cellText`, не `String(...)`: обидва значення приходять
-                  // десятковим рядком сховища, і «12.4000000000» поруч із «12.4»
-                  // читалося б як ще одна розбіжність.
+                  // ⚠ `cellText`, not `String(...)`: both values arrive
+                  // as the storage's decimal string, and "12.4000000000" next to "12.4"
+                  // would read as yet another discrepancy.
                   yours: valueText(item.yourValue),
                   value: valueText(item.theirValue),
-                  // ⚠ `null` — «невідомо», і так і написано словом: порожнє
-                  // місце читалося б як «ніхто».
+                  // ⚠ `null` means "unknown", and it is written as a word: an empty
+                  // place would read as "nobody".
                   user: conflictAuthor(item),
                   time: conflictTimeLabel(item.theirChangedAt) ?? t('grid.conflictUnknownTime'),
                 })}
@@ -91,8 +91,8 @@ export function ConflictPanel({
       </List>
 
       {conflict.more > 0 && (
-        // ⛔ Решта не зникає мовчки: людина, яка бачить сто рядків із трьохсот,
-        // вважає, що бачить усі.
+        // ⛔ The rest does not disappear silently: a person who sees a hundred rows of three hundred
+        // thinks they see all of them.
         <Text size="sm">{t('grid.conflictMore', { count: conflict.more })}</Text>
       )}
 
@@ -109,11 +109,11 @@ export function ConflictPanel({
 }
 
 /**
- * Хто зробив чужу правку — словами для людини.
+ * Who made the other edit - in words for a person.
  *
- * ⚠ AN-115: правка в сітці та імпорт книги (`UserEdit`, `Import`, `ImportOverwrite`) — ім'я, яке
- * дав сервер; перерахунок, інтеграція, міграція — «Система» словом мови інтерфейсу, а не
- * технічне `system` із відповіді. `null` — «невідомо»: порожнє місце читалося б як «ніхто».
+ * ⚠ AN-115: a grid edit and a workbook import (`UserEdit`, `Import`, `ImportOverwrite`) - the name the
+ * server gave; recalculation, integration, migration - "System" as a word in the UI language, not the
+ * technical `system` from the response. `null` - "unknown": an empty place would read as "nobody".
  */
 export function conflictAuthor(conflict: CellConflictDto): string {
   const origin = conflict.theirOrigin;

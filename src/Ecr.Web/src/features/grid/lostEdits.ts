@@ -3,92 +3,92 @@ import { currentDocumentId, pendingCount, pendingSlices } from './pendingStore';
 import type { PendingEdit } from './useCellPatch';
 
 /**
- * Незбережені правки, які загинули разом із сесією, — і самі ПРАВКИ, а не
- * лише факт втрати (`ФВ-3.6` «відновлення після втрати з'єднання», `D14-12`).
+ * Unsaved edits that died along with the session - and the EDITS themselves, not
+ * only the fact of loss (`FR-3.6` "recovery after connection loss", `D14-12`).
  *
- * ⛔ Що ламалося. На `401` клієнт робить `window.location.assign('/login?…')`
- * (`api/client.ts`) — повне перезавантаження. Незбережені правки живуть лише в
- * пам'яті (`pendingStore.ts`), і зберегти їх на сервері вже нема чим: сесію
- * відхилено. Вони зникали МОВЧКИ — людина бачила форму входу й не знала, що
- * введене пропало.
+ * ⛔ What broke. On `401` the client does `window.location.assign('/login?…')`
+ * (`api/client.ts`) - a full reload. Unsaved edits live only in
+ * memory (`pendingStore.ts`), and there is nothing left to save them to the server with: the session
+ * was rejected. They vanished SILENTLY - the person saw the login form and did not know that
+ * what they had entered was gone.
  *
- * ✎ Перший крок клав сюди лише ФАКТ (документ, кількість, адреса повернення):
- * сторінка входу казала «N змін втрачено», і єдине, що лишалося людині, —
- * ввести їх заново. Тепер тут лежать самі значення разом із адресою зрізу
- * (`tableInstanceId`, `periodKey`) і `baseVersion` кожного рядка, тож
- * `RestoreEditsBanner` на документі може їх ПОВЕРНУТИ — а де версія рядка за
- * цей час змінилася, чесно показати конфлікт замість мовчазного перезапису.
+ * ✎ The first step stored only the FACT here (document, count, return address):
+ * the login page said "N changes lost", and all the person could do was
+ * enter them again. Now the values themselves are stored here, together with the slice address
+ * (`tableInstanceId`, `periodKey`) and the `baseVersion` of each row, so
+ * `RestoreEditsBanner` on the document can RESTORE them - and where the row version
+ * has changed in the meantime, honestly show a conflict instead of a silent overwrite.
  *
- * ⛔ `sessionStorage`, не `localStorage`: слід має зникнути разом із вкладкою,
- * а не чекати наступного, хто сяде за цей комп'ютер. Це не стиль: у сліді
- * тепер лежать ВВЕДЕНІ ЧИСЛА звітності, і переживати вкладку вони не мають
- * права.
+ * ⛔ `sessionStorage`, not `localStorage`: the trace must disappear with the tab,
+ * not wait for the next person to sit at this computer. This is not style: the trace
+ * now holds the reported NUMBERS THAT WERE ENTERED, and they have no
+ * right to outlive the tab.
  *
- * ⛔ Ключ містить `userId` власника правок. Сторінка входу читає слід лише
- * ПІСЛЯ входу і лише свого користувача — інший на спільному комп'ютері не
- * дізнається навіть, що в чужому документі щось втрачено, і тим паче не
- * застосує чужих значень до свого документа.
+ * ⛔ The key contains the `userId` of the edits' owner. The login page reads the trace only
+ * AFTER login and only for its own user - another user on a shared computer
+ * will not even learn that something was lost in someone else's document, let alone
+ * apply foreign values to their own document.
  *
- * ⚠ Версія ключа `v2`, бо форма запису змінилася несумісно. Стара (`v1`)
- * лишилася б у вкладці, у якій встиг попрацювати попередній бандл, і читалася
- * б як «правок нуль» — банер без жодної правки гірший за відсутній.
+ * ⚠ The key version is `v2` because the record shape changed incompatibly. The old (`v1`)
+ * would stay in a tab where the previous bundle managed to work, and would be read
+ * as "zero edits" - a banner without any edit is worse than none.
  */
 const LostEditsKeyPrefix = 'ecr.lostEdits.v2:';
 
-/** Ключ сховища для користувача. */
+/** Storage key for a user. */
 function lostEditsKey(userId: number): string {
   return `${LostEditsKeyPrefix}${String(userId)}`;
 }
 
 /**
- * Скільки правок щонайбільше лягає у слід.
+ * Maximum number of edits that fit into the trace.
  *
- * ⚠ Число назване, а не «скільки вийде», і ось із чого воно взялося. Одна
- * правка в JSON — це ~110 байт (`rowKey` — GUID у форматі `N`, `baseVersion` —
- * base64 восьми байтів), тобто 500 правок ≈ 55 КБ при типовій квоті
- * `sessionStorage` 5 МБ на походження. Запас двократний навіть якщо у вкладці
- * лежать сліди кількох користувачів і решта наших ключів.
+ * ⚠ The number is named, not "however many fit", and here is where it came from. One
+ * edit in JSON is ~110 bytes (`rowKey` - a GUID in `N` format, `baseVersion` -
+ * base64 of eight bytes), so 500 edits ≈ 55 KB with a typical
+ * `sessionStorage` quota of 5 MB per origin. The margin is twofold even if the tab
+ * holds traces of several users and the rest of our keys.
  *
- * ⛔ Межа саме на ПРАВКИ, а не на байти: `setItem` кидає `QuotaExceededError`
- * уже після того, як ми зібрали й серіалізували весь слід, і ловити квоту
- * означало б лишити людину без сліду взагалі (гілка `catch` нижче). Реальний
- * обсяг незбереженого за 500 мс тиші — одиниці комірок; сотні бувають лише
- * після вставки з Excel, і 500 покриває вставку 100×5.
+ * ⛔ The limit is on EDITS, not bytes: `setItem` throws `QuotaExceededError`
+ * only after we have collected and serialized the whole trace, and catching the quota
+ * would mean leaving the person without a trace at all (the `catch` branch below). The real
+ * volume of unsaved data within 500 ms of quiet is a few cells; hundreds occur only
+ * after pasting from Excel, and 500 covers a 100×5 paste.
  *
- * ⚠ Що при переповненні. Слід несе ПЕРШІ 500 правок (порядок сховища —
- * порядок уведення), а `count` лишається ПОВНИМ числом незбереженого, тож
- * банер каже «відновлено X із Y», а не вдає, що втрачено рівно стільки,
- * скільки вміщено. Мовчки зрізати різницю не можна: це та сама мовчазна
- * втрата, від якої весь цей модуль.
+ * ⚠ What happens on overflow. The trace carries the FIRST 500 edits (storage order is
+ * input order), while `count` stays the FULL number of unsaved edits, so the
+ * banner says "restored X of Y" and does not pretend that exactly as many were lost
+ * as fit. The difference must not be silently cut off: that is the same silent
+ * loss this whole module exists against.
  */
 const MaxRestoredEdits = 500;
 
-/** Правки одного зрізу — адреса плюс самі значення. */
+/** Edits of one slice - address plus the values themselves. */
 export interface RestoreSlice {
   readonly tableInstanceId: number;
   readonly periodKey: number;
   readonly edits: readonly PendingEdit[];
 }
 
-/** Підставляє в правки зрізу останні відомі версії рядків (див. `withKnownVersions`). */
+/** Substitutes the last known row versions into the slice's edits (see `withKnownVersions`). */
 export type RefreshVersions = (
   tableInstanceId: number,
   periodKey: number,
   edits: readonly PendingEdit[],
 ) => readonly PendingEdit[];
 
-/** Що втрачено. */
+/** What was lost. */
 export interface LostEdits {
   readonly documentId: number;
-  /** Скільки правок було незбережено НАСПРАВДІ (може бути більше за вміщені). */
+  /** How many edits were ACTUALLY unsaved (may be greater than those that fit). */
   readonly count: number;
-  /** Звідки перенаправили на вхід — щоб повернути людину до документа. */
+  /** Where the user was redirected to login from - to bring the person back to the document. */
   readonly from: string;
-  /** Правки, які вдалося зберегти, — не більше `MaxRestoredEdits`. */
+  /** Edits that could be saved - at most `MaxRestoredEdits`. */
   readonly slices: readonly RestoreSlice[];
 }
 
-/** Скільки правок справді можна відновити (вміщені у слід). */
+/** How many edits can actually be restored (those that fit into the trace). */
 export function restorableCount(lost: LostEdits): number {
   let total = 0;
   for (const slice of lost.slices) total += slice.edits.length;
@@ -100,17 +100,17 @@ function storage(): Storage | null {
   try {
     return typeof window === 'undefined' ? null : window.sessionStorage;
   } catch {
-    // Приватний режим / заблоковані дані сайту: сліду не буде, але й падіння.
+    // Private mode / blocked site data: there will be no trace, but no crash either.
     return null;
   }
 }
 
 /**
- * Обрізає правки документа до `MaxRestoredEdits`, не ламаючи зрізів.
+ * Trims the document's edits to `MaxRestoredEdits` without breaking slices.
  *
- * ⚠ Зріз, який не вмістився ЦІЛКОМ, обрізається по комірках, а не
- * відкидається: половина таблиці краще за жодної, а що саме не вмістилося,
- * видно з різниці `count` і `restorableCount`.
+ * ⚠ A slice that did not fit WHOLE is trimmed by cells rather than
+ * discarded: half a table is better than none, and what exactly did not fit
+ * is visible from the difference between `count` and `restorableCount`.
  */
 function capSlices(slices: readonly RestoreSlice[]): RestoreSlice[] {
   const capped: RestoreSlice[] = [];
@@ -133,11 +133,11 @@ function capSlices(slices: readonly RestoreSlice[]): RestoreSlice[] {
 }
 
 /**
- * Записує слід, якщо є що втрачати. Кличеться перед перенаправленням на вхід.
+ * Writes the trace if there is something to lose. Called before redirecting to login.
  *
- * ⚠ Власник невідомий (профіль ще не завантажився) — НЕ пишемо нічого: слід
- * без власника показався б будь-кому, а тепер ще й дав би застосувати чужі
- * числа.
+ * ⚠ Owner unknown (profile not loaded yet) - we write NOTHING: a trace
+ * without an owner would be shown to anyone, and would now also let foreign
+ * numbers be applied.
  */
 export function recordLostEdits(
   ownerUserId: number | undefined,
@@ -148,13 +148,13 @@ export function recordLostEdits(
   const count = pendingCount();
   if (ownerUserId === undefined || documentId === null || count === 0) return;
 
-  // ⛔ G1-08: `baseVersion` у сховищі — версія на мить ВВЕДЕННЯ (`captureEdit`); її
-  // підтягує до останньої відомої лише надсилання (`withKnownVersions`), а на `401`
-  // надсилання вже нема. Без цього правка, що стояла поверх ВЛАСНОГО успішного
-  // збереження того ж рядка (кеш уже піднявся до `v2`, правка досі `v1`), після входу
-  // виглядала б «чужою зміною рядка» — `planRestore` відкидав би власні правки
-  // людини як конфлікт. Тому у слід кладемо версії, з якими їх надіслав би
-  // автозбереження в цю саму мить.
+  // ⛔ G1-08: `baseVersion` in storage is the version at the moment of INPUT (`captureEdit`); only sending
+  // pulls it up to the last known (`withKnownVersions`), and on `401`
+  // there is no sending. Without this, an edit made on top of the person's OWN successful
+  // save of the same row (the cache already at `v2`, the edit still `v1`), after login
+  // would look like "someone else's change to the row" - `planRestore` would reject the person's own edits
+  // as a conflict. So we store the versions with which autosave would have sent them
+  // at this very moment.
   const slices =
     refreshVersions === undefined
       ? pendingSlices()
@@ -167,11 +167,11 @@ export function recordLostEdits(
   try {
     storage()?.setItem(lostEditsKey(ownerUserId), JSON.stringify(value));
   } catch {
-    // Переповнене сховище — не привід зірвати перенаправлення.
+    // An overflowing storage is no reason to break the redirect.
   }
 }
 
-/** Чи лежить у вкладці бодай один слід (без читання чужого вмісту). */
+/** Whether the tab holds at least one trace (without reading others' content). */
 export function anyLostEdits(): boolean {
   const store = storage();
   if (store === null) return false;
@@ -184,14 +184,14 @@ export function anyLostEdits(): boolean {
 }
 
 /**
- * Читає слід користувача, НЕ стираючи його.
+ * Reads the user's trace WITHOUT erasing it.
  *
- * ⛔ Саме читання без стирання, і це не дрібниця. Поки слід ніс лише факт,
- * показати його один раз було достатньо — ніщо інше з ним не робили. Тепер
- * слід — це самі дані, і між сторінкою входу й документом він мусить
- * ДОЖИТИ: стирання на вході знищило б правки рівно тоді, коли людина
- * погодилася їх повернути. Стирає його той, хто розпорядився правками, —
- * `clearLostEdits` (застосували, відхилили).
+ * ⛔ Reading without erasing, and this is not minor. While the trace carried only a fact,
+ * showing it once was enough - nothing else was done with it. Now
+ * the trace is the data itself, and between the login page and the document it must
+ * SURVIVE: erasing at login would destroy the edits exactly when the person
+ * agreed to restore them. It is erased by whoever disposed of the edits -
+ * `clearLostEdits` (applied, rejected).
  */
 export function peekLostEdits(userId: number): LostEdits | null {
   const store = storage();
@@ -207,9 +207,9 @@ export function peekLostEdits(userId: number): LostEdits | null {
     return {
       documentId: value.documentId,
       count: value.count,
-      // ⛔ Одна перевірка адреси повернення на весь застосунок — та сама, що
-      // й для `?from=` на сторінці входу: власна копія тут пропускала `/\evil`
-      // і керівні символи, які `safeReturnPath` відсікає.
+      // ⛔ One check of the return address for the whole app - the same one as
+      // for `?from=` on the login page: a private copy here let `/\evil` through
+      // and control characters that `safeReturnPath` cuts off.
       from: safeReturnPath(typeof value.from === 'string' ? value.from : null),
       slices: parseSlices(value.slices),
     };
@@ -218,19 +218,19 @@ export function peekLostEdits(userId: number): LostEdits | null {
   }
 }
 
-/** Стирає слід користувача: правки застосовано або свідомо відхилено. */
+/** Erases the user's trace: edits applied or deliberately rejected. */
 export function clearLostEdits(userId: number): void {
   storage()?.removeItem(lostEditsKey(userId));
 }
 
 /**
- * Розбір збережених правок.
+ * Parsing of stored edits.
  *
- * ⛔ Перевіряється КОЖНЕ поле, а не сама лише наявність масиву. Вміст
- * `sessionStorage` — це рядок, який пережив перезавантаження сторінки й міг
- * бути записаний іншим бандлом або відредагований руками; правка з `rowKey`
- * типу `object` доїхала б звідси аж до тіла `PATCH`, і сервер відмовив би
- * чимось неочікуваним замість того, щоб ми просто її не взяли.
+ * ⛔ EVERY field is checked, not just the presence of an array. The content of
+ * `sessionStorage` is a string that survived a page reload and could
+ * have been written by another bundle or edited by hand; an edit with a `rowKey`
+ * of type `object` would travel from here all the way to the `PATCH` body, and the server would refuse
+ * with something unexpected instead of us simply not taking it.
  */
 function parseSlices(raw: unknown): RestoreSlice[] {
   if (!Array.isArray(raw)) return [];
@@ -264,9 +264,9 @@ function isEdit(value: unknown): value is PendingEdit {
     typeof edit.columnCode === 'string' &&
     typeof edit.isEmpty === 'boolean' &&
     (edit.baseVersion === null || typeof edit.baseVersion === 'string') &&
-    // ⚠ Саме наявність КЛЮЧА, а не істинність значення: `null` — це «стерти
-    // комірку» (`R-B4`), законний намір, а відсутнє поле поїхало б у `PATCH`
-    // як «комірку не чіпати» всередині переліку змін.
+    // ⚠ Exactly the presence of the KEY, not the truthiness of the value: `null` means "clear
+    // the cell" (`R-B4`), a legitimate intent, while a missing field would go into the `PATCH`
+    // as "leave the cell alone" inside the change list.
     'value' in edit
   );
 }

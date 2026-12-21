@@ -5,7 +5,7 @@ import { showDone } from '@/shared/ui/notify';
 import type { NeedsInputCell } from './needsInput';
 import { stepNeedsInput, useNeedsInputSummary } from './needsInputStore';
 
-// ⛔ Бюджет чанка сітки (`check-bundle-budget.mjs`): перелік спливаючого вікна — ЛІНИВИЙ модуль (малюється лише відкритим).
+// ⛔ Grid chunk budget (`check-bundle-budget.mjs`): the popup list is a LAZY module (drawn only when open).
 const NeedsInputList = lazy(() => import('./NeedsInputList'));
 
 interface NeedsInputCounterProps {
@@ -13,19 +13,19 @@ interface NeedsInputCounterProps {
   readonly tableDefId: number | undefined;
   readonly tableInstanceId: number;
   readonly periodKey: number;
-  /** Назва колонки за кодом (заголовок зрізу мовою інтерфейсу). */
+  /** Column name by code (slice header in the interface language). */
   readonly columnHeader: (code: string) => string;
-  /** Підпис рядка (назва рядка шаблону або його номер). */
+  /** Row label (the template row name or its number). */
   readonly rowLabel: (rowKey: string) => string;
 }
 
 /**
- * ✎ DOCUX L2 (§4.4 плану): тулбар таблиці — «N required cells empty ‹ ›». Лічить КОМІРКИ (не колонки, як колишня кнопка
- * «N required column(s) not filled yet»); червона, коли хоч одна блокує подання, інакше жовта; ‹ › і F8 / Shift+F8 —
- * до попередньої / наступної по всьому аркушу; перелік у спливаючому вікні — посилання, що ведуть до комірки.
+ * ✎ DOCUX L2 (§4.4 of the plan): table toolbar: "N required cells empty < >". Counts CELLS (not columns, like the former button
+ * "N required column(s) not filled yet"); red when at least one blocks submission, otherwise yellow; < > and F8 / Shift+F8 move
+ * to the previous / next across the whole sheet; the list in the popup holds links leading to the cell.
  *
- * ⚠ Колір — разом зі словом і кількістю (ніколи сам): тон Mantine `statusError`/`statusWarning` пройшов перевірку
- * контрасту теми (`theme.ts`).
+ * ⚠ Color goes together with the word and the count (never alone): the Mantine tone `statusError`/`statusWarning` passed the theme
+ * contrast check (`theme.ts`).
  */
 export function NeedsInputCounter({
   cells,
@@ -52,8 +52,8 @@ export function NeedsInputCounter({
             variant="light"
             color={blocking ? 'statusError' : 'statusWarning'}
             data-needs-input-count={cells.length}
-            // ✎ AC-A12b: Mantine закриває Popover по Escape лише коли фокус усередині вікна, а після кліку фокус на кнопці —
-            // Escape нічого не робив. Закриваємо тією ж кнопкою (toggle).
+            // ✎ AC-A12b: Mantine closes the Popover on Escape only when focus is inside the window, and after a click focus is on the button:
+            // Escape did nothing. We close with the same button (toggle).
             onKeyDown={(event) => {
               if (event.key === 'Escape' && event.currentTarget.getAttribute('aria-expanded') === 'true') event.currentTarget.click();
             }}

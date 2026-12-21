@@ -41,9 +41,9 @@ import { liveCells, type MapChange } from '@/features/reportDatasets/matrixSelec
 import { useMatrixSpec } from '@/features/reportDatasets/useMatrixSpec';
 import { useDatasetEditor } from '@/features/reportDatasets/useDatasetEditor';
 
-// ⚠ Бюджет маршруту (D-132, 250 КБ gzip): усе, що не потрібне для першого екрана редактора — картки під матрицею й
-// діалоги, — окремими чанками. Статичний імпорт цих пʼяти давав 260,7 КБ.
-// Редактор клітинки зʼявляється лише після кліку по клітинці — теж окремим чанком.
+// ⚠ Route budget (D-132, 250 KB gzip): everything not needed for the editor's first screen - the cards under the matrix and
+// dialogs - as separate chunks. A static import of these five gave 260.7 KB.
+// The cell editor appears only after clicking a cell - also as a separate chunk.
 const MappingCellEditor = lazy(async () => ({
   default: (await import('@/features/reportDatasets/MappingCellEditor')).MappingCellEditor,
 }));
@@ -59,9 +59,9 @@ const PublishDatasetDialog = lazy(async () => ({
   default: (await import('@/features/reportDatasets/PublishDatasetDialog')).PublishDatasetDialog,
 }));
 const RevisionsCard = lazy(async () => ({ default: (await import('@/features/reportDatasets/RevisionsCard')).RevisionsCard }));
-// Панель джерел (таймлайн, діалоги з'єднань) — окремим чанком: бюджет маршруту D-132.
+// The sources panel (timeline, connection dialogs) - as a separate chunk: route budget D-132.
 const SourcesPanel = lazy(async () => ({ default: (await import('@/features/reportDatasets/SourcesPanel')).SourcesPanel }));
-// PI-FLOW-B (D-600): «Показати ланцюг» — діалог за кліком, окремим чанком.
+// PI-FLOW-B (D-600): "Show chain" - a dialog on click, as a separate chunk.
 const ColumnChainModal = lazy(async () => ({
   default: (await import('@/features/reportDatasets/ColumnChainModal')).ColumnChainModal,
 }));
@@ -70,7 +70,7 @@ function EditorBody({ initial, onReload }: { readonly initial: ReportDatasetEdit
   const session = useSession();
   const mayEdit = can(session.data, 'ReportDataset.Edit') && session.data?.isSimulation !== true;
   const mayPublish = can(session.data, 'ReportDataset.Publish') && session.data?.isSimulation !== true;
-  // ⛔ Окреме право: перегляд читає рядки повз права на документи. Без нього картки перегляду на сторінці немає взагалі.
+  // ⛔ A separate permission: preview reads rows bypassing document permissions. Without it the preview card is absent from the page entirely.
   const mayPreview = can(session.data, 'ReportDataset.PreviewData') && session.data?.isSimulation !== true;
   const readOnly = !mayEdit;
   const editor = useDatasetEditor(initial);
@@ -82,7 +82,7 @@ function EditorBody({ initial, onReload }: { readonly initial: ReportDatasetEdit
   const publishedRevision = initial.publishedRevision ?? null;
   const { spec, change } = editor;
   const [selected, setSelected] = useState<CellRef | null>(null);
-  // Усі виділені клітинки матриці разом з головною (`selected`): редактор клітинки пише в кожну з них.
+  // All selected matrix cells together with the main one (`selected`): the cell editor writes to each of them.
   const [selection, setSelection] = useState<readonly CellRef[]>([]);
   const [pickedSource, setPickedSource] = useState<number | null>(null);
   const select = (cell: CellRef | null): void => {
@@ -90,13 +90,13 @@ function EditorBody({ initial, onReload }: { readonly initial: ReportDatasetEdit
     setSelection(cell === null ? [] : [cell]);
   };
 
-  // ⚠ Швидкість вводу. Матриця — найважча частина сторінки (рядок на колонку набору, у Land їх близько двохсот), а опис
-  // змінюється на кожне натискання клавіші в будь-якому полі. Тому матриця малюється з відкладеного опису (поле
-  // оновлюється одразу, матриця — слідом і поступається наступному натисканню), а її дії незмінні між малюваннями —
-  // інакше `memo` матриці нічого б не дав.
-  // ⚠ Але разова дія (Delete, вставка, зняття приєднання, колонка) не набір тексту: її результат матриця показує одразу, з
-  // поточного опису (urgent), а не через ~0,5 с відкладеного малювання. Щойно відкладене значення наздогнало опис —
-  // прапорець знімається, і набір тексту знову не гальмує матрицю.
+  // ⚠ Input speed. The matrix is the heaviest part of the page (a row per dataset column, in Land about two hundred), and the description
+  // changes on every keystroke in any field. So the matrix is drawn from a deferred description (the field
+  // updates immediately, the matrix follows and yields to the next keystroke), and its actions are unchanged between renders -
+  // otherwise the matrix's `memo` would achieve nothing.
+  // ⚠ But a one-off action (Delete, paste, detaching a join, a column) is not typing: the matrix shows its result immediately, from
+  // the current description (urgent), not after ~0.5 s of deferred rendering. As soon as the deferred value catches up with the description -
+  // the flag is cleared, and typing again does not slow the matrix.
   const { matrixSpec, markUrgent } = useMatrixSpec(spec);
   const changeNow = useCallback(
     (update: (current: DatasetSpec) => DatasetSpec) => {
@@ -114,15 +114,15 @@ function EditorBody({ initial, onReload }: { readonly initial: ReportDatasetEdit
     (code: string, patch: Partial<DatasetColumnSpec>) => changeNow((current) => updateColumn(current, code, patch)),
     [changeNow],
   );
-  // Редактор клітинки пише в усі виділені клітинки; дія незмінна, доки не змінилося виділення.
-  // Виділення читається за посиланням: дія не змінюється разом із виділенням, і редактор клітинки не малюється через неї.
+  // The cell editor writes to all selected cells; the action is unchanged until the selection changes.
+  // The selection is read by reference: the action does not change along with the selection, and the cell editor is not re-rendered because of it.
   const picked = useRef({ selected, selection });
   useLayoutEffect(() => {
     picked.current = { selected, selection };
   });
 
-  // Видалення колонок (одної чи вибраних прапорцями) — одна зміна чернетки без запитів до сервера; збереження — кнопкою
-  // «Зберегти», одним запитом. Попередній опис лишається для «Скасувати», доки чернетку не змінили чимось іншим.
+  // Deleting columns (one or those chosen by checkboxes) - one draft change without server requests; saving - by the
+  // "Save" button, in one request. The previous description is kept for "Cancel" until the draft is changed by something else.
   const specNow = useRef(spec);
   useLayoutEffect(() => {
     specNow.current = spec;
@@ -174,7 +174,7 @@ function EditorBody({ initial, onReload }: { readonly initial: ReportDatasetEdit
       }),
     [change],
   );
-  // Редактор клітинки йде слідом за виділенням: підсвічування в матриці (стрілки, клік) не чекає на список колонок джерела.
+  // The cell editor follows the selection: highlighting in the matrix (arrows, click) does not wait for the source column list.
   const editorCell = useDeferredValue(selected);
   const moveMatrixColumn = useCallback((code: string, toIndex: number) => changeNow((current) => moveColumn(current, code, toIndex)), [changeNow]);
 
@@ -183,9 +183,9 @@ function EditorBody({ initial, onReload }: { readonly initial: ReportDatasetEdit
   });
 
   const selectedColumn = editorCell === null ? undefined : spec.columns.find((column) => column.code === editorCell.column);
-  // Джерело редактор бере з відкладеного опису: з нього йому потрібні лише приєднання й шаблон, а набір тексту в
-  // приєднаннях чи підписі джерела не має малювати список колонок на кожне натискання. Сама відповідність клітинки
-  // (`map` нижче) — зі свіжого опису: поле редактора показує набране одразу.
+  // The editor takes the source from the deferred description: it needs only joins and the template from it, and typing in
+  // joins or the source label must not redraw the column list on every keystroke. The cell mapping itself
+  // (`map` below) is from the fresh description: the editor field shows what was typed immediately.
   const selectedSource = editorCell === null ? undefined : matrixSpec.sources[editorCell.source - 1];
   const selectedSchema = editorCell === null ? undefined : schemas[editorCell.source - 1]?.data;
   const unmapped = unmappedCells(spec).length;
@@ -263,7 +263,7 @@ function EditorBody({ initial, onReload }: { readonly initial: ReportDatasetEdit
         }
       />
 
-      {/* Результат перевірки — одразу під кнопкою «Перевірити», а не внизу сторінки: його не треба шукати прокруткою. */}
+      {/* The check result - right under the "Check" button, not at the bottom of the page: no need to hunt for it by scrolling. */}
       {editor.checked !== null && (
         <Suspense fallback={null}>
           <CheckResult checked={editor.checked} onGoTo={select} />
@@ -326,7 +326,7 @@ function EditorBody({ initial, onReload }: { readonly initial: ReportDatasetEdit
             pickedSource={pickedSource}
             onPickSource={(ordinal) => setPickedSource((current) => (current === ordinal ? null : ordinal))}
             onChange={(next) => {
-              // Номери джерел могли зсунутись — виділення клітинки більше не про те саме джерело.
+              // Source numbers may have shifted - the cell selection is no longer about the same source.
               if (next.sources.length !== spec.sources.length) {
                 select(null);
                 setPickedSource(null);
@@ -339,7 +339,7 @@ function EditorBody({ initial, onReload }: { readonly initial: ReportDatasetEdit
         </Stack>
       </Card>
 
-      {/* `overflow: visible`: типове `hidden` картки вимикало б «липкість» редактора клітинки. */}
+      {/* `overflow: visible`: the card's default `hidden` would disable the "stickiness" of the cell editor. */}
       <Card withBorder style={{ overflow: 'visible' }}>
         <Stack gap="sm">
           <Group gap="xs">
@@ -352,7 +352,7 @@ function EditorBody({ initial, onReload }: { readonly initial: ReportDatasetEdit
               </Badge>
             )}
           </Group>
-          {/* Матриця й редактор клітинки поруч на широкому екрані, один під одним на вузькому. Не `Grid`: його стилі відсічені (mantineCssPrune). */}
+          {/* The matrix and cell editor side by side on a wide screen, one under the other on a narrow one. Not `Grid`: its styles are pruned (mantineCssPrune). */}
           <Group align="flex-start" gap="md" wrap="wrap">
             <Box miw={0} style={{ flex: '1 1 520px' }}>
               <MappingMatrix
@@ -373,7 +373,7 @@ function EditorBody({ initial, onReload }: { readonly initial: ReportDatasetEdit
                 removedNotice={removedNotice}
               />
             </Box>
-            {/* Редактор клітинки не росте (матриці потрібна ширина) і тримається у вікні: матриця буває на сотні рядків. */}
+            {/* The cell editor does not grow (the matrix needs width) and stays in the viewport: the matrix can be hundreds of rows. */}
             <Box miw={0} pos="sticky" top={72} style={{ flex: '0 1 340px' }}>
               <Card withBorder data-dataset-cell="">
                 {editorCell !== null && selectedColumn !== undefined && selectedSource !== undefined ? (
@@ -481,7 +481,7 @@ function EditorBody({ initial, onReload }: { readonly initial: ReportDatasetEdit
 
 function EditorById({ datasetId }: { readonly datasetId: number }): JSX.Element {
   const query = useReportDatasetEditor(datasetId);
-  // Перечитування після конфлікту: новий ключ скидає локальний стан редактора на щойно прочитаний опис.
+  // Refetch after a conflict: a new key resets the editor's local state to the just-read description.
   const [generation, setGeneration] = useState(0);
 
   return (
@@ -498,18 +498,18 @@ function EditorById({ datasetId }: { readonly datasetId: number }): JSX.Element 
 }
 
 /**
- * Редактор звітного набору (`/admin/report-datasets/:id`, RDS, PLAN.md 7.3): властивості, джерела з межами, матриця
- * відповідностей «колонка набору × джерело» з бічною панеллю клітинки, збереження чернетки, перевірка правилами
- * публікації, файл опису. Без `ReportDataset.Edit` — лише перегляд.
+ * Report dataset editor (`/admin/report-datasets/:id`, RDS, PLAN.md 7.3): properties, sources with boundaries, a matrix of
+ * correspondences "dataset column × source" with a cell side panel, draft saving, checking by publication
+ * rules, description file. Without `ReportDataset.Edit` - view only.
  *
- * Публікація збереженої чернетки — діалогом із різницею контракту й причиною (`ReportDataset.Publish`); унизу — історія
- * редакцій.
+ * Publishing a saved draft - via a dialog with the contract difference and a reason (`ReportDataset.Publish`); at the bottom - the history
+ * of revisions.
  *
- * Перегляд даних — лише з правом `ReportDataset.PreviewData`; покриття діючої редакції — для опублікованого набору.
+ * Data preview - only with the `ReportDataset.PreviewData` permission; coverage of the current revision - for a published dataset.
  *
- * Приєднання джерела (дозвіл, таблиця дозволу, реєстр) — діалогом із панелі джерел.
+ * Attaching a source (permit, permit table, registry) - via a dialog from the sources panel.
  *
- * ⚠ Редагування відбору рядків і версій шаблону джерела тут ще немає — наступними зрізами.
+ * ⚠ Editing row selection and source template versions is not here yet - in the next slices.
  */
 export function ReportDatasetEditorPage(): JSX.Element {
   const { id } = useParams();

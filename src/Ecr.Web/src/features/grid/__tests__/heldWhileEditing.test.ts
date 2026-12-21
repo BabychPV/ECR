@@ -3,9 +3,9 @@ import { act, renderHook } from '@testing-library/react';
 import { EditorCloseCheckMs, useHeldWhileEditing } from '../heldWhileEditing';
 
 /**
- * ⛔ integ-fx-grid-freshness AC-3 (тестер A-03): «100», введене по 60 мс/символ, збережено як «10». Фонове перечитування зрізу
- * посеред вводу давало RevoGrid нове `source` — редактор перемальовувався з моделі, і набране губилось. Модель вводу тут —
- * поле редактора, яке перемальовування скидає до першого символу (так поводиться `revogr-edit` з новим `editCell`).
+ * ⛔ integ-fx-grid-freshness AC-3 (tester A-03): "100", typed at 60 ms/char, was saved as "10". A background slice re-read
+ * in the middle of typing gave RevoGrid a new `source` - the editor was redrawn from the model, and what was typed got lost. The input model here is
+ * the editor field, which a redraw resets to the first character (this is how `revogr-edit` behaves with a new `editCell`).
  */
 afterEach(() => {
   vi.useRealTimers();
@@ -30,7 +30,7 @@ describe('useHeldWhileEditing', () => {
     const { container, input, close } = gridWithEditor();
     const first = [{ QTY: '' }];
     const { result, rerender } = renderHook(({ rows }) => useHeldWhileEditing(rows, () => container), { initialProps: { rows: first } });
-    // Модель RevoGrid: нове `source` перемальовує редактор із першим символом.
+    // RevoGrid model: a new `source` redraws the editor with the first character.
     let shown = result.current;
     const typeChar = (char: string): void => {
       if (result.current !== shown) {
@@ -42,7 +42,7 @@ describe('useHeldWhileEditing', () => {
 
     typeChar('1');
     act(() => vi.advanceTimersByTime(60));
-    // Фонове перечитування зрізу (кінець перерахунку) — між першим і другим символом.
+    // Background slice re-read (end of recalculation) - between the first and second character.
     const refetched = [{ QTY: '' }];
     rerender({ rows: refetched });
     typeChar('0');
@@ -52,7 +52,7 @@ describe('useHeldWhileEditing', () => {
     expect(input.value).toBe('100');
     expect(result.current).toBe(first);
 
-    // Редактор закрито (Enter) — нові рядки доходять до сітки.
+    // The editor is closed (Enter) - new rows reach the grid.
     close();
     act(() => vi.advanceTimersByTime(EditorCloseCheckMs * 2));
     expect(result.current).toBe(refetched);
@@ -62,7 +62,7 @@ describe('useHeldWhileEditing', () => {
     const { container, close } = gridWithEditor();
     const first = [{ QTY: '10' }];
     const { result, rerender } = renderHook(({ rows }) => useHeldWhileEditing(rows, () => container), { initialProps: { rows: first } });
-    // Коміт «100»: у сховищі правка — рядки нові, але редактор ще в DOM.
+    // Commit "100": the edit is in the store - rows are new, but the editor is still in the DOM.
     const committed = [{ QTY: '100' }];
     rerender({ rows: committed });
     expect(result.current).toBe(first);

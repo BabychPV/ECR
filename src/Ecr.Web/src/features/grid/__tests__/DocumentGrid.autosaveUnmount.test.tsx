@@ -9,44 +9,44 @@ import { pendingCount, resetPending } from '../pendingStore';
 import { DocumentGrid } from '../DocumentGrid';
 
 /**
- * Правка не гине разом із сіткою (`D14-12`, `W-02`).
+ * An edit does not die with the grid (`D14-12`, `W-02`).
  *
- * ⛔ ЦЕЙ ФАЙЛ СТВЕРДЖУВАВ ПРОТИЛЕЖНЕ, і підміну треба назвати вголос. Доти
- * перший тут тест звався «правка перед розмонтуванням НЕ йде на сервер
- * запитом від мертвого компонента» і вимагав `expect(patched).toHaveLength(0)`.
- * Він захищав справжню властивість: `PATCH`, надісланий таймером уже
- * розмонтованої сітки, нікому показати — ні конфлікт `409`, ні відмову
- * валідації, ні банер «не збережено»; весь цей стан належав зниклому дереву.
+ * ⛔ THIS FILE ASSERTED THE OPPOSITE, and the substitution must be called out loud. Until then
+ * the first test here was named "an edit before unmount does NOT go to the server
+ * as a request from a dead component" and required `expect(patched).toHaveLength(0)`.
+ * It protected a real property: a `PATCH` sent by the timer of an already
+ * unmounted grid has nowhere to show anything — neither a `409` conflict, nor a validation
+ * rejection, nor a "not saved" banner; all that state belonged to the vanished tree.
  *
- * ⛔ Але ціна тієї властивості була не названа в самому тесті: щоб її
- * витримати, `DocumentGrid` у cleanup робив `autosaveDebouncer.current.cancel()`
- * — і правка молодша за 500 мс зникала МОВЧКИ при перемиканні аркуша. Тобто
- * зелений тест охороняв ПІВПРАВДИ: «не слати від мертвого» він доводив, а
- * «нічого не втратити» — ні, і саме цей бік коштував даних оператора (`W-02`,
- * серйозність Б).
+ * ⛔ But the price of that property was not named in the test itself: to
+ * uphold it, `DocumentGrid` did `autosaveDebouncer.current.cancel()` in cleanup
+ * — and an edit younger than 500 ms vanished SILENTLY on sheet switch. So the
+ * green test guarded HALF the truth: it proved "do not send from a dead one", but
+ * not "lose nothing", and it was this side that cost operator data (`W-02`,
+ * severity B).
  *
- * ⚠ Після `D14-12` обидва твердження стали сумісні, тому підміна — не
- * послаблення:
- *   — ЩО ЗАЛИШИЛОСЯ: розмонтована сітка й далі нічого не надсилає сама. Вона
- *     лише знімає себе з реєстру зберігачів (`registerSliceSaver`);
- *   — ЩО З'ЯВИЛОСЯ: правка лежить у сховищі ДОКУМЕНТА (`pendingStore.ts`), і
- *     запит по ній робить рівень документа (`useDocumentPending`), який живий
- *     і має куди показати відмову.
- * Старе очікування `toHaveLength(0)` після цього стало б доказом дефекту, а не
- * поведінки, — тому воно замінене, а не пом'якшене.
+ * ⚠ After `D14-12` both statements became compatible, so the substitution is not
+ * a weakening:
+ *   — WHAT REMAINS: an unmounted grid still sends nothing on its own. It
+ *     only removes itself from the saver registry (`registerSliceSaver`);
+ *   — WHAT APPEARED: the edit sits in the DOCUMENT store (`pendingStore.ts`), and
+ *     the request for it is made by the document level (`useDocumentPending`), which is alive
+ *     and has somewhere to show a rejection.
+ * The old `toHaveLength(0)` expectation would now have become proof of a defect, not of
+ * behaviour — so it is replaced, not softened.
  *
- * ⛔ Директива відхиляє обидва «дешеві» способи отримати той самий зелений
- * результат, і жодного з них тут немає: `flush()` у cleanup сітки (повертає
- * рівно той дефект — результат нікому показати) і заборона перемикати аркуш
- * при `pending > 0` (карає користувача за швидкість).
+ * ⛔ The directive rejects both "cheap" ways to get the same green
+ * result, and neither is here: `flush()` in the grid cleanup (brings back
+ * exactly the defect — no one to show the result to) and forbidding sheet switching
+ * when `pending > 0` (punishes the user for speed).
  *
- * ⚠ Очікування справжнє (не фальшиві таймери) і навмисно ДОВШЕ за 500 мс.
- * Помилитися воно може лише в один бік: під навантаженням реального часу мине
- * ще більше — тобто «зелено через те, що не встигло» тут неможливе.
+ * ⚠ The wait is real (not fake timers) and deliberately LONGER than 500 ms.
+ * It can err in only one direction: under load even more real time will pass
+ * — so "green because it did not make it" is impossible here.
  *
- * ✎ B145: це правда для очікувань «довше за дебаунс» (другий і третій тести), але НЕ для кроку
- * «за 100 мс перемкнути аркуш» у першому: він мусить скінчитися РАНІШЕ за дебаунс, і під
- * навантаженням помилявся в інший бік. Тому перший тест веде час сам (`passLogical`).
+ * ✎ B145: this holds for waits "longer than the debounce" (second and third tests), but NOT for the step
+ * "switch the sheet after 100 ms" in the first: it must finish EARLIER than the debounce, and under
+ * load it erred in the other direction. So the first test drives time itself (`passLogical`).
  */
 
 vi.mock('@revolist/react-datagrid', () => ({
@@ -69,7 +69,7 @@ vi.mock('@revolist/react-datagrid', () => ({
 const DocumentId = 1;
 const Period = 202609;
 
-/** Аркуш 1 і аркуш 2: у документі це РІЗНІ екземпляри таблиць. */
+/** Sheet 1 and sheet 2: in the document these are DIFFERENT table instances. */
 const FirstSheetTable = 1;
 const SecondSheetTable = 2;
 
@@ -110,7 +110,7 @@ function sliceFixture(): TableSliceDto {
   };
 }
 
-/** Усі `PATCH`, що дійшли до мережі, у порядку надходження. */
+/** All `PATCH`es that reached the network, in order of arrival. */
 const patched: { url: string; body: string }[] = [];
 
 function mockServer(): void {
@@ -137,15 +137,15 @@ function mockServer(): void {
 }
 
 /**
- * Документ із одним аркушем на екрані — рівно та композиція, що в застосунку.
+ * A document with one sheet on screen — exactly the composition used in the app.
  *
- * ⛔ Сітки аркуша рендеряться з `key={tableInstanceId}` (`SheetTables.tsx`),
- * тож перемикання аркуша РОЗМОНТОВУЄ попередні. Кнопка нижче робить саме це,
- * а не «змінює проп»: інакше сценарій `W-02` не відтворюється взагалі.
+ * ⛔ Sheet grids are rendered with `key={tableInstanceId}` (`SheetTables.tsx`),
+ * so switching sheets UNMOUNTS the previous ones. The button below does exactly that,
+ * not "changes a prop": otherwise the `W-02` scenario is not reproduced at all.
  *
- * ⚠ `useDocumentPending` — той самий хук, яким користується `DocumentPage`, не
- * тестова заглушка. Без нього документа немає, і безхазяйний зріз нікому
- * зберігати — саме цю межу тест і перевіряє.
+ * ⚠ `useDocumentPending` is the same hook `DocumentPage` uses, not a
+ * test stub. Without it there is no document, and an ownerless slice has nobody to
+ * save it — exactly this boundary is what the test checks.
  */
 function DocumentHost(): JSX.Element {
   useDocumentPending(DocumentId);
@@ -183,21 +183,21 @@ function show(): { unmount: () => void } {
   );
 }
 
-/** Чекає `ms` справжнього часу, даючи React домалювати наслідки. */
+/** Waits `ms` of real time, letting React paint the consequences. */
 async function wait(ms: number): Promise<void> {
   await act(async () => {
     await new Promise((resolve) => setTimeout(resolve, ms));
   });
 }
 
-/** Прокручує `ms` ЛОГІЧНОГО часу (під `vi.useFakeTimers`), даючи React домалювати наслідки. */
+/** Advances `ms` of LOGICAL time (under `vi.useFakeTimers`), letting React paint the consequences. */
 async function passLogical(ms: number): Promise<void> {
   await act(async () => {
     await vi.advanceTimersByTimeAsync(ms);
   });
 }
 
-/** Пропускає повний інтервал дебаунсу (500 мс) із запасом. */
+/** Skips the full debounce interval (500 ms) with margin. */
 function passDebounceWindow(): Promise<void> {
   return wait(900);
 }
@@ -216,52 +216,52 @@ describe('D14-12: перемикання аркуша не губить прав
 
     await screen.findByTestId('revogrid-stub');
     /*
-     * ✎ B145: ці 100 мс — ЛОГІЧНИЙ час (`setTimeout` підмінено), а не справжній. Справжні 100 мс мусили
-     * скінчитись раніше за справжні 500 мс дебаунсу, заведеного рядком вище за них; коли цикл подій під
-     * навантаженням зупинявся на ≥ 400 мс, обидва таймери ставали простроченими разом, дебаунс
-     * спрацьовував ще до «switch-sheet», правку зберігала сама (ще змонтована) сітка — і тест падав на
-     * `expected +0 to be 1`, хоча продукт поводився правильно. Тепер дебаунс не може спрацювати, доки
-     * тест сам не прокрутить годинник, хай скільки триває справжня пауза.
+     * ✎ B145: these 100 ms are LOGICAL time (`setTimeout` is mocked), not real. Real 100 ms had to
+     * finish before the real 500 ms of debounce, which was started a line above them; when the event loop under
+     * load stalled for ≥ 400 ms, both timers became overdue together, the debounce
+     * fired even before "switch-sheet", the edit was saved by the (still mounted) grid itself — and the test failed with
+     * `expected +0 to be 1`, although the product behaved correctly. Now the debounce cannot fire until the
+     * test itself advances the clock, however long the real pause lasts.
      */
     vi.useFakeTimers();
     fireEvent.click(screen.getByRole('button', { name: 'simulate-edit' }));
 
-    // ⚠ Сто мілісекунд — дослівно з доказу `D14-12`: п'ята частина вікна
-    // дебаунсу, тобто момент, коли зберігати ще НІЧОГО не почали.
+    // ⚠ One hundred milliseconds — verbatim from the `D14-12` proof: a fifth of the debounce
+    // window, i.e. the moment when saving has not started yet.
     await passLogical(100);
     fireEvent.click(screen.getByRole('button', { name: 'switch-sheet' }));
 
     /*
-     * ⛔ Перша половина доказу, і саме вона падає при поверненні стану в
-     * сітку (`useState` замість сховища): правка пережила компонент, який її
-     * зробив. Доти в цю мить вона вже не існувала ніде.
+     * ⛔ The first half of the proof, and it is exactly what fails when state is returned to
+     * the grid (`useState` instead of the store): the edit outlived the component that
+     * made it. Until then, at this moment it no longer existed anywhere.
      */
     expect(pendingCount()).toBe(1);
 
-    // Решта вікна дебаунсу (500 мс) із запасом — тим самим логічним годинником; далі чекаємо саму
-    // відповідь сервера (вона не на таймері): `vi.waitFor` під підміненими таймерами сам їх прокручує.
+    // The rest of the debounce window (500 ms) with margin — by the same logical clock; then we wait for the server
+    // response itself (it is not on a timer): `vi.waitFor` under mocked timers advances them by itself.
     await passLogical(900);
     await vi.waitFor(() => {
       expect(pendingCount()).toBe(0);
     });
 
     /*
-     * ⛔ Друга половина: запит справді пішов — на маршрут ДОКУМЕНТА і з тим
-     * значенням, яке ввів оператор. Раніше тут стояло `toHaveLength(0)`:
-     * сітка в cleanup скасовувала дебаунс, і правку не надсилав ніхто й
-     * ніколи (`W-02`).
+     * ⛔ The second half: the request really went — to the DOCUMENT route and with the
+     * value the operator entered. Here it used to be `toHaveLength(0)`:
+     * the grid cancelled the debounce in cleanup, and nobody ever sent the edit
+     * (`W-02`).
      */
     expect(patched).toHaveLength(1);
     expect(patched[0]?.url).toBe(`/api/v1/documents/${String(DocumentId)}/cells`);
     expect(patched[0]?.body).toContain('"rowKey":"r1"');
-    // ✎ 2026-09-21: було `'"value":5'`. Після `e470777a` десяткове їде РЯДКОМ,
-    // тож у тілі запиту стоїть `"value":"5"` — і саме рядок доводить, що
-    // `Number` на цьому шляху більше немає.
+    // ✎ 2026-09-21: it used to be `'"value":5'`. After `e470777a` the decimal goes as a STRING,
+    // so the request body has `"value":"5"` — and the string itself proves that
+    // `Number` is no longer on this path.
     expect(patched[0]?.body).toContain('"value":"5"');
 
-    // ⚠ І сервер підтвердив: незбереженого в документі більше немає. Без
-    // цього рядка тест був би зелений і тоді, коли правка надсилається по
-    // колу, залишаючись «незбереженою» назавжди.
+    // ⚠ And the server confirmed: nothing unsaved remains in the document. Without
+    // this line the test would be green even when the edit is sent in
+    // a loop, remaining "unsaved" forever.
     expect(pendingCount()).toBe(0);
   });
 
@@ -274,15 +274,15 @@ describe('D14-12: перемикання аркуша не губить прав
     fireEvent.click(screen.getByRole('button', { name: 'switch-sheet' }));
 
     /*
-     * ⚠ Те, що вціліло від попередньої редакції файлу, і воно не самоочевидне:
-     * зникла сітка не має права зберігати сама, бо показати результат
-     * (`409`, відмову валідації, банер) їй нема де. Вона знімає себе з
-     * реєстру зберігачів, і зріз дістається документові — з ЄДИНИМ запитом,
-     * а не двома.
+     * ⚠ What survived from the previous edition of the file, and it is not self-evident:
+     * a vanished grid has no right to save on its own, because it has nowhere to show the result
+     * (`409`, validation rejection, banner). It removes itself from the
+     * saver registry, and the slice goes to the document — with a SINGLE request,
+     * not two.
      *
-     * ⛔ Мутаційний доказ саме цього рядка: якщо `registerSliceSaver` не
-     * знімати в cleanup, збережуть обидва — і мертва сітка, і документ; тут
-     * стане 2.
+     * ⛔ Mutation proof of exactly this line: if `registerSliceSaver` is not
+     * removed in cleanup, both save — the dead grid and the document; here
+     * there would be 2.
      */
     await passDebounceWindow();
 
@@ -296,10 +296,10 @@ describe('D14-12: перемикання аркуша не губить прав
     await screen.findByTestId('revogrid-stub');
     fireEvent.click(screen.getByRole('button', { name: 'simulate-edit' }));
 
-    // ⚠ Зворотний бік усього механізму: якби документ підбирав зрізи завжди
-    // (а не лише безхазяйні), автозбереження живої сітки перестало б бути її
-    // справою — і разом із ним зник би банер помилки, який показує тільки
-    // вона. Тут сітка на місці, і `PATCH` має бути рівно один.
+    // ⚠ The flip side of the whole mechanism: if the document picked up slices always
+    // (not only ownerless ones), autosave of a live grid would stop being its
+    // business — and with it the error banner that only it shows would vanish. Here the grid is in place,
+    // and there must be exactly one `PATCH`.
     await passDebounceWindow();
 
     expect(patched).toHaveLength(1);

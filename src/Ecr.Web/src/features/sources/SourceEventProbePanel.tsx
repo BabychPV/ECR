@@ -11,11 +11,11 @@ import { probeSourceEvents, type ProbeSourceEventsResult } from './sourceEventsA
 
 type ProbedEvent = ProbeSourceEventsResult['events'][number];
 
-/** Межі проби на сервері (`probe-events`): вікно до 92 днів, до 100 подій. */
+/** Probe limits on the server (`probe-events`): window up to 92 days, up to 100 events. */
 export const ProbeMaxDays = 92;
 export const ProbeMaxEvents = 100;
 
-/** Поле з таблицею відповідностей: які значення PI ще не зіставлені. */
+/** A field with a correspondence table: which PI values are not yet mapped. */
 export interface ProbeValueMapField {
   readonly key: string;
   readonly attribute: string;
@@ -23,13 +23,13 @@ export interface ProbeValueMapField {
   readonly known: readonly string[];
 }
 
-/** Значення атрибута як текст: число — як є (десятковий рядок сервера), текст — як є. */
+/** Attribute value as text: a number as is (server decimal string), text as is. */
 function attributeText(attribute: ProbedEvent['attributes'][number]): string | null {
   return attribute.valueString ?? attribute.valueNumeric;
 }
 
 /**
- * Значення атрибута `field` у пробі, яких ще немає в таблиці відповідностей, — у порядку появи, без повторів.
+ * Values of attribute `field` in the probe that are not yet in the correspondence table, in order of appearance, without duplicates.
  */
 export function unmatchedValues(events: readonly ProbedEvent[], field: ProbeValueMapField): string[] {
   const known = new Set(field.known.map((value) => value.trim()));
@@ -52,11 +52,11 @@ function utc(value: string | null): string {
 }
 
 /**
- * «Перевірити на реальних подіях» (FEATURE-HSE301-VIEW §10.6): `POST probe-events` за вікно назад від «зараз» —
- * події з розв'язаними атрибутами, НІЧОГО не пише. Для полів із таблицею відповідностей — значення PI, яких у
- * таблиці ще немає, з дією «Додати відповідність».
+ * "Check on real events" (FEATURE-HSE301-VIEW §10.6): `POST probe-events` for a window back from "now":
+ * events with resolved attributes, writes NOTHING. For fields with a correspondence table: PI values that are not yet
+ * in the table, with the action "Add correspondence".
  *
- * ⚠ Атрибути запиту — лише ті, що вже в мапінгу (`attributes`); порожньо — сервер віддає всі, що дало джерело.
+ * ⚠ Request attributes are only those already in the mapping (`attributes`); if empty, the server returns all that the source provided.
  */
 export function SourceEventProbePanel({
   dataSourceId,
@@ -75,7 +75,7 @@ export function SourceEventProbePanel({
   const [maxEvents, setMaxEvents] = useState(20);
 
   const probe = useMutation({
-    // ⚠ Відмову показує `ErrorAlert` у рендері — без `handled` сітка додала б тост (L9-01).
+    // ⚠ The refusal is shown by `ErrorAlert` in the render: without `handled` the grid would add a toast (L9-01).
     meta: { handled: true },
     mutationFn: () => {
       const to = new Date();
@@ -93,9 +93,9 @@ export function SourceEventProbePanel({
 
   const result = probe.data;
 
-  // ⛔ «Перевірити» стає `loading` (= `disabled`) і втрачає фокус. Прийшов результат — фокус на його підсумок
-  // (читач озвучує вікно й кількість подій, `Tab` іде далі в таблицю); відмова — назад на кнопку, поруч з
-  // `ErrorAlert`. Інакше після кожної проби клавіатура починала з початку сторінки.
+  // ⛔ "Check" becomes `loading` (= `disabled`) and loses focus. When the result arrives, focus goes to its summary
+  // (the reader announces the window and event count, `Tab` goes on into the table); on refusal, back to the button, next to
+  // `ErrorAlert`. Otherwise after every probe the keyboard started from the top of the page.
   const runFocus = useFocusAfterBusy(probe.isPending);
   const summary = useRef<HTMLParagraphElement>(null);
 
@@ -193,9 +193,9 @@ export function SourceEventProbePanel({
               {t('sourceEvents.probeEmpty')}
             </Text>
           ) : (
-            // ⚠ У таблиці проби немає жодного фокусованого елемента, тож без `tabIndex` її горизонтальну
-            // прокрутку клавіатурою не досягти (WCAG 2.1.1, axe `scrollable-region-focusable`). `native` — щоб
-            // фокусованим був сам вузол, що прокручується, а не обгортка `ScrollArea` над ним.
+            // ⚠ The probe table has no focusable element, so without `tabIndex` its horizontal
+            // scrolling by keyboard cannot be reached (WCAG 2.1.1, axe `scrollable-region-focusable`). `native` so that
+            // the scrolling node itself is focusable, not the `ScrollArea` wrapper above it.
             <Table.ScrollContainer
               minWidth={700}
               type="native"

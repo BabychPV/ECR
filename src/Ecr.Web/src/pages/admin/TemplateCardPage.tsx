@@ -29,45 +29,45 @@ import { useUrlState } from '@/shared/ui/useUrlState';
 import { showApiError, showDone, showUndo } from '@/shared/ui/notify';
 import { t } from '@/shared/i18n';
 
-/* ✎ B155: розділ «Погодження» — за `import()`, як і інші панелі сторінок (бюджет маршруту). */
+/* ✎ B155: the "Approval" section — behind `import()`, like the other page panels (route budget). */
 const ApprovalRouteSection = lazy(async () => ({
   default: (await import('@/features/approvalRoutes/ApprovalRouteSection')).ApprovalRouteSection,
 }));
 
 /**
- * Картка шаблону (`/admin/templates/:id`, крок `UI-09` директиви №15 §4).
+ * Template card (`/admin/templates/:id`, step `UI-09` of directive #15 §4).
  *
- * ⛔ До цієї сторінки маршрут `/admin/templates/:id` існував у реєстрі, але
- * ЛИСТА не мав: голий шлях рендерив порожній `Outlet`, а `templateApi.ts`
+ * ⛔ Before this page the route `/admin/templates/:id` existed in the registry but had
+ * no LEAF: the bare path rendered an empty `Outlet`, and `templateApi.ts`
  * (`fetchTemplateCard`/`renameTemplate`/`archiveTemplate`/`restoreTemplate`)
- * мав у всьому дереві рівно одного споживача — власний тест. Тобто
- * архівування шаблону було реалізоване з обох боків і недосяжне з продукту.
+ * had exactly one consumer in the whole tree — its own test. That is,
+ * template archiving was implemented on both sides and unreachable from the product.
  *
- * ⛔ **Кнопки архівування немає, доки не приїхало число залежних.** Це не
- * питання порядку рендера: дія, показана раніше за число, заради якого її
- * натискають, — рішення наосліп (`templateApi.ts`: «лічильник залежних
- * приходить ТІЄЮ САМОЮ відповіддю... екран не має показувати кнопку раніше,
- * ніж число»). Обидві дії шапки живуть усередині `card.data !== undefined`, і
- * саме тому `PageHeader` отримує їх умовно, а не малює завжди з `disabled`:
- * недоступна кнопка каже «тобі не можна», а тут правда інша — «ще невідомо».
+ * ⛔ **There is no archive button until the dependents count has arrived.** This is not
+ * a matter of render order: an action shown before the number for the sake of which it is
+ * pressed is a blind decision (`templateApi.ts`: "the dependents counter
+ * arrives in THE SAME response... the screen must not show the button earlier
+ * than the number"). Both header actions live inside `card.data !== undefined`, and
+ * that is why `PageHeader` receives them conditionally, rather than always drawing them with `disabled`:
+ * an unavailable button says "you are not allowed", while here the truth is different — "not known yet".
  *
- * ⛔ **Код не редагується ніде.** Це бізнес-ключ, на який посилаються проєкти
- * (`templates.codeHint`), і `templateApi.ts` навмисно не має дії, що його
- * змінює. Тому він показаний `CodeText`, а не `TextInput` із `readOnly`:
- * заблоковане поле виглядає як тимчасова перешкода, моноширинний текст — як
- * властивість об'єкта.
+ * ⛔ **The code is not editable anywhere.** It is a business key referenced by projects
+ * (`templates.codeHint`), and `templateApi.ts` deliberately has no action that
+ * changes it. That is why it is shown with `CodeText`, not a `TextInput` with `readOnly`:
+ * a locked field looks like a temporary obstacle, monospace text — like a
+ * property of the object.
  *
- * ⚠ **Undo тут не є мовчазним обманом** — рідкісний випадок, у якому §6 його
- * і дозволяє: сервер уміє «назад» однією дією (`POST …/restore`), тож кнопка
- * в тості кличе справжній запит, а не малює скасування, якого не буде. Форма
- * — КОМПЕНСАЦІЯ (`notify.ts`: дія вже виконана, «назад» її відмінює), не
- * відкладання: архівування не має сенсу тримати вісім секунд у повітрі, бо
- * воно нічого не руйнує — наявні документи працюють далі.
+ * ⚠ **Undo here is not a silent deception** — a rare case in which §6 itself
+ * allows it: the server can go "back" with one action (`POST …/restore`), so the button
+ * in the toast calls a real request, not draws a cancellation that will not happen. The form
+ * is COMPENSATION (`notify.ts`: the action is already done, "back" reverses it), not
+ * deferral: there is no point in keeping archiving suspended for eight seconds, since
+ * it destroys nothing — existing documents keep working.
  *
- * ⚠ Стан діалогів — в АДРЕСІ (`?dialog=rename|archive`, правило `L2`): і
- * підтвердження, і форма перейменування переживають перезавантаження, а
- * посилання на відкритий діалог можна надіслати колезі. Локальний `useState`
- * тут дав би два різні джерела правди про те саме.
+ * ⚠ Dialog state is in the URL (`?dialog=rename|archive`, rule `L2`): both
+ * the confirmation and the rename form survive a reload, and
+ * a link to an open dialog can be sent to a colleague. A local `useState`
+ * here would give two different sources of truth about the same thing.
  */
 export function TemplateCardPage(): JSX.Element {
   const { id } = useParams();
@@ -80,24 +80,24 @@ export function TemplateCardPage(): JSX.Element {
   const [dialog, setDialog] = useUrlState('dialog');
 
   /*
-   * ⚠ `null` означає «форму ще не чіпали», а не «назва порожня»: чернетка
-   * засівається з поточної назви нижче. Без цього розрізнення діалог,
-   * відкритий адресою напряму (`?dialog=rename` у вставленому посиланні),
-   * показував би порожні поля — тобто пропонував би стерти назву тому, хто
-   * просто пішов за посиланням.
+   * ⚠ `null` means "the form has not been touched yet", not "the name is empty": the draft
+   * is seeded from the current name below. Without this distinction a dialog
+   * opened directly by URL (`?dialog=rename` in a pasted link)
+   * would show empty fields — i.e. would offer to erase the name to someone who
+   * simply followed a link.
    */
   const [draft, setDraft] = useState<LocalizedValue | null>(null);
-  // P-1129-ACCESS (AC-7): чернетка ліміту документів; '' — без ліміту.
+  // P-1129-ACCESS (AC-7): document limit draft; '' — no limit.
   const [limitDraft, setLimitDraft] = useState<number | ''>('');
 
   const editable = can(session.data, 'Template.Edit');
 
   /**
-   * Оновлює картку відповіддю сервера й сусідній перелік шаблонів.
+   * Updates the card with the server response and the neighboring template list.
    *
-   * ⚠ Картка пишеться ВІДПОВІДДЮ (`setQueryData`), а перелік лише
-   * інвалідується: відповідь на дію — це вже свіжий стан саме цього шаблону,
-   * а от перелік несе ще й чужі рядки, яких ця відповідь не описує.
+   * ⚠ The card is written with the RESPONSE (`setQueryData`), while the list is only
+   * invalidated: the response to an action is already the fresh state of this very template,
+   * while the list also carries other people's rows, which this response does not describe.
    */
   async function applyCard(updated: TemplateCard): Promise<void> {
     queryClient.setQueryData(templateCardKey(templateId), updated);
@@ -119,11 +119,11 @@ export function TemplateCardPage(): JSX.Element {
       await applyCard(updated);
 
       /*
-       * ⛔ «Назад» пропонується ЛИШЕ звідси — з успішної гілки. Показати його
-       * після відмови (`409 ECR-TMPL-0409`: шаблон уже архівований) означало
-       * б запропонувати скасувати дію, якої не сталося: натиснувши, людина
-       * надіслала б `POST …/restore` і повернула б в обіг шаблон, якого сама
-       * не архівувала.
+       * ⛔ "Back" is offered ONLY from here — from the success branch. Showing it
+       * after a failure (`409 ECR-TMPL-0409`: template already archived) would mean
+       * offering to undo an action that did not happen: on click the person would
+       * send `POST …/restore` and bring back into circulation a template they themselves had
+       * not archived.
        */
       void showUndo(
         t('templates.archived'),
@@ -136,17 +136,17 @@ export function TemplateCardPage(): JSX.Element {
     },
     onError: showApiError,
 
-    // ⚠ Діалог закривається в обох випадках: причину відмови несе тост
-    // (`showApiError` — текст сервера з кодом), а підтвердження, що лишилося
-    // висіти над ним, ховало б саме цей текст.
+    // ⚠ The dialog closes in both cases: the reason for failure is carried by the toast
+    // (`showApiError` — server text with the code), and a confirmation left
+    // hanging above it would hide exactly this text.
     onSettled: () => {
       setDialog(null);
     },
   });
 
   /*
-   * ✎ P-1129-ACCESS (AC-7): ліміт документів на проєкт числом. Відмову (`409 ECR-TMPL-0409` — у якомусь проєкті документів
-   * уже більше) несе тост із текстом сервера; діалог лишається відкритим — число можна виправити.
+   * ✎ P-1129-ACCESS (AC-7): document limit per project as a number. A refusal (`409 ECR-TMPL-0409` — some project already has more
+   * documents) is carried by a toast with the server text; the dialog stays open — the number can be corrected.
    */
   const documentPolicy = useMutation({
     mutationFn: (limit: number | null) => setTemplateDocumentLimit(templateId, limit),
@@ -158,7 +158,7 @@ export function TemplateCardPage(): JSX.Element {
     onError: showApiError,
   });
 
-  /* ✎ b14 (D-579): «вікно редагування = рік проєкту + зміщення» — той самий ендпоінт, прапорець B151 передається поточним. */
+  /* ✎ b14 (D-579): "edit window = project year + offset" — the same endpoint, the B151 flag is passed as current. */
   const yearEditWindow = useMutation({
     mutationFn: ({ current, enabled }: { current: TemplateCard; enabled: boolean }) =>
       setTemplateYearEditWindow(current, enabled),
@@ -184,14 +184,14 @@ export function TemplateCardPage(): JSX.Element {
   const name = data === undefined ? '' : localized(data.nameL10n);
 
   /*
-   * ⚠ Заголовок сторінки: назва шаблону, а доки її немає — назва РІВНЯ
-   * («Template»), не порожній рядок. Порожній `<h3>` — це `empty-heading` в
-   * axe і німий орієнтир для читалки, яка саме на заголовок і переводить
-   * фокус після переходу (`PageHeader`).
+   * ⚠ Page heading: the template name, and until it exists — the name of the LEVEL
+   * ("Template"), not an empty string. An empty `<h3>` is `empty-heading` in
+   * axe and a silent landmark for a screen reader, which moves
+   * focus to the heading after navigation (`PageHeader`).
    *
-   * ⚠ Назва, порожня в УСІХ мовах, теж можлива (сервер вимагає непорожньою
-   * лише одну, і сторінка не знає, чи вона тієї мови) — тоді показується код:
-   * він є завжди й однозначно називає шаблон.
+   * ⚠ A name empty in ALL languages is also possible (the server requires non-empty
+   * only one, and the page does not know whether it is of that language) — then the code is shown:
+   * it is always there and unambiguously names the template.
    */
   const heading = name.length > 0 ? name : (data?.code ?? t('templates.card'));
 
@@ -199,27 +199,27 @@ export function TemplateCardPage(): JSX.Element {
   const renameValue = draft ?? currentName;
 
   /*
-   * ⛔ ОДИН вимикач на обидві дії шапки, і в ньому `data !== undefined` —
-   * тобто «картка приїхала», а отже приїхало й число залежних: воно живе в
-   * ТІЙ САМІЙ відповіді (`templateApi.ts`). `undefined`, а не кнопка з
-   * `disabled`: заблокована кнопка каже «тобі не можна», а правда тут інша —
-   * «ще невідомо, скільки роботи від цього шаблону залежить».
+   * ⛔ ONE switch for both header actions, and it includes `data !== undefined` —
+   * i.e. "the card has arrived", and hence the dependents count has arrived too: it lives in
+   * THE SAME response (`templateApi.ts`). `undefined`, not a button with
+   * `disabled`: a blocked button says "you are not allowed", while the truth here is different —
+   * "it is not yet known how much work depends on this template".
    *
-   * ⚠ Умова зведена в одне місце навмисно: доки вона стояла двічі, її можна
-   * було послабити в одній із копій і не зачепити жодного твердження.
+   * ⚠ The condition is deliberately gathered in one place: while it stood twice, it could
+   * be weakened in one of the copies without touching a single assertion.
    */
   /*
-   * ✎ b4b (макет `screens-templates.js`, картка шаблону): бейдж стану біля назви,
-   * головна дія «Continue draft vX», коли чернетка є, а перейменування й
-   * архівування — у «More» (KIT §1.2). Стан — з версій: є опублікована —
-   * Published, лише чернетка — Draft; архівований шаблон — Deprecated.
+   * ✎ b4b (mockup `screens-templates.js`, template card): state badge next to the name,
+   * main action "Continue draft vX" when a draft exists, and rename and
+   * archive — in "More" (KIT §1.2). State — from versions: a published one exists —
+   * Published, only a draft — Draft; archived template — Deprecated.
    */
   const versions = useTemplateVersions(templateId);
   const versionItems = versions.data?.items;
   const draftVersion = versionItems?.find((version) => version.status === 'Draft');
-  // N4-04: стан — з тієї самої моделі, що й картка переліку (`toTemplateListRow`): архів → `Archived` (словник
-  // `project`), інакше Published → Draft → Deprecated. Раніше архів показувався як «Deprecated» (версійний),
-  // а шаблон лише із застарілими версіями не мав бейджа взагалі.
+  // N4-04: state — from the same model as the list card (`toTemplateListRow`): archive → `Archived` (dictionary
+  // `project`), otherwise Published → Draft → Deprecated. Previously archive was shown as "Deprecated" (version one),
+  // and a template with only outdated versions had no badge at all.
   const templateState =
     data === undefined || versionItems === undefined
       ? undefined
@@ -284,10 +284,10 @@ export function TemplateCardPage(): JSX.Element {
   return (
     <>
       {/*
-       * ⛔ U-19: окремого «← Templates» під шапкою більше немає. Хлібна
-       * крихта «Templates / <код>» (`routes.adminTemplateSection`,
-       * `AppLayout`) уже веде туди ж і стоїть рядком вище — два «назад» одне
-       * під одним змушували вибирати між однаковими діями.
+       * ⛔ U-19: a separate "← Templates" under the header is gone. The breadcrumb
+       * "Templates / <code>" (`routes.adminTemplateSection`,
+       * `AppLayout`) already leads to the same place and sits one line above — two "back" links one
+       * under the other forced a choice between identical actions.
        */}
       <PageHeader
         title={heading}
@@ -305,13 +305,13 @@ export function TemplateCardPage(): JSX.Element {
       />
 
       {/*
-       * ⛔ `L10`: відмова — це `ErrorAlert` із причиною сервера, кодом і
-       * «повторити», а не порожня картка. Різниця тут не теоретична: порожня
-       * картка з кнопками «перейменувати» і «архівувати» пропонувала б діяти
-       * над шаблоном, якого, можливо, не існує (`404 ECR-TMPL-0404`).
+       * ⛔ `L10`: a failure is an `ErrorAlert` with the server reason, code and
+       * "retry", not an empty card. The difference here is not theoretical: an empty
+       * card with "rename" and "archive" buttons would offer to act
+       * on a template that may not exist (`404 ECR-TMPL-0404`).
        *
-       * ⚠ `skeleton="form"` — під шапкою з'явиться короткий перелік пар
-       * «підпис → значення», а не таблиця.
+       * ⚠ `skeleton="form"` — under the header a short list of "label → value"
+       * pairs will appear, not a table.
        */}
       <AsyncBoundary
         isPending={card.isPending}
@@ -331,10 +331,10 @@ export function TemplateCardPage(): JSX.Element {
                 },
                 {
                   /*
-                   * ⛔ ОДНЕ число — сума робіт, що спираються на шаблон
-                   * (`dependentWorkCount`). Версії в нього не входять
-                   * навмисно: вони належать самому шаблону, а питання перед
-                   * архівуванням — «скільки ЧУЖОГО на нього спирається».
+                   * ⛔ ONE number — the sum of works that rely on the template
+                   * (`dependentWorkCount`). Versions are deliberately not included:
+                   * they belong to the template itself, and the question before
+                   * archiving is "how much of SOMEONE ELSE'S work relies on it".
                    */
                   label: t('templates.dependentWork'),
                   value: String(dependentWorkCount(loaded)),
@@ -344,7 +344,7 @@ export function TemplateCardPage(): JSX.Element {
                   }),
                 },
                 {
-                  // B151 / P-1129-ACCESS (AC-7): скільки документів шаблону може бути в одному проєкті (= рік проєкту).
+                  // B151 / P-1129-ACCESS (AC-7): how many documents of a template can be in one project (= project year).
                   label: t('templates.documentsPerProject'),
                   value:
                     loaded.maxDocumentsPerProject == null
@@ -353,7 +353,7 @@ export function TemplateCardPage(): JSX.Element {
                   hint: t('templates.documentsPerProjectHint'),
                 },
                 {
-                  // ✎ b14 (D-579): до коли правляться річні дані документів шаблону в місячному проєкті.
+                  // ✎ b14 (D-579): until when the yearly document data of the template is editable in a monthly project.
                   label: t('templates.yearEditWindow'),
                   value: loaded.yearEditWindow
                     ? t('templates.yearEditWindowProjectYear')
@@ -363,9 +363,9 @@ export function TemplateCardPage(): JSX.Element {
               ]}
             />
 
-            {/* ⛔ U-19: версії шаблону з переходом до структури кожної —
-                раніше до редактора структури можна було дійти лише назад
-                через перелік шаблонів. */}
+            {/* ⛔ U-19: template versions with a link to each one's structure —
+                previously the structure editor could be reached only back
+                through the template list. */}
             <TemplateVersionsSection
               templateId={templateId}
               editable={editable}
@@ -373,8 +373,8 @@ export function TemplateCardPage(): JSX.Element {
               {...(data === undefined ? {} : { templateCode: data.code })}
             />
 
-            {/* ✎ B155 (варіант C): маршрут погодження шаблону в усіх проєктах — читати з Template.View, змінювати з
-                Template.Edit (`canEdit` приходить від сервера). */}
+            {/* ✎ B155 (variant C): template approval route in all projects — read with Template.View, change with
+                Template.Edit (`canEdit` comes from the server). */}
             {(editable || can(session.data, 'Template.View')) && (
               <Suspense fallback={null}>
                 <ApprovalRouteSection
@@ -390,9 +390,9 @@ export function TemplateCardPage(): JSX.Element {
       </AsyncBoundary>
 
       {/*
-       * ⛔ Підтвердження монтується лише разом із карткою: заголовок діалогу
-       * зобов'язаний нести НАЗВУ об'єкта (`L6`), а до приїзду відповіді її
-       * немає — діалог «Архівувати „“?» гірший за його відсутність.
+       * ⛔ The confirmation is mounted only together with the card: the dialog title
+       * must carry the object's NAME (`L6`), and before the response arrives it
+       * does not exist — a dialog "Archive „“?" is worse than its absence.
        */}
       {data !== undefined && (
         <ConfirmModal
@@ -448,9 +448,9 @@ export function TemplateCardPage(): JSX.Element {
         }}
         title={t('templates.rename')}
       >
-        {/* ⚠ Код у цій формі відсутній — і це не пропуск, а сама вимога:
-            змінити бізнес-ключ не можна, і поле, яке сервер однаково
-            відхилив би, гірше за його відсутність. */}
+        {/* ⚠ The code is absent from this form — and this is not an omission but the requirement itself:
+            a business key cannot be changed, and a field the server would
+            reject anyway is worse than its absence. */}
         <LocalizedInput
           label={t('templates.name')}
           description={t('templates.nameHint')}
@@ -472,9 +472,9 @@ export function TemplateCardPage(): JSX.Element {
             disabled={!hasAnyText(renameValue)}
             loading={rename.isPending}
             onClick={() => {
-              // ⛔ B145b: діалог, що закрився (ще ~200 мс у DOM), і запит у польоті не перейменовують удруге. Зонд:
-              // чернетку вже скинуто, значення падає на назву картки, кнопка активна — другий клік слав другий
-              // `PUT /templates/{id}` з поточною назвою.
+              // ⛔ B145b: a dialog that has closed (still ~200 ms in the DOM) and a request in flight do not rename a second time. Probe:
+              // the draft is already reset, the value falls back to the card name, the button is active — the second click sent a second
+              // `PUT /templates/{id}` with the current name.
               if (dialog !== 'rename' || rename.isPending) return;
 
               rename.mutate(renameValue);

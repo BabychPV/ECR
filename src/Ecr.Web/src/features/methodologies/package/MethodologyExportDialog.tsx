@@ -20,13 +20,13 @@ import {
 } from './methodologyPackageModel';
 
 /**
- * «Експорт методологій» (`Calculation.View`): множинний вибір методологій із переліку → один файл пакета.
+ * "Export methodologies" (`Calculation.View`): multiple selection of methodologies from a list → one package file.
  *
- * ⛔ Нічого не відмічено наперед; методологію без скриптової версії позначити не можна (поруч — причина). Версія — чинна
- * сьогодні, інакше найновіша; інша вибирається в рядку. Бібліотеки, які імпортують вибрані скрипти, сервер додає сам
- * (прапорець увімкнено): пакет без них на іншій інсталяції не компілювався б.
+ * ⛔ Nothing is checked in advance; a methodology without a script version cannot be selected (the reason is next to it). The version is the one in force
+ * today, otherwise the newest; another is chosen in the row. The libraries imported by the selected scripts are added by the server itself
+ * (the flag is on): a package without them would not compile on another installation.
  *
- * ⚠ Якщо сервер не зміг додати бібліотеку (її немає чи вона не скрипт), діалог не закривається, а показує це.
+ * ⚠ If the server could not add a library (it does not exist or is not a script), the dialog does not close but shows this.
  */
 export function MethodologyExportDialog({
   methodologies,
@@ -38,11 +38,11 @@ export function MethodologyExportDialog({
   useReturnFocusOnUnmount();
 
   const [query, setQuery] = useState('');
-  // Вибір: методологія → версія. Порядок вставки не важить - сервер упорядковує сам.
+  // Choice: methodology → version. Insertion order does not matter - the server orders by itself.
   const [selected, setSelected] = useState<ReadonlyMap<number, number>>(new Map());
   const [includeLibraries, setIncludeLibraries] = useState(true);
   const [busy, setBusy] = useState(false);
-  // ⛔ Замок: `busy` оновлюється лише з наступним рендером, а другий клац приходить раніше.
+  // ⛔ Lock: `busy` updates only with the next render, and a second click arrives earlier.
   const running = useRef(false);
   const [error, setError] = useState<unknown>(null);
   const [notes, setNotes] = useState<readonly MethodologyPackageIssue[] | null>(null);

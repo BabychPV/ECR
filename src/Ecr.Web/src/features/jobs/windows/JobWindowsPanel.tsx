@@ -13,10 +13,10 @@ import { DeploymentWindowsDialog } from './DeploymentWindowsDialog';
 import { JobWindowDialog } from './JobWindowDialog';
 import { fetchJobWindows, jobWindowsKey, type DeploymentWindowsView, type JobWindowView } from './jobWindowsApi';
 
-/** Право зміни часу (`JobWindowHandlers.ManagePermission`); без нього вкладка лише показує. */
+/** Permission to change time (`JobWindowHandlers.ManagePermission`); without it the tab only shows. */
 export const ManageJobWindowsPermission = 'System.ManageJobSchedules';
 
-/** Підпис джерела значення: екран, файл конфігурації чи вбудоване. */
+/** Label of the value source: screen, configuration file or built-in. */
 function sourceLabel(source: string): string {
   switch (source) {
     case 'System':
@@ -28,26 +28,26 @@ function sourceLabel(source: string): string {
   }
 }
 
-/** Назва задачі — з каталогу рядків за ключем від сервера; нової задачі без рядка — її код, а не `⟦ключ⟧`. */
+/** Job name: from the string catalogue by the key from the server; a new job without a row gets its code, not `⟦key⟧`. */
 export function jobLabelOf(job: Pick<JobWindowView, 'code' | 'labelKey'>): string {
   return hasText(job.labelKey) ? t(job.labelKey) : job.code;
 }
 
-/** Тривалість прогону: до хвилини — секундами, далі — хвилинами. */
+/** Run duration: under a minute in seconds, otherwise in minutes. */
 export function durationLabel(seconds: number): string {
   return seconds < 60
     ? t('jobWindows.durationSeconds', { seconds })
     : t('jobWindows.durationMinutes', { minutes: Math.round(seconds / 60) });
 }
 
-/** Стан журналу обслуговування → стан значка задачі (`Degraded` — «з проблемами», не «невідомо»). */
+/** Maintenance journal state → job badge state (`Degraded` means "with problems", not "unknown"). */
 function runState(status: string): string {
   return status === 'Degraded' ? 'SucceededWithIssues' : status;
 }
 
 /**
- * ✎ огляд #1307 (HIGH): вікна викладки майданчика — дані екрана, не код: перелік, хто задав, «Change…» з правом зміни.
- * Порожній перелік — вікон немає, попереджень про перетин теж.
+ * ✎ review #1307 (HIGH): deployment windows of the site: screen data, not code: a list, who set it, "Change…" with the change permission.
+ * An empty list means no windows, and no overlap warnings either.
  */
 function DeploymentWindows({
   view,
@@ -97,9 +97,9 @@ function DeploymentWindows({
 }
 
 /**
- * ✎ integ-job-windows-screen (рішення людини 17.12): вкладка «Schedules» екрана задач — фонові задачі з часовим вікном чи
- * розкладом, чинне значення і хто його задав, наступний запуск, остання тривалість; «Change time…» відкриває діалог із
- * попереднім переглядом і обов'язковою причиною. Перелік задач — із сервера (`GET /settings/job-windows`).
+ * ✎ integ-job-windows-screen (human's decision 17.12): the "Schedules" tab of the jobs screen: background jobs with a time window or
+ * schedule, current value and who set it, next run, last duration; "Change time…" opens a dialog with
+ * a preview and a mandatory reason. The job list comes from the server (`GET /settings/job-windows`).
  */
 export default function JobWindowsPanel(): JSX.Element {
   const windows = useQuery({ queryKey: jobWindowsKey, queryFn: fetchJobWindows });

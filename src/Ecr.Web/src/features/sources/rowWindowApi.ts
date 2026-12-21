@@ -2,30 +2,30 @@ import { apiFetch } from '@/api/client';
 import type { components } from '@/api/schema';
 
 /**
- * Клієнт API прив'язок PI за вікном рядка (`ext.RowWindowMap`): «атрибут джерела → колонка, вікно = рядок»
+ * Client of the PI row-window bindings API (`ext.RowWindowMap`): "source attribute → column, window = row"
  * (HSE301 A1, `FEATURE-HSE301-VIEW` §4.4).
  *
- * ⚠ Лише функції й типи, без інтерфейсу; файл не імпортується з маршрутів — бюджет чанка `DocumentPage` не
- * рухається.
+ * ⚠ Only functions and types, no UI; the file is not imported from routes, so the `DocumentPage` chunk budget does not
+ * move.
  *
- * ⛔ Кожна адреса записана ПОВНІСТЮ одним літералом: сторож `Кожна_дія_сервера_має_споживача_в_інтерфейсі` шукає
- * літерал `/api/v1/…`.
+ * ⛔ Every URL is written out IN FULL as a single literal: the guard `Кожна_дія_сервера_має_споживача_в_інтерфейсі` looks for
+ * the `/api/v1/…` literal.
  *
- * ⚠ Decimal у контракті — рядок (`minPercentGood`): і в відповіді, і в запиті.
+ * ⚠ Decimal in the contract is a string (`minPercentGood`): both in the response and in the request.
  */
 
-/** Прив'язка з кодами колонок, джерелами й `rowVersion`. */
+/** Binding with column codes, sources and `rowVersion`. */
 export type RowWindowMap = components['schemas']['RowWindowMapDto'];
 
-/** Спосіб згортки вікна. */
+/** Window folding method. */
 export type RowWindowSummary = components['schemas']['RowWindowSummaryKind'];
 
-/** Джерело прив'язки «значення селектора → атрибут». */
+/** Binding source "selector value → attribute". */
 export type RowWindowSourceInput = components['schemas']['RowWindowSourceInput'];
 
 /**
- * Поля запиту, що можуть бути `null`, у тілі необов'язкові: згенерований тип вимагає їх явно, а відсутнє поле сервер
- * читає так само, як `null`.
+ * Request fields that may be `null` are optional in the body: the generated type requires them explicitly, and a missing field the server
+ * reads the same as `null`.
  */
 type NullableOptional<T> = {
   [K in keyof T as null extends T[K] ? K : never]?: T[K];
@@ -33,33 +33,33 @@ type NullableOptional<T> = {
   [K in keyof T as null extends T[K] ? never : K]: T[K];
 };
 
-/** Створення прив'язки. */
+/** Binding creation. */
 export type CreateRowWindowMapRequest = Omit<
   NullableOptional<components['schemas']['CreateRowWindowMapCommand']>,
   'sources'
 > & { sources: RowWindowSourceInput[] };
 
-/** Повна заміна налаштувань прив'язки (`isActive: false` — пауза). */
+/** Full replacement of binding settings (`isActive: false` is a pause). */
 export type UpdateRowWindowMapRequest = Omit<
   NullableOptional<components['schemas']['UpdateRowWindowMapCommand']>,
   'sources'
 > & { sources: RowWindowSourceInput[] };
 
-/** Прив'язки сутності джерела; без `sourceEntityId` — усі. */
+/** Bindings of a source entity; without `sourceEntityId`, all. */
 export function fetchRowWindowMaps(sourceEntityId?: number): Promise<RowWindowMap[]> {
   const params = new URLSearchParams();
   if (sourceEntityId !== undefined) params.set('sourceEntityId', String(sourceEntityId));
 
-  // ⚠ Рядок запиту — після літерального `?`: сторож відрізає його й бачить чисту адресу.
+  // ⚠ The query string goes after the literal `?`: the guard cuts it off and sees a clean URL.
   return apiFetch<RowWindowMap[]>(`/api/v1/row-window-maps?${params.toString()}`);
 }
 
-/** Одна прив'язка. */
+/** One binding. */
 export function fetchRowWindowMap(id: number): Promise<RowWindowMap> {
   return apiFetch<RowWindowMap>(`/api/v1/row-window-maps/${id}`);
 }
 
-/** Заводить прив'язку (`201`). */
+/** Creates a binding (`201`). */
 export function createRowWindowMap(request: CreateRowWindowMapRequest): Promise<RowWindowMap> {
   return apiFetch<RowWindowMap>('/api/v1/row-window-maps', {
     method: 'POST',
@@ -68,7 +68,7 @@ export function createRowWindowMap(request: CreateRowWindowMapRequest): Promise<
   });
 }
 
-/** Повна заміна налаштувань: вікно, селектор, згортка, пороги, джерела, пауза; `rowVersion` — оптимістичне блокування. */
+/** Full replacement of settings: window, selector, folding, thresholds, sources, pause; `rowVersion` is optimistic locking. */
 export function updateRowWindowMap(id: number, request: UpdateRowWindowMapRequest): Promise<RowWindowMap> {
   return apiFetch<RowWindowMap>(`/api/v1/row-window-maps/${id}`, {
     method: 'PUT',
@@ -77,7 +77,7 @@ export function updateRowWindowMap(id: number, request: UpdateRowWindowMapReques
   });
 }
 
-/** Видаляє прив'язку без провенансу; із провенансом — `409 ECR-INT-0409`, вихід — пауза. */
+/** Deletes a binding without provenance; with provenance `409 ECR-INT-0409`, the way out is a pause. */
 export function deleteRowWindowMap(id: number): Promise<void> {
   return apiFetch<void>(`/api/v1/row-window-maps/${id}`, {
     method: 'DELETE',

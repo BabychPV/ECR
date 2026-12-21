@@ -11,25 +11,25 @@ import { SecurityPage } from '@/pages/admin/SecurityPage';
 import { withTestDefaults } from '@/test/render';
 
 /**
- * Живий дефект, знайдений першоособовим UX-проходом (створення документа,
- * `CreateDocumentModal.tsx`, той самий клас), тепер підтверджений і тут:
- * чекбокс права в модалці створення ролі читав `event.currentTarget.checked`
- * ЛІНИВО, ВСЕРЕДИНІ функції-апдейтера `setRolePermissions`.
+ * A live defect found by a first-person UX pass (document creation,
+ * `CreateDocumentModal.tsx`, the same class), now confirmed here too:
+ * the permission checkbox in the create-role modal read `event.currentTarget.checked`
+ * LAZILY, INSIDE the `setRolePermissions` updater function.
  *
- * ⛔ `event.currentTarget` — поле СИНТЕТИЧНОЇ події, і React обнуляє його
- * одразу після завершення обробника. `main.tsx` рендерить увесь застосунок
- * усередині `<StrictMode>`, а той навмисно кличе функцію-апдейтер `setState`
- * ДВІЧІ (щоб зловити нечисті апдейтери) — і на другому виклику
- * `event.currentTarget` уже `null`: `TypeError: Cannot read properties of
- * null (reading 'checked')`, і без `ErrorBoundary` на маршруті — увесь
- * застосунок замінюється голим «Unexpected Application Error!» React Router.
+ * â›” `event.currentTarget` is a field of a SYNTHETIC event, and React nulls it
+ * right after the handler finishes. `main.tsx` renders the whole app
+ * inside `<StrictMode>`, which deliberately calls the `setState` updater function
+ * TWICE (to catch impure updaters) â€” and on the second call
+ * `event.currentTarget` is already `null`: `TypeError: Cannot read properties of
+ * null (reading 'checked')`, and with no `ErrorBoundary` on the route â€” the whole
+ * app is replaced by React Router's bare "Unexpected Application Error!".
  *
- * ⚠ Чекбокс права — ПРОСТИЙ Mantine `Checkbox`, не `Select`/`Combobox`: на
- * відміну від `CreateDocumentModal.tsx` (де чекбокс аркуша ховається за
- * двома `Select`), сюди можна дійти справжньою взаємодією без ризику
- * зависання, задокументованого біля `SecurityPage.passwordToggle.test.tsx`
- * (те зависання — специфічно про клік по ОПЦІЇ випадного списку `Select`,
- * якого тут немає: кнопка «New role» відкриває модалку прямим кліком).
+ * âš  The permission checkbox is a PLAIN Mantine `Checkbox`, not a `Select`/`Combobox`: unlike
+ * `CreateDocumentModal.tsx` (where the sheet checkbox hides behind
+ * two `Select`s), it can be reached here by real interaction without the risk of the
+ * hang documented near `SecurityPage.passwordToggle.test.tsx`
+ * (that hang is specifically about clicking a `Select` dropdown OPTION,
+ * which is absent here: the "New role" button opens the modal with a direct click).
  */
 const SeededStrings: Record<string, string> = {
   'security.roles': 'Roles',
@@ -73,17 +73,17 @@ function stubFetch(): void {
           headers: { 'Content-Type': 'application/json' },
         });
       }
-      // `/roles`, `/languages` — голі масиви, НЕ пагінована форма: ця
-      // картка їх не зачіпає, порожній список цілком годящий.
-      // `/languages` читає `LocalizedInput` (поле «Name» модалки).
+      // `/roles`, `/languages` â€” bare arrays, NOT a paginated shape: this
+      // card does not touch them, an empty list is perfectly fine.
+      // `/languages` is read by `LocalizedInput` (the modal's "Name" field).
       if (url.includes('/roles') || url.includes('/languages')) {
         return new Response(JSON.stringify([]), {
           status: 200,
           headers: { 'Content-Type': 'application/json' },
         });
       }
-      // `/users` — пагінована відповідь (`UserPage`); ця картка її теж не
-      // зачіпає.
+      // `/users` â€” a paginated response (`UserPage`); this card does not
+      // touch it either.
       return new Response(JSON.stringify({ items: [], nextCursor: null, totalCount: 0 }), {
         status: 200,
         headers: { 'Content-Type': 'application/json' },
@@ -116,12 +116,12 @@ describe('SecurityPage: чекбокс права в модалці створе
   it('позначення права не розбиває застосунок', async () => {
     stubFetch();
 
-    // ⚠ Тест монтує `SecurityPage` напряму, БЕЗ `AppLayout` — саме
-    // `AppLayout` кличе `loadCatalog(me.language, 'private')` у своєму
-    // ефекті (`SecurityPage.usersHeader.test.tsx` — той самий прийом).
-    // Без цього виклику `loaded` лишається порожнім і кожен `t()` віддає
-    // позначений ключ (`⟦security.createRole⟧`), незалежно від фікса, що
-    // перевіряється тут.
+    // âš  The test mounts `SecurityPage` directly, WITHOUT `AppLayout` â€” it is
+    // `AppLayout` that calls `loadCatalog(me.language, 'private')` in its
+    // effect (`SecurityPage.usersHeader.test.tsx` â€” the same technique).
+    // Without this call `loaded` stays empty and every `t()` returns
+    // a marked key (`âŸ¦security.createRoleâŸ§`), regardless of the fix being
+    // checked here.
     await loadCatalog('en', 'private');
 
     const user = userEvent.setup();
@@ -132,8 +132,8 @@ describe('SecurityPage: чекбокс права в модалці створе
 
     const checkbox = await screen.findByRole('checkbox', { name: /Template\.Edit/ });
 
-    // ⛔ ЧЕРВОНИЙ до фіксу: другий (StrictMode) виклик апдейтера
-    // `setRolePermissions` кидав `TypeError`, і клік не завершився б штатно.
+    // â›” RED before the fix: the second (StrictMode) call of the
+    // `setRolePermissions` updater threw a `TypeError`, and the click would not complete normally.
     await user.click(checkbox);
 
     expect((checkbox as HTMLInputElement).checked).toBe(true);

@@ -182,7 +182,7 @@ describe('useCellStyles', () => {
 
       const styles = client.getQueryData<TableSliceDto>(sliceKey)?.cellStyles;
       expect(styles?.['R1:A']?.backgroundHex).toBe('#ffff00');
-      expect(styles?.['R1:B']?.backgroundHex).toBe('#00b0f0'); // відмовлена комірка повернута до попереднього
+      expect(styles?.['R1:B']?.backgroundHex).toBe('#00b0f0'); // the refused cell is returned to its previous state
       expect(invalidate).not.toHaveBeenCalled();
       expect(show.mock.calls[0]?.[0]).toMatchObject({ color: 'statusWarning', 'data-testid': 'cell-color-toast' });
     });
@@ -201,7 +201,7 @@ describe('useCellStyles', () => {
 
     it('часткова відмова, комірки якої не встановлюються однозначно → перечитування', async () => {
       apiFetch.mockResolvedValue({ appliedCells: 1, resetCells: 0, deniedCells: 1, deniedByReason: { LockedByOwner: 1 }, skippedCells: 0 });
-      const { result, client } = setupWith(rowSlice); // у cellPermissions немає LockedByOwner
+      const { result, client } = setupWith(rowSlice); // there is no LockedByOwner in cellPermissions
       const invalidate = vi.spyOn(client, 'invalidateQueries');
 
       await act(() => result.current.mutateAsync({ cells, areas: [{ rowKeys: ['R1'], allColumns: true }] }));

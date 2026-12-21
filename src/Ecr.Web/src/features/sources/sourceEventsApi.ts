@@ -3,25 +3,25 @@ import type { AcceptedJob } from '@/api/client';
 import type { components } from '@/api/schema';
 
 /**
- * Клієнт API подій джерела (PI Event Frames → рядки динамічних таблиць): каталог шаблонів, проба, мапінг подій,
- * таблиця подій і «Отримати з PI зараз» (HSE301 A6, `FEATURE-HSE301-VIEW` §4.7).
+ * Client of the source events API (PI Event Frames → dynamic table rows): template catalog, probe, event mapping,
+ * event table and "Fetch from PI now" (HSE301 A6, `FEATURE-HSE301-VIEW` §4.7).
  *
- * ⚠ Лише функції й типи, без інтерфейсу: екрани (вкладка «Події з PI» на сторінці джерела, форма мапінгу подій)
- * роблять окремо, проти цього контракту. Файл не імпортується з маршрутів — бюджет чанка `DocumentPage` не рухається.
+ * ⚠ Only functions and types, no UI: the screens ("PI events" tab on the source page, the event mapping form)
+ * are done separately, against this contract. The file is not imported from routes, so the `DocumentPage` chunk budget does not move.
  *
- * ⛔ Кожна адреса записана ПОВНІСТЮ одним літералом: сторож `Кожна_дія_сервера_має_споживача_в_інтерфейсі` шукає
- * літерал `/api/v1/…`, і зібрана з частин адреса для нього не існує (той самий прийом, що в `piafProbeApi.ts`).
+ * ⛔ Every URL is written out IN FULL as a single literal: the guard `Кожна_дія_сервера_має_споживача_в_інтерфейсі` looks for
+ * the `/api/v1/…` literal, and a URL assembled from parts does not exist for it (the same approach as in `piafProbeApi.ts`).
  */
 
-/** Шаблон подій джерела з атрибутами (`GET …/event-templates`). */
+/** Source event template with attributes (`GET …/event-templates`). */
 export type SourceEventTemplate = components['schemas']['SourceEventTemplate'];
 
-/** Мапінг подій «шаблон → динамічна таблиця документа» з полями й відповідностями значень. */
+/** Event mapping "template → dynamic document table" with fields and value correspondences. */
 export type SourceEventMap = components['schemas']['SourceEventMapDto'];
 
 /**
- * Поля запиту, що можуть бути `null`, у тілі необов'язкові: згенерований тип вимагає їх явно (сервер віддає
- * `nullable` як «обов'язкове, але порожнє»), а на вході відсутнє поле сервер читає так само, як `null`.
+ * Request fields that may be `null` are optional in the body: the generated type requires them explicitly (the server returns
+ * `nullable` as "required but empty"), while on input a missing field the server reads the same as `null`.
  */
 type NullableOptional<T> = {
   [K in keyof T as null extends T[K] ? K : never]?: T[K];
@@ -29,66 +29,66 @@ type NullableOptional<T> = {
   [K in keyof T as null extends T[K] ? never : K]: T[K];
 };
 
-/** Поле мапінгу подій «атрибут → колонка» у запиті. */
+/** Event mapping field "attribute → column" in the request. */
 export type SourceEventFieldInput = NullableOptional<
   components['schemas']['SourceEventFieldInput']
 >;
 
-/** Створення мапінгу подій. */
+/** Event mapping creation. */
 export type CreateSourceEventMapRequest = Omit<
   NullableOptional<components['schemas']['CreateSourceEventMapCommand']>,
   'fields'
 > & { fields: SourceEventFieldInput[] };
 
-/** Повна заміна налаштувань мапінгу подій (`isActive: false` — пауза). */
+/** Full replacement of event mapping settings (`isActive: false` is a pause). */
 export type UpdateSourceEventMapRequest = Omit<
   NullableOptional<components['schemas']['UpdateSourceEventMapCommand']>,
   'fields'
 > & { fields: SourceEventFieldInput[] };
 
-/** Що читати пробою подій. */
+/** What the event probe should read. */
 export type ProbeSourceEventsRequest = NullableOptional<
   components['schemas']['SourceEventProbeRequest']
 >;
 
-/** Наслідок пробного читання подій. */
+/** Result of a trial event read. */
 export type ProbeSourceEventsResult = components['schemas']['SourceEventProbeResult'];
 
-/** Рядок таблиці подій: зв'язок «подія ↔ рядок документа» зі станом. */
+/** Event table row: the "event ↔ document row" link with state. */
 export type SourceEventRow = components['schemas']['SourceEventRowDto'];
 
-/** Сторінка таблиці подій. */
+/** Event table page. */
 export type SourceEventsPage = components['schemas']['PagedResultOfSourceEventRowDto'];
 
-/** Стан синхронізації події (`Synced`, `Open`, `Missing`, `PeriodClosed`, `PeriodChanged`, `PeriodNotOpen`, `Unmapped`, `RowLimit`). */
+/** Event sync state (`Synced`, `Open`, `Missing`, `PeriodClosed`, `PeriodChanged`, `PeriodNotOpen`, `Unmapped`, `RowLimit`). */
 export type SourceEventLinkStatus = components['schemas']['SourceEventLinkStatus'];
 
-/** Фільтри таблиці подій; усе необов'язкове. */
+/** Event table filters; everything is optional. */
 export interface SourceEventsQuery {
-  /** Лише цей мапінг. */
+  /** Only this mapping. */
   mapId?: number;
-  /** Лише цей документ. */
+  /** Only this document. */
   documentId?: number;
-  /** Лише ці стани; порожньо — усі. */
+  /** Only these states; empty means all. */
   status?: readonly SourceEventLinkStatus[];
-  /** Початок події не раніше (UTC, ISO). */
+  /** Event start not earlier than (UTC, ISO). */
   fromUtc?: string;
-  /** Початок події раніше (UTC, ISO). */
+  /** Event start earlier than (UTC, ISO). */
   toUtc?: string;
-  /** Лише цей період (`YYYYMM`). */
+  /** Only this period (`YYYYMM`). */
   periodKey?: number;
-  /** Курсор наступної сторінки (`nextCursor` попередньої). */
+  /** Cursor of the next page (`nextCursor` of the previous one). */
   cursor?: string;
-  /** Розмір сторінки 1..500; типово 50. */
+  /** Page size 1..500; default 50. */
   limit?: number;
 }
 
-/** Каталог шаблонів подій джерела; без налаштованого запиту сервер відмовляє `422 ECR-INT-0422`. */
+/** Source event template catalog; without a configured query the server refuses with `422 ECR-INT-0422`. */
 export function fetchEventTemplates(dataSourceId: number): Promise<SourceEventTemplate[]> {
   return apiFetch<SourceEventTemplate[]>(`/api/v1/data-sources/${dataSourceId}/event-templates`);
 }
 
-/** Пробне читання подій шаблону без запису; вікно типово 30 днів, стеля 20 подій (до 100). */
+/** Trial read of template events without writing; window defaults to 30 days, ceiling 20 events (up to 100). */
 export function probeSourceEvents(
   dataSourceId: number,
   request: ProbeSourceEventsRequest,
@@ -100,7 +100,7 @@ export function probeSourceEvents(
   });
 }
 
-/** Таблиця подій сутності: новіші за початком першими; невидимі документи не існують. */
+/** Entity event table: newer by start first; invisible documents do not exist. */
 export function fetchSourceEvents(
   sourceEntityId: number,
   query: SourceEventsQuery = {},
@@ -115,20 +115,20 @@ export function fetchSourceEvents(
   if (query.cursor !== undefined) params.set('cursor', query.cursor);
   if (query.limit !== undefined) params.set('limit', String(query.limit));
 
-  // ⚠ Рядок запиту — після літерального `?`: сторож відрізає його й бачить чисту адресу; порожній запит (`…events?`) сервер приймає.
+  // ⚠ The query string goes after the literal `?`: the guard cuts it off and sees a clean URL; the server accepts an empty query (`…events?`).
   return apiFetch<SourceEventsPage>(
     `/api/v1/sources/${sourceEntityId}/source-events?${params.toString()}`,
   );
 }
 
 /**
- * «Отримати з PI зараз»: ставить синхронізацію подій сутності в чергу (`202`, `jobId`). Повторне натискання
- * зливається з задачею, що вже є; без активного мапінгу подій — `422`.
+ * "Fetch from PI now": enqueues the entity's event synchronization (`202`, `jobId`). A repeated click
+ * merges with the existing job; without an active event mapping, `422`.
  *
- * D-464: підтвердити масове видалення зниклих у PI подій, яке попередній прогін заблокував лімітом
- * (`JobStatus.eventRemovalBlocked`); те саме право, слід — у журналі структурних змін.
- * ✎ Аудит 31.10 (G3): підтвердження — не голий прапор, а ПОКАЗАНЕ людині (`eventRemovalBlocked.perMap`: мапінг і
- * кандидати) тілом `confirmRemovals`; сервер видаляє понад ліміт лише в цих мапінгах і не більше показаного.
+ * D-464: confirm the bulk removal of events that disappeared from PI, which the previous run blocked by the limit
+ * (`JobStatus.eventRemovalBlocked`); the same right, the trace is in the structural change log.
+ * ✎ Audit 31.10 (G3): the confirmation is not a bare flag but what was SHOWN to the person (`eventRemovalBlocked.perMap`: mapping and
+ * candidates) in the `confirmRemovals` body; the server deletes beyond the limit only in these mappings and no more than was shown.
  */
 export function syncSourceEvents(
   sourceEntityId: number,
@@ -140,13 +140,13 @@ export function syncSourceEvents(
   );
 }
 
-/** ✎ Аудит 31.10 (G3): один підтверджений блок — мапінг і скільки рядків людині показали. */
+/** ✎ Audit 31.10 (G3): one confirmed block: the mapping and how many rows were shown to the person. */
 export type SourceEventRemovalConfirmation = components['schemas']['SourceEventRemovalConfirmation'];
 
-/** D-464: блок ліміту видалення з підсумку синку (`JobStatus.eventRemovalBlocked`); `null` — не блокувалось. */
+/** D-464: removal limit block from the sync summary (`JobStatus.eventRemovalBlocked`); `null` means it was not blocked. */
 export type SourceEventRemovalBlock = components['schemas']['SourceEventRemovalBlock'];
 
-/** Мапінги подій; за `sourceEntityId` — лише сутності. */
+/** Event mappings; with `sourceEntityId`, only that entity's. */
 export function fetchSourceEventMaps(sourceEntityId?: number): Promise<SourceEventMap[]> {
   const params = new URLSearchParams();
   if (sourceEntityId !== undefined) params.set('sourceEntityId', String(sourceEntityId));
@@ -154,12 +154,12 @@ export function fetchSourceEventMaps(sourceEntityId?: number): Promise<SourceEve
   return apiFetch<SourceEventMap[]>(`/api/v1/source-event-maps?${params.toString()}`);
 }
 
-/** Один мапінг подій. */
+/** One event mapping. */
 export function fetchSourceEventMap(id: number): Promise<SourceEventMap> {
   return apiFetch<SourceEventMap>(`/api/v1/source-event-maps/${id}`);
 }
 
-/** Заводить мапінг подій; обов'язкові `$start` і `$end` на Date-колонки. */
+/** Creates an event mapping; `$start` and `$end` are required on Date columns. */
 export function createSourceEventMap(
   request: CreateSourceEventMapRequest,
 ): Promise<SourceEventMap> {
@@ -170,7 +170,7 @@ export function createSourceEventMap(
   });
 }
 
-/** Повна заміна налаштувань мапінгу подій: режим об'єму, звуження, поля, пауза. */
+/** Full replacement of event mapping settings: volume mode, narrowing, fields, pause. */
 export function updateSourceEventMap(
   id: number,
   request: UpdateSourceEventMapRequest,
@@ -182,7 +182,7 @@ export function updateSourceEventMap(
   });
 }
 
-/** Видаляє мапінг подій, за яким нічого не синхронізовано; зі зв'язками — `409 ECR-INT-0409`, вихід — пауза. */
+/** Deletes an event mapping with nothing synchronized; with links `409 ECR-INT-0409`, the way out is a pause. */
 export function deleteSourceEventMap(id: number): Promise<void> {
   return apiFetch<void>(`/api/v1/source-event-maps/${id}`, {
     method: 'DELETE',

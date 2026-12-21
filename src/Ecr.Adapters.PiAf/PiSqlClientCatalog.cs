@@ -7,23 +7,23 @@ using Ecr.Application.Ports;
 namespace Ecr.Adapters.PiAf;
 
 /// <summary>
-/// PI-FLOW-A (<c>D-597</c>): ієрархічний каталог PI SQL Client — шаблон → елементи й атрибути шаблону → атрибути елемента.
+/// PI-FLOW-A (<c>D-597</c>): PI SQL Client hierarchical catalog - template → elements and template attributes → element attributes.
 /// </summary>
 /// <remarks>
-/// ⛔ Колега людини 09.12: «Назви самих атрибутів нічого не кажуть, треба ще сутності до яких ці атрибути прив'язані».
-/// Плаский каталог (<see cref="DefaultCatalogQuery"/>) віддавав сотні рядків <c>Name_En</c> без власника; тут кожен
-/// атрибут підписано ланцюгом <c>шаблон › елемент › атрибут</c>, а корінь — шаблони елементів, вʼюхи і шаблони подій.
+/// ⛔ A colleague of the human, 09.12: "Attribute names alone say nothing, we also need the entities these attributes are attached to".
+/// The flat catalog (<see cref="DefaultCatalogQuery"/>) returned hundreds of <c>Name_En</c> rows with no owner; here each
+/// attribute is labeled with the chain <c>template › element › attribute</c>, and the root consists of element templates, views and event templates.
 /// <para>
-/// Одне звернення до PI на розкриття вузла (корінь — два: шаблони елементів і шаблони подій; вʼюхи — третє, лише якщо
-/// налаштовано <see cref="CatalogViewsQueryKey"/>). Імена таблиць і колонок — лише ті, що є в експорті чинного рішення
-/// (<c>ECR_01_Air_PISqlClientExportedObjects.sql</c>: <c>e.Template</c>, <c>ef.TemplateID</c>, <c>et.Id</c>) і в
-/// <see cref="DefaultCatalogQuery"/>; кожен запит перевизначається ключем <c>PiSqlClient:[код:]…</c>.
+/// One PI call per node expansion (the root takes two: element templates and event templates; views a third, only if
+/// <see cref="CatalogViewsQueryKey"/> is configured). Table and column names are only those present in the export of the current solution
+/// (<c>ECR_01_Air_PISqlClientExportedObjects.sql</c>: <c>e.Template</c>, <c>ef.TemplateID</c>, <c>et.Id</c>) and in
+/// <see cref="DefaultCatalogQuery"/>; each query is overridden by the key <c>PiSqlClient:[code:]...</c>.
 /// </para>
-/// ⛔ Тільки читання (<c>D-44</c>).
+/// ⛔ Read-only (<c>D-44</c>).
 /// </remarks>
 public sealed partial class PiSqlClientDataSource : ISearchableCatalogSource, ITemplateElementExpansionSource
 {
-    /// <summary>Шаблони елементів бази AF; колонка <c>TemplateName</c>.</summary>
+    /// <summary>Element templates of the AF database; column <c>TemplateName</c>.</summary>
     public const string DefaultCatalogTemplatesQuery = """
         SELECT et.Name AS TemplateName
         FROM [Master].[Element].[ElementTemplate] et
@@ -31,12 +31,12 @@ public sealed partial class PiSqlClientDataSource : ISearchableCatalogSource, IT
         """;
 
     /// <summary>
-    /// Ключ перевизначення <see cref="DefaultCatalogTemplatesQuery"/>: запит має дати колонку <c>TemplateName</c>
-    /// (інші колонки й порядок — будь-які). ⚠ Пошук у SQL додається лише до типового тексту.
+    /// Override key for <see cref="DefaultCatalogTemplatesQuery"/>: the query must return the column <c>TemplateName</c>
+    /// (other columns and order - any). ⚠ SQL search is added only to the default text.
     /// </summary>
     public const string CatalogTemplatesQueryKey = "PiSqlClient:CatalogTemplatesQuery";
 
-    /// <summary>Шаблони event frames бази AF; колонка <c>TemplateName</c>.</summary>
+    /// <summary>Event frame templates of the AF database; column <c>TemplateName</c>.</summary>
     public const string DefaultCatalogEventTemplatesQuery = """
         SELECT eft.Name AS TemplateName
         FROM [Master].[EventFrame].[EventFrameTemplate] eft
@@ -44,14 +44,14 @@ public sealed partial class PiSqlClientDataSource : ISearchableCatalogSource, IT
         """;
 
     /// <summary>
-    /// Ключ перевизначення <see cref="DefaultCatalogEventTemplatesQuery"/>: колонка <c>TemplateName</c> (інші колонки й
-    /// порядок — будь-які).
+    /// Override key for <see cref="DefaultCatalogEventTemplatesQuery"/>: column <c>TemplateName</c> (other columns and
+    /// order - any).
     /// </summary>
     public const string CatalogEventTemplatesQueryKey = "PiSqlClient:CatalogEventTemplatesQuery";
 
     /// <summary>
-    /// Елементи шаблону з їхніми атрибутами (параметр <c>?</c> — ім'я шаблону): з цього ж рядка виводяться і
-    /// елементи, і атрибути шаблону — одне звернення на вузол.
+    /// Template elements with their attributes (parameter <c>?</c> - template name): both the
+    /// elements and the template attributes are derived from this same row - one call per node.
     /// </summary>
     public const string DefaultCatalogTemplateQuery = """
         SELECT e.Name AS ElementName, a.Name AS AttributeName, a.UnitOfMeasure AS Uom, a.ValueType AS DataType, e.ID AS ElementId
@@ -62,11 +62,11 @@ public sealed partial class PiSqlClientDataSource : ISearchableCatalogSource, IT
         """;
 
     /// <summary>
-    /// ✎ all1217-pi-data-flow: атрибути шаблону елементів з <c>[Master].[Element].[AttributeTemplate]</c> (параметр <c>?</c> —
-    /// ім'я шаблону; успадковані від базового шаблону теж). Разом з <see cref="DefaultCatalogTemplateElementListQuery"/>
-    /// замінює типовий <see cref="DefaultCatalogTemplateQuery"/>: той читав добуток «елементи × атрибути» і на шаблоні з
-    /// тисячами елементів упирався в стелю <see cref="PiSqlClientDataSource.MaxCatalogRows"/> (Flert_real 17.12:
-    /// FlareValve_EDV — 150 × 48 = 7 202 рядки проти 48 + 150).
+    /// ✎ all1217-pi-data-flow: attributes of an element template from <c>[Master].[Element].[AttributeTemplate]</c> (parameter <c>?</c> -
+    /// template name; those inherited from the base template too). Together with <see cref="DefaultCatalogTemplateElementListQuery"/>
+    /// replaces the default <see cref="DefaultCatalogTemplateQuery"/>: that one read the product "elements × attributes" and on a template with
+    /// thousands of elements hit the <see cref="PiSqlClientDataSource.MaxCatalogRows"/> ceiling (Flert_real 17.12:
+    /// FlareValve_EDV - 150 × 48 = 7,202 rows versus 48 + 150).
     /// </summary>
     public const string DefaultCatalogTemplateAttributesQuery = """
         SELECT at.Name AS AttributeName, at.UnitOfMeasure AS Uom, at.ValueType AS DataType
@@ -75,10 +75,10 @@ public sealed partial class PiSqlClientDataSource : ISearchableCatalogSource, IT
         ORDER BY at.Name
         """;
 
-    /// <summary>Ключ перевизначення <see cref="DefaultCatalogTemplateAttributesQuery"/>: колонки <c>AttributeName</c>, <c>Uom</c>, <c>DataType</c>.</summary>
+    /// <summary>Override key for <see cref="DefaultCatalogTemplateAttributesQuery"/>: columns <c>AttributeName</c>, <c>Uom</c>, <c>DataType</c>.</summary>
     public const string CatalogTemplateAttributesQueryKey = "PiSqlClient:CatalogTemplateAttributesQuery";
 
-    /// <summary>Елементи шаблону з <c>ID</c> (параметр <c>?</c> — ім'я шаблону): імена в AF не унікальні, вузол — за <c>ID</c>.</summary>
+    /// <summary>Template elements with <c>ID</c> (parameter <c>?</c> - template name): names in AF are not unique, the node is by <c>ID</c>.</summary>
     public const string DefaultCatalogTemplateElementListQuery = """
         SELECT e.ID AS ElementId, e.Name AS ElementName
         FROM [Master].[Element].[Element] e
@@ -86,13 +86,13 @@ public sealed partial class PiSqlClientDataSource : ISearchableCatalogSource, IT
         ORDER BY e.Name
         """;
 
-    /// <summary>Ключ перевизначення <see cref="DefaultCatalogTemplateElementListQuery"/>: колонки <c>ElementName</c>, необов'язкова <c>ElementId</c>.</summary>
+    /// <summary>Override key for <see cref="DefaultCatalogTemplateElementListQuery"/>: columns <c>ElementName</c>, optional <c>ElementId</c>.</summary>
     public const string CatalogTemplateElementListQueryKey = "PiSqlClient:CatalogTemplateElementListQuery";
 
     /// <summary>
-    /// ✎ all1217-pi-data-flow: усі шляхи ієрархії AF елемента (параметр <c>?</c> — <c>ID</c>): елемент може стояти в кількох
-    /// місцях (посилання, агрегати), а імена елементів повторюються — повний шлях їх розрізняє. Колонки <c>Path</c>
-    /// (батьківський шлях з <c>\</c> наприкінці) і <c>Name</c>.
+    /// ✎ all1217-pi-data-flow: all AF hierarchy paths of an element (parameter <c>?</c> - <c>ID</c>): an element may stand in several
+    /// places (references, aggregates), and element names repeat - the full path tells them apart. Columns <c>Path</c>
+    /// (parent path with a trailing <c>\</c>) and <c>Name</c>.
     /// </summary>
     public const string DefaultElementPathsQuery = """
         SELECT eh.Path AS Path, eh.Name AS Name
@@ -101,8 +101,8 @@ public sealed partial class PiSqlClientDataSource : ISearchableCatalogSource, IT
         """;
 
     /// <summary>
-    /// ✎ all1217-pi-data-flow: елементи за іменем (параметр — ім'я): <c>ElementId</c>, <c>Path</c> (батьківський шлях),
-    /// <c>Name</c>; рядок на кожне місце елемента в ієрархії.
+    /// ✎ all1217-pi-data-flow: elements by name (parameter - name): <c>ElementId</c>, <c>Path</c> (parent path),
+    /// <c>Name</c>; one row per each place of the element in the hierarchy.
     /// </summary>
     public const string DefaultElementsByNameQuery = """
         SELECT eh.ElementID AS ElementId, eh.Path AS Path, eh.Name AS Name
@@ -110,24 +110,24 @@ public sealed partial class PiSqlClientDataSource : ISearchableCatalogSource, IT
         WHERE eh.Name = ?
         """;
 
-    /// <summary>Ключ перевизначення <see cref="DefaultElementsByNameQuery"/>.</summary>
+    /// <summary>Override key for <see cref="DefaultElementsByNameQuery"/>.</summary>
     public const string ElementsByNameQueryKey = "PiSqlClient:ElementsByNameQuery";
 
-    /// <summary>Ключ перевизначення <see cref="DefaultElementPathsQuery"/>.</summary>
+    /// <summary>Override key for <see cref="DefaultElementPathsQuery"/>.</summary>
     public const string ElementPathsQueryKey = "PiSqlClient:ElementPathsQuery";
 
     /// <summary>
-    /// Ключ перевизначення <see cref="DefaultCatalogTemplateQuery"/> (параметр — ім'я шаблону): колонки
-    /// <c>ElementName</c>, <c>AttributeName</c>, <c>Uom</c>, <c>DataType</c>, необов'язкова <c>ElementId</c> — у будь-якому
-    /// порядку. Без <c>ElementId</c> вузол елемента адресується іменем (<see cref="CatalogElementQueryKey"/>).
+    /// Override key for <see cref="DefaultCatalogTemplateQuery"/> (parameter - template name): columns
+    /// <c>ElementName</c>, <c>AttributeName</c>, <c>Uom</c>, <c>DataType</c>, optional <c>ElementId</c> - in any
+    /// order. Without <c>ElementId</c> the element node is addressed by name (<see cref="CatalogElementQueryKey"/>).
     /// </summary>
     public const string CatalogTemplateQueryKey = "PiSqlClient:CatalogTemplateQuery";
 
     /// <summary>
-    /// Атрибути елемента за ІМЕНЕМ (параметр <c>?</c> — ім'я елемента) разом із шаблоном — для підпису власника.
-    /// Колонки: <c>TemplateName</c> (необов'язково), <c>ElementName</c>, <c>AttributeName</c>, <c>Uom</c>,
-    /// <c>DataType</c>, <c>ElementId</c> (необов'язково) — у будь-якому порядку. Вузол без <c>ID</c>: перевизначений
-    /// запит шаблону без колонки <c>ElementId</c>.
+    /// Attributes of an element by NAME (parameter <c>?</c> - element name) together with the template - for the owner label.
+    /// Columns: <c>TemplateName</c> (optional), <c>ElementName</c>, <c>AttributeName</c>, <c>Uom</c>,
+    /// <c>DataType</c>, <c>ElementId</c> (optional) - in any order. A node without <c>ID</c>: an overridden
+    /// template query without the <c>ElementId</c> column.
     /// </summary>
     public const string DefaultCatalogElementQuery = """
         SELECT e.Template AS TemplateName, e.Name AS ElementName, a.Name AS AttributeName, a.UnitOfMeasure AS Uom, a.ValueType AS DataType, e.ID AS ElementId
@@ -138,18 +138,18 @@ public sealed partial class PiSqlClientDataSource : ISearchableCatalogSource, IT
         """;
 
     /// <summary>
-    /// Ключ перевизначення <see cref="DefaultCatalogElementQuery"/>: параметр — ІМ'Я елемента, як до PI-FLOW (огляд
-    /// #1092: наявні перевизначення замовника за іменем не мають тихо повертати порожнє).
+    /// Override key for <see cref="DefaultCatalogElementQuery"/>: the parameter is the element NAME, as before PI-FLOW (review
+    /// #1092: existing customer overrides by name must not silently return empty).
     /// </summary>
     public const string CatalogElementQueryKey = "PiSqlClient:CatalogElementQuery";
 
     /// <summary>
-    /// Атрибути елемента за <c>ID</c> (параметр <c>?</c> — <c>ID</c> елемента з вузла шаблону
-    /// <see cref="ElementNodePrefix"/>). Колонки — як у <see cref="DefaultCatalogElementQuery"/>.
+    /// Attributes of an element by <c>ID</c> (parameter <c>?</c> - the element <c>ID</c> from a template node
+    /// <see cref="ElementNodePrefix"/>). Columns - as in <see cref="DefaultCatalogElementQuery"/>.
     /// </summary>
     /// <remarks>
-    /// ⛔ За <c>ID</c>, а не за іменем: імена елементів AF не унікальні, і <c>WHERE e.Name = ?</c> зливав атрибути
-    /// однойменних елементів із різних гілок (огляд #1089). Адреса збору лишається <c>елемент|атрибут</c>.
+    /// ⛔ By <c>ID</c>, not by name: AF element names are not unique, and <c>WHERE e.Name = ?</c> merged the attributes
+    /// of same-named elements from different branches (review #1089). The collection address stays <c>element|attribute</c>.
     /// </remarks>
     public const string DefaultCatalogElementByIdQuery = """
         SELECT e.Template AS TemplateName, e.Name AS ElementName, a.Name AS AttributeName, a.UnitOfMeasure AS Uom, a.ValueType AS DataType, e.ID AS ElementId
@@ -160,16 +160,16 @@ public sealed partial class PiSqlClientDataSource : ISearchableCatalogSource, IT
         """;
 
     /// <summary>
-    /// Ключ перевизначення <see cref="DefaultCatalogElementByIdQuery"/> (параметр — <c>ID</c> елемента). Окремий від
-    /// <see cref="CatalogElementQueryKey"/>, бо значення параметра інше.
+    /// Override key for <see cref="DefaultCatalogElementByIdQuery"/> (parameter - element <c>ID</c>). Separate from
+    /// <see cref="CatalogElementQueryKey"/>, because the parameter value is different.
     /// </summary>
     public const string CatalogElementByIdQueryKey = "PiSqlClient:CatalogElementByIdQuery";
 
     /// <summary>
-    /// PI-FLOW-C: елементи шаблону (параметр <c>?</c> — ім'я шаблону) для збору атрибута шаблону; колонка
-    /// <c>ElementName</c>. Та сама форма, що <see cref="DefaultCatalogTemplateQuery"/>, лише елементи.
+    /// PI-FLOW-C: template elements (parameter <c>?</c> - template name) for collecting a template attribute; column
+    /// <c>ElementName</c>. The same shape as <see cref="DefaultCatalogTemplateQuery"/>, elements only.
     /// </summary>
-    /// ✎ all1217-pi-data-flow: + <c>ElementId</c> (необов'язкова в перевизначенні) — імена AF не унікальні, збір читає за ID.
+    /// ✎ all1217-pi-data-flow: + <c>ElementId</c> (optional in an override) - AF names are not unique, collection reads by ID.
     public const string DefaultTemplateElementsQuery = """
         SELECT e.Name AS ElementName, e.ID AS ElementId
         FROM [Master].[Element].[Element] e
@@ -177,36 +177,36 @@ public sealed partial class PiSqlClientDataSource : ISearchableCatalogSource, IT
         ORDER BY e.Name
         """;
 
-    /// <summary>Ключ перевизначення <see cref="DefaultTemplateElementsQuery"/>.</summary>
+    /// <summary>Override key for <see cref="DefaultTemplateElementsQuery"/>.</summary>
     public const string TemplateElementsQueryKey = "PiSqlClient:TemplateElementsQuery";
 
     /// <summary>
-    /// Вʼюхи PI SQL Client: колонка <c>ViewName</c> і необов'язкова <c>TemplateName</c> — у будь-якому порядку
-    /// (рядок читається цілим, колонки шукаються за іменем). ⚠ Типового тексту НЕМАЄ: системний
-    /// перелік вʼюх RTQP у контурі розробки не перевірено (PI недоступний з машини розробки), а вигаданий дефолт
-    /// виглядав би робочим налаштуванням (той самий принцип, що <see cref="SummaryQueryKey"/>).
-    /// ✎ integ-pi-source-wizard (11.12, перевірено на живому PI): без ключа вʼюхи кореня беруться з
-    /// метаданих ODBC (<see cref="ReadMetadataObjects"/>), а не вигаданим запитом; ключ, якщо заданий, — першим.
+    /// PI SQL Client views: column <c>ViewName</c> and optional <c>TemplateName</c> - in any order
+    /// (a row is read whole, columns are looked up by name). ⚠ There is NO default text: the system
+    /// RTQP view listing has not been verified in the development environment (PI is unavailable from the development machine), and an invented default
+    /// would look like a working setting (the same principle as <see cref="SummaryQueryKey"/>).
+    /// ✎ integ-pi-source-wizard (11.12, verified on live PI): without the key, root views are taken from
+    /// ODBC metadata (<see cref="ReadMetadataObjects"/>), not by an invented query; the key, if set, goes first.
     /// </summary>
     public const string CatalogViewsQueryKey = "PiSqlClient:CatalogViewsQuery";
 
-    /// <summary>Префікс шляху вузла елемента: далі — <c>ID</c> елемента AF.</summary>
+    /// <summary>Path prefix of an element node: followed by the AF element <c>ID</c>.</summary>
     public const string ElementNodePrefix = "?element=";
 
-    /// <summary>Шлях вузла елемента за його <c>ID</c>.</summary>
+    /// <summary>Path of an element node by its <c>ID</c>.</summary>
     public static string ElementNode(string elementId) => ElementNodePrefix + elementId;
 
-    /// <summary>Префікс шляху вузла «шаблон елементів».</summary>
+    /// <summary>Path prefix of an "element template" node.</summary>
     /// <remarks>
-    /// ⚠ <c>?</c> заборонений в іменах AF, тож шлях шаблону не збіжиться ні з іменем елемента, ні з вузлом
+    /// ⚠ <c>?</c> is forbidden in AF names, so a template path will match neither an element name nor a node
     /// <see cref="ElementNodePrefix"/>.
     /// </remarks>
     public const string TemplateNodePrefix = "?template=";
 
-    /// <summary>Шлях вузла шаблону елементів.</summary>
+    /// <summary>Path of an element template node.</summary>
     public static string TemplateNode(string template) => TemplateNodePrefix + template;
 
-    /// <summary>Підпис ланцюга власників: <c>шаблон › елемент › атрибут</c>.</summary>
+    /// <summary>Owner chain label: <c>template › element › attribute</c>.</summary>
     public static string Chain(params string?[] parts)
         => string.Join(" › ", parts.Where(p => !string.IsNullOrEmpty(p)));
 
@@ -219,7 +219,7 @@ public sealed partial class PiSqlClientDataSource : ISearchableCatalogSource, IT
     public async Task<IReadOnlyList<SourceEntityDescriptor>> BrowseAsync(
         int dataSourceId, string? parentPath, string? search, CancellationToken ct)
     {
-        // Вузол елемента дітей у цьому каталозі не має — лише атрибути (AttributesAsync): без звернення до PI.
+        // An element node has no children in this catalog - only attributes (AttributesAsync): without a PI call.
         if (parentPath is not null && !parentPath.StartsWith(TemplateNodePrefix, StringComparison.Ordinal))
         {
             return [];
@@ -242,8 +242,8 @@ public sealed partial class PiSqlClientDataSource : ISearchableCatalogSource, IT
                                 .ConfigureAwait(false));
                         }
 
-                        // ✎ integ-pi-source-wizard (AC-0): без налаштованого запиту вʼюх — вʼюхи
-                        // `[Master].[Category]` з метаданих ODBC (те саме дерево, що PI SQL Commander).
+                        // ✎ integ-pi-source-wizard (AC-0): without a configured views query - views
+                        // `[Master].[Category]` from ODBC metadata (the same tree as PI SQL Commander).
                         if (ReadsViewsFromMetadata(source.Code))
                         {
                             result.AddRange(MetadataObjects(connection, Term(search)));
@@ -278,7 +278,7 @@ public sealed partial class PiSqlClientDataSource : ISearchableCatalogSource, IT
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(elementPath);
 
-        // Вузол шаблону: його атрибути вже віддав BrowseAsync тим самим зверненням.
+        // Template node: its attributes were already returned by BrowseAsync in the same call.
         if (elementPath.StartsWith(TemplateNodePrefix, StringComparison.Ordinal))
         {
             return [];
@@ -299,11 +299,11 @@ public sealed partial class PiSqlClientDataSource : ISearchableCatalogSource, IT
     }
 
     /// <summary>
-    /// PI-FLOW-C (DESIGN §1a): атрибут шаблону <c>шаблон|атрибут</c> → <c>елемент|атрибут</c> для КОЖНОГО елемента
-    /// шаблону — без стелі (огляд #1092: стеля каталогу <see cref="PiAfCatalogReader.MaxNodesPerLevel"/> тихо губила
-    /// елементи понад тисячу); одне з'єднання, сторінки ключем <c>e.Name &gt; ?</c> (<see cref="ReadAllTemplateElementsAsync"/>).
+    /// PI-FLOW-C (DESIGN §1a): template attribute <c>template|attribute</c> → <c>element|attribute</c> for EVERY element
+    /// of the template - without a ceiling (review #1092: the catalog ceiling <see cref="PiAfCatalogReader.MaxNodesPerLevel"/> silently lost
+    /// elements beyond a thousand); one connection, pages by key <c>e.Name &gt; ?</c> (<see cref="ReadAllTemplateElementsAsync"/>).
     /// </summary>
-    /// <remarks>Код без <c>|</c> чи з порожньою частиною адресою збору не є — порожній перелік.</remarks>
+    /// <remarks>A code without <c>|</c> or with an empty part is not a collection address - an empty list.</remarks>
     public async Task<IReadOnlyList<string>> ExpandTemplateAttributeAsync(
         int dataSourceId, string templateAttribute, CancellationToken ct)
     {
@@ -332,9 +332,9 @@ public sealed partial class PiSqlClientDataSource : ISearchableCatalogSource, IT
     }
 
     /// <summary>
-    /// ✎ all1217-pi-data-flow: <see cref="ExpandTemplateAttributeAsync"/> з ID кожного елемента. Однойменні елементи
-    /// шаблону (імена AF не унікальні) — окремі адреси <c>ім'я{ID}|атрибут</c>; унікальні імена — <c>ім'я|атрибут</c>, як
-    /// раніше (сирі точки наявних адрес не переїжджають).
+    /// ✎ all1217-pi-data-flow: <see cref="ExpandTemplateAttributeAsync"/> with each element's ID. Same-named elements
+    /// of a template (AF names are not unique) - separate addresses <c>name{ID}|attribute</c>; unique names - <c>name|attribute</c>, as
+    /// before (raw points of existing addresses do not move).
     /// </summary>
     public async Task<IReadOnlyList<SourceElementAddress>> ExpandTemplateAttributeElementsAsync(
         int dataSourceId, string templateAttribute, IReadOnlyDictionary<string, string> keyOwners, CancellationToken ct)
@@ -365,15 +365,15 @@ public sealed partial class PiSqlClientDataSource : ISearchableCatalogSource, IT
     }
 
     /// <summary>
-    /// Адреси збору елементів шаблону. ✎ огляд L #1312 MED-2: адреса — частина природного ключа сирої точки й НІКОЛИ не
-    /// переїжджає:
+    /// Collection addresses of template elements. ✎ review L #1312 MED-2: the address is part of the natural key of a raw point and NEVER
+    /// moves:
     /// <list type="number">
-    /// <item>елемент, якому адресу вже видано (<paramref name="owners"/>: адреса → ID), лишає її — і після появи двійника, і
-    /// після перейменування, і після зникнення двійника;</item>
-    /// <item>інакше <c>ім'я|атрибут</c> — лише якщо ім'я в шаблоні унікальне і цю адресу ще нікому не видано;</item>
-    /// <item>інакше (однойменні, або <c>ім'я|атрибут</c> належить іншому, зокрема зниклому елементу) — <c>ім'я{ID}|атрибут</c>.</item>
+    /// <item>an element that has already been issued an address (<paramref name="owners"/>: address → ID) keeps it - after a twin appears, after
+    /// a rename, and after the twin disappears;</item>
+    /// <item>otherwise <c>name|attribute</c> - only if the name is unique in the template and this address has not yet been issued to anyone;</item>
+    /// <item>otherwise (same-named, or <c>name|attribute</c> belongs to another, including a vanished, element) - <c>name{ID}|attribute</c>.</item>
     /// </list>
-    /// Елемент без ID — <c>ім'я|атрибут</c>, як до ID. <c>{}</c> заборонені в іменах AF — збігу зі справжнім ім'ям немає.
+    /// An element without ID - <c>name|attribute</c>, as before ID. <c>{}</c> are forbidden in AF names - there is no clash with a real name.
     /// </summary>
     internal static List<SourceElementAddress> ElementAddresses(
         IReadOnlyList<TemplateElement> elements, string attribute, IReadOnlyDictionary<string, string>? owners = null)
@@ -416,15 +416,15 @@ public sealed partial class PiSqlClientDataSource : ISearchableCatalogSource, IT
         }
     }
 
-    /// <summary>Параметр команди каталогу.</summary>
+    /// <summary>Catalog command parameter.</summary>
     internal sealed record CatalogParameter(string Name, OdbcType Type, object Value);
 
     /// <summary>
-    /// Команда каталогу: вид позицій, текст і параметри — окремо від виконання (тестований шов: живого RTQP немає).
+    /// Catalog command: entry kind, text and parameters - separate from execution (a testable seam: there is no live RTQP).
     /// </summary>
     internal sealed record CatalogCommand(string Kind, string Text, IReadOnlyList<CatalogParameter> Parameters);
 
-    /// <summary>Команди кореня: шаблони елементів, вʼюхи (лише з ключем <see cref="CatalogViewsQueryKey"/>), шаблони подій.</summary>
+    /// <summary>Root commands: element templates, views (only with key <see cref="CatalogViewsQueryKey"/>), event templates.</summary>
     internal IReadOnlyList<CatalogCommand> RootCommands(string dataSourceCode, string? search)
     {
         var term = Term(search);
@@ -446,8 +446,8 @@ public sealed partial class PiSqlClientDataSource : ISearchableCatalogSource, IT
     }
 
     /// <summary>
-    /// Команди вузла шаблону: перевизначений <see cref="CatalogTemplateQueryKey"/> — як був (одна команда); інакше — атрибути
-    /// шаблону й перелік елементів окремо (два звернення, кожне O(n), а не O(елементи × атрибути)).
+    /// Template node commands: an overridden <see cref="CatalogTemplateQueryKey"/> - as it was (one command); otherwise - template
+    /// attributes and the element list separately (two calls, each O(n), not O(elements × attributes)).
     /// </summary>
     internal IReadOnlyList<CatalogCommand> TemplateCommands(string dataSourceCode, string template, string? search)
     {
@@ -468,7 +468,7 @@ public sealed partial class PiSqlClientDataSource : ISearchableCatalogSource, IT
         ];
     }
 
-    /// <summary>Вузол шаблону з кількох читань: атрибути шаблону, далі елементи, позначка обрізання — одна, останньою.</summary>
+    /// <summary>A template node from several reads: template attributes, then elements, the truncation marker - one, last.</summary>
     internal static IReadOnlyList<SourceEntityDescriptor> TemplateNodeOrdered(IReadOnlyList<SourceEntityDescriptor> items)
     {
         var truncated = items.Any(i => i.Kind == SourceCatalogKinds.Truncated);
@@ -483,7 +483,7 @@ public sealed partial class PiSqlClientDataSource : ISearchableCatalogSource, IT
         return result;
     }
 
-    /// <summary>Команда шляхів ієрархії елемента за <c>ID</c>.</summary>
+    /// <summary>Command for element hierarchy paths by <c>ID</c>.</summary>
     internal CatalogCommand ElementsByNameCommand(string dataSourceCode, string elementName)
         => Command(
             dataSourceCode, ElementsByNameQueryKey, DefaultElementsByNameQuery, SourceCatalogKinds.Element, null, null,
@@ -496,13 +496,13 @@ public sealed partial class PiSqlClientDataSource : ISearchableCatalogSource, IT
                 ? new CatalogParameter("elementId", OdbcType.UniqueIdentifier, guid)
                 : Text("elementId", elementId));
 
-    /// <summary>Команда вузла шаблону: ім'я шаблону — параметром, не в тексті.</summary>
+    /// <summary>Template node command: the template name - as a parameter, not in the text.</summary>
     internal CatalogCommand TemplateCommand(string dataSourceCode, string template, string? search)
         => Command(
             dataSourceCode, CatalogTemplateQueryKey, DefaultCatalogTemplateQuery, SourceCatalogKinds.ElementTemplate,
             "(e.Name LIKE ? OR a.Name LIKE ?)", Term(search), Text("template", template));
 
-    /// <summary>Команда атрибутів елемента: вузол <see cref="ElementNodePrefix"/> — за <c>ID</c>, інакше — за іменем.</summary>
+    /// <summary>Element attributes command: node <see cref="ElementNodePrefix"/> - by <c>ID</c>, otherwise - by name.</summary>
     internal CatalogCommand ElementCommand(string dataSourceCode, string elementPath, string? search)
     {
         if (elementPath.StartsWith(ElementNodePrefix, StringComparison.Ordinal))
@@ -522,16 +522,16 @@ public sealed partial class PiSqlClientDataSource : ISearchableCatalogSource, IT
             "a.Name LIKE ?", Term(search), Text("element", elementPath));
     }
 
-    /// <summary>Розмір сторінки переліку елементів шаблону (<see cref="ReadAllTemplateElementsAsync"/>).</summary>
+    /// <summary>Page size of the template element list (<see cref="ReadAllTemplateElementsAsync"/>).</summary>
     internal const int TemplateElementsPageSize = PiAfCatalogReader.MaxNodesPerLevel;
 
     /// <summary>
-    /// Команда переліку елементів шаблону (PI-FLOW-C); <paramref name="after"/> — ключ сторінки: умова
-    /// <c>e.Name &gt; ?</c> у ТИПОВОМУ тексті (у перевизначений текст умову надійно не вставити — він читається цілим).
+    /// Command for the template element list (PI-FLOW-C); <paramref name="after"/> - the page key: the condition
+    /// <c>e.Name &gt; ?</c> in the DEFAULT text (a condition cannot be reliably inserted into an overridden text - it is read whole).
     /// </summary>
     /// <remarks>
-    /// ✎ all1217-pi-data-flow: <paramref name="inclusive"/> — <c>e.Name &gt;= ?</c>: однойменні елементи на межі сторінки
-    /// перечитуються наступною сторінкою (дедуплікація — за ID), а не губляться.
+    /// ✎ all1217-pi-data-flow: <paramref name="inclusive"/> - <c>e.Name &gt;= ?</c>: same-named elements at a page boundary
+    /// are re-read by the next page (deduplication - by ID), not lost.
     /// </remarks>
     internal CatalogCommand TemplateElementsCommand(string dataSourceCode, string template, string? after = null, bool inclusive = false)
     {
@@ -549,19 +549,19 @@ public sealed partial class PiSqlClientDataSource : ISearchableCatalogSource, IT
     }
 
     /// <summary>
-    /// УСІ елементи шаблону (кожен раз): типовий текст — сторінками по <see cref="TemplateElementsPageSize"/> рядків
-    /// ключем <c>e.Name &gt; останнє</c> (<c>ORDER BY e.Name</c>); перевизначений — одним читанням без стелі.
+    /// ALL template elements (each once): the default text - in pages of <see cref="TemplateElementsPageSize"/> rows
+    /// by key <c>e.Name &gt; last</c> (<c>ORDER BY e.Name</c>); an overridden one - in a single read without a ceiling.
     /// </summary>
     /// <remarks>
-    /// ⛔ Огляд #1092: стеля <see cref="PiAfCatalogReader.MaxNodesPerLevel"/> — для екрана каталогу; у зборі вона
-    /// мовчки лишала елементи понад тисячу без даних. Ключ, а не <c>OFFSET/FETCH</c>: підтримку останнього в RTQP не
-    /// перевірено (PI недоступний з машини розробки), а <c>WHERE … &gt; ?</c> з <c>ORDER BY</c> — та сама форма, що
-    /// вже працює в каталозі. Ключ, що не просунувся, зупиняє читання (запобіжник від нескінченного циклу).
+    /// ⛔ Review #1092: the <see cref="PiAfCatalogReader.MaxNodesPerLevel"/> ceiling is for the catalog screen; in collection it
+    /// silently left elements beyond a thousand without data. A key, not <c>OFFSET/FETCH</c>: support for the latter in RTQP has not
+    /// been verified (PI is unavailable from the development machine), while <c>WHERE ... &gt; ?</c> with <c>ORDER BY</c> is the same shape that
+    /// already works in the catalog. A key that did not advance stops the read (a safeguard against an infinite loop).
     /// </remarks>
-    /// <param name="dataSourceCode">Код джерела (ключі перевизначення).</param>
-    /// <param name="template">Ім'я шаблону.</param>
-    /// <param name="run">Виконує команду й читає результат (шов для тестів: живого RTQP немає).</param>
-    /// <param name="ct">Скасування.</param>
+    /// <param name="dataSourceCode">Source code (override keys).</param>
+    /// <param name="template">Template name.</param>
+    /// <param name="run">Executes the command and reads the result (a seam for tests: there is no live RTQP).</param>
+    /// <param name="ct">Cancellation.</param>
     internal async Task<IReadOnlyList<string>> ReadAllTemplateElementsAsync(
         string dataSourceCode,
         string template,
@@ -574,9 +574,9 @@ public sealed partial class PiSqlClientDataSource : ISearchableCatalogSource, IT
     }
 
     /// <summary>
-    /// ✎ all1217-pi-data-flow: усі елементи шаблону з ID (кожен раз; без ID — кожне ім'я раз). Сторінка, що впирається в
-    /// стелю, віддає однойменний «хвіст» наступній сторінці (<c>e.Name &gt;= останнє</c>) — однойменні елементи на межі
-    /// не губляться; дедуплікація за ID. Сторінка з одного імені — далі строго <c>&gt;</c> (запобіжник від циклу).
+    /// ✎ all1217-pi-data-flow: all template elements with ID (each once; without ID - each name once). A page that hits
+    /// the ceiling hands the same-named "tail" to the next page (<c>e.Name &gt;= last</c>) - same-named elements at the boundary
+    /// are not lost; deduplication by ID. A page of a single name - then strictly <c>&gt;</c> (a safeguard against a loop).
     /// </summary>
     internal async Task<IReadOnlyList<TemplateElement>> ReadAllTemplateElementIdsAsync(
         string dataSourceCode,
@@ -603,7 +603,7 @@ public sealed partial class PiSqlClientDataSource : ISearchableCatalogSource, IT
             var nextInclusive = false;
             if (paged && page.Full && tail is not null && page.Elements.All(e => e.Id is not null))
             {
-                // Хвіст з імені `tail` — у наступну сторінку разом з рештою однойменних.
+                // The tail from name `tail` - into the next page together with the rest of the same-named ones.
                 var head = rows.Where(e => !string.Equals(e.Name, tail, StringComparison.OrdinalIgnoreCase)).ToList();
                 if (head.Count > 0)
                 {
@@ -625,20 +625,20 @@ public sealed partial class PiSqlClientDataSource : ISearchableCatalogSource, IT
         }
     }
 
-    /// <summary>Елемент шаблону: ім'я і ID (<c>null</c> — перевизначений запит без колонки <c>ElementId</c>).</summary>
+    /// <summary>Template element: name and ID (<c>null</c> - an overridden query without the <c>ElementId</c> column).</summary>
     internal sealed record TemplateElement(string Name, string? Id);
 
-    /// <summary>Сторінка переліку елементів шаблону.</summary>
-    /// <param name="Elements">Елементи (без порожніх імен).</param>
-    /// <param name="Full">Прочитано рівно стелю сторінки — далі можуть бути ще рядки.</param>
-    /// <param name="Last">Останнє непорожнє ім'я — ключ наступної сторінки.</param>
+    /// <summary>Page of the template element list.</summary>
+    /// <param name="Elements">Elements (without empty names).</param>
+    /// <param name="Full">Exactly the page ceiling was read - there may be more rows.</param>
+    /// <param name="Last">Last non-empty name - the next page key.</param>
     internal sealed record TemplateElementPage(IReadOnlyList<TemplateElement> Elements, bool Full, string? Last)
     {
-        /// <summary>Імена елементів сторінки.</summary>
+        /// <summary>Element names of the page.</summary>
         public IReadOnlyList<string> Names => [.. Elements.Select(e => e.Name)];
     }
 
-    /// <summary>Не більше <paramref name="limit"/> рядків переліку елементів шаблону; <c>ElementId</c> — необов'язкова.</summary>
+    /// <summary>No more than <paramref name="limit"/> rows of the template element list; <c>ElementId</c> - optional.</summary>
     internal static async Task<TemplateElementPage> ReadTemplateElementPageAsync(
         DbDataReader reader, int limit, CancellationToken ct)
     {
@@ -665,7 +665,7 @@ public sealed partial class PiSqlClientDataSource : ISearchableCatalogSource, IT
         return new TemplateElementPage(elements, rows >= limit, last);
     }
 
-    /// <summary>Шаблон <c>LIKE</c> для пошуку: <c>%term%</c>, де <c>[</c>, <c>%</c>, <c>_</c> — літерали.</summary>
+    /// <summary>A <c>LIKE</c> pattern for search: <c>%term%</c>, where <c>[</c>, <c>%</c>, <c>_</c> are literals.</summary>
     internal static string LikePattern(string term)
     {
         ArgumentNullException.ThrowIfNull(term);
@@ -675,8 +675,8 @@ public sealed partial class PiSqlClientDataSource : ISearchableCatalogSource, IT
     }
 
     /// <summary>
-    /// Текст із ключа (спершу джерела, далі спільний) або типовий; пошук — умовою <paramref name="filter"/> лише в
-    /// ТИПОВОМУ тексті (у перевизначений текст умову не вставити надійно — там фільтрує викликач у пам'яті).
+    /// Text from the key (the source's first, then the shared one) or the default; search - by the <paramref name="filter"/> condition only in
+    /// the DEFAULT text (a condition cannot be reliably inserted into an overridden text - there the caller filters in memory).
     /// </summary>
     private CatalogCommand Command(
         string dataSourceCode, string key, string fallback, string kind, string? filter, string? term,
@@ -699,7 +699,7 @@ public sealed partial class PiSqlClientDataSource : ISearchableCatalogSource, IT
         return new CatalogCommand(kind, WithFilter(fallback, filter), parameters);
     }
 
-    /// <summary>Умова перед <c>ORDER BY</c>: <c>AND</c>, якщо <c>WHERE</c> уже є, інакше <c>WHERE</c>.</summary>
+    /// <summary>Condition before <c>ORDER BY</c>: <c>AND</c> if <c>WHERE</c> already exists, otherwise <c>WHERE</c>.</summary>
     private static string WithFilter(string text, string condition)
     {
         var order = text.LastIndexOf("ORDER BY", StringComparison.OrdinalIgnoreCase);
@@ -713,7 +713,7 @@ public sealed partial class PiSqlClientDataSource : ISearchableCatalogSource, IT
 
     private static CatalogParameter Text(string name, string value) => new(name, OdbcType.NVarChar, value);
 
-    /// <summary>Виконує команду каталогу на орендованому з'єднанні.</summary>
+    /// <summary>Executes a catalog command on a leased connection.</summary>
     private async Task<T> RunAsync<T>(
         OdbcConnection connection, CatalogCommand catalog, Func<DbDataReader, Task<T>> read, CancellationToken ct)
     {
@@ -729,12 +729,12 @@ public sealed partial class PiSqlClientDataSource : ISearchableCatalogSource, IT
     }
 
     /// <summary>
-    /// Рядки кореня → позиції виду <paramref name="kind"/>: шаблон елементів відкривається (шлях
-    /// <see cref="TemplateNode"/>), шаблон подій і вʼюха — ні (шлях <c>null</c>: адресуються іменем).
+    /// Root rows → entries of kind <paramref name="kind"/>: an element template opens (path
+    /// <see cref="TemplateNode"/>), an event template and a view do not (path <c>null</c>: addressed by name).
     /// </summary>
     /// <remarks>
-    /// Колонки: <c>TemplateName</c> (для вʼюхи — <c>ViewName</c> і необов'язкова <c>TemplateName</c>) у будь-якому
-    /// порядку. Понад <see cref="PiAfCatalogReader.MaxNodesPerLevel"/> — позначка <see cref="SourceCatalogKinds.Truncated"/>.
+    /// Columns: <c>TemplateName</c> (for a view - <c>ViewName</c> and optional <c>TemplateName</c>) in any
+    /// order. Beyond <see cref="PiAfCatalogReader.MaxNodesPerLevel"/> - the <see cref="SourceCatalogKinds.Truncated"/> marker.
     /// </remarks>
     public static async Task<IReadOnlyList<SourceEntityDescriptor>> ReadRootNamesAsync(
         DbDataReader reader, string kind, CancellationToken ct)
@@ -784,12 +784,12 @@ public sealed partial class PiSqlClientDataSource : ISearchableCatalogSource, IT
     }
 
     /// <summary>
-    /// Рядки вузла шаблону → елементи шаблону (відкриваються: шлях <see cref="ElementNode"/> за <c>ID</c>, без
-    /// <c>ID</c> — ім'я елемента) і атрибути шаблону (кожне ім'я один раз, підпис <c>шаблон › атрибут</c>).
+    /// Template node rows → template elements (they open: path <see cref="ElementNode"/> by <c>ID</c>, without
+    /// <c>ID</c> - the element name) and template attributes (each name once, label <c>template › attribute</c>).
     /// </summary>
     /// <remarks>
-    /// ⛔ Понад <see cref="PiSqlClientDataSource.MaxCatalogRows"/> рядків — позначка <see cref="SourceCatalogKinds.Truncated"/>
-    /// останньою позицією, а не мовчки обрізаний вузол (огляд #1089).
+    /// ⛔ Beyond <see cref="PiSqlClientDataSource.MaxCatalogRows"/> rows - the <see cref="SourceCatalogKinds.Truncated"/> marker
+    /// as the last entry, not a silently truncated node (review #1089).
     /// </remarks>
     public static async Task<IReadOnlyList<SourceEntityDescriptor>> ReadTemplateNodeAsync(
         DbDataReader reader, string template, CancellationToken ct)
@@ -798,8 +798,8 @@ public sealed partial class PiSqlClientDataSource : ISearchableCatalogSource, IT
         ArgumentException.ThrowIfNullOrWhiteSpace(template);
 
         var row = new CatalogRow(reader);
-        // ✎ all1217-pi-data-flow: ключ — ID елемента (імена в AF повторюються: Flert_real має два «1300-EDV-001» у різних
-        // гілках — другий раніше губився); без ID — ім'я, як було.
+        // ✎ all1217-pi-data-flow: the key is the element ID (names in AF repeat: Flert_real has two "1300-EDV-001" in different
+        // branches - the second used to get lost); without ID - the name, as before.
         var elements = new Dictionary<string, (string Name, string? Id)>(StringComparer.OrdinalIgnoreCase);
         var attributes = new Dictionary<string, (string? Uom, string? DataType)>(StringComparer.OrdinalIgnoreCase);
         var rows = 0;
@@ -832,8 +832,8 @@ public sealed partial class PiSqlClientDataSource : ISearchableCatalogSource, IT
 
         var result = new List<SourceEntityDescriptor>(elements.Count + attributes.Count + 1);
 
-        // ⛔ Q2 людини: «атрибут не має ходити сам, він сам собі не належить» — атрибут шаблону без шляху (не
-        // відкривається), але з власником у підписі; збирається розгортанням на елементи шаблону (PI-FLOW-C).
+        // ⛔ Human's Q2: "an attribute must not walk on its own, it does not belong to itself" - a template attribute without a path (does not
+        // open), but with an owner in the label; collected by expanding to the template elements (PI-FLOW-C).
         result.AddRange(attributes.Select(a => new SourceEntityDescriptor(
             $"{template}|{a.Key}", Chain(template, a.Key), null, a.Value.Uom, a.Value.DataType, null,
             SourceCatalogKinds.TemplateAttribute)));
@@ -851,13 +851,13 @@ public sealed partial class PiSqlClientDataSource : ISearchableCatalogSource, IT
     }
 
     /// <summary>
-    /// Рядки вузла елемента → атрибути з адресою збору <c>елемент|атрибут</c> у шляху і підписом
-    /// <c>шаблон › елемент › атрибут</c>.
+    /// Element node rows → attributes with the collection address <c>element|attribute</c> in the path and the label
+    /// <c>template › element › attribute</c>.
     /// </summary>
     /// <remarks>
-    /// ⛔ Шлях = <c>елемент|атрибут</c>, а не ім'я елемента (як у плаского каталогу): сутність без зіставлень полів
-    /// збирається за <c>EntityPath</c> (<c>CollectionRunner.Paths</c>), і шлях-елемент давав пару (елемент, елемент)
-    /// → 0 точок (FEATURE-PI-DATA-FLOW §2.9). Повтор імені атрибута (запит за іменем) — раз.
+    /// ⛔ Path = <c>element|attribute</c>, not the element name (as in the flat catalog): an entity without field mappings
+    /// is collected by <c>EntityPath</c> (<c>CollectionRunner.Paths</c>), and an element path gave the pair (element, element)
+    /// → 0 points (FEATURE-PI-DATA-FLOW §2.9). A repeated attribute name (query by name) - once.
     /// </remarks>
     public static async Task<IReadOnlyList<SourceEntityDescriptor>> ReadElementAttributesAsync(
         DbDataReader reader, CancellationToken ct)
@@ -907,7 +907,7 @@ public sealed partial class PiSqlClientDataSource : ISearchableCatalogSource, IT
         return result;
     }
 
-    /// <summary>Рядки переліку елементів шаблону → імена (кожне раз), усі — без стелі.</summary>
+    /// <summary>Template element list rows → names (each once), all - without a ceiling.</summary>
     public static async Task<IReadOnlyList<string>> ReadTemplateElementsAsync(DbDataReader reader, CancellationToken ct)
     {
         var page = await ReadTemplateElementPageAsync(reader, int.MaxValue, ct).ConfigureAwait(false);
@@ -915,12 +915,12 @@ public sealed partial class PiSqlClientDataSource : ISearchableCatalogSource, IT
     }
 
     /// <summary>
-    /// Рядок результату каталогу: читається ЦІЛИМ у порядку колонок (<see cref="DbDataReader.GetValues"/>), колонки
-    /// шукаються за іменем.
+    /// A catalog result row: read WHOLE in column order (<see cref="DbDataReader.GetValues"/>), columns
+    /// are looked up by name.
     /// </summary>
     /// <remarks>
-    /// ⛔ Під <see cref="CommandBehavior.SequentialAccess"/> назад не можна: звернення за іменем у «своєму» порядку
-    /// ламало весь вузол, коли перевизначений адміністратором запит віддавав колонки в іншому порядку (огляд #1089).
+    /// ⛔ Under <see cref="CommandBehavior.SequentialAccess"/> going back is impossible: access by name in "its own" order
+    /// broke the whole node when the administrator-overridden query returned columns in a different order (review #1089).
     /// </remarks>
     private sealed class CatalogRow
     {

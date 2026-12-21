@@ -2,15 +2,15 @@ import type { PermitTypeColumn, PermitTypeRule, PermitTypeTable } from '../api/t
 import { ColumnDataTypes, ListScopes, ReservedColumnCode, isValidCode, type TypeDraft } from './draftTypes';
 
 /*
- * Перевірки робочої копії до збереження — дзеркало `PermitTypeDefinitionValidator` сервера (PM-03).
- * Ключі `messageKey` ТІ САМІ (`err.ECR-PRM-0422.*`), тож текст береться з того самого каталогу, що й
- * відмова сервера: людина читає одне речення і до `PUT`, і після нього.
+ * Working copy checks before saving — a mirror of the server's `PermitTypeDefinitionValidator` (PM-03).
+ * The `messageKey` keys are THE SAME (`err.ECR-PRM-0422.*`), so the text comes from the same catalog as
+ * the server's refusal: the person reads one sentence both before `PUT` and after it.
  *
- * Сервер зупиняється на першій відмові, клієнт збирає ВСІ — по одній на стовпець, щоб не заливати
- * екран. Перевірки, яким потрібна база (існування спільного довідника, одиниця), тут не живуть.
+ * The server stops at the first refusal, the client collects ALL — one per column, so as not to flood
+ * the screen. Checks that need the database (existence of a shared registry, the unit) do not live here.
  */
 
-/** Одна відмова: ключ каталогу, підстановки й адреса в моделі (щоб підсвітити рядок). */
+/** /** One refusal: the catalog key, substitutions and the address in the model (to highlight the row). */
 export interface DraftProblem {
   readonly messageKey: string;
   readonly params: Readonly<Record<string, string | number>>;
@@ -19,9 +19,9 @@ export interface DraftProblem {
 }
 
 export interface ValidateOptions {
-  /** Код типу: з нього складаються коди реєстрів (`PRM_<тип>_<таблиця>`), обмежені 64 символами. */
+  /** Type code: registry codes are composed from it (`PRM_<type>_<table>`), limited to 64 characters. */
   readonly typeCode: string;
-  /** Опублікований склад, якщо відомий: опублікованого не можна зламати. */
+  /** Published composition, if known: a published one cannot be broken. */
   readonly published?: TypeDraft | null | undefined;
 }
 
@@ -40,7 +40,7 @@ function problem(
   return { messageKey: key(name), params, ...where };
 }
 
-/** Код реєстру вміщується в довжину коду (64). */
+/** /** The registry code fits into the code length (64). */
 const registryCodeOk = (code: string): boolean => isValidCode(code);
 
 function listProblem(typeCode: string, table: PermitTypeTable, column: PermitTypeColumn, tableCodes: Set<string>): DraftProblem | null {
@@ -91,7 +91,7 @@ function numericProblem(column: PermitTypeColumn, tableCode: string): DraftProbl
   return ok ? null : problem('numericFormat', { columnCode: column.code }, { tableCode, columnCode: column.code });
 }
 
-/** Перша відмова стовпця за порядком сервера. */
+/** /** The column's first refusal in server order. */
 function columnProblem(
   typeCode: string,
   table: PermitTypeTable,
@@ -133,10 +133,10 @@ function ruleProblems(rules: readonly PermitTypeRule[]): DraftProblem[] {
   return out;
 }
 
-/** Таблиця, що через інші посилається на себе, не публікується (`siblingCycle`). */
+/** /** A table that refers to itself through others is not published (`siblingCycle`). */
 function cycleProblem(tables: readonly PermitTypeTable[]): DraftProblem | null {
   const known = new Set(tables.map((table) => table.code.toLowerCase()));
-  // Самопосилання й невідомі таблиці вже названі siblingUnknown — у коло їх не беремо (як сервер).
+  // Self-references and unknown tables are already named siblingUnknown — we do not take them into the cycle (like the server).
   const edges = new Map(
     tables.map((table) => [
       table.code.toLowerCase(),
@@ -195,7 +195,7 @@ function publishedProblems(draft: TypeDraft, published: TypeDraft): DraftProblem
   return out;
 }
 
-/** Усі відмови складу типу. Порожній масив — сервер прийме `PUT`. */
+/** /** All refusals of the type composition. An empty array — the server will accept `PUT`. */
 export function validateDraft(draft: TypeDraft, options: ValidateOptions): DraftProblem[] {
   const out: DraftProblem[] = [];
   if (!hasText(draft.nameL10n)) out.push(problem('nameRequired', { item: 'type' }));
@@ -237,7 +237,7 @@ export function validateDraft(draft: TypeDraft, options: ValidateOptions): Draft
   return out;
 }
 
-/** Додаткова вимога публікації: хоч одна таблиця. */
+/** /** An additional publication requirement: at least one table. */
 export function validateForPublish(draft: TypeDraft): DraftProblem[] {
   return draft.tables.length === 0 ? [problem('noTables')] : [];
 }

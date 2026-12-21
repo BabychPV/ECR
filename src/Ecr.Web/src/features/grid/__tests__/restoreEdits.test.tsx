@@ -11,19 +11,19 @@ import { LoginPage } from '@/pages/LoginPage';
 import { DocumentPage } from '@/pages/DocumentPage';
 
 /**
- * `ФВ-3.6`: правки, що загинули разом із сесією, ПОВЕРТАЮТЬСЯ, а не просто
- * оплакуються.
+ * `FR-3.6`: edits that died with the session COME BACK, rather than just
+ * being mourned.
  *
- * ⚠ Набір ходить лише публічними шляхами продукту: `useDocumentPending` (як
- * `DocumentPage`), справжній `401` через `apiFetch`, справжній `LoginPage`,
- * справжній `DocumentPage`. Жодного імпорту з нових модулів і жодного прямого
- * запису у сховище браузера — інакше мутація «пиши в `localStorage`» або
- * «застосуй чужий слід» пройшла б повз: тест довів би, що модуль працює, а не
- * що працює продукт.
+ * ⚠ The suite goes only through the product's public paths: `useDocumentPending` (like
+ * `DocumentPage`), a real `401` via `apiFetch`, a real `LoginPage`,
+ * a real `DocumentPage`. No imports from the new modules and no direct
+ * writes to browser storage — otherwise a mutation like "write to `localStorage`" or
+ * "apply someone else's trail" would slip through: the test would prove that the module works, not
+ * that the product works.
  *
- * ⛔ Сітка підмінена (`D1-12`, як у наборах сторінки документа): `RevoGrid`
- * тягне власні запити й до відновлення стосунку не має. Зріз, який читає
- * перевірка версій, приходить тим самим `GET`, що й для сітки.
+ * ⛔ The grid is mocked (`D1-12`, as in the document page suites): `RevoGrid`
+ * pulls its own requests and has no bearing on the restore. The slice that the version
+ * check reads arrives by the same `GET` as for the grid.
  */
 vi.mock('@/features/grid/SheetTables', () => ({
   SheetTables: (): JSX.Element => <div data-testid="grid-stub" />,
@@ -39,18 +39,18 @@ const DocumentId = 7;
 const TableInstanceId = 1;
 
 /**
- * Період зрізу, у якому правили.
+ * Period of the slice that was edited.
  *
- * ⚠ Навмисно НЕ той, що відкриє сторінка (вона бере поточний з календаря):
- * слід несе адресу зрізу сам, і відновлення не має залежати від того, який
- * період людина бачить у момент повернення.
+ * ⚠ Deliberately NOT the one the page will open (it takes the current one from the calendar):
+ * the trail carries the slice address itself, and the restore must not depend on which
+ * period the person sees at the moment of return.
  */
 const PeriodKey = 202401;
 
-/** Версія рядків на момент правки. */
+/** Row version at the time of the edit. */
 const BaseVersion = 'AAA=';
 
-/** ⛔ Рядок `r3` за час простою змінив хтось інший — його правка не поїде. */
+/** ⛔ Row `r3` was changed by someone else while idle — its edit will not go. */
 const ChangedVersion = 'CHANGED=';
 
 const STRINGS: Record<string, string> = {
@@ -73,10 +73,10 @@ function json(body: unknown, status = 200): Response {
 }
 
 /**
- * Сервер: `401` на будь-який API, доки сесію не відкрито входом.
+ * Server: `401` for any API until the session is opened by sign-in.
  *
- * @param meUserId чий профіль віддає `/api/v1/me`.
- * @param signedIn почати вже з відкритою сесією (сценарії без сторінки входу).
+ * @param meUserId whose profile `/api/v1/me` returns.
+ * @param signedIn start already with an open session (scenarios without a sign-in page).
  */
 function stubServer(meUserId: number, signedIn = false): void {
   const language = `restore-${String(++lang)}`;
@@ -119,15 +119,15 @@ function stubServer(meUserId: number, signedIn = false): void {
         });
       }
 
-      // ⛔ Збереження НЕ ЗАВЕРШУЄТЬСЯ навмисно. Відновлена правка — звичайна
-      // незбережена зміна, тож за 500 мс її підхоплює автозбереження і, якщо
-      // сервер відповість, вона зі сховища зникне. Перевірка міряє РЕЗУЛЬТАТ
-      // відновлення, а не швидкість власного `expect` проти дебаунсу.
+      // ⛔ Saving does NOT COMPLETE deliberately. A restored edit is an ordinary
+      // unsaved change, so after 500 ms autosave picks it up and, if the
+      // server responds, it disappears from the store. The check measures the RESULT of
+      // the restore, not the speed of its own `expect` against the debounce.
       if (init?.method === 'PATCH') return await new Promise<Response>(() => undefined);
 
       if (url.includes('/tables/status')) return json([]);
 
-      // Зріз таблиці: саме за ним звіряються версії рядків.
+      // Table slice: row versions are checked against it.
       if (/\/tables\/\d+(\/compact)?$/u.test(url)) {
         return json({
           columns: [],
@@ -187,11 +187,11 @@ function wrapper({ children }: { children: ReactNode }): JSX.Element {
 }
 
 /**
- * Власник правив три комірки, жодна не встигла піти, сесія впала.
+ * The owner edited three cells, none managed to go out, the session dropped.
  *
- * ⚠ Усі три введені з однією версією рядка — саме так їх і бачив редактор.
- * Розходиться з ними лише те, що станеться на СЕРВЕРІ, доки людина
- * входитиме заново.
+ * ⚠ All three were entered with one row version — exactly as the editor saw them.
+ * The only divergence is what will happen on the SERVER while the person
+ * signs in again.
  */
 async function loseThreeEdits(): Promise<void> {
   const { unmount } = renderHook(() => useDocumentPending(DocumentId, Owner), { wrapper });
@@ -208,7 +208,7 @@ async function loseThreeEdits(): Promise<void> {
 
   await apiFetch(`/api/v1/documents/${String(DocumentId)}`).catch(() => undefined);
 
-  // Перезавантаження сторінки: пам'ять зникає.
+  // Page reload: memory vanishes.
   unmount();
   resetPending();
 }
@@ -241,18 +241,18 @@ async function signIn(): Promise<void> {
   fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
 }
 
-/** Ключі сховища, що стосуються сліду. */
+/** Storage keys related to the trail. */
 function traceKeys(store: Storage): string[] {
   return Array.from({ length: store.length }, (_, i) => store.key(i) ?? '').filter((key) =>
     key.includes('lostEdits'),
   );
 }
 
-/** Mantine у jsdom іде довго — той самий поріг, що в наборах сторінки документа. */
+/** Mantine in jsdom is slow — the same threshold as in the document page suites. */
 const SlowEnvTimeout = 400_000;
 const SettleTimeout = 30_000;
 
-/** Чекає, доки сторінка документа справді з'явилася (її власна дія). */
+/** Waits until the document page has actually appeared (its own action). */
 async function documentShown(): Promise<void> {
   await screen.findByRole('button', { name: '⟦document.validate⟧' }, { timeout: SlowEnvTimeout });
 }
@@ -276,14 +276,14 @@ describe('відновлення незбережених правок післ�
       stubServer(Owner);
       await loseThreeEdits();
 
-      // ⛔ Слід — у вкладці (`sessionStorage`), не в браузері назавжди: у ньому
-      // тепер лежать ВВЕДЕНІ ЧИСЛА, а не лише їх кількість.
+      // ⛔ The trail lives in the tab (`sessionStorage`), not in the browser forever: it
+      // now holds the ENTERED NUMBERS, not just their count.
       expect(traceKeys(localStorage)).toEqual([]);
       expect(traceKeys(sessionStorage)).toHaveLength(1);
 
       await signIn();
 
-      // Вхід пропонує ПОВЕРНУТИ, а не повідомляє про втрату.
+      // Sign-in offers to RESTORE, rather than reporting a loss.
       const offer = await screen.findByRole('alert');
       expect(offer.textContent).toContain(
         `⟦login.restoreEdits.text (count=3, documentId=${String(DocumentId)})⟧`,
@@ -293,7 +293,7 @@ describe('відновлення незбережених правок післ�
 
       await documentShown();
 
-      // ✎ DOCUX L7: на сторінці документа пропозиція — у рядку повідомлень (рішення потрібне — завжди видима).
+      // ✎ DOCUX L7: on the document page the offer is in the messages row (a decision is needed — always visible).
       const banner = await screen.findByTestId('notice-restore-edits', {}, { timeout: SettleTimeout });
       expect(banner.textContent).toContain('⟦document.restoreEdits.text (count=3)⟧');
 
@@ -302,10 +302,10 @@ describe('відновлення незбережених правок післ�
       await screen.findByTestId('notice-restore-result', {}, { timeout: SettleTimeout });
 
       /*
-       * ⛔ Головне твердження: правка стала звичайною незбереженою зміною
-       * документа — тією самою, яку введе автозбереження. Не «банер зник» і не
-       * «запит пішов»: сховище незбереженого і є те місце, з якого правка
-       * зникла на `401`.
+       * ⛔ The main assertion: the edit became an ordinary unsaved change of the
+       * document — the very one autosave will pick up. Not "the banner disappeared" and not
+       * "the request went": the unsaved store is the place from which the edit
+       * vanished on `401`.
        */
       const restored = pendingSlices();
       expect(restored).toHaveLength(1);
@@ -315,14 +315,14 @@ describe('відновлення незбережених правок післ�
         restored[0]?.edits.map((edit) => `${edit.rowKey}.${edit.columnCode}=${String(edit.value)}`).sort(),
       ).toEqual(['r1.A=5', 'r2.B=6']);
 
-      // ⛔ Конфліктну правку НЕ застосовано мовчки: її названо на екрані — повним переліком у вкладці Status
-      // (✎ DOCUX L7: «Details» підсумку в рядку повідомлень).
+      // ⛔ The conflicting edit is NOT applied silently: it is named on screen — with a full list in the Status tab
+      // (✎ DOCUX L7: "Details" of the summary in the messages row).
       fireEvent.click(screen.getByRole('button', { name: '⟦document.notices.details⟧' }));
       const conflicts = await screen.findAllByTestId('restore-edits-conflict', {}, { timeout: SettleTimeout });
       expect(conflicts).toHaveLength(1);
       expect(conflicts[0]?.textContent).toContain('r3');
 
-      // Слід витрачено: повторного показу вже нема чим зробити.
+      // The trail is spent: there is nothing left to show it again with.
       expect(traceKeys(sessionStorage)).toEqual([]);
     },
     SlowEnvTimeout,
@@ -341,12 +341,12 @@ describe('відновлення незбережених правок післ�
 
       expect(traceKeys(sessionStorage)).toEqual([]);
 
-      // ⚠ Доказ не в сховищі, а на екрані: відкриваємо той самий документ.
+      // ⚠ The proof is not in the store but on screen: we open the same document.
       //
-      // ⛔ `cleanup()`, а не `document.body.innerHTML = ''`: другий лишає
-      // `@testing-library` з контейнерами, яких уже немає в документі, і її
-      // власне прибирання після тесту падає `NotFoundError` — кожен тест із
-      // цього файлу «провалювався» рівно так, нічого не довівши.
+      // ⛔ `cleanup()`, not `document.body.innerHTML = ''`: the latter leaves
+      // `@testing-library` with containers that are no longer in the document, and its
+      // own post-test cleanup fails with `NotFoundError` — every test in
+      // this file "failed" exactly that way, proving nothing.
       cleanup();
       stubServer(Owner, true);
       show(`/documents/${String(DocumentId)}`);
@@ -376,8 +376,8 @@ describe('відновлення незбережених правок післ�
         expect(screen.queryByTestId('notice-restore-edits')).toBeNull();
       });
 
-      // ⛔ Відхилення — це відмова від правок, а не відкладання: у сховищі
-      // незбереженого порожньо, і слід витрачено.
+      // ⛔ Dismissal is a refusal of the edits, not a postponement: the unsaved
+      // store is empty, and the trail is spent.
       expect(pendingSlices()).toHaveLength(0);
       expect(traceKeys(sessionStorage)).toEqual([]);
     },
@@ -390,7 +390,7 @@ describe('відновлення незбережених правок післ�
       stubServer(Owner);
       await loseThreeEdits();
 
-      // Той самий комп'ютер, та сама вкладка — інша людина.
+      // The same computer, the same tab — a different person.
       cleanup();
       stubServer(Stranger, true);
       show(`/documents/${String(DocumentId)}`);
@@ -399,7 +399,7 @@ describe('відновлення незбережених правок післ�
       expect(screen.queryByTestId('notice-restore-edits')).toBeNull();
       expect(pendingSlices()).toHaveLength(0);
 
-      // ⚠ І слід власника на місці: чужий сеанс його не витратив.
+      // ⚠ And the owner's trail is in place: someone else's session did not spend it.
       expect(traceKeys(sessionStorage)).toHaveLength(1);
     },
     SlowEnvTimeout,

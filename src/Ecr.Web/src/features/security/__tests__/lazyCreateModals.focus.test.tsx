@@ -7,16 +7,16 @@ import { testTheme } from '@/test/render';
 import { LazyCreateRoleModal, LazyCreateUserModal } from '../lazyCreateModals';
 
 /**
- * WCAG 2.4.3: «New role» / «New user» (`lazyCreateModals.tsx`, D-132) — натиснули РАНІШЕ, ніж приїхав чанк.
+ * WCAG 2.4.3: "New role" / "New user" (`lazyCreateModals.tsx`, D-132) — clicked EARLIER than the chunk arrived.
  *
- * ⛔ Діалог монтується ВЖЕ відкритим, `returnFocus` Mantine переходу `opened` false → true не бачить, і після закриття
- * фокус падав на `BODY`. Чанк тримає `vi.mock` із воротами — модуль віддається лише після кліку; кожен модуль
- * вантажиться у файлі раз, тож на модуль — один тест.
+ * ⛔ The dialog mounts ALREADY open, Mantine's `returnFocus` does not see the `opened` false → true transition, and after closing
+ * focus fell on `BODY`. The chunk holds a `vi.mock` with a gate — the module is released only after the click; each module
+ * is loaded once per file, so one test per module.
  *
- * Мутаційний доказ: прибрати `useRestoreFocus(props.opened)` з `LazyCreateRoleModal` — червоний перший тест;
- * з `LazyCreateUserModal` — другий.
+ * Mutation proof: remove `useRestoreFocus(props.opened)` from `LazyCreateRoleModal` — the first test turns red;
+ * from `LazyCreateUserModal` — the second.
  *
- * ⚠ Каталог не вантажиться: `t()` дає `⟦ключ⟧`.
+ * ⚠ The catalog is not loaded: `t()` gives `⟦key⟧`.
  */
 const chunks = vi.hoisted(() => {
   const gate = (): { ready: Promise<void>; open: () => void } => {
@@ -63,7 +63,7 @@ async function openLateThenCancel(opener: HTMLElement, release: () => void): Pro
   await act(async () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
   });
-  // Діалогу ще немає: чанк не приїхав, а `opened` уже `true`.
+  // The dialog is not there yet: the chunk has not arrived, and `opened` is already `true`.
   expect(screen.queryByRole('dialog')).toBeNull();
 
   release();

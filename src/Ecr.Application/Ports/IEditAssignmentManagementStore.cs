@@ -5,15 +5,15 @@ using Ecr.Domain.Enums;
 namespace Ecr.Application.Ports;
 
 /// <summary>
-/// Сховище керування передачами місяця (EA-C): читання й зміна <c>doc.EditAssignment</c> із
-/// блокуванням рядка для переходів станів.
+/// Store for managing month handovers (EA-C): reading and changing <c>doc.EditAssignment</c> with
+/// a row lock for state transitions.
 /// </summary>
 /// <remarks>
-/// ⚠ НЕ те, що читає рішення про запис комірки (<c>AccessDecisionService</c>, EA-2): це порт
-/// ЛЮДСЬКИХ дій (передати, заповнити, валідувати, повернути, зняти).
-/// ⛔ Усі методи «ForUpdate» — лише всередині <see cref="IUnitOfWork.ExecuteInTransactionAsync"/>:
-/// блокування <c>UPDLOCK</c> тримається до коміту, і саме воно робить «перевірив стан — змінив»
-/// атомарним (і серіалізує «Заповнено» з повторною перевіркою запису під гейтом, EA-2).
+/// ⚠ NOT what the cell-write decision reads (<c>AccessDecisionService</c>, EA-2): this is a port
+/// HUMAN actions (hand over, fill, validate, return, withdraw).
+/// ⛔ All "ForUpdate" methods — only inside <see cref="IUnitOfWork.ExecuteInTransactionAsync"/>:
+/// the <c>UPDLOCK</c> lock is held until commit, and it is what makes "checked the state — changed it"
+/// atomic (and serializes "Filled" with the re-check of the write under the gate, EA-2).
 /// </remarks>
 public interface IEditAssignmentManagementStore
 {
@@ -41,33 +41,33 @@ public interface IEditAssignmentManagementStore
     public Task<bool> LockDocumentAsync(long documentId, CancellationToken ct);
 
     /// <summary>
-    /// Блокує рядки виконавців передачі (<c>UPDLOCK</c>) до коміту. Викликається одразу після взяття рядка
-    /// передачі: порядок блокувань structure → header → sheet-edit → assignment → recipients (EA-B).
+    /// Locks the handover assignee rows (<c>UPDLOCK</c>) until commit. Called right after taking the handover
+    /// row: lock order structure → header → sheet-edit → assignment → recipients (EA-B).
     /// </summary>
     public Task LockRecipientsAsync(long assignmentId, CancellationToken ct);
 
     /// <summary>
-    /// Обмежує очікування блокувань у поточній транзакції (<c>SET LOCK_TIMEOUT</c>): вичерпане очікування
-    /// <c>UnitOfWork</c> перекладає в <c>409 ECR-DOC-4091</c> замість висіння до <c>CommandTimeout</c>.
+    /// Limits waiting for locks in the current transaction (<c>SET LOCK_TIMEOUT</c>): an exhausted wait is
+    /// translated by <c>UnitOfWork</c> into <c>409 ECR-DOC-4091</c> instead of hanging until <c>CommandTimeout</c>.
     /// </summary>
     public Task LimitLockWaitAsync(CancellationToken ct);
 
     /// <summary>Чи є передача цього зрізу (читання без блокування).</summary>
     public Task<bool> SliceExistsAsync(long documentId, string sliceKey, CancellationToken ct);
 
-    /// <summary>Передача документа за ключем зрізу — з блокуванням, відстежується; <c>null</c>, якщо немає.</summary>
+    /// <summary>Document handover by slice key — with a lock, tracked; <c>null</c> if none.</summary>
     public Task<EditAssignment?> FindBySliceKeyForUpdateAsync(long documentId, string sliceKey, CancellationToken ct);
 
-    /// <summary>Користувачі за ідентифікаторами (нескасовані й вимкнені); відсутні в результаті не повертаються.</summary>
+    /// <summary>Users by identifiers (not deleted and disabled); those absent are not returned in the result.</summary>
     public Task<IReadOnlyDictionary<int, EditAssignmentUserRef>> GetUsersAsync(
         IReadOnlyCollection<int> userIds, CancellationToken ct);
 
-    /// <summary>Пошук активних користувачів за частиною імені/логіну; без email і SID.</summary>
+    /// <summary>Search of active users by part of name/login; without email and SID.</summary>
     public Task<IReadOnlyList<EditAssignmentUserRef>> SearchCandidatesAsync(string query, int skip, int take, CancellationToken ct);
 
     /// <summary>
-    /// Передачі, пов'язані з користувачем: як виконавця (рядки виконавця) і як власника
-    /// (делегатор або автор документа). Лише рядки, що стосуються самого користувача.
+    /// Handovers related to a user: as an assignee (assignee rows) and as an owner
+    /// (delegator or document author). Only rows that concern the user themselves.
     /// </summary>
     public Task<IReadOnlyList<MyEditAssignmentRow>> ListMineAsync(
         int userId, long? documentId, CancellationToken ct);
@@ -101,8 +101,8 @@ public sealed record EditAssignmentDocumentRef(
 /// <param name="Email">Адреса для листа; може бракувати.</param>
 /// <param name="IsActive">Не вимкнений.</param>
 /// <param name="IsWindowsAccount">
-/// Доменний (AD) обліковий запис: його групи з токена сесії невідомі, тож «не бачить документ» за профілем без
-/// груп для нього — лише «невідомо» (P-02).
+/// Domain (AD) account: its groups from the session token are unknown, so "does not see the document" by a profile without
+/// groups for it is only "unknown" (P-02).
 /// </param>
 public sealed record EditAssignmentUserRef(
     int Id, string DisplayName, string? Email, bool IsActive, bool IsWindowsAccount = false);

@@ -1,19 +1,19 @@
 /**
- * ✎ UAT 08.11 (e2): ЕФЕКТИВНИЙ стан місяця на клієнті — той самий, що бере рішення про запис на сервері (F-08).
+ * ✎ UAT 08.11 (e2): the EFFECTIVE month state on the client — the same one the server uses to decide on writes (F-08).
  *
- * ⛔ Сторінка Periods показувала «Open · closes today» для місяців, заблокованих ще в березні: збережений стан
- * лишався `Open`, доки задача станів не відпрацює, а число днів до минулої межі обрізалось до нуля. Сервер тепер
- * доганяє стан при збереженні політики, але між прогонами задачі (і на старих даних) вирішує дата: межа блокування
- * минула, а перевідкриття немає або теж минуло — місяць заблоковано.
+ * ⛔ The Periods page showed "Open · closes today" for months locked back in March: the stored state
+ * stayed `Open` until the state job ran, and the number of days to the past boundary was clamped to zero. The server now
+ * catches the state up when a policy is saved, but between job runs (and on old data) the date decides: the lock boundary
+ * has passed, and there is no reopening or it has passed too — the month is locked.
  */
 export interface PeriodMoment {
   readonly state: string;
-  /** Жорстке закриття (виключна межа). */
+  /** Hard close (exclusive boundary). */
   readonly endsAt: string;
   readonly reopenedUntil?: string | null | undefined;
 }
 
-/** Стан для показу: збережений, або `Closed`, якщо межа блокування вже минула. */
+/** State for display: the stored one, or `Closed` if the lock boundary has already passed. */
 export function effectivePeriodState(period: PeriodMoment, now: number): string {
   if (period.state !== 'Open' && period.state !== 'Grace') return period.state;
 
@@ -24,11 +24,11 @@ export function effectivePeriodState(period: PeriodMoment, now: number): string 
 }
 
 /**
- * Мить, з якої місяць заблоковано (для «Locked since …»): межа блокування самого періоду (`endsAt`).
+ * The moment from which the month is locked (for "Locked since …"): the period's own lock boundary (`endsAt`).
  *
- * ✎ debt-1109 F13 (P3 B): тут стояв строк перевідкриття (`reopenedUntil ?? endsAt`), і після ДОСТРОКОВОГО
- * закриття перевідкриття плитка року казала «Locked since Nov 10» — дату закриття винятку, а не періоду.
- * Перевідкриття — окремий рядок плитки («reopened until …»), поки воно діє.
+ * ✎ debt-1109 F13 (P3 B): the reopen deadline was used here (`reopenedUntil ?? endsAt`), and after an EARLY
+ * closing of a reopening the year tile said "Locked since Nov 10" — the date the exception was closed, not the period's.
+ * A reopening is a separate tile row ("reopened until …") while it is in effect.
  */
 export function lockedSinceOf(period: PeriodMoment): string {
   return period.endsAt;

@@ -9,59 +9,59 @@ using Ecr.Domain.Enums;
 
 namespace Ecr.Adapters.PiAf;
 
-/// <summary>Кеш WebId і пакетне читання <c>streamsets/recorded</c> (аудит продуктивності P7).</summary>
+/// <summary>WebId cache and batched reading of <c>streamsets/recorded</c> (performance audit P7).</summary>
 /// <remarks>
-/// Було: на кожну пару інтервал × атрибут — <c>GET attributes?path=</c> і
-/// <c>GET streams/{webId}/recorded</c>, послідовно. Наздоганяння 30 діб
-/// погодинно на 20 атрибутах — ~14 400 запитів, половина з яких шукала той
-/// самий WebId. Стало: WebId шукається раз на екземпляр (тобто на прогін —
-/// адаптер живе в області DI одного прогону), точки всіх атрибутів одного
-/// інтервалу — одним <c>streamsets/recorded</c>.
+/// Was: for every interval × attribute pair — <c>GET attributes?path=</c> and
+/// <c>GET streams/{webId}/recorded</c>, sequentially. Catching up 30 days
+/// hourly on 20 attributes — ~14,400 requests, half of which looked up the
+/// same WebId. Now: the WebId is looked up once per instance (i.e. per run —
+/// the adapter lives in the DI scope of a single run), the points of all attributes of one
+/// interval — in a single <c>streamsets/recorded</c>.
 /// </remarks>
 public sealed partial class PiWebApiDataSource
 {
-    /// <summary>Скільки WebId у одному <c>streamsets/recorded</c>.</summary>
+    /// <summary>How many WebIds in one <c>streamsets/recorded</c>.</summary>
     /// <remarks>
-    /// ⚠ Судження, не довідник постачальника: п'ятдесят атрибутів по стелі
-    /// <see cref="CollectionRunner.MaxPointsPerRequest"/> — до 250 000 точок у
-    /// відповіді, тобто десятки мегабайт JSON. Більший пакет не дає виграшу в
-    /// кількості запитів на типовій сутності (до 20–30 мапінгів), а відповідь
-    /// і навантаження на AF у гіршому разі ростуть лінійно.
+    /// ⚠ A judgement, not a vendor reference: fifty attributes at the ceiling of
+    /// <see cref="CollectionRunner.MaxPointsPerRequest"/> — up to 250,000 points in
+    /// the response, i.e. tens of megabytes of JSON. A bigger batch gives no gain in
+    /// the number of requests for a typical entity (up to 20–30 mappings), while the response
+    /// and the load on AF in the worst case grow linearly.
     /// </remarks>
     public const int MaxStreamsPerRequest = 50;
 
-    /// <summary>Стеля довжини параметрів <c>webId=…</c> одного запиту, символів.</summary>
+    /// <summary>Ceiling of the length of the <c>webId=…</c> parameters of one request, in characters.</summary>
     /// <remarks>
-    /// ⚠ WebID 2.0 атрибута — зазвичай 40–100 символів, але формат «шлях»
-    /// буває й довшим. Дві тисячі — найменша поширена межа URL у проміжних
-    /// проксі (і типова <c>maxQueryString</c> IIS — 2048); самі межі HTTP.sys
-    /// PI Web API більші. Пакет ріжеться за тим, що настане раніше: 50 WebId
-    /// або 2000 символів.
+    /// ⚠ An attribute WebID 2.0 is usually 40–100 characters, but the "path"
+    /// format can be longer. Two thousand is the smallest common URL limit in intermediate
+    /// proxies (and the typical IIS <c>maxQueryString</c> — 2048); the HTTP.sys limits of
+    /// PI Web API itself are larger. A batch is cut by whichever comes first: 50 WebIds
+    /// or 2000 characters.
     /// </remarks>
     public const int MaxWebIdQueryLength = 2_000;
 
-    /// <summary>WebId атрибута, його одиниця за замовчуванням або відмова «такого шляху немає».</summary>
-    /// <param name="WebId">WebId; порожній — відповідь без WebId.</param>
-    /// <param name="DefaultUnits"><c>DefaultUnitsName</c> атрибута.</param>
-    /// <param name="NotFound">Відповідь <c>404</c> — та сама відмова, що кидав би прямий запит.</param>
+    /// <summary>WebId of an attribute, its default unit, or the refusal "no such path".</summary>
+    /// <param name="WebId">WebId; empty — a response without a WebId.</param>
+    /// <param name="DefaultUnits"><c>DefaultUnitsName</c> of the attribute.</param>
+    /// <param name="NotFound">A <c>404</c> response — the same refusal a direct request would throw.</param>
     private sealed record AttributeRef(string? WebId, string? DefaultUnits, BusinessRuleException? NotFound);
 
-    /// <summary>Знайдені WebId: ключ — джерело й шлях, значення — пошук (зокрема той, що ще йде).</summary>
+    /// <summary>Found WebIds: key — source and path, value — the lookup (including one still in progress).</summary>
     /// <remarks>
-    /// ⚠ Зберігається ЗАДАЧА, а не результат: паралельні читання того самого
-    /// шляху чекають один пошук, а не шлють кожне своє.
-    /// <see cref="Lazy{T}"/> — бо <c>GetOrAdd</c> під гонкою може викликати
-    /// фабрику двічі, і без обгортки два паралельні читання послали б два
-    /// пошуки.
+    /// ⚠ A TASK is stored, not the result: parallel reads of the same
+    /// path wait for one lookup rather than each sending its own.
+    /// <see cref="Lazy{T}"/> — because <c>GetOrAdd</c> under a race may call
+    /// the factory twice, and without the wrapper two parallel reads would send two
+    /// lookups.
     /// </remarks>
     private readonly ConcurrentDictionary<(int DataSourceId, string Path), Lazy<Task<AttributeRef>>> webIds = new();
 
-    /// <summary>WebId атрибута — з кешу або одним <c>attributes?path=</c>.</summary>
+    /// <summary>WebId of an attribute — from the cache or by a single <c>attributes?path=</c>.</summary>
     /// <remarks>
-    /// ⛔ У кеші лишаються лише ВІДПОВІДІ джерела про шлях: знайдено, без WebId
-    /// або <c>404</c>. Будь-яка інша відмова (5xx, таймаут, автентифікація,
-    /// скасування) з кешу прибирається: інакше одна мить недоступності
-    /// перетворилася б на «атрибута немає» до кінця прогону.
+    /// ⛔ Only the source's ANSWERS about a path stay in the cache: found, without a WebId
+    /// or <c>404</c>. Any other failure (5xx, timeout, authentication,
+    /// cancellation) is removed from the cache: otherwise a moment of unavailability
+    /// would turn into "the attribute does not exist" until the end of the run.
     /// </remarks>
     private async Task<AttributeRef> AttributeAsync(DataSource source, string path, CancellationToken ct)
     {
@@ -98,19 +98,19 @@ public sealed partial class PiWebApiDataSource
 
     /// <inheritdoc />
     /// <remarks>
-    /// Запити з однаковими межами (перша сторінка інтервалу — у всіх
-    /// атрибутів однакова) ідуть одним <c>streamsets/recorded</c> на пакет;
-    /// хвости понад стелю мають кожен свій курсор і тому здебільшого йдуть
-    /// пакетом з одного. Пакети одного виклику — послідовно: паралелізм
-    /// задає збирач (<c>ext.DataSource.MaxParallel</c>, <c>CollectionRunner.ParallelReadsOf</c>),
-    /// і другий рівень тут його б помножив.
+    /// Requests with identical bounds (the first page of an interval is the same for all
+    /// attributes) go in a single <c>streamsets/recorded</c> per batch;
+    /// tails beyond the ceiling each have their own cursor and therefore mostly go
+    /// as a batch of one. The batches of one call go sequentially: parallelism
+    /// is set by the collector (<c>ext.DataSource.MaxParallel</c>, <c>CollectionRunner.ParallelReadsOf</c>),
+    /// and a second level here would multiply it.
     /// <para>
-    /// ⚠ Чи <c>maxCount</c> у <c>streamsets/recorded</c> — стеля на кожен
-    /// потік, чи на відповідь загалом, у репозиторії не задокументовано й на
-    /// живому PI не перевірено. Код правильний за обох: обрізання потоку
-    /// визначається як для <c>streams/{webId}/recorded</c> (потік віддав рівно
-    /// стелю), а пакет, сума точок якого дійшла до стелі, перечитується по
-    /// потоку (див. <see cref="ReadChunkAsync"/>).
+    /// ⚠ Whether <c>maxCount</c> in <c>streamsets/recorded</c> is a ceiling per
+    /// stream or for the response as a whole is not documented in the repository and is not
+    /// verified on live PI. The code is correct under both: stream truncation
+    /// is determined as for <c>streams/{webId}/recorded</c> (the stream returned exactly
+    /// the ceiling), and a batch whose sum of points reached the ceiling is re-read
+    /// per stream (see <see cref="ReadChunkAsync"/>).
     /// </para>
     /// </remarks>
     public async Task<IReadOnlyList<BatchReadItem>> ReadBatchAsync(
@@ -163,7 +163,7 @@ public sealed partial class PiWebApiDataSource
         return [.. items.Select(item => item ?? throw new InvalidOperationException("Запит пакета лишився без відповіді."))];
     }
 
-    /// <summary>Пакети: однакові межі й стеля, не більше 50 WebId і 2000 символів.</summary>
+    /// <summary>Batches: identical bounds and ceiling, no more than 50 WebIds and 2000 characters.</summary>
     private static IEnumerable<List<(int Index, AttributeRef Attribute)>> Chunks(
         IReadOnlyList<CollectionRequest> requests, List<(int Index, AttributeRef Attribute)> resolved)
     {
@@ -179,8 +179,8 @@ public sealed partial class PiWebApiDataSource
                 var webId = entry.Attribute.WebId!;
                 var cost = WebIdParameter(webId).Length;
 
-                // Той самий WebId удруге (два мапінги одного атрибута) місця в
-                // URL не займає — він іде одним параметром.
+                // The same WebId a second time (two mappings of one attribute) takes no space in the
+                // URL — it goes as a single parameter.
                 if (!webIdsInChunk.Contains(webId)
                     && webIdsInChunk.Count > 0
                     && (webIdsInChunk.Count >= MaxStreamsPerRequest || length + cost > MaxWebIdQueryLength))
@@ -205,7 +205,7 @@ public sealed partial class PiWebApiDataSource
 
     private static string WebIdParameter(string webId) => $"webId={Uri.EscapeDataString(webId)}&";
 
-    /// <summary>Один <c>streamsets/recorded</c> на пакет; відмова запиту — відмова кожного його атрибута.</summary>
+    /// <summary>One <c>streamsets/recorded</c> per batch; a request failure is a failure of each of its attributes.</summary>
     private async Task ReadChunkAsync(
         DataSource source,
         IReadOnlyList<CollectionRequest> requests,
@@ -246,16 +246,16 @@ public sealed partial class PiWebApiDataSource
             var streams = Streams(recorded.RootElement);
             var distinct = chunk.Select(c => c.Attribute.WebId!).Distinct(StringComparer.Ordinal).ToList();
 
-            // ⛔ Запобіжник від невідомої семантики maxCount. Якщо стеля в
-            // streamsets — на ВСЮ відповідь, а не на потік, то потік міг
-            // обрізатися нижче стелі (або й до нуля), і ознака «віддав рівно
-            // стелю» цього не побачить: дірка записалася б як покриття.
-            // Сума точок пакета ≥ стелі — ознака, що стеля МОГЛА спрацювати
-            // за будь-якої семантики. Тоді пакет перечитується по потоку:
-            // для одного потоку обидві семантики збігаються. Ціна — лише на
-            // повних сторінках (хвости понад 5000 точок), де запитів і так
-            // стільки, скільки даних; у звичайному погодинному зборі сума
-            // далеко нижче стелі.
+            // ⛔ Safeguard against the unknown semantics of maxCount. If the ceiling in
+            // streamsets is for the WHOLE response and not per stream, a stream could
+            // be truncated below the ceiling (or even to zero), and the "returned exactly
+            // the ceiling" sign would not see it: a hole would be recorded as coverage.
+            // A sum of the batch's points ≥ the ceiling is a sign that the ceiling COULD have fired
+            // under any semantics. Then the batch is re-read per stream:
+            // for a single stream both semantics coincide. The cost is only on
+            // full pages (tails beyond 5000 points), where there are as many requests
+            // as data anyway; in an ordinary hourly collection the sum
+            // is far below the ceiling.
             if (distinct.Count > 1 && streams.Values.Sum(PointCount) >= first.MaxPoints)
             {
                 foreach (var webId in distinct)
@@ -276,11 +276,11 @@ public sealed partial class PiWebApiDataSource
             {
                 var request = requests[index];
 
-                // ⚠ Потік без точок і потік, якого у відповіді НЕМАЄ або який
-                // прийшов із помилкою, — різні речі. Перше — порожній період
-                // (покривається), друге — відмова цього атрибута: увесь
-                // інтервал у FailedIntervals, як і коли WebId не знайдено.
-                // Сусіди з того самого запиту від цього не страждають.
+                // ⚠ A stream without points and a stream that is NOT in the response or which
+                // came with an error are different things. The first is an empty period
+                // (covered), the second is a failure of this attribute: the whole
+                // interval goes into FailedIntervals, as when the WebId is not found.
+                // Neighbours from the same request do not suffer from this.
                 items[index] = streams.TryGetValue(attribute.WebId!, out var stream) && !Failed(stream)
                     ? new BatchReadItem(
                         Batch(Points(stream, request.SourcePath, attribute.DefaultUnits), request)
@@ -291,11 +291,11 @@ public sealed partial class PiWebApiDataSource
         }
     }
 
-    /// <summary>Потоки відповіді за WebId.</summary>
+    /// <summary>Response streams by WebId.</summary>
     /// <remarks>
-    /// ⚠ Зіставлення за <c>WebId</c>, а не за позицією: порядок <c>Items</c>
-    /// збігається з порядком запиту за звичаєм, а не за контрактом, і
-    /// помилка зсуву записала б точки одного атрибута під іменем іншого.
+    /// ⚠ Matching is by <c>WebId</c>, not by position: the order of <c>Items</c>
+    /// matches the request order by custom, not by contract, and
+    /// a shift error would record the points of one attribute under the name of another.
     /// </remarks>
     private static Dictionary<string, JsonElement> Streams(JsonElement root)
     {
@@ -315,16 +315,16 @@ public sealed partial class PiWebApiDataSource
         return streams;
     }
 
-    /// <summary>Скільки точок віддав потік.</summary>
+    /// <summary>How many points the stream returned.</summary>
     private static int PointCount(JsonElement stream)
         => stream.TryGetProperty("Items", out var points) && points.ValueKind == JsonValueKind.Array
             ? points.GetArrayLength()
             : 0;
 
-    /// <summary>Чи прийшов потік із помилкою замість точок.</summary>
+    /// <summary>Whether the stream came with an error instead of points.</summary>
     /// <remarks>
-    /// PI Web API описує часткову відмову елемента колекції як <c>Errors</c>
-    /// (масив рядків) або <c>Exception.Errors</c>; перевіряються обидві форми.
+    /// PI Web API describes a partial failure of a collection item as <c>Errors</c>
+    /// (an array of strings) or <c>Exception.Errors</c>; both forms are checked.
     /// </remarks>
     private static bool Failed(JsonElement stream)
         => HasErrors(stream)

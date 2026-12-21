@@ -12,26 +12,26 @@ import {
 } from './cssCascade';
 
 /**
- * Контраст тексту в ЖИВІЙ комірці сітки (`ФВ-14.17`, `ФВ-14.18`).
+ * Text contrast in a LIVE grid cell (`FR-14.17`, `FR-14.18`).
  *
- * ⛔ Чому цього тесту бракувало і що саме пропустили. `contrast.test.ts`
- * перевіряв пару «фон стану» + `themeSurface[scheme].text` — тобто ПРИПУСКАВ,
- * що колір тексту комірки задає наша тема. Не задає: його задає пакет
+ * ⛔ Why this test was missing and what exactly was overlooked. `contrast.test.ts`
+ * checked the pair "state background" + `themeSurface[scheme].text` - i.e. it ASSUMED
+ * that the cell text color is set by our theme. It is not: it is set by the package
  * (`revo-grid[theme=compact] revogr-data .rgCell { color: rgba(0,0,0,0.87) }`),
- * і в темній темі це давало **1.35:1** на фоні `#242424`. Введене оператором
- * значення було фактично невидиме, а обчислене — читалося ідеально, бо пакет
- * ставить `.rgCell.disabled { background-color: #f7f7f7 }` (світлий фон у
- * ТЕМНІЙ темі). Результат був вивернутий: видно те, чого не змінити, і не
- * видно того, що щойно ввели.
+ * and in the dark theme this gave **1.35:1** on the `#242424` background. The value entered by the operator
+ * was practically invisible, while the computed one read perfectly, because the package
+ * sets `.rgCell.disabled { background-color: #f7f7f7 }` (a light background in the
+ * DARK theme). The result was inverted: you could see what cannot be changed, and
+ * could not see what was just entered.
  *
- * ⛔ Другий дефект того самого кореня: `#f7f7f7` з `.rgCell.disabled` має
- * специфічність (0,3,2) проти (0,1,0) у `.ecr-cell--calculated`, тож заливка
- * СТАНУ програвала пакету взагалі. П'ять станів, виміряних і розведених за
- * ΔE00 у `theme.ts`, на readonly-комірках зливалися в один сірий.
+ * ⛔ A second defect of the same root: `#f7f7f7` from `.rgCell.disabled` has
+ * specificity (0,3,2) against (0,1,0) in `.ecr-cell--calculated`, so the STATE fill
+ * lost to the package altogether. Five states, measured and separated by
+ * ΔE00 in `theme.ts`, merged into one gray on readonly cells.
  *
- * ⚠ axe тут допомогти не може принципово: правило `color-contrast` малює
- * елемент на `<canvas>`, якого в jsdom немає (`test/a11y.ts`). Тому доказ —
- * обчислення над САМИМИ таблицями стилів, включно з тією, що лежить у
+ * ⚠ axe cannot help here in principle: the `color-contrast` rule paints the
+ * element onto a `<canvas>`, which does not exist in jsdom (`test/a11y.ts`). So the proof is
+ * a computation over the stylesheets THEMSELVES, including the one that lies in
  * `node_modules`.
  */
 
@@ -44,15 +44,15 @@ function kebab(name: string): string {
 }
 
 /**
- * Комірки, для яких RevoGrid додає власний клас `disabled`
+ * Cells for which RevoGrid adds its own `disabled` class
  * (`column.service.js`: `{ [DISABLED_CLASS]: this.isReadOnly(r, c) }`).
- * Саме ці два стани означають «сервер редагування не дозволив».
+ * These two states mean "the server did not allow editing".
  */
 const DisabledStates = new Set(['readOnly', 'calculated']);
 
 const StateNames = Object.keys(cellState) as (keyof typeof cellState)[];
 
-/** Корінь документа: схему задає Mantine атрибутом на `<html>`. */
+/** Document root: the scheme is set by Mantine as an attribute on `<html>`. */
 function rootOf(scheme: Scheme): El {
   return {
     tag: 'html',
@@ -62,13 +62,13 @@ function rootOf(scheme: Scheme): El {
 }
 
 /**
- * Ланцюжок предків комірки — рівно той, що будує RevoGrid.
+ * The cell's ancestor chain is exactly what RevoGrid builds.
  *
- * ⚠ Клас `ecr-cell` для комірки БЕЗ стану навмисно відсутній: `gridColumns`
- * у `DocumentGrid.tsx` повертає порожній `cellProperties` (`return {}`), коли
- * немає ані стану, ані маркера, ані стилю автора. Саме така комірка —
- * звичайна редагована — і була виміряна на 1.35:1, тож перевизначення, що
- * спирається на `.ecr-cell`, її б не зачепило.
+ * ⚠ The `ecr-cell` class is deliberately absent for a cell WITHOUT state: `gridColumns`
+ * in `DocumentGrid.tsx` returns an empty `cellProperties` (`return {}`) when
+ * there is no state, marker, or author style. Exactly such a cell -
+ * an ordinary editable one - was measured at 1.35:1, so an override
+ * that relies on `.ecr-cell` would not have touched it.
  */
 function cellChain(scheme: Scheme, state: keyof typeof cellState | null): El[] {
   const classes = ['rgCell'];
@@ -84,7 +84,7 @@ function cellChain(scheme: Scheme, state: keyof typeof cellState | null): El[] {
   ];
 }
 
-/** Фактичні колір тексту і фон комірки після каскаду. */
+/** Actual text color and cell background after the cascade. */
 function paint(
   rules: ReturnType<typeof gridCascade>,
   scheme: Scheme,
@@ -100,7 +100,7 @@ function paint(
     surface.body,
   );
 
-  // Колір не оголошений — успадковується від тіла сторінки, яке фарбує Mantine.
+  // Color not declared - inherited from the page body, which Mantine paints.
   const rawText = declared(rules, chain, 'color');
   const text = flatten(
     rawText === null ? surface.text : (resolveVar(rules, root, rawText) ?? surface.text),
@@ -131,17 +131,17 @@ describe('Контраст тексту в комірці сітки (ФВ-14.17
     });
 
     it.each(StateNames)('заливка стану «%s» переживає власні стилі RevoGrid', (name) => {
-      // ⛔ Не косметика: без цього `readOnly` і `calculated` отримували
-      // `#f7f7f7` з `.rgCell.disabled` в ОБОХ темах, тобто два різні стани
-      // виглядали однаково, і вся робота з розведення палітри за ΔE00
-      // (`theme.ts`, `D-144`) на них не діяла взагалі.
+      // ⛔ Not cosmetic: without this `readOnly` and `calculated` got
+      // `#f7f7f7` from `.rgCell.disabled` in BOTH themes, i.e. two different states
+      // looked the same, and all the work on separating the palette by ΔE00
+      // (`theme.ts`, `D-144`) did not apply to them at all.
       expect(paint(rules, scheme, name).background).toBe(cellState[name][scheme].bg);
     });
 
     it('редактор комірки: те, що оператор ДРУКУЄ, теж читається', () => {
-      // `revogr-edit` — накладка ПОРУЧ із коміркою, не всередині неї, тож
-      // клас стану на неї не діє, а пакет задає їй `background-color: #fff`
-      // намертво. У темній темі успадкований `#c9c9c9` на білому давав 1.66:1.
+      // `revogr-edit` is an overlay NEXT TO the cell, not inside it, so
+      // the state class does not affect it, while the package sets `background-color: #fff`
+      // on it permanently. In the dark theme the inherited `#c9c9c9` on white gave 1.66:1.
       const root = rootOf(scheme);
       const surface = themeSurface[scheme];
       const editor: El[] = [root, { tag: 'revo-grid', attrs: { theme: 'compact' } }, { tag: 'revogr-edit' }];
@@ -167,13 +167,13 @@ describe('Контраст тексту в комірці сітки (ФВ-14.17
   });
 
   /**
-   * Калібрування самої перевірки. Без нього тест міг би бути зеленим тому, що
-   * резолвер нічого не знаходить, а не тому, що контраст виправлений.
+   * Calibration of the check itself. Without it the test could be green because
+   * the resolver finds nothing, not because the contrast is fixed.
    */
   it('контроль: самого пакета досі не досить — саме наш CSS тримає гейт', () => {
-    // Каскад БЕЗ нашої таблиці стилів — тобто те, що було до цього
-    // виправлення. Якщо колись хтось прибере перевизначення з
-    // `cell-states.css`, тести вище почервоніють, а цей рядок пояснить чому.
+    // The cascade WITHOUT our stylesheet - i.e. what it was before this
+    // fix. If someone ever removes the override from
+    // `cell-states.css`, the tests above will go red, and this line will explain why.
     const packageOnly = parseCss(PackageCss);
     const chain = cellChain('dark', null);
 
@@ -183,12 +183,12 @@ describe('Контраст тексту в комірці сітки (ФВ-14.17
     const onDarkBody = flatten(rawText, themeSurface.dark.body);
     expect(contrast(onDarkBody, themeSurface.dark.body)).toBeCloseTo(1.35, 1);
 
-    // І заливка стану так само програвала пакету: `.rgCell.disabled`.
+    // And the state fill likewise lost to the package: `.rgCell.disabled`.
     expect(declared(packageOnly, cellChain('dark', 'calculated'), 'background-color')).toBe(
       '#f7f7f7',
     );
 
-    // Наша таблиця стилів існує і перебиває обидва оголошення.
+    // Our stylesheet exists and overrides both declarations.
     expect(parseCss(AppCss).length).toBeGreaterThan(0);
   });
 });

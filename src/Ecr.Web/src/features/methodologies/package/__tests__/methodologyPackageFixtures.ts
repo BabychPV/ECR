@@ -1,7 +1,7 @@
 import type { MethodologyDto } from '@/api/types';
 import type { MethodologyImportItem, MethodologyImportReport } from '../methodologyPackageApi';
 
-/** Версія переліку методологій (лише поля, які читає діалог). */
+/** A version of the methodology list (only the fields the dialog reads). */
 function version(id: number, versionNumber: string, engine: 'Script' | 'Formulas', effectiveFrom: string | null): unknown {
   return {
     id,
@@ -16,7 +16,7 @@ function version(id: number, versionNumber: string, engine: 'Script' | 'Formulas
   };
 }
 
-/** Перелік: дві скриптові методології (одна з двома версіями), бібліотека й формульна без скриптової версії. */
+/** The list: two script methodologies (one with two versions), a library and a formula one without a script version. */
 export const Methodologies = [
   {
     id: 1,
@@ -29,7 +29,7 @@ export const Methodologies = [
   { id: 4, code: 'OLD_FORMULA', nameL10n: { values: { en: 'Old formulas' } }, versions: [version(40, '1.0', 'Formulas', '2020-01-01')] },
 ] as unknown as MethodologyDto[];
 
-/** Текст файла пакета, який проходить перевірку клієнта. */
+/** The package file text that passes the client check. */
 export const PackageJson = JSON.stringify({
   format: 'ecr-methodology-package',
   version: 2,
@@ -58,7 +58,7 @@ function item(code: string, action: string, patch: Partial<MethodologyImportItem
   } as MethodologyImportItem;
 }
 
-/** Звіт плану: нова методологія, нова версія з перенумерацією, вже наявна й заблокована. */
+/** The plan report: a new methodology, a new version with renumbering, an already existing and a blocked one. */
 export function planReport(planHash = 'hash-1'): MethodologyImportReport {
   return {
     dryRun: true,
@@ -84,7 +84,7 @@ export function planReport(planHash = 'hash-1'): MethodologyImportReport {
   } as MethodologyImportReport;
 }
 
-/** Звіт запису вибраних. */
+/** The report of writing the selected ones. */
 export function appliedReport(codes: readonly string[]): MethodologyImportReport {
   const plan = planReport();
 

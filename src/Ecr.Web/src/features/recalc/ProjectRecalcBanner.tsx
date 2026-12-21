@@ -10,12 +10,12 @@ import { inProjects, isRecalcActive, isRecentlyFinished, recalcProgressText, typ
 import { useProjectRecalcProgress } from './useProjectRecalcProgress';
 
 /*
- * ✎ fg6 (людина 08.11): кожна інформаційна панель — компактна (≤ 2 рядки при 1335 px) і згортається; згорнутий стан
- * пам'ятається для користувача (localStorage, кожне звернення в try/catch) і показує підсумок одним рядком.
+ * ✎ fg6 (human 08.11): every info panel is compact (≤ 2 lines at 1335 px) and collapsible; the collapsed state
+ * is remembered for the user (localStorage, every access in try/catch) and shows a summary on one line.
  */
 const Prefix = 'ecr.recalcBanner';
 
-/** Ключ сховища для користувача (`null` — профіль ще не прочитано). */
+/** Storage key for the user (`null` — the profile is not read yet). */
 export function bannerStorageKey(userId: number | null, part: string): string {
   return `${Prefix}.${userId === null ? 'anon' : String(userId)}.${part}`;
 }
@@ -33,35 +33,35 @@ function write(key: string, on: boolean): void {
     if (on) globalThis.localStorage?.setItem(key, '1');
     else globalThis.localStorage?.removeItem(key);
   } catch {
-    // Сховище недоступне — стан живе до перезавантаження.
+    // Storage is unavailable — the state lives until reload.
   }
 }
 
-/** Які перерахунки показати банером: ті, що йдуть, і нещодавно завершені, яких людина не закрила. */
+/** Which recalculations to show in the banner: those in progress and recently finished that the person has not dismissed. */
 export function visibleRecalcs(
   items: readonly RecalcProgress[],
   isDismissed: (jobId: string) => boolean,
   now: number,
 ): RecalcProgress[] {
-  // ✎ DOCUX L1 (BUG-5): закрити можна й рядок, що ще йде, — людина вирішує, чи стежити (стан документа каже його чип).
+  // ✎ DOCUX L1 (BUG-5): a row still in progress can be dismissed too — the person decides whether to follow (the document state is told by its chip).
   return items.filter((item) => !isDismissed(item.jobId) && (isRecalcActive(item) || isRecentlyFinished(item, now)));
 }
 
 interface ProjectRecalcBannerProps {
-  /** Проєкт; `null` — останні власні перерахунки будь-якого проєкту (перелік документів «All projects»). */
+  /** Project; `null` — the latest own recalculations of any project (the "All projects" document list). */
   readonly projectId: number | null;
   /**
-   * ✎ g2: показувати перерахунки лише цих проєктів (перелік документів — проєкти обраного року); `undefined` — усі
-   * рядки запиту, як і раніше (сторінка документа, Periods).
+   * ✎ g2: show recalculations of only these projects (the document list — projects of the selected year); `undefined` — all
+   * query rows, as before (document page, Periods).
    */
   readonly onlyProjects?: readonly number[] | undefined;
 }
 
 /**
- * ✎ UAT recalc-progress (людина 08.11: «як мені зрозуміти що перерахунок завершен?»): прогрес перерахунку проєкту,
- * відновлений із СЕРВЕРА на будь-якій сторінці, де банер змонтовано (перелік документів, Periods, документ).
+ * ✎ UAT recalc-progress (human 08.11: "how do I understand that the recalculation has finished?"): project recalculation progress,
+ * restored from the SERVER on any page where the banner is mounted (document list, Periods, document).
  *
- * ⚠ Самодостатній (лише `projectId`): той самий компонент переїде на вкладку Periods сторінки проєкту.
+ * ⚠ Self-sufficient (only `projectId`): the same component will move to the Periods tab of the project page.
  */
 export function ProjectRecalcBanner({ projectId, onlyProjects }: ProjectRecalcBannerProps): JSX.Element | null {
   const queryClient = useQueryClient();
@@ -133,11 +133,11 @@ function RecalcRow({
       data-recalc-phase={item.phase}
       data-collapsed={collapsed ? 'true' : 'false'}
     >
-      {/* ✎ debt-1109 x4: при 375 px дії не вміщались поруч із текстом і вилазили за край — рядок переноситься,
-          дії стають під текстом праворуч; на широкому екрані — як і раніше, один рядок. */}
+      {/* ✎ debt-1109 x4: at 375 px the actions did not fit next to the text and stuck out past the edge — the row wraps,
+              the actions go under the text on the right; on a wide screen — as before, one line. */}
       <Group gap="xs" wrap="wrap" justify="space-between" data-recalc-head="">
-        {/* ✎ debt-1109 F13 (P3 C): розгорнутий банер ПЕРЕНОСИТЬ текст (при 375 px він обрізався «…» і губив N і
-            назву проєкту); обрізання — лише згорнутому підсумку, що за fg6 займає один рядок. */}
+        {/* ✎ debt-1109 F13 (P3 C): the expanded banner WRAPS the text (at 375 px it was cut with "…" and lost N and
+                the project name); truncation — only for the collapsed summary, which per fg6 takes one line. */}
         <Text
           size="sm"
           fw={500}
@@ -160,8 +160,8 @@ function RecalcRow({
               {t('recalcProgress.openList')}
             </Anchor>
           )}
-          {/* ✎ DOCUX L1 (BUG-5): Dismiss — ЗАВЖДИ (і згорнутим, і під час виконання): згорнутість пам'ятається, і
-              без нього смуга висіла 24 години без способу її прибрати. */}
+          {/* ✎ DOCUX L1 (BUG-5): Dismiss — ALWAYS (both collapsed and while running): the collapsed state is remembered, and
+                  without it the band hung for 24 hours with no way to remove it. */}
           <Anchor component="button" type="button" size="xs" onClick={onDismiss} data-recalc-dismiss="">
             {t('recalcProgress.dismiss')}
           </Anchor>

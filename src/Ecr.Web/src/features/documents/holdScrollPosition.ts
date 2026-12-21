@@ -1,12 +1,12 @@
 /**
- * ✎ Борги 27.11 (п. 8, флейк `periodNavBounds.spec.ts:89` «scrollY 120 -> 0»): після перемикання періоду сторінка тримає
- * збережену прокрутку, доки розкладка добирається, — за ЧАСОМ, а не за кількістю кадрів.
+ * ✎ Debts 27.11 (item 8, flake `periodNavBounds.spec.ts:89` «scrollY 120 -> 0»): after a period switch the page holds
+ * the saved scroll while the layout settles, — by TIME, not by the number of frames.
  *
- * ⛔ Що було: повтор `scrollTo` 40 кадрів (~0,7 с) від моменту, коли картка й перелік таблиць періоду вже є. Зрізи таблиць
- * (сітка) вантажаться ПІСЛЯ цього — і коли вони йшли довше за 40 кадрів (стенд під навантаженням), скелет сітки, нижчий за
- * вікно, притискав прокрутку до 0 уже після кінця повтору, і людина опинялась нагорі сторінки. Тепер повтор живе
- * {@link HoldScrollBudgetMs}: сторінка знову виросла — позиція повертається. Рух людини (колесо, дотик, клавіша, клік)
- * зупиняє утримання одразу — її рух важливіший.
+ * ⛔ What it was: a `scrollTo` retry for 40 frames (~0.7 s) from the moment the card and the period's table list are there. The table slices
+ * (grid) load AFTER that — and when they took longer than 40 frames (a stand under load), the grid skeleton, shorter than the
+ * window, pressed the scroll to 0 after the retry had ended, and the person ended up at the top of the page. Now the retry lives
+ * {@link HoldScrollBudgetMs}: the page grew again — the position is restored. A person's movement (wheel, touch, key, click)
+ * stops the holding at once — their movement matters more.
  */
 export const HoldScrollBudgetMs = 5_000;
 
@@ -15,7 +15,7 @@ const UserScroll = ['wheel', 'touchstart', 'keydown', 'mousedown'] as const;
 export interface HoldScrollEnvironment {
   readonly scrollY: () => number;
   readonly scrollTo: (y: number) => void;
-  /** Висота сторінки: зміна висоти - розкладка (скелет, зрізи), а не чийсь рух прокрутки. */
+  /** Page height: a height change - layout (skeleton, slices), not somebody's scroll movement. */
   readonly pageHeight: () => number;
   readonly requestFrame: (callback: () => void) => number;
   readonly cancelFrame: (handle: number) => void;
@@ -35,7 +35,7 @@ const browser: HoldScrollEnvironment = {
   removeEventListener: (type, listener) => window.removeEventListener(type, listener),
 };
 
-/** Утримує прокрутку на `y`; повертає «зупинити» (розмонтування, новий перемикач). */
+/** Holds the scroll at `y`; returns «stop» (unmount, a new switch). */
 export function holdScrollPosition(
   y: number,
   budgetMs: number = HoldScrollBudgetMs,
@@ -52,10 +52,10 @@ export function holdScrollPosition(
   };
   for (const type of UserScroll) env.addEventListener(type, stop);
 
-  // ✎ periodnav-scroll (30.11, e2e periodNavBounds:93; на main 14 із 20 повторів): утримання попереднього перемикання
-  // (5 с) тягло прокрутку назад і тоді, коли її рушила не розкладка: scrollTo(120) (скролбар, скрипт) за незмінної висоти
-  // сторінки відкочувався до збереженої позиції, а наступне перемикання запам'ятовувало вже 0. Позиція змінилась, а висота
-  // ні - це чужий рух: утримання знімається, як і від колеса/клавіші.
+  // ✎ periodnav-scroll (30.11, e2e periodNavBounds:93; on main 14 of 20 repeats): holding from the previous switch
+  // (5 s) pulled the scroll back even when it was moved not by the layout: scrollTo(120) (scrollbar, script) with an unchanged page
+  // height was rolled back to the saved position, and the next switch remembered 0 already. The position changed and the height
+  // did not - it is someone else's movement: holding is released, as with the wheel/key.
   let seenY = env.scrollY();
   let seenHeight = env.pageHeight();
   const retry = (): void => {

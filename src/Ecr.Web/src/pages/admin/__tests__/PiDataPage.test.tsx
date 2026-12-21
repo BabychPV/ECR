@@ -7,8 +7,8 @@ import { PiDataPage } from '@/pages/admin/PiDataPage';
 import { testTheme } from '@/test/render';
 
 /**
- * D-463 «Дані з PI»: сторінка за адресою з сутністю — теги, графік (лінивий чанк), покриття з прогалиною, сирі
- * точки й події; без сутності — підказка і жодного запиту даних.
+ * D-463 "PI data": the page at an address with an entity — tags, a chart (lazy chunk), coverage with a gap, raw
+ * points and events; without an entity — a hint and no data request at all.
  */
 const requested: string[] = [];
 
@@ -144,7 +144,7 @@ describe('PiDataPage', () => {
     expect(series.get('toUtc')).toBe('2026-01-26T00:00:00.000Z');
     const coverage = requested.find((url) => url.startsWith('/api/v1/sources/3/raw-data/coverage?')) ?? '';
     expect(coverage).toContain('2025-12-25T00%3A00%3A00.000Z');
-    // Селектор діапазону показує саме цей проміжок, а не пресет.
+    // The range selector shows exactly this interval, not a preset.
     expect(screen.getByDisplayValue('⟦piData.rangeCustom (from=2025-12-25, to=2026-01-25)⟧')).toBeTruthy();
 
     cleanup();

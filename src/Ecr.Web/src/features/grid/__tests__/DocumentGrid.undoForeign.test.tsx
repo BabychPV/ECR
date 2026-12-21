@@ -11,11 +11,11 @@ import { resetPending } from '../pendingStore';
 import { DocumentGrid } from '../DocumentGrid';
 
 /**
- * `G1-05`: Undo скасовує СВІЙ крок, а не те, що відтоді записав хтось інший.
- * Доти крок ішов наосліп зі свіжою версією рядка й без `before`, і сервер
- * приймав запис поверх чужого значення, що вже було на екрані.
+ * `G1-05`: Undo reverts ITS OWN step, not what someone else has written since.
+ * Until then the step went blindly with the fresh row version and without `before`, and the server
+ * accepted the write over someone else's value that was already on screen.
  *
- * ⚠ Автозбереження приглушене: порядок запитів задає тест (Ctrl+S, Ctrl+Z).
+ * ⚠ Autosave is muted: the request order is set by the test (Ctrl+S, Ctrl+Z).
  */
 vi.mock('@/features/grid/autosave', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/features/grid/autosave')>();
@@ -134,16 +134,16 @@ async function press(key: string, code: string): Promise<void> {
   });
 }
 
-/** Крок: C1 1 → 5, збережено (сервер підняв версію). */
+/** Step: C1 1 → 5, saved (the server bumped the version). */
 async function editAndSave(): Promise<void> {
   await screen.findByTestId('revogrid-stub');
   fireEvent.click(screen.getByRole('button', { name: 'type-5' }));
   await press('s', 'KeyS');
   await waitFor(() => expect(patches).toHaveLength(1));
-  // ⚠ Запит надіслано — ще не означає, що відповідь застосовано: `Response.json`
-  // розбирається кілька тактів, і запізніла відповідь лягла б у кеш (`C1 = 5`,
-  // `applyPatchLocally`) ПОВЕРХ «чужого» зрізу, який тест кладе далі, — чужої
-  // правки на екрані вже не було б. Тож крок завершено, лише коли запит пішов з дороги.
+  // ⚠ The request being sent does not yet mean the response is applied: `Response.json`
+  // is parsed over several ticks, and a late response would land in the cache (`C1 = 5`,
+  // `applyPatchLocally`) ON TOP of the "foreign" slice that the test puts next — the foreign
+  // edit would no longer be on screen. So the step is complete only when the request is out of the way.
   await waitFor(() => expect(inFlightRowKeys(1, 202609).size).toBe(0));
 }
 
@@ -160,19 +160,19 @@ describe('DocumentGrid: Undo не затирає чужу правку (G1-05)',
     const client = show();
     await editAndSave();
 
-    // Колега записав 9; перезапит зрізу приніс це на екран.
+    // A colleague wrote 9; the slice refetch brought it to the screen.
     await act(async () => {
       client.setQueryData(queryKeys.slices.one(1, 202609), slice(9, 'v9'));
-      // ⚠ `notifyManager` TanStack розсилає зміну спостерігачам через
-      // `setTimeout(0)`: без паузи Ctrl+Z ішов би обробником ПОПЕРЕДНЬОГО рендера,
-      // де в комірці ще власне 5, — і законно відкочував би (той самий прийом,
-      // що `refetch` у `RulesMatrixPanel.unsaved.test.tsx`).
+      // ⚠ TanStack's `notifyManager` dispatches the change to observers via
+      // `setTimeout(0)`: without a pause Ctrl+Z would go through the handler of the PREVIOUS render,
+      // where the cell still holds its own 5 — and would legitimately roll back (the same trick
+      // as `refetch` in `RulesMatrixPanel.unsaved.test.tsx`).
       await new Promise((resolve) => setTimeout(resolve, 50));
     });
 
     await press('z', 'KeyZ');
 
-    // ⛔ Мутація: прибрати звірку в `applyHistory` — тут другий PATCH з C1=1.
+    // ⛔ Mutation: remove the check in `applyHistory` — here a second PATCH with C1=1.
     expect(patches).toHaveLength(1);
     expect(vi.mocked(showWarning)).toHaveBeenCalledWith('⟦grid.undoChangedSince (count=1)⟧');
   });

@@ -8,28 +8,28 @@ import { RegistriesPage } from '../RegistriesPage';
 import { testTheme } from '@/test/render';
 
 /**
- * Переїзд переліку записів довідника на таблицю набору (`KIT.md` §6.5,
- * директива №15 §3).
+ * Moving the registry entries list to the kit table (`KIT.md` Â§6.5,
+ * directive No. 15 Â§3).
  *
- * ⛔ Тест написаний ДО переїзду і на незміненому файлі ЧЕРВОНИЙ — інакше він
- * не доводив би нічого. Сира `<Table>` не вміє двох речей, які тут
- * перевіряються:
- *   1. шапка не є кнопкою і не несе `aria-sort` — тобто для того, хто не
- *      бачить екрана, порядок колонки не існує як поняття;
- *   2. у стані «фільтр нічого не знайшов» немає чим цей фільтр скинути —
- *      єдина дія, яка з цього стану виводить, лишалася на здогад.
+ * â›” The test was written BEFORE the move and is RED on the unchanged file â€” otherwise it
+ * would prove nothing. The raw `<Table>` cannot do two things that are checked
+ * here:
+ *   1. the header is not a button and carries no `aria-sort` â€” so for someone who
+ *      cannot see the screen, the column order does not exist as a concept;
+ *   2. in the "filter found nothing" state there is nothing to reset that filter with â€”
+ *      the only action that leads out of this state was left to guesswork.
  *
- * ⛔ Третє твердження — НЕ про нову поведінку, а про збережену: «довідник
- * порожній» і «фільтр нічого не знайшов» — два різні екрани, і вони були
- * різними ДО переїзду (`AsyncBoundary` проти власного `<Text>`). Саме це
- * найлегше втратити при переїзді: `DataTable` бачить порожній масив в обох
- * випадках і відрізнити їх може лише викликач (`filtered`). Тому обидва
- * випадки перевіряються окремо, і кожен називає, чого на екрані бути НЕ
- * повинно.
+ * â›” The third assertion is NOT about new behavior but about preserved behavior: "the registry
+ * is empty" and "the filter found nothing" are two different screens, and they were
+ * different BEFORE the move (`AsyncBoundary` versus its own `<Text>`). This is what
+ * is easiest to lose in a move: `DataTable` sees an empty array in both
+ * cases and only the caller (`filtered`) can tell them apart. So both
+ * cases are checked separately, and each names what must NOT be on the
+ * screen.
  *
- * ⚠ Права `Registry.EditData` профіль НЕ має навмисно: без нього в рядках
- * немає кнопок дій, і «Code» на екрані рівно одне — шапка колонки. Інакше
- * локатор кнопки шапки конкурував би з кнопками рядків.
+ * âš  The profile deliberately does NOT have the `Registry.EditData` permission: without it the rows
+ * have no action buttons, and "Code" appears on screen exactly once â€” the column header. Otherwise
+ * the header button locator would compete with the row buttons.
  */
 
 const SeededStrings: Record<string, string> = {
@@ -72,9 +72,9 @@ const registry = {
 };
 
 /**
- * Порядок із сервера навмисно НЕ збігається з жодним із двох порядків
- * сортування: інакше «клац переставив рядки» було б неможливо відрізнити від
- * «нічого не сталося».
+ * The server order deliberately does NOT match either of the two sort
+ * orders: otherwise "the click reordered the rows" would be indistinguishable from
+ * "nothing happened".
  */
 const Entries = [
   { id: 2, code: 'B_TONNE', display: 'Tonne', parentEntryId: null, validFrom: null, validTo: null },
@@ -127,7 +127,7 @@ function show(): void {
   );
 }
 
-/** Значення ПЕРШОЇ колонки всіх рядків — у тому порядку, як вони в DOM. */
+/** Values of the FIRST column of all rows â€” in the order they appear in the DOM. */
 function codeColumn(): string[] {
   return Array.from(document.querySelectorAll('tbody tr')).map(
     (row) => row.querySelector('td')?.textContent ?? '',
@@ -147,16 +147,16 @@ describe('RegistriesPage: перелік записів на таблиці на
 
     await screen.findByText('Kilogram');
 
-    // Порядок при відкритті — той, що прийшов із сервера: таблиця нічого не
-    // сортує, доки її про це не попросили.
+    // The order on open is the one that came from the server: the table sorts nothing
+    // until asked to.
     expect(codeColumn()).toEqual(['B_TONNE', 'A_KILOGRAM', 'C_GRAM']);
 
     const header = screen.getByRole('columnheader', { name: 'Code' });
 
     /*
-     * ⛔ ЧЕРВОНЕ на сирій `<Table>`: `Table.Th` без `aria-sort` віддає `null`.
-     * Це і є те, чого набір додає — стан сортування, оголошений стандартним
-     * атрибутом, а не намальованою стрілкою.
+     * â›” RED on the raw `<Table>`: `Table.Th` without `aria-sort` yields `null`.
+     * This is exactly what the kit adds â€” the sort state announced by a standard
+     * attribute, not by a drawn arrow.
      */
     expect(
       header.getAttribute('aria-sort'),
@@ -178,13 +178,13 @@ describe('RegistriesPage: перелік записів на таблиці на
 
   it('ідентифікатор батька показано як ідентифікатор, а не як число з розрядами', async () => {
     /*
-     * ⛔ Пастка самого набору, ширша за проп `num`: `Cell` жене БУДЬ-ЯКЕ числове
-     * поле через `formatNumber`, тож ідентифікатор `1234` виїхав би на екран як
-     * `1,234` — число, якого в базі немає й за яким нічого не знайти. Колонка
-     * закривається власним `render`, і саме його стереже цей випадок.
+     * â›” A trap of the kit itself, wider than the `num` prop: `Cell` runs ANY numeric
+     * field through `formatNumber`, so the identifier `1234` would appear on screen as
+     * `1,234` â€” a number that is not in the database and that nothing can be found by. The column
+     * is closed off by its own `render`, and this case guards exactly that.
      *
-     * ⚠ Чотиризначний батько навмисно: на `7` роздільник не з'являється, і
-     * твердження було б зеленим із фіксом і без нього.
+     * âš  A four-digit parent on purpose: at `7` no separator appears, and the
+     * assertion would be green with the fix and without it.
      */
     mockFetch([
       { id: 9, code: 'CHILD', display: 'Child', parentEntryId: 1234, validFrom: null, validTo: null },
@@ -208,9 +208,9 @@ describe('RegistriesPage: перелік записів на таблиці на
     expect(await screen.findByText('This registry has no entries')).toBeDefined();
 
     /*
-     * ⛔ Друга половина твердження важливіша за першу: сказати «нічого не
-     * знайдено за фільтром» там, де довідник просто порожній, означає
-     * відправити людину чистити фільтр, якого вона не ставила.
+     * â›” The second half of the assertion matters more than the first: saying "nothing
+     * found by filter" where the registry is simply empty means
+     * sending a person to clear a filter they never set.
      */
     expect(screen.queryByText('No entries match this search.')).toBeNull();
   });
@@ -230,9 +230,9 @@ describe('RegistriesPage: перелік записів на таблиці на
     expect(await screen.findByText('No entries match this search.')).toBeDefined();
 
     /*
-     * ⛔ Дзеркальна половина попереднього випадку: записи в довіднику Є, і
-     * «цей довідник порожній» тут — неправда. Обидва `queryBy` разом і
-     * тримають різницю, яку переїзд найлегше втрачає.
+     * â›” The mirror half of the previous case: the registry HAS entries, and
+     * "this registry is empty" is untrue here. Both `queryBy` together
+     * hold the difference that the move most easily loses.
      */
     expect(screen.queryByText('This registry has no entries')).toBeNull();
     expect(screen.queryByText('Kilogram')).toBeNull();
@@ -253,18 +253,18 @@ describe('RegistriesPage: перелік записів на таблиці на
     expect(screen.queryByText('Kilogram')).toBeNull();
 
     /*
-     * ⛔ ЧЕРВОНЕ на сирій `<Table>`: власний перемикач станів писав пояснення
-     * текстом і не давав із цього стану ЖОДНОЇ дії.
+     * â›” RED on the raw `<Table>`: its own state switcher wrote the explanation
+     * as text and gave NO action out of this state.
      *
-     * ⚠ Локатор — за `data-table-clear-filters`, а не за іменем: рядок
-     * фільтрів має власну кнопку скидання з тим самим підписом, і пошук за
-     * роллю знайшов би дві. Ім'я перевіряється окремо — саме воно доводить,
-     * що підпис прийшов із каталогу (`filters.clear`), а не лишився гліфом
-     * `×` із дефолту набору.
+     * âš  The locator is by `data-table-clear-filters`, not by name: the filter
+     * row has its own reset button with the same label, and a search by
+     * role would find two. The name is checked separately â€” it proves
+     * that the label came from the catalog (`filters.clear`) and was not left as the
+     * `Ã—` glyph from the kit default.
      *
-     * ⚠ Цей випадок навмисно НЕ чекає на заголовок «нічого не знайдено»:
-     * інакше мутація в `noMatchTitle` валила б і його теж, і два твердження
-     * перестали б бути незалежними.
+     * âš  This case deliberately does NOT wait for the "nothing found" title:
+     * otherwise a mutation in `noMatchTitle` would turn it red too, and the two assertions
+     * would stop being independent.
      */
     const clear = document.querySelector<HTMLButtonElement>('[data-table-clear-filters="true"]');
 

@@ -4,9 +4,9 @@ import type { PluginProviders } from '@revolist/revogrid';
 import { GridAriaPlugin } from '../gridAria';
 
 /**
- * P2-1 (прохід B): axe `aria-required-children` (critical) на `revo-grid` документа.
- * Фокусована `revogr-viewport-scroll` без ролі — «недозволена дитина» `role=grid`. Розмітка нижче повторює
- * реальну структуру RevoGrid 4.11 (ролі рядків/комірок виставляє вбудований `WCAGPlugin`).
+ * P2-1 (pass B): axe `aria-required-children` (critical) on the document's `revo-grid`.
+ * A focused `revogr-viewport-scroll` without a role — a "disallowed child" of `role=grid`. The markup below repeats
+ * the real RevoGrid 4.11 structure (row/cell roles are set by the built-in `WCAGPlugin`).
  */
 function realisticGrid(): HTMLRevoGridElement {
   const element = document.createElement('revo-grid');
@@ -43,13 +43,13 @@ describe('GridAriaPlugin + axe', () => {
   it('фокусована прокручувана область не порушує aria-required-children / aria-required-parent', async () => {
     const element = realisticGrid();
     const plugin = new GridAriaPlugin(element, {} as PluginProviders);
-    // AU-13 N2: прокручувані рядки — `.vertical-inner` кожного в'юпорта (і закріпленого).
+    // AU-13 N2: the scrollable rows are `.vertical-inner` of each viewport (including the pinned one).
     const scrollers = [...element.querySelectorAll('revogr-viewport-scroll .vertical-inner')];
     expect(scrollers).toHaveLength(2);
     for (const scroller of scrollers) {
-      // Обидві вимоги разом: область фокусована (axe `scrollable-region-focusable`, CL-17)…
+      // Both requirements together: the area is focused (axe `scrollable-region-focusable`, CL-17)…
       expect(scroller.getAttribute('tabindex')).toBe('0');
-      // …а в дереві `grid` вона має дозволену роль.
+      // …and in the `grid` tree it has an allowed role.
       expect(scroller.getAttribute('role')).toBe('rowgroup');
     }
     expect(await violationsOf(element)).toEqual([]);

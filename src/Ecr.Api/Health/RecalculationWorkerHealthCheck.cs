@@ -7,8 +7,8 @@ using Microsoft.Extensions.Diagnostics.HealthChecks;
 namespace Ecr.Api.Health;
 
 /// <summary>
-/// Перевірка <c>worker</c>: чи має перерахунок виконавця, коли Api віддав його
-/// пулу <c>EcrWorker</c> (<c>Jobs:Recalculation:Executor = Worker</c>, I2-2).
+/// The <c>worker</c> check: whether the recalculation has an executor when the Api handed it
+/// to the <c>EcrWorker</c> pool (<c>Jobs:Recalculation:Executor = Worker</c>, I2-2).
 /// </summary>
 /// <remarks>
 /// ⛔ За <c>Worker</c> Api лейн перерахунку НЕ бере (<see cref="JobLaneMap.ApiLanes"/>):
@@ -17,17 +17,17 @@ namespace Ecr.Api.Health;
 /// можна вимкнути чи зняти пізніше (runbook §10) — тому перевірка дивиться на
 /// ФАКТИ, а не на конфіг:
 /// <list type="number">
-/// <item>служби <c>EcrWorker</c> на цьому сервері немає або її тип запуску
-/// <c>Disabled</c> — жовтий одразу, ще до першої задачі;</item>
-/// <item>у лейні перерахунку є задачі, що чекають довше за <see cref="StallAfter"/>,
-/// і жодна задача цього лейну не тримає живої оренди — жовтий: служба є, але
-/// не працює (зупинена, падає, немає рядка підключення).</item>
+/// <item>the <c>EcrWorker</c> service is not on this server or its startup type is
+/// <c>Disabled</c> — yellow at once, even before the first job;</item>
+/// <item>the recalculation lane has jobs waiting longer than <see cref="StallAfter"/>,
+/// and no job of this lane holds a live lease — yellow: the service exists but
+/// is not working (stopped, crashing, no connection string).</item>
 /// </list>
-/// ⚠ Чому не «биття рядків <c>wrk</c>»: дочірній воркер пише в <c>itg.JobProgress</c>
-/// лише під час задачі. Простій без жодної задачі й мертва служба в базі
-/// однакові, тож така перевірка жовтіла б на кожному тихому сервері — моніторинг,
-/// що світиться жовтим завжди, навчають ігнорувати (див. <see cref="JobsHealthCheck"/>).
-/// Застій черги на простої не спрацьовує, а коли робота є — спрацьовує завжди.
+/// ⚠ Why not "heartbeat of <c>wrk</c> rows": the child worker writes to <c>itg.JobProgress</c>
+/// only during a job. Idle without any job and a dead service look the same
+/// in the database, so such a check would turn yellow on every quiet server — monitoring
+/// that glows yellow all the time teaches people to ignore it (see <see cref="JobsHealthCheck"/>).
+/// A queue stall does not trigger at idle, and when there is work it always triggers.
 /// <para>
 /// ⛔ Лише <c>Degraded</c>, ніколи <c>Unhealthy</c>: перевірка має тег <c>ready</c>,
 /// і 503 вивів би з балансувальника Api, який обслуговує введення даних, через
@@ -42,18 +42,18 @@ public sealed class RecalculationWorkerHealthCheck(
     IHostEnvironment environment,
     HealthResultCache? cache = null) : IHealthCheck
 {
-    /// <summary>Скільки задача перерахунку може чекати, перш ніж черга вважається застряглою.</summary>
+    /// <summary>How long a recalculation job may wait before the queue is considered stuck.</summary>
     /// <remarks>
-    /// Воркер бере задачу за секунди; п'ять хвилин — із запасом на перезапуск
-    /// служби (<c>DelayedAutoStart</c>) і відступ наглядача після збою дочірнього.
+    /// The worker picks a job up within seconds; five minutes — with margin for a service
+    /// restart (<c>DelayedAutoStart</c>) and the supervisor's back-off after a child failure.
     /// </remarks>
     public static readonly TimeSpan StallAfter = TimeSpan.FromMinutes(5);
 
     /// <inheritdoc />
     public async Task<HealthCheckResult> CheckHealthAsync(HealthCheckContext context, CancellationToken cancellationToken)
     {
-        // ⛔ P1-03 (AUDIT-2026-10-09b): два `COUNT(*)` по `itg.JobProgress` і опит служби на
-        // кожну анонімну пробу `/health/ready` — той самий кеш, що в `JobsHealthCheck`.
+        // ⛔ P1-03 (AUDIT-2026-10-09b): two `COUNT(*)` on `itg.JobProgress` and a service poll on
+        // every anonymous `/health/ready` probe — the same cache as in `JobsHealthCheck`.
         if (cache is null)
         {
             return await ComputeAsync(cancellationToken).ConfigureAwait(false);
@@ -73,8 +73,8 @@ public sealed class RecalculationWorkerHealthCheck(
             ["executor"] = executor.ToString(),
         };
 
-        // ⚠ PERF-12: у Production Quartz — лише для малих інсталяцій; жовтий, щоб це було видно не лише в журналі старту
-        // (`EcrConfigurationValidation.QuartzInProductionWarning`). Degraded, не Unhealthy: див. ⛔ вище.
+        // ⚠ PERF-12: in Production Quartz is only for small installations; yellow, so that it is visible not only in the startup log
+        // (`EcrConfigurationValidation.QuartzInProductionWarning`). Degraded, not Unhealthy: see ⛔ above.
         if (mode == JobQueueMode.Quartz && environment.IsProduction())
         {
             var quartz = await Text(
@@ -87,7 +87,7 @@ public sealed class RecalculationWorkerHealthCheck(
             return HealthCheckResult.Degraded(quartz, data: data);
         }
 
-        // У режимі Quartz Executor нічого не змінює: перерахунок іде в Api.
+        // In Quartz mode Executor changes nothing: the recalculation runs in the Api.
         if (mode != JobQueueMode.Database || executor != RecalculationExecutor.Worker)
         {
             var inProcess = await Text(
@@ -126,7 +126,7 @@ public sealed class RecalculationWorkerHealthCheck(
         {
             queue = await probe.ReadQueueAsync(StallAfter, cancellationToken).ConfigureAwait(false);
         }
-#pragma warning disable CA1031 // Збій читання — жовтий із причиною в журналі, а не виняток: інакше 503 (див. ⛔ вище).
+#pragma warning disable CA1031 // A read failure is yellow with the reason in the journal, not an exception: otherwise 503 (see ⛔ above).
         catch (Exception ex) when (ex is not OperationCanceledException)
 #pragma warning restore CA1031
         {

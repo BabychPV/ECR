@@ -3,14 +3,14 @@ import type { ColumnDto, RowDto, TableSliceDto } from '@/api/types';
 import { columnTotals, isTotalsRow, TotalsRowKey, totalsRow } from '../gridTotals';
 
 /**
- * Рядок підсумків сітки документа (`UI-08`).
+ * Grid totals row of the document (`UI-08`).
  *
- * ⛔ Чому підсумок рахується на клієнті — у шапці `gridTotals.ts`: контракт
- * зрізу агрегатів не несе взагалі. Тут перевіряється саме те, що з цього
- * рішення випливає: підсумок дорівнює сумі ТОГО, ЩО ВИДНО в сітці, і нічого
- * іншого.
+ * ⛔ Why the total is computed on the client — see the header of `gridTotals.ts`: the slice
+ * contract carries no aggregates at all. What is checked here is exactly what follows from this
+ * decision: the total equals the sum of WHAT IS VISIBLE in the grid, and nothing
+ * else.
  *
- * ⚠ Модуль чистий — жодного рендера RevoGrid, як і `clipboard.ts`/`undo.ts`.
+ * ⚠ The module is pure — no RevoGrid rendering, just like `clipboard.ts`/`undo.ts`.
  */
 
 function column(overrides: Partial<ColumnDto> = {}): ColumnDto {
@@ -58,13 +58,13 @@ function slice(columns: ColumnDto[], rows: RowDto[]): TableSliceDto {
 describe('columnTotals: сума того, що видно', () => {
   it('порожні комірки НЕ рахуються нулями — ні в сумі, ні в кількості', () => {
     /*
-     * ⛔ Це головне твердження всього модуля. «Не заповнювали» і «нуль»
-     * різняться у звіті регулятора: колонка з двома вимірами з п'яти рядків
-     * не має звітувати «5 значень», а сума не має змінитися від того, що
-     * три рядки порожні.
+     * ⛔ This is the main claim of the whole module. "Not filled in" and "zero"
+     * differ in a regulator's report: a column with two measurements out of five rows
+     * must not report "5 values", and the sum must not change because
+     * three rows are empty.
      *
-     * ⚠ Три різні способи «порожньо» в одному наборі навмисно: ключа немає
-     * (`R-B4`), ключ зі значенням `null`, і порожній рядок.
+     * ⚠ Three different ways of "empty" in one set, deliberately: no key
+     * (`R-B4`), a key with value `null`, and an empty string.
      */
     const totals = columnTotals(
       slice(
@@ -85,17 +85,17 @@ describe('columnTotals: сума того, що видно', () => {
   it('колонка без жодного заповненого значення взагалі не має підсумку — не «0»', () => {
     const totals = columnTotals(slice([column({ code: 'C1' })], [row('r1', {}), row('r2', { C1: null })]));
 
-    // ⛔ `0` у рядку підсумків читається як виміряний нуль — те саме, проти
-    // чого стоїть правило вище, лише на рівні колонки.
+    // ⛔ `0` in the totals row reads as a measured zero — the same thing
+    // the rule above stands against, only at the column level.
     expect(totals.has('C1')).toBe(false);
   });
 
   it('шістнадцятий знак не губиться — сума рядкова, не через `Number`', () => {
     /*
-     * ⛔ Мутація, яку це ловить: `values.reduce((a, b) => a + Number(b), 0)`.
-     * `Number('1234.1234567890123456')` дає `1234.1234567890124`, тобто
-     * відповідь розійдеться вже в тринадцятому знаку — а `decimal(25,16)` тут
-     * не екзотика (`NumericPolicy.OutputScale`, `rounding.ts`).
+     * ⛔ The mutation this catches: `values.reduce((a, b) => a + Number(b), 0)`.
+     * `Number('1234.1234567890123456')` gives `1234.1234567890124`, so
+     * the answer would diverge already at the thirteenth digit — and `decimal(25,16)` here
+     * is not exotic (`NumericPolicy.OutputScale`, `rounding.ts`).
      */
     const totals = columnTotals(
       slice(
@@ -124,8 +124,8 @@ describe('columnTotals: сума того, що видно', () => {
   });
 
   it('нечислове значення в числовій колонці НЕ стає нулем — воно просто не бере участі', () => {
-    // ⚠ `'н/д'` — рівно те, що `edits.coerce` лишає текстом до відповіді
-    // сервера `ECR-CELL-0422`. Мовчазний нуль тут читався б як вимірювання.
+    // ⚠ `'н/д'` — exactly what `edits.coerce` leaves as text until the server
+    // responds `ECR-CELL-0422`. A silent zero here would read as a measurement.
     const totals = columnTotals(
       slice([column({ code: 'C1' })], [row('r1', { C1: 'н/д' }), row('r2', { C1: '4' })]),
     );
@@ -161,8 +161,8 @@ describe('columnTotals: сума того, що видно', () => {
           column({ id: 6, code: 'DAT', dataType: 'Date' }),
           column({ id: 7, code: 'BOO', dataType: 'Bool' }),
 
-          // ⛔ `Lookup` тримає `ValueRegistryEntryId` — число, сума якого не
-          // означає нічого, а виглядає як вимірювання.
+          // ⛔ `Lookup` holds `ValueRegistryEntryId` — a number whose sum means
+          // nothing but looks like a measurement.
           column({ id: 8, code: 'LKP', dataType: 'Lookup' }),
         ],
         [row('r1', { DEC: '1', INT: 2, FRM: '3', CLC: '4', STR: '5', DAT: '6', BOO: '7', LKP: 8 })],
@@ -174,9 +174,9 @@ describe('columnTotals: сума того, що видно', () => {
 
   it('`defaultValue` колонки входить у підсумок — бо його ВИДНО в комірці (ФВ-3.8)', () => {
     /*
-     * ⚠ Правило одне: сума — це сума видимого. `gridRows` малює порожню
-     * комірку значенням `defaultValue`, тож підсумок, який його пропускає,
-     * показував би суму чисел, яких на екрані немає.
+     * ⚠ One rule: the sum is the sum of what is visible. `gridRows` draws an empty
+     * cell with the value `defaultValue`, so a total that skips it
+     * would show the sum of numbers that are not on screen.
      */
     const totals = columnTotals(
       slice([column({ code: 'C1', defaultValue: '5' })], [row('r1', {}), row('r2', { C1: '1' })]),
@@ -186,8 +186,8 @@ describe('columnTotals: сума того, що видно', () => {
   });
 
   it('незбережена правка перекриває збережене значення', () => {
-    // ⚠ Без цього шару підсумок відставав би від екрана на все вікно
-    // автозбереження — 500 мс тиші плюс час запиту.
+    // ⚠ Without this layer the total would lag behind the screen for the whole
+    // autosave window — 500 ms of quiet plus the request time.
     const totals = columnTotals(slice([column({ code: 'C1' })], [row('r1', { C1: '1' }), row('r2', { C1: '1' })]), {
       pending: new Map([['r1:C1', { rowKey: 'r1', columnCode: 'C1', value: '100' }]]),
     });
@@ -213,12 +213,12 @@ describe('columnTotals: сума того, що видно', () => {
 
   it('рядок, якого в зрізі немає, у підсумок не потрапляє — навіть якщо правка на нього є', () => {
     /*
-     * ⛔ Аналог вимоги «рядок підсумків не рахує невидимих рядків». Фільтра
-     * рядків сітка документа не має (склад рядків задає зріз), тож видимість
-     * — це і є «рядок є у зрізі». Мутація, яку це ловить: обхід по ключах
-     * `pending` замість обходу `slice.rows` — тоді правка, що лишилася від
-     * уже перечитаного зрізу, додавала б число до суми таблиці, у якій цього
-     * рядка більше немає.
+     * ⛔ An analogue of the requirement "the totals row does not count invisible rows". The document grid
+     * has no row filter (the slice defines the row set), so visibility
+     * is just "the row is in the slice". The mutation this catches: iterating over the keys of
+     * `pending` instead of iterating `slice.rows` — then an edit left over from an
+     * already re-read slice would add a number to the sum of a table in which that
+     * row no longer exists.
      */
     const totals = columnTotals(slice([column({ code: 'C1' })], [row('r1', { C1: '1' })]), {
       pending: new Map([['r999:C1', { rowKey: 'r999', columnCode: 'C1', value: '1000' }]]),
@@ -252,8 +252,8 @@ describe('totalsRow: модель закріпленого рядка', () => {
 
     expect(model['__rowLabel']).toBe('Total');
 
-    // ⚠ І НЕ дублюється в першу непідсумовувану колонку: два написи «Total»
-    // в одному рядку читалися б як дві різні підсумкові позиції.
+    // ⚠ And is NOT duplicated into the first non-summed column: two "Total" labels
+    // in one row would read as two different total items.
     expect(model['NAME']).toBe('');
   });
 
@@ -265,7 +265,7 @@ describe('totalsRow: модель закріпленого рядка', () => {
   });
 
   it('немає ні колонки підпису, ні непідсумовуваної — рядок лишається самими числами', () => {
-    // ⚠ Заводити колонку заради напису означало б посунути всі дані вбік.
+    // ⚠ Adding a column just for a label would shift all the data sideways.
     const data = slice([column({ code: 'C1' })], [row('r1', { C1: '2' })]);
     const model = totalsRow(data, columnTotals(data), 'Total', null);
 

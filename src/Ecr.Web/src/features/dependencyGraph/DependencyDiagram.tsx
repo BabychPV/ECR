@@ -15,34 +15,34 @@ import type { ReadLink, TemplateView } from './graphView';
 import { DefaultLayoutOptions, layoutGraph } from './layout';
 import './dependencyDiagram.css';
 
-/** Підпис обсягу читання (той самий, що в подробицях). */
+/** Label of the read scope (the same as in the details). */
 export type ScopeLabel = (link: ReadLink['link']) => string;
 
-/** Що вибрано на схемі (відкрито в подробицях). */
+/** What is selected on the diagram (opened in the details). */
 export type DiagramSelection = { readonly kind: 'template'; readonly id: number } | { readonly kind: 'link'; readonly key: string };
 
 export interface DependencyDiagramProps {
   readonly model: DiagramModel;
   readonly sources: ReadonlyMap<number, DocumentSource>;
-  /** Назва шаблону за кодом (без назви — `undefined`). */
+  /** Template name by code (without a name — `undefined`). */
   readonly nameOf: (code: string) => string | undefined;
   readonly scopeLabel: ScopeLabel;
-  /** Відкладений пошуковий запит, уже в нижньому регістрі; порожній — без пошуку. */
+  /** Deferred search query, already lowercased; empty — no search. */
   readonly query: string;
   readonly selection: DiagramSelection | null;
   readonly onOpenTemplate: (id: number) => void;
   readonly onOpenLink: (key: string) => void;
 }
 
-/** Висота смуги з назвами колонок над вузлами. */
+/** Height of the band with column names above the nodes. */
 const HeadHeight = 56;
 
-/** Висота вузла: назва й код + рядки пігулок (`dependencyDiagram.css`: 56 + 24 на рядок, × масштаб шрифту). */
+/** Node height: name and code + pill rows (`dependencyDiagram.css`: 56 + 24 per row, × font scale). */
 export function nodeHeight(rows: number, scale = 1): number {
   return Math.ceil((56 + rows * 24) * scale);
 }
 
-/** Масштаб шрифту користувача (`--ecr-fs`, «розмір тексту»): висоти вузлів ростуть разом із текстом. */
+/** The user's font scale (`--ecr-fs`, "text size"): node heights grow together with the text. */
 function fontScale(): number {
   if (typeof document === 'undefined') return 1;
   const value = Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--ecr-fs'));
@@ -50,7 +50,7 @@ function fontScale(): number {
   return Number.isFinite(value) && value > 0 ? value : 1;
 }
 
-/** Чи шаблон відповідає пошуку (назва або код). */
+/** Whether the template matches the search (name or code). */
 export function matchesQuery(template: TemplateView, name: string | undefined, query: string): boolean {
   if (query === '') return false;
 
@@ -93,12 +93,12 @@ function Pills({ facts, scopeLabel }: { readonly facts: NodeFacts; readonly scop
 }
 
 /**
- * Схема зв'язків за рівнями (макет A): колонки — рівні порядку обчислення, вузли — шаблони, стрілки «джерело →
- * споживач». Наведення (або фокус) на вузол підсвічує його шлях — усі джерела вгору й споживачів униз.
+ * Diagram of links by levels (mockup A): columns — levels of calculation order, nodes — templates, arrows "source →
+ * consumer". Hover (or focus) on a node highlights its path — all sources upward and consumers downward.
  *
- * ⚠ Вузли — кнопки в DOM-порядку «колонка за колонкою, зверху вниз»: Tab іде по схемі так, як її читають, Enter
- * відкриває подробиці. Стрілки — лише для миші (`aria-hidden`): ту саму інформацію читалка бере з текстового переліку
- * зв'язків під схемою і з подробиць вузла.
+ * ⚠ Nodes are buttons in DOM order "column by column, top to bottom": Tab goes through the diagram the way it is read, Enter
+ * opens the details. Arrows are for the mouse only (`aria-hidden`): a screen reader takes the same information from the text list
+ * of links under the diagram and from the node details.
  */
 export function DependencyDiagram({
   model,
@@ -135,7 +135,7 @@ export function DependencyDiagram({
     return link === undefined ? null : pathOfLink(link);
   }, [selection, model, linkByKey]);
 
-  // Наведення важливіше за вибір: людина дивиться туди, де миша.
+  // Hover matters more than selection: the person looks where the mouse is.
   const active = hover ?? selectedPath;
 
   const hoverNode = (id: number): void => setHover(pathThrough(model.links, id));
@@ -237,7 +237,7 @@ export function DependencyDiagram({
                   >
                     <span className="ecr-dg-node-name">{name ?? tpl.code}</span>
                     <span className="ecr-dg-node-code">
-                      {/* Без назви код уже стоїть рядком вище — тут лише позначка циклу. */}
+                      {/* Without a name the code is already on the line above — here only the cycle mark. */}
                       {name === undefined ? null : tpl.code}
                       {tpl.onCycle ? <span className="ecr-dg-pill ecr-dg-pill--warn">{t('dependencyGraph.onCycle')}</span> : null}
                     </span>

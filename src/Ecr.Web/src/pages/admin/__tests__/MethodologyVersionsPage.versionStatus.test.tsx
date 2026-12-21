@@ -8,21 +8,21 @@ import { statusTone } from '@/shared/ui/StatusBadge';
 import { testTheme } from '@/test/render';
 
 /**
- * Статус версії методології показувався КОДОМ СЕРВЕРА.
+ * The methodology version status was shown AS A SERVER CODE.
  *
- * ⛔ У переліку стояло `<Badge variant={version.isEditable ? 'light' :
- * 'filled'}>{version.status}</Badge>`. Дві вади в одному рядку:
+ * ⛔ The list had `<Badge variant={version.isEditable ? 'light' :
+ * 'filled'}>{version.status}</Badge>`. Two defects in one line:
  *
- *  1. `Draft`/`Published`/`Deprecated` потрапляли на екран англійськими
- *     словами з `Ecr.Domain/Enums` — код сервера не є текстом інтерфейсу й не
- *     перекладається, а продукт тримає три мови (`D-95`);
- *  2. колір ніс `isEditable`, тобто **«чи можна правити», а не статус**.
- *     Застаріла версія і чернетка різнилися не тим, чим вони є.
+ *  1. `Draft`/`Published`/`Deprecated` reached the screen as English
+ *     words from `Ecr.Domain/Enums` — a server code is not UI text and is not
+ *     translated, while the product keeps three languages (`D-95`);
+ *  2. the color carried `isEditable`, i.e. **"can it be edited", not the status**.
+ *     An obsolete version and a draft differed not by what they are.
  *
- * ⚠ Словник тут спільний із `TemplateVersion.Status` — про це прямо сказано в
- * `statusTable.version`, тож `kind="version"` це не здогад.
+ * ⚠ The dictionary here is shared with `TemplateVersion.Status` — this is stated directly in
+ * `statusTable.version`, so `kind="version"` is not a guess.
  *
- * ⛔ У сторінки не було жодного тесту на цей рядок — тому він і прожив стільки.
+ * ⛔ The page had no test at all for this line — that is why it lived so long.
  */
 
 const versions = [
@@ -61,16 +61,16 @@ function respond(): void {
       const path = String(input).split('?')[0] ?? '';
 
       /*
-       * ⛔ Порядок і форма перевірок тут — не стиль, а вимога, і я на цьому
-       * уже спіткнувся: перша редакція заглушки починалася з
-       * `url.includes('/api/v1/me')`, а `/api/v1/methodologies/5/versions`
-       * ЦЕЙ ПІДРЯДОК МІСТИТЬ — `/api/v1/me` є префіксом `/api/v1/methodologies`.
-       * Запит версій отримував профіль користувача, `versions.data` ставало
-       * об'єктом, і сторінка падала на `versions.find is not a function` —
-       * тобто тест червонів не з тієї причини, яку перевіряє.
+       * ⛔ The order and form of the checks here are not style but a requirement, and I have already
+       * stumbled on it: the first edition of the stub started with
+       * `url.includes('/api/v1/me')`, and `/api/v1/methodologies/5/versions`
+       * CONTAINS THIS SUBSTRING — `/api/v1/me` is a prefix of `/api/v1/methodologies`.
+       * The versions request received the user profile, `versions.data` became
+       * an object, and the page crashed with `versions.find is not a function` —
+       * i.e. the test went red not for the reason it checks.
        *
-       * ⚠ Тому `/me` звіряється ТОЧНО (`endsWith`), а вужчі маршрути стоять
-       * перед ширшими.
+       * ⚠ So `/me` is compared EXACTLY (`endsWith`), and narrower routes come
+       * before broader ones.
        */
       if (path.endsWith('/api/v1/me')) {
         return new Response(
@@ -96,9 +96,9 @@ function respond(): void {
         });
       }
 
-      // ⚠ Решта запитів сторінки (формули, одиниці) для цього твердження
-      // байдужі — але форма відповіді має бути масивом, інакше сторінка впаде
-      // не з тієї причини, яку перевіряє тест.
+      // ⚠ The remaining page requests (formulas, units) are irrelevant for this assertion
+      // — but the response shape must be an array, otherwise the page would crash
+      // not for the reason the test checks.
       return new Response(JSON.stringify([]), {
         status: 200,
         headers: { 'Content-Type': 'application/json' },
@@ -115,7 +115,7 @@ function show(): void {
       <MemoryRouter initialEntries={['/admin/methodologies/5/versions']}>
         <QueryClientProvider client={client}>
           <Routes>
-            {/* ⚠ Ім'я параметра — саме `id`: сторінка читає `params['id']`. */}
+            {/* ⚠ The parameter name is exactly `id`: the page reads `params['id']`. */}
             <Route path="/admin/methodologies/:id/versions" element={<MethodologyVersionsPage />} />
           </Routes>
         </QueryClientProvider>
@@ -124,7 +124,7 @@ function show(): void {
   );
 }
 
-/** ⚠ Сторінка важка в jsdom: сім панелей змісту за `import()`. */
+/** ⚠ The page is heavy in jsdom: seven content panels behind `import()`. */
 const SlowEnvTimeout = 120_000;
 
 function tone(state: string): string | null {
@@ -148,11 +148,11 @@ describe('MethodologyVersionsPage: статус версії — з набору
       await screen.findByText('1.0', {}, { timeout: SlowEnvTimeout });
 
       /*
-       * ⛔ `data-status-state` кладе `StatusBadge` — тобто стан пройшов через
-       * таблицю набору, а не був надрукований рядком. Мутація «повернути
-       * `<Badge>{version.status}</Badge>`» лишає цей перелік порожнім.
+       * ⛔ `data-status-state` is set by `StatusBadge` — i.e. the state went through
+       * the set's table and was not printed as a string. The mutation "return
+       * `<Badge>{version.status}</Badge>`" leaves this list empty.
        */
-      // ✎ 24.11: таблиця робочих версій (скриптів); картка поточної версії малює ту саму позначку окремо.
+      // ✎ 24.11: the working versions table (scripts); the current version card draws the same badge separately.
       const states = [...screen.getByTestId('script-versions').querySelectorAll('[data-status-state]')].map((node) =>
         node.getAttribute('data-status-state'),
       );
@@ -160,8 +160,8 @@ describe('MethodologyVersionsPage: статус версії — з набору
       expect(states).toEqual(['Deprecated', 'Draft']);
 
       /*
-       * ⚠ І підпис: без завантаженого каталогу `t()` чесно повертає позначений
-       * ключ, тож голого слова `Deprecated` на екрані бути не може.
+       * ⚠ And the label: without a loaded catalog `t()` honestly returns the marked
+       * key, so the bare word `Deprecated` cannot be on the screen.
        */
       expect(screen.queryAllByText('Deprecated')).toHaveLength(0);
       expect(document.body.textContent ?? '').toContain('status.version.Deprecated');
@@ -173,13 +173,13 @@ describe('MethodologyVersionsPage: статус версії — з набору
     'застаріла версія відрізняється від чернетки ТОНОМ, а не лише словом',
     async () => {
       /*
-       * ⛔ Саме це й було зламано. `variant` бейджа ніс `isEditable`, тобто
-       * чернетка і застаріла версія різнилися тим, «чи можна правити», а не
-       * тим, чим вони є.
+       * ⛔ This is exactly what was broken. The badge `variant` carried `isEditable`, i.e.
+       * a draft and an obsolete version differed by "can it be edited", not by
+       * what they are.
        *
-       * ⚠ Тони звіряються з ТИМ САМИМ джерелом, яким малює решта застосунку, а
-       * не з літералами `'muted'`/`'neutral'`: літерал лишився б зеленим і
-       * тоді, коли сторінка малює власною таблицею, яка випадково збіглася.
+       * ⚠ Tones are checked against THE SAME source that the rest of the app draws from, and
+       * not against the literals `'muted'`/`'neutral'`: a literal would stay green even
+       * when the page draws with its own table that happened to match.
        */
       respond();
       show();

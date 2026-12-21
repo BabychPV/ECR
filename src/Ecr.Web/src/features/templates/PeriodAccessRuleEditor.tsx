@@ -15,7 +15,7 @@ import {
   type UpdatePeriodAccessRuleDraft,
 } from './periodAccessRule';
 
-/** Роль у переліку вибору; `null` у пропі — перелік ролей недоступний. */
+/** A role in the choice list; `null` in the prop — the role list is unavailable. */
 export interface RoleOption {
   readonly id: number;
   readonly label: string;
@@ -27,16 +27,16 @@ interface Option {
 }
 
 /**
- * Варіанти вибору аркуша, таблиці й колонки-джерела зі структури версії
- * (X-15, четвертий раунд UX).
+ * Choice options for the sheet, table and source column from the version structure
+ * (X-15, fourth UX round).
  *
- * ⛔ Доти всі чотири прив'язки правила вводилися СИРИМИ ідентифікаторами:
- * людина мала знати `SheetDefId` чи `ColumnDefId`, яких екран структури ніде
- * не показує. Тепер — назва й код, а ідентифікатор лишається внутрішньою
- * справою форми.
+ * ⛔ Before this, all four rule bindings were entered as RAW identifiers:
+ * a person had to know a `SheetDefId` or `ColumnDefId` that the structure screen never
+ * shows. Now — name and code, and the identifier stays an internal
+ * matter of the form.
  *
- * ⚠ Таблиці звужуються вибраним аркушем: правило з аркушем і таблицею ІНШОГО
- * аркуша не діяло б ніде, а сервер прийняв би його мовчки.
+ * ⚠ Tables are narrowed by the chosen sheet: a rule with a sheet and a table of ANOTHER
+ * sheet would apply nowhere, while the server would accept it silently.
  */
 export function structureOptions(
   structure: TemplateStructureDto | undefined,
@@ -74,11 +74,11 @@ const toId = (value: string | null): number | null => (value === null ? null : N
 const fromId = (id: number | null): string | null => (id === null ? null : String(id));
 
 /**
- * Прив'язка правила — аркуш, таблиця, роль — однаково для обох форм.
+ * The rule binding — sheet, table, role — the same for both forms.
  *
- * ⚠ Ролі: `null` — перелік ролей недоступний (немає права
- * `Security.ManageRoles` або запит відмовив). Тоді лишається числове поле з
- * тим самим підписом: гірше за вибір, але не глухий кут.
+ * ⚠ Roles: `null` — the role list is unavailable (no `Security.ManageRoles`
+ * right or the request was refused). Then a numeric field with the
+ * same label stays: worse than a choice, but not a dead end.
  */
 function TargetFields({
   structure,
@@ -117,7 +117,7 @@ function TargetFields({
         value={fromId(sheetDefId)}
         onChange={(value) => {
           const nextSheet = toId(value);
-          // ⚠ Таблиця іншого аркуша скидається разом зі зміною аркуша — див.
+          // ⚠ The table of another sheet is reset together with the sheet change — see
           // `structureOptions`.
           const keepTable =
             tableDefId !== null &&
@@ -163,13 +163,13 @@ function TargetFields({
 }
 
 /**
- * Форма нового правила доступу до періоду (`ФВ-2.15`, W5.4) — за зразком
+ * The form of a new period access rule (`FR-2.15`, W5.4) — modelled on
  * `SheetEditor`.
  *
- * ⚠ Вид правила (`RuleKind`) і його специфічний параметр задаються ЛИШЕ тут,
- * при створенні: `PUT …/{id}` (див. `PeriodAccessRuleManager` нижче) їх не
- * приймає — той самий поділ, що в `SheetEditor` між кодом (незмінним) і
- * рештою полів.
+ * ⚠ The rule kind (`RuleKind`) and its specific parameter are set ONLY here,
+ * at creation: `PUT …/{id}` (see `PeriodAccessRuleManager` below) does not
+ * accept them — the same split as in `SheetEditor` between the code (immutable) and
+ * the other fields.
  */
 export function PeriodAccessRuleEditor({
   draft,
@@ -312,20 +312,20 @@ export function PeriodAccessRuleEditor({
 }
 
 /**
- * Форма правки й видалення НАЯВНОГО правила за його `id`.
+ * The edit and delete form of an EXISTING rule by its `id`.
  *
- * ⛔ Без цієї форми `PUT`/`DELETE …/period-access-rules/{id}` лишалися б
- * недосяжними з інтерфейсу: сервер поки не віддає перелік готових правил
- * версії (лише матрицю доступу — `AccessMatrix` — і оцінку по клітинках, а не
- * самі рядки з їхніми `id`). Тому `id` тут вводить людина: показаний одразу
- * після створення правила вище або взятий із журналу структурних змін.
- * Це чесна деградація, а не вигадана структура: коли з'явиться перелік
- * правил, ця форма адресуватиметься з нього, а не текстовим полем.
+ * ⛔ Without this form `PUT`/`DELETE …/period-access-rules/{id}` would stay
+ * unreachable from the UI: the server does not yet return the list of ready rules of the
+ * version (only the access matrix — `AccessMatrix` — and a per-cell assessment, not
+ * the rows themselves with their `id`). So the `id` is entered by the person here: shown right
+ * after creating the rule above or taken from the structural change log.
+ * This is an honest degradation, not an invented structure: when a rule list
+ * appears, this form will be addressed from it, not by a text field.
  *
- * ⛔ X-15/R-06 (четвертий раунд UX): «Remove rule» і «Save rule» ділили ОДИН
- * `loading` — крутилися обидві кнопки, хоч би яку натиснули, — а видалення
- * йшло одразу, без підтвердження. Тепер у кожної кнопки власний стан, і
- * видалення питає.
+ * ⛔ X-15/R-06 (fourth UX round): "Remove rule" and "Save rule" shared ONE
+ * `loading` — both buttons spun, whichever was pressed — and deletion
+ * went at once, without confirmation. Now each button has its own state, and
+ * deletion asks.
  */
 export function PeriodAccessRuleManager({
   ruleId,
@@ -363,17 +363,17 @@ export function PeriodAccessRuleManager({
         value={ruleId ?? ''}
         disabled={disabled}
         onChange={(event) => {
-          // ⛔ Аудит 2026-09-16 §10.8: тут стояло `Number(value)`, і нечисловий
-          // ввід ставав `NaN`. Доступність кнопок нижче питає `ruleId === null`,
-          // а `NaN === null` — `false`: «Зберегти» і «Видалити» ставали
-          // активними з ідентифікатором, якого не існує, і вели в
-          // `PUT/DELETE …/period-access-rules/NaN` — адресу, на яку сервер
-          // відповідає 400/404. Кнопка обіцяла дію, яку неможливо виконати.
+          // ⛔ Audit 2026-09-16 §10.8: here stood `Number(value)`, and non-numeric
+          // input became `NaN`. The availability of the buttons below asks `ruleId === null`,
+          // and `NaN === null` is `false`: "Save" and "Delete" became
+          // active with an identifier that does not exist, and led to
+          // `PUT/DELETE …/period-access-rules/NaN` — an address to which the server
+          // answers 400/404. The button promised an action that cannot be performed.
           //
-          // ⚠ Вимога саме ЦІЛОГО додатного: `12.5` і `0` — теж не
-          // ідентифікатори, і пускати їх далі означало б лише відкласти ту саму
-          // відмову сервера. Нечисловий ввід стирається з поля одразу — для
-          // поля, у яке вводять ID, це чесніше за «NaN» на екрані.
+          // ⚠ A strictly POSITIVE INTEGER is required: `12.5` and `0` are not
+          // identifiers either, and letting them through would only postpone the same
+          // server refusal. Non-numeric input is erased from the field at once — for
+          // a field where an ID is entered this is more honest than "NaN" on screen.
           const parsed = Number(event.currentTarget.value.trim());
 
           onRuleIdChange(Number.isInteger(parsed) && parsed > 0 ? parsed : null);
@@ -433,7 +433,7 @@ export function PeriodAccessRuleManager({
   );
 }
 
-/** Підпис причини, з якої нове правило ще не можна завести. */
+/** The label of the reason why a new rule cannot be created yet. */
 function createBlockerLabel(blocker: PeriodAccessRuleBlocker): string {
   switch (blocker) {
     case 'Target':

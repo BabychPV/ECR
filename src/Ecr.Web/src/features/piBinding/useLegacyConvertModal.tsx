@@ -1,27 +1,27 @@
 import { Suspense, lazy, useCallback, useState, type ReactNode } from 'react';
 import type { LegacyScope } from './legacyConversionModel';
 
-// ⚠ Окремий чанк: сторінка сутності джерела й вкладка «PI» конструктора не несуть діалогу, доки його не відкрили.
+// ⚠ Separate chunk: the source entity page and the builder's «PI» tab do not carry the dialog until it is opened.
 const LegacyConvertModal = lazy(async () => ({ default: (await import('./LegacyConvertModal')).LegacyConvertModal }));
 
 export interface LegacyConvertTarget {
-  /** Межі переводу. */
+  /** Conversion bounds. */
   readonly scope: LegacyScope;
-  /** Ширші межі на вибір (з таблиці — уся версія шаблону). */
+  /** Wider bounds to choose from (for a table — the whole template version). */
   readonly wider?: LegacyScope | null;
 }
 
 export interface LegacyConvertModalHandle {
-  /** Відкриває «Перевести на прив'язку» для меж. */
+  /** Opens «Convert to binding» for the bounds. */
   readonly open: (target: LegacyConvertTarget) => void;
-  /** Вузол діалогу — покласти будь-де в дереві того, хто відкриває. */
+  /** Dialog node — place it anywhere in the tree of whoever opens it. */
   readonly modal: ReactNode;
 }
 
-/** ✎ D-603 крок 10: точка входу «Перевести на прив'язку…» — сторінка сутності джерела і вкладка «PI» таблиці шаблону. */
+/** ✎ D-603 step 10: entry point of «Convert to binding…» — the source entity page and the «PI» tab of the template table. */
 export function useLegacyConvertModal(onDone?: () => void): LegacyConvertModalHandle {
   const [state, setState] = useState<{ readonly target: LegacyConvertTarget; readonly seq: number } | null>(null);
-  // Кожне відкриття — свіжий стан діалогу (новий пробний запуск, без позначок попереднього).
+  // Each opening is a fresh dialog state (a new dry run, no marks from the previous one).
   const open = useCallback(
     (target: LegacyConvertTarget) => setState((prev) => ({ target, seq: (prev?.seq ?? 0) + 1 })),
     [],

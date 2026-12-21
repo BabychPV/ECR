@@ -5,11 +5,11 @@ import { DataTable, MaxColumns, type DataTableColumn } from '@/shared/ui/DataTab
 import { renderWithMantine } from '@/test/render';
 
 /**
- * `DataTable` (директива №15 §2, Шар 3; `KIT.md` §6.5).
+ * `DataTable` (directive #15 §2, Layer 3; `KIT.md` §6.5).
  *
- * ⛔ Перевіряється ПОВЕДІНКА, а не розмітка: кожне твердження тут описане так,
- * щоб зламати рівно одну властивість компонента й отримати червоне. Дослівні
- * мутації названі поруч із відповідними перевірками.
+ * ⛔ BEHAVIOUR is checked, not markup: each assertion here is written so that
+ * breaking exactly one property of the component yields red. The verbatim
+ * mutations are named next to the corresponding checks.
  */
 
 interface Doc {
@@ -20,12 +20,12 @@ interface Doc {
 }
 
 /**
- * ⚠ Порядок навмисно НЕ збігається ні з одним із очікуваних: масив приходить
- * «як віддав сервер», і будь-яке сортування мусить його змінити.
+ * ⚠ The order deliberately does NOT match any of the expected ones: the array arrives
+ * «as the server returned it», and any sorting must change it.
  *
- * ⚠ Регістр так само навмисний: `alpha` малою, `BETA` великими. Порівняння за
- * кодами UTF-16 дало б `BETA, Gamma, alpha` — тобто рядок малими літерами
- * опинився б у кінці абетки. `Intl.Collator` дає `alpha, BETA, Gamma`.
+ * ⚠ The case is deliberate too: `alpha` in lowercase, `BETA` in uppercase. Comparing by
+ * UTF-16 codes would give `BETA, Gamma, alpha` — i.e. the lowercase row
+ * would end up at the end of the alphabet. `Intl.Collator` gives `alpha, BETA, Gamma`.
  */
 const docs: readonly Doc[] = [
   { id: '2', code: 'BETA', sheets: 7, owner: 'Петров' },
@@ -39,7 +39,7 @@ const columns: readonly DataTableColumn<Doc>[] = [
   { key: 'owner', label: 'Власник' },
 ];
 
-/** Стільки колонок, скільки дозволяє `L5`. */
+/** As many columns as `L5` allows. */
 function columnsOf(count: number): readonly DataTableColumn<Doc>[] {
   return Array.from({ length: count }, (_, index) => ({
     key: `c${String(index)}`,
@@ -47,7 +47,7 @@ function columnsOf(count: number): readonly DataTableColumn<Doc>[] {
   }));
 }
 
-/** Ключі рядків у тому порядку, у якому вони намальовані. */
+/** Row keys in the order in which they are drawn. */
 function renderedOrder(): string[] {
   return Array.from(document.querySelectorAll('tbody tr')).map(
     (row) => row.getAttribute('data-row-key') ?? '',
@@ -72,18 +72,18 @@ afterEach(() => {
 describe('L5: понад сім колонок — виняток у розробці, мовчання у збірці', () => {
   it('межа — саме СІМ, а не «скільки написано в константі»', () => {
     /*
-     * ⛔ Цей рядок з'явився після мутації, яка НЕ впала. `MaxColumns = 7` →
-     * `MaxColumns = 99` — і весь набір лишився зеленим: решта тверджень тут
-     * бере число з того самого модуля (`columnsOf(MaxColumns + 1)`), тобто
-     * рухається разом із ним. Вони перевіряють ЗВ'ЯЗОК («понад межу — виняток»)
-     * і роблять це чесно, але саму межу не тримає ніщо.
+     * ⛔ This line appeared after a mutation that did NOT fail. `MaxColumns = 7` →
+     * `MaxColumns = 99` — and the whole suite stayed green: the other assertions here
+     * take the number from the same module (`columnsOf(MaxColumns + 1)`), i.e.
+     * they move together with it. They check the RELATION («over the limit — an exception»)
+     * and do so honestly, but nothing holds the limit itself.
      *
-     * ⚠ Наслідок був би тихий: правка однієї цифри знімає `L5` з усього
-     * застосунку, жоден із семи гейтів не червоніє, і про це дізнається той,
-     * хто відкриє перелік із дванадцятьма колонками. Число задане директивою
-     * №15 (`L5`, «≤ 7 колонок; решта — у шухляду подробиць»), а не смаком
-     * компонента, тож змінювати його можна лише разом із директивою — і цей
-     * рядок змусить про неї згадати.
+     * ⚠ The consequence would be silent: editing one digit removes `L5` from the whole
+     * application, none of the seven gates goes red, and it is discovered by whoever
+     * opens a list with twelve columns. The number is set by directive
+     * #15 (`L5`, «≤ 7 columns; the rest go into the details drawer»), not by the component's
+     * taste, so it may be changed only together with the directive — and this
+     * line forces one to remember it.
      */
     expect(MaxColumns).toBe(7);
   });
@@ -98,13 +98,13 @@ describe('L5: понад сім колонок — виняток у розро�
 
   it('восьма колонка КИДАЄ виняток у режимі розробки', () => {
     /*
-     * ⛔ Саме виняток, а не `console.error`: `src/test/setup.ts` консоль не
-     * стереже (перевірено читанням файлу), тож попередження не побачив би ані
-     * цей набір, ані жоден із семи гейтів.
+     * ⛔ Exactly an exception, not `console.error`: `src/test/setup.ts` does not guard
+     * the console (verified by reading the file), so neither this suite nor any of the seven
+     * gates would see a warning.
      *
-     * ⛔ Мутаційний доказ: приберіть `import.meta.env.DEV && …` разом із
-     * `throw` у `DataTable.tsx` — рендер проходить, і цей `expect(...).toThrow`
-     * падає з «received function did not throw».
+     * ⛔ Mutation proof: remove `import.meta.env.DEV && …` together with
+     * the `throw` in `DataTable.tsx` — the render passes, and this `expect(...).toThrow`
+     * fails with «received function did not throw».
      */
     expect(() =>
       renderWithMantine(
@@ -118,9 +118,9 @@ describe('L5: понад сім колонок — виняток у розро�
   });
 
   it('у збірці для розгортання восьма колонка НЕ кидає — перелік лишається робочим', () => {
-    // ⚠ Восьма колонка робить сторінку незручною, а не непрацездатною. Білий
-    // екран замість переліку документів коштував би користувачеві дорожче за
-    // саму ваду, яку правило ловить.
+    // ⚠ An eighth column makes a page inconvenient, not unusable. A white
+    // screen instead of a document list would cost the user more than
+    // the very defect the rule catches.
     vi.stubEnv('DEV', false);
 
     renderWithMantine(
@@ -140,22 +140,22 @@ describe('Сортування переставляє РЯДКИ, а не лиш
   it('клац по шапці змінює порядок рядків; другий клац — розвертає', () => {
     renderWithMantine(<DataTable<Doc> columns={columns} rows={docs} rowKey={(row) => row.id} />);
 
-    // Порядок сервера.
+    // Server order.
     expect(renderedOrder()).toEqual(['2', '1', '3']);
 
     sortBy('Код');
 
     /*
-     * ⛔ Головне твердження файлу — саме ПОРЯДОК КЛЮЧІВ, а не клас чи
-     * `aria-sort` у шапці.
+     * ⛔ The file's main assertion is exactly the KEY ORDER, not the class or
+     * the `aria-sort` in the header.
      *
-     * ⛔ Мутаційний доказ: у `DataTable.tsx` у `useMemo` для `sorted`
-     * поверніть `rows` замість відсортованої копії — шапка далі отримує
-     * `aria-sort="ascending"` і стрілку, тобто «на око» сортування працює, а
-     * цей рядок падає.
+     * ⛔ Mutation proof: in `DataTable.tsx` in the `useMemo` for `sorted`
+     * return `rows` instead of the sorted copy — the header still gets
+     * `aria-sort="ascending"` and an arrow, i.e. «by eye» sorting works, and
+     * this line fails.
      *
-     * ⚠ `alpha` ПЕРШИЙ: порівняння за кодами UTF-16 поставило б рядок малими
-     * літерами в кінець (`BETA, Gamma, alpha`).
+     * ⚠ `alpha` FIRST: comparing by UTF-16 codes would put the lowercase row
+     * at the end (`BETA, Gamma, alpha`).
      */
     expect(renderedOrder()).toEqual(['1', '2', '3']);
 
@@ -178,9 +178,9 @@ describe('Сортування переставляє РЯДКИ, а не лиш
 
     sortBy('Аркушів');
 
-    // ⛔ Мутаційний доказ: у `compareKeys` приберіть гілку `typeof a ===
-    // 'number'` — порівняння піде через `Intl.Collator`, і `12` стане меншим
-    // за `3`, тобто очікується `['3','2','1']` замість цього рядка.
+    // ⛔ Mutation proof: in `compareKeys` remove the `typeof a ===
+    // 'number'` branch — the comparison goes through `Intl.Collator`, and `12` becomes less
+    // than `3`, i.e. `['3','2','1']` is expected instead of this line.
     expect(renderedOrder()).toEqual(['3', '2', '1']);
   });
 
@@ -192,9 +192,9 @@ describe('Сортування переставляє РЯДКИ, а не лиш
 
     fireEvent.click(screen.getByRole('button', { name: 'Власник' }));
 
-    // ⛔ Мутаційний доказ: застосуйте знак напрямку ЗОВНІ `compareKeys`
-    // (`cmp * sign`) — рядок без власника (`id=1`) підніметься на перше місце,
-    // і цей рядок падає.
+    // ⛔ Mutation proof: apply the direction sign OUTSIDE `compareKeys`
+    // (`cmp * sign`) — the row without an owner (`id=1`) rises to first place,
+    // and this line fails.
     expect(renderedOrder()).toEqual(['2', '3', '1']);
   });
 
@@ -207,8 +207,8 @@ describe('Сортування переставляє РЯДКИ, а не лиш
     fireEvent.click(screen.getByRole('button', { name: 'Код' }));
     expect(head.getAttribute('aria-sort')).toBe('ascending');
 
-    // Ім'я кнопки НЕ змінюється зі стрілкою: інакше читалка перечитувала б
-    // колонку заново на кожну зміну напрямку.
+    // The button name does NOT change with the arrow: otherwise a screen reader would reread
+    // the column anew on every direction change.
     expect(screen.getByRole('button', { name: 'Код' })).toBeDefined();
   });
 
@@ -242,14 +242,14 @@ describe('«Showing N of M · Show more» поверх курсорної паг
     );
 
     /*
-     * ⛔ Мутаційний доказ на ЧИСЛА: замініть `formatNumber(total)` на
-     * `formatNumber(shown)` — підсумок стане «3 / 3», і цей рядок падає. Саме
-     * ці два числа й відрізняють чесний підсумок від заглушки.
+     * ⛔ Mutation proof on the NUMBERS: replace `formatNumber(total)` with
+     * `formatNumber(shown)` — the total becomes «3 / 3», and this line fails. Exactly
+     * these two numbers distinguish an honest total from a stub.
      */
     expect(screen.getByText('3 / 112')).toBeDefined();
 
-    // ⛔ Мутаційний доказ на ДІЮ: приберіть `onClick={onShowMore}` — кнопка
-    // лишиться на місці й натискатиметься, а лічильник викликів лишиться нулем.
+    // ⛔ Mutation proof on the ACTION: remove `onClick={onShowMore}` — the button
+    // stays in place and gets pressed, but the call counter stays zero.
     fireEvent.click(screen.getByRole('button', { name: 'Показати ще' }));
     expect(more).toHaveBeenCalledOnce();
   });
@@ -266,8 +266,8 @@ describe('«Showing N of M · Show more» поверх курсорної паг
       />,
     );
 
-    // Кнопка, яка нічого не додає, — той самий тупиковий екран, що й
-    // «повторити» на відмові в праві.
+    // A button that adds nothing is the same dead-end screen as
+    // «retry» on a permission refusal.
     expect(screen.queryByRole('button', { name: 'Показати ще' })).toBeNull();
     expect(screen.getByText('3 / 3')).toBeDefined();
   });
@@ -283,15 +283,15 @@ describe('«Showing N of M · Show more» поверх курсорної паг
       />,
     );
 
-    // «3 / 3» на першій сторінці курсорної вибірки було б НЕПРАВДОЮ, а не
-    // заглушкою: скільки всього — сервер ще не сказав.
+    // «3 / 3» on the first page of a cursor-based fetch would be a FALSEHOOD, not
+    // a stub: the server has not yet said how many there are in total.
     expect(document.querySelector('[data-table-count]')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Показати ще' })).toBeNull();
   });
 });
 
 describe('L10: порожньо ≠ фільтр нічого не знайшов ≠ помилка', () => {
-  /** Видимий текст усього подання. */
+  /** Visible text of the entire view. */
   function shownText(): string {
     return document.body.textContent ?? '';
   }
@@ -358,10 +358,10 @@ describe('L10: порожньо ≠ фільтр нічого не знайшо�
     const failed = showError();
 
     /*
-     * ⛔ Мутаційний доказ: у `DataTable.tsx` замініть
-     * `kind === 'filtered' ? noMatchTitle : emptyTitle` на самий `emptyTitle`
-     * (те саме для `hint` і `action`) — `empty` і `filtered` стануть
-     * дослівно однаковими, і перший же `not.toBe` падає.
+     * ⛔ Mutation proof: in `DataTable.tsx` replace
+     * `kind === 'filtered' ? noMatchTitle : emptyTitle` with just `emptyTitle`
+     * (the same for `hint` and `action`) — `empty` and `filtered` become
+     * literally identical, and the very first `not.toBe` fails.
      */
     expect(empty).not.toBe(filtered);
     expect(filtered).not.toBe(failed);
@@ -383,13 +383,13 @@ describe('L10: порожньо ≠ фільтр нічого не знайшо�
 
     expect(screen.getByText('Документів ще немає')).toBeDefined();
 
-    // ⛔ Кнопка скидання тут була б брехнею: фільтра не застосовано, знімати
-    // нічого. Мутаційний доказ: зробіть `stateAction` безумовно `clearButton`
-    // — цей рядок падає.
+    // ⛔ A reset button here would be a lie: no filter is applied, there is nothing
+    // to clear. Mutation proof: make `stateAction` unconditionally `clearButton`
+    // — this line fails.
     expect(screen.queryByRole('button', { name: 'Зняти фільтри' })).toBeNull();
 
-    // І це НЕ помилка: `role="alert"` — саме те, чим вони розрізняються для
-    // читалки (`AsyncBoundary.states.test.tsx`).
+    // And this is NOT an error: `role="alert"` is exactly what distinguishes them for
+    // a screen reader (`AsyncBoundary.states.test.tsx`).
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
@@ -435,9 +435,9 @@ describe('L10: порожньо ≠ фільтр нічого не знайшо�
     expect(alert.textContent).toContain('cid-table-1');
 
     /*
-     * ⛔ Саме це й ловить `ФВ-14.22`: невдалий запит теж лишає перелік
-     * порожнім, і перевірка порожнечі раніше за помилку показала б «даних
-     * немає» там, де сервер відмовив.
+     * ⛔ This is exactly what `FR-14.22` catches: a failed request also leaves the list
+     * empty, and checking emptiness before the error would show «no data»
+     * where the server refused.
      */
     expect(screen.queryByText('Документів ще немає')).toBeNull();
 
@@ -473,9 +473,9 @@ describe('Розмітка таблиці', () => {
   it('шапка закріплена класом набору, а не власним стилем', () => {
     renderWithMantine(<DataTable<Doc> columns={columns} rows={docs} rowKey={(row) => row.id} />);
 
-    // ⚠ Той самий клас, що вже стоїть на двадцяти таблицях застосунку
-    // (`shared/theme/motion.css`). Друге закріплення, написане тут,
-    // розійшлося б із ним на першій же зміні токена тла.
+    // ⚠ The same class that already stands on twenty tables of the application
+    // (`shared/theme/motion.css`). A second pinning, written here,
+    // would diverge from it on the very first change of the background token.
     expect(screen.getByRole('table').classList.contains('ecr-sticky-head')).toBe(true);
   });
 
@@ -485,8 +485,8 @@ describe('Розмітка таблиці', () => {
     const row = document.querySelector('[data-row-key="1"]');
     const owner = row?.querySelectorAll('td')[2];
 
-    // ⛔ `KIT.md` §6.5 приписує тут «—»; директива №15 це знімає: прочерк —
-    // це твердження «тут порожньо», яке в половині випадків неправда.
+    // ⛔ `KIT.md` §6.5 prescribes «—» here; directive #15 removes that: a dash
+    // is the claim «it is empty here», which in half the cases is untrue.
     expect(owner?.textContent).toBe('');
   });
 
@@ -509,16 +509,16 @@ describe('Розмітка таблиці', () => {
 
   it('rowLabel повернув null — рядок лишається БЕЗ aria-label, а не з порожнім', () => {
     /*
-     * ⛔ Цей випадок з'явився після ПЕРШОГО справжнього споживача
-     * (`SourcesPage`). Із сигнатурою `=> string` єдиним способом «не ставити
-     * підпис цьому рядку» був порожній рядок — а `aria-label=""` це теж
-     * атрибут, і на `<tr>` він ЗАМІНЮЄ собою читання клітинок: рядок лишився
-     * б узагалі без доступного імені. Тобто спроба НЕ зіпсувати доступність
-     * псувала б її сильніше, ніж підпис на кожному рядку.
+     * ⛔ This case appeared after the FIRST real consumer
+     * (`SourcesPage`). With the signature `=> string` the only way «not to put
+     * a label on this row» was an empty string — and `aria-label=""` is also an
+     * attribute, and on `<tr>` it REPLACES the reading of cells: the row would have been left
+     * without an accessible name altogether. That is, an attempt NOT to spoil accessibility
+     * would spoil it worse than a label on every row.
      *
-     * ⚠ Перевіряється саме ВІДСУТНІСТЬ атрибута, а не його значення:
-     * `getAttribute` поверне `''` і для `aria-label=""` теж, і жодне
-     * порівняння рядків цих двох випадків не розрізнить.
+     * ⚠ What is checked is exactly the ABSENCE of the attribute, not its value:
+     * `getAttribute` would return `''` for `aria-label=""` too, and no
+     * string comparison would tell these two cases apart.
      */
     renderWithMantine(
       <DataTable<Doc>
@@ -535,7 +535,7 @@ describe('Розмітка таблиці', () => {
     expect(named?.getAttribute('aria-label')).toBe('Документ Gamma');
     expect(plain?.hasAttribute('aria-label')).toBe(false);
 
-    // ⚠ І дзеркало: рядок без власного імені читається своїми клітинками.
+    // ⚠ And the mirror: a row without its own name is read by its cells.
     expect(plain?.textContent ?? '').toContain('alpha');
   });
 });

@@ -9,18 +9,18 @@ import { showApiError, showDone } from '@/shared/ui/notify';
 import { t } from '@/shared/i18n';
 
 /**
- * Діалог перемикання master-джерела (`SourceKindSwitch` вантажить його лінивим чанком, D-132).
+ * The master-source switching dialog (`SourceKindSwitch` loads it as a lazy chunk, D-132).
  *
- * Перемикання master-джерела **набором** довідників (`ФВ-13.10`, `ФВ-11.4`).
+ * Switching the master source by a **set** of registries (`FR-13.10`, `FR-11.4`).
  *
- * ⛔ Набір складає людина, а не система. Сутності «група довідників» немає
- * навмисно: група — це факт одного перемикання, а не властивість довідника.
- * Через рік після переходу поле «група» лишилося б у кожного нового
- * довідника, і ніхто б не знав, що туди писати.
+ * ⛔ The set is composed by a person, not by the system. There is deliberately no "registry group"
+ * entity: a group is a fact of one switch, not a property of a registry.
+ * A year after the transition the "group" field would stay on every new
+ * registry, and nobody would know what to write there.
  *
- * ⚠ Усе або нічого. Невідомий код відхиляє операцію цілком, а перевірка
- * «немає відкритого періоду» робиться один раз на весь набір: половина блоку
- * в одному режимі, половина в іншому — гірше, ніж відмова.
+ * ⚠ All or nothing. An unknown code rejects the whole operation, and the check
+ * "no open period" is done once for the whole set: half a block
+ * in one mode and half in another is worse than a refusal.
  */
 export function SourceKindSwitchDialog({
   registries,
@@ -50,8 +50,8 @@ export function SourceKindSwitchDialog({
       showDone(t('registries.sourceSwitched', { count: result.affectedRows }));
     },
 
-    // ⚠ Відкритий період приходить як `ECR-REG-0422` з поясненням, чому саме
-    // зараз перемикати не можна. Показуємо його, а не «не вдалося».
+    // ⚠ An open period comes as `ECR-REG-0422` with an explanation of why exactly
+    // switching is not possible now. We show it, not "failed".
     onError: showApiError,
   });
 
@@ -87,9 +87,9 @@ export function SourceKindSwitchDialog({
         allowDeselect={false}
       />
 
-      {/* ⛔ Причина обов'язкова: через рік питання «навіщо перемикали цей
-          набір разом» — єдине, на яке доведеться відповісти, і відповідь має
-          бути в журналі, а не в чиїйсь пам'яті. */}
+      {/* ⛔ The reason is mandatory: a year later the question "why was this
+          set switched together" is the only one that will have to be answered, and the answer must
+          be in the log, not in someone's memory. */}
       <Textarea
         mt="md"
         label={t('workflow.reason')}
@@ -108,8 +108,8 @@ export function SourceKindSwitchDialog({
           disabled={codes.length === 0 || reason.trim().length === 0}
           loading={send.isPending}
           onClick={() => {
-            // ⛔ B149 (KIT §6.9): власник тримає діалог змонтованим, закриття вибір і причину не скидає — кнопка
-            // закритого `Modal` (~200 мс у DOM) перемикала джерело довідників уже після «Cancel».
+            // ⛔ B149 (KIT §6.9): the owner keeps the dialog mounted, closing does not reset the choice and reason — the button
+            // of a closed `Modal` (~200 ms in the DOM) switched the registries' source after "Cancel".
             if (!opened || send.isPending) return;
             send.mutate();
           }}

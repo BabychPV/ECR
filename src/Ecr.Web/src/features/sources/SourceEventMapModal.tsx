@@ -64,7 +64,7 @@ import {
   SourceEventsKeys,
 } from './sourceEventsData';
 
-/** Роздільник «область:ім'я» у значенні вибору атрибута; в області двокрапки немає, тож ім'я може її мати. */
+/** Separator "scope:name" in the attribute choice value; the scope has no colons, so the name may have them. */
 function attributeValue(scope: AttributeScope, name: string): string {
   return `${scope}:${name}`;
 }
@@ -76,7 +76,7 @@ function parseAttributeValue(value: string): { scope: AttributeScope; name: stri
   return { scope, name: value.slice(at + 1) };
 }
 
-/** Текст проблеми форми — літералами, щоб сторож каталогу бачив кожен ключ. */
+/** Form problem text as literals, so the catalog guard sees every key. */
 export function problemLabel(problem: MapFormProblem): string {
   switch (problem) {
     case 'documentRequired':
@@ -123,7 +123,7 @@ function reservedLabel(name: string): string {
   return t('sourceEvents.attrName');
 }
 
-/** Редактор пар «значення PI → запис довідника» для поля з `ValueMap`. */
+/** Editor of "PI value → reference record" pairs for a `ValueMap` field. */
 function ValueMapEditor({
   registryCode,
   pairs,
@@ -191,15 +191,15 @@ function ValueMapEditor({
 }
 
 /**
- * Форма мапінгу подій (HSE301 A6, FEATURE-HSE301-VIEW §4.7.3, §10.6): документ і динамічна таблиця, режим
- * об'єму, звуження, сітка «колонка ↔ атрибут» з каталогу шаблону, спосіб запису значення, одиниці, таблиця
- * відповідностей і проба на реальних подіях.
+ * Event mapping form (HSE301 A6, FEATURE-HSE301-VIEW §4.7.3, §10.6): document and dynamic table, volume
+ * mode, narrowing, a "column ↔ attribute" grid from the template catalog, value write method, units, correspondence
+ * table and a probe on real events.
  *
- * ⛔ Атрибути — лише з каталогу (`event-templates`) і три зарезервовані (`$start`, `$end`, `$name`): ручного
- * введення імені немає (§10.6). Атрибут мапінгу, якого в каталозі вже немає, лишається у виборі — інакше форма
- * тихо викинула б його при збереженні.
+ * ⛔ Attributes only from the catalog (`event-templates`) and three reserved ones (`$start`, `$end`, `$name`): there is no manual
+ * name entry (§10.6). A mapping attribute that is no longer in the catalog stays in the choice: otherwise the form
+ * would silently drop it on save.
  *
- * ⚠ Документ і таблицю змінити в наявному мапінгу не можна (`PUT` їх не приймає) — поля вимкнені.
+ * ⚠ Document and table cannot be changed in an existing mapping (`PUT` does not accept them): the fields are disabled.
  */
 export function SourceEventMapModal({
   dataSourceId,
@@ -211,15 +211,15 @@ export function SourceEventMapModal({
 }: {
   readonly dataSourceId: number;
   readonly sourceEntityId: number;
-  /** Ім'я шаблону подій = код сутності. */
+  /** Event template name = entity code. */
   readonly template: string;
-  /** `null` — новий мапінг. */
+  /** `null` means a new mapping. */
   readonly map: SourceEventMap | null;
   readonly documents: readonly DocumentSummary[];
   readonly onClose: () => void;
 }): JSX.Element {
-  // ⛔ Діалог монтується за умовою (`SourceEventsTab`: `editing !== null && …`), а `Modal` повертає фокус лише
-  // на зміну `opened` — розмонтування його не повертає, і після «Скасувати»/«Зберегти» фокус падав на `<body>`.
+  // ⛔ The dialog is mounted conditionally (`SourceEventsTab`: `editing !== null && …`), and `Modal` returns focus only
+  // on a change of `opened`: unmounting does not return it, and after "Cancel"/"Save" focus fell to `<body>`.
   useReturnFocusOnUnmount();
   const queryClient = useQueryClient();
   const [state, setState] = useState<MapFormState>(() => (map === null ? emptyForm() : formFromMap(map)));
@@ -259,7 +259,7 @@ export function SourceEventMapModal({
   const columnList: readonly MapColumn[] = columns.data ?? [];
   const columnById = new Map(columnList.map((column) => [column.id, column]));
 
-  /** Атрибути для вибору: зарезервовані, каталог шаблону і ті, що вже стоять у мапінгу. */
+  /** Attributes to choose from: reserved, the template catalog and those already in the mapping. */
   const attributeOptions = useMemo(() => {
     const options = new Map<string, string>();
     for (const name of [StartAttribute, EndAttribute, NameAttribute]) {
@@ -291,7 +291,7 @@ export function SourceEventMapModal({
   const problems = validateForm(state, columnList);
 
   const save = useMutation({
-    // ⚠ Відмову показує `ErrorAlert` у рендері — без `handled` сітка додала б тост (L9-01).
+    // ⚠ The refusal is shown by `ErrorAlert` in the render: without `handled` the grid would add a toast (L9-01).
     meta: { handled: true },
     mutationFn: () =>
       map === null
@@ -635,7 +635,7 @@ export function SourceEventMapModal({
   );
 }
 
-/** D-465: колонка, яку сервер відхилив як колонку місяця (`422 eventMapMonthColumn`); інакше `null`. */
+/** D-465: a column the server rejected as a month column (`422 eventMapMonthColumn`); otherwise `null`. */
 function monthColumnOf(error: unknown): number | null {
   if (!(error instanceof EcrApiError)) return null;
   const extensions = error.problem.extensions2;

@@ -9,11 +9,11 @@ import { SourceEventsKeys } from '@/features/sources/sourceEventsData';
 import { testTheme } from '@/test/render';
 
 /**
- * AN-40 / L9-06: «Пауза» в переліку мапінгів подій — повна заміна з КЕШОВАНОГО рядка. Тепер вона несе версію рядка,
- * і `409` (мапінг змінили після читання переліку) перечитує перелік, щоб наступне натискання пішло з чинною версією.
+ * AN-40 / L9-06: "Pause" in the event mapping list is a full replacement from a CACHED row. Now it carries the row version,
+ * and `409` (the mapping was changed after the list was read) re-reads the list so the next click goes with the current version.
  *
- * Мутації (лише локально): прибрати `rowVersion` з `toUpdateRequest` — червоніє перша перевірка тіла; прибрати
- * `onError` з `toggle` — перелік не перечитується, червоніє друга половина.
+ * Mutations (local only): remove `rowVersion` from `toUpdateRequest`: the first body check turns red; remove
+ * `onError` from `toggle`: the list is not re-read, the second half turns red.
  */
 configure({ asyncUtilTimeout: 10_000 });
 
@@ -70,7 +70,7 @@ describe('SourceEventMapsPanel — версія мапінгу (L9-06)', () => {
 
         if (path === '/api/v1/source-event-maps' && (init?.method ?? 'GET') === 'GET') {
           listed += 1;
-          // Перше читання — стара версія; після 409 сервер віддає чинну.
+          // First read: the old version; after 409 the server returns the current one.
           return json([map(listed === 1 ? '00000000000007D1' : '00000000000007D9')]);
         }
 
@@ -111,7 +111,7 @@ describe('SourceEventMapsPanel — версія мапінгу (L9-06)', () => {
     await waitFor(() => expect(puts).toHaveLength(1));
     expect(puts[0]?.rowVersion).toBe('00000000000007D1');
 
-    // 409 — перелік перечитано (без цього наступне натискання знову пішло б зі старою версією).
+    // 409: the list was re-read (without this the next click would again go with the old version).
     await waitFor(() => expect(listed).toBe(2));
 
     await waitFor(() =>

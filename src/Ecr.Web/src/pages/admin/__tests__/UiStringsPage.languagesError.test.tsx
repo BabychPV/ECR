@@ -7,18 +7,18 @@ import { UiStringsPage } from '../UiStringsPage';
 import { testTheme } from '@/test/render';
 
 /**
- * Директива D15 §0, правило L10 — той самий клас, що #444/#446/#449/#451/#452,
+ * Directive D15 §0, rule L10 - the same class as #444/#446/#449/#451/#452,
  * #454/#455/#456.
  *
- * ⛔ Перелік мов збирався через `?? []`, тож відмова `GET /api/v1/languages`
- * давала порожній `Select` — «мов у системі немає». На екрані, де саме
- * ПЕРЕКЛАДАЮТЬ, це найгірше з можливих тверджень: людина не може обрати мову
- * призначення і не знає чому.
+ * ⛔ The language list was built via `?? []`, so a failure of `GET /api/v1/languages`
+ * gave an empty `Select` - "there are no languages in the system". On the screen where people
+ * TRANSLATE, this is the worst possible claim: the human cannot pick the target
+ * language and does not know why.
  *
- * ⚠ Решта сторінки цим НЕ страждає, і це важливо для меж картки: таблицю
- * тримає `AsyncBoundary`, який уже розбирає `catalog.error ?? reference.error
- * ?? (onlyMissing ? missing.error : null)` — тобто відмова каталогу, еталона
- * чи переліку відсутніх уже показується причиною, а не порожньою таблицею.
+ * ⚠ The rest of the page does NOT suffer from this, and that matters for the card's boundaries: the table
+ * is held by `AsyncBoundary`, which already handles `catalog.error ?? reference.error
+ * ?? (onlyMissing ? missing.error : null)` - i.e. a failure of the catalog, the reference
+ * or the missing list is already shown as a cause, not as an empty table.
  */
 
 const SlowEnvTimeout = 400_000;
@@ -26,7 +26,7 @@ const SlowEnvTimeout = 400_000;
 const English = { 'a.key': 'Alpha', 'b.key': 'Beta' };
 const Russian = { 'a.key': 'Альфа', 'b.key': 'Beta' };
 
-/** ⚠ Без `messageKey` подробиця до екрана не доходить (рішення про мову). */
+/** ⚠ Without `messageKey` the detail does not reach the screen (language decision). */
 const Refusal = {
   type: 'about:blank',
   title: 'Internal Server Error',
@@ -108,10 +108,10 @@ describe('UiStringsPage: відмова переліку мов ≠ «мов н�
       show();
 
       /*
-       * ⚠ Стеля тут НЕ `SlowEnvTimeout`: банер або є одразу після відмови, або
-       * його немає зовсім. З 400 с мутація «прибрати банер» чекала повні
-       * 6.6 хвилини, перш ніж почервоніти, — перевірка, яка так довго падає,
-       * коштує дорожче, ніж допомагає.
+       * ⚠ The ceiling here is NOT `SlowEnvTimeout`: the banner is either there right after the failure or
+       * not there at all. With 400 s the "remove the banner" mutation waited a full
+       * 6.6 minutes before going red - a check that fails for so long
+       * costs more than it helps.
        */
       const alert = await waitFor(() => screen.getByRole('alert'), { timeout: 30_000 });
 
@@ -120,9 +120,9 @@ describe('UiStringsPage: відмова переліку мов ≠ «мов н�
       expect(screen.queryByRole('textbox', { name: /uiStrings\.language/ })).toBeNull();
 
       /*
-       * ⚠ Твердження про редактор — ПІСЛЯ приходу відмови: інакше воно було б
-       * зеленим і на коді, який ховає сторінку цілком (урок із #446). Мова
-       * береться з адреси, тож без переліку сторінка й далі перекладає `ru`.
+       * ⚠ The assertion about the editor - AFTER the failure arrives: otherwise it would be
+       * green even on code that hides the whole page (lesson from #446). The language
+       * is taken from the address, so without the list the page still translates `ru`.
        */
       expect(await screen.findByText('Альфа', {}, { timeout: SlowEnvTimeout })).toBeDefined();
     },
@@ -135,8 +135,8 @@ describe('UiStringsPage: відмова переліку мов ≠ «мов н�
       mockFetch(false);
       show();
 
-      // ⚠ Дочекатися саме ДОСТУПНОГО поля: доки перелік у дорозі, воно
-      // навмисно заблоковане.
+      // ⚠ Wait exactly for the AVAILABLE field: while the list is in flight it is
+      // deliberately disabled.
       await waitFor(
         () => {
           const select = screen.getByRole('textbox', { name: /uiStrings\.translationLanguage/ });

@@ -7,10 +7,10 @@ import { PiDataPage } from '@/pages/admin/PiDataPage';
 import { testTheme } from '@/test/render';
 
 /**
- * D-465 «Дані з PI» → «Події»: сутність-шаблон подій відкривається на подіях (лінивий чанк); мапінг невидимого
- * документа — без назви документа; подія з рядком у видимому документі — посилання, у невидимому — «записано в
- * документ, до якого у вас немає доступу»; клік по події — атрибути з порівнянням і причиною; журнал за період і
- * журнал видалень; перемикач «Часові ряди» повертає теги.
+ * D-465 "PI data" → "Events": an event template entity opens on events (lazy chunk); the mapping of an invisible
+ * document — without the document name; an event with a row in a visible document is a link, in an invisible one — "recorded in
+ * a document you have no access to"; a click on an event — attributes with a comparison and the reason; the log for a period and
+ * the deletions log; the "Time series" switch brings the tags back.
  */
 const requested: string[] = [];
 
@@ -129,7 +129,7 @@ describe('PiDataPage — події PI (D-465)', () => {
     expect(await screen.findByText('Flaring FEB')).toBeTruthy();
     expect(screen.getByText('⟦coverageEvents.empty⟧')).toBeTruthy();
 
-    // Часові ряди не запитуються, поки показано події.
+    // Time series are not requested while events are shown.
     expect(requested.some((url) => url.includes('/raw-data/series'))).toBe(false);
     const list = requested.find((url) => url.startsWith('/api/v1/sources/4/raw-data/events?')) ?? '';
     const query = new URLSearchParams(list.split('?')[1]);

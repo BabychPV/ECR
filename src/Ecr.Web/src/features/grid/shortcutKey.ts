@@ -1,18 +1,18 @@
 /**
- * Ярлики сітки Ctrl+S / Ctrl+Z / Ctrl+Y (AN-39 / L8-05).
+ * Grid shortcuts Ctrl+S / Ctrl+Z / Ctrl+Y (AN-39 / L8-05).
  *
- * ⛔ Раніше порівнювалось `event.key`: на кириличній розкладці `key` = «я»/«н»/«і»,
- * при CapsLock і Ctrl+Shift+Z — велика літера, тож undo/redo/save не спрацьовували,
- * а Ctrl+S віддавався браузеру («зберегти сторінку»). Фізична клавіша — `event.code`.
+ * ⛔ `event.key` used to be compared: on a Cyrillic layout `key` = "я"/"н"/"і",
+ * with CapsLock and Ctrl+Shift+Z — a capital letter, so undo/redo/save did not work,
+ * and Ctrl+S was given to the browser ("save page"). The physical key is `event.code`.
  *
- * ⛔ N3-11: але `code` — ФІЗИЧНА клавіша, а не літера: на QWERTZ Ctrl+Z (літера «z») лежить на `KeyY`, а
- * на AZERTY «z» — на `KeyW`. Тому ПЕРШОЮ йде латинська `key` (вона й є літерою ярлика на цій розкладці), а
- * `code` — запасний варіант лише коли `key` не латинська (кирилиця, іврит…) чи порожня.
+ * ⛔ N3-11: but `code` is the PHYSICAL key, not the letter: on QWERTZ Ctrl+Z (letter "z") sits on `KeyY`, and
+ * on AZERTY "z" is on `KeyW`. So the Latin `key` goes FIRST (it is the shortcut's letter on this layout), and
+ * `code` is a fallback only when `key` is not Latin (Cyrillic, Hebrew…) or empty.
  *
- * ⚠ Ctrl+Alt (AltGr на Windows, T4-07) — це друкований символ, а не ярлик:
- * `AltGr+Z` на польській розкладці дає «ż» і не має скасовувати правку.
+ * ⚠ Ctrl+Alt (AltGr on Windows, T4-07) is a printable character, not a shortcut:
+ * `AltGr+Z` on a Polish layout gives "ż" and must not undo an edit.
  *
- * ⚠ Порожній `code` (синтетичні події, старі агенти) — `key` без урахування регістру.
+ * ⚠ An empty `code` (synthetic events, old agents) — `key` case-insensitively.
  */
 export type GridShortcut = 'save' | 'undo' | 'redo';
 
@@ -45,10 +45,10 @@ export function gridShortcut(event: {
 }
 
 /**
- * F9 — перерахунок аркуша (`UI-41`, макет `screen-document.js`: `k === 'F9'` → `doRecalc`).
+ * F9 — sheet recalculation (`UI-41`, mockup `screen-document.js`: `k === 'F9'` → `doRecalc`).
  *
- * ⚠ Лише «голий» F9: Ctrl/Alt/Shift/Meta+F9 — чужі комбінації (ОС, браузер, читалка).
- * ⚠ `code` першим, `key` — запас для синтетичних подій і агентів без `code`.
+ * ⚠ Only a "bare" F9: Ctrl/Alt/Shift/Meta+F9 are others' combinations (OS, browser, screen reader).
+ * ⚠ `code` first, `key` as a fallback for synthetic events and agents without `code`.
  */
 export function isRecalculateKey(event: {
   code: string;
@@ -64,8 +64,8 @@ export function isRecalculateKey(event: {
 }
 
 /**
- * ✎ DOCUX L2: F8 — до наступної порожньої обов'язкової комірки аркуша, Shift+F8 — до попередньої (`needsInputStore`).
- * F8 у браузерах і в сітці вільна. `1` — наступна, `-1` — попередня, `null` — не ця клавіша (з Ctrl/Alt/Meta теж).
+ * ✎ DOCUX L2: F8 — to the next empty required cell of the sheet, Shift+F8 — to the previous (`needsInputStore`).
+ * F8 is free in browsers and in the grid. `1` — next, `-1` — previous, `null` — not this key (also with Ctrl/Alt/Meta).
  */
 export function needsInputStepKey(event: {
   code: string;
@@ -82,10 +82,10 @@ export function needsInputStepKey(event: {
 }
 
 /**
- * Shift+F5 — перечитати таблиці аркуша з сервера (LIVE-REFRESH B3), не перезавантажуючи сторінку.
+ * Shift+F5 — re-read the sheet's tables from the server (LIVE-REFRESH B3), without reloading the page.
  *
- * ⚠ Лише Shift без Ctrl/Alt/Meta: голий F5 і Ctrl+F5 лишаються браузеру (перезавантаження). Сітка
- * Shift+F5 не займає (`gridShortcut`, `isRecalculateKey`, `isFullToggleKey`, `f2Edit.ts`).
+ * ⚠ Only Shift without Ctrl/Alt/Meta: a bare F5 and Ctrl+F5 stay with the browser (reload). The grid
+ * does not take Shift+F5 (`gridShortcut`, `isRecalculateKey`, `isFullToggleKey`, `f2Edit.ts`).
  */
 export function isRefreshKey(event: {
   code: string;
@@ -101,9 +101,9 @@ export function isRefreshKey(event: {
 }
 
 /**
- * Чи натискання прийшло з місця, де клавіша належить вводу, а не сторінці: поле, редактор
- * комірки, діалог. Там F9 не запускає перерахунок — інакше незафіксований набір у редакторі
- * (`keyCommitGate`) пішов би в обхід, а дія за модальним вікном сталася б «за спиною».
+ * Whether the keypress came from a place where the key belongs to input, not to the page: a field, a cell
+ * editor, a dialog. There F9 does not start a recalculation — otherwise an uncommitted entry in the editor
+ * (`keyCommitGate`) would be bypassed, and an action behind a modal window would happen "behind its back".
  */
 export function isTypingOrDialogTarget(target: EventTarget | null): boolean {
   if (!(target instanceof Element)) return false;

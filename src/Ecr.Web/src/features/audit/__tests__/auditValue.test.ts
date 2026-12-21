@@ -3,10 +3,10 @@ import { auditValueText } from '@/features/audit/auditValue';
 import { formatDecimal } from '@/shared/format';
 
 /**
- * Значення журналів аудиту й журналу аркуша — за правилом показу колонки, а не у форматі сховища
- * (`aud.CellChange` зберігає число з масштабом `decimal(34,16)`: «437.6311000000000000»).
+ * Audit journal and sheet journal values — by the column display rule, not in the storage format
+ * (`aud.CellChange` stores the number with scale `decimal(34,16)`: «437.6311000000000000»).
  *
- * ⛔ Мутація: повернути `return value` для числових типів — червоніє «хвостові нулі прибрані».
+ * ⛔ Mutation: return `return value` for numeric types — «trailing zeros removed» goes red.
  */
 describe('auditValueText', () => {
   it('Decimal: хвостові нулі сховища прибрані, значущі знаки — ні (масштаб 4, 2, 0)', () => {
@@ -25,7 +25,7 @@ describe('auditValueText', () => {
   it('Int, Formula і Calculated форматуються як число', () => {
     expect(auditValueText('1000', 'Int')).toBe('1,000');
     expect(auditValueText('3.1400000000000000', 'Formula')).toBe('3.14');
-    // Масштаб колонки — нижня межа знаків (як cellDisplay сітки); довший дріб не обрізається.
+    // The column scale — the lower bound of digits (like the grid's cellDisplay); a longer fraction is not truncated.
     expect(auditValueText('7.0000000000000000', 'Decimal', 3)).toBe('7.000');
     expect(auditValueText('1.23456', 'Decimal', 2)).toBe('1.23456');
     expect(auditValueText('7.5', 'Decimal', null)).toBe('7.5');
@@ -54,7 +54,7 @@ describe('auditValueText', () => {
   });
 });
 
-// ✎ DOCUX (огляд UI 27.11): журнал показував довідникову комірку сирим id («— → 37» для Type of fuel = Diesel).
+// ✎ DOCUX (UI review 27.11): the journal showed a reference cell as a raw id («— → 37» for Type of fuel = Diesel).
 describe('auditValueText: довідникова колонка', () => {
   it('назва запису від сервера замість id; без назви (запис видалено) — id як є', () => {
     expect(auditValueText('37', 'Lookup', null, { values: { en: 'Diesel' } })).toBe('Diesel');

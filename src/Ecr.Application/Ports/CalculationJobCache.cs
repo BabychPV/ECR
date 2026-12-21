@@ -6,8 +6,8 @@ using Ecr.Expressions.Evaluation;
 namespace Ecr.Application.Ports;
 
 /// <summary>
-/// ✎ DESIGN-calc-speedup (Lane 1: P1, P2-fix, P4): кеш ОДНОГО виконання задачі перерахунку — метадані й константи, які не
-/// залежать ні від періоду, ні від рядка, читаються з бази раз на задачу, а не на кожну прив'язку × період.
+/// ✎ DESIGN-calc-speedup (Lane 1: P1, P2-fix, P4): cache of ONE run of a recalculation job — metadata and constants that do not
+/// depend on the period or the row are read from the database once per job, not per binding × period.
 /// </summary>
 /// <remarks>
 /// ⛔ Never per process: the cache lives exactly as long as the job runs (<see cref="Begin()"/> … <c>Dispose</c>), and
@@ -15,11 +15,11 @@ namespace Ecr.Application.Ports;
 /// <c>Parallel.ForEachAsync</c> переносить контекст виконання). Поза задачею (<see cref="Current"/> = <c>null</c>) модулі
 /// йдуть старим шляхом — побітно як до цього кроку.
 ///
-/// ⚠ Потокобезпечний: гілки пакета йдуть паралельно. Завантажує гілка, що прийшла першою, своїм завантажувачем (власний
-/// scope, <c>Q-249</c>); значення незмінні. Невдале завантаження з кешу прибирається — наступна прив'язка спробує знову.
+/// ⚠ Thread-safe: the batch's branches run in parallel. The branch that arrives first loads with its own loader (own
+/// scope, <c>Q-249</c>); values are immutable. A failed load is removed from the cache — the next binding tries again.
 ///
-/// ⚠ Довідники «станом на»: ключ джерела знімків містить момент <c>RegistryAsOfUtc</c>, тож прогони з різними моментами
-/// не змішуються (перевірка «один момент на прогін» лишається в оркестраторі).
+/// ⚠ "As of" registries: the snapshot-source key contains the moment <c>RegistryAsOfUtc</c>, so runs with different moments
+/// are not mixed (the "one moment per run" check stays in the orchestrator).
 /// </remarks>
 public sealed class CalculationJobCache : IDisposable
 {
@@ -63,16 +63,16 @@ public sealed class CalculationJobCache : IDisposable
     /// </summary>
     public void ForgetForeignData() => Interlocked.Increment(ref _foreignGeneration);
 
-    /// <summary>Кеш поточного виконання задачі; <c>null</c> — поза задачею (старий шлях).</summary>
+    /// <summary>Cache of the current job run; <c>null</c> = outside a job (old path).</summary>
     public static CalculationJobCache? Current => Ambient.Value;
 
-    /// <summary>Скільки пакетних читань довідників lookup-колонок (стеля — 1 на задачу на набір оголошених методологій).</summary>
+    /// <summary>How many batch reads of lookup-column registries happened (ceiling: 1 per job per set of declared methodologies).</summary>
     public int LookupBatchCount => Volatile.Read(ref _lookupBatches);
 
-    /// <summary>Скільки пакетних читань масштабів виходів.</summary>
+    /// <summary>How many batch reads of output scales happened.</summary>
     public int ScaleBatchCount => Volatile.Read(ref _scaleBatches);
 
-    /// <summary>Скільки джерел знімків довідників прочитано з бази (одне на набір довідників і момент).</summary>
+    /// <summary>How many registry snapshot sources were read from the database (one per registry set and moment).</summary>
     public int SourceLoadCount => Volatile.Read(ref _sourceLoads);
 
     /// <summary>Відкриває кеш задачі для поточного потоку виконання.</summary>
@@ -94,7 +94,7 @@ public sealed class CalculationJobCache : IDisposable
     }
 
     /// <summary>
-    /// Оголошує методології задачі: перше пакетне читання (lookup-довідники, масштаби) бере їх усі одним запитом.
+    /// Declares the job's methodologies: the first batch read (lookup registries, scales) takes them all in one query.
     /// </summary>
     /// <param name="methodologyIds">Методології прив'язок задачі.</param>
     public void Announce(IEnumerable<int> methodologyIds)
@@ -110,9 +110,9 @@ public sealed class CalculationJobCache : IDisposable
     /// Довідники lookup-колонок таблиць, до яких прив'язана методологія (<c>ListLookupRegistryIdsAsync</c>), — одним пакетом
     /// на всі оголошені методології задачі.
     /// </summary>
-    /// <param name="methodologyId">Методологія.</param>
-    /// <param name="loadBatch">Пакетне читання: методологія → довідники (відсутня в словнику — порожньо).</param>
-    /// <param name="ct">Токен скасування.</param>
+    /// <param name="methodologyId">Methodology.</param>
+    /// <param name="loadBatch">Batch read: methodology → registries (absent from the dictionary = empty).</param>
+    /// <param name="ct">Cancellation token.</param>
     public Task<IReadOnlyList<int>> LookupRegistryIdsAsync(
         int methodologyId,
         Func<IReadOnlyCollection<int>, CancellationToken, Task<IReadOnlyDictionary<int, IReadOnlyList<int>>>> loadBatch,
@@ -123,9 +123,9 @@ public sealed class CalculationJobCache : IDisposable
     /// Масштаби колонок-приймачів виходів методології (<c>ListOutputScalesAsync</c>) — одним пакетом на всі оголошені
     /// методології задачі.
     /// </summary>
-    /// <param name="methodologyId">Методологія.</param>
-    /// <param name="loadBatch">Пакетне читання: методологія → (код виходу → масштаб).</param>
-    /// <param name="ct">Токен скасування.</param>
+    /// <param name="methodologyId">Methodology.</param>
+    /// <param name="loadBatch">Batch read: methodology → (output code → scale).</param>
+    /// <param name="ct">Cancellation token.</param>
     public Task<IReadOnlyDictionary<string, byte?>> OutputScalesAsync(
         int methodologyId,
         Func<IReadOnlyCollection<int>, CancellationToken, Task<IReadOnlyDictionary<int, IReadOnlyDictionary<string, byte?>>>> loadBatch,
@@ -208,9 +208,9 @@ public sealed class CalculationJobCache : IDisposable
     }
 
     /// <summary>
-    /// ✎ debts-1216 (огляд #1284 LOW): те саме, але кожен, хто чекає, чекає зі СВОЇМ токеном. Спільне завантаження запускає
-    /// гілка, що прийшла першою, її завантажувачем (її токен і scope); якщо ту гілку скасовано (або її scope закрито) —
-    /// завантаження падає скасуванням, і решта гілок не падає слідом, а повторює завантаження своїм завантажувачем.
+    /// ✎ debts-1216 (review #1284 LOW): the same, but every waiter waits with its OWN token. The shared load is started by
+    /// the branch that arrived first, with its loader (its token and scope); if that branch is cancelled (or its scope is closed),
+    /// the load fails by cancellation, and the other branches do not fail with it but repeat the load with their own loader.
     /// </summary>
     /// <typeparam name="T">Тип значення; незмінне або лише для читання.</typeparam>
     /// <param name="key">Ключ.</param>
@@ -227,21 +227,21 @@ public sealed class CalculationJobCache : IDisposable
             catch (Exception ex) when (!ct.IsCancellationRequested && attempt < 2
                                        && ex is OperationCanceledException or ObjectDisposedException)
             {
-                // Чуже скасування спільного завантаження: запис уже прибрано — наступна спроба завантажить своїм.
+                // Someone else's cancellation of the shared load: the entry is already removed — the next attempt loads with its own loader.
             }
         }
     }
 
     /// <summary>
-    /// ✎ P2-fix: знімок довідників на бізнес-дату будується в пам'яті з ДЖЕРЕЛА задачі (одне читання БД на набір довідників
-    /// і момент), а не окремим читанням на кожну дату/прогін. <c>LoadAsync(ids, date, asOf)</c> ≡
+    /// ✎ P2-fix: the registry snapshot for a business date is built in memory from the job's SOURCE (one DB read per registry set
+    /// and moment), not by a separate read per date/run. <c>LoadAsync(ids, date, asOf)</c> ≡
     /// <c>LoadSourceAsync(ids, asOf).Build(date)</c> (<see cref="IRegistrySnapshotLoader"/>).
     /// </summary>
-    /// <param name="registryDefIds">Довідники (упорядковані, без повторів).</param>
-    /// <param name="businessDate">Бізнес-дата.</param>
-    /// <param name="registryAsOfUtc">Момент <c>AS OF</c> прогону.</param>
-    /// <param name="loader">Завантажувач гілки, яка питає.</param>
-    /// <param name="ct">Токен скасування.</param>
+    /// <param name="registryDefIds">Registries (ordered, without repeats).</param>
+    /// <param name="businessDate">Business date.</param>
+    /// <param name="registryAsOfUtc">The run's <c>AS OF</c> moment.</param>
+    /// <param name="loader">Loader of the asking branch.</param>
+    /// <param name="ct">Cancellation token.</param>
     public async Task<IRegistrySnapshot> GetOrLoadSnapshotAsync(
         IReadOnlyList<int> registryDefIds,
         DateOnly businessDate,
@@ -255,11 +255,11 @@ public sealed class CalculationJobCache : IDisposable
         return _snapshots.GetOrAdd(key, _ => new Lazy<IRegistrySnapshot>(() => source.Build(businessDate))).Value;
     }
 
-    /// <summary>Джерело знімків «на будь-яку дату» (<c>registry as of</c>) — одне на набір довідників і момент на задачу.</summary>
-    /// <param name="registryDefIds">Довідники (упорядковані, без повторів).</param>
-    /// <param name="registryAsOfUtc">Момент <c>AS OF</c> прогону.</param>
-    /// <param name="loader">Завантажувач гілки, яка питає.</param>
-    /// <param name="ct">Токен скасування.</param>
+    /// <summary>Source of "as of any date" snapshots (<c>registry as of</c>) — one per registry set and moment per job.</summary>
+    /// <param name="registryDefIds">Registries (ordered, without repeats).</param>
+    /// <param name="registryAsOfUtc">The run's <c>AS OF</c> moment.</param>
+    /// <param name="loader">Loader of the asking branch.</param>
+    /// <param name="ct">Cancellation token.</param>
     public async Task<DatedRegistrySnapshots> GetOrLoadDatedAsync(
         IReadOnlyList<int> registryDefIds,
         DateTime? registryAsOfUtc,
@@ -271,9 +271,9 @@ public sealed class CalculationJobCache : IDisposable
         return _dated.GetOrAdd(key, _ => new Lazy<DatedRegistrySnapshots>(() => new DatedRegistrySnapshots(source))).Value;
     }
 
-    // ✎ hse400-direct-ref P2 (AC-8, рішення): проєкту в ключі немає — знімок довідників спільний для всіх проєктів (і підміна
-    // складу зв'язки B80 до P4 обирає документ у всіх проєктах, як доти); значення DOCVALUE тут не кешуються — їх читає
-    // Hse400DocumentReader зі своїм кешем на проєкт (Hse400CompositionCache, CacheScope «|p{id}»).
+    // ✎ hse400-direct-ref P2 (AC-8, decision): the project is not in the key — the registry snapshot is shared by all projects (and the substitution of
+    // the B80 link composition before P4 picks the document in all projects, as before); DOCVALUE values are not cached here — they are read by
+    // Hse400DocumentReader with its own per-project cache (Hse400CompositionCache, CacheScope "|p{id}").
     private static string SourceKey(IReadOnlyList<int> ids, DateTime? asOf)
         => string.Join(',', ids) + "|" + (asOf?.Ticks.ToString(CultureInfo.InvariantCulture) ?? "-");
 
@@ -318,7 +318,7 @@ public sealed class CalculationJobCache : IDisposable
                 return known;
             }
 
-            // Усі оголошені, ще не прочитані методології + та, яку питають (неоголошена — теж, щоб не було другого читання).
+            // All declared, not yet read methodologies + the one being asked (an undeclared one too, so there is no second read).
             var batch = new SortedSet<int> { methodologyId };
             lock (_announced)
             {
@@ -355,7 +355,7 @@ public sealed class CalculationJobCache : IDisposable
             _previous = previous;
         }
 
-        /// <summary>Кеш цієї області.</summary>
+        /// <summary>Cache of this scope.</summary>
         public CalculationJobCache Cache { get; }
 
         /// <inheritdoc />

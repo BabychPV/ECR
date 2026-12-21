@@ -8,80 +8,80 @@ import {
 } from '@/features/registries/rows/api';
 
 /**
- * «Де використовується» ОДИН запис довідника (ФВ-8.14) — зібране з трьох читань.
+ * "Where used" for ONE registry entry (FR-8.14) — assembled from three reads.
  *
- * ⛔ `GET /registries/{code}/usage` відповідає про ДОВІДНИК (які поля, колонки й речовини можуть на
- * нього посилатися); `GET /registries/{code}/entries/{id}/usage` — про ЗАПИС: документи, у комірках чи
- * шапці яких він стоїть (лише видимі читачеві); `GET …/rows` — записи інших довідників. Те, чого жоден
- * з них не перелічує, названо прямо як «сервер не перелічує» — не «нуль».
- * Сказати «не використано» там, де ми просто не питали, — найдорожча з помилок (`L10`).
+ * ⛔ `GET /registries/{code}/usage` answers about the REGISTRY (which fields, columns and substances may
+ * reference it); `GET /registries/{code}/entries/{id}/usage` — about the ENTRY: documents in whose cells or
+ * header it stands (only those visible to the reader); `GET …/rows` — entries of other registries. What none
+ * of them lists is named directly as "the server does not list" — not "zero".
+ * Saying "not used" where we simply did not ask is the most expensive of errors (`L10`).
  */
 
-/** Скільки записів-посилань читати з одного поля (сторінка `…/rows`). */
+/** How many referencing entries to read from one field (page of `…/rows`). */
 export const ReferencingRowsLimit = 20;
 
-/** Поле іншого (або цього ж) довідника, що є `Lookup` на цей довідник. */
+/** A field of another (or the same) registry that is a `Lookup` to this registry. */
 export interface ReferencingField {
-  /** Код довідника-власника поля. */
+  /** Code of the registry that owns the field. */
   readonly registryCode: string;
-  /** Код поля. */
+  /** Field code. */
   readonly fieldCode: string;
-  /** Маршрут до опису довідника-власника (з відповіді сервера). */
+  /** Route to the owner registry description (from the server response). */
   readonly route: string | null;
 }
 
-/** Результат читання записів одного поля: або рядки, або відмова саме цього читання. */
+/** Result of reading the entries of one field: either rows or a refusal of exactly this read. */
 export type FieldReferences =
   | { readonly field: ReferencingField; readonly status: 'ok'; readonly rows: readonly RegistryRow[]; readonly total: number }
   | { readonly field: ReferencingField; readonly status: 'error'; readonly error: unknown };
 
-/** Методологія, що оголошує цей запис речовиною. */
+/** A methodology that declares this entry a substance. */
 export interface SubstanceUse {
   readonly id: string;
   readonly route: string | null;
 }
 
-/** Шаблонна колонка, що бере значення з цього довідника (контекст рівня довідника). */
+/** A template column that takes its value from this registry (registry-level context). */
 export interface ColumnUse {
   readonly id: string;
   readonly label: string;
   readonly route: string | null;
 }
 
-/** Документ, у комірках чи шапці якого стоїть запис. */
+/** A document in whose cells or header the entry stands. */
 export interface DocumentUse {
   readonly id: string;
-  /** Бізнес-ключ документа. */
+  /** Document business key. */
   readonly label: string;
-  /** Назва проєкту документа; `null` — немає. */
+  /** Project name of the document; `null` — none. */
   readonly name: string | null;
   readonly route: string | null;
 }
 
-/** Зібраний звіт на запис. */
+/** The assembled report on an entry. */
 export interface EntryUsageReport {
-  /** Перші документи із записом (видимі читачеві). */
+  /** The first documents with the entry (visible to the reader). */
   readonly documents: readonly DocumentUse[];
-  /** Скільки таких документів усього (не лише показаних). */
+  /** How many such documents there are in total (not only those shown). */
   readonly documentsTotal: number;
-  /** Записи довідників, що посилаються на цей запис полем `Lookup`, по полях. */
+  /** Entries of registries that reference this entry by a `Lookup` field, by field. */
   readonly fields: readonly FieldReferences[];
-  /** Дочірні записи ієрархії (`parentEntryId`). */
+  /** Child entries of the hierarchy (`parentEntryId`). */
   readonly children: readonly RegistryEntryDto[];
-  /** Речовини методологій, що вказують саме на цей запис. */
+  /** Methodology substances that point exactly at this entry. */
   readonly substances: readonly SubstanceUse[];
-  /** Колонки шаблонів, що беруть значення з довідника. */
+  /** Template columns that take values from the registry. */
   readonly columns: readonly ColumnUse[];
-  /** Чи значення довідника вже лежать у документах (рівень довідника, не запису). */
+  /** Whether registry values already lie in documents (registry level, not entry level). */
   readonly dataInDocuments: boolean;
   /**
-   * Перелік рівня довідника обрізаний сервером (`total > items.length`): частина полів, колонок
-   * чи речовин могла не потрапити у звіт. Показується, а не мовчить.
+   * The registry-level list was truncated by the server (`total > items.length`): some fields, columns
+   * or substances may not have made it into the report. It is shown, not silent.
    */
   readonly truncated: boolean;
 }
 
-/** Залежності завантаження — для тестів без мережі. */
+/** Loading dependencies — for tests without network. */
 export interface EntryUsageDeps {
   readonly usage: (code: string) => Promise<UsageResponse>;
   readonly rows: (code: string, query: RegistryRowsQuery) => Promise<RegistryRowsPage>;
@@ -91,11 +91,11 @@ export interface EntryUsageDeps {
 const NetworkDeps: EntryUsageDeps = { usage: registryUsage, rows: getRegistryRows, documents: registryEntryUsage };
 
 /**
- * Розбирає підпис `registryField` — `ВЛАСНИК.ПОЛЕ` (`RegistryStore.FindUsageAsync`).
+ * Parses the `registryField` label — `OWNER.FIELD` (`RegistryStore.FindUsageAsync`).
  *
- * ⚠ Ділиться за ОСТАННЬОЮ крапкою: код довідника теоретично може містити крапку, код поля — ні
- * (ідентифікатор виразу). Підпис без крапки або з порожньою частиною — `null`: вигадувати
- * довідник, у якого питати, не можна.
+ * ⚠ Split by the LAST dot: a registry code can theoretically contain a dot, a field code cannot
+ * (expression identifier). A label without a dot or with an empty part — `null`: inventing
+ * a registry to ask is not allowed.
  */
 export function parseFieldLabel(label: string): { registryCode: string; fieldCode: string } | null {
   const dot = label.lastIndexOf('.');
@@ -105,16 +105,16 @@ export function parseFieldLabel(label: string): { registryCode: string; fieldCod
 }
 
 /**
- * Збирає звіт для запису.
+ * Assembles the report for an entry.
  *
- * ⛔ Відмова читання ОДНОГО поля (довідник-власник заборонений користувачеві — `404` S18, або
- * будь-що інше) не валить звіт і не перетворюється на «немає посилань»: група показує свою
- * помилку, решта — свої рядки. Відмова ж звіту рівня довідника валить усе — без нього не відомо,
- * ДЕ шукати, і будь-яка відповідь була б неповною мовчки.
+ * ⛔ A refusal to read ONE field (the owner registry is forbidden to the user — `404` S18, or
+ * anything else) does not fail the report and does not become "no references": the group shows its own
+ * error, the rest — their rows. A refusal of the registry-level report fails everything — without it we do not know
+ * WHERE to look, and any answer would be silently incomplete.
  *
- * ⚠ Записи-посилання читаються на `asOf` (сьогодні): `…/rows` показує рядки, які бачить пікер, —
- * чинні, активні, невидалені. Посилання із записів, виведених з обігу, тут не видно; це сказано
- * на екрані.
+ * ⚠ Referencing entries are read at `asOf` (today): `…/rows` shows the rows the picker sees —
+ * valid, active, not deleted. References from retired entries are not visible here; this is stated
+ * on screen.
  */
 export async function loadEntryUsage(
   registryCode: string,
@@ -123,7 +123,7 @@ export async function loadEntryUsage(
   asOf: string,
   deps: EntryUsageDeps = NetworkDeps,
 ): Promise<EntryUsageReport> {
-  // ⛔ Відмова звіту документів теж валить звіт: «у документах не знайдено» на відмові — хибне «не використано».
+  // ⛔ A refusal of the documents report fails the report too: "not found in documents" on a refusal is a false "not used".
   const [usage, documents] = await Promise.all([
     deps.usage(registryCode),
     deps.documents(registryCode, entry.id),
@@ -145,8 +145,8 @@ export async function loadEntryUsage(
           limit: ReferencingRowsLimit,
         });
 
-        // ⛔ Поле, що посилається на власний довідник (ієрархія полем), не рахує сам запис:
-        // «запис посилається сам на себе» — не залежність, яку треба прибрати перед зміною.
+        // ⛔ A field that references its own registry (hierarchy by a field) does not count the entry itself:
+        // "an entry references itself" is not a dependency that must be removed before a change.
         const rows = page.items.filter(
           (row) => !(field.registryCode === registryCode && row.id === entry.id),
         );
@@ -159,8 +159,8 @@ export async function loadEntryUsage(
     }),
   );
 
-  // ⚠ Підпис `methodologySubstance` — КОД запису (`RegistryStore`): так речовина прив'язана саме
-  // до цього запису, а не до довідника загалом.
+  // ⚠ The `methodologySubstance` label is the entry CODE (`RegistryStore`): this is how the substance is bound exactly
+  // to this entry, and not to the registry in general.
   const substances = usage.items
     .filter((item) => item.kind === 'methodologySubstance' && item.label === entry.code)
     .map((item) => ({ id: item.id, route: item.route }));
@@ -186,7 +186,7 @@ export async function loadEntryUsage(
   };
 }
 
-/** Чи є хоч одне ПОІМЕННО знайдене посилання на запис (колонки довідника — не посилання на запис). */
+/** Whether there is at least one reference to the entry found BY NAME (registry columns are not references to the entry). */
 export function hasNamedReferences(report: EntryUsageReport): boolean {
   return (
     report.documents.length > 0 ||

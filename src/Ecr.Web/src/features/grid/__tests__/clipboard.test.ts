@@ -3,8 +3,8 @@ import { parseNumber, planPaste } from '@/features/grid/clipboard';
 import { parseClipboard, toClipboard } from '@/features/grid/tsvClipboard';
 
 /**
- * Вставка з буфера Excel — критерій FQ-1 №3 і найчастіша причина, з якої
- * grid-бібліотека не підходить.
+ * Paste from the Excel clipboard — FQ-1 criterion #3 and the most frequent reason a
+ * grid library is unsuitable.
  */
 describe('Вставка з буфера Excel', () => {
   it('ФВ-3.3: розбирає багатоклітинний буфер із табуляціями і переносами рядків', () => {
@@ -21,8 +21,8 @@ describe('Вставка з буфера Excel', () => {
     expect(parseNumber('12.5')).toBe(12.5);
     expect(parseNumber('1 234,56')).toBe(1234.56);
 
-    // ⛔ Текст лишається текстом: «н/д» не стає нулем. Нуль тут читався б як
-    // вимірювання, якого не робили.
+    // ⛔ Text stays text: "н/д" does not become zero. A zero here would read as a
+    // measurement that was never taken.
     expect(parseNumber('н/д')).toBeNull();
     expect(parseNumber('')).toBeNull();
   });
@@ -37,10 +37,10 @@ describe('Вставка з буфера Excel', () => {
 
     const paste = () => planPaste(parseClipboard(rows), rowKeys, columnCodes, { rowIndex: 0, columnIndex: 0 }, () => null);
 
-    // ⚠ Один замір у CI був флейком (поріг 200 мс, локально ~5-40 мс): у нього потрапляли
-    // холодний JIT і чужі паузи (GC, інші воркери vitest на тому ж ядрі) - шум раннера, а не
-    // вартість вставки. Тому: прогрів (не міряється), далі МЕДІАНА п'яти замірів. Поріг той
-    // самий, 200 мс; повільна реалізація перевищує його в кожному замірі, тож медіана її ловить.
+    // ⚠ A single measurement in CI was flaky (threshold 200 ms, locally ~5-40 ms): it picked up
+    // a cold JIT and foreign pauses (GC, other vitest workers on the same core) - runner noise, not
+    // the cost of the paste. Hence: warm-up (not measured), then the MEDIAN of five measurements. The threshold is the
+    // same, 200 ms; a slow implementation exceeds it in every measurement, so the median catches it.
     expect(paste().targets).toHaveLength(500 * 60);
 
     const samples: number[] = [];
@@ -56,9 +56,9 @@ describe('Вставка з буфера Excel', () => {
   });
 
   it('вставка у read-only комірки відхиляє ВЕСЬ батч і показує перелік заборонених', () => {
-    // ⛔ Часткове застосування заборонене на рівні API (B04 §2.3), і UI не має
-    // його імітувати: користувач побачив би, що «вставилося», і не помітив би,
-    // що половина чисел не потрапила.
+    // ⛔ Partial application is forbidden at the API level (B04 §2.3), and the UI must not
+    // imitate it: the user would see that it "pasted" and would not notice
+    // that half of the numbers did not get in.
     const matrix = parseClipboard('1\t2\n3\t4');
 
     const plan = planPaste(
@@ -84,8 +84,8 @@ describe('Вставка з буфера Excel', () => {
 
     expect(text).toBe('1\t2\n3\t4\n');
 
-    // Завершальний перенос обов'язковий: без нього Excel вставляє останній
-    // рядок у поточну комірку замість наступної.
+    // The trailing line break is mandatory: without it Excel pastes the last
+    // row into the current cell instead of the next one.
     expect(text.endsWith('\n')).toBe(true);
   });
 

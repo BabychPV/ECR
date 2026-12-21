@@ -15,32 +15,32 @@ import { chainOf, focusKind, type PickedFocus, type PickedObject } from './wizar
 import { elementPathsQuery, eventTemplatesQuery } from './wizardQueries';
 
 /*
- * ✎ all1217-pi-data-flow (PI-FLOW v2, людина 17.12): дерево AF у майстрі «Add PI data» — шаблон → атрибути шаблону й
- * елементи (сторінками, лише коли розгорнуто) → атрибути елемента. Будь-яке джерело PI і будь-який шаблон: усе з
- * каталогу, нічого не зашито. Обране — закріплене вгорі (`ChosenBar`): вид, `шаблон › елемент › атрибут`, повний шлях AF.
+ * ✎ all1217-pi-data-flow (PI-FLOW v2, human 17.12): the AF tree in the "Add PI data" wizard — template → template attributes and
+ * elements (in pages, only when expanded) → element attributes. Any PI source and any template: everything from the
+ * catalog, nothing hard-coded. The chosen one is pinned on top (`ChosenBar`): kind, `template › element › attribute`, the full AF path.
  */
 
-/** Ключ кешу вузла дерева (`?template=…`, `?element=…`). */
+/** Cache key of a tree node (`?template=…`, `?element=…`). */
 export const afTreeNodeKey = (dataSourceId: number, path: string) => ['piaf-catalog', dataSourceId, 'af-tree', path] as const;
 
-/** Що обрано в дереві: шаблон (`focus` немає), атрибут шаблону, елемент чи атрибут елемента. */
+/** What is chosen in the tree: a template (no `focus`), a template attribute, an element or an element attribute. */
 export interface TreePick {
   readonly template: SourceCatalogItem;
   readonly focus: PickedFocus | undefined;
 }
 
-/** Ім'я атрибута з коду позиції (`шаблон|атрибут`, `елемент|атрибут`). */
+/** Attribute name from the item code (`template|attribute`, `element|attribute`). */
 function attributeOf(item: SourceCatalogItem): string {
   return item.code.slice(item.code.lastIndexOf('|') + 1);
 }
 
-/** `ID` елемента з вузла `?element=<ID>`; інакше — `null`. */
+/** `ID` of the element from a node `?element=<ID>`; otherwise — `null`. */
 export function elementIdOf(item: SourceCatalogItem): string | null {
   const prefix = '?element=';
   return item.path !== null && item.path.startsWith(prefix) ? item.path.slice(prefix.length) : null;
 }
 
-/** Корінь дерева: шаблони елементів і шаблони подій (сторінками, з пошуком у рівні). */
+/** Tree root: element templates and event templates (in pages, with search within the level). */
 export function AfTree({
   dataSourceId,
   rootItems,
@@ -186,7 +186,7 @@ function Loading(): JSX.Element {
   );
 }
 
-/** Вузол шаблону елементів: атрибути шаблону (раз) і елементи — сторінками по 50 («ще»). */
+/** Element template node: template attributes (once) and elements — in pages of 50 ("more"). */
 function ElementTemplateNode({
   dataSourceId,
   template,
@@ -378,7 +378,7 @@ function ElementAttributes({
   );
 }
 
-/** Вузол шаблону подій: атрибути шаблону (і первинного елемента) — з переліку шаблонів подій. */
+/** Event template node: template attributes (and the primary element) — from the event template list. */
 function EventTemplateNode({
   dataSourceId,
   template,
@@ -425,8 +425,8 @@ function EventTemplateNode({
 }
 
 /**
- * Обране — закріплене над деревом (людина 09.12: «чому при натисненні choose я маю листати в кінець»): вид, ланцюг
- * власників і повний шлях AF елемента (один запит на обраний елемент).
+ * The chosen one is pinned above the tree (human 09.12: "why do I have to scroll to the end after pressing choose"): kind, owner
+ * chain and the full AF path of the element (one request per chosen element).
  */
 export function ChosenBar({
   dataSourceId,

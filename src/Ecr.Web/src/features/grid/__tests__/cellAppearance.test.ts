@@ -4,8 +4,8 @@ import { AA, contrast } from '@/shared/theme/contrast';
 import { cellAppearanceClassOf, cellAppearanceOf, DarkSurface } from '../cellAppearance';
 
 /**
- * Директива `docs/build/directive-registry-lookup-and-cell-style.md`,
- * Частина B, PR B2: показ стилю автора шаблону в живій сітці.
+ * Directive `docs/build/directive-registry-lookup-and-cell-style.md`,
+ * Part B, PR B2: showing the template author's style in the live grid.
  */
 
 function style(overrides: Partial<CellStyleDto> = {}): CellStyleDto {
@@ -47,13 +47,13 @@ describe('cellAppearanceOf', () => {
   });
 
   it('ForegroundArgb — колір тексту змінною під КОЖНУ тему, альфа-байт відкинуто', () => {
-    // 0xFFRRGGBB, як зберігає `argbOfHex` (`features/templates/style.ts`) і
-    // читає `XLColor.FromArgb` на бекенді: альфа завжди 0xFF, тут неважлива.
+    // 0xFFRRGGBB, as stored by `argbOfHex` (`features/templates/style.ts`) and
+    // read by `XLColor.FromArgb` on the backend: alpha is always 0xFF, irrelevant here.
     const argb = (0xff112233 | 0) as number;
     const result = cellAppearanceOf(style({ foregroundArgb: argb })) as Record<string, unknown>;
 
     expect(result['--ecr-cell-fg-light']).toBe('#112233');
-    // ⛔ `X-10`: inline `color` більше не ставиться — він не знав теми.
+    // ⛔ `X-10`: inline `color` is no longer set — it knew nothing about the theme.
     expect(result).not.toHaveProperty('color');
   });
 
@@ -77,9 +77,9 @@ describe('cellAppearanceOf', () => {
     expect(cellAppearanceOf(style({ horizontalAlign: null }))?.textAlign).toBeUndefined();
   });
 
-  // ⛔ Директива: "стан комірки лишається видимим поверх" — тому ні фон, ні
-  // колір не йдуть inline-властивостями, які переважили б фон стану; заливка
-  // йде ЗМІННОЮ, і її застосовує лише комірка без стану (`cellEditors.css`).
+  // ⛔ Directive: "the cell state stays visible on top" — so neither background nor
+  // colour go as inline properties, which would override the state background; the fill
+  // goes as a VARIABLE, and only a cell without a state applies it (`cellEditors.css`).
   it('BackgroundArgb — змінна заливки, а не inline backgroundColor; VerticalAlign — ніколи', () => {
     const full = style({
       isBold: true,
@@ -98,8 +98,8 @@ describe('cellAppearanceOf', () => {
 
 describe('X-10: колір автора читається в обох темах, заливка — з читабельним текстом', () => {
   /**
-   * ⛔ Живцем на стенді: колір тексту колонки `rgb(26,26,26)` у темній темі
-   * стояв на `#242424` — контраст ~1.1:1, текст невидимий.
+   * ⛔ Live on the stand: column text colour `rgb(26,26,26)` in the dark theme
+   * sat on `#242424` — contrast ~1.1:1, the text invisible.
    */
   it('темний колір автора — лише у світлій темі; у темній діє колір теми', () => {
     const result = cellAppearanceOf(style({ foregroundArgb: (0xff1a1a1a | 0) as number })) as Record<string, unknown>;

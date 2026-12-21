@@ -2,11 +2,11 @@ import type { TemplateHeaderGroupDto } from '@/api/types';
 import { localized } from '@/shared/i18n/localized';
 
 /**
- * Шлях групи «Батько › Група» (до 3 рівнів) — для колонки «Group» таблиці колонок і підписів діалогу
+ * The group path "Parent › Group" (up to 3 levels) — for the "Group" column of the column table and the dialog labels
  * «Edit selected…».
  *
- * ⚠ Окремий модуль, а не експорт `BulkGroupDialog`: діалог вантажиться ліниво (бюджет маршруту D-132), а
- * статичний імпорт помічника з нього затягнув би весь діалог у чанк сторінки.
+ * ⚠ A separate module, not an export of `BulkGroupDialog`: the dialog loads lazily (route budget D-132), and
+ * a static import of the helper from it would pull the whole dialog into the page chunk.
  */
 export function groupPath(groups: readonly TemplateHeaderGroupDto[] | undefined, id: number | null | undefined): string {
   const byId = new Map((groups ?? []).map((group) => [group.id, group] as const));

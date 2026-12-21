@@ -8,7 +8,7 @@ import { Catalog } from '@/test/__tests__/a11yFixtures';
 import { DatasetPreviewPanel, previewCellText } from '../DatasetPreviewPanel';
 import { specFromTable, type DatasetSourceSchema } from '../draftModel';
 
-/** Перегляд даних: що саме йде на сервер, коли кнопка вимкнена і як показуються рядки. Тексти — із сіду. */
+/** Data preview: what exactly goes to the server, when the button is disabled and how rows are shown. Texts — from the seed. */
 vi.mock('@/shared/i18n', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/shared/i18n')>()),
   t: (key: string, params?: Record<string, string | number>) =>

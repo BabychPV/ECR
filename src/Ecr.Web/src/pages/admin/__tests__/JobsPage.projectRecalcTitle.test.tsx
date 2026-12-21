@@ -7,11 +7,11 @@ import { JobsPage } from '@/pages/admin/JobsPage';
 import { testTheme } from '@/test/render';
 
 /**
- * ✎ a5 (приймання 08.11, P3): у переліку задач батько перерахунку проєкту називався «Recalculation» — так само, як
- * його документні діти; «Project recalculation <CODE>» було лише в «Моїх задачах».
+ * ✎ a5 (acceptance 08.11, P3): in the job list the project recalculation parent was called «Recalculation» — the same as
+ * its document children; «Project recalculation <CODE>» existed only in «My jobs».
  *
- * ⛔ Доказ: кнопка рядка батька — `recalcProgress.myTaskTitle (project=PRJ-7)`, дитини — назва виду задачі. Мутація
- * «повернути `jobKindLabel(job.jobCode)` у кнопку рядка» — перше твердження червоне.
+ * ⛔ Proof: the parent row button — `recalcProgress.myTaskTitle (project=PRJ-7)`, the children's — the job kind name. Mutation
+ * «return `jobKindLabel(job.jobCode)` into the row button» — the first assertion is red.
  */
 
 const Recalc = 'Ecr.Application.Ports.IRecalculationJob';

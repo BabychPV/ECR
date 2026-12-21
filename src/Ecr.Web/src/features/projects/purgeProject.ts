@@ -4,20 +4,20 @@ import type { ProjectPurgePreviewDto, PurgeProjectRequest } from '@/api/types';
 import { projectsQuery } from './allProjects';
 
 /**
- * ✎ 25.11: видалення проєкту З ДАНИМИ (людина: видалити активні проєкти через інтерфейс).
+ * ✎ 25.11: deleting a project WITH its data (human: delete active projects through the interface).
  *
- * - `GET /api/v1/projects/{id}/deletion-preview` — що зникне (документи з ключами, кількості, місяці) і що заважає
- *   (`blocker`: архів B69 або залежні документи інших проєктів B80);
- * - `POST /api/v1/projects/{id}/purge` — набраний код і обов'язкова причина; право `Project.DeleteWithData`.
+ * - `GET /api/v1/projects/{id}/deletion-preview` — what will disappear (documents with keys, counts, months) and what blocks
+ *   (`blocker`: archive B69 or dependent documents of other projects B80);
+ * - `POST /api/v1/projects/{id}/purge` — the typed code and a mandatory reason; the right `Project.DeleteWithData`.
  *
- * Споживач — `PurgeProjectModal` (вкладка Lifecycle проєкту).
+ * Consumer — `PurgeProjectModal` (the project's Lifecycle tab).
  */
 export function purgePreviewQuery(projectId: number, enabled: boolean) {
   return {
     queryKey: ['projects', projectId, 'deletion-preview'] as const,
     queryFn: () => apiFetch<ProjectPurgePreviewDto>(`/api/v1/projects/${String(projectId)}/deletion-preview`),
     enabled,
-    // ⚠ Кількості мають бути свіжими на момент відкриття діалогу.
+    // ⚠ Counts must be fresh at the moment the dialog opens.
     staleTime: 0,
     gcTime: 0,
   };
@@ -34,7 +34,7 @@ export function purgeProject(projectId: number, request: PurgeProjectRequest): P
   });
 }
 
-/** Мутація видалення; після успіху перелік проєктів перечитується. Відмову показує споживач (`meta.handled`). */
+/** The delete mutation; after success the project list is re-read. The refusal is shown by the consumer (`meta.handled`). */
 export function usePurgeProject(
   projectId: number,
   onDeleted?: () => void,
@@ -48,8 +48,8 @@ export function usePurgeProject(
       await queryClient.invalidateQueries({ queryKey: projectsQuery.queryKey });
       onDeleted?.();
     },
-    // ✎ b29 AC-5: збій посередині порціями — перелік і перегляд перечитуються: проєкт позначено «видалення не завершено»,
-    // перегляд показує «видалено N з M» і кнопку «Продовжити видалення» (та сама дія).
+    // ✎ b29 AC-5: a mid-way failure in batches — the list and preview are re-read: the project is marked "deletion not finished",
+    // the preview shows "deleted N of M" and a "Continue deletion" button (the same action).
     onError: async () => {
       await queryClient.invalidateQueries({ queryKey: projectsQuery.queryKey });
     },

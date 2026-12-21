@@ -5,7 +5,7 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace Ecr.Api.Controllers;
 
-/// <summary>✎ no-hardcode-templates PR9d: шаблони-джерела документа (з ребер DOCVALUE графа залежностей).</summary>
+/// <summary>✎ no-hardcode-templates PR9d: source templates of a document (from the DOCVALUE edges of the dependency graph).</summary>
 [ApiController]
 [Route("api/v1/documents")]
 [Authorize]

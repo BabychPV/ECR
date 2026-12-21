@@ -5,8 +5,8 @@ import { SecurityEventsPanel } from '@/features/audit/SecurityEventsPanel';
 import { servePages, showPanel, SlowEnvTimeout } from './panels.infinite.helpers';
 
 /**
- * W-3d (рішення PO 11.11): журнал безпеки дописує сторінку.
- * ⛔ Червоний без фіксу: після «Load more» `corr-1` зникав (курсор жив у ключі запиту).
+ * W-3d (PO decision 11.11): the security journal appends a page.
+ * ⛔ Red without the fix: after «Load more» `corr-1` disappeared (the cursor lived in the request key).
  */
 function event(correlationId: string): Record<string, unknown> {
   return {

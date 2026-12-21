@@ -3,16 +3,16 @@ import { Link } from 'react-router-dom';
 import type { Block, Inline, ListBlock } from './markdown';
 
 /**
- * Рендер дерева `markdown.ts` React-елементами.
+ * Renders the `markdown.ts` tree as React elements.
  *
- * ⛔ Без `dangerouslySetInnerHTML`: текст довідки — завжди текст, ніколи не розмітка.
- * ⚠ Заголовки зсунуто на рівень нижче (`#` → `<h2>`): `<h1>` сторінки — «Справка»
- * у `PageHeader`, а другий `<h1>` ламав би ієрархію для читалки.
+ * ⛔ No `dangerouslySetInnerHTML`: help text is always text, never markup.
+ * ⚠ Headings are shifted one level down (`#` → `<h2>`): the page's `<h1>` is "Help"
+ * in `PageHeader`, and a second `<h1>` would break the hierarchy for a screen reader.
  */
 export interface HelpLinkResolver {
-  /** Внутрішнє посилання (`04-dokument.md#…`) → шлях застосунку; `undefined` — зовнішнє. */
+  /** An internal link (`04-dokument.md#…`) → an app path; `undefined` — external. */
   internal: (href: string) => string | undefined;
-  /** Відносний шлях знімка → адреса файла. */
+  /** A relative screenshot path → a file URL. */
   image: (src: string) => string | undefined;
 }
 

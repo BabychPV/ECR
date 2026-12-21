@@ -1,17 +1,17 @@
 import { createContext, useContext } from 'react';
 
 /**
- * Чи стоїть компонент усередині `ResizableModal` (P44).
+ * Whether the component sits inside a `ResizableModal` (P44).
  *
- * ⚠ Окремий крихітний модуль, а не експорт самого вікна: його читає `ExpressionEditor`, і
- * імпорт вікна тягнув би в чанк редактора розмітку, якої той не малює.
+ * ⚠ A separate tiny module, not an export of the window itself: it is read by `ExpressionEditor`, and
+ * importing the window would pull into the editor chunk markup that the editor does not draw.
  *
- * Усередині такого вікна редактор росте разом із ним (`data-rm-grow`, `FormModal.css`);
- * поза ним — лишається заданої висоти, як і досі.
+ * Inside such a window the editor grows with it (`data-rm-grow`, `FormModal.css`);
+ * outside it — stays at the set height, as before.
  */
 export const ResizableModalContext = createContext(false);
 
-/** `true` — компонент у вікні, яке можна розгорнути чи потягнути за кут. */
+/** `true` — the component is in a window that can be expanded or dragged by a corner. */
 export function useInResizableModal(): boolean {
   return useContext(ResizableModalContext);
 }

@@ -1,6 +1,6 @@
 /**
- * Текст черги для задачі в стані `Queued` (PERF-recalc-scope): позиція і ПРИБЛИЗНИЙ час старту.
- * Сервер віддає `queuePosition` (1 = наступна) і `estimatedStartAt` (UTC ISO; оцінка за медіаною кроків).
+ * Queue text for a job in the `Queued` state (PERF-recalc-scope): position and APPROXIMATE start time.
+ * The server returns `queuePosition` (1 = next) and `estimatedStartAt` (UTC ISO; estimated from the median of steps).
  */
 import { t } from '@/shared/i18n';
 
@@ -12,7 +12,7 @@ export interface QueueInfo {
 const SoonMs = 30_000;
 const MinuteMs = 60_000;
 
-/** Ключ і параметри рядка про очікуваний старт; `null` — оцінки немає. */
+/** Key and parameters of the expected-start line; `null` - no estimate. */
 export function queueEtaOf(
   estimatedStartAt: string | null | undefined,
   now: number,
@@ -25,7 +25,7 @@ export function queueEtaOf(
   return { key: 'jobs.queueEta', params: { minutes: Math.max(1, Math.ceil(left / MinuteMs)) } };
 }
 
-/** Повний рядок черги або `null`, коли позиції немає (тоді лишається звичайний текст). */
+/** The full queue line or `null` when there is no position (then the ordinary text remains). */
 export function queueText(info: QueueInfo, now: number = Date.now()): string | null {
   const position = info.queuePosition;
   if (position === null || position === undefined) return null;

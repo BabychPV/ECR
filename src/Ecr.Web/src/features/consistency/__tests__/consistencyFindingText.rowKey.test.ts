@@ -2,9 +2,9 @@ import { describe, it, expect } from 'vitest';
 import { consistencyFindingText } from '@/features/consistency/consistencyFindingText';
 
 /**
- * ✎ fx-live-leftovers AC-3 (integ-row-label-messages): знахідка ROW_INPUTS_COMPLETE_NO_RESULT, записана до виправлення
- * сервера, несе в `row` ключ рядка людини (GUID, 32 hex) — екран його не показує (позначка «added by a user»), а номер
- * рядка від сервера й короткий код шаблону лишаються як є. Мутація: прибрати `humanRowKeyParams` — у тексті знову 32 hex.
+ * ✎ fx-live-leftovers AC-3 (integ-row-label-messages): a ROW_INPUTS_COMPLETE_NO_RESULT finding recorded before the server
+ * fix carries in `row` a person's row key (GUID, 32 hex) — the screen does not show it (the mark "added by a user"), while the row number
+ * from the server and the short template code stay as is. Mutation: remove `humanRowKeyParams` — the text has 32 hex again.
  */
 const Guid = 'f9f64b62a1c24d8e9b7a0c3d5e6f7a8b';
 

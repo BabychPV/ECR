@@ -1,10 +1,10 @@
 import { useCallback, useDeferredValue, useEffect, useState } from 'react';
 
 /**
- * Опис, з якого малюється матриця. Набір тексту в полях малює матрицю з відкладеного опису (вона важка: рядок на
- * колонку), а ось разова дія — Delete, вставка, зняття приєднання, колонка — має бути видна одразу, а не через ~0,5 с
- * відкладеного малювання зі старим станом. `markUrgent` викликають разом із такою зміною: до наступного малювання матриця
- * бере СВІЖИЙ опис, щойно відкладене значення наздогнало його — знову відкладене.
+ * The description the matrix is drawn from. Typing in fields draws the matrix from a deferred description (it is heavy: a row per
+ * column), while a one-off action — Delete, paste, join removal, a column — must be visible at once, not after ~0.5 s
+ * of deferred drawing with the old state. `markUrgent` is called together with such a change: until the next render the matrix
+ * takes the FRESH description, as soon as the deferred value catches up with it — deferred again.
  */
 export function useMatrixSpec<T>(spec: T): { readonly matrixSpec: T; readonly markUrgent: () => void } {
   const deferred = useDeferredValue(spec);

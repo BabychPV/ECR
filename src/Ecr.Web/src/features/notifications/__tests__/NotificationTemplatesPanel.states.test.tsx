@@ -4,12 +4,12 @@ import { NotificationTemplatesPanel } from '@/features/notifications/Notificatio
 import { renderWithQuery } from '@/test/render';
 
 /**
- * Шаблони повідомлень — стани, яких не тримає `NotificationTemplatesPanel.test.tsx`: немає жодної
- * мови, адресати ще їдуть, друга половина запису відхилена.
+ * Message templates — states not held by `NotificationTemplatesPanel.test.tsx`: there is no
+ * language at all, recipients are still loading, the second half of the write was rejected.
  *
- * Мутаційні докази (лише локально): без гілки `languages.data.length === 0` — порожні селектори
- * замість пояснення; без перечитування в `onError` — після відмови тіла екран лишає стару тему,
- * хоча вона вже записана.
+ * Mutation proofs (local only): without the `languages.data.length === 0` branch — empty selectors
+ * instead of an explanation; without re-reading in `onError` — after a body refusal the screen keeps the old subject,
+ * although it has already been written.
  */
 
 const Subject = 'ECR: period {period} opened, project {project}';
@@ -120,7 +120,7 @@ describe('NotificationTemplatesPanel — стани (2)', () => {
     fireEvent.click(screen.getByRole('button', { name: '⟦notificationTemplates.save⟧' }));
 
     await waitFor(() => expect(reads()).toBeGreaterThan(before));
-    // Послідовно: тема — першою, тіло — після її успіху.
+    // Sequentially: the subject first, the body after its success.
     expect(calls.filter((c) => c.method === 'PUT').map((c) => c.path)).toEqual([
       '/api/v1/ui-strings/en/notifications.periodOpened.subject',
       '/api/v1/ui-strings/en/notifications.periodOpened.body',

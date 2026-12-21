@@ -9,11 +9,11 @@ import { testTheme } from '@/test/render';
 import { openPeriodDetails } from './periodDetailsOpen';
 
 /**
- * ✎ Period clarity (людина 07.11, п. a): сторінка Periods — лише блокування місяців. Рядок = місяць: підпис, стан
- * (Open / Late (flagged) / Locked) і ОДНА дата «Locks on»; ключ і порядковий номер — у підказці.
+ * ✎ Period clarity (human 07.11, item a): the Periods page is only month locking. A row = a month: label, state
+ * (Open / Late (flagged) / Locked) and ONE date "Locks on"; the key and sequence number are in the hint.
  *
- * ⚠ Підказки — `Hint` із `focusable` (Q-337): формула з РЕАЛЬНИХ чисел політики, відкривається фокусом, а не лише
- * наведенням. Каталог тут НЕ завантажується: `t()` повертає `⟦ключ (param=val)⟧`, тож доказ — у числах.
+ * ⚠ Hints are `Hint` with `focusable` (Q-337): a formula from REAL policy numbers, opens on focus, not only on
+ * hover. The catalog is NOT loaded here: `t()` returns `⟦key (param=val)⟧`, so the proof is in the numbers.
  */
 
 const project = {
@@ -39,7 +39,7 @@ const calendar = {
   ],
 };
 
-/** POST-запити сторінки (UAT-p3: перерахунок проєкту). */
+/** POST requests of the page (UAT-p3: project recalculation). */
 const posts: string[] = [];
 
 function mockFetch(): void {
@@ -97,7 +97,7 @@ afterEach(() => {
 
 const Slow = 300_000;
 
-/** Опис тригера з `aria-describedby` — те, що озвучить читач при фокусі. */
+/** Trigger description via `aria-describedby` — what a reader announces on focus. */
 function description(el: HTMLElement): string {
   const ids = (el.getAttribute('aria-describedby') ?? '').split(' ').filter(Boolean);
 
@@ -122,13 +122,13 @@ describe('PeriodsPage: рядок місяця — підпис, стан і о�
       expect(headers[0]).toContain('⟦periods.columnMonth⟧');
       expect(headers[1]).toContain('⟦periods.state⟧');
       expect(headers[2]).toContain('⟦periods.locksOn⟧');
-      // ⛔ Мутація «повернути колонки Range/Grace/Key/Sequence» дає тут зайві заголовки.
+      // ⛔ The mutation "bring back the Range/Grace/Key/Sequence columns" produces extra headings here.
       expect(headers).toHaveLength(4);
       expect(headers.join(' ')).not.toMatch(/periods\.(range|grace|key|sequence)⟧/);
 
-      // Пояснення сторінки — видно одразу.
+      // The page explanation is visible right away.
       expect(screen.getByText('⟦periods.lockOnlyNote⟧')).toBeTruthy();
-      // ✎ D-468: погоджень перерахунку закритого періоду на сторінці більше немає.
+      // ✎ D-468: there are no closed-period recalculation approvals on the page anymore.
       expect(document.body.textContent).not.toMatch(/recalcApproval|closedPeriodRecalc/i);
     },
     Slow,
@@ -141,7 +141,7 @@ describe('PeriodsPage: рядок місяця — підпис, стан і о�
       show();
       await row(202601);
 
-      // ⛔ Мутація «повернути дії проєкту на сторінку» (права й грант Manage у фікстурі є) дає тут кнопки.
+      // ⛔ The mutation "bring back project actions on the page" (rights and the Manage grant are in the fixture) produces buttons here.
       for (const name of [
         '⟦workflow.route⟧',
         '⟦periods.policies⟧',
@@ -160,7 +160,7 @@ describe('PeriodsPage: рядок місяця — підпис, стан і о�
   it(
     'Periods offers Recalculate project for the selected active project, confirmed before any request',
     async () => {
-      // ✎ UAT-p3: людина шукала перерахунок тут — та сама дія, що на переліку документів (ProjectRecalculateAction).
+      // ✎ UAT-p3: the person looked for recalculation here — the same action as on the documents list (ProjectRecalculateAction).
       mockFetch();
       const user = userEvent.setup();
       show();
@@ -185,7 +185,7 @@ describe('PeriodsPage: рядок місяця — підпис, стан і о�
 
       const caption = within(march).getByText('March 2026');
       expect(caption.getAttribute('data-period-key')).toBe('202603');
-      // ⛔ Ключ не текстом рядка: мутація «повернути `{period.periodKey}`» дає «202603» у видимому тексті.
+      // ⛔ The key is not the row text: the mutation "bring back `{period.periodKey}`" produces "202603" in the visible text.
       expect(within(march).queryByText('202603')).toBeNull();
 
       expect(caption.tabIndex).toBe(0);

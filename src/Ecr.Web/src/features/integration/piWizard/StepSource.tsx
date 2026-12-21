@@ -46,18 +46,18 @@ import {
   viewPreviewRequest,
 } from './wizardQueries';
 
-/** Перемикач над деревом: який спосіб узяти дані (макет 11.12: «три способи»). */
+/** Switch above the tree: which way to take data (layout 11.12: "three ways"). */
 type Way = 'Template' | 'View' | 'Sql';
 
-/** Групи дерева для способу. */
+/** Tree groups for the way. */
 const Groups: Record<Exclude<Way, 'Sql'>, readonly CatalogKind[]> = {
   View: ['TemplateView'],
   Template: ['EventTemplate', 'ElementTemplate'],
 };
 
 /**
- * Крок 1 «Template» (екран 2): дерево каталогу RTQP/AF ліворуч, праворуч — що це, скільки даних і 5 живих рядків.
- * Основний спосіб — RTQP views (рішення людини 11.12), тому перемикач стартує з нього.
+ * Step 1 "Template" (screen 2): the RTQP/AF catalog tree on the left, on the right — what it is, how much data and 5 live rows.
+ * The main way is RTQP views (human decision 11.12), so the switch starts with it.
  */
 export function StepSource({
   dataSourceId,
@@ -149,7 +149,7 @@ export function StepSource({
   );
 }
 
-/** Дерево кореня каталогу: заголовки груп, як у PI SQL Commander (Master › Category › Views). */
+/** Catalog root tree: group headings, as in PI SQL Commander (Master › Category › Views). */
 function CatalogTree({
   dataSourceId,
   debouncedTerm,
@@ -189,7 +189,7 @@ function CatalogTree({
     </Button>
   );
 
-  // ✎ all1217-pi-data-flow: шаблони — деревом AF (шаблон → атрибути й елементи → атрибути елемента).
+  // ✎ all1217-pi-data-flow: templates — as an AF tree (template → attributes and elements → element attributes).
   if (kinds.includes('ElementTemplate')) {
     return (
       <Stack gap="xs">
@@ -267,7 +267,7 @@ function groupTitle(kind: CatalogKind): string {
   }
 }
 
-/** Права частина: «що це», скільки даних, чи вже використано, і живі рядки. */
+/** Right part: "what it is", how much data, whether it is already used, and live rows. */
 function ObjectDetail({
   dataSourceId,
   picked,
@@ -324,7 +324,7 @@ function ObjectDetail({
   );
 }
 
-/** Рядок «Колонки / Атрибути: N (наступний крок — обрати потрібні)». */
+/** The line "Columns / Attributes: N (the next step — choose the needed ones)". */
 function CountRow({ dataSourceId, picked }: { readonly dataSourceId: number; readonly picked: PickedObject }): JSX.Element {
   const columns = useQuery({ ...viewColumnsQuery(dataSourceId, picked.code), enabled: picked.kind === 'TemplateView' });
   const templates = useQuery({ ...eventTemplatesQuery(dataSourceId), enabled: picked.kind === 'EventTemplate' });
@@ -364,7 +364,7 @@ function CountRow({ dataSourceId, picked }: { readonly dataSourceId: number; rea
   );
 }
 
-/** «5 latest rows from PI» для вʼюхи. */
+/** "5 latest rows from PI" for a view. */
 function ViewRows({ dataSourceId, view }: { readonly dataSourceId: number; readonly view: string }): JSX.Element {
   const preview = useQuery(previewQuery(dataSourceId, viewPreviewRequest(view)));
 
@@ -397,7 +397,7 @@ function ViewRows({ dataSourceId, view }: { readonly dataSourceId: number; reado
   );
 }
 
-/** «5 latest events from PI» для шаблону подій. */
+/** "5 latest events from PI" for an event template. */
 function EventRows({ dataSourceId, template }: { readonly dataSourceId: number; readonly template: string }): JSX.Element {
   const events = useQuery(latestEventsQuery(dataSourceId, template));
 
@@ -421,7 +421,7 @@ function EventRows({ dataSourceId, template }: { readonly dataSourceId: number; 
   );
 }
 
-/** Власний запит RTQP: лише SELECT, перевірка й перегляд до кроку 2. Обрано — коли перевірка пройшла й є назва. */
+/** Custom RTQP query: only SELECT, check and preview before step 2. Chosen — when the check passed and there is a name. */
 function SqlPane({
   dataSourceId,
   picked,

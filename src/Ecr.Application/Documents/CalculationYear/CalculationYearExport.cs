@@ -70,7 +70,7 @@ public sealed class ExportCalculationYearHandler(
         {
             throw new Errors.BusinessRuleException(
                 Ecr.Domain.Errors.ErrorCodes.RequestInvalid,
-                $"Розкладка «{layout}» не підходить для експорту.",
+                $"Layout '{layout}' is not suitable for export.",
                 new Dictionary<string, object?>
                 {
                     ["messageKey"] = "err.ECR-REQ-0422.calcResultsExportInvalid",

@@ -5,30 +5,30 @@ using Ecr.Domain.Enums;
 namespace Ecr.Application.Ports;
 
 /// <summary>
-/// Запис результатів прогону розрахунку.
+/// Writing the results of a calculation run.
 /// </summary>
 /// <remarks>
-/// ⚠ <b>Порт уведений за рішенням Q-018 (варіант B).</b> До цього
-/// <c>Ecr.Calculations.CalculationOutputWriter</c> був типізований напряму на
-/// <c>EcrDbContext</c> і <c>BulkCellLoader</c>.
+/// ⚠ <b>The port was introduced by decision Q-018 (option B).</b> Before that,
+/// <c>Ecr.Calculations.CalculationOutputWriter</c> was typed directly against
+/// <c>EcrDbContext</c> and <c>BulkCellLoader</c>.
 ///
-/// Пише <b>тільки</b> в <c>calc.CalculationResult</c> і <c>calc.CalculationStep</c>.
-/// У <c>doc.CellValue</c> результати методологій не потрапляють ніколи (D-69):
-/// інакше нічний перерахунок писав би десятки мільйонів рядків у партиції
-/// документів і роздував <c>aud.CellChange</c>.
+/// Writes <b>only</b> to <c>calc.CalculationResult</c> and <c>calc.CalculationStep</c>.
+/// Methodology results never get into <c>doc.CellValue</c> (D-69):
+/// otherwise the nightly recalculation would write tens of millions of rows into the document
+/// partitions and bloat <c>aud.CellChange</c>.
 /// </remarks>
 public interface ICalculationResultStore
 {
     /// <summary>
-    /// B85 (хвіст B13): понад стільки результатів за один виклик <see cref="WriteResultsAsync"/> реалізація пише їх
-    /// <c>SqlBulkCopy</c> у транзакції викликача; до межі — звичайний <c>SaveChanges</c>. Записувач відкриває
-    /// транзакцію для такого чанка сам, щоб результати й трейс лягали атомарно, як одним <c>SaveChanges</c>.
+    /// B85 (tail of B13): above this many results per <see cref="WriteResultsAsync"/> call the implementation writes them with
+    /// <c>SqlBulkCopy</c> in the caller's transaction; up to the limit — a regular <c>SaveChanges</c>. The writer opens
+    /// a transaction for such a chunk itself, so that results and trace land atomically, as with a single <c>SaveChanges</c>.
     /// </summary>
     public const int BulkWriteThreshold = 300;
 
     /// <summary>
-    /// Пише результати пакетно (<c>SqlBulkCopy</c>). <c>SaveChanges</c> у циклі
-    /// заборонений: бюджет річного перерахунку — 10 хвилин (ПРД-13).
+    /// Writes results in batches (<c>SqlBulkCopy</c>). <c>SaveChanges</c> in a loop is
+    /// forbidden: the annual recalculation budget is 10 minutes (PRD-13).
     /// </summary>
     public Task WriteResultsAsync(long calculationRunId, IReadOnlyList<CalculationOutput> outputs, CancellationToken ct);
 
@@ -41,19 +41,19 @@ public interface ICalculationResultStore
         TraceLevel traceLevel, CancellationToken ct);
 
     /// <summary>
-    /// Робить прогін актуальним: попередній перестає бути таким **у тій самій
-    /// транзакції** (ФВ-9.11).
+    /// Makes the run current: the previous one stops being current **in the same
+    /// transaction** (FR-9.11).
     /// </summary>
-    /// <param name="calculationRunId">Прогін, який стає актуальним.</param>
-    /// <param name="modulesProfileJson">Профіль по модулях; пишеться завжди.</param>
-    /// <param name="ct">Токен скасування.</param>
+    /// <param name="calculationRunId">Run that becomes current.</param>
+    /// <param name="modulesProfileJson">Per-module profile; always written.</param>
+    /// <param name="ct">Cancellation token.</param>
     /// <remarks>
-    /// ⚠ Прапорець живе на ПРОГОНІ, а не на кожному результаті: у схемі
-    /// <c>calc.CalculationResult</c> колонки <c>IsCurrent</c> немає, і це
-    /// правильно — інакше «перемикання актуального прогону» означало б
-    /// оновити десятки мільйонів рядків, і «одна транзакція» з вимоги стала б
-    /// блокуванням партиції на хвилини. Результат актуальний тоді, коли
-    /// актуальний його прогін.
+    /// ⚠ The flag lives on the RUN, not on each result: the
+    /// <c>calc.CalculationResult</c> schema has no <c>IsCurrent</c> column, and that is
+    /// correct — otherwise "switching the current run" would mean
+    /// updating tens of millions of rows, and the "one transaction" requirement would become
+    /// a partition lock for minutes. A result is current when
+    /// its run is current.
     /// <para>
     /// Дві половини — зняти зі старого і поставити новому — мусять бути
     /// нероздільні: між ними існує стан, у якому актуальних прогонів нуль або
@@ -76,12 +76,12 @@ public interface ICalculationResultStore
         long calculationRunId, string modulesProfileJson, CancellationToken ct);
 
     /// <summary>
-    /// Прибирає прогони, що перестали бути актуальними (Q-17; <c>D-560</c>): результати, кроки, входи й сам рядок
-    /// <c>calc.CalculationRun</c> (лишається, коли кроки й входи не прибираються — <c>IncludeTrace=false</c>).
+    /// Purges the runs that stopped being current (Q-17; <c>D-560</c>): results, steps, inputs and the <c>calc.CalculationRun</c>
+    /// row itself (it stays when steps and inputs are not purged — <c>IncludeTrace=false</c>).
     /// </summary>
-    /// <param name="runs">Прогони з <see cref="SwitchCurrentRunAsync"/>.</param>
-    /// <param name="ct">Токен скасування.</param>
-    /// <returns>Скільки рядків результатів, кроків і входів видалено (0, якщо прибирання вимкнено).</returns>
+    /// <param name="runs">Runs from <see cref="SwitchCurrentRunAsync"/>.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>How many rows of results, steps and inputs were deleted (0 if purging is disabled).</returns>
     /// <remarks>
     /// ⛔ Викликати ЛИШЕ ПІСЛЯ коміту перемикання: до коміту прогони ще актуальні для читачів. Помилка прибирання
     /// прогін не валить (реалізація пише в журнал і повертає 0): решту доїдає нічна задача
@@ -107,14 +107,14 @@ public interface ICalculationResultStore
     /// додаються в контекст — зберігає викликач. Трейс (кроки, входи) не переноситься: він лишається за
     /// прогоном, що його порахував.
     /// <para>
-    /// ⛔ N2-04: понад стелю реалізації — <c>BusinessRuleException</c> <c>ECR-CALC-0422</c>
-    /// <c>err.ECR-CALC-0422.carryOverTooLarge</c>, а не мовчазне обрізання: прогін стає <c>Failed</c>, попередній
-    /// лишається актуальним.
+    /// ⛔ N2-04: above the implementation ceiling — <c>BusinessRuleException</c> <c>ECR-CALC-0422</c>
+    /// <c>err.ECR-CALC-0422.carryOverTooLarge</c>, not a silent truncation: the run becomes <c>Failed</c>, the previous one
+    /// stays current.
     /// </para>
     /// </remarks>
     /// <param name="tableInstanceIds">
-    /// ✎ D-557: лише результати цих екземплярів таблиць (методологія, СПІЛЬНА із затвердженим аркушем, перерахована на
-    /// інших таблицях, а затверджені лишаються зі старими числами); <c>null</c> — усі екземпляри методологій.
+    /// ✎ D-557: only the results of these table instances (a methodology SHARED with an approved sheet, recalculated on
+    /// other tables, while the approved ones keep the old numbers); <c>null</c> — all methodology instances.
     /// </param>
     public Task<int> CarryOverResultsAsync(
         long calculationRunId, long documentId, IReadOnlyCollection<int> methodologyIds, CancellationToken ct,
@@ -127,8 +127,8 @@ public interface ICalculationResultStore
     /// <param name="calculationRunId">Новий прогін (ще не актуальний).</param>
     /// <param name="documentId">Документ.</param>
     /// <param name="methodologyIds">
-    /// Методології (не версії), які прогін ПЕРЕРАХУВАВ для цього документа. Перенесені (<see cref="CarryOverResultsAsync"/>)
-    /// сюди не входять: у новому прогоні їх ще немає, і порівняння показало б їх «зниклими».
+    /// Methodologies (not versions) that the run RECALCULATED for this document. Carried-over ones (<see cref="CarryOverResultsAsync"/>)
+    /// are not included: they are not in the new run yet, and the comparison would show them as "disappeared".
     /// </param>
     /// <param name="ct">Токен скасування.</param>
     /// <returns>
@@ -153,18 +153,18 @@ public interface ICalculationResultStore
     /// <param name="ct">Токен скасування.</param>
     /// <returns>Результати в порядку рядка й коду виходу; порожньо — прогону немає.</returns>
     /// <remarks>
-    /// ⛔ Читання живе в тому самому порту, що й запис, бо предмет один:
-    /// <c>calc.CalculationResult</c> партиційована за періодом, а «актуальність»
-    /// живе на ПРОГОНІ (<c>CalculationRun.CurrentStatus</c>), не на рядку. Другий
-    /// порт мав би повторити обидва ці знання — і саме там вони й розійшлися б.
+    /// ⛔ The read lives in the same port as the write, because the subject is the same:
+    /// <c>calc.CalculationResult</c> is partitioned by period, and "currency"
+    /// lives on the RUN (<c>CalculationRun.CurrentStatus</c>), not on the row. A second
+    /// port would have to repeat both pieces of knowledge — and that is exactly where they would diverge.
     ///
-    /// ⛔ Береться саме актуальний прогін, а не останній за часом. Прогін, який
-    /// упав, лишає по собі частину рядків; віддати їх означало б показати в
-    /// звіті числа, половина яких порахована старою версією методології.
+    /// ⛔ The current run is taken, not the latest by time. A run that
+    /// failed leaves some rows behind; returning them would mean showing in the
+    /// report numbers half of which were calculated by an old methodology version.
     ///
-    /// ⚠ Без цього методу результат методології не було видно НІДЕ (<c>D-69</c>:
-    /// у <c>doc.CellValue</c> він не потрапляє). Перерахунок завершувався
-    /// успіхом, число лягало в базу — і єдиним способом його побачити був
+    /// ⚠ Without this method a methodology result was not visible ANYWHERE (<c>D-69</c>:
+    /// it does not get into <c>doc.CellValue</c>). The recalculation finished
+    /// successfully, the number landed in the database — and the only way to see it was
     /// <c>SELECT</c>.
     /// </remarks>
     public Task<IReadOnlyList<CalculationResultRow>> ReadCurrentAsync(
@@ -185,10 +185,10 @@ public interface ICalculationResultStore
     public Task<CurrentRunProfile?> ReadCurrentRunProfileAsync(long documentId, int periodKey, CancellationToken ct);
 
     /// <summary>
-    /// ⚡ b31 issues-sql: профілі актуальних прогонів кількох періодів — два запити на всі періоди (раніше — три на період).
-    /// Для кожного періоду — той самий прогін, що й <see cref="ReadCurrentRunProfileAsync"/>; немає прогону — немає й ключа.
+    /// ⚡ b31 issues-sql: profiles of the current runs of several periods — two queries for all periods (previously three per period).
+    /// For each period — the same run as <see cref="ReadCurrentRunProfileAsync"/>; no run — no key.
     /// </summary>
-    /// <remarks>Реалізація за замовчуванням — по запиту на період (тестові двійники).</remarks>
+    /// <remarks>The default implementation issues one query per period (test doubles).</remarks>
     public async Task<IReadOnlyDictionary<int, CurrentRunProfile>> ReadCurrentRunProfilesAsync(
         long documentId, IReadOnlyCollection<int> periodKeys, CancellationToken ct)
     {
@@ -215,7 +215,7 @@ public interface ICalculationResultStore
     /// <param name="ct">Токен скасування.</param>
     /// <returns>Рядки прогону за фільтром; порожньо — прогін нічого такого не записав.</returns>
     /// <remarks>
-    /// ⚠ Реалізація за замовчуванням порожня: подвійники портів у тестах, що її не знають, лишаються працездатними.
+    /// ⚠ The default implementation is empty: port doubles in tests that do not know it remain functional.
     /// </remarks>
     public Task<IReadOnlyList<CalculationResultRow>> ReadRunAsync(
         long calculationRunId, long documentId, int periodKey, CurrentResultFilter filter, CancellationToken ct)
@@ -228,8 +228,8 @@ public interface ICalculationResultStore
 /// <param name="DocumentId">Документ прогону документа; <c>null</c> — прогін усього проєкту.</param>
 public sealed record SupersededRun(long RunId, int PeriodKey, long? DocumentId);
 
-/// <summary>✎ B79: де новий прогін змінив числа методології проти актуальних.</summary>
-/// <param name="MethodologyId">Методологія.</param>
+/// <summary>✎ B79: where the new run changed the methodology numbers compared with the current ones.</summary>
+/// <param name="MethodologyId">Methodology.</param>
 /// <param name="TableInstanceId">
 /// Екземпляр таблиці зміненого числа (D-401); <c>null</c> — результат без екземпляра: викликач відносить зміну до всіх
 /// таблиць, до яких методологія прив'язана.
@@ -246,8 +246,8 @@ public sealed record CurrentRunProfile(long RunId, DateTime? FinishedAt, string?
 /// <param name="DocumentId">Документ прогону.</param>
 /// <param name="MethodologyIds">Методології, яких прогін області не перераховував.</param>
 /// <param name="TableInstanceIds">
-/// ✎ D-557: звузити перенос екземплярами таблиць (затверджені аркуші, чию СПІЛЬНУ методологію прогін перерахував на
-/// інших таблицях); <c>null</c> — усі результати методологій.
+/// ✎ D-557: narrow the carry-over to table instances (approved sheets whose SHARED methodology the run recalculated on
+/// other tables); <c>null</c> — all methodology results.
 /// </param>
 public sealed record ResultCarryOver(
     long DocumentId, IReadOnlyCollection<int> MethodologyIds, IReadOnlyCollection<long>? TableInstanceIds = null);

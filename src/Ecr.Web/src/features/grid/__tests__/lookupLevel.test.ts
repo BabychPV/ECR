@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { entriesOfLevel, lookupLevelOf, sharedLookupLevel } from '../lookupLevel';
 
-/** HSE401: фільтр Lookup-колонки `level=<КОД РІВНЯ>` - розбір і звуження переліку. */
+/** HSE401: the Lookup column filter `level=<LEVEL CODE>` - parsing and narrowing the list. */
 describe('lookupLevelOf', () => {
   it.each([
     ['level=SITE', 'SITE'],

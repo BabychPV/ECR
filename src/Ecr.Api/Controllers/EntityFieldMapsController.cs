@@ -12,12 +12,12 @@ namespace Ecr.Api.Controllers;
 /// (<c>ext.EntityFieldMap</c>).
 /// </summary>
 /// <remarks>
-/// ⛔ Прогалина 1 директиви паритету зі старою системою. До цього контролера
-/// заведення мапінгу мало лише один шлях — ручний SQL: домен мав фабрики
+/// ⛔ Gap 1 of the parity directive with the old system. Before this controller,
+/// creating a mapping had only one path - manual SQL: the domain had factories
 /// (<see cref="EntityFieldMap.ToColumn"/>, <see cref="EntityFieldMap.ToRegistryField"/>),
-/// але жоден обробник застосунку не викликав їх поза тестами. Перегляд
-/// (<c>GET /api/v1/sources/{id}/mapping/preview</c>) лишається READ-ONLY і не
-/// чіпається.
+/// but no application handler called them outside tests. The preview
+/// (<c>GET /api/v1/sources/{id}/mapping/preview</c>) remains READ-ONLY and is
+/// not touched.
 /// </remarks>
 [ApiController]
 [Route("api/v1/entity-field-maps")]

@@ -12,11 +12,11 @@ import { showApiError, showDone } from '@/shared/ui/notify';
 import { projectsQuery } from './allProjects';
 import { SettingRow } from './SettingRow';
 
-// ⚠ Прямо зі схеми: `api/types.ts` — спільний файл.
+// ⚠ Straight from the schema: `api/types.ts` is a shared file.
 type CurrentPeriodSettingDto = components['schemas']['CurrentPeriodSettingDto'];
 type CurrentPeriodSettingRequest = components['schemas']['CurrentPeriodSettingRequest'];
 
-/** Ключ кешу налаштування «поточний період» проєкту. */
+/** Cache key of the project's "current period" setting. */
 export const currentPeriodSettingKey = (projectId: number): readonly unknown[] => [
   'projects',
   projectId,
@@ -24,9 +24,9 @@ export const currentPeriodSettingKey = (projectId: number): readonly unknown[] =
 ];
 
 /**
- * ✎ UAT project-settings: пояснення автоматичного режиму. Сервер обирає найраніший ВІДКРИТИЙ місяць (інакше
- * найпізніший пільговий) — не місяць сьогоднішньої дати. Якщо обраний місяць не збігається з сьогоднішнім (місячний
- * календар), текст називає сьогоднішній місяць і причину; немає відкритого — так і каже.
+ * ✎ UAT project-settings: explanation of the automatic mode. The server picks the earliest OPEN month (otherwise the
+ * latest grace one) — not the month of today's date. If the chosen month differs from today's (a monthly
+ * calendar), the text names today's month and the reason; if none is open — it says so.
  */
 export function automaticExplanation(
   automaticKey: number | null,
@@ -46,14 +46,14 @@ export function automaticExplanation(
 }
 
 /**
- * ✎ Period clarity (людина 07.11, п. c): поточний період — у налаштуваннях проєкту, з видимим РЕЖИМОМ:
- * «Automatic by date» або «Pinned to <місяць>» (з причиною), дії «Pin…» і «Back to automatic».
+ * ✎ Period clarity (human 07.11, item c): the current period — in project settings, with a visible MODE:
+ * "Automatic by date" or "Pinned to <month>" (with a reason), actions "Pin…" and "Back to automatic".
  *
- * ⛔ `CurrentPeriod` — підказка інтерфейсу, а НЕ правило доступу (`D-77`): закріплення не відкриває і не закриває
- * місяць. Причина закріплення обов'язкова — через місяць «чому в нас досі січень» має мати відповідь.
+ * ⛔ `CurrentPeriod` is a UI hint, NOT an access rule (`D-77`): pinning neither opens nor closes
+ * a month. The pin reason is mandatory — a month later "why are we still on January" must have an answer.
  *
- * ⚠ `canConfigure` — право `Period.Configure` і грант Manage на проєкт (F-19), як і на старому місці (Periods):
- * без них дії не показуються, а сервер однаково відмовив би.
+ * ⚠ `canConfigure` — the `Period.Configure` right and the Manage grant on the project (F-19), as in the old place (Periods):
+ * without them the actions are not shown, and the server would refuse anyway.
  */
 export function CurrentPeriodSetting({
   projectId,
@@ -110,7 +110,7 @@ export function CurrentPeriodSetting({
     onError: showApiError,
   });
 
-  // ФВ-14.26: спінер — із затримкою, не на кожен швидкий запит.
+  // FR-14.26: the spinner is delayed, not on every fast request.
   const pinLoading = usePendingLoading(pin.isPending);
   const backLoading = usePendingLoading(backToAuto.isPending);
 
@@ -118,7 +118,7 @@ export function CurrentPeriodSetting({
     key === null ? t('projectSettings.noCurrent') : formatPeriodKey(key, calendar?.periodKind) || String(key);
 
   const openPin = (): void => {
-    // ⚠ Скидання на відкритті: причина попереднього закріплення не має підписати нове.
+    // ⚠ Reset on opening: the reason of the previous pin must not sign the new one.
     setPinPeriodId(null);
     setReason('');
     setPinning(true);
@@ -158,10 +158,10 @@ export function CurrentPeriodSetting({
             {t('projectSettings.pinActionDesc')}
           </Text>
           {/*
-           * ✎ UAT project-settings (людина 08.11: «By date it would be January 2026» у листопаді): автоматичний
-           * період — НЕ місяць сьогоднішньої дати, а найраніший відкритий (`PeriodStateCalculator.SelectCurrentPeriod`,
-           * D-77). Текст так і каже, а коли він не збігається з сьогоднішнім місяцем — пояснює чому. ✎ 18.12: пояснення
-           * — тут, у діалозі, а не на сторінці.
+           * ✎ UAT project-settings (human 08.11: "By date it would be January 2026" in November): the automatic
+           * period is NOT the month of today's date but the earliest open one (`PeriodStateCalculator.SelectCurrentPeriod`,
+           * D-77). The text says so, and when it differs from today's month — explains why. ✎ 18.12: the explanation
+           * is here, in the dialog, not on the page.
            */}
           {data !== undefined && (
             <Text size="xs" c="dimmed" data-current-period-explain="">
@@ -212,8 +212,8 @@ export function CurrentPeriodSetting({
                 disabled={pinPeriodId === null || reason.trim().length === 0 || pin.isPending}
                 loading={pinLoading}
                 onClick={() => {
-                  // ⛔ B145b: діалог, що закривається (ще ~200 мс у DOM, період і причина ті самі), і запит у
-                  // польоті не закріплюють удруге — зонд: другий клік слав другий `PUT` з тим самим тілом.
+                  // ⛔ B145b: a closing dialog (still ~200 ms in the DOM, same period and reason) and a request in
+                  // flight do not pin a second time — probe: a second click sent a second `PUT` with the same body.
                   if (!pinning || pin.isPending) return;
                   if (pinPeriodId !== null) pin.mutate({ periodId: Number(pinPeriodId), reason: reason.trim() });
                 }}

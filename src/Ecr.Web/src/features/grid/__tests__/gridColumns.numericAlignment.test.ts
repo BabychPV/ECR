@@ -6,17 +6,17 @@ import { NoLocalFlags } from '../cellState';
 import { TotalsRowKey, columnTotals } from '../gridTotals';
 
 /**
- * Вирівнювання числа й доступність повного значення (`U-05`).
+ * Number alignment and availability of the full value (`U-05`).
  *
- * ⛔ Заміряно в браузері: `.rgCell { text-align: left }` — числа стояли
- * ліворуч, тобто порядок величини в стовпці не читався взагалі; а комірка
- * `C1` мала `scrollWidth 176px` проти `clientWidth 140px`, тобто значення
- * було видно не повністю, і ознака цього — три крапки.
+ * ⛔ Measured in the browser: `.rgCell { text-align: left }` - numbers stood
+ * on the left, so the order of magnitude in a column could not be read at all; and cell
+ * `C1` had `scrollWidth 176px` against `clientWidth 140px`, i.e. the value
+ * was not fully visible, and the sign of this is an ellipsis.
  *
- * ⚠ Тут два різні твердження, і обидва потрібні: `gridColumns` дає КЛАС (за
- * `dataType` із сервера, не за виглядом значення), а таблиця стилів —
- * ПРАВИЛО, яке має перемогти правило пакета. Зелений перший без другого
- * означав би клас, що нічого не робить.
+ * ⚠ There are two different assertions here, and both are needed: `gridColumns` provides the CLASS (by
+ * the `dataType` from the server, not by how the value looks), and the stylesheet provides the
+ * RULE that must win over the package rule. A green first one without the second
+ * would mean a class that does nothing.
  */
 
 function column(overrides: Partial<ColumnDto> = {}): ColumnDto {
@@ -67,7 +67,7 @@ function built(data: TableSliceDto, saveErrorByCell = new Map<string, string>())
   return gridColumns(data, false, NoLocalFlags, {}, noRequiredInput, saveErrorByCell);
 }
 
-/** Властивості комірки рядка `R1` (або рядка підсумків) у колонці `code`. */
+/** Properties of the `R1` row cell (or the totals row) in column `code`. */
 function cellProps(
   columns: ReturnType<typeof gridColumns>,
   code: string,
@@ -81,7 +81,7 @@ function cellProps(
   return found.cellProperties({ model, prop: code } as never) as Props;
 }
 
-/** Властивості ЗАГОЛОВКА колонки `code`; `null` — їх немає зовсім. */
+/** Properties of the column HEADER `code`; `null` - none at all. */
 function headerProps(columns: ReturnType<typeof gridColumns>, code: string): Props | null {
   const found = columns.find((c) => c.prop === code);
   if (found === undefined) throw new Error(`Немає колонки ${code}`);
@@ -94,9 +94,9 @@ function headerProps(columns: ReturnType<typeof gridColumns>, code: string): Pro
 describe('gridColumns — числова колонка вирівнюється праворуч (U-05)', () => {
   it('клас дає ТИП колонки з сервера, а не вигляд значення', () => {
     /*
-     * ⛔ Мутаційна межа: у текстовій колонці лежить число, у числовій —
-     * текст, який `coerce` лишив як є до відповіді `ECR-CELL-0422`. Здогад
-     * за виглядом значення вирівняв би ці дві комірки навпаки.
+     * ⛔ Mutation boundary: the text column holds a number, the numeric one
+     * holds text that `coerce` left as is until the `ECR-CELL-0422` response. A guess
+     * by the look of the value would align these two cells the other way round.
      */
     const data = slice(
       [column({ code: 'C1', dataType: 'Decimal' }), column({ code: 'C2', dataType: 'String' })],
@@ -124,7 +124,7 @@ describe('gridColumns — числова колонка вирівнюється
   });
 
   it('стан комірки не втрачає вирівнювання, а вирівнювання — стану', () => {
-    // Комірка лише для читання: клас стану і клас вирівнювання стоять поруч.
+    // Read-only cell: the state class and the alignment class sit side by side.
     const data = slice([column({ isReadOnly: true })]);
     const props = cellProps(built(data), 'C1');
 
@@ -139,14 +139,14 @@ describe('gridColumns — числова колонка вирівнюється
 
     expect(props['data-grid-totals']).toBe('cell');
     expect(String(props['class'] ?? '')).toContain('ecr-cell-numeric');
-    // Дзеркало: підсумки для цієї колонки взагалі рахуються — інакше
-    // твердження вище перевіряло б рядок, якого користувач не бачить.
+    // Mirror: totals for this column are computed at all - otherwise
+    // the assertion above would check a row the user does not see.
     expect(columnTotals(data).has('C1')).toBe(true);
   });
 
   it('pinned total row cell shows the read-only mark and says why it cannot be typed into', () => {
-    // ✎ UAT-p3 №2: порожня комірка підсумків поруч із «Total» (колонка без суми) не мала ні замка, ні підказки,
-    // а набір мовчки нічого не робив. Тепер — той самий стан readOnly, що й в інших комірок лише для читання.
+    // ✎ UAT-p3 #2: the empty totals cell next to "Total" (a column with no sum) had neither a lock nor a hint,
+    // and typing silently did nothing. Now - the same readOnly state as other read-only cells.
     const data = slice([column({ code: 'C1' }), column({ code: 'C2', dataType: 'String' })], { C1: '5', C2: 'x' });
     const columns = built(data);
 
@@ -160,7 +160,7 @@ describe('gridColumns — числова колонка вирівнюється
     expect(String(summed['class'] ?? '')).toContain('ecr-cell-numeric');
     expect(String(summed['title'] ?? '')).toContain('grid.totalsReadOnlyHint');
 
-    // Редактор на підсумку не відкривається (набір не приймається) — як і раніше.
+    // The editor does not open on a total (typing is not accepted) - as before.
     const found = columns.find((c) => c.prop === 'C2');
     const readonly = found?.readonly;
     expect(typeof readonly === 'function' ? readonly({ model: { __rowKey: TotalsRowKey } } as never) : readonly).toBe(true);
@@ -176,7 +176,7 @@ describe('gridColumns — числова колонка вирівнюється
     expect(String(required?.['class'] ?? '')).toBe('ecr-header-numeric');
     expect(String(required?.['title'] ?? '')).not.toBe('');
 
-    // Дзеркало: текстова колонка без вимоги не отримує властивостей зовсім.
+    // Mirror: a text column without a requirement gets no properties at all.
     expect(headerProps(built(slice([column({ dataType: 'String' })])), 'C1')).toBeNull();
   });
 });
@@ -187,18 +187,18 @@ describe('gridColumns — повне значення доступне, коли
     const columns = built(slice([column({ scale: 16 })], { C1: long }));
     const title = String(cellProps(columns, 'C1', { __rowKey: 'R1', C1: long })['title'] ?? '');
 
-    // ⚠ Порівняння по ЦИФРАХ: у підказці стоїть подача з роздільниками
-    // локалі, і дослівний рядок прив'язав би тест до `Intl`, а не до суті —
-    // «жодної цифри не загубилося».
+    // ⚠ Comparison by DIGITS: the hint contains the presentation with locale
+    // separators, and a literal string would tie the test to `Intl`, not to the point -
+    // "no digit was lost".
     expect(title.replace(/[^\d]/g, '')).toBe(long.replace(/[^\d]/g, ''));
   });
 
   it('⛔ підказка ПОМИЛКИ збереження йде першою і не губить значення (CL-24, B-10)', () => {
     /*
-     * `title` на елементі один, тож обидва тексти — в ньому: причина відмови
-     * сервера має першість (початок рядка), а повне значення додається в дужках.
-     * Раніше значення такої комірки не було доступне взагалі (лише в рядку формули),
-     * хоча його обрізало «…» (B-10).
+     * There is a single `title` on the element, so both texts go in it: the server's rejection
+     * reason comes first (start of the string), and the full value is appended in parentheses.
+     * Previously the value of such a cell was not available at all (only in the formula bar),
+     * even though it was cut off by "…" (B-10).
      */
     const saveErrors = new Map([['R1:C1', 'Колонка «C1» очікує число.']]);
     const long = '1234.1234567890123456';
@@ -245,8 +245,8 @@ describe('Таблиця стилів: клас вирівнювання спр�
 
     expect(declared(rules, numeric, 'text-align')).toBe('right');
 
-    // ⚠ Дзеркало точне: без класу комірка ВЛАСНОГО правила не має
-    // взагалі — ліве вирівнювання вона УСПАДКОВУЄ від `revogr-data` пакета.
+    // ⚠ The mirror is exact: without the class the cell has NO OWN rule at all -
+    // it INHERITS left alignment from the package's `revogr-data`.
     expect(declared(rules, plain, 'text-align')).toBeNull();
     expect(declared(rules, chain([{ tag: 'revogr-data' }]), 'text-align')).toBe('left');
   });
@@ -259,7 +259,7 @@ describe('Таблиця стилів: клас вирівнювання спр�
     ]);
 
     expect(declared(rules, header, 'text-align')).toBe('right');
-    // ⚠ `.rgHeaderCell` — `display: flex`, тож самого `text-align` замало.
+    // ⚠ `.rgHeaderCell` is `display: flex`, so `text-align` alone is not enough.
     expect(declared(rules, header, 'justify-content')).toBe('flex-end');
   });
 });

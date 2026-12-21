@@ -6,19 +6,19 @@ import { MemoryRouter } from 'react-router-dom';
 import { testTheme } from '@/test/render';
 
 /**
- * Лінивість «Подій з PI» (HSE301 A6-UI, бюджет `D-132`): код вкладки не обчислюється, доки вкладку не відкрили,
- * а форма мапінгу — доки не натиснули «Створити мапінг».
+ * Laziness of "PI events" (HSE301 A6-UI, budget `D-132`): the tab code is not evaluated until the tab is opened,
+ * and the mapping form until "Create mapping" is pressed.
  *
- * ⛔ Чим ловиться. Фабрика `vi.mock` виконується, коли модуль ІМПОРТУЮТЬ уперше; вона лише ставить позначку й
- * віддає справжній модуль. Статичний імпорт таблиці подій чи форми з шухляди обчислив би їх разом зі сторінкою
- * джерел — і перша перевірка нижче почервоніла б. Той самий прийом, що в `MyTasksLauncher.test.tsx`; `fireEvent`,
- * а не `userEvent`, з тієї ж причини, що там.
+ * ⛔ How it is caught. The `vi.mock` factory runs when the module is IMPORTED for the first time; it only sets a flag and
+ * returns the real module. A static import of the event table or the form from the drawer would evaluate them together with the sources page,
+ * and the first check below would turn red. The same approach as in `MyTasksLauncher.test.tsx`; `fireEvent`,
+ * not `userEvent`, for the same reason as there.
  *
- * ⛔ Порядок перевірок значущий: модуль обчислюється один раз на файл.
+ * ⛔ The order of checks matters: a module is evaluated once per file.
  */
 const probe = vi.hoisted(() => ({ table: false, modal: false, rowWindow: false }));
 
-// HSE301 A1: розділ прив'язок вікна рядка — теж за `import()`, лише після відкриття вкладки.
+// HSE301 A1: the row-window bindings section is also behind `import()`, only after the tab is opened.
 vi.mock('@/features/sources/RowWindowMapsPanel', async (importOriginal) => {
   probe.rowWindow = true;
   return importOriginal();
@@ -38,20 +38,20 @@ import { SourcesPage } from '@/pages/admin/SourcesPage';
 import { findConnectionPage } from '@/features/integration/__tests__/connectionPage';
 
 /**
- * ⛔ Прогрів `@mantine/dates` — не прискорення, а причина зависання гейта `client` (2026-10-01: воркер vitest
- * мовчав 36 хв на цьому файлі й помер з кодом 1, `testTimeout` не спрацював).
+ * ⛔ Warm-up of `@mantine/dates` is not a speed-up but the cause of the `client` gate hang (2026-10-01: a vitest worker
+ * was silent for 36 min on this file and died with code 1, `testTimeout` did not fire).
  *
- * Фоновий `CollectionRunsPanel` тягне `DateInput` через `lazy(import('@/shared/dates/DateInputWithStyles'))`.
- * Холодний `import()` цього модуля довший за підняття шухляди, тож на момент `fireEvent.click(tab)` його межа
- * `<Suspense>` ще чекає — і клік (синхронний `act`) застає ДВІ незавершені лінивості: цю й саму вкладку. React
- * усередині синхронного скидання черги `act` рендерить дерево знову й знову (зміряно в налагоджувачі: жодного
- * `scheduleUpdateOnFiber`, лише `handleThrow` з тим самим `Promise` по черзі в `FilterBar` і в `TabsPanel`), а
- * мікрозадачі, що розв'язали б `import()`, не отримують ходу ніколи. Цикл синхронний, тому таймер межі тесту теж
- * не отримує ходу. Залежало від того, чи встиг `import()` до кліку: локально (холодно) — зависання щоразу, у CI —
- * зрідка.
+ * The background `CollectionRunsPanel` pulls `DateInput` via `lazy(import('@/shared/dates/DateInputWithStyles'))`.
+ * A cold `import()` of this module takes longer than raising the drawer, so at the moment of `fireEvent.click(tab)` its `<Suspense>`
+ * boundary is still waiting, and the click (a synchronous `act`) catches TWO unfinished lazy loads: this one and the tab itself. React
+ * inside the synchronous `act` queue flush renders the tree again and again (measured in the debugger: not a single
+ * `scheduleUpdateOnFiber`, only `handleThrow` with the same `Promise` in turn in `FilterBar` and `TabsPanel`), and
+ * the microtasks that would resolve `import()` never get a turn. The loop is synchronous, so the test timeout timer also
+ * never gets a turn. It depended on whether `import()` finished before the click: locally (cold) it hung every time, in CI
+ * rarely.
  *
- * ⚠ Прогрівається лише спільний модуль дат, а НЕ модулі під перевіркою (`SourceEventsTable`,
- * `SourceEventMapModal`, `RowWindowMapsPanel`): їхні позначки `probe` лишаються чесними.
+ * ⚠ Only the shared date module is warmed up, NOT the modules under test (`SourceEventsTable`,
+ * `SourceEventMapModal`, `RowWindowMapsPanel`): their `probe` flags stay honest.
  */
 beforeAll(async () => {
   await import('@/shared/dates/DateInputWithStyles');

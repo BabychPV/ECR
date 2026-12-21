@@ -1,20 +1,20 @@
 import type { CreatePermitRequest, PermitTypeListItem } from '../api/types';
 
 /**
- * Чиста модель майстра «New permit» (PM-07; макет `new-permit`): дані кроків, початкові дати, перевірка кроку
- * «Details», тіло запиту. Нічого з React: усе перевіряється без рендера.
+ * Pure model of the «New permit» wizard (PM-07; mockup `new-permit`): step data, initial dates, «Details» step
+ * check, request body. Nothing from React: everything is verifiable without a render.
  *
- * ⛔ Перевіряється лише те, що сервер теж відхилить (`numberRequired`, `validityOrder`): клієнт показує
- * відмову ДО натискання, але не вигадує власних правил (довжини, формату номера, обов'язковості розташування).
+ * ⛔ Only what the server would also reject is checked (`numberRequired`, `validityOrder`): the client shows
+ * the refusal BEFORE the click, but does not invent its own rules (length, number format, location being required).
  */
 export interface NewPermitData {
-  /** Код обраного типу або порожньо. */
+  /** Code of the chosen type or empty. */
   readonly type: string;
   readonly number: string;
   readonly location: string;
-  /** `YYYY-MM-DD`: перший чинний день. */
+  /** `YYYY-MM-DD`: first valid day. */
   readonly validFrom: string;
-  /** `YYYY-MM-DD`: перший НЕчинний день. */
+  /** `YYYY-MM-DD`: first NOT valid day. */
   readonly validTo: string;
 }
 
@@ -26,12 +26,12 @@ function pad(value: number): string {
   return String(value).padStart(2, '0');
 }
 
-/** `YYYY-MM-DD` за ЛОКАЛЬНИМИ компонентами дати (не UTC: людина вводить свій календарний день). */
+/** `YYYY-MM-DD` from LOCAL date components (not UTC: the person enters their own calendar day). */
 export function isoDate(date: Date): string {
   return `${String(date.getFullYear())}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 }
 
-/** Початкова чинність: від сьогодні рівно на рік (так само, як поновлення за замовчуванням на сервері). */
+/** Initial validity: from today for exactly a year (same as the default renewal on the server). */
 export function defaultValidity(today: Date): { validFrom: string; validTo: string } {
   const next = new Date(today.getFullYear() + 1, today.getMonth(), today.getDate());
 
@@ -39,8 +39,8 @@ export function defaultValidity(today: Date): { validFrom: string; validTo: stri
 }
 
 /**
- * Останній ЧИННИЙ день для показу людині («Dec 5, 2027»), якщо `validTo` — перший НЕчинний (B-10).
- * Повертає вхід, якщо це не `YYYY-MM-DD`.
+ * Last VALID day to show the person («Dec 5, 2027»), if `validTo` is the first NOT valid day (B-10).
+ * Returns the input if it is not `YYYY-MM-DD`.
  */
 export function lastValidDay(validTo: string): string {
   if (!Iso.test(validTo)) return validTo;
@@ -50,24 +50,24 @@ export function lastValidDay(validTo: string): string {
 }
 
 /**
- * ⛔ Тип НЕ передвибирається (PA-U-08): «Next» без вибору створював дозвіл не того типу. Порожній `type`
- * зупиняє перший крок (`checkType` → `typeRequired`), доки людина не обере явно.
+ * ⛔ The type is NOT preselected (PA-U-08): «Next» without a choice created a permit of the wrong type. An empty `type`
+ * stops the first step (`checkType` → `typeRequired`) until the person chooses explicitly.
  */
 export function initialData(today: Date): NewPermitData {
   return { type: '', number: '', location: '', ...defaultValidity(today) };
 }
 
-/** Типи, за якими можна заводити дозволи: лише опубліковані (`status === 'Published'`). */
+/** Types for which permits can be created: only published (`status === 'Published'`). */
 export function publishedTypes(types: readonly PermitTypeListItem[]): PermitTypeListItem[] {
   return types.filter((item) => item.status === 'Published');
 }
 
-/** Перевірка кроку «Type». */
+/** «Type» step check. */
 export function checkType(data: NewPermitData, types: readonly PermitTypeListItem[]): NewPermitProblem | null {
   return publishedTypes(types).some((item) => item.code === data.type) ? null : 'typeRequired';
 }
 
-/** Перевірка кроку «Details»: номер, обидві дати, кінець після початку. */
+/** «Details» step check: number, both dates, end after start. */
 export function checkDetails(data: NewPermitData): NewPermitProblem | null {
   if (data.number.trim().length === 0) return 'numberRequired';
   if (!Iso.test(data.validFrom) || !Iso.test(data.validTo)) return 'datesRequired';
@@ -76,7 +76,7 @@ export function checkDetails(data: NewPermitData): NewPermitProblem | null {
   return null;
 }
 
-/** Тіло `POST /api/v1/permits`: порожнє розташування — `null`, а не порожній рядок. */
+/** Body of `POST /api/v1/permits`: empty location — `null`, not an empty string. */
 export function toRequest(data: NewPermitData): CreatePermitRequest {
   const location = data.location.trim();
 

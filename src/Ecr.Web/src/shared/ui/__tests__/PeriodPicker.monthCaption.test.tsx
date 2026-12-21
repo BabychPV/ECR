@@ -6,9 +6,9 @@ import { periodCaption } from '@/pages/admin/PeriodsPage';
 import { renderWithMantine } from '@/test/render';
 
 /**
- * `A2-10`: підпис періоду під полем «Кезең» і в переліку періодів —
- * казахською з каталогу, а не «September 2026» з `Intl` (у Chrome немає ICU
- * `kk`). Обидва місця йдуть через `formatMonthYear`; тут — що саме через нього.
+ * `A2-10`: the period caption under the «Period» field and in the period list —
+ * in Kazakh from the catalog, not «September 2026» from `Intl` (Chrome has no ICU for
+ * `kk`). Both places go through `formatMonthYear`; here — that they really do.
  */
 
 const Kz = {

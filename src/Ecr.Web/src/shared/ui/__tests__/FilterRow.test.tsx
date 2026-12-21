@@ -7,14 +7,14 @@ import { FilterBar, FilterInline, FilterRow } from '@/shared/ui/FilterBar';
 import { testTheme } from '@/test/render';
 
 /**
- * `FilterRow` / `FilterInline` — одна будова ряду фільтрів на весь застосунок.
+ * `FilterRow` / `FilterInline` - one structure of the filter row across the whole application.
  *
- * ⛔ Перевіряється сама умова вирівнювання: ряд ставить нижні межі полів на
- * одну лінію (`align-items: flex-end`), а коробка `FilterInline` має РІВНО
- * висоту поля свого ряду — тоді прапорець стоїть на середній лінії поля, а не
- * на його підлозі («Late edits only», «Clear filters», «Unresolved only» —
- * живий стенд, 2026-10-06). Висота, яка не збігається з полем, — це рівно той
- * дефект, тож вона й порівнюється з тим самим числом, що в Mantine
+ * ⛔ The alignment condition itself is checked: the row puts the bottom edges of the fields on
+ * one line (`align-items: flex-end`), and the `FilterInline` box has EXACTLY
+ * the height of its row's field - then the checkbox sits on the field's middle line, not
+ * on its floor ("Late edits only", "Clear filters", "Unresolved only" -
+ * live stand, 2026-10-06). A height that does not match the field is exactly that
+ * defect, so it is compared with the same number as in Mantine
  * (`--input-height-xs` = 1.875rem, `--input-height-sm` = 2.25rem).
  */
 
@@ -26,7 +26,7 @@ function show(node: JSX.Element): void {
   );
 }
 
-/** Висота коробки `FilterInline`, у якій лежить вузол. */
+/** The height of the `FilterInline` box that contains the node. */
 function inlineHeight(node: HTMLElement): string {
   const box = node.closest<HTMLElement>('[data-filter-inline]');
   expect(box, 'вузол не в FilterInline').not.toBeNull();

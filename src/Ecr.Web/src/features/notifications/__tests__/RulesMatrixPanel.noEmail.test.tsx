@@ -7,10 +7,10 @@ import type { NotificationChannel, NotificationRuleMatrix } from '@/features/not
 import { testTheme } from '@/test/render';
 
 /**
- * ✎ fx-workflow-mail-silent (16.12): правило на канал пошти ввімкнене, а частина людей без адреси — екран правил
- * каже це словами з числом (`mailAudience` сервера). На копії live адреси не було ні в кого, а екран мовчав.
+ * ✎ fx-workflow-mail-silent (16.12): the rule for the mail channel is enabled, but some people have no address — the rules screen
+ * says so in words with a number (the server's `mailAudience`). On the live copy nobody had an address, and the screen stayed silent.
  *
- * ⚠ Дзеркала: без людей без пошти і без правила на пошту попередження немає — інакше воно стало б шпалерами.
+ * ⚠ Mirrors: without people lacking mail and without a mail rule there is no warning — otherwise it would become wallpaper.
  */
 
 const Mail: NotificationChannel = {

@@ -9,19 +9,19 @@ import { AsyncBoundary } from '@/shared/ui/AsyncBoundary';
 import { showApiError, showDone } from '@/shared/ui/notify';
 import { t } from '@/shared/i18n';
 
-/** Ключ запиту налаштувань сеансу. */
+/** Query key for the session settings. */
 export const SessionSettingsQueryKey = ['security', 'session-settings'] as const;
 
 const SessionSettingsPath = '/api/v1/security/session-settings';
 
 /**
- * Вкладка «Session» екрана безпеки (D-471): вихід після N хвилин без дій.
+ * The "Session" tab of the security screen (D-471): sign-out after N minutes of inactivity.
  *
- * ⚠ Межі приходять із сервера (`min`/`max`), а не вписані тут: стенд e2e знижує мінімум конфігурацією, і
- * поле, що відмовляє там, де сервер приймає, було б другою реалізацією правила.
+ * ⚠ The bounds come from the server (`min`/`max`), not written here: the e2e stand lowers the minimum by configuration, and
+ * a field that refuses where the server accepts would be a second implementation of the rule.
  *
- * ⚠ Після збереження — перезапит `/me`: годинник ЦІЄЇ вкладки бере межу звідти й переходить на нову одразу.
- * Інші вкладки й інші люди отримують її з наступним `/me`, а сервер застосовує її до всіх сеансів сам.
+ * ⚠ After saving — a `/me` refetch: THIS tab's clock takes the bound from there and switches to the new one at once.
+ * Other tabs and other people get it with their next `/me`, and the server applies it to all sessions itself.
  */
 export function SessionSettingsPanel({ canManage }: { canManage: boolean }): JSX.Element {
   const queryClient = useQueryClient();
@@ -39,7 +39,7 @@ export function SessionSettingsPanel({ canManage }: { canManage: boolean }): JSX
       onRetry={() => void settings.refetch()}
     >
       {(view) => (
-        // ⚠ `key` — щоб збережене (чи чуже) значення з сервера скидало чернетку поля без ефекту.
+        // ⚠ `key` — so a saved (or foreign) value from the server resets the field draft without an effect.
         <SessionSettingsForm
           key={`${String(view.idleTimeoutMinutes)}:${String(view.technicalLogRetentionDays)}:${String(view.auditRetentionMonths)}`}
           view={view}
@@ -64,7 +64,7 @@ function SessionSettingsForm({
   onSaved: (saved: SessionSettingsView) => Promise<void>;
 }): JSX.Element {
   const [value, setValue] = useState<number | string>(view.idleTimeoutMinutes);
-  // PSS-24: строк зберігання спроб входу — на тому самому екрані, з тими самими правом і збереженням.
+  // PSS-24: login attempt retention period — on the same screen, with the same right and saving.
   const [retentionValue, setRetentionValue] = useState<number | string>(view.technicalLogRetentionDays);
 
   const [auditValue, setAuditValue] = useState<number | string>(view.auditRetentionMonths);
@@ -96,7 +96,7 @@ function SessionSettingsForm({
       }),
     onSuccess: async (saved) => {
       await onSaved(saved);
-      // PSS-24: окреме повідомлення про строки зберігання — вони видаляють дані, а не лише міняють поведінку сеансу.
+      // PSS-24: a separate message about retention periods — they delete data, not merely change session behaviour.
       const idleChanged = saved.idleTimeoutMinutes !== view.idleTimeoutMinutes;
       const retentionChanged =
         saved.technicalLogRetentionDays !== view.technicalLogRetentionDays ||
@@ -106,7 +106,7 @@ function SessionSettingsForm({
     },
     onError: showApiError,
   });
-  // ФВ-14.26: спінер — лише коли збереження справді триває, не з першого кадру.
+  // FR-14.26: spinner — only when saving is really in progress, not from the first frame.
   const saving = usePendingLoading(save.isPending);
 
   const hint = t('security.session.idleHint', {
@@ -158,7 +158,7 @@ function SessionSettingsForm({
         <Text size="sm" c="dimmed">
           {t('security.session.idleExplain')}
         </Text>
-        {/* PSS-24: строки зберігання — окремий розділ: вони видаляють дані, а не міняють поведінку сеансу. */}
+        {/* PSS-24: retention periods — a separate section: they delete data, not change session behaviour. */}
         <Text fw={600} mt="md" data-testid="retention-heading">
           {t('security.session.retentionSection')}
         </Text>

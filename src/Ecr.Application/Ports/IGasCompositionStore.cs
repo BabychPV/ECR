@@ -3,14 +3,14 @@ using Ecr.Application.GasComposition;
 
 namespace Ecr.Application.Ports;
 
-/// <summary>Довідники складу газу й Id полів, які читає і пише сторінка «Склад газу».</summary>
-/// <param name="Stream">Потоки (<c>STREAM</c>).</param>
-/// <param name="Case">Версії кейсів (<c>STREAM_CASE</c>, темпоральний).</param>
-/// <param name="Composition">Рядки складу (<c>GAS_COMPOSITION</c>).</param>
-/// <param name="Component">Компоненти (<c>COMPONENT</c>).</param>
+/// <summary>Gas composition reference lists and field Ids that the "Gas composition" page reads and writes.</summary>
+/// <param name="Stream">Streams (<c>STREAM</c>).</param>
+/// <param name="Case">Case versions (<c>STREAM_CASE</c>, temporal).</param>
+/// <param name="Composition">Composition rows (<c>GAS_COMPOSITION</c>).</param>
+/// <param name="Component">Components (<c>COMPONENT</c>).</param>
 public sealed record GasRegistryIds(int Stream, int Case, int Composition, int Component)
 {
-    /// <summary>Усі чотири Id.</summary>
+    /// <summary>All four Ids.</summary>
     public IReadOnlyList<int> All => [Stream, Case, Composition, Component];
 }
 
@@ -28,22 +28,22 @@ public sealed record GasRegistryIds(int Stream, int Case, int Composition, int C
 public sealed record GasStreamRecord(
     long Id, int StreamId, string? Number, string? Name, bool IsOnshore, bool IsSour, bool IsHmb, string? HmbDoc, int? Group, bool Hidden);
 
-/// <summary>Версія кейсу з усіма значеннями.</summary>
-/// <param name="Id">Запис <c>STREAM_CASE</c>.</param>
-/// <param name="Code">Код запису.</param>
-/// <param name="StreamEntryId">Потік.</param>
-/// <param name="CaseName">Назва кейсу.</param>
-/// <param name="ValidFrom">Початок дії.</param>
-/// <param name="ValidTo">Кінець, виключно; <c>null</c> — чинна.</param>
-/// <param name="TemperatureC">Температура.</param>
-/// <param name="DensityOp">Густина.</param>
-/// <param name="MwHysys">Молярна маса.</param>
-/// <param name="Z">Стисливість.</param>
-/// <param name="RuleParse">Правило FLERT.</param>
-/// <param name="LegacyTypeId">Id кейсу FLERT.</param>
-/// <param name="LegacyCompositionId">Id складу FLERT.</param>
-/// <param name="FlertAliases">Значення довгих колонок-дублів FLERT, що розійшлися з коротким кодом.</param>
-/// <param name="Rows">Рядки складу, зокрема вимкнені (для повторного ввімкнення).</param>
+/// <summary>Case version with all values.</summary>
+/// <param name="Id">Record <c>STREAM_CASE</c>.</param>
+/// <param name="Code">Record code.</param>
+/// <param name="StreamEntryId">Stream.</param>
+/// <param name="CaseName">Case name.</param>
+/// <param name="ValidFrom">Start of validity.</param>
+/// <param name="ValidTo">End, exclusive; <c>null</c> — in effect.</param>
+/// <param name="TemperatureC">Temperature.</param>
+/// <param name="DensityOp">Density.</param>
+/// <param name="MwHysys">Molar mass.</param>
+/// <param name="Z">Compressibility.</param>
+/// <param name="RuleParse">FLERT rule.</param>
+/// <param name="LegacyTypeId">FLERT case Id.</param>
+/// <param name="LegacyCompositionId">FLERT composition Id.</param>
+/// <param name="FlertAliases">Values of FLERT's long duplicate columns that diverged from the short code.</param>
+/// <param name="Rows">Composition rows, including disabled ones (for re-enabling).</param>
 public sealed record GasVersionRecord(
     long Id,
     string Code,
@@ -61,10 +61,10 @@ public sealed record GasVersionRecord(
     string? FlertAliases,
     IReadOnlyList<GasRowRecord> Rows)
 {
-    /// <summary>Слот шкали часу (порожній початок вважається найдавнішим).</summary>
+    /// <summary>Timeline slot (an empty start is considered the earliest).</summary>
     public GasVersionSlot Slot => new(Id, ValidFrom ?? DateOnly.MinValue, ValidTo);
 
-    /// <summary>Ввімкнені рядки складу.</summary>
+    /// <summary>Enabled composition rows.</summary>
     public IEnumerable<GasRowRecord> ActiveRows => Rows.Where(r => r.IsActive);
 }
 
@@ -87,7 +87,7 @@ public sealed record GasRowRecord(long Id, string Code, string Component, decima
 public sealed record GasComponentRecord(
     long Id, string Code, IReadOnlyDictionary<string, string> Names, string? Formula, decimal? Mw, int Ordinal, string? Group = null);
 
-/// <summary>Читання складу газу для сторінки «Склад газу» (D-NEW).</summary>
+/// <summary>Reading the gas composition for the "Gas composition" page (D-NEW).</summary>
 public interface IGasCompositionStore
 {
     /// <summary>Id довідників і їхні коди; <c>null</c> — довідників ще немає (нічого не імпортовано й не створено).</summary>
@@ -119,9 +119,9 @@ public interface IGasCompositionStore
     public Task<IReadOnlyList<GasLockedPeriod>> ListLockedPeriodsAsync(GasRegistryIds ids, CancellationToken ct);
 
     /// <summary>
-    /// ✎ C4(a)/D4 (REVIEW-sg-flaring): те саме за довільними довідниками (<c>LP_SOUR_SPLIT</c>, <c>TOX_GAS_STREAM</c>,
-    /// <c>FLARE_LOCATION</c>) — той самий зв'язок <c>cfg.RegistryUse.SourceId = CalculationResult.MethodologyVersionId</c>;
-    /// вікно кожного періоду — з <c>doc.Period.PeriodStart/PeriodEnd</c>.
+    /// ✎ C4(a)/D4 (REVIEW-sg-flaring): the same for arbitrary reference lists (<c>LP_SOUR_SPLIT</c>, <c>TOX_GAS_STREAM</c>,
+    /// <c>FLARE_LOCATION</c>) — the same link <c>cfg.RegistryUse.SourceId = CalculationResult.MethodologyVersionId</c>;
+    /// the window of each period — from <c>doc.Period.PeriodStart/PeriodEnd</c>.
     /// </summary>
     /// <param name="registryDefIds">Довідники.</param>
     /// <param name="ct">Скасування.</param>
@@ -137,17 +137,17 @@ public interface IGasCompositionStore
     /// <param name="ct">Скасування.</param>
     public Task<int> MaxStreamIdAsync(GasRegistryIds ids, CancellationToken ct);
 
-    /// <summary>Усі коди записів довідника (зокрема видалених): код за видаленим лишається зайнятим.</summary>
-    /// <param name="registryDefId">Довідник.</param>
-    /// <param name="prefix">Префікс коду.</param>
-    /// <param name="ct">Скасування.</param>
+    /// <summary>All record codes of a reference list (including deleted): a code of a deleted one stays taken.</summary>
+    /// <param name="registryDefId">Reference list.</param>
+    /// <param name="prefix">Code prefix.</param>
+    /// <param name="ct">Cancellation.</param>
     public Task<IReadOnlyList<string>> ListCodesAsync(int registryDefId, string prefix, CancellationToken ct);
 }
 
-/// <summary>Заведення довідників складу газу (власник — ECR, <c>Local</c>), якщо їх ще немає.</summary>
+/// <summary>Creating the gas composition reference lists (owner — ECR, <c>Local</c>), if they do not exist yet.</summary>
 public interface IGasCompositionProvisioning
 {
-    /// <summary>Заводить відсутні довідники й компоненти; наявні — перевіряє; дзеркало <c>External</c> перемикає на <c>Local</c>.</summary>
-    /// <param name="ct">Скасування.</param>
+    /// <summary>Creates missing reference lists and components; checks existing ones; switches an <c>External</c> mirror to <c>Local</c>.</summary>
+    /// <param name="ct">Cancellation.</param>
     public Task<GasRegistryIds> EnsureAsync(CancellationToken ct);
 }

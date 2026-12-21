@@ -14,7 +14,7 @@ import {
 } from '@/shared/ui/unsavedSources';
 
 /**
- * Реєстр джерел незбережених змін — без сітки: сторож бачить лише реєстр.
+ * Registry of unsaved-change sources - without the grid: the guard sees only the registry.
  */
 
 const offs: (() => void)[] = [];
@@ -52,7 +52,7 @@ function renderAtDocument(): void {
   );
 }
 
-/** Джерело, що завжди має незбережене і зберегти не може. */
+/** A source that always has unsaved changes and cannot save them. */
 const stuck = {
   hasUnsaved: (): boolean => true,
   unsavedCount: (): number => 2,
@@ -91,7 +91,7 @@ describe('unsavedSources · реєстр для UnsavedGuard', () => {
 
     const staleOff = offs[0];
     registerUnsavedSource('test', { hasUnsaved: () => false });
-    staleOff?.(); // відписка старого екземпляра не знімає нового
+    staleOff?.(); // unsubscribing the old instance does not remove the new one
     expect(hasUnsavedChanges()).toBe(false);
     expect(await flushUnsaved(10)).toBe(true);
   });

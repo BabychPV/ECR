@@ -5,25 +5,25 @@ import type { components } from '@/api/schema';
 export type ProjectTasks = components['schemas']['ProjectTasksDto'];
 export type ProjectTaskItem = components['schemas']['ProjectTaskItemDto'];
 
-/** Розмір сторінки: шухляда показує початок переліку, решту - кнопкою «Показати ще». */
+/** Page size: the drawer shows the start of the list, the rest via the "Show more" button. */
 export const ProjectTasksPageSize = 50;
 
-/** Опитування, поки шухляда відкрита. */
+/** Polling while the drawer is open. */
 const OpenedPollMs = 60_000;
 
 /**
- * Свіжість, поки шухляда закрита (лічильник кнопки): завдання проєктів міняються повільно (активація, кінець вікна,
- * запис джерела), а запит сервера важчий за сусідні - тому 5 хв, а не 60 с.
+ * Freshness while the drawer is closed (the button counter): project tasks change slowly (activation, end of window,
+ * source record), and the server request is heavier than its neighbours - hence 5 min, not 60 s.
  */
 const ClosedStaleMs = 300_000;
 
 /**
- * ✎ project-window (етап 6, §9 п.5): «Завдання проєктів» - активувати чернетку наступного року, подати/погодити аркуші
- * для архівації, призначити джерело на рік (`GET /api/v1/me/project-tasks`).
+ * ✎ project-window (stage 6, §9 item 5): "Project tasks" - activate next year's draft, submit/approve sheets
+ * for archiving, assign a source for the year (`GET /api/v1/me/project-tasks`).
  *
- * ⛔ Чиє завдання, вирішує сервер (отримувач переходу року з каналом «Мої завдання»; керівник проєкту); клієнт не
- * фільтрує. Завдання зникає саме, щойно умову виконано (живий запит).
- * ⚠ Ключ `['project-tasks', 'mine']` спільний для блоку шухляди й лічильника кнопки: один запит на обидва.
+ * ⛔ Whose task it is is decided by the server (the recipient of the year transition with the "My tasks" channel; the project lead); the client does not
+ * filter. A task disappears on its own as soon as the condition is met (a live query).
+ * ⚠ The key `['project-tasks', 'mine']` is shared by the drawer block and the button counter: one request for both.
  */
 export function useProjectTasks(opened: boolean): UseInfiniteQueryResult<InfiniteData<ProjectTasks, string | null>> {
   return useInfiniteQuery({
@@ -35,7 +35,7 @@ export function useProjectTasks(opened: boolean): UseInfiniteQueryResult<Infinit
           pageParam === null ? '' : `&cursor=${encodeURIComponent(pageParam)}`
         }`,
       ),
-    // ⚠ Кнопка - у шапці КОЖНОГО маршруту: зіпсована відповідь (не об'єкт сторінки) не має валити шапку.
+    // ⚠ The button is in the header of EVERY route: a corrupted response (not a page object) must not crash the header.
     getNextPageParam: (last: ProjectTasks | null) => last?.nextCursor ?? undefined,
     refetchOnWindowFocus: true,
     refetchInterval: opened ? OpenedPollMs : false,
@@ -43,14 +43,14 @@ export function useProjectTasks(opened: boolean): UseInfiniteQueryResult<Infinit
   });
 }
 
-/** Усі завантажені рядки підряд (порядок сервера: вид за видом, у межах виду - за проєктом). */
+/** All loaded rows in sequence (server order: kind by kind, within a kind - by project). */
 export function projectTaskItems(data: InfiniteData<ProjectTasks, string | null> | undefined): readonly ProjectTaskItem[] {
   return data?.pages.flatMap((page: ProjectTasks | null) => (Array.isArray(page?.items) ? page.items : [])) ?? [];
 }
 
 /**
- * Куди веде завдання: активація й готовність року - вкладка «Lifecycle» проєкту (кнопка Activate і панель готовності
- * року); джерело на рік і проєкт-джерело без наступника (§7.7) - шторка потоку на «Зовнішніх розрахунках» (один потік) або сам перелік (кілька).
+ * Where a task leads: activation and year readiness - the project's "Lifecycle" tab (the Activate button and the year
+ * readiness panel); a source for the year and a source project without a successor (§7.7) - the stream drawer on "External calculations" (one stream) or the list itself (several).
  */
 export function projectTaskHref(item: Pick<ProjectTaskItem, 'kind' | 'projectId' | 'calcSubjectId'>): string {
   if (item.kind === 'AssignYearSource' || item.kind === 'SourceProjectNoSuccessor') {

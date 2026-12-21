@@ -31,13 +31,13 @@ import { useDrawerFocus } from './useDrawerFocus';
 import { awaitingValidationCount, isHandoff, levelOf, makeSlice, nextMonthSlice, sameSlice, sliceLabel } from './model';
 import { ReturnReasonMaxLength, type EditAssignment, type EditAssignmentsList } from './types';
 
-/** Значення `?panel=` шторки (одне місце — меню й шторка читають звідси). */
+/** Value of the drawer's `?panel=` (one place — the menu and the drawer read from here). */
 export const EditAssignmentsPanelId = 'edit-assignments';
 
-/** Значення `?dialog=` майстра. */
+/** Value of the wizard's `?dialog=`. */
 const WizardDialogId = 'edit-assignment-wizard';
 
-/** Кого зачепить «Повернути» за замовчуванням: активні виконавці в стані `Filled`. */
+/** Whom «Return» affects by default: active executors in the `Filled` state. */
 function returnableNames(a: EditAssignment): string {
   return a.recipients
     .filter((r) => r.isActive && r.status === 'Filled')
@@ -47,17 +47,17 @@ function returnableNames(a: EditAssignment): string {
 
 export interface EditAssignmentsDrawerProps {
   readonly documentId: number;
-  /** Аркуші документа (і їхні таблиці — для області учасника, D-443). */
+  /** Document sheets (and their tables — for the participant's scope, D-443). */
   readonly sheets: readonly ParticipantSheet[];
 }
 
 /**
- * Шторка «Доступ до редагування» (EA-5a): матриця «місяць × виконавець × статус», майстер
- * передачі, «Зберегти як набір», «Повторити для наступного місяця», Validate/Return.
+ * The «Edit access» drawer (EA-5a): matrix «month × executor × status», the handover
+ * wizard, «Save as set», «Repeat for the next month», Validate/Return.
  *
- * ⛔ Клієнт нічого не вирішує про права: що можна передати, кому і чи вистачає прав власника —
- * відповідає сервер (`422 delegationExceedsOwnRights` показується в кроці підсумку). Тут лише
- * показ станів і виклики переходів.
+ * ⛔ The client decides nothing about rights: what can be handed over, to whom and whether the owner's rights suffice —
+ * is answered by the server (`422 delegationExceedsOwnRights` is shown in the summary step). Here only
+ * the display of states and the transition calls.
  */
 export function EditAssignmentsDrawer({ documentId, sheets }: EditAssignmentsDrawerProps): JSX.Element {
   const queryClient = useQueryClient();
@@ -72,8 +72,8 @@ export function EditAssignmentsDrawer({ documentId, sheets }: EditAssignmentsDra
   const [returning, setReturning] = useState<EditAssignment | null>(null);
   const [removing, setRemoving] = useState<EditAssignment | null>(null);
   const [participantOpen, setParticipantOpenState] = useState(false);
-  // PB2-P2-3: діалог учасника знімається з дерева одразу після закриття, і Mantine `returnFocus` не має куди
-  // повернути фокус - він падав на BODY. Повертаємо його кнопці «Додати учасника» (Grant, Esc, Cancel).
+  // PB2-P2-3: the participant dialog is removed from the tree right after closing, and Mantine `returnFocus` has nowhere to
+  // return focus - it fell on BODY. We return it to the «Add participant» button (Grant, Esc, Cancel).
   const participantTrigger = useRef<HTMLButtonElement>(null);
   const setParticipantOpen = (open: boolean): void => {
     setParticipantOpenState(open);
@@ -81,7 +81,7 @@ export function EditAssignmentsDrawer({ documentId, sheets }: EditAssignmentsDra
   };
   const [ownerOpen, setOwnerOpen] = useState(false);
 
-  // Симуляція «очима користувача» - лише перегляд: жодних переходів (дизайн §2.4: ¬симуляція).
+  // Simulation «through the user's eyes» is view only: no transitions (design §2.4: ¬simulation).
   const session = useSession();
   const simulating = session.data?.isSimulation === true;
 
@@ -90,7 +90,7 @@ export function EditAssignmentsDrawer({ documentId, sheets }: EditAssignmentsDra
     queryFn: () => getEditAssignments(documentId),
     enabled: opened,
   });
-  // PB2-P2-3: фокус у шторку при відкритті, на «More» після Esc/закриття.
+  // PB2-P2-3: focus into the drawer on opening, to «More» after Esc/closing.
   useDrawerFocus(EditAssignmentsPanelId, opened, !query.isPending);
   const sets = useQuery({ queryKey: queryKeys.editAssignments.editorSets(), queryFn: getEditorSets, enabled: opened && dialog === WizardDialogId });
 
@@ -104,8 +104,8 @@ export function EditAssignmentsDrawer({ documentId, sheets }: EditAssignmentsDra
   const assignments = data?.assignments ?? [];
   const awaiting = awaitingValidationCount(assignments);
 
-  // ⚠ `onError` оголошено в `mutate()`, а глобальна сітка `queryClient` дивиться на опції МУТАЦІЇ: без
-  // `meta.handled` друга відмова показалась б двома тостами поспіль.
+  // ⚠ `onError` is declared in `mutate()`, while the global `queryClient` net looks at the MUTATION's options: without
+  // `meta.handled` the second refusal would show as two toasts in a row.
   const handled = { handled: true } as const;
 
   const validate = useMutation({
@@ -142,7 +142,7 @@ export function EditAssignmentsDrawer({ documentId, sheets }: EditAssignmentsDra
     onSettled: refresh,
   });
 
-  // ✎ access-gaps AC-19: видавець вимкнений — переприв'язка однією дією (сервер пише подію аудиту).
+  // ✎ access-gaps AC-19: the issuer is disabled — re-binding in one action (the server writes an audit event).
   const reassignIssuer = useMutation({
     meta: handled,
     mutationFn: (a: EditAssignment) => reassignEditAssignmentIssuer(documentId, a.id),
@@ -167,8 +167,8 @@ export function EditAssignmentsDrawer({ documentId, sheets }: EditAssignmentsDra
   });
 
   /**
-   * D-443: учасник документа — upsert за (зріз, рівень): наявний учасник того самого рівня на тій самій області
-   * отримує ще одного виконавця (склад — множина, `baseVersion` наявного), інакше — новий.
+   * D-443: a document participant — upsert by (slice, level): an existing participant of the same level on the same scope
+   * gets one more executor (the composition is a set, the existing one's `baseVersion`), otherwise — a new one.
    */
   const grant = useMutation({
     meta: handled,
@@ -192,7 +192,7 @@ export function EditAssignmentsDrawer({ documentId, sheets }: EditAssignmentsDra
     onSettled: refresh,
   });
 
-  /** D-443: передача власника; картка документа перечитується (власник і право керування змінились). */
+  /** D-443: owner transfer; the document card is re-read (the owner and the manage right changed). */
   const transfer = useMutation({
     meta: handled,
     mutationFn: (newOwnerUserId: number) => transferDocumentOwner(documentId, newOwnerUserId),
@@ -204,7 +204,7 @@ export function EditAssignmentsDrawer({ documentId, sheets }: EditAssignmentsDra
     onSettled: refresh,
   });
 
-  /** Застосування майстра: набір (за потреби) → по одному POST (upsert) на місяць; зупиняється на першій відмові. */
+  /** Applying the wizard: the set (if needed) → one POST (upsert) per month; stops at the first refusal. */
   const apply = useMutation({
     meta: handled,
     mutationFn: async (d: AssignWizardData) => {
@@ -255,13 +255,13 @@ export function EditAssignmentsDrawer({ documentId, sheets }: EditAssignmentsDra
       }),
   };
 
-  // ✎ P-1129-ACCESS: суперкористувач погоджує й повертає, але передач не видає й не знімає (R5) — лише ці дві дії.
+  // ✎ P-1129-ACCESS: a superuser approves and returns, but neither issues nor removes handovers (R5) — only these two actions.
   const reviewActions: MatrixActions = { onValidate: actions.onValidate, onReturn: actions.onReturn };
 
-  // ⛔ Esc над вкладеним вікном закриває ЛИШЕ його: `Modal` і `Drawer` Mantine обидва слухають `keydown` на
-  // `window`, і без цього одна клавіша в майстрі кликала і `setDialog(null)`, і `setPanel(null)` — шторка
-  // зникала разом із майстром (e2e `editAssignments.spec.ts`, «Cancel, X і Esc»). Раніше це ховав сам
-  // `useUrlState`: другий сеттер у тому самому тіку будував адресу зі старого знімка й відкочував перший.
+  // ⛔ Esc over a nested window closes ONLY it: Mantine `Modal` and `Drawer` both listen to `keydown` on
+  // `window`, and without this one key in the wizard called both `setDialog(null)` and `setPanel(null)` — the drawer
+  // disappeared together with the wizard (e2e `editAssignments.spec.ts`, «Cancel, X and Esc»). Before, `useUrlState`
+  // itself hid this: the second setter in the same tick built the URL from the old snapshot and rolled back the first.
   const nestedOpen =
     (opened && dialog === WizardDialogId) ||
     participantOpen ||
@@ -338,7 +338,7 @@ export function EditAssignmentsDrawer({ documentId, sheets }: EditAssignmentsDra
             </Stack>
           )}
         </AsyncBoundary>
-        {/* Результат дії для читалки — ввічливий live-регіон, а не лише тост. */}
+        {/* Action result for the screen reader — a polite live region, not only a toast. */}
         <div role="status" aria-live="polite" data-testid="edit-assignments-live" style={{ minHeight: 0 }}>
           {announce}
         </div>

@@ -168,7 +168,7 @@ internal static class EditAssignmentAccess
         catch (ConcurrencyConflictException ex) when (ex.ErrorCode == ErrorCodes.SheetBusy)
         {
             throw new ConcurrencyConflictException(
-                ErrorCodes.SheetBusy, "Передачу зайнято іншою дією; нічого не збережено.",
+                ErrorCodes.SheetBusy, "The assignment is busy with another action; nothing was saved.",
                 new Dictionary<string, object?> { ["messageKey"] = "err.ECR-DOC-4091.editAssignmentBusy" });
         }
     }

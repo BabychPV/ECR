@@ -7,12 +7,12 @@ import { SheetActions } from '../SheetActions';
 import { testTheme } from '@/test/render';
 
 /**
- * Нюанс «Recalculate»: формули аркуша читають сусідні аркуші того самого
- * документа (Q-331). Раніше це пояснював Mantine `Tooltip` — він не давав
- * кнопці `aria-describedby`, тож читач озвучував лише «Recalculate».
+ * The "Recalculate" nuance: the sheet's formulas read neighbouring sheets of the same
+ * document (Q-331). It used to be explained by a Mantine `Tooltip` — it did not give
+ * the button `aria-describedby`, so a reader announced only "Recalculate".
  *
- * ⛔ Мутаційний доказ: повернути `Tooltip` замість `Hint` у `SheetActions.tsx`
- * — обидва твердження про опис червоні.
+ * ⛔ Mutation proof: bring back `Tooltip` instead of `Hint` in `SheetActions.tsx`
+ * — both description assertions go red.
  */
 const CurrentUser = {
   denies: [],
@@ -66,7 +66,7 @@ describe('SheetActions: підказка «Recalculate» доступна з к�
       description: /workflow\.recalculateHint/,
     });
 
-    // Кнопка сама в порядку табуляції — зайвого `tabindex` `Hint` не додає.
+    // The button itself is in the tab order — `Hint` adds no extra `tabindex`.
     expect(button.hasAttribute('tabindex')).toBe(false);
 
     await user.tab();

@@ -26,22 +26,22 @@ import { PageHeader } from '@/shared/ui/PageHeader';
 import { showApiError, showDone } from '@/shared/ui/notify';
 
 /**
- * Редактор зв'язків між таблицями версії (`ФВ-2.12`, `ФВ-2.13`).
+ * Editor of relations between version tables (`FR-2.12`, `FR-2.13`).
  *
- * ⛔ Екран існує рівно тому, що `ФВ-2.13` вимагає налаштовувати зв'язки **у
- * веб-інтерфейсі, а не в конфігах чи коді**. Доти `cfg.TableRelationDef` мала
- * таблицю, сутність і жодного шляху, яким людина могла б завести зв'язок:
- * єдиним способом лишався `INSERT` руками — тобто рівно те, що вимога
- * забороняє.
+ * ⛔ The screen exists precisely because `FR-2.13` requires configuring relations **in the
+ * web interface, not in configs or code**. Until then `cfg.TableRelationDef` had
+ * a table, an entity and no path by which a person could add a relation:
+ * the only way was a manual `INSERT` — exactly what the requirement
+ * forbids.
  *
- * ⛔ Правиться лише **чернетка**. Зв'язок — структура: від нього залежить,
- * звідки в таблиці беруться числа, і зміна в опублікованій версії тихо
- * змінила б уже подані форми (`ФВ-7.1`). Заборону тримає домен, а не ця
- * форма; тут лише показано, чому кнопки немає.
+ * ⛔ Only the **draft** is edited. A relation is structure: it determines
+ * where a table's numbers come from, and a change in a published version would quietly
+ * change already submitted forms (`FR-7.1`). The prohibition is held by the domain, not this
+ * form; here it is only shown why there is no button.
  *
- * ⚠ Таблиці для вибору беруться зі структури версії (`GET …/structure`), а не
- * з окремого маршруту: другий перелік тих самих таблиць розійшовся б із
- * першим на першій же зміні структури.
+ * ⚠ The tables to choose from are taken from the version structure (`GET …/structure`), not
+ * from a separate route: a second list of the same tables would diverge from
+ * the first at the very first structure change.
  */
 export function TableRelationsPage(): JSX.Element {
   const params = useParams();
@@ -54,8 +54,8 @@ export function TableRelationsPage(): JSX.Element {
 
   const [draft, setDraft] = useState<RelationDraft | null>(null);
 
-  // ⛔ R-06/X-01: зв'язок видалявся одним натисканням, без питання. Зв'язок
-  // вирішує, звідки таблиця бере числа, — його зникнення тихо змінює форму.
+  // ⛔ R-06/X-01: a relation was deleted with one click, without a question. A relation
+  // determines where a table takes its numbers from — its disappearance quietly changes the form.
   const [removing, setRemoving] = useState<string | null>(null);
 
   const relations = useQuery({
@@ -73,12 +73,12 @@ export function TableRelationsPage(): JSX.Element {
 
   const tables = useMemo(() => tableOptions(structure.data), [structure.data]);
 
-  // ⛔ Чи заморожена версія, каже СЕРВЕР — і каже це в КОНВЕРТІ, а не в
-  // кожному зв'язку. Версія без жодного зв'язку — найчастіший випадок
-  // (механізм опційний), і поелементна відповідь на ньому мовчала б: кнопка
-  // «новий зв'язок» стояла б на опублікованій версії, де сервер однаково
-  // відмовить (`ECR-TMPL-0409`). Показана й непрацездатна кнопка гірша за
-  // відсутню.
+  // ⛔ Whether the version is frozen is stated by the SERVER — and it says so in the ENVELOPE, not in
+  // each relation. A version without any relation is the most common case
+  // (the mechanism is optional), and a per-element answer would be silent on it: the button
+  // "new relation" would stand on a published version, where the server would refuse
+  // anyway (`ECR-TMPL-0409`). A shown but non-working button is worse than an
+  // absent one.
   const frozen = relations.data !== undefined && !relations.data.isEditable;
   const editable = mayEdit && !frozen;
 
@@ -115,9 +115,9 @@ export function TableRelationsPage(): JSX.Element {
         }
       />
 
-      {/* ⚠ Пояснення стоїть на екрані, а не в довідці: порожній перелік тут
-          означає «таблиці незалежні», а не «ще не налаштували», і без цього
-          рядка перший читач шукав би, чого бракує. */}
+      {/* ⚠ The explanation is on the screen, not in the help: an empty list here
+          means "tables are independent", not "not configured yet", and without this
+          line the first reader would look for what is missing. */}
       <Alert color="statusWarning">{t('tables.optionalHint')}</Alert>
 
       {frozen && <Alert color="statusWarning" title={t('tables.readOnly')}>{t('tables.readOnlyHint')}</Alert>}
@@ -175,7 +175,7 @@ export function TableRelationsPage(): JSX.Element {
                           size="xs"
                           variant="subtle"
                           color="statusError"
-                          // ⚠ Лише на натиснутій кнопці, а не на всіх рядках.
+                          // ⚠ Only on the pressed button, not on all rows.
                           loading={remove.isPending && remove.variables === relation.code}
                           onClick={() => setRemoving(relation.code)}
                         >
@@ -209,19 +209,19 @@ export function TableRelationsPage(): JSX.Element {
             <Text fw={600}>{t('tables.relationForm')}</Text>
 
             {/*
-              ⛔ Директива D15 §0, правило L10: перелік таблиць збирався як
-              `tableOptions(structure.data)`, тож відмова `GET …/structure`
-              давала ПОРОЖНІ переліки «таблиця-джерело» й «таблиця-ціль».
-              Читається це однозначно й хибно — «у цій версії таблиць немає»,
-              — і адміністратор іде перевіряти структуру версії замість
-              повторити запит. Межа (`AsyncBoundary` вище) стосується ЗВ'ЯЗКІВ,
-              а не структури, і цієї відмови не показувала ніде.
+              ⛔ Directive D15 §0, rule L10: the table list was built as
+              `tableOptions(structure.data)`, so a `GET …/structure` failure
+              gave EMPTY "source table" and "target table" lists.
+              This reads unambiguously and wrongly — "this version has no tables",
+              — and the administrator goes to check the version structure instead of
+              retrying the request. The boundary (`AsyncBoundary` above) concerns RELATIONS,
+              not the structure, and showed this failure nowhere.
 
-              ⚠ Форма не малюється зовсім: обидва переліки в ній обов'язкові, і
-              форма без них не дає завести нічого — лише обіцяє.
+              ⚠ The form is not drawn at all: both lists in it are mandatory, and
+              a form without them lets you add nothing — it only promises.
 
-              ⚠ Доки структура в дорозі, форма на місці, але недоступна:
-              порожній перелік означав би факт, якого ще ніхто не читав.
+              ⚠ While the structure is in flight, the form is in place but unavailable:
+              an empty list would mean a fact nobody has read yet.
             */}
             {structure.error !== null ? (
               <ErrorAlert error={structure.error} onRetry={() => void structure.refetch()} />

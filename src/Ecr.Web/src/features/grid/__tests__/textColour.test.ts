@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { cellAppearanceOf, withExplicitTextColour } from '../cellAppearance';
 
 /**
- * P1 (Land): явний колір тексту людини діє без перевірки контрасту — на залитій і на незалитій комірці;
- * комірка БЕЗ явного кольору зберігає автоконтраст (bestTextOn).
+ * P1 (Land): the person's explicit text colour applies without a contrast check — on a filled and on an unfilled cell;
+ * a cell WITHOUT an explicit colour keeps auto-contrast (bestTextOn).
  */
 const orange = { isBold: false, isItalic: false, foregroundArgb: null, backgroundArgb: 0xffffc000 | 0, horizontalAlign: null, verticalAlign: null, wrapText: false };
 
@@ -11,7 +11,7 @@ describe('withExplicitTextColour', () => {
   it('на помаранчевій заливці обраний червоний не підміняється чорним', () => {
     const appearance = cellAppearanceOf({ ...orange, foregroundArgb: 0xffc00000 | 0 });
 
-    // Без явного вибору `#c00000` не проходить 4.5:1 на `#ffc000` — заміна на текст теми (баг із Land).
+    // Without an explicit choice `#c00000` does not pass 4.5:1 on `#ffc000` — replaced by the theme text (the Land bug).
     expect((appearance as Record<string, string>)['--ecr-cell-fill-fg']).not.toBe('#c00000');
 
     const explicit = withExplicitTextColour(appearance, '#c00000', null) as Record<string, string>;

@@ -9,36 +9,36 @@ import type { ExpressionMetadataDto } from '@/api/types';
 import { testTheme } from '@/test/render';
 
 /**
- * Директива №15 §0, правило `L10`: **відмова ≠ порожньо**.
+ * Directive №15 §0, rule `L10`: **failure ≠ empty**.
  *
- * ⛔ Сценарій дефекту. Ефект «Склад мови» (`ExpressionEditor.tsx`, ~183-206 до
- * фіксу) читав `expressionMetadata(dialect, placement)` через `await` БЕЗ
- * `catch`. Відмова давала три наслідки одразу, і жоден із них не видно:
+ * ⛔ Defect scenario. The "Language composition" effect (`ExpressionEditor.tsx`, ~183-206 before
+ * the fix) read `expressionMetadata(dialect, placement)` via `await` WITHOUT a
+ * `catch`. A failure had three consequences at once, and none of them is visible:
  *
- * 1. неопрацьоване відхилення проміса (`unhandledrejection` у браузері);
- * 2. `metadata.current` лишався `undefined`, а `completionsFor` на `undefined`
- *    повертає ПОРОЖНІЙ перелік — тобто автодоповнення виглядало точнісінько
- *    так, як у діалекті, де функцій справді немає;
- * 3. `applyGrammar` не викликався, тож невідомі імена не підсвічувалися —
- *    навіть друкарська помилка в імені функції лишалася без ознаки.
+ * 1. an unhandled promise rejection (`unhandledrejection` in the browser);
+ * 2. `metadata.current` stayed `undefined`, and `completionsFor` on `undefined`
+ *    returns an EMPTY list — i.e. autocompletion looked exactly
+ *    like in a dialect that truly has no functions;
+ * 3. `applyGrammar` was not called, so unknown names were not highlighted —
+ *    even a typo in a function name stayed without any sign.
  *
- * ⚠ Це не «не показали довідник», а «повідомили, що довідник порожній»: автор
- * формули тисне Ctrl+Space, не бачить нічого, робить висновок «підказок тут не
- * буває» і далі пише імена напам'ять — наосліп, при тому що сервер відхилить
- * версію за першим же невідомим ім'ям.
+ * ⚠ This is not "the reference was not shown" but "it was reported that the reference is empty": the
+ * formula author presses Ctrl+Space, sees nothing, concludes "there are no hints
+ * here" and goes on writing names from memory — blind, while the server will reject
+ * the version at the very first unknown name.
  *
- * ⚠ Дзеркало (випадок Б) обов'язкове: «полагодити» це можна було б банером,
- * що висить ЗАВЖДИ, і випадок Б такий фікс валить.
+ * ⚠ The mirror (case B) is mandatory: this could be "fixed" with a banner
+ * hanging there ALWAYS, and case B breaks such a fix.
  */
 
 /**
- * Відмова сервера на `GET /api/v1/expressions/metadata`.
+ * Server refusal on `GET /api/v1/expressions/metadata`.
  *
- * ⚠ `messageKey` обов'язковий: без нього `problemText` ховає `detail`
- * (`shared/ui/problemText.ts` — подробиця без ключа каталогу написана чужою
- * мовою), і твердження про текст відмови було б зеленим на будь-якому коді.
- * Прив'язуємось усе одно до КОДУ: він показується завжди й не залежить від
- * того, чи зібрано каталог рядків у тестовому середовищі.
+ * ⚠ `messageKey` is mandatory: without it `problemText` hides `detail`
+ * (`shared/ui/problemText.ts` — a detail without a catalog key is written in a foreign
+ * language), and an assertion about the refusal text would be green on any code.
+ * We still anchor to the CODE: it is always shown and does not depend on
+ * whether the string catalog is assembled in the test environment.
  */
 const RefusalCode = 'ECR-SYS-0500';
 
@@ -54,7 +54,7 @@ function metadataRefusal(): EcrApiError {
   });
 }
 
-/** Склад мови з однією функцією — рівно стільки, скільки треба дзеркалу. */
+/** A language composition with one function — exactly as many as the mirror needs. */
 function metadataWithRound(): ExpressionMetadataDto {
   return {
     functions: [
@@ -90,15 +90,15 @@ vi.mock('@/features/expressions/api', async (importOriginal) => {
 });
 
 /**
- * Мінімальна фейкова Monaco — та сама форма, що в `ExpressionEditor.test.tsx`
- * і `ExpressionEditor.staleOnChange.test.tsx` (`D1-12`: справжній Monaco у
- * jsdom рендериться хвилинами).
+ * A minimal fake Monaco — the same shape as in `ExpressionEditor.test.tsx`
+ * and `ExpressionEditor.staleOnChange.test.tsx` (`D1-12`: the real Monaco in
+ * jsdom renders for minutes).
  *
- * ⚠ Гачок `__source` віддає ту саму функцію-джерело, яку компонент передає в
- * `prepare`/`applyGrammar`, — тобто РІВНО те замикання, з якого справжній
- * провайдер автодоповнення бере перелік (`monaco.ts`,
- * `registerCompletion`). Через нього перелік підказок перевіряється тим самим
- * шляхом, що й у браузері, без самого Monaco.
+ * ⚠ The `__source` hook returns the same source function that the component passes to
+ * `prepare`/`applyGrammar` — i.e. EXACTLY the closure from which the real
+ * autocompletion provider takes the list (`monaco.ts`,
+ * `registerCompletion`). Through it the hint list is checked by the same
+ * path as in the browser, without Monaco itself.
  */
 vi.mock('@/features/expressions/monaco', () => {
   let internalValue = '';
@@ -125,11 +125,11 @@ vi.mock('@/features/expressions/monaco', () => {
     setTheme: () => {},
     showDiagnostics: vi.fn(),
     /*
-     * ⚠ Фейк САДИТЬ у вузол справжню `<textarea>` з тією ж доступною назвою,
-     * що й Monaco (`monaco.ts`, `create`: `ariaLabel`). Без цього поле
-     * існувало б лише як замикання мока, і твердження «редактор лишився на
-     * екрані» було б зеленим навіть тоді, коли вузол-господар не змонтовано
-     * ЗОВСІМ: мутація «сховати редактор за банером» не червоніла (перевірено).
+     * ⚠ The fake PLANTS a real `<textarea>` into the node with the same accessible name
+     * as Monaco (`monaco.ts`, `create`: `ariaLabel`). Without this the field
+     * would exist only as a mock closure, and the assertion "the editor stayed
+     * on screen" would be green even when the host node is not mounted
+     * AT ALL: the mutation "hide the editor behind the banner" did not go red (verified).
      */
     create: (host: HTMLElement, options: { value: string; ariaLabel: string }) => {
       internalValue = options.value;
@@ -152,12 +152,12 @@ vi.mock('@/features/expressions/monaco', () => {
         dispose: () => area.remove(),
       };
     },
-    /** Імітує фізичне натискання клавіші в редакторі. */
+    /** Simulates a physical key press in the editor. */
     __typeIntoEditor: (text: string) => {
       internalValue = text;
       changeHandler?.();
     },
-    /** Джерело складу мови, яким користуються провайдери підказок. */
+    /** The language composition source used by the hint providers. */
     __source: () => source?.(),
     __reset: () => {
       internalValue = '';
@@ -175,9 +175,9 @@ const monacoMock = (await import('../monaco')) as unknown as {
 };
 
 /**
- * Перелік підказок функцій — тим самим шляхом, що й у браузері:
- * `completionAt` розбирає позицію курсора, `completionsFor` фільтрує склад
- * мови, взятий із замикання, зареєстрованого компонентом.
+ * The list of function hints — by the same path as in the browser:
+ * `completionAt` parses the cursor position, `completionsFor` filters the language
+ * composition taken from the closure registered by the component.
  */
 function functionHints(typed: string): readonly string[] {
   const context = completionAt(typed, typed.length);
@@ -194,7 +194,7 @@ function editorFor(onChange: (value: string) => void): JSX.Element {
   );
 }
 
-/** Дає змонтуватися мокнутому `await import('./monaco')` і ефекту складу мови. */
+/** Lets the mocked `await import('./monaco')` and the language composition effect mount. */
 async function settle(): Promise<void> {
   await act(async () => {
     await Promise.resolve();
@@ -217,26 +217,26 @@ describe('ExpressionEditor: відмова складу мови ≠ «функ�
     await settle();
 
     /*
-     * ⛔ Банер — ПЕРШЕ твердження, і саме `await`. Якби спершу перевірявся
-     * редактор, тест був би зеленим на невиправленому коді: редактор там
-     * теж працює — мовчки і без підказок.
+     * ⛔ The banner is the FIRST assertion, and it is the `await`. If the editor were
+     * checked first, the test would be green on unfixed code: the editor there
+     * works too — silently and without hints.
      *
-     * ⚠ Пошук за КОДОМ, а не за `role="alert"`: Mantine `Alert` ставить цю
-     * роль і в інших банерах, тож роль не відрізняє потрібний.
+     * ⚠ Search by CODE, not by `role="alert"`: Mantine `Alert` sets this
+     * role in other banners too, so the role does not distinguish the right one.
      */
-    // ⚠ Стеля 2 с, а не типова: на робочому коді банер з'являється за
-    // мікрозадачі, і довга стеля лише сповільнювала б ЧЕРВОНИЙ прогін.
+    // ⚠ A 2 s ceiling, not the default: on working code the banner appears within
+    // microtasks, and a long ceiling would only slow down the RED run.
     const code = await screen.findByText(RefusalCode, undefined, { timeout: 2000 });
     expect(code).not.toBeNull();
     expect(screen.getByText('cid-expr-metadata-1')).not.toBeNull();
 
-    // ⛔ Редактор лишається робочим: писати вираз без підказок законно —
-    // перевіряє все одно сервер. Ховати поле через недоступний довідник
-    // означало б відібрати саму можливість роботи.
+    // ⛔ The editor stays operational: writing an expression without hints is legitimate —
+    // the server validates anyway. Hiding the field because the reference is unavailable
+    // would mean taking away the very ability to work.
     //
-    // ⚠ Спершу поле МАЄ БУТИ в документі, і лише потім — що воно приймає
-    // введення: слухач `onDidChangeModelContent` живе в замиканні й
-    // спрацьовує навіть тоді, коли вузол уже прибрано з DOM.
+    // ⚠ First the field MUST BE in the document, and only then — that it accepts
+    // input: the `onDidChangeModelContent` listener lives in a closure and
+    // fires even when the node has already been removed from the DOM.
     expect(screen.getByLabelText('вираз')).not.toBeNull();
 
     await act(async () => {
@@ -245,7 +245,7 @@ describe('ExpressionEditor: відмова складу мови ≠ «функ�
 
     expect(onChange).toHaveBeenCalledWith('Round(1)');
 
-    // Довідник справді порожній — але тепер сказано ЧОМУ, і це вся різниця.
+    // The reference really is empty — but now it says WHY, and that is the whole difference.
     expect(functionHints('Ro')).toEqual([]);
   });
 
@@ -257,10 +257,10 @@ describe('ExpressionEditor: відмова складу мови ≠ «функ�
 
     await waitFor(() => expect(monacoMock.applyGrammar).toHaveBeenCalled(), { timeout: 2000 });
 
-    // ⛔ Дзеркало: банер, що висить завжди, — не фікс, а друга неправда.
+    // ⛔ The mirror: a banner that hangs always is not a fix but a second lie.
     expect(screen.queryByText(RefusalCode)).toBeNull();
 
-    // Підказки беруться з того самого замикання, що й у справжньому провайдері.
+    // Hints come from the same closure as in the real provider.
     expect(functionHints('Ro')).toEqual(['Round']);
   });
 
@@ -273,8 +273,8 @@ describe('ExpressionEditor: відмова складу мови ≠ «функ�
 
     await screen.findByText(RefusalCode, undefined, { timeout: 2000 });
 
-    // ⛔ Тупикових екранів не буває (`ФВ-14.24`): дія «повторити» має
-    // перезапускати САМЕ цей запит, а не бути написом на банері.
+    // ⛔ There are no dead-end screens (`FR-14.24`): the "retry" action must
+    // restart EXACTLY this request, not be a label on the banner.
     await act(async () => {
       fireEvent.click(screen.getByRole('button'));
     });

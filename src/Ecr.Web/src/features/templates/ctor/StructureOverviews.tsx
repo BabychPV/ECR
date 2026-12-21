@@ -6,11 +6,11 @@ import { formulasOf, sortedSheets, sortedTables, type TemplateSheet } from './ct
 import { sheetNameOf, tableNameOf } from './CtorTree';
 
 /**
- * Вузли дерева без таблиці (`UI-36`, макет `ctor-root` і `ctor-sheet`): огляд
- * версії (поля шапки + аркуші) і огляд аркуша (таблиці в порядку оператора).
+ * Tree nodes without a table (`UI-36`, mockup `ctor-root` and `ctor-sheet`): the version
+ * overview (header fields + sheets) and the sheet overview (tables in the operator's order).
  *
- * ⚠ Рядок переліку — кнопка-посилання на вузол дерева, а не мертвий текст:
- * з огляду людина переходить туди, де править.
+ * ⚠ A list row is a link button to a tree node, not dead text:
+ * from the overview the person goes to where they edit.
  */
 
 export function VersionOverview({

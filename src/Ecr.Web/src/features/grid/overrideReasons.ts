@@ -1,18 +1,18 @@
 /**
- * ✎ D-461: причини «ручного значення замість формули», які людина ввела в діалозі.
+ * ✎ D-461: the reasons for a "manual value instead of a formula" that the person entered in the dialog.
  *
- * ⛔ Той самий прийом, що й `confirmedEdits.ts`: запит збирають кілька шляхів (сітка, документ за розмонтовану
- * сітку, маячок при закритті вкладки) зі СХОВИЩА правок, у якому причини немає. Тому причина лежить тут, а поле
- * `overrideReason` ставить сам `buildRequest` — жоден шлях не може її забути.
+ * ⛔ The same technique as `confirmedEdits.ts`: the request is assembled by several paths (the grid, the document for an unmounted
+ * grid, the beacon on tab close) from the edit STORE, which has no reason. So the reason lives here, and the
+ * `overrideReason` field is set by `buildRequest` itself — no path can forget it.
  *
- * ⚠ Причина прив'язана до комірки, а не до значення: повтор правки тієї самої комірки (відхилена й виправлена,
- * undo/redo) — те саме рішення людини. Живе до закриття документа (`resetOverrideReasons` у `autosave.ts`).
+ * ⚠ The reason is bound to the cell, not to the value: a retry of an edit of the same cell (rejected and corrected,
+ * undo/redo) is the same decision of the person. Lives until the document is closed (`resetOverrideReasons` in `autosave.ts`).
  */
 
 const reasons = new Map<string, Map<string, string>>();
 
-// ⚠ Попередня причина комірки (до останньої позначки): крок історії, зроблений поверх ще НЕ збереженого ручного
-// значення, мусить знати, з якою причиною це значення стояло, — щоб Undo повернуло його саме таким (D-461).
+// ⚠ The cell's previous reason (before the last mark): a history step made on top of a manual value that is NOT yet saved
+// must know with which reason that value stood, so that Undo returns it exactly as it was (D-461).
 const previous = new Map<string, Map<string, string | undefined>>();
 
 interface CellRef {
@@ -28,7 +28,7 @@ function cellKeyOf(cell: CellRef): string {
   return `${cell.rowKey}:${cell.columnCode}`;
 }
 
-/** Людина назвала причину ручного значення для цих комірок. */
+/** The person named the reason for the manual value for these cells. */
 export function markOverrideReason(
   tableInstanceId: number,
   periodKey: number,
@@ -51,17 +51,17 @@ export function markOverrideReason(
   }
 }
 
-/** Причина комірки ДО останньої `markOverrideReason` (або `undefined`). */
+/** The cell's reason BEFORE the last `markOverrideReason` (or `undefined`). */
 export function previousOverrideReasonOf(tableInstanceId: number, periodKey: number, cell: CellRef): string | undefined {
   return previous.get(sliceKeyOf(tableInstanceId, periodKey))?.get(cellKeyOf(cell));
 }
 
-/** Причина комірки або `undefined`. */
+/** The cell's reason or `undefined`. */
 export function overrideReasonOf(tableInstanceId: number, periodKey: number, cell: CellRef): string | undefined {
   return reasons.get(sliceKeyOf(tableInstanceId, periodKey))?.get(cellKeyOf(cell));
 }
 
-/** Документ закрито — причини більше нічого не значать. */
+/** The document is closed — the reasons no longer mean anything. */
 export function resetOverrideReasons(): void {
   reasons.clear();
   previous.clear();

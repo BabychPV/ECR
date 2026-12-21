@@ -13,11 +13,11 @@ interface ReopenedDocumentChipProps {
 }
 
 /**
- * ✎ DOCUX L8 (№9): «відкрито для документа до …» — ЧИП у рядку стану (хто, чому — у ⓘ і для читалки), а не банер.
- * Пояснення чипа — опис (`aria-describedby`), не частина назви кнопки.
+ * ✎ DOCUX L8 (№9): "opened for the document until …" — a CHIP in the status row (who, why — in ⓘ and for the reader), not a banner.
+ * The chip's explanation is a description (`aria-describedby`), not part of the button name.
  *
- * ✎ b27 route-budget: окремий лінивий чанк — чип є лише в закритому місяці з діючим винятком (рідкісний стан),
- * тож його код не лежить у чанку маршруту `DocumentPage`.
+ * ✎ b27 route-budget: a separate lazy chunk — the chip exists only in a closed month with an active exception (a rare state),
+ * so its code does not lie in the `DocumentPage` route chunk.
  */
 export function ReopenedDocumentChip({ period, openUntil, reason, openedBy, timeZoneId }: ReopenedDocumentChipProps): JSX.Element {
   const reopenDetailId = useId();

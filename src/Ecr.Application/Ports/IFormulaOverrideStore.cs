@@ -8,15 +8,15 @@ namespace Ecr.Application.Ports;
 /// і позначки комірок документа (<c>doc.CellFormulaOverride</c>).
 /// </summary>
 /// <remarks>
-/// ⚠ Записи (<see cref="ApplyAsync"/>, <see cref="SetAllowManualOverrideAsync"/>) йдуть у ПОТОЧНІЙ транзакції
-/// контексту викликача: позначка, значення й журнал комітяться разом.
+/// ⚠ Writes (<see cref="ApplyAsync"/>, <see cref="SetAllowManualOverrideAsync"/>) go into the CURRENT transaction
+/// of the caller's context: the mark, the value and the log are committed together.
 /// </remarks>
 public interface IFormulaOverrideStore
 {
     /// <summary>Формула версії шаблону; <c>null</c> — у версії такої немає (або вона видалена).</summary>
     public Task<FormulaOverrideTarget?> FindFormulaAsync(int templateVersionId, int formulaId, CancellationToken ct);
 
-    /// <summary>Ставить прапорець «Дозволити ручне значення» — і в опублікованій версії (без нової версії).</summary>
+    /// <summary>Sets the "Allow manual value" flag — also in a published version (without a new version).</summary>
     public Task SetAllowManualOverrideAsync(int formulaId, bool allow, CancellationToken ct);
 
     /// <summary>Скільки комірок (і в скількох документах) зараз мають ручне значення замість цієї формули.</summary>
@@ -29,11 +29,11 @@ public interface IFormulaOverrideStore
     public Task<IReadOnlyList<FormulaOverrideMark>> ReadInstanceAsync(
         long tableInstanceId, PeriodKey periodKey, CancellationToken ct);
 
-    /// <summary>Позначки на адресах (запис батчу: що було ручним до правки).</summary>
+    /// <summary>Marks at addresses (batch write: what was manual before the edit).</summary>
     public Task<IReadOnlyDictionary<CellAddress, CellFormulaOverride>> ReadAsync(
         IReadOnlyCollection<CellAddress> addresses, CancellationToken ct);
 
-    /// <summary>Адреси з ручним значенням у екземплярах таблиць одного періоду (перерахунок документа).</summary>
+    /// <summary>Addresses with a manual value in table instances of one period (document recalculation).</summary>
     public Task<IReadOnlySet<CellAddress>> ReadKeysAsync(
         IReadOnlyCollection<long> tableInstanceIds, PeriodKey periodKey, CancellationToken ct);
 
@@ -43,25 +43,25 @@ public interface IFormulaOverrideStore
     /// </summary>
     public Task<IReadOnlySet<CellAddress>> LockKeysAsync(IReadOnlyCollection<CellAddress> addresses, CancellationToken ct);
 
-    /// <summary>Позначки всіх документів проєкту (лише наявних рядків) зі значенням комірки — перенос версії.</summary>
+    /// <summary>Marks of all project documents (existing rows only) with the cell value — version migration.</summary>
     public Task<IReadOnlyList<ProjectFormulaOverride>> ReadProjectAsync(int projectId, CancellationToken ct);
 
     /// <summary>
-    /// Знімає позначки й робить комірки знову обчисленими (<c>IsCalculated = 1</c>: перерахунок перезапише їх за
-    /// формулою) — у поточній транзакції. Перенос версії, коли формула цільової версії ручного значення не дозволяє.
+    /// Clears marks and makes cells computed again (<c>IsCalculated = 1</c>: the recalculation will overwrite them per the
+    /// formula) — in the current transaction. Version migration when the target version's formula does not allow a manual value.
     /// </summary>
     public Task ReleaseAsync(IReadOnlyList<CellAddress> addresses, CancellationToken ct);
 
-    /// <summary>Ставить/оновлює позначки й знімає їх — у поточній транзакції.</summary>
-    /// <param name="upserts">Позначки, що ставляться/оновлюються.</param>
-    /// <param name="removals">Позначки, що знімаються.</param>
-    /// <param name="ct">Токен скасування.</param>
+    /// <summary>Sets/updates marks and clears them — in the current transaction.</summary>
+    /// <param name="upserts">Marks being set/updated.</param>
+    /// <param name="removals">Marks being cleared.</param>
+    /// <param name="ct">Cancellation token.</param>
     /// <param name="allowingFormulaIds">
-    /// ✎ Аудит 31.10 (F3): формули, що мусять ЗАРАЗ (за базою, не за кешованим знімком) дозволяти ручне значення, щоб
-    /// <paramref name="upserts"/> лягли; їхні рядки <c>cfg.FormulaDef</c> блокуються спільно до коміту — перемикач
-    /// прапорця або чекає на коміт правки, або правка бачить уже вимкнений прапорець. <c>null</c> — без перевірки.
+    /// ✎ Audit 31.10 (F3): formulas that must NOW (per the database, not the cached snapshot) allow a manual value so that
+    /// <paramref name="upserts"/> can land; their <c>cfg.FormulaDef</c> rows are locked shared until commit — the flag switch
+    /// either waits for the edit's commit or the edit sees the already disabled flag. <c>null</c> — without a check.
     /// </param>
-    /// <returns><c>false</c> — хоч одна формула вже не дозволяє: НІЧОГО не записано (викликач відмовляє).</returns>
+    /// <returns><c>false</c> — at least one formula no longer allows it: NOTHING was written (the caller refuses).</returns>
     public Task<bool> ApplyAsync(
         IReadOnlyList<CellFormulaOverride> upserts, IReadOnlyList<CellAddress> removals, CancellationToken ct,
         IReadOnlyCollection<int>? allowingFormulaIds = null);
@@ -107,7 +107,7 @@ public sealed record ProjectFormulaOverride(
     CellAddress Address, long DocumentId, string RowKey, string? Value,
     CellOverrideSourceKind SourceKind = CellOverrideSourceKind.Formula);
 
-/// <summary>Скільки ручних значень замість формули.</summary>
-/// <param name="Documents">Документів, де є хоч одне.</param>
-/// <param name="Cells">Комірок усього.</param>
+/// <summary>How many manual values instead of a formula.</summary>
+/// <param name="Documents">Documents that have at least one.</param>
+/// <param name="Cells">Cells in total.</param>
 public sealed record FormulaOverrideCounts(int Documents, int Cells);

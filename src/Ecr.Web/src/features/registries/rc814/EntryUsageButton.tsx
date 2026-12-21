@@ -4,15 +4,15 @@ import type { RegistryEntryDto } from '@/api/types';
 import { t } from '@/shared/i18n';
 
 /**
- * ⚠ Діалог — окремий чанк (`import()`): на сторінку довідників він не потрібен, доки ніхто не
- * натиснув кнопку, і не має важити в жодному початковому бандлі.
+ * ⚠ The dialog is a separate chunk (`import()`): the registries page does not need it until someone
+ * presses the button, and it must not weigh on any initial bundle.
  */
 const EntryUsageModal = lazy(() => import('./EntryUsageModal'));
 
 /**
- * Кнопка «Де використовується» в рядку запису (ФВ-8.14) разом зі своїм діалогом.
+ * The "Where used" button in an entry row (FR-8.14) together with its own dialog.
  *
- * ⚠ Стан відкриття живе тут, а не на сторінці: сторінці досить додати колонку з цією кнопкою.
+ * ⚠ The open state lives here, not on the page: the page only needs to add a column with this button.
  */
 export function EntryUsageButton({
   registryCode,

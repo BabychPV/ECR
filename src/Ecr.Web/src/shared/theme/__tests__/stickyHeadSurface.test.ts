@@ -4,21 +4,21 @@ import { describe, it, expect } from 'vitest';
 import { surfaces } from '../theme';
 
 /**
- * `U-12`: шапка таблиці зливалася з рядками даних.
+ * `U-12`: the table header merged with the data rows.
  *
- * Заміряно на `/admin/security`: `<th>` — `rgb(246,247,250)`, перший `<td>` —
- * **той самий** `rgb(246,247,250)` (це `surfaces.light.ground`, тобто
- * `--mantine-color-body`), і нижньої межі в шапки не було. Те саме в темній.
+ * Measured on `/admin/security`: `<th>` - `rgb(246,247,250)`, the first `<td>` -
+ * **the same** `rgb(246,247,250)` (this is `surfaces.light.ground`, i.e.
+ * `--mantine-color-body`), and the header had no bottom border. The same in dark.
  *
- * ⛔ Клас `.ecr-sticky-head` — СПІЛЬНИЙ: його носять чотирнадцять таблиць
- * (матриця прав, `DataTable` набору, імпорт, мапінг, доставки сповіщень,
- * діфи версій…). Тому перевірка стоїть на самому правилі, а не на екрані
- * безпеки: полагоджено одразу всі, і зламати це можна теж одразу всі.
+ * ⛔ The class `.ecr-sticky-head` is SHARED: it is worn by fourteen tables
+ * (the permissions matrix, the set `DataTable`, import, mapping, notification deliveries,
+ * version diffs…). So the check stands on the rule itself, not on the security
+ * screen: all of them were fixed at once, and all of them can be broken at once too.
  *
- * ⚠ jsdom не застосовує зовнішні стилі, тож «зміряти колір на екрані» в
- * компонентному тесті неможливо — computed style віддав би порожнечу й був би
- * зеленим за будь-якого CSS. Читається сам файл, як це вже робить
- * `motion.test.tsx` для `prefers-reduced-motion`.
+ * ⚠ jsdom does not apply external styles, so "measure the colour on screen" in
+ * a component test is impossible - computed style would return emptiness and would be
+ * green under any CSS. The file itself is read, as `motion.test.tsx` already does
+ * for `prefers-reduced-motion`.
  */
 
 const css = readFileSync(
@@ -26,12 +26,12 @@ const css = readFileSync(
   'utf8',
 ).replace(/\/\*[\s\S]*?\*\//g, '');
 
-/** Тіло правила із заданим селектором. */
+/** The body of a rule with the given selector. */
 function ruleBody(selector: string): string {
   const start = css.indexOf(`${selector} {`);
 
-  // ⚠ Кидаємо, а не `expect`: правило шукається під час складання набору, і
-  // тихо порожнє тіло зробило б зеленими перевірки, яким нема на що дивитися.
+  // ⚠ We throw, not `expect`: the rule is looked up while the suite is assembled, and
+  // a silently empty body would make green checks that have nothing to look at.
   if (start < 0) throw new Error(`У motion.css немає правила ${selector}`);
 
   const open = css.indexOf('{', start);
@@ -40,7 +40,7 @@ function ruleBody(selector: string): string {
   return css.slice(open + 1, close);
 }
 
-/** Значення властивості в тілі правила. */
+/** The value of a property in the rule body. */
 function declaration(body: string, property: string): string {
   const match = new RegExp(`(?:^|;|\\n)\\s*${property}\\s*:([^;]+)`).exec(body);
 
@@ -55,7 +55,7 @@ describe('Шапка таблиці відрізняється від рядкі
   it('заливка шапки — НЕ та сама змінна, якою залито сторінку і прилиплу колонку', () => {
     const headBackground = declaration(head, 'background');
 
-    // ⛔ Саме це й було дефектом: обидва рядки читали `--mantine-color-body`.
+    // ⛔ This was exactly the defect: both rows read `--mantine-color-body`.
     expect(headBackground).not.toContain('--mantine-color-body');
     expect(declaration(firstCell, 'background')).toContain('--mantine-color-body');
     expect(headBackground).not.toBe(declaration(firstCell, 'background'));
@@ -68,20 +68,20 @@ describe('Шапка таблиці відрізняється від рядкі
   it('у шапки є нижня межа — інакше смугастий рядок зіллється з нею на другому', () => {
     const border = declaration(head, 'border-bottom');
 
-    // ⚠ Одного тла НЕ досить: `striped` фарбує рядки через один власним
-    // значенням Mantine, і «шапка не схожа на перший рядок» ще не означає
-    // «шапка не схожа на жоден».
+    // ⚠ One background is NOT enough: `striped` paints every other row with its own
+    // Mantine value, and "the header is unlike the first row" does not yet mean
+    // "the header is unlike any".
     expect(border).not.toBe('');
     expect(border).toContain('var(--ecr-');
     expect(border).toMatch(/[1-9]px/);
   });
 
   it('обидві теми лишаються різними — значення беруться з токенів, не з літералів', () => {
-    // ⛔ Літеральний колір зробив би читабельною рівно одну схему.
+    // ⛔ A literal colour would make readable exactly one scheme.
     expect(declaration(head, 'background')).toMatch(/^var\(--ecr-[a-z-]+\)$/);
 
-    // Токен шапки (`sunken`) і токен сторінки (`ground`) справді різні —
-    // і у світлій, і в темній.
+    // The header token (`sunken`) and the page token (`ground`) are really different -
+    // in both light and dark.
     expect(surfaces.light.sunken).not.toBe(surfaces.light.ground);
     expect(surfaces.dark.sunken).not.toBe(surfaces.dark.ground);
   });

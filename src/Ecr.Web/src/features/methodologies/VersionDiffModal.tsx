@@ -21,17 +21,17 @@ interface VersionDiffModalProps {
   readonly methodologyId: number;
   readonly versions: readonly MethodologyDraftVersionDto[];
 
-  /** Версія «стало»; `null` — діалог закритий. */
+  /** The "after" version; `null` — the dialog is closed. */
   readonly target: MethodologyDraftVersionDto | null;
   readonly onClose: () => void;
 }
 
 /**
- * Порівняння двох версій методології (`BE-25`, макет `mv-compare`).
+ * Comparison of two methodology versions (`BE-25`, mockup `mv-compare`).
  *
- * ⛔ Лише формули, константи й тест-кейси — рівно те, що порівнює сервер.
- * Правил прив'язки й числового режиму у відповіді немає, тож їх немає й тут:
- * порожня група «правила» читалася б як «правила однакові», а це неправда.
+ * ⛔ Only formulas, constants and test cases — exactly what the server compares.
+ * Binding rules and numeric mode are not in the response, so they are not here either:
+ * an empty "rules" group would read as "rules are identical", and that is untrue.
  */
 export function VersionDiffModal({
   methodologyId,
@@ -47,7 +47,7 @@ export function VersionDiffModal({
       title={t('methodologies.compareTitle', { version: target?.versionNumber ?? '' })}
       size="min(95vw, 1800px)"
     >
-      {/* ⚠ `key`: база за замовчуванням рахується наново для кожної версії. */}
+      {/* ⚠ `key`: the default base is computed anew for each version. */}
       {target !== null && (
         <DiffBody key={target.id} methodologyId={methodologyId} versions={versions} target={target} />
       )}
@@ -70,7 +70,7 @@ function DiffBody({
   });
 
   const diff = useQuery({
-    // ⚠ Префікс `methodologies` — щоб інвалідизація домену зачіпала й це.
+    // ⚠ The `methodologies` prefix — so that invalidating the domain affects this too.
     queryKey: ['methodologies', 'versionDiff', methodologyId, target.id, baseId],
     queryFn: () => methodologyVersionDiff(methodologyId, target.id, Number(baseId)),
     enabled: baseId !== null,
@@ -96,8 +96,8 @@ function DiffBody({
         {t('methodologies.compareScope')}
       </Text>
 
-      {/* ⛔ Відмова — окремо, не порожнім результатом (L10): «змін немає» на
-          відмові сервера означало б «можна публікувати, нічого не змінилося». */}
+      {/* ⛔ A refusal — separately, not as an empty result (L10): "no changes" on
+          a server refusal would mean "safe to publish, nothing changed". */}
       {baseId !== null && (
         <AsyncBoundary<MethodologyDiffItem[]>
           isPending={diff.isPending}
@@ -114,7 +114,7 @@ function DiffBody({
   );
 }
 
-/** Результат порівняння; порожній перелік — окреме речення, без жодного бейджа. */
+/** Comparison result; an empty list — a separate sentence, without any badge. */
 function DiffResult({ items }: { items: readonly MethodologyDiffItem[] }): JSX.Element {
   if (items.length === 0) {
     return (
@@ -183,7 +183,7 @@ function DiffResult({ items }: { items: readonly MethodologyDiffItem[] }): JSX.E
   );
 }
 
-/** Константа — це код + категорія + речовина + дата (`ФВ-16.5`); без них два варіанти не розрізнити. */
+/** A constant is code + category + substance + date (`FR-16.5`); without them two variants cannot be told apart. */
 function ConstantScope({ item }: { item: MethodologyDiffItem }): JSX.Element | null {
   const parts = [
     item.category === null ? null : `${t('methodologies.category')}: ${item.category}`,
@@ -200,7 +200,7 @@ function ConstantScope({ item }: { item: MethodologyDiffItem }): JSX.Element | n
   );
 }
 
-/** Головне значення; формула — моноширинним, бо в виразі важить кожен символ. */
+/** The main value; a formula in monospace, because every character matters in an expression. */
 function Value({ kind, value }: { kind: DiffKind; value: string | null }): JSX.Element {
   if (value === null) return <>—</>;
 
@@ -229,8 +229,8 @@ function ChangeBadge({ change }: { change: MethodologyDiffItem['change'] }): JSX
   );
 }
 
-// ⚠ Кожен ключ — окремим літералом: сторож каталогу (`EndpointCoverageTests`)
-// бачить лише літерали, а ключ у змінній вимагав би запису в його перелік.
+// ⚠ Each key as a separate literal: the catalogue guard (`EndpointCoverageTests`)
+// sees only literals, while a key in a variable would require an entry in its list.
 function changeLabel(change: MethodologyDiffItem['change']): string {
   switch (change) {
     case 'Added':

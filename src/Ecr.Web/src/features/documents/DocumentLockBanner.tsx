@@ -5,32 +5,32 @@ import { t } from '@/shared/i18n';
 import type { DocumentLock } from './documentLock';
 import { yearLabel } from './yearLayout';
 
-/** Властивості банера. */
+/** Banner properties. */
 interface DocumentLockBannerProps {
   readonly lock: DocumentLock | null;
-  /** Період — у тексті, щоб банер казав, ЯКИЙ саме закрито. */
+  /** The period — in the text, so that the banner says WHICH exactly is closed. */
   readonly periodKey: number;
   /**
-   * Приймальна 08.11 (i1): дія закритого періоду — «Reopen … for this document…» (або недоступна кнопка з причиною).
-   * Показується лише під причиною `periodClosed`.
+   * Acceptance 08.11 (i1): closed-period action — «Reopen … for this document…» (or a disabled button with a reason).
+   * Shown only under the reason `periodClosed`.
    */
   readonly periodAction?: JSX.Element | null;
   /**
-   * ✎ LAND-YEAR L7a (п. 17 плану): документ «рік» — період у тексті «Year YYYY», а не назва місяця-якоря: замок такого
-   * документа — річний агрегат місяців (`yearAggregatePeriodState`), і «January 2026 is locked» називало б не те.
+   * ✎ LAND-YEAR L7a (plan item 17): a «year» document — the period in the text is «Year YYYY», not the anchor month name: the lock of such
+   * a document is the yearly aggregate of months (`yearAggregatePeriodState`), and «January 2026 is locked» would name the wrong thing.
    */
   readonly yearLayout?: boolean;
 }
 
 /**
- * Банер «чому тут нічого не змінити» над сітками документа (`F-18`).
+ * Banner «why nothing can be changed here» above the document grids (`F-18`).
  *
- * ⚠ Текст поданого аркуша — рівно той, що обіцяє посібник користувача
- * (розділ 5.3, `grid.submittedReadOnlyHint`): людина, яка шукає його за
- * посібником, має знайти те саме речення.
+ * ⚠ The text of a submitted sheet is exactly the one promised by the user
+ * guide (section 5.3, `grid.submittedReadOnlyHint`): a person who looks for it by the
+ * guide must find the same sentence.
  *
- * ⚠ `role="status"`, а не `alert`: це стан документа, а не щойно сталася
- * помилка — читалка має сказати його, але не перебивати.
+ * ⚠ `role="status"`, not `alert`: this is a document state, not a
+ * just-happened error — the reader should say it, but not interrupt.
  */
 export function DocumentLockBanner({
   lock,
@@ -49,8 +49,8 @@ export function DocumentLockBanner({
 }
 
 function textOf(lock: DocumentLock, periodKey: number, yearLayout: boolean): string {
-  // ✎ UAT 08.11 (F13-p209 P2-1): період — назвою («January 2026»), а не сирим ключем 202601.
-  // ✎ LAND-YEAR L7a: документ «рік» — «Year 2026».
+  // ✎ UAT 08.11 (F13-p209 P2-1): the period — by name («January 2026»), not by the raw key 202601.
+  // ✎ LAND-YEAR L7a: a «year» document — «Year 2026».
   const period = yearLayout ? yearLabel(periodKey) : formatPeriodKey(periodKey) || String(periodKey);
 
   switch (lock) {

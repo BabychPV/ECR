@@ -1,50 +1,50 @@
 /**
- * Сумісність клавіші Enter для клавіатур без сучасного `KeyboardEvent.key`
+ * Enter key compatibility for keyboards without the modern `KeyboardEvent.key`
  * (Q-30x, Critical).
  *
- * ⛔ Корінь дефекту (Stage 1, доведено живим RevoGrid у браузері): вбудований
- * текстовий редактор RevoGrid розпізнає Enter ЛИШЕ строгим порівнянням
+ * ⛔ Root of the defect (Stage 1, proven with live RevoGrid in a browser): RevoGrid's built-in
+ * text editor recognizes Enter ONLY by strict comparison
  * `event.key === 'Enter'` (`@revolist/revogrid`, `TextEditor.onKeyDown` →
- * `key.utils.isEnterKeyValue`) — без запасного варіанту на застарілий
- * числовий `keyCode`/`which`. Джерела вводу, які не заповнюють сучасний
- * `.key` (клавіатурні емулятори сканерів штрих-кодів і термінали збору даних
- * поза стандартною клавіатурою, деякі проксі клавіатури в RDP/Citrix-сесіях,
- * старі IME-прошарки), традиційно шлють ЛИШЕ код клавіші (`keyCode === 13`)
- * — і для такого натискання Enter у RevoGrid не спрацьовує НІЧОГО: ні
- * збереження комірки, ні перехід на наступний рядок. Клітинка лишається у
- * режимі редагування, що виглядає як звичайний незавершений ввід, аж доки
- * комірку не покинути ІНШИМ шляхом (Tab, клік) — а введене без цього губиться
- * мовчки. Tab у RevoGrid перевіряється тим самим способом (`event.key ===
- * 'Tab'`), але лишається надійним практично завжди: браузери й драйвери
- * клавіатури не жертвують `.key` саме для Tab, бо на ньому тримається
- * стандартна фокус-навігація.
+ * `key.utils.isEnterKeyValue`) - with no fallback to the legacy
+ * numeric `keyCode`/`which`. Input sources that do not populate the modern
+ * `.key` (keyboard emulators of barcode scanners and data collection terminals
+ * outside a standard keyboard, some keyboard proxies in RDP/Citrix sessions,
+ * old IME layers) traditionally send ONLY the key code (`keyCode === 13`)
+ * - and for such an Enter press NOTHING happens in RevoGrid: neither
+ * cell save nor a move to the next row. The cell stays in
+ * edit mode, which looks like ordinary unfinished input, until the
+ * cell is left by ANOTHER path (Tab, click) - and without that the input is silently
+ * lost. Tab in RevoGrid is checked the same way (`event.key ===
+ * 'Tab'`), but remains reliable almost always: browsers and keyboard drivers
+ * do not sacrifice `.key` specifically for Tab, because standard focus navigation
+ * depends on it.
  *
- * ⚠ Виправлення — НЕ власний шлях збереження в обхід RevoGrid: друга копія
- * логіки коміту розійшлася б із бібліотечною на першій же зміні її
- * поведінки. Натомість слухач встановлюється на КОНТЕЙНЕРІ з `capture: true`
- * — тобто спрацьовує РАНІШЕ за bubble-обробник, який RevoGrid вішає прямо на
- * `<input>` редактора (фаза capture завжди випереджає фазу «на цілі») — і
- * ДОПИСУЄ `key`, якщо джерело події його не заповнило, але залишило
- * впізнаваний legacy-код. Після цього RevoGrid бачить звичайний Enter і йде
- * своїм звичайним, уже перевіреним шляхом — без дублювання логіки збереження.
+ * ⚠ The fix is NOT our own save path bypassing RevoGrid: a second copy of the
+ * commit logic would diverge from the library's on the first change of its
+ * behavior. Instead the listener is installed on the CONTAINER with `capture: true`
+ * - i.e. it fires BEFORE the bubble handler that RevoGrid attaches directly to
+ * the editor `<input>` (the capture phase always precedes the "at target" phase) - and
+ * ADDS `key` if the event source did not populate it but left a
+ * recognizable legacy code. After that RevoGrid sees a normal Enter and goes
+ * its usual, already verified way - with no duplication of save logic.
  */
 
-/** Мінімальний перетин `KeyboardEvent`, потрібний для розпізнавання. */
+/** Minimal `KeyboardEvent` intersection needed for recognition. */
 interface EnterLikeKeyEvent {
   readonly key: string;
   readonly keyCode?: number;
   readonly which?: number;
 }
 
-/** Код клавіші Enter/Return у застарілому (але й досі повсюдному) `keyCode`/`which`. */
+/** Enter/Return key code in the legacy (but still ubiquitous) `keyCode`/`which`. */
 const LEGACY_ENTER_CODE = 13;
 
 /**
- * Чи слід трактувати подію як Enter, навіть якщо сучасний `key` порожній.
+ * Whether the event should be treated as Enter even if the modern `key` is empty.
  *
- * ⚠ Якщо `key` заповнений і це НЕ `'Enter'` — подія свідомо не Enter (не
- * підміняємо, наприклад, `'Tab'` чи літеру). Легасі-код розглядається лише
- * тоді, коли сучасне поле взагалі відсутнє.
+ * ⚠ If `key` is populated and is NOT `'Enter'` - the event is deliberately not Enter (we
+ * do not substitute, for example, `'Tab'` or a letter). The legacy code is considered only
+ * when the modern field is absent altogether.
  */
 export function isEnterKeyEvent(event: EnterLikeKeyEvent): boolean {
   if (event.key === 'Enter') return true;
@@ -54,17 +54,17 @@ export function isEnterKeyEvent(event: EnterLikeKeyEvent): boolean {
 }
 
 /**
- * Встановлює нормалізацію Enter на контейнері grid (capture-фаза).
+ * Installs Enter normalization on the grid container (capture phase).
  *
- * @returns Функція відписки — знімає слухача при демонтажі.
+ * @returns Unsubscribe function - removes the listener on teardown.
  */
 export function installEnterKeyCompat(container: HTMLElement): () => void {
   const handler = (event: KeyboardEvent): void => {
     if (event.key !== 'Enter' && isEnterKeyEvent(event)) {
-      // ⚠ `key` у `KeyboardEvent.prototype` — лише геттер: власна властивість
-      // екземпляра його екранує для БУДЬ-ЯКОГО подальшого читання цієї самої
-      // події, включно з обробником RevoGrid нижче за течією (той самий
-      // об'єкт події, що й тут).
+      // ⚠ `key` on `KeyboardEvent.prototype` is only a getter: an own property of
+      // the instance shadows it for ANY subsequent read of this same
+      // event, including the RevoGrid handler downstream (the same event
+      // object as here).
       Object.defineProperty(event, 'key', { value: 'Enter', configurable: true });
     }
   };

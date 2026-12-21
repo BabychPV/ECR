@@ -9,7 +9,7 @@ import { GroupAssignmentsPanel } from '@/features/security/GroupAssignmentsPanel
 import { withTestDefaults } from '@/test/render';
 import type { RoleView } from '@/api/types';
 
-/** Ролі груп каталогу: ім'я поруч із SID, відкликання, підтвердження небезпечної ролі. */
+/** Roles of catalog groups: the name next to the SID, revocation, confirmation of a dangerous role. */
 
 const Strings: Record<string, string> = {
   'security.role': 'Role',
@@ -70,37 +70,37 @@ async function renderPanel(): Promise<void> {
 }
 
 /*
- * ⛔ Чому тут не `userEvent.*` напряму і чому поля беруться за підписом, а не
- * за роллю. Файл падав таймаутом (5000 мс) у повному наборі під навантаженням,
- * проходячи поодинці. Профіль випадку з датами (`node:inspector`): ~40 % CPU —
- * `window.getComputedStyle` jsdom (377 з 907 мс), і приходить він із ДВОХ
- * місць: `getByRole`/`findByRole` (`queryAllByRole` — 359 мс: роль кожного
- * вузла, перевірка «чи прихований» і доступне ім'я йдуть по предках до
- * `<html>`) та перевірки `pointer-events` у `user-event` перед кожною дією
- * вказівника; ще `userEvent.tab()` будує список фокусованих із тією ж
- * перевіркою видимості. У jsdom `getComputedStyle` не дешевий: кожен виклик
- * проганяє вбудовану таблицю стилів браузера через `nwsapi` для елемента й
- * предків, а кеш скидається БУДЬ-ЯКОЮ мутацією DOM, тобто після кожного
- * рендера. ⚠ Змінні теми Mantine тут ні до чого: `withCssVariables={false}`
- * виміряно — частка не змінилася.
+ * ⛔ Why `userEvent.*` is not used directly here and why fields are taken by label, not
+ * by role. The file failed with a timeout (5000 ms) in the full suite under load,
+ * while passing alone. Profile of the dates case (`node:inspector`): ~40 % CPU is
+ * jsdom's `window.getComputedStyle` (377 of 907 ms), and it comes from TWO
+ * places: `getByRole`/`findByRole` (`queryAllByRole` — 359 ms: the role of every
+ * node, the "is it hidden" check and the accessible name walk up the ancestors to
+ * `<html>`) and the `pointer-events` check in `user-event` before every pointer
+ * action; also `userEvent.tab()` builds the list of focusable elements with the same
+ * visibility check. In jsdom `getComputedStyle` is not cheap: every call
+ * runs the browser's built-in stylesheet through `nwsapi` for the element and its
+ * ancestors, and the cache is reset by ANY DOM mutation, i.e. after every
+ * render. ⚠ Mantine theme variables are irrelevant here: `withCssVariables={false}`
+ * was measured — the share did not change.
  *
- * Після правки той самий профіль: `getComputedStyle` 56–77 мс, `queryAllByRole`
- * 12–15 мс; лишився рендер самого React (~320 мс), тобто ціна компонента, а
- * не запитів тесту. Випадок поодинці: 2.4–3.0 с → 0.65–1.2 с.
+ * After the fix the same profile: `getComputedStyle` 56–77 ms, `queryAllByRole`
+ * 12–15 ms; what remained is React's own render (~320 ms), i.e. the cost of the component, and
+ * not of the test queries. The case alone: 2.4–3.0 s → 0.65–1.2 s.
  *
- *  • `pointerEventsCheck: Never` — перевірка тут порожня: CSS Mantine у
- *    тестах не завантажується (`css` у vitest вимкнено), тож `pointer-events:
- *    none` взятися нізвідки, а ціна — прохід по предках на кожну дію.
- *  • `delay: null` — без `setTimeout` між діями: під навантаженням кожен
- *    таймер запізнюється, а предмет цих випадків — не темп введення.
- *  • Поля — `getByLabelText`: зв'язок «підпис → поле» перевіряється так само,
- *    але без обходу всього дерева з обчисленням стилів.
- *  • Без `userEvent.tab()` між датами: `DateInput` кладе розібрану дату в стан
- *    уже на `change`, а не на втраті фокуса, — «End before start» з'являється
- *    й без нього (випадок це й доводить: повідомлення чекається `findByText`).
- *  • Кнопку «Assign role to group» знайдено ОДИН раз: вузол той самий на всіх
- *    рендерах, а повторний `getByRole` після розкритих випадних блоків —
- *    найдорожчий запит випадку.
+ *  • `pointerEventsCheck: Never` — the check is empty here: Mantine CSS is not
+ *    loaded in tests (`css` is disabled in vitest), so `pointer-events:
+ *    none` has nowhere to come from, while the cost is a walk up the ancestors on every action.
+ *  • `delay: null` — no `setTimeout` between actions: under load every
+ *    timer is late, and the subject of these cases is not typing speed.
+ *  • Fields via `getByLabelText`: the "label → field" link is verified just the same,
+ *    but without walking the whole tree computing styles.
+ *  • No `userEvent.tab()` between dates: `DateInput` puts the parsed date into state
+ *    already on `change`, not on blur, — "End before start" appears
+ *    even without it (the case proves this: the message is awaited with `findByText`).
+ *  • The "Assign role to group" button is found ONCE: the node is the same across all
+ *    renders, and a repeated `getByRole` after the dropdowns are opened is
+ *    the most expensive query of the case.
  */
 const user = (): ReturnType<typeof userEvent.setup> =>
   userEvent.setup({ delay: null, pointerEventsCheck: PointerEventsCheckLevel.Never });
@@ -119,7 +119,7 @@ describe('GroupAssignmentsPanel', () => {
 
     await user().click(screen.getByRole('button', { name: 'Revoke' }));
 
-    // ⛔ R-06/X-01: перше натискання лише ПИТАЄ — з назвою ролі й групи.
+    // ⛔ R-06/X-01: the first click only ASKS — with the role and group names.
     expect(await screen.findByText('Revoke Publishers from CORP\\EcrOps?')).not.toBeNull();
     expect(fetchSpy.mock.calls.some(([, init]) => (init as RequestInit | undefined)?.method === 'DELETE')).toBe(false);
 
@@ -131,8 +131,8 @@ describe('GroupAssignmentsPanel', () => {
     });
   });
 
-  // ✎ C-07 (P-1206-FULL-UI-PASS): у списку ролей — назва мовою інтерфейсу, а не код. Мутація (локально):
-  // `label: role.code` у `GroupAssignmentsPanel` — опції «Land approver» немає, тест червоний.
+  // ✎ C-07 (P-1206-FULL-UI-PASS): the role list shows the name in the interface language, not the code. Mutation (local):
+  // `label: role.code` in `GroupAssignmentsPanel` — the "Land approver" option is gone, the test is red.
   it('C-07: список ролей показує назви, а не коди', async () => {
     stubFetch(() => json({}, 201));
     await loadCatalog('en', 'public');
@@ -208,7 +208,7 @@ describe('GroupAssignmentsPanel', () => {
 
     await u.click(screen.getByLabelText('Role'));
     await u.click(await screen.findByRole('option', { name: 'Publishers' }));
-    // Предмет випадку — підтвердження небезпечної ролі, а не посимвольний ввід.
+    // The subject of the case is the confirmation of a dangerous role, not character-by-character input.
     fireEvent.change(screen.getByLabelText(/Group name or SID/), { target: { value: 'S-1-5-32-544' } });
     await u.click(assign);
 
@@ -229,7 +229,7 @@ describe('GroupAssignmentsPanel', () => {
 
     expect(from?.getAttribute('datetime')).toBe('2026-03-01');
     expect(from?.textContent).toContain('2026');
-    // Години в даних немає: `DateOnly` на сервері, тож і на екрані її бути не може.
+    // There is no hour in the data: `DateOnly` on the server, so it cannot be on the screen either.
     expect(from?.textContent).not.toMatch(/\d:\d\d/);
 
     const open = row?.querySelector('[data-timestamp="none"]');
@@ -238,7 +238,7 @@ describe('GroupAssignmentsPanel', () => {
   });
 
   describe('дата в запиті — та сама доба, яку обрано', () => {
-    // Перетворення доби на `YYYY-MM-DD` (локальна доба, не UTC) — `shared/format/__tests__/dateOnly.test.ts`.
+    // Converting a day to `YYYY-MM-DD` (local day, not UTC) — `shared/format/__tests__/dateOnly.test.ts`.
 
     it('форма шле validFrom/validTo як YYYY-MM-DD, а «to раніше from» не відправляється', async () => {
       const posted: Record<string, unknown>[] = [];
@@ -249,16 +249,16 @@ describe('GroupAssignmentsPanel', () => {
       await renderPanel();
       const u = user();
       const assign = screen.getByRole('button', { name: 'Assign role to group' });
-      // ⛔ `findBy`: поля дат — лінивий чанк (`lazy(DateInput)`). `getBy` бачив їх лише тоді, коли
-      // чанк уже прогрів сусідній тест, і під `--sequence.shuffle` першим у файлі червонів.
+      // ⛔ `findBy`: the date fields are a lazy chunk (`lazy(DateInput)`). `getBy` saw them only when the
+      // chunk had already been warmed by a neighbouring test, and under `--sequence.shuffle` it went red first in the file.
       const validTo = await screen.findByLabelText('Valid to');
 
       await u.click(screen.getByLabelText('Role'));
       await u.click(await screen.findByRole('option', { name: 'Publishers' }));
-      // ⚠ Дати вводяться `fireEvent.change`, а не посимвольним `userEvent.type`:
-      // предмет випадку — ФОРМАТ відправленого тіла, а не ввід. П'ять полів по
-      // десять символів з'їдали майже всю стелю vitest (5000 мс), і випадок падав
-      // таймаутом у повному наборі під навантаженням, проходячи поодинці.
+      // ⚠ Dates are entered with `fireEvent.change`, not character-by-character `userEvent.type`:
+      // the subject of the case is the FORMAT of the sent body, not the input. Five fields of
+      // ten characters each ate almost the whole vitest ceiling (5000 ms), and the case failed
+      // by timeout in the full suite under load, while passing alone.
       fireEvent.change(screen.getByLabelText(/Group name or SID/), { target: { value: 'S-1-5-32-544' } });
       fireEvent.change(screen.getByLabelText('Valid from'), { target: { value: '2026-03-10' } });
       fireEvent.change(validTo, { target: { value: '2026-03-01' } });
@@ -286,9 +286,9 @@ describe('GroupAssignmentsPanel', () => {
     await renderPanel();
 
     expect((await screen.findByRole('alert')).textContent ?? '').toContain('ECR-SYS-0500');
-    // ⛔ Після банера: заголовки порожньої таблиці — і є «нормальний порожній стан».
+    // ⛔ After the banner: the headings of an empty table are exactly the "normal empty state".
     expect(screen.queryByRole('table')).toBeNull();
-    // Форма призначення від переліку не залежить і лишається.
+    // The assignment form does not depend on the list and stays.
     expect(screen.getByRole('button', { name: 'Assign role to group' })).not.toBeNull();
   });
 });

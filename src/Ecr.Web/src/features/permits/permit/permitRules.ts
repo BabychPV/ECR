@@ -1,22 +1,22 @@
 import type { Permit } from '../api/types';
 
 /**
- * Що можна робити з дозволом у його стані (мокап `PERMIT_SCREEN`, README §2): сервер перевіряє те саме
- * (`ECR-PRM-4096`), клієнт лише не показує кнопку, яка гарантовано дасть відмову.
+ * What can be done with a permit in its state (mockup `PERMIT_SCREEN`, README §2): the server checks the same
+ * (`ECR-PRM-4096`), the client just does not show a button that is guaranteed to be refused.
  */
 export const PermitStatus = { Draft: 'Draft', Active: 'Active', Expired: 'Expired' } as const;
 
-/** За скільки днів до кінця чинного дозволу екран попереджає (мокап: «ending within 120 days»). */
+/** How many days before the end of a valid permit the screen warns (mockup: "ending within 120 days"). */
 export const ExpiringWithinDays = 120;
 
 export interface PermitCapabilities {
-  /** Шапку можна змінити: чернетка й чинний (сервер: закінчений — `notEditable`). */
+  /** The header can be changed: draft and active (server: expired — `notEditable`). */
   readonly editHeader: boolean;
   /**
-   * Рядки таблиць можна змінювати.
+   * Table rows can be changed.
    *
-   * ⚠ Це правило ЛИШЕ інтерфейсу: сервер записів у таблиці закінченого дозволу не блокує (`permitsApi.ts`). Тому
-   * закінчений дозвіл тут читається, а не змінюється, хоча API це дозволило б.
+   * ⚠ This is a UI-ONLY rule: the server does not block writes to the tables of an expired permit (`permitsApi.ts`). So
+   * an expired permit is read here, not changed, although the API would allow it.
    */
   readonly editRows: boolean;
   readonly activate: boolean;
@@ -25,7 +25,7 @@ export interface PermitCapabilities {
   readonly remove: boolean;
 }
 
-/** Можливості за станом; без права на запис усе, що пише, вимкнено. */
+/** Capabilities by state; without the write right everything that writes is disabled. */
 export function capabilities(status: string, mayEdit: boolean): PermitCapabilities {
   const draft = status === PermitStatus.Draft;
   const active = status === PermitStatus.Active;
@@ -41,7 +41,7 @@ export function capabilities(status: string, mayEdit: boolean): PermitCapabiliti
   };
 }
 
-/** Чинний дозвіл, що скоро закінчується: скільки днів лишилось, інакше `null`. */
+/** An active permit that expires soon: how many days remain, otherwise `null`. */
 export function expiringIn(permit: Pick<Permit, 'status' | 'endsInDays'>): number | null {
   if (permit.status !== PermitStatus.Active || permit.endsInDays === null) return null;
   return permit.endsInDays <= ExpiringWithinDays ? permit.endsInDays : null;

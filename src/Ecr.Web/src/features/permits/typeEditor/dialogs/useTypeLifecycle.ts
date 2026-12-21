@@ -11,25 +11,25 @@ import { showApiError, showDone } from '@/shared/ui/notify';
 import { pickName } from './names';
 
 /**
- * Дії життєвого циклу типу дозволу: публікація, нова версія, видалення (Permits, PM-08c).
+ * Permit type lifecycle actions: publish, new version, delete (Permits, PM-08c).
  *
- * ⚠ Ключі мутацій — `['permits','types',code,…]`; після успіху скидається ВЕСЬ домен
- * `['permits','types']`: перелік типів і картка типу не мають лишитися зі старою версією.
- * ⛔ Відмови сервера показує `showApiError` — деталь береться з каталогу за `messageKey` мовою
- * користувача (`ECR-PRM-0422` з окремим текстом на кожен випадок, `4094` «опублікований/є дозволи»).
- * `ECR-PRM-4093` — токен застарів (хтось змінив чи опублікував тип): окрім тоста хост отримує
- * `onConflict`, щоб перечитати визначення; а не повторити з тим самим токеном.
+ * ⚠ Mutation keys — `['permits','types',code,…]`; after success the WHOLE domain
+ * `['permits','types']` is reset: the type list and the type card must not stay on the old version.
+ * ⛔ Server refusals are shown by `showApiError` — the detail is taken from the catalog by `messageKey` in the
+ * user's language (`ECR-PRM-0422` with a separate text for each case, `4094` "published/has permits").
+ * `ECR-PRM-4093` — the token is stale (someone changed or published the type): besides the toast the host gets
+ * `onConflict` to re-read the definition; rather than retry with the same token.
  */
 export interface TypeLifecycleHandlers {
   readonly onPublished: (next: PermitType) => void;
   readonly onVersionOpened: (next: PermitType) => void;
   readonly onDeleted: () => void;
 
-  /** `409 ECR-PRM-4093`: визначення змінили — перечитати. */
+  /** `409 ECR-PRM-4093`: the definition was changed — re-read. */
   readonly onConflict: () => void;
 }
 
-/** Код відмови «токен чернетки чужий / немає чернетки / чернетка вже є». */
+/** Refusal code "the draft token is foreign / there is no draft / a draft already exists". */
 export const PermitTypeConflictCode = 'ECR-PRM-4093';
 
 export interface PublishVariables {

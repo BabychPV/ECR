@@ -4,32 +4,32 @@ import { useLocation, useNavigate, type Location } from 'react-router-dom';
 type Updates = Record<string, string | number | null>;
 
 /**
- * Запит, який сеттери цього файлу вже ВІДПРАВИЛИ, але дерево ще не відрендерило.
+ * A query that this file's setters have already SENT but the tree has not yet rendered.
  *
- * ⛔ Не `setSearchParams((current) => …)`. У react-router 7.18 `current` — це
- * `new URLSearchParams(searchParams)`, де `searchParams` — `useMemo` над
- * `location.search` ОСТАННЬОГО РЕНДЕРУ хука (`react-router/dist/development/
+ * ⛔ Not `setSearchParams((current) => …)`. In react-router 7.18 `current` is
+ * `new URLSearchParams(searchParams)`, where `searchParams` is a `useMemo` over
+ * `location.search` of the hook's LAST RENDER (`react-router/dist/development/
  * chunk-BV7QT456.mjs`, `useSearchParams`: `nextInit(new URLSearchParams(searchParams))`,
- * залежності `[navigate, searchParams]`). Сеттер, викликаний до перерендеру
- * (слухач, зареєстрований один раз; дерево, яке `RouterProvider` оновлює у
- * `startTransition`; другий сеттер у тому самому обробнику), перебудовував
- * запит зі старого знімка й мовчки відкочував щойно змінений параметр.
+ * dependencies `[navigate, searchParams]`). A setter called before the re-render
+ * (a listener registered once; a tree that `RouterProvider` updates in
+ * `startTransition`; a second setter in the same handler) rebuilt
+ * the query from the old snapshot and silently rolled back the just-changed parameter.
  *
- * ⚠ Ключ — САМ об'єкт локації, від якої рахувався запит (react-router тримає
- * його ідентичність до наступного переходу). Поки дерево показує ту саму
- * локацію, наступний сеттер будує від цього запиту; щойно перехід
- * закомічено — від нової локації. Інший роутер (інша вкладка тесту) має інший
- * об'єкт локації, тож запит із нього сюди не протікає.
+ * ⚠ The key is the location OBJECT itself that the query was computed from (react-router keeps
+ * its identity until the next transition). While the tree shows the same
+ * location, the next setter builds from this query; as soon as the transition
+ * is committed — from the new location. A different router (another test tab) has a different
+ * location object, so a query from it does not leak here.
  */
 let pending: { from: Location; search: string } | null = null;
 
-/** Спільне ядро всіх сеттерів: застосувати `updates` до ЖИВОЇ адреси одним переходом. */
+/** Shared core of all setters: apply `updates` to the LIVE address in one transition. */
 function useApplyUrlUpdates(): (updates: Updates) => void {
   const location = useLocation();
   const navigate = useNavigate();
 
-  // ⚠ Ref, а не замикання: сеттер мусить бачити останню закомічену локацію,
-  // навіть якщо його самого захопили кілька рендерів тому.
+  // ⚠ A ref, not a closure: the setter must see the last committed location,
+  // even if the setter itself was captured several renders ago.
   const live = useRef({ location, navigate });
   useLayoutEffect(() => {
     live.current = { location, navigate };
@@ -41,9 +41,9 @@ function useApplyUrlUpdates(): (updates: Updates) => void {
     const next = new URLSearchParams(base);
 
     for (const [name, value] of Object.entries(updates)) {
-      // ⚠ Порожнє значення ПРИБИРАЄ параметр, а не пише `?code=`: адреса
-      // з порожніми хвостами накопичує їх і стає нечитабельною за три
-      // зміни фільтра.
+      // ⚠ An empty value REMOVES the parameter rather than writing `?code=`: an address
+      // with empty tails accumulates them and becomes unreadable after three
+      // filter changes.
       if (value === null || value === '') {
         next.delete(name);
       } else {
@@ -58,16 +58,16 @@ function useApplyUrlUpdates(): (updates: Updates) => void {
 }
 
 /**
- * Вибір користувача живе **в адресі сторінки** (`ФВ-14.29`).
+ * The user's selection lives **in the page address** (`FR-14.29`).
  *
- * ⛔ Не в `useState`. Обраний період, довідник, проєкт, вкладка — це те, що
- * людина хоче надіслати колезі («подивись ось це») і те, до чого вона
- * повертається завтра. У локальному стані все це зникає при перезавантаженні,
- * а посилання веде на порожній екран із проханням обрати щось наново.
+ * ⛔ Not in `useState`. The selected period, reference list, project, tab — these are what
+ * a person wants to send to a colleague ("look at this") and what they
+ * come back to tomorrow. In local state all of it vanishes on reload,
+ * and the link leads to an empty screen asking to select something again.
  *
- * ⚠ `replace: true` навмисно: зміна фільтра НЕ додає запис в історію.
- * Інакше «Назад» після десяти уточнень фільтра десять разів вертало б до
- * попереднього значення замість того, щоб піти зі сторінки.
+ * ⚠ `replace: true` is deliberate: a filter change does NOT add a history entry.
+ * Otherwise "Back" after ten filter refinements would step back ten times through
+ * the previous value instead of leaving the page.
  */
 export function useUrlState(
   name: string,
@@ -86,7 +86,7 @@ export function useUrlState(
   return [params.get(name), set];
 }
 
-/** Те саме для числового параметра. */
+/** The same for a numeric parameter. */
 export function useUrlNumber(name: string): [number | null, (value: number | null) => void] {
   const [raw, setRaw] = useUrlState(name);
 
@@ -97,17 +97,17 @@ export function useUrlNumber(name: string): [number | null, (value: number | nul
     [setRaw],
   );
 
-  // ⚠ Нечислове значення в адресі трактується як відсутнє, а не як `NaN`:
-  // адресу правлять руками, і `?periodKey=abc` не має ламати екран.
+  // ⚠ A non-numeric value in the address is treated as absent, not as `NaN`:
+  // the address is edited by hand, and `?periodKey=abc` must not break the screen.
   //
-  // ⛔ Аудит 2026-09-16 §10.8: ПОРОЖНЄ значення (`?periodKey=`, а також
-  // `?periodKey=%20`) теж мусить читатися як відсутнє. `Number('')` дає `0` —
-  // скінченний і правдоподібний, — і перевірка `Number.isFinite` нижче
-  // пропускала його як справжній період. Наслідок тихий: `urlPeriod ??
-  // currentPeriodKey()` (`DocumentPage.tsx`) бачив `0`, а не `null`, тож
-  // дефолт не спрацьовував і весь екран ходив по періоду 0 — той самий
-  // симптом, що `A7-28` («валідація мовчки йшла по періоду 0, відповідаючи
-  // "помилок немає"»), лише з боку адреси.
+  // ⛔ Audit 2026-09-16 §10.8: an EMPTY value (`?periodKey=`, and also
+  // `?periodKey=%20`) must also be read as absent. `Number('')` gives `0` —
+  // finite and plausible — and the `Number.isFinite` check below
+  // let it through as a real period. The consequence is silent: `urlPeriod ??
+  // currentPeriodKey()` (`DocumentPage.tsx`) saw `0`, not `null`, so
+  // the default did not kick in and the whole screen worked on period 0 — the same
+  // symptom as `A7-28` ("validation silently ran on period 0, answering
+  // "no errors""), only from the address side.
   const trimmed = raw === null ? null : raw.trim();
   const parsed = trimmed === null || trimmed.length === 0 ? Number.NaN : Number(trimmed);
 
@@ -115,16 +115,16 @@ export function useUrlNumber(name: string): [number | null, (value: number | nul
 }
 
 /**
- * Онова КІЛЬКОХ параметрів адреси ОДНИМ переходом.
+ * Update of SEVERAL address parameters in ONE transition.
  *
- * ⛔ UI-аудит, lane 3: два окремі виклики сеттера `useUrlState` в одному
- * обробнику (наприклад, `setPeriodKey(value)` одразу за ним `setCursor(null)`)
- * колись НЕ компонувалися: другий будував запит зі знімка ДО першого й мовчки
- * відкочував його (див. `pending` вгорі файлу). Наслідок у `DocumentsPage.tsx` —
- * поле «Period» набирало значення на екрані, але жоден запит не бачив
- * `periodKey` в адресі. Тепер окремі сеттери компонуються, але один перехід
- * усе одно чесніший: одна зміна адреси замість кількох `replace` поспіль. Коли
- * треба змінити більш ніж один параметр за одну дію — використовуй цей хук.
+ * ⛔ UI audit, lane 3: two separate calls of a `useUrlState` setter in one
+ * handler (for example, `setPeriodKey(value)` immediately followed by `setCursor(null)`)
+ * used NOT to compose: the second built the query from the snapshot from BEFORE the first and silently
+ * rolled it back (see `pending` at the top of the file). The consequence in `DocumentsPage.tsx` —
+ * the "Period" field took the value on screen, but no query saw
+ * `periodKey` in the address. Now separate setters compose, but a single transition
+ * is still cleaner: one address change instead of several consecutive `replace`s. When
+ * more than one parameter must change in one action — use this hook.
  */
 export function useUrlParamsSetter(): (updates: Updates) => void {
   return useApplyUrlUpdates();

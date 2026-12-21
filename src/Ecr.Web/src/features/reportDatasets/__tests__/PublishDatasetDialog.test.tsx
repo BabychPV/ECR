@@ -9,8 +9,8 @@ import { addColumn, removeColumn, specFromTable, updateColumn, type DatasetSourc
 import { contractChanged, PublishDatasetDialog } from '../PublishDatasetDialog';
 
 /**
- * Діалог публікації: різниця контракту, обовʼязкова причина, відмова перевірки на місці, конфлікт. Тексти — справжні, із
- * сідів `RDS-report-datasets-ui.sql` і `RDS-report-dataset-checks.sql`.
+ * The publish dialog: the contract difference, a mandatory reason, a check refusal in place, a conflict. The texts are real, from the
+ * seeds `RDS-report-datasets-ui.sql` and `RDS-report-dataset-checks.sql`.
  */
 vi.mock('@/shared/i18n', async (importOriginal) => {
   const text = (key: string, params?: Record<string, string | number>): string =>
@@ -80,7 +80,7 @@ function problem(status: number, errorCode: string, extensions: Record<string, u
 
 const okVerdict = { canPublish: true, diagnostics: [] };
 
-/** Перевірка чернетки при відкритті діалогу (/draft/validate) відповідає erdict, решта запитів — other. */
+/** The draft check on dialog opening (/draft/validate) answers with erdict, the other requests — other. */
 function route(verdict: unknown, other: () => Promise<unknown>): void {
   fetchMock.mockImplementation(((url: string) => (url.endsWith('/draft/validate') ? Promise.resolve(verdict) : other())) as never);
 }

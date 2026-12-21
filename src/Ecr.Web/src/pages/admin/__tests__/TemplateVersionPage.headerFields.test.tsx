@@ -8,15 +8,15 @@ import { loadCatalog } from '@/shared/i18n';
 import { TemplateVersionPage } from '@/pages/admin/TemplateVersionPage';
 
 /**
- * Поля шапки документа (рівень усього документа, не таблиці) на сторінці
- * версії шаблону — той самий draft→publish контракт, що колонки (`W5.2`), і
- * та сама заморожена структура (`structureFrozenBanner`-подібний прапорець
+ * Header fields of the document (level of the whole document, not of a table) on the template
+ * version page - the same draft->publish contract as columns (`W5.2`), and
+ * the same frozen structure (`structureFrozenBanner`-like flag
  * `structure.data?.isEditable`).
  *
- * Мутаційний доказ: «Додати поле» і «Правити» зникають РІВНО тоді, коли
- * структура заморожена (`isEditable: false`) — прибери гейт, і кнопки
- * лишаться на екрані для опублікованої версії, хоча `PUT …/header-fields/{code}`
- * однаково відхилив би запис (`ECR-TMPL-0409`).
+ * Mutation proof: "Add field" and "Edit" disappear EXACTLY when the
+ * structure is frozen (`isEditable: false`) - remove the gate, and the buttons
+ * stay on screen for a published version, although `PUT …/header-fields/{code}`
+ * would reject the write anyway (`ECR-TMPL-0409`).
  */
 
 const SeededStrings: Record<string, string> = {
@@ -168,7 +168,7 @@ describe('TemplateVersionPage: поля шапки документа', () => {
 
     expect(await screen.findByText('(Contractor)')).not.toBeNull();
     expect(screen.getByText('(Area)')).not.toBeNull();
-    // ⛔ X-16: тип — підписом каталогу, а не сирим `Decimal`.
+    // ⛔ X-16: the type - by catalog label, not raw `Decimal`.
     expect(screen.getByText('Number')).not.toBeNull();
     expect(screen.queryByText('Decimal')).toBeNull();
   });
@@ -214,8 +214,8 @@ describe('TemplateVersionPage: поля шапки документа', () => {
       expect((codeInput as HTMLInputElement).value).toBe('Contractor');
     });
 
-    // ⚠ Код наявного поля — незмінна адреса (`draft.isNew === false`): поле
-    // вимкнене, той самий патерн, що `columns.code` у `ColumnEditor`.
+    // ⚠ The code of an existing field is an immutable address (`draft.isNew === false`): the field is
+    // disabled, the same pattern as `columns.code` in `ColumnEditor`.
     expect((codeInput as HTMLInputElement).disabled).toBe(true);
   });
 });

@@ -8,27 +8,27 @@ import { JitterFraction } from '@/shared/polling/pollBackoff';
 import { formatTime } from '@/shared/format';
 
 /**
- * `BE-05`: статус-рядок сітки стежить за перерахунком по `jobId` з відповіді
- * на `PATCH`.
+ * `BE-05`: the grid status line follows recalculation by the `jobId` from the response
+ * to `PATCH`.
  *
- * ⛔ Три твердження, і кожне закриває свій дефект:
- *  1. `#` у шляху КОДУЄТЬСЯ. Ідентифікатор має вигляд
- *     `IFormulaRecalculationJob#42`, а `#` в URL починає фрагмент: без
- *     кодування шлях обрізається до `/api/v1/jobs/IFormulaRecalculationJob` і
- *     сервер чесно віддає 404. Саме на цьому падав крок 17 `smoke.ps1`, і
- *     шістнадцять кроків перед ним проходили.
- *  2. Зріз НЕ інвалідується опитуванням. `CL-01…03` прибрали перезапит
- *     найважчого `GET` системи з кожного успішного збереження; перерахунок
- *     ставиться саме автозбереженням, тож інвалідація «на час стеження»
- *     повернула б його туди ж, лише під іншим приводом.
- *  3. Опитування ЗУПИНЯЄТЬСЯ на кінцевому стані — інакше кожна відкрита
- *     вкладка документа питала б готову задачу раз на дві секунди назавжди.
+ * ⛔ Three assertions, and each closes its own defect:
+ *  1. `#` in the path is ENCODED. The identifier looks like
+ *     `IFormulaRecalculationJob#42`, and `#` in a URL starts a fragment: without
+ *     encoding the path is cut to `/api/v1/jobs/IFormulaRecalculationJob` and the
+ *     server honestly returns 404. This is exactly where step 17 of `smoke.ps1` failed, while the
+ *     sixteen steps before it passed.
+ *  2. The slice is NOT invalidated by polling. `CL-01…03` removed the re-request of the
+ *     system's heaviest `GET` from every successful save; recalculation
+ *     is queued by autosave itself, so invalidation "for the duration of tracking" would
+ *     bring it back, just under a different pretext.
+ *  3. Polling STOPS at a terminal state - otherwise every open
+ *     document tab would ask about a finished job once every two seconds forever.
  */
 
-/** Адреси, за якими сходив клієнт, — у порядку викликів. */
+/** Addresses the client visited - in call order. */
 let calls: string[] = [];
 
-/** Стан, який віддає підроблений сервер; тести його змінюють. */
+/** State returned by the fake server; tests change it. */
 let state = 'Running';
 
 function stubFetch(): void {
@@ -73,8 +73,8 @@ describe('стеження за перерахунком після запису
 
     expect(jobCalls()[0]).toBe('/api/v1/jobs/IFormulaRecalculationJob%2342');
 
-    // ⚠ Окреме твердження, а не лише збіг рядка вище: воно падає з читабельною
-    // причиною, якщо хтось «спростить» адресу назад до шаблону без кодування.
+    // ⚠ A separate assertion, not just the string match above: it fails with a readable
+    // reason if someone "simplifies" the address back to a template without encoding.
     expect(jobCalls()[0]).not.toContain('#');
 
     client.clear();
@@ -85,9 +85,9 @@ describe('стеження за перерахунком після запису
 
     renderHook(() => useRecalculationStatus(null), { wrapper });
 
-    // ⚠ Мікрозатримка, щоб запит устиг статися, якби `enabled` був неправильний:
-    // «нічого не сталося» без вікна, у якому воно МОГЛО статися, не доводить
-    // нічого.
+    // ⚠ A micro-delay so that the request would have time to happen if `enabled` were wrong:
+    // "nothing happened" without a window in which it COULD have happened proves
+    // nothing.
     await new Promise((resolve) => setTimeout(resolve, 20));
 
     expect(jobCalls()).toHaveLength(0);
@@ -98,10 +98,10 @@ describe('стеження за перерахунком після запису
   it('порожній ідентифікатор теж не опитується — це адреса без сегмента', async () => {
     const { client, wrapper } = harness();
 
-    // ⛔ Сервер віддає `null`, коли перерахунку не поставлено; але порожній
-    // рядок, який колись міг би приїхати замість нього, послав би клієнта на
-    // `/api/v1/jobs/` — тобто на ПЕРЕЛІК задач під правом `System.ViewHealth`,
-    // якого в редактора немає.
+    // ⛔ The server returns `null` when no recalculation was queued; but an empty
+    // string that might one day arrive instead would send the client to
+    // `/api/v1/jobs/` - i.e. to the job LIST under the `System.ViewHealth` right,
+    // which the editor does not have.
     renderHook(() => useRecalculationStatus(''), { wrapper });
 
     await new Promise((resolve) => setTimeout(resolve, 20));
@@ -123,14 +123,14 @@ describe('стеження за перерахунком після запису
 
     await vi.advanceTimersByTimeAsync(RecalculationPollMs * 3);
 
-    // Кілька опитувань уже відбулося…
+    // Several polls have already happened…
     expect(jobCalls().length).toBeGreaterThanOrEqual(2);
 
-    // …і ЖОДНОГО звернення до зрізу чи його інвалідації.
+    // …and NOT A SINGLE call to the slice or its invalidation.
     expect(calls.filter((url) => url.includes('/tables/'))).toHaveLength(0);
     expect(invalidate).not.toHaveBeenCalled();
 
-    // Опудало проти «зріз просто не в кеші»: ключ зрізу існує і живий.
+    // Dummy against "the slice is simply not in the cache": the slice key exists and is live.
     expect(queryKeys.slices.one(500, 202601)).toBeTruthy();
 
     client.clear();
@@ -145,9 +145,9 @@ describe('стеження за перерахунком після запису
 
     await vi.waitFor(() => expect(jobCalls()).toHaveLength(1));
 
-    // ⚠ PERF-08: інтервал розкидано ±20 % (1,6–2,4 с, розкид залежить від випадкової солі сторінки), тож межі —
-    // найнижча й найвища точки розкиду, а не рівно 2 с. Нижня межа все ще вища за `jobFollow.PollMs` (1.5 с):
-    // якби опитування йшло з його кроком, другий запит стався б ще до неї — тест розрізняє два інтервали.
+    // ⚠ PERF-08: the interval is spread ±20 % (1.6–2.4 s, the spread depends on the page's random salt), so the bounds are
+    // the lowest and highest points of the spread, not exactly 2 s. The lower bound is still above `jobFollow.PollMs` (1.5 s):
+    // if polling ran at its step, the second request would happen before it - the test distinguishes the two intervals.
     const lowest = RecalculationPollMs * (1 - JitterFraction);
     const highest = RecalculationPollMs * (1 + JitterFraction);
     await vi.advanceTimersByTimeAsync(lowest - 100);
@@ -163,11 +163,11 @@ describe('стеження за перерахунком після запису
     vi.useFakeTimers({ shouldAdvanceTime: true });
 
     /*
-     * ⚠ Годинник ставиться на початок хвилини навмисно. `shouldAdvanceTime`
-     * лишає час рухомим, а `vi.waitFor` крутить кілька інтервалів опитування
-     * (2 с кожен), перш ніж стан стане кінцевим; від секунди `:00` це не може
-     * перетнути хвилину, тож очікуване значення лишається точним, а не
-     * «приблизно тим самим».
+     * ⚠ The clock is set to the start of a minute on purpose. `shouldAdvanceTime`
+     * keeps time moving, and `vi.waitFor` spins several polling intervals
+     * (2 s each) before the state becomes terminal; from second `:00` this cannot
+     * cross the minute, so the expected value stays exact rather than
+     * "approximately the same".
      */
     vi.setSystemTime(new Date(2026, 1, 1, 9, 15, 0));
 
@@ -183,23 +183,23 @@ describe('стеження за перерахунком після запису
     await vi.waitFor(() => expect(result.current.outcome).toBe('succeeded'));
 
     /*
-     * Час завершення — не порожнеча: саме його показує рядок
-     * «Recalculated 14:02» з макета.
+     * The completion time is not empty: it is exactly what the "Recalculated 14:02"
+     * line from the mockup shows.
      *
-     * ✎ 2026-09-19. Тут стояло `toMatch(/^\d{2}:\d{2}$/)` — тобто перевірявся
-     * ВЛАСНИЙ 24-годинний формат хука, і саме він був дефектом: під `en` кожна
-     * інша позначка часу на екрані пишеться `2:05 PM` (`formatTime`), а ця —
-     * `14:05`. Тепер перевіряється те саме, що показує решта екрана; мутація
-     * «повернути власний `ГГ:ХХ`» дає `expected '09:15' to be '9:15 AM'`.
+     * ✎ 2026-09-19. Here used to be `toMatch(/^\d{2}:\d{2}$/)` - i.e. the hook's OWN
+     * 24-hour format was checked, and that was the defect: under `en` every
+     * other timestamp on screen is written `2:05 PM` (`formatTime`), while this one is
+     * `14:05`. Now the same thing is checked that the rest of the screen shows; the mutation
+     * "bring back the own `HH:MM`" gives `expected '09:15' to be '9:15 AM'`.
      *
-     * ⚠ Через `vi.waitFor`, а не голим `expect`: час завершення ставить ЕФЕКТ,
-     * і він не встигає до того, як `outcome` стане кінцевим. Голе твердження
-     * проходило поодинці й давало `expected null to be '9:15 AM'` у повному
-     * наборі — тобто падало не з тієї причини, яку стереже.
+     * ⚠ Via `vi.waitFor`, not a bare `expect`: the completion time is set by an EFFECT,
+     * and it does not make it before `outcome` becomes terminal. The bare assertion
+     * passed alone and gave `expected null to be '9:15 AM'` in the full
+     * suite - i.e. it failed for a reason other than the one it guards.
      *
-     * ⚠ Очікуване рахується ВСЕРЕДИНІ спроби: `shouldAdvanceTime` лишає
-     * фіктивний годинник рухомим, тож зафіксований зовні літерал розійшовся б
-     * із хвилиною, щойно набір іде під навантаженням.
+     * ⚠ The expected value is computed INSIDE the attempt: `shouldAdvanceTime` keeps
+     * the fake clock moving, so a literal fixed outside would drift
+     * from the minute as soon as the suite runs under load.
      */
     await vi.waitFor(() => {
       expect(result.current.finishedAt).toBe(formatTime(new Date()));
@@ -207,8 +207,8 @@ describe('стеження за перерахунком після запису
 
     await vi.advanceTimersByTimeAsync(RecalculationPollMs * 5);
 
-    // ⛔ РІВНО один запит: нескінченне опитування готової задачі — це запит раз
-    // на дві секунди від кожної відкритої вкладки, назавжди.
+    // ⛔ EXACTLY one request: endless polling of a finished job is a request once
+    // every two seconds from every open tab, forever.
     expect(jobCalls()).toHaveLength(1);
 
     client.clear();
@@ -236,8 +236,8 @@ describe('стеження за перерахунком після запису
       { wrapper },
     );
 
-    // ⛔ `unknown`, а не `running`: інакше статус-рядок показував би
-    // «перераховується» вічно на задачі, стан якої просто не віддали (Q-156).
+    // ⛔ `unknown`, not `running`: otherwise the status line would show
+    // "recalculating" forever on a job whose state simply was not provided (Q-156).
     await waitFor(() => expect(result.current.outcome).toBe('unknown'));
 
     client.clear();
@@ -256,7 +256,7 @@ function harness(): { client: QueryClient; wrapper: ({ children }: { children: R
 }
 
 describe('AN-108 / P2-03: один цикл опитування на задачу', () => {
-  // ⛔ Мутаційний доказ: прибери `isFollowedJob` з `refetchInterval` — сітка й слідкувач питатимуть парою (~10).
+  // ⛔ Mutation proof: remove `isFollowedJob` from `refetchInterval` - the grid and the follower will poll as a pair (~10).
   it('змонтована сітка + фоновий слідкувач на ту саму задачу: за 10 с не більше ~6 запитів стану', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const { client, wrapper } = harness();

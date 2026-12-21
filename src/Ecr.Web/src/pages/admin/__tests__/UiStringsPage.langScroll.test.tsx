@@ -7,10 +7,10 @@ import { UiStringsPage, RowsPerChunk } from '../UiStringsPage';
 import { testTheme } from '@/test/render';
 
 /**
- * Дефект: після зміни «Translation language» інфініті-скрол мертвий («100 / 9605» і далі нічого). На зміні мови
- * `AsyncBoundary` малює скелет, маячок розмонтовано; кількість ключів і `shown` після приходу каталогу ті самі,
- * тож ефект спостерігача не перезапускався.
- * Мутація: поверни маячок у `useRef` (або прибери `sentinelNode` із залежностей) — третій `expect` почервоніє.
+ * Defect: after changing "Translation language" infinite scroll is dead ("100 / 9605" and nothing more). On language change
+ * `AsyncBoundary` draws a skeleton, the sentinel is unmounted; the number of keys and `shown` after the catalog arrives are the same,
+ * so the observer effect was not restarted.
+ * Mutation: return the sentinel to `useRef` (or remove `sentinelNode` from dependencies) - the third `expect` goes red.
  */
 
 const SlowEnvTimeout = 60_000;
@@ -58,7 +58,7 @@ function installObserver(): () => void {
   return () => {
     act(() => {
       for (const entry of [...live]) {
-        // справжній спостерігач мовчить про вузол, якого вже немає в DOM
+        // the real observer is silent about a node that is no longer in the DOM
         const hits = [...entry.targets].filter((target) => target.isConnected && !entry.reported.has(target));
         if (hits.length === 0) continue;
         for (const target of hits) entry.reported.add(target);
@@ -71,7 +71,7 @@ function installObserver(): () => void {
   };
 }
 
-/** Каталог `ru` приходить із затримкою, яку відпускає тест: між зміною мови й даними видно скелет. */
+/** The `ru` catalog arrives with a delay that the test releases: between the language change and the data a skeleton is visible. */
 function mockFetch(): { releaseRu: () => void } {
   let release: () => void = () => undefined;
   const gate = new Promise<void>((resolve) => {
@@ -132,7 +132,7 @@ describe('UiStringsPage: інфініті-скрол після зміни мо�
       fireEvent.click(screen.getByRole('textbox', { name: /translationLanguage/ }));
       fireEvent.click(await screen.findByRole('option', { name: 'Русский' }));
 
-      // каталог `ru` ще не прийшов: скелет, маячка немає
+      // the `ru` catalog has not arrived yet: skeleton, no sentinel
       await waitFor(() => expect(screen.queryByTestId('ui-strings-sentinel')).toBeNull(), {
         timeout: SlowEnvTimeout,
       });

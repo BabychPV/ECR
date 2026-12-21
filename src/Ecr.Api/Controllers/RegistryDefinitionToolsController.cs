@@ -6,13 +6,13 @@ using Microsoft.AspNetCore.Mvc;
 namespace Ecr.Api.Controllers;
 
 /// <summary>
-/// Інструменти конструктора довідника, що нічого не зберігають: перевірки опису на наявних даних
-/// до збереження (FEATURE-REGISTRY-TABLES §4.5, §7.1).
+/// Registry builder tools that store nothing: checks of a definition against existing data
+/// before saving (FEATURE-REGISTRY-TABLES §4.5, §7.1).
 /// </summary>
 /// <remarks>
-/// ⚠ Окремий контролер, а не ще дії в <see cref="RegistriesController"/>: той уже несе сімнадцять
-/// обробників, а тут — читання «що буде, якщо», яке росте власними кроками (ключі — RT-11,
-/// правила — RT-17b).
+/// ⚠ A separate controller, not more actions in <see cref="RegistriesController"/>: that one already carries seventeen
+/// handlers, while this is "what if" reading that grows with its own steps (keys — RT-11,
+/// rules — RT-17b).
 /// </remarks>
 [ApiController]
 [Route("api/v1/registries")]

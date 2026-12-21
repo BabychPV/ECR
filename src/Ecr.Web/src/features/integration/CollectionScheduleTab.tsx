@@ -32,23 +32,23 @@ import { Timestamp } from '@/shared/ui/Timestamp';
 import { t } from '@/shared/i18n';
 
 /**
- * Розклад збору однієї сутності джерела (ФВ-14.3): переглянути, задати,
- * змінити, прибрати.
+ * Collection schedule of one source entity (FR-14.3): view, set,
+ * change, remove.
  *
- * ⚠ Самодостатній: сам читає й пише розклад, ззовні потрібні лише
- * `sourceEntityId` і код з'єднання (перелік читається з фільтром
- * `?dataSource=` і кешується за ним). Контракт розкладу ключований САМЕ сутністю джерела
- * (`CreateCollectionScheduleRequest.sourceEntityId`), а не з'єднанням: у
- * `CollectionScheduleView` поля з'єднання немає.
+ * ⚠ Self-contained: it reads and writes the schedule itself, from outside only
+ * `sourceEntityId` and the connection code are needed (the list is read with the filter
+ * `?dataSource=` and cached by it). The schedule contract is keyed EXACTLY by the source entity
+ * (`CreateCollectionScheduleRequest.sourceEntityId`), not by the connection: the
+ * `CollectionScheduleView` has no connection field.
  *
- * ⛔ Три стани, які не можна злити в один:
- *  - відмова читання — `ErrorAlert` і НІЯКОЇ форми (`L10`): «розкладу немає»
- *    на місці відмови запропонувало б створити другий розклад поверх
- *    наявного, і сервер відповів би `409`;
- *  - розкладу немає — форма створення;
- *  - розклад є, але планувальник його НЕ поставив (`lastError`) — причина
- *    видима з першого погляду. Розклад, який тихо не ставиться, гірший за
- *    відсутній: екран каже «збір є», а збору не буде жодного разу.
+ * ⛔ Three states that cannot be merged into one:
+ *  - a read refusal — `ErrorAlert` and NO form (`L10`): "no schedule"
+ *    in place of a refusal would offer to create a second schedule on top of
+ *    the existing one, and the server would answer `409`;
+ *  - no schedule — the create form;
+ *  - a schedule exists but the scheduler did NOT register it (`lastError`) — the reason is
+ *    visible at first glance. A schedule that is silently not registered is worse than
+ *    a missing one: the screen says "collection exists", but collection will never happen.
  */
 export function CollectionScheduleTab({
   sourceEntityId,
@@ -56,7 +56,7 @@ export function CollectionScheduleTab({
 }: {
   sourceEntityId: number;
 
-  /** Код з'єднання сутності: перелік читається й кешується саме за ним. */
+  /** Entity connection code: the list is read and cached exactly by it. */
   dataSource: string;
 }): JSX.Element {
   const queryClient = useQueryClient();
@@ -64,10 +64,10 @@ export function CollectionScheduleTab({
   const schedulesKey = collectionSchedulesKey(dataSource);
 
   /*
-   * ⚠ Відмова збереження живе ТУТ, а не у формі: форма перемонтовується, коли
-   * змінюється версія рядка (`key` нижче), а відмова «збережено, але не
-   * поставлено» (`422`) якраз і приходить разом із новою версією — у формі
-   * вона зникла б рівно тоді, коли її треба показати.
+   * ⚠ The save refusal lives HERE, not in the form: the form is remounted when
+   * the row version changes (`key` below), and the refusal "saved but not
+   * registered" (`422`) arrives exactly with the new version — in the form
+   * it would vanish exactly when it must be shown.
    */
   const [failure, setFailure] = useState<unknown>(null);
 
@@ -84,10 +84,10 @@ export function CollectionScheduleTab({
   };
 
   /*
-   * ⛔ L9-30: створення й видалення розкладу міняють лічильник `collectionSchedules` з'єднання
-   * (`DataSourcesQueryKey`) — з нього шухляда з'єднання вирішує «у використанні» і вимикає
-   * «Видалити». Доти після видалення останнього розкладу кнопка лишалась вимкненою з причиною
-   * «є розклади», а після створення першого — активною до `409`, аж до перезавантаження.
+   * ⛔ L9-30: creating and deleting a schedule change the connection's `collectionSchedules` counter
+   * (`DataSourcesQueryKey`) — from it the connection drawer decides "in use" and disables
+   * "Delete". Until then, after deleting the last schedule the button stayed disabled with the reason
+   * "there are schedules", and after creating the first one it stayed active until `409`, until reload.
    */
   const countersChanged = (): void => {
     void queryClient.invalidateQueries({ queryKey: DataSourcesQueryKey });
@@ -96,17 +96,17 @@ export function CollectionScheduleTab({
   const onFailure = (error: unknown): void => {
     setFailure(error);
 
-    // ⛔ На `409` перелік НЕ перечитується: свіжий рядок перемонтував би форму
-    // з чужими значеннями й новою версією, і наступний клік «Зберегти» тихо
-    // затер би чужу правку. Перечитує людина — кнопкою під причиною.
+    // ⛔ On `409` the list is NOT re-read: a fresh row would remount the form
+    // with someone else's values and a new version, and the next click on "Save" would silently
+    // overwrite someone else's edit. The person re-reads with the button under the reason.
     //
-    // ⚠ Решту відмов — перечитати: `422 collectionScheduleNotApplied` означає,
-    // що рядок УЖЕ збережено (з новою версією й `lastError`), а `404` — що
-    // його вже немає.
+    // ⚠ Re-read for the other refusals: `422 collectionScheduleNotApplied` means
+    // the row is ALREADY saved (with a new version and `lastError`), and `404` — that
+    // it is already gone.
     if (!(error instanceof EcrApiError && error.problem.status === 409)) {
       void queryClient.invalidateQueries({ queryKey: schedulesKey });
-      // L9-30: `422` («збережено, але не поставлено») створив рядок, а `404` на видаленні — рядка вже немає:
-      // у обох випадках лічильник розкладів з'єднання змінився, хоч мутація впала.
+      // L9-30: `422` ("saved but not registered") created a row, and `404` on delete — the row is already gone:
+      // in both cases the connection's schedule counter changed even though the mutation failed.
       countersChanged();
     }
   };
@@ -136,7 +136,7 @@ export function CollectionScheduleTab({
     onError: onFailure,
   });
 
-  // Ім'я для читалки: голий `Loader` оголошується ніяк, і очікування не відрізнити від порожнечі.
+  // A name for the screen reader: a bare `Loader` announces nothing, and waiting is indistinguishable from emptiness.
   if (schedules.isPending) return <Loader size="sm" role="status" aria-label={t('common.loading')} />;
 
   if (schedules.isError) {
@@ -166,12 +166,12 @@ export function CollectionScheduleTab({
       )}
 
       <ScheduleForm
-        // ⚠ Нова версія рядка — нова форма: чернетка завжди відповідає тому
-        // рядку, чию версію вона пошле в `If-Match`.
+        // ⚠ A new row version — a new form: the draft always corresponds to the
+        // row whose version it will send in `If-Match`.
         key={schedule === null ? 'new' : `${schedule.id}:${schedule.rowVersion}`}
         base={schedule}
-        // Залежність можлива лише від розкладу того ж з'єднання (перелік уже відфільтровано
-        // за ним) і не від самого себе; решту (цикли) відхиляє сервер.
+        // A dependency is possible only on a schedule of the same connection (the list is already filtered
+        // by it) and not on itself; the rest (cycles) is rejected by the server.
         candidates={schedules.data.filter((row) => row.id !== schedule?.id)}
         busy={save.isPending || remove.isPending}
         blocked={conflict}
@@ -185,8 +185,8 @@ export function CollectionScheduleTab({
 }
 
 /**
- * Те, що форма посилає: cron, стан і вікно збору та залежність (ФВ-13.15):
- * `dependsOnScheduleId` — нова, `clearDependency` — зняти наявну; обидва відсутні — без змін.
+ * What the form sends: cron, state and collection window and the dependency (FR-13.15):
+ * `dependsOnScheduleId` — new, `clearDependency` — remove the existing; both absent — no change.
  */
 interface ScheduleDraft {
   cron: string;
@@ -197,14 +197,14 @@ interface ScheduleDraft {
 }
 
 /*
- * Межі вікна збору, днів — ті самі, що `CollectionSchedule.Min/MaxLookbackDays`
- * на сервері. ⚠ Повтор, а не джерело правди: сервер однаково відповість `422`,
- * тут межі лише для того, щоб причину було видно ДО кліку.
+ * Collection window limits, days — the same as `CollectionSchedule.Min/MaxLookbackDays`
+ * on the server. ⚠ A repeat, not the source of truth: the server will answer `422` anyway,
+ * the limits here are only so the reason is visible BEFORE the click.
  */
 const LOOKBACK_MIN = 1;
 const LOOKBACK_MAX = 366;
 
-/** Вікно, з яким сервер заводить розклад, якщо поле не прийшло. */
+/** The window with which the server creates a schedule if the field did not come. */
 const LOOKBACK_DEFAULT = 7;
 
 function ScheduleForm({
@@ -216,22 +216,22 @@ function ScheduleForm({
   onRemove,
 }: {
   base: CollectionSchedule | null;
-  /** Розклади, від яких можна залежати. */
+  /** Schedules that can be depended on. */
   candidates: readonly CollectionSchedule[];
   busy: boolean;
-  /** Конфлікт версій не розв'язаний — зберігати поверх нього не можна. */
+  /** A version conflict is unresolved — saving on top of it is not allowed. */
   blocked: boolean;
   onSave: (draft: ScheduleDraft) => void;
   onRemove: () => void;
 }): JSX.Element {
   const [cron, setCron] = useState(base?.cron ?? '');
   const [isEnabled, setEnabled] = useState(base?.isEnabled ?? true);
-  // ⚠ `NumberInput` віддає '' на порожньому полі — це не нуль, а «не введено».
+  // ⚠ `NumberInput` returns '' on an empty field — that is not zero but "not entered".
   const [lookback, setLookback] = useState<number | string>(base?.lookbackDays ?? LOOKBACK_DEFAULT);
   const [confirming, setConfirming] = useState(false);
-  // ⛔ WCAG 2.4.3: «Видалити» зникає з дерева в мить кліку — без переносу фокус падав на `body`, і
-  // клавіатурний користувач опинявся на початку сторінки. Підтвердження бере фокус на «Скасувати»
-  // (безпечна дія), а скасування повертає його на «Видалити».
+  // ⛔ WCAG 2.4.3: "Delete" disappears from the tree at the moment of the click — without a transfer focus fell to `body`, and
+  // a keyboard user ended up at the top of the page. The confirmation takes focus to "Cancel"
+  // (the safe action), and cancelling returns it to "Delete".
   const removeRef = useRef<HTMLButtonElement>(null);
   const cancelRef = useRef<HTMLButtonElement>(null);
   const confirmShown = useRef(false);
@@ -277,8 +277,8 @@ function ScheduleForm({
         description={t('schedule.cronHint')}
         value={cron}
         onChange={(event) => setCron(event.currentTarget.value)}
-        // ⛔ Причина видима ДО кліку, а кнопка недоступна: сервер відхилив би
-        // цей вираз однаково, лише пізніше й після очікування.
+        // ⛔ The reason is visible BEFORE the click, and the button is unavailable: the server would reject
+        // this expression anyway, only later and after waiting.
         error={problem === null ? undefined : t(problem.key, problem.params)}
         spellCheck={false}
         autoComplete="off"
@@ -292,8 +292,8 @@ function ScheduleForm({
         onChange={setLookback}
         min={LOOKBACK_MIN}
         max={LOOKBACK_MAX}
-        // ⚠ Без підрізання: мовчки замінити 400 на 366 означало б зберегти не
-        // те, що людина ввела. Причина видима, кнопка недоступна.
+        // ⚠ Without clamping: silently replacing 400 with 366 would mean saving not
+        // what the person entered. The reason is visible, the button is unavailable.
         clampBehavior="none"
         allowDecimal={false}
         allowNegative={false}
@@ -304,8 +304,8 @@ function ScheduleForm({
         label={t('schedule.dependsOn')}
         description={t('schedule.dependsOnHint')}
         placeholder={t('schedule.dependsOnNone')}
-        // ⚠ «Без залежності» — ще й опція переліку: хрестик Mantine має `aria-hidden` і `tabIndex=-1`,
-        // тож із клавіатури чи читалкою зняти залежність інакше нема чим.
+        // ⚠ "No dependency" is also a list option: the Mantine cross has `aria-hidden` and `tabIndex=-1`,
+        // so there is otherwise no way to remove the dependency from the keyboard or screen reader.
         data={[
           { value: '', label: t('schedule.dependsOnNone') },
           ...candidates.map((row) => ({
@@ -315,7 +315,7 @@ function ScheduleForm({
         ]}
         value={dependsOn}
         onChange={(value) => setDependsOn(value === '' ? null : value)}
-        // «—»: порожній вибір знімає залежність (`clearDependency`).
+        // "—": an empty choice removes the dependency (`clearDependency`).
         clearable
         data-schedule-depends-on=""
       />
@@ -363,14 +363,14 @@ function ScheduleForm({
           ml="auto"
           loading={busy}
           disabled={problem !== null || !lookbackValid || !dirty || blocked}
-          // ⛔ Шле рівно те, що в полі: обрізання — справа сервера, і тоді
-          // збережене значення збігається з тим, що людина бачила.
+          // ⛔ Sends exactly what is in the field: clamping is left to the server, and then
+          // the stored value matches what the person saw.
           onClick={() =>
             onSave({
               cron,
               isEnabled,
               lookbackDays,
-              // Лише змінене: без змін залежність на сервері лишається як є.
+              // Only what changed: without changes the dependency on the server stays as is.
               ...(dependsOnId !== null && dependsOnId !== initialDependency
                 ? { dependsOnScheduleId: dependsOnId }
                 : {}),
@@ -385,14 +385,14 @@ function ScheduleForm({
   );
 }
 
-/** Стан уже заведеного розкладу: чи поставлено, коли збирав востаннє. */
+/** State of an already created schedule: whether registered, when it last collected. */
 function ScheduleState({ schedule }: { schedule: CollectionSchedule }): JSX.Element {
   return (
     <Stack gap="xs">
       {schedule.lastError !== null && (
-        // ⚠ Текст причини — сирий текст планувальника, а не рядок каталогу:
-        // сервер кладе в `LastError` повідомлення винятку. Тому — у `Code`:
-        // він читається як технічна подробиця, а не як речення інтерфейсу.
+        // ⚠ The reason text is raw scheduler text, not a catalog string:
+        // the server puts the exception message into `LastError`. Hence — in `Code`:
+        // it reads as a technical detail, not as an interface sentence.
         <Alert color="statusError" title={t('schedule.notApplied')} data-last-error="">
           <Stack gap="xs">
             <Code block>{schedule.lastError}</Code>

@@ -10,24 +10,24 @@ import type { DataSource } from './dataSourceApi';
 import { useCollectionSchedules } from './useCollectionSchedules';
 
 /**
- * Вкладка «Schedule» шухляди з'єднання (`UI-09`, `ФВ-14.3`).
+ * The "Schedule" tab of the connection drawer (`UI-09`, `FR-14.3`).
  *
- * ⚠ Розклад належить СУТНОСТІ джерела, а не з'єднанню
- * (`CreateCollectionScheduleRequest.sourceEntityId`). Тому вкладка — перелік
- * розкладів цього з'єднання (сервер фільтрує `?dataSource=<code>`) і вибір
- * однієї сутності, для якої наявний `CollectionScheduleTab` дає створити,
- * змінити чи прибрати розклад. Не форма на кожну сутність: у з'єднання їх
- * буває тисячі, і тисяча форм — це і повільно, і нечитабельно.
+ * ⚠ A schedule belongs to a source ENTITY, not to the connection
+ * (`CreateCollectionScheduleRequest.sourceEntityId`). So the tab is a list
+ * of this connection's schedules (the server filters `?dataSource=<code>`) and a choice of
+ * one entity for which the existing `CollectionScheduleTab` lets one create,
+ * change or remove a schedule. Not a form per entity: a connection can have
+ * thousands of them, and a thousand forms are both slow and unreadable.
  *
- * ⚠ Сутності беруться з того самого запиту `['sources']`, що й таблиця над
- * з'єднаннями, — окремого звернення вкладка не робить.
+ * ⚠ Entities come from the same `['sources']` query as the table above the
+ * connections — the tab makes no separate request.
  *
- * ⛔ `L10`: відмова читання розкладів — `ErrorAlert`, а не «розкладів немає».
+ * ⛔ `L10`: a schedule read refusal is an `ErrorAlert`, not "no schedules".
  *
- * ⛔ `readOnly` — перелік видно, а вибору сутності й форми створення/правки/видалення НЕМАЄ (не
- * вимкнені): під симуляцією сервер відхиляє кожну зміну (`ECR-SIM-0403`). Права
- * `Integration.EditSchedule` вкладка не перевіряє сама — це робить шухляда, яка без нього вкладку
- * не показує взагалі.
+ * ⛔ `readOnly` — the list is visible, but the entity choice and the create/edit/delete forms are ABSENT (not
+ * disabled): under simulation the server rejects every change (`ECR-SIM-0403`). The right
+ * `Integration.EditSchedule` is not checked by the tab itself — that is done by the drawer, which does not show the tab
+ * at all without it.
  */
 export function DataSourceScheduleTab({
   source,
@@ -80,7 +80,7 @@ export function DataSourceScheduleTab({
                   {readOnly ? (
                     <Text size="sm">{schedule.sourceEntityName ?? schedule.sourceEntityCode}</Text>
                   ) : (
-                    /* Кнопка, а не клац по рядку: з клавіатури рядок недосяжний. */
+                    /* A button, not a click on the row: the row is unreachable from the keyboard. */
                     <Anchor
                       component="button"
                       type="button"
@@ -107,8 +107,8 @@ export function DataSourceScheduleTab({
                   {(() => {
                     const target = schedules.data.find((row) => row.id === schedule.dependsOnScheduleId);
 
-                    // ⚠ Залежність є, а цілі в переліку немає (прибрана в сусідній вкладці): «—»
-                    // збрехало б «без залежності», тож видно хоча б номер розкладу.
+                    // ⚠ A dependency exists but the target is not in the list (removed in a neighbouring tab): "—"
+                    // would lie "no dependency", so at least the schedule number is visible.
                     if (schedule.dependsOnScheduleId == null) return '—';
                     if (target === undefined) return `#${String(schedule.dependsOnScheduleId)}`;
 
@@ -138,7 +138,7 @@ export function DataSourceScheduleTab({
       )}
 
       {!readOnly && selected !== null && (
-        // ⚠ Нова сутність — нова форма: чернетка однієї не переходить в іншу.
+        // ⚠ A new entity — a new form: one's draft does not carry over to another.
         <CollectionScheduleTab key={selected} sourceEntityId={selected} dataSource={source.code} />
       )}
     </Stack>

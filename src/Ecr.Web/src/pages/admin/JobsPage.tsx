@@ -37,57 +37,57 @@ import { Timestamp } from '@/shared/ui/Timestamp';
 import { TwoLine } from '@/shared/ui/TwoLine';
 import { useUrlParamsSetter, useUrlState } from '@/shared/ui/useUrlState';
 
-/** Вміст шторки задачі — лінивим чанком: шторка закрита за замовчуванням (`L2`). */
+/** Job drawer content — a lazy chunk: the drawer is closed by default (`L2`). */
 const JobDetailBody = lazy(() => import('@/features/jobs/JobDetailBody'));
 
-/** Вкладка «Statistics» — лінивим чанком: відкривають її рідше, ніж журнал (`D-132`). */
+/** «Statistics» tab — a lazy chunk: it is opened less often than the log (`D-132`). */
 const JobStatisticsPanel = lazy(() => import('@/features/jobs/statistics/JobStatisticsPanel'));
 
-/** Значення `?tab=` вкладки статистики; журнал — без параметра. */
+/** Value of the statistics tab's `?tab=`; the log — without a parameter. */
 const StatisticsTab = 'stats';
 
-/** ✎ integ-job-windows-screen: вкладка «Schedules» (час фонових задач) — лінивим чанком. */
+/** ✎ integ-job-windows-screen: «Schedules» tab (time of background jobs) — a lazy chunk. */
 const JobWindowsPanel = lazy(() => import('@/features/jobs/windows/JobWindowsPanel'));
 
-/** Діалог «Find a job by id» — лінивим чанком: потрібен рідко. */
+/** «Find a job by id» dialog — a lazy chunk: needed rarely. */
 const FindJobModal = lazy(() => import('@/features/jobs/FindJobModal'));
 
-/** Адреса документа задачі — з реєстру маршрутів (`JobFacts` про маршрути не знає). */
+/** Job document address — from the route registry (`JobFacts` knows nothing about routes). */
 function documentHrefOf(id: number): string {
   return generatePath(routes.documentDetail.path, { id: String(id) });
 }
 
 /**
- * Стани, у яких задачу ще є що скасовувати.
+ * States in which there is still something to cancel in a job.
  *
- * ⛔ Перелік звірений з сервером, а не вигаданий: `CancelJobHandler.Active`
- * (`IntegrationHandlers.cs`) містить рівно `Queued` і `Running`, решта
- * (`Succeeded`, `Failed`, `Cancelled`) термінальні й дають `409`
- * (`ECR-JOB-0409`). Кнопка, показана термінальній задачі, — це підтвердження,
- * заздалегідь приречене на відмову сервера.
+ * ⛔ The list is reconciled with the server, not invented: `CancelJobHandler.Active`
+ * (`IntegrationHandlers.cs`) contains exactly `Queued` and `Running`, the rest
+ * (`Succeeded`, `Failed`, `Cancelled`) are terminal and give `409`
+ * (`ECR-JOB-0409`). A button shown for a terminal job is a confirmation
+ * doomed in advance to a server refusal.
  */
 const CancellableStates: readonly string[] = ['Queued', 'Running'];
 
-/** Чи можна ще просити задачу зупинитися. */
+/** Whether one can still ask the job to stop. */
 export function isCancellable(state: string): boolean {
   return CancellableStates.includes(state);
 }
 
 /**
- * Чи показувати «Скасувати» (S-2 аудиту 2026-11, `D-496`): задача ще активна, і вона або власна, або в
- * користувача є `System.RunJob`. Чужу задачу з самим `System.ViewHealth` сервер відхилить `403`
- * (`CancelJobHandler`) — кнопки, яка не працює, бути не має.
+ * Whether to show «Cancel» (S-2 of the 2026-11 audit, `D-496`): the job is still active, and it is either the user's own or the
+ * user has `System.RunJob`. Someone else's job with only `System.ViewHealth` the server rejects with `403`
+ * (`CancelJobHandler`) — there must be no button that does not work.
  */
 export function canCancelJob(state: string, isOwnJob: boolean, hasRunJob: boolean): boolean {
   return isCancellable(state) && (isOwnJob || hasRunJob);
 }
 
 /**
- * Стани фільтра «States».
+ * States of the «States» filter.
  *
- * ⚠ Підписи — `t(statusKey('job', '…'))` ЛІТЕРАЛАМИ, а не в циклі за змінною:
- * сторож каталогу (`EndpointCoverageTests`) розбирає саме виклик із
- * літералом, і складений ключ лишився б для нього невидимим.
+ * ⚠ Labels are `t(statusKey('job', '…'))` as LITERALS, not in a loop over a variable:
+ * the catalog guard (`EndpointCoverageTests`) parses exactly a call with
+ * a literal, and a composed key would stay invisible to it.
  */
 function stateOptions(): readonly FilterOption[] {
   return [
@@ -102,14 +102,14 @@ function stateOptions(): readonly FilterOption[] {
   ];
 }
 
-/** Рядок, за яким шукає поле пошуку: назва, ідентифікатор, автор, документ, повідомлення. */
+/** The string the search field searches: name, identifier, author, document, message. */
 function searchText(job: JobSummary): string {
   return [
     projectRecalcTitle(job) ?? jobKindLabel(job.jobCode),
     humanizeJobId(job.jobId),
     job.jobId,
     jobAuthor(job.createdByDisplayName),
-    // ✎ AC-7: і ім'я документа, і «Document N» — шукати можна за будь-яким.
+    // ✎ AC-7: both the document name and «Document N» — one can search by either.
     jobDocumentName(job) ?? '',
     job.documentId === null || job.documentId === undefined ? '' : t('jobs.openDocument', { id: job.documentId }),
     job.message ?? '',
@@ -118,7 +118,7 @@ function searchText(job: JobSummary): string {
     .toLocaleLowerCase();
 }
 
-/** Значення `?since=` для плитки «failed in 24 h». */
+/** Value of `?since=` for the «failed in 24 h» tile. */
 const FailedWindow = '24h';
 
 function isWithinLastDay(updatedAt: string): boolean {
@@ -126,22 +126,22 @@ function isWithinLastDay(updatedAt: string): boolean {
 }
 
 /**
- * Журнал фонових задач (`/admin/jobs`).
+ * Background job log (`/admin/jobs`).
  *
- * ⚠ UI-28 (макет `screens-ops.js` `/admin/jobs`, `32-jobs.png`; KIT.md §3):
- * шаблон переліку — пояснення під заголовком, смуга «виконуються / у черзі /
- * провалені», рядок фільтрів, таблиця без кнопок у рядку, шторка задачі
- * `?panel=<jobId>` з причиною провалу, кореляцією й діями.
+ * ⚠ UI-28 (mockup `screens-ops.js` `/admin/jobs`, `32-jobs.png`; KIT.md §3):
+ * list template — explanation under the heading, strip «running / queued /
+ * failed», filter row, table without buttons in the row, job drawer
+ * `?panel=<jobId>` with failure reason, correlation and actions.
  *
- * ⛔ До шаблону задачу стежили карткою над журналом, а «Watch», «Cancel job»,
- * «Restart» і «Download» стояли в КОЖНОМУ рядку: колонка дій займала третину
- * ширини, і при 1280 px таблиця вилазила за край (`X-22`). Дії переїхали в
- * підвал шторки — там вони стосуються однієї, явно обраної задачі.
+ * ⛔ Before the template a job was tracked by a card above the log, and «Watch», «Cancel job»,
+ * «Restart» and «Download» stood in EVERY row: the actions column took a third of the
+ * width, and at 1280 px the table overflowed the edge (`X-22`). The actions moved to the
+ * drawer footer — there they concern one, explicitly selected job.
  *
- * ⛔ Ідентифікатор відкритої задачі — в адресі (`?panel=`). Саме це посилання
- * надсилають адміністраторові зі словами «подивись, чому впало». Старі
- * посилання `?id=<jobId>` (`SourcesPage`, `RegistryImpactPage`, листи)
- * перекладаються в `?panel=` — вони й далі відкривають ту саму задачу.
+ * ⛔ The identifier of the open job is in the address (`?panel=`). It is exactly this link
+ * that is sent to the administrator with the words «look at why it failed». Old
+ * links `?id=<jobId>` (`SourcesPage`, `RegistryImpactPage`, emails)
+ * are translated into `?panel=` — they still open the same job.
  */
 export function JobsPage(): JSX.Element {
   const queryClient = useQueryClient();
@@ -154,45 +154,45 @@ export function JobsPage(): JSX.Element {
   const [query] = useUrlState('q');
   const [type] = useUrlState('type');
   const [state] = useUrlState('state');
-  // N4-03: плитка «failed in 24 h» ставить `state=Failed` + `since=24h`, щоб перелік рахувався тим самим
-  // предикатом, що й число на плитці. Випадаючий фільтр стану лишається «усі провалені».
+  // N4-03: the «failed in 24 h» tile sets `state=Failed` + `since=24h`, so that the list is counted by the same
+  // predicate as the number on the tile. The state dropdown filter stays «all failed».
   const [since] = useUrlState('since');
-  // ✎ UAT recalc-progress (a5): проєкт і батько розкладу — фільтри СЕРВЕРА (до стелі переліку), теж в адресі.
+  // ✎ UAT recalc-progress (a5): project and schedule parent are SERVER filters (up to the list ceiling), also in the address.
   const [projectParam] = useUrlState('project');
   const [parent] = useUrlState('parent');
   const projectFilter = projectParam === null || Number.isNaN(Number(projectParam)) ? null : Number(projectParam);
   const projects = useQuery({ ...projectsQuery });
 
-  // ⚠ Старе посилання `?id=` — у `?panel=`, заміною історії: «Назад» не має
-  // повертати на адресу, яка одразу ж переписується знову.
+  // ⚠ The old `?id=` link goes to `?panel=`, replacing history: «Back» must not
+  // return to an address that is immediately rewritten again.
   useEffect(() => {
     if (legacyId !== null) setParams({ panel: rawJobId(legacyId), id: null });
   }, [legacyId, setParams]);
 
-  // `since` має сенс лише при `state=Failed`: інакше (стан змінено/скинуто) залишок не має «прилипнути»
-  // до наступного ручного вибору «Failed».
+  // `since` only makes sense with `state=Failed`: otherwise (state changed/reset) the leftover must not «stick»
+  // to the next manual choice of «Failed».
   useEffect(() => {
     if (since !== null && state !== 'Failed') setParams({ since: null });
   }, [since, state, setParams]);
 
-  // ⛔ `BE-08`. «Лише мої» знятий за замовчуванням — екран відкривається лише з
-  // правом `System.ViewHealth`, і для його власника звуження до своїх було б
-  // несподіванкою. ✎ UI-28: прапорець — в адресі (`?mine=1`), як і решта
-  // фільтрів рядка: «Назад» повертає ціле подання, а не половину.
+  // ⛔ `BE-08`. «Only mine» is off by default — the screen opens only with
+  // the `System.ViewHealth` right, and for its owner narrowing to their own would be
+  // a surprise. ✎ UI-28: the flag is in the address (`?mine=1`), like the rest of
+  // the row's filters: «Back» returns the whole view, not half.
   const mineOnly = mine === '1';
   const jobs = useRecentJobs(mineOnly, { projectId: projectFilter, parentJobId: parent });
   const all = jobs.data;
 
   const [finding, setFinding] = useState(false);
 
-  // ⚠ Підтверджувана задача тримається ЦІЛКОМ, а не самим `jobId`: діалог
-  // «справді скасувати?» називає, ЩО саме зупиняється.
+  // ⚠ The job being confirmed is held AS A WHOLE, not just its `jobId`: the dialog
+  // «really cancel?» names WHAT exactly is being stopped.
   const [confirming, setConfirming] = useState<{ jobId: string } | null>(null);
 
-  // ⚠ Відповідь на скасування — `202`, не новий стан: задача бачить токен і
-  // закривається `Cancelled` на найближчій межі батчу. Тому інвалідуються ОБИДВА
-  // ключі — перелік і стан задачі в шторці: `['job', id]` не є нащадком
-  // `['jobs']`, і одна інвалідація лишила б відкриту шторку зі старим `Running`.
+  // ⚠ The response to cancellation is `202`, not a new state: the job sees the token and
+  // closes as `Cancelled` at the nearest batch boundary. So BOTH keys are invalidated —
+  // the list and the job state in the drawer: `['job', id]` is not a descendant of
+  // `['jobs']`, and one invalidation would leave the open drawer with a stale `Running`.
   const cancel = useCancelJob(() => {
     const cancelled = confirming;
 
@@ -205,18 +205,18 @@ export function JobsPage(): JSX.Element {
     }
   });
 
-  // ⚠ `ФВ-14.26`: спінер на кнопці — лише після 100 мс дії, не з першого кадру.
+  // ⚠ `FR-14.26`: the spinner on the button — only after 100 ms of the action, not from the first frame.
   const cancelLoading = usePendingLoading(cancel.isPending);
 
   /*
-   * ⛔ Смуга — з `GET /jobs/summary` (LS-F), а не з переліку: перелік — лише
-   * останні задачі, і лічба по ньому видавала б себе за стан усієї черги.
-   * «failed in 24 h» з переліку не порахувати взагалі. Поки лічильників немає
-   * (або відмова) — смуги немає (`D15-06`), а не нулі.
+   * ⛔ The strip is from `GET /jobs/summary` (LS-F), not from the list: the list is only
+   * the latest jobs, and counting over it would pass itself off as the state of the whole queue.
+   * «failed in 24 h» cannot be counted from the list at all. While there are no counters
+   * (or a failure) — there is no strip (`D15-06`), not zeros.
    *
-   * ⚠ Середня затримка старту — підказкою «у черзі», а не четвертим числом:
-   * показник смуги — ціле число, а секунди з десятими в ньому збрехали б
-   * округленням. `null` (за добу не стартувало нічого) — підказки немає.
+   * ⚠ The average start delay is a «queued» hint, not a fourth number:
+   * a strip indicator is an integer, and seconds with tenths in it would lie by
+   * rounding. `null` (nothing started in a day) — no hint.
    */
   const counters = useJobsSummary(mineOnly).data;
   const latency = counters?.avgStartLatencyMs;
@@ -237,7 +237,7 @@ export function JobsPage(): JSX.Element {
           { id: 'Failed', label: t('jobs.statFailed'), tone: 'danger', value: counters.failed24h },
         ] satisfies readonly [StatItem, StatItem, StatItem]);
 
-  // ⚠ Типи — лише ті, що є в переліку: варіант, який нічого не покаже, — шум.
+  // ⚠ Types are only those present in the list: an option that shows nothing is noise.
   const typeOptions: FilterOption[] = [];
   for (const job of all ?? []) {
     if (!typeOptions.some((option) => option.value === job.jobCode)) {
@@ -245,7 +245,7 @@ export function JobsPage(): JSX.Element {
     }
   }
 
-  // Читабельні назви — за абеткою, а не в порядку, у якому задачі зустрілись у журналі.
+  // Readable names — alphabetical, not in the order in which jobs appeared in the log.
   typeOptions.sort((a, b) => a.label.localeCompare(b.label));
 
   const selectStat = (id: string | null): void => setParams({ state: id, since: id === 'Failed' ? FailedWindow : null });
@@ -261,26 +261,26 @@ export function JobsPage(): JSX.Element {
 
   const summary = panel === null ? undefined : all?.find((job) => job.jobId === panel);
 
-  // ⚠ Стан для ПІДВАЛУ шторки — з `GET /jobs/{id}` (той самий запит, що читає
-  // лінивий вміст), а поки він летить — з рядка переліку. Шторку відкривають і
-  // для задачі поза переліком останніх.
+  // ⚠ State for the drawer FOOTER — from `GET /jobs/{id}` (the same request that reads
+  // the lazy content), and while it is in flight — from the list row. The drawer is also opened
+  // for a job outside the latest list.
   const detail = useJobStatus(panel);
   const openState = detail.data?.state ?? summary?.state;
   const openBadge = detail.data ?? summary;
   const documentId = detail.data?.documentId ?? summary?.documentId ?? null;
   const resultUrl = detail.data?.resultUrl ?? summary?.resultUrl ?? null;
 
-  // ⛔ S-2 (`D-496`): екран відкриває `System.ViewHealth`, але це право — лише перегляд. Скасувати чи повторити
-  // можна власну задачу або будь-яку — з `System.RunJob`; сервер перевіряє те саме (`403` на чужу).
+  // ⛔ S-2 (`D-496`): the screen is opened by `System.ViewHealth`, but this right is view-only. Cancel or retry
+  // is allowed for one's own job or any job — with `System.RunJob`; the server checks the same (`403` on someone else's).
   const me = useSession().data;
   const hasRunJob = can(me, ForeignJobPermission);
   const ownJob = isOwnJobOf(detail.data?.createdByUserId ?? summary?.createdByUserId, me?.userId);
 
   const columns: readonly DataTableColumn<JobSummary>[] = [
     {
-      // ⚠ Назва задачі — кнопкою шторки: клац по рядку не має клавіатурного
-      // шляху. Другий рядок — документ і повідомлення сервера (уже
-      // перекладене мовою читача, показується як є).
+      // ⚠ The job name is the drawer button: a click on the row has no keyboard
+      // path. The second line is the document and the server message (already
+      // translated to the reader's language, shown as is).
       key: 'jobCode',
       label: t('jobs.recentCode'),
       sortValue: (job) => projectRecalcTitle(job) ?? jobKindLabel(job.jobCode),
@@ -288,11 +288,11 @@ export function JobsPage(): JSX.Element {
       render: (job) => {
         const target = [
           job.projectCode ?? '',
-          // ✎ AC-7: ім'я документа (як у переліку документів), а не «Document 96».
+          // ✎ AC-7: document name (as in the document list), not «Document 96».
           jobDocumentName(job) ?? '',
-          // ✎ a5: дитина розкладу названа частиною перерахунку проєкту; батько — з лічильниками дітей.
+          // ✎ a5: a schedule child is named a part of the project recalculation; the parent — with child counters.
           job.fanOutParentJobId === null || job.fanOutParentJobId === undefined ? '' : t('jobs.partOfProjectRecalc'),
-          // ⚠ Лише батько РОЗКЛАДУ (є лічильники дітей); старий перерахунок без дітей лишає своє повідомлення.
+          // ⚠ Only the SCHEDULE parent (it has child counters); an old recalculation without children keeps its message.
           isProjectRecalculation(job) && job.fanOut !== null && job.fanOut !== undefined
             ? recalcProgressText(progressOf(job))
             : (job.message ?? ''),
@@ -316,8 +316,8 @@ export function JobsPage(): JSX.Element {
                 {projectRecalcTitle(job) ?? jobKindLabel(job.jobCode)}
               </UnstyledButton>
             }
-            // ⛔ `X-22`: довге повідомлення (ключ експорту на 32 знаки)
-            // обрізається з повним текстом у `title`, а не розсуває таблицю.
+            // ⛔ `X-22`: a long message (an export key of 32 characters)
+            // is truncated with the full text in `title`, and does not stretch the table.
             secondary={
               target === '' ? undefined : (
                 <span className="ecr-ellipsis" title={target} data-job-message="" style={{ maxWidth: 420, display: 'block' }}>
@@ -336,16 +336,16 @@ export function JobsPage(): JSX.Element {
       sortValue: (job) => jobAuthor(job.createdByDisplayName),
     },
     {
-      /* ⚠ Момент СТАРТУ, не постановки: `JobProgress.Begin` перезаписує цей
-         стовпець при запуску. ⛔ `Timestamp` тримає читабельний текст і рівно
-         той рядок сервера в `dateTime`/`title` — для звірки з журналом. */
+      /* ⚠ The moment of START, not of enqueueing: `JobProgress.Begin` overwrites this
+         column at startup. ⛔ `Timestamp` holds the readable text and exactly
+         the server string in `dateTime`/`title` — for cross-checking with the log. */
       key: 'startedAt',
       label: t('jobs.recentStarted'),
       render: (job) => <Timestamp value={job.startedAt} />,
     },
     {
-      // ⚠ Прогрес — лише поки задача йде; провалена чи скасована каже, де
-      // зупинилась. Завершена — порожньо (`D15-06`): 100 % нічого не додають.
+      // ⚠ Progress — only while the job is running; a failed or cancelled one says where it
+      // stopped. A finished one — empty (`D15-06`): 100 % adds nothing.
       key: 'percent',
       label: t('jobs.progress'),
       sortable: false,
@@ -367,7 +367,7 @@ export function JobsPage(): JSX.Element {
       render: (job) => (
         <Stack gap="xs">
           <StatusBadge kind="job" state={badgeStateOf(job)} />
-          {/* ⚠ «Спроба N з M» — лише з другої спроби: сигнал про ретрай. */}
+          {/* ⚠ "Attempt N of M" — only from the second attempt: a retry signal. */}
           <JobAttempt attempt={job.attempt} maxAttempts={job.maxAttempts} />
         </Stack>
       ),
@@ -380,7 +380,7 @@ export function JobsPage(): JSX.Element {
     <ListPage
       header={{
         title: t('jobs.title'),
-        // Пояснення сторінки ЗАМІСТЬ пояснення маршруту, а не другим рядком під ним (batch-2-a, дефект 3).
+        // Page explanation INSTEAD OF the route explanation, not a second line under it (batch-2-a, defect 3).
         description: t('jobs.description'),
         secondary: [
           { label: t('jobs.refresh'), onClick: () => void jobs.refetch() },
@@ -390,8 +390,8 @@ export function JobsPage(): JSX.Element {
       wrapList={(list) => (
         <ListTabs
           value={tab === StatisticsTab || tab === JobWindowsTab ? tab : 'journal'}
-          // ⚠ Параметри ІНШОЇ вкладки не переносяться: фільтри журналу нічого не значать для статистики, і навпаки —
-          // її період та сортування не мають «прилипнути» до журналу. `mine` спільний і лишається.
+          // ⚠ Parameters of ANOTHER tab are not carried over: log filters mean nothing for statistics, and vice versa —
+          // its period and sorting must not "stick" to the log. `mine` is shared and stays.
           onChange={(next) =>
             setParams(
               next === StatisticsTab || next === JobWindowsTab
@@ -440,12 +440,12 @@ export function JobsPage(): JSX.Element {
           ]}
           clearLabel={t('filters.clear')}
           right={
-            /* ⚠ Підказка поруч, а не в назві: знятий прапорець показує ЧУЖІ
-               задачі, і без пояснення відмова 403 у того, хто права не має,
-               читається як збій екрана, а не як межа доступу. */
-            /* ✎ UAT (P3): прапорець без підпису над собою — `FilterInline` (висота поля, по центру), як «Clear»;
-               довга підказка — рядком ПІД фільтрами (і `aria-describedby`), а не поруч, де вона переносилась і
-               зсувала прапорець нижче полів. */
+            /* ⚠ Hint next to it, not in the label: an unchecked flag shows OTHERS'
+               jobs, and without an explanation a 403 refusal for someone without the right
+               reads as a screen failure, not as an access boundary. */
+            /* ✎ UAT (P3): checkbox without a label above it — `FilterInline` (field height, centered), like "Clear";
+               long hint — a line BELOW the filters (and `aria-describedby`), not beside, where it wrapped and
+               pushed the checkbox below the fields. */
             <FilterInline>
               <Checkbox
                 label={t('jobs.mineOnly')}
@@ -462,10 +462,10 @@ export function JobsPage(): JSX.Element {
           size="xs"
           c="dimmed"
           mb="md"
-          // Під рядом фільтрів (той має власний `mb="md"`): підтягнути підказку до прапорця.
+          // Under the filter row (which has its own `mb="md"`): pull the hint up to the checkbox.
           mt={-10}
         >
-          {/* ✎ Приймання 08.11, a5: людська назва права (`permission.System.ViewHealth`), а не сирий код. */}
+          {/* ✎ Acceptance 08.11, a5: human-readable permission name (`permission.System.ViewHealth`), not the raw code. */}
           {t('jobs.mineOnlyHint', { permission: permissionLabel('System.ViewHealth') })}
         </Text>
         </>
@@ -511,19 +511,19 @@ export function JobsPage(): JSX.Element {
                       </Button>
                     )}
                     <JobResultLink resultUrl={resultUrl} />
-                    {/* ⛔ Лише `Queued`/`Running`: термінальній задачі скасовувати
-                        нічого, і сервер відповів би `409` (`ECR-JOB-0409`). Чужу — лише
-                        з `System.RunJob` (S-2): інакше `403`. */}
+                    {/* ⛔ Only `Queued`/`Running`: there is nothing to cancel for a terminal job,
+                        and the server would answer `409` (`ECR-JOB-0409`). Someone else's — only
+                        with `System.RunJob` (S-2): otherwise `403`. */}
                     {canCancelJob(openState, ownJob, hasRunJob) && (
                       <Button variant="outline" color="statusError" onClick={() => setConfirming({ jobId: panel })}>
                         {t('jobs.cancel')}
                       </Button>
                     )}
                     {/*
-                     * ⛔ S-2 (`D-496`): `System.ViewHealth`, яке відкриває маршрут
-                     * `/admin/jobs`, повтору чужої задачі вже НЕ дає — потрібне
-                     * `System.RunJob`. Власність — порівнянням автора з сеансом
-                     * (`isOwnJobOf`); сервер перевіряє те саме сам (`403`).
+                     * ⛔ S-2 (`D-496`): `System.ViewHealth`, which opens the route
+                     * `/admin/jobs`, no longer allows retrying someone else's job — `System.RunJob`
+                     * is required. Ownership — by comparing the author with the session
+                     * (`isOwnJobOf`); the server checks the same itself (`403`).
                      */}
                     <JobRetry
                       jobId={panel}
@@ -577,8 +577,8 @@ export function JobsPage(): JSX.Element {
             color="statusError"
             loading={cancelLoading}
             onClick={() => {
-              // ⛔ L9-37: спінер з'являється лише після 100 мс — до того кнопка
-              // активна, і подвійний клік/Enter слав два скасування.
+              // ⛔ L9-37: the spinner appears only after 100 ms — before that the button
+              // is active, and a double click/Enter sent two cancellations.
               if (cancel.isPending) return;
               if (confirming !== null) cancel.mutate(confirming.jobId);
             }}

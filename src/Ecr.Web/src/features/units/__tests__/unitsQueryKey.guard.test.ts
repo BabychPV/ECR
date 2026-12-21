@@ -4,15 +4,15 @@ import { describe, expect, it } from 'vitest';
 import { queryKeys } from '@/api/queryKeys';
 
 /**
- * Сторож «ключ каталогу одиниць — лише з фабрики» (D13).
+ * Guard "the units catalog key — only from the factory" (D13).
  *
- * ⛔ Предмет. Ключ `['units']` і його префіксні форми (`['units', id, 'detail' | 'usage']`) були літералами
- * в дванадцяти файлах. `UnitsPage` і `UnitEditModal` інвалідовують каталог за префіксом `['units']`; варто
- * одному екрану взяти іншу форму — і після збереження одиниці він мовчки показує застарілий перелік. `tsc`
- * цього не бачить: масив рядків є масивом рядків.
+ * ⛔ Subject. The key `['units']` and its prefix forms (`['units', id, 'detail' | 'usage']`) were literals
+ * in twelve files. `UnitsPage` and `UnitEditModal` invalidate the catalog by the prefix `['units']`; it is enough for
+ * one screen to take another form — and after saving a unit it silently shows a stale list. `tsc`
+ * does not see this: an array of strings is an array of strings.
  *
- * ⚠ Що стереже. Літерал масиву, першим елементом якого стоїть `'units'`, живе лише в `api/queryKeys.ts`.
- * Коментарі й тести не рахуються (згадка в поясненні — не місце; тести читають кеш навмисно).
+ * ⚠ What it guards. An array literal whose first element is `'units'` lives only in `api/queryKeys.ts`.
+ * Comments and tests do not count (a mention in an explanation is not the place; tests read the cache deliberately).
  */
 const Root = path.resolve(process.cwd(), 'src');
 
@@ -26,14 +26,14 @@ function sources(dir: string): string[] {
   });
 }
 
-/** Код без коментарів: згадка в поясненні — не місце. */
+/** Code without comments: a mention in an explanation is not the place. */
 function codeOf(text: string): string {
   return text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:'"`\\])\/\/.*$/gm, '$1');
 }
 
 const UnitsLiteral = /\[\s*['"`]units['"`]\s*[,\]]/;
 
-/** Файли, де ключ одиниць задано літералом `['units'…]` (без коментарів). */
+/** Files where a unit key is given as a literal `['units'…]` (without comments). */
 export function filesWithBareUnitsKey(files: Record<string, string>): string[] {
   return Object.entries(files)
     .filter(([file, text]) => !file.endsWith(`${path.sep}queryKeys.ts`) && UnitsLiteral.test(codeOf(text)))

@@ -2,10 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { activeStateOf } from '../jobTracker';
 
 /**
- * ✎ integ-pi-sync-b71 (огляд L LOW): стан задачі синку для кроку «Джерело». Запит стану, що впав, — «Unknown», а не «у черзі»:
- * інакше шторка показувала б «у черзі» задачі, про яку сервер нічого не сказав.
+ * ✎ integ-pi-sync-b71 (review L LOW): sync job state for the «Source» step. A failed state request is «Unknown», not «queued»:
+ * otherwise the drawer would show «queued» for a job the server said nothing about.
  *
- * ⛔ Доказ: у `activeStateOf` прибрати гілку `unreadable` — «запит стану впав» червоний.
+ * ⛔ Proof: in `activeStateOf` remove the `unreadable` branch — «state request failed» goes red.
  */
 describe('activeStateOf', () => {
   it('без задачі — немає стану', () => {

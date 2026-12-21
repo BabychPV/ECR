@@ -12,8 +12,8 @@ import { calcSubjectsQuery } from './api';
 import { calcSubjectRef, type DatasetSourceShape, type SourceRef } from './draftModel';
 
 /**
- * Незавершений вибір джерела: кожен наступний рівень скидається зміною попереднього. Форма `CalcSubject` («Зовнішній
- * розрахунок») замість таблиці шаблону обирає потік розрахунку (`calcSubjectCode`, тип дозволу потоку — `calcPermitType`).
+ * An incomplete source choice: each next level is reset by a change of the previous one. The `CalcSubject` form («External
+ * calculation») chooses a calculation flow instead of a template table (`calcSubjectCode`, the flow permit type — `calcPermitType`).
  */
 export interface SourcePick {
   readonly templateCode: string | null;
@@ -26,7 +26,7 @@ export interface SourcePick {
 
 export const EmptySourcePick: SourcePick = { templateCode: null, sheetCode: null, tableCode: null, shape: 'Wide' };
 
-/** Готове посилання на джерело або `null`, поки вибір не завершено. */
+/** A ready source reference or `null` until the choice is complete. */
 export function pickRef(pick: SourcePick): SourceRef | null {
   if (pick.shape === 'CalcSubject') {
     return pick.calcSubjectCode !== null && pick.calcSubjectCode !== undefined && pick.calcSubjectCode.length > 0
@@ -39,11 +39,11 @@ export function pickRef(pick: SourcePick): SourceRef | null {
     : null;
 }
 
-/** Підписи полів, яких ще не вибрано (для «Ще потрібно»). */
+/** Labels of fields not yet chosen (for «Still needed»). */
 export function pickMissing(pick: SourcePick): string[] {
   if (pick.shape === 'CalcSubject') {
-    // ✎ integ-calc-pi-4: потік без `calcPermitType` (перелік ще не приїхав) — вибір не завершено: інакше набір створився б без
-    // приєднання шапки дозволу.
+    // ✎ integ-calc-pi-4: a flow without `calcPermitType` (the list has not arrived yet) — the choice is incomplete: otherwise the dataset would be created without
+    // the permit header join.
     return pick.calcSubjectCode === null ||
       pick.calcSubjectCode === undefined ||
       pick.calcSubjectCode.length === 0 ||
@@ -84,8 +84,8 @@ function loadError(cause: unknown): string | undefined {
 }
 
 /**
- * Вибір потоку розрахунку для джерела «Зовнішній розрахунок» (integ-calc-pi-3): перелік потоків із кодом і назвою;
- * вимкнені — з позначкою (перевірка опису не пропустить їх до публікації).
+ * Choosing a calculation flow for the «External calculation» source (integ-calc-pi-3): the list of flows with code and name;
+ * disabled ones — marked (the description check will not let them through to publication).
  */
 function CalcSubjectPicker({
   value,
@@ -96,13 +96,13 @@ function CalcSubjectPicker({
 }): JSX.Element {
   const subjects = useQuery(calcSubjectsQuery);
   const items = subjects.data ?? [];
-  // ✎ integ-calc-pi-4: потік, обраний наперед посиланням, не має типу дозволу, доки перелік не приїхав, — доповнюємо.
+  // ✎ integ-calc-pi-4: a flow chosen in advance by a link has no permit type until the list arrives — we supplement it.
   useEffect(() => {
     const code = value.calcSubjectCode;
     if (code === null || code === undefined || value.calcPermitType !== undefined) return;
     if (subjects.data === undefined) return;
     const found = subjects.data.find((item) => item.code === code);
-    // Невідомий (чи видалений) код з адреси — не вибір: скидаємо, і «Ще потрібно» називає потік.
+    // An unknown (or deleted) code from the address is not a choice: we reset it, and «Still needed» names the flow.
     onChange(found === undefined ? { ...value, calcSubjectCode: null } : { ...value, calcPermitType: found.permitTypeCode ?? null });
   }, [subjects.data, value, onChange]);
   return (
@@ -135,9 +135,9 @@ function CalcSubjectPicker({
 }
 
 /**
- * Вибір джерела набору: форма рядків, далі шаблон → аркуш → таблиця або — для «Зовнішнього розрахунку» — потік
- * розрахунку. Аркуші й таблиці беруться з останньої опублікованої версії шаблону: вʼюху таблиці (`rpt.tbl_…`) має лише
- * опублікована. Потребує `Template.View`.
+ * Dataset source choice: the row form, then template → sheet → table or — for «External calculation» — the calculation
+ * flow. Sheets and tables come from the last published template version: the table view (`rpt.tbl_…`) exists only for a
+ * published one. Requires `Template.View`.
  */
 export function SourceTablePicker({
   value,
@@ -179,7 +179,7 @@ export function SourceTablePicker({
       value={value.shape}
       onChange={(shape) => {
         const next = SHAPES.find((item) => item === shape) ?? 'Wide';
-        // Перехід між таблицею шаблону й потоком розрахунку скидає вибір: спільного в них немає.
+        // Switching between a template table and a calculation flow resets the choice: they have nothing in common.
         onChange(
           (next === 'CalcSubject') === (value.shape === 'CalcSubject') ? { ...value, shape: next } : { ...EmptySourcePick, shape: next },
         );

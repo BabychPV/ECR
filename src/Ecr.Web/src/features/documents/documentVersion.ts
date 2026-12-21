@@ -1,24 +1,24 @@
 import type { DocumentSummary } from '@/api/types';
 
-/** Рядок сортування колонки «Version»: зростання, спадання, без сортування (порядок сервера). */
+/** Sort string of the "Version" column: ascending, descending, no sorting (server order). */
 export type VersionSort = 'asc' | 'desc';
 
-/** Поля рядка переліку, з яких виводиться версія шаблону (контракт RPT-STABLE). */
+/** List row fields from which the template version is derived (contract RPT-STABLE). */
 export type VersionSource = Pick<DocumentSummary, 'templateVersion'>;
 
 /**
- * Версія шаблону рядка — типова `templateVersion` проєкту.
+ * Template version of a row — the project's typical `templateVersion`.
  *
- * ✎ Projects/Documents 08.11: перелік лише за рік, тож версії «за місяць» (`templateVersionByPeriod[період]`) у ньому
- * немає — помісячну гілку прибрано. Порожній рядок — не версія (`null`), інакше колонка малювала б порожній бейдж;
- * `null` — версії немає (старий документ без шаблону чи доступ звужено): «—», а не вигадане «v0».
+ * ✎ Projects/Documents 08.11: the list is only by year, so "per month" versions (`templateVersionByPeriod[period]`) are absent from it —
+ * the per-month branch was removed. An empty string is not a version (`null`), otherwise the column would draw an empty badge;
+ * `null` — no version (an old document without a template or access narrowed): "—", not an invented "v0".
  */
 export function resolveTemplateVersion(source: VersionSource): string | null {
   const base = source.templateVersion;
   return typeof base === 'string' && base.trim() !== '' ? base : null;
 }
 
-/** Сегменти версії для порівняння: «2.10.0» → [2, 10, 0]; нечислові частини порівнюються як текст. */
+/** Version segments for comparison: "2.10.0" → [2, 10, 0]; non-numeric parts are compared as text. */
 function segments(version: string): readonly (number | string)[] {
   return version
     .trim()
@@ -28,8 +28,8 @@ function segments(version: string): readonly (number | string)[] {
 }
 
 /**
- * Порівняння версій «по-людськи»: числа - числами (2.10 > 2.9), текст - текстом; число раніше за текст.
- * Коротша версія, що є початком довшої, менша (2.3 < 2.3.1).
+ * Comparing versions "the human way": numbers as numbers (2.10 > 2.9), text as text; a number before text.
+ * A shorter version that is the start of a longer one is smaller (2.3 < 2.3.1).
  */
 export function compareVersions(a: string, b: string): number {
   const left = segments(a);
@@ -52,19 +52,19 @@ export function compareVersions(a: string, b: string): number {
 }
 
 /**
- * Параметр `sort` переліку документів для колонки «Version» (`sort=templateVersion` / `sort=-templateVersion`);
- * `null` — без сортування (порядок сервера). ✎ Сортування і фільтр версії - СЕРВЕРНІ: сторінка приходить уже впорядкованою.
+ * The `sort` parameter of the document list for the "Version" column (`sort=templateVersion` / `sort=-templateVersion`);
+ * `null` — no sorting (server order). ✎ Sorting and version filter are SERVER-side: the page arrives already ordered.
  */
 export function versionSortParam(sort: VersionSort | null): string | null {
   return sort === null ? null : sort === 'asc' ? 'templateVersion' : '-templateVersion';
 }
 
-/** Варіанти фільтра: версії сторінки плюс уже обрані (під серверним фільтром на сторінці лишаються лише вони). */
+/** Filter options: the page's versions plus already chosen (under the server filter only they stay on the page). */
 export function mergeVersionOptions(onPage: readonly string[], selected: readonly string[]): readonly string[] {
   return [...new Set([...onPage, ...selected])].sort(compareVersions);
 }
 
-/** Різні версії, що є на сторінці, від меншої до більшої. */
+/** Distinct versions present on the page, from smaller to larger. */
 export function distinctVersions(items: readonly VersionSource[]): readonly string[] {
   const found = new Set<string>();
   for (const item of items) {
@@ -74,23 +74,23 @@ export function distinctVersions(items: readonly VersionSource[]): readonly stri
   return [...found].sort(compareVersions);
 }
 
-/** Значення з адреси (`versions=1.0,2.3`) → перелік; порожнє й дублі відкидаються. */
+/** Value from the address (`versions=1.0,2.3`) → list; empty and duplicates are discarded. */
 export function parseVersionsParam(raw: string | null): readonly string[] {
   if (raw === null) return [];
   return [...new Set(raw.split(',').map((part) => part.trim()).filter((part) => part !== ''))];
 }
 
-/** Перелік → значення для адреси; порожній — `null` (параметр прибирається). */
+/** List → value for the address; empty — `null` (the parameter is removed). */
 export function versionsToParam(versions: readonly string[]): string | null {
   return versions.length === 0 ? null : versions.join(',');
 }
 
-/** Значення з адреси → напрямок; невідоме - без сортування, а не помилка. */
+/** Value from the address → direction; unknown - no sorting, not an error. */
 export function parseVersionSort(raw: string | null): VersionSort | null {
   return raw === 'asc' || raw === 'desc' ? raw : null;
 }
 
-/** Цикл кліків по заголовку: без сортування → зростання → спадання → без сортування. */
+/** Click cycle on the header: no sorting → ascending → descending → no sorting. */
 export function nextVersionSort(current: VersionSort | null): VersionSort | null {
   return current === null ? 'asc' : current === 'asc' ? 'desc' : null;
 }

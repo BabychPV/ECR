@@ -16,12 +16,12 @@ import {
 import { attentionRowCount, permitRowWarningsOf, rowLabelsOf, type PeriodRowFindings } from '../rowAttentionStore';
 
 /**
- * ✎ UAT 08.11 (d2), Water Report, рядок «Sea Water Intake»: червоний рядок зі знаком «!» мав причину лише
- * кольором. Тепер підпис рядка несе причину СЛОВАМИ (втрачене посилання + закриті місяці діапазоном) і кнопку
- * «!», що відкриває Issues на цьому пункті.
+ * ✎ UAT 08.11 (d2), Water Report, row "Sea Water Intake": a red row with a "!" sign had its reason only
+ * by colour. Now the row label carries the reason IN WORDS (lost reference + closed months as a range) and a "!"
+ * button that opens Issues at this item.
  *
- * ⛔ Червоне без фіксу: шаблон підпису повертав лише `span.ecr-row-label` — без `ecr-row-attention-reason` і
- * без `data-row-attention-open`.
+ * ⛔ Red without the fix: the label template returned only `span.ecr-row-label` — without `ecr-row-attention-reason` and
+ * without `data-row-attention-open`.
  */
 
 const Months = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP'];
@@ -45,7 +45,7 @@ function column(code: string, header: string, ordinal: number): ColumnDto {
   };
 }
 
-/** Рядок R1 «Sea Water Intake» з утраченим посиланням; січень–серпень закриті; R2 — звичайний. */
+/** Row R1 "Sea Water Intake" with a lost reference; January–August closed; R2 — ordinary. */
 function slice(orphaned = true): TableSliceDto {
   const cellPermissions: Record<string, string> = {};
   for (const code of Months.slice(0, 8)) {
@@ -66,7 +66,7 @@ function slice(orphaned = true): TableSliceDto {
   } as TableSliceDto;
 }
 
-/** Колонка «Permit number» (Lookup на ціль Permits, id 50); у R1 — запис 7. */
+/** Column "Permit number" (Lookup to the Permits target, id 50); in R1 — record 7. */
 function withPermitColumn(dto: TableSliceDto): TableSliceDto {
   return {
     ...dto,
@@ -147,8 +147,8 @@ describe('Water lock: причина червоного рядка словам�
     expect(describeColumns(dto, new Set())).toBeNull();
   });
 
-  // ✎ F13-p209 P2-2: причина називає дозвіл і його чинність; спершу «вибрати чинний дозвіл», потім «відкрити місяць».
-  // ⛔ Червоне без фіксу: текст був загальний `grid.rowAttention.orphaned` — без номера дозволу й чинності.
+  // ✎ F13-p209 P2-2: the reason names the permit and its validity; first "choose a valid permit", then "open the month".
+  // ⛔ Red without the fix: the text was the generic `grid.rowAttention.orphaned` — without the permit number and validity.
   it('Water lock: дозвіл названо з чинністю, порядок — дозвіл, потім відкрити місяць', () => {
     const dto = withPermitColumn(slice());
     const problems = rowLookupProblemsOf(
@@ -167,7 +167,7 @@ describe('Water lock: причина червоного рядка словам�
     expect(reason).not.toContain('grid.rowAttention.orphaned');
     expect(reason.indexOf('permitNotCovering')).toBeLessThan(reason.indexOf('grid.rowAttention.locked'));
 
-    // Той самий текст — у підписі рядка в сітці.
+    // The same text — in the row label in the grid.
     const columns = gridColumns(
       dto, false, NoLocalFlags, {}, { blocked: new Map(), warning: new Map() },
       new Map(), new Map(), new Map(), new Set(), null, null, new Set(), new Map(), new Map(), problems,
@@ -206,10 +206,10 @@ describe('Water lock: причина червоного рядка словам�
 });
 
 /*
- * ✎ F13-p210: попередження правила (h) `PERMIT-VALIDITY` (місяці лише з обчисленими значеннями поза чинністю
- * дозволу) — на самому рядку, жовтим, зі знаком «⚠»; текст — сервера (дозвіл, чинність, місяці, що зробити).
- * Не помилка: стан рядка — `Warning`, «⚠» веде на пункт перевірки, рядок стану рахує його серед «потребують уваги».
- * ⛔ Червоне без фіксу: підпис рядка R2 без попередження був голим `span.ecr-row-label`.
+ * ✎ F13-p210: warning of rule (h) `PERMIT-VALIDITY` (months with only computed values outside the permit's
+ * validity) — on the row itself, yellow, with a "⚠" sign; the text is the server's (permit, validity, months, what to do).
+ * Not an error: the row state is `Warning`, "⚠" leads to the check item, the status row counts it among "need attention".
+ * ⛔ Red without the fix: the R2 row label without a warning was a bare `span.ecr-row-label`.
  */
 describe('F13-p210: попередження дозволу на рядку', () => {
   const Message =
@@ -224,7 +224,7 @@ describe('F13-p210: попередження дозволу на рядку', ()
     periodKey,
     findings: permitRowWarningsOf([
       { tableDefId: 701, rowKey: 'R2', columnCode: 'PermitNumber', ruleCode: 'PERMIT-VALIDITY', severity: 'Warning', message: Message },
-      // Помилка того самого правила, інше правило, знахідка без рядка — не попередження рядка.
+      // An error of the same rule, another rule, a finding without a row — are not a row warning.
       { tableDefId: 701, rowKey: 'R1', columnCode: 'PermitNumber', ruleCode: 'PERMIT-VALIDITY', severity: 'Error', message: 'err' },
       { tableDefId: 701, rowKey: 'R1', columnCode: 'PermitNumber', ruleCode: 'REQ', severity: 'Warning', message: 'req' },
       { tableDefId: 701, rowKey: null, columnCode: null, ruleCode: 'PERMIT-VALIDITY', severity: 'Warning', message: 'tbl' },
@@ -254,7 +254,7 @@ describe('F13-p210: попередження дозволу на рядку', ()
     expect(textOf(find(node, 'ecr-row-attention-reason'))).toBe(Message);
     expect(String(node.attrs['title'])).toBe(`Fresh Water Intake — ${Message}`);
 
-    // Рядок без попередження — як був.
+    // A row without a warning — as it was.
     expect(template(h, { model: { __rowKey: 'R1', __rowLabel: 'Sea Water Intake' } }).cls).toBe('ecr-row-label');
   });
 

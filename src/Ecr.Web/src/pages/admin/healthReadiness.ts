@@ -2,10 +2,10 @@ import { apiFetch, EcrApiError } from '@/api/client';
 import type { HealthReport } from '@/api/types';
 
 /**
- * Відповідь `/health/ready` разом із тим, чи сервер вважає систему готовою.
+ * The `/health/ready` response together with whether the server considers the system ready.
  *
- * `ready: false` — сервер відповів `503`, але з повноцінним звітом перевірок:
- * це стан системи, який треба ПОКАЗАТИ, а не відмова запиту.
+ * `ready: false` — the server answered `503`, but with a full check report:
+ * this is a system state that must be SHOWN, not a request failure.
  */
 export interface Readiness {
   report: HealthReport;
@@ -13,23 +13,23 @@ export interface Readiness {
 }
 
 /**
- * Читає `/health/ready` (аудит U2).
+ * Reads `/health/ready` (audit U2).
  *
- * ⛔ Дефект: `MapHealthChecks` віддає `503` щоразу, коли зведений стан
- * `Unhealthy`, — і саме ТОДІ тіло несе найважливіше: яка перевірка впала і
- * чому. `apiFetch` кидає на будь-якому `!ok`, тож сторінка стану показувала
- * загальну помилку «сервіс недоступний» рівно в ту мить, коли адміністратор
- * відкрив її, щоб дізнатися, ЩО недоступне.
+ * ⛔ Defect: `MapHealthChecks` returns `503` every time the summary state is
+ * `Unhealthy`, — and exactly THEN the body carries the most important: which check failed and
+ * why. `apiFetch` throws on any `!ok`, so the health page showed
+ * a generic «service unavailable» error at exactly the moment when the administrator
+ * opened it to find out WHAT is unavailable.
  *
- * ⚠ Звіт відновлюється з `EcrApiError`, бо `problemBodyOf` (`api/client.ts`)
- * розбирає тіло відмови як `problem+json`: `status` звіту (`"Unhealthy"`)
- * лягає в `problem.status`, а `checks`/`totalDurationMs` — у розширення
- * (`extensions2`). Звіт від справжнього `problem+json` відрізняє сукупність
- * ознак: `errorCode` склав транспорт (`HTTP-503`, тобто в тілі коду немає),
- * `status` — рядок, а не число, і `checks` — масив перевірок правильної форми.
- * `problem+json` від самого ECR (`ECR-SYS-0503`), тіло без звіту, битий JSON
- * чи мережева відмова лишаються помилкою — показ загальної помилки там
- * правильний.
+ * ⚠ The report is restored from `EcrApiError`, because `problemBodyOf` (`api/client.ts`)
+ * parses the failure body as `problem+json`: the report's `status` (`"Unhealthy"`)
+ * lands in `problem.status`, and `checks`/`totalDurationMs` — in the extension
+ * (`extensions2`). A report is distinguished from a real `problem+json` by a combination
+ * of signs: `errorCode` was composed by the transport (`HTTP-503`, i.e. there is no code in the body),
+ * `status` is a string, not a number, and `checks` is an array of checks of the right shape.
+ * A `problem+json` from ECR itself (`ECR-SYS-0503`), a body without a report, broken JSON
+ * or a network failure remain an error — showing a generic error there
+ * is correct.
  */
 export async function fetchReadiness(): Promise<Readiness> {
   try {

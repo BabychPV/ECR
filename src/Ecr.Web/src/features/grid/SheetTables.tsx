@@ -12,164 +12,164 @@ import { tableNumber } from './tableTreeModel';
 import { completeCellNavigation, useCellNavigation } from './cellNavigation';
 
 /**
- * Усі таблиці активного аркуша — ОДНИМ лінивим елементом, сітки монтуються
- * за прокруткою.
+ * All tables of the active sheet — as ONE lazy element, grids are mounted
+ * on scroll.
  *
- * ⛔ Цей модуль існує заради однієї межі: усе, що тягне ядро `RevoGrid`,
- * лежить ЗА виразом `import()` у `DocumentPage.tsx` — отже в окремому чанку,
- * — але потрапляє в дерево React ЗВИЧАЙНИМ рендером, без `React.lazy` і без
- * `<Suspense>`. Обидві половини цього речення куплені вимірюванням, не
- * смаком.
+ * ⛔ This module exists for a single boundary: everything that pulls in the `RevoGrid` core
+ * lies BEHIND an `import()` expression in `DocumentPage.tsx` — hence in a separate chunk
+ * — but gets into the React tree by a REGULAR render, without `React.lazy` and without
+ * `<Suspense>`. Both halves of this sentence were bought by measurement, not by
+ * taste.
  *
- * ⛔ ЩО ЛАМАЛОСЯ (#295). `DocumentPage` малював `<Suspense>`, а всередині —
- * `active.tables.map(...)` з ЛІНИВИМ `DocumentGrid`. На документі чинного
- * розміру (91 таблиця на аркуші — `Ecr.DataGen/DistributionProfile.cs`:
- * `TablesPerDocument = 90` плюс контрольна таблиця гейта; числа зняті з
- * чинного `.xlsm`, `docs/01-as-is-overview.md`) сітка не з'являлася НІКОЛИ.
- * Замір на стенді (`tools/e2e-stand.ps1`, той самий документ, зрізали
- * кількість таблиць):
+ * ⛔ WHAT WAS BREAKING (#295). `DocumentPage` drew a `<Suspense>`, and inside it
+ * `active.tables.map(...)` with a LAZY `DocumentGrid`. On a document of the current
+ * size (91 tables on a sheet — `Ecr.DataGen/DistributionProfile.cs`:
+ * `TablesPerDocument = 90` plus the gate's control table; the numbers were taken from the
+ * current `.xlsm`, `docs/01-as-is-overview.md`) the grid NEVER appeared.
+ * Measurement on the stand (`tools/e2e-stand.ps1`, the same document, with the
+ * number of tables cut):
  *
- *   1 таблиця  → сітка за 3 с     6 таблиць  → не з'явилася (60 с очікування)
- *   4 таблиці  → сітка за 3 с     7, 8, 10   → не з'явилася
- *   5 таблиць  → сітка за 6–13 с  30, 91     → не з'явилася
+ *   1 table  → grid in 3 s     6 tables  → did not appear (60 s wait)
+ *   4 tables → grid in 3 s     7, 8, 10  → did not appear
+ *   5 tables → grid in 6–13 s  30, 91    → did not appear
  *
- * ⛔ ЩО ВИННЕ — і що НЕ винне. Перебрано по черзі, кожне окремим прогоном:
- *   — не «важка» таблиця: шоста ПООДИНЦІ малюється за 3 с, а будь-які шість
- *     поспіль (`tables[6,12)`, `tables[10,16)`) — ні;
- *   — не кількість МЕЖ: `<Suspense>` на кожну таблицю (91 межа) поводиться
- *     так само;
- *   — не `useQueries` довідників: прибраний цілком — цикл лишився;
- *   — не `StrictMode` (`main.tsx`): знятий — цикл лишився;
- *   — не колонка підпису рядка (`__rowLabel`, #280): сітки з нею малюються
- *     за 3 с, щойно кількість таблиць нижча за межу.
- * Винне поєднання `lazy`/`<Suspense>` із великою кількістю компонентів під
- * межею. Статичний імпорт тих самих 91 сітки — 4 с; `import()` у стан через
- * ефект — 5 с; `lazy` з ОДНИМ елементом `SheetTables`, усередині якого ті
- * самі 91 сітка, — знову ніколи.
+ * ⛔ WHAT IS TO BLAME — and what is NOT. Checked one by one, each in a separate run:
+ *   — not a "heavy" table: the sixth one ALONE draws in 3 s, but any six
+ *     in a row (`tables[6,12)`, `tables[10,16)`) do not;
+ *   — not the number of BOUNDARIES: a `<Suspense>` per table (91 boundaries) behaves
+ *     the same way;
+ *   — not the `useQueries` of reference data: removed entirely — the loop remained;
+ *   — not `StrictMode` (`main.tsx`): turned off — the loop remained;
+ *   — not the row-label column (`__rowLabel`, #280): grids with it draw
+ *     in 3 s as soon as the number of tables is below the threshold.
+ * What is to blame is the combination of `lazy`/`<Suspense>` with a large number of components under
+ * the boundary. A static import of the same 91 grids — 4 s; `import()` into state through an
+ * effect — 5 s; `lazy` with ONE `SheetTables` element, inside which the same
+ * 91 grids — never again.
  *
- * ⛔ ЩО ДОДАЄ ЦЯ ВЕРСІЯ і чому цього не досить було зробити в #295. Той
- * пакет прибрав межу очікування — сітки з'явилися, усі 91 за 4–5 с. Але
- * малювати 91 сітку й робити 91 запит зрізу заради екрана, на якому видно
- * одну-дві таблиці, — марна робота, і платить за неї не лише браузер:
- * `GET /documents/{id}/tables/{id}` — найважчий регулярний запит системи
- * (бюджет p95 1.5 с на 500×60, `GetTableSliceHandler`). Тому `DocumentGrid`
- * монтується лише для таблиці, що потрапила у видиму область (або близько
- * до неї), — і лишається змонтованим назавжди.
+ * ⛔ WHAT THIS VERSION ADDS and why it was not enough to do this in #295. That
+ * package removed the wait boundary — grids appeared, all 91 in 4–5 s. But
+ * drawing 91 grids and making 91 slice requests for a screen where one or two tables are visible
+ * is wasted work, and not only the browser pays for it:
+ * `GET /documents/{id}/tables/{id}` is the system's heaviest regular request
+ * (p95 budget 1.5 s on 500×60, `GetTableSliceHandler`). So `DocumentGrid`
+ * is mounted only for a table that has entered the visible area (or is near
+ * it) — and stays mounted forever.
  *
- * ⛔ РОЗМОНТОВУВАТИ ПРИ ПРОКРУТЦІ ГЕТЬ — НЕ МОЖНА, і це не питання швидкості.
- * У `DocumentGrid` живе стан, якого немає більше ніде: незбережені правки
- * (`pending`), підтверджені значення (`overrides`), історія Undo/Redo
- * (`UndoStack`, ≥50 кроків — вимога `B21` §12), виділення, ширини колонок.
- * Розмонтування викинуло б усе це мовчки, а повернення прокрутки назад
- * коштувало б ще одного запиту зрізу.
+ * ⛔ UNMOUNTING ON SCROLL-AWAY IS NOT ALLOWED, and this is not a matter of speed.
+ * `DocumentGrid` holds state that exists nowhere else: unsaved edits
+ * (`pending`), confirmed values (`overrides`), Undo/Redo history
+ * (`UndoStack`, ≥50 steps — requirement `B21` §12), selection, column widths.
+ * Unmounting would throw all of this away silently, and scrolling back
+ * would cost one more slice request.
  *
- * ⛔ ВИСОТА ЗАГЛУШКИ — не косметика, а умова, без якої весь механізм
- * безглуздий. Заглушка нульової (чи довільно малої) висоти означає, що всі
- * 91 слот схлопуються в один екран, `IntersectionObserver` бачить їх усі
- * одразу — і монтується знову все. Тому слот кожної таблиці — і порожній, і
- * зайнятий — тримає `minHeight` (`TableSlotMinHeight`), узгоджений із
- * висотою самої сітки (`DocumentGrid`: `style={{ height: '70vh' }}`).
+ * ⛔ THE PLACEHOLDER HEIGHT is not cosmetic but a condition without which the whole mechanism
+ * is meaningless. A placeholder of zero (or arbitrarily small) height means all
+ * 91 slots collapse into one screen, `IntersectionObserver` sees them all
+ * at once — and everything is mounted again. So each table's slot — both empty and
+ * occupied — holds `minHeight` (`TableSlotMinHeight`), matched to
+ * the height of the grid itself (`DocumentGrid`: `style={{ height: '70vh' }}`).
  *
- * ⚠ `minHeight` стоїть на слоті ЗАВЖДИ, а не лише на заглушці, і це теж
- * куплено міркуванням про каскад: щойно змонтована сітка ще не має зрізу і
- * малює власний скелет (`AsyncBoundary`, `skeleton="table"`, ~250 px). Якби
- * слот у цей момент стискався з 70vh до 250 px, розмітка підтягла б наступні
- * таблиці у видиму область — і монтування пішло б ланцюгом, тобто рівно
- * тим, чого ця картка уникає.
+ * ⚠ `minHeight` is on the slot ALWAYS, not only on the placeholder, and this too
+ * was bought by reasoning about the cascade: a freshly mounted grid has no slice yet and
+ * draws its own skeleton (`AsyncBoundary`, `skeleton="table"`, ~250 px). If
+ * the slot shrank from 70vh to 250 px at that moment, the layout would pull the following
+ * tables into the visible area — and mounting would go in a chain, which is exactly
+ * what this card avoids.
  *
- * ⚠ Заголовок таблиці видимий ОДРАЗУ для ВСІХ таблиць, змонтованих і ні:
- * інакше прокрутка сторінкою заглушок не має сенсу — людина не знає, повз що
- * вона їде. Той самий заголовок малює й `DocumentPage` у стані «чанк сітки
- * ще вантажиться», тож розмітка не стрибає між цими двома станами.
+ * ⚠ The table heading is visible IMMEDIATELY for ALL tables, mounted or not:
+ * otherwise scrolling through a page of placeholders makes no sense — the person does not know what
+ * they are passing. The same heading is also drawn by `DocumentPage` in the "grid chunk
+ * is still loading" state, so the layout does not jump between these two states.
  *
- * ⚠ Бюджет збережено, і саме тому тут новий модуль, а не статичний імпорт у
- * `DocumentPage`: `RevoGrid` — 79,1 % джерел чанка сторінки, через нього
- * маршрут важив 259,2 КБ при межі 250 (`D-132`). Vite ріже чанк за виразом
- * `import()`, а не за тим, `lazy` його обгортає чи `then`, — тож розбиття
- * лишилося те саме.
+ * ⚠ The budget is preserved, and that is why this is a new module, not a static import in
+ * `DocumentPage`: `RevoGrid` is 79.1% of the page chunk's sources, because of it
+ * the route weighed 259.2 KB against a limit of 250 (`D-132`). Vite splits the chunk by the
+ * `import()` expression, not by whether `lazy` wraps it or `then` — so the split
+ * stays the same.
  */
 export interface SheetTablesProps {
   readonly documentId: number;
   readonly periodKey: number;
-  /** Останній день періоду (`PeriodDto.periodEnd`) — `asOf` Lookup-пікерів сітки (D1-02); `null` — ще невідомий. */
+  /** The last day of the period (`PeriodDto.periodEnd`) — `asOf` of the grid's Lookup pickers (D1-02); `null` — not yet known. */
   readonly periodEnd?: string | null;
   readonly readOnly: boolean;
   /**
-   * ✎ D-442: стан аркуша (`Draft`/`Submitted`/`Approved`/…) — сітка бере з нього лише ВИГЛЯД (затверджений —
-   * без штриховки) і склад рядків (поданий/затверджений — без додавання й видалення рядків).
+   * ✎ D-442: the sheet state (`Draft`/`Submitted`/`Approved`/…) — the grid takes from it only the LOOK (approved —
+   * without hatching) and the row composition (submitted/approved — no adding or deleting rows).
    */
   readonly sheetState?: string | undefined;
   readonly tables: readonly DocumentTableDto[];
   /**
-   * `stack` — усі таблиці аркуша стосом із лінивим монтуванням (як до `UI-22`);
-   * `single` — на екрані лише вибрана таблиця (макет `docs/design/hybrid`, екран документа).
+   * `stack` — all tables of the sheet in a stack with lazy mounting (as before `UI-22`);
+   * `single` — only the selected table is on screen (mockup `docs/design/hybrid`, document screen).
    *
-   * ⛔ У `single` сітки, які вже змонтовані, НЕ розмонтовуються при перемиканні таблиці, а
-   * лише ховаються: у них живуть незбережені правки й Undo (коментар компонента вище).
+   * ⛔ In `single`, grids that are already mounted are NOT unmounted when switching tables, but
+   * only hidden: unsaved edits and Undo live in them (component comment above).
    */
   readonly layout?: 'stack' | 'single';
-  /** Вибрана таблиця для `single`. */
+  /** The selected table for `single`. */
   readonly selectedTableInstanceId?: number | undefined;
-  /** Перехід від зауваження вимагає іншу таблицю (`single`, `ФВ-5.6`). */
+  /** A jump from a remark requires another table (`single`, `FR-5.6`). */
   readonly onSelectTable?: (tableInstanceId: number) => void;
-  /** Що стоїть перед заголовком вибраної таблиці (`single`): перемикач дерева таблиць. */
+  /** What goes before the selected table's heading (`single`): the table tree toggle. */
   readonly titleStart?: ReactNode;
-  /** Що стоїть праворуч у рядку заголовка (`single`): підказка клавіш (`UI-41`). */
+  /** What goes to the right in the heading row (`single`): the key hint (`UI-41`). */
   readonly titleEnd?: ReactNode;
-  /** ✎ ui-sheet-focus: таблиця «на весь екран» — слот без зарезервованої висоти `TableSlotMinHeight`. */
+  /** ✎ ui-sheet-focus: the table "full screen" — a slot without the reserved height `TableSlotMinHeight`. */
   readonly fullScreen?: boolean;
-  /** ✎ fx-b82-ui-meds: предок і слотів, і дерева таблиць — на ньому `--ecr-grid-h`, щоб дерево (липка колонка) теж не тягнуло сторінку. */
+  /** ✎ fx-b82-ui-meds: the ancestor of both the slots and the table tree — it carries `--ecr-grid-h`, so that the tree (a sticky column) also does not stretch the page. */
   readonly fitHost?: RefObject<HTMLElement | null>;
 }
 
 /**
- * Атрибут слота таблиці: несе `tableInstanceId`.
+ * Table slot attribute: carries `tableInstanceId`.
  *
- * ⚠ Ідентифікатор читається З DOM, а не із замикання, бо спостерігач
- * повідомляє про ЕЛЕМЕНТ. Тримати окрему мапу «вузол → id» означало б завести
- * друге джерело тієї самої відповідності й стежити за його узгодженістю при
- * кожній зміні переліку таблиць.
+ * ⚠ The identifier is read FROM the DOM, not from a closure, because the observer
+ * reports an ELEMENT. Keeping a separate "node → id" map would mean introducing a
+ * second source of the same correspondence and monitoring its consistency on
+ * every change of the table list.
  */
 export const TableSlotAttribute = 'data-table-slot';
 
 /**
- * Зарезервована висота слота таблиці.
+ * Reserved height of a table slot.
  *
- * ⛔ `70vh` — та сама висота, що й у самої сітки (`DocumentGrid`:
- * `style={{ height: '70vh' }}`). Розійшовшись із нею, значення зіпсує рівно
- * те, заради чого існує: менше — і в екран влізе більше слотів, ніж таблиць
- * поміщається насправді; більше — і між таблицями з'явиться порожнеча.
+ * ⛔ `70vh` — the same height as the grid itself (`DocumentGrid`:
+ * `style={{ height: '70vh' }}`). If it diverges from it, the value breaks exactly
+ * what it exists for: smaller — and more slots fit on the screen than tables
+ * really fit; larger — and a gap appears between tables.
  *
- * ⛔ А `+ 160px` (✎ doc-header-1366-2: +32 px - друга зарезервована смуга панелі таблиці на 1181-1500 px, `gridToolbar.css`; було 128) — це рівно те, що змонтована сітка має ПОНАД саму сітку:
- * заголовок таблиці, панель Undo/Redo/Зберегти, рядок стану під панеллю
- * (`.ecr-grid-statusline`, AC-5: +32 px проти 96) і проміжки `gap="xs"`.
- * Без цього доданку слот РОСТЕ в мить, коли приходить зріз, — і сторінка
- * їде під руками.
+ * ⛔ And `+ 160px` (✎ doc-header-1366-2: +32 px - the second reserved strip of the table panel at 1181-1500 px, `gridToolbar.css`; was 128) is exactly what a mounted grid has BEYOND the grid itself:
+ * the table heading, the Undo/Redo/Save panel, the status line under the panel
+ * (`.ecr-grid-statusline`, AC-5: +32 px vs 96) and the `gap="xs"` gaps.
+ * Without this addend the slot GROWS the moment a slice arrives — and the page
+ * moves under the user's hands.
  *
- * ⛔ Ціна цієї дрібниці вже сплачена один раз: `e2e/keyboardPath.spec.ts`
- * («від входу до виходу самою лише клавіатурою») почервонів саме через неї.
- * Прохід міряє кільце фокуса ПІКСЕЛЯМИ: читає прямокутник кнопки
- * «Перевірити», знімає область навколо нього без фокуса, фокусує і знімає
- * ще раз (`e2e/focus.ts`). Доки слоти росли, сторінка встигала зсунутися
- * МІЖ цими двома знімками — обрізка переставала накривати кнопку і
- * накривала нерухому шапку, обидва знімки виходили однакові, і вимір давав
- * «кільце фокуса невидиме — різниця 0.00 %». Тобто зламана перевірка
- * вказувала не туди: кільце було на місці, їхала сторінка.
+ * ⛔ The price of this detail has already been paid once: `e2e/keyboardPath.spec.ts`
+ * ("from login to logout using only the keyboard") went red precisely because of it.
+ * The pass measures the focus ring in PIXELS: it reads the rectangle of the "Check" button,
+ * captures the area around it without focus, focuses and captures
+ * again (`e2e/focus.ts`). While the slots grew, the page managed to shift
+ * BETWEEN these two captures — the crop stopped covering the button and
+ * covered the fixed header, both captures came out identical, and the measurement gave
+ * "focus ring invisible — difference 0.00%". So the broken check
+ * pointed the wrong way: the ring was in place, the page was moving.
  *
- * ⚠ Постійна висота слота — не косметика й не «догодити прогону»: сторінка,
- * яка стрибає під час завантаження, однаково промахує повз кнопку і в руках
- * людини. Тримає це число `e2e/lazyTables.spec.ts` — він порівнює висоту
- * порожнього слота з висотою змонтованого і падає, щойно вони розійшлися.
+ * ⚠ The constant slot height is not cosmetic and not "to please the run": a page
+ * that jumps during loading misses the button in a person's hands too. This number is held
+ * by `e2e/lazyTables.spec.ts` — it compares the height of an empty slot with the height of a
+ * mounted one and fails as soon as they diverge.
  */
 export const TableSlotMinHeight = `calc(${GridHeight} + 160px)`;
 
 /**
- * Наскільки раніше за появу в екрані монтувати сітку.
+ * How much earlier than appearing on screen to mount the grid.
  *
- * ⚠ Не нуль: зріз таблиці приходить не миттєво (бюджет p95 1.5 с), і
- * монтування рівно в мить появи означало б, що людина завжди бачить спершу
- * скелет. Запас у 200 px — приблизно третина екрана — дає сітці почати
- * запит, доки слот ще під згином.
+ * ⚠ Not zero: the table slice does not arrive instantly (p95 budget 1.5 s), and
+ * mounting exactly at the moment of appearing would mean the person always sees the skeleton
+ * first. A margin of 200 px — roughly a third of the screen — lets the grid start its
+ * request while the slot is still below the fold.
  */
 export const MountAheadMargin = '200px 0px';
 
@@ -191,19 +191,19 @@ export function SheetTables({
   const single = layout === 'single';
 
   /**
-   * Екземпляри таблиць, чиї сітки вже змонтовані.
+   * Table instances whose grids are already mounted.
    *
-   * ⚠ У межах аркуша множина тільки РОСТЕ — див. заборону розмонтовувати в
-   * коментарі компонента.
+   * ⚠ Within a sheet the set only GROWS — see the ban on unmounting in
+   * the component comment.
    *
-   * ⛔ C1-01: але id, яких на аркуші/періоді вже НЕМАЄ, з неї прибираються
-   * (ефект нижче). Їхні сітки вже розмонтовані перемиканням аркуша (правки
-   * живуть у `pendingStore`, Undo пропало разом із сіткою), а лишені в множині
-   * id при поверненні на аркуш монтували ВСІ колись відвідані сітки одним
-   * комітом — і кожна йшла по свій зріз.
+   * ⛔ C1-01: but ids that are NO LONGER on the sheet/period are removed from it
+   * (effect below). Their grids have already been unmounted by the sheet switch (edits
+   * live in `pendingStore`, Undo vanished with the grid), and ids left in the set
+   * would, on returning to the sheet, mount ALL previously visited grids in one
+   * commit — and each would go for its own slice.
    */
   const [mounted, setMounted] = useState<ReadonlySet<number>>(() => new Set<number>());
-  // ✎ DOCUX L6-клієнт: переліки обов'язкових входів сервера — окремим вузлом (без клієнта запитів — тест, інший екран — немає).
+  // ✎ DOCUX L6-client: the server's required-input lists — as a separate node (without a request client — a test, another screen — none).
   const hasQueryClient = useContext(QueryClientContext) !== undefined;
 
   useEffect(() => {
@@ -222,9 +222,9 @@ export function SheetTables({
     });
   }, [tables]);
 
-  /** Вузли слотів; заповнює React під час фіксації, ДО ефекту нижче. */
+  /** Slot nodes; filled by React during commit, BEFORE the effect below. */
   const slots = useRef(new Map<number, HTMLDivElement>());
-  // ✎ doc-head-a2: сітка вміщується у вікно під шапкою (`gridFitHeight.ts`) — «Go to» не рухає сторінку, а ціль видно.
+  // ✎ doc-head-a2: the grid fits into the window under the header (`gridFitHeight.ts`) — "Go to" does not move the page, and the target is visible.
   const firstSlot = useCallback((): HTMLElement | null => {
     const first = tables.find((table) => slots.current.has(table.tableInstanceId));
 
@@ -232,10 +232,10 @@ export function SheetTables({
   }, [tables]);
   useGridFitHeight(firstSlot, !fullScreen, fitHost);
 
-  // ⛔ T3-10: ліниві таблиці були недосяжні клавіатурою — у заглушці не було фокусованого елемента,
-  // тож Tab проходив повз 90 слотів, і таблицю мав «відкрити» лише скрол. Тепер у заглушці є кнопка
-  // «Load now»: Tab (або Enter) монтує сітку, а фокус, який мала зникла заглушка, переходить на
-  // заголовок таблиці. Рішення дизайну: кнопка, а не Tab-стоп на самому слоті/PageDown-хак.
+  // ⛔ T3-10: lazy tables were unreachable by keyboard — the placeholder had no focusable element,
+  // so Tab passed by 90 slots, and the table had to be "opened" by scroll alone. Now the placeholder has a
+  // "Load now" button: Tab (or Enter) mounts the grid, and the focus that the vanished placeholder had moves to
+  // the table heading. Design decision: a button, not a Tab stop on the slot itself/a PageDown hack.
   const focusedPlaceholder = useRef<number | null>(null);
 
   const mountNow = (id: number): void => {
@@ -251,11 +251,11 @@ export function SheetTables({
   }, [mounted]);
 
   /**
-   * Які слоти спостерігати. `single`: лише вибраний, ще не змонтований, — він єдиний видимий, і
-   * спостерігач змонтує його в першому ж такті (у браузері слот у полі зору одразу).
+   * Which slots to observe. `single`: only the selected one, not yet mounted, — it is the only one visible, and
+   * the observer will mount it on the first tick (in the browser a slot in the viewport is seen at once).
    *
-   * ⚠ Монтування й тут — через спостерігача, а не безумовне: «сітка — лише для того, що видно»
-   * лишається однією обіцянкою для обох режимів (і `renderFeedback.test.tsx` її тримає).
+   * ⚠ Mounting here too goes through the observer, not unconditionally: "a grid — only for what is visible"
+   * stays one promise for both modes (and `renderFeedback.test.tsx` holds it).
    */
   useEffect(() => {
     const candidates = single
@@ -263,9 +263,9 @@ export function SheetTables({
       : tables;
 
     /*
-     * ⚠ Немає `IntersectionObserver` (дуже старий браузер) — монтуємо все, як
-     * робив #295. Це свідома деградація до ПОПЕРЕДНЬОЇ, робочої поведінки, а
-     * не до порожнього екрана: сторінка лишається придатною, просто дорогою.
+     * ⚠ No `IntersectionObserver` (a very old browser) — we mount everything, as
+     * #295 did. This is a deliberate degradation to the PREVIOUS, working behaviour, not
+     * to an empty screen: the page stays usable, just expensive.
      */
     if (typeof IntersectionObserver === 'undefined') {
       if (candidates.some((table) => !mounted.has(table.tableInstanceId))) {
@@ -296,10 +296,10 @@ export function SheetTables({
           const next = new Set(previous);
           for (const id of appeared) next.add(id);
 
-          // ⚠ Та сама множина, якщо нічого не додалося: інакше кожне
-          // спрацювання спостерігача давало б новий `Set`, новий рендер і —
-          // через залежність ефекту нижче — нового спостерігача. Цикл без
-          // кінця і без жодної видимої причини.
+          // ⚠ The same set if nothing was added: otherwise every
+          // observer firing would give a new `Set`, a new render and —
+          // through the effect dependency below — a new observer. An endless loop
+          // without any visible cause.
           return next.size === previous.size ? previous : next;
         });
       },
@@ -307,13 +307,13 @@ export function SheetTables({
     );
 
     /*
-     * ⚠ Спостерігач створюється НАНОВО на кожну зміну `mounted` — і це не
-     * марнотратство, а те, що робить механізм самовідновним. Монтування
-     * змінює розмітку (скелет сітки нижчий за заглушку рівно доти, доки не
-     * прийшов зріз); новий спостерігач при першому ж такті повідомляє про
-     * ПОТОЧНИЙ перетин усіх слотів, що лишилися, — тобто сам добирає ті, які
-     * доїхали у видиму область через цей зсув. Старий, створений до зсуву,
-     * мовчав би про них до наступної прокрутки.
+     * ⚠ The observer is created ANEW on every change of `mounted` — and this is not
+     * waste, but what makes the mechanism self-healing. Mounting
+     * changes the layout (the grid skeleton is lower than the placeholder exactly until
+     * the slice arrives); the new observer on its very first tick reports the
+     * CURRENT intersection of all remaining slots — i.e. it picks up by itself those that
+     * have come into the visible area due to this shift. The old one, created before the shift,
+     * would stay silent about them until the next scroll.
      */
     for (const table of candidates) {
       if (mounted.has(table.tableInstanceId)) continue;
@@ -325,21 +325,21 @@ export function SheetTables({
     return () => observer.disconnect();
 
     /*
-     * ⚠ `tables` тут мусить бути СТАБІЛЬНИМ між рендерами сторінки — інакше
-     * ефект перезапускається на кожен її рендер, а перше повідомлення
-     * спостерігача асинхронне, і черга «створили → знищили → створили» може
-     * не доставити його жодного разу. Тому `DocumentPage` мемоізує групування
-     * аркушів (`useMemo(groupBySheet…)`), і це не косметика там теж.
+     * ⚠ `tables` here must be STABLE between page renders — otherwise the
+     * effect restarts on every render of it, and the observer's first message
+     * is asynchronous, so the queue "created → destroyed → created" may
+     * never deliver it. That is why `DocumentPage` memoizes the grouping
+     * of sheets (`useMemo(groupBySheet…)`), and this is not cosmetic there either.
      */
   }, [tables, mounted, single, selectedTableInstanceId]);
 
   /**
-   * Перехід від зауваження до комірки (`ФВ-5.6`, `cellNavigation.ts`).
+   * A jump from a remark to a cell (`FR-5.6`, `cellNavigation.ts`).
    *
-   * ⚠ Ціль — ПЕРШИЙ екземпляр таблиці з потрібним `tableDefId` на активному
-   * аркуші: зауваження сервера адресоване описом таблиці, не екземпляром.
-   * Таблиці на аркуші немає — запит чекає: сторінка саме перемикає аркуш, і
-   * нові `tables` прийдуть наступним рендером.
+   * ⚠ The target is the FIRST table instance with the needed `tableDefId` on the active
+   * sheet: a server remark is addressed by the table description, not the instance.
+   * No table on the sheet — the request waits: the page is just switching the sheet, and
+   * the new `tables` will arrive with the next render.
    */
   const navigation = useCellNavigation();
   const navigationTarget =
@@ -351,7 +351,7 @@ export function SheetTables({
             : table.tableInstanceId === navigation.tableInstanceId,
         );
 
-  /** Запит, до слота якого вже прокрутили: прокрутка — одна на клік. */
+  /** A request whose slot has already been scrolled to: scrolling is one per click. */
   const scrolledFor = useRef<number | null>(null);
 
   useEffect(() => {
@@ -359,14 +359,14 @@ export function SheetTables({
 
     const id = navigationTarget.tableInstanceId;
 
-    // ⚠ `single`: зауваження в іншій таблиці — спершу вибрати її, інакше слот прихований і
-    // прокручувати нема до чого.
+    // ⚠ `single`: a remark in another table — select it first, otherwise the slot is hidden and
+    // there is nothing to scroll to.
     if (single && id !== selectedTableInstanceId) onSelectTable?.(id);
 
-    // ⛔ Сітка цільової таблиці може бути ще не змонтована (далеко внизу
-    // аркуша): спостерігач змонтує її лише після прокрутки, а плавна
-    // прокрутка сторінки проходить повз 90 заглушок не миттєво. Тому монтуємо
-    // явно, не чекаючи спостерігача.
+    // ⛔ The target table's grid may not be mounted yet (far down
+    // the sheet): the observer mounts it only after scrolling, and the smooth
+    // page scroll passes by 90 placeholders not instantly. So we mount
+    // explicitly, without waiting for the observer.
     if (!mounted.has(id)) {
       setMounted((previous) => (previous.has(id) ? previous : new Set(previous).add(id)));
     }
@@ -374,14 +374,14 @@ export function SheetTables({
     if (scrolledFor.current !== navigation.seq) {
       scrolledFor.current = navigation.seq;
       const slot = slots.current.get(id);
-      // ✎ fx-live-b70-meds AC-2: «Go to» з Issues (`keepPage`) не крутить сторінку до верху таблиці, якщо її слот уже
-      // у вікні (+163…251 px на live): сітка сама прокручується до комірки. Слот за межею вікна — як доти.
+      // ✎ fx-live-b70-meds AC-2: "Go to" from Issues (`keepPage`) does not scroll the page to the top of the table if its slot is already
+      // in the window (+163…251 px on live): the grid scrolls to the cell itself. A slot outside the window — as before.
       const inView = navigation.keepPage === true && slot !== undefined && slot.getBoundingClientRect().top < window.innerHeight;
       if (!inView) slot?.scrollIntoView?.({ block: 'start', behavior: 'smooth' });
     }
 
-    // Зауваження до таблиці цілком: слот у полі зору — перехід завершено.
-    // Решту завершить сітка, коли поставить фокус на комірку.
+    // A remark on the whole table: the slot is in view — the jump is complete.
+    // The grid will finish the rest when it puts focus on the cell.
     if (navigation.rowKey === null) completeCellNavigation(navigation.seq);
   }, [navigation, navigationTarget, mounted, single, selectedTableInstanceId, onSelectTable]);
 
@@ -397,8 +397,8 @@ export function SheetTables({
         const isMounted = mounted.has(id);
         const isSelected = id === selectedTableInstanceId;
 
-        // ⚠ `single`: невибрана й незмонтована таблиця слота не має зовсім — у DOM рівно
-        // одна видима таблиця плюс приховані змонтовані.
+        // ⚠ `single`: an unselected and unmounted table has no slot at all — in the DOM exactly
+        // one visible table plus the hidden mounted ones.
         if (single && !isSelected && !isMounted) return null;
         const navigateTo =
           navigation !== null && navigation.rowKey !== null && navigationTarget === table
@@ -416,17 +416,17 @@ export function SheetTables({
             data-table-slot={id}
             data-table-mounted={isMounted}
             data-table-selected={single ? isSelected : undefined}
-            // ⛔ Саме інлайновий `minHeight`, а не `mih` Mantine: значення —
-            // умова роботи механізму (коментар компонента), і воно має бути
-            // видимим і перевірюваним рівно там, де записане.
-            // ⛔ `single`: прихована сітка — `display: none`, а не розмонтування (правки, Undo).
+            // ⛔ Specifically the inline `minHeight`, not Mantine’s `mih`: the value is
+            // a condition of the mechanism working (component comment), and it must be
+            // visible and verifiable exactly where it is written.
+            // ⛔ `single`: a hidden grid is `display: none`, not unmounted (edits, Undo).
             style={{
               minHeight: fullScreen ? 0 : TableSlotMinHeight,
               display: single && !isSelected ? 'none' : undefined,
             }}
           >
             {single ? (
-              // Макет: `.tablebar` — перемикач дерева, номер і назва таблиці (`h2`).
+              // Mockup: `.tablebar` — the tree toggle, the table number and name (`h2`).
               <Group gap="xs" wrap="nowrap" mih={28}>
                 {titleStart}
                 <Text component="h2" size="md" fw={600} data-table-title tabIndex={-1} truncate>
@@ -435,12 +435,12 @@ export function SheetTables({
                   </Text>
                   {localized(table.tableNameL10n)}
                 </Text>
-                {/* ✎ TC: чат таблиці - лічильник «повідомлень · нових» у назві (читає те, що опублікувала кнопка шапки). */}
+                {/* ✎ TC: table chat - the "messages · new" counter in the heading (reads what the header button published). */}
                 <TableChatBadge documentId={documentId} tableCode={table.tableCode} sheetCopyId={table.sheetCopyId ?? null} sheetCode={table.sheetCode} />
                 {titleEnd}
               </Group>
             ) : (
-              /* `tabIndex={-1}`: сюди повертається фокус, коли заглушка, що його мала, замінюється сіткою. */
+              /* `tabIndex={-1}`: focus returns here when the placeholder that held it is replaced by the grid. */
               <Group gap="xs" wrap="nowrap">
                 <Text fw={600} data-table-title tabIndex={-1}>
                   {localized(table.tableNameL10n)}
@@ -486,33 +486,33 @@ export function SheetTables({
 }
 
 /**
- * Заглушка таблиці, яку ще не змонтовано (`X-39`).
+ * Placeholder of a table that is not yet mounted (`X-39`).
  *
- * ⛔ Живцем на стенді: документ показував ~90 однакових смуг-скелетів, що
- * мерехтіли без жодного слова, — і читалися як «сторінка зависла на
- * завантаженні», хоча нічого не вантажилось: таблиця просто ще не в полі зору.
- * Тепер смуга НЕРУХОМА (анімація скелета каже «чекай», а чекати нема на що) і
- * несе підпис, що саме станеться: таблиця завантажиться, коли до неї
- * прогорнуть.
+ * ⛔ Live on the stand: the document showed ~90 identical skeleton strips that
+ * flickered without a single word — and read as "the page hung on
+ * loading", though nothing was loading: the table was just not yet in view.
+ * Now the strip is STATIC (the skeleton animation says "wait", but there is nothing to wait for) and
+ * carries a caption of what will happen: the table will load when it is
+ * scrolled to.
  *
- * ⚠ Висота — та сама `60vh`: від неї залежить сам механізм лінивого монтування
- * (коментар `TableSlotMinHeight`), і компактніша заглушка вмістила б у екран
- * більше слотів, ніж таблиць, — тобто змонтувала б їх усі одразу.
+ * ⚠ The height is the same `60vh`: the lazy-mounting mechanism itself depends on it
+ * (`TableSlotMinHeight` comment), and a more compact placeholder would fit more slots
+ * on the screen than there are tables — i.e. would mount them all at once.
  */
 export function LazyTablePlaceholder({
   onLoad,
   onFocus,
 }: {
-  /** Монтує сітку негайно (клавіатурний шлях, T3-10). Без нього кнопки немає. */
+  /** Mounts the grid immediately (keyboard path, T3-10). Without it there is no button. */
   readonly onLoad?: () => void;
-  /** Фокус потрапив на кнопку заглушки. */
+  /** Focus landed on the placeholder button. */
   readonly onFocus?: () => void;
 } = {}): JSX.Element {
   return (
     <Box pos="relative" data-testid="lazy-table-placeholder">
       <Skeleton height="60vh" radius="sm" animate={false} />
-      {/* ⚠ Колір тексту теми, не `dimmed`: блідий на сірій смузі скелета не
-          дотягував би до AA. */}
+      {/* ⚠ Theme text colour, not `dimmed`: pale on the grey skeleton strip would
+          not reach AA. */}
       <Text size="sm" pos="absolute" top="var(--mantine-spacing-md)" left="var(--mantine-spacing-md)">
         {t('grid.tableLoadsOnScroll')}
       </Text>
@@ -532,5 +532,5 @@ export function LazyTablePlaceholder({
   );
 }
 
-// ✎ perf-missing-inputs-panel: вузол публікації переліку — ліниво (див. `RequiredInputsPublisher.tsx`).
+// ✎ perf-missing-inputs-panel: the list publisher node — lazily (see `RequiredInputsPublisher.tsx`).
 const RequiredInputsPublisher = lazy(() => import('./RequiredInputsPublisher').then((module) => ({ default: module.RequiredInputsPublisher })));

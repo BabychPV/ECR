@@ -74,15 +74,15 @@ export interface MappingStepProps {
   readonly pending?: boolean;
   /** A reading of the file is under way right now (not delayed for the spinner): the column pickers wait. */
   readonly reading?: boolean;
-  /** Збережений профіль (його специфікація — вихідна для редагування); `undefined`, поки читається. */
+  /** Saved profile (its specification is the source for editing); `undefined` while being read. */
   readonly profile: ImportProfile | undefined;
-  /** Редагована специфікація; `null` — працює профіль як є. */
+  /** Editable specification; `null` — the profile works as is. */
   readonly spec: ImportSpec | null;
   readonly onSpec: (spec: ImportSpec | null) => void;
-  /** Повторна розкладка файлу з редагованою специфікацією. */
+  /** Re-layout of the file with the edited specification. */
   readonly onReanalyse: () => void;
   readonly reanalysing: boolean;
-  /** Право `Registry.EditDefinition`. */
+  /** Permission `Registry.EditDefinition`. */
   readonly mayEditProfile: boolean;
   readonly onSaveProfile: (code: string, name: string) => void;
   /** Pass 3: «Save to profile …» — the edited mapping over the chosen (not built-in) profile, with its token. */
@@ -430,14 +430,14 @@ function noRowsReason(issues: AirAnalysis['analysis']['issues'], columnNames: Co
 }
 
 /**
- * Крок 3 «Відповідність». UX 20.11 («the mapping interface looks a bit complicated»): типовий випадок — «перевір і далі».
- * Згори — вердикт (усе знайдено / бракує обов'язкових колонок / файл не піде далі), лічильники, далі таблиця полів
- * (`FieldsTable`: поле, обов'язкове чи ні, колонка файлу з прикладами значень, стан; обов'язкове незнайдене — вибір колонки
- * прямо в рядку, вибір одразу перечитує файл). Решта — згорнуто: колонки файлу, що не імпортуються («Add as new column»),
- * «Where the table is in the file» (аркуш, рядки шапки; само розкривається, коли не прочитано жодного джерела), «Advanced»
- * (редактор `RegistryImportSpec`: тексти заголовків, рівень, тип значення, обов'язковість, нові поля, «Re-analyse»).
- * «Save as profile…» — одна форма поза «Advanced»: зберігає поточну специфікацію (змінену або профілю) з аркушем, рядками
- * шапки й доданими полями; людина дає лише назву, код генерується.
+ * Step 3 "Mapping". UX 20.11 ("the mapping interface looks a bit complicated"): the typical case — "check and go on".
+ * At the top — a verdict (everything found / required columns missing / the file will not go further), counters, then the field table
+ * (`FieldsTable`: field, required or not, file column with sample values, state; a required one not found — column choice
+ * right in the row, the choice re-reads the file at once). The rest is collapsed: file columns that are not imported ("Add as new column"),
+ * "Where the table is in the file" (sheet, header rows; opens by itself when no source was read), "Advanced"
+ * (the `RegistryImportSpec` editor: header texts, level, value type, required flag, new fields, "Re-analyse").
+ * "Save as profile…" — one form outside "Advanced": saves the current specification (changed or the profile's) with the sheet, header
+ * rows and added fields; the person gives only a name, the code is generated.
  */
 export function MappingStep(props: MappingStepProps): JSX.Element {
   const { analysis, profile, spec, onSpec, onReanalyse, reanalysing, mayEditProfile, onSaveProfile, saving, savedCode } = props;

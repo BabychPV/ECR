@@ -2,16 +2,16 @@ import type { CursorPage } from '@/api/fetchAllPages';
 import type { UserView } from '@/api/types';
 
 /**
- * УСІ користувачі (`GET /api/v1/users`, право `Security.ManageUsers`) — для імен авторів і вибору людини (PSS-19c).
+ * ALL users (`GET /api/v1/users`, right `Security.ManageUsers`) — for author names and picking a person (PSS-19c).
  *
- * ⛔ Три екрани читали по одній сторінці різного розміру під трьома різними ключами (`['users']` з `limit=200`,
- * `['users', 500]`, `['users', 'audit-authors']` з `limit=200`): 201-й користувач не мав імені в історії довідника
- * й у фільтрі журналу, а скільки показано, ніхто не казав. Тепер — один ключ і всі сторінки (`fetchAllPages`).
+ * ⛔ Three screens read one page each of different sizes under three different keys (`['users']` with `limit=200`,
+ * `['users', 500]`, `['users', 'audit-authors']` with `limit=200`): the 201st user had no name in the reference history
+ * and in the journal filter, and nobody said how many were shown. Now — one key and all pages (`fetchAllPages`).
  *
- * ⚠ Ключ — під префіксом `['users']`: `invalidateQueries(['users'])` після створення чи зміни користувача освіжає
- * і цей перелік, і сторінки нескінченного переліку `SecurityPage` (`['users', 'list']`) — інша форма, інший ключ.
+ * ⚠ The key is under the `['users']` prefix: `invalidateQueries(['users'])` after creating or changing a user refreshes
+ * both this list and the pages of the infinite list of `SecurityPage` (`['users', 'list']`) — a different shape, a different key.
  *
- * ⚠ `fetchAllPages` — ледачим `import()` (рецензія L10, M3): опис тягне `AuditPage` біля межі бюджету `D-132`.
+ * ⚠ `fetchAllPages` — via a lazy `import()` (review L10, M3): the description pulls `AuditPage` near the `D-132` budget limit.
  */
 export const allUsersQuery = {
   queryKey: ['users', 'all'] as const,

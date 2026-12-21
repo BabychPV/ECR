@@ -11,12 +11,12 @@ import { submissionTargetKey } from '@/features/workflow/api';
 import { MeQueryKey } from '@/shared/session/useSession';
 
 /**
- * ✎ D-603: «Прив'язати до PI…» з сітки документа. Кнопка панелі — лише з правом `Integration.Manage` і лише для ОДНІЄЇ
- * виділеної місячної комірки без прив'язки; клік відкриває (лінивий) діалог з ціллю цієї комірки — таблиця, рядок,
- * колонка й усі місячні колонки; після запису зріз перечитується.
+ * ✎ D-603: "Bind to PI…" from the document grid. The panel button — only with the `Integration.Manage` right and only for ONE
+ * selected monthly cell without a binding; the click opens a (lazy) dialog with this cell's target — table, row,
+ * column and all monthly columns; after writing, the slice is re-read.
  *
- * ⛔ Мутації (руками): прибрати перевірку права — червоніє «без права кнопки немає»; брати колонку без зсуву
- * виділення — червоніє ціль (`columnDefId`); не передавати `onSaved` — червоніє «після запису зріз перечитано».
+ * ⛔ Mutations (by hand): remove the right check — "without the right there is no button" turns red; take the column without the selection
+ * offset — the target (`columnDefId`) turns red; do not pass `onSaved` — "after writing the slice was re-read" turns red.
  */
 
 vi.mock('@/features/piBinding/BindingModal', () => ({
@@ -64,7 +64,7 @@ function sliceFixture(): TableSliceDto {
     cellPermissions: {},
     periodKey: PeriodKey,
     tableInstanceId: TableInstanceId,
-    // Порядок сітки: NAME (0), M2 (1), M1 (2), TOTAL (3) — місяці не по порядку, щоб перевірити сортування.
+    // Grid order: NAME (0), M2 (1), M1 (2), TOTAL (3) — months out of order, to check sorting.
     columns: [column('NAME', 'Text', 10), column('M2', 'Decimal', 22), column('M1', 'Decimal', 21), column('TOTAL', 'Decimal', 30, 'M1 + M2')],
     rows: ['r1', 'r2'].map((rowKey, ordinal) => ({
       cells: { NAME: rowKey, M1: '1', M2: '2', TOTAL: '3' },
@@ -75,7 +75,7 @@ function sliceFixture(): TableSliceDto {
       rowKind: 'Item',
       rowVersion: 'v1',
     })),
-    // r2:M2 уже бере значення з PI — її прив'язку правлять у конструкторі, з сітки дії немає.
+    // r2:M2 already takes its value from PI — its binding is edited in the constructor, there is no action from the grid.
     sourceCells: { 'r2:M2': { bindingId: 9 } },
   } as unknown as TableSliceDto;
 }
@@ -97,7 +97,7 @@ async function show(permissions: string[]): Promise<void> {
     ),
   );
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  // Профіль — у кеші, як після оболонки застосунку (сітка сама `/me` не читає).
+  // The profile is in the cache, as after the app shell (the grid itself does not read `/me`).
   client.setQueryData(MeQueryKey, { permissions });
   client.setQueryData(submissionTargetKey(DocumentId, SheetDefId, PeriodKey), {
     monthColumns: [monthColumn('M1', 1), monthColumn('M2', 2)],
@@ -169,7 +169,7 @@ describe('DocumentGrid · «Прив\'язати до PI…» (D-603)', () => {
   it('без права Integration.Manage кнопки немає', async () => {
     await show(['Document.Edit', 'Integration.View']);
     select(0, 2);
-    // Виділення дійшло до сітки (та сама подія показує «Повернути…»/колір) — а кнопки прив'язки немає.
+    // The selection reached the grid (the same event shows "Return…"/color) — but there is no binding button.
     await act(async () => {
       await Promise.resolve();
     });

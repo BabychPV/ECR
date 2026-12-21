@@ -2,11 +2,11 @@ import type { JSX } from 'react';
 import { t } from '@/shared/i18n';
 
 /*
- * ⛔ Бюджет чанка сітки (`check-bundle-budget.mjs`, ✎ D-603 крок 7): рядки легенди — ЛІНИВИЙ модуль, вантажиться
- * лише при відкритті довідки (`CellLegend.tsx`).
+ * ⛔ Grid chunk budget (`check-bundle-budget.mjs`, ✎ D-603 step 7): the legend rows are a LAZY module, loaded
+ * only when the help is opened (`CellLegend.tsx`).
  */
 
-/** Рядок легенди: класи справжньої комірки (`cell-states.css`), зразок значення і пояснення словами. */
+/** A legend row: the classes of a real cell (`cell-states.css`), a value sample and an explanation in words. */
 export interface LegendEntry {
   readonly classes: string;
   readonly sample: string;
@@ -14,16 +14,16 @@ export interface LegendEntry {
 }
 
 /*
- * ⚠ Кожен підпис — окремим викликом із ЛІТЕРАЛОМ (сторож каталогу розбирає лише так).
- * ⛔ Класи — ТІ САМІ, що ставить сітка (`DocumentGrid.gridColumns`, `cellStateClass`): зразок малює той самий CSS, тож
- * легенда не розійдеться з комірками. Тест `CellLegend.test.tsx` звіряє: кожен клас стану з `cell-states.css` є тут.
+ * ⚠ Each label is a separate call with a LITERAL (the catalog guard parses only that way).
+ * ⛔ The classes are THE SAME ones the grid sets (`DocumentGrid.gridColumns`, `cellStateClass`): the sample draws the same CSS, so
+ * the legend will not diverge from the cells. The `CellLegend.test.tsx` test checks: every state class from `cell-states.css` is here.
  */
 export function legendEntries(): LegendEntry[] {
   return [
     { classes: 'ecr-cell ecr-cell--dirty', sample: '12.5', what: t('grid.legend.dirty') },
     { classes: 'ecr-cell ecr-cell--calculated', sample: '40.2', what: t('grid.legend.calculated') },
     { classes: 'ecr-cell ecr-cell-formula-manual', sample: '38', what: t('grid.legend.manual') },
-    // ✎ D-603: значення з PI (замість `ƒ`) і ручне значення замість PI.
+    // ✎ D-603: a value from PI (instead of `ƒ`) and a manual value instead of PI.
     { classes: 'ecr-cell ecr-cell--calculated ecr-cell-pi', sample: '512', what: t('grid.legend.pi') },
     { classes: 'ecr-cell ecr-cell-formula-manual ecr-cell-pi', sample: '500', what: t('grid.legend.piManual') },
     { classes: 'ecr-cell ecr-cell--calculated ecr-cell-calc-error', sample: '#DIV/0', what: t('grid.legend.calcError') },
@@ -39,7 +39,7 @@ export function legendEntries(): LegendEntry[] {
   ];
 }
 
-/** Список легенди (вміст спливної довідки). */
+/** The legend list (the content of the popover help). */
 export default function CellLegendList(): JSX.Element {
   const entries = legendEntries();
 

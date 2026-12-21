@@ -7,8 +7,8 @@ import { ReasonModal } from '@/shared/ui/ReasonModal';
 import { Wizard } from '@/shared/ui/Wizard';
 
 /**
- * Вимкнена основна кнопка пояснює, ЧОМУ (AC-2 картки `integ-fx-ui-dialogs-fields`; тестер 06.12: A-26 «Reject
- * вимкнена при порожній причині без підказки», A-18 «Next вимкнений без підказки»).
+ * A disabled primary button explains WHY (AC-2 of card `integ-fx-ui-dialogs-fields`; tester 06.12: A-26 «Reject
+ * is disabled with an empty reason without a hint», A-18 «Next is disabled without a hint»).
  */
 
 afterEach(() => {

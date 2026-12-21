@@ -11,15 +11,15 @@ import {
 } from '@/features/mapping/api';
 
 /**
- * Дії над мапінгом (`BE-27`): пауза / відновлення, приймання зміни одиниці,
- * видалення.
+ * Actions on a mapping (`BE-27`): pause / resume, accepting a unit change,
+ * deletion.
  *
- * ⛔ Перевіряються АДРЕСА, МЕТОД і ТІЛО кожного виклику. Хук, що пішов на
- * правильну адресу неправильним методом, на сервері отримує `405` — і жоден
- * серверний тест цього не бачить, бо він ходить у свій маршрут сам.
+ * ⛔ The ADDRESS, METHOD and BODY of every call are checked. A hook that went to the
+ * right address with the wrong method gets `405` on the server — and no
+ * server test sees this, because it goes to its own route itself.
  */
 
-/** Записані виклики `fetch`, у порядку надсилання. */
+/** Recorded `fetch` calls, in the order sent. */
 const sent: { url: string; method: string; body: unknown }[] = [];
 
 function mockServer(status = 200): void {
@@ -64,9 +64,9 @@ describe('Дії над мапінгом', () => {
   });
 
   it('приймання зміни одиниці йде з ПОРОЖНІМ тілом — сервер бере одиницю з позначки', async () => {
-    // ⛔ Тіло `{}`, БЕЗ `sourceUnitId`: контракт (`ФВ-16.9`) віддає рішення
-    // «яку одиницю прийняти» серверу, а не клієнту — сервер знає, яку
-    // одиницю щойно побачив збір (`pendingSourceUnitChange.actualUnitId`).
+    // ⛔ Body `{}`, WITHOUT `sourceUnitId`: the contract (`FR-16.9`) leaves the decision
+    // "which unit to accept" to the server, not the client — the server knows which
+    // unit the collection has just seen (`pendingSourceUnitChange.actualUnitId`).
     mockServer();
 
     await acceptSourceUnitChange(7);
@@ -105,16 +105,16 @@ describe('Відмова «за мапінгом уже зібрано дані�
   });
 
   it('інший стан того самого коду не читається як «є дані»', () => {
-    // ⛔ `ECR-INT-0409` покриває чотири стани. Якби розрізняв їх сам код,
-    // клієнт пропонував би паузу у відповідь на «уже призупинено» — тобто
-    // радив зробити те, що вже зроблено.
+    // ⛔ `ECR-INT-0409` covers four states. If the code itself distinguished them,
+    // the client would offer a pause in response to "already paused" — i.e.
+    // advise doing what is already done.
     expect(collectedPointsBlockingDelete(conflict('err.ECR-INT-0409.mappingAlreadyPaused', 4812)))
       .toBeNull();
   });
 
   it('відмова без числа не видає себе за відповідь', () => {
-    // ⚠ `null`, а не `0`. Нуль означав би «даних немає», тобто пояснював би
-    // відмову, якої за такої умови не буває.
+    // ⚠ `null`, not `0`. Zero would mean "no data", i.e. it would explain
+    // a failure that does not occur under this condition.
     expect(collectedPointsBlockingDelete(conflict(MappingHasCollectedDataKey))).toBeNull();
     expect(collectedPointsBlockingDelete(new Error('boom'))).toBeNull();
   });

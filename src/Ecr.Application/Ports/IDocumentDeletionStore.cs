@@ -4,11 +4,11 @@ using Ecr.Domain.Enums;
 
 namespace Ecr.Application.Ports;
 
-/// <summary>Видалення документа-чернетки (право <c>Document.Delete</c>).</summary>
+/// <summary>Deleting a draft document (right <c>Document.Delete</c>).</summary>
 /// <remarks>
-/// Окремий порт, а не два методи в <see cref="IDocumentStore"/>: у того десяток
-/// тестових підробок, і кожна мусила б реалізувати видалення, якого не торкається.
-/// Усі методи кличуться всередині <see cref="IUnitOfWork.ExecuteInTransactionAsync"/>.
+/// A separate port, not two methods in <see cref="IDocumentStore"/>: that one has about a dozen
+/// test fakes, and each would have to implement a deletion it does not touch.
+/// All methods are called inside <see cref="IUnitOfWork.ExecuteInTransactionAsync"/>.
 /// </remarks>
 public interface IDocumentDeletionStore
 {
@@ -32,8 +32,8 @@ public interface IDocumentDeletionStore
     public Task<DocumentFreezeFacts> LockFreezeFactsAsync(long documentId, CancellationToken ct);
 
     /// <summary>
-    /// ✎ P-1129-ACCESS (3c, AC-5): те саме для режиму власника — «дані» періоду лише ЛЮДСЬКІ (журнал правок
-    /// <c>aud</c> ∪ <c>arc</c>, зокрема перенесене міграцією); перерахунок і збір відтворюються й видалення не блокують.
+    /// ✎ P-1129-ACCESS (3c, AC-5): the same for owner mode — the period's "data" is only HUMAN (the <c>aud</c> ∪ <c>arc</c>
+    /// edit log, including what was carried over by migration); recalculation and collection are reproducible and do not block deletion.
     /// </summary>
     /// <param name="documentId">Документ.</param>
     /// <param name="ct">Токен скасування (транзакції).</param>
@@ -71,10 +71,10 @@ public interface IDocumentDeletionStore
 /// <param name="Truncated">Рядків більше, ніж віддано.</param>
 public sealed record DocumentLostData(long TotalEdits, IReadOnlyList<DocumentLostDataRow> Rows, bool Truncated)
 {
-    /// <summary>Стеля рядків у відмові.</summary>
+    /// <summary>Row ceiling in the refusal.</summary>
     public const int MaxRows = 50;
 
-    /// <summary>Нічиїх чужих даних немає.</summary>
+    /// <summary>No one else's data.</summary>
     public static readonly DocumentLostData None = new(0, [], false);
 }
 

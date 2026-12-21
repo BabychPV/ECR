@@ -6,21 +6,21 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { SheetActions } from '../SheetActions';
 
 /**
- * Аудит 2026-09-16, §10.6: стан перерахунку «витікав» між перемиканнями
- * аркуша/періоду.
+ * Audit 2026-09-16, §10.6: the recalculation state "leaked" between switches of
+ * sheet/period.
  *
- * ⛔ Компонент не перемонтовується при перемиканні аркуша/періоду (`DocumentPage.tsx`
- * рендерить `<SheetActions>` без `key`), а ефект завершення замикався на
- * ПОТОЧНИХ пропах `documentId`/`periodKey` — не на тих, що були активні при
- * постановці задачі в чергу.
+ * ⛔ The component is not remounted when the sheet/period is switched (`DocumentPage.tsx`
+ * renders `<SheetActions>` without a `key`), and the completion effect closed over
+ * the CURRENT props `documentId`/`periodKey` - not over those that were active when the
+ * job was queued.
  *
- * **Сценарій:** оператор на періоді 202401 тисне «Перерахувати» і перемикається
- * на 202402 до завершення. Наслідків три, і всі троє тихі:
- *   1. кнопка на 202402 показує «виконується», хоча там нічого не поставлено;
- *   2. тост «перерахунок завершено» з'являється, поки оператор дивиться на
- *      202402 — без жодної згадки, ЯКИЙ період завершився;
- *   3. інвалідується кеш `['document', id, 202402]` замість `202401` — період,
- *      що справді перерахувався, ніколи не отримує оновлення.
+ * **Scenario:** an operator on period 202401 presses "Recalculate" and switches
+ * to 202402 before completion. There are three consequences, and all three are silent:
+ *   1. the button on 202402 shows "running", although nothing is queued there;
+ *   2. the toast "recalculation completed" appears while the operator looks at
+ *      202402 - without any mention of WHICH period completed;
+ *   3. the cache `['document', id, 202402]` is invalidated instead of `202401` - the period
+ *      that was really recalculated never gets the update.
  */
 const CurrentUser = {
   denies: [],
@@ -34,13 +34,13 @@ const CurrentUser = {
   userName: 'tester',
 };
 
-/** Стан, який віддає `GET /jobs/{id}` — тест міняє його посеред прогону. */
+/** The state returned by `GET /jobs/{id}` - the test changes it in the middle of a run. */
 let jobState = 'Running';
 
-/** Періоди, з якими прийшли запити на перерахунок. */
+/** The periods the recalculation requests came with. */
 const enqueued: number[] = [];
 
-/** Показані тости. */
+/** The toasts shown. */
 const shown: string[] = [];
 
 vi.mock('@/shared/ui/notify', async (importOriginal) => {
@@ -107,8 +107,8 @@ interface Harness {
 function show(): Harness {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 
-  // ⚠ Ключі інвалідації читаються зі СПРАВЖНЬОГО `QueryClient` — саме вони й
-  // визначають, чиї дані перечитаються.
+  // ⚠ The invalidation keys are read from the REAL `QueryClient` - they are exactly what
+  // decides whose data are reread.
   const invalidated: unknown[][] = [];
   const original = client.invalidateQueries.bind(client);
   client.invalidateQueries = ((filters?: { queryKey?: unknown[] }) => {
@@ -129,8 +129,8 @@ function show(): Harness {
 
   const view = render(<Harnessed periodKey={202401} />);
 
-  // ⛔ Саме `rerender`: зміна періоду в заголовку документа МІНЯЄ ПРОП того
-  // самого змонтованого `SheetActions` — новий `render` дефект не відтворив би.
+  // ⛔ Precisely `rerender`: a period change in the document header CHANGES THE PROP of the
+  // same mounted `SheetActions` - a new `render` would not reproduce the defect.
   return {
     switchPeriod: (periodKey: number) => view.rerender(<Harnessed periodKey={periodKey} />),
     invalidated,
@@ -148,15 +148,15 @@ describe('SheetActions: перерахунок належить своєму п�
 
     fireEvent.click(await screen.findByRole('button', { name: /recalculate/i }));
 
-    // Задача в дорозі — на СВОЄМУ періоді кнопка справді «виконується».
+    // A job on its way - on ITS OWN period the button really is "running".
     await waitFor(() => expect(screen.getByRole('button', { name: /recalcRunning/i })).toBeTruthy());
     expect(enqueued).toEqual([202401]);
 
     switchPeriod(202402);
 
-    // ⛔ Мутаційний доказ (RED до фіксу): `recalcJobId` не залежав від
-    // періоду, тож кнопка на 202402 крутилася на задачі, якої там ніхто не
-    // ставив, — і повторний перерахунок цього періоду був недоступний.
+    // ⛔ Mutation proof (RED before the fix): `recalcJobId` did not depend on the
+    // period, so the button on 202402 spun on a job nobody had
+    // queued there - and a repeated recalculation of that period was unavailable.
     await waitFor(() =>
       expect(screen.queryByRole('button', { name: /recalcRunning/i })).toBeNull(),
     );
@@ -179,9 +179,9 @@ describe('SheetActions: перерахунок належить своєму п�
       timeout: 10_000,
     });
 
-    // ⛔ Мутаційний доказ (RED до фіксу): ефект замикався на ПОТОЧНОМУ
-    // `periodKey`, тож інвалідувався `202402` — період, який не перераховували,
-    // — а `202401` лишався зі старими числами під написом «перераховано».
+    // ⛔ Mutation proof (RED before the fix): the effect closed over the CURRENT
+    // `periodKey`, so `202402` was invalidated - the period that was not recalculated
+    // - while `202401` stayed with the old numbers under the caption "recalculated".
     expect(invalidated).toContainEqual(['document', 1, 202401]);
     expect(invalidated).not.toContainEqual(['document', 1, 202402]);
   });
@@ -198,11 +198,11 @@ describe('SheetActions: перерахунок належить своєму п�
 
     await waitFor(() => expect(shown).toHaveLength(2), { timeout: 10_000 });
 
-    // ⚠ Тост «перерахунок завершено» без періоду, показаний над ІНШИМ
-    // періодом, стверджує неправду про те, на що дивиться оператор. Нового
-    // рядка каталогу тут не заводиться (каталог живе в сіді БД, поза цим
-    // пакетом) — період дописується до наявного рядка тим самим `·`, що вже
-    // використано в підписах діалогів.
+    // ⚠ The toast "recalculation completed" without a period, shown over ANOTHER
+    // period, states a falsehood about what the operator is looking at. No new
+    // catalog row is added here (the catalog lives in the DB seed, outside this
+    // package) - the period is appended to the existing row with the same `·` that is already
+    // used in the dialog captions.
     expect(shown[1]).toContain('202401');
   });
 
@@ -220,8 +220,8 @@ describe('SheetActions: перерахунок належить своєму п�
       timeout: 10_000,
     });
 
-    // ⛔ Мутаційний доказ: прибери `invalidateQueries(['documents', 'summary'])` у `SheetActions.tsx` -
-    // чіп у переліку лишився б зі старим числом до закінчення TTL.
+    // ⛔ Mutation proof: remove `invalidateQueries(['documents', 'summary'])` in `SheetActions.tsx` -
+    // the chip in the list would stay with the old number until the TTL expires.
     expect(invalidated).toContainEqual(['documents', 'summary']);
   });
 });

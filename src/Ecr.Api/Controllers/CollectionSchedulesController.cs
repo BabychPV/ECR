@@ -8,14 +8,14 @@ using Ecr.Domain.Entities.External;
 namespace Ecr.Api.Controllers;
 
 /// <summary>
-/// Розклад збору із зовнішніх джерел (<c>BE-21b</c>, ФВ-14.3).
-/// Право на всі три дії — <c>Integration.EditSchedule</c>.
+/// Schedule for collection from external sources (<c>BE-21b</c>, FR-14.3).
+/// Permission for all three actions — <c>Integration.EditSchedule</c>.
 /// </summary>
 /// <remarks>
-/// ⛔ Зміна і видалення вимагають заголовка <c>If-Match</c> зі значенням
-/// <c>rowVersion</c> із переліку. Розклад правлять із екрана, який тримають
-/// відкритим; без звірки версії другий редактор мовчки затер би першого, і
-/// дізналися б про це з відсутніх даних, а не з відмови.
+/// ⛔ Change and delete require the <c>If-Match</c> header with the
+/// <c>rowVersion</c> value from the list. A schedule is edited from a screen that stays
+/// open; without a version check a second editor would silently overwrite the first, and
+/// this would be discovered from missing data, not from a denial.
 /// </remarks>
 [ApiController]
 [Route("api/v1/collection-schedules")]
@@ -78,9 +78,9 @@ public sealed class CollectionSchedulesController(
     {
         ArgumentNullException.ThrowIfNull(request);
 
-        // ⚠ Заголовок читається з запиту, а не параметром із `[FromHeader]`:
-        // дужки всередині списку параметрів дії ламають розбір контролерів
-        // сторожами `EndpointCoverageTests`, які читають ТЕКСТ файлу.
+        // ⚠ The header is read from the request, not as a `[FromHeader]` parameter:
+        // brackets inside the action's parameter list break the controller parsing
+        // by the `EndpointCoverageTests` guards, which read the file TEXT.
         var ifMatch = Request.Headers[HeaderNames.IfMatch].ToString();
 
         return Ok(await save

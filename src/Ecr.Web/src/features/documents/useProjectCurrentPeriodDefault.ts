@@ -1,25 +1,25 @@
 import { useEffect, useRef } from 'react';
 
-/** Лише потрібне з рядка календаря проєкту (`PeriodCalendarDto.periods`). */
+/** /** Only what is needed from the project calendar row (`PeriodCalendarDto.periods`). */
 interface PeriodLike {
   periodKey: number;
   isCurrent?: boolean;
 }
 
-/** Поточний період проєкту — той, що позначив сервер (`isCurrent`, D-77); `null` — позначки немає. */
+/** /** The project's current period — the one the server marked (`isCurrent`, D-77); `null` — no marker. */
 export function currentProjectPeriodKey(periods: readonly PeriodLike[] | undefined): number | null {
   return periods?.find((period) => period.isCurrent === true)?.periodKey ?? null;
 }
 
 /**
- * T2-12: сторінка документа без `?periodKey` відкривалась на КАЛЕНДАРНОМУ місяці (UTC), а не на
- * поточному періоді проєкту, — оператор опинявся в порожньому періоді (посилання з пошуку, «Моїх
- * задач», створення документа періоду не несуть).
+ * T2-12: a document page without `?periodKey` opened on the CALENDAR month (UTC), not on
+ * the project's current period, — the operator ended up in an empty period (links from search, "My
+ * tasks", document creation carry no period).
  *
- * ⚠ Календарний місяць лишається лише тимчасовим значенням до відповіді календаря проєкту; щойно
- * сервер назвав поточний період, він дописується в адресу (замінює запис історії). Один раз:
- * наступні зміни періоду — рішення людини, і хук їх не перебиває. Якщо періоду в адресі вже є
- * (посилання його несе), хук нічого не робить. Немає позначки поточного — лишається як було.
+ * ⚠ The calendar month stays only a temporary value until the project calendar responds; as soon as the
+ * server names the current period, it is appended to the address (replaces the history entry). Once:
+ * later period changes are the person's decision, and the hook does not override them. If the period is already in the address
+ * (the link carries it), the hook does nothing. No current marker — stays as it was.
  */
 export function useProjectCurrentPeriodDefault(
   urlPeriod: number | null,

@@ -7,10 +7,10 @@ import { CodeText } from '@/shared/ui/CodeText';
 import { showApiError, showDone } from '@/shared/ui/notify';
 
 /**
- * `UI-04`: код моноширинним; блоком — із копіюванням.
+ * `UI-04`: code in monospace; as a block — with copying.
  *
- * ⚠ Тости підмінені, бо предмет перевірки — РІШЕННЯ компонента (вдалося /
- * не вдалося), а не те, як Mantine малює сповіщення.
+ * ⚠ Toasts are substituted, because the subject of the check is the component's DECISION (succeeded /
+ * failed), not how Mantine draws a notification.
  */
 vi.mock('@/shared/ui/notify', () => ({
   showDone: vi.fn(),
@@ -18,9 +18,9 @@ vi.mock('@/shared/ui/notify', () => ({
 }));
 
 /**
- * ⚠ Вміст монтується у власний вузол-пробу: `MantineProvider` кладе поруч
- * `<style>` із усією темою, і `container.textContent` після цього містить
- * двадцять кілобайтів CSS, а не текст компонента.
+ * ⚠ The content is mounted into its own probe node: `MantineProvider` puts alongside it
+ * a `<style>` with the entire theme, and `container.textContent` then contains
+ * twenty kilobytes of CSS, not the component's text.
  */
 function show(node: ReactNode): HTMLElement {
   const { container } = render(
@@ -36,18 +36,18 @@ function show(node: ReactNode): HTMLElement {
 }
 
 /**
- * Клік по кнопці.
+ * Click on the button.
  *
- * ⛔ `fireEvent`, а не `userEvent.setup()`: останній ПІДМІНЯЄ
- * `navigator.clipboard` власною заглушкою при налаштуванні
- * (`attachClipboardStubToView`), тобто затер би рівно те, чим цей файл
- * керує, — і перевірка «буфера немає» перевіряла б заглушку бібліотеки.
+ * ⛔ `fireEvent`, not `userEvent.setup()`: the latter REPLACES
+ * `navigator.clipboard` with its own stub during setup
+ * (`attachClipboardStubToView`), i.e. it would wipe out exactly what this file
+ * controls — and the «no clipboard» check would be checking the library's stub.
  */
 function click(name: string): void {
   fireEvent.click(screen.getByRole('button', { name }));
 }
 
-/** Ставить (або прибирає) буфер обміну — у jsdom його немає зовсім. */
+/** Sets (or removes) the clipboard — jsdom has none at all. */
 function setClipboard(value: Clipboard | undefined): void {
   Object.defineProperty(navigator, 'clipboard', {
     configurable: true,
@@ -119,15 +119,15 @@ describe('копіювання', () => {
   });
 
   /*
-   * ⛔ Це головний випадок, а не додатковий. `navigator.clipboard` відсутній
-   * у незахищеному контексті (`http://` не на `localhost`) — тобто саме там,
-   * де застосунок живе в корпоративній мережі. Без `try`/`catch` звернення до
-   * `undefined.writeText` кидає з обробника події, і React 19 гасить ЕКРАН
-   * разом із незбереженими правками.
+   * ⛔ This is the main case, not an extra one. `navigator.clipboard` is absent
+   * in an insecure context (`http://` not on `localhost`) — i.e. exactly where
+   * the application lives in a corporate network. Without `try`/`catch` the access to
+   * `undefined.writeText` throws from the event handler, and React 19 tears down the SCREEN
+   * together with unsaved edits.
    *
-   * ⚠ Буфер тут не «мок, що відхиляє», а ВІДСУТНІЙ — саме так виглядає
-   * справжня відмова. Заглушка з `mockRejectedValue` перевіряла б інший шлях:
-   * вона сама ловить відхилення і зеленіє незалежно від `catch` у компоненті.
+   * ⚠ The clipboard here is not a «mock that rejects», but ABSENT — this is exactly what
+   * a real failure looks like. A stub with `mockRejectedValue` would check a different path:
+   * it catches the rejection itself and goes green regardless of the `catch` in the component.
    */
   it('буфера немає — сторінка ЖИВА, причина названа тостом', async () => {
     setClipboard(undefined);
@@ -142,7 +142,7 @@ describe('копіювання', () => {
 
     expect(vi.mocked(showDone)).not.toHaveBeenCalled();
 
-    // Сторінка на місці: код і кнопка нікуди не зникли.
+    // The page is in place: the code and the button did not go anywhere.
     expect(screen.getByText('SUM(B2:B12)')).toBeDefined();
     expect(screen.getByRole('button', { name: 'Copy' })).toBeDefined();
   });
@@ -161,7 +161,7 @@ describe('копіювання', () => {
       expect(vi.mocked(showApiError)).toHaveBeenCalledTimes(1);
     });
 
-    // ⚠ Саме текст браузера, а не «не вдалося»: `ФВ-14.24`.
+    // ⚠ Exactly the browser's text, not «failed»: `FR-14.24`.
     expect(vi.mocked(showApiError).mock.calls[0]?.[0]).toBeInstanceOf(Error);
     expect(vi.mocked(showDone)).not.toHaveBeenCalled();
   });

@@ -11,12 +11,12 @@ import { testTheme } from '@/test/render';
 import { readSeedEnCatalog } from '@/test/seedSql';
 
 /**
- * ✎ project-window (етап 4, §7.6): «Return to work» на погодженому місяці потоку — лише з правом
- * `Calculation.ReopenSubjectPeriod`; діалог з ОБОВ'ЯЗКОВОЮ причиною; відмова сервера (вікно проєкту закрите) лишається в
- * діалозі. Тексти — справжній en-каталог.
+ * ✎ project-window (stage 4, §7.6): «Return to work» on an approved month of the stream — only with the right
+ * `Calculation.ReopenSubjectPeriod`; a dialog with a REQUIRED reason; a server refusal (project window closed) stays in
+ * the dialog. Texts come from the real en catalog.
  *
- * ⛔ Мутації (локально): у `CalcSubjectPanel` прибрати `canReopen` з умови кнопки — червоний «без права кнопки немає»; у
- * `ReopenPeriodDialog` слати `reason` без `trim()` — червоний «причина обов'язкова…».
+ * ⛔ Mutations (local): in `CalcSubjectPanel` remove `canReopen` from the button condition — red «no right, no button»; in
+ * `ReopenPeriodDialog` send `reason` without `trim()` — red «reason is required…».
  */
 
 configure({ asyncUtilTimeout: 30_000 });
@@ -119,7 +119,7 @@ describe('повернення погодженого місяця потоку 
     serve();
     await show(true);
 
-    // ⛔ Мутація: прибрати `width: max-content` зі значка стану в `CalcSubjectPanel` — червоне.
+    // ⛔ Mutation: remove `width: max-content` from the state badge in `CalcSubjectPanel` — red.
     const badge = screen.getByTestId('flaring-status-209702');
     expect(badge.textContent).toBe('Approved');
     expect(badge.style.width).toBe('max-content');

@@ -8,29 +8,29 @@ import { StatusBadge, statusKey } from '@/shared/ui/StatusBadge';
 import { t } from '@/shared/i18n';
 
 /**
- * UI-33 — плитки місяців року на вкладці Periods проєкту (`docs/design/hybrid/screens-ops.js`).
+ * UI-33 — year month tiles on the project's Periods tab (`docs/design/hybrid/screens-ops.js`).
  *
- * ✎ Projects (макет 08.11): смугу показників і таблицю «All projects · current period» замінив перелік
- * `/projects` (`ProjectsPage`) — тут лишились плитки року й правила підписів місяця.
+ * ✎ Projects (layout 08.11): the metrics strip and the "All projects · current period" table were replaced by the
+ * `/projects` list (`ProjectsPage`) — here remain the year tiles and the month label rules.
  *
- * ⚠ Окремий модуль за `lazy()` зі сторінки: чанк `PeriodsPage` близько межі `D-132`.
+ * ⚠ A separate module behind `lazy()` from the page: the `PeriodsPage` chunk is near the `D-132` limit.
  *
- * ⛔ Що з макета НЕ взято (картка UI-33, рішення 1): головна дія «Open
- * October» / «Close now» — період відкриває й закриває `PeriodStateJob`, а
- * людина лише перевідкриває закритий із причиною (кнопка «Reopen» у
- * календарі сторінки). Колонки «Not submitted» і «Late edits» — даних по
- * проєкту в API немає (`PeriodCalendarDto`, `campaign/summary` їх не несуть),
- * а порожня колонка «0» була б неправдою (`D15-06`).
+ * ⛔ What was NOT taken from the layout (card UI-33, decision 1): the main action "Open
+ * October" / "Close now" — a period is opened and closed by `PeriodStateJob`, and
+ * the person only reopens a closed one with a reason ("Reopen" button in the
+ * page calendar). The "Not submitted" and "Late edits" columns — there is no per-project
+ * data in the API (`PeriodCalendarDto`, `campaign/summary` do not carry them),
+ * and an empty "0" column would be untrue (`D15-06`).
  */
 
-/** Підпис дати в поясі майданчика; дає сторінка (`siteMomentText`), щоб правило поясу жило в одному місці. */
+/** Date label in the site time zone; supplied by the page (`siteMomentText`) so the zone rule lives in one place. */
 export type SiteDate = (value: string, zone: string, inclusiveEnd: boolean) => string | null;
 
 type Period = PeriodCalendarDto['periods'][number];
 
 /**
- * Поточний період проєкту: позначений `isCurrent` (`D-77`), інакше перший
- * відкритий, інакше перший у пільговому строку. `null` — жодного.
+ * The project's current period: the one marked `isCurrent` (`D-77`), otherwise the first
+ * open one, otherwise the first in grace. `null` — none.
  */
 export function currentPeriodOf(calendar: PeriodCalendarDto): Period | null {
   return (
@@ -42,13 +42,13 @@ export function currentPeriodOf(calendar: PeriodCalendarDto): Period | null {
 }
 
 /**
- * Повних діб до жорсткого закриття (`endsAt` — виключна межа). `0` — останній
- * день сьогодні. `null` — період не приймає даних (не `Open`/`Grace`).
+ * Whole days until the hard close (`endsAt` is an exclusive boundary). `0` — the last
+ * day is today. `null` — the period accepts no data (not `Open`/`Grace`).
  */
 export function daysLeft(period: Period, now: number): number | null {
   if (period.state !== 'Open' && period.state !== 'Grace') return null;
 
-  // ✎ UAT 08.11 (e2): межа блокування вже минула — днів «до закриття» немає (не «closes today»).
+  // ✎ UAT 08.11 (e2): the lock boundary has already passed — there are no days "until close" (not "closes today").
   if (effectivePeriodState(period, now) === 'Closed') return null;
 
   return wholeDaysUntil(period.endsAt, now);
@@ -59,11 +59,11 @@ function closesText(days: number): string {
 }
 
 /**
- * Рядок-пояснення плитки: що з періодом зараз і до коли (макет `perNote`).
+ * Tile explanation row: what is happening with the period now and until when (layout `perNote`).
  *
- * ✎ Pass2 п. 6 (людський прохід 07.11, P3): у проєкті не в стані `Active` (чернетка, архів) періоди не відкриває
- * ніхто — `PeriodStateJob` веде лише активні, — тож «opens Jan 1, 2026» на плитці обіцяв дату, яка вже минула і не
- * настане. `projectStatus` не задано — поведінка як раніше (активний проєкт).
+ * ✎ Pass2 item 6 (human walkthrough 07.11, P3): in a project not in the `Active` state (draft, archive) nobody opens periods —
+ * `PeriodStateJob` handles only active ones — so "opens Jan 1, 2026" on the tile promised a date that had already passed and
+ * will not come. `projectStatus` unset — behaviour as before (an active project).
  */
 export function periodNote(
   period: Period,
@@ -79,14 +79,14 @@ export function periodNote(
   }
   const end = siteDate(period.endsAt, zone, true) ?? '';
 
-  // ✎ UAT 08.11 (e2): «Locked since 17 Mar 2026», а не «closes today» для минулої межі — ефективний стан.
+  // ✎ UAT 08.11 (e2): "Locked since 17 Mar 2026", not "closes today" for a past boundary — the effective state.
   if (effectivePeriodState(period, now) === 'Closed') {
     return t('periods.tile.lockedSince', { date: siteDate(lockedSinceOf(period), zone, false) ?? '' });
   }
 
   if (period.reopenedUntil !== null && (period.state === 'Open' || period.state === 'Grace')) {
-    // ✎ AN-178: строк перевідкриття ВИКЛЮЧНИЙ (за замовчуванням — північ майданчика), тож дата — останній день, коли ще
-    // можна (`inclusiveEnd`), як «Nov 11, 11:59 PM» у смузі місяців (`siteUntilText`); доти північ 12-го — «until Nov 12».
+    // ✎ AN-178: the reopen deadline is EXCLUSIVE (by default — the site's midnight), so the date is the last day when it is still
+    // possible (`inclusiveEnd`), like "Nov 11, 11:59 PM" in the month strip (`siteUntilText`); until then midnight of the 12th — "until Nov 12".
     return t('periods.tile.reopened', { date: siteDate(period.reopenedUntil, zone, true) ?? '' });
   }
 
@@ -99,8 +99,8 @@ export function periodNote(
   }
 
   if (period.state === 'Scheduled') {
-    // ⚠ `startsAt` — це вже `ComputedOpenAt` (`PeriodStart + OpenOffsetDays`, `GetPeriodCalendarHandler`):
-    // зсув політики вдруге додавати не можна (N4-01).
+    // ⚠ `startsAt` is already `ComputedOpenAt` (`PeriodStart + OpenOffsetDays`, `GetPeriodCalendarHandler`):
+    // the policy offset must not be added a second time (N4-01).
     return t('periods.tile.opens', { date: siteDate(period.startsAt, zone, false) ?? '' });
   }
 
@@ -110,31 +110,31 @@ export function periodNote(
 interface PeriodYearTilesProps {
   readonly calendar: PeriodCalendarDto;
   readonly projectCode: string;
-  /** Стан проєкту (`Draft`/`Active`/`Archived`); не `Active` — плитки не обіцяють дат відкриття (Pass2 п. 6). */
+  /** Project status (`Draft`/`Active`/`Archived`); not `Active` — tiles do not promise opening dates (Pass2 item 6). */
   readonly projectStatus?: string | undefined;
   readonly siteDate: SiteDate;
   /**
-   * ✎ debt-1109 i4-P3: «Locked · N document(s) reopened until …» закритого місяця з винятками (той самий рядок, що в
-   * календарі нижче); `null`/немає — винятків немає. Плитки раніше показували просто «Locked since …».
+   * ✎ debt-1109 i4-P3: "Locked · N document(s) reopened until …" of a closed month with exceptions (the same line as in
+   * the calendar below); `null`/absent — no exceptions. Tiles used to show just "Locked since …".
    */
   readonly reopenedNote?: ((periodKey: number) => string | null) | undefined;
-  /** Ключ виділеної плитки (`aria-pressed`). */
+  /** Key of the highlighted tile (`aria-pressed`). */
   readonly selectedKey: number | null;
   readonly onPick: (periodKey: number) => void;
   /**
-   * ✎ Reopen на плитці (людина 27.11): таблиця місяців згорнута в «Details», а «Reopen» жив лише в ній. Дає сторінка лише
-   * коли людині дозволено (`Period.Reopen` + грант Manage) — той самий діалог і та сама умова, що в таблиці; без нього
-   * дії на плитках немає. Показується лише на ефективно закритому місяці.
+   * ✎ Reopen on a tile (human 27.11): the month table is collapsed into "Details", and "Reopen" lived only in it. Supplied by the page only
+   * when the person is allowed (`Period.Reopen` + the Manage grant) — the same dialog and the same condition as in the table; without it
+   * there is no action on tiles. Shown only on an effectively closed month.
    */
   readonly onReopen?: ((periodId: number) => void) | undefined;
-  /** Підпис місяця для імені дії «Reopen <Month YYYY>»; за замовчуванням — підпис плитки. */
+  /** Month label for the action name "Reopen <Month YYYY>"; by default — the tile label. */
   readonly reopenCaption?: ((period: Period) => string) | undefined;
 }
 
 /**
- * Плитки періодів року поточного періоду проєкту (макет: `.ops-year`,
- * `.ops-month`). Клац — виділяє рядок цього періоду в календарі нижче, де
- * стоять дії над ним.
+ * Year period tiles of the project's current period (layout: `.ops-year`,
+ * `.ops-month`). A click highlights this period's row in the calendar below, where
+ * the actions on it are.
  */
 export function PeriodYearTiles({
   calendar,
@@ -162,7 +162,7 @@ export function PeriodYearTiles({
       <SimpleGrid cols={{ base: 2, xs: 3, md: 4, lg: 6 }} spacing="xs" role="group" aria-labelledby="periods-year-title">
         {periods.map((period) => {
           const caption = formatPeriodKey(period.periodKey, calendar.periodKind);
-          // ✎ UAT 08.11 (e3): плитка показує той самий ЕФЕКТИВНИЙ стан, що й сітка.
+          // ✎ UAT 08.11 (e3): the tile shows the same EFFECTIVE state as the grid.
           const shown = effectivePeriodState(period, now);
           const state = t(statusKey('period', shown));
           const reopened = shown === 'Closed' ? (reopenedNote?.(period.periodKey) ?? null) : null;
@@ -170,8 +170,8 @@ export function PeriodYearTiles({
           const pressed = selectedKey === period.periodKey;
           const canReopen = onReopen !== undefined && shown === 'Closed';
 
-          // ⛔ Не вкладаємо `<button>` у `<button>`: дія — сестринський елемент плитки, а не нащадок (тож клац по ній
-          // не доходить до `onPick` і без `stopPropagation`; він лишається, якщо плитку колись обернуть у клікабельний вузол).
+          // ⛔ We do not nest `<button>` in `<button>`: the action is a sibling element of the tile, not a descendant (so a click on it
+          // does not reach `onPick` even without `stopPropagation`; it stays in case the tile is ever turned into a clickable node).
           return (
             <Box key={period.periodKey} pos="relative">
             <UnstyledButton
@@ -182,11 +182,11 @@ export function PeriodYearTiles({
               aria-label={`${caption}, ${state}. ${note}`}
               onClick={() => onPick(period.periodKey)}
               p="xs"
-              // Місце під рядок дії, щоб вона не налізала на примітку плитки.
+              // Room for the action row so it does not overlap the tile note.
               {...(canReopen ? { pb: 'calc(var(--mantine-spacing-xs) + 1.5rem)' } : {})}
               w="100%"
-              // ⚠ «Ще не відкрито» — пунктирна межа, як у макеті (`.ops-month.notopened`), а не
-              // прозорість: `opacity: 0.75` топила приглушений текст до 3.34:1 (batch-2-a, дефект 5).
+              // ⚠ "Not yet open" — a dashed border, as in the layout (`.ops-month.notopened`), not
+              // transparency: `opacity: 0.75` sank the muted text to 3.34:1 (batch-2-a, defect 5).
               style={{
                 border: `1px ${period.state === 'Scheduled' && !pressed ? 'dashed' : 'solid'} ${pressed ? 'var(--mantine-primary-color-filled)' : 'var(--mantine-color-default-border)'}`,
                 borderRadius: 'var(--mantine-radius-sm)',
@@ -203,7 +203,7 @@ export function PeriodYearTiles({
                     </Text>
                   )}
                 </Group>
-                {/* Рядок винятків сам каже «Locked» — без бейджа, як у календарі. */}
+                {/* The exceptions row itself says "Locked" — without a badge, as in the calendar. */}
                 {reopened === null && <StatusBadge kind="period" state={shown} quiet={shown !== 'Grace'} />}
                 <Text size="xs" c="dimmed">
                   {note}

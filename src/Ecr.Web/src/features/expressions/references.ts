@@ -2,20 +2,20 @@ import type { TemplateStructureDto } from '@/api/types';
 import type { LocalizedText } from '@/shared/i18n/localized';
 
 /**
- * Посилання на структуру шаблону в квадратних дужках (`02b` §3.1):
+ * References to the template structure in square brackets (`02b` §3.1):
  * `[Sheet].[Table].[Row].[Col]`, `[Table].[Row].[Col]`, `[Row].[Col]`, `[Col]`.
  *
- * ⛔ Роль ланки визначається ПОЗИЦІЄЮ З КІНЦЯ, а не з початку — так само, як
- * її читає парсер (`Parser.cs`: остання ланка — колонка, передостання — рядок,
- * далі таблиця, аркуш). Тому під час набору, коли останньої ланки ще немає,
- * роль попередніх вгадується за даними: `[R1].[` — рядок поточної таблиці, отже
- * далі колонка; `[FT1].[` — таблиця, отже далі рядок.
+ * ⛔ The role of a segment is determined by POSITION FROM THE END, not from the start — the same way
+ * the parser reads it (`Parser.cs`: the last segment is the column, the second to last is the row,
+ * then the table, the sheet). Therefore while typing, when the last segment does not exist yet,
+ * the role of the previous ones is guessed from the data: `[R1].[` — a row of the current table, so
+ * a column comes next; `[FT1].[` — a table, so a row comes next.
  *
- * ⚠ Модуль чистий: жодного Monaco і жодного каталогу рядків. Перевіряється без
- * редактора, як і `completion.ts`.
+ * ⚠ The module is pure: no Monaco and no string catalogue. It is tested without
+ * the editor, like `completion.ts`.
  */
 
-/** Колонка таблиці — те, що підставляється в останню ланку. */
+/** A table column — what is substituted into the last segment. */
 export interface ColumnSymbol {
   readonly code: string;
   readonly name: string;
@@ -23,46 +23,46 @@ export interface ColumnSymbol {
   readonly unit: string | null;
 }
 
-/** Рядок таблиці з фіксованим набором рядків. */
+/** A table row with a fixed set of rows. */
 export interface RowSymbol {
   readonly key: string;
   readonly label: string | null;
 }
 
-/** Таблиця шаблону. */
+/** A template table. */
 export interface TableSymbol {
   readonly id: number;
   readonly code: string;
   readonly name: string;
   readonly sheetCode: string;
-  /** Динамічні рядки адресуються предикатом, а не ключем (`02b` §3.3 п. 3). */
+  /** Dynamic rows are addressed by a predicate, not a key (`02b` §3.3 item 3). */
   readonly dynamic: boolean;
   readonly columns: readonly ColumnSymbol[];
   readonly rows: readonly RowSymbol[];
 }
 
-/** Аркуш шаблону. */
+/** A template sheet. */
 export interface SheetSymbol {
   readonly code: string;
   readonly name: string;
   readonly tables: readonly TableSymbol[];
 }
 
-/** Структура версії шаблону в формі, придатній для підказок. */
+/** Template version structure in a form suitable for hints. */
 export interface StructureIndex {
   readonly sheets: readonly SheetSymbol[];
   readonly tables: readonly TableSymbol[];
 }
 
 /**
- * Будує індекс підказок зі структури версії (`GET …/structure`).
+ * Builds the hint index from the version structure (`GET …/structure`).
  *
- * ⚠ Структуру не запитує: її вже тримає кеш сторінки
- * (`queryKeys.templates.version`). Похід на сервер за кожним `[` означав би,
- * що перелік з'являється через мережу — уже після того, як код дописали руками.
+ * ⚠ It does not request the structure: the page cache already holds it
+ * (`queryKeys.templates.version`). A server round trip for every `[` would mean
+ * that the list appears over the network — after the code has already been typed by hand.
  *
- * @param dto Структура версії.
- * @param label Як показати локалізовану назву (мовою користувача).
+ * @param dto Version structure.
+ * @param label How to show the localized name (in the user's language).
  */
 export function indexStructure(
   dto: TemplateStructureDto,
@@ -98,26 +98,26 @@ export function indexStructure(
   return { sheets, tables: sheets.flatMap((s) => s.tables) };
 }
 
-/** Відкрита квадратна дужка під курсором. */
+/** An open square bracket under the cursor. */
 export interface BracketContext {
-  /** Попередні ланки ланцюжка — тексти без дужок, зліва направо. */
+  /** Previous segments of the chain — texts without brackets, left to right. */
   readonly segments: readonly string[];
-  /** Уже набране всередині поточної ланки. */
+  /** What has already been typed inside the current segment. */
   readonly typed: string;
-  /** Зміщення першого символу всередині поточної дужки. */
+  /** Offset of the first character inside the current bracket. */
   readonly replaceFrom: number;
-  /** Чи стоїть одразу за курсором `]` (її поставило автозакриття). */
+  /** Whether `]` stands right after the cursor (placed by auto-closing). */
   readonly closed: boolean;
 }
 
-/** Що може стояти всередині ланки під час набору: код, ключ, діапазон, `{Month}`, зсув періоду. */
+/** What can stand inside a segment while typing: a code, a key, a range, `{Month}`, a period shift. */
 const SegmentText = /^[\w\-{}:+]*$/;
 
 /**
- * Знаходить ланку посилання, яку зараз набирають.
+ * Finds the reference segment currently being typed.
  *
- * @returns `null` — курсор не всередині `[...]` (або всередині предиката
- * `[WHERE …]`, де пишуть вираз, а не код).
+ * @returns `null` — the cursor is not inside `[...]` (or is inside a predicate
+ * `[WHERE …]`, where an expression is written, not a code).
  */
 export function bracketAt(text: string, offset: number): BracketContext | null {
   const end = Math.max(0, Math.min(offset, text.length));
@@ -136,9 +136,9 @@ export function bracketAt(text: string, offset: number): BracketContext | null {
 }
 
 /**
- * Ланка, всередині якої стоїть позиція, — цілком, з обох боків курсора.
+ * The segment the position is inside — whole, on both sides of the cursor.
  *
- * ⚠ Потрібна наведенню: там курсор може стояти посередині коду.
+ * ⚠ Needed for hover: there the cursor may stand in the middle of a code.
  */
 export function segmentAround(
   text: string,
@@ -172,12 +172,12 @@ function unmatchedOpen(text: string, end: number): number {
   return -1;
 }
 
-/** Попередні ланки `[a].[b].` перед відкритою дужкою в позиції `open`. */
+/** Previous segments `[a].[b].` before the open bracket at position `open`. */
 function segmentsBefore(text: string, open: number): string[] {
   const segments: string[] = [];
   let j = open - 1;
 
-  // ⚠ Більше чотирьох ланок у мові не буває (`02b` §1); п'ята — вже не посилання.
+  // ⚠ The language never has more than four segments (`02b` §1); a fifth is no longer a reference.
   while (segments.length < 5 && text[j] === '.' && text[j - 1] === ']') {
     const close = j - 1;
     const start = unmatchedOpen(text, close);
@@ -190,7 +190,7 @@ function segmentsBefore(text: string, open: number): string[] {
   return segments;
 }
 
-/** Що очікується в поточній ланці. */
+/** What is expected in the current segment. */
 type Slot =
   | { readonly kind: 'first'; readonly table: TableSymbol | undefined }
   | { readonly kind: 'table'; readonly sheet: SheetSymbol }
@@ -199,17 +199,17 @@ type Slot =
   | { readonly kind: 'none' };
 
 /**
- * Перша ланка `[Period]`, `[Period:-1]`, `[Period:#3]` — період, а не частина адреси (`02b` §3.2).
- * `#k` (WW-03) — абсолютний номер періоду того самого року.
+ * The first segment `[Period]`, `[Period:-1]`, `[Period:#3]` — a period, not part of the address (`02b` §3.2).
+ * `#k` (WW-03) — the absolute number of a period of the same year.
  */
 const PeriodSegment = /^Period(\s*:\s*([+-]?\d+|#\d+))?$/i;
 
 /**
- * Роль наступної ланки після `segments`.
+ * The role of the next segment after `segments`.
  *
- * @param index Структура версії.
- * @param segments Попередні ланки.
- * @param currentTableId Таблиця, у якій живе вираз; `undefined` — невідома.
+ * @param index Structure of the version.
+ * @param segments Previous segments.
+ * @param currentTableId The table the expression lives in; `undefined` — unknown.
  */
 export function slotAfter(
   index: StructureIndex,
@@ -237,8 +237,8 @@ function step(
 ): Slot {
   switch (slot.kind) {
     case 'first': {
-      // ⛔ Рядок поточної таблиці — ПЕРШИМ: `[R1].[` у формулі колонки
-      // найчастіша форма, і таблиця з кодом `R1` не має її перехоплювати.
+      // ⛔ A row of the current table goes FIRST: `[R1].[` in a column formula
+      // is the most common form, and a table with the code `R1` must not intercept it.
       if (current !== undefined && isRowSelector(current, segment)) {
         return { kind: 'column', table: current };
       }
@@ -258,9 +258,9 @@ function step(
     }
 
     case 'row':
-      // ⚠ Рядок приймається будь-який: діапазон `a:b`, предикат `WHERE …`,
-      // ключ, якого ще немає в чернетці. Перевірить його публікація; підказці
-      // досить знати, що далі — колонка цієї таблиці.
+      // ⚠ Any row is accepted: a range `a:b`, a predicate `WHERE …`,
+      // a key that is not yet in the draft. Publishing will verify it; the hint
+      // only needs to know that a column of this table comes next.
       return { kind: 'column', table: slot.table };
 
     default:
@@ -271,7 +271,7 @@ function step(
 function isRowSelector(table: TableSymbol, segment: string): boolean {
   if (table.rows.some((r) => same(r.key, segment))) return true;
 
-  // Діапазон рядків і предикат — теж рядок, хоч і не ключ.
+  // A row range and a predicate are also a row, although not a key.
   return segment.includes(':') || /^WHERE\b/i.test(segment);
 }
 
@@ -280,7 +280,7 @@ function findTable(
   code: string,
   sheetCode: string | undefined,
 ): TableSymbol | undefined {
-  // Та сама таблиця в тому самому аркуші — першою (`02b` §3.1, `[Main].[…]`).
+  // The same table in the same sheet comes first (`02b` §3.1, `[Main].[…]`).
   return (
     index.tables.find((t) => t.sheetCode === sheetCode && same(t.code, code)) ??
     index.tables.find((t) => same(t.code, code))

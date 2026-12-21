@@ -2,32 +2,32 @@ import type { MethodologyDraftVersionDto } from '@/api/types';
 import type { MethodologyVersionDiffDto } from '@/features/methodologies/api';
 
 /**
- * Рішення порівняння версій методології (`BE-25`), які не є розміткою.
+ * Decisions of methodology version comparison (`BE-25`) that are not markup.
  *
- * ⚠ Сервер порівнює рівно три набори — формули, константи, тест-кейси
- * (`CompareMethodologyVersionsHandler`). Правил відбору, прив'язок і режимів
- * у відповіді НЕМАЄ, тож і тут для них немає ні групи, ні підпису.
+ * ⚠ The server compares exactly three sets — formulas, constants, test cases
+ * (`CompareMethodologyVersionsHandler`). Selection rules, bindings and modes
+ * are NOT in the response, so there is neither a group nor a label for them here.
  */
 export type MethodologyDiffItem = MethodologyVersionDiffDto['items'][number];
 
-/** Групи в порядку показу — той самий, у якому їх віддає сервер. */
+/** Groups in display order — the same in which the server returns them. */
 export const DiffKinds = ['Formula', 'Constant', 'TestCase'] as const;
 
 export type DiffKind = (typeof DiffKinds)[number];
 
 /**
- * Базова версія за замовчуванням для порівняння з `targetId`.
+ * Default base version for comparison with `targetId`.
  *
- * ⚠ Рішення: найближча ПОПЕРЕДНЯ опублікована, інакше просто попередня.
- * Опублікована — це те, що рахує зараз, тож порівняння чернетки з нею
- * відповідає на питання «що зміниться, якщо це опублікувати».
+ * ⚠ Decision: the nearest PREVIOUS published one, otherwise simply the previous one.
+ * A published one is what is calculated now, so comparing a draft with it
+ * answers the question "what will change if this is published".
  *
- * ⚠ «Попередня» — за `id`, а не за `versionNumber`: номер — вільний рядок
- * (`2026.1`, `2026.10`, `v2`), і лексичне порівняння дало б хибний порядок;
- * `id` видається сервером за порядком створення.
+ * ⚠ "Previous" is by `id`, not by `versionNumber`: the number is a free string
+ * (`2026.1`, `2026.10`, `v2`), and a lexical comparison would give a wrong order;
+ * `id` is issued by the server in creation order.
  *
- * ⚠ Для найстарішої версії попередньої немає — тоді найближча наступна
- * (спершу опублікована), щоб «Порівняти» не вело в порожній діалог.
+ * ⚠ For the oldest version there is no previous one — then the nearest next one
+ * (published first), so that "Compare" does not lead to an empty dialog.
  */
 export function defaultBaseVersion(
   versions: readonly MethodologyDraftVersionDto[],
@@ -46,7 +46,7 @@ export function defaultBaseVersion(
   );
 }
 
-/** Відмінності, розкладені за наборами; порядок усередині — як у сервера. */
+/** Differences laid out by sets; the order within — as on the server. */
 export function groupDiff(
   items: readonly MethodologyDiffItem[],
 ): Readonly<Record<DiffKind, readonly MethodologyDiffItem[]>> {

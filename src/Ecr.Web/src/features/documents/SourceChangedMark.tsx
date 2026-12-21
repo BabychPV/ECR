@@ -6,17 +6,17 @@ import { Hint } from '@/shared/ui/Hint';
 import { toneFills } from '@/shared/ui/StatusBadge';
 
 interface SourceChangedMarkProps {
-  /** Затверджені періоди документа (`yyyyMM`), чиє джерело змінилося після затвердження (`sourceChangedPeriods`). */
+  /** Approved periods of the document (`yyyyMM`) whose source changed after approval (`sourceChangedPeriods`). */
   readonly periods: readonly number[];
 }
 
 /**
- * ✎ F5-R (D-570, рішення людини P-1122-4: «так познач щоб користувач бачив це»): позначка рядка переліку — документ-джерело
- * (склад HSE400) змінився ПІСЛЯ затвердження місяця, а затверджений місяць каскад не переписує, тож числа можуть бути
- * застарілими. Пояснення й дія — у підказці (переглянути / повернути в роботу / перерахувати «з затвердженими», B80 N5).
+ * ✎ F5-R (D-570, human decision P-1122-4: "yes, mark it so the user sees this"): a list row mark — the source document
+ * (HSE400 composition) changed AFTER the month was approved, and the cascade does not rewrite an approved month, so the numbers may be
+ * stale. The explanation and action are in the tooltip (review / return to work / recalculate "with approved", B80 N5).
  *
- * ⚠ Та сама форма, що `LateEditsMark`: `<Hint focusable>` (клавіатура, дотик, читалка), підпис — носій змісту, колір
- * «увага» з `toneFills` — другий носій (`ФВ-14.18`).
+ * ⚠ The same form as `LateEditsMark`: `<Hint focusable>` (keyboard, touch, screen reader), the label carries the meaning, the
+ * "attention" color from `toneFills` is the second carrier (`FR-14.18`).
  */
 export function SourceChangedMark({ periods }: SourceChangedMarkProps): JSX.Element | null {
   if (periods.length === 0) return null;

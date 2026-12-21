@@ -9,9 +9,9 @@ import { AuditPage } from '@/pages/admin/AuditPage';
 import { testTheme } from '@/test/render';
 
 /**
- * audit-filters-live AC-9 (рішення людини 26.11): «Clear filters» знімає ВСЕ разом — документ, дати (типове вікно),
- * Row key, Column, Origin, By user, Late — і так само на кожній вкладці журналу.
- * ⛔ Червоний на 7afb19c97: кнопка лишала документ і дати, а на вкладках Structure/Security/Workflow її не було.
+ * audit-filters-live AC-9 (human decision 26.11): «Clear filters» clears EVERYTHING together - document, dates (default window),
+ * Row key, Column, Origin, By user, Late - and likewise on every log tab.
+ * ⛔ Red on 7afb19c97: the button left the document and dates, and on the Structure/Security/Workflow tabs it was absent.
  */
 const SlowEnvTimeout = 120_000;
 const json = (body: unknown): Response =>

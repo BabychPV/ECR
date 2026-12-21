@@ -8,17 +8,17 @@ import { SourceReadError } from './SourceReadError';
 import { dryRunPiSource, type PiDryRun } from '../piWizardApi';
 import { prepareEntity, type CreateEntity, type EntityInput, type SaveProgress } from './wizardSave';
 
-/** Найбільше місяців за одне пробне читання (стеля сервера — 12). */
+/** The maximum number of months per probe read (the server ceiling is 12). */
 const MaxMonths = 12;
 
-/** `yyyy-MM` місяця дати. */
+/** `yyyy-MM` of the date's month. */
 function monthOf(date: Date): string {
   return `${String(date.getFullYear())}-${String(date.getMonth() + 1).padStart(2, '0')}`;
 }
 
 /**
- * Місяці пробного читання: від «історії з» до поточного, але не більше 12 останніх (стеля сервера). Без історії —
- * поточний місяць.
+ * Probe read months: from "history from" to the current one, but no more than the last 12 (the server ceiling). Without history —
+ * the current month.
  */
 export function dryRunMonths(historyFrom: string | null, now = new Date()): { readonly fromMonth: string; readonly toMonth: string } {
   const toMonth = monthOf(now);
@@ -29,7 +29,7 @@ export function dryRunMonths(historyFrom: string | null, now = new Date()): { re
   return { fromMonth, toMonth };
 }
 
-/** Усі місяці діапазону `from`…`to` (`yyyy-MM`), від давнього до свіжого. */
+/** All months of the range `from`…`to` (`yyyy-MM`), from oldest to newest. */
 function monthsBetween(from: string, to: string): string[] {
   const result: string[] = [];
   let year = Number(from.slice(0, 4));
@@ -47,7 +47,7 @@ function monthsBetween(from: string, to: string): string[] {
   return result;
 }
 
-/** Місяці, з яких можна обрати одне пробне читання: від «історії з» (не далі за 12 місяців назад) до поточного. */
+/** Months from which one probe read can be chosen: from "history from" (no further than 12 months back) to the current one. */
 export function dryRunPickable(historyFrom: string | null, now = new Date()): string[] {
   const toMonth = monthOf(now);
   const earliest = monthOf(new Date(now.getFullYear(), now.getMonth() - (MaxMonths - 1), 1));
@@ -57,8 +57,8 @@ export function dryRunPickable(historyFrom: string | null, now = new Date()): st
 }
 
 /**
- * Типовий місяць пробного читання — ОДИН: останній закритий (попередній календарний), а коли його немає в доступних
- * (історія починається цього місяця) — поточний. Дванадцять місяців — лише явним вибором людини (читання PI дороге).
+ * The default probe read month is ONE: the last closed one (the previous calendar month), and when it is not among the available ones
+ * (the history starts this month) — the current one. Twelve months — only by the person's explicit choice (PI reads are expensive).
  */
 export function defaultDryRunMonth(historyFrom: string | null, now = new Date()): string {
   const pickable = dryRunPickable(historyFrom, now);
@@ -68,9 +68,9 @@ export function defaultDryRunMonth(historyFrom: string | null, now = new Date())
 }
 
 /**
- * Пробне читання по місяцях (екран 5, AC-4): подій за місяць, суми колонок Value, незіставлені значення. Читання йде на
- * сервері по ВЖЕ заведеній сутності (`POST sources/{id}/dry-run`), тож кнопка спершу заводить сутність із колонками —
- * «Create» потім лише доробляє решту (той самий облік кроків). Прочитане не зберігається.
+ * Probe read by months (screen 5, AC-4): events per month, Value column sums, unmapped values. The read runs
+ * on the server for an ALREADY created entity (`POST sources/{id}/dry-run`), so the button first creates the entity with columns —
+ * "Create" then only finishes the rest (the same step accounting). What is read is not stored.
  */
 export function TestReadPanel({
   input,
@@ -85,9 +85,9 @@ export function TestReadPanel({
   readonly historyFrom: string | null;
   readonly progress: SaveProgress;
   readonly onProgress: (progress: SaveProgress) => void;
-  /** Спільне з «Create» заведення сутності (одна обіцянка на майстер). */
+  /** Entity creation shared with "Create" (one promise per wizard). */
   readonly createEntity: CreateEntity;
-  /** «Create» іде — читання чекає: обидва заводять ту саму сутність. */
+  /** "Create" is running — the read waits: both create the same entity. */
   readonly blocked: boolean;
   readonly onPendingChange: (pending: boolean) => void;
 }): JSX.Element {

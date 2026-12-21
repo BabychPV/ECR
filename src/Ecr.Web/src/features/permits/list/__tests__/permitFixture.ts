@@ -1,6 +1,6 @@
 import type { PermitListItem } from '../../api/types';
 
-/** Рядок переліку дозволів для тестів PM-07; поля, що не названі, мають безпечні значення. */
+/** /** A permit list row for PM-07 tests; fields not named have safe values. */
 export function makePermit(id: number, patch: Partial<PermitListItem> = {}): PermitListItem {
   return {
     id,
@@ -25,8 +25,8 @@ export function makePermit(id: number, patch: Partial<PermitListItem> = {}): Per
 }
 
 /**
- * Чотири дозволи з макета: чинний, що скоро закінчується; чинний без читачів; чернетка; закінчений.
- * Два типи: повітряний і водний.
+ * Four permits from the mockup: valid, expiring soon; valid without readers; a draft; expired.
+ * Two types: air and water.
  */
 export const FixturePermits: readonly PermitListItem[] = [
   makePermit(1, { number: 'KZ06VCZ14825472', endsInDays: 40, boundSheetCount: 3, rowCount: 43, usedInDocumentCount: 12 }),

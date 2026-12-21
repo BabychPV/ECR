@@ -8,36 +8,36 @@ import { resetPending } from "../pendingStore";
 import { DocumentGrid } from "../DocumentGrid";
 
 /**
- * T4-02 (P1), покриття гейтом: Ctrl+V після закриття редактора комірки.
+ * T4-02 (P1), coverage by a gate: Ctrl+V after closing the cell editor.
  *
- * ⛔ Чому v1 (`e9028f0c`) пройшов усі сім гейтів, хоча мав дірку з ризиком
- * псування даних («остання активна сітка» не скидалась ніколи — Ctrl+V зі
- * стороннього буфера після кліку повз сітку летів у сітку):
- *  - `bodyPaste.test.ts` v1 перевіряв `installBodyPasteRedirect` ізольовано й
- *    лише сценарії «має вставити» та «поле вводу / модалка не чіпається»;
- *    сценарію «клікнув повз сітку → чужий Ctrl+V НЕ пише» не було;
- *  - `e2e/gridPasteAfterEditor.spec.ts` v1 мав ті самі позитивні сценарії, а
- *    без стенда (`tools/e2e-stand.ps1`) у CI не виконується взагалі;
- *  - жоден тест не з'єднував слухач із СПРАВЖНІМ `onPaste` сітки, тож
- *    наслідок (PATCH у чужі комірки) не був видимий на рівні vitest.
+ * ⛔ Why v1 (`e9028f0c`) passed all seven gates despite a hole with a risk of
+ * data corruption (the "last active grid" was never reset — Ctrl+V from an
+ * outside clipboard after a click beside the grid went into the grid):
+ *  - `bodyPaste.test.ts` v1 tested `installBodyPasteRedirect` in isolation and
+ *    only the scenarios "should paste" and "input field / modal is not touched";
+ *    there was no scenario "clicked beside the grid → foreign Ctrl+V does NOT write";
+ *  - `e2e/gridPasteAfterEditor.spec.ts` v1 had the same positive scenarios, and
+ *    without a stand (`tools/e2e-stand.ps1`) it does not run in CI at all;
+ *  - no test connected the listener with the grid's REAL `onPaste`, so the
+ *    consequence (PATCH into foreign cells) was not visible at the vitest level.
  *
- * Тут — той самий шлях, що в застосунку: справжній `DocumentGrid`, справжній
- * `installBodyPasteRedirect`, справжній `trackSelection`, а мірило — тіла
- * `PATCH` на сервер. Заглушка RevoGrid шле справжню `CustomEvent('focuscell')`
- * так, як `revogr-overlay-selection` (див. `DocumentGrid.pasteAnchor.test.tsx`).
+ * Here — the same path as in the app: the real `DocumentGrid`, the real
+ * `installBodyPasteRedirect`, the real `trackSelection`, and the measure is the `PATCH`
+ * bodies sent to the server. The RevoGrid stub sends a real `CustomEvent('focuscell')`
+ * the way `revogr-overlay-selection` does (see `DocumentGrid.pasteAnchor.test.tsx`).
  *
- * ⚠ Що лишається за e2e (`e2e/gridPasteAfterEditor.spec.ts`, у CI не ганяється
- * без стенда): там `pasteAtSelection` сам обирає ціль події, тобто правило
- * Chrome «target за виділенням тексту» (першопричина T4-02) ще ніхто
- * автоматично не перевіряє. Потрібен сценарій зі СПРАВЖНІМ Ctrl+V:
+ * ⚠ What stays with e2e (`e2e/gridPasteAfterEditor.spec.ts`, not run in CI
+ * without a stand): there `pasteAtSelection` itself chooses the event target, so Chrome's
+ * "target by text selection" rule (the root cause of T4-02) is still not checked
+ * automatically by anyone. A scenario with a REAL Ctrl+V is needed:
  * `context.grantPermissions(['clipboard-read', 'clipboard-write'])`,
- * `navigator.clipboard.writeText('77')`, редактор комірки Enter/5/Esc,
- * `page.keyboard.press('Control+V')` -> рівно один PATCH r/C зі значенням 77;
- * потім клік у заголовок і знову `Control+V` -> 0 PATCH.
+ * `navigator.clipboard.writeText('77')`, cell editor Enter/5/Esc,
+ * `page.keyboard.press('Control+V')` -> exactly one PATCH r/C with value 77;
+ * then a click on the header and `Control+V` again -> 0 PATCH.
  *
- * ⚠ Без «0 PATCH за таймаут»: після кожної сторонньої вставки робиться
- * ЛЕГІТИМНА вставка всередину сітки (React-`onPaste`), і перевіряється, що в
- * PATCH поїхало лише її значення — тобто детерміновано, без годинника.
+ * ⚠ Without "0 PATCH by timeout": after each foreign paste a
+ * LEGITIMATE paste inside the grid is made (React `onPaste`), and it is checked that
+ * only its value went in the PATCH — i.e. deterministically, without a clock.
  */
 vi.mock("@revolist/react-datagrid", () => ({
   RevoGrid: () => (
@@ -137,7 +137,7 @@ function mockServer(): void {
   );
 }
 
-/** Сторінка: абзац над сіткою (сюди Chrome шле `paste` за виділенням тексту) і кнопка поза сіткою. */
+/** Page: a paragraph above the grid (Chrome sends `paste` here by text selection) and a button outside the grid. */
 async function show(): Promise<{
   stub: HTMLElement;
   paragraph: HTMLElement;
@@ -172,7 +172,7 @@ async function show(): Promise<{
   };
 }
 
-/** `paste` у ціль, як її обирає браузер; повертає, чи хтось викликав `preventDefault`. */
+/** `paste` into the target as the browser chooses it; returns whether anyone called `preventDefault`. */
 function pasteInto(target: Element, text: string): boolean {
   return !fireEvent.paste(target, {
     clipboardData: { getData: () => text, setData: vi.fn() },
@@ -182,7 +182,7 @@ function pasteInto(target: Element, text: string): boolean {
 const values = (): unknown[] =>
   patched.flatMap((row) => row.cells.map((cell) => cell.value));
 
-/** Легітимна вставка всередину сітки — контрольна точка «PATCH уже пішов». */
+/** A legitimate paste inside the grid — the control point "the PATCH has already gone". */
 async function controlPaste(stub: HTMLElement): Promise<void> {
   pasteInto(stub, "5\n");
   await waitFor(() => expect(values()).toContain("5"));
@@ -201,11 +201,11 @@ describe("DocumentGrid + bodyPaste: Ctrl+V поза обгорткою сітк�
     const { paragraph } = await show();
 
     fireEvent.click(screen.getByRole("button", { name: "focus-r3-c2" }));
-    // Редактор закрито Esc: фокус на `<body>`, виділення тексту — в абзаці.
+    // The editor is closed with Esc: focus is on `<body>`, the text selection is in the paragraph.
     expect(document.activeElement).toBe(document.body);
 
-    // ⛔ Мутаційний доказ: без `installBodyPasteRedirect` у `DocumentGrid`
-    // (стан до T4-02) подію бачить лише document, PATCH не йде — тест червоний.
+    // ⛔ Mutation proof: without `installBodyPasteRedirect` in `DocumentGrid`
+    // (the state before T4-02) only the document sees the event, no PATCH goes — the test is red.
     expect(pasteInto(paragraph, "77\n")).toBe(true);
 
     await waitFor(() =>
@@ -225,8 +225,8 @@ describe("DocumentGrid + bodyPaste: Ctrl+V поза обгорткою сітк�
     fireEvent.pointerDown(paragraph);
     fireEvent.mouseDown(paragraph);
 
-    // ⛔ Мутаційний доказ: з `bodyPaste.ts` v1 (`e9028f0c`, розозброєння немає)
-    // `defaultPrevented === true` і '77' їде в r3/C2 — тест червоний.
+    // ⛔ Mutation proof: with `bodyPaste.ts` v1 (`e9028f0c`, no disarming)
+    // `defaultPrevented === true` and '77' goes into r3/C2 — the test is red.
     expect(pasteInto(paragraph, "77\n")).toBe(false);
 
     await controlPaste(stub);
@@ -239,13 +239,13 @@ describe("DocumentGrid + bodyPaste: Ctrl+V поза обгорткою сітк�
 
     fireEvent.click(screen.getByRole("button", { name: "focus-r3-c2" }));
     outsideButton.focus();
-    // Кнопка зникла/втратила фокус: фокус знову на `<body>`, як у випадку T4-02.
-    // Захищає лише розозброєння на `focusin`, а не перевірка `activeElement`.
+    // The button disappeared/lost focus: focus is on `<body>` again, as in the T4-02 case.
+    // Protects only disarming on `focusin`, not a check of `activeElement`.
     outsideButton.blur();
     expect(document.activeElement).toBe(document.body);
 
-    // ⛔ Мутаційний доказ: без слухача `focusin` у `bodyPaste.ts` сітка лишається
-    // озброєною, і '77' їде в r3/C2 — тест червоний.
+    // ⛔ Mutation proof: without the `focusin` listener in `bodyPaste.ts` the grid stays
+    // armed, and '77' goes into r3/C2 — the test is red.
 
     expect(pasteInto(paragraph, "77\n")).toBe(false);
 
@@ -257,11 +257,11 @@ describe("DocumentGrid + bodyPaste: Ctrl+V поза обгорткою сітк�
     mockServer();
     const { stub, paragraph } = await show();
 
-    // Активність у сітці без `focuscell`: `selection.current === null`.
+    // Activity in the grid without `focuscell`: `selection.current === null`.
     fireEvent.keyDown(stub, { key: "Shift", code: "ShiftLeft" });
 
-    // ⛔ Мутаційний доказ: `hasSelection` у `DocumentGrid` замінено на
-    // `() => true` -> `onPaste` бере `TableCornerAnchor` і '77' лягає в r1/C1.
+    // ⛔ Mutation proof: `hasSelection` in `DocumentGrid` replaced with
+    // `() => true` -> `onPaste` takes `TableCornerAnchor` and '77' lands in r1/C1.
     expect(pasteInto(paragraph, "77\n")).toBe(false);
 
     await controlPaste(stub);

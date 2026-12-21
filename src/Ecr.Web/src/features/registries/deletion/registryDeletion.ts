@@ -8,22 +8,22 @@ import type {
 } from '@/api/types';
 
 /**
- * ✎ 29.11 (P-1129-REGDEL): безпечне видалення довідника у два кроки — архів (зворотний) і остаточне видалення.
+ * ✎ 29.11 (P-1129-REGDEL): safe registry deletion in two steps — archive (reversible) and final deletion.
  *
- * - `GET /api/v1/registries/{code}/deletion-preview` — що зникне і що заважає (блокери, ключі причин для кожного кроку);
- * - `POST /api/v1/registries/{code}/archive` і `…/restore` — причина;
- * - `POST /api/v1/registries/{code}/purge` — набраний код і причина (лише архівований і невикористаний);
- * - `GET /api/v1/registries/archived` — архівовані довідники (у загальному переліку їх немає).
+ * - `GET /api/v1/registries/{code}/deletion-preview` — what will disappear and what interferes (blockers, reason keys for each step);
+ * - `POST /api/v1/registries/{code}/archive` and `…/restore` — a reason;
+ * - `POST /api/v1/registries/{code}/purge` — the typed code and a reason (only archived and unused);
+ * - `GET /api/v1/registries/archived` — archived registries (they are not in the general list).
  *
- * Право — `Registry.Delete`. Споживачі — `RegistryDeletionPanel` (сторінка опису довідника) і `ArchivedRegistriesList`
- * (сторінка «Довідники»).
+ * The right — `Registry.Delete`. Consumers — `RegistryDeletionPanel` (the registry description page) and `ArchivedRegistriesList`
+ * (the "Registries" page).
  */
 export type RegistryDeletionAction = 'archive' | 'restore' | 'purge';
 
-/** Ключ кешу перегляду: префікс `registries` — інвалідація всього домену його зачіпає. */
+/** Preview cache key: the `registries` prefix — invalidating the whole domain touches it. */
 export const deletionPreviewKey = (code: string) => ['registries', 'deletion-preview', code] as const;
 
-/** Ключ кешу архівованих довідників. */
+/** Archived registries cache key. */
 export const archivedRegistriesKey = ['registries', 'archived'] as const;
 
 export function useRegistryDeletionPreview(code: string, enabled: boolean) {
@@ -31,7 +31,7 @@ export function useRegistryDeletionPreview(code: string, enabled: boolean) {
     queryKey: deletionPreviewKey(code),
     queryFn: () => apiFetch<RegistryDeletionPreviewDto>(`/api/v1/registries/${encodeURIComponent(code)}/deletion-preview`),
     enabled,
-    // ⚠ Блокери мають бути свіжими на момент відкриття діалогу.
+    // ⚠ Blockers must be fresh at the moment the dialog opens.
     staleTime: 0,
   });
 }
@@ -56,15 +56,15 @@ export function purgeRegistry(code: string, request: PurgeRegistryRequest): Prom
   return apiFetch<void>(`/api/v1/registries/${encodeURIComponent(code)}/purge`, { method: 'POST', body: JSON.stringify(request) });
 }
 
-/** Тіло дії: для остаточного видалення — ще й набраний код. */
+/** The action body: for final deletion — the typed code too. */
 export interface RegistryDeletionBody {
   readonly reason: string;
   readonly code?: string;
 }
 
 /**
- * Мутація кроку; після успіху перечитується весь домен `registries` (перелік, цілі Lookup, перегляд, архів).
- * Відмову показує споживач (`meta.handled`).
+ * A step mutation; after success the whole `registries` domain is re-read (list, Lookup targets, preview, archive).
+ * The refusal is shown by the consumer (`meta.handled`).
  */
 export function useRegistryDeletionAction(
   code: string,

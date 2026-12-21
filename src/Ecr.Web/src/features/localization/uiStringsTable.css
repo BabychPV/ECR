@@ -1,12 +1,12 @@
 /*
- * CL-19 (B-4): таблиця каталогу рядків на ширині 500 px була ширшою за вікно (564 px) і
- * давала горизонтальну прокрутку СТОРІНКИ. Причина — довгі ключі каталогу
- * (`grid.cellColor.scope.selection`) без жодного місця для переносу.
+ * CL-19 (B-4): the string catalogue table at 500 px width was wider than the window (564 px) and
+ * gave horizontal scrolling of the PAGE. The cause — long catalogue keys
+ * (`grid.cellColor.scope.selection`) with no place to wrap.
  *
- * ⚠ Не обгортка з `overflow-x: auto`: вона зробила б прокручуваним предком і зламала б
- * закріплену шапку (`.ecr-sticky-head`, `motion.css`) — шапка липла б до обгортки, а не до вікна.
- * Тому лікується перенос, а не прокрутка: `anywhere` зменшує мінімальну ширину колонки до
- * однієї літери, і таблиця вміщується в будь-яке вікно.
+ * ⚠ Not a wrapper with `overflow-x: auto`: it would make a scrollable ancestor and break the
+ * sticky header (`.ecr-sticky-head`, `motion.css`) — the header would stick to the wrapper, not to the window.
+ * So wrapping is the cure, not scrolling: `anywhere` reduces the column's minimum width to
+ * one letter, and the table fits any window.
  */
 .ecr-ui-strings-table th,
 .ecr-ui-strings-table td {

@@ -6,7 +6,7 @@ using Ecr.Expressions.Evaluation;
 namespace Ecr.Application.Ports;
 
 /// <summary>
-/// Доступ до значень шапки документа (<c>doc.DocumentHeaderValue</c>).
+/// Access to document header values (<c>doc.DocumentHeaderValue</c>).
 /// </summary>
 public interface IDocumentHeaderStore
 {
@@ -19,9 +19,9 @@ public interface IDocumentHeaderStore
         long documentId, CancellationToken ct);
 
     /// <summary>
-    /// ✎ B2 L0 (B-2, B-read): значення шапки документа, ключовані <c>HeaderFieldDefId</c> ВЕРСІЇ
-    /// <paramref name="templateVersionId"/> (зіставлення за кодом поля) — для подання й перевірки періоду, що живе на
-    /// іншій версії, ніж поля шапки (перенос «з місяця» переписує шапку на чинну версію для всіх періодів).
+    /// ✎ B2 L0 (B-2, B-read): document header values keyed by <c>HeaderFieldDefId</c> of the VERSION
+    /// <paramref name="templateVersionId"/> (matching by field code) — for submission and period checks that live on a
+    /// different version than the header fields (a "from month" transfer rewrites the header to the current version for all periods).
     /// </summary>
     /// <remarks>
     /// Поле, якого у версії немає (або воно там видалене логічно), у результат не потрапляє. Версія збігається з версією
@@ -35,18 +35,18 @@ public interface IDocumentHeaderStore
         long documentId, int templateVersionId, CancellationToken ct);
 
     /// <summary>
-    /// Значення шапки як значення виразів, ключовані кодом поля — готові для
-    /// <c>IEvaluationContext.GetHeader</c> (<c>HDR.Code</c>). Поле без
-    /// значення в результат не потрапляє: відсутній ключ і порожнє значення —
-    /// той самий <see cref="ExpressionValue.Null"/> для читача, тому окремо
-    /// не розрізняються.
+    /// Header values as expression values, keyed by field code — ready for
+    /// <c>IEvaluationContext.GetHeader</c> (<c>HDR.Code</c>). A field without a
+    /// value does not appear in the result: a missing key and an empty value are
+    /// the same <see cref="ExpressionValue.Null"/> for the reader, so they are not
+    /// distinguished.
     /// </summary>
     public Task<IReadOnlyDictionary<string, ExpressionValue>> GetExpressionValuesAsync(
         long documentId, CancellationToken ct);
 
     /// <summary>
-    /// ✎ D-603/D-118 (пакетний запис): <see cref="GetExpressionValuesAsync"/> для багатьох документів. Кожен запитаний
-    /// документ є в результаті (без значень — порожній словник, як і поштучно).
+    /// ✎ D-603/D-118 (batch write): <see cref="GetExpressionValuesAsync"/> for many documents. Every requested
+    /// document is in the result (without values — an empty dictionary, as with one-by-one calls).
     /// </summary>
     /// <param name="documentIds">Документи.</param>
     /// <param name="ct">Токен скасування.</param>
@@ -64,9 +64,9 @@ public interface IDocumentHeaderStore
     }
 
     /// <summary>
-    /// Записує (створює або оновлює) значення полів шапки. Хто і коли —
-    /// відповідальність викликача (аудит пишеться окремо, той самий поділ,
-    /// що й у <c>ICellStore.ApplyAsync</c>/<c>IAuditWriter</c>).
+    /// Writes (creates or updates) header field values. Who and when is
+    /// the caller's responsibility (audit is written separately, the same split
+    /// as in <c>ICellStore.ApplyAsync</c>/<c>IAuditWriter</c>).
     /// </summary>
     /// <param name="documentId">Документ.</param>
     /// <param name="values"><c>HeaderFieldDefId</c> → нове значення.</param>

@@ -9,19 +9,19 @@ import { applySliceCachePolicy } from '../sliceCache';
 import { buildRequest, useCellPatch } from '../useCellPatch';
 
 /**
- * `CL-01` (`DIRECTIVE-14-ARCH.md` §3.5): успішний `PATCH` не тягне за собою
- * `GET` зрізу.
+ * `CL-01` (`DIRECTIVE-14-ARCH.md` §3.5): a successful `PATCH` does not trigger
+ * a `GET` of the slice.
  *
- * ⛔ Доказ — ЛІЧИЛЬНИК ЗАПИТІВ, а не час. Предмет тут не швидкість, а
- * кількість звернень: `GET /documents/{id}/tables/{id}` — найважчий
- * регулярний запит системи, і питання рівно одне — скільки разів його кличуть
- * на одне збереження. Замір часу відповів би на інше питання й залежав би від
- * машини.
+ * ⛔ The proof is a REQUEST COUNTER, not time. The subject here is not speed but
+ * the number of calls: `GET /documents/{id}/tables/{id}` is the heaviest
+ * regular request in the system, and the question is exactly one - how many times it is called
+ * per save. A time measurement would answer a different question and depend on the
+ * machine.
  *
- * ⚠ У зрізу МУСИТЬ бути активний спостерігач (`useQuery` нижче), інакше тест
- * порожній: `invalidateQueries` за замовчуванням перезапитує лише активні
- * запити, і без змонтованої сітки навіть старий код не зробив би жодного
- * `GET`. Саме тому хук тут рендериться разом із запитом зрізу.
+ * ⚠ The slice MUST have an active observer (`useQuery` below), otherwise the test is
+ * empty: `invalidateQueries` by default refetches only active
+ * queries, and without a mounted grid even the old code would make no
+ * `GET`. That is why the hook is rendered here together with the slice query.
  */
 
 const DocumentId = 7;
@@ -68,11 +68,11 @@ const patchResponse: PatchCellsResponse = {
 };
 
 /**
- * Рядок за позицією.
+ * Row by position.
  *
- * ⚠ Кидає, а не повертає `undefined`: `noUncheckedIndexedAccess` інакше
- * змусив би обвішати кожне очікування знаком питання, і тест мовчки проходив
- * би на порожньому зрізі.
+ * ⚠ Throws rather than returning `undefined`: `noUncheckedIndexedAccess` would otherwise
+ * force a question mark on every expectation, and the test would silently pass
+ * on an empty slice.
  */
 function rowAt(slice: TableSliceDto | undefined, index: number): RowDto {
   const row = slice?.rows[index];
@@ -81,7 +81,7 @@ function rowAt(slice: TableSliceDto | undefined, index: number): RowDto {
   return row;
 }
 
-/** Скільки разів попросили саме зріз. */
+/** How many times the slice itself was requested. */
 function countSliceReads(fetchMock: ReturnType<typeof vi.fn>): number {
   return fetchMock.mock.calls.filter(([url]) => String(url) === SliceUrl).length;
 }
@@ -105,10 +105,10 @@ describe('CL-01 · збереження не перезапитує зріз', (
 
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 
-    // ⚠ Та сама політика, що й у застосунку (`CL-02`): без неї `staleTime`
-    // зрізу — нуль, тобто запит застарілий завжди, і перевірка «зріз
-    // позначено застарілим» нижче не доводила б нічого (перевірено мутацією:
-    // вона проходила й БЕЗ позначки).
+    // ⚠ The same policy as in the app (`CL-02`): without it the slice's `staleTime`
+    // is zero, i.e. the query is always stale, and the check "the slice
+    // is marked stale" below would prove nothing (verified by mutation:
+    // it passed even WITHOUT the marking).
     applySliceCachePolicy(client);
 
     function wrapper({ children }: { children: ReactNode }) {
@@ -137,12 +137,12 @@ describe('CL-01 · збереження не перезапитує зріз', (
       );
     });
 
-    // ⛔ Ядро перевірки: жодного нового читання зрізу.
+    // ⛔ The core of the check: no new slice read at all.
     expect(countSliceReads(fetchMock)).toBe(1);
 
-    // ⚠ І при цьому дані на екрані свіжі: значення — своє, версія — з
-    // відповіді. Без цієї половини «нуль GET» означав би просто застарілу
-    // сітку.
+    // ⚠ And yet the data on screen is fresh: the value is its own, the version is from
+    // the response. Without this half "zero GET" would simply mean a stale
+    // grid.
     const shown = client.getQueryData<TableSliceDto>(
       queryKeys.slices.one(TableInstanceId, PeriodKey),
     );
@@ -150,13 +150,13 @@ describe('CL-01 · збереження не перезапитує зріз', (
     expect(rowAt(shown, 0).cells.C1).toBe(42);
     expect(rowAt(shown, 0).rowVersion).toBe('0x02');
 
-    // Сусідній рядок не зачеплений — ні значенням, ні версією.
+    // The neighbouring row is untouched - neither value nor version.
     expect(rowAt(shown, 1).cells.C1).toBe(99);
     expect(rowAt(shown, 1).rowVersion).toBe('0x0A');
 
-    // ⚠ Зріз позначено застарілим — щоб обчислені колонки прийшли при
-    // наступному монтуванні сітки, — але саме позначено, без запиту: інакше
-    // «нуль GET» вище було б куплено ціною застарілої таблиці назавжди.
+    // ⚠ The slice is marked stale - so that computed columns arrive on
+    // the next grid mount - but only marked, without a request: otherwise
+    // the "zero GET" above would have been bought at the price of a permanently stale table.
     expect(
       client.getQueryCache().find({ queryKey: queryKeys.slices.one(TableInstanceId, PeriodKey) })
         ?.isStale(),
@@ -214,9 +214,9 @@ describe('CL-01 · застосування відповіді до зрізу',
     expect(after).not.toBe(before);
     expect(rowAt(after, 0)).not.toBe(rowAt(before, 0));
 
-    // ⚠ Незачеплений рядок лишається ТИМ САМИМ об'єктом: мемоїзація за
-    // рядками (`rowIndex.ts`, `CL-03`) і порівняння посилань у сітці мають
-    // на це право.
+    // ⚠ An untouched row stays THE SAME object: row-wise memoization
+    // (`rowIndex.ts`, `CL-03`) and reference comparison in the grid
+    // rely on this.
     expect(rowAt(after, 1)).toBe(rowAt(before, 1));
     expect(rowAt(before, 0).cells.C1).toBe(10);
   });

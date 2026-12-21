@@ -10,10 +10,10 @@ import { SecurityPage } from '@/pages/admin/SecurityPage';
 import { withTestDefaults } from '@/test/render';
 
 /**
- * Аудит-пас 5: скидання чернетки «New role»/«New user» жило ЛИШЕ в
- * `onSuccess` мутації — Cancel і закриття діалогу (`onClose`) лишали код/
- * назву в React-стані, і повторне відкриття діалогу показувало чернетку
- * ПОПЕРЕДНЬОЇ, скасованої спроби, а не порожню форму.
+ * Audit pass 5: the reset of the "New role"/"New user" draft lived ONLY in
+ * the mutation's `onSuccess` â€” Cancel and closing the dialog (`onClose`) left the code/
+ * name in React state, and reopening the dialog showed the draft of the
+ * PREVIOUS, cancelled attempt rather than an empty form.
  */
 const SeededStrings: Record<string, string> = {
   'security.roles': 'Roles',
@@ -104,12 +104,12 @@ describe('SecurityPage: скасування діалогу «New role» очи�
 
     await user.click(screen.getByRole('button', { name: 'Cancel' }));
 
-    // Діалог закрито — повторно відкриваємо.
+    // The dialog is closed â€” reopen it.
     await user.click(await screen.findByRole('button', { name: 'New role' }));
 
     const reopenedCodeField = await screen.findByLabelText('Code');
 
-    // ⛔ ЧЕРВОНИЙ до фіксу: поле досі несло `DRAFT_CODE` зі скасованої спроби.
+    // â›” RED before the fix: the field still carried `DRAFT_CODE` from the cancelled attempt.
     expect((reopenedCodeField as HTMLInputElement).value).toBe('');
   });
 });

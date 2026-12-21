@@ -4,19 +4,19 @@ import { DataTable, type DataTableColumn } from '@/shared/ui/DataTable';
 import { renderWithMantine } from '@/test/render';
 
 /**
- * Три межі `DataTable`, які екрани обходили власним кодом:
+ * Three `DataTable` limits that screens worked around with their own code:
  *
- *   1. число форматувалося в БУДЬ-ЯКІЙ колонці, навіть без `num` — ідентифікатор
- *      `1234` ставав `1,234`;
- *   2. `num` склеював вирівнювання з округленням до трьох знаків — множник
- *      `0.4535923700` ставав `0.454`, і відмовитися від цього було нічим;
- *   3. початковий порядок доводилося пресортовувати в екрані, і шапка про нього
- *      мовчала (`aria-sort="none"` на впорядкованій колонці).
+ *   1. a number was formatted in ANY column, even without `num` — the identifier
+ *      `1234` became `1,234`;
+ *   2. `num` glued alignment to rounding to three decimals — the multiplier
+ *      `0.4535923700` became `0.454`, and there was nothing to opt out with;
+ *   3. the initial order had to be presorted in the screen, and the header kept
+ *      silent about it (`aria-sort="none"` on a sorted column).
  *
- * ⛔ Кожне твердження нижче має мутацію в `DataTable.tsx`, на якій воно падає;
- * мутації названі поруч. Мутації екранів (`render: (x) => x.id` замість
- * `String(x.id)`) тут не годяться: результат `render` іде на екран повз
- * форматування набору, тож такі правки не зачіпають шляху, який перевіряється.
+ * ⛔ Every assertion below has a mutation in `DataTable.tsx` on which it fails;
+ * the mutations are named alongside. Screen mutations (`render: (x) => x.id` instead of
+ * `String(x.id)`) do not fit here: the `render` result goes to the screen bypassing the
+ * set's formatting, so such edits do not touch the path being verified.
  */
 
 interface Row {
@@ -49,12 +49,12 @@ afterEach(cleanup);
 describe('Межа 1: число форматується лише у величини (`num`)', () => {
   it('ідентифікатор 1234 у колонці без `num` показується як 1234, не 1,234', () => {
     /*
-     * ⚠ Саме чотири цифри: на `7` роздільник розрядів не з'являється, і
-     * твердження було б зеленим і без фіксу.
+     * ⚠ Exactly four digits: at `7` the digit group separator does not appear, and
+     * the assertion would be green even without the fix.
      *
-     * ⛔ Мутаційний доказ: у `Cell` поверніть безумовне
-     * `if (typeof raw === 'number') return <>{formatNumber(raw)}</>;` — клітинка
-     * покаже `1,234`, і обидва рядки нижче падають.
+     * ⛔ Mutation proof: in `Cell` return an unconditional
+     * `if (typeof raw === 'number') return <>{formatNumber(raw)}</>;` — the cell
+     * will show `1,234`, and both lines below fail.
      */
     renderWithMantine(
       <DataTable<Row>
@@ -70,10 +70,10 @@ describe('Межа 1: число форматується лише у велич
 
   it('дзеркало: лічильник, що сказав `num`, роздільники розрядів зберігає', () => {
     /*
-     * ⛔ Мутаційний доказ: замініть `magnitude ? formatNumber(raw) : String(raw)`
-     * на самий `String(raw)` — `1,234` зникне, і рядок падає (разом із
-     * «дзеркалом (Г)» у `DataTable.decimal.test.tsx`). Тобто фікс не
-     * «прибрав форматування чисел», а прив'язав його до `num`.
+     * ⛔ Mutation proof: replace `magnitude ? formatNumber(raw) : String(raw)`
+     * with just `String(raw)` — `1,234` disappears, and the line fails (together with
+     * the «mirror (G)» in `DataTable.decimal.test.tsx`). That is, the fix did not
+     * «remove number formatting», but tied it to `num`.
      */
     renderWithMantine(
       <DataTable<Row>
@@ -89,14 +89,14 @@ describe('Межа 1: число форматується лише у велич
 
 describe('Межа 2: `exact` — числова колонка без округлення', () => {
   /**
-   * ⛔ 20 значущих цифр — `double` їх гарантовано псує. Заміряно (Node 24):
+   * ⛔ 20 significant digits — `double` is guaranteed to corrupt them. Measured (Node 24):
    *     String(Number('1234.5678901234567891'))  // '1234.567890123457'
    *     new Intl.NumberFormat('en').format(Number(...))  // '1,234.568'
-   * Тобто будь-який шлях через `number` або через `Intl` дав би інший текст.
+   * That is, any path via `number` or via `Intl` would give different text.
    */
   const Twenty = '1234.5678901234567891';
 
-  /** Множник одиниці з масштабом колонки: `Number(...)` дає `0.45359237`. */
+  /** Unit multiplier with the column scale: `Number(...)` gives `0.45359237`. */
   const Factor = '0.4535923700';
 
   const columns: readonly DataTableColumn<Row>[] = [
@@ -105,10 +105,10 @@ describe('Межа 2: `exact` — числова колонка без окру�
 
   it('рядок сервера показується повністю, включно з масштабом колонки', () => {
     /*
-     * ⛔ Мутаційний доказ: у `Cell` приберіть гілку
-     * `if (magnitude && column.exact === true)` — клітинка піде через
-     * `formatDecimal(raw, undefined, CellFractionCeiling)` і покаже `0.454` та
-     * `1,234.568`; обидва `getByText` падають.
+     * ⛔ Mutation proof: in `Cell` remove the branch
+     * `if (magnitude && column.exact === true)` — the cell goes through
+     * `formatDecimal(raw, undefined, CellFractionCeiling)` and shows `0.454` and
+     * `1,234.568`; both `getByText` calls fail.
      */
     renderWithMantine(
       <DataTable<Row>
@@ -121,7 +121,7 @@ describe('Межа 2: `exact` — числова колонка без окру�
     expect(screen.getByText(Factor)).toBeDefined();
     expect(screen.getByText(Twenty)).toBeDefined();
 
-    // І доказ, що вхід нетривіальний: через `number` обидва значення змінюються.
+    // And proof that the input is non-trivial: via `number` both values change.
     expect(String(Number(Twenty))).toBe('1234.567890123457');
     expect(String(Number(Factor))).toBe('0.45359237');
   });
@@ -142,10 +142,10 @@ describe('Межа 2: `exact` — числова колонка без окру�
 
   it('дзеркало: звичайна `num`-колонка округлює, як і раніше (дефолт не змінено)', () => {
     /*
-     * ⛔ Мутаційний доказ: зробіть гілку `exact` безумовною для `num`
-     * (`if (magnitude)` замість `if (magnitude && column.exact === true)`) —
-     * `0.454` зникне, і рядок падає. Дефолт у три знаки — відкрите рішення
-     * людини, і `exact` мусить бути відмовою ОДНІЄЇ колонки, а не всіх.
+     * ⛔ Mutation proof: make the `exact` branch unconditional for `num`
+     * (`if (magnitude)` instead of `if (magnitude && column.exact === true)`) —
+     * `0.454` disappears, and the line fails. The default of three decimals is an open decision
+     * of the human, and `exact` must be an opt-out of ONE column, not of all.
      */
     renderWithMantine(
       <DataTable<Row>
@@ -163,8 +163,8 @@ describe('Межа 2: `exact` — числова колонка без окру�
 
 describe('Межа 3: `defaultSort` — порядок і `aria-sort` на старті', () => {
   /**
-   * ⚠ Порядок сервера НЕ збігається з жодним очікуваним: інакше «відсортовано»
-   * і «як прийшло» виглядали б однаково.
+   * ⚠ The server order does NOT match any expected one: otherwise «sorted»
+   * and «as it arrived» would look the same.
    */
   const rows: readonly Row[] = [
     row('b2', 1, 'B', '2'),
@@ -180,12 +180,12 @@ describe('Межа 3: `defaultSort` — порядок і `aria-sort` на ст�
 
   it('таблиця відкривається відсортованою, і шапка про це каже', () => {
     /*
-     * ⛔ Мутаційний доказ: `useState<SortState | null>(null)` замість
-     * `useState(defaultSort ?? null)` — порядок лишиться серверним
-     * (`b2, a9, b1, a1`), `aria-sort` — `none`; падають обидва твердження.
+     * ⛔ Mutation proof: `useState<SortState | null>(null)` instead of
+     * `useState(defaultSort ?? null)` — the order stays the server one
+     * (`b2, a9, b1, a1`), `aria-sort` is `none`; both assertions fail.
      *
-     * ⚠ Числовий порядок `0.5, 2, 9, 10` не збігається з текстовим
-     * (`0.5, 10, 2, 9`): `defaultSort` іде тим самим компаратором, що й клац.
+     * ⚠ The numeric order `0.5, 2, 9, 10` does not match the text one
+     * (`0.5, 10, 2, 9`): `defaultSort` goes through the same comparator as a click.
      */
     renderWithMantine(
       <DataTable<Row>
@@ -236,11 +236,11 @@ describe('Межа 3: `defaultSort` — порядок і `aria-sort` на ст�
 
   it('кортеж у `sortValue`: група, усередині неї — друге поле', () => {
     /*
-     * ⛔ Мутаційний доказ: у кортежній гілці `compareKeys` обмежте цикл першим
-     * елементом (`index < 1` замість `index < Math.max(…)`) — усередині групи
-     * лишиться порядок сервера (`a9` перед `a1`, `b2` перед `b1`), і рядок
-     * падає. Разом із ним падає `UnitsPage.kitTable` «рядки йдуть за
-     * розмірністю, усередині неї — за кодом».
+     * ⛔ Mutation proof: in the tuple branch of `compareKeys` limit the loop to the first
+     * element (`index < 1` instead of `index < Math.max(…)`) — inside a group
+     * the server order stays (`a9` before `a1`, `b2` before `b1`), and the line
+     * fails. Together with it `UnitsPage.kitTable` «rows go by
+     * dimension, within it — by code» fails.
      */
     renderWithMantine(
       <DataTable<Row>
@@ -262,8 +262,8 @@ describe('Межа 3: `defaultSort` — порядок і `aria-sort` на ст�
 describe('Підсвітка рядка — токен теми (batch-2-a, дефект 5)', () => {
   it('рядок під курсором фарбується `--ecr-hover`, а не сірим Mantine `dark-5`', () => {
     /*
-     * ⛔ Мутаційний доказ: приберіть `highlightOnHoverColor` у `DataTable.tsx` — змінна
-     * зникне, і в темній темі приглушений другий рядок знову ляже на #3b3b3b (4.34:1).
+     * ⛔ Mutation proof: remove `highlightOnHoverColor` in `DataTable.tsx` — the variable
+     * disappears, and in the dark theme the muted second row lies on #3b3b3b again (4.34:1).
      */
     renderWithMantine(
       <DataTable<Row>

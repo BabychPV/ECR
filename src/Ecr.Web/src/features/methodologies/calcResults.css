@@ -1,4 +1,4 @@
-/* ✎ ui-sheet-focus (D): заголовок блоку «Calculation results» — кнопка-розкривачка (ціль ≥ 24 px). */
+/* ✎ ui-sheet-focus (D): the header of the "Calculation results" block — an expander button (target ≥ 24 px). */
 .ecr-results-toggle {
   display: inline-flex;
   align-items: center;

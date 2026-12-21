@@ -5,20 +5,20 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { SheetActions, effectiveGrant, meetsGrant } from '../SheetActions';
 
 /**
- * F9 (`docs/build/UI-WALKTHROUGH.md`): «Submit» показувався за СТАНОМ аркуша,
- * а сусідні кнопки — ще й за правом. Оператор із грантом `Write` на проєкт
- * бачив синю кнопку «Submit», на яку сервер відповідає `ECR-ACCS-0403`.
+ * F9 (`docs/build/UI-WALKTHROUGH.md`): "Submit" was shown by the sheet STATE,
+ * while the neighbouring buttons were also shown by permission. An operator with a `Write` grant on a project
+ * saw a blue "Submit" button, to which the server responds `ECR-ACCS-0403`.
  *
- * ⛔ Що саме перевіряє сервер (прочитано, не припущено):
- * `SubmitSheetHandler` → `CanSubmitAsync` → `EditRules.CanSubmit` — поріг
- * `GrantLevel.Submit` (3); `ApproveSheetHandler` (він же обробляє відхилення,
- * `approved: false`) → `CanApproveAsync` → `EditRules.CanApprove` — поріг
- * `GrantLevel.Approve` (4). Іменованого права на ці три переходи немає
- * ЖОДНОГО: рішення цілком на рівні гранта.
+ * ⛔ What exactly the server checks (read, not assumed):
+ * `SubmitSheetHandler` → `CanSubmitAsync` → `EditRules.CanSubmit` — the threshold is
+ * `GrantLevel.Submit` (3); `ApproveSheetHandler` (which also handles rejection,
+ * `approved: false`) → `CanApproveAsync` → `EditRules.CanApprove` — the threshold is
+ * `GrantLevel.Approve` (4). There is NO named permission for these three
+ * transitions: the decision is entirely at the grant level.
  *
- * ⚠ Тести нижче — не «кнопки немає»: кожен ставить умову, за якої кнопка
- * МУСИТЬ бути, і сусідню, за якої не мусить, — інакше зелений вийшов би й
- * від компонента, що не рендерить нічого.
+ * ⚠ The tests below are not "the button is absent": each sets a condition under which the button
+ * MUST be present, and a neighbouring one under which it must not — otherwise green would come out
+ * even for a component that renders nothing.
  */
 
 const SlowEnvTimeout = 400_000;
@@ -28,7 +28,7 @@ const SheetDefId = 42;
 const PeriodKey = 202601;
 const ProjectId = 7;
 
-/** Той самий ключ, яким `DocumentPage` тримає зведення документа. */
+/** The same key under which `DocumentPage` keeps the document summary. */
 const SummaryKey = ['document', DocumentId, PeriodKey];
 
 const Summary = {
@@ -54,10 +54,10 @@ function currentUser(options: {
     language: 'en',
     mustChangePassword: false,
 
-    // ⚠ Право на перерахунок є ЗАВЖДИ: кнопка «Recalculate» служить якорем —
-    // поки вона на екрані, компонент точно відрендерився і профіль доїхав,
-    // тож відсутність «Submit» означає саме рішення про грант, а не те, що
-    // тест зазирнув до першого рендеру.
+    // ⚠ The recalculation permission is ALWAYS present: the "Recalculate" button serves as an anchor —
+    // while it is on screen, the component has definitely rendered and the profile has arrived,
+    // so the absence of "Submit" means precisely a grant decision, and not that the
+    // test peeked before the first render.
     permissions: ['Document.View', 'Document.Reopen', ...(options.extraPermissions ?? [])],
     simulatedForUserId: null,
     userId: 9,
@@ -66,8 +66,8 @@ function currentUser(options: {
 }
 
 function mockFetch(me: ReturnType<typeof currentUser>): void {
-  // ✎ PB2-P2-2: «Approve»/«Reject» на поданому аркуші вирішує сервер (`GET …/approver-edit`), не грант `/me`;
-  // заглушка відповідає так, як відповів би сервер за цим грантом (поріг Approve, заборона, симуляція).
+  // ✎ PB2-P2-2: "Approve"/"Reject" on a submitted sheet is decided by the server (`GET …/approver-edit`), not by the `/me` grant;
+  // the stub answers as the server would for this grant (Approve threshold, prohibition, simulation).
   const canApproverEdit = !me.isSimulation && meetsGrant(effectiveGrant(me, ProjectId, SheetDefId), 'Approve');
 
   vi.stubGlobal(
@@ -95,11 +95,11 @@ function mockFetch(me: ReturnType<typeof currentUser>): void {
 }
 
 /**
- * Рендерить панель так, як це робить `DocumentPage`: зведення документа вже
- * лежить у кеші під своїм ключем.
+ * Renders the panel the way `DocumentPage` does: the document summary is already
+ * in the cache under its key.
  *
- * @param options.seedSummary `false` — кеш порожній (перевірка «відмова
- * закрита, а не відкрита»).
+ * @param options.seedSummary `false` — the cache is empty (the "refusal is
+ * closed, not open" check).
  */
 function show(options: {
   grants: Record<string, string>;
@@ -128,7 +128,7 @@ function show(options: {
   );
 }
 
-/** Діюча кнопка «Submit» — не вимкнена пояснювальна (`F-17`). */
+/** An active "Submit" button — not a disabled explanatory one (`F-17`). */
 function activeSubmit(): HTMLElement | null {
   return (
     screen
@@ -137,7 +137,7 @@ function activeSubmit(): HTMLElement | null {
   );
 }
 
-/** Чекає на якір і повертає керування, коли профіль уже застосовано. */
+/** Waits for the anchor and returns control once the profile has been applied. */
 async function anchor(): Promise<void> {
   await screen.findByRole('button', { name: /recalculate/i }, { timeout: SlowEnvTimeout });
 }
@@ -159,17 +159,17 @@ describe('effectiveGrant: дзеркало EditRules.Effective для аркуш
   });
 
   it('грант на аркуш перекриває грант на проєкт — навіть УНИЗ', () => {
-    // ⛔ Саме вниз: «найдрібніший оголошений виграє» — це спосіб ЗВУЗИТИ
-    // права точково, а не лише розширити. Реалізація «беремо максимум»
-    // виглядала б правильною на розширенні й мовчки ламалася б тут.
+    // ⛔ Precisely downward: "the narrowest declared wins" is a way to NARROW
+    // permissions pointwise, not only to widen them. A "take the maximum" implementation
+    // would look right on widening and silently break here.
     const grant = effectiveGrant(me({ 'Project:7': 'Manage', 'Sheet:42': 'Read' }), ProjectId, SheetDefId);
 
     expect(grant).toBe('Read');
   });
 
   it('S2: грант на аркуш без гранта на проєкт документа — None', () => {
-    // ⛔ Мутаційний доказ: прибери передумову проєкту в `effectiveGrant` — тут
-    // буде 'Approve' («аркуш S із проєкту A» показав би кнопку в проєкті B).
+    // ⛔ Mutation proof: remove the project precondition in `effectiveGrant` — here
+    // it will be 'Approve' ("sheet S from project A" would show the button in project B).
     expect(effectiveGrant(me({ 'Project:8': 'Read', 'Sheet:42': 'Approve' }), ProjectId, SheetDefId)).toBe('None');
   });
 
@@ -203,11 +203,11 @@ describe('effectiveGrant: дзеркало EditRules.Effective для аркуш
   });
 
   it('профіль без полів `grants`/`denies` — None, а не падіння', () => {
-    // ⛔ Профіль приходить мережею, і тип тут нічого не гарантує. Падіння в
-    // цій функції знесло б через межу помилок усю шапку документа — рівно це
-    // й сталося на першому повному прогоні (`renderFeedback.test.tsx`, чия
-    // заглушка `/me` цих полів не має): «Cannot read properties of undefined
-    // (reading 'includes')», і замість сітки — екран помилки.
+    // ⛔ The profile arrives over the network, and the type guarantees nothing here. A crash in
+    // this function would take down the whole document header through the error boundary — exactly this
+    // happened on the first full run (`renderFeedback.test.tsx`, whose
+    // `/me` stub lacks these fields): "Cannot read properties of undefined
+    // (reading 'includes')", and an error screen instead of the grid.
     const broken = { language: 'en', permissions: [], userId: 1 } as unknown as Parameters<
       typeof effectiveGrant
     >[0];
@@ -231,10 +231,10 @@ describe('SheetActions: «Submit» закрито тим самим порого
       show({ grants: { 'Project:7': 'Write' }, state: 'Draft' });
       await anchor();
 
-      // ⛔ Мутаційний доказ: поверни умову `can(me, 'Document.Submit')` у
-      // `canSubmit` — тут буде null. /me не віддає проєктних прав ролей з
-      // областю, тож клієнт сам не відмовляє: це робить сервер (round4-тест).
-      // ✎ F-17 (вимкнена кнопка для Write) прибрано рішенням координатора.
+      // ⛔ Mutation proof: restore the `can(me, 'Document.Submit')` condition in
+      // `canSubmit` — here it will be null. /me does not return project-level role permissions with
+      // a scope, so the client does not refuse by itself: the server does (round4 test).
+      // ✎ F-17 (disabled button for Write) removed by the coordinator's decision.
       expect(activeSubmit()).not.toBeNull();
       expect(screen.queryByTestId('submit-needs-grant')).toBeNull();
     },
@@ -305,8 +305,8 @@ describe('SheetActions: «Submit» закрито тим самим порого
   it(
     'грант Manage на проєкт, але Write на цей аркуш — «Submit» немає',
     async () => {
-      // ✎ D-285: поріг клієнта — Write (право Document.Submit перевіряє сервер),
-      // тож звужуємо аркуш до Read: найдрібніший оголошений рівень виграє.
+      // ✎ D-285: the client threshold is Write (the Document.Submit permission is checked by the server),
+      // so we narrow the sheet to Read: the narrowest declared level wins.
       show({ grants: { 'Project:7': 'Manage', 'Sheet:42': 'Read' }, state: 'Draft' });
       await anchor();
 
@@ -318,8 +318,8 @@ describe('SheetActions: «Submit» закрито тим самим порого
   it(
     'симуляція «очима користувача» — «Submit» немає навіть із Manage',
     async () => {
-      // ⚠ Той самий перший крок, що й у сервера: `EditRules.CanSubmit`
-      // починається з `profile.IsSimulation` → `SimulationReadOnly`.
+      // ⚠ The same first step as on the server: `EditRules.CanSubmit`
+      // starts with `profile.IsSimulation` → `SimulationReadOnly`.
       show({ grants: { 'Project:7': 'Manage' }, isSimulation: true, state: 'Draft' });
       await anchor();
 
@@ -347,8 +347,8 @@ describe('SheetActions: «Approve»/«Reject» — поріг Approve, а не S
       show({ grants: { 'Project:7': 'Submit' }, state: 'Submitted' });
       await anchor();
 
-      // ✎ PB2-P2-2: поріг тепер тримає сервер — заглушка `/approver-edit` відповідає false для Submit;
-      // доказ «кнопки — за відповіддю сервера» — `SheetActions.serverApprove.test.tsx`.
+      // ✎ PB2-P2-2: the threshold is now held by the server — the `/approver-edit` stub answers false for Submit;
+      // the proof "buttons follow the server response" is `SheetActions.serverApprove.test.tsx`.
       expect(screen.queryByRole('button', { name: /approve/i })).toBeNull();
       expect(screen.queryByRole('button', { name: /reject/i })).toBeNull();
     },

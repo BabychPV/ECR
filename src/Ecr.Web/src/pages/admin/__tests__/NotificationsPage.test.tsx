@@ -5,35 +5,35 @@ import type { NotificationChannel, NotificationRuleMatrix } from '@/features/not
 import { renderWithQuery } from '@/test/render';
 
 /**
- * `/admin/notifications`: заголовок між `ChannelsPanel` і `RulesMatrixPanel`,
- * і власний текст кожного блоку на порожньому стенді.
+ * `/admin/notifications`: the heading between `ChannelsPanel` and `RulesMatrixPanel`,
+ * and each block's own text on an empty stand.
  *
- * ⛔ Два дефекти, які ловить цей файл.
+ * ⛔ Two defects this file catches.
  *
- * 1. (закрито заголовком між блоками) Без заголовка між блоками два різні
- *    факти — «каналів немає» (`ChannelsPanel`) і «правил немає, бо каналів
- *    немає» (`RulesMatrixPanel`) — виглядали б як один блок, надрукований
- *    двічі.
- * 2. (закрито окремим ключем каталогу) `RulesMatrixPanel` брав чужий текст
- *    `notifications.noChannels` / `notifications.noChannelsHint` — той самий,
- *    що й `ChannelsPanel` над ним, — замість власного
+ * 1. (closed by the heading between the blocks) Without a heading between the blocks two different
+ *    facts — "no channels" (`ChannelsPanel`) and "no rules because there are no
+ *    channels" (`RulesMatrixPanel`) — would look like one block printed
+ *    twice.
+ * 2. (closed by a separate catalog key) `RulesMatrixPanel` took someone else's text
+ *    `notifications.noChannels` / `notifications.noChannelsHint` — the same one
+ *    as `ChannelsPanel` above it — instead of its own
  *    `notifications.rulesNoChannels` / `notifications.rulesNoChannelsHint`.
- *    Навіть із заголовком між блоками це читалось як копіпаста: під написом
- *    «Rules» стояв текст «No channels yet».
+ *    Even with a heading between the blocks this read as copy-paste: under the label
+ *    "Rules" stood the text "No channels yet".
  *
- * ⚠ `RulesMatrixPanel` навмисно НЕ малює власного заголовка (коментар над
- * `aria-label` таблиці в `RulesMatrixPanel.tsx`: окремий `<Title>` усередині
- * блоку рвав би `heading-order`, гейти `a11y (dark)`/`a11y (light)`) — «рівень
- * задає сторінка». Тому заголовок — у `NotificationsPage.tsx`, а власний
- * текст блоку — у `RulesMatrixPanel.tsx` (ключі каталогу, `09-seed.sql`).
+ * ⚠ `RulesMatrixPanel` deliberately does NOT draw its own heading (the comment above
+ * the table `aria-label` in `RulesMatrixPanel.tsx`: a separate `<Title>` inside the
+ * block would break `heading-order`, the gates `a11y (dark)`/`a11y (light)`) — "the level
+ * is set by the page". So the heading is in `NotificationsPage.tsx`, and the block's own
+ * text is in `RulesMatrixPanel.tsx` (catalog keys, `09-seed.sql`).
  *
- * Доказ дефекту (1) побудований на порядку вузлів у DOM, а не лише на
- * наявності заголовка: мутація, яка додає заголовок кудись-небудь (наприклад,
- * під обидва блоки або перед обома), мала б лишити цей тест червоним.
- * Доказ дефекту (2) — на РІЗНИХ ключах під двома заголовками: тест не мокає
- * каталог `ui-strings`, тож `t()` віддає позначений ключ (`⟦ключ⟧`), і
- * мутація, що поверне `RulesMatrixPanel` до `notifications.noChannels`,
- * зробить обидва блоки знову однаковими — тест почервоніє.
+ * The proof of defect (1) is built on the order of nodes in the DOM, not only on
+ * the presence of a heading: a mutation that adds a heading anywhere (for example,
+ * under both blocks or before both) should leave this test red.
+ * The proof of defect (2) is on DIFFERENT keys under two headings: the test does not mock
+ * the `ui-strings` catalog, so `t()` returns the marked key (`⟦key⟧`), and
+ * a mutation that returns `RulesMatrixPanel` to `notifications.noChannels`
+ * will make both blocks identical again — the test goes red.
  */
 
 const Matrix: NotificationRuleMatrix = {
@@ -41,7 +41,7 @@ const Matrix: NotificationRuleMatrix = {
   rules: [],
 };
 
-/** Налаштування SMTP (D-263): ліниво завантажена панель над каналами; без відповіді вона малює alert. */
+/** SMTP settings (D-263): a lazily loaded panel above the channels; without a response it draws an alert. */
 const Smtp = {
   host: '',
   port: 587,
@@ -64,7 +64,7 @@ function json(body: unknown, status = 200): Response {
   });
 }
 
-/** Порожній стенд: каналів нуль, правил нуль, доставок нуль — усі три відповіді успішні. */
+/** Empty stand: zero channels, zero rules, zero deliveries — all three responses succeed. */
 function mockEmptyStand(): void {
   vi.stubGlobal(
     'fetch',
@@ -96,8 +96,8 @@ describe('NotificationsPage: заголовок розділяє тексти Ch
     mockEmptyStand();
     show();
 
-    // ⛔ Головне твердження проти дефекту (2): ключі під заголовками РІЗНІ.
-    // До фіксу тут стояв би той самий `⟦notifications.noChannels⟧` двічі.
+    // ⛔ Main assertion against defect (2): the keys under the headings are DIFFERENT.
+    // Before the fix the same `⟦notifications.noChannels⟧` would stand twice here.
     const channelsBlock = await waitFor(
       () => screen.getByText('⟦notifications.noChannels⟧'),
       { timeout: 10_000 },
@@ -107,13 +107,13 @@ describe('NotificationsPage: заголовок розділяє тексти Ch
     expect(screen.getByText('⟦notifications.noChannelsHint⟧')).toBeDefined();
     expect(screen.getByText('⟦notifications.rulesNoChannelsHint⟧')).toBeDefined();
 
-    // Заголовок секції правил — з ключа каталогу `notifications.rules`
-    // (значення `Rules` у `09-seed.sql`), рівня `<h2>`, як і в `ChannelsPanel`.
+    // The rules section heading is from the catalog key `notifications.rules`
+    // (value `Rules` in `09-seed.sql`), level `<h2>`, as in `ChannelsPanel`.
     const rulesHeading = screen.getByRole('heading', { name: '⟦notifications.rules⟧' });
     expect(rulesHeading.tagName).toBe('H2');
 
-    // ⛔ Доказ дефекту (1): заголовок стоїть СТРОГО між блоком Channels і
-    // блоком Rules, а не деінде на сторінці (до обох чи після обох).
+    // ⛔ Proof of defect (1): the heading stands STRICTLY between the Channels block and
+    // the Rules block, and not elsewhere on the page (before both or after both).
     expect(
       channelsBlock.compareDocumentPosition(rulesHeading) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
@@ -126,10 +126,10 @@ describe('NotificationsPage: заголовок розділяє тексти Ch
     mockEmptyStand();
     show();
 
-    // ⚠ SMTP-панель — лінивий чанк (D-263): без очікування її заголовка перелік залежав би від того,
-    // чи встиг чанк завантажитись, — тобто був би плаваючим.
+    // ⚠ The SMTP panel is a lazy chunk (D-263): without waiting for its heading the list would depend on whether
+    // the chunk managed to load — i.e. it would be flaky.
     await screen.findByRole('heading', { name: '⟦smtp.title⟧' }, { timeout: 10_000 });
-    // ⚠ Шаблони повідомлень (CL-6) — теж лінивий чанк, після правил: адресати виводяться з матриці.
+    // ⚠ Notification templates (CL-6) are also a lazy chunk, after the rules: recipients are derived from the matrix.
     await screen.findByRole('heading', { name: '⟦notificationTemplates.title⟧' }, { timeout: 10_000 });
     await waitFor(() => {
       expect(screen.getByText('⟦notifications.noChannels⟧')).toBeDefined();
@@ -149,20 +149,20 @@ describe('NotificationsPage: заголовок розділяє тексти Ch
 });
 
 /**
- * Дефект, знайдений ручною перевіркою `/admin/notifications`: `ChannelsPanel`
- * і `RulesMatrixPanel` читали `listNotificationChannels()` під РІЗНИМИ ключами
- * кешу React Query (`['notification-channels']` проти локального
- * `['notifications', 'channels']` у `RulesMatrixPanel`). Після створення
- * каналу `ChannelsPanel` інвалідував лише свій запис — таблиця каналів
- * оновлювалась миттєво, а `RulesMatrixPanel` далі показував «канали не
- * заведено», доки щось інше (повний ремаунт сторінки, `F5`) не форсувало
- * повторний запит.
+ * Defect found by manual check of `/admin/notifications`: `ChannelsPanel`
+ * and `RulesMatrixPanel` read `listNotificationChannels()` under DIFFERENT React Query
+ * cache keys (`['notification-channels']` versus the local
+ * `['notifications', 'channels']` in `RulesMatrixPanel`). After a channel was
+ * created `ChannelsPanel` invalidated only its own entry — the channels table
+ * updated instantly, while `RulesMatrixPanel` kept showing "no channels
+ * defined" until something else (a full page remount, `F5`) forced
+ * a refetch.
  *
- * ⛔ Доказ побудований на ОДНОМУ рендері сторінки: `show()` викликається
- * рівно один раз, мутація йде через справжню форму `ChannelsPanel`, а
- * перевірка — на тому самому DOM-дереві. Другий `render()` після мутації
- * замаскував би дефект: новий `QueryClient` не мав би старого (хибного)
- * кеша, і тест був би зеленим і до фіксу.
+ * ⛔ The proof is built on ONE render of the page: `show()` is called
+ * exactly once, the mutation goes through the real `ChannelsPanel` form, and
+ * the check is on the same DOM tree. A second `render()` after the mutation
+ * would mask the defect: a new `QueryClient` would not have the old (wrong)
+ * cache, and the test would be green even before the fix.
  */
 describe('NotificationsPage: ChannelsPanel і RulesMatrixPanel діляться одним кешем каналів', () => {
   it('новостворений канал одразу видно в RulesMatrixPanel, без перемонтування сторінки', async () => {
@@ -212,11 +212,11 @@ describe('NotificationsPage: ChannelsPanel і RulesMatrixPanel діляться 
       }),
     );
 
-    // ⛔ Єдиний виклик рендеру за весь тест — див. коментар над `describe`.
+    // ⛔ The only render call in the whole test — see the comment above `describe`.
     show();
 
-    // Стартовий, порожній стенд: обидва блоки кажуть «каналів немає» — кожен
-    // СВОЇМ ключем (`ChannelsPanel` — `notifications.noChannels`,
+    // Initial, empty stand: both blocks say "no channels" — each with
+    // ITS OWN key (`ChannelsPanel` — `notifications.noChannels`,
     // `RulesMatrixPanel` — `notifications.rulesNoChannels`).
     await waitFor(() => {
       expect(screen.getByText('⟦notifications.noChannels⟧')).toBeDefined();
@@ -230,14 +230,14 @@ describe('NotificationsPage: ChannelsPanel і RulesMatrixPanel діляться 
 
     fireEvent.click(screen.getByText(/common\.save⟧/));
 
-    // `ChannelsPanel` бачить свою ж мутацію — це очікувано й до фіксу.
+    // `ChannelsPanel` sees its own mutation — that is expected even before the fix.
     await screen.findByRole('cell', { name: 'Ops mailbox' });
 
     /*
-     * ⛔ Головне твердження. До фіксу спільного кешу тут лишалось би
-     * `⟦notifications.rulesNoChannels⟧` у `RulesMatrixPanel` — ключ кешу, за
-     * яким інвалідувала мутація `ChannelsPanel`, не збігався з ключем, за
-     * яким читав `RulesMatrixPanel`, тож другий запит на дані взагалі не йшов.
+     * ⛔ Main assertion. Before the shared-cache fix there would remain
+     * `⟦notifications.rulesNoChannels⟧` in `RulesMatrixPanel` — the cache key by
+     * which the `ChannelsPanel` mutation invalidated did not match the key by
+     * which `RulesMatrixPanel` read, so the second data request did not go out at all.
      */
     await waitFor(() => {
       expect(screen.queryByText('⟦notifications.noChannels⟧')).toBeNull();

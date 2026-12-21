@@ -1,14 +1,14 @@
 import { createContext } from 'react';
 
 /**
- * Ключ рядка-пояснення ПОТОЧНОГО маршруту (UI-11, `handle.descriptionKey`).
+ * Key of the explanation line of the CURRENT route (UI-11, `handle.descriptionKey`).
  *
- * ⚠ Контекст, а не проп: пояснення належить екрану, а не розмітці сторінки,
- * тож його задає реєстр маршрутів (`app/routes.ts`), а ставить `RouteGuard`
- * навколо листа. Інакше кожна з 15 сторінок передавала б `description` сама,
- * і нова сторінка без нього мовчки лишалася б без пояснення.
+ * ⚠ Context, not a prop: the explanation belongs to the screen, not to the page markup,
+ * so it is set by the route registry (`app/routes.ts`), and `RouteGuard` puts it
+ * around the sheet. Otherwise each of the 15 pages would pass `description` itself,
+ * and a new page without it would silently stay without an explanation.
  *
- * ⛔ Поза маршрутом (тести, вкладені картки) значення — `undefined`, і
- * `PageHeader` малює рівно те, що малював до UI-11.
+ * ⛔ Outside a route (tests, nested cards) the value is `undefined`, and
+ * `PageHeader` renders exactly what it rendered before UI-11.
  */
 export const PageDescriptionContext = createContext<string | undefined>(undefined);

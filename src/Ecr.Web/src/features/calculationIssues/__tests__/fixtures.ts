@@ -1,7 +1,7 @@
 import type { DocumentTableDto } from '@/api/types';
 import type { CalculationIssue } from '../api';
 
-/** Таблиця активного аркуша для тестів проблем розрахунку (AN-69). */
+/** A table of the active sheet for calculation-issue tests (AN-69). */
 export function table(ordinal: number, name: string, sheetCopyId: number | null = null): DocumentTableDto {
   return {
     allowsDynamicRows: true,
@@ -21,7 +21,7 @@ export function table(ordinal: number, name: string, sheetCopyId: number | null 
   };
 }
 
-/** Проблема `NoMatchingRule` у таблиці `T<ordinal>`. */
+/** A `NoMatchingRule` issue in table `T<ordinal>`. */
 export function issue(ordinal: number, rowNumber: number, over: Partial<CalculationIssue> = {}): CalculationIssue {
   return {
     detectedAt: '2026-11-04T10:00:00Z',

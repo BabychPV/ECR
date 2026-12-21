@@ -14,20 +14,20 @@ import './versionDiff.css';
 type VersionSummary = TemplateVersionPage['items'][number];
 
 /**
- * Порівняння двох версій шаблону (`ФВ-7.3`, `ФВ-7.4`).
+ * Comparison of two template versions (`FR-7.3`, `FR-7.4`).
  *
- * ⛔ `GET /template-versions/{id}/diff/{otherId}` не мав у клієнті жодного
- * споживача. Тринадцятий сторож цього не бачив за побудовою: він перевіряє
- * лише дії ЗАПИСУ. А відповідь на питання «що саме зміниться, якщо перевести
- * документи на нову версію» існувала і була недосяжна — тобто рішення про
- * міграцію ухвалювали наосліп.
+ * ⛔ `GET /template-versions/{id}/diff/{otherId}` had no consumer in the client
+ * at all. The thirteenth guard did not see this by construction: it checks
+ * only WRITE actions. And the answer to the question "what exactly will change if documents
+ * are moved to the new version" existed and was unreachable — i.e. the migration
+ * decision was made blindly.
  *
- * ⛔ Головне тут — **клас зміни**, а не перелік. `Breaking` у версії з
- * документами відхиляється (`ECR-SCHM-0409`), `Guarded` вимагає стратегії
- * міграції; побачити це ДО спроби, а не з відмови — і є сенс екрана.
+ * ⛔ The main thing here is the **change class**, not the list. `Breaking` in a version with
+ * documents is rejected (`ECR-SCHM-0409`), `Guarded` requires a migration
+ * strategy; to see this BEFORE the attempt, not from a refusal — is the point of the screen.
  *
- * ⚠ Кількість зачеплених документів показується поруч: та сама зміна на версії
- * без документів безпечна, а на версії з тисячею — подія.
+ * ⚠ The number of affected documents is shown alongside: the same change on a version
+ * without documents is safe, and on a version with a thousand it is an event.
  */
 export function VersionDiff({
   templateVersionId,
@@ -36,12 +36,12 @@ export function VersionDiff({
   templateVersionId: number;
 
   /**
-   * Версії ТОГО САМОГО шаблону — з переліку, який сторінка вже читає.
+   * Versions of THE SAME template — from the list the page already reads.
    *
-   * ⛔ R-09/R-10: друга версія вводилася числом у `NumberInput`: будь-який id
-   * (зокрема версії ЧУЖОГО шаблону) ішов у запит, і запит летів на кожну
-   * клавішу («1» → «12» → «123»). Вибір зі списку версій свого шаблону знімає
-   * обидва: чужої версії в ньому немає, а запит іде один — на вибір.
+   * ⛔ R-09/R-10: the second version was entered as a number in `NumberInput`: any id
+   * (including a version of ANOTHER template) went into the request, and the request flew on every
+   * key ("1" → "12" → "123"). A choice from the list of the own template's versions removes
+   * both: there is no foreign version in it, and the request is one — on choosing.
    */
   versions: readonly VersionSummary[] | undefined;
 }): JSX.Element {
@@ -64,11 +64,11 @@ export function VersionDiff({
 }
 
 /**
- * Сам діалог порівняння — без кнопки.
+ * The comparison dialog itself — without a button.
  *
- * ⚠ Окремим експортом заради бюджету маршруту (`D-132`): шапка конструктора версії тримає лише кнопку
- * (`VersionDiffButton.tsx`), а цей діалог разом із `Select` вантажить за `import()`, коли його відкрили.
- * Обрана друга версія живе тут і переживає закриття — як і доти, коли діалог стояв поруч із кнопкою.
+ * ⚠ A separate export for the route budget (`D-132`): the version constructor header holds only the button
+ * (`VersionDiffButton.tsx`), and this dialog together with `Select` loads behind `import()` when it is opened.
+ * The chosen second version lives here and survives closing — as before, when the dialog stood next to the button.
  */
 export function VersionDiffDialog({
   templateVersionId,
@@ -101,9 +101,9 @@ export function VersionDiffDialog({
     enabled: opened && otherId !== null,
   });
 
-  // ⛔ Фокус після закриття повертає `useRestoreFocus`, а не `returnFocus` Mantine: той запам'ятовує кнопку
-  // лише на зміні `opened` false → true, а з `VersionDiffButton` діалог монтується вже відкритим (лінивий чанк
-  // після кліку) — фокус падав би на `BODY`.
+  // ⛔ Focus after closing is returned by `useRestoreFocus`, not Mantine's `returnFocus`: that one remembers the button
+  // only on the `opened` false → true change, and from `VersionDiffButton` the dialog mounts already open (a lazy chunk
+  // after a click) — focus would fall to `BODY`.
   useRestoreFocus(opened);
 
   return (
@@ -120,8 +120,8 @@ export function VersionDiffDialog({
       />
 
       {/*
-       * ⚠ Доки друга версія не задана, `data` — `undefined`: запиту ще не
-       * було, і обгортка каже саме це, а не «розбіжностей немає».
+       * ⚠ While the second version is not set, `data` is `undefined`: the request has not
+       * been made yet, and the wrapper says exactly this, not "no differences".
        */}
       <AsyncBoundary<TemplateDiffDto>
         isPending={otherId !== null && diff.isPending}
@@ -134,9 +134,9 @@ export function VersionDiffDialog({
       >
         {(result) => (
           <>
-            {/* ⛔ R-08: напрям — завжди від старшої версії до новішої (його
-                задає сервер), і його видно: «v1.0 → v2.0». Доти стовпці
-                «Was / Becomes» не казали, котра версія де. */}
+            {/* ⛔ R-08: the direction is always from the older version to the newer (set
+                by the server), and it is visible: "v1.0 → v2.0". Before that the columns
+                "Was / Becomes" did not say which version is where. */}
             <Text mt="md" fw={600} data-diff-direction>
               {t('version.diffDirection', {
                 from: numberOf(result.fromVersionId),
@@ -144,10 +144,10 @@ export function VersionDiffDialog({
               })}
             </Text>
 
-            {/* ⛔ Ця смуга — головне, що екран має сказати. Зміна класу
-                `Breaking` на версії з документами не пройде взагалі, і
-                дізнатися про це з відмови публікації означає витратити на
-                правку час, який можна було не витрачати. */}
+            {/* ⛔ This strip is the main thing the screen must say. A change of class
+                `Breaking` on a version with documents will not pass at all, and
+                learning about it from a publication refusal means spending time on
+                an edit that could have been avoided. */}
             {result.affectedDocumentCount > 0 && (
               <Alert mt="md" color="statusWarning" title={t('version.diffAffected')}>
                 {t('version.diffAffectedHint', { count: result.affectedDocumentCount })}
@@ -197,7 +197,7 @@ export function VersionDiffDialog({
       </AsyncBoundary>
 
       <Group justify="flex-end" mt="md">
-        {/* ⛔ X-18: діалог лише для читання — скасовувати нічого, тож «Close». */}
+        {/* ⛔ X-18: a read-only dialog — there is nothing to cancel, so "Close". */}
         <Button variant="default" onClick={onClose}>
           {t('common.close')}
         </Button>
@@ -207,12 +207,12 @@ export function VersionDiffDialog({
 }
 
 /**
- * Колір класу зміни.
+ * The change class colour.
  *
- * ⚠ Не декорація: `Breaking` у версії з документами — відмова операції
- * (`ФВ-7.4`), `Guarded` — потреба в стратегії міграції, `Presentation` —
- * дозволено навіть після публікації. Три різні наслідки мають виглядати
- * по-різному з першого погляду.
+ * ⚠ Not decoration: `Breaking` in a version with documents is an operation refusal
+ * (`FR-7.4`), `Guarded` — a need for a migration strategy, `Presentation` —
+ * allowed even after publication. Three different consequences must look
+ * different at first glance.
  */
 function classColor(changeClass: string): string {
   switch (changeClass) {

@@ -2,10 +2,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fetchDocuments } from '../sourceEventsData';
 
 /**
- * PSS-19c: вкладка «Події з PI» брала документи однією сторінкою (`?limit=500`) — прив'язка до документа поза нею
- * лишалась без назви й без вибору. Тепер — усі сторінки (`fetchAllPages`).
+ * PSS-19c: the "PI events" tab took documents in one page (`?limit=500`): a binding to a document beyond it
+ * stayed without a name and without a choice. Now all pages (`fetchAllPages`).
  *
- * Мутаційний доказ (не в коміті): повернути `apiFetch('/api/v1/documents?limit=500')` → червоний (501-го немає).
+ * Mutation proof (not in the commit): return `apiFetch('/api/v1/documents?limit=500')` → red (the 501st is missing).
  */
 
 afterEach(() => {

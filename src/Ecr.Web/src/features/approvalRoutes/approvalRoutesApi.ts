@@ -2,39 +2,39 @@ import { apiFetch } from '@/api/client';
 import type { components } from '@/api/schema';
 
 /**
- * ✎ B155 (варіант C, 16.11): маршрути погодження ШАБЛОНУ (усі проєкти), виняток проєкту для шаблону, типовий маршрут
- * майданчика, ролі для кроків і шаблони проєкту з маршрутом, що діє.
+ * ✎ B155 (variant C, 16.11): approval routes of a TEMPLATE (all projects), a project exception for a template, the site's default route,
+ * roles for steps and project templates with the effective route.
  *
- * ⚠ Лише адреси й методи — екрани (вкладка «Погодження» шаблону, блок шаблонів у налаштуваннях проєкту, діалог із
- * попередженням «N поданих почнуть з першого кроку») — окрема клієнтська порція.
+ * ⚠ Only URLs and methods — the screens (the template's "Approval" tab, the templates block in project settings, the dialog with the
+ * warning "N submitted will start from the first step") are a separate client portion.
  *
- * ⛔ Крок маршруту шаблону затверджує роль кроку АБО вбудований загальний `Approver`
- * (`generalApproverAlsoApproves`). Зміна маршруту повертає подані аркуші на перший крок: спершу `preview…`, потім `PUT`.
+ * ⛔ A template route step is approved by the step's role OR the built-in general `Approver`
+ * (`generalApproverAlsoApproves`). A route change returns submitted sheets to the first step: `preview…` first, then `PUT`.
  */
 type Schemas = components['schemas'];
 
-/** Маршрут області з тим, що в ній діє. */
+/** A scope route with what is in effect in it. */
 export type ScopedApprovalRouteDto = Schemas['ScopedApprovalRouteDto'];
 
-/** Подані аркуші, які зміна поверне на перший крок. */
+/** Submitted sheets that the change will return to the first step. */
 export type ApprovalRouteImpactDto = Schemas['ApprovalRouteImpactDto'];
 
-/** Відповідь заміни маршруту. */
+/** The route replacement response. */
 export type ApprovalRouteChangeDto = Schemas['ApprovalRouteChangeDto'];
 
-/** Шаблон проєкту з маршрутом, що діє. */
+/** A project template with the effective route. */
 export type ProjectTemplateRouteDto = Schemas['ProjectTemplateRouteDto'];
 
-/** Роль для кроку маршруту. */
+/** A role for a route step. */
 export type ApproverRoleDto = Schemas['ApproverRoleDto'];
 
-/** Область маршруту: шаблон в усіх проєктах, виняток проєкту для шаблону або типовий майданчика. */
+/** Route scope: a template in all projects, a project exception for a template, or the site's default. */
 export type ApprovalRouteScope =
   | { kind: 'template'; templateId: number }
   | { kind: 'projectTemplate'; projectId: number; templateId: number }
   | { kind: 'default' };
 
-/** Маршрут області. */
+/** A scope route. */
 export function fetchScopedApprovalRoute(scope: ApprovalRouteScope): Promise<ScopedApprovalRouteDto> {
   switch (scope.kind) {
     case 'template':
@@ -48,7 +48,7 @@ export function fetchScopedApprovalRoute(scope: ApprovalRouteScope): Promise<Sco
   }
 }
 
-/** Замінює маршрут області; порожній набір прибирає власний маршрут (діє успадкований). */
+/** Replaces the scope route; an empty set removes the own route (the inherited one takes effect). */
 export function replaceScopedApprovalRoute(
   scope: ApprovalRouteScope,
   roleIds: number[],
@@ -73,8 +73,8 @@ export function replaceScopedApprovalRoute(
 }
 
 /**
- * Скільки поданих аркушів зміна поверне на перший крок (до збереження). `roleIds` — запропонований набір; без нього —
- * будь-яка зміна. Набір, рівний наявному, — 0.
+ * How many submitted sheets the change will return to the first step (before saving). `roleIds` — the proposed set; without it —
+ * any change. A set equal to the existing one — 0.
  */
 export function previewScopedApprovalRoute(
   scope: ApprovalRouteScope,
@@ -99,17 +99,17 @@ export function previewScopedApprovalRoute(
   }
 }
 
-/** Шаблони проєкту (основний і приєднані) з маршрутом, що діє для кожного. */
+/** Project templates (primary and attached) with the effective route for each. */
 export function fetchProjectTemplateRoutes(projectId: number): Promise<ProjectTemplateRouteDto[]> {
   return apiFetch<ProjectTemplateRouteDto[]>(`/api/v1/projects/${String(projectId)}/template-routes`);
 }
 
-/** Ролі для кроків маршруту — і для тих, хто не має `Security.ManageRoles`. */
+/** Roles for route steps — also for those without `Security.ManageRoles`. */
 export function fetchApproverRoles(): Promise<ApproverRoleDto[]> {
   return apiFetch<ApproverRoleDto[]>('/api/v1/roles/approvers');
 }
 
-/** Ключ кешу маршруту області (для інвалідації після збереження). */
+/** Cache key of a scope route (for invalidation after saving). */
 export function approvalRouteKey(scope: ApprovalRouteScope): readonly unknown[] {
   switch (scope.kind) {
     case 'template':

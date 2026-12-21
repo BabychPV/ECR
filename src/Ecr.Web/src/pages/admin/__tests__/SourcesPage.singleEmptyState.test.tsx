@@ -7,24 +7,24 @@ import { loadCatalog } from '@/shared/i18n';
 import { SourcesPage } from '@/pages/admin/SourcesPage';
 
 /**
- * `U-09` для `/admin/sources` — те саме правило, що встановлено в `U-08`: на
- * екрані одночасно видно рівно ОДИН порожній стан, той, що пояснює найближчу
- * перешкоду.
+ * `U-09` for `/admin/sources` — the same rule that was set in `U-08`: on
+ * the screen exactly ONE empty state is visible at a time, the one that explains the nearest
+ * obstacle.
  *
- * ⛔ Було ТРИ поспіль: «No collection sources configured», «No connections
- * configured», «No collection runs». Причинний порядок між ними зворотний до
- * візуального: сутність збору належить З'ЄДНАННЮ, прогін належить сутності.
- * Отже найближча перешкода — «з'єднань немає», і саме її розділ (єдиний із
- * власною дією «New connection») лишається сам.
+ * ⛔ There used to be THREE in a row: «No collection sources configured», «No connections
+ * configured», «No collection runs». The causal order between them is the reverse of the
+ * visual one: a collection entity belongs to a CONNECTION, a run belongs to the entity.
+ * So the nearest obstacle is «there are no connections», and its section (the only one with
+ * its own action «New connection») stays alone.
  *
- * ⛔ Мутаційний доказ — `hasConnections = true` у `SourcesPage.tsx`: перший
- * випадок стає ЧЕРВОНИМ (три заголовки рівня 4 замість одного).
- * `hasConnections = false` робить червоним другий — той стереже, що правка не
- * з'їла обидва розділи там, де з'єднання Є.
+ * ⛔ Mutation proof — `hasConnections = true` in `SourcesPage.tsx`: the first
+ * case goes RED (three level-4 headings instead of one).
+ * `hasConnections = false` turns the second red — it guards that the edit did not
+ * swallow both sections where connections ARE present.
  *
- * ⚠ Третє твердження першого випадку — про заголовок розділу сутностей,
- * якого в нього не було зовсім (на відміну від «Connections» поруч); воно
- * перевіряється у випадку, де розділ видно.
+ * ⚠ The third claim of the first case is about the heading of the entities section,
+ * which it did not have at all (unlike «Connections» next to it); it is
+ * checked in the case where the section is visible.
  */
 
 const Connection = {
@@ -86,7 +86,7 @@ function json(body: unknown, status = 200): Response {
   });
 }
 
-/** Сервер: з'єднань стільки, скільки просить випадок; усе решта — порожнє. */
+/** Server: as many connections as the case asks for; everything else is empty. */
 function serve(connections: readonly unknown[], entities: readonly unknown[] = []): void {
   vi.stubGlobal(
     'fetch',
@@ -135,7 +135,7 @@ function show(): void {
   );
 }
 
-/** Заголовки екранів-заглушок: `EmptyState`/`ForbiddenState` — `Title order={4}`. */
+/** Headings of the placeholder screens: `EmptyState`/`ForbiddenState` — `Title order={4}`. */
 function emptyStateHeadings(): string[] {
   return screen.queryAllByRole('heading', { level: 4 }).map((node) => node.textContent ?? '');
 }
@@ -158,9 +158,9 @@ describe('SourcesPage: рівно один порожній стан (U-09)', ()
       'на екрані більше одного порожнього стану',
     ).toEqual(['No connections configured']);
 
-    // Два підпорядковані розділи мовчать ЦІЛКОМ — не лише їхні заглушки, а й
-    // самі розділи: заголовок «Collection runs» без вмісту був би тією самою
-    // порожнечею, лише без пояснення.
+    // The two subordinate sections stay silent ENTIRELY — not only their placeholders but also
+    // the sections themselves: the heading «Collection runs» without content would be the same
+    // emptiness, only without an explanation.
     expect(screen.queryByText('No collection sources configured')).toBeNull();
     expect(screen.queryByText('No collection runs')).toBeNull();
     expect(screen.queryByRole('heading', { name: 'Collection runs' })).toBeNull();
@@ -176,9 +176,9 @@ describe('SourcesPage: рівно один порожній стан (U-09)', ()
     expect(screen.queryByText('No collection sources configured')).toBeNull();
 
     /*
-     * ⛔ Заголовка в цього розділу не було зовсім — на відміну від
-     * «Connections» поруч, через що три таблиці поспіль читалися як одна
-     * зламана. Рівень той самий, що в сусідніх розділів (`order={2}`).
+     * ⛔ This section had no heading at all — unlike
+     * «Connections» next to it, because of which three tables in a row read as one
+     * broken one. The level is the same as in the neighbouring sections (`order={2}`).
      */
     expect(screen.getByRole('heading', { level: 2, name: 'Entities' })).toBeDefined();
     expect(screen.getByRole('heading', { level: 2, name: 'Connections' })).toBeDefined();
@@ -187,13 +187,13 @@ describe('SourcesPage: рівно один порожній стан (U-09)', ()
 
   it("з'єднань немає, але сутності Є — рядки сутностей на екрані, не сховані", async () => {
     /*
-     * ⛔ Межа правила. Підпорядкований розділ мовчить лише тоді, коли йому
-     * СВОГО показати нічого. Перша редакція `U-09` ховала сутності за самою
-     * лише відсутністю з'єднань — і разом із заглушкою ховала справжні рядки
-     * (падали `SourcesPage.perRowCollect/inactiveA11y/runStatusTone`).
+     * ⛔ The limit of the rule. A subordinate section is silent only when it has
+     * NOTHING of its own to show. The first edition of `U-09` hid the entities merely by
+     * the absence of connections — and together with the placeholder it hid the real rows
+     * (`SourcesPage.perRowCollect/inactiveA11y/runStatusTone` failed).
      *
-     * ⛔ Мутаційний доказ: `showSubordinate = hasConnections` → цей випадок
-     * червоний («Field weather feed» не знайдено).
+     * ⛔ Mutation proof: `showSubordinate = hasConnections` → this case is
+     * red («Field weather feed» not found).
      */
     serve([], [Entity]);
     await loadCatalog('en', 'private');
@@ -203,7 +203,7 @@ describe('SourcesPage: рівно один порожній стан (U-09)', ()
     await screen.findByText('Field weather feed');
 
     expect(screen.getByRole('heading', { level: 2, name: 'Entities' })).toBeDefined();
-    // Порожній стан сутностей НЕ показано — рядки є; єдина заглушка — з'єднань.
+    // The empty state of entities is NOT shown — there are rows; the only placeholder is the connections one.
     expect(screen.queryByText('No collection sources configured')).toBeNull();
   });
 });

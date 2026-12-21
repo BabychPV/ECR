@@ -3,16 +3,16 @@ import { Text } from '@mantine/core';
 import { t } from '@/shared/i18n';
 
 /**
- * ✎ D-450 + live-прохід координатора 08.11 (P3): колонка «Owner» переліку документів.
+ * ✎ D-450 + the coordinator's live pass 08.11 (P3): the "Owner" column of the document list.
  *
- * ⛔ Корінь «у службового облікового запису — «—» у кожному рядку»: це НАВМИСНЕ приховування R-7
- * (`DocumentSheetVisibility.For`): читач, якому в проєкті документа закрито хоч один аркуш (роль зі `scope` на
- * аркуші — такі в службових облікових записів), не бачить «хто й коли правив» і власника — інакше це розкривало б
- * редактора схованого аркуша. Сервер віддає тоді `ownerDisplayName = null` і `modifiedAt = null`; `modifiedAt` у
- * документа є ЗАВЖДИ (`Document.ModifiedAt` не nullable), тож його відсутність і є ознакою приховування.
- * Раніше клітинка показувала голе «—» з підказкою лише на наведення («Owner not shown») — без причини.
- * Тепер причину видно й з клавіатури (`tabIndex` + `aria-label`, підказка `title`): «прихована частина документа» або «облікового запису
- * власника немає».
+ * ⛔ Root of "a service account has "—" in every row": this is the INTENTIONAL hiding R-7
+ * (`DocumentSheetVisibility.For`): a reader who has at least one sheet closed in the document's project (a role with `scope` on a
+ * sheet — service accounts have those) does not see "who and when edited" and the owner — otherwise this would reveal the
+ * editor of the hidden sheet. The server then returns `ownerDisplayName = null` and `modifiedAt = null`; a document
+ * ALWAYS has `modifiedAt` (`Document.ModifiedAt` is not nullable), so its absence is the sign of hiding.
+ * Before, the cell showed a bare "—" with a hint only on hover ("Owner not shown") — without a reason.
+ * Now the reason is visible from the keyboard too (`tabIndex` + `aria-label`, hint `title`): "hidden part of the document" or "the owner's
+ * account does not exist".
  */
 export function DocumentOwnerCell({
   ownerDisplayName,
@@ -33,8 +33,8 @@ export function DocumentOwnerCell({
   const reason = hidden ? t('documents.ownerHidden') : t('documents.ownerUnknown');
 
   return (
-    // ⚠ Не `Hint` (Popover): він додавав ~3 КБ до бюджету маршруту DocumentsPage (D-132). Причина — підказкою
-    // (`title`) і для читалки (`aria-label`), у порядку табуляції.
+    // ⚠ Not `Hint` (Popover): it added ~3 KB to the DocumentsPage route budget (D-132). The reason is a hint
+    // (`title`) and for the screen reader (`aria-label`), in the tab order.
     <Text span c="dimmed" tabIndex={0} title={reason} aria-label={reason} data-owner={hidden ? 'hidden' : 'unknown'}>
       —
     </Text>

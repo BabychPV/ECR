@@ -1,33 +1,33 @@
 /*
- * ФВ-14.18, D-128. Стани комірки: колір ПЛЮС форма.
+ * ФВ-14.18, D-128. Cell states: color PLUS shape.
  *
- * ⛔ Колір тут — другий носій, не перший. Оператор із дальтонізмом (~8 %
- * чоловіків) не розрізнить станів за самим фоном, а решта не розрізнить їх на
- * поганому моніторі при бічному світлі — а бічне світло на майданчику є завжди.
+ * ⛔ Color here is the second carrier, not the first. An operator with color blindness (~8 %
+ * of men) cannot tell states apart by background alone, and the rest cannot tell them apart on a
+ * poor monitor under side light - and there is always side light on the shop floor.
  *
- * ⛔ Тому кожен стан має ВЛАСНУ ФОРМУ, і форми навмисно різні між собою, а не
- * «є межа / немає межі»:
+ * ⛔ So every state has its OWN SHAPE, and the shapes are deliberately different from each other, not
+ * "has border / no border":
  *
- *   dirty       суцільна ліва межа   + кутовий трикутник
- *   readOnly    без межі             + діагональне штрихування всієї комірки
- *   calculated  штрихова ліва межа   + знак формули зліва вгорі
- *   orphaned    подвійна ліва межа   + знак оклику справа вгорі
- *   rounded     пунктирна ліва межа  + крапка справа внизу
+ *   dirty       solid left border    + corner triangle
+ *   readOnly    no border            + diagonal hatching of the whole cell
+ *   calculated  dashed left border   + formula sign at top left
+ *   orphaned    double left border   + exclamation sign at top right
+ *   rounded     dotted left border   + dot at bottom right
  *
- * Перевірка одна й груба: зробити знімок екрана і знеколірити його. Якщо стани
- * не розрізняються — вимога не виконана, хоч би що казав `axe-core`.
+ * There is one crude check: take a screenshot and desaturate it. If the states
+ * are not distinguishable, the requirement is not met, whatever `axe-core` says.
  *
- * ⚠ Кольори взяті з `cellState` у `theme.ts` і продубльовані тут змінними, бо
- * CSS не читає TypeScript. Джерело значень лишається одне — `theme.ts`; тут
- * рівно те саме, і `CellStateTests` звіряє обидва списки, щоб вони не розійшлися.
+ * ⚠ Colors are taken from `cellState` in `theme.ts` and duplicated here as variables, because
+ * CSS does not read TypeScript. The source of values stays single - `theme.ts`; here are
+ * exactly the same values, and `CellStateTests` compares both lists so they do not diverge.
  */
 
 :root {
   /*
-   * ⚠ Поверхня й текст сітки — ТІ САМІ значення, що `themeSurface` у
-   * `theme.ts` (звіряється в `contrast.test.ts`). Тут вони потрібні окремими
-   * змінними, бо RevoGrid — веб-компонент із власним CSS, і перебити його
-   * можна лише своїм правилом, а не токеном Mantine.
+   * ⚠ The grid surface and text are THE SAME values as `themeSurface` in
+   * `theme.ts` (checked in `contrast.test.ts`). They are needed here as separate
+   * variables because RevoGrid is a web component with its own CSS, and it can only be overridden
+   * by our own rule, not by a Mantine token.
    */
   --ecr-grid-surface: #ffffff;
   --ecr-grid-text: #000000;
@@ -43,20 +43,20 @@
   --ecr-cell-rounded-bg: #f3e8fd;
   --ecr-cell-rounded-line: #8844ff;
 
-  /* ✎ DOCUX L2: «тут потрібне значення» — ті самі значення, що `cellRequired` у `theme.ts` (звіряє `contrast.test.ts`). */
+  /* ✎ DOCUX L2: "required value here" - the same values as `cellRequired` in `theme.ts` (checked by `contrast.test.ts`). */
   --ecr-cell-required-block: #b3170c;
   --ecr-cell-required-warn: #8a6100;
 }
 
 /*
- * ⚠ Темна тема — ВЛАСНІ значення, а не інверсія світлих: `#fff8e1` на темному
- * фоні світиться, а не позначає, і контраст тексту в такій комірці падає
- * нижче 4.5:1 (`ФВ-14.17` вимагає перевірки в кожній темі ОКРЕМО).
+ * ⚠ The dark theme has its OWN values, not an inversion of the light ones: `#fff8e1` on a dark
+ * background glows instead of marking, and the text contrast in such a cell drops
+ * below 4.5:1 (`ФВ-14.17` requires checking in each theme SEPARATELY).
  *
- * ⛔ Лінії ТЕЖ різні по темах, і це не недогляд. Межа межує з ДВОМА фонами
- * одразу — своєю коміркою і сусідньою, — і має давати ≥ 3:1 до обох.
- * Первісний жовтий #f0b429 давав проти білого 1.8:1 — тобто межа,
- * яка несе інформацію, була майже невидима. Знайшов розрахунок, не око.
+ * ⛔ The lines ALSO differ by theme, and this is not an oversight. A border touches TWO backgrounds
+ * at once - its own cell and the neighbouring one - and must give ≥ 3:1 against both.
+ * The original yellow #f0b429 gave 1.8:1 against white - so a border
+ * that carries information was almost invisible. Found by calculation, not by eye.
  */
 :root[data-mantine-color-scheme='dark'] {
   --ecr-grid-surface: #242424;
@@ -78,30 +78,30 @@
 }
 
 /*
- * Спільна основа: маркери позиціонуються відносно комірки.
+ * Shared base: markers are positioned relative to the cell.
  *
- * ⚠ Правий відступ резервує місце під маркер. Без нього довге число
- * наїжджає на знак — і саме той носій, що має працювати без кольору,
- * стає нечитним першим. Помічено на /_kitchen-sink, не в тесті.
+ * ⚠ The right padding reserves space for the marker. Without it a long number
+ * runs onto the sign - and the very carrier that must work without color
+ * becomes unreadable first. Noticed on /_kitchen-sink, not in a test.
  */
 .ecr-cell {
   position: relative;
   padding-right: 10px;
 }
 
-/* ── dirty: незбережена правка ─────────────────────────────────────────── */
+/* ── dirty: unsaved edit ─────────────────────────────────────────── */
 .ecr-cell--dirty {
   background: var(--ecr-cell-dirty-bg);
   border-left: 3px solid var(--ecr-cell-dirty-line);
 }
 
 /*
- * Кутовий трикутник.
+ * Corner triangle.
  *
- * ⚠ 9 пікселів, а не 6. Виміряно (`D-140`, гейт 4): при 6 px пара
- * `dirty`/`rounded` після знеколірення різнилася на 2.7 % пікселів — рівно на
- * порозі 2 %. Носій, що займає менше 2 % комірки, оператор не помічає, і
- * запас у 0.7 % не запас.
+ * ⚠ 9 pixels, not 6. Measured (`D-140`, gate 4): at 6 px the
+ * `dirty`/`rounded` pair after desaturation differed by 2.7 % of pixels - right at the
+ * 2 % threshold. A carrier that occupies less than 2 % of the cell goes unnoticed by the operator, and
+ * a 0.7 % margin is not a margin.
  */
 .ecr-cell--dirty::after {
   content: '';
@@ -112,34 +112,34 @@
   border-left: 9px solid transparent;
 }
 
-/* ── readOnly: лише читання ────────────────────────────────────────────── */
+/* ── readOnly: read only ────────────────────────────────────────────── */
 .ecr-cell--read-only {
   background: var(--ecr-cell-read-only-bg);
 
   /*
-   * ✎ UAT 08.11 (людина: «штриховку прибрати залишити замок», «про замок це стосується всіх таблиць»):
-   * штрихування знято в УСІХ сітках і таблицях. Форма стану «лише читання» — замок у куті (`::after`
-   * нижче, колір — лінія стану, контраст ≥ 3:1 в обох темах, `cellStateMeasured.test.ts`), фон стану і
-   * `cursor: not-allowed`. Числа — повний контраст, нічого їх не перетинає.
+   * ✎ UAT 08.11 (human: "remove the hatching, keep the lock", "the lock applies to all tables"):
+   * hatching removed in ALL grids and tables. The "read only" state shape is a lock in the corner (`::after`
+   * below, color - the state line, contrast ≥ 3:1 in both themes, `cellStateMeasured.test.ts`), the state background and
+   * `cursor: not-allowed`. Numbers keep full contrast, nothing crosses them.
    */
   cursor: not-allowed;
-  /* Місце під замок 11 px (`::after` нижче): число не наїжджає на знак. */
+  /* Space for the 11 px lock (`::after` below): the number does not run onto the sign. */
   padding-right: 15px;
 }
 
 /*
- * ✎ UI-26 (макет `05-doc-submitted-approver`): замок у куті заблокованої
- * комірки. Лише стан `read-only` — обчислена комірка не заборонена, у неї свій
- * знак `ƒ` (нижче). Форма — маска SVG, колір — токен теми, тож замок той самий
- * в обох темах і не залежить від шрифту емодзі.
+ * ✎ UI-26 (mockup `05-doc-submitted-approver`): a lock in the corner of a blocked
+ * cell. Only the `read-only` state - a calculated cell is not forbidden, it has its own
+ * sign `ƒ` (below). The shape is an SVG mask, the color is a theme token, so the lock is the same
+ * in both themes and does not depend on the emoji font.
  */
 .ecr-cell--read-only::after {
   content: '';
   position: absolute;
   /*
-   * ⚠ 11×14, а не 8×10. Виміряно (`D-140`, гейт 4, `cellStates.spec.ts`, CI 42506741735): без штрихування
-   * замок 8×10 лишався єдиною формою, і пара `readOnly`/`normal` після знеколірення різнилась на 1.9 % —
-   * нижче порога 2 %. Носій збільшено, поріг не чіпали.
+   * ⚠ 11×14, not 8×10. Measured (`D-140`, gate 4, `cellStates.spec.ts`, CI 42506741735): without hatching
+   * the 8×10 lock remained the only shape, and the `readOnly`/`normal` pair after desaturation differed by 1.9 % -
+   * below the 2 % threshold. The carrier was enlarged, the threshold was not touched.
    */
   top: 3px;
   right: 2px;
@@ -153,19 +153,19 @@
 }
 
 /*
- * D-442 (затверджений аркуш, `.ecr-sheet-locked`) і CL-21 (вузький екран) раніше знімали штриховку
- * окремими правилами; з UAT 08.11 її немає ніде, тож і правил-винятків немає. D-128 тримає замок.
+ * D-442 (approved sheet, `.ecr-sheet-locked`) and CL-21 (narrow screen) used to remove the hatching
+ * with separate rules; since UAT 08.11 there is none anywhere, so there are no exception rules either. D-128 keeps the lock.
  */
 
-/* ── calculated: рахує система ─────────────────────────────────────────── */
+/* ── calculated: computed by the system ─────────────────────────────────────────── */
 .ecr-cell--calculated {
   background: var(--ecr-cell-calculated-bg);
   border-left: 3px dashed var(--ecr-cell-calculated-line);
 }
 
 /*
- * ⚠ Знак формули, а не «замок»: комірка не заборонена — вона просто зміниться
- * при наступному перерахунку, і користувач має розуміти саме це.
+ * ⚠ A formula sign, not a "lock": the cell is not forbidden - it will simply change
+ * on the next recalculation, and the user should understand exactly that.
  */
 .ecr-cell--calculated::before {
   content: 'ƒ';
@@ -177,7 +177,7 @@
   color: var(--ecr-cell-calculated-line);
 }
 
-/* ── orphaned: рядок утратив посилання на реєстр (ФВ-8.13) ─────────────── */
+/* ── orphaned: the row lost its registry reference (ФВ-8.13) ─────────────── */
 .ecr-cell--orphaned {
   background: var(--ecr-cell-orphaned-bg);
   border-left: 3px double var(--ecr-cell-orphaned-line);
@@ -195,9 +195,9 @@
 }
 
 /*
- * ✎ UAT 08.11 (Water Report, «Sea Water Intake»): причина червоного рядка — СЛОВАМИ поруч із підписом рядка
- * (`DocumentGrid`, колонка підпису), а «!» — кнопка, що відкриває Issues на цьому пункті. Текст причини —
- * колір тексту сітки (повний контраст), знак — лінія стану `orphaned` на його ж заливці (≥ 3:1, гейт 3).
+ * ✎ UAT 08.11 (Water Report, "Sea Water Intake"): the reason for the red row is given in WORDS next to the row label
+ * (`DocumentGrid`, label column), and "!" is a button that opens Issues on this item. The reason text uses the
+ * grid text color (full contrast), the sign is the `orphaned` state line on its own fill (≥ 3:1, gate 3).
  */
 .ecr-row-label--attention {
   display: flex;
@@ -223,7 +223,7 @@
 
 .ecr-row-attention-btn {
   flex: 0 0 auto;
-  /* 24 px — мінімальна ціль (WCAG 2.5.8, axe `target-size`); рядок сітки — 28 px. */
+  /* 24 px - minimum target (WCAG 2.5.8, axe `target-size`); the grid row is 28 px. */
   width: 24px;
   height: 24px;
   padding: 0;
@@ -243,9 +243,9 @@
 }
 
 /*
- * ✎ F13-p210: попередження перевірки на рядку (дозвіл не покриває місяці лише з обчисленими значеннями) — НЕ
- * помилка: жовтий тон попередження (той самий, що в токена `--ecr-cell-required-warn`), квадратна форма
- * і знак «⚠» замість червоного кола зі «!» — відрізняється й без кольору.
+ * ✎ F13-p210: a row validation warning (the permission does not cover months with only computed values) is NOT an
+ * error: the yellow warning tone (the same as in the `--ecr-cell-required-warn` token), a square shape
+ * and a "⚠" sign instead of the red circle with "!" - distinguishable even without color.
  */
 .ecr-row-label--warning {
   --ecr-row-warning-line: #8a6100;
@@ -268,7 +268,7 @@
   outline-color: var(--ecr-row-warning-line);
 }
 
-/* ── rounded: значення округлене при вставці (D-116) ───────────────────── */
+/* ── rounded: value rounded on paste (D-116) ───────────────────── */
 .ecr-cell--rounded {
   background: var(--ecr-cell-rounded-bg);
   border-left: 3px dotted var(--ecr-cell-rounded-line);
@@ -286,23 +286,23 @@
 }
 
 /*
- * ⚠ При `prefers-reduced-motion` тут не змінюється НІЧОГО: жоден зі станів не
- * анімований навмисно. Мигтіння «брудної» комірки в таблиці на 500 рядків
- * зробило б екран непридатним для роботи, а не помітнішим.
+ * ⚠ Under `prefers-reduced-motion` NOTHING changes here: none of the states is
+ * animated, deliberately. Blinking of a "dirty" cell in a 500-row table
+ * would make the screen unusable for work, not more noticeable.
  */
 
 /*
- * ── потрібне значення (DOCUX L2, docs/build/UX-REVIEW-document-screen.md §4.2) ──────────────────────────────
+ * ── required value (DOCUX L2, docs/build/UX-REVIEW-document-screen.md §4.2) ──────────────────────────────
  *
- * Людина 26.11: колишній «!» 10 px у лівому нижньому куті «ледь видно і незрозуміло». Тепер порожня обов'язкова комірка
- * несе СЛОВО «Required» (мовою інтерфейсу: `--ecr-required-label` на корені сітки) шрифтом сітки і внутрішню рамку
- * кольору рівня: `block` — без значення аркуш не подати (червоний), `warn` — рядок не порахується (жовтий).
+ * Human 26.11: the former 10 px "!" in the bottom left corner was "barely visible and unclear". Now an empty required cell
+ * carries the WORD "Required" (in the interface language: `--ecr-required-label` on the grid root) in the grid font and an inner frame
+ * in the level color: `block` - the sheet cannot be submitted without a value (red), `warn` - the row will not be calculated (yellow).
  *
- * ⚠ ДОДАТКОВИЙ шар поверх будь-якого стану (dirty, orphaned…), не шостий пункт палітри `cellStateOf`. Колір — токени
- * `--ecr-cell-required-*` (`cellRequired` у `theme.ts`), виміряні ≥ 4.5:1 проти ВСІХ заливок станів і поверхні сітки в
- * обох темах (`contrast.test.ts`). Рамка — `box-shadow`, бо ліву межу тримають стани.
- * ⚠ Слово — `::before` на всю висоту комірки: обчислених комірок (`ƒ` у `::before`) модель не позначає, а з помилкою
- * збереження (`×` у `::before`) — одне правило нижче показує обидва знаки разом (BUG-11).
+ * ⚠ An ADDITIONAL layer on top of any state (dirty, orphaned…), not a sixth item of the `cellStateOf` palette. The color uses the tokens
+ * `--ecr-cell-required-*` (`cellRequired` in `theme.ts`), measured ≥ 4.5:1 against ALL state fills and the grid surface in
+ * both themes (`contrast.test.ts`). The frame is a `box-shadow`, because the left border is held by the states.
+ * ⚠ The word is a `::before` over the full cell height: the model does not mark computed cells (`ƒ` in `::before`), and with a save error
+ * (`×` in `::before`) one rule below shows both signs together (BUG-11).
  */
 .ecr-cell-needs-input {
   box-shadow: inset 0 0 0 1px var(--ecr-needs-line);
@@ -316,14 +316,14 @@
   --ecr-needs-line: var(--ecr-cell-required-warn);
 }
 
-/* ✎ integ-missing-inputs-optional (P-1203): `info` - нейтральна підказка (рядок без місячних даних): те саме слово «Required»,
-   але приглушене й без рамки; не вимога, не блокує, не лічиться. */
+/* ✎ integ-missing-inputs-optional (P-1203): `info` - a neutral hint (a row without monthly data): the same word "Required",
+      but muted and without a frame; not a requirement, does not block, is not counted. */
 .ecr-cell-needs-input--info {
   --ecr-needs-line: var(--ecr-muted);
   box-shadow: none;
 }
 
-/* Після спроби подати / відмови збереження — рамка 2 px (L9). */
+/* After an attempt to submit / a save rejection - a 2 px frame (L9). */
 .ecr-cell-needs-input--strong {
   box-shadow: inset 0 0 0 2px var(--ecr-needs-line);
 }
@@ -342,7 +342,7 @@
   pointer-events: none;
 }
 
-/* Числова колонка — слово там, де стоятиме число. */
+/* Numeric column - the word where the number will be. */
 .ecr-cell-needs-input.ecr-cell-numeric::before {
   left: auto;
   right: 12px;
@@ -353,7 +353,7 @@
   font-weight: 700;
 }
 
-/* Заголовок колонки: зірочка — окремий знак кольору «потрібне», поруч — скільки порожніх. */
+/* Column header: the asterisk is a separate "required" color sign, next to it - how many are empty. */
 .ecr-header-required {
   color: var(--ecr-cell-required-block);
   font-weight: 700;
@@ -379,15 +379,15 @@
 }
 
 /*
- * ── помилка збереження комірки (Q-30x, High) ────────────────────────────
+ * ── cell save error (Q-30x, High) ────────────────────────────
  *
- * ⚠ ДОДАТКОВИЙ маркер поверх будь-якого стану — так само, як позначка
- * обов'язкового входу вище: останнє збереження, що торкалося цієї комірки,
- * сервер відхилив (`ECR-CELL-0422` і подібні), і причина продубльована в
- * `title` (`DocumentGrid.gridColumns`), а не лише кольором. Кут — верхній
- * лівий: три інші зайняті (dirty — верхній правий трикутник, calculated —
- * теж верхній правий, rounded — нижній правий, required-input — нижній
- * лівий).
+ * ⚠ An ADDITIONAL marker on top of any state - just like the mark of the
+ * required input above: the last save that touched this cell was
+ * rejected by the server (`ECR-CELL-0422` and similar), and the reason is duplicated in
+ * `title` (`DocumentGrid.gridColumns`), not only by color. The corner is top
+ * left: the other three are taken (dirty - top right triangle, calculated -
+ * also top right, rounded - bottom right, required-input - bottom
+ * left).
  */
 .ecr-cell-save-error::before {
   content: '×';
@@ -397,22 +397,22 @@
   font-size: calc(12px * var(--ecr-fs, 1));
   font-weight: 700;
   line-height: 1;
-  /* ✎ DOCUX L2 (BUG-12): токен замість літералів #b3170c / #f07369 (темний давав 4.40:1 на «dirty»). */
+  /* ✎ DOCUX L2 (BUG-12): a token instead of the literals #b3170c / #f07369 (the dark one gave 4.40:1 on "dirty"). */
   color: var(--ecr-cell-required-block);
 }
 
 /*
- * ── правка поза вікном доступу (ФВ-2.16, D-239) ─────────────────────────
+ * ── edit outside the access window (ФВ-2.16, D-239) ─────────────────────────
  *
- * ⚠ ДОДАТКОВИЙ маркер поверх будь-якого стану: сервер прийняв правку за
- * політикою `Warn` після закриття вікна і позначив її в журналі змін
- * (`PatchCellsResponse.outOfWindow`). Причина продубльована в `title`.
+ * ⚠ An ADDITIONAL marker on top of any state: the server accepted the edit under the
+ * `Warn` policy after the window closed and marked it in the change log
+ * (`PatchCellsResponse.outOfWindow`). The reason is duplicated in `title`.
  *
- * ⚠ Носіїв два, бо всі чотири кути вже зайняті. Нижня внутрішня лінія є
- * завжди і ні з чим не змагається (`box-shadow`, не `border`: ліву межу
- * тримають стани). Знак `◷` посередині вгорі — лише коли `::before` комірки
- * не зайнятий іншим маркером (помилка збереження, обов'язковий вхід, формула):
- * інакше пізніше оголошене правило мовчки підмінило б їхній знак своїм.
+ * ⚠ There are two carriers, because all four corners are already taken. The bottom inner line is
+ * always present and competes with nothing (`box-shadow`, not `border`: the left border is
+ * held by the states). The `◷` sign in the top middle appears only when the cell's `::before`
+ * is not taken by another marker (save error, required input, formula):
+ * otherwise a rule declared later would silently replace their sign with its own.
  */
 .ecr-cell-out-of-window {
   box-shadow: inset 0 -2px 0 #8a6100;
@@ -440,13 +440,13 @@
 }
 
 /*
- * ── ✎ D-461: ручне значення замість формули ───────────────────────────────
+ * ── ✎ D-461: manual value instead of a formula ───────────────────────────────
  *
- * ⚠ ДОДАТКОВИЙ маркер поверх будь-якого стану (ручна комірка редаговна, тож `calculated` на ній немає, а `dirty`
- * буває). Форма, не колір (`D-128`): ВЕРХНЯ внутрішня лінія (нижню тримає «поза вікном») і знак `✎` у лівому
- * верхньому куті — коли `::before` не зайнятий помилкою збереження чи обов'язковим входом (ті важливіші, а причина
- * ручного значення однаково є в `title`). Колір — лінія обчислюваної комірки: це та сама «формула», лише замінена.
- * Нічого не змінює розмірів комірки (`box-shadow`, абсолютний знак) — сусідні колонки формул не «стрибають».
+ * ⚠ An ADDITIONAL marker on top of any state (a manual cell is editable, so it has no `calculated`, but `dirty`
+ * may occur). Shape, not color (`D-128`): the TOP inner line (the bottom one is held by "outside the window") and the `✎` sign in the top
+ * left corner - when `::before` is not taken by a save error or a required input (those are more important, and the reason for the
+ * manual value is in `title` anyway). The color is the computed-cell line: it is the same "formula", only replaced.
+ * Changes nothing in cell dimensions (`box-shadow`, absolute sign) - neighbouring formula columns do not "jump".
  */
 .ecr-cell-formula-manual {
   box-shadow: inset 0 2px 0 var(--ecr-cell-calculated-line);
@@ -476,13 +476,13 @@
 }
 
 /*
- * ── ✎ D-603: комірка з PI (прив'язка або ручне значення замість PI) ──────────
+ * ── ✎ D-603: PI cell (binding or manual value instead of PI) ──────────
  *
- * ⚠ ДОДАТКОВИЙ маркер поверх стану, як «ручне» вище. Форма, не колір (`D-128`): напис `PI` у лівому верхньому куті
- * (правий тримають замок «лише читання» і трикутник незбереженої правки в `::after`). На обчислюваній PI-комірці він
- * ЗАМІНЮЄ знак `ƒ` (значення рахує не формула); на ручній — знак `✎` стає `✎PI`. Колір — лінія обчислюваної комірки
- * (той самий токен, нових кольорів немає). Помилка збереження, обов'язковий вхід і «поза вікном» важливіші — тоді
- * знак не показується, а джерело однаково є в `title`. Розмірів комірки не змінює (абсолютний знак).
+ * ⚠ An ADDITIONAL marker on top of the state, like "manual" above. Shape, not color (`D-128`): the `PI` label in the top left corner
+ * (the right one is held by the "read only" lock and the unsaved-edit triangle in `::after`). On a computed PI cell it
+ * REPLACES the `ƒ` sign (the value is not computed by a formula); on a manual one the `✎` sign becomes `✎PI`. The color is the computed-cell line
+ * (the same token, no new colors). A save error, a required input and "outside the window" are more important - then the
+ * sign is not shown, and the source is in `title` anyway. Does not change cell dimensions (absolute sign).
  */
 .ecr-cell-pi:not(.ecr-cell-save-error):not(.ecr-cell-needs-input):not(.ecr-cell-out-of-window):not(.ecr-cell-formula-manual)::before {
   content: 'PI';
@@ -502,12 +502,12 @@
 }
 
 /*
- * ── ✎ C-1 (D-475): помилка формули і «не оновлено через помилку» ──────────
+ * ── ✎ C-1 (D-475): formula error and "not updated because of an error" ──────────
  *
- * ⚠ ДОДАТКОВИЙ маркер поверх будь-якого стану; кути, верхню й нижню лінії вже зайнято (збереження, обов'язковий вхід,
- * ручне значення, поза вікном), а ліву межу тримають стани — тож носій — смуга 3 px біля лівого краю ФОНОМ
- * (`background-image`), що не змагається з `box-shadow` інших маркерів: суцільна для власної помилки, переривчаста для
- * «не оновлено». Форма, не лише колір (`D-128`); причина й час — у `title`. Розмірів комірки не змінює.
+ * ⚠ An ADDITIONAL marker on top of any state; the corners and the top and bottom lines are already taken (save, required input,
+ * manual value, outside the window), and the left border is held by the states - so the carrier is a 3 px stripe at the left edge as a BACKGROUND
+ * (`background-image`), which does not compete with the `box-shadow` of other markers: solid for the cell's own error, dashed for
+ * "not updated". Shape, not only color (`D-128`); the reason and time are in `title`. Does not change cell dimensions.
  */
 .ecr-cell-calc-error {
   background-image: linear-gradient(#b3170c, #b3170c);
@@ -515,8 +515,8 @@
   background-repeat: no-repeat;
 }
 
-/* ⚠ Переривчаста смуга — плиткою 3×7 px уздовж лівого краю (repeat-y), а не «повторюваним градієнтом»: штрихування
-   в сітці заборонене (UAT 08.11, `cellStateMeasured.test.ts`), а це вертикальний пунктир, не штрих по комірці. */
+/* ⚠ The dashed stripe is a 3×7 px tile along the left edge (repeat-y), not a "repeating gradient": hatching
+      in the grid is forbidden (UAT 08.11, `cellStateMeasured.test.ts`), and this is a vertical dotted line, not a stroke across the cell. */
 .ecr-cell-calc-stale {
   background-image: linear-gradient(to bottom, #b3170c 0 4px, transparent 4px 7px);
   background-size: 3px 7px;
@@ -532,59 +532,59 @@
 }
 
 /*
- * ── RevoGrid: світлі значення пакета проти темної теми застосунку ─────────
+ * ── RevoGrid: the package's light values against the app's dark theme ─────────
  *
- * ⛔ Виміряно в браузері на живому документі, не припущено: у темній темі
- * введене оператором число мало контраст **1.35 : 1**, тобто було фактично
- * невидиме, а обчислене (якого змінити не можна) — 19.6 : 1. Причина в двох
- * рядках `revo-grid-style.css` пакета:
+ * ⛔ Measured in the browser on a live document, not assumed: in the dark theme
+ * a number typed by the operator had a contrast of **1.35 : 1**, i.e. was effectively
+ * invisible, while a computed one (which cannot be changed) had 19.6 : 1. The cause is in two
+ * lines of the package's `revo-grid-style.css`:
  *
  *   revo-grid[theme=compact] revogr-data .rgCell          { color: rgba(0,0,0,0.87) }
  *   revo-grid[theme=compact] revogr-data .rgCell.disabled { background-color: #f7f7f7 }
  *
- * Перший фарбує текст майже чорним поверх нашої темної поверхні `#242424`.
- * Другий підкладає СВІТЛИЙ фон під readonly-комірку — і саме тому обчислена
- * читалася: вона випадково отримала світлу заливку в темній темі. Результат
- * був вивернутий рівно навпаки: видно те, чого не змінити, і не видно того,
- * що щойно ввели.
+ * The first paints the text almost black over our dark surface `#242424`.
+ * The second puts a LIGHT background under a readonly cell - and that is why the computed one
+ * was readable: it accidentally got a light fill in the dark theme. The result
+ * was exactly inverted: what cannot be changed is visible, and what has
+ * just been typed is not.
  *
- * ⛔ Другий, тихіший наслідок того самого `.rgCell.disabled`: його
- * специфічність (0,3,2) перебивала `.ecr-cell--read-only` / `--calculated`
- * (0,1,0), тож заливка СТАНУ на readonly-комірках не діяла взагалі — обидва
- * стани зливалися в один сірий в обох темах, попри всю роботу з розведення
- * палітри за ΔE00 (`theme.ts`, `D-144`).
+ * ⛔ A second, quieter consequence of the same `.rgCell.disabled`: its
+ * specificity (0,3,2) overrode `.ecr-cell--read-only` / `--calculated`
+ * (0,1,0), so the STATE fill on readonly cells did not work at all - both
+ * states merged into one gray in both themes, despite all the work on separating
+ * the palette by ΔE00 (`theme.ts`, `D-144`).
  *
- * ⚠ Чому `:root` і `[theme]` у селекторах, а не просто `revo-grid .rgCell`.
- * Стилі Stencil вставляються в `<head>` під час виконання, і їх порядок
- * відносно нашого бандла не гарантований — тобто «однакова специфічність,
- * виграє пізніший» тут не працює. Кожне правило нижче мусить вигравати
- * специфічністю СТРОГО: `:root`(1) + `[theme]`(1) + клас(и) проти
- * `[theme=compact]`(1) + `.rgCell`(1) у пакета.
+ * ⚠ Why `:root` and `[theme]` in the selectors, and not just `revo-grid .rgCell`.
+ * Stencil styles are inserted into `<head>` at runtime, and their order
+ * relative to our bundle is not guaranteed - so "same specificity,
+ * the later one wins" does not work here. Every rule below must win
+ * by specificity STRICTLY: `:root`(1) + `[theme]`(1) + class(es) against the package's
+ * `[theme=compact]`(1) + `.rgCell`(1).
  *
- * ⛔ Жодного літерала кольору тут немає навмисно: усе через ті самі змінні,
- * що й решта файлу. Заміна плейсхолдерної палітри на фірмову
- * (`docs/build/CUSTOMER-QUESTIONS.md` — кольори замовника НЕ відомі) не
- * потребує дотику до цих правил.
+ * ⛔ There is deliberately no color literal here: everything goes through the same variables
+ * as the rest of the file. Replacing the placeholder palette with the brand one
+ * (`docs/build/CUSTOMER-QUESTIONS.md` - the customer's colors are NOT known) does not
+ * require touching these rules.
  */
 :root revo-grid[theme] revogr-data .rgCell {
   color: var(--ecr-grid-text);
 }
 
 /*
- * Заливка readonly-комірки — наш токен, не `#f7f7f7` пакета. Це фолбек:
- * майже завжди поверх нього ляже заливка конкретного стану (правила нижче),
- * але комірка, якій RevoGrid поставив `disabled` без нашого стану, теж не
- * повинна світитися білим у темній темі.
+ * The fill of a readonly cell is our token, not the package's `#f7f7f7`. This is a fallback:
+ * a specific state's fill will almost always land on top of it (rules below),
+ * but a cell that RevoGrid marked `disabled` without our state also must not
+ * glow white in the dark theme.
  */
 :root revo-grid[theme] revogr-data .rgCell.disabled {
   background-color: var(--ecr-cell-read-only-bg);
 }
 
 /*
- * ⚠ Заливки станів повторені тут із вищою специфічністю, а не перенесені:
- * правила `.ecr-cell--*` нижче лишаються джерелом ФОРМИ (межа, штрихування,
- * маркер) і працюють скрізь, де сітки немає (`/_kitchen-sink`, знімки).
- * Тут — рівно те, що потрібно, щоб пережити `.rgCell.disabled`.
+ * ⚠ State fills are repeated here with higher specificity, not moved:
+ * the `.ecr-cell--*` rules below remain the source of SHAPE (border, hatching,
+ * marker) and work everywhere there is no grid (`/_kitchen-sink`, screenshots).
+ * Here is exactly what is needed to survive `.rgCell.disabled`.
  */
 :root revo-grid[theme] revogr-data .rgCell.ecr-cell.ecr-cell--dirty {
   background-color: var(--ecr-cell-dirty-bg);
@@ -607,16 +607,16 @@
 }
 
 /*
- * ⛔ Редактор комірки — окремий дефект того самого кореня, і його НЕ видно з
- * жодного стану: `revogr-edit` — накладка ПОРУЧ із коміркою, не всередині
- * неї, тож класи стану на неї не діють, а пакет задає їй `background-color:
- * #fff` намертво (`revogr-edit-style.css`). У темній темі успадкований
- * `#c9c9c9` на цьому білому давав **1.66 : 1** — тобто оператор не бачив
- * власного введення саме тоді, коли друкував його.
+ * ⛔ The cell editor is a separate defect with the same root, and it is NOT visible from
+ * any state: `revogr-edit` is an overlay NEXT TO the cell, not inside
+ * it, so state classes do not apply to it, and the package sets `background-color:
+ * #fff` on it hard (`revogr-edit-style.css`). In the dark theme the inherited
+ * `#c9c9c9` on this white gave **1.66 : 1** - i.e. the operator did not see
+ * their own input exactly while typing it.
  *
- * ⚠ `input` окремо, бо колір тексту поля браузер бере з UA-стилю
- * (`color: fieldtext`), а не успадковує — без цього правила поле лишилося б
- * із системним кольором на нашому фоні.
+ * ⚠ `input` separately, because the browser takes the field text color from the UA style
+ * (`color: fieldtext`) and does not inherit it - without this rule the field would stay
+ * with the system color on our background.
  */
 :root revo-grid[theme] revogr-edit {
   background-color: var(--ecr-grid-surface);
@@ -629,27 +629,27 @@
 }
 
 /*
- * ── RevoGrid: ШАПКА сітки в стані спокою (U-04) ──────────────────────────
+ * ── RevoGrid: grid HEADER at rest (U-04) ──────────────────────────
  *
- * ⛔ Заміряно в браузері, не припущено: `.rgHeaderCell` мала
- * `background-color: rgba(0,0,0,0)` і `border-bottom: 0px none` — від рядка
- * даних її відрізняв рівно `font-weight: 600` пакета. Тобто шапка існувала
- * як розмітка й не існувала як шапка: прокрутивши таблицю на 500 рядків,
- * оператор не бачить, де закінчуються заголовки й починаються числа. Решта
- * застосунку (`<th>` переліку документів, одиниць, шаблонів) уже робить
- * інше — заливку плюс вагу 700.
+ * ⛔ Measured in the browser, not assumed: `.rgHeaderCell` had
+ * `background-color: rgba(0,0,0,0)` and `border-bottom: 0px none` - it differed from a data
+ * row only by the package's `font-weight: 600`. That is, the header existed
+ * as markup and did not exist as a header: after scrolling a 500-row table,
+ * the operator cannot see where the headings end and the numbers begin. The rest of the
+ * app (`<th>` of the document, unit, and template lists) already does
+ * otherwise - a fill plus weight 700.
  *
- * ⚠ Механізму не бракувало: `revo-grid[theme=compact] … .rgHeaderCell.focused-cell`
- * пакета вже заливає заголовок ОБРАНОЇ колонки. Бракувало саме СПОКОЮ.
+ * ⚠ The mechanism was not missing: the package's `revo-grid[theme=compact] … .rgHeaderCell.focused-cell`
+ * already fills the header of the SELECTED column. What was missing was precisely REST.
  *
- * ⛔ Жодного літерала кольору: `--ecr-sunken` / `--ecr-border-strong` /
- * `--ecr-text` — ті самі токени, які видає `cssVariables.ts` із `theme.ts`
- * і які вже мають виміряний контраст в ОБОХ темах (`contrast.test.ts`).
+ * ⛔ No color literal: `--ecr-sunken` / `--ecr-border-strong` /
+ * `--ecr-text` are the same tokens that `cssVariables.ts` emits from `theme.ts`
+ * and that already have measured contrast in BOTH themes (`contrast.test.ts`).
  *
- * ⚠ Специфічність тут — не смак, а умова коректності, з тієї самої причини,
- * що й у правилах комірки вище: порядок вставки стилів Stencil відносно
- * нашого бандла не гарантований. `:root`(1) + `[theme]`(1) + `.rgHeaderCell`(1)
- * строго переважає `[theme=compact]`(1) + `.rgHeaderCell`(1) пакета.
+ * ⚠ Specificity here is not taste but a correctness condition, for the same reason
+ * as in the cell rules above: the insertion order of Stencil styles relative to
+ * our bundle is not guaranteed. `:root`(1) + `[theme]`(1) + `.rgHeaderCell`(1)
+ * strictly outweighs the package's `[theme=compact]`(1) + `.rgHeaderCell`(1).
  */
 :root revo-grid[theme] revogr-header .rgHeaderCell {
   background-color: var(--ecr-sunken);
@@ -659,15 +659,15 @@
 }
 
 /*
- * ⛔ Обране лишається помітним ПОВЕРХ нової заливки, і це окреме правило, а не
- * сподівання. Правило пакета для обраної колонки
- * (`revo-grid[theme=compact] revogr-header .rgHeaderCell.focused-cell`) має
- * специфічність, РІВНУ нашому правилу спокою вище (обидва — три класи/атрибути
- * плюс два типи), тобто переможець між ними залежав би від порядку вставки
- * стилів. Тому обране перевизначається явно й строго сильніше (чотири
- * класи/атрибути), і сигнал у нього ДВА — заливка й колір лінії, — а не сама
- * лише заливка: різниця `sunken`→`accentSoft` мала, а лінія акцентом
- * читається й після знеколірення знімка.
+ * ⛔ The selected one stays noticeable ON TOP of the new fill, and this is a separate rule, not
+ * a hope. The package's rule for the selected column
+ * (`revo-grid[theme=compact] revogr-header .rgHeaderCell.focused-cell`) has
+ * specificity EQUAL to our rest rule above (both - three classes/attributes
+ * plus two types), so the winner between them would depend on the insertion order of
+ * styles. Therefore the selected one is overridden explicitly and strictly stronger (four
+ * classes/attributes), and it has TWO signals - the fill and the line color - not just
+ * the fill: the `sunken`→`accentSoft` difference is small, while an accent line
+ * is readable even after desaturating the screenshot.
  */
 :root revo-grid[theme] revogr-header .rgHeaderCell.focused-cell {
   background-color: var(--ecr-accent-soft);
@@ -675,36 +675,36 @@
 }
 
 /*
- * ── Числова колонка вирівнюється ПРАВОРУЧ (U-05) ─────────────────────────
+ * ── The numeric column is aligned to the RIGHT (U-05) ─────────────────────────
  *
- * ⛔ Заміряно: `.rgCell { text-align: left }` — тобто числа стояли ліворуч,
- * і порядок величини в стовпці не читався взагалі. `1 000` і `999` при
- * лівому вирівнюванні мають майже однакову «висоту» на око, а саме за нею
- * інспектор і шукає викид у колонці на п'ятсот рядків.
+ * ⛔ Measured: `.rgCell { text-align: left }` - so numbers stood on the left,
+ * and the order of magnitude in a column was not readable at all. `1 000` and `999` with
+ * left alignment have almost the same "height" to the eye, and that is what
+ * the inspector uses to find an outlier in a five-hundred-row column.
  *
- * ⛔ Хто саме числовий — вирішує `dataType` із сервера (`gridColumns`,
- * `isNumericColumn`), а не вигляд значення: клас сюди приходить із колонки,
- * і в одній колонці всі комірки вирівняні однаково, навіть коли в частині з
- * них лежить `'н/д'`, якого сервер ще не відхилив.
+ * ⛔ Which column is numeric is decided by the server's `dataType` (`gridColumns`,
+ * `isNumericColumn`), not by how the value looks: the class comes here from the column,
+ * and in one column all cells are aligned the same, even when some
+ * of them contain `'н/д'`, which the server has not yet rejected.
  *
- * ⚠ Текстові колонки не чіпаються: ліве вирівнювання для тексту правильне,
- * і правило навмисно вузьке рівно на клас.
+ * ⚠ Text columns are not touched: left alignment is right for text,
+ * and the rule is deliberately narrow to exactly the class.
  *
- * ⚠ Специфічність — з тієї самої причини, що й вище: правило пакета
- * (`revo-grid[theme=compact] revogr-data { text-align: left }`) треба
- * перемогти СТРОГО, не сподіваючись на порядок вставки стилів.
+ * ⚠ Specificity - for the same reason as above: the package's rule
+ * (`revo-grid[theme=compact] revogr-data { text-align: left }`) must be
+ * beaten STRICTLY, not hoping for the style insertion order.
  */
 :root revo-grid[theme] revogr-data .rgCell.ecr-cell-numeric {
   text-align: right;
 }
 
 /*
- * Шапка числової колонки — разом із її даними: заголовок над правою кромкою
- * чисел читається як їхній підпис, над лівою — як підпис сусідньої колонки.
+ * The numeric column header goes together with its data: a header above the right edge of the
+ * numbers reads as their caption, above the left one - as the caption of the neighbouring column.
  *
- * ⚠ `justify-content` теж, бо `.rgHeaderCell` — це `display: flex`
- * (`revogr-header-style.css`), а в ньому `text-align` сам по собі не зсуває
- * вміст, доки той не займає всієї ширини.
+ * ⚠ `justify-content` too, because `.rgHeaderCell` is `display: flex`
+ * (`revogr-header-style.css`), and in it `text-align` by itself does not shift
+ * the content until it occupies the full width.
  */
 :root revo-grid[theme] revogr-header .rgHeaderCell.ecr-header-numeric {
   justify-content: flex-end;
@@ -712,15 +712,15 @@
 }
 
 /*
- * ── Одиниця другим рядком у заголовку колонки (UI-24) ───────────────────
+ * ── Unit as the second line in the column header (UI-24) ───────────────────
  *
- * Макет `docs/design/hybrid` («Fuel gas / 10³ m³»): назва — вагою 600, одиниця
- * — приглушеним моно-рядком 11 px під нею. Висота рядка шапки та сама (45 px):
- * обидва рядки вміщаються, тож колонки без одиниці не вищають і слот таблиці
- * (`TableSlotMinHeight`) не змінюється.
+ * Mockup `docs/design/hybrid` ("Fuel gas / 10³ m³"): the name - weight 600, the unit
+ * - a muted mono line of 11 px under it. The header row height is the same (45 px):
+ * both lines fit, so columns without a unit do not grow taller and the table slot
+ * (`TableSlotMinHeight`) does not change.
  *
- * ⚠ `line-height` скидається саме тут: шапка пакета центрує текст висотою
- * рядка, і два рядки з успадкованою висотою вилізли б за межі комірки.
+ * ⚠ `line-height` is reset exactly here: the package header centers text by the
+ * row height, and two lines with an inherited height would overflow the cell.
  */
 :root revo-grid[theme] revogr-header .rgHeaderCell .ecr-header-two-line {
   display: flex;
@@ -748,8 +748,8 @@
 }
 
 /*
- * ✎ doc-header-1366-4 (AC-3, Water Report): довга назва колонки - до двох рядків (повна - у `title`), а не «Остаток н…» в один.
- * Висота шапки та сама: два рядки назви + рядок одиниці вміщаються в 45 px.
+ * ✎ doc-header-1366-4 (AC-3, Water Report): a long column name - up to two lines (full one in `title`), not "Остаток н…" on one line.
+ * Header height is the same: two name lines + a unit line fit in 45 px.
  */
 :root revo-grid[theme] revogr-header .rgHeaderCell .ecr-header-two-line > .ecr-header-name {
   max-height: 2.2em;
@@ -758,7 +758,7 @@
   white-space: normal;
 }
 
-/* Лише назва одним вузлом (без зірочки, лічильника, стану періоду): там трикрапка після другого рядка; решта - обрізка по висоті. */
+/* Only the name as a single node (without asterisk, counter, period state): an ellipsis after the second line there; the rest is cropped by height. */
 :root revo-grid[theme] revogr-header .rgHeaderCell .ecr-header-two-line > .ecr-header-name:has(> :only-child) {
   display: -webkit-box;
   -webkit-box-orient: vertical;
@@ -767,11 +767,11 @@
 }
 
 /*
- * ✎ fx-col-header-badge-clip (живий b76, док. 96, 1366 px, Dark): назва + зірочка + лічильник порожніх були одним рядком тексту в
- * блоці з `max-height: 2.4em; overflow: hidden` - кнопка-лічильник (24 px) падала на другий рядок і зрізалася блоком разом
- * з другим рядком назви. Тепер назва, зірочка й лічильник - flex-рядок: ТЕКСТ назви стискається (до двох рядків, трикрапка
- * після другого), зірочка й лічильник - `flex: none`, тобто завжди повністю видимі (1-3 цифри) і не збільшують висоту шапки.
- * Без назв і кодів колонок - правило для будь-якого заголовка з зірочкою.
+ * ✎ fx-col-header-badge-clip (live b76, doc. 96, 1366 px, Dark): the name + asterisk + empty counter were one line of text in
+ * a block with `max-height: 2.4em; overflow: hidden` - the counter button (24 px) fell onto the second line and was clipped by the block together
+ * with the second name line. Now the name, asterisk and counter are a flex row: the name TEXT shrinks (up to two lines, ellipsis
+ * after the second), the asterisk and counter are `flex: none`, i.e. always fully visible (1-3 digits) and do not increase the header height.
+ * Without column names and codes - a rule for any header with an asterisk.
  */
 :root revo-grid[theme] revogr-header .rgHeaderCell .ecr-header-two-line > .ecr-header-name:has(> .ecr-header-required),
 :root revo-grid[theme] revogr-header .rgHeaderCell .ecr-header-name > span:has(> .ecr-header-required) {
@@ -829,7 +829,7 @@
   line-height: 1.1;
 }
 
-/* Кома між назвою й одиницею — лише для читалки («Назва, одиниця»). */
+/* Comma between name and unit - for the screen reader only ("Name, unit"). */
 :root revo-grid[theme] revogr-header .rgHeaderCell .ecr-header-sr {
   position: absolute;
   width: 1px;
@@ -840,8 +840,8 @@
 }
 
 /*
- * ✎ doc-header-1366-4 (AC-4): межа колонки назв рядків - видима при наведенні й фокусі (миша: власна межа RevoGrid, cursor col-resize;
- * клавіатура: ←/→ ±16 px на захоплювачі, подвійний клік - під найдовшу назву).
+ * ✎ doc-header-1366-4 (AC-4): the row-name column border - visible on hover and focus (mouse: RevoGrid's own border, cursor col-resize;
+ * keyboard: ←/→ ±16 px on the handle, double-click - to the longest name).
  */
 :root revo-grid[theme] revogr-header .rgHeaderCell .resizable-r {
   cursor: col-resize;

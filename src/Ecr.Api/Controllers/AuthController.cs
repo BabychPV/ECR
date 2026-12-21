@@ -10,7 +10,7 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace Ecr.Api.Controllers;
 
-/// <summary>Вхід і вихід. Два провайдери, одна cookie.</summary>
+/// <summary>Sign-in and sign-out. Two providers, one cookie.</summary>
 [ApiController]
 [Route("api/v1")]
 public sealed class AuthController(
@@ -32,8 +32,8 @@ public sealed class AuthController(
     [Authorize(AuthenticationSchemes = NegotiateDefaults.AuthenticationScheme)]
     public async Task<IActionResult> LoginWindows(CancellationToken ct)
     {
-        // SID — це зіставлення з каталогом, а не авторство: автором дії в
-        // аудиті завжди лишається наш UserId (D-37, D-86).
+        // The SID is a mapping to the directory, not authorship: the author of an action in the
+        // audit is always our UserId (D-37, D-86).
         var sid = User.FindFirstValue(ClaimTypes.PrimarySid)
                   ?? User.FindFirstValue(ClaimTypes.Sid);
 
@@ -44,15 +44,15 @@ public sealed class AuthController(
 
         var userName = User.Identity?.Name ?? sid;
 
-        // ⛔ Групи беруться через `ICurrentUser`, а не другим читанням
-        // `ClaimTypes.GroupSid` тут. Правило «членство лежить у ЦІЙ заявці»
-        // (ФВ-6.15a) має рівно одне формулювання: два розійшлися б тихо, і
-        // розійшовшись, дали б вхід, який мовчить про нуль збігів саме тоді,
-        // коли зміниться спосіб їх читати.
+        // ⛔ Groups are taken through `ICurrentUser`, not by a second read of
+        // `ClaimTypes.GroupSid` here. The rule "membership lies in THIS claim"
+        // (FR-6.15a) must have exactly one formulation: two would drift apart silently, and
+        // having drifted, would give a sign-in that stays silent about zero matches exactly
+        // when the way of reading them changes.
         //
-        // ⚠ На цьому шляху `HttpContext.User` — принципал Negotiate, тобто
-        // заявки квитка. Після `SignInAsync` там уже наша cookie, і в ній лише
-        // ті групи, які вхід переніс сам (`LoginResult.GroupSids`).
+        // ⚠ On this path `HttpContext.User` is the Negotiate principal, i.e. the
+        // ticket claims. After `SignInAsync` it is already our cookie, and it holds only
+        // the groups that the sign-in carried over itself (`LoginResult.GroupSids`).
         var result = await login
             .HandleWindowsAsync(sid, userName, userName, currentUser.GroupSids, RemoteIp, ct, SocketIp)
             .ConfigureAwait(false);
@@ -71,8 +71,8 @@ public sealed class AuthController(
     {
         ArgumentNullException.ThrowIfNull(request);
 
-        // ⛔ WEB-1: межа пари «ім'я + адреса» — ДО обробника, тобто до пошуку запису й PBKDF2: однаково для імені,
-        // якого немає, інакше 429 сам казав би, що ім'я існує. Спроба резервується зараз; знімає її лише успіх.
+        // ⛔ WEB-1: the "name + address" pair limit — BEFORE the handler, i.e. before the record lookup and PBKDF2: identical for a name
+        // that does not exist, otherwise the 429 itself would say the name exists. The attempt is reserved now; only success releases it.
         var throttleAddress = clientAddress.KeyOf(HttpContext);
         var throttled = !string.IsNullOrWhiteSpace(request.UserName);
         if (throttled && !failureThrottle.TryReserve(request.UserName, throttleAddress, out var retryAfter))
@@ -83,8 +83,8 @@ public sealed class AuthController(
             return new EmptyResult();
         }
 
-        // ⛔ Пароль існує лише як аргумент цього виклику: ні в лог, ні в
-        // трасування, ні у відповідь він не потрапляє (ФВ-6.11).
+        // ⛔ The password exists only as an argument of this call: it reaches neither the log, nor
+        // tracing, nor the response (FR-6.11).
         var result = await login
             .HandleAsync(request.UserName, request.Password, RemoteIp, ct, SocketIp)
             .ConfigureAwait(false);
@@ -106,20 +106,20 @@ public sealed class AuthController(
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     public async Task<IActionResult> Logout(CancellationToken ct)
     {
-        // ⛔ V-06: вихід закриває й сеанс симуляції цього входу — інакше він
-        // лишався б відкритим в `aud.SimulationSession` назавжди, і журнал
-        // стверджував би, що адміністратор досі дивиться чужими очима.
+        // ⛔ V-06: sign-out also closes the simulation session of this sign-in — otherwise it
+        // would stay open in `aud.SimulationSession` forever, and the log
+        // would claim that the administrator is still looking through someone else's eyes.
         await EndOwnSimulationAsync(ct).ConfigureAwait(false);
 
-        // ⛔ S21: не лише стерти cookie в браузері, а й зробити її (і копії)
-        // недійсною на сервері — ротацією штампа. Наслідок і його ціна — у
-        // `LoginHandler.SignOutAsync`: завершуються всі сесії користувача.
+        // ⛔ S21: not only erase the cookie in the browser, but also make it (and its copies)
+        // invalid on the server — by rotating the stamp. The consequence and its cost are in
+        // `LoginHandler.SignOutAsync`: all of the user's sessions end.
         if (currentUser.UserId is { } userId)
         {
             await login.SignOutAsync(userId, ct).ConfigureAwait(false);
         }
 
-        // D-471: вихід лишає слід у журналі безпеки з причиною — поруч із виходом через бездіяльність.
+        // D-471: sign-out leaves a trace in the security log with the reason — next to the inactivity sign-out.
         await IdleSession.AuditSignOutAsync(HttpContext, User, new { reason = "user" }).ConfigureAwait(false);
 
         await HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme)
@@ -144,8 +144,8 @@ public sealed class AuthController(
     {
         var minutes = await idleTimeout.GetMinutesAsync(ct).ConfigureAwait(false);
 
-        // ⛔ PT2-1: вихід через бездіяльність — теж вихід: сеанс симуляції цього входу закривається (V-06), інакше він
-        // лишався відкритим в `aud.SimulationSession` назавжди.
+        // ⛔ PT2-1: sign-out due to inactivity is also a sign-out: the simulation session of this sign-in is closed (V-06), otherwise it
+        // would stay open in `aud.SimulationSession` forever.
         await EndOwnSimulationAsync(ct).ConfigureAwait(false);
         await IdleSession.RevokeSessionAsync(HttpContext, User, "idle-client").ConfigureAwait(false);
 
@@ -179,13 +179,13 @@ public sealed class AuthController(
     {
         var view = await currentUserHandler.HandleAsync(ct).ConfigureAwait(false);
 
-        // ⚠ Тип названий ЯВНО, а не анонімним об'єктом. Анонімний тип OpenAPI
-        // не описує, клієнт не може бути типізованим — і саме так з'явилася
-        // розбіжність `displayName` проти `userName`, через яку в шапці не
-        // показувалося ім'я користувача (`A7-05`).
+        // ⚠ The type is named EXPLICITLY, not an anonymous object. OpenAPI does not
+        // describe an anonymous type, the client cannot be typed — and that is how the
+        // `displayName` vs `userName` mismatch appeared, because of which the header did not
+        // show the user's name (`A7-05`).
         //
-        // Прапорець «пароль виданий разово» — стан СЕСІЇ, а не профілю прав:
-        // він живе в cookie і знімається лише зміною пароля.
+        // The "password issued one-time" flag is SESSION state, not part of the permission profile:
+        // it lives in the cookie and is cleared only by a password change.
         return Ok(new CurrentUserDto(
             view.UserId,
             view.UserName,
@@ -252,7 +252,7 @@ public sealed class AuthController(
             StringComparison.Ordinal);
 
     /// <summary>
-    /// Адреса клієнта для журналу входів.
+    /// Client address for the sign-in log.
     /// </summary>
     /// <remarks>
     /// ⛔ PSS-24: той самий визначник, що й у межі частоти (<see cref="Ecr.Api.Security.ForwardedClientAddress"/>), а не
@@ -263,7 +263,7 @@ public sealed class AuthController(
     /// <summary>Адреса сокета для журналу входів: пишеться в подробиці, лише коли відрізняється від <see cref="RemoteIp"/>.</summary>
     private string? SocketIp => Ecr.Api.Security.ForwardedClientAddress.SocketAddressOf(HttpContext);
 
-    /// <summary>Підписує **ту саму** cookie для обох провайдерів (ФВ-6.1).</summary>
+    /// <summary>Signs **the same** cookie for both providers (FR-6.1).</summary>
     private Task SignInAsync(LoginResult result)
     {
         var claims = new List<Claim>
@@ -278,13 +278,13 @@ public sealed class AuthController(
             claims.Add(new Claim(AuthenticationSetup.MustChangePasswordClaim, "1"));
         }
 
-        // ⛔ Без цього групові ролі НЕ діють узагалі (`P-02`): на наступних
-        // запитах `ICurrentUser.GroupSids` читає ЦЮ cookie, а не квиток
-        // Negotiate. Кладеться лише перетин квитка з призначеннями (0–5
-        // значень), а не весь квиток: сотні SID не влазять у ~4 КБ cookie.
-        // ⚠ Ціна: зміна членства в AD і перше призначення на нову групу діють
-        // з наступного входу (ФВ-6.15a); відкликання — негайно, бо профіль
-        // читає призначення з бази.
+        // ⛔ Without this, group roles do NOT work at all (`P-02`): on subsequent
+        // requests `ICurrentUser.GroupSids` reads THIS cookie, not the Negotiate
+        // ticket. Only the intersection of the ticket with the assignments (0–5
+        // values) is stored, not the whole ticket: hundreds of SIDs do not fit in a ~4 KB cookie.
+        // ⚠ Cost: a change of AD membership and the first assignment to a new group take effect
+        // from the next sign-in (FR-6.15a); revocation — immediately, because the profile
+        // reads assignments from the database.
         claims.AddRange(result.GroupSids.Select(sid => new Claim(ClaimTypes.GroupSid, sid)));
 
         var identity = new ClaimsIdentity(claims, CookieAuthenticationDefaults.AuthenticationScheme);

@@ -8,21 +8,21 @@ import { allRuleCodes, buildRule, validateRuleInput, type RuleSeverity } from '.
 import { pickName } from './names';
 
 /**
- * Діалог «Add a check» (мокап `add-rule`; Permits, PM-08c): що перевіряється, до чого
- * застосовується, вираз, що робити при порушенні.
+ * The «Add a check» dialog (mockup `add-rule`; Permits, PM-08c): what is checked, what it
+ * applies to, the expression, what to do on violation.
  *
- * Самодостатній: перелік таблиць бере з `type`, нічого не читає з мережі. Результат — перевірка
- * запиту й код таблиці (`null` — перевірка всього дозволу, тобто шапки типу); додає її до типу
- * хост (`draftModel.addRule`).
+ * Self-sufficient: takes the table list from `type`, reads nothing from the network. The result is the check
+ * request and the table code (`null` — a check of the whole permit, i.e. the type header); the host adds it to the type
+ * (`draftModel.addRule`).
  *
- * ⚠ Вираз перевіряє серверний рушій правил довідників під час публікації; клієнт лише вимагає,
- * щоб він не був порожнім (як мокап: «Write the rule expression»).
+ * ⚠ The expression is checked by the server reference-rule engine during publishing; the client only requires
+ * it not to be empty (like the mockup: «Write the rule expression»).
  */
 export interface AddRuleDialogProps {
   readonly opened: boolean;
   readonly type: PermitType;
 
-  /** Таблиця, яка вибрана в «Applies to» спочатку; `null` — весь дозвіл. */
+  /** Table initially chosen in «Applies to»; `null` — the whole permit. */
   readonly defaultTableCode?: string | null | undefined;
   readonly onApply: (rule: PermitTypeRule, whereTableCode: string | null) => void;
   readonly onClose: () => void;
@@ -135,7 +135,7 @@ export function AddRuleDialog({
             }}
           />
 
-          {/* ⚠ SegmentedControl, не Radio: стилі Radio відсічені (`mantineCssPrune.ts`). */}
+          {/* ⚠ SegmentedControl, not Radio: Radio styles are cut off (`mantineCssPrune.ts`). */}
           <Stack gap="xs">
             <Text size="sm" fw={500} id="pm-rule-severity-label">
               {t('permits.editor.dialogs.addRule.severity')}

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { TableSliceDto } from '@/api/types';
 import { selectionStats } from '../selectionStats';
 
-/** UI-23: Count / Sum / Average виділеного діапазону (рядок стану сітки). */
+/** UI-23: Count / Sum / Average of the selected range (grid status line). */
 
 const slice = {
   tableInstanceId: 1,
@@ -14,7 +14,7 @@ const slice = {
   rows: [{ rowKey: 'R1' }, { rowKey: 'R2' }, { rowKey: 'R3' }],
 } as unknown as TableSliceDto;
 
-// Колонка 0 — підпис рядка, як у сітці з підписами.
+// Column 0 is the row label, as in a grid with labels.
 const columns = [{ prop: '__label' }, { prop: 'A' }, { prop: 'B' }];
 
 const rows = [
@@ -31,7 +31,7 @@ describe('selectionStats', () => {
   it('сума десяткова без похибки Number; порожні й нечислові не беруть участі; підпис пропущено', () => {
     const stats = selectionStats({ slice, columns, rows, range: { fromRow: 0, toRow: 1, fromColumn: 0, toColumn: 2 } });
 
-    // 0.1 + 0.2 + 10 — рівно 10.3, а не 10.300000000000001.
+    // 0.1 + 0.2 + 10 — exactly 10.3, not 10.300000000000001.
     expect(stats).toEqual({ count: 3, sum: '10.3', average: '3.43333' });
   });
 
@@ -58,7 +58,7 @@ describe('selectionStats', () => {
       range: { fromRow: 0, toRow: 2, fromColumn: 0, toColumn: 0 },
     });
 
-    // −2.0001 / 3 = −0.66670000… → −0.66670000 при масштабі 4 + 4.
+    // −2.0001 / 3 = −0.66670000… → −0.66670000 at scale 4 + 4.
     expect(stats?.sum).toBe('-2.0001');
     expect(stats?.average).toBe('-0.6667');
   });

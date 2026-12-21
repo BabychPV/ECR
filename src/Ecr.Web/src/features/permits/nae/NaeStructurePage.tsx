@@ -19,8 +19,8 @@ import { WhereUsed } from './WhereUsed';
 import './naeStructure.css';
 
 /*
- * ⚠ Форма атрибутів і діалог нового вузла - окремими чанками (`D-132`): Mantine `Modal`, поля й локалізований ввід
- * не потрібні, доки людина не вибрала вузол чи не натиснула «Add child». Чанк маршруту стоїть під бюджетом.
+ * ⚠ The attributes form and the new node dialog - as separate chunks (`D-132`): Mantine `Modal`, fields and localized input
+ * are not needed until the person has selected a node or pressed "Add child". The route chunk is under budget.
  */
 const NodeAttributesForm = lazy(async () => ({
   default: (await import('./NodeAttributesForm')).NodeAttributesForm,
@@ -47,20 +47,20 @@ interface Draft {
 }
 
 /**
- * Структура НВ (`/admin/permits/nae`, NAE plan N2): дерево регіон › район › майданчик › обладнання › НВ ліворуч, панель
- * вузла праворуч - відомості, атрибути (форма) і «Де використовується».
+ * NAE structure (`/admin/permits/nae`, NAE plan N2): the tree region › district › site › equipment › NAE on the left, the node
+ * panel on the right - details, attributes (form) and "Where used".
  *
- * ⛔ Право: читання - `Registry.View` (маршрут); додати, перенести, вивести з обігу й зберегти атрибути - лише з
- * `Registry.EditData` і поза симуляцією (`useMayWritePermits`: те саме право, що й у дозволів). Без нього лишається
- * дерево, пошук і панель, а кнопок немає (приховані, не вимкнені). Грант `Write` на довідник клієнт не бачить:
- * сервер відмовить `403`, і відмова покажеться сповіщенням.
+ * ⛔ Right: reading - `Registry.View` (route); adding, moving, retiring and saving attributes - only with
+ * `Registry.EditData` and outside simulation (`useMayWritePermits`: the same right as for permits). Without it the
+ * tree, search and panel remain, but there are no buttons (hidden, not disabled). The client does not see the `Write` grant on the registry:
+ * the server will refuse with `403`, and the refusal is shown as a notification.
  *
- * ⚠ Вибраний вузол живе в адресі (`?node=<id>`): оновлення сторінки й посилання повертають на той самий вузол.
+ * ⚠ The selected node lives in the address (`?node=<id>`): a page refresh and links return to the same node.
  */
 export function NaeStructurePage(): JSX.Element | null {
-  // ⚠ `?registry=<код>` підміняє довідник структури (лише формат коду): так e2e працює на власному довіднику, а не на
-  // спільному дереві НАЕ, який у стенді створює лише завантаження з AF. Без параметра — довідник ролі `nae.tree`
-  // (✎ no-hardcode-templates PR9b: код дає сервер, не код клієнта).
+  // ⚠ `?registry=<code>` replaces the structure registry (code format only): this way e2e works on its own registry, not on
+  // the shared NAE tree, which on the stand is created only by loading from AF. Without the parameter — the registry of the `nae.tree` role
+  // (✎ no-hardcode-templates PR9b: the code is given by the server, not the client code).
   const [registryParam] = useUrlState('registry');
   const systemCodes = useSystemRegistryCodes();
   const naeRegistryCode = systemRegistryCode(systemCodes.data, SystemRegistryRole.NaeTree);
@@ -81,16 +81,16 @@ function NaeStructureView({ registryCode, isSystemTree }: { readonly registryCod
   const [addRegionOpen, setAddRegionOpen] = useState(false);
   const [excelOpen, setExcelOpen] = useState(false);
   const session = useSession();
-  // ⛔ Завантаження з AF створює довідник і вузли: сервер вимагає `Registry.EditDefinition` ТА `Registry.EditData`.
+  // ⛔ Loading from AF creates the registry and nodes: the server requires `Registry.EditDefinition` AND `Registry.EditData`.
   const canImport = canEdit && can(session.data, 'Registry.EditDefinition');
-  // Довідника ще немає (його створює перше завантаження з AF): визначення відповідає 404.
+  // The registry does not exist yet (the first load from AF creates it): the definition answers 404.
   const notProvisioned = definition.error instanceof EcrApiError && definition.error.problem.status === 404;
 
-  // Вузли без AF (корінь, регіони з довідника, Excel): завжди EditData; якщо виклик має СТВОРИТИ довідник NAE_TREE (він
-  // ще не існує) - ще й EditDefinition + Publish (сервер: NaeTreeManualHandler). Без них - підказка «до адміністратора».
+  // Nodes without AF (root, regions from the registry, Excel): always EditData; if the call must CREATE the NAE_TREE registry (it
+  // does not exist yet) - also EditDefinition + Publish (server: NaeTreeManualHandler). Without them - the "to the administrator" hint.
   const canManual = canEdit && (!notProvisioned || (canImport && can(session.data, 'Registry.Publish')));
   const emptyState = <NaeEmptyState canManual={canManual} />;
-  // Дерево порожнє (або довідника ще немає): лише тоді на панелі є «Create regions from registries». Той самий запит, що й у редактора.
+  // The tree is empty (or the registry does not exist yet): only then the panel has "Create regions from registries". The same request as in the editor.
   const tree = useRegistryTree(registryCode);
   const treeEmpty = notProvisioned || (!tree.isPending && tree.nodes.length === 0 && tree.query === '');
 
@@ -99,7 +99,7 @@ function NaeStructureView({ registryCode, isSystemTree }: { readonly registryCod
 
   const selected: TreeNodeId | null = nodeParam === null || nodeParam === '' ? null : Number(nodeParam);
   const registry = definition.data;
-  // ⚠ Код запису NAE_TREE технічний: бізнес-код - поле NaeCode. Поки визначення не приїхало, код вважаємо технічним.
+  // ⚠ The NAE_TREE record code is technical: the business code is the NaeCode field. Until the definition has arrived, we treat the code as technical.
   const codeAutomatic = registry === undefined || registry.codeMode === 'Auto';
 
   return (
@@ -191,7 +191,7 @@ function NaeStructureView({ registryCode, isSystemTree }: { readonly registryCod
         }
         renderPanelExtra={(node) => (
           <div className="nae-panel-extra">
-            {/* Закритий вузол (перемикач «Retired»): повернути або остаточно видалити невживаний (людина 04.11). */}
+            {/* Closed node ("Retired" toggle): restore or finally delete an unused one (human 04.11). */}
             {canEdit && node.retired === true && (
               <Suspense fallback={null}>
                 <NodeLifecycleActions

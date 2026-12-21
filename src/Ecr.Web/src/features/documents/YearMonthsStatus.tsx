@@ -1,17 +1,17 @@
 import { t } from '@/shared/i18n';
 
 /**
- * ✎ doc-header-redesign: зведення «Submitted: January–June · Draft: …» у рядку стану замінила смужка місяців шапки
- * (`header/DocumentHeadParts.tsx`, стан — кольором і словом у `aria-label`); тут лишились тип і слово стану.
+ * ✎ doc-header-redesign: the summary "Submitted: January–June · Draft: …" in the state row was replaced by the header's month strip
+ * (`header/DocumentHeadParts.tsx`, state — by colour and word in `aria-label`); the type and the state word remain here.
  */
 
-/** Стан одного місяця річного аркуша (`submission-target.monthColumns`, злитий по місяцях). */
+/** State of one month of the yearly sheet (`submission-target.monthColumns`, merged by months). */
 export interface MonthStatus {
   readonly periodKey: number;
   readonly status: string;
 }
 
-/** Слово стану (`status.sheet.*`, літеральні ключі для сторожа каталогу); невідомий стан — як є. */
+/** State word (`status.sheet.*`, literal keys for the catalog guard); unknown state — as is. */
 export function stateWord(state: string): string {
   switch (state) {
     case 'Draft':

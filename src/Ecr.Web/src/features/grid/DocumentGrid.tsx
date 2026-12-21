@@ -107,8 +107,8 @@ import {
 } from './rowAttention';
 
 /**
- * ✎ D-461: крок історії зі станом «ручне значення / формула» до й після (`annotateOverrideHistory`) — Undo/Redo
- * відтворюють саме стан комірки формули, а не лише число.
+ * ✎ D-461: history step with the "manual value / formula" state before and after (`annotateOverrideHistory`) — Undo/Redo
+ * restore exactly the state of the formula cell, not just the number.
  */
 function withOverrideHistory<S extends { edits: CellEdit[] }>(
   slice: TableSliceDto,
@@ -136,21 +136,21 @@ function withOverrideHistory<S extends { edits: CellEdit[] }>(
   };
 }
 
-// ✎ D-461: діалог причини ручного значення — лінивим модулем (`D-132`): потрібен лише тоді, коли людина справді
-// замінює формулу.
+// ✎ D-461: manual-value reason dialog — a lazy module (`D-132`): needed only when the person really
+// replaces a formula.
 const ConflictPanel = lazy(async () => ({ default: (await import('./ConflictPanel')).ConflictPanel }));
 const FormulaOverrideReasonDialog = lazy(() => import('./FormulaOverrideReasonDialog'));
-// ⛔ Бюджет чанка сітки: рідкісні діалоги й вміст меню «View ▾» — окремими чанками.
+// ⛔ Grid chunk budget: rarely used dialogs and the "View ▾" menu content go into separate chunks.
 const GridDialogs = lazy(() => import('./GridDialogs'));
 const GridViewMenu = lazy(() => import('./GridViewMenu'));
 const SaveErrorAlert = lazy(async () => ({ default: (await import('./GridNoticeBlocks')).SaveErrorAlert }));
 const RoundedNotice = lazy(async () => ({ default: (await import('./GridNoticeBlocks')).RoundedNotice }));
 const PatchNoticesAlert = lazy(async () => ({ default: (await import('./GridNoticeBlocks')).PatchNoticesAlert }));
 const NoReasons: readonly RejectedCellReason[] = [];
-// ✎ D-603: «Прив'язати до PI…» — хост діалогу вантажиться з першим натисканням.
+// ✎ D-603: "Bind to PI…" — the dialog host loads with the first click.
 const GridBindingHost = lazy(() => import('@/features/piBinding/GridBindingHost'));
-// ✎ doc-header-1366-4 (бюджет PSS-20, чанк RowLockDialog тягне сітку): палітра кольорів - лінивим модулем; на час завантаження -
-// заглушка тієї ж розмітки й розміру (кнопки неактивні), тож панель не стрибає. Завантаження стартує при монтуванні сітки.
+// ✎ doc-header-1366-4 (PSS-20 budget, the RowLockDialog chunk pulls in the grid): colour palette is a lazy module; while loading -
+// a placeholder with the same markup and size (buttons disabled), so the panel does not jump. Loading starts when the grid mounts.
 const RequiredInputsBlockedAlert = lazy(async () => ({ default: (await import('./requiredInputsAlert')).RequiredInputsBlockedAlert }));
 const loadCellColorMenu = () => import('./CellColorMenu');
 const CellColorMenu = lazy(async () => ({ default: (await loadCellColorMenu()).CellColorMenu }));
@@ -218,9 +218,9 @@ import { NoticeRow } from '@/features/documents/notices/NoticeRow';
 import { NeedsInputCounter } from './NeedsInputCounter';
 import { getRequiredInputs, requiredInputsKey } from './requiredInputsServer';
 import { calculationIssuesKey, calculationIssuesYearKey, getCalculationIssues } from '@/features/calculationIssues/api';
-// ⚠ Ключ комірки СХОВИЩА під власним іменем: у цьому файлі вже є `cellKey`
-// з `permissions.ts`, і хоч обидва дають `rowKey:columnCode`, ключем мапи
-// правок має бути рівно той, яким її будує сам сховищний модуль.
+// ⚠ The STORE cell key under its own name: this file already has `cellKey`
+// from `permissions.ts`, and although both produce `rowKey:columnCode`, the key of the edits
+// map must be exactly the one the store module itself builds.
 import {
   cellKey as pendingCellKey,
   discardPendingEdit,
@@ -291,20 +291,20 @@ import { t } from '@/shared/i18n';
 import { useMonthColumnMonths, useMonthColumnStatuses, type MarkedMonthStatus } from '@/features/grid/monthColumnStatus';
 import { formatPeriodKey } from '@/shared/format/periodKey';
 import { pickDecisionMonth, useDecisionView, type DecisionView } from '@/features/workflow/decisionTarget';
-// ⚠ Порядок стилів збережений: `cell-states.css` (раніше — у `App.tsx`) іде
-// РАНІШЕ за `cellEditors.css`, як і було в єдиному бандлі. Причина, чому файл
-// тут, а не у вхідному чанку, — бюджет маршруту (`D-132`).
+// ⚠ Style order preserved: `cell-states.css` (previously in `App.tsx`) comes
+// BEFORE `cellEditors.css`, as it did in the single bundle. The reason the file is
+// here and not in the entry chunk is the route budget (`D-132`).
 import '@/shared/theme/cell-states.css';
 import './cellEditors.css';
 import './headerGroups.css';
 import './frozenColumns.css';
 import './gridToolbar.css';
 
-/** ✎ AC-5 п.4: з цієї ширини вікна «Delete row» і «Lock rows» — у меню «⋯». */
+/** ✎ AC-5 item 4: from this window width "Delete row" and "Lock rows" go into the "⋯" menu. */
 export const NarrowToolbarQuery = '(max-width: 1100px)';
 export const PanelNarrowQuery = '(min-width: 1181px) and (max-width: 1800px)';
 
-/** Відкритий інспектор або Discussion: позначки `data-inspector-open` / `data-discussion-open` на `<body>`. */
+/** Open inspector or Discussion: `data-inspector-open` / `data-discussion-open` marks on `<body>`. */
 function useSidePanelOpen(): boolean {
   const read = (): boolean => document.body.hasAttribute('data-inspector-open') || document.body.hasAttribute('data-discussion-open');
   const [open, setOpen] = useState(read);
@@ -344,141 +344,141 @@ import { useTableQueryState } from './tableQueryState';
 import { useTableQueryView } from './useTableQueryView';
 import { countNonMatching, nextSort, type QueryContext } from './tableQuery';
 
-/** Властивості grid. */
+/** Grid properties. */
 interface DocumentGridProps {
-  /** Документ. */
+  /** Document. */
   documentId: number;
-  /** Екземпляр таблиці. */
+  /** Table instance. */
   tableInstanceId: number;
-  /** Визначення таблиці — ключ ширин колонок (`D-201`). */
+  /** Table definition — the column-width key (`D-201`). */
   tableDefId: number;
-  /** Ключ періоду. */
+  /** Period key. */
   periodKey: number;
   /**
-   * Аркуш таблиці — ключ статусів місячних колонок (D-441, `useMonthColumnStatuses`). Не задано — колонки
-   * без позначок (сітка поза сторінкою документа).
+   * Table sheet — the key of the monthly column statuses (D-441, `useMonthColumnStatuses`). Not set — columns
+   * without marks (grid outside a document page).
    */
   sheetDefId?: number;
-  /** ✎ RS: копія аркуша (ключ статусів місячних колонок копії); не задано/`null` — оригінал. */
+  /** ✎ RS: sheet copy (the monthly column statuses key of the copy); not set/`null` — the original. */
   sheetCopyId?: number | null;
   /**
-   * ✎ B139 (B75): коди аркуша й таблиці — адреса блокувань рядків (`RowLockDto.sheetCode`/`tableCode`). Не задано
-   * (сітка поза сторінкою документа) — блокувань не питаємо, значків і кнопок блокування немає.
+   * ✎ B139 (B75): sheet and table codes — the row-lock address (`RowLockDto.sheetCode`/`tableCode`). Not set
+   * (grid outside a document page) — locks are not requested, no lock icons or buttons.
    */
   sheetCode?: string;
   tableCode?: string;
   /**
-   * Останній день періоду документа (`PeriodDto.periodEnd`, `YYYY-MM-DD`) —
-   * `asOf` темпоральних Lookup-довідників комірок (ФВ-8.5). `null` — календар
-   * проєкту ще не завантажено (або сітка поза сторінкою документа): тоді
-   * темпоральний довідник не питається зовсім.
+   * Last day of the document period (`PeriodDto.periodEnd`, `YYYY-MM-DD`) —
+   * `asOf` of the cells' temporal Lookup registries (FR-8.5). `null` — the project
+   * calendar is not loaded yet (or the grid is outside a document page): then
+   * the temporal registry is not requested at all.
    *
-   * ⛔ Дата приходить із сервера, а не виводиться з `periodKey` (D1-02): раніше
-   * тут стояла арифметика `YYYYMM`, і для квартального Q2 (202602) пікер питав
-   * довідник на 28.02 замість 30.06, а для річного 2026 — на 31.01 замість
-   * 31.12. PATCH комірки при цьому звіряв чинність на справжній `PeriodEnd`, і
-   * вибране зі списку значення відхилялося (`PeriodKey.cs` прямо забороняє
-   * виводити місяць з ключа).
+   * ⛔ The date comes from the server and is not derived from `periodKey` (D1-02): previously
+   * `YYYYMM` arithmetic stood here, and for quarterly Q2 (202602) the picker asked the
+   * registry for 28.02 instead of 30.06, and for yearly 2026 — for 31.01 instead of
+   * 31.12. The cell PATCH checked validity against the real `PeriodEnd`, and
+   * the value picked from the list was rejected (`PeriodKey.cs` explicitly forbids
+   * deriving the month from the key).
    */
   periodEnd?: string | null;
-  /** Чи доступне редагування на рівні всієї таблиці. */
+  /** Whether editing is available at the level of the whole table. */
   readOnly: boolean;
 
   /**
-   * ✎ D-442: стан аркуша. Затверджений — «лише читання» без штриховки (`sheetLockClass`, замок лишається);
-   * поданий і затверджений — без додавання й видалення рядків (`rowsLockedBySheet`): погоджувач править
-   * лише значення. Не задано — як доти.
+   * ✎ D-442: sheet state. Approved — "read-only" without hatching (`sheetLockClass`, the lock stays);
+   * submitted and approved — no adding or deleting rows (`rowsLockedBySheet`): the approver edits
+   * only values. Not set — as before.
    */
   sheetState?: string | undefined;
 
   /**
-   * Чи додає рядки користувач.
+   * Whether the user adds rows.
    *
-   * ⛔ Відповідь ДОМЕНУ, а не режим таблиці. Складати `Dynamic || Mixed` на
-   * клієнті означало б завести друге визначення того самого правила — і воно
-   * вже одного разу розійшлося саме з собою всередині сервера, коштувавши
-   * режиму `Mixed` цілком (`A7-41`).
+   * ⛔ The DOMAIN's answer, not the table mode. Composing `Dynamic || Mixed` on
+   * the client would mean introducing a second definition of the same rule — and it
+   * has already once diverged from itself inside the server, costing the
+   * `Mixed` mode entirely (`A7-41`).
    */
   allowsDynamicRows: boolean;
 
-  /** Стеля кількості рядків; `null` — без стелі. */
+  /** Row count ceiling; `null` — no ceiling. */
   maxDynamicRows: number | null;
 
   /**
-   * Запит переходу до комірки цієї таблиці (`ФВ-5.6`); `null` — немає.
+   * Request to navigate to a cell of this table (`FR-5.6`); `null` — none.
    *
-   * ⚠ Приходить від `SheetTables` лише ЦІЛЬОВІЙ сітці: решта сіток аркуша не
-   * перемальовуються від кліку по зауваженню чужої таблиці.
+   * ⚠ Comes from `SheetTables` only to the TARGET grid: the other grids of the sheet are
+   * not redrawn by a click on a remark of another table.
    */
   navigateTo?: CellNavigationRequest | null;
 
   /**
-   * Сітка змонтована, але прихована (`C1-01`): режим «одна таблиця», вибрано іншу таблицю.
+   * Grid is mounted but hidden (`C1-01`): "one table" mode, another table is selected.
    *
-   * ⚠ Прихований зріз не перезапитується після перерахунку чи імпорту — лише стає застарілим
-   * (`markSliceHidden`), а дочитується в мить, коли сітку знову покажуть.
+   * ⚠ A hidden slice is not re-requested after recalculation or import — it only becomes stale
+   * (`markSliceHidden`), and is re-read at the moment the grid is shown again.
    */
   hidden?: boolean;
 }
 
 /**
- * Чи є в зрізі хоч один рядок із власним підписом.
+ * Whether the slice has at least one row with its own label.
  *
- * ⛔ Колонка підпису з'являється лише тоді, коли підписи справді є. У таблиці
- * з динамічними рядками (`RowMode` дозволяє додавати свої) підписів немає за
- * побудовою — `Label` там `null` на кожному рядку, — і колонка з самими
- * технічними ключами відбирала б ширину в даних, нічого не пояснюючи.
+ * ⛔ The label column appears only when labels really exist. In a table
+ * with dynamic rows (`RowMode` allows adding your own) there are no labels
+ * by construction — `Label` is `null` on every row there — and a column of bare
+ * technical keys would take width from the data while explaining nothing.
  */
 function hasRowLabels(slice: TableSliceDto): boolean {
   return slice.rows.some((row) => row.label !== null && row.label.length > 0);
 }
 
 /**
- * Переводить індекс колонки СІТКИ (те, що несуть події RevoGrid і читає
+ * Converts a GRID column index (what RevoGrid events carry and what is read by
  * `selection.ts` — `GridSelection.anchor.columnIndex`, `SelectionRange.from/
- * toColumn`) в індекс колонки ДАНИХ (`data.columns`, тобто `slice.columns`).
+ * toColumn`) into a DATA column index (`data.columns`, i.e. `slice.columns`).
  *
- * ⛔ Коли є підписи рядків, `gridColumns` (нижче) вставляє колонку
- * `RowLabelProp` ПЕРШОЮ — і зсуває решту колонок на одну позицію праворуч.
- * `selection.ts` про це не знає навмисно (модуль розбирає сиру подію, без
- * контексту зрізу — див. коментар над `FocusedCell`): `columnIndex`/`x`/`x1`
- * там — координати у ВІДРЕНДЕРЕНИХ колонках. Без цього перетворення
- * `onPaste`/`onCopy` на будь-якій таблиці з підписами рядків (практично всі
- * форми з фіксованими рядками) працюють зі зсувом на одну колонку праворуч:
- * та сама категорія дефекту, що аудит §10.1 уже закривав для якоря рядка.
+ * ⛔ When row labels exist, `gridColumns` (below) inserts the
+ * `RowLabelProp` column FIRST — and shifts the rest of the columns one position to the right.
+ * `selection.ts` deliberately does not know about this (the module parses the raw event, without
+ * slice context — see the comment above `FocusedCell`): `columnIndex`/`x`/`x1`
+ * there are coordinates in the RENDERED columns. Without this conversion
+ * `onPaste`/`onCopy` on any table with row labels (almost all
+ * fixed-row forms) work shifted one column to the right:
+ * the same defect category that audit §10.1 already closed for the row anchor.
  *
- * @returns Індекс у `data.columns`, кламплений до 0. Колонка підпису сама —
- * `readonly`, тож для неї немає відповідного індексу в `data.columns`; кут
- * `gridColumnIndex === 0` (сама колонка підпису, коли підписи є) зводиться до
- * першої колонки ДАНИХ, а не до від'ємного індексу — так вставка в підпис
- * мовчки нічого туди не пише (`planPaste` однаково працює лише з кодами
- * `data.columns`), а копіювання з діапазону, що зачіпає підпис, не тягне за
- * собою зайву колонку даних за межею вибраного.
+ * @returns Index into `data.columns`, clamped to 0. The label column itself is
+ * `readonly`, so it has no corresponding index in `data.columns`; the corner
+ * `gridColumnIndex === 0` (the label column itself, when labels exist) maps to the
+ * first DATA column, not to a negative index — so pasting into the label
+ * silently writes nothing there (`planPaste` works only with `data.columns`
+ * codes anyway), and copying from a range that touches the label does not drag
+ * an extra data column beyond the selected range.
  */
 function dataColumnIndexOf(gridColumnIndex: number, data: TableSliceDto): number {
   return hasRowLabels(data) ? Math.max(0, gridColumnIndex - 1) : gridColumnIndex;
 }
 
 /**
- * Ширина колонки підпису за замовчуванням.
+ * Default width of the label column.
  *
- * ⚠ Ширша за колонку даних (`DefaultColumnWidth`), бо несе не число, а назву
- * показника — «Валові викиди діоксиду вуглецю» не вміщується в ширину, якої
- * вистачає на `1 234,56`. Оператор може змінити її, і зміна зберігається тим
- * самим механізмом, що й для решти колонок.
+ * ⚠ Wider than a data column (`DefaultColumnWidth`), because it carries not a number but the
+ * indicator name — "Gross carbon dioxide emissions" does not fit in the width that
+ * `1 234,56` needs. The operator can change it, and the change is stored by the
+ * same mechanism as for the other columns.
  */
 const RowLabelColumnWidth = 260;
 
 const NoGroupCounts: ReadonlyMap<string, { readonly shown: number; readonly total: number }> = new Map();
 
-/** Поправки ARIA поверх вбудованого `WCAGPlugin` (див. `gridAria.ts`). Масив стабільний: новий на кожен рендер перестворював би плагіни. */
+/** ARIA fixes on top of the built-in `WCAGPlugin` (see `gridAria.ts`). The array is stable: a new one on every render would recreate the plugins. */
 const GridPlugins = [GridAriaPlugin];
 
 /**
- * `combine` для `useQueries` записів Lookup-довідників: паралельні масиви за
- * індексом довідника. Модульна функція — стабільне посилання, тож TanStack не
- * перераховує результат без зміни даних, а `replaceEqualDeep` лишає масиви
- * `data`/`isPending` тими самими обʼєктами, поки їхній вміст не змінився.
+ * `combine` for the `useQueries` of Lookup registry entries: parallel arrays by
+ * registry index. A module-level function is a stable reference, so TanStack does not
+ * recompute the result without a data change, and `replaceEqualDeep` keeps the `data`/`isPending`
+ * arrays the same objects until their content changes.
  */
 function combineLookupEntries(results: UseQueryResult<RegistryEntryDto[]>[]): {
   data: (RegistryEntryDto[] | undefined)[];
@@ -495,18 +495,18 @@ function combineLookupEntries(results: UseQueryResult<RegistryEntryDto[]>[]): {
 }
 
 /**
- * Довідники, для яких сервер вимагав `asOf`, хоч у переліку вони нетемпоральні (D1-06): частини композиції з
- * темпоральним батьком. Модульний, а не стан сітки: на документі до 91 таблиці ділять довідник, і кожна не має
- * наново отримувати ту саму відмову.
+ * Registries for which the server required `asOf`, although they are non-temporal in the list (D1-06): parts of a composition with a
+ * temporal parent. Module-level, not grid state: on a document with up to 91 tables they share a registry, and each should not
+ * get the same refusal anew.
  */
 const asOfRequiredCodes = new Set<string>();
 
-/** Забуває запам'ятоване «довідник вимагає asOf» (для тестів). */
+/** Forgets the remembered "registry requires asOf" (for tests). */
 export function forgetAsOfRequired(): void {
   asOfRequiredCodes.clear();
 }
 
-/** `422` «asOf обов'язковий» (`ECR-REQ-0422`, `err.ECR-REQ-0422.asOfRequired`). */
+/** `422` "asOf is required" (`ECR-REQ-0422`, `err.ECR-REQ-0422.asOfRequired`). */
 function isAsOfRequired(error: unknown): boolean {
   return (
     error instanceof EcrApiError &&
@@ -516,28 +516,28 @@ function isAsOfRequired(error: unknown): boolean {
 }
 
 /**
- * Grid-редактор документа.
+ * Document grid editor.
  *
- * Обов'язкові можливості (`B21` §12, критерії FQ-1):
- *  1. навігація клавіатурою як в Excel: Tab / Enter / стрілки / Home-End / Ctrl+стрілки;
- *  2. виділення діапазону мишею, Shift+стрілки, Ctrl+A;
- *  3. **вставка з Excel**: Ctrl+V багатоклітинного буфера з правильним розбором
- *     роздільників і десяткової коми;
- *  4. копіювання у форматі, який Excel приймає;
- *  5. fill-handle (протягування);
- *  6. **Undo/Redo ≥50 кроків** у межах таблиці;
- *  7. віртуалізація: 5000 рядків без просідання;
- *  8. права по комірках із візуальним відрізненням.
+ * Required capabilities (`B21` §12, criteria FQ-1):
+ *  1. keyboard navigation like Excel: Tab / Enter / arrows / Home-End / Ctrl+arrows;
+ *  2. range selection with the mouse, Shift+arrows, Ctrl+A;
+ *  3. **paste from Excel**: Ctrl+V of a multi-cell buffer with correct parsing of
+ *     separators and the decimal comma;
+ *  4. copying in a format Excel accepts;
+ *  5. fill-handle (drag-fill);
+ *  6. **Undo/Redo ≥50 steps** within a table;
+ *  7. virtualization: 5000 rows without slowdown;
+ *  8. per-cell permissions with a visual distinction.
  *
- * ⚠ Пункти 1, 2, 5 і 7 забезпечує RevoGrid; пункти 3, 4, 6 і 8 — наш код, і
- * саме вони винесені в чисті модулі `clipboard.ts`, `undo.ts`,
- * `permissions.ts`. Це не стиль: undo потребує **власної моделі команд**, і
- * саме на ній ламається більшість grid-бібліотек.
+ * ⚠ Items 1, 2, 5 and 7 are provided by RevoGrid; items 3, 4, 6 and 8 are our code, and
+ * they are the ones extracted into the pure modules `clipboard.ts`, `undo.ts`,
+ * `permissions.ts`. This is not style: undo needs **its own command model**, and
+ * that is where most grid libraries break.
  *
- * ⛔ Поведінка вставки в read-only комірки визначена **до** реалізації: якщо у
- * вставленому діапазоні є заборонені комірки — **відхиляється весь батч**, і
- * користувач бачить перелік заборонених. Часткове застосування заборонене на
- * рівні API (B04 §2.3), і UI не має його імітувати.
+ * ⛔ The paste behaviour into read-only cells is defined **before** implementation: if the
+ * pasted range contains forbidden cells — **the whole batch is rejected**, and
+ * the user sees the list of forbidden ones. Partial application is forbidden at
+ * API level (B04 §2.3), and the UI must not imitate it.
  */
 export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   const {
@@ -559,43 +559,43 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   } = props;
   const rowsReadOnly = pageReadOnly || rowsLockedBySheet(sheetState);
 
-  // ✎ debts-1216-perf: таблиця, що вміщається в перший екран (стан таблиць уже прочитано деревом), — перший екран і є зрізом
-  // цілком: два однакові запити паралельно лише ділили сервер (Land: 2 × 387 КБ на відкритті). Тоді — лише зріз.
+  // ✎ debts-1216-perf: a table that fits in the first screen (table states are already read by the tree) — the first screen is the whole slice:
+  // two identical requests in parallel only shared the server (Land: 2 × 387 KB on open). Then — the slice only.
   const statusClient = useQueryClient();
   const headIsWhole =
     sheetCopyId === null && headCoversSlice(statusClient.getQueryData(tableStatusKey(documentId, periodKey)), tableDefId);
   const headKey = ['table-slice-head', tableInstanceId, periodKey] as const;
 
   const slice = useQuery({
-    // ⚠ Період лишається в КЛЮЧІ КЕШУ, але не в адресі. Екземпляр таблиці
-    // існує на кожен період окремо (R-A6), тобто `tableInstanceId` уже
-    // визначає період однозначно — і сервер бере його звідти.
+    // ⚠ The period stays in the CACHE KEY but not in the address. A table instance
+    // exists for each period separately (R-A6), so `tableInstanceId` already
+    // determines the period unambiguously — and the server takes it from there.
     queryKey: ['table-slice', tableInstanceId, periodKey],
 
-    // Perf: див. `applySliceCachePolicy` — `replaceEqualDeep` на мапах у десятки тисяч ключів = O(n²). Задано і тут,
-    // щоб не залежати від дефолтів клієнта (тестові клієнти без політики).
+    // Perf: see `applySliceCachePolicy` — `replaceEqualDeep` on maps with tens of thousands of keys = O(n²). Set here too,
+    // so as not to depend on client defaults (test clients without a policy).
     structuralSharing: false,
 
-    // ⛔ `?periodKey=` тут був, і сервер його НЕ ЧИТАВ: у дії немає такого
-    // параметра взагалі. Шкоди він не завдавав лише випадково — бо
-    // збігався з періодом екземпляра. Але виглядав як обіцянка: читач
-    // припускав, що період можна задати, а інший період мовчки дав би ті
-    // самі дані (`A7-48`). Ловить це сторож параметрів запиту.
-    // ✎ perf-open (all1217): ПЕРШЕ читання таблиці з додаваними рядками — спершу перший екран (`?rows=N`), потім, лише якщо
-    // таблиця більша, зріз цілком. Доти обидва запити йшли ПАРАЛЕЛЬНО: на копії live перший екран HSE401 сам — ~0,2–0,3 с,
-    // а поруч зі зрізом цілком — ~1–3,5 с (ділили сервер і з'єднання браузера), а таблиця, що вміщалась у перший екран, коли
-    // стан таблиць ще не прийшов (Land 3 рядки × 439 колонок), читалась двічі. Перший екран, що вміщає всю таблицю
-    // (`totalRows` ≤ рядків), — і є зрізом цілком: той самий обробник, ті самі права (`TableSliceHeadTests`). Перечитування
-    // (дані вже в кеші) — одним запитом, як і доти.
-    // ✎ perf-open (all1217): більша за перший екран таблиця — далі СТОРІНКАМИ паралельно (`fetchTableSliceRest`), а не
-    // одним запитом на весь зріз: сервер на запит робить роботу лише своєї сторінки. Перечитування таблиці, що вже
-    // більша за сторінку, — теж сторінками (`fetchTableSlicePaged`). Сторінки не зійшлися — зріз цілком, як доти.
-    // ✎ perf-open (all1217): сторінки — лише від `PagedFromRows` рядків; менша таблиця — рештою ОДНИМ запитом (процесорний
-    // час сервера на відкриття не росте).
+    // ⛔ `?periodKey=` was here, and the server did NOT READ it: the action has no such
+    // parameter at all. It did no harm only by accident — because it
+    // matched the instance's period. But it looked like a promise: a reader
+    // assumed the period could be set, while another period would silently give the same
+    // data (`A7-48`). The query-parameter guard catches this.
+    // ✎ perf-open (all1217): the FIRST read of a table with added rows — first the first screen (`?rows=N`), then, only if
+    // the table is bigger, the whole slice. Previously both requests went in PARALLEL: on the live copy the HSE401 first screen alone is ~0.2–0.3 s,
+    // and next to the whole slice ~1–3.5 s (they shared the server and the browser connections), and a table that fit in the first screen when
+    // the table states had not arrived yet (Land 3 rows × 439 columns) was read twice. A first screen that holds the whole table
+    // (`totalRows` ≤ rows) is the whole slice: same handler, same permissions (`TableSliceHeadTests`). A re-read
+    // (data already in cache) — one request, as before.
+    // ✎ perf-open (all1217): a table bigger than the first screen — continued in PAGES in parallel (`fetchTableSliceRest`), not
+    // in one request for the whole slice: the server does only its page's work per request. A re-read of a table that is already
+    // bigger than a page — also in pages (`fetchTableSlicePaged`). Pages did not match — the whole slice, as before.
+    // ✎ perf-open (all1217): pages — only from `PagedFromRows` rows; a smaller table — the rest in ONE request (server CPU
+    // time per open does not grow).
     queryFn: async () => {
       const cached = statusClient.getQueryData<TableSliceDto>(['table-slice', tableInstanceId, periodKey]);
       if (allowsDynamicRows && !hidden && !headIsWhole && cached === undefined) {
-        // Перший екран не прочитався — зріз цілком, як і без нього (його відмову, якщо вона та сама, покаже зріз).
+        // The first screen was not read — the whole slice, as without it (its failure, if it is the same, will be shown by the slice).
         const first = await fetchTableSliceHead(documentId, tableInstanceId).catch(() => undefined);
         if (first !== undefined && first.totalRows <= first.slice.rows.length) return first.slice;
         if (first !== undefined) {
@@ -609,10 +609,10 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
     },
   });
 
-  // ✎ perf-doc93: перший екран таблиці з додаваними рядками (HSE401 — 6 430 рядків, ~2,7 с на зріз цілком), поки зрізу
-  // цілком ще немає. Фіксовані таблиці обмежені шаблоном — їм вистачає одного запиту.
-  // ⛔ Лише показ (`SliceHeadPreview`): усе, що рахує, правиться чи шукає, чекає зрізу цілком.
-  // ✎ perf-open (all1217): перший екран читає сам `queryFn` зрізу (вище); тут — лише його кеш для показу.
+  // ✎ perf-doc93: the first screen of a table with added rows (HSE401 — 6,430 rows, ~2.7 s for the whole slice) while the whole
+  // slice is not there yet. Fixed tables are bounded by the template — one request is enough for them.
+  // ⛔ Display only (`SliceHeadPreview`): everything that computes, edits or searches waits for the whole slice.
+  // ✎ perf-open (all1217): the first screen is read by the slice's own `queryFn` (above); here — only its cache for display.
   const head = useQuery({
     queryKey: headKey,
     queryFn: () => fetchTableSliceHead(documentId, tableInstanceId),
@@ -622,10 +622,10 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
     gcTime: 0,
   });
 
-  // ✎ D-461: «Лише рядки з ручними значеннями». Індекс ручних комірок — раз на зріз (не на кожен рендер і не на
-  // комірку); фільтр — ПОГЛЯД на зріз (`view`), а не другий кеш: усе, що адресує рядки індексом (виділення,
-  // вставка, колір, «Повернути формулу», перехід), працює з тими самими рядками, що їх показує сітка. Запис —
-  // за `rowKey`, тож прихованих рядків він не зачіпає. Без ручних комірок фільтр не діє.
+  // ✎ D-461: "Only rows with manual values". The manual cell index — once per slice (not per render nor per
+  // cell); the filter is a VIEW of the slice (`view`), not a second cache: everything that addresses rows by index (selection,
+  // paste, colour, "Restore formula", navigation) works with the same rows the grid shows. Writing is
+  // by `rowKey`, so it does not touch hidden rows. Without manual cells the filter has no effect.
   const [manualOnly, setManualOnly] = useState(false);
   const fullSlice = slice.data;
   const manualIndex = useMemo(() => manualIndexOf(fullSlice), [fullSlice]);
@@ -644,7 +644,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   const queryView = useTableQueryView(baseView, tableQuery, queryContextRef);
   const view = queryView.view;
 
-  // AN-142: поданий аркуш із редаговною (за рішенням сервера) коміркою - текстом якоря - не замикається цілком.
+  // AN-142: a submitted sheet with a cell editable (by the server's decision) — the anchor text — is not locked entirely.
   const readOnly = useMemo(
     () => gridReadOnlyFor(pageReadOnly, sheetState, slice.data),
     [pageReadOnly, sheetState, slice.data],
@@ -652,12 +652,12 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
 
   const { patch, isPending, status: saveStatus, recalculationJobId } = useCellPatch(documentId);
 
-  // L4: колір комірок. Виділення — з сховища (реактивно), право — `colourableCells`.
+  // L4: cell colour. Selection — from the store (reactive), permission — `colourableCells`.
   const styleSelection = useSelectedRange(tableInstanceId, periodKey);
   const cellStyles = useCellStyles(documentId, tableInstanceId, periodKey);
   const [styleScope, setStyleScope] = useState<StyleScope>('selection');
-  // ⛔ Не матеріалізуємо «всю таблицю» (~180 тис. комірок) на кожну зміну виділення: для області потрібно лише
-  // знати, чи є бодай одна дозволена комірка (early-exit); масив будується лише для «Виділення» й для оптимістики ≤ 5000.
+  // ⛔ We do not materialize "the whole table" (~180k cells) on every selection change: for an area we only need
+  // to know whether there is at least one allowed cell (early-exit); the array is built only for "Selection" and for optimistic updates ≤ 5000.
   const styleOffset = view === undefined || !hasRowLabels(view) ? 0 : 1;
   const styleRange = useMemo(
     () => (view === undefined ? null : scopeRange(view, styleSelection, styleOffset, styleScope)),
@@ -668,7 +668,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
       view !== undefined && !readOnly && colourableCells(view, styleRange, styleOffset, 1).length > 0,
     [view, styleRange, styleOffset, readOnly],
   );
-  // Сервер вирішив, що фарбувати не можна нічого: причина — його (`styleAccess.deniedReason`, текст `deny.{reason}`).
+  // The server decided that nothing may be painted: the reason is its own (`styleAccess.deniedReason`, text `deny.{reason}`).
   const styleAccess = view?.styleAccess;
   const styleDenied =
     styleAccess !== null && styleAccess !== undefined && !styleAccess.canStyle && styleAccess.deniedReason !== null
@@ -678,16 +678,16 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
     (target: ColourTarget, hex: string | null) => {
       if (view === undefined || !canColour) return;
 
-      // Сервер: `""` — зняти, `null` — не чіпати. «Без заливки»/«Автоматичний» = `""`.
+      // Server: `""` — clear, `null` — do not touch. "No fill"/"Automatic" = `""`.
       const value = hex ?? '';
       const style = target === 'fill' ? { backgroundHex: value } : { foregroundHex: value };
       const area = areaOf(view, styleSelection, styleOffset, styleScope);
-      // Оптимістика — лише для малих областей; велика чекає відповіді сервера й перечитання зрізу.
+      // Optimistic update — only for small areas; a large one waits for the server response and the slice re-read.
       const cells = colourableCells(view, styleRange, styleOffset, area === null ? Number.POSITIVE_INFINITY : OptimisticMaxCells + 1);
 
       cellStyles.mutate({
         cells: area !== null && cells.length > OptimisticMaxCells ? [] : cells.map((cell) => ({ ...cell, ...style })),
-        // Рядок/колонка/таблиця — один PATCH зі `scope` (сервер розгортає й дає часткову відмову).
+        // Row/column/table — one PATCH with `scope` (the server expands it and gives a partial refusal).
         areas: area === null ? null : areaChunks(view, area),
         style,
       });
@@ -696,30 +696,30 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   );
 
   const queryClient = useQueryClient();
-  // ✎ speed-first-open: перший зріз прийшов — сторінка пускає другу чергу читань (`DocumentPage`, ключ `first-slice`).
+  // ✎ speed-first-open: the first slice arrived — the page starts the second queue of reads (`DocumentPage`, key `first-slice`).
   useEffect(() => {
     if (slice.isSuccess) queryClient.setQueryData(['first-slice', documentId, periodKey], true);
   }, [slice.isSuccess, queryClient, documentId, periodKey]);
 
-  // C1-01: прихована сітка не бере участі в перезапитах після перерахунку (`invalidateSlices`).
+  // C1-01: a hidden grid does not take part in re-requests after recalculation (`invalidateSlices`).
   useEffect(
     () => (hidden ? markSliceHidden(tableInstanceId, periodKey) : undefined),
     [hidden, tableInstanceId, periodKey],
   );
 
-  // C1-01: показали знову — дочитати зріз, якщо його ІНВАЛІДУВАЛИ, доки сітку не було видно.
-  // ⚠ Саме `isInvalidated`, а не `isStale`: звичайне старіння за `staleTime` поведінки не змінює
-  // (раніше прихована сітка теж не перечитувалася від часу), запит іде лише там, де його
-  // пропустила `invalidateSlices`. ⚠ Лише на перехід «приховано → видно».
+  // C1-01: shown again — re-read the slice if it was INVALIDATED while the grid was not visible.
+  // ⚠ Exactly `isInvalidated`, not `isStale`: ordinary ageing by `staleTime` does not change behaviour
+  // (a hidden grid was not re-read by time before either), the request goes only where
+  // `invalidateSlices` skipped it. ⚠ Only on the "hidden → visible" transition.
   const wasHidden = useRef(hidden);
   const { refetch: refetchSlice } = slice;
   useEffect(() => {
     const shownNow = wasHidden.current && !hidden;
     wasHidden.current = hidden;
     if (!shownNow) return;
-    // ⛔ X2-05: `isInvalidated` лишає й кожне власне збереження (`applyPatchLocally`), тож лише за ним
-    // повернення до сітки коштувало б `GET` зрізу щоразу. Перечитуємо, якщо інвалідацію ПРОПУЩЕНО,
-    // доки сітку було приховано (`invalidateSlices`).
+    // ⛔ X2-05: `isInvalidated` also stays after every own save (`applyPatchLocally`), so going back to the grid
+    // by it alone would cost a slice `GET` every time. We re-read if the invalidation was SKIPPED
+    // while the grid was hidden (`invalidateSlices`).
     const missed = takeMissedInvalidation(tableInstanceId, periodKey);
     if (missed && queryClient.getQueryState(['table-slice', tableInstanceId, periodKey])?.isInvalidated === true) {
       void refetchSlice();
@@ -727,35 +727,35 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   }, [hidden, queryClient, tableInstanceId, periodKey, refetchSlice]);
 
   /**
-   * Конфлікт версії, який людина ще не розв'язала (`B-09`).
+   * A version conflict the person has not yet resolved (`B-09`).
    *
-   * ⛔ Не стан хука (`useCellPatch.conflicts`): той скидається на КОЖЕН
-   * наступний патч, і правка сусідньої комірки гасила панель, хоча конфліктна
-   * правка лишалась утриманою — з червоним кутом і без жодного пояснення, що
-   * з нею робити. Тепер панель живе, доки конфліктні комірки незбережені.
+   * ⛔ Not hook state (`useCellPatch.conflicts`): it is reset on EVERY
+   * next patch, and editing a neighbouring cell dismissed the panel although the conflicting
+   * edit remained held — with a red corner and no explanation of what to
+   * do with it. Now the panel lives as long as the conflicting cells are unsaved.
    */
   const [openConflict, setOpenConflict] = useState<OpenConflict | null>(null);
 
-  // ⚠ `BE-05`: стеження за перерахунком — ЛИШЕ читання стану задачі. Зріз
-  // цей хук не чіпає взагалі (ні `invalidateQueries`, ні `refetch`): саме
-  // перезапит зрізу на кожне збереження прибрали `CL-01…03`, і повертати його
-  // під виглядом «оновити обчислені колонки» не можна.
+  // ⚠ `BE-05`: recalculation tracking is ONLY a read of the job state. This hook
+  // does not touch the slice at all (no `invalidateQueries`, no `refetch`): it was the
+  // slice re-request on every save that `CL-01…03` removed, and it must not be brought back
+  // under the guise of "refresh computed columns".
   const recalc = useRecalculationStatus(recalculationJobId);
 
-  // ⛔ `CL-01` (DoD): нуль `GET` зрізу до завершення задачі і рівно ОДИН після.
-  // Без нього обчислені колонки лишалися старими до F9 (`D-1`), хоча рядок
-  // казав «Recalculated»: локальне застосування відповіді обчислених значень
-  // не знає. Один `jobId` — один перезапит.
+  // ⛔ `CL-01` (DoD): zero slice `GET`s until the job completes and exactly ONE after.
+  // Without it computed columns stayed stale until F9 (`D-1`), although the row
+  // said "Recalculated": local application of the response's computed values
+  // does not know. One `jobId` — one re-request.
   const refetchedFor = useRef<string | null>(null);
   useEffect(() => {
     if (recalc.outcome !== 'succeeded' || !recalculationJobId) return;
     if (refetchedFor.current === recalculationJobId) return;
 
     refetchedFor.current = recalculationJobId;
-    // ⛔ N-1 (RC15): перерахунок міняє й ІНШІ таблиці документа (Rollup-цілі на «Contract», формули над ними),
-    // а `staleTime` зрізів — 5 хв: перемикання вкладки показувало старе з кешу. Тому не лише власний зріз:
-    // усі зрізи документа за період — змонтовані перезапитуються, решта позначається застарілою.
-    // ⚠ AN-108 / P2-02: перерахунок, що нічого не записав (`writtenCount = 0`), зрізів не чіпає.
+    // ⛔ N-1 (RC15): recalculation changes OTHER tables of the document too (Rollup targets on "Contract", formulas over them),
+    // and the slices' `staleTime` is 5 min: switching tabs showed stale data from the cache. So not only the own slice:
+    // all document slices for the period — mounted ones are re-requested, the rest are marked stale.
+    // ⚠ AN-108 / P2-02: a recalculation that wrote nothing (`writtenCount = 0`) does not touch slices.
     settleRecalculation(
       queryClient,
       recalculationJobId,
@@ -766,48 +766,48 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
     );
   }, [recalc.outcome, recalculationJobId]);
 
-  // Додавання рядка динамічної таблиці (`ФВ-3.2`) — `useAddRow.ts` (A7-39, Y7-03).
+  // Adding a row to a dynamic table (`FR-3.2`) — `useAddRow.ts` (A7-39, Y7-03).
   const addRow = useAddRow(documentId, tableInstanceId, () => void slice.refetch(), periodKey);
   const history = useRef(new UndoStack(`${tableInstanceId}:${periodKey}`));
   const [rejected, setRejected] = useState<PasteRejection[]>([]);
 
   /**
-   * Поточне виділення сітки (аудит §10.1).
+   * Current grid selection (audit §10.1).
    *
-   * ⛔ `ref`, а не стан: значення читають лише обробники `onPaste`/`onCopy` у
-   * момент натискання, і перемальовувати всю сітку на кожен рух виділення
-   * мишею означало б перерахувати 500×60 колонок на кожен піксель
-   * протягування.
+   * ⛔ A `ref`, not state: the value is read only by the `onPaste`/`onCopy` handlers at the
+   * moment of the keypress, and redrawing the whole grid on every selection movement by
+   * mouse would mean recomputing 500×60 columns for every pixel of
+   * dragging.
    */
   const selection = useRef<GridSelection | null>(null);
 
   /**
-   * Незбережені правки ЦЬОГО зрізу — вигляд над сховищем документа
+   * Unsaved edits of THIS slice — a view over the document store
    * (`pendingStore.ts`, `D14-12`).
    *
-   * ⛔ Тут стояв `useState`, і саме він коштував даних (`W-02`): стан помирав
-   * разом із сіткою, а сітки розмонтовує і перемикання аркуша, і прокрутка
-   * (`SheetTables.tsx`). Правка молодша за 500 мс зникала МОВЧКИ. Тепер сітка
-   * лише ПОКАЗУЄ те, що належить документу: `putPendingEdit` пише,
-   * `discardPendingRows` підтверджує, а хто і коли надішле — рівень вище
+   * ⛔ `useState` stood here, and it cost data (`W-02`): the state died
+   * with the grid, and grids are unmounted by both sheet switching and scrolling
+   * (`SheetTables.tsx`). An edit younger than 500 ms vanished SILENTLY. Now the grid
+   * only SHOWS what belongs to the document: `putPendingEdit` writes,
+   * `discardPendingRows` confirms, and who sends it and when is decided one level above
    * (`autosave.ts`).
    *
-   * ⚠ Перемальовуються не всі сітки на кожне натискання: `usePendingSlice`
-   * віддає знімок ЗРІЗУ, а `useSyncExternalStore` порівнює його за посиланням
-   * — сітки, чий зріз не змінився, бачать те саме посилання й не рендеряться.
+   * ⚠ Not all grids are redrawn on every keypress: `usePendingSlice`
+   * returns a snapshot of the SLICE, and `useSyncExternalStore` compares it by reference
+   * — grids whose slice did not change see the same reference and do not render.
    */
   const pending = usePendingSlice(tableInstanceId, periodKey);
 
-  // ⚠ Значення, підтверджені оператором (`ФВ-2.16`, `#43`), яких сервер ще
-  // не бачив: доки не прийде свіжий зріз, grid показує ЇХ, а не збережене
-  // значення з `data`, — інакше підтверджений ввід зникав би з екрана до
-  // першого успішного збереження.
+  // ⚠ Values confirmed by the operator (`FR-2.16`, `#43`) that the server has not yet
+  // seen: until a fresh slice arrives, the grid shows THEM, not the saved
+  // value from `data` — otherwise the confirmed input would vanish from the screen until
+  // the first successful save.
   const [overrides, setOverrides] = useState<Map<string, unknown>>(new Map());
 
-  // ⚠ Запит на підтвердження — окремий стан, а не частина `pending`: до кліку
-  // «Продовжити» значення НЕ застосоване взагалі (`onBeforeEdit` блокує його
-  // синхронно), і показувати його як незбережену правку означало б брехати
-  // про те, що вже сталося.
+  // ⚠ The confirmation request is a separate state, not part of `pending`: until "Continue" is clicked
+  // the value is NOT applied at all (`onBeforeEdit` blocks it
+  // synchronously), and showing it as an unsaved edit would lie
+  // about what has already happened.
   const [confirmRequest, setConfirmRequest] = useState<{
     rowKey: string;
     columnCode: string;
@@ -815,67 +815,67 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
     hint: string;
   } | null>(null);
 
-  // ⛔ `ФВ-2.16`: пакетна правка (вставка, протягування), у якій є комірки
-  // `AllowWithConfirmation`, — ОДИН діалог на пакет. До кліку «Продовжити» пакет
-  // не застосований НІЯК: ні сховище, ні історія, ні сітка (протягування
-  // заблоковане в `onBeforeRangeEdit`), тож «Скасувати» не має чого відкочувати.
-  // `apply` — те, що пакет зробив би без діалогу, плюс позначка підтвердження.
+  // ⛔ `FR-2.16`: a batch edit (paste, drag) that contains
+  // `AllowWithConfirmation` cells — ONE dialog per batch. Until "Continue" is clicked the batch
+  // is not applied AT ALL: neither store, nor history, nor grid (drag-fill is
+  // blocked in `onBeforeRangeEdit`), so "Cancel" has nothing to roll back.
+  // `apply` — what the batch would do without the dialog, plus the confirmation mark.
   const [batchConfirm, setBatchConfirm] = useState<{ count: number; apply: () => void } | null>(
     null,
   );
 
-  // ✎ D-461: запит причини ручного значення замість формули. Як і підтвердження вище — до «Зберегти» значення НЕ
-  // застосоване ніде (`onBeforeEdit`/`onBeforeRangeEdit` блокують його синхронно); `apply` робить решту з причиною.
+  // ✎ D-461: request for the reason of a manual value instead of a formula. As with the confirmation above — until "Save" the value is NOT
+  // applied anywhere (`onBeforeEdit`/`onBeforeRangeEdit` block it synchronously); `apply` does the rest with the reason.
   const [overrideRequest, setOverrideRequest] = useState<{
     count: number;
     initialReason: string;
-    /** ✎ D-603: формула, PI чи обидва — формулювання діалогу. */
+    /** ✎ D-603: formula, PI or both — the dialog wording. */
     kind: OverrideKind;
     apply: (reason: string) => void;
   } | null>(null);
 
   /**
-   * Запити У ДОРОЗІ і чому другий запит у той самий рядок не шлеться (реєстр — `inFlightEdits.ts`).
+   * Requests IN FLIGHT and why a second request to the same row is not sent (the registry is `inFlightEdits.ts`).
    *
-   * ⛔ `keyboardPath.spec.ts` (`ФВ-14.16`), крок 6: Ctrl+V шле патч НЕГАЙНО
-   * (`saveThroughStore`), а рефлекторний Ctrl+S одразу за ним (`ФВ-4.1`) кличе
-   * `save([...pending.values()])` — той самий `onKeyDown`, який навмисно НЕ
-   * дивиться на `isPending` (`DocumentGrid.concurrentSave.test.tsx`, §10.2).
-   * Обидва читають версію рядка з ОДНОГО й того самого кешу зрізу
-   * (`withKnownVersions`), який підніме лише відповідь ПЕРШОГО запиту, — тобто
-   * другий патч везе ті самі щойно вставлені комірки й ту саму, вже застарілу
-   * версію. Перший доходить, рядок отримує нову версію; другий доходить услід
-   * і застає чужу-собі стару — `409` на власних, щойно надісланих значеннях.
+   * ⛔ `keyboardPath.spec.ts` (`FR-14.16`), step 6: Ctrl+V sends the patch IMMEDIATELY
+   * (`saveThroughStore`), and the reflexive Ctrl+S right after it (`FR-4.1`) calls
+   * `save([...pending.values()])` — the same `onKeyDown`, which deliberately does NOT
+   * look at `isPending` (`DocumentGrid.concurrentSave.test.tsx`, §10.2).
+   * Both read the row version from ONE and the same slice cache
+   * (`withKnownVersions`), which is raised only by the response to the FIRST request — i.e. the
+   * second patch carries the same just-pasted cells and the same, already stale
+   * version. The first arrives, the row gets a new version; the second arrives right after
+   * and collides with its own old one — `409` on its own, just-sent values.
    *
-   * ⚠ Гейт `isPending` на Ctrl+S зняв би це, але й зняв би сценарій §10.2:
-   * там ДВА одночасні запити — навмисна й перевірена поведінка, лише рядки в
-   * них різні. Тут інакше: та сама комірка з тим самим значенням. Тому фікс —
-   * не заборона другого шляху, а дедуплікація САМЕ такого збігу: другий запит
-   * не додає серверу нічого нового, і не слати його дешевше й безпечніше, ніж
-   * ловити його ж таки `409`.
+   * ⚠ An `isPending` gate on Ctrl+S would remove this, but it would also remove the §10.2 scenario:
+   * there TWO concurrent requests are deliberate, verified behaviour, only the rows in
+   * them are different. Here it is different: the same cell with the same value. So the fix is
+   * not forbidding the second path, but deduplicating EXACTLY such a match: the second request
+   * adds nothing new for the server, and not sending it is cheaper and safer than
+   * catching its own `409`.
    *
-   * ✎ AN-104 (`D1-01`): дедуплікації «та сама комірка, те саме значення» було
-   * мало — ІНША комірка (або інше значення) того самого рядка, поки перший
-   * запит летить, ішла з тією самою старою версією, і сховище відповідало
-   * `409` на власну щойно збережену правку. Тепер реєстр «у дорозі» —
-   * модульний (`inFlightEdits.ts`, його бачать і безхазяйний зріз, і маячок
-   * закриття вкладки), а рядок, чий запит летить, вдруге не шлеться зовсім:
-   * його правки чекають відповіді й ідуть уже з новою версією. Збіг «та сама
-   * комірка, те саме значення» — окремий випадок цього правила.
+   * ✎ AN-104 (`D1-01`): deduplicating "the same cell, the same value" was
+   * not enough — ANOTHER cell (or another value) of the same row, while the first
+   * request is in flight, went with the same old version, and the store answered
+   * `409` to its own just-saved edit. Now the "in flight" registry is
+   * module-level (`inFlightEdits.ts`, seen by both the ownerless slice and the tab-close
+   * beacon), and a row whose request is in flight is not sent a second time at all:
+   * its edits wait for the response and go with the new version. The "same
+   * cell, same value" match is a special case of this rule.
    */
 
   const save = useCallback(
     async (requested: PendingEdit[], versionOverrides?: ReadonlyMap<string, string>) => {
       if (requested.length === 0) return;
 
-      // ⛔ `B-09`: версія рядка — у мить НАДСИЛАННЯ, а не введення. Правка, що
-      // чекала повтору, інакше їхала б зі старою версією й діставала `409` на
-      // власних змінах — при кожному повторі, вічно (`withKnownVersions`).
+      // ⛔ `B-09`: the row version is taken at the moment of SENDING, not of typing. An edit that
+      // waited for a retry would otherwise go with the old version and get a `409` on
+      // its own changes — on every retry, forever (`withKnownVersions`).
       const cached = queryClient.getQueryData<TableSliceDto>(queryKeys.slices.one(tableInstanceId, periodKey));
 
-      // ⛔ Живий прохід 10.11: правка обчислюваної комірки (формула, напр. `SHEETNAME()` свіжого динамічного рядка)
-      // НЕ надсилається — сервер відхилив би весь пакет `403 deniedCells`. Вона лишається незбереженою з причиною, а
-      // банер називає колонку, рядок і причину (`computedEditsOf`).
+      // ⛔ Live pass 10.11: an edit of a computed cell (formula, e.g. `SHEETNAME()` of a fresh dynamic row)
+      // is NOT sent — the server would reject the whole batch with `403 deniedCells`. It stays unsaved with a reason, and
+      // the banner names the column, row and reason (`computedEditsOf`).
       const { send: guarded, blocked } = computedEditsOf(cached, requested);
       if (blocked.length > 0) {
         markPendingRejected(
@@ -892,10 +892,10 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
 
       const allEdits = withKnownVersions(guarded, cached, versionOverrides);
 
-      // ⛔ AN-104 (`D1-01`): рядок, чий запит уже летить, — не шлемо вдруге зі
-      // старою версією (див. коментар вище). Відкладені правки лишаються в
-      // сховищі й повторюються автозбереженням, щойно звільниться запит у дорозі.
-      // «Keep mine» (`versionOverrides`) несе версію сервера — його не відкладаємо.
+      // ⛔ AN-104 (`D1-01`): a row whose request is already in flight is not sent a second time with the
+      // old version (see the comment above). Deferred edits stay in the
+      // store and are repeated by autosave as soon as the in-flight request frees up.
+      // "Keep mine" (`versionOverrides`) carries the server version — we do not defer it.
       const { now: edits, deferred } = splitByInFlight(
         tableInstanceId,
         periodKey,
@@ -910,55 +910,55 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
       const endInFlight = beginInFlight(tableInstanceId, periodKey, edits);
 
       /**
-       * ОДНА частина пакета (PSS-17, `patchParts.ts`): відповідь чи відмова стосується рівно її рядків — так само,
-       * як доти стосувалася рядків єдиного запиту.
+       * ONE part of the batch (PSS-17, `patchParts.ts`): the response or refusal concerns exactly its rows — just
+       * as before it concerned the rows of the single request.
        *
-       * @returns Що сталося з частиною (`PartResult`); відмову вже показано тут (банер, маркери, конфлікт).
+       * @returns What happened to the part (`PartResult`); the refusal has already been shown here (banner, markers, conflict).
        */
       const savePart = async (part: PendingEdit[]): Promise<PartResult> => {
-        // ⚠ Рядки ЦЬОГО патчу — саме їх обов'язкові-вхідні позначки заміняються
-        // нижче. Позначки інших рядків (з попереднього, ще не повтореного
-        // збереження) лишаються як є: цей виклик про них нічого не знає.
+        // ⚠ The rows of THIS patch — exactly their required-input marks are replaced
+        // below. Marks of other rows (from a previous, not yet retried
+        // save) stay as they are: this call knows nothing about them.
         const touchedRowKeys = new Set(part.map((edit) => edit.rowKey));
 
-        // ⚠ Знімок ТОГО, ЩО ПІШЛО на сервер, — за ним `discardPendingRows`
-        // відрізнить підтверджену правку від тієї, яку оператор зробив у ту саму
-        // комірку, доки patch летів.
+        // ⚠ A snapshot of WHAT WENT to the server — `discardPendingRows` uses it
+        // to tell a confirmed edit from one the operator made to the same
+        // cell while the patch was in flight.
         const sent = new Map(part.map((edit) => [pendingCellKey(edit), edit]));
 
         try {
           const response = await patch(buildRequest(tableInstanceId, periodKey, part));
 
-          // ⛔ Аудит 2026-09-16 §10.2 (High, тиха втрата даних): тут стояло
-          // `setPending(new Map())` — безумовне очищення ВСІХ незбережених
-          // правок, а не лише рядків ЦЬОГО патчу. `save()` кличуть чотири
-          // незалежні, несеріалізовані шляхи (автозбереження, Ctrl+S, вставка,
-          // undo/redo), і ніщо не забороняє двом запитам бути в дорозі
-          // одночасно: повільний патч рядка A, завершившись, викидав правку
-          // рядка C, яку ще НІХТО не надсилав. Той самий resolve інвалідує зріз,
-          // тож значення зникало і з екрана — без помилки, без позначки
-          // «незбережено», без відновлення.
+          // ⛔ Audit 2026-09-16 §10.2 (High, silent data loss): `setPending(new Map())`
+          // stood here — an unconditional clearing of ALL unsaved
+          // edits, not only the rows of THIS patch. `save()` is called by four
+          // independent, non-serialized paths (autosave, Ctrl+S, paste,
+          // undo/redo), and nothing prevents two requests from being in flight
+          // simultaneously: a slow patch of row A, on completing, threw away the edit
+          // of row C, which NOBODY had sent yet. The same resolve invalidates the slice,
+          // so the value vanished from the screen too — no error, no
+          // "unsaved" mark, no recovery.
           //
-          // ⚠ Фільтр — той самий `touchedRowKeys`, за яким уже фільтруються
-          // `requiredInputBlocked`/`requiredInputWarnings` нижче: успіх патчу
-          // стосується РІВНО його рядків і нічиїх більше.
+          // ⚠ The filter is the same `touchedRowKeys` by which
+          // `requiredInputBlocked`/`requiredInputWarnings` below are already filtered: a patch's success
+          // concerns EXACTLY its rows and nobody else's.
           //
-          // ⚠ `D14-12`: підтвердження йде у СХОВИЩЕ документа, а не в стан
-          // сітки. `sent` тут обов'язковий — без нього зникла б і правка, яку
-          // оператор зробив у ту саму комірку, доки цей патч був у дорозі.
+          // ⚠ `D14-12`: the confirmation goes into the document STORE, not into the grid
+          // state. `sent` is mandatory here — without it the edit the
+          // operator made to the same cell while this patch was in flight would vanish too.
           discardPendingRows(tableInstanceId, periodKey, touchedRowKeys, sent);
-          // ⚠ `G1-03`: збереження зрізу дійшло — закриття вкладки знову довіряє маячку.
+          // ⚠ `G1-03`: the slice save went through — closing the tab trusts the beacon again.
           noteSaveSucceeded(tableInstanceId, periodKey);
 
-          // ⚠ Той самий стан, що й `pending`: наступний зріз уже несе справжнє
-          // значення, і локальна підстава більше не потрібна нікому — але так
-          // само лише для рядків цього патчу. Ключ тут — `rowKey:columnCode`
-          // (`cellKey`), тож рядок дістається з ключа, а не зі значення.
+          // ⚠ The same state as `pending`: the next slice already carries the real
+          // value, and the local basis is no longer needed by anyone — but likewise
+          // only for the rows of this patch. The key here is `rowKey:columnCode`
+          // (`cellKey`), so the row is taken from the key, not from the value.
           setOverrides((prev) => discardRows(prev, touchedRowKeys, (key) => rowKeyOfCellKey(key)));
 
-          // Успіх означає, що серед рядків цього патчу немає жодного Block:
-          // інакше сервер відхилив би весь батч (ECR-CALC-0437), а не повернув
-          // 200. Warn — навпаки, приходить САМЕ в успішній відповіді.
+          // Success means that among the rows of this patch there is no Block:
+          // otherwise the server would have rejected the whole batch (ECR-CALC-0437) and not returned
+          // 200. Warn, on the contrary, comes EXACTLY in a successful response.
           setRequiredInputBlocked((prev) => prev.filter((c) => !touchedRowKeys.has(c.rowKey)));
           setRequiredInputWarnings((prev) => dedupeRequiredInputs([
             ...prev.filter((c) => !touchedRowKeys.has(c.rowKey)),
@@ -977,29 +977,29 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
           ]));
           setPatchNotices((prev) => mergePatchNotices(prev, touchedRowKeys, response.validation));
 
-          // ⚠ Успіх ЦЬОГО патчу знімає банер. Маркери відхилених комірок живуть у
-          // сховищі (`V-01`) і знімаються там же, рівно з тими комірками, які
-          // сервер щойно прийняв (`discardPendingRows` вище): відхилена комірка
-          // того самого рядка, якої в пакеті не було, лишається позначеною.
-          // ⚠ Обчислювані комірки, відділені перед надсиланням (`blocked`), не збережено — їх банер лишається.
+          // ⚠ The success of THIS patch removes the banner. Markers of rejected cells live in the
+          // store (`V-01`) and are removed there, exactly with the cells the
+          // server has just accepted (`discardPendingRows` above): a rejected cell
+          // of the same row that was not in the batch stays marked.
+          // ⚠ Computed cells separated before sending (`blocked`) are not saved — their banner stays.
           if (blocked.length === 0) {
             setSaveError(null);
             setSaveErrorReasons([]);
           }
-          // ⚠ AN-123: збереження пройшло — стан «чекає, доки дані звільняться» знято.
-          // ⛔ Y8-04: лише для ЦЬОГО зрізу — повтор іншого зрізу не скасовується.
+          // ⚠ AN-123: the save went through — the "waiting for data to free up" state is cleared.
+          // ⛔ Y8-04: only for THIS slice — the retry of another slice is not cancelled.
           noteBusyRetryResolved(tableInstanceId, periodKey);
 
           return 'saved';
         } catch (error) {
-          // ⛔ `V-01`: відхилені правки ТРИМАЮТЬСЯ — лишаються незбереженими, з
-          // маркером і причиною, але наступні пакети автозбереження їх уже не
-          // везуть. Правильні правки, відхилені разом із ними, довозяться окремо.
+          // ⛔ `V-01`: rejected edits are HELD — they stay unsaved, with
+          // a marker and a reason, but the following autosave batches no longer
+          // carry them. Correct edits rejected together with them are delivered separately.
           holdRejectedEdits(tableInstanceId, periodKey, error, part);
 
           if (error instanceof EcrApiError && error.isConflict) {
-            // ⛔ `B-09`: конфлікт має ВИХІД, а не лише перелік — панель
-            // («Keep mine» / «Discard mine») живе, доки його не розв'язали.
+            // ⛔ `B-09`: a conflict has an EXIT, not just a list — the panel
+            // ("Keep mine" / "Discard mine") lives until it is resolved.
             setOpenConflict({
               conflicts: error.conflicts as CellConflictDto[],
               more: moreConflictsOf(error),
@@ -1012,35 +1012,35 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
               ...error.requiredInputCells,
             ]);
 
-            // ⚠ `ECR-CALC-0437` уже має власний, повніший `Alert` вище
-            // (`requiredInputBlocked`) — другий банер із тим самим по суті
-            // повідомленням розсіював би увагу, а не додавав інформацію.
+            // ⚠ `ECR-CALC-0437` already has its own, fuller `Alert` above
+            // (`requiredInputBlocked`) — a second banner with essentially the same
+            // message would scatter attention rather than add information.
             setSaveError(null);
             setSaveErrorReasons([]);
           } else if (error instanceof EcrApiError && error.isTransientBusy) {
-            // ⛔ AN-123 (`R1-03`/`R2-01`): «дані зайняті» — не відмова, а очікування.
-            // Червоного банера немає: правки не утримано, повтор заплановано
-            // (`holdRejectedEdits` → `scheduleBusyRetry`), а людина бачить
-            // нейтральний стан «чекає» (`busyWaiting`) у рядку кнопок.
-            // ⛔ R7-Y8 / Y8-02: якщо повтор НЕ заплановано (`503 databaseBusy` вичерпав
-            // `DatabaseBusyAutoRetries`), це вже відмова — причина в банері, поруч
-            // «Retry save» і позначка (`noteSaveFailed` у `holdRejectedEdits`).
+            // ⛔ AN-123 (`R1-03`/`R2-01`): "data busy" is not a refusal but a wait.
+            // No red banner: edits are not held, the retry is scheduled
+            // (`holdRejectedEdits` → `scheduleBusyRetry`), and the person sees a
+            // neutral "waiting" state (`busyWaiting`) in the button row.
+            // ⛔ R7-Y8 / Y8-02: if the retry is NOT scheduled (`503 databaseBusy` exhausted
+            // `DatabaseBusyAutoRetries`), this is already a refusal — the reason is in the banner, next to it
+            // "Retry save" and the mark (`noteSaveFailed` in `holdRejectedEdits`).
             if (!isBusyRetryWaiting()) setSaveError(refusalText(error));
             setSaveErrorReasons([]);
             setSplitRefusal(null);
           } else {
-            // ⛔ Q-30x (High): ось сам фікс — реальний, локалізований текст
-            // сервера («Колонка «C1» очікує число.» і подібні) показується як
-            // є, а не губиться в необробленому знеструмленні проміса. Саме
-            // цей рядок і мала на увазі заглушка «NOT SAVED — SEE THE ERROR
-            // ABOVE», яка досі не мала на що вказувати.
+            // ⛔ Q-30x (High): here is the fix itself — the real, localized server
+            // text ("Column «C1» expects a number." and the like) is shown as
+            // is, and not lost in an unhandled promise rejection. This is exactly
+            // the line the "NOT SAVED — SEE THE ERROR ABOVE" stub meant,
+            // which until now had nothing to point at.
             //
-            // ✎ `ФВ-14.9a`: `refusalText`, а не `error.message` — подробиця без
-            // `messageKey` написана українською, якої в продукті немає; замість
-            // неї — назва проблеми з каталогу. Те саме для не нашої відмови
-            // (мережа, `TypeError`): доти тут стояв `String(error)`.
-            // ✎ Живий прохід 10.11: `403 deniedCells` не перелічує комірок — їх і причину (не технічну назву) називає
-            // `deniedCellReasons`, а загальний текст — без «Reason for the first: CalculatedCell».
+            // ✎ `FR-14.9a`: `refusalText`, not `error.message` — a detail without
+            // `messageKey` is written in Ukrainian, which does not exist in the product; instead of
+            // it — the problem name from the catalogue. The same for a refusal that is not ours
+            // (network, `TypeError`): before that `String(error)` stood here.
+            // ✎ Live pass 10.11: `403 deniedCells` does not list cells — they and the reason (not the technical name) are named by
+            // `deniedCellReasons`, and the general text has no "Reason for the first: CalculatedCell".
             const denied = deniedCellReasons(error, part, cached);
             setSaveError(
               denied.length > 0 ? t('grid.deniedCellsSummary', { count: deniedCountOf(error, denied.length) }) : refusalText(error),
@@ -1049,22 +1049,22 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
             setSplitRefusal(splitRefusalOf(error));
           }
 
-          // ⚠ Рестрибок НЕ повторюється: жоден викликач (`onPaste`, кнопка
-          // «Зберегти», `applyHistory`, автозбереження) не чекає цей проміс і
-          // не обробляє відмову сам — усі викликають `void save(...)`. Стан
-          // вище вже показує причину користувачеві; повторний `throw` тут
-          // давав ЛИШЕ необроблене знеструмлення проміса в консолі (саме
-          // симптом, який документує Stage 1), без жодного адресата.
-          // ⚠ «Дані зайняті» з запланованим повтором — не відмова: людина бачить «чекає», а не банер (PSS-17, M1).
+          // ⚠ A rethrow is NOT performed: no caller (`onPaste`, the "Save" button,
+          // `applyHistory`, autosave) awaits this promise or
+          // handles the failure itself — all call `void save(...)`. The state
+          // above already shows the reason to the user; a repeated `throw` here
+          // would give ONLY an unhandled promise rejection in the console (exactly the
+          // symptom documented by Stage 1), with no addressee.
+          // ⚠ "Data busy" with a scheduled retry is not a refusal: the person sees "waiting", not a banner (PSS-17, M1).
           return error instanceof EcrApiError && error.isTransientBusy && isBusyRetryWaiting() ? 'waiting' : 'refused';
         }
       };
 
       try {
-        // ⛔ PSS-17: пакет понад стелю сервера (50 000 комірок) — послідовними частинами, а не одним `PATCH`,
-        // який сервер відхилив би цілком. Пакет у межах стелі — одна частина, той самий запит, що й доти.
-        // Наступна частина бере версії рядків із кешу, уже піднятого відповіддю попередньої; перша відмова
-        // зупиняє решту (ненадіслане лишається незбереженим у сховищі) — `patchParts.ts`.
+        // ⛔ PSS-17: a batch above the server ceiling (50,000 cells) — in sequential parts, not one `PATCH`
+        // that the server would reject entirely. A batch within the ceiling is one part, the same request as before.
+        // The next part takes row versions from the cache already raised by the previous response; the first refusal
+        // stops the rest (unsent stays unsaved in the store) — `patchParts.ts`.
         await saveInParts(edits, savePart, {
           tableInstanceId,
           periodKey,
@@ -1072,9 +1072,9 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
           versionOverrides,
         });
       } finally {
-        // ⚠ Знімається ЛИШЕ свій запис (`beginInFlight`), і це будить відкладені
-        // правки рядків цього запиту — тепер версія в кеші вже нова. Рядки ВСІХ частин лишаються «у дорозі» до
-        // кінця пакета: правка такого рядка, зроблена між частинами, чекає й іде вже з версією з відповіді.
+        // ⚠ ONLY its own entry is removed (`beginInFlight`), and this wakes the deferred
+        // edits of this request's rows — now the version in the cache is new. Rows of ALL parts stay "in flight" until
+        // the end of the batch: an edit of such a row made between parts waits and goes with the version from the response.
         endInFlight();
       }
     },
@@ -1082,25 +1082,25 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   );
 
   /**
-   * Надсилає правки, що НЕ пройшли через `applyEditedValue` (вставка, undo/redo),
-   * — але спершу кладе їх у сховище документа.
+   * Sends edits that did NOT pass through `applyEditedValue` (paste, undo/redo),
+   * — but first puts them into the document store.
    *
-   * ⛔ Доти вставка й undo/redo будували патч повз сховище: відхилена вставка
-   * показувала причину, але без маркера комірки й «Retry save», і зникала з
-   * перезавантаженням; а незбережена клавіатурна правка тієї самої комірки
-   * лишалась у сховищі й наступним автозбереженням ПЕРЕЗАПИСУВАЛА щойно
-   * скасоване. Тепер це той самий шлях, що й у звичайної правки: успіх знімає
-   * правку зі сховища (`discardPendingRows`), відмова тримає її (`V-01`) — з
-   * маркером, Retry і не блокуючи інших.
+   * ⛔ Before, paste and undo/redo built the patch bypassing the store: a rejected paste
+   * showed the reason but without a cell marker and "Retry save", and vanished with
+   * a reload; and an unsaved keyboard edit of the same cell
+   * stayed in the store and the next autosave OVERWROTE the just-
+   * cancelled value. Now it is the same path as an ordinary edit: success removes the
+   * edit from the store (`discardPendingRows`), refusal holds it (`V-01`) — with
+   * a marker, Retry and without blocking the others.
    *
-   * ⚠ Надсилання НЕГАЙНЕ, як і було: вставка з Excel — одна свідома дія, і
-   * чекати дебаунсу для неї нема чого.
+   * ⚠ Sending is IMMEDIATE, as before: paste from Excel is one deliberate action, and
+   * there is nothing to wait for with a debounce.
    */
   const saveThroughStore = useCallback(
     (edits: PendingEdit[]) => {
-      // ⛔ Пакетом, не циклом `putPendingEdit`: поштучно кожна комірка копіювала
-      // весь зріз і сповіщала підписників — вставка 30 000 комірок ставала
-      // квадратичною в синхронному `onPaste`.
+      // ⛔ As a batch, not a `putPendingEdit` loop: one-by-one each cell copied
+      // the whole slice and notified subscribers — pasting 30,000 cells became
+      // quadratic in the synchronous `onPaste`.
       putPendingEdits(tableInstanceId, periodKey, edits);
 
       void save(edits);
@@ -1108,26 +1108,26 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
     [save, tableInstanceId, periodKey],
   );
 
-  // ⚠ `save` читають ззовні React-рендера (автозбереження документа), тож
-  // потрібне ОСТАННЄ його втілення, а не те, що було на момент підписки.
+  // ⚠ `save` is read from outside the React render (document autosave), so
+  // the LATEST incarnation of it is needed, not the one at subscription time.
   const saveRef = useRef(save);
   useEffect(() => {
     saveRef.current = save;
   }, [save]);
 
   /*
-   * ⛔ `D14-12`, крок 2. Тут стояло скасування дебаунсу при розмонтуванні —
-   * і це був свідомий обмін «краще втратити правку, ніж надіслати `PATCH` від
-   * мертвого компонента» (`W-02`). Обміну більше немає: правка живе в сховищі
-   * документа, а план збереження — в одному дебаунсері на документ
-   * (`autosave.ts`). Сітка лише оголошує себе зберігачем СВОГО зрізу на час,
-   * доки вона на екрані: поки вона тут — результат патчу видно їй (банер,
-   * конфлікти, маркери комірок); щойно її немає — зріз бере документ.
+   * ⛔ `D14-12`, step 2. A debounce cancellation on unmount stood here —
+   * and it was a deliberate trade "better to lose an edit than to send a `PATCH` from
+   * a dead component" (`W-02`). The trade is gone: the edit lives in the
+   * document store, and the save plan is in one debouncer per document
+   * (`autosave.ts`). The grid only declares itself the saver of ITS slice for the time
+   * it is on screen: while it is here, the patch result is visible to it (banner,
+   * conflicts, cell markers); as soon as it is gone, the document takes over the slice.
    *
-   * ⚠ Реєструється стабільна обгортка над `saveRef`, а не сам `save`:
-   * інакше кожна зміна `save` (а він залежить від `patch`) перереєстровувала б
-   * зберігача, і між зняттям та встановленням існувало б вікно, у якому зріз
-   * виглядав би безхазяйним.
+   * ⚠ A stable wrapper over `saveRef` is registered, not `save` itself:
+   * otherwise every change of `save` (and it depends on `patch`) would re-register the
+   * saver, and between removal and installation there would be a window in which the slice
+   * looked ownerless.
    */
   useEffect(
     () =>
@@ -1137,135 +1137,135 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
     [tableInstanceId, periodKey],
   );
 
-  // ⛔ Округлені комірки (D-116, ФВ-9.16c) — перелік із «було → стало», а не
-  // прапорець на весь зріз. Позначка ставиться лише на ЗМІНЕНІ комірки: інакше
-  // лічильник «округлено N значень» показував би всі числа з дробовою частиною
-  // і на нього перестали б дивитися. Оригінал зберігається тому, що
-  // повідомлення без переліку — це «щось змінилося, розбирайся сам».
+  // ⛔ Rounded cells (D-116, FR-9.16c) — a list of "was → became", not
+  // a flag for the whole slice. The mark is placed only on CHANGED cells: otherwise
+  // the counter "rounded N values" would show all numbers with a fractional part
+  // and nobody would look at it any more. The original is stored because
+  // a message without a list is "something changed, figure it out yourself".
   const [rounded, setRounded] = useState<readonly RoundedCell[]>([]);
   const [showRounded, setShowRounded] = useState(false);
-  // ✎ DOCUX L1 (BUG-8): «Rounded N value(s)» закривається хрестиком; позначки комірок лишаються до наступної вставки.
+  // ✎ DOCUX L1 (BUG-8): "Rounded N value(s)" is closed with a cross; cell marks stay until the next paste.
   const [roundedNoticeOpen, setRoundedNoticeOpen] = useState(false);
-  // ⛔ Бюджет чанка сітки: `GridDialogs` (лінивий) монтується з першим відкриттям будь-якого діалогу і лишається
-  // змонтованим — закриття йде анімацією Mantine, як і до винесення.
+  // ⛔ Grid chunk budget: `GridDialogs` (lazy) is mounted with the first opening of any dialog and stays
+  // mounted — closing goes with the Mantine animation, as before the extraction.
   const [dialogsMounted, setDialogsMounted] = useState(false);
   if (!dialogsMounted && (showRounded || rejected.length > 0 || confirmRequest !== null || batchConfirm !== null)) {
     setDialogsMounted(true);
   }
 
-  // ⛔ Директива «обов'язкові вхідні колонки методології»: два різних
-  // повідомлення сервера про той самий факт («у рядка вже визначена
-  // методологія, і в неї є незаповнений вхід») — Block ВІДХИЛЯЄ батч
-  // (`ECR-CALC-0437` з `EcrApiError`), Warn ПРОХОДИТЬ і повертається в
-  // `PatchCellsResponse.validation`. Обидва зберігаються по РЯДКАХ, а не
-  // цілим зрізом: інша таблиця чи інший рядок не повинні гаснути тут.
+  // ⛔ Directive "required methodology input columns": two different
+  // server messages about the same fact ("the row already has a methodology defined,
+  // and it has an unfilled input") — Block REJECTS the batch
+  // (`ECR-CALC-0437` with `EcrApiError`), Warn PASSES and is returned in
+  // `PatchCellsResponse.validation`. Both are stored per ROW, not as a
+  // whole slice: another table or another row must not go out here.
   const [requiredInputBlocked, setRequiredInputBlocked] = useState<
     readonly RequiredInputCell[]
   >([]);
   const [requiredInputWarnings, setRequiredInputWarnings] = useState<
     readonly RequiredInputCell[]
   >([]);
-  // Решта `Warning`/`Info` успішного патчу (`patchNotices.tsx`).
+  // The rest of `Warning`/`Info` of a successful patch (`patchNotices.tsx`).
   const [patchNotices, setPatchNotices] = useState<readonly PatchNotice[]>([]);
 
-  // ⛔ Q-30x (High): раніше справжня причина відмови збереження (наприклад,
-  // `Колонка «C1» очікує число.`, ECR-CELL-0422) доїжджала до клієнта
-  // коректно, але ніде не показувалась — тулбар малював тільки заглушку
-  // «NOT SAVED — SEE THE ERROR ABOVE», а сам текст губився в необробленому
-  // знеструмленні проміса, яке бачить лише консоль розробника. `saveError` —
-  // ТЕКСТ сервера як є (ФВ-14.24), `rejections` — комірки, яких він
-  // стосується (`cellsOfSaveError`, `saveErrors.ts`), для маркера поверх
-  // клітинки за тим самим взірцем, що й обов'язкові вхідні колонки (Q-306).
+  // ⛔ Q-30x (High): previously the real reason for a save refusal (for example,
+  // `Column «C1» expects a number.`, ECR-CELL-0422) reached the client
+  // correctly but was shown nowhere — the toolbar drew only the stub
+  // "NOT SAVED — SEE THE ERROR ABOVE", and the text itself was lost in an unhandled
+  // promise rejection that only the developer console sees. `saveError` is
+  // the server TEXT as is (FR-14.24), `rejections` — the cells it
+  // concerns (`cellsOfSaveError`, `saveErrors.ts`), for a marker over
+  // the cell on the same pattern as the required input columns (Q-306).
   //
-  // ⚠ НЕ для `ECR-CALC-0437`: та відмова вже має власний, повніший `Alert`
-  // (`requiredInputBlocked` нижче) — дублювати той самий текст у двох
-  // банерах означало б розсіювати увагу там, де причина вже названа.
+  // ⚠ NOT for `ECR-CALC-0437`: that refusal already has its own, fuller `Alert`
+  // (`requiredInputBlocked` below) — duplicating the same text in two
+  // banners would scatter attention where the reason is already named.
   const [saveError, setSaveError] = useState<string | null>(null);
-  // ✎ D2: причини з тіла 422 (`cells[].message`) — банер називає правило, а не лише кількість.
+  // ✎ D2: reasons from the 422 body (`cells[].message`) — the banner names the rule, not just the count.
   const [saveErrorReasons, setSaveErrorReasons] = useState<readonly RejectedCellReason[]>([]);
   // ✎ (j) j3: «not saved — the month is split between two permits»: the banner offers «Split <month>».
   const [splitRefusal, setSplitRefusal] = useState<SplitRefusal | null>(null);
 
-  // ⛔ `V-01`: комірки, які сервер відхилив, — зі СХОВИЩА документа, а не зі
-  // стану сітки. Там їх бачить автозбереження (щоб не везти), там вони
-  // переживають розмонтування сітки і там знімаються, щойно комірку прийнято
-  // або виправлено.
+  // ⛔ `V-01`: the cells the server rejected come from the document STORE, not from the
+  // grid state. Autosave sees them there (so as not to carry them), they
+  // survive grid unmounting there, and they are removed there as soon as the cell is accepted
+  // or corrected.
   const rejections = usePendingRejections(tableInstanceId, periodKey);
 
-  // ⛔ AN-123 (`R1-03`/`R2-01`): документ чекає повтору після «дані зайняті».
-  // Це не відмова: правки не утримано, автозбереження повторить їх саме, тож
-  // червона позначка й «Retry save» в цей час лише лякали б і кликали до ручної роботи.
+  // ⛔ AN-123 (`R1-03`/`R2-01`): the document is waiting for a retry after "data busy".
+  // This is not a refusal: edits are not held, autosave will repeat them itself, so
+  // a red mark and "Retry save" at this time would only scare and call for manual work.
   const busyWaiting = useBusyRetryWaiting();
-  // ⚠ `G1-04`: останнє збереження ЦЬОГО зрізу не дійшло (мережа, `5xx`) —
-  // знання документа, а не сітки: сітка, змонтована наново після повернення на
-  // аркуш, має `saveStatus` `idle`, і без цього «Retry save» не з'являвся.
+  // ⚠ `G1-04`: the last save of THIS slice did not go through (network, `5xx`) —
+  // document knowledge, not grid knowledge: a grid mounted anew after returning to the
+  // sheet has `saveStatus` `idle`, and without this "Retry save" did not appear.
   const failedSave = useFailedSave(tableInstanceId, periodKey);
 
-  // ⚠ `ФВ-2.16`: комірки, які сервер записав за `Warn` поза вікном доступу
-  // (`PatchCellsResponse.outOfWindow`, `outOfWindowMarks.ts`), і ті, що сервер
-  // пам'ятає з журналу (`TableSliceDto.outOfWindowCells`) — після F5 теж.
+  // ⚠ `FR-2.16`: cells the server wrote under `Warn` outside the access window
+  // (`PatchCellsResponse.outOfWindow`, `outOfWindowMarks.ts`), and those the server
+  // remembers from the log (`TableSliceDto.outOfWindowCells`) — after F5 too.
   const outOfWindow = useOutOfWindowMarks(
     tableInstanceId,
     periodKey,
     slice.data?.outOfWindowCells,
   );
 
-  // ⚠ Лічильник змін історії. Стек живе в `ref` — інакше кожна правка
-  // перестворювала б його і губила глибину; але тоді React не знає, що
-  // «можна скасувати» змінилося, і кнопки лишалися б назавжди сірими.
-  // ⚠ Ширини — на користувача і ВИЗНАЧЕННЯ таблиці (`ФВ-14.29`, `D-201`):
-  // ключ `tableDefId`, а не `tableInstanceId`, інакше ширини губилися б на
-  // кожному новому періоді. Хук сам скидає стан при зміні таблиці.
+  // ⚠ History change counter. The stack lives in a `ref` — otherwise every edit
+  // would recreate it and lose depth; but then React does not know that
+  // "can undo" has changed, and the buttons would stay grey forever.
+  // ⚠ Widths — per user and table DEFINITION (`FR-14.29`, `D-201`):
+  // the key is `tableDefId`, not `tableInstanceId`, otherwise widths would be lost on
+  // every new period. The hook resets its state itself when the table changes.
   const { widths, onResize: saveColumnWidths, reset: resetColumnWidths } = useColumnWidths(tableDefId);
   useEffect(() => {
     void loadCellColorMenu();
   }, []);
-  // ✎ Закріплені ключові колонки: вибір користувача на таблицю (`frozenColumnsSync.ts`); `undefined` - типове правило.
+  // ✎ Frozen key columns: the user's choice per table (`frozenColumnsSync.ts`); `undefined` - the default rule.
   const { count: frozenOverride, setCount: setFrozenOverride } = useFrozenColumns(tableDefId);
 
   const [historyRevision, setHistoryRevision] = useState(0);
   const touchHistory = useCallback(() => setHistoryRevision((value) => value + 1), []);
 
-  // ⛔ Історія скидається при переході на іншу таблицю: крок, застосований до
-  // чужого зрізу, писав би значення в комірки з тими самими кодами, але
-  // іншого документа.
+  // ⛔ History is reset on moving to another table: a step applied to
+  // a foreign slice would write values into cells with the same codes but
+  // of another document.
   useEffect(() => {
     history.current.rescope(`${tableInstanceId}:${periodKey}`);
 
-    // ⚠ `pending` тут більше НЕ скидається, і це не недогляд: правки лежать у
-    // сховищі за ключем `tableInstanceId:periodKey`, тож зміна зрізу просто
-    // переводить погляд на інший ключ. Скидати означало б стерти чуже —
-    // правки зрізу, з якого оператор щойно пішов і куди може повернутися.
+    // ⚠ `pending` is NO LONGER reset here, and this is not an oversight: edits live in
+    // the store under the key `tableInstanceId:periodKey`, so a slice change just
+    // moves the view to another key. Resetting would mean erasing someone else's thing —
+    // edits of the slice the operator has just left and may return to.
     setOverrides(new Map());
     setConfirmRequest(null);
     setBatchConfirm(null);
     setOverrideRequest(null);
     setManualOnly(false);
 
-    // ⚠ Виділення теж належить ЦЬОМУ зрізу: індекси рядка 50 в іншій таблиці
-    // вказують на інші дані, і вставка пішла б від чужого якоря.
+    // ⚠ Selection also belongs to THIS slice: row index 50 in another table
+    // points to other data, and a paste would start from a foreign anchor.
     selection.current = null;
 
-    // ⚠ І фокус — з тієї самої причини (`UI-08`): рядок формули показував би
-    // вираз колонки з тим самим номером, але з іншої таблиці.
+    // ⚠ And focus — for the same reason (`UI-08`): the formula bar would show
+    // the expression of the column with the same number, but from another table.
     publishFocus(tableInstanceId, periodKey, null);
     publishSelection(tableInstanceId, periodKey, null);
 
     touchHistory();
 
-    // ⚠ І дебаунс тут більше не скасовується. Раніше це було обов'язкове
-    // прибирання за собою: таймер ніс `tableInstanceId`/`periodKey` у
-    // замиканні й після переходу зберіг би правку в ЧУЖИЙ зріз. Тепер
-    // запланований пакет будується з самого сховища, де кожна правка вже
-    // лежить під ключем свого зрізу, — переплутати їх нічим.
+    // ⚠ And the debounce is no longer cancelled here. Before, it was a mandatory
+    // cleanup: the timer carried `tableInstanceId`/`periodKey` in its
+    // closure and after the switch would have saved the edit into a FOREIGN slice. Now
+    // the scheduled batch is built from the store itself, where each edit already
+    // lies under its own slice key — there is nothing to mix up.
   }, [tableInstanceId, periodKey, touchHistory]);
 
   /**
-   * Зміна ширини колонки.
+   * Column width change.
    *
-   * ⚠ Кеш (`localStorage`) пишеться одразу, сервер (`BE-20`,
-   * `grid.columnWidths.{tableDefId}`) — з дебаунсом і при розмонтуванні:
-   * серію подій перетягування межі хук зводить до одного запиту.
+   * ⚠ The cache (`localStorage`) is written immediately, the server (`BE-20`,
+   * `grid.columnWidths.{tableDefId}`) — with a debounce and on unmount:
+   * the hook collapses a series of border-drag events into one request.
    */
   const onColumnResize = useCallback(
     (event: { detail: unknown }) => {
@@ -1280,17 +1280,17 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   const data = view;
 
   /**
-   * Підсвічена ціль переходу від зауваження (`ФВ-5.6`).
+   * Highlighted navigation target from a remark (`FR-5.6`).
    *
-   * ⚠ Разом із номером запиту: повторний перехід до ТІЄЇ САМОЇ комірки має
-   * наново запустити і підсвітку, і її таймер — інакше другий клік гасив би
-   * підсвітку за залишком першого.
+   * ⚠ Together with the request number: a repeated navigation to the SAME cell must
+   * restart both the highlight and its timer — otherwise a second click would extinguish the
+   * highlight on the remainder of the first.
    */
   const [navigated, setNavigated] = useState<{ key: string; seq: number } | null>(null);
   const navigatedCell = navigated?.key ?? null;
 
-  // ⚠ Позначки клієнта — окремо від зрізу: сервер не знає ні про незбережені
-  // правки, ні про те, що значення округлилося при вставці саме тут.
+  // ⚠ Client marks are separate from the slice: the server knows neither about unsaved
+  // edits nor that a value was rounded on paste right here.
   const flags = useMemo<LocalCellFlags>(
     () => ({
       dirty: new Set(pending.keys()),
@@ -1300,10 +1300,10 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   );
 
 
-  // ⛔ Q-30x (High): той самий взірець, що й обов'язкові вхідні колонки вище
-  // — маркер ЗА КЛЮЧЕМ комірки, що ДОДАЄТЬСЯ поверх будь-якого стану
-  // `cellStateOf`, а не змагається з ним. Заповнюється РЕАЛЬНИМИ даними з
-  // відповіді сервера (`cellsOfSaveError`, `saveErrors.ts`), не здогадом.
+  // ⛔ Q-30x (High): the same pattern as the required input columns above
+  // — a marker BY CELL KEY that is ADDED on top of any state of
+  // `cellStateOf`, rather than competing with it. Filled with REAL data from
+  // the server response (`cellsOfSaveError`, `saveErrors.ts`), not a guess.
   const saveErrorByCell = useMemo(() => {
     const byCell = new Map<string, string>();
     for (const rejection of rejections.values()) {
@@ -1313,10 +1313,10 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
     return byCell;
   }, [rejections]);
 
-  // ⚠ Банер пояснює ВІДХИЛЕНІ комірки, доки вони є, навіть коли останній пакет
-  // (інших комірок) пройшов: «Saved» поруч із червоним кутом без причини
-  // читалося б як «усе збережено». Відмови рівня рядка (`ECR-CALC-0437`) сюди
-  // не йдуть — у них власний, повніший банер (`requiredInputBlocked`).
+  // ⚠ The banner explains the REJECTED cells as long as they exist, even when the last batch
+  // (of other cells) went through: "Saved" next to a red corner without a reason
+  // would read as "everything saved". Row-level refusals (`ECR-CALC-0437`) do not
+  // come here — they have their own, fuller banner (`requiredInputBlocked`).
   const saveErrorText = useMemo(() => {
     if (saveError !== null) return saveError;
 
@@ -1327,15 +1327,15 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
     return reasons.size === 0 ? null : [...reasons].join(' ');
   }, [saveError, rejections]);
 
-  // ⛔ Директива registry-lookup, PR A4: `ColumnDto.lookupRegistryDefId` — це
-  // ID довідника, а ендпоінт записів адресується КОДОМ
-  // (`GET /api/v1/registries/{code}/entries`) — те саме розходження, що вже
-  // розв'язала `ColumnEditor.tsx` (A3). Резолв іде у два кроки: перелік
-  // довідників (ID → код) один раз для будь-якої кількості `Lookup`-колонок,
-  // потім по одному запиту записів НА ДОВІДНИК (не на колонку — кілька
-  // колонок можуть ділити той самий довідник, `gridColumns` вище).
-  // ✎ debts-1216 (#2): колонки — зі зрізу цілком, а до нього з першого екрана (ті самі колонки): записи довідників
-  // питаються паралельно зі зрізом, а не після нього.
+  // ⛔ Directive registry-lookup, PR A4: `ColumnDto.lookupRegistryDefId` is the
+  // registry ID, and the entries endpoint is addressed by CODE
+  // (`GET /api/v1/registries/{code}/entries`) — the same mismatch that
+  // `ColumnEditor.tsx` (A3) already resolved. Resolution goes in two steps: the registry
+  // list (ID → code) once for any number of `Lookup` columns,
+  // then one entries request PER REGISTRY (not per column — several
+  // columns may share the same registry, `gridColumns` above).
+  // ✎ debts-1216 (#2): columns — from the whole slice, and before it from the first screen (the same columns): registry entries
+  // are requested in parallel with the slice, not after it.
   const lookupSourceColumns = data?.columns ?? head.data?.slice.columns;
   const lookupRegistryDefIds = useMemo(
     () => [
@@ -1348,16 +1348,16 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
     [lookupSourceColumns],
   );
 
-  // ✎ Permits: колонка Lookup може вказувати на шапку типу дозволу (`PRM_<TYPE>`) — звичайний перелік довідників
-  // її ховає, тож id → код резолвиться через цілі Lookup (`includePermitHeaders`). Записи читає той самий
-  // `GET …/entries?asOf=` на кінець періоду: сервер віддає лише активні й чинні на цю дату дозволи.
+  // ✎ Permits: a Lookup column may point to a permit type header (`PRM_<TYPE>`) — the ordinary registry list
+  // hides it, so id → code is resolved through the Lookup targets (`includePermitHeaders`). Entries are read by the same
+  // `GET …/entries?asOf=` at period end: the server returns only active permits valid on that date.
   const { query: lookupTargets, accessDocumentId } = useLookupTargetsSource(documentId);
 
-  // ✎ perf-doc93: перелік цілей Lookup не чекає зрізу цілком — його запит іде з першим екраном, паралельно зі зрізом
-  // (HSE401, 6 430 рядків: перелік чекав зріз, і його прихід ще раз перебудовував усю сітку перед першою коміркою).
-  // `prefetchQuery` помилки не кидає й банера не дає: банер і далі лише в `registriesList`, коли Lookup-колонки є.
-  // ✎ огляд #1079: лише коли в таблиці Є Lookup-колонки — відомі з першого екрана (динамічні таблиці, ~0,6 с) раніше за
-  // зріз цілком; таблиця без Lookup переліку не питає взагалі.
+  // ✎ perf-doc93: the Lookup targets list does not wait for the whole slice — its request goes with the first screen, in parallel with the slice
+  // (HSE401, 6,430 rows: the list waited for the slice, and its arrival rebuilt the whole grid once more before the first cell).
+  // `prefetchQuery` does not throw errors and gives no banner: the banner is still only in `registriesList`, when Lookup columns exist.
+  // ✎ review #1079: only when the table HAS Lookup columns — known from the first screen (dynamic tables, ~0.6 s) earlier than the
+  // whole slice; a table without Lookup does not ask for the list at all.
   const hasLookupColumns = (head.data?.slice.columns ?? data?.columns ?? []).some(
     (column) => column.dataType === 'Lookup' && column.lookupRegistryDefId !== null,
   );
@@ -1372,16 +1372,16 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   const registriesList = useQuery({
     ...lookupTargets,
     enabled: lookupRegistryDefIds.length > 0,
-    // ✎ perf-doc93: та сама свіжість, що в попереднього запиту, — інакше сітка питала б перелік удруге одразу по ньому.
+    // ✎ perf-doc93: the same freshness as the previous request — otherwise the grid would ask for the list a second time right after it.
     staleTime: LookupEntriesStaleTimeMs,
 
-    // ⚠ Перелік довідників міняється рідко (адміністративна дія, не робота
-    // оператора) — довший `staleTime`, ніж дефолтний `App.tsx` (30 с), тут
-    // не потрібен: дефолт і так рідко перезапитується в межах одного сеансу
-    // роботи з документом.
+    // ⚠ The registry list changes rarely (an administrative action, not the
+    // operator's work) — a longer `staleTime` than the `App.tsx` default (30 s) is
+    // not needed here: the default is rarely re-requested within a single
+    // session of working with the document anyway.
   });
-  // ✎ perf-doc93: кеш переліку наповнює й попередній запит (вище) — до того, як відомо, чи є Lookup-колонки; читаємо його
-  // лише як масив (відповідь не-масивом — порожньо, а не збій сітки).
+  // ✎ perf-doc93: the list cache is also filled by the previous request (above) — before it is known whether there are Lookup columns; we read it
+  // only as an array (a non-array response — empty, not a grid failure).
   const registryTargets = useMemo(
     () => (Array.isArray(registriesList.data) ? registriesList.data : []),
     [registriesList.data],
@@ -1403,21 +1403,21 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   }, [lookupRegistryDefIds, registryTargets]);
 
   /*
-   * ⛔ Дефект живого прогону: `GET …/entries` вимагав `asOf` БЕЗУМОВНО, і
-   * жоден Lookup-піцкер комірки сітки його не надсилав — сервер (фікс у
-   * `GetRegistryEntriesHandler.cs`, той самий PR) відмовляв `422` для
-   * КОЖНОГО довідника, включно з нетемпоральним. Тепер `asOf` іде лише для
-   * ТЕМПОРАЛЬНОГО довідника — і це дата КІНЦЯ ПЕРІОДУ документа
-   * (`periodEnd` із календаря проєкту, D1-02), а не «сьогодні»: комірка
-   * березневого документа має пропонувати записи, чинні в березні (ФВ-8.5),
-   * навіть якщо сьогодні жовтень.
+   * ⛔ Live-run defect: `GET …/entries` required `asOf` UNCONDITIONALLY, and
+   * no cell Lookup picker of the grid sent it — the server (fix in
+   * `GetRegistryEntriesHandler.cs`, the same PR) refused with `422` for
+   * EVERY registry, including non-temporal ones. Now `asOf` goes only for a
+   * TEMPORAL registry — and it is the PERIOD END date of the document
+   * (`periodEnd` from the project calendar, D1-02), not "today": a cell
+   * of a March document must offer entries valid in March (FR-8.5),
+   * even if today is October.
    */
   const lookupAsOf = periodEnd;
 
-  // ⛔ D1-06: довідник-ЧАСТИНА композиції з темпоральним батьком сам нетемпоральний (`isTemporal: false`), але
-  // перелік його записів залежить від дати — сервер вимагає `asOf` і для нього (`422 asOfRequired`), а клієнт слав
-  // його лише за `isTemporal`, тож пікер лишався порожнім. Ланцюг композиції в переліку довідників не описано, тож
-  // дізнаємось із відмови: запам'ятовуємо код і далі шлемо дату кінця періоду (як для темпорального).
+  // ⛔ D1-06: a registry that is a PART of a composition with a temporal parent is itself non-temporal (`isTemporal: false`), but
+  // the list of its entries depends on the date — the server requires `asOf` for it too (`422 asOfRequired`), while the client sent
+  // it only for `isTemporal`, so the picker stayed empty. The composition chain is not described in the registry list, so
+  // we learn from the refusal: remember the code and keep sending the period end date (as for a temporal one).
   const [, bumpAsOfRequired] = useState(0);
 
   const lookupEntriesQueries = useQueries({
@@ -1425,19 +1425,19 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
       const needsAsOf = isTemporal || asOfRequiredCodes.has(code);
       const asOf = needsAsOf ? lookupAsOf : null;
 
-      // HSE401: усі Lookup-колонки довідника мають один фільтр `level=X` - звужуємо перелік на сервері (`?level=`);
-      // інакше перелік спільний, а кожна колонка звужує його сама (`entriesOfLevel`).
+      // HSE401: all Lookup columns of a registry have one `level=X` filter - narrow the list on the server (`?level=`);
+      // otherwise the list is shared, and each column narrows it itself (`entriesOfLevel`).
       const level = sharedLookupLevel(lookupSourceColumns ?? [], id);
 
-      // ⛔ Темпоральний довідник без дати не питається взагалі: запит без
-      // `asOf` сервер відхиляє (`422`), а будь-яка «здогадана» дата показала б
-      // записи, які PATCH потім відхилить (D1-02). Календар приходить за мить.
+      // ⛔ A temporal registry without a date is not requested at all: a request without
+      // `asOf` is rejected by the server (`422`), and any "guessed" date would show
+      // entries that the PATCH would then reject (D1-02). The calendar arrives in a moment.
       const enabled = !needsAsOf || asOf !== null;
 
-      // ⚠ Базовий шлях — ОКРЕМИЙ шаблонний рядок, без `?asOf=` усередині:
+      // ⚠ The base path is a SEPARATE template string, without `?asOf=` inside:
       // `EndpointCoverageTests.Кожна_адреса_яку_викликає_клієнт_існує_на_сервері`
-      // бере ВЕСЬ вміст МІЖ парою лапок як адресу — рядок запиту в тому
-      // самому літералі виглядав би для неї окремим неіснуючим маршрутом.
+      // takes ALL content BETWEEN a pair of quotes as an address — a query string in the
+      // same literal would look to it like a separate non-existent route.
       const baseUrl = `/api/v1/registries/${encodeURIComponent(code)}/entries`;
 
       return {
@@ -1445,7 +1445,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
           ...queryKeys.registries.entries(code),
           asOf,
           ...(level === null ? [] : [level]),
-          // Право з ролі на проєкт — перелік лише цього документа, а не спільний.
+          // Role right on the project — a list for this document only, not a shared one.
           ...(accessDocumentId === null ? [] : ['access', accessDocumentId]),
         ],
         queryFn: async () => {
@@ -1458,8 +1458,8 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
 
             return await apiFetch<RegistryEntryDto[]>(query === '' ? baseUrl : `${baseUrl}?${query}`);
           } catch (error) {
-            // D1-06: «asOf обов'язковий» для довідника, якого ми вважали нетемпоральним, — запам'ятати й
-            // перебудувати запит уже з датою (ключ запиту міняється разом із нею).
+            // D1-06: "asOf is required" for a registry we considered non-temporal — remember it and
+            // rebuild the request now with the date (the query key changes together with it).
             if (asOf === null && isAsOfRequired(error) && !asOfRequiredCodes.has(code)) {
               asOfRequiredCodes.add(code);
               bumpAsOfRequired((value) => value + 1);
@@ -1470,24 +1470,24 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
         },
         enabled,
 
-        // ⚠ Перф: довідник — до 50 тис. записів, а міняє його адміністратор,
-        // не оператор сітки. Дефолт застосунку (`staleTime` 30 с + рефетч на
-        // фокус) перекачував УСІ Lookup-довідники на кожне повернення у
-        // вкладку. Обмежена застарілість (`LookupEntriesStaleTimeMs`), а не
-        // `Infinity`: фокус-рефетч лишається, але лише для застарілого кешу —
-        // правка довідника в іншій вкладці/іншим користувачем доходить до
-        // сітки не пізніше ніж за 5 хв. Правку в цій вкладці доносить
-        // інвалідація `queryKeys.registries.entries(code)` (редактор/імпорт
-        // записів) незалежно від `staleTime`. Ревізії довідника в
-        // `RegistryEntryDto`/`RegistryDefDto` немає, тож у ключ її не додано.
+        // ⚠ Perf: a registry has up to 50k entries, and it is changed by an administrator,
+        // not the grid operator. The app default (`staleTime` 30 s + refetch on
+        // focus) re-downloaded ALL Lookup registries on every return to the
+        // tab. Bounded staleness (`LookupEntriesStaleTimeMs`), not
+        // `Infinity`: focus refetch stays, but only for a stale cache —
+        // a registry edit in another tab/by another user reaches the
+        // grid within 5 minutes at most. An edit in this tab is delivered by
+        // the invalidation of `queryKeys.registries.entries(code)` (entry editor/
+        // import) regardless of `staleTime`. There is no registry revision in
+        // `RegistryEntryDto`/`RegistryDefDto`, so it is not added to the key.
         staleTime: LookupEntriesStaleTimeMs,
       };
     }),
 
-    // ⚠ Без `combine` `useQueries` віддає НОВИЙ масив на кожен рендер — за ним
-    // нова `Map` нижче і перебудова `columns` сітки на кожен рендер.
-    // `combine` (модульна, тож стабільна функція) + структурне спільне
-    // використання TanStack лишають ці масиви тими самими, поки дані не змінились.
+    // ⚠ Without `combine` `useQueries` returns a NEW array on every render — after it
+    // a new `Map` below and a rebuild of the grid `columns` on every render.
+    // `combine` (module-level, hence a stable function) + TanStack structural sharing
+    // keep these arrays the same until the data changes.
     combine: combineLookupEntries,
   });
 
@@ -1501,8 +1501,8 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
     return map;
   }, [lookupRegistryCodes, lookupEntriesQueries.data]);
 
-  // ✎ PS-P2 (D-PS-6): id закритих записів, яких немає в переліку на дату, —
-  // їхня назва добирається окремо, замість сирого id в комірці.
+  // ✎ PS-P2: ids of closed entries that are absent from the list on the date —
+  // their name is fetched separately, instead of a raw id in the cell.
   const unlistedRequests = useMemo(() => {
     if (data === undefined) return [];
 
@@ -1527,8 +1527,8 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
     [unlistedDetailsByRegistryId],
   );
 
-  // ✎ DOCUX (живий прохід 27.11): рядок формули й інспектор показують довідникову комірку ТАК САМО, як вона сама
-  // («Diesel»), а не збережений id запису («Value: 7»). Те саме правило, що `cellTemplate` колонки нижче.
+  // ✎ DOCUX (live pass 27.11): the formula bar and inspector show a registry cell THE SAME way as it shows itself
+  // ("Diesel"), not the stored entry id ("Value: 7"). The same rule as the column `cellTemplate` below.
   const displayOf = useCallback(
     (columnCode: string, value: unknown): string | null => {
       const column = data?.columns.find((candidate) => candidate.code === columnCode);
@@ -1543,8 +1543,8 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
     [data, lookupEntriesByRegistryId, unlistedLabelsByRegistryId],
   );
 
-  // ✎ UAT 08.11 (F13-p209 P2-2): рядок з утраченим посиланням — ЯКЕ значення й чому («дозвіл KZ…, чинний
-  // 01.03.2026 – …, не покриває January 2026»). Дані вже на клієнті: перелік на дату і добрані закриті записи.
+  // ✎ UAT 08.11 (F13-p209 P2-2): a row with a lost reference — WHICH value and why ("permit KZ…, valid
+  // 01.03.2026 – …, does not cover January 2026"). The data is already on the client: the list on the date and the fetched closed entries.
   const rowLookupProblems = useMemo(() => {
     if (fullSlice === undefined) return new Map<string, RowLookupProblem>();
     const permitRegistries = new Set(
@@ -1566,20 +1566,20 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
     );
   }, [fullSlice, registryTargets, lookupEntriesByRegistryId, unlistedDetailsByRegistryId]);
 
-  // ✎ UAT 08.11 (Water Report): рядки з утраченим посиланням і закриті місяці — у спільне сховище, з якого
-  // читають Issues (пункт і пояснення) і рядок стану збереження. Зріз той самий, що в сітці (`rowAttention.ts`).
-  // ✎ F13-p210: попередження перевірки (дозвіл не покриває місяці лише з обчисленими значеннями) — на самому рядку,
-  // з результату перевірки, який уже читає Issues (`DocumentPage` → `publishRowFindings`).
+  // ✎ UAT 08.11 (Water Report): rows with a lost reference and closed months — into the shared store, from which
+  // Issues (item and explanation) and the save-status row read. The same slice as in the grid (`rowAttention.ts`).
+  // ✎ F13-p210: validation warnings (a permit does not cover months with only computed values) — on the row itself,
+  // from the validation result that Issues already reads (`DocumentPage` → `publishRowFindings`).
   const rowFindings = useRowFindings();
   const rowWarnings = useMemo(
     () => (fullSlice === undefined ? new Map<string, string>() : rowWarningsOf(fullSlice, tableDefId, rowFindings)),
     [fullSlice, tableDefId, rowFindings],
   );
 
-  // ✎ 12.11 (людина): місяць кожної місячної колонки — Issues називає закриті місяці рядка назвами.
+  // ✎ 12.11 (person): the month of each monthly column — Issues names the closed months of the row by name.
   const columnMonths = useMonthColumnMonths(documentId, sheetDefId, periodKey, tableDefId, sheetCopyId);
 
-  // ✎ B51 (3): назва запису довідника — для назви рядка без підпису (динамічна таблиця: «Type of equipment»).
+  // ✎ B51 (3): registry entry name — for the name of a row without a label (dynamic table: "Type of equipment").
   const lookupLabel = useCallback(
     (registryId: number, id: number): string | undefined => {
       const listed = lookupEntriesByRegistryId.get(registryId)?.find((entry) => entry.id === id);
@@ -1602,9 +1602,9 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   }, [fullSlice, tableInstanceId, rowLookupProblems, rowWarnings, tableDefId, columnMonths, lookupLabel]);
 
   /*
-   * ⚠ `X-13`: довідники, що ЩЕ ЇДУТЬ. Редактор такої колонки показує
-   * «завантаження», а не порожній перелік: порожній список оператор читає як
-   * «довідник не наповнили» (коментар над `lookupError` нижче).
+   * ⚠ `X-13`: registries that are STILL IN FLIGHT. The editor of such a column shows
+   * "loading", not an empty list: an empty list is read by the operator as
+   * "the registry was not filled" (comment above `lookupError` below).
    */
   const lookupPending = useMemo(() => {
     const pendingIds = new Set<number>();
@@ -1620,10 +1620,10 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   }, [lookupRegistryDefIds, lookupRegistryCodes, lookupEntriesQueries.isPending, registriesList.isPending]);
 
   /*
-   * ⛔ `R-01`: одиниці — для колонок `Unit`. Доти комірка одиниці була
-   * текстовим полем, у яке `kg` набрати можна, а зберегти — ні: сервер чекає
-   * ідентифікатор. Запит той самий, що й у решти екранів (`['units']`), тож
-   * кеш спільний, і лише там, де колонка `Unit` справді є.
+   * ⛔ `R-01`: units — for `Unit` columns. Before, a unit cell was
+   * a text field into which `kg` could be typed but not saved: the server expects
+   * an identifier. The request is the same as on the other screens (`['units']`), so
+   * the cache is shared, and only where a `Unit` column really exists.
    */
   const hasUnitColumns = (data?.columns ?? []).some((column) => column.dataType === 'Unit');
   const units = useQuery({
@@ -1634,21 +1634,21 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   });
 
   /*
-   * ⛔ Відмова довідника — НЕ те саме, що «довідник ще їде» і не те саме, що
-   * «колонку налаштовано без довідника». Коментар нижче (`gridColumns`) каже
-   * правильну річ: редактор деградує до порожнього переліку, а не падає — і це
-   * лишається. Але третій випадок — сервер ВІДМОВИВ — потрапляв у ту саму
-   * гілку мовчки, і саме він коштує найдорожче.
+   * ⛔ A registry refusal is NOT the same as "registry still in flight" nor the same as
+   * "column configured without a registry". The comment below (`gridColumns`) says
+   * the right thing: the editor degrades to an empty list rather than crashing — and that
+   * stays. But the third case — the server REFUSED — fell into the same
+   * branch silently, and it is the one that costs the most.
    *
-   * ⚠ Чому дорожче за решту цього класу: це єдине місце, яке щодня бачить
-   * ОПЕРАТОР, а не адміністратор. Порожній список у комірці `Lookup` він читає
-   * як «довідник не наповнили» — і або зупиняє заповнення й пише
-   * конфігураторові неправдиву скаргу, або (комірка ж деградувала до тексту)
-   * вписує значення руками, і в документ їде рядок, якого в довіднику немає.
+   * ⚠ Why it costs more than the rest of this class: this is the only place seen daily by the
+   * OPERATOR, not the administrator. An empty list in a `Lookup` cell he reads
+   * as "the registry was not filled" — and either stops filling and writes a
+   * false complaint to the configurator, or (the cell having degraded to text)
+   * types the value by hand, and a row that is not in the registry goes into the document.
    *
-   * ⚠ Банер, а не тост: тост зникає за кілька секунд, а заповнення аркуша йде
-   * годинами. Комірки при цьому лишаються робочими — відмова довідника не
-   * привід забрати в оператора решту таблиці.
+   * ⚠ A banner, not a toast: a toast disappears in a few seconds, while filling a sheet takes
+   * hours. The cells stay operable — a registry refusal is
+   * no reason to take the rest of the table from the operator.
    */
   const lookupError =
     registriesList.error ?? lookupEntriesQueries.error;
@@ -1659,22 +1659,22 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   };
 
   /**
-   * Підсумки колонок — `UI-08`.
+   * Column totals — `UI-08`.
    *
-   * ⛔ Залежить і від `pending`: сума має відповідати тому, що ВИДНО, а
-   * незбережена правка видна одразу. `pending` і так змінюється на кожну
-   * правку (від нього залежить `flags` вище), тож жодного зайвого
-   * перемальовування це не додає — саме тому підсумок і не живе в окремому
-   * стані з власним оновленням.
+   * ⛔ Also depends on `pending`: the sum must match what is VISIBLE, and
+   * an unsaved edit is visible at once. `pending` changes on every
+   * edit anyway (`flags` above depends on it), so this adds no extra
+   * redraw — which is why the total does not live in a separate
+   * state with its own update.
    *
-   * ⚠ Від `data` він теж залежить, а `data` після `CL-01…03` не
-   * перезапитується на збереження — тобто лічильник рендерів на `PATCH` цей
-   * рядок не рухає.
+   * ⚠ It also depends on `data`, and after `CL-01…03` `data` is not
+   * re-requested on save — i.e. the render counter on `PATCH` does not
+   * move this line.
    */
-  // ⛔ `P2`: підсумки рахуються від ВІДКЛАДЕНОГО `data` — перший малюнок сітки (перша
-  // видима комірка) не чекає на суму 232 колонок; рядок підсумків дозаповнюється
-  // наступним рендером, ще до першої прокрутки.
-  // ✎ integ-table-filter-sort Q1: рядок підсумків — за ВСІМА рядками таблиці (значення документа), а не за показаними.
+  // ⛔ `P2`: totals are computed from the DEFERRED `data` — the first grid paint (the first
+  // visible cell) does not wait for the sum of 232 columns; the totals row is filled in
+  // by the next render, before the first scroll.
+  // ✎ integ-table-filter-sort Q1: the totals row covers ALL table rows (document values), not only the shown ones.
   const totalsData = useDeferredValue(baseView);
   const totals = useMemo(
     () =>
@@ -1682,10 +1682,10 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
     [totalsData, pending, overrides],
   );
 
-  // ⛔ `P2`: колонки НЕ залежать від мапи підсумків напряму. Вона потрібна лише підказці
-  // комірки підсумків, а нова мапа (відкладений розрахунок, кожна правка) перебудовувала б
-  // 232 визначення колонок і змушувала RevoGrid обробити їх знову. Підказку читаємо в момент
-  // малювання з `ref`; сама комірка підсумків перемальовується зі зміною `pinnedTotals`.
+  // ⛔ `P2`: columns do NOT depend on the totals map directly. It is needed only by the totals cell
+  // tooltip, and a new map (deferred computation, every edit) would rebuild
+  // 232 column definitions and make RevoGrid process them again. We read the tooltip at the moment of
+  // drawing from a `ref`; the totals cell itself is redrawn with a `pinnedTotals` change.
   // ✎ integ-table-filter-sort: клік по заголовку — сортування, Shift — наступний рівень (лише колонки зрізу).
   const headerShift = useRef(false);
   const onHeaderSort = useCallback(
@@ -1732,10 +1732,10 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
     [],
   );
 
-  // ✎ D-441: колонка місяця k таблиці `MonthsInColumns` позначається станом аркуша за період k.
+  // ✎ D-441: the column of month k of a `MonthsInColumns` table is marked with the sheet state for period k.
   const monthStatus = useMonthColumnStatuses(documentId, sheetDefId, periodKey, tableDefId, sheetCopyId);
 
-  // ✎ D-6: ціль рішень над місяцем (публікує рядок дій): колонка-ціль підсвічується, позначка стану доступного місяця — кнопка.
+  // ✎ D-6: the decision target over a month (published by the actions row): the target column is highlighted, the state mark of an available month is a button.
   const decisionView = useDecisionView(documentId, sheetDefId);
   const monthDecision = useMemo<MonthDecision | undefined>(
     () =>
@@ -1755,11 +1755,11 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
     if (rejections.size === 0 && pending.size === 0) return overrides;
 
     const merged = new Map(overrides);
-    // ⛔ X2-02: незбережена правка — НОВІША за підтверджену підставу: підстава ставиться
-    // лише при підтвердженні одиничної правки/протягування, а вставка й Undo/Redo
-    // пишуть у сховище повз неї. Тут стояло `if (!merged.has(key))`, і після
-    // «підтвердив 5 → вставив 7» екран показував 5, хоча піде 7 (суми колонок
-    // — `gridTotals` — вже віддавали перевагу правці, тож екран і підсумок розходились).
+    // ⛔ X2-02: an unsaved edit is NEWER than the confirmed basis: the basis is set
+    // only on confirming a single edit/drag, while paste and Undo/Redo
+    // write to the store bypassing it. `if (!merged.has(key))` stood here, and after
+    // "confirmed 5 → pasted 7" the screen showed 5 although 7 would go (column totals
+    // — `gridTotals` — already preferred the edit, so the screen and the total diverged).
     for (const edit of pending.values()) {
       const key = cellKey(edit.rowKey, edit.columnCode);
       merged.set(key, edit.isEmpty || edit.value === null ? '' : edit.value);
@@ -1772,8 +1772,8 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
     return merged;
   }, [overrides, rejections, pending]);
 
-  // ⛔ PSS-18: модель рядка — з кешу на рядок (`gridRowModels.ts`): правка однієї комірки перебудовує лише свій
-  // рядок, а не 30 000 комірок таблиці 500×60 на кожне натискання.
+  // ⛔ PSS-18: the row model comes from a per-row cache (`gridRowModels.ts`): editing one cell rebuilds only its
+  // row, not the 30,000 cells of a 500×60 table on every keypress.
   const [rowsCache] = useState(() => createGridRowsCache());
   const rows = useMemo(
     () => (data === undefined ? [] : rowsCache(data, shownOverrides)),
@@ -1781,9 +1781,9 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   );
 
   /*
-   * ✎ DOCUX L2: «тут потрібне значення» — колонки шаблону `isRequired`, входи методологій із відповіді збереження
-   * (`ECR-CALC-0437`) і «Missing input» з переліку проблем розрахунку — з ПОТОЧНИХ значень (`needsInput.ts`). Перелік
-   * проблем читається з кешу сторінки (той самий ключ), без власного запиту сітки (`enabled: false`).
+   * ✎ DOCUX L2: "a value is needed here" — template `isRequired` columns, methodology inputs from the save response
+   * (`ECR-CALC-0437`) and "Missing input" from the calculation issues list — from CURRENT values (`needsInput.ts`). The issues
+   * list is read from the page cache (the same key), without its own grid request (`enabled: false`).
    */
   const issuesMonth = useQuery({
     queryKey: calculationIssuesKey(documentId, periodKey, sheetCopyId),
@@ -1795,7 +1795,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
     queryFn: () => getCalculationIssues(documentId, periodKey, sheetCopyId, true),
     enabled: false,
   });
-  // ✎ Контракт doc-ux-server: перелік сервера по всіх рядках таблиці — читає `SheetTables` (той самий ключ), тут — кеш.
+  // ✎ Contract doc-ux-server: the server list over all table rows — read by `SheetTables` (the same key), here — the cache.
   const requiredServer = useQuery({
     queryKey: requiredInputsKey(documentId, tableInstanceId),
     queryFn: () => getRequiredInputs(documentId, tableInstanceId),
@@ -1824,9 +1824,9 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
     };
   }, [data, readOnly, rows, requiredInputBlocked, requiredInputWarnings, issuesMonth.data, issuesYear.data, requiredServer.data, sheetCopyId, flags, monthStatus]);
   const needsCells = useMemo<readonly NeedsInputCell[]>(() => (needsSources === null ? [] : needsInputCells(needsSources)), [needsSources]);
-  // ✎ integ-missing-inputs-optional: нейтральна підказка «Required» (info) - окремо від вимог: не лічиться, не блокує.
+  // ✎ integ-missing-inputs-optional: a neutral "Required" hint (info) - separate from requirements: not counted, does not block.
   const needsInfo = useMemo(() => (needsSources === null ? new Map<string, string>() : needsInputInfoMap(needsInputInfoCells(needsSources))), [needsSources]);
-  // ✎ DOCUX L9: рамка 2 px — після спроби подати (усі порожні обов'язкові) і на комірках, через які збереження відхилено.
+  // ✎ DOCUX L9: 2 px frame — after a submit attempt (all empty required) and on cells because of which the save was rejected.
   const emphasized = useNeedsInputEmphasis();
   const rejectedKeys = useMemo(
     () => new Set(requiredInputBlocked.map((cell) => cellKey(cell.rowKey, cell.columnCode))),
@@ -1836,8 +1836,8 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
     const keys = needsCells.map((cell) => cellKey(cell.rowKey, cell.columnCode));
     return { ...needsInputMaps(needsCells), info: needsInfo, strong: new Set(keys.filter((key) => emphasized || rejectedKeys.has(key))) };
   }, [needsCells, needsInfo, emphasized, rejectedKeys]);
-  // ✎ DOCUX L7/L9 (замість банера №24 «Cannot save: N required column(s) missing»): рядок повідомлень — «Not saved: N
-  // required cells empty · Go to next (F8)»; знімається, щойно ці комірки заповнено.
+  // ✎ DOCUX L7/L9 (instead of banner #24 "Cannot save: N required column(s) missing"): the messages row — "Not saved: N
+  // required cells empty · Go to next (F8)"; removed as soon as these cells are filled.
   const blockedLive = needsCells.filter((cell) => rejectedKeys.has(cellKey(cell.rowKey, cell.columnCode))).length;
   const blockedHosted = useNoticeHost(
     `required-blocked:${String(tableInstanceId)}:${String(periodKey)}`,
@@ -1864,7 +1864,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
       periodKey,
       order: tableInstanceId,
       labelOffset: labeledForNeeds ? 1 : 0,
-      // ✎ DOCUX L9: місяць колонки — щоб «Submit: квітень» рахував лише свої порожні комірки.
+      // ✎ DOCUX L9: the column month — so that "Submit: April" counts only its own empty cells.
       cells: needsCells.map((cell) => ({ ...cell, ownerPeriodKey: columnMonths.get(cell.columnCode)?.periodKey ?? null })),
     });
   }, [needsCells, tableInstanceId, tableDefId, periodKey, labeledForNeeds, columnMonths]);
@@ -1881,7 +1881,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
     [needsByColumn, needsCells, tableDefId, tableInstanceId],
   );
 
-  // ✎ D-603: тексти підказок PI — лінивим модулем, лише для зрізу з прив'язками (бюджет чанка сітки).
+  // ✎ D-603: PI hint texts — a lazy module, only for a slice with bindings (grid chunk budget).
   const piText = usePiText(data?.sourceCells);
 
   // Лише при активних ФІЛЬТРАХ: «k з n» не потрібне, коли діє самo сортування.
@@ -1947,10 +1947,10 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
     ],
   );
 
-  // Групові заголовки (до 3 рівнів): сітці йде дерево `ColumnData`; панелі формул і стану
-  // лишаються на плоскому `columns`. Без груп — той самий масив, шапка в один рядок.
-  // ✎ Закріплення: типове правило залежить від ТИПІВ і шаблонних ширин колонок, не від ширин користувача
-  // (перетягування межі не має перекидати закріплення); вибір користувача перекриває типове.
+  // Group headers (up to 3 levels): the grid gets the `ColumnData` tree; the formula and status panels
+  // stay on the flat `columns`. Without groups — the same array, a one-row header.
+  // ✎ Freezing: the default rule depends on column TYPES and template widths, not on user widths
+  // (dragging a border must not flip the freezing); the user's choice overrides the default.
   const frozenDefault = useMemo(
     () =>
       data === undefined
@@ -1963,8 +1963,8 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
     [data],
   );
   const frozenCount = resolveFrozenCount(frozenOverride, frozenDefault, columns.length);
-  // ⛔ Скільки колонок закріплено, читають слухачі подій сітки (ставляться один раз у `gridContainerRef`):
-  // індекс у події RevoGrid відлічується від свого в'юпорту (`selection.ts: globalColumnOf`).
+  // ⛔ How many columns are frozen is read by the grid event listeners (set once in `gridContainerRef`):
+  // the index in a RevoGrid event is counted from its own viewport (`selection.ts: globalColumnOf`).
   const pinnedStartRef = useRef(0);
   pinnedStartRef.current = frozenCount;
   // ✎ (j) permit changes mid-month: the permit history (only tables with a permit column ask for it) marks the permit
@@ -1983,7 +1983,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
     () => (tableDefId === undefined ? NoPermitMarks : permitGridMarksOf(permitHistory.data, tableDefId, sheetCopyId)),
     [permitHistory.data, tableDefId, sheetCopyId],
   );
-  // ✎ B139 (B75): блокування рядків цієї таблиці — один запит на документ і період (спільний ключ усіх сіток).
+  // ✎ B139 (B75): row locks of this table — one request per document and period (a shared key for all grids).
   const lockTable = useMemo(
     () => (sheetCode === undefined || tableCode === undefined ? null : { sheetCode, tableCode, sheetCopyId }),
     [sheetCode, tableCode, sheetCopyId],
@@ -2027,7 +2027,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
     [frozenColumns, data?.headerGroups, data?.columns],
   );
 
-  // Зміна закріплення перебудовує в'юпорти: старе виділення/фокус (глобальні індекси) вказували б не туди.
+  // Changing the freezing rebuilds the viewports: the old selection/focus (global indexes) would point to the wrong place.
   const lastFrozenCount = useRef(frozenCount);
   useEffect(() => {
     if (lastFrozenCount.current === frozenCount) return;
@@ -2037,40 +2037,40 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
     publishSelection(tableInstanceId, periodKey, null);
   }, [frozenCount, tableInstanceId, periodKey]);
 
-  // ⚠ `overrides` перекриває значення зі зрізу лише для комірок, підтверджених
-  // ЩОЙНО (`ФВ-2.16`, `#43`): сервер про них ще не знає, і без цього шару
-  // підтверджений ввід зникав би з екрана до першого успішного збереження.
+  // ⚠ `overrides` overrides the slice value only for cells confirmed
+  // JUST NOW (`FR-2.16`, `#43`): the server does not know about them yet, and without this layer
+  // the confirmed input would vanish from the screen until the first successful save.
   //
-  // ⛔ `V-01`: і ВІДХИЛЕНЕ значення лежить поверх зрізу. Без цього перший же
-  // успішний патч іншої комірки перебудовував рядки зі зрізу, і в комірці з
-  // червоним кутом показувалось старе збережене число замість `abc`, яке сервер
-  // відхилив, — тобто маркер пояснював значення, якого на екрані немає.
+  // ⛔ `V-01`: and the REJECTED value also lies on top of the slice. Without it the very first
+  // successful patch of another cell rebuilt the rows from the slice, and the cell with a
+  // red corner showed the old saved number instead of `abc`, which the server
+  // rejected — i.e. the marker explained a value that is not on the screen.
   //
-  // ⛔ `G1-04`: і ВСІ незбережені значення сховища, а не лише відхилені. Доти
-  // тут стояло «лише відхилені — перебудова на кожну правку дорога», і екран
-  // показував не те, що буде збережено: `source` замінює модель RevoGrid
-  // цілком на кожну зміну `data`, тож після відповіді на збереження сусіднього
-  // рядка чи перерахунку в комірці з позначкою «незбережено» стояло старе
-  // число; вставка й Undo (у модель сітки вони не пишуть) були невидимі до
-  // успіху, а після «зайнято»/мережі — взагалі; після повернення на аркуш
-  // незбережене зникало з екрана. Людина бачила старе й вводила/вставляла
-  // вдруге. Ціна — та сама, що вже платять `flags`/`columns`/`totals`: усі
-  // вони й так перебудовуються на кожну зміну `pending`.
-  // ✎ DOCUX L2: `shownOverrides` і `rows` перенесено вище — модель «потрібне значення» читає поточні значення до `columns`.
+  // ⛔ `G1-04`: and ALL unsaved store values, not only the rejected ones. Before,
+  // here stood "only rejected — a rebuild on every edit is expensive", and the screen
+  // showed not what would be saved: `source` replaces the RevoGrid model
+  // entirely on every `data` change, so after the response to a save of a neighbouring
+  // row or a recalculation the cell marked "unsaved" held the old
+  // number; paste and Undo (they do not write to the grid model) were invisible until
+  // success, and after "busy"/network — altogether; after returning to the sheet
+  // unsaved disappeared from the screen. The person saw the old value and typed/pasted
+  // a second time. The price is the same one already paid by `flags`/`columns`/`totals`: they
+  // are all rebuilt on every `pending` change anyway.
+  // ✎ DOCUX L2: `shownOverrides` and `rows` moved up — the "needed value" model reads current values before `columns`.
 
 
   /**
-   * Закріплений рядок підсумків — `UI-08`.
+   * Pinned totals row — `UI-08`.
    *
-   * ⛔ `pinnedBottomSource` бібліотеки, а не власний `<div>` під сіткою.
-   * Сітка горизонтально прокручується (до 60 колонок), і намальований поруч
-   * рядок лишався б на місці, доки дані їдуть убік, — тобто підписував би
-   * суми не тим колонкам. RevoGrid 4.11 закріплення знизу підтримує
-   * (`pinnedBottomSource` у `@revolist/revogrid/dist/types/components.d.ts`),
-   * і рядок прокручується разом із колонками.
+   * ⛔ The library's `pinnedBottomSource`, not our own `<div>` under the grid.
+   * The grid scrolls horizontally (up to 60 columns), and a row drawn next to it
+   * would stay in place while the data moves aside — i.e. it would label
+   * the sums with the wrong columns. RevoGrid 4.11 supports bottom pinning
+   * (`pinnedBottomSource` in `@revolist/revogrid/dist/types/components.d.ts`),
+   * and the row scrolls together with the columns.
    *
-   * ⚠ Порожній масив, доки зрізу немає: `undefined` бібліотека читає як
-   * «властивість не задано» і в частині шляхів падає на `.length`.
+   * ⚠ An empty array until the slice exists: the library reads `undefined` as
+   * "property not set" and on some paths fails on `.length`.
    */
   const pinnedTotals = useMemo<GridTotalsRow[]>(
     () =>
@@ -2088,12 +2088,12 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   );
 
   /**
-   * Код одиниці чи запису довідника з буфера → ідентифікатор (`R-01`).
+   * Unit or registry entry code from the buffer → identifier (`R-01`).
    *
-   * ⛔ У аркуші Excel у колонці одиниці стоїть `kg`, а в колонці довідника —
-   * `KZ` чи «Казахстан», а не внутрішні номери, яких людина не знає. Без цього
-   * кожна така вставка діставала б `422` «expects the identifier». Збіг —
-   * лише ТОЧНИЙ; інакше текст їде як є і відхиляється з поясненням.
+   * ⛔ In an Excel sheet the unit column holds `kg`, and the registry column holds
+   * `KZ` or "Kazakhstan", not the internal numbers the person does not know. Without this
+   * every such paste would get `422` "expects the identifier". The match is
+   * EXACT only; otherwise the text goes as is and is rejected with an explanation.
    */
   const pastedIdentifierOf = useCallback(
     (text: string, column: ColumnDto | undefined): string => {
@@ -2118,10 +2118,10 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
     [units.data, lookupEntriesByRegistryId],
   );
 
-  /** Ctrl+V: розкладає буфер по сітці і відхиляє батч цілком, якщо є заборонені. */
+  /** Ctrl+V: lays the buffer out over the grid and rejects the whole batch if any are forbidden. */
   const onPaste = useCallback(
     (event: React.ClipboardEvent<HTMLDivElement>) => {
-      // AN-28/L8-03: paste з поля відкритого редактора належить полю, не сітці.
+      // AN-28/L8-03: a paste from an open editor's field belongs to the field, not the grid.
       if (data === undefined || readOnly || isInCellEditor(event.target)) return;
 
       const text = event.clipboardData.getData('text/plain');
@@ -2129,25 +2129,25 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
 
       event.preventDefault();
 
-      // ⛔ Аудит 2026-09-16 §10.1: тут стояв жорсткий якір
-      // `{ rowIndex: 0, columnIndex: 0 }`. Оператор клацав рядок 50, колонку
-      // «C3», вставляв блок з Excel — і значення лягали з рядка 1, колонки 1,
-      // тихо перезаписуючи чужі, уже коректні дані; вставка при цьому
-      // виглядала «успішною». Тепер якір — той, що його справді обрала людина
-      // (`selection.ts`), а кут таблиці лишається лише як стан «нічого не
-      // обрано»: Ctrl+V одразу після завантаження не має падати в нікуди.
+      // ⛔ Audit 2026-09-16 §10.1: a hard anchor stood here
+      // `{ rowIndex: 0, columnIndex: 0 }`. The operator clicked row 50, column
+      // "C3", pasted a block from Excel — and the values landed from row 1, column 1,
+      // silently overwriting other, already correct data; the paste
+      // looked "successful". Now the anchor is the one the person really chose
+      // (`selection.ts`), and the table corner remains only as the "nothing
+      // selected" state: Ctrl+V right after loading must not fall into nowhere.
       const anchor = selection.current?.anchor ?? TableCornerAnchor;
 
-      // ⛔ `anchor.columnIndex` — індекс у сітці (див. `dataColumnIndexOf`):
-      // на таблиці з підписами рядків без цієї поправки вставка лягала на
-      // одну колонку правіше від тієї, куди справді клацнув оператор.
+      // ⛔ `anchor.columnIndex` is a grid index (see `dataColumnIndexOf`):
+      // on a table with row labels, without this correction the paste landed
+      // one column to the right of where the operator actually clicked.
       const dataAnchor = {
         rowIndex: anchor.rowIndex,
         columnIndex: dataColumnIndexOf(anchor.columnIndex, data),
       };
 
-      // ⛔ U1: неоднозначне число (`1,234` в en) відхиляється лише в числових
-      // колонках (`clipboard.ts`, `readNumber`); у текстовій це просто текст.
+      // ⛔ U1: an ambiguous number (`1,234` in en) is rejected only in numeric
+      // columns (`clipboard.ts`, `readNumber`); in a text one it is just text.
       const numericCodes = new Set(
         data.columns
           .filter((column) => column.dataType === 'Decimal' || column.dataType === 'Int')
@@ -2171,10 +2171,10 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
       const versions = new Map(data.rows.map((row) => [row.rowKey, row.rowVersion]));
       const byCode = new Map(data.columns.map((column) => [column.code, column]));
 
-      // ⛔ Округлення робиться ТУТ, до надсилання (ФВ-9.16c, D-116). Сервер
-      // нічого не округлює: зайвий знак у ручному введенні — помилка автора, а
-      // в аркуші Excel — норма джерела. Позначка ставиться лише на комірки, у
-      // яких значення справді змінилося.
+      // ⛔ Rounding is done HERE, before sending (FR-9.16c, D-116). The server
+      // rounds nothing: an extra digit in manual input is the author's mistake, and
+      // in an Excel sheet it is the norm of the source. The mark is placed only on cells whose
+      // value really changed.
       const roundedNow: RoundedCell[] = [];
 
       const plannedEdits: PendingEdit[] = plan.targets.map((target) => {
@@ -2182,21 +2182,21 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
         const value = coerce(pastedIdentifierOf(target.value, column), column?.dataType);
 
         if (column !== undefined) {
-          // ⛔ Сюди йде СИРИЙ текст буфера, а не `coerce`-нуте число:
-          // `Number(text)` уже втратив би знаки, яких у `decimal(25,16)`
-          // рівно шістнадцять (`rounding.ts`).
+          // ⛔ The RAW buffer text goes here, not a `coerce`d number:
+          // `Number(text)` would already have lost the digits, of which `decimal(25,16)` has
+          // exactly sixteen (`rounding.ts`).
           const fixed = roundToScale(target.value, column);
 
           if (fixed !== null) {
-            // ✎ 2026-09-21: борг закрито. Тут стояло `const applied =
-            // Number(fixed)` з поясненням «сервер десяткове рядком ще не
-            // приймає» — тобто весь рядковий шлях округлення закінчувався
-            // поверненням у `double` за один крок до мережі, і шістнадцятий
-            // знак зникав саме на головному шляху введення. Після `e470777a`
-            // сервер приймає `decimal` рядком, а `PatchCell.value` — `unknown`,
-            // тож рядок їде як є: те, що показано оператору в переліку
-            // «округлено», і те, що лежить у тілі запиту, — один і той самий
-            // текст.
+            // ✎ 2026-09-21: debt closed. Here stood `const applied =
+            // Number(fixed)` with the explanation "the server does not yet
+            // accept decimal as a string" — i.e. the whole string path of rounding ended
+            // with a return to `double` one step before the network, and the sixteenth
+            // digit vanished exactly on the main input path. After `e470777a`
+            // the server accepts `decimal` as a string, and `PatchCell.value` is `unknown`,
+            // so the string goes as is: what is shown to the operator in the
+            // "rounded" list and what is in the request body is one and the same
+            // text.
             roundedNow.push({
               rowKey: target.rowKey,
               columnCode: target.columnCode,
@@ -2210,9 +2210,9 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
               value: fixed,
               isEmpty: false,
               baseVersion: versions.get(target.rowKey) ?? null,
-              // ⚠ `G1-05`, L8-20: що людина бачила в кеші — за цим упізнається чужа правка.
+              // ⚠ `G1-05`, L8-20: what the person saw in the cache — this is how someone else's edit is recognised.
               before: valueOf(data, target.rowKey, target.columnCode),
-              // ⛔ X2-03: як і в `captureEdit` — текстову колонку звіряти дослівно (`G1-06`).
+              // ⛔ X2-03: as in `captureEdit` — compare a text column verbatim (`G1-06`).
               ...(isTextColumnType(column.dataType) ? { text: true } : {}),
             };
           }
@@ -2225,13 +2225,13 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
           isEmpty: false,
           baseVersion: versions.get(target.rowKey) ?? null,
           before: valueOf(data, target.rowKey, target.columnCode),
-          // ⛔ X2-03: без позначки `0012` і `12` для підтвердження «надіслано» — те саме число.
+          // ⛔ X2-03: without the mark `0012` and `12` are the same number for the "sent" confirmation.
           ...(isTextColumnType(column?.dataType) ? { text: true } : {}),
         };
       });
 
-      // ✎ D-461: комірки формул. Видалення там, де й так рахує формула, і нове значення в ручній комірці, формула
-      // якої вже не дозволяє ручного, — не надсилаються; нові ручні значення — з однією причиною на вставку.
+      // ✎ D-461: formula cells. Deleting where a formula computes anyway, and a new value in a manual cell whose formula
+      // no longer allows a manual one — are not sent; new manual values — with one reason per paste.
       const overrideSplit = splitOverrideEdits(data, plannedEdits);
       const edits = overrideSplit.kept;
       if (overrideSplit.restoreOnly.length > 0) showWarning(t('grid.formulaOverride.restoreOnly'));
@@ -2240,22 +2240,22 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
       const needing = cellsNeedingConfirmation(data, edits);
 
       const commit = (): void => {
-        // ⚠ Позначка підтвердження — ДО `saveThroughStore`: той одразу будує
-        // запит, і прапорець `confirmed` читається саме в ту мить.
+        // ⚠ The confirmation mark goes BEFORE `saveThroughStore`: it builds
+        // the request at once, and the `confirmed` flag is read exactly at that moment.
         markConfirmed(tableInstanceId, periodKey, needing);
 
-        // ⚠ Позначки попередньої вставки знімаються: інакше через десять вставок
-        // половина таблиці була б помічена, і лічильник перестав би щось значити.
+        // ⚠ Marks from the previous paste are cleared: otherwise after ten pastes
+        // half the table would be marked, and the counter would stop meaning anything.
         setRounded(roundedNow);
         setRoundedNoticeOpen(roundedNow.length > 0);
 
-        // ⚠ Уся вставка — ОДИН крок історії: інакше одне Ctrl+V з'їдало б усю
-        // глибину, а Ctrl+Z відкочував би її по комірці.
+        // ⚠ The whole paste is ONE history step: otherwise one Ctrl+V would eat the whole
+        // depth, and Ctrl+Z would roll it back cell by cell.
         history.current.push(withOverrideHistory(data, tableInstanceId, periodKey, {
           label: t('grid.paste', { count: edits.length }),
-          // ⚠ `G1-05`: «було» — те, що людина БАЧИЛА: незбережене поверх кешу.
-          // Інакше Undo вставки поверх незбереженої правки відновлював би
-          // збережене, а не те, що стояло на екрані.
+          // ⚠ `G1-05`: "was" is what the person SAW: unsaved on top of the cache.
+          // Otherwise Undo of a paste over an unsaved edit would restore
+          // the saved value, not what was on the screen.
           edits: edits.map<CellEdit>((edit) => {
             const held = pendingSlice(tableInstanceId, periodKey).get(pendingCellKey(edit));
 
@@ -2271,15 +2271,15 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
         touchHistory();
         saveThroughStore(edits);
 
-        // ⛔ F6-03: що не вмістилося в таблицю, не вставлено — і людині це сказано.
+        // ⛔ F6-03: what did not fit in the table is not pasted — and the person is told so.
         if (plan.clipped.rows > 0 || plan.clipped.columns > 0) {
           showWarning(t('grid.pasteClipped', { rows: plan.clipped.rows, columns: plan.clipped.columns }));
         }
       };
 
-      // ⛔ `ФВ-2.16`: вставка в комірки `AllowWithConfirmation` ішла повз діалог
-      // одиничної правки (`onBeforeEdit` бачить лише введення в комірку).
-      // Один діалог на весь пакет; «Скасувати» — пакет не застосовано ЦІЛКОМ.
+      // ⛔ `FR-2.16`: paste into `AllowWithConfirmation` cells bypassed the dialog of a
+      // single edit (`onBeforeEdit` sees only input into a cell).
+      // One dialog for the whole batch; "Cancel" — the batch is not applied AT ALL.
       const proceed = (): void => {
         if (needing.length > 0) {
           setBatchConfirm({ count: needing.length, apply: commit });
@@ -2289,7 +2289,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
         commit();
       };
 
-      // ✎ D-461: спершу причина ручного значення (одна на вставку); «Скасувати» — вставку не застосовано.
+      // ✎ D-461: the reason for a manual value first (one per paste); "Cancel" — the paste is not applied.
       if (overrideSplit.reasonCells.length > 0) {
         setOverrideRequest({
           count: overrideSplit.reasonCells.length,
@@ -2309,14 +2309,14 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   );
 
   /**
-   * Захоплює правку в `pending`/історію і планує автозбереження.
+   * Captures an edit into `pending`/history and schedules autosave.
    *
-   * ⛔ Спільна для двох джерел правки: клавіатура (`onAfterEdit`, нижче) і
-   * підтверджена комірка `AllowWithConfirmation` (`onConfirmEdit`, `#43`).
-   * Друга копія цієї логіки розійшлася б із першою на першій же зміні
-   * правила історії чи дебаунсу.
+   * ⛔ Shared by two edit sources: the keyboard (`onAfterEdit`, below) and a
+   * confirmed `AllowWithConfirmation` cell (`onConfirmEdit`, `#43`).
+   * A second copy of this logic would diverge from the first at the first change
+   * of the history or debounce rule.
    */
-  // AN-39/L8-15: чи людина щось вводила в поточному редакторі (див. `editorTouched.ts`).
+  // AN-39/L8-15: whether the person typed anything in the current editor (see `editorTouched.ts`).
   const editorTouched = useRef<EditorTouched | null>(null);
   const untouchedEditor = (): boolean => editorTouched.current?.isTouched() === false;
 
@@ -2324,19 +2324,19 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
     (signal: { columnCode: string; rowKey: string; raw: string; untouched?: boolean }) => {
       if (data === undefined) return null;
 
-      // ⛔ `G1-02`: повернення до збереженого, поки летить інше значення комірки, —
-      // нова правка, а не скасування (`captureOverInFlight`).
+      // ⛔ `G1-02`: returning to the saved value while another value of the cell is in flight —
+      // is a new edit, not a cancellation (`captureOverInFlight`).
       const captured =
         captureEdit(data, signal) ??
         captureOverInFlight(data, signal, inFlightEdit(tableInstanceId, periodKey, signal));
-      // ⚠ `X2-01`: незбережене значення комірки — те, що людина зараз бачить.
+      // ⚠ `X2-01`: the unsaved value of a cell is what the person currently sees.
       const held = pendingSlice(tableInstanceId, periodKey).get(pendingCellKey(signal));
       if (captured === null) {
-        // ⛔ `V-01`: повернення збереженого значення в комірку з незбереженою
-        // (зокрема відхиленою) правкою — це скасування правки, а не «нічого».
-        // ⛔ `X2-01`: і це КРОК історії `{показане → збережене}` — без нього
-        // Ctrl+Z попереднього кроку бачив збережене замість свого `after` і
-        // хибно казав «змінено після кроку».
+        // ⛔ `V-01`: returning the saved value to a cell with an unsaved
+        // (including rejected) edit is a cancellation of the edit, not "nothing".
+        // ⛔ `X2-01`: and this is a history STEP `{shown → saved}` — without it
+        // Ctrl+Z of the previous step saw the saved value instead of its `after` and
+        // falsely said "changed after the step".
         if (held !== undefined && revertsToSaved(data, signal)) {
           const step = revertStep(data, signal, held);
           if (step !== null) {
@@ -2363,9 +2363,9 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
         return null;
       }
 
-      // ⛔ `X2-01`: «було» кроку — показане (незбережене поверх кешу), як у
-      // вставки (`G1-05`); `captureEdit` бачить лише кеш. Повторне введення того
-      // самого незбереженого значення кроку не пише.
+      // ⛔ `X2-01`: the step's "was" is what is shown (unsaved on top of the cache), as for
+      // paste (`G1-05`); `captureEdit` sees only the cache. Re-entering the same
+      // unsaved value does not write a step.
       const step = asShownStep(data, captured.step, held);
       if (step !== null) {
         history.current.push(
@@ -2378,16 +2378,16 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
         touchHistory();
       }
 
-      // ⚠ `D14-12`: правка потрапляє у сховище ДОКУМЕНТА одразу, ще до
-      // будь-якого надсилання. Саме тому вона переживає і розмонтування
-      // сітки, і перемикання аркуша — компонент більше не єдине місце, де
-      // вона існує.
+      // ⚠ `D14-12`: the edit goes into the DOCUMENT store at once, before
+      // any sending. That is why it survives both grid unmounting
+      // and sheet switching — the component is no longer the only place where
+      // it exists.
       putPendingEdit(tableInstanceId, periodKey, captured.pending);
 
-      // ⚠ Кожна правка ПЕРЕЗАПУСКАЄ дебаунс (`B-35`, `#38`): збереження йде
-      // через 500 мс тиші ПІСЛЯ ОСТАННЬОЇ правки, а не після першої — інакше
-      // швидкий ряд натисків Tab відсилав би окремий запит на кожну клітину.
-      // Дебаунсер один на документ (`autosave.ts`), і він переживе цю сітку.
+      // ⚠ Every edit RESTARTS the debounce (`B-35`, `#38`): saving happens
+      // after 500 ms of quiet AFTER THE LAST edit, not after the first — otherwise
+      // a quick series of Tab presses would send a separate request per cell.
+      // There is one debouncer per document (`autosave.ts`), and it outlives this grid.
       scheduleAutosave();
 
       return captured;
@@ -2396,8 +2396,8 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   );
 
   /**
-   * ✎ D-461: «Повернути формулу» — ручні комірки виділення (кнопка тулбара; Delete на комірці робить те саме).
-   * ⚠ Лише ті, що сервер дає писати (`decide`): інакше кнопка обіцяла б те, що `captureEdit` відкине.
+   * ✎ D-461: "Restore formula" — the manual cells of the selection (a toolbar button; Delete on a cell does the same).
+   * ⚠ Only those the server lets us write (`decide`): otherwise the button would promise what `captureEdit` will reject.
    */
   const restorableCells = useMemo(() => {
     if (view === undefined || readOnly) return [];
@@ -2420,11 +2420,11 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   }, [restorableCells, applyEditedValue]);
 
   /*
-   * ✎ D-603: «Прив'язати до PI…» для ОДНІЄЇ виділеної місячної комірки без прив'язки — право `Integration.Manage`
-   * (як у вкладці «PI» конструктора). Діалог — лінивим чанком (`GridBindingHost` → `useBindingModal`); після запису
-   * зріз перечитується, і на комірці з'являється позначка «PI».
+   * ✎ D-603: "Bind to PI…" for ONE selected monthly cell without a binding — the `Integration.Manage` right
+   * (as in the "PI" tab of the designer). The dialog is a lazy chunk (`GridBindingHost` → `useBindingModal`); after the write
+   * the slice is re-read, and the "PI" mark appears on the cell.
    */
-  // ⚠ Профіль — лише з кешу (`enabled: false`): його вже читає оболонка застосунку; сітка не шле зайвого `GET /me`.
+  // ⚠ The profile is only from the cache (`enabled: false`): the app shell already reads it; the grid sends no extra `GET /me`.
   const me = useQuery<MeDto>({ queryKey: MeQueryKey, enabled: false }).data;
   const canBindPi = Array.isArray(me?.permissions) && can(me, PiBindPermission);
   const [piBindRequest, setPiBindRequest] = useState<GridBindingRequest | null>(null);
@@ -2444,28 +2444,28 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   );
 
   /**
-   * Протягування маркером заповнення — тим самим шляхом, що й вставка.
+   * Drag with the fill handle — by the same path as paste.
    *
-   * ⚠ Правила комірки ті самі, що в ручного введення (`captureEdit`: право,
-   * read-only, приведення типу, «нічого не змінилось»); збереження — як у
-   * вставки: ОДИН крок історії і ОДИН пакет у сховище (`saveThroughStore`,
-   * `putPendingEdits`) — поштучний цикл повернув би квадратичну вартість
+   * ⚠ Cell rules are the same as for manual input (`captureEdit`: right,
+   * read-only, type coercion, "nothing changed"); saving is as for
+   * paste: ONE history step and ONE batch into the store (`saveThroughStore`,
+   * `putPendingEdits`) — a one-by-one loop would bring back the quadratic cost
    * (`D16-02`).
    */
   const applyRangeEdit = useCallback(
     (
       detail: RangeEditDetail,
       confirmed = false,
-      // ✎ D-461: комірки формул, які пакет пропускає (`splitOverrideEdits`), і чи сітка значень НЕ намалювала
-      // (`onBeforeRangeEdit` заблокував діапазон) — тоді значення кладуться поверх зрізу тут, як і в підтвердженого.
+      // ✎ D-461: formula cells that the batch skips (`splitOverrideEdits`), and whether the values grid did NOT draw
+      // (`onBeforeRangeEdit` blocked the range) — then the values are laid over the slice here, as for a confirmed one.
       override: { skip: ReadonlySet<string>; blocked: boolean } | null = null,
     ) => {
       if (data === undefined) return;
 
       const range = captureRange(data, detail, rowKeyOf);
 
-      // ⛔ `G1-02`: як і в ручного введення — повернення до збереженого, поки
-      // летить інше значення комірки, їде слідом, а не знімає правку.
+      // ⛔ `G1-02`: as for manual input — returning to the saved value while another
+      // value of the cell is in flight goes after it, and does not remove the edit.
       const captured =
         override === null
           ? [...range.captured]
@@ -2478,10 +2478,10 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
       }
 
       if (confirmed || override?.blocked === true) {
-        // ⛔ Підтверджене протягування (`ФВ-2.16`) сітка НЕ намалювала:
-        // `onBeforeRangeEdit` заблокував його до діалогу. Тож значення кладуться
-        // поверх зрізу тут — як і в підтвердженої одиничної правки
-        // (`onConfirmEdit`), — інакше вони з'явилися б лише після збереження.
+        // ⛔ A confirmed drag (`FR-2.16`) was NOT drawn by the grid:
+        // `onBeforeRangeEdit` blocked it before the dialog. So the values are laid
+        // over the slice here — as for a confirmed single edit
+        // (`onConfirmEdit`), — otherwise they would appear only after saving.
         if (confirmed) {
           markConfirmed(
             tableInstanceId,
@@ -2499,11 +2499,11 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
         });
       }
 
-      // ⛔ `V-01`: повернення до збереженого значення в комірці з незбереженою
-      // правкою — скасування цієї правки, як і в ручного введення.
-      // ⛔ `X2-01`: кроки історії будуються ДО зняття правок і `saveThroughStore`:
-      // «було» — показане (незбережене поверх кешу), як у вставки (`G1-05`), а
-      // повернення до збереженого — теж крок `{показане → збережене}`.
+      // ⛔ `V-01`: returning to the saved value in a cell with an unsaved
+      // edit is a cancellation of that edit, as for manual input.
+      // ⛔ `X2-01`: history steps are built BEFORE removing edits and `saveThroughStore`:
+      // "was" is what is shown (unsaved on top of the cache), as for paste (`G1-05`), and
+      // returning to the saved one is also a step `{shown → saved}`.
       const slice = pendingSlice(tableInstanceId, periodKey);
       const columns = columnIndexOf(data);
       const steps: CellEdit[] = [];
@@ -2522,7 +2522,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
         stepHeaders.push(columns.get(signal.columnCode)?.header ?? signal.columnCode);
       }
 
-      // ✎ D-461: стан «ручне / формула» кроків — ДО зняття правок (його «до» читає незбережене зі сховища).
+      // ✎ D-461: the "manual / formula" state of steps — BEFORE removing edits (its "before" reads the unsaved from the store).
       const historySteps = [
         ...withOverrideHistory(data, tableInstanceId, periodKey, { edits: steps.slice(0, capturedSteps) }).edits,
         ...withOverrideHistory(data, tableInstanceId, periodKey, { edits: steps.slice(capturedSteps) }, true).edits,
@@ -2533,8 +2533,8 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
       }
 
       if (steps.length > 0) {
-        // ⚠ Окремого ключа каталогу для протягування немає — підпис кроку
-        // `grid.edit` з переліком колонок (новий ключ = рядок сіду).
+        // ⚠ There is no separate catalogue key for drag — the step label is
+        // `grid.edit` with the column list (a new key = a seed row).
         history.current.push({
           label: t('grid.edit', { column: [...new Set(stepHeaders)].join(', ') }),
           edits: historySteps,
@@ -2551,20 +2551,20 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   );
 
   /**
-   * Правка з клавіатури.
+   * Keyboard edit.
    *
-   * ⛔ Без цього обробника grid показував би введене значення і **не зберігав
-   * його**: RevoGrid тримає правку у власній моделі й не знає ні про наш
-   * batch-PATCH, ні про історію. Дефект без жодної ознаки збою — таблиця
-   * виглядає заповненою, доки її не перевідкриють.
+   * ⛔ Without this handler the grid would show the typed value and **not save
+   * it**: RevoGrid keeps the edit in its own model and knows neither about our
+   * batch-PATCH nor about history. A defect with no sign of failure — the table
+   * looks filled in until it is reopened.
    */
   const onAfterEdit = useCallback(
     (event: { detail: unknown }) => {
       if (data === undefined || readOnly) return;
 
-      // ⛔ Протягування маркером заповнення приходить ДІАПАЗОННОЮ формою
-      // (`rangeEdit.ts`) — без `prop`/`val`. Доти воно малювалось у сітці й не
-      // доходило ні до сховища, ні до PATCH.
+      // ⛔ Drag with the fill handle arrives in the RANGE form
+      // (`rangeEdit.ts`) — without `prop`/`val`. Before, it was drawn in the grid and did not
+      // reach either the store or the PATCH.
       if (isRangeEdit(event.detail)) {
         applyRangeEdit(event.detail);
         return;
@@ -2574,7 +2574,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
         | { prop?: string | number; model?: unknown; val?: unknown }
         | undefined;
 
-      // L8-07: значення не обрано (див. `onBeforeEdit`) - нічого не застосовуємо.
+      // L8-07: no value chosen (see `onBeforeEdit`) - we apply nothing.
       if (detail !== undefined && 'val' in detail && detail.val === undefined) return;
 
       const untouched = untouchedEditor();
@@ -2591,18 +2591,18 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   );
 
   /**
-   * `beforeedit`: гейт підтвердження для `AllowWithConfirmation` (`ФВ-2.16`,
+   * `beforeedit`: the confirmation gate for `AllowWithConfirmation` (`FR-2.16`,
    * `#43`).
    *
-   * ⛔ Значення блокується СИНХРОННО — `event.preventDefault()` до того, як
-   * RevoGrid встигне застосувати його до комірки (`onCellEdit` бібліотеки
-   * читає `defaultPrevented` одразу після `emit`). Показ модалки й клік
-   * оператора — АСИНХРОННІ, а `beforeedit` ні: єдиний спосіб встигнути
-   * запитати підтвердження — не дати grid застосувати значення самому, а
-   * застосувати його самим, ПІСЛЯ відповіді, через `applyEditedValue`.
+   * ⛔ The value is blocked SYNCHRONOUSLY — `event.preventDefault()` before
+   * RevoGrid manages to apply it to the cell (the library's `onCellEdit`
+   * reads `defaultPrevented` right after `emit`). Showing the modal and the operator's
+   * click are ASYNCHRONOUS, and `beforeedit` is not: the only way to manage to
+   * ask for confirmation is not to let the grid apply the value itself, and
+   * to apply it ourselves, AFTER the answer, via `applyEditedValue`.
    *
-   * ⚠ Комірку без вимоги підтвердження обробник не чіпає взагалі: звичайна
-   * правка йде далі своїм шляхом, `afteredit` спрацьовує як завжди.
+   * ⚠ A cell without a confirmation requirement is not touched by the handler at all: an ordinary
+   * edit goes on its own way, `afteredit` fires as usual.
    */
   const onBeforeEdit = useCallback(
     (event: { detail: unknown; preventDefault: () => void }) => {
@@ -2612,10 +2612,10 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
         | { prop?: string | number; model?: unknown; val?: unknown }
         | undefined;
 
-      // AN-39/L8-07 (Q10=A): редактор без `getValue` (список, довідник, одиниця, Bool)
-      // при кліку повз (`applyOnClose`) віддає `val === undefined` - значення не обрано.
-      // Це не «очистити комірку» і не «записати default»: правка скасовується, сітка
-      // не застосовує `undefined` у свою модель.
+      // AN-39/L8-07 (Q10=A): an editor without `getValue` (list, registry, unit, Bool)
+      // on a click-away (`applyOnClose`) returns `val === undefined` — no value chosen.
+      // This is not "clear the cell" and not "write the default": the edit is cancelled, the grid
+      // does not apply `undefined` to its model.
       if (detail !== undefined && 'val' in detail && detail.val === undefined) {
         event.preventDefault();
         return;
@@ -2627,12 +2627,12 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
 
       const rowKey = rowKeyOf(detail?.model);
 
-      // ✎ D-461: комірка формули. Delete там, де й так рахує формула, — нічого (сітка не має показати порожнечу);
-      // нове значення в ручній комірці, формула якої вже не дозволяє ручного, — відмова з поясненням; нове ручне
-      // значення — лише з причиною (діалог). Видалення в ручній комірці (повернення формули) іде звичайним шляхом.
+      // ✎ D-461: formula cell. Delete where a formula computes anyway — nothing (the grid must not show a blank);
+      // a new value in a manual cell whose formula no longer allows a manual one — a refusal with an explanation; a new manual
+      // value — only with a reason (dialog). Delete in a manual cell (restoring the formula) goes the usual way.
       const raw = String(detail?.val ?? '');
-      // ✎ fx-doc-workflow-ux AC-2 (A-07): нечислове в числовій комірці не доходить до сервера — правка не застосовується,
-      // людина бачить причину (комірка лишається зі збереженим значенням), а не вічний «Retry save».
+      // ✎ fx-doc-workflow-ux AC-2 (A-07): non-numeric in a numeric cell does not reach the server — the edit is not applied,
+      // the person sees the reason (the cell keeps the saved value), not an eternal "Retry save".
       if (NumericTypes.has(column.dataType)) {
         const problem = numericInputProblem(raw);
         if (problem !== null) {
@@ -2666,7 +2666,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
           apply: (reason) => {
             markOverrideReason(tableInstanceId, periodKey, [{ rowKey, columnCode }], reason);
 
-            // Комірка ще й `AllowWithConfirmation` (`ФВ-2.16`) — далі звичайне підтвердження.
+            // The cell is also `AllowWithConfirmation` (`FR-2.16`) — then the usual confirmation.
             if (confirmHint !== null) {
               setConfirmRequest({ rowKey, columnCode, value: detail?.val, hint: confirmHint });
               return;
@@ -2684,8 +2684,8 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
       const hint = confirmationOf(data, rowKey, column);
       if (hint === null) return;
 
-      // AN-39/L8-15: незмінене значення (зокрема показаний default) - не правка (`captureEdit`
-      // поверне null), тож і модалки підтвердження немає.
+      // AN-39/L8-15: an unchanged value (including a shown default) is not an edit (`captureEdit`
+      // returns null), so there is no confirmation modal either.
       if (
         captureEdit(data, { columnCode, rowKey, raw: String(detail?.val ?? ''), untouched: untouchedEditor() }) ===
         null
@@ -2699,13 +2699,13 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
     [data, readOnly, applyEditedValue, tableInstanceId, periodKey],
   );
 
-  /** Оператор підтвердив правку поза вікном доступу (`ФВ-2.16`, `#43`). */
+  /** The operator confirmed an edit outside the access window (`FR-2.16`, `#43`). */
   const onConfirmEdit = useCallback(() => {
     if (confirmRequest === null) return;
 
-    // ⛔ Сервер відхиляє правку такої комірки без прапорця `confirmed`
-    // (`ФВ-2.16`); позначка — ДО захоплення, бо автозбереження може будувати
-    // запит будь-коли після нього.
+    // ⛔ The server rejects an edit of such a cell without the `confirmed` flag
+    // (`FR-2.16`); the mark goes BEFORE the capture, because autosave may build
+    // the request at any time after it.
     markConfirmed(tableInstanceId, periodKey, [confirmRequest]);
 
     const captured = applyEditedValue({
@@ -2714,9 +2714,9 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
       raw: String(confirmRequest.value ?? ''),
     });
 
-    // ⚠ Підстава ставиться ЛИШЕ якщо правка справді захоплена: відмова
-    // `applyEditedValue` (право забрали між показом діалогу й кліком) не
-    // повинна намалювати значення, якого сервер не отримає ніколи.
+    // ⚠ The basis is set ONLY if the edit was really captured: a refusal of
+    // `applyEditedValue` (the right was taken away between showing the dialog and the click) must not
+    // draw a value the server will never receive.
     if (captured !== null) {
       setOverrides((current) => {
         const next = new Map(current);
@@ -2730,17 +2730,17 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   }, [confirmRequest, applyEditedValue, tableInstanceId, periodKey]);
 
   /**
-   * `beforerangeedit`: протягування маркером заповнення через комірки
-   * `AllowWithConfirmation` (`ФВ-2.16`).
+   * `beforerangeedit`: drag with the fill handle across
+   * `AllowWithConfirmation` cells (`FR-2.16`).
    *
-   * ⛔ Той самий прийом, що й `onBeforeEdit`: RevoGrid застосовує діапазон
-   * (`setRangeData`) одразу після цієї події, а діалог — асинхронний. Тому
-   * діапазон блокується СИНХРОННО (`preventDefault`), а застосовуємо його самі
-   * після «Продовжити» (`applyRangeEdit(…, true)`). «Скасувати» не має чого
-   * відкочувати: сітка значень так і не намалювала.
+   * ⛔ The same technique as `onBeforeEdit`: RevoGrid applies the range
+   * (`setRangeData`) right after this event, and the dialog is asynchronous. So
+   * the range is blocked SYNCHRONOUSLY (`preventDefault`), and we apply it ourselves
+   * after "Continue" (`applyRangeEdit(…, true)`). "Cancel" has nothing to
+   * roll back: the value grid never drew it.
    *
-   * ⚠ Протягування без таких комірок обробник не чіпає — воно йде звичайним
-   * шляхом `afteredit` → `applyRangeEdit`.
+   * ⚠ A drag without such cells is not touched by the handler — it goes the usual
+   * way `afteredit` → `applyRangeEdit`.
    */
   const onBeforeRangeEdit = useCallback(
     (event: { detail: unknown; preventDefault: () => void }) => {
@@ -2749,7 +2749,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
       const detail = event.detail;
       const { captured } = captureRange(data, detail, rowKeyOf);
 
-      // ✎ D-461: комірки формул у діапазоні (протягування, Delete на кількох комірках).
+      // ✎ D-461: formula cells in a range (drag, Delete on several cells).
       const split = splitOverrideEdits(
         data,
         captured.map((edit) => edit.pending),
@@ -2800,31 +2800,31 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   }, [batchConfirm]);
 
   /**
-   * Ctrl+C: віддає ВИДІЛЕНЕ у форматі, який приймає Excel.
+   * Ctrl+C: gives the SELECTION in a format Excel accepts.
    *
-   * ⛔ Аудит 2026-09-16 §10.1: тут стояло `data.rows.map(...)` — уся таблиця,
-   * незалежно від виділення. Ctrl+C після виділення двох комірок кладе в буфер
-   * тисячі, і вставлене далі в Excel не має нічого спільного з тим, що людина
-   * позначила.
+   * ⛔ Audit 2026-09-16 §10.1: `data.rows.map(...)` stood here — the whole table,
+   * regardless of selection. Ctrl+C after selecting two cells put thousands
+   * into the buffer, and what was pasted into Excel had nothing in common with what the person
+   * had marked.
    *
-   * ⚠ Виділення читається з `ref`, а не питається в сітки: `getSelectedRange()`
-   * кореневого елемента віддає ОБІЦЯНКУ, а після завершення цього обробника
-   * `event.clipboardData` більше не приймає запис — чекати тут неможливо
-   * фізично (`selection.ts`).
+   * ⚠ The selection is read from the `ref`, not asked from the grid: `getSelectedRange()`
+   * of the root element returns a PROMISE, and after this handler finishes
+   * `event.clipboardData` no longer accepts writes — waiting here is physically
+   * impossible (`selection.ts`).
    *
-   * ⚠ «Нічого не виділено» лишається «уся таблиця» — свідома деградація:
-   * порожній буфер на Ctrl+C виглядав би як несправність, а в Excel Ctrl+C без
-   * виділення так само працює по всьому, що є під фокусом.
+   * ⚠ "Nothing selected" stays "the whole table" — a deliberate degradation:
+   * an empty buffer on Ctrl+C would look like a malfunction, and in Excel Ctrl+C without
+   * a selection likewise works on everything under focus.
    */
-  // T4-08: текст буфера - окремо від події, бо відкладене копіювання (після вікна коміту)
-  // події вже не має й пише через `navigator.clipboard`.
+  // T4-08: the buffer text is separate from the event, because a deferred copy (after the commit window)
+  // no longer has the event and writes via `navigator.clipboard`.
   const copyText = useCallback((): string | null => {
     if (data === undefined) return null;
 
-    // ⛔ `selection.current.range.from/toColumn` — індекси в сітці (див.
-    // `dataColumnIndexOf`): без поправки Ctrl+C на таблиці з підписами
-    // рядків копіював вікно, зсунуте на одну колонку, і за межею вибраного
-    // діапазону міг прихопити зайву колонку.
+    // ⛔ `selection.current.range.from/toColumn` are indexes in the grid (see
+    // `dataColumnIndexOf`): without the correction Ctrl+C on a table with row labels
+    // copied a window shifted by one column, and beyond the selected
+    // range could pick up an extra column.
     const range =
       selection.current === null
         ? null
@@ -2842,10 +2842,10 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
     const columns =
       range === null ? data.columns : data.columns.slice(range.fromColumn, range.toColumn + 1);
 
-    // ⛔ `cellText`, а не `String(...)`: після `e470777a` десяткове приходить
-    // рядком у масштабі колонки, і `String()` клав би в буфер
-    // `5.0000000000` замість `5` — у КОЖНУ комірку аркуша, який оператор
-    // потім вставляє в Excel. Число те саме, аркуш — нечитабельний.
+    // ⛔ `cellText`, not `String(...)`: after `e470777a` a decimal arrives
+    // as a string at the column scale, and `String()` would put
+    // `5.0000000000` instead of `5` into the buffer — into EVERY cell of the sheet the operator
+    // then pastes into Excel. The number is the same, the sheet is unreadable.
     return toClipboard(rows.map((row) => columns.map((column) => cellText(row.cells[column.code]))));
   }, [data]);
 
@@ -2862,27 +2862,27 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
 
   const applyHistory = useCallback(
     (edits: CellEdit[] | null) => {
-      // ⛔ F6-04: у режимі лише для читання (подано, закритий період, вузький
-      // екран) крок не пишеться — як і решта шляхів запису (`onPaste`, правки
-      // діапазону). Інакше екран показував «скасоване» значення в поданому
-      // аркуші, а відмовлений сервером пакет висів «не збережено» й блокував вихід.
+      // ⛔ F6-04: in read-only mode (submitted, closed period, narrow
+      // screen) the step is not written — like the other write paths (`onPaste`, range
+      // edits). Otherwise the screen showed an "undone" value in a submitted
+      // sheet, and a batch rejected by the server hung "not saved" and blocked leaving.
       if (edits === null || data === undefined || readOnly) return;
 
       const rowsByKey = rowIndexOf(data);
       const columnsByCode = columnIndexOf(data);
       const unsaved = pendingSlice(tableInstanceId, periodKey);
 
-      // ⛔ `G1-05`: Undo/Redo скасовує СВІЙ крок, а не те, що відтоді записав
-      // хтось інший (колега, імпорт, перерахунок після Recall). Доти крок ішов
-      // наосліп зі свіжою версією рядка й без `before` — сторож L8-20 мовчав, і
-      // сервер приймав запис поверх чужого значення. Тепер комірка, у якій
-      // зараз НЕ те значення, яке крок мав там лишити (`edit.before` — для
-      // Undo це його `after`, `UndoStack.undo` міняє їх місцями), не чіпається,
-      // а людині сказано, скільки таких. Обрано найбезпечніше для даних: чуже
-      // значення не затирається мовчки; перезаписати його можна звичайним
-      // введенням. «Показане» — незбережене зі сховища, якщо воно є, інакше кеш.
-      // Перевіряється ПЕРША зміна кожної комірки в порядку застосування: крок із
-      // двома правками однієї комірки інакше впирався б у проміжне значення.
+      // ⛔ `G1-05`: Undo/Redo undoes ITS OWN step, not what someone else has written
+      // since (a colleague, an import, a recalculation after Recall). Before, the step went
+      // blind with a fresh row version and without `before` — the L8-20 guard stayed silent, and
+      // the server accepted a write over someone else's value. Now a cell in which
+      // there is currently NOT the value the step was to leave there (`edit.before` — for
+      // Undo it is its `after`, `UndoStack.undo` swaps them) is not touched,
+      // and the person is told how many such cells. The safest option for data was chosen: someone else's
+      // value is not silently overwritten; it can be overwritten by ordinary
+      // input. "Shown" is the unsaved value from the store if there is one, otherwise the cache.
+      // The FIRST change of each cell in application order is checked: a step with
+      // two edits of one cell would otherwise run into the intermediate value.
       const decided = new Map<string, boolean>();
       const applicable: CellEdit[] = [];
       for (const edit of edits) {
@@ -2896,9 +2896,9 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
               : held.isEmpty
                 ? null
                 : held.value;
-          // ✎ D-461: крок чекає, що комірку рахує ФОРМУЛА (`manualBefore === null`), — число там могло змінитися
-          // перерахунком, і це не «чужа правка»: звіряється стан (немає ручного значення ні в зрізі, ні в
-          // незбереженому), а не число.
+          // ✎ D-461: the step expects the cell to be computed by a FORMULA (`manualBefore === null`) — the number there could have changed
+          // through recalculation, and that is not "someone else's edit": the state is compared (no manual value either in the slice or in
+          // the unsaved), not the number.
           ok =
             edit.manualBefore === null
               ? (held === undefined
@@ -2917,8 +2917,8 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
 
       if (applicable.length === 0) return;
 
-      // ✎ D-461: стан «після» — ручне значення з ТІЄЮ САМОЮ причиною (позначка до запиту: її читає `buildRequest`)
-      // або повернення формули (значення `null`, причина не потрібна).
+      // ✎ D-461: the "after" state — a manual value with THE SAME reason (a mark before the request: `buildRequest` reads it)
+      // or the return of the formula (value `null`, no reason needed).
       for (const edit of applicable) {
         const write = historyWriteOf(edit);
         if (write.reason !== null) markOverrideReason(tableInstanceId, periodKey, [edit], write.reason);
@@ -2931,10 +2931,10 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
           value: historyWriteOf(edit).value,
           isEmpty: false,
           baseVersion: rowsByKey.get(edit.rowKey)?.rowVersion ?? null,
-          // ⚠ L8-20: значення кешу в мить кроку — за ним `withKnownVersions`
-          // упізнає чужу правку, якщо крок чекатиме повтору.
+          // ⚠ L8-20: the cache value at the moment of the step — `withKnownVersions` uses it
+          // to recognise someone else's edit if the step waits for a retry.
           before: valueOf(data, edit.rowKey, edit.columnCode, rowsByKey),
-          // ⛔ X2-03: текстова колонка — звіряти дослівно (`G1-06`), як у `captureEdit`.
+          // ⛔ X2-03: a text column — compare verbatim (`G1-06`), as in `captureEdit`.
           ...(isTextColumnType(columnsByCode.get(edit.columnCode)?.dataType) ? { text: true } : {}),
         })),
       );
@@ -2942,12 +2942,12 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
     [data, readOnly, saveThroughStore, touchHistory, tableInstanceId, periodKey],
   );
 
-  /** ✎ fx-doc-workflow-ux AC-2: «Відкинути» — усі незбережені правки повертаються до збереженого значення. */
+  /** ✎ fx-doc-workflow-ux AC-2: "Discard" — all unsaved edits return to the saved value. */
   const discardUnsaved = useCallback(() => {
     for (const edit of [...pending.values()]) discardPendingEdit(tableInstanceId, periodKey, edit);
   }, [pending, tableInstanceId, periodKey]);
 
-  // ✎ fx-doc-workflow-ux AC-2 (A-22): ввід у комірку лише для читання не мовчить — коротке пояснення (раз на комірку).
+  // ✎ fx-doc-workflow-ux AC-2 (A-22): input into a read-only cell is not silent — a short explanation (once per cell).
   const readOnlyHinted = useRef<string | null>(null);
   const explainReadOnlyKey = useCallback(
     (event: React.KeyboardEvent<HTMLDivElement>) => {
@@ -2992,12 +2992,12 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
         return;
       }
 
-      // AN-28/L8-03: undo/redo у відкритому редакторі - над текстом поля, не над сіткою.
-      // (Ctrl+S лишається: зберегти все.)
+      // AN-28/L8-03: undo/redo in an open editor - over the field text, not over the grid.
+      // (Ctrl+S stays: save everything.)
       if (isInCellEditor(event.target)) return;
 
-      // ⛔ F6-04: перевірка ДО `history.current.undo()` — інакше крок знімався б
-      // зі стека й губився, хоча нічого не застосовано.
+      // ⛔ F6-04: the check goes BEFORE `history.current.undo()` — otherwise the step would be removed
+      // from the stack and lost, although nothing was applied.
       if (readOnly && (shortcut === 'undo' || shortcut === 'redo')) {
         event.preventDefault();
         return;
@@ -3014,21 +3014,21 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
         applyHistory(history.current.redo());
       }
     },
-    // ⛔ `V-15`: `applyHistory` у залежностях ОБОВ'ЯЗКОВИЙ. Тут стояло лише
-    // `[pending, save]`, і обробник тримав `applyHistory` того рендера, де його
-    // створили, — зі старим `data`. Undo/redo зберігають повз сховище
-    // (`pending` не змінюється), тож обробник не оновлювався: Ctrl+Y брав
-    // крок зі стека, а зберігав зі старими версіями рядків або не зберігав
-    // зовсім (`data === undefined` першого рендера) — кнопки ж працювали.
+    // ⛔ `V-15`: `applyHistory` in the dependencies is MANDATORY. Only
+    // `[pending, save]` stood here, and the handler held the `applyHistory` of the render in which it
+    // was created — with the old `data`. Undo/redo save bypassing the store
+    // (`pending` does not change), so the handler was not refreshed: Ctrl+Y took
+    // a step from the stack but saved with stale row versions or did not save
+    // at all (`data === undefined` of the first render) — while the buttons worked.
     [pending, save, applyHistory, readOnly, explainReadOnlyKey],
   );
 
   /**
-   * Конфлікт, що ще стосується незбереженого (`B-09`).
+   * A conflict that still concerns the unsaved (`B-09`).
    *
-   * ⚠ Комірка, яку людина вже виправила іншим шляхом (нова правка, скасування
-   * до збереженого), з панелі зникає: розв'язувати там більше нічого. Немає
-   * жодної — немає й панелі.
+   * ⚠ A cell the person has already fixed another way (a new edit, a cancellation
+   * to the saved) disappears from the panel: there is nothing more to resolve there. No
+   * cells — no panel.
    */
   const shownConflict = useMemo<OpenConflict | null>(() => {
     if (openConflict === null) return null;
@@ -3044,12 +3044,12 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   }, [openConflict, pending]);
 
   /**
-   * «Keep mine»: мої значення конфліктних рядків — ще раз, із ЧИННОЮ версією,
-   * яку назвав сервер (`conflicts[].currentVersion`).
+   * "Keep mine": my values of the conflicting rows — once more, with the CURRENT version
+   * named by the server (`conflicts[].currentVersion`).
    *
-   * ⚠ Після відповіді зріз перечитується: успіх підняв версію рядка, але
-   * чужі значення інших комірок того самого рядка кеш так і не бачив — без
-   * перечитування сітка показувала б їх старими.
+   * ⚠ After the response the slice is re-read: success raised the row version, but
+   * the other cells' values of the same row written by someone else were never seen by the cache — without
+   * the re-read the grid would show them stale.
    */
   const keepMine = useCallback(async () => {
     if (shownConflict === null) return;
@@ -3068,12 +3068,12 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   }, [shownConflict, pending, save, slice]);
 
   /**
-   * «Discard mine»: мої значення конфліктних комірок викидаються, сітка
-   * показує чинні.
+   * "Discard mine": my values of the conflicting cells are thrown away, the grid
+   * shows the current ones.
    *
-   * ⚠ Лише КОНФЛІКТНІ комірки: інші незбережені правки того самого рядка —
-   * не предмет цього рішення, і вони поїдуть звичайним шляхом уже з версією,
-   * яку принесе перечитаний зріз.
+   * ⚠ ONLY the CONFLICTING cells: other unsaved edits of the same row are
+   * not the subject of this decision, and they will go the usual way, with the version
+   * brought by the re-read slice.
    */
   const discardMine = useCallback(() => {
     if (shownConflict === null) return;
@@ -3089,68 +3089,68 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
     }
 
     setOpenConflict(null);
-    // ✎ AC-2 (doc-flow-ui-polish): відмова конфлікту поставила банер «не збережено»; правку відкинуто — банер більше ні до чого.
+    // ✎ AC-2 (doc-flow-ui-polish): the conflict refusal set a "not saved" banner; the edit was discarded — the banner is no longer relevant.
     setSaveError(null);
     setSaveErrorReasons([]);
     void slice.refetch();
   }, [shownConflict, pending, tableInstanceId, periodKey, slice]);
 
-  // ⚠ Правило порожнечі — у чистому модулі `emptiness.ts`, а не тут: воно
-  // різне для фіксованої і динамічної таблиці (`S-13`), і саме тому має бути
-  // перевіреним окремо від сітки, яку в jsdom не рендерять.
+  // ⚠ The emptiness rule is in the pure module `emptiness.ts`, not here: it
+  // differs for a fixed and a dynamic table (`S-13`), and that is why it must be
+  // verified separately from the grid, which is not rendered in jsdom.
   const sliceEmpty = useCallback(
     (loaded: TableSliceDto) => isSliceEmpty(loaded, allowsDynamicRows),
     [allowsDynamicRows],
   );
 
-  /** Чи справа саме в колонках — від цього залежить, що написано в порожньому стані. */
+  /** Whether it is specifically about columns — what is written in the empty state depends on this. */
   const noColumns = isMissingColumns(data);
 
-  // ⛔ Q-30x (Critical): нормалізація Enter для клавіатур без сучасного
-  // `KeyboardEvent.key` (`keyboardCompat.ts`) — сама причина Finding 1.
-  // Слухач на КОНТЕЙНЕРІ з `capture: true` спрацьовує РАНІШЕ за bubble-
-  // обробник RevoGrid на `<input>` редактора, тож дописує `key`, ще до
-  // того, як бібліотека встигне його прочитати і мовчки нічого не зробити.
+  // ⛔ Q-30x (Critical): Enter normalization for keyboards without a modern
+  // `KeyboardEvent.key` (`keyboardCompat.ts`) — the very cause of Finding 1.
+  // A listener on the CONTAINER with `capture: true` fires BEFORE the RevoGrid
+  // bubble handler on the editor `<input>`, so it fills in `key` before
+  // the library manages to read it and silently do nothing.
   //
-  // ⚠ Callback-ref, а не `useRef` + `useEffect([])`: контейнер рендериться
-  // лише в дочірній функції `AsyncBoundary`, ПІСЛЯ завантаження зрізу — ефект
-  // із порожніми залежностями спрацював би раз, до монтування вузла, і ніколи
-  // більше. Callback-ref натомість викликається рівно тоді, коли вузол
-  // з'являється чи зникає, незалежно від умовного рендеру.
+  // ⚠ A callback ref, not `useRef` + `useEffect([])`: the container is rendered
+  // only in the child function of `AsyncBoundary`, AFTER the slice loads — an effect
+  // with empty dependencies would fire once, before the node mounts, and never
+  // again. A callback ref instead is called exactly when the node
+  // appears or disappears, regardless of conditional rendering.
   //
-  // ⛔ Аудит §10.1: тим самим callback-ref підписуємось і на події ВИДІЛЕННЯ
-  // (`selection.ts`). Причина та сама, що вище: контейнер існує лише після
-  // завантаження зрізу, тож ефект із порожніми залежностями його не побачив би
-  // — а `focuscell`/`setrange` треба слухати на вузлі, до якого вони
-  // піднімаються з тіньового дерева `revo-grid`.
+  // ⛔ Audit §10.1: with the same callback ref we also subscribe to SELECTION events
+  // (`selection.ts`). The reason is the same as above: the container exists only after
+  // the slice loads, so an effect with empty dependencies would not see it
+  // — and `focuscell`/`setrange` must be listened for on the node they
+  // bubble up to from the `revo-grid` shadow tree.
   /**
-   * Висота рядка сітки — `UI-03`.
+   * Grid row height — `UI-03`.
    *
-   * ⛔ Числом, а не CSS-ом, і це не вибір: RevoGrid віртуалізує подання —
-   * рахує, скільки рядків помістилося і на скільки пікселів зсунути полотно.
-   * Висота, задана стилем повз `rowSize`, посунула б намальоване відносно
-   * того, що бібліотека вважає видимим: комірка під курсором виявилася б не
-   * тією, у яку йде введення.
+   * ⛔ A number, not CSS, and this is not a choice: RevoGrid virtualizes the view —
+   * it counts how many rows fit and by how many pixels to shift the canvas.
+   * A height set by style bypassing `rowSize` would shift what is drawn relative to
+   * what the library considers visible: the cell under the cursor would turn out to be
+   * not the one the input goes to.
    *
-   * ⚠ Значення — з тієї самої змінної `--ecr-row-height`, що її читають усі
-   * таблиці (`tokens.css`), а не з окремого числа: інакше сітка документа
-   * жила б у власній щільності, розходячись із рештою екрана на кожну зміну
-   * макета.
+   * ⚠ The value is from the same `--ecr-row-height` variable read by all
+   * tables (`tokens.css`), not a separate number: otherwise the document grid
+   * would live in its own density, diverging from the rest of the screen on every layout
+   * change.
    *
-   * ⚠ `theme` лишається `compact` НЕЗАЛЕЖНО від щільності, і це свідомо.
-   * «Тема» RevoGrid — це шкура (шрифт `Nunito`, шапка капслоком, зашиті
-   * `#000`/`#f8f9fa` у `theme=default`), а не щільність; міняти її разом із
-   * висотою рядка означало б міняти шрифт і кольори шапки — і вийти
-   * з-під сторожа контрасту, зведеного саме для `[theme=compact]`
+   * ⚠ `theme` stays `compact` REGARDLESS of density, and this is deliberate.
+   * The RevoGrid "theme" is a skin (the `Nunito` font, an all-caps header, hardcoded
+   * `#000`/`#f8f9fa` in `theme=default`), not density; changing it together with
+   * the row height would mean changing the font and header colours — and falling
+   * out of the contrast guard built exactly for `[theme=compact]`
    * (`gridCellContrast.test.ts`).
    */
   const rowSize = useRowHeight();
 
-  // T4-02: слухач `paste` на `document` живе в колбеку ref-а, що не
-  // перестворюється на кожну правку, — тож бере актуальний `onPaste` з ref.
+  // T4-02: the `paste` listener on `document` lives in a ref callback that is not
+  // recreated on every edit — so it takes the current `onPaste` from a ref.
   const onPasteRef = useRef(onPaste);
 
-  // ✎ integ-fx-grid-freshness AC-4: розмір сітки для Home/End/PageDown (слухач ставиться один раз — читає ref).
+  // ✎ integ-fx-grid-freshness AC-4: grid size for Home/End/PageDown (the listener is set once — it reads a ref).
   const keyNavExtent = useRef((): GridExtent | null => null);
   keyNavExtent.current = () => {
     const node = gridContainer.current;
@@ -3162,9 +3162,9 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   const gridListenersCleanup = useRef<(() => void)[]>([]);
   const gridContainer = useRef<HTMLDivElement | null>(null);
 
-  // AN-39/L8-16: вставка за 70-250 мс після Enter (макрос, сканер) лягала в ПОПЕРЕДНЮ комірку -
-  // фокус ще не перейшов. Тут її відкладено до кінця вікна коміту (`keyCommitGate`); текст
-  // буфера читається синхронно (потім `clipboardData` уже недоступний).
+  // AN-39/L8-16: a paste 70-250 ms after Enter (macro, scanner) landed in the PREVIOUS cell -
+  // focus had not moved yet. Here it is deferred until the end of the commit window (`keyCommitGate`); the buffer
+  // text is read synchronously (`clipboardData` is unavailable afterwards).
   const onPasteGated = useCallback(
     (event: React.ClipboardEvent<HTMLDivElement>) => {
       const container = gridContainer.current;
@@ -3192,11 +3192,11 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   );
   onPasteRef.current = onPasteGated;
 
-  // T4-08 (копія L8-16 для Ctrl+C): Ctrl+C одразу після Enter копіював ПОПЕРЕДНЄ виділення -
-  // фокус і виділення ще не перейшли. У вікні коміту копіювання відкладається до його кінця
-  // і пише текст НОВОГО виділення через `navigator.clipboard` (`clipboardData` події тоді
-  // вже недоступний). ⚠ Без перевірки `isInCellEditor`: вікно коміту - це редактор, що
-  // ЗАКРИВАЄТЬСЯ, і копіювати з нього нічого.
+  // T4-08 (copy of L8-16 for Ctrl+C): Ctrl+C right after Enter copied the PREVIOUS selection -
+  // focus and selection had not moved yet. In the commit window copying is deferred until its end
+  // and writes the text of the NEW selection via `navigator.clipboard` (the event's `clipboardData` is then
+  // unavailable). ⚠ Without the `isInCellEditor` check: the commit window is an editor that is
+  // CLOSING, and there is nothing to copy from it.
   const copyTextRef = useRef(copyText);
   copyTextRef.current = copyText;
   const writeDeferredCopyRef = useRef((): void => undefined);
@@ -3229,17 +3229,17 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
 
       gridListenersCleanup.current = [
         installEnterKeyCompat(node),
-        // A2: F2 відкриває редактор поточної комірки тим самим шляхом, що й Enter.
+        // A2: F2 opens the editor of the current cell by the same path as Enter.
         installF2Edit(node),
-        // ⛔ T3-01: швидкий ввід (сканер, макрос) не мусить склеювати значення —
-        // клавіші після Enter/Tab стають у чергу до кінця переходу фокуса.
+        // ⛔ T3-01: fast input (scanner, macro) must not glue values together —
+        // keys after Enter/Tab are queued until the focus move finishes.
         installKeyCommitGate(node),
-        // ⛔ T5-02: Ctrl+C у вікні коміту, коли `copy` летить у `<body>`.
+        // ⛔ T5-02: Ctrl+C in the commit window, when `copy` flies to `<body>`.
         installCopyDefer(node, () => writeDeferredCopyRef.current()),
-        // Групові заголовки: мітка групи центрується над видимою частиною клітинки при прокрутці.
+        // Group headers: the group label is centred over the visible part of the cell when scrolling.
         attachStickyGroupLabels(node),
-        // Повний текст обрізаного заголовка, групи чи комірки: делеговані слухачі на корені, одна підказка.
-        // ✎ doc-header-1366-4 (бюджет PSS-20): підказка потрібна лише при наведенні - модуль вантажиться окремо одразу після монтування.
+        // Full text of a truncated header, group or cell: delegated listeners on the root, one tooltip.
+        // ✎ doc-header-1366-4 (PSS-20 budget): the tooltip is needed only on hover - the module loads separately right after mounting.
         (() => {
           let uninstall: (() => void) | undefined;
           let disposed = false;
@@ -3256,14 +3256,14 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
           const tracker = trackEditorTouched(node);
           editorTouched.current = tracker;
 
-          // ⛔ F6-02: набране, але не зафіксоване значення є лише в полі
-          // відкритого редактора — у сховищі його немає, тож `registerUnloadFlush`
-          // (дивиться на сховище) про нього не знає, а маячку нічого везти.
-          // Закриття вкладки чи F5 губили його мовчки. Єдиний чесний захист —
-          // рідне питання браузера, і лише коли людина справді щось увела
-          // (`editorTouched`): відкритий без введення редактор не питає.
-          // Сеанс закрито (вихід, зміна в іншій вкладці) — без питання, як і в
-          // `useDocumentPending`: зберегти вже нема чим.
+          // ⛔ F6-02: a typed but not committed value exists only in the field of
+          // the open editor — it is not in the store, so `registerUnloadFlush`
+          // (which looks at the store) does not know about it, and the beacon has nothing to carry.
+          // Closing the tab or F5 lost it silently. The only honest protection is
+          // the browser's native prompt, and only when the person really typed something
+          // (`editorTouched`): an editor opened without input does not ask.
+          // The session is closed (logout, change in another tab) — no prompt, as in
+          // `useDocumentPending`: there is nothing left to save.
           const onUnload = (event: BeforeUnloadEvent): void => {
             if (isSessionClosed() || !tracker.isTouched() || node.querySelector('.edit-input-wrapper') === null) return;
 
@@ -3279,8 +3279,8 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
           };
         })(),
         blockNativePaste(node),
-        // ⛔ T4-02: Ctrl+V після закриття редактора, коли фокус на `<body>`.
-        // Лише озброєна сітка й лише з реальним виділенням (без кута (0,0)).
+        // ⛔ T4-02: Ctrl+V after closing the editor, when focus is on `<body>`.
+        // Only an armed grid and only with a real selection (without the (0,0) corner).
         installBodyPasteRedirect(
           node,
           (event) => onPasteRef.current(event as unknown as React.ClipboardEvent<HTMLDivElement>),
@@ -3288,18 +3288,18 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
         ),
         trackSelection(node, (next) => {
           selection.current = next;
-          // ✎ UI-23: рядок стану під сіткою читає виділення зі сховища.
+          // ✎ UI-23: the status row under the grid reads the selection from the store.
           publishSelection(tableInstanceId, periodKey, next.range);
         }, () => pinnedStartRef.current),
 
-        // ⛔ `UI-08`: фокус публікується у СХОВИЩЕ, а не в стан компонента.
-        // Стан тут коштував би перебудови всього опису колонок (`gridColumns`,
-        // до 60 замикань) на кожну стрілку клавіатури; сховище будить рівно
+        // ⛔ `UI-08`: focus is published to the STORE, not to component state.
+        // State here would cost a rebuild of the whole column description (`gridColumns`,
+        // up to 60 closures) on every arrow key; the store wakes exactly
         // `GridFormulaBar` (`focusStore.ts`).
         trackFocusedCell(node, (cell) => {
           publishFocus(tableInstanceId, periodKey, cell);
         }, () => pinnedStartRef.current),
-        // ✎ integ-fx-grid-freshness AC-4 (тестер A-15): Home/End/Ctrl+Home/Ctrl+End/PageUp/PageDown — у межах сітки.
+        // ✎ integ-fx-grid-freshness AC-4 (tester A-15): Home/End/Ctrl+Home/Ctrl+End/PageUp/PageDown — within the grid.
         installGridKeyNav(node, {
           extent: () => keyNavExtent.current(),
           pinnedStart: () => pinnedStartRef.current,
@@ -3317,19 +3317,19 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
     [tableInstanceId, periodKey],
   );
 
-  // ⛔ integ-fx-grid-freshness AC-3 (тестер A-03: «100» збережено як «10»): нові рядки зрізу не доходять до RevoGrid посеред вводу.
+  // ⛔ integ-fx-grid-freshness AC-3 (tester A-03: "100" saved as "10"): new slice rows do not reach RevoGrid in the middle of typing.
   const gridContainerOf = useCallback(() => gridContainer.current, []);
   const sourceRows = useHeldWhileEditing(rows, gridContainerOf);
 
   /*
-   * ⛔ `ФВ-5.6`: перехід від зауваження перевірки до комірки. Чекає ЗРІЗУ, а не
-   * лише монтування: до його приходу немає ні рядків, щоб знайти `rowKey`, ні
-   * самої `revo-grid` (вона рендериться всередині `AsyncBoundary`).
+   * ⛔ `FR-5.6`: navigation from a validation remark to a cell. Waits for the SLICE, not
+   * just mounting: before it arrives there are neither rows to find the `rowKey`, nor
+   * the `revo-grid` itself (it is rendered inside `AsyncBoundary`).
    *
-   * ⚠ Рядка в зрізі немає (видалений динамічний рядок, зауваження старішої
-   * перевірки) — перехід завершується тим, що вже зроблено: `SheetTables`
-   * прокрутив до таблиці. Вигадувати «найближчий» рядок — гірше, ніж чесно
-   * лишитися на таблиці.
+   * ⚠ The row is not in the slice (a deleted dynamic row, a remark of an older
+   * validation) — navigation ends with what has already been done: `SheetTables`
+   * scrolled to the table. Inventing a "nearest" row is worse than honestly
+   * staying on the table.
    */
   useEffect(() => {
     if (navigateTo === null || navigateTo.rowKey === null || data === undefined) return;
@@ -3347,7 +3347,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
     }
 
     const column = data.columns[dataColumnIndexOf(coordinate.x, data)];
-    // ✎ Огляд M4 (4): `FirstRowKey` — ключ підсвітки за справжнім рядком, на який перейшли.
+    // ✎ Review M4 (4): `FirstRowKey` — the highlight key by the real row navigated to.
     const rowKey = data.rows[coordinate.y]?.rowKey ?? navigateTo.rowKey;
     if (column !== undefined) {
       setNavigated({ key: cellKey(rowKey, column.code), seq: request.seq });
@@ -3355,16 +3355,16 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
 
     void revealGridCell(node, coordinate, pinnedStartRef.current, navigateTo.keepPage !== true, navigateTo.keepPage === true)
       .then((revealed) => {
-        // ⛔ Програмний `setCellsFocus` НЕ шле DOM-подію `focuscell` (її шле лише курсор людини), тож без цього
-        // рядок формули й інспектор (History «This cell», Info) не бачили б комірки, до якої перейшли від
-        // зауваження чи з журналу аркуша, хоч підсвітка й фокус стоять на ній.
+        // ⛔ A programmatic `setCellsFocus` does NOT send the `focuscell` DOM event (only the human cursor sends it), so without this
+        // the formula bar and inspector (History "This cell", Info) would not see the cell navigated to from
+        // a remark or from the sheet log, although the highlight and focus are on it.
         if (revealed) publishFocus(tableInstanceId, periodKey, { rowIndex: coordinate.y, columnIndex: coordinate.x });
       })
       .finally(() => completeCellNavigation(request.seq));
   }, [navigateTo, data, tableInstanceId, periodKey]);
 
-  // ⚠ Таймер окремо від переходу: запит завершується одразу після фокуса, і
-  // прибирання ефекту переходу гасило б підсвітку ще до того, як її побачать.
+  // ⚠ The timer is separate from the navigation: the request finishes right after focus, and
+  // cleaning up the navigation effect would extinguish the highlight before it is seen.
   useEffect(() => {
     if (navigated === null) return;
 
@@ -3373,8 +3373,8 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
     return () => clearTimeout(timer);
   }, [navigated]);
 
-  // ✎ D-461: перехід до попередньої/наступної ручної комірки (по колу, у порядку сітки) — тим самим шляхом, що й
-  // перехід від зауваження: прокрутка, фокус, підсвітка.
+  // ✎ D-461: navigation to the previous/next manual cell (cyclic, in grid order) — by the same path as
+  // navigation from a remark: scroll, focus, highlight.
   const manualCursor = useRef(-1);
   const goToManual = useCallback(
     (step: 1 | -1) => {
@@ -3401,13 +3401,13 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
     [manualIndex, data, tableInstanceId, periodKey],
   );
 
-  // ⚠ `ФВ-14.26`: спінер на кнопці — лише після 100 мс дії, не з першого кадру.
+  // ⚠ `FR-14.26`: the spinner on the button — only after 100 ms of the action, not from the first frame.
   const saveLoading = usePendingLoading(isPending);
   const addRowLoading = usePendingLoading(addRow.isPending);
-  // ✎ D9: грант не дозволяє правити жодну вхідну комірку — «Add row» вимкнена з причиною.
-  // ✎ AC-5 п.4: вузьке вікно — рідкісні дії з рядками в «⋯» (порядок кнопок не змінюється).
-  // ✎ fx-grid-toolbar-gap: з відкритим інспектором/Discussion (1181–1800 px) робоча область ~560 px — дії з рядками теж у «⋯»,
-  // і панель лишається ОДНИМ рядком (раніше резервували висоту двох рядків: порожня смуга ~32 px над підказкою).
+  // ✎ D9: the grant does not allow editing any input cell — "Add row" is disabled with a reason.
+  // ✎ AC-5 item 4: narrow window — rare row actions in "⋯" (the button order does not change).
+  // ✎ fx-grid-toolbar-gap: with an open inspector/Discussion (1181–1800 px) the work area is ~560 px — row actions go into "⋯" too,
+  // and the panel stays ONE row (previously the height of two rows was reserved: an empty ~32 px strip above the hint).
   const narrowMedia = useMediaQuery(NarrowToolbarQuery, false, { getInitialValueInEffect: false }) === true;
   const midWidth = useMediaQuery(PanelNarrowQuery, false, { getInitialValueInEffect: false }) === true;
   const sidePanelOpen = useSidePanelOpen();
@@ -3416,9 +3416,9 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   const addRowDenial = useMemo(() => (data === undefined ? null : addRowDenialOf(data)), [data]);
 
   /*
-   * ✎ DOCUX L7: повідомлення сітки — у рядку повідомлень сторінки (один рядок над сітками) і повністю — у вкладці Status
-   * інспектора. Збій збереження й конфлікт зупиняють наступну дію — `blocking` (у рядку завжди видимі) + позначки комірок.
-   * Без рядка (сітка поза сторінкою документа) — блоки на місці, як і раніше.
+   * ✎ DOCUX L7: grid messages — in the page messages row (one row above the grids) and in full — in the inspector Status
+   * tab. A save failure and a conflict stop the next action — `blocking` (always visible in the row) + cell marks.
+   * Without a row (grid outside a document page) — the blocks are in place, as before.
    */
   const openStatus = useOpenStatus();
   const tableKey = `${String(tableInstanceId)}:${String(periodKey)}`;
@@ -3478,8 +3478,8 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
         },
   );
   const conflictBlock = shownConflict !== null && data !== undefined ? (
-        // ⛔ «Перезаписати мовчки» не є опцією: людина бачить своє і чуже
-        // значення поруч, чия правка і коли, — і вирішує сама (`B-09`).
+        // ⛔ "Overwrite silently" is not an option: the person sees their own and the other
+        // value side by side, whose edit and when — and decides themselves (`B-09`).
         <Suspense fallback={null}>
         <ConflictPanel
           conflict={shownConflict}
@@ -3542,23 +3542,23 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
         },
   );
 
-  // ✎ perf-doc93: зрізу ще немає, перший екран є і він — не вся таблиця: показ перших рядків (лише читання).
+  // ✎ perf-doc93: the slice is not there yet, the first screen is, and it is not the whole table: showing the first rows (read-only).
   if (data === undefined && slice.isPending && head.data !== undefined && head.data.totalRows > head.data.slice.rows.length) {
     return <SliceHeadPreview slice={head.data.slice} totalRows={head.data.totalRows} />;
   }
 
   return (
     /*
-     * ⛔ Чотири стани і тут (`ФВ-14.21`). Раніше зріз мав два: «вантажиться» і
-     * «не вдалося», а таблиця без жодного рядка малювалася як звичайна порожня
-     * сітка — тобто «даних немає» замість «шаблон не має рядків для цього
-     * періоду». Це найдорожчий екран системи, і саме на ньому різниця
-     * коштує найбільше.
+     * ⛔ Four states here too (`FR-14.21`). Before, the slice had two: "loading" and
+     * "failed", and a table with no rows at all was drawn like an ordinary empty
+     * grid — i.e. "no data" instead of "the template has no rows for this
+     * period". This is the most expensive screen of the system, and exactly here the difference
+     * costs the most.
      */
     <AsyncBoundary<TableSliceDto>
       isPending={slice.isPending}
-      // AN-39 / L8-11: збій ФОНОВОГО перезапиту зрізу (дані вже є) не підміняє сітку на
-      // помилку - це розмонтувало б редактор, Undo і панель конфлікту; він іде банером.
+      // AN-39 / L8-11: a failure of a BACKGROUND slice re-request (data already present) does not replace the grid with
+      // an error - that would unmount the editor, Undo and the conflict panel; it goes as a banner.
       error={data === undefined ? slice.error : null}
       data={data}
       isEmpty={sliceEmpty}
@@ -3570,23 +3570,23 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
       {() => (
     <Stack gap="xs" onPaste={onPasteGated} onCopy={onCopyGated} onKeyDown={onKeyDown}>
       {/*
-       * ⛔ Перше, що видно: довідник не завантажився. Раніше тут не було
-       * НІЧОГО — випадний список у комірці просто ставав порожнім, і оператор
-       * читав це як «довідник не наповнили».
+       * ⛔ The first thing visible: the registry did not load. Before, there was
+       * NOTHING here — the dropdown in the cell just became empty, and the operator
+       * read it as "the registry was not filled".
        */}
       {lookupError !== null && <ErrorAlert error={lookupError} onRetry={refetchLookups} />}
       {slice.error !== null && <ErrorAlert error={slice.error} onRetry={() => void slice.refetch()} />}
 
       {/*
-       * ✎ integ-ux-inspector-textsize-required AC-5 (людина 29.11, панель 9.07: «кнопки бігають по горизонталі то вліво, то
-       * вправо»): статуси («Saved», «Recalculating…», «N required cells empty ‹ ›») стояли МІЖ кнопками, і зміна тексту
-       * зсувала «Add row / Delete row / Lock rows». Тепер — дві зони з постійним порядком: ліворуч редагування (Undo, Redo,
-       * колір, закріплення; умовні кнопки — у кінці зони), праворуч дії з рядками; статуси — окремим рядком стану під
-       * панеллю (постійна висота: сітка теж не стрибає).
+       * ✎ integ-ux-inspector-textsize-required AC-5 (person 29.11, panel 9.07: "buttons jump horizontally, now left, now
+       * right"): statuses ("Saved", "Recalculating…", "N required cells empty ‹ ›") stood BETWEEN the buttons, and a text change
+       * shifted "Add row / Delete row / Lock rows". Now — two zones with a constant order: editing on the left (Undo, Redo,
+       * colour, freezing; conditional buttons — at the end of the zone), row actions on the right; statuses — a separate status row under
+       * the panel (constant height: the grid does not jump either).
        */}
       <div className="ecr-grid-toolbar" data-grid-toolbar="" key={historyRevision}>
       <Group gap="xs" className="ecr-grid-toolbar-zone" data-grid-toolbar-zone="edit">
-        {/* ✎ AC-5 (doc-flow-ui-polish): кнопка вимкнена — коротке пояснення чому (лист лише для читання / нема що скасовувати). */}
+        {/* ✎ AC-5 (doc-flow-ui-polish): the button is disabled — a short explanation why (the sheet is read-only / nothing to undo). */}
         <Button
           variant="default"
           disabled={readOnly || !history.current.canUndo}
@@ -3614,8 +3614,8 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
           pending={cellStyles.isPending}
         />
         </Suspense>
-        {/* ✎ AC-5 п.3: рідкісні дії й фільтри (закріплення колонок, «лише ручні значення», скинути ширини) — у меню
-            «View ▾»: панель коротка, і їхня поява/зникнення не зсуває кнопок. */}
+        {/* ✎ AC-5 item 3: rare actions and filters (column freezing, "manual values only", reset widths) — in the
+            "View ▾" menu: the panel is short, and their appearing/disappearing does not shift the buttons. */}
         <Popover position="bottom-start" shadow="md" withinPortal>
           <Popover.Target>
             <Button variant="default" rightSection={<span aria-hidden="true">▾</span>} data-grid-view-menu="">
@@ -3640,8 +3640,8 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
             </Suspense>
           </Popover.Dropdown>
         </Popover>
-        {/* ✎ D-461: повернути формулу у виділених ручних комірках (те саме робить Delete).
-            ✎ D-603: ручні замість PI — «Повернути значення з PI» (той самий PATCH `null`). */}
+        {/* ✎ D-461: restore the formula in the selected manual cells (Delete does the same).
+            ✎ D-603: manual instead of PI — "Restore value from PI" (the same PATCH `null`). */}
         {restorableCells.length > 0 && view !== undefined && (
           <Button variant="default" onClick={restoreFormula} data-restore-formula>
             {restoreLabelOf(overrideKindOf(view, restorableCells), restorableCells.length)}
@@ -3662,34 +3662,34 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
           </Suspense>
         )}
         {/*
-         * ⛔ `U-16`. Тут стояла ГОЛОВНА кнопка панелі — «Save (N)», завжди
-         * видима й майже завжди вимкнена, — і вона суперечила моделі
-         * роботи. Модель — АВТОЗБЕРЕЖЕННЯ (`autosave.ts`, дебаунс на
-         * документ): правильна правка після Enter доїжджає сама, `pending`
-         * порожніє, і кнопка лишається «Save (0)» вимкненою. Лічильник у неї
-         * з'являвся рівно тоді, коли сервер правку ВІДХИЛИВ, — тобто підпис
-         * обіцяв «стільки змін чекає збереження», а показував «стільки змін
-         * збереження не пройшли».
+         * ⛔ `U-16`. The MAIN panel button stood here — "Save (N)", always
+         * visible and almost always disabled — and it contradicted the work
+         * model. The model is AUTOSAVE (`autosave.ts`, a per-document
+         * debounce): a correct edit after Enter arrives by itself, `pending`
+         * becomes empty, and the button stays "Save (0)" disabled. Its counter
+         * appeared exactly when the server REJECTED an edit — i.e. the label
+         * promised "this many changes await saving", and showed "this many changes
+         * failed to save".
          *
-         * ⛔ Обрана модель: автозбереження лишається ЄДИНИМ способом
-         * зберегти, а кнопка перестає вдавати, що зберігає саме вона. Вона
-         * з'являється ТІЛЬКИ тоді, коли є що робити руками — коли останнє
-         * збереження відхилено, а правки досі не прийняті, — і називає те,
-         * що справді робить: «Retry save (N)».
+         * ⛔ The chosen model: autosave stays the ONLY way to
+         * save, and the button stops pretending that it does the saving. It
+         * appears ONLY when there is something to do by hand — when the last
+         * save was rejected and edits are still not accepted — and names what
+         * it really does: "Retry save (N)".
          *
-         * ⚠ Саме `saveStatus === 'error'`, а не сам лише `pending.size > 0`:
-         * між натисканням Enter і спрацюванням дебаунсу правки теж лежать у
-         * `pending`, і кнопка «повторити» в те вікно означала б «повтори
-         * те, чого ще не пробували». Про це вікно каже індикатор
-         * «зберігається» поруч, а не кнопка.
+         * ⚠ Exactly `saveStatus === 'error'`, not just `pending.size > 0`:
+         * between pressing Enter and the debounce firing, edits also lie in
+         * `pending`, and a "retry" button in that window would mean "repeat
+         * what has not been tried yet". That window is covered by the "saving"
+         * indicator next to it, not by the button.
          *
-         * ⚠ Поведінка збереження НЕ змінена: автозбереження навмисне, і
-         * жодного його виклику тут не прибрано — змінено лише підпис і
-         * видимість кнопки.
+         * ⚠ Save behaviour is NOT changed: autosave is deliberate, and
+         * no call of it was removed here — only the label and the
+         * visibility of the button changed.
          */}
         {/*
-         * ⚠ `V-01`: і тоді, коли останній пакет пройшов, а відхилені комірки
-         * лишились: автозбереження їх більше не везе, тож повтор — лише руками.
+         * ⚠ `V-01`: and also when the last batch went through but rejected cells
+         * remain: autosave no longer carries them, so a retry is only by hand.
          */}
         {(((saveStatus === 'error' || failedSave) && !busyWaiting) || rejections.size > 0) && pending.size > 0 && (
           <Button
@@ -3703,7 +3703,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
             {t('grid.retrySave', { count: pending.size })}
           </Button>
         )}
-        {/* ✎ fx-doc-workflow-ux AC-2 (A-07): відхилену правку не повторити — її можна лише повернути до збереженого. */}
+        {/* ✎ fx-doc-workflow-ux AC-2 (A-07): a rejected edit cannot be retried — it can only be returned to the saved value. */}
         {(((saveStatus === 'error' || failedSave) && !busyWaiting) || rejections.size > 0) && pending.size > 0 && (
           <Button variant="default" onClick={discardUnsaved} data-testid="grid-discard-unsaved">
             {t('grid.discardUnsaved', { count: pending.size })}
@@ -3712,10 +3712,10 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
 
       </Group>
       <Group gap="xs" className="ecr-grid-toolbar-zone ecr-grid-toolbar-zone--rows" data-grid-toolbar-zone="rows">
-        {/* ⛔ Кнопка є лише там, де рядки додає користувач, і зникає при
-            досягненні стелі. Показана в `Fixed` таблиці, вона обіцяла б те,
-            що сервер відхилить: склад рядків там заданий шаблоном, і «зайвий»
-            рядок зламав би і формули з діапазонами, і звірку з еталоном. */}
+        {/* ⛔ The button exists only where rows are added by the user, and disappears on
+            reaching the ceiling. Shown in a `Fixed` table, it would promise what
+            the server will reject: the row composition there is set by the template, and an "extra"
+            row would break both formulas with ranges and the reconciliation with the reference. */}
         {allowsDynamicRows && !rowsReadOnly && (
           <Button
             variant="default"
@@ -3723,7 +3723,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
             disabled={
               addRowDenial !== null || (maxDynamicRows !== null && (data?.rows.length ?? 0) >= maxDynamicRows)
             }
-            // ✎ D9: причина — підказкою кнопки (у вимкненої кнопки немає власного `title`-тексту).
+            // ✎ D9: the reason — as the button tooltip (a disabled button has no `title` text of its own).
             title={addRowDenial?.hint}
             aria-describedby={addRowDenial === null ? undefined : 'ecr-add-row-denial'}
             data-add-row-denied={addRowDenial?.reason}
@@ -3737,13 +3737,13 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
         )}
 
         {(() => {
-          /* ✎ AC-5 п.4: вузьке вікно — «Delete row» і «Lock rows» ховаються в «⋯» (той самий порядок); компоненти лишаються
-             змонтованими, поки меню відкрите (закривається лише кнопкою «⋯»): клік у діалозі підтвердження «Delete row» не має
-             його закрити й розмонтувати разом із діалогом. Прихованих `role=dialog` у DOM немає (вставка Ctrl+V поза сіткою, Esc). */
+          /* ✎ AC-5 item 4: narrow window — "Delete row" and "Lock rows" hide in "⋯" (the same order); the components stay
+             mounted while the menu is open (it closes only by the "⋯" button): a click in the "Delete row" confirmation dialog must not
+             close it and unmount it together with the dialog. There are no hidden `role=dialog` in the DOM (paste Ctrl+V outside the grid, Esc). */
           const rowActions = (
             <>
-              {/* ✎ D3-A: видалення рядка, доданого користувачем (діє на рядок фокусної комірки); підтвердження в
-                  самому компоненті. Той самий предикат видимості, що й «Додати рядок». */}
+              {/* ✎ D3-A: deleting a user-added row (acts on the row of the focused cell); confirmation in
+                  the component itself. The same visibility predicate as "Add row". */}
               {allowsDynamicRows && !rowsReadOnly && data !== undefined && (
                 <DeleteRowControl
                   documentId={documentId}
@@ -3754,8 +3754,8 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
                 />
               )}
 
-              {/* ✎ B139 (B75): «Заблокувати рядки…» (право `Document.RowLock`) і перелік блокувань таблиці. Не залежить
-                  від стану аркуша: блокування — окремий від погодження механізм (шаблони «без подання»). */}
+              {/* ✎ B139 (B75): "Lock rows…" (the `Document.RowLock` right) and the list of table locks. Does not depend
+                  on the sheet state: locking is a mechanism separate from approval (templates "without submission"). */}
               {lockTable !== null && data !== undefined && (
                 <RowLockControl
                   documentId={documentId}
@@ -3800,10 +3800,10 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
 
       {!conflictHosted && conflictBlock}
 
-      {/* ⛔ Директива «обов'язкові вхідні колонки методології»: Block — батч ВІДХИЛЕНО (ECR-CALC-0437),
-          комірки лишаються dirty, перелік розгорнуто. Warn (запис ПРОЙШОВ) — кнопкою в рядку інструментів вище
-          (`RequiredInputsSummary`, ✎ 25.11: не штовхає сітку під час введення). */}
-      {/* ✎ DOCUX L7: Block (запис відхилено) — у рядку повідомлень над сіткою (`required-blocked`), комірки — з рамкою 2 px. */}
+      {/* ⛔ Directive "required methodology input columns": Block — the batch is REJECTED (ECR-CALC-0437),
+          cells stay dirty, the list is expanded. Warn (the write PASSED) — a button in the toolbar row above
+          (`RequiredInputsSummary`, ✎ 25.11: does not push the grid during input). */}
+      {/* ✎ DOCUX L7: Block (write rejected) — in the messages row above the grid (`required-blocked`), cells — with a 2 px frame. */}
       {!blockedHosted && (
         <Suspense fallback={null}>
           <RequiredInputsBlockedAlert cells={requiredInputBlocked} columns={data?.columns ?? []} rows={data?.rows ?? []} />
@@ -3812,10 +3812,10 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
 
       {!patchHosted && patchBlock}
 
-      {/* ⛔ `UI-08`: рядок формули НАД сіткою — там, де він стоїть в Excel і
-          де око шукає «що в комірці, на якій я стою». Під сіткою його
-          закривав би закріплений рядок підсумків. */}
-      {/* ✎ fx-live-b64-meds AC-3: підказка й рядок стану — в ОДНОМУ ряду (стан праворуч), без окремої смуги 28 px між підказкою й заголовками колонок. */}
+      {/* ⛔ `UI-08`: the formula bar ABOVE the grid — where it is in Excel and
+          where the eye looks for "what is in the cell I am standing on". Under the grid it
+          would be covered by the pinned totals row. */}
+      {/* ✎ fx-live-b64-meds AC-3: the hint and the status row — in ONE row (status on the right), without a separate 28 px strip between the hint and the column headers. */}
       {baseView !== undefined && (
         <TableQueryBar
           slice={baseView}
@@ -3844,28 +3844,28 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
         />
       )}
 
-      {/* ✎ fx-grid-toolbar-gap: рядок стану — ПІД підказкою «Select a cell…» (постійна висота, кнопки й сітка не рухаються), а не між панеллю й підказкою: там він лишав порожню смугу ~60 px. */}
+      {/* ✎ fx-grid-toolbar-gap: the status row — UNDER the "Select a cell…" hint (constant height, buttons and grid do not move), not between the panel and the hint: there it left an empty ~60 px strip. */}
       <Group gap="xs" className="ecr-grid-statusline" data-grid-statusline="">
         {/*
-         * ⚠ Видимий індикатор (`B-35`, `#38`): оператор має бачити, чи
-         * дійшла правка до сервера, а не здогадуватися з мовчання. `idle` не
-         * показується: порожнє місце в панелі інструментів не привертає
-         * уваги там, де нічого не відбувається.
+         * ⚠ A visible indicator (`B-35`, `#38`): the operator must see whether
+         * the edit reached the server, not guess from silence. `idle` is not
+         * shown: an empty place in the toolbar does not draw
+         * attention where nothing is happening.
          *
-         * ⛔ «Збережено» і «зберігається» — НЕЙТРАЛЬНИЙ текст, не новий
-         * колірний токен: обидва статусні кольори теми (`statusError`,
-         * `statusWarning`) пройшли перебір контрасту під `primaryShade`
-         * цього застосунку (`theme.ts`), а невіряний третій колір саме тут
-         * дав би контраст ~2.2–2.8:1 — те, що вже раз ламало а11y-гейт
-         * (`W4.2`) для нечіпаних кольорів Mantine.
+         * ⛔ "Saved" and "saving" are NEUTRAL text, not a new colour
+         * token: both status colours of the theme (`statusError`,
+         * `statusWarning`) passed the contrast sweep under this app's
+         * `primaryShade` (`theme.ts`), and an unverified third colour right here
+         * would give a contrast of ~2.2–2.8:1 — what already once broke the a11y gate
+         * (`W4.2`) for untouched Mantine colours.
          */}
         {(saveStatus === 'saving' || saveStatus === 'saved') && !busyWaiting && (
           <Text size="xs" c="dimmed" role="status" aria-live="polite" data-save-status={saveStatus}>
             {t(saveStatus === 'saving' ? 'grid.saving' : 'grid.saved')}
           </Text>
         )}
-        {/* ✎ 25.11: незаповнені обов'язкові колонки (Warn) — одна кнопка тут, перелік у спливаючому вікні. */}
-        {/* ✎ DOCUX L2: «N required cells empty ‹ ›» — лічить комірки (шаблон, методології, проблеми розрахунку); F8 / Shift+F8. */}
+        {/* ✎ 25.11: unfilled required columns (Warn) — one button here, the list in a popup. */}
+        {/* ✎ DOCUX L2: "N required cells empty ‹ ›" — counts cells (template, methodologies, calculation issues); F8 / Shift+F8. */}
         <NeedsInputCounter
           cells={needsCells}
           tableDefId={tableDefId}
@@ -3874,28 +3874,28 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
           columnHeader={(code) => data?.columns.find((column) => column.code === code)?.header ?? code}
           rowLabel={(rowKey) => (data === undefined ? rowKey : rowDisplayName(data, rowKey))}
         />
-        {/* ⚠ AN-123: нейтральний, як «зберігається», — не колір відмови. */}
+        {/* ⚠ AN-123: neutral, like "saving", — not a failure colour. */}
         {busyWaiting && (
           <Text size="xs" c="dimmed" role="status" aria-live="polite" data-save-status="waiting">
             {t('grid.saveWaitingBusy')}
           </Text>
         )}
         {/*
-         * ⛔ `U-17`. Тут стояв ключ `grid.saveError` — ТОЙ САМИЙ, що й у
-         * заголовку банера нижче. На екрані це давало ту саму відмову
-         * надрукованою двічі поруч: «NOT SAVED — SEE THE ERROR ABOVE»
-         * великими червоними, а прямо ПІД цим написом — рамка «Not saved —
-         * see the error above» і вже сама причина. Тобто перший напис
-         * відсилав «вище» до того, що насправді нижче.
+         * ⛔ `U-17`. The key `grid.saveError` stood here — THE SAME one as in the
+         * banner title below. On screen this printed the same failure
+         * twice side by side: "NOT SAVED — SEE THE ERROR ABOVE" in
+         * large red, and right UNDER that label a frame "Not saved —
+         * see the error above" and the reason itself. I.e. the first label
+         * sent "above" to what is actually below.
          *
-         * ⚠ Позначка лишається — але як ПОЗНАЧКА, а не як друге
-         * повідомлення: два слова, свій ключ, жодного «див. вище». Що саме
-         * пішло не так, каже рівно одне місце — банер із текстом сервера.
-         * Прибрати позначку зовсім було б гірше: у рядку кнопок зник би
-         * єдиний постійний слід відмови (банер може бути прокручений), а з
-         * ним і `role="alert"`, на якому стоїть `DocumentGrid.a11y-status`.
+         * ⚠ The mark stays — but as a MARK, not as a second
+         * message: two words, its own key, no "see above". What exactly
+         * went wrong is said by exactly one place — the banner with the server text.
+         * Removing the mark altogether would be worse: the button row would lose the
+         * only permanent trace of the failure (the banner may be scrolled away), and with
+         * it the `role="alert"` on which `DocumentGrid.a11y-status` stands.
          */}
-        {/* ✎ fx-discard-chip: чип — лише поки є незбережені комірки; після «Discard mine» `saveStatus` лишається `error`, а правок уже немає. */}
+        {/* ✎ fx-discard-chip: the chip — only while there are unsaved cells; after "Discard mine" `saveStatus` stays `error`, but there are no edits. */}
         {(((saveStatus === 'error' || failedSave) && !busyWaiting) || rejections.size > 0) && pending.size > 0 && (
           <Badge color="statusError" variant="light" role="alert" data-save-status="error">
             {t('grid.saveFailedMark')}
@@ -3903,21 +3903,21 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
         )}
 
         {/*
-         * ⛔ `BE-05`: статус-рядок перерахунку. До ідентифікатора задачі у
-         * відповіді на `PATCH` клієнт міг лише вгадувати таймером, коли
-         * обчислені колонки оновляться, — тобто не показував нічого, і
-         * оператор не знав, чи перерахунок іще йде, чи вже впав.
+         * ⛔ `BE-05`: the recalculation status row. Before the job identifier was in
+         * the `PATCH` response, the client could only guess with a timer when
+         * the computed columns would update — i.e. it showed nothing, and
+         * the operator did not know whether recalculation was still going or had already failed.
          *
-         * ⚠ Окремий індикатор, а не розширення `saveStatus`: «збережено» і
-         * «перераховано» — різні факти й різні моменти. Записано вже тоді,
-         * коли перерахунок тільки поставлено в чергу; злити їх в один напис
-         * означало б або зарано сказати «готово», або тримати «зберігається»
-         * на правці, яка давно в базі.
+         * ⚠ A separate indicator, not an extension of `saveStatus`: "saved" and
+         * "recalculated" are different facts and different moments. It was written already when
+         * recalculation was only queued; merging them into one label
+         * would mean either saying "done" too early or holding "saving"
+         * on an edit that is long in the database.
          *
-         * ⚠ `unknown` (стан прочитати не вдалося) навмисно мовчить — той
-         * самий вибір, що в `ExportButton`: причина в праві на читання задачі,
-         * а не в перерахунку, і показ помилки звинуватив би його в тому, чого
-         * він не робив.
+         * ⚠ `unknown` (the state could not be read) is deliberately silent — the same
+         * choice as in `ExportButton`: the cause is the right to read the job,
+         * not the recalculation, and showing an error would blame it for what
+         * it did not do.
          */}
         {recalc.outcome === 'running' && (
           <Text size="xs" c="dimmed" role="status" aria-live="polite" data-recalc-status="running">
@@ -3938,7 +3938,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
       </Group>
       </div>
 
-      {/* ✎ integ-sheet-open-table AC-4: таблиця без жодного рядка каже це словами (а не порожнім полем) і дає «Add row». */}
+      {/* ✎ integ-sheet-open-table AC-4: a table with no rows says so in words (not an empty field) and offers "Add row". */}
       {allowsDynamicRows && data !== undefined && data.rows.length === 0 && (
         <Group gap="xs" className="ecr-grid-no-rows" data-grid-no-rows="">
           <Text size="sm" c="dimmed">
@@ -3968,7 +3968,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
         </Group>
       )}
 
-      {/* ✎ DOCUX L2: слово «Required» у порожній обов'язковій комірці — мовою інтерфейсу, змінною CSS (`content: var(…)`). */}
+      {/* ✎ DOCUX L2: the word "Required" in an empty required cell — in the interface language, via a CSS variable (`content: var(…)`). */}
       <div
         ref={gridContainerRef}
         className={sheetLockClass(sheetState)}
@@ -3985,7 +3985,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
         onDoubleClickCapture={(event) => {
           const target = event.target as HTMLElement;
           if (data === undefined || !hasRowLabels(data)) return;
-          // Подвійний клік по межі першої колонки (власна межа RevoGrid або захоплювач) - під найдовшу назву.
+          // Double-click on the border of the first column (RevoGrid's own border or the handle) - fit to the longest name.
           const onEdge = target.closest?.('[data-rowlabel-grip]') != null || (target.classList?.contains('resizable') && target.closest('.rgHeaderCell')?.getAttribute('aria-colindex') === '1');
           if (!onEdge) return;
           event.preventDefault();
@@ -3998,16 +3998,16 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
           for (const model of sourceRows) longest = Math.max(longest, context.measureText(String((model as Record<string, unknown>)[RowLabelProp] ?? '')).width);
           saveColumnWidths({ [RowLabelProp]: fitRowLabelWidth(longest, event.currentTarget.querySelector('revo-grid')?.clientWidth ?? 0) });
         }}
-        // ✎ AC-A12b: RevoGrid гасить mousedown, тож фокус лишався на кнопці поза сіткою (лічильник «required cells» після
-        // Escape), і Enter після кліку по комірці відкривав перелік замість редактора. Клік по сітці знімає фокус з елемента поза нею.
+        // ✎ AC-A12b: RevoGrid swallows mousedown, so focus stayed on a button outside the grid (the "required cells" counter after
+        // Escape), and Enter after clicking a cell opened the list instead of the editor. A click on the grid removes focus from an element outside it.
         onPointerDownCapture={(event) => {
           headerShift.current = event.shiftKey;
           const active = document.activeElement;
           if (active instanceof HTMLElement && active !== document.body && !event.currentTarget.contains(active)) {
             active.blur();
           }
-          // Перелік лічильника (Mantine Popover) закривається за mousedown на document, який сітка не пропускає, а Escape
-          // не завжди його закриває: клік по сітці закриває відкритий перелік тією ж кнопкою (aria-expanded), що й користувач.
+          // The counter list (Mantine Popover) closes on mousedown on the document, which the grid does not let through, and Escape
+          // does not always close it: a click on the grid closes the open list with the same button (aria-expanded) as the user.
           document.querySelector<HTMLElement>('[data-needs-input-count][aria-expanded="true"]')?.click();
         }}
         style={{ display: 'contents', ['--ecr-required-label' as string]: JSON.stringify(t('grid.needsInput.label')) }}
@@ -4022,9 +4022,9 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
           source={sourceRows}
           pinnedBottomSource={pinnedTotals}
           readonly={readOnly}
-          // ⛔ T4-03: клік на іншу комірку/кнопку закриває редактор БЕЗ Enter -
-          // без цього набране мовчки зникало. Esc, як і раніше, скасовує
-          // (`cancelChanges`); Enter/Tab фіксують, як і досі.
+          // ⛔ T4-03: a click on another cell/button closes the editor WITHOUT Enter -
+          // without this the typed value silently vanished. Esc, as before, cancels
+          // (`cancelChanges`); Enter/Tab commit, as before.
           applyOnClose
           plugins={GridPlugins}
           onBeforeeditstart={onBeforeEditStart}
@@ -4037,7 +4037,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
         />
       </div>
 
-      {/* ✎ UI-23: рядок стану під сіткою — Count/Sum/Average виділення. */}
+      {/* ✎ UI-23: the status row under the grid — Count/Sum/Average of the selection. */}
       {data !== undefined && (
         <GridStatusBar
           tableInstanceId={tableInstanceId}
@@ -4050,7 +4050,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
         />
       )}
 
-      {/* Рідкісні діалоги сітки — лінивим модулем (`GridDialogs.tsx`): змонтовані з першого відкриття і далі. */}
+      {/* Rare grid dialogs — a lazy module (`GridDialogs.tsx`): mounted from the first opening onward. */}
       {dialogsMounted && (
         <Suspense fallback={null}>
           <GridDialogs
@@ -4070,7 +4070,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
         </Suspense>
       )}
 
-      {/* ✎ D-461: причина ручного значення замість формули; закриття без «Зберегти» — значення не застосовано. */}
+      {/* ✎ D-461: the reason for a manual value instead of a formula; closing without "Save" — the value is not applied. */}
       {overrideRequest !== null && (
         <Suspense fallback={null}>
           <FormulaOverrideReasonDialog
@@ -4092,21 +4092,21 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   );
 }
 
-/** ✎ D-6: ціль рішень над місяцем для заголовків місячних колонок (див. `workflow/decisionTarget.ts`). */
+/** ✎ D-6: decision target over a month for the monthly column headers (see `workflow/decisionTarget.ts`). */
 export interface MonthDecision {
   readonly view: DecisionView;
-  /** Код колонки → місяць (період) колонки. */
+  /** Column code → the column's month (period). */
   readonly periodOf: ReadonlyMap<string, { readonly periodKey: number }>;
-  /** Позначка стану доступного місяця натиснута: зробити його ціллю рішення. */
+  /** The state mark of an available month was pressed: make it the decision target. */
   readonly choose: (periodKey: number, kind: 'Submitted' | 'Approved') => void;
 }
 
 /**
- * Колонки grid із опису зрізу.
+ * Grid columns from the slice description.
  *
- * ⚠ Стан комірки рахує спільна функція `cellStateOf`, а не цей колбек: п'ять
- * станів, розкладені по місцю використання, розійшлися б на другому ж екрані,
- * а перевірити їх можна було б лише через DOM веб-компонента.
+ * ⚠ The cell state is computed by the shared function `cellStateOf`, not by this callback: five
+ * states laid out across the places of use would diverge on the very second screen,
+ * and they could be verified only through the DOM of a web component.
  */
 export function gridColumns(
   slice: TableSliceDto,
@@ -4116,61 +4116,61 @@ export function gridColumns(
   requiredInput: {
     blocked: ReadonlyMap<string, string>;
     warning: ReadonlyMap<string, string>;
-    /** ✎ integ-missing-inputs-optional: нейтральна підказка «Required» (не вимога). */
+    /** ✎ integ-missing-inputs-optional: a neutral "Required" hint (not a requirement). */
     info?: ReadonlyMap<string, string>;
-    /** ✎ DOCUX L9: підсилена рамка (спроба подати / відхилене збереження). */
+    /** ✎ DOCUX L9: reinforced frame (submit attempt / rejected save). */
     strong?: ReadonlySet<string>;
   },
   saveErrorByCell: ReadonlyMap<string, string> = new Map(),
 
-  // ⛔ Директива registry-lookup, PR A4: перелік записів на РЕЄСТР
-  // (`ColumnDto.lookupRegistryDefId`), не на колонку — кілька `Lookup`-колонок
-  // однієї таблиці можуть посилатись на той самий довідник, і дублювати запит
-  // означало б потрапити в ту саму пастку, яку вже виправив пакетний
-  // `StatesBatchAsync` (`Q-325`, коментар вище) — по одному запиту на кожну
-  // з них замість одного на довідник.
+  // ⛔ Directive registry-lookup, PR A4: the entries list PER REGISTRY
+  // (`ColumnDto.lookupRegistryDefId`), not per column — several `Lookup` columns
+  // of one table can refer to the same registry, and duplicating the request
+  // would mean falling into the same trap that the batch
+  // `StatesBatchAsync` (`Q-325`, comment above) already fixed — one request for each
+  // of them instead of one per registry.
   lookupEntriesByRegistryId: ReadonlyMap<number, readonly RegistryEntryDto[]> = new Map(),
 
-  // ⛔ `UI-08`: підсумки потрібні САМІЙ колонці, а не лише рядку моделі —
-  // кількість заповнених комірок їде підказкою на клітинці підсумку. Сума без
-  // «скільки значень її склало» читається як підсумок по ВСІХ рядках колонки,
-  // хоч би скільки з них були порожні.
+  // ⛔ `UI-08`: totals are needed by the column ITSELF, not only the model row —
+  // the number of filled cells goes as a tooltip on the totals cell. A sum without
+  // "how many values made it up" reads as a total over ALL rows of the column,
+  // however many of them were empty.
   totals: Pick<ReadonlyMap<string, ColumnTotal>, 'get'> = new Map(),
 
-  // ⚠ `X-13`: довідники, що ще їдуть, — редактор показує «завантаження».
+  // ⚠ `X-13`: registries still in flight — the editor shows "loading".
   lookupPending: ReadonlySet<number> = new Set(),
 
-  // ⛔ `R-01`: перелік одиниць для колонок `Unit`; `null` — ще не приїхав.
+  // ⛔ `R-01`: the unit list for `Unit` columns; `null` — not arrived yet.
   units: readonly UnitRef[] | null = null,
 
-  // ⛔ `ФВ-5.6`: комірка, до якої щойно перейшли від зауваження перевірки
-  // (`cellNavigation.ts`); `null` — підсвічувати нічого.
+  // ⛔ `FR-5.6`: the cell just navigated to from a validation remark
+  // (`cellNavigation.ts`); `null` — nothing to highlight.
   navigatedCell: string | null = null,
 
-  // ⛔ `ФВ-2.16`, `D-239`: комірки, записані за `Warn` поза вікном доступу.
+  // ⛔ `FR-2.16`, `D-239`: cells written under `Warn` outside the access window.
   outOfWindow: ReadonlySet<string> = new Set(),
 
-  // ✎ PS-P2: підписи закритих записів довідників (`registryId → id → підпис`);
-  // лише для показу — у переліку вибору їх немає.
+  // ✎ PS-P2: labels of closed registry entries (`registryId → id → label`);
+  // display only — they are not in the picker list.
   unlistedLabelsByRegistryId: ReadonlyMap<number, ReadonlyMap<number, string>> = new Map(),
 
-  // ✎ D-441: код місячної колонки → стан аркуша за її період (`Submitted`/`Approved`); решта без позначки.
+  // ✎ D-441: monthly column code → sheet state for its period (`Submitted`/`Approved`); the rest without a mark.
   monthStatus: ReadonlyMap<string, MarkedMonthStatus> = new Map(),
 
-  // ✎ UAT 08.11 (F13-p209 P2-2): рядок з утраченим посиланням → ЯКЕ значення недійсне і його чинність.
+  // ✎ UAT 08.11 (F13-p209 P2-2): row with a lost reference → WHICH value is invalid and its validity.
   rowLookupProblems: ReadonlyMap<string, RowLookupProblem> = new Map(),
 
-  // ✎ F13-p210: рядок → попередження перевірки (текст сервера), і таблиця, до якої ведуть знахідки.
+  // ✎ F13-p210: row → validation warning (server text), and the table the findings lead to.
   rowWarnings: ReadonlyMap<string, string> = new Map(),
   tableDefId?: number,
 
-  // ✎ D-6: ціль рішень над місяцем (колонка-ціль підсвічується, позначка стану доступного місяця — кнопка).
+  // ✎ D-6: decision target over a month (the target column is highlighted, the state mark of an available month is a button).
   monthDecision?: MonthDecision,
 
-  // ✎ DOCUX L2: скільки порожніх обов'язкових комірок у колонці (лічильник поруч із зірочкою) і перехід до першої.
+  // ✎ DOCUX L2: how many empty required cells are in the column (the counter next to the asterisk) and navigation to the first.
   needsHeader?: { readonly counts: ReadonlyMap<string, number>; readonly goTo: (columnCode: string) => void },
 
-  // ✎ D-603: лінивий модуль текстів PI (`usePiText`); `null` — ще не завантажено (позначка є, підказка загальна).
+  // ✎ D-603: lazy PI texts module (`usePiText`); `null` — not loaded yet (the mark exists, the tooltip is generic).
   piText: PiText | null = loadedPiText(),
 
   // ✎ integ-table-filter-sort: колонка → напрям сортування погляду (`aria-sort` заголовка); решта колонок — без ознаки.
@@ -4179,21 +4179,21 @@ export function gridColumns(
   // ✎ integ-table-filter-sort AC-1: рядок-група → «k з n» показаних рядків (лише при активному фільтрі).
   groupCounts: ReadonlyMap<string, { readonly shown: number; readonly total: number }> = new Map(),
 ): ColumnRegular[] {
-  // ⚠ Тип оголошений ЯВНО, а не виведений із `map`. Без нього лямбди
-  // всередині (`readonly`, `cellProperties`, `cellTemplate`) втрачають
-  // контекстний тип, який доти давав їм сам тип повернення функції, — і
-  // `model` стає `any`. Те саме значення, але мовчки без перевірок.
+  // ⚠ The type is declared EXPLICITLY, not inferred from `map`. Without it the lambdas
+  // inside (`readonly`, `cellProperties`, `cellTemplate`) lose the
+  // contextual type that the function's return type itself used to give them — and
+  // `model` becomes `any`. The same value, but silently without checks.
   const dataColumns: ColumnRegular[] = slice.columns.map((column) => {
-    // ⛔ Обов'язковість — НА СІТЦІ, ДО спроби зберегти, а не лише в момент
-    // відхиленого PATCH. Дві незалежні осі зливаються в один сигнал
-    // (`ColumnDto.IsRequiredByMethodology` навмисно документує це як «інша
-    // вісь, той самий екран» — `02-contracts.md`): звичайна структурна
-    // обов'язковість (`IsRequired`) і обов'язковий вхід чинної методології
-    // — оператору однаково байдуже ЗВІДКИ вимога, важливо лише «заповни це
-    // до подання».
+    // ⛔ Requiredness — ON THE GRID, BEFORE a save attempt, not only at the moment
+    // of a rejected PATCH. Two independent axes merge into one signal
+    // (`ColumnDto.IsRequiredByMethodology` deliberately documents this as "another
+    // axis, the same screen" — `02-contracts.md`): ordinary structural
+    // requiredness (`IsRequired`) and a required input of the current methodology
+    // — the operator does not care WHERE the requirement comes from, only "fill this in
+    // before submitting".
     const isRequired = column.isRequired || column.isRequiredByMethodology;
-    // ✎ DOCUX L2 (BUG-13): «This column is required.» — лише колонці шаблону; обов'язкова для ЧАСТИНИ рядків (методологія)
-    // каже саме це.
+    // ✎ DOCUX L2 (BUG-13): "This column is required." — only for a template column; one required for SOME of the rows (methodology)
+    // says exactly that.
     const requiredHint = column.isRequired
       ? t('grid.columnRequiredHint')
       : column.isRequiredByMethodology
@@ -4201,10 +4201,10 @@ export function gridColumns(
         : null;
     const needsCount = needsHeader?.counts.get(column.code) ?? 0;
     const monthState = monthStatus.get(column.code) ?? null;
-    // ✎ D-6: період колонки й чи вона — ціль рішення / чи її можна зробити ціллю.
+    // ✎ D-6: the column's period and whether it is a decision target / can be made one.
     const monthPeriod = monthDecision?.periodOf.get(column.code)?.periodKey ?? null;
-    // ✎ D-6 (п. 7): ціль «Approve/Reject» (поданий місяць) і ціль «Return for edits» (затверджений) — різні цілі зі своїм
-    // виглядом; позначка натиснута (`aria-pressed`), коли її місяць — ціль ЇЇ виду.
+    // ✎ D-6 (item 7): the "Approve/Reject" target (submitted month) and the "Return for edits" target (approved) are different targets with their own
+    // look; the mark is pressed (`aria-pressed`) when its month is the target of ITS kind.
     const targetKind: 'Submitted' | 'Approved' | null =
       monthPeriod === null || monthDecision === undefined
         ? null
@@ -4217,19 +4217,19 @@ export function gridColumns(
     const decisionKind = monthPeriod === null ? undefined : monthDecision?.view.eligible.get(monthPeriod);
 
     /*
-     * ⛔ `U-05`: вирівнювання числа вирішує ТИП КОЛОНКИ з сервера
-     * (`ColumnDto.dataType`), а не вигляд значення. Здогад за виглядом
-     * («схоже на число — вирівняти праворуч») хитався б від рядка до рядка:
-     * порожня комірка, `'н/д'`, яке `coerce` лишає текстом до відповіді
-     * `ECR-CELL-0422`, і число в тій самій колонці поїхали б у різні боки.
+     * ⛔ `U-05`: number alignment is decided by the COLUMN TYPE from the server
+     * (`ColumnDto.dataType`), not by how the value looks. A guess by appearance
+     * ("looks like a number — align right") would swing from row to row:
+     * an empty cell, `'н/д'` that `coerce` leaves as text until the `ECR-CELL-0422`
+     * response, and a number in the same column would go in different directions.
      *
-     * ⚠ Той самий предикат, що й для показу (`isNumericColumn`), а не другий
-     * перелік типів поруч: колонка, яка МАЛЮЄТЬСЯ числом, і колонка, яка
-     * вирівнюється як число, — це одна колонка, і розійтися вони не мають
-     * права.
+     * ⚠ The same predicate as for display (`isNumericColumn`), not a second
+     * list of types next to it: a column that is DRAWN as a number and a column that
+     * is aligned as a number are one column, and they have
+     * no right to diverge.
      */
     const isNumeric = isNumericColumn(column);
-    // `P2`: формат значення — з пам'яттю на колонку (двічі на комірку + кожна прокрутка).
+    // `P2`: value format — with per-column memoization (twice per cell + every scroll).
     const display = cellDisplayMemo(column);
     const numericClass = isNumeric ? 'ecr-cell-numeric' : null;
 
@@ -4238,8 +4238,8 @@ export function gridColumns(
       requiredHint === null && !isNumeric && headerStyled === null && !decisionTarget && !sortDirs.has(column.code)
         ? null
         : {
-            // ✎ fx-issues-counters-1215: `aria-required` — лише колонці шаблону (вся колонка обов'язкова); колонка методології
-            // каже «для частини рядків» підказкою, без ознаки «обов'язкова вся колонка» для читалки.
+            // ✎ fx-issues-counters-1215: `aria-required` — only for a template column (the whole column is required); a methodology column
+            // says "for some of the rows" via the tooltip, without a "whole column required" attribute for the screen reader.
             ...(requiredHint === null ? {} : column.isRequired ? { title: requiredHint, 'aria-required': 'true' } : { title: requiredHint }),
             ...(isNumeric || headerStyled !== null || decisionTarget
               ? {
@@ -4258,18 +4258,18 @@ export function gridColumns(
             ...(headerStyled === null ? {} : { style: headerStyled.style }),
           };
 
-    // ⛔ Директива registry-lookup, PR A4: перелік — за `lookupRegistryDefId`
-    // ЦІЄЇ колонки. `null`/відсутній у мапі (запит ще вантажиться, або
-    // колонку налаштовано без довідника) — редактор і показ деградують до
-    // порожнього переліку, а не падають: комірка лишається текстовим
-    // інпутом на секунду вантаження, не помилкою на екрані.
+    // ⛔ Directive registry-lookup, PR A4: the list is by the `lookupRegistryDefId`
+    // of THIS column. `null`/absent from the map (the request is still loading, or the
+    // column is configured without a registry) — the editor and display degrade to an
+    // empty list rather than crash: the cell stays a text
+    // input for a second of loading, not an error on screen.
     const lookupEntries =
       column.dataType === 'Lookup' && column.lookupRegistryDefId !== null
         ? entriesOfLevel(lookupEntriesByRegistryId.get(column.lookupRegistryDefId) ?? [], column.lookupFilter)
         : null;
 
-    // ⚠ Для РЕДАКТОРА «ще їде» і «порожньо» — різні стани (`X-13`); для
-    // показу обидва дають сирий ідентифікатор, тож там розрізняти нічого.
+    // ⚠ For the EDITOR "still in flight" and "empty" are different states (`X-13`); for
+    // display both give the raw identifier, so there is nothing to distinguish there.
     const lookupEditorEntries =
       lookupEntries !== null &&
       column.lookupRegistryDefId !== null &&
@@ -4281,29 +4281,29 @@ export function gridColumns(
     return {
       prop: column.code,
 
-      // ⛔ Одиниця — В ЗАГОЛОВКУ, а не в підказці. Оператор дивиться на
-      // числа, а не на підказки, і «12» без одиниці — це або 12 кілограмів,
-      // або 12 тонн. Різниця в тисячу разів, і помічає її регулятор.
+      // ⛔ The unit is IN THE HEADER, not in a tooltip. The operator looks at
+      // numbers, not tooltips, and "12" without a unit is either 12 kilograms
+      // or 12 tonnes. A thousandfold difference, and the regulator notices it.
       //
-      // ⚠ Поле приходило порожнім завжди: обидва обробники сервера віддавали
-      // `UnitSymbol: null` (`A7-47`). Тепер воно розв'язується з довідника.
+      // ⚠ The field always arrived empty: both server handlers returned
+      // `UnitSymbol: null` (`A7-47`). Now it is resolved from the registry.
       //
-      // ⚠ Зірочка ДОДАЄТЬСЯ до вже сформованого заголовка (з одиницею чи
-      // без), а не замінює його: обидва сигнали мають лишатися видимими
-      // одночасно.
+      // ⚠ The asterisk is ADDED to the already built header (with or without
+      // a unit), not replacing it: both signals must stay visible
+      // at once.
       name:
         (column.unitSymbol === null ? column.header : `${column.header}, ${column.unitSymbol}`) +
         (isRequired ? ' *' : ''),
 
-      // ✎ UI-24 (макет: «Fuel gas / 10³ m³»): одиниця — ДРУГИМ приглушеним
-      // рядком під назвою, а не через кому. `name` лишається повним текстом
-      // («Назва, одиниця *») — його читають сортування, підказки й тести;
-      // шаблон лише розкладає ту саму розмітку на два рядки, а кома для
-      // читалки лишається прихованою, тож озвучується «Назва, одиниця».
-      // ✎ D-441: стан періоду місячної колонки («Подано»/«Затверджено») — у рядку назви, після неї; читалка
-      // чує «Назва, Подано». Колонка без позначки і без одиниці лишається звичайним заголовком.
-      // ✎ DOCUX L2 (§4.3): зірочка — окремий знак кольору «потрібне значення» (`aria-hidden`: вимогу читалці каже
-      // `aria-required` заголовка і підказка), поруч — кількість порожніх обов'язкових комірок колонки (кнопка — до першої).
+      // ✎ UI-24 (mockup: "Fuel gas / 10³ m³"): the unit is a SECOND muted
+      // line under the name, not after a comma. `name` stays the full text
+      // ("Name, unit *") — it is read by sorting, tooltips and tests;
+      // the template only lays the same markup out into two lines, and the comma for
+      // the screen reader stays hidden, so "Name, unit" is announced.
+      // ✎ D-441: the monthly column period state ("Submitted"/"Approved") — in the name row, after it; the screen reader
+      // hears "Name, Submitted". A column without a mark and without a unit stays an ordinary header.
+      // ✎ DOCUX L2 (§4.3): the asterisk is a separate "value needed" colour sign (`aria-hidden`: the requirement is told to the screen reader by
+      // the header's `aria-required` and the tooltip), next to it — the number of empty required cells of the column (a button — to the first).
       ...(column.unitSymbol === null && monthState === null && !isRequired
         ? {}
         : {
@@ -4323,14 +4323,14 @@ export function gridColumns(
                             },
                             monthState === 'Approved' ? t('status.sheet.Approved') : t('status.sheet.Submitted'),
                           )
-                        : // ✎ D-6: справжня кнопка — Enter/Space її спрацьовують; клік не доходить до заголовка сітки (сортування, фокус).
+                        : // ✎ D-6: a real button — Enter/Space trigger it; the click does not reach the grid header (sorting, focus).
                           h(
                             'button',
                             {
                               type: 'button',
                               class: `ecr-header-month-status ecr-header-month-status--${monthState.toLowerCase()} ecr-header-month-status--action`,
                               'data-month-status': monthState,
-                              // ⛔ WCAG 2.5.3: доступна назва починається з видимого тексту позначки («Submitted — …»).
+                              // ⛔ WCAG 2.5.3: the accessible name starts with the visible text of the mark ("Submitted — …").
                               'aria-label':
                                 decisionKind === 'Approved'
                                   ? t('grid.monthMakeReturn', {
@@ -4361,22 +4361,22 @@ export function gridColumns(
               ]),
           }),
 
-      // Збережена ширина цієї колонки для цього користувача (ФВ-14.29, D-201).
+      // Saved width of this column for this user (FR-14.29, D-201).
       size: columnWidth(widths[column.code], column.widthPx, column.header),
 
-      // ⚠ Зірочка в заголовку — це ЗНАК, а не пояснення: читалка екрана й
-      // наведення миші мають почути/побачити ПОВНИЙ текст вимоги, а не лише
-      // символ (той самий принцип, що й `hint` у `cellProperties` нижче).
+      // ⚠ The asterisk in the header is a SIGN, not an explanation: a screen reader and
+      // mouse hover must hear/see the FULL text of the requirement, not just the
+      // symbol (the same principle as `hint` in `cellProperties` below).
       //
-      // ⛔ `U-05`: заголовок числової колонки вирівнюється ПРАВОРУЧ разом із
-      // її даними. Над лівою кромкою чисел заголовок читається як підпис
-      // сусідньої колонки, і саме так виглядала кожна з 91 таблиці.
+      // ⛔ `U-05`: the header of a numeric column is aligned RIGHT together with
+      // its data. Over the left edge of the numbers a header reads as a label of
+      // the neighbouring column, and that is how each of the 91 tables looked.
       ...(headerProperties === null ? {} : { columnProperties: () => headerProperties }),
 
-      // ⛔ Директива registry-lookup, PR A4: `Lookup`-колонка редагується
-      // dropdown-ом записів довідника (`LookupCellEditor.ts`), не звичайним
-      // текстовим інпутом RevoGrid, і показує `entry.Display`, а не сирий
-      // `ValueRegistryEntryId`, поки комірка НЕ редагується.
+      // ⛔ Directive registry-lookup, PR A4: a `Lookup` column is edited with a
+      // dropdown of registry entries (`LookupCellEditor.ts`), not the ordinary
+      // RevoGrid text input, and shows `entry.Display`, not the raw
+      // `ValueRegistryEntryId`, while the cell is NOT being edited.
       ...(lookupEntries === null
         ? {}
         : {
@@ -4392,24 +4392,24 @@ export function gridColumns(
           }),
 
       /*
-       * ⛔ Показ десяткового (`e470777a`). Доти числова комірка малювалася
-       * тим, що RevoGrid зробить із значення моделі сама, — і це працювало
-       * рівно доти, доки `decimal` був JSON-числом: `JSON.parse` мовчки
-       * прибирав хвостові нулі, тож `5.0000000000` доїжджало як `5`. Тепер
-       * значення приходить РЯДКОМ і малюється як є: оператор бачить
-       * `5.0000000000` у кожній комірці, де ввів `5`.
+       * ⛔ Decimal display (`e470777a`). Before, a numeric cell was drawn
+       * with whatever RevoGrid itself did with the model value — and this worked
+       * exactly as long as `decimal` was a JSON number: `JSON.parse` silently
+       * removed trailing zeros, so `5.0000000000` arrived as `5`. Now
+       * the value arrives as a STRING and is drawn as is: the operator sees
+       * `5.0000000000` in every cell where they entered `5`.
        *
-       * ⚠ Формат — `shared/format` і жодного власного правила: `en` →
-       * `1,234.5`, `ru`/`kk` → `1 234,5`. І жодного `Number(...)` на шляху:
-       * шістнадцятий знак має дійти до екрана, а `double` його не тримає.
+       * ⚠ The format is `shared/format` and no rule of its own: `en` →
+       * `1,234.5`, `ru`/`kk` → `1 234,5`. And no `Number(...)` on the path:
+       * the sixteenth digit must reach the screen, and `double` does not hold it.
        *
-       * ⚠ Лише ПОКАЗ. Редактор RevoGrid бере значення з моделі рядка, а не з
-       * шаблону, тож у полі введення лишається сам запис — і Ctrl+C віддає
-       * його ж (`cellText`, вище), бо групування розрядів Excel прочитав би
-       * як текст.
+       * ⚠ DISPLAY only. The RevoGrid editor takes the value from the row model, not from
+       * the template, so the field keeps the raw record — and Ctrl+C gives
+       * the same (`cellText`, above), because Excel would read digit
+       * grouping as text.
        *
-       * ⚠ Колонка `Lookup` сюди не потрапляє: її шаблон уже заданий вище, і
-       * порядок полів це гарантує — `dataType` у них різний.
+       * ⚠ A `Lookup` column does not get here: its template is already set above, and
+       * the field order guarantees this — their `dataType` differs.
        */
       ...(lookupEntries !== null || !isNumericColumn(column)
         ? {}
@@ -4417,8 +4417,8 @@ export function gridColumns(
             cellTemplate: (_h, props: { value?: unknown }) => display(props.value),
           }),
 
-      // ⛔ `V-07`: логічна комірка — перелік «так / ні / порожньо», а не
-      // текстове поле, у якому `maybe` мовчки ставав `false`.
+      // ⛔ `V-07`: a boolean cell is a "yes / no / empty" list, not
+      // a text field in which `maybe` silently became `false`.
       ...(column.dataType === 'Bool'
         ? {
             editor: createBoolCellEditor(),
@@ -4426,8 +4426,8 @@ export function gridColumns(
           }
         : {}),
 
-      // ⚠ Дата — форматом продукту, без години опівночі сховища (`cellDisplay`).
-      // ⛔ `R-02`: і поле дати з календарем, а не текст у форматі сховища.
+      // ⚠ A date — in the product format, without the midnight hour of the store (`cellDisplay`).
+      // ⛔ `R-02`: and a date field with a calendar, not text in the store format.
       ...(column.dataType === 'Date'
         ? {
             editor: createDateCellEditor(),
@@ -4435,8 +4435,8 @@ export function gridColumns(
           }
         : {}),
 
-      // ⛔ `R-01`: одиниця — перелік одиниць із кодом, а не номер у текстовому
-      // полі, і показ коду (`kg`), а не ідентифікатора.
+      // ⛔ `R-01`: a unit is a unit list with a code, not a number in a text
+      // field, and displaying the code (`kg`), not the identifier.
       ...(column.dataType === 'Unit'
         ? {
             editor: createUnitCellEditor(units),
@@ -4444,40 +4444,40 @@ export function gridColumns(
           }
         : {}),
 
-      // ⚠ Право читається з рішення, а не з типу колонки: сіра комірка і
-      // «сюди не вставиться» мають відповідати одним правилом.
+      // ⚠ The right is read from the decision, not from the column type: a grey cell and
+      // "cannot be pasted here" must follow one rule.
       //
-      // ⛔ `UI-08`: рядок підсумків — ЗАВЖДИ лише для читання, і перевіряється
-      // він ПЕРШИМ. Це не «про всяк випадок»: його `__rowKey` у зрізі
-      // відсутній, а `decide()` на невідомому рядку звичайної колонки чесно
-      // віддає «можна» (запис у `cellPermissions` немає — отже дозвіл). Без
-      // цієї перевірки RevoGrid відкрив би редактор на сумі, а `captureEdit`
-      // мовчки викинув би введене — правка, яка виглядає зробленою і нікуди
-      // не доїжджає.
+      // ⛔ `UI-08`: the totals row is ALWAYS read-only, and it is checked
+      // FIRST. This is not "just in case": its `__rowKey` is absent
+      // from the slice, and `decide()` on an unknown row of an ordinary column honestly
+      // returns "allowed" (there is no entry in `cellPermissions` — hence permission). Without
+      // this check RevoGrid would open an editor on a sum, and `captureEdit`
+      // would silently throw away the input — an edit that looks done and goes
+      // nowhere.
       readonly: ({ model }) =>
         isTotalsRow(model) || readOnly || !decide(slice, rowKeyOf(model), column).editable,
 
       cellProperties: ({ model }) => {
-        // ⛔ `UI-08`: підсумок — не комірка документа. Ні станів
-        // (`cellStateOf` рахує їх для рядка, якого в зрізі немає), ні
-        // маркерів помилок, ні підказок про права: усе це стосувалося б
-        // рядка, якого користувач не вводив.
+        // ⛔ `UI-08`: a total is not a document cell. No states
+        // (`cellStateOf` computes them for a row that is not in the slice), no
+        // error markers, no permission hints: all of this would concern
+        // a row the user did not enter.
         if (isTotalsRow(model)) {
           const total = totals.get(column.code);
-          // ✎ UAT-p3 №2: комірка підсумків — лише для читання ВИДИМО (замок, як інші; штриховки з UAT 08.11 немає), і з причиною
-          // текстом: раніше без підсумку в колонці (порожня комірка поруч із «Total») не було ні знака, ні
-          // підказки, а набір мовчки нічого не робив.
+          // ✎ UAT-p3 №2: the totals cell is read-only VISIBLY (a lock, like the others; no hatching since UAT 08.11), and with the reason as
+          // text: before, with no total in the column (an empty cell next to "Total") there was neither a sign nor a
+          // tooltip, and the set silently did nothing.
           const readOnlyHint = t('grid.totalsReadOnlyHint');
 
-          // ⚠ `U-05`: підсумок вирівнюється тим самим правилом, що й
-          // колонка. Сума під стовпцем, вирівняним інакше, ніж вона сама,
-          // читається як чужий рядок.
+          // ⚠ `U-05`: the total is aligned by the same rule as the
+          // column. A sum under a column aligned differently from itself
+          // reads as a foreign row.
           const totalsClass = numericClass === null ? cellStateClass('readOnly') : `${cellStateClass('readOnly')} ${numericClass}`;
           const totalsTitle =
             total === undefined ? readOnlyHint : `${t('grid.totalsCellHint', { count: total.count })} ${readOnlyHint}`;
 
-          // ⚠ Умовні розгортання — та сама форма об'єкта, що й у гілці комірки нижче (інакше TS не зводить
-          // об'єднання типів повернення до `CellProps` за `exactOptionalPropertyTypes`).
+          // ⚠ Conditional spreads — the same object shape as in the cell branch below (otherwise TS does not reduce the
+          // union of return types to `CellProps` under `exactOptionalPropertyTypes`).
           return {
             'data-grid-totals': 'cell',
             ...(totalsClass === '' ? {} : { class: totalsClass, 'data-cell-state': 'readOnly' as const }),
@@ -4489,13 +4489,13 @@ export function gridColumns(
         const state = cellStateOf(slice, rowKey, column, flags, readOnly);
         const key = cellKey(rowKey, column.code);
 
-        // ⛔ Директива «обов'язкові вхідні колонки методології»: маркер
-        // ДОДАЄТЬСЯ до класу стану, а не замінює його — Block і Warn не
-        // беруть участі в пріоритеті `cellStateOf` (`ФВ-14.18` рахує лише
-        // п'ять виміряних станів; переробляти ту палітру заради двох нових —
-        // окрема задача, не ця).
-        // ✎ DOCUX L2 (§4.2): слово «Required» у самій порожній комірці + внутрішня рамка кольору рівня (`cell-states.css`,
-        // `ecr-cell-needs-input--block|--warn`); старий «!» 10 px прибрано. Модель уже лишила лише порожні редаговні комірки.
+        // ⛔ Directive "required methodology input columns": the marker
+        // is ADDED to the state class and does not replace it — Block and Warn do not
+        // take part in the `cellStateOf` priority (`FR-14.18` counts only
+        // the five measured states; reworking that palette for two new ones is
+        // a separate task, not this one).
+        // ✎ DOCUX L2 (§4.2): the word "Required" in the empty cell itself + an inner frame of the level colour (`cell-states.css`,
+        // `ecr-cell-needs-input--block|--warn`); the old 10 px "!" is removed. The model already keeps only empty editable cells.
         const requiredInputMessage = requiredInput.blocked.get(key) ?? requiredInput.warning.get(key) ?? requiredInput.info?.get(key);
         const needsLevel = requiredInput.blocked.has(key)
           ? 'block'
@@ -4509,33 +4509,33 @@ export function gridColumns(
             ? null
             : `ecr-cell-needs-input ecr-cell-needs-input--${needsLevel}${requiredInput.strong?.has(key) === true ? ' ecr-cell-needs-input--strong' : ''}`;
 
-        // ⛔ Q-30x (High): той самий взірець маркера, що й обов'язкові вхідні
-        // колонки вище — ДОДАЄТЬСЯ до класу стану, а не змагається з ним за
-        // пріоритет `cellStateOf`. На відміну від Block/Warn, тут завжди
-        // РІВНО одна причина на комірку (остання відповідь сервера), тому й
-        // маркер один, без варіанту blocked/warning.
+        // ⛔ Q-30x (High): the same marker pattern as the required input
+        // columns above — ADDED to the state class, not competing with it for
+        // `cellStateOf` priority. Unlike Block/Warn, there is always EXACTLY
+        // one reason per cell here (the last server response), so the
+        // marker is one, without a blocked/warning variant.
         const saveErrorMessage = saveErrorByCell.get(key) ?? null;
         const saveErrorClass = saveErrorMessage === null ? null : 'ecr-cell-save-error';
 
-        // ⛔ `ФВ-5.6`: підсвітка цілі переходу — ще один маркер ПОВЕРХ стану,
-        // не заміна: комірка з помилкою збереження лишається такою і після
-        // переходу до неї.
+        // ⛔ `FR-5.6`: the navigation-target highlight is another marker ON TOP of the state,
+        // not a replacement: a cell with a save error stays so after
+        // navigating to it.
         const navigationClass = navigatedCell === key ? 'ecr-cell-nav-target' : null;
 
-        // ⛔ `ФВ-2.16`: значок «правка поза вікном» — теж маркер ПОВЕРХ стану.
-        // Причина продубльована текстом у `title`, не лише знаком.
+        // ⛔ `FR-2.16`: the "edit outside the window" icon is also a marker ON TOP of the state.
+        // The reason is duplicated as text in `title`, not only by the sign.
         const isOutOfWindow = outOfWindow.has(key);
         const outOfWindowClass = isOutOfWindow ? 'ecr-cell-out-of-window' : null;
         const outOfWindowHint = isOutOfWindow ? t('grid.outOfWindowHint') : null;
 
-        // ✎ D-461: ручне значення замість формули — маркер ПОВЕРХ стану (знак `✎` і лінія згори, `cell-states.css`);
-        // причина, автор і час — текстом у `title`, не лише формою.
+        // ✎ D-461: a manual value instead of a formula — a marker ON TOP of the state (the `✎` sign and a top line, `cell-states.css`);
+        // reason, author and time — as text in `title`, not only by shape.
         const manual = manualCellOf(slice, rowKey, column.code);
         const manualClass = manual === null ? null : 'ecr-cell-formula-manual';
 
-        // ✎ D-603: комірка з PI — позначка «PI» поверх стану (`cell-states.css`, `ecr-cell-pi`); значення PI, згортка,
-        // проміжок і час — текстом у `title`. Ручне значення замість PI — та сама позначка ручного, але словами «замість PI».
-        // ⚡ O(1): словник зрізу за ключем; таблиця без прив'язок (`sourceCells = null`) — одне порівняння.
+        // ✎ D-603: a cell from PI — a "PI" mark on top of the state (`cell-states.css`, `ecr-cell-pi`); PI value, aggregation,
+        // interval and time — as text in `title`. A manual value instead of PI — the same manual mark, but with the words "instead of PI".
+        // ⚡ O(1): a slice dictionary by key; a table without bindings (`sourceCells = null`) — one comparison.
         const piSource = piSourceOf(slice, rowKey, column.code);
         const isPi = piSource !== null || isPiManual(manual);
         const piClass = isPi ? 'ecr-cell-pi' : null;
@@ -4543,54 +4543,54 @@ export function gridColumns(
         const manualHint =
           manual === null ? null : isPi && piText !== null ? piText.piManualHint(manual) : manualCellHint(manual);
 
-        // ✎ C-1 (D-475): помилка формули / «не оновлено через помилку» — маркер ПОВЕРХ стану (ліва лінія,
-        // `cell-states.css`); причина й час — текстом у `title`, не лише формою.
+        // ✎ C-1 (D-475): formula error / "not updated because of an error" — a marker ON TOP of the state (left line,
+        // `cell-states.css`); reason and time — as text in `title`, not only by shape.
         const calcError = calcErrorOf(slice, rowKey, column.code);
         const calcErrorClass =
           calcError === null ? null : calcError.kind === 'Blocked' ? 'ecr-cell-calc-stale' : 'ecr-cell-calc-error';
         const calcErrorHintText = calcError === null ? null : calcErrorHint(calcError);
 
-        // ⛔ Директива registry-lookup / cell-style, PR B2: оформлення
-        // автора шаблону — ШАР ПІД будь-яким станом (`cellStateOf` вище),
-        // не заміна: рахується ЗАВЖДИ, незалежно від того, чи спрацював
-        // хоч один з інших маркерів, — інакше жирна колонка без стилю
-        // фарбувалась би, лише щойно комірку зроблено `dirty`.
+        // ⛔ Directive registry-lookup / cell-style, PR B2: the template
+        // author's styling is a LAYER UNDER any state (`cellStateOf` above),
+        // not a replacement: it is computed ALWAYS, regardless of whether
+        // any of the other markers fired — otherwise a bold column without a style
+        // would be painted only once the cell is made `dirty`.
         //
-        // ⛔ `ФВ-2.7`: результат правил умовного форматування (рахує сервер,
-        // `slice.cellFormats`) — шар ПОВЕРХ стилю автора, тим самим шляхом
+        // ⛔ `FR-2.7`: the result of the conditional formatting rules (computed by the server,
+        // `slice.cellFormats`) — a layer ON TOP of the author's style, by the same path
         // (`conditionalAppearance.ts`).
         const conditional = cellFormatOf(slice, key);
 
-        // ⛔ L4: колір, який людина поставила сама (тулбар «Заливка» / «Колір
-        // тексту»), — шар ПІД умовним форматуванням (рішення Аудиту 12.10, як
-        // в Excel: правило перекриває ручну заливку). Порядок: колонка < рядок
-        // < користувацький < умовний формат < стан.
+        // ⛔ L4: the colour the person set themselves (toolbar "Fill" / "Text
+        // colour") — a layer UNDER conditional formatting (Audit decision 12.10, as
+        // in Excel: a rule overrides the manual fill). Order: column < row
+        // < user < conditional format < state.
         const userFormat = userStyleOf(slice, key);
         const baseStyle = withRowStyle(column.style, rowIndexOf(slice).get(rowKey)?.style);
         const afterUser = userFormat === null ? baseStyle : withUserStyle(baseStyle, userFormat);
         const style = conditional === null ? afterUser : withCellFormat(afterUser, conditional);
-        // ⛔ P1 (Land): власний колір тексту людини — без перевірки контрасту (withExplicitTextColour).
+        // ⛔ P1 (Land): the person's own text colour — without a contrast check (withExplicitTextColour).
         const appearance = withExplicitTextColour(cellAppearanceOf(style), userFormat?.foregroundHex, conditional?.foregroundHex);
 
-        // ⛔ `X-10`: колір і заливка автора — змінними й класами, які читає
-        // `cellEditors.css`, а не inline-кольором (коментар `cellAppearanceOf`).
+        // ⛔ `X-10`: the author's colour and fill — via variables and classes read by
+        // `cellEditors.css`, not as an inline colour (comment of `cellAppearanceOf`).
         const appearanceClass = cellAppearanceClassOf(style);
 
         /*
-         * ⛔ `U-05`: повне значення має бути ДОСТУПНЕ, навіть коли воно
-         * ширше за комірку. Заміряно в браузері: `scrollWidth 176px` проти
-         * `clientWidth 140px` — і RevoGrid ховає хвіст трьома крапками, тобто
-         * оператор бачить не все число й ЗНАЄ про це лише з багатокрапки.
-         * Ширину колонки це не лікує (число буває будь-якої довжини), тому
-         * носіїв два: рядок формули над сіткою (`GridFormulaBar`, повне
-         * канонічне значення для комірки під курсором) і підказка тут — для
-         * того, хто просто веде мишею.
+         * ⛔ `U-05`: the full value must be ACCESSIBLE even when it is
+         * wider than the cell. Measured in the browser: `scrollWidth 176px` versus
+         * `clientWidth 140px` — and RevoGrid hides the tail with three dots, so the
+         * operator sees not the whole number and KNOWS about it only from the ellipsis.
+         * It does not cure the column width (a number can be of any length), so
+         * there are two carriers: the formula bar above the grid (`GridFormulaBar`, the full
+         * canonical value for the cell under the cursor) and the tooltip here — for
+         * someone who just moves the mouse.
          *
-         * ⛔ Підказка ОДНА на елемент, тож вона не змагається з причиною
-         * заборони чи з помилкою збереження: ті самі `title`, і два тексти на
-         * одному `title` означали б, що видно лише один із них. Тому значення
-         * йде в підказку РІВНО тоді, коли сказати більше нічого (гілка
-         * нижче рахує `hint` і перекриває цю підказку, якщо він непорожній).
+         * ⛔ There is ONE tooltip per element, so it does not compete with the reason
+         * for a prohibition or a save error: the same `title`, and two texts in
+         * one `title` would mean only one of them is visible. So the value
+         * goes into the tooltip EXACTLY when there is nothing else to say (the branch
+         * below computes `hint` and overrides this tooltip if it is non-empty).
          */
         const fullValueHint =
           numericClass === null ? null : display((model as GridRow)[column.code]);
@@ -4618,15 +4618,15 @@ export function gridColumns(
 
         const decision = decide(slice, rowKey, column);
 
-        // ⛔ Аудит Етапу 3, лана "Documents core": `decision.hint` порожній
-        // САМЕ тоді, коли причина — не бізнес-правило комірки, а стан
-        // ПОДАННЯ (`readOnly` пропу, вище) — сервер вважає комірку
-        // дозволеною, це грід ЦІЛКОМ замкнено ззовні. Без цього фолбеку
-        // заштрихована комірка мала б `cursor: not-allowed`, але жодного
-        // ТЕКСТУ — той самий дефект, half-fixed.
+        // ⛔ Audit of Stage 3, lane "Documents core": `decision.hint` is empty
+        // EXACTLY when the reason is not a business rule of the cell but the SUBMISSION
+        // state (`readOnly` prop, above) — the server considers the cell
+        // allowed, the grid is locked ENTIRELY from outside. Without this fallback
+        // a hatched cell would have `cursor: not-allowed` but no
+        // TEXT — the same defect, half-fixed.
         const submittedHint = readOnly && decision.editable ? t('grid.submittedReadOnlyHint') : null;
 
-        // ✎ D-461: комірку рахує формула, але її можна замінити ручним значенням — сказати про це словами.
+        // ✎ D-461: the cell is computed by a formula, but it can be replaced by a manual value — say so in words.
         const overridableHint =
           state === 'calculated' && decision.editable && !readOnly
             ? isPi
@@ -4634,9 +4634,9 @@ export function gridColumns(
               : t('grid.formulaOverride.overridableHint')
             : null;
 
-        // Стан доступний і ТЕКСТОМ, не лише кольором/формою: причина заборони
-        // чи незаповненого входу вже є на сервері — читалка має її почути.
-        // ✎ UAT 08.11: червоний стан рядка — і текстом у комірці, не лише кольором і «!».
+        // The state is available as TEXT too, not only as colour/shape: the reason for a prohibition
+        // or an unfilled input is already on the server — a screen reader must hear it.
+        // ✎ UAT 08.11: the red row state — also as text in the cell, not only colour and "!".
         const orphanedHint = state === 'orphaned' ? t('grid.rowAttention.orphaned') : null;
 
         const hint = [
@@ -4655,9 +4655,9 @@ export function gridColumns(
           .join(' ');
 
         return {
-          // ⚠ Базовий `ecr-cell` завжди присутній, навіть коли `state === null`:
-          // від нього залежить `position: relative` і резерв місця під маркер
-          // (`cell-states.css`), а маркер обов'язкового входу — свій маркер.
+          // ⚠ The base `ecr-cell` is always present, even when `state === null`:
+          // `position: relative` and the room reserved for a marker depend on it
+          // (`cell-states.css`), and the required-input marker is its own marker.
           class: [
             state === null ? 'ecr-cell' : cellStateClass(state),
             requiredInputClass,
@@ -4673,56 +4673,56 @@ export function gridColumns(
             .filter((part): part is string => part !== null)
             .join(' '),
 
-          // ⚠ Атрибут окремо від класу: тест читає саме його і тому доводить
-          // розрізнення станів, не залежачи від жодного кольору (`ФВ-14.18`).
+          // ⚠ The attribute is separate from the class: the test reads exactly it and thus proves
+          // the distinction of states without depending on any colour (`FR-14.18`).
           ...(state === null ? {} : { 'data-cell-state': state }),
-          // ✎ DOCUX L2: вимога — і для читалки (`aria-required`/`aria-invalid`), не лише кольором і словом.
+          // ✎ DOCUX L2: the requirement — for the screen reader too (`aria-required`/`aria-invalid`), not only colour and a word.
           ...(needsLevel === null ? {} : needsLevel === 'info' ? { 'data-needs-input': 'info' } : { 'data-needs-input': needsLevel, 'aria-required': 'true', 'aria-invalid': 'true' }),
           ...(isOutOfWindow ? { 'data-out-of-window': 'true' } : {}),
           ...(manual === null ? {} : { 'data-formula-manual': 'true' }),
           ...(calcError === null ? {} : { 'data-calc-error': calcError.kind }),
 
-          // ⚠ Що комірку пофарбувало правило — атрибутом, не лише кольором: тест
-          // і людина з інструментами розробника бачать причину підсвітки.
+          // ⚠ That a rule painted the cell — as an attribute, not only colour: the test
+          // and a person with developer tools see the reason for the highlight.
           ...(conditional === null ? {} : { 'data-conditional-format': 'true' }),
           ...(userFormat === null ? {} : { 'data-user-style': 'true' }),
           ...(userFormat?.backgroundHex == null ? {} : { 'data-user-fill': 'true' }),
           ...(userFormat?.foregroundHex == null ? {} : { 'data-user-text': 'true' }),
 
-          // ⚠ Підказка СТАНУ має першість над підказкою ЗНАЧЕННЯ, і це
-          // вибір, а не випадок: `title` на елементі один, а «сервер
-          // відхилив цю правку» важливіше за повтор видимого числа.
-          // Повне значення такої комірки лишається доступним у рядку формули.
-          // CL-24 (B-10): стан НЕ витісняє значення — обидва в одному `title` (стан першим). Раніше число,
-          // обрізане «…», у комірці зі станом/підказкою лишалось без підказки взагалі.
+          // ⚠ The STATE hint takes precedence over the VALUE hint, and this is
+          // a choice, not an accident: there is one `title` per element, and "the server
+          // rejected this edit" is more important than repeating the visible number.
+          // The full value of such a cell stays available in the formula bar.
+          // CL-24 (B-10): the state does NOT displace the value — both in one `title` (state first). Before, a number
+          // truncated with "…" in a cell with a state/hint was left with no tooltip at all.
           ...(hint.length === 0
             ? fullValueHint === null || fullValueHint.length === 0
               ? {}
               : { title: fullValueHint }
             : { title: fullValueHint === null || fullValueHint.length === 0 ? hint : `${hint} (${fullValueHint})` }),
 
-          // ⚠ Колір і заливка тут — ЗМІННІ (`--ecr-cell-*`), не inline `color`/
-          // `backgroundColor`: заливку застосовує лише комірка без стану, а
-          // колір — під поточну тему (`cellEditors.css`, `X-10`).
+          // ⚠ Colour and fill here are VARIABLES (`--ecr-cell-*`), not inline `color`/
+          // `backgroundColor`: a fill is applied only by a cell without a state, and
+          // the colour — to the current theme (`cellEditors.css`, `X-10`).
           ...(appearance === undefined ? {} : { style: appearance }),
         };
       },
     };
   });
 
-  // ⛔ Дефект, який це закриває: підпис рядка сервер РАХУЄ Й ЛОКАЛІЗУЄ
-  // (`GetTableSliceHandler`: `Label: r.Def?.LabelL10n.Get(language)`), кладе в
-  // контракт (`TableSliceDto.Label`) — а сітка документа не читала його
-  // ЖОДНОГО РАЗУ. Для форми з фіксованими рядками це означає таблицю, у якій
-  // рядки нічим не відрізняються: оператор бачить стовпчик чисел і не знає,
-  // котре з них викиди, а котре — витрата палива. Показував підпис лише
-  // адміністративний екран версії шаблону, тобто той, куди оператор не
-  // заходить.
+  // ⛔ The defect this closes: the row label is COMPUTED AND LOCALIZED by the server
+  // (`GetTableSliceHandler`: `Label: r.Def?.LabelL10n.Get(language)`), put into
+  // the contract (`TableSliceDto.Label`) — and the document grid never read it
+  // EVEN ONCE. For a fixed-row form this means a table in which
+  // the rows differ in nothing: the operator sees a column of numbers and does not know
+  // which is emissions and which is fuel consumption. The label was shown only by
+  // the administrative template-version screen, i.e. one the operator does not
+  // visit.
   //
-  // ⚠ Колонка ПЕРША і тільки для читання. Перша — бо підпис ідентифікує
-  // рядок, і місце ідентифікатора там, де око починає читати; тільки для
-  // читання — бо це не дані документа, а опис структури: правити його можна
-  // рівно там, де він заведений, у версії шаблону.
+  // ⚠ The column is FIRST and read-only. First — because the label identifies
+  // the row, and the place of an identifier is where the eye starts reading;
+  // read-only — because this is not document data but a structure description: it can be edited
+  // exactly where it is defined, in the template version.
   return hasRowLabels(slice)
     ? [
         {
@@ -4730,8 +4730,8 @@ export function gridColumns(
           name: t('grid.rowLabelHeader'),
           readonly: true,
           size: widths[RowLabelProp] ?? RowLabelColumnWidth,
-          // ✎ doc-header-1366-4 (AC-4): фокусований «захоплювач» межі колонки: ←/→ ±16 px, подвійний клік - під найдовшу назву
-          // (обробники - на контейнері сітки, `rowLabelResizeHandlers`); миша - власна межа RevoGrid праворуч.
+          // ✎ doc-header-1366-4 (AC-4): a focusable column-border "handle": ←/→ ±16 px, double-click - fit to the longest name
+          // (handlers — on the grid container, `rowLabelResizeHandlers`); mouse - RevoGrid's own border on the right.
           columnTemplate: (createElement) =>
             createElement('span', { class: 'ecr-rowlabel-head' }, [
               createElement('span', {}, t('grid.rowLabelHeader')),
@@ -4747,19 +4747,19 @@ export function gridColumns(
               }),
             ]),
 
-          // ⚠ Порожньої клітинки тут не буває: `rowLabelOf` завжди дає або
-          // підпис, або технічний ключ. `title` — щоб довгий підпис можна було
-          // прочитати цілком, не розтягуючи колонку.
+          // ⚠ There is no empty cell here: `rowLabelOf` always gives either
+          // a label or a technical key. `title` — so a long label can
+          // be read in full without stretching the column.
           cellTemplate: (createElement, cell) => {
             const groupCount = groupCounts.get(rowKeyOf(cell.model));
             const label =
               String(cell.model[RowLabelProp] ?? '') +
               (groupCount === undefined ? '' : ` (${t('grid.query.groupCount', { shown: groupCount.shown, total: groupCount.total })})`);
 
-            // ✎ UAT 08.11 (Water Report, «Sea Water Intake»): червоний рядок зі знаком «!» мав причину лише
-            // кольором. Тепер — словами поруч із підписом, і «!» — кнопка, що відкриває Issues на цьому пункті.
+            // ✎ UAT 08.11 (Water Report, "Sea Water Intake"): a red row with a "!" sign had a reason only
+            // by colour. Now — in words next to the label, and "!" is a button that opens Issues on this item.
             const rowKey = isTotalsRow(cell.model) ? null : rowKeyOf(cell.model);
-            // ⚠ Спершу дешева перевірка мапою рядків (`CL-03`): шаблон кличуть на кожен видимий рядок.
+            // ⚠ First a cheap check by the row map (`CL-03`): the template is called for every visible row.
             const orphanedReason =
               rowKey === null || rowIndexOf(slice).get(rowKey)?.isOrphaned !== true ? null : rowAttentionReason(slice, rowKey, rowLookupProblems.get(rowKey));
             const warning = rowKey === null ? undefined : rowWarnings.get(rowKey);
@@ -4767,8 +4767,8 @@ export function gridColumns(
               return createElement('span', { class: 'ecr-row-label', title: label }, label);
             }
 
-            // ✎ F13-p210: лише попередження (не помилка) — жовтий стан і знак «⚠» (форма, не лише колір); «⚠» веде на
-            // пункт перевірки в Issues. Нічого не блокує.
+            // ✎ F13-p210: warning only (not an error) — yellow state and a "⚠" sign (shape, not only colour); "⚠" leads to
+            // the validation item in Issues. Blocks nothing.
             if (orphanedReason === null && warning !== undefined) {
               const focusKey =
                 tableDefId === undefined ? `${String(slice.tableInstanceId)}:${rowKey}` : rowWarningFocusKey(tableDefId, rowKey);
@@ -4836,24 +4836,24 @@ export function gridColumns(
 }
 
 /**
- * Знімає з мапи записи названих рядків — і лише їх (аудит §10.2).
+ * Removes from the map the entries of the named rows — and only them (audit §10.2).
  *
- * ⛔ Не `new Map()`. Успіх ОДНОГО патчу нічого не каже про правки, яких він не
- * стосувався: вони або ще в дорозі іншим запитом, або ще не надіслані взагалі.
- * Викинути їх означає втратити введене оператором без сліду — і саме це тут і
- * відбувалося.
+ * ⛔ Not `new Map()`. The success of ONE patch says nothing about edits it did not
+ * concern: they are either still in flight in another request, or not sent at all yet.
+ * Throwing them out means losing what the operator typed without a trace — and that is exactly what
+ * was happening here.
  *
- * ⚠ Нова мапа повертається лише якщо щось справді змінилося: інакше кожен
- * успішний патч віддавав би React новий об'єкт, а з ним — новий `flags` і
- * перерахунок усіх колонок сітки на 500×60 комірок.
+ * ⚠ A new map is returned only if something really changed: otherwise every
+ * successful patch would give React a new object, and with it a new `flags` and
+ * a recomputation of all grid columns on 500×60 cells.
  *
- * @param rowOf Як дістати рядок із запису мапи: `overrides` тримає його в
- * ключі (`cellKey`).
+ * @param rowOf How to get the row from a map entry: `overrides` holds it in
+ * the key (`cellKey`).
  *
- * ⚠ Лишилося рівно одне застосування — `overrides`. Те саме правило для
- * незбережених правок тепер живе в сховищі документа
- * (`pendingStore.discardPendingRows`), і воно там СУВОРІШЕ: звіряє ще й
- * знімок надісланого, тобто не чіпає правку, зроблену вже після patch.
+ * ⚠ Exactly one use is left — `overrides`. The same rule for
+ * unsaved edits now lives in the document store
+ * (`pendingStore.discardPendingRows`), and it is STRICTER there: it also checks the
+ * snapshot of what was sent, i.e. it does not touch an edit made after the patch.
  */
 function discardRows<V>(
   current: Map<string, V>,
@@ -4870,8 +4870,8 @@ function discardRows<V>(
 }
 
 /**
- * ✎ DOCUX L2: назва колонки в заголовку — з окремою зірочкою (`ecr-header-required`, колір «потрібне значення») і, коли
- * в колонці є порожні обов'язкові комірки, їхньою кількістю — кнопкою, що веде до першої (клік не доходить до сортування).
+ * ✎ DOCUX L2: the column name in the header — with a separate asterisk (`ecr-header-required`, the "value needed" colour) and, when
+ * the column has empty required cells, their count — a button leading to the first (the click does not reach sorting).
  */
 function requiredHeaderParts(
   h: Parameters<NonNullable<ColumnRegular['columnTemplate']>>[0],
@@ -4911,34 +4911,34 @@ function requiredHeaderParts(
 }
 
 /**
- * Ключ рядка з моделі, яку віддає grid.
+ * Row key from the model returned by the grid.
  *
- * ⚠ RevoGrid типізує рядок як довільний словник: він не знає нашого
- * службового поля. Приведення локалізоване в одному місці — інакше `as` жив
- * би в кожному колбеку колонки й перестав би читатися як межа типів.
+ * ⚠ RevoGrid types a row as an arbitrary dictionary: it does not know our
+ * service field. The cast is localized in one place — otherwise `as` would live
+ * in every column callback and stop reading as a type boundary.
  */
 function rowKeyOf(model: unknown): string {
   return (model as GridRow | undefined)?.__rowKey ?? '';
 }
 
-/** Колонки для решти екранів; експортується заради повторного використання. */
+/** Columns for the other screens; exported for reuse. */
 export type { ColumnDto };
 
 
 /**
- * Гасить НАТИВНУ вставку RevoGrid (`beforepasteapply` скасовується).
+ * Suppresses RevoGrid's NATIVE paste (`beforepasteapply` is cancelled).
  *
- * ⛔ Вставка йшла двома шляхами одразу: наш `onPaste` (відхиляє батч цілком,
- * якщо є read-only комірки) і нативна вставка бібліотеки — слухач `paste` на
- * `document`, `defaultPrevented` він не перевіряє, — яка через `afteredit` →
- * `applyRangeEdit` зберігала записувані комірки. Оператор бачив «Nothing from
- * this paste was saved», а сусідню комірку було збережено (P2, 2026-10-01).
- * `onPaste` — єдиний шлях вставки.
+ * ⛔ Paste went by two paths at once: our `onPaste` (rejects the batch entirely
+ * if there are read-only cells) and the library's native paste — a `paste` listener on
+ * `document`, it does not check `defaultPrevented` — which through `afteredit` →
+ * `applyRangeEdit` saved the writable cells. The operator saw "Nothing from
+ * this paste was saved", while the neighbouring cell had been saved (P2, 2026-10-01).
+ * `onPaste` is the only paste path.
  *
- * ⚠ Слухач на контейнері, а не проп `onBeforepaste*`: обгортка react-datagrid
- * не підписується на подію, чия назва збігається з DOM-подією (`onbeforepaste`,
- * `isCoveredByReact`), а `onBeforepasteapply` у типах `<RevoGrid>` немає.
- * Подія `bubbles` + `composed`, тож контейнер її бачить.
+ * ⚠ A listener on the container, not an `onBeforepaste*` prop: the react-datagrid
+ * wrapper does not subscribe to an event whose name matches a DOM event (`onbeforepaste`,
+ * `isCoveredByReact`), and `onBeforepasteapply` is absent from the `<RevoGrid>` types.
+ * The event is `bubbles` + `composed`, so the container sees it.
  */
 function blockNativePaste(node: HTMLElement): () => void {
   const block = (event: Event): void => event.preventDefault();
@@ -4948,9 +4948,9 @@ function blockNativePaste(node: HTMLElement): () => void {
 }
 
 /**
- * `memo`: `SheetTables` перемальовується на кожну зміну стану аркуша (вибір таблиці, монтування сусідніх), а
- * змонтованих сіток на аркуші — десятки, і кожна без `memo` перебудовувала б свої колонки. Пропси — примітиви
- * і `navigateTo` зі стану, тож поверхневе порівняння тут достатнє; власні підписки сітки працюють як і раніше.
- * `DocumentGridView` експортовано для тестів, яким потрібен саме повний повторний рендер сітки.
+ * `memo`: `SheetTables` is redrawn on every sheet state change (table selection, mounting of neighbours), and
+ * there are dozens of mounted grids on a sheet, and each without `memo` would rebuild its columns. Props are primitives
+ * and `navigateTo` from state, so a shallow comparison is enough here; the grid's own subscriptions work as before.
+ * `DocumentGridView` is exported for tests that need exactly a full re-render of the grid.
  */
 export const DocumentGrid = memo(DocumentGridView);

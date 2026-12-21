@@ -1,9 +1,9 @@
 /**
- * Смуга показників переліку (`UI-06`, шар 3).
+ * List metrics strip (`UI-06`, layer 3).
  *
- * ⚠ Тека, а не один файл: сусідні компоненти шару 3 (`DataTable/`) теж
- * теками, і так домовлено в директиві (§2, «нові теки `shared/ui/DataTable/**`
- * тощо»). Точка входу одна — цей файл.
+ * ⚠ A folder, not a single file: neighboring layer 3 components (`DataTable/`) are also
+ * folders, and this is agreed in the directive (§2, "new folders `shared/ui/DataTable/**`
+ * etc."). There is one entry point — this file.
  */
 export {
   StatStrip,

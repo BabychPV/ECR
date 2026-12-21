@@ -4,33 +4,33 @@ import { localized } from '@/shared/i18n/localized';
 import { isHeaderFinding } from './headerFinding';
 
 /**
- * Модель вкладки Issues інспектора документа (`UI-25`, макет
+ * Model of the document inspector's Issues tab (`UI-25`, mockup
  * `docs/design/hybrid/screen-document.js` → `renderInspector`, KIT.md §4 `.aside`).
  *
- * ⛔ БЕЗПЕКА (P1, прихований аркуш). Група будується ЛИШЕ для таблиці, яку
- * сервер віддав у структурі документа (`GET …/tables`), тобто для таблиці
- * аркуша, який людина бачить. Зауваження з `tableDefId`, якого в структурі
- * немає, не показується і НЕ рахується: ні його текст, ні назва таблиці, ні
- * лічильник. Інакше сервер, що (ще) віддає зауваження всього документа, через
- * інспектор показав би число й текст проблем прихованого аркуша. Це другий
- * рубіж — перший на сервері (`lane/analiz/sec-docs-hidden-sheet-scope`).
+ * ⛔ SECURITY (P1, hidden sheet). A group is built ONLY for a table that the
+ * server returned in the document structure (`GET …/tables`), i.e. for a table
+ * of a sheet the person can see. An issue with a `tableDefId` that is not in the structure
+ * is not shown and is NOT counted: neither its text, nor the table name, nor
+ * the counter. Otherwise a server that (still) returns issues of the whole document would show
+ * through the inspector the number and text of problems of a hidden sheet. This is the second
+ * line of defence — the first is on the server (`lane/analiz/sec-docs-hidden-sheet-scope`).
  *
- * ⚠ Агрегати по аркушах тут не рахуються взагалі: лічильник — кількість
- * ПОКАЗАНИХ зауважень, а не сума по документу.
+ * ⚠ Per-sheet aggregates are not computed here at all: the counter is the number of
+ * SHOWN issues, not a sum over the document.
  */
 
-/** Одне зауваження в групі. */
+/** One issue in a group. */
 export interface InspectorIssue {
   readonly finding: ValidationFindingDto;
-  /** `false` — рядок без переходу (знахідка рівня документа без адреси, напр. `ECR-SUB-4221`). */
+  /** `false` — a row without navigation (a document-level finding without an address, e.g. `ECR-SUB-4221`). */
   readonly navigable: boolean;
-  /** Позиція в переліку сервера — стабільний ключ рендеру. */
+  /** Position in the server list — a stable render key. */
   readonly index: number;
 }
 
-/** Група = одна таблиця (макет: `group-h` із назвою таблиці й кількістю). */
+/** A group = one table (mockup: `group-h` with the table name and count). */
 export interface InspectorIssueGroup {
-  /** `header` — знахідки шапки документа (`tableDefId` 0); назву групи дає компонент (i18n). */
+  /** `header` — findings of the document header (`tableDefId` 0); the group name is given by the component (i18n). */
   readonly kind: 'table' | 'header';
   readonly tableDefId: number;
   readonly sheetCode: string;
@@ -38,20 +38,20 @@ export interface InspectorIssueGroup {
   readonly issues: readonly InspectorIssue[];
 }
 
-/** Підсумок для кнопки «K issues» і лічильника вкладки. */
+/** Summary for the "K issues" button and the tab counter. */
 export interface InspectorIssueCounts {
   readonly all: number;
   readonly errors: number;
   readonly warnings: number;
 }
 
-// Знахідка шапки — у власному модулі: її потребує й сама сторінка документа (`D-132`).
+// The header finding is in its own module: the document page needs it too (`D-132`).
 export { HeaderFindingRule, isHeaderFinding } from './headerFinding';
 
-/** Підсумкова відмова подання з прихованими зауваженнями (`tableDefId` 0) — без переходу. */
+/** Final submit failure with hidden issues (`tableDefId` 0) — without navigation. */
 const SubmitBlockedRule = 'ECR-SUB-4221';
 
-/** Назва таблиці для заголовка групи: номер (код) і локалізована назва. */
+/** Table name for the group heading: number (code) and localized name. */
 export function tableTitleOf(table: DocumentTableDto): string {
   const name = localized(table.tableNameL10n);
 
@@ -59,11 +59,11 @@ export function tableTitleOf(table: DocumentTableDto): string {
 }
 
 /**
- * Зауваження, згруповані за таблицями, у порядку таблиць документа (аркуш,
- * потім таблиця), — так само, як їх бачить людина, гортаючи сітки.
+ * Issues grouped by tables, in the order of the document's tables (sheet,
+ * then table) — the same way the person sees them paging through the grids.
  *
- * ⚠ Таблиця з кількома екземплярами (динамічні копії) — одна група: адреса
- * зауваження — `tableDefId`, а не екземпляр.
+ * ⚠ A table with several instances (dynamic copies) is one group: the address
+ * of an issue is `tableDefId`, not the instance.
  */
 export function groupIssues(
   messages: readonly ValidationFindingDto[],
@@ -79,15 +79,15 @@ export function groupIssues(
   const headerIssues: InspectorIssue[] = [];
 
   messages.forEach((finding, index) => {
-    // Рівень документа: лише ДВА відомі правила з `tableDefId` 0; будь-яке інше
-    // нульове зауваження, як і раніше, не показується.
+    // Document level: only TWO known rules with `tableDefId` 0; any other
+    // zero-id issue is, as before, not shown.
     if (finding.tableDefId === 0) {
       if (isHeaderFinding(finding)) headerIssues.push({ finding, index, navigable: true });
       else if (finding.ruleCode === SubmitBlockedRule) headerIssues.push({ finding, index, navigable: false });
       return;
     }
 
-    // ⛔ Таблиці немає серед видимих — зауваження не існує для цієї людини.
+    // ⛔ The table is not among the visible ones — the issue does not exist for this person.
     if (!visible.has(finding.tableDefId)) return;
 
     const list = byTable.get(finding.tableDefId) ?? [];
@@ -104,8 +104,8 @@ export function groupIssues(
         tableDefId,
         sheetCode: table.sheetCode,
         title: tableTitleOf(table),
-        // ⚠ Помилки перед попередженнями: перше, що треба виправити, — те, що
-        // не дасть подати аркуш.
+        // ⚠ Errors before warnings: the first thing to fix is what
+        // will not let the sheet be submitted.
         issues: [...issues].sort(
           (a, b) => severityRank(a.finding.severity) - severityRank(b.finding.severity) || a.index - b.index,
         ),
@@ -117,7 +117,7 @@ export function groupIssues(
 
   if (headerIssues.length === 0) return tableGroups;
 
-  // Група шапки — ПЕРЕД групами таблиць; помилки перед попередженнями, як усюди.
+  // The header group goes BEFORE the table groups; errors before warnings, as everywhere.
   const header: InspectorIssueGroup = {
     kind: 'header',
     tableDefId: 0,
@@ -135,7 +135,7 @@ function severityRank(severity: string): number {
   return severity === 'Error' ? 0 : 1;
 }
 
-/** Лічильники лише за ПОКАЗАНИМИ групами (див. коментар модуля). */
+/** Counters only over the SHOWN groups (see the module comment). */
 export function countIssues(groups: readonly InspectorIssueGroup[]): InspectorIssueCounts {
   let errors = 0;
   let all = 0;
@@ -151,20 +151,20 @@ export function countIssues(groups: readonly InspectorIssueGroup[]): InspectorIs
 }
 
 /**
- * Чип адреси зауваження (макет: `R4 · C3`).
+ * Issue address chip (mockup: `R4 · C3`).
  *
- * ⚠ Макет друкує ПОЗИЦІЇ рядка й колонки; сервер віддає КЛЮЧ рядка й КОД
- * колонки (`ValidationFindingDto`), і саме вони стоять у шаблоні й журналі.
- * Позицію клієнт міг би вирахувати лише зі зрізу таблиці, якого в інспекторі
- * немає (і не має бути: зріз живе в чанку сітки). Тому чип — ключі.
- * Зауваження до таблиці цілком (без рядка) — прочерк, а не порожнеча.
+ * ⚠ The mockup prints row and column POSITIONS; the server returns the row KEY and the column
+ * CODE (`ValidationFindingDto`), and those are what stand in the template and the log.
+ * The client could compute the position only from a table slice, which the inspector does not have
+ * (and should not: the slice lives in the grid chunk). So the chip is keys.
+ * An issue for the whole table (no row) gets a dash, not emptiness.
  */
 export function addressChip(rowKey: string | null, columnCode: string | null, rowLabel?: string | null): string {
-  // ✎ b17 e2e: службовий ключ без номера давав «this row»; підпис рядка з сітки («Row N»/назва) — точніша адреса.
-  // Підпис сітки «row N» (середина речення в історії дозволів) — на початку чипа з великої літери: «Row N».
-  // ✎ DOCUX (живий прохід 27.11): підпис сітки — ЗАВЖДИ, коли він є, а не лише для GUID: згенерований ключ динамічного
-  // рядка («p1-T3_00-0018») теж не код для людини, а рядок формули тієї самої комірки казав «Row 18». Технічний ключ —
-  // лише в Info («Technical address»).
+  // ✎ b17 e2e: a service key without a number gave "this row"; the grid's row label ("Row N"/name) is a more precise address.
+  // The grid label "row N" (mid-sentence in the permit history) — at the chip start capitalised: "Row N".
+  // ✎ DOCUX (live pass 27.11): the grid label — ALWAYS when present, not only for a GUID: a generated key of a dynamic
+  // row ("p1-T3_00-0018") is not a human-readable code either, and the formula row of the same cell said "Row 18". The technical key is
+  // only in Info ("Technical address").
   const label = rowLabel ? atLineStart(rowLabel) : null;
   const row = rowKey === null ? '—' : (label ?? rowKeyText(rowKey));
 
@@ -172,9 +172,9 @@ export function addressChip(rowKey: string | null, columnCode: string | null, ro
 }
 
 /**
- * Лічильник таблиці зі статусу (`BE-10`): `null` — «не перевіряли» або
- * «приховано», і це НЕ нуль. Нуль на місці невідомого — неправда, на яку
- * спираються, подаючи звітність.
+ * Table counter from status (`BE-10`): `null` — "not checked" or
+ * "hidden", and this is NOT zero. Zero in place of unknown is a lie that
+ * people rely on when submitting reports.
  */
 export function countOrDash(value: number | null | undefined): string {
   return value === null || value === undefined ? '—' : String(value);

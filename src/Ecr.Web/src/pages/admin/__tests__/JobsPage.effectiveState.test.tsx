@@ -6,9 +6,9 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { JobsPage } from '@/pages/admin/JobsPage';
 
 /**
- * Дайджест сповіщень без жодної відправки — `Succeeded` за `state`, але
- * `SucceededWithErrors` за `effectiveState` (сервер: `JobCompletionWarning`).
- * Бейдж у переліку мусить читати `effectiveState`, а не `state`.
+ * Notification digest with no sends at all — `Succeeded` by `state`, but
+ * `SucceededWithErrors` by `effectiveState` (server: `JobCompletionWarning`).
+ * The badge in the list must read `effectiveState`, not `state`.
  */
 const jobs = [
   {

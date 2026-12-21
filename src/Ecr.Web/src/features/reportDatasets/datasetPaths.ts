@@ -1,12 +1,12 @@
 /**
- * Адреси розділу звітних наборів для компонентів `features/reportDatasets`.
+ * Addresses of the report datasets section for `features/reportDatasets` components.
  *
- * ⛔ Не `routes.adminReportDatasets.path`: `features` не імпортує реєстр маршрутів (`features ↛ app`). Збіг із реєстром
- * стереже `app/__tests__/routeConfig.test.ts`.
+ * ⛔ Not `routes.adminReportDatasets.path`: `features` does not import the route registry (`features ↛ app`). The match with the registry
+ * is guarded by `app/__tests__/routeConfig.test.ts`.
  */
 export const ReportDatasetsPath = '/admin/report-datasets';
 
-/** Адреса редактора набору: `/admin/report-datasets/:id`. */
+/** Dataset editor address: `/admin/report-datasets/:id`. */
 export function datasetEditorPath(datasetId: number): string {
   return `${ReportDatasetsPath}/${String(datasetId)}`;
 }

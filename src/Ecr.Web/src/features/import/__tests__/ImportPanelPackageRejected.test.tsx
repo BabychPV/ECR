@@ -8,8 +8,8 @@ import { ImportPanel } from '../ImportPanel';
 import { testTheme } from '@/test/render';
 
 /**
- * PM-UI-IMPORT-REJECT-BANNER: відмова за станом періоду колонки місяця відхиляє весь пакет (p53-monthcol) —
- * перегляд має це сказати банером, а не лише переліком комірок.
+ * PM-UI-IMPORT-REJECT-BANNER: a rejection by period state of a month column rejects the whole package (p53-monthcol) —
+ * the review must say so with a banner, not only with a list of cells.
  */
 
 function json(body: unknown): Response {

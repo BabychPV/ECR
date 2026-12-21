@@ -8,30 +8,30 @@ import { testTheme } from '@/test/render';
 import { t } from '@/shared/i18n';
 
 /**
- * `U-21`: у рядах фільтрів журналу всі поля мають ОДНАКОВУ будову.
+ * `U-21`: in the log filter rows all fields have the SAME structure.
  *
- * ⛔ Що було. Ряд вирівняний `align="end"`; «By user» і «Row key» мали
- * `description` під підписом, «Origin» і «Column» — ні. Поле з поясненням
- * вище, тож підписи стояли на двох рівнях і ряд читався як зсунутий. Той самий
- * дефект мала шапка («From», «To» — без, «Document» — з поясненням) і ряд
- * вкладки структурних змін («Entity type» — без, «By user» — з).
+ * ⛔ What it was. The row is aligned `align="end"`; «By user» and «Row key» had
+ * a `description` under the label, «Origin» and «Column» did not. A field with an explanation is
+ * taller, so the labels sat at two levels and the row read as shifted. The same
+ * defect was in the header («From», «To» - without, «Document» - with an explanation) and the row of
+ * the structure changes tab («Entity type» - without, «By user» - with).
  *
- * ⛔ Предмет — БУДОВА, а не пікселі. Знімок ловив би шрифт і тему; будова
- * «підпис + поле, без пояснення під підписом» — це і є умова, за якої ряд
- * стоїть на одній лінії в обох темах.
+ * ⛔ The subject is STRUCTURE, not pixels. A snapshot would catch the font and theme; the structure
+ * «label + field, no explanation under the label» is exactly the condition under which the row
+ * stands on one line in both themes.
  *
- * ⛔ **Мутаційний доказ.** Повернути `description={t('audit.authorHint')}`
- * будь-якому полю (у `AuditPage` чи `StructureChangesPanel`) — червоніє
- * «жодне поле не має пояснення під підписом» відповідної вкладки. Прибрати
- * `aria-describedby` — червоніє «пояснення досяжне з поля»: винести текст
- * з-під підпису й загубити його для читалки було б іншим дефектом.
+ * ⛔ **Mutation proof.** Put back `description={t('audit.authorHint')}`
+ * on any field (in `AuditPage` or `StructureChangesPanel`) - the
+ * «no field has an explanation under the label» check of the corresponding tab goes red. Remove
+ * `aria-describedby` - «the explanation is reachable from the field» goes red: moving the text
+ * from under the label and losing it for the screen reader would be a different defect.
  */
 function mockFetch(): void {
   vi.stubGlobal(
     'fetch',
     vi.fn(async () =>
-      // ⚠ `permissions: []` — та сама відповідь іде й на `/auth/me`: без поля `can()` падав, щойно запит
-      // доїжджав (A1-02: ліниві поля дат продовжили тест рівно настільки, щоб він доїхав).
+      // ⚠ `permissions: []` - the same response goes to `/auth/me` too: without the field `can()` crashed as soon as the request
+      // arrived (A1-02: lazy date fields extended the test exactly enough for it to arrive).
       new Response(JSON.stringify({ items: [], nextCursor: null, totalCount: null, permissions: [] }), {
         status: 200,
         headers: { 'Content-Type': 'application/json' },
@@ -54,7 +54,7 @@ function show(search: string): HTMLElement {
   ).container;
 }
 
-/** Усі обгортки полів вводу на екрані, крім прихованих (`display: none`). */
+/** All input field wrappers on screen, except hidden ones (`display: none`). */
 function visibleFields(root: HTMLElement): HTMLElement[] {
   return [...root.querySelectorAll<HTMLElement>('.mantine-InputWrapper-root')].filter(
     (field) => field.style.display !== 'none',
@@ -62,10 +62,10 @@ function visibleFields(root: HTMLElement): HTMLElement[] {
 }
 
 /**
- * ВИДИМА будова поля: є підпис і НЕМАЄ пояснення в потоці між підписом і полем.
+ * The VISIBLE structure of a field: there is a label and NO explanation in the flow between the label and the field.
  *
- * ⚠ Пояснення поза потоком (`position: absolute`, `readerOnlyDescription`)
- * висоти не додає — воно для читалки, і саме воно дає полю `aria-describedby`.
+ * ⚠ An explanation outside the flow (`position: absolute`, `readerOnlyDescription`)
+ * adds no height - it is for the screen reader, and it is what gives the field `aria-describedby`.
  */
 function shape(field: HTMLElement): string {
   const label = field.querySelector('.mantine-InputWrapper-label')?.textContent ?? '∅';
@@ -76,11 +76,11 @@ function shape(field: HTMLElement): string {
 }
 
 /**
- * Текст, на який посилається `aria-describedby` поля з цим підписом.
+ * The text referenced by the `aria-describedby` of the field with this label.
  *
- * ⛔ Не декорація: перша версія виправлення ставила власний `aria-describedby`,
- * і Mantine мовчки затирав його своїм `undefined` — саме цей помічник це й
- * зловив.
+ * ⛔ Not decoration: the first version of the fix set its own `aria-describedby`,
+ * and Mantine silently overwrote it with its own `undefined` - this very helper is what
+ * caught it.
  */
 function describedBy(label: string): string {
   const input = screen.getByLabelText(label);
@@ -103,13 +103,13 @@ describe('U-21: ряди фільтрів журналу стоять на од�
       const root = show('?from=2026-01-01&to=2026-01-08');
 
       await screen.findByLabelText(t('audit.author'), {}, { timeout: 30_000 });
-      // A1-02: поля дат — ліниві (`DateOnlyField`); ряд міряється, коли вони вже на місці.
+      // A1-02: date fields are lazy (`DateOnlyField`); the row is measured when they are already in place.
       await screen.findByLabelText(t('audit.from'), {}, { timeout: 30_000 });
 
       const shapes = visibleFields(root).map(shape);
 
-      // ⚠ Спершу — що поля взагалі знайшлися: порожній перелік пройшов би
-      // перевірку нижче й нічого не довів би.
+      // ⚠ First - that the fields were found at all: an empty list would pass the
+      // check below and prove nothing.
       expect(shapes.length).toBeGreaterThanOrEqual(7);
       expect(shapes.filter((s) => !s.endsWith('підпис+поле'))).toStrictEqual([]);
     },
@@ -129,8 +129,8 @@ describe('U-21: ряди фільтрів журналу стоять на од�
       expect(describedBy(t('audit.columnDefId'))).toBe(t('audit.cellHint'));
       expect(describedBy(t('audit.document'))).toBe(t('audit.documentHint'));
 
-      // ⚠ Видимий текст — під рядом, і для читалки прихований: вона вже
-      // отримала його через поле, двічі читати не треба.
+      // ⚠ The visible text is under the row, and hidden from the screen reader: it already
+      // received it through the field, so it need not be read twice.
       const hints = document.querySelector<HTMLElement>('[data-filter-hints="true"]');
       expect(hints?.getAttribute('aria-hidden')).toBe('true');
       expect(hints?.textContent).toContain(t('audit.cellHint'));
@@ -145,7 +145,7 @@ describe('U-21: ряди фільтрів журналу стоять на од�
       const root = show('?view=structure&from=2026-01-01&to=2026-01-08');
 
       await screen.findByLabelText(t('audit.author'), {}, { timeout: 30_000 });
-      // A1-02: поля дат — ліниві (`DateOnlyField`); ряд міряється, коли вони вже на місці.
+      // A1-02: date fields are lazy (`DateOnlyField`); the row is measured when they are already in place.
       await screen.findByLabelText(t('audit.from'), {}, { timeout: 30_000 });
 
       const shapes = visibleFields(root).map(shape);

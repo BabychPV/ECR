@@ -1,11 +1,11 @@
-/* Рядок кнопок палітри (стоїть у тулбарі сітки одразу, до завантаження ліниво вантаженого меню). */
+/* Palette button row (sits in the grid toolbar at once, before the lazily loaded menu loads). */
 .ecr-cell-color-menu {
   display: inline-flex;
   gap: var(--mantine-spacing-xs);
 }
 
-/* Висота — шкала контролів (shared/theme/controls.css), як у сусідніх кнопок: фіксовані 36 px роздували рядок
-   панелі на ~7 px проти 28 px кнопок і слот змонтованої сітки виростав над TableSlotMinHeight. */
+/* Height - the control scale (shared/theme/controls.css), like neighbouring buttons: a fixed 36 px inflated the row
+   of the panel by ~7 px against 28 px buttons and the mounted grid's slot grew above TableSlotMinHeight. */
 .ecr-cell-color-scope {
   height: var(--ecr-ctl-height, 28px);
   padding: 0 var(--mantine-spacing-xs, 8px);

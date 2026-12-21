@@ -5,8 +5,8 @@ import { refreshStaleness } from '../useCellPatch';
 import { SummaryRefetchDelayMs } from '../cellPatchRequest';
 
 /**
- * RC15-C: банер «результати застаріли» з'являється без перезавантаження сторінки - збереження правки
- * інвалідує картку документа, але лише коли вона ще не застаріла (не `GET` на кожне автозбереження).
+ * RC15-C: the "results are stale" banner appears without reloading the page - saving an edit
+ * invalidates the document card, but only when it is not yet stale (not a `GET` on every autosave).
  */
 function clientWith(summary: unknown): QueryClient {
   const client = new QueryClient();
@@ -26,7 +26,7 @@ describe('refreshStaleness', () => {
     expect(invalidated(client, calculationResultsKey(7, 202609))).toBe(true);
   });
 
-  // ✎ ux-b48-meds AC-1: перехід false -> true відомий без запиту - картка оновлюється локально, `GET /documents/{id}` не йде.
+  // ✎ ux-b48-meds AC-1: the false -> true transition is known without a request - the card is updated locally, `GET /documents/{id}` does not go.
   it('картка свіжа - resultsStale стає true локально, а спостерігач картки не робить запиту', async () => {
     const client = clientWith({ resultsStale: false, title: 'x' });
     const queryFn = vi.fn(() => Promise.resolve({ resultsStale: true }));
@@ -51,9 +51,9 @@ describe('refreshStaleness', () => {
   );
 
   /*
-   * ✎ integ-issues-stale-header AC-1 (тестер b48 issues-fresh): друга правка після завершеного автоперерахунку. Картка в кеші
-   * лишилась `resultsStale: true` (після прогону її не перечитують), а `calc-status` — «актуально, задач немає» і не опитується.
-   * Доти правка `calc-status` не чіпала (рішення за карткою) — чип не бачив задачі правки, Issues і шапка стояли до F5.
+   * ✎ integ-issues-stale-header AC-1 (tester b48 issues-fresh): a second edit after a completed auto-recalculation. The card in the cache
+   * stayed `resultsStale: true` (it is not re-read after a run), while `calc-status` is "up to date, no jobs" and is not polled.
+   * Until then the edit did not touch `calc-status` (the decision was by the card) — the chip did not see the edit's job, Issues and the header stood until F5.
    */
   it.each([
     [{ resultsStale: false, activeJobs: [], staleMonths: [] }, true],
@@ -64,13 +64,13 @@ describe('refreshStaleness', () => {
     client.setQueryData(['document', 7, 202609, 'calc-status'], status);
     refreshStaleness(client, 7, 202609);
     expect(invalidated(client, ['document', 7, 202609, 'calc-status'])).toBe(expected);
-    // Картка однаково не перечитується (CL-01).
+    // The card is not re-read anyway (CL-01).
     expect(invalidated(client, ['document', 7, 202609])).toBe(false);
   });
 
-  // ✎ ux-b48-rest AC-1: коміт комірки ≤ 3 запити. Відповідь PATCH несе задачу — `…/settle` сам кладе calc-status, тож
-  // `GET calc-status` після збереження не йде; зведення переліку лишається одним запитом (перехід «застаріло», AN-108).
-  // ⛔ Мутаційний доказ: прибери `!settleFollows &&` у `refreshStaleness` - тест почервоніє.
+  // ✎ ux-b48-rest AC-1: cell commit ≤ 3 requests. The PATCH response carries the job — `…/settle` itself puts calc-status, so
+  // `GET calc-status` after saving does not go; the list summary stays one request (the "stale" transition, AN-108).
+  // ⛔ Mutation proof: remove `!settleFollows &&` in `refreshStaleness` - the test goes red.
   it('задача правки вже слідкується (settle) - зведення один запит, GET calc-status і картки немає: разом з PATCH і settle <= 3', async () => {
     const client = clientWith({ resultsStale: false });
     const statusFn = vi.fn(() => Promise.resolve({ resultsStale: true, activeJobs: [], staleMonths: [], calculatedAt: 'x' }));
@@ -90,7 +90,7 @@ describe('refreshStaleness', () => {
     await vi.advanceTimersByTimeAsync(12_000);
     expect(statusFn).not.toHaveBeenCalled();
     expect(cardFn).not.toHaveBeenCalled();
-    // Зведення — не в вікні коміту (PATCH + settle + тиха перевірка = 3), а одним перезапитом після паузи в правках.
+    // The summary is not in the commit window (PATCH + settle + quiet check = 3), but one re-request after a pause in edits.
     expect(summaryFn).not.toHaveBeenCalled();
     refreshStaleness(client, 7, 202609, ['r1'], undefined, true);
     await vi.advanceTimersByTimeAsync(SummaryRefetchDelayMs + 100);
@@ -105,7 +105,7 @@ describe('refreshStaleness', () => {
     expect(invalidated(client, ['document', 7, 202609])).toBe(false);
   });
 
-  // ⛔ Мутаційний доказ: прибери перший `invalidateQueries` у `refreshStaleness` - тест почервоніє.
+  // ⛔ Mutation proof: remove the first `invalidateQueries` in `refreshStaleness` - the test goes red.
   it.each([[{ resultsStale: true }], [undefined]])(
     'зведення переліку документів інвалідується завжди (картка %j) - чіп «Needs recalculation (N)»',
     (summary) => {
@@ -117,10 +117,10 @@ describe('refreshStaleness', () => {
   );
 
   /**
-   * AN-108 / P2-01: активний спостерігач зведення (бейдж меню на сторінці документа) НЕ перезапитує зведення на
-   * кожне автозбереження — лише на перехід картки false → true.
-   * ⛔ Мутаційний доказ: поверни безумовний `invalidateQueries` з `refetchType` за замовчуванням — перший кейс
-   * почервоніє.
+   * AN-108 / P2-01: an active summary observer (the menu badge on the document page) does NOT re-request the summary on
+   * every autosave — only on the card's false → true transition.
+   * ⛔ Mutation proof: bring back the unconditional `invalidateQueries` with the default `refetchType` — the first case
+   * goes red.
    */
   it.each([
     [{ resultsStale: true }, 0],
@@ -137,7 +137,7 @@ describe('refreshStaleness', () => {
     });
     const unsubscribe = observer.subscribe(() => undefined);
     await vi.waitFor(() => expect(fetchSummary).toHaveBeenCalledTimes(1));
-    // Перший запит має ЗАВЕРШИТИСЬ до інвалідації: успіх у польоті скидає позначку «застаріле» (react-query 5.108 завершує його пізніше).
+    // The first request must FINISH before invalidation: a success in flight resets the "stale" mark (react-query 5.108 finishes it later).
     await vi.waitFor(() => expect(client.getQueryState(['documents', 'summary', 202609])?.fetchStatus).toBe('idle'));
     fetchSummary.mockClear();
 
@@ -145,7 +145,7 @@ describe('refreshStaleness', () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
 
     expect(fetchSummary).toHaveBeenCalledTimes(expected);
-    // Без перезапиту зведення все одно позначене застарілим — перелік перечитає його при монтуванні.
+    // Without a re-request the summary is still marked stale — the list will re-read it on mount.
     if (expected === 0) expect(invalidated(client, ['documents', 'summary', 202609])).toBe(true);
     unsubscribe();
   });

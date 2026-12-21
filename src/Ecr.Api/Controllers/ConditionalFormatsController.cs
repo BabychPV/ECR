@@ -23,9 +23,9 @@ public sealed class ConditionalFormatsController(
     {
         var rules = await get.HandleAsync(id, ct).ConfigureAwait(false);
 
-        // ⚠ Версія набору — у заголовку `ETag` (тіло лишається масивом); її
-        // повертають у `If-Match` на `PUT`. Опис дії в XML-доці не змінено
-        // свідомо: він їде в `openapi.snapshot.json`.
+        // ⚠ The set's version is in the `ETag` header (the body remains an array); it is
+        // returned in `If-Match` on `PUT`. The action description in the XML doc is deliberately
+        // unchanged: it goes into `openapi.snapshot.json`.
         Response.Headers[HeaderNames.ETag] = $"\"{ConditionalFormatsVersion.Of(rules)}\"";
 
         return Ok(rules);
@@ -48,10 +48,10 @@ public sealed class ConditionalFormatsController(
     {
         ArgumentNullException.ThrowIfNull(request);
 
-        // ⛔ `If-Match` із `ETag` відповіді `GET`: набір змінили після читання —
-        // `409 ECR-TMPL-0409` (`condFormatChanged`, актуальна версія в
-        // `details.version`); без заголовка — `422 ECR-REQ-0422`
-        // (`condFormatIfMatch`). Нова версія — у `ETag` відповіді.
+        // ⛔ `If-Match` from the `ETag` of the `GET` response: the set was changed after reading —
+        // `409 ECR-TMPL-0409` (`condFormatChanged`, the current version in
+        // `details.version`); without the header — `422 ECR-REQ-0422`
+        // (`condFormatIfMatch`). The new version is in the response `ETag`.
         var ifMatch = Request.Headers[HeaderNames.IfMatch].ToString();
 
         var saved = await save.HandleAsync(id, request.Rules, ifMatch, ct).ConfigureAwait(false);

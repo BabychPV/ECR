@@ -19,26 +19,26 @@ import { notificationCloseButtonProps, showDone } from "@/shared/ui/notify";
 import { errorCodeText } from "@/shared/ui/problemText";
 
 /**
- * Стеження за фоновими задачами розділу «Зовнішні розрахунки» (синхронізація, прогін періоду) — НАД вкладками й шторкою.
+ * Tracking of background jobs of the «External calculations» section (sync, period run) — ABOVE the tabs and the drawer.
  *
- * ⛔ Раніше id задачі жив у стані вкладки (`keepMounted={false}`): перемикання вкладки чи закриття шторки губило задачу — спінер
- * без кінця, без оновлення даних, а «Синхронізувати» знову вмикалась посеред задачі. Тепер стан «іде» береться зі стану
- * задачі НА СЕРВЕРІ (`GET /api/v1/jobs/{id}` з опитуванням); локально лише перелік id, збережений у `sessionStorage` (переживає
- * і перезавантаження сторінки).
+ * ⛔ Previously the job id lived in the tab state (`keepMounted={false}`): switching tabs or closing the drawer lost the job — an endless
+ * spinner, no data refresh, and «Synchronize» became enabled again in the middle of the job. Now the «running» state is taken from the
+ * job state ON THE SERVER (`GET /api/v1/jobs/{id}` with polling); locally only the id list is kept, stored in `sessionStorage` (survives
+ * page reload too).
  */
 export interface TrackOptions {
   readonly subjectId: number;
-  /** Короткий тост «запущено» (зникає сам); хід задачі показує екран, а не тост. */
+  /** Short «started» toast (disappears by itself); job progress is shown by the screen, not the toast. */
   readonly queuedText: string;
   readonly doneText: string;
   readonly failedText: string;
-  /** Тост для `Cancelled`; без нього — `failedText`. */
+  /** Toast for `Cancelled`; without it — `failedText`. */
   readonly cancelledText?: string;
 }
 
 /**
- * ✎ all1217-pi-data-flow (дефект людини 17.12): скільки живе тост «запущено». ⛔ Раніше тост крутився (`loading`, без
- * `autoClose`) до кінця задачі — синк PI іде від хвилин до години, і спінер «у черзі» без жодного числа читався як зависання.
+ * ✎ all1217-pi-data-flow (human defect 17.12): how long the «started» toast lives. ⛔ Previously the toast spun (`loading`, no
+ * `autoClose`) until the job ended — a PI sync takes minutes to an hour, and a «queued» spinner without any number looked like a hang.
  */
 export const StartedToastMs = 4000;
 
@@ -48,9 +48,9 @@ interface Tracked extends TrackOptions {
 
 interface JobTracker {
   track: (key: string, jobId: string, options: TrackOptions) => void;
-  /** Чи іде задача, ключ якої починається з `prefix` (`sync:7`, `run:7:`). */
+  /** Whether a job whose key starts with `prefix` is running (`sync:7`, `run:7:`). */
   isRunning: (prefix: string) => boolean;
-  /** ✎ integ-pi-sync-b71 (AC-3): id задачі, за якою стежимо під ключем `key`. */
+  /** ✎ integ-pi-sync-b71 (AC-3): id of the job we are tracking under key `key`. */
   jobOf: (key: string) => string | undefined;
 }
 
@@ -66,7 +66,7 @@ function restore(): Record<string, Tracked> {
   }
 }
 
-/** Стан задачі на сервері з опитуванням — один запис кешу на задачу (його ж читає шторка і панель ходу синку). */
+/** Job state on the server with polling — one cache entry per job (also read by the drawer and the sync progress panel). */
 export function useTrackedJob(jobId: string | undefined) {
   return useQuery({
     queryKey: ["job", jobId],
@@ -140,7 +140,7 @@ export function JobTrackerProvider({
     try {
       sessionStorage.setItem(Storage, JSON.stringify(jobs));
     } catch {
-      /* сховище недоступне — стеження живе лише в памʼяті */
+      /* storage unavailable — tracking lives only in memory */
     }
   }, [jobs]);
 
@@ -185,8 +185,8 @@ export function JobTrackerProvider({
 }
 
 /**
- * ✎ integ-pi-sync-b71 (AC-3): стан задачі під ключем — `Queued` / `Running`, поки вона йде; `undefined` — задачі немає або
- * вона завершилась (тоді діє останній результат). До першої відповіді сервера — `Queued`.
+ * ✎ integ-pi-sync-b71 (AC-3): job state under the key — `Queued` / `Running` while it runs; `undefined` — there is no job or
+ * it has finished (then the last result applies). Until the first server response — `Queued`.
  */
 export function useTrackedJobState(key: string): ActiveJobState | undefined {
   const jobId = useJobTracker().jobOf(key);
@@ -195,8 +195,8 @@ export function useTrackedJobState(key: string): ActiveJobState | undefined {
 }
 
 /**
- * ✎ all1217-pi-data-flow: id задачі під ключем — поточної або ОСТАННЬОЇ завершеної в цьому екземплярі екрана (щоб панель
- * показала підсумок: виконано / збій з текстом / скасовано); `dismiss` ховає підсумок.
+ * ✎ all1217-pi-data-flow: id of the job under the key — the current one or the LAST finished one in this screen instance (so the panel
+ * can show the summary: done / failure with text / cancelled); `dismiss` hides the summary.
  */
 export function useLastTrackedJobId(key: string): readonly [string | undefined, () => void] {
   const current = useJobTracker().jobOf(key);
@@ -206,17 +206,17 @@ export function useLastTrackedJobId(key: string): readonly [string | undefined, 
   return [current ?? last, dismiss] as const;
 }
 
-/** Стан задачі, за якою стежимо, для шторки. */
+/** State of the job we are tracking, for the drawer. */
 export type ActiveJobState = "Queued" | "Running" | "Unknown";
 
-/** Стан задачі для шторки з відповіді сервера (чиста функція — під тест). */
+/** Job state for the drawer from the server response (pure function — for tests). */
 export function activeStateOf(
   tracked: boolean,
   state: string | undefined,
   unreadable: boolean,
 ): ActiveJobState | undefined {
   if (!tracked) return undefined;
-  // ✎ огляд L (LOW): запит стану впав — «не прочитано», а не «у черзі».
+  // ✎ review L (LOW): the state request failed — «not read», not «queued».
   if (unreadable) return "Unknown";
   if (state === undefined || state === "Queued") return "Queued";
   return state === "Running" ? "Running" : undefined;

@@ -7,12 +7,12 @@ using Microsoft.AspNetCore.Mvc;
 namespace Ecr.Api.Controllers;
 
 /// <summary>
-/// Дані довідника рядками для редактора (FEATURE-REGISTRY-TABLES §7.1, §8.4): читання — RT-13,
-/// пакетний запис — RT-14, історія запису — RT-15, експорт — RT-16.
+/// Registry data as rows for the editor (FEATURE-REGISTRY-TABLES §7.1, §8.4): reading — RT-13,
+/// batch write — RT-14, entry history — RT-15, export — RT-16.
 /// </summary>
 /// <remarks>
-/// ⚠ Окремий контролер, а не ще дії в <see cref="RegistriesController"/>: той уже несе сімнадцять
-/// обробників, а редактор даних росте власними кроками.
+/// ⚠ A separate controller, not more actions in <see cref="RegistriesController"/>: that one already carries seventeen
+/// handlers, while the data editor grows with its own steps.
 /// </remarks>
 [ApiController]
 [Route("api/v1/registries")]
@@ -142,7 +142,7 @@ public sealed class RegistryRowsController(
     /// <param name="includeChildren">Разом із частинами композиції.</param>
     /// <param name="ct">Токен скасування.</param>
     [HttpGet("{code}/export")]
-    // ⚠ Відповідь — ФАЙЛ, а не JSON: схеми в неї немає і бути не може.
+    // ⚠ The response is a FILE, not JSON: it has no schema and cannot have one.
     [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(FileResult))]
     [Produces(ExportRegistryHandler.CsvContentType, ExportRegistryHandler.XlsxContentType, ExportRegistryHandler.ZipContentType)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -160,14 +160,14 @@ public sealed class RegistryRowsController(
             .HandleAsync(code, format ?? FormatFromAccept(), asOf, includeChildren, maxRows, ct)
             .ConfigureAwait(false);
 
-        // ⚠ Потік, а не байти: книга лежить у тимчасовому файлі, і FileResult закриває його сам.
+        // ⚠ A stream, not bytes: the workbook lies in a temporary file, and FileResult closes it itself.
         return File(
             file.Content,
             file.ContentType == ExportRegistryHandler.CsvContentType ? "text/csv; charset=utf-8" : file.ContentType,
             file.FileName);
     }
 
-    /// <summary>Формат із <c>Accept</c>; нічого знайомого — <c>null</c> (CSV).</summary>
+    /// <summary>Format from <c>Accept</c>; nothing recognizable — <c>null</c> (CSV).</summary>
     private string? FormatFromAccept()
     {
         var accept = Request.Headers.Accept.ToString();

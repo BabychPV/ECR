@@ -29,8 +29,8 @@ import { useCreatePermit } from './usePermits';
 import './newPermit.css';
 
 /*
- * ⚠ Поле дати - за `import()`: `@mantine/dates` тягне `dayjs`, а потрібне воно лише на кроці «Details» (D-132).
- * Рідне `type="date"` заборонено (D15-09): воно бере формат з ОС.
+ * ⚠ The date field is behind `import()`: `@mantine/dates` pulls in `dayjs`, which is needed only at the "Details" step (D-132).
+ * Native `type="date"` is forbidden (D15-09): it takes its format from the OS.
  */
 const DateOnlyInput = lazy(async () => ({
   default: (await import('@/shared/dates/DateInputWithStyles')).DateOnlyInput,
@@ -43,7 +43,7 @@ export interface NewPermitWizardProps {
   readonly onClose: () => void;
 }
 
-/** [підпис під полем, речення в банері кроку] за випадком. */
+/** [caption under the field, sentence in the step banner] per case. */
 function problemTexts(problem: NewPermitProblem): readonly [string | null, string] {
   switch (problem) {
     case 'typeRequired':
@@ -99,7 +99,7 @@ function TypePick({
   );
 }
 
-/** Сам майстер; змонтований лише після того, як перелік типів приїхав (початковий вибір залежить від нього). */
+/** The wizard itself; mounted only after the type list has arrived (the initial choice depends on it). */
 function WizardBody({
   opened,
   types,
@@ -226,15 +226,15 @@ function WizardBody({
             void navigate(permitHref(created.id));
           },
           onError: (error) => {
-            // Відмова сервера (`4095` номер зайнятий, `0422`) — текстом каталогу у банері кроку; майстер лишається.
+            // Server refusal (`4095` number taken, `0422`) — shown as catalog text in the step banner; the wizard stays.
             const shown = problemText(error);
             api.fail(shown.detail === null ? shown.title : `${shown.title}: ${shown.detail}`);
           },
         });
       }}
       onClose={onClose}
-      // ✎ fx-live-fails-1210: Esc/фон/✕ із введеним питають «Відкинути зміни?» (live 10.12) — той самий `ConfirmModal`
-      // і ключі `dialog.*`, що в `BindingWizard` і спільній оболонці; без введеного `Wizard` закривається одразу.
+      // ✎ fx-live-fails-1210: Esc/backdrop/✕ with input ask "Discard changes?" (live 10.12) — the same `ConfirmModal`
+      // and `dialog.*` keys as in `BindingWizard` and the shared shell; without input the `Wizard` closes at once.
       onExitUnsaved={() => {
         setDiscarding(true);
 
@@ -258,14 +258,14 @@ function WizardBody({
 }
 
 /**
- * Майстер «New permit» (PM-07; макет `new-permit`): крок «Type» (опубліковані типи списком, неопубліковані
- * недоступні з поясненням), крок «Details» (номер, розташування, чинність), підсумок і «Create permit».
- * Успіх — тост і перехід на сторінку дозволу-чернетки.
+ * "New permit" wizard (PM-07; mockup `new-permit`): the "Type" step (published types as a list, unpublished ones
+ * unavailable with an explanation), the "Details" step (number, location, validity), summary and "Create permit".
+ * Success — a toast and a transition to the draft permit's page.
  */
 export function NewPermitWizard({ opened, onClose }: NewPermitWizardProps): JSX.Element | null {
   const types = useAllPermitTypes();
-  // ⚠ Тут, а не лише у `Wizard`: поки типи вантажаться, стоїть модалка «loading» (фокус у ній), і майстер
-  // монтується, коли кнопка-виклик уже не в фокусі — запам'ятати її він би не зміг (PA-U-03).
+  // ⚠ Here, not only in `Wizard`: while the types are loading, a "loading" modal is shown (focus in it), and the wizard
+  // mounts when the call button is no longer focused — it could not remember it (PA-U-03).
   useRestoreFocus(opened);
 
   if (types.data !== undefined) return <WizardBody opened={opened} types={types.data} onClose={onClose} />;

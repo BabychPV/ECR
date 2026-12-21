@@ -4,21 +4,21 @@ import { gridColumns } from '../DocumentGrid';
 import { NoLocalFlags } from '../cellState';
 
 /**
- * Візуальний індикатор обов'язковості колонки НА СІТЦІ, ДО спроби зберегти
- * (директива «зірочка в заголовку»). До цього `ColumnDef.IsRequired` долітав
- * до фронтенду (`ColumnDto.isRequired`) і ніде не використовувався в рендері
- * — оператор дізнавався про обов'язкову колонку лише ПІСЛЯ відхиленого
+ * Visual indicator of a column being required ON THE GRID, BEFORE a save attempt
+ * (directive "asterisk in the header"). Before this `ColumnDef.IsRequired` reached
+ * the frontend (`ColumnDto.isRequired`) and was not used anywhere in rendering
+ * — the operator learned about a required column only AFTER a rejected
  * `PATCH /cells`.
  *
- * ⚠ Дві незалежні осі — звичайна структурна обов'язковість (`isRequired`) і
- * обов'язковий вхід чинної методології (`isRequiredByMethodology`,
- * `GetTableSliceHandler.RequiredByMethodologyColumnIdsAsync`) — позначаються
- * ОДНАКОВО: з погляду оператора джерело вимоги значення не має
+ * ⚠ Two independent axes — plain structural requiredness (`isRequired`) and
+ * a required input of the current methodology (`isRequiredByMethodology`,
+ * `GetTableSliceHandler.RequiredByMethodologyColumnIdsAsync`) — are marked
+ * IDENTICALLY: from the operator's view the source of the requirement does not matter
  * (`02-contracts.md`, `ColumnDto.IsRequiredByMethodology`).
  *
- * ⚠ `gridColumns` — чиста функція побудови опису колонок для RevoGrid, тому
- * доступна для одиничного тесту без монтування веб-компонента (той самий
- * підхід, що й `gridColumns.saveError.test.ts`).
+ * ⚠ `gridColumns` is a pure function that builds the column descriptions for RevoGrid, so it is
+ * available for a unit test without mounting the web component (the same
+ * approach as `gridColumns.saveError.test.ts`).
  */
 
 function column(overrides: Partial<ColumnDto> = {}): ColumnDto {
@@ -108,20 +108,20 @@ describe('gridColumns — індикатор обов\'язковості кол
     expect(found?.columnProperties).toBeTypeOf('function');
     const props = (found?.columnProperties as (p: never) => Record<string, unknown>)(undefined as never);
 
-    // ⚠ Каталог не завантажений у цьому тесті (той самий випадок, що й
-    // `decide()` у `permissions.test.ts`): `t()` повертає позначений
-    // ключ, а не переклад. Тест доводить, що ПОЯСНЕННЯ взагалі є (а не
-    // порожній рядок чи `undefined`) — саме той ключ каталогу
-    // (`grid.columnRequiredHint`, `09-seed.sql`) і несе людський текст.
+    // ⚠ The catalog is not loaded in this test (the same case as
+    // `decide()` in `permissions.test.ts`): `t()` returns the marked
+    // key, not a translation. The test proves that an EXPLANATION exists at all (not an
+    // empty string or `undefined`) — the catalog key itself
+    // (`grid.columnRequiredHint`, `09-seed.sql`) carries the human text.
     expect(String(props['title'])).toContain('columnRequiredHint');
   });
 
   it('колонка без вимоги підказки в заголовку не отримує', () => {
     /*
-     * ✒ `U-05`: твердження звужено з «`columnProperties` немає взагалі» до
-     * «підказки немає»: числова колонка тепер законно має
-     * `columnProperties` з класом вирівнювання. Суть перевірки та сама:
-     * зірочка й її пояснення не з’являються там, де вимоги немає.
+     * ✒ `U-05`: the assertion is narrowed from "there is no `columnProperties` at all" to
+     * "there is no hint": a numeric column now legitimately has
+     * `columnProperties` with an alignment class. The point of the check is the same:
+     * the asterisk and its explanation do not appear where there is no requirement.
      */
     const columns = gridColumns(slice(), false, NoLocalFlags, {}, noRequiredInput);
     const found = columns.find((c) => c.prop === 'C1');
@@ -136,7 +136,7 @@ describe('gridColumns — індикатор обов\'язковості кол
   });
 });
 
-/** Мінімальний `h` (сніпдом) для `columnTemplate`: вузол із класом, атрибутами й дітьми. */
+/** Minimal `h` (snippet) for `columnTemplate`: a node with a class, attributes and children. */
 interface Node {
   readonly tag: string;
   readonly props: Record<string, unknown>;
@@ -171,7 +171,7 @@ describe('DOCUX L2: заголовок і комірка «потрібне зн
     const props = (columns.find((c) => c.prop === 'C1')?.columnProperties as (p: never) => Record<string, unknown>)(undefined as never);
 
     expect(String(props['title'])).toContain('columnRequiredSomeRows');
-    // ✎ fx-issues-counters-1215: не «обов'язкова вся колонка» для читалки — лише підказка «для частини рядків».
+    // ✎ fx-issues-counters-1215: not "the whole column is required" for the reader — only the hint "for some rows".
     expect(props['aria-required']).toBeUndefined();
   });
 
@@ -225,7 +225,7 @@ describe('DOCUX L2: заголовок і комірка «потрібне зн
     expect(props['aria-invalid']).toBeUndefined();
     expect(String(props['title'])).toContain('neutral hint');
 
-    // Пріоритет: вимога (warn) сильніша за нейтральну підказку тієї самої комірки.
+    // Priority: a requirement (warn) is stronger than a neutral hint on the same cell.
     const both = gridColumns(slice(), false, NoLocalFlags, {}, { blocked: new Map(), warning: new Map([['R1:C1', 'w']]), info: new Map([['R1:C1', 'i']]) });
     expect(String(cellProps(both, 'C1', 'R1')['class'])).toContain('--warn');
   });

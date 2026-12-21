@@ -8,7 +8,7 @@ import { showApiError, showDone } from '@/shared/ui/notify';
 import { usePendingLoading } from '@/features/common/usePendingLoading';
 import { archiveReportDataset, DatasetConflictCode, deleteReportDataset, type ReportDatasetListItem } from './api';
 
-/** Об'єкти бази, що читають вʼюху (409 `inUse`); порожньо — відмова з іншої причини. */
+/** Database objects that read the view (409 `inUse`); empty — the refusal has another cause. */
 export function dependantsOf(error: unknown): string[] {
   if (!(error instanceof EcrApiError) || error.problem.errorCode !== DatasetConflictCode) {
     return [];
@@ -19,8 +19,8 @@ export function dependantsOf(error: unknown): string[] {
 }
 
 /**
- * Видалення (набір ніколи не публікувався) чи архів (опублікований) набору. Видалення — підтвердження; архів — ще й
- * причина для журналу. Якщо вʼюху читають інші обʼєкти бази, діалог лишається відкритим і називає їх: нічого не змінено.
+ * Deletion (the dataset was never published) or archive (published) of a dataset. Deletion — a confirmation; archive — also a
+ * reason for the journal. If other database objects read the view, the dialog stays open and names them: nothing has changed.
  */
 export function DatasetLifecycleDialog({
   dataset,

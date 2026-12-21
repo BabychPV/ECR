@@ -4,7 +4,7 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace Ecr.Api.Controllers;
 
-/// <summary>Живі таблиці за кодами — підказки редактора скрипта методології (MS).</summary>
+/// <summary>Live tables by code - hints for the methodology script editor (MS).</summary>
 [ApiController]
 [Route("api/v1/methodologies/script/tables")]
 [Authorize]

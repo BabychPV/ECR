@@ -11,34 +11,34 @@ interface GridStatusBarProps {
   readonly tableInstanceId: number;
   readonly periodKey: number;
   readonly slice: TableSliceDto;
-  /** Колонки, які отримала сітка (з колонкою підпису, якщо вона є). */
+  /** Columns the grid received (with the label column, if there is one). */
   readonly columns: readonly { readonly prop?: string | number }[];
-  /** Моделі рядків, які отримала сітка. */
+  /** Row models the grid received. */
   readonly rows: readonly Record<string, unknown>[];
-  /** Незбережені правки зрізу, ключ — `rowKey:columnCode`. */
+  /** Unsaved edits of the slice, key - `rowKey:columnCode`. */
   readonly pending?: ReadonlyMap<string, TotalsEdit>;
   /** Сума колонки запиту за ПОКАЗАНИМИ рядками (лише при активному фільтрі): «Σ Назва: 12 of 40 shown». */
   readonly shownSum?: { readonly header: string; readonly sum: string; readonly shown: number; readonly total: number } | null;
 }
 
 /**
- * Рядок стану під сіткою (UI-23; макет `screen-document.js`, `.statusbar` /
- * `selstats`): для діапазону з двох і більше чисел — «Average · Count · Sum»,
- * інакше — розмір таблиці.
+ * The status bar under the grid (UI-23; mockup `screen-document.js`, `.statusbar` /
+ * `selstats`): for a range of two or more numbers - "Average · Count · Sum",
+ * otherwise - the table size.
  *
- * ⚠ Підрахунок відкладено (`useDeferredValue`): рух виділення не чекає на
- * суму великого діапазону, а сама сітка не перемальовується — виділення
- * приходить зі сховища (`selectionStore.ts`), не зі стану `DocumentGrid`.
+ * ⚠ The calculation is deferred (`useDeferredValue`): selection movement does not wait for
+ * the sum of a large range, and the grid itself is not repainted - the selection
+ * comes from the store (`selectionStore.ts`), not from `DocumentGrid` state.
  *
- * ⚠ Без `aria-live`: читалка не має озвучувати кожен рух курсора (ризик із
- * `UI-ADOPTION-TASKS`, UI-23); рядок читається на вимогу.
+ * ⚠ No `aria-live`: a screen reader must not announce every cursor move (a risk from
+ * `UI-ADOPTION-TASKS`, UI-23); the row is read on demand.
  */
 function GridStatusBarView(props: GridStatusBarProps): JSX.Element {
   const range = useDeferredValue(useSelectedRange(props.tableInstanceId, props.periodKey));
 
-  // ⛔ C1-05: сума виділення — це прохід по всіх комірках діапазону (до 500×60) з `BigInt`-арифметикою, а тут
-  // вона рахувалась на КОЖЕН рендер батька (кожен рух курсора, кожна правка) — навіть коли ні виділення, ні
-  // дані не змінились. Тепер — лише при зміні входів.
+  // ⛔ C1-05: the selection sum is a pass over all cells of the range (up to 500x60) with `BigInt` arithmetic, and here
+  // it was computed on EVERY render of the parent (every cursor move, every edit) - even when neither the selection nor
+  // the data changed. Now - only when the inputs change.
   const { slice, columns, rows, pending } = props;
   const stats = useMemo(
     () =>
@@ -91,5 +91,5 @@ function GridStatusBarView(props: GridStatusBarProps): JSX.Element {
   );
 }
 
-/** Рядок стану; `memo` — перемальовка батька з тими самими входами його не чіпає (C1-05). */
+/** The status bar; `memo` - a parent repaint with the same inputs does not touch it (C1-05). */
 export const GridStatusBar = memo(GridStatusBarView);
