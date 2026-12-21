@@ -109,7 +109,7 @@ public sealed class ValidateDocumentSubmitParityTests
         // counts that the document list and its summary read: otherwise they showed one error more than Issues after the job.
         // Was `ErrorCount = 1`. Submit and approve never read the stored counts; they check the gate live.
         Assert.Equal(0, _saved!.ErrorCount);
-        Assert.Contains(_saved.MessagesJson, SourceMonthApprovalCheck.MessageKey, StringComparison.Ordinal);
+        Assert.Contains(SourceMonthApprovalCheck.MessageKey, _saved.MessagesJson, StringComparison.Ordinal);
 
         // Та сама відмова, що кидає «Подати» (одна перевірка, не копія).
         var refusal = await SourceMonthApprovalCheck.FindAsync(_sourceGate, DocumentId, Period, "Подання", CancellationToken.None);
