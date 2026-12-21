@@ -32,20 +32,24 @@ export interface HeaderSplitBannerProps {
 export function HeaderSplitBanner({ documentId, periodKey, tables, readOnly, onReveal }: HeaderSplitBannerProps): JSX.Element | null {
   const history = usePermitHistory(documentId, periodKey);
   const found = headerSplitLinesOf(history.data, tables);
-  const slices = useLineSlices(documentId, periodKey, found.some((line) => line.needsSplit) ? found : []);
+  // F13 p223 (3): «Split all» lists the rows still to split when it opens — the same rows the banner counts.
+  const [splitting, setSplitting] = useState<readonly HeaderSplitLine[] | null>(null);
+  // An open dialog keeps its tables' slices (row names) after the last save leaves nothing to split.
+  const slices = useLineSlices(documentId, periodKey, found.some((line) => line.needsSplit) ? found : (splitting ?? []));
   const lines = orderedLines(found, tables, slices);
   const pending = lines.filter((line) => line.needsSplit);
   // F13 p223 (2): compact by default (fg6 «≤ ~2 lines»): the summary, the first rows and «Show all N»; chips when expanded.
   const [expanded, setExpanded] = useState(false);
-  // F13 p223 (3): «Split all» lists the rows still to split when it opens — the same rows the banner counts.
-  const [splitting, setSplitting] = useState<readonly HeaderSplitLine[] | null>(null);
 
   const first = pending[0];
-  if (first === undefined) {
-    return splitting === null ? null : (
+  // ⛔ One place in the tree for the dialog, with or without rows left to split: the save response empties the list while the
+  // dialog is still open, and a dialog rendered at another place is remounted — it loses what was typed and the
+  // mutate(…, { onSuccess: onClose }) callback, so it never closes (e2e permitHeaderSplit jh3, run 50705627509).
+  const dialog =
+    splitting === null ? null : (
       <HeaderSplitDialog documentId={documentId} periodKey={periodKey} lines={splitting} slices={slices} onClose={() => setSplitting(null)} />
     );
-  }
+  if (first === undefined) return splitting === null ? null : <>{null}{dialog}</>;
 
   const monthLabel = splitUnitLabel(first.month);
   const [before, after] = first.month.parts;
@@ -150,9 +154,7 @@ export function HeaderSplitBanner({ documentId, periodKey, tables, readOnly, onR
         </Alert>
         </NoticeSlot>
       )}
-      {splitting !== null && (
-        <HeaderSplitDialog documentId={documentId} periodKey={periodKey} lines={splitting} slices={slices} onClose={() => setSplitting(null)} />
-      )}
+      {dialog}
     </>
   );
 }
