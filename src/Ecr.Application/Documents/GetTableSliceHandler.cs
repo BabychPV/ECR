@@ -83,6 +83,7 @@ namespace Ecr.Application.Documents;
 /// ✎ D-603: прив'язки комірок до PI й останні значення PI (<see cref="TableSliceDto.SourceCells"/>). <c>null</c> — тести,
 /// що конструюють обробник вручну (тоді прив'язок у відповіді немає).
 /// </param>
+/// <param name="rowStates">doc-server-paging: state of the page rows by id; <c>null</c> - tests (the full read).</param>
 public sealed class GetTableSliceHandler(
     IRowStore rowStore,
     ICellStore cellStore,
@@ -106,7 +107,8 @@ public sealed class GetTableSliceHandler(
     IFormulaOverrideStore? formulaOverrides = null,
     IFormulaErrorStore? formulaErrors = null,
     IArchivedCalculationSnapshot? archivedCalculations = null,
-    ICellSourceCatalog? cellSources = null)
+    ICellSourceCatalog? cellSources = null,
+    ITableRowStateReader? rowStates = null)
 {
     /// <summary>
     /// Q-17: колонки таблиці з іншим власником, період якого НЕ в області ролі читача (<c>InPeriod(власник)</c>).
@@ -182,20 +184,81 @@ public sealed class GetTableSliceHandler(
         long documentId, long tableInstanceId, AccessProfile profile, string language, string? cursor, int rows,
         CancellationToken ct)
     {
-        ArgumentOutOfRangeException.ThrowIfLessThan(rows, 1);
+        var (slice, totalRows, nextCursor, _) = await HandleOpenAsync(
+            documentId, tableInstanceId, profile, language, cursor, rows, ct).ConfigureAwait(false);
+        return (slice, totalRows, nextCursor);
+    }
+
+    /// <summary>
+    /// doc-server-paging (PR 1): <see cref="HandlePageAsync"/> plus the <c>rowsetToken</c> of the whole table.
+    /// <paramref name="rows"/> = 0 is the frame: columns and maps, row count and token, no rows.
+    /// </summary>
+    /// <returns>The page, the row count, the next cursor and the <c>rowsetToken</c>.</returns>
+    public async Task<(TableSliceDto Slice, int TotalRows, string? NextCursor, string RowsetToken)> HandleOpenAsync(
+        long documentId, long tableInstanceId, AccessProfile profile, string language, string? cursor, int rows,
+        CancellationToken ct)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(rows);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(rows, MaxHeadRows);
         var head = new HeadInfo { After = TableSliceCursor.Decode(cursor) };
         var slice = await HandleCoreAsync(documentId, tableInstanceId, profile, language, rows, head, ct).ConfigureAwait(false);
-        return (slice, head.TotalRows, head.NextCursor);
+        return (slice, head.TotalRows, head.NextCursor, head.RowsetToken);
+    }
+
+    /// <summary>
+    /// doc-server-paging (PR 1): up to <paramref name="rows"/> rows at grid position <paramref name="from"/>, or, with
+    /// <paramref name="keys"/>, the rows with those keys (in grid order, unknown keys skipped). Same rights, overlays and
+    /// maps as <see cref="HandleAsync"/>, only for these rows; plus the row count and the <c>rowsetToken</c> of the whole
+    /// table (<see cref="Paging.TableRowOrder"/>).
+    /// </summary>
+    /// <returns>The rows, the row count of the table and the current <c>rowsetToken</c>.</returns>
+    public async Task<(TableSliceDto Slice, int TotalRows, string RowsetToken)> HandleRowsAsync(
+        long documentId, long tableInstanceId, AccessProfile profile, string language, int from, int rows,
+        IReadOnlySet<string>? keys, CancellationToken ct)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(from);
+        ArgumentOutOfRangeException.ThrowIfNegative(rows);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(rows, MaxHeadRows);
+        var head = new HeadInfo { From = from, Keys = keys };
+        var slice = await HandleCoreAsync(documentId, tableInstanceId, profile, language, rows, head, ct).ConfigureAwait(false);
+        return (slice, head.TotalRows, head.RowsetToken);
+    }
+
+    /// <summary>doc-server-paging (PR 1): version and orphan flag of the page rows only (archived period: the full read).</summary>
+    private async Task<IReadOnlyList<RowState>> PageRowStatesAsync(
+        long tableInstanceId, Domain.ValueObjects.PeriodKey period, HashSet<long> ids, CancellationToken ct)
+    {
+        if (ids.Count == 0)
+        {
+            return [];
+        }
+
+        if (rowStates is not null)
+        {
+            var found = await rowStates.ReadAsync(tableInstanceId, period, ids, ct).ConfigureAwait(false);
+            if (found.Count == ids.Count)
+            {
+                return found;
+            }
+        }
+
+        var all = await rowStore.GetRowsAsync(tableInstanceId, period, ct).ConfigureAwait(false);
+        return [.. all.Where(r => ids.Contains(r.Id))];
     }
 
     private sealed class HeadInfo
     {
         public TableSliceCursor.Key? After { get; init; }
 
+        public int? From { get; init; }
+
+        public IReadOnlySet<string>? Keys { get; init; }
+
         public int TotalRows { get; set; }
 
         public string? NextCursor { get; set; }
+
+        public string RowsetToken { get; set; } = string.Empty;
     }
 
     private async Task<TableSliceDto> HandleCoreAsync(long documentId, long tableInstanceId,
@@ -271,16 +334,10 @@ public sealed class GetTableSliceHandler(
         //    НОВУ версію зі СТАРИМ значенням — і наступна правка проходила
         //    перевірку версії, мовчки затираючи чужу. Стара версія з новим
         //    значенням безпечна: гірше, що буває, — зайвий 409.
-        // ✎ perf-open (all1217): сторінка — ключ, Id, версія й ознака осиротілості рядків ОДНИМ запитом (`GetRowsAsync`,
-        // той самий предикат і архівний фолбек), а не трьома (Id, версії, осиротілі) на кожну сторінку.
-        IReadOnlyList<RowState>? pageRows = rowLimit is null
-            ? null
-            : await rowStore.GetRowsAsync(tableInstanceId, new Domain.ValueObjects.PeriodKey(instance.PeriodKey), ct)
-                .ConfigureAwait(false);
-        var rowIds = pageRows is not null
-            ? pageRows.ToDictionary(r => r.RowKey, r => r.Id, StringComparer.Ordinal)
-            : await rowStore.GetRowIdsAsync(tableInstanceId, new Domain.ValueObjects.PeriodKey(instance.PeriodKey), ct)
-                .ConfigureAwait(false);
+        // doc-server-paging (PR 1): a page reads the row list index-only (`IX_TableRow_Live`: Id + RowKey) and the
+        // version and orphan flag of ITS rows only (`PageRowStatesAsync`), not the state of every row of the instance.
+        var rowIds = await rowStore.GetRowIdsAsync(tableInstanceId, new Domain.ValueObjects.PeriodKey(instance.PeriodKey), ct)
+            .ConfigureAwait(false);
 
         // ✎ HU-16 (Q-17): склад рядків таблиці «місяці в колонках» — за якорем року. Екземпляр не-якірного періоду
         // (Scheduled/Open…), створений до прапора чи до появи якоря, не має дзеркал — добираємо їх (лише рядки).
@@ -312,13 +369,7 @@ public sealed class GetTableSliceHandler(
                     reread = true;
                 }
 
-                if (reread && pageRows is not null)
-                {
-                    pageRows = await rowStore.GetRowsAsync(tableInstanceId, new Domain.ValueObjects.PeriodKey(instance.PeriodKey), ct)
-                        .ConfigureAwait(false);
-                    rowIds = pageRows.ToDictionary(r => r.RowKey, r => r.Id, StringComparer.Ordinal);
-                }
-                else if (reread)
+                if (reread)
                 {
                     rowIds = await rowStore.GetRowIdsAsync(tableInstanceId, new Domain.ValueObjects.PeriodKey(instance.PeriodKey), ct)
                                            .ConfigureAwait(false);
@@ -329,26 +380,34 @@ public sealed class GetTableSliceHandler(
         // ✎ perf-doc93: перший екран — перші рядки В ПОРЯДКУ СІТКИ (той самий, що збирає рядки нижче: Ordinal опису
         // рядка, далі Id); решта коду працює з цією підмножиною (усі мапи фільтруються за keyById).
         HashSet<long>? headRowIds = null;
+        IReadOnlyList<RowState>? pageRows = null;
         if (rowLimit is { } limit)
         {
             head!.TotalRows = rowIds.Count;
-            var ordinals = table.Rows.Where(r => !r.IsDeleted)
-                .GroupBy(r => r.RowKeyValue, StringComparer.Ordinal)
-                .ToDictionary(g => g.Key, g => g.First().Ordinal, StringComparer.Ordinal);
-            // ✎ perf-open (all1217): сторінка — рядки з ключем порядку (Ordinal, Id) ПІСЛЯ курсора (keyset), а не зсув.
-            var after = head.After;
-            var ordered = rowIds
-                .Select(kv => (kv.Key, Id: kv.Value, Order: new TableSliceCursor.Key(
-                    ordinals.TryGetValue(kv.Key, out var o) ? o : int.MaxValue, kv.Value)))
-                .Where(r => after is null || r.Order.CompareTo(after.Value) > 0)
-                .OrderBy(r => r.Order)
-                .Take(limit + 1)
-                .ToList();
-            var page = ordered.Take(limit).ToList();
-            head.NextCursor = ordered.Count > limit ? TableSliceCursor.Encode(page[^1].Order) : null;
-            var kept = page.ToDictionary(r => r.Key, r => r.Id, StringComparer.Ordinal);
-            rowIds = kept;
-            headRowIds = [.. kept.Values];
+            var ordered = Paging.TableRowOrder.Of(rowIds, table);
+            head.RowsetToken = Paging.TableRowOrder.Token(ordered);
+            List<Paging.TableRowOrder.Entry> page;
+            if (head.Keys is { } keys)
+            {
+                page = [.. ordered.Where(r => keys.Contains(r.RowKey)).Take(limit)];
+            }
+            else if (head.From is { } from)
+            {
+                page = [.. ordered.Skip(from).Take(limit)];
+            }
+            else
+            {
+                // ✎ perf-open (all1217): сторінка — рядки з ключем порядку (Ordinal, Id) ПІСЛЯ курсора (keyset), а не зсув.
+                var after = head.After;
+                var next = ordered.Where(r => after is null || r.Order.CompareTo(after.Value) > 0).Take(limit + 1).ToList();
+                page = [.. next.Take(limit)];
+                head.NextCursor = next.Count > limit && page.Count > 0 ? TableSliceCursor.Encode(page[^1].Order) : null;
+            }
+
+            rowIds = page.ToDictionary(r => r.RowKey, r => r.Id, StringComparer.Ordinal);
+            headRowIds = [.. rowIds.Values];
+            pageRows = await PageRowStatesAsync(tableInstanceId, new Domain.ValueObjects.PeriodKey(instance.PeriodKey), headRowIds, ct)
+                .ConfigureAwait(false);
         }
 
         var versions = pageRows is not null
