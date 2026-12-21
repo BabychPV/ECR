@@ -124,3 +124,21 @@ for (const scheme of ['light', 'dark'] as const) {
     await page.screenshot({ path: info.outputPath(`table-filter-1366-${scheme}.png`), fullPage: false });
   });
 }
+
+test('tableQuery: navigation to a row hidden by the filter — message, "clear filter" goes to the row', async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 800 });
+  await openWithValues(page);
+  await filterNotEmpty(page); // R2, R3, R4 shown; R5 (empty QTY) hidden
+
+  await page.evaluate(() => (window as unknown as { __standNavigate: (rowKey: string) => void }).__standNavigate('R5'));
+  const notice = page.locator('[data-testid="tq-hidden-row"]');
+  await expect(notice).toBeVisible();
+  await expect(notice).toHaveAttribute('role', 'status');
+  await expect(codes(page)).toHaveCount(3);
+
+  await notice.locator('[data-tq-show-hidden]').click();
+  await expect(codes(page)).toHaveCount(8);
+  await expect(notice).toHaveCount(0);
+  // R5 is the fifth document row; its QTY cell carries the navigation highlight.
+  await expect(cell(page, 1, 4)).toHaveClass(/ecr-cell-nav-target/);
+});

@@ -48,3 +48,12 @@
   max-height: 14rem;
   overflow-y: auto;
 }
+
+/* A navigation target hidden by the filter: message + "clear filter" under the bar. */
+.ecr-tq-hidden {
+  display: flex;
+  align-items: center;
+  gap: var(--mantine-spacing-xs);
+  padding: 2px 0;
+  font-size: var(--mantine-font-size-sm);
+}

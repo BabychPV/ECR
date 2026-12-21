@@ -28,6 +28,11 @@ export interface TableQueryBarProps {
   readonly onEscape: () => void;
   /** Value sources (pending edits, lookup labels) — the same the grid shows. */
   readonly context: QueryContext;
+  /** A navigation target hidden by the filter (row label or "#N"); `null` — none. */
+  readonly hiddenRow?: string | null;
+  /** "Clear filter": removes the filters and goes to the hidden row. */
+  readonly onShowHiddenRow?: () => void;
+  readonly onDismissHiddenRow?: () => void;
 }
 
 interface Draft {
@@ -73,7 +78,7 @@ function valueText(filter: QueryFilter, column: ColumnDto | undefined, context: 
 }
 
 function TableQueryBarView(props: TableQueryBarProps): JSX.Element {
-  const { slice, query, onChange, shown, total, staleCount, onRefresh, onEscape, context } = props;
+  const { slice, query, onChange, shown, total, staleCount, onRefresh, onEscape, context, hiddenRow = null, onShowHiddenRow, onDismissHiddenRow } = props;
   const [draft, setDraft] = useState<Draft | null>(null);
   const [search, setSearch] = useState('');
   const addRef = useRef<HTMLButtonElement>(null);
@@ -134,6 +139,7 @@ function TableQueryBarView(props: TableQueryBarProps): JSX.Element {
   const needsValue = draft !== null && draft.op !== 'empty' && draft.op !== 'notEmpty';
 
   return (
+    <>
     <div
       className="ecr-tq-bar"
       role="toolbar"
@@ -303,6 +309,18 @@ function TableQueryBarView(props: TableQueryBarProps): JSX.Element {
         {active ? t('grid.query.count', { shown, total }) : ''}
       </span>
     </div>
+    {hiddenRow !== null && (
+      <div className="ecr-tq-hidden" role="status" data-testid="tq-hidden-row">
+        {t('grid.query.hiddenRow', { row: hiddenRow })}{' '}
+        <Button size="compact-sm" variant="light" onClick={onShowHiddenRow} data-tq-show-hidden="">
+          {t('grid.query.showHidden')}
+        </Button>
+        <Button size="compact-sm" variant="subtle" onClick={onDismissHiddenRow} aria-label={t('grid.query.dismissHidden')}>
+          ×
+        </Button>
+      </div>
+    )}
+    </>
   );
 }
 
