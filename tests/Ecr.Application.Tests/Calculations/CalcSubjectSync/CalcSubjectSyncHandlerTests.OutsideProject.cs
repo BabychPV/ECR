@@ -16,9 +16,9 @@ namespace Ecr.Application.Tests.Calculations.CalcSubjectSync;
 public sealed partial class CalcSubjectSyncHandlerTests
 {
     /// <summary>
-    /// Project year 2026 with source rows in 2025-12 (read margin before) and in 2026-03: only 202603 is queued. AC-U: another
-    /// project year (2027) with rows in both margins (2026-12 and 2028-01): only 202702 is queued. AC-P: the number of queued
-    /// jobs equals the number of project months with data (before the fix: 2 and 3).
+    /// Project year 2026 with source rows in both read margins (2025-12, 2027-01) and in 2026-03: only 202603 is queued. AC-U:
+    /// another calc-subject and project year (2027, rows in 2026-12, 2027-03 and 2028-01): only 202703 is queued. AC-P: one
+    /// queued job per sync instead of three under the old rules.
     /// </summary>
     /// <remarks>Red on main: under the old stream rules (<c>enforced = false</c>) 202512 / 202612 and 202801 were queued.</remarks>
     [Theory]
@@ -36,8 +36,11 @@ public sealed partial class CalcSubjectSyncHandlerTests
         {
             Enforced = enforced,
         };
-        var (handler, store, source, jobs) = Create(links: [link], now: () => Utc(year + 1, 1, 20, 0));
-        store.PeriodsWithRunsAsync(SubjectId, Arg.Any<CancellationToken>()).Returns((IReadOnlySet<int>?)null);
+        // AC-U: the other project year runs on another calc-subject.
+        var subjectId = year == 2026 ? SubjectId : SubjectId + 1;
+        var (handler, store, source, jobs) = Create(
+            links: [link], subject: Subject with { Code = year == 2026 ? "STREAM_A" : "STREAM_B" }, now: () => Utc(year + 1, 1, 20, 0));
+        store.PeriodsWithRunsAsync(subjectId, Arg.Any<CancellationToken>()).Returns((IReadOnlySet<int>?)null);
         source.Rows =
         [
             ["E_BEFORE", Utc(year - 1, 12, 20, 0), Utc(year - 1, 12, 21, 0), 1m],
@@ -46,7 +49,7 @@ public sealed partial class CalcSubjectSyncHandlerTests
         ];
         var writes = Capture(store);
 
-        var result = await handler.SyncAsync(SubjectId, null, default);
+        var result = await handler.SyncAsync(subjectId, null, default);
 
         // All rows are stored (the reports and the neighbouring project see them); only the project month is queued.
         Assert.Equal(["E_AFTER", "E_BEFORE", "E_IN"], writes.SelectMany(w => w.Upserts).Select(u => u.RowKey).Order());
@@ -55,6 +58,6 @@ public sealed partial class CalcSubjectSyncHandlerTests
         await jobs.Received(1).EnqueueCoalescedAsync<ICalcSubjectStreamRunJob>(
             Arg.Any<string>(), Arg.Any<object>(), Arg.Any<CancellationToken>(), Arg.Any<int?>());
         await jobs.Received(1).EnqueueCoalescedAsync<ICalcSubjectStreamRunJob>(
-            CalcSubjectService.TargetKey(SubjectId, inside), Arg.Any<object>(), Arg.Any<CancellationToken>(), Arg.Any<int?>());
+            CalcSubjectService.TargetKey(subjectId, inside), Arg.Any<object>(), Arg.Any<CancellationToken>(), Arg.Any<int?>());
     }
 }
