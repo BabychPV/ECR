@@ -6,7 +6,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ColumnDto, TableSliceDto } from '@/api/types';
 import { cancelAutosave, useDocumentPending } from '../autosave';
 import { pendingSlice, resetPending } from '../pendingStore';
-import { applyQuery } from '../tableQuery';
+import { applyQuery } from '@/features/grid/tableQuery';
 import { DocumentGrid } from '../DocumentGrid';
 
 /**
@@ -22,8 +22,8 @@ import { DocumentGrid } from '../DocumentGrid';
  * the shown `data.rows` → the paste test goes red; `rowOrdinal` counting in `data.rows` → the conflict test goes red.
  */
 
-vi.mock('../tableQuery', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../tableQuery')>();
+vi.mock('@/features/grid/tableQuery', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/features/grid/tableQuery')>();
   return { ...actual, applyQuery: vi.fn(actual.applyQuery) };
 });
 

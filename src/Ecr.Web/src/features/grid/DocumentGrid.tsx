@@ -3493,13 +3493,15 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
         <Suspense fallback={null}>
         <ConflictPanel
           conflict={shownConflict}
+          // ✎ integ-table-filter-sort AC-D: label and "Row N" by the DOCUMENT rows, not the filtered/sorted view —
+          // a conflicting row may be hidden, and its number must not change with the sort.
           rowLabel={(rowKey) => {
-            const row = data.rows.find((candidate) => candidate.rowKey === rowKey);
+            const row = (fullSlice ?? data).rows.find((candidate) => candidate.rowKey === rowKey);
 
             return row === undefined ? rowKey : rowLabelOf(row);
           }}
           rowOrdinal={(rowKey) => {
-            const index = data.rows.findIndex((candidate) => candidate.rowKey === rowKey);
+            const index = (fullSlice ?? data).rows.findIndex((candidate) => candidate.rowKey === rowKey);
 
             return index < 0 ? null : index + 1;
           }}
@@ -3760,6 +3762,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
                   tableInstanceId={tableInstanceId}
                   periodKey={periodKey}
                   slice={data}
+                  documentRows={fullSlice?.rows}
                   onDeleted={() => void slice.refetch()}
                 />
               )}

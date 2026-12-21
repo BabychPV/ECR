@@ -13,6 +13,8 @@ interface DeleteRowControlProps {
   readonly tableInstanceId: number;
   readonly periodKey: number;
   readonly slice: TableSliceDto;
+  /** All rows of the document table (without a filter/sort view): "Row N" is the document number. Not set — the grid position. */
+  readonly documentRows?: readonly { readonly rowKey: string }[] | undefined;
 
   /** The row was deleted on the server — the slice must be re-read. */
   readonly onDeleted: () => void;
@@ -36,7 +38,7 @@ function rowLabel(row: { readonly label?: string | null | undefined; readonly ro
  * row anyway). We do not ask for a reason for deletion: decision D3-A — confirmation only.
  */
 export function DeleteRowControl(props: DeleteRowControlProps): JSX.Element {
-  const { documentId, tableInstanceId, periodKey, slice, onDeleted } = props;
+  const { documentId, tableInstanceId, periodKey, slice, documentRows, onDeleted } = props;
 
   const focus = useFocusedCell(tableInstanceId, periodKey);
   const row = focus === null ? undefined : slice.rows[focus.rowIndex];
@@ -60,7 +62,8 @@ export function DeleteRowControl(props: DeleteRowControlProps): JSX.Element {
         {...(deletable ? {} : { title: t('grid.deleteRowHint'), 'aria-describedby': hintId })}
         onClick={() => {
           if (row === undefined || !deletable) return;
-          setTarget({ rowKey: row.rowKey, label: rowLabel(row, (focus?.rowIndex ?? 0) + 1) });
+          const documentIndex = documentRows?.findIndex((candidate) => candidate.rowKey === row.rowKey) ?? -1;
+          setTarget({ rowKey: row.rowKey, label: rowLabel(row, (documentIndex >= 0 ? documentIndex : (focus?.rowIndex ?? 0)) + 1) });
         }}
       >
         {t('grid.deleteRow')}
