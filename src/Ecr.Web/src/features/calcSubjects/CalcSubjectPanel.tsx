@@ -1,5 +1,5 @@
 import { Suspense, lazy, useState, type JSX } from 'react';
-import { Badge, Button, Group, Stack, Text, Title, Tooltip } from '@mantine/core';
+import { Alert, Badge, Button, Group, Stack, Text, Title, Tooltip } from '@mantine/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { queryKeys } from '@/api/queryKeys';
 import { usePendingLoading } from '@/features/common/usePendingLoading';
@@ -25,6 +25,8 @@ import {
 
 /* Return-to-work dialog is loaded via `import()` (route budget `D-132`): it is needed only after a click. */
 const ReopenPeriodDialog = lazy(async () => ({ default: (await import('./ReopenPeriodDialog')).ReopenPeriodDialog }));
+/* ✎ fx-flert-sync-months-outside-project: the rejected-rows dialog — likewise only after a click. */
+const RejectedRowsDialog = lazy(async () => ({ default: (await import('./RejectedRowsDialog')).RejectedRowsDialog }));
 
 interface CalcSubjectPanelProps {
   readonly subject: CalcSubject;
@@ -63,6 +65,8 @@ export function CalcSubjectPanel({
   // The dialog is mounted on first open and stays (reopening — without chunk flicker).
   const [reopenAsked, setReopenAsked] = useState(false);
   const [reopening, setReopening] = useState<number | null>(null);
+  const [rejectedAsked, setRejectedAsked] = useState(false);
+  const [rejectedOf, setRejectedOf] = useState<number | null>(null);
 
   const periods = useQuery({
     queryKey: queryKeys.calcSubjects.periods(subject.id),
@@ -142,6 +146,27 @@ export function CalcSubjectPanel({
           >
             {statusText(p.status)}
           </Badge>
+          {/* ✎ fx-flert-sync-months-outside-project (AC-D): a month whose last run failed is never shown as a plain result —
+              without any result it is «No result», with an earlier one the earlier numbers are marked. */}
+          {p.lastAttempt?.failed === true && (
+            <Tooltip
+              label={t(p.lastRunId === null ? 'flaring.noResultHint' : 'flaring.lastRunFailedHint', {
+                period: formatPeriodKey(p.periodKey),
+              })}
+              multiline
+              w={280}
+            >
+              <Badge
+                size="sm"
+                variant="light"
+                color="statusError"
+                style={{ width: 'max-content', flexShrink: 0 }}
+                data-testid={`flaring-last-failed-${String(p.periodKey)}`}
+              >
+                {p.lastRunId === null ? t('flaring.noResult') : t('flaring.lastRunFailed')}
+              </Badge>
+            </Tooltip>
+          )}
           {p.compositionChanged === true && (
             <Tooltip
               label={p.status === 'Approved' ? t('flaring.compositionChangedApprovedHint') : t('flaring.compositionChangedOpenHint')}
@@ -168,7 +193,26 @@ export function CalcSubjectPanel({
       label: t('flaring.col.results'),
       num: true,
       sortValue: (p) => p.resultRows,
-      render: (p) => String(p.resultRows),
+      render: (p) =>
+        p.lastAttempt !== null && p.lastAttempt !== undefined && p.lastAttempt.rowsRejected > 0 ? (
+          <Group gap="xs" wrap="nowrap" justify="flex-end" onClick={(event) => event.stopPropagation()}>
+            <span>{String(p.resultRows)}</span>
+            <Button
+              size="compact-xs"
+              variant="subtle"
+              color="statusWarning"
+              data-testid={`flaring-rejected-${String(p.periodKey)}`}
+              onClick={() => {
+                setRejectedAsked(true);
+                setRejectedOf(p.periodKey);
+              }}
+            >
+              {t('flaring.rejectedRows', { count: p.lastAttempt.rowsRejected })}
+            </Button>
+          </Group>
+        ) : (
+          String(p.resultRows)
+        ),
     },
     {
       key: 'calculatedAt',
@@ -195,9 +239,11 @@ export function CalcSubjectPanel({
           ? t('flaring.noApproveRight')
           : approved
             ? t('flaring.approvedLocked')
-            : p.compositionChanged === true
-              ? t('flaring.compositionStaleApprove')
-              : null;
+            : p.lastRunId === null
+              ? t('flaring.notCalculated')
+              : p.compositionChanged === true
+                ? t('flaring.compositionStaleApprove')
+                : null;
         return (
           <Group gap="xs" wrap="nowrap" onClick={(event) => event.stopPropagation()}>
             <Tooltip label={recalcReason ?? ''} disabled={recalcReason === null} multiline w={240}>
@@ -314,6 +360,13 @@ export function CalcSubjectPanel({
               {t('flaring.export')}
             </Button>
           </Group>
+          {shown.lastAttempt?.failed === true && (
+            <Alert color={shown.lastRunId === null ? 'statusError' : 'statusWarning'} data-testid="flaring-last-failed-note">
+              {t(shown.lastRunId === null ? 'flaring.noResultHint' : 'flaring.lastRunFailedHint', {
+                period: formatPeriodKey(shown.periodKey),
+              })}
+            </Alert>
+          )}
           {results.data?.truncated === true && (
             <Text size="sm" c="dimmed" data-testid="flaring-results-truncated">
               {t('flaring.resultsTruncated', {
@@ -349,6 +402,12 @@ export function CalcSubjectPanel({
       >
         <Text size="sm">{t('flaring.approveText')}</Text>
       </ConfirmModal>
+
+      {rejectedAsked && (
+        <Suspense fallback={null}>
+          <RejectedRowsDialog subject={subject} periodKey={rejectedOf} onClose={() => setRejectedOf(null)} />
+        </Suspense>
+      )}
 
       {reopenAsked && (
         <Suspense fallback={null}>
