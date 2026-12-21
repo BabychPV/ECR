@@ -247,11 +247,11 @@ public sealed class Hse400CompositionReader(
             .ToListAsync(ct).ConfigureAwait(false);
         var rowById = tableRows.ToDictionary(r => r.Id);
 
-        // ✎ perf-cellvalue-cross-doc-scan (P1): комірки — лише рядків ОБРАНИХ екземплярів, пошуком за ключем
-        // (PeriodKey, TableRowId). Доти фільтр був лише період × таблиця × колонка: читались комірки КОЖНОГО документа з тими
-        // самими таблицями (інші проєкти, старші документи) і відкидались у пам'яті, а індексу за TableDefId немає — скан
-        // doc.CellValue (16,8 млн рядків на копії live, крок місяця 78–255 с). Списки — одним JSON-параметром (OPENJSON, як
-        // штамп вище): стелі 2100 параметрів немає, текст запиту сталий; LOOP JOIN — зовнішній перелік рядків, пошук у PK.
+        // ✎ perf-cellvalue-cross-doc-scan (P1): cells of the CHOSEN instances' rows only, by a seek on the key
+        // (PeriodKey, TableRowId). Before, the filter was only period x table x column: the cells of EVERY document using the same
+        // tables (other projects, older documents) were read and dropped in memory, and there is no TableDefId index - a scan of
+        // doc.CellValue (16.8 M rows on the live copy, a month step 78-255 s). Lists go as one JSON parameter each (OPENJSON, as
+        // the stamp above): no 2100-parameter ceiling, a stable query text; LOOP JOIN - the row list outside, a PK seek inside.
         List<CellRead> cells = [];
         if (tableRows.Count > 0 && monthColumnIds.Count > 0)
         {
@@ -495,7 +495,7 @@ public sealed class Hse400CompositionReader(
     /// <summary>Штамп рядків (<c>COUNT</c>, <c>MAX</c> і сума версій) для відбитка кешу.</summary>
     private sealed record RowStamp(long Cnt, byte[]? MaxVersion, decimal? SumVersion);
 
-    /// <summary>Комірка місяця рядка обраного екземпляра (читання складу).</summary>
+    /// <summary>A month cell of a chosen instance's row (composition read).</summary>
     private sealed record CellRead(long TableRowId, int ColumnDefId, decimal Value);
 
     /// <summary>
