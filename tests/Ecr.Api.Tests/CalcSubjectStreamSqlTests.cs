@@ -54,7 +54,8 @@ public sealed class CalcSubjectStreamSqlTests(SqlServerFixture sql)
         var first = await SyncAsync(f);
 
         Assert.Equal(3, first.RowsUpserted);
-        Assert.Equal([202603, 202701], first.EnqueuedPeriods);
+        // ✎ fx-flert-sync-months-outside-project (AC-1): 202701 (the grace window) lies outside every project — not queued.
+        Assert.Equal([202603], first.EnqueuedPeriods);
         await using (var db = f.Builder.CreateContext())
         {
             Assert.Equal(3, await db.CalcSubjectSourceRows.CountAsync(r => r.CalcSubjectId == f.SubjectId));

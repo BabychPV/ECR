@@ -148,6 +148,27 @@ public static class StreamOwner
     }
 
     /// <summary>
+    /// ✎ fx-flert-sync-months-outside-project (AC-1): the month overlaps the dates (<c>PeriodStart…PeriodEnd</c>, without
+    /// offsets) of NO linked project. The sync reads a margin around the project dates and stores those rows, but a month outside
+    /// every project is never queued, under any stream rules: the run has no source project of that year (ECR-CALC-4091) and the
+    /// margin holds only part of the month.
+    /// </summary>
+    /// <param name="periodKey">Month (YYYYMM).</param>
+    /// <param name="links">Stream links.</param>
+    /// <returns><c>true</c> — no linked project covers any day of the month (or the key is not a month).</returns>
+    public static bool OutsideProjects(int periodKey, IReadOnlyList<CalcSubjectProjectLink> links)
+    {
+        ArgumentNullException.ThrowIfNull(links);
+        if (FirstDay(periodKey) is not { } first)
+        {
+            return true;
+        }
+
+        var last = first.AddMonths(1).AddDays(-1);
+        return !links.Any(l => first <= l.PeriodEnd && l.PeriodStart <= last);
+    }
+
+    /// <summary>
     /// ✎ project-window (етап 4d, §7.5 «поява власника»): місяць має власника під новими правилами, який рахується, —
     /// активний проєкт (не чернетка, не архів) з відкритим вікном.
     /// </summary>

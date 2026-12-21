@@ -1260,6 +1260,10 @@ public sealed partial class CalcSubjectSyncHandler(
     /// немає власника або власник — чернетка) не ставиться й ЛИШАЄТЬСЯ брудним — коли власник з'явиться (проєкт активовано
     /// чи прив'язано), наступний синк поставить його сам.
     /// </remarks>
+    /// <remarks>
+    /// ✎ fx-flert-sync-months-outside-project: the same for a month outside the dates of every linked project
+    /// (<see cref="StreamOwner.OutsideProjects"/>), under any stream rules.
+    /// </remarks>
     private async Task<IReadOnlyList<int>> EnqueueDirtyAsync(
         CalcSubjectInfo subject, IReadOnlyList<int> dirty, IReadOnlyList<CalcSubjectProjectLink> links, int? userId, CancellationToken ct)
     {
@@ -1275,7 +1279,9 @@ public sealed partial class CalcSubjectSyncHandler(
         {
             foreach (var period in dirty)
             {
-                if (StreamOwner.WithoutProject(period, links))
+                // ✎ fx-flert-sync-months-outside-project (AC-1): a month outside the dates of every linked project (the read
+                // margin of a neighbouring year) is not queued under any rules and stays dirty, like a month without a project.
+                if (StreamOwner.OutsideProjects(period, links) || StreamOwner.WithoutProject(period, links))
                 {
                     continue;
                 }
