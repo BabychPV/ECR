@@ -48,3 +48,17 @@
   max-height: 14rem;
   overflow-y: auto;
 }
+
+/*
+ * fx-table-filter-row-hatch: a shown row that no longer matches the filter after an edit (until Refresh). A 4 px side
+ * strip on the row's first cell, in the status warning colour (`--ecr-warning`, contrast-gated in both themes); not
+ * hatching (`cellStateMeasured.test.ts`). Only `background-image`, positioned inside the padding box, so the cell-state
+ * colours, left borders and corner signs stay visible together with it. The reason is the `aria-describedby` text.
+ */
+.rgCell.ecr-row-stale {
+  background-image: linear-gradient(var(--ecr-warning), var(--ecr-warning));
+  background-repeat: no-repeat;
+  background-origin: padding-box;
+  background-position: left top;
+  background-size: 4px 100%;
+}

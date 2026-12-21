@@ -330,7 +330,18 @@ export function countNonMatching(
   query: TableQuery,
   context: QueryContext = {},
 ): number {
-  if (query.filters.length === 0) return 0;
+  return nonMatchingKeys(slice, keys, query, context).size;
+}
+
+/** Keys of the shown data rows that NO LONGER match the conditions (after edits) - the row mark and the "Refresh" indicator. */
+export function nonMatchingKeys(
+  slice: TableSliceDto,
+  keys: readonly string[],
+  query: TableQuery,
+  context: QueryContext = {},
+): Set<string> {
+  const stale = new Set<string>();
+  if (query.filters.length === 0) return stale;
   const kinds = kindsOf(slice, context);
   const tests: Compiled[] = [];
   for (const filter of query.filters) {
@@ -338,16 +349,15 @@ export function countNonMatching(
     const test = entry === undefined ? null : compileFilter(filter, entry.column, entry.kind);
     if (entry !== undefined && test !== null) tests.push({ column: entry.column, test });
   }
-  if (tests.length === 0) return 0;
+  if (tests.length === 0) return stale;
   const byKey = new Map(slice.rows.map((row) => [row.rowKey, row]));
-  let count = 0;
   for (const key of keys) {
     const row = byKey.get(key);
     if (row === undefined || !isDataRow(row)) continue;
-    if (!tests.every((item) => item.test(shownValue(row, item.column, context)))) count++;
+    if (!tests.every((item) => item.test(shownValue(row, item.column, context)))) stale.add(key);
   }
 
-  return count;
+  return stale;
 }
 
 /** Column values with counts - for the `in` condition (up to 200 most frequent; blank under key `''`). */
