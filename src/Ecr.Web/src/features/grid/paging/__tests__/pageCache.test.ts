@@ -27,6 +27,20 @@ describe('paging cache (DESIGN-doc-server-paging §6)', () => {
     expect(slice.rows[100]).toBe(slice.rows[999]);
   });
 
+  it('open rows are cut into pageRows pages; a short last piece is shown but not complete', () => {
+    const c = client();
+    const frame = frameOf(1000, 40);
+    storeOpened(c, At, frame, pageOf(frame, pageDto(0, 100, 1000)));
+
+    const pages = loadedPages(c, At, 't1');
+    expect([...pages].map(([n, e]) => [n, e.page.from, e.complete])).toEqual([
+      [0, 0, true],
+      [1, 40, true],
+      [2, 80, false],
+    ]);
+    expect(shown(c).rows[99].rowKey).toBe('r99');
+  });
+
   it('R7: a page with rowsetChanged writes totalRows/rowsetToken into the frame first and drops old-token pages', () => {
     const c = client();
     const frame = frameOf(300, 100);

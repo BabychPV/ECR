@@ -43,12 +43,25 @@ export function touchPages(client: QueryClient, at: SliceAddress, viewToken: str
   }
 }
 
-/** Seeds frame + page 0 from the one open response. */
+/**
+ * Seeds frame + the open response's rows (one request). Rows are cut into `frame.pageRows` pages; a short last piece is kept
+ * for display but is not `complete`, so the loader reads that page in full.
+ */
 export function storeOpened(client: QueryClient, at: SliceAddress, frame: SliceFrame, page: SlicePage | null): void {
   client.setQueryData(queryKeys.slices.frame(at.tableInstanceId, at.periodKey), frame);
   if (page === null) return;
-  client.setQueryData(queryKeys.slices.page(at.tableInstanceId, at.periodKey, frame.rowsetToken, 0), page);
-  touchPages(client, at, frame.rowsetToken, [0]);
+  const rows = page.slice.rows;
+  const numbers: number[] = [];
+  for (let from = 0, n = 0; from < rows.length; from += frame.pageRows, n += 1) {
+    const part = rows.slice(from, from + frame.pageRows);
+    client.setQueryData<SlicePage>(queryKeys.slices.page(at.tableInstanceId, at.periodKey, frame.rowsetToken, n), {
+      ...page,
+      from,
+      slice: { ...page.slice, rows: part },
+    });
+    numbers.push(n);
+  }
+  touchPages(client, at, frame.rowsetToken, numbers);
 }
 
 /**
@@ -82,12 +95,19 @@ function evict(client: QueryClient, at: SliceAddress, viewToken: string): void {
   }
 }
 
-/** Loaded pages of the view by number (stale ones included: they are shown until the re-read lands). */
-export function loadedPages(client: QueryClient, at: SliceAddress, viewToken: string): Map<number, { page: SlicePage; stale: boolean }> {
-  const out = new Map<number, { page: SlicePage; stale: boolean }>();
+/** Loaded pages of the view by number (stale and partial ones included: they are shown until the full re-read lands). */
+export function loadedPages(
+  client: QueryClient,
+  at: SliceAddress,
+  viewToken: string,
+): Map<number, { page: SlicePage; stale: boolean; complete: boolean }> {
+  const out = new Map<number, { page: SlicePage; stale: boolean; complete: boolean }>();
+  const frame = client.getQueryData<SliceFrame>(queryKeys.slices.frame(at.tableInstanceId, at.periodKey));
   for (const query of pagesOf(client, at, viewToken)) {
     const page = query.state.data as SlicePage | undefined;
-    if (page !== undefined) out.set(query.queryKey[5] as number, { page, stale: query.state.isInvalidated });
+    if (page === undefined) continue;
+    const expected = frame === undefined ? 0 : Math.min(frame.pageRows, frame.totalRows - page.from);
+    out.set(query.queryKey[5] as number, { page, stale: query.state.isInvalidated, complete: page.slice.rows.length >= expected });
   }
 
   return out;

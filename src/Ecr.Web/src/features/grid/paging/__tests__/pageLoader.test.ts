@@ -30,7 +30,10 @@ describe('createPageLoader', () => {
     let inFlight = 0;
     let peak = 0;
     const loader = createPageLoader({
-      isLoaded: (n) => loadedPages(c, At, 't1').get(n)?.stale === false,
+      isLoaded: (n) => {
+        const entry = loadedPages(c, At, 't1').get(n);
+        return entry !== undefined && !entry.stale && entry.complete;
+      },
       load: (n, signal) =>
         new Promise<void>((resolve, reject) => {
           started.push(n);

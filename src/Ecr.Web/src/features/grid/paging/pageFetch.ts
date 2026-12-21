@@ -6,6 +6,7 @@ import { expandCompactSlice } from '../sliceFetch';
  * Server paging contract (DESIGN-doc-server-paging §7). ⚠ Local types until PR 1 regenerates `schema.d.ts`:
  * a page is the compact form of the slice's rows `[from, from + rows.length)` in the deterministic order of `rowsetToken`.
  */
+// eslint-disable-next-line no-restricted-syntax -- temporary: replaced by Schemas["CompactRowsPageDto"] when PR 1 regenerates schema.d.ts
 export interface CompactRowsPageDto {
   readonly from: number;
   readonly rows: CompactTableSliceDto['rows'];
