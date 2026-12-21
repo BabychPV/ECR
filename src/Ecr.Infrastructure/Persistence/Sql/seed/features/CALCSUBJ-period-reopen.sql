@@ -56,3 +56,41 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
 OPTION (RECOMPILE);
 GO
 -- CALCSUBJ:period-reopen ── кінець секції ──
+
+-- CALCSUBJ:period-reopen ── changed texts (fx-stream-clone-viewcolumns-422 AC-2: every project reading the month is checked; the refusal says what to do) ──
+INSERT INTO #UiChanged ([Key], Lang, OldVal, NewVal)
+SELECT v.[Key], v.Lang, v.OldVal, v.NewVal
+  FROM (VALUES
+    (N'err.ECR-CALC-0409.calcSubjectReopenOutsideWindow', N'en',
+     N'Month {periodKey} of calculation {code} belongs to project {projectCode}, and the window of that project is closed. Extend the project window first.',
+     N'Month {periodKey} of calculation {code} is read by project {projectCode}, and the window of that project is closed. Extend the project window first.'),
+    (N'err.ECR-CALC-0409.calcSubjectReopenOutsideWindow', N'ru',
+     N'Месяц {periodKey} расчёта {code} относится к проекту {projectCode}, а окно этого проекта закрыто. Сначала продлите окно проекта.',
+     N'Месяц {periodKey} расчёта {code} читает проект {projectCode}, а окно этого проекта закрыто. Сначала продлите окно проекта.'),
+    (N'err.ECR-CALC-0409.calcSubjectReopenOutsideWindow', N'kz',
+     N'{code} есебінің {periodKey} айы {projectCode} жобасына жатады, ал бұл жобаның терезесі жабық. Алдымен жоба терезесін ұзартыңыз.',
+     N'{code} есебінің {periodKey} айын {projectCode} жобасы оқиды, ал бұл жобаның терезесі жабық. Алдымен жоба терезесін ұзартыңыз.'),
+    (N'err.ECR-CALC-0409.calcSubjectReopenOwnerArchived', N'en',
+     N'Month {periodKey} of calculation {code} belongs to project {projectCode}, which is archived: the month cannot be returned to work.',
+     N'Month {periodKey} of calculation {code} is read by project {projectCode}, which is archived. Restore the project from the archive or remove its link to the stream.'),
+    (N'err.ECR-CALC-0409.calcSubjectReopenOwnerArchived', N'ru',
+     N'Месяц {periodKey} расчёта {code} относится к проекту {projectCode}, который находится в архиве: вернуть месяц в работу нельзя.',
+     N'Месяц {periodKey} расчёта {code} читает проект {projectCode}, который находится в архиве. Восстановите проект из архива или уберите его привязку к потоку.'),
+    (N'err.ECR-CALC-0409.calcSubjectReopenOwnerArchived', N'kz',
+     N'{code} есебінің {periodKey} айы мұрағаттағы {projectCode} жобасына жатады: айды жұмысқа қайтаруға болмайды.',
+     N'{code} есебінің {periodKey} айын мұрағаттағы {projectCode} жобасы оқиды. Жобаны мұрағаттан қалпына келтіріңіз немесе оның ағынмен байланысын алып тастаңыз.')
+       ) AS v ([Key], Lang, OldVal, NewVal);
+GO
+-- CALCSUBJ:period-reopen ── end of section ──
+
+-- CALCSUBJ:period-reopen ── removed keys (fx-stream-clone-viewcolumns-422 AC-2: a month with no single owner is no longer refused) ──
+INSERT INTO #UiRemoved ([Key], Lang, OldVal)
+SELECT v.[Key], v.Lang, v.OldVal
+  FROM (VALUES
+    (N'err.ECR-CALC-0409.calcSubjectReopenNoOwner', N'en', N'Month {periodKey} of calculation {code} does not belong to exactly one project, so it cannot be returned to work. Check the project links of the stream.'),
+    (N'err.ECR-CALC-0409.calcSubjectReopenNoOwner', N'ru', N'Месяц {periodKey} расчёта {code} не относится ровно к одному проекту, поэтому вернуть его в работу нельзя. Проверьте привязки потока к проектам.'),
+    (N'err.ECR-CALC-0409.calcSubjectReopenNoOwner', N'kz', N'{code} есебінің {periodKey} айы дәл бір жобаға жатпайды, сондықтан оны жұмысқа қайтаруға болмайды. Ағынның жобаларға байланыстарын тексеріңіз.')
+       ) AS v ([Key], Lang, OldVal)
+OPTION (RECOMPILE);
+GO
+-- CALCSUBJ:period-reopen ── end of section ──
