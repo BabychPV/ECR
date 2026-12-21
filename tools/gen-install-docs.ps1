@@ -305,10 +305,10 @@ function Get-ValidationRows {
         $e = Resolve-Key $m.Groups[2].Value 'умовно обов''язковий'
         if ($k -and $e) { $conditional[$k] = $e }
     }
-    # Required outside Development (fx-recalc-queue-mode-fail-closed): «{KEY} = «»: обов'язковий поза Development».
+    # Required outside Development (fx-recalc-queue-mode-fail-closed): "{KEY} = «»: required outside Development".
     $outsideDevelopment = @{}
-    foreach ($m in [regex]::Matches($source, "\{([\w\.]+Key)\} = «»: обов'язковий поза Development")) {
-        $k = Resolve-Key $m.Groups[1].Value 'обов''язковий поза Development'
+    foreach ($m in [regex]::Matches($source, "\{([\w\.]+Key)\} = «»: required outside Development")) {
+        $k = Resolve-Key $m.Groups[1].Value 'required outside Development'
         if ($k) { $outsideDevelopment[$k] = $true }
     }
     return @{ Rows = $rows; Conditional = $conditional; OutsideDevelopment = $outsideDevelopment }

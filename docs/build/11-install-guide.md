@@ -676,7 +676,7 @@ Developer/Evaluation-подібному стенді, де ліцензія ці
 ✎ 2026-12-21 (fx-recalc-queue-mode-fail-closed, P1): **`Jobs:Queue:Mode` обов'язковий поза Development.** У
 `appsettings.json` типового значення більше немає: без ключа (`ECR_Jobs__Queue__Mode` у `Services\EcrApi\Environment`
 або `Jobs:Queue:Mode` у `%ProgramData%\ECR\config\appsettings.Production.json`) `EcrApi` не стартує й пише рядок
-`Jobs:Queue:Mode = «»: обов'язковий поза Development …`; недійсне значення (описка, число) теж зупиняє старт, а не
+`Jobs:Queue:Mode = «»: required outside Development …`; недійсне значення (описка, число) теж зупиняє старт, а не
 дає `Quartz` мовчки. `deploy-ecr.ps1` пише ключ сам на кожній установці й оновленні (`Database` зі службою
 `EcrWorker`, `Quartz` без неї, або лишає значення файлу майданчика). Явний `Quartz` у Production — дозволений
 (мала інсталяція), з попередженням, як і раніше. Примітки до оновлення — `docs/release-notes/queue-mode-fail-closed.md`.

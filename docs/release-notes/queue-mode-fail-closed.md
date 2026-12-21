@@ -10,7 +10,7 @@
 
 **Стало.**
 - У `appsettings.json` типового значення немає. Поза середовищем Development `EcrApi` без ключа не стартує й пише рядок
-  `Jobs:Queue:Mode = «»: обов'язковий поза Development …` (змінна `ECR_Jobs__Queue__Mode`).
+  `Jobs:Queue:Mode = «»: required outside Development …` (змінна `ECR_Jobs__Queue__Mode`).
 - Недійсне значення зупиняє старт у будь-якому середовищі — і `Jobs:Queue:Mode`, і `Jobs:Recalculation:Executor`
   (числа теж: `1` більше не означає `Database`).
 - `Jobs:NightlyCatchUp:Enabled` перевіряється як булеве (`flase` зупиняє старт, а не лишає наздоганяння ввімкненим).

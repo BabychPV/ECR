@@ -492,10 +492,10 @@ public static partial class EcrConfigurationValidation
     /// <summary>fx-recalc-queue-mode-fail-closed: why startup stops when the queue mode is not set outside Development.</summary>
     /// <param name="environmentName">Environment of the host.</param>
     public static string QueueModeRequiredProblem(string environmentName)
-        => $"{Infrastructure.Jobs.DbBackgroundJobScheduler.ModeKey} = «»: обов'язковий поза Development (середовище {environmentName}) — "
-           + "Database (черга в базі зі службою EcrWorker; deploy-ecr.ps1 пише його в Environment EcrApi сам) або Quartz "
-           + "(лише мала інсталяція без EcrWorker); без нього служба не стартує, а не бере Quartz мовчки "
-           + "(змінна оточення ECR_Jobs__Queue__Mode).";
+        => $"{Infrastructure.Jobs.DbBackgroundJobScheduler.ModeKey} = «»: required outside Development (environment {environmentName}) - "
+           + "Database (queue in the database with the EcrWorker service; deploy-ecr.ps1 writes it to the EcrApi service "
+           + "environment) or Quartz (small install without EcrWorker only); without it the service does not start instead of "
+           + "silently running Quartz (environment variable ECR_Jobs__Queue__Mode).";
 
     /// <summary>
     /// PERF-12: текст попередження про Quartz у Production (журнал старту; перевірка <c>worker</c> на /health/ready
