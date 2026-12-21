@@ -2359,6 +2359,85 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/calc-subjects/{id}/periods/{periodKey}/rejections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * ✎ fx-flert-sync-months-outside-project (AC-2): rows the methodology rejected in the last finished run of the period, each
+         *     with its reason (the missing source document and month, or the rule).
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Суб'єкт. */
+                    id: number;
+                    /** @description Період РРРРММ. */
+                    periodKey: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CalcSubjectRejectionsDto"];
+                        "text/json": components["schemas"]["CalcSubjectRejectionsDto"];
+                        "text/plain": components["schemas"]["CalcSubjectRejectionsDto"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/calc-subjects/{id}/periods/{periodKey}/reopen": {
         parameters: {
             query?: never;
@@ -41854,6 +41933,26 @@ export interface components {
              */
             since: null | string;
         };
+        /** @description ✎ fx-flert-sync-months-outside-project (AC-D): the last finished run of a month. */
+        CalcSubjectAttemptDto: {
+            /** @description The run failed: nothing of it is current. */
+            failed: boolean;
+            /**
+             * Format: date-time
+             * @description When it finished (UTC).
+             */
+            finishedAt: string;
+            /**
+             * Format: int32
+             * @description Rows the methodology rejected (each with a reason: `GET …/rejections`).
+             */
+            rowsRejected: number;
+            /**
+             * Format: int64
+             * @description Run.
+             */
+            runId: number;
+        };
         /** @description Суб'єкт розрахунку. */
         CalcSubjectDto: {
             /** @description Код. */
@@ -41907,6 +42006,7 @@ export interface components {
              *     погоджений лишається як є (екран: «склад змінено після погодження»).
              */
             compositionChanged?: boolean;
+            lastAttempt?: null | components["schemas"]["CalcSubjectAttemptDto"];
             /**
              * Format: int64
              * @description Останній прогін.
@@ -41995,6 +42095,38 @@ export interface components {
              * @description До (виключно).
              */
             toUtc: string;
+        };
+        /** @description ✎ fx-flert-sync-months-outside-project (AC-2): one rejected row. */
+        CalcSubjectRejectionDto: {
+            /** @description Source document template whose value of the month the row did not get; `null` — the row was rejected by its own data. */
+            missingSourceCode: null | string;
+            missingSourceName: null | components["schemas"]["LocalizedText"];
+            /** @description Source row key. */
+            rowKey: string;
+            /**
+             * Format: int32
+             * @description Row number in the source, from 1; 0 — unknown.
+             */
+            rowNumber: number;
+            /** @description The script reason (`reject when` condition). */
+            rule: null | string;
+        };
+        /** @description ✎ fx-flert-sync-months-outside-project (AC-2): rejected rows of the last finished run of a month. */
+        CalcSubjectRejectionsDto: {
+            /** @description The run failed. */
+            failed: boolean;
+            /** @description The rows by row number (up to the cap). */
+            items: components["schemas"]["CalcSubjectRejectionDto"][];
+            /**
+             * Format: int64
+             * @description Run; `null` — the month has no finished run.
+             */
+            runId: null | number;
+            /**
+             * Format: int32
+             * @description All rejected rows of the run.
+             */
+            total: number;
         };
         /** @description Один результат. */
         CalcSubjectResultDto: {
