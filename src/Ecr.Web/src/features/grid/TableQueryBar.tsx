@@ -312,10 +312,10 @@ function TableQueryBarView(props: TableQueryBarProps): JSX.Element {
     {hiddenRow !== null && (
       <div className="ecr-tq-hidden" role="status" data-testid="tq-hidden-row">
         {t('grid.query.hiddenRow', { row: hiddenRow })}{' '}
-        <Button size="compact-sm" variant="light" onClick={onShowHiddenRow} data-tq-show-hidden="">
+        <Button variant="light" onClick={onShowHiddenRow} data-tq-show-hidden="">
           {t('grid.query.showHidden')}
         </Button>
-        <Button size="compact-sm" variant="subtle" onClick={onDismissHiddenRow} aria-label={t('grid.query.dismissHidden')}>
+        <Button variant="subtle" onClick={onDismissHiddenRow} aria-label={t('grid.query.dismissHidden')}>
           ×
         </Button>
       </div>
