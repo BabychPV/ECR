@@ -419,6 +419,9 @@ public static class DependencyInjection
         // ✎ AC-45: обходи адміністратора всього — журнал запиту й одна подія безпеки з комітом дії (UnitOfWork).
         services.AddScoped<Application.Security.AdminBypassJournal>();
         services.AddScoped<Application.Security.AdminBypassRecorder>();
+        // integ-submitted-sheet-receives-pi: PI writes into submitted sheets - on unless explicitly switched off (rollback).
+        services.AddSingleton(new Ecr.Application.Integration.SubmittedSheetWrites(
+            !bool.TryParse(configuration[Ecr.Application.Integration.SubmittedSheetWrites.Key], out var writeSubmitted) || writeSubmitted));
         services.AddScoped<AccessDecisionService>();
         services.AddScoped<Application.Security.IAccessDecisionService>(sp => new SimulationAwareAccessDecisionService(
             sp.GetRequiredService<AccessDecisionService>(),

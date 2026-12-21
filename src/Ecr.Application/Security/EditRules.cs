@@ -272,8 +272,14 @@ public static class EditRules
         //
         // ✎ P-1201-SUBMIT-LOCK (людина 01.12; скасовує D-442): подане не править ніхто — ні погоджувач, ні власник, ні
         // супервізор. Редагувати — після Reject/Recall/Reopen.
+        // ✎ integ-submitted-sheet-receives-pi (human 21.12): a submitted sheet still receives PI values - only the collection
+        // writer (a background job profile; a person, the approver included, cannot get it) and only while the rollback flag
+        // keeps it on. New rows on a submitted sheet stay refused under the sheet lock (PatchCellsHandler.CheckSheetStatus).
         switch (context.SheetStatus)
         {
+            case DocumentStatus.Submitted when WritesSubmittedValues(profile):
+                break;
+
             case DocumentStatus.Submitted:
                 return EditDecision.Deny(EditDenyReason.DocumentSubmitted);
 
@@ -388,6 +394,18 @@ public static class EditRules
     /// <see cref="PermissionCheck.IsGrantedIn"/> у проєкті документа (храповик ФВ-6.8).
     /// </remarks>
     public const string OverrideFormulaPermission = "Document.OverrideFormula";
+
+    /// <summary>
+    /// The collection writer may write values into a SUBMITTED sheet (integ-submitted-sheet-receives-pi): the integration
+    /// profile with the rollback flag <c>Integration:WriteSubmittedSheets</c> on. An approved sheet stays frozen for everyone.
+    /// </summary>
+    /// <param name="profile">Access profile.</param>
+    public static bool WritesSubmittedValues(AccessProfile profile)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+
+        return profile.IsIntegrationWriter && profile.IntegrationWritesSubmitted && !profile.IsSimulation;
+    }
 
     /// <summary>
     /// Проєктне право, що разом із рівнем <see cref="GrantLevel.Write"/> дає

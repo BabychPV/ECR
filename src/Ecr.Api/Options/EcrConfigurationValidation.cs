@@ -239,6 +239,9 @@ public static partial class EcrConfigurationValidation
         // Q-17: читається `GetValue<bool>` у DependencyInjection (Infrastructure).
         "Collection:MonthColumnRouting",
 
+        // integ-submitted-sheet-receives-pi: rollback switch of PI writes into submitted sheets (default true).
+        Ecr.Application.Integration.SubmittedSheetWrites.Key,
+
         // ✎ 17.12 (integ-ms-formulas-api-retire): ключа Calculations:FormulaEngineAuthoring:Enabled більше немає —
         // залишкове значення не перевіряється й не читається (старт не падає), як і ключі B179 нижче.
 
