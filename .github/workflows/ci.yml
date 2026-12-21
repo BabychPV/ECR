@@ -777,7 +777,6 @@ jobs:
     uses: ./.github/workflows/msi-service-start.yml
     with:
       msi-artifact: ecr-msi
-      break-start: true  # THROWAWAY negative proof (AC-2), reverted in the next commit
 
   # ⛔ X8-01 (аудит R6): Windows-завдання — єдиний автоматичний доказ того, що
   # постачається замовнику (MSI на Windows Server, служби EcrApi/EcrWorker, Job
