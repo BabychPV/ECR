@@ -17,6 +17,7 @@ public sealed class CellsController(
     PatchCellsHandler patchHandler,
     PatchCellStylesHandler cellStylesHandler,
     GetTableSliceHandler sliceHandler,
+    Ecr.Application.Documents.Paging.GetTableTotalsHandler totalsHandler,
     CreateRowHandler rowHandler,
     DeleteRowHandler deleteRowHandler,
     IAccessDecisionService access,
@@ -175,6 +176,20 @@ public sealed class CellsController(
         }
 
         return await RowsPageAsync(documentId, tableInstanceId, 0, keys.Count, keys, request.Rowset, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>doc-server-paging §4: totals row of the whole table, with the watermark for own edits (R5).</summary>
+    /// <remarks>Same rights and masking as the slice; a masked cell takes no part. Read lazily after the first screen.</remarks>
+    /// <param name="documentId">Document.</param>
+    /// <param name="tableInstanceId">Table instance.</param>
+    /// <param name="ct">Cancellation.</param>
+    [HttpGet("tables/{tableInstanceId:long}/totals")]
+    [ProducesResponseType<TableTotalsDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<TableTotalsDto>> GetTotals(long documentId, long tableInstanceId, CancellationToken ct)
+    {
+        var profile = await ProfileAsync(ct).ConfigureAwait(false);
+        return await totalsHandler.HandleAsync(documentId, tableInstanceId, profile, currentUser.Language, ct).ConfigureAwait(false);
     }
 
     private async Task<CompactRowsPageDto> RowsPageAsync(

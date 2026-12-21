@@ -1473,6 +1473,7 @@ public sealed partial class EndpointCoverageTests
         // Temporary exemption: remove in the commit that adds the calls in `features/grid`.
         "GET /api/v1/documents/{p}/tables/{p}/rows",
         "POST /api/v1/documents/{p}/tables/{p}/rows/by-keys",
+        "GET /api/v1/documents/{p}/tables/{p}/totals",
 
         // ✎ 2026-11-07 Period clarity (п. c): старий маршрут закріплення поточного періоду — застарілий (`[Obsolete]`
         // на сервері, лишається для старого клієнта); інтерфейс кличе `…/settings/current-period` (налаштування проєкту,
