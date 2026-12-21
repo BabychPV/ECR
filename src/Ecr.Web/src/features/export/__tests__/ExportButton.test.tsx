@@ -158,6 +158,23 @@ describe('ExportButton: стеження за задачею побудови к
     expect(link.getAttribute('href')).toContain('export-key-abc');
   });
 
+  it('table filter AC-D: an active table filter/sort (link and session) does not reach the export request', async () => {
+    const query = { filters: [{ col: 'A', op: 'ge', v: '3' }], sort: [{ col: 'A', dir: 'desc' }] };
+    window.history.replaceState(null, '', `/?tq=${btoa(JSON.stringify({ 77: query })).replace(/=+$/, '')}`);
+    window.sessionStorage.setItem('ecr.tq.77', JSON.stringify(query));
+    const fetchMock = mockFetch({ jobId: 'job-1', state: 'Running', percent: 10, message: null, error: null });
+    const user = userEvent.setup();
+    show();
+
+    await user.click(screen.getByRole('button'));
+
+    await waitFor(() => expect(exportRequestBodyOf(fetchMock)).toBeTruthy());
+    // The whole document period is exported: no rows, filters or sort in the request.
+    expect(Object.keys(exportRequestBodyOf(fetchMock)).sort()).toEqual(['format', 'includeFormulas', 'includeStyles', 'language', 'periodKey']);
+    window.sessionStorage.clear();
+    window.history.replaceState(null, '', '/');
+  });
+
   it.each([
     ['⟦document.exportFormatCsv⟧', '⟦document.exportReadyCsv⟧'],
     ['⟦document.exportFormatJson⟧', '⟦document.exportReadyJson⟧'],

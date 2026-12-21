@@ -1,11 +1,13 @@
 import { expect, test, type Page } from '@playwright/test';
+import { axeViolations } from './axeRule';
 
 /**
- * integ-table-filter-sort: фільтри й сортування в СПРАВЖНЬОМУ `DocumentGrid` у браузері (RevoGrid, реальні події).
- * Стенд БД не потрібен (сервер у браузері, `DocumentGridGateStandPage`):
+ * integ-table-filter-sort: filters and sorting in the REAL `DocumentGrid` in a browser (RevoGrid, real events).
+ * No database stand needed (in-browser server, `DocumentGridGateStandPage`):
  * `ECR_E2E_OPTIONAL=1 npx playwright test e2e/tableQueryFilterSort.spec.ts`.
- * Шлях: рядок-запит → фільтр «QTY не порожнє» → сортування заголовком → правка «рядок перестав відповідати» лишає рядок
- * (штрих-індикатор) → Refresh прибирає → Очистити все. Знімки 1366 і 1600 px; 0 запитів на дію.
+ * Path: query bar → filter "QTY not empty" → header sort → an edit that stops matching keeps the row
+ * (stale indicator) → Refresh removes it → Clear all. Screenshots at 1366 and 1600 px; 0 requests per action.
+ * AC-2: Ctrl+Shift+L / Esc, aria-sort, aria-live counter, axe in light and dark, bar geometry above the grid.
  */
 const DocStand = '/_key-commit-gate/document';
 const cell = (page: Page, col: number, row: number) =>
@@ -19,43 +21,60 @@ async function type(page: Page, row: number, value: string): Promise<void> {
   await expect(cell(page, 1, row)).toHaveText(value);
 }
 
+/** Opens the stand and fills QTY of R2/R3/R4 (5, 9, 1); waits for the in-browser autosave by condition, not time. */
+async function openWithValues(page: Page): Promise<void> {
+  await page.goto(DocStand);
+  await expect(cell(page, 1, 0)).toBeVisible({ timeout: 30_000 });
+  await type(page, 1, '5'); // R2
+  await type(page, 2, '9'); // R3
+  await type(page, 3, '1'); // R4
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __standPatches?: unknown[] }).__standPatches?.length ?? 0)).toBeGreaterThanOrEqual(3);
+}
+
+async function filterNotEmpty(page: Page): Promise<void> {
+  const bar = page.locator('[data-table-query-bar]');
+  await expect(bar).toBeVisible();
+  await bar.locator('[data-tq-add]').click();
+  await page.locator('[data-tq-column="QTY"]').click();
+  await page.locator('[data-tq-operator]').selectOption('notEmpty');
+  await page.locator('[data-tq-apply]').click();
+  await expect(codes(page)).toHaveCount(3);
+}
+
 for (const width of [1366, 1600]) {
-  test(`фільтр, сортування, правка не прибирає рядок, Refresh — ${String(width)} px`, async ({ page }, info) => {
+  test(`tableQuery: filter, sort, an edit keeps the row, Refresh — ${String(width)} px`, async ({ page }, info) => {
     await page.setViewportSize({ width, height: 800 });
     const apiCalls: string[] = [];
     page.on('request', (request) => { if (request.url().includes('/api/')) apiCalls.push(`${request.method()} ${request.url()}`); });
-    await page.goto(DocStand);
-    await expect(cell(page, 1, 0)).toBeVisible({ timeout: 30_000 });
-
-    await type(page, 1, '5'); // R2
-    await type(page, 2, '9'); // R3
-    await type(page, 3, '1'); // R4
-    // автозбереження (стаб у браузері): чекаємо умову, а не час
-    await expect.poll(() => page.evaluate(() => (window as unknown as { __standPatches?: unknown[] }).__standPatches?.length ?? 0)).toBeGreaterThanOrEqual(3);
+    await openWithValues(page);
 
     const bar = page.locator('[data-table-query-bar]');
-    await expect(bar).toBeVisible();
-    await bar.locator('[data-tq-add]').click();
-    await page.locator('[data-tq-column="QTY"]').click();
-    await page.locator('[data-tq-operator]').selectOption('notEmpty');
-    await page.locator('[data-tq-apply]').click();
-    await expect(codes(page)).toHaveCount(3);
+    await filterNotEmpty(page);
     await expect(bar.locator('[data-tq-count]')).toContainText('3');
 
     const before = apiCalls.length;
-    // заголовок QTY: клік — за зростанням (R4=1, R2=5, R3=9), ще клік — за спаданням
+    // QTY header: a click sorts ascending (R4=1, R2=5, R3=9), another click — descending
     const header = page.locator('revo-grid .rgHeaderCell', { hasText: 'QTY' }).first();
     await header.click();
     await expect(codes(page).nth(0)).toHaveText('R4');
     await header.click();
     await expect(codes(page).nth(0)).toHaveText('R3');
-    expect(apiCalls.length).toBe(before); // сортування й фільтр — 0 запитів
+    expect(apiCalls.length).toBe(before); // sorting and filtering — 0 requests
 
-    // правка R3: 9 → порожньо. Рядок не зникає: з'являється «більше не відповідає» + Refresh
+    // edit R3: 9 → empty. The row does not disappear: "no longer matches" + Refresh appear
     await cell(page, 1, 0).click();
     await page.keyboard.press('Delete');
     await expect(bar.locator('[data-tq-stale]')).toBeVisible();
     await expect(codes(page)).toHaveCount(3);
+
+    // geometry: the bar is fully inside the viewport and above the grid (no overlap with the column headers)
+    const barBox = await bar.boundingBox();
+    const gridBox = await page.locator('revo-grid').first().boundingBox();
+    expect(barBox).not.toBeNull();
+    expect(gridBox).not.toBeNull();
+    expect(barBox!.x).toBeGreaterThanOrEqual(0);
+    expect(barBox!.x + barBox!.width).toBeLessThanOrEqual(width);
+    expect(barBox!.y + barBox!.height).toBeLessThanOrEqual(gridBox!.y + 1);
     await page.screenshot({ path: info.outputPath(`table-filter-${String(width)}.png`), fullPage: false });
 
     await bar.locator('[data-tq-refresh]').click();
@@ -64,7 +83,44 @@ for (const width of [1366, 1600]) {
 
     await bar.locator('[data-tq-clear]').click();
     await expect(codes(page)).toHaveCount(8);
-    // сторінка не отримала горизонтального скролу
+    // the page did not get a horizontal scroll
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  });
+}
+
+for (const scheme of ['light', 'dark'] as const) {
+  test(`tableQuery: keyboard, aria and axe — ${scheme}`, async ({ page }, info) => {
+    await page.emulateMedia({ colorScheme: scheme });
+    await page.setViewportSize({ width: 1366, height: 800 });
+    await openWithValues(page);
+
+    // Ctrl+Shift+L focuses the bar's "+ Filter"; Esc returns focus to the grid.
+    await cell(page, 1, 0).click();
+    await page.keyboard.press('Control+Shift+L');
+    await expect(page.locator('[data-tq-add]')).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect.poll(() => page.evaluate(() => document.activeElement?.closest('revo-grid') !== null)).toBe(true);
+
+    await filterNotEmpty(page);
+    const header = page.locator('revo-grid .rgHeaderCell', { hasText: 'QTY' }).first();
+    await header.click();
+    await expect(page.locator('revo-grid [aria-sort="ascending"]')).toHaveCount(1);
+    await expect(page.locator('[data-tq-count]')).toHaveAttribute('aria-live', 'polite');
+    await expect(page.locator('[data-tq-count]')).toContainText('3');
+
+    for (const rule of ['color-contrast', 'button-name', 'aria-allowed-attr', 'aria-valid-attr-value', 'aria-required-attr']) {
+      expect(await axeViolations(page, rule, '[data-table-query-bar]'), `${scheme}: axe ${rule} (bar)`).toEqual([]);
+    }
+    for (const rule of ['aria-allowed-attr', 'aria-valid-attr-value']) {
+      expect(await axeViolations(page, rule, 'revo-grid'), `${scheme}: axe ${rule} (grid headers)`).toEqual([]);
+    }
+
+    // The condition editor (dialog) too.
+    await page.locator('[data-tq-add]').click();
+    await expect(page.locator('[data-tq-editor]')).toBeVisible();
+    for (const rule of ['color-contrast', 'button-name', 'aria-allowed-attr', 'label']) {
+      expect(await axeViolations(page, rule, '[data-tq-editor]'), `${scheme}: axe ${rule} (editor)`).toEqual([]);
+    }
+    await page.screenshot({ path: info.outputPath(`table-filter-1366-${scheme}.png`), fullPage: false });
   });
 }
