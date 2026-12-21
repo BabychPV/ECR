@@ -56,6 +56,10 @@ function show(): void {
 }
 
 const order = (): string => screen.getByTestId('revogrid-stub').getAttribute('data-order') ?? '';
+const fromUrl = (): unknown => {
+  const raw = new URLSearchParams(window.location.search).get('tq');
+  return raw === null ? null : JSON.parse(atob(raw.replace(/-/g, '+').replace(/_/g, '/')));
+};
 
 afterEach(() => {
   cancelAutosave();
@@ -98,7 +102,9 @@ describe('DocumentGrid · фільтри й сортування таблиці'
     expect(invalidate).not.toHaveBeenCalled();
     expect(refetch).not.toHaveBeenCalled();
     expect(JSON.stringify(client.getQueryCache().getAll().map((q) => [q.queryKey, q.state.dataUpdateCount, q.state.fetchStatus]))).toBe(keys);
-    expect(new URLSearchParams(window.location.search).get('tq')).not.toBeNull();
+    // Review #1416 (LOW): the link carries only the SORT — no filter, no typed value (history, logs, shared links).
+    expect(fromUrl()).toEqual({ 77: { sort: [{ col: 'A', dir: 'desc' }] } });
+    expect(JSON.parse(window.sessionStorage.getItem('ecr.tq.77') ?? '{}')).toEqual({ filters: [{ col: 'A', op: 'ge', v: '3' }], sort: [{ col: 'A', dir: 'desc' }] });
 
     // «Очистити все» повертає вихідний порядок — теж без запитів
     fireEvent.click(document.querySelector('[data-tq-clear]') as HTMLElement);
@@ -108,12 +114,19 @@ describe('DocumentGrid · фільтри й сортування таблиці'
     expect(new URLSearchParams(window.location.search).get('tq')).toBeNull();
   });
 
-  it('фільтр з посилання (?tq=) діє одразу, а сеанс переносить його на ту саму таблицю', async () => {
-    const q = { 77: { filters: [{ col: 'N', op: 'equals', v: 'x' }], sort: [] } };
-    window.history.replaceState(null, '', `/?tq=${btoa(JSON.stringify(q)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')}`);
+  it('фільтр із сеансу діє одразу; сортування з посилання (?tq=) діє, а фільтр зі значенням у посиланні — ні і з адреси зникає', async () => {
+    window.sessionStorage.setItem('ecr.tq.77', JSON.stringify({ filters: [{ col: 'N', op: 'equals', v: 'x' }], sort: [] }));
     show();
     await waitFor(() => expect(order()).toBe('r1,r3'));
     expect(document.querySelector('[data-tq-count]')?.textContent).toContain('grid.query.count');
+  });
+
+  it('посилання: сортування застосовано, фільтр зі значенням (старе посилання) ігноровано й прибрано з адреси', async () => {
+    const q = { 77: { filters: [{ col: 'N', op: 'equals', v: 'secret' }], sort: [{ col: 'A', dir: 'asc' }] } };
+    window.history.replaceState(null, '', `/?tq=${btoa(JSON.stringify(q)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')}`);
+    show();
+    await waitFor(() => expect(order()).toBe('r2,r4,r1,r3'));
+    await waitFor(() => expect(fromUrl()).toEqual({ 77: { sort: [{ col: 'A', dir: 'asc' }] } }));
   });
 
   it('рядок-група при фільтрі показує «k з n» у підписі (AC-1)', async () => {
@@ -125,8 +138,7 @@ describe('DocumentGrid · фільтри й сортування таблиці'
       ],
     };
     fetchMock.mockImplementationOnce(async () => new Response(JSON.stringify(grouped), { status: 200, headers: { 'Content-Type': 'application/json' } }));
-    const q = { 77: { filters: [{ col: 'A', op: 'ge', v: '5' }], sort: [] } };
-    window.history.replaceState(null, '', `/?tq=${btoa(JSON.stringify(q)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')}`);
+    window.sessionStorage.setItem('ecr.tq.77', JSON.stringify({ filters: [{ col: 'A', op: 'ge', v: '5' }], sort: [] }));
     show();
     await waitFor(() => expect(order()).toBe('g,r1,r3'));
     const labelCol = lastProps.columns?.find((c) => c.prop === '__rowLabel');

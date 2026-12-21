@@ -94,9 +94,9 @@ function mockServer(): void {
   );
 }
 
+/** The query of this tab's session (filters never travel in the link — review #1416). */
 function withQuery(query: object): void {
-  const encoded = btoa(JSON.stringify({ [TableDef]: query })).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-  window.history.replaceState(null, '', `/?tq=${encoded}`);
+  window.sessionStorage.setItem(`ecr.tq.${String(TableDef)}`, JSON.stringify(query));
 }
 
 function DocumentHost(): JSX.Element {
