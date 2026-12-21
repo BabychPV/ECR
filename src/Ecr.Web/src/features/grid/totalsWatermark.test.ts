@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { pendingDeltas, totalsWithDeltas, versionOrder, type TotalsDelta } from './totalsWatermark';
+import {
+  isSettled,
+  nextTotals,
+  pendingDeltas,
+  totalsWithDeltas,
+  versionOrder,
+  type TotalsDelta,
+} from './totalsWatermark';
 
 /** Base64 of an 8-byte big-endian row version. */
 function version(n: number): string {
@@ -38,5 +45,30 @@ describe('totalsWatermark (doc-server-paging R5)', () => {
     const shown = totalsWithDeltas({ C4: { sum: 3, count: 1 } }, version(4), [filled, emptied]);
     expect(shown.get('C3')).toEqual({ sum: '7', count: 1 });
     expect(shown.has('C4')).toBe(false);
+  });
+
+  it('keeps settled totals plus the own edit when the refetch comes back not settled', () => {
+    const edit: TotalsDelta = { columnCode: 'C2', delta: '2.5', countDelta: 0, rowVersion: version(11) };
+    const settled = { columns: { C2: { sum: 100, count: 4 } }, watermark: version(10) };
+    // Read while another transaction was open: nobody knows whether the edit is inside (here it is).
+    const unsettled = { columns: { C2: { sum: '102.5', count: 4 } }, watermark: null };
+
+    const shown = nextTotals(settled, unsettled);
+    expect(shown).toBe(settled);
+    expect(isSettled(unsettled)).toBe(false);
+    expect(totalsWithDeltas(shown.columns, shown.watermark, [edit]).get('C2')).toEqual({ sum: '102.5', count: 4 });
+
+    // Nothing better on screen: shown as they are, without the delta; the next settled response replaces them.
+    expect(nextTotals(undefined, unsettled)).toBe(unsettled);
+    expect(totalsWithDeltas(unsettled.columns, unsettled.watermark, [edit]).get('C2')).toEqual({ sum: '102.5', count: 4 });
+    const later = { columns: { C2: { sum: '102.5', count: 4 } }, watermark: version(12) };
+    expect(nextTotals(unsettled, later)).toBe(later);
+  });
+
+  it('never goes back to an older settled response that lands late', () => {
+    const newer = { columns: { C2: { sum: 5, count: 1 } }, watermark: version(20) };
+    const older = { columns: { C2: { sum: 4, count: 1 } }, watermark: version(19) };
+    expect(nextTotals(newer, older)).toBe(newer);
+    expect(nextTotals(older, newer)).toBe(newer);
   });
 });
