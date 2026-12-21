@@ -64,7 +64,7 @@ export function pageOf(frame: SliceFrame, dto: CompactRowsPageDto): SlicePage {
 
 /** `GET …/compact?rows=N`: frame + the first `rows` rows (`rows = 0` - the frame alone, the frame query's own `queryFn`). */
 export async function fetchOpen(documentId: number, tableInstanceId: number, rows: number, signal?: AbortSignal): Promise<OpenedSlice> {
-  const body = await apiFetch<CompactFrame>(`${base(documentId, tableInstanceId)}/compact?rows=${String(rows)}`, { signal });
+  const body = await apiFetch<CompactFrame>(`${base(documentId, tableInstanceId)}/compact?rows=${String(rows)}`, { signal: signal ?? null });
   const totalRows = body.totalRows ?? body.rows.length;
   const frame: SliceFrame = {
     slice: { ...body.slice, rows: [] },
@@ -89,7 +89,7 @@ export function fetchRowsPage(
   signal?: AbortSignal,
 ): Promise<CompactRowsPageDto> {
   const query = `from=${String(from)}&count=${String(count)}&rowset=${encodeURIComponent(rowset)}`;
-  return apiFetch<CompactRowsPageDto>(`${base(documentId, tableInstanceId)}/rows?${query}`, { signal });
+  return apiFetch<CompactRowsPageDto>(`${base(documentId, tableInstanceId)}/rows?${query}`, { signal: signal ?? null });
 }
 
 /** `POST …/rows/by-keys` - rows that are not loaded (edits, restore, dialogs) by `rowKey`, ≤ `MaxRows` per call. */
