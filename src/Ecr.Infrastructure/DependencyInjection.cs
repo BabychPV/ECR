@@ -546,6 +546,10 @@ public static class DependencyInjection
         services.AddScoped<Jobs.RecalcOutbox>();
         services.AddScoped<IRecalcOutbox>(sp => sp.GetRequiredService<Jobs.RecalcOutbox>());
         services.AddHostedService<Jobs.RecalcOutboxService>();
+        services.AddScoped<IRecalcIntentHandler, Application.Calculations.MigrationRecalcIntentHandler>(); // A1
+        services.AddScoped<IRecalcIntentHandler, Jobs.OpenedPeriodIntentHandler>(); // A2
+        services.AddScoped<IRecalcIntentHandler, Application.Calculations.MethodologyPublishedIntentHandler>(); // A3
+        services.AddScoped<IRecalcIntentHandler, Jobs.SourceApprovalIntentHandler>(); // A4
 
         // MI-02 (F1c): черга в базі. Порти реєструються завжди (fencing читає оренду
         // й у режимі Quartz — там вона null); виконавець і адаптер — лише за
@@ -627,7 +631,8 @@ public static class DependencyInjection
         services.AddScoped<IRevalidateDocumentJob, Jobs.RevalidateDocumentJob>(); // P-1204-ISSUES-ONE-SOURCE (огляд MED-4b): одна перевірка на (документ, місяць)
         services.AddSingleton<Jobs.SourceBindingGateCache>(); // B179 L2 perf: ворота хука джерела без бази (TTL + явне скидання)
         services.AddSingleton<ISourceBindingGateInvalidation>(sp => sp.GetRequiredService<Jobs.SourceBindingGateCache>());
-        services.AddScoped<ISourceApprovalChangeTrigger, Jobs.SourceApprovalChangeTrigger>(); // B80 N2a → B179 L2: Approve/Reopen/видалення джерела за ApprovedOnly
+        services.AddScoped<Jobs.SourceApprovalChangeTrigger>(); // B80 N2a → B179 L2: Approve/Reopen/видалення джерела за ApprovedOnly
+        services.AddScoped<ISourceApprovalChangeTrigger>(sp => sp.GetRequiredService<Jobs.SourceApprovalChangeTrigger>());
         services.AddScoped<ISourceMonthApprovalGate>(sp => DocumentSourceMonthGate.Create(sp)); // B80 N2b: Submit/Approve споживача — лише з затвердженим місяцем джерела
         services.AddScoped<ISourceIssueReader>(sp => DocumentSourceMonthGate.Create(sp)); // B80 N4: проблеми джерела в панелі проблем розрахунку
         services.AddScoped<ISourceCascadePendingGate>(sp => new Jobs.SourceCascadePendingGate(
@@ -655,7 +660,8 @@ public static class DependencyInjection
         services.AddScoped<IMaterializationScheduler, Jobs.MaterializationScheduler>();
 
         // ✎ D-575: перерахунок документів періоду, що вийшов зі Scheduled — `PeriodStateJob` і зміна політики зсувів.
-        services.AddScoped<IOpenedPeriodRecalculation, Jobs.OpenedPeriodRecalculation>();
+        services.AddScoped<Jobs.OpenedPeriodRecalculation>();
+        services.AddScoped<IOpenedPeriodRecalculation>(sp => sp.GetRequiredService<Jobs.OpenedPeriodRecalculation>());
         services.AddScoped<Jobs.ArchiveJob>();
         services.AddScoped<Jobs.ConsistencyCheckJob>();
         services.AddScoped<Jobs.PartitionCheckJob>();

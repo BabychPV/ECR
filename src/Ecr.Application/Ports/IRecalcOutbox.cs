@@ -63,8 +63,9 @@ public interface IRecalcOutbox
     /// <param name="intent">The stored intent.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>
-    /// The handler outcome; <c>null</c> — the intent is already dispatched or claimed by another dispatcher, or the dispatch
-    /// failed (it stays pending and the dispatcher retries it). Never throws except on cancellation.
+    /// The handler outcome (<see cref="RecalcIntentOutcome.Done"/> = <c>false</c> — it stays pending and is retried);
+    /// <c>null</c> — the intent is already dispatched or claimed by another dispatcher, or the dispatch threw (it stays
+    /// pending too). Never throws except on cancellation.
     /// </returns>
     public Task<RecalcIntentOutcome?> DispatchNowAsync(RecalcIntentRef intent, CancellationToken ct);
 }

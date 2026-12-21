@@ -1,4 +1,5 @@
 using Ecr.Application.Common;
+using Ecr.Application.Calculations;
 using Ecr.Application.Errors;
 using Ecr.Application.Ports;
 using Ecr.Application.Security;
@@ -36,7 +37,10 @@ public sealed class ReopenDocumentHandler(
     // ✎ B80 (N5, D-554): повернення аркуша-джерела ІЗ ЗАТВЕРДЖЕНОГО, що зачепить затверджені залежні місяці, — за політикою
     // зв'язки (підтвердження впливу / причина / відмова), запис підтвердження в журнал безпеки; `null` — тестові фабрики.
     ISourceImpactAssessor? sourceImpact = null,
-    IAuditWriter? audit = null)
+    IAuditWriter? audit = null,
+    // integ-recalc-self-heal (A4): the dependents' recalculation as an intent in the reopen transaction; `null` — the old
+    // after-commit trigger call.
+    IRecalcOutbox? recalcOutbox = null)
 {
     /// <summary>Право, без якого повернення в роботу неможливе (ФВ-6.12).</summary>
     public const string Permission = "Document.Reopen";
@@ -214,6 +218,7 @@ public sealed class ReopenDocumentHandler(
         var reopenedFromApproved = false;
         // ✎ B80 N5: перекриття «й затверджені залежні» (право + причина перевірено в транзакції); після коміту — у тригер.
         ApprovedRecalculationOverride? approvedOverride = null;
+        RecalcIntentRef? sourceIntent = null;
         await uow.ExecuteInTransactionAsync(async innerCt =>
         {
             reopenedFromApproved = false;
@@ -274,6 +279,16 @@ public sealed class ReopenDocumentHandler(
             // ✎ B80 (T-B): лише вихід із Approved і лише оригінал; Reopen поданого джерело залежних не міняв.
             reopenedFromApproved = sheetCopyId is null && fromStatus == DocumentStatus.Approved;
 
+            // integ-recalc-self-heal (A4): the dependents' recalculation commits with the reopen.
+            sourceIntent = await recalcOutbox
+                .TryAddAsync(
+                    reopenedFromApproved && sourceTrigger is not null
+                        ? Calculations.RecalcIntents.ForSourceApproval(
+                            documentId, sheetDefId, periodKey, SourceApprovalChange.Reopened, userId, approvedOverride)
+                        : null,
+                    innerCt)
+                .ConfigureAwait(false);
+
             // `BE-11`: перехід і його причина — у журнал тим самим комітом.
             await workflow.AddEventAsync(
                 ApprovalEvent.For(state, fromStatus, ApprovalAction.Reopen, userId, now, reason),
@@ -300,11 +315,15 @@ public sealed class ReopenDocumentHandler(
         // ✎ B80 (T-B): після коміту; тригер сам вирішує за зв'язкою (ApprovedOnly) і не кидає на збій постановки.
         if (reopenedFromApproved && sourceTrigger is not null)
         {
-            await (approvedOverride is { } over
-                    ? sourceTrigger.OnSourceSheetApprovalChangedAsync(
-                        documentId, sheetDefId, periodKey, SourceApprovalChange.Reopened, userId, over, ct)
-                    : sourceTrigger.OnSourceSheetApprovalChangedAsync(
-                        documentId, sheetDefId, periodKey, SourceApprovalChange.Reopened, userId, ct))
+            await recalcOutbox
+                .AfterCommitAsync(
+                    sourceIntent,
+                    () => approvedOverride is { } over
+                        ? sourceTrigger.OnSourceSheetApprovalChangedAsync(
+                            documentId, sheetDefId, periodKey, SourceApprovalChange.Reopened, userId, over, ct)
+                        : sourceTrigger.OnSourceSheetApprovalChangedAsync(
+                            documentId, sheetDefId, periodKey, SourceApprovalChange.Reopened, userId, ct),
+                    ct)
                 .ConfigureAwait(false);
         }
 

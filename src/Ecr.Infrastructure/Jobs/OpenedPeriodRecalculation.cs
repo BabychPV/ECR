@@ -34,32 +34,45 @@ public sealed partial class OpenedPeriodRecalculation(
 
         try
         {
-            foreach (var key in periodKeys.Distinct().Order())
-            {
-                // DISTINCT DocumentId: перерахунок документа сам рахує оригінал і кожну копію аркуша (RS).
-                var documentIds = await db.TableInstances
-                    .AsNoTracking()
-                    .Where(i => i.PeriodKeyValue == key
-                                && db.Documents.Any(d => d.Id == i.DocumentId && d.ProjectId == projectId))
-                    .Select(i => i.DocumentId)
-                    .Distinct()
-                    .OrderBy(id => id)
-                    .ToListAsync(ct)
-                    .ConfigureAwait(false);
-
-                // ✎ integ-calc-trigger-batch (D-118): усі документи періоду — одним пакетним викликом (ті самі пари й правило,
-                // читання рішення — сталою кількістю звернень, а не ≈ 4 на документ: проєкт Land — сотні документів).
-                if (documentIds.Count > 0)
-                {
-                    await trigger
-                        .RequestManyAsync([.. documentIds.Select(id => new CalculationTarget(id, new PeriodKey(key)))], ct)
-                        .ConfigureAwait(false);
-                }
-            }
+            await RequestOrThrowAsync(projectId, periodKeys, ct).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             LogFailed(_logger, projectId, ex);
+        }
+    }
+
+    /// <summary>
+    /// The same request, but a failure throws: the <c>OpenedPeriod</c> recalculation intent (integ-recalc-self-heal) is then
+    /// retried by the outbox dispatcher.
+    /// </summary>
+    /// <param name="projectId">Project.</param>
+    /// <param name="periodKeys">Opened periods.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public async Task RequestOrThrowAsync(int projectId, IReadOnlyCollection<int> periodKeys, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(periodKeys);
+        foreach (var key in periodKeys.Distinct().Order())
+        {
+            // DISTINCT DocumentId: перерахунок документа сам рахує оригінал і кожну копію аркуша (RS).
+            var documentIds = await db.TableInstances
+                .AsNoTracking()
+                .Where(i => i.PeriodKeyValue == key
+                            && db.Documents.Any(d => d.Id == i.DocumentId && d.ProjectId == projectId))
+                .Select(i => i.DocumentId)
+                .Distinct()
+                .OrderBy(id => id)
+                .ToListAsync(ct)
+                .ConfigureAwait(false);
+
+            // ✎ integ-calc-trigger-batch (D-118): усі документи періоду — одним пакетним викликом (ті самі пари й правило,
+            // читання рішення — сталою кількістю звернень, а не ≈ 4 на документ: проєкт Land — сотні документів).
+            if (documentIds.Count > 0)
+            {
+                await trigger
+                    .RequestManyAsync([.. documentIds.Select(id => new CalculationTarget(id, new PeriodKey(key)))], ct)
+                    .ConfigureAwait(false);
+            }
         }
     }
 
