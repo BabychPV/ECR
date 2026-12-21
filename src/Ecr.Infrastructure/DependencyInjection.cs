@@ -547,7 +547,8 @@ public static class DependencyInjection
         services.AddScoped<IJobQueue, Jobs.DbJobQueue>();
         services.AddScoped<Jobs.JobLeaseContext>();
         services.AddScoped<IJobLeaseContext>(sp => sp.GetRequiredService<Jobs.JobLeaseContext>());
-        if (Jobs.DbBackgroundJobScheduler.ReadMode(configuration) == Jobs.JobQueueMode.Database)
+        // Registration-time readers: an invalid value is reported by startup validation into the ECR log (MED-2).
+        if (Jobs.DbBackgroundJobScheduler.ReadModeForRegistration(configuration) == Jobs.JobQueueMode.Database)
         {
             services.AddScoped<IBackgroundJobScheduler, Jobs.DbBackgroundJobScheduler>();
 
@@ -555,7 +556,7 @@ public static class DependencyInjection
             services.AddScoped<IJobQueuePosition, Jobs.DbJobQueuePosition>();
             services.AddSingleton(new Jobs.JobWorkerOptions
             {
-                Lanes = Jobs.JobLaneMap.ApiLanes(Jobs.JobLaneMap.ReadExecutor(configuration)),
+                Lanes = Jobs.JobLaneMap.ApiLanes(Jobs.JobLaneMap.ReadExecutorForRegistration(configuration)),
 
                 // ✎ PERF-04 (D-564d): спільні місця воркера Api (Jobs:Api:MaxConcurrency, типово 4) — налаштовувані.
                 MaxConcurrency = Jobs.JobWorkerOptions.ReadApiMaxConcurrency(configuration),

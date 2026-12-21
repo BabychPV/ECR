@@ -139,6 +139,49 @@ public sealed class QueueModeFailClosedTests(SqlServerFixture sql)
         Assert.Contains(app.ServerErrors, l => l.Contains("Jobs:Queue:Mode = «»", StringComparison.Ordinal));
     }
 
+    /// <summary>
+    /// Review MED-2: an invalid mode or executor reaches the ECR log (Critical line of startup validation), not only an
+    /// unhandled exception from service registration before the file log exists. Red on 31642ce21: registration threw
+    /// from the strict reader, the captured log stayed empty.
+    /// </summary>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "fx-recalc-queue-mode-fail-closed")]
+    [InlineData("Jobs:Queue:Mode", "Databse")]
+    [InlineData("Jobs:Queue:Mode", "1")]
+    [InlineData("Jobs:Recalculation:Executor", "Workers")]
+    public void Invalid_job_mode_is_logged_by_startup_validation(string key, string value)
+    {
+        var app = new EcrApiFactory(sql);
+        var broken = app.WithWebHostBuilder(b => b.UseSetting(key, value));
+        Exception? failure;
+        try
+        {
+            failure = Record.Exception(() => broken.CreateClient().Dispose());
+        }
+        finally
+        {
+            _ = Record.Exception(broken.Dispose);
+            _ = Record.Exception(app.Dispose);
+        }
+
+        var line = key + " = «" + value + "»";
+        Assert.True(failure is not null, $"Started with {line}.");
+        Assert.Contains(line, Flatten(failure!), StringComparison.Ordinal);
+        Assert.Contains(app.ServerErrors, l => l.Contains(line, StringComparison.Ordinal) && l.Contains("ECR_", StringComparison.Ordinal));
+    }
+
+    /// <summary>Registration readers never throw (MED-2); invalid → the pre-PR default, which startup validation never lets run.</summary>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait("Finding", "fx-recalc-queue-mode-fail-closed")]
+    [InlineData("Databse", JobQueueMode.Quartz)]
+    [InlineData("database", JobQueueMode.Database)]
+    [InlineData(null, JobQueueMode.Quartz)]
+    public void Registration_reader_does_not_throw(string? value, JobQueueMode expected)
+        => Assert.Equal(expected, DbBackgroundJobScheduler.ReadModeForRegistration(Config(value)));
+
     private static IConfiguration Config(string? mode)
         => new ConfigurationBuilder()
             .AddInMemoryCollection([new KeyValuePair<string, string?>(DbBackgroundJobScheduler.ModeKey, mode)])

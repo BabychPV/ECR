@@ -153,6 +153,7 @@ public static class JobLaneMap
     /// InProcess: the Api process always executes recalculation then, and deploy-ecr.ps1 writes the key on every install.
     /// </remarks>
     /// <exception cref="InvalidOperationException">The value is not an executor name.</exception>
+    /// <seealso cref="ReadExecutorForRegistration"/>
     public static RecalculationExecutor ReadExecutor(IConfiguration configuration)
     {
         ArgumentNullException.ThrowIfNull(configuration);
@@ -169,5 +170,20 @@ public static class JobLaneMap
             : throw new InvalidOperationException(
                 $"{ExecutorKey} = «{text}»: expected one of: {string.Join(", ", Enum.GetNames<RecalculationExecutor>())} "
                 + $"(environment variable ECR_{ExecutorKey.Replace(":", "__", StringComparison.Ordinal)}).");
+    }
+
+    /// <summary>
+    /// Registration-time read: an invalid value gives InProcess HERE only, so the host builds and startup validation
+    /// stops it with the key in the ECR log (review MED-2; see <c>DbBackgroundJobScheduler.ReadModeForRegistration</c>).
+    /// </summary>
+    /// <param name="configuration">Configuration being registered.</param>
+    public static RecalculationExecutor ReadExecutorForRegistration(IConfiguration configuration)
+    {
+        ArgumentNullException.ThrowIfNull(configuration);
+
+        var text = configuration[ExecutorKey]?.Trim();
+        return Array.Exists(Enum.GetNames<RecalculationExecutor>(), n => string.Equals(n, text, StringComparison.OrdinalIgnoreCase))
+            ? Enum.Parse<RecalculationExecutor>(text!, ignoreCase: true)
+            : RecalculationExecutor.InProcess;
     }
 }

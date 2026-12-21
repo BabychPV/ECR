@@ -107,6 +107,23 @@ public sealed class DbBackgroundJobScheduler(
                 + "An invalid value never falls back to Quartz.");
     }
 
+    /// <summary>
+    /// Registration-time read (service registration runs before the file log exists): an invalid value gives Quartz
+    /// HERE only, so the host still builds and startup validation (<c>EcrConfigurationValidation</c>, first step of
+    /// <c>ValidateEcrConfiguration</c>) stops it with the key in the ECR log before any job runs (review MED-2).
+    /// Everything that runs after validation uses the strict <see cref="ReadMode"/>.
+    /// </summary>
+    /// <param name="configuration">Configuration being registered.</param>
+    public static JobQueueMode ReadModeForRegistration(IConfiguration configuration)
+    {
+        ArgumentNullException.ThrowIfNull(configuration);
+
+        var text = configuration[ModeKey]?.Trim();
+        return Array.Exists(Enum.GetNames<JobQueueMode>(), n => string.Equals(n, text, StringComparison.OrdinalIgnoreCase))
+            ? Enum.Parse<JobQueueMode>(text!, ignoreCase: true)
+            : JobQueueMode.Quartz;
+    }
+
     /// <inheritdoc />
     public Task<string> EnqueueAsync<TJob>(object? payload, CancellationToken ct, int? createdByUserId = null)
         where TJob : IBackgroundJob

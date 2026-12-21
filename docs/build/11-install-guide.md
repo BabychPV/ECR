@@ -1395,6 +1395,7 @@ Stop-Service EcrApi
 | Вхід «вдається», далі `401` на кожен запит (з сервера працює) | HTTP при `Auth:RequireHttps = true`: `Secure`-cookie по HTTP не відсилається | Розділ 2.7: HTTPS із сертифіката замовника (`-HttpsThumbprint`), проксі або — лише стенд — `-AllowHttp` |
 | `deploy-ecr.ps1`: «Транспорт не обрано» | не задано жодного з `-HttpsThumbprint` / `-BehindHttpsProxy` / `-AllowHttp` | Розділ 2.7; параметр потрібен на кожному оновленні |
 | `deploy-ecr.ps1`: «.NET SDK не знайдено, а він потрібен для: …» | запуск без `-MsiPath` (кличеться `build-msi.ps1`) або схема не з пакета й без `-SkipSchema` (кличеться `dotnet ef`) | На чистому сервері — `-MsiPath` і запуск із пакета майстра (`sql\` і `migration.sql` поруч зі скриптом) або `-SkipSchema`; SDK для цього шляху не потрібен |
+| `EcrApi` не стартує, у журналі (`%ProgramData%\ECR\logs`) Critical `Jobs:Queue:Mode = «»: required outside Development …` | ✎ 2026-12-21: режиму черги немає ні в `Environment` служби, ні у файлі майданчика (ручний `msiexec` стер `Environment`, власний запуск без `deploy-ecr.ps1`); типового значення в `appsettings.json` більше немає | Перезапустити `deploy-ecr.ps1` (пише ключ сам) або розділ 9 нижче: `ECR_Jobs__Queue__Mode=Database` (зі службою `EcrWorker`) чи `Quartz` (без неї) |
 | `InvalidOperationException`: рядок підключення не заданий | `-ConnectionString` не передавали, або він не потрапив у реєстр служби | Розділ 9 нижче — задати вручну, або перезапустити `deploy-ecr.ps1` з `-ConnectionString` |
 | Форма входу малює `⟦...⟧` замість тексту | Каталог UI-рядків не завантажився (мережа/API), а не помилка перекладу | Перевірити `/api/v1/ui-strings` (чи що є фактичним шляхом), дивитись мережеву вкладку браузера |
 | `npm : cannot be loaded because running scripts is disabled` | Execution Policy | `Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass -Force`, або викликати `npm.cmd` замість `npm` |
@@ -1435,6 +1436,11 @@ Restart-Service EcrApi
 власника явно (`SetOwner('BUILTIN\Administrators')`) на порожньому файлі з захищеним ACL і лише потім
 пише пароль; вручну після `Set-Content` перевірте `(Get-Acl $secret).Owner` і за потреби
 виправте його тим самим `Set-Acl`. Найнадійніше — не вручну, а `deploy-ecr.ps1 -BootstrapPassword`.
+
+✎ 2026-12-21 (fx-recalc-queue-mode-fail-closed): окрім рядка підключення, службі `EcrApi` потрібен режим черги
+`ECR_Jobs__Queue__Mode` (`Database` зі службою `EcrWorker`, інакше `Quartz`) — без нього вона не стартує. Задається
+тим самим фрагментом нижче (`$name = 'ECR_Jobs__Queue__Mode'`, `$value = 'Database'`), якщо його немає у
+`%ProgramData%\ECR\config\appsettings.Production.json`.
 
 Рядок підключення живе у
 `HKLM:\SYSTEM\CurrentControlSet\Services\EcrApi\Environment`
