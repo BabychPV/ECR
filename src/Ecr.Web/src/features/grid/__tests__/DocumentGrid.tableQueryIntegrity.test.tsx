@@ -7,6 +7,7 @@ import type { ColumnDto, TableSliceDto } from '@/api/types';
 import { cancelAutosave, useDocumentPending } from '../autosave';
 import { pendingSlice, resetPending } from '../pendingStore';
 import { applyQuery } from '@/features/grid/tableQuery';
+import { language } from '@/shared/i18n';
 import { DocumentGrid } from '../DocumentGrid';
 
 /**
@@ -210,6 +211,8 @@ describe('DocumentGrid · table filter performance (AC-P)', () => {
     });
 
     expect(applyQuery).toHaveBeenCalledTimes(1);
+    // Text sorts by the reader's UI language (engine collator, review #1415).
+    expect(vi.mocked(applyQuery).mock.calls[0]?.[2]).toMatchObject({ locale: language() });
     expect(sources.length - before).toBe(1);
   });
 });

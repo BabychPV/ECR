@@ -293,7 +293,7 @@ import {
 import { useAddRow } from './useAddRow';
 import { DeleteRowControl } from './DeleteRowControl';
 import { useRowHeight } from '@/shared/theme/preferences';
-import { t } from '@/shared/i18n';
+import { language, t } from '@/shared/i18n';
 import { useMonthColumnMonths, useMonthColumnStatuses, type MarkedMonthStatus } from '@/features/grid/monthColumnStatus';
 import { formatPeriodKey } from '@/shared/format/periodKey';
 import { pickDecisionMonth, useDecisionView, type DecisionView } from '@/features/workflow/decisionTarget';
@@ -1757,6 +1757,8 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   queryContextRef.current = {
     pending,
     overrides,
+    // ✎ integ-table-filter-sort (review #1415): text sorts by the reader's UI alphabet (en / ru / kz).
+    locale: language(),
     labelOf: (column, value) =>
       column.lookupRegistryDefId === null ? value : (lookupLabel(column.lookupRegistryDefId, Number(value)) ?? value),
   };
