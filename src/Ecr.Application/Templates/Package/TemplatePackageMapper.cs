@@ -357,7 +357,8 @@ public static class TemplatePackageMapper
                 Formulas(where, table, columns, rows),
                 ValidationRules(where, table, columns),
                 MonthInputAliases(where, table, columns),
-                RowExclusion(where, table, columns));
+                RowExclusion(where, table, columns),
+                table.ZeroInputMonthGivesZeroResults ? true : null);
         }
 
         private TemplatePackageColumnDto Column(string where, ColumnDef c, Dictionary<int, string> groupCodes)
@@ -427,7 +428,8 @@ public static class TemplatePackageMapper
                 r.ExportAliases.Count == 0
                     ? null
                     : new SortedDictionary<string, int>(r.ExportAliases.ToDictionary(), StringComparer.Ordinal),
-                r.CalculationRole == Domain.Enums.RowCalculationRole.None ? null : r.CalculationRole);
+                r.CalculationRole == Domain.Enums.RowCalculationRole.None ? null : r.CalculationRole,
+                r.CalculationTarget);
         }
 
         private List<TemplatePackageFormulaDto> Formulas(

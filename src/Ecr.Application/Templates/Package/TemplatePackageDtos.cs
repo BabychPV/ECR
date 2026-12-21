@@ -156,6 +156,7 @@ public sealed record TemplatePackageSheetDto(
 
 // HeaderStyle: Код стилю шапки.
 // RowExclusion: Правило «рядок не рахується».
+// ZeroInputMonthGivesZeroResults: an all-zero input month gives zero calculated results when read as a source (null - off).
 /// <summary>Таблиця аркуша.</summary>
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record TemplatePackageTableDto(
@@ -173,7 +174,8 @@ public sealed record TemplatePackageTableDto(
     IReadOnlyList<TemplatePackageFormulaDto> Formulas,
     IReadOnlyList<TemplatePackageValidationRuleDto> ValidationRules,
     IReadOnlyList<TemplatePackageMonthInputAliasDto> MonthInputAliases,
-    TemplatePackageRowExclusionDto? RowExclusion);
+    TemplatePackageRowExclusionDto? RowExclusion,
+    bool? ZeroInputMonthGivesZeroResults = null);
 
 // Parent: Код батьківської групи.
 /// <summary>Група заголовків колонок.</summary>
@@ -226,6 +228,7 @@ public sealed record TemplatePackageTableRefDto(string Sheet, string Table);
 // ExportName: ✎ no-hardcode-templates — «назва для розрахунків» (null — ключ рядка, "" — не експортується).
 // ExportAliases: ✎ no-hardcode-templates — імена, які рядок дає як запасне джерело, → пріоритет.
 // CalculationRole: ✎ no-hardcode PR11 — роль рядка в розрахунку місячних колонок (null — рядок вводу).
+// CalculationTarget: short formula target of a calculated row (null - only the full key addresses it).
 /// <summary>Рядок таблиці.</summary>
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record TemplatePackageRowDto(
@@ -239,7 +242,8 @@ public sealed record TemplatePackageRowDto(
     IReadOnlyDictionary<string, string>? CellDefaults,
     string? ExportName = null,
     IReadOnlyDictionary<string, int>? ExportAliases = null,
-    RowCalculationRole? CalculationRole = null);
+    RowCalculationRole? CalculationRole = null,
+    string? CalculationTarget = null);
 
 // Column: Код колонки-цілі.
 // RowKey: Ключ рядка-цілі.

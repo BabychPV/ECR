@@ -125,6 +125,7 @@ public sealed class TemplatePackageDraftWriter(
                 var table = new TableDef(0, EcrCode.Create(tableDto.Code), tableDto.NameL10n, tableDto.Ordinal, tableDto.LayoutKind, tableDto.RowMode);
                 table.SetMaxDynamicRows(tableDto.MaxDynamicRows);
                 table.SwitchStorage(tableDto.StorageMode);
+                table.SetZeroInputMonthGivesZeroResults(tableDto.ZeroInputMonthGivesZeroResults ?? false);
                 sheet.AddTable(table);
                 tables[(sheetDto.Code, tableDto.Code)] = (table, tableDto);
 
@@ -171,6 +172,7 @@ public sealed class TemplatePackageDraftWriter(
                     row.SetExportName(r.ExportName);
                     row.SetExportAliases(r.ExportAliases);
                     row.SetCalculationRole(r.CalculationRole ?? Domain.Enums.RowCalculationRole.None);
+                    row.SetCalculationTarget(r.CalculationTarget);
                     table.AddRow(row);
                 }
             }

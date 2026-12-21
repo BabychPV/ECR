@@ -57892,6 +57892,8 @@ export interface components {
         /** @description Налаштування рядка фіксованої таблиці чернетки (`W5.2`). */
         SaveRowDefRequest: {
             calculationRole?: null | components["schemas"]["RowCalculationRole"];
+            /** @description Short formula target of a calculated row (`&lt;ns&gt;_&lt;table&gt;_&lt;target&gt;`); `""` - remove; `null` - keep. */
+            calculationTarget?: null | string;
             /**
              * @description ✎ B175: значення комірок рядка за замовчуванням, код колонки → текст (Lookup — код запису; `""` — прибрати
              *     дефолт колонки). `null` — не чіпати наявні; `{}` — прибрати всі.
@@ -58016,6 +58018,8 @@ export interface components {
             ordinal: null | number;
             /** @description Спосіб формування рядків. */
             rowMode: components["schemas"]["TableRowMode"];
+            /** @description Read as a source, an all-zero input month gives zero calculated results; `null` - keep (a new table: off). */
+            zeroInputMonthGivesZeroResults?: null | boolean;
         };
         /** @description Налаштування зв'язку між таблицями (`ФВ-2.12`). */
         SaveTableRelationRequest: {
@@ -61927,6 +61931,7 @@ export interface components {
         /** @description Рядок таблиці. */
         TemplatePackageRowDto: {
             calculationRole?: null | components["schemas"]["RowCalculationRole"];
+            calculationTarget?: null | string;
             cellDefaults: null | {
                 [key: string]: string;
             };
@@ -62007,6 +62012,7 @@ export interface components {
             rows: components["schemas"]["TemplatePackageRowDto"][];
             storageMode: components["schemas"]["CellStorageMode"];
             validationRules: components["schemas"]["TemplatePackageValidationRuleDto"][];
+            zeroInputMonthGivesZeroResults?: null | boolean;
         };
         /** @description Таблиця версії за кодами. */
         TemplatePackageTableRefDto: {
