@@ -165,6 +165,138 @@ public sealed class PiCollectionEndToEndTests(SqlServerFixture sql)
     }
 
     /// <summary>
+    /// integ-submitted-sheet-receives-pi (AC-1, human 21.12): a SUBMITTED sheet receives the latest PI values, its methodology
+    /// recalculates, and the sheet stays submitted; a person's PATCH on it is still refused; an APPROVED sheet stays frozen.
+    /// </summary>
+    /// <remarks>
+    /// ⛔ Red before the fix: after submission the cell stayed 4 and EMISSION stayed 10 from the first run (the integration
+    /// write was refused with <c>DocumentSubmitted</c> and the job counted the sheet as locked).
+    /// </remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Card", "integ-submitted-sheet-receives-pi")]
+    public async Task Submitted_sheet_receives_pi_values_recalculates_and_stays_submitted()
+    {
+        var pi = new FakePi();
+        pi.Set(Flow, Mid, 1.5m);
+        pi.Set(Flow, Mid.AddHours(6), 2.5m);
+
+        var stand = await ArrangeAsync(pi, routing: false);
+        using var app = stand.App;
+
+        try
+        {
+            await stand.CollectAsync(From, To);
+            var first = await stand.EmissionAsync();
+            Assert.Equal(10m, first.Value);
+
+            // Submitted: the correction in PI reaches the cell and the methodology; the state does not change.
+            await stand.SubmitSheetAsync();
+            pi.Set(Flow, Mid.AddHours(6), 6.5m);
+            await stand.CollectAsync(From, To);
+
+            Assert.Equal(8m, await stand.CellAsync(stand.ColumnA));
+            var refreshed = await stand.EmissionAsync();
+            Assert.Equal(20m, refreshed.Value);
+            Assert.NotEqual(first.RunId, refreshed.RunId);
+            Assert.Equal(DocumentStatus.Submitted, await stand.SheetStatusAsync());
+
+            // A person still cannot edit the submitted sheet (P-1201-SUBMIT-LOCK).
+            var human = await stand.HumanPatchAsync(stand.ColumnACode, 100m);
+            var body = await human.Content.ReadAsStringAsync();
+            Assert.Equal(HttpStatusCode.Forbidden, human.StatusCode);
+            Assert.Contains("DocumentSubmitted", body, StringComparison.Ordinal);
+            Assert.Equal(8m, await stand.CellAsync(stand.ColumnA));
+
+            // Approved: frozen - a new PI value does not reach the cell, no new run.
+            await stand.ApproveSheetAsync();
+            pi.Set(Flow, Mid.AddHours(6), 9.5m);
+            await stand.CollectAsync(From, To);
+
+            Assert.Equal(8m, await stand.CellAsync(stand.ColumnA));
+            Assert.Equal(refreshed.RunId, (await stand.EmissionAsync()).RunId);
+        }
+        finally
+        {
+            await stand.DeactivateAsync();
+        }
+    }
+
+    /// <summary>
+    /// integ-submitted-sheet-receives-pi: a value a person entered by hand before submission is kept over PI on the submitted
+    /// sheet (<c>ConflictKeptManual</c>), exactly as on an open sheet.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Card", "integ-submitted-sheet-receives-pi")]
+    public async Task Submitted_sheet_keeps_a_manual_value_over_pi()
+    {
+        var pi = new FakePi();
+        pi.Set(Flow, Mid, 4m);
+
+        var stand = await ArrangeAsync(pi, routing: false);
+        using var app = stand.App;
+
+        try
+        {
+            await stand.CollectAsync(From, To);
+            await stand.HumanEditAsync(stand.ColumnACode, 100m);
+            await stand.SubmitSheetAsync();
+
+            pi.Set(Flow, Mid, 7m);
+            await stand.CollectAsync(From, To);
+
+            Assert.Equal(100m, await stand.CellAsync(stand.ColumnA));
+            Assert.Equal(DocumentStatus.Submitted, await stand.SheetStatusAsync());
+        }
+        finally
+        {
+            await stand.DeactivateAsync();
+        }
+    }
+
+    /// <summary>
+    /// integ-submitted-sheet-receives-pi (AC-U): the same rule on ANOTHER template, period and PI source, all created here -
+    /// a "months in columns" table (October 2026) with month-column routing: the submitted October sheet receives the PI
+    /// correction of its month column.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Card", "integ-submitted-sheet-receives-pi")]
+    public async Task Submitted_month_column_sheet_of_another_template_receives_pi()
+    {
+        var october = new DateTime(2026, 10, 10, 0, 0, 0, DateTimeKind.Utc);
+        var pi = new FakePi();
+        pi.Set(Flow, october, 3m);
+
+        var stand = await ArrangeAsync(pi, routing: true);
+        using var app = stand.App;
+
+        try
+        {
+            var from = new DateTime(2026, 10, 1, 0, 0, 0, DateTimeKind.Utc);
+            var to = new DateTime(2026, 10, 20, 0, 0, 0, DateTimeKind.Utc);
+
+            await stand.CollectAsync(from, to);
+            Assert.Equal([(202610, 3m)], await stand.StoredAsync(stand.MonthColumn!.Value));
+
+            await stand.SubmitSheetAsync();
+            pi.Set(Flow, october, 5m);
+            await stand.CollectAsync(from, to);
+
+            Assert.Equal([(202610, 5m)], await stand.StoredAsync(stand.MonthColumn!.Value));
+            Assert.Equal(DocumentStatus.Submitted, await stand.SheetStatusAsync());
+        }
+        finally
+        {
+            await stand.DeactivateAsync();
+        }
+    }
+
+    /// <summary>
     /// Q-17 разом зі збором: таблиця «місяці в колонках», прапор <c>Collection:MonthColumnRouting</c> увімкнено.
     /// Атрибут, змаплений на колонку жовтня, лягає в екземпляр жовтня; змаплений на не-місячну колонку — у якір
     /// року; повторне незмінне читання не пише й не ставить перерахунку; правка людини в колонці якоря не
@@ -835,7 +967,35 @@ public sealed class PiCollectionEndToEndTests(SqlServerFixture sql)
 
         public async Task HumanEditAsync(string columnCode, decimal value)
         {
-            var response = await client.PatchAsJsonAsync(
+            var response = await HumanPatchAsync(columnCode, value);
+            Assert.True(response.StatusCode == HttpStatusCode.OK, $"правка людини: {response.StatusCode}: {await response.Content.ReadAsStringAsync()}: {factory.ErrorsText}");
+            await PumpAsync();
+        }
+
+        /// <summary>integ-submitted-sheet-receives-pi: approves the submitted sheet (state in the database, no route).</summary>
+        public async Task ApproveSheetAsync()
+        {
+            await using var db = builder.CreateContext();
+            var state = await db.ApprovalStates.SingleAsync(
+                s => s.DocumentId == doc.DocumentId && s.SheetDefId == doc.SheetDefId && s.PeriodKey == doc.PeriodKey.Value);
+            state.Approve(userId, DateTime.UtcNow);
+            await db.SaveChangesAsync();
+        }
+
+        /// <summary>integ-submitted-sheet-receives-pi: state of the stand sheet.</summary>
+        public async Task<DocumentStatus> SheetStatusAsync()
+        {
+            await using var db = builder.CreateContext();
+            return await db.ApprovalStates.AsNoTracking()
+                .Where(s => s.DocumentId == doc.DocumentId && s.SheetDefId == doc.SheetDefId && s.PeriodKey == doc.PeriodKey.Value)
+                .Select(s => s.Status)
+                .SingleAsync();
+        }
+
+        /// <summary>A person's PATCH of one cell of the stand row; the response as is.</summary>
+        public async Task<HttpResponseMessage> HumanPatchAsync(string columnCode, decimal value)
+        {
+            return await client.PatchAsJsonAsync(
                 new Uri($"/api/v1/documents/{doc.DocumentId}/cells", UriKind.Relative),
                 new
                 {
@@ -852,8 +1012,6 @@ public sealed class PiCollectionEndToEndTests(SqlServerFixture sql)
                         },
                     },
                 });
-            Assert.True(response.StatusCode == HttpStatusCode.OK, $"правка людини: {response.StatusCode}: {await response.Content.ReadAsStringAsync()}: {factory.ErrorsText}");
-            await PumpAsync();
         }
 
         /// <summary>Методологія-скрипт через API: EF = 2.5, EMISSION = row.A × EF (прив'язку до EMISSION дає публікація), публікація.</summary>
