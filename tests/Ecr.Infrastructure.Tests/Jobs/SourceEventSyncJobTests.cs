@@ -1822,7 +1822,7 @@ public sealed partial class SourceEventSyncJobTests(SqlServerFixture sql)
         DateTime? from = null, DateTime? to = null, IReadOnlyList<SourceEventRemovalConfirmation>? confirm = null,
         bool clearTrackerOnWrite = false,
         Func<Task>? afterRemovalDecision = null, ICellPatcher? patcherOverride = null,
-        Application.Permits.Groups.ILookupTargetResolver? groups = null, DateTime? changedSince = null)
+        Application.Permits.Groups.ILookupTargetResolver? groups = null, DateTime? changedSince = null, DateTime? now = null)
     {
         // ⚠ Метадані таблиці кешуються в контейнері: зміна стелі рядків у базі видна лише новому контейнеру.
         await using var fresh = freshContainer ? BuildProvider() : null;
@@ -1830,7 +1830,7 @@ public sealed partial class SourceEventSyncJobTests(SqlServerFixture sql)
         var services = scope.ServiceProvider;
 
         var clock = Substitute.For<IClock>();
-        clock.UtcNow.Returns(Now);
+        clock.UtcNow.Returns(now ?? Now);
 
         // Гонка «рішення → видалення» (L3-04): контекст задачі з перехоплювачем, що виконує дію після
         // останнього запиту рішення (перевірки братнього зв'язку) — тобто між рішенням і транзакцією видалення.
