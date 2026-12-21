@@ -99,6 +99,19 @@ public sealed partial class NightlyGlobalStructureTypesTests
             + "або в NightlyGlobalStructureTypesTests.NotCalculationInputs з причиною:\n  " + string.Join("\n  ", unclassified));
     }
 
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage1)]
+    [InlineData("INSERT INTO aud.StructureChange (Id, TemplateVersionId, EntityType) VALUES (@id, 0, N'SampleType')")]
+    [InlineData("insert into aud.StructureChange (Id, TemplateVersionId, EntityType) values (@id, 0, N'SampleType')")]
+    public void Сирий_запис_журналу_розпізнано_незалежно_від_регістру(string sql)
+    {
+        // SQL keywords are case-insensitive; a lower-case raw writer must not slip past the guard above.
+        var match = RawWriter().Match(sql);
+
+        Assert.True(match.Success, sql);
+        Assert.Equal("SampleType", match.Groups["type"].Value);
+    }
+
     /// <summary>Перелік, що будить нічний перерахунок, — з продуктового коду (internal, тож рефлексією).</summary>
     private static HashSet<string> AllowList()
     {
