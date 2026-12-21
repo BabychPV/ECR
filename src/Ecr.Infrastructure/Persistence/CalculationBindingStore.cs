@@ -506,7 +506,8 @@ public sealed class CalculationBindingStore(EcrDbContext db) : ICalculationBindi
     /// <para>
     /// Periods: every period of the document that has any table instance, in a year in which the document has an instance
     /// of a bound table. A year-layout table (months in columns) may live only on the year anchor while its month columns
-    /// are computed by period m — so the bound table's own instance periods are not enough. One query.
+    /// are computed by period m — so the bound table's own instance periods are not enough. Only periods that already have
+    /// a calculation run of the document or its project (a never-calculated period has no results to refresh). One query.
     /// </para>
     /// </remarks>
     public async Task<IReadOnlyList<BoundDocumentPeriod>> ListBoundDocumentPeriodsAsync(
@@ -541,6 +542,10 @@ public sealed class CalculationBindingStore(EcrDbContext db) : ICalculationBindi
                 join period in db.Periods.AsNoTracking()
                     on new { document.ProjectId, instance.PeriodKeyValue } equals new { period.ProjectId, period.PeriodKeyValue }
                 where period.PeriodEnd >= endFrom && (endBefore == null || period.PeriodEnd < endBefore)
+                // fx-publish-recalc-uncalculated: a publish refreshes results — a period with no calculation run of the
+                // document or of its whole project (D-557, the calc-status rule) has nothing computed with the old version.
+                where db.CalculationRuns.Any(r => r.ProjectId == document.ProjectId && r.PeriodKey == instance.PeriodKeyValue
+                                                  && (r.DocumentId == instance.DocumentId || r.DocumentId == null))
                 select new { instance.DocumentId, instance.PeriodKeyValue, period.PeriodEnd })
             .Distinct()
             .ToListAsync(ct)
