@@ -33,6 +33,16 @@
 :root revo-grid[theme] revogr-header .rgHeaderCell.ecr-hg-grp .header-content {
   line-height: 1.2;
   text-align: center;
+  /*
+   * RevoGrid 4.35 stretches `.header-content` over the whole cell (`position: absolute; inset: 0`) and puts the compact
+   * 15 px inset on it. The label is sized and centred against the CELL (`attachStickyGroupLabels`, 6 px gaps), so with
+   * that inset it overflowed the box by 18 px, the box became scrollable, and a hover scrolled it (the scroll hides the
+   * truncation tooltip: e2e `gridTooltip.spec.ts`). The group label needs no inset of its own; as an absolute box the
+   * content no longer takes the cell's `align-items: center`, so it centres the label itself.
+   */
+  padding: 0;
+  display: flex;
+  align-items: center;
 }
 
 /* Label centered in the cell; `translateX` from `attachStickyGroupLabels` shifts it over the visible part. */
@@ -58,6 +68,16 @@
   z-index: 3;
   align-items: center;
   background-color: var(--ecr-sunken);
+}
+
+/*
+ * RevoGrid 4.35: `.header-content` is an absolute box over the whole cell, so `align-items: center` above no longer
+ * centres it and the name sat in the top group row. The box keeps the column-row height and is centred in the cell.
+ */
+:root revo-grid[theme] revogr-header .rgHeaderCell.ecr-hg-span .header-content {
+  top: calc(50% - var(--ecr-hg-row) / 2);
+  bottom: auto;
+  height: var(--ecr-hg-row);
 }
 
 :root revo-grid[theme] revogr-header .rgHeaderCell.ecr-hg-span.focused-cell {

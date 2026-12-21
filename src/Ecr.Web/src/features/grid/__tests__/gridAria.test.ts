@@ -26,6 +26,10 @@ describe('GridAriaPlugin', () => {
     const plugin = new GridAriaPlugin(element, {} as PluginProviders);
 
     expect(element.getAttribute('role')).toBe('grid');
+    // What the 4.11 `WCAGPlugin` put on the host (since 4.35 the document grid runs without it): the Tab stop into the cells.
+    expect(element.getAttribute('tabindex')).toBe('0');
+    expect(element.getAttribute('aria-keyshortcuts')).toBe('Enter');
+    expect(element.getAttribute('aria-multiselectable')).toBe('true');
     const header = element.querySelector('.header-rgRow');
     expect(header?.getAttribute('role')).toBe('row');
     expect(header?.getAttribute('aria-rowindex')).toBe('1');
@@ -65,25 +69,27 @@ describe('GridAriaPlugin', () => {
     emit(element, 'beforesourceset', { type: 'rowPinEnd', source: [{}] });
     expect(element.getAttribute('aria-rowcount')).toBe('5');
 
-    // This is how `WCAGPlugin` leaves them: from zero.
-    const zeroBased = (index: number) => () => ({ role: 'gridcell', 'aria-colindex': index, class: 'keep' });
+    // A column's own props with a zero-based index (as the 4.11 `WCAGPlugin` left them): the index is replaced,
+    // the rest is kept. Since 4.35 `CellProps` types `aria-*` as strings.
+    const zeroBased = (index: number) => () => ({ 'aria-colindex': String(index), class: 'keep' });
     const columns: ColumnRegular[] = [
       { prop: 'a', columnProperties: zeroBased(0), cellProperties: zeroBased(0) },
       { prop: 'b', columnProperties: zeroBased(1), cellProperties: zeroBased(1) },
     ];
     emit(element, 'beforecolumnsset', { columns: { colPinStart: [], rgCol: columns, colPinEnd: [] } });
+    expect(element.getAttribute('aria-colcount')).toBe('2');
 
     const header = columns[1]?.columnProperties as (...args: unknown[]) => Record<string, unknown>;
-    expect(header()['aria-colindex']).toBe(2);
+    expect(header()).toMatchObject({ 'aria-colindex': '2', role: 'columnheader', class: 'keep' });
 
     const cell = columns[0]?.cellProperties as (...args: unknown[]) => Record<string, unknown>;
     const first = cell({ type: 'rgRow', rowIndex: 0 });
-    expect(first).toMatchObject({ 'aria-colindex': 1, 'aria-rowindex': 2, role: 'gridcell', class: 'keep' });
-    expect(cell({ type: 'rowPinEnd', rowIndex: 0 })['aria-rowindex']).toBe(5);
+    expect(first).toMatchObject({ 'aria-colindex': '1', 'aria-rowindex': '2', role: 'gridcell', tabindex: '-1', class: 'keep' });
+    expect(cell({ type: 'rowPinEnd', rowIndex: 0 })['aria-rowindex']).toBe('5');
 
-    const node = { $attrs$: { role: 'row', 'aria-rowindex': 0 } };
+    const node = { $attrs$: { 'aria-rowindex': '0' } };
     emit(element, 'beforerowrender', { node, rowType: 'rgRow', item: { itemIndex: 2 } });
-    expect(node.$attrs$).toEqual({ role: 'row', 'aria-rowindex': 4 });
+    expect(node.$attrs$).toEqual({ role: 'row', 'aria-rowindex': '4' });
 
     plugin.destroy();
     element.remove();
@@ -104,8 +110,8 @@ describe('GridAriaPlugin', () => {
       (item.cellProperties as (...args: unknown[]) => Record<string, unknown>)({ type: 'rgRow', rowIndex: 0 })['aria-colindex'];
 
     // Order for the reader: label=1, type=2, q1=3 ... q3=5, total=6 - the same as without pinning.
-    expect([...pinStart, ...main, ...pinEnd].map(indexOf)).toEqual([1, 2, 3, 4, 5, 6]);
-    expect([...pinStart, ...main, ...pinEnd].map(cellIndexOf)).toEqual([1, 2, 3, 4, 5, 6]);
+    expect([...pinStart, ...main, ...pinEnd].map(indexOf)).toEqual(['1', '2', '3', '4', '5', '6']);
+    expect([...pinStart, ...main, ...pinEnd].map(cellIndexOf)).toEqual(['1', '2', '3', '4', '5', '6']);
 
     plugin.destroy();
     element.remove();
@@ -148,6 +154,21 @@ describe('GridAriaPlugin', () => {
     await vi.waitFor(() => {
       expect(rowsOf(element, 'rgCol')?.getAttribute('tabindex')).toBe('0');
     });
+
+    plugin.destroy();
+    element.remove();
+  });
+
+  it('afterfocus: DOM-фокус переходить на сфокусовану комірку (шлях клавіатури)', () => {
+    const element = grid();
+    element.insertAdjacentHTML(
+      'beforeend',
+      '<revogr-data type="rgRow" col-type="rgCol"><div data-rgrow="1" data-rgcol="2" tabindex="-1"></div></revogr-data>',
+    );
+    const plugin = new GridAriaPlugin(element, {} as PluginProviders);
+
+    emit(element, 'afterfocus', { rowType: 'rgRow', colType: 'rgCol', rowIndex: 1, colIndex: 2 });
+    expect(document.activeElement).toBe(element.querySelector('[data-rgrow="1"][data-rgcol="2"]'));
 
     plugin.destroy();
     element.remove();

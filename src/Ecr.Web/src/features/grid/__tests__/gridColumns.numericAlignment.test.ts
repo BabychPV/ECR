@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ColumnDto, TableSliceDto } from '@/api/types';
-import { declared, gridCascade, type El } from './cssCascade';
+import { declared, gridCascade, resolveVar, type El } from './cssCascade';
 import { gridColumns } from '../DocumentGrid';
 import { NoLocalFlags } from '../cellState';
 import { TotalsRowKey, columnTotals } from '../gridTotals';
@@ -259,7 +259,10 @@ describe('Таблиця стилів: клас вирівнювання спр�
     // ⚠ The mirror is exact: without the class the cell has NO OWN rule at all -
     // it INHERITS left alignment from the package's `revogr-data`.
     expect(declared(rules, plain, 'text-align')).toBeNull();
-    expect(declared(rules, chain([{ tag: 'revogr-data' }]), 'text-align')).toBe('left');
+    // RevoGrid 4.35: `text-align: var(--rg-theme-cell-text-align)`, which the compact theme resolves to `left`.
+    const data = chain([{ tag: 'revogr-data' }]);
+    expect(declared(rules, data, 'text-align')).toBe('var(--rg-theme-cell-text-align)');
+    expect(resolveVar(rules, data, 'var(--rg-theme-cell-text-align)')).toBe('left');
   });
 
   it('заголовок із класом — праворуч', () => {

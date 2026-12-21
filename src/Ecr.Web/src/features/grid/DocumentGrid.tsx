@@ -4410,6 +4410,8 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
           // without this the typed value silently vanished. Esc, as before, cancels
           // (`cancelChanges`); Enter/Tab commit, as before.
           applyOnClose
+          // RevoGrid 4.35: the built-in `WCAGPlugin` is off; `GridAriaPlugin` owns the ARIA markup (see `gridAria.ts`).
+          accessible={false}
           plugins={GridPlugins}
           onBeforeeditstart={onBeforeEditStart}
           onBeforeedit={onBeforeEdit}

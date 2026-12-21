@@ -36,6 +36,8 @@ export interface El {
 interface Rule {
   readonly selector: string;
   readonly decls: ReadonlyMap<string, string>;
+  /** Specificity of the source selector when it differs from the expanded one (`:is()` takes its most specific argument). */
+  readonly spec?: Specificity;
 }
 
 /** Specificity without identifiers: [classes+attributes+pseudo-classes, types]. */
@@ -106,13 +108,60 @@ export function parseCss(css: string): Rule[] {
     }
 
     if (decls.size > 0) {
-      for (const selector of (block[1] ?? '').split(',')) {
-        if (selector.trim().length > 0) rules.push({ selector: selector.trim(), decls });
+      // RevoGrid 4.35 writes theme rules as `revo-grid:is([theme=compact], [theme=darkCompact]) ...`: a plain split on
+      // commas would cut such a selector in pieces, and the package rules would silently drop out of the cascade.
+      for (const selector of splitTopLevel(block[1] ?? '')) {
+        const variants = expandIs(selector);
+        const spec = variants.map(specificityOf).reduce(maxSpecificity);
+        for (const variant of variants) rules.push({ selector: variant, decls, spec });
       }
     }
   }
 
   return rules;
+}
+
+/** Splits a selector list on commas that are not inside parentheses. */
+function splitTopLevel(list: string): string[] {
+  const parts: string[] = [];
+  let depth = 0;
+  let start = 0;
+  for (let i = 0; i < list.length; i += 1) {
+    const char = list[i];
+    if (char === '(') depth += 1;
+    else if (char === ')') depth -= 1;
+    else if (char === ',' && depth === 0) {
+      parts.push(list.slice(start, i));
+      start = i + 1;
+    }
+  }
+  parts.push(list.slice(start));
+  return parts.map((part) => part.replace(/\s+/g, ' ').trim()).filter((part) => part.length > 0);
+}
+
+/**
+ * Expands every `:is(a, b)` into one selector per argument. `:is()` matches when any argument matches, so the
+ * expanded list matches exactly the same elements; its specificity is that of its most specific argument (`spec`).
+ */
+function expandIs(selector: string): string[] {
+  const at = selector.indexOf(':is(');
+  if (at < 0) return [selector];
+  let depth = 0;
+  let end = at + 3;
+  for (; end < selector.length; end += 1) {
+    if (selector[end] === '(') depth += 1;
+    else if (selector[end] === ')') {
+      depth -= 1;
+      if (depth === 0) break;
+    }
+  }
+  const head = selector.slice(0, at);
+  const tail = selector.slice(end + 1);
+  return splitTopLevel(selector.slice(at + 4, end)).flatMap((argument) => expandIs(`${head}${argument}${tail}`));
+}
+
+function maxSpecificity(a: Specificity, b: Specificity): Specificity {
+  return a[0] > b[0] || (a[0] === b[0] && a[1] >= b[1]) ? a : b;
 }
 
 /**
@@ -247,7 +296,7 @@ export function declared(
     if (value === undefined) continue;
     if (!matches(rule.selector, chain)) continue;
 
-    const spec = specificityOf(rule.selector);
+    const spec = rule.spec ?? specificityOf(rule.selector);
 
     // STRICTLY greater specificity; see `gridCascade`: on a tie
     // the one already found stays, i.e. the package.
@@ -260,19 +309,30 @@ export function declared(
   return best;
 }
 
-/** Expands `var(--x)` using the values declared on the root element. */
+/**
+ * Expands `var(--x)`. With one element, the values declared on it (the root); with an ancestor chain, the value of the
+ * nearest element that declares the property, as custom properties inherit (RevoGrid 4.35 declares its theme
+ * variables on `revo-grid` itself, not on the root).
+ */
 export function resolveVar(
   rules: readonly Rule[],
-  root: El,
+  scope: El | readonly El[],
   value: string,
   depth = 0,
 ): string | null {
-  const use = /^var\(\s*(--[\w-]+)\s*(?:,\s*([^)]+))?\)$/.exec(value.trim());
-  if (use === null) return value.trim();
+  // The fallback may span lines and hold its own parentheses (`var(--x,\n rgba(0, 0, 0, 0.07)\n)` in 4.35).
+  const text = value.replace(/\s+/g, ' ').trim();
+  const use = /^var\(\s*(--[\w-]+)\s*(?:,\s*(.+?))?\s*\)$/.exec(text);
+  if (use === null) return text;
   if (depth > 8) return null;
 
-  const resolved = declared(rules, [root], use[1] ?? '');
-  if (resolved === null) return use[2] === undefined ? null : resolveVar(rules, root, use[2], depth + 1);
+  const chain: readonly El[] = Array.isArray(scope) ? scope : [scope as El];
+  for (let length = chain.length; length > 0; length -= 1) {
+    const owner = chain.slice(0, length);
+    const resolved = declared(rules, owner, use[1] ?? '');
+    // A `var()` inside a custom property is computed on the element that declares it.
+    if (resolved !== null) return resolveVar(rules, owner, resolved, depth + 1);
+  }
 
-  return resolveVar(rules, root, resolved, depth + 1);
+  return use[2] === undefined ? null : resolveVar(rules, chain, use[2], depth + 1);
 }

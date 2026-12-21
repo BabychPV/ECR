@@ -2,11 +2,17 @@ import { BasePlugin } from '@revolist/revogrid';
 import type { CellProps, ColumnRegular, PluginProviders } from '@revolist/revogrid';
 
 /**
- * Fixes to RevoGrid's ARIA markup (the built-in `WCAGPlugin` 4.11), without
- * replacing the plugin itself: it also focuses the cell after `afterfocus`, and the grid's
- * keyboard path depends on that.
+ * The document grid's ARIA markup: one `grid` with header rows, data rows and cells, numbered from one.
  *
- * What is wrong in the library (axe on the document page, 3 critical rules):
+ * ✎ RevoGrid 4.35 (lane integ-deps-2612-revogrid): the built-in `WCAGPlugin` was rewritten into a second, parallel
+ * model - a hidden `role=treegrid` layer (`.rg-semantic-treegrid`) that owns header cells and `revogr-data` rowgroups
+ * through `aria-owns`. Layered over the markup below it nested a treegrid inside our grid and a rowgroup inside a
+ * rowgroup (axe `aria-required-children`, critical), and the grid host lost its `tabindex`, so focusing the grid no
+ * longer reached the keyboard path. The document grid therefore runs with `accessible={false}` (no `WCAGPlugin`) and
+ * this plugin owns the whole markup, including what the 4.11 `WCAGPlugin` used to add: cell and header roles, the
+ * host's Tab stop and focusing the cell after `afterfocus` (the grid's keyboard path depends on it).
+ *
+ * What it fixes compared with the library's own 4.11 markup (axe on the document page, 3 critical rules):
  * 1. `aria-colindex` / `aria-rowindex` start from zero; ARIA requires one-based
  *    (`aria-valid-attr-value`).
  * 2. Header cells `role=columnheader` lie in `div.header-rgRow` without a role —
@@ -21,10 +27,7 @@ import type { CellProps, ColumnRegular, PluginProviders } from '@revolist/revogr
  *    total) — the length of the last one remained.
  *
  * Row numbering: header — 1, data rows — 2…N+1, totals rows — after them.
- *
- * ⚠ User plugins are registered AFTER the system ones (`setCorePlugins` →
- * `pluginsChanged`), so our handlers of the same events go second and
- * override the `WCAGPlugin` values.
+ * Attribute values are strings: since 4.35 `CellProps` types `aria-*` as `string | boolean`.
  */
 export class GridAriaPlugin extends BasePlugin {
   private readonly counts = { rgRow: 0, rowPinStart: 0, rowPinEnd: 0 };
@@ -37,6 +40,10 @@ export class GridAriaPlugin extends BasePlugin {
   constructor(revogrid: HTMLRevoGridElement, providers: PluginProviders) {
     super(revogrid, providers);
     revogrid.setAttribute('role', 'grid');
+    revogrid.setAttribute('aria-keyshortcuts', 'Enter');
+    revogrid.setAttribute('aria-multiselectable', 'true');
+    // The grid itself is the Tab stop that leads into the cells (arrows move from there).
+    revogrid.setAttribute('tabindex', '0');
 
     this.addEventListener('beforesourceset', ({ detail }) => {
       const type = detail.type as keyof GridAriaPlugin['counts'];
@@ -53,18 +60,23 @@ export class GridAriaPlugin extends BasePlugin {
       this.headerRows = 1 + Math.max(0, ...levels);
       revogrid.setAttribute('aria-rowcount', String(this.headerRows + this.counts.rowPinStart + this.counts.rgRow + this.counts.rowPinEnd));
       const columns: ColumnRegular[] = [...detail.columns.colPinStart, ...detail.columns.rgCol, ...detail.columns.colPinEnd];
+      revogrid.setAttribute('aria-colcount', String(columns.length));
       columns.forEach((column, index) => {
         const header = column.columnProperties;
         const cell = column.cellProperties;
         column.columnProperties = (...args): CellProps => {
           const props: CellProps = { ...(header?.(...args) as CellProps | undefined) };
-          props['aria-colindex'] = index + 1;
+          props.role = 'columnheader';
+          props['aria-colindex'] = String(index + 1);
           return props;
         };
         column.cellProperties = (...args): CellProps => {
+          // The column's own props (class, style, a custom role) win over the defaults, as with the 4.11 `WCAGPlugin`.
           const props: CellProps = { ...(cell?.(...args) as CellProps | undefined) };
-          props['aria-colindex'] = index + 1;
-          props['aria-rowindex'] = this.rowIndexOf(args[0].type, args[0].rowIndex);
+          props.role ??= 'gridcell';
+          props['tabindex'] ??= '-1';
+          props['aria-colindex'] = String(index + 1);
+          props['aria-rowindex'] = String(this.rowIndexOf(args[0].type, args[0].rowIndex));
           return props;
         };
       });
@@ -73,14 +85,25 @@ export class GridAriaPlugin extends BasePlugin {
     this.addEventListener('beforerowrender', ({ detail }) => {
       detail.node.$attrs$ = {
         ...detail.node.$attrs$,
-        'aria-rowindex': this.rowIndexOf(detail.rowType, detail.item.itemIndex),
+        role: 'row',
+        'aria-rowindex': String(this.rowIndexOf(detail.rowType, detail.item.itemIndex)),
       };
     });
 
-    // Before the library's own listener of `afterfocus`, which asks for `defaultPrevented`.
+    // Before the listener of `afterfocus` below, which asks for `defaultPrevented`.
     revogrid.addEventListener('mousedown', this.onMouseDown, true);
     revogrid.addEventListener('applyfocus', this.onStep, true);
     revogrid.addEventListener('afterfocus', this.onStepDrawn, true);
+
+    // The focused cell takes the DOM focus, so the keyboard path and screen readers follow the grid's own focus.
+    this.addEventListener('afterfocus', (event) => {
+      if (event.defaultPrevented) return;
+      const { rowType, colType, rowIndex, colIndex } = event.detail;
+      const cell = revogrid.querySelector(
+        `revogr-data[type="${rowType}"][col-type="${colType}"] [data-rgrow="${String(rowIndex)}"][data-rgcol="${String(colIndex)}"]`,
+      );
+      if (cell instanceof HTMLElement) cell.focus();
+    });
 
     // Stencil draws the header and attribution itself, there are no events for them — we add
     // attributes after each DOM change (no more often than once per frame).
@@ -132,10 +155,15 @@ export class GridAriaPlugin extends BasePlugin {
       let position = 0;
       for (const row of header.querySelectorAll('.header-rgRow')) {
         position += 1;
-        // Group `.header-rgRow.group` in RevoGrid are EMPTY (height only): the cells of all levels lie in `.group-rgRow`.
-        // An empty `row` is an axe `aria-required-children` violation, so we hide the spacers from the accessibility tree.
+        // Group `.header-rgRow.group` rows are not `row`s: the whole `.group-rgRow` block is one (below). In 4.11 they were
+        // EMPTY spacers (the cells of all levels lay in `.group-rgRow` itself); since 4.35 each level row holds its own
+        // group cells. An empty one is hidden from the accessibility tree; one with cells stays a plain wrapper, as
+        // hiding it would hide its group headers too.
         if (row.classList.contains('group')) {
-          if (row.getAttribute('aria-hidden') !== 'true') row.setAttribute('aria-hidden', 'true');
+          if (row.hasAttribute('role')) row.removeAttribute('role');
+          const empty = ![...row.querySelectorAll('.rgHeaderCell')].some((cell) => (cell.textContent ?? '').trim().length > 0);
+          if (empty && row.getAttribute('aria-hidden') !== 'true') row.setAttribute('aria-hidden', 'true');
+          if (!empty && row.hasAttribute('aria-hidden')) row.removeAttribute('aria-hidden');
           continue;
         }
         if (row.getAttribute('role') !== 'row') row.setAttribute('role', 'row');
