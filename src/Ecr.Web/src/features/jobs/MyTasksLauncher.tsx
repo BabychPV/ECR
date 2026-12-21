@@ -10,20 +10,20 @@ import { useReturnedSheets } from './useReturnedSheets';
 import { useProjectTasks } from './useProjectTasks';
 
 /**
- * Вхід у шухляду «My tasks» із шапки застосунку (`UI-07`, `UX-09`).
+ * Entry to the "My tasks" drawer from the app header (`UI-07`, `UX-09`).
  *
- * ⛔ Права тут НЕ перевіряються, і це не недогляд. Директива №15, бекенд,
- * §BE-08: «шухляда «My tasks» у шапці (усі ролі)». Показувати чужі задачі
- * кнопка не може за побудовою: запит іде з `mine=true`, і власника бере сервер
- * із сеансу (`JobsController.List`), а не клієнт із параметра. Умова виду
- * `can(me, 'System.ViewHealth')` сховала б від більшості користувачів рівно
- * той перелік, який `Q-156` навмисно звільнив від цього права, — тобто
- * повернула б `W-09`: «закрив вкладку — готовий файл недосяжний».
+ * ⛔ Permissions are NOT checked here, and this is not an oversight. Directive No. 15, backend,
+ * §BE-08: "the 'My tasks' drawer in the header (all roles)". The button cannot show
+ * other people's jobs by construction: the request goes with `mine=true`, and the owner is taken by the server
+ * from the session (`JobsController.List`), not by the client from a parameter. A condition like
+ * `can(me, 'System.ViewHealth')` would hide from most users exactly
+ * the list that `Q-156` deliberately released from this right — i.e. it would
+ * bring back `W-09`: "closed the tab — the ready file is unreachable".
  *
- * ⛔ Сама шухляда — ЛИШЕ динамічним `import()`. Оболонка потрапляє в бюджет
- * кожного маршруту (`D-132`), тож у статичному бандлі лишається тільки цей
- * файл: кнопка, позначка й запит переліку. Статичний імпорт `MyTasksDrawer`
- * тут — дефект, і його ловить `__tests__/MyTasksLauncher.test.tsx`.
+ * ⛔ The drawer itself — ONLY via a dynamic `import()`. The shell is part of the budget
+ * of every route (`D-132`), so only this file stays in the static bundle:
+ * the button, the badge and the list request. A static import of `MyTasksDrawer`
+ * here is a defect, and `__tests__/MyTasksLauncher.test.tsx` catches it.
  */
 const loadDrawer = () => import('./MyTasksDrawer');
 
@@ -31,29 +31,29 @@ const MyTasksDrawer = lazy(async () => ({
   default: (await loadDrawer()).MyTasksDrawer,
 }));
 
-/** Прогрів чанка за наміром (наведення/фокус); відмова — не привід падати. */
+/** Chunk warm-up on intent (hover/focus); a failure is no reason to crash. */
 
-// Блок «Потребують перерахунку» - окремий чанк: його запити й код потрібні лише відкритій шухляді.
+// The "Needs recalculation" block is a separate chunk: its requests and code are needed only by an open drawer.
 const StaleDocumentsSection = lazy(async () => ({
   default: (await import('./StaleDocumentsSection')).StaleDocumentsSection,
 }));
 
-// Передані місяці (EA-5c) - так само окремий чанк.
+// Transferred months (EA-5c) are likewise a separate chunk.
 const ApprovalQueueSection = lazy(async () => ({
   default: (await import('./ApprovalQueueSection')).ApprovalQueueSection,
 }));
 
-// ✎ D-449: «Повернуто на доопрацювання» - окремий чанк, як і сусідні блоки.
+// ✎ D-449: "Returned for rework" is a separate chunk, like the neighbouring blocks.
 const ReturnedSheetsSection = lazy(async () => ({
   default: (await import('./ReturnedSheetsSection')).ReturnedSheetsSection,
 }));
 
-// ✎ project-window (етап 6, §9 п.5): «Завдання проєктів» - окремий чанк, як і сусідні блоки.
+// ✎ project-window (stage 6, §9 item 5): "Project tasks" is a separate chunk, like the neighbouring blocks.
 const ProjectTasksSection = lazy(async () => ({
   default: (await import('./ProjectTasksSection')).ProjectTasksSection,
 }));
 
-// ✎ AC-22: дозволи, що закінчуються, - окремий чанк (модель переліку дозволів потрібна лише відкритій шухляді).
+// ✎ AC-22: expiring permissions are a separate chunk (the permission list model is needed only by an open drawer).
 const ExpiringPermitsSection = lazy(async () => ({
   default: (await import('./ExpiringPermitsSection')).ExpiringPermitsSection,
 }));
@@ -62,7 +62,7 @@ const EditAssignmentsSection = lazy(async () => ({
   default: (await import('./EditAssignmentsSection')).EditAssignmentsSection,
 }));
 
-// ✎ TC: @згадки в чатах таблиць - так само окремий чанк, запит іде лише при відкритій шухляді.
+// ✎ TC: @mentions in table chats are likewise a separate chunk, the request goes only when the drawer is open.
 const MentionTasksSection = lazy(async () => ({
   default: (await import('@/features/tableChat/MentionTasksSection')).MentionTasksSection,
 }));
@@ -73,37 +73,37 @@ function prefetchDrawer(): void {
 
 export function MyTasksLauncher(): JSX.Element {
   /*
-   * ⛔ `L2`: шухляда закрита за замовчуванням — початкове значення `false`, і
-   * жодного шляху, яким вона відкрилася б сама. Стан локальний, не в адресі:
-   * пояснення — у шапці `MyTasksDrawer.tsx` (спільний `?panel=` закривав би
-   * шухляду сторінки під нею).
+   * ⛔ `L2`: the drawer is closed by default — the initial value is `false`, and
+   * there is no path by which it would open by itself. The state is local, not in the address:
+   * the explanation is in the header of `MyTasksDrawer.tsx` (a shared `?panel=` would close
+   * the page's drawer beneath it).
    */
   const [opened, setOpened] = useState(false);
 
-  // Шухляда монтується з першим відкриттям і далі лишається (анімація закриття).
+  // The drawer mounts with the first opening and then stays (closing animation).
   const [requested, setRequested] = useState(false);
 
-  // RC15-E: шухляда монтується вже відкритою (лінивий чанк), і `returnFocus` Mantine не бачить переходу
-  // «закрито → відкрито» - опенера не запам'ятовує, фокус після Esc падав на body (WCAG 2.4.3). Повертаємо самі.
+  // RC15-E: the drawer mounts already open (a lazy chunk), and Mantine's `returnFocus` does not see the "closed → open"
+  // transition - it does not remember the opener, and after Esc the focus fell to body (WCAG 2.4.3). We return it ourselves.
   const opener = useRef<HTMLButtonElement | null>(null);
 
   const tasks = useMyTasks();
   const active = activeJobCount(tasks.data);
 
-  // Передачі - ОКРЕМИЙ індикатор: позначка «активні фонові задачі» не міняє сенсу (DESIGN-OWNER-EDIT-GRANTS §7, M0).
+  // Transfers are a SEPARATE indicator: the "active background jobs" badge does not change its meaning (DESIGN-OWNER-EDIT-GRANTS §7, M0).
   const edit = useMyEditAssignments(opened);
   const pendingEdits = pendingEditAssignmentCount(edit.data);
 
   /*
-   * ✎ D-449 (рішення людини 24.10: «My tasks» - те, чого чекають від МЕНЕ зараз): «До погодження» й «Повернуто на
-   * доопрацювання» входять у ту саму позначку «чекають на вас», що й передані місяці, - одним числом.
-   * ⚠ Дешево: ті самі запити й ключі, що в блоках шухляди (перша сторінка, `limit=50`), без довантаження решти -
-   * понад сторінку показується «50+». Хуки - легкі модулі без UI: чанк шухляди лічильник не тягне (бюджет D-132).
-   * Після дій робочого процесу ключі скидає `SheetActions` (`refresh`).
+   * ✎ D-449 (human decision 24.10: "My tasks" is what is expected of ME now): "Pending approval" and "Returned for
+   * rework" go into the same "waiting for you" badge as transferred months, - as one number.
+   * ⚠ Cheap: the same requests and keys as in the drawer blocks (first page, `limit=50`), with no loading of the rest -
+   * beyond a page "50+" is shown. The hooks are light modules without UI: the drawer chunk is not pulled by the counter (budget D-132).
+   * After workflow actions the keys are reset by `SheetActions` (`refresh`).
    */
   const approvals = useApprovalQueue(opened);
   const returned = useReturnedSheets(opened);
-  // ✎ project-window (етап 6): завдання проєктів - той самий доданок «чекають на вас».
+  // ✎ project-window (stage 6): project tasks - the same "waiting for you" addend.
   const projectTasks = useProjectTasks(opened);
   const waiting =
     pendingEdits + loadedItemCount(approvals.data) + loadedItemCount(returned.data) + loadedItemCount(projectTasks.data);
@@ -128,12 +128,12 @@ export function MyTasksLauncher(): JSX.Element {
         leftSection={<TasksIcon />}
         rightSection={
           /*
-           * ⚠ Позначка має ВЛАСНУ доступну назву, а не саме лише число:
-           * читалка інакше оголосила б кнопку як «My tasks 2», і «2» нічого не
-           * означало б. Число лишається видимим — це і є індикатор із `UX-09`.
+           * ⚠ The badge has its OWN accessible name, not just the number:
+           * a reader would otherwise announce the button as "My tasks 2", and "2" would mean
+           * nothing. The number stays visible — that is the indicator from `UX-09`.
            *
-           * ⛔ Нуль не малюється зовсім. Позначка «0» — це шум, що змушує
-           * щоразу її читати, аби пересвідчитись: нічого не відбувається.
+           * ⛔ Zero is not drawn at all. A "0" badge is noise that forces
+           * reading it every time just to make sure: nothing is happening.
            */
           active > 0 || waiting > 0 ? (
             <Group gap="xs" wrap="nowrap">
@@ -174,7 +174,7 @@ export function MyTasksLauncher(): JSX.Element {
           <MyTasksDrawer
             opened={opened}
             onClose={() => setOpened(false)}
-            // Після завершення анімації закриття (фокус-пастка вже знята): детерміновано, без таймера.
+            // After the closing animation ends (the focus trap is already released): deterministic, no timer.
             onExited={() => opener.current?.focus()}
             jobs={tasks.data}
             isPending={tasks.isPending}
@@ -182,7 +182,7 @@ export function MyTasksLauncher(): JSX.Element {
             onRetry={() => void tasks.refetch()}
             staleSection={
               <>
-                {/* ✎ D-449: повернута робота - найтерміновіше для автора, тому першою. */}
+                {/* ✎ D-449: returned work - the most urgent for the author, hence first. */}
                 <Suspense fallback={null}>
                   <ReturnedSheetsSection opened={opened} onNavigate={() => setOpened(false)} />
                 </Suspense>
@@ -214,9 +214,9 @@ export function MyTasksLauncher(): JSX.Element {
 }
 
 /**
- * ✎ D-449: скільки рядків уже завантажено сторінками переліку «чекає на мене».
- * ⚠ Кнопка - у шапці КОЖНОГО маршруту: зіпсована відповідь (не об'єкт сторінки) не має валити шапку, тож сторінка
- * без масиву `items` рахується як нуль, а не кидає в рендері.
+ * ✎ D-449: how many rows have already been loaded by the pages of the "waiting for me" list.
+ * ⚠ The button is in the header of EVERY route: a corrupted response (not a page object) must not bring down the header, so a page
+ * without an `items` array counts as zero and does not throw during render.
  */
 function loadedItemCount(data: { readonly pages: readonly unknown[] } | undefined): number {
   let count = 0;
@@ -227,7 +227,7 @@ function loadedItemCount(data: { readonly pages: readonly unknown[] } | undefine
   return count;
 }
 
-/** Перелік із галочкою — той самий лінійний стиль, що в `shared/ui/navIcons.tsx`. */
+/** List with a tick — the same line style as in `shared/ui/navIcons.tsx`. */
 function TasksIcon(): JSX.Element {
   return (
     <svg

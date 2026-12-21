@@ -9,15 +9,15 @@ import { holdWrites, renderKeepMounted, settle } from '@/test/closedDialogProbe'
 import { holdReads } from '@/test/heldReads';
 
 /**
- * B149 (група 3, «тіло знімається разом зі станом»): діалоги правки методології (✎ 24.11: лишилися обов'язкові входи й
- * прив'язки — формульні панелі прибрано з інтерфейсу) не шлють `PUT` удруге.
+ * B149 (group 3, "the body is removed together with the state"): the methodology edit dialogs (✎ 24.11: the required inputs and
+ * bindings remain - the formula panels were removed from the interface) do not send `PUT` a second time.
  *
- * Зонд на кожному (справжня панель і діалог, закритий `Modal` лишається в DOM, відповіді віддає тест):
- * - вікно «ще відкритий»: `onSuccess` чекає перечитування переліку панелі ВСЕРЕДИНІ мутації — `isPending`
- *   тримається, клік по «Save» відсікає `if (save.isPending) return`;
- * - після закриття (`editing = null`) тіло `{editing !== null && …}` знімається в тому ж рендері — кнопка
- *   від'єднана. Ціль запиту — знімок `editing` у мить кліку, а не стан на потім.
- * Вердикт: ЗАКРИТО для обох; цей тест — регресія.
+ * A probe on each (a real panel and dialog, the closed `Modal` stays in the DOM, the test supplies the responses):
+ * - the window "still open": `onSuccess` waits for the panel list reread INSIDE the mutation - `isPending`
+ *   holds, a click on "Save" is cut off by `if (save.isPending) return`;
+ * - after closing (`editing = null`) the body `{editing !== null && …}` is removed in the same render - the button
+ *   is detached. The request target is a snapshot of `editing` at the moment of the click, not state for later.
+ * Verdict: CLOSED for both; this test is a regression.
  */
 
 const Base = '/api/v1/methodologies/1';
@@ -83,7 +83,7 @@ describe('B149: діалоги змісту версії методології 
       expect(server.sent).toEqual([probe.put]);
     });
 
-    // Сервер прийняв; мутація чекає перечитування переліку — діалог ще відкритий.
+    // The server accepted; the mutation waits for the list reread - the dialog is still open.
     reads.arm();
     server.release();
     await waitFor(() => {
@@ -95,7 +95,7 @@ describe('B149: діалоги змісту версії методології 
     await settle();
     expect(server.sent).toEqual([probe.put]);
 
-    // Перечитано, діалог закрито: тіло знято разом із кнопкою.
+    // Reread, the dialog is closed: the body is removed together with the button.
     reads.open();
     await waitFor(() => {
       expect(screen.queryByRole('dialog')).toBeNull();

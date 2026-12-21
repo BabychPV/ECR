@@ -6,11 +6,11 @@ import { applyPatchToSlice } from '../sliceApply';
 import { applyPatchLocally } from '../useCellPatch';
 
 /**
- * `G1-01`: `GET` зрізу, що почався ДО коміту `PATCH`, не має права перезаписати
- * локально застосовану відповідь (значення й нову версію рядка).
+ * `G1-01`: a slice `GET` that started BEFORE the `PATCH` commit must not overwrite
+ * the locally applied response (the value and the new row version).
  *
- * ⚠ Детерміновано: `queryFn` повертає проміси, які тест розв'язує сам, у
- * потрібному порядку — «старе читання» приходить ПІСЛЯ `applyPatchLocally`.
+ * ⚠ Deterministic: `queryFn` returns promises that the test resolves itself, in
+ * the needed order — the "old read" arrives AFTER `applyPatchLocally`.
  */
 
 const TableInstanceId = 700;
@@ -64,7 +64,7 @@ describe('applyPatchLocally — GET зрізу, що летів до коміт�
         gates.push(resolve);
       });
 
-    // Перезапит після перерахунку: почався ДО коміту PATCH.
+    // Refetch after recalculation: started BEFORE the PATCH commit.
     void client.prefetchQuery({ queryKey: key, queryFn, staleTime: 0 });
     expect(client.getQueryState(key)?.fetchStatus).toBe('fetching');
     expect(gates).toHaveLength(1);
@@ -72,7 +72,7 @@ describe('applyPatchLocally — GET зрізу, що летів до коміт�
     applyPatchLocally(client, request, response);
     const applied = applyPatchToSlice(before, request, response);
 
-    // Відповідь старого читання (БД до коміту): C1=1, версія v1.
+    // The old read's response (DB before the commit): C1=1, version v1.
     gates[0]?.(slice(1, 'v1'));
     await settle();
 
@@ -80,7 +80,7 @@ describe('applyPatchLocally — GET зрізу, що летів до коміт�
     expect(cached?.rows[0]?.rowVersion).toBe('v2');
     expect(cached?.rows[0]?.cells).toEqual(applied.rows[0]?.cells);
 
-    // Читання перезапущено — воно бачить уже закомічене.
+    // The read was restarted — it already sees the committed data.
     expect(gates).toHaveLength(2);
     gates[1]?.(slice(7, 'v2'));
     await settle();

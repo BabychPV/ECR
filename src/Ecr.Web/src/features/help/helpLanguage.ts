@@ -2,39 +2,39 @@ import type { CurrentUserDto } from '@/api/types';
 import { can } from '@/shared/session/useSession';
 
 /**
- * Мова довідки й ознака «адміністратор» — без вмісту довідки.
+ * The help language and the "administrator" flag — without the help content.
  *
- * ⛔ Окремим модулем навмисно: кнопка в шапці (`app/HelpButton.tsx`) входить у
- * вхідний чанк кожного маршруту (`D-132`), а `guideContent.ts` тягне мапу всіх
- * знімків. Сюди — лише те, що потрібне кнопці.
+ * ⛔ A separate module deliberately: the header button (`app/HelpButton.tsx`) is part of
+ * the entry chunk of every route (`D-132`), while `guideContent.ts` pulls the map of all
+ * screenshots. Only what the button needs goes here.
  */
 export const HelpLanguages = ['ru', 'en', 'kz'] as const;
 export type HelpLanguage = (typeof HelpLanguages)[number];
 
-/** Мова довідки з мови інтерфейсу; немає такої — `en`. */
+/** The help language from the interface language; none — `en`. */
 export function helpLanguage(uiLanguage: string | undefined): HelpLanguage {
   const code = (uiLanguage ?? '').toLowerCase().slice(0, 2);
-  // ⚠ Казахська в каталозі — `kz`, а ISO 639-1 — `kk`.
+  // ⚠ Kazakh in the catalog is `kz`, while ISO 639-1 is `kk`.
   if (code === 'kk') return 'kz';
   return (HelpLanguages as readonly string[]).includes(code) ? (code as HelpLanguage) : 'en';
 }
 
 /**
- * Заголовок сторінки довідки її власною мовою (`help.title` у сіді): мова закріплена адресою (`/help/ru/…`) може
- * відрізнятися від мови інтерфейсу, і каталог інтерфейсу тоді дав би заголовок не тієї мови, що текст довідки.
+ * The help page title in its own language (`help.title` in the seed): a language pinned by the URL (`/help/ru/…`) may
+ * differ from the interface language, and the interface catalog would then give a title in a language other than the help text.
  */
 export const HelpTitles: Readonly<Record<HelpLanguage, string>> = { ru: 'Справка', en: 'Help', kz: 'Анықтама' };
 
-/** Назва групи адміністратора мовою довідки (`help.adminGroup` у сіді): мова з адреси ≠ мова інтерфейсу — fx-live-b70-meds. */
+/** The administrator group name in the help language (`help.adminGroup` in the seed): language from the URL ≠ interface language — fx-live-b70-meds. */
 export const HelpAdminGroups: Readonly<Record<HelpLanguage, string>> = { ru: 'Для администраторов', en: 'For administrators', kz: 'Әкімшілерге' };
 
 /**
- * Права, з якими людина — адміністратор для довідки (бачить розділи `a01`–`a08`).
+ * Rights with which a person is an administrator for help (sees sections `a01`–`a08`).
  *
- * ⚠ Права КЕРУВАННЯ, а не перегляду: `Template.View`, `Registry.View`,
- * `Calculation.View` мають і виконавці — для них розділ 7 «Справочные экраны»
- * (лише читання). Розділи `aNN` описують екрани з цими правами.
- * ⛔ Це не захист: довідка даних не містить, приховування — лише чистий зміст.
+ * ⚠ MANAGE rights, not view: `Template.View`, `Registry.View`,
+ * `Calculation.View` are also held by performers — for them section 7 "Reference screens"
+ * (read-only). The `aNN` sections describe screens with these rights.
+ * ⛔ This is not protection: the help contains no data, hiding only makes the contents clean.
  */
 export const HelpAdminPermissions = [
   'Security.ManageRoles',

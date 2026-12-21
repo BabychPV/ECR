@@ -2,9 +2,9 @@
 import { HistoryLimit, UndoStack, type CellEdit } from '@/features/grid/undo';
 
 /**
- * Undo/Redo ≥50 кроків — критерій FQ-1 №6. Потребує **власної моделі
- * команд**: не всі grid-бібліотеки дозволяють її вбудувати без форку, і саме
- * це перевіряється прототипом на Етапі 0.
+ * Undo/Redo of ≥50 steps is criterion FQ-1 #6. Requires an **own command
+ * model**: not all grid libraries let it be embedded without a fork, and this
+ * is exactly what the Stage 0 prototype verifies.
  */
 function edit(value: number): CellEdit {
   return { rowKey: 'R1', columnCode: 'C1', before: value - 1, after: value };
@@ -32,7 +32,7 @@ describe('Undo/Redo', () => {
     expect(HistoryLimit).toBeGreaterThanOrEqual(50);
     expect(stack.depth).toBe(HistoryLimit);
 
-    // Витісняється НАЙСТАРІШИЙ крок: останні п'ятдесят лишаються доступними.
+    // The OLDEST step is evicted: the last fifty remain available.
     for (let i = 0; i < HistoryLimit; i++) {
       expect(stack.undo()).not.toBeNull();
     }
@@ -50,9 +50,9 @@ describe('Undo/Redo', () => {
   });
 
   it('скидає історію при переході на іншу таблицю', () => {
-    // ⛔ Крок, застосований до чужого зрізу, писав би значення в комірки з
-    // тими самими кодами, але іншого документа — і виглядало б це як
-    // звичайне редагування.
+    // ⛔ A step applied to a foreign slice would write the value into cells with
+    // the same codes but of another document, and it would look like
+    // an ordinary edit.
     const stack = new UndoStack('t1');
     stack.push({ label: 'Правка', edits: [edit(10)] });
 
@@ -60,7 +60,7 @@ describe('Undo/Redo', () => {
     expect(stack.canUndo).toBe(false);
     expect(stack.canRedo).toBe(false);
 
-    // Повторний перехід на ту саму таблицю історію не чіпає.
+    // Switching again to the same table does not touch the history.
     expect(stack.rescope('t2')).toBe(false);
   });
 
@@ -91,7 +91,7 @@ describe('Undo/Redo', () => {
   });
 
   it('порожній крок в історію не потрапляє', () => {
-    // Натиснута і скасована клавіша не має з'їдати глибину історії.
+    // A pressed and cancelled key must not eat up the history depth.
     const stack = new UndoStack('t1');
     stack.push({ label: 'Нічого не змінилося', edits: [] });
 

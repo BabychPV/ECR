@@ -5,18 +5,18 @@ import { LocalizedInput } from '@/shared/ui/LocalizedInput';
 import { renderWithMantine } from '@/test/render';
 
 /**
- * Невдалий запит реєстру мов робив форму НЕЗАПОВНЮВАНОЮ і мовчав про це.
+ * A failed languages registry request made the form UNFILLABLE and said nothing about it.
  *
- * ⛔ Тут стояло `(languages.data ?? []).map(…)` — той самий взірець, проти
- * якого існує `AsyncBoundary`: «невдалий запит перетворюється на „даних
- * немає“». Але наслідок гірший за порожній перелік. При відмові
- * `GET /api/v1/languages` компонент малював НУЛЬ полів, а форма поруч лишалася
- * з заблокованою кнопкою і підказкою «ще потрібно: Назва»
- * (`CreateProjectModal.tsx`): застосунок вимагав заповнити поле, якого на
- * екрані не існує.
+ * ⛔ There was `(languages.data ?? []).map(…)` here - the same pattern against
+ * which `AsyncBoundary` exists: "a failed request turns into „no
+ * data“". But the consequence is worse than an empty list. On a failure of
+ * `GET /api/v1/languages` the component drew ZERO fields, while the form next to it stayed
+ * with a blocked button and the hint "still required: Name"
+ * (`CreateProjectModal.tsx`): the application demanded filling a field that does not exist
+ * on screen.
  *
- * ⚠ Компонент спільний — він стоїть у кожній формі створення (проєкт, шаблон,
- * довідник, одиниця), тож одна відмова ламала їх усі однаково тихо.
+ * ⚠ The component is shared - it is in every create form (project, template,
+ * reference, unit), so one failure broke them all equally silently.
  */
 
 function respond(reply: () => Response): void {
@@ -64,22 +64,22 @@ describe('LocalizedInput: відмова реєстру мов не вигляд
     show();
 
     /*
-     * ⛔ Головне твердження, і саме воно було хибним: до правки тут не було
-     * НІЧОГО — ані полів, ані натяку на збій.
+     * ⛔ The main assertion, and it was the false one: before the fix there was
+     * NOTHING here - no fields, and no hint of a failure.
      */
     const alert = await screen.findByRole('alert');
 
     expect(alert.textContent ?? '').toContain('ECR-SYS-0500');
 
-    // І дзеркало: полів справді немає — але тепер людині сказано чому.
+    // And the mirror: there really are no fields - but now the person is told why.
     expect(screen.queryAllByRole('textbox')).toHaveLength(0);
   });
 
   it('реєстр мов ПОРОЖНІЙ — теж сказано, а не мовчки нуль полів', async () => {
     /*
-     * ⚠ Порожній реєстр — не те саме, що відмова: причина лежить в
-     * адмініструванні (`ФВ-2.2`), а не в мережі. Але мовчати про нього так
-     * само не можна — форма без жодного поля назви незаповнювана.
+     * ⚠ An empty registry is not the same as a failure: the cause lies in
+     * administration (`FR-2.2`), not in the network. But staying silent about it
+     * is likewise not allowed - a form without a single name field is unfillable.
      */
     respond(() => json([]));
     show();
@@ -93,8 +93,8 @@ describe('LocalizedInput: відмова реєстру мов не вигляд
 
   it('мови приїхали — по полю на кожну, як і було', async () => {
     /*
-     * ⛔ Дзеркало, без якого решта нічого не варта: правка не мала зламати
-     * головний шлях. Два поля, підписані назвою мови.
+     * ⛔ The mirror, without which the rest is worthless: the fix must not have broken
+     * the main path. Two fields, labelled with the language name.
      */
     respond(() =>
       json([

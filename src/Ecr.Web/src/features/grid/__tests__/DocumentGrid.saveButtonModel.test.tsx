@@ -9,26 +9,26 @@ import { resetPending } from '../pendingStore';
 import { DocumentGrid } from '../DocumentGrid';
 
 /**
- * `U-16`: головна кнопка панелі більше не суперечить моделі роботи.
+ * `U-16`: the panel's main button no longer contradicts the working model.
  *
- * ⛔ Що було. Модель збереження в сітці — АВТОЗБЕРЕЖЕННЯ (`autosave.ts`):
- * правильна правка після Enter доїжджає сама, поруч блимає «Saved». А над
- * сіткою при цьому стояла кнопка «Save (0)», завжди видима й вимкнена;
- * лічильник у неї з'являвся РІВНО тоді, коли сервер правку відхилив —
- * «Save (1)» поруч із «NOT SAVED». Тобто підпис обіцяв «стільки змін чекає
- * збереження», а показував «стільки змін збереження не пройшли».
+ * ⛔ What there was. The save model in the grid is AUTOSAVE (`autosave.ts`):
+ * a correct edit after Enter arrives by itself, "Saved" blinks nearby. And above the
+ * grid there was a "Save (0)" button, always visible and disabled;
+ * its counter appeared EXACTLY when the server rejected an edit —
+ * "Save (1)" next to "NOT SAVED". That is, the label promised "this many changes await
+ * saving" but showed "this many changes failed to save".
  *
- * ⛔ Обрана модель (одна, і вона тут і перевіряється): автозбереження
- * лишається єдиним способом зберегти, а кнопка з'являється ЛИШЕ тоді, коли є
- * що робити руками — після відмови — і називає саме це: «Retry save (N)».
+ * ⛔ The chosen model (one, and it is verified here): autosave
+ * remains the only way to save, and the button appears ONLY when there is
+ * something to do by hand — after a refusal — and names exactly that: "Retry save (N)".
  *
- * ⚠ Тому обидва твердження йдуть через СПРАВЖНЄ автозбереження (500-мс
- * дебаунс, реальні таймери), а не через клік по кнопці: клік по кнопці не
- * довів би нічого про модель — саме він і був єдиним шляхом у старому тесті.
+ * ⚠ So both assertions go through REAL autosave (500 ms
+ * debounce, real timers), not through a button click: a button click
+ * would prove nothing about the model — it was the only path in the old test.
  *
- * ⚠ RevoGrid підмінено інтерактивною заглушкою — той самий прийом, що в
- * `DocumentGrid.saveError.test.tsx`: кнопка кличе `onAfteredit` так само, як
- * реальна сітка після підтвердженої правки клітинки.
+ * ⚠ RevoGrid is replaced by an interactive stub — the same technique as in
+ * `DocumentGrid.saveError.test.tsx`: the button calls `onAfteredit` the same way as the
+ * real grid after a confirmed cell edit.
  */
 
 vi.mock('@revolist/react-datagrid', () => ({
@@ -85,10 +85,10 @@ function sliceFixture(): TableSliceDto {
   };
 }
 
-/** Скільки разів сервер отримав `PATCH` — ним і міряється «повтор». */
+/** How many times the server received `PATCH` — "retry" is measured by it. */
 let patches = 0;
 
-/** Сервер, який приймає правку (звичайний, успішний шлях автозбереження). */
+/** A server that accepts the edit (ordinary, successful autosave path). */
 function mockAcceptingServer(): void {
   vi.stubGlobal(
     'fetch',
@@ -110,7 +110,7 @@ function mockAcceptingServer(): void {
   );
 }
 
-/** Сервер, який правку відхиляє — рівно той випадок із `cell-text-into-number.png`. */
+/** A server that rejects the edit — exactly the case from `cell-text-into-number.png`. */
 function mockRejectingServer(): void {
   vi.stubGlobal(
     'fetch',
@@ -159,16 +159,16 @@ function show(): void {
   );
 }
 
-/** Будь-яка кнопка збереження в панелі — і стара, і нова. */
+/** Any save button in the panel — both old and new. */
 function saveLikeButton(): HTMLElement | null {
   return screen.queryByRole('button', { name: /grid\.(save|retrySave)/ });
 }
 
-/** Автозбереження — реальний дебаунс 500 мс, тож чекати доводиться довше за типове. */
+/** Autosave — a real 500 ms debounce, so the wait is longer than usual. */
 const AutosaveTimeoutMs = 5_000;
 
 afterEach(() => {
-  // ⛔ `D14-12`: сховище правок і план дебаунсу модульні — переживають тест.
+  // ⛔ `D14-12`: the edit store and the debounce plan are module-level — they survive the test.
   cancelAutosave();
   resetPending();
   vi.unstubAllGlobals();
@@ -182,18 +182,18 @@ describe('U-16 · кнопка збереження і модель автозб
 
     await screen.findByTestId('revogrid-stub');
 
-    // ⛔ Кнопки немає вже до правки: «Save (0)», завжди видима й вимкнена, —
-    // це і був той підпис, який обіцяв неправду.
+    // ⛔ The button is absent even before the edit: "Save (0)", always visible and disabled, —
+    // was exactly the label that promised something false.
     expect(saveLikeButton()).toBeNull();
 
     const user = userEvent.setup();
     await user.click(screen.getByRole('button', { name: 'simulate-edit' }));
 
-    // ⛔ Ніхто не тиснув «зберегти»: `PATCH` надсилає автозбереження.
+    // ⛔ Nobody pressed "save": `PATCH` is sent by autosave.
     await waitFor(() => expect(patches).toBe(1), { timeout: AutosaveTimeoutMs });
 
-    // ⛔ І після успіху кнопки теж немає: пропонувати «зберегти» те, що вже
-    // збережено, — рівно та суперечність, заради якої цей набір написаний.
+    // ⛔ And after success there is no button either: offering to "save" what is already
+    // saved is exactly the contradiction this suite was written for.
     await waitFor(() => expect(saveLikeButton()).toBeNull(), { timeout: AutosaveTimeoutMs });
   });
 
@@ -209,12 +209,12 @@ describe('U-16 · кнопка збереження і модель автозб
     await waitFor(() => expect(patches).toBe(1), { timeout: AutosaveTimeoutMs });
 
     /*
-     * ⛔ Саме `grid.retrySave`, а не `grid.save`. Каталог у компонентних
-     * тестах порожній, тож `t()` віддає `⟦ключ (count=1)⟧` — тобто в імені
-     * кнопки видно і ключ, і лічильник. Ключ перевіряється разом із
-     * лічильником навмисно: «1» під підписом «Save» і «1» під підписом
-     * «Retry save» — це два РІЗНІ твердження, і вада була саме в тому, яке з
-     * них показували.
+     * ⛔ Specifically `grid.retrySave`, not `grid.save`. The catalog in component
+     * tests is empty, so `t()` returns `⟦key (count=1)⟧` — i.e. the button name
+     * shows both the key and the counter. The key is checked together with the
+     * counter on purpose: "1" under the label "Save" and "1" under the label
+     * "Retry save" are two DIFFERENT assertions, and the defect was exactly in which of
+     * them was shown.
      */
     const retry = await screen.findByRole(
       'button',
@@ -225,7 +225,7 @@ describe('U-16 · кнопка збереження і модель автозб
     expect(retry.textContent).toContain('count=1');
     expect(screen.queryByRole('button', { name: /grid\.save\b/ })).toBeNull();
 
-    // ⛔ Кнопка не декоративна: вона справді шле правку ще раз.
+    // ⛔ The button is not decorative: it really sends the edit again.
     await user.click(retry);
     await waitFor(() => expect(patches).toBe(2), { timeout: AutosaveTimeoutMs });
   });

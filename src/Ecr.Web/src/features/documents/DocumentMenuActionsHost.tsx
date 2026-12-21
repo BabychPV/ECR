@@ -11,7 +11,7 @@ import { can, useSession } from '@/shared/session/useSession';
 
 type EditAssignmentsSheets = Parameters<typeof useEditAssignmentsAction>[0]['sheets'];
 
-/** Що потрібно діям меню «More» від сторінки документа. */
+/** What the "More" menu actions need from the document page. */
 export interface DocumentMenuActionsHostProps {
   readonly documentId: number;
   readonly periodKey: number;
@@ -22,10 +22,10 @@ export interface DocumentMenuActionsHostProps {
 }
 
 /**
- * ✎ perf-live-doc96 (бюджет маршруту D-132, CI «Бюджет клієнта» 250,1 КБ): дії меню «More» документа — «History»/«Compare
- * versions», зміна номера справи, перенос на нову версію шаблону, доступ до редагування, видалення чернетки й документа з
- * даними — лінивим чанком, поза першим показом. Ті самі хуки й ті самі права, що й раніше на сторінці: пункти меню
- * публікуються рядку дій (`documentMenuItems`), діалоги, шторка й банери відмов — тут, на місці, де їх малювала сторінка.
+ * ✎ perf-live-doc96 (route budget D-132, CI "Client budget" 250.1 KB): the document "More" menu actions — "History"/"Compare
+ * versions", case number change, move to a new template version, edit access, deleting a draft and a document with
+ * data — as a lazy chunk, outside the first paint. The same hooks and the same rights as before on the page: the menu items
+ * are published to the action row (`documentMenuItems`), the dialogs, drawer and refusal banners — here, in the place where the page drew them.
  */
 export function DocumentMenuActionsHost({
   documentId,
@@ -44,7 +44,7 @@ export function DocumentMenuActionsHost({
     documentId,
     document,
     sheetCodes,
-    // ✎ P-1129-ACCESS (AC-6): право — рішення сервера на картці (власник видаляє власну чернетку без `Document.Delete`).
+    // ✎ P-1129-ACCESS (AC-6): the right is the server's decision on the card (the owner deletes their own draft without `Document.Delete`).
     allowed: document?.canDelete ?? can(session.data, DeleteDocumentPermission),
   });
   const purgeAction = usePurgeDocumentAction({
@@ -53,7 +53,7 @@ export function DocumentMenuActionsHost({
     allowed: can(session.data, PurgeDocumentPermission),
   });
 
-  // ⚠ Кожен рендер — нові елементи пунктів (замикання на стан цього хоста): публікуються щоразу, читає лише рядок дій.
+  // ⚠ Every render makes new menu item elements (closures over this host's state): published each time, only the action row reads them.
   useLayoutEffect(() => {
     publishDocumentMenuItems([
       ...documentLog.menuItems,

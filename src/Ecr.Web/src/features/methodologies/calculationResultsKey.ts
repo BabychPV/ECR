@@ -1,20 +1,20 @@
 import type { Query } from '@tanstack/react-query';
 
 /**
- * Ключ запиту чисел методологій документа за період.
+ * Query key for the document's methodology numbers for a period.
  *
- * ⚠ Один вираз для панелі й для тих, хто її інвалідує (перерахунок зачеплених у RT-25): розбіжні
- * ключі давали «панель не оновилась після перерахунку» без жодної помилки.
+ * ⚠ One expression for the panel and for those who invalidate it (recalculation of the affected ones in RT-25): diverging
+ * keys gave "the panel did not update after recalculation" without any error.
  */
 export function calculationResultsKey(documentId: number, periodKey: number): readonly unknown[] {
   return ['document', documentId, periodKey, 'calculation-results'];
 }
 
-/** Запити чисел методологій усіх документів і періодів — для `invalidateQueries({ predicate })`. */
+/** Queries of methodology numbers for all documents and periods - for `invalidateQueries({ predicate })`. */
 export function isCalculationResultsQuery(query: Pick<Query, 'queryKey'>): boolean {
   const key = query.queryKey;
   return key[0] === 'document' && key[3] === 'calculation-results';
 }
 
-/** Ідентифікатор тосту «Перерахуйте» після імпорту: один на тип, знімається, коли числа свіжі. */
+/** Identifier of the "Recalculate" toast after an import: one per type, removed when the numbers are fresh. */
 export const RecalculateHintId = 'import-recalculate-hint';

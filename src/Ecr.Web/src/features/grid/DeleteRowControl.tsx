@@ -2,7 +2,7 @@ import { useState, type JSX } from 'react';
 import { Button, VisuallyHidden } from '@mantine/core';
 import type { TableSliceDto } from '@/api/types';
 import { t } from '@/shared/i18n';
-// ⛔ D-132: діалог вантажиться при першому відкритті, а не разом зі сторінкою документа (бюджет чанка).
+// ⛔ D-132: the dialog is loaded on first open, not together with the document page (chunk budget).
 import { LazyConfirmModal } from '@/features/workflow/lazyDialogs';
 import { publishFocus, useFocusedCell } from './focusStore';
 import { isDeletableRow, useDeleteRow } from './useDeleteRow';
@@ -14,13 +14,13 @@ interface DeleteRowControlProps {
   readonly periodKey: number;
   readonly slice: TableSliceDto;
 
-  /** Рядок видалено на сервері — зріз треба перечитати. */
+  /** The row was deleted on the server — the slice must be re-read. */
   readonly onDeleted: () => void;
 }
 
 /**
- * Людська мітка рядка для діалогу: підпис, інакше ключ; службовий GUID — «Row N», як у сітці (position — номер на екрані,
- * 1-based). ✎ fx-doc-workflow-ux AC-4 (A-12): раніше «row #0» за порядковим номером сервера, а в сітці стояло «Row 2».
+ * Human label of a row for the dialog: the caption, otherwise the key; a service GUID — "Row N", as in the grid (position — the on-screen number,
+ * 1-based). ✎ fx-doc-workflow-ux AC-4 (A-12): previously "row #0" by the server's sequence number, while the grid showed "Row 2".
  */
 function rowLabel(row: { readonly label?: string | null | undefined; readonly rowKey: string }, position: number): string {
   if (row.label !== undefined && row.label !== null && row.label !== '') return row.label;
@@ -29,11 +29,11 @@ function rowLabel(row: { readonly label?: string | null | undefined; readonly ro
 }
 
 /**
- * «Видалити рядок» динамічної таблиці (`D3-A`): діє на рядок фокусної комірки, підтвердження — `ConfirmDialog`
- * макета (`KIT.md` §6.9: назва об'єкта в заголовку, наслідки, дієслово на кнопці, фокус на «Скасувати»).
+ * "Delete row" of a dynamic table (`D3-A`): acts on the row of the focused cell, confirmation — the mockup's `ConfirmDialog`
+ * (`KIT.md` §6.9: object name in the title, consequences, verb on the button, focus on "Cancel").
  *
- * ⛔ Кнопка вимкнена, доки в сітці немає фокуса на рядку, доданому користувачем (рядок шаблону сервер однаково
- * відхилить). Причини для видалення не питаємо: рішення D3-A — лише підтвердження.
+ * ⛔ The button is disabled until the grid has focus on a user-added row (the server would reject a template
+ * row anyway). We do not ask for a reason for deletion: decision D3-A — confirmation only.
  */
 export function DeleteRowControl(props: DeleteRowControlProps): JSX.Element {
   const { documentId, tableInstanceId, periodKey, slice, onDeleted } = props;
@@ -46,7 +46,7 @@ export function DeleteRowControl(props: DeleteRowControlProps): JSX.Element {
   const [target, setTarget] = useState<{ readonly rowKey: string; readonly label: string } | null>(null);
 
   const remove = useDeleteRow(documentId, tableInstanceId, periodKey, () => {
-    // Фокус стояв на видаленому рядку; після перечитання там опинився б сусідній.
+    // Focus was on the deleted row; after the re-read a neighbouring one would end up there.
     publishFocus(tableInstanceId, periodKey, null);
     onDeleted();
   });
@@ -56,7 +56,7 @@ export function DeleteRowControl(props: DeleteRowControlProps): JSX.Element {
       <Button
         variant="default"
         disabled={!deletable}
-        // ⚠ Пояснення не лише `title` (його не бачать із клавіатури й читалки): прихований текст за `aria-describedby`.
+        // ⚠ The explanation is not just `title` (it is invisible from the keyboard and to screen readers): hidden text via `aria-describedby`.
         {...(deletable ? {} : { title: t('grid.deleteRowHint'), 'aria-describedby': hintId })}
         onClick={() => {
           if (row === undefined || !deletable) return;

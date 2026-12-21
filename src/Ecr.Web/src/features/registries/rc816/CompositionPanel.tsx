@@ -41,7 +41,7 @@ import { DateOnlyInput } from './DateOnlyInput';
 import { serverMessage } from './serverMessage';
 import { SumIndicator } from './SumIndicator';
 
-/** Ключі кешу редактора master-detail — під доменом `registries`, щоб загальна інвалідація їх зачіпала. */
+/** Cache keys of the master-detail editor — under the `registries` domain, so a general invalidation touches them. */
 export const compositionKeys = {
   rows: (code: string, parentId: number | null, asOf: string, q: string) =>
     ['registries', 'rc816', 'rows', code, parentId, asOf, q] as const,
@@ -49,13 +49,13 @@ export const compositionKeys = {
   tree: (code: string) => ['registries', 'rc816', 'tree', code] as const,
 };
 
-/** Сторінка рядків панелі: частини одного батька вміщаються в одну. */
+/** A page of panel rows: the parts of one parent fit into one. */
 const PanelPage = 500;
 
-/** Поле довідника, як його показує панель. */
+/** A registry field as the panel shows it. */
 type Field = RegistryDefinitionDto['fields'][number];
 
-/** Варіанти вибору для поля `Lookup`: записи довідника-цілі на дату. */
+/** Choice options for a `Lookup` field: entries of the target registry at the date. */
 function useLookupOptions(targetCode: string | null, asOf: string): { value: string; label: string }[] | null {
   const query = useQuery({
     queryKey: compositionKeys.options(targetCode ?? '', asOf),
@@ -73,7 +73,7 @@ function useLookupOptions(targetCode: string | null, asOf: string): { value: str
   );
 }
 
-/** Редактор однієї комірки за типом поля. */
+/** The editor of one cell by field type. */
 function CellEditor({
   field,
   row,
@@ -106,8 +106,8 @@ function CellEditor({
   }
 
   if (field.dataType === 'Lookup') {
-    // ⚠ Поточне значення лишається серед варіантів, навіть якщо ціль уже не чинна на дату: інакше
-    // select мовчки показав би «—», а збереження стерло б посилання, якого людина не чіпала.
+    // ⚠ The current value stays among the options even if the target is no longer valid at the date: otherwise
+    // the select would silently show "—", and saving would erase a reference the person did not touch.
     const known = options ?? [];
     const current =
       value !== '' && !known.some((option) => option.value === value)
@@ -127,7 +127,7 @@ function CellEditor({
   }
 
   if (field.dataType === 'Unit' || !['String', 'Int', 'Decimal', 'Date'].includes(field.dataType)) {
-    // Одиниця й обчислювані види правляться в картці запису, не в сітці частин.
+    // The unit and computed kinds are edited in the entry card, not in the parts grid.
     return <Text size="sm">{row.displays[field.code] ?? (value || '—')}</Text>;
   }
 
@@ -161,13 +161,13 @@ function ProblemText({ problems }: { readonly problems: readonly RowProblem[] })
 }
 
 /**
- * Одна панель редактора master-detail (`ФВ-8.16`, FEATURE-REGISTRY-TABLES §8.4): рядки довідника
- * (для частини — лише частини обраного батька), правка в таблиці, додавання й видалення, перевірка
- * і збереження ОДНИМ пакетом.
+ * One panel of the master-detail editor (`FR-8.16`, FEATURE-REGISTRY-TABLES §8.4): registry rows
+ * (for a part — only the parts of the chosen parent), editing in the table, adding and deleting, checking
+ * and saving as ONE batch.
  *
- * ⛔ Поле композиції в панелі частин не показується й не вводиться: його значення — батько з
- * панелі вище, і саме так «кілька пов'язаних довідників редагуються як одна таблиця без введення
- * ідентифікаторів руками».
+ * ⛔ The composition field is neither shown nor entered in the parts panel: its value is the parent from
+ * the panel above, and that is how "several related registries are edited as one table without entering
+ * identifiers by hand".
  */
 export function CompositionPanel({
   node,
@@ -182,17 +182,17 @@ export function CompositionPanel({
   onDirty,
 }: {
   readonly node: CompositionNode;
-  /** Батько композиції; `null` — верхня панель. */
+  /** The composition parent; `null` — the top panel. */
   readonly parentId: number | null;
-  /** Підпис батька для заголовка панелі частин. */
+  /** The parent label for the parts panel heading. */
   readonly parentLabel: string | null;
   readonly asOf: string;
   readonly readOnly: boolean;
   readonly registries: readonly RegistryDefDto[];
-  /** Обраний рядок (його частини показує панель нижче); `undefined` — панель без частин. */
+  /** The chosen row (the panel below shows its parts); `undefined` — a panel without parts. */
   readonly selectedId?: number | null | undefined;
   readonly onSelect?: ((id: number, label: string) => void) | undefined;
-  /** Нижча панель має незбережені зміни — перемкнути батька зараз означало б їх загубити. */
+  /** The lower panel has unsaved changes — switching the parent now would lose them. */
   readonly selectionLocked?: boolean | undefined;
   readonly onDirty: (code: string, count: number) => void;
 }): JSX.Element {
@@ -202,8 +202,8 @@ export function CompositionPanel({
   const queryClient = useQueryClient();
 
   const [search, setSearch] = useState('');
-  // ⚠ Пошук — після паузи, як у сітці даних (rc812): кожна літера інакше давала окремий запит і
-  // новий ключ, а таблиця на кожну літеру зникала до відповіді (L9-19).
+  // ⚠ Search — after a pause, as in the data grid (rc812): otherwise every letter gave a separate request and
+  // a new key, and the table disappeared on every letter until the response (L9-19).
   const [debouncedSearch] = useDebouncedValue(search, 300);
   const [edits, setEdits] = useState<PendingRow[] | null>(null);
   const [result, setResult] = useState<RegistryBatchResult | null>(null);
@@ -222,7 +222,7 @@ export function CompositionPanel({
       ),
     initialPageParam: null as string | null,
     getNextPageParam: (page) => page.nextCursor,
-    // Попередні рядки лишаються на екрані, доки не прийшла відповідь на новий пошук.
+    // The previous rows stay on screen until the response to the new search arrives.
     placeholderData: keepPreviousData,
     refetchOnWindowFocus: false,
   });
@@ -231,8 +231,8 @@ export function CompositionPanel({
     () => (rowsQuery.data?.pages ?? []).flatMap((page) => page.items).map(fromServer),
     [rowsQuery.data],
   );
-  // ⚠ Правки — знімок рядків на момент першої правки; сторінки, довантажені «Показати ще» ПІСЛЯ
-  // неї, доливаються до знімка (перед новими рядками), інакше кнопка «нічого не робила» (L9-09).
+  // ⚠ Edits — a snapshot of the rows at the moment of the first edit; pages loaded by "Show more" AFTER
+  // it are added to the snapshot (before the new rows), otherwise the button "did nothing" (L9-09).
   const rows = useMemo(() => {
     if (edits === null) return serverRows;
     const known = new Set(edits.map((row) => row.key));
@@ -261,8 +261,8 @@ export function CompositionPanel({
   const manualCode = definition.codeMode !== 'Auto';
   const external = definition.sourceKind === 'External';
   const locked = readOnly || external;
-  // ⚠ Поки пакет у дорозі, правки заблоковані: після успіху `setEdits(null)` знімає ВСІ правки,
-  // і набране під час запиту зникло б мовчки, а сітка показала б серверне значення.
+  // ⚠ While the batch is in flight, edits are blocked: after success `setEdits(null)` removes ALL edits,
+  // and what was typed during the request would vanish silently, and the grid would show the server value.
   const inputLocked = locked || busy;
 
   function edit(change: (all: readonly PendingRow[]) => PendingRow[]): void {
@@ -282,18 +282,18 @@ export function CompositionPanel({
       if (report.applied) {
         setEdits(null);
         showDone(t('registries.rc816.saved', { count: items.length }));
-        // ⚠ Увесь домен, а не лише свої ключі: сітка даних того самого довідника (rc812), перелік
-        // записів і варіанти `Lookup` інакше лишались зі старим `version` — правка там давала б
-        // `entryChanged` на щойно збережений рядок. Сторінка впливу (RT-25) — окремий ключ поза
-        // доменом (`RegistryImpactPage` `impactKey`), її перелік зачеплених теж застарів (L9-21).
+        // ⚠ The whole domain, not only its own keys: the data grid of the same registry (rc812), the entry list
+        // and the `Lookup` options would otherwise stay with the old `version` — an edit there would give
+        // `entryChanged` on the just-saved row. The impact page (RT-25) is a separate key outside the
+        // domain (`RegistryImpactPage` `impactKey`), its affected list went stale too (L9-21).
         await Promise.all([
           queryClient.invalidateQueries({ queryKey: queryKeys.registries.all() }),
           queryClient.invalidateQueries({ queryKey: ['registry-impact', code] }),
         ]);
       }
     } catch (error) {
-      // ⚠ `422 ECR-REG-4221` — порушене правило рівня `Error` після всього пакета: відмова по суті,
-      // не аварія; правки лишаються на місці, щоб людина виправила Σ і зберегла ще раз.
+      // ⚠ `422 ECR-REG-4221` — an `Error`-level rule violated after the whole batch: a refusal on the merits,
+      // not a failure; the edits stay in place so the person can fix Σ and save again.
       setFailure(error);
     } finally {
       setBusy(false);
@@ -393,8 +393,8 @@ export function CompositionPanel({
                           onChange={(event) => edit((all) => setCode(all, row.key, event.currentTarget.value))}
                         />
                       ) : onSelect !== undefined && row.id !== null ? (
-                        // ⚠ Причина вголос: поки нижчий рівень не збережено, інший
-                        // рядок не обрати, і без пояснення кнопка просто «мертва».
+                        // ⚠ The reason aloud: while the lower level is unsaved, another
+                        // row cannot be chosen, and without an explanation the button is simply "dead".
                         <DisabledReason
                           reason={selectionLocked === true && !selected ? t('registries.rc816.selectionLocked') : null}
                         >

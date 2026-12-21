@@ -24,11 +24,11 @@ function validity(item: EntryReference): string {
 }
 
 /**
- * «Де використовується» вузол структури: дозволи, що на нього посилаються (макет N2: дозвіл · тип · термін · речовини).
- * Дані - `GET /registries/{code}/entries/{id}/references`.
+ * "Where used" of a structure node: permits referencing it (mockup N2: permit · type · term · substances).
+ * Data - `GET /registries/{code}/entries/{id}/references`.
  *
- * ⚠ Порожній перелік - це «жоден дозвіл ще не посилається», а не «невідомо»: до N3 (таблиці дозволів) сервер повертає
- * порожньо, і текст про це чесно каже «поки що». Збій читання - окрема відмова з «Повторити», не порожній стан.
+ * ⚠ An empty list means "no permit references it yet", not "unknown": before N3 (permit tables) the server returns
+ * empty, and the text honestly says "for now". A read failure is a separate refusal with "Retry", not an empty state.
  */
 export function WhereUsed({ registryCode, entryId }: WhereUsedProps): JSX.Element {
   const references = useEntryReferences(registryCode, entryId);

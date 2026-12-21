@@ -5,12 +5,12 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { SheetActions } from '../SheetActions';
 
 /**
- * P-1129-ACCESS (AC-38), P-1201-OWNER-REOPEN і P-1130-ADMIN-ALL (AC-44, AC-45): дії аркуша за рішеннями картки — власник
- * повертає поданий і затверджений аркуш без `Document.Reopen`, адміністратор документів має всі дії без гранта й маршруту.
+ * P-1129-ACCESS (AC-38), P-1201-OWNER-REOPEN and P-1130-ADMIN-ALL (AC-44, AC-45): sheet actions per the card's decisions: the owner
+ * returns a submitted and approved sheet without `Document.Reopen`, the document administrator has all actions without a grant or route.
  *
- * ⛔ Мутації: прибрати гілку `myAccess === 'Owner'` у `canReopen` — червоніє «власник»; прибрати `administersAll` з `grant` —
- * червоніє «адміністратор»; повернути умову `state === 'Submitted'` — червоніє «затверджений»; `myAccess` будь-який —
- * червоніють «виконавець» і «супервізор»; без `OwnerScoped` — «Legacy»; без заборон у `mayWorkflow` — «заборона».
+ * ⛔ Mutations: remove the `myAccess === 'Owner'` branch in `canReopen` and "owner" goes red; remove `administersAll` from `grant` and
+ * "administrator" goes red; restore the `state === 'Submitted'` condition and "approved" goes red; any `myAccess` and
+ * "executor" and "supervisor" go red; without `OwnerScoped` "Legacy"; without the prohibitions in `mayWorkflow` "prohibition".
  */
 const DocumentId = 1;
 const SheetDefId = 42;
@@ -77,7 +77,7 @@ describe('SheetActions: режим власника й адміністрато�
     expect(await screen.findByRole('button', { name: Reopen })).toBeTruthy();
   });
 
-  // ✎ P-1201-OWNER-REOPEN (людина 01.12): доти затверджений власник повертав лише з правом.
+  // ✎ P-1201-OWNER-REOPEN (human 01.12): until then an approved owner could return only with the permission.
   it('власник повертає ЗАТВЕРДЖЕНИЙ аркуш без Document.Reopen', async () => {
     show('Approved', Owner, { 'Project:7': 'Submit' });
     expect(await screen.findByRole('button', { name: Reopen })).toBeTruthy();
@@ -122,8 +122,8 @@ describe('SheetActions: режим власника й адміністрато�
     expect(await screen.findByRole('button', { name: Reopen })).toBeTruthy();
   });
 
-  // ✎ P-1201-DEPUTY. ⛔ Мутації: `actsAsDeputy` не передавати в `effectiveGrant` — червоне «подає»; `canReopenSheets` прибрати
-  // з `canReopen` — червоне «перевідкриває»; без перевірки заборон — «заборона».
+  // ✎ P-1201-DEPUTY. ⛔ Mutations: do not pass `actsAsDeputy` to `effectiveGrant` and "submits" goes red; remove `canReopenSheets`
+  // from `canReopen` and "reopens" goes red; without the prohibition check, "prohibition".
   const Deputy = {
     documentAccessMode: 'OwnerScoped', myAccess: 'ViewAll', actsAsDeputy: true, canApproveSheets: true, canReopenSheets: true,
   };

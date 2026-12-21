@@ -4,10 +4,10 @@ import { MantineProvider } from '@mantine/core';
 import { MemoryRouter } from 'react-router-dom';
 
 /**
- * Шапка сторінки бере фокус при монтуванні, але не відбирає той, що людина вже поставила сама
- * (e2e `gridPasteAfterEditor`: `focusin` на заголовку роззброює вставку; `navbarCollapse`: Enter на
- * кнопці меню, а фокус падає на `h1`). Модуль перезавантажується в кожному тесті: «перше
- * монтування після завантаження» — стан модуля.
+ * The page header takes focus on mount, but does not take away focus that the person already set themselves
+ * (e2e `gridPasteAfterEditor`: `focusin` on the heading disarms paste; `navbarCollapse`: Enter on
+ * the menu button, while focus falls on `h1`). The module is reloaded in every test: "the first
+ * mount after loading" is module state.
  */
 
 async function mount(): Promise<HTMLElement> {
@@ -64,7 +64,7 @@ describe('PageHeader: фокус, який людина вже поставил�
       { container: slot },
     );
 
-    // ⛔ Мутація «безумовний фокус» (стара поведінка) віддає фокус заголовку.
+    // ⛔ The mutation "unconditional focus" (old behaviour) gives focus to the heading.
     expect(document.activeElement).toBe(cell);
     expect(view.getByRole('heading', { level: 1 })).not.toBe(document.activeElement);
   });
@@ -139,7 +139,7 @@ describe('PageHeader: фокус, який людина вже поставил�
       </MantineProvider>,
     );
 
-    // ⛔ Мутація «без перевірки дій на екрані» віддає фокус заголовку.
+    // ⛔ The mutation "without the on-screen actions check" gives focus to the heading.
     expect(document.activeElement).toBe(document.body);
     expect(view.getByRole('heading', { level: 1 })).not.toBe(document.activeElement);
   });

@@ -7,13 +7,13 @@ import { SourceEventsTable } from '@/features/sources/SourceEventsTable';
 import { testTheme } from '@/test/render';
 
 /**
- * Таблиця подій сутності: стани «помилка», «порожньо», «завантаження»
+ * Entity event table: "error", "empty", "loading" states
  * (`ФВ-14.22`, `ФВ-14.25`).
  *
- * ⛔ Дефект, який закрив тест «у дорозі»: поки перша сторінка подій летіла,
- * під фільтрами не було НІЧОГО — ні таблиці, ні «подій немає», ні ознаки
- * завантаження. Порожнє місце під фільтрами читалося як «подій немає», а на
- * повільному PI Web API запит триває секунди.
+ * ⛔ The defect closed by the "in flight" test: while the first page of events was in flight,
+ * there was NOTHING under the filters: no table, no "no events", no sign of
+ * loading. The empty space under the filters read as "no events", and on a
+ * slow PI Web API the request takes seconds.
  */
 configure({ asyncUtilTimeout: 10_000 });
 
@@ -27,7 +27,7 @@ function serve(events: () => Promise<Response>): void {
 
       if (path === Events) return events();
 
-      // Решта (каталог рядків тощо) таблиці не потрібна.
+      // The table needs nothing else (string catalog, etc.).
       return new Response('null', { status: 200, headers: { 'Content-Type': 'application/json' } });
     }),
   );
@@ -100,7 +100,7 @@ describe('SourceEventsTable — стани', () => {
     serve(() => new Promise<Response>(() => undefined));
     show();
 
-    // Фільтри вже намальовано — отже рендер відбувся, а запит подій висить.
+    // The filters are already drawn, so rendering happened, and the events request is hanging.
     expect(await screen.findByText('⟦sourceEvents.title⟧')).toBeTruthy();
     expect(document.querySelector('[data-source-events] .mantine-Loader-root')).toBeTruthy();
     expect(screen.queryByText('⟦sourceEvents.empty⟧')).toBeNull();

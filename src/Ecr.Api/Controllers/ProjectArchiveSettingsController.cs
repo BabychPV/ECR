@@ -40,7 +40,7 @@ public sealed class ProjectArchiveSettingsController(
     /// </summary>
     /// <param name="ct">Скасування.</param>
     [HttpGet("transfer-preview")]
-    // ⛔ S-9 (аудит 17.12): важкий запит без межі частоти — та сама межа, що в пошуку (30 за 10 с на користувача).
+    // ⛔ S-9 (audit 17.12): a heavy query without a rate limit — the same limit as in search (30 per 10 s per user).
     [EnableRateLimiting(SearchRateLimitPolicy.PolicyName)]
     [ProducesResponseType<ArchiveTransferPreviewView>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]

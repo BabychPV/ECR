@@ -1,16 +1,16 @@
 import type { ColumnData, ColumnGrouping, ColumnRegular } from '@revolist/revogrid';
 
 /**
- * Групові заголовки колонок (до 3 рівнів) над рядком колонок.
+ * Group column headers (up to 3 levels) above the column row.
  *
- * Контракт: `TableSliceDto.headerGroups` — плоский перелік груп (`id`, `parentId`, `label`),
- * `ColumnDto.headerGroupId` — найглибша група колонки. Сервер гарантує суміжність: одна група —
- * один безперервний проміжок колонок, тож дерево будується одним проходом.
+ * Contract: `TableSliceDto.headerGroups` — a flat list of groups (`id`, `parentId`, `label`),
+ * `ColumnDto.headerGroupId` — the column's deepest group. The server guarantees contiguity: one group is
+ * one continuous span of columns, so the tree is built in one pass.
  *
- * RevoGrid (4.11) не має rowspan: колонки без групи (або з меншою глибиною) отримують ПОРОЖНІ
- * клітинки групових рядків над собою. Їх перекриває сама клітинка колонки: клас `ecr-hg-up-N`
- * піднімає її на N рядків угору (`headerGroups.css`). Це перевірено спайком; `columnProperties`
- * повертає ЛИШЕ `class` — повернутий `style` ламає гідрацію.
+ * RevoGrid (4.11) has no rowspan: columns without a group (or with a smaller depth) get EMPTY
+ * group-row cells above them. They are covered by the column cell itself: the class `ecr-hg-up-N`
+ * raises it N rows up (`headerGroups.css`). This was verified with a spike; `columnProperties`
+ * returns ONLY `class` — a returned `style` breaks hydration.
  */
 
 export interface HeaderGroupInput {
@@ -22,21 +22,21 @@ export interface HeaderGroupInput {
 export interface HeaderGroupColumnInput {
   readonly code: string;
   readonly headerGroupId?: number | null;
-  /** Назва колонки без одиниці й зірочки (`ColumnDto.header`) - для згортання групи з тією ж назвою. */
+  /** Column name without unit and asterisk (`ColumnDto.header`) - for collapsing a group with the same name. */
   readonly header?: string | null;
 }
 
-/** Межа глибини з контракту (`maxHeaderGroupDepth`). */
+/** Depth limit from the contract (`maxHeaderGroupDepth`). */
 export const MaxHeaderGroupDepth = 3;
 
-/** Клас вузла групи (клітинка групового рядка) і мітка всередині неї. */
+/** Class of the group node (a group-row cell) and the label inside it. */
 export const HeaderGroupCellClass = 'ecr-hg-grp';
 export const HeaderGroupLabelClass = 'ecr-hg-label';
 
 type Props = Record<string, unknown>;
 type PropsFn = (...args: never[]) => unknown;
 
-/** Підпис шляху групи для читалки: «Група / Підгрупа». */
+/** Group path label for the screen reader: "Group / Subgroup". */
 export const PathSeparator = ' / ';
 
 function pathOf(
@@ -89,7 +89,7 @@ function withSpan(column: ColumnRegular, up: number, path: readonly HeaderGroupI
       ? originalTemplate
       : ((h: Parameters<NonNullable<ColumnRegular['columnTemplate']>>[0], props: Parameters<NonNullable<ColumnRegular['columnTemplate']>>[1]) =>
           h('span', { class: 'ecr-hg-leaf' }, [
-            // Читалка чує шлях групи перед назвою колонки; очі бачать його у груповому рядку.
+            // The screen reader hears the group path before the column name; eyes see it in the group row.
             h('span', { class: 'ecr-header-sr' }, `${pathText}: `),
             originalTemplate === undefined ? String(column.name ?? '') : originalTemplate(h, props),
           ])) as ColumnRegular['columnTemplate'];
@@ -110,8 +110,8 @@ interface OpenGroup {
 const normalizedLabel = (value: unknown): string => String(value ?? '').trim().toLocaleLowerCase();
 
 /**
- * ✎ doc-header-1366-3 (Water Report): група з ОДНІЄЇ колонки, чия назва збігається з назвою групи («January» над «January»),
- * не потрібна - колонка лишається одним рядком шапки («January, m3»), а не двома однаковими.
+ * ✎ doc-header-1366-3 (Water Report): a group of ONE column whose name matches the group name ("January" above "January"),
+ * is not needed - the column stays a single header row ("January, m3"), not two identical ones.
  */
 function redundantGroupIds(
   gridColumns: readonly ColumnRegular[],
@@ -145,11 +145,11 @@ function redundantGroupIds(
 }
 
 /**
- * Перетворює плоский перелік колонок сітки на дерево `ColumnData`. Колонки, які не є колонками
- * даних (`code` відсутній у `columns`, наприклад колонка підпису рядка), лишаються без групи.
+ * Turns a flat list of grid columns into a `ColumnData` tree. Columns that are not data
+ * columns (`code` absent from `columns`, e.g. the row-label column) stay without a group.
  *
- * Без груп (порожній `groups` або жодна колонка не посилається на групу) повертається САМЕ
- * вхідний масив — сітка з одним рядком шапки не змінюється.
+ * Without groups (empty `groups` or no column refers to a group) EXACTLY the
+ * input array is returned — a grid with one header row does not change.
  */
 export function withHeaderGroups(
   gridColumns: readonly ColumnRegular[],
@@ -187,7 +187,7 @@ export function withHeaderGroups(
         children: [] as (ColumnGrouping | ColumnRegular)[],
         columnTemplate: (h: (tag: string, props: Props, children: string) => unknown) =>
           h('span', { class: HeaderGroupLabelClass }, group.label),
-        // `aria-colspan` читається на момент малювання, коли всі діти вже додані.
+        // `aria-colspan` is read at draw time, when all children have already been added.
         columnProperties: () => ({ class: HeaderGroupCellClass, 'aria-colspan': span.columns }),
       } as unknown as OpenGroup['node'];
 
@@ -203,17 +203,17 @@ export function withHeaderGroups(
   return result;
 }
 
-/** Відступ мітки від країв видимої частини клітинки, px. */
+/** Label inset from the edges of the cell's visible part, px. */
 const LabelGap = 6;
-/** Мінімальна ширина видимої частини, з якої підпис ще показується, px. */
+/** Minimum width of the visible part at which the label is still shown, px. */
 const MinVisibleLabelWidth = 28;
 
 /**
- * «Липка» мітка групи: центрує підпис над ВИДИМОЮ частиною клітинки групи, а не над усією (група
- * ширша за вікно прокрутки не втрачає підпис, коли її перша колонка пішла за край). CSS `sticky`
- * тут не працює — `.header-content` має `overflow: hidden`. Мітка не залишає клітинки.
+ * "Sticky" group label: centres the label over the VISIBLE part of the group cell, not over the whole one (a group
+ * wider than the scroll window does not lose its label when its first column went past the edge). CSS `sticky`
+ * does not work here — `.header-content` has `overflow: hidden`. The label does not leave the cell.
  *
- * @returns функція зняття слухачів.
+ * @returns function that removes the listeners.
  */
 export function attachStickyGroupLabels(grid: HTMLElement): () => void {
   let frame = 0;
@@ -233,16 +233,16 @@ export function attachStickyGroupLabels(grid: HTMLElement): () => void {
       const box = cell.getBoundingClientRect();
       const visibleLeft = Math.max(box.left, viewport.left);
       const visibleRight = Math.min(box.right, viewport.right);
-      // Мітка природно стоїть по центру клітинки (`margin: 0 auto`), тож відлік — від центру клітинки.
-      // `scrollWidth` — повна ширина тексту незалежно від поточного `max-width`.
+      // The label naturally sits at the cell's centre (`margin: 0 auto`), so the offset is counted from the cell's centre.
+      // `scrollWidth` — the full text width regardless of the current `max-width`.
       const full = label.scrollWidth;
       const available = Math.max(0, Math.min(visibleRight - visibleLeft, box.width) - 2 * LabelGap);
-      // Видима частина вужча за мінімум — підпис ховається (не показуємо обрізок «eb»); інакше ужимається з «…».
+      // The visible part is narrower than the minimum — the label is hidden (we don't show a fragment like "eb"); otherwise it is shrunk with "…".
       const hidden = available < MinVisibleLabelWidth;
       const width = Math.min(full, available);
       const maxWidth = hidden || width >= full ? '' : `${Math.floor(width)}px`;
       const wanted = (visibleLeft + visibleRight) / 2 - (box.left + box.right) / 2;
-      // Мітка не виходить за клітинку групи.
+      // The label does not go beyond the group cell.
       const room = Math.max(0, (box.width - Math.min(full, width)) / 2);
       const shift = Math.round(Math.max(-room, Math.min(room, wanted)));
       const value = shift === 0 ? '' : `translateX(${shift}px)`;
@@ -267,8 +267,8 @@ export function attachStickyGroupLabels(grid: HTMLElement): () => void {
     scroller?.addEventListener('scroll', schedule, { passive: true });
   };
 
-  // RevoGrid зсуває шапку ПІСЛЯ події scroll (трансформація стилем), тож слухаємо ще й `style`;
-  // власні правки міток (`transform`, `max-width`, `visibility`) ігноруємо, щоб не зациклитись.
+  // RevoGrid shifts the header AFTER the scroll event (a style transform), so we also listen to `style`;
+  // we ignore the labels' own changes (`transform`, `max-width`, `visibility`) to avoid looping.
   const observer = new MutationObserver((records) => {
     const foreign = records.some(
       (record) => record.type === 'childList' || !(record.target instanceof HTMLElement && record.target.classList.contains(HeaderGroupLabelClass)),

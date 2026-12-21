@@ -5,11 +5,11 @@ using Microsoft.AspNetCore.Mvc;
 namespace Ecr.Api.Controllers;
 
 /// <summary>
-/// Свіжість результатів після правки довідника (RT-25, FEATURE-REGISTRY-TABLES §5.10).
+/// Freshness of results after a registry edit (RT-25, FEATURE-REGISTRY-TABLES §5.10).
 /// </summary>
 /// <remarks>
-/// ⚠ Окремий контролер: <see cref="RegistriesController"/> уже несе сімнадцять обробників, а тут
-/// росте власний зріз — читання зачеплених документів і (наступним кроком) постановка перерахунку.
+/// ⚠ A separate controller: <see cref="RegistriesController"/> already carries seventeen handlers, while here
+/// its own slice grows — reading affected documents and (as a next step) queueing a recalculation.
 /// </remarks>
 [ApiController]
 [Route("api/v1/registries")]

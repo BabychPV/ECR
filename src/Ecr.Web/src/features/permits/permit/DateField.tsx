@@ -1,14 +1,14 @@
 import { lazy, Suspense, type JSX } from 'react';
 import { Input, Skeleton } from '@mantine/core';
 
-// Поле дати — `@mantine/dates` разом зі стилями, лише за `import()` (бюджет маршруту, D-132; D15-09: не нативне `type="date"`).
+// Date field — `@mantine/dates` together with its styles, only via `import()` (route budget, D-132; D15-09: not the native `type="date"`).
 const DateOnlyInput = lazy(async () => ({
   default: (await import('@/shared/dates/DateInputWithStyles')).DateOnlyInput,
 }));
 
 export interface DateFieldProps {
   readonly label: string;
-  /** `yyyy-MM-dd`; порожньо — дати немає. */
+  /** `yyyy-MM-dd`; empty — no date. */
   readonly value: string;
   readonly onChange: (value: string) => void;
   readonly description?: string | undefined;
@@ -18,11 +18,11 @@ export interface DateFieldProps {
 }
 
 /**
- * Поле бізнес-дати форм екрана дозволу: значення — рядок `yyyy-MM-dd`, як його віддає й приймає сервер.
- * `DateOnlyInput` ні помилки, ні `required` не знає, тож зірочка йде в підпис, а відмова — рядком під полем.
+ * Business date field of the permit screen forms: the value is a `yyyy-MM-dd` string, as the server returns and accepts it.
+ * `DateOnlyInput` knows neither errors nor `required`, so the asterisk goes into the label and the refusal into a line under the field.
  *
- * ⛔ Скелет, поки вантажиться чанк дат, має `role="status"`: `aria-label` на голому `div` — axe serious
- * `aria-prohibited-attr` (PA-U-10, нестабільно: ловиться лише у вікні між першим рендером і чанком).
+ * ⛔ The skeleton, while the dates chunk loads, has `role="status"`: `aria-label` on a bare `div` is axe serious
+ * `aria-prohibited-attr` (PA-U-10, unstable: caught only in the window between the first render and the chunk).
  */
 export function DateField({ label, value, onChange, description, error, required, disabled }: DateFieldProps): JSX.Element {
   const shown = required === true ? `${label} *` : label;

@@ -3,17 +3,17 @@ import { rowBody, type RowDefDto, type RowDraft } from './row';
 
 /**
  * Звернення редактора рядків (`W5.2`) — за зразком `sheetApi.ts` (`ФВ-2.1`,
- * `W5.0`) і `columnApi.ts`.
+ * `W5.0`) and `columnApi.ts`.
  *
- * ⚠ Таблиця адресується числовим `tableId` — рядок і колонка сиблінги під
- * тією самою таблицею, тому адресуються однаково (див. коментар класу в
+ * ⚠ A table is addressed by a numeric `tableId` — a row and a column are siblings under
+ * the same table, so they are addressed the same way (see the class comment in
  * `Ecr.Application.Templates.SaveRowDefHandler`).
  */
 
 /**
- * Записує рядок; створює його, якщо ключа ще немає.
+ * Writes a row; creates it if the key does not exist yet.
  *
- * ⚠ `PUT`, а не `POST` — та сама причина, що й у `saveSheet`/`saveColumn`
+ * ⚠ `PUT`, not `POST` — the same reason as in `saveSheet`/`saveColumn`
  * (`D2-147`).
  */
 export function saveRow(

@@ -8,11 +8,11 @@ import { loadCatalog } from '@/shared/i18n';
 import { TemplateVersionPage } from '@/pages/admin/TemplateVersionPage';
 
 /**
- * ✎ D-474, п. 2: сторінка версії показує «Layout» зі СТРУКТУРИ версії (`TemplateStructureDto.layout`):
- * чернетка (`isEditable`, право `Template.Edit`) — список, опублікована — значок лише для читання.
+ * ✎ D-474, item 2: the version page shows "Layout" from the version STRUCTURE (`TemplateStructureDto.layout`):
+ * a draft (`isEditable`, permission `Template.Edit`) - a list, a published one - a read-only badge.
  *
- * ⛔ Мутаційний доказ: прибрати `TemplateLayoutControl` зі сторінки — обидва тести червоніють; передати
- * `editable={true}` завжди — червоніє тест опублікованої версії.
+ * ⛔ Mutation proof: remove `TemplateLayoutControl` from the page - both tests go red; pass
+ * `editable={true}` always - the published version test goes red.
  */
 const SeededStrings: Record<string, string> = {
   'version.title': 'Template version',

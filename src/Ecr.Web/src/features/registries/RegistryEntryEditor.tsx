@@ -24,18 +24,18 @@ import { usePendingLoading } from '@/features/common/usePendingLoading';
 import { isExternalRegistry, isGasCompositionRegistryCode } from './externalRegistry';
 import { useSystemRegistryCodes } from './systemRegistryCodes';
 
-// ✎ D-132: `isExternalRegistry` — у `./externalRegistry`, щоб сторінка даних довідника не тягнула редактор запису
-// в чанк маршруту заради однієї перевірки. Реекспорт — для наявних імпортів.
+// ✎ D-132: `isExternalRegistry` is in `./externalRegistry`, so the registry data page does not pull the entry editor
+// into the route chunk for the sake of one check. The re-export is for existing imports.
 export { isExternalRegistry };
 
-/** A1-02: поле дати — за `import()` (`D-132`), той самий прийом, що `DocumentHeaderPanel`. */
+/** A1-02: the date field is behind `import()` (`D-132`), the same technique as `DocumentHeaderPanel`. */
 const DateOnlyInput = lazy(async () => ({
   default: (await import('@/shared/dates/DateInputWithStyles')).DateOnlyInput,
 }));
 
 type RegistryEntryDetailDto = components['schemas']['RegistryEntryDetailDto'];
 
-/** Ключ `GET …/entries/{id}` — під префіксом `entries(code)`, тож інвалідується з переліком. */
+/** Key of `GET …/entries/{id}` — under the prefix `entries(code)`, so it is invalidated with the list. */
 function registryEntryKey(
   code: string,
   entryId: number,
@@ -43,15 +43,15 @@ function registryEntryKey(
   return ['registries', 'entries', code, 'detail', entryId] as const;
 }
 
-/** D14: `422 ECR-REG-4222` — запис без назви жодною мовою. */
+/** D14: `422 ECR-REG-4222` — an entry without a name in any language. */
 export const EntryNameRequiredKey = 'err.ECR-REG-4222.entryNameRequired';
 
-/** Чи відмова сервера — «назва запису обов'язкова» (її показує поле назви, а не сповіщення). */
+/** Whether the server refusal is "entry name is required" (shown by the name field, not by a notification). */
 export function isEntryNameRequired(error: unknown): boolean {
   return error instanceof EcrApiError && error.problem.extensions2?.['messageKey'] === EntryNameRequiredKey;
 }
 
-/** Стан форми запису. */
+/** Entry form state. */
 interface EntryFormState {
   readonly code: string;
   readonly display: LocalizedValue;
@@ -60,12 +60,12 @@ interface EntryFormState {
 
 const EmptyForm: EntryFormState = { code: '', display: {}, values: {} };
 
-/** Стан форми з повного запису (X-03, R-04). */
+/** Form state from a full entry (X-03, R-04). */
 function entryFormOf(detail: RegistryEntryDetailDto): EntryFormState {
   const values: Record<string, string> = {};
 
   for (const [field, value] of Object.entries(detail.values)) {
-    // ⚠ `null` з сервера — поле не заповнене; у формі це порожній рядок.
+    // ⚠ `null` from the server — the field is not filled; in the form it is an empty string.
     values[field] = (value as string | null) ?? '';
   }
 
@@ -73,12 +73,12 @@ function entryFormOf(detail: RegistryEntryDetailDto): EntryFormState {
 }
 
 /**
- * Тіло запису: лише ЗМІНЕНЕ відносно того, з чим форму відкрили.
+ * Entry body: only what CHANGED relative to what the form was opened with.
  *
- * ⛔ X-03/R-04: назва везе всі мови форми, а мову, яку людина СВІДОМО стерла,
- * — порожнім рядком (сервер зливає назву з наявною: відсутня мова лишається,
- * порожня — прибирається). Значення полів — лише ті, що змінилися; стерте
- * поле — `null` («очистити»). Незмінене не їде зовсім, тож не перезаписується.
+ * ⛔ X-03/R-04: the name carries all form languages, and a language the person DELIBERATELY erased
+ * — as an empty string (the server merges the name with the existing one: a missing language stays,
+ * an empty one is removed). Field values — only those that changed; an erased
+ * field — `null` ("clear"). What is unchanged is not sent at all, so it is not overwritten.
  */
 export function entryBody(
   registry: RegistryDefDto,
@@ -102,9 +102,9 @@ export function entryBody(
   }
 
   return {
-    // ⛔ `id: null` означає СТВОРЕННЯ. Той самий ендпоінт і на створення, і
-    // на правку: розділяти їх означало б два шляхи до одного інваріанта
-    // унікальності коду.
+    // ⛔ `id: null` means CREATE. The same endpoint serves both create and
+    // edit: separating them would mean two paths to one code
+    // uniqueness invariant.
     id: entry?.id ?? null,
     registryDefId: registry.id,
     code: current.code.trim(),
@@ -115,22 +115,22 @@ export function entryBody(
 }
 
 /**
- * Заведення і правка запису довідника (`ФВ-8.12`).
+ * Creating and editing a registry entry (`FR-8.12`).
  *
- * ⛔ Дії не було в інтерфейсі: сторож вважав `POST /registries/{code}/entries`
- * досяжним, бо клієнт ЧИТАЄ ту саму адресу (`A7-42`). Довідники — це те, на
- * що посилаються колонки типу `Lookup`; без жодного запису такі колонки не
- * пропонують нічого, і документ заповнити неможливо.
+ * ⛔ The action was not in the UI: the guard considered `POST /registries/{code}/entries`
+ * reachable because the client READS the same address (`A7-42`). Registries are what
+ * `Lookup` columns refer to; with no entry at all such columns
+ * offer nothing, and a document cannot be filled in.
  *
- * ⛔ X-03/R-04 (четвертий раунд UX, critical): правка відкривалася з РЯДКА
- * ПЕРЕЛІКУ — там назва однією мовою і немає значень полів. Форма підставляла
- * назву під `en`, поля лишала порожніми, і збереження стирало переклади назви.
- * Тепер правка чекає `GET …/entries/{id}` (усі мови й значення) і шле лише
- * змінене (`entryBody`).
+ * ⛔ X-03/R-04 (fourth UX round, critical): editing opened from a LIST ROW —
+ * where the name is in one language and there are no field values. The form put the
+ * name under `en`, left the fields empty, and saving erased the name translations.
+ * Now an edit waits for `GET …/entries/{id}` (all languages and values) and sends only
+ * what changed (`entryBody`).
  *
- * ⚠ Стан форми живе у внутрішньому `EntryForm`, який монтується лише поки
- * діалог відкритий: повторне відкриття (зокрема «New entry» після збереження)
- * завжди починає з чистого стану, без ручного скидання.
+ * ⚠ The form state lives in the inner `EntryForm`, which is mounted only while the
+ * dialog is open: reopening (including "New entry" after saving)
+ * always starts from a clean state, without a manual reset.
  */
 export function RegistryEntryEditor({
   registry,
@@ -159,7 +159,7 @@ export function RegistryEntryEditor({
   );
 }
 
-/** Завантажує запис цілком і лише тоді віддає форму. */
+/** Loads the entry in full and only then gives the form. */
 function ExistingEntry({
   registry,
   entry,
@@ -175,8 +175,8 @@ function ExistingEntry({
       apiFetch<RegistryEntryDetailDto>(
         `/api/v1/registries/${encodeURIComponent(registry.code)}/entries/${String(entry.id)}`,
       ),
-    // ⚠ Форма бере стан із відповіді один раз при монтуванні — кешована з
-    // минулого відкриття відповідь підставила б те, чого вже немає.
+    // ⚠ The form takes its state from the response once on mount — a response cached from
+    // the last opening would substitute what no longer exists.
     gcTime: 0,
   });
 
@@ -191,7 +191,7 @@ function ExistingEntry({
   return (
     <>
       <EntryForm registry={registry} entry={entry} initial={entryFormOf(detail.data)} onClose={onClose} />
-      {/* S2: зв'язки лише у ЗАВЕДЕНОГО запису — у нового ще немає Id. */}
+      {/* S2: relations only for an EXISTING entry — a new one has no Id yet. */}
       <RegistryExternalKeysPanel registryCode={registry.code} entryId={entry.id} />
     </>
   );
@@ -210,12 +210,12 @@ function EntryForm({
 }): JSX.Element {
   const queryClient = useQueryClient();
 
-  // D-211: External — лише перегляд; поля й збереження неактивні, підказка каже, де правити.
-  // D-NEW: склад газу (`STREAM`, `STREAM_CASE`, `GAS_COMPOSITION`) пише лише сторінка «Склад газу» — тут теж перегляд.
+  // D-211: External — view only; the fields and saving are inactive, the hint says where to edit.
+  // D-NEW: gas composition (`STREAM`, `STREAM_CASE`, `GAS_COMPOSITION`) is written only by the "Gas composition" page — view only here too.
   const systemCodes = useSystemRegistryCodes();
   const gasComposition = isGasCompositionRegistryCode(registry.code, systemCodes.data);
-  // ✎ #1242 огляд: коди ще невідомі (йдуть або сервер відмовив) — теж лише перегляд, інакше довідник складу газу
-  // на мить (або назавжди, при відмові) був би редагованим.
+  // ✎ #1242 review: the codes are still unknown (loading or the server refused) — view only too, otherwise the gas composition registry
+  // would be editable for a moment (or forever, on refusal).
   const readOnly = isExternalRegistry(registry) || gasComposition || systemCodes.data === undefined;
 
   const [code, setCode] = useState(initial.code);
@@ -236,16 +236,16 @@ function EntryForm({
       onClose();
       showDone(entry === null ? t('registries.entryCreated') : t('registries.entrySaved'));
     },
-    // ⛔ D14: «назва обов'язкова» належить полю назви — показуємо під ним, без дубля сповіщенням.
+    // ⛔ D14: "name is required" belongs to the name field — shown under it, without a duplicate notification.
     onError: (error) => {
       if (!isEntryNameRequired(error)) showApiError(error);
     },
   });
 
-  // ⚠ `ФВ-14.26`: спінер на кнопці — лише після 100 мс дії, не з першого кадру.
+  // ⚠ `FR-14.26`: the spinner on the button — only after 100 ms of the action, not from the first frame.
   const upsertLoading = usePendingLoading(upsert.isPending);
 
-  // Текст із каталогу мовою користувача (`detail` за `messageKey`); без нього — назва проблеми.
+  // Catalog text in the user's language (`detail` by `messageKey`); without it — the problem name.
   const nameProblem = isEntryNameRequired(upsert.error) ? problemText(upsert.error) : null;
 
   return (
@@ -271,7 +271,7 @@ function EntryForm({
           value={display}
           onChange={(next) => {
             setDisplay(next);
-            // Відмова стосувалася попередньої назви — після правки поля вона вже неправда.
+            // The refusal concerned the previous name — after the field is edited it is no longer true.
             if (upsert.error !== null) upsert.reset();
           }}
         />
@@ -282,31 +282,31 @@ function EntryForm({
         </Text>
       )}
 
-      {/* ⚠ Поля довідника описані в його схемі й у кожного свій тип. Поки
-          редактор приймає їх текстом: сервер знає типи і відхилить невідповідне
-          значення з поясненням. Типізоване поле на кожен тип — окрема робота,
-          і робити її наосліп, без жодного заведеного довідника, немає сенсу. */}
+      {/* ⚠ Registry fields are described in its schema and each has its own type. For now
+          the editor accepts them as text: the server knows the types and will reject a mismatching
+          value with an explanation. A typed field per type is separate work,
+          and doing it blind, without a single created registry, makes no sense. */}
       {registry.fields.length > 0 && (
         <Stack gap="xs" mt="sm">
           {registry.fields.map((field) => (
             <TextInput
               key={field.id}
-              // ⛔ X-16: підписом стояв код поля, описом — сирий тип (`Decimal`).
+              // ⛔ X-16: the label was the field code, the description — the raw type (`Decimal`).
               label={localized(field.nameL10n) || field.code}
-              // ⚠ `required`, а не « *» у тексті підпису: зірочку в підписі читач
-              // озвучує як «зірочка» і не знає, що поле обов'язкове.
+              // ⚠ `required`, not " *" in the label text: a screen reader announces an asterisk in a label
+              // as "asterisk" and does not know the field is required.
               required={field.isRequired}
               description={`${field.code} · ${dataTypeLabel(field.dataType)}`}
               value={values[field.code] ?? ''}
               disabled={readOnly}
               onChange={(event) => {
-                // ⛔ Той самий клас дефекту, що `CreateDocumentModal.tsx`:
-                // `event.currentTarget` React обнуляє одразу після завершення
-                // обробника, а апдейтер `setValues` читав його ЛІНИВО — під
-                // `StrictMode` (`main.tsx`) React навмисно кличе апдейтер
-                // ДВІЧІ, і другий виклик падає з `TypeError: Cannot read
-                // properties of null (reading 'value')`, розбиваючи весь
-                // застосунок без `ErrorBoundary` на маршруті.
+                // ⛔ The same defect class as `CreateDocumentModal.tsx`:
+                // React nulls `event.currentTarget` right after the handler
+                // finishes, and the `setValues` updater read it LAZILY — under
+                // `StrictMode` (`main.tsx`) React deliberately calls the updater
+                // TWICE, and the second call fails with `TypeError: Cannot read
+                // properties of null (reading 'value')`, crashing the whole
+                // app without an `ErrorBoundary` on the route.
                 const value = event.currentTarget.value;
 
                 setValues((current) => ({ ...current, [field.code]: value }));
@@ -336,15 +336,15 @@ function EntryForm({
 }
 
 /**
- * Вікно чинності запису (`ФВ-8.5`).
+ * The validity window of an entry (`FR-8.5`).
  *
- * ⛔ Це заміна видалення, а не додаткова властивість. Запис, який більше не
- * використовують, закривають датою: у комірках лежить його `Id`, і видалення
- * зробило б історичні документи нечитабельними.
+ * ⛔ This is a replacement for deletion, not an extra property. An entry that is no longer
+ * used is closed with a date: its `Id` lies in cells, and deletion
+ * would make historical documents unreadable.
  *
- * ⚠ Відповідь несе кількість зачеплених рядків документів — саме вони стають
- * **осиротілими** (`ФВ-8.13`) і блокують подання. Показати це число до того,
- * як людина дізнається про наслідок із відмови подання, — і є сенс дії.
+ * ⚠ The response carries the number of affected document rows — they are what becomes
+ * **orphaned** (`FR-8.13`) and block submission. Showing this number before
+ * how a person learns of the consequence from a submit refusal — and that is the point of the action.
  */
 export function ValidityEditor({
   registryCode,
@@ -374,8 +374,8 @@ export function ValidityEditor({
         {
           method: 'POST',
           body: JSON.stringify({
-            // ⚠ Порожнє поле — це `null`, тобто «без межі», а не порожній
-            // рядок: `DateOnly?` сервера розрізняє їх, і `''` дав би 400.
+            // ⚠ An empty field is `null`, i.e. "no bound", not an empty
+            // string: the server's `DateOnly?` tells them apart, and `''` would give 400.
             from: from.length === 0 ? null : from,
             to: to.length === 0 ? null : to,
           } satisfies SetValidityRequest),
@@ -389,7 +389,7 @@ export function ValidityEditor({
     onError: showApiError,
   });
 
-  // ⚠ `ФВ-14.26`: спінер на кнопці — лише після 100 мс дії, не з першого кадру.
+  // ⚠ `FR-14.26`: the spinner on the button — only after 100 ms of the action, not from the first frame.
   const saveLoading = usePendingLoading(save.isPending);
 
   return (
@@ -417,8 +417,8 @@ export function ValidityEditor({
         <Button
           loading={saveLoading}
           onClick={() => {
-            // ⛔ B145b: діалог, що закривається (`entry` уже знято, `Modal` ще ~200 мс у DOM), не шле запит —
-            // зонд: другий клік слав `POST …/entries/0/validity` (адреса читала `entry` на момент кліку).
+            // ⛔ B145b: a closing dialog (`entry` already cleared, `Modal` still ~200 ms in the DOM) sends no request —
+            // probe: a second click sent `POST …/entries/0/validity` (the address read `entry` at click time).
             if (entry === null || save.isPending) return;
             save.mutate();
           }}

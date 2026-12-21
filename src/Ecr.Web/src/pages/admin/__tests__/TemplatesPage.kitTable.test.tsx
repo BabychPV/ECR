@@ -7,31 +7,31 @@ import { TemplatesPage } from '@/pages/admin/TemplatesPage';
 import { testTheme } from '@/test/render';
 
 /**
- * Що екран шаблонів отримав від переїзду на `DataTable` набору — і що при цьому
- * НЕ мало змінитися.
+ * What the templates screen gained from the move to the suite's `DataTable` — and what must
+ * NOT have changed in the process.
  *
- * ⛔ Сира `<Table striped className="ecr-sticky-head">` не вміла сортування
- * ВЗАГАЛІ: у її `<Table.Th>` не було ні кнопки, ні `aria-sort`, тож колонку
- * «Код» не можна було впорядкувати ні мишею, ні читалкою. Саме це тут і
- * стережеться — на незміненому файлі перший опис падає на тому, що кнопки в
- * шапці немає.
+ * ⛔ The raw `<Table striped className="ecr-sticky-head">` had no sorting
+ * AT ALL: its `<Table.Th>` had neither a button nor `aria-sort`, so the «Code»
+ * column could not be ordered either with a mouse or with a screen reader. This is exactly what
+ * is guarded here — on the unchanged file the first description fails on there being no button in
+ * the header.
  *
- * ⛔ Друге твердження важливіше за перше, хоч і виглядає дрібнішим. Версії
- * бралися `versionQueries[index]` — ПО ПОЗИЦІЇ рядка в масиві сервера. Поки
- * порядок рядків незмінний, це працює; щойно шапка почала переставляти рядки,
- * та сама формула віддала б рядку ЧУЖІ версії, і посилання вело б на версію
- * іншого шаблону. Дефект даних, а не розмітки: на екрані він виглядає як
- * звичайне посилання.
+ * ⛔ The second claim is more important than the first, although it looks smaller. Versions
+ * were taken as `versionQueries[index]` — BY THE POSITION of the row in the server array. While the
+ * row order is unchanged, this works; as soon as the header started to reorder rows,
+ * the same formula would give a row SOMEONE ELSE'S versions, and the link would lead to a version
+ * of another template. A data defect, not a markup one: on screen it looks like an
+ * ordinary link.
  *
- * ⚠ Каталог у тестах не вантажиться, тож `t()` чесно віддає `⟦ключ⟧`. Закриваюча
- * дужка в регекспі обов'язкова: без неї `⟦templates.code⟧` не відрізнити від
- * `⟦templates.codeHint⟧` із діалогу створення.
+ * ⚠ The catalog is not loaded in tests, so `t()` honestly returns `⟦key⟧`. The closing
+ * bracket in the regexp is required: without it `⟦templates.code⟧` cannot be told apart from
+ * `⟦templates.codeHint⟧` of the create dialog.
  */
 
 /**
- * ⚠ Порядок у масиві — НЕ абетковий: `BRAVO` віддається першим. Інакше
- * «відсортовано за зростанням» не відрізнялося б від «як прийшло з сервера», і
- * перший клац по шапці нічого б не доводив.
+ * ⚠ The order in the array is NOT alphabetical: `BRAVO` is returned first. Otherwise
+ * «sorted ascending» would not differ from «as it came from the server», and
+ * the first click on the header would prove nothing.
  */
 const templates = {
   items: [
@@ -43,15 +43,15 @@ const templates = {
 };
 
 /**
- * Версії РІЗНІ в кожного шаблону — і це не декор фікстури.
+ * Versions are DIFFERENT for each template — and this is not fixture decoration.
  *
- * ⚠ Номер версії, її ідентифікатор і ревізія не збігаються ніде, тож
- * переплутані переліки видно з будь-якої клітинки: `9.9 · r2` біля `BRAVO`
- * означає, що рядок узяв чужу відповідь.
+ * ⚠ The version number, its identifier and the revision coincide nowhere, so
+ * mixed-up lists are visible from any cell: `9.9 · r2` next to `BRAVO`
+ * means the row took someone else's response.
  *
- * ⚠ BR-07: тепер це ОДНА пакетна відповідь (`TemplateVersionsForTemplate[]`,
- * `GET /api/v1/templates/versions?ids=...`), а не сторінка на кожен шаблон
- * окремо — форма `{templateId, versions}` замінила `{items, nextCursor,
+ * ⚠ BR-07: now this is ONE batch response (`TemplateVersionsForTemplate[]`,
+ * `GET /api/v1/templates/versions?ids=...`), not a page for each template
+ * separately — the shape `{templateId, versions}` replaced `{items, nextCursor,
  * totalCount}` per-template.
  */
 const versionsByTemplate: Record<string, { id: number; version: string; status: string; presentationRevision: number }[]> = {
@@ -59,7 +59,7 @@ const versionsByTemplate: Record<string, { id: number; version: string; status: 
   '3': [{ id: 30, version: '9.9', status: 'Draft', presentationRevision: 2 }],
 };
 
-/** Що відповідає `GET /api/v1/templates`: перелік, порожньо або відмова. */
+/** What `GET /api/v1/templates` answers: a list, empty, or a failure. */
 type TemplatesReply = { kind: 'list' } | { kind: 'empty' } | { kind: 'fail' };
 
 function mockApi(reply: TemplatesReply): void {
@@ -85,14 +85,14 @@ function mockApi(reply: TemplatesReply): void {
         });
       }
 
-      // ⚠ Порядок гілок значущий: адреса пакетних версій МІСТИТЬ
-      // `/api/v1/templates` як префікс. Зворотний порядок віддав би перелік
-      // шаблонів у відповідь на запит версій — і тест падав би не з тієї
-      // причини, яку перевіряє.
+      // ⚠ The order of branches is significant: the batch versions address CONTAINS
+      // `/api/v1/templates` as a prefix. The reverse order would return the list of
+      // templates in response to a versions request — and the test would fail for a reason
+      // other than the one it checks.
       //
-      // ⚠ BR-07: один запит на ВЕСЬ видимий перелік (`?ids=7&ids=3`), а не по
-      // одному на шаблон — відповідь тут будується з усіх `ids=` рядка запиту,
-      // не з одного захопленого сегмента шляху.
+      // ⚠ BR-07: one request for the WHOLE visible list (`?ids=7&ids=3`), not one
+      // per template — the response here is built from all the `ids=` of the request line,
+      // not from one captured path segment.
       if (/\/api\/v1\/templates\/versions(\?|$)/.test(url)) {
         const ids = [...url.matchAll(/[?&]ids=(\d+)/g)].map((m) => m[1] ?? '');
 
@@ -106,11 +106,11 @@ function mockApi(reply: TemplatesReply): void {
               status: 500,
               title: 'Template catalogue is unavailable',
               detail: 'Template catalogue is unavailable',
-              // ⛔ Код — із каталогу (`Ecr.Domain/Errors/ErrorCodes.cs`), і саме
-              // системний. Правдоподібний код домену валить сторожа
-              // `ClientErrorCodeTests`: він читає ВЕСЬ `src/Ecr.Web/src` і тесту
-              // від продукту не відрізняє, а родини «шаблони, 500» не існує —
-              // п'ятисоті коди в каталозі лише системні.
+              // ⛔ The code is from the catalog (`Ecr.Domain/Errors/ErrorCodes.cs`), and specifically
+              // a system one. A plausible domain code makes the guard
+              // `ClientErrorCodeTests` fail: it reads ALL of `src/Ecr.Web/src` and does not tell a test
+              // from the product, and a «templates, 500» family does not exist —
+              // five-hundred codes in the catalog are system ones only.
               errorCode: 'ECR-SYS-0500',
               correlationId: 'c-templates-1',
             },
@@ -148,11 +148,11 @@ function show(reply: TemplatesReply): void {
 }
 
 /**
- * Коди шаблонів у тому порядку, у якому вони намальовані.
+ * Template codes in the order in which they are drawn.
  *
- * ⚠ Читається ПЕРША клітинка кожного рядка тіла, а не текст усієї таблиці:
- * порядок — це послідовність рядків, і перевірка через `textContent` таблиці
- * лишалася б зеленою на будь-якій перестановці колонок.
+ * ⚠ The FIRST cell of each body row is read, not the text of the whole table:
+ * order is a sequence of rows, and a check via the table's `textContent`
+ * would stay green on any permutation of columns.
  */
 function codes(table: HTMLElement): string[] {
   return within(table)
@@ -161,7 +161,7 @@ function codes(table: HTMLElement): string[] {
     .map((row) => (row.querySelector('td')?.textContent ?? '').trim());
 }
 
-/** Шапка колонки як `<th>` — з нього читається `aria-sort`. */
+/** The column header as `<th>` — `aria-sort` is read from it. */
 function header(table: HTMLElement, name: RegExp): HTMLElement {
   const cell = within(table).getByRole('button', { name }).closest('th');
 
@@ -171,13 +171,13 @@ function header(table: HTMLElement, name: RegExp): HTMLElement {
 }
 
 /**
- * Посилання на версію в рядку з заданим кодом шаблону.
+ * The version link in the row with the given template code.
  *
- * ✎ 2026-09-21 (`UI-09`): у рядку стало ДВА посилання — код шаблону тепер веде
- * на його картку (`/admin/templates/{id}`), і `getByRole('link')` без уточнення
- * падав би на «знайдено два». Вибірка за `/versions/` у `href` — не
- * послаблення: твердження нижче й далі звіряє ТОЧНИЙ `href` версії, тобто
- * ловить рівно ту мутацію, заради якої написане (рядок бере версії сусіда).
+ * ✎ 2026-09-21 (`UI-09`): the row now has TWO links — the template code now leads
+ * to its card (`/admin/templates/{id}`), and `getByRole('link')` without refinement
+ * would fail with «found two». Selecting by `/versions/` in `href` is not
+ * a weakening: the claim below still matches the EXACT `href` of the version, i.e.
+ * it catches exactly the mutation it was written for (the row takes a neighbour's versions).
  */
 function versionLinkOf(table: HTMLElement, code: string): HTMLAnchorElement {
   const row = within(table)
@@ -196,7 +196,7 @@ function versionLinkOf(table: HTMLElement, code: string): HTMLAnchorElement {
   return link as HTMLAnchorElement;
 }
 
-/** Посилання на КАРТКУ шаблону в рядку з заданим кодом (`UI-09`). */
+/** The link to the template CARD in the row with the given code (`UI-09`). */
 function cardLinkOf(table: HTMLElement, code: string): HTMLAnchorElement {
   const link = within(table).getByRole('link', { name: code });
 
@@ -217,15 +217,15 @@ describe('TemplatesPage на DataTable: шапка сортує — того с�
     await within(table).findByText('BRAVO');
 
     /*
-     * ⛔ Мутаційний доказ: `sortable: false` на колонці `code` — і `<th>`
-     * лишається без `aria-sort` зовсім (`HeaderCell` ставить атрибут лише
-     * сортовній колонці), а кнопки в шапці немає, тож `getByRole('button')`
-     * усередині `header()` не знаходить нічого.
+     * ⛔ Mutation proof: `sortable: false` on the `code` column — and the `<th>`
+     * is left with no `aria-sort` at all (`HeaderCell` sets the attribute only on
+     * a sortable column), and there is no button in the header, so `getByRole('button')`
+     * inside `header()` finds nothing.
      */
     expect(header(table, CodeHeader).getAttribute('aria-sort')).toBe('none');
 
-    // Порядок при відкритті — рівно той, що віддав сервер: набір нічого не
-    // переставляє, доки по шапці не клацнули.
+    // The order on opening is exactly what the server returned: the suite does not
+    // reorder anything until the header is clicked.
     expect(codes(table)).toEqual(['BRAVO', 'ALPHA']);
   });
 
@@ -252,15 +252,15 @@ describe('TemplatesPage на DataTable: шапка сортує — того с�
     const table = await screen.findByRole('table');
 
     /*
-     * ⚠ Чекаємо на КОД шаблону, а не на номер версії: очікування саме номера
-     * зробило б найцікавішу мутацію («усі рядки беруть версії першого запиту»)
-     * падінням очікування, а не падінням ТВЕРДЖЕННЯ про `href` нижче.
+     * ⚠ We wait for the template CODE, not for the version number: waiting for the number
+     * would make the most interesting mutation («all rows take the versions of the first request»)
+     * a failure of the wait, not a failure of the CLAIM about `href` below.
      */
     await within(table).findByText('BRAVO');
 
-    // ⚠ Чотири, а не два (`UI-09`): по два посилання на рядок — картка шаблону
-    // і його версія. Число лишається точним навмисно: «принаймні два» не
-    // помітило б зниклої колонки версій.
+    // ⚠ Four, not two (`UI-09`): two links per row — the template card
+    // and its version. The number is deliberately kept exact: «at least two» would not
+    // notice a vanished versions column.
     await waitFor(() => {
       expect(within(table).getAllByRole('link')).toHaveLength(4);
     });
@@ -268,12 +268,12 @@ describe('TemplatesPage на DataTable: шапка сортує — того с�
     fireEvent.click(within(table).getByRole('button', { name: CodeHeader }));
 
     /*
-     * ⛔ Мутаційний доказ: поверніть пошук версій по ПОЗИЦІЇ рядка
-     * (`versionQueries[index]` у `render` колонки замість `versionsOf.get(
-     * template.id)`) — і після сортування `ALPHA` (id 3) покаже посилання
-     * `/admin/templates/3/versions/70`, тобто ідентифікатор версії сусіднього
-     * шаблону. Href лишиться правдоподібним, і без цієї перевірки дефект видно
-     * лише за переходом.
+     * ⛔ Mutation proof: bring back the version lookup by the row POSITION
+     * (`versionQueries[index]` in the column `render` instead of `versionsOf.get(
+     * template.id)`) — and after sorting `ALPHA` (id 3) will show the link
+     * `/admin/templates/3/versions/70`, i.e. the version identifier of the neighbouring
+     * template. The href stays plausible, and without this check the defect is visible
+     * only by following the link.
      */
     expect(versionLinkOf(table, 'ALPHA').getAttribute('href')).toBe(
       '/admin/templates/3/versions/30',
@@ -292,10 +292,10 @@ describe('TemplatesPage на DataTable: шапка сортує — того с�
     fireEvent.click(within(table).getByRole('button', { name: CodeHeader }));
 
     /*
-     * ⛔ Та сама мутація, що й для версій, лише на іншій колонці: адреса
-     * картки будується з `template.id` РЯДКА. Підстановка позиції рядка
-     * (`items[index].id`) після сортування дала б `ALPHA` адресу `…/7` —
-     * правдоподібну й чужу.
+     * ⛔ The same mutation as for versions, only on another column: the card address
+     * is built from the ROW's `template.id`. Substituting the row position
+     * (`items[index].id`) after sorting would give `ALPHA` the address `…/7` —
+     * plausible and someone else's.
      */
     expect(cardLinkOf(table, 'ALPHA').getAttribute('href')).toBe('/admin/templates/3');
     expect(cardLinkOf(table, 'BRAVO').getAttribute('href')).toBe('/admin/templates/7');
@@ -308,7 +308,7 @@ describe('TemplatesPage на DataTable: порожньо й відмова ли�
 
     expect(await screen.findByText(/templates\.empty⟧/)).toBeDefined();
 
-    // ⛔ Порожньо — це відсутність таблиці, а не таблиця з самою шапкою.
+    // ⛔ Empty means the absence of a table, not a table with only a header.
     expect(screen.queryByRole('table')).toBeNull();
   });
 
@@ -316,11 +316,11 @@ describe('TemplatesPage на DataTable: порожньо й відмова ли�
     show({ kind: 'fail' });
 
     /*
-     * ⛔ Головна причина, чому ця перевірка тут є: переїзд ПРИБРАВ зовнішню
-     * `AsyncBoundary`, і правило «відмова ≠ порожньо» тепер тримає обгортка
-     * ВСЕРЕДИНІ таблиці. Приберіть проп `error` у `DataTable` — і на місці
-     * відмови з'явиться «⟦templates.empty⟧», тобто екран скаже, що шаблонів
-     * немає, хоча їх просто не вдалося прочитати.
+     * ⛔ The main reason this check is here: the move REMOVED the outer
+     * `AsyncBoundary`, and the rule «failure ≠ empty» is now held by the wrapper
+     * INSIDE the table. Remove the `error` prop in `DataTable` — and in place
+     * of the failure «⟦templates.empty⟧» will appear, i.e. the screen will say there are no
+     * templates, although they just could not be read.
      */
     const alert = await screen.findByRole('alert');
 
@@ -331,15 +331,15 @@ describe('TemplatesPage на DataTable: порожньо й відмова ли�
 
 describe('TemplatesPage: версії — ОДИН запит на перелік, не по одному на шаблон (BR-07)', () => {
   /**
-   * Мутаційний доказ N+1: два шаблони фікстури (`BRAVO`, `ALPHA`) — і рівно
-   * ОДИН виклик `/api/v1/templates/versions`, не два.
+   * N+1 mutation proof: two fixture templates (`BRAVO`, `ALPHA`) — and exactly
+   * ONE call to `/api/v1/templates/versions`, not two.
    *
-   * ⛔ До цього переліку `useQueries` бив по одному запиту версій на КОЖЕН
-   * шаблон: два шаблони — два виклики `/api/v1/templates/{id}/versions`.
-   * Поверніть цей код (замініть пакетний `useQuery` назад на `useQueries` з
-   * `queryFn` за `template.id`) — і перевірка нижче порахує ДВА виклики
-   * `/api/v1/templates/versions` замість одного (а насправді жодного —
-   * маршрут стане іншим, `{id}/versions`), тобто впаде.
+   * ⛔ Before this, the list's `useQueries` fired one versions request per EVERY
+   * template: two templates — two calls of `/api/v1/templates/{id}/versions`.
+   * Bring that code back (replace the batch `useQuery` back with `useQueries` with
+   * a `queryFn` by `template.id`) — and the check below would count TWO calls of
+   * `/api/v1/templates/versions` instead of one (in fact none —
+   * the route would be different, `{id}/versions`), i.e. it would fail.
    */
   it('перелік із двох шаблонів дає рівно один запит версій', async () => {
     show({ kind: 'list' });
@@ -347,9 +347,9 @@ describe('TemplatesPage: версії — ОДИН запит на перелі�
     const table = await screen.findByRole('table');
     await within(table).findByText('BRAVO');
 
-    // ⚠ Обидва рядки мають дійти до екрана з ВЛАСНИМИ версіями — інакше
-    // «один запит» було б дешевою (і хибною) перемогою: запит один, бо
-    // даних немає.
+    // ⚠ Both rows must reach the screen with their OWN versions — otherwise
+    // «one request» would be a cheap (and false) victory: there is one request because
+    // there is no data.
     await within(table).findByText('1.0');
     await within(table).findByText('9.9');
 
@@ -359,8 +359,8 @@ describe('TemplatesPage: версії — ОДИН запит на перелі�
 
     expect(versionCalls).toHaveLength(1);
 
-    // ⚠ Дзеркало головного твердження: обидва ідентифікатори — В ОДНОМУ
-    // запиті, а не «один запит, що просить лише перший шаблон».
+    // ⚠ Mirror of the main claim: both identifiers are IN ONE
+    // request, not «one request that asks only for the first template».
     const requestedUrl = String(versionCalls[0]?.[0] ?? '');
     expect(requestedUrl).toContain('ids=7');
     expect(requestedUrl).toContain('ids=3');

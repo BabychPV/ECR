@@ -8,10 +8,10 @@ import { MeQueryKey } from '@/shared/session/useSession';
 import { testTheme } from '@/test/render';
 
 /**
- * L9-18: під симуляцією «очима користувача» сервер відхиляє КОЖЕН не-GET (`ECR-SIM-0403`), а `can()` бачить
- * права ЦІЛІ — «Add mapping» і кнопки паузи/відновлення мапінгу не пропонуються (так само, як `SheetActions`).
+ * L9-18: under the «through the user's eyes» simulation the server rejects EVERY non-GET (`ECR-SIM-0403`), and `can()` sees
+ * the TARGET's rights — «Add mapping» and the mapping pause/resume buttons are not offered (the same as `SheetActions`).
  *
- * ⛔ Мутаційний доказ: поверни `mayManage = can(...)` без `isSimulation` — кнопки з'являються, тест червоніє.
+ * ⛔ Mutation proof: restore `mayManage = can(...)` without `isSimulation` — the buttons appear, the test goes red.
  */
 const Preview = {
   sourceEntityId: 1,
@@ -90,7 +90,7 @@ function show(isSimulation: boolean): QueryClient {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
-  // Таймери збирача сміття запитів (5 хв) тримали б контекст `vmThreads` у купі воркера до кінця прогону.
+  // The query garbage collector timers (5 min) would hold the `vmThreads` context in the worker heap until the end of the run.
   lastClient?.clear();
 });
 
@@ -99,7 +99,7 @@ describe('MappingPreviewPage: симуляція (L9-18)', () => {
     const client = show(true);
 
     await screen.findByText('Flare_01_CO');
-    // ⚠ Профіль має ПРИЇХАТИ: до нього `can()` дає `false`, і «немає кнопок» було б зеленим на будь-якому коді.
+    // ⚠ The profile must ARRIVE: before it `can()` gives `false`, and «no buttons» would be green on any code.
     await waitFor(() => expect(client.getQueryData(MeQueryKey)).toBeDefined());
     await act(async () => {
       await Promise.resolve();

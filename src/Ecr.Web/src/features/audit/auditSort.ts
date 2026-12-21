@@ -1,17 +1,17 @@
 import { DefaultAuditSort, type AuditSort } from '@/features/audit/api';
 import { useUrlState } from '@/shared/ui/useUrlState';
 
-/** Колонки, за якими журнали аудиту вміють сортувати (серверний порядок, `AuditSort`). */
+/** Columns by which the audit journals can sort (server order, `AuditSort`). */
 export type AuditSortColumn = 'time' | 'user';
 
 const Known: readonly AuditSort[] = ['ChangedAtDesc', 'ChangedAtAsc', 'UserAsc', 'UserDesc'];
 
-/** Порядок з адреси; невідоме значення (адресу правлять руками) — типовий, а не помилка. */
+/** Order from the address; an unknown value (the address is edited by hand) — the default, not an error. */
 export function parseAuditSort(raw: string | null): AuditSort {
   return Known.find((k) => k === raw) ?? DefaultAuditSort;
 }
 
-/** Порядок за яким сортується ця колонка зараз: `asc`/`desc`; `null` — не за нею. */
+/** The order by which this column is currently sorted: `asc`/`desc`; `null` — not by it. */
 export function directionOf(sort: AuditSort, column: AuditSortColumn): 'asc' | 'desc' | null {
   if (column === 'time') {
     if (sort === 'ChangedAtAsc') return 'asc';
@@ -27,8 +27,8 @@ export function directionOf(sort: AuditSort, column: AuditSortColumn): 'asc' | '
 }
 
 /**
- * Наступний порядок по кліку на заголовок колонки: активна колонка міняє напрямок; неактивна стає активною
- * у природному напрямку — час спершу найновіші (як типовий), користувач спершу А→Я.
+ * Next order on a column heading click: the active column flips direction; an inactive one becomes active
+ * in its natural direction — time newest first (like the default), the user first A→Z.
  */
 export function nextAuditSort(sort: AuditSort, column: AuditSortColumn): AuditSort {
   const direction = directionOf(sort, column);
@@ -39,9 +39,9 @@ export function nextAuditSort(sort: AuditSort, column: AuditSortColumn): AuditSo
 }
 
 /**
- * Порядок журналу в адресі (`?sort=`): ділиться між вкладками — людина, що дивиться «за користувачем», не
- * втрачає вибір, перемкнувши вкладку, а посилання передає саме той порядок, який вона бачить.
- * Типовий порядок в адресу не пишеться.
+ * Journal order in the address (`?sort=`): shared between tabs — a person looking «by user» does not
+ * lose the choice by switching tabs, and a link passes exactly the order they see.
+ * The default order is not written to the address.
  */
 export function useAuditSort(): [AuditSort, (sort: AuditSort) => void] {
   const [raw, setRaw] = useUrlState('sort');

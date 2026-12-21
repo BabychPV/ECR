@@ -19,75 +19,75 @@ import { Timestamp } from '@/shared/ui/Timestamp';
 import { t } from '@/shared/i18n';
 
 /**
- * Журнал доставок сповіщень (`BE-33b`) — блок екрана `/admin/notifications`.
+ * Notification delivery log (`BE-33b`) — block of the `/admin/notifications` screen.
  *
- * ⛔ **Журнал — твердження про МИНУЛЕ, і саме тому порядок станів тут не
- * косметика** (правило `L10`, директива №15 §0). Порожня таблиця під
- * заголовком «доставки» читається однозначно: «сповіщень не було». Якщо при
- * цьому запит насправді ВІДМОВИВ, застосунок щойно збрехав про минуле — і
- * збрехав переконливо, бо виглядає це точно так само, як правда. Тому
- * перевірки йдуть строго `error` → `isPending` → дані, і в стані відмови
- * таблиці немає ЗОВСІМ: банер замість неї, а не поруч із нею.
+ * ⛔ **The log is a statement about the PAST, and that is why the order of states here is not
+ * cosmetic** (rule `L10`, directive No. 15 §0). An empty table under the
+ * heading "deliveries" reads unambiguously: "there were no notifications". If
+ * the request actually FAILED, the app has just lied about the past — and
+ * lied convincingly, because it looks exactly the same as the truth. Therefore
+ * the checks go strictly `error` → `isPending` → data, and in the failure state
+ * there is NO table AT ALL: a banner instead of it, not next to it.
  *
- * ⛔ `AsyncBoundary` тут НЕ вживається, хоч саме цей порядок і реалізує.
- * Її порожній стан і стан «немає права» малюють власний `<Title order={4}>`,
- * а блок стоїть усередині сторінки, у якої вже є свої заголовки: рівень 4
- * після рівня 2 провалює `heading-order` в гейтах `a11y (dark)` і
- * `a11y (light)`. Тому стани тут власні, а `ErrorAlert` — той самий, що й
- * скрізь: друга подача відмови означала б, що на одному екрані код помилки
- * видно, а на іншому ні.
+ * ⛔ `AsyncBoundary` is NOT used here, although this order is exactly what it implements.
+ * Its empty state and "no permission" state render their own `<Title order={4}>`,
+ * while the block sits inside a page that already has its own headings: level 4
+ * after level 2 fails `heading-order` in the `a11y (dark)` and
+ * `a11y (light)` gates. So the states here are custom, while `ErrorAlert` is the same as
+ * everywhere: a second presentation of failure would mean the error code is
+ * visible on one screen and not on another.
  *
- * ⚠ Фільтра за каналом і статусом НЕМАЄ навмисно. Сервер фільтрації ще не
- * підтримує, а відбір по вже завантаженій сторінці збрехав би тим самим
- * способом, що й порожня таблиця: «доставок цим каналом немає» при тому, що
- * вони лежать на наступній сторінці. Обіцянка фільтра дорожча за його
- * відсутність.
+ * ⚠ There is deliberately NO filter by channel and status. The server does not yet
+ * support filtering, and selecting within an already loaded page would lie in the same
+ * way as an empty table: "no deliveries through this channel" while
+ * they lie on the next page. A promise of a filter is costlier than its
+ * absence.
  */
 
 /**
- * Рядків на сторінку.
+ * Rows per page.
  *
- * ⚠ Дефолт самого `listNotificationDeliveries` — теж 50; число названо тут
- * явно, бо від нього залежить видимість кнопки «показати ще», і мовчазна
- * зміна дефолту в API змінила б поведінку екрана.
+ * ⚠ The default of `listNotificationDeliveries` itself is also 50; the number is named here
+ * explicitly because the visibility of the "show more" button depends on it, and a silent
+ * change of the API default would change the screen behaviour.
  */
 const PageSize = 50;
 
-/** Рядків у скелеті: приблизно стільки видно без прокрутки. */
+/** Rows in the skeleton: roughly this many are visible without scrolling. */
 const SkeletonRows = 8;
 
 export function DeliveriesPanel(): JSX.Element {
   /*
-   * ⚠ `useInfiniteQuery`, а не `useQuery` з власним станом курсора:
-   * «показати ще» в журналі ДОЧИТУЄ, а не гортає. Заміна сторінки означала б,
-   * що рядок, який людина щойно читала, зникає з-під очей — а курсор позначає
-   * позицію саме в цій видачі, і назад вороття немає.
+   * ⚠ `useInfiniteQuery`, not `useQuery` with its own cursor state:
+   * "show more" in the log READS ON, it does not page. Replacing the page would mean
+   * the row the person has just been reading disappears from under their eyes — while the cursor marks
+   * a position in exactly this result set, and there is no way back.
    */
   const pages = useInfiniteQuery({
     queryKey: ['notification-deliveries', PageSize],
     queryFn: ({ pageParam }) => listNotificationDeliveries(PageSize, pageParam),
     initialPageParam: null as string | null,
 
-    // ⚠ `null` від сервера означає «кінець»; react-query трактує `null`
-    // і `undefined` однаково — сторінки більше немає, кнопки теж.
+    // ⚠ `null` from the server means "end"; react-query treats `null`
+    // and `undefined` the same — there is no more page, and no button either.
     getNextPageParam: (last) => last.nextCursor,
   });
 
   let body: ReactNode;
 
-  // ⛔ 1. ВІДМОВА. Перша й безумовна: невдалий запит теж лишає перелік
-  // порожнім, і будь-яка перевірка порожнечі перед цією перетворила б
-  // «прочитати не вдалося» на «сповіщень не було».
+  // ⛔ 1. FAILURE. First and unconditional: a failed request also leaves the list
+  // empty, and any emptiness check before this one would turn
+  // "could not read" into "there were no notifications".
   if (pages.isError) {
     body = <ErrorAlert error={pages.error} onRetry={() => void pages.refetch()} />;
   } else if (pages.isPending) {
-    // ⚠ 2. У ДОРОЗІ. Скелет, а не порожня таблиця: форма майбутньої розмітки
-    // видно одразу, і ніщо не стрибає під курсором (`ФВ-14.25`).
+    // ⚠ 2. IN FLIGHT. A skeleton, not an empty table: the shape of the upcoming markup
+    // is visible at once, and nothing jumps under the cursor (`FR-14.25`).
     body = (
       <Stack gap="xs" role="status" aria-busy="true">
-        {/* ⚠ Скелет читалці не чутний — це порожні прямокутники. Прихований
-            напис і є єдине, що відрізняє «вантажиться» від «нічого немає»
-            для того, хто екрана не бачить. */}
+        {/* ⚠ The skeleton is not audible to a screen reader — these are empty rectangles. The hidden
+            label is the only thing that distinguishes "loading" from "nothing there"
+            for someone who cannot see the screen. */}
         <VisuallyHidden>{t('common.loading')}</VisuallyHidden>
         <Skeleton height={28} radius="sm" />
         {Array.from({ length: SkeletonRows }, (_, index) => (
@@ -96,20 +96,20 @@ export function DeliveriesPanel(): JSX.Element {
       </Stack>
     );
   } else {
-    // 3. ДАНІ. Сюди потрапляємо лише після успішної відповіді, тож порожнеча
-    // нижче — це вже справжнє твердження про минуле, а не незнання.
+    // 3. DATA. We get here only after a successful response, so the emptiness
+    // below is already a genuine statement about the past, not ignorance.
     const rows = (pages.data?.pages ?? []).flatMap((page) => page.items);
 
     body =
       rows.length === 0 ? (
         /*
-         * ⚠ Пояснення, а не «таблиця без рядків» і не саме лише «Немає
-         * даних»: порожній блок без слів виглядає як несправність
+         * ⚠ An explanation, not a "table without rows" and not just "No
+         * data": an empty block without words looks like a malfunction
          * (`ФВ-14.23`).
          *
-         * ⛔ Без `<Title>`: заголовки рівня тут завела б розмітка, а не
-         * зміст, і порядок заголовків сторінки поїхав би саме в тому стані,
-         * який найрідше відкривають, — тобто дефект помітили б останнім.
+         * ⛔ No `<Title>`: heading levels here would be introduced by the markup, not by the
+         * content, and the heading order of the page would shift in exactly the state
+         * that is opened least often — i.e. the defect would be noticed last.
          */
         <Stack gap="xs" align="center" py="xl">
           <Text fw={600}>{t('notifications.noDeliveries')}</Text>
@@ -119,12 +119,12 @@ export function DeliveriesPanel(): JSX.Element {
         </Stack>
       ) : (
         <>
-          {/* ⛔ `X-19`: колонка «Error» несе сирий текст сервера без межі
-              довжини — з довгим повідомленням рядок ширшав за сторінку, і та
-              скролилась ГОРИЗОНТАЛЬНО ЦІЛКОМ, разом із заголовком блоку.
-              `KIT.md` §6.5: сторінка не скролиться горизонтально, широке — у
-              власному `overflow:auto` (той самий прийом, що й `ChannelsPanel`
-              поруч і `SecurityPage`/`PeriodsPage`). */}
+          {/* ⛔ `X-19`: the "Error" column carries the raw server text with no length
+              limit — with a long message the row grew wider than the page, and it
+              scrolled HORIZONTALLY AS A WHOLE, together with the block heading.
+              `KIT.md` §6.5: the page does not scroll horizontally, wide content goes in its
+              own `overflow:auto` (the same technique as `ChannelsPanel`
+              next to it and `SecurityPage`/`PeriodsPage`). */}
           <ScrollArea type="auto" offsetScrollbars>
             <Table striped className="ecr-sticky-head">
               <Table.Thead>
@@ -139,29 +139,29 @@ export function DeliveriesPanel(): JSX.Element {
               <Table.Tbody>
                 {rows.map((row) => (
                   <Table.Tr key={row.id}>
-                    {/* ⛔ Лише `<Timestamp>`: сирий ISO у комірці — це
-                        `2026-09-20T08:15:42.1234567Z` там, де людині потрібні
-                        два числа з дев'яти. Точність не губиться — вона
-                        лишається в `dateTime`/`title` (`D15-09`). */}
+                    {/* ⛔ `<Timestamp>` only: raw ISO in a cell is
+                        `2026-09-20T08:15:42.1234567Z` where a person needs
+                        two numbers out of nine. Precision is not lost — it
+                        stays in `dateTime`/`title` (`D15-09`). */}
                     <Table.Td>
                       <Timestamp value={row.at} />
                     </Table.Td>
 
-                    {/* ⚠ Вид події — з каталогу, а не кодом сервера:
-                        `JobFailed` це член `enum`, він не перекладається. */}
+                    {/* ⚠ Event kind — from the catalogue, not the server code:
+                        `JobFailed` is an `enum` member, it is not translated. */}
                     <Table.Td>{t(`notifications.event.${row.eventKind}`)}</Table.Td>
 
                     <Table.Td>{channelCell(row.channelName, row.channelId)}</Table.Td>
 
-                    {/* ⛔ Єдине місце, де стан стає видимим, — набір. Власна
-                        трійка кольорів тут була б сімнадцятою за ліком і
-                        розійшлася б з рештою мовчки (директива №15 §2). */}
+                    {/* ⛔ The only place where state becomes visible is the set. A custom
+                        trio of colours here would be the seventeenth by count and
+                        would silently diverge from the rest (directive No. 15 §2). */}
                     <Table.Td>
                       <StatusBadge kind="notificationDelivery" state={row.status} />
                     </Table.Td>
 
-                    {/* ⚠ Прочерк, а не порожнеча: порожня комірка читається
-                        двояко — «причини немає» чи «не завантажилось». */}
+                    {/* ⚠ A dash, not emptiness: an empty cell reads
+                        two ways — "no reason" or "did not load". */}
                     <Table.Td>{row.error ?? '—'}</Table.Td>
                   </Table.Tr>
                 ))}
@@ -169,8 +169,8 @@ export function DeliveriesPanel(): JSX.Element {
             </Table>
           </ScrollArea>
 
-          {/* ⚠ Кнопка живе рівно доти, доки сервер віддає курсор. Кнопка
-              «показати ще», яка нічого не дочитує, обіцяє дані, яких немає. */}
+          {/* ⚠ The button lives exactly as long as the server returns a cursor. A "show more"
+              button that reads nothing on promises data that does not exist. */}
           {pages.hasNextPage && (
             <Group justify="center" mt="md">
               <Button
@@ -188,10 +188,10 @@ export function DeliveriesPanel(): JSX.Element {
 
   return (
     <Stack gap="sm" data-deliveries-panel="">
-      {/* ⚠ Підпис блоку — НЕ заголовок (`<Title>`/`<h*>`): рівень тут задала
-          б розмітка блоку, а не будова сторінки, і будь-яке її перекомпонування
-          ламало б `heading-order`. Жирний текст несе те саме, нічого не
-          обіцяючи навігації по заголовках. */}
+      {/* ⚠ The block label is NOT a heading (`<Title>`/`<h*>`): the level here would be set
+          by the block markup, not by the page structure, and any recomposition of it
+          would break `heading-order`. Bold text carries the same thing without
+          promising heading navigation. */}
       <Text fw={600}>{t('notifications.deliveries')}</Text>
       {body}
     </Stack>
@@ -199,20 +199,20 @@ export function DeliveriesPanel(): JSX.Element {
 }
 
 /**
- * Канал у комірці.
+ * Channel in the cell.
  *
- * ⛔ `channelName === null` — це ФАКТ, а не збій: канал видалили, а журнал
- * лишився (`deleteNotificationChannel`: «видаляє канал разом із його
- * правилами; журнал доставок лишається»). Тому прочерку тут бути не може —
- * доставка ж була, і саме в цей канал.
+ * ⛔ `channelName === null` is a FACT, not a failure: the channel was deleted while the log
+ * remained (`deleteNotificationChannel`: "deletes the channel together with its
+ * rules; the delivery log remains"). So a dash cannot be here —
+ * the delivery did happen, and into exactly this channel.
  *
- * ⛔ Ідентифікатор показується `<code>`, а не текстом, і це не про шрифт.
- * Гола `17` у стовпці «Канал» читається як назва — поруч із «Пошта
- * бухгалтерії» вона виглядає таким самим значенням того самого роду.
- * Моноширинна рамка каже, що це машинний ключ, а підказка — чому назви немає.
+ * ⛔ The identifier is shown as `<code>`, not as text, and this is not about the font.
+ * A bare `17` in the "Channel" column reads as a name — next to "Accounting
+ * mail" it looks like the same kind of value.
+ * A monospace frame says it is a machine key, and the hint says why there is no name.
  *
- * ⚠ Підказка — `Hint focusable`, а не `title`: `title` не видно з клавіатури,
- * а пояснення «канал видалено» — єдине, що відрізняє цей рядок від зламаного.
+ * ⚠ The hint is `Hint focusable`, not `title`: `title` is not visible from the keyboard,
+ * while the explanation "channel deleted" is the only thing that distinguishes this row from a broken one.
  */
 function channelCell(channelName: string | null, channelId: number): ReactNode {
   if (channelName !== null) return channelName;

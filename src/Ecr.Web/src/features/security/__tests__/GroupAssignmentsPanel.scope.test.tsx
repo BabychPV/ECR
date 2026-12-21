@@ -7,11 +7,11 @@ import { GroupAssignmentsPanel } from '@/features/security/GroupAssignmentsPanel
 import { testTheme } from '@/test/render';
 
 /**
- * ФВ-6.14: групові призначення — колонка «Область» і поле проєктів у формі.
+ * FR-6.14: group assignments - the "Scope" column and the projects field in the form.
  *
- * ⚠ МУТАЦІЇ: не додавати `scope` у тіло `POST` — червоніє тест форми;
- * колонка без `ScopeSummary` (порожня клітинка) — червоніє тест колонки;
- * `[]` від сервера показати «усіма проєктами» — червоніє тест «не діє ніде».
+ * ⚠ MUTATIONS: do not add `scope` to the `POST` body - the form test goes red;
+ * a column without `ScopeSummary` (an empty cell) - the column test goes red;
+ * show `[]` from the server as "all projects" - the "applies nowhere" test goes red.
  */
 
 const roles: RoleView[] = [

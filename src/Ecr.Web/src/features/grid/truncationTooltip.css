@@ -1,12 +1,12 @@
 /*
- * Підказка повного тексту обрізаної комірки/заголовка сітки документа (`truncationTooltip.ts`).
+ * Tooltip with the full text of a truncated cell/header of the document grid (`truncationTooltip.ts`).
  *
- * ⚠ ОДИН вузол на сітку, у `<body>` (не всередині `revo-grid`: його в'юпорти мають `overflow: hidden`
- * і обрізали б підказку). Кольори — токени теми (`cssVariables.ts`), тож світла й темна схеми
- * перемикаються самі; вигляд — як `Hint` (тло піднятої поверхні, тінь `md`, текст `sm`).
+ * ⚠ ONE node per grid, in `<body>` (not inside `revo-grid`: its viewports have `overflow: hidden`
+ * and would clip the tooltip). Colors are theme tokens (`cssVariables.ts`), so the light and dark schemes
+ * switch on their own; the look is like `Hint` (raised surface background, `md` shadow, `sm` text).
  *
- * ⚠ `position: fixed` — координати рахуються один раз на показ із `getBoundingClientRect` комірки;
- * прокрутка будь-чого підказку ховає, тож «їхати» за коміркою їй не треба.
+ * ⚠ `position: fixed`: coordinates are computed once per show from the cell's `getBoundingClientRect`;
+ * scrolling anything hides the tooltip, so it does not need to "follow" the cell.
  */
 .ecr-trunc-tip {
   position: fixed;
@@ -32,7 +32,7 @@
   display: none;
 }
 
-/* Друге значення (`title` комірки: «обов'язкова колонка», причина уваги рядка) — приглушеним рядком під текстом. */
+/* Second value (the cell `title`: "required column", the row attention reason) as a muted line under the text. */
 .ecr-trunc-tip-extra {
   display: block;
   margin-top: 2px;

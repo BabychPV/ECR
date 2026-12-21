@@ -7,18 +7,18 @@ using Ecr.Domain.ValueObjects;
 namespace Ecr.Application.Ports;
 
 /// <summary>
-/// Модуль розрахунку емісій. <b>Окрема точка розширення від</b>
-/// <see cref="IFormulaEngine"/>: не всі обчислення є формулами (ФВ-9.2).
+/// Emission calculation module. <b>A separate extension point from</b>
+/// <see cref="IFormulaEngine"/>: not every calculation is a formula (FR-9.2).
 /// </summary>
 public interface ICalculationModule
 {
-    /// <summary>Код модуля, унікальний у системі.</summary>
+    /// <summary>Module code, unique in the system.</summary>
     public string Code { get; }
 
-    /// <summary>Рівень драбини виразності, який реалізує модуль.</summary>
+    /// <summary>Level of the expressiveness ladder implemented by the module.</summary>
     public CalculationLevel Level { get; }
 
-    /// <summary>Чи здатний модуль обробити цю методологію.</summary>
+    /// <summary>Whether the module can process this methodology.</summary>
     public bool CanHandle(MethodologyDescriptor methodology);
 
     /// <summary>
@@ -26,18 +26,18 @@ public interface ICalculationModule
     /// календарний контекст періоду (`CAL-06`).
     /// </summary>
     /// <remarks>
-    /// ⛔ Окремий крок, а не ліниве поле всередині модуля. Склад версії
-    /// (формули, речовини, виходи, константи) і межі періоду однакові для всієї
-    /// прив'язки «методологія × період», а <see cref="ExecuteAsync(
+    /// ⛔ A separate step, not a lazy field inside the module. The version composition
+    /// (formulas, substances, outputs, constants) and the period boundaries are the same for the whole
+    /// "methodology × period" binding, while <see cref="ExecuteAsync(
     /// CalculationBindingContext, CalculationInput, CancellationToken)"/>
-    /// викликають на КОЖЕН рядок таблиці. Доти три читання сховища й один
-    /// похід по межі періоду робилися 4 × N разів на прив'язку: на 300 рядках
-    /// це 1200 запитів по відповідь, яка не змінюється.
+    /// is called for EVERY table row. Before this, three storage reads and one
+    /// walk over the period boundary were done 4 × N times per binding: with 300 rows
+    /// that is 1200 queries for an answer that does not change.
     ///
-    /// ⚠ Кеш усередині модуля цього не замінив би: модуль резолвиться зі
-    /// scope гілки пакета (<c>Q-249</c>), тобто живе рівно стільки, скільки
-    /// гілка, і мусив би сам розрізняти, для якої прив'язки його кеш чинний.
-    /// Явний контекст робить цю межу видимою — і перевірюваною.
+    /// ⚠ A cache inside the module would not replace this: the module is resolved from the
+    /// package branch scope (<c>Q-249</c>), i.e. it lives exactly as long as the
+    /// branch, and it would have to tell by itself which binding its cache is valid for.
+    /// An explicit context makes this boundary visible — and verifiable.
     /// </remarks>
     /// <param name="methodology">Версія методології, яку виконують.</param>
     /// <param name="documentId">Документ.</param>
@@ -48,16 +48,16 @@ public interface ICalculationModule
         MethodologyDescriptor methodology, long documentId, PeriodKey periodKey, CancellationToken ct);
 
     /// <summary>
-    /// Те саме, що <see cref="PrepareAsync(MethodologyDescriptor, long, PeriodKey, CancellationToken)"/>,
-    /// але знімок довідників береться з кешу ПРОГОНУ (RT-23a, FEATURE-REGISTRY-TABLES §5.7).
+    /// The same as <see cref="PrepareAsync(MethodologyDescriptor, long, PeriodKey, CancellationToken)"/>,
+    /// but the snapshot of reference registries is taken from the RUN cache (RT-23a, FEATURE-REGISTRY-TABLES §5.7).
     /// </summary>
     /// <remarks>
     /// ⚠ Кеш — окремий параметр, а не поле модуля: модуль живе рівно стільки, скільки
     /// гілка пакета (<c>Q-249</c>), а знімок спільний для ВСІХ прив'язок прогону. Той самий
     /// аргумент, що вже стоїть вище про склад версії.
     ///
-    /// ⚠ Типова реалізація відкидає кеш: модуль, що довідників не читає, нічого не
-    /// перевизначає, і поведінка лишається тією, що була до кроку.
+    /// ⚠ The default implementation discards the cache: a module that does not read registries overrides
+    /// nothing, and the behavior stays what it was before this step.
     /// </remarks>
     /// <param name="methodology">Версія методології, яку виконують.</param>
     /// <param name="documentId">Документ.</param>
@@ -73,48 +73,48 @@ public interface ICalculationModule
         => PrepareAsync(methodology, documentId, periodKey, ct);
 
     /// <summary>
-    /// Виконує розрахунок одного рядка в уже готовому контексті прив'язки.
-    /// Не пише в БД — повертає результат.
+    /// Performs the calculation of a single row in an already prepared binding context.
+    /// Does not write to the DB — returns the result.
     /// </summary>
     /// <param name="binding">
-    /// Контекст із <see cref="PrepareAsync(MethodologyDescriptor, long, PeriodKey, CancellationToken)"/>.
+    /// Context from <see cref="PrepareAsync(MethodologyDescriptor, long, PeriodKey, CancellationToken)"/>.
     /// </param>
-    /// <param name="input">Рядок документа з аргументами.</param>
-    /// <param name="ct">Токен скасування.</param>
+    /// <param name="input">Document row with arguments.</param>
+    /// <param name="ct">Cancellation token.</param>
     public Task<CalculationOutput> ExecuteAsync(
         CalculationBindingContext binding, CalculationInput input, CancellationToken ct);
 
     /// <summary>
-    /// Виконує розрахунок одного рядка, готуючи контекст тут-таки.
+    /// Performs the calculation of a single row, preparing the context right here.
     /// </summary>
     /// <remarks>
-    /// ⚠ Форма для ОДИНОЧНОГО виклику — публікація золотого набору,
-    /// симуляція в конфігураторі — де рядок один і ділити контекст нема з
-    /// ким. У прогоні (<c>CalculationOrchestrator</c>) її використання було б
-    /// поверненням до 4 × N читань, від яких `CAL-06` і позбувся.
+    /// ⚠ A form for a SINGLE call — publishing the golden set,
+    /// simulation in the configurator — where there is one row and nobody to share
+    /// the context with. Using it in a run (<c>CalculationOrchestrator</c>) would be
+    /// a return to the 4 × N reads that `CAL-06` got rid of.
     /// </remarks>
-    /// <param name="input">Рядок документа з аргументами.</param>
-    /// <param name="ct">Токен скасування.</param>
+    /// <param name="input">Document row with arguments.</param>
+    /// <param name="ct">Cancellation token.</param>
     public Task<CalculationOutput> ExecuteAsync(CalculationInput input, CancellationToken ct);
 }
 
 /// <summary>
-/// Усе, що модуль читає РАЗ НА ПРИВ'ЯЗКУ «методологія × період» (`CAL-06`).
+/// Everything the module reads ONCE PER "methodology × period" BINDING (`CAL-06`).
 /// </summary>
 /// <remarks>
-/// ⛔ Контекст несе власні <see cref="Methodology"/>, <see cref="DocumentId"/>
-/// і <see cref="PeriodKey"/> не для зручності, а щоб виконання могло
-/// ПЕРЕВІРИТИ, що рядок і контекст — з однієї прив'язки. Підставити чужий
-/// контекст означало б порахувати рядок формулами іншої версії або поділити
-/// на дні іншого періоду: число лишилося б правдоподібним, а помилки не було
-/// б ніде.
+/// ⛔ The context carries its own <see cref="Methodology"/>, <see cref="DocumentId"/>
+/// and <see cref="PeriodKey"/> not for convenience, but so that execution can
+/// VERIFY that the row and the context come from one binding. Substituting a foreign
+/// context would mean calculating a row with the formulas of another version or dividing
+/// by the days of another period: the number would stay plausible, and there would be
+/// no error anywhere.
 /// </remarks>
-/// <param name="Methodology">Версія методології, склад якої прочитано.</param>
-/// <param name="DocumentId">Документ прив'язки.</param>
-/// <param name="PeriodKey">Період прив'язки.</param>
+/// <param name="Methodology">Methodology version whose composition was read.</param>
+/// <param name="DocumentId">Binding document.</param>
+/// <param name="PeriodKey">Binding period.</param>
 /// <param name="Formulas">
-/// Формули версії <b>вже в порядку обчислення</b> (<c>EvaluationOrder</c> з
-/// <c>Publish</c>, ФВ-9.4) — сортувати їх повторно на рядку заборонено.
+/// The version's formulas <b>already in evaluation order</b> (<c>EvaluationOrder</c> from
+/// <c>Publish</c>, FR-9.4) — sorting them again on a row is forbidden.
 /// </param>
 /// <param name="Substances">Речовини версії; порожньо — один прогін без речовини.</param>
 /// <param name="Outputs">Оголошені виходи версії.</param>
@@ -126,16 +126,16 @@ public interface ICalculationModule
 /// <c>NumericPolicy.DefaultOutputScale</c>.
 /// </param>
 /// <param name="Constants">
-/// Код константи → УСІ її кандидати у версії (темпоральні, за речовиною, за
-/// категорією), прочитані одним запитом (аудит P1). Вибір серед них — у
-/// <c>ConstantResolver.Resolve</c>, у пам'яті, на кожну речовину. Коду немає
-/// в словнику — константи немає, формула читає <c>#REF</c>.
+/// Constant code → ALL its candidates in the version (temporal, by substance, by
+/// category), read in one query (audit P1). The choice among them is made in
+/// <c>ConstantResolver.Resolve</c>, in memory, per substance. If the code is not
+/// in the dictionary — there is no constant, and the formula reads <c>#REF</c>.
 /// </param>
 /// <param name="Registries">
-/// Знімок довідників, які читають формули версії (RT-23a, <c>D-162</c>); <c>null</c> —
-/// формули довідників не читають, і функції <c>REG*</c> дали б <c>#REF</c>.
-/// ⛔ Завантажується тут, у підготовці, а не на рядку: під час обчислення звернень до
-/// БД немає жодного.
+/// Snapshot of the registries read by the version's formulas (RT-23a, <c>D-162</c>); <c>null</c> —
+/// the formulas do not read registries, and the <c>REG*</c> functions would give <c>#REF</c>.
+/// ⛔ Loaded here, in preparation, not on the row: during evaluation there are no
+/// DB accesses at all.
 /// </param>
 /// <param name="Libraries">
 /// ✎ HSE301 L: формули імпортованих методологій, на які транзитивно посилається версія,
@@ -143,8 +143,8 @@ public interface ICalculationModule
 /// своїх формул не посилається.
 /// </param>
 /// <param name="CategoryRule">
-/// ✎ L-2 (<c>calc.CategoryRule</c>): вираз, що з рядка дає ключ категорії констант; <c>null</c> —
-/// правила немає, і константи резолвляться без категорії, як до L-2. Читається раз на прив'язку.
+/// ✎ L-2 (<c>calc.CategoryRule</c>): an expression that yields the constant category key from the row; <c>null</c> —
+/// there is no rule, and constants are resolved without a category, as before L-2. Read once per binding.
 /// </param>
 /// <param name="SubstanceCodes">
 /// ✎ LP-07 (форма B): <c>SubstanceEntryId</c> → код запису довідника речовини; категорія константи
@@ -155,8 +155,8 @@ public interface ICalculationModule
 /// </param>
 /// <param name="SubstanceIds">MS: код речовини → Id запису довідника (для <c>foreach substance</c>); <c>null</c> — немає.</param>
 /// <param name="ScriptRuntime">
-/// MS: непрозорий для застосунку вантаж рушія скрипта (бібліотеки, Id записів <c>entry()</c>, таблиці-псевдоніми,
-/// карти місячних колонок); його тип живе в <c>Ecr.Calculations</c>, шар застосунку його не розбирає.
+/// MS: a payload of the script engine that is opaque to the application (libraries, <c>entry()</c> entry Ids, alias tables,
+/// monthly column maps); its type lives in <c>Ecr.Calculations</c>, the application layer does not parse it.
 /// </param>
 /// <param name="StepDependencies">
 /// MS Етап 7: для кожного кроку скрипта (<c>var</c>/<c>output</c> верхнього рівня) — кроки, які його вираз читає
@@ -201,8 +201,8 @@ public sealed record CalculationBindingContext(
 }
 
 /// <summary>
-/// Замикання бібліотечних формул версії (HSE301 L): що з імпортованих методологій
-/// рахується в контексті рядка викликача.
+/// Closure of the version's library formulas (HSE301 L): what from the imported methodologies
+/// is calculated in the context of the caller's row.
 /// </summary>
 /// <remarks>
 /// ⛔ Формула бібліотеки рахується В КОНТЕКСТІ РЯДКА ВИКЛИКАЧА: аргументи — рядка
@@ -241,9 +241,9 @@ public sealed record CalculationLibrary(
 /// <param name="MethodologyCode">Її код.</param>
 /// <param name="MethodologyVersionId">Її версія, чинна на дату.</param>
 /// <param name="IsCycle">
-/// Імпорт веде назад у методологію, що вже є на шляху від викликача: обчислення дасть
-/// <c>#CYCLE</c>, а не рекурсію. Так виглядає бібліотека, перевидана з посиланням назад
-/// уже після публікації викликача.
+/// The import leads back into a methodology that is already on the path from the caller: the evaluation will give
+/// <c>#CYCLE</c>, not recursion. This is what a library looks like when it is republished with a back reference
+/// after the caller was already published.
 /// </param>
 public sealed record LibraryLink(
     int MethodologyId,
@@ -252,22 +252,22 @@ public sealed record LibraryLink(
     bool IsCycle);
 
 /// <summary>
-/// Кеш знімків довідників ОДНОГО прогону: ключ — (довідники, бізнес-дата, момент
+/// Cache of registry snapshots of ONE run: the key is (registries, business date, moment
 /// <c>AS OF</c>) (RT-23a, FEATURE-REGISTRY-TABLES §5.7).
 /// </summary>
 /// <remarks>
-/// ⛔ Один момент на прогін (<c>CalculationRun.RegistryAsOfUtc</c>, <c>D-158</c>): усі
-/// прив'язки бачать довідник у тому самому стані, тож повтор прогону відтворює числа
-/// побітно (AC-7). Момент задає той, хто створює кеш, — модуль його не вибирає.
+/// ⛔ One moment per run (<c>CalculationRun.RegistryAsOfUtc</c>, <c>D-158</c>): all
+/// bindings see the registry in the same state, so rerunning the run reproduces the numbers
+/// bit for bit (AC-7). The moment is set by whoever creates the cache — the module does not choose it.
 ///
-/// ⚠ Потокобезпечний: прив'язки одного пакета йдуть паралельно
-/// (<c>CalculationOrchestrator</c>, <c>MaxParallelism</c>), і дві гілки з тим самим
-/// ключем чекають ОДНОГО завантаження, а не роблять два. Завантажує гілка, яка прийшла
-/// першою, своїм власним завантажувачем (власний scope, <c>Q-249</c>); знімок
-/// незмінний, тож ділити його між гілками безпечно (<c>IRegistrySnapshot</c>).
+/// ⚠ Thread-safe: bindings of one package run in parallel
+/// (<c>CalculationOrchestrator</c>, <c>MaxParallelism</c>), and two branches with the same
+/// key wait for ONE load rather than doing two. The load is performed by the branch that came
+/// first, with its own loader (its own scope, <c>Q-249</c>); the snapshot is
+/// immutable, so sharing it between branches is safe (<c>IRegistrySnapshot</c>).
 ///
-/// ⚠ Невдале завантаження з кешу прибирається: наступна прив'язка спробує знову, а не
-/// отримає чужий виняток.
+/// ⚠ A failed load is removed from the cache: the next binding tries again rather than
+/// receiving someone else's exception.
 /// </remarks>
 /// <param name="registryAsOfUtc">
 /// Системний момент знімка; <c>null</c> — поточні дані (прогін без моменту, §3.5).
@@ -283,15 +283,15 @@ public sealed class RegistrySnapshotCache(DateTime? registryAsOfUtc)
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, Lazy<Task<IReadOnlyList<int>>>> _registryIds =
         new(StringComparer.Ordinal);
 
-    /// <summary>Скільки різних знімків завантажено (для перевірки спільності кешу).</summary>
+    /// <summary>How many distinct snapshots were loaded (to verify the cache is shared).</summary>
     public int Count => _snapshots.Count;
 
     /// <summary>
-    /// Перелік довідників прив'язки — один раз на прогін для того самого ключа
-    /// (рев'ю AN-38, P3-7).
+    /// The binding's list of registries — once per run for the same key
+    /// (review AN-38, P3-7).
     /// </summary>
-    /// <param name="key">Що визначає перелік: методологія й коди довідників у формулах.</param>
-    /// <param name="resolve">Як дістати перелік, якщо його ще немає.</param>
+    /// <param name="key">What defines the list: the methodology and the registry codes in the formulas.</param>
+    /// <param name="resolve">How to obtain the list if it is not there yet.</param>
     /// <remarks>
     /// ⛔ Знімок кешувався, а запити, що будують його ключ (<c>FindDefinitionsAsync</c>,
     /// <c>ListLookupRegistryIdsAsync</c>), ішли на КОЖЕН документ прогону: 300 документів —
@@ -303,8 +303,8 @@ public sealed class RegistrySnapshotCache(DateTime? registryAsOfUtc)
         ArgumentNullException.ThrowIfNull(key);
         ArgumentNullException.ThrowIfNull(resolve);
 
-        // ✎ DESIGN-calc-speedup P4: у задачі перерахунку перелік — раз на ЗАДАЧУ (він не залежить від періоду: методологія,
-        // коди довідників формул, lookup-колонки її прив'язок), а не на кожен прогін-період.
+        // ✎ DESIGN-calc-speedup P4: in a recalculation job the list is once per JOB (it does not depend on the period: methodology,
+        // formula registry codes, lookup columns of its bindings), not per run-period.
         var job = CalculationJobCache.Current;
         var entry = _registryIds.GetOrAdd(
             key,
@@ -343,8 +343,8 @@ public sealed class RegistrySnapshotCache(DateTime? registryAsOfUtc)
         var entry = _snapshots.GetOrAdd(
             key,
             _ => new Lazy<Task<Ecr.Expressions.Evaluation.IRegistrySnapshot>>(CalculationJobCache.Current is { } job
-                // ✎ DESIGN-calc-speedup P2-fix: у задачі — знімок на дату з джерела задачі (одне читання БД на набір
-                // довідників і момент для всіх дат і прогонів), LoadAsync ≡ LoadSourceAsync + Build(date).
+                // ✎ DESIGN-calc-speedup P2-fix: in a job — a snapshot for a date from the job's source (one DB read per set
+                // of registries and moment for all dates and runs), LoadAsync ≡ LoadSourceAsync + Build(date).
                 ? () => job.GetOrLoadSnapshotAsync(ids, businessDate, RegistryAsOfUtc, loader, ct)
                 : () => loader.LoadAsync(ids, businessDate, RegistryAsOfUtc, ct)));
 
@@ -358,13 +358,13 @@ public sealed class RegistrySnapshotCache(DateTime? registryAsOfUtc)
     public int SourceCount => _sources.Count;
 
     /// <summary>
-    /// ✎ DESIGN-sg-flaring §5.2a (E3): джерело знімків на БУДЬ-ЯКУ дату для <c>registry as of</c> — одне читання БД на набір
-    /// довідників за прогін (спільне для всіх документів), далі знімок будується в пам'яті раз на інтервал чинності
+    /// ✎ DESIGN-sg-flaring §5.2a (E3): a source of snapshots for ANY date for <c>registry as of</c> — one DB read per set of
+    /// registries per run (shared by all documents), then the snapshot is built in memory once per validity interval
     /// (<see cref="Registries.DatedRegistrySnapshots"/>).
     /// </summary>
-    /// <param name="registryDefIds">Довідники, які читають формули.</param>
-    /// <param name="loader">Завантажувач гілки, яка питає.</param>
-    /// <param name="ct">Токен скасування.</param>
+    /// <param name="registryDefIds">Registries read by the formulas.</param>
+    /// <param name="loader">Loader of the branch that asks.</param>
+    /// <param name="ct">Cancellation token.</param>
     public Task<Registries.DatedRegistrySnapshots> GetOrLoadSourceAsync(
         IReadOnlyCollection<int> registryDefIds,
         IRegistrySnapshotLoader loader,
@@ -417,26 +417,26 @@ public sealed class RegistrySnapshotCache(DateTime? registryAsOfUtc)
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Типи, яких у пакеті не було (Q-014). Чернетка на затвердження.
+// Types that were not in the package (Q-014). Draft for approval.
 // ─────────────────────────────────────────────────────────────────────────────
 
 /// <summary>
-/// Опис версії методології — те, за чим модуль вирішує, чи здатний він її
-/// обробити, і за чим рушій знає, як саме рахувати.
+/// Description of a methodology version — what the module uses to decide whether it can
+/// process it, and what the engine uses to know exactly how to calculate.
 /// </summary>
 /// <remarks>
-/// ⚠ <b>Q-014, обґрунтування — часткове.</b> Склад полів визначений двома
-/// джерелами. По-перше, <c>GenericCalculationModule.CanHandle</c> у своєму
-/// <c>TODO</c> вимагає <c>methodology.Level == Configuration</c> — отже
-/// <see cref="Level"/> обов'язковий. По-друге, <c>MethodologyVersion</c>
-/// (`05b`) називає три режими, кожен з яких <b>визначає числа</b>:
-/// <c>NumericMode</c> (момент округлення, ФВ-9.9), <c>CalendarMode</c>
-/// (тривалість періоду, ФВ-16.11) і <c>TraceLevel</c> (обсяг журналу, ФВ-9.13).
-/// Модуль не може рахувати, не знаючи їх, і читати сутність сам він не має
-/// права — тому вони тут.
-/// Опис <b>не</b> містить формул, констант і речовин: їх модуль бере через
-/// власні залежності, а descriptor лишається легким — його передають на
-/// кожен рядок.
+/// ⚠ <b>Q-014, the justification is partial.</b> The set of fields is defined by two
+/// sources. First, <c>GenericCalculationModule.CanHandle</c> in its
+/// <c>TODO</c> requires <c>methodology.Level == Configuration</c> — hence
+/// <see cref="Level"/> is mandatory. Second, <c>MethodologyVersion</c>
+/// (`05b`) names three modes, each of which <b>determines the numbers</b>:
+/// <c>NumericMode</c> (rounding moment, FR-9.9), <c>CalendarMode</c>
+/// (period length, FR-16.11) and <c>TraceLevel</c> (log volume, FR-9.13).
+/// The module cannot calculate without knowing them, and it has no right to read the entity itself —
+/// hence they are here.
+/// The description does <b>not</b> contain formulas, constants and substances: the module takes them through
+/// its own dependencies, and the descriptor stays light — it is passed on
+/// every row.
 /// </remarks>
 /// <param name="MethodologyId">Методологія.</param>
 /// <param name="MethodologyVersionId">Версія — те, що реально рахує.</param>
@@ -463,29 +463,29 @@ public sealed record MethodologyDescriptor(
     /// <c>false</c> (типово) — прогін не пише <c>calc.CalculationStep</c>; результати й входи пишуться як і раніше.
     /// </summary>
     /// <remarks>
-    /// ⚠ На обчислення не впливає: модуль рахує й збирає трейс у пам'яті за <see cref="TraceLevel"/> однаково
-    /// (з кроків виводяться входи <c>calc.CalculationInput</c> і проблема рядка <c>StepError</c>), а відкидає кроки
-    /// лише запис (<c>CalculationOutputWriter</c>). Тому числа з прапором і без нього побітово ті самі.
-    /// Ставить оркестратор одним читанням на прогін (<c>MethodologyResolver.TraceStepMethodologiesAsync</c>).
+    /// ⚠ Does not affect the calculation: the module calculates and collects the trace in memory per <see cref="TraceLevel"/> the same way
+    /// (inputs of <c>calc.CalculationInput</c> and the row issue <c>StepError</c> are derived from the steps), and only
+    /// the write (<c>CalculationOutputWriter</c>) discards the steps. So the numbers with and without the flag are bit-for-bit the same.
+    /// Set by the orchestrator with one read per run (<c>MethodologyResolver.TraceStepMethodologiesAsync</c>).
     /// </remarks>
     public bool TraceSteps { get; init; }
 }
 
 /// <summary>
-/// Вхід розрахунку — <b>один рядок документа</b> з усіма аргументами.
+/// Calculation input — <b>one document row</b> with all arguments.
 /// </summary>
 /// <remarks>
-/// ⚠ <b>Q-014, обґрунтування — часткове.</b> Гранульованість «один рядок»
-/// задана <c>CalculationInputBuilder.BuildAsync</c>: «для кожного рядка зібрати
-/// CalculationInput» — і тим, що метод повертає
-/// <c>IReadOnlyList&lt;CalculationInput&gt;</c> на набір <c>rowKeys</c>.
-/// Склад <see cref="CalculationArgument"/> дослівно повторює колонки
-/// <c>calc.CalculationInput</c> (`02a-db-schema.md` рядок 1158):
+/// ⚠ <b>Q-014, the justification is partial.</b> The "one row" granularity
+/// is set by <c>CalculationInputBuilder.BuildAsync</c>: "for each row assemble a
+/// CalculationInput" — and by the fact that the method returns
+/// <c>IReadOnlyList&lt;CalculationInput&gt;</c> for a set of <c>rowKeys</c>.
+/// The composition of <see cref="CalculationArgument"/> repeats verbatim the columns of
+/// <c>calc.CalculationInput</c> (`02a-db-schema.md` line 1158):
 /// <c>ArgumentCode</c>, <c>Value</c>, <c>ValueString</c>, <c>UnitId</c>.
-/// <c>DocumentId</c> і <c>SourceRowKey</c> — теж колонки тієї таблиці.
-/// <see cref="TableInstanceId"/> і <see cref="PeriodKey"/> додано мною:
-/// без них модуль не має календарного контексту, а <c>CalendarMode</c> без
-/// періоду не працює (D-78).
+/// <c>DocumentId</c> and <c>SourceRowKey</c> are also columns of that table.
+/// <see cref="TableInstanceId"/> and <see cref="PeriodKey"/> were added by me:
+/// without them the module has no calendar context, and <c>CalendarMode</c> does not work
+/// without a period (D-78).
 /// </remarks>
 /// <param name="Methodology">Версія методології, яку виконують.</param>
 /// <param name="DocumentId">Документ.</param>
@@ -509,15 +509,15 @@ public sealed record CalculationInput(
     public IReadOnlySet<string>? ActivityAliases { get; init; }
 
     /// <summary>
-    /// ✎ CALC-ENGINE-PERF 18.12 (крок 8): кроки сліду цього рядка не будуть записані (прогін оркестратора без
-    /// <c>MethodologyDescriptor.TraceSteps</c>, D-565), тож модуль не серіалізує JSON кроку (<see cref="CalculationTraceStep.Detail"/>).
-    /// Самі кроки (код, значення, помилка, маска) лишаються — їх читають проблеми рядка. Типово <c>false</c>: перегляд,
-    /// симуляція, паритет та інші викликачі отримують слід, як і раніше.
+    /// ✎ CALC-ENGINE-PERF 18.12 (step 8): the trace steps of this row will not be written (an orchestrator run without
+    /// <c>MethodologyDescriptor.TraceSteps</c>, D-565), so the module does not serialize the step JSON (<see cref="CalculationTraceStep.Detail"/>).
+    /// The steps themselves (code, value, error, mask) remain — row issues read them. Default <c>false</c>: view,
+    /// simulation, parity and other callers get the trace as before.
     /// </summary>
     public bool OmitTraceDetail { get; init; }
 }
 
-/// <summary>Один аргумент розрахунку — рядок <c>calc.CalculationInput</c>.</summary>
+/// <summary>One calculation argument — a <c>calc.CalculationInput</c> row.</summary>
 /// <remarks>
 /// Значення зберігається <b>в одиниці джерела</b>: конверсія на межі, а не в
 /// сховищі, інакше повторний перерахунок з архіву дасть інший результат (ФВ-16.9).
@@ -527,10 +527,10 @@ public sealed record CalculationInput(
 /// <param name="ValueString">Текстове значення для нечислових аргументів.</param>
 /// <param name="UnitId">Одиниця значення; <c>null</c> — безрозмірне.</param>
 /// <param name="EntryId">
-/// Запис довідника з <c>Lookup</c>-комірки — <c>EntryRef</c> аргументу (RT-23a, §5.3).
-/// ⛔ Заповнюється ЛИШЕ для версій <c>Strict</c> (<c>D-161</c>): у <c>Legacy</c> аргумент
-/// лишається побітно таким, як до кроку, бо чинна система id запису в формулу не
-/// передавала, і <c>Legacy</c> мусить відтворювати саме її числа.
+/// Registry entry from a <c>Lookup</c> cell — the argument's <c>EntryRef</c> (RT-23a, §5.3).
+/// ⛔ Filled ONLY for <c>Strict</c> versions (<c>D-161</c>): in <c>Legacy</c> the argument
+/// stays bit-for-bit as it was before this step, because the current system did not
+/// pass the entry id to the formula, and <c>Legacy</c> must reproduce exactly its numbers.
 /// </param>
 /// <param name="ValueDate">
 /// ✎ DESIGN-sg-flaring §5.2a: дата з <c>Date</c>-комірки (час події <c>$start</c> — у поясі проєкту, так її пише
@@ -546,17 +546,17 @@ public sealed record CalculationArgument(
     DateTime? ValueDate = null);
 
 /// <summary>
-/// Результат розрахунку одного рядка: <b>усі</b> виходи методології плюс трейс.
+/// Result of calculating one row: <b>all</b> outputs of the methodology plus the trace.
 /// </summary>
 /// <remarks>
-/// ⚠ <b>Q-014, обґрунтування — часткове.</b> Контейнер, а не один рядок, бо
-/// <c>GenericCalculationModule.ExecuteAsync</c> повертає <b>один</b>
-/// <c>CalculationOutput</c> на вхід, а рахувати має «для КОЖНОЇ речовини
-/// методології … виходи (tons, gsec)» — тобто кілька значень.
-/// <see cref="CalculationOutputValue"/> лягає 1:1 на <c>calc.CalculationResult</c>
-/// (`02a` рядок 1131), <see cref="CalculationTraceStep"/> — на
-/// <c>calc.CalculationStep</c> (`02a` рядок 1179).
-/// Модуль у БД не пише (D-69) — запис робить реалізація
+/// ⚠ <b>Q-014, the justification is partial.</b> A container rather than a single row, because
+/// <c>GenericCalculationModule.ExecuteAsync</c> returns <b>one</b>
+/// <c>CalculationOutput</c> per input, yet it must calculate "for EACH substance of the
+/// methodology … outputs (tons, gsec)" — i.e. several values.
+/// <see cref="CalculationOutputValue"/> maps 1:1 to <c>calc.CalculationResult</c>
+/// (`02a` line 1131), <see cref="CalculationTraceStep"/> — to
+/// <c>calc.CalculationStep</c> (`02a` line 1179).
+/// The module does not write to the DB (D-69) — the write is done by the implementation
 /// <c>ICalculationResultStore</c>.
 /// </remarks>
 /// <param name="DocumentId">Документ.</param>
@@ -564,9 +564,9 @@ public sealed record CalculationArgument(
 /// <param name="Values">Обчислені виходи.</param>
 /// <param name="Trace">Кроки трейсу; порожній список, якщо <c>TraceLevel = Off</c>.</param>
 /// <param name="Inputs">
-/// Аргументи рядка, які прочитали записані кроки, — рядки <c>calc.CalculationInput</c>
-/// (HSE301 A3b, FEATURE-HSE301-VIEW §7.1), у одиниці джерела. <c>null</c> чи порожньо — входів
-/// не пишемо (<c>TraceLevel = Off</c> або жодного кроку).
+/// Row arguments read by the written steps — <c>calc.CalculationInput</c> rows
+/// (HSE301 A3b, FEATURE-HSE301-VIEW §7.1), in source units. <c>null</c> or empty — inputs
+/// are not written (<c>TraceLevel = Off</c> or no steps at all).
 /// </param>
 /// <param name="TableInstanceId">
 /// Екземпляр таблиці документа, з якої взято рядок (D-401); <c>null</c> — невідомий. RowKey унікальний
@@ -581,13 +581,13 @@ public sealed record CalculationOutput(
     long? TableInstanceId = null)
 {
     /// <summary>
-    /// AN-164: аргументи <c>@Code</c> формул версії, яких у рядку немає (немає комірки або вона порожня), — лише коли рядок
-    /// не дав ЖОДНОГО значення. <c>null</c> чи порожньо — рядок дав значення або причина не в аргументах.
+    /// AN-164: <c>@Code</c> arguments of the version's formulas that are missing from the row (the cell is missing or empty) — only when the row
+    /// produced NO value. <c>null</c> or empty — the row produced a value or the cause is not in the arguments.
     /// </summary>
     /// <remarks>
-    /// ⛔ Без цього рядок, закритий правилом, але без входів формул (Land doc 96, LTD-A41 C12_02: необов'язкові
-    /// аргументи → <c>null</c> → виходи <c>#NULL</c>), давав 0 результатів, 0 невдалих кроків і жодної проблеми —
-    /// тихий нуль. Оркестратор пише з цього проблему рядка <c>MissingInputs</c>.
+    /// ⛔ Without this, a row closed by a rule but without formula inputs (Land doc 96, LTD-A41 C12_02: optional
+    /// arguments → <c>null</c> → outputs <c>#NULL</c>) gave 0 results, 0 failed steps and no issue —
+    /// a silent zero. The orchestrator writes a <c>MissingInputs</c> row issue from this.
     /// </remarks>
     public IReadOnlyList<string>? MissingArguments { get; init; }
 
@@ -612,14 +612,14 @@ public sealed record CalculationOutput(
 public sealed record CalculationStepError(
     string StepCode, string ErrorCode, int FailedSteps, bool AllMissingArgument = false);
 
-/// <summary>Один обчислений вихід — рядок <c>calc.CalculationResult</c>.</summary>
-/// <param name="MethodologyVersionId">Версія, що дала число.</param>
-/// <param name="SubstanceEntryId">Речовина; <c>null</c> для виходів без речовини.</param>
+/// <summary>One calculated output — a <c>calc.CalculationResult</c> row.</summary>
+/// <param name="MethodologyVersionId">Version that produced the number.</param>
+/// <param name="SubstanceEntryId">Substance; <c>null</c> for outputs without a substance.</param>
 /// <param name="OutputCode">
 /// Код виходу з <c>calc.MethodologyOutput</c>; для проміжного значення — код видимої формули.
 /// </param>
-/// <param name="Value">Значення. <c>float</c> заборонений (D-30).</param>
-/// <param name="UnitId">Одиниця результату — обов'язкова (ФВ-16.6).</param>
+/// <param name="Value">Value. <c>float</c> is forbidden (D-30).</param>
+/// <param name="UnitId">Result unit — mandatory (FR-16.6).</param>
 /// <param name="Kind">
 /// Вихід чи значення видимої формули (<c>D-175</c>, V-6). ⚠ Типове — вихід: модуль, що
 /// про проміжні нічого не знає, пише рівно те, що писав до кроку A3a.
@@ -632,24 +632,24 @@ public sealed record CalculationOutputValue(
     int UnitId,
     CalculationResultKind Kind = CalculationResultKind.Output);
 
-/// <summary>Крок трейсу — рядок <c>calc.CalculationStep</c>.</summary>
+/// <summary>Trace step — a <c>calc.CalculationStep</c> row.</summary>
 /// <remarks>
-/// Обсяг трейсу керується <c>TraceLevel</c> версії: керуємо тим, <b>що</b>
-/// пишемо, а не скільки зберігаємо (ЗБР-3).
+/// The trace volume is governed by the version's <c>TraceLevel</c>: we control <b>what</b>
+/// we write, not how much we keep (ZBR-3).
 /// </remarks>
-/// <param name="StepOrder">Порядок кроку.</param>
-/// <param name="StepCode">Код кроку — зазвичай код формули або виходу.</param>
-/// <param name="Expression">Вираз як його бачив рушій.</param>
-/// <param name="Value">Значення кроку.</param>
+/// <param name="StepOrder">Step order.</param>
+/// <param name="StepCode">Step code — usually the formula or output code.</param>
+/// <param name="Expression">Expression as the engine saw it.</param>
+/// <param name="Value">Step value.</param>
 /// <param name="TraceJson">
 /// Код помилки-значення кроку (<c>#ARG</c>, <c>#REF</c>); <c>null</c> — крок порахувався.
 /// ⚠ Назва історична: сюди завжди клався лише код, і так його читає симуляція
 /// (<c>MethodologyQueryHandlers</c>). Повна деталізація — у <paramref name="Detail"/>.
 /// </param>
 /// <param name="Masked">
-/// Чому значення стало нулем (<c>H-24d-1</c>). Чинна система маскує
-/// <c>NaN</c> і <c>±∞</c> у нуль мовчки; число ми віддаємо те саме, а причину
-/// пишемо — саме за нею такі випадки можна перелічити.
+/// Why the value became zero (<c>H-24d-1</c>). The current system silently masks
+/// <c>NaN</c> and <c>±∞</c> to zero; we return the same number, but
+/// we write the reason — it is what lets such cases be enumerated.
 /// </param>
 /// <param name="Detail">
 /// Крок у схемі <c>TraceJson</c> v1 (HSE301 A3b, FEATURE-HSE301-VIEW §7.2): вираз, результат,

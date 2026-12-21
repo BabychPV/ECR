@@ -8,9 +8,9 @@ import { SourceEventsTable } from '@/features/sources/SourceEventsTable';
 import { testTheme } from '@/test/render';
 
 /**
- * L9-20: «Отримати з PI зараз» повертає `202` — задача лише в черзі. Перелік
- * подій перечитується, коли задача ЗАВЕРШИЛАСЬ (`Succeeded`), а не на `202`:
- * інакше таблиця перечитувалась до запису синку й лишалась старою.
+ * L9-20: "Fetch from PI now" returns `202`: the job is only queued. The event
+ * list is re-read when the job has FINISHED (`Succeeded`), not on `202`:
+ * otherwise the table was re-read before the sync wrote and stayed stale.
  */
 configure({ asyncUtilTimeout: 10_000 });
 
@@ -67,7 +67,7 @@ describe('SourceEventsTable — синк зараз', () => {
     await waitFor(() => expect(eventReads).toBe(1));
     fireEvent.click(document.querySelector('[data-source-events-sync]')!);
 
-    // Задача ще йде: опитування є, перечитування переліку — ні.
+    // The job is still running: polling happens, re-reading the list does not.
     await waitFor(() =>
       expect(vi.mocked(fetch).mock.calls.some(([input]) => String(input).includes('/api/v1/jobs/sync-1'))).toBe(true),
     );

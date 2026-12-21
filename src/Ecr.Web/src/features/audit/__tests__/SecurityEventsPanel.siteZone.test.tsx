@@ -7,16 +7,16 @@ import { SecurityEventsPanel } from '@/features/audit/SecurityEventsPanel';
 import { testTheme } from '@/test/render';
 
 /**
- * ✎ P-1124-4 (слово людини 24.11: «показуй у місцевому часі»): журнал безпеки — стовпець часу в поясі ЧИТАЧА,
- * 24-годинним записом; пояс майданчика (`siteTimeZoneId`) — лише в підказці поруч із точним ISO.
- * Замінює debt-1110 (час у поясі майданчика без позначки: дія о 18:12 за Києвом стояла як «9:12 PM»).
+ * ✎ P-1124-4 (human's word 24.11: «show it in local time»): security journal — the time column in the READER's zone,
+ * 24-hour format; the site zone (`siteTimeZoneId`) — only in the tooltip next to the exact ISO.
+ * Replaces debt-1110 (time in the site zone without a marker: an action at 18:12 Kyiv time stood as «9:12 PM»).
  *
- * 19:00Z у читача в UTC (CI) — «Nov 9, 2026, 19:00»; у Токіо (майданчик) — уже «Nov 10, 2026, 04:00».
- * Мутація (локально): у панелі знову `SiteChangedAt` / пояс майданчика — перший тест червоніє.
+ * 19:00Z for a reader in UTC (CI) — «Nov 9, 2026, 19:00»; in Tokyo (the site) — already «Nov 10, 2026, 04:00».
+ * Mutation (local): bring back `SiteChangedAt` / the site zone in the panel — the first test goes red.
  */
 const ChangedAt = '2026-11-09T19:00:00Z';
 
-/** Місцевий час читача: пояс середовища тесту (CI — UTC, машина розробника — будь-який), 24 год, без AM/PM. */
+/** The reader's local time: the test environment zone (CI — UTC, a developer machine — anything), 24 h, no AM/PM. */
 const Local = new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeStyle: 'short', hourCycle: 'h23' }).format(new Date(ChangedAt));
 
 function respond(siteTimeZoneId: string | null): void {

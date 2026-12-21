@@ -2,42 +2,42 @@ import { useEffect, useRef, useState, type JSX, type PointerEvent as ReactPointe
 import { t } from '@/shared/i18n';
 import './gridHScroll.css';
 
-/** Власний горизонтальний скрол RevoGrid, який віддає позицію (`scrollLeft`) — штатний «віртуальний» скрол сітки. */
-/** Найменша ширина повзунка, px (щоб за дуже широкої таблиці його було чим узяти). */
+/** RevoGrid's own horizontal scroll that reports the position (`scrollLeft`) — the grid's standard "virtual" scroll. */
+/** Smallest thumb width, px (so that with a very wide table there is something to grab). */
 export const ThumbMinWidth = 24;
 
 export const GridScrollSelector = 'revogr-scroll-virtual.horizontal';
 
-/** Ширина внутрішнього блока нативної смуги так, щоб її повзунок мав ту саму частку, що й у сітки. */
+/** Width of the native bar's inner block such that its thumb has the same proportion as the grid's. */
 export function spacerWidth(trackClient: number, gridClient: number, gridScrollWidth: number): number {
   if (trackClient <= 0 || gridClient <= 0 || gridScrollWidth <= gridClient) return 0;
   return (trackClient * gridScrollWidth) / gridClient;
 }
 
-/** Переведення позиції з однієї смуги в іншу за діапазонами (0 — прокручувати нічого). */
+/** Converting a position from one bar to another by ranges (0 — nothing to scroll). */
 export function mapScroll(position: number, fromRange: number, toRange: number): number {
   if (fromRange <= 0 || toRange <= 0) return 0;
   return Math.min(toRange, Math.max(0, (position * toRange) / fromRange));
 }
 
 export interface GridHScrollProps {
-  /** Хост сітки, чия прокрутка зараз керується смугою (вибрана таблиця); `null` — ще немає. */
+  /** The grid host whose scroll is currently driven by the bar (the selected table); `null` — not there yet. */
   readonly resolveHost: () => HTMLElement | null;
-  /** Корінь, у якому з'являється сітка (для очікування її створення). */
+  /** The root in which the grid appears (for waiting for its creation). */
   readonly container: () => HTMLElement | null;
-  /** Зміна цього значення перепідключає смугу до іншого хоста (вибрана таблиця, аркуш). */
+  /** A change of this value reconnects the bar to another host (selected table, sheet). */
   readonly watch: unknown;
 }
 
 /**
- * Горизонтальна прокрутка таблиці в нижньому рядку (✎ ui-sheet-bottom): нативний scrollbar-контейнер,
- * синхронізований зі штатним скролом RevoGrid (`revogr-scroll-virtual.horizontal`), який CSS виводить із
- * потоку й ховає. Прокрутка колесом/тачпадом/Shift+колесо по сітці лишається за RevoGrid; смуга лише
- * відбиває її положення і керує ним.
+ * Horizontal scroll of the table in the bottom row (✎ ui-sheet-bottom): a native scrollbar container,
+ * synchronised with RevoGrid's standard scroll (`revogr-scroll-virtual.horizontal`), which CSS takes out of
+ * the flow and hides. Scrolling with the wheel/touchpad/Shift+wheel over the grid stays with RevoGrid; the bar only
+ * mirrors its position and controls it.
  *
- * ⚠ Позиції переводяться ПРОПОРЦІЙНО діапазонам (смуга вужча за сітку): ехо-події (смуга вже там, де їй
- * належить за положенням сітки, з точністю до 1 px смуги) нічого не роблять — інакше округлення давало б
- * «тремтіння» сітки.
+ * ⚠ Positions are converted PROPORTIONALLY to the ranges (the bar is narrower than the grid): echo events (the bar is already where it
+ * belongs by the grid's position, to within 1 px of the bar) do nothing — otherwise rounding would give
+ * grid "jitter".
  */
 export function GridHScroll({ resolveHost, container, watch }: GridHScrollProps): JSX.Element {
   const track = useRef<HTMLDivElement>(null);
@@ -65,9 +65,9 @@ export function GridHScroll({ resolveHost, container, watch }: GridHScrollProps)
         track: trackEl.scrollWidth - trackEl.clientWidth,
       });
 
-      // ⚠ Без прапорців «ігнорувати ехо»: вони «застрягали» (подія не прийшла — прапорець лишався й ковтав
-      // справжню). Замість них — мертва зона: смуга вже стоїть там, де їй «належить» стояти за положенням сітки
-      // (з точністю до одного пікселя смуги), — отже подія є ехом і нічого не робить.
+      // ⚠ No "ignore echo" flags: they "got stuck" (the event did not come — the flag stayed and swallowed
+      // a real one). Instead — a dead zone: the bar already stands where it "should" stand by the grid's position
+      // (to within one bar pixel), — so the event is an echo and does nothing.
       const expectedTrack = (): number => {
         const { grid, track: own } = ranges();
         return mapScroll(source.scrollLeft, grid, own);
@@ -79,8 +79,8 @@ export function GridHScroll({ resolveHost, container, watch }: GridHScrollProps)
         trackEl.scrollLeft = target;
       };
 
-      // Власний повзунок (✎ ui-sheet-bottom): нативний скролбар на overlay-системах (macOS, headless) не малюється,
-      // тож доріжка й повзунок — звичайні елементи, положення яких рахується з метрик нативного контейнера.
+      // Own thumb (✎ ui-sheet-bottom): the native scrollbar on overlay systems (macOS, headless) is not drawn,
+      // so the track and thumb are ordinary elements whose position is computed from the native container's metrics.
       const paint = (): void => {
         const range = trackEl.scrollWidth - trackEl.clientWidth;
         const railWidth = railEl.clientWidth;
@@ -113,9 +113,9 @@ export function GridHScroll({ resolveHost, container, watch }: GridHScrollProps)
         const target = mapScroll(trackEl.scrollLeft, own, grid);
         if (Math.abs(source.scrollLeft - target) < 0.5) return;
         source.scrollLeft = target;
-        // ⚠ RevoGrid відкидає нативну подію scroll, що прийшла за < 10 мс після його власної прокрутки колесом, і не
-        // повторює її (LocalScrollTimer.isReady) — тоді сітка стояла б, хоч смуга вже зсунулась. Повторюємо подію
-        // трохи згодом: якщо перша спрацювала, друга — дублікат (та сама координата) і ігнорується.
+        // ⚠ RevoGrid discards a native scroll event that arrives < 10 ms after its own wheel scroll and does not
+        // repeat it (LocalScrollTimer.isReady) — then the grid would stand still although the bar has moved. We repeat the event
+        // a little later: if the first one worked, the second is a duplicate (same coordinate) and is ignored.
         for (const timer of nudges) window.clearTimeout(timer);
         nudges = [40, 160].map((delay) => window.setTimeout(() => source.dispatchEvent(new Event('scroll')), delay));
       };
@@ -128,8 +128,8 @@ export function GridHScroll({ resolveHost, container, watch }: GridHScrollProps)
       observer?.observe(railEl);
       if (source.firstElementChild !== null) observer?.observe(source.firstElementChild);
       layout();
-      // RevoGrid дораховує ширину вмісту ПІСЛЯ першого малювання (колонки приходять зі зрізом): поки прокручувати
-      // нічого, перераховуємо раз на 250 мс, до 40 разів (ResizeObserver на внутрішньому блоці це не завжди ловить).
+      // RevoGrid recomputes the content width AFTER the first draw (columns arrive with the slice): while there is nothing
+      // to scroll, we recompute every 250 ms, up to 40 times (ResizeObserver on the inner block does not always catch this).
       let retries = 0;
       const poll = window.setInterval(() => {
         retries += 1;
@@ -158,7 +158,7 @@ export function GridHScroll({ resolveHost, container, watch }: GridHScrollProps)
     };
 
     if (!tryBind()) {
-      // Сітка (веб-компонент) з'являється після завантаження чанка й першого зрізу.
+      // The grid (a web component) appears after the chunk and the first slice are loaded.
       const root = container();
       if (root !== null) {
         waiting = new MutationObserver(() => {
@@ -175,10 +175,10 @@ export function GridHScroll({ resolveHost, container, watch }: GridHScrollProps)
       waiting?.disconnect();
       detach?.();
     };
-    // `resolveHost` і `container` — замикання батька, що читають refs; перепідключення робить `watch`.
+    // `resolveHost` and `container` are closures of the parent that read refs; reconnecting is done by `watch`.
   }, [watch]);
 
-  /** Перетягування повзунка: зсув курсора переводиться в зсув нативного контейнера за ставленням діапазонів. */
+  /** Thumb dragging: the cursor shift is converted into a native container shift by the ratio of the ranges. */
   const onThumbDown = (event: ReactPointerEvent<HTMLDivElement>): void => {
     const trackEl = track.current;
     if (trackEl === null) return;
@@ -203,7 +203,7 @@ export function GridHScroll({ resolveHost, container, watch }: GridHScrollProps)
     event.currentTarget.releasePointerCapture?.(event.pointerId);
   };
 
-  /** Клік по вільній частині доріжки — на сторінку (ширину видимої частини) в той бік. */
+  /** A click on the free part of the track — a page (the width of the visible part) in that direction. */
   const onRailDown = (event: ReactPointerEvent<HTMLDivElement>): void => {
     const trackEl = track.current;
     const thumbEl = thumb.current;
@@ -212,7 +212,7 @@ export function GridHScroll({ resolveHost, container, watch }: GridHScrollProps)
     trackEl.scrollLeft += (event.clientX < thumbBox.left ? -1 : 1) * trackEl.clientWidth;
   };
 
-  /** Колесо над доріжкою гортає так само, як над сіткою. */
+  /** The wheel over the track scrolls the same as over the grid. */
   const onRailWheel = (event: ReactWheelEvent<HTMLDivElement>): void => {
     const trackEl = track.current;
     if (trackEl === null) return;

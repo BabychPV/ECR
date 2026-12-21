@@ -40,7 +40,7 @@ public sealed record SheetCopyGroupInfo(
 /// <param name="CopyCount">Скільки копій.</param>
 public sealed record SheetCopyGroup(long OriginalId, int SheetDefId, LocalizedText? NameOverride, int CopyCount);
 
-/// <summary>Копії аркушів документа: склад (<c>doc.DocumentSheet</c>) і його наслідки в даних.</summary>
+/// <summary>Document sheet copies: the composition (<c>doc.DocumentSheet</c>) and its consequences in the data.</summary>
 /// <remarks>
 /// ⛔ Усі методи — лише ВСЕРЕДИНІ транзакції, у якій викликач уже тримає ВИНЯТКОВЕ блокування структури документа
 /// (<see cref="ISheetEditGate.EnterStructureAsync"/>): воно виключає паралельні правки, подання й імпорт, тож
@@ -49,7 +49,7 @@ public sealed record SheetCopyGroup(long OriginalId, int SheetDefId, LocalizedTe
 public interface IDocumentSheetCopyStore
 {
     /// <summary>
-    /// Назви груп і копії усіх аркушів документа — читання для показу (Excel, API). Не вимагає блокування структури.
+    /// Group names and copies of all document sheets — a read for display (Excel, API). Does not require the structure lock.
     /// </summary>
     /// <param name="documentId">Документ.</param>
     /// <param name="ct">Токен скасування.</param>
@@ -57,8 +57,8 @@ public interface IDocumentSheetCopyStore
     public Task<IReadOnlyList<SheetCopyGroupInfo>> ListGroupsAsync(long documentId, CancellationToken ct);
 
     /// <summary>
-    /// ✎ integ-calc-trigger-batch (D-118, пакет): <see cref="ListGroupsAsync"/> для багатьох документів одним зверненням.
-    /// Ключ є для кожного запитаного документа.
+    /// ✎ integ-calc-trigger-batch (D-118, batch): <see cref="ListGroupsAsync"/> for many documents in one call.
+    /// The key is present for every requested document.
     /// </summary>
     /// <param name="documentIds">Документи.</param>
     /// <param name="ct">Токен скасування.</param>
@@ -78,8 +78,8 @@ public interface IDocumentSheetCopyStore
     }
 
     /// <summary>
-    /// TC02: скільки живих (не видалених) повідомлень чату в кожній копії документа (за зведеннями чату, всі таблиці
-    /// копії); копії без чату відсутні. Читання для показу, блокування не потрібне.
+    /// TC02: how many live (not deleted) chat messages are in each document copy (per chat summaries, all tables of the
+    /// copy); copies without a chat are absent. A read for display, no lock needed.
     /// </summary>
     /// <param name="documentId">Документ.</param>
     /// <param name="ct">Токен скасування.</param>
@@ -129,8 +129,8 @@ public interface IDocumentSheetCopyStore
     public Task<SheetCopyWorkflowBlock?> FindBlockingStateAsync(long documentId, long sheetCopyId, CancellationToken ct);
 
     /// <summary>
-    /// Видаляє копію: екземпляри, рядки й комірки в кожному періоді, стани й журнал подій, сам рядок складу — і
-    /// перенумеровує решту копій групи (3→2). Зрізи подань (<c>calc.SubmissionSnapshot</c>) лишаються.
+    /// Deletes a copy: instances, rows and cells in every period, states and event log, the composition row itself — and
+    /// renumbers the remaining copies of the group (3→2). Submission snapshots (<c>calc.SubmissionSnapshot</c>) remain.
     /// </summary>
     /// <param name="documentId">Документ.</param>
     /// <param name="sheetCopyId">Копія.</param>
@@ -149,8 +149,8 @@ public interface IDocumentSheetCopyStore
     public Task<int> DeleteChatAsync(long documentId, long sheetCopyId, CancellationToken ct);
 
     /// <summary>
-    /// SHEETNAME(): періоди документа, у яких уже є екземпляри цих таблиць (оригінал чи копія) — лише їх варто
-    /// перераховувати після зміни назви групи; решта періодів отримає значення при першому відкритті.
+    /// SHEETNAME(): document periods that already have instances of these tables (original or copy) — only these are worth
+    /// recalculating after a group name change; the other periods get the value on first open.
     /// </summary>
     /// <param name="documentId">Документ.</param>
     /// <param name="tableDefIds">Таблиці аркуша.</param>

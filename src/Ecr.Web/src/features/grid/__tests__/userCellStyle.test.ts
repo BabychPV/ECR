@@ -19,12 +19,12 @@ import {
 import { applyStylePatches, chunkPatches, isValidPatch } from '../cellStylePatches';
 
 /**
- * Користувацький колір комірки (L4).
+ * User cell color (L4).
  *
- * ⛔ Мутаційний доказ (руками): брати формат ПЕРЕД умовним форматуванням у
- * `cellProperties` — червоніє «користувач сильніший за правило»; не фільтрувати
- * за `cellPermissions` — червоніє «заборонені комірки не фарбуються»; не
- * віднімати зсув колонки підпису — червоніє «зсув на колонку підпису».
+ * ⛔ Mutation proof (by hand): take the format BEFORE conditional formatting in
+ * `cellProperties` and "user stronger than rule" goes red; do not filter
+ * by `cellPermissions` and "denied cells are not painted" goes red; do not
+ * subtract the label column offset and "offset by the label column" goes red.
  */
 function column(code: string, extra: Partial<TableSliceDto['columns'][number]> = {}): TableSliceDto['columns'][number] {
   return {
@@ -146,11 +146,11 @@ describe('applyStylePatches', () => {
     const two = applyStylePatches(one, [{ rowKey: 'R1', columnCode: 'A', foregroundHex: '#ff0000' }]);
     expect(two.cellStyles?.['R1:A']).toEqual({ backgroundHex: '#ffff00', foregroundHex: '#ff0000', isBold: false });
 
-    // null — «не чіпати» (семантика сервера), а не «скинути».
+    // null means "do not touch" (server semantics), not "reset".
     const keep = applyStylePatches(two, [{ rowKey: 'R1', columnCode: 'A', backgroundHex: null, foregroundHex: null }]);
     expect(keep.cellStyles).toEqual(two.cellStyles);
 
-    // "" — зняти.
+    // "" means clear.
     const three = applyStylePatches(two, [{ rowKey: 'R1', columnCode: 'A', backgroundHex: '', foregroundHex: '' }]);
     expect(three.cellStyles).toEqual({});
   });
@@ -279,7 +279,7 @@ describe('styleAccess: рішення сервера про колір', () => {
     expect(canColourCell(old, 'R1', 'A')).toBe(false);
     expect(canColourCell(old, 'R1', 'B')).toBe(true);
 
-    // Сервер сказав «можна» — нейтральні причини з cellPermissions більше нічого не вирішують.
+    // The server said "allowed": the neutral reasons from cellPermissions no longer decide anything.
     const withAccess = slice({ cellPermissions: { 'R1:A': 'NoWriteRight' }, styleAccess: access() });
     expect(canColourCell(withAccess, 'R1', 'A')).toBe(true);
   });

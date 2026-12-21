@@ -10,13 +10,13 @@ import { DialogFooter, DisabledReason, FormModal } from '@/shared/ui/FormModal';
 import { showDone } from '@/shared/ui/notify';
 import { reopenCalcSubjectPeriod, type CalcSubject } from './api';
 
-/** Найдовша причина, яку приймає сервер (`err.ECR-REQ-0422.calcSubjectReopenReasonRequired`). */
+/** Longest reason the server accepts (`err.ECR-REQ-0422.calcSubjectReopenReasonRequired`). */
 const ReasonMaxLength = 400;
 
 /**
- * ✎ project-window (етап 4, §7.6): діалог «Повернути місяць у роботу» — погоджений місяць потоку знову стає відкритим.
- * Причина ОБОВ'ЯЗКОВА (йде в журнал). Відмови сервера (місяць не має проєкту-власника, вікно проєкту закрите, проєкт в
- * архіві) показує банер діалогу — умови знає лише сервер.
+ * ✎ project-window (stage 4, §7.6): the «Return month to work» dialog — an approved month of the stream becomes open again.
+ * The reason is REQUIRED (goes to the journal). Server refusals (the month has no owner project, the project window is closed, the project is
+ * archived) are shown by the dialog banner — only the server knows the conditions.
  */
 export function ReopenPeriodDialog({
   subject,
@@ -24,18 +24,18 @@ export function ReopenPeriodDialog({
   onClose,
 }: {
   readonly subject: CalcSubject;
-  /** Місяць, який повертають; `null` — діалог закритий. */
+  /** The month being returned; `null` — the dialog is closed. */
   readonly periodKey: number | null;
   readonly onClose: () => void;
 }): JSX.Element {
   const queryClient = useQueryClient();
   const opened = periodKey !== null;
   const [reason, setReason] = useState('');
-  // Назва місяця лишається в заголовку, поки діалог закривається.
+  // The month name stays in the title while the dialog is closing.
   const [shownKey, setShownKey] = useState<number | null>(periodKey);
 
   const reopen = useMutation({
-    // Відмову показує банер діалогу — глобальний тост її не дублює.
+    // The dialog banner shows the refusal — the global toast does not duplicate it.
     meta: { handled: true },
     mutationFn: (target: { readonly periodKey: number; readonly reason: string }) =>
       reopenCalcSubjectPeriod(subject.id, target.periodKey, target.reason),
@@ -47,13 +47,13 @@ export function ReopenPeriodDialog({
   });
   const saving = usePendingLoading(reopen.isPending);
 
-  // Причина й попередня відмова — чисті при КОЖНОМУ відкритті.
+  // The reason and the previous refusal are clean on EVERY open.
   useEffect(() => {
     if (periodKey === null) return;
     setShownKey(periodKey);
     setReason('');
     reopen.reset();
-    // Лише відкриття скидає поля.
+    // Only opening resets the fields.
   }, [periodKey]);
 
   const reasonGiven = reason.trim().length > 0;
@@ -92,7 +92,7 @@ export function ReopenPeriodDialog({
               loading={saving}
               data-dialog-primary
               onClick={() => {
-                // ⛔ B149 (KIT §6.9): кнопка закритого `Modal` (~200 мс у DOM) нічого не повертає; і один запит за раз.
+                // ⛔ B149 (KIT §6.9): the button of a closed `Modal` (~200 ms in the DOM) returns nothing; and one request at a time.
                 if (periodKey === null || reopen.isPending || disabledReason !== null) return;
                 reopen.mutate({ periodKey, reason: reason.trim() });
               }}

@@ -10,14 +10,14 @@ import {
 } from '../listCellEditor';
 
 /**
- * Редактор-список комірки (`X-13`, `R-01`): стрілки ПЕРЕМІЩУЮТЬ, Enter і клік
- * ПІДТВЕРДЖУЮТЬ, друк ШУКАЄ.
+ * Cell list editor (`X-13`, `R-01`): arrows MOVE, Enter and click
+ * CONFIRM, typing SEARCHES.
  *
- * ⛔ Що ламалося, живцем на стенді: редактори `Lookup`/`Bool` були голим
- * `<select>` зі збереженням на `onChange`. Фокус у нього не переходив
- * (`autoFocus` у VNode RevoGrid не спрацьовує), а перша ж стрілка вниз
- * змінювала значення — і `onChange` зберігав його й закривав редактор. Тобто
- * «подивитись варіанти» означало «переписати комірку сусіднім записом».
+ * ⛔ What was broken, live on the stand: the `Lookup`/`Bool` editors were a bare
+ * `<select>` saving on `onChange`. Focus did not move into it
+ * (`autoFocus` in a RevoGrid VNode does not work), and the very first Down arrow
+ * changed the value — and `onChange` saved it and closed the editor. That is,
+ * "look at the options" meant "overwrite the cell with the neighboring entry".
  */
 
 const Options: readonly ListOption[] = [
@@ -63,7 +63,7 @@ describe('mountListEditor — клавіатура', () => {
       options: Options, selected: '1', initialQuery: '', ariaLabel: 'Fuel', onCommit,
     });
 
-    // Починаємо з поточного значення комірки.
+    // Start from the cell's current value.
     expect(activeLabel(node)).toBe('Natural gas');
 
     const event = key(input, 'ArrowDown');
@@ -167,8 +167,8 @@ describe('mountListEditor — клавіатура', () => {
 });
 
 describe('mountListEditor — довгі мітки (PA4-U-03)', () => {
-  // Мутаційний доказ: прибери `item.title`/клас `ecr-list-editor-label` - тест почервоніє, довга мітка піклера групи
-  // знову виштовхувала б код за край списку без повного тексту.
+  // Mutation proof: remove `item.title`/the `ecr-list-editor-label` class - the test turns red, a long label of a group picker
+  // would again push the code beyond the edge of the list without the full text.
   it('опція має клас обрізання мітки і title з повним текстом (мітка + код)', () => {
     const long = 'KZ79-0001 — Hot and cold water intake from surface sources (2026-01-01)';
     mountListEditor(host(), {
@@ -235,7 +235,7 @@ describe('createListCellEditor — як його бачить RevoGrid', () => {
 
     key(input, 'Enter');
 
-    // ⚠ Порожній рядок — очищення (`coerce` → `null`); тут обрано «Diesel».
+    // ⚠ An empty string is clearing (`coerce` → `null`); "Diesel" is chosen here.
     expect(save).toHaveBeenCalledWith('2', false);
   });
 
@@ -260,9 +260,9 @@ describe('createListCellEditor — як його бачить RevoGrid', () => {
 
 describe('mountListEditor — перф пошуку', () => {
   /**
-   * Варіанти, що рахують кожне читання `label`. Запит нижче не збігається ні з
-   * чим, тож рядки списку не малюються, і читає `label` лише побудова
-   * haystack — одне читання на варіант за побудову.
+   * Options that count every read of `label`. The query below matches
+   * nothing, so list rows are not drawn, and `label` is read only by building the
+   * haystack — one read per option per build.
    */
   function countedOptions(size: number): { options: readonly ListOption[]; reads: () => number } {
     let reads = 0;
@@ -286,7 +286,7 @@ describe('mountListEditor — перф пошуку', () => {
       options, selected: null, initialQuery: '', ariaLabel: 'Source', onCommit: vi.fn(),
     });
 
-    // Порожній пошук малює перші варіанти — це не пошук, лічимо від нуля.
+    // An empty search draws the first options — that is not a search, we count from zero.
     const baseline = reads();
 
     type(input, 'z');
@@ -295,8 +295,8 @@ describe('mountListEditor — перф пошуку', () => {
     const afterSecond = reads() - baseline;
 
     expect(afterFirst).toBe(100);
-    // ⛔ Мутаційний доказ: поверни `props.options.filter((o) => o.value !== null)`
-    // на кожне натискання — масив новий, `WeakMap` не влучає, стане 200.
+    // ⛔ Mutation proof: return `props.options.filter((o) => o.value !== null)`
+    // on every keystroke — the array is new, `WeakMap` misses, it becomes 200.
     expect(afterSecond).toBe(100);
   });
 });

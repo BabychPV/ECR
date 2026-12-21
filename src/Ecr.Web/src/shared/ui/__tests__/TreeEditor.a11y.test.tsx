@@ -6,11 +6,11 @@ import { describe as describeViolations, findViolations } from '@/test/a11y';
 import { Shell, Themes } from '@/test/__tests__/a11yFixtures';
 
 /**
- * Доступність редактора дерева в ОБОХ темах (`ФВ-14.16`, `D-127`): дерево з виведеним вузлом, збігом пошуку,
- * панеллю вузла, відкритим діалогом переносу.
+ * Accessibility of the tree editor in BOTH themes (`FR-14.16`, `D-127`): a tree with a derived node, a search match,
+ * a node panel, an open move dialog.
  *
- * ⛔ Окремий файл із суфіксом `.a11y.` - `axe` живе у своєму прогоні (`vitest.a11y.config.ts`), гейти `a11y (dark)`
- * і `a11y (light)`.
+ * ⛔ A separate file with the `.a11y.` suffix - `axe` lives in its own run (`vitest.a11y.config.ts`), the gates `a11y (dark)`
+ * and `a11y (light)`.
  */
 
 const levels: TreeLevel[] = [

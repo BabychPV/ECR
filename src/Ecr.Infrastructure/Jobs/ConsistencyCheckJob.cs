@@ -286,6 +286,21 @@ public sealed class ConsistencyCheckJob(
             checks[outcome.RuleCode] = checks[outcome.RuleCode] with { Ms = outcome.ElapsedMs };
         }
 
+        // integ-data-integrity-invariants (human 20.12): duplicates, unfinished current runs, unmarked input changes, mixed
+        // runs, orphans and duplicate source rows - one set-based query per rule (same SQL as tools/check-data-integrity.ps1).
+        var integrity = await new DataIntegrityInvariantChecks(db, clock.UtcNow)
+            .RunAllAsync(MaxIssues, ct)
+            .ConfigureAwait(false);
+        foreach (var outcome in integrity)
+        {
+            Collect(
+                [.. outcome.Findings.Select(f => new ConsistencyIssue(f.RuleCode, f.Severity, f.EntityType, f.EntityId, f.Message, f.PeriodKey))],
+                outcome.RuleCode,
+                DataIntegrityInvariantChecks.EntityTypeOf(outcome.RuleCode),
+                outcome.Complete);
+            checks[outcome.RuleCode] = checks[outcome.RuleCode] with { Ms = outcome.ElapsedMs };
+        }
+
         // ⚠ Перерахунок ознаки IsOrphaned — В ОБИДВА боки (ФВ-8.13a). Задача
         // симетрична: те, що ставить ознаку, її ж і знімає. Асиметрія тут не
         // половина функції, а пастка — виправлення довідника не розблокувало б
@@ -1107,6 +1122,12 @@ public sealed class ConsistencyCheckJob(
         CalculationConsistencyChecks.IssueWithoutRunRule,
         CalculationConsistencyChecks.OutputWithoutBindingRule,
         CalculationConsistencyChecks.BindingDeadColumnRule,
+        DataIntegrityInvariantChecks.DuplicateCurrentResultRule,
+        DataIntegrityInvariantChecks.CurrentRunNotSucceededRule,
+        DataIntegrityInvariantChecks.UnmarkedInputChangeRule,
+        DataIntegrityInvariantChecks.PeriodMixedRunsRule,
+        DataIntegrityInvariantChecks.OrphanCurrentResultRule,
+        DataIntegrityInvariantChecks.DuplicateSourceRowRule,
     ];
 
     /// <summary>Масив <c>checks</c> деталей прогону: правило, знахідок, повнота, пропуск, час (мс).</summary>

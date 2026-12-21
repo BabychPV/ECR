@@ -2,14 +2,14 @@ import type { ValidationSeverity } from '@/api/types';
 import type { LocalizedValue } from '@/shared/ui/LocalizedInput';
 
 /**
- * Чернетка правила валідації таблиці в редакторі (W5.4, продовження
+ * The draft of a table validation rule in the editor (W5.4, a continuation of
  * `ФВ-2.1`..`ФВ-2.5` на `ValidationRule`).
  *
- * ⚠ Окремий тип від `ValidationRuleDto` — та сама причина, що й у
- * `SheetDraft`: `id` і `tableDefId` рахує сервер, форма ними не керує.
+ * ⚠ A type separate from `ValidationRuleDto` — the same reason as in
+ * `SheetDraft`: `id` and `tableDefId` are counted by the server, the form does not manage them.
  */
 export interface ValidationRuleDraft {
-  /** Код правила; після створення не змінюється — це його адреса в API. */
+  /** The rule code; does not change after creation — it is its address in the API. */
   readonly code: string;
   readonly severity: ValidationSeverity;
   readonly scope: number;
@@ -18,11 +18,11 @@ export interface ValidationRuleDraft {
   readonly columnDefId: number | null;
   readonly isActive: boolean;
 
-  /** Чи це нова чернетка: код нової ще можна набрати. */
+  /** Whether this is a new draft: the code of a new one can still be typed. */
   readonly isNew: boolean;
 }
 
-/** Область дії правила: 0 Cell, 1 Row, 2 Table, 3 Document. */
+/** The rule scope: 0 Cell, 1 Row, 2 Table, 3 Document. */
 export const ValidationScopes: readonly { value: number; label: string }[] = [
   { value: 0, label: 'Cell' },
   { value: 1, label: 'Row' },
@@ -30,7 +30,7 @@ export const ValidationScopes: readonly { value: number; label: string }[] = [
   { value: 3, label: 'Document' },
 ];
 
-/** Порожня чернетка нового правила. */
+/** An empty draft of a new rule. */
 export function emptyValidationRuleDraft(): ValidationRuleDraft {
   return {
     code: '',
@@ -45,22 +45,22 @@ export function emptyValidationRuleDraft(): ValidationRuleDraft {
 }
 
 /**
- * Що саме заважає зберегти чернетку.
+ * What exactly prevents saving the draft.
  *
- * ⛔ Q-336 (`table.ts`) розділила той самий блокувальник на `CodeEmpty` і
- * `CodeInvalid` — тут та сама причина: `'Code'` одним значенням покривало і
- * порожнє поле, і код із недопустимими символами, тож повідомлення «дай коду
- * код» не мінялося, коли причина насправді була в символах, а не в порожньому
- * полі.
+ * ⛔ Q-336 (`table.ts`) split the same blocker into `CodeEmpty` and
+ * `CodeInvalid` — here is the same reason: `'Code'` as one value covered both an
+ * empty field and a code with invalid characters, so the message "give the code
+ * a code" did not change when the cause was actually the characters, not an empty
+ * field.
  */
 export type ValidationRuleBlocker = 'CodeEmpty' | 'CodeInvalid' | 'Expression' | 'Message';
 
 /**
- * Чому чернетку ще не можна зберегти; `null` — можна.
+ * Why the draft cannot be saved yet; `null` — it can.
  *
- * ⛔ Не копія серверних правил: сервер відхиляє недопустимий код
- * `ECR-CFG-0422` сам, форма лише не везе в мережу те, що напевно повернеться
- * відмовою.
+ * ⛔ Not a copy of the server rules: the server rejects an invalid code
+ * `ECR-CFG-0422` itself, the form just does not send over the network what will surely come back as
+ * a refusal.
  */
 export function whyCannotSaveValidationRule(draft: ValidationRuleDraft): ValidationRuleBlocker | null {
   if (draft.code.trim().length === 0) return 'CodeEmpty';

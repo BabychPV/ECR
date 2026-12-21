@@ -4,13 +4,13 @@ import { cellKey } from '../permissions';
 import { createGridRowsCache, gridRows } from '../gridRowModels';
 
 /**
- * PSS-18: модель рядків сітки — з кешем НА РЯДОК. Правка однієї комірки (нове перекриття) перебудовує лише свій
- * рядок; решта 499 моделей — ті самі об'єкти, і значення — рівно ті, що дав би повний перебудов (`gridRows`).
+ * PSS-18: the grid row model - with a cache PER ROW. An edit of one cell (a new override) rebuilds only its
+ * row; the other 499 models are the same objects, and the values are exactly what a full rebuild (`gridRows`) would give.
  *
- * Мутаційні докази (не в коміті):
- *  - кеш вимкнено (`hit !== undefined && false`) → червоний «одна правка — один новий рядок»;
- *  - без звірки перекриттів рядка (`sameOverrides(hit.overrides, own)` прибрано) → червоні «одна правка» і «повернення
- *    до збереженого після введення в модель» (повторюється модель, у яку RevoGrid уже вписав введене).
+ * Mutation proofs (not in the commit):
+ *  - cache disabled (`hit !== undefined && false`) → red "one edit - one new row";
+ *  - without the row-overrides check (`sameOverrides(hit.overrides, own)` removed) → red "one edit" and "return
+ *    to saved after input into the model" (a model into which RevoGrid already wrote the input is reused).
  */
 
 const Rows = 500;
@@ -71,7 +71,7 @@ describe('PSS-18: кеш моделі рядків сітки', () => {
     expect(second[250]?.['C10']).toBe('42');
     expect(second).toEqual(gridRows(data, overrides));
 
-    // Друге натискання в тому самому рядку — знову лише він.
+    // A second keypress in the same row - again only it.
     const third = build(data, new Map([[cellKey('r:250', 'C10'), '421']]));
     expect(third.filter((row, index) => row !== second[index]).map((row) => row.__rowKey)).toEqual(['r:250']);
   });
@@ -97,11 +97,11 @@ describe('PSS-18: кеш моделі рядків сітки', () => {
     const first = build(data, new Map());
     const original = first[3]?.['C1'];
 
-    // RevoGrid пише введене прямо в модель (`source[i][prop] = val`), сітка кладе правку в сховище.
+    // RevoGrid writes the input directly into the model (`source[i][prop] = val`), the grid puts the edit into the store.
     (first[3] as Record<string, unknown>)['C1'] = 'typed';
     build(data, new Map([[cellKey('r:3', 'C1'), 'typed']]));
 
-    // Undo / «Discard»: правки рядка вже немає — ті самі перекриття, що й на початку.
+    // Undo / "Discard": the row's edit is gone - the same overrides as at the start.
     const reverted = build(data, new Map());
     expect(reverted[3]).not.toBe(first[3]);
     expect(reverted[3]?.['C1']).toBe(original);
@@ -114,17 +114,17 @@ describe('PSS-18: кеш моделі рядків сітки', () => {
     const first = build(data, new Map());
     const stored = first[1]?.['C0'];
 
-    // Те саме число іншим текстом: `captureEdit` дав null, перекриття не з'явилось, а модель уже змінена.
+    // The same number as different text: `captureEdit` gave null, no override appeared, and the model is already changed.
     (first[1] as Record<string, unknown>)['C0'] = '1,5';
-    // Правка в ІНШОМУ рядку — кеш рядка 1 має влучити, але не віддати незбережене.
+    // An edit in ANOTHER row - row 1's cache must hit, but not return the unsaved value.
     const second = build(data, new Map([[cellKey('r:2', 'C1'), 'x']]));
     expect(second[1]).not.toBe(first[1]);
     expect(second[1]?.['C0']).toBe(stored);
     expect(second).toEqual(gridRows(data, new Map([[cellKey('r:2', 'C1'), 'x']])));
 
-    // Незайманий рядок лишається тим самим об'єктом (виграш PSS-18).
+    // An untouched row stays the same object (the PSS-18 win).
     expect(second[4]).toBe(first[4]);
-    // Після перебудови наступний виклик знову влучає в кеш.
+    // After the rebuild the next call hits the cache again.
     expect(build(data, new Map([[cellKey('r:2', 'C1'), 'x']]))[1]).toBe(second[1]);
   });
 });

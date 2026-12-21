@@ -7,9 +7,9 @@ import { describe as describeViolations, findViolations } from '@/test/a11y';
 import { FrozenColumnsSelect } from '../FrozenColumnsSelect';
 
 /**
- * «Freeze columns» у панелі сітки: axe без блокуючих порушень у обох темах; підпис - справжній `<label for>`;
- * тексти - СПРАВЖНІЙ каталог із сіду (`UI-grid-frozen-columns.sql`), `⟦key⟧` означало б ключ без рядка в сіді.
- * ⚠ jsdom без розкладки: контраст реальних кольорів дивиться e2e `gridFrozenColumns.spec.ts`.
+ * "Freeze columns" in the grid panel: axe with no blocking violations in both themes; the caption is a real `<label for>`;
+ * the texts are the REAL catalogue from the seed (`UI-grid-frozen-columns.sql`), `⟦key⟧` would mean a key without a row in the seed.
+ * ⚠ jsdom has no layout: the contrast of real colours is checked by e2e `gridFrozenColumns.spec.ts`.
  */
 vi.mock('@/shared/i18n', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/shared/i18n')>()),

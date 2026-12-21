@@ -9,12 +9,12 @@ import { resetPending } from '../pendingStore';
 import { DocumentGrid } from '../DocumentGrid';
 
 /**
- * U1: `DocumentGrid` передає в `planPaste` предикат числових колонок
- * (`Decimal`/`Int`). Неоднозначне `1,234` в англійському інтерфейсі
- * відхиляється лише там; у текстовій колонці це текст і вставляється як є.
+ * U1: `DocumentGrid` passes `planPaste` a predicate of numeric columns
+ * (`Decimal`/`Int`). An ambiguous `1,234` in the English interface
+ * is rejected only there; in a text column it is text and is pasted as is.
  *
- * Мутація (перевірено вручну, 2026-09-28): предикат `() => true` для всіх
- * колонок — червоніє «текстова колонка вставляє `1,234` як текст».
+ * Mutation (verified manually, 2026-09-28): predicate `() => true` for all
+ * columns - "text column pastes `1,234` as text" goes red.
  */
 vi.mock('@revolist/react-datagrid', () => ({
   RevoGrid: () => <div data-testid="revogrid-stub" />,
@@ -147,8 +147,8 @@ describe('DocumentGrid (en): неоднозначне число при вста
     expect(patched).toEqual([]);
   });
 
-  // T5-04: вступ вікна відмови називав причину «лише для читання» і для
-  // неоднозначного числа — права тут ні до чого.
+  // T5-04: the intro of the rejection window named the reason "read-only" also for
+  // an ambiguous number - rights have nothing to do with it.
   it('вступ вікна для неоднозначного числа — власний, без «лише для читання»', async () => {
     mockServer(sliceOf([column('C1', 'Decimal', 0)]));
     show();
@@ -161,7 +161,7 @@ describe('DocumentGrid (en): неоднозначне число при вста
     expect(screen.queryByText(/grid\.rejectedHint/)).toBeNull();
   });
 
-  // F13-p229: динамічний рядок без підпису у вікні відмови вставки — «row N», а не шістнадцятковий ключ.
+  // F13-p229: a dynamic row without a label in the paste rejection window - "row N", not a hexadecimal key.
   it('вікно відмови називає рядок без підпису через rowDisplayName, а не ключем', async () => {
     const hexKey = '33732b706603476f8a1b';
     mockServer(sliceOf([column('C1', 'Decimal', 0)], hexKey));

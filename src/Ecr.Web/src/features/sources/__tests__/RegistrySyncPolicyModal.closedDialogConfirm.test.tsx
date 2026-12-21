@@ -5,15 +5,15 @@ import { holdWrites, renderKeepMounted, settle } from '@/test/closedDialogProbe'
 import { RegistrySyncPolicyModal } from '../RegistrySyncPolicyModal';
 
 /**
- * B145b (KIT §6.9): діалог політики синхронізації довідника, що вже закрився, не зберігає політику вдруге — один
- * `PUT …/registry/policy` на відкриття.
+ * B145b (KIT §6.9): a reference sync policy dialog that has already closed does not save the policy a second time: one
+ * `PUT …/registry/policy` per opening.
  *
- * ⚠ Зонд (попередній агент, база d618ea1f6): у продукті ЗАКРИТО — єдиний власник (`SourceEntitiesTab`) монтує
- * діалог умовно, тож після закриття його немає в дереві. Сам діалог — ВІДКРИТО: якщо власник лишає його в дереві,
- * власний `Modal` ще ~200 мс у DOM і кнопка «Save» слала другий PUT з тією самою політикою. Захист у самому
- * діалозі — другий шар, що не залежить від власника (правило KIT без відомих винятків).
+ * ⚠ Probe (previous agent, base d618ea1f6): in the product it is CLOSED: the sole owner (`SourceEntitiesTab`) mounts
+ * the dialog conditionally, so after closing it is not in the tree. The dialog itself is OPEN: if the owner leaves it in the tree,
+ * its own `Modal` stays ~200 ms in the DOM and the "Save" button sent a second PUT with the same policy. The protection in the
+ * dialog itself is a second layer independent of the owner (a KIT rule with no known exceptions).
  *
- * Мутаційний доказ: прибрати `!opened ||` у `RegistrySyncPolicyModal.tsx` → червоний
+ * Mutation proof: remove `!opened ||` in `RegistrySyncPolicyModal.tsx` → red
  * (`expected [ …(2) ] to deeply equal [ 'PUT /api/v1/sources/42/registry/policy' ]`).
  */
 const Policy = {
@@ -61,7 +61,7 @@ describe('B145b: політика синхронізації, діалог що 
       expect(onSaved).toHaveBeenCalledTimes(1);
     });
 
-    // Клік по кнопці діалогу, що закрився: вона ще в DOM.
+    // Click on the button of a dialog that has closed: it is still in the DOM.
     expect(save.isConnected).toBe(true);
     fireEvent.click(save);
     await settle();

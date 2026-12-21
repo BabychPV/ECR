@@ -5,13 +5,13 @@ import { renderKeepMounted } from '@/test/closedDialogProbe';
 import FormulaOverrideReasonDialog from '../FormulaOverrideReasonDialog';
 
 /**
- * B149: причина ручного значення (D-461) — «Save» віддає причину рівно один раз (зонд: ЗАКРИТО, база 826f654e4).
+ * B149: the reason for a manual value (D-461): "Save" hands over the reason exactly once (probe: CLOSED, base 826f654e4).
  *
- * Сам діалог запиту не шле: він віддає причину сітці (`onSave`), а сітка (`DocumentGrid`) знімає його з дерева тим
- * самим кліком (`setOverrideRequest(null)` → `{overrideRequest !== null && …}`). Стан React у дискретній події
- * застосовується синхронно, тож другий клік подвійного кліку приходить уже на від'єднану кнопку.
+ * The dialog itself sends no request: it hands the reason to the grid (`onSave`), and the grid (`DocumentGrid`) removes it from the tree with
+ * the same click (`setOverrideRequest(null)` -> `{overrideRequest !== null && …}`). React state in a discrete event is
+ * applied synchronously, so the second click of a double click lands on an already detached button.
  *
- * Тест тримає це: якби власник лишав діалог у дереві, другий клік віддав би причину вдруге — червоний.
+ * The test holds this: if the owner left the dialog in the tree, the second click would hand over the reason again, so it goes red.
  */
 
 describe('B149: FormulaOverrideReasonDialog — причина віддається один раз', () => {

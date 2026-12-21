@@ -4,93 +4,93 @@ import { resetInFlight } from './inFlightEdits';
 import type { PendingEdit } from './useCellPatch';
 
 /**
- * Незбережені правки належать ДОКУМЕНТУ, а не сітці (`D14-12`).
+ * Unsaved edits belong to the DOCUMENT, not to the grid (`D14-12`).
  *
- * ⛔ Що ламалося. `pending` жив у `useState` всередині `DocumentGrid`, а
- * `SheetTables` монтує сітки за прокруткою — тобто на аркуші їх N, у кожної
- * власний стан, і жоден зовнішній код про нього не знає. Наслідки цього три, і
- * кожен коштує даних:
- *   — перемикання аркуша скасовувало дебаунс (`DocumentGrid.tsx`,
- *     cleanup `useEffect`), і правка молодша за 500 мс зникала МОВЧКИ (`W-02`);
- *   — `beforeunload` бачив лише ту сітку, у якій стояв курсор;
- *   — `useBlocker` на виході з документа неможливий у принципі: питати «є
- *     незбережені зміни?» нікому, бо лічильника поза компонентом не існує.
+ * ⛔ What broke. `pending` lived in `useState` inside `DocumentGrid`, and
+ * `SheetTables` mounts grids on scroll — so a sheet has N of them, each with its
+ * own state, and no outside code knows about it. Three consequences, and
+ * each one costs data:
+ *   — switching sheets cancelled the debounce (`DocumentGrid.tsx`,
+ *     `useEffect` cleanup), and an edit younger than 500 ms vanished SILENTLY (`W-02`);
+ *   — `beforeunload` saw only the grid where the cursor was;
+ *   — `useBlocker` on leaving the document is impossible in principle: nobody
+ *     can ask "are there unsaved changes?" because no counter exists outside a component.
  *
- * ⚠ Сховище модульне, а не React-контекст, і це та сама причина, що в
- * `app/staleVersion.tsx` та `shared/i18n`: стан має пережити розмонтування
- * компонента, який його породив. Контекст цього не вміє за визначенням —
- * він помирає разом із провайдером.
+ * ⚠ The store is a module, not a React context, for the same reason as in
+ * `app/staleVersion.tsx` and `shared/i18n`: the state must outlive the unmounting
+ * of the component that produced it. A context cannot do this by definition —
+ * it dies together with its provider.
  *
- * ⛔ Сховище прив'язане до ОДНОГО документа. Ключ зрізу
- * (`tableInstanceId:periodKey`) унікальний у межах документа, але не між
- * документами, і без явного `openDocument` правки одного звіту тихо
- * дописалися б до іншого — найдорожчий різновид помилки в цій системі.
+ * ⛔ The store is bound to ONE document. The slice key
+ * (`tableInstanceId:periodKey`) is unique within a document but not across
+ * documents, and without an explicit `openDocument` the edits of one report would be
+ * silently appended to another — the costliest kind of bug in this system.
  *
- * ⚠ Чого тут НЕМАЄ навмисно: надсилання. Сховище зберігає намір, а хто і коли
- * шле `PATCH` — справа `DocumentPage` (крок 2 `D14-12`). Інакше сховище знало
- * б про мережу, і перевірити його без сервера було б нічим.
+ * ⚠ What is deliberately NOT here: sending. The store keeps the intent; who sends
+ * the `PATCH` and when is up to `DocumentPage` (step 2 of `D14-12`). Otherwise the store would
+ * know about the network, and it could not be tested without a server.
  */
 
-/** Ключ зрізу в межах документа. */
+/** Slice key within a document. */
 type SliceKey = string;
 
-/** Ключ комірки в межах зрізу. */
+/** Cell key within a slice. */
 type CellKey = string;
 
 function sliceKey(tableInstanceId: number, periodKey: number): SliceKey {
   return `${String(tableInstanceId)}:${String(periodKey)}`;
 }
 
-/** Ключ комірки — той самий, що в `DocumentGrid` (`rowKey:columnCode`). */
+/** Cell key — the same as in `DocumentGrid` (`rowKey:columnCode`). */
 export function cellKey(edit: Pick<PendingEdit, 'rowKey' | 'columnCode'>): CellKey {
   return `${edit.rowKey}:${edit.columnCode}`;
 }
 
-/** Документ, чиї правки зараз у сховищі; `null` — жодного. */
+/** The document whose edits are currently in the store; `null` — none. */
 let openDocumentId: number | null = null;
 
-/** Правки за зрізами. Порожній зріз у мапі не лишається (див. `replace`). */
+/** Edits by slice. An empty slice is not kept in the map (see `replace`). */
 const slices = new Map<SliceKey, ReadonlyMap<CellKey, PendingEdit>>();
 
 const listeners = new Set<() => void>();
 
 /**
- * Правка, яку сервер ВІДХИЛИВ (`V-01`), разом із причиною.
+ * An edit the server REJECTED (`V-01`), together with the reason.
  *
- * ⛔ Що ламалося. Відхилена комірка (`abc` у `Int`, `422`) лишалася в сховищі
- * звичайною незбереженою правкою — і автозбереження везло її з КОЖНИМ
- * наступним пакетом. Сервер часткового застосування не робить, тож відхиляв
- * увесь пакет: нові правки ІНШИХ комірок не зберігалися теж і зникали після
- * перезавантаження. Одна помилка оператора зупиняла збереження всього аркуша.
+ * ⛔ What broke. A rejected cell (`abc` in an `Int`, `422`) stayed in the store as
+ * an ordinary unsaved edit — and autosave carried it with EVERY next
+ * batch. The server does not apply partially, so it rejected the whole
+ * batch: new edits of OTHER cells were not saved either and vanished after
+ * a reload. One operator error stopped the whole sheet from saving.
  *
- * ⚠ Тепер відмова ТРИМАЄ правку: вона лишається незбереженою (позначка,
- * причина, «Retry save»), але автозбереження її не везе. Повторюється вона
- * лише явно — кнопкою/Ctrl+S або новою правкою ЦІЄЇ комірки.
+ * ⚠ Now a rejection HOLDS the edit: it stays unsaved (marker,
+ * reason, "Retry save"), but autosave does not carry it. It is retried
+ * only explicitly — by the button/Ctrl+S or by a new edit of THIS cell.
  *
- * ⚠ Тримається саме ЗНАЧЕННЯ, яке відхилили (`edit`), а не комірка взагалі:
- * якщо в комірці вже інше значення, відмова його не стосується (`sendableEdits`).
+ * ⚠ What is held is the very VALUE that was rejected (`edit`), not the cell as such:
+ * if the cell already holds another value, the rejection does not apply to it (`sendableEdits`).
  */
 interface PendingRejection {
-  /** Правка в тому вигляді, в якому її відхилили. */
+  /** The edit in the form in which it was rejected. */
   readonly edit: PendingEdit;
-  /** Причина — текст сервера як є. */
+  /** Reason — the server text as is. */
   readonly message: string;
   /**
-   * `cell` — відпускає лише нова правка цієї комірки (невірне значення);
-   * `row` — будь-яка нова правка рядка (`ECR-CALC-0437`: бракує іншої комірки
-   * рядка, і саме її заповнення має поїхати РАЗОМ із відхиленою).
+   * `cell` — released only by a new edit of this cell (invalid value);
+   * `row` — released by any new edit of the row (`ECR-CALC-0437`: another cell
+   * of the row is missing, and filling it in must go TOGETHER with the rejected one).
    */
   readonly scope: 'cell' | 'row';
 }
 
-/** Відмови за зрізами; існують лише для комірок, що досі в `slices`. */
+/** Rejections by slice; they exist only for cells still in `slices`. */
 const rejections = new Map<SliceKey, ReadonlyMap<CellKey, PendingRejection>>();
 
 /*
- * ⚠ Порожня мапа — ОДИН екземпляр на весь модуль. `useSyncExternalStore`
- * порівнює знімки за посиланням і кидає «getSnapshot should be cached», якщо
- * знімок створюється щоразу; `new Map()` у геттері дав би саме це — нескінченне
- * перемальовування на кожному зрізі без правок, тобто на більшості.
+ * ⚠ The empty map is ONE instance for the whole module. `useSyncExternalStore`
+ * compares snapshots by reference and throws "getSnapshot should be cached" if
+ * the snapshot is created every time; `new Map()` in the getter would give exactly that — endless
+ * re-rendering on every slice without edits, i.e. on most of them.
  */
 const Empty: ReadonlyMap<CellKey, PendingEdit> = new Map();
 const EmptyRejections: ReadonlyMap<CellKey, PendingRejection> = new Map();
@@ -99,7 +99,7 @@ function notify(): void {
   for (const listener of listeners) listener();
 }
 
-/** Підписка на будь-яку зміну сховища; повертає відписку. */
+/** Subscription to any store change; returns an unsubscribe function. */
 export function subscribePending(listener: () => void): () => void {
   listeners.add(listener);
 
@@ -109,15 +109,15 @@ export function subscribePending(listener: () => void): () => void {
 }
 
 /**
- * Оголошує, чиї правки тепер у сховищі.
+ * Declares whose edits are now in the store.
  *
- * ⛔ Зміна документа СТИРАЄ накопичене. Це не втрата: сховище доживає рівно до
- * виходу зі сторінки, а вихід із незбереженими правками перехоплює `useBlocker`
- * (крок 3). Лишити чужі правки означало б надіслати їх у наступний документ.
+ * ⛔ Changing the document CLEARS what has accumulated. This is not a loss: the store lives exactly until
+ * the page is left, and leaving with unsaved edits is intercepted by `useBlocker`
+ * (step 3). Keeping foreign edits would mean sending them to the next document.
  *
- * ⚠ Повторний виклик із тим самим ідентифікатором не робить НІЧОГО: `DocumentPage`
- * кличе це в `useEffect`, а той у `StrictMode` виконується двічі — стирання
- * «про всяк випадок» знищило б правки на другому проході.
+ * ⚠ A repeated call with the same identifier does NOTHING: `DocumentPage`
+ * calls this in `useEffect`, which runs twice in `StrictMode` — clearing
+ * "just in case" would destroy the edits on the second pass.
  */
 export function openDocument(documentId: number): void {
   if (openDocumentId === documentId) return;
@@ -125,18 +125,18 @@ export function openDocument(documentId: number): void {
   openDocumentId = documentId;
   slices.clear();
   rejections.clear();
-  // ✎ fx-discard-chip: позначки невдалого збереження належать попередньому документові — інакше охорона виходу
-  // (`hasFailedSendable`) і чип «Not saved» бачили б чужий зріз.
+  // ✎ fx-discard-chip: failed-save marks belong to the previous document — otherwise the exit guard
+  // (`hasFailedSendable`) and the "Not saved" chip would see a foreign slice.
   resetFailedSaves();
   notify();
 }
 
-/** Документ, чиї правки зараз у сховищі. Для перевірок і тестів. */
+/** The document whose edits are currently in the store. For checks and tests. */
 export function currentDocumentId(): number | null {
   return openDocumentId;
 }
 
-/** Правки одного зрізу. Посилання стабільне, доки зріз не змінювався. */
+/** Edits of one slice. The reference is stable while the slice has not changed. */
 export function pendingSlice(
   tableInstanceId: number,
   periodKey: number,
@@ -145,11 +145,11 @@ export function pendingSlice(
 }
 
 /**
- * Замінює правки зрізу цілком.
+ * Replaces the slice's edits entirely.
  *
- * ⚠ Порожній зріз ВИДАЛЯЄТЬСЯ з мапи, а не лишається порожнім: інакше
- * `pendingCount()` довелося б обходити сотні мертвих ключів, а `hasPending()`
- * відповідав би «так» на документ, у якому все збережено.
+ * ⚠ An empty slice is REMOVED from the map, not left empty: otherwise
+ * `pendingCount()` would have to walk hundreds of dead keys, and `hasPending()`
+ * would answer "yes" for a document in which everything is saved.
  */
 export function replacePendingSlice(
   tableInstanceId: number,
@@ -159,14 +159,14 @@ export function replacePendingSlice(
   const key = sliceKey(tableInstanceId, periodKey);
   const current = slices.get(key) ?? Empty;
 
-  // Та сама мапа — та сама подія: зайве сповіщення перемальовує всі сітки.
+  // The same map is the same event: a redundant notification re-renders all grids.
   if (current === edits) return;
 
   if (edits.size === 0) {
     if (!slices.has(key)) return;
     slices.delete(key);
-    // ✎ fx-discard-chip: зріз спорожнів (збережено, «Discard mine», Undo) — позначка невдалого збереження більше нічого не тримає
-    // і не має ні показувати чип «Not saved», ні лишатися в охороні виходу для наступних правок.
+    // ✎ fx-discard-chip: the slice became empty (saved, "Discard mine", Undo) — the failed-save mark no longer holds anything
+    // and must neither show the "Not saved" chip nor stay in the exit guard for later edits.
     noteSaveSucceeded(tableInstanceId, periodKey);
   } else {
     slices.set(key, edits);
@@ -177,11 +177,11 @@ export function replacePendingSlice(
 }
 
 /**
- * Прибирає відмови, які більше нічого не тримають: комірку зберегли (її немає
- * в `edits`) або в ній уже ІНШЕ значення.
+ * Removes rejections that no longer hold anything: the cell was saved (it is not in
+ * `edits`) or already holds ANOTHER value.
  *
- * ⚠ Одне місце на всі шляхи зміни зрізу — `put`, підтвердження, заміна: відмова,
- * що пережила свою правку, тримала б наступну, якої сервер ще не бачив.
+ * ⚠ One place for all slice-change paths — `put`, confirmation, replacement: a rejection
+ * that outlived its edit would hold the next one, which the server has not seen yet.
  */
 function pruneRejections(key: SliceKey, edits: ReadonlyMap<CellKey, PendingEdit>): void {
   const current = rejections.get(key);
@@ -198,7 +198,7 @@ function pruneRejections(key: SliceKey, edits: ReadonlyMap<CellKey, PendingEdit>
   else rejections.set(key, next);
 }
 
-/** Додає або оновлює одну правку зрізу. */
+/** Adds or updates one edit of the slice. */
 export function putPendingEdit(
   tableInstanceId: number,
   periodKey: number,
@@ -208,14 +208,14 @@ export function putPendingEdit(
 }
 
 /**
- * Додає або оновлює кілька правок зрізу ОДНІЄЮ зміною: одна копія мапи зрізу,
- * одне сповіщення підписників.
+ * Adds or updates several edits of the slice in ONE change: one copy of the slice map,
+ * one notification to subscribers.
  *
- * ⛔ Що ламалося. Вставка з Excel (`saveThroughStore`) кликала `putPendingEdit`
- * у циклі, а кожен виклик копіював УВЕСЬ зріз і сповіщав підписників: 30 000
- * комірок — ~4.5·10⁸ скопійованих записів і 30 000 сповіщень у синхронному
- * `onPaste`. Результат ідентичний послідовності поштучних викликів у тому ж
- * порядку (дублікат комірки — перемагає остання правка).
+ * ⛔ What broke. Excel paste (`saveThroughStore`) called `putPendingEdit`
+ * in a loop, and each call copied the WHOLE slice and notified subscribers: 30,000
+ * cells — ~4.5·10⁸ copied entries and 30,000 notifications in a synchronous
+ * `onPaste`. The result is identical to a sequence of single calls in the same
+ * order (duplicate cell — the last edit wins).
  */
 export function putPendingEdits(
   tableInstanceId: number,
@@ -236,11 +236,11 @@ export function putPendingEdits(
     rows.add(edit.rowKey);
   }
 
-  // ⛔ `V-01`: нова правка ЦІЄЇ комірки — явна дія, що відпускає відмову (тож і
-  // однакове значення, набране вдруге, поїде знову). Відмову рівня рядка
-  // (`ECR-CALC-0437`) відпускає будь-яка правка рядка: саме вона, найімовірніше,
-  // і заповнює те, чого бракувало. Правки лише ВІДПУСКАЮТЬ відмови, тож
-  // пакетна перевірка «будь-яка правка пакета» дорівнює поштучній.
+  // ⛔ `V-01`: a new edit of THIS cell is an explicit action that releases the rejection (so even
+  // the same value typed a second time will be sent again). A row-level rejection
+  // (`ECR-CALC-0437`) is released by any edit of the row: that edit most likely
+  // fills in what was missing. Edits only RELEASE rejections,
+  // so the batch check "any edit of the batch" equals the per-edit one.
   releaseRejections(
     key,
     (cell, rejection) =>
@@ -260,16 +260,16 @@ function releaseRejections(
   const next = new Map([...current].filter(([cell, rejection]) => !release(cell, rejection)));
   if (next.size === current.size) return;
 
-  // ⚠ Без `notify()`: єдиний викликач (`putPendingEdits`) одразу замінює зріз,
-  // і сповіщення піде звідти — одне на пакет, а не два.
+  // ⚠ No `notify()`: the only caller (`putPendingEdits`) immediately replaces the slice,
+  // and the notification will come from there — one per batch, not two.
   if (next.size === 0) rejections.delete(key);
   else rejections.set(key, next);
 }
 
 /**
- * Знімає незбережену правку однієї комірки — оператор повернув у неї
- * збережене значення (`edits.revertsToSaved`). Відмова, якщо була, зникає
- * разом із правкою (`pruneRejections`).
+ * Removes an unsaved edit of one cell — the operator returned the saved
+ * value to it (`edits.revertsToSaved`). The rejection, if any, disappears
+ * together with the edit (`pruneRejections`).
  */
 export function discardPendingEdit(
   tableInstanceId: number,
@@ -285,13 +285,13 @@ export function discardPendingEdit(
 }
 
 /**
- * Позначає правки відхиленими (`V-01`).
+ * Marks edits as rejected (`V-01`).
  *
- * ⚠ Позначається лише те, що ДОСІ лежить у сховищі з тим самим значенням:
- * доки запит летів, оператор міг виправити комірку, і нове значення сервер ще
- * не бачив — тримати його за чужу відмову не можна.
+ * ⚠ Only what STILL sits in the store with the same value is marked:
+ * while the request was in flight the operator could have corrected the cell, and the server has
+ * not seen the new value — it cannot be held as a foreign rejection.
  *
- * @returns Скільки правок позначено.
+ * @returns How many edits were marked.
  */
 export function markPendingRejected(
   tableInstanceId: number,
@@ -320,7 +320,7 @@ export function markPendingRejected(
   return marked;
 }
 
-/** Відмови зрізу. Посилання стабільне, доки вони не змінювалися. */
+/** Rejections of a slice. The reference is stable while they have not changed. */
 export function pendingRejections(
   tableInstanceId: number,
   periodKey: number,
@@ -328,7 +328,7 @@ export function pendingRejections(
   return rejections.get(sliceKey(tableInstanceId, periodKey)) ?? EmptyRejections;
 }
 
-/** Відмови зрізу з підпискою на зміни. */
+/** Rejections of a slice with a subscription to changes. */
 export function usePendingRejections(
   tableInstanceId: number,
   periodKey: number,
@@ -341,11 +341,11 @@ export function usePendingRejections(
 }
 
 /**
- * Правки зрізу, які автозбереження МАЄ ПРАВО везти: усе, крім відхилених
+ * Edits of the slice that autosave IS ALLOWED to carry: everything except rejected
  * (`V-01`).
  *
- * ⛔ Саме цей фільтр і є виправленням: відхилена правка в пакеті — це пакет,
- * який сервер відхилить цілком, хоч би скільки в ньому було правильних правок.
+ * ⛔ This filter is the fix: a rejected edit in a batch means a batch
+ * that the server rejects entirely, no matter how many correct edits it holds.
  */
 export function sendableEdits(
   tableInstanceId: number,
@@ -363,25 +363,25 @@ export function sendableEdits(
 }
 
 /**
- * Прибирає правки перелічених РЯДКІВ зрізу — форма, якою користується
- * збереження: сервер відповідає по рядках, і підтверджувати треба рядок цілком.
+ * Removes the edits of the listed ROWS of the slice — the form used by
+ * saving: the server answers per row, and a row must be confirmed as a whole.
  *
- * ⚠ Саме рядки, а не комірки: доки patch летів, користувач міг правити ту саму
- * комірку далі, і прибрати «все, що було в запиті» означало б стерти правку,
- * якої сервер не бачив.
+ * ⚠ Rows, not cells: while the patch was in flight the user could keep editing the same
+ * cell, and removing "everything that was in the request" would erase an edit
+ * the server has not seen.
  *
- * ✎ 2026-09-21. «Правку встигли змінити» звірялося ПОСИЛАННЯМ на об'єкт
- * (`keepChangedAfter.get(key) !== edit`), і це був не той критерій. Патч
- * будують і шляхи, які в сховище не пишуть узагалі — вставка з буфера,
- * undo/redo (`DocumentGrid.applyHistory`), безхазяйний зріз
- * (`autosave.saveOrphanSlice`): у знімку `sent` там лежать НОВІ об'єкти, тож
- * будь-яка правка сховища в тому ж рядку виглядала «новішою» і позначку
- * незбереженої не втрачала, хоч сервер щойно записав те саме значення.
+ * ✎ 2026-09-21. "The edit was changed in the meantime" was checked by object REFERENCE
+ * (`keepChangedAfter.get(key) !== edit`), and that was the wrong criterion. The patch
+ * is also built by paths that do not write to the store at all — paste from the clipboard,
+ * undo/redo (`DocumentGrid.applyHistory`), the ownerless slice
+ * (`autosave.saveOrphanSlice`): the `sent` snapshot holds NEW objects there, so
+ * any store edit in the same row looked "newer" and the unsaved
+ * mark was not lost, even though the server had just written the same value.
  *
- * ⛔ Тепер звіряється ЗНАЧЕННЯ, і саме тому — рядком. Після `e470777a`
- * `decimal` їде рядком, тож одне й те саме число законно існує як `5`, `'5'` і
- * `'5.0000000000'`; `!==` (як і `String(a) !== String(b)`) відповів би
- * «змінилося» на кожну таку пару, і позначка не знімалася б НІКОЛИ.
+ * ⛔ Now the VALUE is compared, and as a string. After `e470777a`
+ * `decimal` travels as a string, so the same number legitimately exists as `5`, `'5'` and
+ * `'5.0000000000'`; `!==` (like `String(a) !== String(b)`) would answer
+ * "changed" for every such pair, and the mark would NEVER be cleared.
  */
 export function discardPendingRows(
   tableInstanceId: number,
@@ -408,12 +408,12 @@ export function discardPendingRows(
 }
 
 /**
- * Новіша правка комірки, чиє попереднє значення сервер щойно ПРИЙНЯВ: тепер
- * вона стоїть поверх прийнятого, а не того, що людина бачила спершу.
+ * A newer edit of a cell whose previous value the server has just ACCEPTED: now
+ * it sits on top of the accepted value, not of what the person saw at first.
  *
- * ⛔ AN-39 / L8-20: без цього `withKnownVersions` прийняв би власне щойно
- * збережене значення за чуже (кеш ≠ `before`) і лишив би стару версію рядка -
- * `409` на власних змінах (той самий клас, що `B-09`).
+ * ⛔ AN-39 / L8-20: without this `withKnownVersions` would take its own just-saved
+ * value for a foreign one (cache ≠ `before`) and keep the old row version -
+ * `409` on its own changes (the same class as `B-09`).
  */
 function rebased(edit: PendingEdit, confirmed: PendingEdit | undefined): PendingEdit {
   if (confirmed === undefined || edit.before === undefined) return edit;
@@ -422,27 +422,27 @@ function rebased(edit: PendingEdit, confirmed: PendingEdit | undefined): Pending
 }
 
 /**
- * Чи саме ЦЕ значення сервер щойно прийняв.
+ * Whether the server has just accepted exactly THIS value.
  *
- * ⛔ Комірки, якої в патчі не було (`sent === undefined`), він не стосується
- * взагалі — вона лишається незбереженою. Це не те саме, що «значення інше»:
- * рядок патчу міг нести дві комірки з трьох.
+ * ⛔ It does not concern a cell that was not in the patch (`sent === undefined`) at
+ * all — it stays unsaved. This is not the same as "the value differs":
+ * a patch row could carry two cells out of three.
  *
- * ⚠ `isEmpty` звіряється окремо від значення: «тут свідомо порожньо» і «стерти
- * комірку» — різні наміри при однаковому `value: null` (`R-B4`), і зводити їх
- * до однієї рівності означало б підтвердити не те, що надіслали.
+ * ⚠ `isEmpty` is compared separately from the value: "deliberately empty here" and "clear
+ * the cell" are different intents with the same `value: null` (`R-B4`), and reducing them
+ * to one equality would confirm something other than what was sent.
  */
 export function wasSent(sent: PendingEdit | undefined, edit: PendingEdit): boolean {
   if (sent === undefined) return false;
 
   if (sent.isEmpty !== edit.isEmpty) return false;
 
-  // ⛔ `G1-06`: текстова колонка — дослівно: `5.0` після надісланого `5` —
-  // НОВІША правка, а не те саме число.
+  // ⛔ `G1-06`: text column — verbatim: `5.0` after a sent `5` is
+  // a NEWER edit, not the same number.
   return sameColumnValue(sent.text === true || edit.text === true ? 'String' : undefined, sent.value, edit.value);
 }
 
-/** Скільки незбережених комірок у ВСЬОМУ документі. */
+/** How many unsaved cells there are in the WHOLE document. */
 export function pendingCount(): number {
   let total = 0;
   for (const slice of slices.values()) total += slice.size;
@@ -450,16 +450,16 @@ export function pendingCount(): number {
   return total;
 }
 
-/** Чи є в документі бодай одна незбережена правка. */
+/** Whether the document has at least one unsaved edit. */
 export function hasPending(): boolean {
   return slices.size > 0;
 }
 
 /**
- * Чи є в документі правка, яку автозбереження МАЄ ПРАВО везти (`V-01`).
+ * Whether the document has an edit that autosave IS ALLOWED to carry (`V-01`).
  *
- * AN-28 P2-1: саме цим очікування збереження відрізняє «запит ще летить» від
- * «лишились тільки утримані відмовою» - другого не дочекаєшся, хоч скільки чекай.
+ * AN-28 P2-1: this is what lets save-waiting tell "a request is still in flight" from
+ * "only rejection-held edits remain" - the latter cannot be awaited, however long you wait.
  */
 export function hasSendablePending(): boolean {
   for (const key of slices.keys()) {
@@ -470,20 +470,20 @@ export function hasSendablePending(): boolean {
   return false;
 }
 
-/** Утримана (відхилена сервером) правка з адресою зрізу. */
+/** A held (server-rejected) edit with its slice address. */
 export interface HeldEdit {
   readonly tableInstanceId: number;
   readonly periodKey: number;
   readonly edit: PendingEdit;
-  /** Причина відмови - текст сервера як є. */
+  /** Rejection reason - the server text as is. */
   readonly message: string;
 }
 
 /**
- * Перша утримана правка документа; `null` - утриманих немає.
+ * The first held edit of the document; `null` - none are held.
  *
- * ⚠ Лише та, що досі лежить у сховищі з ТИМ САМИМ значенням: якщо оператор
- * уже виправив комірку, відмова її не стосується (`sendableEdits`).
+ * ⚠ Only one that still sits in the store with the SAME value: if the operator
+ * has already corrected the cell, the rejection does not apply to it (`sendableEdits`).
  */
 export function firstHeldEdit(): HeldEdit | null {
   for (const [key, held] of rejections) {
@@ -503,7 +503,7 @@ export function firstHeldEdit(): HeldEdit | null {
   return null;
 }
 
-/** Зрізи, у яких є незбережені правки, — для надсилання їх усіх разом. */
+/** Slices that have unsaved edits — to send them all together. */
 export function pendingSlices(options: { sendableOnly?: boolean } = {}): readonly {
   readonly tableInstanceId: number;
   readonly periodKey: number;
@@ -517,27 +517,27 @@ export function pendingSlices(options: { sendableOnly?: boolean } = {}): readonl
       return {
         tableInstanceId,
         periodKey,
-        // ⛔ `V-01`: автозбереження й `beforeunload` беруть лише те, що не
-        // тримає відмова, — див. `sendableEdits`.
+        // ⛔ `V-01`: autosave and `beforeunload` take only what a rejection does not
+        // hold — see `sendableEdits`.
         edits: options.sendableOnly === true ? sendableEdits(tableInstanceId, periodKey, all) : all,
       };
     })
     .filter((slice) => slice.edits.length > 0);
 }
 
-/** Ключ зрізу для позначок невдалого збереження. */
+/** Slice key for failed-save marks. */
 function failedKeyOf(tableInstanceId: number, periodKey: number): string {
   return `${String(tableInstanceId)}:${String(periodKey)}`;
 }
 
 /**
- * Зрізи, чиє ОСТАННЄ збереження не дійшло: мережа, `5xx`, відмова без позначок
+ * Slices whose LAST save did not arrive: network, `5xx`, a rejection without marks
  * (`G1-03`).
  *
- * ⛔ Доти питання браузера «Покинути сторінку?» з'являлось лише за утриманих
- * правок або запиту в дорозі. Після мережевої/`5xx` відмови правки лишались
- * «придатними до надсилання», і закриття вкладки покладалося на маячок — до того
- * самого недоступного сервера, мовчки. Тепер такий зріз — привід спитати.
+ * ⛔ Until then the browser's "Leave the page?" question appeared only with held
+ * edits or a request in flight. After a network/`5xx` failure the edits stayed
+ * "eligible for sending", and closing the tab relied on the beacon — to the same
+ * unavailable server, silently. Now such a slice is a reason to ask.
  */
 const failedSlices = new Set<string>();
 const failedListeners = new Set<() => void>();
@@ -546,7 +546,7 @@ function notifyFailed(): void {
   for (const listener of failedListeners) listener();
 }
 
-/** Збереження зрізу дійшло: знімає позначку `G1-03`. */
+/** The slice save arrived: clears the `G1-03` mark. */
 export function noteSaveSucceeded(tableInstanceId: number, periodKey: number): void {
   if (failedSlices.delete(failedKeyOf(tableInstanceId, periodKey))) notifyFailed();
 }
@@ -559,12 +559,12 @@ export function noteSaveFailed(tableInstanceId: number, periodKey: number): void
   notifyFailed();
 }
 
-/** Чи останнє збереження зрізу не дійшло (мережа, `5xx`) — для «Retry save» (`G1-04`). */
+/** Whether the slice's last save failed (network, `5xx`) — for "Retry save" (`G1-04`). */
 export function hasFailedSave(tableInstanceId: number, periodKey: number): boolean {
   return failedSlices.has(failedKeyOf(tableInstanceId, periodKey));
 }
 
-/** Те саме, що `hasFailedSave`, — як стан React. */
+/** The same as `hasFailedSave`, as React state. */
 export function useFailedSave(tableInstanceId: number, periodKey: number): boolean {
   const read = (): boolean => hasFailedSave(tableInstanceId, periodKey);
 
@@ -579,7 +579,7 @@ function subscribeFailed(listener: () => void): () => void {
   };
 }
 
-/** Чи є зріз із невдалим останнім збереженням, у якому ще лежать правки до надсилання. */
+/** Whether there is a slice with a failed last save that still holds edits to send. */
 export function hasFailedSendable(): boolean {
   for (const key of failedSlices) {
     const [tableInstanceId, periodKey] = key.split(':').map(Number) as [number, number];
@@ -589,7 +589,7 @@ export function hasFailedSendable(): boolean {
   return false;
 }
 
-/** Скидання позначок `G1-03` разом зі сховищем правок (вихід із документа, тести). */
+/** Reset of the `G1-03` marks together with the edit store (leaving the document, tests). */
 export function resetFailedSaves(): void {
   if (failedSlices.size === 0) return;
 
@@ -598,23 +598,23 @@ export function resetFailedSaves(): void {
 }
 
 /**
- * Скидає сховище повністю — вихід із документа і тести.
+ * Resets the store completely — leaving the document and tests.
  *
- * ⚠ Модульний стан переживає розмонтування, тож без цього наступний тест
- * бачив би правки попереднього (той самий урок, що `resetStaleVersion`).
+ * ⚠ Module state survives unmounting, so without this the next test
+ * would see the edits of the previous one (the same lesson as `resetStaleVersion`).
  */
 export function resetPending(): void {
   openDocumentId = null;
   slices.clear();
   rejections.clear();
-  // AN-104: реєстр «у дорозі» належить тому самому документу.
+  // AN-104: the "in flight" registry belongs to the same document.
   resetInFlight();
-  // `G1-03`: позначки невдалого збереження належать тому самому документу.
+  // `G1-03`: failed-save marks belong to the same document.
   resetFailedSaves();
   notify();
 }
 
-/** Правки зрізу з підпискою на зміни. */
+/** Edits of a slice with a subscription to changes. */
 export function usePendingSlice(
   tableInstanceId: number,
   periodKey: number,
@@ -627,11 +627,11 @@ export function usePendingSlice(
 }
 
 /**
- * Кількість незбережених правок документа з підпискою.
+ * The number of unsaved edits of the document with a subscription.
  *
- * ⚠ Знімок — ЧИСЛО, а не об'єкт: `useSyncExternalStore` порівнює за
- * посиланням, і будь-який складений знімок довелося б кешувати вручну. Той
- * самий прийом і з тієї ж причини, що в `shared/i18n`.
+ * ⚠ The snapshot is a NUMBER, not an object: `useSyncExternalStore` compares by
+ * reference, and any composite snapshot would have to be cached by hand. The same
+ * technique and for the same reason as in `shared/i18n`.
  */
 export function usePendingCount(): number {
   return useSyncExternalStore(subscribePending, pendingCount, () => 0);

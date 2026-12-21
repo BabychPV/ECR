@@ -31,20 +31,20 @@ import {
 } from './treeModel';
 import './treeEditor.css';
 
-/** Запит на зміну місця вузла (джерело-агностичний; адаптер перекладає його у свій виклик). */
+/** Request to change a node's position (source-agnostic; the adapter translates it into its own call). */
 export interface TreeMoveRequest {
   readonly id: TreeNodeId;
-  /** Новий батько; `null` - корінь. */
+  /** New parent; `null` - root. */
   readonly parentId: TreeNodeId | null;
-  /** Стати перед цим сусідом; `null` - останнім. */
+  /** Go before this sibling; `null` - last. */
   readonly beforeId: TreeNodeId | null;
 }
 
-/** Дії над вибраним вузлом - для панелі вузла та інших кнопок поза деревом. */
+/** Actions on the selected node - for the node panel and other buttons outside the tree. */
 export interface TreeNodeActions {
   readonly canMove: boolean;
   readonly canRetire: boolean;
-  /** Рівні, на яких можна додати дитину (порожньо - додавання недоступне). */
+  /** Levels at which a child can be added (empty - adding is unavailable). */
   readonly childLevels: readonly TreeLevel[];
   readonly move: () => void;
   readonly retire: () => void;
@@ -57,26 +57,26 @@ export interface TreeEditorProps {
   readonly selectedId: TreeNodeId | null;
   readonly onSelect: (id: TreeNodeId | null) => void;
 
-  /** Застосований (після паузи) пошуковий текст - для підсвічування й розгортання знайденого. */
+  /** The applied (after a pause) search text - for highlighting and expanding what was found. */
   readonly query?: string | undefined;
-  /** Викликається після паузи в наборі; джерело вирішує, чи фільтрувати на сервері. */
+  /** Called after a pause in typing; the source decides whether to filter on the server. */
   readonly onSearch?: ((query: string) => void) | undefined;
 
   readonly showRetired?: boolean | undefined;
   readonly onShowRetiredChange?: ((value: boolean) => void) | undefined;
 
-  /** Зміна місця. Відмова (reject) лишає діалог відкритим - повідомлення про помилку показує адаптер. */
+  /** Position change. A rejection leaves the dialog open - the error message is shown by the adapter. */
   readonly onMove?: ((request: TreeMoveRequest) => Promise<void> | void) | undefined;
-  /** М'яке виведення. `cascade` - у вузла є живі діти. */
+  /** Soft derivation. `cascade` - the node has live children. */
   readonly onRetire?: ((node: TreeNode, cascade: boolean) => Promise<void> | void) | undefined;
-  /** Додати дитину (`parent === null` - корінь) на рівні `level`; форму показує сторінка. */
+  /** Add a child (`parent === null` - root) at level `level`; the form is shown by the page. */
   readonly onAddChild?: ((parent: TreeNode | null, level: TreeLevel) => void) | undefined;
-  /** Сторінка має власну кнопку додавання кореня (напр. «Add region»): кнопку «Додати кореневий вузол» дерева не малювати. */
+  /** The page has its own add-root button (e.g. "Add region"): do not draw the tree's "Add root node" button. */
   readonly hideAddRoot?: boolean | undefined;
 
-  /** Є право змінювати. Без нього лишається перегляд і пошук. */
+  /** Has permission to modify. Without it only viewing and search remain. */
   readonly canEdit?: boolean | undefined;
-  /** Зміна в польоті: дії вимкнено, діалоги показують очікування. */
+  /** Change in flight: actions disabled, dialogs show a waiting state. */
   readonly busy?: boolean | undefined;
   readonly loading?: boolean | undefined;
 
@@ -87,9 +87,9 @@ export interface TreeEditorProps {
   readonly testId?: string | undefined;
 }
 
-/** Запас висоти рядка, якщо токен `--ecr-row-height` не прочитався (jsdom). */
+/** Fallback row height if the `--ecr-row-height` token could not be read (jsdom). */
 const RowHeightFallback = 28;
-/** Запас висоти вікна, якщо вимір недоступний (jsdom): рендериться достатньо рядків для тестів. */
+/** Fallback window height if measurement is unavailable (jsdom): renders enough rows for tests. */
 const ViewportFallback = 480;
 const Overscan = 8;
 const TypeaheadResetMs = 600;
@@ -113,16 +113,16 @@ function Highlighted({ text, query, active }: { readonly text: string; readonly 
 }
 
 /**
- * Загальний редактор дерева: пошук із підсвічуванням і розгортанням знайденого, ARIA tree з клавіатурою,
- * віртуалізація рядків, «Перенести до…»/Alt+↑↓, м'яке виведення з підтвердженням, додавання дитини за рівнями.
+ * General tree editor: search with highlighting and expansion of matches, ARIA tree with keyboard,
+ * row virtualization, "Move to..."/Alt+↑↓, soft retirement with confirmation, adding a child by levels.
  *
- * ⛔ Не знає про мережу й про серверні DTO (див. `treeModel.ts`): дані приходять плоским списком, зміни виходять
- * колбеками. Підключення до контракту - тонкий адаптер (`features/registries/tree`).
+ * ⛔ Knows nothing about the network or server DTOs (see `treeModel.ts`): data arrives as a flat list, changes leave
+ * via callbacks. Wiring to the contract is a thin adapter (`features/registries/tree`).
  *
- * ⚠ ARIA: пласка модель дерева (`role=tree` > `treeitem` з `aria-level/posinset/setsize/expanded`), а не вкладені
- * `group`: вікно рендерить лише видимі рядки, і справжня вкладеність зламалася б віртуалізацією. Це дозволений
- * WAI-ARIA варіант, читалки оголошують рівень і позицію з атрибутів. Один рядок - один таб-стоп (roving tabindex);
- * активний рядок рендериться завжди, навіть коли він поза вікном, щоб у дерево можна було повернутися Tab'ом.
+ * ⚠ ARIA: flat tree model (`role=tree` > `treeitem` with `aria-level/posinset/setsize/expanded`), not nested
+ * `group`: the window renders only visible rows, and real nesting would break under virtualization. This is an allowed
+ * WAI-ARIA variant, screen readers announce level and position from the attributes. One row - one tab stop (roving tabindex);
+ * the active row is always rendered, even when outside the window, so one can return to the tree with Tab.
  */
 export function TreeEditor({
   nodes,
@@ -151,17 +151,17 @@ export function TreeEditor({
   const searching = query.trim() !== '';
   const editable = canEdit && !busy;
 
-  // ── розгортання ──
+  // ── expansion ──
   const [expanded, setExpanded] = useState<ReadonlySet<TreeNodeId>>(() => new Set());
   const seeded = useRef(false);
   useEffect(() => {
-    // Перша поява даних: корені розгорнуті (макет). Далі розгортання - справа людини.
+    // First appearance of data: roots are expanded (mockup). After that expansion is up to the user.
     if (seeded.current || nodes.length === 0) return;
     seeded.current = true;
     setExpanded(new Set(rootsOf(index).map((root) => root.id)));
   }, [index, nodes.length]);
 
-  // Вибір ззовні (адреса, щойно перенесений вузол) - його предки розгорнуті, щоб вузол було видно.
+  // External selection (address, just-moved node) - its ancestors are expanded so the node is visible.
   useEffect(() => {
     if (selectedId === null) return;
     const chain = ancestorsOf(index, selectedId);
@@ -181,7 +181,7 @@ export function TreeEditor({
     });
   }, []);
 
-  // ── вікно прокрутки ──
+  // ── scroll window ──
   const hasRows = rows.length > 0;
   const viewportRef = useRef<HTMLDivElement>(null);
   const [rowHeight, setRowHeight] = useState(RowHeightFallback);
@@ -202,10 +202,10 @@ export function TreeEditor({
     observer.observe(element);
 
     return () => observer.disconnect();
-    // Вікно існує лише коли є рядки: ефект перезапускається, коли воно з'являється після завантаження.
+    // The window exists only when there are rows: the effect restarts when it appears after loading.
   }, [hasRows]);
 
-  // ── фокус ──
+  // ── focus ──
   const [activeId, setActiveId] = useState<TreeNodeId | null>(null);
   const [pendingFocus, setPendingFocus] = useState<TreeNodeId | null>(null);
   const tabId =
@@ -242,7 +242,7 @@ export function TreeEditor({
     setPendingFocus(null);
   }, [pendingFocus, scrollTop, rows]);
 
-  // ── пошук ──
+  // ── search ──
   const [text, setText] = useState(query);
   const debounced = useDebouncedFilter(text);
   const lastSent = useRef(query);
@@ -254,11 +254,11 @@ export function TreeEditor({
 
   const matchCount = useMemo(() => nodes.filter((node) => node.isMatch === true).length, [nodes]);
   const [announcement, setAnnouncement] = useState('');
-  // Нове оголошення про результат пошуку важливіше за старе повідомлення про зміну.
+  // A new announcement of the search result is more important than an old change message.
   useEffect(() => setAnnouncement(''), [query]);
   const status = announcement !== '' ? announcement : searching ? t('treeEditor.matches', { count: matchCount }) : '';
 
-  // ── діалоги ──
+  // ── dialogs ──
   const [moving, setMoving] = useState<TreeNode | null>(null);
   const [retiring, setRetiring] = useState<TreeNode | null>(null);
   const [working, setWorking] = useState(false);
@@ -270,7 +270,7 @@ export function TreeEditor({
 
       return true;
     } catch {
-      // Повідомлення про відмову показує адаптер (handled mutation); діалог лишається відкритим для повтору.
+      // The adapter shows the failure message (handled mutation); the dialog stays open for retry.
       return false;
     } finally {
       setWorking(false);
@@ -300,7 +300,7 @@ export function TreeEditor({
     };
   };
 
-  // ── клавіатура ──
+  // ── keyboard ──
   const typed = useRef('');
   const typedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(
@@ -367,7 +367,7 @@ export function TreeEditor({
     }
   };
 
-  // ── вікно: що рендерити ──
+  // ── window: what to render ──
   const first = Math.max(0, Math.floor(scrollTop / rowHeight) - Overscan);
   const last = Math.min(rows.length, Math.ceil((scrollTop + viewportHeight) / rowHeight) + Overscan);
   const rendered: number[] = [];
@@ -491,7 +491,7 @@ export function TreeEditor({
                       onSelect(node.id);
                     }}
                     onKeyDown={(event) => {
-                      // Події вкладених елементів (кнопки в renderMeta) дереву не належать.
+                      // Events of nested elements (buttons in renderMeta) do not belong to the tree.
                       if (event.target === event.currentTarget) onRowKeyDown(event, at);
                     }}
                   >

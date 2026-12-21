@@ -6,11 +6,11 @@ import { DeliveriesPanel } from '@/features/notifications/DeliveriesPanel';
 import { testTheme } from '@/test/render';
 
 /**
- * Журнал доставок: стани «немає права» і «завантаження» (`ФВ-14.22`).
+ * Delivery log: the "no permission" and "loading" states (`FR-14.22`).
  *
- * ⚠ 500 і порожній журнал уже стереже `DeliveriesPanel.test.tsx`. Тут — 403 і
- * запит у дорозі: «сповіщень не було» — твердження про минуле, і ні відмова в
- * праві, ні незавершений запит його робити не мають.
+ * ⚠ 500 and an empty log are already guarded by `DeliveriesPanel.test.tsx`. Here — 403 and
+ * a request in flight: "no notifications were sent" is a claim about the past, and neither a refusal of
+ * the right nor an unfinished request should make it.
  */
 configure({ asyncUtilTimeout: 10_000 });
 

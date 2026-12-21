@@ -3,14 +3,14 @@ import { formatPeriodKey } from '@/shared/format/periodKey';
 import { t } from '@/shared/i18n';
 import type { AssignmentLevel, AssignmentSlice, EditAssignment, MyEditAssignmentsView } from './types';
 
-/** Рівень передачі; відповідь без поля (старий сервер) — `Write`, тобто передача місяця. */
+/** Handover level; a response without the field (old server) — `Write`, i.e. a month handover. */
 export function levelOf(a: Pick<EditAssignment, 'level'>): AssignmentLevel {
   return a.level ?? 'Write';
 }
 
 /**
- * Підпис рівня учасника. ⛔ Ключі — літералами в кожній гілці (сторож `EndpointCoverageTests` не бачить ключів,
- * складених шаблонним рядком).
+ * Participant level label. ⛔ Keys as literals in each branch (the `EndpointCoverageTests` guard does not see keys
+ * composed with a template string).
  */
 export function levelLabel(level: AssignmentLevel): string {
   if (level === 'Read') return t('editAssign.level.Read');
@@ -20,17 +20,17 @@ export function levelLabel(level: AssignmentLevel): string {
   return t('editAssign.level.Write');
 }
 
-/** Передача місяця (цикл «Заповнено → Валідовано/Повернуто», «наступний місяць»), а не учасник іншого рівня. */
+/** Month handover (the «Filled → Validated/Returned» cycle, «next month»), not a participant of another level. */
 export function isHandoff(a: Pick<EditAssignment, 'level'>): boolean {
   return levelOf(a) === 'Write';
 }
 
-/** Зріз із усіма чотирма селекторами (схема вимагає всі ключі; `null` = не обмежено). */
+/** Slice with all four selectors (the schema requires all keys; `null` = unrestricted). */
 export function makeSlice(parts: Partial<AssignmentSlice> = {}): AssignmentSlice {
   return { sheetCode: null, tableCode: null, monthNumber: null, periodKey: null, ...parts };
 }
 
-/** Однакові зрізи: порівняння по чотирьох селекторах, `undefined` ≡ `null`. */
+/** Identical slices: comparison by four selectors, `undefined` ≡ `null`. */
 export function sameSlice(a: AssignmentSlice, b: AssignmentSlice): boolean {
   return (
     (a.sheetCode ?? null) === (b.sheetCode ?? null)
@@ -40,7 +40,7 @@ export function sameSlice(a: AssignmentSlice, b: AssignmentSlice): boolean {
   );
 }
 
-/** Підпис зрізу: «January», «January · sheet AIR», «Whole document». */
+/** Slice label: «January», «January · sheet AIR», «Whole document». */
 export function sliceLabel(slice: AssignmentSlice): string {
   const parts: string[] = [];
 
@@ -52,30 +52,30 @@ export function sliceLabel(slice: AssignmentSlice): string {
   return parts.length === 0 ? t('editAssign.sliceAll') : parts.join(' · ');
 }
 
-/** Порядок рядків: за місяцем/періодом, далі за кодами. */
+/** Row order: by month/period, then by codes. */
 export function compareAssignments(a: EditAssignment, b: EditAssignment): number {
   const key = (x: EditAssignment): number => x.slice.periodKey ?? (x.slice.monthNumber ?? 0);
 
   return key(a) - key(b) || sliceLabel(a.slice).localeCompare(sliceLabel(b.slice));
 }
 
-/** Наступний місяць того ж зрізу; `null` — зріз не місячний або це грудень (рік змінює інша дія). */
+/** Next month of the same slice; `null` — the slice is not monthly or it is December (the year is changed by another action). */
 export function nextMonthSlice(slice: AssignmentSlice): AssignmentSlice | null {
   if (slice.monthNumber == null || slice.monthNumber >= 12 || slice.periodKey != null) return null;
 
   return { ...slice, monthNumber: slice.monthNumber + 1 };
 }
 
-/** Кількість передач, що чекають валідації власника (чіп «Awaiting validation»). */
+/** Number of handovers awaiting the owner's validation (the «Awaiting validation» chip). */
 export function awaitingValidationCount(assignments: readonly EditAssignment[]): number {
   return assignments.filter((a) => a.status === 'Filled').length;
 }
 
 /**
- * Адреса документа передачі (для «My tasks»).
+ * Handover document address (for «My tasks»).
  *
- * ⛔ Літерал, а не `generatePath` (`features` не імпортують `app`, як `myTaskDocumentHref`).
- * Для «Validate…» - шторка передач документа (`?panel=edit-assignments`, DESIGN §8).
+ * ⛔ A literal, not `generatePath` (`features` do not import `app`, like `myTaskDocumentHref`).
+ * For «Validate…» - the document handovers drawer (`?panel=edit-assignments`, DESIGN §8).
  */
 export function editAssignmentHref(documentId: number, validate: boolean): string {
   const base = `/documents/${String(documentId)}`;
@@ -83,7 +83,7 @@ export function editAssignmentHref(documentId: number, validate: boolean): strin
   return validate ? `${base}?panel=edit-assignments` : base;
 }
 
-/** Скільки рядків у «My tasks» вимагають дії (виконати + провалідувати): окремий від «активних задач» індикатор. */
+/** How many rows in «My tasks» require action (do + validate): an indicator separate from «active tasks». */
 export function pendingEditAssignmentCount(data: MyEditAssignmentsView | undefined): number {
   return (data?.assignedToMe.length ?? 0) + (data?.awaitingMyValidation.length ?? 0);
 }

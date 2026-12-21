@@ -8,8 +8,8 @@ import { modeLabel, ruleLabel } from './bindingLabels';
 import { bindingDetailPath, type BindingRow } from './scanModel';
 
 /**
- * Стовпці переліку прив'язок (макет `screens-permits.js` §5): Sheet table · Reads · How · Which permit · Template.
- * Код таблиці аркуша - посилання на екран прив'язки, тож рядок досяжний клавіатурою; клік по решті рядка веде туди ж.
+ * Columns of the bindings list (layout `screens-permits.js` §5): Sheet table · Reads · How · Which permit · Template.
+ * The sheet table code is a link to the binding screen, so the row is reachable by keyboard; a click on the rest of the row leads there too.
  */
 export function bindingColumns(): readonly DataTableColumn<BindingRow>[] {
   return [
@@ -26,7 +26,7 @@ export function bindingColumns(): readonly DataTableColumn<BindingRow>[] {
               to={bindingDetailPath(row)}
               size="sm"
               data-binding-open={row.binding.code}
-              // Перехід робить саме посилання; без цього спрацював би ще й клік рядка.
+              // The navigation is done by the link itself; without this the row click would fire as well.
               onClick={(event) => event.stopPropagation()}
             >
               {row.binding.sheetTableCode}

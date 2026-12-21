@@ -13,13 +13,13 @@ const notify = vi.hoisted(() => ({ showDone: vi.fn(), showApiError: vi.fn() }));
 vi.mock('@/shared/ui/notify', () => notify);
 
 /**
- * `B179 L5`: екран «Граф залежностей» — рівні з доказами, цикли, перемикачі зв'язки джерела (стан-ворота, «читати з
- * документа», «перераховувати залежних») через підтвердження, стани «помилка / порожньо / немає права».
+ * `B179 L5`: the "Dependency graph" screen — levels with evidence, cycles, source link toggles (gate state, "read from
+ * the document", "recalculate dependents") via confirmation, the states "error / empty / no permission".
  *
- * ✎ P-1208-DEPGRAPH-A (макет A): рівні — колонки схеми, шаблони — вузли-кнопки, зв'язки — стрілки; подробиці й
- * перемикачі — у правій шторці (клік по вузлу або стрілці). Ендпоінти й тіла PUT — ті самі.
+ * ✎ P-1208-DEPGRAPH-A (mockup A): levels are diagram columns, templates are button nodes, links are arrows; details and
+ * toggles are in the right drawer (click on a node or arrow). Endpoints and PUT bodies are the same.
  *
- * Тексти — позначені ключі (`⟦key⟧`): каталог у тестах порожній.
+ * Texts are marked keys (`⟦key⟧`): the catalog is empty in tests.
  */
 const graph = {
   revision: 'r1',
@@ -91,7 +91,7 @@ function serve(options: { graph?: unknown; graphStatus?: number; sources?: unkno
         );
       }
 
-      // B-15: назви шаблонів — окремий перелік (не блокує екран); без нього — коди.
+      // B-15: template names are a separate list (does not block the screen); without it — codes.
       if (url.includes('/api/v1/templates')) {
         return Promise.resolve(json({ items: options.templates ?? [], nextCursor: null, totalCount: null }));
       }
@@ -117,7 +117,7 @@ function show(entry = '/admin/dependency-graph'): void {
   );
 }
 
-/** Відкрити подробиці шаблону кліком по вузлу схеми. */
+/** Open the template details by clicking a diagram node. */
 async function openNode(user: ReturnType<typeof userEvent.setup>, code: string): Promise<HTMLElement> {
   await user.click(await screen.findByTestId(`dg-node-${code}`));
 
@@ -150,9 +150,9 @@ describe('B179 L5: екран «Граф залежностей»', () => {
     expect(within(consumer).queryByText('⟦dependencyGraph.pill.methodologies⟧')).toBeNull();
 
     expect(screen.getByTestId('dg-link-1-2')).toBeDefined();
-    // Перемикачі — лише в подробицях, не на схемі.
+    // Toggles are only in the details, not on the diagram.
     expect(screen.queryByRole('switch', { name: /dependencyGraph.flag.recalculateDependents/ })).toBeNull();
-    // Текстова альтернатива для читалки.
+    // Text alternative for the screen reader.
     expect(screen.getByTestId('dependency-graph-text-list').textContent).toContain('⟦dependencyGraph.textList.item');
   });
 
@@ -163,7 +163,7 @@ describe('B179 L5: екран «Граф залежностей»', () => {
 
     const details = await openNode(user, 'LAND');
     expect(within(details).getByText(/⟦dependencyGraph.reads.from/)).toBeDefined();
-    // T-25: у доказі — коди таблиці/колонки й формула, а не службові id.
+    // T-25: the evidence has table/column codes and the formula, not service ids.
     expect(within(details).getByText(/· LAND_T1\/CNT: DOCVALUE\(HSE400, FG_Internal, Density20\)$/)).toBeDefined();
     expect(within(details).queryByText(/table \d+ column \d+/)).toBeNull();
 
@@ -238,7 +238,7 @@ describe('B179 L5: екран «Граф залежностей»', () => {
     expect(screen.getByTestId('dg-node-HSE400').getAttribute('data-dim')).toBe('true');
   });
 
-  // B-15. Мутація: прибрати `NamesContext.Provider` або `names.get(...)` — вузол знову лише код.
+  // B-15. Mutation: remove `NamesContext.Provider` or `names.get(...)` — the node is just a code again.
   it('шаблони — назвами (код поруч), без назви — код; у «читає з» — «Назва (КОД)»', async () => {
     serve({ templates: [{ id: 1, code: 'HSE400', nameL10n: { values: { en: 'Air emissions' } } }] });
     show();
@@ -247,7 +247,7 @@ describe('B179 L5: екран «Граф залежностей»', () => {
     const source = await screen.findByTestId('dg-node-HSE400');
     await waitFor(() => expect(within(source).getByText('Air emissions')).toBeDefined());
     expect(within(source).getByText('HSE400')).toBeDefined();
-    // LAND назви не має — лишається кодом.
+    // LAND has no name — stays a code.
     expect(within(screen.getByTestId('dg-node-LAND')).getAllByText('LAND').length).toBeGreaterThan(0);
     const details = await openNode(user, 'LAND');
     expect(within(details).getByText(/Air emissions \(HSE400\)/)).toBeDefined();
@@ -279,7 +279,7 @@ describe('B179 L5: екран «Граф залежностей»', () => {
     const details = await openNode(user, 'HSE400');
     await user.click(within(details).getByRole('switch', { name: /dependencyGraph.flag.recalculateDependents/ }));
 
-    // Підтвердження з наслідком, PUT ще не пішов.
+    // Confirmation with the consequence, PUT has not gone out yet.
     expect(await screen.findByText('⟦dependencyGraph.confirm.recalcOff⟧')).toBeDefined();
     expect(served.puts).toHaveLength(0);
 
@@ -371,7 +371,7 @@ describe('B179 L5: екран «Граф залежностей»', () => {
     expect(diagram.querySelectorAll('.ecr-dg-node')).toHaveLength(model.linked.length);
     expect(diagram.querySelectorAll('.ecr-dg-edge')).toHaveLength(LargeLinkCount);
     expect(within(screen.getByTestId('dependency-graph-unlinked')).getAllByRole('button')).toHaveLength(model.unlinked.length);
-    // jsdom у рази повільніший за браузер; межа тут — запобіжник від квадратичних регресій, замір у браузері — у звіті.
+    // jsdom is several times slower than a browser; the limit here is a safeguard against quadratic regressions, the browser measurement is in the report.
     expect(elapsed).toBeLessThan(5000);
   });
 
@@ -391,7 +391,7 @@ describe('B179 L5: екран «Граф залежностей»', () => {
     await waitFor(() => expect(screen.queryByRole('switch')).toBeNull());
     expect(await screen.findByRole('alert')).toBeDefined();
     expect(document.body.textContent).toContain('ECR-AUTH-0403');
-    // Повтор запиту права не дасть: кнопки повтору немає (на відміну від збою 500).
+    // Retrying the request will not grant the permission: there is no retry button (unlike a 500 failure).
     expect(screen.queryByRole('button')).toBeNull();
   });
 

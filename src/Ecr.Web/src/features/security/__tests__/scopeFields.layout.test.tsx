@@ -8,11 +8,11 @@ import { theme } from '@/shared/theme/theme';
 import { withTestDefaults } from '@/test/render';
 
 /**
- * fx-security-ux (07.12, скрини live b50): AC-0 — «Sheets», «Periods from», «to» — ОДИН ряд сітки (а не `Group wrap`,
- * де «to» падав окремим рядком); AC-1 — у редагуванні прав колонка під прапорець за його шириною, а не 16px.
- * jsdom не вимірює розкладку, тож тут — структура й контракт CSS; виміри 1366/1600 — знімки з e2e-стенда.
+ * fx-security-ux (07.12, live screenshots b50): AC-0 - "Sheets", "Periods from", "to" - ONE grid row (not `Group wrap`,
+ * where "to" fell onto a separate row); AC-1 - in the permissions editing, the column for the flag is by its width, not 16px.
+ * jsdom does not measure layout, so here is the structure and the CSS contract; the 1366/1600 measurements are screenshots from the e2e stand.
  *
- * ⛔ Мутації: `miw` і `Group wrap` назад → червоніє перший тест; `16px` у колонці редагування → червоніє другий.
+ * ⛔ Mutations: `miw` and `Group wrap` back → the first test turns red; `16px` in the editing column → the second turns red.
  */
 const css = (name: string): string => readFileSync(resolve(__dirname, '..', name), 'utf8');
 

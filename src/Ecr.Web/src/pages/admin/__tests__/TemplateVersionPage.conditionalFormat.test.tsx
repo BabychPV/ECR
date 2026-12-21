@@ -8,16 +8,16 @@ import { loadCatalog } from "@/shared/i18n";
 import { TemplateVersionPage } from "@/pages/admin/TemplateVersionPage";
 
 /**
- * Умовне форматування на сторінці версії (`ФВ-2.7`): сторінка лише монтує
- * `ConditionalFormatPanel`, яка сама читає правила (`GET …/conditional-formats`,
- * версія набору в `ETag`) і зберігає їх цілим набором (`PUT` з `If-Match`).
- * Юніт-покриття панелі — `ConditionalFormatPanel.test.tsx`; тут — проводка через
- * сторінку: кнопка таблиці, модал, право редагування чернетки.
+ * Conditional formatting on the version page (`FR-2.7`): the page only mounts
+ * `ConditionalFormatPanel`, which itself reads the rules (`GET …/conditional-formats`,
+ * set version in `ETag`) and saves them as a whole set (`PUT` with `If-Match`).
+ * Unit coverage of the panel - `ConditionalFormatPanel.test.tsx`; here - the wiring through
+ * the page: the table button, the modal, the draft edit permission.
  *
- * ⛔ Мутаційний доказ (перевірено руками 2026-10-05): прибрати `...next.base.others`
- * зі злиття в `save` панелі — червоніє «правила інших таблиць не губляться»; у
- * `saveConditionalFormats` не слати `If-Match` — червоніє перевірка заголовка;
- * зняти `canEditSheets &&` навколо кнопки «Умовне форматування» — червоніє «заморожена».
+ * ⛔ Mutation proof (checked by hand 2026-10-05): remove `...next.base.others`
+ * from the merge in the panel's `save` - "rules of other tables are not lost" goes red; in
+ * `saveConditionalFormats` do not send `If-Match` - the header check goes red;
+ * remove `canEditSheets &&` around the "Conditional formatting" button - "frozen" goes red.
  */
 
 const column = (id: number, code: string, ordinal: number): unknown => ({
@@ -61,7 +61,7 @@ const structure = {
           columns: [column(100, "AAA", 0), column(101, "BBB", 1)],
           rows: [],
         },
-        // L9-22: колонка іншої таблиці ТІЄЇ Ж версії — її правило не «сирота», а «чуже»: мусить їхати в PUT.
+        // L9-22: a column of another table of THE SAME version - its rule is not an "orphan" but "foreign": it must go in the PUT.
         {
           id: 20,
           code: "T20",
@@ -97,7 +97,7 @@ const stored = [
     foregroundHex: "#00ff00",
     isBold: true,
   },
-  // L9-22: колонки «GONE» у версії немає (її видалили) — правило-сирота не повертається в PUT.
+  // L9-22: there is no "GONE" column in the version (it was deleted) - the orphan rule does not return in the PUT.
   {
     columnCode: "GONE",
     operator: "empty",
@@ -147,8 +147,8 @@ function stubFetch(versionStatus: string): void {
           isSimulation: false,
         });
       }
-      // ⚠ «Заморожена» тут — `isEditable: false` зі структури: його рахує сервер,
-      // і саме він вмикає `canEditSheets`, а не статус у переліку версій.
+      // ⚠ "Frozen" here is `isEditable: false` from the structure: it is computed by the server,
+      // and it is what enables `canEditSheets`, not the status in the version list.
       if (url.includes("/structure"))
         return json({ ...structure, isEditable: versionStatus === "Draft" });
       if (url.includes("/versions?limit=")) {
@@ -197,7 +197,7 @@ async function openEditor(versionStatus: string): Promise<void> {
     </MantineProvider>,
   );
 
-  // UI-36: перша таблиця відкрита в робочій області одразу.
+  // UI-36: the first table is open in the workspace right away.
   await screen.findByText("(AAA)");
   await waitFor(() =>
     expect(screen.queryAllByRole("table").length).toBeGreaterThan(0),
@@ -239,13 +239,13 @@ describe("TemplateVersionPage — умовне форматування (ФВ-2.
 
     await waitFor(() => expect(puts).toHaveLength(1));
     expect(puts[0]?.ifMatch).toBe(Etag);
-    // Гарантія: правило ІНШОЇ таблиці (ZZZ) не губиться й не змінюється, «сирота» (GONE) не повертається,
-    // змінене правило йде з новим значенням.
-    // ⚠ Порядок — ВИХІДНИЙ порядок набору (AAA, ZZZ): з L6 (P2-3) PUT лишає чужі/scoped правила на своїх
-    // місцях (`mergeForSave`), а не ставить їх першими. Раніше тут стояло [ZZZ, AAA] — артефакт «чужі правила
-    // на початку», який міняв Ordinal і тим самим тихо змінював пріоритет правил однієї колонки. Пріоритет у
-    // колонці = порядок у наборі; між різними колонками порядок значення не має. Порядок правил ОДНІЄЇ колонки
-    // фіксує mergeForSave у ConditionalFormatPanel.test.tsx («область» лишається на своєму місці).
+    // Guarantee: a rule of ANOTHER table (ZZZ) is not lost and not changed, the "orphan" (GONE) does not return,
+    // the changed rule goes with the new value.
+    // ⚠ Order is the ORIGINAL order of the set (AAA, ZZZ): since L6 (P2-3) PUT leaves foreign/scoped rules
+    // in their places (`mergeForSave`), instead of putting them first. Earlier this had [ZZZ, AAA] - an artifact of "foreign rules
+    // at the start", which changed Ordinal and thereby silently changed the priority of rules of one column. Priority within a
+    // column = order in the set; between different columns the order of the value does not matter. The order of rules of ONE column
+    // is fixed by mergeForSave in ConditionalFormatPanel.test.tsx ("scope" stays in its place).
     expect(puts[0]?.rules).toEqual([
       {
         columnCode: "AAA",
@@ -263,9 +263,9 @@ describe("TemplateVersionPage — умовне форматування (ФВ-2.
   it("заморожена версія: кнопки правил і збереження немає", async () => {
     await openEditor("Published");
 
-    // ⚠ Панель всередині модалу завжди відкривається з `canEdit`, а кнопка
-    // «Умовне форматування» стоїть лише там, де правка структури дозволена:
-    // для замороженої версії модал недосяжний, збереження неможливе.
+    // ⚠ The panel inside the modal always opens with `canEdit`, and the button
+    // "Conditional formatting" is present only where structure editing is allowed:
+    // for a frozen version the modal is unreachable, saving is impossible.
     expect(
       screen.queryByRole("button", { name: /conditionalFormat\.title/ }),
     ).toBeNull();

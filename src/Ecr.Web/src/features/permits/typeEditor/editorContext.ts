@@ -3,12 +3,12 @@ import type { PermitType } from '../api/types';
 import type { DraftProblem, TypeDraft } from './draftModel';
 
 /*
- * Стан редактора для діалогів PM-08c (Permits, PM-08b). Діалог бере робочу копію, змінює її
- * чистими функціями `draftModel` через `apply` і, якщо дія іде на сервер (публікація, нова версія,
- * видалення), спершу `flush()` — зберігає чернетку, а після відповіді передає її в `acceptServer`.
+ * Editor state for the PM-08c dialogs (Permits, PM-08b). The dialog takes a working copy, changes it
+ * with pure `draftModel` functions via `apply` and, if the action goes to the server (publication, new version,
+ * deletion), first `flush()` — saves the draft, and after the response passes it to `acceptServer`.
  */
 
-/** Стан збереження чернетки. */
+/** Draft save state. */
 export type SaveState =
   | { readonly kind: 'idle' }
   | { readonly kind: 'dirty'; readonly count: number }
@@ -18,34 +18,34 @@ export type SaveState =
   | { readonly kind: 'conflict' };
 
 export interface TypeEditorApi {
-  /** Код типу з адреси. */
+  /** Type code from the address. */
   readonly code: string;
-  /** Останнє, що відомо про тип на сервері. */
+  /** The latest thing known about the type on the server. */
   readonly type: PermitType;
-  /** Робоча копія (те, що показує екран). */
+  /** Working copy (what the screen shows). */
   readonly draft: TypeDraft;
-  /** Чи можна правити: лише чернетка (`hasUnpublishedChanges`). */
+  /** Whether it can be edited: only a draft (`hasUnpublishedChanges`). */
   readonly editable: boolean;
   readonly save: SaveState;
-  /** Чого бракує копії, щоб її прийняв сервер (клієнтські перевірки з тими самими messageKey). */
+  /** What the copy lacks for the server to accept it (client checks with the same messageKey). */
   readonly problems: readonly DraftProblem[];
-  /** Остання помилка збереження (конфлікт чи інша); немає — `null`. */
+  /** The last save error (a conflict or another); none — `null`. */
   readonly saveError: unknown;
-  /** Застосовує зміну до робочої копії й планує збереження. Для неправного типу — нічого не робить. */
+  /** Applies a change to the working copy and schedules a save. For a non-editable type — does nothing. */
   apply(change: (draft: TypeDraft) => TypeDraft): void;
-  /** Зберігає зараз і чекає. `true` — на сервері все, що на екрані. */
+  /** Saves now and waits. `true` — the server has everything that is on screen. */
   flush(): Promise<boolean>;
-  /** Передає відповідь сервера (після публікації чи нової версії) як нову збережену основу. */
+  /** Passes the server response (after publication or a new version) as the new saved base. */
   acceptServer(type: PermitType): void;
-  /** Повторює збереження після помилки. */
+  /** Retries the save after an error. */
   retry(): void;
-  /** Перечитує тип із сервера, відкидаючи незбережене (після конфлікту). */
+  /** Rereads the type from the server, discarding the unsaved (after a conflict). */
   reload(): Promise<void>;
 }
 
 export const TypeEditorContext = createContext<TypeEditorApi | null>(null);
 
-/** Стан редактора; поза сторінкою редактора — помилка програміста. */
+/** Editor state; outside the editor page — a programmer error. */
 export function useTypeEditorApi(): TypeEditorApi {
   const api = useContext(TypeEditorContext);
   if (api === null) throw new Error('useTypeEditorApi: потрібен TypeEditorContext.Provider (сторінка редактора типу).');

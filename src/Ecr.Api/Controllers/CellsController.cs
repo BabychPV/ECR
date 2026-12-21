@@ -9,7 +9,7 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace Ecr.Api.Controllers;
 
-/// <summary>Робота з комірками документа.</summary>
+/// <summary>Working with document cells.</summary>
 [ApiController]
 [Route("api/v1/documents/{documentId:long}")]
 [Authorize]
@@ -31,19 +31,19 @@ public sealed class CellsController(
     public async Task<ActionResult<TableSliceDto>> GetSlice(
         long documentId, long tableInstanceId, CancellationToken ct)
     {
-        // Профіль береться з кешу сесії: він уже побудований, і другий похід
-        // за правами з'їв би бюджет відкриття таблиці (ФВ-6.10).
+        // The profile is taken from the session cache: it is already built, and a second trip
+        // for permissions would eat the table-open budget (FR-6.10).
         var profile = await ProfileAsync(ct).ConfigureAwait(false);
 
         var slice = await sliceHandler
             .HandleAsync(documentId, tableInstanceId, profile, currentUser.Language, ct)
             .ConfigureAwait(false);
 
-        // ⛔ Кількість комірок — для метрики бюджету (аудит 2026-09-16, §9).
-        // `BudgetMetricsFilter` міряє тривалість, але кількість знає лише дія;
-        // доти фільтр передавав літеральний нуль, і вимір «комірок на запит»
-        // назавжди показував нуль — графік бюджету стверджував, що система
-        // читає рівно нуль комірок.
+        // ⛔ The number of cells — for the budget metric (audit 2026-09-16, §9).
+        // `BudgetMetricsFilter` measures duration, but only the action knows the count;
+        // until then the filter passed a literal zero, and the "cells per request" measure
+        // showed zero forever — the budget chart claimed that the system
+        // reads exactly zero cells.
         Observability.EcrMetrics.ReportCount(
             HttpContext, slice.Rows.Sum(r => r.Cells.Count));
 
@@ -133,43 +133,43 @@ public sealed class CellsController(
     {
         ArgumentNullException.ThrowIfNull(request);
 
-        // ⛔ B-05: `origin` з тіла — лише людський. Системні походження
-        // (`Import`, `Integration`, `Recalculation`) приходять у обробник
-        // іншими шляхами, і через HTTP заявити їх означало б підробити журнал.
+        // ⛔ B-05: `origin` from the body is human only. System origins
+        // (`Import`, `Integration`, `Recalculation`) reach the handler
+        // by other paths, and claiming them over HTTP would forge the log.
         CellChangeOrigins.RequireClientOrigin(request.Origin);
 
-        // ⛔ `WR-11`: стеля комірок батчу — до першого звернення до бази
-        // (`ResolveTableInstanceAsync` нижче).
+        // ⛔ `WR-11`: the batch cell ceiling — before the first access to the database
+        // (`ResolveTableInstanceAsync` below).
         request.EnsureWithinCellLimit();
 
-        // ⚠ Належність екземпляра таблиці документові перевіряється ТУТ і до
-        // будь-якої роботи. Без цієї перевірки шлях у URL стає декоративним:
-        // клієнт указав би чужий TableInstanceId і писав би в чужий документ,
-        // маючи право лише на свій.
+        // ⚠ Membership of the table instance in the document is checked HERE and before
+        // any work. Without this check the path in the URL becomes decorative:
+        // a client could specify someone else's TableInstanceId and write into someone else's document,
+        // having rights only on their own.
         //
-        // ⛔ EA6-D1: відсутній/чужий екземпляр і невидимий документ — ОДНА відповідь (`err.ECR-DOC-0404.document`,
-        // як у `CreateRowHandler`/`DeleteRowHandler`, D3-A S-4): `DocumentVisibility.ResolveInDocumentAsync`.
-        // Кидок, а не `NotFound(new { errorCode })`: анонімний об'єкт — звичайний JSON, і
-        // `ExceptionHandlingMiddleware` його б не бачив (`UI-WALKTHROUGH.md`, F4).
+        // ⛔ EA6-D1: a missing/foreign instance and an invisible document are ONE response (`err.ECR-DOC-0404.document`,
+        // as in `CreateRowHandler`/`DeleteRowHandler`, D3-A S-4): `DocumentVisibility.ResolveInDocumentAsync`.
+        // A throw, not `NotFound(new { errorCode })`: an anonymous object is plain JSON, and
+        // `ExceptionHandlingMiddleware` would not see it (`UI-WALKTHROUGH.md`, F4).
         var owner = await Ecr.Application.Documents.DocumentVisibility
             .ResolveInDocumentAsync(rows, documentId, request.TableInstanceId, ct)
             .ConfigureAwait(false);
 
-        // ⚠ Звірка періоду з тіла з періодом екземпляра таблиці — в ОБРОБНИКУ
-        // (`PatchCellsHandler.LoadContextAsync`, `DAT-04`), а не тут: його
-        // кличе не лише HTTP (`ExcelImporter.ApplyAsync` ходить напряму), і в
-        // контролері правило захищало б один шлях із двох.
+        // ⚠ Reconciling the period from the body with the table instance's period is in the HANDLER
+        // (`PatchCellsHandler.LoadContextAsync`, `DAT-04`), not here: it is
+        // called not only by HTTP (`ExcelImporter.ApplyAsync` calls it directly), and in
+        // the controller the rule would protect one path out of two.
 
-        // Винятки перетворює ExceptionHandlingMiddleware — ловити їх тут не
-        // треба: конфлікт baseVersion має піти клієнту як 409 із переліком.
+        // Exceptions are converted by ExceptionHandlingMiddleware — there is no need to catch them here:
+        // a baseVersion conflict must go to the client as a 409 with a list.
         //
-        // ⚠ `WR-04` п. 2: розв'язаний тут екземпляр іде в обробник — другого
-        // такого самого запиту там немає.
+        // ⚠ `WR-04` item 2: the instance resolved here goes to the handler — there is no second
+        // identical query there.
         var response = await patchHandler
             .HandleAsync(request, ct, resolvedInstance: owner)
             .ConfigureAwait(false);
 
-        // Кількість записаних комірок — у метрику бюджету (аудит §9).
+        // Number of cells written — into the budget metric (audit §9).
         Observability.EcrMetrics.ReportCount(HttpContext, response.AppliedCells);
 
         return response;
@@ -191,10 +191,10 @@ public sealed class CellsController(
     {
         ArgumentNullException.ThrowIfNull(request);
 
-        // Форма запиту — до першого звернення до бази (як стеля `PATCH …/cells`).
+        // The request shape — before the first access to the database (like the `PATCH …/cells` ceiling).
         request.EnsureValid();
 
-        // Чужий/невидимий екземпляр і невидимий документ — ОДНА відповідь (EA6-D1).
+        // A foreign/invisible instance and an invisible document — ONE response (EA6-D1).
         var instance = await Ecr.Application.Documents.DocumentVisibility
             .ResolveInDocumentAsync(rows, documentId, tableInstanceId, ct)
             .ConfigureAwait(false);

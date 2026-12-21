@@ -12,11 +12,11 @@ namespace Ecr.Api.Controllers;
 /// </summary>
 /// <remarks>
 /// <para>
-/// Права: <c>Integration.Manage</c>; потік (і з'єднання/сутність, що тягнуть потоки) — ще й
-/// <c>Calculation.ManageSourceBinding</c>. Порядок перевірок і коди відмов — <see cref="SourceDeleteHandler"/>.
+/// Rights: <c>Integration.Manage</c>; a stream (and a connection/entity that pull streams) — also
+/// <c>Calculation.ManageSourceBinding</c>. The order of checks and refusal codes — <see cref="SourceDeleteHandler"/>.
 /// </para>
 /// <para>
-/// ⚠ Тіло DELETE необов'язкове для моделі: без права — 403 раніше за розбір тіла; без назви — 422 <c>sourceDeleteNameMismatch</c>.
+/// ⚠ The DELETE body is optional for the model: without the right — 403 before body parsing; without the name — 422 <c>sourceDeleteNameMismatch</c>.
 /// </para>
 /// </remarks>
 [ApiController]
@@ -47,7 +47,7 @@ public sealed class SourceDeletionController(SourceDeleteHandler handler) : Cont
         int id, [FromBody] SourceDeleteRequest? request, CancellationToken ct)
     {
         var accepted = await handler.DeleteAsync(SourceDeletionKind.DataSource, id, IfMatch(), request ?? EmptyRequest, ct).ConfigureAwait(false);
-        var jobId = accepted.JobId; // задача стирання: клієнт опитує її за Location
+        var jobId = accepted.JobId; // erase job: the client polls it via Location
         return Accepted(JobLocation(jobId), accepted);
     }
 
@@ -86,7 +86,7 @@ public sealed class SourceDeletionController(SourceDeleteHandler handler) : Cont
         int id, [FromBody] SourceDeleteRequest? request, CancellationToken ct)
     {
         var accepted = await handler.DeleteAsync(SourceDeletionKind.SourceEntity, id, IfMatch(), request ?? EmptyRequest, ct).ConfigureAwait(false);
-        var jobId = accepted.JobId; // задача стирання: клієнт опитує її за Location
+        var jobId = accepted.JobId; // erase job: the client polls it via Location
         return Accepted(JobLocation(jobId), accepted);
     }
 
@@ -125,7 +125,7 @@ public sealed class SourceDeletionController(SourceDeleteHandler handler) : Cont
         int id, [FromBody] SourceDeleteRequest? request, CancellationToken ct)
     {
         var accepted = await handler.DeleteAsync(SourceDeletionKind.CalcSubject, id, IfMatch(), request ?? EmptyRequest, ct).ConfigureAwait(false);
-        var jobId = accepted.JobId; // задача стирання: клієнт опитує її за Location
+        var jobId = accepted.JobId; // erase job: the client polls it via Location
         return Accepted(JobLocation(jobId), accepted);
     }
 

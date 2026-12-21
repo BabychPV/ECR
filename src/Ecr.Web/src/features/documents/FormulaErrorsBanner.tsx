@@ -8,14 +8,14 @@ import { formatDateTime } from '@/shared/format/datetime';
 import { t } from '@/shared/i18n';
 import { localized } from '@/shared/i18n/localized';
 
-/** Префікс пам'яті «банер згорнуто»; ключ — `префікс:userId` (стан — для кожного користувача, як fg6). */
+/** Prefix of the "banner collapsed" memory; key — `prefix:userId` (state is per user, as fg6). */
 export const FormulaErrorsCollapsedKey = 'ecr.formulaErrors.collapsed';
 
 function storageKeyOf(userId: number | undefined): string {
   return userId === undefined ? FormulaErrorsCollapsedKey : `${FormulaErrorsCollapsedKey}:${String(userId)}`;
 }
 
-/** ⛔ Без збереженого вибору банер РОЗГОРНУТИЙ: помилка блокує подання, її не ховають за замовчуванням. */
+/** ⛔ Without a saved choice the banner is EXPANDED: the error blocks submission, it is not hidden by default. */
 function readCollapsed(key: string): boolean {
   try {
     return window.localStorage.getItem(key) === '1';
@@ -28,11 +28,11 @@ function writeCollapsed(key: string, collapsed: boolean): void {
   try {
     window.localStorage.setItem(key, collapsed ? '1' : '0');
   } catch {
-    // Сховище недоступне — вибір просто не запам'ятається.
+    // Storage unavailable — the choice simply will not be remembered.
   }
 }
 
-/** Група банера: одна таблиця (оригінал або копія) з її комірками. */
+/** Banner group: one table (original or copy) with its cells. */
 interface FormulaErrorGroup {
   readonly key: string;
   readonly title: string;
@@ -40,7 +40,7 @@ interface FormulaErrorGroup {
   readonly errors: readonly FormulaErrorIssue[];
 }
 
-/** Групує помилки за таблицею (код + копія); назви таблиці й аркуша — з переліку таблиць документа. */
+/** Groups errors by table (code + copy); table and sheet names — from the document's table list. */
 export function groupFormulaErrors(
   errors: readonly FormulaErrorIssue[],
   tables: readonly DocumentTableDto[],
@@ -71,17 +71,17 @@ export function groupFormulaErrors(
   });
 }
 
-/** Входи помилки текстом «колонка=значення; …» — як їх показує банер. */
+/** Error inputs as text "column=value; …" — as the banner shows them. */
 function inputsText(error: FormulaErrorIssue): string {
   return (error.inputs ?? []).map((input) => `${input.columnCode}=${input.value ?? '∅'}`).join('; ');
 }
 
-/** Рядок банера: одна помилка або кілька однакових (та сама колонка, формула, код і входи) у різних рядках. */
+/** Banner row: one error or several identical ones (same column, formula, code and inputs) in different rows. */
 export interface FormulaErrorLine {
   readonly key: string;
-  /** Перша комірка — її відкриває «Перейти до комірки». */
+  /** The first cell — "Go to cell" opens it. */
   readonly error: FormulaErrorIssue;
-  /** Усі комірки рядка банера в порядку сервера (сітки). */
+  /** All cells of the banner row in server (grid) order. */
   readonly cells: readonly FormulaErrorIssue[];
 }
 
@@ -90,11 +90,11 @@ function rowTextOf(error: FormulaErrorIssue): string {
 }
 
 /**
- * ✎ B78 (живий прохід W15t, doc 96 Land): одна й та сама власна помилка в кількох рядках — ОДИН рядок банера з
- * переліком рядків і кількістю. Причина повторів: різні рядки таблиці з тими самими входами (два рядки з паливом 37,
- * два — з 36) дають ту саму помилку довідника. Це різні комірки (сервер віддає кожну, лічильник — комірки), але
- * для людини — одна причина. Ключ: колонка + код + формула + входи (`колонка=значення`). «Не оновлено» не зводиться:
- * сервер уже дає один запис на джерело.
+ * ✎ B78 (live pass W15t, doc 96 Land): the same own error in several rows — ONE banner row with
+ * a list of rows and a count. Cause of the repeats: different table rows with the same inputs (two rows with fuel 37,
+ * two with 36) give the same reference-data error. These are different cells (the server returns each, the counter counts cells), but
+ * for the person — one cause. Key: column + code + formula + inputs (`column=value`). "Not updated" is not merged:
+ * the server already gives one record per source.
  */
 export function mergeSameErrors(errors: readonly FormulaErrorIssue[]): FormulaErrorLine[] {
   const lines = new Map<string, FormulaErrorIssue[]>();
@@ -120,7 +120,7 @@ export function mergeSameErrors(errors: readonly FormulaErrorIssue[]): FormulaEr
   });
 }
 
-/** Опис помилки однієї комірки словами: причина (або джерело для «не оновлено»), формула, входи, з якого часу. */
+/** Description of one cell's error in words: cause (or source for "not updated"), formula, inputs, since when. */
 function describe(error: FormulaErrorIssue): string {
   const parts: string[] = [];
   if (error.kind === 'Blocked') {
@@ -143,7 +143,7 @@ function describe(error: FormulaErrorIssue): string {
 
   parts.push(t('document.formulaErrors.since', { when: formatDateTime(error.since) }));
 
-  // ✎ Корінь показується один раз; залежні — лише кількістю (самі вони позначені в сітці).
+  // ✎ The root is shown once; dependents — only as a count (they are marked in the grid themselves).
   if (error.kind !== 'Blocked' && error.dependentCount > 0) {
     parts.push(t('document.formulaErrors.dependents', { count: String(error.dependentCount) }));
   }
@@ -152,8 +152,8 @@ function describe(error: FormulaErrorIssue): string {
 }
 
 /**
- * Підпис комірки: назва фіксованого рядка шаблону, інакше «рядок N»; для «не оновлено» — і кількість комірок;
- * ✎ B78: однакова помилка в кількох рядках — «колонка, рядки 1, 2 (комірок: 2)».
+ * Cell label: the name of the template's fixed row, otherwise "row N"; for "not updated" — also the number of cells;
+ * ✎ B78: the same error in several rows — "column, rows 1, 2 (cells: 2)".
  */
 function cellLabel(line: FormulaErrorLine): string {
   const { error, cells } = line;
@@ -178,27 +178,27 @@ function cellLabel(line: FormulaErrorLine): string {
 }
 
 interface FormulaErrorsBannerProps {
-  /** Користувач сесії: згортання пам'ятається окремо для кожного. */
+  /** Session user: collapsing is remembered separately for each. */
   readonly userId?: number | undefined;
   readonly errors: readonly FormulaErrorIssue[];
-  /** Скільки комірок з помилкою всього (сервер віддає не більше 500); без — довжина переліку. */
+  /** How many cells have an error in total (the server returns at most 500); without it — the list length. */
   readonly total?: number | undefined;
-  /** Усі таблиці документа за період: назви таблиць і аркушів, екземпляр для переходу. */
+  /** All document tables for the period: table and sheet names, the instance to navigate to. */
   readonly tables: readonly DocumentTableDto[];
-  /** Відкрити комірку в сітці: аркуш, прокрутка, фокус (той самий шлях, що «рядки без правила»). */
+  /** Open a cell in the grid: sheet, scroll, focus (the same path as "rows without a rule"). */
   readonly onOpenCell: (tableInstanceId: number, rowKey: string, columnCode: string | null) => void;
-  /** ✎ B78: перелік у «Технічних деталях» панелі проблем розрахунку — без власного банера й згортання. */
+  /** ✎ B78: the list inside "Technical details" of the calculation issues panel — without its own banner and collapsing. */
   readonly embedded?: boolean;
 }
 
 /**
- * ✎ C-1 (D-475): «Помилки формул» над сіткою — група панелі проблем розрахунку документа.
+ * ✎ C-1 (D-475): "Formula errors" above the grid — a group of the document calculation issues panel.
  *
- * ⛔ Це ПОМИЛКА, що блокує подання (на відміну від «рядків без правила»): тон `statusError`, розгорнуто за замовчуванням.
- * Значення комірок не змінено — сітка показує останнє правильне; банер каже, яка комірка, що за формула, чому
- * (і з якими входами) і з якого часу; посилання відкриває комірку. ✎ Один запис на КОРІНЬ помилки з «N залежних
- * комірок не оновлено» — залежні позначає сітка, перелік їх по одній не показує. Зникає сам після успішного перерахунку: ключ
- * запиту лежить під `['document', id, period]`, який скидає завершений перерахунок.
+ * ⛔ This is an ERROR that blocks submission (unlike "rows without a rule"): tone `statusError`, expanded by default.
+ * Cell values are not changed — the grid shows the last correct one; the banner says which cell, what formula, why
+ * (and with which inputs) and since when; the link opens the cell. ✎ One record per error ROOT with "N dependent
+ * cells not updated" — the dependents are marked by the grid, the list does not show them one by one. Disappears by itself after a successful recalculation: the query
+ * key lives under `['document', id, period]`, which a finished recalculation resets.
  */
 export function FormulaErrorsBanner({
   userId,
@@ -268,7 +268,7 @@ export function FormulaErrorsBanner({
     </Stack>
   );
 
-  // ✎ B78: у панелі «Проблеми розрахунку» — лише перелік, у згорнутих «Технічних деталях» (без власного банера).
+  // ✎ B78: in the "Calculation issues" panel — only the list, in the collapsed "Technical details" (without its own banner).
   if (embedded) {
     return (
       <div data-testid="document-formula-errors">

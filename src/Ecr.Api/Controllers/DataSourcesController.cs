@@ -10,12 +10,12 @@ using Ecr.Domain.Entities.External;
 namespace Ecr.Api.Controllers;
 
 /// <summary>
-/// Джерела даних: конфігурація підключення (<c>BE-21</c>, ФВ-14.3).
+/// Data sources: connection configuration (<c>BE-21</c>, FR-14.3).
 /// </summary>
 /// <remarks>
-/// ⚠ Не плутати з <c>/api/v1/sources</c>: там СУТНОСТІ збору всередині джерела
-/// (елементи й атрибути AF, таблиці FLERT) і запуск збору. Тут — самі
-/// підключення, з яких ті сутності беруться.
+/// ⚠ Not to be confused with <c>/api/v1/sources</c>: that holds collection ENTITIES inside a source
+/// (AF elements and attributes, FLERT tables) and collection runs. Here — the
+/// connections themselves, from which those entities are taken.
 ///
 /// ⛔ Поля секрету немає в жодному тілі запиту й жодній відповіді. Пряме
 /// рішення людини на <c>Q15-06</c>: джерела ходять під Windows-автентифікацією
@@ -26,7 +26,7 @@ namespace Ecr.Api.Controllers;
 [ApiController]
 [Route("api/v1/data-sources")]
 [Authorize]
-[RejectTrashedSource(SourceDeletionKind.DataSource)] // ✎ L-рев'ю #1300 MED-4: у кошику — не змінюється й не запускається
+[RejectTrashedSource(SourceDeletionKind.DataSource)] // ✎ L-review #1300 MED-4: in the trash — neither changed nor run
 public sealed class DataSourcesController(
     ListDataSourcesHandler list,
     SaveDataSourceHandler save,
@@ -183,9 +183,9 @@ public sealed class DataSourcesController(
     {
         ArgumentNullException.ThrowIfNull(request);
 
-        // ⚠ `If-Match` із `rowVersion` обов'язковий: немає — 422, чужа версія —
-        // 409 ECR-JOB-0409. Читається з запиту, а не `[FromHeader]` — та сама
-        // причина, що в `CollectionSchedulesController`.
+        // ⚠ `If-Match` with `rowVersion` is mandatory: missing — 422, someone else's version —
+        // 409 ECR-JOB-0409. Read from the request, not `[FromHeader]` — the same
+        // reason as in `CollectionSchedulesController`.
         var ifMatch = Request.Headers[HeaderNames.IfMatch].ToString();
 
         return Ok(await save

@@ -1,10 +1,10 @@
-/** Лише потрібне з рядка календаря проєкту (`PeriodCalendarDto.periods`). */
+/** Only what is needed from a project calendar row (`PeriodCalendarDto.periods`). */
 interface PeriodLike {
   periodKey: number;
   state: string;
 }
 
-/** Відкриті періоди проєкту за зростанням ключа. */
+/** Open project periods in ascending key order. */
 export function openPeriodKeys(periods: readonly PeriodLike[] | undefined): number[] {
   return (periods ?? [])
     .filter((period) => period.state === 'Open')

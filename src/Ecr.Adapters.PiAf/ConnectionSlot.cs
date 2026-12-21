@@ -2,32 +2,32 @@
 namespace Ecr.Adapters.PiAf;
 
 /// <summary>
-/// Одне вільне з'єднання адаптера на повторне використання (D-462/D-464) — оренда й повернення окремо від ODBC, щоб
-/// правила повернення перевірялися без драйвера.
+/// One idle adapter connection for reuse (D-462/D-464) - lease and return separate from ODBC, so that
+/// the return rules can be verified without a driver.
 /// </summary>
 /// <remarks>
-/// ⛔ source-test-hang (2026-12-09): з'єднання повертається в оренду лише після УСПІШНОГО читання, чий токен НЕ
-/// скасовано. Скасований токен означає, що викликач читання покинув (дедлайн перевірки, ліміт прогону через
-/// <c>WaitAsync</c>): драйвер міг висіти на напіввідкритому сокеті хвилинами, і таке «осиротіле» з'єднання наступне
-/// читання отримало б мертвим. Перевірка з'єднання (<see cref="UseAsync{T}"/> з <c>fresh</c>) завжди відкриває нове:
-/// вона має перевіряти мережу зараз, а не старий сокет.
+/// ⛔ source-test-hang (2026-12-09): a connection returns to the pool only after a SUCCESSFUL read whose token was NOT
+/// cancelled. A cancelled token means the read caller gave up (check deadline, run limit via
+/// <c>WaitAsync</c>): the driver may have hung on a half-open socket for minutes, and such an "orphaned" connection
+/// would be handed to the next read dead. A connection test (<see cref="UseAsync{T}"/> with <c>fresh</c>) always opens a new one:
+/// it must check the network now, not an old socket.
 /// </remarks>
-/// <typeparam name="TConnection">З'єднання (у виробництві — <c>OdbcConnection</c>).</typeparam>
-/// <param name="isOpen">Чи з'єднання ще відкрите.</param>
+/// <typeparam name="TConnection">Connection (in production - <c>OdbcConnection</c>).</typeparam>
+/// <param name="isOpen">Whether the connection is still open.</param>
 internal sealed class ConnectionSlot<TConnection>(Func<TConnection, bool> isOpen) : IAsyncDisposable, IDisposable
     where TConnection : class, IAsyncDisposable, IDisposable
 {
     private Idle? idle;
 
-    /// <summary>Чи є вільне з'єднання (для тестів).</summary>
+    /// <summary>Whether there is an idle connection (for tests).</summary>
     internal bool HasIdle => Volatile.Read(ref idle) is not null;
 
-    /// <summary>Читання орендованим з'єднанням; після нього з'єднання повертається або закривається.</summary>
-    /// <param name="key">Що відкрито: джерело, адреси, версія рядка. Інший ключ — нове з'єднання.</param>
-    /// <param name="fresh"><c>true</c> — не брати вільне, відкрити нове (перевірка з'єднання).</param>
-    /// <param name="open">Відкриває нове з'єднання.</param>
-    /// <param name="read">Саме читання.</param>
-    /// <param name="ct">Токен читання; скасований після читання — з'єднання не повертається.</param>
+    /// <summary>Read through a leased connection; afterwards the connection is returned or closed.</summary>
+    /// <param name="key">What is open: source, addresses, string version. A different key - a new connection.</param>
+    /// <param name="fresh"><c>true</c> - do not take an idle one, open a new one (connection test).</param>
+    /// <param name="open">Opens a new connection.</param>
+    /// <param name="read">The read itself.</param>
+    /// <param name="ct">Read token; if cancelled after the read - the connection is not returned.</param>
     public async Task<T> UseAsync<T>(
         string key, bool fresh, Func<Task<TConnection>> open, Func<TConnection, Task<T>> read, CancellationToken ct)
     {
@@ -41,7 +41,7 @@ internal sealed class ConnectionSlot<TConnection>(Func<TConnection, bool> isOpen
         {
             var result = await read(connection).ConfigureAwait(false);
 
-            // ⛔ Читання завершилось, але викликач його вже покинув — з'єднання «осиротіле», в оренду не повертається.
+            // ⛔ The read completed, but the caller has already given up - the connection is "orphaned" and is not returned to the pool.
             reusable = !ct.IsCancellationRequested;
             return result;
         }
@@ -51,7 +51,7 @@ internal sealed class ConnectionSlot<TConnection>(Func<TConnection, bool> isOpen
         }
     }
 
-    /// <summary>Бере вільне з'єднання з тим самим ключем або відкриває нове.</summary>
+    /// <summary>Takes an idle connection with the same key or opens a new one.</summary>
     private async Task<TConnection> LeaseAsync(string key, bool fresh, Func<Task<TConnection>> open)
     {
         if (Interlocked.Exchange(ref idle, null) is { } free)
@@ -67,7 +67,7 @@ internal sealed class ConnectionSlot<TConnection>(Func<TConnection, bool> isOpen
         return await open().ConfigureAwait(false);
     }
 
-    /// <summary>Повертає з'єднання на повторне використання або закриває його.</summary>
+    /// <summary>Returns the connection for reuse or closes it.</summary>
     private async Task ReturnAsync(TConnection connection, string key, bool reusable)
     {
         if (reusable
@@ -92,6 +92,6 @@ internal sealed class ConnectionSlot<TConnection>(Func<TConnection, bool> isOpen
     /// <inheritdoc />
     public void Dispose() => Interlocked.Exchange(ref idle, null)?.Connection.Dispose();
 
-    /// <summary>Вільне з'єднання і ключ, з яким його відкрито.</summary>
+    /// <summary>Idle connection and the key it was opened with.</summary>
     private sealed record Idle(TConnection Connection, string Key);
 }

@@ -17,9 +17,9 @@ import { warningText } from './bindingText';
 export interface PermitRefreshStripProps {
   readonly documentId: number;
   readonly periodKey: number;
-  /** Таблиці активного аркуша; прив'язку несе сама відповідь `…/tables` (`permitBinding`, PM-11b). */
+  /** Tables of the active sheet; the binding is carried by the `…/tables` response itself (`permitBinding`, PM-11b). */
   readonly tables: readonly DocumentTableDto[];
-  /** Документ лише для читання (стан аркуша, закритий період, блокування, вузький екран). */
+  /** The document is read-only (sheet state, closed period, lock, narrow screen). */
   readonly readOnly: boolean;
 }
 
@@ -29,13 +29,13 @@ interface Outcome {
 }
 
 /**
- * «З дозволу» + «Оновити з дозволу» над сіткою документа (Permits, PM-11).
+ * "From permit" + "Refresh from permit" above the document grid (Permits, PM-11).
  *
- * ⚠ Жодних додаткових запитів: чи прив'язана таблиця, сервер каже в `DocumentTableDto.permitBinding`
- * (код, режим, тип дозволу) разом зі списком таблиць, який сторінка вже читає. Тому смуга доступна кожному, хто
- * бачить документ, а не лише `Template.View`. Показується для режиму `Rows` (у `Formulas` рядків немає).
- * ⚠ Права: дія вимкнена для документа лише для читання; чи можна додавати рядки саме в цю таблицю, вирішує
- * сервер (`403 ECR-ACCS-0403`) — відмова показується локалізованим текстом.
+ * ⚠ No extra requests: whether a table is bound, the server says in `DocumentTableDto.permitBinding`
+ * (code, mode, permit type) together with the table list the page already reads. So the strip is available to everyone who
+ * sees the document, not only `Template.View`. Shown for mode `Rows` (in `Formulas` there are no rows).
+ * ⚠ Rights: the action is disabled for a read-only document; whether rows can be added to exactly this table is decided by the
+ * server (`403 ECR-ACCS-0403`) — the refusal is shown with a localized text.
  */
 export function PermitRefreshStrip({ documentId, periodKey, tables, readOnly }: PermitRefreshStripProps): JSX.Element | null {
   const queryClient = useQueryClient();
@@ -44,7 +44,7 @@ export function PermitRefreshStrip({ documentId, periodKey, tables, readOnly }: 
     mutationFn: ({ code }: { code: string; tableName: string; sheetDefId: number }) => refreshPermitBinding(documentId, code, periodKey),
     onSuccess: async (result, variables) => {
       setOutcome({ tableName: variables.tableName, summary: refreshSummary(result) });
-      // Зрізи саме цього аркуша (CL-02), а не весь префікс ['table-slice']: інакше йдуть усі змонтовані зрізи.
+      // Slices of exactly this sheet (CL-02), not the whole ['table-slice'] prefix: otherwise all mounted slices go.
       await Promise.all([
         invalidateSlices(queryClient, { documentId, periodKey, sheetDefId: variables.sheetDefId }),
         queryClient.invalidateQueries({ queryKey: ['document-tables', documentId] }),
@@ -65,8 +65,8 @@ export function PermitRefreshStrip({ documentId, periodKey, tables, readOnly }: 
   );
   if (bound.length === 0) return null;
 
-  // ✎ DOCUX L8 (№11): «з дозволу» — ЧИП у рядку стану, а не рядок на кожну таблицю над сіткою: одна таблиця — чип і
-  // «Refresh from permit» поруч; кілька — чип зі спливаючим переліком (рядок на таблицю, своя кнопка).
+  // ✎ DOCUX L8 (no. 11): "from permit" — a CHIP in the status row, not a row per table above the grid: one table — the chip and
+  // "Refresh from permit" next to it; several — a chip with a popup list (a row per table, its own button).
   const row = ({ code, table, tableName }: (typeof bound)[number]): JSX.Element => (
     <Group key={code} gap="xs" wrap="nowrap" align="center">
       <VisuallyHidden>{t('permits.sheetBinding.doc.tableLine', { name: tableName })}</VisuallyHidden>
@@ -75,7 +75,7 @@ export function PermitRefreshStrip({ documentId, periodKey, tables, readOnly }: 
           {tableName}
         </Text>
       )}
-      {/* ⛔ U-6 (аудит 2026-11): `DisabledReason` — кнопка у фокусі, причина в `aria-describedby`, клік гаситься. */}
+      {/* ⛔ U-6 (audit 2026-11): `DisabledReason` — the button is in focus, the reason in `aria-describedby`, the click is swallowed. */}
       <DisabledReason reason={readOnly ? t('permits.sheetBinding.doc.readOnly') : null}>
         <Button
           size="xs"
@@ -116,7 +116,7 @@ export function PermitRefreshStrip({ documentId, periodKey, tables, readOnly }: 
       )}
 
       {outcome === null ? null : (
-        // ✎ DOCUX L7 (пріоритет 8): підсумок оновлення — у рядку повідомлень; подробиці — у Status.
+        // ✎ DOCUX L7 (priority 8): the refresh summary — in the notice row; details — in Status.
         <NoticeSlot
           id="permit-refresh-result"
           priority={8}

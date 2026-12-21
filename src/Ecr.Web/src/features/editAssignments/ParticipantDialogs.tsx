@@ -14,14 +14,14 @@ import { AssignmentLevels, type AssignmentLevel, type Candidate } from './types'
 
 type LocalizedText = components['schemas']['LocalizedText'];
 
-/** Аркуш документа з його таблицями (для вибору області учасника). */
+/** Document sheet with its tables (for choosing the participant's scope). */
 export interface ParticipantSheet {
   readonly code: string;
   readonly name: string;
   readonly tables?: readonly { readonly tableCode: string; readonly tableNameL10n?: LocalizedText | null }[];
 }
 
-/** Що вибрано в діалозі учасника. */
+/** What is chosen in the participant dialog. */
 export interface ParticipantChoice {
   readonly user: Candidate;
   readonly level: AssignmentLevel;
@@ -29,7 +29,7 @@ export interface ParticipantChoice {
   readonly tableCode: string | null;
 }
 
-/** Пошук одного користувача серед кандидатів документа (≥ 2 символи; сервер повертає ≤ 20, без email/SID). */
+/** Search for one user among the document's candidates (≥ 2 characters; the server returns ≤ 20, without email/SID). */
 function UserPicker({
   documentId,
   picked,
@@ -39,14 +39,14 @@ function UserPicker({
   readonly documentId: number;
   readonly picked: Candidate | null;
   readonly onPick: (user: Candidate | null) => void;
-  /** Куди перейти після вибору людини (кнопка знайденого зникає разом із переліком). */
+  /** Where to go after choosing a person (the found person's button disappears together with the list). */
   readonly nextFocus: () => HTMLElement | null;
 }): JSX.Element {
   const [query, setQuery] = useState('');
   const input = useRef<HTMLInputElement>(null);
   const change = useRef<HTMLButtonElement>(null);
-  // PB2-P2-3: кнопка вибраної людини знімається з дерева - без цього фокус падав на BODY. Після вибору - наступний
-  // крок форми (рівень / підтвердження), після «Змінити» - знову поле пошуку.
+  // PB2-P2-3: the chosen person's button is removed from the tree - without this focus fell on BODY. After the choice - the next
+  // form step (level / confirmation), after «Change» - the search field again.
   const pick = (user: Candidate | null): void => {
     onPick(user);
     window.setTimeout(() => {
@@ -98,9 +98,9 @@ function UserPicker({
 }
 
 /**
- * D-443: «Додати учасника» — користувач, рівень (`Read`/`Write`/`Submit`/`Approve`) і область (документ, аркуш,
- * таблиця). Клієнт прав не вирішує: «не вище власного рівня» і заборони ролей перевіряє сервер (403/422 — у
- * діалозі текстом сервера).
+ * D-443: «Add participant» — user, level (`Read`/`Write`/`Submit`/`Approve`) and scope (document, sheet,
+ * table). The client does not decide rights: «not above one's own level» and role prohibitions are checked by the server (403/422 — in
+ * the dialog as server text).
  */
 export function ParticipantModal({
   opened,
@@ -140,9 +140,9 @@ export function ParticipantModal({
           onPick={setUser}
           nextFocus={() => levelBox.current?.querySelector<HTMLElement>('input:checked') ?? null}
         />
-        {/* P2 10.11: рівні — вертикальний перелік радіо, не SegmentedControl. Сегменти ділять ширину діалогу на
-            чотири рівні частини й обрізають довгі підписи («Заполнение, подача и согласование» читалось як
-            «Заполнение» — дубль Write). Стрілки всередині групи й Tab — нативні радіо (KIT.md §6.3). */}
+        {/* P2 10.11: levels — a vertical list of radios, not a SegmentedControl. Segments divide the dialog width into
+            four equal parts and cut long labels («Заполнение, подача и согласование» read as
+            «Заполнение» — a duplicate of Write). Arrows inside the group and Tab — native radios (KIT.md §6.3). */}
         <Radio.Group
           ref={levelBox}
           label={t('editAssign.participant.level')}
@@ -189,7 +189,7 @@ export function ParticipantModal({
             disabled={user === null}
             loading={loading}
             onClick={() => {
-              // ⛔ B149 (KIT §6.9): спінер вмикається лише через 100 мс — другий клік слав другий POST.
+              // ⛔ B149 (KIT §6.9): the spinner turns on only after 100 ms — the second click sent a second POST.
               if (!opened || isPending || user === null) return;
               onSubmit({ user, level, sheetCode, tableCode });
             }}
@@ -202,7 +202,7 @@ export function ParticipantModal({
   );
 }
 
-/** D-443: «Передати власність» — новий власник (сервер вимагає від нього права запису в проєкті). */
+/** D-443: «Transfer ownership» — the new owner (the server requires write rights in the project from them). */
 export function OwnerTransferModal({
   opened,
   documentId,
@@ -239,7 +239,7 @@ export function OwnerTransferModal({
             disabled={user === null}
             loading={loading}
             onClick={() => {
-              // ⛔ B149 (KIT §6.9): той самий захист, що в «Add participant».
+              // ⛔ B149 (KIT §6.9): the same protection as in «Add participant».
               if (!opened || isPending || user === null) return;
               onSubmit(user);
             }}

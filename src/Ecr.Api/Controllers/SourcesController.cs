@@ -6,7 +6,7 @@ using Ecr.Domain.Entities.External;
 
 namespace Ecr.Api.Controllers;
 
-/// <summary>Зовнішні джерела даних.</summary>
+/// <summary>External data sources.</summary>
 /// <remarks>
 /// ⚠ Запису в зовнішнє джерело тут немає і не буде: PI AF — **виключно
 /// джерело** (<c>D-44</c>, ФВ-11.5). Парного ендпоінта «опублікувати в AF» не
@@ -15,7 +15,7 @@ namespace Ecr.Api.Controllers;
 [ApiController]
 [Route("api/v1/sources")]
 [Authorize]
-[RejectTrashedSource(SourceDeletionKind.SourceEntity)] // ✎ L-рев'ю #1300 MED-4: у кошику — не змінюється й не запускається
+[RejectTrashedSource(SourceDeletionKind.SourceEntity)] // ✎ L-review #1300 MED-4: in the trash — not changed and not run
 public sealed class SourcesController(
     ListSourceEntitiesHandler list,
     CollectFromSourceHandler collect,
@@ -282,12 +282,12 @@ public sealed class SourcesController(
     {
         ArgumentNullException.ThrowIfNull(request);
 
-        // ⚠ Межі йдуть як є: приведення до UTC і відмову на порожньому
-        // проміжку (422) робить обробник — ПІСЛЯ перевірки права (аудит B7).
+        // ⚠ The bounds go as is: conversion to UTC and rejection of an empty
+        // range (422) is done by the handler — AFTER the right check (audit B7).
 
-        // ⚠ 202 з jobId, а не 200 з даними: збір ходить по мережі до чужої
-        // системи, і його тривалість визначає не наш код. Синхронна відповідь
-        // тут — це таймаут проксі рівно тоді, коли джерело повільне.
+        // ⚠ 202 with a jobId, not 200 with data: collection goes over the network to someone else's
+        // system, and its duration is not determined by our code. A synchronous response
+        // here is a proxy timeout exactly when the source is slow.
         var jobId = await collect
             .HandleAsync(id, request.FromUtc, request.ToUtc, ct)
             .ConfigureAwait(false);

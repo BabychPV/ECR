@@ -6,8 +6,8 @@ using Microsoft.AspNetCore.Mvc;
 namespace Ecr.Api.Errors;
 
 /// <summary>
-/// Помилка API. Розширює стандартний <see cref="ProblemDetails"/> кодом і
-/// машинними подробицями: клієнт має розрізняти причини, а не парсити текст.
+/// API error. Extends the standard <see cref="ProblemDetails"/> with a code and
+/// machine-readable details: the client must distinguish causes rather than parse text.
 /// </summary>
 /// <remarks>
 /// ⛔ Типізовані властивості <b>не серіалізуються</b>. У тілі відповіді код і
@@ -23,11 +23,11 @@ public sealed class EcrProblemDetails : ProblemDetails
     [JsonIgnore]
     public string ErrorCode { get; init; } = string.Empty;
 
-    /// <summary>Наскрізний ідентифікатор запиту для звірки з логами.</summary>
+    /// <summary>End-to-end request identifier for matching against logs.</summary>
     [JsonIgnore]
     public string CorrelationId { get; init; } = string.Empty;
 
-    /// <summary>Подробиці, специфічні для коду: конфлікти, перелік заборонених комірок тощо.</summary>
+    /// <summary>Code-specific details: conflicts, the list of forbidden cells, etc.</summary>
     [JsonIgnore]
     public IReadOnlyDictionary<string, object?>? Extensions2 { get; init; }
 }

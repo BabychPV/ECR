@@ -6,11 +6,11 @@ import type { UnitRef } from '@/api/types';
 import { toUnitOptions, type UnitOption } from './names';
 
 /**
- * Одиниці для діалогів стовпців (Permits, PM-08c).
+ * Units for the column dialogs (Permits, PM-08c).
  *
- * ⚠ Ключ `['units']` той самий, що в панелях методологій і редакторі даних довідника: кеш
- * спільний, другого запиту за переліком не буде. Читає лише хост діалогів — самі діалоги
- * одиниці отримують пропом.
+ * ⚠ The key `['units']` is the same as in the methodology panels and the reference data editor: the cache is
+ * shared, there will be no second request for the list. Only the dialog host reads it — the dialogs themselves
+ * receive units as a prop.
  */
 export function useUnitOptions(enabled: boolean): {
   readonly units: readonly UnitOption[];

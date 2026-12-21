@@ -11,12 +11,12 @@ import { SecurityPage } from '@/pages/admin/SecurityPage';
 import { withTestDefaults } from '@/test/render';
 
 /**
- * Аудит L9-18: під симуляцією «очима користувача» екрани безпеки — лише перегляд.
+ * Audit L9-18: under "through the user's eyes" simulation the security screens are view-only.
  *
- * ⛔ Сервер під симуляцією відхиляє КОЖЕН не-GET (`SimulationReadOnlyMiddleware`, `ECR-SIM-0403`),
- * а `can()` бачить права ЦІЛІ. Доти сторінка показувала «створити», перемикачі, «Доступ», гранти
- * з «Додати»/«Зберегти» — і кожна дія закінчувалась 403. Контрольний випадок без симуляції
- * доводить, що тест не зелений «бо нічого не намальовано».
+ * â›” Under simulation the server rejects EVERY non-GET (`SimulationReadOnlyMiddleware`, `ECR-SIM-0403`),
+ * while `can()` sees the TARGET's permissions. Until then the page showed "create", toggles, "Access", grants
+ * with "Add"/"Save" â€” and every action ended in 403. The control case without simulation
+ * proves the test is not green "because nothing is drawn".
  */
 const Users = {
   items: [

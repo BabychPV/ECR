@@ -35,35 +35,35 @@ import {
 import './policyCalendar.css';
 
 /**
- * Доріжка календаря: шаблон проєкту (або узагальнена доріжка зразка) і його правило.
+ * Calendar lane: a project template (or a generalised sample lane) and its rule.
  *
- * ✎ project-window (етап 2): доріжка шаблону показує ЙОГО правило в проєкті й стає місцем, де воно редагується
- * (`onEdit` відкриває той самий редактор, що й рядок вкладки Templates).
+ * ✎ project-window (stage 2): a template lane shows ITS rule in the project and becomes the place where it is edited
+ * (`onEdit` opens the same editor as the Templates tab row).
  */
 export interface LaneSpec {
   readonly key: string;
   readonly name: string;
-  /** `periodic` — смуга на кожен період; `year` — правило «усе вікно»: одна смуга року проєкту. */
+  /** `periodic` — a band per period; `year` — the "whole window" rule: one band of the project year. */
   readonly rule: 'periodic' | 'year';
-  /** Підпис правила (назва виду правила шаблону); без нього — узагальнений підпис доріжки. */
+  /** Rule label (the name of the template rule kind); without it — the generalised lane label. */
   readonly pill?: string | undefined;
-  /** Зсуви, що НЕ йдуть за чернеткою редактора (інша політика, ніж редагована); без них — чернетка. */
+  /** Offsets that do NOT follow the editor draft (a policy other than the one being edited); without them — the draft. */
   readonly offsets?: PolicyOffsets | undefined;
-  /** Власне помісячне правило шаблону: стан лише за датами, межі обрізані вікном шаблону. */
+  /** The template's own monthly rule: state by dates only, boundaries clipped by the template window. */
   readonly own?: boolean | undefined;
-  /** Чинне зміщення вікна шаблону; без нього — проєктне. */
+  /** Effective template window offset; without it — the project's. */
   readonly windowOffsetDays?: number | undefined;
-  /** Чи тримає вікно місяці року в пізніх правках після кінця року; типово — так. */
+  /** Whether the window holds the year's months in late edits after the year end; default — yes. */
   readonly hold?: boolean | undefined;
-  /** Пояснення правила під смугами розгорнутої доріжки. */
+  /** Explanation of the rule under the bands of an expanded lane. */
   readonly note?: string | undefined;
-  /** Відкрити редактор правила шаблону; без нього кнопки немає. */
+  /** Open the template rule editor; without it there is no button. */
   readonly onEdit?: (() => void) | undefined;
-  /** Доступна назва кнопки редагування («Edit rule of EMI»). */
+  /** Accessible name of the edit button ("Edit rule of EMI"). */
   readonly editLabel?: string | undefined;
 }
 
-/** Як доріжка рахує стан: власне правило шаблону або стан проєкту, зі своїм вікном. */
+/** How a lane computes state: the template's own rule or the project state, with its own window. */
 function ruleOf(lane: LaneSpec, basis: CalendarBasis): LaneRule {
   return {
     own: lane.own === true,
@@ -73,8 +73,8 @@ function ruleOf(lane: LaneSpec, basis: CalendarBasis): LaneRule {
 }
 
 /**
- * Змінні кольору фаз на корені календаря — обидва набори; CSS обирає за темою (`policyCalendar.css`). Значення — з теми,
- * у компоненті літералів кольору немає (ФВ-14.11).
+ * Phase colour variables on the calendar root — both sets; CSS picks by theme (`policyCalendar.css`). Values come from the theme,
+ * there are no colour literals in the component (FR-14.11).
  */
 export function paletteVariables(): CSSProperties {
   const vars: Record<string, string> = {};
@@ -85,7 +85,7 @@ export function paletteVariables(): CSSProperties {
   return vars as CSSProperties;
 }
 
-/** Ключ кольору фази — той самий вигляд, що й відрізок смуги; для читалки прихований (поруч завжди є текст). */
+/** Phase colour key — the same look as the band segment; hidden from the screen reader (text is always next to it). */
 export function PhaseKey({ phase }: { readonly phase: Phase }): JSX.Element {
   return (
     <span className="ecr-polcal-key" aria-hidden="true">
@@ -95,8 +95,8 @@ export function PhaseKey({ phase }: { readonly phase: Phase }): JSX.Element {
 }
 
 /**
- * Людська назва фази — та сама в легенді, підсумках, `aria-label` смуг і попередженні. ⚠ Ключі — літералами: сторож
- * `EndpointCoverageTests` має бачити кожен ключ, що доходить до `t()`.
+ * Human name of a phase — the same in the legend, totals, `aria-label` of bands and the warning. ⚠ Keys are literals: the
+ * `EndpointCoverageTests` guard must see every key that reaches `t()`.
  */
 export function phaseText(phase: Phase): string {
   switch (phase) {
@@ -111,7 +111,7 @@ export function phaseText(phase: Phase): string {
   }
 }
 
-/** Легенда фаз. */
+/** Phase legend. */
 export function PhaseLegend(): JSX.Element {
   return (
     <ul className="ecr-polcal-legend" aria-label={t('periods.policyCalendar.legend')} data-policy-calendar-legend="">
@@ -125,38 +125,38 @@ export function PhaseLegend(): JSX.Element {
   );
 }
 
-/** Дата `yyyy-MM-dd` як сама ця дата (без поясу браузера): «15 Apr». */
+/** A `yyyy-MM-dd` date as that very date (without the browser zone): "15 Apr". */
 export function shortDate(isoDate: string): string {
   const at = utcMidnight(isoDate);
   return at === null ? isoDate : formatDate(at, { day: 'numeric', month: 'short', timeZone: 'UTC' });
 }
 
-/** Повна дата для читалки: «15 Apr 2026». */
+/** Full date for the screen reader: "15 Apr 2026". */
 export function fullDate(isoDate: string): string {
   const at = utcMidnight(isoDate);
   return at === null ? isoDate : formatDate(at, { dateStyle: 'medium', timeZone: 'UTC' });
 }
 
-/** Підпис періоду в рядку смуги й у впливі: «February 2026», «Q1 2026». */
+/** Period label in a band row and in the impact: "February 2026", "Q1 2026". */
 export function periodLabel(periodKey: number, kind: CalendarBasis['kind']): string {
   return formatPeriodKey(periodKey, kind);
 }
 
-/** Короткий підпис у підсумку доріжки: місяць — «Mar», решта — як `formatPeriodKey`. */
+/** Short label in the lane total: month — "Mar", the rest — as `formatPeriodKey`. */
 function shortPeriod(periodKey: number, kind: CalendarBasis['kind']): string {
   if (kind !== 'Monthly') return formatPeriodKey(periodKey, kind);
   const year = Math.trunc(periodKey / 100);
   return formatDate(new Date(Date.UTC(year, periodKey - year * 100 - 1, 1)), { month: 'short', timeZone: 'UTC' });
 }
 
-/** «next: Oct locks Dec 15» — у яку фазу перейде період і коли. */
+/** "next: Oct locks Dec 15" — which phase the period moves into and when. */
 function nextText(phase: Phase, params: { readonly period: string; readonly date: string }): string {
   if (phase === 'late') return t('periods.policyCalendar.summary.nextLate', params);
   if (phase === 'locked') return t('periods.policyCalendar.summary.nextLocks', params);
   return t('periods.policyCalendar.summary.nextOpens', params);
 }
 
-/** Сітка місяців і лінія «сьогодні» — однакові для осі й кожної смуги. */
+/** Month grid and the "today" line — the same for the axis and each band. */
 function Grid({ axis, today }: { readonly axis: Axis; readonly today: string }): JSX.Element {
   const inside = today >= axis.start && today < axis.end;
   return (
@@ -194,7 +194,7 @@ function Segments({ axis, segments }: { readonly axis: Axis; readonly segments: 
   );
 }
 
-/** Вісь: підписи місяців і «Today, 12 Dec». */
+/** Axis: month labels and "Today, 12 Dec". */
 function AxisRow({ axis, today }: { readonly axis: Axis; readonly today: string }): JSX.Element {
   const inside = today >= axis.start && today < axis.end;
   return (
@@ -205,7 +205,7 @@ function AxisRow({ axis, today }: { readonly axis: Axis; readonly today: string 
         {axis.months.map((month, index) => {
           const at = utcMidnight(month);
           if (at === null) return null;
-          // Рік — на першому місяці й на кожному січні: вісь перетинає межу року.
+          // Year — on the first month and on every January: the axis crosses a year boundary.
           const withYear = index === 0 || month.endsWith('-01-01');
           return (
             <span
@@ -214,7 +214,7 @@ function AxisRow({ axis, today }: { readonly axis: Axis; readonly today: string 
               style={{ insetInlineStart: `${String(axisFraction(axis, month) * 100)}%` }}
             >
               {formatDate(at, { month: 'short', timeZone: 'UTC' })}
-              {/* Рік — окремим рядком над місяцем: «Jan 27» в одному рядку ширший за крок осі й наповзав на сусіда. */}
+              {/* Year — a separate row above the month: "Jan 27" in one row is wider than the axis step and overlapped its neighbour. */}
               {withYear && <span className="ecr-polcal-year-label">{formatDate(at, { year: '2-digit', timeZone: 'UTC' })}</span>}
             </span>
           );
@@ -229,7 +229,7 @@ function AxisRow({ axis, today }: { readonly axis: Axis; readonly today: string 
   );
 }
 
-/** Рядок місяця (кварталу, року) місячного правила. */
+/** Row of a month (quarter, year) of a monthly rule. */
 function PeriodRow({
   basis,
   period,
@@ -247,11 +247,11 @@ function PeriodRow({
   const dates = laneDates(basis, period, offsets, rule);
   const now = phaseText(projectedPhase(basis, period, offsets, rule));
 
-  // ⛔ Заблокований місяць нові зсуви не відкривають (`PeriodStateCatchUp`): смуга — суцільно «заблоковано» від його
-  // початку, а не відрізки чернетки, які обіцяли б «вчасно» там, де сервер лишить Closed.
-  // ✎ project-window: власне помісячне правило шаблону збереженого стану проєкту не читає — його смуга завжди за датами.
+  // ⛔ A locked month is not opened by new offsets (`PeriodStateCatchUp`): the band is solid "locked" from its
+  // start, not the draft segments, which would promise "on time" where the server leaves Closed.
+  // ✎ project-window: the template's own monthly rule does not read the stored project state — its band is always by dates.
   const lockedForGood = !rule.own && period.state === 'Closed';
-  // UAT 12.12: смуга заблокованого — за ФАКТИЧНИМИ межами сервера (коли був вчасно, пізно і з якого дня заблоковано).
+  // UAT 12.12: the locked band uses the server's ACTUAL boundaries (when it was on time, late, and from which day locked).
   const segments: Segment[] = lockedForGood ? lockedSegments(period, axis) : laneSegments(basis, period, offsets, rule, axis);
 
   let aria: string;
@@ -345,7 +345,7 @@ function Lane({
 }: {
   readonly lane: LaneSpec;
   readonly basis: CalendarBasis;
-  /** Зсуви чернетки редактора; доріжка з власними `lane.offsets` малюється за ними. */
+  /** Editor draft offsets; a lane with its own `lane.offsets` is drawn by them. */
   readonly offsets: PolicyOffsets;
   readonly axis: Axis;
   readonly view: LaneView;
@@ -383,7 +383,7 @@ function Lane({
         <span className="ecr-polcal-pill" data-policy-calendar-pill={lane.rule}>
           {pill}
         </span>
-        {/* ✎ project-window: правило шаблону редагується тут — той самий редактор, що на вкладці Templates. */}
+        {/* ✎ project-window: the template rule is edited here — the same editor as on the Templates tab. */}
         {lane.onEdit !== undefined && (
           <Button
             variant="subtle"
@@ -406,7 +406,7 @@ function Lane({
             {rows.map((row) => (
               <YearRowView key={row.year} row={row} axis={axis} today={basis.today} />
             ))}
-            {/* ✎ Вимога власника: для правила «усе вікно» місячні числа не діють — кажемо це словами. */}
+            {/* ✎ Owner requirement: for the "whole window" rule the monthly numbers do not apply — we say so in words. */}
             {expanded && note !== undefined && (
               <p className="ecr-polcal-note" data-policy-calendar-year-note="">
                 {note}
@@ -441,12 +441,12 @@ function Lane({
 }
 
 /**
- * ✎ policy-calendar (12.12): календар часових меж політики — спільна вісь (рік проєкту + хвіст до кінця вікна проєкту) із
- * місячною сіткою й пунктиром «сьогодні», доріжка на кожен шаблон. Смуги й підсумки — від ЧЕРНЕТКИ зсувів, живцем.
+ * ✎ policy-calendar (12.12): the policy time-boundary calendar — a shared axis (project year + tail up to the end of the project window) with
+ * a monthly grid and a dotted "today" line, a lane per template. Bands and totals follow the offset DRAFT, live.
  *
- * ✎ project-window (етап 2): хвіст осі — до кінця вікна проєкту, тобто пів року й більше. Щоб підписи місяців лишалися
- * читабельними, кожен місяць має найменшу ширину, а довга вісь прокручується ВСЕРЕДИНІ календаря (сторінка й діалог
- * горизонтально не прокручуються); підписи рядків і шапки доріжок при цьому лишаються на місці.
+ * ✎ project-window (stage 2): the axis tail runs to the end of the project window, i.e. half a year or more. To keep month labels
+ * readable, each month has a minimum width, and the long axis scrolls INSIDE the calendar (the page and dialog
+ * do not scroll horizontally); row labels and lane headers stay in place meanwhile.
  */
 export function PolicyCalendar({
   basis,
@@ -474,13 +474,13 @@ export function PolicyCalendar({
       data-policy-calendar-months={axis.months.length}
       className="ecr-polcal-scroll"
     >
-      {/* Найменша ширина — підпис рядка плюс 2.5rem на місяць: коротка вісь уміщується, довга прокручується тут. */}
+      {/* Minimum width — the row label plus 2.5rem per month: a short axis fits, a long one scrolls here. */}
       <div
         className="ecr-polcal-stack"
         style={{ minWidth: `calc(var(--ecr-polcal-label) + ${String(axis.months.length * 2.5)}rem)` }}
       >
         <AxisRow axis={axis} today={basis.today} />
-        {/* Підсумки й смуги змінюються, поки людина вводить зсуви, — читалка чує це ввічливо (як і давнє прев'ю). */}
+        {/* Totals and bands change while the person types offsets — the screen reader hears this politely (like the old preview). */}
         <div aria-live="polite" className="ecr-polcal-stack">
           {lanes.map((lane) => (
             <Lane

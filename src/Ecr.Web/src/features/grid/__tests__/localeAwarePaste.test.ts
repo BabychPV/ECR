@@ -8,18 +8,18 @@ import { parseClipboard, toClipboard } from '../tsvClipboard';
 import { decimalTextOf, roundToScale } from '../rounding';
 
 /**
- * U1 (enterprise-аудит, High): «єдина кома» завжди вважалася десятковою.
- * Англійський інтерфейс сам показує `4,242`, тож `1,234` з en-US Excel лягало
- * в `Decimal` як `1.234` — у тисячу разів менше, і сервер це приймав.
+ * U1 (enterprise audit, High): "a single comma" was always treated as decimal.
+ * The English UI itself shows `4,242`, so `1,234` from en-US Excel landed
+ * in `Decimal` as `1.234` — a thousand times smaller, and the server accepted it.
  *
- * Очікування нижче виписані руками з правил `readNumber` (`clipboard.ts`), а не
- * зняті з виводу реалізації.
+ * The expectations below are written out by hand from the `readNumber` rules (`clipboard.ts`), not
+ * taken from the implementation's output.
  *
- * Мутації (перевірено вручну у власному worktree, 2026-09-28):
- *   • повернути «кома завжди десяткова» (`,` → `.`, якщо крапки немає) —
- *     червоніють en-блоки: `1,234.5`, `1,234,567`, неоднозначне `1,234`;
- *   • прибрати відмову для неоднозначного (гілка `ambiguous` → `number`) —
- *     червоніють «відхиляє неоднозначне» і `planPaste` в en.
+ * Mutations (verified manually in own worktree, 2026-09-28):
+ *   • restore "comma is always decimal" (`,` → `.` if there is no dot) —
+ *     the en blocks go red: `1,234.5`, `1,234,567`, ambiguous `1,234`;
+ *   • remove the rejection for ambiguous (`ambiguous` branch → `number`) —
+ *     "rejects ambiguous" and `planPaste` in en go red.
  */
 
 const Nbsp = ' ';
@@ -55,10 +55,10 @@ describe('readNumber / parseNumber: en (кома — розряди, крапк�
     expect(parseNumber('1234.5', 'en')).toBe(1234.5);
     expect(parseNumber('1,234,567', 'en')).toBe(1234567);
     expect(parseNumber('-1,234.5', 'en')).toBe(-1234.5);
-    // Кома, яка НЕ може бути розрядом (не три цифри після неї), — лише дріб.
+    // A comma that CANNOT be a digit group (not three digits after it) is a fraction only.
     expect(parseNumber('12,5', 'en')).toBe(12.5);
     expect(parseNumber('1234,567', 'en')).toBe(1234.567);
-    // Крапка в en — її десятковий роздільник, навіть з трьома цифрами.
+    // A dot in en is its decimal separator, even with three digits.
     expect(parseNumber('1.234', 'en')).toBe(1.234);
   });
 
@@ -78,7 +78,7 @@ describe('readNumber / parseNumber: en (кома — розряди, крапк�
     expect(parseNumber('.5', 'en')).toBe(0.5);
     expect(parseNumber('-.5', 'en')).toBe(-0.5);
     expect(parseNumber('1 234', 'en')).toBe(1234);
-    // `1 2` мовчки ставав 12 — тепер не число (як і на сервері).
+    // `1 2` silently became 12 — now it is not a number (same as on the server).
     for (const raw of ['1 2', '12 3', '1  234', '1 2345', '- 5']) {
       expect(parseNumber(raw, 'en'), raw).toBeNull();
     }
@@ -91,9 +91,9 @@ describe('readNumber / parseNumber: uk (пробіл — розряди, ком�
     expect(parseNumber(`1${Nbsp}234,5`, 'uk')).toBe(1234.5);
     expect(parseNumber('1234,5', 'uk')).toBe(1234.5);
     expect(parseNumber('1234.5', 'uk')).toBe(1234.5);
-    // Кома — десятковий роздільник uk, тож три цифри після неї — дріб.
+    // A comma is the uk decimal separator, so three digits after it are a fraction.
     expect(parseNumber('1,234', 'uk')).toBe(1.234);
-    // Крапка в uk не є розрядами — інваріантний запис (так копіює сітка).
+    // A dot in uk is not a digit group — invariant notation (that is how the grid copies).
     expect(parseNumber('1.234', 'uk')).toBe(1.234);
   });
 
@@ -189,9 +189,9 @@ describe('round-trip у en: копія з сітки → вставка наза
   });
 
   it('те, що сітка ПОКАЗУЄ в en (`formatDecimal`), читається назад тим самим числом', () => {
-    // ⚠ Лише значення з дробом: ціле `4242` показується як `4,242`, а це
-    // рівно неоднозначний запис — його відхиляє вставка (тест вище), і це
-    // правильно: з самого тексту `4,242` число не відновити.
+    // ⚠ Only values with a fraction: the integer `4242` is displayed as `4,242`, and that is
+    // exactly an ambiguous notation — paste rejects it (test above), and that is
+    // correct: the number cannot be recovered from the text `4,242` alone.
     for (const value of ['1234.5', '1234567.25', '1.234', '-9876.54321']) {
       const shown = formatDecimal(value, 'en');
       expect(shown, value).not.toBeNull();

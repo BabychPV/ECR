@@ -5,10 +5,10 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace Ecr.Api.Controllers;
 
-/// <summary>Журнал переходів стану аркушів документа (<c>BE-11b</c>) і відкликання подання (<c>BE-31</c>).</summary>
+/// <summary>Log of document sheet state transitions (<c>BE-11b</c>) and submission recall (<c>BE-31</c>).</summary>
 /// <remarks>
-/// ⚠ Окремий контролер під тим самим префіксом, що й <see cref="DocumentsController"/>:
-/// той уже тримає шістнадцять обробників, і читання журналу до них не належить.
+/// ⚠ A separate controller under the same prefix as <see cref="DocumentsController"/>:
+/// that one already holds sixteen handlers, and reading the log does not belong with them.
 /// </remarks>
 [ApiController]
 [Route("api/v1/documents")]

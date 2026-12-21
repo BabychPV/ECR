@@ -1,9 +1,9 @@
 ﻿/*
- * Поля області дії ролі (проєкти / аркуші / період «від» і «до»): проєкти — окремий ряд на всю ширину,
- * аркуші й обидві межі періоду — ОДИН ряд сітки, ніколи не переносяться поодинці (fx-security-ux, AC-0).
- * Підказка поля стоїть під ним (`dialogDefaults.ts`), підпис — в один рядок з трикрапкою, тож жодне поле ряду
- * не опускається нижче сусідів. ⚠ Без `container-type`: розмірне стримування давало нульову ширину у flex-батьків
- * (форма групи AD) — стовпчик по літері.
+ * Role scope fields (projects / sheets / period "from" and "to"): projects — a separate full-width row,
+ * sheets and both period bounds — ONE grid row, never wrapped one by one (fx-security-ux, AC-0).
+ * A field hint stands under it (`dialogDefaults.ts`), the label — on one line with an ellipsis, so no field of the row
+ * drops lower than its neighbours. ⚠ Without `container-type`: size containment gave zero width in flex parents
+ * (the AD group form) — a column one letter wide.
  */
 .ecr-scope-fields {
   display: grid;

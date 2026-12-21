@@ -1,17 +1,17 @@
 import type { components } from '@/api/schema';
 
-/** Ціль подання аркуша за період (`GET …/submission-target`). */
+/** Submission target of a sheet for a period (`GET …/submission-target`). */
 export type SubmissionTarget = components['schemas']['SubmissionTargetDto'];
 
 /**
- * Ключ відповіді `GET …/submission-target` для аркуша й відкритого на екрані періоду.
+ * Response key of `GET …/submission-target` for a sheet and the period open on screen.
  *
- * ⚠ Окремий префікс, а не `['document', id, period]`: подання іде в ІНШИЙ період, ніж відкритий (D-441),
- * і скидання ключа відкритого періоду цю відповідь не оновило б. `SheetActions` скидає
- * `['submission-target', id]` після кожної дії робочого процесу.
+ * ⚠ A separate prefix, not `['document', id, period]`: the submission goes to a DIFFERENT period than the open one (D-441),
+ * and resetting the open period's key would not refresh this response. `SheetActions` resets
+ * `['submission-target', id]` after every workflow action.
  *
- * ✎ perf-live-doc96 (бюджет D-132): окремий модуль без запитів — сторінка документа бере ключ статично, а сам запит
- * (`fetchSubmissionTarget` з пакетуванням, `./api`) — лінивим імпортом, поза вагою маршруту.
+ * ✎ perf-live-doc96 (budget D-132): a separate module without requests — the document page takes the key statically, and the request itself
+ * (`fetchSubmissionTarget` with batching, `./api`) — by lazy import, outside the route weight.
  */
 export function submissionTargetKey(
   documentId: number,

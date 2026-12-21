@@ -7,11 +7,11 @@ import { UiStringsPage } from '../UiStringsPage';
 import { testTheme } from '@/test/render';
 
 /**
- * C-01: мова редагування видна й підписана («Translation language»), у колонці стоїть її код; переклад, який записала
- * людина, має позначку «змінено» і дію «Повернути стандартне» — PUT у мову КОЛОНКИ з порожнім значенням.
+ * C-01: the editing language is visible and labeled ("Translation language"), its code is in the column; a translation written
+ * by a human has a "changed" mark and an action "Restore default" - PUT into the COLUMN's language with an empty value.
  *
- * Мутація: прибрати `customized.has(key)` у таблиці — немає позначки й кнопки (перший тест червоний); у `revertKey`
- * замінити `''` на `draft`/інше значення — другий тест червоний; повернути в селекторі `uiStrings.language` — перший.
+ * Mutation: remove `customized.has(key)` in the table - no mark and no button (first test red); in `revertKey`
+ * replace `''` with `draft`/another value - second test red; return `uiStrings.language` in the selector - first.
  */
 
 const SlowEnvTimeout = 400_000;

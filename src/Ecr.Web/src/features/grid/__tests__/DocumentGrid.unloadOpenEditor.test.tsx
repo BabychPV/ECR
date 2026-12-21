@@ -9,12 +9,12 @@ import { resetPending } from '../pendingStore';
 import { DocumentGrid } from '../DocumentGrid';
 
 /**
- * F6-02: значення, набране у ВІДКРИТОМУ редакторі (без Enter), живе лише в його
- * полі — у сховищі правок його немає, і `registerUnloadFlush` про нього не знав.
- * Закриття вкладки чи F5 губили його мовчки. Тепер сітка просить рідне питання
- * браузера, коли редактор відкритий і людина в ньому щось увела.
+ * F6-02: a value typed in an OPEN editor (without Enter) lives only in its
+ * field - it is not in the edit store, and `registerUnloadFlush` did not know about it.
+ * Closing the tab or F5 lost it silently. Now the grid raises the browser's native question
+ * when the editor is open and the person has entered something in it.
  *
- * ⚠ Заглушка RevoGrid малює відкритий редактор тією ж розміткою, що й
+ * ⚠ The RevoGrid stub draws an open editor with the same markup as
  * `revogr-edit` (`.edit-input-wrapper`).
  */
 vi.mock('@revolist/react-datagrid', () => ({
@@ -112,7 +112,7 @@ describe('DocumentGrid: набране у відкритому редактор�
     fireEvent.focusIn(editor);
     fireEvent.input(editor, { target: { value: '125' } });
 
-    // ⛔ Мутація: прибрати слухача `beforeunload` у `gridContainerRef` — тут false.
+    // ⛔ Mutation: remove the `beforeunload` listener in `gridContainerRef` - false here.
     expect(unload()).toBe(true);
   });
 

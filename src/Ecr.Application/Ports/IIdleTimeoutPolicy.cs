@@ -1,26 +1,26 @@
 namespace Ecr.Application.Ports;
 
 /// <summary>
-/// Чинна межа бездіяльності сеансу (<c>D-471</c>).
+/// Current session idle limit (<c>D-471</c>).
 /// </summary>
 /// <remarks>
-/// ⚠ Читається на КОЖНОМУ автентифікованому запиті (перевірка cookie), тому значення кешується коротко;
-/// зміна з екрана скидає кеш цього вузла одразу (<see cref="Invalidate"/>), інших — за строком кешу.
+/// ⚠ Read on EVERY authenticated request (cookie check), so the value is cached briefly;
+/// a change from the screen resets this node's cache immediately (<see cref="Invalidate"/>), other nodes — after the cache lifetime.
 /// </remarks>
 public interface IIdleTimeoutPolicy
 {
-    /// <summary>Найменше допустиме значення в хвилинах (5; стенд може знизити конфігурацією).</summary>
+    /// <summary>Smallest allowed value in minutes (5; the stand may lower it via configuration).</summary>
     public int MinimumMinutes { get; }
 
-    /// <summary>Чинне значення в хвилинах (збережене або за замовчуванням).</summary>
-    /// <param name="ct">Токен скасування.</param>
+    /// <summary>Current value in minutes (stored or default).</summary>
+    /// <param name="ct">Cancellation token.</param>
     public ValueTask<int> GetMinutesAsync(CancellationToken ct);
 
-    /// <summary>Скидає кеш після зміни значення.</summary>
+    /// <summary>Resets the cache after a value change.</summary>
     public void Invalidate();
 }
 
-/// <summary>Сховище налаштувань сеансу (<c>sys_ecr.SystemSetting</c>).</summary>
+/// <summary>Session settings store (<c>sys_ecr.SystemSetting</c>).</summary>
 public interface ISessionSettingsStore
 {
     /// <summary>Збережене значення; <c>null</c> — рядка немає або він не число.</summary>

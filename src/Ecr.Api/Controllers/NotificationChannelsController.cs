@@ -5,8 +5,8 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace Ecr.Api.Controllers;
 
-/// <summary>Канали сповіщень (<c>BE-33</c>). Право <c>System.ManageNotifications</c>.</summary>
-/// <remarks>⛔ Жодна відповідь не містить секрету — лише <c>hasSecret</c>.</remarks>
+/// <summary>Notification channels (<c>BE-33</c>). Right <c>System.ManageNotifications</c>.</summary>
+/// <remarks>⛔ No response contains the secret - only <c>hasSecret</c>.</remarks>
 [ApiController]
 [Route("api/v1/notifications/channels")]
 [Authorize]

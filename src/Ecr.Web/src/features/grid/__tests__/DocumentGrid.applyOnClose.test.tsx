@@ -9,14 +9,14 @@ import { resetPending } from '../pendingStore';
 import { DocumentGrid } from '../DocumentGrid';
 
 /**
- * T4-03 (P2): значення, набране в редакторі, мовчки зникало при кліку на
- * іншу комірку/кнопку (Enter/Tab фіксували). RevoGrid фіксує закриття
- * редактора кліком лише з `applyOnClose`; Esc при цьому скасовує
- * (`cancelChanges`) - це підтверджено живим прогоном у Chromium: з прапором
- * клік у комірку/поза сіткою дає `afteredit`, Esc - ні, Tab/Enter без змін.
+ * T4-03 (P2): a value typed in the editor silently vanished on a click on
+ * another cell/button (Enter/Tab committed). RevoGrid commits an editor close
+ * by click only with `applyOnClose`; Esc cancels in that case
+ * (`cancelChanges`) - confirmed by a live run in Chromium: with the flag a
+ * click into a cell/outside the grid gives `afteredit`, Esc does not, Tab/Enter unchanged.
  *
- * ⚠ Сама поведінка редактора - бібліотечна й у jsdom не монтується; тут
- * доводиться, що сітка вмикає прапор (мутація «прибрати applyOnClose» червоніє).
+ * ⚠ The editor behavior itself is the library's and is not mounted in jsdom; what is proven here
+ * is that the grid enables the flag (the "remove applyOnClose" mutation goes red).
  */
 let lastProps: Record<string, unknown> = {};
 

@@ -21,24 +21,24 @@ import { TextSizeSwitcher } from '@/shared/ui/TextSizeSwitcher';
 import { flushUnsaved, hasUnsavedChanges, UnsavedSettleMs, unsavedCount } from '@/shared/ui/unsavedSources';
 
 /**
- * Профіль користувача: тема, мова, щільність, зміна пароля, вихід
- * (`ФВ-14.14`, `ФВ-14.15`, `ФВ-14.9`, `D-131`).
+ * User profile: theme, language, density, password change, sign-out
+ * (`FR-14.14`, `FR-14.15`, `FR-14.9`, `D-131`).
  *
- * ⚠ Усі перемикачі — тут, а не в «Налаштуваннях»: окремої сторінки
- * налаштувань у системі немає, і заводити її заради жменьки перемикачів
- * означало б ще один пункт меню, який відкривають двічі за весь час роботи.
+ * ⚠ All toggles are here, not in "Settings": there is no separate settings
+ * page in the system, and creating one for a handful of toggles
+ * would mean one more menu item that gets opened twice in the whole time of work.
  *
- * ✎ `R-14`: сторінка зміни пароля до цього була доступна лише примусовим
- * редиректом на `mustChangePassword` — людина, що хотіла змінити пароль
- * добровільно, шляху на екран не мала взагалі. Напис — `password.title` (той
- * самий ключ, що й заголовок сторінки): нового рядка каталогу заводити не
- * треба, а текст на пункті меню й на сторінці, яку він відкриває, — той самий.
+ * ✎ `R-14`: the password change page used to be reachable only via a forced
+ * redirect on `mustChangePassword` — a user who wanted to change the password
+ * voluntarily had no path to the screen at all. The label is `password.title` (the same
+ * key as the page heading): no new catalog string is needed,
+ * and the text on the menu item and on the page it opens is the same.
  *
- * ⛔ Шлях приходить ПРОПОМ (`changePasswordPath`), а не з `@/app/routes`
- * напряму: `shared/ui` лежить НИЖЧЕ `app` у дозволених напрямках імпорту
- * (`ClientLayerRulesTests.Шари_клієнта_імпортують_лише_вниз`), і прямий
- * імпорт `routes` звідси — саме те порушення, яке цей сторож ловить.
- * `AppLayout.tsx` (шар `app`) передає `routes.changePassword.path`.
+ * ⛔ The path arrives as a PROP (`changePasswordPath`), not from `@/app/routes`
+ * directly: `shared/ui` sits BELOW `app` in the allowed import directions
+ * (`ClientLayerRulesTests.Client_layers_import_only_downward`), and a direct
+ * import of `routes` from here is exactly the violation this guard catches.
+ * `AppLayout.tsx` (the `app` layer) passes `routes.changePassword.path`.
  */
 export function UserMenu({
   userName,
@@ -47,17 +47,17 @@ export function UserMenu({
 }: {
   userName: string;
   changePasswordPath: string;
-  /** Скільки чекати на збереження перед виходом (проп — заради тестів, як в `UnsavedGuard`). */
+  /** How long to wait for saving before sign-out (a prop — for tests, as in `UnsavedGuard`). */
   settleTimeoutMs?: number;
 }): JSX.Element {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { colorScheme, setColorScheme } = useMantineColorScheme();
-  // ⚠ Підписка (`shared/theme/preferences.ts`), а не власний `useState`:
-  // компонент сам перечитує щільність, що прийшла ЗВІДКИ ЗАВГОДНО (клік
-  // нижче, `usePreferenceSync` після відповіді сервера, `KitchenSinkPage`).
-  // Батько (`AppLayout`) більше НЕ форсує ремонт через `key` — той хак
-  // губив відкритий стан `Menu`, а не «оновлював» перемикач.
+  // ⚠ A subscription (`shared/theme/preferences.ts`), not a local `useState`:
+  // the component itself re-reads density that came from ANYWHERE (a click
+  // below, `usePreferenceSync` after the server response, `KitchenSinkPage`).
+  // The parent (`AppLayout`) no longer forces a remount via `key` — that hack
+  // lost the open state of `Menu` rather than "refreshing" the toggle.
   const rows = useDensity();
 
   function changeDensity(value: Density): void {
@@ -66,13 +66,13 @@ export function UserMenu({
   }
 
   /*
-   * ⛔ F6-01: «Вийти» мовчки знищував незбережені й невдало збережені правки.
-   * Після `beginSignOut()` мережа для вкладки закрита (синтетичний `401`), а
-   * обробник `beforeunload` за закритого сеансу не шле маячка й не питає — тож
-   * довезти набране ПОТІМ уже нічим. Тому спершу — те саме, що робить
-   * `UnsavedGuard` для навігації роутера: зберегти й дочекатися; діалог — ЛИШЕ
-   * якщо не вдалося. Найбезпечніше для даних: без явного «Вийти» в діалозі
-   * людина лишається з правками.
+   * ⛔ F6-01: "Sign out" silently destroyed unsaved and unsuccessfully saved edits.
+   * After `beginSignOut()` the network is closed for the tab (a synthetic `401`), and
+   * the `beforeunload` handler with a closed session neither sends a beacon nor asks — so
+   * there is no way to deliver what was typed AFTERWARD. Hence first the same thing that
+   * `UnsavedGuard` does for router navigation: save and wait; the dialog — ONLY
+   * if it failed. Safest for the data: without an explicit "Sign out" in the dialog
+   * the user keeps their edits.
    */
   const [saveFailed, setSaveFailed] = useState(false);
   const flushing = useRef(false);
@@ -110,9 +110,9 @@ export function UserMenu({
       <Menu shadow="md" width={260} position="bottom-end" withinPortal>
         <Menu.Target>
           {/*
-           * ⚠ Кнопка, а не `<Text>` із `onClick`: клавіатурі потрібен елемент,
-           * на який можна перейти табом і натиснути пробілом (`ФВ-14.19`), а
-           * читалці — роль, що обіцяє дію.
+           * ⚠ A button, not a `<Text>` with `onClick`: the keyboard needs an element
+           * that can be reached with Tab and pressed with Space (`FR-14.19`), and
+           * a screen reader needs a role that promises an action.
            */}
           <Button variant="subtle" size="xs">
             <span className="ecr-ellipsis">{userName}</span>
@@ -127,9 +127,9 @@ export function UserMenu({
               </Text>
 
               {/*
-               * ⚠ Три значення, а не перемикач «темна: так/ні». `auto` — це не
-               * зайвий варіант, а стан за замовчуванням: людина, у якої система
-               * увечері темніє, інакше отримувала б білий екран на весь монітор.
+               * ⚠ Three values, not a "dark: yes/no" toggle. `auto` is not
+               * an extra option but the default state: a user whose system
+               * goes dark in the evening would otherwise get a white screen across the whole monitor.
                */}
               <SegmentedControl
                 fullWidth
@@ -187,7 +187,7 @@ export function UserMenu({
           <Text size="sm">{t('unsaved.body', { count: unsavedCount() })}</Text>
 
           <Group justify="flex-end" mt="md">
-            {/* ⚠ Фокус — на БЕЗПЕЧНІЙ дії: `Enter` за звичкою лишає людину з її даними. */}
+            {/* ⚠ Focus is on the SAFE action: `Enter` out of habit leaves the user with their data. */}
             <Button variant="default" data-autofocus onClick={stay} data-testid="unsaved-stay">
               {t('unsaved.stay')}
             </Button>
@@ -203,29 +203,29 @@ export function UserMenu({
 }
 
 /**
- * Вихід.
+ * Sign-out.
  *
- * ⛔ Перезавантаження сторінки, а не перехід роутером. Cookie сеансу гасить
- * сервер, але в пам'яті клієнта лишається кеш `react-query` з профілем і
- * даними попереднього користувача; на спільному комп'ютері в диспетчерській це
- * означало б, що наступний бачить чужі документи, доки не оновить вкладку.
+ * ⛔ A page reload, not a router transition. The session cookie is cleared by the
+ * server, but the client memory keeps the `react-query` cache with the profile and
+ * the previous user's data; on a shared computer in a dispatch room this
+ * would mean the next person sees someone else's documents until they refresh the tab.
  *
- * ⚠ Помилка виходу не блокує вихід: якщо сервер недоступний, користувач усе
- * одно має піти з екрана, а cookie протухне сама.
+ * ⚠ A sign-out error does not block sign-out: if the server is unavailable, the user
+ * must still leave the screen, and the cookie will expire on its own.
  *
- * ⛔ A2-06: `beginSignOut()` — ДО запиту виходу. Інакше опитування й фонові
- * перезапити, що спрацювали між кліком і перезавантаженням, ішли вже без
- * cookie і давали `401` (і власне перенаправлення з `?from=`).
+ * ⛔ A2-06: `beginSignOut()` — BEFORE the sign-out request. Otherwise polling and background
+ * refetches that fired between the click and the reload went out already without the
+ * cookie and produced `401` (and the redirect itself with `?from=`).
  *
- * ⛔ AN-108 / S2-03: кеш запитів очищається ЯВНО, а перехід — `replace`, не
- * `assign`: сторінка з даними користувача не лишається в історії під «Назад»
- * на формі входу (і в bfcache — разом із `no-store` оболонки й `pageshow` у
- * `main.tsx`). S2-05: інші вкладки дізнаються про вихід одразу
- * (`announceSessionChange`), а не з першого `401`.
+ * ⛔ AN-108 / S2-03: the query cache is cleared EXPLICITLY, and the transition is `replace`, not
+ * `assign`: a page with the user's data does not remain in history under "Back"
+ * on the sign-in form (nor in bfcache — together with the shell's `no-store` and `pageshow` in
+ * `main.tsx`). S2-05: other tabs learn about the sign-out immediately
+ * (`announceSessionChange`), not from the first `401`.
  */
 async function signOut(queryClient: QueryClient): Promise<void> {
-  // ⛔ F6-01: слід незбереженого (`lostEdits`) — до закриття мережі й
-  // перезавантаження; без незбереженого це нічого не робить.
+  // ⛔ F6-01: the trace of unsaved edits (`lostEdits`) — before closing the network and
+  // reloading; without unsaved edits this does nothing.
   recordBeforeSignOut();
   beginSignOut();
 

@@ -1,33 +1,33 @@
 /**
- * Реєстр «джерел незбережених змін» для `UnsavedGuard`.
+ * Registry of "unsaved-changes sources" for `UnsavedGuard`.
  *
- * ⚠ Навіщо: `shared` — нижній шар і не має знати про фічі. Раніше
- * `UnsavedGuard` імпортував сховище правок сітки напряму; тепер фіча сама
- * оголошує себе джерелом (`features/grid/autosave.ts`), а сторож питає реєстр.
+ * ⚠ Why: `shared` is the lower layer and must not know about features. Previously
+ * `UnsavedGuard` imported the grid edit store directly; now a feature
+ * declares itself a source (`features/grid/autosave.ts`), and the guard asks the registry.
  *
- * ⚠ Модульний реєстр, а не контекст React: сторож і так читав модульне сховище
- * в момент виклику (`useBlocker` з порожніми залежностями), тож реєстр того ж
- * виду не потребує провайдера ні в `AppLayout`, ні в тестах.
+ * ⚠ A module registry, not a React context: the guard already read the module store
+ * at call time (`useBlocker` with empty dependencies), so a registry of the same
+ * kind needs no provider in `AppLayout` or in tests.
  */
 
 export interface UnsavedSource {
-  /** Чи є зараз що зберігати. Читається в момент виклику. */
+  /** Whether there is currently anything to save. Read at call time. */
   hasUnsaved(): boolean;
-  /** Скільки правок незбережено — для тексту діалогу. */
+  /** How many edits are unsaved — for the dialog text. */
   unsavedCount?(): number;
   /**
-   * Зберегти все й дочекатися результату.
-   * @returns `true` — незбереженого не лишилось; `false` — лишилось.
+   * Save everything and wait for the result.
+   * @returns `true` — nothing unsaved remains; `false` — something remains.
    */
   flush?(timeoutMs: number): Promise<boolean>;
 }
 
-/** Типовий час відстоювання збереження при виході (`D14-12`, крок 3). */
+/** Default time to wait for saving on exit (`D14-12`, step 3). */
 export const UnsavedSettleMs = 3_000;
 
 const sources = new Map<string, UnsavedSource>();
 
-/** Реєструє джерело під `id` (повторна реєстрація замінює). Повертає відписку. */
+/** Registers a source under `id` (re-registration replaces it). Returns an unsubscribe function. */
 export function registerUnsavedSource(id: string, source: UnsavedSource): () => void {
   sources.set(id, source);
 
@@ -47,10 +47,10 @@ export function hasUnsavedChanges(): boolean {
 }
 
 /**
- * Чи є незбережене в КОЖНОМУ джерелі, окрім названого (`F6-05`).
+ * Whether any source other than the named one has unsaved changes (`F6-05`).
  *
- * ⚠ Для джерела, якому треба знати, чи спитає людину хтось інший (напр. сітка при закритті
- * вкладки: інакше її маячок їде ще до питання, і «Залишитися» лишає її правки зі старою версією).
+ * ⚠ For a source that needs to know whether someone else will ask the user (e.g. the grid on tab
+ * close: otherwise its beacon goes out before the question, and "Stay" leaves its edits with a stale version).
  */
 export function hasUnsavedChangesExcept(excludedId: string): boolean {
   for (const [id, source] of sources) if (id !== excludedId && source.hasUnsaved()) return true;
@@ -68,10 +68,10 @@ export function unsavedCount(): number {
 }
 
 /**
- * Зберігає всі джерела з незбереженим і чекає на них.
+ * Saves all sources that have unsaved changes and waits for them.
  *
- * ⚠ Джерело без `flush` зберегти нема чим — це невдача, а не успіх: безпечний
- * бік помилки той самий, що й у таймауту (користувач лишається з даними).
+ * ⚠ A source without `flush` has nothing to save with — that is a failure, not a success: the safe
+ * side of the error is the same as for a timeout (the user keeps their data).
  */
 export async function flushUnsaved(timeoutMs: number = UnsavedSettleMs): Promise<boolean> {
   const dirty = [...sources.values()].filter((source) => source.hasUnsaved());

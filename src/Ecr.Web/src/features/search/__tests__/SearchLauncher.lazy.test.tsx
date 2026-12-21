@@ -5,19 +5,19 @@ import { MantineProvider } from '@mantine/core';
 import { testTheme } from '@/test/render';
 
 /**
- * Палітра не входить у статичний бандл оболонки (бюджет `D-132`).
+ * The palette is not in the shell's static bundle (budget `D-132`).
  *
- * ⚠ Чим це ловиться. Фабрика `vi.doMock` виконується тоді, коли модуль
- * ІМПОРТУЮТЬ уперше. Статичний `import { DataSearchPalette }` у
- * `SearchLauncher.tsx` обчислив би її разом із самим лаунчером — ще до
- * рендера, — і перша перевірка нижче почервоніла б. Лінивий `import()`
- * обчислює її лише на першому `Ctrl+K`.
+ * ⚠ How this is caught. The `vi.doMock` factory runs when the module is
+ * IMPORTED for the first time. A static `import { DataSearchPalette }` in
+ * `SearchLauncher.tsx` would evaluate it together with the launcher itself — before
+ * the render — and the first check below would turn red. A lazy `import()`
+ * evaluates it only on the first `Ctrl+K`.
  *
- * ⛔ Порядок тестів не значущий: `beforeEach` скидає реєстр модулів і прапорець,
- * заново реєструє заглушку (`vi.doMock`) та імпортує `SearchLauncher`, тож
- * кожен тест бачить «палітру ще не обчислено» (інакше перемішаний прогін
- * `--sequence.shuffle` червонів, коли тест відкриття йшов раніше за перевірки
- * «ще не обчислено»).
+ * ⛔ Test order is not significant: `beforeEach` resets the module registry and the flag,
+ * re-registers the stub (`vi.doMock`) and imports `SearchLauncher`, so
+ * each test sees «palette not evaluated yet» (otherwise a shuffled run
+ * `--sequence.shuffle` went red when the opening test ran before the checks of
+ * «not evaluated yet»).
  */
 const probe = vi.hoisted(() => ({ evaluated: false }));
 
@@ -51,7 +51,7 @@ function mount(extra?: JSX.Element): void {
 }
 
 function pressCtrlK(target: Element | Window): boolean {
-  // `fireEvent` повертає false, якщо хтось викликав preventDefault.
+  // `fireEvent` returns false if someone called preventDefault.
   return fireEvent.keyDown(target, { key: 'k', code: 'KeyK', ctrlKey: true });
 }
 

@@ -2,29 +2,29 @@ import { apiFetch, apiFetchResponse } from '@/api/client';
 import type { components } from '@/api/schema';
 import { fileNameOf } from '@/shared/download/fileName';
 
-/** Завантажений пакет методологій: тіло й ім'я, яке запропонував сервер (або `null`). */
+/** Downloaded methodology package: body and the name proposed by the server (or `null`). */
 export interface MethodologyPackageFile {
   readonly blob: Blob;
   readonly fileName: string | null;
 }
 
-/** Запит імпорту пакета методологій (пакет, вибір методологій, хеш плану). */
+/** Methodology package import request (package, choice of methodologies, plan hash). */
 export type MethodologyImportRequest = components['schemas']['MethodologyPackageImportRequest'];
 
-/** Звіт-план імпорту пакета методологій. */
+/** Methodology package import plan report. */
 export type MethodologyImportReport = components['schemas']['MethodologyPackageImportReportDto'];
 
-/** Методологія у звіті імпорту. */
+/** A methodology in the import report. */
 export type MethodologyImportItem = components['schemas']['MethodologyPackageImportItemDto'];
 
-/** Рядок звіту: блокер або попередження. */
+/** Report row: blocker or warning. */
 export type MethodologyPackageIssue = components['schemas']['MethodologyPackageIssueDto'];
 
 /**
- * Пакет `ecr-methodology-package` v2: вибрані скриптові версії одним файлом. Право `Calculation.View`.
+ * `ecr-methodology-package` v2 package: selected script versions in one file. Right `Calculation.View`.
  *
- * ⛔ `fetch` → blob, а не посилання: відмова (`403`, `404`, `422`, `429`) стає `EcrApiError` з локалізованим текстом, а не
- * сирим JSON у вкладці. Відповідь — файл, схеми тіла в контракті немає навмисно.
+ * ⛔ `fetch` → blob, not a link: a refusal (`403`, `404`, `422`, `429`) becomes an `EcrApiError` with localised text, not
+ * raw JSON in a tab. The response is a file, the body schema is deliberately absent from the contract.
  */
 export async function fetchMethodologyPackage(
   versionIds: readonly number[],
@@ -43,8 +43,8 @@ export async function fetchMethodologyPackage(
 }
 
 /**
- * Імпорт пакета методологій: план (`dryRun=true`) або запис вибраних чернетками (`dryRun=false` з `planHash` плану).
- * Право `Calculation.EditFormula`.
+ * Methodology package import: a plan (`dryRun=true`) or writing the selected ones as drafts (`dryRun=false` with the plan's `planHash`).
+ * Right `Calculation.EditFormula`.
  */
 export function planMethodologyImport(request: MethodologyImportRequest, dryRun = true): Promise<MethodologyImportReport> {
   return apiFetch<MethodologyImportReport>(

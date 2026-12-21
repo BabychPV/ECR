@@ -5,7 +5,7 @@ import { ErrorAlert } from '@/shared/ui/ErrorAlert';
 import { sourceEntityLabel } from '@/features/mapping/piafCatalogApi';
 import { useColumnChain, type ColumnChainBranch, type ColumnChainCollector } from './api';
 
-/** Рядок «звідки збирається»: джерело, сутність («вид · власник › код») і поле джерела. */
+/** The «collected from» row: the source, the entity («kind · owner › code») and the source field. */
 export function collectorText(c: ColumnChainCollector): string {
   return t('piflow.chainCollected', {
     source: c.sourceCode,
@@ -14,7 +14,7 @@ export function collectorText(c: ColumnChainCollector): string {
   });
 }
 
-/** Що гілка робить з колонкою, коли колонок шаблону немає (стале, порожнє, службове, приєднання). */
+/** What the branch does with a column when there are no template columns (constant, empty, service, join). */
 function branchNote(branch: ColumnChainBranch): string | null {
   if (branch.joinKind !== null && branch.joinKind !== undefined) return t('piflow.chainJoined', { kind: branch.joinKind });
   switch (branch.mapKind) {
@@ -29,7 +29,7 @@ function branchNote(branch: ColumnChainBranch): string | null {
   }
 }
 
-/** Вид колонки вʼюхи потоку (`CalcSubjectViewColumnKind`): вхід, результат методології, дозвіл, службова. */
+/** Flow view column kind (`CalcSubjectViewColumnKind`): input, methodology result, permit, service. */
 function calcKindLabel(kind: string): string {
   switch (kind) {
     case 'Input':
@@ -45,7 +45,7 @@ function calcKindLabel(kind: string): string {
   }
 }
 
-/** Гілка джерела «Зовнішній розрахунок»: потік, його методологія і звідки в потоці береться колонка. */
+/** The «External calculation» source branch: the flow, its methodology and where in the flow the column comes from. */
 function CalcBranch({ branch, calc }: { readonly branch: ColumnChainBranch; readonly calc: NonNullable<ColumnChainBranch['calcSubject']> }): JSX.Element {
   const note = branchNote(branch);
   return (
@@ -159,9 +159,9 @@ function Branch({ branch }: { readonly branch: ColumnChainBranch }): JSX.Element
 }
 
 /**
- * PI-FLOW-B (`D-600`, Q4 людини «Ланцюг від колонки звіту до PI? — звісно»): «Показати ланцюг» колонки звітного набору —
- * по кожному джерелу набору: колонка таблиці шаблону → методологія, що її пише, → поля, які читає скрипт, → сутність збору →
- * джерело. Лише читання; за збереженою чернеткою.
+ * PI-FLOW-B (`D-600`, human's Q4 «Chain from a report column to PI? — of course»): «Show chain» of a report dataset column —
+ * for each dataset source: the template table column → the methodology that writes it, → the fields the script reads, → the collection entity →
+ * the source. Read-only; based on the saved draft.
  */
 export function ColumnChainModal({
   datasetId,
@@ -170,9 +170,9 @@ export function ColumnChainModal({
   onClose,
 }: {
   readonly datasetId: number;
-  /** Колонка набору; `null` — вікно закрите. */
+  /** Dataset column; `null` — the window is closed. */
   readonly column: string | null;
-  /** На екрані є незбережені зміни — ланцюг їх не бачить. */
+  /** The screen has unsaved changes — the chain does not see them. */
   readonly dirty: boolean;
   readonly onClose: () => void;
 }): JSX.Element {

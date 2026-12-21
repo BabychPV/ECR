@@ -9,45 +9,45 @@ import type {
 } from './groupsApi';
 
 /**
- * Чиста модель екрана «Groups» (групи типів дозволів): рядки переліку, показники, пошук, чернетка форми шторки,
- * дзеркало серверних перевірок і розбір відмов сервера на поля. Нічого з React і мережі.
+ * Pure model of the «Groups» screen (permit type groups): list rows, indicators, search, drawer form draft,
+ * a mirror of server checks and parsing of server refusals into fields. Nothing from React and network.
  */
 
-/** Значення `?panel=` для шторки створення (код групи починається з літери, тож з `_` збігу бути не може). */
+/** Value of `?panel=` for the create drawer (a group code starts with a letter, so a clash with `_` is impossible). */
 export const NewGroupPanel = '_new';
 
-/** Допустимий код групи (дзеркало серверного правила): літера, далі літери/цифри/`_`, до 59 символів. */
+/** Valid group code (a mirror of the server rule): a letter, then letters/digits/`_`, up to 59 characters. */
 export const GroupCodePattern = /^[A-Za-z][A-Za-z0-9_]{0,58}$/;
 
-/** Межі довжини тексту (на мову), як у контракті групи. */
+/** Text length limits (per language), as in the group contract. */
 export const GroupNameMax = 256;
 export const GroupDescriptionMax = 1000;
 
-/** Мови каталогу, у яких адмін вводить назву й опис (рішення `D-95`: en, ru, kz). */
+/** Catalog languages in which the admin enters the name and description (decision `D-95`: en, ru, kz). */
 export const GroupLanguages = ['en', 'ru', 'kz'] as const;
 
 export function isValidGroupCode(code: string): boolean {
   return GroupCodePattern.test(code);
 }
 
-/** Назва групи мовою користувача (запасні мови - як `textOf`); порожню замінює код. */
+/** Group name in the user's language (fallback languages - as `textOf`); an empty one is replaced by the code. */
 export function groupName(group: Pick<PermitGroupDto, 'code' | 'nameL10n'>, lang: string = language()): string {
   const name = textOf(group.nameL10n, lang);
 
   return name === '' ? group.code : name;
 }
 
-/** Опис групи мовою користувача; порожній, якщо його немає. */
+/** Group description in the user's language; empty if there is none. */
 export function groupDescription(group: Pick<PermitGroupDto, 'descriptionL10n'>, lang: string = language()): string {
   return textOf(group.descriptionL10n, lang);
 }
 
-/** «Water supply · Wastewater»: назви типів складу в порядку показу. */
+/** «Water supply · Wastewater»: names of the composition types in display order. */
 export function typesText(group: Pick<PermitGroupDto, 'types'>, lang: string = language()): string {
   return group.types.map((type) => textOf(type.nameL10n, lang) || type.code).join(' · ');
 }
 
-/** Показники смуги над переліком. */
+/** Strip indicators above the list. */
 export interface GroupsStats {
   readonly all: number;
   readonly active: number;
@@ -60,14 +60,14 @@ export function groupsStats(groups: readonly PermitGroupDto[]): GroupsStats {
   return { all: groups.length, active, inactive: groups.length - active };
 }
 
-/** Показник, що фільтрує перелік (`?stat=`); невідоме значення нічого не відсіює. */
+/** Indicator that filters the list (`?stat=`); an unknown value filters nothing out. */
 export type GroupsStat = 'active' | 'inactive';
 
 export function groupsStatParam(value: string | null): GroupsStat | '' {
   return value === 'active' || value === 'inactive' ? value : '';
 }
 
-/** Пошук за кодом, назвою й описом будь-якою мовою та назвою типів складу; регістр не важить. */
+/** Search by code, name and description in any language and by the name of the composition types; case does not matter. */
 export function matchesNeedle(group: PermitGroupDto, needle: string): boolean {
   const query = needle.trim().toLocaleLowerCase();
   if (query === '') return true;
@@ -92,25 +92,25 @@ export function filterGroups(groups: readonly PermitGroupDto[], filter: { needle
   );
 }
 
-/** Чи група використовується шаблонами: тоді її лише деактивують (видалення сервер відхилить `ECR-PRM-4098`). */
+/** Whether the group is used by templates: then it is only deactivated (the server rejects deletion with `ECR-PRM-4098`). */
 export function isGroupUsed(group: Pick<PermitGroupDto, 'usedInColumns' | 'usedInTemplates'>): boolean {
   return group.usedInColumns > 0 || group.usedInTemplates > 0;
 }
 
-/** «3 templates · 5 columns» або «Not used». */
+/** «3 templates · 5 columns» or «Not used». */
 export function usageText(group: Pick<PermitGroupDto, 'usedInColumns' | 'usedInTemplates'>): string {
   return isGroupUsed(group)
     ? t('permits.groups.used', { templates: String(group.usedInTemplates), columns: String(group.usedInColumns) })
     : t('permits.groups.usedNone');
 }
 
-/** Чернетка форми шторки. */
+/** Drawer form draft. */
 export interface GroupDraft {
   readonly code: string;
   readonly name: Record<string, string>;
   readonly description: Record<string, string>;
   readonly isActive: boolean;
-  /** Коди типів складу в порядку показу. */
+  /** Composition type codes in display order. */
   readonly typeCodes: readonly string[];
 }
 
@@ -128,18 +128,18 @@ export function draftOf(group: PermitGroupDto): GroupDraft {
   };
 }
 
-/** Мови без тексту не потрапляють у запит (порожня мова - не «називається порожньо»). */
+/** Languages without text do not go into the request (an empty language is not «named empty»). */
 export function compact(map: Readonly<Record<string, string>>): Record<string, string> {
   return Object.fromEntries(Object.entries(map).filter(([, value]) => value.trim() !== '')) as Record<string, string>;
 }
 
-/** Що не так з чернеткою ДО відправки; ключ - поле форми. Порожній обʼєкт - можна відправляти. */
+/** What is wrong with the draft BEFORE sending; the key is the form field. An empty object - can be sent. */
 export type DraftProblems = Partial<Record<'code' | 'name' | 'description', string>>;
 
 /**
- * Дзеркало серверних перевірок (`permitGroupCodeInvalid`, `permitGroupNameRequired`, `permitGroupTextTooLong`): людина
- * бачить причину біля поля, а не відмову після відправки. Тексти - ті самі ключі, що й у відповіді сервера.
- * ⚠ Код перевіряється лише при створенні: існуючий не змінюється.
+ * A mirror of server checks (`permitGroupCodeInvalid`, `permitGroupNameRequired`, `permitGroupTextTooLong`): the person
+ * sees the reason next to the field, not a refusal after sending. The texts are the same keys as in the server response.
+ * ⚠ The code is checked only on create: an existing one does not change.
  */
 export function draftProblems(draft: GroupDraft, isNew: boolean): DraftProblems {
   const problems: { -readonly [K in keyof DraftProblems]: string } = {};
@@ -160,7 +160,7 @@ export function draftProblems(draft: GroupDraft, isNew: boolean): DraftProblems 
   return problems;
 }
 
-/** Чи змінилися назва, опис чи активність (потрібен `PUT permit-groups/{code}`). */
+/** Whether the name, description or activity changed (`PUT permit-groups/{code}` is needed). */
 export function metaChanged(draft: GroupDraft, original: GroupDraft): boolean {
   return (
     draft.isActive !== original.isActive ||
@@ -169,7 +169,7 @@ export function metaChanged(draft: GroupDraft, original: GroupDraft): boolean {
   );
 }
 
-/** Чи змінився склад (потрібен `PUT permit-groups/{code}/types`); порядок теж зміна. */
+/** Whether the composition changed (`PUT permit-groups/{code}/types` is needed); order is a change too. */
 export function typesChanged(draft: GroupDraft, original: GroupDraft): boolean {
   return draft.typeCodes.join('\n') !== original.typeCodes.join('\n');
 }
@@ -200,7 +200,7 @@ export function typesBody(draft: GroupDraft, rowVersion: string): ReplacePermitG
   return { typeCodes: [...draft.typeCodes], rowVersion };
 }
 
-/** Коди відмов групи, які екран розрізняє. */
+/** Group refusal codes the screen distinguishes. */
 export const GroupErrorCodes = {
   notFound: 'ECR-PRM-0405',
   duplicate: 'ECR-PRM-4097',
@@ -209,12 +209,12 @@ export const GroupErrorCodes = {
   invalid: 'ECR-PRM-0422',
 } as const;
 
-/** Поле форми, до якого прив'язується відмова сервера. */
+/** Form field a server refusal is bound to. */
 export type GroupField = 'code' | 'name' | 'types';
 
 /**
- * Яке поле форми відповідає `messageKey` відмови `0422`/`4097` (інакше - відмова всієї форми, наприклад
- * `permitGroupTextTooLong`: сервер не каже, назва це чи опис).
+ * Which form field corresponds to the `messageKey` of the `0422`/`4097` refusal (otherwise - a refusal of the whole form, for example
+ * `permitGroupTextTooLong`: the server does not say whether it is the name or the description).
  */
 export function fieldOfMessageKey(messageKey: string): GroupField | null {
   switch (messageKey) {
@@ -233,14 +233,14 @@ export function fieldOfMessageKey(messageKey: string): GroupField | null {
   }
 }
 
-/** `messageKey` відмови та підстановки (`extensions2`) - як їх бачить `problemText`. */
+/** `messageKey` of the refusal and substitutions (`extensions2`) - as `problemText` sees them. */
 export function messageKeyOf(error: unknown): { key: string; params: Record<string, string> } | null {
   if (!(error instanceof EcrApiError)) return null;
   const raw = error.problem.extensions2?.['messageKey'];
   if (typeof raw !== 'string' || raw === '') return null;
 
   const params: Record<string, string> = {};
-  // `errorCode`/`correlationId` лежать у тілі поруч з підстановками (розширення пласкі), але в тексті не потрібні.
+  // `errorCode`/`correlationId` lie in the body next to the substitutions (extensions are flat), but are not needed in the text.
   const technical = new Set(['messageKey', 'errorCode', 'correlationId']);
   for (const [name, value] of Object.entries(error.problem.extensions2 ?? {})) {
     if (!technical.has(name) && (typeof value === 'string' || typeof value === 'number')) params[name] = String(value);

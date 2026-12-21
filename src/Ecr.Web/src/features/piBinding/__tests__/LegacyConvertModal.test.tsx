@@ -66,7 +66,7 @@ describe('LegacyConvertModal (D-603 крок 10)', () => {
     const refused = table.querySelector('[data-field-map="3"]');
     expect(refused?.getAttribute('data-ok')).toBe('false');
 
-    // Зняти позначку з першого — переводиться лише другий.
+    // Uncheck the first — only the second is converted.
     fireEvent.click(within(table).getAllByRole('checkbox')[0]!);
     fireEvent.click(screen.getByTestId('legacy-convert-apply'));
 

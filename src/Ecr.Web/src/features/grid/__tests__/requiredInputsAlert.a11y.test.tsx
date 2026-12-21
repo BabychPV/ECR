@@ -11,9 +11,9 @@ import { NeedsInputCounter } from '../NeedsInputCounter';
 import type { NeedsInputCell } from '../needsInput';
 
 /**
- * ✎ 25.11: блок «обов'язкові колонки методології» — axe без блокуючих порушень у обох темах: згорнута кнопка (Warn)
- * з `aria-expanded`, розгорнутий перелік у спливаючому вікні, банер відмови (Block). Тексти — каталог із сіду.
- * ⚠ jsdom без розкладки: контраст реальних кольорів — e2e `requiredInputsBanner.spec.ts` (axe на стенді).
+ * ✎ 25.11: the "methodology required columns" block — axe with no blocking violations in both themes: a collapsed button (Warn)
+ * with `aria-expanded`, an expanded list in a popover, the refusal banner (Block). Texts — the catalog from the seed.
+ * ⚠ jsdom has no layout: the contrast of real colors is checked by e2e `requiredInputsBanner.spec.ts` (axe on the stand).
  */
 vi.mock('@/shared/i18n', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/shared/i18n')>()),

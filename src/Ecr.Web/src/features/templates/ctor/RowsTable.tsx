@@ -6,11 +6,11 @@ import { t } from '@/shared/i18n';
 import type { TemplateRow, TemplateTable } from './ctorModel';
 
 /**
- * Рядки ФІКСОВАНОЇ таблиці (вкладка «Rows» конструктора, `UI-36`).
+ * Rows of a FIXED table (the "Rows" tab of the constructor, `UI-36`).
  *
- * ⚠ Винесено з `TemplateVersionPage.tsx` без зміни поведінки. Динамічна таблиця
- * (`RowMode.Dynamic`) сюди не потрапляє: домен (`TableDef.AddRow`) відхиляє її
- * рядки шаблоном, вони з'являються під час роботи.
+ * ⚠ Extracted from `TemplateVersionPage.tsx` without a behaviour change. A dynamic table
+ * (`RowMode.Dynamic`) does not get here: the domain (`TableDef.AddRow`) rejects its
+ * rows by a template, they appear during work.
  */
 export interface RowsTableProps {
   readonly table: TemplateTable;
@@ -22,7 +22,7 @@ export interface RowsTableProps {
   readonly onEdit: (row: TemplateRow) => void;
   readonly onDelete: (row: TemplateRow) => void;
   readonly onFormula: (row: TemplateRow) => void;
-  /** Заголовок «Rows» над таблицею; у вкладці його роль бере сама вкладка. */
+  /** The "Rows" heading over the table; in the tab its role is taken by the tab itself. */
   readonly withTitle?: boolean;
 }
 
@@ -68,7 +68,7 @@ export function RowsTable({
             </Table.Tr>
           </Table.Thead>
           <Table.Tbody>
-            {/* AN-15: порядок рядків — `RowDef.Ordinal` через `PATCH …/presentation` (`reorder.ts`). */}
+            {/* AN-15: the row order — `RowDef.Ordinal` via `PATCH …/presentation` (`reorder.ts`). */}
             <ReorderableRows items={table.rows} enabled={canEditStructure && !reorderPending} onMove={onReorder}>
               {(row, index, drag) => (
                 <Table.Tr key={row.rowKey} {...drag.targetProps(index)}>

@@ -4,7 +4,7 @@ import { MantineProvider } from '@mantine/core';
 import { ResizableModalContext } from '@/shared/ui/resizableModalContext';
 import { ScriptDiffEditor } from '../ScriptDiffEditor';
 
-// Monaco у jsdom не потрібен: перевіряється лише розмітка вузла-хоста (завантаження редактора імітує збій).
+// Monaco is not needed in jsdom: only the host node markup is checked (editor loading simulates a failure).
 vi.mock('@/features/expressions/monaco', () => {
   throw new Error('no monaco in jsdom');
 });

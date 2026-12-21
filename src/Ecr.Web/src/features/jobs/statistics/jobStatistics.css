@@ -1,4 +1,4 @@
-/* Вкладка «Statistics» екрана задач: плитки показників і карта навантаження «день × година». */
+/* The "Statistics" tab of the jobs screen: indicator tiles and the "day × hour" load map. */
 
 .ecr-jobstats-findings {
   display: grid;
@@ -31,14 +31,14 @@
   white-space: nowrap;
 }
 
-/* Насиченість — частка від найзавантаженішої години періоду (`--heat`, 0–1); порожня година — лише контур сітки. */
+/* Saturation — the share of the busiest hour of the period (`--heat`, 0–1); an empty hour — only the grid outline. */
 .ecr-jobstats-heat-cell {
   height: 16px;
   border-radius: 2px;
   background: color-mix(in srgb, var(--mantine-primary-color-filled) calc(var(--heat, 0) * 100%), var(--mantine-color-default-hover));
 }
 
-/* Година, коли задачі чекали в черзі понад поріг: рамка, а не інший колір — насиченість уже зайнята навантаженням. */
+/* An hour when tasks waited in the queue beyond the threshold: a border, not a different colour — saturation is already taken by load. */
 .ecr-jobstats-heat-cell[data-waited] {
   outline: 2px solid var(--ecr-danger, var(--mantine-color-error));
   outline-offset: -1px;

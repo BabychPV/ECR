@@ -6,9 +6,9 @@ import type { ScriptOutlineDto } from './types';
 
 export interface ScriptOutlineViewProps {
   readonly outline: ScriptOutlineDto;
-  /** Коди виходів, для яких немає колонки-прив'язки. */
+  /** Codes of outputs that have no bound column. */
   readonly outputsWithoutColumn?: ReadonlySet<string>;
-  /** Назви входів за кодом поля (з переліку «Read by the script»); без запису — лише код. */
+  /** Input names by field code (from the "Read by the script" list); without an entry, only the code. */
   readonly inputNames?: ReadonlyMap<string, string>;
 }
 
@@ -33,7 +33,7 @@ function Section(props: {
   );
 }
 
-/** «Що читає / що пише»: входи, виходи, таблиці, імпорти. */
+/** "What it reads / what it writes": inputs, outputs, tables, imports. */
 export function ScriptOutlineView({
   outline,
   outputsWithoutColumn,

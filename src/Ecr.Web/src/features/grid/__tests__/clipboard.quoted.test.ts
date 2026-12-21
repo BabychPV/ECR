@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { parseClipboard, toClipboard } from '../tsvClipboard';
 
 /**
- * AN-39 / L8-06: Excel кладе комірки з переносом/табом/лапкою в лапках (RFC-4180).
- * Розбір «по \n і \t» ріже таку комірку на кілька рядків - зсув і запис у чужі комірки.
+ * AN-39 / L8-06: Excel puts cells with a newline/tab/quote in quotes (RFC-4180).
+ * Parsing "by \\n and \\t" would cut such a cell into several rows: a shift and a write into foreign cells.
  */
 describe('L8-06: TSV з лапками', () => {
   it('перенос у лапках лишається в одній комірці', () => {

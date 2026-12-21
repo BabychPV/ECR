@@ -1,57 +1,57 @@
-// Споживач: PM-07 (сторінки пермітів: рядок-форма, вставка з Excel, широка таблиця).
+// Consumer: PM-07 (permit pages: row form, paste from Excel, wide table).
 import type { PermitColumn } from './columns';
 
 /**
- * Три області списків вибору (PM-06). Дзеркало `scopeOf` / `choicesOf` / `optsFor` мокапу
+ * Three scopes of choice lists (PM-06). A mirror of the mockup's `scopeOf` / `choicesOf` / `optsFor`
  * (`docs/design/permits/screens-permits.js`, README §2a):
  *
- * | Область    | Звідки значення                                     |
+ * | Scope      | Where the values come from                          |
  * |------------|-----------------------------------------------------|
- * | `shared`   | звичайний реєстр із «Registries»                    |
- * | `type`     | список лише цього типу перміта (стовпець `choice`)  |
- * | `permit`   | рядки іншої таблиці ТОГО САМОГО перміта             |
+ * | `shared`   | a regular registry from "Registries"                |
+ * | `type`     | a list only of this permit type (`choice` column)   |
+ * | `permit`   | rows of another table OF THE SAME permit            |
  */
 export type PickerScope = 'shared' | 'type' | 'permit';
 
-/** Ознака у `ref`: таблиця того самого перміта (`StoragePlaces (this permit)`). */
+/** Marker in `ref`: a table of the same permit (`StoragePlaces (this permit)`). */
 const ThisPermitMarker = /\(this permit\)/i;
 
-/** Один варіант вибору. */
+/** One choice option. */
 export interface PickerOption {
   readonly value: string;
   readonly label: string;
 }
 
 /**
- * Джерела значень для пікерів. Ключ — код реєстру (`Substances`) чи таблиці перміта
- * (`StoragePlaces`); значення — вже готові підписи. Самі дані приходять з API на наступному кроці,
- * тут лише модель вибору.
+ * Value sources for pickers. The key is a registry code (`Substances`) or a permit table
+ * (`StoragePlaces`); the values are ready-made labels. The data itself comes from the API at the next step,
+ * here is only the choice model.
  */
 export interface PickerSources {
   readonly shared?: Readonly<Record<string, readonly string[]>> | undefined;
   readonly permitTables?: Readonly<Record<string, readonly string[]>> | undefined;
 }
 
-/** Область списку стовпця. Тільки `choice` — `type`; `link` — `permit` або `shared` за `ref`. */
+/** Column list scope. Only `choice` — `type`; `link` — `permit` or `shared` by `ref`. */
 export function scopeOf(column: Pick<PermitColumn, 'type' | 'ref'>): PickerScope {
   if (column.type === 'choice') return 'type';
   return column.ref !== undefined && ThisPermitMarker.test(column.ref) ? 'permit' : 'shared';
 }
 
-/** Код реєстру/таблиці з `ref`: перше слово (`StoragePlaces (this permit)` → `StoragePlaces`). */
+/** Registry/table code from `ref`: the first word (`StoragePlaces (this permit)` → `StoragePlaces`). */
 export function refCode(column: Pick<PermitColumn, 'ref'>): string | null {
   const first = (column.ref ?? '').trim().split(/\s+/)[0] ?? '';
   return first === '' ? null : first;
 }
 
-/** Значення списку «лише цього типу». Порожньо, якщо їх не задано (вигаданих значень немає). */
+/** Values of the "this type only" list. Empty if none are set (no invented values). */
 export function choicesOf(column: Pick<PermitColumn, 'choices'>): readonly string[] {
   return column.choices ?? [];
 }
 
 /**
- * Варіанти пікера стовпця. Дублікати й порожні підписи відкидаються, порядок джерела зберігається.
- * Невідомий реєстр/таблиця — порожній список, а не «Item 1, Item 2», як у демо мокапу.
+ * Picker options of a column. Duplicates and empty labels are dropped, the source order is kept.
+ * An unknown registry/table — an empty list, not "Item 1, Item 2" as in the mockup demo.
  */
 export function optionsFor(
   column: Pick<PermitColumn, 'type' | 'ref' | 'choices'>,
@@ -80,9 +80,9 @@ export function optionsFor(
 }
 
 /**
- * Чи можна додати значення «на льоту» з форми рядка: у спільний реєстр і у список типу — так
- * (для спільного потрібне право запису в реєстр, перевіряє викликач), у таблицю того самого
- * перміта — ні: це рядки іншої таблиці, їх додають там.
+ * Whether a value can be added "on the fly" from the row form: to a shared registry and to a type list — yes
+ * (a shared one needs write permission to the registry, checked by the caller), to a table of the same
+ * permit — no: these are rows of another table, they are added there.
  */
 export function canAddValueInline(scope: PickerScope): boolean {
   return scope !== 'permit';

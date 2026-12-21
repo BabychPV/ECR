@@ -46,16 +46,16 @@ public sealed class DocumentAfterSaveController(
     /// </summary>
     public const int MaxSettleTables = 8;
 
-    /// <summary>Найдовше сервер тримає запит, чекаючи кінця задачі.</summary>
+    /// <summary>The longest the server holds the request while waiting for the job to end.</summary>
     public const int MaxWaitMs = 20_000;
 
-    /// <summary>Перша пауза між читаннями стану задачі, поки сервер чекає; далі вдвічі, до <see cref="MaxPollStep"/>.</summary>
+    /// <summary>First pause between job state reads while the server waits; then doubles, up to <see cref="MaxPollStep"/>.</summary>
     internal static readonly TimeSpan FirstPollStep = TimeSpan.FromMilliseconds(250);
 
-    /// <summary>Найдовша пауза між читаннями стану задачі.</summary>
+    /// <summary>The longest pause between job state reads.</summary>
     internal static readonly TimeSpan MaxPollStep = TimeSpan.FromSeconds(2);
 
-    /// <summary>Найбільше місяців в одній тихій перевірці (рік + запас).</summary>
+    /// <summary>The most months in one quiet check (year + margin).</summary>
     public const int MaxMonths = 13;
 
     /// <summary>
@@ -104,13 +104,13 @@ public sealed class DocumentAfterSaveController(
         var wait = Math.Clamp(waitMs ?? 0, 0, MaxWaitMs);
         var timer = System.Diagnostics.Stopwatch.StartNew();
 
-        // Повний стан (право, повідомлення, місце в черзі) — на початку й наприкінці; між ними — лише стан задачі, одним
-        // читанням (огляд #1078 (1): повний обробник щоразу рахував і місце в черзі — SQL на кожні 200 мс). Пауза росте
-        // 250 мс → 2 с: задача правки зазвичай кінчається за секунду, а довга черга не коштує частих читань.
+        // Full state (permission, message, queue position) — at the start and at the end; in between — only the job state, in one
+        // read (review #1078 (1): the full handler counted the queue position every time too — SQL every 200 ms). The pause grows
+        // 250 ms → 2 s: an edit job usually ends within a second, and a long queue does not cost frequent reads.
         var job = await jobStatus.HandleAsync(jobId, ct).ConfigureAwait(false);
 
-        // ⛔ S-5 (аудит 17.12): задача ІНШОГО документа — та сама відповідь, що й «задачі немає» (404): інакше стару задачу
-        // можна було б «дочікуватись» з будь-якого документа й щоразу діставати важкі читання.
+        // ⛔ S-5 (audit 17.12): a job of ANOTHER document — the same response as "no job" (404): otherwise an old job
+        // could be "waited for" from any document, each time triggering heavy reads.
         if (job?.DocumentId is { } jobDocument && jobDocument != id)
         {
             return NotFound();
@@ -162,7 +162,7 @@ public sealed class DocumentAfterSaveController(
             return null;
         }
 
-        // Без користувача в сесії — без зрізів (клієнт перечитає їх сам і дістане ту саму відмову, що й доти).
+        // Without a user in the session — no slices (the client re-reads them itself and gets the same denial as before).
         if (currentUser.UserId is not { } userId)
         {
             return null;
@@ -179,7 +179,7 @@ public sealed class DocumentAfterSaveController(
             }
             catch (Ecr.Application.Errors.EcrException)
             {
-                // Відмова (право, чужа таблиця) — без зрізу: клієнт перечитає його окремо, як доти.
+                // Denial (permission, foreign table) — no slice: the client re-reads it separately, as before.
             }
         }
 
@@ -218,8 +218,8 @@ public sealed class DocumentAfterSaveController(
             .Select(PeriodKey.Parse)
             .ToList();
 
-        // ✎ огляд #1078 (2): кожен місяць — прогін перевірки, як окремий `validate`: перший оплатив обмежувач запиту, решта —
-        // з того самого лічильника користувача. Не вистачає — 429 тим самим шляхом, що й обмежувач, нічого не перевіривши.
+        // ✎ review #1078 (2): each month is a check run, like a separate `validate`: the first was paid for by the request limiter, the rest —
+        // from the same user counter. Not enough — 429 by the same path as the limiter, with nothing checked.
         if (!budget.TryCharge(HttpContext, months.Count - 1))
         {
             await LoginRateLimiting.RejectAsync(
@@ -232,7 +232,7 @@ public sealed class DocumentAfterSaveController(
             return new EmptyResult();
         }
 
-        // Як `validateMonths` клієнта: послідовно (перевірка важка), помилка місяця не зупиняє решту, перша — після всіх.
+        // Like the client's `validateMonths`: sequentially (the check is heavy), a month's error does not stop the rest, the first one — after all.
         var validations = new List<ValidationResultResponse>(months.Count);
         Exception? failure = null;
         foreach (var month in months)
@@ -249,8 +249,8 @@ public sealed class DocumentAfterSaveController(
             }
             catch (Ecr.Application.Errors.NotFoundException) when (month != anchor)
             {
-                // ⛔ S-3 (аудит 17.12): місяць поза областю ролі, звуженої місяцями, — не перевіряється й не повертається
-                // (перевірка відмовила 404 до прогону). Якір — як і доти: його відмова — відповідь запиту.
+                // ⛔ S-3 (audit 17.12): a month outside the scope of a role narrowed by months is neither checked nor returned
+                // (the check denied with 404 before the run). The anchor — as before: its denial is the response to the request.
             }
             catch (Exception ex) when (ex is Ecr.Application.Errors.EcrException && failure is null)
             {
@@ -326,7 +326,7 @@ public sealed record RevalidateResponse(
 /// <summary>Відмова доплати дозволів перевірки — для спільного шляху відповіді 429 (<c>Retry-After</c> — хвилинне вікно).</summary>
 internal sealed class RefusedLease : System.Threading.RateLimiting.RateLimitLease
 {
-    /// <summary>Єдиний екземпляр.</summary>
+    /// <summary>The single instance.</summary>
     public static readonly RefusedLease Instance = new();
 
     /// <inheritdoc />

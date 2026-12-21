@@ -5,12 +5,12 @@ import { MemoryRouter } from 'react-router-dom';
 import { PageHeader } from '@/shared/ui/PageHeader';
 
 /**
- * `X-37`: заголовок сторінки отримує фокус програмно, і Chromium малював йому
- * рамку `:focus-visible` після переходу мишею чи відкриття адреси.
+ * `X-37`: the page heading receives focus programmatically, and Chromium drew it
+ * a `:focus-visible` frame after a mouse navigation or opening an address.
  *
- * ⚠ jsdom не рахує `:focus-visible`, тож доводиться саме рішення компонента —
- * з яким `focusVisible` він просить фокус. Поведінку браузера на цьому
- * параметрі перевірено живцем (Chromium, `/admin/*`, 1280 і 1920).
+ * ⚠ jsdom does not compute `:focus-visible`, so what is proven is the component's decision -
+ * with which `focusVisible` it requests focus. The browser behaviour on this
+ * parameter was verified live (Chromium, `/admin/*`, 1280 and 1920).
  */
 
 afterEach(() => {
@@ -38,15 +38,15 @@ describe('PageHeader: видимість програмного фокуса з�
   it('після миші — фокус переїжджає, але без рамки', () => {
     fireEvent.pointerDown(document.body);
 
-    // ⛔ Мутація «`focus()` без параметра» (стара поведінка) дає `undefined` —
-    // рішення знову віддане евристиці браузера.
+    // ⛔ The mutation "`focus()` without the parameter" (old behaviour) gives `undefined` -
+    // the decision is handed back to the browser heuristic.
     expect(mountAndCaptureFocus()).toEqual({ focusVisible: false, preventScroll: true });
   });
 
   it('після клавіатури — рамка лишається: людина бачить, звідки продовжиться Tab', () => {
     fireEvent.keyDown(document.body, { key: 'Enter' });
 
-    // ⛔ Мутація «завжди `focusVisible: false`» червоніє тут.
+    // ⛔ The mutation "always `focusVisible: false`" goes red here.
     expect(mountAndCaptureFocus()).toEqual({ focusVisible: true, preventScroll: true });
   });
 });
@@ -65,7 +65,7 @@ describe('PageHeader: рамка програмного фокуса зніма�
 
     const heading = document.querySelector('h1') as HTMLElement;
 
-    // ⛔ Мутація «без `quietFocus`» лишає outline браузера (живцем — Chromium).
+    // ⛔ The mutation "without `quietFocus`" leaves the browser outline (live - Chromium).
     expect(heading.style.outline).toBe('none');
 
     fireEvent.blur(heading);

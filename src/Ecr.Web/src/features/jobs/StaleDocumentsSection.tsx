@@ -8,18 +8,18 @@ import { MyTasksSection } from './MyTasksSection';
 import { useStaleDocuments } from './useStaleDocuments';
 
 /**
- * Блок «Потребують перерахунку» у шухляді «My tasks».
+ * The "Need recalculation" block in the "My tasks" drawer.
  *
- * Мета (рішення людини): не натиснув «Перерахувати» - система пам'ятає й нагадує. Автоперерахунку немає, тож
- * перелік тут - єдине місце, де лишається слід. Порожній і завантажувальний стани мовчать (блок не заважає
- * переліку задач); відмова - видима, а не німа (`L10`).
+ * Purpose (human decision): if "Recalculate" was not pressed, the system remembers and reminds. There is no auto-recalculation, so
+ * the list here is the only place where a trace remains. The empty and loading states are silent (the block does not get in the way of
+ * the task list); a failure is visible, not mute (`L10`).
  */
 export function StaleDocumentsSection({
   opened,
   onNavigate,
 }: {
   readonly opened: boolean;
-  /** Перехід на документ: шухляда закривається, інакше лишається поверх нього. */
+  /** Navigation to a document: the drawer closes, otherwise it stays over it. */
   readonly onNavigate?: (() => void) | undefined;
 }): JSX.Element | null {
   const stale = useStaleDocuments(opened);

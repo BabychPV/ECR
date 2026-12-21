@@ -20,7 +20,7 @@ import {
   type PermitAction,
 } from './permitsListModel';
 
-/** Підпис під діапазоном чинності: «Ends in 40 days» або «Ended early 01.06.2026». */
+/** Label under the validity range: «Ends in 40 days» or «Ended early 01.06.2026». */
 function validitySecondary(item: PermitListItem): string | null {
   if (isEndingSoon(item) && item.endsInDays !== null) return t('permits.list.endsIn', { days: item.endsInDays });
   if (item.actualEnd !== null && item.actualEnd !== item.validTo) {
@@ -36,7 +36,7 @@ function validityText(item: PermitListItem): string {
   return `${formatDate(item.validFrom)} - ${formatDate(item.validTo)}`;
 }
 
-/** Меню дій рядка: лише ті, що сервер допускає зі станом; клік не відкриває рядок. */
+/** Row action menu: only those the server allows for the state; a click does not open the row. */
 function RowMenu({
   item,
   onAction,
@@ -82,11 +82,11 @@ function RowMenu({
 }
 
 /**
- * Стовпці переліку дозволів (макет `screens-permits.js` §1, не більше семи — `L5`): Permit · Type · Validity ·
- * Rows · Read by · State, плюс колонка дій. Номер — посилання на сторінку дозволу (клавіатурою), клік по решті
- * рядка веде туди ж (`onRowClick` сторінки).
+ * Permit list columns (mockup `screens-permits.js` §1, at most seven — `L5`): Permit · Type · Validity ·
+ * Rows · Read by · State, plus an actions column. The number is a link to the permit page (by keyboard), a click on the rest of the
+ * row leads there too (`onRowClick` of the page).
  *
- * `onAction === undefined` (немає права писати) — колонки дій немає взагалі: прихована, а не вимкнена.
+ * `onAction === undefined` (no right to write) — no actions column at all: hidden, not disabled.
  */
 export function permitColumns(
   onAction?: (item: PermitListItem, action: PermitAction) => void,
@@ -107,7 +107,7 @@ export function permitColumns(
               size="sm"
               data-permit-open={item.id}
               onClick={(event) => {
-                // Перехід робить саме посилання; без цього спрацював би ще й клік рядка.
+                // The navigation is done by the link itself; without this the row click would fire as well.
                 event.stopPropagation();
               }}
             >
@@ -139,8 +139,8 @@ export function permitColumns(
       sortValue: (item) => item.rowCount,
       render: (item) => rowsText(item),
     },
-    // PERMIT-USAGE: «Read by» (аркуші з прив'язкою) сховано разом із прив'язками; на його місці — у скількох документах
-    // дозвіл обрано значенням (`usedInDocumentCount`). Колонок лишається ≤ 7 (`L5`).
+    // PERMIT-USAGE: «Read by» (sheets with a binding) is hidden together with bindings; in its place — in how many documents
+    // the permit is chosen as a value (`usedInDocumentCount`). Columns remain ≤ 7 (`L5`).
     permitSheetBindingsEnabled()
       ? {
           key: 'readBy',

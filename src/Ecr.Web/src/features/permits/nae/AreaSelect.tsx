@@ -10,17 +10,17 @@ export interface AreaSelectProps {
   readonly onChange: (code: string) => void;
   readonly description?: string | undefined;
   readonly error?: string | JSX.Element | undefined;
-  /** Атрибут для e2e/тестів на самому select. */
+  /** Attribute for e2e/tests on the select itself. */
   readonly 'data-nae-area'?: string | undefined;
 }
 
 /**
- * Вибір району зі списку. Порожній варіант - «без району». Значення, якого немає в довіднику (дані з часів, коли район
- * вводили текстом), лишається видимим окремим варіантом, щоб форма не підмінила його мовчки.
+ * District choice from a list. The empty option - "no district". A value that is not in the registry (data from the times when the district
+ * was entered as text) stays visible as a separate option, so the form does not silently replace it.
  */
 export function AreaSelect({ label, value, onChange, description, error, ...rest }: AreaSelectProps): JSX.Element {
-  // Довідник «Air permit areas» (Offshore / Onshore): район вузла NAE вибирається з нього, а не вводиться (людина 04.11).
-  // ✎ no-hardcode-templates PR9: за роллю `air.area` — код дає сервер.
+  // The "Air permit areas" registry (Offshore / Onshore): the NAE node district is chosen from it, not typed (human 04.11).
+  // ✎ no-hardcode-templates PR9: by the `air.area` role — the code is given by the server.
   const systemCodes = useSystemRegistryCodes();
   const areas = useLookupOptions(systemRegistryCode(systemCodes.data, SystemRegistryRole.AirArea), '', null);
   const rows = areas.data?.items ?? [];

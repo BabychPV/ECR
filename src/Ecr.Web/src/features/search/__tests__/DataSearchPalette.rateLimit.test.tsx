@@ -9,15 +9,15 @@ import { testTheme } from '@/test/render';
 import { SearchLauncher } from '@/features/search/SearchLauncher';
 
 /**
- * Палітра й межа частоти пошуку (BE-19): `429` з кодом `ECR-REQ-0429`.
+ * The palette and the search rate limit (BE-19): `429` with code `ECR-REQ-0429`.
  *
- * ⚠ Тіло відмови — рівно те, що пише сервер (`LoginRateLimiting.RejectAsync`):
- * строк лише в заголовку `Retry-After`, у тілі його немає. Код — літералом,
- * так само як `ErrorCodes.TooManyRequests` на сервері.
+ * ⚠ The refusal body is exactly what the server writes (`LoginRateLimiting.RejectAsync`):
+ * the wait is only in the `Retry-After` header, not in the body. The code is a literal,
+ * the same as `ErrorCodes.TooManyRequests` on the server.
  *
- * ⚠ Час — фейковий: палітра відкривається на справжніх таймерах, далі
- * вмикаються фейкові, і кожен запит записує момент (`Date.now()`), тож «чекає
- * `Retry-After`» перевіряється числом, а не відчуттям.
+ * ⚠ Time is fake: the palette opens on real timers, then
+ * fake ones are turned on, and each request records the moment (`Date.now()`), so «waits
+ * `Retry-After`» is checked by a number, not a feeling.
  */
 
 beforeAll(async () => {
@@ -41,7 +41,7 @@ function json(body: unknown): Response {
   });
 }
 
-/** `429` рівно такої форми, як відповідає сервер на межі пошуку. */
+/** A `429` of exactly the shape the server answers at the search limit. */
 function limited(retryAfter?: number): Response {
   const headers: Record<string, string> = { 'Content-Type': 'application/problem+json' };
   if (retryAfter !== undefined) headers['Retry-After'] = String(retryAfter);
@@ -65,7 +65,7 @@ interface Call {
   readonly at: number;
 }
 
-/** Підміняє мережу; `reply` отримує текст і номер запиту до `/api/v1/search` (з 1). */
+/** Replaces the network; `reply` receives the text and the number of the request to `/api/v1/search` (from 1). */
 function serve(reply: (term: string, n: number) => Response): { calls: Call[] } {
   const calls: Call[] = [];
 
@@ -96,23 +96,23 @@ function mount(): void {
   );
 }
 
-/** Відкриває палітру на справжніх таймерах, далі час — фейковий. */
+/** Opens the palette on real timers, then time is fake. */
 async function openPalette(): Promise<HTMLElement> {
   const user = userEvent.setup();
   await user.click(screen.getByRole('button', { name: t('search.open') }));
-  // ⚠ Типової 1 с досить: холодний `import()` палітри знято прогрівом у
-  // `beforeAll` (розбір — у `DataSearchPalette.test.tsx`), а не таймаутом.
+  // ⚠ The default 1 s is enough: the cold `import()` of the palette is removed by the warm-up in
+  // `beforeAll` (analysis — in `DataSearchPalette.test.tsx`), not by a timeout.
   const input = await screen.findByRole('combobox', { name: t('search.open') });
   await waitFor(() => expect(document.activeElement).toBe(input));
 
-  // ⚠ Без власного `toFake`: список у `vite.config.ts` (`toNotFake`) — розширення
-  // дефолту vitest, і з `toFake` разом він не працює.
+  // ⚠ Without its own `toFake`: the list in `vite.config.ts` (`toNotFake`) extends the
+  // vitest default, and together with `toFake` it does not work.
   vi.useFakeTimers();
 
   return input;
 }
 
-/** Просуває фейковий час і дає відпрацювати мережі та React. */
+/** Advances the fake time and lets the network and React finish. */
 async function advance(ms: number): Promise<void> {
   await act(async () => {
     await vi.advanceTimersByTimeAsync(ms);
@@ -142,12 +142,12 @@ describe('палітра: межа частоти пошуку (ECR-REQ-0429)', 
     await advance(200);
 
     expect(net.calls.map((call) => call.term)).toEqual(['Permit']);
-    // ⛔ Межа частоти — не аварія й не «нічого не знайдено».
+    // ⛔ The rate limit is neither an outage nor «nothing found».
     expect(screen.queryByRole('alert')).toBeNull();
     expect(statusText()).toBe(t('search.rateLimited', { seconds: 3 }));
     expect(statusText()).not.toContain(t('search.empty'));
 
-    // До строку — жодного запиту.
+    // Before the wait ends — no request.
     await advance(2_900);
     expect(net.calls).toHaveLength(1);
 
@@ -186,7 +186,7 @@ describe('палітра: межа частоти пошуку (ECR-REQ-0429)', 
     type(input, 'Permit');
     await advance(200);
 
-    // Набір під час очікування мережу не чіпає — навіть після затримки введення.
+    // Typing during the wait does not touch the network — even after the typing delay.
     type(input, 'Permix');
     await advance(1_000);
     expect(net.calls).toHaveLength(1);
@@ -232,8 +232,8 @@ describe('палітра: межа частоти пошуку (ECR-REQ-0429)', 
     await advance(500);
     expect(net.calls).toHaveLength(1);
 
-    // Повторне відкриття ДО старого строку й той самий текст: рівно один
-    // запит — від введення, а не від забутого таймера.
+    // Reopening BEFORE the old wait ends with the same text: exactly one
+    // request — from typing, not from a forgotten timer.
     fireEvent.click(screen.getByRole('button', { name: t('search.open'), hidden: true }));
     await advance(300);
     type(screen.getByRole('combobox', { name: t('search.open') }), 'Permit');

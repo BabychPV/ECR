@@ -9,12 +9,12 @@ import { testTheme } from '@/test/render';
 import { readSeedEnCatalog } from '@/test/seedSql';
 
 /**
- * ✎ project-window (етап 7, порція 2, P7b): банер вікна обслуговування в оболонці — оголошення (рік і час старту в поясі
- * читача), пауза, нічого без вікна; опитування раз на хвилину, без запиту при `enabled = false`. Тексти — справжній
- * en-каталог сіду.
+ * ✎ project-window (stage 7, portion 2, P7b): the maintenance window banner in the shell — announcement (year and start time in the reader's
+ * time zone), pause, nothing without a window; polling once a minute, no request with `enabled = false`. Texts — the real
+ * en seed catalog.
  *
- * ⛔ Мутації (локально): показувати час як є (`startsAtUtc`) — червоний «пояс читача»; гілку `Paused` малювати як
- * оголошення — червоний «пауза»; `refetchInterval` прибрати — червоний «опитування».
+ * ⛔ Mutations (locally): show the time as is (`startsAtUtc`) — "reader's time zone" goes red; draw the `Paused` branch as an
+ * announcement — "pause" goes red; remove `refetchInterval` — "polling" goes red.
  */
 
 configure({ asyncUtilTimeout: 30_000 });
@@ -55,8 +55,8 @@ async function show(enabled = true): Promise<void> {
 }
 
 /**
- * Час старту в поясі читача (тут — поясі процесу тестів), 24-годинний запис. ⚠ Пояс процесу не перемикається з тесту
- * (воркер vitest), тому очікування рахується з `Date`, а «не UTC» перевіряється, лише коли пояс не UTC (локально — так).
+ * Start time in the reader's time zone (here — the test process zone), 24-hour format. ⚠ The process zone cannot be switched from a test
+ * (vitest worker), so the expectation is computed from `Date`, and "not UTC" is checked only when the zone is not UTC (locally — it is).
  */
 const Starts = '2026-12-16T04:00:00Z';
 const StartsLocal = ((d: Date) => `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`)(new Date(Starts));

@@ -10,21 +10,21 @@ import { showDone } from '@/shared/ui/notify';
 import { t } from '@/shared/i18n';
 
 /**
- * Видалення мапінгу з рядка перегляду (`BE-27`, макет `remove-mapping`).
+ * Deleting a mapping from the preview row (`BE-27`, mockup `remove-mapping`).
  *
- * ⛔ Підтвердження ОБОВ'ЯЗКОВЕ, на відміну від сусідньої `PauseResumeAction`,
- * і різниця не косметична: пауза реверсивна тією самою кнопкою, а видалення —
- * ні. Форма взята з `ConfirmModal` (правило `L6`): назва об'єкта в заголовку,
- * дієслово на кнопці, фокус на «Скасувати», кнопка підтвердження — `danger`.
+ * ⛔ Confirmation is MANDATORY, unlike the neighbouring `PauseResumeAction`,
+ * and the difference is not cosmetic: a pause is reversible by the same button, while a deletion
+ * is not. The form is taken from `ConfirmModal` (rule `L6`): the object name in the title,
+ * a verb on the button, focus on "Cancel", the confirm button is `danger`.
  *
- * ⚠ Мутація ВЛАСНА для кожного рядка — з того самого міркування, що в
- * `PauseResumeAction`: інакше «завантаження» й відмова одного рядка читалися б
- * для всього переліку одразу.
+ * ⚠ The mutation is the row's OWN for each row - for the same reason as in
+ * `PauseResumeAction`: otherwise the "loading" and the failure of one row would read
+ * for the whole list at once.
  *
- * ⚠ Наслідки названі обидва, і перший — з адресою: «мапінг видалено» нічого не
- * говорить людині, яка за хвилину побачить порожню комірку й не згадає, чому
- * вона порожня. Другий — приміткою: значення, яке вже лежить у комірці,
- * лишається, і це найчастіше питання після видалення.
+ * ⚠ Both consequences are named, and the first one with an address: "mapping deleted" tells nothing
+ * to a person who will see an empty cell a minute later and not remember why
+ * it is empty. The second one is a note: the value already lying in the cell
+ * stays, and this is the most frequent question after a deletion.
  */
 export function DeleteMappingAction({
   field,
@@ -39,17 +39,17 @@ export function DeleteMappingAction({
     onSuccess: async () => {
       setOpened(false);
 
-      // ⚠ Префікс ключа, а не повний: сторінка запитує його як
-      // `['mapping-preview', entityId, window.fromUtc]`, а `invalidateQueries`
-      // зіставляє ЗА ПРЕФІКСОМ — тож застаріє будь-яка сутність і вікно.
+      // ⚠ A key prefix, not the full key: the page requests it as
+      // `['mapping-preview', entityId, window.fromUtc]`, and `invalidateQueries`
+      // matches BY PREFIX - so any entity and window become stale.
       await queryClient.invalidateQueries({ queryKey: ['mapping-preview'] });
       showDone(t('mapping.deleteDone'));
     },
     onError: () => {
-      // ⛔ Діалог закривається і на відмові: залишити його відкритим означає
-      // запропонувати натиснути «Видалити» ще раз у відповідь на `409` — тобто
-      // порадити повторити те, що сервер щойно відмовився робити. Пояснення
-      // їде банером у рядку.
+      // ⛔ The dialog closes on a failure too: leaving it open means
+      // offering to press "Delete" again in response to a `409` - i.e. advising
+      // to repeat what the server has just refused to do. The explanation
+      // goes as a banner in the row.
       setOpened(false);
     },
   });
@@ -87,17 +87,17 @@ export function DeleteMappingAction({
         onClose={() => setOpened(false)}
       />
 
-      {/* ⛔ Відмова «за мапінгом уже зібрано дані» отримує ВЛАСНИЙ банер із
-          числом точок: заголовок коду `ECR-INT-0409` нейтральний і покриває
-          чотири різні стани, а людині тут потрібна рівно одна порада —
-          призупинити замість видаляти, і підстава для неї (скільки саме даних
-          залишиться без пояснення). Решта відмов іде штатним `ErrorAlert`.
-          ⛔ Саме банер, а не `ErrorAlert` із власним `Error`: `problemText`
-          для помилки не від нашого API свідомо ХОВАЄ текст і показує загальний
-          заголовок, тож обгортка в `new Error(t(…))` мовчки викинула б і число,
-          і пораду.
-          ⚠ Без `onRetry`: «повторити» тут означало б видалення без
-          підтвердження. */}
+      {/* ⛔ The refusal "data has already been collected under the mapping" gets its OWN banner with
+          the number of points: the `ECR-INT-0409` code title is neutral and covers
+          four different states, while here the person needs exactly one piece of advice -
+          pause instead of deleting, and the grounds for it (how much exactly data
+          would be left without an explanation). The other refusals go through the standard `ErrorAlert`.
+          ⛔ Precisely a banner, not an `ErrorAlert` with its own `Error`: `problemText`
+          for an error not from our API deliberately HIDES the text and shows a generic
+          title, so a wrapper in `new Error(t(…))` would silently throw away both the number
+          and the advice.
+          ⚠ Without `onRetry`: "retry" here would mean a deletion without
+          confirmation. */}
       {collected !== null ? (
         <Alert color="statusWarning" variant="light" data-testid="mapping-delete-blocked">
           <Text size="sm">{t('mapping.deleteBlocked', { points: collected })}</Text>

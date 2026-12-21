@@ -8,10 +8,10 @@ import { fileNameOf } from '@/shared/download/fileName';
 import { testTheme } from '@/test/render';
 
 /**
- * `BE-16` ч.2: «Експорт CSV» журналу структурних змін.
+ * `BE-16` part 2: «Export CSV» of the structure changes journal.
  *
- * ⛔ Предмет — те, що бачить людина: файл із ТИМИ фільтрами, що на екрані, з
- * ім'ям від сервера; а на відмову — банер із текстом сервера, не тиша.
+ * ⛔ The subject is what the person sees: a file with the SAME filters as on screen, with
+ * a name from the server; and on refusal — a banner with the server's text, not silence.
  */
 const page = { items: [], nextCursor: null, totalCount: null };
 
@@ -118,20 +118,20 @@ describe('AuditPage: експорт журналу структурних змі
 
       await waitFor(() => expect(downloads).toHaveLength(1), { timeout: SlowEnvTimeout });
 
-      // ⛔ Мутація: не передати entityType/changedBy у запит — червоне тут.
+      // ⛔ Mutation: do not pass entityType/changedBy into the request — red here.
       expect(exportUrls).toHaveLength(1);
       const query = new URLSearchParams(exportUrls[0]!.split('?')[1]);
       expect(query.get('from')).toBe(new Date(2026, 0, 1).toISOString());
-      // ⚠ `U-20`: кінець вікна — північ НАСТУПНОЇ доби: названий день у вікні.
+      // ⚠ `U-20`: the window end is midnight of the NEXT day: the named day is in the window.
       expect(query.get('to')).toBe(new Date(2026, 0, 9).toISOString());
       expect(query.get('entityType')).toBe('cfg.RegistryDef');
       expect(query.get('changedByUserId')).toBe('41');
       expect(query.has('limit')).toBe(false);
       expect(query.has('cursor')).toBe(false);
 
-      // ⛔ Мутація: ігнорувати Content-Disposition — червоне тут.
+      // ⛔ Mutation: ignore Content-Disposition — red here.
       expect(downloads[0]).toBe('audit-structure-20260101-20260108.csv');
-      // ⛔ Мутація: не викликати revokeObjectURL — червоне тут.
+      // ⛔ Mutation: do not call revokeObjectURL — red here.
       expect(created).toHaveLength(1);
       expect(revoked).toStrictEqual(created);
       expect(screen.queryByRole('alert')).toBeNull();
@@ -174,7 +174,7 @@ describe('AuditPage: експорт журналу структурних змі
       renderPage();
       fireEvent.click(await exportButton());
 
-      // ⛔ Мутація: не показувати ErrorAlert — червоне тут.
+      // ⛔ Mutation: do not show ErrorAlert — red here.
       const alert = await screen.findByRole('alert', {}, { timeout: SlowEnvTimeout });
       expect(alert.textContent).toContain('ECR-REQ-0422');
       expect(alert.textContent).toContain('cid-export-422');

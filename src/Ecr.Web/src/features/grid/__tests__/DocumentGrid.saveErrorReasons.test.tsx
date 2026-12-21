@@ -9,10 +9,10 @@ import { resetPending } from '../pendingStore';
 import { DocumentGrid } from '../DocumentGrid';
 
 /**
- * D2 (приймальна Land): відмова збереження 422 з `cells[]` - у банері з'являється «Колонка · Рядок: текст правила».
+ * D2 (Land acceptance): a 422 save refusal with `cells[]` - the banner shows "Column · Row: rule text".
  *
- * Мутація: прибрати виклик `setSaveErrorReasons(rejectedCellReasons(error))` у `DocumentGrid.tsx` - тест червоніє
- * (банер лишається лише з загальним текстом).
+ * Mutation: remove the `setSaveErrorReasons(rejectedCellReasons(error))` call in `DocumentGrid.tsx` - the test turns red
+ * (the banner stays with only the generic text).
  */
 
 vi.mock('@revolist/react-datagrid', () => ({

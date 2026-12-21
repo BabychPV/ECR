@@ -4,24 +4,24 @@ namespace Ecr.Application.Ports;
 /// Порядок сторінок журналів аудиту (вкладки Cell changes / Structure changes / Security events / Workflow events).
 /// </summary>
 /// <remarks>
-/// ⛔ Сортування — НА СЕРВЕРІ: сортувати на клієнті одну сторінку означало б брехню між сторінками. Кожен порядок
-/// має курсорний ключ, що завершується <c>Id</c> (стабільність за однакових моментів), і курсор несе порядок:
-/// курсор чужого порядку відхиляється <c>422 err.ECR-REQ-0422.auditCursorSortMismatch</c>, а не читається мовчки.
+/// ⛔ Sorting is ON THE SERVER: sorting one page on the client would be a lie across pages. Every order
+/// has a cursor key that ends with <c>Id</c> (stable for identical moments), and the cursor carries the order:
+/// a cursor of a different order is rejected with <c>422 err.ECR-REQ-0422.auditCursorSortMismatch</c> instead of being read silently.
 ///
-/// ⚠ Ключ «За користувачем» — відображуване ім'я автора (<c>sec.User.DisplayName</c>, відсутній автор — порожній
-/// рядок), далі <c>UserId</c>, далі момент і <c>Id</c>: детермінований і для двох людей з однаковим іменем.
+/// ⚠ The "By user" key is the author's display name (<c>sec.User.DisplayName</c>, a missing author is an empty
+/// string), then <c>UserId</c>, then the moment and <c>Id</c>: deterministic even for two people with the same name.
 /// </remarks>
 public enum AuditSort
 {
-    /// <summary>Спершу найновіші: <c>(ChangedAt DESC, Id DESC)</c> — типовий порядок.</summary>
+    /// <summary>Newest first: <c>(ChangedAt DESC, Id DESC)</c> — the default order.</summary>
     ChangedAtDesc = 0,
 
-    /// <summary>Спершу найстаріші: <c>(ChangedAt, Id)</c>.</summary>
+    /// <summary>Oldest first: <c>(ChangedAt, Id)</c>.</summary>
     ChangedAtAsc = 1,
 
-    /// <summary>За ім'ям автора А→Я: <c>(ім'я, UserId, ChangedAt, Id)</c>.</summary>
+    /// <summary>By author name A→Z: <c>(name, UserId, ChangedAt, Id)</c>.</summary>
     UserAsc = 2,
 
-    /// <summary>За ім'ям автора Я→А: усі складники за спаданням.</summary>
+    /// <summary>By author name Z→A: all components descending.</summary>
     UserDesc = 3,
 }

@@ -1,16 +1,16 @@
 /**
- * ✎ integ-required-inputs-submit-gap AC-3 (людина 02.12: «якщо в мене не працювало обладнення в цьому місяці — тоді я
- * подав і попереджень не має бути, але якщо я повертаюся у чернетку — так, вони мають повернутися»).
+ * ✎ integ-required-inputs-submit-gap AC-3 (human 02.12: "if my equipment did not work in this month — then I
+ * submitted and there should be no warnings, but if I go back to draft — yes, they should come back").
  *
- * Місяць, заблокований робочим процесом (аркуш за період ПОДАНО чи ЗАТВЕРДЖЕНО), «Missing input» не показує й не
- * рахує — ні Issues, ні бейдж таблиці. Збережені проблеми не видаляються: повернення місяця в чернетку повертає їх.
- * Ключі — «таблиця × період» і «таблиця × номер місяця» (рядок «року» несе `monthNumber`, а не період).
+ * A month locked by the workflow (the sheet for the period is SUBMITTED or APPROVED) shows and counts no "Missing input" —
+ * neither Issues nor the table badge. Saved issues are not deleted: returning the month to draft brings them back.
+ * Keys — "table × period" and "table × month number" (a "year" row carries `monthNumber`, not a period).
  */
 export const lockedMonthKey = (tableDefId: number, periodKey: number): string => `${String(tableDefId)}|${String(periodKey)}`;
 
 export const lockedMonthNumberKey = (tableDefId: number, monthNumber: number): string => `${String(tableDefId)}|m${String(monthNumber)}`;
 
-/** Проблема «бракує входів» місяця, який заблоковано робочим процесом. */
+/** A "missing inputs" issue of a month locked by the workflow. */
 export function isLockedMissingInput(
   issue: { readonly kind: string; readonly monthNumber?: number | null },
   tableDefId: number | undefined,

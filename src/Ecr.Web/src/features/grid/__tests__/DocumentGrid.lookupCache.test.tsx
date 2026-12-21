@@ -10,16 +10,16 @@ import { resetPending } from '../pendingStore';
 import { DocumentGridView } from '../DocumentGrid';
 
 /**
- * Перф сітки: записи Lookup-довідників (`GET …/registries/{code}/entries`, до
- * 50 тис. записів) не перекачуються на кожне повернення у вкладку, а
- * `columns` сітки не перебудовуються на кожен рендер.
+ * Grid perf: Lookup registry entries (`GET …/registries/{code}/entries`, up to
+ * 50 thousand records) are not re-downloaded on every return to the tab, and
+ * the grid `columns` are not rebuilt on every render.
  *
- * ⚠ Дефолт застосунку (`app/queryClient.ts`) — `staleTime` 30 с і
- * фокус-рефетч увімкнено; клієнт тесту відтворює саме його, інакше доказ
- * міряв би не ту конфігурацію.
+ * ⚠ The application default (`app/queryClient.ts`) is `staleTime` 30 s and
+ * focus refetch enabled; the test client reproduces exactly that, otherwise the proof
+ * would measure the wrong configuration.
  */
 
-/** Останні `columns`, які `DocumentGrid` віддав сітці, — по одному на рендер заглушки. */
+/** The last `columns` that `DocumentGrid` gave the grid, one per stub render. */
 const columnsSeen: unknown[] = [];
 
 vi.mock('@revolist/react-datagrid', () => ({
@@ -110,8 +110,8 @@ function appLikeClient(): QueryClient {
 }
 
 /**
- * Щоразу новий елемент — `rerender` проводить сітку через повний рендер. Без `memo` (`DocumentGridView`):
- * `memo` пропустив би рендер за тих самих пропсів, а тест перевіряє стабільність `columns` саме при повному рендері.
+ * A new element each time: `rerender` takes the grid through a full render. Without `memo` (`DocumentGridView`):
+ * `memo` would skip the render for the same props, while the test checks `columns` stability precisely on a full render.
  */
 function grid(client: QueryClient): ReactElement {
   return (
@@ -133,9 +133,9 @@ function grid(client: QueryClient): ReactElement {
 }
 
 /**
- * «Людина повернулась у вкладку через `elapsedMs`»: годинник TanStack
- * (`Date.now`) зсунуто вперед, фокус знято й повернуто, і дано час рефетчу
- * стартувати й завершитись, якби він був.
+ * "The person returned to the tab after `elapsedMs`": the TanStack clock
+ * (`Date.now`) is shifted forward, focus is removed and returned, and the refetch is given time
+ * to start and finish, if there were one.
  */
 async function focusAfter(elapsedMs: number): Promise<void> {
   const later = Date.now() + elapsedMs;
@@ -169,11 +169,11 @@ describe('DocumentGrid: кеш записів Lookup-довідників', () =
     await screen.findByTestId('revogrid-stub');
     await waitFor(() => expect(entriesRequests).toBe(1));
 
-    // Минуло більше, ніж дефолтний `staleTime` застосунку (30 с).
+    // More time passed than the application default `staleTime` (30 s).
     await focusAfter(31_000);
 
-    // ⛔ Мутаційний доказ: поверни `staleTime` запитів entries у
-    // `DocumentGrid.tsx` на дефолт 30 с — тут стане 2.
+    // ⛔ Mutation proof: return the `staleTime` of the entries queries in
+    // `DocumentGrid.tsx` to the 30 s default and here it becomes 2.
     expect(entriesRequests).toBe(1);
   });
 
@@ -187,9 +187,9 @@ describe('DocumentGrid: кеш записів Lookup-довідників', () =
 
     await focusAfter(5 * 60_000 + 1_000);
 
-    // ⛔ Мутаційний доказ: `staleTime: Infinity` (або
-    // `refetchOnWindowFocus: false`) — тут лишиться 1: застарілий довідник
-    // ніколи не оновився б без перевідкриття документа.
+    // ⛔ Mutation proof: `staleTime: Infinity` (or
+    // `refetchOnWindowFocus: false`) leaves 1 here: a stale registry
+    // would never refresh without reopening the document.
     expect(entriesRequests).toBe(2);
   });
 
@@ -215,7 +215,7 @@ describe('DocumentGrid: кеш записів Lookup-довідників', () =
 
     await screen.findByTestId('revogrid-stub');
     await waitFor(() => expect(entriesRequests).toBe(1));
-    // Дочекатися, доки сітка отримає колонку з уже завантаженим довідником.
+    // Wait until the grid receives a column with the already loaded registry.
     await waitFor(() => expect(client.isFetching()).toBe(0));
 
     const before = columnsSeen.at(-1);
@@ -224,9 +224,9 @@ describe('DocumentGrid: кеш записів Lookup-довідників', () =
     view.rerender(grid(client));
 
     expect(columnsSeen.length).toBeGreaterThan(rendersBefore);
-    // ⛔ Мутаційний доказ: прибери `combine` із `useQueries` записів
-    // довідників — масив результатів новий на кожен рендер, за ним нова
-    // `Map` і нові `columns`.
+    // ⛔ Mutation proof: remove `combine` from `useQueries` of the registry
+    // records: the results array is new on every render, and with it a new
+    // `Map` and new `columns`.
     expect(columnsSeen.at(-1)).toBe(before);
   });
 });

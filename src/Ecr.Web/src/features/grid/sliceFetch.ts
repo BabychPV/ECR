@@ -2,11 +2,11 @@ import { apiFetch } from '@/api/client';
 import type { CompactTableSliceDto, RowDto, TableSliceDto } from '@/api/types';
 
 /**
- * ✎ perf-doc93: зріз таблиці для сітки — компактною формою (`GET …/tables/{id}/compact`), розгорнутою тут у той самий
- * `TableSliceDto`, що й `GET …/tables/{id}`. Решта клієнта (кеш `table-slice`, сітка, банер відновлення) формату не бачить.
+ * ✎ perf-doc93: the table slice for the grid - in compact form (`GET …/tables/{id}/compact`), expanded here into the same
+ * `TableSliceDto` as `GET …/tables/{id}`. The rest of the client (the `table-slice` cache, the grid, the restore banner) does not see the format.
  *
- * ⚠ Причина: HSE401 (6 430 рядків × 60 колонок) — 9,5 МБ JSON проти 4,4 МБ: код колонки в кожній комірці і
- * `"6.0000000000000000"` замість `"6"`. Розгортання повторює дані, крім хвостових нулів десяткових (те саме число).
+ * ⚠ Reason: HSE401 (6 430 rows x 60 columns) - 9.5 MB of JSON versus 4.4 MB: the column code in every cell and
+ * `"6.0000000000000000"` instead of `"6"`. Expansion repeats the data except for trailing zeros of decimals (the same number).
  */
 export function expandCompactSlice(compact: CompactTableSliceDto): TableSliceDto {
   const columns = compact.cellColumns;
@@ -42,16 +42,16 @@ export function expandCompactSlice(compact: CompactTableSliceDto): TableSliceDto
   };
 }
 
-/** Група комірок компактної мапи: колонка `c` × значення `v` → індекси рядків `r`. */
+/** A group of cells in the compact map: column `c` x value `v` -> row indexes `r`. */
 interface CellGroups<T> {
   values: readonly T[];
   groups: readonly { c: number; v: number; r: readonly number[] }[];
 }
 
 /**
- * ✎ D3 (all1217): права й формати комірок сервер шле групами (`CompactTableSliceDto.Permissions/Formats`) — тут вони
- * стають тією самою мапою «рядок:колонка», що й у повному зрізі; ключі поза групами (`rest`) лишаються як були.
- * Лише форма передачі: `decide`/`userCellStyle` читають мапу, як і доти.
+ * ✎ D3 (all1217): the server sends cell permissions and formats in groups (`CompactTableSliceDto.Permissions/Formats`) - here they
+ * become the same "row:column" map as in the full slice; keys outside the groups (`rest`) stay as they were.
+ * Only the transfer form: `decide`/`userCellStyle` read the map as before.
  */
 function ungroup<T>(
   compact: CompactTableSliceDto,
@@ -63,7 +63,7 @@ function ungroup<T>(
   for (const group of map.groups) {
     const code = compact.cellColumns[group.c];
     const value = map.values[group.v];
-    // ⛔ Не мовчати: загублена група відмов зробила б комірку на вигляд редаговною. Зламана відповідь — помилка запиту.
+    // ⛔ Do not stay silent: a lost denial group would make a cell look editable. A broken response is a request error.
     if (code === undefined || value === undefined) throw new Error(`compact slice: group ${group.c}/${group.v} out of range`);
     for (const at of group.r) {
       const row = compact.rows[at];
@@ -76,8 +76,8 @@ function ungroup<T>(
 }
 
 /**
- * Зворотне до `expandCompactSlice` — та сама згортка, що на сервері (`CompactTableSliceDto.From`), без нормалізації
- * десяткових. Для стендів і тестів, що підставляють відповідь сервера.
+ * The inverse of `expandCompactSlice` - the same folding as on the server (`CompactTableSliceDto.From`), without normalizing
+ * decimals. For stands and tests that substitute the server response.
  */
 export function compactSlice(slice: TableSliceDto): CompactTableSliceDto {
   const cellColumns: string[] = [];
@@ -111,12 +111,12 @@ export function compactSlice(slice: TableSliceDto): CompactTableSliceDto {
   return { slice: { ...slice, rows: [] }, cellColumns, rows } as CompactTableSliceDto;
 }
 
-/** Чи відповідь — компактна форма (а не повний `TableSliceDto`, як віддають тестові заглушки старого маршруту). */
+/** Whether the response is the compact form (and not the full `TableSliceDto`, as test stubs of the old route return). */
 function isCompact(body: CompactTableSliceDto | TableSliceDto): body is CompactTableSliceDto {
   return 'cellColumns' in body && 'slice' in body;
 }
 
-/** Зріз таблиці документа для сітки (компактна форма, розгорнута в `TableSliceDto`). */
+/** Document table slice for the grid (compact form, expanded into `TableSliceDto`). */
 export async function fetchTableSlice(documentId: number, tableInstanceId: number): Promise<TableSliceDto> {
   const body = await apiFetch<CompactTableSliceDto | TableSliceDto>(
     `/api/v1/documents/${String(documentId)}/tables/${String(tableInstanceId)}/compact`,
@@ -125,12 +125,12 @@ export async function fetchTableSlice(documentId: number, tableInstanceId: numbe
   return isCompact(body) ? expandCompactSlice(body) : body;
 }
 
-/** Рядків першого екрана (≈ два екрани сітки `70vh` у щільній темі): решта зрізу ще читається. */
+/** Rows of the first screen (≈ two screens of a `70vh` grid in the dense theme): the rest of the slice is still being read. */
 export const HeadRows = 100;
 
 /**
- * ✎ debts-1216-perf: чи перший екран (`rows` рядків) — уже весь зріз таблиці за станом таблиць документа (`GET …/tables/status`,
- * `rowCount` — більше з рядків бази й шаблону). Стану ще немає чи таблиця в ньому не одна (копії) — `false`: як доти.
+ * ✎ debts-1216-perf: whether the first screen (`rows` rows) is already the whole table slice according to the document tables state (`GET …/tables/status`,
+ * `rowCount` - more of the database and template rows). No state yet or the table is not the only one in it (copies) - `false`: as before.
  */
 export function headCoversSlice(
   statuses: readonly { readonly tableDefId: number; readonly rowCount: number }[] | undefined,
@@ -144,8 +144,8 @@ export function headCoversSlice(
 }
 
 /**
- * Перший екран (сторінка) зрізу: рядки в порядку сітки, скільки рядків у зрізі всього і ✎ perf-open (all1217) непрозорий
- * курсор наступної сторінки (`null`/немає — сторінка остання).
+ * The first screen (page) of the slice: rows in grid order, how many rows the slice has in total and ✎ perf-open (all1217) the opaque
+ * cursor of the next page (`null`/absent - the last page).
  */
 export interface TableSliceHead {
   readonly slice: TableSliceDto;
@@ -154,9 +154,9 @@ export interface TableSliceHead {
 }
 
 /**
- * ✎ perf-doc93: перші `rows` рядків зрізу (`GET …/compact?rows=N`) — для показу, поки читається весь зріз. HSE401
- * (6 430 рядків): ~0,6 с проти ~2,7 с. ⛔ Лише для ПОКАЗУ: правки, підсумки, пошук, копіювання й вставка працюють зі
- * ЗРІЗОМ ЦІЛКОМ (кеш `table-slice`), не з цим.
+ * ✎ perf-doc93: the first `rows` rows of the slice (`GET …/compact?rows=N`) - for display while the whole slice is being read. HSE401
+ * (6 430 rows): ~0.6 s versus ~2.7 s. ⛔ For DISPLAY only: edits, totals, search, copy and paste work with the
+ * WHOLE SLICE (the `table-slice` cache), not with this.
  */
 export async function fetchTableSliceHead(
   documentId: number,
@@ -167,10 +167,10 @@ export async function fetchTableSliceHead(
 }
 
 /**
- * ✎ perf-open (all1217): сторінка зрізу — без курсора перші `rows` рядків (`GET …/compact?rows=N`), з курсором — до `rows`
- * рядків ПІСЛЯ останнього виданого (`GET …/compact?cursor=…&limit=N`; конвенція API — курсор, не зсув), з тими самими
- * правами й мапами лише для них, скільки рядків у зрізі всього і курсор наступної сторінки. Курсор непрозорий: лише той,
- * що віддав сервер.
+ * ✎ perf-open (all1217): a slice page - without a cursor the first `rows` rows (`GET …/compact?rows=N`), with a cursor - up to `rows`
+ * rows AFTER the last one issued (`GET …/compact?cursor=…&limit=N`; API convention - cursor, not offset), with the same
+ * permissions and maps for them only, how many rows the slice has in total and the next page's cursor. The cursor is opaque: only the one
+ * the server returned.
  */
 export async function fetchTableSlicePage(
   documentId: number,
@@ -183,7 +183,7 @@ export async function fetchTableSlicePage(
   const body = await apiFetch<CompactTableSliceDto | TableSliceDto>(
     `/api/v1/documents/${String(documentId)}/tables/${String(tableInstanceId)}/compact?${query}`,
   );
-  // Повна форма (тестові заглушки старого маршруту) — це весь зріз, як і в `fetchTableSlice`.
+  // The full form (test stubs of the old route) is the whole slice, as in `fetchTableSlice`.
   if (!isCompact(body)) return { slice: body, totalRows: body.rows.length };
   const slice = expandCompactSlice(body);
 
@@ -191,25 +191,25 @@ export async function fetchTableSlicePage(
 }
 
 /**
- * ✎ perf-open (all1217): рядків на сторінку зрізу — межа сервера (`GetTableSliceHandler.MaxHeadRows`): кожна сторінка платить
- * свою частку незалежної від рядків роботи, тож сторінок — якомога менше.
+ * ✎ perf-open (all1217): rows per slice page - the server limit (`GetTableSliceHandler.MaxHeadRows`): each page pays
+ * its share of row-independent work, so as few pages as possible.
  */
 export const PageRows = 2000;
 
 /**
- * ✎ perf-open (all1217): з якої кількості рядків таблиця читається СТОРІНКАМИ. Менша — решта зрізу ОДНИМ запитом: кожна
- * сторінка платить свою частку незалежної від рядків роботи (контекст зрізу, опис таблиці, мапи), і на копії live
- * HSE401 (6 430 рядків) сторінки по 1 600 давали ~+30 % процесорного часу сервера на відкриття проти одного запиту —
- * при 1000 користувачів це регрес. Сторінки лишаються для таблиць, де одна відповідь була б завеликою.
+ * ✎ perf-open (all1217): from how many rows a table is read in PAGES. Fewer - the rest of the slice in ONE request: each
+ * page pays its share of row-independent work (slice context, table description, maps), and on a copy of live
+ * HSE401 (6 430 rows) pages of 1 600 gave ~+30 % of server CPU time on open versus one request -
+ * at 1000 users that is a regression. Pages stay for tables where a single response would be too large.
  */
 export const PagedFromRows = 20_000;
 
 /**
- * ✎ perf-open (all1217): зріз цілком — `first` (уже прочитаний перший екран чи перша сторінка) і решта. Таблиця менше
- * `PagedFromRows` рядків — решта ОДНИМ запитом; більша — сторінками по `PageRows` ПОСЛІДОВНО за курсором сервера
- * (`nextCursor`: непрозорий, наступну сторінку не вгадати), склеєними в той самий `TableSliceDto`, що й `fetchTableSlice`.
- * Сторінки не зійшлися (рядок додали/видалили між запитами, інший склад колонок) чи курсора немає — зріз цілком одним
- * запитом, як доти: результат завжди узгоджений.
+ * ✎ perf-open (all1217): the whole slice - `first` (the already-read first screen or first page) and the rest. A table smaller than
+ * `PagedFromRows` rows - the rest in ONE request; a larger one - in pages of `PageRows` SEQUENTIALLY by the server cursor
+ * (`nextCursor`: opaque, the next page cannot be guessed), stitched into the same `TableSliceDto` as `fetchTableSlice`.
+ * Pages did not match (a row was added/deleted between requests, a different column set) or there is no cursor - the whole slice in one
+ * request, as before: the result is always consistent.
  */
 export async function fetchTableSliceRest(
   documentId: number,
@@ -219,13 +219,13 @@ export async function fetchTableSliceRest(
   if (first.totalRows <= first.slice.rows.length) return first.slice;
   if (first.totalRows < PagedFromRows || first.nextCursor == null) return fetchTableSlice(documentId, tableInstanceId);
 
-  // ✎ bundle (all1217): читання сторінками й склейка — лише для таблиць від `PagedFromRows` рядків, тож окремим чанком
-  // (`slicePaging.ts`) за `import()`: інакше вони важать у кожному статичному замиканні сітки (бюджет RowLockDialog).
+  // ✎ bundle (all1217): reading by pages and stitching - only for tables from `PagedFromRows` rows, hence a separate chunk
+  // (`slicePaging.ts`) behind `import()`: otherwise they weigh on every static closure of the grid (RowLockDialog budget).
   const { readRestPages } = await import('./slicePaging');
   return readRestPages(documentId, tableInstanceId, first);
 }
 
-/** Зріз цілком сторінками від початку (перечитування великої таблиці, коли першого екрана вже не треба). */
+/** The whole slice by pages from the start (re-reading a large table when the first screen is no longer needed). */
 export async function fetchTableSlicePaged(documentId: number, tableInstanceId: number): Promise<TableSliceDto> {
   const first = await fetchTableSlicePage(documentId, tableInstanceId, PageRows);
   return fetchTableSliceRest(documentId, tableInstanceId, first);

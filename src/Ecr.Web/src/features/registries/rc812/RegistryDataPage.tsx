@@ -52,25 +52,25 @@ import {
 const DateInput = lazy(async () => ({ default: (await import('@/shared/dates/DateInputWithStyles')).DateInput }));
 
 /**
- * Шторка запису — окремим чанком (`D-132`): вона відкривається кліком/Enter по рядку, а тягнула в маршрут
- * Mantine `Drawer`/`Tabs`, редактор запису і зовнішні ключі. Вантажиться заздалегідь, щойно приїхали рядки
- * (див. `useEffect` нижче), тож перше відкриття не чекає мережі. Стиль — `loadX`/`lazy(async () => ...)`,
- * як `BusinessKeyChangeAction.tsx`.
+ * The record drawer — as a separate chunk (`D-132`): it opens on click/Enter on a row, and pulled into the route
+ * Mantine `Drawer`/`Tabs`, the entry editor and foreign keys. Loaded in advance as soon as rows arrive
+ * (see `useEffect` below), so the first opening does not wait for the network. Style — `loadX`/`lazy(async () => ...)`,
+ * like `BusinessKeyChangeAction.tsx`.
  */
 const loadEntryDrawer = () => import('./EntryDrawer');
 const EntryDrawer = lazy(async () => ({ default: (await loadEntryDrawer()).EntryDrawer }));
 
-/** Пауза перед живою перевіркою `dryRun` (§8.4). */
+/** Pause before the live `dryRun` check (§8.4). */
 export const LiveCheckDelayMs = 600;
 
 /**
- * Дані довідника — табличний редактор (`ФВ-8.12`, FEATURE-REGISTRY-TABLES §8.4):
+ * Registry data — the table editor (`FR-8.12`, FEATURE-REGISTRY-TABLES §8.4):
  * `/admin/registries/:code/entries`.
  *
- * ⚠ Правки живуть у чернетках до `Ctrl+S`; одне збереження — один пакет
- * (`POST …/entries/batch`), і пакет пише все або нічого. Поки правки не збережені, їх щоразу
- * після паузи перевіряє той самий пакет із `dryRun=true`: помилки й дублі ключа видно до
- * збереження, у комірці, до якої вони належать.
+ * ⚠ Edits live in drafts until `Ctrl+S`; one save is one batch
+ * (`POST …/entries/batch`), and the batch writes everything or nothing. While edits are unsaved, after
+ * a pause the same batch with `dryRun=true` checks them each time: errors and key duplicates are visible before
+ * saving, in the cell they belong to.
  */
 export function RegistryDataPage(): JSX.Element {
   const { code = '' } = useParams();
@@ -78,13 +78,13 @@ export function RegistryDataPage(): JSX.Element {
   const session = useSession();
   const list = useRegistryList();
   const registry = list.data?.find((r) => r.code === code);
-  // P3 F13 #841: довідники складу газу до імпорту чи першого потоку не існують — спершу перелік, і лише якщо довідник у ньому є,
-  // опис. Інакше кожне відкриття давало `404` у консолі браузера на запиті, відповідь якого відома наперед.
-  // ✎ no-hardcode-templates PR9: які коди — склад газу, каже сервер (ролі довідників); до відповіді опис не питаємо.
+  // P3 F13 #841: gas composition registries do not exist before import or the first stream — first the list, and only if the registry is in it,
+  // the description. Otherwise every opening gave a `404` in the browser console on a request whose answer is known in advance.
+  // ✎ no-hardcode-templates PR9: which codes are gas composition is told by the server (registry roles); before the response we do not ask for the description.
   const systemCodes = useSystemRegistryCodes();
   const gasCode = isGasCompositionRegistryCode(code, systemCodes.data);
-  // ✎ #1242 огляд: коди невідомі (ще йдуть або сервер відмовив) — опис не питаємо: довідник складу газу, якого ще немає,
-  // дав би 404; відмова кодів показується помилкою з повтором.
+  // ✎ #1242 review: the codes are unknown (still loading or the server refused) — we do not ask for the description: a gas composition registry that does not exist yet
+  // would give 404; a refusal of the codes is shown as an error with a retry.
   const definition = useRegistryDefinition(code, systemCodes.isSuccess && (!gasCode || (list.isSuccess && registry !== undefined)));
   const temporal = definition.data?.isTemporal ?? registry?.isTemporal ?? false;
 
@@ -101,8 +101,8 @@ export function RegistryDataPage(): JSX.Element {
   const [savedAt, setSavedAt] = useState<Date | null>(null);
   const [unmatched, setUnmatched] = useState(0);
   const seq = useRef(0);
-  // ⚠ `?panel=` — через `useUrlState`, а не `useDetailPanel` з `DetailDrawer`: той тягнув Mantine `Drawer` у
-  // маршрут, хоча шторка лінива (той самий прийом, що «Edit access» на `DocumentPage`). Ключ той самий — `panel`.
+  // ⚠ `?panel=` — via `useUrlState`, not `useDetailPanel` from `DetailDrawer`: that one pulled Mantine `Drawer` into
+  // the route although the drawer is lazy (the same technique as "Edit access" on `DocumentPage`). The key is the same — `panel`.
   const [panel, setPanel] = useUrlState('panel');
 
   const fields = useMemo<readonly RegistryField[]>(() => definition.data?.fields ?? [], [definition.data]);
@@ -112,13 +112,13 @@ export function RegistryDataPage(): JSX.Element {
   const totalCount = rows.data?.pages[0]?.totalCount ?? loaded.length;
   const units = useUnits(fields.some((f) => f.dataType === 'Unit'));
 
-  // ⛔ Під симуляцією «очима користувача» сервер відхиляє КОЖЕН не-GET (`ECR-SIM-0403`), а `can()`
-  // бачить права цілі: без цієї умови сітка правилась би, а кожне збереження й жива перевірка
-  // `dryRun` (теж POST) падали б 403 (L9-18; так само, як `SheetActions` у сітці документа).
+  // ⛔ Under a "through the user's eyes" simulation the server rejects EVERY non-GET (`ECR-SIM-0403`), while `can()`
+  // sees the target's rights: without this condition the grid would be editable, and every save and the live `dryRun`
+  // check (also a POST) would fail with 403 (L9-18; the same as `SheetActions` in the document grid).
   const simulation = session.data?.isSimulation === true;
-  // D-NEW (людина 24.11): довідники складу газу (`STREAM`, `STREAM_CASE`, `GAS_COMPOSITION`) пише лише сторінка «Склад газу»
-  // (шкала версій, замкнені періоди, Σ) — тут вони лише для читання, з посиланням туди. До імпорту з FLERT чи першого потоку
-  // довідника немає — це очікуваний стан, а не помилка: нейтральний текст замість червоного «не знайдено» і жодного «New entry».
+  // D-NEW (human 24.11): gas composition registries (`STREAM`, `STREAM_CASE`, `GAS_COMPOSITION`) are written only by the "Gas composition" page
+  // (version timeline, closed periods, Σ) — here they are read-only, with a link there. Before the import from FLERT or the first stream the
+  // registry does not exist — this is an expected state, not an error: neutral text instead of a red "not found" and no "New entry".
   const definitionMissing = definition.error instanceof EcrApiError && definition.error.problem.status === 404;
   const gasMissing = gasCode && ((list.isSuccess && registry === undefined) || definitionMissing);
   const canOpenGas = can(session.data, 'GasComposition.View');
@@ -203,11 +203,11 @@ export function RegistryDataPage(): JSX.Element {
   };
 
   /**
-   * Вставка блоку: нові рядки за краєм, `Lookup` — за кодом або назвою цілі.
+   * Block paste: new rows past the end, `Lookup` — by the target code or name.
    *
-   * ⚠ Усі `Lookup` вставки резолвляться ДО правок, однакові — один раз (`resolveLookups`): стовпець
-   * із 300 рядків і 10 різними компонентами — 10 запитів, а не 300 послідовних, і правки лягають
-   * разом. Відмова запиту — незіставлена комірка в лічильнику, а не мовчки відкинутий хвіст.
+   * ⚠ All `Lookup`s of the paste are resolved BEFORE the edits, identical ones — once (`resolveLookups`): a column
+   * of 300 rows with 10 distinct components is 10 requests, not 300 sequential ones, and the edits land
+   * together. A request refusal is an unmatched cell in the counter, not a silently dropped tail.
    */
   const onPaste = async (rowIndex: number, columnIndex: number, text: string): Promise<void> => {
     const cells = planBlockPaste(parseBlock(text), rowIndex, columnIndex, fields.map((f) => f.code));
@@ -251,7 +251,7 @@ export function RegistryDataPage(): JSX.Element {
     setUnmatched(misses);
   };
 
-  // Жива перевірка: пакет із dryRun після паузи. Відповідь, що запізнилася, не перетирає свіжішу.
+  // Live check: a batch with dryRun after a pause. A late response does not overwrite a fresher one.
   const checkRun = useRef(0);
   useEffect(() => {
     const items = toBatch(dirty);
@@ -269,7 +269,7 @@ export function RegistryDataPage(): JSX.Element {
           setCheckSummary(summaryOf(result));
         })
         .catch(() => {
-          // Перевірка — підказка; відмову покаже збереження.
+          // The check is a hint; the refusal will be shown by the save.
         });
     }, LiveCheckDelayMs);
     return () => clearTimeout(timer);
@@ -277,9 +277,9 @@ export function RegistryDataPage(): JSX.Element {
 
   const save = useMutation({
     mutationFn: () => saveBatch(code, toBatch(dirty), false),
-    // ⚠ L9-03: `async` з `await` інвалідацій (як `CompositionPanel` у rc816): мутація лишається `isPending`, доки
-    // не прийшли свіжі `version` рядків, — інакше Ctrl+S / «Save» одразу після збереження шле пакет зі
-    // старими `version` і дає `entryChanged` на щойно збережений рядок.
+    // ⚠ L9-03: `async` with `await` of invalidations (like `CompositionPanel` in rc816): the mutation stays `isPending` until
+    // the fresh row `version`s arrive — otherwise Ctrl+S / "Save" right after a save sends a batch with
+    // stale `version`s and gives `entryChanged` on the just-saved row.
     onSuccess: async (result) => {
       checkRun.current += 1;
       if (!result.applied) {
@@ -293,8 +293,8 @@ export function RegistryDataPage(): JSX.Element {
       setCheckSummary('');
       setUnmatched(0);
       setSavedAt(new Date());
-      // Сторінка впливу (RT-25) — ключ поза доменом `registries` (`RegistryImpactPage` `impactKey`):
-      // без цього після правки вона показувала попередній перелік зачеплених документів (L9-21).
+      // The impact page (RT-25) — a key outside the `registries` domain (`RegistryImpactPage` `impactKey`):
+      // without this after an edit it showed the previous list of affected documents (L9-21).
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: queryKeys.registries.all() }),
         queryClient.invalidateQueries({ queryKey: ['registry-impact', code] }),
@@ -308,7 +308,7 @@ export function RegistryDataPage(): JSX.Element {
     if (canSave) save.mutate();
   };
 
-  // Ctrl+S — зберегти (§8.8). Ref: обробник вікна бачить свіжий стан без перевішування.
+  // Ctrl+S — save (§8.8). Ref: the window handler sees fresh state without re-subscribing.
   const saveRef = useRef(doSave);
   saveRef.current = doSave;
   useEffect(() => {
@@ -322,7 +322,7 @@ export function RegistryDataPage(): JSX.Element {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
-  // Вихід із незбереженим — спитає `UnsavedGuard` (у `AppLayout`).
+  // Leaving with unsaved changes — `UnsavedGuard` will ask (in `AppLayout`).
   const dirtyRef = useRef(dirty.length);
   dirtyRef.current = dirty.length;
   useEffect(
@@ -334,7 +334,7 @@ export function RegistryDataPage(): JSX.Element {
     [],
   );
 
-  // Чанк шторки — заздалегідь, щойно є рядки: перший клік по рядку відкриває її без очікування мережі.
+  // The drawer chunk — in advance, as soon as there are rows: the first click on a row opens it without waiting for the network.
   const hasRows = rows.data !== undefined;
   useEffect(() => {
     if (hasRows) void loadEntryDrawer();
@@ -351,9 +351,9 @@ export function RegistryDataPage(): JSX.Element {
   return (
     <Stack gap="md">
       {/*
-       * P3 F13 #841 (b): довідника ще немає — назва дорівнює коду, і шапка читалась «STREAM STREAM 0». Код — один раз,
-       * без лічильника (0 записів у неіснуючому довіднику нічого не означає) і без конструктора цього коду (його
-       * сторінка — той самий 404).
+       * P3 F13 #841 (b): the registry does not exist yet — the name equals the code, and the header read "STREAM STREAM 0". The code — once,
+       * without a counter (0 entries in a non-existent registry mean nothing) and without the constructor of this code (its
+       * page is the same 404).
        */}
       <PageHeader
         title={name}
@@ -417,7 +417,7 @@ export function RegistryDataPage(): JSX.Element {
       )}
 
       {gasMissing ? (
-        // Довідника складу газу ще немає: смуга «керується сторінкою Склад газу» вище вже пояснює, що робити.
+        // The gas composition registry does not exist yet: the "managed by the Gas composition page" strip above already explains what to do.
         null
       ) : (
         <>
@@ -445,7 +445,7 @@ export function RegistryDataPage(): JSX.Element {
                   {t('registries.newEntry')}
                 </Button>
               )}
-              {/* RT-16: експорт — записи, чинні на ту саму дату, що й сітка. */}
+              {/* RT-16: export — entries valid on the same date as the grid. */}
               <RegistryExportButton registryCode={code} asOf={asOf} />
             </FilterRow>
             <Text size="sm" c="dimmed" aria-live="polite" data-testid="registry-data-status">
@@ -468,7 +468,7 @@ export function RegistryDataPage(): JSX.Element {
               ) : undefined
             }
             skeleton="table"
-            // ⛔ Відмова опису: повторювати треба САМЕ опис — інакше «повторити» мертва.
+            // ⛔ Description refusal: it is exactly the description that must be retried — otherwise "retry" is dead.
             onRetry={() =>
               void (systemCodes.error !== null ? systemCodes.refetch() : definition.error !== null ? definition.refetch() : rows.refetch())
             }
@@ -520,7 +520,7 @@ export function RegistryDataPage(): JSX.Element {
   );
 }
 
-/** Підсумок перевірки словами для `aria-live`: «2 errors, 1 warning». */
+/** Check summary in words for `aria-live`: "2 errors, 1 warning". */
 function summaryOf(result: RegistryBatchResult): string {
   const errors = result.rows.reduce((sum, row) => sum + row.errors.length, 0);
   const warnings = (result.rules ?? []).length;

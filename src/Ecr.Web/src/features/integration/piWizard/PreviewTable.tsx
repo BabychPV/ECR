@@ -4,8 +4,8 @@ import { t } from '@/shared/i18n';
 import { cellText } from './wizardModel';
 
 /**
- * Рядки з PI (макет 11.12, екрани 2–3): перші колонки, решта — «+ N cols». Довге значення обрізається з підказкою
- * (`title`) і не ламає рядок.
+ * Rows from PI (layout 11.12, screens 2–3): the first columns, the rest — "+ N cols". A long value is truncated with a hint
+ * (`title`) and does not break the row.
  */
 export function PreviewTable({
   columns,

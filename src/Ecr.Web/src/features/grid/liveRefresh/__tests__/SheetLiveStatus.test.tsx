@@ -51,7 +51,7 @@ interface Answer {
   readonly revision: string;
   readonly state: string;
   readonly statusChanged?: boolean;
-  /** Чужа зміна ДАНИХ у тій самій відповіді маркера (таблиця 11). */
+  /** Another person's DATA change in the same marker response (table 11). */
   readonly dataChanged?: boolean;
 }
 
@@ -287,9 +287,9 @@ describe('Live status (LIVE-STATUS)', () => {
   });
 
   /*
-   * ✎ e2e-stand RC b18 (liveStatus.spec): правку A, помічену попереднім опитуванням («Updated by A», пріоритет 5), і перехід
-   * стану після подання публікували з ОДНАКОВИМ пріоритетом — «Status changed by A: Submitted» ховалося за «+1 more», B не
-   * бачив, що аркуш тепер чекає його рішення. Мутація: `priority={5}` у live-status — червоний.
+   * ✎ e2e-stand RC b18 (liveStatus.spec): edit A, marked by the previous poll ("Updated by A", priority 5), and the state transition
+   * after submission were published with the SAME priority — "Status changed by A: Submitted" hid behind "+1 more", B did not
+   * see that the sheet now awaits their decision. Mutation: `priority={5}` in live-status — red.
    */
   it('on the page notice line a status transition wins over an earlier «Updated by» of the same user', async () => {
     answers = [

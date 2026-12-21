@@ -63,10 +63,10 @@ describe('row keys in human text', () => {
   it('attention rows and chips carry no key', () => {
     expect(addressChip(Guid, 'C1')).not.toMatch(Hex32);
     expect(addressChip('LTD-A01', 'C1')).toBe('LTD-A01 · C1');
-    // Адреса інспектора: службовий ключ → підпис рядка з сітки.
+    // Inspector address: service key → the row label from the grid.
     expect(addressChip(Guid, 'C1', 'Row 3')).toBe('Row 3 · C1');
     expect(addressChip(Guid, 'C1', 'row 3')).toBe('Row 3 · C1');
-    // ✎ DOCUX 27.11: підпис сітки — завжди, коли є (як у рядку формули): згенерований ключ «p1-T3_00-0018» теж не код для людини.
+    // ✎ DOCUX 27.11: the grid label — always when present (as in the formula bar): a generated key "p1-T3_00-0018" is not a human-readable code either.
     expect(addressChip('LTD-A01', 'C1', 'Row 3')).toBe('Row 3 · C1');
     expect(addressChip('p1-T3_00-0018', 'Type of fuel', 'row 18')).toBe('Row 18 · Type of fuel');
     expect(calcErrorSourceText({ tableCode: 'T', columnCode: 'C', rowKey: Guid } as never)).toBe('T · C');

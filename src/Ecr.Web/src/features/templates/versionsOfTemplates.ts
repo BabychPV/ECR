@@ -5,24 +5,24 @@ import type { TemplateVersionSummary } from '@/api/types';
 import { templateVersionsQuery } from './templateQueries';
 
 /*
- * ⚠ Окремим модулем від 	emplateQueries.ts (рецензія L10, M3): пул потрібен лише діалогу створення проєкту, а
- * 	emplateQueries статично тягне TemplateVersionPage на межі бюджету D-132 — кожен байт там на рахунку.
+ * ⚠ A separate module from templateQueries.ts (review L10, M3): the pool is needed only by the project creation dialog, while
+ * templateQueries statically pulls `TemplateVersionPage` at the edge of the D-132 budget — every byte there counts.
  */
 
-/** Скільки шаблонів читаються одночасно в `versionsOfTemplatesQuery`. */
+/** How many templates are read at once in `versionsOfTemplatesQuery`. */
 export const VersionsConcurrency = 4;
 
 /**
- * Версії КІЛЬКОХ шаблонів — по шаблону, але не більше `VersionsConcurrency` запитів одночасно (рецензія L10, L5).
+ * Versions of SEVERAL templates — per template, but at most `VersionsConcurrency` requests at once (review L10, L5).
  *
- * ⛔ Діалог створення проєкту ставив `useQueries` на КОЖЕН шаблон переліку — одночасно; із переліком на всі сторінки
- * (PSS-19c) це сотні запитів в одну мить. Пакетний `GET /templates/versions?ids=` тут не годиться: сервер віддає в
- * ньому лише перші 100 версій шаблону (`PerTemplateVersionLimit`) від найстаріших — найновіші опубліковані, які й
- * обирають для нового проєкту, на довгій історії мовчки зникли б. Тож — той самий повний перелік версій на шаблон
- * (`templateVersionsQuery`, його ключ і кеш), лише пулом із чотирьох.
+ * ⛔ The project creation dialog put `useQueries` on EVERY template of the list — at once; with a list of all pages
+ * (PSS-19c) that is hundreds of requests in one instant. The batch `GET /templates/versions?ids=` is not suitable here: the server returns in
+ * it only the first 100 versions of a template (`PerTemplateVersionLimit`) from the oldest — the newest published ones, which are
+ * chosen for a new project, would silently vanish on a long history. So — the same full version list per template
+ * (`templateVersionsQuery`, its key and cache), only through a pool of four.
  *
- * ⚠ Відповідь — масив у порядку `templateIds`. Кожен шаблон читається через `fetchQuery` під своїм ключем
- * `versionsOf(id)`: картка шаблону й крихти беруть звідти ж, без другого запиту.
+ * ⚠ The response is an array in `templateIds` order. Each template is read via `fetchQuery` under its own key
+ * `versionsOf(id)`: the template card and breadcrumbs take from the same place, without a second request.
  */
 export function versionsOfTemplatesQuery(client: QueryClient, templateIds: readonly number[]) {
   return {

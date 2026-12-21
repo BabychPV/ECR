@@ -4,8 +4,8 @@ import { act, renderHook } from '@testing-library/react';
 import { useMatrixSpec } from '../useMatrixSpec';
 
 /**
- * Редактор набору: після Delete чи зняття приєднання матриця мала малюватись зі СТАРИМ описом (відкладене значення) і
- * наздоганяти з запізненням ~0,5 с. Тест фіксує перше малювання після зміни: разова дія дає свіжий опис одразу.
+ * Dataset editor: after Delete or join removal the matrix had to be drawn with the OLD description (the deferred value) and
+ * catch up with a ~0.5 s delay. The test records the first render after the change: a one-off action gives a fresh description at once.
  */
 function setup(): { readonly seen: string[]; readonly api: { current: { change: (v: string, urgent: boolean) => void } } } {
   const seen: string[] = [];

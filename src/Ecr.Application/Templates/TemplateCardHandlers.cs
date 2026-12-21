@@ -314,7 +314,7 @@ public sealed class SetTemplateDocumentPolicyHandler(
         }
 
         return new DomainException(
-            "ECR-TMPL-0409", $"Шаблон {templateId}: у проєктах уже більше документів, ніж {max}; ліміт не задано.", details);
+            "ECR-TMPL-0409", $"Template {templateId}: projects already hold more documents than {max}; the limit was not set.", details);
     }
 
     /// <summary>B4: 409 — ліміт потребує проєктів одного року; називаються лише проєкти, відомі викликачеві.</summary>
@@ -349,7 +349,7 @@ public sealed class SetTemplateDocumentPolicyHandler(
         }
 
         return new DomainException(
-            "ECR-TMPL-0409", $"Шаблон {templateId}: у проєктах уже по кілька документів; «один документ на проєкт» не вмикається.", details);
+            "ECR-TMPL-0409", $"Template {templateId}: projects already hold several documents each; 'one document per project' cannot be enabled.", details);
     }
 }
 

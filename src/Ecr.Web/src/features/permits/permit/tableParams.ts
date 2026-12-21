@@ -1,8 +1,8 @@
 /*
- * Параметри адреси вкладки таблиці — окремо від `TableTab.tsx`: сторінка дозволу чистить `?panel=` при зміні вкладки,
- * а сама вкладка таблиці їде окремим чанком (бюджет маршруту `PermitPage`, D-132).
+ * Address parameters of the table tab — apart from `TableTab.tsx`: the permit page clears `?panel=` when the tab changes,
+ * while the table tab itself travels as a separate chunk (route budget `PermitPage`, D-132).
  */
 
-/** Параметр адреси відкритої шторки: `<код таблиці>:<id рядка>` або `<код таблиці>:__new`. */
+/** Address parameter of the open drawer: `<table code>:<row id>` or `<table code>:__new`. */
 export const PanelParam = 'panel';
 export const NewRowId = '__new';

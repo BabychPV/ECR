@@ -6,7 +6,7 @@ using Microsoft.AspNetCore.Mvc;
 namespace Ecr.Api.Controllers;
 
 /// <summary>
-/// Мова виразів: перевірка тексту і склад мови для редактора (<c>ФВ-9.15a</c>).
+/// Expression language: text validation and language composition for the editor (<c>FR-9.15a</c>).
 /// </summary>
 [ApiController]
 [Route("api/v1/expressions")]
@@ -27,9 +27,9 @@ public sealed class ExpressionsController(
     /// дужок обертається сотнями мільйонів лексем і кладе процес пам'яттю, ще
     /// не дійшовши до парсера. Дві різні смерті — дві різні межі.
     ///
-    /// ⚠ 64 КіБ — це приблизно тисячократний запас: найдовша формула корпусу
-    /// має 55 символів. Ціна помилки несиметрична: надто мала стеля зламала б
-    /// легітимну роботу, надто велика лише лишає вікно вужчим, ніж могло бути.
+    /// ⚠ 64 KiB is roughly a thousandfold margin: the longest formula in the corpus
+    /// has 55 characters. The cost of error is asymmetric: a ceiling that is too small would break
+    /// legitimate work, one that is too large merely leaves the window wider than it could be.
     ///
     /// ⚠ Саме ОБМЕЖЕННЯ виконує ASP.NET Core, не ми; тест
     /// <c>ExpressionEndpointLimitsTests</c> фіксує, що ендпоінт його ОГОЛОШУЄ

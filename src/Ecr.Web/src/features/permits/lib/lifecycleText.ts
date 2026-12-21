@@ -3,15 +3,15 @@ import { formatDate } from '@/shared/format';
 import { t } from '@/shared/i18n';
 
 /**
- * PUI-10: дата в кінці речення. Російське `formatDate` повертає «10 янв. 2027 г.» - крапка скорочення «г.» сама
- * закінчує речення, а крапка шаблону після `{to}` давала «г..». Тут знімається ОДНА кінцева крапка; для en/kz
- * (без крапки в кінці дати) рядок не змінюється.
+ * PUI-10: a date at the end of a sentence. The Russian `formatDate` returns "10 янв. 2027 г." - the abbreviation dot of "г." itself
+ * ends the sentence, while the template's dot after `{to}` produced "г..". Here ONE trailing dot is removed; for en/kz
+ * (no dot at the end of a date) the string is unchanged.
  */
 export function sentenceDate(text: string): string {
   return text.endsWith('.') ? text.slice(0, -1) : text;
 }
 
-/** Ключ відмови `422 ECR-PRM-0422`: дата завершення поза вікном дозволу (`PermitErrors.EndDateOutOfRange`). */
+/** /** Refusal key `422 ECR-PRM-0422`: the end date is outside the permit window (`PermitErrors.EndDateOutOfRange`). */
 export const EndDateOutOfRangeKey = 'err.ECR-PRM-0422.endDateOutOfRange';
 
 const IsoDate = /^\d{4}-\d{2}-\d{2}$/;
@@ -21,8 +21,8 @@ function humanDate(value: unknown): string {
 }
 
 /**
- * PUI-5: текст відмови «дата завершення поза вікном» з датами за локаллю інтерфейсу. Сервер кладе у підстановки сирі
- * ISO-дати (`2026-10-20`), а `showApiError` підставив би їх як є. Для інших відмов - `null`: їх показує `showApiError`.
+ * PUI-5: the refusal text "end date outside the window" with dates by the interface locale. The server puts raw
+ * ISO dates (`2026-10-20`) into substitutions, and `showApiError` would substitute them as is. For other refusals - `null`: they are shown by `showApiError`.
  */
 export function endDateOutOfRangeText(error: unknown): string | null {
   if (!(error instanceof EcrApiError)) return null;

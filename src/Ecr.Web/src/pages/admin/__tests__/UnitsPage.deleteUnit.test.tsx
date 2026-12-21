@@ -8,8 +8,8 @@ import { UnitsPage } from '../UnitsPage';
 import { testTheme } from '@/test/render';
 
 /**
- * Директива №15, BE-15: діалог видалення одиниці СПЕРШУ показує залежних, а
- * на відмову `409 ECR-UOM-0409` — перелік із самої відмови замість «повторити».
+ * Directive No. 15, BE-15: the unit delete dialog FIRST shows dependents, and
+ * on a `409 ECR-UOM-0409` rejection — the list from the rejection itself instead of "retry".
  */
 
 const SeededStrings: Record<string, string> = {
@@ -49,7 +49,7 @@ function mockApi(options: {
   deleteStatus: 204 | 409;
 }): Api {
   const deleteCalls: string[] = [];
-  // ⚠ Множники рядками: `decimal` у відповідях їде рядком (`e470777a`).
+  // ⚠ Factors as strings: `decimal` in responses travels as a string (`e470777a`).
   let units = [
     {
       id: 1,
@@ -163,7 +163,7 @@ async function openDialog(): Promise<HTMLElement> {
     </MantineProvider>,
   );
 
-  // UI-21: «Remove» — у шторці одиниці, а не кнопкою в рядку.
+  // UI-21: "Remove" — in the unit drawer, not as a button in the row.
   fireEvent.click(await screen.findByRole('button', { name: 'lb' }));
   const drawer = await screen.findByRole('dialog', { name: /lb/ });
   fireEvent.click(within(drawer).getByRole('button', { name: 'Remove' }));
@@ -188,14 +188,14 @@ describe('UnitsPage: видалення одиниці (BE-15)', () => {
     expect(await within(dialog).findByText('Referenced in 23 place(s):')).toBeTruthy();
     expect(within(dialog).getByText('Fuel.Mass')).toBeTruthy();
 
-    // ⚠ `ConfirmModal` (X-23): підтвердження є, але недоступне — вело б у відому відмову.
+    // ⚠ `ConfirmModal` (X-23): confirmation exists but is unavailable — it would lead to a known rejection.
     expect(within(dialog).getByRole('button', { name: 'Remove' })).toHaveProperty('disabled', true);
     expect(api.deleteCalls).toHaveLength(0);
   });
 
   it('вид залежного — назвою з каталогу, невідомий — сирим значенням у <code>', async () => {
-    // ⛔ До спільного `UsageKindLabel` бейдж показував `kind` як є
-    // («derivedUnit»), хоча каталог назву вже мав би.
+    // ⛔ Before the shared `UsageKindLabel` the badge showed `kind` as is
+    // ("derivedUnit"), although the catalog should already have had the name.
     mockApi({
       permissions: ['Uom.EditCatalog'],
       usage: {
@@ -228,7 +228,7 @@ describe('UnitsPage: видалення одиниці (BE-15)', () => {
     expect(unknown.querySelector('code')?.textContent).toBe('futureThing');
     expect(list.textContent).not.toContain('derivedUnit');
 
-    // ⛔ R-20: бейдж (`<div>`) більше не лежить усередині абзацу (`<p>`).
+    // ⛔ R-20: the badge (`<div>`) no longer sits inside a paragraph (`<p>`).
     expect(list.querySelector('p .mantine-Badge-root')).toBeNull();
   });
 
@@ -246,7 +246,7 @@ describe('UnitsPage: видалення одиниці (BE-15)', () => {
       expect(document.activeElement).toBe(within(dialog).getByRole('button', { name: 'Cancel' }));
     });
 
-    // ⚠ Поки перевірка не повернулася, підтвердження недоступне.
+    // ⚠ Until the check returns, confirmation is unavailable.
     await within(dialog).findByText('Nothing refers to this unit.');
     expect(within(dialog).getByRole('button', { name: 'Remove' })).toHaveProperty('disabled', false);
   });
@@ -273,7 +273,7 @@ describe('UnitsPage: видалення одиниці (BE-15)', () => {
   });
 
   it('відмова 409 показує залежних із самої відмови замість «повторити»', async () => {
-    // Посилання з'явилось, поки діалог стояв відкритий: перелік казав «0».
+    // A reference appeared while the dialog stood open: the list said "0".
     mockApi({
       permissions: ['Uom.EditCatalog'],
       usage: { total: 0, items: [] },
@@ -310,7 +310,7 @@ describe('UnitsPage: видалення одиниці (BE-15)', () => {
     fireEvent.click(await within(await screen.findByRole('table')).findByRole('button', { name: 'lb' }));
     const drawer = await screen.findByRole('dialog', { name: /lb/ });
 
-    // Шторка відкрилася, але без права в ній немає ні «Remove», ні «Edit».
+    // The drawer opened, but without the permission it has neither "Remove" nor "Edit".
     expect(within(drawer).getByRole('button', { name: 'Convert' })).toBeTruthy();
     expect(within(drawer).queryByRole('button', { name: 'Remove' })).toBeNull();
     expect(within(drawer).queryByRole('button', { name: 'Edit' })).toBeNull();

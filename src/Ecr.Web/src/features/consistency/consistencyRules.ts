@@ -1,11 +1,11 @@
 import { t } from '@/shared/i18n';
 
 /**
- * Правила нічної перевірки узгодженості в порядку показу — той самий перелік, що `ConsistencyCheckJob.KnownRules`
- * на сервері (сторож `ConsistencyRuleCatalogTests` звіряє обидва й ключі каталогу `consistency.rule.<CODE>`).
+ * Rules of the nightly consistency check in display order — the same list as `ConsistencyCheckJob.KnownRules`
+ * on the server (the `ConsistencyRuleCatalogTests` guard checks both and the catalog keys `consistency.rule.<CODE>`).
  *
- * ⚠ Аудит 24.11: фільтр «Rule» був вільним текстом, і з нулем знахідок людина не могла дізнатися, які правила взагалі
- * існують. Тепер — перелік відомих кодів із людськими назвами.
+ * ⚠ Audit 24.11: the "Rule" filter was free text, and with zero findings a person could not learn which rules exist at
+ * all. Now — a list of known codes with human names.
  */
 export const ConsistencyRuleCodes = [
   'ORPHANED_CELL',
@@ -22,15 +22,21 @@ export const ConsistencyRuleCodes = [
   'CALC_ISSUE_WITHOUT_RUN',
   'OUTPUT_WITHOUT_BINDING',
   'BINDING_DEAD_COLUMN',
+  'CALC_DUPLICATE_CURRENT_RESULT',
+  'CALC_CURRENT_RUN_NOT_SUCCEEDED',
+  'CALC_UNMARKED_INPUT_CHANGE',
+  'CALC_PERIOD_MIXED_RUNS',
+  'CALC_ORPHAN_CURRENT_RESULT',
+  'CALC_DUPLICATE_SOURCE_ROW',
 ] as const;
 
-/** Код правила, відомий клієнтові. */
+/** A rule code known to the client. */
 export type ConsistencyRuleCode = (typeof ConsistencyRuleCodes)[number];
 
 /**
- * Людська назва правила мовою інтерфейсу; невідомий код — як є.
+ * A human rule name in the interface language; an unknown code — as is.
  *
- * ⚠ Ключі — ЛІТЕРАЛАМИ: сторожі каталогу шукають саме виклик `t('…')`, складеного ключа вони не побачили б.
+ * ⚠ Keys are LITERALS: the catalog guards look exactly for a `t('…')` call, and would not see a composed key.
  */
 export function ruleLabel(code: string): string {
   switch (code) {
@@ -62,6 +68,18 @@ export function ruleLabel(code: string): string {
       return t('consistency.rule.OUTPUT_WITHOUT_BINDING');
     case 'BINDING_DEAD_COLUMN':
       return t('consistency.rule.BINDING_DEAD_COLUMN');
+    case 'CALC_DUPLICATE_CURRENT_RESULT': // hardcode-ok: server rule code
+      return t('consistency.rule.CALC_DUPLICATE_CURRENT_RESULT');
+    case 'CALC_CURRENT_RUN_NOT_SUCCEEDED': // hardcode-ok: server rule code
+      return t('consistency.rule.CALC_CURRENT_RUN_NOT_SUCCEEDED');
+    case 'CALC_UNMARKED_INPUT_CHANGE': // hardcode-ok: server rule code
+      return t('consistency.rule.CALC_UNMARKED_INPUT_CHANGE');
+    case 'CALC_PERIOD_MIXED_RUNS': // hardcode-ok: server rule code
+      return t('consistency.rule.CALC_PERIOD_MIXED_RUNS');
+    case 'CALC_ORPHAN_CURRENT_RESULT': // hardcode-ok: server rule code
+      return t('consistency.rule.CALC_ORPHAN_CURRENT_RESULT');
+    case 'CALC_DUPLICATE_SOURCE_ROW': // hardcode-ok: server rule code
+      return t('consistency.rule.CALC_DUPLICATE_SOURCE_ROW');
     default:
       return code;
   }

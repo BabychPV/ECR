@@ -7,12 +7,12 @@ import { SmtpSettingsPanel } from '@/features/notifications/SmtpSettingsPanel';
 import { testTheme } from '@/test/render';
 
 /**
- * SMTP-панель (`D-263`): стани «очікування / відмова → повтор / не налаштовано», доступні імена
- * полів, і подвійний клік, що не шле другий запит.
+ * The SMTP panel (`D-263`): the states "waiting / failure → retry / not configured", accessible names
+ * of the fields, and a double click that does not send a second request.
  *
- * Мутаційні докази (лише локально): без `if (save.isPending) return` — два `PUT` замість одного;
- * без `if (test.isPending) return` — дві проби; `t(key)` замість категорії у відмові проби — сирий
- * текст сервера в сповіщенні.
+ * Mutation proofs (local only): without `if (save.isPending) return` - two `PUT`s instead of one;
+ * without `if (test.isPending) return` - two probes; `t(key)` instead of the category in the probe failure - the raw
+ * server text in the notification.
  */
 
 const Refusal = {
@@ -45,7 +45,7 @@ interface Call {
 }
 
 interface Script {
-  /** Відповіді на `GET` по черзі; остання повторюється. */
+  /** Answers to `GET` in turn; the last one repeats. */
   readonly reads: (() => Promise<Response>)[];
   readonly write?: () => Promise<Response>;
   readonly test?: () => Promise<Response>;
@@ -59,7 +59,7 @@ const json = (body: unknown, status = 200): Promise<Response> =>
     }),
   );
 
-/** Відповідь, що приходить лише після `release()`: запит «у дорозі» під час другого кліку. */
+/** An answer that arrives only after `release()`: the request "in flight" during the second click. */
 function later(body: unknown): { readonly reply: () => Promise<Response>; readonly release: () => void } {
   let release: () => void = () => undefined;
   const gate = new Promise<void>((resolve) => {
@@ -109,7 +109,7 @@ function show(): void {
   );
 }
 
-/** Дати другому кліку час дійти до мережі, якби обробник його пропустив. */
+/** Give the second click time to reach the network, had the handler let it through. */
 const settle = async (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 60));
 
 const count = (calls: Call[], method: string, suffix: string): number =>
@@ -117,8 +117,8 @@ const count = (calls: Call[], method: string, suffix: string): number =>
 
 afterEach(() => {
   vi.unstubAllGlobals();
-  // ⛔ Сховище сповіщень Mantine — одне на модуль: без цього «smtp.saved» сусіда (role=alert)
-  // під `--sequence.shuffle` діставалося тесту «відмова» замість його власної помилки.
+  // ⛔ The Mantine notification store is one per module: without this the neighbour's "smtp.saved" (role=alert)
+  // under `--sequence.shuffle` went to the "failure" test instead of its own error.
   notifications.cleanQueue();
   notifications.clean();
 });
@@ -177,18 +177,18 @@ describe('SmtpSettingsPanel — стани', () => {
     await screen.findByRole('textbox', { name: /smtp\.host/ });
     expect(document.querySelector('[data-smtp-source="none"]')?.textContent).toContain('smtp.source.none');
 
-    // Кожне поле — з доступним ім'ям: читалка не оголошує «поле редагування» без підпису.
+    // Every field has an accessible name: a reader does not announce an "edit field" without a label.
     for (const name of [/smtp\.port/, /smtp\.from⟧/, /smtp\.fromName/, /smtp\.testTo/]) {
       expect(screen.getByRole('textbox', { name })).toBeDefined();
     }
     expect(screen.getByRole('switch', { name: /smtp\.enabled/ })).toBeDefined();
-    // Без пароля в способі входу полів облікового запису немає.
+    // Without a password in the sign-in method there are no account fields.
     expect(screen.queryByLabelText(/smtp\.password/)).toBeNull();
 
     expect(screen.getByRole('button', { name: /smtp\.save/ })).toHaveProperty('disabled', true);
     expect(screen.getByRole('button', { name: /smtp\.testSend/ })).toHaveProperty('disabled', true);
 
-    // Незбережена правка: проба пішла б зі СТАРИМИ налаштуваннями — кнопка проби неактивна.
+    // An unsaved edit: the probe would go with the OLD settings - the probe button is inactive.
     fireEvent.change(screen.getByRole('textbox', { name: /smtp\.testTo/ }), { target: { value: 'me@corp.example' } });
     expect(screen.getByRole('button', { name: /smtp\.testSend/ })).toHaveProperty('disabled', false);
     fireEvent.change(screen.getByRole('textbox', { name: /smtp\.host/ }), { target: { value: 'relay.corp.example' } });
@@ -208,7 +208,7 @@ describe('SmtpSettingsPanel — стани', () => {
     fireEvent.click(save);
     await waitFor(() => expect(count(calls, 'PUT', '/notifications/smtp')).toBe(1));
 
-    // Другий клік до порогу спінера: кнопка ще активна, стримує лише обробник.
+    // The second click before the spinner threshold: the button is still active, only the handler holds it back.
     expect(save).toHaveProperty('disabled', false);
     fireEvent.click(save);
     await settle();

@@ -3,22 +3,22 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Ecr.Adapters.PiAf;
 
-/// <summary>Реєстрація адаптерів PI AF.</summary>
+/// <summary>Registration of the PI AF adapters.</summary>
 public static class DependencyInjection
 {
-    /// <summary>Додає обидва транспорти читання.</summary>
+    /// <summary>Adds both read transports.</summary>
     /// <remarks>
-    /// ⚠ Обидва транспорти реєструються ЗАВЖДИ, а вибір між ними — це
-    /// <c>ext.DataSource.Transport</c>, тобто налаштування, а не гілка коду
-    /// (ФВ-11.2). Реєструвати «той, що потрібен», означало б, що зміна
-    /// джерела в конфігурації потребує перезбирання.
+    /// ⚠ Both transports are ALWAYS registered, and the choice between them is
+    /// <c>ext.DataSource.Transport</c>, i.e. a setting, not a code branch
+    /// (FR-11.2). Registering "the one that is needed" would mean that changing a
+    /// source in configuration requires a rebuild.
     ///
-    /// ⛔ <c>IExternalDataSink</c> не реєструється ніколи — його не існує
-    /// (D-44): система читає із зовнішніх джерел і не пише в них.
+    /// ⛔ <c>IExternalDataSink</c> is never registered - it does not exist
+    /// (D-44): the system reads from external sources and does not write to them.
     /// </remarks>
-    /// <param name="services">Контейнер.</param>
-    /// <param name="collection">Нарізка й видалення зниклих точок (D-462); <c>null</c> — типові значення продукту.</param>
-    /// <param name="piSqlClient">Налаштування PI SQL Client (D-462); <c>null</c> — типові.</param>
+    /// <param name="services">Container.</param>
+    /// <param name="collection">Chunking and deletion of vanished points (D-462); <c>null</c> - product defaults.</param>
+    /// <param name="piSqlClient">PI SQL Client settings (D-462); <c>null</c> - defaults.</param>
     public static IServiceCollection AddPiAfAdapters(
         this IServiceCollection services,
         CollectionRunnerOptions? collection = null,
@@ -28,54 +28,54 @@ public static class DependencyInjection
 
         services.AddSingleton(piSqlClient ?? new PiSqlClientOptions(null));
 
-        // HttpClient через фабрику: власноруч створений і збережений у полі
-        // клієнт тримає з'єднання після зміни DNS, і збір починає ходити на
-        // адресу, якої вже немає.
+        // HttpClient via a factory: a client created by hand and stored in a field
+        // keeps connections after a DNS change, and collection starts going to an
+        // address that no longer exists.
         //
-        // ⚠ Таймаут — 30 с, а не типові 100 с (Q-250). GetAsync повторює
-        // відповідь 5xx/таймаут до трьох разів із паузами 2 с і 4 с
-        // (PiWebApiDataSource.MaxAttempts/RetryDelay): при дефолтних 100 с
-        // одна лише «напівживу» відповідь джерела (TCP приймає, тіла не
-        // віддає) розтягувала одну спробу збору до ~306 с (3×100 с + 2 с +
-        // 4 с), тримаючи воркер Quartz (пул за замовчуванням ~10) увесь цей
-        // час — а `CollectionRunner.RunAsync` іде по інтервалах і атрибутах
-        // ПОСЛІДОВНО, тож повільне джерело множило цю затримку на кожен
-        // крок наздоганяння. Немає задокументованого SLA відповіді PI Web
-        // API в цьому репозиторії — 30 с узято як практичний поріг «досить
-        // повільно, щоб не чекати», не з довідника постачальника.
+        // ⚠ The timeout is 30 s, not the default 100 s (Q-250). GetAsync retries
+        // a 5xx/timeout response up to three times with pauses of 2 s and 4 s
+        // (PiWebApiDataSource.MaxAttempts/RetryDelay): with the default 100 s
+        // a single "half-alive" source response (TCP accepts, no body
+        // is returned) stretched one collection attempt to ~306 s (3x100 s + 2 s +
+        // 4 s), holding a Quartz worker (default pool ~10) for all that
+        // time - and `CollectionRunner.RunAsync` goes through intervals and attributes
+        // SEQUENTIALLY, so a slow source multiplied this delay on every
+        // catch-up step. There is no documented PI Web
+        // API response SLA in this repository - 30 s was taken as a practical threshold of "slow
+        // enough not to wait", not from the vendor's reference.
         services.AddHttpClient<PiWebApiDataSource>()
             .ConfigureHttpClient(c => c.Timeout = TimeSpan.FromSeconds(30))
             .ConfigurePrimaryHttpMessageHandler(
                 () => PiWebApiAuthentication.CreatePrimaryHandler(PiWebApiAuthMode.Bearer));
 
-        // Режим Negotiate (секрет `Negotiate` або відсутній, D-34) — окремий
-        // клієнт: облікові дані процесу — властивість ОБРОБНИКА, а не запиту,
-        // тож заголовкові режими й Windows-автентифікація не можуть ділити
-        // один пул з'єднань. Таймаут той самий, що вище (Q-250).
+        // Negotiate mode (secret `Negotiate` or absent, D-34) - a separate
+        // client: process credentials are a property of the HANDLER, not the request,
+        // so header modes and Windows authentication cannot share
+        // one connection pool. The timeout is the same as above (Q-250).
         services.AddHttpClient(PiWebApiAuthentication.NegotiateClientName)
             .ConfigureHttpClient(c => c.Timeout = TimeSpan.FromSeconds(30))
             .ConfigurePrimaryHttpMessageHandler(
                 () => PiWebApiAuthentication.CreatePrimaryHandler(PiWebApiAuthMode.Negotiate));
 
-        // ⛔ Через ТИПІЗОВАНИЙ клієнт, а не `AddScoped<IExternalDataSource,
-        // PiWebApiDataSource>()`. Різниця не стильова: друга форма будує
-        // адаптер сама і бере `HttpClient` із контейнера — тобто клієнт із
-        // ІМЕНЕМ `""`, якого не торкнулося жодне налаштування вище. Саме на
-        // ньому й ходив збір: таймаут 30 с (Q-250) не діяв, лишалися типові
-        // 100 с, і «напівжива» відповідь джерела розтягувала одну спробу до
-        // ~306 с — рівно та поведінка, яку той коментар описує як виправлену.
-        // Знайдено `BE-21`: перевірка з'єднання в тесті пішла в справжню
-        // мережу попри підмінений транспорт названого клієнта.
+        // ⛔ Via a TYPED client, not `AddScoped<IExternalDataSource,
+        // PiWebApiDataSource>()`. The difference is not stylistic: the second form builds
+        // the adapter itself and takes `HttpClient` from the container - i.e. the client with
+        // the NAME `""`, which none of the configuration above touched. Collection
+        // went through exactly that one: the 30 s timeout (Q-250) had no effect, the default
+        // 100 s remained, and a "half-alive" source response stretched one attempt to
+        // ~306 s - exactly the behavior that comment describes as fixed.
+        // Found as `BE-21`: a connection test in a test went to the real
+        // network despite the replaced transport of the named client.
         services.AddScoped<IExternalDataSource>(sp => sp.GetRequiredService<PiWebApiDataSource>());
         services.AddScoped<IExternalDataSource, PiSqlClientDataSource>();
 
-        // P-1126-SRCCRED: перевірка з тіла форми (§13.1) і скидання пулу ODBC після заміни облікових даних (R-20).
+        // P-1126-SRCCRED: validation from the form body (§13.1) and ODBC pool reset after a credentials change (R-20).
         services.AddScoped<IExternalConnectionProbe, PiSqlClientDataSource>();
 
-        // ✎ integ-calc-pi-1: потоки розрахунку читають вʼюхи PI SQL Client таблицею (параметри → позиційні `?`) і ID подій для звірки.
+        // ✎ integ-calc-pi-1: calculation flows read PI SQL Client views as a table (parameters → positional `?`) and event IDs for reconciliation.
         services.AddScoped<IExternalTableSource, PiSqlClientDataSource>();
         services.AddScoped<IExternalEventIdSource, PiSqlClientDataSource>();
-        // ✎ integ-pi-source-wizard: колонки вʼюх/табличних функцій RTQP і попередній перегляд для майстра «Add PI data».
+        // ✎ integ-pi-source-wizard: RTQP view/table function columns and a preview for the "Add PI data" wizard.
         services.AddScoped<ISourceObjectCatalog, PiSqlClientDataSource>();
         services.AddSingleton<IConnectionPoolReset, OdbcPoolReset>();
 
@@ -84,8 +84,8 @@ public static class DependencyInjection
         services.AddScoped<PiAfCatalogReader>();
         services.AddScoped<ISourceCatalogReader>(sp => sp.GetRequiredService<PiAfCatalogReader>());
 
-        // ⚠ Фабрикою, а не `AddScoped<ICollectionRunner, CollectionRunner>()`: налаштування D-462 — record, і
-        // контейнер не підставляв би його в необов'язковий параметр збирача (решта необов'язкових — дефолти тестів).
+        // ⚠ Via a factory, not `AddScoped<ICollectionRunner, CollectionRunner>()`: the D-462 settings are a record, and
+        // the container would not substitute it into the collector's optional parameter (the other optional ones are test defaults).
         var runnerOptions = collection ?? CollectionRunnerOptions.Default;
         services.AddScoped<ICollectionRunner>(sp => new CollectionRunner(
             sp.GetServices<IExternalDataSource>(),
@@ -99,7 +99,7 @@ public static class DependencyInjection
     }
 }
 
-/// <summary>Скидає пул ODBC процесу (R-20): з'єднання зі старим паролем не повертаються з пулу драйвер-менеджера.</summary>
+/// <summary>Resets the process ODBC pool (R-20): connections with the old password do not return from the driver manager pool.</summary>
 public sealed class OdbcPoolReset : IConnectionPoolReset
 {
     /// <inheritdoc />

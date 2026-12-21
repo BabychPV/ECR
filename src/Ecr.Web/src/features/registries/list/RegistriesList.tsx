@@ -29,21 +29,21 @@ import {
 } from './registryList';
 
 /*
- * ⚠ Шторка — лінивим чанком: `Drawer` Mantine і «де використано» не потрібні,
- * доки рядок не відкрили, а чанк маршруту стоїть під бюджетом D-132.
+ * ⚠ The drawer is a lazy chunk: the Mantine `Drawer` and "where used" are not needed
+ * until a row is opened, and the route chunk is under the D-132 budget.
  */
 const RegistryDetailDrawer = lazy(async () => ({
   default: (await import('./RegistryDetailDrawer')).RegistryDetailDrawer,
 }));
 
 /**
- * Перелік довідників (`UI-35`; макет `screens-data.js` `/admin/registries`,
- * `KIT.md` §3 «сторінка-перелік»): шапка з однією головною дією, смуга
- * показників, рядок фільтрів, таблиця і шторка за `?panel=<code>`.
+ * The registry list (`UI-35`; mockup `screens-data.js` `/admin/registries`,
+ * `KIT.md` §3 "list page"): a header with one main action, a strip of
+ * metrics, a filter row, a table and a drawer by `?panel=<code>`.
  *
- * ⛔ Раніше вхід у довідник був лише `Select` у шапці — огляду «що є» не
- * давав ніхто. Сторінка довідника (`?code=`) лишилася як була: це місце дій
- * над записами (вікно чинності, видалення, імпорт, вплив), шторка веде туди.
+ * ⛔ Previously the entry to a registry was only a `Select` in the header — nobody gave an overview of
+ * "what exists". The registry page (`?code=`) stayed as it was: it is the place for actions
+ * on entries (validity window, deletion, import, impact), and the drawer leads there.
  */
 export function RegistriesList(): JSX.Element {
   const session = useSession();
@@ -52,9 +52,9 @@ export function RegistriesList(): JSX.Element {
   const setParams = useUrlParamsSetter();
   const [statParam, setStat] = useUrlState('stat');
   /*
-   * ⚠ `?panel=` читається тут напряму, а не `useDetailPanel`/`ListPage`: обидва
-   * тягнуть `DetailDrawer` (а з ним `Drawer` Mantine) у чанк маршруту, і
-   * лінива шторка нічого б не заощадила (+6.7 КБ до RegistriesPage, D-132).
+   * ⚠ `?panel=` is read here directly, not via `useDetailPanel`/`ListPage`: both
+   * pull `DetailDrawer` (and with it the Mantine `Drawer`) into the route chunk, and
+   * a lazy drawer would save nothing (+6.7 KB to RegistriesPage, D-132).
    */
   const [panel, setPanel] = useUrlState('panel');
   const [creating, setCreating] = useState(false);
@@ -67,7 +67,7 @@ export function RegistriesList(): JSX.Element {
   const stat = parseStat(statParam);
   const needle = (query ?? '').trim().toLowerCase();
 
-  // ⛔ `undefined` лишається `undefined`: «ще не приїхало» ≠ «довідників немає».
+  // ⛔ `undefined` stays `undefined`: "not arrived yet" ≠ "no registries".
   const rows = useMemo(
     () =>
       registries.data?.filter(
@@ -79,13 +79,13 @@ export function RegistriesList(): JSX.Element {
   const all = registries.data ?? [];
   const opened = panel === null ? undefined : registries.data?.find((registry) => registry.code === panel);
   const canCreate = can(session.data, 'Registry.EditDefinition');
-  // ⛔ У симуляції сеанс лише читає (`isSimulation`): створення довідника заблоковане, як і решта записів.
+  // ⛔ In a simulation the session only reads (`isSimulation`): registry creation is blocked, like the rest of the writes.
   const mayCreate = canCreate && session.data?.isSimulation !== true;
 
   /*
-   * ⚠ Фокус повертається на назву в рядку, з якого шторку відкрили: шторка
-   * лінива, тож `returnFocus` Drawer'а на першому відкритті може не знати
-   * відкривача. Пошук за атрибутом — після рендера без `?panel=`.
+   * ⚠ Focus returns to the name in the row the drawer was opened from: the drawer
+   * is lazy, so the `returnFocus` of the Drawer on the first opening may not know
+   * the opener. The lookup by attribute — after rendering without `?panel=`.
    */
   const closeDrawer = (code: string): void => {
     window.setTimeout(() => {
@@ -127,7 +127,7 @@ export function RegistriesList(): JSX.Element {
         />
       ),
     },
-    // ⛔ `D15-06`: колонка агрегату — лише коли сервер його віддав хоч одному рядку.
+    // ⛔ `D15-06`: the aggregate column — only when the server returned it for at least one row.
     ...(showEntries
       ? [
           {
@@ -155,7 +155,7 @@ export function RegistriesList(): JSX.Element {
             num: true,
             title: t('registries.list.usedInHint'),
             sortValue: (registry: RegistryListItem) => registry.usedInColumns ?? null,
-            // ⚠ Нуль — дані («ніде»), `null` — «не знаю» (без права): різні написи.
+            // ⚠ Zero is data ("nowhere"), `null` is "don't know" (no right): different labels.
             render: (registry: RegistryListItem) =>
               registry.usedInColumns === null || registry.usedInColumns === undefined
                 ? '—'
@@ -198,9 +198,9 @@ export function RegistriesList(): JSX.Element {
       render: (registry) =>
         registry.isTemporal || registry.isHierarchical || isSynced(registry) ? (
           <Group gap="xs" wrap="wrap">
-            {/* ⚠ `tt="none"`: тихі позначки макета (`StatusBadge` quiet), а не капс Mantine.
-                ⚠ `variant="default"` — нейтрально, без кольорової заливки: колір лише для проблем
-                (KIT §1.3; звірка batch-4 з макетом, п.17). */}
+            {/* ⚠ `tt="none"`: quiet marks of the mockup (`StatusBadge` quiet), not Mantine caps.
+                ⚠ `variant="default"` — neutral, without colour fill: colour only for problems
+                (KIT §1.3; batch-4 check against the mockup, item 17). */}
             {registry.isTemporal && (
               <Badge variant="default" tt="none" data-registry-trait="temporal">
                 {t('registries.temporal')}
@@ -224,8 +224,8 @@ export function RegistriesList(): JSX.Element {
   const hasRegistries = all.length > 0;
 
   return (
-    /* ⚠ Будова `ListPage` (шапка → смуга → фільтри → таблиця → шторка), зібрана
-       без нього самого — див. `?panel=` вище. `data-list-page` той самий. */
+    /* ⚠ The structure of `ListPage` (header → strip → filters → table → drawer), assembled
+       without it itself — see `?panel=` above. `data-list-page` is the same. */
     <Stack gap="md" data-list-page="">
       <PageHeader
         title={t('registries.title')}
@@ -234,11 +234,11 @@ export function RegistriesList(): JSX.Element {
         primary={
           mayCreate ? { label: t('registries.newRegistry'), onClick: () => setCreating(true) } : undefined
         }
-        // ⚠ Перемикання master набором (`ФВ-13.10`) — власний вузол із діалогом, не `HeaderAction`.
+        // ⚠ Switching the master by a set (`FR-13.10`) — a node of its own with a dialog, not a `HeaderAction`.
         actions={can(session.data, 'Integration.Manage') ? <SourceKindSwitch registries={all} /> : undefined}
       />
 
-      {/* `D15-06`: без довідників смуги й фільтрів немає — лише порожній стан таблиці. */}
+      {/* `D15-06`: without registries there is no strip or filters — only the table empty state. */}
       {hasRegistries && (
         <StatStrip
           label={t('registries.list.stats')}
@@ -278,7 +278,7 @@ export function RegistriesList(): JSX.Element {
             ) : undefined
           }
           noMatchTitle={t('registries.list.noMatches')}
-          // ⛔ Один перехід на обидва параметри: два сеттери поспіль губили б зміни (`useUrlState.ts`).
+          // ⛔ One transition for both parameters: two setters in a row would lose changes (`useUrlState.ts`).
           onClearFilters={() => setParams({ q: null, stat: null })}
           clearFiltersLabel={t('filters.clear')}
           onRowClick={(registry) => setPanel(registry.code)}
@@ -303,9 +303,9 @@ export function RegistriesList(): JSX.Element {
 }
 
 /**
- * Показники смуги — у порядку макета (registries · entries · changed this month ·
- * referenced by), кожен лише коли сервер віддав його дані; вільні місця до
- * межі `L4` займають показники з наявних ознак (time-bound, synced from PI AF).
+ * Strip metrics — in the mockup order (registries · entries · changed this month ·
+ * referenced by), each only when the server returned its data; free slots up to
+ * the `L4` limit are taken by metrics from existing flags (time-bound, synced from PI AF).
  */
 function statItems(
   all: readonly RegistryListItem[],
@@ -336,6 +336,6 @@ function statItems(
 
   const [b, c, d] = [...rest, ...fallback];
 
-  // ⚠ Кортеж ≤ 4 (`L4` у типі): `rest` + `fallback` дає щонайменше два показники.
+  // ⚠ A tuple ≤ 4 (`L4` in the type): `rest` + `fallback` gives at least two metrics.
   return d === undefined ? (c === undefined ? [first, b!] : [first, b!, c]) : [first, b!, c!, d];
 }

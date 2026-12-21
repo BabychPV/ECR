@@ -7,9 +7,9 @@ namespace Ecr.Application.Ports;
 /// <c>arc.usp_ArchiveYear</c>, P4) — джерело прив'язок і чисел накладення в зрізі API для періоду з маркером.
 /// </summary>
 /// <remarks>
-/// ⛔ Лише читання <c>arc.*</c> (рішення власника: архів змінює тільки явне перенесення/повернення).
-/// ⚠ Період БЕЗ маркера (живий або заархівований до P4 — П6, без дозаповнення) знімка не має: викликач читає живі
-/// <c>calc.*</c>/<c>cfg.*</c>, як і досі.
+/// ⛔ Read only on <c>arc.*</c> (owner decision: the archive changes only by an explicit transfer/restore).
+/// ⚠ A period WITHOUT a marker (live or archived before P4 — P6, without backfill) has no snapshot: the caller reads the live
+/// <c>calc.*</c>/<c>cfg.*</c>, as before.
 /// </remarks>
 public interface IArchivedCalculationSnapshot
 {
@@ -22,9 +22,9 @@ public interface IArchivedCalculationSnapshot
     /// Активні прив'язки знімка періоду для названих таблиць — у тій самій формі, що й
     /// <see cref="IMethodologyStore.GetColumnResultBindingsAsync"/> (за зростанням <c>Id</c>; версії методології — усі).
     /// </summary>
-    /// <param name="periodKey">Період із маркером.</param>
-    /// <param name="tableDefIds">Таблиці.</param>
-    /// <param name="ct">Токен скасування.</param>
+    /// <param name="periodKey">Period with a marker.</param>
+    /// <param name="tableDefIds">Tables.</param>
+    /// <param name="ct">Cancellation token.</param>
     public Task<IReadOnlyList<ColumnResultBinding>> GetColumnResultBindingsAsync(
         int periodKey, IReadOnlyCollection<int> tableDefIds, CancellationToken ct);
 
@@ -44,6 +44,6 @@ public interface IArchivedCalculationSnapshot
     /// повернення з нього (диригент P7/P8): інакше до <c>MarkerLifetime</c> (30 с) період читався б за старим маркером —
     /// після повернення зі знімка, якого вже немає (порожньо), після перенесення — наживо (числа ще однакові).
     /// </summary>
-    /// <remarks>Інші процеси (кілька вузлів) підхоплять зміну не пізніше, ніж за <c>MarkerLifetime</c>.</remarks>
+    /// <remarks>Other processes (several nodes) pick up the change within <c>MarkerLifetime</c> at most.</remarks>
     public void InvalidatePeriodMarkers();
 }

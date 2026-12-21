@@ -1,21 +1,21 @@
 import type { KeyboardEvent } from 'react';
 
 /**
- * `Enter` у полі діалогу = основна дія (G1, тестер 06.12: B-01…B-06 — «Enter не сабмітить» у діалогах нової
- * версії, аркуша, рядка, користувача, каналу).
+ * `Enter` in a dialog field = the primary action (G1, tester 06.12: B-01…B-06 - «Enter does not submit» in the dialogs of a new
+ * version, sheet, row, user, channel).
  *
- * Основна дія — кнопка з `data-dialog-primary`, а без позначки — ЄДИНА заповнена (`filled`, без `variant` або
- * `variant="filled"`) кнопка діалогу (кілька без позначки — неоднозначно, `Enter` нічого не натискає). Працює в оболонках `FormModal` і `ResizableModal` (а через них — у `ConfirmModal`,
- * `ReasonModal`, `Wizard` і діалогах, що перейшли на `FormModal`).
+ * The primary action is the button with `data-dialog-primary`, and without a mark - the ONLY filled (`filled`, no `variant` or
+ * `variant="filled"`) dialog button (several without a mark are ambiguous, `Enter` presses nothing). Works in the `FormModal` and `ResizableModal` shells (and through them - in `ConfirmModal`,
+ * `ReasonModal`, `Wizard` and dialogs that moved to `FormModal`).
  *
- * ⛔ Коли `Enter` НЕ натискає нічого:
- * - не з текстового поля (кнопка, посилання, прапорець) — там `Enter` робить своє рідне;
- * - `textarea` і редактор (`contenteditable`) — там `Enter` переносить рядок; `Ctrl+Enter` із `textarea` — дія;
- * - поле-список (`role="combobox"`, `aria-haspopup`): `Enter` вибирає пункт списку, а не зберігає форму;
- * - подію вже взяв хтось інший (`defaultPrevented`), набір IME, модифікатори;
- * - основна кнопка вимкнена або зайнята (`data-loading`) — вимкнена кнопка не обіцяє дії;
- * - небезпечна дія (колір `statusError`) без явної позначки: `ConfirmModal` тримає фокус на «Cancel» (`L6`), і
- *   `Enter` у полі «введіть назву» не має видаляти за людину.
+ * ⛔ When `Enter` presses NOTHING:
+ * - not from a text field (button, link, checkbox) - there `Enter` does its native thing;
+ * - `textarea` and editor (`contenteditable`) - there `Enter` inserts a line break; `Ctrl+Enter` from a `textarea` is the action;
+ * - a list field (`role="combobox"`, `aria-haspopup`): `Enter` picks a list item, and does not save the form;
+ * - the event was already taken by someone else (`defaultPrevented`), IME composition, modifiers;
+ * - the primary button is disabled or busy (`data-loading`) - a disabled button promises no action;
+ * - a dangerous action (color `statusError`) without an explicit mark: `ConfirmModal` keeps focus on «Cancel» (`L6`), and
+ *   `Enter` in the «type the name» field must not delete on the person's behalf.
  */
 const NotFilled = new Set(['default', 'subtle', 'light', 'outline', 'transparent', 'white']);
 
@@ -28,12 +28,12 @@ function usable(button: HTMLButtonElement): boolean {
 }
 
 /**
- * Основна кнопка діалогу `root` або `null`, якщо її немає чи вона зараз нічого не зробить.
+ * The primary button of the `root` dialog or `null` if there is none or it would do nothing now.
  *
- * ✎ fx-dialogs-lows (AC-1): явна позначка `data-dialog-primary` важить найбільше; БЕЗ позначки основною є лише ЄДИНА
- * заповнена кнопка діалогу — не «остання з кількох» (вгадування тихо натискало «Add another» замість «Save»). Кілька
- * заповнених без позначки — неоднозначно, `Enter` нічого не натискає: розробник ставить `data-dialog-primary`.
- * Небезпечна (`statusError`) — ніколи, навіть позначена.
+ * ✎ fx-dialogs-lows (AC-1): the explicit `data-dialog-primary` mark weighs the most; WITHOUT a mark the primary is only the ONLY
+ * filled dialog button - not «the last of several» (guessing silently pressed «Add another» instead of «Save»). Several
+ * filled ones without a mark are ambiguous, `Enter` presses nothing: the developer sets `data-dialog-primary`.
+ * A dangerous one (`statusError`) - never, even if marked.
  */
 export function dialogPrimary(root: ParentNode): HTMLButtonElement | null {
   const marked = root.querySelectorAll<HTMLButtonElement>('button[data-dialog-primary]');
@@ -49,7 +49,7 @@ export function dialogPrimary(root: ParentNode): HTMLButtonElement | null {
   return usable(only) ? only : null;
 }
 
-/** Чи `Enter` із цього вузла — «зберегти форму», а не рідна дія самого вузла. */
+/** Whether `Enter` from this node means «save the form», and not the node's own native action. */
 export function isSubmitEnter(event: Pick<KeyboardEvent, 'key' | 'shiftKey' | 'altKey' | 'metaKey' | 'ctrlKey' | 'defaultPrevented' | 'target'> & {
   readonly nativeEvent?: { readonly isComposing?: boolean };
 }): boolean {
@@ -71,10 +71,10 @@ export function isSubmitEnter(event: Pick<KeyboardEvent, 'key' | 'shiftKey' | 'a
 }
 
 /**
- * Обробник `keydown` діалогу: `Enter` у полі натискає основну кнопку.
+ * The dialog `keydown` handler: `Enter` in a field presses the primary button.
  *
- * ⚠ Після натиску — `preventDefault()`: зовнішній обробник (корінь `Modal` оболонки) бачить подію вже взятою й не
- * натискає вдруге.
+ * ⚠ After pressing - `preventDefault()`: the outer handler (the shell's `Modal` root) sees the event already taken and does not
+ * press a second time.
  */
 export function submitOnEnter(event: KeyboardEvent<HTMLElement>): void {
   if (!isSubmitEnter(event)) return;

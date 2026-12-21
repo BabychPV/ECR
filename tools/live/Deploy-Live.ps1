@@ -112,7 +112,7 @@ function Sql([string]$q) {
 }
 function Test-PortListen([int[]]$Ports) { [bool](Get-NetTCPConnection -State Listen -LocalPort $Ports -ErrorAction SilentlyContinue) }
 function Assert-AppOff { foreach ($p in @($W.Port, $W.WebPort) | Where-Object { $_ -gt 0 }) { if (Test-PortListen $p) { throw "something listens on $p" } } }
-function ActiveJobs { [int](Sql "SELECT (SELECT COUNT(*) FROM itg.JobProgress WHERE State IN ('Queued','Running')) + (SELECT COUNT(*) FROM itg.PendingDelayedJob)" | Select-Object -First 1) }
+function ActiveJobs { [int](Sql (Get-DeployActiveJobsSql) | Select-Object -First 1) }   # deferred Queued rows (AvailableAt ahead) do not count
 function Test-Elevated { ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator) }
 function Get-Version([string]$f) { if (Test-Path $f) { (Get-Item $f).VersionInfo.ProductVersion } else { '' } }
 function Invoke-Heavy([scriptblock]$Body) {

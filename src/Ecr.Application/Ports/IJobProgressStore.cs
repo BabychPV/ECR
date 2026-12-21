@@ -3,29 +3,29 @@
 namespace Ecr.Application.Ports;
 
 /// <summary>
-/// Сховище прогресу фонових задач (<c>itg.JobProgress</c>).
+/// Background job progress store (<c>itg.JobProgress</c>).
 /// </summary>
 /// <remarks>
-/// ⚠ Прогрес живе в БАЗІ, а не в пам'яті планувальника. Інстансів застосунку
-/// кілька, і клієнт, що опитує стан задачі, потрапляє не обов'язково на той,
-/// який її виконує: стан у пам'яті відповів би «немає такої» — і екран
-/// прогресу показав би помилку на цілком успішній задачі.
+/// ⚠ Progress lives in the DATABASE, not in the scheduler's memory. There are several
+/// application instances, and a client polling the job state does not necessarily hit the one
+/// that runs it: state in memory would answer "no such job" — and the progress
+/// screen would show an error on a perfectly successful job.
 /// </remarks>
 public interface IJobProgressStore
 {
     /// <summary>
-    /// За скільки мовчання задача вважається покинутою.
+    /// After how much silence a job is considered abandoned.
     /// </summary>
     /// <remarks>
-    /// ⚠ Судження, не факт із документа. П'ять хвилин — це десять пропущених
-    /// бить поспіль (<see cref="HeartbeatInterval"/> = 30 с): разова затримка
-    /// під навантаженням або пауза GC покриті з великим запасом, а оператор
-    /// усе одно дізнається про справді покинуту задачу за хвилини, а не за
-    /// місяці, як було до появи предиката взагалі.
+    /// ⚠ A judgement, not a fact from a document. Five minutes is ten missed
+    /// beats in a row (<see cref="HeartbeatInterval"/> = 30 s): a one-off delay
+    /// under load or a GC pause is covered with a large margin, while the operator
+    /// still learns about a truly abandoned job within minutes, not
+    /// months, as it was before the predicate existed at all.
     ///
-    /// ⛔ Межа мусить бути ЗНАЧНО більшою за інтервал биття. Зблизити їх —
-    /// повернути той самий дефект у м'якшій формі: живі задачі валилися б не
-    /// при кожному перезапуску, а час від часу, і причину шукали б роками.
+    /// ⛔ The bound must be MUCH larger than the beat interval. Bringing them closer would
+    /// return the same defect in a softer form: live jobs would fail not
+    /// at every restart, but from time to time, and the cause would be hunted for years.
     /// </remarks>
     public static readonly TimeSpan StaleAfter = TimeSpan.FromMinutes(5);
 
@@ -33,7 +33,7 @@ public interface IJobProgressStore
     public static readonly TimeSpan HeartbeatInterval = TimeSpan.FromSeconds(30);
 
     /// <summary>
-    /// Межа стовпця <c>itg.JobProgress.Error</c> — <c>nvarchar(2000)</c>.
+    /// Limit of the <c>itg.JobProgress.Error</c> column — <c>nvarchar(2000)</c>.
     /// </summary>
     /// <remarks>
     /// ⚠ На відміну від <c>Message</c>, текст лягає сюди БЕЗ кодування, тож
@@ -43,19 +43,19 @@ public interface IJobProgressStore
     /// </remarks>
     public const int MaxErrorLength = 2000;
 
-    /// <summary>Реєструє початок задачі.</summary>
+    /// <summary>Registers the start of a job.</summary>
     /// <summary>
-    /// Фіксує ПОСТАНОВКУ задачі в чергу.
+    /// Records the QUEUING of a job.
     /// </summary>
     /// <param name="jobId">Ідентифікатор задачі.</param>
     /// <param name="jobCode">Код задачі.</param>
     /// <param name="utcNow">Момент постановки в UTC.</param>
     /// <param name="ct">Скасування.</param>
     /// <remarks>
-    /// ⚠ Окремий крок від <see cref="StartAsync"/>, і не з педантизму. Між
-    /// відповіддю <c>202</c> з <c>jobId</c> і стартом задачі минає час; без
-    /// цього запису клієнт, який одразу опитує стан, отримує <c>404</c> на
-    /// задачу, яку щойно прийняли, — і вважає, що вона загубилася.
+    /// ⚠ A separate step from <see cref="StartAsync"/>, and not out of pedantry. Between
+    /// the <c>202</c> response with <c>jobId</c> and the job start, time passes; without
+    /// this record a client that polls the state immediately gets <c>404</c> for
+    /// a job that has just been accepted — and thinks it was lost.
     /// </remarks>
     /// <param name="createdByUserId">Хто поставив задачу; <c>null</c> — системна (Q-156).</param>
     /// <param name="correlationId">Кореляція запиту-постановника (BE-08).</param>
@@ -80,16 +80,16 @@ public interface IJobProgressStore
         string jobId, string jobCode, DateTime utcNow, CancellationToken ct, int attempt = 1,
         string? correlationId = null);
 
-    /// <summary>Оновлює прогрес.</summary>
+    /// <summary>Updates progress.</summary>
     public Task ReportAsync(string jobId, int percent, string? message, DateTime utcNow, CancellationToken ct);
 
-    /// <summary>Фіксує завершення; <paramref name="errorCode"/> — код каталогу при провалі (BE-08).</summary>
+    /// <summary>Records completion; <paramref name="errorCode"/> — the catalog code on failure (BE-08).</summary>
     public Task FinishAsync(
         string jobId, string state, string? errorMessage, DateTime utcNow, CancellationToken ct,
         string? errorCode = null);
 
     /// <summary>
-    /// Повертає раніше провалену задачу в стан «у черзі» (D-134, №11 T10 #40).
+    /// Returns a previously failed job to the "queued" state (D-134, No. 11 T10 #40).
     /// </summary>
     /// <param name="jobId">Ідентифікатор задачі.</param>
     /// <param name="utcNow">Момент ручного перезапуску в UTC.</param>
@@ -102,31 +102,31 @@ public interface IJobProgressStore
     /// </remarks>
     public Task<bool> RestartAsync(string jobId, DateTime utcNow, CancellationToken ct);
 
-    /// <summary>Стан задачі; <c>null</c> — такої немає.</summary>
+    /// <summary>Job state; <c>null</c> — there is no such job.</summary>
     public Task<JobStatus?> FindAsync(string jobId, CancellationToken ct);
 
     /// <summary>
     /// Підсумок дочірніх задач, розкладених цим батьком; <c>null</c> — дочірніх немає.
     /// </summary>
-    /// <param name="parentJobId">Ідентифікатор батьківської задачі.</param>
-    /// <param name="ct">Скасування.</param>
+    /// <param name="parentJobId">Parent job identifier.</param>
+    /// <param name="ct">Cancellation.</param>
     public Task<FanOutStatus?> GetFanOutAsync(string parentJobId, CancellationToken ct);
 
     /// <summary>Хто поставив задачу; <c>null</c> — системна, або такої немає (Q-156).</summary>
     public Task<int?> GetCreatedByUserIdAsync(string jobId, CancellationToken ct);
 
-    /// <summary>Останні задачі, найновіші перші.</summary>
+    /// <summary>Latest jobs, newest first.</summary>
     /// <param name="filter">
-    /// Звуження переліку (BE-08). <see cref="JobListFilter.CreatedByUserId"/>
-    /// приходить лише з <c>ICurrentUser</c> — див. зауваження в самому типі.
+    /// Narrowing of the list (BE-08). <see cref="JobListFilter.CreatedByUserId"/>
+    /// comes only from <c>ICurrentUser</c> — see the note in the type itself.
     /// </param>
-    /// <param name="limit">Скільки повернути.</param>
-    /// <param name="ct">Скасування.</param>
+    /// <param name="limit">How many to return.</param>
+    /// <param name="ct">Cancellation.</param>
     /// <remarks>
-    /// ⚠ Фільтр застосовується в ЗАПИТІ, а не після нього. Відбір у пам'яті
-    /// означав би «прочитати 50 останніх задач системи й лишити свої»: власник
-    /// однієї задачі бачив би порожній перелік рівно тоді, коли система
-    /// зайнята, — тобто тоді, коли він і дивиться.
+    /// ⚠ The filter is applied in the QUERY, not after it. Filtering in memory
+    /// would mean "read the 50 latest jobs of the system and keep your own": the owner
+    /// of a single job would see an empty list precisely when the system
+    /// is busy — that is, when they are looking.
     /// </remarks>
     public Task<IReadOnlyList<JobSummary>> ListRecentAsync(
         JobListFilter filter, int limit, CancellationToken ct);
@@ -135,14 +135,14 @@ public interface IJobProgressStore
     /// Лічильники черги для смуги показників екрана «Jobs»: активні й підсумок за добу.
     /// </summary>
     /// <param name="createdByUserId">
-    /// Автор; <c>null</c> — задачі всіх авторів. Береться лише з <c>ICurrentUser</c>
-    /// в обробнику (див. <see cref="JobListFilter.CreatedByUserId"/>).
+    /// Author; <c>null</c> — jobs of all authors. Taken only from <c>ICurrentUser</c>
+    /// in the handler (see <see cref="JobListFilter.CreatedByUserId"/>).
     /// </param>
     /// <param name="utcNow">Момент відліку «за добу» в UTC.</param>
     /// <param name="ct">Скасування.</param>
     /// <remarks>
-    /// ⚠ Один агрегат у запиті, без читання рядків: перелік «останні 50» цих чисел
-    /// чесно не дає.
+    /// ⚠ One aggregate in the query, without reading rows: the "latest 50" list does not
+    /// honestly give these numbers.
     /// </remarks>
     public Task<JobsSummary> SummarizeAsync(int? createdByUserId, DateTime utcNow, CancellationToken ct);
 
@@ -153,18 +153,18 @@ public interface IJobProgressStore
     /// <param name="utcNow">Момент биття в UTC.</param>
     /// <param name="ct">Скасування.</param>
     /// <remarks>
-    /// ⚠ Б'є процес-ВЛАСНИК (<c>QuartzJobAdapter</c>) поки задача виконується.
-    /// Без цього довгий імпорт, який годину не повідомляє відсотків, виглядав
-    /// би для <see cref="FailStaleAsync"/> покинутим — і виправлення дефекту
-    /// зачистки просто замінило б один хибний провал іншим.
+    /// ⚠ Beaten by the OWNER process (<c>QuartzJobAdapter</c>) while the job runs.
+    /// Without this, a long import that does not report percentages for an hour would look
+    /// abandoned to <see cref="FailStaleAsync"/> — and fixing the cleanup defect
+    /// would simply replace one false failure with another.
     ///
-    /// ⚠ Биття НЕ є прогресом: <c>Percent</c>, <c>Message</c> і
-    /// <c>UpdatedAt</c> лишаються недоторканими.
+    /// ⚠ A beat is NOT progress: <c>Percent</c>, <c>Message</c> and
+    /// <c>UpdatedAt</c> stay untouched.
     ///
-    /// ⚠ Повертає <c>false</c>, коли рядок уже НЕ активний (не
-    /// <c>Running</c>/<c>Queued</c>): його закрили ззовні — скасуванням з
-    /// іншого інстанса (<see cref="CancelActiveAsync"/>) чи прибиранням. Власник
-    /// за цією відповіддю перевіряє, чи не попросили його зупинитися.
+    /// ⚠ Returns <c>false</c> when the row is no longer active (not
+    /// <c>Running</c>/<c>Queued</c>): it was closed from outside — by a cancellation from
+    /// another instance (<see cref="CancelActiveAsync"/>) or by cleanup. The owner
+    /// uses this answer to check whether it was asked to stop.
     /// </remarks>
     public Task<bool> HeartbeatAsync(string jobId, DateTime utcNow, CancellationToken ct);
 
@@ -185,12 +185,12 @@ public interface IJobProgressStore
     public Task<int> KeepAliveAsync(IReadOnlyCollection<string> jobIds, DateTime utcNow, CancellationToken ct);
 
     /// <summary>
-    /// Позначає задачу <c>Cancelled</c>, якщо вона ще активна (U3).
+    /// Marks a job <c>Cancelled</c> if it is still active (U3).
     /// </summary>
-    /// <param name="jobId">Ідентифікатор задачі.</param>
-    /// <param name="utcNow">Момент скасування в UTC.</param>
-    /// <param name="ct">Скасування.</param>
-    /// <returns><c>true</c> — рядок був <c>Running</c>/<c>Queued</c> і став <c>Cancelled</c>.</returns>
+    /// <param name="jobId">Job identifier.</param>
+    /// <param name="utcNow">Moment of cancellation in UTC.</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns><c>true</c> — the row was <c>Running</c>/<c>Queued</c> and became <c>Cancelled</c>.</returns>
     /// <remarks>
     /// ⚠ Умовний запис: завершена задача (<c>Succeeded</c>/<c>Failed</c>) своїм
     /// станом лишається — скасування запізнилось, і правда за результатом.
@@ -201,7 +201,7 @@ public interface IJobProgressStore
     public Task<bool> CancelActiveAsync(string jobId, DateTime utcNow, CancellationToken ct);
 
     /// <summary>
-    /// Скільки активних задач без биття довше за <see cref="StaleAfter"/> (U16).
+    /// How many active jobs have had no beat for longer than <see cref="StaleAfter"/> (U16).
     /// </summary>
     /// <param name="utcNow">Поточний момент у UTC.</param>
     /// <param name="ct">Скасування.</param>
@@ -226,9 +226,9 @@ public interface IJobProgressStore
     public Task<int> CountSucceededWithMessageKeyAsync(string messageKey, DateTime sinceUtc, CancellationToken ct);
 
     /// <summary>
-    /// Конверт <c>Message</c> НАЙПІЗНІШОЇ задачі, закритої <c>Succeeded</c> з конвертом
-    /// <paramref name="messageKey"/> від <paramref name="sinceUtc"/>; <c>null</c> — такої немає
-    /// (CL-5: чи дійшло останнє зведення <c>NotificationJob</c> хоч до когось).
+    /// <c>Message</c> envelope of the LATEST job closed <c>Succeeded</c> with the
+    /// <paramref name="messageKey"/> envelope since <paramref name="sinceUtc"/>; <c>null</c> — there is none
+    /// (CL-5: whether the latest <c>NotificationJob</c> summary reached anyone at all).
     /// </summary>
     /// <param name="messageKey">Ключ каталогу в конверті <c>Message</c>.</param>
     /// <param name="sinceUtc">Нижня межа <c>UpdatedAt</c> (UTC).</param>
@@ -236,50 +236,50 @@ public interface IJobProgressStore
     public Task<string?> LatestSucceededMessageWithKeyAsync(string messageKey, DateTime sinceUtc, CancellationToken ct);
 
     /// <summary>
-    /// Видаляє ЗАВЕРШЕНІ записи, старші за <paramref name="olderThan"/> (аудит P2).
+    /// Deletes COMPLETED records older than <paramref name="olderThan"/> (audit P2).
     /// </summary>
-    /// <param name="olderThan">Межа: завершені до цього моменту видаляються.</param>
-    /// <param name="batch">Скільки рядків за один виклик.</param>
-    /// <param name="ct">Скасування.</param>
-    /// <returns>Скільки видалено.</returns>
+    /// <param name="olderThan">Bound: those completed before this moment are deleted.</param>
+    /// <param name="batch">How many rows per call.</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns>How many were deleted.</returns>
     public Task<int> PurgeFinishedAsync(DateTime olderThan, int batch, CancellationToken ct);
 
     /// <summary>
-    /// Видаляє РУТИННІ успішні задачі (перерахунок формул після правки комірки), старші за <paramref name="olderThan"/>.
+    /// Deletes ROUTINE successful jobs (formula recalculation after a cell edit) older than <paramref name="olderThan"/>.
     /// </summary>
-    /// <param name="olderThan">Межа: рутина, закрита <c>Succeeded</c> до цього моменту, видаляється.</param>
-    /// <param name="batch">Скільки рядків за один виклик.</param>
-    /// <param name="ct">Скасування.</param>
-    /// <returns>Скільки видалено.</returns>
+    /// <param name="olderThan">Bound: routine closed <c>Succeeded</c> before this moment is deleted.</param>
+    /// <param name="batch">How many rows per call.</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns>How many were deleted.</returns>
     /// <remarks>
-    /// ✎ PERF-15 (аудит 21.11): стрічка «Мої задачі» ховає рутину ПЕРЕД <c>Take(limit)</c>, тож кожен опит проходить по
-    /// індексу автора всі її рядки, що лежать між свіжими (редактор накопичує їх тисячами за 30 діб ретенції).
-    /// Успішна рутина нікому не потрібна після доби; провали й скасування лишаються на загальні
+    /// ✎ PERF-15 (audit 21.11): the "My tasks" feed hides routine BEFORE <c>Take(limit)</c>, so every poll walks along
+    /// the author index through all its rows that lie between the fresh ones (the editor accumulates thousands of them over the 30-day retention).
+    /// Successful routine is needed by nobody after a day; failures and cancellations stay for the general
     /// <see cref="RetainFinishedFor"/>.
     /// </remarks>
     public Task<int> PurgeRoutineSucceededAsync(DateTime olderThan, int batch, CancellationToken ct);
 
-    /// <summary>Скільки тримати успішні рутинні задачі (PERF-15): добу — довше їх ніхто не дивиться.</summary>
+    /// <summary>How long to keep successful routine jobs (PERF-15): a day — nobody looks at them longer.</summary>
     public static readonly TimeSpan RetainRoutineSucceededFor = TimeSpan.FromHours(24);
 
     /// <summary>
-    /// Скільки тримати завершені записи прогресу (аудит P2).
+    /// How long to keep completed progress records (audit P2).
     /// </summary>
     /// <remarks>
-    /// ⚠ Судження, не вимога: 30 діб покривають звітний місяць і розбір
-    /// інциденту за ним. Стрічку <c>/jobs</c> опитують кожні 3–30 с, а кожна
-    /// правка комірки ставить задачу перерахунку — без межі таблиця росте на
-    /// кількість правок за день назавжди.
+    /// ⚠ A judgement, not a requirement: 30 days cover the reporting month and the analysis of
+    /// an incident within it. The <c>/jobs</c> feed is polled every 3–30 s, and every
+    /// cell edit queues a recalculation job — without a bound the table grows
+    /// by the number of edits per day forever.
     /// </remarks>
     public static readonly TimeSpan RetainFinishedFor = TimeSpan.FromDays(30);
 
     /// <summary>
-    /// Позначає ПОКИНУТІ <c>Running</c>/<c>Queued</c> задачі <c>Failed</c>.
+    /// Marks ABANDONED <c>Running</c>/<c>Queued</c> jobs as <c>Failed</c>.
     /// </summary>
-    /// <param name="reason">Причина, що йде в <c>Error</c>.</param>
-    /// <param name="utcNow">Момент позначення в UTC.</param>
-    /// <param name="ct">Скасування.</param>
-    /// <returns>Скільки записів позначено.</returns>
+    /// <param name="reason">Reason that goes into <c>Error</c>.</param>
+    /// <param name="utcNow">Moment of marking in UTC.</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns>How many records were marked.</returns>
     /// <remarks>
     /// ⛔ Викликається при СТАРТІ застосунку і ПЕРІОДИЧНО (U4, прибирання в
     /// <c>RecurringScheduleService</c>). Задача, яку процес
@@ -298,14 +298,14 @@ public interface IJobProgressStore
     /// чиє биття (<see cref="HeartbeatAsync"/>) застигло довше за
     /// <see cref="StaleAfter"/>.
     ///
-    /// ⛔ Рядки черги в базі (<c>Lane IS NOT NULL</c>) — поза цим методом (P3,
-    /// контракт черги §1): їх закриває лише прострочена оренда.
+    /// ⛔ Database queue rows (<c>Lane IS NOT NULL</c>) are outside this method (P3,
+    /// queue contract §1): they are closed only by an expired lease.
     /// </remarks>
     public Task<int> FailStaleAsync(string reason, DateTime utcNow, CancellationToken ct);
 
     /// <summary>
-    /// Позначає <c>Failed</c> активні задачі ПОПЕРЕДНІХ процесів цієї машини й
-    /// ЦІЄЇ Ж РОЛІ — незалежно від свіжості биття.
+    /// Marks <c>Failed</c> the active jobs of PREVIOUS processes of this machine and of
+    /// THIS SAME ROLE — regardless of beat freshness.
     /// </summary>
     /// <param name="machineName">
     /// ПОВНЕ ім'я цієї машини: з нього реалізація будує і скорочене ім'я префікса
@@ -323,11 +323,11 @@ public interface IJobProgressStore
     /// <param name="ct">Скасування.</param>
     /// <returns>Скільки записів позначено.</returns>
     /// <remarks>
-    /// ⛔ Лише на СТАРТІ. Перезапуск, коротший за <see cref="StaleAfter"/>,
-    /// інакше лишав рядки попереднього процесу «живими» ще ~6 хв. Рядки інших
-    /// машин і рядки без <c>InstanceId</c> — поза цим методом
-    /// (<see cref="FailStaleAsync"/>). Рядки черги в базі (<c>Lane IS NOT NULL</c>)
-    /// — теж поза ним: їх закриває лише прострочена оренда.
+    /// ⛔ Only at START. A restart shorter than <see cref="StaleAfter"/>
+    /// would otherwise leave the previous process's rows "alive" for another ~6 minutes. Rows of other
+    /// machines and rows without <c>InstanceId</c> are outside this method
+    /// (<see cref="FailStaleAsync"/>). Database queue rows (<c>Lane IS NOT NULL</c>)
+    /// are outside it too: they are closed only by an expired lease.
     /// </remarks>
     public Task<int> FailPreviousInstanceAsync(
         string machineName, string role, string currentInstanceId, string reason, DateTime utcNow,

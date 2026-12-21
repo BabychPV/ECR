@@ -1,34 +1,34 @@
 import type { MonacoModule } from '../expressions/monaco';
 
 /**
- * Мова `ecr-script` для Monaco (план MS, розд. 3.2, 13).
+ * The `ecr-script` language for Monaco (MS plan, sect. 3.2, 13).
  *
- * ⚠ Правила описані чистими даними й перевіряються тестом без Monaco
- * (`monaco.editor.tokenize` у jsdom не працює).
+ * ⚠ Rules are described as pure data and checked by a test without Monaco
+ * (`monaco.editor.tokenize` does not work in jsdom).
  */
 
-/** Ідентифікатор мови в Monaco. */
+/** Language identifier in Monaco. */
 export const ScriptLanguageId = 'ecr-script';
 
-/** Зарезервовані слова (3.2) і `table` (13.1). */
+/** Reserved words (3.2) and `table` (13.1). */
 export const ScriptKeywords: readonly string[] = [
   'import', 'rows', 'from', 'where', 'active', 'when', 'const', 'var', 'visible',
   'function', 'output', 'per', 'if', 'else', 'foreach', 'substance', 'in', 'reject',
   'skip', 'true', 'false', 'null', 'row', 'period', 'header', 'key', 'entry', 'table', 'param',
 ];
 
-/** Агрегати (13.1) — конструкції мови, підсвічуються як вбудовані. */
+/** Aggregates (13.1): language constructs, highlighted as built-ins. */
 export const ScriptAggregates: readonly string[] = [
   'Sum', 'Min', 'Max', 'Avg', 'First', 'Count', 'Any',
 ];
 
-/** Дія токена Monarch. */
+/** Monarch token action. */
 export type ScriptTokenAction =
   | string
   | { readonly token: string; readonly next?: string }
   | { readonly cases: Readonly<Record<string, string>> };
 
-/** Правило: зразок і дія. */
+/** Rule: pattern and action. */
 export type ScriptTokenRule = readonly [RegExp, ScriptTokenAction];
 
 export interface ScriptMonarch {
@@ -38,10 +38,10 @@ export interface ScriptMonarch {
   readonly tokenizer: Readonly<Record<string, readonly ScriptTokenRule[]>>;
 }
 
-/** Ідентифікатор із необов'язковими сегментами `{X}` (13.3). */
+/** Identifier with optional `{X}` segments (13.3). */
 const Identifier = /[A-Za-z_](?:[A-Za-z0-9_]|\{[A-Za-z_][A-Za-z0-9_]*\})*/;
 
-/** Визначення токенізатора Monarch. */
+/** Monarch tokenizer definition. */
 export function buildScriptMonarch(): ScriptMonarch {
   return {
     defaultToken: '',
@@ -82,7 +82,7 @@ export function buildScriptMonarch(): ScriptMonarch {
   };
 }
 
-/** Налаштування мови: дужки, автозакриття, коментарі. */
+/** Language configuration: brackets, auto-closing, comments. */
 export function buildScriptLanguageConfiguration() {
   return {
     comments: { lineComment: '//', blockComment: ['/*', '*/'] as [string, string] },
@@ -111,8 +111,8 @@ export function buildScriptLanguageConfiguration() {
 const registered = new WeakSet<object>();
 
 /**
- * Реєструє мову в Monaco. Повторний виклик нічого не робить (інакше
- * токенізатор і підказки подвоювалися б).
+ * Registers the language in Monaco. A repeated call does nothing (otherwise
+ * the tokenizer and completion would be doubled).
  */
 export function registerScriptLanguage(monaco: MonacoModule): string {
   if (registered.has(monaco)) return ScriptLanguageId;

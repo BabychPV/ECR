@@ -103,9 +103,9 @@ describe('F13: збереження знімає конфлікт; діагно�
 
     expect(liveDiagnostics({ text: 'x', savedText: 'x', validated: fresh, saved })).toBe(fresh);
     expect(liveDiagnostics({ text: 'x', savedText: 'x', validated: undefined, saved })).toBe(saved);
-    // перевірка ще не відповіла/впала, а текст уже інший — рядки збережених діагностик не підходять
+    // validation has not answered yet/failed, and the text is already different: the saved diagnostics' lines do not fit
     expect(liveDiagnostics({ text: 'xy', savedText: 'x', validated: undefined, saved })).toEqual([]);
-    // текст стерли: `validate` не викликається, стара відповідь не повинна лишатися
+    // the text was erased: `validate` is not called, the old response must not remain
     expect(liveDiagnostics({ text: '  ', savedText: 'x', validated: fresh, saved })).toEqual([]);
   });
 });

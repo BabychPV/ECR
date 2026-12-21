@@ -7,21 +7,21 @@ import { lookupLabel, useLookupOptions, useUnits } from './data';
 import type { RegistryField } from './rowModel';
 
 /**
- * Поле дати — за `import()`, як на `PeriodsPage`: `@mantine/dates` тягне `dayjs`, а редагує дату
- * не кожен, хто відкрив довідник.
+ * The date field — behind `import()`, as on `PeriodsPage`: `@mantine/dates` pulls `dayjs`, and not everyone
+ * who opened the registry edits a date.
  */
 const DateInput = lazy(async () => ({ default: (await import('@/shared/dates/DateInputWithStyles')).DateInput }));
 
-/** Куди перейти після підтвердження: `Enter` — униз, `Tab` — праворуч/ліворуч. */
+/** Where to go after confirming: `Enter` — down, `Tab` — right/left. */
 export type CommitMove = 'down' | 'right' | 'left' | 'none';
 
 export interface CellEditorProps {
   readonly field: RegistryField;
-  /** Підпис для читача екрана: назва поля й номер рядка. */
+  /** The label for the screen reader: the field name and the row number. */
   readonly label: string;
   readonly value: string | null;
   readonly display: string;
-  /** Код довідника-цілі для `Lookup`; `null` — ціль невідома. */
+  /** The target registry code for `Lookup`; `null` — the target is unknown. */
   readonly lookupCode: string | null;
   readonly asOf: string | null;
   readonly onCommit: (value: string | null, display: string | undefined, move: CommitMove) => void;
@@ -29,9 +29,9 @@ export interface CellEditorProps {
 }
 
 /**
- * Типізований редактор комірки (§8.4 «Типізовані редактори»): число (кома — за правилами сервера,
+ * A typed cell editor (§8.4 "Typed editors"): a number (the comma — by the server rules,
  * `normalizeCellInput`),
- * так/ні, дата, пікер `Lookup` з пошуком (показує назву, не id), одиниця.
+ * yes/no, a date, a `Lookup` picker with search (shows the name, not the id), a unit.
  */
 export function CellEditor(props: CellEditorProps): JSX.Element {
   switch (props.field.dataType) {
@@ -56,7 +56,7 @@ export function CellEditor(props: CellEditorProps): JSX.Element {
   }
 }
 
-/** Клавіші підтвердження/скасування, спільні для всіх редакторів. */
+/** Confirm/cancel keys shared by all editors. */
 function commitKeys(
   event: KeyboardEvent,
   commit: (move: CommitMove) => void,
@@ -81,8 +81,8 @@ function TextEditor({ field, label, value, onCommit, onCancel }: CellEditorProps
   const [text, setText] = useState(value ?? '');
   const numeric = field.dataType === 'Int' || field.dataType === 'Decimal';
 
-  // ⚠ Підтвердження рівно одне: `Enter` закриває редактор, і `blur` при його знятті не має
-  // вдруге писати те саме значення (другий запис після переходу — уже в сусідню комірку).
+  // ⚠ Exactly one confirmation: `Enter` closes the editor, and the `blur` when it is removed must not
+  // write the same value a second time (the second write after the move — already into the neighbouring cell).
   const done = useRef(false);
   const commit = (move: CommitMove): void => {
     if (done.current) return;
@@ -159,12 +159,12 @@ function LookupEditor({ label, value, display, lookupCode, asOf, onCommit, onCan
       defaultDropdownOpened
       searchable
       clearable
-      // ⛔ Enter на підсвіченому ЧИННОМУ значенні не знімає його (Mantine за замовчуванням знімає): очищення — лише хрестиком.
+      // ⛔ Enter on a highlighted CURRENT value does not clear it (Mantine clears by default): clearing — only with the cross.
       allowDeselect={false}
       aria-label={label}
       data={data}
       value={value}
-      // Фільтрує сервер (`q`), а не Select: інакше пошук ішов би лише по перших 50.
+      // The server filters (`q`), not the Select: otherwise the search would go only over the first 50.
       filter={({ options: all }) => all}
       searchValue={search}
       onSearchChange={setSearch}

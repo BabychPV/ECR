@@ -4,14 +4,14 @@ import { t } from '@/shared/i18n';
 import { FrozenColumnsSelect } from './FrozenColumnsSelect';
 
 /*
- * ⛔ Бюджет чанка сітки (`check-bundle-budget.mjs`): вміст меню «View ▾» (закріплення колонок, «лише ручні
- * значення», скинути ширини — ✎ AC-5 п.3) — ЛІНИВИЙ модуль: випадне меню малює його лише відкритим.
+ * ⛔ Grid chunk budget (`check-bundle-budget.mjs`): the content of the "View ▾" menu (column pinning, "manual
+ * values only", reset widths — ✎ AC-5 item 3) is a LAZY module: the dropdown draws it only when open.
  */
 export interface GridViewMenuProps {
   readonly columnNames: readonly string[];
   readonly frozenOverride: number | undefined;
   readonly onFrozenChange: (override: number | undefined) => void;
-  /** ✎ D-461: фільтр ручних значень — лише для таблиць із формулами колонки/комірки (`formulaOverride`). */
+  /** ✎ D-461: the manual-values filter — only for tables with column/cell formulas (`formulaOverride`). */
   readonly manualFilter: boolean;
   readonly filteringManual: boolean;
   readonly manualOnly: boolean;
@@ -38,7 +38,7 @@ export default function GridViewMenu({
   return (
     <Stack gap="xs" align="flex-start">
       <FrozenColumnsSelect columnNames={columnNames} override={frozenOverride} onChange={onFrozenChange} />
-      {/* ✎ D-461: фільтр «Лише рядки з ручними значеннями» з лічильником і перехід між ручними комірками. */}
+      {/* ✎ D-461: the "Only rows with manual values" filter with a counter and navigation between manual cells. */}
       {manualFilter && (
         <Group gap="xs" wrap="nowrap" data-manual-filter="">
           <Button

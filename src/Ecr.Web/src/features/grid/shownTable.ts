@@ -1,17 +1,17 @@
 import { useSyncExternalStore } from 'react';
 
 /**
- * ✎ integ-sheet-open-table AC-2: яку таблицю аркуша показує робоче місце (`SheetWorkspace`), коли адреса її не називає
- * (`?table=` немає — обрано за пам'яттю/проблемами/даними). Чат таблиці (`useChatTable`) бере ту саму, щоб обговорення
- * не прив'язувалось до іншої таблиці, ніж та, що на екрані. Адресу вибір НЕ змінює: посилання «без таблиці» лишається
- * таким, яким його відкрили.
+ * ✎ integ-sheet-open-table AC-2: which sheet table the workspace shows (`SheetWorkspace`) when the address does not name one
+ * (no `?table=` - chosen by memory/problems/data). The table chat (`useChatTable`) takes the same one, so the discussion
+ * is not bound to a different table than the one on screen. The choice does NOT change the address: a link "without a table" stays
+ * as it was opened.
  *
- * ⚠ Модуль без залежностей: пише чанк сітки, читає чанк чату (`D-132`).
+ * ⚠ A dependency-free module: written by the grid chunk, read by the chat chunk (`D-132`).
  */
 let shown: string | null = null;
 const listeners = new Set<() => void>();
 
-/** Ключ показаної таблиці (`tableUrlKey`); `null` — робоче місце не змонтоване. */
+/** Key of the shown table (`tableUrlKey`); `null` - the workspace is not mounted. */
 export function publishShownTable(key: string | null): void {
   if (shown === key) return;
   shown = key;
@@ -27,7 +27,7 @@ function subscribe(listener: () => void): () => void {
 
 const read = (): string | null => shown;
 
-/** Ключ показаної таблиці з підпискою. */
+/** Key of the shown table with subscription. */
 export function useShownTable(): string | null {
   return useSyncExternalStore(subscribe, read, read);
 }

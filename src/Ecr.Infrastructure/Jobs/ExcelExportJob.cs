@@ -58,7 +58,7 @@ public sealed class ExcelExportJob(
         var ownerUserId = task.RequestedByUserId
                           ?? throw new Ecr.Application.Errors.AccessDeniedException(
                               "ECR-AUTH-0401",
-                              "Завдання експорту не називає замовника: побудуйте експорт заново.",
+                              "The export task does not name its requester: rebuild the export.",
                               new Dictionary<string, object?> { ["messageKey"] = "err.ECR-AUTH-0401.signInRequired" });
 
         await progress.ReportKeyAsync(10, "jobs.exportReadingDocument", ct).ConfigureAwait(false);

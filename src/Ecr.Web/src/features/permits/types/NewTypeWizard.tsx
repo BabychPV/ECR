@@ -16,7 +16,7 @@ import { useCreatePermitType } from './useTypes';
 interface NewTypeData {
   readonly name: string;
   readonly category: string;
-  /** `blank` або код типу, чий склад копіюється. */
+  /** `blank` or the code of the type whose composition is copied. */
   readonly start: string;
 }
 
@@ -26,12 +26,12 @@ const InitialData: NewTypeData = { name: '', category: 'Air', start: Blank };
 
 export interface NewTypeWizardProps {
   readonly opened: boolean;
-  /** Типи, що вже є: для перевірки дубля назви й варіантів «Start from». */
+  /** Types that already exist: for the duplicate-name check and the "Start from" options. */
   readonly types: readonly PermitTypeListItem[];
   readonly onClose: () => void;
 }
 
-/** Підписи відмов за випадком: [підпис під полем, речення в банері кроку]. */
+/** Refusal captions per case: [caption under the field, sentence in the step banner]. */
 function problemTexts(problem: NewTypeProblem, code: string): readonly [string, string] {
   switch (problem) {
     case 'required':
@@ -45,7 +45,7 @@ function problemTexts(problem: NewTypeProblem, code: string): readonly [string, 
   }
 }
 
-/** Шапка перміта однакова в усіх типів (макет, підсумок «Fields»). */
+/** The permit header is the same for all types (mockup, "Fields" summary). */
 function HeaderFields(): JSX.Element {
   const names = [
     t('permits.types.wizard.fieldNumber'),
@@ -68,12 +68,12 @@ function HeaderFields(): JSX.Element {
 }
 
 /**
- * Майстер «New permit type» (PM-08a; макет `screens-permits.js`, діалог `new-type`): один крок
- * «Basics» (назва, категорія, «Start from» — порожній тип чи копія наявного), підсумок і «Create type».
- * Успіх — тост і перехід у редактор типу; `409 ECR-PRM-4091` (код зайнятий) повертає на поле назви.
+ * Wizard "New permit type" (PM-08a; mockup `screens-permits.js`, dialog `new-type`): one step
+ * "Basics" (name, category, "Start from" — empty type or a copy of an existing one), summary and "Create type".
+ * Success — a toast and a jump to the type editor; `409 ECR-PRM-4091` (code taken) returns to the name field.
  *
- * ⚠ Код береться з англійської назви (`deriveTypeCode`) і показується лише підказкою під підписом:
- * окремого поля коду макет не має, а змінити його після заведення не можна.
+ * ⚠ The code is taken from the English name (`deriveTypeCode`) and shown only as a hint under the label:
+ * the mockup has no separate code field, and it cannot be changed after creation.
  */
 export function NewTypeWizard({ opened, types, onClose }: NewTypeWizardProps): JSX.Element {
   const navigate = useNavigate();
@@ -181,7 +181,7 @@ export function NewTypeWizard({ opened, types, onClose }: NewTypeWizardProps): J
           },
           onError: (error) => {
             if (error instanceof EcrApiError && error.problem.errorCode === 'ECR-PRM-4091') {
-              // Код зайнятий (гонитва з іншою сесією або чужа назва, що дає той самий код): назад до назви.
+              // Code taken (race with another session or someone else's name that gives the same code): back to the name.
               const [field, banner] = problemTexts('codeTaken', code);
               setNameError(field);
               api.fail(banner);
@@ -194,7 +194,7 @@ export function NewTypeWizard({ opened, types, onClose }: NewTypeWizardProps): J
         });
       }}
       onClose={onClose}
-      // ⚠ Нічого не створено до «Create type», а введене відновлюється за кілька секунд.
+      // ⚠ Nothing is created before "Create type", and the entered data is restored within a few seconds.
       onExitUnsaved={() => true}
     />
   );

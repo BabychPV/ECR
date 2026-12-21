@@ -30,24 +30,24 @@ import type { StatItem } from '@/shared/ui/StatStrip';
 import { TwoLine } from '@/shared/ui/TwoLine';
 import { useUrlParamsSetter, useUrlState } from '@/shared/ui/useUrlState';
 
-/** Шторка потоку — лінивий чанк: закрита за замовчуванням, маршрут переліку за неї не платить. */
+/** Flow drawer — a lazy chunk: closed by default, the list route does not pay for it. */
 const StreamDetailBody = lazy(() => import('@/features/gasComposition/StreamDetailBody'));
 
-/** Значення `?panel=` шторки потоку. */
+/** Value of the flow drawer's `?panel=`. */
 export function streamPanelId(id: number): string {
   return `stream-${String(id)}`;
 }
 
-/** Показник смуги, що фільтрує: потоки з версією, де Σ поза 100 ± 0.5. */
+/** Strip indicator that filters: flows with a version where Σ is outside 100 ± 0.5. */
 const DeviatingStat = 'deviating';
 
-/** Показник смуги, що фільтрує: потоки з версією, де 0 < Σ < 90 % (найімовірніше неповний склад). */
+/** Strip indicator that filters: flows with a version where 0 < Σ < 90 % (most likely an incomplete composition). */
 const LowSumStat = 'lowSum';
 
-/** Показник смуги, що фільтрує: потоки з версією без складу («No composition»). */
+/** Strip indicator that filters: flows with a version without composition («No composition»). */
 const NoCompositionStat = 'noComposition';
 
-/** Стан прогону імпорту — ключі літералами (сторож каталогу бачить кожен). */
+/** State of the import run — keys as literals (the catalog guard sees each). */
 function importStatusText(status: string): string {
   switch (status) {
     case 'Running':
@@ -61,7 +61,7 @@ function importStatusText(status: string): string {
   }
 }
 
-/** Чому імпорт не застосовано; невідома причина — без пояснення (статус уже сказав головне). */
+/** Why the import was not applied; unknown reason — no explanation (the status already said the main thing). */
 function importReasonText(reason: string, settingKey: string | null | undefined): string {
   switch (reason) {
     case 'emptyResult':
@@ -85,16 +85,16 @@ function importReasonText(reason: string, settingKey: string | null | undefined)
   }
 }
 
-/** Стан прогону імпорту текстом мовою інтерфейсу. */
+/** State of the import run as text in the interface language. */
 function importRunText(run: GasImportRun): string {
   const head = t('gasComposition.import.lastRun', { time: formatDateTime(run.startedAt), status: importStatusText(run.status) });
   if (run.reason !== null && run.reason !== undefined) return `${head} ${importReasonText(run.reason, run.message)}`.trim();
   return `${head} ${t('gasComposition.import.counts', { rows: run.sourceRows, added: run.added })}`;
 }
 /**
- * Склад газу (D-NEW, людина 24.11): потоки з кейсами й версіями складу, власник — ECR. Перелік — фільтри й Σ-перевірка;
- * шторка потоку — шкала версій кожного кейсу й редактор. Поки в ECR немає жодного потоку, угорі — разовий імпорт із
- * FLERT (FLERT лише читається).
+ * Gas composition (D-NEW, human 24.11): flows with cases and composition versions, owner — ECR. The list — filters and Σ check;
+ * flow drawer — version scale of each case and an editor. While ECR has no flow at all, at the top — a one-time import from
+ * FLERT (FLERT is only read).
  */
 export function GasCompositionPage(): JSX.Element {
   const queryClient = useQueryClient();
@@ -102,13 +102,13 @@ export function GasCompositionPage(): JSX.Element {
   const [params] = useSearchParams();
   const [stat, setStat] = useUrlState('stat');
   const setParams = useUrlParamsSetter();
-  // Коли натиснули «Імпортувати з FLERT» (мс); `null` — не чекаємо імпорту.
+  // When «Import from FLERT» was pressed (ms); `null` — not waiting for an import.
   const [importingSince, setImportingSince] = useState<number | null>(null);
 
   const list = useQuery({
     queryKey: queryKeys.gasComposition.streams(),
     queryFn: listStreams,
-    // Після «Імпортувати з FLERT» — поки задача не дописала журнал, перелік перечитується (імпорт іде секунди).
+    // After «Import from FLERT» — until the job finishes writing the log, the list is re-read (the import takes seconds).
     refetchInterval: (query) => {
       if (importingSince === null) return false;
       const run = query.state.data?.import.lastRun;
@@ -147,7 +147,7 @@ export function GasCompositionPage(): JSX.Element {
   const remove = useMutation({
     mutationFn: (id: number) => deleteStream(id),
     onSuccess: async (result) => {
-      // LOW: «Deleted.» без предмета — називаємо, що саме видалено.
+      // LOW: «Deleted.» without a subject — we name what exactly was deleted.
       const deletedName = deleting?.name ?? '';
       setDeleting(null);
       setPanel(null);
@@ -196,13 +196,13 @@ export function GasCompositionPage(): JSX.Element {
   ];
 
   const columns: readonly DataTableColumn<GasStreamListItem>[] = [
-    // ⛔ LUX AC-18: технічний Id (FLERT Stream_ID) — не колонка переліку: він лишається в пошуку й підзаголовку шторки.
+    // ⛔ LUX AC-18: the technical Id (FLERT Stream_ID) is not a list column: it stays in search and the drawer subtitle.
     { key: 'number', label: t('gasComposition.col.number'), sortValue: (s) => streamNumber(s.number) ?? '', render: (s) => streamNumber(s.number) ?? '—' },
     {
       key: 'name',
       label: t('gasComposition.col.name'),
       sortValue: (s) => s.name,
-      // ⚠ Назва — кнопка шторки: клац по рядку не має клавіатурного шляху, кнопка — має.
+      // ⚠ The name is the drawer button: a click on the row has no keyboard path, the button does.
       render: (s) => (
         <TwoLine
           primary={
@@ -234,7 +234,7 @@ export function GasCompositionPage(): JSX.Element {
       key: 'deviatingVersions',
       label: t('gasComposition.col.sum'),
       sortValue: (s) => s.deviatingVersions,
-      // Позначки, які людина шукає: «без складу» і «Σ < 90 %» — окремо від загального «не 100 %».
+      // Marks the person looks for: «no composition» and «Σ < 90 %» — separate from the general «not 100 %».
       render: (s) =>
         s.deviatingVersions === 0 ? (
           <Text span size="sm" c="dimmed">
@@ -267,8 +267,8 @@ export function GasCompositionPage(): JSX.Element {
   const lastRun = list.data?.import.lastRun ?? null;
 
   /*
-   * ⛔ Діалоги потоку (правка, видалення) мусять бути в DOM ПІСЛЯ шторки: Mantine кладе портали за порядком, і діалог,
-   * змонтований до шторки, малювався під нею — кнопка «Remove» була видима, але не натискалась (знайдено e2e).
+   * ⛔ Flow dialogs (edit, delete) must be in the DOM AFTER the drawer: Mantine places portals in order, and a dialog
+   * mounted before the drawer was drawn under it — the «Remove» button was visible but not clickable (found by e2e).
    */
   const streamModals = (
     <>
@@ -346,7 +346,7 @@ export function GasCompositionPage(): JSX.Element {
                 ],
               },
               {
-                // ⛔ LUX AC-18: «Sour» — тип газу, а не розташування; окремий фільтр із підписом «Gas type».
+                // ⛔ LUX AC-18: «Sour» is a gas type, not a location; a separate filter labeled «Gas type».
                 id: 'sour',
                 label: t('gasComposition.gasType'),
                 options: [
@@ -413,7 +413,7 @@ export function GasCompositionPage(): JSX.Element {
             }
       }
     >
-      {/* Без відкритої шторки — тут; з нею — усередині шторки (інакше діалог опинився б ПІД нею). */}
+      {/* Without an open drawer — here; with it — inside the drawer (otherwise the dialog would end up UNDER it). */}
       {open === undefined || openId === undefined ? streamModals : null}
     </ListPage>
   );

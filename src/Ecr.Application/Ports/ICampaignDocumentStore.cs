@@ -31,8 +31,8 @@ public interface ICampaignDocumentStore
     /// <param name="documentIds">Документи сторінки (не більше розміру сторінки).</param>
     /// <param name="ct">Токен скасування.</param>
     /// <remarks>
-    /// ⚠ Стала кількість звернень незалежно від розміру сторінки: стани, маршрути, носії ролей кроків, імена.
-    /// Документа без поданих/відхилених аркушів і без чернеток у словнику може не бути (імен немає).
+    /// ⚠ A constant number of round-trips regardless of the page size: states, routes, holders of step roles, names.
+    /// A document without submitted/rejected sheets and without drafts may be absent from the dictionary (no names).
     /// </remarks>
     public Task<IReadOnlyDictionary<long, CampaignResponsible>> ResponsibleAsync(
         int periodKey, IReadOnlyCollection<long> documentIds, CancellationToken ct);

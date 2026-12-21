@@ -2,11 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { entityTypeLabel, humanizeIdentifier, operationLabel, securityEventLabel } from '../auditLabels';
 
 /**
- * RC19: операція, сутність і подія безпеки в журналі Audit — не сирі ідентифікатори.
+ * RC19: the operation, entity and security event in the Audit journal — not raw identifiers.
  *
- * ⛔ Каталог у клієнтських тестах не завантажується, тож `t()` дає позначений ключ
- * `⟦ключ⟧` лише для ключів, що в каталозі Є; для відсутніх `hasText` хибний — і підпис мусить бути
- * читабельною формою ідентифікатора, а не сирим рядком із сервера.
+ * ⛔ The catalog is not loaded in client tests, so `t()` gives a marked key
+ * `⟦key⟧` only for keys that ARE in the catalog; for absent ones `hasText` is false — and the label must be
+ * a readable form of the identifier, not a raw server string.
  */
 describe('humanizeIdentifier', () => {
   it('розбиває PascalCase на слова, лишаючи перше з великої', () => {

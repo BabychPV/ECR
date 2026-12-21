@@ -4,8 +4,8 @@ import { markedMonthColumns } from '../monthColumnStatus';
 import { needsInputByColumn, needsInputCells, needsInputHint, needsInputInfoCells, needsInputInfoMap, needsInputMaps, type NeedsInputSources } from '../needsInput';
 
 /**
- * ✎ DOCUX L2 (§4.1 плану): модель «тут потрібне значення» — шаблон `isRequired` одразу при відкритті, входи методологій
- * (`ECR-CALC-0437`), «Missing input» з переліку проблем; з поточних значень; Q4 — запасні порожні рядки без позначок.
+ * ✎ DOCUX L2 (§4.1 of the plan): the "a value is needed here" model - the `isRequired` template right on open, methodology inputs
+ * (`ECR-CALC-0437`), "Missing input" from the issues list; from current values; Q4 - spare empty rows without marks.
  */
 const Columns = [
   { code: 'NAME', isRequired: true },
@@ -38,11 +38,11 @@ function inputCell(rowKey: string, columnCode: string, methodologies: string[] =
 }
 
 /*
- * ✎ integ-ux-inspector-textsize-required AC-2 (людина 29.11, doc 96 Other Equipment 5.08 Tank farms рядок 1: Issues
- * «input data are missing … Fill in: Quantity», а в сітці — без позначки). Форма даних — з копії live (EcrLandB22Reh):
- * T5_08 рядок LTD-A07, місячні колонки `Land_Measure_QuantLiquid_Mmm` / `Land_Measure_OperTime_Mmm`, MissingInputs за
- * 202610 (методології 8 і 9), колонок `isRequired` шаблону немає. КОЖНА комірка, яку Issues називає і яка порожня,
- * дістає позначку `warn` (амбра); заповнену — ні; рівень вирішує ЛИШЕ ця модель (пакет C додасть сюди ще джерело).
+ * ✎ integ-ux-inspector-textsize-required AC-2 (human 29.11, doc 96 Other Equipment 5.08 Tank farms row 1: Issues
+ * "input data are missing … Fill in: Quantity", while the grid has no mark). The data shape is from a live copy (EcrLandB22Reh):
+ * T5_08 row LTD-A07, monthly columns `Land_Measure_QuantLiquid_Mmm` / `Land_Measure_OperTime_Mmm`, MissingInputs for
+ * 202610 (methodologies 8 and 9), the template has no `isRequired` columns. EVERY cell that Issues names and that is empty
+ * gets a `warn` mark (amber); a filled one does not; the level is decided ONLY by this model (package C will add one more source here).
  */
 describe('needsInputCells: 5.08 Tank farms — кожна комірка «Fill in» з Issues позначена в сітці', () => {
   const LandColumns = [
@@ -146,7 +146,7 @@ describe('needsInputCells', () => {
     expect([...maps.blocked.keys()]).toEqual(['fixed:NAME', 'typed:NAME']);
     expect([...maps.warning.keys()]).toEqual(['fixed:QTY', 'typed:FUEL']);
     expect(maps.blocked.get('fixed:NAME')).toContain('grid.needsInput.hintTemplate');
-    // ✎ DOCUX 27.11: попередження не обіцяє «аркуш не подати» — подання воно не блокує.
+    // ✎ DOCUX 27.11: a warning does not promise "the sheet cannot be submitted" - it does not block submission.
     expect(maps.warning.get('typed:FUEL')).toContain('grid.needsInput.hintMethodologyWarn');
     expect(maps.warning.get('fixed:QTY')).toContain('grid.legend.requiredWarn');
     expect([...needsInputByColumn(cells)]).toEqual([
@@ -157,8 +157,8 @@ describe('needsInputCells', () => {
     expect(needsInputHint(cells[0]!)).toContain('hintTemplate');
   });
 
-  // ✎ DOCUX (живий прохід 27.11): «Type of fuel» — ключ правил методології; спорожнили — рядок мовчки випадав із розрахунку.
-  // Сервер (`GET …/required-inputs`) тепер віддає такий ключ рівнем `warn`: амбра, лічильник, F8 — без блоку подання.
+  // ✎ DOCUX (live pass 27.11): "Type of fuel" is a methodology rule key; once emptied, the row silently dropped out of the calculation.
+  // The server (`GET …/required-inputs`) now returns such a key at the `warn` level: amber, counter, F8 - without blocking submission.
   it('попередження сервера (порожній ключ правил) — амбра в мапі попереджень, у лічильнику колонки, без «не подати»', () => {
     const cells = needsInputCells(
       sources({
@@ -179,9 +179,9 @@ describe('needsInputCells', () => {
 });
 
 /*
- * ✎ integ-required-inputs-submit-gap AC-2 (людина 02.12: «якщо в мене не працювало обладнення в цьому місяці — тоді я подав і
- * попереджень не має бути, але якщо я повертаюся у чернетку — так, вони мають повернутися»). Колонка місяця, поданого чи
- * затвердженого (`markedMonthColumns` → `lockedColumns`), позначок «Required» не має; чернетка (і повернений у чернетку) — має.
+ * ✎ integ-required-inputs-submit-gap AC-2 (human 02.12: "if my equipment did not work this month - then I submitted and
+ * there should be no warnings, but if I go back to draft - yes, they must return"). A month column that is submitted or
+ * approved (`markedMonthColumns` -> `lockedColumns`) has no "Required" marks; a draft (and one returned to draft) does.
  */
 describe('needsInputCells: рядок без місячних даних (P-1203)', () => {
   it('level info від сервера - не позначка й не лічильник; перелік проблем порожній - місячні комірки без «Required»', () => {

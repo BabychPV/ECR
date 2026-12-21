@@ -3,51 +3,51 @@ import { t } from '@/shared/i18n';
 import { statusKey, statusTone, type StatusKind } from '@/shared/ui/StatusBadge';
 import './segmentBar.css';
 
-/** Сегмент смужки — один аркуш документа (або інша одиниця з власним станом). */
+/** Bar segment — one document sheet (or another unit with its own state). */
 export interface Segment {
-  /** Стабільний ключ (код аркуша). */
+  /** Stable key (sheet code). */
   readonly code: string;
 
-  /** Людська назва — у підказці й у тексті для читалки. */
+  /** Human-readable name — in the tooltip and in the text for the screen reader. */
   readonly label: string;
 
-  /** Стан, як його назвав сервер. */
+  /** State as the server named it. */
   readonly state: string;
 }
 
 export interface SegmentBarProps {
   readonly segments: readonly Segment[];
 
-  /** Словник станів; за замовчуванням — стан аркуша (`D-93`). */
+  /** State dictionary; default — sheet state (`D-93`). */
   readonly kind?: StatusKind | undefined;
 
   /**
-   * Скільки одиниць усього, якщо відомо більше, ніж прийшло сегментів
-   * (`DocumentSummary.sheetCount`). За замовчуванням — кількість сегментів.
+   * How many units in total, if more is known than the segments that arrived
+   * (`DocumentSummary.sheetCount`). Default — the number of segments.
    */
   readonly total?: number | undefined;
 
-  /** Стан, що вважається «готово» для підпису «N of M approved». */
+  /** State considered "done" for the "N of M approved" label. */
   readonly doneState?: string | undefined;
 
-  /** `false` — без підпису поруч (підпис стоїть деінде). */
+  /** `false` — no label next to it (the label is placed elsewhere). */
   readonly summary?: boolean | undefined;
 
-  /** `lg` — ширші сегменти (шапка документа). */
+  /** `lg` — wider segments (document header). */
   readonly size?: 'sm' | 'lg' | undefined;
 }
 
 /**
- * Смужка станів аркушів документа (`KIT.md` §6.7 `SegmentBar`, з макета B
- * «Control Room»): один сегмент — один аркуш, поруч «N of M approved».
+ * Document sheet state bar (`KIT.md` §6.7 `SegmentBar`, from mockup B
+ * "Control Room"): one segment — one sheet, next to it "N of M approved".
  *
- * ⛔ Колір не єдиний носій (`ФВ-14.18`): у кожного сегмента своя ФОРМА за
- * станом (`segmentBar.css`), підказка «назва — стан» і повний перелік для
- * читалки в `aria-label` смужки (`role="img"`). Підпис стану — той самий рядок
- * `status.<kind>.<state>`, що й у `StatusBadge`: одне слово на весь екран.
+ * ⛔ Color is not the only carrier (`FR-14.18`): each segment has its own SHAPE by
+ * state (`segmentBar.css`), a "name — state" tooltip and a full list for the
+ * screen reader in the bar's `aria-label` (`role="img"`). The state label is the same string
+ * `status.<kind>.<state>` as in `StatusBadge`: one word across the whole screen.
  *
- * ⚠ Тон сегмента — з тієї самої таблиці, що й тон бейджа (`statusTone`), а не
- * власна мапа кольорів: смужка й бейдж не можуть розійтися.
+ * ⚠ The segment tone comes from the same table as the badge tone (`statusTone`), not from
+ * its own color map: the bar and the badge cannot diverge.
  */
 export function SegmentBar({
   segments,
@@ -60,7 +60,7 @@ export function SegmentBar({
   const named = segments.map((segment) => ({
     ...segment,
     stateLabel: t(statusKey(kind, segment.state)),
-    // Невідомий стан — `UnknownStateTone` («увага»): той самий, що в бейджа.
+    // Unknown state — `UnknownStateTone` ("attention"): the same as in the badge.
     tone: statusTone(kind, segment.state),
   }));
   const done = segments.filter((segment) => segment.state === doneState).length;

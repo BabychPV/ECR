@@ -7,11 +7,11 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ConsistencyIssuesPage } from '@/pages/admin/ConsistencyIssuesPage';
 
 /**
- * ✎ 24.11 (аудит «Consistency issues»): екран каже, ЩО перевірено, а не лише «0 знахідок».
+ * ✎ 24.11 (audit «Consistency issues»): the screen says WHAT was checked, not just «0 findings».
  *
- * ⛔ Мутації (RED → GREEN, вручну): прибрати `<ChecksPerformed>` зі сторінки — червоніють перший і другий тести;
- * повернути `emptyTitle={t('consistency.empty')}` — червоніє «порожній стан називає кількість перевірок»; прибрати
- * `<FindingLinks>` з рядка — червоніє тест посилань.
+ * ⛔ Mutations (RED → GREEN, manual): remove `<ChecksPerformed>` from the page - the first and second tests go red;
+ * bring back `emptyTitle={t('consistency.empty')}` - «the empty state names the number of checks» goes red; remove
+ * `<FindingLinks>` from the row — the links test goes red.
  */
 const Checks = [
   { ruleCode: 'ORPHANED_CELL', found: 0, complete: true, skipped: false },
@@ -122,7 +122,7 @@ describe('ConsistencyIssuesPage: перевірки останнього про�
     expect(document.getAttribute('href')).toBe('/documents/96?periodKey=202609');
     const methodology = screen.getByRole('link', { name: '⟦consistency.openMethodology (methodology=ECW_C11_03)⟧' });
     expect(methodology.getAttribute('href')).toBe('/admin/methodologies/17/versions');
-    // Назва правила — і в рядку знахідки, і в блоці перевірок.
+    // Rule name — both in the finding row and in the checks block.
     expect(screen.getAllByText('⟦consistency.rule.CALC_RESULT_VERSION_NOT_EFFECTIVE⟧').length).toBeGreaterThanOrEqual(2);
   });
 });

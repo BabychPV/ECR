@@ -5,8 +5,8 @@ using Microsoft.AspNetCore.Mvc;
 namespace Ecr.Api.Controllers;
 
 /// <summary>
-/// B179 L4: граф залежностей документів для екрана адміністратора. Право <c>Calculation.ManageSourceBinding</c> (з вбудованих
-/// ролей — лише <c>SystemAdministrator</c>).
+/// B179 L4: document dependency graph for the administrator screen. Permission <c>Calculation.ManageSourceBinding</c> (of the built-in
+/// roles — only <c>SystemAdministrator</c>).
 /// </summary>
 [ApiController]
 [Route("api/v1/dependency-graph")]

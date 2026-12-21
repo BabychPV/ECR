@@ -16,15 +16,15 @@ import {
 import { group, totals, weekStatistics } from './jobStatisticsFixtures';
 
 /**
- * Модель вкладки «Statistics»: календарні періоди в місцевому часі, висновки з порогами, карта «день × година».
+ * Model of the "Statistics" tab: calendar periods in local time, conclusions with thresholds, "day × hour" map.
  *
- * ⚠ Дати будуються конструктором місцевого часу — тест не залежить від часового поясу машини.
+ * ⚠ Dates are built by the local-time constructor — the test does not depend on the machine time zone.
  */
 const day = (date: Date): string => anchorParam(date);
 
 describe('період — календарний', () => {
   it('тиждень починається з понеділка, а неділя належить тижню, що закінчується', () => {
-    // 06.12.2026 — неділя.
+    // 06.12.2026 — a Sunday.
     const window = periodWindow('week', new Date(2026, 11, 6, 15, 30));
 
     expect(day(window.from)).toBe('2026-11-30');

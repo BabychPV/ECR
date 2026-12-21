@@ -6,12 +6,12 @@ import { notificationCloseButtonProps, showApiError } from '@/shared/ui/notify';
 import { logSuppressedDetail, problemText } from '@/shared/ui/problemText';
 
 /**
- * Ключі пунктів переліку проблем публікації (`publish.problem.*`) — рівно ті,
- * що породжує сервер (`MethodologyPublishChecks`, `PublishMethodologyHandler`).
+ * Keys of the publication problem list items (`publish.problem.*`) - exactly those
+ * that the server produces (`MethodologyPublishChecks`, `PublishMethodologyHandler`).
  *
- * ⚠ Перелік закритий навмисно: невідомий ключ (сервер новіший за клієнта) не
- * показується сирим ключем `⟦…⟧`, а просто випадає з переліку — назва відмови
- * й лічба («N problems») однаково лишаються в тості.
+ * ⚠ The list is closed on purpose: an unknown key (the server is newer than the client) is not
+ * shown as a raw `⟦…⟧` key but simply drops out of the list - the refusal title
+ * and the count ("N problems") remain in the toast anyway.
  */
 export const PublishProblemKeys = [
   'publish.problem.constantNotNumber',
@@ -24,15 +24,15 @@ export const PublishProblemKeys = [
   'publish.problem.importNoVersion',
   'publish.problem.libraryHasRules',
   'publish.problem.ambiguousReference',
-  // HSE301 L: замикання бібліотечних формул (`!Code` в імпортовану методологію).
+    // HSE301 L: closure of library formulas (`!Code` into an imported methodology).
   'publish.problem.formulaNotFound',
   'publish.problem.importCycle',
   'publish.problem.importModeMismatch',
   'publish.problem.rowScopeReferencesLibrarySubstance',
-  // RC5: формула глибша за межу обчислення (96 рівнів) — відмова з поясненням замість #BUDGET.
+    // RC5: a formula deeper than the calculation limit (96 levels) - a refusal with an explanation instead of #BUDGET.
   'publish.problem.formulaTooDeep',
-  // L-2: правило категорії константи (`calc.CategoryRule`) — вираз не розбирається, посилається на
-  // відсутнє, повертає не текст.
+    // L-2: the constant category rule (`calc.CategoryRule`) - the expression does not parse, refers to
+    // something missing, returns a non-text value.
   'publish.problem.categoryRuleInvalid',
   'publish.problem.categoryRuleNotText',
   'publish.problem.categoryRuleUnknownConstant',
@@ -41,7 +41,7 @@ export const PublishProblemKeys = [
 
 type PublishProblemKey = (typeof PublishProblemKeys)[number];
 
-/** Один пункт переліку так, як його віддає сервер у полі `problems`. */
+/** One list item as the server returns it in the `problems` field. */
 interface PublishProblemItem {
   readonly messageKey: string;
   readonly args?: Record<string, string>;
@@ -56,8 +56,8 @@ function itemsOf(error: unknown): PublishProblemItem[] {
     return [];
   }
 
-  // ⚠ Розширення приходять і в корені problem+json, і в `extensions2`
-  // (`ExceptionHandlingMiddleware`): беремо те, що є.
+    // ⚠ Extensions arrive both at the root of problem+json and in `extensions2`
+    // (`ExceptionHandlingMiddleware`): take what is there.
   const raw =
     error.problem.extensions2?.['problems'] ?? (error.problem as unknown as Record<string, unknown>)['problems'];
 
@@ -65,11 +65,11 @@ function itemsOf(error: unknown): PublishProblemItem[] {
 }
 
 /**
- * Перекладені пункти переліку проблем публікації (F-15/B-12, четвертий раунд UX).
+ * Translated items of the publication problem list (F-15/B-12, fourth UX round).
  *
- * ⛔ Доти перелік їхав одним українським реченням у `detail`, який клієнт
- * мовою інтерфейсу показувати не може, — і людина бачила лише «The version
- * failed pre-publication checks ({count} problems)» без жодної назви формули.
+ * ⛔ Until then the list traveled as one Ukrainian sentence in `detail`, which the client
+ * cannot show in the interface language - and the person saw only "The version
+ * failed pre-publication checks ({count} problems)" without a single formula name.
  */
 export function publishProblemLines(error: unknown): string[] {
   const lines: string[] = [];
@@ -85,8 +85,8 @@ export function publishProblemLines(error: unknown): string[] {
 }
 
 /**
- * Показує відмову публікації: назву/подробицю — як `showApiError`, а під нею
- * перелік конкретних проблем, коли сервер його прислав.
+ * Shows the publication refusal: the title/detail - as `showApiError`, and under it
+ * the list of specific problems, when the server sent it.
  */
 export function showPublishError(error: unknown): void {
   const lines = publishProblemLines(error);

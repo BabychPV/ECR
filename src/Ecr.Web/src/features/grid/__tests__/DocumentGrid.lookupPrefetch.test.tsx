@@ -9,9 +9,9 @@ import { DocumentGrid, forgetAsOfRequired } from '../DocumentGrid';
 import { compactSlice } from '../sliceFetch';
 
 /**
- * perf-doc93: перелік цілей Lookup (`GET /api/v1/registries?includePermitHeaders=true`) запитується ОДРАЗУ, паралельно
- * зі зрізом, а не після нього (HSE401: перелік чекав 6 430-рядковий зріз і ще раз перебудовував сітку перед першою
- * коміркою). Мутація: прибрати попередній запит у `DocumentGrid` → поки зріз їде, переліку не питають → червоне.
+ * perf-doc93: the list of Lookup targets (`GET /api/v1/registries?includePermitHeaders=true`) is requested IMMEDIATELY, in parallel
+ * with the slice, not after it (HSE401: the list waited for the 6,430-row slice and rebuilt the grid once more before the first
+ * cell). Mutation: remove the early request in `DocumentGrid` → while the slice is in flight, the list is not requested → red.
  */
 
 vi.mock('@revolist/react-datagrid', () => ({
@@ -61,7 +61,7 @@ function renderWithHead(dataType: 'Lookup' | 'Decimal'): string[] {
       if (url.includes('/api/v1/registries/REG_A/entries')) return json([]);
       if (url.includes('/tables/1/compact?rows=')) return json({ ...compactSlice(headOf(dataType)), totalRows: 500 });
 
-      // Зріз цілком (і решта) не відповідає: перевірка — що перелік не чекає на нього.
+      // The whole slice (and the rest) does not respond: the check - that the list does not wait for it.
       return await new Promise<Response>(() => undefined);
     }),
   );
@@ -94,8 +94,8 @@ describe('DocumentGrid: перелік цілей Lookup — паралельн�
     expect(requested.some((u) => u.endsWith('/tables/1/compact'))).toBe(true);
   });
 
-  // debts-1216 (#2): записи довідника теж не чекають зрізу — колонки відомі з першого екрана. Мутація: брати Lookup-колонки
-  // лише зі зрізу цілком (`data?.columns`) → записи питаються після зрізу → червоне.
+  // debts-1216 (#2): reference entries also do not wait for the slice - columns are known from the first screen. Mutation: take Lookup columns
+  // only from the whole slice (`data?.columns`) → entries are requested after the slice → red.
   it('записи довідника Lookup-колонки питаються, поки зріз цілком ще не прийшов', async () => {
     const requested = renderWithHead('Lookup');
 

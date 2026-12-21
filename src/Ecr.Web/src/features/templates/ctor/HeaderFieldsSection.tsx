@@ -8,11 +8,11 @@ import { t } from '@/shared/i18n';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
 
 /**
- * Поля шапки документа (рівень усього документа, не таблиці).
+ * Document header fields (the level of the whole document, not of a table).
  *
- * ⚠ Винесено з `TemplateVersionPage.tsx` без зміни поведінки. Той самий
- * draft→publish контракт, що колонки (`W5.2`), тож та сама заморожена
- * структура (`canEdit` — прапорець `isEditable`) забороняє й тут.
+ * ⚠ Extracted from `TemplateVersionPage.tsx` without a behaviour change. The same
+ * draft→publish contract as columns (`W5.2`), so the same frozen
+ * structure (`canEdit` — the `isEditable` flag) forbids here too.
  */
 export function HeaderFieldsSection({
   fields,

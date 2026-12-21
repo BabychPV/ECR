@@ -2,16 +2,16 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { runConsistencyCheck } from '@/features/jobs/api';
 
 /**
- * Прогін перевірки узгодженості на вимогу (`BE-30`).
+ * On-demand run of the consistency check (`BE-30`).
  *
- * ⛔ Чому дія взагалі існує: знахідку узгодженості НЕ МОЖНА «взяти до відома»
- * — пряме рішення людини (`Q15-03`), знахідка зникає сама, коли наступна
- * перевірка проходить. Отже прогін на вимогу — єдиний спосіб зняти з переліку
- * знахідку, причину якої вже усунули.
+ * ⛔ Why the action exists at all: a consistency finding CANNOT be "acknowledged"
+ * — a direct human decision (`Q15-03`), the finding disappears by itself when the next
+ * check passes. So an on-demand run is the only way to remove from the list
+ * a finding whose cause has already been eliminated.
  *
- * ⚠ Головне твердження файлу — ПРИЧИНА в тілі запиту. Сервер вимагає її і
- * пише в журнал безпеки; виклик, що шле порожнє тіло, дав би `422` на кожне
- * натискання, і побачити це можна було б лише в браузері.
+ * ⚠ The main assertion of the file — the REASON in the request body. The server requires it and
+ * writes it to the security log; a call that sends an empty body would give `422` on every
+ * press, and this could be seen only in the browser.
  */
 
 const original = globalThis.fetch;
@@ -20,7 +20,7 @@ afterEach(() => {
   globalThis.fetch = original;
 });
 
-/** Перехоплює запит і повертає надіслані адресу, метод і тіло. */
+/** Intercepts the request and returns the address, method and body that were sent. */
 function capture(): {
   url: () => string;
   method: () => string | undefined;
@@ -67,9 +67,9 @@ describe('прогін перевірки узгодженості на вимо
 
     const accepted = await runConsistencyCheck('Полагодили довідник');
 
-    // ⚠ 202 — обіцянка, не результат: стан клієнт дочитує окремим
-    // `GET /jobs/{jobId}`, і саме тому ідентифікатор має дожити, а разом із
-    // ним — готова адреса опитування.
+    // ⚠ 202 is a promise, not a result: the client reads the state separately with
+    // `GET /jobs/{jobId}`, and that is why the identifier must survive, and together with
+    // it the ready polling address.
     expect(accepted.jobId).toBe('IConsistencyCheckJob-7f3a');
     expect(accepted.statusUrl).toBe('/api/v1/jobs/IConsistencyCheckJob-7f3a');
   });

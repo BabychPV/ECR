@@ -7,19 +7,19 @@ import { holdWrites, renderKeepMounted } from '@/test/closedDialogProbe';
 import { gateReads, probeThreeWindows } from '@/test/stillOpenProbe';
 
 /**
- * B149: «Apply» звіту імпорту рядків інтерфейсу (CSV) застосовує файл РІВНО один раз.
+ * B149: «Apply» of the interface strings (CSV) import report applies the file EXACTLY once.
  *
- * ⛔ Діра (зонд на базі 826f654e4, справжня панель): спінер «Apply» вмикається лише через 100 мс
- * (`usePendingLoading`), а обробник перевіряв тільки `file !== null`. Другий клік подвійного кліку, поки
- * запис у дорозі, слав другий `POST /api/v1/ui-strings/import?lang=ru&dryRun=false` з тим самим файлом
- * (вікно 1); те саме — поки панель чекає перечитування каталогу `['ui-strings']` (вікно 2, діалог відкритий).
- * Після закриття тіло діалогу розмонтоване разом зі звітом — кнопка від'єднана (вікно 3 закрите й на базі).
+ * ⛔ The hole (probe on base 826f654e4, real panel): the «Apply» spinner turns on only after 100 ms
+ * (`usePendingLoading`), and the handler checked only `file !== null`. The second click of a double click, while the
+ * write is in flight, sent a second `POST /api/v1/ui-strings/import?lang=ru&dryRun=false` with the same file
+ * (window 1); the same — while the panel waits for the `['ui-strings']` catalogue re-read (window 2, dialog open).
+ * After closing, the dialog body is unmounted together with the report — the button is detached (window 3 is closed on the base too).
  *
- * Захист: `if (file === null || apply.isPending) return;` — один запис на відкриття; відмова сервера знімає
- * `isPending`, тож повтор після помилки працює.
+ * Protection: `if (file === null || apply.isPending) return;` — one write per opening; a server refusal clears
+ * `isPending`, so a retry after an error works.
  *
- * Мутаційний доказ: прибрати `|| apply.isPending` → червоний
- * (`expected [ …(3) ] to deeply equal [ …(2) ]` — перевірка + ДВА застосування).
+ * Mutation proof: remove `|| apply.isPending` → red
+ * (`expected [ …(3) ] to deeply equal [ …(2) ]` — check + TWO applies).
  */
 
 function Catalog(): null {
@@ -75,7 +75,7 @@ describe('B149: UiStringsCsvPanel «Apply» — один запис на пер�
     server.release();
     const apply = await screen.findByRole('button', { name: '⟦import.apply⟧' });
 
-    // Перевірка (dryRun=true) + рівно одне застосування.
+    // Check (dryRun=true) + exactly one apply.
     const importUrl = 'POST /api/v1/ui-strings/import';
     await probeThreeWindows({
       server,

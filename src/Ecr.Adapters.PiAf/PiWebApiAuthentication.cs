@@ -3,58 +3,58 @@ using System.Net.Http.Headers;
 
 namespace Ecr.Adapters.PiAf;
 
-/// <summary>Як PI Web API автентифікує запити ECR.</summary>
+/// <summary>How PI Web API authenticates ECR requests.</summary>
 public enum PiWebApiAuthMode
 {
-    /// <summary>Заголовок <c>Authorization: Basic …</c> зі значення секрету.</summary>
+    /// <summary><c>Authorization: Basic …</c> header from the secret value.</summary>
     Basic,
 
-    /// <summary>Заголовок <c>Authorization: Bearer …</c> (або іншої названої схеми) зі значення секрету.</summary>
+    /// <summary><c>Authorization: Bearer …</c> header (or another named scheme) from the secret value.</summary>
     Bearer,
 
     /// <summary>
-    /// Windows-автентифікація (Kerberos/NTLM) службовим обліковим записом
-    /// процесу ECR; заголовка з секрету немає, облікові дані дає ОС.
+    /// Windows authentication (Kerberos/NTLM) by the service account
+    /// of the ECR process; there is no header from a secret, the OS supplies the credentials.
     /// </summary>
     Negotiate,
 }
 
 /// <summary>
-/// Вибір режиму автентифікації PI Web API і обробника HTTP під нього.
+/// Selection of the PI Web API authentication mode and the HTTP handler for it.
 /// </summary>
 /// <remarks>
-/// ⚠ Режим — це **налаштування джерела**, а не гілка коду (<c>P-12</c>), і
-/// живе там, де вже живуть облікові дані джерела: у значенні секрету, ім'я
-/// якого стоїть у <c>ext.DataSource.SecretName</c>. Окремої колонки під
-/// режим немає свідомо: вона потребувала б міграції, а вся потрібна
-/// інформація вже є в секреті.
+/// ⚠ The mode is a **source setting**, not a code branch (<c>P-12</c>), and
+/// lives where the source credentials already live: in the value of the secret whose name
+/// is in <c>ext.DataSource.SecretName</c>. There is deliberately no separate column
+/// for the mode: it would need a migration, while all the required
+/// information is already in the secret.
 /// <list type="bullet">
 /// <item><c>Basic dXNlcjpwYXNz</c> → <see cref="PiWebApiAuthMode.Basic"/>;</item>
-/// <item><c>Bearer eyJ…</c> або значення без пробілу → <see cref="PiWebApiAuthMode.Bearer"/>
-/// (інша схема перед пробілом передається як є — поведінка до цієї зміни);</item>
-/// <item><c>Negotiate</c> (без значення), або секрет відсутній чи порожній →
+/// <item><c>Bearer eyJ…</c> or a value without a space → <see cref="PiWebApiAuthMode.Bearer"/>
+/// (another scheme before the space is passed as is — the behaviour before this change);</item>
+/// <item><c>Negotiate</c> (no value), or the secret is missing or empty →
 /// <see cref="PiWebApiAuthMode.Negotiate"/>.</item>
 /// </list>
 /// <para>
-/// ⛔ Відсутній секрет раніше означав «жодного заголовка» на звичайному
-/// обробнику, тобто анонімний запит — хоча <c>ISecretProvider</c> і
-/// <c>D-34</c> описують його як інтегровану автентифікацію службового
-/// облікового запису. PI Web API з Kerberos відповідав на такий запит
-/// <c>401</c>. Тепер відсутній секрет справді йде під службовим обліковим
-/// записом; PI Web API з анонімним доступом від цього не ламається —
-/// облікові дані надсилаються лише у відповідь на виклик <c>401</c>.
+/// ⛔ A missing secret used to mean "no header at all" on a plain
+/// handler, i.e. an anonymous request — although <c>ISecretProvider</c> and
+/// <c>D-34</c> describe it as integrated authentication of the service
+/// account. PI Web API with Kerberos answered such a request with
+/// <c>401</c>. Now a missing secret really goes under the service
+/// account; PI Web API with anonymous access is not broken by this —
+/// credentials are sent only in response to a <c>401</c> challenge.
 /// </para>
 /// </remarks>
 public static class PiWebApiAuthentication
 {
-    /// <summary>Ім'я клієнта <see cref="IHttpClientFactory"/> для режиму <see cref="PiWebApiAuthMode.Negotiate"/>.</summary>
+    /// <summary>Name of the <see cref="IHttpClientFactory"/> client for the <see cref="PiWebApiAuthMode.Negotiate"/> mode.</summary>
     public const string NegotiateClientName = "PiWebApi.Negotiate";
 
-    /// <summary>Значення секрету, що вмикає Windows-автентифікацію явно.</summary>
+    /// <summary>Secret value that enables Windows authentication explicitly.</summary>
     public const string NegotiateKeyword = "Negotiate";
 
-    /// <summary>Режим за значенням секрету джерела.</summary>
-    /// <param name="secret">Значення секрету; <c>null</c> — не налаштовано.</param>
+    /// <summary>Mode from the source's secret value.</summary>
+    /// <param name="secret">Secret value; <c>null</c> — not configured.</param>
     public static PiWebApiAuthMode ModeOf(string? secret)
     {
         var value = secret?.Trim();
@@ -72,9 +72,9 @@ public static class PiWebApiAuthentication
             : PiWebApiAuthMode.Bearer;
     }
 
-    /// <summary>Заголовок <c>Authorization</c> для режимів із секретом; для Negotiate — <c>null</c>.</summary>
-    /// <param name="secret">Значення секрету.</param>
-    /// <remarks>⛔ Значення секрету не логується (ФВ-6.11).</remarks>
+    /// <summary><c>Authorization</c> header for the modes with a secret; for Negotiate — <c>null</c>.</summary>
+    /// <param name="secret">Secret value.</param>
+    /// <remarks>⛔ The secret value is not logged (FR-6.11).</remarks>
     public static AuthenticationHeaderValue? HeaderOf(string? secret)
     {
         if (ModeOf(secret) == PiWebApiAuthMode.Negotiate)
@@ -90,26 +90,26 @@ public static class PiWebApiAuthentication
             : new AuthenticationHeaderValue("Bearer", value);
     }
 
-    /// <summary>Первинний обробник HTTP під режим.</summary>
-    /// <param name="mode">Режим автентифікації.</param>
+    /// <summary>Primary HTTP handler for the mode.</summary>
+    /// <param name="mode">Authentication mode.</param>
     /// <remarks>
-    /// ⚠ Для заголовкових режимів облікові дані процесу вимкнено явно: інакше
-    /// невірний Basic/Bearer міг би «врятуватися» Kerberos-квитком служби, і
-    /// помилка налаштування не проявилася б як помилка (<c>H-20</c>).
+    /// ⚠ For the header modes the process credentials are explicitly disabled: otherwise
+    /// a wrong Basic/Bearer could be "rescued" by the service's Kerberos ticket, and
+    /// the configuration error would not show up as an error (<c>H-20</c>).
     /// <para>
-    /// ⛔ Negotiate: <c>PreAuthenticate = false</c> — облікові дані йдуть лише у
-    /// відповідь на виклик <c>401</c> цього хоста, а не «наперед»; і
-    /// <c>AllowAutoRedirect = false</c> — перенаправлення на ІНШИЙ хост не
-    /// повинно тягти за собою Windows-автентифікацію службового облікового
-    /// запису: 3xx стає відмовою збору, а не тихим Kerberos/NTLM-обміном із
-    /// чужим сервером.
+    /// ⛔ Negotiate: <c>PreAuthenticate = false</c> — credentials go only in
+    /// response to a <c>401</c> challenge from this host, not "in advance"; and
+    /// <c>AllowAutoRedirect = false</c> — a redirect to ANOTHER host must
+    /// not carry the service account's Windows authentication along with it:
+    /// a 3xx becomes a collection failure, not a silent Kerberos/NTLM exchange with
+    /// a foreign server.
     /// </para>
     /// </remarks>
     public static HttpMessageHandler CreatePrimaryHandler(PiWebApiAuthMode mode)
         => mode == PiWebApiAuthMode.Negotiate
             ? new SocketsHttpHandler
             {
-                // Еквівалент HttpClientHandler.UseDefaultCredentials = true.
+                // Equivalent of HttpClientHandler.UseDefaultCredentials = true.
                 Credentials = CredentialCache.DefaultCredentials,
                 PreAuthenticate = false,
                 AllowAutoRedirect = false,
@@ -118,8 +118,8 @@ public static class PiWebApiAuthentication
             : new SocketsHttpHandler
             {
                 Credentials = null,
-                // D-241 п.(5): редиректи вимкнено в УСІХ режимах — 3xx з дозволеного
-                // хоста інакше вів би на хост поза PiWebApi:AllowedHosts (L3-08).
+                // D-241 item (5): redirects are disabled in ALL modes — a 3xx from an allowed
+                // host would otherwise lead to a host outside PiWebApi:AllowedHosts (L3-08).
                 AllowAutoRedirect = false,
                 ConnectCallback = GuardedSocketConnect.ConnectAsync,
             };

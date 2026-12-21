@@ -11,14 +11,14 @@ import { isYearMonth, type DatasetSpec } from './draftModel';
 import { sourceTitle } from './MappingMatrix';
 import { YearMonthInput } from './YearMonthInput';
 
-/** Скільки рядків просить перегляд: достатньо, щоб побачити форму даних, і не вибірка всього набору. */
+/** How many rows the preview asks for: enough to see the data shape, and not a sample of the whole dataset. */
 const PreviewTop = 200;
 
 function monthError(value: number | null): string | undefined {
   return value !== null && !isYearMonth(value) ? t('reportDatasets.sources.monthInvalid') : undefined;
 }
 
-/** Значення клітинки перегляду текстом: порожнє — видимою позначкою, решта — як прийшло. */
+/** A preview cell value as text: empty — with a visible marker, the rest — as it came. */
 export function previewCellText(value: unknown): string {
   if (value === null || value === undefined) {
     return '∅';
@@ -70,12 +70,12 @@ function PreviewTable({ preview }: { readonly preview: DatasetPreview }): JSX.El
 }
 
 /**
- * Перегляд даних (PLAN.md 7.5): перші рядки набору для одного проєкту, за бажанням — у межах місяців і з одного
- * джерела. Показує ЗБЕРЕЖЕНУ чернетку (без неї — діючу редакцію), тому з незбереженими правками кнопка вимкнена.
+ * Data preview (PLAN.md 7.5): the first rows of a dataset for one project, optionally within months and from one
+ * source. Shows the SAVED draft (without it — the active revision), so with unsaved edits the button is disabled.
  *
- * ⛔ Картку бачить лише той, хто має `ReportDataset.PreviewData` (сторінка її без права не монтує): перегляд читає
- * рядки повз права на окремі документи, і кожен виклик сервер пише в журнал безпеки — про це сказано на картці.
- * Рядки живуть лише в стані картки: у кеш запитів не кладуться і зникають разом із нею.
+ * ⛔ The card is seen only by one who has `ReportDataset.PreviewData` (the page does not mount it without the right): the preview reads
+ * rows bypassing rights to individual documents, and the server writes each call to the security journal — the card says so.
+ * Rows live only in the card state: they are not put into the query cache and disappear with it.
  */
 export function DatasetPreviewPanel({
   datasetId,

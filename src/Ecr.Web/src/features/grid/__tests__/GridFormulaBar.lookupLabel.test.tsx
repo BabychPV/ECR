@@ -9,9 +9,9 @@ import { formulaBarModel } from '../formulaBar';
 import { atLineStart } from '../rowKeyText';
 
 /**
- * ✎ DOCUX (живий прохід 27.11): довідникова комірка показувала «Generator»/«Diesel», а рядок формули — «Value: 7», інспектор —
- * «Stored value 37» (id запису). Тепер рядок формули й інспектор — ТОЙ САМИЙ показ, що комірка (`displayOf` = правило
- * `lookupCellDisplay` сітки), id — лише поруч в інспекторі. І рядок на початку адреси — з великої літери («Row 18»).
+ * ✎ DOCUX (live pass 27.11): a registry cell showed "Generator"/"Diesel", while the formula bar said "Value: 7" and the inspector —
+ * "Stored value 37" (the entry id). Now the formula bar and the inspector show THE SAME display as the cell (`displayOf` = the grid's
+ * `lookupCellDisplay` rule), the id — only next to it in the inspector. And the row at the start of the address — capitalised ("Row 18").
  */
 function column(overrides: Partial<ColumnDto>): ColumnDto {
   return {
@@ -37,7 +37,7 @@ const Slice: TableSliceDto = {
   periodKey: 202606,
   columns: [column({ id: 1, code: 'FUEL' }), column({ id: 2, code: 'QTY', header: 'Quantity', dataType: 'Decimal', lookupRegistryDefId: null })],
   rows: [
-    // Динамічний рядок без підпису, згенерований ключ — не код для людини.
+    // A dynamic row without a label, a generated key — not a code for a human.
     { rowKey: 'p1-T3_00-0018', ordinal: 18, rowKind: 'Dynamic', label: null, rowVersion: '0x01', cells: { FUEL: 37, QTY: '5' }, isOrphaned: false },
   ],
   cellPermissions: {},
@@ -70,7 +70,7 @@ describe('рядок формули: довідникова комірка й а
     expect(at(0, displayOf)).toMatchObject({ value: '37', valueLabel: 'Diesel' });
     expect(at(0)).toMatchObject({ value: '37', valueLabel: null });
     expect(at(1, displayOf)).toMatchObject({ value: '5', valueLabel: null });
-    // Запису ще немає в переліку (довідник вантажиться) — комірка теж показує id: показ дорівнює запису → null.
+    // The entry is not in the list yet (the registry is loading) — the cell also shows the id: display equals the entry → null.
     expect(at(0, () => '37')).toMatchObject({ valueLabel: null });
   });
 
@@ -88,7 +88,7 @@ describe('рядок формули: довідникова комірка й а
     const value = document.querySelector('[data-formula-bar-value]')?.textContent ?? '';
     expect(value).toContain('value=Diesel');
     expect(value).not.toContain('value=37');
-    // `permits.history.rowPosition` («row {n}») — на початку адреси з великої літери; ключ рядка не показується.
+    // `permits.history.rowPosition` ("row {n}") — capitalised at the start of the address; the row key is not shown.
     const address = document.querySelector('[data-formula-bar-address]')?.textContent ?? '';
     expect(address).toContain('row=⟦permits.history.rowPosition (n=1)⟧');
     expect(address).not.toContain('p1-T3_00-0018');

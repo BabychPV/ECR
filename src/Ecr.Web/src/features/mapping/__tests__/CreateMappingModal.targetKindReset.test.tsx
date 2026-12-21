@@ -6,23 +6,23 @@ import { CreateMappingModal } from '@/features/mapping/CreateMappingModal';
 import { testTheme } from '@/test/render';
 
 /**
- * Аудит 2026-09-16, §10.4: `targetId` не очищався при зміні `targetKind`.
+ * Audit 2026-09-16, §10.4: `targetId` was not cleared when `targetKind` changed.
  *
- * ⛔ Сценарій дефекту: користувач обирає Kind=Column, вводить ID `42`,
- * перемикається на RegistryField, НЕ чистивши поле ID. `canSubmit` перевіряє
- * лише `targetId !== ''`, тож кнопка лишається активною, і запит іде з
- * `targetRegistryFieldDefId: 42` — числом із ЧУЖОГО простору імен. Проти
- * реєстрових полів воно ніколи не перевірялось, і може випадково збігтися з
- * непов'язаною сутністю: мапінг тихо вказує на неправильну ціль.
+ * ⛔ Defect scenario: the user picks Kind=Column, enters ID `42`,
+ * switches to RegistryField WITHOUT clearing the ID field. `canSubmit` checks
+ * only `targetId !== ''`, so the button stays active, and the request goes out with
+ * `targetRegistryFieldDefId: 42` - a number from a FOREIGN namespace. It was never checked
+ * against registry fields, and may accidentally coincide with an
+ * unrelated entity: the mapping silently points to the wrong target.
  *
- * ✎ Тут `Select` і `NumberInput` підмінялися легкими заглушниками — нібито
- * тому, що «справжні поля Mantine у jsdom потребують реального layout».
- * Причина була інша й уже усунена: взаємна рекурсія jsdom ↔ nwsapi на
- * станових псевдокласах (коментар у `src/test/setup.ts`). Тепер форма
- * заповнюється у справжніх компонентах — тих самих, що бачить людина.
+ * ✎ Here `Select` and `NumberInput` used to be replaced with light stubs - supposedly
+ * because "the real Mantine fields in jsdom need a real layout".
+ * The cause was different and has been eliminated: mutual recursion jsdom ↔ nwsapi on
+ * state pseudo-classes (comment in `src/test/setup.ts`). Now the form
+ * is filled in the real components - the same ones a human sees.
  */
 
-/** Тіла запитів `POST /entity-field-maps`, у порядку надсилання. */
+/** Bodies of `POST /entity-field-maps` requests, in the order sent. */
 const sent: Record<string, unknown>[] = [];
 
 function mockServer(): void {
@@ -58,15 +58,15 @@ function show(): void {
   );
 }
 
-/** Поля форми за їхніми ключами підписів (каталог у тестах не завантажений). */
+/** Form fields by their label keys (the catalog is not loaded in tests). */
 const FieldLabel = '⟦mapping.createField⟧';
 const KindLabel = '⟦mapping.createKind⟧';
 const TargetIdLabel = '⟦mapping.createTargetId⟧';
 
 /**
- * Перемикає вид цілі у справжньому `Select`.
+ * Switches the target kind in the real `Select`.
  *
- * ⚠ Опції рендеряться в порталі поза модалкою — звідси `screen`.
+ * ⚠ Options are rendered in a portal outside the modal - hence `screen`.
  */
 async function pickKind(option: string): Promise<void> {
   fireEvent.click(screen.getByLabelText(KindLabel));
@@ -87,11 +87,11 @@ describe('CreateMappingModal: зміна виду цілі скидає ID (§10
     fireEvent.change(screen.getByLabelText(FieldLabel), { target: { value: 'Flare_01_CO' } });
     fireEvent.change(screen.getByLabelText(TargetIdLabel), { target: { value: '42' } });
 
-    // Перемикання виду цілі — рівно та дія, після якої дефект спрацьовував.
+        // Switching the target kind is exactly the action after which the defect fired.
     await pickKind(RegistryFieldOption);
 
-    // ⛔ Мутаційний доказ (RED до фіксу): поле лишалося з `42`, і саме це
-    // число йшло в `targetRegistryFieldDefId`.
+        // ⛔ Mutation proof (RED before the fix): the field kept `42`, and this very
+        // number went into `targetRegistryFieldDefId`.
     expect((screen.getByLabelText(TargetIdLabel) as HTMLInputElement).value).toBe('');
   });
 
@@ -107,9 +107,9 @@ describe('CreateMappingModal: зміна виду цілі скидає ID (§10
 
     await pickKind(RegistryFieldOption);
 
-    // ⛔ `canSubmit` дивиться лише на `targetId !== ''` — до фіксу кнопка
-    // лишалася активною, і запит із чужим ID можна було відправити одним
-    // кліком.
+        // ⛔ `canSubmit` looks only at `targetId !== ''` - before the fix the button
+        // stayed active, and a request with a foreign ID could be sent with one
+        // click.
     expect(submit).toHaveProperty('disabled', true);
     expect(sent).toHaveLength(0);
   });

@@ -1,10 +1,10 @@
 /*
- * Редактори-списки й поле дати в комірці сітки (`X-13`, `R-01`, `R-02`).
+ * List editors and the date field in a grid cell (`X-13`, `R-01`, `R-02`).
  *
- * ⚠ Вузол-носій займає рівно комірку (так його розміщує `revogr-edit`), а
- * перелік виходить ПІД неї поверх сусідніх рядків — як випадний список Excel.
- * Кольори — лише змінні теми Mantine: обидві схеми, жодного власного
- * кольору, який довелося б перевіряти на контраст окремо.
+ * ⚠ The carrier node takes up exactly the cell (this is how `revogr-edit` places it), and
+ * the list opens BELOW it over neighboring rows - like an Excel dropdown.
+ * Colors are Mantine theme variables only: both schemes, no custom
+ * color that would have to be contrast-checked separately.
  */
 .ecr-list-editor,
 .ecr-date-editor {
@@ -32,8 +32,8 @@
 }
 
 .ecr-list-editor-list {
-  /* ⚠ `position: fixed` і координати ставить `mountListEditor`: перелік живе в
-     `document.body`, поверх модальних вікон Mantine (z-index 200). */
+  /* ⚠ `position: fixed` and coordinates are set by `mountListEditor`: the list lives in
+     `document.body`, above Mantine modal windows (z-index 200). */
   position: fixed;
   z-index: 400;
   box-sizing: border-box;
@@ -64,16 +64,16 @@
 }
 
 /*
- * ⚠ Активний варіант — ЗАЛИВКОЮ основного кольору з текстом, що має на ній
- * гарантований контраст (`filled` + `contrast-color`), а не блідим тлом:
- * позначка, куди прийде Enter, мусить бути видна з першого погляду.
+ * ⚠ The active option is a FILL of the primary color with text that has guaranteed
+ * contrast on it (`filled` + `contrast-color`), not a pale background:
+ * the mark of where Enter will go must be visible at first glance.
  */
 .ecr-list-editor-option.ecr-list-editor-active {
   background: var(--mantine-primary-color-filled);
   color: var(--mantine-primary-color-contrast);
 }
 
-/* PA4-U-03: довга мітка («номер — тип (початок)» піклера групи) обрізається трикрапкою, повний текст - у `title` опції. */
+/* PA4-U-03: a long label (the group picker's "number - type (start)") is truncated with an ellipsis, full text in the option's `title`. */
 .ecr-list-editor-label {
   min-width: 0;
   overflow: hidden;
@@ -99,18 +99,18 @@
 }
 
 /*
- * ── Оформлення колонки автора шаблону: колір тексту й заливка (`X-10`) ──
+ * ── Template author column styling: text color and fill (`X-10`) ──
  *
- * ⛔ Живцем на стенді: колір тексту автора (`rgb(26,26,26)`, підібраний під
- * світлий Excel) стояв inline-стилем і в темній темі лишався тим самим — на
- * поверхні `#242424` текст був невидимий; заливки автора не було видно
- * зовсім. Тепер `cellAppearanceOf` рахує колір під КОЖНУ тему окремо
- * (нечитабельний — не задає, і діє колір тексту теми), а заливку правило
- * нижче кладе лише на комірку без стану: фон стану (незбережена, лише
- * читання, обчислена…) важливіший за оформлення, і ховати його не можна.
+ * ⛔ Live on the stand: the author's text color (`rgb(26,26,26)`, chosen for
+ * light Excel) was an inline style and stayed the same in the dark theme - on
+ * the `#242424` surface the text was invisible; the author's fills were not visible at
+ * all. Now `cellAppearanceOf` computes the color for EACH theme separately
+ * (an unreadable one is not set, and the theme text color applies), while the rule below
+ * puts the fill only on a cell without a state: a state background (unsaved, read-only,
+ * computed…) is more important than styling, and it must not be hidden.
  *
- * ⚠ Специфічність — та сама схема, що в `cell-states.css`: `:root` + `[theme]`
- * + класи, щоб вигравати в стилів пакета незалежно від порядку вставки.
+ * ⚠ Specificity is the same scheme as in `cell-states.css`: `:root` + `[theme]`
+ * + classes, to win over the package styles regardless of insertion order.
  */
 :root revo-grid[theme] revogr-data .rgCell.ecr-cell-styled {
   color: var(--ecr-cell-fg-light, var(--ecr-grid-text));
@@ -121,12 +121,12 @@
 }
 
 /*
- * L4: заливка (автора, правила чи користувача, «Заливка» в тулбарі) лежить
- * на комірці без стану І під штрихом «лише читання» / «обчислена»: їхня форма
- * (штрихування, межа) лишається поверх заливки і читається, а фарбувати
- * захищену комірку можна, як в Excel. `dirty`, `orphaned` і `rounded` сильніші —
- * їхній фон лишається станом, бо ховати «не збережено» чи «осиротіла» під
- * довільним кольором не можна.
+ * L4: the fill (author's, rule's or user's, "Fill" in the toolbar) lies
+ * on a cell without a state AND under the "read-only" / "computed" hatching: their shape
+ * (hatching, border) stays on top of the fill and remains readable, and
+ * a protected cell may be colored, as in Excel. `dirty`, `orphaned` and `rounded` are stronger -
+ * their background remains the state, because "not saved" or "orphaned" must not be hidden under
+ * an arbitrary color.
  */
 :root revo-grid[theme] revogr-data .rgCell.ecr-cell-filled:not([data-cell-state]),
 :root revo-grid[theme] revogr-data .rgCell.ecr-cell-filled[data-cell-state='readOnly'],
@@ -139,15 +139,15 @@
 }
 
 /*
- * ── Ціль переходу від зауваження перевірки (`ФВ-5.6`) ───────────────────
+ * ── Navigation target from a validation remark (`ФВ-5.6`) ───────────────────
  *
- * ⚠ Рамка ВСЕРЕДИНІ комірки (`inset`), а не `outline`: сусідні комірки
- * RevoGrid малюються поверх і зрізали б зовнішню рамку з двох боків. Колір —
- * основний колір теми, той самий, що й кільце фокуса: людина шукає «куди
- * мене привело», і це має читатися як фокус, а не як ще один стан комірки.
+ * ⚠ The frame is INSIDE the cell (`inset`), not an `outline`: neighboring RevoGrid
+ * cells are drawn on top and would clip an outer frame on two sides. The color is the
+ * theme primary color, the same as the focus ring: the person looks for "where
+ * it brought me", and this must read as focus, not as yet another cell state.
  *
- * ⚠ Пульс — два такти й зупинка; за `prefers-reduced-motion` — нерухома
- * рамка. Прибирає клас сама сітка (`NavigationHighlightMs`).
+ * ⚠ The pulse is two beats and a stop; under `prefers-reduced-motion` - a still
+ * frame. The class is removed by the grid itself (`NavigationHighlightMs`).
  */
 :root revo-grid[theme] revogr-data .rgCell.ecr-cell-nav-target {
   box-shadow: inset 0 0 0 2px var(--mantine-primary-color-filled);
@@ -166,7 +166,7 @@
   }
 }
 
-/* Стиль шапки таблиці (`TableSliceDto.headerStyle`): ті самі змінні, що й у комірок. */
+/* Table header style (`TableSliceDto.headerStyle`): the same variables as for cells. */
 :root revo-grid[theme] revogr-header .rgHeaderCell.ecr-header-styled,
 :root[data-mantine-color-scheme='dark'] revo-grid[theme] revogr-header .rgHeaderCell.ecr-header-styled {
   background-color: var(--ecr-cell-fill, inherit);
@@ -176,25 +176,25 @@
 }
 
 /*
- * AU-13 N1: у Light рядок одиниці на заливці шапки бере колір тексту шапки (`--ecr-cell-fill-fg`, ≥ 4,5:1
- * до заливки), а не `--ecr-muted`: #5b6175 на #C6D9F1 давав 4,27:1. У Dark так само для заливок, що лишаються
- * авторськими (#FFC000, #1F3864); світла заливка в Dark — це `--ecr-sunken`, там `--ecr-muted` проходить і лишається.
+ * AU-13 N1: in Light the unit row on the header fill takes the header text color (`--ecr-cell-fill-fg`, ≥ 4.5:1
+ * against the fill), not `--ecr-muted`: #5b6175 on #C6D9F1 gave 4.27:1. In Dark the same for fills that remain
+ * the author's (#FFC000, #1F3864); a light fill in Dark is `--ecr-sunken`, where `--ecr-muted` passes and stays.
  */
 :root:not([data-mantine-color-scheme='dark']) revo-grid[theme] revogr-header .rgHeaderCell.ecr-header-styled .ecr-header-unit,
 :root[data-mantine-color-scheme='dark'] revo-grid[theme] revogr-header .rgHeaderCell.ecr-header-styled:not(.ecr-header-fill-light) .ecr-header-unit {
   color: inherit;
 }
 
-/* Dark: світла заливка шапки → токен `--ecr-sunken` (макет D15-01); темна лишається. Колір тексту автора не затираємо. */
+/* Dark: a light header fill → the `--ecr-sunken` token (mockup D15-01); a dark one stays. The author's text color is not overwritten. */
 :root[data-mantine-color-scheme='dark'] revo-grid[theme] revogr-header .rgHeaderCell.ecr-header-styled.ecr-header-fill-light {
   background-color: var(--ecr-sunken);
   color: var(--ecr-cell-fg-dark, var(--ecr-grid-text));
 }
 
 /*
- * ✎ D-441 (AN-128): стан періоду місячної колонки в заголовку — «Подано» / «Затверджено» після назви.
- * Колонка місяця k таблиці `MonthsInColumns` відповідає періоду k; сервер віддає стан аркуша за нього
- * (`GET …/submission-target`, `monthColumns`). Кольори — змінні теми: обидві схеми без власного контрасту.
+ * ✎ D-441 (AN-128): period state of the monthly column in the header - "Submitted" / "Approved" after the name.
+ * Month column k of a `MonthsInColumns` table corresponds to period k; the server returns the sheet state for it
+ * (`GET …/submission-target`, `monthColumns`). Colors are theme variables: both schemes without custom contrast.
  */
 :root revo-grid[theme] revogr-header .rgHeaderCell .ecr-header-month-status {
   margin-inline-start: 4px;
@@ -212,16 +212,16 @@
 }
 
 /*
- * ✎ D-6: місяць, який погоджувач зараз вирішує (ціль Approve/Reject), — колонка підсвічена в заголовку.
- * Лише внутрішня тінь і тло з токенів теми: розміри не змінюються (без зсуву сітки), обидві схеми — без власного контрасту.
- * Позначка стану доступного місяця — кнопка: скинуті рамка/тло кнопки, вигляд тексту лишається.
+ * ✎ D-6: the month the approver is currently deciding (Approve/Reject target) - the column is highlighted in the header.
+ * Only an inner shadow and background from theme tokens: sizes do not change (no grid shift), both schemes - without custom contrast.
+ * The state mark of an available month is a button: the button's border/background are reset, the text appearance stays.
  */
 :root revo-grid[theme] revogr-header .rgHeaderCell.ecr-header-decision-target {
   background-color: var(--mantine-primary-color-light);
   box-shadow: inset 0 -3px 0 var(--mantine-primary-color-filled);
 }
 
-/* ✎ D-6 (п. 7): ціль «Return for edits» (затверджений місяць) — інша ціль, інший вигляд: нейтральне тло й риска. */
+/* ✎ D-6 (item 7): the "Return for edits" target (approved month) - a different target, a different look: neutral background and a dash. */
 :root revo-grid[theme] revogr-header .rgHeaderCell.ecr-header-return-target {
   background-color: var(--mantine-color-default-hover);
   box-shadow: inset 0 -3px 0 var(--mantine-color-dimmed);

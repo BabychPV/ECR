@@ -3,9 +3,9 @@ import type { RoleView } from '@/api/types';
 import { humanizeRoleCode, roleLabel } from '@/features/security/roleLabel';
 
 /**
- * Назва ролі з `GET /roles` (`nameL10n`) замість коду.
+ * Role name from `GET /roles` (`nameL10n`) instead of the code.
  *
- * ⚠ МУТАЦІЯ: повернути `role?.code` (як до фіксу) — червоніє перший випадок.
+ * ⚠ MUTATION: return `role?.code` (as before the fix) — the first case goes red.
  */
 
 const base: RoleView = {

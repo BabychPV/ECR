@@ -11,15 +11,15 @@ import type { ScheduleState } from './StepSchedule';
 import { columnsBody, cronOf, lookbackDaysFrom, type PickedObject, type WizardColumn } from './wizardModel';
 
 /**
- * Скільки вже зроблено. «Create» — кілька запитів поспіль; відмова посередині не повторює зроблене: повтор
- * продовжує з того ж місця. Кроки призначення — поштучно (`done`): прив'язка довідника, КОЖЕН мапінг, політика, вхід
- * потоку. ⛔ Інакше повтор після відмови другого мапінгу заводив би перший удруге — `409 fieldMapDuplicate`, і
- * майстер більше ніколи не завершився б.
+ * How much is already done. "Create" is several requests in a row; a refusal in the middle does not repeat what was done: a retry
+ * continues from the same place. Destination steps are individual (`done`): reference binding, EACH mapping, policy, stream
+ * input. ⛔ Otherwise a retry after the second mapping's refusal would create the first one again — `409 fieldMapDuplicate`, and the
+ * wizard would never finish.
  */
 export interface SaveProgress {
   readonly entityId: number | null;
   readonly columns: boolean;
-  /** Виконані кроки призначення: `bind`, `map:<колонка>`, `policy`, `input`. */
+  /** Completed destination steps: `bind`, `map:<column>`, `policy`, `input`. */
   readonly done: readonly string[];
   readonly destination: boolean;
   readonly schedule: boolean;
@@ -35,16 +35,16 @@ export interface WizardInput {
   readonly schedule: ScheduleState;
 }
 
-/** Сутність і колонки — те, що потрібне і «Create», і пробному читанню (`dry-run` читає вже заведену сутність). */
+/** The entity and columns — what both "Create" and the probe read need (`dry-run` reads an already created entity). */
 export type EntityInput = Pick<WizardInput, 'dataSourceId' | 'picked' | 'columns'>;
 
 /**
- * Заведення сутності — ОДНЕ на майстер: «Create» і «Read months» беруть ту саму обіцянку (див. `PiSourceWizard`),
- * тож одночасні запити не дають другого `POST /sources` і `409 sourceEntityDuplicate`.
+ * Entity creation is ONE per wizard: "Create" and "Read months" take the same promise (see `PiSourceWizard`),
+ * so concurrent requests do not give a second `POST /sources` and `409 sourceEntityDuplicate`.
  */
 export type CreateEntity = () => Promise<number>;
 
-/** Сервер: код сутності в цьому з'єднанні вже зайнятий. */
+/** Server: the entity code in this connection is already taken. */
 export const EntityDuplicateKey = 'err.ECR-INT-0409.sourceEntityDuplicate';
 
 export function isEntityDuplicate(error: unknown): boolean {
@@ -52,11 +52,11 @@ export function isEntityDuplicate(error: unknown): boolean {
 }
 
 /**
- * ✎ fx-live-1214-texts AC-3: покинутий майстер лишає сутність (пробне читання її заводить). Наступний запуск на тому ж
- * об'єкті усиновлює її — але ЛИШЕ коли вона нічим не користується: без прив'язки довідника, без розкладу й без мапінгів.
- * Не вдалося довести (відповідь не така, мережа) — не усиновлюємо: банер «вже збирається» чесніший за перезапис живої.
+ * ✎ fx-live-1214-texts AC-3: an abandoned wizard leaves the entity (the probe read creates it). The next run on the same
+ * object adopts it — but ONLY when it is used by nothing: no reference binding, no schedule and no mappings.
+ * Could not prove it (the response differs, network) — we do not adopt: the "already collected" banner is more honest than overwriting a live one.
  *
- * @returns id сутності чи `null` — усиновлювати не можна.
+ * @returns the entity id or `null` — adoption is not allowed.
  */
 export async function adoptableEntityId(
   input: Pick<EntityInput, 'dataSourceId' | 'picked'>,
@@ -78,7 +78,7 @@ export async function adoptableEntityId(
   }
 }
 
-/** `POST /sources` для вибраного об'єкта PI; `409` на покинуту сутність — її усиновлення (`adoptableEntityId`). */
+/** `POST /sources` for the chosen PI object; `409` on an abandoned entity — its adoption (`adoptableEntityId`). */
 export async function createWizardEntity(
   input: Pick<EntityInput, 'dataSourceId' | 'picked'>,
   existing: readonly SourceEntityStatus[] = [],
@@ -118,8 +118,8 @@ function tracker(start: SaveProgress, onProgress: (progress: SaveProgress) => vo
 }
 
 /**
- * Заводить сутність збору з майстра: сутність → колонки з ролями → куди писати → розклад. Кожен крок фіксується в
- * `onProgress` одразу після успіху.
+ * Creates a collection entity from the wizard: entity → columns with roles → where to write → schedule. Each step is recorded in
+ * `onProgress` right after success.
  */
 export async function saveWizard(
   input: WizardInput,
@@ -153,8 +153,8 @@ export async function saveWizard(
 }
 
 /**
- * Пробне читання (крок 4) читає сутність на сервері, тож спершу її заводить разом із колонками — тим самим шляхом, що й
- * «Create», і з тим самим обліком: «Create» потім продовжує з місця, де зупинилось пробне читання.
+ * The probe read (step 4) reads the entity on the server, so it first creates it together with the columns — the same way as
+ * "Create", and with the same accounting: "Create" then continues from where the probe read stopped.
  */
 export async function prepareEntity(
   input: EntityInput,
@@ -213,8 +213,8 @@ async function writeDestination(
       await step('bind', () => bindSourceEntityRegistry(entityId, registryDefId));
       for (const column of chosen) {
         const field = destination.registryFields[column.name];
-        // Key зіставляє синк за зовнішнім ключем; у поле він іде, лише коли поле задано явно (ключове поле довідника,
-        // заведеного тут же — «+ New registry»; вибір наявного довідника Key не пропонує).
+        // Key is matched by sync by the external key; it goes into the field only when the field is set explicitly (the key field of a registry
+        // created right here — "+ New registry"; choosing an existing registry does not offer Key).
         if (field === undefined || field === null) continue;
         await step(`map:${column.name}`, () =>
           createEntityFieldMap({

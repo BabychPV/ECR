@@ -10,16 +10,16 @@ import './permit.css';
 export interface RowFieldsProps {
   readonly fields: readonly PermitField[];
   readonly form: FormValues;
-  /** Помилки полів за кодом стовпця (текст уже готовий). */
+  /** Field errors by column code (the text is already ready). */
   readonly errors: Readonly<Record<string, string>>;
   readonly onChange: (code: string, value: string) => void;
   readonly readOnly: boolean;
   readonly picker: PickerData;
-  /** Значення пікерів ще читаються. */
+  /** Picker values are still being read. */
   readonly pickerPending: boolean;
   /**
-   * «Not in the list? Add a value…»: для поля — дія, що відкриває діалог додавання, або `null`/`undefined`, якщо додати
-   * нічого (нема права, список — таблиця дозволу, закінчений дозвіл).
+   * «Not in the list? Add a value…»: for a field — an action that opens the add dialog, or `null`/`undefined` if there is nothing
+   * to add (no right, the list is a permit table, an expired permit).
    */
   readonly addValue?: (field: PermitField) => (() => void) | null;
 }
@@ -45,7 +45,7 @@ function Field({ field, form, errors, onChange, readOnly, picker, pickerPending,
   if (column.type === 'bool') {
     return (
       <div className="pp-switch">
-        {/* Порожній рядок підпису: перемикач стоїть на лінії елементів керування сусідніх полів. Скринрідер його не бачить. */}
+        {/* Empty label row: the switch stands on the control line of the neighbouring fields. The screen reader does not see it. */}
         <span className="pp-label-spacer" aria-hidden="true" />
         <Switch
           label={column.label}
@@ -72,8 +72,8 @@ function Field({ field, form, errors, onChange, readOnly, picker, pickerPending,
         clearable={!required}
         error={error}
         description={scopeHint(field, scopeOf(column))}
-        // Підказка ПІД полем, штатно (Mantine сам рахує відступи): CSS `order` переставляв лише візуально, а відступ
-        // «підказка над полем» лишався - NAE стояв на 2 px нижче сусідів (e2e naeUx, 05.11).
+        // Hint BELOW the field, the standard way (Mantine computes the spacing itself): CSS `order` only reordered visually, while the «hint
+        // above the field» spacing remained - NAE stood 2 px lower than neighbours (e2e naeUx, 05.11).
         inputWrapperOrder={['label', 'input', 'description', 'error']}
         placeholder={pickerPending ? t('common.loading') : undefined}
         nothingFoundMessage={t('permits.page.row.noValues')}
@@ -116,7 +116,7 @@ function Field({ field, form, errors, onChange, readOnly, picker, pickerPending,
           rightSectionWidth: 56,
         };
 
-  // Число: без фокуса — читабельне подання з точним у підказці, на фокусі — збережений рядок повністю (людина 25.11).
+  // Number: without focus — a readable representation with the exact one in the hint, on focus — the stored string in full (human 25.11).
   if (column.type === 'number') {
     return (
       <DecimalInput
@@ -145,12 +145,12 @@ function Field({ field, form, errors, onChange, readOnly, picker, pickerPending,
 }
 
 /**
- * Поля форми рядка за типами стовпців (мокап `field(c)`): текст, число з одиницею, дата, Yes/No, списки з трьох
- * областей. Групи стовпців — розгортані блоки; перша група відкрита, решта — лише коли в ній є обов'язкове поле
- * нового рядка чи помилка.
+ * Row form fields by column types (mockup `field(c)`): text, number with unit, date, Yes/No, lists from three
+ * scopes. Column groups are expandable blocks; the first group is open, the rest — only when it has a required field
+ * of the new row or an error.
  *
- * «Not in the list? Add a value…» (PM-08e): під полем спільного списку чи списку лише цього типу, якщо `addValue`
- * дає дію (є право на список); діалог пише значення в сам список, а не в дозвіл.
+ * «Not in the list? Add a value…» (PM-08e): under a shared list or a this-type-only list field, if `addValue`
+ * gives an action (there is a right on the list); the dialog writes the value into the list itself, not into the permit.
  */
 export function RowFields(props: RowFieldsProps & { readonly isNew: boolean }): JSX.Element {
   const groups = new Map<string, PermitField[]>();
@@ -169,8 +169,8 @@ export function RowFields(props: RowFieldsProps & { readonly isNew: boolean }): 
         const content = (
           <div className="pp-form-grid">
             {members.map((field) => (
-              // `.pp-field` — клітинка сітки: підпис, елемент керування, підказка й помилка кожного поля стоять за
-              // одним правилом (permit.css), тож верх контролів збігається в рядку сітки, хай би що з полів мало підказку.
+              // `.pp-field` — a grid cell: the label, control, hint and error of each field stand under
+              // one rule (permit.css), so the tops of controls match in a grid row no matter which field has a hint.
               <div key={field.column.code} className="pp-field" data-pp-field={field.column.code}>
                 <Field {...props} field={field} />
               </div>

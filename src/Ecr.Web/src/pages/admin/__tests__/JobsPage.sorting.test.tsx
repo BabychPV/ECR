@@ -7,17 +7,17 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { JobsPage } from '@/pages/admin/JobsPage';
 
 /**
- * Перелік задач переведено на `DataTable` набору (`UI-06`, шар 3) — і разом із
- * таблицею на екран прийшло СОРТУВАННЯ, якого тут не було.
+ * The job list was moved to the suite's `DataTable` (`UI-06`, layer 3) — and with
+ * the table the screen got SORTING, which it did not have before.
  *
- * ⛔ Це нова поведінка, тож вона має власний тест: п'ять наявних наборів
- * `JobsPage.*` перевіряють те, що було до переходу, і всі п'ять лишилися
- * зеленими без жодної правки — саме це й доводить, що переїзд нічого не
- * зламав. Але жоден із них не побачив би, якби сортування мовчки не робило
- * нічого.
+ * ⛔ This is new behaviour, so it has its own test: the five existing `JobsPage.*`
+ * suites check what was there before the move, and all five stayed
+ * green without any edit — which is exactly what proves the move broke
+ * nothing. But none of them would notice if sorting silently did
+ * nothing.
  *
- * ⚠ Найтихіший спосіб «мати сортування» — клікабельна шапка, що переставляє
- * лише стрілку. Тому тут порівнюється ПОРЯДОК РЯДКІВ, а не стан шапки.
+ * ⚠ The quietest way to «have sorting» is a clickable header that only swaps
+ * the arrow. So the ROW ORDER is compared here, not the header state.
  */
 
 const jobs = [
@@ -73,7 +73,7 @@ function show(): void {
   );
 }
 
-/** Порядок станів у переліку зверху вниз — він і є порядком рядків. */
+/** The order of states in the list top to bottom — it is the row order. */
 function statesInOrder(): readonly string[] {
   return [...document.querySelectorAll('[data-status-state]')].map(
     (node) => node.getAttribute('data-status-state') ?? '',
@@ -90,22 +90,22 @@ describe('JobsPage: перелік на DataTable набору', () => {
     const user = userEvent.setup();
     show();
 
-    // Порядок, у якому відповів сервер: спершу Running, потім Succeeded.
+    // The order in which the server answered: Running first, then Succeeded.
     await waitFor(() => expect(statesInOrder()).toEqual(['Running', 'Succeeded']));
 
     await user.click(screen.getByRole('button', { name: '⟦jobs.recentState⟧' }));
 
     /*
-     * ⛔ Мутаційний доказ: поставте колонці стану `sortable: false` — шапка
-     * перестане бути кнопкою, і `getByRole('button', …)` вище не знайде її
-     * зовсім. Поміняйте `key` на будь-яке інше ім'я — `DataTable` візьме
-     * `row['інше']`, тобто `undefined` для обох рядків, і обидва порівняння
-     * нижче дадуть той самий порядок, у якому відповів сервер.
+     * ⛔ Mutation proof: set `sortable: false` on the state column — the header
+     * stops being a button, and `getByRole('button', …)` above will not find it
+     * at all. Change `key` to any other name — `DataTable` will take
+     * `row['other']`, i.e. `undefined` for both rows, and both comparisons
+     * below will give the same order in which the server answered.
      *
-     * ⚠ А ось прибирання `sortValue` в цій колонці НЕ ламає нічого, і це
-     * перевірено, а не припущено: ключ колонки — `state`, тож `DataTable`
-     * бере `row['state']` сам. Саме тому зайвого пропа в коді немає: він
-     * виглядав би як необхідний.
+     * ⚠ But removing `sortValue` in this column breaks NOTHING, and this was
+     * verified, not assumed: the column key is `state`, so `DataTable`
+     * takes `row['state']` itself. That is why there is no extra prop in the code: it
+     * would look necessary.
      */
     await waitFor(() => expect(statesInOrder()).toEqual(['Running', 'Succeeded']));
 
@@ -116,12 +116,12 @@ describe('JobsPage: перелік на DataTable набору', () => {
 
   it('колонка прогресу не сортується — смуга не має значення, за яким порівнювати', async () => {
     /*
-     * ⚠ Це не дрібниця вигляду. Клікабельна шапка над колонкою без
-     * скалярного значення обіцяє дію, якої не буде, і користувач вирішить,
-     * що зламався перелік, а не що сортувати тут нічим.
+     * ⚠ This is not a cosmetic detail. A clickable header over a column without
+     * a scalar value promises an action that will not happen, and the user will decide
+     * that the list broke, not that there is nothing to sort by here.
      *
-     * ✎ UI-28: колонки дій більше немає (дії — у шторці); несортовна тепер
-     * колонка «Progress» (смуга для `Running`, «stopped at N %» для решти).
+     * ✎ UI-28: the actions column is gone (actions are in the drawer); the non-sortable one now is
+     * the «Progress» column (a bar for `Running`, «stopped at N %» for the rest).
      */
     mockFetch();
     show();
@@ -132,8 +132,8 @@ describe('JobsPage: перелік на DataTable набору', () => {
     const actions = headers.find((node) => node.textContent?.includes('⟦jobs.progress⟧'));
     expect(actions).toBeDefined();
 
-    // ⚠ Спершу переконуємося, що клікабельні шапки взагалі є — інакше
-    // твердження лишилося б зеленим і на таблиці, де не сортується НІЩО.
+    // ⚠ First make sure clickable headers exist at all — otherwise
+    // the assertion would stay green even on a table where NOTHING sorts.
     expect(headers[0]?.querySelector('button')).not.toBeNull();
     expect(actions?.querySelector('button')).toBeNull();
   });

@@ -8,19 +8,19 @@ import './typeEditor.css';
 
 export interface StructureTreeProps {
   readonly draft: TypeDraft;
-  /** Скільки полів у шапці дозволу (фіксує сервер). */
+  /** How many fields in the permit header (fixed by the server). */
   readonly headerFieldCount: number;
-  /** Код вибраної таблиці або `HeadNode`. */
+  /** Code of the selected table or `HeadNode`. */
   readonly selected: string;
   readonly editable: boolean;
   readonly onSelect: (nodeCode: string) => void;
-  /** На вузькому екрані дерево закрите, поки його не відкрито. */
+  /** On a narrow screen the tree is closed until it is opened. */
   readonly open: boolean;
 }
 
 /**
- * Дерево структури типу (мокап: `.side` з `.pm-node`): «Permit details» і таблиці з кількістю
- * стовпців. Кнопки «Add table» ходять через `EditorActions` — діалог належить PM-08c.
+ * Type structure tree (mockup: `.side` with `.pm-node`): "Permit details" and tables with the number of
+ * columns. The "Add table" buttons go through `EditorActions` — the dialog belongs to PM-08c.
  */
 export function StructureTree({ draft, headerFieldCount, selected, editable, onSelect, open }: StructureTreeProps): JSX.Element {
   const actions = useEditorActions();

@@ -17,11 +17,11 @@ import {
 import type { TemplateImportReport } from './templatePackageApi';
 
 /*
- * ⛔ Усі рядки пакета (коди, назви, перелік змін, пояснення сервера) виводяться ТЕКСТОМ React — жодного
- * `dangerouslySetInnerHTML`, жодного розбору розмітки. Пакет — чужий файл: його вміст ніколи не довіряється.
+ * ⛔ All package strings (codes, names, the change list, server explanations) are output as React TEXT — no
+ * `dangerouslySetInnerHTML`, no markup parsing. The package is someone else's file: its content is never trusted.
  */
 
-/** Перелік із лічильником «ще N» (сервер обрізає переліки до 50). */
+/** A list with a "N more" counter (the server truncates lists to 50). */
 function CappedList({
   items,
   total,
@@ -51,7 +51,7 @@ function CappedList({
   );
 }
 
-/** Розкривний перелік: кнопка-перемикач з `aria-expanded`, кероване з клавіатури. */
+/** A collapsible list: a toggle button with `aria-expanded`, keyboard operable. */
 function Expandable({
   summary,
   children,
@@ -77,7 +77,7 @@ function Expandable({
   );
 }
 
-/** Рядок зауваження: локалізований вид, місце й (за потреби) сире пояснення сервера під розгортанням. */
+/** A remark row: the localized kind, place and (if needed) the raw server explanation under a disclosure. */
 function IssueRow({ issue }: { readonly issue: ImportIssue }): JSX.Element {
   return (
     <List.Item data-tpl-issue={issue.kind}>
@@ -131,7 +131,7 @@ function statusColor(status: string): string {
   }
 }
 
-/** Блок «що буде додано» — лічильник і розкривний перелік кодів. */
+/** The "what will be added" block — a counter and a collapsible list of codes. */
 function AdditionsView({ dependency }: { readonly dependency: ImportDependency }): JSX.Element | null {
   const additions = dependency.additions;
   if (additions === null || additions.total === 0) return null;
@@ -146,7 +146,7 @@ function AdditionsView({ dependency }: { readonly dependency: ImportDependency }
   );
 }
 
-/** Одна залежність: статус, вимоги шаблону, що буде додано, що відрізняється й не зміниться, причина. */
+/** One dependency: status, template requirements, what will be added, what differs and will not change, the reason. */
 function DependencyCard({
   dependency,
   choice,
@@ -245,7 +245,7 @@ function DependencyCard({
                   <Text size="sm" c="statusError">
                     {reasonText(reason)}
                   </Text>
-                  {/* ⚠ Лише текст ІНШОЇ підсистеми (валідатор ручного шляху): він не з каталогу плану й не локалізований. */}
+                  {/* ⚠ Only the text of ANOTHER subsystem (the manual path validator): it is not from the plan catalog and not localized. */}
                   {foreign !== null && <TechnicalDetails label={t('templatePackage.otherSubsystem')}>{foreign}</TechnicalDetails>}
                 </div>
               );
@@ -259,7 +259,7 @@ function DependencyCard({
   );
 }
 
-/** Зауваження перевірок публікації по створеній чернетці; неповноту (`publishBlockersPartial`) названо прямо. */
+/** Publication check remarks on the created draft; incompleteness (`publishBlockersPartial`) is named directly. */
 export function PublishBlockersView({ report }: { readonly report: TemplateImportReport }): JSX.Element | null {
   const publishBlockers = report.publishBlockers ?? [];
   if (publishBlockers.length === 0) return null;
@@ -282,7 +282,7 @@ export function PublishBlockersView({ report }: { readonly report: TemplateImpor
   );
 }
 
-/** Звіт плану імпорту: шаблон, зауваження, вплив на SSRS, залежності з прапорцями згоди. */
+/** The import plan report: the template, remarks, the SSRS impact, dependencies with consent flags. */
 export function TemplateImportReportView({
   report,
   choices,
@@ -360,13 +360,13 @@ export function TemplateImportReportView({
   const standaloneRegistries = report.registries.filter((r) => r.ownedBy === undefined || r.ownedBy === null);
   const hasDependencies = standaloneRegistries.length + report.permitTypes.length + report.permitGroups.length > 0;
 
-  // D-588: прив'язки розрахунку пакета, які буде створено (старий сервер полів не має — нуль).
+  // D-588: the package's calculation bindings that will be created (an old server has no such fields — zero).
   const bindingCount = plan.calculationBindings ?? 0;
   const bindingsByMethodology = plan.calculationBindingsByMethodology ?? [];
 
   return (
     <Stack gap="md" data-tpl-report="">
-      {/* Що буде з шаблоном. */}
+      {/* What will happen to the template. */}
       <Paper withBorder p="sm" data-tpl-template-plan={plan.mode}>
         <Stack gap="xs">
           <Title order={3} size="h5">
@@ -440,7 +440,7 @@ export function TemplateImportReportView({
 
       <IssueList title={t('templatePackage.warnings')} issues={report.warnings} color="statusWarning" testId="warnings" />
 
-      {/* Вплив на звіти SSRS. */}
+      {/* The impact on SSRS reports. */}
       {ssrs !== null && (
         <Paper withBorder p="sm" data-tpl-section="ssrs">
           <Stack gap="xs">
@@ -470,7 +470,7 @@ export function TemplateImportReportView({
 
       <PublishBlockersView report={report} />
 
-      {/* Залежності. */}
+      {/* Dependencies. */}
       <Stack gap="xs" data-tpl-section="dependencies">
         <Title order={3} size="h5">
           {t('templatePackage.dependencies')}

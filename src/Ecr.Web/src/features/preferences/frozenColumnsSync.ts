@@ -6,36 +6,36 @@ import { reportFailure } from './sync';
 import { PreferencesQueryKey } from './usePreferenceSync';
 
 /**
- * Скільки колонок сітки закріплено - вибір КОРИСТУВАЧА на ВИЗНАЧЕННЯ таблиці
- * (так само, як ширини колонок, `columnWidthsSync.ts`).
+ * How many grid columns are frozen - a choice of the USER per table DEFINITION
+ * (just like column widths, `columnWidthsSync.ts`).
  *
- * - Сервер: ключ `grid.frozenColumns.{tableDefId}` (простір `grid.*` дозволений сервером), значення -
- *   ціле число закріплених колонок разом з колонкою підпису рядка. Ключа немає - діє типове правило
- *   (`frozenColumns.ts`). `0` - свідоме «не закріплювати», це НЕ те саме, що відсутній ключ.
- * - `localStorage` - кеш першого рендера (без блимання типового закріплення); щойно відповідь сервера
- *   (`['me','preferences']`) є в кеші запиту, вона перемагає, доки людина сама не змінила вибір.
+ * - Server: key `grid.frozenColumns.{tableDefId}` (the `grid.*` space is allowed by the server), value -
+ *   an integer number of frozen columns including the row label column. No key - the default rule applies
+ *   (`frozenColumns.ts`). `0` - a deliberate «do not freeze», this is NOT the same as an absent key.
+ * - `localStorage` - first-render cache (no flash of the default freezing); as soon as the server response
+ *   (`['me','preferences']`) is in the query cache, it wins, until the person changes the choice themselves.
  *
- * ⛔ Ключ - `tableDefId`, а не `tableInstanceId`: екземпляр новий на кожен період, і вибір губився б
- * щомісяця (і вичерпував би ліміт налаштувань користувача).
+ * ⛔ The key is `tableDefId`, not `tableInstanceId`: an instance is new for every period, and the choice would be lost
+ * every month (and would exhaust the user's settings limit).
  */
 
-/** Верхня межа правдоподібного значення: сміття з сервера чи кешу не має ламати таблицю. */
+/** Upper bound of a plausible value: garbage from the server or cache must not break the table. */
 const MaxStoredCount = 200;
 
-/** Ключ налаштування на сервері. */
+/** Setting key on the server. */
 export function frozenColumnsKey(tableDefId: number): string {
   return `grid.frozenColumns.${String(tableDefId)}`;
 }
 
 /**
- * Ключ кешу в `localStorage` - на КОРИСТУВАЧА й визначення таблиці (`cacheUser.ts`); старий
- * `ecr.frozenColumns.def:{id}` без користувача не читається.
+ * Cache key in `localStorage` - per USER and table definition (`cacheUser.ts`); the old
+ * `ecr.frozenColumns.def:{id}` without a user is not read.
  */
 export function frozenColumnsCacheKey(userId: number, tableDefId: number): string {
   return `ecr.u:${String(userId)}.frozenColumns.def:${String(tableDefId)}`;
 }
 
-/** Придатне значення - ціле `0..MaxStoredCount`; усе інше - «немає вибору». */
+/** A usable value - an integer `0..MaxStoredCount`; anything else - «no choice». */
 export function sanitizeFrozenCount(value: unknown): number | undefined {
   return typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= MaxStoredCount
     ? value
@@ -43,9 +43,9 @@ export function sanitizeFrozenCount(value: unknown): number | undefined {
 }
 
 /**
- * Серверний вибір таблиці з відповіді `GET /me/preferences`.
+ * Server choice of a table from the `GET /me/preferences` response.
  *
- * @returns `undefined` - ключа на сервері немає (або значення непридатне).
+ * @returns `undefined` - there is no key on the server (or the value is unusable).
  */
 export function serverFrozenColumns(preferences: readonly UserPreference[], tableDefId: number): number | undefined {
   if (!Array.isArray(preferences)) return undefined;
@@ -55,7 +55,7 @@ export function serverFrozenColumns(preferences: readonly UserPreference[], tabl
   return sanitizeFrozenCount(preferences.find((item) => item.key === key)?.value);
 }
 
-/** Кеш першого рендера. Ніколи не падає; користувач невідомий - кешу немає. */
+/** First-render cache. Never throws; user unknown - no cache. */
 function readCachedCount(userId: number | null, tableDefId: number): number | undefined {
   if (userId === null) return undefined;
   try {
@@ -68,7 +68,7 @@ function readCachedCount(userId: number | null, tableDefId: number): number | un
   }
 }
 
-/** Записує кеш; «немає вибору» прибирає ключ; користувач невідомий - нічого не пише. */
+/** Writes the cache; «no choice» removes the key; user unknown - writes nothing. */
 function writeCachedCount(userId: number | null, tableDefId: number, count: number | undefined): void {
   if (userId === null) return;
   try {
@@ -76,7 +76,7 @@ function writeCachedCount(userId: number | null, tableDefId: number, count: numb
     if (count === undefined) globalThis.localStorage?.removeItem(key);
     else globalThis.localStorage?.setItem(key, JSON.stringify(count));
   } catch {
-    // Приватне вікно чи заблоковані дані сайту: лишиться лише сервер.
+    // Private window or blocked site data: only the server remains.
   }
 }
 
@@ -85,7 +85,7 @@ function upsertPreference(
   key: string,
   value: number | undefined,
 ): UserPreference[] | undefined {
-  // ⚠ Кешу ще немає - не вигадуємо його: відповідь `GET` прийде сама.
+  // ⚠ No cache yet - we do not invent one: the `GET` response will arrive by itself.
   if (current === undefined || !Array.isArray(current)) return current;
 
   const rest = current.filter((item) => item.key !== key);
@@ -94,22 +94,22 @@ function upsertPreference(
   return [...rest, { key, value, updatedAt: new Date().toISOString() } as UserPreference];
 }
 
-/** Що хук віддає сітці. */
+/** What the hook gives the grid. */
 interface FrozenColumnsPreference {
-  /** Вибір користувача; `undefined` - типове правило. */
+  /** The user's choice; `undefined` - the default rule. */
   readonly count: number | undefined;
-  /** Зберігає вибір; `undefined` - повернутися до типового (ключ видаляється). */
+  /** Saves the choice; `undefined` - return to the default (the key is deleted). */
   readonly setCount: (count: number | undefined) => void;
 }
 
 interface LocalState {
   readonly tableDefId: number;
   readonly count: number | undefined;
-  /** Людина змінювала вибір цієї таблиці: він свіжіший за сервер. */
+  /** The person changed this table's choice: it is fresher than the server. */
   readonly touched: boolean;
 }
 
-/** Вибір закріплених колонок таблиці `tableDefId` для поточного користувача. */
+/** Frozen columns choice of table `tableDefId` for the current user. */
 export function useFrozenColumns(tableDefId: number): FrozenColumnsPreference {
   const queryClient = useQueryClient();
   const query = useQuery({
@@ -120,7 +120,7 @@ export function useFrozenColumns(tableDefId: number): FrozenColumnsPreference {
     refetchOnWindowFocus: false,
   });
 
-  // Власник кешу `localStorage` (P3 05.11): без id профілю кеш не читається й не пишеться.
+  // Owner of the `localStorage` cache (P3 05.11): without a profile id the cache is neither read nor written.
   const userId = cacheUserId(queryClient);
 
   const [state, setState] = useState<LocalState>(() => ({
@@ -129,7 +129,7 @@ export function useFrozenColumns(tableDefId: number): FrozenColumnsPreference {
     touched: false,
   }));
 
-  // Інша таблиця - інший стан (похідний стан під час рендера, без ефекту).
+  // Another table - another state (derived state during render, without an effect).
   let local = state;
   if (state.tableDefId !== tableDefId) {
     local = { tableDefId, count: readCachedCount(userId, tableDefId), touched: false };
@@ -142,10 +142,10 @@ export function useFrozenColumns(tableDefId: number): FrozenColumnsPreference {
     [query.data, tableDefId],
   );
 
-  // Сервер перемагає кеш - доки людина сама не змінила вибір; "відповідь є, а ключа немає" теж відповідь.
+  // The server wins over the cache - until the person changes the choice themselves; "response present, but no key" is also a response.
   const count = !local.touched && loaded ? server : local.count;
 
-  // Значення сервера стає кешем наступного першого рендера.
+  // The server value becomes the cache of the next first render.
   useEffect(() => {
     if (!local.touched && loaded) writeCachedCount(userId, tableDefId, server);
   }, [local.touched, loaded, server, tableDefId, userId]);
@@ -160,7 +160,7 @@ export function useFrozenColumns(tableDefId: number): FrozenColumnsPreference {
 
       const data = queryClient.getQueryData<UserPreference[]>(PreferencesQueryKey);
       const known = data === undefined ? null : serverFrozenColumns(data, tableDefId);
-      // Сервер уже має таке значення - другого запиту не потрібно.
+      // The server already has this value - no second request needed.
       if (known !== null && known === clean) return;
 
       queryClient.setQueryData<UserPreference[] | undefined>(PreferencesQueryKey, (old) =>

@@ -5,49 +5,49 @@ using Microsoft.Extensions.Logging;
 namespace Ecr.Adapters.PiAf;
 
 /// <summary>
-/// Перемикання на запасну адресу джерела (<c>ext.DataSource.SecondaryEndpoint</c>) при відмові ЗВ'ЯЗКУ з
-/// основною (D-462).
+/// Switching to the source's fallback address (<c>ext.DataSource.SecondaryEndpoint</c>) on a CONNECTION failure to
+/// the primary (D-462).
 /// </summary>
-/// <param name="log">Журнал: перемикання — попередження з кодом джерела і роллю адреси, без самої адреси.</param>
-/// <param name="transport">Назва транспорту для журналу.</param>
+/// <param name="log">Log: switching is a warning with the source code and address role, without the address itself.</param>
+/// <param name="transport">Transport name for the log.</param>
 /// <remarks>
-/// ⛔ Перемикає ЛИШЕ відмова зв'язку (класифікацію дає адаптер: мережа, тайм-аут, «не з'єднується»). Відмова
-/// в автентифікації (<c>H-20</c>) і помилка конфігурації (зіпсований рядок з'єднання, адресу відхилено
-/// політикою) — ні: та сама облікова чи та сама помилка налаштування на запасній адресі дала б ту саму
-/// відповідь, а перемикання сховало б справжню причину.
+/// ⛔ Only a connection failure switches (classification is given by the adapter: network, timeout, "cannot connect"). An authentication
+/// failure (<c>H-20</c>) and a configuration error (corrupted connection string, address rejected
+/// by policy) do not: the same credentials or the same configuration error on the fallback address would give the same
+/// response, and switching would hide the real cause.
 /// <para>
-/// ⚠ Липке на життя екземпляра (scope задачі): після відмови основної наступні звернення того самого прогону
-/// йдуть одразу на запасну — інакше кожен запит платив би повну серію повторів до мертвої адреси. Наступний
-/// прогін (новий scope) знову починає з основної.
+/// ⚠ Sticky for the instance lifetime (job scope): after the primary fails, subsequent calls of the same run
+/// go straight to the fallback - otherwise every request would pay a full series of retries to a dead address. The next
+/// run (new scope) starts from the primary again.
 /// </para>
 /// <para>
-/// ⚠ Обидві адреси проходять ту саму політику адреси (AllowedHosts, link-local/metadata) — і при збереженні
-/// джерела (<c>DataSourceHandlers</c>), і перед з'єднанням (адаптер перевіряє кожну адресу, якою ходить).
+/// ⚠ Both addresses pass the same address policy (AllowedHosts, link-local/metadata) - both when saving the
+/// source (<c>DataSourceHandlers</c>) and before connecting (the adapter checks every address it goes to).
 /// </para>
 /// </remarks>
 internal sealed partial class EndpointFailover(ILogger log, string transport)
 {
-    /// <summary>Джерела, для яких цей екземпляр уже перейшов на запасну адресу.</summary>
+    /// <summary>Sources for which this instance has already switched to the fallback address.</summary>
     private readonly ConcurrentDictionary<int, bool> onSecondary = new();
 
     /// <summary>
-    /// ✎ Аудит 31.10 (G5): чи цей екземпляр уже перейшов на запасну адресу джерела — тоді й наступні звернення
-    /// прогону обслуговує вона (перемикання липке). З'єднання, відкрите ще на основній, дає хибне «так» — лише в
-    /// безпечний бік (видалення зниклих точок пропускається).
+    /// ✎ Audit 31.10 (G5): whether this instance has already switched to the source's fallback address - then subsequent calls
+    /// of the run are served by it too (switching is sticky). A connection opened while still on the primary gives a false "yes" - only on the
+    /// safe side (deletion of vanished points is skipped).
     /// </summary>
-    /// <param name="sourceId">Джерело.</param>
+    /// <param name="sourceId">Source.</param>
     public bool IsOnSecondary(int sourceId) => onSecondary.ContainsKey(sourceId);
 
-    /// <summary>Роль адреси, яка обслужила останнє звернення до джерела; для журналу й тестів.</summary>
+    /// <summary>Role of the address that served the last call to the source; for the log and tests.</summary>
     public string? LastServedBy { get; private set; }
 
-    /// <summary>Виконує звернення до основної адреси, а при відмові зв'язку — до запасної.</summary>
-    /// <typeparam name="T">Результат звернення.</typeparam>
-    /// <param name="source">Джерело.</param>
-    /// <param name="operation">Звернення за адресою.</param>
-    /// <param name="isConnectionFailure">Чи це відмова саме зв'язку (а не автентифікації чи конфігурації).</param>
-    /// <param name="ct">Скасування.</param>
-    /// <returns>Результат звернення.</returns>
+    /// <summary>Performs a call to the primary address and, on a connection failure, to the fallback.</summary>
+    /// <typeparam name="T">Result of the call.</typeparam>
+    /// <param name="source">Source.</param>
+    /// <param name="operation">Call by address.</param>
+    /// <param name="isConnectionFailure">Whether this is specifically a connection failure (not authentication or configuration).</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns>Result of the call.</returns>
     public async Task<T> RunAsync<T>(
         DataSource source,
         Func<string, CancellationToken, Task<T>> operation,
@@ -80,10 +80,10 @@ internal sealed partial class EndpointFailover(ILogger log, string transport)
         return result;
     }
 
-    /// <summary>Роль основної адреси в журналі.</summary>
+    /// <summary>Role of the primary address in the log.</summary>
     public const string Primary = "primary";
 
-    /// <summary>Роль запасної адреси в журналі.</summary>
+    /// <summary>Role of the fallback address in the log.</summary>
     public const string Secondary = "secondary";
 
     [LoggerMessage(

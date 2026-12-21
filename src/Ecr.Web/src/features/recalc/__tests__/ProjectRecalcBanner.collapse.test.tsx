@@ -8,8 +8,8 @@ import { ProjectRecalcBanner, bannerStorageKey } from '@/features/recalc/Project
 import { testTheme } from '@/test/render';
 
 /**
- * ✎ fg6 (людина 08.11): інформаційна панель компактна і згортається; згорнутий стан пам'ятається для КОРИСТУВАЧА
- * (localStorage) і показує підсумок одним рядком. Мутація: не писати `collapsed` у сховище — червоніє другий рендер.
+ * ✎ fg6 (human 08.11): the info panel is compact and collapsible; the collapsed state is remembered for the USER
+ * (localStorage) and shows a summary on one line. Mutation: do not write `collapsed` to storage — the second render goes red.
  */
 function serve(): void {
   vi.stubGlobal(

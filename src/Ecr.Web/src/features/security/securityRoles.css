@@ -1,11 +1,11 @@
 /*
- * Безпека: ролі master-detail, порівняння ролей, шкала рівня гранта (`UI-37`).
+ * Security: master-detail roles, role comparison, grant level scale (`UI-37`).
  *
- * ⚠ Вигляд — з макета `docs/design/hybrid/screens-ops.js` (`E.css('ops', …)`:
+ * ⚠ The look comes from the mockup `docs/design/hybrid/screens-ops.js` (`E.css('ops', …)`:
  * `.ops-roles`, `.ops-role-row`, `.ops-role`, `.ops-shield`, `.ops-role-head`,
- * `.ops-perm`, `.ops-danger`, `.ops-matrix`, `.ops-ladder`) і `index.html`
- * (`.collapsible`). Кольори — лише токени теми (`--ecr-*`), тож світла й темна
- * теми однакові за побудовою.
+ * `.ops-perm`, `.ops-danger`, `.ops-matrix`, `.ops-ladder`) and `index.html`
+ * (`.collapsible`). Colours are theme tokens only (`--ecr-*`), so the light and dark
+ * themes are identical by construction.
  */
 
 .ecr-sec-viewbar {
@@ -20,7 +20,7 @@
   flex: 1;
 }
 
-/* ── Ролі: список зліва, роль справа ── */
+/* ── Roles: list on the left, role on the right ── */
 .ecr-sec-roles {
   display: grid;
   grid-template-columns: 320px minmax(0, 1fr);
@@ -124,7 +124,7 @@
   font-weight: 500;
 }
 
-/* Щит із кількістю небезпечних прав праворуч від рядка ролі. */
+/* Shield with the count of dangerous permissions to the right of the role row. */
 .ecr-sec-shield {
   display: inline-flex;
   align-items: center;
@@ -137,7 +137,7 @@
   font: 500 var(--mantine-font-size-xs) / 1 var(--mantine-font-family-monospace);
 }
 
-/* ── Роль справа ── */
+/* ── Role on the right ── */
 .ecr-sec-detail {
   display: flex;
   flex-direction: column;
@@ -188,7 +188,7 @@
   font-size: var(--mantine-font-size-sm);
 }
 
-/* Розгортна група прав (`index.html` `.collapsible`). */
+/* Collapsible permission group (`index.html` `.collapsible`). */
 .ecr-sec-group {
   border: 1px solid var(--ecr-border);
   border-radius: 4px;
@@ -257,8 +257,8 @@
   border-bottom: 1px solid var(--ecr-grid-line);
 }
 
-/* Редагування: колонка під прапорець — за його власною шириною (Mantine Checkbox 20px > 16px піктограми), інакше
-   прапорець накриває першу літеру підпису (fx-security-ux AC-1). */
+/* Editing: a column for the checkbox — by its own width (Mantine Checkbox 20px > 16px icon), otherwise
+   the checkbox covers the first letter of the label (fx-security-ux AC-1). */
 .ecr-sec-perm[data-editing='true'] {
   grid-template-columns: auto minmax(0, 1fr) auto;
   column-gap: var(--mantine-spacing-sm);
@@ -304,8 +304,8 @@
   white-space: nowrap;
 }
 
-/* (v) D-470: перелік змін у перегляді впливу — знак «+»/«−» в одному рядку з назвою права, код і позначка
-   «Dangerous» під назвою; без маркерів списку. */
+/* (v) D-470: list of changes in the impact view — the "+"/"−" sign on the same line as the permission name, the code and the
+   "Dangerous" mark under the name; no list markers. */
 .ecr-sec-change-list {
   list-style: none;
   margin: 0;
@@ -330,7 +330,7 @@
   grid-column: 2;
 }
 
-/* Що зміниться для носія — назви прав, кожна в своєму рядку, знак поруч. */
+/* What will change for the holder — permission names, each on its own line, the sign beside it. */
 .ecr-sec-impact-changes {
   list-style: none;
   margin: 0;
@@ -344,7 +344,7 @@
   overflow-wrap: break-word;
 }
 
-/* ── Порівняння ролей: права — рядки, ролі — колонки ── */
+/* ── Role comparison: permissions are rows, roles are columns ── */
 .ecr-sec-matrix-wrap {
   overflow: auto;
   max-height: calc(100vh - 260px);
@@ -449,7 +449,7 @@
   background: var(--ecr-hover);
 }
 
-/* ── Шкала рівня гранта (`.ops-ladder`) ── */
+/* ── Grant level scale (`.ops-ladder`) ── */
 .ecr-ladder {
   display: inline-flex;
   align-items: center;

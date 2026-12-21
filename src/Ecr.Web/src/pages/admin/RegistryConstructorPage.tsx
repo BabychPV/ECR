@@ -52,7 +52,7 @@ import { AsyncBoundary } from '@/shared/ui/AsyncBoundary';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
 import { PageHeader } from '@/shared/ui/PageHeader';
 
-/** Короткий рядок «що показує вкладка і навіщо» над її вмістом. */
+/** A short line "what the tab shows and why" above its content. */
 function TabHint({ children }: { readonly children: string }): JSX.Element {
   return (
     <Text size="xs" c="dimmed" mb="xs">
@@ -61,7 +61,7 @@ function TabHint({ children }: { readonly children: string }): JSX.Element {
   );
 }
 
-/** Чи форма досі та сама, що пішла в збереження чернетки (поля, правила, причина). */
+/** Whether the form is still the same as the one sent for the draft save (fields, rules, reason). */
 function sameDraft(sent: SaveRegistryDraftBody, current: SaveRegistryDefinitionDto | null): boolean {
   if (current === null) return false;
 
@@ -72,21 +72,21 @@ function sameDraft(sent: SaveRegistryDraftBody, current: SaveRegistryDefinitionD
 }
 
 /**
- * Конструктор довідника (`ФВ-8.12`): поля, зв'язки, правила, мапінг, історія.
+ * Registry builder (`FR-8.12`): fields, relations, rules, mapping, history.
  *
- * ⛔ Окремий маршрут, а не вкладка в переліку довідників. Перелік відповідає на
- * питання «які значення можна обрати», конструктор — на «як цей довідник
- * улаштований»; це різні питання і різні права (`Registry.EditData` проти
- * `Registry.EditDefinition`). На друге треба вміти дати посилання
- * (`ФВ-14.29`).
+ * ⛔ A separate route, not a tab in the registry list. The list answers the
+ * question "which values can be chosen", the builder - "how this registry
+ * is structured"; these are different questions and different permissions (`Registry.EditData` versus
+ * `Registry.EditDefinition`). It must be possible to give a link to the second
+ * (`FR-14.29`).
  *
- * ⛔ Правила — область, де ПРАВЛЯТЬ наявні записи. Поля — область, куди лише
- * ДОДАЮТЬ нові: код і тип НАЯВНОГО поля перетлумачують уже збережені значення
- * (`D2-202`), і форма їх не чіпає, — але додати нове поле можна, бо сервер
- * розрізняє «нове» від «правки наявного» за `id === null`, той самий принцип,
- * що й у правил. Зв'язки обчислені з даних (`Q-027`), а мапінг заводять на
- * екрані джерела, де поруч є перелік тегів, — там і далі лише показ. Форма,
- * яка дає натиснути там, де сервер відмовить, гірша за відсутність кнопки.
+ * ⛔ Rules are the area where existing entries are EDITED. Fields are the area where only
+ * NEW ones are ADDED: the code and type of an EXISTING field reinterpret already saved values
+ * (`D2-202`), and the form does not touch them - but a new field can be added, because the server
+ * distinguishes "new" from "edit of an existing one" by `id === null`, the same principle
+ * as for rules. Relations are computed from data (`Q-027`), and mapping is created on the
+ * source screen, where the tag list is nearby - here it is display only. A form
+ * that lets you press where the server will refuse is worse than a missing button.
  */
 export function RegistryConstructorPage(): JSX.Element {
   const { code = '' } = useParams();
@@ -106,23 +106,23 @@ export function RegistryConstructorPage(): JSX.Element {
         `/api/v1/registries/${encodeURIComponent(code)}/definition`,
       ),
 
-    // ⛔ Фонового перечитування тут бути не може. Правила — форма, і відповідь
-    // сервера засіває чернетку: перечитування при поверненні фокуса стерло б
-    // недописане правило рівно в той момент, коли людина перемкнулася в
-    // сусіднє вікно подивитися шлях тега. Опис довідника міняють одиниці разів
-    // на рік, тож ціна «застарілих» даних тут нульова, а ціна втраченої
-    // правки — уся робота за сеанс.
+    // ⛔ There can be no background refetch here. Rules are a form, and the server
+    // response seeds the draft: a refetch on focus return would wipe an
+    // unfinished rule exactly when the person switched to a
+    // neighbouring window to look at a tag path. A registry description is changed a handful of times
+    // a year, so the cost of "stale" data here is zero, and the cost of a lost
+    // edit is a whole session's work.
     refetchOnWindowFocus: false,
     staleTime: Number.POSITIVE_INFINITY,
   });
 
   /**
-   * Чернетка опису (`BE-24` крок 2).
+   * Description draft (`BE-24` step 2).
    *
-   * ⛔ Той самий ключ, що й у `RegistryDraftPanel`: обидва в межах одного
-   * `QueryClient` діляться кешем, тож запит іде ОДИН, а панель і форма ніколи
-   * не показують чернетки різного віку. Панель зберігає й публікує; сторінка
-   * лише засіває нею форму.
+   * ⛔ The same key as in `RegistryDraftPanel`: both within one
+   * `QueryClient` share the cache, so there is ONE request, and the panel and form never
+   * show drafts of different ages. The panel saves and publishes; the page
+   * only seeds the form with it.
    */
   const draft = useQuery({
     queryKey: registryDraftKey(code),
@@ -132,8 +132,8 @@ export function RegistryConstructorPage(): JSX.Element {
   });
 
   /**
-   * Рівні ієрархії - для вибору типу вузла (рівня), якому належить поле (НАЕ, 03.11). Плаский довідник відповідає порожнім
-   * переліком або відмовою: тоді колонки й вибору рівня просто немає, а сторінку це не ламає.
+   * Hierarchy levels - for choosing the node type (level) a field belongs to (NAE, 03.11). A flat registry responds with an empty
+   * list or a refusal: then there is simply no column or level choice, and the page does not break.
    */
   const hierarchy = useQuery({
     queryKey: queryKeys.registries.hierarchy(code),
@@ -160,22 +160,22 @@ export function RegistryConstructorPage(): JSX.Element {
   });
 
   /**
-   * Перелік користувачів — щоб історія показувала ІМ'Я автора, а не голий
-   * `changedByUserId` (сиблінг-виправлення до пропущеного в `AuditPage.tsx`).
+   * The user list - so that history shows the author's NAME, not a bare
+   * `changedByUserId` (sibling fix to the one missed in `AuditPage.tsx`).
    *
-   * ⛔ PSS-19c: усі користувачі (`allUsersQuery`, право `Security.ManageUsers`), а не перші 200 мовчки: автор
-   * поза першою сторінкою лишався «нерозв'язаним». Той самий опис запиту, що в журналі й «Моїх групах», —
-   * один запис кешу на всі три екрани.
+   * ⛔ PSS-19c: all users (`allUsersQuery`, permission `Security.ManageUsers`), not the first 200 silently: an author
+   * beyond the first page stayed "unresolved". The same query description as in the log and "My groups" -
+   * one cache entry for all three screens.
    *
-   * ⛔ НЕ під головним `<AsyncBoundary>` нижче — і не в СВОЄМУ. Головна межа
-   * стосується `definition`: без опису довідника сторінки взагалі немає.
-   * Право читати перелік користувачів — ІНШЕ право (`Security.ManageUsers`
-   * проти `Registry.EditDefinition`/`Registry.View`), і `403` на ньому не
-   * повинен ховати решту сторінки під власним екраном «немає права» —
-   * глядач без цього права однаково має бачити ІСТОРІЮ, лише без імен
-   * авторів. `RegistryHistory` сама показує голий ідентифікатор і бейдж
-   * «нерозв'язано» в рядку, де ім'я не знайшлося (немає права, або
-   * користувача видалено).
+   * ⛔ NOT under the main `<AsyncBoundary>` below - and not in ITS OWN. The main boundary
+   * concerns `definition`: without the registry description there is no page at all.
+   * The permission to read the user list is a DIFFERENT permission (`Security.ManageUsers`
+   * versus `Registry.EditDefinition`/`Registry.View`), and a `403` on it must
+   * not hide the rest of the page under its own "no permission" screen -
+   * a viewer without this permission should still see the HISTORY, only without author
+   * names. `RegistryHistory` itself shows a bare identifier and an "unresolved"
+   * badge in a row where the name was not found (no permission, or
+   * the user was deleted).
    */
   const users = useQuery(allUsersQuery);
 
@@ -188,10 +188,10 @@ export function RegistryConstructorPage(): JSX.Element {
   }, [users.data]);
 
   /**
-   * Перелік довідників — щоб поле типу `Lookup` обирало ціль зі списку, а не
-   * вимагало вгадати ідентифікатор напам'ять. Той самий ключ і запит, що й
-   * `RegistriesPage.tsx` (`queryKeys.registries.list()`): обидва в межах
-   * одного `QueryClient` діляться кешем.
+   * The registry list - so that a `Lookup` field picks its target from a list rather than
+   * requiring the identifier to be guessed from memory. The same key and query as
+   * `RegistriesPage.tsx` (`queryKeys.registries.list()`): both within
+   * one `QueryClient` share the cache.
    */
   const registries = useQuery({
     queryKey: queryKeys.registries.list(),
@@ -207,14 +207,14 @@ export function RegistryConstructorPage(): JSX.Element {
     [registries.data],
   );
 
-  // Скільки живих записів у довіднику: за нулем нове поле може бути обов'язковим (сервер:
-  // `newFieldsMayBeRequired`). Невідомо (перелік ще їде чи не прочитався) — не дозволяємо.
+  // How many live entries the registry has: with zero, a new field may be required (server:
+  // `newFieldsMayBeRequired`). Unknown (the list is still loading or failed to read) - we do not allow it.
   const entryCount = (registries.data ?? []).find((r) => r.id === definition.data?.id)?.entryCount ?? null;
 
   /**
-   * Одиниці виміру — для вибору одиниці числового поля і для підпису одиниць наявних полів назвою.
-   * Той самий ключ і запит, що й `templates/ColumnEditor.tsx`. ⚠ Вмикається лише коли вони потрібні,
-   * щоб сторінка без числових полів не робила зайвого запиту.
+   * Units of measure - for choosing a numeric field's unit and for labelling the units of existing fields by name.
+   * The same key and query as `templates/ColumnEditor.tsx`. ⚠ Enabled only when they are needed,
+   * so that a page without numeric fields does not make an extra request.
    */
   const needsUnits =
     newFields.some((field) => NumericFieldTypes.includes(field.dataType)) ||
@@ -235,34 +235,34 @@ export function RegistryConstructorPage(): JSX.Element {
     [units.data],
   );
 
-  /** Останнє успішне збереження чернетки (тіло й версія), доки його не спожив засів форми (L9-39). */
+  /** The last successful draft save (body and version), until the form seeding consumes it (L9-39). */
   const sentDraft = useRef<{ body: SaveRegistryDraftBody; rowVersion: string } | null>(null);
   const latestRequest = useRef<SaveRegistryDefinitionDto | null>(null);
 
   /*
-   * ⚠ Чернетка правил і нових полів синхронізується з відповіддю сервера, а
-   * не будується в рендері: інакше кожен натиск клавіші відкочував би поле до
-   * значення з кешу запиту.
+   * ⚠ The draft of rules and new fields is synchronised with the server response, and
+   * not built during render: otherwise every keystroke would roll the field back to
+   * the value from the query cache.
    *
-   * ⛔ Джерело — ЧЕРНЕТКА, якщо вона є, і лише інакше опублікований опис. Це і
-   * є крок 2 `BE-24`: людина, яка повернулася на екран, має побачити те, що
-   * зберегла вона (або сусід), а не версію, яка діє. Показати опубліковану
-   * поверх наявної чернетки означало б тихо запропонувати перезаписати чужу
-   * незакінчену роботу — і при цьому назвати це «поточним станом».
+   * ⛔ The source is the DRAFT, if there is one, and only otherwise the published description. This is
+   * step 2 of `BE-24`: a person who returned to the screen must see what
+   * they (or a neighbour) saved, not the version that is in force. Showing the published one
+   * over an existing draft would mean quietly offering to overwrite someone else's
+   * unfinished work - and calling it the "current state".
    *
-   * ⚠ Чекаємо ОБИДВІ відповіді: доки чернетка ще їде, засівати форму
-   * опублікованим описом не можна — інакше вміст чернетки на мить з'являвся б
-   * і зникав, а введене за цю мить губилося б.
+   * ⚠ We wait for BOTH responses: while the draft is still in flight, the form must not be seeded
+   * with the published description - otherwise the draft contents would appear for a moment
+   * and vanish, and what was typed in that moment would be lost.
    */
   useEffect(() => {
     if (definition.data === undefined || draft.isPending) return;
 
     const saved = draft.data?.draft ?? null;
 
-    // ⛔ L9-39: це перечитування після НАШОГО збереження, а форму вже правили далі, поки запит
-    // їхав, — сервер повернув рівно надіслане, і засів відкотив би новіші правки.
-    // ⚠ Лише якщо перечитано саме нашу версію: новіша чернетка сусіда засіває форму, інакше
-    // наступне наше збереження з її `rowVersion` мовчки перезаписало б сусіда (рев'ю AN-35, P3).
+    // ⛔ L9-39: this is a refetch after OUR save, and the form was edited further while the request
+    // was in flight - the server returned exactly what was sent, and the seed would roll back newer edits.
+    // ⚠ Only if our own version was refetched: a neighbour's newer draft seeds the form, otherwise
+    // our next save with its `rowVersion` would silently overwrite the neighbour (review AN-35, P3).
     const sent = sentDraft.current;
     sentDraft.current = null;
     if (
@@ -275,9 +275,9 @@ export function RegistryConstructorPage(): JSX.Element {
     }
 
     if (saved === null) {
-      // Нові поля скидаються тут само: після публікації вони вже стали
-      // НАЯВНИМИ полями у свіжому `definition.data`, і лишити їх чернеткою
-      // означало б надіслати їх іще раз під `id === null`, тобто як дублікат.
+      // New fields are reset right here: after publishing they have already become
+      // EXISTING fields in the fresh `definition.data`, and leaving them as a draft
+      // would mean sending them again under `id === null`, i.e. as a duplicate.
       setRules(definition.data.rules.map((rule) => toDraft(rule, language())));
       setNewFields([]);
       setLinkEdits({});
@@ -293,9 +293,9 @@ export function RegistryConstructorPage(): JSX.Element {
     setReason(saved.reason);
   }, [definition.data, draft.data, draft.isPending]);
 
-  // ⛔ L9-18: під симуляцією сервер відхиляє КОЖЕН не-GET (`ECR-SIM-0403`), а `can()` бачить права ЦІЛІ — форма
-  // лишалась редагованою і кожне збереження падало `403`. Вкладка «Використання» — читання (`GET …/usage`),
-  // тож лишається за самим правом.
+  // ⛔ L9-18: under simulation the server rejects EVERY non-GET (`ECR-SIM-0403`), and `can()` sees the TARGET's permissions - the form
+  // stayed editable and every save failed with `403`. The "Usage" tab is reading (`GET …/usage`),
+  // so it stays governed by the permission alone.
   const mayView = can(session.data, 'Registry.EditDefinition');
   const mayEdit = mayView && session.data?.isSimulation !== true;
   const mayDelete = can(session.data, 'Registry.Delete') && session.data?.isSimulation !== true;
@@ -305,11 +305,11 @@ export function RegistryConstructorPage(): JSX.Element {
     reason.trim().length > 0;
 
   /**
-   * Повний стан форми для збереження чернетки; `null` — ще не готовий.
+   * Full form state for saving the draft; `null` - not ready yet.
    *
-   * ⚠ Та сама форма, що й у прямого `PUT …/definition` (`buildSaveRequest`):
-   * чернетка зберігає РІВНО те, що буде застосовано при публікації, і друга
-   * збірка того самого тіла розійшлася б із першою мовчки.
+   * ⚠ The same form as the direct `PUT …/definition` (`buildSaveRequest`):
+   * the draft saves EXACTLY what will be applied on publish, and a second
+   * assembly of the same body would silently diverge from the first.
    */
   const request = useMemo<SaveRegistryDefinitionDto | null>(
     () =>
@@ -319,12 +319,12 @@ export function RegistryConstructorPage(): JSX.Element {
     [ready, definition.data, rules, newFields, reason, linkEdits, levelEdits],
   );
 
-  // ⚠ Ефект засіву читає поточну форму через ref: у залежностях `request` засів спрацьовував би
-  // на кожну правку.
+  // ⚠ The seeding effect reads the current form via a ref: with `request` in the dependencies the seeding would fire
+  // on every edit.
   latestRequest.current = request;
 
-  // Вкладка «Мапінг» зникає (локальний довідник без мапінгу), «Використання» — без права:
-  // активна, що зникла, повертає на першу доступну, а не лишає Tabs із неіснуючим значенням.
+  // The "Mapping" tab disappears (local registry without mapping), "Usage" - without permission:
+  // an active tab that disappeared returns to the first available one, rather than leaving Tabs with a nonexistent value.
   const showMapping =
     definition.data !== undefined &&
     (definition.data.mappings.length > 0 || definition.data.sourceKind !== 'Local');
@@ -370,10 +370,10 @@ export function RegistryConstructorPage(): JSX.Element {
               <CompositionEditorLink code={loaded.code} />
             </Group>
 
-            {/* ⛔ Чернетка і публікація стоять ПЕРЕД вкладками, а не в шапці
-                сторінки: вони стосуються всього, що нижче, а шапка ділиться
-                між усіма адміністративними екранами і місця під смугу стану
-                там немає. */}
+            {/* ⛔ The draft and publish sit BEFORE the tabs, not in the page
+                header: they concern everything below, and the header is shared
+                among all administrative screens and has no room for a status strip
+                there. */}
             <RegistryDraftPanel
               code={loaded.code}
               definitionVersion={loaded.definitionVersion}
@@ -390,25 +390,25 @@ export function RegistryConstructorPage(): JSX.Element {
                 <Tabs.Tab value="fields">{t('registries.tabFields')}</Tabs.Tab>
                 <Tabs.Tab value="relations">{t('registries.tabRelations')}</Tabs.Tab>
                 <Tabs.Tab value="rules">{t('registries.tabRules')}</Tabs.Tab>
-                {/* ⚠ Мапінг лише читається, а у локального довідника без мапінгу порожній завжди:
-                    вкладка, що веде в «нічого», лише збиває з пантелику. Зовнішній/гібридний
-                    довідник без мапінгу її лишає — порожній стан там і є відповіддю. */}
+                {/* ⚠ Mapping is read-only, and for a local registry without mapping it is always empty:
+                    a tab that leads to "nothing" only confuses. An external/hybrid
+                    registry without mapping keeps it - the empty state there is the answer. */}
                 {showMapping && <Tabs.Tab value="mapping">{t('registries.tabMapping')}</Tabs.Tab>}
                 <Tabs.Tab value="history">{t('registries.tabHistory')}</Tabs.Tab>
-                {/* ⚠ Лише з правом `Registry.EditDefinition` — те саме право, що
-                    на сервері (`GetRegistryUsageHandler`): вкладка без права
-                    вела б у відому відмову. */}
+                {/* ⚠ Only with the `Registry.EditDefinition` permission - the same permission as
+                    on the server (`GetRegistryUsageHandler`): a tab without the permission
+                    would lead to a known refusal. */}
                 {mayView && <Tabs.Tab value="usage">{t('registries.tabUsage')}</Tabs.Tab>}
               </Tabs.List>
 
               <Tabs.Panel value="fields" pt="sm">
                 {/*
-                  ⛔ Директива D15 §0, правило L10: відмова `GET /api/v1/registries`
-                  давала `registryOptions === []`, тобто перелік цілей для поля
-                  `Lookup` складався з самого «—». Автор поля бачив рівно те саме,
-                  що й при довіднику без жодного сусіда, а зберегти не міг
-                  (`isFieldComplete` вимагає цілі) — і підказка внизу казала
-                  «поле неповне», тобто називала НЕ ту причину.
+                  ⛔ Directive D15 §0, rule L10: a refusal of `GET /api/v1/registries`
+                  gave `registryOptions === []`, i.e. the list of targets for a
+                  `Lookup` field consisted of only "—". The field author saw exactly the same
+                  as with a registry that has no neighbour at all, and could not save
+                  (`isFieldComplete` requires a target) - and the hint below said
+                  "field incomplete", i.e. named the WRONG reason.
                 */}
                 {registries.error !== null && (
                   <ErrorAlert error={registries.error} onRetry={() => void registries.refetch()} />
@@ -471,17 +471,17 @@ export function RegistryConstructorPage(): JSX.Element {
               <Tabs.Panel value="history" pt="sm">
                 <TabHint>{t('registries.tabHint.history')}</TabHint>
                 {/*
-                  ⛔ Найдорожче місце цієї сторінки: `history.data ?? []` при
-                  відмові давало `entries.length === 0`, а `RegistryHistory`
-                  на нулі записів каже «змін не було». Тобто відмова читалася
-                  як ТВЕРДЖЕННЯ про журнал змін — саме там, куди приходять із
-                  питанням «хто і навіщо це змінив». Порядок той самий, що в
-                  `AsyncBoundary`: `error` → `isPending` → дані.
+                  ⛔ The costliest place on this page: `history.data ?? []` on
+                  a refusal gave `entries.length === 0`, and `RegistryHistory`
+                  on zero entries says "there were no changes". I.e. a refusal was read
+                  as a CLAIM about the change log - exactly where people come with
+                  the question "who changed this and why". The order is the same as in
+                  `AsyncBoundary`: `error` → `isPending` → data.
 
-                  ⚠ `AsyncBoundary` тут не годиться: вона малює власний
-                  `<Title order={4}>`, а сторінка вже має заголовок і `<Title
-                  order={2}>` у самій вкладці — вставка розірвала б порядок
-                  заголовків (`heading-order`, гейти `a11y`).
+                  ⚠ `AsyncBoundary` is unsuitable here: it draws its own
+                  `<Title order={4}>`, and the page already has a heading and a `<Title
+                  order={2}>` in the tab itself - inserting it would break the heading
+                  order (`heading-order`, `a11y` gates).
                 */}
                 {history.error !== null && (
                   <ErrorAlert error={history.error} onRetry={() => void history.refetch()} />
@@ -508,8 +508,8 @@ export function RegistryConstructorPage(): JSX.Element {
               )}
             </Tabs>
 
-            {/* ✎ 29.11 (P-1129-REGDEL): архів і остаточне видалення — лише `Registry.Delete` і не під симуляцією
-                (сервер відхиляє кожен не-GET під симуляцією). */}
+            {/* ✎ 29.11 (P-1129-REGDEL): archive and final deletion - only `Registry.Delete` and not under simulation
+                (the server rejects every non-GET under simulation). */}
             {mayDelete && <RegistryDeletionPanel code={loaded.code} />}
           </>
         )}

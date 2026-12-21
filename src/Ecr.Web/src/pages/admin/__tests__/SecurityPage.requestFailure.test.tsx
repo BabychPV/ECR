@@ -10,15 +10,15 @@ import { SecurityPage } from '@/pages/admin/SecurityPage';
 import { withTestDefaults } from '@/test/render';
 
 /**
- * Відмова запиту — не «даних немає» (клас `data ?? []`, зразок — #446).
+ * A request failure is not "no data" (the `data ?? []` class, example â€” #446).
  *
- * ⛔ Відмова `GET /permissions` малювала матрицю «ролі × права» без жодної
- * колонки прав: це читалося як «у ролей немає прав», а форма нової ролі
- * виходила без прапорців і дозволяла зберегти роль без прав. Відмова
- * `GET /roles` була видима лише на вкладці «Ролі».
+ * â›” A failure of `GET /permissions` drew the "roles Ã— permissions" matrix with no
+ * permission columns at all: this read as "the roles have no permissions", and the new-role form
+ * came out without checkboxes and allowed saving a role with no permissions. A failure of
+ * `GET /roles` was visible only on the "Roles" tab.
  *
- * ⚠ Відмови справжні (`500` від `fetch`), не `mockRejectedValue`: шлях той
- * самий, яким відмова приходить у застосунку.
+ * âš  The failures are real (`500` from `fetch`), not `mockRejectedValue`: the path is the same
+ * as the one by which a failure arrives in the app.
  */
 const Strings: Record<string, string> = {
   'security.createRole': 'New role',
@@ -78,7 +78,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-// ⚠ Не 400 с, як у сусідів: на мутації кожне очікування висіло б до стелі.
+// âš  Not 400 s as in the neighbors: on a mutation every wait would hang up to the ceiling.
 const Slow = 30_000;
 
 describe('SecurityPage: відмова запиту не виглядає як порожні дані', () => {
@@ -89,17 +89,17 @@ describe('SecurityPage: відмова запиту не виглядає як �
     const alert = await screen.findByRole('alert', {}, { timeout: Slow });
     expect(alert.textContent ?? '').toContain('ECR-SYS-0500');
 
-    // ⛔ Ролі приїхали — і саме тому стара версія малювала таблицю з однією
-    // колонкою. Порядок важливий: твердження після банера, тобто коли
-    // відмова вже в стані.
+    // â›” The roles arrived â€” and that is exactly why the old version drew a table with a single
+    // column. Order matters: the assertion comes after the banner, i.e. when
+    // the failure is already in state.
     expect(screen.queryByRole('table')).toBeNull();
     expect(screen.queryByText('Operators')).toBeNull();
   }, Slow);
 
   it('дзеркало: обидва запити вдалі — матриця з колонкою права, банера немає', async () => {
     stubFetch('none');
-    // ✎ UI-37: таблиця прав — подання «Compare roles»; за замовчуванням вкладка
-    // показує одну роль списком, і таблиці там немає.
+    // âœŽ UI-37: the permissions table is the "Compare roles" view; by default the tab
+    // shows one role as a list, and there is no table there.
     await show('roles&view=compare');
 
     const table = await screen.findByRole('table', {}, { timeout: Slow });
@@ -116,7 +116,7 @@ describe('SecurityPage: відмова запиту не виглядає як �
     const dialog = await screen.findByRole('dialog', {}, { timeout: Slow });
     expect(within(dialog).getByRole('alert').textContent ?? '').toContain('ECR-SYS-0500');
 
-    // ⚠ Заповнюємо обов'язкове, інакше кнопка вимкнена й без правки.
+    // âš  We fill in the required field, otherwise the button is disabled even without the fix.
     const boxes = await waitFor(() => {
       const found = within(dialog).getAllByRole('textbox');
       expect(found.length).toBe(2);

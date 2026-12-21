@@ -9,7 +9,7 @@ import type { ReportDatasetListItem } from '../api';
 import { DatasetLifecycleDialog } from '../DatasetLifecycleDialog';
 import { filterDatasets, lifecycleAction } from '../listModel';
 
-/** Видалення й архів набору: кнопка веде в діалог, відмова «вʼюху читають інші обʼєкти» називає їх і нічого не закриває. */
+/** Dataset deletion and archive: the button leads to a dialog, the refusal «the view is read by other objects» names them and closes nothing. */
 vi.mock('@/shared/i18n', async (importOriginal) => {
   const text = (key: string, params?: Record<string, string | number>): string =>
     (Catalog[key] ?? `⟦${key}⟧`).replace(/\{(\w+)\}/g, (match, name: string) =>

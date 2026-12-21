@@ -19,139 +19,139 @@ import { isPersonFacingIssue } from '@/features/calculationIssues/personFacing';
 import type { CalculationIssue } from '@/features/calculationIssues/api';
 
 /**
- * ✎ D-584 (людина 28.11: «система має ДОПОМАГАТИ, а не засипати інформацією»): ОДНЕ поняття «проблема документа» —
- * те, що людина мусить виправити в ЦЬОМУ документі, — і одна модель для кнопки над сіткою, бейджа вкладки Issues і
- * переліку в ній. Доти кнопка рахувала лише зауваження перевірки, а проблеми розрахунку й порожні обов'язкові комірки
- * жили в окремих таблицях (смуга розрахунку, вкладка Status): «у документі проблеми, а Issues каже 0».
+ * ✎ D-584 (human 28.11: "the system must HELP, not flood with information"): ONE concept of a "document issue" —
+ * what the person must fix in THIS document — and one model for the button above the grid, the Issues tab badge and
+ * the list in it. Before, the button counted only validation findings, while calculation problems and empty required cells
+ * lived in separate tables (calculation strip, Status tab): "the document has problems, but Issues says 0".
  *
- * Джерела (кожне — з живих даних, тож виправлене зникає саме):
- * - зауваження останньої перевірки (сервер, увесь документ; після автозбереження сторінка перевіряє тихо ще раз);
- * - порожні обов'язкові комірки змонтованих сіток (`needsInputState`, миттєво під час введення) — вони ЗАМІНЮЮТЬ
- *   зауваження перевірки `ECR-CELL-0422` / `ECR-CALC-0437` своєї таблиці (ті самі комірки, але вже застарілі);
- * - проблеми розрахунку (`calculation-issues`): причини B78 по аркушу, однакові причини місяців — один пункт;
- *   «Помилки формул» перевірки (`FORMULA-ERROR`) не повторюються — це ті самі комірки;
- * - рядки з утраченим посиланням на довідник (сітки).
+ * Sources (each from live data, so a fixed item disappears by itself):
+ * - findings of the last validation (server, whole document; after autosave the page quietly validates once more);
+ * - empty required cells of mounted grids (`needsInputState`, instantly while typing) — they REPLACE the validation
+ *   findings `ECR-CELL-0422` / `ECR-CALC-0437` of their table (same cells, but already stale);
+ * - calculation problems (`calculation-issues`): B78 causes per sheet, identical causes of months — one item;
+ *   the validation "Formula errors" (`FORMULA-ERROR`) are not repeated — they are the same cells;
+ * - rows with a lost reference to a lookup (grids).
  *
- * НЕ проблеми: службові повідомлення (збій збереження, конфлікт, відновлення правок, «округлено») — рядок повідомлень;
- * рядки, відсіяні фільтром активності; закриті місяці — довідка окремим розділом, у лічильник не йдуть.
+ * NOT issues: service messages (save failure, conflict, edit recovery, "rounded") — the message line;
+ * rows filtered out by the activity filter; closed months — a reference in a separate section, not counted.
  *
- * Кожен пункт — ланцюжок «ЩО → ДЕ → ЧОМУ → Перейти»: без місця чи причини пункту не буває.
+ * Each item is a chain "WHAT → WHERE → WHY → Go to": there is no item without a place or a reason.
  */
 
-/** Рівень: помилка не дасть подати; попередження — варто виправити. */
+/** Level: an error blocks submission; a warning is worth fixing. */
 export type IssueSeverity = 'error' | 'warning';
 
 /**
- * Розділ переліку (заголовок групи): шапка, ворота подання (`gate` — «приховане», невідомі), джерело, обов'язкові, правила,
- * розрахунок, посилання.
+ * List section (group heading): header, submission gate (`gate` — "hidden", unknown), source, required, rules,
+ * calculation, references.
  */
 export type IssueKind = 'header' | 'gate' | 'source' | 'required' | 'rule' | 'calc' | 'link';
 
-/** Куди веде «Перейти». */
+/** Where "Go to" leads. */
 export type IssueTarget =
   | { readonly type: 'finding'; readonly finding: ValidationFindingDto }
   | { readonly type: 'cell'; readonly tableInstanceId: number; readonly rowKey: string; readonly columnCode: string | null }
-  // ✎ no-hardcode PR11 (огляд L #1286): документ шаблону-джерела; `templateCode` — що назвав сервер (`null` — будь-яке джерело документа).
+  // ✎ no-hardcode PR11 (review L #1286): the source-template document; `templateCode` — what the server named (`null` — any source of the document).
   | { readonly type: 'sourceDocument'; readonly periodKey: number; readonly templateCode: string | null }
   | { readonly type: 'source'; readonly documentId: number; readonly periodKey: number };
 
-/** Один рядок/комірка пункту (розгортання «N rows»). */
+/** One row/cell of an item (the "N rows" expansion). */
 export interface IssueEntry {
   readonly key: string;
   /** «Row 3 · Fuel · June 2026». */
   readonly where: string;
-  /** Власний текст, коли він відрізняється від заголовка пункту (повідомлення правила рядка). */
+  /** Own text when it differs from the item heading (row rule message). */
   readonly text: string | null;
   readonly target: IssueTarget | null;
-  /** Комірку правили після перевірки — «перевіряється знову», у лічильник не йде. */
+  /** The cell was edited after validation — "being re-checked", not counted. */
   readonly pending: boolean;
-  /** Зауваження перевірки, з якого пункт (дія «Split <month>» правила `PERMIT-SPLIT`). */
+  /** Validation finding the item comes from (the "Split <month>" action of the `PERMIT-SPLIT` rule). */
   readonly finding?: ValidationFindingDto;
-  /** Адреса для «!» біля підпису рядка (`requestAttentionFocus`). */
+  /** Address for the "!" next to the row label (`requestAttentionFocus`). */
   readonly focusKey?: string;
 }
 
 export interface IssueItem {
   readonly id: string;
-  /** Ключ вкладки аркуша; `null` — документ цілком (шапка, джерело HSE400). */
+  /** Sheet tab key; `null` — the whole document (header, HSE400 source). */
   readonly sheetKey: string | null;
   readonly sheetName: string;
   /**
-   * ✎ integ-issues-source-this-sheet: для пункту рівня документа (`sheetKey === null`, джерело HSE400) — аркуші його відомих
-   * зачеплених рядків; порожньо/немає — аркуші невідомі, пункт показується на кожному.
+   * ✎ integ-issues-source-this-sheet: for a document-level item (`sheetKey === null`, HSE400 source) — the sheets of its known
+   * affected rows; empty/absent — the sheets are unknown, the item is shown on every one.
    */
   readonly sheetKeys?: readonly string[];
   readonly kind: IssueKind;
   readonly severity: IssueSeverity;
-  /** ЩО не так — простими словами. */
+  /** WHAT is wrong — in plain words. */
   readonly problem: string;
-  /** ДЕ — таблиця, колонка, місяці. */
+  /** WHERE — table, column, months. */
   readonly where: string;
-  /** ЧОМУ / що зробити. */
+  /** WHY / what to do. */
   readonly why: string | null;
-  /** Скільки (без «перевіряється знову»). */
+  /** How many (without "being re-checked"). */
   readonly count: number;
   readonly unit: 'rows' | 'cells' | 'months' | 'issues';
-  /** Лічильник — нижня межа (сервер обрізав перелік). */
+  /** The counter is a lower bound (the server truncated the list). */
   readonly atLeast: boolean;
   /**
-   * ✎ P-1204-ISSUES-FINAL (issues-dedup-gates AC-3): НЕ оновлені залежні комірки причини розрахунку — окремо від `count`
-   * (його рахує «Show N places»); немає/0 — залежних немає.
+   * ✎ P-1204-ISSUES-FINAL (issues-dedup-gates AC-3): NOT-updated dependent cells of a calculation cause — separate from `count`
+   * (counted by "Show N places"); absent/0 — no dependents.
    */
   readonly dependent?: number;
   readonly entries: readonly IssueEntry[];
-  /** Головна дія. */
+  /** Primary action. */
   readonly target: IssueTarget | null;
   /**
-   * `recalculate` (✎ issue-recalc-action): зауваження аркуша без комірки «результати методологій застаріли» — дія не
-   * «перейти» (місця немає), а «Перерахувати» (та сама дія, що в рядку дій сторінки); `target` у нього `null`.
+   * `recalculate` (✎ issue-recalc-action): a sheet finding without a cell "methodology results are stale" — the action is not
+   * "go to" (there is no place) but "Recalculate" (the same action as in the page action row); its `target` is `null`.
    */
   readonly targetLabel: 'goTo' | 'openHse400' | 'recalculate';
-  /** Друга дія — показати в сітці (для HSE400 — комірки, що його чекають). */
+  /** Second action — show in the grid (for HSE400 — the cells waiting for it). */
   readonly secondary: IssueTarget | null;
-  /** Технічне (коди правил, формули) — лише в «Details». */
+  /** Technical (rule codes, formulas) — only in "Details". */
   readonly details: readonly string[];
-  /** Місяці розрахунку пункту. */
+  /** Calculation months of the item. */
   readonly calcMonths: readonly number[];
   /**
-   * Технічне розрахунку (формули, коди, кроки, дати джерела) — дані панелі B78, ЛИШЕ цієї причини, по місяцях; показ —
-   * у «Details» і лише з правом `Calculation.View`.
+   * Calculation technical data (formulas, codes, steps, source dates) — data of the B78 panel, ONLY of this cause, per month; shown
+   * in "Details" and only with the `Calculation.View` right.
    */
   readonly technical: readonly MonthUnmatchedRows[];
-  /** Вид причини розрахунку (`calc`/`source`); інакше `null`. */
+  /** Kind of calculation cause (`calc`/`source`); otherwise `null`. */
   readonly causeKind: IssueCauseKind | null;
-  /** Таблиця шаблону пункту (`null` — кілька таблиць чи рівень документа) — для e2e й фокусу. */
+  /** Template table of the item (`null` — several tables or document level) — for e2e and focus. */
   readonly tableDefId: number | null;
-  /** Місяці, яких стосується пункт (документ «рік»); порожньо — період сторінки. */
+  /** Months the item concerns ("year" document); empty — the page period. */
   readonly periods: readonly number[];
-  /** Ключі фокусу «!» (рядки цього пункту). */
+  /** "!" focus keys (rows of this item). */
   readonly focusKeys: readonly string[];
   readonly order: number;
 }
 
 export interface DocumentIssues {
   readonly items: readonly IssueItem[];
-  /** Чи є результат перевірки (інакше аркуші поза змонтованими перевірено не повністю). */
+  /** Whether there is a validation result (otherwise sheets outside the mounted ones are not fully checked). */
   readonly checked: boolean;
   /**
-   * ✎ integ-issues-freshness AC-0/AC-3: чи свіжі проблеми розрахунку — `pending` (перерахунок іде або чекає після правки:
-   * «Recalculating… issues will update»), `stale` (результати застарілі, перерахунку не чекаємо: «may be outdated»),
-   * `null`/немає — актуальні або невідомо.
+   * ✎ integ-issues-freshness AC-0/AC-3: whether the calculation problems are fresh — `pending` (recalculation is running or waiting after an edit:
+   * "Recalculating… issues will update"), `stale` (results are stale, no recalculation awaited: "may be outdated"),
+   * `null`/absent — current or unknown.
    */
   readonly calcState?: CalcFreshness;
   /**
-   * ✎ fx-issues-counters-1215: ключі вкладок аркушів, чий місяць сторінки ПОДАНО чи ЗАТВЕРДЖЕНО: їхні порожні входи не
-   * рахуються (рішення людини 02.12), і порожній «This sheet» каже саме це. Немає — невідомо/немає.
+   * ✎ fx-issues-counters-1215: keys of sheet tabs whose page month is SUBMITTED or APPROVED: their empty inputs are not
+   * counted (human decision 02.12), and an empty "This sheet" says exactly this. Absent — unknown/none.
    */
   readonly lockedSheets?: ReadonlySet<string>;
 }
 
-/** Свіжість проблем розрахунку в Issues. */
+/** Freshness of calculation problems in Issues. */
 export type CalcFreshness = 'pending' | 'stale' | null;
 
 /**
- * Свіжість за станом розрахунку (`calc-status`): задача в черзі/рахується — `pending`; результати застарілі й є збережені
- * після прогону комірки (тихий автоперерахунок Q2 уже на підході) — `pending`; застарілі без них — `stale`.
+ * Freshness by calculation state (`calc-status`): job queued/running — `pending`; results stale and there are cells saved
+ * after the run (the quiet auto-recalculation Q2 is already coming) — `pending`; stale without them — `stale`.
  */
 export function calcFreshnessOf(
   status: { readonly activeJobs: readonly unknown[]; readonly resultsStale?: boolean | null; readonly staleMonths?: readonly { readonly recalculable: boolean }[] } | undefined,
@@ -165,13 +165,13 @@ export function calcFreshnessOf(
   return savedSinceRun > 0 ? 'pending' : 'stale';
 }
 
-/** Як назвати рядок і колонку (сторінка знає зрізи в кеші). */
+/** How to name a row and a column (the page knows the slices in the cache). */
 export interface IssueNames {
   readonly rowName: (tableInstanceId: number, rowKey: string, rowNumber: number | null) => string;
   readonly columnName: (tableInstanceId: number, columnCode: string) => string;
 }
 
-/** Правлені після перевірки комірки: `"{tableDefId}|{rowKey}|{columnCode}"` і рядки `"{tableDefId}|{rowKey}|*"`. */
+/** Cells edited after validation: `"{tableDefId}|{rowKey}|{columnCode}"` and rows `"{tableDefId}|{rowKey}|*"`. */
 export type EditedCells = ReadonlySet<string>;
 
 export const editedCellKey = (tableDefId: number, rowKey: string, columnCode: string | null): string =>
@@ -181,50 +181,50 @@ export interface IssueSources {
   readonly tables: readonly DocumentTableDto[];
   readonly periodKey: number;
   readonly yearLayout: boolean;
-  /** Зауваження перевірки; `null` — не перевіряли. */
+  /** Validation findings; `null` — not validated. */
   readonly messages: readonly ValidationFindingDto[] | null;
-  /** Проблеми розрахунку: місяці (оригінали й кожна копія — окремим записом). */
+  /** Calculation problems: months (originals and each copy — a separate entry). */
   readonly calc: readonly MonthUnmatchedRows[];
   readonly needsInput: readonly NeedsInputTable[];
   readonly attention: readonly TableAttention[];
   readonly edited: EditedCells;
   readonly names: IssueNames;
   /**
-   * ✎ integ-issues-freshness AC-0: комірки, збережені після прогону, з якого переліки розрахунку (`calcSavedCellKey`).
-   * «Missing input» такої комірки, якщо вона вже НЕ порожня в сітці, — не показується до кінця перерахунку. Не задано — нічого.
+   * ✎ integ-issues-freshness AC-0: cells saved after the run the calculation lists come from (`calcSavedCellKey`).
+   * "Missing input" of such a cell, if it is already NOT empty in the grid, is not shown until recalculation ends. Not set — nothing.
    */
   readonly calcSaved?: ReadonlySet<string>;
   /**
-   * ✎ integ-required-inputs-submit-gap AC-3 (людина 02.12): місяці, заблоковані робочим процесом (подано / затверджено), —
-   * `lockedMonthKey(tableDefId, periodKey)`. «Missing input» такого місяця не показується й не рахується (збережені проблеми
-   * не видаляються); повернення місяця в чернетку повертає їх. Не задано — нічого.
+   * ✎ integ-required-inputs-submit-gap AC-3 (human 02.12): months locked by the workflow (submitted / approved) —
+   * `lockedMonthKey(tableDefId, periodKey)`. "Missing input" of such a month is neither shown nor counted (saved problems
+   * are not deleted); returning the month to draft brings them back. Not set — nothing.
    */
   readonly lockedMonths?: ReadonlySet<string>;
   /**
-   * ✎ P-1204-ISSUES-FINAL (issues-dedup-gates AC-4): свіжість проблем розрахунку (`calcFreshnessOf`). `pending` — перерахунок
-   * іде чи чекає після правки: «результати застаріли» з ручним «Перерахувати» тоді не показується (його лікує сам
-   * перерахунок), а ворота «іде перерахунок» не пункт, а саме це `pending`. Не задано — як `null`.
+   * ✎ P-1204-ISSUES-FINAL (issues-dedup-gates AC-4): freshness of calculation problems (`calcFreshnessOf`). `pending` — recalculation
+   * is running or waiting after an edit: "results are stale" with a manual "Recalculate" is then not shown (the recalculation itself
+   * cures it), and the "recalculation in progress" gate is not an item but this very `pending`. Not set — as `null`.
    */
   readonly calcState?: CalcFreshness;
 }
 
-/** Правила перевірки, які замінює живий перелік обов'язкових комірок змонтованої таблиці. */
+/** Validation rules replaced by the live list of required cells of a mounted table. */
 export const RequiredRules: ReadonlySet<string> = new Set(['ECR-CELL-0422', 'ECR-CALC-0437']);
-/** Помилки формул у результаті перевірки — ті самі комірки, що й у проблемах розрахунку. */
+/** Formula errors in the validation result — the same cells as in the calculation problems. */
 export const FormulaErrorRule = 'FORMULA-ERROR';
 
-/** Порядок розділів: документ, потім (у межах аркуша) обов'язкові, правила, розрахунок, посилання. */
+/** Section order: document, then (within a sheet) required, rules, calculation, references. */
 const KindOrder: Readonly<Record<IssueKind, number>> = { header: 0, gate: 1, source: 2, required: 3, rule: 4, calc: 5, link: 6 };
 
 /**
- * Проблеми розрахунку, що НЕ є проблемою людини (довідка), — ОДНЕ правило з бейджем таблиці навігатора
- * (✎ integ-issues-freshness AC-2; пакет C змінює його лише в `personFacing.ts`).
+ * Calculation problems that are NOT a person's problem (reference) — ONE rule with the navigator table badge
+ * (✎ integ-issues-freshness AC-2; package C changes it only in `personFacing.ts`).
  */
 export { isPersonFacingIssue };
 
 /**
- * ✎ integ-issues-freshness AC-0/AC-1(а): комірка, збережена ПІСЛЯ показаного прогону розрахунку (`savedEdits`,
- * `calcSavedCellKey`), — `"{екземпляр}|{рядок}|{колонка}"`.
+ * ✎ integ-issues-freshness AC-0/AC-1(a): a cell saved AFTER the shown calculation run (`savedEdits`,
+ * `calcSavedCellKey`) — `"{instance}|{row}|{column}"`.
  */
 export const calcSavedCellKey = (tableInstanceId: number, rowKey: string, columnCode: string): string =>
   `${String(tableInstanceId)}|${rowKey}|${columnCode}`;
@@ -253,7 +253,7 @@ function monthLabel(periodKey: number): string {
   return formatPeriodKey(periodKey) || String(periodKey);
 }
 
-/** «June 2026», «June, July 2026» — місяці причини. */
+/** "June 2026", "June, July 2026" — months of the cause. */
 function monthsLabel(months: readonly number[]): string {
   return namesOf([...new Set(months)].sort((a, b) => a - b).map(monthLabel), 4);
 }
@@ -263,8 +263,8 @@ function joinWhere(parts: readonly (string | null | undefined)[]): string {
 }
 
 /**
- * Модель переліку: пункти, згруповані за аркушем і розділом, однакові причини — один пункт з «N rows».
- * ⛔ БЕЗПЕКА (P1): пункти лише з таблиць, які сервер віддав у структурі (`tables`), — як і раніше в Issues.
+ * Model of the list: items grouped by sheet and section, identical causes — one item with "N rows".
+ * ⛔ SECURITY (P1): items only from tables the server returned in the structure (`tables`) — as before in Issues.
  */
 export function buildDocumentIssues(sources: IssueSources): DocumentIssues {
   const { tables, names } = sources;
@@ -275,7 +275,7 @@ export function buildDocumentIssues(sources: IssueSources): DocumentIssues {
     return sheets.get(key) ?? { key, name: localized(table.sheetNameL10n) || table.sheetCode, ordinal: table.sheetOrdinal * 1000 };
   };
   const byInstance = new Map(tables.map((table) => [table.tableInstanceId, table]));
-  // Знахідка перевірки адресує таблицю шаблону: оригінал (перевірка — по оригіналах).
+  // A validation finding addresses a template table: the original (validation — by originals).
   const byDef = new Map<number, DocumentTableDto>();
   for (const table of tables) {
     const known = byDef.get(table.tableDefId);
@@ -287,19 +287,19 @@ export function buildDocumentIssues(sources: IssueSources): DocumentIssues {
     (sheet === null ? 0 : 1 + sheet.ordinal) * 1e6 + KindOrder[kind] * 1e5 + (severity === 'error' ? 0 : 5e4) + (table?.tableOrdinal ?? 0);
 
   /*
-   * ✎ D-584 (живий прохід 28.11: ті самі 17 рядків — і «Status is empty», і «не взято в розрахунок»): одна причина — один
-   * пункт. Рядок, у якому є відкрита обов'язкова комірка (ця таблиця, цей місяць або колонка без місяця), — його
-   * «не розраховано / правило не підійшло» розрахунку є НАСЛІДКОМ: окремо не перелічується й не рахується, а пункт
-   * обов'язкового значення каже, що рядок без нього не розраховується. Ключ — `"{екземпляр}|{рядок}|{місяць|*}"`.
+   * ✎ D-584 (live pass 28.11: the same 17 rows — both "Status is empty" and "not included in calculation"): one cause — one
+   * item. A row that has an open required cell (this table, this month or a column without a month) — its
+   * "not calculated / rule did not match" of the calculation is a CONSEQUENCE: not listed or counted separately, and the item of the
+   * required value says the row is not calculated without it. Key — `"{instance}|{row}|{month|*}"`.
    */
   const requiredRows = new Set<string>();
   const requiredRowKey = (tableInstanceId: number, rowKey: string, month: number | null): string =>
     `${String(tableInstanceId)}|${rowKey}|${month === null ? '*' : String(month)}`;
   const absorbedRows = new Set<string>();
-  /** Пункти обов'язкових колонок ШАБЛОНУ: їхнє «чому» не каже про розрахунок — допишемо, якщо рядки не розраховано. */
+  /** Items of required TEMPLATE columns: their "why" does not mention calculation — appended if rows are not calculated. */
   const templateRequired = new Set<string>();
 
-  // ── 1. Порожні обов'язкові комірки змонтованих сіток (живі) ────────────────────────────────────────────────
+  // ── 1. Empty required cells of mounted grids (live) ────────────────────────────────────────────────
   const liveRequired = new Set<number>();
   for (const live of sources.needsInput) {
     if (live.periodKey !== sources.periodKey) continue;
@@ -309,7 +309,7 @@ export function buildDocumentIssues(sources: IssueSources): DocumentIssues {
     const sheet = sheetOfTable(table);
     const groups = new Map<string, { column: string; level: 'block' | 'warn'; why: string; cells: typeof live.cells[number][] }>();
     for (const cell of live.cells) {
-      // «Missing input» з переліку розрахунку — це пункт розрахунку нижче, а не другий раз тут.
+      // "Missing input" from the calculation list is a calculation item below, not a second one here.
       if (cell.source === 'calcIssue') continue;
       requiredRows.add(requiredRowKey(table.tableInstanceId, cell.rowKey, sources.yearLayout ? (cell.ownerPeriodKey ?? null) : null));
       const id = `${cell.columnCode}|${cell.level}`;
@@ -359,10 +359,10 @@ export function buildDocumentIssues(sources: IssueSources): DocumentIssues {
     }
   }
 
-  // ── 2. Зауваження перевірки ──────────────────────────────────────────────────────────────────────────────
+  // ── 2. Validation findings ──────────────────────────────────────────────────────────────────────────────
   const findingGroups = new Map<string, { table: DocumentTableDto | null; findings: ValidationFindingDto[] }>();
-  // ✎ P-1204-ISSUES-FINAL (issues-dedup-gates AC-0/1): ворота подання рівня документа — свій вид (за `messageKey`); пункт
-  // будується ПІСЛЯ розрахунку й сіток (розділ 5): ворота відкидаються, коли живий пункт тієї самої причини вже є.
+  // ✎ P-1204-ISSUES-FINAL (issues-dedup-gates AC-0/1): document-level submission gate — its own kind (by `messageKey`); the item
+  // is built AFTER calculation and grids (section 5): the gate is dropped when a live item of the same cause already exists.
   const gates: { readonly gate: GateKind; readonly finding: ValidationFindingDto }[] = [];
   const calcPending = sources.calcState === 'pending';
   for (const finding of sources.messages ?? []) {
@@ -380,17 +380,17 @@ export function buildDocumentIssues(sources: IssueSources): DocumentIssues {
       findingGroups.set(id, group);
       continue;
     }
-    // ⛔ Таблиці немає серед видимих — зауваження для цієї людини не існує.
+    // ⛔ The table is not among the visible ones — the finding does not exist for this person.
     const table = byDef.get(finding.tableDefId);
     if (table === undefined) continue;
-    // ✎ P-1204-ISSUES-FINAL (AC-4): іде перерахунок — «результати застаріли» з ручним «Перерахувати» не показується: його лікує
-    // сам перерахунок (рядок «Recalculating…» над переліком), а дві суперечливі підказки одночасно збивають.
+    // ✎ P-1204-ISSUES-FINAL (AC-4): recalculation is running — "results are stale" with a manual "Recalculate" is not shown: it is cured by
+    // the recalculation itself (the "Recalculating…" row above the list), and two contradicting hints at once confuse.
     if (calcPending && isStaleResults(finding)) continue;
-    // Жива модель обов'язкових комірок цієї таблиці вже показує те саме — без застарілої копії.
+    // The live model of required cells of this table already shows the same — without a stale copy.
     if (RequiredRules.has(finding.ruleCode) && finding.rowKey !== null && liveRequired.has(finding.tableDefId)) continue;
-    // ✎ P-1204-ISSUES-FINAL (issues-year-actions AC-3): річний вигляд — знахідка місяця, заблокованого робочим процесом
-    // (подано / погоджено), не показується й не рахується, як і «Missing input» (`lockedMonths`); збережена знахідка не
-    // видаляється — повернення місяця в чернетку повертає її.
+    // ✎ P-1204-ISSUES-FINAL (issues-year-actions AC-3): yearly view — a finding of a month locked by the workflow
+    // (submitted / approved) is neither shown nor counted, like "Missing input" (`lockedMonths`); the saved finding is not
+    // deleted — returning the month to draft brings it back.
     if (sources.yearLayout && finding.periodKey != null && lockedMonthsOf(sources).has(lockedMonthKey(finding.tableDefId, finding.periodKey))) continue;
     const id = `${String(finding.tableDefId)}|${finding.ruleCode}|${finding.columnCode ?? ''}|${finding.severity}`;
     const group = findingGroups.get(id) ?? { table, findings: [] };
@@ -404,11 +404,11 @@ export function buildDocumentIssues(sources: IssueSources): DocumentIssues {
     const header = table === null && isHeaderFinding(first);
     const sheet = table === null ? null : sheetOfTable(table);
     const required = RequiredRules.has(first.ruleCode) && first.columnCode !== null;
-    // ✎ issue-recalc-action: відмова подання «результати методологій застаріли» (`ValidateDocumentHandler`) — рівня АРКУША:
-    // таблиця — лише перша таблиця аркуша (адреса), рядка й колонки немає; «Go to» нікуди не веде, ліки — перерахунок.
+    // ✎ issue-recalc-action: submission refusal "methodology results are stale" (`ValidateDocumentHandler`) — SHEET level:
+    // the table is only the first table of the sheet (address), no row or column; "Go to" leads nowhere, the cure is recalculation.
     const staleResults = table !== null && isStaleResults(first);
-    // ✎ D-584: заголовок колонки — із самого зауваження (сервер, мовою читача), а не код: пункт не змінює вигляду, коли
-    // сітка змонтується й живий перелік обов'язкових комірок замінить зауваження.
+    // ✎ D-584: the column header — from the finding itself (server, in the reader's language), not a code: the item does not change look when
+    // the grid mounts and the live list of required cells replaces the finding.
     const column =
       table !== null && first.columnCode !== null ? (first.columnHeader ?? names.columnName(table.tableInstanceId, first.columnCode)) : null;
     const problem = required && column !== null ? t('inspector.issues.required.problem', { column }) : first.message;
@@ -428,7 +428,7 @@ export function buildDocumentIssues(sources: IssueSources): DocumentIssues {
         key: `${id}#${String(index)}`,
         where: joinWhere([
           table === null || rowKey === null ? null : atLineStart(names.rowName(table.tableInstanceId, rowKey, null)),
-          // Колонка — уже в заголовку пункту (пункт — одна колонка).
+          // The column is already in the item heading (an item is one column).
           sources.yearLayout && finding.periodKey != null ? monthLabel(finding.periodKey) : null,
         ]),
         text: required || finding.message === problem ? null : finding.message,
@@ -478,7 +478,7 @@ export function buildDocumentIssues(sources: IssueSources): DocumentIssues {
     });
   }
 
-  // ── 3. Проблеми розрахунку ───────────────────────────────────────────────────────────────────────────────
+  // ── 3. Calculation problems ───────────────────────────────────────────────────────────────────────
   interface CalcAcc {
     sheet: SheetInfo | null;
     cause: IssueCause;
@@ -488,7 +488,7 @@ export function buildDocumentIssues(sources: IssueSources): DocumentIssues {
     cells: Map<string, { cell: NonNullable<IssueCause['cells']>[number]; month: number }>;
     subjects: Set<string>;
     indicators: Set<string>;
-    /** ✎ fx-doc-workflow-ux AC-3 (A-08): допустимі коди рядків (комбінації з підказок таблиць) для причини «правило не знайдено». */
+    /** ✎ fx-doc-workflow-ux AC-3 (A-08): allowed row codes (combinations from table hints) for the cause "rule not found". */
     allowed: Set<string>;
     tables: Set<string>;
     firstTable: DocumentTableDto | undefined;
@@ -553,10 +553,10 @@ export function buildDocumentIssues(sources: IssueSources): DocumentIssues {
     sheetTables.set(sheet.key, known);
   }
   /*
-   * ✎ integ-issues-freshness AC-0 (людина 29.11: «я позаповнював обов'язкові, але помилки ще висять і чекають, поки я
-   * перерахую»): сервер віддає проблеми ОСТАННЬОГО прогону, а прогін іде через ~20 с після правки. Колонка «Missing input»,
-   * яку збережено після прогону і яка в сітці вже не порожня, зникає одразу; рядок, у якому не лишилось жодної такої
-   * колонки, — теж. Комірки, яку очистили (у сітці знову порожня), це не стосується.
+   * ✎ integ-issues-freshness AC-0 (human 29.11: "I filled in the required ones, but the errors still hang and wait until
+   * I recalculate"): the server returns the problems of the LAST run, and the run starts ~20 s after an edit. A "Missing input" column
+   * saved after the run and no longer empty in the grid disappears at once; a row with no such columns left —
+   * too. A cell that was cleared (empty again in the grid) is not affected.
    */
   const liveEmpty = new Set<string>();
   for (const live of sources.needsInput) for (const cell of live.cells) liveEmpty.add(calcSavedCellKey(live.tableInstanceId, cell.rowKey, cell.columnCode));
@@ -578,9 +578,9 @@ export function buildDocumentIssues(sources: IssueSources): DocumentIssues {
   };
   for (const month of sources.calc) {
     const rows = month.rows;
-    // Причини джерела — рівня документа-місяця.
+    // Source causes — document-month level.
     if ((rows.sourceIssues?.length ?? 0) > 0) {
-      // Технічне причини джерела — лише її рядки (той самий ключ причини, що в `buildIssueCauses`).
+      // Technical data of a source cause — only its rows (the same cause key as in `buildIssueCauses`).
       const byCause = new Map<string, typeof rows.sourceIssues>();
       for (const issue of rows.sourceIssues ?? []) {
         const key = buildIssueCauses({ ...emptyRows, sourceIssues: [issue] }, tables)[0]?.key ?? '';
@@ -593,8 +593,8 @@ export function buildDocumentIssues(sources: IssueSources): DocumentIssues {
     for (const { sheet, codes, first } of sheetTables.values()) {
       const own = <T extends { readonly tableCode: string; readonly sheetCopyId?: number | null }>(list: readonly T[]): T[] =>
         list.filter((item) => codes.has(tableKey(item.tableCode, item.sheetCopyId ?? null)));
-      // ✎ P-1204-ISSUES-FINAL (issues-dedup-gates AC-2): крок розрахунку, що впав у рядку, де комірка вже має ВЛАСНУ помилку
-      // формули (того ж місяця: `rows` — один місяць), — та сама причина: рядок і як «формула», і як «крок не виконано».
+      // ✎ P-1204-ISSUES-FINAL (issues-dedup-gates AC-2): a calculation step that failed in a row whose cell already has its OWN formula
+      // error (same month: `rows` — one month) — the same cause: the row is both a "formula" and a "step not executed".
       const formulaRows = new Set(
         own(rows.formulaErrors)
           .filter((error) => error.kind === 'Error')
@@ -666,7 +666,7 @@ export function buildDocumentIssues(sources: IssueSources): DocumentIssues {
     const source = cause.source;
     const sourceTarget: IssueTarget | null =
       source !== undefined && source.documentId !== null ? { type: 'source', documentId: source.documentId, periodKey: source.periodKey } : null;
-    // ✎ fx-source-stream-ambiguous-text: неоднозначна умова — причина у формулі рядка, тож перехід спершу до рядка.
+    // ✎ fx-source-stream-ambiguous-text: an ambiguous condition — the cause is in the row formula, so go to the row first.
     const sourceFirst = source !== undefined && cause.kind !== 'sourceAmbiguous';
     const target: IssueTarget | null =
       cause.kind === 'sourceDocument'
@@ -706,7 +706,7 @@ export function buildDocumentIssues(sources: IssueSources): DocumentIssues {
           ? joinWhere([source?.label ?? t('inspector.issues.calc.sourceHidden'), months])
           : joinWhere([tableNames.length === 1 ? tableNames[0]!.split(' · ').slice(-1)[0] : t('inspector.issues.tables', { count: tableNames.length }), months]),
       why: text.why,
-      // ✎ P-1204-ISSUES-FINAL (AC-3): лічильник = кількість у «Show N places» (власні комірки причини); не оновлені залежні — окремо.
+      // ✎ P-1204-ISSUES-FINAL (AC-3): counter = the number in "Show N places" (the cause's own cells); not-updated dependents — separately.
       count: cause.unit === 'cells' ? acc.count - acc.dependent : acc.count,
       dependent: acc.dependent,
       unit: cause.unit,
@@ -716,7 +716,7 @@ export function buildDocumentIssues(sources: IssueSources): DocumentIssues {
       targetLabel: cause.kind === 'sourceDocument' || target?.type === 'source' ? 'openHse400' : 'goTo',
       secondary: cause.kind === 'sourceDocument' ? firstCell : null,
       details: [
-        // ✎ docvalue-missing-message: відома причина (немає складу HSE400) — людський рядок, код лишається технічним.
+        // ✎ docvalue-missing-message: a known cause (no HSE400 composition) — a human-readable line, the code stays technical.
         ...(cause.kind === 'sourceDocument' && cause.errorCode === '#N/A' ? [calcErrorCause(cause.errorCode)] : []),
         ...(cause.errorCode === null ? [] : [t('inspector.issues.errorCode', { code: cause.errorCode })]),
         ...(tableNames.length > 1 ? [tableNames.join(', ')] : []),
@@ -731,10 +731,10 @@ export function buildDocumentIssues(sources: IssueSources): DocumentIssues {
     });
   }
 
-  // ── 4. Рядки з утраченим посиланням (сітки) ──────────────────────────────────────────────────────────────
+  // ── 4. Rows with a lost reference (grids) ──────────────────────────────────────────────────────────────
   for (const table of sources.attention) {
     if (table.periodKey !== sources.periodKey) continue;
-    // ✎ F13-p210: попередження перевірки на рядку — уже пункт перевірки вище.
+    // ✎ F13-p210: a validation warning on a row is already a validation item above.
     const rows = table.rows.filter((row) => row.severity !== 'Warning');
     const dto = byInstance.get(table.tableInstanceId);
     if (rows.length === 0 || dto === undefined) continue;
@@ -774,10 +774,10 @@ export function buildDocumentIssues(sources: IssueSources): DocumentIssues {
     });
   }
 
-  // ── 5. Ворота подання рівня документа (✎ P-1204-ISSUES-FINAL, issues-dedup-gates AC-0/1) ─────────────────────────
-  // Ворота — те саме, що вже сказали живі пункти (місяць джерела → причина джерела; сироти → рядки сіток): «одна причина —
-  // один елемент». Лишаються лише ворота БЕЗ живого пункту — зі своїм видом, текстом «чому» й ціллю (HSE400).
-  // «Іде перерахунок» — не пункт, а стан (`calcState: 'pending'`): дії в ньому немає, мине сам.
+  // ── 5. Document-level submission gates (✎ P-1204-ISSUES-FINAL, issues-dedup-gates AC-0/1) ─────────────────────────
+  // A gate is the same thing the live items already said (source month → source cause; orphans → grid rows): "one cause —
+  // one element". Only gates WITHOUT a live item remain — with their own kind, "why" text and target (HSE400).
+  // "Recalculation in progress" is not an item but a state (`calcState: 'pending'`): no action, it passes by itself.
   let recalcPending = false;
   const liveCause = (cause: IssueCauseKind, period: number): boolean =>
     items.some((item) => item.causeKind === cause && (item.calcMonths.length === 0 || item.calcMonths.includes(period)));
@@ -841,7 +841,7 @@ export function buildDocumentIssues(sources: IssueSources): DocumentIssues {
 
   items.sort((a, b) => a.order - b.order || a.problem.localeCompare(b.problem));
 
-  // Одне місце — розгортати нічого: рядок (і колонку) називає сам пункт.
+  // One place — nothing to expand: the item itself names the row (and column).
   const located = items.map((item) => {
     const only = item.entries.length === 1 ? item.entries[0] : undefined;
     const placed = only === undefined || only.where.length === 0 ? item : { ...item, where: joinWhere([item.where, only.where]) };
@@ -855,7 +855,7 @@ export function buildDocumentIssues(sources: IssueSources): DocumentIssues {
   return { items: located, checked: sources.messages !== null, calcState };
 }
 
-/** «Чому» воріт документа — ключі літералами (сторож каталогу). */
+/** "Why" of document gates — keys as literals (catalog guard). */
 function gateWhy(gate: GateKind): string {
   switch (gate) {
     case 'sourceMonth':
@@ -871,10 +871,10 @@ function gateWhy(gate: GateKind): string {
   }
 }
 
-/** Види проблем розрахунку, що НЕ є наслідком порожньої обов'язкової комірки (власна причина рядка). */
+/** Kinds of calculation problems that are NOT a consequence of an empty required cell (the row's own cause). */
 const ConsequenceExempt: ReadonlySet<string> = new Set(['StepError', 'RowInactive']);
 
-/** Чи вбирає пункт обов'язкового значення рядки, не взяті в розрахунок (ключі `"{екземпляр}|{рядок}"`). */
+/** Whether the required-value item absorbs the rows not included in calculation (keys `"{instance}|{row}"`). */
 function absorbsCalc(item: IssueItem, absorbed: ReadonlySet<string>): boolean {
   return item.entries.some((entry) => {
     const target = entry.target;
@@ -896,9 +896,9 @@ function joinSentences(first: string | null, second: string): string {
 }
 
 /**
- * Чому обов'язкове значення — ТЕ САМЕ пояснення, що в живому переліку сітки (`needsInputHint`): шаблон — «без нього
- * аркуш не подати»; вхід методології — названа методологія й «рядок не розраховується». Пункт не змінює слів, коли
- * зауваження перевірки замінить живий перелік.
+ * Why the value is required — THE SAME explanation as in the live grid list (`needsInputHint`): template — "without it the
+ * sheet cannot be submitted"; methodology input — the named methodology and "the row is not calculated". The item does not change wording when a
+ * validation finding replaces the live list.
  */
 function requiredWhy(finding: ValidationFindingDto): string {
   if (finding.ruleCode === 'ECR-CELL-0422') return t('grid.needsInput.hintTemplate');
@@ -915,17 +915,17 @@ function requiredWhy(finding: ValidationFindingDto): string {
 }
 
 /**
- * ✎ integ-issues-stale-consistency AC-2: «чому» відмови подання `ECR-SUB-4221` — за видом відмови, а не одним текстом.
- * Знахідка «результати застарілі» (на таблиці аркуша, `tableDefId ≠ 0`) пояснюється своїм текстом; «приховане»
- * (`hiddenIssues`, `tableDefId = 0`) — як і раніше.
- * ✎ P-1204-ISSUES-FINAL: вид — за `messageKey` відповіді (`isStaleResults`); для результату, збереженого до фіксу (ключа немає),
- * лишається форма відмови (на таблиці, без рядка й колонки).
+ * ✎ integ-issues-stale-consistency AC-2: the "why" of the submission refusal `ECR-SUB-4221` — by refusal kind, not one text.
+ * A "results are stale" finding (on a sheet table, `tableDefId ≠ 0`) is explained by its own text; "hidden"
+ * (`hiddenIssues`, `tableDefId = 0`) — as before.
+ * ✎ P-1204-ISSUES-FINAL: the kind — by the response `messageKey` (`isStaleResults`); for a result saved before the fix (no key),
+ * the refusal shape remains (on a table, no row and column).
  */
 export function submitBlockedWhy(isStaleResults: boolean, translate: (key: string) => string = t): string {
   return translate(isStaleResults ? 'inspector.issues.why.staleResults' : 'inspector.issues.why.hidden');
 }
 
-/** Місяці зауважень (рік — `periodKey` прогону), без повторів, за зростанням. */
+/** Months of findings (year — the run's `periodKey`), without repeats, ascending. */
 function periodsOf(findings: readonly ValidationFindingDto[]): number[] {
   return uniqueSorted(findings.map((finding) => finding.periodKey ?? null));
 }
@@ -935,8 +935,8 @@ function uniqueSorted(values: readonly (number | null)[]): number[] {
 }
 
 /**
- * Рядки панелі B78 лише ОДНІЄЇ причини: її комірки помилок формул (причини «формула», HSE400, «не оновлено») або її
- * рядки (причини рядків) — щоб «Details» пункту показував формули, коди й кроки саме цього, а не всього місяця.
+ * Rows of the B78 panel of just ONE cause: its formula-error cells (causes "formula", HSE400, "not updated") or its
+ * rows (row causes) — so the item's "Details" show the formulas, codes and steps of exactly this one, not the whole month.
  */
 function causeRows(rows: UnmatchedRows, cause: IssueCause, byInstance: ReadonlyMap<number, DocumentTableDto>): UnmatchedRows {
   const cells = new Set<string>();
@@ -964,7 +964,7 @@ function causeRows(rows: UnmatchedRows, cause: IssueCause, byInstance: ReadonlyM
 
 const emptyRows: UnmatchedRows = { issues: [], hints: [], formulaErrors: [], finishedAt: null, sourceIssues: [] };
 
-/** Скільки допустимих кодів назвати в тексті (решта — «…»). */
+/** How many allowed codes to name in the text (the rest — "…"). */
 const AllowedCodesShown = 8;
 
 function allowedCodesOf(allowed: ReadonlySet<string>): string {
@@ -974,7 +974,7 @@ function allowedCodesOf(allowed: ReadonlySet<string>): string {
   return sorted.length > AllowedCodesShown ? `${shown}, …` : shown;
 }
 
-/** ЩО і ЧОМУ причини розрахунку — ключі літералами (сторож каталогу). */
+/** WHAT and WHY of a calculation cause — keys as literals (catalog guard). */
 function calcText(
   kind: IssueCauseKind,
   params: { months: string; subjects: string; indicators: string; allowed: string; cause: string; changedData: boolean },
@@ -1028,7 +1028,7 @@ function calcText(
   }
 }
 
-/** Лічильники: для аркуша (його пункти + рівня документа) і для документа. */
+/** Counters: for a sheet (its items + document level) and for the document. */
 export interface IssueTotals {
   readonly sheet: number;
   readonly document: number;
@@ -1036,7 +1036,7 @@ export interface IssueTotals {
   readonly documentErrors: number;
 }
 
-/** Чи показувати пункт у «This sheet»: пункт аркуша — на своєму; джерела — лише на аркушах зачеплених рядків (невідомі — на всіх). */
+/** Whether to show an item in "This sheet": a sheet item — on its own; sources — only on sheets of affected rows (unknown — on all). */
 export function issueOnSheet(item: Pick<IssueItem, 'sheetKey' | 'sheetKeys'>, activeSheet: string | null): boolean {
   if (item.sheetKey !== null) return item.sheetKey === activeSheet;
   const keys = item.sheetKeys ?? [];
@@ -1044,17 +1044,17 @@ export function issueOnSheet(item: Pick<IssueItem, 'sheetKey' | 'sheetKeys'>, ac
   return keys.length === 0 || (activeSheet !== null && keys.includes(activeSheet));
 }
 
-/** Скільки помилок і попереджень в одній області. */
+/** How many errors and warnings in one area. */
 export interface IssueCounts {
   readonly errors: number;
   readonly warnings: number;
 }
 
 /**
- * ✎ fx-issues-counters-1215 (людина, live b74: тост «24 error(s)», кнопка «0 · 49», «This sheet (0)» і червона «!» без
- * пояснення на одному екрані): ОДИН підрахунок для тосту перевірки, кнопки Issues, вкладок і «!» шапки — з явною областю
- * (`sheet` — пункти активного аркуша за `issueOnSheet`, `document` — увесь документ) і рівнем. Кожен показ називає свою
- * область, тож числа не суперечать одне одному.
+ * ✎ fx-issues-counters-1215 (human, live b74: toast "24 error(s)", button "0 · 49", "This sheet (0)" and a red "!" without
+ * explanation on one screen): ONE count for the validation toast, the Issues button, the tabs and the header "!" — with an explicit area
+ * (`sheet` — items of the active sheet by `issueOnSheet`, `document` — the whole document) and level. Each display names its
+ * area, so the numbers do not contradict each other.
  */
 export interface IssueSummary {
   readonly sheet: IssueCounts;

@@ -9,12 +9,12 @@ import { PatchCellsMaxCells, saveInParts, splitIntoParts, type PartResult } from
 import { discardPendingRows, openDocument, putPendingEdits, resetPending } from '../pendingStore';
 
 /**
- * PSS-17 (рішення людини №12): пакет понад стелю сервера ДІЛИТЬСЯ на послідовні частини ≤ 50 000 комірок.
+ * PSS-17 (human decision #12): a batch above the server ceiling is SPLIT into sequential parts of ≤ 50,000 cells.
  *
- * Мутаційні докази (не в коміті):
- *  - `splitIntoParts` повертає `[[...edits]]` завжди (поділу немає) → червоні «51 000», «120 000» і сторож стелі;
- *  - `planPaste` повертає `targets` і за наявності відмов (перевірки до поділу немає) → червоний «відмова в
- *    останній частині відхиляє всю вставку».
+ * Mutation proofs (not in the commit):
+ *  - `splitIntoParts` always returns `[[...edits]]` (no splitting) → red "51 000", "120 000" and the ceiling guard;
+ *  - `planPaste` returns `targets` even when there are rejections (no check before splitting) → red "a rejection in
+ *    the last part rejects the whole paste".
  */
 
 vi.mock('@mantine/notifications', () => ({
@@ -35,7 +35,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-/** `rows` × `columns` правок; рядок `r{n}`, колонка `C{n}`. */
+/** `rows` × `columns` edits; row `r{n}`, column `C{n}`. */
 function edits(rows: number, columns: number, version = 'v1'): PendingEdit[] {
   const result: PendingEdit[] = [];
   for (let r = 0; r < rows; r++) {
@@ -50,7 +50,7 @@ function cellsOf(request: { rows: readonly { cells: readonly unknown[] }[] }): n
   return request.rows.reduce((sum, row) => sum + row.cells.length, 0);
 }
 
-/** Рядки, що потрапили в кілька частин (розірвані). */
+/** Rows that landed in several parts (split). */
 function splitRows(parts: readonly (readonly PendingEdit[])[]): string[] {
   const seen = new Map<string, number>();
   parts.forEach((part, index) => {
@@ -100,7 +100,7 @@ describe('PSS-17: splitIntoParts', () => {
     const batch = edits(2000, 60);
     const parts = splitIntoParts(batch);
 
-    // 50 000 / 60 = 833 рядки (49 980 комірок) на частину.
+    // 50,000 / 60 = 833 rows (49,980 cells) per part.
     expect(parts.map((part) => part.length)).toEqual([49_980, 49_980, 20_040]);
     expect(splitRows(parts)).toEqual([]);
     expect(parts.flat()).toHaveLength(120_000);
@@ -164,7 +164,7 @@ describe('PSS-17: перевірка всієї вставки — до перш
   });
 });
 
-/** Кеш зрізу з версіями рядків — як його лишає `applyPatchLocally`. */
+/** Slice cache with row versions — as `applyPatchLocally` leaves it. */
 function sliceWith(versions: Record<string, string>): TableSliceDto {
   return {
     cellConfirmations: {},
@@ -188,7 +188,7 @@ function sliceWith(versions: Record<string, string>): TableSliceDto {
 const Table = 1;
 const Period = 202609;
 
-/** Текст тоста: рядок або `<span role="status">текст</span>` (хід — у ввічливій області). */
+/** Toast text: a string or `<span role="status">text</span>` (progress — in a polite region). */
 function textOf(message: unknown): string {
   if (typeof message === 'string') return message;
   const element = message as { props?: { children?: unknown } } | null;
@@ -199,7 +199,7 @@ function roleOf(message: unknown): string | undefined {
   return (message as { props?: { role?: string } } | null)?.props?.role;
 }
 
-/** Правки лежать у сховищі — як завжди перед збереженням (`saveThroughStore`, автозбереження). */
+/** Edits lie in the store — as always before saving (`saveThroughStore`, autosave). */
 function stored(batch: PendingEdit[]): PendingEdit[] {
   putPendingEdits(Table, Period, batch);
   return batch;
@@ -236,7 +236,7 @@ describe('PSS-17: saveInParts', () => {
 
     await Promise.resolve();
     expect(started).toEqual([49_980]);
-    // Поки перша не відповіла — друга не почалася.
+    // Until the first one responds — the second has not started.
     await new Promise((resolve) => setTimeout(resolve, 10));
     expect(started).toEqual([49_980]);
 
@@ -252,7 +252,7 @@ describe('PSS-17: saveInParts', () => {
 
     expect(show).toHaveBeenCalledTimes(1);
     expect(textOf(show.mock.calls[0]?.[0].message)).toContain('grid.saveParts.progress');
-    // L3: оновлення ліку — `role="status"` (ввічливо), а не лише `alert` кореня тоста.
+    // L3: the counter update — `role="status"` (polite), not only the toast root's `alert`.
     expect(roleOf(show.mock.calls[0]?.[0].message)).toBe('status');
     const messages = update.mock.calls.map(([data]) => textOf(data.message));
     expect(messages.filter((message) => message.includes('grid.saveParts.progress'))).toHaveLength(3);
@@ -286,7 +286,7 @@ describe('PSS-17: saveInParts', () => {
     const batch = stored(edits(2000, 60));
     let calls = 0;
 
-    // Як справжній зберігач: успіх частини знімає її рядки зі сховища (`discardPendingRows`).
+    // Like a real saver: a part's success removes its rows from the store (`discardPendingRows`).
     await saveInParts(
       batch,
       (part) => {
@@ -301,14 +301,14 @@ describe('PSS-17: saveInParts', () => {
     hide.mockClear();
     update.mockClear();
 
-    // Retry довіз другу частину — лік оновився, тост іще живий.
+    // Retry delivered the second part — the counter updated, the toast is still alive.
     discardPendingRows(Table, Period, new Set(batch.slice(49_980, 99_960).map((edit) => edit.rowKey)));
     const counted = update.mock.calls.filter(([data]) => data.id === NoticeId).map(([data]) => textOf(data.message));
     expect(counted.at(-1)).toContain('grid.saveParts.stillUnsaved');
     expect(counted.at(-1)).toContain('20');
     expect(hide).not.toHaveBeenCalledWith(NoticeId);
 
-    // Решту довезено — тост гасне сам.
+    // The rest delivered — the toast disappears by itself.
     discardPendingRows(Table, Period, new Set(batch.slice(99_960).map((edit) => edit.rowKey)));
     expect(hide).toHaveBeenCalledWith(NoticeId);
   });
@@ -360,7 +360,7 @@ describe('PSS-17: saveInParts', () => {
       (part) => {
         sentParts.push(part);
         if (sentParts.length === 1) {
-          // Поки летить частина 1: людина ввела нове значення в r1000:C0 і скасувала r1001:C0 (Undo — значення «було»).
+          // While part 1 is in flight: the person entered a new value in r1000:C0 and cancelled r1001:C0 (Undo — the "was" value).
           putPendingEdits(Table, Period, [
             { rowKey: 'r1000', columnCode: 'C0', value: 'typed', isEmpty: false, baseVersion: 'v1' },
             { rowKey: 'r1001', columnCode: 'C0', value: 0, isEmpty: false, baseVersion: 'v1' },
@@ -386,7 +386,7 @@ describe('PSS-17: saveInParts', () => {
       batch,
       () => {
         calls += 1;
-        // Людина вийшла з документа (діалог виходу → «піти»): сховище скинуто.
+        // The person left the document (exit dialog → "leave"): the store is reset.
         resetPending();
         return Promise.resolve('saved');
       },
@@ -399,7 +399,7 @@ describe('PSS-17: saveInParts', () => {
   });
 
   it('наступна частина бере версію рядка з кешу після попередньої; «Keep mine» для вже надісланого рядка застарів', async () => {
-    // Рядок `wide` (5 комірок) розірвано між частинами по 3; рядок `b` іде лише в другій частині.
+    // Row `wide` (5 cells) is split between parts of 3; row `b` goes only in the second part.
     const wide = edits(1, 5).map((edit) => ({ ...edit, rowKey: 'wide' }));
     const b: PendingEdit = { rowKey: 'b', columnCode: 'C0', value: 1, isEmpty: false, baseVersion: 'b1' };
     stored([...wide, b]);
@@ -410,15 +410,15 @@ describe('PSS-17: saveInParts', () => {
       [...wide, b],
       (part) => {
         versionsSent.push(Object.fromEntries(part.map((edit) => [edit.rowKey, edit.baseVersion])));
-        // Відповідь сервера підняла версію надісланих рядків — так кеш оновлює `applyPatchLocally`.
+        // The server response raised the version of the sent rows — as the cache updates in `applyPatchLocally`.
         cache = sliceWith({ wide: 'w2', b: cache.rows.find((row) => row.rowKey === 'b')?.rowVersion ?? 'b1' });
         return Promise.resolve('saved');
       },
       { ...options, slice: () => cache, versionOverrides: new Map([['wide', 'w-keep'], ['b', 'b-keep']]), max: 3 },
     );
 
-    // Перша частина — як її віддав зберігач (версії вже з «Keep mine»/кешу); далі: `wide` — з відповіді
-    // (не застарілий «Keep mine»), `b` — ще не надсилався, тож «Keep mine» для нього чинний.
+    // The first part — as the saver gave it (versions already from "Keep mine"/cache); then: `wide` — from the response
+    // (not the stale "Keep mine"), `b` — has not been sent yet, so "Keep mine" is valid for it.
     expect(versionsSent).toEqual([{ wide: 'v1' }, { wide: 'w2', b: 'b-keep' }]);
   });
 });

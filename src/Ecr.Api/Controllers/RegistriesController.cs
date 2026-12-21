@@ -6,7 +6,7 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace Ecr.Api.Controllers;
 
-/// <summary>Довідники: перелік, записи, редагування, вікно дії.</summary>
+/// <summary>Registries: list, entries, editing, validity window.</summary>
 [ApiController]
 [Route("api/v1/registries")]
 [Authorize]
@@ -182,14 +182,14 @@ public sealed class RegistriesController(
     {
         ArgumentNullException.ThrowIfNull(dto);
 
-        // ⛔ ФВ-8.12 (борг): `If-Match` = `definitionVersion`, яку бачила людина, ОБОВ'ЯЗКОВИЙ:
-        // немає — `422 ECR-REQ-0422` (`definitionVersionRequired`), чужа версія — `409 ECR-REG-0409`
-        // (`definitionChanged`). Заголовок читається вручну, як у інших ендпоінтів.
+        // ⛔ FR-8.12 (debt): `If-Match` = the `definitionVersion` the person saw is REQUIRED:
+        // missing — `422 ECR-REQ-0422` (`definitionVersionRequired`), someone else's version — `409 ECR-REG-0409`
+        // (`definitionChanged`). The header is read manually, as in other endpoints.
         var ifMatch = Request.Headers[Microsoft.Net.Http.Headers.HeaderNames.IfMatch].ToString();
         var version = await saveDefinition.HandleAsync(code, dto, ct, ifMatch).ConfigureAwait(false);
 
-        // Повертається нова версія опису: саме вона відрізняє «збережено» від
-        // «збережено і нічого не змінилося» для того, хто відкрив екран удруге.
+        // The new definition version is returned: it distinguishes "saved" from
+        // "saved and nothing changed" for someone who opened the screen a second time.
         return Ok(new RegistryDefinitionVersionResponse(version));
     }
 
@@ -219,7 +219,7 @@ public sealed class RegistriesController(
     public async Task<ActionResult<RegistryDefinitionDraftDto>> SaveDraft(
         string code, [FromBody] SaveRegistryDefinitionDraftRequest request, CancellationToken ct)
     {
-        // L5-02: `If-Match` = `definitionVersion` опису, з якого збудовано форму; читається вручну, як у `SaveDefinition`.
+        // L5-02: `If-Match` = `definitionVersion` of the definition the form was built from; read manually, as in `SaveDefinition`.
         var ifMatch = Request.Headers[Microsoft.Net.Http.Headers.HeaderNames.IfMatch].ToString();
         return Ok(await saveDraft.HandleAsync(code, request, ct, ifMatch).ConfigureAwait(false));
     }
@@ -324,11 +324,11 @@ public sealed class RegistriesController(
     /// користувач.
     /// </remarks>
     [HttpPost("{code}/entries")]
-    // ⛔ Тип відповіді оголошений ЯВНО, а тіло — іменований запис, а не
-    // анонімний об'єкт. Інакше в схемі OpenAPI лишається порожня 200-ка,
-    // згенерувати клієнтський тип ні з чого, і клієнт описує відповідь
-    // рукописним інтерфейсом — з помилкою в назві поля, яку ніхто не
-    // побачить (`A7-16`, `A7-32`).
+    // ⛔ The response type is declared EXPLICITLY, and the body is a named record, not an
+    // anonymous object. Otherwise the OpenAPI schema keeps an empty 200,
+    // there is nothing to generate the client type from, and the client describes the response with a
+    // handwritten interface — with a mistake in a field name that nobody
+    // will see (`A7-16`, `A7-32`).
     [ProducesResponseType<RegistryEntryIdResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<RegistryEntryIdResponse>(StatusCodes.Status201Created)]
     public async Task<IActionResult> Upsert(
@@ -337,18 +337,18 @@ public sealed class RegistriesController(
         ArgumentNullException.ThrowIfNull(dto);
 
         var isNew = dto.Id is null;
-        // B167: програш одночасному однаковому запиту — повтор у свіжій області (RegistryWriteRetry), відповідь послідовного повтору.
-        // ⚠ Параметр лямбди названо як обробник: сторож EndpointCoverageTests (СТАТИЧНО) бачить виклик того самого типу.
+        // B167: losing to a concurrent identical request — retry in a fresh scope (RegistryWriteRetry), the response of the sequential retry.
+        // ⚠ The lambda parameter is named like the handler: the EndpointCoverageTests guard (STATIC) sees a call of the same type.
         var result = await retry.RunAsync(upsert, upsert => upsert.HandleWithWarningsAsync(dto, code, ct)).ConfigureAwait(false);
         var id = result.Id;
         var body = new RegistryEntryIdResponse(id) { Warnings = result.Warnings };
 
-        // 201 для нового запису, 200 для оновлення: різниця видима клієнтові й
-        // означає, чи з'явився новий Id, який тепер лежатиме в комірках.
-        // ⚠ Один і той самий ІМЕНОВАНИЙ запис в обох гілках. Тут стояв
-        // анонімний `new { id }` для 201 — рівно те, від чого застерігає
-        // коментар вище: форма збігалася випадково, і перше ж перейменування
-        // поля розвело б 200 і 201 мовчки.
+        // 201 for a new entry, 200 for an update: the difference is visible to the client and
+        // means whether a new Id appeared that will now sit in cells.
+        // ⚠ One and the same NAMED record in both branches. Here stood an
+        // anonymous `new { id }` for 201 — exactly what the comment above
+        // warns against: the shape matched by chance, and the first rename of a
+        // field would silently make 200 and 201 diverge.
         return isNew
             ? CreatedAtAction(nameof(Entries), new { code }, body)
             : Ok(body);
@@ -381,13 +381,13 @@ public sealed class RegistriesController(
         var maxBytes = configuration.GetValue(
             "Registries:ImportMaxBytes", ImportRegistryEntriesHandler.DefaultMaxBytes);
 
-        // Понад стелю файл не читається — обробник відмовить після перевірки права.
+        // Beyond the ceiling the file is not read — the handler will reject after the right check.
         var content = string.Empty;
         var notUtf8 = false;
         if (file.Length <= maxBytes)
         {
-            // ⛔ L5-11: строге декодування. Файл із Excel у cp1251 раніше читався з підстановкою «�» і
-            // кирилиця мовчки псувалась; тепер — 422 `entriesCsvNotUtf8` (після перевірки права в обробнику).
+            // ⛔ L5-11: strict decoding. A file from Excel in cp1251 used to be read with the substitution character «�» and
+            // Cyrillic was silently corrupted; now — 422 `entriesCsvNotUtf8` (after the right check in the handler).
             using var reader = new StreamReader(
                 file.OpenReadStream(), new System.Text.UTF8Encoding(false, throwOnInvalidBytes: true));
             try
@@ -400,8 +400,8 @@ public sealed class RegistriesController(
             }
         }
 
-        // B167: програш одночасному однаковому файлу — повтор у свіжій області (RegistryWriteRetry): звіт послідовного повтору.
-        // dryRun нічого не пише й не конфліктує, тож повтор його не стосується.
+        // B167: losing to a concurrent identical file — retry in a fresh scope (RegistryWriteRetry): the report of the sequential retry.
+        // dryRun writes nothing and does not conflict, so the retry does not apply to it.
         return Ok(await retry
             .RunAsync(importEntries, importEntries => importEntries.HandleAsync(code, content, file.Length, maxBytes, dryRun, ct, notUtf8))
             .ConfigureAwait(false));
@@ -451,8 +451,8 @@ public sealed class RegistriesController(
             .HandleAsync(code, id, request.From, request.To, ct)
             .ConfigureAwait(false);
 
-        // Повертається кількість зачеплених рядків: той, хто звузив вікно, має
-        // бачити масштаб наслідку, а не лише «ок».
+        // The number of affected rows is returned: whoever narrowed the window must
+        // see the scale of the consequence, not just "ok".
         return Ok(new AffectedRowsResponse(affected));
     }
 
@@ -509,9 +509,9 @@ public sealed class RegistriesController(
             .HandleAsync(request.RegistryCodes, request.SourceKind, request.Reason, ct)
             .ConfigureAwait(false);
 
-        // ⚠ Повертається, скільки СПРАВДІ змінилося, а не розмір набору: у
-        // наборі постійно трапляються довідники, які вже в цільовому режимі,
-        // і «перемкнуто 3» там, де змінився один, — це неправда в журналі.
+        // ⚠ Returns how many REALLY changed, not the size of the set: the
+        // set constantly contains registries that are already in the target mode,
+        // and "switched 3" where one changed is untrue in the log.
         return Ok(new AffectedRowsResponse(changed));
     }
 }

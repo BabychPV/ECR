@@ -8,9 +8,9 @@ import { ReturnedSheetsSection } from '@/features/jobs/ReturnedSheetsSection';
 import type { ReturnedSheetItem } from '@/features/jobs/useReturnedSheets';
 
 /**
- * ✎ D-449: блок «Повернуто на доопрацювання» - мок `GET /api/v1/me/returned-sheets` за схемою контракту.
- * Мутації: приберіть `sheet=`/`periodKey=` з посилання, курсор у запиті наступної сторінки або згортання довгої
- * причини - тести червоні; підставте причину через `dangerouslySetInnerHTML` - червоніє екранування.
+ * ✎ D-449: the "Returned for rework" block - a mock of `GET /api/v1/me/returned-sheets` per the contract schema.
+ * Mutations: remove `sheet=`/`periodKey=` from the link, the cursor in the next page request or the collapsing of a long
+ * reason - the tests turn red; substitute the reason via `dangerouslySetInnerHTML` - the escaping turns red.
  */
 
 const calls: string[] = [];

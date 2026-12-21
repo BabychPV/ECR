@@ -11,15 +11,15 @@ import { TypeEditorHeader } from '@/features/permits/typeEditor/TypeEditorHeader
 import { TypeEditorTabs } from '@/features/permits/typeEditor/TypeEditorTabs';
 import { useTypeEditor } from '@/features/permits/typeEditor/useTypeEditor';
 
-// Діалоги та майстри — важка частина маршруту, а на першому показі їх немає (`?dialog=` порожній):
-// чанк вантажиться, лише коли адреса просить діалог (бюджет маршруту, D-132).
+// Dialogs and wizards are the heavy part of the route, and they are absent on first display (`?dialog=` is empty):
+// the chunk loads only when the URL asks for a dialog (route budget, D-132).
 const DialogsHost = lazy(() =>
   import('@/features/permits/typeEditor/dialogs/DialogsHost').then((module) => ({ default: module.DialogsHost })),
 );
 
 /**
- * Конструктор типу дозволу (`/admin/permits/types/:code`): шапка, вкладки Structure | Checks |
- * Versions. Тип читається й зберігається `useTypeEditor`; діалоги — `DialogsHost` (PM-08c).
+ * Permit type builder (`/admin/permits/types/:code`): header, tabs Structure | Checks |
+ * Versions. The type is read and saved by `useTypeEditor`; dialogs - `DialogsHost` (PM-08c).
  */
 export function PermitTypeEditorPage(): JSX.Element {
   const { code = '' } = useParams();
@@ -29,7 +29,7 @@ export function PermitTypeEditorPage(): JSX.Element {
 
   return (
     <>
-      {/* Доки типу немає (завантаження, 404, 403), заголовок і «назад» дає ця шапка; далі — шапка типу. */}
+      {/* Until the type exists (loading, 404, 403), this header provides the title and "back"; after that - the type header. */}
       {editor.api === null && (
         <PermitEditorHead
           back={{ label: t('permits.back.types'), href: PermitsPaths.types }}

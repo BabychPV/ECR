@@ -36,12 +36,12 @@ export interface RowDrawerProps {
   readonly registryCode: string;
   readonly tableName: string;
   readonly fields: readonly PermitField[];
-  /** Усі рядки таблиці (для перевірки дубля ключа). */
+  /** All table rows (for the duplicate-key check). */
   readonly rows: readonly LoadedRow[];
-  /** Рядок, що редагується; `null` — новий. */
+  /** The row being edited; `null` — a new one. */
   readonly loaded: LoadedRow | null;
   readonly readOnly: boolean;
-  /** «Save and add next» просить форму нового рядка; `onClose` — закрити шторку. */
+  /** "Save and add next" asks for a new-row form; `onClose` — close the drawer. */
   readonly onAddNext: () => void;
   readonly onClose: () => void;
 }
@@ -57,7 +57,7 @@ function problemText(problem: FieldProblem): string {
   }
 }
 
-/** Помилки полів із відповіді пакета: `field` → текст сервера; без поля — для всієї форми. */
+/** Field errors from the batch response: `field` → server text; without a field — for the whole form. */
 export function resultErrors(result: RegistryBatchResult): { fields: Record<string, string>; form: string[] } {
   const fields: Record<string, string> = {};
   const form: string[] = [];
@@ -72,9 +72,9 @@ export function resultErrors(result: RegistryBatchResult): { fields: Record<stri
 }
 
 /**
- * Шторка рядка таблиці дозволу (мокап `ctx.panel('*')`): новий рядок і редагування, перевірка обов'язкових і дубля
- * ключа до відправки (`rowForm`), список із трьох областей (`pickerScope`), «Save and add next», видалення з «Undo».
- * Закінчений дозвіл відкриває рядок лише для читання.
+ * Permit table row drawer (mockup `ctx.panel('*')`): a new row and editing, required-field and duplicate
+ * key check before sending (`rowForm`), a list from three scopes (`pickerScope`), "Save and add next", deletion with "Undo".
+ * A finished permit opens the row read-only.
  */
 export function RowDrawer({
   permit,
@@ -88,20 +88,20 @@ export function RowDrawer({
   onClose,
 }: RowDrawerProps): JSX.Element {
   const queryClient = useQueryClient();
-  // Шторка живе, лише поки відкрита (`?panel=`): після закриття фокус — на кнопку, що її відкрила (PA-U-03).
+  // The drawer lives only while open (`?panel=`): after closing, focus goes to the button that opened it (PA-U-03).
   useRestoreFocus(true);
   const isNew = loaded === null;
-  // Знімок значень на момент відкриття: порівняння «що змінено» не має повзти разом із фоновим перечитанням рядків.
+  // Snapshot of values at the moment of opening: the "what changed" comparison must not drift with a background re-read of rows.
   const [original] = useState<FormValues>(() => initialForm(fields, loaded ?? undefined));
   const [form, setForm] = useState<FormValues>(original);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [formErrors, setFormErrors] = useState<string[]>([]);
   const picker = usePickerData(permit, fields, true);
-  // Перелік списків — один запит, кеш спільний з екраном «Lists»; потрібен лише тим, хто може писати рядки.
+  // The list of lists is one request, the cache is shared with the "Lists" screen; needed only by those who can write rows.
   const lists = usePermitListIndex(!readOnly);
   const [adding, setAdding] = useState<{ field: PermitField; key: string; scope: 'shared' | 'type'; name: string } | null>(null);
 
-  /** Дія «Add a value…» для поля: лише спільний список і список цього типу, і лише коли сервер каже `editable`. */
+  /** The "Add a value…" action for a field: only a shared list and a list of this type, and only when the server says `editable`. */
   function addValueFor(field: PermitField): (() => void) | null {
     const tableCode = permit.tables.find((candidate) => candidate.registryCode === registryCode)?.code;
     if (tableCode === undefined) return null;
@@ -148,7 +148,7 @@ export function RowDrawer({
       }
       refresh();
       onClose();
-      // Сервер «назад» не вміє: скасування заводить рядок наново з тими самими значеннями (новий id).
+      // The server cannot "go back": cancellation recreates the row with the same values (new id).
       void showUndo(t('permits.page.row.deleted'), () => {
         void saveBatch(registryCode, [newRowItem('undo', permit.id, fields, initialForm(fields, row))], false)
           .then(refresh)
@@ -187,7 +187,7 @@ export function RowDrawer({
 
     if (!verdict.ok) {
       if (verdict.kind === 'required') {
-        // Нечитабельне значення («12abc») для `validateRow` порожнє; його помилка конкретніша за «Required».
+        // An unreadable value ("12abc") is empty for `validateRow`; its error is more specific than "Required".
         const unread = verdict.missing.filter((code) => found[code] === undefined);
         for (const code of unread) found[code] = t('permits.page.row.required');
         if (unread.length > 0) messages.push(t('permits.page.row.fillRequired'));
@@ -205,7 +205,7 @@ export function RowDrawer({
       loaded === null
         ? newRowItem('save', permit.id, fields, form)
         : updateRowItem('save', loaded, fields, form, original);
-    // Нічого не змінено: не відправляти порожній пакет, просто закрити.
+    // Nothing changed: do not send an empty batch, just close.
     if (item === null) {
       onClose();
       return;
@@ -222,7 +222,7 @@ export function RowDrawer({
       onClose={onClose}
       position="right"
       size="lg"
-      // PA4-U-09: Esc у вкладеному «Add a value…» закриває лише його (обидва Modal слухають keydown на window).
+      // PA4-U-09: Esc in the nested "Add a value…" closes only it (both Modals listen for keydown on window).
       closeOnEscape={adding === null}
       title={title}
       closeButtonProps={{ 'aria-label': t('permits.page.row.close') }}
@@ -279,10 +279,10 @@ export function RowDrawer({
           listKey={adding.key}
           scope={adding.scope}
           listName={adding.name}
-          // Пікери вже перечитано (мутація чекає скидання кешу): нове значення стає вибраним у полі, з якого його додали.
+          // The pickers have been re-read (the mutation waits for the cache reset): the new value becomes selected in the field it was added from.
           onAdded={(item) => changeField(adding.field.column.code, String(item.id))}
           onClose={() => {
-            // PA4-U-02: вкладений Modal змонтовано вже відкритим, тож власного повернення фокуса Mantine не робить (BODY).
+            // PA4-U-02: the nested Modal is mounted already open, so Mantine does not do its own focus return (BODY).
             const code = adding.field.column.code;
             setAdding(null);
             window.setTimeout(() => {

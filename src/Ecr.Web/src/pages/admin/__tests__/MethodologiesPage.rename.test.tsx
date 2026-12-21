@@ -7,10 +7,10 @@ import { MethodologiesPage } from '@/pages/admin/MethodologiesPage';
 import { testTheme } from '@/test/render';
 
 /**
- * ms-rename AC-3: дія «Rename» у меню рядка методології → діалог (підпис і поле на одній лінії, фокус у полі,
- * Enter = Save, Esc = Cancel) → `PUT /api/v1/methodologies/{id}/name`; без `Calculation.EditFormula` дії немає.
+ * ms-rename AC-3: the «Rename» action in the methodology row menu → dialog (label and field on one line, focus in the field,
+ * Enter = Save, Esc = Cancel) → `PUT /api/v1/methodologies/{id}/name`; without `Calculation.EditFormula` there is no action.
  *
- * ⛔ Мутації: прибрати `data-autofocus` у `RenameMethodologyDialog` — червоний перший тест (фокус); умову права в меню — червоний третій; `name.trim()` → `name` — червоний четвертий.
+ * ⛔ Mutations: remove `data-autofocus` in `RenameMethodologyDialog` — the first test (focus) is red; the permission condition in the menu — the third is red; `name.trim()` → `name` — the fourth is red.
  */
 const methodologies = [
   {
@@ -100,10 +100,10 @@ describe('MethodologiesPage: ms-rename', () => {
     const dialog = await openRename();
 
     const input = within(dialog).getByLabelText('⟦methodologies.name⟧') as HTMLInputElement;
-    // Назва = код: поле порожнє, код — у підказці-заповнювачі.
+    // Name = code: the field is empty, the code is in the placeholder hint.
     expect(input.value).toBe('');
     expect(input.placeholder).toBe('ECW_C05_01');
-    // Підпис і поле — в одному рядку (одна група, без переносу).
+    // Label and field — on one line (one group, no wrapping).
     const label = within(dialog).getByText('⟦methodologies.name⟧');
     const line = label.parentElement as HTMLElement;
     expect(line.contains(input)).toBe(true);

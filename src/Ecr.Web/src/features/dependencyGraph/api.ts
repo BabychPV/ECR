@@ -3,23 +3,23 @@ import { apiFetch } from '@/api/client';
 import type { components } from '@/api/schema';
 import type { DependencyGraph } from './graphView';
 
-/** Право екрана: те саме, що вимагають ендпоінти графа й джерел на сервері (`ManageSourceBinding`). */
+/** Screen right: the same as the graph and source endpoints require on the server (`ManageSourceBinding`). */
 export const DependencyGraphPermission = 'Calculation.ManageSourceBinding';
 
-/** ✎ P4: шаблон-джерело прямого посилання (`DOCVALUE`) зі станом-воротами й перерахунком залежних (`GET /api/v1/document-sources`). */
+/** ✎ P4: a direct-reference source template (`DOCVALUE`) with a gate state and recalculation of dependents (`GET /api/v1/document-sources`). */
 export type DocumentSource = components['schemas']['DocumentSourceDto'];
 
-/** Відповіді перемикачів. */
+/** Toggle responses. */
 type SwitchStateResponse = components['schemas']['SwitchDocumentSourceStateResponse'];
 type SwitchFlagsResponse = components['schemas']['SwitchDocumentSourceFlagsResponse'];
 
-/** Ключ графа в кеші запитів. */
+/** Graph key in the query cache. */
 export const DependencyGraphKey = ['dependency-graph'] as const;
 
-/** Ключ джерел у кеші запитів. */
+/** Sources key in the query cache. */
 export const DocumentSourcesKey = ['document-sources'] as const;
 
-/** Граф залежностей документів. */
+/** Document dependency graph. */
 export function useDependencyGraph() {
   return useQuery({
     queryKey: DependencyGraphKey,
@@ -27,7 +27,7 @@ export function useDependencyGraph() {
   });
 }
 
-/** Джерела прямого посилання (для перемикачів на картках шаблонів-джерел). */
+/** Direct-reference sources (for the toggles on source template cards). */
 export function useDocumentSources() {
   return useQuery({
     queryKey: DocumentSourcesKey,
@@ -35,15 +35,15 @@ export function useDocumentSources() {
   });
 }
 
-/** Зміна, яку робить перемикач. */
+/** The change made by a toggle. */
 export type SourceChange =
   | { readonly kind: 'state'; readonly templateId: number; readonly sourceState: 'any' | 'approvedOnly' }
   | { readonly kind: 'flags'; readonly templateId: number; readonly recalculateDependents: boolean };
 
 /**
- * Перемикання стану-воріт чи «перераховувати залежних» джерела.
+ * Switching the gate state or the source's "recalculate dependents".
  *
- * ⚠ Після успіху перечитуються і джерела, і граф: екран не має показувати вчорашній стан поруч із сьогоднішнім.
+ * ⚠ After success both the sources and the graph are refetched: the screen must not show yesterday's state next to today's.
  */
 export function useSwitchSource() {
   const client = useQueryClient();

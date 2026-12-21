@@ -16,10 +16,10 @@ import { InlineCreateFrame, refusalKey, StopEsc } from './InlineCreateFrame';
 import { codeOf, EcrCodePattern, plannedRegistryFields, registryFieldsByColumn } from './inlineCreateModel';
 import type { WizardColumn } from './wizardModel';
 
-/** Сервер: код довідника зайнятий (`…Hidden` — зайнятий довідником, якого читач не бачить). */
+/** Server: the registry code is taken (`…Hidden` — taken by a registry the reader cannot see). */
 const CodeTakenKeys = ['err.ECR-REG-4091.registryCodeTaken', 'err.ECR-REG-4091.registryCodeTakenHidden'];
 
-/** Довідник заведено, опис ще ні: повтор «Create» не заводить його вдруге. */
+/** The registry is created, the description is not yet: a retry of "Create" does not create it a second time. */
 interface CreatedContainer {
   readonly id: number;
   readonly code: string;
@@ -27,12 +27,12 @@ interface CreatedContainer {
 }
 
 /**
- * «+ New registry» на кроці 3 (варіант B): назва й код; поля — з обраних колонок кроку 2 (Key — ключове поле). «Create» —
- * наявні дії конструктора довідників: `POST /registries` (контейнер) і `PUT /registries/{code}/definition` (поля, одразу
- * опубліковано). Новий довідник вибирається в полі «Registry», колонки — зіставлені з його полями.
+ * "+ New registry" in step 3 (variant B): name and code; fields — from the chosen step 2 columns (Key — the key field). "Create" —
+ * the existing registry constructor actions: `POST /registries` (the container) and `PUT /registries/{code}/definition` (fields, published
+ * at once). The new registry is selected in the "Registry" field, the columns are mapped to its fields.
  *
- * Права — ті самі, що в конструкторі: `Registry.EditDefinition` і `Registry.Publish` (без них пункту немає); відмову
- * сервера видно тут же, у формі.
+ * Rights — the same as in the constructor: `Registry.EditDefinition` and `Registry.Publish` (without them there is no item); a server
+ * refusal is visible right here, in the form.
  */
 export function NewRegistryInline({
   columns,
@@ -96,7 +96,7 @@ export function NewRegistryInline({
     ...(name.trim().length === 0 ? [t('piWizard.newRegistryName')] : []),
     ...(code.trim().length === 0 ? [t('piWizard.newRegistryCode')] : []),
   ];
-  // Довідник уже заведено — код і назву не змінити (повтор лише дописує поля).
+  // The registry is already created — the code and name cannot change (a retry only appends fields).
   const containerMade = container.current !== null;
 
   return (

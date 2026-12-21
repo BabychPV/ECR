@@ -2,22 +2,22 @@ import type { PermitType, PermitTypeColumn, PermitTypeRule, PermitTypeTable } fr
 import { ListScopes, isValidCode, type ColumnDataType, type ListScopeKey, type TypeDraft } from './draftTypes';
 
 /*
- * Робоча копія визначення типу дозволу (Permits, PM-08b). ЧИСТА модель: жодного React і мережі.
+ * Working copy of a permit type definition (Permits, PM-08b). PURE model: no React and no network.
  *
- * Робоча копія — це ті самі поля, що йдуть у `PUT /api/v1/permit-types/{code}` (назва, категорія,
- * перевірки, таблиці). Шапку дозволу сервер фіксує сам, тож у копії її немає.
+ * The working copy is the same fields that go into `PUT /api/v1/permit-types/{code}` (name, category,
+ * checks, tables). The server fixes the permit header itself, so the copy does not have it.
  *
- * ⛔ Усі функції незмінні: повертають НОВУ копію (або ту саму, якщо змінювати нічого). Діалоги
- * (PM-08c) викликають їх через `useTypeEditor().apply(...)` і залежать ЛИШЕ від сигнатур цього файлу.
+ * ⛔ All functions are immutable: they return a NEW copy (or the same one if there is nothing to change). Dialogs
+ * (PM-08c) call them via `useTypeEditor().apply(...)` and depend ONLY on the signatures of this file.
  *
- * Інваріанти, які тримає кожна функція запису (їх же перевіряють тести з мутаційним доказом):
- *  - ключовий стовпець завжди обовʼязковий (`normalizeColumn`);
- *  - код таблиці й код стовпця в межах батька унікальні без огляду на регістр (як на сервері);
- *  - `order` — позиція в масиві, без прогалин (`renumber`);
- *  - налаштування списку відповідають області (`withListScope`), точність — лише для Decimal.
+ * Invariants held by every write function (also checked by tests with mutation proof):
+ *  - the key column is always required (`normalizeColumn`);
+ *  - table code and column code within the parent are unique case-insensitively (as on the server);
+ *  - `order` — position in the array, without gaps (`renumber`);
+ *  - list settings match the scope (`withListScope`), precision — only for Decimal.
  */
 
-/** Помилка програміста: функція запису викликана з тим, що валідатор мав би зупинити раніше. */
+/** Programmer error: a write function was called with something the validator should have stopped earlier. */
 export class DraftModelError extends Error {
   constructor(
     readonly reason: 'tableExists' | 'tableMissing' | 'columnExists' | 'columnMissing' | 'codeInvalid',
@@ -28,7 +28,7 @@ export class DraftModelError extends Error {
   }
 }
 
-/** Робоча копія з відповіді сервера. */
+/** Working copy from the server response. */
 export function draftOf(type: Pick<PermitType, 'nameL10n' | 'category' | 'rules' | 'tables'>): TypeDraft {
   return {
     nameL10n: type.nameL10n,
@@ -40,19 +40,19 @@ export function draftOf(type: Pick<PermitType, 'nameL10n' | 'category' | 'rules'
 
 const sameCode = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase();
 
-/** Таблиця за кодом. */
+/** Table by code. */
 export function findTable(draft: TypeDraft, tableCode: string): PermitTypeTable | undefined {
   return draft.tables.find((table) => sameCode(table.code, tableCode));
 }
 
-/** Стовпець за кодом. */
+/** Column by code. */
 export function findColumn(table: PermitTypeTable, columnCode: string): PermitTypeColumn | undefined {
   return table.columns.find((column) => sameCode(column.code, columnCode));
 }
 
 /**
- * Приводить стовпець до дозволеного сервером вигляду: ключ ⇒ обовʼязковий; точність — лише в
- * Decimal; налаштування списку — лише в Lookup і лише ті, що належать області.
+ * Brings a column to the form allowed by the server: key ⇒ required; precision — only in
+ * Decimal; list settings — only in Lookup and only those belonging to the scope.
  */
 export function normalizeColumn(column: PermitTypeColumn): PermitTypeColumn {
   const lookup = column.dataType === 'Lookup';
@@ -95,14 +95,14 @@ function mapTable(
   };
 }
 
-/** Заготовка нової таблиці (майстер «Add table…»). */
+/** Template of a new table (the "Add table…" wizard). */
 export interface NewTable {
   readonly code: string;
   readonly nameL10n: Readonly<Record<string, string>>;
   readonly columns: readonly PermitTypeColumn[];
 }
 
-/** Додає таблицю в кінець. Код зайнятий чи недопустимий — `DraftModelError`. */
+/** Appends a table to the end. Code taken or invalid — `DraftModelError`. */
 export function addTable(draft: TypeDraft, table: NewTable): TypeDraft {
   if (!isValidCode(table.code)) {
     throw new DraftModelError('codeInvalid', `Код таблиці «${table.code}» недопустимий.`);
@@ -120,23 +120,23 @@ export function addTable(draft: TypeDraft, table: NewTable): TypeDraft {
   return { ...draft, tables: renumberTables([...draft.tables, added]) };
 }
 
-/** Видаляє таблицю разом зі стовпцями й перевірками. Немає такої — `DraftModelError`. */
+/** Deletes a table together with its columns and checks. No such table — `DraftModelError`. */
 export function removeTable(draft: TypeDraft, tableCode: string): TypeDraft {
   mapTable(draft, tableCode, (table) => table);
   return { ...draft, tables: renumberTables(draft.tables.filter((table) => !sameCode(table.code, tableCode))) };
 }
 
-/** Змінює назву таблиці (код не міняється). */
+/** Changes the table name (the code does not change). */
 export function renameTable(draft: TypeDraft, tableCode: string, nameL10n: Readonly<Record<string, string>>): TypeDraft {
   return mapTable(draft, tableCode, (table) => ({ ...table, nameL10n }));
 }
 
-/** Додає один стовпець у кінець таблиці. */
+/** Appends one column to the end of the table. */
 export function addColumn(draft: TypeDraft, tableCode: string, column: PermitTypeColumn): TypeDraft {
   return appendColumns(draft, tableCode, [column]);
 }
 
-/** Додає кілька стовпців у кінець таблиці одним кроком («Add months January–December…»). */
+/** Appends several columns to the end of the table in one step ("Add months January–December…"). */
 export function appendColumns(draft: TypeDraft, tableCode: string, columns: readonly PermitTypeColumn[]): TypeDraft {
   return mapTable(draft, tableCode, (table) => {
     const taken = new Set(table.columns.map((column) => column.code.toLowerCase()));
@@ -153,13 +153,13 @@ export function appendColumns(draft: TypeDraft, tableCode: string, columns: read
   });
 }
 
-/** Додає перевірку: `tableCode === null` — шапці типу, інакше таблиці. Такої таблиці немає — `DraftModelError`. */
+/** Adds a check: `tableCode === null` — to the type header, otherwise to a table. No such table — `DraftModelError`. */
 export function addRule(draft: TypeDraft, rule: PermitTypeRule, tableCode: string | null): TypeDraft {
   if (tableCode === null) return { ...draft, rules: [...draft.rules, rule] };
   return mapTable(draft, tableCode, (table) => ({ ...table, rules: [...table.rules, rule] }));
 }
 
-/** Змінює поля стовпця. Код не міняється (після публікації він незмінний). */
+/** Changes column fields. The code does not change (after publication it is immutable). */
 export function updateColumn(
   draft: TypeDraft,
   tableCode: string,
@@ -181,7 +181,7 @@ export function updateColumn(
   });
 }
 
-/** Видаляє стовпець. */
+/** Deletes a column. */
 export function removeColumn(draft: TypeDraft, tableCode: string, columnCode: string): TypeDraft {
   return mapTable(draft, tableCode, (table) => {
     if (findColumn(table, columnCode) === undefined) {
@@ -191,7 +191,7 @@ export function removeColumn(draft: TypeDraft, tableCode: string, columnCode: st
   });
 }
 
-/** Переносить стовпець на позицію `toIndex` (з нуля, за межі масиву обрізається). */
+/** Moves a column to position `toIndex` (zero-based, clamped to the array bounds). */
 export function moveColumn(draft: TypeDraft, tableCode: string, columnCode: string, toIndex: number): TypeDraft {
   return mapTable(draft, tableCode, (table) => {
     const from = table.columns.findIndex((column) => sameCode(column.code, columnCode));
@@ -204,7 +204,7 @@ export function moveColumn(draft: TypeDraft, tableCode: string, columnCode: stri
   });
 }
 
-/** Нова область списку: чистить поля, що їй не належать, і ставить типові. */
+/** New list scope: clears the fields that do not belong to it and sets the defaults. */
 export function withListScope(
   column: PermitTypeColumn,
   scope: ListScopeKey,
@@ -226,14 +226,14 @@ export function withListScope(
   }
 }
 
-/** Область списку стовпця або `null`, якщо це не посилання. */
+/** List scope of a column or `null` if it is not a reference. */
 export function scopeKeyOf(column: Pick<PermitTypeColumn, 'dataType' | 'listScope'>): ListScopeKey | null {
   if (column.dataType !== 'Lookup') return null;
   const found = (Object.keys(ListScopes) as ListScopeKey[]).find((key) => ListScopes[key] === column.listScope);
   return found ?? null;
 }
 
-/** Стовпці інших таблиць, що беруть значення з цієї (для діалогу видалення таблиці). */
+/** Columns of other tables that take values from this one (for the table delete dialog). */
 export function referencesTo(draft: TypeDraft, tableCode: string): { tableCode: string; columnCode: string }[] {
   return draft.tables.flatMap((table) =>
     table.columns
@@ -242,20 +242,20 @@ export function referencesTo(draft: TypeDraft, tableCode: string): { tableCode: 
   );
 }
 
-/** Ключові стовпці таблиці у порядку показу. */
+/** Key columns of the table in display order. */
 export function keyColumns(table: PermitTypeTable): PermitTypeColumn[] {
   return table.columns.filter((column) => column.key);
 }
 
 /**
- * Назви ключових стовпців для підказки «Unique rows: Permit + A + B». Порожній масив — ключа ще
- * немає. Назва — вже вибрана мовою зразка (`labelOf`).
+ * Names of key columns for the hint "Unique rows: Permit + A + B". An empty array — no key
+ * yet. The name is already chosen in the sample's language (`labelOf`).
  */
 export function uniqueKeyParts(table: PermitTypeTable, labelOf: (column: PermitTypeColumn) => string): string[] {
   return keyColumns(table).map(labelOf);
 }
 
-/** Вільний код: `base`, а далі `base_2`, `base_3`… Недопустимі символи стають підкресленням. */
+/** Free code: `base`, then `base_2`, `base_3`… Invalid characters become underscores. */
 export function freeCode(base: string, taken: Iterable<string>): string {
   const used = new Set([...taken].map((code) => code.toLowerCase()));
   let stem = base.replace(/[^A-Za-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
@@ -269,7 +269,7 @@ export function freeCode(base: string, taken: Iterable<string>): string {
   }
 }
 
-/** Стовпець за замовчуванням для нової таблиці й діалогу «Add column». */
+/** Default column for a new table and the "Add column" dialog. */
 export function newColumn(code: string, nameL10n: Readonly<Record<string, string>>, dataType: ColumnDataType = 'String'): PermitTypeColumn {
   return normalizeColumn({
     code,

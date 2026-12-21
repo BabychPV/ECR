@@ -2,13 +2,13 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { focusedCell, lastFocusedSlice, publishFocus, resetFocus, subscribeFocus } from '../focusStore';
 
 /**
- * Сховище комірки фокуса (`UI-08`).
+ * Focus cell store (`UI-08`).
  *
- * ⛔ Воно існує рівно для того, щоб рух курсора НЕ перемальовував сітку:
- * `DocumentGrid` на кожному своєму рендері перебудовує опис колонок
- * (`gridColumns`, до 60 замикань) і модель рядків. Тому тут перевіряється не
- * «значення зберігається», а два конкретні правила, без яких сховище коштувало
- * б дорожче за стан: ключ — зріз, і повтор не будить нікого.
+ * ⛔ It exists precisely so that cursor movement does NOT repaint the grid:
+ * `DocumentGrid` rebuilds the column description on each of its renders
+ * (`gridColumns`, up to 60 closures) and the row model. So what is checked here is not
+ * "the value is stored" but two specific rules, without which the store would cost
+ * more than state: the key is the slice, and a repeat wakes nobody.
  */
 
 afterEach(() => {
@@ -18,25 +18,25 @@ afterEach(() => {
 describe('focusStore', () => {
   it('фокус належить ЗРІЗУ, а не модулю', () => {
     /*
-     * ⛔ На аркуші одночасно змонтовано кілька сіток (`SheetTables.tsx`
-     * монтує їх за прокруткою). Спільний фокус на весь модуль означав би, що
-     * клік в одній таблиці посуває рядок формули в усіх.
+     * ⛔ Several grids are mounted on a sheet at once (`SheetTables.tsx`
+     * mounts them on scroll). A focus shared by the whole module would mean that
+     * a click in one table moves the formula bar in all of them.
      */
     publishFocus(1, 202609, { rowIndex: 3, columnIndex: 2 });
 
     expect(focusedCell(1, 202609)).toEqual({ rowIndex: 3, columnIndex: 2 });
     expect(focusedCell(2, 202609)).toBeNull();
 
-    // ⚠ Той самий екземпляр таблиці в ІНШОМУ періоді — теж інший зріз.
+    // ⚠ The same table instance in ANOTHER period is also another slice.
     expect(focusedCell(1, 202512)).toBeNull();
   });
 
   it('повторна публікація тієї самої комірки нікого не будить', () => {
     /*
-     * ⛔ RevoGrid шле `focuscell` і тоді, коли координати не змінилися:
-     * повторний клік у ту саму клітинку, вихід із редактора. Без цієї
-     * перевірки кожне таке сповіщення перемальовувало б рядок формули без
-     * жодної зміни на екрані.
+     * ⛔ RevoGrid sends `focuscell` even when the coordinates did not change:
+     * a repeated click on the same cell, leaving the editor. Without this
+     * check each such notification would repaint the formula bar with
+     * no change on screen.
      */
     const listener = vi.fn();
     const stop = subscribeFocus(listener);
@@ -63,7 +63,7 @@ describe('focusStore', () => {
     expect(focusedCell(1, 202609)).toBeNull();
     expect(listener).toHaveBeenCalledTimes(2);
 
-    // ⚠ Скидання вже скинутого — не подія.
+    // ⚠ Resetting an already reset one is not an event.
     publishFocus(1, 202609, null);
     expect(listener).toHaveBeenCalledTimes(2);
 
@@ -80,9 +80,9 @@ describe('focusStore', () => {
   });
 
   it('знімок СТАБІЛЬНИЙ за посиланням, доки фокус не змінювався', () => {
-    // ⛔ `useSyncExternalStore` порівнює знімки за посиланням: новий об'єкт
-    // на кожен виклик дає «getSnapshot should be cached» і нескінченне
-    // перемальовування.
+    // ⛔ `useSyncExternalStore` compares snapshots by reference: a new object
+    // on each call gives "getSnapshot should be cached" and endless
+    // repainting.
     publishFocus(1, 202609, { rowIndex: 2, columnIndex: 2 });
 
     expect(focusedCell(1, 202609)).toBe(focusedCell(1, 202609));
@@ -93,11 +93,11 @@ describe('focusStore', () => {
     publishFocus(2, 202609, { rowIndex: 0, columnIndex: 0 });
     expect(lastFocusedSlice()).toBe('2:202609');
 
-    // Клік назад у першу сітку на ту саму комірку: координати не змінились, зріз — так.
+    // A click back into the first grid on the same cell: the coordinates did not change, the slice did.
     publishFocus(1, 202609, { rowIndex: 0, columnIndex: 0 });
     expect(lastFocusedSlice()).toBe('1:202609');
 
-    // Скидання фокуса (клік в інспектор) «останнього» не міняє.
+    // Resetting the focus (a click in the inspector) does not change the "last" one.
     publishFocus(1, 202609, null);
     expect(lastFocusedSlice()).toBe('1:202609');
   });

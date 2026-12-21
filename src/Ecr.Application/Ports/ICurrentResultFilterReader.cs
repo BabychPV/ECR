@@ -2,8 +2,8 @@
 namespace Ecr.Application.Ports;
 
 /// <summary>
-/// Звужене читання чисел актуального прогону: лише ті результати, які можуть дістатися комірок заданих таблиць
-/// (Q-17, наборове читання зрізу API).
+/// Narrowed reading of numbers of the current run: only the results that can reach the cells of the given tables
+/// (Q-17, set-based reading of the API slice).
 /// </summary>
 /// <remarks>
 /// ⛔ Це ЗВУЖЕННЯ <see cref="ICalculationResultStore.ReadCurrentAsync"/>, а не інше правило: ті самі прогони (власний
@@ -31,9 +31,9 @@ public interface ICurrentResultFilterReader
         long documentId, int periodKey, CurrentResultFilter filter, CancellationToken ct);
 }
 
-/// <summary>Звуження читання чисел: результат потрібен, лише якщо він збігається з УСІМА трьома множинами.</summary>
+/// <summary>Narrowing of number reading: a result is needed only if it matches ALL three sets.</summary>
 /// <param name="TableInstanceIds">
-/// Екземпляри таблиць зрізу; результат без екземпляра (<c>TableInstanceId IS NULL</c>, до D-401) потрібен завжди.
+/// Slice table instances; a result without an instance (<c>TableInstanceId IS NULL</c>, before D-401) is always needed.
 /// </param>
 /// <param name="OutputCodes">Коди виходів прив'язок таблиць (порівняння без урахування регістру, як у накладенні).</param>
 /// <param name="MethodologyVersionIds">Версії методологій прив'язок таблиць.</param>

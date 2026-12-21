@@ -5,11 +5,11 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace Ecr.Api.Controllers;
 
-/// <summary>Шаблони звітності: перелік, створення, версії.</summary>
+/// <summary>Reporting templates: list, creation, versions.</summary>
 /// <remarks>
-/// Право перевіряється через <c>IAccessDecisionService</c>, а не атрибутом із
-/// назвою ролі: перевірка ролі поза єдиною точкою рішення заборонена
-/// архітектурним правилом 7 (`tz/03` §3.3).
+/// Permission is checked through <c>IAccessDecisionService</c>, not by an attribute with
+/// a role name: a role check outside the single decision point is forbidden
+/// by architecture rule 7 (`tz/03` §3.3).
 /// </remarks>
 [ApiController]
 [Route("api/v1/templates")]
@@ -30,8 +30,8 @@ public sealed class TemplatesController(
     [ProducesResponseType<Ecr.Application.Common.PagedResult<Ecr.Application.Ports.TemplateSummary>>(StatusCodes.Status200OK)]
     public async Task<IActionResult> List(
         [FromQuery] int limit, [FromQuery] string? cursor, [FromQuery] string? q, CancellationToken ct)
-        // Право і межі сторінки перевіряє обробник: правило має діяти
-        // незалежно від того, звідки його викликали.
+        // The handler checks the permission and the page bounds: the rule must hold
+        // regardless of where it was called from.
         => Ok(await list.HandleAsync(new CursorRequest(limit == 0 ? 50 : limit, cursor), q, ct)
             .ConfigureAwait(false));
 
@@ -135,7 +135,7 @@ public sealed class TemplatesController(
         return Ok(await documentPolicy
             .HandleAsync(
                 id,
-                // ✎ P-1129-ACCESS (AC-7) + access-med AC-5: правило розбору полів ліміту — в Application (тестоване).
+                // ✎ P-1129-ACCESS (AC-7) + access-med AC-5: the rule for parsing the limit fields is in Application (tested).
                 Ecr.Application.Templates.TemplateDocumentLimit.FromRequest(
                     request.SingleDocumentPerProject, request.MaxDocumentsPerProject, request.YearEditWindow),
                 request.YearEditWindow,

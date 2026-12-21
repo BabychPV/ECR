@@ -8,12 +8,12 @@ import { ImportPanel } from '../ImportPanel';
 import { testTheme } from '@/test/render';
 
 /**
- * ФВ-9.16b: імпорт `.xlsx` округлює число до `Scale` колонки — і перегляд
- * КАЖЕ про це: лічильник, позначка «округлено з …» у рядку зміни й окремий
- * перелік округлених комірок, а відмова точності — текстом каталогу.
+ * FR-9.16b: an `.xlsx` import rounds the number to the column's `Scale` — and the review
+ * SAYS so: a counter, a «rounded from …» mark in the change row and a separate
+ * list of rounded cells, and a precision rejection with a catalogue text.
  *
- * ⚠ Відповідь прев'ю підмінено на рівні `fetch`: предмет — те, що діалог
- * показує з готової відповіді сервера (як будує її сервер —
+ * ⚠ The preview response is replaced at the `fetch` level: the subject is what the dialog
+ * shows from a ready server response (how the server builds it —
  * `ImportDiffBuilderRoundingMarkTests`).
  */
 
@@ -74,7 +74,7 @@ describe('ImportPanel: округлення до Scale колонки (ФВ-9.16
 
     expect(screen.getByText('⟦import.rounded (count=1)⟧')).toBeTruthy();
 
-    // Перелік округлених — лише округлена комірка, з числом із файлу й записаним.
+    // The list of rounded ones — only the rounded cell, with the number from the file and the written one.
     const list = screen.getByRole('table', { name: '⟦import.roundedTitle⟧' });
     const rows = within(list).getAllByRole('row');
     expect(rows).toHaveLength(2);
@@ -83,10 +83,10 @@ describe('ImportPanel: округлення до Scale колонки (ФВ-9.16
     expect(within(rows[1]!).getByRole('cell', { name: '2.35' })).toBeTruthy();
     expect(within(list).queryByRole('cell', { name: 'R2' })).toBeNull();
 
-    // Позначка в рядку загального переліку — текстом, лише на округленій.
+    // A mark in the row of the general list — as text, only on the rounded one.
     expect(screen.getAllByText('⟦import.roundedMark (value=2.345)⟧')).toHaveLength(1);
 
-    // Округлення — не відмова: застосувати можна.
+    // Rounding is not a rejection: apply is possible.
     expect(screen.getByRole('button', { name: '⟦import.apply⟧' }).hasAttribute('disabled')).toBe(false);
   });
 

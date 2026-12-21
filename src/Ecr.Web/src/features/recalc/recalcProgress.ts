@@ -4,43 +4,43 @@ import { formatCount } from '@/shared/format/plural';
 import { t } from '@/shared/i18n';
 
 /**
- * ✎ UAT recalc-progress (людина 08.11: «як мені зрозуміти що перерахунок завершен?»): стан перерахунку ПРОЄКТУ з
- * рядка переліку задач (`GET /jobs?kind=projectRecalculation`) — батько розкладу і лічильники його дітей.
+ * ✎ UAT recalc-progress (human 08.11: "how do I understand that the recalculation has finished?"): the state of a PROJECT recalculation from
+ * the job list row (`GET /jobs?kind=projectRecalculation`) — the schedule parent and the counters of its children.
  *
- * ⛔ Батько зберігає `Succeeded`, щойно РОЗКЛАВ документи; «завершено» — лише коли сервер каже, що діти завершились
- * (`effectiveState` ≠ `FannedOut`). До цього тост «finished: figures up to date» з'являвся за секунду після
- * розкладу, поки 92 документи ще рахувались.
+ * ⛔ The parent keeps `Succeeded` as soon as it has FANNED OUT the documents; "finished" — only when the server says the children have finished
+ * (`effectiveState` ≠ `FannedOut`). Before that the toast "finished: figures up to date" appeared a second after
+ * fan-out, while 92 documents were still being calculated.
  */
 export type RecalcPhase = 'queued' | 'running' | 'finished' | 'finishedWithErrors' | 'failed';
 
-/** Стан перерахунку проєкту для банера, «Моїх задач» і переліку задач. */
+/** Project recalculation state for the banner, "My tasks" and the job list. */
 export interface RecalcProgress {
   readonly jobId: string;
   readonly projectId: number | null;
   readonly projectCode: string;
   readonly phase: RecalcPhase;
-  /** Документів розкладено; `null` — розклад ще не відбувся. */
+  /** Documents fanned out; `null` — fan-out has not happened yet. */
   readonly total: number | null;
-  /** Документів оброблено (виконано + провалено). */
+  /** Documents processed (done + failed). */
   readonly done: number;
-  /** Затверджених аркушів пропущено (їхні числа не змінено). */
+  /** Approved sheets skipped (their numbers are unchanged). */
   readonly skipped: number;
-  /** Документів провалено або скасовано. */
+  /** Documents failed or cancelled. */
   readonly failed: number;
-  /** Документів перераховано успішно. */
+  /** Documents recalculated successfully. */
   readonly recalculated: number;
   readonly updatedAt: string;
 }
 
-/** Повне ім'я маркера перерахунку (`JobListKinds.RecalculationJobCode`). */
+/** Full name of the recalculation marker (`JobListKinds.RecalculationJobCode`). */
 export const RecalculationJobCode = 'Ecr.Application.Ports.IRecalculationJob';
 
-/** Чи рядок переліку — перерахунок УСЬОГО проєкту (батько розкладу, без документа). */
+/** Whether a list row is a recalculation of the WHOLE project (the schedule parent, without a document). */
 export function isProjectRecalculation(job: JobSummary): boolean {
   return job.jobCode === RecalculationJobCode && (job.documentId === null || job.documentId === undefined);
 }
 
-/** Стан перерахунку проєкту з рядка переліку. */
+/** Project recalculation state from a list row. */
 export function progressOf(job: JobSummary): RecalcProgress {
   const fan = job.fanOut ?? null;
   const effective = job.effectiveState ?? job.state;
@@ -66,8 +66,8 @@ export function progressOf(job: JobSummary): RecalcProgress {
     projectId: job.projectId ?? null,
     projectCode: job.projectCode ?? (job.projectId === null || job.projectId === undefined ? '' : String(job.projectId)),
     phase,
-    // ✎ a1 (живий стенд 09.11): поки батько ще розкладає (Queued/Running), `fanOut.total` — лише вже поставлені діти
-    // («Queued 1 documents» при трьох); N невідоме, доки розклад не завершено (банер бере `withExpectedTotal`).
+    // ✎ a1 (live stand 09.11): while the parent is still fanning out (Queued/Running), `fanOut.total` is only the children already queued
+    // ("Queued 1 documents" for three); N is unknown until fan-out finishes (the banner takes `withExpectedTotal`).
     total: fan === null || phase === 'queued' ? null : fan.total,
     done: succeeded + failed,
     skipped: fan?.skippedSheets ?? 0,
@@ -77,25 +77,25 @@ export function progressOf(job: JobSummary): RecalcProgress {
   };
 }
 
-/** Чи перерахунок ще йде (опитувати далі). */
+/** Whether the recalculation is still running (keep polling). */
 export function isRecalcActive(progress: RecalcProgress): boolean {
   return progress.phase === 'queued' || progress.phase === 'running';
 }
 
 /**
- * ✎ debt-1109 x1: «N документів» узгодженою формою (`.one/.few/.many/.other`) — ніколи «1 documents».
- * Невідома кількість (`null`) — «— documents» (форма `.other`).
+ * ✎ debt-1109 x1: "N documents" in an agreed form (`.one/.few/.many/.other`) — never "1 documents".
+ * An unknown count (`null`) — "— documents" (the `.other` form).
  */
 export function documentCountText(count: number | null): string {
   return count === null ? t('recalcProgress.documentCount.other', { count: '—' }) : formatCount(count, 'recalcProgress.documentCount');
 }
 
 /**
- * Рядок стану мовою інтерфейсу — однаковий у банері, «Моїх задачах» і на сторінці задач.
+ * The state line in the interface language — the same in the banner, "My tasks" and on the jobs page.
  *
- * ⛔ Тексти — зі сценарію приймання (a1–a3, a6): «Queued N documents», «Recalculating X: k of N documents, m skipped,
- * f failed», «Finished: N recalculated, m skipped (approved), f failed», «finished with errors». Слова «finished» до
- * завершення ВСІХ дітей немає ніде.
+ * ⛔ Texts — from the acceptance scenario (a1–a3, a6): "Queued N documents", "Recalculating X: k of N documents, m skipped,
+ * f failed", "Finished: N recalculated, m skipped (approved), f failed", "finished with errors". The word "finished" does not appear anywhere until
+ * ALL children have finished.
  */
 export function recalcProgressText(progress: RecalcProgress): string {
   const project = progress.projectCode;
@@ -136,17 +136,17 @@ export function recalcProgressText(progress: RecalcProgress): string {
 }
 
 /**
- * ✎ a5 (приймання 08.11, P3): назва рядка перерахунку ПРОЄКТУ — «Project recalculation <CODE>», як у «Моїх задачах»;
- * у переліку задач батько називався «Recalculation», так само як його документні діти. `null` — не батько розкладу.
+ * ✎ a5 (acceptance 08.11, P3): the name of a PROJECT recalculation row — "Project recalculation <CODE>", as in "My tasks";
+ * in the job list the parent was called "Recalculation", the same as its document children. `null` — not a schedule parent.
  */
 export function projectRecalcTitle(job: JobSummary): string | null {
   return isProjectRecalculation(job) ? t('recalcProgress.myTaskTitle', { project: progressOf(job).projectCode }) : null;
 }
 
-/** Скільки годин завершений перерахунок лишається на банері (далі — лише в «Моїх задачах»). */
+/** How many hours a finished recalculation stays on the banner (after that — only in "My tasks"). */
 export const FinishedVisibleHours = 24;
 
-/** Чи завершений перерахунок ще варто показувати банером. */
+/** Whether a finished recalculation is still worth showing in the banner. */
 export function isRecentlyFinished(progress: RecalcProgress, now: number): boolean {
   const at = Date.parse(progress.updatedAt);
 
@@ -154,11 +154,11 @@ export function isRecentlyFinished(progress: RecalcProgress, now: number): boole
 }
 
 /**
- * ✎ Приймання 08.11, g2: перерахунки лише перелічених проєктів; `undefined` — усі (сторінка документа, Periods).
+ * ✎ Acceptance 08.11, g2: recalculations of only the listed projects; `undefined` — all (document page, Periods).
  *
- * ⛔ Перелік документів без обраного проєкту читає останні власні перерахунки БУДЬ-ЯКОГО проєкту, і «Finished: …»
- * проєкту 2026 стояв над переліком 2024 року, до якого не має стосунку. Перерахунок без проєкту (`projectId: null`)
- * під фільтром не проходить: його нікуди віднести.
+ * ⛔ The document list without a selected project reads the latest own recalculations of ANY project, and "Finished: …"
+ * of project 2026 stood above the 2024 list it has nothing to do with. A recalculation without a project (`projectId: null`)
+ * does not pass the filter: there is nowhere to attribute it.
  */
 export function inProjects(items: readonly RecalcProgress[], onlyProjects: readonly number[] | undefined): readonly RecalcProgress[] {
   return onlyProjects === undefined

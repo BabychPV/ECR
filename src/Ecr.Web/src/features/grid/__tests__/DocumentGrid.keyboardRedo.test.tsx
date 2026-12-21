@@ -9,18 +9,18 @@ import { resetPending } from '../pendingStore';
 import { DocumentGrid } from '../DocumentGrid';
 
 /**
- * `V-15`: Ctrl+Y (Redo) з клавіатури нічого не зберігав, хоча кнопка Redo
- * працювала.
+ * `V-15`: Ctrl+Y (Redo) from the keyboard saved nothing, although the Redo
+ * button worked.
  *
- * ⛔ Причина — застарілий обробник: `onKeyDown` мав залежності `[pending, save]`
- * без `applyHistory`, тож тримав `applyHistory` (і з ним `data`) того рендера,
- * де його створили. Undo/redo зберігають ПОВЗ сховище правок, `pending` після
- * них не змінюється, і обробник не оновлювався: Ctrl+Y зберігав зі старою
- * версією рядка (сервер — `409`) або, якщо обробник пам'ятав перший рендер
- * без зрізу, не зберігав зовсім.
+ * ⛔ The cause is a stale handler: `onKeyDown` had dependencies `[pending, save]`
+ * without `applyHistory`, so it held the `applyHistory` (and with it `data`) of the render
+ * where it was created. Undo/redo save BYPASSING the edit store, `pending` does not change after
+ * them, and the handler was not updated: Ctrl+Y saved with the old
+ * row version (server — `409`) or, if the handler remembered the first render
+ * without a slice, did not save at all.
  *
- * ⚠ Доказ — через ВЕРСІЮ рядка в запиті: мок-сервер щоразу видає нову, і redo
- * мусить іти з тією, що повернув ПОПЕРЕДНІЙ (undo) патч.
+ * ⚠ The proof is via the row VERSION in the request: the mock server issues a new one each time, and redo
+ * must go with the one the PREVIOUS (undo) patch returned.
  */
 
 vi.mock('@revolist/react-datagrid', () => ({
@@ -81,7 +81,7 @@ function mockServer(): void {
         const row = request.rows[0];
         patches.push({ baseVersion: row?.baseVersion ?? null, value: row?.cells[0]?.value });
 
-        // ⚠ Як справжній сервер: чужа (застаріла) версія — конфлікт.
+        // ⚠ Like a real server: someone else's (stale) version is a conflict.
         if (row?.baseVersion !== `v${String(version)}`) {
           return new Response(
             JSON.stringify({ title: 'c', status: 409, errorCode: 'ECR-CELL-0409', correlationId: 'c', conflicts: [] }),
@@ -134,8 +134,8 @@ afterEach(() => {
 });
 
 describe('V-15: Ctrl+Z / Ctrl+Y з клавіатури зберігають', () => {
-  // ⚠ Позначка ФВ-3.3: мутаційно НЕ доведено (класифікатор дозволів,
-  // 2026-09-27/28; рішення людини — здавати з приміткою).
+  // ⚠ Mark FR-3.3: NOT proven by mutation (permission classifier,
+  // 2026-09-27/28; human decision — hand in with a note).
   it('ФВ-3.3: правка → Ctrl+Z → Ctrl+Y: кожен крок — запит з актуальною версією рядка', async () => {
     mockServer();
     render(
@@ -159,10 +159,10 @@ describe('V-15: Ctrl+Z / Ctrl+Y з клавіатури зберігають', (
     fireEvent.keyDown(grid, { key: 'y', ctrlKey: true });
     await wait(100);
 
-    // ⛔ Ось дефект: redo йшов із `v2` — версією ДО undo.
+    // ⛔ Here is the defect: redo went with `v2` — the version BEFORE undo.
     expect(patches[2]).toEqual({ baseVersion: 'v3', value: 5 });
 
-    // І наступний Ctrl+Z — теж справжній крок, а не порожній.
+    // And the next Ctrl+Z is also a real step, not an empty one.
     fireEvent.keyDown(grid, { key: 'z', ctrlKey: true });
     await wait(100);
     expect(patches[3]).toEqual({ baseVersion: 'v4', value: 1 });

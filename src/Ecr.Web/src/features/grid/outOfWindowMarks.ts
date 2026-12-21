@@ -1,27 +1,27 @@
 import { useMemo, useSyncExternalStore } from 'react';
 
 /**
- * Комірки, записані за політикою `Warn` поза вікном доступу (`ФВ-2.16`, `D-239`).
+ * Cells written under the `Warn` policy outside the access window (`FR-2.16`, `D-239`).
  *
- * ⚠ Джерело — рівно `PatchCellsResponse.outOfWindow` (адреси `rowKey:columnCode`,
- * той самий формат, що й `cellKey` у `permissions.ts`); сервер пише ту саму
- * позначку в `aud.CellChange.IsOutOfWindow`, тож значок на сітці і рядок журналу
- * змін говорять про одне.
+ * ⚠ The source is exactly `PatchCellsResponse.outOfWindow` (addresses `rowKey:columnCode`,
+ * the same format as `cellKey` in `permissions.ts`); the server writes the same
+ * mark into `aud.CellChange.IsOutOfWindow`, so the icon on the grid and the change-log row
+ * say the same thing.
  *
- * ⛔ Модуль НЕ імпортується статично з графа `DocumentPage` (`D-132`, бюджет
- * маршруту): `useCellPatch.ts` тягне його через `import()` лише тоді, коли
- * відповідь справді назвала такі комірки, а статично його бере тільки
- * `DocumentGrid` — вона й так живе в лінивому чанку сітки.
+ * ⛔ The module is NOT statically imported from the `DocumentPage` graph (`D-132`, the route
+ * budget): `useCellPatch.ts` pulls it via `import()` only when the
+ * response actually named such cells, and it is statically taken only by
+ * `DocumentGrid` — which lives in the lazy grid chunk anyway.
  *
- * ⚠ Позначки лише додаються, доки жива вкладка: правка поза вікном лишається
- * такою і після наступного збереження тієї самої комірки.
+ * ⚠ The marks are only added while the tab is alive: an edit outside the window stays
+ * such after the next save of the same cell.
  *
- * ⛔ Після перезавантаження значок приходить зі ЗРІЗУ
- * (`TableSliceDto.outOfWindowCells`: комірки, чия остання зміна в
- * `aud.CellChange` — поза вікном). Доти він жив лише в пам'яті вкладки й зникав
- * після F5, хоча журнал змін його пам'ятав. `useOutOfWindowMarks` об'єднує обидва
- * джерела: зріз — те, що було до відкриття сторінки, відповіді `PATCH` — те, що
- * записано після.
+ * ⛔ After a reload the icon comes from the SLICE
+ * (`TableSliceDto.outOfWindowCells`: cells whose last change in
+ * `aud.CellChange` is outside the window). Until then it lived only in tab memory and vanished
+ * after F5, although the change log remembered it. `useOutOfWindowMarks` merges both
+ * sources: the slice — what was before the page opened, the `PATCH` responses — what was
+ * written after.
  */
 
 const marks = new Map<string, ReadonlySet<string>>();
@@ -32,7 +32,7 @@ function sliceKey(tableInstanceId: number, periodKey: number): string {
   return `${tableInstanceId}:${periodKey}`;
 }
 
-/** Додає адреси з відповіді `PATCH` до позначок зрізу й будить підписані сітки. */
+/** Adds the addresses from the `PATCH` response to the slice marks and wakes the subscribed grids. */
 export function recordOutOfWindow(
   tableInstanceId: number,
   periodKey: number,
@@ -42,13 +42,13 @@ export function recordOutOfWindow(
 
   const key = sliceKey(tableInstanceId, periodKey);
 
-  // ⚠ Новий `Set`, а не мутація наявного: `useSyncExternalStore` порівнює
-  // знімки за посиланням, і мутований набір не перемалював би сітку.
+  // ⚠ A new `Set`, not a mutation of the existing one: `useSyncExternalStore` compares
+  // snapshots by reference, and a mutated set would not redraw the grid.
   marks.set(key, new Set([...(marks.get(key) ?? Empty), ...cells]));
   for (const listener of listeners) listener();
 }
 
-/** Позначки зрізу; той самий об'єкт, доки вони не змінилися. */
+/** Slice marks; the same object until they change. */
 export function outOfWindowMarksOf(
   tableInstanceId: number,
   periodKey: number,
@@ -65,11 +65,11 @@ function subscribe(listener: () => void): () => void {
 }
 
 /**
- * Об'єднання позначок зі зрізу й із відповідей `PATCH` цієї вкладки.
+ * Merging the slice marks with the `PATCH` responses of this tab.
  *
- * ⚠ Повертає `recorded` тим самим об'єктом, коли зріз нічого не додає: сітка
- * мемоізує колонки за посиланням, і новий `Set` на кожен рендер перебудовував
- * би їх без причини.
+ * ⚠ Returns `recorded` as the same object when the slice adds nothing: the grid
+ * memoizes columns by reference, and a new `Set` on every render would rebuild
+ * them for no reason.
  */
 export function mergeOutOfWindow(
   fromSlice: readonly string[] | null | undefined,
@@ -81,10 +81,10 @@ export function mergeOutOfWindow(
 }
 
 /**
- * Позначки зрізу для сітки; перемальовує її, щойно прийшла нова відповідь.
+ * Slice marks for the grid; redraws it as soon as a new response arrives.
  *
- * @param fromSlice `TableSliceDto.outOfWindowCells` — позначки, збережені
- *   сервером; саме вони переживають перезавантаження сторінки.
+ * @param fromSlice `TableSliceDto.outOfWindowCells` — marks stored
+ *   by the server; they are what survives a page reload.
  */
 export function useOutOfWindowMarks(
   tableInstanceId: number,
@@ -99,7 +99,7 @@ export function useOutOfWindowMarks(
   return useMemo(() => mergeOutOfWindow(fromSlice, recorded), [fromSlice, recorded]);
 }
 
-/** Лише для тестів: скидає стан модуля між випадками. */
+/** For tests only: resets the module state between cases. */
 export function resetOutOfWindowMarks(): void {
   marks.clear();
 }

@@ -7,11 +7,11 @@ import { isProjectRecalculation, progressOf, RecalculationJobCode } from '@/feat
 import { projectRecalcUrl, rememberRecalcTotal, withExpectedTotal } from '@/features/recalc/useProjectRecalcProgress';
 
 /**
- * ✎ UAT recalc-progress (08.11): стан перерахунку проєкту з рядка переліку задач.
+ * ✎ UAT recalc-progress (08.11): the project recalculation state from a job list row.
  *
- * Мутації: (1) у `progressOf` не дивитись на `effectiveState` (`FannedOut` → «finished») — червоніє перший тест;
- * (2) у `pollingJobCount` прибрати `FannedOut` — червоніє «шухляда опитує»; (3) у `visibleRecalcs` показувати
- * закритий людиною — червоніє останній.
+ * Mutations: (1) in `progressOf` do not look at `effectiveState` (`FannedOut` → "finished") — the first test goes red;
+ * (2) in `pollingJobCount` remove `FannedOut` — "drawer polls" goes red; (3) in `visibleRecalcs` show
+ * one dismissed by the person — the last goes red.
  */
 function parent(overrides: Partial<JobSummary> = {}): JobSummary {
   return {
@@ -49,7 +49,7 @@ describe('progressOf', () => {
   });
 
   it('a1: поки батько ще розкладає (Running), часткове fanOut.total — не N; N — запам’ятане при постановці', () => {
-    // ⛔ Живий стенд 09.11: батько Running, розкладено 1 з 3 документів → банер «Queued 1 documents…».
+    // ⛔ Live stand 09.11: parent Running, 1 of 3 documents fanned out → the banner "Queued 1 documents…".
     const fanning = parent({
       jobId: 'IRecalculationJob~project9-year~1',
       state: 'Running',

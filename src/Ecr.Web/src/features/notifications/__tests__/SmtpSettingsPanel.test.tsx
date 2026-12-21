@@ -6,11 +6,11 @@ import { portValid, SmtpSettingsPanel } from '@/features/notifications/SmtpSetti
 import { testTheme } from '@/test/render';
 
 /**
- * Налаштування SMTP (`D-263`).
+ * SMTP settings (`D-263`).
  *
- * ⛔ Заради чого файл: (1) пароль НІКОЛИ не повертається з сервера й не з'являється у формі — поле
- * порожнє, а порожнє = «не змінювати»; (2) відмова `GET` не виглядає порожньою формою; (3) проба
- * шле лист на введену адресу.
+ * ⛔ What the file is for: (1) the password is NEVER returned from the server and does not appear in the form — the field
+ * is empty, and empty = "do not change"; (2) a `GET` failure does not look like an empty form; (3) the probe
+ * sends a letter to the entered address.
  */
 
 const Refusal = {

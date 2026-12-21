@@ -4,11 +4,11 @@ import type { CreateRowLocksRequest } from '@/features/documents/rowLocks/api';
 import { showApiError } from '@/shared/ui/notify';
 
 /**
- * `POST …/row-locks`; успіх — `onCreated`, далі `refresh` (перелік і зрізи документа за період — `useRowLocksRefresh`
- * сітки); відмова — `showApiError` (текст каталогу за кодом, без сирої подробиці сервера).
+ * `POST …/row-locks`; success — `onCreated`, then `refresh` (the list and document slices for the period — the grid's `useRowLocksRefresh`);
+ * refusal — `showApiError` (catalog text by code, without the raw server detail).
  *
- * ✎ rowlock-split (бюджет PSS-20): модуль лише лінивого діалогу; оновлення приходить параметром, а не імпортом із
- * модулів сітки — інакше замикання діалогу тягне весь чанк сітки.
+ * ✎ rowlock-split (PSS-20 budget): a module of the lazy dialog only; the refresh comes as a parameter, not by import from the
+ * grid modules — otherwise the dialog closure pulls the whole grid chunk.
  */
 export function useCreateRowLocks(documentId: number, onCreated: () => void, refresh: () => Promise<void>) {
   return useMutation({

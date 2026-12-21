@@ -6,8 +6,8 @@ using Microsoft.AspNetCore.Mvc;
 namespace Ecr.Api.Controllers;
 
 /// <summary>
-/// ✎ all1217-pi-data-flow (PI-FLOW v2): звідки методологія бере дані — окремий контролер, щоб не чіпати
-/// <see cref="MethodologiesController"/> (формули й чернетки ведуть інші лінії).
+/// ✎ all1217-pi-data-flow (PI-FLOW v2): where a methodology gets its data - a separate controller, so as not to touch
+/// <see cref="MethodologiesController"/> (formulas and drafts are handled by other lines).
 /// </summary>
 [ApiController]
 [Route("api/v1/methodologies")]

@@ -5,7 +5,7 @@ using Ecr.Application.Ports;
 namespace Ecr.Api.Health;
 
 /// <summary>
-/// Резолвить текст health-перевірки каталогом рядків (<c>Q-304</c>).
+/// Resolves a health check text through the strings catalog (<c>Q-304</c>).
 /// </summary>
 /// <remarks>
 /// ⛔ До цієї картки `DatabaseHealthCheck`/`JobsHealthCheck`/`SourcesHealthCheck`
@@ -17,23 +17,23 @@ namespace Ecr.Api.Health;
 /// до `/admin/health` незалежно від мови інтерфейсу — знайдено живим
 /// відкриттям сторінки, не тестом.
 ///
-/// ⚠ `ICurrentUser.Language` працює й для анонімних запитів
-/// (`/health/ready`, `/health/live`, D-139) — падає на `Accept-Language`,
-/// далі на `en` (`CurrentUser.cs`), тобто виклик тут ніколи не вимагає
-/// входу.
+/// ⚠ `ICurrentUser.Language` works for anonymous requests too
+/// (`/health/ready`, `/health/live`, D-139) — it falls back to `Accept-Language`,
+/// then to `en` (`CurrentUser.cs`), so the call here never requires
+/// a login.
 ///
-/// ⛔ Будь-який збій резолву (каталог/база недоступні — саме той стан, який
-/// ця перевірка й діагностує) ковтається: health-перевірка звітує про
-/// власну відмову, а не падає вдруге під час спроби це сказати гарною
-/// мовою. Той самий принцип, що й `ExceptionHandlingMiddleware.
+/// ⛔ Any resolve failure (catalog/database unavailable — exactly the state this
+/// check diagnoses) is swallowed: the health check reports its
+/// own failure rather than failing a second time while trying to say it in a nice
+/// language. The same principle as `ExceptionHandlingMiddleware.
 /// LocalizedTitleAsync`.
 /// </remarks>
 internal static class HealthCatalogText
 {
-    /// <summary>Резолвить один ключ каталогу; на будь-який збій — англійський запасний варіант.</summary>
-    /// <param name="catalog">Каталог рядків.</param>
-    /// <param name="currentUser">Поточний користувач (мова); анонімний — теж має мову.</param>
-    /// <param name="key">Ключ каталогу, префікс <c>health.</c>.</param>
+    /// <summary>Resolves one catalog key; on any failure — the English fallback.</summary>
+    /// <param name="catalog">Strings catalog.</param>
+    /// <param name="currentUser">Current user (language); an anonymous one also has a language.</param>
+    /// <param name="key">Catalog key, prefix <c>health.</c>.</param>
     /// <param name="fallback">
     /// Англійський текст на випадок відсутності ключа в каталозі чи збою
     /// самого резолву — НЕ на випадок відсутності перекладу мовою користувача
@@ -56,13 +56,13 @@ internal static class HealthCatalogText
 
             var resolved = UiStringResolver.Resolve(strings, key);
 
-            // Ключа немає в каталозі — `Resolve` повертає сам ключ (D-138-подібний
-            // інваріант): це не «переклад відсутній», а «запис поки не заведений»,
-            // і англійський fallback тут чесніший за голий `health.db.available`.
+            // The key is absent from the catalog — `Resolve` returns the key itself (a D-138-like
+            // invariant): this is not "translation missing" but "the entry is not created yet",
+            // and the English fallback is more honest here than a bare `health.db.available`.
             var text = string.Equals(resolved, key, StringComparison.Ordinal) ? fallback : resolved;
             return UiStringResolver.Format(text, parameters);
         }
-#pragma warning disable CA1031 // Причина — у ⛔ вище: друга відмова тут гірша за fallback.
+#pragma warning disable CA1031 // The reason is in ⛔ above: a second failure here is worse than the fallback.
         catch (Exception ex) when (ex is not OperationCanceledException)
 #pragma warning restore CA1031
         {

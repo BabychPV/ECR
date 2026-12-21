@@ -63,7 +63,7 @@ public sealed class SourceCredentialAdapterTests
         Assert.Equal(user, Unbrace(odbc["UID"]));
         Assert.Equal(password, Unbrace(odbc["PWD"]));
         Assert.Equal("af01", odbc["AF Server"]);
-        Assert.Equal(5, odbc.Count);
+        Assert.Equal(6, odbc.Count); // + Time Zone=UTC (fx-pisql-timezone-utc)
 
         var sql = new SqlConnectionStringBuilder(SqlDataSource.BuildConnectionString(
             new SqlConnectionStringBuilder("Server=flert;Database=Vol"), new ResolvedCredentials(user, new SecretString(password)), null));
@@ -89,15 +89,49 @@ public sealed class SourceCredentialAdapterTests
     [Fact]
     public void AC5_Windows_рядок_байтово_той_самий_що_до_змін_разом_із_секретом_середовища()
     {
-        // Знімок поведінки до P-1126-SRCCRED: builder(endpoint) [+ PWD/Password = секрет середовища].
+        // Знімок поведінки до P-1126-SRCCRED: builder(endpoint) [+ PWD/Password = секрет середовища]. Режим ClientLocal (без
+        // ключа пояса, fx-pisql-timezone-utc) — байтово той самий; типовий UTC додає лише `Time Zone=UTC` (тест нижче).
         var odbcBefore = new OdbcConnectionStringBuilder(PiEndpoint + ";Integrated Security=SSPI");
-        Assert.Equal(odbcBefore.ConnectionString, PiSqlClientDataSource.BuildConnectionString(PiEndpoint + ";Integrated Security=SSPI", null, null));
+        Assert.Equal(odbcBefore.ConnectionString, PiSqlClientDataSource.BuildConnectionString(PiEndpoint + ";Integrated Security=SSPI", null, null, null));
         odbcBefore["PWD"] = "env";
-        Assert.Equal(odbcBefore.ConnectionString, PiSqlClientDataSource.BuildConnectionString(PiEndpoint + ";Integrated Security=SSPI", null, "env"));
+        Assert.Equal(odbcBefore.ConnectionString, PiSqlClientDataSource.BuildConnectionString(PiEndpoint + ";Integrated Security=SSPI", null, "env", null));
 
         var sqlBefore = new SqlConnectionStringBuilder("Server=flert;Database=Vol;Integrated Security=true");
         Assert.Equal(sqlBefore.ConnectionString, SqlDataSource.BuildConnectionString(new SqlConnectionStringBuilder(sqlBefore.ConnectionString), null, null));
         Assert.DoesNotContain("UID", PiSqlClientDataSource.BuildConnectionString(PiEndpoint, null, null), StringComparison.OrdinalIgnoreCase);
+    }
+
+    // ── fx-pisql-timezone-utc: сесія драйвера PI SQL Client — у UTC ────────────────────────────────────────────
+
+    /// <summary>
+    /// AC-1 / AC-U: будь-яке джерело PI SQL Client (інша адреса, DSN, наявний інший пояс, логін/пароль, секрет середовища)
+    /// з'єднується з РІВНО одним <c>Time Zone=UTC</c>. Без ключа драйвер віддає й приймає час у поясі машини-клієнта
+    /// (виміряно 20.12: EF у AF 20:02:30Z приходила 23:02:30 на клієнті FLE). AC-P: повторна збірка не дописує ключ удруге
+    /// (той самий рядок — той самий пул ODBC, жодної додаткової команди).
+    /// </summary>
+    [Theory]
+    [InlineData("Driver={PI SQL Client};AF Server=af01;AF Database=ECR")]
+    [InlineData("Driver={PI SQL Client};AF Server=10.20.30.40;AF Database=Air;Integrated Security=SSPI")]
+    [InlineData("DSN=PiNcoc;AF Database=Land")]
+    [InlineData("Driver={PI SQL Client};AF Server=af02;AF Database=Air;time zone=Asia/Almaty")]
+    [InlineData("Driver={PI SQL Client};AF Server=af02;AF Database=Air;Time Zone=UTC")]
+    public void PiSqlClient_будь_яке_джерело_зєднується_в_UTC_рівно_одним_ключем(string endpoint)
+    {
+        string[] built =
+        [
+            PiSqlClientDataSource.BuildConnectionString(endpoint, null, null),
+            PiSqlClientDataSource.BuildConnectionString(endpoint, null, "env"),
+            PiSqlClientDataSource.BuildConnectionString(endpoint, new ResolvedCredentials("reader", new SecretString(_sentinel)), null),
+        ];
+
+        foreach (var text in built)
+        {
+            var zones = System.Text.RegularExpressions.Regex.Matches(
+                text, @"(?:^|;)\s*time zone\s*=\s*([^;]*)", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            Assert.Equal("UTC", Assert.Single(zones).Groups[1].Value.Trim().Trim('{', '}'));
+        }
+
+        Assert.Equal(built[0], PiSqlClientDataSource.BuildConnectionString(built[0], null, null));
     }
 
     // ── AC-6b / AC-13 / AC-R: коли розшифровується ──────────────────────────────────────────────────────────────

@@ -7,8 +7,8 @@ import { publishShownTable } from '@/features/grid/shownTable';
 import { useChatTable } from '../useChatTable';
 
 /**
- * ✎ integ-sheet-open-table AC-2 / TC02: аркуш без `?table=` відкривається на таблиці з проблемами/даними (не на першій) —
- * чат таблиці прив'язується до ТІЄЇ, що на екрані (`shownTable`), а явна адреса й далі важить більше.
+ * ✎ integ-sheet-open-table AC-2 / TC02: a sheet without `?table=` opens on the table with issues/data (not the first) —
+ * the table chat binds to THE one on screen (`shownTable`), and an explicit address still outweighs it.
  */
 function table(ordinal: number): DocumentTableDto {
   return {

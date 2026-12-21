@@ -3,8 +3,8 @@ import { Box, CheckIcon, Group, Select, Text, type ComboboxItem, type ComboboxPa
 import type { LookupTargetData, LookupTargetOption } from './lookupTargets';
 
 /**
- * Пошук цілі по назві І по опису (KIT §6.8.1): регістр не важить, група без збігів зникає з розкритого списку.
- * Без пошукового рядка - усе як є.
+ * Target search by name AND by description (KIT §6.8.1): case does not matter, a group without matches disappears from the opened list.
+ * Without a search string - everything as is.
  */
 export const lookupTargetFilter: OptionsFilter = ({ options, search }) => {
   const needle = search.trim().toLowerCase();
@@ -33,18 +33,18 @@ export interface LookupTargetSelectProps {
   readonly disabled?: boolean;
   readonly nothingFoundMessage: string;
   readonly data: LookupTargetData;
-  /** Ідентифікатор обраної цілі; `null` - не обрано. */
+  /** The identifier of the chosen target; `null` - not chosen. */
   readonly value: number | null;
   readonly onChange: (next: number | null) => void;
 }
 
 /**
- * Вибір цілі Lookup для шапки шаблону (`HeaderFieldEditor`) і колонки (`ColumnEditor`): ОДИН компонент на обидва місця
- * (KIT §6.8.1). Групи «Permits» (шапки типів і групи типів) та «Dictionaries» приходять готовими з
- * `lookupTargetSelectData`; опція групи типів дворядкова - назва і приглушений опис (один рядок, повний текст у `title`).
+ * Lookup target choice for the template header (`HeaderFieldEditor`) and column (`ColumnEditor`): ONE component for both places
+ * (KIT §6.8.1). The "Permits" (type headers and type groups) and "Dictionaries" groups come ready from
+ * `lookupTargetSelectData`; a type group option is two-line - a name and a muted description (one line, the full text in `title`).
  *
- * ⚠ Обране значення в полі - одним рядком (`label`); опис лише в розкритому списку. Опис входить у доступне ім'я опції
- * (вміст опції), тож його чує і читалка; `aria-describedby` на самій опції Mantine через `renderOption` поставити не дає.
+ * ⚠ The chosen value in the field - one line (`label`); the description only in the opened list. The description is part of the option's accessible name
+ * (the option content), so a screen reader hears it too; `aria-describedby` on the option itself Mantine does not let us set via `renderOption`.
  */
 export function LookupTargetSelect({
   label,
@@ -64,7 +64,7 @@ export function LookupTargetSelect({
       nothingFoundMessage={nothingFoundMessage}
       data={data}
       filter={lookupTargetFilter}
-      // ⚠ Рядок, не число: Mantine `Select` завжди працює з текстовим `value`.
+      // ⚠ A string, not a number: Mantine `Select` always works with a text `value`.
       value={value === null ? null : String(value)}
       onChange={(next) => onChange(next === null ? null : Number(next))}
       renderOption={({ option, checked }) => {

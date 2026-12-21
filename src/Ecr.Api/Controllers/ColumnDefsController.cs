@@ -10,10 +10,10 @@ namespace Ecr.Api.Controllers;
 /// (директива "пошук колонки за назвою замість голого ColumnDefId").
 /// </summary>
 /// <remarks>
-/// ⛔ Окремий контролер, а не маршрут під <c>template-versions/{id}</c>:
-/// прив'язка методології (<c>SaveCalculationBindingHandler</c>) не обмежена
-/// ОДНІЄЮ версією — <c>TableDefId</c> виводиться із самої колонки, тож пошук
-/// теж наскрізний.
+/// ⛔ A separate controller, not a route under <c>template-versions/{id}</c>:
+/// the methodology binding (<c>SaveCalculationBindingHandler</c>) is not limited to
+/// ONE version — <c>TableDefId</c> is derived from the column itself, so the search
+/// is also cross-version.
 /// </remarks>
 [ApiController]
 [Route("api/v1/column-defs")]

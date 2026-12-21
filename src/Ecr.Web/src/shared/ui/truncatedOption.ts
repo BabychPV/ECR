@@ -1,26 +1,26 @@
 import { formatNumber } from '@/shared/format';
 import { t } from '@/shared/i18n';
 
-/** Перелік, прочитаний усіма сторінками (`fetchAllPages`): `nextCursor` не `null` — спрацював запобіжник. */
+/** A list read through all pages (`fetchAllPages`): `nextCursor` is not `null` — the safety limit was hit. */
 export interface ReadList {
   readonly items: readonly unknown[];
   readonly nextCursor: string | null;
 }
 
-/** Значення пункту-примітки у виборі; людина обрати його не може (`disabled`). */
+/** Value of the note item in a select; the user cannot choose it (`disabled`). */
 export const TruncatedOptionValue = '__list-truncated__';
 
-/** Чи дочитано перелік лише до запобіжника. */
+/** Whether the list was read only up to the safety limit. */
 export function isTruncated(list: ReadList | undefined): list is ReadList {
   return list !== undefined && list.nextCursor !== null;
 }
 
 /**
- * «Показано перші N; є ще» — останнім НЕАКТИВНИМ пунктом випадного списку (PSS-19c, рецензія L4): людина бачить
- * примітку рівно там, де шукає пункт. Порожньо, якщо перелік повний.
+ * "Showing first N; there is more" as the last INACTIVE item of a dropdown list (PSS-19c, review L4): the user sees the
+ * note exactly where they look for an item. Empty if the list is complete.
  *
- * ⚠ Окремим `.ts` без компонентів (рецензія L10, M3): вибір автора журналу (`authorOptions`) живе на маршруті
- * `AuditPage` біля межі бюджету `D-132`, і тягнути йому `Text` заради рядка підпису нема чого.
+ * ⚠ A separate `.ts` without components (review L10, M3): the journal author selection (`authorOptions`) lives on the
+ * `AuditPage` route near the `D-132` budget boundary, and there is no reason to pull `Text` into it just for a caption line.
  */
 export function truncatedOption(list: ReadList | undefined): { value: string; label: string; disabled: true }[] {
   if (!isTruncated(list)) return [];

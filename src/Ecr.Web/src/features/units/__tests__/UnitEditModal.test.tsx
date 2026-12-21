@@ -8,10 +8,10 @@ import { UnitsPage } from '@/pages/admin/UnitsPage';
 import { testTheme } from '@/test/render';
 
 /**
- * BE-15 ч.2: правка одиниці виміру з переліку.
+ * BE-15 part 2: editing a unit of measure from the list.
  *
- * ⛔ Кожен сценарій ходить через `fetch` — тобто через справжні `getUnit`,
- * `unitUsage`, `updateUnit` і розбір відмов `apiFetch`, а не заглушки функцій.
+ * ⛔ Every scenario goes through `fetch` — i.e. through the real `getUnit`,
+ * `unitUsage`, `updateUnit` and the `apiFetch` refusal parsing, not function stubs.
  */
 
 const SeededStrings: Record<string, string> = {
@@ -171,7 +171,7 @@ async function openEdit(code = 'lb'): Promise<HTMLElement> {
     </MantineProvider>,
   );
 
-  // UI-21: «Edit» — у шторці одиниці, а не кнопкою в рядку.
+  // UI-21: "Edit" — in the unit drawer, not a button in the row.
   fireEvent.click(await screen.findByRole('button', { name: code }));
   const drawer = await screen.findByRole('dialog', { name: new RegExp(`^${code}`) });
   fireEvent.click(within(drawer).getByRole('button', { name: 'Edit' }));
@@ -185,7 +185,7 @@ function field(dialog: HTMLElement, label: string): HTMLInputElement {
   return within(dialog).getByLabelText(new RegExp(`^${label}`)) as HTMLInputElement;
 }
 
-/** Текст, на який посилається `aria-describedby` поля. */
+/** The text referenced by the field's `aria-describedby`. */
 function describedText(input: HTMLElement): string {
   const ids = (input.getAttribute('aria-describedby') ?? '').split(/\s+/).filter(Boolean);
   return ids.map((id) => document.getElementById(id)?.textContent ?? '').join(' ');
@@ -207,10 +207,10 @@ describe('UnitEditModal: правка одиниці (BE-15 ч.2)', () => {
     expect(field(dialog, 'Offset to base').disabled).toBe(false);
     expect(factor.value).toBe('0.4535923700');
 
-    // Двадцять значущих цифр при 13 знаках після коми: Mantine `NumberInput`
-    // тримає рядком лише значення з ≥ 14 знаками дробу, а це проганяє через
-    // `floatValue` (IEEE-754) і лишає ~17 цифр. `blur` — там, де він ще й
-    // нормалізує введене.
+    // Twenty significant digits at 13 decimal places: Mantine `NumberInput`
+    // holds a string only for values with ≥ 14 fraction digits, and this one runs through
+    // `floatValue` (IEEE-754) and leaves ~17 digits. `blur` — where it also
+    // normalizes the input.
     fireEvent.focus(factor);
     fireEvent.change(factor, { target: { value: '1234567.8901234567891' } });
     fireEvent.blur(factor);
@@ -225,11 +225,11 @@ describe('UnitEditModal: правка одиниці (BE-15 ч.2)', () => {
     expect(api.puts[0]?.ifMatch).toBe('"v1"');
     expect(api.puts[0]?.body.factorToBase).toBe('1234567.8901234567891');
     expect(api.puts[0]?.body.offsetToBase).toBe('0');
-    // Інші мови не губляться.
+    // Other languages are not lost.
     expect(api.puts[0]?.body.symbolL10n).toEqual({ en: 'lbs', ru: 'фунт' });
     expect(api.puts[0]?.body.nameL10n).toEqual({ en: 'Pound', ru: 'Фунт' });
 
-    // Успіх: діалог закрито, перелік перечитано.
+    // Success: the dialog is closed, the list is refetched.
     await waitFor(() => {
       expect(screen.queryByRole('dialog', { name: /^Edit unit/ })).toBeNull();
     });
@@ -248,7 +248,7 @@ describe('UnitEditModal: правка одиниці (BE-15 ч.2)', () => {
     expect(field(dialog, 'Offset to base').disabled).toBe(true);
     expect(within(dialog).getAllByText(/Referenced in 3 place\(s\)/).length).toBeGreaterThan(0);
 
-    // Позначення зберігається, множник іде чинний.
+    // The symbol is saved, the multiplier goes as the current one.
     fireEvent.change(field(dialog, 'Name'), { target: { value: 'Pound (avdp)' } });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
     await waitFor(() => {

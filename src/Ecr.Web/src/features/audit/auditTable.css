@@ -1,20 +1,20 @@
 /*
- * Прохід C (C1), P3-1: на ширині 500 px `/admin/audit` мав горизонтальну прокрутку СТОРІНКИ
- * (`document.scrollWidth` 928 при 500, en/ru/kz, light/dark). Шість колонок журналу, а в комірках - ряди
- * `wrap="nowrap"` (було → стало, походження, пізня правка) і моноширинні позначки часу без місця для
- * переносу: мінімальна ширина таблиці дорівнювала сумі найдовших неподільних шматків.
+ * Pass C (C1), P3-1: at 500 px width `/admin/audit` had a horizontal PAGE scroll
+ * (`document.scrollWidth` 928 at 500, en/ru/kz, light/dark). Six journal columns, and the cells hold rows
+ * `wrap="nowrap"` (was → became, origin, late edit) and monospaced timestamps with no room to
+ * wrap: the minimum table width equalled the sum of the longest indivisible pieces.
  *
- * ⚠ Не обгортка з `overflow-x: auto`: вона зробила б прокручуваним предком і зламала б закріплену шапку
- * (`.ecr-sticky-head`, `motion.css`). Лікується перенос, як у `uiStringsTable.css` (CL-19) і
- * `registryConstructor.css` (CL-26): `anywhere` зменшує мінімальну ширину колонки до однієї літери, а ряди
- * в комірках дозволяють переносити свої частини.
+ * ⚠ Not a wrapper with `overflow-x: auto`: it would make a scrollable ancestor and break the pinned header
+ * (`.ecr-sticky-head`, `motion.css`). Wrapping is the cure, as in `uiStringsTable.css` (CL-19) and
+ * `registryConstructor.css` (CL-26): `anywhere` reduces the minimum column width to one letter, and the rows
+ * in cells allow wrapping their parts.
  */
 /*
- * ✎ ui-sheet-focus (P3 Аудиту-2): `anywhere` різав звичайні слова («administ/rator», «La/te»). Тепер
- * `break-word` + `word-break: normal` — слово переноситься цілим, розрив усередині лише там, де воно
- * інакше не вміщується. Розрив усередині літер лишено ЛИШЕ колонці «Було → стало» (довге число без
- * пробілів), щоб вона не розпирала таблицю: так розпір ≤ 500 px лишається, а «administrator» і «Late»
- * переносяться цілими словами.
+ * ✎ ui-sheet-focus (P3 of Audit-2): `anywhere` cut ordinary words («administ/rator», «La/te»). Now
+ * `break-word` + `word-break: normal` — a word wraps whole, breaking inside only where it
+ * otherwise does not fit. Breaking inside letters is left ONLY for the «Was → became» column (a long number without
+ * spaces) so that it does not stretch the table: this keeps the ≤ 500 px spread, and «administrator» and «Late»
+ * wrap as whole words.
  */
 .ecr-audit-table th,
 .ecr-audit-table td {
@@ -27,10 +27,10 @@
 }
 
 /*
- * ✎ P-1124-4 (живий екран 24.11): заголовок «Changed at» ламався на два рядки, а дата — на три («Nov 24, / 2026,
- * 9:12 / PM»). На робочому столі заголовки й час запису — одним рядком.
- * ⚠ Лише від 64em (1024 px): на телефоні (375 px) п'ять неподільних колонок дали б прокрутку СТОРІНКИ, а обгортка з
- * `overflow-x: auto` зламала б закріплену шапку (див. вище) — там перенос лишається, як був (C1, P3-1).
+ * ✎ P-1124-4 (live screen 24.11): the «Changed at» heading broke onto two lines, and the date onto three («Nov 24, / 2026,
+ * 9:12 / PM»). On the desktop headings and record time are on one line.
+ * ⚠ Only from 64em (1024 px): on a phone (375 px) five indivisible columns would give a PAGE scroll, and a wrapper with
+ * `overflow-x: auto` would break the pinned header (see above) — there wrapping stays as it was (C1, P3-1).
  */
 @media (min-width: 64em) {
   .ecr-audit-table th,
@@ -39,14 +39,14 @@
   }
 }
 
-/* Технічні ідентифікатори (GUID кореляції, задача) — переносяться будь-де: вони не слова й не мають розпирати таблицю. */
+/* Technical identifiers (correlation GUID, task) — wrap anywhere: they are not words and must not stretch the table. */
 .ecr-audit-table [data-audit-technical] {
   overflow-wrap: anywhere;
 }
 
 /*
- * Ряди `Group wrap="nowrap"` у комірках: на вузькому екрані частини (значення, стрілка, позначка)
- * переносяться. Без `!important`: селектор специфічніший за клас Mantine, що читає `--group-wrap`.
+ * `Group wrap="nowrap"` rows in cells: on a narrow screen the parts (value, arrow, marker)
+ * wrap. No `!important`: the selector is more specific than the Mantine class that reads `--group-wrap`.
  */
 .ecr-audit-table td > .mantine-Group-root {
   flex-wrap: wrap;

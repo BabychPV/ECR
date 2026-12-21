@@ -2,8 +2,8 @@ import { apiFetch } from '@/api/client';
 import type { components } from '@/api/schema';
 
 /*
- * ⛔ Адреса кожної дії записана повністю (літерал `/api/v1/…` разом із методом поруч): так її читає сторож
- * `Кожна_дія_сервера_має_споживача_в_інтерфейсі` (Permits, групи типів, PRMG).
+ * ⛔ The address of each action is written in full (the `/api/v1/…` literal together with the method next to it): this is how the guard reads it
+ * `Кожна_дія_сервера_має_споживача_в_інтерфейсі` (Permits, type groups, PRMG).
  */
 
 export type PermitGroupDto = components['schemas']['PermitGroupDto'];
@@ -14,20 +14,20 @@ export type ReplacePermitGroupTypesRequest = components['schemas']['ReplacePermi
 
 const Json = { 'Content-Type': 'application/json' } as const;
 
-/** Усі групи типів дозволів (код, назви й опис мовами, склад, активність, використання). Право `Registry.View`. */
+/** All permit type groups (code, names and description in languages, composition, activity, usage). Permission `Registry.View`. */
 export function listPermitGroups(): Promise<PermitGroupDto[]> {
   return apiFetch<PermitGroupDto[]>('/api/v1/permit-groups');
 }
 
-/** Група за кодом з токеном `rowVersion`. `404 ECR-PRM-0405`, якщо групи немає. Право `Registry.View`. */
+/** A group by code with the `rowVersion` token. `404 ECR-PRM-0405` if there is no group. Permission `Registry.View`. */
 export function getPermitGroup(code: string): Promise<PermitGroupDto> {
   return apiFetch<PermitGroupDto>(`/api/v1/permit-groups/${encodeURIComponent(code)}`);
 }
 
 /**
- * Створює групу (і її прихований реєстр `PRMG_<код>`). `409 ECR-PRM-4097` - код (чи код реєстру) зайнятий;
- * `422 ECR-PRM-0422` - `messageKey` каже випадок (`permitGroupNameRequired`, `permitGroupCodeInvalid`, …).
- * Право `Permit.EditType`.
+ * Creates a group (and its hidden registry `PRMG_<code>`). `409 ECR-PRM-4097` - the code (or registry code) is taken;
+ * `422 ECR-PRM-0422` - `messageKey` says the case (`permitGroupNameRequired`, `permitGroupCodeInvalid`, …).
+ * Permission `Permit.EditType`.
  */
 export function createPermitGroup(body: CreatePermitGroupRequest): Promise<PermitGroupDto> {
   return apiFetch<PermitGroupDto>('/api/v1/permit-groups', {
@@ -37,7 +37,7 @@ export function createPermitGroup(body: CreatePermitGroupRequest): Promise<Permi
   });
 }
 
-/** Назва, опис і активність групи (деактивація - `isActive: false`). `409 ECR-PRM-4099` - токен застарів. */
+/** Name, description and activity of the group (deactivation - `isActive: false`). `409 ECR-PRM-4099` - the token is stale. */
 export function updatePermitGroup(code: string, body: UpdatePermitGroupRequest): Promise<PermitGroupDto> {
   return apiFetch<PermitGroupDto>(`/api/v1/permit-groups/${encodeURIComponent(code)}`, {
     method: 'PUT',
@@ -46,7 +46,7 @@ export function updatePermitGroup(code: string, body: UpdatePermitGroupRequest):
   });
 }
 
-/** Замінює склад групи цілком (опубліковані типи в порядку показу). `409 ECR-PRM-4099`, `422 ECR-PRM-0422`. */
+/** Replaces the group's composition entirely (published types in display order). `409 ECR-PRM-4099`, `422 ECR-PRM-0422`. */
 export function replacePermitGroupTypes(code: string, body: ReplacePermitGroupTypesRequest): Promise<PermitGroupDto> {
   return apiFetch<PermitGroupDto>(`/api/v1/permit-groups/${encodeURIComponent(code)}/types`, {
     method: 'PUT',
@@ -55,7 +55,7 @@ export function replacePermitGroupTypes(code: string, body: ReplacePermitGroupTy
   });
 }
 
-/** Видаляє групу, яку не використовують шаблони. `409 ECR-PRM-4098` - використовується (лише деактивувати). */
+/** Deletes a group not used by templates. `409 ECR-PRM-4098` - in use (only deactivate). */
 export function deletePermitGroup(code: string): Promise<void> {
   return apiFetch<void>(`/api/v1/permit-groups/${encodeURIComponent(code)}`, { method: 'DELETE' });
 }

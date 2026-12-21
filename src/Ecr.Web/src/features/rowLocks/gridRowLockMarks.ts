@@ -4,17 +4,17 @@ import { lockHint } from './rowLockModel';
 import './rowLocks.css';
 
 /**
- * ✎ B139 (B75): значок «рядок заблоковано» в першій колонці сітки — поверх колонок, які зібрав `gridColumns`
- * (той самий прийом, що `withPermitMarks`: код сітки не чіпається).
+ * ✎ B139 (B75): a «row locked» badge in the first grid column — over the columns assembled by `gridColumns`
+ * (the same technique as `withPermitMarks`: the grid code is untouched).
  *
- * - значок — окремий елемент на ПОЧАТКУ комірки (не `::before`/`::after`: їх уже займають стани комірки в
- *   `shared/theme/cell-states.css`), з доступною назвою «Заблокував X до DD.MM.YYYY»;
- * - комірка дістає `data-row-lock` і те саме пояснення в `title` (додається до наявного).
+ * - the badge is a separate element at the START of the cell (not `::before`/`::after`: those are already taken by cell states in
+ *   `shared/theme/cell-states.css`), with the accessible name «Locked by X until DD.MM.YYYY»;
+ * - the cell gets `data-row-lock` and the same explanation in `title` (appended to the existing one).
  *
- * ⛔ Лише показ. Чи можна правити комірку заблокованого рядка, вирішує сервер (`cellPermissions`, причина
- * `RowLocked`): власник блокування править далі, решта — ні.
+ * ⛔ Display only. Whether a cell of a locked row may be edited is decided by the server (`cellPermissions`, reason
+ * `RowLocked`): the lock owner keeps editing, the rest cannot.
  *
- * ⚠ Без блокувань і колонки, якої це не стосується, повертаються ТІ САМІ об'єкти — RevoGrid не бачить змін.
+ * ⚠ With no locks and for a column it does not concern, the SAME objects are returned — RevoGrid sees no changes.
  */
 export function withRowLockMarks(
   columns: readonly ColumnRegular[],

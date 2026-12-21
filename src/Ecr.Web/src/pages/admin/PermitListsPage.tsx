@@ -1,7 +1,7 @@
 import type { JSX } from 'react';
 import { ListsPage } from '@/features/permits/lists/ListsPage';
 
-/** Списки вибору пермітів (`/admin/permits/lists`, PM-08d): перелік, шторка зі значеннями, відкриття довідника/типу. */
+/** Permit pick lists (`/admin/permits/lists`, PM-08d): list, drawer with values, opening the registry/type. */
 export function PermitListsPage(): JSX.Element {
   return <ListsPage />;
 }

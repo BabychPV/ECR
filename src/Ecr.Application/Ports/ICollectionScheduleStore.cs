@@ -5,8 +5,8 @@ using Ecr.Domain.Enums;
 namespace Ecr.Application.Ports;
 
 /// <summary>
-/// Розклади збору (<c>ext.CollectionSchedule</c>) для редагування з інтерфейсу
-/// (<c>BE-21b</c>, ФВ-14.3).
+/// Collection schedules (<c>ext.CollectionSchedule</c>) for editing from the UI
+/// (<c>BE-21b</c>, FR-14.3).
 /// </summary>
 /// <remarks>
 /// ⚠ Окремий порт, а не метод у <see cref="ICollectionStore"/>: той обслуговує
@@ -22,16 +22,16 @@ namespace Ecr.Application.Ports;
 /// </remarks>
 public interface ICollectionScheduleStore
 {
-    /// <summary>Розклади; лише для читання.</summary>
+    /// <summary>Schedules; read only.</summary>
     /// <param name="dataSourceCode">
-    /// Лише розклади сутностей цього з'єднання; <c>null</c> — усі. ⚠ Фільтр у
-    /// самому запиті: після стелі переліку він дав би неповну вибірку.
+    /// Only schedules of this connection's entities; <c>null</c> — all. ⚠ The filter is in the
+    /// query itself: applied after the list ceiling it would give an incomplete selection.
     /// </param>
     /// <param name="ct">Скасування.</param>
     public Task<IReadOnlyList<ScheduledSourceEntity>> ListAsync(string? dataSourceCode, CancellationToken ct);
 
     /// <summary>
-    /// Розклад для зміни — <b>відстежуваний</b>; <c>null</c> — такого немає.
+    /// Schedule for modification — <b>tracked</b>; <c>null</c> — there is none.
     /// </summary>
     public Task<ScheduledSourceEntity?> FindAsync(int collectionScheduleId, CancellationToken ct);
 
@@ -39,8 +39,8 @@ public interface ICollectionScheduleStore
     /// Сутність джерела разом із тим, чи вже має вона розклад;
     /// <c>null</c> — сутності немає.
     /// </summary>
-    /// <param name="sourceEntityId">Сутність джерела.</param>
-    /// <param name="ct">Скасування.</param>
+    /// <param name="sourceEntityId">Source entity.</param>
+    /// <param name="ct">Cancellation.</param>
     /// <remarks>
     /// ⛔ ОДИН запит на обидва питання створення розкладу: «чи є така сутність»
     /// (404) і «чи розклад у неї вже є» (409). Двома запитами вони роз'їхалися б
@@ -52,35 +52,35 @@ public interface ICollectionScheduleStore
     public Task<SourceEntityScheduling?> FindSourceEntityAsync(int sourceEntityId, CancellationToken ct);
 
     /// <summary>
-    /// Розклади, що залежать від цього (<c>DependsOnScheduleId</c>) — <b>відстежувані</b>:
-    /// перед видаленням залежність знімається (ФВ-13.15).
+    /// Schedules that depend on this one (<c>DependsOnScheduleId</c>) — <b>tracked</b>:
+    /// before deletion the dependency is removed (FR-13.15).
     /// </summary>
-    /// <param name="collectionScheduleId">Розклад-залежність.</param>
-    /// <param name="ct">Скасування.</param>
+    /// <param name="collectionScheduleId">Dependency schedule.</param>
+    /// <param name="ct">Cancellation.</param>
     public Task<IReadOnlyList<CollectionSchedule>> FindDependentsAsync(int collectionScheduleId, CancellationToken ct);
 
     /// <summary>
-    /// Беремо транзакційний замок залежностей джерела (<c>sp_getapplock</c>, власник — транзакція): правки
-    /// залежностей одного з'єднання йдуть по черзі, і перевірка циклу бачить закомічене попередніми.
+    /// Takes the transactional lock of the source's dependencies (<c>sp_getapplock</c>, owned by the transaction): edits of
+    /// dependencies of one connection go one at a time, and the cycle check sees what the previous ones committed.
     /// </summary>
-    /// <param name="dataSourceId">З'єднання (залежності можливі лише в його межах).</param>
-    /// <param name="ct">Скасування.</param>
-    /// <remarks>⚠ Лише всередині <see cref="IUnitOfWork.ExecuteInTransactionAsync"/>. Таймаут — 409, не 500.</remarks>
+    /// <param name="dataSourceId">Connection (dependencies are possible only within it).</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <remarks>⚠ Only inside <see cref="IUnitOfWork.ExecuteInTransactionAsync"/>. Timeout — 409, not 500.</remarks>
     public Task LockDependenciesAsync(int dataSourceId, CancellationToken ct);
 
     /// <summary>
-    /// Свіже значення <c>DependsOnScheduleId</c> розкладу — запитом без відстеження; <c>null</c> — немає
-    /// залежності або розкладу.
+    /// Fresh value of the schedule's <c>DependsOnScheduleId</c> — an untracked query; <c>null</c> — there is no
+    /// dependency or schedule.
     /// </summary>
     public Task<int?> ReadDependsOnAsync(int collectionScheduleId, CancellationToken ct);
 
-    /// <summary>Чи виняток — порушення зовнішнього ключа (SQL 547), напр. залежність щойно видалили.</summary>
+    /// <summary>Whether the exception is a foreign key violation (SQL 547), e.g. the dependency was just deleted.</summary>
     public bool IsForeignKeyViolation(Exception failure);
 
-    /// <summary>Додає розклад; зберігає <see cref="IUnitOfWork"/>.</summary>
+    /// <summary>Adds a schedule; saves <see cref="IUnitOfWork"/>.</summary>
     public void Add(CollectionSchedule schedule);
 
-    /// <summary>Прибирає розклад; зберігає <see cref="IUnitOfWork"/>.</summary>
+    /// <summary>Removes a schedule; saves <see cref="IUnitOfWork"/>.</summary>
     public void Remove(CollectionSchedule schedule);
 }
 
@@ -91,12 +91,12 @@ public interface ICollectionScheduleStore
 /// <param name="DataSourceId">З'єднання, якому належить сутність.</param>
 /// <param name="DataSourceCode">Код цього з'єднання.</param>
 /// <param name="SourceKind">
-/// Хто master для даних сутності; <see cref="RegistrySourceKind.Local"/> — власна
-/// форма ECR, розкладу для неї бути не може (ФВ-12.8).
+/// Who is the master for the entity's data; <see cref="RegistrySourceKind.Local"/> — ECR's own
+/// form, there can be no schedule for it (FR-12.8).
 /// </param>
 /// <param name="EntityKind">Вид сутності в джерелі (D-597): шаблони, вʼюхи й шаблони подій розкладом не збираються.</param>
 /// <param name="SourceEntityActive">
-/// Сутність увімкнена (fx-source-entity-active-toggle); вимкненої розклад зберігається, але в планувальник не ставиться.
+/// Entity is enabled (fx-source-entity-active-toggle); for a disabled one the schedule is kept, but it is not put into the scheduler.
 /// </param>
 public sealed record SourceEntityScheduling(
     string Code,
@@ -115,12 +115,12 @@ public sealed record SourceEntityScheduling(
 /// <param name="DataSourceId">З'єднання, якому належить сутність.</param>
 /// <param name="DataSourceCode">Код цього з'єднання.</param>
 /// <param name="SourceKind">
-/// Хто master для даних сутності; <see cref="RegistrySourceKind.Local"/> — власна
-/// форма ECR, увімкнути розклад для неї не можна (ФВ-12.8).
+/// Who is the master for the entity's data; <see cref="RegistrySourceKind.Local"/> — ECR's own
+/// form, a schedule cannot be enabled for it (FR-12.8).
 /// </param>
 /// <param name="EntityKind">Вид сутності в джерелі (D-597): шаблони, вʼюхи й шаблони подій розкладом не збираються.</param>
 /// <param name="SourceEntityActive">
-/// Сутність увімкнена (fx-source-entity-active-toggle); вимкненої розклад зберігається, але в планувальник не ставиться.
+/// Entity is enabled (fx-source-entity-active-toggle); for a disabled one the schedule is kept, but it is not put into the scheduler.
 /// </param>
 public sealed record ScheduledSourceEntity(
     CollectionSchedule Schedule,

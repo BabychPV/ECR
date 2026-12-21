@@ -7,23 +7,23 @@ import { TemplateVersionPage } from '@/pages/admin/TemplateVersionPage';
 import { testTheme } from '@/test/render';
 
 /**
- * WCAG 2.4.3: ліниві `ReasonModal` / `ConfirmModal` конструктора версії (D-132) — натиснули РАНІШЕ, ніж приїхав чанк.
+ * WCAG 2.4.3: lazy `ReasonModal` / `ConfirmModal` of the version constructor (D-132) - clicked EARLIER than the chunk arrived.
  *
- * ⛔ Сценарій: «More» → «Withdraw from use», а `import()` діалогу ще в дорозі. Пункт меню згасає разом із меню, фокус
- * падає на `BODY`, і лише ПОТІМ приїжджає чанк — `useRestoreFocus` усередині модалки запам'ятовує `BODY`, тобто нічого,
- * і після закриття фокус лишався на `BODY`. Чанк тримає `vi.mock` із воротами — діалог може змонтуватися лише після
- * `open()`; ворота відчиняються у файлі раз, тож на модуль — один тест.
+ * ⛔ Scenario: "More" -> "Withdraw from use", and the dialog's `import()` is still in flight. The menu item fades together with the menu, focus
+ * falls to `BODY`, and only THEN the chunk arrives - `useRestoreFocus` inside the modal remembers `BODY`, i.e. nothing,
+ * and after closing the focus stayed on `BODY`. The chunk is held by a `vi.mock` with a gate - the dialog can mount only after
+ * `open()`; the gate opens once per file, so one test per module.
  *
- * Мутаційний доказ: прибрати `useRestoreFocus(deprecating)` з `TemplateVersionPage` — червоний перший тест. Другий
- * («Delete sheet», кнопка, що лишається у фокусі) — сторож хука самої модалки: прибрати
- * `useRestoreFocus(opened, returnFocusTo)` з `ConfirmModal` — червоний другий.
+ * Mutation proof: remove `useRestoreFocus(deprecating)` from `TemplateVersionPage` - the first test is red. The second
+ * ("Delete sheet", a button that stays in focus) - a guard of the modal's own hook: remove
+ * `useRestoreFocus(opened, returnFocusTo)` from `ConfirmModal` - the second is red.
  *
- * ⚠ Каталог не вантажиться: `t()` дає `⟦ключ⟧`.
+ * ⚠ The catalog is not loaded: `t()` gives `⟦key⟧`.
  *
- * ⚠ Ворота — `use(promise)` у підміненому компоненті, а НЕ `await` у фабриці `vi.mock`: код сам передзавантажує чанк
- * (`preloadDialogs`, ще в першому тесті), і другий `import()` того самого модуля, поки фабрика ще чекає, vitest віддавав справжнім модулем — діалог
- * з'являвся одразу (CI 40107107198). Для React це той самий стан, що й чанк у дорозі: межа `Suspense` показує
- * `fallback={null}`, компонент монтується вже відкритим лише після `open()`.
+ * ⚠ The gate is `use(promise)` in the replaced component, NOT `await` in the `vi.mock` factory: the code itself preloads the chunk
+ * (`preloadDialogs`, already in the first test), and a second `import()` of the same module while the factory is still waiting was served by vitest as the real module - the dialog
+ * appeared immediately (CI 40107107198). For React this is the same state as a chunk in flight: the `Suspense` boundary shows
+ * `fallback={null}`, the component mounts already open only after `open()`.
  */
 const chunks = vi.hoisted(() => {
   const gate = (): { ready: Promise<void>; open: () => void; loaded: boolean } => {
@@ -38,11 +38,11 @@ const chunks = vi.hoisted(() => {
   return { reason: gate(), confirm: gate() };
 });
 
-// ⚠ `ReasonModal` — теж воротами `use(promise)`, а не `await chunks.reason.ready` у фабриці. З фабрикою-чеканням тест
-// залежав від порядку (job `shuffle`, seed 23107): коли «Delete sheet» ішов першим, його сторінка вже запускала
-// `preloadDialogs`, і до кліку в «Withdraw» `import()` діалогу віддавав справжній модуль — діалог стояв на екрані ДО
-// `open()` (`expected <section …> to be null`, рядок «Діалогу ще немає»). Ворота в компоненті не залежать від того,
-// коли й котрим `import()` приїхав модуль.
+// ⚠ `ReasonModal` is also gated with `use(promise)`, not `await chunks.reason.ready` in the factory. With a waiting factory the test
+// depended on order (job `shuffle`, seed 23107): when "Delete sheet" ran first, its page had already started
+// `preloadDialogs`, and by the click in "Withdraw" the dialog's `import()` returned the real module - the dialog was on screen BEFORE
+// `open()` (`expected <section …> to be null`, row "No dialog yet"). The gate in the component does not depend on
+// when and by which `import()` the module arrived.
 vi.mock('@/shared/ui/ReasonModal', async (importOriginal) => {
   const { createElement, use } = await import('react');
   const actual = await importOriginal<typeof import('@/shared/ui/ReasonModal')>();
@@ -54,7 +54,7 @@ vi.mock('@/shared/ui/ReasonModal', async (importOriginal) => {
 
   return { ...actual, ReasonModal: LateReason };
 });
-// ⚠ `ConfirmModal` — воротами `use(promise)`, а не `await` у фабриці: див. примітку нижче.
+// ⚠ `ConfirmModal` - gated with `use(promise)`, not `await` in the factory: see the note below.
 vi.mock('@/shared/ui/ConfirmModal', async (importOriginal) => {
   const { createElement, use } = await import('react');
   const actual = await importOriginal<typeof import('@/shared/ui/ConfirmModal')>();
@@ -137,9 +137,9 @@ function renderPage(entry: string): void {
   );
 }
 
-/** Чанк приїхав → «Cancel» → діалог зник. */
+/** The chunk arrived -> "Cancel" -> the dialog is gone. */
 async function releaseThenCancel(release: () => void): Promise<void> {
-  // Діалогу ще немає: чанк не приїхав, а стан «відкрито» уже є.
+  // No dialog yet: the chunk has not arrived, but the "open" state is already set.
   expect(screen.queryByRole('dialog')).toBeNull();
   release();
   const dialog = await screen.findByRole('dialog');
@@ -189,11 +189,11 @@ describe('TemplateVersionPage: фокус після закриття лінив
 
     const remove = await screen.findByRole('button', { name: '⟦sheets.delete⟧' });
     remove.focus();
-    // ⛔ Гонка, через яку тест «мигав» (CI 40113614883, 40110453615): код сам передзавантажує чанк, і поки async-фабрика
-    // `vi.mock` ще працює, другий `import()` того самого модуля (від `lazy` після кліку; `preloadDialogs`) vitest віддає СПРАВЖНІМ модулем —
-    // шторка з'являлась одразу, без воріт. Тож клікаємо лише тоді, коли передзавантаження вже дало підмінений модуль.
+    // ⛔ The race that made the test "flicker" (CI 40113614883, 40110453615): the code itself preloads the chunk, and while the async factory of
+    // `vi.mock` is still running, a second `import()` of the same module (from `lazy` after the click; `preloadDialogs`) is served by vitest as the REAL module -
+    // the drawer appeared immediately, without the gate. So we click only when the preload has already produced the replaced module.
     await waitFor(() => expect(chunks.confirm.loaded).toBe(true));
-    // Ще одна макрозадача — щоб vitest устиг покласти доготований модуль у реєстр.
+    // One more macrotask - so that vitest has time to put the finished module into the registry.
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 0));
     });

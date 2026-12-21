@@ -1,89 +1,89 @@
 import type { components } from '@/api/schema';
 
-/** Рядок переліку типів дозволів (`GET /api/v1/permit-types`). */
+/** Permit type list row (`GET /api/v1/permit-types`). */
 export type PermitTypeListItem = components['schemas']['PermitTypeListItemDto'];
 
-/** Короткий опис таблиці типу в переліку. */
+/** Short description of a type table in the list. */
 export type PermitTypeTableSummary = components['schemas']['PermitTypeTableSummaryDto'];
 
-/** Повне визначення типу: чернетка, якщо вона є, інакше опубліковане. */
+/** Full type definition: the draft if there is one, otherwise the published one. */
 export type PermitType = components['schemas']['PermitTypeDto'];
 
-/** Використання типу даними: скільки дозволів і скільки рядків у кожній опублікованій таблиці (`GET …/{code}/usage`). */
+/** Use of the type by data: how many permits and how many rows in each published table (`GET …/{code}/usage`). */
 export type PermitTypeUsage = components['schemas']['PermitTypeUsageDto'];
 
-/** Кількість рядків в опублікованій таблиці типу, у всіх його дозволах. */
+/** Number of rows in a published type table, across all its permits. */
 export type PermitTypeTableUsage = components['schemas']['PermitTypeTableUsageDto'];
 
-/** Таблиця типу з усіма стовпцями й перевірками. */
+/** Type table with all columns and checks. */
 export type PermitTypeTable = components['schemas']['PermitTypeTableDto'];
 
-/** Стовпець таблиці типу (і поле шапки). */
+/** Type table column (and header field). */
 export type PermitTypeColumn = components['schemas']['PermitTypeColumnDto'];
 
-/** Перевірка типу чи таблиці: вираз, рівень `Warn`/`Block`. */
+/** Type or table check: expression, level `Warn`/`Block`. */
 export type PermitTypeRule = components['schemas']['PermitTypeRuleDto'];
 
-/** Запит на заведення типу (чернеткою; за потреби — копія іншого типу). */
+/** Request to create a type (as a draft; if needed — a copy of another type). */
 export type CreatePermitTypeRequest = components['schemas']['CreatePermitTypeRequest'];
 
-/** Запит на заміну чернетки визначення цілком. */
+/** Request to replace the whole definition draft. */
 export type ReplacePermitTypeRequest = components['schemas']['ReplacePermitTypeRequest'];
 
-/** Запит на публікацію чернетки: причина ≥ 10 символів і токен чернетки. */
+/** Request to publish a draft: reason ≥ 10 characters and the draft token. */
 export type PublishPermitTypeRequest = components['schemas']['PublishPermitTypeRequest'];
 
-/** Рядок переліку дозволів (`GET /api/v1/permits`). */
+/** Permit list row (`GET /api/v1/permits`). */
 export type PermitListItem = components['schemas']['PermitListItemDto'];
 
-/** Дозвіл: шапка, стан, таблиці з підсумками, аркуші, що його читають (`GET /api/v1/permits/{id}`). */
+/** Permit: header, state, tables with totals, sheets that read it (`GET /api/v1/permits/{id}`). */
 export type Permit = components['schemas']['PermitDto'];
 
-/** Таблиця дозволу: код приховуваного реєстру `PRM_…`, кількість рядків, головний підсумок. */
+/** Permit table: code of the hidden registry `PRM_…`, row count, main total. */
 export type PermitTable = components['schemas']['PermitTableDto'];
 
-/** Аркуш, що читає дозвіл (з PM-09; до того порожньо). */
+/** Sheet that reads the permit (from PM-09; empty before that). */
 export type PermitBoundSheet = components['schemas']['PermitBoundSheetDto'];
 
-/** Прапорці звітних форм шапки дозволу. */
+/** Reporting form flags of the permit header. */
 export type PermitReportingFlags = components['schemas']['PermitReportingFlags'];
 
-/** Запит на заведення дозволу чернеткою. */
+/** Request to create a permit as a draft. */
 export type CreatePermitRequest = components['schemas']['CreatePermitRequest'];
 
-/** Запит на зміну шапки дозволу (з токеном `rowVersion`). */
+/** Request to change the permit header (with the `rowVersion` token). */
 export type UpdatePermitRequest = components['schemas']['UpdatePermitRequest'];
 
-/** Запит на дострокове завершення чинного дозволу. */
+/** Request for early termination of a valid permit. */
 export type EndPermitRequest = components['schemas']['EndPermitRequest'];
 
-/** Необов'язкові параметри поновлення. */
+/** Optional renewal parameters. */
 export type RenewPermitRequest = components['schemas']['RenewPermitRequest'];
 
-/** Стан дозволу на дату. */
+/** Permit state on a date. */
 export type PermitStatus = 'Draft' | 'Active' | 'Expired';
 
-/** Фільтри переліку дозволів. */
+/** Permit list filters. */
 export interface PermitListParams {
-  /** Код типу. */
+  /** Type code. */
   type?: string;
   status?: PermitStatus;
   q?: string;
-  /** Дата, на яку рахується стан (`YYYY-MM-DD`); сервер за замовчуванням бере сьогодні (UTC). */
+  /** Date for which the state is computed (`YYYY-MM-DD`); the server defaults to today (UTC). */
   asOf?: string;
-  /** Розмір сторінки 1..500; сервер за замовчуванням дає 500 (екран рахує підсумки з повного переліку). */
+  /** Page size 1..500; the server defaults to 500 (the screen computes totals from the full list). */
   limit?: number;
-  /** Id останнього дозволу попередньої сторінки. */
+  /** Id of the last permit of the previous page. */
   cursor?: string;
 }
 
-/** Фільтри переліку типів. */
+/** Type list filters. */
 export interface PermitTypeListParams {
   category?: string;
   status?: string;
   q?: string;
-  /** Розмір сторінки 1..500; сервер за замовчуванням дає 50. */
+  /** Page size 1..500; the server defaults to 50. */
   limit?: number;
-  /** Код останнього типу попередньої сторінки. */
+  /** Code of the last type of the previous page. */
   cursor?: string;
 }

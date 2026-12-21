@@ -1,12 +1,12 @@
 /**
- * Різниця «стало − було» для числової зміни журналу (`UI-38`, макет `screen-document.js`: колонка «Δ»).
+ * The «became − was» difference for a numeric journal change (`UI-38`, mockup `screen-document.js`: the «Δ» column).
  *
- * ⛔ Рахується З РЯДКІВ, через `BigInt` у спільному масштабі, а не через `Number`: журнал зберігає
- * `decimal(34,16)` (`D-148`), і `Number('12345678901.1234567') - …` загубив би знаки за 17-ю значущою.
- * Δ, що бреше в останньому знаку, гірший за відсутній: журнал — доказ.
+ * ⛔ Computed FROM STRINGS, via `BigInt` in a shared scale, not via `Number`: the journal stores
+ * `decimal(34,16)` (`D-148`), and `Number('12345678901.1234567') - …` would lose digits past the 17th significant one.
+ * A Δ that lies in the last digit is worse than none: the journal is evidence.
  *
- * Повертає канонічний десятковий рядок (`-1.5`, `0`, `12.0229`) або `null`, якщо будь-яке значення
- * не десяткове чи відсутнє (перше значення комірки, очищення) — тоді Δ не малюється (`D15-06`).
+ * Returns a canonical decimal string (`-1.5`, `0`, `12.0229`) or `null` if any value
+ * is not decimal or is absent (a cell's first value, clearing) — then Δ is not drawn (`D15-06`).
  */
 const Decimal = /^([+-])?(\d+)(?:\.(\d+))?$/;
 

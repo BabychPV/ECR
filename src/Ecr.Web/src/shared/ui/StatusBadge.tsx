@@ -3,80 +3,80 @@ import { Badge } from '@mantine/core';
 import { t } from '@/shared/i18n';
 
 /**
- * Статусний бейдж набору (`KIT.md` §6.7, крок `UI-04` директиви №15).
+ * Status badge of the kit (`KIT.md` §6.7, step `UI-04` of directive No. 15).
  *
- * ⛔ **Це єдине місце, де стан перетворюється на видиме.** Директива №15 §2
- * «Шар 1» формулює це прямо: «таблиця `kind × state → tone` — один об'єкт,
- * тест перебирає всі пари й вимагає рядок `status.<kind>.<state>` у каталозі.
- * **Іншого способу намалювати статус у застосунку не лишається**». Тому
- * підпис береться з каталогу за ключем, а не приходить пропом: проп дозволив
- * би кожному екранові передати що завгодно, і компонент був би не джерелом, а
- * рамкою навколо чужого тексту.
+ * ⛔ **This is the only place where a state becomes visible.** Directive No. 15 §2
+ * «Layer 1» states it directly: «the `kind × state → tone` table — one object,
+ * a test iterates over all pairs and requires a `status.<kind>.<state>` row in the catalog.
+ * **There is no other way left to draw a status in the application**». So
+ * the label is taken from the catalog by key, not passed as a prop: a prop would let
+ * every screen pass anything, and the component would be not a source but
+ * a frame around someone else's text.
  *
- * ✎ 2026-09-19. Абзац вище закінчувався переліком п'яти живих способів, які
- * вже розійшлися: `JobsPage.stateColor` і `PeriodsPage.stateColor` малювали
- * невідомий стан синім (причому в `PeriodsPage` туди ж потрапляв `Scheduled`);
- * `SourcesPage` фарбував `Failed` у `statusWarning`; `HealthPage` мав власну
- * трійку; `DocumentsPage` не фарбував узагалі й друкував сирий код сервера.
- * **Усіх п'ятьох більше немає** — #399, #402 і цей PR перевели кожен екран
- * сюди, а самі помічники видалено. Перелік лишається записом того, ЧОМУ це
- * місце єдине, а не описом чинного стану: ціною розходження були чотири різні
- * відповіді на те саме питання «що означає стан, якого ми не знаємо».
+ * ✎ 2026-09-19. The paragraph above ended with a list of five live ways that
+ * had already diverged: `JobsPage.stateColor` and `PeriodsPage.stateColor` painted
+ * an unknown state blue (and in `PeriodsPage` `Scheduled` landed there too);
+ * `SourcesPage` painted `Failed` as `statusWarning`; `HealthPage` had its own
+ * triple; `DocumentsPage` did not paint at all and printed the raw server code.
+ * **All five are gone** — #399, #402 and this PR moved every screen
+ * here, and the helpers themselves were deleted. The list remains as a record of WHY this
+ * place is the only one, not as a description of the current state: the price of divergence was four different
+ * answers to the same question «what does a state we do not know mean».
  *
- * ⛔ **Стани взяті з КОДУ СЕРВЕРА, не з `KIT.md`.** Макет писався під
- * демо-дані й називає те, чого в домені немає: `sheet/Returned` (повернення
- * пише `Draft` — `ApprovalState.Reopen()`), `period/Archived` і
- * `period/NotOpened` (`PeriodState` має `Scheduled`), `job/Done` (сервер каже
+ * ⛔ **States are taken from the SERVER CODE, not from `KIT.md`.** The mockup was written for
+ * demo data and names things that do not exist in the domain: `sheet/Returned` (a return
+ * writes `Draft` — `ApprovalState.Reopen()`), `period/Archived` and
+ * `period/NotOpened` (`PeriodState` has `Scheduled`), `job/Done` (the server says
  * `Succeeded`), `version/Archived` (`TemplateVersionStatus.Deprecated`),
- * `severity/Critical` (`ValidationSeverity` = `Info|Warning|Error`) і ВЕСЬ
- * різновид `user` (на сервері це чотири незалежні булеві поля `UserView`, а
- * `Invited` не відповідає нічому). Перелік розбіжностей — у звіті PR.
+ * `severity/Critical` (`ValidationSeverity` = `Info|Warning|Error`) and the WHOLE
+ * `user` kind (on the server these are four independent boolean fields of `UserView`, and
+ * `Invited` corresponds to nothing). The list of discrepancies is in the PR report.
  */
 
 /**
- * Тони набору.
+ * Kit tones.
  *
- * ⛔ Тону «успіх» (зеленого) тут НЕМАЄ, і це не пропуск. `KIT.md` §1.3 і §1
- * «Тони» задають правило прямо: «**Зелений не вживається для „все гаразд“** —
- * лише в `ResultBanner` успіху одразу після дії». Нормальний стан
- * нейтральний; кольором позначається лише те, що не так або чекає дії.
+ * ⛔ There is NO «success» tone (green) here, and that is not an omission. `KIT.md` §1.3 and §1
+ * «Tones» set the rule directly: «**Green is not used for „all is well“** —
+ * only in the success `ResultBanner` right after an action». A normal state is
+ * neutral; color marks only what is wrong or awaits action.
  *
- * ⛔ Тону `critical` (суцільний червоний із `KIT.md` §6.7) теж немає, і з тієї
- * самої причини: єдиний стан, що його вимагав, — `severity/Critical` — на
- * сервері не існує. Колір, до якого не веде жоден стан, — це та сама мертва
- * гілка, що й `Grace`/`Closed` у `ProjectStatus` (`D-123`): вона з'явилась би
- * у фільтрах і не дала б жодного рядка.
+ * ⛔ There is no `critical` tone either (solid red from `KIT.md` §6.7), for the same
+ * reason: the only state that required it — `severity/Critical` — does not
+ * exist on the server. A color that no state leads to is the same dead
+ * branch as `Grace`/`Closed` in `ProjectStatus` (`D-123`): it would appear
+ * in filters and yield not a single row.
  *
- * `info` — це і «чекає дії» (`Submitted`), і «в роботі» (`Running`): за
- * `KIT.md` це один тон, бо обидва означають «система чи людина зараз цим
- * зайняті», і розводити їх кольором означало б додати різницю, якої макет не
- * малює.
+ * `info` is both «awaits action» (`Submitted`) and «in progress» (`Running`): per
+ * `KIT.md` it is one tone, because both mean «the system or a person is busy with this
+ * right now», and separating them by color would add a difference that the mockup does not
+ * draw.
  */
 export const statusTones = ['neutral', 'info', 'warning', 'danger', 'muted'] as const;
 
-/** Тон статусу. */
+/** Status tone. */
 export type StatusTone = (typeof statusTones)[number];
 
-/** Пара токенів «текст на власному тлі». */
+/** A pair of tokens «text on its own background». */
 export interface ToneFill {
   readonly text: string;
   readonly bg: string;
 }
 
 /**
- * Тон → токени кольору.
+ * Tone → color tokens.
  *
- * ⛔ Пара названа ЯВНО, а не віддана резолверу варіантів Mantine, і причина
- * виміряна: `variant="light" color="gray"` дає у світлій темі `gray[6]`
- * (`#868e96`) на 10 %-заливці того ж кольору — ≈2.9:1, тобто провал AA. Це
- * той самий дефект, що `W4.2` (`red`/`orange`) і `Q-262` (`green`), просто на
- * сірому: стандартні шкали Mantine підібрані під типовий `primaryShade` (8), а
- * ця тема задає `{ light: 6, dark: 5 }`. Токени `--ecr-*` під цю тему вже
- * виміряні (`cssVariables.ts`), тож тон бере їх, а не шкалу.
+ * ⛔ The pair is named EXPLICITLY, not handed to Mantine's variant resolver, and the reason
+ * was measured: `variant="light" color="gray"` gives in the light theme `gray[6]`
+ * (`#868e96`) on a 10 % fill of the same color — ≈2.9:1, i.e. an AA failure. This is
+ * the same defect as `W4.2` (`red`/`orange`) and `Q-262` (`green`), just on
+ * gray: Mantine's standard scales are tuned for the typical `primaryShade` (8), while
+ * this theme sets `{ light: 6, dark: 5 }`. The `--ecr-*` tokens for this theme are already
+ * measured (`cssVariables.ts`), so the tone takes them, not the scale.
  *
- * ⛔ Значення — лише посилання `var(--ecr-*)`. Літерала кольору тут бути не
- * може (`ФВ-14.11`), і `shared/ui/**` не є винятком у конфігу лінтера —
- * виняток лише `shared/theme/**`.
+ * ⛔ Values are only `var(--ecr-*)` references. A color literal must not be here
+ * (`FR-14.11`), and `shared/ui/**` is not an exception in the linter config —
+ * the only exception is `shared/theme/**`.
  */
 export const toneFills: Readonly<Record<StatusTone, ToneFill>> = {
   neutral: { text: 'var(--ecr-text)', bg: 'var(--ecr-sunken)' },
@@ -86,7 +86,7 @@ export const toneFills: Readonly<Record<StatusTone, ToneFill>> = {
   muted: { text: 'var(--ecr-muted)', bg: 'var(--ecr-sunken)' },
 };
 
-/** Різновид статусу — одна словникова одиниця сервера. */
+/** Status kind — one dictionary unit of the server. */
 export type StatusKind =
   | 'sheet'
   | 'period'
@@ -100,29 +100,29 @@ export type StatusKind =
   | 'notificationDelivery';
 
 /**
- * Таблиця `kind × state → tone` — **один об'єкт** (директива №15 §2).
+ * The `kind × state → tone` table — **one object** (directive No. 15 §2).
  *
- * ⚠ Ключі станів — рядки, а не літеральний union, навмисно: половина цих
- * словників доходить до клієнта НЕТИПІЗОВАНОЮ. `sheetStates` оголошено як
- * `{ [key: string]: string }` (`schema.d.ts:9133`), `JobStatus.state` і
- * `JobSummary.state` — просто `string` (`:9452`, `:9476`), `HealthReportDto
- * .status` — теж (`:9401`). Тобто невідомий стан не гіпотеза: він приїде
- * першим же поповненням серверного переліку, і компілятор про це не скаже.
- * Поведінка на ньому описана в `UnknownStateTone` нижче.
+ * ⚠ State keys are strings, not a literal union, on purpose: half of these
+ * dictionaries reach the client UNTYPED. `sheetStates` is declared as
+ * `{ [key: string]: string }` (`schema.d.ts:9133`), `JobStatus.state` and
+ * `JobSummary.state` are just `string` (`:9452`, `:9476`), `HealthReportDto
+ * .status` too (`:9401`). So an unknown state is not a hypothesis: it will arrive
+ * with the very first extension of the server list, and the compiler will not say so.
+ * Behavior on it is described in `UnknownStateTone` below.
  */
 export const statusTable: Readonly<Record<StatusKind, Readonly<Record<string, StatusTone>>>> = {
   /**
-   * `Ecr.Domain/Enums/Enums.cs` → `DocumentStatus`; значення словника
+   * `Ecr.Domain/Enums/Enums.cs` → `DocumentStatus`; dictionary values
    * `DocumentSummary.sheetStates` (`DocumentStore.StatesAsync`:
-   * `s => s.Status.ToString()`). Дзеркало переходів —
+   * `s => s.Status.ToString()`). Mirror of transitions —
    * `features/workflow/transitions.ts`.
    *
-   * ⚠ Скалярного статусу ДОКУМЕНТА не існує (`D-93`): стан живе на парі
-   * «аркуш × період», тому різновид зветься `sheet`, а не `document`.
+   * ⚠ There is no scalar status of a DOCUMENT (`D-93`): the state lives on the
+   * «sheet × period» pair, so the kind is called `sheet`, not `document`.
    */
   sheet: {
     Draft: 'neutral',
-    // ✎ UAT-recalc-ux: стан ДОКУМЕНТА в переліку (частина аркушів подана) — `documentState`, не стан аркуша сервера.
+    // ✎ UAT-recalc-ux: the DOCUMENT state in the list (some sheets submitted) — `documentState`, not the server's sheet state.
     PartlySubmitted: 'info',
     Submitted: 'info',
     Approved: 'neutral',
@@ -131,23 +131,23 @@ export const statusTable: Readonly<Record<StatusKind, Readonly<Record<string, St
 
   /** `Ecr.Domain/Enums/Enums.cs` → `PeriodState` (`schema.d.ts:10280`). */
   period: {
-    // Ще не відкрито: бляклий — стан є, але робити в ньому нічого.
+    // Not yet open: faded — the state exists, but there is nothing to do in it.
     Scheduled: 'muted',
     Open: 'neutral',
-    // Пільговий строк: ще можна, але вже недовго — саме «увага» (`KIT.md` §1).
+    // Grace period: still possible, but not for long — precisely «attention» (`KIT.md` §1).
     Grace: 'warning',
     Closed: 'neutral',
   },
 
   /**
    * `Ecr.Application/Integration/IntegrationHandlers.cs` → `KnownStates`
-   * (`["Queued","Running","Succeeded","Failed","Cancelled"]`) плюс два, які
-   * віддає лише `GET /jobs/{jobId}` (`QuartzJobScheduler.cs:365`, `:369`).
+   * (`["Queued","Running","Succeeded","Failed","Cancelled"]`) plus two that
+   * only `GET /jobs/{jobId}` returns (`QuartzJobScheduler.cs:365`, `:369`).
    *
-   * ⚠ `Unknown` і `Unavailable` — НЕ помилка задачі, а відмова відповісти про
-   * неї: планувальник вимкнено або ідентифікатора вже немає. Тому `warning`
-   * («розберіться»), а не `danger` («задача впала») — інакше оператор шукав
-   * би причину збою там, де збою не було.
+   * ⚠ `Unknown` and `Unavailable` are NOT a job error, but a refusal to answer about
+   * it: the scheduler is off or the identifier is already gone. So `warning`
+   * («look into it»), not `danger` («the job crashed») — otherwise the operator would look for
+   * the cause of a failure where there was none.
    */
   job: {
     Queued: 'neutral',
@@ -157,19 +157,19 @@ export const statusTable: Readonly<Record<StatusKind, Readonly<Record<string, St
     Cancelled: 'muted',
     Unknown: 'warning',
     Unavailable: 'warning',
-    // ⛔ Похідні стани розкладу (P4 ФВ-9.8, `JobStatus.effectiveState`): батько вже
-    // `Succeeded`, а документи ще рахуються / частина впала — це не «успішно».
+    // ⛔ Derived schedule states (P4 FR-9.8, `JobStatus.effectiveState`): the parent is already
+    // `Succeeded`, while documents are still being calculated / some failed — this is not «successful».
     FannedOut: 'info',
     SucceededWithErrors: 'warning',
-    // ✎ AC-5: перерахунок завершено, але частину рядків не пораховано (`JobCompletionWarning.SucceededWithIssues`) —
-    // той самий сенс, що позначка документа «Calculated with issues».
+    // ✎ AC-5: recalculation finished, but some rows were not calculated (`JobCompletionWarning.SucceededWithIssues`) —
+    // the same meaning as the document mark «Calculated with issues».
     SucceededWithIssues: 'warning',
   },
 
   /**
    * `Ecr.Domain/Enums/Enums.cs` → `TemplateVersionStatus`
-   * (`schema.d.ts:11849`). ⚠ Той самий перелік використовує і
-   * `MethodologyVersion.Status` — словник один, не два.
+   * (`schema.d.ts:11849`). ⚠ The same list is also used by
+   * `MethodologyVersion.Status` — one dictionary, not two.
    */
   version: {
     Draft: 'neutral',
@@ -185,13 +185,13 @@ export const statusTable: Readonly<Record<StatusKind, Readonly<Record<string, St
   },
 
   /**
-   * `Ecr.Api/Health/HealthReportDto.cs:19` — стрінгіфікований
-   * `HealthStatus` платформи.
+   * `Ecr.Api/Health/HealthReportDto.cs:19` — the stringified
+   * platform `HealthStatus`.
    *
-   * ⚠ `Degraded` — саме `warning`, не `danger`: «система працює, але чогось у
-   * ній бракує». Це вже записане рішення (`HealthPage.badgeColor`), і
-   * показувати його червоним означало б навчити оператора не дивитися на
-   * червоне.
+   * ⚠ `Degraded` is exactly `warning`, not `danger`: «the system works, but something in
+   * it is missing». This is an already recorded decision (`HealthPage.badgeColor`), and
+   * showing it in red would teach the operator not to look at
+   * red.
    */
   health: {
     Healthy: 'neutral',
@@ -201,8 +201,8 @@ export const statusTable: Readonly<Record<StatusKind, Readonly<Record<string, St
 
   /**
    * `Ecr.Domain/Enums/Enums.cs` → `ValidationSeverity`
-   * (`schema.d.ts:12200`). ⚠ `Critical` із `KIT.md` тут немає — його немає й
-   * на сервері.
+   * (`schema.d.ts:12200`). ⚠ `Critical` from `KIT.md` is not here — and it is not
+   * on the server either.
    */
   severity: {
     Info: 'neutral',
@@ -211,21 +211,21 @@ export const statusTable: Readonly<Record<StatusKind, Readonly<Record<string, St
   },
 
   /**
-   * Результат збору з зовнішнього джерела (`Adapters.PiAf/CollectionRunner.cs`,
+   * Result of collecting from an external source (`Adapters.PiAf/CollectionRunner.cs`,
    * `schema.d.ts:8602`).
    *
-   * ⛔ Окремий різновид, а не `health`, хоч слова збігаються: там `Healthy`,
-   * тут `Succeeded`, і спільного між словниками — саме `Degraded`. Звести їх
-   * в один означало б, що майбутня зміна одного мовчки перефарбує інший.
+   * ⛔ A separate kind, not `health`, although the words coincide: there `Healthy`,
+   * here `Succeeded`, and the only thing the dictionaries share is `Degraded`. Merging them
+   * into one would mean that a future change to one silently repaints the other.
    *
-   * ⚠ Заведено тому, що чинний виклик помилковий: `SourcesPage.tsx:118`
-   * малює `Failed` як `statusWarning` — тобто провал збору виглядає як
-   * попередження.
+   * ⚠ Introduced because the current call is wrong: `SourcesPage.tsx:118`
+   * draws `Failed` as `statusWarning` — i.e. a collection failure looks like
+   * a warning.
    *
-   * ⚠ `Running` — законний стан (`CollectionRun` створюється з ним,
-   * `ListCollectionRunsHandler.KnownStates`): поки триває збір, останній
-   * прогін на `/admin/sources` саме такий. Без рядка тут бейдж малював
-   * `⟦status.collectionRun.Running⟧` жовтим (Y4-03).
+   * ⚠ `Running` is a legitimate state (`CollectionRun` is created with it,
+   * `ListCollectionRunsHandler.KnownStates`): while collection is in progress, the last
+   * run on `/admin/sources` is exactly that. Without a row here the badge drew
+   * `⟦status.collectionRun.Running⟧` in yellow (Y4-03).
    */
   collectionRun: {
     Running: 'info',
@@ -235,34 +235,34 @@ export const statusTable: Readonly<Record<StatusKind, Readonly<Record<string, St
   },
 
   /**
-   * Подія журналу покриття (`CollectionCoverage.KnownStatuses`, `D-118`):
-   * інтервал зібрано, але в комірки він не ліг.
+   * Coverage log event (`CollectionCoverage.KnownStatuses`, `D-118`):
+   * the interval was collected, but did not land in the cells.
    *
-   * ⚠ `SkippedPointCeiling` — `danger`: значення за поле не лягло зовсім, і
-   * виправити це може лише людина. `SkippedPeriodClosed` — `warning`: період
-   * закрито навмисно, але пізні дані все одно треба звірити. `ConflictKeptManual`
-   * — `info`: ручне значення збережено за правилом, це не збій.
-   * `SkippedWriteConflict` — `warning`: значення не записано, хоч наступний
-   * прогін і спробує знову. `SkippedNeedsConfirmation` — `warning`, а не
-   * `info`: значення не записано, і без дії людини (підтвердження) воно не
-   * ляже; `info` тут означав би «нічого робити не треба», як у `ConflictKeptManual`.
+   * ⚠ `SkippedPointCeiling` — `danger`: the value did not land in the field at all, and
+   * only a person can fix it. `SkippedPeriodClosed` — `warning`: the period
+   * was closed deliberately, but late data still needs to be reconciled. `ConflictKeptManual`
+   * — `info`: the manual value was kept by rule, this is not a failure.
+   * `SkippedWriteConflict` — `warning`: the value was not written, although the next
+   * run will try again. `SkippedNeedsConfirmation` — `warning`, not
+   * `info`: the value was not written, and without a human action (confirmation) it will not
+   * land; `info` here would mean «nothing needs doing», as with `ConflictKeptManual`.
    *
-   * Події синку довідника (`RegistrySyncJob`, FEATURE-REGISTRY-SYNC S5):
-   * `RegistryValueRejected` — `danger` (значення джерела не лягло б у поле ніколи
-   * без правки мапінгу чи джерела); `RegistryDiverged`, `RegistrySourceMissing`,
-   * `RegistryElementUnlinked` — `warning` (довідник і джерело розійшлися, потрібне
-   * рішення людини: звірити, прив'язати); `RegistryConflictKeptManual` і
-   * `RegistryPendingUpdate` — `info`: перше — правило `D-118`, друге — лише звірка
-   * S5, синк ще не пише.
+   * Registry sync events (`RegistrySyncJob`, FEATURE-REGISTRY-SYNC S5):
+   * `RegistryValueRejected` — `danger` (the source value would never fit the field
+   * without fixing the mapping or the source); `RegistryDiverged`, `RegistrySourceMissing`,
+   * `RegistryElementUnlinked` — `warning` (registry and source have diverged, a
+   * human decision is needed: reconcile, link); `RegistryConflictKeptManual` and
+   * `RegistryPendingUpdate` — `info`: the first is the `D-118` rule, the second is only the
+   * S5 reconciliation, sync does not write yet.
    *
-   * `SourceDataRefused` (збір, `CollectionRunner`) — `danger`: джерело відповідає,
-   * але дані інтервалу віддати не може (напр. нечитабельна мітка часу), і
-   * наздоганяння без правки джерела чи запиту не допоможе.
+   * `SourceDataRefused` (collection, `CollectionRunner`) — `danger`: the source responds,
+   * but cannot provide the interval's data (e.g. an unreadable timestamp), and
+   * catching up will not help without fixing the source or the query.
    *
-   * Синк за політикою `D-212`: `RegistryAutoCreated` — `info` (синк `External`
-   * зробив свою роботу); `RegistryDeactivated`, `RegistryReactivated`,
-   * `RegistryRuleViolation`, `RegistryExternalKeyRelinked` — `warning`: довідник
-   * змінився без людини або чекає її рішення. Та сама вага, що в
+   * Sync under policy `D-212`: `RegistryAutoCreated` — `info` (an `External` sync
+   * did its job); `RegistryDeactivated`, `RegistryReactivated`,
+   * `RegistryRuleViolation`, `RegistryExternalKeyRelinked` — `warning`: the registry
+   * changed without a human or awaits their decision. The same weight as in
    * `NotificationJob.SeverityOf`.
    */
   coverage: {
@@ -283,12 +283,12 @@ export const statusTable: Readonly<Record<StatusKind, Readonly<Record<string, St
     RegistryReactivated: 'warning',
     RegistryRuleViolation: 'warning',
     RegistryExternalKeyRelinked: 'warning',
-    // ФВ-13.15: плановий збір пропущено, бо розклад-залежність ще не відбіг. `info` (той самий
-    // тон і токени, що `ConflictKeptManual`): це затримка за правилом, а не збій.
+    // FR-13.15: scheduled collection skipped because the dependency schedule has not run yet. `info` (the same
+    // tone and tokens as `ConflictKeptManual`): this is a delay by rule, not a failure.
     SkippedDependency: 'info',
-    // D2-02: число скінченого періоду записано, але покриття нижче порогу, або
-    // придатних точок немає й комірку не оновлено — `warning`: людина звіряє джерело
-    // (та сама вага, що в `NotificationJob.SeverityOf`).
+    // D2-02: the value of a finished period was written, but coverage is below the threshold, or
+    // there are no suitable points and the cell was not updated — `warning`: a person reconciles the source
+    // (the same weight as in `NotificationJob.SeverityOf`).
     PartialCoverage: 'warning',
     SkippedNoData: 'warning',
   },
@@ -297,13 +297,13 @@ export const statusTable: Readonly<Record<StatusKind, Readonly<Record<string, St
    * `Ecr.Domain/Enums/Enums.cs` → `NotificationDeliveryStatus` (`BE-33`,
    * `schema.d.ts`: `"Sent" | "Failed" | "Suppressed"`).
    *
-   * ⛔ Окремий різновид, а не `job`, хоч слово `Failed` збігається: там падіння
-   * ЗАДАЧІ, тут — недоставлене сповіщення про неї. Звести їх означало б, що
-   * зміна одного словника мовчки перефарбує інший.
+   * ⛔ A separate kind, not `job`, although the word `Failed` coincides: there it is a
+   * JOB failure, here an undelivered notification about it. Merging them would mean that a
+   * change to one dictionary silently repaints the other.
    *
-   * ⚠ `Suppressed` — `muted`, не `warning`: подію навмисно не надіслали
-   * (дедуплікація за `eventKey`), це нормальна робота, а не привід
-   * розбиратися. Жовтий тут навчив би не дивитися на жовте.
+   * ⚠ `Suppressed` — `muted`, not `warning`: the event was deliberately not sent
+   * (deduplication by `eventKey`), this is normal operation, not a reason
+   * to investigate. Yellow here would teach people not to look at yellow.
    */
   notificationDelivery: {
     Sent: 'neutral',
@@ -313,76 +313,76 @@ export const statusTable: Readonly<Record<StatusKind, Readonly<Record<string, St
 };
 
 /**
- * Тон невідомого стану.
+ * Tone of an unknown state.
  *
- * ⛔ Рішення назване, а не виведене «як вийде». Розглянуто три:
+ * ⛔ The decision is stated, not derived «however it turns out». Three were considered:
  *
- *   • **кинути виняток** — сервер розширює переліки, і половина з них доходить
- *     нетипізованою (див. коментар до `statusTable`); один новий рядок клав би
- *     весь перелік документів;
- *   • **нейтральний** — ТИХО, і саме тому відкинуто. Нейтральний тон у цьому
- *     наборі не «без кольору», а твердження «нормальний стан» (`KIT.md`
- *     §1.3): новий `Corrupted` носив би його роками, доки хтось випадково не
- *     відкриє DevTools;
- *   • **відмова (`danger`)** — брехня в інший бік: невідомий стан не є
- *     проблемою ДОКУМЕНТА, і червоний бейдж послав би користувача шукати
- *     неіснуючу помилку в даних.
+ *   • **throw an exception** — the server extends lists, and half of them reach
+ *     the client untyped (see the comment on `statusTable`); one new string would bring down
+ *     the whole document list;
+ *   • **neutral** — SILENT, and that is exactly why it was rejected. A neutral tone in this
+ *     kit is not «no color» but the assertion «normal state» (`KIT.md`
+ *     §1.3): a new `Corrupted` would wear it for years until someone accidentally
+ *     opens DevTools;
+ *   • **failure (`danger`)** — a lie in the other direction: an unknown state is not
+ *     a problem with the DOCUMENT, and a red badge would send the user looking for
+ *     a nonexistent error in the data.
  *
- * ⚠ `warning` — рівно те твердження, яке тут правдиве: «увага, розберіться»
- * (`KIT.md` §1, «Тони»). Розбиратися треба не з документом, а з тим, що клієнт
- * відстав від сервера.
+ * ⚠ `warning` is exactly the assertion that is true here: «attention, look into it»
+ * (`KIT.md` §1, «Tones»). What needs looking into is not the document but the fact that the client
+ * has fallen behind the server.
  *
- * ⚠ Помітність несе не лише колір, і це навмисно — колір один із трьох
- * каналів, а не єдиний (`ФВ-14.18`):
- *   1. тон `warning`, який неможливо прочитати як «усе гаразд»;
- *   2. підпис: рядка `status.<kind>.<state>` у каталозі теж немає, тож `t()`
- *      повертає позначений ключ `⟦status.job.Superseded⟧` — `D-138` заводив
- *      ці дужки саме для того, щоб пропуск було видно «з першого погляду і з
- *      будь-якої відстані»;
- *   3. `console.error('Немає рядка інтерфейсу: …')` у режимі розробки — той
- *      самий механізм `t()`, без жодного власного коду тут.
- * Плюс `data-status-known="false"` у розмітці — для тестів і прогонів e2e.
+ * ⚠ Visibility is carried not only by color, and that is deliberate — color is one of three
+ * channels, not the only one (`FR-14.18`):
+ *   1. the `warning` tone, which cannot be read as «all is well»;
+ *   2. the label: there is no `status.<kind>.<state>` string in the catalog either, so `t()`
+ *      returns the marked key `⟦status.job.Superseded⟧` — `D-138` introduced
+ *      these brackets precisely so that the gap would be visible «at first glance and from
+ *      any distance»;
+ *   3. `console.error('No UI string: …')` in development mode — the same
+ *      `t()` mechanism, with no code of its own here.
+ * Plus `data-status-known="false"` in the markup — for tests and e2e runs.
  */
 export const UnknownStateTone: StatusTone = 'warning';
 
-/** Чи є ця пара `kind`/`state` у таблиці набору. */
+/** Whether this `kind`/`state` pair is in the kit table. */
 export function isKnownStatus(kind: StatusKind, state: string): boolean {
   return statusTable[kind][state] !== undefined;
 }
 
-/** Тон пари `kind`/`state`; невідомий стан — `UnknownStateTone`. */
+/** Tone of the `kind`/`state` pair; an unknown state — `UnknownStateTone`. */
 export function statusTone(kind: StatusKind, state: string): StatusTone {
   return statusTable[kind][state] ?? UnknownStateTone;
 }
 
 /**
- * Ключ каталогу для підпису статусу.
+ * Catalog key for the status label.
  *
- * ⚠ Стан підставляється в ключ ТАК, ЯК ЙОГО НАЗВАВ СЕРВЕР (`Draft`, а не
- * `draft`): це вже усталена в цьому каталозі форма для ключів, похідних від
- * переліку домену — пор. `deny.OutsidePermitWindow`, `deny.ColumnReadOnly`
- * (`09-seed.sql`). Приведення регістру між значенням сервера й ключем було б
- * зайвим перетворенням, яке нема кому перевірити, і першим же джерелом
- * розбіжності `ReadOnlyColumn` проти `ColumnReadOnly` (`A7-02`).
+ * ⚠ The state is put into the key EXACTLY AS THE SERVER NAMED IT (`Draft`, not
+ * `draft`): this is the form already established in this catalog for keys derived from
+ * a domain list — cf. `deny.OutsidePermitWindow`, `deny.ColumnReadOnly`
+ * (`09-seed.sql`). Case conversion between the server value and the key would be
+ * an extra transformation that nobody can verify, and the first source of
+ * the `ReadOnlyColumn` versus `ColumnReadOnly` discrepancy (`A7-02`).
  */
 export function statusKey(kind: StatusKind, state: string): string {
   return `status.${kind}.${state}`;
 }
 
 /**
- * Вигляд бейджа за тоном (`UI-27`, `KIT.md` §6.7, `index.html` `.badge*`).
+ * Badge look by tone (`UI-27`, `KIT.md` §6.7, `index.html` `.badge*`).
  *
- * ⛔ Окремо від `toneFills`, і це не дубль. `toneFills` — колір ТЕКСТУ стану
- * поза бейджем (лічильники етапів, `DocumentListSummaryStrip`), а тут — уся
- * плашка: тло, рамка, підпис і піктограма. Макет розводить їх прямо: у
- * бейджі нейтральний стан — без заливки, з тонкою рамкою, а підпис проблеми —
- * звичайним кольором тексту на м'якому тлі; колір несе тло й піктограма
+ * ⛔ Separate from `toneFills`, and this is not a duplicate. `toneFills` is the color of the state TEXT
+ * outside the badge (stage counters, `DocumentListSummaryStrip`), while here it is the whole
+ * pill: background, border, label and icon. The mockup separates them directly: in
+ * the badge a neutral state has no fill, with a thin border, and a problem label is
+ * in the normal text color on a soft background; color is carried by the background and the icon
  * (`.badge.bad{background:var(--danger-soft)} .badge.bad svg{color:var(--danger)}`).
  *
- * ⚠ Відхилення від макета одне, і воно на користь контрасту: у `quiet` макет
- * фарбує підпис у `--muted` для БУДЬ-ЯКОГО тону, тобто й поверх м'якого тла
- * проблеми. Тут приглушується лише нейтральний і бляклий — підпис на
- * кольоровому тлі лишається основним кольором тексту.
+ * ⚠ There is one deviation from the mockup, and it favors contrast: in `quiet` the mockup
+ * paints the label `--muted` for ANY tone, i.e. also over the soft background
+ * of a problem. Here only neutral and faded are muted — a label on a
+ * colored background stays in the primary text color.
  */
 interface BadgeLook {
   readonly text: string;
@@ -399,19 +399,19 @@ const badgeLooks: Readonly<Record<StatusTone, BadgeLook>> = {
   danger: { text: 'var(--ecr-text)', bg: 'var(--ecr-danger-soft)', border: 'transparent', icon: 'var(--ecr-danger)' },
 };
 
-/** Вигляд бейджа тону — для тестів і для `SegmentBar`, що малює ті самі стани. */
+/** Badge look for a tone — for tests and for `SegmentBar`, which draws the same states. */
 export function badgeLook(tone: StatusTone): BadgeLook {
   return badgeLooks[tone];
 }
 
 /**
- * Піктограми станів (`kit.js` → `BADGES`, другий елемент кожного запису),
- * шляхи — з `kit.js` → `I` дослівно (viewBox 24, лінія).
+ * State icons (`kit.js` → `BADGES`, the second element of each entry),
+ * paths — from `kit.js` → `I` verbatim (viewBox 24, line).
  *
- * ⚠ Ключ — СЛОВО стану, а не пара `kind/state`: макет дає тому самому слову
- * ту саму піктограму в усіх різновидах (`Draft` — олівець і в `sheet`, і в
- * `version`). Слова, якого тут немає, отримують піктограму ТОНУ
- * (`toneIcons`), тож новий стан сервера не лишається без другого знака.
+ * ⚠ The key is the state WORD, not the `kind/state` pair: the mockup gives the same word
+ * the same icon in all kinds (`Draft` — a pencil in both `sheet` and
+ * `version`). Words that are not here get the TONE's icon
+ * (`toneIcons`), so a new server state does not remain without a second cue.
  */
 const C9 = 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z';
 const iconPaths = {
@@ -472,10 +472,10 @@ const toneIcons: Readonly<Record<StatusTone, IconName>> = {
   danger: 'xCircle',
 };
 
-/** Ім'я піктограми стану: власна піктограма слова, інакше — піктограма тону. */
+/** State icon name: the word's own icon, otherwise the tone's icon. */
 export function statusIconName(kind: StatusKind, state: string): IconName {
-  // ⛔ Невідомий стан — завжди «увага», навіть якщо слово збіглося з відомим
-  // в іншому різновиді: піктограма не має казати більше, ніж тон.
+  // ⛔ An unknown state is always «attention», even if the word coincides with a known one
+  // in another kind: the icon must not say more than the tone.
   if (!isKnownStatus(kind, state)) return toneIcons[UnknownStateTone];
 
   return stateIcons[state] ?? toneIcons[statusTone(kind, state)];
@@ -503,31 +503,31 @@ function StatusIcon({ name }: { readonly name: IconName }): JSX.Element {
 }
 
 export interface StatusBadgeProps {
-  /** Різновид статусу. */
+  /** Status kind. */
   readonly kind: StatusKind;
 
-  /** Код стану, як його назвав сервер. */
+  /** State code as the server named it. */
   readonly state: string;
 
-  /** Без рамки — для щільних таблиць (`KIT.md` §6.7 `quiet`). */
+  /** Without a border — for dense tables (`KIT.md` §6.7 `quiet`). */
   readonly quiet?: boolean | undefined;
 
-  /** Підказка при наведенні. */
+  /** Hover hint. */
   readonly title?: string | undefined;
 }
 
 /**
- * Статус як бейдж.
+ * Status as a badge.
  *
- * ⚠ Другий носій змісту — сам ПІДПИС (`ФВ-14.18`): стан названий словом, а не
- * самим лише кольором, тож дихромат і монохромний друк читають його так само.
- * Третій — піктограма стану (`UI-27`): олівець, галочка, літак, хрестик.
+ * ⚠ The second carrier of meaning is the LABEL itself (`FR-14.18`): the state is named in words, not
+ * by color alone, so a dichromat and monochrome print read it the same way.
+ * The third is the state icon (`UI-27`): pencil, check mark, plane, cross.
  *
- * ✎ `UI-27` (2026-10-06): вигляд — за макетом (`index.html` `.badge`): звичайний
- * регістр замість жирної капітелі, вага 500, висота 20, радіус `--r1` (4),
- * піктограма 12 px ліворуч. Нейтральний стан — без заливки, з тонкою рамкою;
- * «чекає дії» і проблеми — м'яке тло без рамки (`badgeLooks`). Таблиця станів
- * (`statusTable`) і тони — БЕЗ змін.
+ * ✎ `UI-27` (2026-10-06): the look follows the mockup (`index.html` `.badge`): regular
+ * case instead of bold small caps, weight 500, height 20, radius `--r1` (4),
+ * a 12 px icon on the left. A neutral state has no fill, with a thin border;
+ * «awaits action» and problems — a soft background without a border (`badgeLooks`). The state table
+ * (`statusTable`) and tones are UNCHANGED.
  */
 export function StatusBadge({ kind, state, quiet = false, title }: StatusBadgeProps): JSX.Element {
   const tone = statusTone(kind, state);
@@ -535,24 +535,24 @@ export function StatusBadge({ kind, state, quiet = false, title }: StatusBadgePr
   const plain = tone === 'neutral' || tone === 'muted';
 
   /*
-   * ⚠ `quiet` (макет `.badge.quiet`): без рамки і без лівого відступу —
-   * бейдж стає «піктограма + слово» у щільній таблиці. Нейтральний підпис ще
-   * й приглушується (вага 400, `--ecr-muted`); тло проблеми лишається — колір
-   * у таблиці мусить бути там, де щось не так (`KIT.md` §1.3).
+   * ⚠ `quiet` (mockup `.badge.quiet`): no border and no left padding —
+   * the badge becomes «icon + word» in a dense table. A neutral label is also
+   * muted (weight 400, `--ecr-muted`); the problem background remains — color
+   * in a table must be where something is wrong (`KIT.md` §1.3).
    */
   const text = quiet && plain ? 'var(--ecr-muted)' : look.text;
   const border = quiet ? 'transparent' : look.border;
 
   /*
-   * ⛔ `miw="fit-content"` + `width: max-content` — інваріант «підпис не
-   * стискається нижче власного тексту» (UI-аудит, lane 8, і 2026-09-25,
-   * `period/Grace`): `table-layout: auto` інакше обрізав «Grace period» до
-   * «Grace…». Подробиці вимірів — в історії цього файла (git log -L). Через
-   * `style`, а не `w=`, бо `ФВ-14.30` забороняє проп `w` на `Badge`.
+   * ⛔ `miw="fit-content"` + `width: max-content` — the invariant «the label does not
+   * shrink below its own text» (UI audit, lane 8, and 2026-09-25,
+   * `period/Grace`): `table-layout: auto` otherwise clipped «Grace period» to
+   * «Grace…». Measurement details are in this file's history (git log -L). Via
+   * `style`, not `w=`, because `FR-14.30` forbids the `w` prop on `Badge`.
    *
-   * ⚠ Mantine `Badge` лишається коренем (тести й сторінки шукають
-   * `.mantine-Badge-root`), але все, що робить його «капітельним»,
-   * перебито: `textTransform`, `fontWeight`, `letterSpacing`.
+   * ⚠ Mantine `Badge` remains the root (tests and pages look for
+   * `.mantine-Badge-root`), but everything that makes it «small caps»
+   * is overridden: `textTransform`, `fontWeight`, `letterSpacing`.
    */
   return (
     <Badge

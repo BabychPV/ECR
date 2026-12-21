@@ -24,31 +24,31 @@ import {
 } from './projectTemplatesApi';
 import { dayText, ruleKindOf, ruleLabel, windowLastDay } from './windowModel';
 
-/* ✎ project-window: редактор правила — за `import()`: потрібен лише після кліку «Rule». */
+/* ✎ project-window: the rule editor is behind `import()`: needed only after clicking "Rule". */
 const TemplateRuleEditor = lazy(async () => ({
   default: (await import('./TemplateRuleEditor')).TemplateRuleEditor,
 }));
 
 /**
- * ✎ project-window (етап 2, §5.3): правило шаблону в проєкті на рядку таблиці — що потрібно від проєкту, щоб його
- * показати й редагувати.
+ * ✎ project-window (stage 2, §5.3): the template rule in the project on a table row — what is needed from the project to
+ * show and edit it.
  */
 export interface ProjectTemplateRules {
-  /** Чинне зміщення вікна проєкту — стеля власного зміщення шаблону. */
+  /** Effective project window offset — the ceiling of the template's own offset. */
   readonly projectOffsetDays: number;
-  /** Пояс майданчика: кінець вікна шаблону показується його датою. */
+  /** Site time zone: the end of the template window is shown as its date. */
   readonly timeZoneId: string;
-  /** Місячний проєкт (для рядка старішого сервера без `ruleKind`). */
+  /** Monthly project (for a row from an older server without `ruleKind`). */
   readonly monthlyProject: boolean;
-  /** `Project.Manage` + грант Manage і не архівний проєкт. */
+  /** `Project.Manage` + the Manage grant and a non-archived project. */
   readonly canEdit: boolean;
 }
 
 /**
- * Чому рядок не можна від'єднати — або `null`, якщо можна.
+ * Why the row cannot be detached — or `null` if it can.
  *
- * ⚠ Лише очевидне з самого рядка: основний шаблон і шаблон із документами. Решту (власний маршрут погодження,
- * архівний проєкт, гонка з новим документом) каже сервер — відмовою `409 ECR-PRD-0409` з ключем причини.
+ * ⚠ Only what is obvious from the row itself: the primary template and a template with documents. The rest (own approval route,
+ * archived project, race with a new document) is told by the server — with a `409 ECR-PRD-0409` refusal carrying the reason key.
  */
 export function detachBlockedReason(row: ProjectTemplateDto): string | null {
   if (row.isPrimary) return t('err.ECR-PRD-0409.primaryTemplate', { templateCode: row.templateCode });
@@ -58,10 +58,10 @@ export function detachBlockedReason(row: ProjectTemplateDto): string | null {
 }
 
 /**
- * Початкова версія для приєднання — остання ОПУБЛІКОВАНА (за `publishedAt`, за рівності — більший `id`).
+ * Initial version to attach — the latest PUBLISHED one (by `publishedAt`, on a tie — the larger `id`).
  *
- * ⚠ Свідомо не імпорт `latestPublishedVersionId` з `CreateProjectModal`: той модуль — лінивий чанк діалогу
- * створення, і статичний імпорт затягнув би його у вкладку Settings (бюджет маршруту `D-132`).
+ * ⚠ Deliberately not an import of `latestPublishedVersionId` from `CreateProjectModal`: that module is a lazy chunk of the create
+ * dialog, and a static import would pull it into the Settings tab (route budget `D-132`).
  */
 function latestPublished(versions: ReadonlyArray<{ id: number; status: string; publishedAt: string | null }>): string | null {
   let best: { id: number; at: number } | null = null;
@@ -76,31 +76,31 @@ function latestPublished(versions: ReadonlyArray<{ id: number; status: string; p
 }
 
 /**
- * ✎ 24.11 (рішення людини «Одна таблиця шаблонів»): що вкладка Templates додає до рядка шаблону — колонку
- * погодження, дію «виняток» поруч із «Detach» і розгорнутий під рядком редактор. Дані — власний запит розширення
- * (`GET /projects/{id}/template-routes`), зіставлення з рядком — за `templateId`.
+ * ✎ 24.11 (human decision "One template table"): what the Templates tab adds to a template row — an approval
+ * column, an "exception" action next to "Detach" and an editor expanded under the row. Data — its own extension query
+ * (`GET /projects/{id}/template-routes`), matched to the row by `templateId`.
  */
 export interface ProjectTemplateExtension {
-  /** Заголовок додаткової колонки. */
+  /** Header of the extra column. */
   readonly header: string;
-  /** Вміст колонки для шаблону. */
+  /** Column content for a template. */
   readonly cell: (row: ProjectTemplateDto) => ReactNode;
-  /** Дія рядка (перед «Detach»). */
+  /** Row action (before "Detach"). */
   readonly action: (row: ProjectTemplateDto) => ReactNode;
-  /** Рядок під шаблоном на всю ширину таблиці; `null` — немає. */
+  /** Full-table-width row under the template; `null` — none. */
   readonly expansion: (row: ProjectTemplateDto) => ReactNode;
 }
 
 /**
- * ✎ B74 P4 (D-576, рішення людини 13.11): налаштування проєкту → «Templates». Проєкт «рік · об'єкт» тримає
- * документи КІЛЬКОХ шаблонів: таблиця (код і назва, версія, документів, позначка «Primary»), «Add template» (шаблон
- * і його опублікована версія) і «Detach» з підтвердженням.
+ * ✎ B74 P4 (D-576, human decision 13.11): project settings → "Templates". A "year · object" project holds
+ * documents of SEVERAL templates: a table (code and name, version, documents, "Primary" mark), "Add template" (a template
+ * and its published version) and "Detach" with confirmation.
  *
- * ⛔ «Detach» недоступний для основного шаблону і для шаблону з документами — з підказкою чому; відмову сервера
- * (маршрут шаблону, архівний проєкт, гонка) показує банер із текстом каталогу (`messageKey`), а не мовчання.
+ * ⛔ "Detach" is unavailable for the primary template and for a template with documents — with a hint why; a server refusal
+ * (template route, archived project, race) is shown by a banner with the catalog text (`messageKey`), not silence.
  *
- * ⚠ `readOnly` — архівний проєкт або немає `Project.Manage` + гранта Manage (як решта дій вкладки Settings):
- * тоді лише перелік, без дій.
+ * ⚠ `readOnly` — an archived project or no `Project.Manage` + the Manage grant (like the other Settings tab actions):
+ * then only the list, without actions.
  */
 export function ProjectTemplatesSection({
   projectId,
@@ -111,11 +111,11 @@ export function ProjectTemplatesSection({
 }: {
   readonly projectId: number;
   readonly readOnly: boolean;
-  /** ✎ 24.11 «Одна таблиця шаблонів»: рядок над таблицею (маршрут погодження проєкту для всіх шаблонів). */
+  /** ✎ 24.11 "One template table": a row above the table (the project's approval route for all templates). */
   readonly toolbar?: ReactNode;
-  /** ✎ 24.11: колонка погодження, дія «виняток» і рядок-редактор під шаблоном — у ЦІЙ таблиці, а не в другій. */
+  /** ✎ 24.11: the approval column, the "exception" action and the editor row under a template — in THIS table, not a second one. */
   readonly extension?: ProjectTemplateExtension | undefined;
-  /** ✎ project-window: колонка правила шаблону й дія «Rule» з редактором. Без пропа колонки немає. */
+  /** ✎ project-window: the template rule column and the "Rule" action with the editor. Without the prop there is no column. */
   readonly rules?: ProjectTemplateRules | undefined;
 }): JSX.Element {
   const queryClient = useQueryClient();
@@ -131,14 +131,14 @@ export function ProjectTemplatesSection({
   const [versionTouched, setVersionTouched] = useState(false);
 
   const [detaching, setDetaching] = useState<ProjectTemplateDto | null>(null);
-  // ✎ fx-live-leftovers-2 (AC-1): архівні шаблони — за перемикачем, за замовчуванням сховано.
+  // ✎ fx-live-leftovers-2 (AC-1): archived templates are behind a toggle, hidden by default.
   const [showArchived, setShowArchived] = useState(false);
   const [detachError, setDetachError] = useState<unknown>(null);
 
-  // ✎ project-window: рядок, правило якого редагується; редактор монтується з першим відкриттям і лишається.
+  // ✎ project-window: the row whose rule is being edited; the editor is mounted on first opening and stays.
   const [ruleRow, setRuleRow] = useState<ProjectTemplateDto | null>(null);
   const [ruleOpened, setRuleOpened] = useState(false);
-  // Код набору зсувів помісячного правила — з переліку політик; читається лише коли таке правило є.
+  // Code of the monthly rule's offset set — from the policy list; read only when such a rule exists.
   const hasMonthlyRule = rules !== undefined && (templates.data ?? []).some((row) => row.ruleKind === 'Monthly');
   const policies = useQuery({
     queryKey: ['period-policies'],
@@ -148,7 +148,7 @@ export function ProjectTemplatesSection({
   const policyCode = (id: number | null | undefined): string | undefined =>
     (policies.data ?? []).find((policy) => policy.id === id)?.code;
 
-  // Каталог шаблонів і версії — ті самі описи запитів, що в діалозі створення проєкту (`templateQueries.ts`).
+  // Template catalog and versions — the same query descriptions as in the create-project dialog (`templateQueries.ts`).
   const catalog = useQuery({ ...templatesListQuery, enabled: attaching });
   const versions = useQuery({
     ...templateVersionsQuery(templateId === null ? undefined : Number(templateId)),
@@ -156,11 +156,11 @@ export function ProjectTemplatesSection({
   });
 
   const attachedIds = new Set((templates.data ?? []).map((row) => row.templateId));
-  // ⚠ Архівний шаблон сервер не приєднає (`ECR-TMPL-0409`), а вже приєднаний — `templateAlreadyAttached`.
+  // ⚠ The server will not attach an archived template (`ECR-TMPL-0409`), and an already attached one — `templateAlreadyAttached`.
   const candidates = (catalog.data?.items ?? []).filter((template) => !template.isArchived && !attachedIds.has(template.id));
-  // ✎ B74 UX: як у «Новому проєкті» (`CreateProjectModal`) і майстрі документа — пропонуються лише шаблони з ОПУБЛІКОВАНОЮ
-  // версією: шаблон лише з чернеткою лишав обов'язкове поле «Version» порожнім без пояснення. Версії — той самий пул
-  // (`versionsOfTemplatesQuery`, ключ `versionsOf(id)`), що й у діалозі створення проєкту.
+  // ✎ B74 UX: as in "New project" (`CreateProjectModal`) and the document wizard — only templates with a PUBLISHED
+  // version are offered: a template with only a draft left the required "Version" field empty without explanation. Versions are the same pool
+  // (`versionsOfTemplatesQuery`, key `versionsOf(id)`) as in the create-project dialog.
   const publishedOf = useQuery({
     ...versionsOfTemplatesQuery(queryClient, candidates.map((template) => template.id)),
     enabled: attaching && candidates.length > 0,
@@ -186,7 +186,7 @@ export function ProjectTemplatesSection({
   };
 
   const attach = useMutation({
-    // ⚠ Відмову показує сам діалог (банер нижче) — глобальна сітка тосту не додає.
+    // ⚠ The refusal is shown by the dialog itself (banner below) — the global toast net adds nothing.
     meta: { handled: true },
     mutationFn: (target: number) => attachProjectTemplate(projectId, target),
     onSuccess: async () => {
@@ -197,7 +197,7 @@ export function ProjectTemplatesSection({
     },
   });
 
-  // ФВ-14.26: спінер — лише якщо запит затримався (без миготіння на швидкій відповіді).
+  // FR-14.26: the spinner only if the request is delayed (no flicker on a fast response).
   const attachLoading = usePendingLoading(attach.isPending);
 
   const detach = useMutation({
@@ -209,13 +209,13 @@ export function ProjectTemplatesSection({
       showDone(t('projects.templates.detached'));
     },
     onError: (error) => {
-      // Банер над таблицею: відмова каже причину (документи, маршрут, основний шаблон) текстом каталогу.
+      // Banner above the table: a refusal states the reason (documents, route, primary template) with the catalog text.
       setDetaching(null);
       setDetachError(error);
     },
   });
 
-  // ✎ 24.11: колонка дій — «Detach» (керує проєктом) і/або дія розширення («виняток» маршруту).
+  // ✎ 24.11: the actions column — "Detach" (manages the project) and/or the extension action (route "exception").
   const editsRules = rules?.canEdit === true;
   const hasActions = !readOnly || extension !== undefined || editsRules;
   const columnCount = 3 + (rules === undefined ? 0 : 1) + (extension === undefined ? 0 : 1) + (hasActions ? 1 : 0);
@@ -230,7 +230,7 @@ export function ProjectTemplatesSection({
 
       {detachError !== null && <ErrorAlert error={detachError} />}
 
-      {/* ✎ fx-live-leftovers-2 (AC-1): перемикач — лише коли архівні шаблони є; `=== true` — старіший сервер без поля. */}
+      {/* ✎ fx-live-leftovers-2 (AC-1): the toggle only when archived templates exist; `=== true` — an older server without the field. */}
       {(templates.data ?? []).some((row) => row.isArchived === true) && (
         <Switch
           size="sm"
@@ -251,7 +251,7 @@ export function ProjectTemplatesSection({
         onRetry={() => void templates.refetch()}
       >
         {(everything) => {
-          // Основний шаблон лишається видимим, навіть архівний: інакше не видно його документів і Detach (позначка «Archived» є).
+          // The primary template stays visible even if archived: otherwise its documents and Detach are not visible (the "Archived" mark exists).
           const all = showArchived ? everything : everything.filter((row) => row.isArchived !== true || row.isPrimary);
 
           return (
@@ -344,8 +344,8 @@ export function ProjectTemplatesSection({
                                 </Button>
                               )}
                               {!readOnly && (
-                                /* ⚠ `aria-disabled`, а не `disabled`: вимкнена кнопка не отримує ні фокуса, ні наведення,
-                                   тож підказка «чому ні» була б недосяжна. */
+                                /* ⚠ `aria-disabled`, not `disabled`: a disabled button gets neither focus nor hover,
+                                   so the "why not" hint would be unreachable. */
                                 <Hint label={blocked ?? ''} disabled={blocked === null}>
                                   <Button
                                     size="xs"
@@ -450,7 +450,7 @@ export function ProjectTemplatesSection({
               disabled={effectiveVersionId === null}
               loading={attachLoading}
               onClick={() => {
-                // ⛔ B149 (KIT §6.9): кнопка закритого `Modal` (~200 мс у DOM) не має приєднувати шаблон після «Cancel».
+                // ⛔ B149 (KIT §6.9): the button of a closed `Modal` (~200 ms in the DOM) must not attach a template after "Cancel".
                 if (!attaching || attach.isPending || effectiveVersionId === null) return;
                 attach.mutate(Number(effectiveVersionId));
               }}

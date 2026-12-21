@@ -31,22 +31,22 @@ import type {
 export interface ScriptPreviewPanelProps {
   readonly methodologyId: number;
   readonly versionId: number;
-  /** Поточний текст редактора — саме його рахує перегляд. */
+  /** Current editor text: exactly what the preview computes. */
   readonly getText: () => string;
   readonly outline: ScriptOutlineDto | null;
-  /** Код речовини → Id запису довідника (для очікувань по речовинах). */
+  /** Substance code → reference record Id (for per-substance expectations). */
   readonly substanceEntryIds: Readonly<Record<string, number>>;
-  /** «Створити тест із рядка»: готова форма тесту. */
+  /** "Create test from row": a ready-made test form. */
   readonly onCreateTest?: ((form: TestCaseForm) => void) | undefined;
-  /** Обраний період повертається нагору: з нього прогоняється золотий набір. */
+  /** The selected period is passed upward: the golden set is run from it. */
   readonly onPeriodChange?: (periodKey: number | null) => void;
-  /** Клік по проблемі в блоці «текст має діагностики»: перейти до позиції в редакторі. */
+  /** Click on a problem in the "text has diagnostics" block: go to the position in the editor. */
   readonly onJump: (line: number, column: number) => void;
 }
 
 /**
- * Перегляд скрипта на документі: вибір документа й періоду, «Run» (поточний
- * текст редактора, нічого не записується), таблиця рядків зі станом і числами.
+ * Script preview on a document: document and period selection, "Run" (the current
+ * editor text, nothing is written), a table of rows with state and numbers.
  */
 export function ScriptPreviewPanel(props: ScriptPreviewPanelProps): JSX.Element {
   const { methodologyId, versionId, getText, outline, substanceEntryIds, onCreateTest } = props;
@@ -56,8 +56,8 @@ export function ScriptPreviewPanel(props: ScriptPreviewPanelProps): JSX.Element 
   const [tableInstanceId, setTableInstanceId] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [debounced] = useDebouncedValue(search.trim(), 250);
-  // ⛔ Результат прив'язаний до документа й періоду, для яких його порахували: інакше після зміни періоду
-  // (або відповіді, що прийшла вже після зміни) на екрані лежали б чужі числа, а «Створити тест» брало б новий період.
+  // ⛔ The result is bound to the document and period it was computed for: otherwise after a period change
+  // (or a response arriving after the change) foreign numbers would stay on screen, and "Create test" would take the new period.
   const [result, setResult] = useState<PreviewRun | null>(null);
 
   const templateCode = singleTemplateCode(outline);
@@ -152,7 +152,7 @@ export function ScriptPreviewPanel(props: ScriptPreviewPanelProps): JSX.Element 
           value={documentId}
           searchable
           clearable
-          // ⛔ Enter на підсвіченому чинному значенні не знімає його; очищення — лише хрестиком.
+          // ⛔ Enter on a highlighted current value does not clear it; clearing is only via the cross.
           allowDeselect={false}
           nothingFoundMessage={t('methodologyScript.preview.noDocuments')}
           searchValue={search}
@@ -219,8 +219,8 @@ export function ScriptPreviewPanel(props: ScriptPreviewPanelProps): JSX.Element 
         </Alert>
       )}
 
-      {/* PSS-21: межі ПЕРЕГЛЯДУ (у перерахунку їх немає) — окремим поясненням, щоб #BUDGET і неповні величини не
-          читалися як помилка скрипта. */}
+      {/* PSS-21: PREVIEW limits (recalculation has none) as a separate explanation, so that #BUDGET and incomplete
+          values are not read as a script error. */}
       {shown !== null && shown.preview.diagnostics.length === 0 && shown.preview.budgetExhausted === true && (
         <Alert
           color="statusWarning"
@@ -248,12 +248,12 @@ export function ScriptPreviewPanel(props: ScriptPreviewPanelProps): JSX.Element 
   );
 }
 
-/** Чи урізано величини хоч одного рядка стелею відповіді перегляду (50 000 на запит). */
+/** Whether the values of at least one row were truncated by the preview response ceiling (50 000 per request). */
 function hasTruncatedValues(preview: ScriptPreviewDto): boolean {
   return preview.tables.some((table) => table.rows.some((row) => row.valuesTruncated === true));
 }
 
-/** Результат перегляду разом з вибором, для якого його порахували. */
+/** Preview result together with the selection it was computed for. */
 interface PreviewRun {
   readonly preview: ScriptPreviewDto;
   readonly documentId: number;

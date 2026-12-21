@@ -6,17 +6,17 @@ import { NoLocalFlags, type LocalCellFlags } from '../cellState';
 import { withCellFormat } from '../conditionalAppearance';
 
 /**
- * Умовне форматування на живій сітці (`ФВ-2.7`): результат правил, який
- * сервер віддає в `TableSliceDto.cellFormats`, фарбує свою комірку.
+ * Conditional formatting on a live grid (`FR-2.7`): the rule result that the
+ * server returns in `TableSliceDto.cellFormats` colors its cell.
  *
- * ⛔ Мутаційний доказ (перевірено руками 2026-09-30):
- *  - у `cellProperties` брати `column.style` замість стилю з форматом —
- *    червоніють «заливка» і «жирність»;
- *  - у `withCellFormat` порожній колір формату затирає колір автора —
- *    червоніє «формат задає лише своє»;
- *  - шукати формат не за ключем комірки (`rowKey:columnCode`) — червоніє
- *    «лише своя комірка»;
- *  - прибрати `data-conditional-format` — червоніє «атрибут».
+ * ⛔ Mutation proof (checked by hand 2026-09-30):
+ *  - in `cellProperties` take `column.style` instead of the style with the format -
+ *    "fill" and "bold" go red;
+ *  - in `withCellFormat` an empty format color wipes the author's color -
+ *    "format sets only its own" goes red;
+ *  - look up the format not by the cell key (`rowKey:columnCode`) - "only its
+ *    own cell" goes red;
+ *  - remove `data-conditional-format` - "attribute" goes red.
  */
 
 function column(overrides: Partial<ColumnDto> = {}): ColumnDto {

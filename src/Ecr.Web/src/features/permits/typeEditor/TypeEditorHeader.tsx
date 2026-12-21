@@ -16,7 +16,7 @@ import { secondaryTextOf, textOf } from './labels';
 import { SaveStatus } from './SaveStatus';
 import './typeEditor.css';
 
-/** Бейдж версії: «Draft v2» для чернетки, «Published v1» для опублікованого. */
+/** /** Version badge: "Draft v2" for a draft, "Published v1" for a published one. */
 function VersionBadge({ draft, version }: { readonly draft: boolean; readonly version: number }): JSX.Element {
   const state = draft ? 'Draft' : 'Published';
   const look = badgeLook(statusTone('version', state));
@@ -46,15 +46,15 @@ function VersionBadge({ draft, version }: { readonly draft: boolean; readonly ve
 }
 
 /**
- * Шапка конструктора типу (мокап: `.editor-head`): назад, назва + друга мова, бейдж версії, рядок
- * збереження, дії «Check» і «Publish…». Кнопки діалогів кличуть `EditorActions` (PM-08c).
+ * Header of the type designer (mockup: `.editor-head`): back, name + second language, version badge, the
+ * save row, "Check" and "Publish…" actions. Dialog buttons call `EditorActions` (PM-08c).
  */
 export function TypeEditorHeader(): JSX.Element {
   const api = useTypeEditorApi();
   const actions = useEditorActions();
   const [checked, setChecked] = useState<DraftProblem[] | null>(null);
   const { type, draft, editable, save, problems } = api;
-  // `editable` — стан типу (чернетка); писати може лише той, хто має право і не в симуляції.
+  // `editable` — the type state (draft); only someone with the permission and not in simulation may write.
   const mayEdit = useMayEditPermitTypes();
   const mayPublish = useMayPublishPermitTypes();
   const writable = editable && mayEdit;
@@ -62,7 +62,7 @@ export function TypeEditorHeader(): JSX.Element {
   const title = textOf(draft.nameL10n) || type.code;
   const subtitle = secondaryTextOf(draft.nameL10n, title);
   const version = editable ? (type.draftVersion ?? type.version + 1) : type.version;
-  // Видалити можна лише тип, що ніколи не публікувався (сервер: `ECR-PRM-4094` для опублікованого).
+  // Only a type that was never published can be deleted (server: `ECR-PRM-4094` for a published one).
   const deletable = writable && isNeverPublished(type);
 
   const check = (): void => setChecked([...validateDraft(draft, { typeCode: type.code }), ...validateForPublish(draft)]);
@@ -90,7 +90,7 @@ export function TypeEditorHeader(): JSX.Element {
                 {t('permits.editor.actions.check')}
               </Button>
             )}
-            {/* ⛔ U-6 (аудит 2026-11): `DisabledReason` — кнопка у фокусі, причина в `aria-describedby`, клік гаситься. */}
+            {/* ⛔ U-6 (audit 2026-11): `DisabledReason` — the button is in focus, the reason in `aria-describedby`, the click is swallowed. */}
             {writable && (
               <DisabledReason reason={mayPublish ? null : t('permits.editor.actions.publishNoRight')}>
                 <Button onClick={actions.openPublish}>{t('permits.editor.actions.publish')}</Button>

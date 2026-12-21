@@ -10,12 +10,12 @@ using Ecr.Domain.ValueObjects;
 namespace Ecr.Adapters.Excel;
 
 /// <summary>
-/// Експорт документа в <c>.xlsx</c> (ClosedXML, MIT).
+/// Export of a document to <c>.xlsx</c> (ClosedXML, MIT).
 /// </summary>
 /// <remarks>
-/// Бюджет — 10 с p95, тому операція фонова, з прогресом (tz/08 §8.2).
-/// ⛔ EPPlus 5+ заборонений ліцензійно (noncommercial), тому альтернативи тут
-/// немає і шукати її не треба.
+/// Budget - 10 s p95, so the operation is background, with progress (tz/08 §8.2).
+/// ⛔ EPPlus 5+ is forbidden by licence (noncommercial), so there is no
+/// alternative here and none needs to be sought.
 /// </remarks>
 public sealed class ExcelExporter(
     ICellStore cellStore,
@@ -31,53 +31,53 @@ public sealed class ExcelExporter(
     IDocumentHeaderStore? headers = null,
     IUiStringCatalog? catalog = null,
 
-    // ФВ-0.2: граф залежностей версії (`cfg.FormulaDependency`) — за ним діапазони формул у книзі
-    // розкриваються так, як їх розкрила публікація й рахує розрахунок. Необов'язковий лише заради
-    // тестів, що конструюють експортер вручну; без нього діапазон — за макетом книги.
+    // FR-0.2: version dependency graph (`cfg.FormulaDependency`) - formula ranges in the workbook
+    // are expanded the way publication expanded them and the calculation computes them. Optional only for the sake of
+    // tests that construct the exporter by hand; without it a range follows the workbook layout.
     ITemplateVersionStore? templateVersions = null,
 
-    // CELL-STYLE L3b: користувацька заливка/колір тексту/жирність комірок. Необов'язковий лише заради
-    // тестів, що конструюють експортер вручну; у контейнері розв'язується завжди.
+    // CELL-STYLE L3b: user fill/text colour/bold of cells. Optional only for the sake of
+    // tests that construct the exporter by hand; always resolved in the container.
     ICellStyleStore? cellStyles = null,
 
-    // Permits PRMG: колонка-група друкує «номер — тип» записів реєстрів-членів. `null` - груп немає.
+    // Permits PRMG: a group column prints "number - type" of member registry records. `null` - no groups.
     Ecr.Application.Permits.Groups.ILookupTargetResolver? groups = null,
 
-    // RS: назви груп і копії аркушів документа — один аркуш книги на оригінал і на кожну копію («<Назва> N»).
-    // Необов'язковий лише заради тестів, що конструюють експортер вручну; без нього копії не називаються.
+    // RS: group names and sheet copies of the document - one workbook sheet per original and per copy ("<Name> N").
+    // Optional only for the sake of tests that construct the exporter by hand; without it copies are not named.
     IDocumentSheetCopyStore? sheetCopies = null,
 
-    // ✎ P6b (§10.4): період із маркером знімка архіву — колонка `Calculated` зі ЗНІМКА, а не з живих прив'язок.
+    // ✎ P6b (§10.4): a period with an archive snapshot marker - the `Calculated` column comes from the SNAPSHOT, not from live bindings.
     Ecr.Application.Ports.IArchivedCalculationSnapshot? archivedCalculations = null,
 
-    // ⛔ S-2 (аудит 17.12): період має бути в проєкті документа ДО створення екземплярів — задачу можна повторити з
-    // будь-яким ключем. Необов'язковий лише заради тестів, що конструюють експортер вручну.
+    // ⛔ S-2 (audit 17.12): the period must be in the document's project BEFORE instances are created - the task can be repeated with
+    // any key. Optional only for the sake of tests that construct the exporter by hand.
     IPeriodStore? periods = null) : IExcelExporter
 {
-    /// <summary>Рядок, з якого починається перший блок аркуша.</summary>
+    /// <summary>Row where the first block of a sheet starts.</summary>
     private const int FirstRow = 1;
 
-    /// <summary>Скільки порожніх рядків між таблицями одного аркуша.</summary>
+    /// <summary>How many empty rows between tables of one sheet.</summary>
     private const int GapRows = 2;
 
-    /// <summary>Гранична довжина імені аркуша в Excel.</summary>
+    /// <summary>Maximum sheet name length in Excel.</summary>
     private const int MaxSheetNameLength = 31;
 
-    /// <summary>Символи, заборонені в імені аркуша.</summary>
+    /// <summary>Characters forbidden in a sheet name.</summary>
     private static readonly char[] ForbiddenInSheetName = ['[', ']', ':', '*', '?', '/', '\\'];
 
-    /// <summary>Налаштування карти книги; спільні на всі виклики.</summary>
+    /// <summary>Workbook map settings; shared across all calls.</summary>
     private static readonly JsonSerializerOptions MapOptions = new(JsonSerializerDefaults.Web);
 
-    /// <summary>Порожній перелік рядків — для таблиці, у якої їх немає.</summary>
+    /// <summary>Empty row list - for a table that has none.</summary>
     private static readonly IReadOnlyDictionary<string, long> NoRows =
         new Dictionary<string, long>(StringComparer.Ordinal);
 
-    /// <summary>Порожній перелік версій рядків — для таблиці без рядків (D1-02).</summary>
+    /// <summary>Empty row version list - for a table without rows (D1-02).</summary>
     private static readonly IReadOnlyDictionary<string, string> NoVersions =
         new Dictionary<string, string>(StringComparer.Ordinal);
 
-    /// <summary>Порожній зріз — для таблиці, у якої немає непорожніх комірок.</summary>
+    /// <summary>Empty slice - for a table that has no non-empty cells.</summary>
     private static readonly IReadOnlyList<CellRecord> NoCells = [];
 
     /// <inheritdoc />
@@ -87,14 +87,14 @@ public sealed class ExcelExporter(
 
         var periodKey = new PeriodKey(options.PeriodKey);
 
-        // ⛔ S-2 (аудит 17.12, CNT-4): періоду немає в проєкті документа — відмова ДО `EnsureTableInstancesAsync`.
+        // ⛔ S-2 (audit 17.12, CNT-4): the period is not in the document's project - refuse BEFORE `EnsureTableInstancesAsync`.
         await Ecr.Application.Documents.DocumentPeriodGuard.RequireAsync(periods, documentId, options.PeriodKey, ct).ConfigureAwait(false);
 
-        // ⛔ Екземпляри таблиць створюються при ПЕРШОМУ відкритті документа
-        // (`GetDocumentTablesHandler`, `A7-30`). Документ, створений і ще не
-        // відкритий, їх не має, і експорт відмовляв «документа не існує або він
-        // порожній» — хоча документ є і шаблон дає йому таблиці (UX-прохід
-        // 2026-09-24, живий стенд). Виклик ідемпотентний.
+        // ⛔ Table instances are created on the FIRST opening of a document
+        // (`GetDocumentTablesHandler`, `A7-30`). A document that was created and not yet
+        // opened has none, and export refused with "the document does not exist or is
+        // empty" - although the document exists and the template gives it tables (UX pass
+        // 2026-09-24, live stand). The call is idempotent.
         await rowStore.EnsureTableInstancesAsync(documentId, periodKey, ct).ConfigureAwait(false);
 
         var instances = await rowStore
@@ -105,7 +105,7 @@ public sealed class ExcelExporter(
         {
             throw new NotFoundException(
                 "ECR-DOC-0404",
-                $"Документа {documentId} за період {options.PeriodKey} не існує або він порожній.",
+                $"Document {documentId} for period {options.PeriodKey} does not exist or is empty.",
                 new Dictionary<string, object?>
                 {
                     ["messageKey"] = "err.ECR-DOC-0404.periodEmpty",
@@ -124,54 +124,54 @@ public sealed class ExcelExporter(
 
         var lookups = await LookupsAsync(snapshot, ct).ConfigureAwait(false);
 
-        // ФВ-2.6/2.7: умовне форматування — ті самі правила й та сама функція
-        // (`ConditionalFormatEvaluator`), що в сітці; це стиль, тож лише зі стилями.
+        // FR-2.6/2.7: conditional formatting - the same rules and the same function
+        // (`ConditionalFormatEvaluator`) as in the grid; it is style, so only with styles.
         var formatRules = options.IncludeStyles && conditionalFormats is not null
             ? Ecr.Application.Templates.ConditionalFormatEvaluator.ByColumn(
                 await conditionalFormats.GetAsync(snapshot.TemplateVersionId, ct).ConfigureAwait(false))
             : new Dictionary<string, IReadOnlyList<ConditionalFormatRule>>();
 
-        // ⛔ S6 (ФВ-6.6): таблиці під забороною для того, хто замовив експорт, у
-        // книгу не потрапляють зовсім — ні аркушем, ні блоком карти, ні
-        // значеннями. Вилучаються ДО читання, тож і пакетні запити нижче їх не
-        // беруть. `null` — завдання до S6, див. `ExcelExportOptions`.
+        // ⛔ S6 (FR-6.6): tables forbidden to the person who ordered the export do
+        // not get into the workbook at all - neither as a sheet, nor as a map block, nor as
+        // values. They are removed BEFORE reading, so the batch queries below do not
+        // take them either. `null` - a task from before S6, see `ExcelExportOptions`.
         var hiddenTables = options.HiddenTableDefIds?.ToHashSet() ?? [];
         instances = [.. instances.Where(i => !hiddenTables.Contains(i.TableDefId))];
 
-        // ⛔ RS: екземпляр — за (таблиця, копія), а не за таблицею: копія аркуша має ВЛАСНІ екземпляри тих самих таблиць.
-        // Ключ `0` — оригінал. Один аркуш книги на оригінал і на кожну копію, ключ карти книги — Id екземпляра
-        // (зворотний імпорт маршрутизує за ним, тож копія не зливається з оригіналом).
+        // ⛔ RS: an instance is by (table, copy), not by table: a sheet copy has its OWN instances of the same tables.
+        // Key `0` is the original. One workbook sheet per original and per copy, the workbook map key is the instance Id
+        // (reverse import routes by it, so a copy does not merge with the original).
         var byTableCopy = instances.ToDictionary(i => (i.TableDefId, CopyKey: i.SheetCopyId ?? 0));
         var groupOf = sheetCopies is null
             ? new Dictionary<int, SheetCopyGroupInfo>()
             : (await sheetCopies.ListGroupsAsync(documentId, ct).ConfigureAwait(false))
                 .ToDictionary(g => g.SheetDefId);
 
-        // ⛔ Рядки й комірки ВСІХ таблиць читаються ДВОМА пакетними запитами
-        // до циклу, а не двома запитами на кожну з ~90 таблиць документа
-        // (директива №14 §3.6). Пакетні методи для цього вже є в портах — їх
-        // завела Q-165/Q-168 по сліду того самого дефекту в перегляді імпорту;
-        // експорт лишався єдиним місцем, яке ними не користувалося.
+        // ⛔ Rows and cells of ALL tables are read with TWO batch queries
+        // before the loop, not two queries per each of the ~90 tables of the document
+        // (directive №14 §3.6). Batch methods for this already exist in the ports - they were added by Q-165/Q-168
+        // following the same defect in the import preview;
+        // export remained the only place that did not use them.
         //
-        // ⚠ Період один на весь набір: `GetTableInstancesAsync` вище вже
-        // відібрав екземпляри саме за `periodKey`, тож `instance.PeriodKey`
-        // кожного з них дорівнює йому — окремий ключ на таблицю був би тим
-        // самим числом, поданим як різне.
+        // ⚠ One period for the whole set: `GetTableInstancesAsync` above already
+        // selected instances precisely by `periodKey`, so `instance.PeriodKey`
+        // of each equals it - a separate key per table would be the same
+        // number presented as different.
         var instanceIds = instances.Select(i => i.TableInstanceId).ToList();
 
         var rowIdsBatch = await rowStore
             .GetRowIdsBatchAsync(instanceIds, periodKey, ct)
             .ConfigureAwait(false);
 
-        // ⛔ D1-02 (HU-13 Q1, варіант A). Версії рядків — у карту книги, щоб
-        // імпорт відрізнив «людина змінила в книзі» від «хтось змінив у базі
-        // після експорту». Без них старі значення книги мовчки поверталися
-        // поверх чужих пізніших правок.
+        // ⛔ D1-02 (HU-13 Q1, option A). Row versions go into the workbook map, so that
+        // import can tell "a person changed it in the workbook" from "someone changed it in the database
+        // after export". Without them old workbook values silently came back
+        // over other people's later edits.
         //
-        // ⚠ Версії читаються ДО значень. Запис між двома читаннями тоді дає
-        // версію СТАРШУ за вивантажені значення, і імпорт побачить зайвий
-        // конфлікт (безпечний бік). Зворотний порядок давав би версію, новішу
-        // за значення в книзі, — і саме ту мовчазну втрату, яку це закриває.
+        // ⚠ Versions are read BEFORE values. A write between the two reads then gives a
+        // version OLDER than the exported values, and import will see a redundant
+        // conflict (the safe side). The reverse order would give a version newer
+        // than the value in the workbook - exactly the silent loss this closes.
         var versionsBatch = await rowStore
             .GetRowVersionsBatchAsync(instanceIds, periodKey, ct)
             .ConfigureAwait(false);
@@ -180,17 +180,17 @@ public sealed class ExcelExporter(
             .ReadSlicesAsync(instanceIds, periodKey, ct)
             .ConfigureAwait(false);
 
-        // CELL-STYLE L3b: користувацьке оформлення — це стиль, тож лише зі стилями; ОДИН пакетний запит на документ.
-        // Лягає між стилем колонки й умовним форматуванням (як шар у сітці); зворотний імпорт його ігнорує.
+        // CELL-STYLE L3b: user formatting is style, so only with styles; ONE batch query per document.
+        // Lies between the column style and conditional formatting (as a layer in the grid); reverse import ignores it.
         var userStyles = options.IncludeStyles && cellStyles is not null
             ? await cellStyles.ReadInstancesAsync(instanceIds, periodKey, ct).ConfigureAwait(false)
             : new Dictionary<long, IReadOnlyList<Ecr.Domain.Entities.Documents.CellStyle>>();
 
-        // ⛔ F-02 (четвертий раунд UX): колонка `Calculated` — числом
-        // методології, тим самим розв'язанням посилання, що й сітка
-        // (`CalculatedCellOverlay`). Доти книга віддавала її порожньою.
-        // ⚠ Порти необов'язкові лише заради тестів, що конструюють експортер
-        // вручну; у контейнері розв'язуються завжди.
+        // ⛔ F-02 (fourth UX round): the `Calculated` column is the
+        // methodology number, resolved by the same reference resolution as the grid
+        // (`CalculatedCellOverlay`). Before that the workbook gave it out empty.
+        // ⚠ The ports are optional only for the sake of tests that construct the exporter
+        // by hand; always resolved in the container.
         if (methodologies is not null && results is not null)
         {
             slicesBatch = await new Ecr.Application.Calculations.CalculatedCellOverlay(methodologies, results, snapshot: archivedCalculations)
@@ -200,11 +200,11 @@ public sealed class ExcelExporter(
 
         using var workbook = new XLWorkbook();
 
-        // Носій окремих значень стилю: ClosedXML не дає створити `IXLStyle`
-        // поза книгою (`XLStyle` — internal), а стиль, узятий у самої книги
-        // (`worksheet.Style`), — це ЖИВИЙ проксі на її типовий стиль, і
-        // правка такого «зразка» мовчки перефарбовує весь аркуш. Тому зразки
-        // живуть в окремій книзі, яку ніхто не зберігає.
+        // Carrier of individual style values: ClosedXML does not let you create an `IXLStyle`
+        // outside a workbook (`XLStyle` is internal), and a style taken from the workbook itself
+        // (`worksheet.Style`) is a LIVE proxy to its default style, and
+        // editing such a "sample" silently repaints the whole sheet. So the samples
+        // live in a separate workbook that nobody saves.
         using var styleSource = new StyleSource();
 
         var blocks = new List<ExcelTableBlock>();
@@ -214,7 +214,7 @@ public sealed class ExcelExporter(
         {
             groupOf.TryGetValue(sheet.Id, out var group);
 
-            // Оригінал першим, далі копії за номером (`0` — оригінал).
+            // Original first, then copies by number (`0` is the original).
             var copyKeys = Enumerable.Repeat(0L, 1)
                 .Concat(sheet.Tables
                     .Where(t => !t.IsDeleted)
@@ -259,17 +259,17 @@ public sealed class ExcelExporter(
                     blocks.Add(block with { SheetCopyId = instance.SheetCopyId });
                     headerRows.Add(block.HeaderRow);
 
-                    // +1 — стовпець підпису рядка праворуч від колонок даних.
+                    // +1 - the row label column right of the data columns.
                     lastColumn = Math.Max(lastColumn, block.Columns.Count + 1);
                     row = block.HeaderRow + block.Rows.Count + 1 + GapRows;
                 }
 
                 AdjustHeaders(worksheet, headerRows, lastColumn, contentLength);
 
-                // ⚠ Заморожується рядок ЗАГОЛОВКА першої таблиці, а не перший
-                // рядок аркуша: у першому лежить назва таблиці, і замороження по
-                // ньому лишало б видимою назву, а не підписи колонок — тобто саме
-                // те, заради чого це роблять.
+                // ⚠ The HEADER row of the first table is frozen, not the first
+                // row of the sheet: the first holds the table name, and freezing at
+                // it would leave the name visible rather than the column labels - i.e. exactly
+                // what freezing is done for.
                 var firstHeader = blocks.FirstOrDefault(b => b.SheetName == name)?.HeaderRow ?? FirstRow;
                 worksheet.SheetView.FreezeRows(firstHeader);
             }
@@ -286,33 +286,33 @@ public sealed class ExcelExporter(
             WriteFormulas(workbook, snapshot, blocks, graph);
         }
 
-        // A2-12 / ✎ D-477 (аудит 2026-11 X-2): поля шапки — окремим ВИДИМИМ аркушем, ПЕРШОЮ й активною вкладкою
-        // (як «2. Contract» у Land). Пишеться ПІСЛЯ аркушів даних (їхні імена мають пріоритет у `usedNames`: аркуш
-        // даних «Document header» лишається собою), а на позицію 1 переноситься в `WriteHeaderSheetAsync`. Не блоком
-        // зверху аркуша даних: той зсунув би рядки таблиць, а з ними карту книги, заморожений рядок і стовпці
-        // зворотного імпорту. Аркуш поза картою імпорт не читає й не сканує (`StrayValueDetector` ходить лише по
-        // аркушах блоків карти), а аркуші карти шукає за ІМЕНЕМ (`ExcelImporter`), тож позиція на імпорт не впливає.
+        // A2-12 / ✎ D-477 (audit 2026-11 X-2): header fields - a separate VISIBLE sheet, as the FIRST and active tab
+        // (like "2. Contract" in Land). Written AFTER the data sheets (their names take priority in `usedNames`: the data
+        // sheet "Document header" stays itself), and moved to position 1 in `WriteHeaderSheetAsync`. Not as a block
+        // at the top of a data sheet: that would shift table rows, and with them the workbook map, the frozen row and the columns
+        // of reverse import. Import neither reads nor scans a sheet outside the map (`StrayValueDetector` walks only
+        // the sheets of map blocks), and finds map sheets by NAME (`ExcelImporter`), so the position does not affect import.
         await WriteHeaderSheetAsync(workbook, snapshot, documentId, options, usedNames, ct).ConfigureAwait(false);
 
-        // ⚠ P3 імпорту: відбитки обчислюваних комірок — ПІСЛЯ формул, тобто
-        // рівно того, що людина отримає в книзі. Імпорт за ними розрізняє
-        // «змінили обчислювану комірку» і «книга застаріла після перерахунку».
+        // ⚠ Import P3: fingerprints of calculated cells - AFTER formulas, i.e.
+        // exactly what the person gets in the workbook. By them import tells
+        // "a calculated cell was changed" from "the workbook went stale after recalculation".
         WriteMap(workbook, new ExcelWorkbookMap(
             documentId, options.PeriodKey, snapshot.TemplateVersionId, Fingerprinted(workbook, blocks)));
 
-        // ⚠ Віддається Stream, а не байти: документ 500×60×12 у пам'яті — це
-        // десятки МБ на кожен паралельний експорт, і саме вони кладуть процес
-        // в останній день періоду, коли експортують усі одразу.
+        // ⚠ A Stream is returned, not bytes: a 500×60×12 document in memory is
+        // tens of MB per parallel export, and exactly these bring the process down
+        // on the last day of the period, when everyone exports at once.
         //
-        // ⛔ І саме тому це ФАЙЛ, а не `MemoryStream`. До директиви №14 §3.6
-        // коментар вище вже обіцяв «потік», а код поруч робив рівно те, чого
-        // коментар застерігався: тримав повний вміст книги в пам'яті ДРУГОЮ
-        // копією — поряд із об'єктною моделлю ClosedXML, яка й так важить
-        // сотні мегабайтів на документі 91 × 500 × 60.
+        // ⛔ And that is exactly why this is a FILE, not a `MemoryStream`. Before directive №14 §3.6
+        // the comment above already promised a "stream", and the code beside it did exactly what the
+        // comment warned against: held the full workbook content in memory as a SECOND
+        // copy - next to the ClosedXML object model, which already weighs
+        // hundreds of megabytes on a 91 × 500 × 60 document.
         //
-        // ⚠ `DeleteOnClose`: файл зникає, щойно споживач закриє потік
-        // (`ExcelExportJob` бере його через `await using`). Прибирання за
-        // розкладом не потрібне — його не треба писати й не можна забути.
+        // ⚠ `DeleteOnClose`: the file disappears as soon as the consumer closes the stream
+        // (`ExcelExportJob` takes it via `await using`). Scheduled cleanup
+        // is not needed - there is nothing to write and nothing to forget.
         var output = TemporaryFile();
 
         try
@@ -330,13 +330,13 @@ public sealed class ExcelExporter(
     }
 
     /// <summary>
-    /// Аркуш шапки як форма «2. Contract» Land (аудит 2026-11 X-5, D-477): стовпці «підпис | значення», код поля — у
-    /// прихованому стовпці C; порядок і підписи — як у картці документа (<see cref="Ecr.Application.Documents.HeaderSheetLayout"/>).
-    /// Перша й активна вкладка книги (X-2). Без полів шапки в шаблоні аркуша нема.
+    /// Header sheet as the "2. Contract" form of Land (audit 2026-11 X-5, D-477): columns "label | value", the field code in
+    /// hidden column C; order and labels as on the document card (<see cref="Ecr.Application.Documents.HeaderSheetLayout"/>).
+    /// First and active tab of the workbook (X-2). If the template has no header fields, there is no sheet.
     /// </summary>
     /// <remarks>
-    /// X-4: службові рядки File Number / Version (з <see cref="ExcelExportOptions"/>; без значення — рядка немає) і
-    /// «Reporting period» (завжди, останнім) — другим аргументом <see cref="Ecr.Application.Documents.HeaderSheetLayout.Order"/>.
+    /// X-4: service rows File Number / Version (from <see cref="ExcelExportOptions"/>; no value - no row) and
+    /// "Reporting period" (always, last) - the second argument of <see cref="Ecr.Application.Documents.HeaderSheetLayout.Order"/>.
     /// </remarks>
     private async Task WriteHeaderSheetAsync(
         XLWorkbook workbook, TemplateVersionSnapshot snapshot, long documentId, ExcelExportOptions options,
@@ -359,8 +359,8 @@ public sealed class ExcelExporter(
         var fallbackName = Ecr.Application.Documents.HeaderExportLabels.Fallback.Sheet;
         var sheet = workbook.Worksheets.Add(UniqueName(CleanSheetName(labels.Sheet, fallbackName), usedNames));
 
-        // ✎ D-477 (X-2): перша вкладка, єдина вибрана й активна — Excel відкриває книгу на шапці. Інші вкладки явно
-        // знімаються з вибору: дві вибрані вкладки Excel відкриває групою («[Group]»), і правка однієї лягла б в обидві.
+        // ✎ D-477 (X-2): the first tab, the only selected and active one - Excel opens the workbook on the header. Other tabs are explicitly
+        // deselected: Excel opens two selected tabs as a group ("[Group]"), and an edit of one would land in both.
         sheet.Position = 1;
         foreach (var other in workbook.Worksheets)
         {
@@ -370,7 +370,7 @@ public sealed class ExcelExporter(
         sheet.TabSelected = true;
         sheet.SetTabActive();
 
-        // X-6: увесь текст — через WriteText, інакше ClosedXML відкидає початковий апостроф.
+        // X-6: all text goes through WriteText, otherwise ClosedXML drops the leading apostrophe.
         WriteText(sheet.Cell(1, 1), labels.Field);
         WriteText(sheet.Cell(1, 2), labels.Value);
         WriteText(sheet.Cell(1, 3), labels.Code);
@@ -407,14 +407,14 @@ public sealed class ExcelExporter(
 
             labelWidth = Math.Max(labelWidth, row.Label.Length);
 
-            // X-3: ширина — за тим, що видно (назва запису списку), а не за кодом у Text.
+            // X-3: width follows what is visible (the list record name), not the code in Text.
             valueWidth = Math.Max(valueWidth, (row.Value as string)?.Length ?? row.Text?.Length ?? 0);
         }
 
         sheet.Column(1).Width = Math.Min(labelWidth + ContentPadding, MaxHeaderLabelWidth);
 
-        // ✎ Приймання F13 (P3, L24): стовпець значень не вужчий за MinHeaderValueWidth — короткі значення давали ширину
-        // 7.7, і значення, дописане людиною в книзі, не читалося.
+        // ✎ F13 acceptance (P3, L24): the value column is no narrower than MinHeaderValueWidth - short values gave a width of
+        // 7.7, and a value typed by a person into the workbook could not be read.
         sheet.Column(2).Width = Math.Clamp(valueWidth + ContentPadding, MinHeaderValueWidth, MaxHeaderValueWidth);
         sheet.Column(1).Style.Alignment.WrapText = true;
         sheet.Column(2).Style.Alignment.WrapText = true;
@@ -423,18 +423,18 @@ public sealed class ExcelExporter(
         sheet.PageSetup.FitToPages(1, 0);
     }
 
-    /// <summary>X-5: найбільша ширина стовпця підписів аркуша шапки, символів (далі — перенос).</summary>
+    /// <summary>X-5: maximum width of the header sheet label column, in characters (beyond that - wrap).</summary>
     private const double MaxHeaderLabelWidth = 60;
 
-    /// <summary>X-5: найбільша ширина стовпця значень аркуша шапки, символів (далі — перенос, а не обріз).</summary>
+    /// <summary>X-5: maximum width of the header sheet value column, in characters (beyond that - wrap, not truncation).</summary>
     private const double MaxHeaderValueWidth = 80;
 
-    /// <summary>Приймання F13 (P3): найменша ширина стовпця значень аркуша шапки, символів.</summary>
+    /// <summary>F13 acceptance (P3): minimum width of the header sheet value column, in characters.</summary>
     private const double MinHeaderValueWidth = 30;
 
     /// <summary>
-    /// X-4 (рішення PO 11.11): службові рядки форми Contract — File Number і Version (ті самі підписи, що в картці
-    /// документа) — і звітний період вивантаження. Порядок у аркуші ставить <see cref="Ecr.Application.Documents.HeaderSheetLayout.Order"/>.
+    /// X-4 (PO decision 11.11): service rows of the Contract form - File Number and Version (the same labels as on the
+    /// document card) - and the export reporting period. The order on the sheet is set by <see cref="Ecr.Application.Documents.HeaderSheetLayout.Order"/>.
     /// </summary>
     private static List<Ecr.Application.Documents.HeaderExportRow> ServiceRows(
         ExcelExportOptions options, Ecr.Application.Documents.HeaderExportLabels labels)
@@ -457,7 +457,7 @@ public sealed class ExcelExporter(
         return rows;
     }
 
-    /// <summary>Порожній файл, який видаляє сам себе при закритті потоку.</summary>
+    /// <summary>Empty file that deletes itself when the stream is closed.</summary>
     private static FileStream TemporaryFile()
         => new(
             Path.Combine(Path.GetTempPath(), $"ecr-export-{Guid.NewGuid():N}.xlsx"),
@@ -468,24 +468,24 @@ public sealed class ExcelExporter(
             FileOptions.DeleteOnClose | FileOptions.Asynchronous);
 
     /// <summary>
-    /// Підганяє ширину колонок під РЯДКИ ЗАГОЛОВКІВ, а не під увесь аркуш.
+    /// Fits column widths to the HEADER ROWS, not to the whole sheet.
     /// </summary>
     /// <remarks>
-    /// ⛔ До директиви №14 §3.6 тут стояло <c>Columns().AdjustToContents()</c>
-    /// по всьому аркушу: ClosedXML міряє ширину ТЕКСТУ кожної комірки, тобто
-    /// на 500 × 60 це тридцять тисяч вимірювань шрифту на таблицю (виміряно:
-    /// 482 мс проти 5 мс на рядок заголовків).
+    /// ⛔ Before directive №14 §3.6 this held <c>Columns().AdjustToContents()</c>
+    /// over the whole sheet: ClosedXML measures the TEXT width of every cell, i.e.
+    /// at 500 × 60 that is thirty thousand font measurements per table (measured:
+    /// 482 ms versus 5 ms on a header row).
     ///
-    /// ⚠ Це ВИДИМА зміна, і назвати її чесніше, ніж замовчати: колонка з
-    /// довгими значеннями тепер не розсувається під них. Підписи колонок
-    /// видно повністю, довге значення — під обріз, як і в будь-якій книзі, де
-    /// ширину не чіпали.
+    /// ⚠ This is a VISIBLE change, and it is more honest to name it than to stay silent: a column with
+    /// long values no longer widens for them. Column labels
+    /// are fully visible, a long value is cut off, as in any workbook where
+    /// the width was not touched.
     ///
-    /// ⚠ Аркуш несе кілька таблиць із РІЗНИМИ заголовками, а
-    /// <c>AdjustToContents</c> приймає один діапазон рядків і кожним викликом
-    /// ПЕРЕЗАПИСУЄ ширину. Тому максимум по рядках заголовків береться тут
-    /// самостійно — інакше остання таблиця аркуша обрізала б заголовки всіх
-    /// попередніх.
+    /// ⚠ A sheet carries several tables with DIFFERENT headers, and
+    /// <c>AdjustToContents</c> accepts one row range and every call
+    /// OVERWRITES the width. So the maximum over header rows is taken here
+    /// manually - otherwise the last table of the sheet would truncate the headers of all
+    /// previous ones.
     /// </remarks>
     private static void AdjustHeaders(
         IXLWorksheet worksheet, List<int> headerRows, int lastColumn, List<int> contentLength)
@@ -507,8 +507,8 @@ public sealed class ExcelExporter(
             }
         }
 
-        // T4-04: ширина ще й під ВМІСТ (довжини зібрані при записі значень, без
-        // вимірювання шрифту — той і був дорогим), у межах [заголовок; MaxContentWidth].
+        // T4-04: width also fits the CONTENT (lengths collected while writing values, without
+        // font measuring - that was the expensive part), within [header; MaxContentWidth].
         for (var number = 1; number <= lastColumn; number++)
         {
             var content = number < contentLength.Count
@@ -519,16 +519,16 @@ public sealed class ExcelExporter(
         }
     }
 
-    /// <summary>Верхня межа ширини стовпця за вмістом, символів.</summary>
+    /// <summary>Upper bound of the column width by content, in characters.</summary>
     private const double MaxContentWidth = 50;
 
-    /// <summary>Запас на відступи й роздільники розрядів, символів.</summary>
+    /// <summary>Allowance for indents and digit separators, in characters.</summary>
     private const int ContentPadding = 2;
 
-    /// <summary>Запас на форматування числа (<c>0.000</c>, роздільники розрядів).</summary>
+    /// <summary>Allowance for number formatting (<c>0.000</c>, digit separators).</summary>
     private const int NumberFormatPadding = 4;
 
-    /// <summary>Підпис стовпця з підписами рядків — мовою експорту.</summary>
+    /// <summary>Label of the row-label column - in the export language.</summary>
     private static string RowLabelHeader(string language) => language switch
     {
         "ru" => "Строка",
@@ -536,7 +536,7 @@ public sealed class ExcelExporter(
         _ => "Row",
     };
 
-    /// <summary>Орієнтовна довжина відображення значення, символів.</summary>
+    /// <summary>Approximate display length of a value, in characters.</summary>
     private static int DisplayLength(CellValueData value)
     {
         if (value.ValueNumeric is { } number)
@@ -552,11 +552,11 @@ public sealed class ExcelExporter(
         return value.ValueDate is not null ? 10 : 8;
     }
 
-    /// <summary>Пише одну таблицю і повертає її блок у карті книги.</summary>
+    /// <summary>Writes one table and returns its block in the workbook map.</summary>
     /// <remarks>
-    /// ⚠ Метод СИНХРОННИЙ і рядки з комірками приймає готовими. До директиви
-    /// №14 §3.6 він сам ходив у базу двічі — і робив це на кожну з ~90 таблиць
-    /// документа.
+    /// ⚠ The method is SYNCHRONOUS and takes rows with cells ready-made. Before directive
+    /// №14 §3.6 it went to the database twice itself - and did so for each of the ~90 tables
+    /// of the document.
     /// </remarks>
     private ExcelTableBlock WriteTable(
         IXLWorksheet worksheet,
@@ -576,9 +576,9 @@ public sealed class ExcelExporter(
         List<int> contentLength,
         IReadOnlyList<Ecr.Domain.Entities.Documents.CellStyle>? userStyles = null)
     {
-        // ⛔ S6: колонка під забороною — як прихована: ні заголовка, ні значень.
-        // Формула, що посилається на неї, не транслюється (`#REF!` →
-        // `FormulaTranslator.IsBroken`) і лишається значенням.
+        // ⛔ S6: a forbidden column is treated like a hidden one: no header, no values.
+        // A formula referring to it is not translated (`#REF!` →
+        // `FormulaTranslator.IsBroken`) and stays a value.
         var columns = table.Columns
             .Where(c => !c.IsDeleted && !c.IsHidden
                         && options.HiddenColumnDefIds?.Contains(c.Id) != true)
@@ -589,17 +589,17 @@ public sealed class ExcelExporter(
         worksheet.Cell(titleRow, 1).Value = table.NameL10n.Get(options.Language) ?? table.Code;
         worksheet.Cell(titleRow, 1).Style.Font.Bold = true;
 
-        // Групи заголовків колонок: рядки груп лежать між назвою таблиці й рядком підписів колонок;
-        // рядок підписів лишається ОСТАННІМ рядком шапки (HeaderRow). Без груп - рівно як раніше.
+        // Column header groups: group rows lie between the table name and the column label row;
+        // the label row stays the LAST header row (HeaderRow). Without groups - exactly as before.
         var groupPaths = HeaderGroupPaths(table, columns);
         var groupRows = groupPaths.Count == 0 ? 0 : groupPaths.Max(p => p.Count);
         var headerRow = titleRow + 1 + groupRows;
         var columnRefs = new List<ExcelColumnRef>(columns.Count);
         var columnNumbers = new Dictionary<int, int>(columns.Count);
 
-        // Стиль заголовка — один на всю таблицю (обидві його складові,
-        // `MarkHeader` і `HeaderStyleId`, належать ТАБЛИЦІ, не колонці), тож
-        // будується раз і лягає на весь рядок заголовків одним присвоєнням.
+        // The header style is one for the whole table (both its parts,
+        // `MarkHeader` and `HeaderStyleId`, belong to the TABLE, not a column), so it is
+        // built once and applied to the whole header row in one assignment.
         var headerStyleValue = styleSource.Fresh();
         styleMapper.MarkHeader(headerStyleValue);
 
@@ -635,15 +635,15 @@ public sealed class ExcelExporter(
             WriteGroupRows(worksheet, groupPaths, groupRows, titleRow + 1, headerStyleValue, options.Language, contentLength);
         }
 
-        // Порядок рядків — за описом шаблону, а рядки без опису — у порядку
-        // появи (ідентифікатор рядка). Порядок «як прийшло з бази» змінювався б
-        // від запуску до запуску, і diff двох вивантажень показував би зміни там,
-        // де їх немає.
+        // Row order follows the template description, and rows without a description go in the order of
+        // appearance (row identifier). An order "as it came from the database" would change
+        // from run to run, and a diff of two exports would show changes where
+        // there are none.
         //
-        // ⛔ `V-10`: це ТЕ САМЕ правило, що в сітці (`GetTableSliceHandler`:
-        // `Ordinal`, потім `RowId`). Доти рядки без опису йшли за ключем
-        // ОРДИНАЛЬНО — `R1, R10, …, R18, R2` — і книга не збігалася з екраном, з
-        // якого її вивантажили.
+        // ⛔ `V-10`: this is the SAME rule as in the grid (`GetTableSliceHandler`:
+        // `Ordinal`, then `RowId`). Before that, rows without a description went by key
+        // ORDINALLY - `R1, R10, …, R18, R2` - and the workbook did not match the screen it
+        // was exported from.
         var keys = rowIds.Keys
             .OrderBy(k => snapshot.RowsByKey.TryGetValue((table.Id, k), out var def) ? def.Ordinal : int.MaxValue)
             .ThenBy(k => rowIds[k])
@@ -662,8 +662,8 @@ public sealed class ExcelExporter(
         StyleDataColumns(worksheet, columns, styleMap, styleSource, options, headerRow, keys.Count);
         WriteValues(worksheet, cells, rowIds, columns, columnNumbers, rowNumbers, lookups, contentLength);
 
-        // T4-04: підписи рядків — у стовпці ПРАВОРУЧ від колонок даних. Номери
-        // колонок даних (а з ними карта й імпорт) лишаються тими самими.
+        // T4-04: row labels go in the column RIGHT of the data columns. The numbers of
+        // data columns (and with them the map and import) stay the same.
         var labelColumn = columns.Count + 1;
         worksheet.Cell(headerRow, labelColumn).Value = RowLabelHeader(options.Language);
         worksheet.Cell(headerRow, labelColumn).Style = headerStyleValue;
@@ -679,15 +679,15 @@ public sealed class ExcelExporter(
             Widen(contentLength, labelColumn, text.Length);
         }
 
-        // D-393: порядок шарів — колонка < РЯДОК < користувач < умовний формат. Стиль рядка шаблону
-        // (`RowDef.StyleId`, як `RowDto.Style` у зрізі) — після стилю колонки, до користувацького кольору.
+        // D-393: layer order - column < ROW < user < conditional format. The template row style
+        // (`RowDef.StyleId`, as `RowDto.Style` in the slice) - after the column style, before the user colour.
         if (options.IncludeStyles)
         {
             ApplyRowStyles(worksheet, snapshot, table, keys, rowNumbers, columns.Count, styleMap);
         }
 
-        // CELL-STYLE L3b: користувацьке оформлення — ПІСЛЯ стилю колонки й рядка, ДО умовного форматування
-        // (порядок шарів сітки: колонка < рядок < користувач < умовний формат).
+        // CELL-STYLE L3b: user formatting - AFTER the column and row style, BEFORE conditional formatting
+        // (grid layer order: column < row < user < conditional format).
         ApplyUserStyles(worksheet, userStyles, rowIds, columnNumbers, rowNumbers);
 
         ApplyConditionalFormats(
@@ -699,8 +699,8 @@ public sealed class ExcelExporter(
     }
 
     /// <summary>
-    /// Для кожної колонки книги - ланцюг її груп від кореня до найближчої (порожній - колонка без групи).
-    /// Порожній результат - у таблиці немає жодної групи з видимими колонками.
+    /// For each workbook column - the chain of its groups from the root to the nearest one (empty - a column without a group).
+    /// An empty result - the table has no group with visible columns.
     /// </summary>
     private static List<List<ColumnHeaderGroupDef>> HeaderGroupPaths(TableDef table, List<ColumnDef> columns)
     {
@@ -718,7 +718,7 @@ public sealed class ExcelExporter(
             var path = new List<ColumnHeaderGroupDef>();
             var id = column.HeaderGroupId;
 
-            // Глибина обмежена MaxDepth: дерево з циклом (поза правилами) не зациклить експорт.
+            // Depth is limited by MaxDepth: a tree with a cycle (outside the rules) will not make export loop.
             while (id is { } current && byId.TryGetValue(current, out var group) && path.Count < ColumnHeaderGroupDef.MaxDepth)
             {
                 path.Insert(0, group);
@@ -732,8 +732,8 @@ public sealed class ExcelExporter(
     }
 
     /// <summary>
-    /// Пише рядки груп: рівень k - рядок <c>firstRow + k</c>; суміжні колонки однієї групи на рівні - одна об'єднана комірка.
-    /// Колонка з неглибоким ланцюгом залишає нижчі рівні порожніми (підпис колонки - в останньому рядку шапки).
+    /// Writes group rows: level k - row <c>firstRow + k</c>; adjacent columns of one group at a level - one merged cell.
+    /// A column with a shallow chain leaves lower levels empty (the column label is in the last header row).
     /// </summary>
     private static void WriteGroupRows(
         IXLWorksheet worksheet,
@@ -755,7 +755,7 @@ public sealed class ExcelExporter(
                 var group = level < paths[start].Count ? paths[start][level] : null;
                 var end = start;
 
-                // Ділянка: ті самі групи на ВСІХ рівнях до поточного (рівні вище вже об'єднані по-своєму).
+                // Span: the same groups at ALL levels up to the current one (higher levels are already merged in their own way).
                 while (group is not null
                        && end + 1 < paths.Count
                        && level < paths[end + 1].Count
@@ -786,7 +786,7 @@ public sealed class ExcelExporter(
         }
     }
 
-    /// <summary>Чи збігаються ланцюги груп двох колонок до рівня <paramref name="level"/> включно.</summary>
+    /// <summary>Whether the group chains of two columns match up to and including level <paramref name="level"/>.</summary>
     private static bool SamePrefix(List<ColumnHeaderGroupDef> a, List<ColumnHeaderGroupDef> b, int level)
     {
         for (var i = 0; i <= level; i++)
@@ -801,26 +801,26 @@ public sealed class ExcelExporter(
     }
 
     /// <summary>
-    /// Кладе стиль колонки на ВЕСЬ її стовпчик даних одним присвоєнням.
+    /// Puts the column style on its WHOLE data column in one assignment.
     /// </summary>
     /// <remarks>
-    /// ⛔ До директиви №14 §3.6 ці самі чотири виклики <c>StyleMapper</c>
-    /// робилися на КОЖНУ комірку таблиці, зокрема на порожню (<c>continue</c>
-    /// стояв ПІСЛЯ них). Усі три складові стилю — <c>StyleId</c>,
-    /// <c>DisplayFormat</c>/<c>Scale</c> і ознака обчисленої — належать
-    /// КОЛОНЦІ, тобто на 500 рядків та сама робота повторювалася 500 разів.
-    /// Виміряно на 500 × 60: 530 мс проти 47 мс.
+    /// ⛔ Before directive №14 §3.6 these same four <c>StyleMapper</c> calls
+    /// were made for EVERY table cell, including an empty one (<c>continue</c>
+    /// came AFTER them). All three style parts - <c>StyleId</c>,
+    /// <c>DisplayFormat</c>/<c>Scale</c> and the calculated flag - belong
+    /// to the COLUMN, i.e. for 500 rows the same work was repeated 500 times.
+    /// Measured at 500 × 60: 530 ms versus 47 ms.
     ///
-    /// ⚠ Стиль лягає на ДІАПАЗОН, а не на стовпець аркуша
-    /// (<c>worksheet.Column(n).Style</c>), хоча той був би ще вчетверо
-    /// дешевшим. Аркуш несе кілька таблиць одна під одною, і стовпець аркуша
-    /// перетинає їх усі: стиль стовпця пофарбував би і чужі таблиці, і
-    /// порожнечу під останньою — до самого низу аркуша. Виміряно й перевірено
-    /// на порожній комірці поза діапазоном.
+    /// ⚠ The style goes on a RANGE, not on the sheet column
+    /// (<c>worksheet.Column(n).Style</c>), although that would be four times
+    /// cheaper still. A sheet carries several tables one under another, and a sheet column
+    /// crosses them all: a column style would paint both other tables and
+    /// the emptiness under the last one - to the very bottom of the sheet. Measured and verified
+    /// on an empty cell outside the range.
     ///
-    /// ⚠ Порожні комірки діапазону лишаються оформленими — так було й до
-    /// зміни. Обчислена колонка, у якій ще нічого не ввели, мусить бути сірою:
-    /// саме це попереджає користувача, що правка буде відхилена.
+    /// ⚠ Empty cells of the range stay formatted - as they did before the
+    /// change. A calculated column in which nothing has been entered yet must be grey:
+    /// this is what warns the user that an edit will be rejected.
     /// </remarks>
     private void StyleDataColumns(
         IXLWorksheet worksheet,
@@ -851,10 +851,10 @@ public sealed class ExcelExporter(
 
             styleMapper.ApplyNumberFormat(style, column.DisplayFormat, column.Scale);
 
-            // ⛔ Y5-06 (аудит 7): текстова колонка — текстовим форматом `@`. Інакше
-            // набране в порожню комірку «12.50» чи «01.10» Excel перетворював на число
-            // (12.5, втрачений нуль), і імпорт отримував не те, що людина бачила, коли
-            // набирала. Власний формат колонки (`DisplayFormat`) лишається її.
+            // ⛔ Y5-06 (audit 7): a text column gets the text format `@`. Otherwise
+            // "12.50" or "01.10" typed into an empty cell Excel turned into a number
+            // (12.5, a lost zero), and import got something other than what the person saw when
+            // typing. The column's own format (`DisplayFormat`) stays its own.
             if (column.DataType == CellDataType.String && string.IsNullOrWhiteSpace(column.DisplayFormat))
             {
                 style.NumberFormat.Format = "@";
@@ -862,9 +862,9 @@ public sealed class ExcelExporter(
 
             if (IsCalculated(column))
             {
-                // ⚠ Обчислена комірка позначається ще до того, як у неї
-                // щось запишуть: при зворотному імпорті правку буде
-                // відхилено, і без позначки це виглядало б як втрата роботи.
+                // ⚠ A calculated cell is marked even before anything
+                // is written to it: on reverse import an edit will be
+                // rejected, and without the mark it would look like lost work.
                 styleMapper.MarkCalculated(style);
             }
 
@@ -872,18 +872,18 @@ public sealed class ExcelExporter(
         }
     }
 
-    /// <summary>Пише значення — і лише їх.</summary>
+    /// <summary>Writes values - and only them.</summary>
     /// <remarks>
-    /// ⛔ Обхід іде по ЗРІЗУ, а не по сітці «рядки × колонки». Зріз порожніх
-    /// комірок не повертає (ФВ-3.8), тож на документі, заповненому на десяту
-    /// частину, це десята частина роботи. Обхід сіткою робив би
-    /// <c>worksheet.Cell(r, c)</c> для кожної комірки — тобто матеріалізував
-    /// би її в книзі — і лише потім з'ясовував, що писати нема чого.
+    /// ⛔ The walk goes over the SLICE, not over a "rows × columns" grid. The slice does not return empty
+    /// cells (FR-3.8), so on a document filled to a tenth
+    /// this is a tenth of the work. A grid walk would do
+    /// <c>worksheet.Cell(r, c)</c> for every cell - i.e. materialize
+    /// it in the workbook - and only then find out there is nothing to write.
     ///
-    /// ⚠ Комірки рядків, яких немає в переліку ключів, ВІДКИДАЮТЬСЯ (перевірка
-    /// <c>rowKeys</c>), як і комірки прихованих та видалених колонок
-    /// (перевірка <c>columnNumbers</c>) — обидві множини звужені навмисно, і
-    /// мовчазний пропуск тут правильний: ці комірки не мають місця в книзі.
+    /// ⚠ Cells of rows that are not in the key list are DISCARDED (the <c>rowKeys</c>
+    /// check), as are cells of hidden and deleted columns
+    /// (the <c>columnNumbers</c> check) - both sets are narrowed deliberately, and
+    /// a silent skip is right here: these cells have no place in the workbook.
     /// </remarks>
     private static void WriteValues(
         IXLWorksheet worksheet,
@@ -931,7 +931,7 @@ public sealed class ExcelExporter(
         }
     }
 
-    /// <summary>Запам'ятовує найбільшу довжину вмісту стовпця аркуша.</summary>
+    /// <summary>Remembers the greatest content length of a sheet column.</summary>
     private static void Widen(List<int> contentLength, int column, int length)
     {
         while (contentLength.Count <= column)
@@ -946,9 +946,9 @@ public sealed class ExcelExporter(
     }
 
     /// <summary>
-    /// Стиль РЯДКА шаблону (<c>RowDef.StyleId</c> -> <c>StyleDef</c>) на комірки даних рядка — поверх стилю
-    /// колонки, під користувацьким кольором і умовним форматуванням (D-393). Той самий стиль, що віддає зріз
-    /// у <c>RowDto.Style</c>; рядок без опису в шаблоні чи без стилю не чіпається.
+    /// Template ROW style (<c>RowDef.StyleId</c> -> <c>StyleDef</c>) onto the row's data cells - over the column
+    /// style, under the user colour and conditional formatting (D-393). The same style that the slice gives
+    /// in <c>RowDto.Style</c>; a row without a template description or without a style is not touched.
     /// </summary>
     private void ApplyRowStyles(
         IXLWorksheet worksheet,
@@ -977,12 +977,12 @@ public sealed class ExcelExporter(
     }
 
     /// <summary>
-    /// Користувацьке оформлення комірок (заливка, колір тексту, жирність) поверх стилю колонки.
+    /// User formatting of cells (fill, text colour, bold) over the column style.
     /// </summary>
     /// <remarks>
-    /// ⚠ Лише комірки, чиї рядок і колонка є в книзі: схована/заборонена колонка (S6) і невидимий рядок
-    /// у <paramref name="columnNumbers"/>/<paramref name="rowNumbers"/> не потрапляють — оформлення таких
-    /// комірок мовчки пропускається, як і їх значення.
+    /// ⚠ Only cells whose row and column are in the workbook: a hidden/forbidden column (S6) and an invisible row
+    /// absent from <paramref name="columnNumbers"/>/<paramref name="rowNumbers"/> are not included - the formatting of such
+    /// cells is silently skipped, like their values.
     /// </remarks>
     private void ApplyUserStyles(
         IXLWorksheet worksheet,
@@ -1020,8 +1020,8 @@ public sealed class ExcelExporter(
     }
 
     /// <summary>
-    /// Умовне форматування поверх стилю колонки (ФВ-2.6/2.7): лише колонки,
-    /// що мають правила; порожня комірка оцінюється як <c>null</c>, як у сітці.
+    /// Conditional formatting over the column style (FR-2.6/2.7): only columns
+    /// that have rules; an empty cell is evaluated as <c>null</c>, as in the grid.
     /// </summary>
     private void ApplyConditionalFormats(
         IXLWorksheet worksheet,
@@ -1046,8 +1046,8 @@ public sealed class ExcelExporter(
                 Ecr.Expressions.Evaluation.CellValueMapping.ToRuleValue(cell.Value);
         }
 
-        // ⛔ Нерозкриття: колонка-джерело правила («статус рядка») береться ЛИШЕ з колонок, що потрапили в книгу
-        // (`columns` — без прихованих і заборонених доступом); невидима → правило не застосовується.
+        // ⛔ Non-disclosure: a rule's source column ("row status") is taken ONLY from columns that made it into the workbook
+        // (`columns` - without hidden and access-forbidden ones); invisible → the rule is not applied.
         var byCode = columns
             .GroupBy(c => c.Code, StringComparer.Ordinal)
             .ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
@@ -1065,7 +1065,7 @@ public sealed class ExcelExporter(
                 var rowId = rowIds[rowKey];
                 values.TryGetValue((rowId, column.Id), out var value);
 
-                // LP-30: власне значення колонки-довідника для текстових правил — КОД запису, а не Id (як у сітці).
+                // LP-30: a reference-book column's own value for text rules is the record CODE, not the Id (as in the grid).
                 if (column.LookupRegistryDefId is { } ownRegistry && lookups.TryGetValue(ownRegistry, out var ownEntries))
                 {
                     value = Ecr.Application.Templates.ConditionalFormatEvaluator.WithEntryCode(value, ownEntries);
@@ -1084,7 +1084,7 @@ public sealed class ExcelExporter(
 
                         values.TryGetValue((rowId, source.Id), out found);
 
-                        // Довідник — КОД запису (як у книзі), а не Id.
+                        // Reference book - the record CODE (as in the workbook), not the Id.
                         if (source.LookupRegistryDefId is { } registryId && lookups.TryGetValue(registryId, out var entries))
                         {
                             found = Ecr.Application.Templates.ConditionalFormatEvaluator.WithEntryCode(found, entries);
@@ -1103,24 +1103,24 @@ public sealed class ExcelExporter(
     }
 
     /// <summary>
-    /// Кладе рядок у комірку ЯК ТЕКСТ (PM-PASS-A-P3 п.5).
+    /// Puts a string into a cell AS TEXT (PM-PASS-A-P3 item 5).
     /// </summary>
-    /// <param name="cell">Комірка.</param>
-    /// <param name="text">Текст значення.</param>
+    /// <param name="cell">Cell.</param>
+    /// <param name="text">Value text.</param>
     public static void WriteText(IXLCell cell, string text)
     {
         ArgumentNullException.ThrowIfNull(cell);
 
-        // ⚠ ClosedXML читає початковий апостроф присвоєного рядка як «префікс тексту» Excel і ВІДКИДАЄ його зі
-        // значення - реімпорт показував би це як зміну. Зайвий апостроф попереду з'їдається замість справжнього.
+        // ⚠ ClosedXML reads the leading apostrophe of an assigned string as Excel's "text prefix" and DROPS it from
+        // the value - re-import would show this as a change. An extra apostrophe in front is eaten instead of the real one.
         cell.Value = text.StartsWith('\'') ? "'" + text : text;
     }
 
-    /// <summary>Кладе значення комірки за її типом.</summary>
+    /// <summary>Puts a cell value by its type.</summary>
     /// <remarks>
-    /// ⚠ Тип береться з <c>ColumnDef</c>, а не «як лежить». Число, записане
-    /// текстом, в Excel не підсумовується, а дата, записана числом, показує
-    /// 45 000 — обидва випадки виглядають як зіпсовані дані, хоча дані цілі.
+    /// ⚠ The type is taken from <c>ColumnDef</c>, not "as it lies". A number stored
+    /// as text is not summed in Excel, and a date stored as a number shows
+    /// 45 000 - both cases look like corrupted data, although the data is intact.
     /// </remarks>
     private static void WriteValue(
         IXLCell cell,
@@ -1143,7 +1143,7 @@ public sealed class ExcelExporter(
                 else if (column.DataType is CellDataType.Formula or CellDataType.Calculated
                     && value.ValueString is { } formulaText)
                 {
-                    // Текстовий результат (міст, «No - Нет») — рядкова клітинка.
+                    // Text result (bridge, "No - Нет") - a string cell.
                     cell.Value = formulaText;
                 }
 
@@ -1166,9 +1166,9 @@ public sealed class ExcelExporter(
                 break;
 
             case CellDataType.Lookup:
-                // ⚠ У книгу йде КОД запису довідника, а не його ідентифікатор.
-                // Ідентифікатор нічого не означає для людини і не переживає
-                // перенесення між середовищами; код — переживає.
+                // ⚠ The reference book RECORD CODE goes into the workbook, not its identifier.
+                // The identifier means nothing to a person and does not survive
+                // transfer between environments; the code does.
                 if (value.ValueRegistryEntryId is { } entryId
                     && column.LookupRegistryDefId is { } registryId
                     && lookups.TryGetValue(registryId, out var entries)
@@ -1201,27 +1201,27 @@ public sealed class ExcelExporter(
         }
     }
 
-    /// <summary>Пише формули другим проходом, коли всі координати вже відомі.</summary>
+    /// <summary>Writes formulas in a second pass, when all coordinates are already known.</summary>
     /// <remarks>
-    /// ⚠ Саме другим проходом. Формула може посилатися на таблицю, яку ще не
-    /// вивантажили; трансляція під час першого проходу давала б
-    /// <c>#REF!</c> залежно від порядку аркушів — тобто відтворювано неправильно.
+    /// ⚠ Precisely a second pass. A formula may refer to a table that has not yet been
+    /// exported; translating during the first pass would give
+    /// <c>#REF!</c> depending on sheet order - i.e. reproducibly wrong.
     ///
-    /// ⛔ `V-10`: формула лягає рівно туди, де її рахує система
-    /// (<c>RecalculationService.Targets</c>), і транслюється ОКРЕМО для кожної
-    /// комірки — з таблицею й рядком цієї комірки: <c>[A] * 2</c> у рядку 7 — це
-    /// <c>A7*2</c>, а не <c>#REF!*2</c>. Доти формула колонки транслювалася один
-    /// раз без контексту і клалася лише в ПЕРШИЙ рядок.
+    /// ⛔ `V-10`: a formula goes exactly where the system calculates it
+    /// (<c>RecalculationService.Targets</c>), and is translated SEPARATELY for each
+    /// cell - with that cell's table and row: <c>[A] * 2</c> in row 7 is
+    /// <c>A7*2</c>, not <c>#REF!*2</c>. Before that a column formula was translated once
+    /// without context and put only in the FIRST row.
     ///
-    /// ⚠ Рішення для того, що відтворити не можна (посилання на інший період,
-    /// предикат, діалект методології, невідома функція): комірка лишається
-    /// ЗНАЧЕННЯМ, без формули. Excel не показує <c>#REF!</c> там, де в системі
-    /// число, а імпорт однаково не бере з обчислюваної комірки нічого. Так само —
-    /// для комірки, на яку претендують ДВІ формули (колонки й рядка): яка з них
-    /// правильна, вирішує перерахунок, а не книга.
+    /// ⚠ Decision for what cannot be reproduced (a reference to another period,
+    /// a predicate, a methodology dialect, an unknown function): the cell stays
+    /// a VALUE, without a formula. Excel does not show <c>#REF!</c> where the system has
+    /// a number, and import takes nothing from a calculated cell anyway. Likewise
+    /// for a cell claimed by TWO formulas (column and row): which of them is
+    /// right is decided by the recalculation, not the workbook.
     ///
-    /// ⚠ Формула рядка БЕЗ колонки («усі колонки рядка») у книгу не пишеться:
-    /// вона лягла б і в текстові колонки, і в дати.
+    /// ⚠ A row formula WITHOUT a column ("all columns of the row") is not written to the workbook:
+    /// it would land in both text columns and dates.
     /// </remarks>
     private void WriteFormulas(
         XLWorkbook workbook,
@@ -1229,8 +1229,8 @@ public sealed class ExcelExporter(
         IReadOnlyList<ExcelTableBlock> blocks,
         IReadOnlyList<FormulaDependency> graph)
     {
-        // ⛔ RS: посилання формули адресують ТАБЛИЦІ СВОГО «виду» — копія читає таблиці своєї копії, решту аркушів —
-        // оригінали (як і перерахунок: `CopyScope`). Мапа координат будується раз на копію (`0` — оригінали).
+        // ⛔ RS: formula references address the TABLES OF THEIR OWN "view" - a copy reads the tables of its copy, other sheets read the
+        // originals (like the recalculation: `CopyScope`). The coordinate map is built once per copy (`0` - the originals).
         var allTables = snapshot.Sheets.SelectMany(s => s.Tables).ToDictionary(t => t.Id);
         var coordinatesByCopy = new Dictionary<long, Dictionary<(string, string, string), string>>();
 
@@ -1249,10 +1249,10 @@ public sealed class ExcelExporter(
             return found;
         }
 
-        // ⛔ ФВ-0.2: діапазон формули — ті рядки, які розкрила ПУБЛІКАЦІЯ, а не все між кінцями за
-        // макетом книги (макет іде за поточним Ordinal, який презентаційна правка могла змінити).
-        // Граф порожній (чернетка, експортер без порту) — `PublishedRangesOf` дає `null`, і діапазон,
-        // як і раніше, за макетом: перерахунок тоді теж читає поточний порядок.
+        // ⛔ FR-0.2: a formula range is the rows that PUBLICATION expanded, not everything between the ends per the
+        // workbook layout (the layout follows the current Ordinal, which a presentational edit could have changed).
+        // The graph is empty (draft, exporter without the port) - `PublishedRangesOf` gives `null`, and the range,
+        // as before, follows the layout: the recalculation then also reads the current order.
         var edgesByFormula = Ecr.Application.Recalculation.PublishedRanges.EdgesByFormula(graph);
         var resolver = new Ecr.Expressions.Binding.ReferenceResolver(snapshot);
         var rangesByFormula = new Dictionary<int, IReadOnlyDictionary<int, IReadOnlyList<string>>?>();
@@ -1282,7 +1282,7 @@ public sealed class ExcelExporter(
             return ranges;
         }
 
-        // RS: за БЛОКАМИ (оригінал і кожна копія — свій блок), а не за таблицями шаблону.
+        // RS: by BLOCKS (the original and each copy - its own block), not by template tables.
         foreach (var block in blocks)
         {
             if (!allTables.TryGetValue(block.TableDefId, out var table) || table.IsDeleted)
@@ -1334,7 +1334,7 @@ public sealed class ExcelExporter(
         }
     }
 
-    /// <summary>Рядки блоку, які обчислює формула, — те саме правило, що в перерахунку.</summary>
+    /// <summary>Block rows that the formula calculates - the same rule as in the recalculation.</summary>
     private static IEnumerable<ExcelRowRef> Rows(TableDef table, ExcelTableBlock block, FormulaDef formula)
     {
         if (formula.Scope == FormulaScope.Column)
@@ -1349,7 +1349,7 @@ public sealed class ExcelExporter(
             : block.Rows.Where(r => string.Equals(r.RowKey, rowKey, StringComparison.Ordinal));
     }
 
-    /// <summary>Мапа <c>(TableCode, RowKey, ColumnCode)</c> → адреса Excel.</summary>
+    /// <summary>Map <c>(TableCode, RowKey, ColumnCode)</c> → Excel address.</summary>
     private static Dictionary<(string, string, string), string> Coordinates(
         IReadOnlyList<ExcelTableBlock> blocks)
     {
@@ -1357,8 +1357,8 @@ public sealed class ExcelExporter(
 
         foreach (var block in blocks)
         {
-            // ⛔ X-7 (аудит 2026-11): апостроф усередині назви аркуша в посиланні — подвоєний
-            // (синтаксис Excel: 'Operator''s site'!B3), інакше формула синтаксично зламана.
+            // ⛔ X-7 (audit 2026-11): an apostrophe inside a sheet name in a reference is doubled
+            // (Excel syntax: 'Operator''s site'!B3), otherwise the formula is syntactically broken.
             var quotedSheetName = block.SheetName.Replace("'", "''", StringComparison.Ordinal);
 
             foreach (var column in block.Columns)
@@ -1367,9 +1367,9 @@ public sealed class ExcelExporter(
 
                 foreach (var row in block.Rows)
                 {
-                    // Ім'я аркуша в посиланні — в апострофах: коди аркушів
-                    // бувають із пробілами, і без них Excel читає формулу до
-                    // першого пробілу.
+                    // A sheet name in a reference is in apostrophes: sheet codes
+                    // can contain spaces, and without them Excel reads the formula up to the
+                    // first space.
                     map[(block.TableCode, row.RowKey, column.Code)] =
                         $"'{quotedSheetName}'!{letter}{row.Number.ToString(CultureInfo.InvariantCulture)}";
                 }
@@ -1379,11 +1379,11 @@ public sealed class ExcelExporter(
         return map;
     }
 
-    /// <summary>Коди записів довідників, використаних колонками підстановки.</summary>
+    /// <summary>Codes of reference book records used by lookup columns.</summary>
     /// <remarks>
-    /// По довіднику, а не по комірці: у таблиці на 500 рядків та сама
-    /// підстановка зустрічається 500 разів, і запит на кожну означав би 500
-    /// звернень заради двох десятків кодів.
+    /// Per reference book, not per cell: in a 500-row table the same
+    /// lookup occurs 500 times, and a query for each would mean 500
+    /// calls for the sake of two dozen codes.
     /// </remarks>
     private async Task<IReadOnlyDictionary<int, IReadOnlyDictionary<long, string>>> LookupsAsync(
         TemplateVersionSnapshot snapshot, CancellationToken ct)
@@ -1398,7 +1398,7 @@ public sealed class ExcelExporter(
 
         foreach (var registryId in registryIds)
         {
-            // Permits PRMG: для цілі-групи - записи реєстрів-членів із підписом «номер — тип» (номер унікальний лише в типі).
+            // Permits PRMG: for a group target - records of member registries labelled "number - type" (the number is unique only within a type).
             var entries = await Ecr.Application.Permits.Groups.LookupTargetEntries
                 .ListAsync(registries, groups, registryId, ct).ConfigureAwait(false);
 
@@ -1413,18 +1413,18 @@ public sealed class ExcelExporter(
     }
 
     /// <summary>
-    /// Кладе карту книги в прихований аркуш.
+    /// Puts the workbook map into the hidden sheet.
     /// </summary>
     /// <remarks>
-    /// ⛔ Карта пишеться ШМАТКАМИ по рядках: у комірку Excel не влазить більше
-    /// за 32 767 символів, а карта реального документа — це сотні кілобайт
-    /// (`A7-29`). Одне значення падало на кожному несинтетичному документі,
-    /// причому вже після побудови всієї книги.
+    /// ⛔ The map is written in CHUNKS by rows: a cell in Excel cannot hold more
+    /// than 32 767 characters, and a real document's map is hundreds of kilobytes
+    /// (`A7-29`). A single value failed on every non-synthetic document,
+    /// and only after the whole workbook had been built.
     ///
-    /// ⚠ Шматки йдуть у стовпець A по одному на рядок і збираються назад
-    /// простою склейкою. Ділити JSON по рядках-полях було б охайніше на
-    /// вигляд і крихкіше по суті: будь-яка зміна форми карти зламала б
-    /// зчитування старих книг.
+    /// ⚠ Chunks go in column A one per row and are reassembled by
+    /// simple concatenation. Splitting the JSON by field rows would look neater
+    /// and be more fragile in substance: any change to the map shape would break
+    /// reading of old workbooks.
     /// </remarks>
     private static void WriteMap(XLWorkbook workbook, ExcelWorkbookMap map)
     {
@@ -1442,13 +1442,13 @@ public sealed class ExcelExporter(
         sheet.Hide();
     }
 
-    /// <summary>Блоки карти з відбитками комірок кожного рядка: обчислюваних (P3) і введених (AN-118).</summary>
+    /// <summary>Map blocks with cell fingerprints of each row: calculated (P3) and entered (AN-118).</summary>
     /// <remarks>
-    /// ⛔ AN-118 (R1-01): відбиток введених комірок — те, що стояло в книзі на
-    /// ЕКСПОРТІ; без нього перегляд не відрізнить правку людини від значення,
-    /// яке лишилося з експорту, у рядку, зміненому після вивантаження.
-    /// ⚠ Рахується з аркуша вже ПІСЛЯ запису значень — тим самим правилом
-    /// (<see cref="CalculatedCellFingerprint.Of"/>), яким імпорт читатиме книгу.
+    /// ⛔ AN-118 (R1-01): the fingerprint of entered cells is what stood in the workbook at
+    /// EXPORT; without it the preview cannot tell a person's edit from a value
+    /// that remained from export, in a row changed after the export.
+    /// ⚠ Computed from the sheet already AFTER values are written - by the same rule
+    /// (<see cref="CalculatedCellFingerprint.Of"/>) by which import will read the workbook.
     /// </remarks>
     private static List<ExcelTableBlock> Fingerprinted(XLWorkbook workbook, IReadOnlyList<ExcelTableBlock> blocks)
         => [.. blocks.Select(block =>
@@ -1463,8 +1463,8 @@ public sealed class ExcelExporter(
 
             var worksheet = workbook.Worksheet(block.SheetName);
 
-            // ⛔ Y5-01: відбитки підписів рядків і заголовків колонок — імпорт звіряє з ними,
-            // чи не відсортовано, не вставлено й не видалено рядки чи колонки в Excel.
+            // ⛔ Y5-01: fingerprints of row labels and column headers - import checks against them
+            // that rows or columns have not been sorted, inserted or deleted in Excel.
             return LayoutFingerprint.Stamp(worksheet, block with
             {
                 Rows = [.. block.Rows.Select(row => row with
@@ -1475,16 +1475,16 @@ public sealed class ExcelExporter(
             });
         })];
 
-    /// <summary>Чи рахує комірки цієї колонки система.</summary>
+    /// <summary>Whether the system calculates the cells of this column.</summary>
     private static bool IsCalculated(ColumnDef column)
         => column.DataType is CellDataType.Formula or CellDataType.Calculated || column.IsReadOnly;
 
-    /// <summary>Ім'я аркуша: коротке, без заборонених символів і унікальне.</summary>
+    /// <summary>Sheet name: short, without forbidden characters and unique.</summary>
     /// <remarks>
-    /// ⚠ Excel мовчки відмовляється створювати аркуш із задовгим або
-    /// повторним іменем. Різати й розводити імена треба тут, інакше експорт
-    /// падає на книзі, у якій два аркуші починаються однаково — а в реальних
-    /// шаблонах вони так і починаються.
+    /// ⚠ Excel silently refuses to create a sheet with a too long or
+    /// duplicate name. Truncating and de-duplicating names has to be done here, otherwise export
+    /// fails on a workbook in which two sheets start the same way - and in real
+    /// templates they do start that way.
     /// </remarks>
     private static string SheetName(
         SheetDef sheet, SheetCopyGroupInfo? group, long copyKey, string language, HashSet<string> used)
@@ -1497,8 +1497,8 @@ public sealed class ExcelExporter(
             return UniqueName(clean, used);
         }
 
-        // ⛔ RS: «<Назва> N» — номер НЕ можна обрізати межею Excel у 31 символ (інакше «Штабелі 2» і «Штабелі 3» зіллються
-        // в «~2»): різеться назва, а " N" лишається. Оригінал групи з копіями — «<Назва> 1».
+        // ⛔ RS: "<Name> N" - the number MUST NOT be cut by Excel's 31-character limit (otherwise "Stacks 2" and "Stacks 3" would merge
+        // into "~2"): the name is cut, and " N" stays. The original of a group with copies is "<Name> 1".
         var ordinal = copyKey == 0
             ? DocumentSheetOriginalOrdinal
             : group.Copies.FirstOrDefault(c => c.SheetCopyId == copyKey)?.Ordinal ?? (short)(DocumentSheetOriginalOrdinal + 1);
@@ -1511,10 +1511,10 @@ public sealed class ExcelExporter(
         return UniqueName(clean + tail, used);
     }
 
-    /// <summary>Номер оригінала в групі (<c>DocumentSheet.OriginalOrdinal</c>).</summary>
+    /// <summary>Number of the original in the group (<c>DocumentSheet.OriginalOrdinal</c>).</summary>
     private const short DocumentSheetOriginalOrdinal = Ecr.Domain.Entities.Documents.DocumentSheet.OriginalOrdinal;
 
-    /// <summary>Ім'я без заборонених символів, не довше межі Excel; порожнє — запасне.</summary>
+    /// <summary>Name without forbidden characters, no longer than the Excel limit; empty - a fallback.</summary>
     private static string CleanSheetName(string raw, string fallback)
     {
         var name = raw;
@@ -1524,7 +1524,7 @@ public sealed class ExcelExporter(
             name = name.Replace(symbol, ' ');
         }
 
-        // ⛔ X-7 (аудит 2026-11): Excel забороняє апостроф на початку й у кінці назви і зарезервував «History».
+        // ⛔ X-7 (audit 2026-11): Excel forbids an apostrophe at the start and end of a name and reserves "History".
         name = TrimSheetName(name);
         if (string.Equals(name, "History", StringComparison.OrdinalIgnoreCase))
         {
@@ -1536,11 +1536,11 @@ public sealed class ExcelExporter(
             name = fallback;
         }
 
-        // Різ на межі Excel може знову лишити апостроф чи пробіл у кінці.
+        // A cut at the Excel limit may again leave an apostrophe or space at the end.
         return name.Length > MaxSheetNameLength ? TrimSheetName(name[..MaxSheetNameLength]) : name;
     }
 
-    /// <summary>Знімає пробіли й апострофи з країв назви аркуша (X-7).</summary>
+    /// <summary>Strips spaces and apostrophes from the edges of a sheet name (X-7).</summary>
     private static string TrimSheetName(string name)
     {
         var trimmed = name.Trim();
@@ -1552,7 +1552,7 @@ public sealed class ExcelExporter(
         return trimmed;
     }
 
-    /// <summary>Розводить ім'я з уже зайнятими суфіксом <c>~n</c>.</summary>
+    /// <summary>De-duplicates a name against already used ones with the suffix <c>~n</c>.</summary>
     private static string UniqueName(string name, HashSet<string> used)
     {
         var candidate = name;
@@ -1572,21 +1572,21 @@ public sealed class ExcelExporter(
     }
 
     /// <summary>
-    /// Постачальник ОКРЕМИХ значень стилю для присвоєння діапазону.
+    /// Provider of INDIVIDUAL style values for assignment to a range.
     /// </summary>
     /// <remarks>
-    /// ⛔ ClosedXML не дає створити <c>IXLStyle</c> поза книгою: <c>XLStyle</c>
-    /// у пакеті <c>internal</c>. Єдине, що лишається, — узяти стиль у комірки;
-    /// а стиль, узятий у книги або аркуша (<c>worksheet.Style</c>), — це ЖИВИЙ
-    /// проксі на їхній ТИПОВИЙ стиль, і правка такого «зразка» перефарбовує
-    /// весь аркуш мовчки. Цей дефект уже один раз зробив замір недійсним:
-    /// варіант «зібрати стиль на <c>worksheet.Style</c>» показав 5 мс проти
-    /// 530 мс саме тому, що не робив жодної роботи.
+    /// ⛔ ClosedXML does not let you create an <c>IXLStyle</c> outside a workbook: <c>XLStyle</c>
+    /// in the package is <c>internal</c>. All that remains is to take a style from a cell;
+    /// and a style taken from a workbook or sheet (<c>worksheet.Style</c>) is a LIVE
+    /// proxy to their DEFAULT style, and editing such a "sample" repaints
+    /// the whole sheet silently. This defect once already invalidated a measurement:
+    /// the variant "build the style on <c>worksheet.Style</c>" showed 5 ms versus
+    /// 530 ms precisely because it did no work.
     ///
-    /// ⚠ Кожен зразок — НОВА комірка допоміжної книги, а не очищена стара.
-    /// Очищення давало б ще один спосіб мовчки перенести стиль однієї колонки
-    /// на іншу; нових комірок тут кілька тисяч на весь експорт, і книга ця
-    /// ніколи не зберігається.
+    /// ⚠ Each sample is a NEW cell of the helper workbook, not a cleared old one.
+    /// Clearing would give one more way to silently carry the style of one column
+    /// over to another; there are a few thousand new cells here for the whole export, and this workbook
+    /// is never saved.
     /// </remarks>
     private sealed class StyleSource : IDisposable
     {
@@ -1596,7 +1596,7 @@ public sealed class ExcelExporter(
 
         public StyleSource() => _sheet = _workbook.Worksheets.Add("s");
 
-        /// <summary>Чистий стиль за замовчуванням, який можна вільно міняти.</summary>
+        /// <summary>Clean default style that can be freely modified.</summary>
         public IXLStyle Fresh() => _sheet.Cell(++_row, 1).Style;
 
         public void Dispose() => _workbook.Dispose();

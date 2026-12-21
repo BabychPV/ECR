@@ -8,25 +8,25 @@ import { RegistryConstructorPage } from '@/pages/admin/RegistryConstructorPage';
 import { testTheme } from '@/test/render';
 
 /**
- * Директива D15 §0, правило L10 — той самий клас, що #444/#446/#449/#451/#452
- * і #454. На цій сторінці він коштує двічі.
+ * Directive D15 Â§0, rule L10 â€” the same class as #444/#446/#449/#451/#452
+ * and #454. On this page it costs twice.
  *
- * ⛔ Історія. `entries={history.data ?? []}`, а `RegistryHistory` на нулі
- * записів каже «змін не було». Відмова `GET …/history` читалася як
- * ТВЕРДЖЕННЯ про журнал змін — саме там, куди приходять із питанням «хто і
- * навіщо це змінив». Найгірший різновид мовчазної порожнечі: не «нічого не
- * показали», а «показали неправду про минуле».
+ * â›” History. `entries={history.data ?? []}`, and `RegistryHistory` on zero
+ * entries says "no changes". A failure of `GET â€¦/history` was read as
+ * an ASSERTION about the change log â€” exactly where people come with the question "who and
+ * why changed this". The worst kind of silent emptiness: not "nothing
+ * was shown" but "a falsehood about the past was shown".
  *
- * ⛔ Довідники. `(registries.data ?? []).map(...)` → перелік цілей для поля
- * `Lookup` складався з самого «—». Зберегти таке поле не можна
- * (`isFieldComplete` вимагає цілі), і єдина підказка на екрані казала «поле
- * неповне» — тобто називала не ту причину.
+ * â›” Registries. `(registries.data ?? []).map(...)` â†’ the list of targets for the
+ * `Lookup` field consisted of just "â€”". Such a field cannot be saved
+ * (`isFieldComplete` requires a target), and the only hint on screen said "the field
+ * is incomplete" â€” i.e. it named the wrong cause.
  *
- * ⚠ `users.data?.items ?? []` на цій самій сторінці лишається як є, і це не
- * недогляд: право читати перелік користувачів — інше (`Security.ManageUsers`),
- * `403` на ньому не повинен ховати історію, і `RegistryHistory` показує в
- * такому рядку голий ідентифікатор із бейджем «нерозв'язано». Порожнеча там
- * НАЗВАНА, а не мовчазна.
+ * âš  `users.data?.items ?? []` on this same page stays as is, and this is not an
+ * oversight: the permission to read the user list is a different one (`Security.ManageUsers`),
+ * a `403` on it must not hide the history, and `RegistryHistory` shows in
+ * such a row a bare identifier with an "unresolved" badge. The emptiness there is
+ * NAMED, not silent.
  */
 
 const Definition: RegistryDefinitionDto = {
@@ -66,7 +66,7 @@ const History: RegistryHistoryEntryDto[] = [
   },
 ];
 
-/** ⚠ Без `messageKey` подробиця до екрана не доходить (рішення про мову). */
+/** âš  Without `messageKey` the detail does not reach the screen (language decision). */
 function refusal(detail: string, errorCode: string, correlationId: string): unknown {
   return {
     type: 'about:blank',
@@ -98,7 +98,7 @@ function mockServer(fail: { registries: boolean; history: boolean }): void {
         return json({ languageCode: 'en', revision: 1, strings: {} });
       }
 
-      // ⚠ `/api/v1/me` — ТОЧНО: `includes` збігся б і з `/api/v1/methodologies`.
+      // âš  `/api/v1/me` â€” EXACTLY: `includes` would also match `/api/v1/methodologies`.
       if (path.endsWith('/api/v1/me')) {
         return json({
           denies: [],
@@ -117,7 +117,7 @@ function mockServer(fail: { registries: boolean; history: boolean }): void {
         return json({ items: [{ id: 9, userName: 'tester', displayName: 'Tester' }], totalCount: 1 });
       }
 
-      // ⚠ Вужчі маршрути — ПЕРЕД ширшим: обидва починаються з `/api/v1/registries`.
+      // âš  Narrower routes â€” BEFORE the broader one: both start with `/api/v1/registries`.
       if (path.endsWith('/definition')) {
         return json(Definition);
       }
@@ -161,9 +161,9 @@ function show(): void {
 }
 
 /**
- * ⚠ Каталог рядків тут не завантажений — підписи приходять ключами в `⟦…⟧`
- * (той самий вибір, що в `features/registries/__tests__/constructor.test.tsx`).
- * Тому вкладка шукається за ключем, а не за перекладом.
+ * âš  The string catalog is not loaded here â€” labels arrive as keys in `âŸ¦â€¦âŸ§`
+ * (the same choice as in `features/registries/__tests__/constructor.test.tsx`).
+ * So the tab is looked up by key, not by translation.
  */
 async function openHistory(): Promise<void> {
   fireEvent.click(await screen.findByRole('tab', { name: /registries\.tabHistory/ }));
@@ -184,7 +184,7 @@ describe('RegistryConstructorPage: відмова журналу змін ≠ «
     expect(alert.textContent ?? '').toContain('журнал змін прочитати не вдалося');
     expect(alert.textContent ?? '').toContain('ECR-SYS-0500');
 
-    // ⛔ Головне твердження: відмова більше не говорить від імені журналу.
+    // â›” Main assertion: the failure no longer speaks on behalf of the change log.
     expect(screen.queryByText(/registries\.noHistory/)).toBeNull();
   });
 
@@ -193,8 +193,8 @@ describe('RegistryConstructorPage: відмова журналу змін ≠ «
     show();
     await openHistory();
 
-    // ⚠ Спершу дочекатися самого запису: запит у дорозі зробив би твердження
-    // про відсутність банера зеленим на будь-якому коді.
+    // âš  First wait for the entry itself: a request in flight would make the assertion
+    // about the absence of the banner green on any code.
     await screen.findByText('ліміт перенесено з Configuration!J3');
 
     expect(screen.queryByRole('alert')).toBeNull();
@@ -216,7 +216,7 @@ describe('RegistryConstructorPage: відмова переліку довідн�
     mockServer({ registries: false, history: false });
     show();
 
-    // ⚠ Ознака, що опис і перелік уже в стані: поле довідника намальоване.
+    // âš  A sign that the definition and the list are already in state: the registry field is drawn.
     await screen.findByText('Permit number');
     await waitFor(() => {
       expect(screen.queryByRole('alert')).toBeNull();

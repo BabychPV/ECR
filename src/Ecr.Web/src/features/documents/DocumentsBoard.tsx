@@ -16,29 +16,29 @@ import { StaleResultsMark, StaleResultsUndeterminedMark } from './StaleResultsMa
 import './documentsBoard.css';
 
 interface DocumentsBoardProps {
-  /** Документи ПОТОЧНОЇ сторінки переліку — ті самі, що в таблиці, з тими самими фільтрами. */
+  /** Documents of the CURRENT list page — the same as in the table, with the same filters. */
   readonly documents: readonly DocumentSummary[];
   readonly documentHref: (documentId: number) => string;
-  /** Код проєкту; `undefined` — перелік проєктів ще не прочитано (тоді код не показується). */
+  /** Project code; `undefined` — the project list has not been read yet (then the code is not shown). */
   readonly projectCode: (projectId: number) => string | undefined;
-  /** «Око» — швидкий перегляд у шторці (`UI-29`); кнопку-відкривач сторінка запам'ятовує сама. */
+  /** «Eye» — quick view in the drawer (`UI-29`); the page remembers the opener button itself. */
   readonly onQuickLook: (documentId: number, opener: HTMLButtonElement) => void;
-  /** ✎ b14: розпочаті періоди проєкту (календар, стан ≠ Scheduled) для стану за рік; `undefined` — календар у дорозі. */
+  /** ✎ b14: started project periods (calendar, state ≠ Scheduled) for the per-year state; `undefined` — the calendar is in flight. */
   readonly startedOf?: (projectId: number) => ReadonlySet<number> | undefined;
 }
 
 /**
- * Подання «Board» переліку документів (`UI-40`).
+ * «Board» view of the document list (`UI-40`).
  *
- * Макет — `docs/design/hybrid/screens-work.js`, екран «/» (`paintBoard`, `.work-board`,
- * `.work-col`, `.work-bcard`), знімок `ui-adoption/mockup/12-docs-board.png`: чотири стовпці
- * Draft · Waiting for approval · Returned or rejected · Approved, у заголовку — число; картка —
- * ключ, назва, смужка аркушів, «хто · коли», бейдж (лише у «Returned or rejected»), «late» і
- * число помилок; «око» — швидкий перегляд.
+ * Mockup — `docs/design/hybrid/screens-work.js`, the «/» screen (`paintBoard`, `.work-board`,
+ * `.work-col`, `.work-bcard`), snapshot `ui-adoption/mockup/12-docs-board.png`: four columns
+ * Draft · Waiting for approval · Returned or rejected · Approved, with a count in the header; a card —
+ * key, name, sheet strip, «who · when», badge (only in «Returned or rejected»), «late» and
+ * error count; «eye» — quick view.
  *
- * ⚠ Без перетягування: макет його не малює, а стан аркуша міняють лише дії робочого процесу.
- * ⚠ Стовпець — `<section>` зі списком `<ul>`: читалка чує «список, N елементів» (a11y з задачі).
- * ⛔ P1 приховані аркуші: усе на картці — лише з відповіді сервера; `null` помилок → «—».
+ * ⚠ No drag and drop: the mockup does not draw it, and the sheet state is changed only by workflow actions.
+ * ⚠ A column is a `<section>` with a `<ul>` list: the reader announces «list, N items» (a11y from the task).
+ * ⛔ P1 hidden sheets: everything on the card — only from the server response; `null` errors → «—».
  */
 export function DocumentsBoard({ documents, documentHref, projectCode, onQuickLook, startedOf }: DocumentsBoardProps): JSX.Element {
   const navigate = useNavigate();
@@ -81,7 +81,7 @@ export function DocumentsBoard({ documents, documentHref, projectCode, onQuickLo
                     key={document.id}
                     className="ecr-board-card"
                     data-board-card={document.businessKey}
-                    // Клік по картці (поза посиланням і кнопкою) — те саме, що посилання: макет `card.onclick`.
+                    // Click on the card (outside the link and button) — the same as the link: mockup `card.onclick`.
                     onClick={(event) => {
                       if ((event.target as HTMLElement).closest('a,button') !== null) return;
                       navigate(documentHref(document.id));
@@ -108,15 +108,15 @@ export function DocumentsBoard({ documents, documentHref, projectCode, onQuickLo
                       {code !== undefined && <span className="ecr-board-project"> · {code}</span>}
                     </div>
 
-                    {/* ✎ D-450: власник на картці — окремим рядком, бо «хто змінив» нижче — інша людина.
-                        `null` (людини немає або доступ звужено) — рядка немає, як і решти незнаного на картці. */}
+                    {/* ✎ D-450: the owner on the card — a separate row, because «who changed» below is another person.
+                            `null` (no person or access narrowed) — no row, like the rest of the unknown on the card. */}
                     {typeof document.ownerDisplayName === 'string' && (
                       <div className="ecr-board-owner" data-board-owner="" title={document.ownerDisplayName}>
                         {t('documents.ownerOf', { name: document.ownerDisplayName })}
                       </div>
                     )}
 
-                    {/* ✎ B147: аркуші документа без погодження сервер віддає Draft — смужка «чернеток» неправдива. */}
+                    {/* ✎ B147: the server returns Draft for sheets of a document without approval — a «drafts» strip is untrue. */}
                     {hasSheetStates(document) && state !== NoApprovalState ? (
                       <SegmentBar segments={sheetLabels(document)} />
                     ) : (
@@ -139,7 +139,7 @@ export function DocumentsBoard({ documents, documentHref, projectCode, onQuickLo
                         {document.hasLateEdits && <LateEditsMark />}
                         {document.sourceChangedPeriods !== undefined && document.sourceChangedPeriods !== null && <SourceChangedMark periods={document.sourceChangedPeriods} />}
                         {document.resultsStale === true && <StaleResultsMark since={document.resultsStaleSince} />}
-                        {/* ✎ D-446: застарілість не визначена — частину документа читачеві закрито. */}
+                        {/* ✎ D-446: staleness is not determined — part of the document is closed to the reader. */}
                         {document.resultsStaleUndetermined === 'PartiallyHidden' && <StaleResultsUndeterminedMark />}
                         {errors === null || errors === undefined ? (
                           <span className="ecr-board-noissues" title={t('documents.issues')}>
@@ -162,8 +162,8 @@ export function DocumentsBoard({ documents, documentHref, projectCode, onQuickLo
 }
 
 /*
- * ⚠ Кожен підпис — окремим викликом із ЛІТЕРАЛОМ: сторож каталогу розбирає ключі лише так
- * (як у `DocumentListFilterBar`).
+ * ⚠ Each label — a separate call with a LITERAL: the catalog guard parses keys only this way
+ * (as in `DocumentListFilterBar`).
  */
 function columnLabel(id: BoardColumnId): string {
   switch (id) {

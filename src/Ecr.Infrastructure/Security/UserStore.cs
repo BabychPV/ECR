@@ -166,7 +166,7 @@ public sealed class UserStore(EcrDbContext db, SelfStampRotation? selfRotation =
         {
             // Таймаут (-1) і взаємоблокування (-2/-3) — конфлікт, а не збій: клієнт повторює запит.
             throw new Application.Errors.BusinessRuleException(
-                "ECR-SEC-0409", "Зміну адміністраторів зараз виконує інший запит; повторіть.",
+                "ECR-SEC-0409", "Another request is changing administrators right now; retry.",
                 new Dictionary<string, object?> { ["messageKey"] = "err.ECR-SEC-0409" });
         }
     }

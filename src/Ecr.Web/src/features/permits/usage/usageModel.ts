@@ -7,25 +7,25 @@ import type { PermitUsage, PermitUsageItem } from '../api/usagesApi';
 import { localName } from '../permit/names';
 
 /*
- * Чиста модель вкладки «Used in» картки дозволу (PERMIT-USAGE, п. 3 плану): адреса місця в документі, підписи
- * «де» і «яке поле», варіанти фільтра періоду. Нічого з React і мережі — перевіряється без рендера.
+ * Pure model of the "Used in" tab of the permit card (PERMIT-USAGE, plan item 3): the address of a place in a document, the "where"
+ * and "which field" labels, the period filter options. Nothing from React or network — checked without a renderer.
  */
 
 /**
- * Вид місця з контракту (`PermitUsageKinds`): поле шапки, комірка рядка або запис історії дозволів (B128c: сегмент «з дати»
- * поля шапки чи рядка, частина поділеного місяця; `tableCode === null` — запис поля шапки).
+ * Kind of place from the contract (`PermitUsageKinds`): header field, row cell or permit history entry (B128c: a "from date" segment
+ * of a header or row field, part of a split month; `tableCode === null` — a header field entry).
  */
 export const UsageKind = { Header: 'header', Cell: 'cell', History: 'history' } as const;
 
-/** Місце в рядку таблиці: комірка або запис історії рядка (не шапки). */
+/** Place in a table row: a cell or a row history entry (not the header). */
 function isRowPlace(item: PermitUsageItem): boolean {
   return item.kind === UsageKind.Cell || (item.kind === UsageKind.History && item.tableCode !== null);
 }
 
-/** Параметр адреси вкладки з фільтром періоду (`?tab=usage&period=202606`). */
+/** Tab address parameter with the period filter (`?tab=usage&period=202606`). */
 export const UsagePeriodParam = 'period';
 
-/** Ключ рядка таблиці: документ + вид + період + аркуш/таблиця/рядок + поле (одне місце - один рядок). */
+/** Table row key: document + kind + period + sheet/table/row + field (one place - one row). */
 export function usageKey(item: PermitUsageItem): string {
   return [
     item.documentId,
@@ -40,13 +40,13 @@ export function usageKey(item: PermitUsageItem): string {
 }
 
 /**
- * Адреса місця в документі. Шапка належить документу цілком - лише документ. Комірка - період, аркуш і таблиця
- * в адресі (`ФВ-14.29`: посилання без них відкриває інший період і інший аркуш, ніж той, про який ішлося).
- * B128c: сегмент історії рядка не має свого періоду — береться період фільтра вкладки, а без фільтра — `linkPeriodKey`
- * сервера (B136: найраніший період, де рядок живий, запис чинний і колонку видно цьому читачу). ⛔ НЕ місяць `validFrom`:
- * читачеві з областю «від поточного періоду» він може бути недоступний. Без `linkPeriodKey` — період не задається.
+ * Address of a place in a document. The header belongs to the document as a whole - the document only. A cell - period, sheet and table
+ * in the address (`FR-14.29`: a link without them opens a different period and a different sheet than the one meant).
+ * B128c: a row-history segment has no period of its own — the tab filter period is taken, and without a filter — the server `linkPeriodKey`
+ * (B136: the earliest period where the row is alive, the entry is valid and the column is visible to this reader). ⛔ NOT the `validFrom` month:
+ * for a reader with the "from the current period" scope it may be unavailable. Without `linkPeriodKey` — no period is set.
  *
- * ⛔ Літерал, а не `generatePath`: `features` не імпортують `app` (`ClientLayerRulesTests`).
+ * ⛔ A literal, not `generatePath`: `features` do not import `app` (`ClientLayerRulesTests`).
  */
 export function usageHref(item: PermitUsageItem, filterPeriod: number | null = null): string {
   const base = `/documents/${String(item.documentId)}`;
@@ -61,7 +61,7 @@ export function usageHref(item: PermitUsageItem, filterPeriod: number | null = n
   return params.size > 0 ? `${base}?${params.toString()}` : base;
 }
 
-/** «Де»: «Document header» для шапки; «аркуш · таблиця» для комірки (назви мовою користувача, інакше коди). */
+/** "Where": "Document header" for the header; "sheet · table" for a cell (names in the user's language, otherwise codes). */
 export function wherePrimary(item: PermitUsageItem): string {
   if (!isRowPlace(item)) return t('permits.usage.header');
 
@@ -72,8 +72,8 @@ export function wherePrimary(item: PermitUsageItem): string {
 }
 
 /**
- * Другий рядок «де»: номер рядка, як його рахує людина (`Row 1` для першого); для шапки - нічого.
- * ⚠ `rowOrdinal` сервера рахується від 0 (живий стенд: перший рядок динамічної таблиці - 0), тож показується +1.
+ * Second "where" line: the row number as a person counts it (`Row 1` for the first); for the header - nothing.
+ * ⚠ The server `rowOrdinal` counts from 0 (live stand: the first row of a dynamic table - 0), so +1 is shown.
  */
 export function whereSecondary(item: PermitUsageItem): string | null {
   if (item.kind === UsageKind.History) {
@@ -92,7 +92,7 @@ function rowText(item: PermitUsageItem): string | null {
   return item.rowKey;
 }
 
-/** B128c: «в історії з <дата>» для запису історії дозволів; дату, яку не вдалося розібрати, показуємо як є. */
+/** B128c: "in history from <date>" for a permit history entry; a date that could not be parsed is shown as is. */
 export function historyFromText(item: PermitUsageItem): string | null {
   if (item.kind !== UsageKind.History || item.validFrom === null || item.validFrom === undefined) return null;
   const parsed = parseDateOnly(item.validFrom);
@@ -100,17 +100,17 @@ export function historyFromText(item: PermitUsageItem): string | null {
   return t('permits.usage.historyFrom', { date: parsed === null ? item.validFrom : formatDate(parsed) });
 }
 
-/** Підпис поля шапки чи колонки мовою користувача; без підпису - код. */
+/** Label of a header field or column in the user's language; without a label - the code. */
 export function fieldLabel(item: PermitUsageItem): string {
   return localName(item.fieldLabelL10n) || item.fieldCode;
 }
 
-/** Людська назва періоду; ключ, який форматер не розпізнав (не місяць), показується як є. */
+/** Human name of a period; a key the formatter did not recognise (not a month) is shown as is. */
 export function periodLabel(periodKey: number): string {
   return formatPeriodKey(periodKey) || String(periodKey);
 }
 
-/** Варіанти фільтра: періоди, що є в переліку місць, від нового до старого. */
+/** Filter options: the periods present in the list of places, from newest to oldest. */
 export function periodOptions(items: readonly PermitUsageItem[]): { value: string; label: string }[] {
   const keys = new Set<number>();
   for (const item of items) {
@@ -120,22 +120,22 @@ export function periodOptions(items: readonly PermitUsageItem[]): { value: strin
   return [...keys].sort((a, b) => b - a).map((key) => ({ value: String(key), label: periodLabel(key) }));
 }
 
-/** Період з адреси: лише ціле `YYYYNN` (інакше фільтра немає, а не запит із `NaN`). */
+/** Period from the address: only a whole `YYYYNN` (otherwise there is no filter, instead of a request with `NaN`). */
 export function parsePeriodParam(raw: string | null): number | null {
   if (raw === null || !/^\d{5,6}$/.test(raw)) return null;
 
   return Number(raw);
 }
 
-/** B128c: усі місця переліку — поля й комірки плюс записи історії дозволів. */
+/** B128c: all places of the list — fields and cells plus permit history entries. */
 export function placeCount(data: PermitUsage): number {
   return data.linkCount + data.historyLinkCount;
 }
 
 /**
- * Підсумок над таблицею: документи (B56 — документи, не сегменти історії: сервер рахує документ один раз, хоч би скільки
- * місць чи сегментів у ньому було), місця (B128c — поля, комірки й записи історії) і, якщо дозвіл стоїть в історії дозволів
- * документів, — у скількох документах (документи, а не записи).
+ * Summary above the table: documents (B56 — documents, not history segments: the server counts a document once, however many
+ * places or segments it has), places (B128c — fields, cells and history entries) and, if the permit stands in the permit history of
+ * documents, — in how many documents (documents, not entries).
  */
 export function summaryText(data: PermitUsage): string {
   const summary = t('permits.usage.summary', {

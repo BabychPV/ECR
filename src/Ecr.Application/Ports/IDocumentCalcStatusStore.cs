@@ -2,8 +2,8 @@
 namespace Ecr.Application.Ports;
 
 /// <summary>
-/// ✎ D-577 (L3): факти стану розрахунку документа — застарілі місяці, задачі перерахунку в черзі й у роботі, останній
-/// актуальний прогін і останній провал. Лише читання; правила (які місяці можна перерахувати, видимість) — у
+/// ✎ D-577 (L3): document calculation state facts — stale months, recalculation jobs queued and running, the latest
+/// current run and the latest failure. Read only; the rules (which months can be recalculated, visibility) are in
 /// <c>GetDocumentCalcStatusHandler</c>.
 /// </summary>
 public interface IDocumentCalcStatusStore

@@ -1,9 +1,9 @@
 /*
- * Палітра кольору комірки (L4). Кольори зразків — самі кольори вибору (дані, не
- * тема), тому рамка зразка — токен межі теми: біла плитка видима і в темній,
- * чорна — у світлій. Решта — змінні Mantine.
+ * Cell color palette (L4). Swatch colors are the picked colors themselves (data, not
+ * theme), so the swatch border is a theme border token: a white tile is visible in dark too,
+ * a black one - in light. The rest are Mantine variables.
  */
-/* CL-18 (B-3): 10 стовпців x 24 px + 9 проміжків по 3 px + відступи дропдауна Mantine (2 x 12 px) - плитка >= 24x24 (була ~19). */
+/* CL-18 (B-3): 10 columns x 24 px + 9 gaps of 3 px + Mantine dropdown padding (2 x 12 px) - tile >= 24x24 (was ~19). */
 .ecr-cell-color-dropdown {
   width: 292px;
   max-width: calc(100vw - 16px);
@@ -76,7 +76,7 @@
 }
 
 
-/* Причина недоступності для читалки екрана (`aria-describedby`); на екрані — у `title`. */
+/* Reason for unavailability for the screen reader (`aria-describedby`); on screen - in `title`. */
 .ecr-cell-color-why {
   position: absolute;
   width: 1px;

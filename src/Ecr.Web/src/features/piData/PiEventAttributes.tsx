@@ -6,10 +6,10 @@ import { piValueText, type PiEventAttributeView } from './eventsApi';
 import { comparisonColor, comparisonLabel, reasonLabel } from './piEventLabels';
 
 /**
- * Атрибути події PI (`D-465`): що синк прочитав з PI востаннє, що він записав би в колонку (тим самим правилом, що
- * пише), що зараз у комірці — і порівняння з причиною.
+ * PI event attributes (`D-465`): what the sync last read from PI, what it would write to the column (by the same rule it
+ * writes with), what is in the cell now — and the comparison with the reason.
  *
- * ⚠ Значення комірки сервер віддає лише тому, хто бачить документ і колонку; інакше — «Приховано».
+ * ⚠ The cell value is returned by the server only to someone who sees the document and the column; otherwise — «Hidden».
  */
 export function PiEventAttributes({
   attributes,
@@ -87,7 +87,7 @@ export function PiEventAttributes({
   );
 }
 
-/** Бейдж порівняння і причина текстом (не лише кольором — доступність). */
+/** Comparison badge and the reason as text (not only colour — accessibility). */
 export function ComparisonCell({ attribute }: { readonly attribute: PiEventAttributeView }): JSX.Element | null {
   if (attribute.comparison === null) return null;
 

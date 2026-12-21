@@ -9,12 +9,12 @@ import { testTheme } from '@/test/render';
 import { assignment, January, mockServer, type Sent, type ServerOptions } from './fixture';
 
 /**
- * D-443 (AN-130): учасники документа в шторці — рівень і область учасника, рівень у матриці, передача власника.
- * Клієнт прав не вирішує: «не вище власного рівня» й заборони ролей — відповіді сервера, тут лише форма запитів.
+ * D-443 (AN-130): document participants in the drawer — the participant's level and scope, the level in the matrix, owner transfer.
+ * The client does not decide rights: «not above one's own level» and role prohibitions are server responses, here only the shape of requests.
  *
- * Мутації: не передавати `level` в `upsertEditAssignment` (EditAssignmentsDrawer `grant`) — червоніє «шле рівень і
- * область»; показувати Validate для учасника не-Write (`AssignmentsMatrix`, `handoff &&`) — червоніє «учасник Read
- * без циклу заповнення»; прибрати `transferDocumentOwner` з `transfer` — червоніє «передача власника».
+ * Mutations: do not pass `level` to `upsertEditAssignment` (EditAssignmentsDrawer `grant`) — «sends level and
+ * scope» turns red; show Validate for a non-Write participant (`AssignmentsMatrix`, `handoff &&`) — «a Read participant
+ * without a fill cycle» turns red; remove `transferDocumentOwner` from `transfer` — «owner transfer» turns red.
  */
 
 const sent: Sent[] = [];
@@ -60,7 +60,7 @@ describe('EditAssignmentsDrawer — учасники документа (D-443)'
     fireEvent.click(await screen.findByTestId('add-participant'));
     const modal = await screen.findByTestId('participant-modal');
 
-    // Без користувача видати нічого.
+    // Without a user nothing can be issued.
     expect((within(modal).getByRole('button', { name: '⟦editAssign.participant.grant⟧' }) as HTMLButtonElement).disabled).toBe(true);
 
     await pickKoval(modal);
@@ -123,8 +123,8 @@ describe('EditAssignmentsDrawer — учасники документа (D-443)'
     );
   });
 
-  // PB2-P2-3: діалог знімається з дерева - без повернення фокус падав на BODY. Мутація: прибрати
-  // `participantTrigger.current?.focus()` у EditAssignmentsDrawer - червоніють усі три випадки.
+  // PB2-P2-3: the dialog is removed from the tree - without returning, focus fell on BODY. Mutation: remove
+  // `participantTrigger.current?.focus()` in EditAssignmentsDrawer - all three cases turn red.
   it.each(['grant', 'escape', 'cancel'] as const)('після закриття діалогу учасника (%s) фокус — на «Додати учасника»', async (how) => {
     show();
     const trigger = await screen.findByTestId('add-participant');
@@ -143,8 +143,8 @@ describe('EditAssignmentsDrawer — учасники документа (D-443)'
     await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId('add-participant')));
   });
 
-  // PB2-P2-3 (б): кнопка знайденої людини зникає після вибору - фокус мусить перейти на наступний крок, не на BODY.
-  // Мутація: прибрати `window.setTimeout(...)` у `pick` (UserPicker) - червоніють обидва випадки.
+  // PB2-P2-3 (b): the found person's button disappears after the choice - focus must move to the next step, not to BODY.
+  // Mutation: remove `window.setTimeout(...)` in `pick` (UserPicker) - both cases turn red.
   it('після вибору людини фокус - на рівні (учасник) і на «Передати» (власник), після «Змінити» - у полі пошуку', async () => {
     show();
     fireEvent.click(await screen.findByTestId('add-participant'));

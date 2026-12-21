@@ -8,7 +8,7 @@ import { TestProviders } from '@/test/render';
 import { CoverageCard } from '../CoverageCard';
 import { specFromTable, type DatasetSourceSchema, type DatasetSpec } from '../draftModel';
 
-/** Картка покриття: підсумок нічної перевірки «поза межею» видно одразу; ручна перевірка його заступає. */
+/** Coverage card: the nightly «outside bound» check summary is visible at once; a manual check supersedes it. */
 vi.mock('@/api/client', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/api/client')>()),
   apiFetch: vi.fn(),

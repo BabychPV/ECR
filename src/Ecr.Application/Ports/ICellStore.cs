@@ -5,8 +5,8 @@ using Ecr.Domain.ValueObjects;
 namespace Ecr.Application.Ports;
 
 /// <summary>
-/// Доступ до комірок. Ховає фізичну модель зберігання: нормалізовану або
-/// гібридну (D-21). Use-case про різницю не знає.
+/// Access to cells. Hides the physical storage model: normalized or
+/// hybrid (D-21). The use case does not know the difference.
 /// </summary>
 public interface ICellStore
 {
@@ -18,13 +18,13 @@ public interface ICellStore
     public Task<IReadOnlyList<CellRecord>> ReadSliceAsync(long tableInstanceId, CancellationToken ct);
 
     /// <summary>
-    /// Те саме, що <see cref="ReadSliceAsync(long, CancellationToken)"/>, коли
-    /// період екземпляра викликачеві вже відомий.
+    /// The same as <see cref="ReadSliceAsync(long, CancellationToken)"/> when
+    /// the instance's period is already known to the caller.
     /// </summary>
     /// <remarks>
-    /// ⚠ O3b (<c>WR-05</c>). Період — ключ партиції <c>doc.TableInstance</c>;
-    /// без нього пошук екземпляра за <c>Id</c> читає всі партиції. Передавати
-    /// треба період САМОГО екземпляра: з чужим результат порожній.
+    /// ⚠ O3b (<c>WR-05</c>). The period is the partition key of <c>doc.TableInstance</c>;
+    /// without it a lookup of the instance by <c>Id</c> reads all partitions. The period
+    /// of the instance ITSELF must be passed: with a foreign one the result is empty.
     /// </remarks>
     public Task<IReadOnlyList<CellRecord>> ReadSliceAsync(
         long tableInstanceId, PeriodKey periodKey, CancellationToken ct);
@@ -33,7 +33,7 @@ public interface ICellStore
     /// ✎ perf-doc93: те саме, що <see cref="ReadSliceAsync(long, PeriodKey, CancellationToken)"/>, але лише комірки рядків
     /// <paramref name="rowIds"/> — перший екран великої таблиці (HSE401: 292 тис. комірок, ~1 с SQL на весь зріз).
     /// </summary>
-    /// <remarks>Реалізація за замовчуванням читає весь зріз і фільтрує (тестові двійники); сховище БД фільтрує в SQL.</remarks>
+    /// <remarks>The default implementation reads the whole slice and filters (test doubles); the DB store filters in SQL.</remarks>
     public async Task<IReadOnlyList<CellRecord>> ReadSliceOfRowsAsync(
         long tableInstanceId, PeriodKey periodKey, IReadOnlySet<long> rowIds, CancellationToken ct)
     {
@@ -43,10 +43,10 @@ public interface ICellStore
     }
 
     /// <summary>
-    /// Зрізи кількох таблиць ОДНИМ запитом; екземпляр без жодної непорожньої
-    /// комірки в результат не потрапляє (шукай його ключ через
-    /// <see cref="IReadOnlyDictionary{TKey,TValue}.TryGetValue"/>, а не
-    /// індексатор).
+    /// Slices of several tables in ONE query; an instance without a single non-empty
+    /// cell does not appear in the result (look up its key via
+    /// <see cref="IReadOnlyDictionary{TKey,TValue}.TryGetValue"/>, not via the
+    /// indexer).
     /// </summary>
     /// <remarks>
     /// ⛔ Q-165 (аудит фази 2, продуктивність). <see cref="ReadSliceAsync(long, CancellationToken)"/> у
@@ -58,88 +58,88 @@ public interface ICellStore
         IReadOnlyList<long> tableInstanceIds, CancellationToken ct);
 
     /// <summary>
-    /// Те саме, що <see cref="ReadSlicesAsync(IReadOnlyList{long}, CancellationToken)"/>,
-    /// коли всі екземпляри — одного відомого періоду (документо-період
-    /// перерахунку).
+    /// The same as <see cref="ReadSlicesAsync(IReadOnlyList{long}, CancellationToken)"/>
+    /// when all instances are of one known period (the document-period
+    /// of a recalculation).
     /// </summary>
     /// <remarks>
-    /// ⚠ O3b (<c>WR-05</c>): екземпляр ІНШОГО періоду в результат не потрапляє.
+    /// ⚠ O3b (<c>WR-05</c>): an instance of ANOTHER period does not appear in the result.
     /// </remarks>
     public Task<IReadOnlyDictionary<long, IReadOnlyList<CellRecord>>> ReadSlicesAsync(
         IReadOnlyList<long> tableInstanceIds, PeriodKey periodKey, CancellationToken ct);
 
-    /// <summary>Значення конкретних комірок.</summary>
+    /// <summary>Values of specific cells.</summary>
     public Task<IReadOnlyDictionary<CellAddress, CellValueData>> ReadCellsAsync(
         IReadOnlyCollection<CellAddress> addresses, CancellationToken ct);
 
     /// <summary>
-    /// ⚡ b31 issues-sql: те саме, що <see cref="ReadCellsAsync"/>, але адреси кількох періодів — ОДНИМ запитом (відповідь
-    /// «за рік»: раніше — запит на період). Результат той самий.
+    /// ⚡ b31 issues-sql: the same as <see cref="ReadCellsAsync"/>, but the addresses of several periods in ONE query (the "by year"
+    /// response: previously one query per period). The result is the same.
     /// </summary>
-    /// <remarks>Реалізація за замовчуванням — <see cref="ReadCellsAsync"/> (запит на період; тестові двійники).</remarks>
+    /// <remarks>The default implementation — <see cref="ReadCellsAsync"/> (a query per period; test doubles).</remarks>
     public Task<IReadOnlyDictionary<CellAddress, CellValueData>> ReadCellsOfPeriodsAsync(
         IReadOnlyCollection<CellAddress> addresses, CancellationToken ct)
         => ReadCellsAsync(addresses, ct);
 
     /// <summary>
-    /// Застосовує набір змін однією транзакцією. Часткове застосування
-    /// заборонене: або весь батч, або нічого (B04 §2.3).
-    /// Бюджет: p95 &lt; 150 мс на 100 комірок.
+    /// Applies a set of changes in one transaction. Partial application is
+    /// forbidden: either the whole batch or nothing (B04 §2.3).
+    /// Budget: p95 &lt; 150 ms per 100 cells.
     /// </summary>
     /// <returns>
-    /// Нові версії «торкнутих» рядків: <c>TableRow.Id</c> → <c>RowVersion</c> у
-    /// Base64 — ті самі, що зафіксує коміт (тригерів на <c>doc.TableRow</c>
-    /// немає, а після «дотику» транзакція рядків не змінює).
+    /// New versions of the "touched" rows: <c>TableRow.Id</c> → <c>RowVersion</c> in
+    /// Base64 — the same ones the commit will fix (there are no triggers on <c>doc.TableRow</c>,
+    /// and after a "touch" the transaction does not change the rows).
     /// </returns>
     /// <remarks>
-    /// ⚠ <c>WR-04</c> п. 4: версії повертаються з самих <c>UPDATE</c> «дотику»
-    /// (<c>OUTPUT inserted.RowVersion</c>), тож викликачеві не треба
-    /// перечитувати їх після коміту. Рядка, якого «дотик» не знайшов (зник
-    /// паралельно), у результаті немає — викликач вирішує, чи дочитувати.
+    /// ⚠ <c>WR-04</c> item 4: versions are returned from the "touch" <c>UPDATE</c>s themselves
+    /// (<c>OUTPUT inserted.RowVersion</c>), so the caller does not need
+    /// to re-read them after the commit. A row that the "touch" did not find (disappeared
+    /// concurrently) is absent from the result — the caller decides whether to re-read.
     /// </remarks>
     public Task<IReadOnlyDictionary<long, string>> ApplyAsync(CellChangeSet changes, CancellationToken ct);
 
     /// <summary>
-    /// Застосовує набори змін КІЛЬКОХ екземплярів одним пакетом — те саме, що
-    /// <see cref="ApplyAsync"/> на кожен, але кожен крок (захоплення, видалення,
-    /// <c>MERGE</c>, «дотик») один на весь пакет (P8, застосування імпорту книги).
+    /// Applies the change sets of SEVERAL instances in one batch — the same as
+    /// <see cref="ApplyAsync"/> for each, but each step (capture, deletion,
+    /// <c>MERGE</c>, "touch") is one for the whole batch (P8, applying a workbook import).
     /// </summary>
-    /// <returns>Екземпляр → нові версії його рядків (як у <see cref="ApplyAsync"/>).</returns>
+    /// <returns>Instance → new versions of its rows (as in <see cref="ApplyAsync"/>).</returns>
     /// <remarks>
-    /// ⚠ Екземпляри в пакеті — різні (інакше <see cref="ArgumentException"/>).
+    /// ⚠ Instances in the batch are distinct (otherwise <see cref="ArgumentException"/>).
     ///
-    /// ⚠ Транзакція — як у <see cref="ApplyAsync"/>: відкрита викликачем —
-    /// приєднатися й не комітити (DAT-05 «усе або нічого» тримає він); немає —
-    /// одна коротка власна на весь пакет.
+    /// ⚠ The transaction is as in <see cref="ApplyAsync"/>: opened by the caller —
+    /// join it and do not commit (DAT-05 "all or nothing" is held by the caller); none —
+    /// one short own transaction for the whole batch.
     ///
-    /// ⛔ Конфлікт версії — той самий <c>ECR-CELL-0409</c>, що дав би поштучний
-    /// виклик на ПЕРШОМУ (у порядку входу) наборі з застарілими рядками:
-    /// <see cref="CellChangeSet.StaleRowIdsDetail"/> — лише його рядки, а на
-    /// пакеті з кількох екземплярів — ще й <c>tableInstanceId</c>.
+    /// ⛔ A version conflict is the same <c>ECR-CELL-0409</c> that a one-by-one
+    /// call would give on the FIRST (in input order) set with stale rows:
+    /// <see cref="CellChangeSet.StaleRowIdsDetail"/> — only its rows, and for
+    /// a batch of several instances — also <c>tableInstanceId</c>.
     /// </remarks>
     public Task<IReadOnlyDictionary<long, IReadOnlyDictionary<long, string>>> ApplyBatchAsync(
         IReadOnlyCollection<CellChangeSet> changes, CancellationToken ct);
 
     /// <summary>
-    /// Обмежує очікування блокувань у відкритій транзакції запису комірок — до першого оператора,
-    /// що може впертися в чуже блокування (стеля рядків, нові рядки).
+    /// Limits lock waits in the open cell-write transaction — before the first statement
+    /// that may run into someone else's lock (row ceiling, new rows).
     /// </summary>
-    /// <param name="ct">Скасування.</param>
-    /// <returns>Завдання.</returns>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns>Task.</returns>
     /// <remarks>
-    /// ⛔ AN-106 (P1-01): без цього вставка нових рядків під ескальованим блокуванням переносу версії
-    /// чекала весь <c>CommandTimeout</c> і закінчувалась 500. Вичерпане очікування — <c>409
-    /// ECR-DOC-4091</c> (<c>err.ECR-DOC-4091.lockTimeout</c>). Поза транзакцією й у сховищ без SQL —
-    /// нічого.
+    /// ⛔ AN-106 (P1-01): without this, inserting new rows under an escalated version-transfer lock
+    /// waited for the whole <c>CommandTimeout</c> and ended in a 500. An exhausted wait is <c>409
+    /// ECR-DOC-4091</c> (<c>err.ECR-DOC-4091.lockTimeout</c>). Outside a transaction and in stores without SQL —
+    /// nothing.
     /// </remarks>
     public Task LimitLockWaitAsync(CancellationToken ct) => Task.CompletedTask;
 }
 
-/// <summary>Комірка з адресою і значенням.</summary>
+/// <summary>Cell with an address and a value.</summary>
 public sealed record CellRecord(CellAddress Address, int TableDefId, CellValueData Value);
 
 /// <summary>
-/// Набір змін комірок в одній транзакції.
+/// A set of cell changes in one transaction.
 /// </summary>
 /// <param name="TableInstanceId">Екземпляр таблиці.</param>
 /// <param name="Upserts">Комірки для запису або оновлення.</param>
@@ -149,9 +149,9 @@ public sealed record CellRecord(CellAddress Address, int TableDefId, CellValueDa
 /// <param name="ChangedByUserId">Автор зміни (R-A2).</param>
 /// <param name="IsLateEdit">Зміна в стані <c>Grace</c> або після <c>Reopen</c> (D-70).</param>
 /// <param name="ExpectedRowVersions">
-/// <c>TableRow.Id</c> → <c>RowVersion</c> у Base64, від якої відштовхується
-/// автор батчу. Реалізація зобов'язана звірити версію <b>тим самим запитом</b>,
-/// що й пише — див. нижче. <c>null</c> або порожньо = звіряти нічого.
+/// <c>TableRow.Id</c> → <c>RowVersion</c> in Base64, which the batch
+/// author starts from. The implementation must check the version <b>in the same query</b>
+/// that writes — see below. <c>null</c> or empty = nothing to check.
 /// </param>
 /// <remarks>
 /// ⛔ <paramref name="ExpectedRowVersions"/> заведено по сліду тихого
@@ -163,10 +163,10 @@ public sealed record CellRecord(CellAddress Address, int TableDefId, CellValueDa
 /// мовчки затирав першого, і рядок аудиту стверджував перехід значення, якого
 /// ніколи не було. Перевірка, відірвана від запису, не є перевіркою.
 ///
-/// ⚠ <c>null</c> — це не «дозволено затирати», а «автор батчу версії не
-/// заявляв»: так пише <c>RecalculationService</c>, чиє джерело істини — формули,
-/// а не чиясь відкрита сітка. Робити звірку обов'язковою означало б вимагати
-/// версію там, де її нема кому назвати.
+/// ⚠ <c>null</c> is not "overwriting is allowed" but "the batch author did not
+/// declare a version": this is how <c>RecalculationService</c> writes, whose source of truth is formulas,
+/// not someone's open grid. Making the check mandatory would mean demanding a
+/// version where there is nobody to name it.
 /// </remarks>
 public sealed record CellChangeSet(
     long TableInstanceId,
@@ -182,10 +182,10 @@ public sealed record CellChangeSet(
     /// змінилася між читанням і записом.
     /// </summary>
     /// <remarks>
-    /// ⚠ Константа живе тут, а не в <c>Ecr.Infrastructure</c>: кидає конфлікт
-    /// сховище, а перекладає його на <c>RowKey</c> прикладний шар, і залежність
-    /// іде лише всередину. Рядковий літерал у двох місцях розійшовся б до
-    /// першої правки одного з них.
+    /// ⚠ The constant lives here, not in <c>Ecr.Infrastructure</c>: the store throws the conflict,
+    /// and the application layer translates it to <c>RowKey</c>, and the dependency
+    /// goes only inward. A string literal in two places would diverge at the
+    /// first edit of one of them.
     /// </remarks>
     public const string StaleRowIdsDetail = "staleRowIds";
 }

@@ -5,10 +5,10 @@ import { discardPendingRows, pendingSlice, putPendingEdit, resetPending } from '
 import type { PendingEdit } from '../useCellPatch';
 
 /**
- * AN-39 / L8-20: утримана (відхилена) правка довго чекає повтору, а
- * `withKnownVersions` підтягувала до неї НОВУ версію рядка з кешу. Якщо за цей час
- * хтось інший змінив ту саму комірку, а екран побачив це перезапитом зрізу,
- * повтор ішов із версією, під якою вже лежить чуже значення: тихий перезапис без 409.
+ * AN-39 / L8-20: a held (rejected) edit waits long for a retry, and
+ * `withKnownVersions` pulled the NEW row version from the cache for it. If in the meantime
+ * someone else changed the same cell, and the screen saw it via a slice re-request,
+ * the retry went with a version under which a foreign value already sits: a silent overwrite without 409.
  */
 
 function sliceWith(rowVersion: string, c1: unknown, c2: unknown = 1): TableSliceDto {
@@ -27,7 +27,7 @@ function sliceWith(rowVersion: string, c1: unknown, c2: unknown = 1): TableSlice
   };
 }
 
-/** Правка C1 «abc»-подібна: набрана над значенням 10 при версії v1. */
+/** Edit C1 is "abc"-like: typed over the value 10 at version v1. */
 function heldEdit(): PendingEdit {
   const captured = captureEdit(sliceWith('v1', 10), { columnCode: 'C1', rowKey: 'R1', raw: '12' });
   if (captured === null) throw new Error('правку не захоплено');
@@ -72,12 +72,12 @@ describe('L8-20: версія рядка для утриманої правки'
   });
 
   it('власне щойно збережене значення - не чуже: новіша правка тієї ж комірки перебазовується', () => {
-    // Набрали 12 (летить), потім 13 поверх - обидві бачили 10.
+    // Typed 12 (in flight), then 13 on top - both saw 10.
     const first = heldEdit();
     const second = { ...first, value: '13' };
     putPendingEdit(4, 202609, second);
 
-    // Сервер прийняв 12, кеш тепер v2 / 12; 13 лишається незбереженою.
+    // The server accepted 12, the cache is now v2 / 12; 13 stays unsaved.
     discardPendingRows(4, 202609, ['R1'], new Map([['R1:C1', first]]));
     const kept = pendingSlice(4, 202609).get('R1:C1');
 
@@ -85,7 +85,7 @@ describe('L8-20: версія рядка для утриманої правки'
     expect(withKnownVersions(kept === undefined ? [] : [kept], sliceWith('v2', 12))[0]?.baseVersion).toBe('v2');
   });
 
-  // Рев'ю AN-39b P3-1: дата після перезапиту приходить у формі сервера - це не чужа зміна.
+  // Review AN-39b P3-1: the date after a re-request arrives in the server's form - this is not a foreign change.
   it('Date: власне збережене в формі сервера (T00:00:00) не вважається чужим', () => {
     const dated: TableSliceDto = {
       ...sliceWith('v3', null),
@@ -95,7 +95,7 @@ describe('L8-20: версія рядка для утриманої правки'
     const edit: PendingEdit = { rowKey: 'R1', columnCode: 'C1', value: '2026-09-20', isEmpty: false, baseVersion: 'v1', before: '2026-09-15' };
 
     expect(withKnownVersions([edit], dated)[0]?.baseVersion).toBe('v3');
-    // Контроль: інша дата - чужа зміна, версія стара.
+    // Control: another date - a foreign change, the version is old.
     expect(withKnownVersions([{ ...edit, before: '2026-09-14' }], dated)[0]?.baseVersion).toBe('v1');
   });
 });

@@ -2,25 +2,25 @@ import { lazy, Suspense, type JSX } from 'react';
 import { inProjects, isRecalcActive, isRecentlyFinished } from './recalcProgress';
 import { useProjectRecalcProgress } from './useProjectRecalcProgress';
 
-/** Розмітка банера — окремим чанком (`D-132`): вантажиться лише тоді, коли є що показати. */
+/** Banner markup as a separate chunk (`D-132`): loaded only when there is something to show. */
 const ProjectRecalcBanner = lazy(async () => ({
   default: (await import('./ProjectRecalcBanner')).ProjectRecalcBanner,
 }));
 
 /**
- * ✎ UAT recalc-progress (08.11): місце банера прогресу перерахунку на сторінці. Сам запит стану — статичний і
- * дешевий (той самий ключ кешу, що й у банера), а розмітка банера вантажиться за `import()` лише коли перерахунок
- * іде або щойно завершився.
+ * ✎ UAT recalc-progress (08.11): the place for the recalculation progress banner on the page. The state request itself is static and
+ * cheap (the same cache key as the banner's), while the banner markup loads via `import()` only when a recalculation
+ * is running or has just finished.
  *
- * ⚠ Без цього сторінка (і кожен її тест) щоразу тягнула б чанк банера, навіть коли перерахунків немає; у тестах
- * він доїжджав уже після демонтажу середовища («Vite module runner has been closed»).
+ * ⚠ Without this the page (and each of its tests) would pull the banner chunk every time, even when there are no recalculations; in tests
+ * it arrived after the environment was torn down ("Vite module runner has been closed").
  */
 export function ProjectRecalcBannerSlot({
   projectId,
   onlyProjects,
 }: {
   readonly projectId: number | null;
-  /** Див. `ProjectRecalcBanner.onlyProjects`; без нього — як і раніше, усі рядки запиту. */
+  /** See `ProjectRecalcBanner.onlyProjects`; without it — as before, all query rows. */
   readonly onlyProjects?: readonly number[] | undefined;
 }): JSX.Element | null {
   const { items } = useProjectRecalcProgress(projectId);

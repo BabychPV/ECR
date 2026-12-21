@@ -108,7 +108,7 @@ public sealed class PiEventDataController(PiEventDataHandler events, IConfigurat
     {
         var maxRows = configuration.GetValue("Integration:RawDataExportMaxRows", RawDataHandler.RawExportMaxRowsDefault);
 
-        // Усі відмови (403/404/422) — тут, до першого байта відповіді.
+        // All refusals (403/404/422) - here, before the first byte of the response.
         var export = await events
             .PrepareExportAsync(id, mapId, fromUtc, toUtc, status, element, name, maxRows, ct)
             .ConfigureAwait(false);

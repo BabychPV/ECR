@@ -2,27 +2,27 @@ import { EcrApiError } from '@/api/client';
 import type { ScriptDiagnosticDto } from './types';
 
 /**
- * Стан тексту редактора скрипта: що в полі, що лежить на сервері, який хеш
- * слати як `expectedHash`. Чистий редуктор без React і мережі.
+ * Script editor text state: what is in the field, what is on the server, which hash
+ * to send as `expectedHash`. A pure reducer without React and network.
  */
 
 export interface ScriptEditorState {
-  /** Текст у редакторі. */
+  /** Text in the editor. */
   readonly text: string;
-  /** Текст, який, як відомо, лежить на сервері. */
+  /** Text known to be on the server. */
   readonly savedText: string;
-  /** Хеш серверного тексту — `expectedHash` наступного збереження. */
+  /** Hash of the server text: `expectedHash` of the next save. */
   readonly hash: string;
-  /** Сервер відмовив у збереженні: текст змінено деінде (`scriptChanged`). */
+  /** The server refused to save: the text was changed elsewhere (`scriptChanged`). */
   readonly conflict: boolean;
 }
 
 export type ScriptEditorAction =
-  /** Завантажено з сервера (перше читання або «Перезавантажити»). */
+  /** Loaded from the server (first read or "Reload"). */
   | { readonly type: 'loaded'; readonly text: string; readonly hash: string }
-  /** Людина змінила текст. */
+  /** The person changed the text. */
   | { readonly type: 'edited'; readonly text: string }
-  /** Збережено текст `submitted`; поле могло піти вперед, поки запит летів. */
+  /** Text `submitted` was saved; the field may have moved on while the request was in flight. */
   | { readonly type: 'saved'; readonly submitted: string; readonly hash: string }
   /** `409 scriptChanged`. */
   | { readonly type: 'conflict' };
@@ -50,20 +50,20 @@ export function scriptEditorReducer(
   }
 }
 
-/** Чи є незбережені правки. */
+/** Whether there are unsaved edits. */
 export function isScriptDirty(state: ScriptEditorState): boolean {
   return state.text !== state.savedText;
 }
 
 /**
- * Чи доступне «Зберегти»: є що зберігати, версію можна правити і тіло не
- * порожнє (порожній текст сервер відхиляє `422 scriptEmpty`).
+ * Whether "Save" is available: there is something to save, the version can be edited and the body is not
+ * empty (the server rejects empty text with `422 scriptEmpty`).
  */
 export function canSaveScript(state: ScriptEditorState, readOnly: boolean): boolean {
   return !readOnly && !state.conflict && isScriptDirty(state) && state.text.trim() !== '';
 }
 
-/** Тіло `PUT …/script`: порожній хеш (тексту ще не було) не шлемо. */
+/** Body of `PUT …/script`: an empty hash (no text yet) is not sent. */
 export function saveScriptBody(state: ScriptEditorState): {
   readonly text: string;
   readonly expectedHash?: string;
@@ -75,7 +75,7 @@ export function saveScriptBody(state: ScriptEditorState): {
 
 export const ScriptChangedMessageKey = 'err.ECR-CALC-0409.scriptChanged';
 
-/** Чи це `409 ECR-CALC-0409.scriptChanged` (хеш не збігся). */
+/** Whether this is `409 ECR-CALC-0409.scriptChanged` (hash mismatch). */
 export function isScriptChangedError(error: unknown): boolean {
   if (!(error instanceof EcrApiError)) return false;
   if (error.problem.errorCode !== 'ECR-CALC-0409') return false;
@@ -86,9 +86,9 @@ export function isScriptChangedError(error: unknown): boolean {
 const NoDiagnostics: readonly ScriptDiagnosticDto[] = [];
 
 /**
- * Діагностики для підкреслення й переліку проблем. ⛔ Діагностики збереженого тексту (рядки й колонки) показуються
- * лише поки текст у редакторі ним і є: інакше підкреслення лягало б на чужі рядки (перевірка ще не відповіла, впала
- * чи текст порожній — `validate` для порожнього не викликається, і попередня відповідь не повинна «прилипнути»).
+ * Diagnostics for underlining and the problem list. ⛔ Diagnostics of the saved text (lines and columns) are shown
+ * only while the editor text is that text: otherwise underlining would land on foreign lines (validation has not answered yet, failed
+ * or the text is empty: `validate` is not called for empty text, and the previous answer must not "stick").
  */
 export function liveDiagnostics(args: {
   readonly text: string;
@@ -101,7 +101,7 @@ export function liveDiagnostics(args: {
   return args.text === args.savedText ? (args.saved ?? NoDiagnostics) : NoDiagnostics;
 }
 
-/** Замінює `[start, end)` тексту: застосування «Редагувати як таблицю». */
+/** Replaces `[start, end)` of the text: applying "Edit as table". */
 export function replaceTextRange(text: string, start: number, end: number, replacement: string): string {
   return text.slice(0, start) + replacement + text.slice(end);
 }

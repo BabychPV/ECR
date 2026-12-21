@@ -6,25 +6,25 @@ import { addRowRetryDelayMs, shouldRetryAddRow } from './useAddRow';
 import { followRecalculation } from './useCellPatch';
 
 /**
- * Чи можна цей рядок видалити з інтерфейсу (D3-A).
+ * Whether this row can be deleted from the interface (D3-A).
  *
- * ⛔ Лише рядки, які додав користувач: сервер віддає `rowKind` = режим таблиці (`Dynamic` / `Mixed`) для
- * рядка без опису в шаблоні і `rowKind` опису (`Item`, `Group`…) для рядка шаблону. Це підказка кнопці, а не
- * захист: сервер однаково відмовляє `409 ECR-ROW-0409` на рядок шаблону.
+ * ⛔ Only rows added by the user: the server returns `rowKind` = the table mode (`Dynamic` / `Mixed`) for
+ * a row with no description in the template and the description's `rowKind` (`Item`, `Group`…) for a template row. This is a hint for the button, not
+ * protection: the server refuses a template row anyway with `409 ECR-ROW-0409`.
  */
 export function isDeletableRow(row: Pick<RowDto, 'rowKind'> | undefined): boolean {
   return row !== undefined && (row.rowKind === 'Dynamic' || row.rowKind === 'Mixed');
 }
 
 /**
- * М'яке видалення рядка динамічної таблиці (`D3-A`).
+ * Soft delete of a dynamic table row (`D3-A`).
  *
- * ⚠ Повтор — та сама політика, що в `useAddRow`: лише минуща `409 sheetBeingSubmitted` (нічого не
- * записано). Відмова «рядок шаблону / подано / немає прав» повтором не лікується й показується як є.
+ * ⚠ Retry is the same policy as in `useAddRow`: only the transient `409 sheetBeingSubmitted` (nothing
+ * was written). A "template row / submitted / no rights" refusal is not cured by retry and is shown as is.
  *
- * ⚠ Перерахунок: видалення міняє підсумки по колонках, тому відповідь несе `recalculationJobId`, і сітка
- * стежить за ним тим самим шляхом, що й за PATCH (`followRecalculation`) — без перезапиту зрізу на кожне
- * опитування.
+ * ⚠ Recalculation: deletion changes the column totals, so the response carries `recalculationJobId`, and the grid
+ * follows it the same way as for PATCH (`followRecalculation`) — without re-requesting the slice on every
+ * poll.
  */
 export function useDeleteRow(
   documentId: number,

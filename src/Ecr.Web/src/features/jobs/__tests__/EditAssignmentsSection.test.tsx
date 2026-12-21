@@ -10,8 +10,8 @@ import type { MyEditAssignmentsView } from '@/features/editAssignments/types';
 import { myAssignment } from '@/features/editAssignments/__tests__/fixture';
 
 /**
- * Секції передач у «My tasks» (EA-5c): мок `GET /api/v1/me/edit-assignments` на контракті з DESIGN-OWNER-EDIT-GRANTS.
- * Мутація: приберіть показ `returnReason` або `?panel=edit-assignments` для валідації - відповідні тести червоні.
+ * Transfer sections in "My tasks" (EA-5c): a mock of `GET /api/v1/me/edit-assignments` on the contract from DESIGN-OWNER-EDIT-GRANTS.
+ * Mutation: remove the display of `returnReason` or `?panel=edit-assignments` for validation - the corresponding tests go red.
  */
 
 const calls: string[] = [];

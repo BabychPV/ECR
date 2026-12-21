@@ -10,13 +10,13 @@ import { compactSlice, headCoversSlice } from '../sliceFetch';
 import { tableStatusKey } from '@/features/documents/tableStatusKey';
 
 /**
- * ✎ perf-doc93: таблиця з додаваними рядками (HSE401, 6 430 рядків) показує ПЕРШИЙ ЕКРАН (`…/compact?rows=N`), поки
- * зріз цілком ще читається, — і лише для ПОКАЗУ: сітка тільки для читання, без підсумків і рядка стану. Щойно приходить
- * зріз цілком, показ змінює звичайна сітка (підсумки, пошук, вставка, правки — по ВСІХ рядках). Фіксована таблиця
- * першого екрана не питає (один запит, як і було).
+ * ✎ perf-doc93: a table with added rows (HSE401, 6 430 rows) shows the FIRST SCREEN (`…/compact?rows=N`) while the
+ * whole slice is still being read — and only for DISPLAY: a read-only grid, without totals and a status line. As soon as the
+ * whole slice arrives, the ordinary grid replaces the display (totals, search, paste, edits — over ALL rows). A fixed table
+ * does not ask for the first screen (one request, as it was).
  *
- * Мутації: прибрати показ першого екрана → поки зріз іде, сітки немає (червоне 1); показувати його й після зрізу цілком →
- * червоне 2; питати перший екран для фіксованої таблиці → червоне 3.
+ * Mutations: remove the first-screen display → while the slice is coming there is no grid (red 1); show it after the whole slice too →
+ * red 2; ask for the first screen for a fixed table → red 3.
  */
 const gridProps: { readonly?: boolean; source?: unknown[]; pinnedBottomSource?: unknown[] }[] = [];
 
@@ -58,12 +58,12 @@ function sliceOf(rows: number): TableSliceDto {
 const json = (body: unknown): Response =>
   new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
 
-/** ✎ perf-open (all1217): решта зрізу таблиці з `total` рядків одним запитом (`/compact`, таблиця менше `PagedFromRows`). */
+/** ✎ perf-open (all1217): the rest of the slice of a table with `total` rows in one request (`/compact`, a table smaller than `PagedFromRows`). */
 function pageOf(_url: string, total: number): Response {
   return json(compactSlice(sliceOf(total)));
 }
 
-/** Решта зрізу після першого екрана: таблиця менше `PagedFromRows` рядків — один `/compact`. */
+/** The rest of the slice after the first screen: a table smaller than `PagedFromRows` rows — one `/compact`. */
 const isRest = (url: string): boolean => url.endsWith('/tables/1/compact');
 
 function renderGrid(allowsDynamicRows: boolean, client: QueryClient): void {
@@ -141,9 +141,9 @@ describe('DocumentGrid: перший екран великої таблиці', 
     expect(requested.some((u) => u.includes('?rows='))).toBe(false);
   });
   /**
-   * ✎ debts-1216-perf: таблиця з додаваними рядками, що за станом таблиць документа вміщається в перший екран, — один запит
-   * зрізу цілком: перший екран був би тим самим зрізом (Land: два однакові запити по 387 КБ паралельно на відкритті).
-   * Мутація: прибрати `headIsWhole` з `enabled` — червоне (питає `?rows=`).
+   * ✎ debts-1216-perf: a table with added rows that, per the document's table state, fits into the first screen — one request
+   * for the whole slice: the first screen would be the same slice (Land: two identical 387 KB requests in parallel on open).
+   * Mutation: remove `headIsWhole` from `enabled` — red (it asks `?rows=`).
    */
   it.each([
     ['вміщається — лише зріз цілком', 40, false],
@@ -173,11 +173,11 @@ describe('DocumentGrid: перший екран великої таблиці', 
 });
 
 /**
- * ✎ perf-open (all1217): перше читання — спершу перший екран, зріз цілком лише коли таблиця більша. Стану таблиць ще немає,
- * а таблиця вміщається в перший екран (Land: 3 рядки × 439 колонок) — ОДИН запит, і сітка звичайна (не показ). Більша
- * таблиця — зріз цілком лише ПІСЛЯ першого екрана (не паралельно).
- * Мутації: повернути паралельне читання (зріз цілком без очікування першого екрана) → червоне «порядок»; не брати перший
- * екран за зріз, коли він вміщає таблицю → червоне «один запит».
+ * ✎ perf-open (all1217): first read — the first screen first, the whole slice only when the table is larger. The table state is not there yet,
+ * and the table fits into the first screen (Land: 3 rows × 439 columns) — ONE request, and the grid is ordinary (not a display). A larger
+ * table — the whole slice only AFTER the first screen (not in parallel).
+ * Mutations: bring back the parallel read (the whole slice without waiting for the first screen) → red "order"; do not take the first
+ * screen as the slice when it holds the table → red "one request".
  */
 describe('DocumentGrid: перший екран перед зрізом цілком', () => {
   it('таблиця вміщається в перший екран — один запит і звичайна сітка', async () => {
@@ -246,7 +246,7 @@ describe('headCoversSlice', () => {
     expect(headCoversSlice([{ tableDefId: 1, rowCount: 100 }], 1)).toBe(true);
     expect(headCoversSlice([{ tableDefId: 1, rowCount: 101 }], 1)).toBe(false);
     expect(headCoversSlice([{ tableDefId: 2, rowCount: 5 }], 1)).toBe(false);
-    // Дві таблиці з тим самим описом (копії аркуша) — чия це, невідомо: як доти.
+    // Two tables with the same description (sheet copies) — whose this is, is unknown: as before.
     expect(headCoversSlice([{ tableDefId: 1, rowCount: 5 }, { tableDefId: 1, rowCount: 900 }], 1)).toBe(false);
   });
 });

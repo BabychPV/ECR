@@ -138,7 +138,7 @@ describe('matrixSelection', () => {
       ]).map((change) => change.cell.column),
     ).toEqual(['Source', 'Note']);
 
-    // Два рядки на три стовпці від останнього рядка другого джерела: лишається одна клітинка.
+    // Two rows over three columns from the last row of the second source: one cell remains.
     expect(pasteChanges(start, 'A\tB\tC\nD\tE\tF\n', [{ column: 'Note', source: 2 }])).toEqual([
       {
         cell: { column: 'Note', source: 2 },
@@ -171,7 +171,7 @@ describe('matrixSelection', () => {
       changes: [{ cell: { column: 'Volume', source: 2 }, map: { kind: 'Column', column: 'Source' } }],
       skipped: 1,
     });
-    // Порожня клітинка буфера — не «пропущена»: її просто нема що вставляти.
+    // An empty clipboard cell is not «skipped»: there is simply nothing to paste.
     expect(pasteResult(start, '\nSource', [{ column: 'Source', source: 2 }]).skipped).toBe(0);
   });
 });

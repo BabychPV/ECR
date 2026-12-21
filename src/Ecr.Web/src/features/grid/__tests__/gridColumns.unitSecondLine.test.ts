@@ -4,9 +4,9 @@ import { gridColumns } from '../DocumentGrid';
 import { NoLocalFlags } from '../cellState';
 
 /**
- * UI-24: одиниця вимірювання — другим рядком у заголовку колонки (макет
- * `docs/design/hybrid`, «Fuel gas / 10³ m³»), а повний текст «Назва, одиниця»
- * лишається в `name` і в тексті для читалки.
+ * UI-24: the unit of measurement is the second line in the column header (mockup
+ * `docs/design/hybrid`, "Fuel gas / 10³ m³"), while the full text "Name, unit"
+ * stays in `name` and in the screen-reader text.
  */
 
 function column(overrides: Partial<ColumnDto> = {}): ColumnDto {
@@ -41,7 +41,7 @@ function slice(columns: ColumnDto[]): TableSliceDto {
 
 const noRequiredInput = { blocked: new Map<string, string>(), warning: new Map<string, string>() };
 
-/** Розмітка, яку шаблон збудував би, — без Stencil: `h` збирає дерево. */
+/** Markup the template would build, without Stencil: `h` assembles the tree. */
 interface Node {
   readonly tag: string;
   readonly cls: string;

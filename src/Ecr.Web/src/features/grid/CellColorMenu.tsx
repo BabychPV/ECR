@@ -13,13 +13,13 @@ import {
 } from "./userCellStyle";
 
 /**
- * «Заливка» і «Колір тексту» у тулбарі сітки (L4) — палітра як у Excel: рядок
- * теми з відтінками, стандартні кольори, «Інші кольори» і скидання («Без
- * заливки» / «Автоматичний»).
+ * "Fill" and "Text colour" in the grid toolbar (L4) - a palette like Excel's: a theme
+ * row with shades, standard colours, "More colours" and reset ("No
+ * fill" / "Automatic").
  *
- * Меню лише ВИБИРАЄ колір; кому його ставити і чи є право — вирішує сітка
- * (`disabled`/`disabledHint`). Кожен зразок — кнопка з `aria-label` = hex, тобто
- * колір доступний і текстом, не лише плямою.
+ * The menu only PICKS a colour; whom to apply it to and whether there is a right - the grid decides
+ * (`disabled`/`disabledHint`). Each swatch is a button with `aria-label` = hex, i.e. the
+ * colour is available as text too, not just as a patch.
  */
 export type ColourTarget = "fill" | "text";
 
@@ -27,16 +27,16 @@ interface Props {
   readonly onApply: (target: ColourTarget, hex: string | null) => void;
   readonly disabled: boolean;
   readonly disabledHint: string | null;
-  /** Машинна причина недоступності (`readOnly` — аркуш закрито/немає права, `noSelection`). */
+  /** Machine reason for unavailability (`readOnly` - sheet closed/no right, `noSelection`). */
   readonly disabledReason?: string;
-  /** Рядок стану недоступності для людини, що читає з екрана. */
+  /** Unavailability status line for a person reading from the screen. */
   readonly pending?: boolean;
-  /** Область: виділення / весь рядок / вся колонка / вся таблиця. */
+  /** Scope: selection / whole row / whole column / whole table. */
   readonly scope?: StyleScope;
   readonly onScopeChange?: (scope: StyleScope) => void;
 }
 
-/** Літерали, а не `t(`…${value}`)`: сторож `EndpointCoverageTests` бачить лише літеральні ключі. */
+/** Literals, not `t(`…${value}`)`: the `EndpointCoverageTests` guard sees only literal keys. */
 function scopeLabels(): Record<StyleScope, string> {
   return {
     selection: t("grid.cellColor.scope.selection"),
@@ -138,8 +138,8 @@ function ColourButton({
         <Popover.Target>
           <Button
             variant="default"
-            // ⛔ Не рідний `disabled`: кнопка лишається ДОСЯЖНОЮ з клавіатури, а причина читається через
-            // `aria-describedby`; клік у недоступному стані нічого не робить.
+            // ⛔ Not native `disabled`: the button stays REACHABLE by keyboard, and the reason is read through
+            // `aria-describedby`; a click in the unavailable state does nothing.
             data-disabled={disabled || pending}
             title={disabled && hint !== null ? hint : undefined}
             aria-describedby={
@@ -239,9 +239,9 @@ function ColourButton({
 }
 
 /**
- * CL-23 (B-9): людська назва кольору для читалки. Літерали, а не `t(`…${hex}`)` (сторож
- * `EndpointCoverageTests`). Невідомий hex (палітра розширилась) → `null`: зразок лишається
- * з одним `aria-label` = hex, а не з вигаданою назвою.
+ * CL-23 (B-9): human name of a colour for the screen reader. Literals, not `t(`…${hex}`)` (guard
+ * `EndpointCoverageTests`). Unknown hex (the palette grew) -> `null`: the swatch stays
+ * with a single `aria-label` = hex, not with an invented name.
  */
 function colourName(hex: string): string | null {
   switch (colourNameId(hex)) {
@@ -267,7 +267,7 @@ function colourName(hex: string): string | null {
     default: return null;
   }
 }
-/** Відтінок теми: «база, світліший на 80 %» — порядок рядків той самий, що в `ThemeShades`. */
+/** Theme shade: "base, lighter by 80 %" - the row order is the same as in `ThemeShades`. */
 function shadeName(base: string | undefined, row: number): string | null {
   const name = base === undefined ? null : colourName(base);
   if (name === null) return null;
@@ -288,7 +288,7 @@ function Swatch({
   onChoose,
 }: {
   hex: string;
-  /** Людська назва для читалки; `aria-label` лишається hex (e2e і тести шукають зразок за ним). */
+  /** Human name for the screen reader; `aria-label` stays hex (e2e and tests look up the swatch by it). */
   name: string | null;
   onChoose: (hex: string) => void;
 }): JSX.Element {
@@ -296,11 +296,11 @@ function Swatch({
     <button
       type="button"
       className="ecr-cell-color-swatch"
-      // ⚠ Колір зразка — дані вибору, не тема: ставиться напряму, а не `style`-пропом (ФВ-14.11).
+      // ⚠ The swatch colour is selection data, not theme: set directly, not via a `style` prop (FR-14.11).
       ref={(node) => node?.style.setProperty("background-color", hex)}
       aria-label={hex}
-      // CL-23: ім'я (accessible name) = hex, як і було; назва кольору - опис, тож
-      // `getByRole('button', { name: '#c00000' })` у e2e не ламається.
+      // CL-23: the name (accessible name) = hex, as before; the colour name is a description, so
+      // `getByRole('button', { name: '#c00000' })` in e2e does not break.
       {...(name === null ? {} : { "aria-description": name })}
       title={name === null ? hex : `${name} ${hex}`}
       data-hex={hex}

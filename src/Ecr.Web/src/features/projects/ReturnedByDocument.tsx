@@ -12,10 +12,10 @@ import {
   type ArchivePendingSheet,
 } from './archiveReadinessApi';
 
-/** Від цієї кількості документів над групами — пошук за номером документа. */
+/** From this number of documents above the groups — search by document number. */
 const FindFrom = 8;
 
-/** Що знімається: аркуш на першому повернутому місяці й місяці для вибору (аркуша, документа; відхилені з них). */
+/** What is waived: the sheet on the first returned month and the months to choose from (sheet, document; rejected among them). */
 export interface WaiveTarget {
   readonly sheet: ArchivePendingSheet;
   readonly sheetMonths: readonly number[];
@@ -27,12 +27,12 @@ function month(periodKey: number): string {
   return formatPeriodKey(periodKey) || String(periodKey);
 }
 
-/** Місяць переліку; відхилений — з тим самим словом стану, що й бейдж аркуша. */
+/** A list month; rejected — with the same state word as the sheet badge. */
 function monthText(periodKey: number, rejected: readonly number[]): string {
   return rejected.includes(periodKey) ? `${month(periodKey)} (${t(statusKey('sheet', 'Rejected'))})` : month(periodKey);
 }
 
-/** Аркуші відкритої групи: окремий запит документа (огляд #1257), монтується лише відкритою групою. */
+/** Sheets of the open group: a separate document request (review #1257), mounted only by the open group. */
 function DocumentSheets({
   projectId,
   document,
@@ -119,10 +119,10 @@ function DocumentSheets({
 }
 
 /**
- * ✎ fx-lifecycle-not-submitted-grouped (тестер b75 MED-3: «Not submitted» — ~330 плоских рядків «аркуш×місяць», обрізаних першими
- * 200; свого документа не знайти): повернуте на доопрацювання — рядок на КОЖЕН документ проєкту (лічильник і повернені, згорнутий), усередині —
- * аркуші з переліком місяців (повернені позначено) і дія «не подається». Аркуші групи приходять окремим запитом, коли групу
- * відкрито (огляд #1257): 200 документів — 200 рядків і жодного аркуша, доки групу не відкрито.
+ * ✎ fx-lifecycle-not-submitted-grouped (tester b75 MED-3: "Not submitted" — ~330 flat "sheet×month" rows, truncated to the first
+ * 200; one's own document could not be found): returned for rework — a row per EACH project document (a counter and returned ones, collapsed), inside —
+ * sheets with a list of months (returned ones marked) and the "not submitted" action. The group's sheets arrive as a separate request when the group
+ * is opened (review #1257): 200 documents — 200 rows and no sheets until the group is opened.
  */
 export function ReturnedByDocument({
   projectId,

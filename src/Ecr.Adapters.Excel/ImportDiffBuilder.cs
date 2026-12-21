@@ -12,69 +12,69 @@ using Ecr.Domain.ValueObjects;
 namespace Ecr.Adapters.Excel;
 
 /// <summary>
-/// Будує diff між книгою <c>.xlsx</c> і поточними даними документа.
+/// Builds a diff between the <c>.xlsx</c> workbook and the document's current data.
 /// </summary>
 /// <remarks>
-/// ⚠ Виділений з <see cref="ExcelImporter"/> навмисно: порівняння — це те, що
-/// має бути перевірним без книги, без бази і без прав. Обчислення diff і його
-/// застосування, змішані в одному методі, дають код, у якому неможливо
-/// перевірити, що саме буде відхилено, не застосувавши це.
+/// ⚠ Extracted from <see cref="ExcelImporter"/> deliberately: comparison is what
+/// must be verifiable without a workbook, without a database and without rights. Computing a diff and
+/// applying it, mixed in one method, give code in which it is impossible to
+/// verify what exactly will be rejected without applying it.
 /// </remarks>
 public sealed class ImportDiffBuilder
 {
     /// <summary>
-    /// Скільки змін має сенс показати в одному перегляді.
+    /// How many changes it makes sense to show in one preview.
     /// </summary>
     /// <remarks>
-    /// ⚠ Не оптимізація. Десять тисяч змін — це не імпорт правок, а підміна
-    /// документа: переглянути такий diff людина не може, а «підтвердити не
-    /// дивлячись» — саме те, від чого перегляд і захищає (ФВ-4.3).
+    /// ⚠ Not an optimization. Ten thousand changes is not an import of edits but a replacement of the
+    /// document: a person cannot review such a diff, and "confirming without
+    /// looking" is exactly what the preview protects against (FR-4.3).
     ///
-    /// ⛔ Стеля на ТАБЛИЦЮ, і перевищення — відмова всього перегляду
-    /// (<see cref="ImportMessageKeys.TooManyChanges"/>), а не обрізання до
-    /// перших <see cref="MaxChanges"/> (L6-01).
+    /// ⛔ The ceiling is PER TABLE, and exceeding it is a refusal of the whole preview
+    /// (<see cref="ImportMessageKeys.TooManyChanges"/>), not truncation to the
+    /// first <see cref="MaxChanges"/> (L6-01).
     /// </remarks>
     public const int MaxChanges = 5_000;
 
-    /// <summary>Порівнює блок книги з поточними даними.</summary>
-    /// <param name="worksheet">Аркуш книги.</param>
-    /// <param name="block">Блок таблиці з карти книги.</param>
-    /// <param name="periodKey">Період книги; він же ключ партиції.</param>
-    /// <param name="table">Опис таблиці зі знімка.</param>
-    /// <param name="decisions">Рішення про доступ на комірки зрізу.</param>
-    /// <param name="lookups">Коди записів довідників: <c>RegistryDefId</c> → код → <c>Id</c>.</param>
-    /// <param name="rowIds">Ідентифікатори рядків цієї таблиці: <c>RowKey</c> → <c>TableRow.Id</c>.</param>
-    /// <param name="versions">Версії рядків цієї таблиці: <c>RowKey</c> → <c>rowversion</c> у Base64.</param>
-    /// <param name="current">Поточний зріз комірок цієї таблиці.</param>
+    /// <summary>Compares a workbook block with the current data.</summary>
+    /// <param name="worksheet">Workbook worksheet.</param>
+    /// <param name="block">Table block from the workbook map.</param>
+    /// <param name="periodKey">Workbook period; also the partition key.</param>
+    /// <param name="table">Table description from the snapshot.</param>
+    /// <param name="decisions">Access decisions for the slice cells.</param>
+    /// <param name="lookups">Reference book record codes: <c>RegistryDefId</c> → code → <c>Id</c>.</param>
+    /// <param name="rowIds">Row identifiers of this table: <c>RowKey</c> → <c>TableRow.Id</c>.</param>
+    /// <param name="versions">Row versions of this table: <c>RowKey</c> → <c>rowversion</c> in Base64.</param>
+    /// <param name="current">Current cell slice of this table.</param>
     /// <param name="canReadColumn">
-    /// Чи бачить той, хто імпортує, колонку (<c>DocumentReadScope.CanReadColumn</c>, S6);
-    /// <c>null</c> — бачить усі.
+    /// Whether the importer sees the column (<c>DocumentReadScope.CanReadColumn</c>, S6);
+    /// <c>null</c> - sees all.
     /// </param>
     /// <param name="culture">
-    /// Культура користувача для числа, набраного в книзі ТЕКСТОМ (рішення
-    /// 2026-09-29, <see cref="NumberCulture"/>); <c>null</c> — Invariant.
-    /// Числові комірки Excel читаються числом і від культури не залежать.
+    /// User culture for a number typed in the workbook as TEXT (decision
+    /// 2026-09-29, <see cref="NumberCulture"/>); <c>null</c> - Invariant.
+    /// Numeric Excel cells are read as numbers and do not depend on culture.
     /// </param>
     /// <param name="unusableLookups">
-    /// ⛔ Y5-03. Записи довідників, які застосування відхилило б за <c>C7</c>
-    /// (видалений, вимкнений, нечинний на кінець періоду): <c>Id</c> → ключ тексту
-    /// відмови перегляду; <c>null</c> — немає таких (або викликач їх не рахує).
+    /// ⛔ Y5-03. Reference book records that apply would reject by <c>C7</c>
+    /// (deleted, disabled, not in force at period end): <c>Id</c> → key of the preview
+    /// refusal text; <c>null</c> - there are none (or the caller does not compute them).
     /// </param>
     /// <param name="ambiguousLookups">
-    /// Permits PRMG: ціль-група, голий номер дозволу якої збігається в кількох типах: ціль → номер → кандидати
-    /// («номер — тип; …»). Такий код ВІДМОВЛЯЄТЬСЯ з переліком кандидатів, без пріоритету типу; `null` - немає.
+    /// Permits PRMG: a group target whose bare permit number matches in several types: target → number → candidates
+    /// ("number - type; ..."). Such a code is REFUSED with the list of candidates, without type priority; `null` - none.
     /// </param>
     /// <param name="hiddenLookups">
-    /// C-12: коди записів, яких профіль НЕ може обрати (ціль → код → <c>Id</c>). Розпізнаються лише як
-    /// НЕЗМІНЕНЕ поточне значення комірки; `null` — немає.
+    /// C-12: codes of records the profile CANNOT choose (target → code → <c>Id</c>). Recognised only as an
+    /// UNCHANGED current cell value; `null` - none.
     /// </param>
     /// <remarks>
-    /// ⛔ Q-168 (аудит фази 2, продуктивність). Метод БІЛЬШЕ НЕ ходить у базу
-    /// сам — <paramref name="rowIds"/>, <paramref name="versions"/> і
-    /// <paramref name="current"/> викликач читає ОДНИМ пакетним запитом на
-    /// ВСІ таблиці книги (<c>ExcelImporter.PreviewAsync</c>), а не по одному
-    /// на кожну з ~90. Це узгоджує клас із власним призначенням, названим у
-    /// коментарі типу: порівняння перевірне БЕЗ бази.
+    /// ⛔ Q-168 (phase 2 audit, performance). The method NO LONGER goes to the database
+    /// itself - the caller reads <paramref name="rowIds"/>, <paramref name="versions"/> and
+    /// <paramref name="current"/> with ONE batch query for
+    /// ALL tables of the workbook (<c>ExcelImporter.PreviewAsync</c>), not one
+    /// per each of ~90. This aligns the class with its own purpose, named in
+    /// the type comment: comparison is verifiable WITHOUT a database.
     /// </remarks>
     public TableDiff Build(
         IXLWorksheet worksheet,
@@ -101,19 +101,19 @@ public sealed class ImportDiffBuilder
 
         var period = new PeriodKey(periodKey);
 
-        // ⛔ C-4 (аудит 2026-11): формула КОМІРКИ/РЯДКА (WW-02) стоїть у ВХІДНІЙ колонці, і експорт пише її в
-        // комірку (`ExcelExporter.WriteFormulas`) так само, як колонкову, — те саме правило `V-10` нижче. Доти
-        // Excel перераховував її кешоване значення після правки входу, і `Deny(CalculatedCell)` відхиляв усю
-        // книгу. Формули з ручним значенням (D-461) сюди не входять — їх веде гілка `replacesFormula`.
+        // ⛔ C-4 (audit 2026-11): a CELL/ROW formula (WW-02) stands in an INPUT column, and export writes it into
+        // the cell (`ExcelExporter.WriteFormulas`) just like a column one - the same rule `V-10` below. Before that
+        // Excel recalculated its cached value after an input edit, and `Deny(CalculatedCell)` rejected the whole
+        // workbook. Formulas with a manual value (D-461) are not included here - they are handled by the `replacesFormula` branch.
         var formulaCells = table.Formulas
             .Where(f => !f.IsDeleted && f.Scope != FormulaScope.Column && f.ColumnDefId is not null && !f.AllowManualOverride)
             .Select(f => (RowKey: Ecr.Application.Recalculation.FormulaOutputs.RowKeyOf(table, f), ColumnDefId: f.ColumnDefId!.Value))
             .Where(t => t.RowKey is not null)
             .ToHashSet();
 
-        // ⛔ CNT-1: УСІ комірки, куди експорт пише формулу (`ExcelExporter.WriteFormulas`: кожна неудалена формула з
-        // колонкою — колонкова на всі рядки, інша — на свій рядок), включно з формулами D-461. Формула без збереженого
-        // результату саме там — наша власна, а не значення людини (див. гілку в циклі нижче).
+        // ⛔ CNT-1: ALL cells where export writes a formula (`ExcelExporter.WriteFormulas`: every non-deleted formula with
+        // a column - a column one for all rows, another - for its own row), including D-461 formulas. A formula without a stored
+        // result right there is our own, not a person's value (see the branch in the loop below).
         var systemFormulas = table.Formulas.Where(f => !f.IsDeleted && f.ColumnDefId is not null).ToList();
         var systemFormulaColumns = systemFormulas
             .Where(f => f.Scope == FormulaScope.Column)
@@ -125,11 +125,11 @@ public sealed class ImportDiffBuilder
             .Where(t => t.RowKey is not null)
             .ToHashSet();
 
-        // ⛔ Y5-01 (аудит 7): карта тримає ПОЗИЦІЇ рядків і колонок. Сортування,
-        // вставка чи видалення рядка або колонки в Excel їх зсуває, і значення лягли б
-        // у чужі рядки — зміною, що виглядає як звичайна правка. Розбіжність підпису
-        // рядка чи заголовка колонки з відбитком експорту — відмова ВСІЄЇ таблиці, без
-        // жодної зміни. Межі звірки — у `LayoutFingerprint`.
+        // ⛔ Y5-01 (audit 7): the map holds POSITIONS of rows and columns. Sorting,
+        // inserting or deleting a row or column in Excel shifts them, and values would land
+        // in other people's rows - as a change that looks like an ordinary edit. A mismatch of the row label
+        // or column header with the export fingerprint - refusal of the WHOLE table, without
+        // any change. The limits of the check are in `LayoutFingerprint`.
         if (LayoutFingerprint.FirstMismatch(worksheet, block) is { } moved)
         {
             return new TableDiff(
@@ -148,17 +148,17 @@ public sealed class ImportDiffBuilder
 
         var byRowId = rowIds.ToDictionary(p => p.Value, p => p.Key);
 
-        // ⚠ Комірки рядків поза переліком ключів відкидаються, а не зводяться
-        // до спільного ключа з порожнім RowKey: два такі рядки дали б
-        // однаковий ключ і `ToDictionary` упав би на дублікаті — посеред
-        // перегляду імпорту, на даних, які виглядають звичайними.
+        // ⚠ Cells of rows outside the key list are discarded, not collapsed
+        // to a common key with an empty RowKey: two such rows would give the
+        // same key and `ToDictionary` would fail on the duplicate - in the middle
+        // of an import preview, on data that looks ordinary.
         var values = current
             .Where(c => byRowId.ContainsKey(c.Address.TableRowId))
             .ToDictionary(c => (byRowId[c.Address.TableRowId], c.Address.ColumnDefId));
 
         var columnsById = table.Columns.ToDictionary(c => c.Id);
 
-        // ✎ D-461: формули таблиці, що дозволяють ручне значення (зі знімка, без запитів).
+        // ✎ D-461: table formulas that allow a manual value (from the snapshot, no queries).
         var overridePolicy = Ecr.Application.Documents.FormulaOverride.FormulaOverridePolicy.For(table);
 
         var changes = new List<ImportChange>();
@@ -169,9 +169,9 @@ public sealed class ImportDiffBuilder
 
         foreach (var row in block.Rows)
         {
-            // ⛔ D1-02: рядок змінено в базі ПІСЛЯ експорту книги (версія в карті ≠
-            // поточній). Книга без версії (вивантажена до D1-02) — `false`,
-            // колишня поведінка, а перегляд попереджає (AN-118, R1-02).
+            // ⛔ D1-02: the row was changed in the database AFTER the workbook export (version in the map ≠
+            // the current one). A workbook without a version (exported before D1-02) - `false`,
+            // the former behaviour, and the preview warns (AN-118, R1-02).
             var changedSinceExport = row.Version is { } exported
                                       && versions.TryGetValue(row.RowKey, out var now)
                                       && !string.Equals(exported, now, StringComparison.Ordinal);
@@ -185,22 +185,22 @@ public sealed class ImportDiffBuilder
 
                 var cell = worksheet.Cell(row.Number, column.Number);
 
-                // ⚠ P3: адреса комірки книги — у КОЖНІЙ відмові, не лише поза
-                // рядками (`V-10`). Ключ рядка `R17` людина в Excel не знайде,
-                // адресу `F23` — одним переходом.
+                // ⚠ P3: the workbook cell address - in EVERY refusal, not only outside
+                // rows (`V-10`). A person will not find the row key `R17` in Excel, but
+                // the address `F23` - in one jump.
                 var excelCell = cell.Address.ToString();
 
-                // ⛔ S6 (ФВ-6.6): колонка, якої користувач не бачить, — ПЕРШОЮ і
-                // без жодного погляду на її поточне значення. Далі йде
-                // порівняння з ним (`Same`), і «незмінена — пропуск, змінена —
-                // відмова» відповідало на питання «чи дорівнює приховане число
-                // тому, що я вписав у книгу». Тепер відповідь залежить лише від
-                // книги: порожньо — нічого, щось вписано — відмова правами
-                // (записати в приховану колонку однаково не можна).
+                // ⛔ S6 (FR-6.6): a column the user does not see - FIRST and
+                // without any look at its current value. What follows is the
+                // comparison with it (`Same`), and "unchanged - skip, changed -
+                // refusal" answered the question "is the hidden number equal to
+                // what I typed into the workbook". Now the answer depends only on the
+                // workbook: empty - nothing, something typed - a rights refusal
+                // (writing into a hidden column is not allowed anyway).
                 if (canReadColumn is not null && !canReadColumn(definition.Id))
                 {
-                    // ⛔ CNT-1: без обчислення формули — формула без збереженого результату вважається вписаним (вона
-                    // і є вписаним у книгу; доти `GetString()` обчислював її, щоб дізнатися, чи результат порожній).
+                    // ⛔ CNT-1: without evaluating the formula - a formula without a stored result counts as typed (it
+                    // is what is typed into the workbook; before that `GetString()` evaluated it to find out whether the result is empty).
                     if (!cell.IsEmpty()
                         && (ImportCellReader.IsFormulaWithoutResult(cell)
                             || ImportCellReader.Value(cell).ToString(CultureInfo.CurrentCulture).Trim().Length > 0))
@@ -215,24 +215,24 @@ public sealed class ImportDiffBuilder
                     continue;
                 }
 
-                // ⛔ `V-10`. Формула в обчислюваній комірці — це те, що туди
-                // поклав САМ експорт (`ExcelExporter.WriteFormulas`), а не
-                // значення користувача: система однаково порахує комірку сама.
-                // Порівнювати її кешований результат (а Excel перерахує його,
-                // щойно користувач змінить вхідну комірку поруч) означало б
-                // відхиляти кожну книгу, у якій змінили хоч одне вхідне число, —
-                // і з «усе або нічого» Apply не ставав доступним ніколи.
+                // ⛔ `V-10`. A formula in a calculated cell is what export ITSELF put there
+                // (`ExcelExporter.WriteFormulas`), not a user value: the system will
+                // calculate the cell itself anyway. Comparing its cached result (and Excel
+                // recalculates it as soon as the user changes a neighbouring input cell) would mean
+                // rejecting every workbook in which even one input number was changed -
+                // and with "all or nothing" Apply would never
+                // become available.
                 if (cell.HasFormula
                     && (IsCalculated(definition) || formulaCells.Contains((row.RowKey, column.ColumnDefId))))
                 {
                     continue;
                 }
 
-                // ⛔ CNT-1 (аудит 2026-12): формула без збереженого результату НЕ обчислюється (`ImportCellReader`).
-                // Стоїть там, де формулу кладе система (D-461: формула з ручним значенням у вхідній колонці; експорт
-                // пише її без результату), — це не значення людини, як і `V-10` вище: пропуск, систему перерахує сама.
-                // Деінде — відмова комірки: Excel результат зберігає завжди, тож таку книгу писала програма, а
-                // прочитати порожнечу як «стерти» означало б мовчки записати не те, що людина бачила у файлі.
+                // ⛔ CNT-1 (audit 2026-12): a formula without a stored result is NOT evaluated (`ImportCellReader`).
+                // It stands where the system puts a formula (D-461: a formula with a manual value in an input column; export
+                // writes it without a result) - this is not a person's value, like `V-10` above: skip, the system will recalculate itself.
+                // Elsewhere - a cell refusal: Excel always stores the result, so such a workbook was written by a program, and
+                // reading emptiness as "erase" would mean silently writing something other than what the person saw in the file.
                 if (ImportCellReader.IsFormulaWithoutResult(cell))
                 {
                     if (systemFormulaColumns.Contains(column.ColumnDefId)
@@ -252,10 +252,10 @@ public sealed class ImportDiffBuilder
                 var incoming = Read(cell, definition, lookups, culture);
                 var existing = values.GetValueOrDefault((row.RowKey, column.ColumnDefId))?.Value;
 
-                // ⛔ C-12 (аудит 2026-11): код запису, якого профіль НЕ може обрати (Deny D-312, без `Registry.View`),
-                // що збігається з ПОТОЧНИМ значенням комірки, — не новий вибір, а те, що експорт сам туди поклав.
-                // Доти він ставав «нерозпізнаним кодом» і відхиляв усю книгу. Будь-який інший такий код — далі
-                // звичайним шляхом (`ExpectsIdentifier`, як неіснуючий): оракула існування запису немає (S18).
+                // ⛔ C-12 (audit 2026-11): the code of a record the profile CANNOT choose (Deny D-312, without `Registry.View`),
+                // that matches the CURRENT cell value, is not a new choice but what export itself put there.
+                // Before that it became an "unrecognised code" and rejected the whole workbook. Any other such code goes on
+                // the usual path (`ExpectsIdentifier`, as a non-existent one): there is no record existence oracle (S18).
                 if (incoming is string hiddenCode
                     && definition.DataType == CellDataType.Lookup
                     && hiddenLookups is not null
@@ -267,21 +267,21 @@ public sealed class ImportDiffBuilder
                     continue;
                 }
 
-                // ⛔ `V-10`. Обчислювані й read-only комірки порівнюються з
-                // поточним значенням ТАК САМО, як вхідні, і відхиляються
-                // (нижче) лише тоді, коли користувач їх ЗМІНИВ. Незмінена
-                // обчислювана комірка експортованої книги пропускається мовчки:
-                // вона не правка, а копія того, що система й так тримає.
+                // ⛔ `V-10`. Calculated and read-only cells are compared with
+                // the current value THE SAME way as input ones, and are rejected
+                // (below) only when the user CHANGED them. An unchanged
+                // calculated cell of an exported workbook is skipped silently:
+                // it is not an edit but a copy of what the system already holds.
                 if (Same(incoming, existing, definition, culture))
                 {
                     continue;
                 }
 
-                // ⚠ P1: значення оверлея — decimal до 16 знаків, а Excel зберігає
-                // double (~15 значущих цифр): незмінена книга дала б «зміну» на
-                // останніх розрядах. Для обчислюваної колонки рівність — з
-                // відносним допуском 1e-12; справжня правка (навіть 1 одиниця
-                // останнього видимого розряду) значно більша.
+                // ⚠ P1: the overlay value is a decimal up to 16 digits, while Excel stores
+                // a double (~15 significant digits): an unchanged workbook would give a "change" in
+                // the last digits. For a calculated column equality is with a
+                // relative tolerance of 1e-12; a real edit (even 1 unit of the
+                // last visible digit) is much larger.
                 if (IsCalculated(definition)
                     && incoming is decimal inNumber
                     && Current(existing, definition) is decimal calcNumber
@@ -290,35 +290,35 @@ public sealed class ImportDiffBuilder
                     continue;
                 }
 
-                // ⛔ Обчислена комірка відхиляється ЗАВЖДИ і першою — навіть
-                // якщо права дозволяють. Записане поверх формули значення
-                // зникне при найближчому перерахунку, і користувач вирішить,
-                // що система «загубила» його правку (ECR-CELL-4221).
-                // ⛔ Обчислюваність береться з ЖИВОГО `ColumnDef`, а не з карти
-                // воркбука (аудит 2026-09-16, §8.1). `column.IsCalculated`
-                // зафіксовано на момент ЕКСПОРТУ; між експортом і повторним
-                // імпортом адмін міг перепублікувати шаблон і зробити раніше
-                // редаговану колонку обчислюваною — і прев'ю показувало б зміну
-                // як застосовну, а `ApplyAsync` падав би пізніше.
+                // ⛔ A calculated cell is rejected ALWAYS and first - even
+                // if rights allow. A value written over a formula
+                // disappears at the nearest recalculation, and the user will decide
+                // that the system "lost" their edit (ECR-CELL-4221).
+                // ⛔ Calculated status is taken from the LIVE `ColumnDef`, not from the workbook
+                // map (audit 2026-09-16, §8.1). `column.IsCalculated`
+                // is fixed at EXPORT time; between export and re-import
+                // an admin could republish the template and make a previously
+                // editable column calculated - and the preview would show the change
+                // as applicable, while `ApplyAsync` would fail later.
                 //
-                // ✎ P3: причин розбіжності дві, і людині вони кажуть протилежне.
-                // Комірка книги збігається з відбитком експорту — її не чіпали,
-                // число змінила система (перерахунок після вивантаження): книга
-                // застаріла, правити в ній нічого. Інакше — правку вніс користувач.
-                // ✎ D-461: комірка формули, що ЗАРАЗ дозволяє ручне значення, і рішення доступу дозволило запис саме як
-                // ручне значення (право `Document.OverrideFormula`, решта правил) — значення з книги стає ручним
-                // значенням замість формули («буде замінено формулу» в перегляді), а не відмовою.
-                // ✎ D-603: комірка, прив'язана до PI, — так само (`ViaSourceOverride`): значення з книги стає ручним значенням
-                // замість PI з причиною «Excel import»; дозвіл прив'язки ще раз перевіряє запис під замком її рядка.
+                // ✎ P3: there are two reasons for a mismatch, and they tell the person opposite things.
+                // The workbook cell matches the export fingerprint - it was not touched,
+                // the number was changed by the system (recalculation after export): the workbook is
+                // stale, nothing to edit in it. Otherwise - the user made the edit.
+                // ✎ D-461: a formula cell that CURRENTLY allows a manual value, and the access decision allowed the write precisely as
+                // a manual value (right `Document.OverrideFormula`, other rules) - the workbook value becomes a manual
+                // value instead of the formula ("the formula will be replaced" in the preview), not a refusal.
+                // ✎ D-603: a cell bound to PI - likewise (`ViaSourceOverride`): the workbook value becomes a manual value
+                // instead of PI with the reason "Excel import"; the binding permission is checked once more by the write under its row's lock.
                 var replacesFormula = rowIds.TryGetValue(row.RowKey, out var overrideRowId)
                     && decisions.TryGetValue(new CellAddress(period, overrideRowId, column.ColumnDefId), out var overrideDecision)
                     && overrideDecision.IsAllowed
                     && overrideDecision.ViaFormulaOverride
                     && (incoming is null || overrideDecision.ViaSourceOverride || overridePolicy.Allows(row.RowKey, definition));
 
-                // ✎ P1 12.11 (рішення координатора): запис у перелік лишається (людина бачить, що значення з книги не
-                // ляже), але це ПОПЕРЕДЖЕННЯ — `ExcelImporter.EnsureAllOrNothing` і клієнт (`ImportPanel.isCalculatedSkip`)
-                // не рахують його відмовою, тож решта книги застосовується. Змін для цієї комірки в плані немає.
+                // ✎ P1 12.11 (coordinator decision): the entry in the list stays (the person sees that the workbook value will not
+                // land), but it is a WARNING - `ExcelImporter.EnsureAllOrNothing` and the client (`ImportPanel.isCalculatedSkip`)
+                // do not count it as a refusal, so the rest of the workbook is applied. There are no changes in the plan for this cell.
                 if (IsCalculated(definition) && !replacesFormula)
                 {
                     var stale = CalculatedCellFingerprint.Unchanged(row, block.Columns, column, cell);
@@ -335,16 +335,16 @@ public sealed class ImportDiffBuilder
                     continue;
                 }
 
-                // ⛔ Аудит 31.10 (F1, D-461). Комірка формули, яку можна замінити ручним значенням, але в книзі вона
-                // та сама, що поклав ЕКСПОРТ (відбиток збігся), — НЕ правка людини: різниця «книга ≠ поточне» тут
-                // означає лише, що система перерахувала комірку після вивантаження. Доти такий застарілий результат
-                // формули ставав ручним значенням («Excel import»), і перерахунок далі обходив його назавжди. Тепер —
-                // пропуск, як незмінена введена комірка (AN-118, «лише змінені комірки»): формула рахує далі, а
-                // відмова `CalculatedStale` тут зупинила б увесь пакет («усе або нічого») через комірку, якої людина
-                // не чіпала й записати яку ніхто не просить. Відбиток — за класифікацією колонки в карті ЕКСПОРТУ:
-                // обчислювана тоді — `Calc`, введена (стала формулою пізніше) — `Cells`. ⚠ Книга без відбитків
-                // (до P3/AN-118): обидва `Unchanged` дають `false` — розбіжність, як і доти, вважається правкою людини
-                // й стає ручним значенням; перегляд показує її як `replacesFormula`, тож людина бачить, що замінить.
+                // ⛔ Audit 31.10 (F1, D-461). A formula cell that can be replaced by a manual value, but in the workbook it is
+                // the same as what EXPORT put there (fingerprint matched) - NOT a person's edit: the difference "workbook ≠ current" here
+                // only means that the system recalculated the cell after export. Before that such a stale formula
+                // result became a manual value ("Excel import"), and recalculation then bypassed it forever. Now -
+                // skip, like an unchanged entered cell (AN-118, "only changed cells"): the formula keeps calculating, and
+                // a `CalculatedStale` refusal here would stop the whole batch ("all or nothing") over a cell the person
+                // did not touch and nobody asks to write. The fingerprint is by the column classification in the EXPORT map:
+                // calculated then - `Calc`, entered (became a formula later) - `Cells`. ⚠ A workbook without fingerprints
+                // (before P3/AN-118): both `Unchanged` give `false` - the mismatch, as before, counts as a person's edit
+                // and becomes a manual value; the preview shows it as `replacesFormula`, so the person sees what will be replaced.
                 if (replacesFormula
                     && (CalculatedCellFingerprint.Unchanged(row, block.Columns, column, cell)
                         || EnteredCellFingerprint.Unchanged(row, block.Columns, column, cell)))
@@ -352,35 +352,35 @@ public sealed class ImportDiffBuilder
                     continue;
                 }
 
-                // ⛔ AN-118 (R1-01, HU-14 Q2 — «лише змінені комірки»). У рядку,
-                // зміненому після експорту, комірка, що збігається з відбитком
-                // ЕКСПОРТУ, — не правка людини: це значення, яке лишилося в книзі
-                // з вивантаження. Різниця «книга ≠ поточне» в ній — чужа пізніша
-                // правка (інша людина, інтеграція), і її не можна ні повернути
-                // перезаписом рядка (AN-114), ні закріпити як людську
-                // (`ImportOverwrite` у `HumanOriginsSql` → `KeepManual`). Тож —
-                // ані зміни, ані конфлікту, ані відмови: чуже значення лишається.
-                // ⚠ Без відбитка (книга до AN-118) `Unchanged` дає `false`, і
-                // комірка йде далі колишнім шляхом — конфліктом рядка.
+                // ⛔ AN-118 (R1-01, HU-14 Q2 - "only changed cells"). In a row
+                // changed after export, a cell that matches the EXPORT fingerprint
+                // is not a person's edit: it is the value that stayed in the workbook
+                // from the export. The difference "workbook ≠ current" in it is someone else's later
+                // edit (another person, integration), and it can be neither brought back by
+                // a row overwrite (AN-114), nor pinned as human
+                // (`ImportOverwrite` in `HumanOriginsSql` → `KeepManual`). So -
+                // no change, no conflict, no refusal: the other value stays.
+                // ⚠ Without a fingerprint (workbook before AN-118) `Unchanged` gives `false`, and the
+                // cell goes on the former path - a row conflict.
                 if (changedSinceExport && EnteredCellFingerprint.Unchanged(row, block.Columns, column, cell))
                 {
                     continue;
                 }
 
-                // ✎ ФВ-9.16b (D-109): імпорт `.xlsx` ОКРУГЛЯЄ до `ColumnDef.Scale`
-                // (`AwayFromZero`), а не відмовляє, як ручне введення й `PATCH`.
-                // Округлюється в ПРЕВ'Ю: застосування бере `NewValue` з плану, тож
-                // «показано» і «записано» — те саме число, і `PATCH` приймає його
-                // (`ColumnDef.ValidateValue`, п. 7, бачить уже кругле). Порівняння
-                // з наявним — двічі: до округлення (незмінена книга з історичним
-                // значенням понад Scale не стає «зміною») і після (`1.234` → `1.23`
-                // при наявному `1.23` — не зміна). Обчислювані відсіяні вище.
+                // ✎ FR-9.16b (D-109): `.xlsx` import ROUNDS to `ColumnDef.Scale`
+                // (`AwayFromZero`) instead of refusing, as manual entry and `PATCH` do.
+                // Rounding is done in the PREVIEW: apply takes `NewValue` from the plan, so
+                // "shown" and "written" are the same number, and `PATCH` accepts it
+                // (`ColumnDef.ValidateValue`, item 7, already sees the rounded one). Comparison
+                // with the existing one - twice: before rounding (an unchanged workbook with a historical
+                // value beyond Scale does not become a "change") and after (`1.234` → `1.23`
+                // with an existing `1.23` - not a change). Calculated ones are filtered out above.
                 var fromFile = incoming;
                 incoming = RoundToColumnScale(incoming, definition);
 
-                // ✎ ФВ-9.16b: округлення видно в перегляді — людина має знати, що
-                // записано не те число, яке стоїть у її книзі. `1.230` → `1.23`
-                // числом не змінюється, тож позначки не дає.
+                // ✎ FR-9.16b: rounding is visible in the preview - the person must know that
+                // a number other than the one in their workbook is written. `1.230` → `1.23`
+                // does not change as a number, so it gives no mark.
                 var roundedFrom = fromFile is decimal before && incoming is decimal after && before != after
                     ? fromFile
                     : null;
@@ -402,15 +402,15 @@ public sealed class ImportDiffBuilder
 
                 var address = new CellAddress(period, rowId, column.ColumnDefId);
 
-                // ⚠ Заборонені комірки НЕ застосовуються і показуються
-                // переліком (ФВ-4.4). Мовчазне пропускання виглядало б як
-                // успішний імпорт, після якого частина чисел не змінилася.
+                // ⚠ Forbidden cells are NOT applied and are shown as
+                // a list (FR-4.4). Silent skipping would look like a
+                // successful import after which some numbers did not change.
                 //
-                // ⛔ F-30: діагностика — англійською і з причиною-кодом, без
-                // `decision.Detail`. Та буває готовим українським реченням
-                // («Сеанс симуляції користувача …»), і саме воно їхало в
-                // `message` відповіді поруч із ключем. Людині текст дає ключ
-                // (`deny.<причина>` — той самий, що в підказці сітки).
+                // ⛔ F-30: the diagnostic is in English and with a reason code, without
+                // `decision.Detail`. That can be a ready Ukrainian sentence
+                // ("Simulated user session ...") and it was this that travelled in the response
+                // `message` next to the key. The text for the person comes from the key
+                // (`deny.<reason>` - the same as in the grid tooltip).
                 if (decisions.TryGetValue(address, out var decision) && !decision.IsAllowed)
                 {
                     rejected.Add(new ImportRejection(
@@ -418,9 +418,9 @@ public sealed class ImportDiffBuilder
                         $"Editing the cell is not allowed: {decision.Reason}.",
                         table.Code, table.NameL10n, ImportMessageKeys.Denied(decision.Reason), excelCell));
 
-                    // ✎ P53 (слово людини 12.10 «все або нічого» + P2-A): ЗМІНА значення в місячній колонці ІНШОГО місяця,
-                    // що закритий/поданий/погоджений, відмовляє ВЕСЬ пакет при застосуванні (`ExcelImporter.EnsureAllOrNothing`).
-                    // ⚠ Сюди доходить лише змінена комірка: незмінена відсіяна `Same` вище і шуму не дає.
+                    // ✎ P53 (human word 12.10 "all or nothing" + P2-A): a CHANGE of a value in a monthly column of ANOTHER month
+                    // that is closed/submitted/approved rejects the WHOLE batch on apply (`ExcelImporter.EnsureAllOrNothing`).
+                    // ⚠ Only a changed cell gets here: an unchanged one is filtered out by `Same` above and gives no noise.
                     if (decision.ColumnPeriod is { } columnPeriod
                         && columnPeriod != periodKey
                         && decision.Reason is EditDenyReason.PeriodClosed
@@ -433,13 +433,13 @@ public sealed class ImportDiffBuilder
                     continue;
                 }
 
-                // ⛔ Ціла частина понад межу сховища (`decimal(34,16)`, 18
-                // розрядів) — відмова в ПРЕВ'Ю, а не зміна. Інакше вона
-                // доходила б до застосування, і там `CellValueReader` відхиляв
-                // увесь пакет — користувач дізнавався б про одну комірку ціною
-                // відмови всієї книги, вже після того, як погодився на прев'ю.
-                // На відміну від хвоста після коми (нормалізується вище), тут
-                // округлювати нема до чого: число просто не вміщується.
+                // ⛔ An integer part beyond the storage limit (`decimal(34,16)`, 18
+                // digits) - a refusal in the PREVIEW, not a change. Otherwise it
+                // would reach apply, where `CellValueReader` rejected
+                // the whole batch - the user would learn about one cell at the cost of
+                // refusing the whole workbook, after already agreeing to the preview.
+                // Unlike the fractional tail (normalised above), there is nothing to
+                // round here: the number simply does not fit.
                 if (incoming is decimal number && !CellValueReader.IntegerPartFits(number))
                 {
                     rejected.Add(new ImportRejection(
@@ -450,11 +450,11 @@ public sealed class ImportDiffBuilder
                     continue;
                 }
 
-                // ⛔ ФВ-9.16b: точність — ПІСЛЯ округлення до `Scale`, тим самим
-                // правилом, що п. 7 `ColumnDef.ValidateValue` на застосуванні.
-                // Округлення може додати розряд (`99.999` → `100.00` при `(4,2)`),
-                // і таке число доходило б до `PATCH`, що відхиляв усю книгу вже
-                // після погодженого перегляду. Відмова — тут, однією коміркою.
+                // ⛔ FR-9.16b: precision - AFTER rounding to `Scale`, by the same
+                // rule as item 7 of `ColumnDef.ValidateValue` on apply.
+                // Rounding may add a digit (`99.999` → `100.00` at `(4,2)`),
+                // and such a number would reach `PATCH`, which rejected the whole workbook after
+                // an already agreed preview. The refusal is here, for a single cell.
                 if (incoming is decimal fitted
                     && definition.DataType == CellDataType.Decimal
                     && !definition.FitsPrecision(fitted))
@@ -467,10 +467,10 @@ public sealed class ImportDiffBuilder
                     continue;
                 }
 
-                // ⛔ RC5: текст довший за стовпець сховища (`ColumnDef.MaxStringLength`)
-                // — відмова в ПЕРЕГЛЯДІ однією коміркою. Інакше він ставав звичайною
-                // зміною, а застосування відхиляло увесь пакет (422), вже після
-                // погодженого перегляду.
+                // ⛔ RC5: text longer than the storage column (`ColumnDef.MaxStringLength`)
+                // - a refusal in the PREVIEW for a single cell. Otherwise it became an ordinary
+                // change, and apply rejected the whole batch (422), after an already
+                // agreed preview.
                 if (incoming is string { Length: > ColumnDef.MaxStringLength }
                     && definition.DataType == CellDataType.String)
                 {
@@ -482,25 +482,25 @@ public sealed class ImportDiffBuilder
                     continue;
                 }
 
-                // ⛔ F-06: тип перевіряє ТОЙ САМИЙ читач, що й запис
-                // (`CellValueReader.Read` у `PatchCellsHandler`). Доти `abc` у
-                // числовій колонці ставав звичайною зміною, Apply був активний, а
-                // застосування відповідало 422 «expects a number» — на всю
-                // книгу, вже після того, як людина погодилася на перегляд.
+                // ⛔ F-06: the type is checked by THE SAME reader as the write
+                // (`CellValueReader.Read` in `PatchCellsHandler`). Before that `abc` in a
+                // numeric column became an ordinary change, Apply was active, and
+                // apply answered 422 "expects a number" - for the whole
+                // workbook, after the person had already agreed to the preview.
                 //
-                // ⛔ `C1`: рядок у числовій колонці — це те, що `ReadNumber`
-                // свідомо НЕ прочитав числом (напр. «1,234» у en-US чи
-                // «1,23,4»). Відмова з діагностикою ставиться тут, тим самим
-                // ключем; прийняте число (напр. «1,234.5» у en-US, «1 234,5» у
-                // ru) іде далі вже `decimal`, тож застосування (зокрема у фоновій
-                // задачі) культури не потребує.
-                // ⛔ Y5-03 (аудит 7): код, якого немає серед записів довідника колонки, —
-                // відмова в ПЕРЕГЛЯДІ. Доти він лишався рядком, а `CellValueReader.Identifier`
-                // приймав цифровий рядок як Id: людина, що бачила в переліку змін Id («205 →
-                // 11») і вписала в книгу число, тихо отримувала посилання на запис 11 — а
-                // одруківка в Id не ловилася нічим. Коди записів (`EcrCode`) починаються з
-                // літери, тож цифри кодом не бувають. Незмінений Id осиротілого посилання
-                // (експорт пише його числом) відсіяв `Same` вище.
+                // ⛔ `C1`: a string in a numeric column is what `ReadNumber`
+                // deliberately did NOT read as a number (e.g. "1,234" in en-US or
+                // "1,23,4"). A refusal with a diagnostic is placed here, with the same
+                // key; an accepted number (e.g. "1,234.5" in en-US, "1 234,5" in
+                // ru) goes on as a `decimal`, so apply (including in a background
+                // job) needs no culture.
+                // ⛔ Y5-03 (audit 7): a code that is not among the column's reference book records -
+                // a refusal in the PREVIEW. Before that it stayed a string, and `CellValueReader.Identifier`
+                // accepted a digit string as an Id: a person who saw an Id in the change list ("205 →
+                // 11") and typed a number into the workbook quietly got a reference to record 11 - and
+                // a typo in an Id was caught by nothing. Record codes (`EcrCode`) start with
+                // a letter, so digits are never a code. An unchanged Id of an orphaned reference
+                // (export writes it as a number) was filtered out by `Same` above.
                 if (definition.DataType == CellDataType.Lookup && incoming is string)
                 {
                     if (ambiguousLookups is not null
@@ -523,9 +523,9 @@ public sealed class ImportDiffBuilder
                     continue;
                 }
 
-                // ⛔ Y5-03 (C7 у перегляді): запис, який застосування відхилило б
-                // (`PatchCellsHandler.CheckLookupStandings` — 4223 на ВСЮ книгу, вже після
-                // погодженого перегляду), — відмова однієї комірки тут.
+                // ⛔ Y5-03 (C7 in the preview): a record that apply would reject
+                // (`PatchCellsHandler.CheckLookupStandings` - 4223 for the WHOLE workbook, after
+                // an already agreed preview) - a refusal of one cell here.
                 if (definition.DataType == CellDataType.Lookup
                     && incoming is long entryId
                     && unusableLookups is not null
@@ -562,38 +562,38 @@ public sealed class ImportDiffBuilder
                     continue;
                 }
 
-                // ⛔ D1-02 (HU-13 Q1, варіант A). Рядок, змінений у базі ПІСЛЯ
-                // експорту книги (версія в карті ≠ поточній), — конфлікт, а не
-                // зміна. Доти різниця рахувалась «книга проти поточного», і
-                // число, яке людина в книзі не чіпала, мовчки повертало чужу
-                // пізнішу правку (журнал ще й записував її як `Import` цієї
-                // людини). Версії перегляду (`versions`) стережуть лише вікно
-                // «перегляд → застосування», тож без версії ЕКСПОРТУ це не ловилося.
+                // ⛔ D1-02 (HU-13 Q1, option A). A row changed in the database AFTER
+                // the workbook export (version in the map ≠ current) is a conflict, not a
+                // change. Before that the difference was counted "workbook against current", and a
+                // number the person did not touch in the workbook silently brought back someone else's
+                // later edit (the journal also recorded it as that person's `Import`). Preview versions
+                // (`versions`) guard only the "preview → apply" window, so without the
+                // EXPORT version this was not caught.
                 //
-                // ⚠ Тут, останньою перевіркою перед зміною: конфліктом стає лише
-                // те, що інакше було б записано. Комірка, яка й так збігається з
-                // поточною, відмовою, правами чи типом — показується як була.
+                // ⚠ Here, as the last check before a change: only what would otherwise
+                // be written becomes a conflict. A cell that already matches the
+                // current one, a refusal, rights or type - is shown as it was.
                 //
-                // ⚠ Книга без версії (вивантажена до цієї правки) — колишня
-                // поведінка. Підроблена версія дає рівно те саме, тож вона не
-                // обхід прав: ця перевірка стереже чесну людину від чужої правки,
-                // а не систему від людини.
+                // ⚠ A workbook without a version (exported before this change) - the former
+                // behaviour. A forged version gives exactly the same, so it is not a
+                // rights bypass: this check guards an honest person from someone else's edit,
+                // not the system from a person.
                 //
-                // ✎ AN-114 (D-338, «+ прапорець перезаписати»). Зміна, яку
-                // конфлікт не пустив, лягає ще й у `overwritable` — окремий
-                // перелік плану, НЕ в `changes`. Застосування бере її лише для
-                // рядка, який людина явно назвала (`ImportApplyRequest.OverwriteRows`).
-                // ⛔ Саме тут, ПІСЛЯ прав, типу й меж: у перелік потрапляє лише
-                // те, що пройшло всі інші перевірки, тож прапорець перезапису
-                // не обходить жодної іншої відмови — їх у переліку просто немає.
-                // ⛔ AN-118: і лише комірки, які людина в книзі ЗМІНИЛА відносно
-                // експорту, — незмінені відсіяні вище (`EnteredCellFingerprint`),
-                // тож перезапис рядка пише тільки її правки.
+                // ✎ AN-114 (D-338, "+ overwrite flag"). A change that the
+                // conflict did not let through also goes into `overwritable` - a separate
+                // plan list, NOT into `changes`. Apply takes it only for a
+                // row the person explicitly named (`ImportApplyRequest.OverwriteRows`).
+                // ⛔ Precisely here, AFTER rights, type and bounds: only what has passed all
+                // other checks gets into the list, so the overwrite flag
+                // bypasses no other refusal - they are simply not in the list.
+                // ⛔ AN-118: and only cells that the person CHANGED in the workbook relative to
+                // export - unchanged ones were filtered out above (`EnteredCellFingerprint`),
+                // so a row overwrite writes only their edits.
                 if (changedSinceExport)
                 {
-                    // ⛔ R1-05: конфліктна комірка теж рахується в стелю - вона йде і в `Rejected`, і в `Overwritable`, а
-                    // `continue` нижче оминав перевірку `MaxChanges`: таблиця 3000 x 15 після інтеграції (піднімає версії
-                    // рядків) давала 45 000 записів у кожному з двох переліків, тобто відповідь у десятки МБ.
+                    // ⛔ R1-05: a conflicting cell also counts toward the ceiling - it goes into both `Rejected` and `Overwritable`, and
+                    // the `continue` below bypassed the `MaxChanges` check: a 3000 x 15 table after integration (which raises row
+                    // versions) gave 45 000 entries in each of the two lists, i.e. a response of tens of MB.
                     if (changes.Count + overwritable.Count >= MaxChanges)
                     {
                         throw TooManyChanges(table);
@@ -614,11 +614,11 @@ public sealed class ImportDiffBuilder
                     continue;
                 }
 
-                // ⛔ L6-01 (аудит 2026-10-03, DAT-05 «усе або нічого»). Доти тут
-                // стояв `break` ЛИШЕ внутрішнього циклу на 5000-й зміні: решта
-                // книги мовчки відкидалася, план для Apply містив перші 5000, а
-                // Apply відповідав успіхом. Тепер зміна понад стелю — відмова
-                // всього перегляду: план не зберігається, застосувати нічого.
+                // ⛔ L6-01 (audit 2026-10-03, DAT-05 "all or nothing"). Before that there
+                // was a `break` of ONLY the inner loop at the 5000th change: the rest of the
+                // workbook was silently dropped, the plan for Apply held the first 5000, and
+                // Apply answered with success. Now a change over the ceiling is a refusal of
+                // the whole preview: the plan is not saved, nothing to apply.
                 if (changes.Count + overwritable.Count >= MaxChanges)
                 {
                     throw TooManyChanges(table);
@@ -637,13 +637,13 @@ public sealed class ImportDiffBuilder
     }
 
     /// <summary>
-    /// Відмова читача запису для значення з книги; <c>null</c> — значення
-    /// ляже в комірку.
+    /// Refusal of the record reader for a workbook value; <c>null</c> - the value
+    /// will go into the cell.
     /// </summary>
     /// <remarks>
-    /// ⚠ Ключ відмови — ІМПОРТНИЙ (<see cref="ImportMessageKeys.TypeMismatch"/>):
-    /// ключ читача несе в тексті «Column "{columnCode}"», а рядок переліку
-    /// перегляду вже має колонку окремим стовпцем і підстановок не передає.
+    /// ⚠ The refusal key is the IMPORT one (<see cref="ImportMessageKeys.TypeMismatch"/>):
+    /// the reader's key carries 'Column "{columnCode}"' in its text, while a preview list row
+    /// already has the column as a separate column and passes no substitutions.
     /// </remarks>
     private static (string Message, string? MessageKey)? TypeMismatch(
         object? incoming, ColumnDef definition, CultureInfo culture)
@@ -659,17 +659,17 @@ public sealed class ImportDiffBuilder
         {
             var readerKey = error.Details?.GetValueOrDefault("messageKey") as string;
 
-            // T2-13: ключ каталогу не вживається в людський текст — його несе окреме поле messageKey.
+            // T2-13: a catalog key is not used in human text - it is carried by a separate messageKey field.
             return ("The value does not match the column type.",
                     ImportMessageKeys.TypeMismatch(readerKey));
         }
     }
 
-    /// <summary>Читає значення з книги у формі, придатній для <c>PatchCell</c>.</summary>
+    /// <summary>Reads a workbook value in a form suitable for <c>PatchCell</c>.</summary>
     /// <remarks>
-    /// ⚠ Тип диктує <c>ColumnDef</c>, а не те, чим Excel вважає вміст комірки.
-    /// Excel радо віддає число як текст і навпаки, і довіра до нього
-    /// перетворює числову колонку на текстову мовчки.
+    /// ⚠ The type is dictated by <c>ColumnDef</c>, not by what Excel considers the cell content.
+    /// Excel readily gives a number as text and vice versa, and trusting it
+    /// turns a numeric column into a text one silently.
     /// </remarks>
     private static object? Read(
         IXLCell cell,
@@ -682,24 +682,24 @@ public sealed class ImportDiffBuilder
             return null;
         }
 
-        // ⛔ CNT-1: далі — лише значення з файлу (`ImportCellReader`), ні `GetString()`, ні `TryGetValue`, ні `DataType`
-        // самої комірки: кожен із них обчислює формулу без збереженого результату. Текст — те саме, що давав
-        // `GetString()` (поточна культура процесу), для комірки без формули — побайтно (`ClosedXmlFormulaEvaluationTests`).
+        // ⛔ CNT-1: below - only the value from the file (`ImportCellReader`), no `GetString()`, `TryGetValue` or `DataType`
+        // of the cell itself: each of them evaluates a formula without a stored result. Text - the same as `GetString()`
+        // gave (current process culture), for a cell without a formula - byte for byte (`ClosedXmlFormulaEvaluationTests`).
         var value = ImportCellReader.Value(cell);
         var raw = value.ToString(CultureInfo.CurrentCulture);
         var text = raw.Trim();
 
         switch (definition.DataType)
         {
-            // ✎ 2026-09-29: ціле, набране текстом із розрядами («1 234»,
-            // «1,234» у en-US), — за культурою користувача, і далі вже `int`:
-            // застосування (можливо, у фоновій задачі) культури не потребує.
+            // ✎ 2026-09-29: an integer typed as text with digit grouping ("1 234",
+            // "1,234" in en-US) - by the user's culture, and then already an `int`:
+            // apply (possibly in a background job) needs no culture.
             //
-            // ⛔ Y5-08: ціле ПОЗА int32 (5 000 000 000: літри, тенге) - законне значення колонки Int: сховище -
-            // `ValueNumeric decimal(34,16)`, і `ColumnDef.ValidateValue` перевіряє лише цілість. Доти воно
-            // лишалося РЯДКОМ, а `Same` для Int порівнює лише число з числом, тож незмінена книга давала фантомну
-            // «зміну» `5000000000 → "5000000000"` на кожному імпорті (перегляд, конфлікти D1-02, стеля змін).
-            // Тепер таке число читається `decimal` (як рядок із цифрами й раніше - у межах int32 лишається `int`).
+            // ⛔ Y5-08: an integer OUTSIDE int32 (5 000 000 000: litres, tenge) - a legitimate Int column value: storage is
+            // `ValueNumeric decimal(34,16)`, and `ColumnDef.ValidateValue` checks only integrality. Before that it
+            // stayed a STRING, and `Same` for Int compares only number with number, so an unchanged workbook gave a phantom
+            // "change" `5000000000 → "5000000000"` on every import (preview, D1-02 conflicts, change ceiling).
+            // Now such a number is read as a `decimal` (as a digit string before - within int32 it stays an `int`).
             case CellDataType.Int:
                 if (int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var integer))
                 {
@@ -710,24 +710,24 @@ public sealed class ImportDiffBuilder
                     ? (whole is >= int.MinValue and <= int.MaxValue ? (object)(int)whole : whole)
                     : text;
 
-            // ⛔ `V-10`: обчислювані колонки (`Formula`, `Calculated`) тримають
-            // ЧИСЛО (`ValueNumeric`) і експортуються числом — і читаються так
-            // само. Доти вони падали в `default` і читалися текстом, тож
-            // `Same()` порівнював «10» з `ValueString`, якого в них немає, і
-            // КОЖНА непорожня обчислювана комірка незміненої книги ставала
-            // відмовою.
+            // ⛔ `V-10`: calculated columns (`Formula`, `Calculated`) hold a
+            // NUMBER (`ValueNumeric`) and are exported as a number - and are read the same
+            // way. Before that they fell into `default` and were read as text, so
+            // `Same()` compared "10" with `ValueString`, which they do not have, and
+            // EVERY non-empty calculated cell of an unchanged workbook became
+            // a refusal.
             case CellDataType.Decimal or CellDataType.Formula or CellDataType.Calculated:
-                // ⛔ `U-23`: двійковий хвіст Excel нормалізується ТУТ, явно і
-                // до прев'ю, а не мовчки в сховищі. `0.1 + 0.2` в аркуші — це
-                // `0.30000000000000004` (17 знаків), а сховище тримає 16
-                // (`CellValueReader.StorageScale`). Сервер ручне введення з
-                // таким хвостом відхиляє, тож без цього кроку один такий
-                // осередок валив би застосування всієї книги. Тут округлюється
-                // лише до масштабу СХОВИЩА — тобто рівно те, що сховище однаково
-                // відкинуло б; до `ColumnDef.Scale` колонки округлює `Build`
-                // (`RoundToColumnScale`, ФВ-9.16b). Округлене значення
-                // видно в прев'ю як «нове», і воно ж — те, що буде записано й
-                // потрапить у журнал.
+                // ⛔ `U-23`: Excel's binary tail is normalised HERE, explicitly and
+                // before the preview, not silently in storage. `0.1 + 0.2` in a sheet is
+                // `0.30000000000000004` (17 digits), while storage holds 16
+                // (`CellValueReader.StorageScale`). The server rejects manual entry with
+                // such a tail, so without this step one such
+                // cell would bring down apply of the whole workbook. Here rounding is only
+                // to the STORAGE scale - exactly what storage would discard anyway;
+                // rounding to the column's `ColumnDef.Scale` is done by `Build`
+                // (`RoundToColumnScale`, FR-9.16b). The rounded value
+                // is visible in the preview as "new", and it is what will be written and
+                // get into the journal.
                 return ReadNumber(value, text, culture) is { } number
                     ? decimal.Round(number, CellValueReader.StorageScale, MidpointRounding.AwayFromZero)
                     : text;
@@ -736,15 +736,15 @@ public sealed class ImportDiffBuilder
                 return bool.TryParse(text, out var flag) ? flag : text;
 
             case CellDataType.Date:
-                // ⛔ Розбір тексту — через `CellDateParser`, а не голий
-                // `DateTime.TryParse(…, InvariantCulture, …)` (аудит
-                // 2026-09-16, §8.2): InvariantCulture читає `M.d.yyyy`, тож
-                // `"1.4.2024"` ставало 4 СІЧНЯ, а не 1 квітня. Українець, що
-                // вводить дату в природному порядку `d.MM.yyyy` (звичне при
-                // копіюванні або ручному вводі в не-Excel-нативну Date-комірку),
-                // отримував тихо неправильну дату без попередження — а це дата
-                // виміру, що визначає період звітності. Те саме виправлено в
-                // `CellValueReader`: один розбір на обидва шляхи введення.
+                // ⛔ Text is parsed through `CellDateParser`, not a bare
+                // `DateTime.TryParse(…, InvariantCulture, …)` (audit
+                // 2026-09-16, §8.2): InvariantCulture reads `M.d.yyyy`, so
+                // `"1.4.2024"` became 4 JANUARY, not 1 April. A Ukrainian user
+                // entering a date in the natural order `d.MM.yyyy` (usual when
+                // copying or typing by hand into a non-Excel-native Date cell)
+                // silently got a wrong date without a warning - and this is the
+                // measurement date that determines the reporting period. The same is fixed in
+                // `CellValueReader`: one parse for both input paths.
                 return value.TryConvert(out DateTime date)
                     ? date
                     : Ecr.Domain.Services.CellDateParser.TryParse(text, out var parsed)
@@ -752,20 +752,20 @@ public sealed class ImportDiffBuilder
                         : text;
 
             case CellDataType.Lookup:
-                // Код повертається в ідентифікатор тут: далі по шляху запису
-                // код нічого не означає, а нерозпізнаний код має лишитися
-                // видимим, а не перетворитися на нуль.
+                // The code is turned back into an identifier here: further along the write path
+                // a code means nothing, and an unrecognised code must stay
+                // visible, not turn into zero.
                 //
-                // ⛔ Довідник береться з ЖИВОГО `ColumnDef`, не з карти воркбука
-                // (аудит §8.1). Застарілий `column.LookupRegistryDefId` із
-                // моменту експорту, що випадково збігся з ІНШИМ довідником у
-                // знімку, тихо резолвив введений користувачем код у сутність
-                // ЧУЖОГО довідника — без помилки, з неправильними даними в базі.
+                // ⛔ The reference book is taken from the LIVE `ColumnDef`, not from the workbook
+                // map (audit §8.1). A stale `column.LookupRegistryDefId` from
+                // export time that by chance matched ANOTHER reference book in the
+                // snapshot quietly resolved a user-typed code into an entity of a
+                // FOREIGN reference book - without an error, with wrong data in the database.
                 //
-                // ⛔ `C1`: код, що в книзі лежить ЧИСЛОМ (1.5), береться
-                // інваріантним записом, а не `GetString()`: той форматує
-                // `double` поточною культурою СЕРВЕРА, і на uk-UA «1.5» ставало
-                // «1,5» — коду, якого в довіднику немає.
+                // ⛔ `C1`: a code that lies in the workbook as a NUMBER (1.5) is taken
+                // by invariant formatting, not `GetString()`: that formats a
+                // `double` with the SERVER's current culture, and on uk-UA "1.5" became
+                // "1,5" - a code that is not in the reference book.
                 var code = LookupCode(value, text);
 
                 return definition.LookupRegistryDefId is { } registryId
@@ -775,39 +775,39 @@ public sealed class ImportDiffBuilder
                     : code;
 
             case CellDataType.Unit:
-                // ⛔ Явна гілка Unit (аудит 2026-09-16, §8.3). Unit-значення
-                // живе в `ValueUnitId` — число, — а без цієї гілки воно падало в
-                // `default` і читалося ТЕКСТОМ. Разом із такою ж прогалиною в
-                // `Same()` це давало «змінено» на КОЖНІЙ непорожній Unit-комірці
-                // кожного імпорту, навіть при повторному імпорті незмінного
-                // експорту: прев'ю засмічувалося, і довіряти йому ставало
-                // неможливо.
+                // ⛔ Explicit Unit branch (audit 2026-09-16, §8.3). A Unit value
+                // lives in `ValueUnitId` - a number - and without this branch it fell into
+                // `default` and was read as TEXT. Together with the same gap in
+                // `Same()` this gave "changed" on EVERY non-empty Unit cell of
+                // every import, even when re-importing an unchanged
+                // export: the preview got cluttered, and trusting it
+                // became impossible.
                 return int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var unitId)
                     ? unitId
                     : text;
 
             default:
-                // ⛔ Y5-05 (аудит 7): текст — ЯК У КНИЗІ, без `Trim()`. Ні сітка, ні PATCH
-                // текст не обрізають, тож у базі бувають значення з пробілом на краю
-                // («ТОО Альфа »), і експорт пише їх точно. Обрізка на читанні давала на
-                // незміненій книзі «зміну» `"ТОО Альфа " → "ТОО Альфа"` (на екрані
-                // невидиму), а Apply тихо переписував текст. Рядок із самих пробілів —
-                // порожнеча, як і в відбитках (`CalculatedCellFingerprint.Canonical`);
-                // `Same` вважає його рівним такому ж (чи порожньому) поточному.
+                // ⛔ Y5-05 (audit 7): text AS IN THE WORKBOOK, without `Trim()`. Neither the grid nor PATCH
+                // trims text, so the database can hold values with a space at the edge
+                // ("LLP Alpha "), and export writes them exactly. Trimming on read gave, on an
+                // unchanged workbook, a "change" `"LLP Alpha " → "LLP Alpha"` (invisible
+                // on screen), and Apply quietly rewrote the text. A string of only spaces is
+                // emptiness, as in the fingerprints (`CalculatedCellFingerprint.Canonical`);
+                // `Same` treats it as equal to the same (or an empty) current one.
                 //
-                // ⛔ Y5-06 (хвіст C1): ЧИСЛО в текстовій колонці (Excel перетворив набране
-                // «12.50») — інваріантним найкоротшим записом, як код у `LookupCode`, а не
-                // `GetString()`: той форматує double культурою СЕРВЕРА, і на ru/uk/kk-сервері
-                // у базу йшло «12,5», а на en — «12.5». Значення не залежить від машини API.
+                // ⛔ Y5-06 (C1 tail): a NUMBER in a text column (Excel turned the typed
+                // "12.50" into one) - by invariant shortest formatting, like the code in `LookupCode`, not
+                // `GetString()`: that formats a double with the SERVER's culture, and on a ru/uk/kk server
+                // "12,5" went into the database, and on en - "12.5". The value does not depend on the API machine.
                 if (value.Type == XLDataType.Number)
                 {
                     return LookupCode(value, text);
                 }
 
-                // ⛔ Z3-05 (хвіст Y5-06): набране в текстовій колонці `1.04.2024` чи `2024-04-01` Excel перетворює на
-                // ДАТУ, а `GetString()` форматує її культурою процесу СЕРВЕРА (`01.04.2024 00:00:00` на ru/kk,
-                // `4/1/2024 12:00:00 AM` на en): у базу йшов довгий рядок із часом, залежний від машини API. Дата -
-                // інваріантним записом, як число вище: день без часу - `yyyy-MM-dd`, з часом - `yyyy-MM-dd HH:mm:ss`.
+                // ⛔ Z3-05 (Y5-06 tail): `1.04.2024` or `2024-04-01` typed into a text column Excel turns into a
+                // DATE, and `GetString()` formats it with the SERVER process culture (`01.04.2024 00:00:00` on ru/kk,
+                // `4/1/2024 12:00:00 AM` on en): a long string with a time went into the database, dependent on the API machine. A date -
+                // by invariant formatting, like the number above: a day without time - `yyyy-MM-dd`, with time - `yyyy-MM-dd HH:mm:ss`.
                 if (value.Type == XLDataType.DateTime && value.TryConvert(out DateTime typed))
                 {
                     return typed.TimeOfDay == TimeSpan.Zero
@@ -819,22 +819,22 @@ public sealed class ImportDiffBuilder
         }
     }
 
-    /// <summary>Число з комірки дробової колонки; <c>null</c> — не число.</summary>
+    /// <summary>Number from a fractional column cell; <c>null</c> - not a number.</summary>
     /// <remarks>
-    /// ⛔ Аудит `C1`. Числова комірка береться ЧИСЛОМ, не через
-    /// <c>cell.GetString()</c>: той форматує <c>double</c> ПОТОЧНОЮ культурою, і
-    /// на сервері з uk-UA 12.5 ставало «12,5», а розбір під Invariant з
-    /// <c>AllowThousands</c> читав кому як роздільник тисяч — у базу йшло 125.
+    /// ⛔ Audit `C1`. A numeric cell is taken AS A NUMBER, not via
+    /// <c>cell.GetString()</c>: that formats <c>double</c> with the CURRENT culture, and
+    /// on a uk-UA server 12.5 became "12,5", and parsing under Invariant with
+    /// <c>AllowThousands</c> read the comma as a thousands separator - 125 went into the database.
     ///
-    /// ⚠ Не <c>(decimal)double</c>: той округлює до 15 значущих цифр, а Excel
-    /// зберігає 17. Круговий <c>"R"</c> під Invariant дає найкоротший рядок, що
-    /// повертає рівно той самий <c>double</c>, — тобто те саме, що доти давав
-    /// текстовий шлях на сервері з крапкою, лише без залежності від культури.
-    /// Для нього потрібен <c>AllowExponent</c>: 0.00001 — це «1E-05».
+    /// ⚠ Not <c>(decimal)double</c>: that rounds to 15 significant digits, while Excel
+    /// stores 17. A round-trip <c>"R"</c> under Invariant gives the shortest string that
+    /// returns exactly the same <c>double</c> - i.e. the same as the text path
+    /// on a server with a dot gave before, only without culture dependence.
+    /// It needs <c>AllowExponent</c>: 0.00001 is "1E-05".
     ///
-    /// ⚠ Текстова комірка лишається на розборі тексту, і до
-    /// <c>NumberStyles.Number</c> додано <c>AllowExponent</c>: «1E-05», набране
-    /// текстом, — однозначне число, а відмова на ньому — хибна.
+    /// ⚠ A text cell stays on text parsing, and
+    /// <c>NumberStyles.Number</c> got <c>AllowExponent</c> added: "1E-05" typed
+    /// as text is an unambiguous number, and a refusal on it is false.
     /// </remarks>
     private static decimal? ReadNumber(XLCellValue value, string text, CultureInfo culture)
     {
@@ -850,18 +850,18 @@ public sealed class ImportDiffBuilder
                 : null;
         }
 
-        // ✎ 2026-09-29 (рішення людини): текстова комірка читається за
-        // культурою КОРИСТУВАЧА, а не за правилом «у книзі немає локалі» —
-        // «1,234» у ru — це 1.234, у en-US — неоднозначно (відмова);
-        // «1.234,5» у en-US — відмова. Правила — `CultureNumberReader`.
+        // ✎ 2026-09-29 (human decision): a text cell is read by the
+        // USER's culture, not by the rule "the workbook has no locale" -
+        // "1,234" in ru is 1.234, in en-US it is ambiguous (refusal);
+        // "1.234,5" in en-US is a refusal. The rules are in `CultureNumberReader`.
         return CultureNumberReader.Read(text, culture) is { Kind: NumberTextKind.Number, Value: var parsed }
             ? parsed
             : null;
     }
 
     /// <summary>
-    /// Текст комірки для коду запису довідника й текстової колонки (Y5-06): число —
-    /// інваріантним записом, текст — як є.
+    /// Cell text for a reference book record code and a text column (Y5-06): a number -
+    /// by invariant formatting, text - as is.
     /// </summary>
     private static string LookupCode(XLCellValue value, string text)
     {
@@ -875,22 +875,22 @@ public sealed class ImportDiffBuilder
         return double.IsFinite(raw) ? raw.ToString("R", CultureInfo.InvariantCulture) : text;
     }
 
-    /// <summary>Колонка тримає число (<c>ValueNumeric</c>).</summary>
+    /// <summary>The column holds a number (<c>ValueNumeric</c>).</summary>
     private static bool IsNumeric(ColumnDef definition)
         => definition.DataType is CellDataType.Decimal or CellDataType.Formula or CellDataType.Calculated;
 
     /// <summary>
-    /// Округлює число з книги до <see cref="ColumnDef.Scale"/> колонки
-    /// (ФВ-9.16b); усе інше повертає як є.
+    /// Rounds a workbook number to the column's <see cref="ColumnDef.Scale"/>
+    /// (FR-9.16b); returns everything else as is.
     /// </summary>
     /// <remarks>
-    /// ⚠ Лише <see cref="CellDataType.Decimal"/> — так само, як п. 7
-    /// <c>ColumnDef.ValidateValue</c>, що відхиляє ручне введення. Правило
-    /// те саме (<c>AwayFromZero</c>), тож результат гарантовано проходить цю
-    /// перевірку. <c>Scale</c> ≥ масштабу сховища нічого не округляє (число вже
-    /// нормалізоване в <c>Read</c>) і не передається в <c>decimal.Round</c> —
-    /// той не приймає понад 28. Округлення від уже нормалізованого до 16 знаків
-    /// числа дає інше лише на хвості з 17+ знаків, якого в книзі не буває.
+    /// ⚠ Only <see cref="CellDataType.Decimal"/> - the same as item 7 of
+    /// <c>ColumnDef.ValidateValue</c>, which rejects manual entry. The rule
+    /// is the same (<c>AwayFromZero</c>), so the result is guaranteed to pass this
+    /// check. <c>Scale</c> ≥ the storage scale rounds nothing (the number is already
+    /// normalised in <c>Read</c>) and is not passed to <c>decimal.Round</c> -
+    /// that does not accept more than 28. Rounding an already normalised to 16 digits
+    /// number gives something different only in a tail of 17+ digits, which a workbook never has.
     /// </remarks>
     private static object? RoundToColumnScale(object? value, ColumnDef definition)
         => value is decimal number
@@ -900,17 +900,17 @@ public sealed class ImportDiffBuilder
             ? decimal.Round(number, scale, MidpointRounding.AwayFromZero)
             : value;
 
-    /// <summary>Чи рахує комірки цієї колонки система — за ЖИВИМ визначенням.</summary>
+    /// <summary>Whether the system calculates the cells of this column - by the LIVE definition.</summary>
     /// <remarks>
-    /// ⚠ Те саме правило, що в <c>ExcelExporter.IsCalculated</c>, і навмисно те
-    /// саме: прев'ю різниці й експорт мусять однаково відповідати на питання
-    /// «цю комірку можна редагувати». Різниця між ними — це або відхилена
-    /// правка, яку користувач вважав застосовною, або навпаки.
+    /// ⚠ The same rule as in <c>ExcelExporter.IsCalculated</c>, and deliberately the
+    /// same: the diff preview and export must answer the question
+    /// "can this cell be edited" identically. A difference between them is either a rejected
+    /// edit the user considered applicable, or the reverse.
     /// </remarks>
     private static bool IsCalculated(ColumnDef column)
         => column.DataType is CellDataType.Formula or CellDataType.Calculated || column.IsReadOnly;
 
-    /// <summary>Округлення до 15 значущих цифр — точності double Excel.</summary>
+    /// <summary>Rounding to 15 significant digits - the precision of Excel's double.</summary>
     internal static decimal RoundSignificant(decimal value)
     {
         if (value == 0m)
@@ -924,14 +924,14 @@ public sealed class ImportDiffBuilder
         return decimal.Round(value, scale, MidpointRounding.AwayFromZero);
     }
 
-    /// <summary>Чи збігається значення з файлу з тим, що вже записано.</summary>
+    /// <summary>Whether the value from the file matches what is already recorded.</summary>
     /// <remarks>
-    /// ⛔ `V-10`. Порівнюється з <see cref="Current"/> — тим самим значенням, яке
-    /// експорт кладе в книгу (<c>ExcelExporter.WriteValue</c> бере поле ЗА ТИПОМ
-    /// колонки), а не з усім <see cref="CellValueData"/>. Інакше комірка, що
-    /// в базі непорожня, а в книзі порожня (порожній рядок <c>''</c>, або число в
-    /// колонці дати), давала «зміну» на незміненій книзі — фантом
-    /// <c>R4 C1 '' → —</c> на DOC-000001.
+    /// ⛔ `V-10`. Compared with <see cref="Current"/> - the same value that
+    /// export puts into the workbook (<c>ExcelExporter.WriteValue</c> takes the field BY the column
+    /// type), not with the whole <see cref="CellValueData"/>. Otherwise a cell that
+    /// is non-empty in the database and empty in the workbook (an empty string <c>''</c>, or a number in
+    /// a date column) gave a "change" on an unchanged workbook - the phantom
+    /// <c>R4 C1 '' → —</c> on DOC-000001.
     /// </remarks>
     private static bool Same(object? incoming, CellValueData? existing, ColumnDef definition, CultureInfo culture)
     {
@@ -942,9 +942,9 @@ public sealed class ImportDiffBuilder
             incoming = null;
         }
 
-        // ⛔ Y5-05: поточний текст із самих пробілів (рядком він буває лише в текстовій
-        // колонці — `Current`) і порожня або «пробільна» комірка книги — обидва «нічого»
-        // для людини. Інакше імпорт незміненої книги стирав би такий рядок.
+        // ⛔ Y5-05: current text of only spaces (as a string it occurs only in a text
+        // column - `Current`) and an empty or "blank" workbook cell are both "nothing"
+        // for a person. Otherwise importing an unchanged workbook would erase such a string.
         if (incoming is null && current is string spaces && string.IsNullOrWhiteSpace(spaces))
         {
             return true;
@@ -957,18 +957,18 @@ public sealed class ImportDiffBuilder
 
         return definition.DataType switch
         {
-            // ⚠ Int — точно. Decimal/Formula/Calculated — рівність також за 15
-            // значущими цифрами: Excel тримає double, тож 16-значний хвіст БД
-            // (`8.1234567890123440`) у книзі стає `8.12345678901234` (P2).
-            // Правка в 15-й значущій цифрі й вище лишається зміною.
+            // ⚠ Int - exact. Decimal/Formula/Calculated - equality is also to 15
+            // significant digits: Excel holds a double, so a 16-digit database tail
+            // (`8.1234567890123440`) in the workbook becomes `8.12345678901234` (P2).
+            // An edit in the 15th significant digit and above stays a change.
             CellDataType.Int =>
                 current is decimal intNumber
                 && (incoming is decimal di ? intNumber == di : incoming is int ii && intNumber == ii),
-            // ⛔ P1 (Аудит-2, doc 96, 12.11): текстовий результат формули, що ВИГЛЯДАЄ числом («6975» з REGFIELD,
-            // «720» з місячної String-колонки `OperatingTimeReleaseOnColdVentYesNo_Mnn`), експорт пише текстом, а
-            // `Read` для числової колонки розбирає текст у `decimal` — і рядок проти числа давав «не те саме» на
-            // незміненій книзі (`importCalculatedStale` на всю книгу). Той самий розбір збереженого тексту тим самим
-            // читачем (`CultureNumberReader`, культура користувача, масштаб сховища) — рівність незміненої книги.
+            // ⛔ P1 (Audit-2, doc 96, 12.11): a text formula result that LOOKS like a number ("6975" from REGFIELD,
+            // "720" from the monthly String column `OperatingTimeReleaseOnColdVentYesNo_Mnn`) is written by export as text, and
+            // `Read` for a numeric column parses the text into `decimal` - and a string against a number gave "not the same" on an
+            // unchanged workbook (`importCalculatedStale` for the whole workbook). The same parse of the stored text by the same
+            // reader (`CultureNumberReader`, user culture, storage scale) - equality of an unchanged workbook.
             CellDataType.Decimal or CellDataType.Formula or CellDataType.Calculated =>
                 current is string calculatedText
                     ? string.Equals(calculatedText, incoming as string, StringComparison.Ordinal) // AN-144
@@ -978,18 +978,18 @@ public sealed class ImportDiffBuilder
                           : incoming is int i && number == i),
             CellDataType.Bool => incoming is bool b && current is bool flag && flag == b,
             CellDataType.Date => incoming is DateTime t && current is DateTime date && date == t,
-            // ⛔ Y5-03: осиротіле посилання (запису немає серед кодів довідника колонки)
-            // експорт пише Id числом; незмінене воно повертається тим самим рядком цифр —
-            // це не зміна, а не «нерозпізнаний код».
+            // ⛔ Y5-03: an orphaned reference (the record is not among the column's reference book codes)
+            // export writes as an Id number; unchanged it comes back as the same digit string -
+            // this is not a change, and not an "unrecognised code".
             CellDataType.Lookup => incoming is long id
                 ? current is long entry && entry == id
                 : incoming is string orphan && current is long stored
                   && string.Equals(orphan, stored.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal),
 
-            // ⛔ Unit порівнюється за `ValueUnitId` (аудит §8.3). Без цієї гілки
-            // порівняння йшло через `ValueString`, який для Unit-комірки
-            // ЗАВЖДИ `null` — тож `Same()` повертав `false` для будь-якої
-            // непорожньої Unit-комірки, і кожна з них позначалася зміненою.
+            // ⛔ Unit is compared by `ValueUnitId` (audit §8.3). Without this branch
+            // the comparison went through `ValueString`, which for a Unit cell is
+            // ALWAYS `null` - so `Same()` returned `false` for any
+            // non-empty Unit cell, and each of them was marked changed.
             CellDataType.Unit => incoming is int unitId && current is int unit && unit == unitId,
 
             _ => string.Equals(current as string, incoming as string, StringComparison.Ordinal),
@@ -997,8 +997,8 @@ public sealed class ImportDiffBuilder
     }
 
     /// <summary>
-    /// Збережений текстовий результат формули, прочитаний як число ТИМ САМИМ правилом, що текстова комірка книги в
-    /// <see cref="Read"/> (обрізка, <see cref="CultureNumberReader"/>, масштаб сховища); <c>null</c> — не число.
+    /// Stored text formula result read as a number by THE SAME rule as a text workbook cell in
+    /// <see cref="Read"/> (trimming, <see cref="CultureNumberReader"/>, storage scale); <c>null</c> - not a number.
     /// </summary>
     private static decimal? TextAsNumber(string text, CultureInfo culture)
         => CultureNumberReader.Read(text.Trim(), culture) is { Kind: NumberTextKind.Number, Value: var parsed }
@@ -1006,13 +1006,13 @@ public sealed class ImportDiffBuilder
             : null;
 
     /// <summary>
-    /// Поточне значення комірки в тій формі, у якій його бачить книга: поле за
-    /// ТИПОМ колонки; порожній рядок і відсутнє поле — <c>null</c>.
+    /// Current cell value in the form in which the workbook sees it: the field by the
+    /// column TYPE; an empty string and a missing field - <c>null</c>.
     /// </summary>
     /// <remarks>
-    /// ⚠ Порожній рядок і відсутність значення — одне й те саме для людини, і
-    /// Excel не вміє їх розрізнити взагалі: порожня комірка книги повертається
-    /// як «нічого», а не як <c>''</c>.
+    /// ⚠ An empty string and an absent value are the same for a person, and
+    /// Excel cannot tell them apart at all: an empty workbook cell comes back
+    /// as "nothing", not as <c>''</c>.
     /// </remarks>
     private static object? Current(CellValueData? value, ColumnDef definition)
     {
@@ -1025,9 +1025,9 @@ public sealed class ImportDiffBuilder
         {
             CellDataType.Int or CellDataType.Decimal => value.ValueNumeric,
 
-            // ✎ AN-144: текстовий результат обчислюваної колонки (`ValueString`, «No - Нет», Land_NAE) експорт пише
-            // рядком (`ExcelExporter.WriteValue`); без цієї гілки поточне значення було `null`, незмінений експорт
-            // давав `ECR-CELL-4221 importCalculatedStale` на кожній такій комірці.
+            // ✎ AN-144: the text result of a calculated column (`ValueString`, "No - Нет", Land_NAE) is written by export
+            // as a string (`ExcelExporter.WriteValue`); without this branch the current value was `null`, and an unchanged export
+            // gave `ECR-CELL-4221 importCalculatedStale` on every such cell.
             CellDataType.Formula or CellDataType.Calculated
                 => value.ValueNumeric ?? (object?)(string.IsNullOrEmpty(value.ValueString) ? null : value.ValueString),
             CellDataType.Bool => value.ValueBool,
@@ -1038,7 +1038,7 @@ public sealed class ImportDiffBuilder
         };
     }
 
-    /// <summary>Відмова перегляду: у таблиці книги змін більше за <see cref="MaxChanges"/>.</summary>
+    /// <summary>Preview refusal: the workbook table has more changes than <see cref="MaxChanges"/>.</summary>
     private static BusinessRuleException TooManyChanges(TableDef table)
         => new(
             "ECR-IMP-0422",
@@ -1050,35 +1050,35 @@ public sealed class ImportDiffBuilder
                 ["maxChanges"] = MaxChanges,
             });
 
-    /// <summary>Поточне значення у вигляді, придатному для показу в переліку змін.</summary>
+    /// <summary>Current value in a form suitable for display in the change list.</summary>
     private static object? Display(CellValueData? value, ColumnDef definition) => Current(value, definition);
 }
 
-/// <summary>Diff однієї таблиці.</summary>
-/// <param name="TableInstanceId">Екземпляр таблиці.</param>
-/// <param name="PeriodKey">Період.</param>
-/// <param name="Changes">Що зміниться.</param>
-/// <param name="Rejected">Що відхилено і чому.</param>
+/// <summary>Diff of one table.</summary>
+/// <param name="TableInstanceId">Table instance.</param>
+/// <param name="PeriodKey">Period.</param>
+/// <param name="Changes">What will change.</param>
+/// <param name="Rejected">What is rejected and why.</param>
 /// <param name="RowVersions">
-/// Версії рядків на момент перегляду — ними перевіряється, чи не змінив
-/// хтось дані між переглядом і застосуванням.
+/// Row versions at preview time - they are used to check whether
+/// someone changed the data between preview and apply.
 /// </param>
 /// <param name="Overwritable">
-/// ✎ AN-114 (D-338). Зміни, які не потрапили в <paramref name="Changes"/> лише
-/// через конфлікт «рядок змінено після експорту» (<see cref="ImportMessageKeys.RowChangedSinceExport"/>):
-/// усі інші перевірки вони пройшли. Застосовуються тільки для рядків, які
-/// людина явно позначила «перезаписати»; без позначки — як у AN-103, ніяк.
-/// <c>null</c> — план, збережений до цієї правки.
+/// ✎ AN-114 (D-338). Changes that did not get into <paramref name="Changes"/> only
+/// because of the "row changed after export" conflict (<see cref="ImportMessageKeys.RowChangedSinceExport"/>):
+/// they passed all other checks. Applied only for rows the
+/// person explicitly marked "overwrite"; without the mark - as in AN-103, not at all.
+/// <c>null</c> - a plan saved before this change.
 /// </param>
 /// <param name="HiddenDenied">
-/// ✎ RC21 (EA-6, «все або нічого»). Комірки <paramref name="Rejected"/> з відмовою правами, що стоять у
-/// колонках, яких користувач НЕ бачить (S6): вони лишаються в переліку відмов перегляду, але відмова
-/// застосування їх не називає — лише рахує. <c>null</c> — план до цієї правки.
+/// ✎ RC21 (EA-6, "all or nothing"). Cells of <paramref name="Rejected"/> with a rights refusal that stand in
+/// columns the user does NOT see (S6): they stay in the preview refusal list, but the apply
+/// refusal does not name them - it only counts. <c>null</c> - a plan from before this change.
 /// </param>
 /// <param name="PeriodDenied">
-/// ✎ P53. Змінені комірки місячних колонок ІНШОГО місяця (<c>MonthsInColumns</c>), відхилені станом ЦЬОГО місяця
-/// (закритий / поданий / погоджений): вони відмовляють весь пакет при застосуванні. Незмінені сюди не потрапляють.
-/// <c>null</c> — таких немає (або план до цієї правки).
+/// ✎ P53. Changed cells of monthly columns of ANOTHER month (<c>MonthsInColumns</c>), rejected by the state of THIS month
+/// (closed / submitted / approved): they reject the whole batch on apply. Unchanged ones do not get here.
+/// <c>null</c> - there are none (or a plan from before this change).
 /// </param>
 public sealed record TableDiff(
     long TableInstanceId,
@@ -1090,145 +1090,145 @@ public sealed record TableDiff(
     IReadOnlyList<DeniedCellRef>? HiddenDenied = null,
     IReadOnlyList<PeriodDeniedRef>? PeriodDenied = null);
 
-/// <summary>Змінена комірка, відхилена станом періоду її місячної колонки (P53): рядок, колонка, причина (<c>EditDenyReason</c>).</summary>
-/// <param name="RowKey">Рядок.</param>
-/// <param name="ColumnCode">Колонка.</param>
-/// <param name="Reason">Причина відмови (<c>PeriodClosed</c> / <c>DocumentSubmitted</c> / <c>DocumentApproved</c>).</param>
+/// <summary>A changed cell rejected by the period state of its monthly column (P53): row, column, reason (<c>EditDenyReason</c>).</summary>
+/// <param name="RowKey">Row.</param>
+/// <param name="ColumnCode">Column.</param>
+/// <param name="Reason">Refusal reason (<c>PeriodClosed</c> / <c>DocumentSubmitted</c> / <c>DocumentApproved</c>).</param>
 public sealed record PeriodDeniedRef(string RowKey, string ColumnCode, string Reason);
 
-/// <summary>Адреса комірки в плані імпорту: рядок і колонка таблиці.</summary>
-/// <param name="RowKey">Рядок.</param>
-/// <param name="ColumnCode">Колонка.</param>
+/// <summary>Cell address in the import plan: table row and column.</summary>
+/// <param name="RowKey">Row.</param>
+/// <param name="ColumnCode">Column.</param>
 public sealed record DeniedCellRef(string RowKey, string ColumnCode);
 
 /// <summary>
-/// Ключі текстів відмов прев'ю імпорту в каталозі (D-95, `V-10`).
+/// Catalog keys of import preview refusal texts (D-95, `V-10`).
 /// </summary>
 /// <remarks>
-/// ⚠ Одне місце для обох класів адаптера (<see cref="ImportDiffBuilder"/> і
-/// <see cref="ExcelImporter"/>): рядок кожного ключа лежить у <c>09-seed.sql</c>,
-/// а клієнт перелічує їх літералами (<c>ImportPanel.rejectionText</c>).
+/// ⚠ One place for both adapter classes (<see cref="ImportDiffBuilder"/> and
+/// <see cref="ExcelImporter"/>): the string for each key lives in <c>09-seed.sql</c>,
+/// and the client lists them as literals (<c>ImportPanel.rejectionText</c>).
 /// </remarks>
 public static class ImportMessageKeys
 {
     /// <summary>
-    /// ⛔ AN-118 (R1-02). Попередження перегляду (<c>ImportPreview.Warnings</c>):
-    /// книгу вивантажено до того, як карта почала нести версії рядків і відбитки
-    /// введених комірок. Значення, яких людина в книзі не чіпала, перегляд не
-    /// відрізняє від її правок, тож вони можуть повернути новіші чужі.
+    /// ⛔ AN-118 (R1-02). Preview warning (<c>ImportPreview.Warnings</c>):
+    /// the workbook was exported before the map began to carry row versions and fingerprints of
+    /// entered cells. Values the person did not touch in the workbook the preview does not
+    /// tell from their edits, so they may bring back newer values of others.
     /// </summary>
     public const string OutdatedWorkbook = "import.outdatedWorkbook";
 
-    /// <summary>Комірку рахує система, і користувач змінив її значення.</summary>
+    /// <summary>The system calculates the cell, and the user changed its value.</summary>
     public const string Calculated = "err.ECR-CELL-4221.importCalculated";
 
     /// <summary>
-    /// Комірку рахує система, книгу не змінювали, але систему перерахували після
-    /// експорту — книга застаріла (P3).
+    /// The system calculates the cell, the workbook was not changed, but the system was recalculated after
+    /// export - the workbook is stale (P3).
     /// </summary>
     public const string CalculatedStale = "err.ECR-CELL-4221.importCalculatedStale";
 
     /// <summary>
-    /// ✎ P1 12.11: обчислювана комірка (<see cref="Calculated"/>, <see cref="CalculatedStale"/>) — попередження
-    /// перегляду: значення з книги не застосовується, але застосування решти книги не зупиняє.
+    /// ✎ P1 12.11: a calculated cell (<see cref="Calculated"/>, <see cref="CalculatedStale"/>) - a preview
+    /// warning: the workbook value is not applied, but this does not stop applying the rest of the workbook.
     /// </summary>
-    /// <param name="messageKey">Ключ відмови перегляду.</param>
-    /// <returns><c>true</c> — попередження обчислюваної комірки.</returns>
+    /// <param name="messageKey">Preview refusal key.</param>
+    /// <returns><c>true</c> - a calculated cell warning.</returns>
     public static bool IsCalculatedSkip(string? messageKey)
         => string.Equals(messageKey, Calculated, StringComparison.Ordinal)
            || string.Equals(messageKey, CalculatedStale, StringComparison.Ordinal);
 
     /// <summary>
-    /// Рядок змінено в базі після експорту книги, і людина в книзі задала в
-    /// ньому інше значення — конфлікт, а не перезапис чужої правки (D1-02).
+    /// The row was changed in the database after the workbook export, and the person set a different value
+    /// in it in the workbook - a conflict, not an overwrite of someone else's edit (D1-02).
     /// </summary>
     public const string RowChangedSinceExport = "err.ECR-CELL-0409.importRowChangedSinceExport";
 
-    /// <summary>Рядка з ключем із файлу в документі немає.</summary>
+    /// <summary>No row with the key from the file in the document.</summary>
     public const string NoRow = "err.ECR-ROW-0404.importNoRow";
 
-    /// <summary>Значення стоїть поза рядками таблиці (під нею чи в таблиці без рядків).</summary>
+    /// <summary>The value stands outside the table rows (under it or in a table without rows).</summary>
     public const string OutsideRows = "err.ECR-ROW-0404.importOutsideRows";
 
-    /// <summary>Ціла частина числа не вміщується в сховище.</summary>
+    /// <summary>The integer part of the number does not fit in storage.</summary>
     public const string IntegerDigits = "err.ECR-CELL-0422.importIntegerDigits";
 
-    /// <summary>Число після округлення до <c>Scale</c> не вміщується в <c>Precision</c> колонки (ФВ-9.16b).</summary>
+    /// <summary>The number after rounding to <c>Scale</c> does not fit the column's <c>Precision</c> (FR-9.16b).</summary>
     public const string Precision = "err.ECR-CELL-0422.importPrecision";
 
-    /// <summary>Текст із книги довший за стовпець сховища (<c>ColumnDef.MaxStringLength</c>).</summary>
+    /// <summary>Text from the workbook is longer than the storage column (<c>ColumnDef.MaxStringLength</c>).</summary>
     public const string ValueTooLong = "err.ECR-CELL-0422.importValueTooLong";
 
-    /// <summary>Екземпляра таблиці з файлу немає в документі за цей період.</summary>
+    /// <summary>No table instance from the file in the document for this period.</summary>
     public const string InstanceMissing = "err.ECR-IMP-0422.importInstanceMissing";
 
-    /// <summary>Таблиці з файлу немає в чинній версії шаблону.</summary>
+    /// <summary>The table from the file is not in the current template version.</summary>
     public const string TableMissing = "err.ECR-IMP-0422.importTableMissing";
 
     /// <summary>
-    /// Аркуша таблиці в книзі немає: його перейменовано або видалено після експорту (Y5-04).
+    /// The table sheet is not in the workbook: it was renamed or deleted after export (Y5-04).
     /// </summary>
     public const string SheetMissing = "err.ECR-IMP-0422.importSheetMissing";
 
     /// <summary>
-    /// Підписи рядків чи заголовки колонок таблиці не збігаються з експортом: рядки чи
-    /// колонки в Excel відсортовано, вставлено, видалено або перейменовано (Y5-01).
+    /// Row labels or column headers of the table do not match the export: rows or
+    /// columns in Excel were sorted, inserted, deleted or renamed (Y5-01).
     /// </summary>
     public const string LayoutChanged = "err.ECR-IMP-0422.importLayoutChanged";
 
-    /// <summary>Запис довідника з книги видалено (Y5-03, причина C7 у перегляді).</summary>
+    /// <summary>The reference book record from the workbook is deleted (Y5-03, reason C7 in the preview).</summary>
     public const string LookupDeleted = "err.ECR-CELL-4223.importDeletedEntry";
 
-    /// <summary>Запис довідника з книги вимкнено (Y5-03, причина C7 у перегляді).</summary>
+    /// <summary>The reference book record from the workbook is disabled (Y5-03, reason C7 in the preview).</summary>
     public const string LookupInactive = "err.ECR-CELL-4223.importInactiveEntry";
 
     /// <summary>
-    /// Запис довідника з книги не чинний на останній день періоду (Y5-03, причина C7 у перегляді).
+    /// The reference book record from the workbook is not in force on the last day of the period (Y5-03, reason C7 in the preview).
     /// </summary>
     public const string LookupNotValidOnDate = "err.ECR-CELL-4223.importEntryNotValidOnDate";
 
     /// <summary>
-    /// У таблиці книги змін більше за <see cref="ImportDiffBuilder.MaxChanges"/> —
-    /// відмова всього перегляду (L6-01), а не мовчазне обрізання.
+    /// The workbook table has more changes than <see cref="ImportDiffBuilder.MaxChanges"/> -
+    /// refusal of the whole preview (L6-01), not silent truncation.
     /// </summary>
     public const string TooManyChanges = "err.ECR-IMP-0422.importTooManyChanges";
 
-    /// <summary>Правка заборонена правами або станом — той самий текст, що в підказці сітки.</summary>
+    /// <summary>The edit is forbidden by rights or state - the same text as in the grid tooltip.</summary>
     public static string Denied(EditDenyReason reason) => $"deny.{reason}";
 
-    /// <summary>Значення з книги не читається як число (F-06).</summary>
+    /// <summary>The workbook value cannot be read as a number (F-06).</summary>
     public const string ExpectsNumber = "err.ECR-CELL-0422.importExpectsNumber";
 
     /// <summary>
-    /// У комірці формула без збереженого результату: імпорт формул не обчислює (CNT-1), а Excel результат зберігає
-    /// завжди — файл треба відкрити й зберегти в Excel.
+    /// The cell holds a formula without a stored result: import does not evaluate formulas (CNT-1), and Excel always stores the result
+    /// - the file must be opened and saved in Excel.
     /// </summary>
     public const string FormulaWithoutResult = "err.ECR-CELL-0422.importFormulaWithoutResult";
 
-    /// <summary>Значення з книги не читається як true/false.</summary>
+    /// <summary>The workbook value cannot be read as true/false.</summary>
     public const string ExpectsBoolean = "err.ECR-CELL-0422.importExpectsBoolean";
 
-    /// <summary>Значення з книги не читається як дата.</summary>
+    /// <summary>The workbook value cannot be read as a date.</summary>
     public const string ExpectsDate = "err.ECR-CELL-0422.importExpectsDate";
 
-    /// <summary>Дата з книги з днем або місяцем спереду, порядок яких не визначити (Z3-02).</summary>
+    /// <summary>A workbook date with day or month first, whose order cannot be determined (Z3-02).</summary>
     public const string AmbiguousDate = "err.ECR-CELL-0422.importAmbiguousDate";
 
-    /// <summary>Код із книги не знайдено серед записів довідника (або одиниць) колонки.</summary>
+    /// <summary>The workbook code was not found among the column's reference book records (or units).</summary>
     public const string ExpectsIdentifier = "err.ECR-CELL-0422.importExpectsIdentifier";
 
-    /// <summary>Номер дозволу з книги збігається в кількох типах групи: потрібен підпис «номер — тип» (PRMG).</summary>
+    /// <summary>The permit number from the workbook matches in several group types: a "number - type" label is needed (PRMG).</summary>
     public const string AmbiguousPermitNumber = "err.ECR-CELL-0422.importAmbiguousPermitNumber";
 
-    /// <summary>Код із книги не знайдено серед одиниць виміру (колонка Unit).</summary>
+    /// <summary>The workbook code was not found among measurement units (Unit column).</summary>
     public const string ExpectsUnit = "err.ECR-CELL-0422.importExpectsUnit";
 
-    /// <summary>Імпортний ключ для відмови читача запису за ключем самого читача.</summary>
-    /// <param name="readerKey"><c>messageKey</c> відмови <c>CellValueReader</c>.</param>
+    /// <summary>Import key for a record reader refusal by the reader's own key.</summary>
+    /// <param name="readerKey"><c>messageKey</c> of the <c>CellValueReader</c> refusal.</param>
     /// <remarks>
-    /// ⚠ Невідомий ключ читача (нова перевірка там) лишається як є — клієнт
-    /// покаже загальну «комірку відхилено»: краще менш точний текст, ніж
-    /// мовчазна зміна, на якій Apply впаде на всю книгу.
+    /// ⚠ An unknown reader key (a new check there) stays as is - the client
+    /// will show a generic "cell rejected": better a less precise text than
+    /// a silent change on which Apply fails for the whole workbook.
     /// </remarks>
     public static string? TypeMismatch(string? readerKey) => readerKey switch
     {

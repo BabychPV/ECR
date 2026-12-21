@@ -23,7 +23,7 @@ describe('refusalText (ФВ-14.9a)', () => {
   });
 
   it('подробиця без messageKey — сире речення ховається, лишається назва', () => {
-    // ⛔ Мутація «`return error.message`» повертає тут українське речення.
+    // ⛔ The mutation "`return error.message`" returns a Ukrainian sentence here.
     expect(refusalText(new EcrApiError(problem()))).toBe('Unit is in use');
   });
 

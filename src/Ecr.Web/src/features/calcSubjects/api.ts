@@ -3,12 +3,12 @@ import type { components } from '@/api/schema';
 import { fileNameOf } from '@/shared/download/fileName';
 
 /**
- * Розрахунки без документа — суб'єкти (✎ integ-flert-ui, DESIGN-pi-composition-methodology §4.6): факельні розрахунки
- * FLERT_* окремими сутностями. Сервер — `CalcSubjectsController` (`/api/v1/calc-subjects/*`): права, «погоджений період
- * незмінний» (409) і перерахунок за зміною складу газу — там.
+ * Calculations without a document — subjects (✎ integ-flert-ui, DESIGN-pi-composition-methodology §4.6): flare calculations
+ * FLERT_* as separate entities. Server — `CalcSubjectsController` (`/api/v1/calc-subjects/*`): rights, «approved period
+ * is immutable» (409) and recalculation on gas composition change are there.
  *
- * ⛔ Адреса і метод — літералами поруч: сторож `EndpointCoverageTests` шукає в коді клієнта літерал `/api/v1/…` разом із
- * методом.
+ * ⛔ Address and method are literals side by side: the guard `EndpointCoverageTests` looks for the `/api/v1/…` literal in client code together with
+ * the method.
  */
 export type CalcSubjectList = components['schemas']['CalcSubjectListDto'];
 export type CalcSubject = components['schemas']['CalcSubjectDto'];
@@ -30,8 +30,8 @@ export type CalcSubjectSourceYear = components['schemas']['CalcSubjectSourceYear
 export type CalcSubjectSourceCandidate = components['schemas']['CalcSubjectSourceCandidateDto'];
 
 /**
- * Ключі кешу розділу «Зовнішні розрахунки» — під префіксом `['calcSubjects', 'subject', id]`, тож інвалідація
- * `queryKeys.calcSubjects.subject(id)` після синку, прогону чи погодження оновлює й ланцюг, і налаштування.
+ * Cache keys of the «External calculations» section — under the prefix `['calcSubjects', 'subject', id]`, so invalidation
+ * `queryKeys.calcSubjects.subject(id)` after sync, run or approval refreshes both the chain and the settings.
  */
 export const streamKeys = {
   stream: (id: number) => ['calcSubjects', 'subject', id, 'stream'] as const,
@@ -43,34 +43,34 @@ export const streamKeys = {
   sources: () => ['calcSubjects', 'editor', 'sources'] as const,
   methodologies: () => ['calcSubjects', 'editor', 'methodologies'] as const,
   projects: () => ['calcSubjects', 'editor', 'projects'] as const,
-  // ⛔ Без `rangeColumn` у ключі: набір колонок вʼюхи від нього не залежить, а набір тексту в полі стирав би перегляд і підказки.
+  // ⛔ No `rangeColumn` in the key: the view column set does not depend on it, and typing in the field would wipe the preview and hints.
   preview: (dataSourceId: number, view: string) => ['calcSubjects', 'editor', 'preview', dataSourceId, view] as const,
 };
 
-/** `GET …/{id}/stream` — повна конфігурація потоку для редактора. */
+/** `GET …/{id}/stream` — full stream configuration for the editor. */
 export const getCalcSubjectStream = (id: number): Promise<CalcSubjectStream> =>
   apiFetch<CalcSubjectStream>(`/api/v1/calc-subjects/${String(id)}/stream`);
 
-/** `POST …/streams` — новий потік (без коду в клієнті: усе з конфігурації). */
+/** `POST …/streams` — a new stream (no code in the client: everything comes from configuration). */
 export const createCalcSubjectStream = (body: CalcSubjectStream): Promise<CalcSubjectStream> =>
   apiFetch<CalcSubjectStream>('/api/v1/calc-subjects/streams', { method: 'POST', body: JSON.stringify(body) });
 
-/** `PUT …/{id}/stream` — зміна конфігурації. */
+/** `PUT …/{id}/stream` — configuration change. */
 export const updateCalcSubjectStream = (id: number, body: CalcSubjectStream): Promise<CalcSubjectStream> =>
   apiFetch<CalcSubjectStream>(`/api/v1/calc-subjects/${String(id)}/stream`, { method: 'PUT', body: JSON.stringify(body) });
 
-/** `GET …/{id}/pipeline` — кроки ланцюга стану. */
+/** `GET …/{id}/pipeline` — state chain steps. */
 export const getCalcSubjectPipeline = (id: number): Promise<CalcSubjectPipeline> =>
   apiFetch<CalcSubjectPipeline>(`/api/v1/calc-subjects/${String(id)}/pipeline`);
 
-/** `GET …/{id}/sync-state` — стан синку (водяний знак, остання звірка, діапазон). */
+/** `GET …/{id}/sync-state` — sync state (watermark, last reconciliation, range). */
 export const getCalcSubjectSyncState = (id: number): Promise<CalcSubjectSyncState> =>
   apiFetch<CalcSubjectSyncState>(`/api/v1/calc-subjects/${String(id)}/sync-state`);
 
-/** «Синхронізувати»: 202 з `jobId`; діапазон звірки — з періодів проєктів потоку. */
+/** «Synchronize»: 202 with `jobId`; the reconciliation range comes from the stream's project periods. */
 export const syncCalcSubject = (id: number): Promise<AcceptedJob> => apiEnqueue(`/api/v1/calc-subjects/${String(id)}/sync`);
 
-/** Перші рядки вʼюхи джерела (`Integration.Manage`); `dataSourceId` — з'єднання, `view` — вʼюха. */
+/** First rows of the source view (`Integration.Manage`); `dataSourceId` — the connection, `view` — the view. */
 export const previewSourceView = (dataSourceId: number, view: string, rangeColumn: string | null): Promise<CalcSubjectViewPreview> =>
   rangeColumn === null || rangeColumn === ''
     ? apiFetch<CalcSubjectViewPreview>(`/api/v1/sources/${String(dataSourceId)}/views/${encodeURIComponent(view)}/preview`)
@@ -86,17 +86,17 @@ export const listCalcSubjectPeriods = (id: number): Promise<CalcSubjectPeriod[]>
 export const getCalcSubjectResults = (id: number, periodKey: number): Promise<CalcSubjectResults> =>
   apiFetch<CalcSubjectResults>(`/api/v1/calc-subjects/${String(id)}/periods/${String(periodKey)}/results`);
 
-/** «Перерахувати» / «Порахувати період»: 202 з `jobId` (задача в черзі). */
+/** «Recalculate» / «Calculate period»: 202 with `jobId` (job queued). */
 export const runCalcSubjectPeriod = (id: number, periodKey: number): Promise<AcceptedJob> =>
   apiEnqueue(`/api/v1/calc-subjects/${String(id)}/periods/${String(periodKey)}/run`);
 
-/** «Погодити»: після цього результати періоду незмінні. */
+/** «Approve»: after this the period results are immutable. */
 export const approveCalcSubjectPeriod = (id: number, periodKey: number): Promise<CalcSubjectPeriod> =>
   apiFetch<CalcSubjectPeriod>(`/api/v1/calc-subjects/${String(id)}/periods/${String(periodKey)}/approve`, { method: 'POST' });
 
 /**
- * «Повернути в роботу» (✎ project-window, етап 4, §7.6): погоджений місяць знову відкритий; причина обов'язкова. Право
- * `Calculation.ReopenSubjectPeriod`; 409 — місяць не має проєкту-власника, вікно проєкту закрите або проєкт в архіві.
+ * «Return to work» (✎ project-window, stage 4, §7.6): an approved month is open again; the reason is required. Right
+ * `Calculation.ReopenSubjectPeriod`; 409 — the month has no owner project, the project window is closed or the project is archived.
  */
 export const reopenCalcSubjectPeriod = (id: number, periodKey: number, reason: string): Promise<CalcSubjectPeriod> =>
   apiFetch<CalcSubjectPeriod>(`/api/v1/calc-subjects/${String(id)}/periods/${String(periodKey)}/reopen`, {
@@ -105,19 +105,19 @@ export const reopenCalcSubjectPeriod = (id: number, periodKey: number, reason: s
   });
 
 /**
- * Записи «рік → проєкт-джерело документів» розрахунку (✎ project-window, після етапу 4f): запуск періоду бере документи
- * з проєкту року періоду; року без запису — `409 ECR-CALC-4091`. Читання — `Calculation.View`; `canManage` — чи можна змінювати.
+ * Entries «year → document source project» of a calculation (✎ project-window, after stage 4f): a period run takes documents
+ * from the project of the period's year; a year without an entry — `409 ECR-CALC-4091`. Reading — `Calculation.View`; `canManage` — whether changes are allowed.
  */
 export const getCalcSubjectSourceYears = (id: number): Promise<CalcSubjectSourceYears> =>
   apiFetch<CalcSubjectSourceYears>(`/api/v1/calc-subjects/${String(id)}/source-projects`);
 
-/** Проєкти, які сервер прийме джерелом на рік: видимі, не в архіві, цього року (права — як у зміни потоку). */
+/** Projects the server will accept as a source for a year: visible, not archived, of this year (rights — as for stream change). */
 export const listCalcSubjectSourceCandidates = (id: number, year: number): Promise<CalcSubjectSourceCandidate[]> =>
   apiFetch<CalcSubjectSourceCandidate[]>(`/api/v1/calc-subjects/${String(id)}/source-projects/${String(year)}/candidates`);
 
 /**
- * Ставить проєкт-джерело на рік (додає запис або заміняє проєкт); причина ОБОВ'ЯЗКОВА (йде в журнал; без неї — 422).
- * 409 — рік має погоджені місяці, проєкт в архіві або запис на рік щойно створив хтось інший.
+ * Sets the source project for a year (adds an entry or replaces the project); the reason is REQUIRED (goes to the journal; without it — 422).
+ * 409 — the year has approved months, the project is archived or the year entry was just created by someone else.
  */
 export const setCalcSubjectSourceYear = (id: number, year: number, projectId: number, reason: string): Promise<CalcSubjectSourceYears> =>
   apiFetch<CalcSubjectSourceYears>(`/api/v1/calc-subjects/${String(id)}/source-projects/${String(year)}`, {
@@ -125,23 +125,23 @@ export const setCalcSubjectSourceYear = (id: number, year: number, projectId: nu
     body: JSON.stringify({ projectId, reason } satisfies components['schemas']['SetCalcSubjectSourceYearRequest']),
   });
 
-/** Прибирає запис року; причина ОБОВ'ЯЗКОВА (у тілі запиту, йде в журнал). 409 — рік має погоджені місяці. */
+/** Removes a year entry; the reason is REQUIRED (in the request body, goes to the journal). 409 — the year has approved months. */
 export const removeCalcSubjectSourceYear = (id: number, year: number, reason: string): Promise<CalcSubjectSourceYears> =>
   apiFetch<CalcSubjectSourceYears>(`/api/v1/calc-subjects/${String(id)}/source-projects/${String(year)}`, {
     method: 'DELETE',
     body: JSON.stringify({ reason } satisfies components['schemas']['RemoveCalcSubjectSourceYearRequest']),
   });
 
-/** Книга вивантаження. */
+/** Export workbook. */
 export interface CalcSubjectExportFile {
   readonly blob: Blob;
   readonly fileName: string | null;
 }
 
 /**
- * Вивантаження «Flaring» у Excel: результати всіх суб'єктів періоду або одного (`rpt.v_FlaringResults`).
+ * «Flaring» export to Excel: results of all subjects of a period or of one (`rpt.v_FlaringResults`).
  *
- * ⛔ `fetch` → blob, а не посилання: за посиланням браузер показав би відмову (`422`, `403`) сирим JSON.
+ * ⛔ `fetch` → blob, not a link: with a link the browser would show a refusal (`422`, `403`) as raw JSON.
  */
 export async function fetchCalcSubjectExport(periodKey: number, subjectId: number | null): Promise<CalcSubjectExportFile> {
   const params = new URLSearchParams({ periodKey: String(periodKey) });
@@ -150,17 +150,17 @@ export async function fetchCalcSubjectExport(periodKey: number, subjectId: numbe
   return { blob: await response.blob(), fileName: fileNameOf(response.headers.get('Content-Disposition')) };
 }
 
-/** Ключ періоду РРРРММ із року й місяця (1–12). */
+/** Period key YYYYMM from a year and month (1–12). */
 export function periodKeyOf(year: number, month: number): number {
   return year * 100 + month;
 }
 
-/** Ключ періоду РРРРММ із дати (місяць пікера). */
+/** Period key YYYYMM from a date (picker month). */
 export function periodKeyOfDate(date: Date): number {
   return periodKeyOf(date.getFullYear(), date.getMonth() + 1);
 }
 
-/** Попередній календарний місяць від `now` — типовий період для «Порахувати період» (звіт за минулий місяць). */
+/** Previous calendar month relative to `now` — the default period for «Calculate period» (report for last month). */
 export function previousMonthKey(now: Date = new Date()): number {
   const month = now.getMonth();
   return month === 0 ? periodKeyOf(now.getFullYear() - 1, 12) : periodKeyOf(now.getFullYear(), month);

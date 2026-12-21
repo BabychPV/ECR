@@ -5,29 +5,29 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { SheetActions } from '../SheetActions';
 
 /**
- * Аудит Етапу 3, лана "Documents core" (`lane3-workflow-buttons-not-grouped`,
- * знахідка людини зі скріншотом сторінки документа): панель дій у шапці
- * (`DocumentPage.tsx`) — ОДИН `Group`, що несе Period/Validate/Import/Export
- * і вкладає `<SheetActions>`. До цього фіксу `SheetActions` сам огортав
- * свої кнопки в ОКРЕМИЙ `<Group>` — вкладена Group у флекс-контейнері
- * поводиться як ОДИН елемент переносу рядка, тож рядок ламався нерівномірно
- * залежно від того, скільки кнопок показано (права/стан аркуша різні для
- * кожного користувача).
+ * Audit of Stage 3, lane "Documents core" (`lane3-workflow-buttons-not-grouped`,
+ * a human finding with a screenshot of the document page): the action panel in the header
+ * (`DocumentPage.tsx`) is ONE `Group` that carries Period/Validate/Import/Export
+ * and nests `<SheetActions>`. Before this fix `SheetActions` itself wrapped
+ * its buttons in a SEPARATE `<Group>` — a nested Group in a flex container
+ * behaves as ONE line-wrapping element, so the row broke unevenly
+ * depending on how many buttons are shown (the rights/state of the sheet differ for
+ * each user).
  *
- * ⚠ Тест мостить `SheetActions` у ТОЙ САМИЙ спосіб, що й `DocumentPage.tsx`
- * — усередині одного зовнішнього `Group` поруч із «іншою» кнопкою — і
- * перевіряє СТРУКТУРУ DOM: рівно один `Group` на всю панель (не два
- * вкладених), і `Divider` — прямий сусід кнопок робочого процесу всередині
- * ТОГО САМОГО `Group`, а не власного контейнера.
+ * ⚠ The test mounts `SheetActions` in the SAME way as `DocumentPage.tsx`
+ * — inside one outer `Group` next to an "other" button — and
+ * checks the DOM STRUCTURE: exactly one `Group` for the whole panel (not two
+ * nested), and the `Divider` is a direct neighbour of the workflow buttons inside
+ * THE SAME `Group`, not of its own container.
  */
 
 /**
- * ⚠ Грант на проєкт іде В ПРОФІЛЬ разом із правами (F9): робочий процес сервер
- * закриває РІВНЕМ ГРАНТА (`EditRules.CanSubmit` — поріг `GrantLevel.Submit`),
- * а не іменованим правом, тож без гранта кнопки «Submit» більше не буває — і
- * цей файл, який перевіряє РОЗМІТКУ панелі, мусить спершу зробити так, щоб
- * кнопка взагалі з'явилася. Поріг як такий доводить
- * `SheetActions.workflowGrant.test.tsx`, не цей файл.
+ * ⚠ The project grant goes INTO THE PROFILE together with the rights (F9): the server closes the workflow
+ * BY GRANT LEVEL (`EditRules.CanSubmit` — threshold `GrantLevel.Submit`),
+ * not by a named right, so without a grant the "Submit" button no longer exists — and
+ * this file, which checks the panel MARKUP, must first make sure the
+ * button appears at all. The threshold as such is proven by
+ * `SheetActions.workflowGrant.test.tsx`, not this file.
  */
 function currentUser(permissions: string[]) {
   return {
@@ -65,9 +65,9 @@ function show(permissions: string[], state: string): void {
   mockFetch(permissions);
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 
-  // ⚠ Зведення документа — у кеші під тим самим ключем, що його тримає
-  // `DocumentPage`: `SheetActions` бере звідти `projectId` для рішення про
-  // грант і не робить власного запиту.
+  // ⚠ The document summary is in the cache under the same key that
+  // `DocumentPage` holds: `SheetActions` takes `projectId` from there for the
+  // grant decision and makes no request of its own.
   client.setQueryData(['document', 1, 202601], {
     businessKey: 'DOC-1',
     createdAt: '2026-01-01T00:00:00Z',
@@ -81,8 +81,8 @@ function show(permissions: string[], state: string): void {
   render(
     <MantineProvider>
       <QueryClientProvider client={client}>
-        {/* ⚠ Той самий каркас, що `DocumentPage.tsx`: ОДИН зовнішній `Group`
-            несе "іншу" (не-workflow) кнопку і вкладає `<SheetActions>`. */}
+        {/* ⚠ The same skeleton as `DocumentPage.tsx`: ONE outer `Group`
+            carries the "other" (non-workflow) button and nests `<SheetActions>`. */}
         <Group gap="xs" data-testid="actions-bar">
           <button type="button">Validate</button>
           <SheetActions documentId={1} sheetDefId={2} periodKey={202601} state={state} />
@@ -102,10 +102,10 @@ describe('SheetActions: кнопки — прямі елементи батьк�
 
     await screen.findByRole('button', { name: /submit/i });
 
-    // ⛔ Мутаційний доказ: до фіксу тут було ДВА `.mantine-Group-root`
-    // (зовнішній із тесту + власний Group SheetActions) — RED. Рівно один
-    // означає, що кнопки робочого процесу — прямі flex-діти ЗОВНІШНЬОГО
-    // Group, а не вкладеного.
+    // ⛔ Mutation proof: before the fix there were TWO `.mantine-Group-root`
+    // (the outer one from the test + SheetActions' own Group) — RED. Exactly one
+    // means the workflow buttons are direct flex children of the OUTER
+    // Group, not of a nested one.
     const groups = document.querySelectorAll('.mantine-Group-root');
     expect(groups).toHaveLength(1);
   });
@@ -119,8 +119,8 @@ describe('SheetActions: кнопки — прямі елементи батьк�
 
     expect(divider).not.toBeNull();
 
-    // ⚠ Роздільник і кнопка — ОБИДВА прямі діти панелі, не діти одне
-    // одного: доводить, що немає прошарку-обгортки між ними.
+    // ⚠ The divider and the button are BOTH direct children of the panel, not children of each
+    // other: proves there is no wrapper layer between them.
     expect(divider?.parentElement).toBe(bar);
     expect(submitButton.parentElement).toBe(bar);
   });
@@ -130,8 +130,8 @@ describe('SheetActions: кнопки — прямі елементи батьк�
 
     await waitFor(() => expect(document.querySelectorAll('.mantine-Divider-root')).toHaveLength(0));
 
-    // ⚠ Немає й «зайвого хвоста»: рівно один Group (зовнішній), як і в
-    // попередньому випадку.
+    // ⚠ There is also no "extra tail": exactly one Group (the outer), as in
+    // the previous case.
     expect(document.querySelectorAll('.mantine-Group-root')).toHaveLength(1);
   });
 });

@@ -2,14 +2,14 @@ import type { TableDto } from '@/api/types';
 import type { LocalizedValue } from '@/shared/ui/LocalizedInput';
 
 /**
- * Чернетка таблиці в редакторі (`W5.1`).
+ * The table draft in the editor (`W5.1`).
  *
- * ⚠ Окремий тип від `TableDto` — той самий довід, що й `SheetDraft` проти
- * `SheetDto`: у DTO є `id`, `columns` і `rows`, усі три рахує сервер, і форма
- * ними не керує.
+ * ⚠ A type separate from `TableDto` — the same argument as `SheetDraft` against
+ * `SheetDto`: the DTO has `id`, `columns` and `rows`, all three counted by the server, and the form
+ * does not manage them.
  */
 export interface TableDraft {
-  /** Код таблиці; після створення не змінюється — це його адреса в API. */
+  /** The table code; does not change after creation — it is its address in the API. */
   readonly code: string;
   readonly nameL10n: LocalizedValue;
   readonly ordinal: number | null;
@@ -17,16 +17,16 @@ export interface TableDraft {
   readonly rowMode: TableDto['rowMode'];
   readonly maxDynamicRows: number | null;
 
-  /** Чи це нова чернетка: код нової ще можна набрати. */
+  /** Whether this is a new draft: the code of a new one can still be typed. */
   readonly isNew: boolean;
 }
 
 /**
- * Розкладки — рівно ті, що є в переліку домену.
+ * The layouts — exactly those in the domain list.
  *
- * ⛔ Перелік виписаний, а не зібраний із рядка: підпис
- * `t(\`tableDef.layout${kind}\`)` невидимий для сторожа «кожен рядок, якого
- * просить клієнт, є в каталозі» (`D2-172`).
+ * ⛔ The list is written out, not assembled from a string: the label
+ * `t(\`tableDef.layout${kind}\`)` is invisible to the guard "every string the client
+ * asks for is in the catalog" (`D2-172`).
  */
 export const TableLayoutKinds: readonly TableDto['layoutKind'][] = [
   'MonthsInColumns',
@@ -35,10 +35,10 @@ export const TableLayoutKinds: readonly TableDto['layoutKind'][] = [
   'PerPeriodInstance',
 ];
 
-/** Способи формування рядків — та сама причина виписаного переліку. */
+/** The ways of forming rows — the same reason for a written-out list. */
 export const TableRowModes: readonly TableDto['rowMode'][] = ['Fixed', 'Dynamic', 'Mixed'];
 
-/** Порожня чернетка нової таблиці. */
+/** An empty draft of a new table. */
 export function emptyDraft(nextOrdinal: number): TableDraft {
   return {
     code: '',
@@ -51,7 +51,7 @@ export function emptyDraft(nextOrdinal: number): TableDraft {
   };
 }
 
-/** Чернетка з наявної таблиці — для правки. */
+/** A draft from an existing table — for editing. */
 export function draftOf(table: TableDto): TableDraft {
   return {
     code: table.code,
@@ -65,22 +65,22 @@ export function draftOf(table: TableDto): TableDraft {
 }
 
 /**
- * Що саме заважає зберегти чернетку.
+ * What exactly prevents saving the draft.
  *
- * ⛔ Аудит-пас 8, lane7, п.10: `CodeEmpty` і `CodeInvalid` були ОДНИМ
- * значенням (`'Code'`) — повідомлення «дай коду код» не мінялося, коли
- * причина насправді була в недопустимих символах (`[`, `]`, `-`), а не в
- * порожньому полі. Поле вже заповнене, повідомлення каже «заповни» — і
- * людина шукає, що не так, замість того щоб побачити причину.
+ * ⛔ Audit pass 8, lane7, item 10: `CodeEmpty` and `CodeInvalid` were ONE
+ * value (`'Code'`) — the message "give the code a code" did not change when the
+ * cause was actually invalid characters (`[`, `]`, `-`), not an
+ * empty field. The field is already filled, the message says "fill in" — and
+ * the person looks for what is wrong instead of seeing the reason.
  */
 export type TableBlocker = 'CodeEmpty' | 'CodeInvalid' | 'Name';
 
 /**
- * Чому чернетку ще не можна зберегти; `null` — можна.
+ * Why the draft cannot be saved yet; `null` — it can.
  *
- * ⛔ Не копія серверних правил (наприклад, стелі рядків для нединамічної
- * таблиці) — те саме питання, поставлене раніше, тим самим набором перевірок,
- * що й `SheetDraft.whyCannotSave`: сервер відхиляє недопустимий код і сам.
+ * ⛔ Not a copy of the server rules (for example, the row ceilings for a non-dynamic
+ * table) — the same question, asked earlier, by the same set of checks
+ * as `SheetDraft.whyCannotSave`: the server rejects an invalid code by itself too.
  */
 export function whyCannotSave(draft: TableDraft): TableBlocker | null {
   if (draft.code.trim().length === 0) return 'CodeEmpty';

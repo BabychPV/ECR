@@ -10,10 +10,10 @@ import {
 import { DurationProgress } from '../DurationProgress';
 
 /**
- * Індикація за тривалістю дії (`ФВ-14.26`).
+ * Indication by action duration (`FR-14.26`).
  *
- * ⚠ Час — лише фейковий: справжні таймери зробили б тест і повільним, і
- * плаваючим саме на межах, які він перевіряє.
+ * ⚠ Time is fake only: real timers would make the test both slow and
+ * flaky exactly at the boundaries it checks.
  */
 beforeEach(() => {
   vi.useFakeTimers();
@@ -23,7 +23,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-/** Хук із керованим `pending`. */
+/** A hook with a controlled `pending`. */
 function track(initial: boolean) {
   return renderHook(({ pending }: { pending: boolean }) => useDurationIndicator(pending), {
     initialProps: { pending: initial },
@@ -86,7 +86,7 @@ describe('useDurationIndicator: фази за порогами', () => {
     rerender({ pending: false });
     seen.push(result.current);
 
-    // ⛔ Таймери скасовані: пізніші пороги не вмикають фазу для дії, якої вже немає.
+    // ⛔ Timers are cancelled: later thresholds do not turn on a phase for an action that no longer exists.
     advance(2000);
     seen.push(result.current);
 
@@ -102,8 +102,8 @@ describe('useDurationIndicator: фази за порогами', () => {
     rerender({ pending: false });
     expect(result.current).toBe('none');
 
-    // ⚠ Нова дія не успадковує `progress` попередньої — інакше короткий
-    // другий запит показав би прогрес одразу.
+    // ⚠ A new action does not inherit the previous one's `progress` - otherwise a short
+    // second request would show progress immediately.
     rerender({ pending: true });
     expect(result.current).toBe('none');
 

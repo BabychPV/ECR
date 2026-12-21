@@ -9,11 +9,11 @@ import { problemText } from '@/shared/ui/problemText';
 import { accessModeBusyItems, useSetDocumentAccessMode, type AccessModeBusyItem, type DocumentAccessMode } from './documentAccessMode';
 
 /**
- * ✎ P-1129-ACCESS: режим доступу до документів проєкту — стан, пояснення і перемикач (адміністратор із
- * `Security.ManageRoles` і Manage проєкту; решті — лише стан).
+ * ✎ P-1129-ACCESS: the project document access mode — state, explanation and switch (an administrator with
+ * `Security.ManageRoles` and Manage on the project; for the rest — only the state).
  *
- * ⛔ Клієнт не вирішує, чи можна: `409 accessModeBusy` показується переліком причин із посиланнями на документи, які людина
- * бачить, — їх завершують або знімають, і перемикач натискають знову.
+ * ⛔ The client does not decide whether it is allowed: `409 accessModeBusy` is shown as a list of reasons with links to documents the person
+ * can see — they are completed or waived, and the switch is pressed again.
  */
 export function DocumentAccessModeRow({
   projectId,
@@ -105,7 +105,7 @@ function busyHref(item: AccessModeBusyItem): string {
   return item.kind === 'SubmittedSheet' ? (item.periodKey === null ? base : `${base}?periodKey=${String(item.periodKey)}`) : `${base}?panel=edit-assignments`;
 }
 
-/** Літерали ключів, а не шаблон: сторожі каталогу шукають `t('…')` статично. */
+/** Key literals, not a template: the catalog guards look for `t('…')` statically. */
 function busyText(item: AccessModeBusyItem): string {
   const place = [
     item.sheetCode,

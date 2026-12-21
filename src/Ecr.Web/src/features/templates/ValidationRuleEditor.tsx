@@ -14,11 +14,11 @@ import {
 
 /**
  * Форма правила валідації таблиці (W5.4, продовження `ФВ-2.1` на
- * `ValidationRule`) — за зразком `SheetEditor`.
+ * `ValidationRule`) — modelled on `SheetEditor`.
  *
- * ⚠ Форма нічого не вирішує про стан версії. Чи можна правити — каже сервер
- * (`isEditable` у структурі версії), а відхиляє домен (`ECR-TMPL-0409`); тут
- * лише `disabled`.
+ * ⚠ The form decides nothing about the version state. Whether editing is allowed is told by the server
+ * (`isEditable` in the version structure), and rejected by the domain (`ECR-TMPL-0409`); here is
+ * only `disabled`.
  */
 export function ValidationRuleEditor({
   draft,
@@ -32,7 +32,7 @@ export function ValidationRuleEditor({
   onCancel,
 }: {
   draft: ValidationRuleDraft;
-  /** Версія і таблиця правила — контекст перевірки й підказок виразу. */
+  /** The version and the rule table — the context of the expression check and hints. */
   templateVersionId: number;
   tableDefId: number;
   structure?: TemplateStructureDto | undefined;
@@ -44,8 +44,8 @@ export function ValidationRuleEditor({
 }): JSX.Element {
   const blocker = whyCannotSaveValidationRule(draft);
 
-  // ⚠ Мемоізовано: редактор перезапитує склад мови й перевірку на кожну зміну
-  // розміщення ЗА ПОСИЛАННЯМ (`FormulaEditor.placementIdentity.test.tsx`).
+  // ⚠ Memoized: the editor re-requests the language composition and the check on every placement
+  // change BY REFERENCE (`FormulaEditor.placementIdentity.test.tsx`).
   const { columnDefId } = draft;
   const placement = useMemo<ExpressionPlacement>(
     () => ({
@@ -68,7 +68,7 @@ export function ValidationRuleEditor({
         onChange={(event) => onChange({ ...draft, code: event.currentTarget.value })}
       />
 
-      {/* ✎ B-09 (P-1206-FULL-UI-PASS): `Select` Mantine замість рідного `<select>` — як решта полів дизайнера. */}
+      {/* ✎ B-09 (P-1206-FULL-UI-PASS): Mantine `Select` instead of the native `<select>` — like the other designer fields. */}
       <Select
         allowDeselect={false}
         label={t('validationRules.severity')}
@@ -105,12 +105,12 @@ export function ValidationRuleEditor({
 
       {/*
         ⛔ Той самий редактор виразів, що й у формул (`ФВ-9.15a`), а не голе
-        текстове поле: предикат правила пишеться тією самою мовою шаблону, і
-        без редактора в ньому не було ні підказок колонок після `[`, ні
-        підкреслення помилки до збереження.
+        a text field: the rule predicate is written in the same template language, and
+        without the editor it had neither column hints after `[` nor
+        error underlining before saving.
 
-        ⚠ `labelElement="div"`: поле Monaco не є міткованим елементом форми,
-        його доступна назва — `ariaLabel` самого редактора.
+        ⚠ `labelElement="div"`: the Monaco field is not a labelled form element,
+        its accessible name is the editor's own `ariaLabel`.
       */}
       <Input.Wrapper
         label={t('validationRules.expression')}
@@ -158,7 +158,7 @@ export function ValidationRuleEditor({
   );
 }
 
-/** Підпис причини, з якої зберегти ще не можна. */
+/** The label of the reason why saving is not possible yet. */
 function blockerLabel(blocker: ValidationRuleBlocker): string {
   switch (blocker) {
     case 'CodeEmpty':

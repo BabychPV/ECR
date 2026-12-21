@@ -10,9 +10,9 @@ import {
 } from '../approvalRoutesApi';
 
 /**
- * ✎ B155: МЕТОД, АДРЕСА й ТІЛО кожного виклику маршрутів областей. Правила (права, перезапуск поданих, OR-правило
- * «роль кроку або загальний Approver») ухвалює сервер і перевіряють `TemplateApprovalRouteHttpTests` /
- * `TemplateApprovalRouteAccessTests` — повторювати їх тут на замокненому `fetch` означало б перевіряти заглушку.
+ * ✎ B155: the METHOD, URL and BODY of every scope route call. The rules (rights, restart of submitted, the OR rule
+ * "step role or general Approver") are decided by the server and checked by `TemplateApprovalRouteHttpTests` /
+ * `TemplateApprovalRouteAccessTests` — repeating them here on a mocked `fetch` would mean testing a stub.
  */
 
 function mockServer(): { calls: { url: string; method: string; body: unknown }[] } {
@@ -63,7 +63,7 @@ describe('approvalRoutesApi (B155)', () => {
     ]);
     expect(server.calls[1]?.body).toEqual({ roleIds: [11, 12] });
     expect(server.calls[2]?.body).toEqual({ roleIds: [11] });
-    // Без набору — «будь-яка зміна»: сервер рахує всі подані аркуші області.
+    // Without a set — "any change": the server counts all submitted sheets of the scope.
     expect(server.calls[3]?.body).toEqual({ roleIds: null });
   });
 

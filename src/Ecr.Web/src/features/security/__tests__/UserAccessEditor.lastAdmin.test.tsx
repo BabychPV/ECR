@@ -8,14 +8,14 @@ import { UserAccessEditor } from '@/features/security/UserAccessEditor';
 import { testTheme } from '@/test/render';
 
 /**
- * Заміна ролей, що лишила б систему без адміністратора (`409 lastAdministrator`, `ReplaceUserRolesHandler`).
+ * Replacing roles that would leave the system without an administrator (`409 lastAdministrator`, `ReplaceUserRolesHandler`).
  *
- * ⛔ Заради чого файл: відмова читається не лише тостом, що зникає, а й під полем ролей — поле
- * отримує `aria-invalid` і опис помилки (`aria-describedby`), діалог лишається відкритим, а щойно
- * ролі змінюють, позначка зникає. Інша відмова (500 чи інший 409) поле ролей помилковим не робить.
+ * ⛔ What the file is for: the refusal is read not only by a toast that disappears, but also under the roles field — the field
+ * gets `aria-invalid` and an error description (`aria-describedby`), the dialog stays open, and as soon as
+ * the roles are changed the mark disappears. Another refusal (500 or another 409) does not make the roles field invalid.
  *
- * Мутаційні докази (лише локально): без `error={rolesError}` у `MultiSelect` — тести 1–2 червоні;
- * без `setRolesError(null)` в `onChange` — тест 2 червоний; без перевірки `messageKey` — тест 4 червоний.
+ * Mutation proofs (local only): without `error={rolesError}` in `MultiSelect` — tests 1–2 are red;
+ * without `setRolesError(null)` in `onChange` — test 2 is red; without the `messageKey` check — test 4 is red.
  */
 configure({ asyncUtilTimeout: 10_000 });
 
@@ -59,7 +59,7 @@ const Crash = {
   messageKey: 'err.ECR-SYS-0500.unexpected',
 };
 
-/** Інший `409` (небезпечна роль без підтвердження) — не про останнього адміністратора. */
+/** Another `409` (dangerous role without confirmation) — not about the last administrator. */
 const OtherConflict = {
   type: 'about:blank',
   title: 'Conflict',
@@ -103,7 +103,7 @@ function show(onClose: () => void = () => {}): void {
 }
 
 async function rolesInput(): Promise<HTMLInputElement> {
-  // Поле наповнене призначеними ролями — форма готова.
+  // The field is filled with assigned roles — the form is ready.
   await screen.findByText('Security admin');
   return screen.getByRole('textbox', { name: /security\.roles/ }) as HTMLInputElement;
 }
@@ -133,7 +133,7 @@ describe('UserAccessEditor — останній адміністратор', () 
       .split(' ')
       .map((id) => document.getElementById(id)?.textContent ?? '')
       .join(' ');
-    // Текст — той самий, що й у тості (`problemText`): у тестовому каталозі ключа немає, тож назва.
+    // The text is the same as in the toast (`problemText`): there is no key in the test catalogue, so it is the name.
     expect(described).toMatch(/Conflict/);
     expect(onClose).not.toHaveBeenCalled();
   });
@@ -146,7 +146,7 @@ describe('UserAccessEditor — останній адміністратор', () 
     await save();
     await waitFor(() => expect(input.getAttribute('aria-invalid')).toBe('true'));
 
-    // Зняти роль-чіп — це зміна набору ролей.
+    // Removing a role chip is a change of the role set.
     const remove = document.querySelector('.mantine-Pill-remove, [data-pill-remove], button[aria-hidden][tabindex="-1"]');
     if (remove instanceof HTMLElement) {
       fireEvent.click(remove);

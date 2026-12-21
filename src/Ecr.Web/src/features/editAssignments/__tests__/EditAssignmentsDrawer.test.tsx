@@ -10,12 +10,12 @@ import { testTheme } from '@/test/render';
 import { December, DocumentId, February, January, mockServer, type Sent, type ServerOptions } from './fixture';
 
 /**
- * Шторка «Доступ до редагування» (EA-5a): матриця, переходи Validate/Return/Remove/Repeat і майстер.
- * Тексти — позначки `⟦ключ⟧` (каталог у тесті не завантажено), як в сусідніх тестах документа.
+ * The «Edit access» drawer (EA-5a): matrix, Validate/Return/Remove/Repeat transitions and the wizard.
+ * Texts are `⟦key⟧` marks (the catalogue is not loaded in the test), as in the neighbouring document tests.
  */
 
 const sent: Sent[] = [];
-/** Upsert передачі - `POST …/edit-assignments` (сервер не має `PUT`). */
+/** Handover upsert - `POST …/edit-assignments` (the server has no `PUT`). */
 const slice = (monthNumber: number): Record<string, unknown> => ({ monthNumber, periodKey: null, sheetCode: null, tableCode: null });
 const isUpsert = (s: Sent): boolean => s.method === 'POST' && s.url.endsWith('/edit-assignments');
 const Sheets = [{ code: 'AIR', name: 'Air emissions' }];
@@ -23,7 +23,7 @@ const Sheets = [{ code: 'AIR', name: 'Air emissions' }];
 function show(options: ServerOptions = {}, entry = '/?panel=edit-assignments'): void {
   sent.length = 0;
   mockServer(sent, options);
-  // Справжня сітка застосунку: без `meta.handled` відмова майстра дала б ще й другий (глобальний) тост.
+  // The real application net: without `meta.handled` the wizard's refusal would give a second (global) toast too.
   const client = createQueryClient();
   client.setDefaultOptions({ queries: { retry: false } });
 
@@ -57,7 +57,7 @@ describe('EditAssignmentsDrawer — матриця', () => {
     const jan = await rowOf('January');
     expect(within(jan).getByText('Ivanov')).toBeDefined();
     expect(within(jan).getByText('Petrenko')).toBeDefined();
-    // Статус названий словом (ключ каталогу), а не лише кольором.
+    // The status is named with a word (catalogue key), not only a colour.
     expect(jan.querySelector('[data-assignment-status="Filled"]')?.textContent).toContain('⟦editAssign.status.Filled⟧');
 
     const feb = await rowOf('February');
@@ -77,7 +77,7 @@ describe('EditAssignmentsDrawer — матриця', () => {
     const table = await screen.findByTestId('edit-assignments-people');
     expect(within(table).getAllByRole('columnheader')).toHaveLength(13);
     const ivanov = within(table).getByRole('rowheader', { name: 'Ivanov' }).closest('tr') as HTMLElement;
-    // Січень — «заповнено», лютий — «повернено», 12 клітинок місяців; читалка бачить слово, не лише знак.
+    // January — «filled», February — «returned», 12 month cells; the screen reader sees a word, not only a sign.
     expect(within(ivanov).getByText('⟦editAssign.status.Filled⟧')).toBeDefined();
     expect(within(ivanov).getByText('⟦editAssign.status.Returned⟧')).toBeDefined();
   });
@@ -106,7 +106,7 @@ describe('EditAssignmentsDrawer — переходи', () => {
     fireEvent.click(within(jan).getByRole('button', { name: '⟦editAssign.rowActions (slice=January)⟧' }));
     fireEvent.click(await screen.findByRole('menuitem', { name: '⟦editAssign.validate⟧' }));
 
-    // Підтвердження ДО запиту: без кліку в діалозі нічого не пішло.
+    // Confirmation BEFORE the request: without a click in the dialog nothing went out.
     const dialog = await screen.findByRole('dialog', { name: '⟦editAssign.validateTitle (slice=January)⟧' });
     expect(sent).toHaveLength(0);
     fireEvent.click(within(dialog).getByRole('button', { name: '⟦editAssign.validate⟧' }));
@@ -126,7 +126,7 @@ describe('EditAssignmentsDrawer — переходи', () => {
     const confirm = within(dialog).getByRole('button', { name: '⟦editAssign.returnConfirm⟧' }) as HTMLButtonElement;
     expect(confirm.disabled).toBe(true);
 
-    // Підказка називає виконавців, яких зачепить повернення, і межу довжини; поле не дасть набрати більше.
+    // The hint names the executors affected by the return, and the length limit; the field will not let one type more.
     expect(within(dialog).getByText('⟦editAssign.returnHint (names=Ivanov, Petrenko, max=500)⟧')).toBeDefined();
     expect(within(dialog).getByRole('textbox').getAttribute('maxlength')).toBe('500');
 
@@ -195,9 +195,9 @@ describe('EditAssignmentsDrawer — майстер', () => {
 
   const next = (): HTMLButtonElement => screen.getByTestId('wizard-next') as HTMLButtonElement;
 
-  // ⛔ Дефект 21.10 («не працює закриття або відміна»): `AssignWizard` віддавав `onExitUnsaved={() => false}` і НЕ показував
-  // власного підтвердження, тож після першого ж вибраного місяця (`dirty`) і «Cancel», і «X», і Esc мовчки нічого не робили.
-  // Усі три дороги мають закрити ЛИШЕ майстер: шторка лишається, `?dialog=` знято.
+  // ⛔ Defect 21.10 («closing or cancelling does not work»): `AssignWizard` returned `onExitUnsaved={() => false}` and did NOT show
+  // its own confirmation, so after the first chosen month (`dirty`) «Cancel», «X» and Esc all silently did nothing.
+  // All three paths must close ONLY the wizard: the drawer stays, `?dialog=` is cleared.
   describe.each([
     ['Cancel', () => fireEvent.click(screen.getByTestId('wizard-cancel'))],
     ['хрестик X', () => fireEvent.click(document.querySelector('button.mantine-Modal-close') as HTMLElement)],
@@ -227,7 +227,7 @@ describe('EditAssignmentsDrawer — майстер', () => {
   it('місяць → набір/виконавець → підсумок → POST (upsert) з ексклюзивністю за замовчуванням', async () => {
     await openWizard();
 
-    // Крок 1: «Next» вимкнено, доки не вибрано місяць; зайнятий місяць має попередження про заміну.
+    // Step 1: «Next» is disabled until a month is chosen; a busy month has a replacement warning.
     expect(next().disabled).toBe(true);
     fireEvent.click(screen.getByRole('checkbox', { name: 'January' }));
     fireEvent.click(screen.getByRole('checkbox', { name: 'February' }));
@@ -235,7 +235,7 @@ describe('EditAssignmentsDrawer — майстер', () => {
     expect(next().disabled).toBe(false);
     fireEvent.click(next());
 
-    // Крок 2: без виконавців далі не пускає, помилка — банером у кроці.
+    // Step 2: without executors it does not go on, the error is a banner in the step.
     await screen.findByLabelText('⟦editAssign.wizard.search⟧');
     fireEvent.click(next());
     expect((await screen.findByTestId('wizard-step-error')).textContent).toContain('⟦editAssign.wizard.noRecipients⟧');
@@ -244,7 +244,7 @@ describe('EditAssignmentsDrawer — майстер', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Kovalenko' }));
     fireEvent.click(next());
 
-    // Підсумок: місяці, виконавці, ексклюзивність.
+    // Summary: months, executors, exclusivity.
     const summary = await screen.findByTestId('wizard-summary');
     expect(within(summary).getByText('January, February')).toBeDefined();
     expect(within(summary).getByText('Kovalenko')).toBeDefined();
@@ -255,7 +255,7 @@ describe('EditAssignmentsDrawer — майстер', () => {
     await waitFor(() => expect(sent.filter((s) => isUpsert(s))).toHaveLength(2));
     const [jan, feb] = sent.filter((s) => isUpsert(s));
     expect(jan?.body).toEqual({ slice: slice(1), recipientUserIds: [12], isExclusive: true });
-    // Наявна передача оновлюється з baseVersion.
+    // An existing handover is updated with baseVersion.
     expect(feb?.body).toEqual({ slice: slice(2), recipientUserIds: [12], isExclusive: true, baseVersion: 'v2' });
   });
 
@@ -307,7 +307,7 @@ describe('EditAssignmentsDrawer — майстер', () => {
 
     expect((await screen.findByTestId('wizard-step-error')).textContent).toContain('You cannot hand over sheets');
     expect(screen.getByTestId('wizard-summary')).toBeDefined();
-    // Причина показана ЛИШЕ в майстрі: ні власного, ні глобального тоста.
+    // The reason is shown ONLY in the wizard: neither its own nor a global toast.
     await new Promise((resolve) => setTimeout(resolve, 30));
     expect(shown).not.toHaveBeenCalled();
     shown.mockRestore();

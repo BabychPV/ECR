@@ -9,22 +9,22 @@ import { ExportButton } from '../ExportButton';
 import { testTheme } from '@/test/render';
 
 /**
- * Стеження за задачею експорту (Q-234).
+ * Tracking the export job (Q-234).
  *
- * ⛔ До цього тесту `ExportButton` не мав ЖОДНОГО: саме тому кнопка лишилася
- * на старій, вручну написаній версії опитування (`refetchInterval` за
- * `job.data?.state`, без `job.isError`), тоді як той самий патерн для
- * «Перерахувати» (`PeriodsPage.tsx`) уже отримав захист через `jobFollow.ts`
- * (`outcomeOf`, `Q-156`). Наслідок — коли `GET /jobs/{id}` не вдавався (немає
- * права, мережа), `job.data` лишався `undefined` НАЗАВЖДИ: кнопка крутила
- * «Формується…» вічно, а `refetchInterval` бачив `undefined` замість
- * `'Queued'`/`'Running'` і зупиняв опитування — файл забрати було нічим і
- * ніщо про це не повідомляло.
+ * ⛔ Before this test `ExportButton` had NONE: that is why the button stayed
+ * on the old, hand-written version of polling (`refetchInterval` by
+ * `job.data?.state`, without `job.isError`), while the same pattern for
+ * «Recalculate» (`PeriodsPage.tsx`) already got protection via `jobFollow.ts`
+ * (`outcomeOf`, `Q-156`). Consequence — when `GET /jobs/{id}` failed (no
+ * right, network), `job.data` stayed `undefined` FOREVER: the button spun
+ * «Building…» forever, and `refetchInterval` saw `undefined` instead of
+ * `'Queued'`/`'Running'` and stopped polling — there was nothing to fetch the file with and
+ * nothing reported it.
  *
- * ⛔ Другий дефект тієї самої родини: повідомлення про відмову читало
- * `JobStatus.Message` (останній прогрес, `IJobProgress.ReportAsync`) замість
- * `JobStatus.Error` (справжня причина, `FinishAsync(..., ex.Message, ...)`).
- * Обидва поля — рядки, обидва можуть бути порожніми — тому tsc цього не ловив.
+ * ⛔ A second defect of the same family: the failure message read
+ * `JobStatus.Message` (last progress, `IJobProgress.ReportAsync`) instead of
+ * `JobStatus.Error` (the real cause, `FinishAsync(..., ex.Message, ...)`).
+ * Both fields are strings, both can be empty — so tsc did not catch this.
  */
 
 vi.mock('@mantine/notifications', () => ({ notifications: { show: vi.fn() } }));
@@ -39,12 +39,12 @@ interface JobBody {
 }
 
 /**
- * Маршрутизує фейковий `fetch` за адресою: постановка в чергу і опитування.
+ * Routes the fake `fetch` by address: queuing and polling.
  *
- * ⚠ Повертає сам мок — тести формату (ФВ-4.2) читають з нього `init.body`
- * запиту на постановку в чергу, а не лише статус відповіді: саме тіло несе
- * обраний `format`, і без цього тест перевіряв би тільки те, що кнопка
- * взагалі кудись сходила, а не ЩО вона надіслала.
+ * ⚠ Returns the mock itself — the format tests (FR-4.2) read `init.body` from it
+ * of the queuing request, not just the response status: the body carries the
+ * chosen `format`, and without this the test would only check that the button
+ * went somewhere at all, not WHAT it sent.
  */
 function mockFetch(job: JobBody): ReturnType<typeof vi.fn> {
   const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
@@ -71,7 +71,7 @@ function mockFetch(job: JobBody): ReturnType<typeof vi.fn> {
   return fetchMock;
 }
 
-/** Тіло запиту на постановку експорту в чергу з виклику фейкового `fetch`. */
+/** Body of the export queuing request from a call of the fake `fetch`. */
 function exportRequestBodyOf(fetchMock: ReturnType<typeof vi.fn>): Record<string, unknown> {
   const call = (fetchMock.mock.calls as unknown[][]).find((args) => {
     const url = String(args[0]);
@@ -84,7 +84,7 @@ function exportRequestBodyOf(fetchMock: ReturnType<typeof vi.fn>): Record<string
   return JSON.parse(String(init.body)) as Record<string, unknown>;
 }
 
-/** Той самий маршрут, але опитування задачі відмовляє (немає права, `Q-156`). */
+/** The same route, but job polling refuses (no right, `Q-156`). */
 function mockFetchUnreadableJob(jobId: string): void {
   vi.stubGlobal(
     'fetch',
@@ -147,8 +147,8 @@ describe('ExportButton: стеження за задачею побудови к
 
     await user.click(screen.getByRole('button'));
 
-    // ✎ `U-25`: посилання приходить ТОСТОМ, а не елементом у рядку кнопок —
-    // тож береться з виклику `notifications.show` і рендериться окремо.
+    // ✎ `U-25`: the link arrives as a TOAST, not as an element in the button row —
+    // so it is taken from the `notifications.show` call and rendered separately.
     await waitFor(() => expect(notifications.show).toHaveBeenCalled());
 
     const call = vi.mocked(notifications.show).mock.calls[0]?.[0] as { message: ReactNode };
@@ -184,10 +184,10 @@ describe('ExportButton: стеження за задачею побудови к
       jobId: 'job-1',
       state: 'Failed',
       percent: 40,
-      // ⚠ Навмисно ТРИ різні джерела: `message` — прогрес до відмови, `error`
-      // — `ex.Message` сервера (українською, як на живому стенді), код — те,
-      // що екран перекладає. Каталог у тесті не завантажено, тож відомого
-      // рядка немає — і мусить показатися запасний текст, а не сирий.
+      // ⚠ Deliberately THREE different sources: `message` — progress before the failure, `error`
+      // — the server's `ex.Message` (in Ukrainian, as on the live stand), the code — what
+      // the screen translates. The catalogue is not loaded in the test, so there is no known
+      // string — and the fallback text must be shown, not the raw one.
       message: 'Формується… 40%',
       error: 'Violation of PRIMARY KEY constraint PK_CellValue',
       errorCode: 'ECR-PRD-0409',
@@ -203,18 +203,18 @@ describe('ExportButton: стеження за задачею побудови к
     });
 
     const call = vi.mocked(notifications.show).mock.calls[0]?.[0] as { message: string };
-    // ⛔ Мутація «повернути `job.data?.error ?? …`» дає тут сирий текст СУБД.
+    // ⛔ The mutation «bring back `job.data?.error ?? …`» gives raw DB text here.
     expect(call.message).toBe('⟦document.exportFailed⟧');
     expect(call.message).not.toContain('PRIMARY KEY');
     expect(call.message).not.toBe('Формується… 40%');
 
-    // ⛔ Кнопка не лишається «Формується…» назавжди — головне твердження
-    // регресії: стара умова `state !== 'Failed'` тут ще працювала б, бо
-    // стан ПРОЧИТАНО успішно. Дефект №1 нижче перевіряє випадок, коли стан
-    // прочитати НЕ вдалося взагалі.
+    // ⛔ The button does not stay «Building…» forever — the main assertion
+    // of the regression: the old condition `state !== 'Failed'` would still work here, since
+    // the state was READ successfully. Defect no. 1 below checks the case when the state
+    // could not be read at all.
     await waitFor(() => {
-      // ✎ `U-25`: обидва підписи тепер завжди в DOM (ширина не стрибає),
-      // тож стан читається з `data-export-state`, а не з `textContent`.
+      // ✎ `U-25`: both labels are now always in the DOM (width does not jump),
+      // so the state is read from `data-export-state`, not from `textContent`.
       expect(screen.getByRole('button').getAttribute('data-export-state')).toBe('idle');
     });
   });
@@ -227,45 +227,45 @@ describe('ExportButton: стеження за задачею побудови к
 
     await user.click(screen.getByRole('button'));
 
-    // AN-28/L8-01: клік тепер спершу зберігає незбережене (async) і лише потім
-    // ставить задачу. Без очікування читання стану «idle» проходило вакуумно
-    // ДО старту, а відкладений запит протікав у наступний тест.
+    // AN-28/L8-01: a click now first saves the unsaved (async) and only then
+    // queues the job. Without waiting for the read, «idle» passed vacuously
+    // BEFORE the start, and the deferred request leaked into the next test.
     await waitFor(() => {
       expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).includes('/jobs/'))).toBe(true);
     });
 
-    // ⛔ Головне твердження регресії. До фіксу `job.data` лишався
-    // `undefined` НАЗАВЖДИ (запит на стан провалився), `refetchInterval`
-    // бачив `undefined` замість `'Queued'`/`'Running'` і зупиняв опитування,
-    // а `building` лишався `true` — кнопка крутила «Формується…» вічно, і
-    // побудований файл (якщо він і був) забрати було нічим.
+    // ⛔ The main assertion of the regression. Before the fix `job.data` stayed
+    // `undefined` FOREVER (the state request failed), `refetchInterval`
+    // saw `undefined` instead of `'Queued'`/`'Running'` and stopped polling,
+    // while `building` stayed `true` — the button spun «Building…» forever, and
+    // the built file (if there was one) could not be fetched.
     await waitFor(() => {
-      // ✎ `U-25`: обидва підписи тепер завжди в DOM (ширина не стрибає),
-      // тож стан читається з `data-export-state`, а не з `textContent`.
+      // ✎ `U-25`: both labels are now always in the DOM (width does not jump),
+      // so the state is read from `data-export-state`, not from `textContent`.
       expect(screen.getByRole('button').getAttribute('data-export-state')).toBe('idle');
     });
 
-    // ⚠ І без тосту: причина — брак права на ЧИТАННЯ стану задачі, а не
-    // збій самого експорту (`PeriodsPage.tsx` дотримується того самого
-    // правила для «Перерахувати»). Показ помилки тут звинуватив би експорт
-    // у тому, чого він не робив.
+    // ⚠ And without a toast: the cause is a missing right to READ the job state, not
+    // an export failure itself (`PeriodsPage.tsx` follows the same
+    // rule for «Recalculate»). Showing an error here would blame the export
+    // for something it did not do.
     expect(notifications.show).not.toHaveBeenCalled();
   });
 });
 
 /**
- * Перемикач формату експорту (ФВ-4.2).
+ * Export format switch (FR-4.2).
  *
- * ⛔ До цієї правки `ExportButton` не приймав формат ВЗАГАЛІ: запит завжди
- * ішов без `format` (сервер підставляв `xlsx` типово), а перемикача в UI не
- * було. Тест нижче — червоний до правки саме тому: `format` у тілі запиту
- * не з'являвся ні за яких дій користувача.
+ * ⛔ Before this change `ExportButton` did not accept a format AT ALL: the request always
+ * went without `format` (the server defaulted to `xlsx`), and there was no switch in
+ * the UI. The test below is red before the change precisely because: `format` in the request body
+ * did not appear under any user action.
  *
- * ⚠ Клієнт НЕ перевіряє обране значення сам — дозволені три значення
- * контракту (`xlsx`/`csv`/`json`), і саме їх показує перемикач; за
- * невідомий формат відповідає сервер (`422 err.ECR-REQ-0422.exportFormatUnknown`).
- * Тому тут немає тесту «невалідний формат» — контроль обмежений трьома
- * пунктами перемикача, четвертого пункту в розмітці просто не існує.
+ * ⚠ The client does NOT validate the chosen value itself — the three allowed contract values
+ * (`xlsx`/`csv`/`json`), and the switch shows exactly those; for an
+ * unknown format the server responds (`422 err.ECR-REQ-0422.exportFormatUnknown`).
+ * So there is no «invalid format» test here — the control is limited to three
+ * switch items, a fourth item simply does not exist in the markup.
  */
 describe('ExportButton: перемикач формату (ФВ-4.2)', () => {
   it('без вибору перемикача — запит іде з форматом за замовчуванням (`xlsx`)', async () => {

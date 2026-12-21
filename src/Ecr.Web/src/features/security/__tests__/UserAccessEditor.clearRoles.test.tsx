@@ -7,24 +7,24 @@ import { UserAccessEditor } from '@/features/security/UserAccessEditor';
 import { testTheme } from '@/test/render';
 
 /**
- * UI-аудит, lane 1: «Clearing all roles in the user "Access" modal removes
+ * UI audit, lane 1: «Clearing all roles in the user "Access" modal removes
  * the only way to add a role back»
  * (`docs/build/audit-drafts/lane1-access-modal-roles-vanish.md`, severity
  * High).
  *
- * ⛔ Корінь — `AsyncBoundary`'s `isEmpty={() => selected.length === 0}`
- * перевіряв ЖИВИЙ стан форми (React-стан `selected`), а не відповідь
- * сервера. Щойно адмін знімав останню роль-чіп у `MultiSelect`,
- * `AsyncBoundary` миттю ХОВАВ сам `MultiSelect` і малював натомість
- * нередаговуваний попереджувальний текст — без жодного контролю, щоб
- * додати роль назад. Єдиний вихід був «Cancel», що відкидав УСІ зміни
- * сеансу (включно з правкою email).
+ * ⛔ The root cause — `AsyncBoundary`'s `isEmpty={() => selected.length === 0}`
+ * checked the LIVE form state (the React state `selected`), not the server
+ * response. As soon as the admin removed the last role chip in the `MultiSelect`,
+ * `AsyncBoundary` instantly HID the `MultiSelect` itself and drew instead
+ * a non-editable warning text — with no control to
+ * add a role back. The only way out was "Cancel", which discarded ALL changes of the
+ * session (including the email edit).
  *
- * ✎ Тут `MultiSelect` підмінявся кнопкою «очистити ролі», що напряму
- * викликала `onChange([])` — нібито тому, що справжній «зависає під jsdom»
- * (`Q-299`). Причина зависання знайдена й усунена: взаємна рекурсія
- * jsdom ↔ nwsapi на станових псевдокласах (коментар у `src/test/setup.ts`).
- * Роль тепер знімається тим самим хрестиком на «пігулці», що й мишкою.
+ * ✎ Here `MultiSelect` used to be replaced by a "clear roles" button that directly
+ * called `onChange([])` — supposedly because the real one "hangs under jsdom"
+ * (`Q-299`). The cause of the hang was found and eliminated: mutual recursion
+ * jsdom ↔ nwsapi on state pseudo-classes (comment in `src/test/setup.ts`).
+ * A role is now removed by the same cross on the "pill" as with a mouse.
  */
 
 const user: UserView = {
@@ -77,14 +77,14 @@ afterEach(() => {
 
 const RolesLabel = '⟦security.roles⟧';
 
-/** Обрані ролі так, як їх показує `MultiSelect` — «пігулками» над полем. */
+/** Selected roles as `MultiSelect` shows them — as "pills" above the field. */
 function selectedRoles(): string[] {
   return Array.from(document.querySelectorAll('.mantine-Pill-label')).map(
     (pill) => pill.textContent ?? '',
   );
 }
 
-/** Хрестики зняття ролі на самих «пігулках». */
+/** The role removal crosses on the "pills" themselves. */
 function roleRemoveButtons(): HTMLElement[] {
   return Array.from(document.querySelectorAll<HTMLElement>('.mantine-Pill-remove'));
 }
@@ -94,27 +94,27 @@ describe('UserAccessEditor: очищення всіх ролей не ховає
     respond(['DataEntry']);
     show();
 
-    // Дочекатися завантаження призначених ролей.
+    // Wait for the assigned roles to load.
     await waitFor(() => {
       expect(selectedRoles()).toEqual(['Data entry']);
     });
 
-    // Адмін знімає останню роль — саме та дія з репро аудиту, зроблена тим
-    // самим хрестиком на «пігулці», що й мишкою в браузері.
+    // The admin removes the last role — exactly the action from the audit repro, done with the same
+    // cross on the "pill" as with a mouse in the browser.
     fireEvent.click(roleRemoveButtons()[0] as HTMLElement);
 
-    // ⛔ Мутаційний доказ (RED на невиправленому коді): до фіксу цей клік
-    // прибирав `MultiSelect` із DOM ЦІЛКОМ (замінений на нередаговуваний
-    // текст) — цей запит кинув би виняток «not found».
+    // ⛔ Mutation proof (RED on unfixed code): before the fix this click
+    // removed the `MultiSelect` from the DOM ENTIRELY (replaced by a non-editable
+    // text) — this query would throw a "not found" exception.
     const rolesField = screen.getByLabelText(RolesLabel);
     expect(rolesField).toBeDefined();
     expect(selectedRoles()).toEqual([]);
 
-    // Попередження показується ПОРЯД, не ЗАМІСТЬ контролю.
+    // The warning is shown ALONGSIDE the control, not INSTEAD of it.
     expect(screen.getByText('⟦security.noRolesTitle⟧')).toBeDefined();
 
-    // Контроль лишається інтерактивним — клік розкриває список ролей, тобто
-    // роль СПРАВДІ можна додати назад, а не лише «поле ще в DOM».
+    // The control stays interactive — a click opens the role list, i.e.
+    // a role can REALLY be added back, not just "the field is still in the DOM".
     fireEvent.click(rolesField);
     expect(screen.getByRole('option', { name: 'Data entry' })).toBeDefined();
   });

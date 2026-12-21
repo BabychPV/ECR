@@ -18,9 +18,9 @@ import {
 } from './wizardModel';
 
 /**
- * Крок 2 «Attributes» (екран 3): колонки обирають галочкою, у кожної — приклад реального значення, роль і назва в ECR.
- * Роль «Start» визначає місяць події (рішення людини 11.12), «Changed at» — читання лише зміненого. Нижче — 5 рядків
- * з обраними колонками.
+ * Step 2 "Attributes" (screen 3): columns are chosen by a tick, each has an example of a real value, a role and a name in ECR.
+ * The "Start" role defines the event month (human decision 11.12), "Changed at" — reading only what changed. Below — 5 rows
+ * with the chosen columns.
  */
 export function StepColumns({
   dataSourceId,

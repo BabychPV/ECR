@@ -5,8 +5,8 @@ import { CreateUserModal } from '@/features/security/CreateUserModal';
 import { renderKeepMounted } from '@/test/closedDialogProbe';
 
 /**
- * C-03 (тестер 06.12): «правило 12 символів лише тостом» і AC-2 картки `integ-fx-ui-dialogs-fields` — відмова сервера
- * про введене стоїть ПІД полем, а не тостом поверх підпису.
+ * C-03 (tester 06.12): "the 12-character rule only as a toast" and AC-2 of the card `integ-fx-ui-dialogs-fields` — the server's refusal
+ * about the entered value stands UNDER the field, not as a toast over the label.
  */
 
 function Host(): JSX.Element {
@@ -37,7 +37,7 @@ describe('New user: пароль і відмови сервера біля по�
     fireEvent.change(screen.getByLabelText('⟦security.login⟧'), { target: { value: 'ivanenko' } });
     await chooseLocal();
     const password = await screen.findByLabelText(/security\.oneTimePassword/, { selector: 'input' });
-    // Опис поля (під рамкою) несе правило пароля ще до Save.
+    // The field description (under the border) carries the password rule even before Save.
     const policy = screen.getAllByText(/⟦password\.policy⟧/);
     expect(policy.some((node) => node.closest('.mantine-InputWrapper-root')?.contains(password) === true)).toBe(true);
 
@@ -63,7 +63,7 @@ describe('New user: пароль і відмови сервера біля по�
     fireEvent.change(password, { target: { value: 'Password12345' } });
     fireEvent.click(screen.getByRole('button', { name: '⟦common.save⟧' }));
 
-    // Текст відмови — у підписі помилки ПОЛЯ пароля (обгортка цього поля), а не в тості.
+    // The refusal text is in the error label of the password FIELD (the wrapper of that field), not in a toast.
     const error = await screen.findByText('Too common.');
     expect(error.closest('.mantine-InputWrapper-root')?.contains(password)).toBe(true);
   });

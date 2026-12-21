@@ -19,7 +19,7 @@ import {
   updateSourceEventMap,
 } from '../sourceEventsApi';
 
-/** Метод і адреса першого виклику `apiFetch` — те, що бачить сервер. */
+/** Method and URL of the first `apiFetch` call: what the server sees. */
 function firstCall(): { line: string; init: RequestInit | undefined } {
   const [path, init] = apiFetch.mock.calls[0]!;
 
@@ -70,7 +70,7 @@ describe('features/sources/sourceEventsApi', () => {
     expect(url.searchParams.get('limit')).toBe('25');
     expect(url.searchParams.get('cursor')).toBe('abc=');
 
-    // Без фільтрів запит порожній: нічого зайвого не відправляється.
+    // Without filters the query is empty: nothing extra is sent.
     apiFetch.mockClear();
     await fetchSourceEvents(5);
     expect(new URL(firstCall().line.replace('GET ', 'http://x')).search).toBe('');

@@ -16,57 +16,57 @@ import { useUrlState } from '@/shared/ui/useUrlState';
 import { DefaultLanguage, t } from '@/shared/i18n';
 
 /**
- * Редактор рядків інтерфейсу (`ФВ-14.9`, `D-95`).
+ * UI strings editor (`FR-14.9`, `D-95`).
  *
- * ⛔ Дії `PUT /ui-strings/{lang}/{key}` не мала в клієнті жодного споживача
- * (`A7-39`). Це не дрібниця: вимога каже, що **рядки самого інтерфейсу
- * приходять із сервера** саме для того, щоб переклад був роботою
- * термінолога, а не розробника. Без цього екрана єдиним способом виправити
- * підпис лишався SQL по продуктивній базі.
+ * ⛔ The `PUT /ui-strings/{lang}/{key}` action had no consumer in the client at all
+ * (`A7-39`). This is not a trifle: the requirement says that **the interface's own strings
+ * come from the server** precisely so that translation is the job of a
+ * terminologist, not a developer. Without this screen the only way to fix
+ * a label remained SQL against the production database.
  *
- * ⛔ Порівняння з мовою за замовчуванням тут — головна колонка. Відсутній
- * переклад підмінюється англійським і **виглядає як переклад**: побачити, що
- * казахською половина інтерфейсу англійською, інакше неможливо.
+ * ⛔ Comparison with the default language is the main column here. A missing
+ * translation is replaced by English and **looks like a translation**: otherwise it is impossible to see that
+ * in Kazakh half of the interface is in English.
  *
- * ⚠ Будь-який запис піднімає `Revision` каталогу, тобто `ETag`. Клієнти
- * перечитають рядки при наступному відкритті — не миттєво, і це навмисно:
- * розсилати зміну підпису всім відкритим вкладкам немає для чого.
+ * ⚠ Any write raises the catalog `Revision`, i.e. the `ETag`. Clients
+ * re-read the strings on the next open — not instantly, and this is intentional:
+ * there is no point in broadcasting a label change to all open tabs.
  *
- * ⛔ F10 (`docs/build/UI-WALKTHROUGH.md`): екран малював **увесь** каталог
- * однією таблицею — 1340 рядків, висота сторінки 50 730 px, і жодного
- * підсумку, скільки їх узагалі. Тепер рядки домальовуються ПОРЦІЯМИ за
- * прокруткою (`RowsPerChunk`), а лічильник біля фільтра каже «стільки з
- * стількох».
+ * ⛔ F10 (`docs/build/UI-WALKTHROUGH.md`): the screen drew the **whole** catalog
+ * in one table — 1340 rows, page height 50 730 px, and no
+ * summary of how many there are at all. Now rows are drawn in CHUNKS on
+ * scroll (`RowsPerChunk`), and the counter next to the filter says "this many out of
+ * that many".
  *
- * ⚠ Прийом той самий, що вже працює для сіток документа
- * (`features/grid/SheetTables.tsx`): `IntersectionObserver` на маячку в кінці
- * списку, новий спостерігач на кожну порцію (інакше маячок, що лишився у
- * видимій області, більше не повідомить про себе), і повна деградація в
- * «намалювати все» там, де `IntersectionObserver` відсутній.
+ * ⚠ The technique is the same one that already works for document grids
+ * (`features/grid/SheetTables.tsx`): an `IntersectionObserver` on a sentinel at the end of
+ * the list, a new observer for each chunk (otherwise a sentinel that stays in the
+ * visible area would no longer report itself), and full degradation to
+ * "draw everything" where `IntersectionObserver` is absent.
  *
- * ⚠ Сторінок (пагінації) тут НЕМА і навмисно: каталог приходить ОДНИМ
- * документом (`GET /ui-strings/{lang}` віддає `strings` цілком), тож сторінки
- * на клієнті не зменшили б ані запиту, ані пам'яті — лише додали б людині
- * кроків. Дорого тут саме малювання, і прибирається саме воно.
+ * ⚠ There are NO pages (pagination) here, deliberately: the catalog arrives as ONE
+ * document (`GET /ui-strings/{lang}` returns `strings` whole), so client-side pages
+ * would reduce neither the request nor the memory — they would only add steps
+ * for the person. What is expensive here is drawing, and that is exactly what is removed.
  */
 /**
- * Скільки рядків домальовується за один крок прокрутки.
+ * How many rows are drawn per scroll step.
  *
- * ⚠ Сто, а не двадцять: рядок тут — три комірки тексту й кнопка, і порція,
- * менша за екран, означала б, що маячок лишається видимим після кожного кроку
- * і список «дотягується» серією тактів замість одного.
+ * ⚠ A hundred, not twenty: a row here is three text cells and a button, and a chunk
+ * smaller than the screen would mean the sentinel stays visible after each step
+ * and the list "catches up" in a series of ticks instead of one.
  */
 export const RowsPerChunk = 100;
 
 /**
- * Наскільки раніше за появу маячка в екрані домальовувати наступну порцію.
+ * How much earlier than the sentinel appearing on screen to draw the next chunk.
  *
- * ⚠ Те саме число й та сама причина, що в `SheetTables.tsx`: запас приблизно
- * на третину екрана, щоб людина не бачила кінця списку, доки він росте.
+ * ⚠ The same number and the same reason as in `SheetTables.tsx`: a margin of about
+ * a third of the screen, so that the person does not see the end of the list while it grows.
  */
 const LoadAheadMargin = '200px 0px';
 
-/** Стабільна порожнеча — щоб `UiStringsTable` (`memo`) не отримував новий `{}` на кожен рендер. */
+/** A stable empty value — so that `UiStringsTable` (`memo`) does not get a new `{}` on every render. */
 const NoStrings: Record<string, string> = {};
 
 type UiStringCoverageResponse = components['schemas']['UiStringCoverageResponse'];
@@ -81,32 +81,32 @@ export function UiStringsPage(): JSX.Element {
   const [filter, setFilter] = useState('');
 
   /*
-   * ⛔ Живий дефект (2026-09-24, замір на стенді): «Filter by key» фільтрував і
-   * перемальовував таблицю СИНХРОННО на кожен символ — максимум 227 мс на
-   * символ (dev). Поле вводу оновлюється одразу (`filter`), а перелік і
-   * таблиця йдуть за ВІДКЛАДЕНИМ значенням: React малює їх перервним рендером
-   * після кадру з новим символом, а `UiStringsTable` (`memo`) у терміновому
-   * рендері не чіпається зовсім. Результат фільтра той самий — він лише
-   * наздоганяє поле, а не блокує його.
+   * ⛔ Live defect (2026-09-24, measured on the stand): "Filter by key" filtered and
+   * redrew the table SYNCHRONOUSLY on every character — up to 227 ms per
+   * character (dev). The input field updates immediately (`filter`), while the list and
+   * table follow the DEFERRED value: React draws them in an interruptible render
+   * after the frame with the new character, and `UiStringsTable` (`memo`) is not touched
+   * at all in the urgent render. The filter result is the same — it only
+   * catches up with the field, rather than blocking it.
    */
   const deferredFilter = useDeferredValue(filter);
 
-  // Який ключ редагуємо і що саме введено.
+  // Which key we are editing and what exactly was entered.
   const [editingKey, setEditingKey] = useState<string | null>(null);
   const [draft, setDraft] = useState('');
 
-  /** Каталог обраної мови; приватна область містить усе, що видно після входу. */
+  /** Catalog of the selected language; the private scope contains everything visible after sign-in. */
   const catalog = useQuery({
     queryKey: ['ui-strings', lang],
     queryFn: () => apiFetch<UiStringCatalog>(`/api/v1/ui-strings/${lang}?scope=private`),
   });
 
   /**
-   * Каталог мови за замовчуванням — для порівняння.
+   * Catalog of the default language — for comparison.
    *
-   * ⚠ Читається завжди, навіть коли обрана мова і є замовчуванням: інакше
-   * колонка «як в оригіналі» то з'являлася б, то зникала, а таблиця міняла б
-   * ширину при перемиканні мови.
+   * ⚠ Always read, even when the selected language is the default: otherwise
+   * the "as in the original" column would appear and disappear, and the table would change
+   * width when switching languages.
    */
   const reference = useQuery({
     queryKey: ['ui-strings', DefaultLanguage],
@@ -114,10 +114,10 @@ export function UiStringsPage(): JSX.Element {
   });
 
   /**
-   * Покриття перекладу по мовах (`BE-13`).
+   * Translation coverage by language (`BE-13`).
    *
-   * ⚠ Відмова тут НЕ валить сторінку: лічильники — довідка над таблицею, і
-   * без них редактор лишається робочим. Тому запит поза `AsyncBoundary`.
+   * ⚠ A failure here does NOT crash the page: the counters are a reference above the table, and
+   * without them the editor stays functional. Hence the query is outside `AsyncBoundary`.
    */
   const coverage = useQuery({
     queryKey: ['ui-strings', 'coverage'],
@@ -128,11 +128,11 @@ export function UiStringsPage(): JSX.Element {
   const isDefault = lang === DefaultLanguage;
 
   /**
-   * «Сирий» перелік відсутніх — БЕЗ підміни мовою за замовчуванням (`BE-13`).
+   * The "raw" list of missing ones — WITHOUT substitution by the default language (`BE-13`).
    *
-   * ⛔ Каталог вище віддає вже підмінені значення, і відсутній переклад у
-   * ньому невидимий; здогад «значення збігається з оригіналом» бреше на
-   * кожному «OK» і «ID». Тут відповідає сервер, який бачить базу.
+   * ⛔ The catalog above returns already-substituted values, and a missing translation in
+   * it is invisible; the guess "the value matches the original" lies on
+   * every "OK" and "ID". Here the server answers, and it sees the database.
    */
   const missing = useQuery({
     queryKey: ['ui-strings', 'missing', lang],
@@ -144,8 +144,8 @@ export function UiStringsPage(): JSX.Element {
   });
 
   /**
-   * ✎ C-01: рядки мови з ознакою «змінено» (`customized` — переклад записала людина). Лише для мови перекладу:
-   * мова за замовчуванням не має бази, з якої відновлювати.
+   * ✎ C-01: language rows with the "changed" flag (`customized` — the translation was written by a person). Only for the translation language:
+   * the default language has no base to restore from.
    */
   const raw = useQuery({
     queryKey: ['ui-strings', 'raw', lang],
@@ -167,10 +167,10 @@ export function UiStringsPage(): JSX.Element {
           body: JSON.stringify({
             value: target.value,
 
-            // ⛔ Область — ВИДИМІСТЬ, а не рубрика (`D-114`). Редактор працює
-            // з приватною: усе, що видно лише після входу. Публічні рядки —
-            // сторінка входу і тексти помилок автентифікації — правляться
-            // разом із поставкою, бо їх бачить той, хто ще не увійшов.
+            // ⛔ Scope is VISIBILITY, not a category (`D-114`). The editor works
+            // with the private one: everything visible only after sign-in. Public strings —
+            // the sign-in page and authentication error texts — are edited
+            // together with the delivery, since they are seen by someone who has not signed in yet.
             scope: 'Private',
           } satisfies SetUiStringRequest),
         },
@@ -186,10 +186,10 @@ export function UiStringsPage(): JSX.Element {
   const strings = catalog.data?.strings ?? NoStrings;
   const original = reference.data?.strings ?? NoStrings;
 
-  // ⚠ Перелік ключів береться з МОВИ ЗА ЗАМОВЧУВАННЯМ, а не з обраної: у
-  // неперекладеної мови сервер віддає підмінені значення, і взяти ключі
-  // звідти означало б показати рівно ті самі рядки й ніколи не побачити
-  // пропущених.
+  // ⚠ The key list is taken from the DEFAULT LANGUAGE, not the selected one: for
+  // an untranslated language the server returns substituted values, and taking keys
+  // from there would show exactly the same rows and never reveal
+  // the missing ones.
   const onlyMissing = missingOnly && !isDefault;
   const missingItems = missing.data?.items;
 
@@ -203,14 +203,14 @@ export function UiStringsPage(): JSX.Element {
       .sort((a, b) => a.localeCompare(b));
   }, [original, deferredFilter, onlyMissing, missingItems]);
 
-  /** Скільки рядків зараз намальовано. */
+  /** How many rows are currently drawn. */
   const [shown, setShown] = useState(RowsPerChunk);
 
   /*
-   * ⛔ Порція скидається на зміні фільтра або мови. Без цього людина, яка
-   * догорнула до тисячного рядка й після цього ввела фільтр на п'ять
-   * збігів, лишалася б із лічильником «1000 з 5»: `shown` більший за
-   * список — це не «показано більше», це просто бреше.
+   * ⛔ The chunk is reset on filter or language change. Without this a person who
+   * scrolled to the thousandth row and then entered a filter with five
+   * matches would be left with the counter "1000 of 5": `shown` greater than
+   * the list is not "shown more", it simply lies.
    */
   useEffect(() => {
     setShown(RowsPerChunk);
@@ -228,20 +228,20 @@ export function UiStringsPage(): JSX.Element {
     (key: string) => saveMutate({ key, value: draft }),
     [saveMutate, draft],
   );
-  // ✎ C-01: «Повернути стандартне» — той самий PUT мови КОЛОНКИ з порожнім значенням (на сервері це «зняти переклад»:
-  // рядок знову береться з мови за замовчуванням, `UiStringResolver.Compose`).
+  // ✎ C-01: "Restore default" — the same PUT of the COLUMN language with an empty value (on the server this is "remove the translation":
+  // the row is taken from the default language again, `UiStringResolver.Compose`).
   const revertKey = useCallback((key: string) => saveMutate({ key, value: '' }), [saveMutate]);
 
-  /** Маячок у кінці списку; його появу й ловить спостерігач. */
+  /** Sentinel at the end of the list; the observer catches its appearance. */
   const [sentinelNode, setSentinelNode] = useState<HTMLDivElement | null>(null);
 
   useEffect(() => {
     if (shown >= keys.length) return;
 
     /*
-     * ⚠ Немає `IntersectionObserver` (дуже старий браузер) — малюємо все, як
-     * і до цієї картки. Свідома деградація до ПОПЕРЕДНЬОЇ, робочої поведінки:
-     * сторінка лишається придатною, просто дорогою.
+     * ⚠ No `IntersectionObserver` (a very old browser) — we draw everything, as
+     * before this card. A deliberate degradation to the PREVIOUS, working behavior:
+     * the page stays usable, just expensive.
      */
     if (typeof IntersectionObserver === 'undefined') {
       setShown(keys.length);
@@ -250,11 +250,11 @@ export function UiStringsPage(): JSX.Element {
     }
 
     /*
-     * ⛔ Маячок — у СТАНІ (колбек-реф), а не в `useRef`: на зміні мови каталог
-     * новий, поки він вантажиться, `AsyncBoundary` малює скелет і маячка в DOM
-     * немає; `shown` і `keys.length` після приходу каталогу ті самі (9605 для
-     * кожної мови), тож ефект із ними самими не перезапускався б — і
-     * спостерігача не було б ніколи. Поява вузла сама перезапускає ефект.
+     * ⛔ The sentinel is in STATE (callback ref), not in `useRef`: on a language change the catalog
+     * is new, and while it loads `AsyncBoundary` draws a skeleton and there is no sentinel in the DOM;
+     * `shown` and `keys.length` after the catalog arrives are the same (9605 for
+     * each language), so an effect depending on them alone would not restart — and
+     * the observer would never exist. The node appearing restarts the effect itself.
      */
     const node = sentinelNode;
     if (node === null) return;
@@ -271,13 +271,13 @@ export function UiStringsPage(): JSX.Element {
     observer.observe(node);
 
     /*
-     * ⚠ Спостерігач створюється НАНОВО на кожну порцію — і це не
-     * марнотратство. Маячок не рухається з DOM, він лише з'їжджає нижче;
-     * спостерігач, який уже повідомив про його перетин, мовчатиме про той
-     * самий елемент, доки той не вийде з області й не зайде знову. Новий
-     * спостерігач при першому ж такті повідомляє про ПОТОЧНИЙ перетин — тобто
-     * сам добирає наступну порцію, якщо маячок і досі видно (коротка сторінка,
-     * велике вікно).
+     * ⚠ The observer is created ANEW for each chunk — and this is not
+     * wasteful. The sentinel does not leave the DOM, it only moves lower;
+     * an observer that has already reported its intersection stays silent about that
+     * same element until it leaves the area and enters again. A new
+     * observer reports the CURRENT intersection on its first tick — i.e.
+     * it fetches the next chunk itself if the sentinel is still visible (a short page,
+     * a large window).
      */
     return () => observer.disconnect();
   }, [shown, keys.length, sentinelNode]);
@@ -288,20 +288,20 @@ export function UiStringsPage(): JSX.Element {
         title={t('uiStrings.title')}
         actions={
           <FilterRow>
-            {/* ⛔ Директива D15 §0, правило L10: перелік мов збирався через
-                `?? []`, тож відмова `GET /api/v1/languages` давала порожній
-                `Select` — «мов у системі немає». На екрані, де ПЕРЕКЛАДАЮТЬ,
-                це найгірше з можливих тверджень: людина не може обрати мову
-                призначення і не знає чому. Елемент без даних не малюється
-                (`D15-06`), причина стоїть банером під заголовком. */}
+            {/* ⛔ Directive D15 §0, rule L10: the language list was assembled via
+                `?? []`, so a failure of `GET /api/v1/languages` gave an empty
+                `Select` — "there are no languages in the system". On a screen where people TRANSLATE,
+                this is the worst possible claim: a person cannot choose the target
+                language and does not know why. An element without data is not drawn
+                (`D15-06`), the reason is shown as a banner under the title. */}
             {languages.error === null && (
               <Select
                 size="xs"
                 miw={160}
-                // ✎ C-01: підпис називає, що саме обирається — мову колонки «Translation» і запису («Edit»), а не
-                // «Language» (так само підписаний селектор CSV нижче, і їх плутали).
+                // ✎ C-01: the label says what exactly is selected — the language of the "Translation" column and of the write ("Edit"), not
+                // "Language" (the CSV selector below is labeled the same way, and they were confused).
                 label={t('uiStrings.translationLanguage')}
-                // ⚠ Доки перелік у дорозі — поле недоступне, а не порожнє.
+                // ⚠ While the list is in flight the field is unavailable, not empty.
                 disabled={languages.isPending}
                 data={(languages.data ?? []).map((language) => ({
                   value: language.code,
@@ -321,8 +321,8 @@ export function UiStringsPage(): JSX.Element {
               onChange={(event) => setFilter(event.currentTarget.value)}
             />
 
-            {/* ⚠ Для мови за замовчуванням перемикач вимкнений: вона сама є
-                еталоном, і «відсутніх» у ній не буває за визначенням. */}
+            {/* ⚠ For the default language the switch is disabled: it is itself
+                the reference, and it has no "missing" ones by definition. */}
             <FilterInline>
               <Switch
                 size="xs"
@@ -333,11 +333,11 @@ export function UiStringsPage(): JSX.Element {
               />
             </FilterInline>
 
-            {/* ⛔ F10: підсумок «намальовано з усього». Нового рядка каталогу
-                тут не заводиться — каталог живе в сіді БД, поза цим пакетом
-                (`D-95`), — тож підпис числовий і тому однаковий усіма мовами.
-                Число праворуч і є відповідь на питання «скільки їх узагалі»,
-                якої на екрані не було зовсім. */}
+            {/* ⛔ F10: the "drawn of total" summary. No new catalog row
+                is introduced here — the catalog lives in the DB seed, outside this package
+                (`D-95`), — so the label is numeric and therefore the same in all languages.
+                The number on the right is the answer to the question "how many are there at all",
+                which was not on the screen at all. */}
             <FilterInline>
               <Text size="xs" c="dimmed" data-testid="ui-strings-count">
                 {`${String(visible.length)} / ${String(keys.length)}`}
@@ -347,33 +347,33 @@ export function UiStringsPage(): JSX.Element {
         }
       />
 
-      {/* ⚠ Банер саме тут, а не в шапці: у `PageHeader.actions` він стиснувся
-          б у вузьку колонку поруч із фільтром. Сторінка при цьому лишається
-          робочою для мови з адреси — відмова переліку забирає ВИБІР мови, а
-          не редактор. */}
+      {/* ⚠ The banner is here, not in the header: in `PageHeader.actions` it would have been squeezed
+          into a narrow column next to the filter. The page remains
+          functional for the language from the address — a list failure removes the language CHOICE, not
+          the editor. */}
       {languages.error !== null && (
         <ErrorAlert error={languages.error} onRetry={() => void languages.refetch()} />
       )}
 
-      {/* ⛔ `BE-13` ч.2: обмін перекладом через CSV. Редагування по одному полю
-          лишається — воно для виправлення підпису; CSV існує для іншої роботи:
-          віддати тисячу рядків термінологові й прийняти їх назад. Без цього
-          екрана обидві серверні дії були недосяжні, і сторож
-          `Кожна_дія_сервера_має_споживача_в_інтерфейсі` червонів саме на них. */}
+      {/* ⛔ `BE-13` part 2: exchanging translation via CSV. Editing one field
+          at a time remains — it is for fixing a label; CSV exists for other work:
+          handing a thousand rows to a terminologist and accepting them back. Without this
+          screen both server actions were unreachable, and the guard
+          `Every_server_action_has_a_UI_consumer` went red exactly on them. */}
       <UiStringsCsvPanel language={lang} />
 
-      {/* ⚠ `Array.isArray`, а не довіра типові: тип обіцяє компілятор, а не
-          мережа, і відповідь іншої форми мала б лишити сторінку без лічильників,
-          а не без таблиці. */}
-      {/* ⛔ ФВ-14.22: відмова покриття не малювалася ніде — лічильники мовчки
-          зникали, і збій виглядав як «рахувати нічого». Банер, а не падіння
-          сторінки: редактор нижче від покриття не залежить. */}
+      {/* ⚠ `Array.isArray`, not trust in the type: the type is a promise of the compiler, not
+          of the network, and a response of another shape should leave the page without counters,
+          not without the table. */}
+      {/* ⛔ FV-14.22: a coverage failure was not drawn anywhere — the counters silently
+          vanished, and the failure looked like "nothing to count". A banner, not a page
+          crash: the editor below does not depend on coverage. */}
       {coverage.error !== null && (
         <ErrorAlert error={coverage.error} onRetry={() => void coverage.refetch()} />
       )}
 
-      {/* ✎ C-11 (P-1206-FULL-UI-PASS): рядок покриття приходить окремим запитом і, з'явившись, зсував таблицю вниз
-          під курсором. Тепер місце під нього (рядок `xs`) зарезервоване, поки запит у дорозі. */}
+      {/* ✎ C-11 (P-1206-FULL-UI-PASS): the coverage row arrives as a separate query and, on appearing, shifted the table down
+          under the cursor. Now space for it (an `xs` row) is reserved while the query is in flight. */}
       {coverage.isPending && coverage.error === null && (
         <Group
           mih="calc(var(--mantine-line-height-xs) * var(--mantine-font-size-xs))"

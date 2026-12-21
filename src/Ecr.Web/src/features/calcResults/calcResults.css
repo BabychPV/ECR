@@ -1,4 +1,4 @@
-/* «Calculation results» за рік (макет docs/design/hybrid/calc-results/screen-calc-results.js). Кольори — лише токени. */
+/* "Calculation results" for a year (mockup docs/design/hybrid/calc-results/screen-calc-results.js). Colors — tokens only. */
 .ecr-cr-legend {
   display: flex;
   flex-wrap: wrap;
@@ -126,7 +126,7 @@
 .ecr-cr-code { font-family: var(--mantine-font-family-monospace); font-size: calc(12px * var(--ecr-fs, 1)); padding: 0 4px; border: 1px solid var(--ecr-border); border-radius: 4px; }
 .ecr-cr-muted { color: var(--ecr-muted); }
 .ecr-cr-out th { padding-left: 48px !important; }
-/* Рядок «ще» таблиці, сторінки якої завантажено не всі: та сама висота, що й рядок виходу (віртуалізація). */
+/* The table's "more" row, when not all its pages are loaded: the same height as an output row (virtualization). */
 .ecr-cr-more th { padding-left: 48px !important; max-width: none !important; overflow: visible !important; font-weight: 400; }
 .ecr-cr-more .ecr-cr-toggle { color: var(--ecr-link, var(--ecr-text)); text-decoration: underline; }
 

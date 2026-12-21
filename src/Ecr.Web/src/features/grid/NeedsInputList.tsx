@@ -4,10 +4,10 @@ import { t } from '@/shared/i18n';
 import { requestCellNavigation } from './cellNavigation';
 import { needsInputHint, type NeedsInputCell } from './needsInput';
 
-/** Скільки пунктів переліку в спливаючому вікні (решта — «…», до них веде F8). */
+/** How many list items in the popup (the rest — "…", F8 leads to them). */
 const ListLimit = 50;
 
-/** Перелік незаповнених обов'язкових комірок у спливаючому вікні `NeedsInputCounter` — посилання до комірки. */
+/** List of unfilled required cells in the `NeedsInputCounter` popup — a link to the cell. */
 export default function NeedsInputList({
   cells,
   tableDefId,
@@ -45,7 +45,7 @@ export default function NeedsInputList({
         ))}
       </List>
       {cells.length > ListLimit && <Text size="sm">…</Text>}
-      {/* ✎ DOCUX L9: таблиці, ще не відкриті прокруткою, — названо прямо, а не мовчки «усе». */}
+      {/* ✎ DOCUX L9: tables not yet opened by scrolling are named directly, not silently "all". */}
       {unmountedTables > 0 && (
         <Text size="xs" c="dimmed" mt="xs" data-needs-input-unmounted={unmountedTables}>
           {t('grid.needsInput.otherTables', { count: unmountedTables })}

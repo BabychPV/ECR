@@ -16,23 +16,23 @@ import {
 import type { PendingEdit } from '@/features/grid/useCellPatch';
 
 /**
- * `D14-12` крок 3: вихід із документа з незбереженими правками.
+ * `D14-12` step 3: leaving a document with unsaved edits.
  *
- * Три твердження, кожне окремим тестом, і кожне — про РІЗНУ гілку рішення:
- *   1. правки є, збереження ВДАЛОСЬ → перехід мовчки, без діалогу;
- *   2. правки є, збереження ВПАЛО → діалог; «Залишитись» скасовує перехід;
- *   3. правок НЕМА → `useBlocker` не втручається взагалі.
+ * Three assertions, each in its own test, and each about a DIFFERENT decision branch:
+ *   1. there are edits, saving SUCCEEDED → silent navigation, no dialog;
+ *   2. there are edits, saving FAILED → dialog; «Stay» cancels the navigation;
+ *   3. there are NO edits → `useBlocker` does not intervene at all.
  *
- * ⛔ Третє твердження перевіряється не «сторінка відкрилася» — вона відкрилася б
- * і при безумовному блокуванні, бо порожнє сховище відстоюється миттєво і
- * блокувальник сам себе пропустив би. Перевіряється ФАКТ невтручання:
- * збереження (`flushUnsaved` реєстру) не було викликано жодного разу. Саме
- * тому реєстр тут обгорнутий лічильником, а не підмінений заглушкою —
- * поведінка лишається справжньою, додається лише свідок.
+ * ⛔ The third assertion is not checked as "the page opened" - it would have opened
+ * even with unconditional blocking, because an empty store settles instantly and
+ * the blocker would let itself through. What is checked is the FACT of non-intervention:
+ * saving (the registry's `flushUnsaved`) was never called. That is
+ * why the registry is wrapped with a counter here rather than replaced with a stub -
+ * the behavior stays real, only a witness is added.
  *
- * ⚠ Сітку сторож тепер бачить лише через реєстр (`unsavedSources.ts`), а
- * джерело `grid` реєструється імпортом `@/features/grid/autosave` нижче. Свідок
- * стоїть на реєстрі, бо саме його викликає сторож.
+ * ⚠ The guard now sees the grid only through the registry (`unsavedSources.ts`), and
+ * the `grid` source is registered by importing `@/features/grid/autosave` below. The witness
+ * sits on the registry because that is what the guard calls.
  */
 
 const settleCalls = vi.hoisted(() => ({ count: 0 }));
@@ -54,7 +54,7 @@ const Document = 7;
 const Table = 700;
 const Period = 202609;
 
-/** Таймаут відстоювання в тестах: три секунди продукту — це три секунди набору. */
+/** Settle timeout in tests: three seconds of the product is three seconds of the suite. */
 const SettleMs = 50;
 
 function edit(rowKey: string, columnCode: string, value: unknown): PendingEdit {
@@ -63,7 +63,7 @@ function edit(rowKey: string, columnCode: string, value: unknown): PendingEdit {
 
 const unregister: (() => void)[] = [];
 
-/** Зберігач, який ВДАЛО зберіг: підтверджені рядки зникають зі сховища. */
+/** A saver that SUCCEEDED in saving: confirmed rows disappear from the store. */
 function savingSaverSucceeds(): void {
   unregister.push(
     registerSliceSaver(Table, Period, (edits) => {
@@ -77,16 +77,16 @@ function savingSaverSucceeds(): void {
 }
 
 /**
- * Зберігач, у якого збереження ВПАЛО.
+ * A saver whose saving FAILED.
  *
- * ⚠ Нічого не робить саме тому, що так виглядає відмова в цій системі: сітка
- * показує банер, а правки ЛИШАЮТЬСЯ у сховищі (`DocumentGrid.save()`, гілка
- * `catch` — `discardPendingRows` там не викликається).
+ * ⚠ It does nothing precisely because that is what a failure looks like in this system: the grid
+ * shows a banner, while the edits REMAIN in the store (`DocumentGrid.save()`, the
+ * `catch` branch - `discardPendingRows` is not called there).
  */
 function savingSaverFails(): void {
   unregister.push(
     registerSliceSaver(Table, Period, () => {
-      // Сервер відмовив: жоден рядок не підтверджено.
+      // The server refused: no row confirmed.
     }),
   );
 }
@@ -144,13 +144,13 @@ describe('D14-12 · вихід із документа з незбережени
 
     await user.click(screen.getByText('до переліку'));
 
-    // ⛔ Ось вимога директиви дослівно: «діалог лише якщо збереження не
-    // вдалося». Питання на кожному переході навчає відповідати не читаючи.
+    // ⛔ Here is the directive's requirement verbatim: «the dialog only if saving
+    // failed». A question on every navigation trains people to answer without reading.
     expect(await screen.findByTestId('documents-list')).toBeDefined();
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(pendingCount()).toBe(0);
 
-    // Свідок: блокувальник таки втрутився і таки зберіг — просто мовчки.
+    // Witness: the blocker did intervene and did save - just silently.
     expect(settleCalls.count).toBe(1);
   });
 
@@ -171,7 +171,7 @@ describe('D14-12 · вихід із документа з незбережени
 
     await user.click(screen.getByTestId('unsaved-stay'));
 
-    // Лишились там, де дані: сторінка документа, правка в сховищі.
+    // They stayed where the data is: the document page, the edit in the store.
     expect(screen.getByText('до переліку')).toBeDefined();
     expect(screen.queryByTestId('documents-list')).toBeNull();
     expect(pendingCount()).toBe(1);
@@ -189,8 +189,8 @@ describe('D14-12 · вихід із документа з незбережени
     expect(await screen.findByTestId('documents-list')).toBeDefined();
     expect(screen.queryByRole('dialog')).toBeNull();
 
-    // ⛔ Саме це й ламає безумовне блокування (`shouldBlock: () => true`):
-    // перехід усе одно відбувся б, але через збереження, якого не треба було.
+    // ⛔ This is exactly what breaks unconditional blocking (`shouldBlock: () => true`):
+    // the navigation would still happen, but via a save that was not needed.
     expect(settleCalls.count).toBe(0);
   });
 });

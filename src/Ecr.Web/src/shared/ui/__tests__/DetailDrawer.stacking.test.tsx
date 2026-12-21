@@ -6,15 +6,15 @@ import { theme } from '@/shared/theme/theme';
 import { DetailDrawer } from '@/shared/ui/DetailDrawer';
 
 /**
- * Живий дефект 16.12 (`/admin/jobs` → шторка задачі → «Cancel job»): підтвердження малювалось ПІД шторкою.
- * Шторка й `Modal` Mantine мали однаковий `z-index` (200), а порядок тоді вирішує порталь, змонтований раніше, —
- * `Modal` сторінки змонтований одразу, шторка пізніше, тож шторка лягала зверху. Діалог, відкритий зі шторки, мусить
- * мати суворо більший `z-index`.
+ * Live defect 16.12 (`/admin/jobs` → job drawer → «Cancel job»): the confirmation was drawn UNDER the drawer.
+ * The drawer and Mantine `Modal` had the same `z-index` (200), and the order is then decided by the portal mounted earlier —
+ * the page's `Modal` is mounted immediately, the drawer later, so the drawer lay on top. A dialog opened from the drawer must
+ * have a strictly greater `z-index`.
  */
 
 const MantineModalZIndex = 200;
 
-/** Обчислений `z-index` кореня шару: `--mb-z-index` (Mantine) із розкриттям `var(--mantine-z-index-modal)`. */
+/** Computed `z-index` of the layer root: `--mb-z-index` (Mantine) with `var(--mantine-z-index-modal)` expanded. */
 function layerZIndex(root: Element | null): number {
   expect(root).not.toBeNull();
   const raw = (root as HTMLElement).style.getPropertyValue('--mb-z-index').trim();

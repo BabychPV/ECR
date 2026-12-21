@@ -8,9 +8,9 @@ import JobWindowsPanel from '../JobWindowsPanel';
 import { isDeploymentWindowsText, isJobTimeText, type JobWindowsView } from '../jobWindowsApi';
 
 /**
- * ✎ integ-job-windows-screen (AC-3): вкладка «Schedules» — перелік задач приходить із сервера (клієнт кодів не знає), зміна
- * часу — з переглядом і причиною (`PUT …/job-windows/{code}`), без `System.ManageJobSchedules` кнопки зміни немає (✎ огляд #1307:
- * `System.RunJob` сам вікон не змінює); вікна викладки — дані з сервера, редагуються тут же (`PUT …/deployment-windows`).
+ * ✎ integ-job-windows-screen (AC-3): the "Schedules" tab: the job list comes from the server (the client does not know the codes), time
+ * change with preview and reason (`PUT …/job-windows/{code}`), without `System.ManageJobSchedules` there is no change button (✎ review #1307:
+ * `System.RunJob` does not change windows itself); deployment windows are data from the server, edited right here (`PUT …/deployment-windows`).
  */
 const View: JobWindowsView = {
   serverTimeZone: 'FLE Standard Time',
@@ -120,7 +120,7 @@ describe('вкладка розкладів задач', () => {
     expect(document.querySelector('[data-job-window-value="server-job-a"]')?.textContent).toBe('02:15-05:00');
     expect(document.querySelector('[data-job-window-source="System"]')).not.toBeNull();
     expect(document.querySelector('[data-job-window-source="Default"]')).not.toBeNull();
-    // Вікна викладки — з сервера, джерело — конфігурація.
+    // Deployment windows come from the server, the source is configuration.
     expect(document.querySelector('[data-deployment-windows-value]')?.textContent).toBe('01:00-01:30, 04:00-04:30');
     expect(document.querySelector('[data-deployment-windows-source="Configuration"]')).not.toBeNull();
     expect(screen.getAllByText('⟦jobWindows.overlapBadge⟧')).toHaveLength(2);
@@ -202,8 +202,8 @@ describe('вкладка розкладів задач', () => {
     expect(put.body).toEqual({ value: '05:00-05:30', reason: 'New slot' });
   });
 
-  // ✎ fx-jobwin-dialog-flash AC-1 (тестер b86): після «Save» діалог на мить показував червоне «at most 0 windows» — закритий діалог
-  // (`view = null`) мав межу 0 і валідував уже збережений текст. Під час закриття жодного повідомлення валідації.
+  // ✎ fx-jobwin-dialog-flash AC-1 (tester b86): after "Save" the dialog briefly showed a red "at most 0 windows": the closed dialog
+  // (`view = null`) had a limit of 0 and validated the already saved text. While closing, no validation message.
   it.each([
     { typed: '05:00-05:30', note: 'one window' },
     { typed: '02:00-02:20, 05:00-05:30, 23:00-23:40', note: 'three windows' },

@@ -7,17 +7,17 @@ using Ecr.Application.Localization;
 namespace Ecr.Api.Auth;
 
 /// <summary>
-/// Реалізація <see cref="ICurrentUser"/> поверх <c>HttpContext</c>.
+/// Implementation of <see cref="ICurrentUser"/> on top of <c>HttpContext</c>.
 /// </summary>
 /// <remarks>
-/// Нижче рівня входу не видно, **як** користувач увійшов — доменний він чи
-/// локальний (ФВ-6.2). Обидва провайдери дають одну cookie і один
-/// <see cref="ICurrentUser"/>, тому use-cases не мають жодного розгалуження
-/// за способом автентифікації.
+/// Below the sign-in level it is not visible **how** the user signed in — domain or
+/// local (FR-6.2). Both providers produce one cookie and one
+/// <see cref="ICurrentUser"/>, so use-cases have no branching
+/// on the authentication method.
 /// </remarks>
 public sealed class CurrentUser(IHttpContextAccessor accessor) : ICurrentUser
 {
-    /// <summary>Мова за замовчуванням, коли її неможливо визначити.</summary>
+    /// <summary>Default language when it cannot be determined.</summary>
     private const string FallbackLanguage = "en";
 
     /// <inheritdoc />
@@ -98,22 +98,22 @@ public sealed class CurrentUser(IHttpContextAccessor accessor) : ICurrentUser
                 return FallbackLanguage;
             }
 
-            // Беремо перший тег без ваги: "ru-RU,ru;q=0.9,en;q=0.8" → "ru-RU".
+            // Take the first tag without weight: "ru-RU,ru;q=0.9,en;q=0.8" → "ru-RU".
             var first = accept.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
                               .FirstOrDefault();
             var tag = first?.Split(';')[0].Trim();
 
-            // ⚠ `LanguageCodes.FromTag`, а не зріз до первинного субтега: у
-            // заголовку приходить ТЕГ BCP-47, а каталог і реєстр
-            // (`sys_ecr.Language`) оперують внутрішніми КОДАМИ. Для казахської
-            // це різні рядки — тег `kk`, код `kz`, — тож без переведення
-            // анонімний запит із казахського браузера просив каталог мовою,
-            // якої в реєстрі немає, і мовчки отримував мову за замовчуванням.
+            // ⚠ `LanguageCodes.FromTag`, not a cut down to the primary subtag: the
+            // header carries a BCP-47 TAG, while the catalog and registry
+            // (`sys_ecr.Language`) operate on internal CODES. For Kazakh
+            // these are different strings — tag `kk`, code `kz` — so without conversion
+            // an anonymous request from a Kazakh browser asked the catalog for a language
+            // that is not in the registry, and silently got the default language.
             //
-            // ⛔ L1-02: заголовок задає будь-хто, зокрема анонім. Лише форма коду
-            // мови (2–3 латинські літери); чи увімкнена мова, вирішує каталог
-            // (`IUiStringCatalog.ResolveLanguageAsync`), і ключ кешу будується з
-            // його відповіді, а не з заголовка.
+            // ⛔ L1-02: the header is set by anyone, including an anonymous user. Only the shape of the language
+            // code (2–3 Latin letters); whether the language is enabled is decided by the catalog
+            // (`IUiStringCatalog.ResolveLanguageAsync`), and the cache key is built from
+            // its answer, not from the header.
             var code = LanguageCodes.FromTag(tag);
             return IsLanguageCodeShape(code) ? code : FallbackLanguage;
         }

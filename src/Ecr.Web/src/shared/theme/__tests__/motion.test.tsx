@@ -17,9 +17,9 @@ const cssWithComments = readFileSync(
   'utf8',
 );
 
-// ⚠ Коментарі прибираються ПЕРЕД перевіркою. Без цього заборона `outline:
-// none` спрацьовувала на власному коментарі, який цю заборону й пояснює, —
-// тобто тест падав саме тому, що правило задокументоване.
+// ⚠ Comments are stripped BEFORE the check. Without this, the ban on `outline:
+// none` fired on its own comment, which explains that very ban —
+// i.e. the test failed precisely because the rule is documented.
 const css = cssWithComments.replace(/\/\*[\s\S]*?\*\//g, '');
 
 const routeHeadingRule = new RegExp(
@@ -29,25 +29,25 @@ const routeHeadingRule = new RegExp(
 const routerSource = readFileSync(path.resolve(process.cwd(), 'src/app/router.tsx'), 'utf8');
 
 /**
- * Рух мінімальний і функціональний (`ФВ-14.27`, `ФВ-14.28`, `D-129`).
+ * Motion is minimal and functional (`FR-14.27`, `FR-14.28`, `D-129`).
  *
- * ⛔ Оператор змінює маршрут двісті разів на день. 300 мс анімації переходу —
- * це п'ять хвилин очікування за робочий тиждень, і ці п'ять хвилин він
- * витрачає на те, щоб дивитися, як з'їжджає екран.
+ * ⛔ The operator changes route two hundred times a day. A 300 ms transition animation is
+ * five minutes of waiting over a working week, and he spends those five minutes
+ * watching the screen slide away.
  */
 describe('Рух (ФВ-14.27, ФВ-14.28)', () => {
   it('ФВ-14.28: prefers-reduced-motion ВИМИКАЄ рух, а не послаблює', () => {
     const block = css.slice(css.indexOf('prefers-reduced-motion'));
     const body = block.slice(0, block.indexOf('\n}\n'));
 
-    // ⛔ Саме вимикає. Для частини людей рух на екрані спричиняє нудоту; вони
-    // вже зробили цю системну налаштування, і тлумачити її як «поменше
-    // анімації» означає її проігнорувати.
+    // ⛔ It specifically disables it. For some people motion on screen causes nausea; they
+    // have already set this system preference, and interpreting it as "a bit less
+    // animation" means ignoring it.
     expect(body).toContain('animation-duration: 0.01ms !important');
     expect(body).toContain('transition-duration: 0.01ms !important');
     expect(body).toContain('scroll-behavior: auto !important');
 
-    // Правило застосоване до ВСЬОГО, включно з псевдоелементами.
+    // The rule applies to EVERYTHING, including pseudo-elements.
     expect(body).toContain('*::before');
     expect(body).toContain('*::after');
   });
@@ -56,8 +56,8 @@ describe('Рух (ФВ-14.27, ФВ-14.28)', () => {
     const durations = JSON.stringify(theme).match(/"?duration"?:\s*(\d+)/g) ?? [];
     const values = durations.map((d) => Number(d.replace(/\D/g, '')));
 
-    // ⛔ Довших значень у темі НЕМАЄ навмисно, щоб їх не було й у
-    // компонентах: значення, якого немає в джерелі, не можна взяти звідти.
+    // ⛔ There are deliberately NO longer values in the theme, so that there are none in
+    // the components either: a value that is absent from the source cannot be taken from there.
     for (const value of values) expect(value).toBeLessThanOrEqual(150);
 
     const other = theme.other as { motionFast: string; motionBase: string };
@@ -69,30 +69,30 @@ describe('Рух (ФВ-14.27, ФВ-14.28)', () => {
     'перехід між маршрутами — токенізований фейд ≤150мс, не «переходів немає» ' +
       '(ФВ-14.27 переглянуто директивою навігаційної архітектури, PR nav-arch #7)',
     () => {
-      // ⚠ Цей запис РАНІШЕ забороняв анімацію переходу взагалі («переходів
-      // між сторінками немає в жодному стані»). Директива навігаційної
-      // архітектури (`ECR_navigation_architecture_prompt_v2.md`, розділ
-      // B6/D) прямо вимагає анімований перехід між маршрутами — явне,
-      // новіше рішення людини, що замовила саме цю директиву, свідомо
-      // ПЕРЕГЛЯДАЄ це обмеження ФВ-14.27, а не порушує його: перехід
-      // додано в ТОМУ САМОМУ бюджеті (≤150мс), який ФВ-14.27 встановила
-      // для будь-якого іншого руху застосунку (`Modal`/`Drawer`/`Tooltip`
-      // нижче) — оператор і далі не чекає довше за поріг, який ФВ-14.27
-      // назвала прийнятним.
+      // ⚠ This entry PREVIOUSLY forbade the transition animation altogether ("there are no
+      // transitions between pages in any state"). The navigation architecture
+      // directive (`ECR_navigation_architecture_prompt_v2.md`, section
+      // B6/D) explicitly requires an animated transition between routes — an explicit,
+      // newer decision of the person who commissioned this very directive,
+      // REVISES this restriction of FR-14.27 rather than violating it: the transition
+      // was added within the SAME budget (≤150ms) that FR-14.27 set
+      // for any other motion in the application (`Modal`/`Drawer`/`Tooltip`
+      // below) — the operator still does not wait longer than the threshold that FR-14.27
+      // named acceptable.
       //
-      // Механізм і далі живе ПОЗА деревом маршрутів (`AppLayout.tsx`,
-      // `motionTokens.ts`, `routeTransition.css`, `PR nav-arch #7`), не в
-      // `router.tsx` — ця половина перевірки лишається чинною без зміни.
+      // The mechanism still lives OUTSIDE the route tree (`AppLayout.tsx`,
+      // `motionTokens.ts`, `routeTransition.css`, `PR nav-arch #7`), not in
+      // `router.tsx` — this half of the check remains in force unchanged.
       expect(routerSource).not.toContain('Transition');
       expect(routerSource).not.toContain('motion');
       expect(routerSource).not.toContain('animate');
       expect(router.routes.length).toBeGreaterThan(0);
 
-      // ⛔ `motionTokens.ts` НЕ оголошує власне число — воно й далі читається
-      // з `theme.other.motionBase`/`motionEasing` (єдине джерело). Перевірка
-      // — не текстова, а поведінкова: якщо тему змінять, а `motionTokens.ts`
-      // забудуть підтягнути (чи навпаки, він отримає власний хардкод), це
-      // рівність нижче й зловить.
+      // ⛔ `motionTokens.ts` does NOT declare its own number — it is still read
+      // from `theme.other.motionBase`/`motionEasing` (the single source). The check
+      // is not textual but behavioural: if the theme changes and `motionTokens.ts`
+      // is forgotten (or conversely, it gets its own hardcode), the equality
+      // below will catch it.
       const other = theme.other as { motionBase: string; motionEasing: string };
       expect(routeMotionDurationMs).toBe(Number.parseInt(other.motionBase, 10));
       expect(routeMotionDurationMs).toBeLessThanOrEqual(150);
@@ -101,9 +101,9 @@ describe('Рух (ФВ-14.27, ФВ-14.28)', () => {
   );
 
   it('ФВ-14.19: кільце фокуса не ховається: outline: none без заміни немає', () => {
-    // `ФВ-14.19`. Користувач клавіатури без кільця не знає, де він.
-    // ⚠ Єдиний виняток — заголовок маршруту (`tabIndex={-1}`, не зупинка Tab),
-    // він перевіряється окремо нижче; поза ним `outline: none` заборонено.
+    // `FR-14.19`. A keyboard user without a ring does not know where they are.
+    // ⚠ The only exception is the route heading (`tabIndex={-1}`, not a Tab stop),
+    // which is checked separately below; outside it `outline: none` is forbidden.
     expect(css).toContain(':focus-visible');
     expect(css).toContain('outline: 2px solid');
     expect(css.replace(routeHeadingRule, '')).not.toMatch(/outline:\s*none/);
@@ -111,25 +111,25 @@ describe('Рух (ФВ-14.27, ФВ-14.28)', () => {
 
   it('заголовок маршруту — без видимої рамки (вимога людини 06.10)', () => {
     /*
-     * ✎ 2026-10-06: «треба прибрати рамку, у текст в одну строку». Тихе кільце
-     * 1px `--ecr-faint` на центрованих екранах відмови читалося як прямокутна
-     * рамка навколо тексту. Заголовок не керувальний (`tabIndex={-1}`), тож
-     * WCAG 2.4.7 рамки не вимагає; фокус на ньому лишається (тести нижче).
+     * ✎ 2026-10-06: "the frame must be removed, the text in one line". The quiet 1px
+     * `--ecr-faint` ring on centred refusal screens read as a rectangular
+     * frame around the text. The heading is not interactive (`tabIndex={-1}`), so
+     * WCAG 2.4.7 does not require a frame; focus on it remains (tests below).
      *
-     * ⛔ І `:focus`, і `:focus-visible`: Chromium малює `:focus-visible` і для
-     * програмного фокуса (`X-37`). `:root` — вага над темною схемою.
+     * ⛔ Both `:focus` and `:focus-visible`: Chromium draws `:focus-visible` for
+     * programmatic focus too (`X-37`). `:root` — weight over the dark scheme.
      */
     expect(css).toMatch(routeHeadingRule);
-    // Жодне інше правило не повертає заголовку кільце (колишній рядок темної схеми).
+    // No other rule returns the ring to the heading (the former dark-scheme line).
     const otherRules = css.replace(routeHeadingRule, '');
     expect(otherRules).not.toContain(`.${RouteHeadingClass}`);
   });
 
   it('клас стоїть на заголовку, який фокусує застосунок — інакше правило нічого не фарбує', () => {
     /*
-     * ⛔ Саме ця половина й гниє першою: правило в CSS лишається, а клас із
-     * розмітки зникає при рефакторингу — і перевірка тексту CSS цього НЕ
-     * бачить. Тому тут рендериться справжній `PageHeader`.
+     * ⛔ This is the half that rots first: the rule in CSS stays, but the class from
+     * the markup disappears during refactoring — and a check of the CSS text does NOT
+     * see that. So the real `PageHeader` is rendered here.
      */
     render(
       <MantineProvider>
@@ -147,11 +147,11 @@ describe('Рух (ФВ-14.27, ФВ-14.28)', () => {
 });
 
 /**
- * Перехід на новий маршрут переміщує фокус і оголошується (`ФВ-14.19`).
+ * Navigating to a new route moves focus and is announced (`FR-14.19`).
  *
- * ⚠ Без цього користувач клавіатури після переходу опиняється «ніде»: фокус
- * лишається на пункті меню попереднього екрана, і `Tab` веде його по
- * навігації заново — тобто кожен перехід коштує десятка натискань.
+ * ⚠ Without this a keyboard user after navigation ends up "nowhere": focus
+ * stays on the menu item of the previous screen, and `Tab` leads them through
+ * the navigation again — i.e. every transition costs a dozen keypresses.
  */
 function Screen({ title }: { title: string }): JSX.Element {
   return (
@@ -174,8 +174,8 @@ describe('Фокус і оголошення на зміні маршруту (�
   it('заголовок приймає фокус програмно, але не стає зупинкою табу', () => {
     render(<Screen title="Документи" />);
 
-    // ⚠ `tabIndex={-1}`: інакше кожен екран додавав би зайве натискання на
-    // шляху до першого поля.
+    // ⚠ `tabIndex={-1}`: otherwise every screen would add an extra keypress on
+    // the way to the first field.
     expect(screen.getByRole('heading', { name: 'Документи' }).getAttribute('tabindex')).toBe('-1');
   });
 
@@ -186,12 +186,12 @@ describe('Фокус і оголошення на зміні маршруту (�
 
     expect(live.getAttribute('aria-live')).toBe('polite');
 
-    // ⛔ Оголошується НАЗВА екрана, а не шлях: читалка, що вимовляє
-    // `/admin/template-versions/42`, гірша за мовчання.
+    // ⛔ The screen NAME is announced, not the path: a screen reader pronouncing
+    // `/admin/template-versions/42` is worse than silence.
     //
-    // ⚠ Перевіряється саме область оголошень, а не `findByText`: назва є ще й
-    // у заголовку, і пошук за текстом знайшов би ДВА збіги і впав — на
-    // правильному коді.
+    // ⚠ Specifically the announcement region is checked, not `findByText`: the name is also
+    // in the heading, and a text search would find TWO matches and fail — on
+    // correct code.
     await waitFor(() => {
       expect(live.textContent).toBe('Реєстри');
     });

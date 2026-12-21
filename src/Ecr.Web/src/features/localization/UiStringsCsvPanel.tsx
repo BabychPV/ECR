@@ -19,44 +19,44 @@ import { saveBlob } from '@/shared/download/saveBlob';
 import { usePendingLoading } from '@/features/common/usePendingLoading';
 
 /**
- * Обмін перекладом інтерфейсу через CSV (`BE-13` ч.2).
+ * Exchange of interface translation via CSV (`BE-13` part 2).
  *
- * ⛔ Перегляд перед записом — не крок майстра, який можна пропустити, а сам
- * механізм захисту, і причина та сама, що в імпорті аркуша
- * (`features/import/ImportPanel.tsx`): файл, застосований наосліп, непомітно
- * перезаписує чужу роботу. Тому перший виклик ЗАВЖДИ `dryRun=true`, а
- * `dryRun=false` надсилає лише кнопка, яка з'являється після звіту.
+ * ⛔ The review before writing is not a wizard step that can be skipped but the very
+ * mechanism of protection, and the reason is the same as in the sheet import
+ * (`features/import/ImportPanel.tsx`): a file applied blindly silently
+ * overwrites someone else's work. So the first call is ALWAYS `dryRun=true`, and
+ * `dryRun=false` is sent only by the button that appears after the report.
  *
- * ⛔ Помилки стрічок показані ТЕКСТОМ каталогу, а не `messageKey`. Сирий
- * `err.ECR-REQ-0422.uiStringDuplicateKey` у таблиці — це та сама `D-138`, що
- * колись показала `login.title` замість назви системи: виглядає технічно і
- * тому «так і задумано», а насправді людина не знає, що робити з файлом.
+ * ⛔ Row errors are shown as CATALOGUE TEXT, not as `messageKey`. A raw
+ * `err.ECR-REQ-0422.uiStringDuplicateKey` in the table is the same `D-138` that
+ * once showed `login.title` instead of the system name: it looks technical and
+ * therefore «as designed», while in fact the person does not know what to do with the file.
  *
- * ⛔ Без права `System.ManageLocalization` панелі немає зовсім. Сам маршрут
- * `/admin/ui-strings` уже під цим правом (`app/routes.ts`), і перевірка тут
- * виглядає зайвою — але вона не про маршрут, а про те, що сервер відповість
- * `403` обом діям. Обіцянка компонента має триматися там, де його змонтують,
- * а не там, де його змонтували вперше.
+ * ⛔ Without the `System.ManageLocalization` right there is no panel at all. The route
+ * `/admin/ui-strings` itself is already under this right (`app/routes.ts`), and the check here
+ * looks redundant — but it is not about the route, it is about the server answering
+ * `403` to both actions. A component's promise must hold wherever it is mounted,
+ * not only where it was first mounted.
  */
 
 /*
- * ⛔ П'ять нових написів цього екрана йдуть через `t()`, хоч рядків під них у
- * `09-seed.sql` ЩЕ НЕМАЄ: сід заводить інтегратор окремим комітом одразу за
- * цим. Отже до того коміта червоніють два сторожі, і це очікуваний стан
- * процесу, а не дефект:
+ * ⛔ The five new labels of this screen go through `t()`, although the rows for them are NOT yet in
+ * `09-seed.sql`: the seed is added by the integrator in a separate commit right after
+ * this one. So until that commit two guards turn red, and this is an expected state
+ * of the process, not a defect:
  *   • `EndpointCoverageTests.Кожен_рядок_якого_просить_клієнт_є_в_каталозі`
- *     назве рівно ці п'ять ключів;
- *   • `a11y` («Технічні ключі на екрані») побачить `⟦uiStrings.exportCsv⟧`
- *     і решту.
+ *     will name exactly these five keys;
+ *   • `a11y` («Technical keys on screen») will see `⟦uiStrings.exportCsv⟧`
+ *     and the rest.
  *
- * ⛔ Англійський літерал тут був би ГІРШИМ за червоний гейт, і саме тому його
- * тут немає. Літерал нічого не червонить — він мовчки виводить екран
- * перекладу з-під обох сторожів і лишає напис, який НЕМОЖЛИВО перекласти:
- * рівно той борг, що вже лежить у `shared/ui/notify.ts` і
- * `shared/ui/PageHeader.tsx` і якого ніхто не прибрав. Наявність тих місць —
- * борг, а не дозвіл.
+ * ⛔ An English literal here would be WORSE than a red gate, and that is why there is
+ * none. A literal turns nothing red — it silently takes the translation screen out from under both guards
+ * and leaves a label that CANNOT be translated: exactly the debt that already lies in `shared/ui/notify.ts` and
+ * `shared/ui/PageHeader.tsx` and that nobody removed. The existence of those places is
+ * a debt,
+ * not a permission.
  *
- * Ключі, які має завести сід: `uiStrings.exportCsv`, `uiStrings.importCsv`,
+ * Keys the seed must add: `uiStrings.exportCsv`, `uiStrings.importCsv`,
  * `uiStrings.importCounts` (`{added}`, `{updated}`, `{unchanged}`),
  * `uiStrings.importBlockedHint`, `uiStrings.importReady`.
  */
@@ -64,7 +64,7 @@ import { usePendingLoading } from '@/features/common/usePendingLoading';
 export function UiStringsCsvPanel({
   language,
 }: {
-  /** Мова колонки «Translation» сторінки — єдина мова обох дій; окремого вибору мови CSV немає. */
+  /** Language of the page's «Translation» column — the single language of both actions; there is no separate CSV language choice. */
   readonly language: string;
 }): JSX.Element | null {
   const session = useSession();
@@ -73,19 +73,19 @@ export function UiStringsCsvPanel({
   const picker = useRef<HTMLInputElement>(null);
 
   /*
-   * ⚠ Мова — ОДНА на обидві дії і береться зі сторінки: два окремих поля
-   * («мова експорту» і «мова імпорту») давали б стан, у якому вивантажують
-   * казахську, а завантажують російську. Еталон серед цілей не буває
-   * (`translationLanguages`): для нього кнопки є, але вимкнені з підказкою.
+   * ⚠ The language is ONE for both actions and is taken from the page: two separate fields
+   * («export language» and «import language») would give a state in which Kazakh is exported
+   * and Russian is uploaded. The reference language is never among the targets
+   * (`translationLanguages`): the buttons exist for it, but are disabled with a hint.
    */
   const target = translationLanguages(languages.data).find((item) => item.code === language);
   const lang = target?.code ?? null;
   const languageName = target?.nameNative ?? language;
 
   /*
-   * ⛔ Зберігається сам `File`, а не його вміст і не «ознака, що файл був»:
-   * «Застосувати» має надіслати ТОЙ САМИЙ файл, який щойно показали у звіті.
-   * Перечитування з поля дало б інший файл, якби його встигли підмінити.
+   * ⛔ The `File` itself is stored, not its content and not a «sign that a file was there»:
+   * «Apply» must send THE SAME file that was just shown in the report.
+   * Re-reading from the field would give a different file if it had been swapped in the meantime.
    */
   const [file, setFile] = useState<File | null>(null);
   const [report, setReport] = useState<UiStringImportReport | null>(null);
@@ -99,15 +99,15 @@ export function UiStringsCsvPanel({
     onError: showApiError,
   });
 
-  // ⚠ `ФВ-14.26`: спінер на кнопці — лише після 100 мс дії, не з першого кадру.
+  // ⚠ `FR-14.26`: the spinner on the button — only after 100 ms of the action, not from the first frame.
   const previewLoading = usePendingLoading(preview.isPending);
 
   const apply = useMutation({
     mutationFn: (input: { lang: string; file: File }) =>
       importUiStrings({ lang: input.lang, file: input.file, dryRun: false }),
     onSuccess: async (result) => {
-      // Каталог редактора перечитується цілком: імпорт зачіпає ключі, яких
-      // немає на екрані, і часткове оновлення показало б половину змін.
+      // The editor catalogue is re-read entirely: the import touches keys that are
+      // not on screen, and a partial refresh would show half of the changes.
       await queryClient.invalidateQueries({ queryKey: ['ui-strings'] });
 
       setReport(null);
@@ -119,8 +119,8 @@ export function UiStringsCsvPanel({
 
   const applyLoading = usePendingLoading(apply.isPending);
 
-  // ⛔ Після всіх хуків, а не перед ними: ранній вихід над `useState` міняв би
-  // кількість хуків між рендерами, щойно відповідь `/me` доїде.
+  // ⛔ After all hooks, not before them: an early return above `useState` would change
+  // the number of hooks between renders as soon as the `/me` response arrives.
   if (!can(session.data, 'System.ManageLocalization')) return null;
 
   const runExport = async (): Promise<void> => {
@@ -156,9 +156,9 @@ export function UiStringsCsvPanel({
             {t('uiStrings.exportCsvLang', { language: languageName })}
           </Button>
 
-          {/* ⚠ Прихований `input[type=file]` за кнопкою: рідний елемент не
-              піддається оформленню, але саме він дає діалог вибору файлу і
-              працює з клавіатури (той самий прийом, що в `ImportPanel`). */}
+          {/* ⚠ A hidden `input[type=file]` behind the button: the native element
+              cannot be styled, but it is what gives the file picker dialog and
+              works from the keyboard (the same technique as in `ImportPanel`). */}
           <input
             ref={picker}
             type="file"
@@ -173,15 +173,15 @@ export function UiStringsCsvPanel({
               if (picked !== undefined && lang !== null) {
                 setFile(picked);
 
-                // ⛔ ЗАВЖДИ перевірка, ніколи запис: `dryRun` тут літерал у
-                // виклику, а не прапорець зі стану. Стан, який можна виставити
-                // не туди, і є той спосіб, яким «застосувати без перегляду»
-                // повертається в код непомітно.
+                // ⛔ ALWAYS a check, never a write: `dryRun` here is a literal in
+                // the call, not a flag from state. State that can be set
+                // the wrong way is exactly how «apply without review»
+                // returns to the code unnoticed.
                 preview.mutate({ lang, file: picked });
               }
 
-              // Скидання дозволяє обрати ТОЙ САМИЙ файл удруге: без нього
-              // повторний вибір не викликає `change`, і кнопка «не працює».
+              // The reset allows choosing THE SAME file a second time: without it
+              // a repeated choice does not fire `change`, and the button «does not work».
               event.currentTarget.value = '';
             }}
           />
@@ -228,10 +228,10 @@ export function UiStringsCsvPanel({
 
             {report.errors.length > 0 ? (
               <>
-                {/* ⛔ Причина названа ДО таблиці: людина має спершу дізнатися,
-                    що не записано нічого, і лише потім читати перелік.
-                    Зворотний порядок читається як «частину прийнято, ось
-                    відхилені». */}
+                {/* ⛔ The reason is named BEFORE the table: the person must first learn
+                    that nothing was written, and only then read the list.
+                    The reverse order reads as «part was accepted, here are the
+                    rejected ones». */}
                 <Alert color="statusWarning" title={t('import.blockedTitle')}>
                   {t('uiStrings.importBlockedHint')}
                 </Alert>
@@ -249,8 +249,8 @@ export function UiStringsCsvPanel({
                       <Table.Tr key={`${String(failure.row)}:${failure.key}`}>
                         <Table.Td>{failure.row}</Table.Td>
 
-                        {/* ⚠ `data-allow-dotted`: ключ каталогу тут — ДАНІ
-                            звіту, а не неперекладений напис (`D-138`). */}
+                        {/* ⚠ `data-allow-dotted`: the catalogue key here is the report's DATA,
+                            not an untranslated label (`D-138`). */}
                         <Table.Td data-allow-dotted>
                           <Text size="xs">{failure.key}</Text>
                         </Table.Td>
@@ -272,8 +272,8 @@ export function UiStringsCsvPanel({
                 disabled={!isApplicable(report) || file === null}
                 loading={applyLoading}
                 onClick={() => {
-                  // ⛔ B149: спінер (`usePendingLoading`) вмикається лише через 100 мс, і поки запис летить чи
-                  // каталог перечитується, кнопка активна — другий клік слав другий запис того самого файлу.
+                  // ⛔ B149: the spinner (`usePendingLoading`) turns on only after 100 ms, and while the write is in flight or
+                  // the catalogue is being re-read, the button is active — a second click sent a second write of the same file.
                   if (file === null || lang === null || apply.isPending) return;
                   apply.mutate({ lang, file });
                 }}

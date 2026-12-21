@@ -10,26 +10,26 @@ import './securityRoles.css';
 
 interface RoleMatrixProps {
   roles: RoleView[];
-  /** Повний каталог прав, відсортований за кодом; посилання має бути стабільним. */
+  /** Full permission catalogue sorted by code; the reference must be stable. */
   permissions: PermissionCatalogItem[];
 }
 
 /**
- * «Compare roles» — права рядками, ролі колонками (UI-37, макет
+ * "Compare roles": permissions as rows, roles as columns (UI-37, mockup
  * `screens-ops.js` `paintMatrix`: «Permissions are rows, roles are columns —
  * read across to see who can do one thing»).
  *
- * ✎ UI-37: до цього матриця стояла навпаки (ролі × 41 колонка прав) і була
- * єдиним поданням вкладки. Тепер це друге подання; дії над роллю переїхали в
- * шапку обраної ролі (`RoleBrowser`), тож тут лише читання.
+ * ✎ UI-37: before this the matrix was the other way round (roles × 41 permission columns) and was
+ * the only view of the tab. Now it is the second view; role actions moved to
+ * the header of the selected role (`RoleBrowser`), so it is read-only here.
  *
- * ⛔ `memo` — не прикраса: матриця — найдорожче дерево сторінки, і
- * перерендер `SecurityPage`, що не міняє ні ролей, ні каталогу, не має її
- * чіпати (живий дефект 2026-09-24: друк у «New role» — див.
+ * ⛔ `memo` is not decoration: the matrix is the most expensive tree on the page, and
+ * a re-render of `SecurityPage` that changes neither roles nor catalogue must not
+ * touch it (live defect 2026-09-24: typing in "New role", see
  * `CreateRoleModal.tsx`).
  *
- * ⚠ Матриця показує **оголошені** права ролей; ефективні права користувача
- * рахує сервер (`/me`).
+ * ⚠ The matrix shows the **declared** permissions of roles; the user's effective permissions
+ * are computed by the server (`/me`).
  */
 export const RoleMatrix = memo(function RoleMatrix({ roles, permissions }: RoleMatrixProps): JSX.Element {
   const [onlyDiff, setOnlyDiff] = useState(false);
@@ -74,7 +74,7 @@ export const RoleMatrix = memo(function RoleMatrix({ roles, permissions }: RoleM
                 {roles.map((role) => (
                   <th key={role.id} scope="col" title={role.code} data-role-column={role.code}>
                     {roleLabel(role)}
-                    {/* ⛔ Неактивну роль видно словом, а не прозорістю (знахідка 2/3). */}
+                    {/* ⛔ An inactive role is visible by a word, not by transparency (finding 2/3). */}
                     {!role.isActive && <div>{t('security.inactive')}</div>}
                     {!role.isBuiltIn && <div>{t('security.custom')}</div>}
                   </th>
@@ -90,7 +90,7 @@ export const RoleMatrix = memo(function RoleMatrix({ roles, permissions }: RoleM
                 </tr>,
                 ...group.items.map((item) => (
                   <tr key={item.code}>
-                    {/* ⛔ Підпис права — з каталогу рядків, код другим рядком (`U-11`). */}
+                    {/* ⛔ The permission label comes from the string catalogue, the code on the second line (`U-11`). */}
                     <th className="ecr-sec-pm" scope="row">
                       <span className="ecr-sec-tags">
                         <PermissionCaption code={item.code} />

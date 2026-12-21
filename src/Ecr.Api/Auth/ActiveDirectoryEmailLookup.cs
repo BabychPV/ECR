@@ -10,8 +10,8 @@ using LdapScope = System.DirectoryServices.Protocols.SearchScope;
 namespace Ecr.Api.Auth;
 
 /// <summary>
-/// ✎ integ-ad-email (рішення людини 16.12 «email з AD при вході»): атрибут <c>mail</c> облікового запису AD за SID —
-/// LDAP-запитом до домену машини під обліковим записом служби.
+/// ✎ integ-ad-email (human decision 16.12 "email from AD at sign-in"): the AD account's <c>mail</c> attribute looked up by SID —
+/// via an LDAP query to the machine's domain under the service account.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -27,18 +27,18 @@ namespace Ecr.Api.Auth;
 /// </remarks>
 public sealed partial class ActiveDirectoryEmailLookup : IDirectoryEmailLookup
 {
-    /// <summary>Вимикач синхронізації (за замовчуванням увімкнено).</summary>
+    /// <summary>Sync switch (enabled by default).</summary>
     public const string SyncKey = "Auth:Windows:SyncEmailFromDirectory";
 
-    /// <summary>Межа одного пошуку.</summary>
+    /// <summary>Limit of a single lookup.</summary>
     public static readonly TimeSpan Timeout = TimeSpan.FromSeconds(2);
 
-    /// <summary>Скільки тримається ЗНАЙДЕНА адреса для одного SID.</summary>
+    /// <summary>How long a FOUND address is kept per SID.</summary>
     public static readonly TimeSpan CacheFor = TimeSpan.FromHours(8);
 
     /// <summary>
-    /// ✎ огляд #1289: «немає адреси» чи «каталог недоступний» — лише 5 хв: заповнений в AD <c>mail</c> чи доступний знову
-    /// домен підхоплюються наступним входом, а не через робочий день.
+    /// ✎ review #1289: "no address" or "directory unavailable" — only 5 min: a filled-in AD <c>mail</c> or a domain that is available again
+    /// is picked up by the next sign-in, not after a working day.
     /// </summary>
     public static readonly TimeSpan MissCacheFor = TimeSpan.FromMinutes(5);
 
@@ -48,10 +48,10 @@ public sealed partial class ActiveDirectoryEmailLookup : IDirectoryEmailLookup
     private readonly Func<string, CancellationToken, Task<string?>> _query;
     private readonly Func<string?> _domain;
 
-    /// <summary>Продуктовий конструктор (DI).</summary>
-    /// <param name="configuration">Конфігурація (вимикач).</param>
-    /// <param name="cache">Кеш процесу.</param>
-    /// <param name="logger">Журнал.</param>
+    /// <summary>Production constructor (DI).</summary>
+    /// <param name="configuration">Configuration (switch).</param>
+    /// <param name="cache">Process cache.</param>
+    /// <param name="logger">Logger.</param>
     public ActiveDirectoryEmailLookup(
         IConfiguration configuration, IMemoryCache cache, ILogger<ActiveDirectoryEmailLookup> logger)
         : this(configuration, cache, logger, QueryLdapAsync, MachineDomain)
@@ -129,11 +129,11 @@ public sealed partial class ActiveDirectoryEmailLookup : IDirectoryEmailLookup
             LogUnavailable(_logger, reason);
             return new DirectoryEmailResult(DirectoryEmailOutcome.Unavailable);
         }
-#pragma warning disable CA1031 // Пошта з AD — не умова входу: будь-який збій LDAP = «недоступно».
+#pragma warning disable CA1031 // AD mail is not a sign-in condition: any LDAP failure = "unavailable".
         catch (Exception ex) when (ex is not OperationCanceledException)
 #pragma warning restore CA1031
         {
-            // ✎ огляд #1289 (PII): лише тип — текст винятку LDAP містить імена серверів і облікових записів.
+            // ✎ review #1289 (PII): type only — the LDAP exception text contains server and account names.
             var reason = ex.GetType().Name;
             LogUnavailable(_logger, reason);
             return new DirectoryEmailResult(DirectoryEmailOutcome.Unavailable);
@@ -145,7 +145,7 @@ public sealed partial class ActiveDirectoryEmailLookup : IDirectoryEmailLookup
         Message = "Пошта з AD недоступна ({Reason}); вхід триває без змін. Вимкнути спробу — " + SyncKey + "=false.")]
     private static partial void LogUnavailable(ILogger logger, string reason);
 
-    /// <summary>DNS-домен машини; порожньо — WORKGROUP або не Windows.</summary>
+    /// <summary>Machine DNS domain; empty — WORKGROUP or not Windows.</summary>
     private static string? MachineDomain()
     {
         if (!OperatingSystem.IsWindows())
@@ -157,7 +157,7 @@ public sealed partial class ActiveDirectoryEmailLookup : IDirectoryEmailLookup
         return string.IsNullOrWhiteSpace(name) ? null : name;
     }
 
-    /// <summary>LDAP: <c>(objectSid=…)</c> від кореня домену, лише атрибут <c>mail</c>; прив'язка — під службою.</summary>
+    /// <summary>LDAP: <c>(objectSid=…)</c> from the domain root, only the <c>mail</c> attribute; bind — under the service.</summary>
     private static Task<string?> QueryLdapAsync(string sid, CancellationToken ct)
         => Task.Run<string?>(
             () =>
@@ -193,10 +193,10 @@ public sealed partial class ActiveDirectoryEmailLookup : IDirectoryEmailLookup
             },
             ct);
 
-    /// <summary>SID у двійковому вигляді, кожен байт — <c>\hh</c> (фільтр LDAP).</summary>
+    /// <summary>SID in binary form, each byte as <c>\hh</c> (LDAP filter).</summary>
     /// <remarks>
-    /// ⚠ Розбір вручну, без <c>SecurityIdentifier</c> (лише Windows): формат двійкового SID — ревізія, кількість
-    /// підвладдя, 6 байтів влади (big-endian), далі по 4 байти кожного підвладдя (little-endian).
+    /// ⚠ Manual parsing, without <c>SecurityIdentifier</c> (Windows only): binary SID format — revision, subauthority
+    /// count, 6 authority bytes (big-endian), then 4 bytes per subauthority (little-endian).
     /// </remarks>
     /// <exception cref="FormatException">Рядок не є SID виду <c>S-1-…</c>.</exception>
     public static string EscapedSid(string sid)

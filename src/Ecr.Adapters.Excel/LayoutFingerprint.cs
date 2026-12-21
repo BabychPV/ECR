@@ -3,44 +3,44 @@ using ClosedXML.Excel;
 namespace Ecr.Adapters.Excel;
 
 /// <summary>
-/// Відбитки підписів рядків і заголовків колонок блоку на момент експорту (Y5-01):
-/// чи стоять рядки й колонки книги там, де їх поставив експорт.
+/// Fingerprints of the row labels and column headers of a block at export time (Y5-01):
+/// whether the workbook rows and columns are where export put them.
 /// </summary>
 /// <remarks>
-/// ⛔ Навіщо. Карта книги (<see cref="ExcelWorkbookMap"/>) тримає ПОЗИЦІЇ рядків і
-/// колонок, а Excel про неї не знає й нічого в ній не оновлює. Сортування таблиці,
-/// видалення чи вставка рядка або колонки зсувають значення, а імпорт читав би їх за
-/// старими позиціями — і число рядка R7 тихо лягало б у R1. Зміни в перегляді
-/// виглядали правдоподібно (ті самі числа, лише в інших рядках), тож людина їх
-/// погоджувала. Тепер експорт кладе в карту відбиток підпису кожного рядка (стовпець
-/// праворуч від колонок даних) і заголовка кожної колонки, а імпорт звіряє їх із
-/// книгою: розбіжність — відмова всієї таблиці (<see cref="ImportMessageKeys.LayoutChanged"/>).
+/// ⛔ Why. The workbook map (<see cref="ExcelWorkbookMap"/>) holds row and
+/// column POSITIONS, and Excel does not know about it and updates nothing in it. Sorting a table,
+/// deleting or inserting a row or column shifts values, while import would read them at the
+/// old positions - and the number of row R7 would quietly land in R1. Changes in the preview
+/// looked plausible (the same numbers, only in other rows), so a person
+/// approved them. Now export puts into the map a fingerprint of each row label (the column
+/// right of the data columns) and of each column header, and import checks them against
+/// the workbook: a mismatch - rejection of the whole table (<see cref="ImportMessageKeys.LayoutChanged"/>).
 ///
-/// ⛔ V7-01: підписи на місці ще не означають, що на місці значення. Сортування лише
-/// стовпців даних без стовпця підписів (Excel це дозволяє, якщо не розширити виділення)
-/// і перестановка рядків з ОДНАКОВИМ підписом лишають підписи як були. Тому після
-/// підписів звіряються відбитки введених комірок (<see cref="ExcelRowRef.Cells"/>):
-/// якщо серед змінених рядків є цикл «рядок A тепер має те, що на експорті мав B,
-/// B — те, що мав C, …, — те, що мав A», значення переставлено, а не виправлено —
-/// відмова таблиці. Цикл, а не рівність усього набору, — щоб одночасна правка
-/// іншого рядка не ховала перестановку. Копія рядка в інший (джерело не змінилося)
-/// циклу не дає — хибної відмови немає. Свідомий обмін значеннями двох рядків теж
-/// відмовляється: безпечний бік, такий обмін можна внести двома імпортами чи в сітці.
+/// ⛔ V7-01: labels in place do not yet mean values in place. Sorting only the
+/// data columns without the label column (Excel allows it if the selection is not extended)
+/// and swapping rows with an IDENTICAL label leave the labels as they were. So after the
+/// labels, fingerprints of entered cells (<see cref="ExcelRowRef.Cells"/>) are checked:
+/// if among the changed rows there is a cycle "row A now has what B had at export,
+/// B - what C had, ..., - what A had", the values were permuted, not corrected -
+/// the table is rejected. A cycle, not equality of the whole set, so that a simultaneous edit of
+/// another row does not hide the permutation. Copying one row into another (the source unchanged)
+/// gives no cycle - there is no false rejection. A deliberate swap of values between two rows is also
+/// rejected: the safe side, such a swap can be made with two imports or in the grid.
 ///
-/// ⚠ Межі, названі чесно. (1) Перестановка, у якій КОЖЕН переставлений рядок ще й
-/// виправлено, циклу не дає і не ловиться. (2) Книга без відбитків (вивантажена до
-/// Y5-01 / AN-118) звіряється як раніше — ніяк. (3) Рядки, що на експорті мали
-/// однакові значення, між собою не розрізняються — але й перестановка їх нічого не
-/// зсуває.
+/// ⚠ Limits, stated honestly. (1) A permutation in which EVERY permuted row is also
+/// corrected gives no cycle and is not caught. (2) A workbook without fingerprints (exported before
+/// Y5-01 / AN-118) is checked as before - not at all. (3) Rows that had
+/// identical values at export are not distinguished from each other - but permuting them shifts
+/// nothing either.
 ///
-/// ⚠ Правило відбитка — <see cref="CalculatedCellFingerprint.Of"/> (16 біт на комірку):
-/// колізія на одному рядку можлива (1/65 536), але перестановка зачіпає щонайменше
-/// два рядки, і пропуск усіх розбіжностей таблиці практично неможливий.
+/// ⚠ The fingerprint rule is <see cref="CalculatedCellFingerprint.Of"/> (16 bits per cell):
+/// a collision on a single row is possible (1/65 536), but a permutation touches at least
+/// two rows, and missing all the table's mismatches is practically impossible.
 /// </remarks>
 public static class LayoutFingerprint
 {
-    /// <summary>Стовпець підписів рядків блоку: перший праворуч від колонок даних (T4-04).</summary>
-    /// <param name="block">Блок карти.</param>
+    /// <summary>Row-label column of a block: the first one right of the data columns (T4-04).</summary>
+    /// <param name="block">Map block.</param>
     public static int LabelColumn(ExcelTableBlock block)
     {
         ArgumentNullException.ThrowIfNull(block);
@@ -48,9 +48,9 @@ public static class LayoutFingerprint
         return block.Columns.Count == 0 ? 1 : block.Columns.Max(c => c.Number) + 1;
     }
 
-    /// <summary>Блок із відбитками підписів рядків і заголовків колонок, узятими з аркуша.</summary>
-    /// <param name="worksheet">Аркуш книги, вже заповнений експортом.</param>
-    /// <param name="block">Блок карти.</param>
+    /// <summary>Block with fingerprints of row labels and column headers taken from the worksheet.</summary>
+    /// <param name="worksheet">Workbook worksheet, already filled by export.</param>
+    /// <param name="block">Map block.</param>
     public static ExcelTableBlock Stamp(IXLWorksheet worksheet, ExcelTableBlock block)
     {
         ArgumentNullException.ThrowIfNull(worksheet);
@@ -60,7 +60,7 @@ public static class LayoutFingerprint
 
         return block with
         {
-            // Групи заголовків: відбиток рядків груп (лише коли вони є - блок без груп не змінюється).
+            // Header groups: fingerprint of the group rows (only when they exist - a block without groups is unchanged).
             Groups = block.GroupRows is > 0 ? GroupsOf(worksheet, block) : block.Groups,
             Columns = [.. block.Columns.Select(column => column with
             {
@@ -74,11 +74,11 @@ public static class LayoutFingerprint
     }
 
     /// <summary>
-    /// Перша комірка книги, де підпис рядка чи заголовок колонки не збігся з відбитком
-    /// експорту; <c>null</c> — розкладка та сама (або відбитків немає).
+    /// The first workbook cell where a row label or column header did not match the export
+    /// fingerprint; <c>null</c> - the layout is the same (or there are no fingerprints).
     /// </summary>
-    /// <param name="worksheet">Аркуш книги.</param>
-    /// <param name="block">Блок карти.</param>
+    /// <param name="worksheet">Workbook worksheet.</param>
+    /// <param name="block">Map block.</param>
     public static (string? RowKey, string? ColumnCode, string Address)? FirstMismatch(
         IXLWorksheet worksheet, ExcelTableBlock block)
     {
@@ -104,7 +104,7 @@ public static class LayoutFingerprint
 
             if (!string.Equals(groups, now, StringComparison.Ordinal))
             {
-                // Перша розбіжна комірка: стовпець - за позицією у відбитку.
+                // First mismatching cell: the column - by position in the fingerprint.
                 for (var i = 0; i < now.Length / CalculatedCellFingerprint.Width; i++)
                 {
                     if (i * CalculatedCellFingerprint.Width + CalculatedCellFingerprint.Width > groups.Length
@@ -138,7 +138,7 @@ public static class LayoutFingerprint
         return PermutedRow(worksheet, block);
     }
 
-    /// <summary>Відбиток комірок рядків груп: рядок за рядком згори донизу, по комірці на колонку блоку.</summary>
+    /// <summary>Fingerprint of the group-row cells: row by row top to bottom, one cell per block column.</summary>
     private static string GroupsOf(IXLWorksheet worksheet, ExcelTableBlock block)
     {
         var builder = new System.Text.StringBuilder();
@@ -155,8 +155,8 @@ public static class LayoutFingerprint
     }
 
     /// <summary>
-    /// V7-01: перший рядок циклу перестановки значень серед рядків, чиї введені комірки
-    /// змінено після експорту; <c>null</c> — циклу немає (або відбитків комірок немає).
+    /// V7-01: the first row of a value-permutation cycle among rows whose entered cells
+    /// were changed after export; <c>null</c> - no cycle (or no cell fingerprints).
     /// </summary>
     private static (string? RowKey, string? ColumnCode, string Address)? PermutedRow(
         IXLWorksheet worksheet, ExcelTableBlock block)
@@ -185,8 +185,8 @@ public static class LayoutFingerprint
             return null;
         }
 
-        // Ребро i → j: рядок i тепер має те, що на експорті мав рядок j (j ≠ i, бо в i
-        // книга ≠ експорт). Цикл у цьому графі — значення переставлено.
+        // Edge i → j: row i now has what row j had at export (j ≠ i, because in i
+        // the workbook ≠ export). A cycle in this graph - the values were permuted.
         var byStored = new Dictionary<string, List<int>>(StringComparer.Ordinal);
 
         for (var i = 0; i < changed.Count; i++)
@@ -201,7 +201,7 @@ public static class LayoutFingerprint
         }
 
         var empty = new List<int>();
-        var state = new byte[changed.Count]; // 0 — не відвідано, 1 — на стеку, 2 — завершено.
+        var state = new byte[changed.Count]; // 0 - not visited, 1 - on the stack, 2 - done.
 
         for (var start = 0; start < changed.Count; start++)
         {
@@ -210,7 +210,7 @@ public static class LayoutFingerprint
                 continue;
             }
 
-            // Ітеративний DFS: глибина графа — кількість рядків таблиці, рекурсія тут зайва.
+            // Iterative DFS: the graph depth is the number of table rows, recursion is unnecessary here.
             var stack = new Stack<(int Node, int Edge)>();
             stack.Push((start, 0));
             state[start] = 1;

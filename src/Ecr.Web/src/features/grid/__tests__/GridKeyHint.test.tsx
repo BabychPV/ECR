@@ -5,7 +5,7 @@ import { MantineProvider } from '@mantine/core';
 import { GridKeyHint } from '../GridKeyHint';
 import { isRecalculateKey, isRefreshKey, isTypingOrDialogTarget } from '../shortcutKey';
 
-/** `UI-41`: видима підказка клавіш і довідка «Keyboard shortcuts». */
+/** `UI-41`: visible key hint and the "Keyboard shortcuts" help. */
 function show(readOnly: boolean): void {
   render(
     <MantineProvider>
@@ -74,7 +74,7 @@ describe('isRefreshKey (LIVE-REFRESH B3)', () => {
     expect(isRefreshKey({ ...base, altKey: true })).toBe(false);
     expect(isRefreshKey({ ...base, metaKey: true })).toBe(false);
     expect(isRefreshKey({ ...base, code: 'F9', key: 'F9' })).toBe(false);
-    // Не перетинається з чинними клавішами сітки.
+    // Does not overlap with the grid's existing keys.
     expect(isRecalculateKey(base)).toBe(false);
   });
 

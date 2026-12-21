@@ -16,15 +16,15 @@ import { SourceEventsKeys } from './sourceEventsData';
 type Editing = { readonly mode: 'create' } | { readonly mode: 'edit'; readonly map: RowWindowMap };
 
 /**
- * Прив'язки PI за вікном рядка сутності джерела (HSE301 A1, FEATURE-HSE301-VIEW §4.4): колонка-ціль, вікно,
- * селектор, згортка, кількість джерел і стан; для `Integration.Manage` — створення, зміна, пауза/відновлення й
- * видалення.
+ * PI bindings by the row window of a source entity (HSE301 A1, FEATURE-HSE301-VIEW §4.4): target column, window,
+ * selector, folding, number of sources and state; for `Integration.Manage`: create, change, pause/resume and
+ * delete.
  *
- * ⚠ Розділ вкладки «Події з PI» і вантажиться ліниво (`import()` у `SourceEventsTab`): сторінка джерел і тим
- * паче сторінка документа його не обчислюють, доки вкладку не відкрито.
+ * ⚠ A section of the "PI events" tab, loaded lazily (`import()` in `SourceEventsTab`): the sources page and even more so
+ * the document page do not evaluate it until the tab is opened.
  *
- * ⛔ `canManage = false` — кнопок НЕМАЄ, а не вимкнені. Видалення прив'язки з уже підтягнутими значеннями сервер
- * відхиляє (`409 rowWindowMapHasValues`): причина показується текстом сервера, а вихід — пауза поруч.
+ * ⛔ `canManage = false` means the buttons are ABSENT, not disabled. The server rejects deleting a binding with already pulled values
+ * (`409 rowWindowMapHasValues`): the reason is shown as the server text, and the way out is the pause next to it.
  */
 export function RowWindowMapsPanel({
   sourceEntityId,
@@ -33,7 +33,7 @@ export function RowWindowMapsPanel({
   canManage,
 }: {
   readonly sourceEntityId: number;
-  /** Сутності цього з'єднання — адресати джерел у формі. */
+  /** Entities of this connection: source targets in the form. */
   readonly entities: readonly SourceEntityStatus[];
   readonly documents: readonly DocumentSummary[];
   readonly canManage: boolean;
@@ -52,14 +52,14 @@ export function RowWindowMapsPanel({
   };
 
   const toggle = useMutation({
-    // ⚠ Відмову показує `ErrorAlert` у рендері — без `handled` сітка додала б тост (L9-01).
+    // ⚠ The refusal is shown by `ErrorAlert` in the render: without `handled` the grid would add a toast (L9-01).
     meta: { handled: true },
     mutationFn: (map: RowWindowMap) => updateRowWindowMap(map.id, toggleActiveRequest(map)),
     onSuccess: (map) => {
       refresh();
       showDone(map.isActive ? t('rowWindow.resumed') : t('rowWindow.paused'));
     },
-    // AN-40 / L9-06: `409` зі старим `rowVersion` повторювався б на кожне натискання до оновлення сторінки.
+    // AN-40 / L9-06: a `409` with a stale `rowVersion` would repeat on every click until the page is refreshed.
     onError: (error) => {
       if (error instanceof EcrApiError && error.problem.status === 409) refresh();
     },

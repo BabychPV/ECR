@@ -9,19 +9,19 @@ import type { MyEditAssignment } from '@/features/editAssignments/types';
 import { MyTasksSection } from './MyTasksSection';
 
 /**
- * Секції «Assigned to me» і «Awaiting my validation» у шухляді «My tasks» (DESIGN-OWNER-EDIT-GRANTS §7).
+ * The "Assigned to me" and "Awaiting my validation" sections in the "My tasks" drawer (DESIGN-OWNER-EDIT-GRANTS §7).
  *
- * Прецедент - `StaleDocumentsSection`: порожні/завантажувальні стани мовчать, відмова видима.
- * ⚠ `404`/`403` від сервера (передач ще немає на цьому стенді) - порожній стан, а не помилка (`getMyEditAssignments`):
- * інакше шухляда «My tasks» писала б «не вдалося завантажити» КОЖНОМУ користувачу. Дані - лише
- * рядки викликача. Статус - текстом (не лише кольором); коментар повернення - екранований текст React.
+ * Precedent - `StaleDocumentsSection`: empty/loading states are silent, a refusal is visible.
+ * ⚠ `404`/`403` from the server (there are no handovers on this stand yet) - an empty state, not an error (`getMyEditAssignments`):
+ * otherwise the "My tasks" drawer would write "failed to load" to EVERY user. The data is only
+ * the caller's rows. The status is text (not colour alone); the return comment is escaped React text.
  */
 export function EditAssignmentsSection({
   opened,
   onNavigate,
 }: {
   readonly opened: boolean;
-  /** Перехід на документ: шухляда закривається, інакше лишається поверх нього. */
+  /** Navigate to the document: the drawer closes, otherwise it stays on top of it. */
   readonly onNavigate?: (() => void) | undefined;
 }): JSX.Element | null {
   const query = useMyEditAssignments(opened);
@@ -55,7 +55,7 @@ export function EditAssignmentsSection({
         validate
         onNavigate={onNavigate}
       />
-      {/* ✎ P-1129-ACCESS (AC-9): надіслане власникові — довідка (відкликати можна в документі); у лічильник не входить. */}
+      {/* ✎ P-1129-ACCESS (AC-9): sent to the owner — a reference (it can be withdrawn in the document); not counted in the counter. */}
       <AssignmentGroup
         id="my-tasks-sent"
         title={t('myTasks.sentToOwner')}
@@ -98,7 +98,7 @@ function AssignmentGroup({
                     && ` · ${t('myTasks.edit.filledAt', { date: formatDateTime(item.statusChangedAt) })}`}
                 </Text>
               </div>
-              {/* ✎ P-1129-ACCESS (AC-12): строк минув - передача вже не відкриває документ; позначка текстом, не лише кольором. */}
+              {/* ✎ P-1129-ACCESS (AC-12): the deadline has passed - the handover no longer opens the document; the mark is text, not colour alone. */}
               {item.isOverdue === true ? (
                 <Badge variant="light" color="statusError" data-testid="edit-assignment-overdue">
                   {t('myTasks.edit.status.Overdue')}
@@ -143,7 +143,7 @@ function AssignmentGroup({
   );
 }
 
-/** Позначення стану: `Returned` - warn, `Filled` - info, `Assigned` - нейтральний (зелене «все гаразд» не вживаємо). */
+/** Marking of the state: `Returned` - warn, `Filled` - info, `Assigned` - neutral (we do not use a green "all is well"). */
 function statusColor(status: MyEditAssignment['status']): string {
   if (status === 'Returned') return 'yellow';
   if (status === 'Filled') return 'blue';
@@ -151,7 +151,7 @@ function statusColor(status: MyEditAssignment['status']): string {
   return 'gray';
 }
 
-/** Літерали ключів, а не шаблон: сторожі каталогу шукають `t('…')` статично. */
+/** Literals of keys, not a template: the catalogue guards search for `t('…')` statically. */
 function statusLabel(status: MyEditAssignment['status']): string {
   if (status === 'Returned') return t('myTasks.edit.status.Returned');
   if (status === 'Filled') return t('myTasks.edit.status.Filled');

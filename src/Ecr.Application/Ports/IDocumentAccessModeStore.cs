@@ -2,7 +2,7 @@ using Ecr.Domain.Entities.Documents;
 
 namespace Ecr.Application.Ports;
 
-/// <summary>✎ P-1129-ACCESS (порція 4): перемикання режиму доступу до документів проєкту. Усе — в транзакції викликача.</summary>
+/// <summary>✎ P-1129-ACCESS (batch 4): switching the project's document access mode. Everything — in the caller's transaction.</summary>
 public interface IDocumentAccessModeStore
 {
     /// <summary>
@@ -14,7 +14,7 @@ public interface IDocumentAccessModeStore
     public Task<Project?> FindForUpdateAsync(int projectId, CancellationToken ct);
 
     /// <summary>
-    /// Що заважає ввімкнути режим власника: подані аркуші, подані (не погоджені) передачі, діючі передачі від не-власника.
+    /// What prevents enabling the owner mode: submitted sheets, submitted (not approved) assignments, active assignments from a non-owner.
     /// </summary>
     /// <param name="projectId">Проєкт.</param>
     /// <param name="utcNow">Момент: передачі, чий строк минув, не рахуються.</param>
@@ -22,8 +22,8 @@ public interface IDocumentAccessModeStore
     public Task<IReadOnlyList<AccessModeBusyItem>> ListBusyAsync(int projectId, DateTime utcNow, CancellationToken ct);
 
     /// <summary>
-    /// ✎ access-med AC-6: ПОВНІ кількості причин за видами (<see cref="AccessModeBusyItem.Submitted"/> тощо) — перелік
-    /// <see cref="ListBusyAsync"/> обрізаний, кількості у відмові не мають бути обрізані.
+    /// ✎ access-med AC-6: FULL counts of reasons by kind (<see cref="AccessModeBusyItem.Submitted"/> etc.) — the list of
+    /// <see cref="ListBusyAsync"/> is truncated, counts in the refusal must not be truncated.
     /// </summary>
     /// <param name="projectId">Проєкт.</param>
     /// <param name="utcNow">Момент.</param>
@@ -54,12 +54,12 @@ public sealed record AccessModeBusyItem(
     long? AssignmentId,
     int RecipientCount)
 {
-    /// <summary>Аркуш подано й ще не затверджено.</summary>
+    /// <summary>The sheet is submitted and not yet approved.</summary>
     public const string Submitted = "SubmittedSheet";
 
-    /// <summary>Виконавець надіслав власникові, власник ще не погодив.</summary>
+    /// <summary>The assignee sent it to the owner, the owner has not approved it yet.</summary>
     public const string Filled = "FilledAssignment";
 
-    /// <summary>Передачу видав не власник документа (B3): у режимі власника вона не діє.</summary>
+    /// <summary>The assignment was issued by someone other than the document owner (B3): in owner mode it has no effect.</summary>
     public const string Foreign = "ForeignAssignment";
 }

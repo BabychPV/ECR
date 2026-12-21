@@ -12,23 +12,23 @@ import { can, useSession, type MeDto } from '@/shared/session/useSession';
 import { activeLocksByRow, pickedRowKeys, type LockTable } from './rowLockModel';
 import { useRowLocksRefresh } from './useRowLocks';
 
-// ⛔ D-132: діалог і перелік — окремі чанки, з першим відкриттям (сітка документа їх не тягне).
+// ⛔ D-132: the dialog and the list are separate chunks, on first open (the document grid does not pull them).
 const RowLockDialog = lazy(() => import('./RowLockDialog'));
 const RowLocksPanel = lazy(() => import('./RowLocksPanel'));
 
-/** Право, з яким сервер приймає блокування й зняття будь-чийого блокування (`Document.RowLock`, B75). */
+/** The right with which the server accepts locking and unlocking anyone's lock (`Document.RowLock`, B75). */
 export const RowLockPermission = 'Document.RowLock';
 
 /**
- * ✎ B143 (D-538): чи показувати «Заблокувати рядки…».
+ * ✎ B143 (D-538): whether to show «Lock rows…».
  *
- * Рішення — СЕРВЕРА: `DocumentSummary.canLockRows` рахується тим самим правилом, що й `POST …/row-locks` (носій
- * `Document.RowLock` або власник документа з Write на таблицю; симуляція, архів, архівація й закритий період — ні).
- * `true` — показати (і власникові без права, якого `/me` не знає); `false` — не показувати навіть носієві права:
- * сервер однаково відмовив би.
+ * The decision is the SERVER's: `DocumentSummary.canLockRows` is computed by the same rule as `POST …/row-locks` (a holder of
+ * `Document.RowLock` or the document owner with Write on the table; simulation, archive, archiving and a closed period — no).
+ * `true` — show (also for an owner without the right, which `/me` does not know); `false` — do not show even to a rights holder:
+ * the server would refuse anyway.
  *
- * ⚠ Прапорця немає (`undefined`/`null`: картка ще не дійшла, картка без періоду, старіший сервер) — запасне правило
- * до B143: право `Document.RowLock` з `/me`.
+ * ⚠ No flag (`undefined`/`null`: the card has not arrived yet, a card without a period, an older server) — the fallback rule
+ * from before B143: the `Document.RowLock` right from `/me`.
  */
 export function mayLockRows(canLockRows: boolean | null | undefined, me: MeDto | undefined): boolean {
   if (typeof canLockRows === 'boolean') return canLockRows;
@@ -42,23 +42,23 @@ interface RowLockControlProps {
   readonly tableInstanceId: number;
   readonly table: LockTable;
   readonly slice: TableSliceDto;
-  /** Блокування цієї таблиці (чинні й ще не початі). */
+  /** Locks of this table (current and not yet started). */
   readonly locks: readonly RowLockDto[];
 }
 
 /**
- * ✎ B139 (B75): дії блокування рядків у рядку кнопок сітки.
+ * ✎ B139 (B75): row locking actions in the grid button row.
  *
- * - «Заблокувати рядки…» — за рішенням сервера `canLockRows` у картці документа (`mayLockRows`); діє на виділені
- *   рядки (діапазон або рядок фокусної комірки). Без виділення кнопка вимкнена з причиною (видно й читалці).
- * - «Заблоковані рядки: N» — перелік блокувань таблиці зі «Зняти»; лише коли блокування є.
+ * - «Lock rows…» — by the server's `canLockRows` decision in the document card (`mayLockRows`); acts on the selected
+ *   rows (a range or the row of the focused cell). Without a selection the button is disabled with a reason (also visible to a screen reader).
+ * - «Locked rows: N» — the table's lock list with «Unlock»; only when there are locks.
  */
 export function RowLockControl({ documentId, periodKey, tableInstanceId, table, slice, locks }: RowLockControlProps): JSX.Element | null {
   const session = useSession();
   /*
-   * ✎ B143: картку (`GET /documents/{id}?periodKey=`) вантажить `DocumentPage` під тим самим ключем; тут — лише
-   * ПІДПИСКА на кеш (`enabled: false`, без власного запиту), тож кнопка з'являється, щойно картка дійшла, і
-   * йде за нею після зміни періоду чи інвалідації.
+   * ✎ B143: the card (`GET /documents/{id}?periodKey=`) is loaded by `DocumentPage` under the same key; here only a
+   * SUBSCRIPTION to the cache (`enabled: false`, no request of its own), so the button appears as soon as the card arrives and
+   * follows it after a period change or invalidation.
    */
   const card = useQuery<DocumentSummary>({ queryKey: queryKeys.document.summary(documentId, periodKey), enabled: false });
   const allowed = mayLockRows(card.data?.canLockRows, session.data);

@@ -6,9 +6,9 @@ import { columnTotals } from '../gridTotals';
 import { decimalTextOf } from '../rounding';
 
 /**
- * `P2` (T3_00, 232 колонки): швидкі шляхи розбору десяткового й кеш підсумків не мають
- * права змінити жодного результату. Еталон — повільний шлях: той самий текст в
- * обрамленні пробілами не збігається зі швидким regex-ом і йде через `readNumber`.
+ * `P2` (T3_00, 232 columns): the fast paths of decimal parsing and the totals cache have no
+ * right to change any result. The reference is the slow path: the same text
+ * framed by spaces does not match the fast regex and goes through `readNumber`.
  */
 
 function rng(seed: number): () => number {
@@ -109,7 +109,7 @@ describe('columnTotals: підсумки незайманих колонок к�
     expect(edited.get('A')).toEqual({ sum: '12.25', count: 2 });
     expect(edited.get('B')).toEqual({ sum: '30', count: 2 });
 
-    // правку скасовано — повертається сума зрізу, а не сума правки
+    // edit cancelled - the slice total is returned, not the edit total
     expect(columnTotals(slice, {}).get('A')).toEqual({ sum: '3.75', count: 2 });
   });
 

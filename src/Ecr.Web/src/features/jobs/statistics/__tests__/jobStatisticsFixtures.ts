@@ -1,6 +1,6 @@
 import type { JobStatistics, JobStatisticsGroup, JobStatisticsTotals } from '../jobStatisticsModel';
 
-/** Показники періоду; тест перекриває лише те, про що він. */
+/** The period indicators; the test overrides only what it is about. */
 export function totals(over: Partial<JobStatisticsTotals> = {}): JobStatisticsTotals {
   return { runs: 40, totalMs: 1_200_000, medianMs: 12_000, p95Ms: 90_000, maxMs: 300_000, avgWaitMs: 4_000, failed: 0, failedMs: 0, cancelled: 0, ...over };
 }
@@ -30,10 +30,10 @@ export function group(over: Partial<JobStatisticsGroup> = {}): JobStatisticsGrou
 }
 
 /**
- * Тиждень 30.11–06.12.2026 (місцевий час): перерахунок документів сповільнився вдвічі, у вівторок о 10-й задачі чекали
- * в черзі 3 хв, два запуски впали й забрали 2 хв.
+ * The week 30.11-06.12.2026 (local time): document recalculation slowed twofold, on Tuesday at 10 the jobs waited
+ * in the queue for 3 min, two runs failed and took 2 min.
  *
- * ⚠ Моменти годин — `Date` місцевого часу, переведені в ISO: тест не залежить від часового поясу машини.
+ * ⚠ The hour moments are local-time `Date`s converted to ISO: the test does not depend on the machine time zone.
  */
 export function weekStatistics(over: Partial<JobStatistics> = {}): JobStatistics {
   return {
@@ -76,7 +76,7 @@ export function weekStatistics(over: Partial<JobStatistics> = {}): JobStatistics
   };
 }
 
-/** Заглушка сервера статистики: запам'ятовує адреси, віддає одну й ту саму відповідь; журнал задач — порожній. */
+/** A statistics server stub: remembers the addresses, returns the same answer; the job log is empty. */
 export function statisticsFetch(body: JobStatistics, requested: string[]): (input: RequestInfo | URL) => Promise<Response> {
   return (input) => {
     const url = String(input);

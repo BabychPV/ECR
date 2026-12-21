@@ -10,10 +10,10 @@ import { setSourceEntityActive, SourceEntitiesQueryKey } from './sourceEntityApi
 import { sourceEntityLabel } from './sourceEntityKind';
 
 /**
- * Вмикання й вимикання ОКРЕМОЇ сутності збору (fx-source-entity-active-toggle; людина 16.12 — замість правки бази).
+ * Enabling and disabling a SINGLE collection entity (fx-source-entity-active-toggle; human 16.12 — instead of editing the database).
  *
- * ⚠ Сутність, з якої читає потік зовнішнього розрахунку (`calcLabel`), вимикається лише після підтвердження з НАЗВОЮ
- * розрахунку: він не отримуватиме нових даних, доки сутність не ввімкнуть. Решта — одразу: дія зворотна.
+ * ⚠ An entity from which an external calculation stream reads (`calcLabel`) is disabled only after a confirmation with the calculation
+ * NAME: it will receive no new data until the entity is enabled. The rest — at once: the action is reversible.
  */
 export function SourceEntityActiveToggle({
   entity,
@@ -21,15 +21,15 @@ export function SourceEntityActiveToggle({
   compact = true,
 }: {
   readonly entity: SourceEntityStatus;
-  /** Розрахунок, що читає цю сутність; `null` — не читає жоден. */
+  /** The calculation that reads this entity; `null` — none reads. */
   readonly calcLabel: string | null;
-  /** Мала кнопка рядка таблиці (xs); false — типова кнопка шапки сторінки. */
+  /** A small table row button (xs); false — the default page header button. */
   readonly compact?: boolean;
 }): JSX.Element {
   const queryClient = useQueryClient();
   const [confirming, setConfirming] = useState(false);
   const label = sourceEntityLabel(entity);
-  // Рядок таблиці — мала кнопка шкали; шапка сторінки — типова (як «Read now» поруч).
+  // A table row — a small scale button; the page header — the default (like "Read now" next to it).
   const sizeProps = compact ? ({ size: 'xs' } as const) : {};
   const toggle = useMutation({
     mutationFn: (isActive: boolean) => setSourceEntityActive(entity.id, isActive),
@@ -68,7 +68,7 @@ export function SourceEntityActiveToggle({
   );
 }
 
-/** Сірий чип «Вимкнено» поруч із назвою сутності (той самий текст, що й у картці з'єднання). */
+/** A grey "Disabled" chip next to the entity name (the same text as in the connection card). */
 export function InactiveEntityChip({ code }: { readonly code: string }): JSX.Element {
   return (
     <Badge size="xs" variant="outline" color="gray" tt="none" style={{ flexShrink: 0 }} data-entity-inactive={code}>

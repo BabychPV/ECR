@@ -1,68 +1,68 @@
 /**
- * Переходи робочого процесу аркуша — **дзеркало домену**, не друге правило.
+ * Sheet workflow transitions: a **mirror of the domain**, not a second rule.
  *
- * ⛔ Джерело істини — `src/Ecr.Domain/Entities/Documents/ApprovalState.cs`:
- * саме там `Submit`, `Approve`, `Reject` і `Reopen` відмовляють із
- * `ECR-DOC-0409`, і саме сервер лишається тим, хто вирішує. Тут — відповідь
- * на інше питання: **яку кнопку взагалі показувати**. Кнопка «Затвердити» на
- * чернетці не помилка доступу, а обіцянка, якої стан аркуша не виконує.
+ * ⛔ The source of truth is `src/Ecr.Domain/Entities/Documents/ApprovalState.cs`:
+ * that is where `Submit`, `Approve`, `Reject` and `Reopen` refuse with
+ * `ECR-DOC-0409`, and the server remains the one that decides. Here is the answer
+ * to a different question: **which button to show at all**. An "Approve" button on a
+ * draft is not an access error but a promise the sheet state does not keep.
  *
- * ⚠ Таблиця одна на весь клієнт і винесена з компонентів навмисно. Розкладена
- * по місцях використання, вона розійшлася б із доменом мовчки — а перевірити
- * це можна було б лише клікаючи. Сторож `Клієнтські_переходи_збігаються_з_доменом`
- * читає обидва файли і падає, щойно вони розходяться.
+ * ⚠ There is one table for the whole client and it is kept out of the components on purpose. Spread
+ * across the places of use, it would silently diverge from the domain, and checking
+ * that would only be possible by clicking. The guard `Клієнтські_переходи_збігаються_з_доменом`
+ * reads both files and fails as soon as they diverge.
  *
- * ⚠ Скалярного статусу документа не існує (`D-93`): стан живе на парі
- * `аркуш × період`, і кожна дія адресує саме її.
+ * ⚠ There is no scalar document status (`D-93`): the state lives on the pair
+ * `sheet × period`, and every action addresses exactly that.
  */
 
-/** Стан аркуша за період; значення приходять із сервера як є. */
+/** Sheet state for a period; values come from the server as is. */
 export type SheetState = 'Draft' | 'Submitted' | 'Approved' | 'Rejected';
 
-/** Дія робочого процесу. */
+/** Workflow action. */
 export type WorkflowAction = 'submit' | 'approve' | 'reject' | 'reopen' | 'recall';
 
 /**
- * Стани, у яких дія має сенс.
+ * States in which an action makes sense.
  *
- * ⛔ Це НЕ права. Право каже, чи людині взагалі можна; стан каже, чи є що
- * робити. Обидві умови потрібні, і жодна не замінює іншу: маршрут погодження
- * рахує сервер (`IAccessDecisionService.CanApproveAsync`), і клієнт його не
- * відтворює — саме тому тут немає жодної згадки про ролі.
+ * ⛔ These are NOT permissions. A permission says whether the person may at all; the state says whether there is
+ * anything to do. Both conditions are needed and neither replaces the other: the approval route
+ * is computed by the server (`IAccessDecisionService.CanApproveAsync`), and the client does not
+ * reproduce it, which is why there is no mention of roles here.
  */
 export const AllowedIn: Readonly<Record<WorkflowAction, readonly SheetState[]>> = {
-  // Подати можна чернетку або відхилений аркуш — повторне подання поданого
-  // перезаписало б момент і автора, на яких тримається зріз (ФВ-5.7).
+  // A draft or a rejected sheet can be submitted: resubmitting a submitted one
+  // would overwrite the moment and author the slice rests on (FR-5.7).
   submit: ['Draft', 'Rejected'],
 
-  // Затвердити й відхилити — лише подане.
+  // Approve and reject: only for submitted.
   approve: ['Submitted'],
   reject: ['Submitted'],
 
-  // Повернути в роботу — подане або затверджене; повторне подання створює
-  // НОВИЙ зріз, старий лишається назавжди (ФВ-9.17).
+  // Return to work: submitted or approved; resubmission creates a
+  // NEW slice, the old one stays forever (FR-9.17).
   reopen: ['Submitted', 'Approved'],
 
-  // Відкликати — лише подане (`BE-31`). ⚠ Стан — не вся умова: «автор подання»
-  // і «жоден крок не підписано» вирішує сервер (`GET …/recall`), не ця таблиця.
+  // Recall: only submitted (`BE-31`). ⚠ State is not the whole condition: "author of the submission"
+  // and "no step signed" are decided by the server (`GET …/recall`), not by this table.
   recall: ['Submitted'],
 };
 
-/** Чи має сенс дія в цьому стані. */
+/** Whether the action makes sense in this state. */
 export function isAllowed(action: WorkflowAction, state: string): boolean {
   return (AllowedIn[action] as readonly string[]).includes(state);
 }
 
 /**
- * Дії, які вимагають причини.
+ * Actions that require a reason.
  *
- * ⛔ Причина обов'язкова в домені (`ECR-DOC-0422`), і питати її має інтерфейс,
- * а не відмова сервера. Відхилення без пояснення повертає роботу тому, хто не
- * знає, що виправляти, — і цикл повторюється (ФВ-5.15).
+ * ⛔ A reason is mandatory in the domain (`ECR-DOC-0422`), and the interface must ask for it,
+ * not the server's refusal. A rejection without an explanation returns the work to someone who does not
+ * know what to fix, and the cycle repeats (FR-5.15).
  */
 export const NeedsReason: readonly WorkflowAction[] = ['reject', 'reopen', 'recall'];
 
-/** Чи потрібна причина для дії. */
+/** Whether a reason is needed for the action. */
 export function needsReason(action: WorkflowAction): boolean {
   return NeedsReason.includes(action);
 }

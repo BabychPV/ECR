@@ -2,12 +2,12 @@ using Ecr.Application.Documents.Dto;
 
 namespace Ecr.Application.Ports;
 
-/// <summary>Експорт документа у <c>.xlsx</c>.</summary>
+/// <summary>Export of a document to <c>.xlsx</c>.</summary>
 public interface IExcelExporter
 {
     /// <summary>
-    /// Формує книгу. Довга операція — виконується у фоні з прогресом
-    /// (бюджет 10 с p95, tz/08 §8.2).
+    /// Builds the workbook. A long operation — runs in the background with progress
+    /// (budget 10 s p95, tz/08 §8.2).
     /// </summary>
     /// <param name="documentId">Документ.</param>
     /// <param name="options">Режим: тільки значення чи з формулами.</param>
@@ -15,11 +15,11 @@ public interface IExcelExporter
     public Task<Stream> ExportAsync(long documentId, ExcelExportOptions options, CancellationToken ct);
 }
 
-/// <summary>Налаштування експорту.</summary>
-/// <param name="IncludeFormulas">Транслювати наші вирази в Excel-синтаксис (ФВ-4.2).</param>
-/// <param name="IncludeStyles">Переносити стилі шаблону.</param>
-/// <param name="Language">Мова заголовків.</param>
-/// <param name="PeriodKey">Період вивантаження (R-A6).</param>
+/// <summary>Export settings.</summary>
+/// <param name="IncludeFormulas">Translate our expressions to Excel syntax (FR-4.2).</param>
+/// <param name="IncludeStyles">Carry over template styles.</param>
+/// <param name="Language">Header language.</param>
+/// <param name="PeriodKey">Export period (R-A6).</param>
 /// <remarks>
 /// ⚠ <paramref name="PeriodKey"/> обовʼязковий, і це не зручність. Усе інше в
 /// системі — подання, затвердження, перерахунок — працює <b>за період</b>;
@@ -39,8 +39,8 @@ public interface IExcelExporter
 /// немає): такий експорт іде без фільтра, як і було. Нові завдання несуть
 /// списки завжди, хай і порожні.
 /// </remarks>
-/// <param name="HiddenTableDefIds">Таблиці, яких немає в книзі.</param>
-/// <param name="HiddenColumnDefIds">Колонки, яких немає в книзі.</param>
+/// <param name="HiddenTableDefIds">Tables absent from the workbook.</param>
+/// <param name="HiddenColumnDefIds">Columns absent from the workbook.</param>
 /// <param name="DocumentBusinessKey">
 /// Аудит 2026-11 X-4: File Number (<c>BusinessKey</c>) документа для аркуша шапки; <c>null</c> — рядка немає
 /// (завдання до X-4 у черзі). Заповнює <c>ExportDocumentHandler</c>, не тіло запиту.

@@ -25,7 +25,7 @@ export function mentionTaskHref(
   const query = new URLSearchParams({
     ...(sheet === null ? {} : { sheet }),
     periodKey: String(task.periodKey),
-    // TC02: a mention in a copy's chat leads to THAT copy (`КОД#sheetCopyId`; `DocumentPage` opens its sheet).
+    // TC02: a mention in a copy's chat leads to THAT copy (`CODE#sheetCopyId`; `DocumentPage` opens its sheet).
     table: chatKey(task.tableCode, task.sheetCopyId),
     panel: DiscussionPanelValue,
   });

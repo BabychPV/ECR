@@ -16,16 +16,16 @@ import { bindingColumns } from './BindingsListColumns';
 import { BindingModes, bindingDetailPath, filterRows, rowStats, ScanPageSize, type BindingRow } from './scanModel';
 import { useBindingsScan } from './useBindingsScan';
 
-/** Право читання прив'язок (сервер: `Template.View`, `PermitBindingsController`). */
+/** Right to read bindings (server: `Template.View`, `PermitBindingsController`). */
 export const BindingsViewPermission = 'Template.View';
 
 /**
- * Перелік прив'язок аркушів до пермітів (`/admin/permits/bindings`, макет `screens-permits.js` §5).
+ * List of sheet-to-permit bindings (`/admin/permits/bindings`, mockup `screens-permits.js` §5).
  *
- * ⛔ Сервер не має переліку «усі прив'язки» - вони читаються по версіях шаблонів. Тому екран читає порціями
- * (`ScanPageSize` шаблонів, до 4 запитів одночасно) і ЧЕСНО каже, скільки шаблонів охоплено; решту додає кнопка
- * «Check more». Помилка читання окремої версії не валить перелік - вона виноситься в смугу над таблицею.
- * ⚠ Лише читання: створюються й змінюються прив'язки на вкладці Permit версії шаблону.
+ * ⛔ The server has no «all bindings» list - they are read per template version. So the screen reads in portions
+ * (`ScanPageSize` templates, up to 4 requests at a time) and HONESTLY says how many templates are covered; the rest is added by the
+ * «Check more» button. A read error of a single version does not break the list - it is shown in a strip above the table.
+ * ⚠ Read-only: bindings are created and changed on the Permit tab of the template version.
  */
 export function BindingsListView(): JSX.Element {
   const navigate = useNavigate();
@@ -60,7 +60,7 @@ export function BindingsListView(): JSX.Element {
     </>
   );
 
-  // ⛔ Без права ні запитів, ні таблиці: сервер відповів би 403 на кожну версію. Поки сеанс не завантажено - скелет.
+  // ⛔ Without the right, no requests and no table: the server would answer 403 for every version. Until the session is loaded - a skeleton.
   if (sessionKnown && !mayView) {
     return (
       <Stack gap="md" data-list-page="">

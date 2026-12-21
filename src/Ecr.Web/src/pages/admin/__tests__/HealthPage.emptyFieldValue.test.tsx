@@ -5,18 +5,18 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { HealthPage } from '@/pages/admin/HealthPage';
 
 /**
- * UI-прохід, F7: рядок «Missing filegroups» не має бути порожньою клітинкою.
+ * UI pass, F7: the "Missing filegroups" row must not be an empty cell.
  *
- * ⛔ Порожнеча тут читається ДВОЯКО — «відсутніх груп немає» і «рядок не
- * завантажився», — а решта вісім рядків панелі мають значення, тобто один
- * порожній серед них виглядає саме як збій. Причина була в `String(value)`:
- * `missingFilegroups` і `limitations` — це СПИСКИ (`DatabaseHealthCheck.cs`),
- * а `String([])` — порожній рядок.
+ * ⛔ Emptiness here reads TWO ways — "there are no missing groups" and "the row did not
+ * load" — while the other eight rows of the panel have values, so a single
+ * empty one among them looks exactly like a failure. The cause was `String(value)`:
+ * `missingFilegroups` and `limitations` are LISTS (`DatabaseHealthCheck.cs`),
+ * and `String([])` is an empty string.
  *
- * ⚠ Власний зразок, а не спільний `health-response.json`: у спільному цих
- * полів немає взагалі (там лише `edition`/`rcsi`/`partitionsAhead`), тож
- * порожній список він не відтворює. Спільний зразок лишається доказом ФОРМИ
- * відповіді (`health.test.tsx`); цей тест — доказ показу порожнього значення.
+ * ⚠ Its own sample, not the shared `health-response.json`: the shared one has no such
+ * fields at all (only `edition`/`rcsi`/`partitionsAhead`), so
+ * it does not reproduce an empty list. The shared sample remains the proof of the response SHAPE
+ * (`health.test.tsx`); this test is the proof of displaying an empty value.
  */
 const report = {
   status: 'Healthy',
@@ -30,7 +30,7 @@ const report = {
       data: {
         edition: 'Enterprise Developer Edition (64-bit)',
         filegroups: ['PRIMARY', 'FG_FACTS_2026'],
-        // ⛔ Саме те, що бачить здорова система: жодної відсутньої групи.
+        // ⛔ Exactly what a healthy system shows: not a single missing group.
         missingFilegroups: [],
         limitations: [],
         partitionsAhead: 15,
@@ -63,10 +63,10 @@ function show(): void {
   );
 }
 
-/** Текст клітинки значення в рядку з цим підписом. */
+/** The text of the value cell in the row with this label. */
 async function valueOf(labelKey: string): Promise<string> {
   const label = await screen.findByText(`⟦${labelKey}⟧`);
-  // ⚠ UI-39: подробиці бази — перелік `KeyValue` (`<dl>`), як у макеті, а не таблиця.
+  // ⚠ UI-39: the database details are a `KeyValue` list (`<dl>`), as in the mockup, not a table.
   const item = label.closest('[data-key-value-item]');
 
   expect(item).not.toBeNull();
@@ -82,19 +82,19 @@ describe('Панель бази: порожнє значення видно', ()
   it('F7: порожній перелік відсутніх файлових груп показано знаком, а не порожньою клітинкою', async () => {
     show();
 
-    // ⛔ Головне твердження. Мутаційний доказ: повернути `String(value)`
-    // замість `fieldValue(value)` у `HealthPage.tsx` — і тут буде `''`.
+    // ⛔ Main assertion. Mutation proof: return `String(value)`
+    // instead of `fieldValue(value)` in `HealthPage.tsx` — and here it will be `''`.
     expect(await valueOf('health.database.missingFilegroups')).toBe('—');
 
-    // Той самий дефект був і в другому списку панелі.
+    // The same defect was in the panel's second list as well.
     expect(await valueOf('health.database.limitations')).toBe('—');
   });
 
   it('F7: непорожній перелік читається як перелік, а не як зліплений рядок', async () => {
     show();
 
-    // ⚠ `String(['PRIMARY','FG_FACTS_2026'])` дає `PRIMARY,FG_FACTS_2026` —
-    // без пробілу, тобто схоже на одне довге ім'я групи.
+    // ⚠ `String(['PRIMARY','FG_FACTS_2026'])` gives `PRIMARY,FG_FACTS_2026` —
+    // without a space, i.e. it looks like one long group name.
     expect(await valueOf('health.database.filegroups')).toBe('PRIMARY, FG_FACTS_2026');
   });
 

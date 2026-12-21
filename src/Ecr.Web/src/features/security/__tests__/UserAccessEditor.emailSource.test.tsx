@@ -7,8 +7,8 @@ import { UserAccessEditor } from '@/features/security/UserAccessEditor';
 import { testTheme } from '@/test/render';
 
 /**
- * ✎ integ-ad-email (16.12): картка користувача каже, звідки пошта — з AD (синхронізується) чи введена вручну
- * (звичайна підказка). Інакше адмін, виправивши адресу з AD, не знав би, що відтепер AD її не чіпає.
+ * ✎ integ-ad-email (16.12): the user card says where the email comes from: from AD (synchronised) or entered manually
+ * (a plain hint). Otherwise an admin who corrected an address from AD would not know that from now on AD no longer touches it.
  */
 
 const base: UserView = {

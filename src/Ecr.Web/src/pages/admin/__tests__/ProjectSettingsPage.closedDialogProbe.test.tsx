@@ -5,18 +5,18 @@ import { holdWrites, renderKeepMounted, settle } from '@/test/closedDialogProbe'
 import { gateReads, probeThreeWindows } from '@/test/stillOpenProbe';
 
 /**
- * B149, група «скидання після успіху → кнопка вимкнена»: «Change time zone» чернетки проєкту, що закрився
- * (ще в DOM) або ще чекає перечитування, не шле `PUT …/timezone` удруге.
+ * B149, group "reset after success → button disabled": "Change time zone" of a project draft that has closed
+ * (still in the DOM) or is still waiting for a re-read does not send `PUT …/timezone` a second time.
  *
- * Зонд на СПРАВЖНІЙ сторінці налаштувань (власник діалогу): вікно 2 — `await refresh()` (проєкти, потім
- * календар), діалог відкритий, `loading={changeTimeZone.isPending}` (вимкнена); вікно 3 —
- * `newTimeZoneId = null` → `disabled`, обробник теж мовчить (`if (newTimeZoneId !== null)`). ЗАКРИТО.
+ * Probe on the REAL settings page (the dialog owner): window 2 — `await refresh()` (projects, then
+ * the calendar), the dialog is open, `loading={changeTimeZone.isPending}` (disabled); window 3 —
+ * `newTimeZoneId = null` → `disabled`, the handler is silent too (`if (newTimeZoneId !== null)`). CLOSED.
  *
- * F13: шлях «вибрано, Cancel» на базі 0c1ec8ad9 був ВІДКРИТИЙ — «Cancel» пояс не скидає, діалог змонтований завжди,
- * клік по кнопці закритого `Modal` слав `PUT …/timezone`. Захист у обробнику: `if (!changingTimeZone || …) return`.
- * Мутаційний доказ: без `!changingTimeZone ||` — червоний другий тест (`expected [ 'PUT …/timezone' ] to deeply equal []`).
+ * F13: the path "selected, Cancel" on base 0c1ec8ad9 was OPEN — "Cancel" does not reset the zone, the dialog is always mounted,
+ * a click on the button of a closed `Modal` sent `PUT …/timezone`. The guard in the handler: `if (!changingTimeZone || …) return`.
+ * Mutation proof: without `!changingTimeZone ||` the second test goes red (`expected [ 'PUT …/timezone' ] to deeply equal []`).
  *
- * ⚠ Перелік поясів підмінено одним значенням (рендер ~600 опцій у jsdom — хвилини).
+ * ⚠ The time zone list is replaced with a single value (rendering ~600 options in jsdom takes minutes).
  */
 
 vi.mock('@/features/projects/timeZones', () => ({ timeZones: () => ['Asia/Atyrau'] }));
@@ -45,7 +45,7 @@ function read(url: string): unknown {
   if (url.endsWith('/api/v1/projects/7/periods')) {
     return { projectId: 7, periodKind: 'Monthly', currentPeriodMode: 'Auto', timeZoneId: 'Asia/Aqtau', policy: { id: 1, code: 'ECR-Standard', openOffsetDays: 0, graceOffsetDays: 15, hardCloseOffsetDays: 45, yearGraceOffsetDays: 45 }, periods: [] };
   }
-  // ✎ 15.12: розділ «Next-year project» тепер містить редактор отримувачів переходу року (перелік проєкту і ролі).
+  // ✎ 15.12: the "Next-year project" section now contains the year-rollover recipients editor (the project list and roles).
   if (url.endsWith('/api/v1/projects/7/rollover/recipients')) {
     return { projectId: 7, recipients: [], effectiveSource: 'Owner', effective: [], mailConfigured: true };
   }

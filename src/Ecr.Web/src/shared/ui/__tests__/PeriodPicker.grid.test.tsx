@@ -12,19 +12,19 @@ import { renderWithMantine } from '@/test/render';
 import { describe as describeViolations, findViolations } from '@/test/a11y';
 
 /**
- * UI-13: PeriodPicker за макетом — сітка періодів року, стан місяця і
- * «closes in N days · дата» (`docs/design/hybrid`, `kit.js` PeriodPicker,
+ * UI-13: PeriodPicker per the mockup - a grid of the year's periods, the month state and
+ * "closes in N days · date" (`docs/design/hybrid`, `kit.js` PeriodPicker,
  * `48-period-picker-open.png`).
  *
- * Що доводиться: (1) кнопка-календар відкриває сітку з 12 місяців, фокус — на
- * обраному; стрілки рухають фокус, Enter обирає ОДНИМ `onChange`, сітка
- * закривається, фокус повертається в поле; (2) Esc закриває й повертає фокус;
- * ↓ у полі відкриває сітку; (3) стан із календарів проєктів: чип «Open»,
- * значки й імена місяців у сітці, підпис «closes in»; проєкти, що
- * розходяться, — «Open in 1 of 2 projects», без чипа; (4) axe без порушень.
+ * What is proven: (1) the calendar button opens a grid of 12 months, focus is on
+ * the selected one; arrows move focus, Enter selects with ONE `onChange`, the grid
+ * closes, focus returns to the field; (2) Esc closes and returns focus;
+ * ↓ in the field opens the grid; (3) state from project calendars: the "Open" chip,
+ * icons and month names in the grid, the "closes in" label; projects that
+ * diverge - "Open in 1 of 2 projects", without a chip; (4) axe with no violations.
  */
 beforeAll(async () => {
-  // Сітка вантажиться лінивим чанком; прогрів, щоб «є/немає» не залежало від часу.
+  // The grid loads as a lazy chunk; warm-up so "present/absent" does not depend on time.
   await import('@/shared/ui/PeriodMonthGrid');
 });
 
@@ -89,7 +89,7 @@ describe('PeriodPicker: сітка періодів (UI-13)', () => {
     const grid = await screen.findByRole('dialog', { name: '⟦period.choose⟧' });
     const months = within(grid).getAllByRole('button');
     expect(months).toHaveLength(12);
-    // Обраний місяць позначений і отримує фокус.
+    // The selected month is marked and receives focus.
     const current = months.find((month) => month.getAttribute('aria-current') === 'true');
     expect(current?.getAttribute('data-period-key')).toBe('202609');
     expect(document.activeElement).toBe(current);
@@ -139,7 +139,7 @@ describe('PeriodPicker: сітка періодів (UI-13)', () => {
 
     const chip = await screen.findByTestId('period-state');
     expect(chip.textContent).toBe('⟦status.period.Open⟧');
-    // ⚠ Найраніше закриття серед проєктів: 12 днів, а не 20.
+    // ⚠ The earliest close among projects: 12 days, not 20.
     const deadline = screen.getByTestId('period-deadline').textContent ?? '';
     expect(deadline.startsWith('⟦status.period.Open⟧ · ⟦period.closesIn.other (count=12)⟧ · ')).toBe(true);
 
@@ -147,7 +147,7 @@ describe('PeriodPicker: сітка періодів (UI-13)', () => {
     const grid = await screen.findByRole('dialog');
     expect(within(grid).getByRole('button', { name: 'September 2026, ⟦status.period.Open⟧' })).toBeTruthy();
     expect(within(grid).getByRole('button', { name: 'August 2026, ⟦status.period.Closed⟧' })).toBeTruthy();
-    // Місяця без календаря стан не вигадується.
+    // A month without a calendar gets no invented state.
     expect(within(grid).getByRole('button', { name: 'October 2026' })).toBeTruthy();
   });
 
@@ -178,7 +178,7 @@ describe('summarizePeriodStates', () => {
       [{ periodKey: 202609, state: 'Grace', endsAt: at(20), graceEndsAt: at(10) }],
     ]);
 
-    // Закриття — `endsAt` (жорстке), а не `graceEndsAt` (початок пільги): P2-1.
+    // The close is `endsAt` (hard), not `graceEndsAt` (start of the grace period): P2-1.
     expect(states.get(202609)).toEqual({ state: 'Open', uniform: false, inState: 1, total: 2, closesAt: at(30), closesZone: 'UTC' });
     expect(states.get(202608)).toEqual({ state: 'Closed', uniform: true, inState: 1, total: 1, closesAt: null, closesZone: 'UTC' });
   });

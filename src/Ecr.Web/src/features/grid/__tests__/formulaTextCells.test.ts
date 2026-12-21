@@ -3,8 +3,8 @@ import type { ColumnDto } from '@/api/types';
 import { cellDisplay } from '../cellValue';
 
 /**
- * Текстовий результат Formula/Calculated-колонки (міст, «No - Нет») показується
- * текстом як є; числовий — форматується як і раніше (AN-125, сторож шляху показу).
+ * The text result of a Formula/Calculated column (bridge, "No - Нет") is shown
+ * as text as is; a numeric one is formatted as before (AN-125, display-path guard).
  */
 
 function column(overrides: Partial<ColumnDto>): ColumnDto {

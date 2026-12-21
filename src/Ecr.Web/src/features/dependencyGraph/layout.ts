@@ -1,19 +1,19 @@
 /**
- * Розкладка схеми «Граф залежностей» (макет A, P-1208-DEPGRAPH-A): колонки — рівні порядку обчислення, вузли — шаблони,
- * стрілки — «джерело → споживач».
+ * Layout of the "Dependency graph" diagram (mockup A, P-1208-DEPGRAPH-A): columns — levels of calculation order, nodes — templates,
+ * arrows — "source → consumer".
  *
- * ⚠ Детермінована: той самий вхід дає ті самі координати (порядок у колонці — barycenter із розв'язкою нічиїх за
- * вхідним порядком, без випадковості), тож знімки й тести стабільні.
+ * ⚠ Deterministic: the same input gives the same coordinates (the order in a column — barycenter with ties broken by
+ * input order, no randomness), so snapshots and tests are stable.
  *
- * ⛔ Стрілки не перетинають вузлів. Ребро між сусідніми колонками — крива Безьє з горизонтальними дотичними, і вся
- * вона лежить у проміжку між колонками (x монотонний). Ребро через кілька рівнів іде через «проміжні точки» — окремі
- * слоти в колонках, що не перекриваються з вузлами (класичні фіктивні вершини Sugiyama). Ребро назад (цикл) обходить
- * схему зверху смугою над усіма вузлами.
+ * ⛔ Arrows do not cross nodes. An edge between adjacent columns is a Bézier curve with horizontal tangents, and all of
+ * it lies in the gap between the columns (x is monotonic). An edge across several levels goes through "waypoints" — separate
+ * slots in the columns that do not overlap with nodes (classic Sugiyama dummy vertices). A back edge (a cycle) goes around the
+ * diagram above, in a band over all nodes.
  */
 
 export interface LayoutNodeInput {
   readonly id: number;
-  /** Рівень сервера (`TemplateGraphOrder`); колонки — відсортовані різні рівні. */
+  /** Server level (`TemplateGraphOrder`); columns — sorted distinct levels. */
   readonly level: number;
   readonly height: number;
 }
@@ -28,11 +28,11 @@ export interface LayoutOptions {
   readonly nodeWidth: number;
   readonly columnGap: number;
   readonly rowGap: number;
-  /** Висота слота проміжної точки довгого ребра. */
+  /** Height of a long edge's waypoint slot. */
   readonly waypointHeight: number;
-  /** Відступ полотна з усіх боків. */
+  /** Canvas padding on all sides. */
   readonly padding: number;
-  /** Висота смуги над вузлами для ребер назад (якщо вони є). */
+  /** Height of the band above the nodes for back edges (if there are any). */
   readonly backLane: number;
 }
 
@@ -58,9 +58,9 @@ export interface PlacedEdge {
   readonly key: string;
   readonly from: number;
   readonly to: number;
-  /** Шлях SVG (`d`). */
+  /** SVG path (`d`). */
   readonly path: string;
-  /** Ребро назад або в межах рівня — лише в циклі. */
+  /** A back edge or one within a level — only in a cycle. */
   readonly back: boolean;
 }
 
@@ -75,11 +75,11 @@ export interface Layout {
   readonly columns: readonly PlacedColumn[];
   readonly width: number;
   readonly height: number;
-  /** Порядок вузлів у кожній колонці зверху вниз (для Tab і тексту). */
+  /** Order of nodes in each column top to bottom (for Tab and text). */
   readonly order: readonly (readonly number[])[];
 }
 
-/** Елемент колонки: вузол або проміжна точка довгого ребра. */
+/** A column item: a node or a waypoint of a long edge. */
 interface Item {
   readonly key: string;
   readonly node: number | null;
@@ -87,7 +87,7 @@ interface Item {
   y: number;
 }
 
-/** Відрізок між сусідніми колонками (ключі елементів). */
+/** A segment between adjacent columns (item keys). */
 interface Segment {
   readonly from: string;
   readonly to: string;
@@ -96,7 +96,7 @@ interface Segment {
 const nodeKey = (id: number): string => `n${String(id)}`;
 const waypointKey = (edge: string, column: number): string => `w${edge}@${String(column)}`;
 
-/** Кількість перетинів відрізків між колонками `c` і `c + 1` за поточного порядку. */
+/** Number of segment crossings between columns `c` and `c + 1` for the current order. */
 function crossings(segments: readonly Segment[], position: ReadonlyMap<string, number>): number {
   let count = 0;
 
@@ -116,7 +116,7 @@ function crossings(segments: readonly Segment[], position: ReadonlyMap<string, n
   return count;
 }
 
-/** Перевпорядкування колонки за середнім положенням сусідів (barycenter); без сусідів — лишається на місці. */
+/** Reordering a column by the average position of neighbours (barycenter); without neighbours — stays in place. */
 function reorder(
   column: Item[],
   neighbours: ReadonlyMap<string, readonly string[]>,
@@ -135,9 +135,9 @@ function reorder(
 }
 
 /**
- * Розкладка: `nodes` — у бажаному початковому порядку (зазвичай за кодом), `edges` — «джерело → споживач».
+ * Layout: `nodes` — in the desired initial order (usually by code), `edges` — "source → consumer".
  *
- * Ребра, кінця яких немає серед вузлів, пропускаються.
+ * Edges whose end is not among the nodes are skipped.
  */
 export function layoutGraph(
   nodes: readonly LayoutNodeInput[],
@@ -154,7 +154,7 @@ export function layoutGraph(
     columns[columnOf.get(node.level) as number]?.push({ key: nodeKey(node.id), node: node.id, height: node.height, y: 0 });
   }
 
-  // Ланцюжки елементів кожного ребра вперед; ребра назад — окремо.
+  // Chains of items for each forward edge; back edges — separately.
   const known = edges.filter((e) => nodeById.has(e.from) && nodeById.has(e.to) && e.from !== e.to);
   const chains = new Map<string, string[]>();
   const back: LayoutEdgeInput[] = [];
@@ -178,7 +178,7 @@ export function layoutGraph(
     chains.set(edge.key, chain);
   }
 
-  // Відрізки між сусідніми колонками і сусіди кожного елемента зліва/справа.
+  // Segments between adjacent columns and the neighbours of each item on the left/right.
   const between: Segment[][] = levels.map(() => []);
   const left = new Map<string, string[]>();
   const right = new Map<string, string[]>();
@@ -207,8 +207,8 @@ export function layoutGraph(
     return between.reduce((n, segments) => n + crossings(segments, position), 0);
   };
 
-  // Порядок у колонках: проходи barycenter униз і вгору, після кожного — локальні перестановки сусідів (transpose);
-  // лишається найкращий за кількістю перетинів порядок (за рівності — ранніший, тож результат стабільний).
+  // Order in columns: barycenter passes down and up, after each — local swaps of neighbours (transpose);
+  // the order best by the number of crossings is kept (on a tie — the earlier one, so the result is stable).
   let best = columns.map((column) => [...column]);
   let bestCrossings = totalCrossings();
   const keepIfBetter = (): void => {
@@ -220,8 +220,8 @@ export function layoutGraph(
   };
 
   /**
-   * Сусідні пари в колонці міняються місцями, поки це зменшує перетини. Ціна пари рахується лише за ребрами двох
-   * елементів (сусіди зліва й справа стоять на місці), тож прохід — O(ребер²) на колонку, а не на кожну спробу.
+   * Adjacent pairs in a column swap while this reduces crossings. The pair cost is computed only over the edges of the two
+   * items (the neighbours on the left and right stay in place), so a pass is O(edges²) per column, not per attempt.
    */
   const transpose = (): void => {
     const position = positions();
@@ -266,7 +266,7 @@ export function layoutGraph(
 
   for (let c = 0; c < columns.length; c += 1) columns[c] = best[c] as Item[];
 
-  // Вертикаль: перша колонка — стопкою; далі кожен елемент тягнеться до середини лівих сусідів, без накладань.
+  // Vertical: the first column — a stack; then each item is pulled to the middle of its left neighbours, without overlaps.
   const top = padding + (back.length > 0 ? backLane : 0);
   const centre = new Map<string, number>();
 
@@ -284,7 +284,7 @@ export function layoutGraph(
       cursor = item.y + item.height + rowGap;
     }
 
-    // Колонку, яку відштовхнуло вниз, піднімаємо на середнє відхилення від бажаного (не вище верху полотна).
+    // A column that was pushed down is raised by the average deviation from the desired (not above the canvas top).
     const deviations = column
       .map((item, i) => (desired[i] === null ? null : (desired[i] as number) - item.y))
       .filter((d): d is number => d !== null);
@@ -306,7 +306,7 @@ export function layoutGraph(
     placed.set(item.node, { id: item.node, column, x: columnX(column), y: item.y, width: nodeWidth, height: item.height });
   }
 
-  // Порти: вихідні відрізки вузла — уздовж правого боку за висотою цілі; вхідні — уздовж лівого за висотою джерела.
+  // Ports: a node's outgoing segments — along the right side by target height; incoming — along the left by source height.
   const portY = (key: string, side: 'in' | 'out', other: string): number => {
     const { item } = itemByKey.get(key) as { item: Item };
     if (item.node === null) return item.y + item.height / 2;
@@ -351,7 +351,7 @@ export function layoutGraph(
     placedEdges.push({ key: edge.key, from: edge.from, to: edge.to, path: parts.join(' '), back: false });
   }
 
-  // Ребра назад: вгору в проміжку праворуч від джерела, смугою над вузлами, вниз у проміжку ліворуч від споживача.
+  // Back edges: up in the gap to the right of the source, in a band over the nodes, down in the gap to the left of the consumer.
   back.forEach((edge, index) => {
     const a = placed.get(edge.from) as PlacedNode;
     const b = placed.get(edge.to) as PlacedNode;

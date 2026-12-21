@@ -6,14 +6,14 @@ import { holdWrites, renderKeepMounted, settle } from '@/test/closedDialogProbe'
 import { holdReads } from '@/test/heldReads';
 
 /**
- * B149 (група 3, «тіло знімається разом зі станом»): правка одиниці не шле `PUT` удруге.
+ * B149 (group 3, "the body is removed together with the state"): editing a unit does not send `PUT` twice.
  *
- * Зонд (справжній діалог, закритий `Modal` лишається в DOM, відповіді віддає тест):
- * - вікно «ще відкритий»: `onSuccess` чекає `invalidateQueries(units.all)` ВСЕРЕДИНІ мутації (перечитується й
- *   сама одиниця діалогу) — `isPending` тримається, кнопка `loading` → `disabled`, клік до обробника не доходить;
- * - після закриття (`unitId = null`) форма `{unitId !== null && …}` знімається в тому ж рендері — кнопка
- *   від'єднана.
- * Вердикт: ЗАКРИТО; цей тест — регресія.
+ * Probe (a real dialog, the closed `Modal` stays in the DOM, the test gives the responses):
+ * - the "still open" window: `onSuccess` waits for `invalidateQueries(units.all)` INSIDE the mutation (the dialog's
+ *   own unit is refetched too) — `isPending` holds, the `loading` button → `disabled`, the click does not reach the handler;
+ * - after closing (`unitId = null`) the form `{unitId !== null && …}` is removed in the same render — the button
+ *   is detached.
+ * Verdict: CLOSED; this test is a regression.
  */
 
 const Lb = {
@@ -57,7 +57,7 @@ describe('B149: правка одиниці — один PUT на відкрит
       expect(server.sent).toEqual(['PUT /api/v1/units/5']);
     });
 
-    // Сервер відповів; мутація чекає перечитування одиниці — діалог ще відкритий.
+    // The server responded; the mutation waits for the unit refetch — the dialog is still open.
     reads.arm();
     server.release();
     await waitFor(() => {
@@ -69,7 +69,7 @@ describe('B149: правка одиниці — один PUT на відкрит
     await settle();
     expect(server.sent).toEqual(['PUT /api/v1/units/5']);
 
-    // Перечитано, діалог закрито: форма знята разом із кнопкою.
+    // Refetched, the dialog is closed: the form is removed together with the button.
     reads.open();
     await waitFor(() => {
       expect(screen.queryByRole('dialog')).toBeNull();

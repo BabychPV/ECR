@@ -4,40 +4,40 @@ using Ecr.Domain.Entities.External;
 namespace Ecr.Adapters.PiAf;
 
 /// <summary>
-/// Адаптер, що читає кілька атрибутів одним запитом до джерела (P7).
+/// An adapter that reads several attributes in one request to the source (P7).
 /// </summary>
 /// <remarks>
-/// ⚠ Необов'язкова здатність, а не зміна <see cref="IExternalDataSource"/>:
-/// <see cref="CollectionRunner"/> перевіряє її через <c>is</c> і для адаптера
-/// без неї лишається на послідовному <see cref="IExternalDataSource.ReadAsync"/>.
-/// Так пакетне читання не зачіпає ні порт застосунку, ні
+/// ⚠ An optional capability, not a change to <see cref="IExternalDataSource"/>:
+/// <see cref="CollectionRunner"/> checks it via <c>is</c> and for an adapter
+/// without it stays on sequential <see cref="IExternalDataSource.ReadAsync"/>.
+/// This way batch reading touches neither the application port nor
 /// <c>PiSqlClientDataSource</c>.
 /// <para>
-/// ⛔ Реалізація НЕ ходить у <see cref="ICollectionStore"/>: збирач кличе цей
-/// метод паралельно з власними записами в сховище, а сховище — один
-/// <c>DbContext</c> на прогін, який паралельних звернень не терпить. Тому
-/// джерело передається готовим.
+/// ⛔ The implementation does NOT go to <see cref="ICollectionStore"/>: the collector calls this
+/// method in parallel with its own writes to the store, and the store is one
+/// <c>DbContext</c> per run, which does not tolerate parallel calls. So
+/// the source is passed in ready.
 /// </para>
 /// </remarks>
 public interface IBatchCollectionSource
 {
-    /// <summary>Читає всі запити; результат — по одному на запит, у тому ж порядку.</summary>
-    /// <param name="source">Джерело, вже прочитане збирачем.</param>
-    /// <param name="requests">Запити; різні межі часу допустимі.</param>
-    /// <param name="ct">Скасування — летить винятком, а не результатом.</param>
-    /// <returns>Прочитане або відмова для кожного запиту окремо.</returns>
+    /// <summary>Reads all requests; the result is one per request, in the same order.</summary>
+    /// <param name="source">Source, already read by the collector.</param>
+    /// <param name="requests">Requests; different time bounds are allowed.</param>
+    /// <param name="ct">Cancellation - propagates as an exception, not a result.</param>
+    /// <returns>What was read or a failure for each request separately.</returns>
     public Task<IReadOnlyList<BatchReadItem>> ReadBatchAsync(
         DataSource source, IReadOnlyList<CollectionRequest> requests, CancellationToken ct);
 }
 
-/// <summary>Підсумок одного запиту з пакета.</summary>
-/// <param name="Collected">Прочитане — з тією ж семантикою, що й у <see cref="IExternalDataSource.ReadAsync"/>.</param>
+/// <summary>Outcome of one request from the batch.</summary>
+/// <param name="Collected">What was read - with the same semantics as in <see cref="IExternalDataSource.ReadAsync"/>.</param>
 /// <param name="Error">
-/// Виняток, яким <see cref="IExternalDataSource.ReadAsync"/> відмовив би на
-/// цей запит; <c>null</c>, якщо <paramref name="Collected"/> заповнено.
+/// The exception with which <see cref="IExternalDataSource.ReadAsync"/> would have failed on
+/// this request; <c>null</c> if <paramref name="Collected"/> is filled.
 /// </param>
 /// <remarks>
-/// ⚠ Відмова — значенням, а не винятком: відмова одного атрибута пакета не
-/// має валити сусідів, прочитаних тим самим запитом.
+/// ⚠ A failure as a value, not an exception: the failure of one attribute of the batch must not
+/// bring down its neighbors, read by the same request.
 /// </remarks>
 public sealed record BatchReadItem(CollectionResult? Collected, Exception? Error);

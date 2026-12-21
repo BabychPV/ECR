@@ -7,12 +7,12 @@ import { formatTime } from '@/shared/format';
 import type { CellConflictDto } from '@/api/types';
 
 /**
- * `BE-06`: конфлікт доїжджає до інтерфейсу з чиїм значенням, ім'ям автора й
- * моментом правки — і з чесним `null` там, де сервер нічого не знає.
+ * `BE-06`: the conflict reaches the UI with whose value, the author's name, and
+ * the edit time - and with an honest `null` where the server knows nothing.
  *
- * ⛔ До цієї роботи хук віддавав `unknown[]`, а сервер — заглушки (`null`,
- * `""`, поточний час сервера). Тобто показати було нічого і нічим: сітка мала
- * лише лічильник «змінено комірок: N», який не веде до жодної дії.
+ * ⛔ Before this work the hook returned `unknown[]`, and the server - stubs (`null`,
+ * `""`, current server time). So there was nothing to show and nothing to show it with: the grid had
+ * only the counter "cells changed: N", which leads to no action.
  */
 
 const conflict: CellConflictDto = {
@@ -70,7 +70,7 @@ describe('useCellPatch — подробиці конфлікту', () => {
 
     expect(shown?.theirValue).toBe(12.4);
 
-    // ⛔ ІМ'Я, а не логін і не SID (`R-A2`, `D-86`).
+    // ⛔ NAME, not login and not SID (`R-A2`, `D-86`).
     expect(shown?.theirUser).toBe('A. Serikbayev');
     expect(shown?.theirChangedAt).toBe('2026-02-01T09:15:00.0000000Z');
     expect(result.current.moreConflicts).toBe(0);
@@ -84,8 +84,8 @@ describe('useCellPatch — подробиці конфлікту', () => {
       correlationId: 'c1',
       conflicts: [conflict],
 
-      // ⚠ Сервер кладе числа в розширення РЯДКАМИ — така конвенція
-      // `ProblemDetails` там (у шаблон каталогу підставляються лише `string`).
+      // ⚠ The server puts numbers into the extension as STRINGS - that is the
+      // `ProblemDetails` convention there (only `string` is substituted into the catalog template).
       moreConflicts: '37',
     });
 
@@ -114,7 +114,7 @@ describe('useCellPatch — подробиці конфлікту', () => {
       await expect(result.current.patch(buildRequest(700, 202602, []))).rejects.toThrow();
     });
 
-    // ⛔ `NaN` у реченні «і ще N комірок» гірший за мовчання.
+    // ⛔ `NaN` in the sentence "and N more cells" is worse than silence.
     expect(result.current.moreConflicts).toBe(0);
     expect(Number.isNaN(result.current.moreConflicts)).toBe(false);
   });
@@ -125,23 +125,23 @@ describe('conflictTimeLabel', () => {
     const at = new Date('2026-02-01T09:15:00Z');
 
     /*
-     * ✎ 2026-09-19. Очікуване значення складалося В ТЕСТІ тим самим способом,
-     * яким його складав продукт (`ГГ:ХХ` вручну). Такий тест дзеркалить
-     * реалізацію й тому не може побачити, що вона розходиться з рештою
-     * застосунку: під `en` кожна інша позначка часу — `2:05 PM`
-     * (`formatTime`), а ця була `14:05`.
+     * ✎ 2026-09-19. The expected value was composed IN THE TEST the same way
+     * the product composed it (`HH:MM` by hand). Such a test mirrors the
+     * implementation and therefore cannot see that it diverges from the rest of the
+     * app: under `en` every other timestamp is `2:05 PM`
+     * (`formatTime`), while this one was `14:05`.
      */
     expect(conflictTimeLabel('2026-02-01T09:15:00Z')).toBe(formatTime(at));
   });
 
   it('перевірка вище не осліпне, якщо мову набору змінять', () => {
     /*
-     * ⛔ Передумова попереднього тесту, названа вголос. Рівність із
-     * `formatTime` ловить повернення власного `ГГ:ХХ` лише доти, доки мова
-     * набору дає ЗАПИС, ВІДМІННИЙ від двоцифрового 24-годинного (під `en` це
-     * `9:15 AM`). Якщо дефолт набору колись стане `ru` чи `kz`, обидва записи
-     * збіжаться, і той тест мовчки перестане щось доводити — тому умова
-     * перевіряється окремо й падає з поясненням, а не тихне.
+     * ⛔ A precondition of the previous test, stated aloud. Equality with
+     * `formatTime` catches the return of an own `HH:MM` only as long as the suite's language
+     * gives a notation DIFFERENT from two-digit 24-hour (under `en` this is
+     * `9:15 AM`). If the suite's default ever becomes `ru` or `kz`, both notations
+     * coincide, and that test would silently stop proving anything - so the condition
+     * is checked separately and fails with an explanation rather than going quiet.
      */
     const handRolled = (at: Date): string =>
       `${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}`;
@@ -155,9 +155,9 @@ describe('conflictTimeLabel', () => {
   });
 
   it('невідомий момент лишається невідомим, а не стає «зараз»', () => {
-    // ⛔ ГОЛОВНЕ твердження. Мутація «повернути поточний час замість null»
-    // валить рівно цей рядок — і вона ж була дефектом на сервері: діалог
-    // показував би «їхня правка 14:02» на правці, якої ніхто не знає.
+    // ⛔ The MAIN assertion. The mutation "return current time instead of null"
+    // breaks exactly this line - and it was also the server-side defect: the dialog
+    // would show "their edit 14:02" on an edit nobody knows about.
     expect(conflictTimeLabel(null)).toBeNull();
     expect(conflictTimeLabel('не дата')).toBeNull();
   });

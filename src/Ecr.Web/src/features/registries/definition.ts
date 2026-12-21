@@ -8,14 +8,14 @@ import type {
 import { compositionSave, type CompositionDraft } from './rc816/composition';
 
 /**
- * Типи поля, які людина обирає у формі «додати поле» — за зразком
- * `templates/column.ts` `EditableDataTypes` і з тієї самої причини.
+ * Field types the person chooses in the "add field" form — by the example of
+ * `templates/column.ts` `EditableDataTypes` and for the same reason.
  *
- * ⛔ `Formula`/`Calculated` тут немає навмисно: їх рахує рушій методології
- * (`ColumnDef.IsComputed` / `cfg.CalculationBinding`), а не людина руками.
- * Довідникове поле, заведене через ЦЮ форму, завжди зберігає введене
- * значення — вибір одного з цих двох видів дав би поле, яке обіцяє
- * обчислення, якого насправді ніхто не робить.
+ * ⛔ `Formula`/`Calculated` are deliberately absent: they are computed by the methodology engine
+ * (`ColumnDef.IsComputed` / `cfg.CalculationBinding`), not by a person by hand.
+ * A registry field created through THIS form always stores the entered
+ * value — choosing one of these two kinds would give a field that promises
+ * a calculation nobody actually performs.
  */
 export const EditableFieldDataTypes = [
   'String',
@@ -27,45 +27,45 @@ export const EditableFieldDataTypes = [
   'Unit',
 ] as const;
 
-/** Тип значення нового поля довідника. */
+/** Value type of a new registry field. */
 export type FieldDataType = (typeof EditableFieldDataTypes)[number];
 
 /**
- * Типи, для яких має сенс одиниця вимірювання (`RegistryFieldDto.unitId`).
+ * Types for which a unit of measure makes sense (`RegistryFieldDto.unitId`).
  *
- * ⚠ Не `Unit` сам: поле типу `Unit` зберігає ВИБІР одиниці на рядок
- * (`ValueUnitId`, `R-A4`) — це інше, ніж підпис «в яких одиницях виміряне
- * число» для `Int`/`Decimal`.
+ * ⚠ Not `Unit` itself: a field of type `Unit` stores the CHOICE of a unit per row
+ * (`ValueUnitId`, `R-A4`) — this is different from the label "in which units the
+ * number is measured" for `Int`/`Decimal`.
  */
 export const NumericFieldTypes: readonly FieldDataType[] = ['Int', 'Decimal'];
 
 /**
- * Види правил довідника — **рівно чотири** (директива №06 `H-10`).
+ * Registry rule kinds — **exactly four** (directive №06 `H-10`).
  *
- * ⛔ П'ятого — `ValidityWindow` — тут немає навмисно, хоч він і стоїть п'ятим
- * у `reference/design/07-data-model.md`. Вікно чинності запису — це його
- * **поля** `validFrom`/`validTo` (`ФВ-8.5`), а не правило: правило-дублер дало
- * б два джерела істини про чинність, і розійшлися б вони мовчки — рівно на
- * межі вікна, де ціна помилки найбільша.
+ * ⛔ A fifth — `ValidityWindow` — is deliberately absent here, although it stands fifth
+ * in `reference/design/07-data-model.md`. The validity window of an entry is its
+ * **fields** `validFrom`/`validTo` (`FR-8.5`), not a rule: a duplicate rule would give
+ * two sources of truth about validity, and they would diverge silently — exactly on
+ * the window boundary, where the cost of an error is highest.
  *
- * ⚠ Перелік тут — не «зручність форми». Він мусить збігатися з переліком на
- * сервері (`RegistryRuleKind`), і саме тому винесений у модуль, який
- * перевіряється тестом, а не розсипаний по `<option>` усередині розмітки.
+ * ⚠ The list here is not "form convenience". It must match the list on the
+ * server (`RegistryRuleKind`), and that is why it is extracted into a module that
+ * is covered by a test, not scattered over `<option>` inside the markup.
  */
 export const RuleKinds = ['RequiredWhen', 'UniqueWithin', 'Expression', 'CrossRegistry'] as const;
 
-/** Вид правила довідника. */
+/** Registry rule kind. */
 type RuleKind = (typeof RuleKinds)[number];
 
-/** Рівні порушення правила. */
+/** Rule violation levels. */
 export const Severities = ['Info', 'Warning', 'Error'] as const;
 
 /**
- * Правило в стані редагування.
+ * A rule in the editing state.
  *
- * ⚠ `id === null` означає «нове»; сервер розрізняє створення і правку саме за
- * цим полем, і вигадати ідентифікатор на клієнті означало б надіслати правку
- * чужого правила.
+ * ⚠ `id === null` means "new"; the server tells create from edit by exactly
+ * this field, and inventing an identifier on the client would mean sending an edit
+ * of someone else's rule.
  */
 export interface RuleDraft {
   readonly id: number | null;
@@ -78,10 +78,10 @@ export interface RuleDraft {
 }
 
 /**
- * Зводить правило з сервера до форми, придатної для правки.
+ * Reduces a rule from the server to a form suitable for editing.
  *
- * @param rule Правило з відповіді сервера.
- * @param language Мова, підпис якої показує форма.
+ * @param rule The rule from the server response.
+ * @param language The language whose label the form shows.
  */
 export function toDraft(rule: RegistryRuleDto, language: string): RuleDraft {
   return {
@@ -96,14 +96,14 @@ export function toDraft(rule: RegistryRuleDto, language: string): RuleDraft {
 }
 
 /**
- * Чи готове правило до збереження.
+ * Whether the rule is ready to save.
  *
- * ⛔ Порожній предикат — не «правило без умови», а правило, яке не спрацює
- * ніколи і виглядатиме при цьому налаштованим. Сервер відхиляє його
- * (`ECR-REG-0422`); тут перевірка потрібна, щоб не дати натиснути «зберегти»
- * і отримати відмову на весь набір через один рядок.
+ * ⛔ An empty predicate is not "a rule without a condition" but a rule that will never
+ * fire and will look configured. The server rejects it
+ * (`ECR-REG-0422`); the check is needed here so that "save" cannot be pressed
+ * and get a refusal of the whole set because of one row.
  *
- * @param draft Правило в стані редагування.
+ * @param draft The rule in the editing state.
  */
 export function isComplete(draft: RuleDraft): boolean {
   return (
@@ -116,12 +116,12 @@ export function isComplete(draft: RuleDraft): boolean {
 
 export type LinkEdits = Readonly<Record<number, number | null>>;
 
-/** Правки рівня наявних полів: код рівня; `''` - поле всіх рівнів (`RegistryFieldSaveDto.levelCode`). */
+/** Level edits of existing fields: the level code; `''` - a field of all levels (`RegistryFieldSaveDto.levelCode`). */
 export type LevelEdits = Readonly<Record<number, string>>;
 
 /**
- * Правки рівня наявних полів, які відрізняються від опублікованого опису (відновлення з чернетки).
- * ⚠ `levelCode: null` у чернетці - «без змін», правкою не є.
+ * Level edits of existing fields that differ from the published description (restoring from a draft).
+ * ⚠ `levelCode: null` in a draft is "no change", not an edit.
  */
 export function draftLevelEdits(
   fields: readonly { readonly id: number | null; readonly levelCode?: string | null | undefined }[],
@@ -137,10 +137,10 @@ export function draftLevelEdits(
 }
 
 /**
- * Правки зв'язків наявних полів, які відрізняються від опублікованого опису (відновлення з чернетки).
+ * Relation edits of existing fields that differ from the published description (restoring from a draft).
  *
- * @param fields Поля чернетки.
- * @param definition Опублікований опис.
+ * @param fields Draft fields.
+ * @param definition The published description.
  */
 export function draftLinkEdits(
   fields: readonly { readonly id: number | null; readonly lookupRegistryDefId: number | null }[],
@@ -157,24 +157,24 @@ export function draftLinkEdits(
 }
 
 /**
- * Складає запит на збереження опису.
+ * Builds the save-description request.
  *
- * ⛔ НАЯВНІ поля йдуть **без змін** — конструктор їх показує, а не править.
- * Надіслати менше полів, ніж є, означало б попросити сервер їх видалити, а
- * він відмовляє: `dic.RegistryValue` посилається на поле зовнішнім ключем, і
- * видалення поля стерло б значення.
+ * ⛔ EXISTING fields go **unchanged** — the constructor shows them, not edits them.
+ * Sending fewer fields than exist would ask the server to delete them, and
+ * it refuses: `dic.RegistryValue` references the field by a foreign key, and
+ * deleting the field would erase the values.
  *
- * ⚠ НОВІ поля (`newFields`) — окрема річ, не «правка»: сервер розрізняє їх
- * від наявних так само, як і правила, — за `id === null`
+ * ⚠ NEW fields (`newFields`) are a separate thing, not an "edit": the server tells them
+ * from existing ones the same way as rules — by `id === null`
  * (`RegistryFieldSaveDto`, `SaveRegistryDefinitionHandler.ApplyFields`).
- * Порядок (`ordinal`) новим полям призначається ПІСЛЯ всіх наявних — форма
- * не дає переставляти наявні поля, тож нові лише дописуються в кінець.
+ * The order (`ordinal`) of new fields is assigned AFTER all existing ones — the form
+ * does not let existing fields be reordered, so new ones are only appended to the end.
  *
- * @param definition Опис, отриманий із сервера.
- * @param rules Правила після правки.
- * @param newFields Нові поля, додані в цьому сеансі (ще не збережені).
- * @param reason Причина зміни; сервер вимагає її непорожньою.
- * @param language Мова, якою введено текст порушення і назву нового поля.
+ * @param definition The description received from the server.
+ * @param rules Rules after the edit.
+ * @param newFields New fields added in this session (not saved yet).
+ * @param reason The reason for the change; the server requires it non-empty.
+ * @param language The language in which the violation text and the new field name were entered.
  */
 export function buildSaveRequest(
   definition: RegistryDefinitionDto,
@@ -193,14 +193,14 @@ export function buildSaveRequest(
     ordinal: index + 1,
     isRequired: field.isRequired,
 
-    // ⚠ `isScopeField` і є ключовістю: сервер віддає його під цим іменем, бо
-    // саме ключові поля бере `RoleAssignment.ScopeJson`. Надіслати сюди
-    // `false` означало б попросити прибрати бізнес-ключ довідника.
+    // ⚠ `isScopeField` is the key-ness: the server returns it under this name because
+    // it is the key fields that `RoleAssignment.ScopeJson` takes. Sending `false`
+    // here would mean asking to remove the registry's business key.
     isKey: field.isScopeField,
-    // ФВ-8.12: ціль посилання наявного поля — зі списку правок вкладки «Зв'язки» (`null` — зняти).
+    // FR-8.12: the link target of an existing field — from the edit list of the "Relations" tab (`null` — remove).
     lookupRegistryDefId: field.id in linkEdits ? (linkEdits[field.id] ?? null) : field.lookupRegistryDefId,
     unitId: field.unitId,
-    // Типи вузлів: рівень наявного поля міняється лише явною правкою; `null` - без змін (старий клієнт прив'язку не знімає).
+    // Node types: an existing field's level changes only by an explicit edit; `null` - no change (an old client does not remove the binding).
     ...(field.id in levelEdits ? { levelCode: levelEdits[field.id] ?? null } : {}),
   }));
 
@@ -211,16 +211,16 @@ export function buildSaveRequest(
     dataType: draft.dataType,
     ordinal: existingFields.length + index + 1,
 
-    // ⚠ Обов'язкове нове поле сервер приймає, лише коли в довіднику немає живих записів
-    // (`newFieldsMayBeRequired`: так заводяться ключові й композиційні поля). Форма дає прапорець
-    // лише за `entryCount === 0` (`RegistryFieldForm`); тут він іде так, як його ввів автор.
+    // ⚠ The server accepts a required new field only when the registry has no live entries
+    // (`newFieldsMayBeRequired`: this is how key and composition fields are created). The form gives the flag
+    // only for `entryCount === 0` (`RegistryFieldForm`); here it goes as the author entered it.
     isRequired: draft.isRequired,
     isKey: draft.isKey,
     lookupRegistryDefId: draft.dataType === 'Lookup' ? draft.lookupRegistryDefId : null,
     unitId: NumericFieldTypes.includes(draft.dataType) ? draft.unitId : null,
-    // Нове поле без вибраного рівня - поле всіх рівнів (`null`).
+    // A new field without a chosen level - a field of all levels (`null`).
     ...(draft.levelCode === '' ? {} : { levelCode: draft.levelCode }),
-    // ФВ-8.16: композиція (`relationKind`, `onParentDelete`; поле композиції обов'язкове).
+    // FR-8.16: composition (`relationKind`, `onParentDelete`; the composition field is required).
     ...compositionSave(draft),
   }));
 
@@ -239,9 +239,9 @@ export function buildSaveRequest(
 }
 
 /**
- * Порожнє правило для форми «додати».
+ * An empty rule for the "add" form.
  *
- * @param ruleKind Вид правила; змінити його після створення сервер не дасть.
+ * @param ruleKind The rule kind; the server will not allow changing it after creation.
  */
 export function emptyRule(ruleKind: RuleKind): RuleDraft {
   return {
@@ -256,21 +256,21 @@ export function emptyRule(ruleKind: RuleKind): RuleDraft {
 }
 
 /**
- * Нове поле довідника в стані редагування.
+ * A new registry field in the editing state.
  *
- * ⛔ НАЯВНІ поля сюди не потрапляють — це чернетка лише для того, що
- * додається в ЦЬОМУ сеансі (`D2-202`: наявне поле показується, а не
- * правиться; ця чернетка того рішення не порушує, бо описує тільки нове).
+ * ⛔ EXISTING fields do not get here — this is a draft only for what
+ * is added in THIS session (`D2-202`: an existing field is shown, not
+ * edited; this draft does not violate that decision because it describes only the new).
  *
- * ⚠ `isRequired` доступний лише поки в довіднику немає живих записів
- * (сервер: `newFieldsMayBeRequired`); інакше `isFieldComplete(…, false)` не пускає збереження.
+ * ⚠ `isRequired` is available only while the registry has no live entries
+ * (server: `newFieldsMayBeRequired`); otherwise `isFieldComplete(…, false)` blocks saving.
  *
- * ⚠ `name` — рядок ОДНІЄЮ мовою (мовою інтерфейсу), а не повний
- * `LocalizedText` — той самий спрощений підхід, що вже прийнятий тут для
- * `RuleDraft.message`. Повний багатомовний ввід (`LocalizedInput`,
- * `templates/ColumnEditor.tsx`) має сенс у окремій формі на всю сторінку;
- * тут поле додається в рядку таблиці, і мову решти назв так само вводили б
- * послідовно, одну по одній, а не всі одразу.
+ * ⚠ `name` is a string in ONE language (the interface language), not the full
+ * `LocalizedText` — the same simplified approach already adopted here for
+ * `RuleDraft.message`. Full multilingual input (`LocalizedInput`,
+ * `templates/ColumnEditor.tsx`) makes sense in a separate full-page form;
+ * here the field is added in a table row, and the names in the other languages would likewise be entered
+ * one after another, not all at once.
  */
 export interface FieldDraft extends CompositionDraft {
   readonly code: string;
@@ -280,11 +280,11 @@ export interface FieldDraft extends CompositionDraft {
   readonly isKey: boolean;
   readonly lookupRegistryDefId: number | null;
   readonly unitId: number | null;
-  /** Рівень ієрархічного довідника, якому належить поле (`''` - усі рівні). */
+  /** The level of a hierarchical registry the field belongs to (`''` - all levels). */
   readonly levelCode: string;
 }
 
-/** Порожнє нове поле для форми «додати». */
+/** An empty new field for the "add" form. */
 export function emptyField(dataType: FieldDataType = 'String'): FieldDraft {
   return {
     code: '',
@@ -299,15 +299,15 @@ export function emptyField(dataType: FieldDataType = 'String'): FieldDraft {
 }
 
 /**
- * Чи готове нове поле до збереження.
+ * Whether the new field is ready to save.
  *
- * ⛔ Поле типу `Lookup` без цілі — це поле, яке нічого не пропонує обрати:
- * сервер такого не забороняє напряму (`lookupRegistryDefId` для інших типів
- * просто ігнорується), але зберегти його означало б завести колонку, яка
- * ніколи не покаже жодного варіанта.
+ * ⛔ A `Lookup` field without a target is a field that offers nothing to choose:
+ * the server does not forbid this directly (`lookupRegistryDefId` is simply
+ * ignored for other types), but saving it would mean creating a column that
+ * will never show a single option.
  *
- * ⚠ `mayBeRequired === false` (у довіднику вже є записи): обов'язкове нове поле сервер відхилить
- * (`newFieldsMayBeRequired`), тож збереження не пускаємо — і форма пояснює причину.
+ * ⚠ `mayBeRequired === false` (the registry already has entries): the server will reject a required new field
+ * (`newFieldsMayBeRequired`), so we do not allow saving — and the form explains the reason.
  */
 export function isFieldComplete(draft: FieldDraft, mayBeRequired = true): boolean {
   return (

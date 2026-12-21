@@ -5,13 +5,13 @@ import { zoneClock } from '@/shared/siteMoment';
 import { zoneCityName } from './zoneCityName';
 
 /**
- * Підказка до часу запису: точне значення ISO, а коли пояс майданчика відомий — ще й час майданчика
- * («Site time (Atyrau): Nov 24, 2026, 21:12»). Пояс не відомий або рядок не розібрався — лише ISO.
+ * Tooltip for the record time: the exact ISO value and, when the site time zone is known, the site time as well
+ * («Site time (Atyrau): Nov 24, 2026, 21:12»). Zone unknown or the string did not parse — ISO only.
  */
 export function auditTimeTitle(value: string, zone: string | null | undefined): string {
   if (zone === null || zone === undefined || zone === '') return value;
 
-  // ⚠ Пояс приходить із СЕРВЕРА: невідомий `Intl` пояс → UTC (`zoneClock`), а не `RangeError` посеред рендера.
+  // ⚠ The zone comes from the SERVER: an `Intl` zone unknown to the browser → UTC (`zoneClock`), not a `RangeError` mid-render.
   const formattable = zoneClock(zone).resolvedOptions().timeZone;
   const site = formatDateTime24(value, formattable);
   if (site === '') return value;
@@ -20,19 +20,19 @@ export function auditTimeTitle(value: string, zone: string | null | undefined): 
 }
 
 /**
- * Час запису журналу аудиту — у поясі ЧИТАЧА, одним рядком, 24-годинним записом (✎ P-1124-4, слово людини 24.11:
- * «показуй у місцевому часі»).
+ * Audit journal record time — in the READER's zone, on one line, 24-hour format (✎ P-1124-4, human's word 24.11:
+ * «show it in local time»).
  *
- * ⛔ Що було (debt-1110, fd11fb13b): журнали безпеки й «Reopen» друкували час у поясі МАЙДАНЧИКА без жодної позначки
- * — дія людини о 18:12 за Києвом стояла як «9:12 PM», а дата переносилася на три рядки. Тепер видно місцевий час, а
- * пояс майданчика лишився в підказці (`title`), поруч із точним ISO: журнал — доказ, і нічого не губиться.
+ * ⛔ What it was (debt-1110, fd11fb13b): the security and «Reopen» journals printed time in the SITE zone with no marker
+ * — a person's action at 18:12 Kyiv time stood as «9:12 PM», and the date wrapped onto three lines. Now the local time is shown, and
+ * the site zone stays in the tooltip (`title`), next to the exact ISO: the journal is evidence, and nothing is lost.
  *
- * ⚠ Лише журнали аудиту. Строки, межі періодів і дати блокування й далі в поясі майданчика (`siteMoment`).
+ * ⚠ Audit journals only. Deadlines, period bounds and lock dates stay in the site zone (`siteMoment`).
  */
 export function AuditChangedAt({ value, zone }: { value: string; zone?: string | null | undefined }): JSX.Element {
   const shown = formatDateTime24(value);
 
-  // Нерозібраний рядок — як є (той самий принцип, що в `Timestamp`): зіпсоване не ховається за тире.
+  // An unparsed string — as is (same principle as in `Timestamp`): a corrupted value is not hidden behind a dash.
   if (shown === '') {
     return (
       <span data-timestamp="unparsed" data-audit-time="">

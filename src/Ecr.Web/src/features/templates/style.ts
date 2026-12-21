@@ -1,21 +1,21 @@
 import type { components } from '@/api/schema';
 
 /**
- * Чернетка стилю в редакторі шаблону (директива
- * `docs/build/directive-registry-lookup-and-cell-style.md`, Частина B, PR
- * B1) — за зразком `column.ts` (`W5.2`, `D-137`): псевдоніми згенерованих
- * типів тут само, бо цей файл поза SCOPE, у якому вони вже оголошені.
+ * The style draft in the template editor (directive
+ * `docs/build/directive-registry-lookup-and-cell-style.md`, Part B, PR
+ * B1) — modelled on `column.ts` (`W5.2`, `D-137`): the generated type
+ * aliases are here too, because this file is outside the SCOPE where they are already declared.
  */
 
 type Schemas = components['schemas'];
 
-/** Стиль у відповіді `PUT …/styles/{code}` / `GET …/styles`. */
+/** The style in the response of `PUT …/styles/{code}` / `GET …/styles`. */
 export type StyleDefDto = Schemas['StyleDefDto'];
 
-/** Тіло запиту `PUT …/styles/{code}`. */
+/** Body of the request `PUT …/styles/{code}`. */
 type SaveStyleDefRequest = Schemas['SaveStyleDefRequest'];
 
-/** Товщина рамки: `0` немає, `1` тонка, `2` середня, `3` товста (`StyleMapper.ApplyBorders`). */
+/** Border thickness: `0` none, `1` thin, `2` medium, `3` thick (`StyleMapper.ApplyBorders`). */
 export type BorderWeight = 0 | 1 | 2 | 3;
 
 /** `0` Left, `1` Center, `2` Right, `3` Justify (`StyleMapper.Horizontal`). */
@@ -25,23 +25,23 @@ type HorizontalAlign = 0 | 1 | 2 | 3;
 type VerticalAlign = 0 | 1 | 2;
 
 /**
- * Чернетка стилю.
+ * The style draft.
  *
- * ⚠ Кольори — `#rrggbb` (порожній рядок — колір теми, немає override) для
- * сумісності з Mantine `ColorInput`; ARGB (те, чого чекає домен) рахується
- * лише при формуванні тіла запиту (`styleBody`), не тут — форма працює з
- * тим форматом, який показує людині колір, а не з тим, який зберігає сервер.
+ * ⚠ Colours are `#rrggbb` (an empty string — the theme colour, no override) for
+ * compatibility with Mantine `ColorInput`; ARGB (what the domain expects) is computed
+ * only when forming the request body (`styleBody`), not here — the form works with
+ * the format that shows the person a colour, not with the one the server stores.
  */
 export interface StyleDraft {
   readonly code: string;
   readonly fontName: string;
 
   /**
-   * ⚠ Рядок, не число, і це не формальність: `fontSize` — `decimal` контракту,
-   * а `decimal` їде рядком (`e470777a`). Чернетка тримає рівно те, що прийшло
-   * з сервера й що піде назад; `Number` тут не викликається взагалі — ані на
-   * читанні, ані на запису. Знадобиться число для CSS — перетворювати його
-   * має місце рендеру, один раз, а не модель.
+   * ⚠ A string, not a number, and this is not a formality: `fontSize` is a contract `decimal`,
+   * and `decimal` goes as a string (`e470777a`). The draft holds exactly what came
+   * from the server and what will go back; `Number` is not called here at all — neither on
+   * reading nor on writing. If a number is needed for CSS — converting it
+   * is the render's place, once, not the model's.
    */
   readonly fontSize: string | null;
   readonly isBold: boolean;
@@ -58,7 +58,7 @@ export interface StyleDraft {
   readonly numberFormat: string;
 }
 
-/** Порожня чернетка нового стилю. */
+/** An empty draft of a new style. */
 export function emptyStyleDraft(code = ''): StyleDraft {
   return {
     code,
@@ -79,7 +79,7 @@ export function emptyStyleDraft(code = ''): StyleDraft {
   };
 }
 
-/** Чернетка з наявного стилю — для правки. */
+/** A draft from an existing style — for editing. */
 export function styleDraftOf(style: StyleDefDto): StyleDraft {
   const borders = parseBorderJson(style.borderJson);
 
@@ -102,13 +102,13 @@ export function styleDraftOf(style: StyleDefDto): StyleDraft {
   };
 }
 
-/** Чому чернетку стилю ще не можна зберегти; `null` — можна. */
+/** Why the style draft cannot be saved yet; `null` — it can. */
 type StyleBlocker = 'CodeEmpty' | 'CodeInvalid';
 
 /**
- * Валідація коду — той самий регекс, що й `whyCannotSaveColumn` (`column.ts`):
- * обидва коди йдуть у той самий домен `EcrCode.Create` на сервері
- * (латиниця/цифри/підкреслення, перший символ — літера, довжина до 64).
+ * Code validation — the same regex as `whyCannotSaveColumn` (`column.ts`):
+ * both codes go into the same domain `EcrCode.Create` on the server
+ * (Latin/digits/underscore, the first character a letter, length up to 64).
  */
 export function whyCannotSaveStyle(draft: StyleDraft): StyleBlocker | null {
   if (draft.code.trim().length === 0) return 'CodeEmpty';
@@ -117,7 +117,7 @@ export function whyCannotSaveStyle(draft: StyleDraft): StyleBlocker | null {
   return null;
 }
 
-/** Тіло запиту `PUT …/styles/{code}`. */
+/** Body of the request `PUT …/styles/{code}`. */
 export function styleBody(draft: StyleDraft): SaveStyleDefRequest {
   return {
     fontName: draft.fontName.trim().length === 0 ? null : draft.fontName.trim(),
@@ -136,7 +136,7 @@ export function styleBody(draft: StyleDraft): SaveStyleDefRequest {
 
 /**
  * `{"top":1,"right":1,"bottom":2,"left":1}` (`StyleMapper.ApplyBorders`);
- * `null` — усі чотири сторони без рамки (нема сенсу нести порожній об'єкт).
+ * `null` — all four sides without a border (no point carrying an empty object).
  */
 function borderJsonOf(draft: StyleDraft): string | null {
   const sides: Record<string, BorderWeight> = {
@@ -151,7 +151,7 @@ function borderJsonOf(draft: StyleDraft): string | null {
   return JSON.stringify(sides);
 }
 
-/** Розбирає `BorderJson`; нерозпізнане чи відсутнє — усі сторони `0` (`StyleMapper`-подібний тихий фолбек). */
+/** Parses `BorderJson`; unrecognized or missing — all sides `0` (a `StyleMapper`-like quiet fallback). */
 function parseBorderJson(
   borderJson: string | null,
 ): { top: BorderWeight; right: BorderWeight; bottom: BorderWeight; left: BorderWeight } {
@@ -176,20 +176,20 @@ function weightOf(value: unknown): BorderWeight {
   return typeof value === 'number' && value >= 0 && value <= 3 ? (value as BorderWeight) : 0;
 }
 
-/** `#rrggbb` → ARGB (альфа завжди `0xFF`, непрозорий — той самий примітив, що бачить `StyleMapper`/`XLColor.FromArgb`). */
+/** `#rrggbb` → ARGB (alpha always `0xFF`, opaque — the same primitive `StyleMapper`/`XLColor.FromArgb` sees). */
 function argbOfHex(hex: string): number | null {
   const match = /^#([0-9a-fA-F]{6})$/.exec(hex.trim());
   if (match === null || match[1] === undefined) return null;
 
   const value = Number.parseInt(match[1], 16);
 
-  // ⚠ `| 0` примушує до 32-бітного знакового цілого — той самий формат, що
-  // й C# `int` (`StyleDef.ForegroundArgb`): непрозорий білий (`0xFFFFFFFF`)
-  // без цього лишався б додатним числом поза діапазоном `int`.
+  // ⚠ `| 0` forces a 32-bit signed integer — the same format as
+  // C# `int` (`StyleDef.ForegroundArgb`): an opaque white (`0xFFFFFFFF`)
+  // would otherwise stay a positive number outside the `int` range.
   return (0xff000000 | value) | 0;
 }
 
-/** ARGB → `#rrggbb`; `null`/без кольору — порожній рядок (колір теми). */
+/** ARGB → `#rrggbb`; `null`/no colour — an empty string (the theme colour). */
 function hexOfArgb(argb: number | null): string {
   if (argb === null) return '';
 

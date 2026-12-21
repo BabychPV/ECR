@@ -8,7 +8,7 @@ import { usePreferenceSync } from '../usePreferenceSync';
 import { applyTextSize, setTextSize, storedTextSize, textSize } from '@/shared/theme/textSize';
 import { TextSizeSwitcher } from '@/shared/ui/TextSizeSwitcher';
 
-/** Розмір тексту A / A+ / A++: читання/запис налаштування, сервер перемагає, кнопки. */
+/** Text size A / A+ / A++: reading/writing the setting, the server wins, buttons. */
 
 interface Call {
   method: string;

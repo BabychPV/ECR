@@ -7,32 +7,32 @@ import { localized } from '@/shared/i18n/localized';
 import { cellChangeColumnsQuery } from '@/features/audit/api';
 
 /*
- * audit-filters-live D2/D3/D4: фільтри «Document», «Column» і «By user» журналу змін — ВИБОРОМ за тим, що людина бачить
- * на екрані (назва/код документа, підпис колонки, ім'я з логіном), а не внутрішнім номером.
- * ⛔ Живий прохід 25.11: «P1-V9-0001» у полі Document мовчки ставав `190001` (→ «Document not found»), «M10» у Column —
- * `10` (→ хибне «No changes in this window»). Тут довільний текст лише ШУКАЄ серед варіантів; значення — завжди Id
- * обраного варіанта, а в адресі лишається Id (посилання колезі не змінюються).
- * ⚠ Без імпорту `features/documents/api.ts`: маршрут `AuditPage` біля межі бюджету D-132.
+ * audit-filters-live D2/D3/D4: the «Document», «Column» and «By user» filters of the change journal — by SELECT from what a person sees
+ * on screen (document name/code, column label, name with login), not by an internal number.
+ * ⛔ Live pass 25.11: «P1-V9-0001» in the Document field silently became `190001` (→ «Document not found»), «M10» in Column —
+ * `10` (→ a false «No changes in this window»). Here free text only SEARCHES among the options; the value is always the Id
+ * of the selected option, and the address keeps the Id (links to colleagues do not change).
+ * ⚠ Without importing `features/documents/api.ts`: the `AuditPage` route is near the D-132 budget limit.
  */
 
 type CellChange = CellChangePage['items'][number];
 
-/** Варіант вибору Mantine `Select`. */
+/** A Mantine `Select` option. */
 export interface FilterOption {
   readonly value: string;
   readonly label: string;
 }
 
 /**
- * ✎ audit-filters-followup AC-11: підпис пункту, який людина щойно ОБРАЛА зі списку. Журнал після вибору
- * перезавантажується з новим фільтром, і сторінок з цим пунктом на мить немає — поле показувало б #id (живий прохід
- * 26.11: «#110545» на секунду). Мітка обраного пункту лишається, доки він обраний.
+ * ✎ audit-filters-followup AC-11: the label of an item a person has just SELECTED from the list. After the selection the journal
+ * reloads with the new filter, and pages with this item are momentarily absent — the field would show #id (live pass
+ * 26.11: «#110545» for a second). The label of the selected item stays while it is selected.
  */
 export function pickedLabel(picked: FilterOption | null, selected: number): string | null {
   return picked !== null && picked.value === String(selected) && picked.label.length > 0 ? picked.label : null;
 }
 
-/** Підпис документа так, як його видно в «Documents»: назва · код; без назви — код. */
+/** Document label as seen in «Documents»: name · code; without a name — the code. */
 export function documentOptionLabel(name: string, businessKey: string | null | undefined): string {
   const key = businessKey ?? '';
   if (name.length === 0) return key;
@@ -40,8 +40,8 @@ export function documentOptionLabel(name: string, businessKey: string | null | u
 }
 
 /**
- * Варіанти «Document»: пошук сервером за назвою/кодом (той самий `q`, що в «Documents»), плюс документи, які вже видно
- * в журналі, плюс обраний (щоб поле з `?documentId=` показувало назву, а не порожнечу).
+ * «Document» options: server-side search by name/code (the same `q` as in «Documents»), plus documents already visible
+ * in the journal, plus the selected one (so that a field with `?documentId=` shows the name, not emptiness).
  */
 export function useDocumentOptions(
   search: string,
@@ -49,12 +49,12 @@ export function useDocumentOptions(
   selected: number | null,
   picked: FilterOption | null = null,
 ): FilterOption[] {
-  // Підписи, які вже траплялися: обраний документ лишається з назвою, навіть коли пошук (текст поля = підпис) його
-  // більше не повертає.
+  // Labels already encountered: the selected document keeps its name even when the search (field text = label) no
+  // longer returns it.
   const known = useRef(new Map<number, string>());
   const typed = search.trim();
-  // ⚠ Без пошуку — лише коли в полі підпис ОБРАНОГО документа (Mantine ставить його в поле після вибору); той самий
-  // текст, набраний до вибору (документ без назви: підпис = код), шукає (e2e стенда 26.11).
+  // ⚠ Without search — only when the field holds the label of the SELECTED document (Mantine puts it into the field after selection); the same
+  // text typed before selection (a document without a name: label = code) searches (stand e2e 26.11).
   const q = selected !== null && known.current.get(selected) === typed ? '' : typed;
   const found = useQuery({
     queryKey: ['audit-document-options', q],
@@ -89,18 +89,18 @@ export function useDocumentOptions(
   }, [seen, found.data, selected, picked]);
 }
 
-/** ✎ AC-8: колонка, змінена в документі у вікні, з сервера (`GET /audit/cells/columns`). */
+/** ✎ AC-8: a column changed in the document in the window, from the server (`GET /audit/cells/columns`). */
 export type ChangedColumn = components['schemas']['CellChangeColumnView'];
 
-/** Поля підпису колонки — спільні для рядка журналу й колонки з `GET /audit/cells/columns`. */
+/** Column label fields — shared by the journal row and the column from `GET /audit/cells/columns`. */
 type ColumnLabelSource = Pick<
   CellChange,
   'columnDefId' | 'columnCode' | 'columnHeaderL10n' | 'sheetCode' | 'sheetNameL10n' | 'tableCode' | 'tableNameL10n'
 >;
 
 /**
- * ✎ AC-8: колонки ОБРАНОГО документа, змінені у вікні, — з сервера, а не лише з завантажених сторінок журналу (колонка,
- * зміни якої лежать на десятій сторінці, у переліку була відсутня). Межі читання застосовує сервер.
+ * ✎ AC-8: columns of the SELECTED document changed in the window — from the server, not only from the loaded journal pages (a column
+ * whose changes lay on the tenth page was missing from the list). Read bounds are applied by the server.
  */
 export function useChangedColumns(
   from: string,
@@ -120,7 +120,7 @@ export function useChangedColumns(
   return documentId === null || !Array.isArray(found.data) ? undefined : found.data;
 }
 
-/** Підпис колонки: аркуш / таблиця / заголовок (код) — код колонки (`M10`) повторюється в кожній таблиці. */
+/** Column label: sheet / table / heading (code) — the column code (`M10`) repeats in every table. */
 export function columnOptionLabel(change: ColumnLabelSource): string {
   const header = localized(change.columnHeaderL10n);
   const code = change.columnCode ?? '';
@@ -132,9 +132,9 @@ export function columnOptionLabel(change: ColumnLabelSource): string {
 }
 
 /**
- * Варіанти «Column»: колонки ОБРАНОГО документа, змінені у вікні (✎ AC-8: з сервера — `changed`; плюс рядки вже
- * завантажених сторінок, поки перелік їде), і обрана.
- * ⚠ Колонка без змін у вікні дала б «No changes» — у переліку її й немає; рядки інших документів не беруться.
+ * «Column» options: columns of the SELECTED document changed in the window (✎ AC-8: from the server — `changed`; plus the rows of already
+ * loaded pages while the list is on its way), and the selected one.
+ * ⚠ A column with no changes in the window would give «No changes» — so it is not in the list; rows of other documents are not taken.
  */
 export function columnOptions(
   items: readonly CellChange[] | undefined,
@@ -149,9 +149,9 @@ export function columnOptions(
     names.set(column.columnDefId, columnOptionLabel(column));
   }
 
-  // ✎ AC-14: перелік з сервера вже згорнутий за родоводом (одна колонка — один пункт). Рядок журналу з Id старої версії
-  // шаблону (до переносу проєкту) мав би той самий підпис і подвоїв би пункт, тому рядок із підписом, що вже є серед
-  // пунктів сервера, нового пункту не додає.
+  // ✎ AC-14: the list from the server is already folded by lineage (one column — one item). A journal row with the Id of an old template
+  // version (before the project transfer) would have the same label and would double the item, so a row whose label is already among
+  // the server items adds no new item.
   const serverLabels = new Set(names.values());
   for (const item of items ?? []) {
     if (
@@ -172,8 +172,8 @@ export function columnOptions(
 }
 
 /**
- * D4: однакові імена в «By user» розрізняються логіном у дужках (✎ AC-7: логін віддає `GET /audit/authors` саме для
- * однакових імен; ще — перелік користувачів за `Security.ManageUsers`), інакше — номером `#id`. Унікальні імена — як були.
+ * D4: identical names in «By user» are told apart by login in parentheses (✎ AC-7: the login is provided by `GET /audit/authors` precisely for
+ * identical names; also the users list under `Security.ManageUsers`), otherwise by the number `#id`. Unique names — as they were.
  */
 export function disambiguateNames(
   options: readonly FilterOption[],

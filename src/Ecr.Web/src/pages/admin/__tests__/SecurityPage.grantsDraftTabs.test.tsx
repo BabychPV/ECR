@@ -10,17 +10,17 @@ import { hasUnsavedChanges } from '@/shared/ui/unsavedSources';
 import { withTestDefaults } from '@/test/render';
 
 /**
- * Аудит U6: незбережена чернетка грантів не губиться при зміні вкладки.
+ * Audit U6: an unsaved grants draft is not lost when switching tabs.
  *
- * ⛔ Вкладка — у `?tab=`, а `UnsavedGuard` блокує лише зміну шляху. Доти
- * перехід «Гранти → Ролі» розмонтовував `GrantsPanel`, і доданий грант зникав
- * мовчки; повернувшись, людина бачила збережений стан без жодного слова.
+ * â›” The tab is in `?tab=`, and `UnsavedGuard` blocks only a path change. Until then
+ * the "Grants â†’ Roles" transition unmounted `GrantsPanel`, and an added grant vanished
+ * silently; coming back, the person saw the saved state without a word.
  *
- * ⛔ Мутаційний доказ: повернути `{tab === 'grants' && …}` замість
- * `grantsMounted` у `SecurityPage.tsx` — тест червоний (рядка гранта немає,
+ * â›” Mutation proof: restore `{tab === 'grants' && â€¦}` instead of
+ * `grantsMounted` in `SecurityPage.tsx` â€” the test is red (there is no grant row,
  * `hasUnsavedChanges()` — `false`).
  *
- * ⚠ `fireEvent`, не `userEvent`: `GrantsPanel` вантажиться лінивим імпортом.
+ * âš  `fireEvent`, not `userEvent`: `GrantsPanel` is loaded via a lazy import.
  */
 
 const Strings: Record<string, string> = {
@@ -74,7 +74,7 @@ beforeEach(async () => {
       if (url.includes('/grants')) return json([]);
       if (url.includes('/permissions')) return json([{ code: 'Document.View', isDangerous: false }]);
       if (url.includes('/roles')) return json(Roles);
-      // D-207 п.2: пікер гранта бере проєкти з довідника `/security/projects`.
+      // D-207 item 2: the grant picker takes projects from the `/security/projects` reference list.
       if (url.includes('/security/projects')) {
         return json(Projects.items.map((p) => ({ id: p.id, code: p.code, nameL10n: { values: {} } })));
       }
@@ -115,10 +115,10 @@ describe('SecurityPage — чернетка грантів переживає з
     expect(hasUnsavedChanges()).toBe(true);
 
     fireEvent.click(screen.getByRole('tab', { name: 'Roles' }));
-    // Вкладка справді змінилась: панелі грантів на екрані немає (`getByRole`
-    // не бачить схованого).
+    // The tab really changed: the grants panel is not on screen (`getByRole`
+    // does not see hidden content).
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Add grant' })).toBeNull());
-    // ⛔ Ховання — не розмонтування: сторож виходу й далі знає про чернетку.
+    // â›” Hiding is not unmounting: the exit guard still knows about the draft.
     expect(hasUnsavedChanges()).toBe(true);
 
     fireEvent.click(screen.getByRole('tab', { name: 'Grants' }));

@@ -15,7 +15,7 @@ import {
   type RowDraft,
 } from './rowModel';
 
-/** Рядок сітки: збережений запис і/або його чернетка. */
+/** A grid row: a saved entry and/or its draft. */
 export interface GridRow {
   readonly rowKey: string;
   readonly row: RegistryRow | undefined;
@@ -26,15 +26,15 @@ export interface RegistryDataGridProps {
   readonly caption: string;
   readonly fields: readonly RegistryField[];
   readonly rows: readonly GridRow[];
-  /** Скільки рядків у довіднику всього (`aria-rowcount`). */
+  /** How many rows the registry has in total (`aria-rowcount`). */
   readonly totalCount: number;
   readonly readOnly: boolean;
   /**
-   * Пакет зберігається: введення й вставка заблоковані до відповіді. Після успіху сторінка
-   * знімає ВСІ чернетки — правка, зроблена під час запиту, зникла б мовчки.
+   * The batch is being saved: input and paste are blocked until the response. After success the page
+   * removes ALL drafts — an edit made during the request would vanish silently.
    */
   readonly busy?: boolean;
-  /** Чи вводить людина код нового запису (`CodeMode = Manual`). */
+  /** Whether the person enters the code of a new entry (`CodeMode = Manual`). */
   readonly manualCode: boolean;
   readonly problems: ReadonlyMap<string, readonly CellProblem[]>;
   readonly duplicates: ReadonlyMap<string, DuplicateMark>;
@@ -54,14 +54,14 @@ interface Position {
 }
 
 /**
- * Табличний редактор даних довідника (`ФВ-8.12`, §8.4, §8.8, §8.9).
+ * The registry data table editor (`FR-8.12`, §8.4, §8.8, §8.9).
  *
- * ⛔ Підказки кнопок — `title`, не Mantine `Tooltip`: `Tooltip` тягне частину `@floating-ui/react`,
- * що живе у ВХІДНОМУ чанку, і додавав +5 КБ gzip кожному маршруту (бюджет `D-132`).
+ * ⛔ The button hints are `title`, not Mantine `Tooltip`: `Tooltip` pulls part of `@floating-ui/react`,
+ * which lives in the ENTRY chunk, and added +5 KB gzip to every route (budget `D-132`).
  *
- * ⚠ Роль `grid` з рухомим фокусом: у сітці одна зупинка `Tab`, по комірках ходять стрілками,
- * `Enter`/`F2` відкриває типізований редактор. Стан комірки передається не лише кольором:
- * `aria-invalid`, текст причини в `title` і прихований текст для читача екрана.
+ * ⚠ The `grid` role with a roving focus: the grid has one `Tab` stop, cells are walked with arrows,
+ * `Enter`/`F2` opens a typed editor. The cell state is conveyed not only by colour:
+ * `aria-invalid`, the reason text in `title` and hidden text for the screen reader.
  */
 export function RegistryDataGrid(props: RegistryDataGridProps): JSX.Element {
   const { fields, rows, readOnly } = props;
@@ -69,11 +69,11 @@ export function RegistryDataGrid(props: RegistryDataGridProps): JSX.Element {
   const [active, setActive] = useState<Position>({ r: 0, c: 0 });
   const [editing, setEditing] = useState<Position | null>(null);
   const tableRef = useRef<HTMLTableElement>(null);
-  /** Куди перевести фокус, щойно з'явиться рядок (`Ctrl+Enter` додає його лише в наступному рендері). */
+  /** Where to move focus as soon as the row appears (`Ctrl+Enter` adds it only in the next render). */
   const pendingFocus = useRef<Position | null>(null);
 
-  // ⚠ `focusCell` в обробнику `Ctrl+Enter` обрізав би індекс за СТАРИМ `rows.length` — фокус лишався
-  // на попередньому рядку, і клавіатурний користувач друкував не туди (L9-16, §8.8).
+  // ⚠ `focusCell` in the `Ctrl+Enter` handler would clamp the index by the OLD `rows.length` — focus stayed
+  // on the previous row, and the keyboard user typed in the wrong place (L9-16, §8.8).
   useEffect(() => {
     const next = pendingFocus.current;
     if (next === null || next.r >= rows.length) return;
@@ -204,10 +204,10 @@ export function RegistryDataGrid(props: RegistryDataGridProps): JSX.Element {
                 aria-rowindex={r + 2}
                 data-row-key={rowKey}
                 data-deleted={deleted ? 'true' : undefined}
-                // ⛔ Без `opacity`: напівпрозорість множила контраст тексту рядка (і
-                // приглушеного — вже на межі 4.5) нижче AA в обох темах. Приглушення —
-                // `dimmed` (= `--ecr-muted`, контраст ≥ 4.5 на кожній поверхні тримає
-                // `cssVariables.test.ts`); «видалено» несе закреслення.
+                // ⛔ No `opacity`: semi-transparency multiplied the row text contrast (and
+                // the muted one — already at the 4.5 edge) below AA in both themes. Dimming is
+                // `dimmed` (= `--ecr-muted`, contrast ≥ 4.5 on every surface is held by
+                // `cssVariables.test.ts`); "deleted" carries a strikethrough.
                 {...(deleted ? { c: 'dimmed' } : {})}
                 style={deleted ? { textDecoration: 'line-through' } : undefined}
               >
@@ -342,12 +342,12 @@ export function RegistryDataGrid(props: RegistryDataGridProps): JSX.Element {
   );
 }
 
-/** Текст помилки звіту пакета: ключ приходить із сервера (`messageKey` рядка). */
+/** The batch report error text: the key comes from the server (the row `messageKey`). */
 function problemText(problem: CellProblem): string {
   return t(problem.messageKey, { ...problem.params });
 }
 
-/** `true`/`false` у комірці `Bool` — словами каталогу, а не машинним літералом. */
+/** `true`/`false` in a `Bool` cell — in catalog words, not a machine literal. */
 function boolText(field: RegistryField, text: string): string {
   if (field.dataType !== 'Bool') return text;
   if (text === 'true') return t('registries.yes');

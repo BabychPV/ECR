@@ -3,19 +3,19 @@ import { Code } from '@mantine/core';
 import { t } from '@/shared/i18n';
 
 /**
- * Людська назва поля в `MethodologyDiffItemDto.changedFields` (`BE-25`).
+ * Human-readable field name in `MethodologyDiffItemDto.changedFields` (`BE-25`).
  *
- * ⚠ Перелік — рівно `MethodologyDiffFields.All` на сервері
- * (`Ecr.Application/Calculations/MethodologyDiffFields.cs`). Що кожне поле має
- * тут гілку, а в сіді — рядок, стереже `MethodologyDiffFieldCatalogTests`:
- * нове поле на сервері без назви — червоне з його ім'ям.
+ * ⚠ The list is exactly `MethodologyDiffFields.All` on the server
+ * (`Ecr.Application/Calculations/MethodologyDiffFields.cs`). That every field has
+ * a branch here and a row in the seed is guarded by `MethodologyDiffFieldCatalogTests`:
+ * a new field on the server without a name — red with its name.
  *
- * ⚠ Ключі — літерали в кожній гілці, а не шаблон із `field`: так їх бачить
- * сторож каталогу (`EndpointCoverageTests`) і вимагає рядок сіду.
+ * ⚠ The keys are literals in each branch, not a template from `field`: this way the catalogue
+ * guard (`EndpointCoverageTests`) sees them and demands a seed row.
  *
- * ⛔ Невідоме значення (нове поле на сервері раніше за клієнт) — сире значення
- * в `Code`, а не порожньо й не вигадана назва: людина має бачити, ЩО саме
- * змінилося, навіть якщо назви ще немає.
+ * ⛔ An unknown value (a new field on the server ahead of the client) — the raw value
+ * in `Code`, not blank and not an invented name: a person must see WHAT exactly
+ * changed, even if there is no name yet.
  */
 export function DiffFieldLabel({ field }: { field: string }): JSX.Element {
   switch (field) {

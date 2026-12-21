@@ -10,15 +10,15 @@ import { DocumentGrid } from '../DocumentGrid';
 import { columnWidth } from '../columnWidths';
 
 /**
- * `D-234`, `ФВ-2.7`: типова ширина колонки `ColumnDef.WidthPx` задана автором
- * шаблону і є початковою; ширина користувача (`D-201`) її перекриває;
- * «Скинути ширину» прибирає лише користувацькі.
+ * `D-234`, `FR-2.7`: the default column width `ColumnDef.WidthPx` is set by the template
+ * author and is the initial one; the user's width (`D-201`) overrides it;
+ * "Reset width" removes only the user ones.
  *
- * Мутаційні докази (перевірено вручну):
+ * Mutation proofs (verified manually):
  * - `columnWidth(widths[code], column.widthPx)` → `widths[code] ?? DefaultColumnWidth`
- *   (ігнорувати `widthPx`) → червоні перший і третій тести;
- * - `columnWidth` без пріоритету користувацької (`templateWidth ?? userWidth`) → червоний другий;
- * - `reset` без `deletePreference` → червоний третій (DELETE не надійшов).
+ *   (ignore `widthPx`) → the first and third tests are red;
+ * - `columnWidth` without user priority (`templateWidth ?? userWidth`) → the second is red;
+ * - `reset` without `deletePreference` → the third is red (DELETE did not arrive).
  */
 
 vi.mock('@revolist/react-datagrid', () => ({
@@ -183,7 +183,7 @@ describe('D-234: ширина колонки з шаблону', () => {
   });
 });
 
-/** ✎ AC-5 п.3: закріплення колонок / «Скинути ширину» / «лише ручні» — у меню «View ▾»: спершу відкрити його. */
+/** ✎ AC-5 item 3: column pinning / "Reset width" / "manual only" — in the "View ▾" menu: open it first. */
 async function openViewMenu(): Promise<void> {
   fireEvent.click((await screen.findByText('⟦grid.toolbar.view⟧')).closest('button') as HTMLElement);
 }

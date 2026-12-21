@@ -13,18 +13,18 @@ import type { TableSliceDto } from '@/api/types';
 import { LoginPage } from '@/pages/LoginPage';
 
 /**
- * Сесія обірвалась (`401`) з незбереженими правками → після входу людина бачить
- * ПРОПОЗИЦІЮ повернути їх.
+ * The session broke (`401`) with unsaved edits → after login the person sees
+ * an OFFER to restore them.
  *
- * ⚠ Тест навмисно ходить лише публічними шляхами продукту: `useDocumentPending`
- * (як `DocumentPage`), `apiFetch` (справжній `401`), `LoginPage` (справжній
- * сабміт). Жодного прямого читання сховища — інакше мутація «пиши в
- * `localStorage`» пройшла б повз.
+ * ⚠ The test deliberately goes only through the product's public paths: `useDocumentPending`
+ * (like `DocumentPage`), `apiFetch` (a real `401`), `LoginPage` (a real
+ * submit). No direct reading of the store — otherwise the mutation "write to
+ * `localStorage`" would slip past.
  *
- * ⚠ Тут лишається рівно поведінка СТОРІНКИ ВХОДУ. Повний шлях «401 → вхід →
- * документ → правка знову в сховищі незбереженого» доводить
- * `restoreEdits.test.tsx`: він монтує справжній `DocumentPage` і коштує
- * відповідно.
+ * ⚠ Exactly the behaviour of the LOGIN PAGE remains here. The full path "401 → login →
+ * document → the edit is back in the unsaved store" is proved by
+ * `restoreEdits.test.tsx`: it mounts a real `DocumentPage` and costs
+ * accordingly.
  */
 
 const Owner = 42;
@@ -43,7 +43,7 @@ const STRINGS: Record<string, string> = {
 
 let lang = 0;
 
-/** Мережа: `401` на будь-який API, доки сесію не відкрито входом; `/me` — `meUserId`. */
+/** Network: `401` on any API until the session is opened by login; `/me` — `meUserId`. */
 function stubServer(meUserId: number): void {
   const language = `lost-${String(++lang)}`;
   localStorage.setItem('uiLanguage', language);
@@ -86,7 +86,7 @@ function wrapper({ children }: { children: ReactNode }): JSX.Element {
   return <QueryClientProvider client={new QueryClient()}>{children}</QueryClientProvider>;
 }
 
-/** Власник `Owner` правив документ, три комірки не встигли піти, сесія впала. */
+/** Owner `Owner` edited the document, three cells did not make it out, the session dropped. */
 async function loseThreeEdits(): Promise<void> {
   const { unmount } = renderHook(() => useDocumentPending(DocumentId, Owner), { wrapper });
 
@@ -102,7 +102,7 @@ async function loseThreeEdits(): Promise<void> {
 
   await apiFetch('/api/v1/documents/7').catch(() => undefined);
 
-  // Перезавантаження сторінки: пам'ять зникає.
+  // Page reload: memory disappears.
   unmount();
   resetPending();
 }
@@ -144,7 +144,7 @@ describe('незбережені правки при обриві сесії', (
     stubServer(Owner);
     await loseThreeEdits();
 
-    // ⛔ Слід — у вкладці (`sessionStorage`), не в браузері назавжди.
+    // ⛔ The trace is in the tab (`sessionStorage`), not in the browser forever.
     const keys = (store: Storage): string[] =>
       Array.from({ length: store.length }, (_, i) => store.key(i) ?? '');
     expect(keys(localStorage).filter((key) => key.includes('lostEdits'))).toEqual([]);
@@ -153,23 +153,23 @@ describe('незбережені правки при обриві сесії', (
     await signIn();
 
     const alert = await screen.findByRole('alert');
-    // ⚠ Рядків `login.restoreEdits.*` у тестовому каталозі навмисно немає (сід
-    // заводить інтегратор): `t()` показує ключ `⟦…⟧` разом із параметрами, і
-    // саме вони доводять, що пропонують ТРИ зміни в ЦЬОМУ документі.
+    // ⚠ There are deliberately no `login.restoreEdits.*` strings in the test catalogue (the seed
+    // is added by the integrator): `t()` shows the key `⟦…⟧` together with the parameters, and
+    // they are what proves that THREE changes in THIS document are offered.
     expect(alert.textContent).toContain(
       `⟦login.restoreEdits.text (count=3, documentId=${String(DocumentId)})⟧`,
     );
 
-    // Повертає до документа, звідки перенаправили.
+    // Returns to the document the user was redirected from.
     fireEvent.click(screen.getByRole('button', { name: '⟦login.restoreEdits.continue⟧' }));
     expect(await screen.findByText('document page')).toBeDefined();
   });
 
   /*
-   * ⛔ Слід НЕ витрачається показом. Доки він ніс лише факт, показати його раз
-   * було правильно — більше з ним не робили нічого. Тепер у ньому самі правки,
-   * і стирання на вході знищило б їх рівно в мить, коли людина погодилася їх
-   * повернути: `DocumentPage` не знайшов би вже нічого.
+   * ⛔ The trace is NOT consumed by showing it. While it carried only a fact, showing it once
+   * was right — nothing more was done with it. Now it holds the edits themselves,
+   * and erasing it at login would destroy them exactly at the moment the person agreed to restore
+   * them: `DocumentPage` would find nothing.
    */
   it('перехід на документ сліду не витрачає', async () => {
     stubServer(Owner);
@@ -222,9 +222,9 @@ describe('незбережені правки при обриві сесії', (
   });
 
   /*
-   * ⛔ G1-08: `baseVersion` правки — версія на мить введення, а не надсилання. Правка
-   * над ВЛАСНИМ успішним збереженням того ж рядка (кеш уже `BBB=`) після входу
-   * виглядала б «чужою зміною» і `planRestore` викидав би її як конфлікт.
+   * ⛔ G1-08: the edit's `baseVersion` is the version at the moment of input, not of sending. An edit
+   * over the OWN successful save of the same row (cache already `BBB=`) after login
+   * would look like "someone else's change" and `planRestore` would throw it out as a conflict.
    */
   describe('G1-08: версія рядка в сліді', () => {
     function cachedSlice(rowVersion: string, cellA: unknown): TableSliceDto {

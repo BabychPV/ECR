@@ -6,26 +6,26 @@ using Ecr.Domain.Enums;
 
 namespace Ecr.Adapters.Excel;
 
-/// <summary>Книга експорту довідника (RT-16): плаский аркуш на довідник, заголовок — коди колонок.</summary>
+/// <summary>Registry export workbook (RT-16): one flat sheet per registry, header - column codes.</summary>
 /// <remarks>
-/// ⛔ Число лягає ЧИСЛОМ лише тоді, коли <c>double</c> Excel тримає його без втрат; інакше — текстом
-/// рядка сервера (D-30). <c>decimal(34,16)</c> має до 34 значущих цифр, <c>double</c> — 15–17: число,
-/// записане числом «завжди», тихо обрізалося б, і повторний імпорт змінив би довідник.
+/// ⛔ A number is written as a NUMBER only when Excel's <c>double</c> holds it without loss; otherwise - as text
+/// of the server row (D-30). <c>decimal(34,16)</c> has up to 34 significant digits, <c>double</c> - 15–17: a number
+/// always written as a number would be silently truncated, and a repeated import would change the registry.
 /// <para>
-/// ⚠ Тимчасовий ФАЙЛ, а не <c>MemoryStream</c>: книга великого довідника не тримається в пам'яті цілком.
+/// ⚠ A temporary FILE, not a <c>MemoryStream</c>: the workbook of a large registry is not held in memory as a whole.
 /// </para>
 /// </remarks>
 public sealed class RegistryWorkbookWriter : IRegistryWorkbookWriter
 {
-    /// <summary>Формат дат у книзі: ISO, однаковий у будь-якій локалі.</summary>
+    /// <summary>Date format in the workbook: ISO, the same in any locale.</summary>
     public const string DateFormat = "yyyy-mm-dd";
 
-    /// <summary>Найдовша назва аркуша в Excel.</summary>
+    /// <summary>Longest sheet name in Excel.</summary>
     private const int MaxSheetName = 31;
 
-    /// <summary>Книга з одного аркуша.</summary>
-    /// <param name="workbook">Колонки й рядки.</param>
-    /// <param name="ct">Скасування.</param>
+    /// <summary>A workbook with a single sheet.</summary>
+    /// <param name="workbook">Columns and rows.</param>
+    /// <param name="ct">Cancellation.</param>
     public Task<Stream> WriteAsync(RegistryWorkbook workbook, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(workbook);
@@ -71,7 +71,7 @@ public sealed class RegistryWorkbookWriter : IRegistryWorkbookWriter
         return output;
     }
 
-    /// <summary>Заголовок і рядки одного аркуша.</summary>
+    /// <summary>Header and rows of one sheet.</summary>
     private static void Fill(IXLWorksheet sheet, RegistryWorkbook workbook, CancellationToken ct)
     {
         for (var c = 0; c < workbook.Columns.Count; c++)
@@ -98,7 +98,7 @@ public sealed class RegistryWorkbookWriter : IRegistryWorkbookWriter
         }
     }
 
-    /// <summary>Комірка за типом колонки; нерозбірне значення лягає текстом, як є.</summary>
+    /// <summary>A cell by column type; an unparsable value is written as text, as is.</summary>
     private static void Write(IXLCell cell, string? value, CellDataType kind)
     {
         if (value is null)
@@ -125,13 +125,13 @@ public sealed class RegistryWorkbookWriter : IRegistryWorkbookWriter
                 break;
 
             default:
-                // ⚠ Рядок лягає ТЕКСТОМ (ClosedXML ≥ 0.100 не вгадує тип): «00123» чи «1E5» не стануть числом.
+                // ⚠ The string is written as TEXT (ClosedXML ≥ 0.100 does not guess the type): "00123" or "1E5" will not become a number.
                 cell.Value = value;
                 break;
         }
     }
 
-    /// <summary>Чи <c>double</c> повертає те саме <c>decimal</c> (разом із 15-значним записом Excel).</summary>
+    /// <summary>Whether <c>double</c> returns the same <c>decimal</c> (including the 15-digit Excel representation).</summary>
     internal static bool IsExactInDouble(decimal value)
     {
         var asDouble = (double)value;
@@ -150,8 +150,8 @@ public sealed class RegistryWorkbookWriter : IRegistryWorkbookWriter
     }
 
     /// <summary>
-    /// Назва аркуша, якої ще немає в книзі (Excel не розрізняє регістр): два коди, однакові в перших
-    /// 31 символі, отримують суфікс <c>~2</c>, <c>~3</c>… — інакше ClosedXML відмовив би всій книзі.
+    /// A sheet name not yet present in the workbook (Excel is case-insensitive): two codes identical in the first
+    /// 31 characters get the suffix <c>~2</c>, <c>~3</c>... - otherwise ClosedXML would reject the whole workbook.
     /// </summary>
     private static string UniqueSheetName(string name, HashSet<string> taken)
     {
@@ -166,7 +166,7 @@ public sealed class RegistryWorkbookWriter : IRegistryWorkbookWriter
         return candidate;
     }
 
-    /// <summary>Назва аркуша: без заборонених Excel символів і не довша за 31.</summary>
+    /// <summary>Sheet name: without characters forbidden by Excel and no longer than 31.</summary>
     private static string SheetName(string name)
     {
         var clean = new string([.. (string.IsNullOrWhiteSpace(name) ? "Registry" : name)

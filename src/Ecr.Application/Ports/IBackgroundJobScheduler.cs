@@ -2,14 +2,14 @@
 namespace Ecr.Application.Ports;
 
 /// <summary>
-/// Планувальник фонових задач. Порт існує, щоб заміна реалізації
-/// (Quartz ↔ Hangfire) коштувала день, а не рефакторинг (D-09): допустимість
-/// LGPL — відкрите питання до ІБ.
+/// Background job scheduler. The port exists so that replacing the implementation
+/// (Quartz ↔ Hangfire) costs a day, not a refactoring (D-09): whether the
+/// LGPL license is acceptable is an open question for information security.
 /// </summary>
 public interface IBackgroundJobScheduler
 {
     /// <summary>
-    /// Чи постановка приєднується до ПОТОЧНОЇ транзакції викликача (MI-02 (в)).
+    /// Whether enqueueing joins the caller's CURRENT transaction (MI-02 (c)).
     /// </summary>
     /// <remarks>
     /// ⛔ <c>true</c> — черга в базі: постановка всередині транзакції запису
@@ -22,13 +22,13 @@ public interface IBackgroundJobScheduler
     public bool EnlistsInCallerTransaction => false;
 
     /// <summary>
-    /// ✎ PERF-06 (<c>D-566</c>): чи злиття постановок перерахунку на ту саму ціль ОБ'ЄДНУЄ періоди каскаду (payload
-    /// <c>cascadePeriods</c>) і дописує їх у ланцюжок, що вже йде (<c>cascadeAppend</c>).
+    /// ✎ PERF-06 (<c>D-566</c>): whether merging recalculation enqueues for the same target COMBINES the cascade periods (payload
+    /// <c>cascadePeriods</c>) and appends them to the chain that is already running (<c>cascadeAppend</c>).
     /// </summary>
     /// <remarks>
-    /// <c>true</c> — черга в базі (<c>DbJobQueue</c>): одна задача каскаду на документ-споживач і рік. <c>false</c> (типово;
-    /// Quartz у пам'яті) — злиття лишає payload ПЕРШОЇ постановки, і місяці наступних правок губилися б: каскад іде
-    /// поперіодними цілями, як до D-566.
+    /// <c>true</c> — a database queue (<c>DbJobQueue</c>): one cascade job per consumer document and year. <c>false</c> (default;
+    /// in-memory Quartz) — the merge keeps the payload of the FIRST enqueue, and the months of later edits would be lost: the cascade goes
+    /// by per-period targets, as before D-566.
     /// </remarks>
     public bool MergesCascadePeriods => false;
 
@@ -43,17 +43,17 @@ public interface IBackgroundJobScheduler
     public bool MergesSourceMonths => MergesCascadePeriods;
 
     /// <summary>
-    /// ✎ integ-calc-trigger-batch: чи <see cref="EnqueueCoalescedManyAsync{TJob}"/> ставить пакет ОДНИМ зверненням до черги.
+    /// ✎ integ-calc-trigger-batch: whether <see cref="EnqueueCoalescedManyAsync{TJob}"/> enqueues a batch with ONE call to the queue.
     /// </summary>
     /// <remarks>
-    /// <c>true</c> — черга в базі (<c>DbJobQueue.EnqueueBatchSql</c>: та сама постановка з тим самим злиттям для кожного рядка).
-    /// <c>false</c> (типово; Quartz у пам'яті, фейки тестів) — викликачі ставлять поштучно, як доти.
+    /// <c>true</c> — a database queue (<c>DbJobQueue.EnqueueBatchSql</c>: the same enqueue with the same merge for every row).
+    /// <c>false</c> (default; in-memory Quartz, test fakes) — callers enqueue one by one, as before.
     /// </remarks>
     public bool EnqueuesInBatch => false;
 
-    /// <summary>Ставить задачу в чергу негайно.</summary>
-    /// <param name="payload">Завдання.</param>
-    /// <param name="ct">Токен скасування.</param>
+    /// <summary>Enqueues a job immediately.</summary>
+    /// <param name="payload">Job payload.</param>
+    /// <param name="ct">Cancellation token.</param>
     /// <param name="createdByUserId">
     /// Хто поставив задачу; <c>null</c> — системна задача без автора
     /// (за розкладом, витіснена іншою задачею). Потрібен, щоб автор міг
@@ -68,26 +68,26 @@ public interface IBackgroundJobScheduler
     /// Ставить задачу в чергу, ВИТІСНЯЮЧИ незавершену задачу того самого типу
     /// й тієї самої цілі.
     /// </summary>
-    /// <typeparam name="TJob">Маркер задачі.</typeparam>
+    /// <typeparam name="TJob">Job marker.</typeparam>
     /// <param name="targetKey">
-    /// Ціль: те, над чим задача працює (документ і період, проєкт). Дві задачі
-    /// з однаковою ціллю — це та сама робота, а не дві різні.
+    /// Target: what the job works on (document and period, project). Two jobs
+    /// with the same target are the same work, not two different ones.
     /// </param>
     /// <param name="payload">Завдання.</param>
     /// <param name="ct">Токен скасування.</param>
     /// <returns>Ідентифікатор нової задачі.</returns>
     /// <remarks>
-    /// ⛔ Заради цього методу існує <see cref="CancelAsync"/>, у якого доти не
-    /// було жодного викликача (<c>H-23c</c>): довгу задачу — річний
-    /// перерахунок — не можна було зупинити НІЯК, доки вона не завершиться
-    /// сама. У чинній системі такий перерахунок іде двадцять хвилин, а з
-    /// дворічною звіркою наш буде довшим; про те, що його не спинити, дізнаються
-    /// один раз і в найгірший день.
+    /// ⛔ <see cref="CancelAsync"/> exists for this method; until then it
+    /// had no callers (<c>H-23c</c>): a long job — a yearly
+    /// recalculation — could NOT be stopped in any way until it finished
+    /// by itself. In the current system such a recalculation takes twenty minutes, and with a
+    /// two-year reconciliation ours will be longer; that it cannot be stopped is discovered
+    /// once, on the worst day.
     ///
-    /// ⛔ Витіснення — не оптимізація. Два повні перерахунки одного документа
-    /// за один період пишуть у <c>calc.CalculationResult</c> одночасно й обидва
-    /// перемикають актуальність прогону: числа лишаються правдоподібними, а
-    /// який із двох прогонів переміг — не скаже ніхто.
+    /// ⛔ Displacement is not an optimization. Two full recalculations of one document
+    /// for one period write to <c>calc.CalculationResult</c> at the same time and both
+    /// switch the run currency: the numbers stay plausible, and
+    /// which of the two runs won nobody can say.
     ///
     /// ⚠ Скасування — саме скасування, а не переривання потоку: задача бачить
     /// <c>CancellationToken</c> і закриває свій прогін станом <c>Cancelled</c>.
@@ -104,10 +104,10 @@ public interface IBackgroundJobScheduler
     /// задача того самого типу й цілі не переривається, а постановка
     /// зливається з тією, що вже чекає.
     /// </summary>
-    /// <typeparam name="TJob">Маркер задачі.</typeparam>
+    /// <typeparam name="TJob">Job marker.</typeparam>
     /// <param name="targetKey">
-    /// Ціль — той самий сенс і той самий ключ, що в
-    /// <see cref="EnqueueExclusiveAsync{TJob}"/>: обидва методи бачать задачі одне одного.
+    /// Target — the same meaning and the same key as in
+    /// <see cref="EnqueueExclusiveAsync{TJob}"/>: both methods see each other's jobs.
     /// </param>
     /// <param name="payload">Завдання.</param>
     /// <param name="ct">Токен скасування.</param>
@@ -116,11 +116,11 @@ public interface IBackgroundJobScheduler
     /// Ідентифікатор задачі, яка виконає роботу: наявної (злиття) або нової.
     /// </returns>
     /// <remarks>
-    /// ⛔ Для автоматичних постановок, що йдуть сплесками (автоперерахунок після
-    /// матеріалізації PI, HSE301 A4): три сутності, що пишуть в один документ,
-    /// дають три постановки, і з <see cref="EnqueueExclusiveAsync{TJob}"/>
-    /// кожна переривала б попередній перерахунок — на «гарячому» документі він
-    /// не доходив би до кінця ніколи.
+    /// ⛔ For automatic enqueues that come in bursts (auto-recalculation after
+    /// PI materialization, HSE301 A4): three entities writing to one document
+    /// give three enqueues, and with <see cref="EnqueueExclusiveAsync{TJob}"/>
+    /// each would interrupt the previous recalculation — on a "hot" document it
+    /// would never finish.
     /// <para>
     /// ⚠ Семантика «після» залежить від реалізації: черга в базі ставить
     /// <c>Queued</c> ПОЗАДУ <c>Running</c> (claim не бере її, доки ціль зайнята);
@@ -130,10 +130,10 @@ public interface IBackgroundJobScheduler
     /// (один раз, з payload останньої постановки).
     /// </para>
     /// <para>
-    /// ⚠ Виняток — задачі з масивом злиття (<see cref="IFormulaRecalculationJob"/>,
-    /// <see cref="FormulaRecalculationTarget.MergedArrayPath"/>): payload не
-    /// відкидається, а його масив дописується в задачу, що чекає; у Quartz задача,
-    /// що вже виконується, злиття не приймає — поруч ставиться нова.
+    /// ⚠ Exception — jobs with a merge array (<see cref="IFormulaRecalculationJob"/>,
+    /// <see cref="FormulaRecalculationTarget.MergedArrayPath"/>): the payload is not
+    /// discarded, its array is appended to the waiting job; in Quartz a job
+    /// that is already running does not accept a merge — a new one is enqueued alongside.
     /// </para>
     /// </remarks>
     public Task<string> EnqueueCoalescedAsync<TJob>(
@@ -141,7 +141,7 @@ public interface IBackgroundJobScheduler
         where TJob : IBackgroundJob;
 
     /// <summary>
-    /// ✎ integ-calc-trigger-batch: <see cref="EnqueueCoalescedAsync{TJob}"/> для кожної цілі пакета, у порядку пакета.
+    /// ✎ integ-calc-trigger-batch: <see cref="EnqueueCoalescedAsync{TJob}"/> for every target of the batch, in batch order.
     /// </summary>
     /// <typeparam name="TJob">Маркер задачі.</typeparam>
     /// <param name="items">Ціль і payload кожної постановки.</param>
@@ -164,14 +164,14 @@ public interface IBackgroundJobScheduler
     }
 
     /// <summary>
-    /// ✎ PSS-07 (<c>D-561</c>): те саме, що <see cref="EnqueueCoalescedAsync{TJob}(string, object?, CancellationToken, int?)"/>,
-    /// але задача стає доступною не раніше ніж через <paramref name="delay"/> — постановки на ту саму ціль за це вікно
-    /// зливаються в одну (каскад: залежні від зміни документа-джерела чи довідника).
+    /// ✎ PSS-07 (<c>D-561</c>): the same as <see cref="EnqueueCoalescedAsync{TJob}(string, object?, CancellationToken, int?)"/>,
+    /// but the job becomes available no earlier than after <paramref name="delay"/> — enqueues for the same target within this window
+    /// are merged into one (cascade: dependents of a change in a source document or registry).
     /// </summary>
     /// <remarks>
-    /// ⚠ Злиття лишає РАНІШИЙ момент доступності (черга в базі: <c>AvailableAt</c> — MIN), тож вікно не подовжується
-    /// новими постановками: перша постановка каскаду чекає щонайбільше <paramref name="delay"/>. Типова реалізація
-    /// (Quartz у пам'яті) затримки не має — ставить одразу.
+    /// ⚠ A merge keeps the EARLIER availability moment (database queue: <c>AvailableAt</c> — MIN), so the window is not extended
+    /// by new enqueues: the first cascade enqueue waits at most <paramref name="delay"/>. The default implementation
+    /// (in-memory Quartz) has no delay — it enqueues at once.
     /// </remarks>
     /// <typeparam name="TJob">Маркер задачі.</typeparam>
     /// <param name="targetKey">Ціль.</param>
@@ -188,18 +188,18 @@ public interface IBackgroundJobScheduler
     /// <summary>
     /// Ідентифікатор задачі, що ЧЕКАЄ (ще не стартувала) на ціль; <c>null</c> — такої немає. Виконувана не рахується.
     /// </summary>
-    /// <typeparam name="TJob">Маркер задачі.</typeparam>
-    /// <param name="targetKey">Ціль — той самий ключ, що в <see cref="EnqueueCoalescedAsync{TJob}"/>.</param>
-    /// <param name="ct">Токен скасування.</param>
+    /// <typeparam name="TJob">Job marker.</typeparam>
+    /// <param name="targetKey">Target — the same key as in <see cref="EnqueueCoalescedAsync{TJob}"/>.</param>
+    /// <param name="ct">Cancellation token.</param>
     /// <remarks>
     /// ⚠ Для постановок, що знають: задача ІНШОЇ цілі робить ту саму роботу з надлишком (B80 N5: «залежні з затвердженими»
     /// покриває «залежні без них» для того самого документа й періоду). Черга, що не підтримує пошуку (Quartz у
     /// пам'яті), повертає <c>null</c> — постановка йде як завжди.
     /// <para>
-    /// ⛔ Пошук іде БЕЗ локу (на відміну від злиття постановки, що тримає UPDLOCK/HOLDLOCK на рядку, який чекає, і так не
-    /// пускає його claim до коміту викликача). У НЕЗАКОМІЧЕНІЙ транзакції викликача знайдена задача могла б стартувати й
-    /// прочитати входи ДО коміту його зміни — і зміна лишилася б без перерахунку. Тому реалізація в базі у відкритій
-    /// транзакції (EF чи ambient) повертає <c>null</c>: покриття немає, постановка йде як завжди.
+    /// ⛔ The lookup is done WITHOUT a lock (unlike the enqueue merge, which holds UPDLOCK/HOLDLOCK on the waiting row and thus
+    /// does not let its claim happen before the caller's commit). In the caller's UNCOMMITTED transaction the found job could start and
+    /// read inputs BEFORE the commit of its change — and the change would stay without a recalculation. Therefore the database implementation in an open
+    /// transaction (EF or ambient) returns <c>null</c>: there is no coverage, the enqueue goes as usual.
     /// </para>
     /// </remarks>
     public Task<string?> FindQueuedAsync<TJob>(string targetKey, CancellationToken ct) where TJob : IBackgroundJob
@@ -209,21 +209,21 @@ public interface IBackgroundJobScheduler
     /// ✎ integ-pi-sync-b71 (AC-3): ідентифікатор задачі на ціль, що ЧЕКАЄ або ВИКОНУЄТЬСЯ; <c>null</c> — такої немає. Для ручних
     /// дій, де друга постановка тієї самої роботи — дубль (повторне «Синхронізувати» посеред синку).
     /// </summary>
-    /// <typeparam name="TJob">Маркер задачі.</typeparam>
-    /// <param name="targetKey">Ціль — той самий ключ, що в <see cref="EnqueueCoalescedAsync{TJob}"/>.</param>
-    /// <param name="ct">Токен скасування.</param>
+    /// <typeparam name="TJob">Job marker.</typeparam>
+    /// <param name="targetKey">Target — the same key as in <see cref="EnqueueCoalescedAsync{TJob}"/>.</param>
+    /// <param name="ct">Cancellation token.</param>
     public Task<string?> FindActiveAsync<TJob>(string targetKey, CancellationToken ct) where TJob : IBackgroundJob
         => FindQueuedAsync<TJob>(targetKey, ct);
 
     /// <summary>
-    /// ✎ PERF-06b (<c>D-572</c>): те саме, що <see cref="FindQueuedAsync{TJob}"/>, для кількох цілей одним зверненням (постановка
-    /// каскаду споживача за 12 періодів): ціль → <c>JobId</c> задачі, що чекає; цілі без такої задачі в результаті немає.
+    /// ✎ PERF-06b (<c>D-572</c>): the same as <see cref="FindQueuedAsync{TJob}"/>, for several targets in one call (enqueue
+    /// of a consumer cascade over 12 periods): target → <c>JobId</c> of the waiting job; a target without such a job is absent from the result.
     /// </summary>
-    /// <typeparam name="TJob">Маркер задачі.</typeparam>
-    /// <param name="targetKeys">Цілі (без префікса типу).</param>
-    /// <param name="ct">Скасування.</param>
-    /// <returns>Ціль → <c>JobId</c>.</returns>
-    /// <remarks>Типова реалізація — по одній ціллю (<see cref="FindQueuedAsync{TJob}"/>).</remarks>
+    /// <typeparam name="TJob">Job marker.</typeparam>
+    /// <param name="targetKeys">Targets (without the type prefix).</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns>Target → <c>JobId</c>.</returns>
+    /// <remarks>Default implementation — one target at a time (<see cref="FindQueuedAsync{TJob}"/>).</remarks>
     public async Task<IReadOnlyDictionary<string, string>> FindQueuedManyAsync<TJob>(
         IReadOnlyCollection<string> targetKeys, CancellationToken ct) where TJob : IBackgroundJob
     {
@@ -241,7 +241,7 @@ public interface IBackgroundJobScheduler
     }
 
     /// <summary>
-    /// Скасовує задачу, що ЧЕКАЄ на ціль, не чіпаючи виконуваної.
+    /// Cancels the job WAITING for the target, without touching a running one.
     /// </summary>
     /// <typeparam name="TJob">Маркер задачі.</typeparam>
     /// <param name="targetKey">Ціль.</param>
@@ -252,30 +252,30 @@ public interface IBackgroundJobScheduler
         where TJob : IBackgroundJob
         => Task.FromResult(false);
 
-    /// <summary>Планує задачу за cron-виразом.</summary>
+    /// <summary>Schedules a job by a cron expression.</summary>
     /// <remarks>
-    /// Ключ періодичної задачі — тип плюс payload; cron у нього НЕ входить, тож
-    /// повторний виклик із новим cron на тому самому payload ЗАМІНЮЄ розклад, а
-    /// не плодить двійника. Невалідний cron (<see cref="IsValidCron"/>) —
-    /// <see cref="ArgumentException"/> ще до звернення до планувальника.
+    /// Key of a periodic job — type plus payload; cron is NOT part of it, so
+    /// a repeated call with a new cron for the same payload REPLACES the schedule and
+    /// does not breed a twin. An invalid cron (<see cref="IsValidCron"/>) —
+    /// <see cref="ArgumentException"/> before the scheduler is touched.
     /// </remarks>
     public Task ScheduleAsync<TJob>(string cronExpression, object? payload, CancellationToken ct) where TJob : IBackgroundJob;
 
     /// <summary>
-    /// Знімає періодичну задачу, поставлену <see cref="ScheduleAsync{TJob}"/>
-    /// з тим самим типом і payload.
+    /// Removes a periodic job set by <see cref="ScheduleAsync{TJob}"/>
+    /// with the same type and payload.
     /// </summary>
     /// <returns><c>false</c> — такої задачі в планувальнику не було.</returns>
     /// <remarks>
-    /// ⛔ <see cref="CancelAsync"/> тут не годиться: він приймає <c>jobId</c>,
-    /// якого в розкладу зовні немає. Без цього методу вимкнений в інтерфейсі
-    /// розклад збирав би далі аж до перезапуску застосунку (ФВ-14.3).
+    /// ⛔ <see cref="CancelAsync"/> does not fit here: it takes a <c>jobId</c>
+    /// that a schedule does not have externally. Without this method a schedule disabled in the interface
+    /// would keep collecting until the application restarts (FR-14.3).
     /// </remarks>
     public Task<bool> UnscheduleAsync<TJob>(object? payload, CancellationToken ct) where TJob : IBackgroundJob;
 
-    /// <summary>Перевіряє cron-вираз, не ставлячи нічого.</summary>
-    /// <param name="expression">Вираз.</param>
-    /// <param name="error">Чому вираз не приймається; <c>null</c>, коли він валідний.</param>
+    /// <summary>Validates a cron expression without enqueueing anything.</summary>
+    /// <param name="expression">Expression.</param>
+    /// <param name="error">Why the expression is not accepted; <c>null</c> when it is valid.</param>
     /// <remarks>
     /// Формат — cron Quartz: 6 полів «секунди хвилини години день-місяця місяць
     /// день-тижня» плюс необов'язковий 7-й — рік; рівно одне з полів дня має
@@ -288,24 +288,24 @@ public interface IBackgroundJobScheduler
     /// SRC-5: найкоротший проміжок між сусідніми спрацюваннями cron-виразу (на вибірці найближчих спрацювань);
     /// <c>null</c> — вираз невалідний або спрацьовує не більше одного разу.
     /// </summary>
-    /// <param name="expression">Cron-вираз Quartz.</param>
+    /// <param name="expression">Quartz cron expression.</param>
     /// <remarks>
-    /// ⚠ Член без типової реалізації навмисно: нова реалізація планувальника мусить відповісти сама, а не мовчки
-    /// «мінімуму немає» — на цьому стоїть нижня межа частоти розкладів, що ставлять роботу з зовнішніх джерел.
+    /// ⚠ A member with no default implementation on purpose: a new scheduler implementation must answer itself, not silently
+    /// "no minimum" — the lower bound of the frequency of schedules that enqueue work from external sources rests on this.
     /// </remarks>
     public TimeSpan? ShortestCronInterval(string expression);
 
-    /// <summary>Скасовує задачу.</summary>
+    /// <summary>Cancels a job.</summary>
     public Task CancelAsync(string jobId, CancellationToken ct);
 
     /// <summary>
-    /// Вручну перезапускає провалену задачу (директива №11, T10 #40).
+    /// Manually restarts a failed job (directive No. 11, T10 #40).
     /// </summary>
-    /// <param name="jobId">Ідентифікатор задачі, яку ставили раніше.</param>
-    /// <param name="ct">Скасування.</param>
+    /// <param name="jobId">Identifier of a job that was enqueued earlier.</param>
+    /// <param name="ct">Cancellation.</param>
     /// <returns>
-    /// <c>false</c> — деталей задачі більше немає в планувальнику (наприклад,
-    /// після перезапуску процесу: чергу тримає сховище В ПАМ'ЯТІ, D-66).
+    /// <c>false</c> — the job details are no longer in the scheduler (for example,
+    /// after a process restart: the queue is held by IN-MEMORY storage, D-66).
     /// </returns>
     /// <remarks>
     /// ⚠ Задача лишається в черзі Quartz дурабельною (<c>StoreDurably</c>) саме
@@ -323,12 +323,12 @@ public interface IBackgroundJobScheduler
     /// немає.
     /// </summary>
     /// <remarks>
-    /// ⛔ Окремий метод, а не поле в <see cref="JobStatus"/> (Q-156):
-    /// <c>JobStatus</c> — тіло HTTP-відповіді <c>GET /jobs/{jobId}</c>, і
-    /// ідентифікатор автора там нікому не потрібен — лише
-    /// <see cref="GetStatusAsync"/>-виклику ВСЕРЕДИНІ <c>GetJobStatusHandler</c>,
-    /// щоб порівняти з поточним користувачем ДО того, як тіло взагалі
-    /// збирається.
+    /// ⛔ A separate method, not a field in <see cref="JobStatus"/> (Q-156):
+    /// <c>JobStatus</c> is the body of the HTTP response <c>GET /jobs/{jobId}</c>, and
+    /// nobody needs the author identifier there — only the
+    /// <see cref="GetStatusAsync"/> call INSIDE <c>GetJobStatusHandler</c>,
+    /// to compare it with the current user BEFORE the body is
+    /// built at all.
     /// </remarks>
     public Task<int?> GetCreatedByUserIdAsync(string jobId, CancellationToken ct);
 
@@ -339,23 +339,23 @@ public interface IBackgroundJobScheduler
     /// <param name="jobId">Задача.</param>
     /// <param name="ct">Скасування.</param>
     /// <remarks>
-    /// ⛔ Перезапуск повторює дію з payload від імені й з причиною ПЕРШОГО автора: право на небезпечну частину дії
-    /// (перерахунок затверджених, <c>IncludeApproved</c>) перевіряється в того, хто повторює, за цим payload. Типова
-    /// реалізація — «невідомо», і перезапуск тоді вирішує закрито.
+    /// ⛔ A restart repeats the action with the payload on behalf of and with the reason of the FIRST author: the right to the dangerous part of the action
+    /// (recalculation of approved, <c>IncludeApproved</c>) is checked for the one who repeats, against this payload. The default
+    /// implementation is "unknown", and the restart then decides closed.
     /// </remarks>
     public Task<string?> GetPayloadJsonAsync(string jobId, CancellationToken ct) => Task.FromResult<string?>(null);
 
     /// <summary>
     /// Останні задачі, найновіші перші — для черги в інтерфейсі.
     /// </summary>
-    /// <param name="filter">Звуження переліку; порожній — усі задачі.</param>
-    /// <param name="limit">Скільки повернути.</param>
-    /// <param name="ct">Скасування.</param>
+    /// <param name="filter">Narrowing of the list; empty — all jobs.</param>
+    /// <param name="limit">How many to return.</param>
+    /// <param name="ct">Cancellation.</param>
     /// <remarks>
-    /// ⛔ До цього методу задачу можна було переглянути, лише знаючи її GUID
-    /// (<c>GET /jobs/{jobId}</c>): збій перерахунку був видимий десь, але не
-    /// БУВ ЗНАЙДЕНИЙ, доки хтось не назве точний ідентифікатор
-    /// (директива №09 §6.5, `S-25`; `ФВ-12.4`).
+    /// ⛔ Before this method a job could be viewed only by knowing its GUID
+    /// (<c>GET /jobs/{jobId}</c>): a recalculation failure was visible somewhere, but was not
+    /// FOUND until someone named the exact identifier
+    /// (directive No. 09 §6.5, `S-25`; `FR-12.4`).
     /// </remarks>
     public Task<IReadOnlyList<JobSummary>> ListRecentAsync(
         JobListFilter filter, int limit, CancellationToken ct);
@@ -365,22 +365,22 @@ public interface IBackgroundJobScheduler
 /// Звуження переліку задач (BE-08).
 /// </summary>
 /// <param name="State">
-/// Стан задачі (<c>Queued</c>, <c>Running</c>, <c>Succeeded</c>, <c>Failed</c>,
-/// <c>Cancelled</c>); <c>null</c> — будь-який.
+/// Job state (<c>Queued</c>, <c>Running</c>, <c>Succeeded</c>, <c>Failed</c>,
+/// <c>Cancelled</c>); <c>null</c> — any.
 /// </param>
 /// <param name="JobCode">Код (тип) задачі; <c>null</c> — будь-який.</param>
 /// <param name="CreatedByUserId">
-/// Автор задачі; <c>null</c> — задачі всіх авторів.
+/// Job author; <c>null</c> — jobs of all authors.
 /// <para>
-/// ⛔ Значення береться ВИКЛЮЧНО з <c>ICurrentUser</c> в обробнику
-/// (<c>ListJobsHandler</c>) і НІКОЛИ з запиту. Це межа доступу, а не
-/// зручність: перелік «моїх» задач не вимагає <c>System.ViewHealth</c>, тож
-/// параметр, яким можна назвати ЧУЖИЙ ідентифікатор, був би не фільтром, а
-/// витоком — будь-хто читав би чужу чергу, назвавши чуже число.
+/// ⛔ The value is taken EXCLUSIVELY from <c>ICurrentUser</c> in the handler
+/// (<c>ListJobsHandler</c>) and NEVER from the request. This is an access boundary, not
+/// a convenience: the list of "my" jobs does not require <c>System.ViewHealth</c>, so
+/// a parameter that could name SOMEONE ELSE'S identifier would be not a filter but
+/// a leak — anyone could read another person's queue by naming another number.
 /// </para>
 /// </param>
 /// <param name="HideRoutine">
-/// <c>true</c> — без УСПІШНИХ каскадних перерахунків формул (<c>IFormulaRecalculationJob</c>).
+/// <c>true</c> — without SUCCESSFUL cascade formula recalculations (<c>IFormulaRecalculationJob</c>).
 /// <para>
 /// ⛔ F4-01 (audit-9): кожне автозбереження, що прийшло після старту попереднього прогону, дає новий
 /// рядок перерахунку формул. Перелік обрізається стелею ДО будь-якого клієнтського фільтра, тож
@@ -390,15 +390,15 @@ public interface IBackgroundJobScheduler
 /// </para>
 /// </param>
 /// <param name="ProjectId">
-/// ✎ UAT recalc-progress (08.11): лише задачі проєкту — документні задачі його документів і перерахунки
-/// всього проєкту (ціль <c>project{id}-…</c>); <c>null</c> — будь-який проєкт.
+/// ✎ UAT recalc-progress (08.11): only the project's jobs — document jobs of its documents and recalculations
+/// of the whole project (target <c>project{id}-…</c>); <c>null</c> — any project.
 /// </param>
 /// <param name="ParentJobId">Лише дочірні задачі розкладу цієї батьківської (<c>FanOutParentJobId</c>).</param>
 /// <param name="HideChildren">
 /// <c>true</c> — без дочірніх задач розкладу: «Мої задачі» показують перерахунок проєкту ОДНИМ записом
 /// з лічильниками, а не 92 рядками документів.
 /// </param>
-/// <param name="Kind">Вид задачі (<see cref="JobListKinds"/>); <c>null</c> — будь-який.</param>
+/// <param name="Kind">Job kind (<see cref="JobListKinds"/>); <c>null</c> — any.</param>
 public sealed record JobListFilter(
     string? State = null,
     string? JobCode = null,
@@ -409,7 +409,7 @@ public sealed record JobListFilter(
     bool HideChildren = false,
     string? Kind = null)
 {
-    /// <summary>Порожнє звуження: усі задачі всіх авторів.</summary>
+    /// <summary>Empty narrowing: all jobs of all authors.</summary>
     public static readonly JobListFilter None = new();
 }
 
@@ -421,20 +421,20 @@ public sealed record JobListFilter(
 public sealed record JobListScope(
     int? ProjectId = null, string? ParentJobId = null, bool HideChildren = false, string? Kind = null)
 {
-    /// <summary>Без звуження.</summary>
+    /// <summary>No narrowing.</summary>
     public static readonly JobListScope None = new();
 }
 
-/// <summary>Види задач для фільтра <c>GET /jobs?kind=</c> (UAT recalc-progress, 08.11).</summary>
+/// <summary>Job kinds for the filter <c>GET /jobs?kind=</c> (UAT recalc-progress, 08.11).</summary>
 public static class JobListKinds
 {
-    /// <summary>Перерахунок УСЬОГО проєкту — батько розкладу (без документа).</summary>
+    /// <summary>Recalculation of the WHOLE project — the fan-out parent (without a document).</summary>
     public const string ProjectRecalculation = "projectRecalculation";
 
     /// <summary>Перерахунок одного документа (зокрема дочірні задачі розкладу).</summary>
     public const string DocumentRecalculation = "documentRecalculation";
 
-    /// <summary>Усі відомі види.</summary>
+    /// <summary>All known kinds.</summary>
     public static readonly string[] All = [ProjectRecalculation, DocumentRecalculation];
 
     /// <summary>Повний код маркера перерахунку (<c>JobProgress.JobCode</c>).</summary>
@@ -564,11 +564,11 @@ public sealed record JobsSummary(
 /// <summary>Фонова задача.</summary>
 public interface IBackgroundJob
 {
-    /// <summary>Виконує задачу. Має бути ідемпотентною і відновлюваною.</summary>
+    /// <summary>Runs the job. Must be idempotent and resumable.</summary>
     public Task ExecuteAsync(object? payload, IJobProgress progress, CancellationToken ct);
 }
 
-/// <summary>Канал прогресу для довгих операцій (усе довше ~5 с — у фон).</summary>
+/// <summary>Progress channel for long operations (anything longer than ~5 s goes to the background).</summary>
 public interface IJobProgress
 {
     public Task ReportAsync(int percent, string? message, CancellationToken ct);
@@ -676,13 +676,13 @@ public interface IJobIdentity
 /// </remarks>
 public sealed record FanOutStatus(int Total, int Queued, int Running, int Succeeded, int Failed, int SkippedSheets = 0)
 {
-    /// <summary>Розкладено, дочірні ще не завершились.</summary>
+    /// <summary>Fanned out, children not finished yet.</summary>
     public const string StateFannedOut = "FannedOut";
 
-    /// <summary>Усі дочірні виконано.</summary>
+    /// <summary>All children succeeded.</summary>
     public const string StateSucceeded = "Succeeded";
 
-    /// <summary>Усі дочірні завершились, але частина з помилками.</summary>
+    /// <summary>All children finished, but some with errors.</summary>
     public const string StateSucceededWithErrors = "SucceededWithErrors";
 
     /// <summary>Похідний стан батька за його збереженим станом.</summary>
@@ -704,25 +704,25 @@ public sealed record FanOutStatus(int Total, int Queued, int Running, int Succee
 }
 
 /// <summary>
-/// Маркер задачі перерахунку.
+/// Marker of a recalculation job.
 /// </summary>
 /// <remarks>
-/// ⚠ Потрібен тому, що <see cref="IBackgroundJobScheduler.EnqueueAsync{TJob}"/>
-/// обмежений <c>where TJob : IBackgroundJob</c>, а конкретні задачі живуть в
-/// <c>Ecr.Infrastructure</c>, якого <c>Ecr.Application</c> не бачить і бачити
-/// не має. Маркер дає use-case назвати задачу, не знаючи її реалізації.
+/// ⚠ Needed because <see cref="IBackgroundJobScheduler.EnqueueAsync{TJob}"/>
+/// is constrained by <c>where TJob : IBackgroundJob</c>, while the concrete jobs live in
+/// <c>Ecr.Infrastructure</c>, which <c>Ecr.Application</c> does not see and should not
+/// see. The marker lets a use case name the job without knowing its implementation.
 /// </remarks>
 public interface IRecalculationJob : IBackgroundJob;
 
 /// <summary>
-/// Маркер задачі каскадного перерахунку ФОРМУЛ ШАБЛОНУ.
+/// Marker of the cascade recalculation job of TEMPLATE FORMULAS.
 /// </summary>
 /// <remarks>
-/// ⛔ Окремий маркер, а не той самий, що для методологій. Результати формул
-/// шаблону лежать у <c>doc.CellValue</c> з <c>IsCalculated = 1</c>, результати
-/// методологій — у <c>calc.CalculationResult</c> (<c>D-69</c>). До появи цього
-/// маркера правка комірки ставила в чергу задачу МЕТОДОЛОГІЙ із тілом, якого
-/// та не розуміє: розбір давав нулі, і задача не робила нічого (<c>A7-63</c>).
+/// ⛔ A separate marker, not the same as for methodologies. Template formula results
+/// live in <c>doc.CellValue</c> with <c>IsCalculated = 1</c>, methodology results
+/// — in <c>calc.CalculationResult</c> (<c>D-69</c>). Before this
+/// marker a cell edit enqueued a METHODOLOGY job with a body that
+/// it does not understand: parsing gave zeros, and the job did nothing (<c>A7-63</c>).
 /// <para>
 /// ⛔ O1 (I2 ФВ-9.8): ставиться через <see cref="IBackgroundJobScheduler.EnqueueCoalescedAsync{TJob}"/>
 /// на ціль <see cref="FormulaRecalculationTarget.Of"/>, і злиття цієї задачі —
@@ -734,10 +734,10 @@ public interface IRecalculationJob : IBackgroundJob;
 /// </remarks>
 public interface IFormulaRecalculationJob : IBackgroundJob;
 
-/// <summary>Ціль злиття інкрементних задач формул (O1, I2 ФВ-9.8).</summary>
+/// <summary>Merge target of incremental formula jobs (O1, I2 FR-9.8).</summary>
 public static class FormulaRecalculationTarget
 {
-    /// <summary>Масив payload, який злиття об'єднує, а не відкидає.</summary>
+    /// <summary>Payload array that the merge combines rather than discards.</summary>
     public const string MergedArrayPath = "$.cells";
 
     /// <summary>Ціль «документ × період × автор».</summary>
@@ -758,11 +758,11 @@ public static class FormulaRecalculationTarget
     /// документа серіалізує їх так само, як і раніше.
     /// </para>
     /// <para>
-    /// ✎ L2 (recalc-latency): ціль тепер «документ × автор» (<c>doc{id}-formula[-u{user}]</c>) — ОДНА задача
-    /// формул на документ, що обходить усі зачеплені періоди під одним локом. <paramref name="periodKey"/>
-    /// лишено в сигнатурі, щоб не чіпати всіх постановників, але в ключ він більше не входить: період несе
-    /// кожна комірка масиву <c>cells</c> (<c>RecalculationSeed.PeriodKey</c>), а тіло задачі — лише запасний
-    /// період для комірок без позначки.
+    /// ✎ L2 (recalc-latency): the target is now "document × author" (<c>doc{id}-formula[-u{user}]</c>) — ONE formula
+    /// job per document, which walks all affected periods under one lock. <paramref name="periodKey"/>
+    /// is left in the signature so as not to touch all enqueuers, but it no longer goes into the key: the period is carried by
+    /// each cell of the <c>cells</c> array (<c>RecalculationSeed.PeriodKey</c>), and the job body has only a fallback
+    /// period for cells without a mark.
     /// </para>
     /// </remarks>
     public static string Of(long documentId, int periodKey, int? createdByUserId)
@@ -781,9 +781,9 @@ public static class FormulaRecalculationTarget
 
 /// <summary>Маркер задачі експорту документа у <c>.xlsx</c>.</summary>
 /// <remarks>
-/// Той самий прийом, що й <see cref="IRecalculationJob"/>: use-case називає
-/// задачу, не знаючи, що її реалізація живе в <c>Ecr.Infrastructure</c> і
-/// спирається на адаптер Excel.
+/// The same technique as <see cref="IRecalculationJob"/>: a use case names the
+/// job without knowing that its implementation lives in <c>Ecr.Infrastructure</c> and
+/// relies on the Excel adapter.
 /// </remarks>
 public interface IExcelExportJob : IBackgroundJob;
 
@@ -792,11 +792,11 @@ public interface IExcelExportJob : IBackgroundJob;
 /// T10 #45).
 /// </summary>
 /// <remarks>
-/// ⚠ Окремий від <see cref="IExcelExportJob"/>, хоч обидва — Excel: застосування
-/// імпорту читає РАНІШЕ побудований diff (<c>previewToken</c>) і пише через
-/// звичайний шлях <c>PatchCellsHandler</c>, тоді як експорт лише читає й
-/// будує книгу. Спільний маркер змусив би задачу розбирати payload двох
-/// різних форм.
+/// ⚠ Separate from <see cref="IExcelExportJob"/>, although both are Excel: applying
+/// an import reads the diff built EARLIER (<c>previewToken</c>) and writes through the
+/// ordinary <c>PatchCellsHandler</c> path, whereas the export only reads and
+/// builds a workbook. A shared marker would force the job to parse payloads of two
+/// different shapes.
 /// </remarks>
 public interface IExcelImportJob : IBackgroundJob;
 
@@ -804,10 +804,10 @@ public interface IExcelImportJob : IBackgroundJob;
 /// Маркер задачі переносу проєкту на нову версію шаблону у фоні (ФВ-7.5, D-2 RC15B).
 /// </summary>
 /// <remarks>
-/// ⚠ Той самий прийом, що й <see cref="IExcelImportJob"/>: use-case називає задачу,
-/// не знаючи, що її реалізація живе в <c>Ecr.Infrastructure</c>. Перенос великого
-/// проєкту (мільйони значень) іде десятки хвилин — синхронний HTTP-запит такої
-/// тривалості обривається проксі й браузером, а виконання лишається неочевидним.
+/// ⚠ The same technique as <see cref="IExcelImportJob"/>: a use case names the job,
+/// without knowing that its implementation lives in <c>Ecr.Infrastructure</c>. Moving a large
+/// project (millions of values) takes tens of minutes — a synchronous HTTP request of such
+/// duration is cut off by proxies and the browser, and the execution stays opaque.
 /// </remarks>
 public interface IMigrateDocumentVersionJob : IBackgroundJob;
 
@@ -815,8 +815,8 @@ public interface IMigrateDocumentVersionJob : IBackgroundJob;
 /// Маркер задачі перенесення зібраних точок у комірки (<c>D-118</c>).
 /// </summary>
 /// <remarks>
-/// ⚠ Потрібен із тієї самої причини, що й решта маркерів: планувальник
-/// приймає ТИП, а прикладний шар не бачить реалізацій з інфраструктури.
+/// ⚠ Needed for the same reason as the other markers: the scheduler
+/// accepts a TYPE, and the application layer does not see implementations from infrastructure.
 /// </remarks>
 public interface IMaterializeCollectedDataJob : IBackgroundJob;
 
@@ -824,12 +824,12 @@ public interface IMaterializeCollectedDataJob : IBackgroundJob;
 public interface ICollectionJob : IBackgroundJob;
 
 /// <summary>
-/// Маркер нічної перевірки узгодженості — щоб її можна було запустити НА
-/// ВИМОГУ (<c>BE-30</c>, «Run check now»).
+/// Marker of the nightly consistency check — so that it can be run ON
+/// DEMAND (<c>BE-30</c>, "Run check now").
 /// </summary>
 /// <remarks>
-/// ⚠ Потрібен із тієї самої причини, що й решта маркерів: реалізація живе в
-/// <c>Ecr.Infrastructure</c>, якого прикладний шар не бачить.
+/// ⚠ Needed for the same reason as the other markers: the implementation lives in
+/// <c>Ecr.Infrastructure</c>, which the application layer does not see.
 /// <para>
 /// ⚠ Розклад (<c>RecurringScheduleService</c>) ставить ТУ САМУ задачу за
 /// конкретним типом, а не за цим маркером, і <c>JobCode</c> у
@@ -841,12 +841,12 @@ public interface ICollectionJob : IBackgroundJob;
 public interface IConsistencyCheckJob : IBackgroundJob;
 
 /// <summary>
-/// Маркер пошуку осиротілих рядків — щоб його можна було поставити РАЗОВО
-/// після ручного відкриття періоду (<c>ReopenPeriodHandler</c>).
+/// Marker of the orphaned-rows scan — so that it can be enqueued ONCE
+/// after a manual period reopen (<c>ReopenPeriodHandler</c>).
 /// </summary>
 /// <remarks>
-/// ⚠ Реалізація (<c>OrphanScanJob</c>) живе в <c>Ecr.Infrastructure</c>, якого
-/// прикладний шар не бачить. Нічний розклад і системний Reopen у
-/// <c>PeriodStateJob</c> ставлять ТУ САМУ задачу за конкретним типом.
+/// ⚠ The implementation (<c>OrphanScanJob</c>) lives in <c>Ecr.Infrastructure</c>, which the
+/// application layer does not see. The nightly schedule and the system Reopen in
+/// <c>PeriodStateJob</c> enqueue THE SAME job by the concrete type.
 /// </remarks>
 public interface IOrphanScanJob : IBackgroundJob;

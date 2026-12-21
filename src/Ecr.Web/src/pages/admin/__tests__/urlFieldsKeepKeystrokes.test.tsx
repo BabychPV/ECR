@@ -11,27 +11,27 @@ import { FilterBar } from '@/shared/ui/FilterBar';
 import { testTheme } from '@/test/render';
 
 /**
- * Поле, прив'язане до адреси, не губить жодної набраної клавіші, навіть коли
- * адреса запізнюється.
+ * A URL-bound field loses no typed keystroke, even when
+ * the URL lags.
  *
- * ⛔ Живий стенд (2026-09-24, `drop-repro.mjs`, процесор сповільнено в 4×, по
- * 5 з 5): «Row key» на `/admin/audit?documentId=1` із набору `R12345` лишав
- * `"R"`/`"5"`, «Rule» на `/admin/consistency` із `CNS-0123` — `"C3"`, `"S3"`.
- * Поле було КЕРОВАНЕ значенням з адреси, а react-router застосовує навігацію
- * переходом, тобто пізніше за подію вводу: React повертав полю старе значення
- * між натисканнями, і наступна клавіша лягала поверх старого.
+ * ⛔ Live stand (2026-09-24, `drop-repro.mjs`, CPU throttled 4×, 5
+ * of 5): "Row key" on `/admin/audit?documentId=1` typing `R12345` left
+ * `"R"`/`"5"`, "Rule" on `/admin/consistency` typing `CNS-0123` — `"C3"`, `"S3"`.
+ * The field was CONTROLLED by the URL value, and react-router applies navigation
+ * as a transition, i.e. later than the input event: React returned the old value to the field
+ * between keystrokes, and the next key landed on top of the old one.
  *
- * Тут повільний рендер імітовано прямо: `setSearchParams` і `navigate` застосовуються з
- * затримкою `LagMs`, тож кожна клавіша приходить, поки адреса ще несе старе
- * значення, а запізнілі відлуння проміжних значень прилітають ПОСЕРЕД набору.
+ * Here the slow render is simulated directly: `setSearchParams` and `navigate` are applied with
+ * a `LagMs` delay, so each key arrives while the URL still carries the old
+ * value, and late echoes of intermediate values arrive IN THE MIDDLE of typing.
  *
- * ⛔ Мутаційні докази (перевірено):
- *  1. повернути в полі `value={rowKey ?? ''}` / `value={rule}` / у
- *     `FilterBar.SearchField` `value={value ?? ''}` (поле знову кероване
- *     адресою) — червоніє відповідний випадок: у полі остання клавіша або
- *     запізніле проміжне значення;
- *  2. у `useFieldDraft.ts` замінити `if (!focused) setValue(external)` на
- *     `setValue(external)` — червоніють усі три випадки набору.
+ * ⛔ Mutation proofs (verified):
+ *  1. restore in the field `value={rowKey ?? ''}` / `value={rule}` / in
+ *     `FilterBar.SearchField` `value={value ?? ''}` (the field is again controlled
+ *     by the URL) — the corresponding case goes red: the field has the last key or
+ *     a late intermediate value;
+ *  2. in `useFieldDraft.ts` replace `if (!focused) setValue(external)` with
+ *     `setValue(external)` — all three typing cases go red.
  */
 
 const LagMs = 40;
@@ -53,8 +53,8 @@ vi.mock('react-router-dom', async (importOriginal) => {
 
       return [params, lagged] as const;
     },
-    // ⚠ Сеттери `useUrlState` переходять через `useNavigate` (будують запит від живої
-    // адреси, а не від знімка `setSearchParams`), тож запізнення імітуємо й тут.
+    // ⚠ `useUrlState` setters navigate via `useNavigate` (they build the query from the live
+    // URL, not from a `setSearchParams` snapshot), so the lag is simulated here too.
     useNavigate: () => {
       const navigate = actual.useNavigate();
 
@@ -113,7 +113,7 @@ function show(page: JSX.Element, path: string): void {
   );
 }
 
-/** Набір із паузою, меншою за запізнення адреси: відлуння приходять посеред набору. */
+/** Typing with a pause shorter than the URL lag: echoes arrive in the middle of typing. */
 async function typeWhileUrlLags(input: HTMLElement, text: string): Promise<void> {
   const user = userEvent.setup({ delay: LagMs / 2 });
   await user.type(input, text);
@@ -122,11 +122,11 @@ async function typeWhileUrlLags(input: HTMLElement, text: string): Promise<void>
 const settle = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, LagMs * 4));
 
 /**
- * Адреса наздогнала поле: `key` у ній — `expected`.
+ * The URL has caught up with the field: its `key` is `expected`.
  *
- * ⛔ Не одним `expect` після `settle()`: на завантаженому ранері (job `shuffle`, seed 23107, 11 воркерів) останнє
- * відлуння приїжджало пізніше за 160 мс, і в адресі ще стояло проміжне `R1234`. Відлуння йдуть по черзі з однаковим
- * запізненням, тож коли адреса несе останнє значення, решта вже прилетіла — поле після цього перевіряється знову.
+ * ⛔ Not a single `expect` after `settle()`: on a loaded runner (job `shuffle`, seed 23107, 11 workers) the last
+ * echo arrived later than 160 ms, and the URL still held the intermediate `R1234`. Echoes come in turn with the same
+ * lag, so when the URL carries the last value the rest have already arrived — the field is checked again after that.
  */
 async function urlCaughtUp(key: string, expected: string | null): Promise<void> {
   await waitFor(() => expect(new URLSearchParams(search).get(key)).toBe(expected));
@@ -153,7 +153,7 @@ describe("поле, прив'язане до адреси, при запізні
       await urlCaughtUp('rowKey', 'R12345');
       expect(input.value).toBe('R12345');
 
-      // Зовнішня зміна (кнопка переносить фокус) — поле її приймає.
+      // An external change (a button moves focus) — the field accepts it.
       await userEvent.setup().click(screen.getByRole('button', { name: '⟦audit.reset⟧' }));
       await waitFor(() => expect(input.value).toBe(''));
       await urlCaughtUp('rowKey', null);
@@ -167,11 +167,11 @@ describe("поле, прив'язане до адреси, при запізні
       serveEmpty();
       show(<ConsistencyIssuesPage />, '/admin/consistency');
 
-      // ✎ 24.11: «Rule» — перелік відомих правил (select): посимвольного набору, клавіші якого могла б з'їсти запізніла
-      // адреса, більше НЕМАЄ — вибір один і атомарний. Що лишається стерегти: вибір не губиться й не підміняється
-      // запізнілим відлунням — після запізнення адреси в полі саме обране правило, а в адресі — його код.
-      // ⚠ Відмінність від полів набору: `FilterBar.SelectField` керований адресою, тож на час запізнення (тут 40 мс)
-      // поле показує попереднє значення; втрати даних це не дає (той самий компонент у всіх фільтрах-переліках).
+      // ✎ 24.11: "Rule" — a list of known rules (select): per-character typing, whose keys a late
+      // URL could swallow, no longer EXISTS — the choice is single and atomic. What remains to guard: the choice is not lost or replaced
+      // by a late echo — after the URL lag the field holds exactly the chosen rule, and the URL holds its code.
+      // ⚠ Difference from typing fields: `FilterBar.SelectField` is controlled by the URL, so during the lag (here 40 ms)
+      // the field shows the previous value; this causes no data loss (the same component in all list filters).
       const user = userEvent.setup({ delay: LagMs / 2 });
       const input = await screen.findByLabelText<HTMLInputElement>('⟦consistency.rule⟧', undefined, {
         timeout: SlowEnvTimeout,

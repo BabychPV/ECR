@@ -31,17 +31,17 @@ import {
 } from './joinTargets';
 import { sourceTitle } from './MappingMatrix';
 
-/** Режим ключа дозволу: дозвіл, чинний на кінець місяця/періоду (як у `rpt.v_DocumentCellsByPermit`). */
+/** Permit key mode: the permit in force at the end of the month/period (as in `rpt.v_DocumentCellsByPermit`). */
 export const AS_OF_PERIOD_END = 'periodEnd';
 
-/** Ключ самого дозволу: веде на запис дозволу (`_EntryId`) чи на дозвіл рядка його таблиці (`_PermitId`). */
+/** The permit's own key: leads to the permit record (`_EntryId`) or to the permit of its table row (`_PermitId`). */
 function isPermitKey(key: { readonly target: string }): boolean {
   return key.target === '_EntryId' || key.target === '_PermitId';
 }
 
 const JoinKinds: readonly DatasetJoinKind[] = ['PermitHeader', 'PermitTable', 'Registry', 'TemplateTable'];
 
-/** Підпис підказки: код і, якщо є, назва мовою користувача. */
+/** Hint label: code and, if present, the name in the user's language. */
 function optionLabel(options: readonly JoinTargetOption[], code: string): string {
   const name = options.find((item) => item.code === code)?.name ?? '';
   return name.length > 0 && name !== code ? `${code} · ${name}` : code;
@@ -60,7 +60,7 @@ function kindLabel(kind: DatasetJoinKind): string {
   }
 }
 
-/** Код цілі приєднання: тип дозволу, реєстр або аркуш іншої таблиці документа — залежно від виду. */
+/** Join target code: permit type, register or sheet of another document table — depending on the kind. */
 export function joinTargetCode(join: DatasetJoinSpec): string {
   switch (join.kind) {
     case 'Registry':
@@ -98,7 +98,7 @@ function columnOptions(columns: readonly DatasetSourceColumn[] | undefined): { v
   return (columns ?? []).map((column) => ({ value: column.name, label: `${column.name} · ${column.typeName}` }));
 }
 
-/** Залишає поточне значення у виборі, навіть коли вʼюха його (ще) не має — інакше поле виглядало б порожнім. */
+/** Keeps the current value in the select even when the view does not (yet) have it — otherwise the field would look empty. */
 function withCurrent(options: { value: string; label: string }[], current: string): { value: string; label: string }[] {
   return current.length === 0 || options.some((option) => option.value === current) ? options : [...options, { value: current, label: current }];
 }
@@ -128,20 +128,20 @@ function JoinCard({
   readonly usage: number;
   readonly templateCode: string;
   readonly sourceColumns: readonly DatasetSourceColumn[] | undefined;
-  /** Кандидати ключа дозволу з опису джерела; перший — той, що бере застосунок. */
+  /** Permit key candidates from the source description; the first is the one the application takes. */
   readonly permitKeys?: readonly PermitKeyCandidate[] | null | undefined;
   readonly canCheck: boolean;
   readonly readOnly: boolean;
-  /** «Факт за дозволом» уже бере дозвіл за датою — режим «на кінець місяця» там зайвий. */
+  /** «Fact by permit» already takes the permit by date — the «at end of month» mode is redundant there. */
   readonly allowAsOf: boolean;
-  /** Джерело «Зовнішній розрахунок»: немає шапки документа й інших таблиць документа, дозвіл — за `_PermitId` рядка. */
+  /** The «External calculation» source: no document header and no other document tables, the permit is by the row's `_PermitId`. */
   readonly calc?: boolean;
   readonly onUpdate: (patch: Partial<DatasetJoinSpec>) => void;
   readonly onRemove: () => void;
 }): JSX.Element {
   const code = joinTargetCode(join);
   const withTable = join.kind === 'PermitTable' || join.kind === 'TemplateTable';
-  // Підказки кодів: типи дозволів і реєстри. Для «іншої таблиці документа» їх немає — там аркуш і таблиця шаблону.
+  // Code hints: permit types and registers. For «another document table» there are none — there it is the template sheet and table.
   const lists = useJoinTargetLists(!readOnly && join.kind !== 'TemplateTable');
   const codeOptions = targetCodeOptions(lists, join.kind);
   const tableOptions = join.kind === 'PermitTable' ? permitTableOptions(lists, code) : [];
@@ -191,8 +191,8 @@ function JoinCard({
             value={join.kind}
             onChange={(value) => {
               const kind = JoinKinds.find((item) => item === value) ?? 'PermitHeader';
-              // Інша вʼюха — інші колонки: стара ціль і ключі до неї вже ні до чого.
-              // Дозвіл одразу отримує ключ за правилом застосунку (рядок, інакше шапка); його можна змінити.
+              // A different view — different columns: the old target and the keys to it are no longer relevant.
+              // A permit immediately gets a key by the application's rule (row, otherwise header); it can be changed.
               onUpdate({ kind, target: {}, keys: calc ? calcPermitJoinKeys(kind) : permitJoinKeys(kind, permitKeys, HEADER_JOIN_ALIAS) });
             }}
           />
@@ -237,7 +237,7 @@ function JoinCard({
             checked={join.keys.some((key) => isPermitKey(key) && key.asOf === AS_OF_PERIOD_END)}
             disabled={readOnly || !join.keys.some(isPermitKey)}
             onChange={(event) => {
-              // Режим стосується лише ключа самого дозволу: ключ речовини чи іншої колонки таблиці дозволу історії не має.
+              // The mode concerns only the permit's own key: a substance key or another permit table column has no history.
               const asOf = event.currentTarget.checked ? AS_OF_PERIOD_END : null;
               setKeys(join.keys.map((key) => (isPermitKey(key) ? { ...key, asOf } : { ...key, asOf: null })));
             }}
@@ -365,16 +365,16 @@ function JoinCard({
 }
 
 /**
- * Приєднання джерела (PLAN.md 14.2, 14.8): довідкові вʼюхи, з яких гілка бере додаткові колонки — шапка дозволу
- * (`rpt.pt_<Тип>`), таблиця типу дозволу (`rpt.pt_<Тип>_<Таблиця>`), реєстр (`rpt.reg_<Код>`), інша таблиця того самого
- * шаблону (її стабільна вʼюха; рядки зіставляються в межах документа й періоду). Ключ — «колонка рядка
- * або шапки документа = колонка приєднаної вʼюхи». Шапка документа приєднана завжди, її описувати не треба.
+ * Source join (PLAN.md 14.2, 14.8): reference views from which the branch takes extra columns — the permit header
+ * (`rpt.pt_<Type>`), the permit type table (`rpt.pt_<Type>_<Table>`), a register (`rpt.reg_<Code>`), another table of the same
+ * template (its stable view; rows are matched within a document and period). The key — «a row or
+ * document header column = a column of the joined view». The document header is always joined, no need to describe it.
  *
- * Кратність («скільки рядків без пари і скільки розмножиться») сервер лічить на ЗБЕРЕЖЕНІЙ чернетці, тому з
- * незбереженими правками кнопка вимкнена.
+ * Cardinality («how many rows have no pair and how many will multiply») is counted by the server on the SAVED draft, so with
+ * unsaved edits the button is disabled.
  *
- * ⚠ Код типу дозволу, таблиці й реєстру вводиться текстом (переліку цілей сервер ще не віддає); рядок під полями одразу
- * каже, чи є така вʼюха і скільки в неї колонок.
+ * ⚠ The permit type, table and register code is entered as text (the server does not yet return a list of targets); the line under the fields immediately
+ * says whether such a view exists and how many columns it has.
  */
 export function JoinsModal({
   datasetId,
@@ -392,9 +392,9 @@ export function JoinsModal({
   readonly spec: DatasetSpec;
   readonly ordinal: number;
   readonly sourceColumns: readonly DatasetSourceColumn[] | undefined;
-  /** Кандидати ключа дозволу з опису джерела; перший — той, що бере застосунок. */
+  /** Permit key candidates from the source description; the first is the one the application takes. */
   readonly permitKeys?: readonly PermitKeyCandidate[] | null | undefined;
-  /** Є збережена чернетка без незбережених правок — кратність лічиться саме на ній. */
+  /** There is a saved draft without unsaved edits — cardinality is counted exactly on it. */
   readonly canCheck: boolean;
   readonly readOnly: boolean;
   readonly opened: boolean;

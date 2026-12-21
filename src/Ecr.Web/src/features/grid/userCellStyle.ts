@@ -7,32 +7,32 @@ import { cellKey } from './permissions';
 import type { GridSelection } from './selection';
 
 /**
- * Користувацький колір комірки «як в Excel» (L4): заливка, колір тексту і жирність,
- * які людина ставить на виділене з тулбара сітки.
+ * User cell colour "as in Excel" (L4): fill, text colour and weight
+ * that a person applies to the selection from the grid toolbar.
  *
- * Контракт (CELL-STYLE L3a, `schema.d.ts`): `TableSliceDto.cellStyles` — ключ
- * `"{rowKey}:{columnCode}"`, значення — `CellFormatDto`; запис —
- * `PATCH /documents/{id}/tables/{tid}/cell-styles` з `PatchCellStylesRequest`.
+ * Contract (CELL-STYLE L3a, `schema.d.ts`): `TableSliceDto.cellStyles` — key
+ * `"{rowKey}:{columnCode}"`, value — `CellFormatDto`; write —
+ * `PATCH /documents/{id}/tables/{tid}/cell-styles` with `PatchCellStylesRequest`.
  *
- * Шар: колонка < рядок < користувацький < УМОВНИЙ ФОРМАТ < стан (рішення Аудиту
- * 12.10, як в Excel: правило перекриває ручну заливку). Далі все йде тим самим
- * шляхом, що стиль автора і CF (`cellAppearanceOf`): контраст під обидві теми,
- * заливка лише там, де її дозволяє `cellEditors.css`.
+ * Layers: column < row < user < CONDITIONAL FORMAT < state (Audit decision
+ * 12.10, as in Excel: a rule overrides a manual fill). Everything else goes by the same
+ * path as the author style and CF (`cellAppearanceOf`): contrast for both themes,
+ * fill only where `cellEditors.css` allows it.
  */
 export type UserCellFormat = Pick<CellFormatDto, 'backgroundHex' | 'foregroundHex' | 'isBold'>;
 
-/** Одна комірка запису: `undefined`/`null` — не чіпати; `""` — зняти; `#rrggbb` — поставити. */
+/** One cell of the write: `undefined`/`null` — do not touch; `""` — clear; `#rrggbb` — set. */
 export type CellStylePatch = Pick<CellStyleChange, 'rowKey' | 'columnCode' | 'backgroundHex' | 'foregroundHex' | 'isBold'>;
 
-/** Область застосування кольору: виділення або розширення до рядка/колонки/таблиці. */
+/** Colour application scope: selection or extension to row/column/table. */
 export type StyleScope = 'selection' | 'row' | 'column' | 'table';
 
 export const StyleScopes: readonly StyleScope[] = ['selection', 'row', 'column', 'table'];
 
 /**
- * Прямокутник (індекси в сітці) для області. `selection` — як є; `row` — виділені рядки
- * на всю ширину; `column` — виділені колонки на всю висоту; `table` — усе (виділення не потрібне).
- * `null` — область порожня (немає виділення для рядка/колонки).
+ * Rectangle (grid indices) for the scope. `selection` — as is; `row` — selected rows
+ * at full width; `column` — selected columns at full height; `table` — everything (no selection needed).
+ * `null` — the scope is empty (no selection for row/column).
  */
 export function scopeRange(
   slice: Pick<TableSliceDto, 'rows' | 'columns'>,
@@ -52,7 +52,7 @@ export function scopeRange(
   return range;
 }
 
-/** Область запиту без кольорів (рядки × колонки) для `PatchCellStylesRequest.scope`; `selection` — `null` (йдуть `items`). */
+/** Request scope without colours (rows × columns) for `PatchCellStylesRequest.scope`; `selection` — `null` (`items` are sent). */
 export interface StyleArea {
   readonly rowKeys?: string[];
   readonly columnCodes?: string[];
@@ -61,8 +61,8 @@ export interface StyleArea {
 }
 
 /**
- * Область для ОДНОГО запиту `scope` (сервер сам розгортає, рахує права і дає часткову відмову).
- * `row` — виділені рядки × усі колонки; `column` — усі рядки × виділені колонки; `table` — усе.
+ * Scope for ONE `scope` request (the server expands it itself, computes permissions and gives a partial refusal).
+ * `row` — selected rows × all columns; `column` — all rows × selected columns; `table` — everything.
  */
 export function areaOf(
   slice: Pick<TableSliceDto, 'rows' | 'columns'>,
@@ -81,8 +81,8 @@ export function areaOf(
 }
 
 /**
- * Шар «рядок»: шаблонний стиль рядка (`RowDto.style`) поверх стилю колонки. Колір/вирівнювання
- * рядка перекриває колонку, жирність/курсив/перенос — додаються.
+ * "Row" layer: the template row style (`RowDto.style`) on top of the column style. Row colour/alignment
+ * overrides the column, weight/italic/wrap — are added.
  */
 export function withRowStyle(column: CellStyleDto | null | undefined, row: CellStyleDto | null | undefined): CellStyleDto | null {
   if (row === null || row === undefined) return column ?? null;
@@ -100,15 +100,15 @@ export function withRowStyle(column: CellStyleDto | null | undefined, row: CellS
   };
 }
 
-/** Відносна яскравість WCAG, від якої заливка шапки вважається «світлою» (рішення Аудиту: #C6D9F1 L≈0,68 — так, #FFC000 L≈0,58 — ні). */
+/** WCAG relative luminance above which the header fill is considered "light" (Audit decision: #C6D9F1 L≈0.68 — yes, #FFC000 L≈0.58 — no). */
 export const LightHeaderLuminance = 0.6;
 
-/** Світла заливка шапки: у Dark вона мапиться на токен `--ecr-sunken` (макет D15-01). */
+/** Light header fill: in Dark it maps to the `--ecr-sunken` token (mockup D15-01). */
 export function isLightHeaderFill(fill: string): boolean {
   return isHexColour(fill) && luminance(fill) >= LightHeaderLuminance;
 }
 
-/** Властивості комірки заголовка за `TableSliceDto.headerStyle` (клас + змінні, як у комірок). */
+/** Header cell properties from `TableSliceDto.headerStyle` (class + variables, as for cells). */
 export function headerStyleProps(style: CellStyleDto | null | undefined): { class: string; style: Record<string, string> } | null {
   const appearance = cellAppearanceOf(style);
 
@@ -122,7 +122,7 @@ export function headerStyleProps(style: CellStyleDto | null | undefined): { clas
   if (appearance.fontStyle === 'italic') vars['--ecr-header-style'] = 'italic';
 
   const fill = vars['--ecr-cell-fill'];
-  // ⚠ Лише шапка: заливки комірок користувача (`cellStyles`) у Dark не чіпаємо.
+  // ⚠ Header only: user cell fills (`cellStyles`) are not touched in Dark.
   const light = typeof fill === 'string' && isLightHeaderFill(fill);
 
   return { class: light ? 'ecr-header-styled ecr-header-fill-light' : 'ecr-header-styled', style: vars };
@@ -136,7 +136,7 @@ export function userStyleOf(slice: Pick<TableSliceDto, 'cellStyles'>, key: strin
   return found.backgroundHex === null && found.foregroundHex === null && !found.isBold ? null : found;
 }
 
-/** Стиль із накладеним користувацьким оформленням (колір, жирність — із сервера). */
+/** Style with the user formatting applied (colour, weight — from the server). */
 export function withUserStyle(
   style: Parameters<typeof withCellFormat>[0],
   format: UserCellFormat,
@@ -149,8 +149,8 @@ export function withUserStyle(
 }
 
 /**
- * Причини відмови, які на колір НЕ впливають (лише для старого сервера без `styleAccess`): обчислена
- * комірка і колонка «лише читання» не редагуються, але фарбуються (як в Excel).
+ * Refusal reasons that do NOT affect colour (only for an old server without `styleAccess`): a computed
+ * cell and a "read-only" column are not edited, but are painted (as in Excel).
  */
 const StyleNeutralReasons: ReadonlySet<string> = new Set(['None', 'CalculatedCell', 'ColumnReadOnly']);
 
@@ -159,7 +159,7 @@ interface DeniedSets {
   readonly columns: ReadonlySet<string>;
 }
 
-/** Переліки заборон як `Set` (O(1) на комірку); кеш за об'єктом `styleAccess` — він новий з кожним зрізом. */
+/** Denial lists as a `Set` (O(1) per cell); cache keyed by the `styleAccess` object — it is new with each slice. */
 const deniedSetsCache = new WeakMap<object, DeniedSets>();
 
 function deniedSetsOf(access: NonNullable<TableSliceDto['styleAccess']>): DeniedSets {
@@ -173,7 +173,7 @@ function deniedSetsOf(access: NonNullable<TableSliceDto['styleAccess']>): Denied
   return sets;
 }
 
-/** Чи можна фарбувати комірку: за `styleAccess` сервера (одне джерело істини), інакше — за нейтральними причинами. */
+/** Whether a cell can be painted: by the server's `styleAccess` (single source of truth), otherwise by neutral reasons. */
 export function canColourCell(slice: TableSliceDto, rowKey: string, columnCode: string): boolean {
   const access = slice.styleAccess;
 
@@ -193,13 +193,13 @@ export function canColourCell(slice: TableSliceDto, rowKey: string, columnCode: 
   );
 }
 
-/** Оптимістичне оновлення кешу — лише до цієї кількості комірок; більше — чекаємо відповідь і перечитуємо зріз. */
+/** Optimistic cache update — only up to this many cells; more — wait for the response and re-read the slice. */
 export const OptimisticMaxCells = 5000;
 
-/** Стеля сервера на комірок в одному `scope` (`tooManyCells`). */
+/** Server ceiling on cells in one `scope` (`tooManyCells`). */
 export const CellStyleScopeMaxCells = 50_000;
 
-/** Розбиває область на запити ≤ 50 000 комірок: понад стелю — явні `rowKeys` порціями. */
+/** Splits the scope into requests of ≤ 50,000 cells: above the ceiling — explicit `rowKeys` in batches. */
 export function areaChunks(slice: Pick<TableSliceDto, 'rows' | 'columns'>, area: StyleArea): StyleArea[] {
   const columns = area.columnCodes?.length ?? (area.allColumns === true ? slice.columns.length : 0);
   const rowKeys = area.rowKeys ?? (area.allRows === true ? slice.rows.map((r) => r.rowKey) : []);
@@ -220,8 +220,8 @@ export function areaChunks(slice: Pick<TableSliceDto, 'rows' | 'columns'>, area:
 }
 
 /**
- * Комірки виділеного прямокутника (індекси — у даних, не в сітці), на які в
- * людини є право запису. `range === null` — нічого не виділено.
+ * Cells of the selected rectangle (indices — in the data, not in the grid) for which the
+ * person has write permission. `range === null` — nothing selected.
  */
 export function colourableCells(
   slice: TableSliceDto,
@@ -255,5 +255,5 @@ export function colourableCells(
 }
 
 export { StandardColours, ThemeColours, ThemeShades, isHexColour } from '@/shared/theme/cellPalette';
-// ✎ Бюджет чанка сітки: запис кольору (оптимістика, порції, відкат) — у `cellStylePatches.ts`, його вантажить лише
-// `useCellStyles` під час запису; тут — лише те, що потрібне для показу.
+// ✎ Grid chunk budget: the colour write (optimistic update, batches, rollback) lives in `cellStylePatches.ts`, loaded only by
+// `useCellStyles` during a write; here — only what is needed for display.

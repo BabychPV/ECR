@@ -25,7 +25,7 @@ import {
 import { PublishBlockersView, TemplateImportReportView } from './TemplateImportReportView';
 import { planTemplateImport, type TemplateImportReport } from './templatePackageApi';
 
-/** Звіт, отриманий для певного набору згод. */
+/** A report obtained for a particular set of consents. */
 interface PlanState {
   readonly key: string;
   readonly report: TemplateImportReport;
@@ -34,10 +34,10 @@ interface PlanState {
 type Phase = 'pick' | 'review' | 'done';
 
 /**
- * Звіт з відмови `409` (план змінився) чи `422` (блокери): сервер кладе свіжий звіт у розширення відповіді.
+ * A report from a `409` refusal (the plan changed) or `422` (blockers): the server puts a fresh report in the response extension.
  *
- * ⚠ Форма не перевіряється глибоко: це відповідь нашого ж сервера, а відсутній чи зламаний звіт просто лишає людині
- * текст відмови без нового звіту.
+ * ⚠ The shape is not checked deeply: this is the response of our own server, and a missing or broken report simply leaves the person
+ * the refusal text without a new report.
  */
 export function reportOfProblem(error: unknown): TemplateImportReport | null {
   if (!(error instanceof EcrApiError)) return null;
@@ -47,7 +47,7 @@ export function reportOfProblem(error: unknown): TemplateImportReport | null {
   return typeof report === 'object' && report !== null && 'planHash' in report ? (report as TemplateImportReport) : null;
 }
 
-/** Чи це відмова «план імпорту застарів» (`409 ECR-TMPL-0409`). */
+/** Whether this is the refusal "the import plan is stale" (`409 ECR-TMPL-0409`). */
 export function isPlanStale(error: unknown): boolean {
   return error instanceof EcrApiError && error.problem.status === 409 && error.problem.errorCode === 'ECR-TMPL-0409';
 }
@@ -68,14 +68,14 @@ function blockReasonText(reason: ImportBlockReason): string {
 }
 
 /**
- * «Імпортувати шаблон» (`Template.Import`): файл → сухий прогін → звіт із вибором залежностей → запис чернетки.
+ * "Import template" (`Template.Import`): a file → a dry run → a report with a dependency choice → writing a draft.
  *
- * ⛔ Нічого не відмічено наперед. Кожна зміна вибору знову проганяє сухий прогін із ПОТОЧНИМИ згодами, тож звіт і `planHash`
- * завжди стосуються того, що бачить людина; «Імпортувати» вмикається лише для звіту поточного вибору без блокерів.
+ * ⛔ Nothing is checked in advance. Every change of choice reruns the dry run with the CURRENT consents, so the report and `planHash`
+ * always concern what the person sees; "Import" is enabled only for the report of the current choice without blockers.
  *
- * ⚠ `409` (план змінився між кроками) — не помилка для людини: показується свіжий звіт і просимо підтвердити ще раз.
+ * ⚠ `409` (the plan changed between steps) is not an error for the person: a fresh report is shown and we ask to confirm once more.
  *
- * ⚠ Вміст файлу нікуди не надсилається, крім самого запиту імпорту; усі рядки пакета виводяться текстом.
+ * ⚠ The file content is sent nowhere except the import request itself; all package strings are output as text.
  */
 export function TemplateImportDialog({ onClose }: { readonly onClose: () => void }): JSX.Element {
   useReturnFocusOnUnmount();
@@ -91,7 +91,7 @@ export function TemplateImportDialog({ onClose }: { readonly onClose: () => void
   const [planStaleNotice, setPlanStaleNotice] = useState(false);
   const [created, setCreated] = useState<{ report: TemplateImportReport; href: string | null } | null>(null);
 
-  // Лічильник запитів: відповідь на застарілий вибір ігнорується (людина встигла клацнути ще раз).
+  // A request counter: a response to a stale choice is ignored (the person managed to click again).
   const seq = useRef(0);
   const headingRef = useRef<HTMLHeadingElement>(null);
 
@@ -133,7 +133,7 @@ export function TemplateImportDialog({ onClose }: { readonly onClose: () => void
             href = `/admin/templates/${String(found.id)}/versions/${String(report.templateVersionId)}`;
           }
         } catch {
-          href = null; // ⚠ Посилання — зручність: без переліку шаблонів людина знайде чернетку на картці шаблону.
+          href = null; // ⚠ The link is a convenience: without the template list the person will find the draft on the template card.
         }
       }
 
@@ -141,7 +141,7 @@ export function TemplateImportDialog({ onClose }: { readonly onClose: () => void
       setPhase('done');
     },
     onError: (error) => {
-      // ⛔ 409: план змінився — нічого не записано. Свіжий звіт (для ЦИХ САМИХ згод) і прохання підтвердити ще раз.
+      // ⛔ 409: the plan changed — nothing was written. A fresh report (for THESE SAME consents) and a request to confirm once more.
       const fresh = reportOfProblem(error);
       if (fresh !== null && (isPlanStale(error) || (error instanceof EcrApiError && error.problem.status === 422))) {
         setPlan({ key: currentKey, report: fresh });
@@ -154,8 +154,8 @@ export function TemplateImportDialog({ onClose }: { readonly onClose: () => void
     },
   });
 
-  // Фокус — на заголовок кроку: читалка оголошує, де людина опинилась (діалог змінює вміст на місці).
-  // ⚠ Крім першого кроку: там фокус бере поле файлу (`data-autofocus`).
+  // Focus — on the step heading: the reader announces where the person ended up (the dialog changes content in place).
+  // ⚠ Except the first step: there the file field takes focus (`data-autofocus`).
   useEffect(() => {
     if (phase !== 'pick') headingRef.current?.focus();
   }, [phase]);
@@ -180,7 +180,7 @@ export function TemplateImportDialog({ onClose }: { readonly onClose: () => void
       return;
     }
 
-    // Новий файл — нова розмова: жодних згод з попереднього.
+    // A new file — a new conversation: no consents from the previous one.
     const none: ReadonlySet<string> = new Set();
     setPkg(parsed.package);
     setSelected(none);
@@ -213,7 +213,7 @@ export function TemplateImportDialog({ onClose }: { readonly onClose: () => void
   const canImport = reasons.length === 0 && !apply.isPending && pkg !== null && report !== null;
 
   const doImport = (): void => {
-    // ⛔ B149: діалог живе ще ~200 мс після закриття, а подвійний клац не має писати двічі.
+    // ⛔ B149: the dialog lives ~200 ms after closing, and a double click must not write twice.
     if (!canImport || report === null || pkg === null) return;
     apply.mutate({ package: pkg, accept: currentAccept, planHash: report.planHash });
   };
@@ -251,7 +251,7 @@ export function TemplateImportDialog({ onClose }: { readonly onClose: () => void
               : t('templatePackage.stepDone')}
         </Text>
 
-        {/* Оголошення стану (читалка): перевірка плану, готовий звіт. */}
+        {/* A state announcement (reader): checking the plan, a ready report. */}
         <div role="status" aria-live="polite" data-tpl-status="">
           {phase !== 'done' && <Text size="xs" c="dimmed">{statusLine}</Text>}
         </div>

@@ -6,21 +6,21 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { TemplatesPage } from '@/pages/admin/TemplatesPage';
 
 /**
- * Статус версії шаблону показувався КОДОМ СЕРВЕРА.
+ * The template version status was shown as the SERVER CODE.
  *
- * ⛔ У переліку друкувалося `{version.version} · {version.status} ·
- * r{version.presentationRevision}` — тобто `Published` і `Deprecated`
- * потрапляли на екран англійськими словами з `Ecr.Domain/Enums`. Це той самий
- * дефект, що вже знято з `SourcesPage`, `JobsPage`, `HealthPage`,
- * `PeriodsPage` і `DocumentsPage`: код сервера не є текстом інтерфейсу й не
- * перекладається, а продукт тримає три мови (`D-95`).
+ * ⛔ The list printed `{version.version} · {version.status} ·
+ * r{version.presentationRevision}` — i.e. `Published` and `Deprecated`
+ * reached the screen as English words from `Ecr.Domain/Enums`. This is the same
+ * defect that was already removed from `SourcesPage`, `JobsPage`, `HealthPage`,
+ * `PeriodsPage` and `DocumentsPage`: a server code is not interface text and is not
+ * translated, and the product holds three languages (`D-95`).
  *
- * ⚠ Гірший наслідок був не в мові. Застаріла версія (`Deprecated`) не
- * відрізнялася від чинної нічим, окрім `variant` бейджа, якого ніхто не
- * пояснює, — і саме в переліку, звідки на версію переходять, щоб нею
- * скористатися.
+ * ⚠ The worse consequence was not about language. An obsolete version (`Deprecated`) did not
+ * differ from the current one in anything except the badge's `variant`, which nobody
+ * explains — and precisely in the list from which one goes to a version in order to
+ * use it.
  *
- * ⛔ У цієї сторінки не було ЖОДНОГО тесту — тому дефект і прожив стільки.
+ * ⛔ This page had NOT A SINGLE test — which is why the defect lived so long.
  */
 
 const templates = {
@@ -29,10 +29,10 @@ const templates = {
   totalCount: 1,
 };
 
-// ⚠ BR-07: версії тепер приходять ОДНИМ пакетним запитом
-// (`GET /api/v1/templates/versions?ids=...`), відповідь — масив, ЗГРУПОВАНИЙ
-// по шаблону (`TemplateVersionsForTemplate`), а не гола сторінка одного
-// шаблону.
+// ⚠ BR-07: versions now arrive in ONE batch request
+// (`GET /api/v1/templates/versions?ids=...`), the response is an array GROUPED
+// by template (`TemplateVersionsForTemplate`), not a bare page of one
+// template.
 const versionsBatch = [
   {
     templateId: 7,
@@ -66,10 +66,10 @@ function respond(): void {
         );
       }
 
-      // ⚠ Порядок важливий: адреса пакетних версій містить `/api/v1/templates`
-      // як префікс, тож вужчу гілку перевіряємо ПЕРШОЮ. Зворотний порядок
-      // віддав би перелік шаблонів у відповідь на запит версій — і тест упав
-      // би не з тієї причини, яку перевіряє.
+      // ⚠ The order matters: the batch versions address contains `/api/v1/templates`
+      // as a prefix, so the narrower branch is checked FIRST. The reverse order
+      // would return the list of templates in response to a versions request — and the test would fail
+      // for a reason other than the one it checks.
       if (/\/api\/v1\/templates\/versions(\?|$)/.test(url)) {
         return new Response(JSON.stringify(versionsBatch), {
           status: 200,
@@ -114,18 +114,18 @@ describe('TemplatesPage: статус версії — з набору, не к�
 
     await screen.findByText('AIR');
 
-    // ⚠ BR-07: версії тепер приходять ОКРЕМИМ пакетним запитом
-    // (`/api/v1/templates/versions`), що стартує лише ПІСЛЯ переліку
-    // шаблонів, — чекаємо саме на позначку версії, а не лише на код
-    // шаблону, інакше твердження нижче могло б піймати проміжний стан
-    // «версії ще не завантажилися».
+    // ⚠ BR-07: versions now arrive in a SEPARATE batch request
+    // (`/api/v1/templates/versions`), which starts only AFTER the list
+    // templates, we wait specifically for the version marker, not just for the code
+    // of the template, otherwise the assertion below could catch the intermediate state
+    // "versions not loaded yet".
     await screen.findByText('2.0');
 
     /*
-     * ⛔ Головне твердження. `data-status-state` кладе `StatusBadge` — тобто
-     * стан пройшов через таблицю набору (`statusTable.version`), а не був
-     * надрукований рядком. Мутація «повернути `{version.status}` у текст»
-     * лишає цей запит порожнім.
+     * ⛔ Main assertion. `data-status-state` is set by `StatusBadge`, so the
+     * state went through the set's table (`statusTable.version`) and was not
+     * printed as a string. The mutation "return `{version.status}` into the text"
+     * leaves this query empty.
      */
     const marked = [...document.querySelectorAll('[data-status-state]')].map((node) =>
       node.getAttribute('data-status-state'),
@@ -142,25 +142,25 @@ describe('TemplatesPage: статус версії — з набору, не к�
     await screen.findByText('2.0');
 
     /*
-     * ⚠ Підпис береться з каталогу за ключем `status.version.<стан>`, а без
-     * завантаженого каталогу `t()` чесно повертає позначений ключ
-     * `⟦status.version.Deprecated⟧`. Тобто голого слова `Deprecated` на
-     * екрані бути не може — і саме це тут і перевіряється.
+     * ⚠ The label comes from the catalog by key `status.version.<state>`, and without a
+     * loaded catalog `t()` honestly returns the marked key
+     * `⟦status.version.Deprecated⟧`. So the bare word `Deprecated` cannot
+     * be on screen, and that is exactly what is checked here.
      *
-     * ⛔ Мутаційний доказ: поверніть `{version.status}` у текст чипа — і
-     * `queryAllByText('Deprecated')` знайде рівно один вузол замість нуля.
+     * ⛔ Mutation proof: return `{version.status}` into the chip text, and
+     * `queryAllByText('Deprecated')` finds exactly one node instead of zero.
      */
     expect(screen.queryAllByText('Deprecated')).toHaveLength(0);
     expect(screen.queryAllByText('Published')).toHaveLength(0);
 
-    // Дзеркало: підпис усе-таки є, просто він із каталогу.
+    // Mirror: the label is still there, it just comes from the catalog.
     expect(document.body.textContent ?? '').toContain('status.version.Published');
   });
 
   it('перехід на версію оголошується ПОСИЛАННЯМ, а не позначкою', async () => {
     /*
-     * ⚠ Було `Badge component={Link}` — візуально клікабельне, для читалки
-     * ніщо. Курсор-палець бачить лише той, хто дивиться на екран.
+     * ⚠ It used to be `Badge component={Link}` - visually clickable, nothing
+     * for a screen reader. Only someone looking at the screen sees the pointer cursor.
      */
     respond();
     show();

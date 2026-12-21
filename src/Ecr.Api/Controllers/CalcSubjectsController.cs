@@ -21,7 +21,7 @@ namespace Ecr.Api.Controllers;
 [ApiController]
 [Route("api/v1/calc-subjects")]
 [Authorize]
-[RejectTrashedSource(SourceDeletionKind.CalcSubject)] // ✎ L-рев'ю #1300 MED-4: у кошику — не змінюється й не запускається
+[RejectTrashedSource(SourceDeletionKind.CalcSubject)] // ✎ L-review #1300 MED-4: in the trash — neither changed nor run
 public sealed class CalcSubjectsController(
     CalcSubjectService service,
     ExportCalcSubjectResultsHandler export,
@@ -281,9 +281,9 @@ public sealed class CalcSubjectsController(
     /// <param name="subjectId">Суб'єкт; без нього — усі.</param>
     /// <param name="ct">Скасування.</param>
     [HttpGet("export")]
-    // ✎ AZ-7: книга до 200 000 рядків на запит синхронно — той самий кошик 6/хв на користувача, що й інші вивантаження (PT-6).
+    // ✎ AZ-7: a workbook of up to 200,000 rows per request synchronously — the same bucket of 6/min per user as the other downloads (PT-6).
     [EnableRateLimiting(Security.DocumentExportRateLimitPolicy.PolicyName)]
-    // ⚠ Відповідь — ФАЙЛ, а не JSON.
+    // ⚠ The response is a FILE, not JSON.
     [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(FileResult))]
     [Produces(ExportCalcSubjectResultsHandler.ContentType)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -294,7 +294,7 @@ public sealed class CalcSubjectsController(
     {
         var file = await export.HandleAsync(periodKey, subjectId, ct).ConfigureAwait(false);
 
-        // ⚠ Потік, а не байти: книга лежить у тимчасовому файлі, і FileResult закриває його сам.
+        // ⚠ A stream, not bytes: the workbook lies in a temporary file, and FileResult closes it itself.
         return File(file.Content, file.ContentType, file.FileName);
     }
 }

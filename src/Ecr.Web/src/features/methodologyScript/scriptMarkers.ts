@@ -2,10 +2,10 @@ import { hasText, t } from '@/shared/i18n';
 import type { ScriptDiagnosticDto } from './types';
 
 /**
- * Діагностики скрипта → підкреслення Monaco. Чиста функція (без Monaco).
+ * Script diagnostics → Monaco underlining. A pure function (without Monaco).
  *
- * ⚠ Рядок і колонка від сервера вже 1-базові, як у Monaco, — перерахунку
- * зміщень (на відміну від `expressions/markers.ts`) тут немає.
+ * ⚠ Line and column from the server are already 1-based, as in Monaco, so there is no recalculation
+ * of offsets here (unlike `expressions/markers.ts`).
  */
 
 export interface ScriptMarker {
@@ -17,7 +17,7 @@ export interface ScriptMarker {
   readonly code: string;
 }
 
-/** Текст мовою інтерфейсу за `messageKey`; без ключа в каталозі — запасний `message`. */
+/** Text in the interface language by `messageKey`; without a key in the catalog, the fallback `message`. */
 export function localizedScriptMessage(diagnostic: ScriptDiagnosticDto): string {
   if (
     diagnostic.messageKey === null ||
@@ -29,7 +29,7 @@ export function localizedScriptMessage(diagnostic: ScriptDiagnosticDto): string 
   return t(diagnostic.messageKey, diagnostic.params ?? undefined);
 }
 
-/** Підкреслення для всіх діагностик; довжина — щонайменше один символ. */
+/** Underlining for all diagnostics; length is at least one character. */
 export function scriptMarkers(diagnostics: readonly ScriptDiagnosticDto[]): ScriptMarker[] {
   return diagnostics.map((diagnostic) => {
     const line = Math.max(1, diagnostic.line);

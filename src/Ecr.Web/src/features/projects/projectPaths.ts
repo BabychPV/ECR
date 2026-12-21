@@ -1,14 +1,14 @@
 /**
- * Вкладка проєкту (`/projects/:id/<вкладка>`, макет 08.11). ✎ 24.11 (рішення людини «Одна таблиця шаблонів»): колишня
- * Settings розділена на Templates (шаблони й погодження) і General (поточний період, політика, часовий пояс); стара
- * адреса `/projects/:id/settings` веде на Templates (`LegacyProjectTabRedirect`).
+ * A project tab (`/projects/:id/<tab>`, layout 08.11). ✎ 24.11 (human decision "One template table"): the former
+ * Settings is split into Templates (templates and approval) and General (current period, policy, time zone); the old
+ * address `/projects/:id/settings` leads to Templates (`LegacyProjectTabRedirect`).
  */
 export type ProjectTabId = 'periods' | 'templates' | 'lifecycle' | 'general';
 
-/** Вкладки в порядку показу. */
+/** Tabs in display order. */
 export const ProjectTabs: readonly ProjectTabId[] = ['periods', 'templates', 'lifecycle', 'general'];
 
-/** Адреса вкладки проєкту — одне місце, де вона складається. */
+/** Project tab address — the one place where it is composed. */
 export function projectTabPath(projectId: number, tab: ProjectTabId): string {
   return `/projects/${String(projectId)}/${tab}`;
 }

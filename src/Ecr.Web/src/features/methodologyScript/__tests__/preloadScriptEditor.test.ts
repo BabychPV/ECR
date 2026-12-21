@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 /**
- * ✎ P-1124-1 (замір 25.11): чанки Monaco редактора скрипта — паралельно, один запит на вкладку, прогрів у вільний час.
- * Мутація: прибрати `??=` (новий запит щоразу) — перший тест червоний (імпорт двічі).
+ * ✎ P-1124-1 (measured 25.11): Monaco chunks of the script editor: in parallel, one request per tab, warm-up in idle time.
+ * Mutation: remove `??=` (a new request each time): the first test is red (import twice).
  */
 const loads = { expressions: 0, api: 0 };
 

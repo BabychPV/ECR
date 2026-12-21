@@ -11,7 +11,7 @@ import { cellChangesQuery } from '@/features/audit/api';
 import { testTheme } from '@/test/render';
 
 /**
- * fx-admin-polish-2 AC-3 (C-10): в адресі екрана Audit — ключ автора, а не номер `UserId` (`?author=9`).
+ * fx-admin-polish-2 AC-3 (C-10): the Audit screen URL holds the author key, not the `UserId` number (`?author=9`).
  */
 const SlowEnvTimeout = 120_000;
 const json = (body: unknown, status = 200): Response =>

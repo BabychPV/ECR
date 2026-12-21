@@ -4,42 +4,42 @@ using ClosedXML.Excel;
 namespace Ecr.Adapters.Excel;
 
 /// <summary>
-/// Відбиток ВВЕДЕНИХ (не обчислюваних) комірок рядка книги на момент експорту
-/// (AN-118, R1-01, HU-14 Q2 — «лише змінені комірки»).
+/// Fingerprint of ENTERED (not calculated) cells of a workbook row at export time
+/// (AN-118, R1-01, HU-14 Q2 - "only changed cells").
 /// </summary>
 /// <remarks>
-/// ⛔ Навіщо. Конфлікт «рядок змінено після експорту» (D1-02, D-338) визначає
-/// версія РЯДКА, а її піднімає будь-який запис рядка — зокрема інтеграція в
-/// сусідню колонку. Без того, що стояло в комірці при ЕКСПОРТІ, перегляд не
-/// відрізняв «людина вписала X» від «X лишився в книзі з експорту», і
-/// перезапис рядка (AN-114) повертав застаріле значення в комірки, яких людина
-/// не чіпала, ще й закріплюючи їх як людські (<c>ImportOverwrite</c> у
-/// <c>HumanOriginsSql</c> → <c>KeepManual</c>). Тепер експорт кладе відбиток
-/// кожної введеної комірки рядка в карту (<see cref="ExcelRowRef.Cells"/>), а
-/// перегляд у рядку з конфліктом версії бере лише комірки, де «книга ≠ експорт».
+/// ⛔ Why. The conflict "row changed after export" (D1-02, D-338) is determined by the
+/// ROW version, and any row write raises it - including integration into a
+/// neighbouring column. Without what was in the cell at EXPORT time, the preview
+/// could not tell "a person typed X" from "X stayed in the workbook from export", and
+/// a row overwrite (AN-114) returned the stale value into cells the person
+/// did not touch, and even pinned them as human (<c>ImportOverwrite</c> in
+/// <c>HumanOriginsSql</c> → <c>KeepManual</c>). Now export puts a fingerprint of
+/// every entered cell of the row into the map (<see cref="ExcelRowRef.Cells"/>), and the
+/// preview, in a row with a version conflict, takes only cells where "workbook ≠ export".
 ///
-/// ⚠ 32 біти (8 hex-символів) на комірку, а не 16, як у
-/// <see cref="CalculatedCellFingerprint"/>: там колізія змінює лише
-/// формулювання відмови, а тут — «людина цю комірку не чіпала», тобто її правку
-/// в конфліктному рядку перегляд мовчки не показав би. 1/2³² на правку
-/// прийнятна; 1/65 536 — ні.
+/// ⚠ 32 bits (8 hex characters) per cell, not 16 as in
+/// <see cref="CalculatedCellFingerprint"/>: there a collision only changes the
+/// wording of a rejection, but here it means "the person did not touch this cell", i.e. their edit
+/// in a conflicting row would be silently omitted by the preview. 1/2³² per edit is
+/// acceptable; 1/65 536 is not.
 ///
-/// ⚠ Розбіжність представлення (Excel зберіг комірку інакше, ніж її поклав
-/// експорт) дає «змінено» — колишню поведінку конфлікту, а не втрату: помилка
-/// можлива лише в безпечний бік.
+/// ⚠ A representation mismatch (Excel stored the cell differently from how export put it)
+/// yields "changed" - the former conflict behaviour, not a loss: an error
+/// is possible only in the safe direction.
 /// </remarks>
 public static class EnteredCellFingerprint
 {
-    /// <summary>Довжина відбитка однієї комірки в рядку карти.</summary>
+    /// <summary>Length of one cell's fingerprint in a map row.</summary>
     public const int Width = 8;
 
     /// <summary>
-    /// Відбиток рядка: відбитки введених (за картою — не обчислюваних) колонок
-    /// блоку в їхньому порядку; <c>null</c> — у блоці немає введених колонок.
+    /// Row fingerprint: fingerprints of the block's entered (per the map - not calculated) columns
+    /// in their order; <c>null</c> - the block has no entered columns.
     /// </summary>
-    /// <param name="worksheet">Аркуш книги.</param>
-    /// <param name="columns">Колонки блоку з карти.</param>
-    /// <param name="rowNumber">Номер рядка в книзі.</param>
+    /// <param name="worksheet">Workbook worksheet.</param>
+    /// <param name="columns">Block columns from the map.</param>
+    /// <param name="rowNumber">Row number in the workbook.</param>
     public static string? OfRow(IXLWorksheet worksheet, IReadOnlyList<ExcelColumnRef> columns, int rowNumber)
     {
         ArgumentNullException.ThrowIfNull(worksheet);
@@ -62,16 +62,16 @@ public static class EnteredCellFingerprint
     }
 
     /// <summary>
-    /// Чи стоїть у комірці книги те саме, що поклав експорт.
+    /// Whether the workbook cell holds what export put there.
     /// </summary>
-    /// <param name="row">Рядок карти.</param>
-    /// <param name="columns">Колонки блоку з карти.</param>
-    /// <param name="column">Колонка комірки.</param>
-    /// <param name="cell">Комірка книги.</param>
+    /// <param name="row">Map row.</param>
+    /// <param name="columns">Block columns from the map.</param>
+    /// <param name="column">Cell column.</param>
+    /// <param name="cell">Workbook cell.</param>
     /// <returns>
-    /// <c>true</c> — книгу в цій комірці не змінювали; <c>false</c> — змінили
-    /// або відбитка немає (книга до AN-118, колонка була обчислюваною на
-    /// експорті): тоді комірка вважається зміненою — колишня поведінка.
+    /// <c>true</c> - the workbook was not changed in this cell; <c>false</c> - changed
+    /// or there is no fingerprint (workbook predates AN-118, the column was calculated at
+    /// export): then the cell is considered changed - the former behaviour.
     /// </returns>
     public static bool Unchanged(
         ExcelRowRef row, IReadOnlyList<ExcelColumnRef> columns, ExcelColumnRef column, IXLCell cell)
@@ -106,7 +106,7 @@ public static class EnteredCellFingerprint
                && string.CompareOrdinal(stored, offset, Of(cell), 0, Width) == 0;
     }
 
-    /// <summary>Відбиток однієї комірки: FNV-1a 32 біти канонічного тексту, 8 hex-символів.</summary>
+    /// <summary>Fingerprint of one cell: FNV-1a 32 bits of the canonical text, 8 hex characters.</summary>
     public static string Of(IXLCell cell)
     {
         ArgumentNullException.ThrowIfNull(cell);

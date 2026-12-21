@@ -14,22 +14,22 @@ namespace Ecr.Application.Ports;
 /// </remarks>
 public interface IColumnPathMapper
 {
-    /// <summary>Знаходить у цільовій версії колонки з тими самими шляхами, що в названих колонок.</summary>
-    /// <param name="sourceColumnIds">Id колонок з правил/вимог методології (будь-якої версії шаблону).</param>
-    /// <param name="targetTemplateVersionId">Версія шаблону, у якій живе документ.</param>
-    /// <param name="ct">Токен скасування.</param>
+    /// <summary>Finds in the target version the columns with the same paths as the named columns.</summary>
+    /// <param name="sourceColumnIds">Ids of columns from methodology rules/requirements (of any template version).</param>
+    /// <param name="targetTemplateVersionId">Template version the document lives in.</param>
+    /// <param name="ct">Cancellation token.</param>
     /// <returns>
-    /// Для кожної колонки, що має відповідник у цільовій версії (не вилучений), — його Id; колонка цільової версії
-    /// відображається сама на себе. Колонки без відповідника (шлях змінено або вилучено, невідомий Id) у результаті
-    /// ВІДСУТНІ — викликач мусить обробити це явно, а не мовчки.
+    /// For each column that has a counterpart in the target version (not deleted) — its Id; a column of the target version
+    /// maps to itself. Columns without a counterpart (the path changed or was deleted, unknown Id) are
+    /// ABSENT from the result — the caller must handle this explicitly, not silently.
     /// </returns>
     public Task<IReadOnlyDictionary<int, int>> MapToVersionAsync(
         IReadOnlyCollection<int> sourceColumnIds, int targetTemplateVersionId, CancellationToken ct);
 
-    /// <summary>Версії шаблону, яким належать названі таблиці (через аркуш).</summary>
-    /// <param name="tableDefIds">Таблиці.</param>
-    /// <param name="ct">Токен скасування.</param>
-    /// <returns>Таблиця → версія шаблону; невідомої таблиці в результаті немає.</returns>
+    /// <summary>Template versions that the named tables belong to (via the sheet).</summary>
+    /// <param name="tableDefIds">Tables.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>Table → template version; an unknown table is absent from the result.</returns>
     public Task<IReadOnlyDictionary<int, int>> GetTemplateVersionsOfTablesAsync(
         IReadOnlyCollection<int> tableDefIds, CancellationToken ct);
 
@@ -40,13 +40,13 @@ public interface IColumnPathMapper
     /// </summary>
     /// <param name="columnIds">Колонки (зазвичай — видимі колонки поточної версії документа).</param>
     /// <param name="documentId">
-    /// ✎ B127: документ, для якого читається родовід, — перейменування беруться лише ті, що застосував перенос ЙОГО
-    /// проєкту (плюс застарілі глобальні, записані до B127). <c>null</c> — усі пари шаблону (без документа).
+    /// ✎ B127: the document the lineage is read for — only renames applied by the transfer of ITS project are taken
+    /// (plus stale global ones written before B127). <c>null</c> — all template pairs (without a document).
     /// </param>
     /// <param name="ct">Токен скасування.</param>
     /// <returns>
-    /// Для кожної названої колонки — непорожній перелік, що містить і її саму (невідомий Id — лише він сам).
-    /// Колонка з тим самим кодом в ІНШІЙ таблиці чи аркуші в родовід не входить.
+    /// For each named column — a non-empty list that includes the column itself (an unknown Id — only itself).
+    /// A column with the same code in ANOTHER table or sheet is not part of the lineage.
     /// </returns>
     public Task<IReadOnlyDictionary<int, IReadOnlyList<int>>> LineageAsync(
         IReadOnlyCollection<int> columnIds, long? documentId, CancellationToken ct);
@@ -61,10 +61,10 @@ public interface IColumnPathMapper
     /// <param name="documentId">✎ B127: як у <see cref="LineageAsync"/> — лише перейменування проєкту документа.</param>
     /// <param name="ct">Токен скасування.</param>
     /// <returns>
-    /// Для кожної названої таблиці — непорожній перелік, що містить і її саму (невідомий Id — лише вона сама).
-    /// Таблиця з тим самим кодом на ІНШОМУ аркуші в родовід не входить.
+    /// For each named table — a non-empty list that includes the table itself (an unknown Id — only itself).
+    /// A table with the same code on ANOTHER sheet is not part of the lineage.
     /// </returns>
-    /// <remarks>Типова реалізація — без родоводу (кожна таблиця лише сама); реальна — <c>ColumnPathMapper</c>.</remarks>
+    /// <remarks>The default implementation — without lineage (each table only itself); the real one — <c>ColumnPathMapper</c>.</remarks>
     public Task<IReadOnlyDictionary<int, IReadOnlyList<int>>> TableLineageAsync(
         IReadOnlyCollection<int> tableIds, long? documentId, CancellationToken ct)
     {

@@ -29,7 +29,7 @@ namespace Ecr.Api.Health;
 /// </remarks>
 public abstract partial class PurgeRunHealthCheck : IHealthCheck
 {
-    /// <summary>Причина: прохід завершився не <c>Succeeded</c> з іншої причини (невідомий статус, збій).</summary>
+    /// <summary>Reason: the pass finished not as <c>Succeeded</c> for another reason (unknown status, failure).</summary>
     public const string Stopped = "stopped";
 
     /// <summary>Ознака проходу, що пробував видаляти (той самий маркер, що в нічному бюджеті задачі).</summary>
@@ -84,8 +84,8 @@ public abstract partial class PurgeRunHealthCheck : IHealthCheck
         var reason = last is null ? null : Evaluate(last.Status, last.DetailsJson);
         if (reason is null)
         {
-            // ✎ Огляд L #1295 (MED): видалення вимкнено ключем — свідомий dry-run: окремий інформаційний стан (зелена),
-            // а не notDeleting.
+            // ✎ Review L #1295 (MED): deletion switched off by a key — a deliberate dry-run: a separate informational state (green),
+            // not notDeleting.
             if (InformationalReason() is { } info && _card.DryRunOnly is { } infoText)
             {
                 var informational = await Text(info, infoText, null, cancellationToken).ConfigureAwait(false);
@@ -160,8 +160,8 @@ public abstract partial class PurgeRunHealthCheck : IHealthCheck
     /// <see cref="SupersededSweepOutcome.LogFull"/>, <see cref="SupersededSweepOutcome.LogUnknown"/>) або
     /// <see cref="Stopped"/>.
     /// </summary>
-    /// <param name="status">Статус запису журналу обслуговування.</param>
-    /// <param name="detailsJson">Подробиці проходу; чужий вхід — розбір толерантний.</param>
+    /// <param name="status">Status of the maintenance journal record.</param>
+    /// <param name="detailsJson">Pass details; foreign input — parsing is tolerant.</param>
     public static string? Evaluate(string? status, string? detailsJson)
     {
         if (string.Equals(status, "Succeeded", StringComparison.Ordinal))
@@ -216,12 +216,12 @@ public abstract partial class PurgeRunHealthCheck : IHealthCheck
         Ecr.Infrastructure.Persistence.EcrDbContext db, CancellationToken ct)
         => Task.FromResult<Stale?>(null);
 
-    /// <summary>Інформаційний (зелений) стан замість «не заблоковано»; база — <c>null</c>.</summary>
+    /// <summary>Informational (green) state instead of "not blocked"; the base has <c>null</c>.</summary>
     protected virtual string? InformationalReason() => null;
 
-    /// <summary>Ціле поле <paramref name="name"/> подробиць проходу; чужий вхід — <c>null</c>.</summary>
-    /// <param name="detailsJson">Подробиці.</param>
-    /// <param name="name">Ім'я поля.</param>
+    /// <summary>Integer field <paramref name="name"/> of the pass details; foreign input — <c>null</c>.</summary>
+    /// <param name="detailsJson">Details.</param>
+    /// <param name="name">Field name.</param>
     protected static int? IntField(string? detailsJson, string name)
     {
         if (string.IsNullOrWhiteSpace(detailsJson))
@@ -272,7 +272,7 @@ public sealed record PurgeCard(
 }
 
 /// <summary>
-/// Картка <c>calcpurge</c> на <c>/health/ready</c>: чи не стоїть нічне прибирання неактуальних прогонів розрахунку
+/// <c>calcpurge</c> card on <c>/health/ready</c>: whether the nightly cleanup of stale calculation runs is stuck
 /// (<see cref="SupersededResultsSweepJob"/>, <c>D-560</c>).
 /// </summary>
 /// <remarks>
@@ -290,8 +290,8 @@ public sealed class CalcPurgeHealthCheck(
     : PurgeRunHealthCheck(db, catalog, currentUser, logger, Card)
 {
     /// <summary>
-    /// Інформаційний стан (картка зелена): прибирання або видалення вимкнено ключем
-    /// (<c>Calculations:SupersededPurge:Enabled</c>/<c>DeleteEnabled</c> = <c>false</c>) — свідомий dry-run.
+    /// Informational state (card is green): cleanup or deletion switched off by a key
+    /// (<c>Calculations:SupersededPurge:Enabled</c>/<c>DeleteEnabled</c> = <c>false</c>) — a deliberate dry-run.
     /// </summary>
     public const string DryRunOnly = "dryRunOnly";
 
@@ -303,8 +303,8 @@ public sealed class CalcPurgeHealthCheck(
         => _options.Enabled && _options.DeleteEnabled ? null : DryRunOnly;
 
     /// <summary>
-    /// Причина: прогони чекають прибирання (останній прохід лічить їх), а звичайного проходу видалення не було понад
-    /// поріг <c>Calculations:SupersededPurge:NotDeletingAfterHours</c> (типово 48 год).
+    /// Reason: runs are waiting for cleanup (the last pass counts them), but there was no regular deletion pass beyond
+    /// the threshold <c>Calculations:SupersededPurge:NotDeletingAfterHours</c> (default 48 h).
     /// </summary>
     /// <remarks>
     /// ✎ fx-calc-purge-schedule (live 17.12): проходи поза вікном лише лічать (<c>outsideWindow</c>) і закриваються

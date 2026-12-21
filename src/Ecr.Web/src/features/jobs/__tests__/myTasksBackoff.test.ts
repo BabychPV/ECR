@@ -31,7 +31,7 @@ describe('myTasksRefetchInterval', () => {
     within(next([job({ state: 'Running', percent: 20 })], 6), 3_000);
   });
 
-  // ✎ fx-live-b88-meds AC-2 / AC-P: у простої НІКОЛИ частіше за 30 с (≤ 2 запити на хвилину), розкид — лише вгору.
+  // ✎ fx-live-b88-meds AC-2 / AC-P: in idle NEVER more often than 30 s (≤ 2 requests per minute), the spread is upward only.
   it.each([
     ['no jobs', [] as JobSummary[]],
     ['only a formula recalculation', [job({ jobCode: 'Ecr.Application.Ports.IFormulaRecalculationJob', state: 'Running' })]],
@@ -48,7 +48,7 @@ describe('myTasksRefetchInterval', () => {
     expect(values.size).toBeGreaterThan(50);
   });
 
-  // ✎ fx-live-b88-meds: «активна» задача, що місяцями стоїть у черзі без змін, не тримає 5–15-секундний темп вічно.
+  // ✎ fx-live-b88-meds: an "active" job that stands in the queue for months without changes does not hold the 5-15-second pace forever.
   it('an active job that never changes backs off to the idle beat (no 5-15 s forever)', () => {
     const next = session();
     let last = 0;

@@ -34,19 +34,19 @@ public static partial class IdleSession
     /// <summary>Claim із моментом останньої дії людини (Unix-секунди, UTC).</summary>
     public const string LastActivityClaim = "ecr:act";
 
-    /// <summary>Заголовок, яким клієнт позначає фоновий запит, що змінює стан (не дія людини).</summary>
+    /// <summary>Header the client uses to mark a background state-changing request (not a human action).</summary>
     public const string BackgroundHeader = "X-Ecr-Background";
 
-    /// <summary>Шлях явного сигналу активності.</summary>
+    /// <summary>Path of the explicit activity signal.</summary>
     public const string ActivityPath = "/api/v1/session/activity";
 
     /// <summary>Ключ відмови «сеанс завершено через бездіяльність».</summary>
     public const string IdleTimeoutMessageKey = "err.ECR-AUTH-0401.idleTimeout";
 
-    /// <summary>Тип події журналу безпеки «вихід».</summary>
+    /// <summary>Security log event type "sign-out".</summary>
     public const string SignedOutEventType = "SignedOut";
 
-    /// <summary>Як часто перевидавати cookie на звичайних діях людини.</summary>
+    /// <summary>How often to reissue the cookie on ordinary human actions.</summary>
     public static readonly TimeSpan RenewAfter = TimeSpan.FromSeconds(60);
 
     /// <summary>Позначка запиту: сеанс щойно відкинуто через бездіяльність (значення — межа в хвилинах).</summary>
@@ -65,9 +65,9 @@ public static partial class IdleSession
                && !request.Headers.ContainsKey(BackgroundHeader);
     }
 
-    /// <summary>Ставить момент дії на вході (першому підписі cookie).</summary>
-    /// <param name="identity">Ідентичність, що підписується.</param>
-    /// <param name="now">Поточний момент.</param>
+    /// <summary>Sets the action moment at sign-in (the first cookie signing).</summary>
+    /// <param name="identity">The identity being signed.</param>
+    /// <param name="now">Current moment.</param>
     internal static void StampOnSignIn(ClaimsIdentity identity, DateTimeOffset now)
     {
         if (!identity.HasClaim(c => c.Type == LastActivityClaim))
@@ -79,8 +79,8 @@ public static partial class IdleSession
     /// <summary>
     /// Звіряє бездіяльність; <c>false</c> — сеанс відкинуто (cookie стерто, вихід записано в журнал).
     /// </summary>
-    /// <param name="context">Контекст перевірки cookie.</param>
-    /// <param name="now">Поточний момент.</param>
+    /// <param name="context">Cookie validation context.</param>
+    /// <param name="now">Current moment.</param>
     internal static async Task<bool> ValidateAsync(CookieValidatePrincipalContext context, DateTimeOffset now)
     {
         var principal = context.Principal;
@@ -93,7 +93,7 @@ public static partial class IdleSession
         var policy = http.RequestServices.GetRequiredService<IIdleTimeoutPolicy>();
         var minutes = await policy.GetMinutesAsync(http.RequestAborted).ConfigureAwait(false);
 
-        // ⚠ Cookie, видана до появи межі, моменту дії не має — рахуємо від входу.
+        // ⚠ A cookie issued before the limit appeared has no action moment — count from sign-in.
         var last = ReadUnix(principal, LastActivityClaim) ?? ReadUnix(principal, AuthenticationSetup.AuthTimeClaim) ?? now;
 
         if (now - last >= TimeSpan.FromMinutes(minutes))
@@ -103,7 +103,7 @@ public static partial class IdleSession
             await http.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme).ConfigureAwait(false);
             await EndSimulationAsync(http, principal).ConfigureAwait(false); // PT2-1
 
-            // PT2-1: копія цієї cookie зі свіжішим моментом дії (її «підтримували» запитами) вмирає разом із сеансом.
+            // PT2-1: a copy of this cookie with a fresher action moment (it was "kept alive" by requests) dies together with the session.
             await RevokeSessionAsync(http, principal, "idle-server").ConfigureAwait(false);
             await AuditIdleSignOutAsync(http, principal, minutes, by: "server").ConfigureAwait(false);
             return false;
@@ -197,13 +197,13 @@ public static partial class IdleSession
         }
         catch (Exception failure) when (failure is not OperationCanceledException)
         {
-            // ⛔ Збій журналу не повертає сеанс до життя: вихід уже відбувся, слід — у лог.
+            // ⛔ A log failure does not bring the session back to life: the sign-out has already happened, the trace goes to the log.
             LogAuditFailed(services.GetRequiredService<ILoggerFactory>().CreateLogger("Ecr.Auth"), failure, userId);
         }
     }
 
-    /// <summary>Чи відкликано сеанс цієї cookie (PT2-1). Cookie без ідентифікатора сеансу — не відкликана.</summary>
-    /// <param name="context">Контекст перевірки cookie.</param>
+    /// <summary>Whether this cookie's session has been revoked (PT2-1). A cookie without a session identifier is not revoked.</summary>
+    /// <param name="context">Cookie validation context.</param>
     internal static async Task<bool> IsRevokedAsync(CookieValidatePrincipalContext context)
     {
         if (!Guid.TryParseExact(
@@ -234,7 +234,7 @@ public static partial class IdleSession
             return;
         }
 
-        // Рядок потрібен рівно до абсолютної межі сеансу: далі cookie мертва й без нього.
+        // The row is needed exactly until the session's absolute limit: after that the cookie is dead without it anyway.
         var signedInAt = ReadUnix(principal, AuthenticationSetup.AuthTimeClaim)?.UtcDateTime
                          ?? http.RequestServices.GetRequiredService<Ecr.Domain.Abstractions.IClock>().UtcNow;
         var expiresAt = signedInAt + AuthenticationSetup.AbsoluteSessionLifetime;
@@ -252,8 +252,8 @@ public static partial class IdleSession
     }
 
     /// <summary>
-    /// PT2-1: прострочена cookie несла сеанс симуляції — закрити його, інакше він відкритий в
-    /// <c>aud.SimulationSession</c> назавжди (те саме, що V-06 закрив для звичайного виходу).
+    /// PT2-1: the expired cookie carried a simulation session — close it, otherwise it stays open in
+    /// <c>aud.SimulationSession</c> forever (the same thing V-06 closed for a normal sign-out).
     /// </summary>
     /// <param name="http">Запит.</param>
     /// <param name="principal">Суб'єкт простроченої cookie.</param>

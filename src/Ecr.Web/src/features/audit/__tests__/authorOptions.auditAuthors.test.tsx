@@ -5,12 +5,12 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { useAuthorOptions } from '../authorOptions';
 
 /**
- * ✎ P-1124-4 (живий екран 24.11: «By user» — «Anyone» і виглядає вимкненим): перелік авторів брався лише з
- * `GET /users` за `Security.ManageUsers`, якого аудитор не має; у журналі безпеки рядки «Система» й анонімного входу
- * імені не несуть — варіантів не було жодного. Тепер — `GET /audit/authors` за правом самого журналу
- * (`Security.ViewAudit`), а «Система» й анонімний вхід — теж варіанти.
+ * ✎ P-1124-4 (live screen 24.11: «By user» — «Anyone» and looks disabled): the authors list was taken only from
+ * `GET /users` under `Security.ManageUsers`, which the auditor does not have; in the security journal the «System» and anonymous login rows
+ * carry no name — there were no options at all. Now — `GET /audit/authors` under the journal's own right
+ * (`Security.ViewAudit`), and «System» and anonymous login are options too.
  *
- * Мутація (локально): прибрати запит `/api/v1/audit/authors` з `useAuthorOptions` — перший тест червоніє (0 варіантів).
+ * Mutation (local): remove the `/api/v1/audit/authors` request from `useAuthorOptions` — the first test goes red (0 options).
  */
 
 vi.mock('@/shared/session/useSession', () => ({
@@ -52,13 +52,13 @@ describe('P-1124-4: автори журналу за правом аудиту',
 
     await waitFor(() => expect(result.current).toHaveLength(2));
     expect(result.current.find((option) => option.value === '7')?.label).toBe('Olena');
-    // Без імені — чесне «користувач #9», а не порожній пункт.
+    // Without a name — an honest «user #9», not an empty item.
     expect(result.current.find((option) => option.value === '9')?.label).toMatch(/9/u);
     expect(urls).toEqual(['/api/v1/audit/authors']);
   });
 
   it('AC-7: однакові імена розрізняються логіном з /audit/authors, а не «#id»; унікальне ім’я — без дужок', async () => {
-    // Мутація (локально): не брати `login` з `/audit/authors` у `useAuthorOptions` — червоне («Twin (#5)»).
+    // Mutation (local): do not take `login` from `/audit/authors` in `useAuthorOptions` — red («Twin (#5)»).
     vi.stubGlobal(
       'fetch',
       vi.fn(async () =>

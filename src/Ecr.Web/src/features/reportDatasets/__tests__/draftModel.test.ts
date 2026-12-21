@@ -80,7 +80,7 @@ const schema: DatasetSourceSchema = {
   ],
 };
 
-/** Джерело за номером (з 1); тест падає, якщо його немає. */
+/** A source by number (from 1); the test fails if it is absent. */
 function src(spec: DatasetSpec, ordinal: number): DatasetSpec['sources'][number] {
   const source = spec.sources[ordinal - 1];
   if (!source) {

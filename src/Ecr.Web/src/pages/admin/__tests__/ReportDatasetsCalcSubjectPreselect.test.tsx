@@ -11,12 +11,12 @@ import { ReportDatasetsPage } from '../ReportDatasetsPage';
 import { json } from './externalCalculationsFixtures';
 
 /**
- * ✎ integ-calc-pi-4: посилання «Рядки у Звітних наборах» (`/admin/report-datasets?calcSubject=<код>`) відкриває «Створити
- * набір» з потоком розрахунку як джерелом. Дані вигадані.
+ * âœŽ integ-calc-pi-4: the "Rows in Report datasets" link (`/admin/report-datasets?calcSubject=<code>`) opens "Create
+ * dataset" with the calculation flow as the source. The data is made up.
  *
- * ⛔ Доказ: у `pickMissing` прибрати умову `calcPermitType === undefined` — «Створити» вмикається до завантаження типу дозволу,
- * тест «поки тип дозволу не завантажено» червоний; у `SourceTablePicker` прибрати скидання невідомого коду — «невідомий код»
- * червоний; у `ReportDatasetsPage` прибрати `setParams` перед `navigate` — «параметр знімається» червоний.
+ * â›” Proof: in `pickMissing` remove the `calcPermitType === undefined` condition â€” "Create" becomes enabled before the permit type loads,
+ * the test "until the permit type is loaded" is red; in `SourceTablePicker` remove the reset of an unknown code â€” "unknown code"
+ * is red; in `ReportDatasetsPage` remove `setParams` before `navigate` â€” "parameter is removed" is red.
  */
 configure({ asyncUtilTimeout: 10_000 });
 

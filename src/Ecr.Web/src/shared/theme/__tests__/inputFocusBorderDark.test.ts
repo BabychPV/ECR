@@ -7,8 +7,8 @@ import { cssVariablesResolver } from '../cssVariables';
 import { brand, theme } from '../theme';
 
 /**
- * Фони, на яких в темній темі Mantine лежить поле/меню: Paper і `default`-поле (dark-6), `filled`-поле
- * (dark-5), тло сторінки (dark-7), пункт меню при наведенні (dark-5).
+ * The backgrounds on which, in the Mantine dark theme, a field/menu sits: Paper and the `default` field (dark-6), the `filled` field
+ * (dark-5), the page background (dark-7), a menu item on hover (dark-5).
  */
 const DarkFieldBackgrounds = ['#2e2e2e', '#3b3b3b', '#242424'] as const;
 
@@ -23,12 +23,12 @@ describe('T2-05: --ecr-focus (реальний вивід резолвера) у
 });
 
 /**
- * T2-05: рамка поля у фокусі в темній темі була `brand[5]` (#5558c8) на поверхні Paper/меню `#2e2e2e` —
- * 2.34:1 (< 3:1, WCAG 1.4.11). Поля Mantine гасять `outline` і міняють лише колір рамки, тож кільце з
- * `motion.css` на них не діє; правило `--input-bd: var(--ecr-focus)` дає їм `brand[4]`.
+ * T2-05: the focused field border in the dark theme was `brand[5]` (#5558c8) on the Paper/menu surface `#2e2e2e` —
+ * 2.34:1 (< 3:1, WCAG 1.4.11). Mantine fields suppress `outline` and change only the border colour, so the ring from
+ * `motion.css` does not apply to them; the rule `--input-bd: var(--ecr-focus)` gives them `brand[4]`.
  */
 
-/** `--mantine-color-dark-6` — заливка Paper, меню й самого поля в темній темі Mantine. */
+/** `--mantine-color-dark-6` — the fill of Paper, the menu and the field itself in the Mantine dark theme. */
 const DarkPaper = '#2e2e2e';
 
 const css = readFileSync(path.resolve(process.cwd(), 'src/shared/theme/motion.css'), 'utf8').replace(
@@ -38,9 +38,9 @@ const css = readFileSync(path.resolve(process.cwd(), 'src/shared/theme/motion.cs
 
 describe('T2-05: рамка поля у фокусі, темна тема', () => {
   it('першопричина виміряна: колір рамки за замовчуванням — нижче 3:1, колір кільця — вище', () => {
-    // brand[5] — `--mantine-primary-color-filled` у темній схемі (primaryShade.dark = 5).
+    // brand[5] — `--mantine-primary-color-filled` in the dark scheme (primaryShade.dark = 5).
     expect(contrast(brand[5] ?? '', DarkPaper)).toBeLessThan(AA.nonText);
-    // brand[4] — `--ecr-focus` у темній схемі.
+    // brand[4] — `--ecr-focus` in the dark scheme.
     expect(contrast(brand[4] ?? '', DarkPaper)).toBeGreaterThanOrEqual(AA.nonText);
   });
 

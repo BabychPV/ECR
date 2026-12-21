@@ -5,23 +5,23 @@ import { formatDecimal as formatLocalized } from '@/shared/format/number';
 import { formatDecimal, sumDecimals, withinTolerance, type ChildSumRule } from './composition';
 import type { PendingRow } from './pendingRows';
 
-/** Стан живого індикатора Σ для одного правила. */
+/** The state of the live Σ indicator for one rule. */
 export interface SumState {
-  /** Σ інваріантним записом. */
+  /** Σ in invariant notation. */
   readonly sum: string;
-  /** Рядків, що беруть участь (не видалених). */
+  /** Rows that take part (not deleted). */
   readonly rows: number;
-  /** Значень, які не вдалося прочитати числом, — вони не в Σ. */
+  /** Values that could not be read as a number — they are not in Σ. */
   readonly skipped: number;
-  /** `true` — у допуску; `false` — ні; `null` — складу ще немає (правило не діє) або ціль нечитабельна. */
+  /** `true` — within tolerance; `false` — not; `null` — there is no composition yet (the rule does not apply) or the target is unreadable. */
   readonly ok: boolean | null;
 }
 
 /**
- * Σ поля дочірніх рядків — з поточних значень панелі, разом із незбереженими.
+ * Σ of the child rows field — from the current panel values, together with unsaved ones.
  *
- * ⚠ Лише для показу (§8.4): авторитетний результат — правило на сервері. Порожній склад —
- * `ok: null`, а не порушення: згенерований вираз має хвіст `OR REGCOUNT(…) = 0` (RT-17a).
+ * ⚠ For display only (§8.4): the authoritative result is the server rule. An empty composition —
+ * `ok: null`, not a violation: the generated expression has the tail `OR REGCOUNT(…) = 0` (RT-17a).
  */
 export function sumState(rule: ChildSumRule, rows: readonly PendingRow[]): SumState {
   const live = rows.filter((row) => !row.deleted);
@@ -36,15 +36,15 @@ export function sumState(rule: ChildSumRule, rows: readonly PendingRow[]): SumSt
 }
 
 /**
- * Число для ПОДАННЯ мовою інтерфейсу (AN-40b): `sumState` рахує й повертає інваріантний запис (`99.8`), а
- * речення «Σ … = …» у ru/kz мусить мати кому, як сітка й решта екранів (`shared/format/number`). Не число —
- * як є: ціль із правила могла бути записана довільно.
+ * A number for DISPLAY in the interface language (AN-40b): `sumState` computes and returns the invariant notation (`99.8`), while
+ * the sentence "Σ … = …" in ru/kz must have a comma, like the grid and the other screens (`shared/format/number`). Not a number —
+ * as is: the target from the rule could have been written arbitrarily.
  */
 function shown(invariant: string): string {
   return formatLocalized(invariant) ?? invariant;
 }
 
-/** Рядок «Σ поле = … · ціль … ± …» під панеллю частин. */
+/** The row "Σ field = … · target … ± …" under the parts panel. */
 export function SumIndicator({
   rule,
   rows,

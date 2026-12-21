@@ -4,7 +4,7 @@ using Ecr.Domain.ValueObjects;
 namespace Ecr.Application.Ports;
 
 /// <summary>
-/// ✎ project-window (етап 7, §10.1–10.2): факти готовності року до архіву й зняття аркушів з очікування
+/// ✎ project-window (stage 7, §10.1–10.2): facts about a year's readiness for the archive and about waiving sheets from waiting
 /// (<c>doc.SheetPeriodWaiver</c>).
 /// </summary>
 /// <remarks>
@@ -16,9 +16,9 @@ namespace Ecr.Application.Ports;
 public interface IArchiveReadinessStore
 {
     /// <summary>
-    /// Факти готовності проєкту — ОДНИМ запитом: аркуші×періоди, що ще не погоджені (із позначкою «знято з очікування»),
-    /// діючі винятки «місяць відкрито для документа», перерахунки документів проєкту в черзі чи в роботі, синхронізації
-    /// потоків проєкту в черзі чи в роботі.
+    /// Project readiness facts in ONE query: sheets×periods not yet approved (with the "waived from waiting" mark),
+    /// active "month opened for document" exceptions, recalculations of the project's documents queued or running, syncs
+    /// of the project's streams queued or running.
     /// </summary>
     /// <param name="projectId">Проєкт.</param>
     /// <param name="utcNow">Момент (для винятків документів).</param>
@@ -61,14 +61,14 @@ public interface IArchiveReadinessStore
     public void Add(SheetPeriodWaiver waiver);
 
     /// <summary>
-    /// Кандидати автоматичної позначки: активні проєкти (не «архівується»), рік яких закінчився до
-    /// <paramref name="periodEndBefore"/> — точне «вікно закрите» рахує завдання резолвером вікна.
+    /// Candidates for automatic marking: active projects (not "archiving") whose year ended before
+    /// <paramref name="periodEndBefore"/> — the exact "window closed" is computed by the window-resolver job.
     /// </summary>
-    /// <param name="periodEndBefore">Межа: <c>PeriodEnd</c> раніше за цю дату.</param>
-    /// <param name="ct">Токен скасування.</param>
+    /// <param name="periodEndBefore">Bound: <c>PeriodEnd</c> earlier than this date.</param>
+    /// <param name="ct">Cancellation token.</param>
     public Task<IReadOnlyList<int>> ListAutoArchiveCandidatesAsync(DateOnly periodEndBefore, CancellationToken ct);
 
-    /// <summary>Відкидає незбережені зміни контексту (між проєктами прогону завдання).</summary>
+    /// <summary>Discards unsaved context changes (between the projects of a job run).</summary>
     public void DiscardChanges();
 }
 
@@ -104,37 +104,37 @@ public sealed record SheetPeriodStatus(
     /// <summary>Стан «чернетка» (не подано; так само — без рядка стану).</summary>
     public const int DraftStatus = 0;
 
-    /// <summary>Стан «подано».</summary>
+    /// <summary>"Submitted" state.</summary>
     public const int SubmittedStatus = 1;
 
-    /// <summary>Стан «погоджено».</summary>
+    /// <summary>"Approved" state.</summary>
     public const int ApprovedStatus = 2;
 
-    /// <summary>Стан «відхилено».</summary>
+    /// <summary>"Rejected" state.</summary>
     public const int RejectedStatus = 3;
 
-    /// <summary>Нині не подано: чернетка, без рядка стану або відхилено (подавали чи ні — <see cref="WasSubmitted"/>).</summary>
+    /// <summary>Currently not submitted: draft, no state row or rejected (whether it was submitted or not — <see cref="WasSubmitted"/>).</summary>
     public bool IsDraftOrRejected => Status is DraftStatus or RejectedStatus;
 
     /// <summary>
-    /// Аркуш колись подавали: позначка сховища або стан, у який без подання не потрапити (подано, погоджено, відхилено).
+    /// The sheet was submitted at some point: a store mark or a state that cannot be reached without submission (submitted, approved, rejected).
     /// </summary>
     public bool WasSubmitted => EverSubmitted || Status is SubmittedStatus or ApprovedStatus or RejectedStatus;
 
     /// <summary>
-    /// Повернуто на доопрацювання: подавали, а нині чернетка (повернення в роботу, відкликання) чи відхилено.
+    /// Returned for rework: was submitted, and is now a draft (return to work, withdrawal) or rejected.
     /// </summary>
     public bool IsReturned => IsDraftOrRejected && WasSubmitted;
 
-    /// <summary>Подано й ще не погоджено.</summary>
+    /// <summary>Submitted and not yet approved.</summary>
     public bool IsSubmittedNotApproved => Status == SubmittedStatus;
 }
 
-/// <summary>Факти готовності року, прочитані одним запитом.</summary>
-/// <param name="Sheets">Аркуші×періоди, що ще не погоджені (погоджені й фінальні — не повертаються).</param>
-/// <param name="DocumentReopenPeriodKeys">Місяці діючих винятків «місяць відкрито для документа».</param>
-/// <param name="RecalculationsActive">Перерахунків документів проєкту в черзі чи в роботі.</param>
-/// <param name="StreamSyncsActive">Синхронізацій потоків проєкту в черзі чи в роботі.</param>
+/// <summary>Year readiness facts read in one query.</summary>
+/// <param name="Sheets">Sheets×periods not yet approved (approved and final ones are not returned).</param>
+/// <param name="DocumentReopenPeriodKeys">Months of active "month opened for document" exceptions.</param>
+/// <param name="RecalculationsActive">Recalculations of the project's documents queued or running.</param>
+/// <param name="StreamSyncsActive">Syncs of the project's streams queued or running.</param>
 public sealed record ArchiveReadinessData(
     IReadOnlyList<SheetPeriodStatus> Sheets,
     IReadOnlyList<int> DocumentReopenPeriodKeys,
@@ -176,12 +176,12 @@ public sealed record SheetPeriodWaiverView(
     DateTime CreatedAt);
 
 /// <summary>
-/// ✎ project-window (етап 6/7, §10.1): сповіщення про готовність року до архіву. Реалізація — листи
-/// (<see cref="Projects.Archive.ArchiveReadinessMailNotifier"/>, порція 2, P2); «Мої завдання» — наступна порція етапу 6.
+/// ✎ project-window (stage 6/7, §10.1): notifications about a year's readiness for the archive. The implementation is mail
+/// (<see cref="Projects.Archive.ArchiveReadinessMailNotifier"/>, portion 2, P2); "My tasks" is the next portion of stage 6.
 /// </summary>
 /// <remarks>
-/// ⛔ Викликається лише всередині транзакції позначки (<see cref="Projects.Archive.ProjectArchivingPorts.Notifier"/>), без
-/// власного коміту: лист і позначка комітяться разом.
+/// ⛔ Called only inside the marking transaction (<see cref="Projects.Archive.ProjectArchivingPorts.Notifier"/>), without
+/// its own commit: the mail and the mark are committed together.
 /// </remarks>
 public interface IArchiveReadinessNotifier
 {
@@ -200,17 +200,17 @@ public interface IArchiveReadinessNotifier
 }
 
 /// <summary>
-/// ✎ project-window (етап 7, §10.6 п. 1): чи перенесено вже роки в архів (<c>itg.ArchiveRun</c>): проєкт на такий рік не
-/// створюється й не клонується.
+/// ✎ project-window (stage 7, §10.6 item 1): whether the years have already been moved to the archive (<c>itg.ArchiveRun</c>): a project for such a year is not
+/// created or cloned.
 /// </summary>
 public interface IArchivedYearCheck
 {
     /// <summary>
-    /// Періоди діапазону, що фізично лежать в архіві: останній завершений прогін, який покрив період (будь-якого проєкту —
-    /// партиція спільна), — <c>ToArchive</c>.
+    /// Periods of the range that physically lie in the archive: the last completed run that covered the period (of any project —
+    /// the partition is shared) — <c>ToArchive</c>.
     /// </summary>
-    /// <param name="fromPeriodKey">Перший період (РРРРММ).</param>
-    /// <param name="toPeriodKey">Останній період (РРРРММ).</param>
-    /// <param name="ct">Токен скасування.</param>
+    /// <param name="fromPeriodKey">First period (YYYYMM).</param>
+    /// <param name="toPeriodKey">Last period (YYYYMM).</param>
+    /// <param name="ct">Cancellation token.</param>
     public Task<IReadOnlyList<int>> ArchivedPeriodKeysAsync(int fromPeriodKey, int toPeriodKey, CancellationToken ct);
 }

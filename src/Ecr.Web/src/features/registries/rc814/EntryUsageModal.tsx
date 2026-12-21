@@ -13,7 +13,7 @@ import {
   type FieldReferences,
 } from './entryUsage';
 
-/** Адреса переліку записів довідника з пошуком за кодом — там запис і відкривається. */
+/** The address of the registry entry list with search by code — the entry is opened there. */
 function entryLink(registryCode: string, entryCode: string): string {
   const params = new URLSearchParams({ code: registryCode, q: entryCode });
 
@@ -21,29 +21,29 @@ function entryLink(registryCode: string, entryCode: string): string {
 }
 
 /**
- * Ключ кешу звіту на запис.
+ * The cache key of the entry report.
  *
- * ⚠ Тут, а не в `api/queryKeys.ts` (спільний файл). Форма під `['registries', …]`, тож
- * `queryKeys.registries.all()` інвалідовує й цей запис — після правки довідника звіт перечитується.
+ * ⚠ Here, not in `api/queryKeys.ts` (a shared file). The shape is under `['registries', …]`, so
+ * `queryKeys.registries.all()` invalidates this entry too — after a registry edit the report is re-read.
  */
 function entryUsageKey(code: string, id: number, asOf: string): readonly unknown[] {
   return ['registries', 'entry-usage', code, id, asOf] as const;
 }
 
 export interface EntryUsageModalProps {
-  /** Код довідника, якому належить запис. */
+  /** The code of the registry the entry belongs to. */
   readonly registryCode: string;
-  /** Запис; `null` — діалог закритий. */
+  /** The entry; `null` — the dialog is closed. */
   readonly entry: RegistryEntryDto | null;
-  /** Уже завантажені записи цього довідника — з них беруться дочірні. */
+  /** Already loaded entries of this registry — child ones are taken from them. */
   readonly siblings: readonly RegistryEntryDto[];
   readonly onClose: () => void;
 }
 
 /**
- * «Де використовується» запис довідника (ФВ-8.14).
+ * "Where used" of a registry entry (FR-8.14).
  *
- * ⚠ `export default` — вимога `React.lazy()`: діалог вантажиться окремим чанком лише на клік.
+ * ⚠ `export default` is a `React.lazy()` requirement: the dialog loads as a separate chunk only on click.
  */
 export default function EntryUsageModal({
   registryCode,
@@ -74,9 +74,9 @@ function EntryUsageBody({
   entry: RegistryEntryDto;
   siblings: readonly RegistryEntryDto[];
 }): JSX.Element {
-  // ⚠ Дата фіксується на відкриття діалогу: інакше перехід через північ змінив би ключ і
-  // перечитав звіт посеред читання. ⛔ L9-42: саме `useState` — виклик `todayDateOnly()` у тілі
-  // рахувався на КОЖЕН рендер і нічого не фіксував.
+  // ⚠ The date is fixed at dialog opening: otherwise crossing midnight would change the key and
+  // re-read the report in the middle of reading. ⛔ L9-42: exactly `useState` — a call of `todayDateOnly()` in the body
+  // was evaluated on EVERY render and fixed nothing.
   const [asOf] = useState(todayDateOnly);
 
   const report = useQuery({
@@ -84,7 +84,7 @@ function EntryUsageBody({
     queryFn: () => loadEntryUsage(registryCode, entry, siblings, asOf),
   });
 
-  // ⛔ Порядок гілок: `error` → `isPending` → дані. Відмова НЕ є «ніде не використано» (`L10`).
+  // ⛔ Branch order: `error` → `isPending` → data. A refusal is NOT "used nowhere" (`L10`).
   if (report.error !== null) {
     return <ErrorAlert error={report.error} onRetry={() => void report.refetch()} />;
   }
@@ -96,7 +96,7 @@ function EntryUsageBody({
   return <EntryUsageReportView registryCode={registryCode} report={report.data} asOf={asOf} />;
 }
 
-/** Звіт — окремо від запиту, щоб тести перевіряли подання без мережі. */
+/** The report — separate from the request, so tests check the presentation without the network. */
 export function EntryUsageReportView({
   registryCode,
   report,
@@ -262,9 +262,9 @@ export function EntryUsageReportView({
         </Text>
       )}
 
-      {/* ⛔ Прямо названа межа звіту: ці види посилань сервер рахує (відмова видалення), але
-          поіменно на запис не перелічує. Мовчанка тут читалася б як «їх немає». Комірки й шапки
-          документів з ФВ-8.14 перелічено вище (розділ документів). */}
+      {/* ⛔ The report boundary is named directly: the server counts these kinds of references (deletion refusal), but
+          does not list them by name per entry. Silence here would read as "there are none". Cells and headers
+          of documents from ФВ-8.14 are listed above (the documents section). */}
       <Text size="sm" c="dimmed" data-entry-usage="not-listed">
         {t('registries.entryUsage.notListed')}
       </Text>

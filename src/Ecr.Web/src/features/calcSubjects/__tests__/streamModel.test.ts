@@ -40,8 +40,8 @@ describe('integ-calc-pi-4: модель потоку', () => {
     expect(running[1]?.state).toBe('warn');
   });
 
-  // ✎ all1217-pi-data-flow (дефект людини 17.12, FLERT_CONT_SG_PI): перший синк іде, нічого ще не збережено — жодного
-  // «No data reaches it», а «Synchronising…»; після синку (не активний) — як було.
+  // ✎ all1217-pi-data-flow (human defect 17.12, FLERT_CONT_SG_PI): the first sync is running, nothing stored yet — no
+  // «No data reaches it» but «Synchronising…»; after the sync (not active) — as before.
   it('AC-0: перший синк іде — кроки без даних «syncing», а не idle', () => {
     const first = { subjectId: 19, steps: [step('source', 0, 'Never'), step('stored', 0), step('results', 0)] };
     expect(chainOf(first, undefined, true).map((c) => c.state)).toEqual(['syncing', 'syncing', 'syncing', 'off', 'off']);

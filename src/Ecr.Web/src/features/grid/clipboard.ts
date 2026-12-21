@@ -1,10 +1,10 @@
 /**
- * Обмін із буфером Excel (критерій FQ-1 №3 і №4).
+ * Exchange with the Excel clipboard (criterion FQ-1 #3 and #4).
  *
- * ⚠ Найчастіша причина, з якої grid-бібліотека не підходить. Тому розбір і
- * складання винесені у **чисті функції**: їх можна перевірити без DOM, без
- * бібліотеки і без сервера — і саме вони визначають, чи потраплять числа в
- * правильні комірки.
+ * ⚠ The most common reason a grid library is unsuitable. Therefore parsing and
+ * assembly are extracted into **pure functions**: they can be verified without the DOM, without
+ * the library and without the server, and they determine whether numbers land in the
+ * right cells.
  */
 
 import { formatLocale } from '@/shared/format';
@@ -12,35 +12,35 @@ import { t } from '@/shared/i18n';
 import type { ClipboardMatrix } from './tsvClipboard';
 
 /**
- * Як прочитано текст буфера як число.
+ * How the clipboard text was read as a number.
  *
- * - `number` — однозначне число; `text` — інваріантний запис (крапка як
- *   десятковий роздільник, без розрядів; експонента, якщо була, збережена).
- * - `ambiguous` — рядок читається як число ДВОМА способами, і локаль
- *   інтерфейсу не знімає неоднозначності (`1,234` в `en`). Вгадувати не можна.
- * - `text` — не число взагалі.
+ * - `number`: an unambiguous number; `text`: an invariant notation (dot as
+ *   decimal separator, no digit grouping; exponent, if present, preserved).
+ * - `ambiguous`: the string reads as a number in TWO ways, and the interface
+ *   locale does not resolve the ambiguity (`1,234` in `en`). Guessing is not allowed.
+ * - `text`: not a number at all.
  */
 type NumberReading =
   | { kind: 'number'; text: string }
   | { kind: 'ambiguous'; asGroup: string; asDecimal: string }
   | { kind: 'text' };
 
-/** Роздільники локалі: розрядів і десятковий. */
+/** Locale separators: grouping and decimal. */
 interface Separators {
   group: string;
   decimal: string;
 }
 
 /**
- * Пам'ять роздільників за локаллю — `readNumber` кличеться на кожну комірку
- * буфера (500×60 у ФВ-14.4), а `formatToParts` щоразу читає дані ICU.
+ * Memoization of separators per locale: `readNumber` is called for every clipboard
+ * cell (500×60 in FR-14.4), and `formatToParts` reads ICU data each time.
  */
 const separatorsByLocale = new Map<string, Separators>();
 
 /**
- * Роздільники локалі — з того самого `Intl.NumberFormat`, яким сітка ПОКАЗУЄ
- * числа (`formatDecimal` → `formatLocale()`). Одне джерело правди: що сітка
- * пише, те вставка й читає.
+ * Locale separators come from the same `Intl.NumberFormat` the grid uses to SHOW
+ * numbers (`formatDecimal` -> `formatLocale()`). One source of truth: what the grid
+ * writes, paste reads.
  */
 function separatorsOf(locale: string): Separators {
   const hit = separatorsByLocale.get(locale);
@@ -57,7 +57,7 @@ function separatorsOf(locale: string): Separators {
   return made;
 }
 
-/** Чи є рядок коректним записом цілого з розрядами `separator` (`1,234,567`). */
+/** Whether the string is a valid integer with `separator` digit grouping (`1,234,567`). */
 function isGrouped(text: string, separator: string): boolean {
   const [head, ...rest] = text.split(separator);
 
@@ -70,31 +70,31 @@ function isGrouped(text: string, separator: string): boolean {
 }
 
 /**
- * Читає текст буфера як число за роздільниками ПОТОЧНОЇ локалі інтерфейсу.
+ * Reads clipboard text as a number using the separators of the CURRENT interface locale.
  *
- * ⛔ До 2026-09-28 «єдина кома» завжди вважалася десятковою. Але англійський
- * інтерфейс сам показує `4,242` (кома — розряди), і значення з en-US Excel
- * `1,234` лягало в `Decimal` як `1.234` — у тисячу разів менше, і сервер це
- * приймав. Тепер правила такі (пробіли, зокрема нерозривні, — завжди розряди
- * і відкидаються):
+ * ⛔ Until 2026-09-28 a "single comma" was always considered decimal. But the English
+ * interface itself shows `4,242` (comma = grouping), and the value `1,234` from en-US Excel
+ * landed in `Decimal` as `1.234`, a thousand times smaller, and the server
+ * accepted it. Now the rules are as follows (spaces, including non-breaking ones, are always grouping
+ * and are discarded):
  *
- * 1. Є і крапка, і кома — десятковий той, що стоїть ОСТАННІМ і лише один раз;
- *    другий мусить бути коректними розрядами (`1,234.5`, `1.234,5`).
- * 2. Один роздільник кілька разів — лише розряди (`1,234,567`).
- * 3. Один роздільник один раз, і він НЕ може бути розрядом (після нього не
- *    рівно три цифри, або перед ним понад три цифри чи ведучий нуль) —
- *    десятковий (`12,5`, `1234,5`, `0,125`).
- * 4. Один роздільник один раз між `1–3 цифрами` і `3 цифрами` — структурно
- *    можливі обидва прочитання. Вирішує локаль: це її десятковий роздільник —
- *    десятковий (`1,234` в `uk` → 1.234); це її роздільник розрядів —
- *    **неоднозначно**, відмова (`1,234` в `en`). Крапка, яка в локалі не є
- *    розрядами, — інваріантний запис (так копіює сама сітка, `cellText`), тобто
- *    десяткова; кома, яка в локалі ні те ні се, — неоднозначна.
+ * 1. Both dot and comma present: the decimal one is the one that comes LAST and only once;
+ *    the other must be valid grouping (`1,234.5`, `1.234,5`).
+ * 2. One separator several times: grouping only (`1,234,567`).
+ * 3. One separator once, and it CANNOT be grouping (not exactly three digits
+ *    after it, or more than three digits or a leading zero before it):
+ *    decimal (`12,5`, `1234,5`, `0,125`).
+ * 4. One separator once between `1-3 digits` and `3 digits`: structurally
+ *    both readings are possible. The locale decides: if it is its decimal separator,
+ *    decimal (`1,234` in `uk` -> 1.234); if it is its grouping separator,
+ *    **ambiguous**, rejection (`1,234` in `en`). A dot that is not grouping in the locale
+ *    is invariant notation (this is how the grid itself copies, `cellText`), i.e.
+ *    decimal; a comma that is neither in the locale is ambiguous.
  *
- * ⚠ Локаль за замовчуванням — `formatLocale()`: та сама, якою форматує сітка.
+ * ⚠ The default locale is `formatLocale()`: the same one the grid formats with.
  */
 export function readNumber(raw: string, locale: string = formatLocale()): NumberReading {
-  // ⛔ T2-10: пробіл усередині — лише розряди тисяч (`1 234 567`); `1 2` мовчки ставав 12 (як і на сервері).
+  // ⛔ T2-10: a space inside is thousands grouping only (`1 234 567`); `1 2` used to silently become 12 (as on the server).
   const trimmed = raw.trim();
   if (/\s/.test(trimmed) && !/^[+-]?\d{1,3}(?:\s\d{3})+(?:[.,]\d+)?(?:[eE][+-]?\d+)?$/.test(trimmed)) {
     return { kind: 'text' };
@@ -110,8 +110,8 @@ export function readNumber(raw: string, locale: string = formatLocale()): Number
   const mantissa = match[2] ?? '';
   const exponent = match[3] === undefined ? '' : `e${match[3]}`;
 
-  // `.5` / `,5` — число (0.5), як і на сервері, але лише з десятковим роздільником локалі (крапка без
-  // розрядів — інваріантний запис); `1.`, `1,` — не числа.
+  // `.5` / `,5` is a number (0.5), as on the server, but only with the locale's decimal separator (a dot without
+  // grouping is invariant notation); `1.`, `1,` are not numbers.
   const lead = /^([.,])(\d+)$/.exec(mantissa);
   if (lead !== null) {
     const { group: leadGroup, decimal: leadDecimal } = separatorsOf(locale);
@@ -173,14 +173,14 @@ export function readNumber(raw: string, locale: string = formatLocale()): Number
 }
 
 /**
- * Розбирає число з урахуванням локалі інтерфейсу (правила — `readNumber`).
+ * Parses a number taking the interface locale into account (rules in `readNumber`).
  *
- * ⚠ Кома як десятковий роздільник — норма для uk/ru/kz, і Excel кладе в буфер
- * саме те, що показує. Прочитати «12,5» як текст означає, що колонка типу
- * `Decimal` мовчки отримає рядок і впаде на валідації вже після відправки.
+ * ⚠ A comma as decimal separator is the norm for uk/ru/kz, and Excel puts into the clipboard
+ * exactly what it shows. Reading "12,5" as text means a `Decimal`-type column
+ * would silently receive a string and fail validation only after sending.
  *
- * ⛔ Неоднозначне (`1,234` в `en`) — `null`, а не число: вгадане прочитання
- * тихо змінює значення в тисячу разів. Вставка таке відхиляє з поясненням
+ * ⛔ Ambiguous (`1,234` in `en`) gives `null`, not a number: a guessed reading
+ * silently changes the value by a factor of a thousand. Paste rejects this with an explanation
  * (`planPaste`).
  */
 export function parseNumber(raw: string, locale: string = formatLocale()): number | null {
@@ -192,56 +192,56 @@ export function parseNumber(raw: string, locale: string = formatLocale()): numbe
   return Number.isFinite(value) ? value : null;
 }
 
-/** Комірка, у яку лягає вставлене значення. */
+/** The cell into which the pasted value lands. */
 interface PasteTarget {
   rowKey: string;
   columnCode: string;
   value: string;
 }
 
-/** Комірка, у яку вставити не можна, і причина. */
+/** A cell that cannot be pasted into, and the reason. */
 export interface PasteRejection {
   rowKey: string;
   columnCode: string;
   reason: string;
   /**
-   * Чому відхилено: `guard` — права/«рахує система»/закрита комірка;
-   * `ambiguous` — число читається двома способами (T5-04: вступ вікна має
-   * називати саме цю причину, а не «лише для читання»).
+   * Why rejected: `guard` is permissions/"calculated by the system"/closed cell;
+   * `ambiguous` means the number reads in two ways (T5-04: the window intro must
+   * name exactly this reason, not "read-only").
    */
   kind: 'guard' | 'ambiguous';
 }
 
-/** Результат розкладки буфера по сітці. */
+/** Result of laying the clipboard out over the grid. */
 interface PastePlan {
-  /** Що буде записано; порожньо, якщо є хоч одна заборонена комірка. */
+  /** What will be written; empty if there is at least one denied cell. */
   targets: PasteTarget[];
-  /** Заборонені комірки з причинами — їх показують користувачеві. */
+  /** Denied cells with reasons: shown to the user. */
   rejected: PasteRejection[];
   /**
-   * F6-03: скільки рядків буфера не вмістилося нижче таблиці й скільки колонок —
-   * правіше. Не вставляються (рядків, яких у документі немає, вставка не
-   * створює), але й не зникають мовчки: людині кажуть, скільки відкинуто.
+   * F6-03: how many clipboard rows did not fit below the table and how many columns
+   * to the right. They are not pasted (paste does not create rows that do not exist in
+   * the document), but they do not vanish silently: the person is told how many were dropped.
    */
   clipped: { rows: number; columns: number };
 }
 
-/** Чи можна писати в комірку і чому ні. */
+/** Whether the cell can be written to, and if not, why. */
 type CellGuard = (rowKey: string, columnCode: string) => string | null;
 
 /**
- * Причина відмови для неоднозначного числа; `null` — значення однозначне.
+ * Denial reason for an ambiguous number; `null` means the value is unambiguous.
  *
- * ⛔ Неоднозначне НЕ вгадується: `1,234` в англійському інтерфейсі — це і
- * «тисяча двісті тридцять чотири», і «одна ціла двісті тридцять чотири
- * тисячних», і будь-який вибір тихо псує дані в тисячу разів. Людина бачить
- * обидва прочитання і вставляє однозначний запис.
+ * ⛔ Ambiguous is NOT guessed: `1,234` in the English interface is both
+ * "one thousand two hundred thirty-four" and "one and two hundred thirty-four
+ * thousandths", and any choice silently corrupts data by a factor of a thousand. The person sees
+ * both readings and pastes an unambiguous notation.
  */
 function ambiguityOf(value: string, locale: string): string | null {
-  // ⚠ Без коми неоднозначності не буває (крапка неоднозначна лише там, де вона
-  // розряди, — тому перевіряються обидві). Швидкий вихід тримає ФВ-14.4
-  // (500×60 за < 200 мс): у повному наборі під навантаженням повний розбір
-  // кожної комірки дав 492 мс.
+  // ⚠ Without a comma there is no ambiguity (a dot is ambiguous only where it is
+  // grouping, so both are checked). The fast exit holds FR-14.4
+  // (500×60 in < 200 ms): in the full suite under load, full parsing of
+  // every cell took 492 ms.
   if (!value.includes(',') && !value.includes('.')) return null;
 
   const reading = readNumber(value, locale);
@@ -255,26 +255,26 @@ function ambiguityOf(value: string, locale: string): string | null {
 }
 
 /**
- * Розкладає буфер по сітці від якірної комірки.
+ * Lays the clipboard out over the grid starting from the anchor cell.
  *
- * ⛔ **Наявність хоч однієї забороненої комірки відхиляє ВЕСЬ батч.** Часткове
- * застосування заборонене на рівні API (B04 §2.3), і UI не має його імітувати:
- * інакше користувач бачив би, що «вставилося», і не помітив би, що половина
- * чисел не потрапила.
+ * ⛔ **The presence of even one denied cell rejects the WHOLE batch.** Partial
+ * application is forbidden at the API level (B04 §2.3), and the UI must not imitate it:
+ * otherwise the user would see "pasted" and not notice that half of the
+ * numbers did not land.
  *
- * ⛔ Заборонена комірка — це й комірка з НЕОДНОЗНАЧНИМ числом (`readNumber`):
- * вона відхиляється тим самим шляхом, із поясненням, а не вставляється
- * вгаданою.
+ * ⛔ A denied cell also includes a cell with an AMBIGUOUS number (`readNumber`):
+ * it is rejected the same way, with an explanation, and is not pasted
+ * as a guessed value.
  *
- * ⚠ `isNumericColumn` звужує перевірку неоднозначності до числових колонок.
- * Без нього перевіряються ВСІ колонки: безпечніше відхилити `1,234` у
- * текстовій колонці, ніж тихо записати `1.234` у десяткову.
+ * ⚠ `isNumericColumn` narrows the ambiguity check to numeric columns.
+ * Without it ALL columns are checked: it is safer to reject `1,234` in a
+ * text column than to silently write `1.234` into a decimal one.
  *
- * ⚠ Буфер, більший за сітку, обрізається — це нормальна поведінка Excel:
- * вставка в кут таблиці не має створювати рядків, яких у документі немає.
- * ⛔ F6-03: але НЕ мовчки. Доти людина бачила «вставилося» і не помічала, що
- * дві третини скопійованих рядків не потрапили — рівно той наслідок, через
- * який вище відхиляється весь батч. Скільки відкинуто — у `clipped`.
+ * ⚠ A clipboard larger than the grid is clipped, which is normal Excel behavior:
+ * pasting at the corner of a table must not create rows that do not exist in the document.
+ * ⛔ F6-03: but NOT silently. Before, the person saw "pasted" and did not notice that
+ * two thirds of the copied rows did not land, exactly the consequence for which
+ * the whole batch is rejected above. How many were dropped is in `clipped`.
  */
 export function planPaste(
   matrix: ClipboardMatrix,
@@ -317,7 +317,7 @@ export function planPaste(
     }
   }
 
-  // ⚠ Рахується від буфера, а не від циклу: цикл зупиняється на краю таблиці.
+  // ⚠ Counted from the clipboard, not from the loop: the loop stops at the edge of the table.
   const clipped = {
     rows: Math.max(0, anchor.rowIndex + matrix.length - rowKeys.length),
     columns: Math.max(

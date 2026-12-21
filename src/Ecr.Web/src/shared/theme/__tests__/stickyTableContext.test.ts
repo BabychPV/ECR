@@ -3,22 +3,22 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 /**
- * `ФВ-14.29`, перша частина: «заголовок і перша колонка закріплені при
- * прокручуванні».
+ * `FR-14.29`, first part: "header and first column are pinned while
+ * scrolling".
  *
- * ⚠ Закріплення живе в СПІЛЬНИХ класах `motion.css` (`.ecr-sticky-head`,
- * `.ecr-sticky-first`), а не в кожній таблиці окремо, — тож перевіряється саме
- * правило. `stickyHeadSurface.test.ts` уже тримає ЗАЛИВКУ цих правил (`U-12`),
- * але не саме закріплення: прибери `position: sticky` — і він лишиться
- * зеленим, а шапка поїде разом із рядками.
+ * ⚠ Pinning lives in the SHARED classes of `motion.css` (`.ecr-sticky-head`,
+ * `.ecr-sticky-first`), not in each table separately, so it is the rule itself that is checked.
+ * `stickyHeadSurface.test.ts` already holds the FILL of these rules (`U-12`),
+ * but not the pinning itself: remove `position: sticky` and it stays
+ * green while the header scrolls away with the rows.
  *
- * ⚠ jsdom не застосовує зовнішні стилі, і `getComputedStyle` віддав би
- * порожнечу за будь-якого CSS — тому читається сам файл, як у
- * `stickyHeadSurface.test.ts` і `motion.test.tsx`.
+ * ⚠ jsdom does not apply external styles, and `getComputedStyle` would return
+ * nothing for any CSS, so the file itself is read, as in
+ * `stickyHeadSurface.test.ts` and `motion.test.tsx`.
  *
- * ⛔ Межа доказу: це правило для таблиць на `Table` Mantine. Сітка документа
- * (RevoGrid, `DocumentGrid.tsx`) — окремий механізм, і її першу колонку ці
- * класи не закріплюють.
+ * ⛔ Limit of the proof: this is a rule for tables on Mantine `Table`. The document grid
+ * (RevoGrid, `DocumentGrid.tsx`) is a separate mechanism, and its first column is not pinned by these
+ * classes.
  */
 const css = readFileSync(
   path.resolve(process.cwd(), 'src/shared/theme/motion.css'),
@@ -42,8 +42,8 @@ function declaration(body: string, property: string): string {
 }
 
 describe('Таблиця тримає контекст при прокручуванні', () => {
-  // ⚠ ФВ-14.29: мутаційно НЕ доведено (класифікатор дозволів, 2026-09-27/28;
-  // рішення людини — здавати з приміткою).
+  // ⚠ FR-14.29: NOT proven by mutation (permission classifier, 2026-09-27/28;
+  // human's decision: deliver with a note).
   it('ФВ-14.29: шапка прилипає до верху, перша колонка — до лівого краю', () => {
     const head = ruleBody('.ecr-sticky-head thead th');
     const firstCell = ruleBody('.ecr-sticky-first tbody td:first-child');
@@ -55,13 +55,13 @@ describe('Таблиця тримає контекст при прокручув
     expect(declaration(firstCell, 'position')).toBe('sticky');
     expect(declaration(firstCell, 'left')).toBe('0');
 
-    // ⚠ Кут перетину прилипає в обидва боки: інакше при горизонтальній
-    // прокрутці клітинка шапки над першою колонкою їхала б геть.
+    // ⚠ The intersection corner sticks in both directions: otherwise, with horizontal
+    // scrolling, the header cell above the first column would drift away.
     expect(declaration(corner, 'position')).toBe('sticky');
     expect(declaration(corner, 'left')).toBe('0');
 
-    // ⚠ Прилипла шапка має бути НАД прилиплою колонкою, а та — над рядками:
-    // без порядку шарів дані при прокрутці малювалися б поверх заголовка.
+    // ⚠ The sticky header must be ABOVE the sticky column, and that one above the rows:
+    // without the layer order, data would be drawn over the header while scrolling.
     expect(Number(declaration(head, 'z-index'))).toBeGreaterThan(
       Number(declaration(firstCell, 'z-index')),
     );

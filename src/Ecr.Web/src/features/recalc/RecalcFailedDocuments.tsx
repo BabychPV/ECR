@@ -8,18 +8,18 @@ import { JobRetry, jobDocumentName } from '@/features/jobs/JobFacts';
 import { t } from '@/shared/i18n';
 import { errorCodeText } from '@/shared/ui/problemText';
 
-/** Скільки провалених документів показати (більше — на сторінці задач). */
+/** How many failed documents to show (more — on the jobs page). */
 export const FailedListLimit = 50;
 
-/** Адреса провалених ВЛАСНИХ дочірніх задач розкладу. */
+/** URL of the failed OWN child jobs of the schedule. */
 export function failedChildrenUrl(parentJobId: string): string {
   return `/api/v1/jobs?mine=true&state=Failed&parentJobId=${encodeURIComponent(parentJobId)}&limit=${String(FailedListLimit)}`;
 }
 
 /**
- * ✎ UAT recalc-progress (a6): «один дочірній провалився — підсумок каже "finished with errors", перелічує провалені
- * документи з Retry». Повтор — той самий `POST /jobs/{id}/restart` (автор власної задачі, UX-09); після нього
- * батько знову `FannedOut`, і банер повертається до «Recalculating…».
+ * ✎ UAT recalc-progress (a6): "one child failed — the summary says "finished with errors", lists the failed
+ * documents with Retry". Retry is the same `POST /jobs/{id}/restart` (the author of their own job, UX-09); after it
+ * the parent is `FannedOut` again, and the banner goes back to "Recalculating…".
  */
 export function RecalcFailedDocuments({
   parentJobId,

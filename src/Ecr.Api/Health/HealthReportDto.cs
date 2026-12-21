@@ -1,7 +1,7 @@
 namespace Ecr.Api.Health;
 
 /// <summary>
-/// Звіт перевірок здоров'я — <b>справжній тип</b>, а не анонімний об'єкт.
+/// Health check report — a <b>real type</b>, not an anonymous object.
 /// </summary>
 /// <remarks>
 /// ⛔ Тут двічі жила <c>A7-04</c>/<c>A7-36</c>: писар серіалізував анонімний
@@ -24,14 +24,14 @@ public sealed record HealthReportDto(
     double TotalDurationMs,
     IReadOnlyList<HealthCheckDto> Checks);
 
-/// <summary>Одна перевірка у звіті.</summary>
-/// <param name="Name">Ім'я перевірки: <c>db</c>, <c>jobs</c>, <c>sources</c>.</param>
-/// <param name="Status">Стан цієї перевірки.</param>
-/// <param name="Description">Що саме вона з'ясувала; <c>null</c>, якщо нічого не сказала.</param>
-/// <param name="DurationMs">Тривалість цієї перевірки.</param>
+/// <summary>One check in the report.</summary>
+/// <param name="Name">Check name: <c>db</c>, <c>jobs</c>, <c>sources</c>.</param>
+/// <param name="Status">State of this check.</param>
+/// <param name="Description">What exactly it found out; <c>null</c> if it said nothing.</param>
+/// <param name="DurationMs">Duration of this check.</param>
 /// <param name="Data">
-/// Подробиці: редакція SQL Server, RCSI, запас партицій, кількість джерел із
-/// прогалинами (АРХ-7 п. 5).
+/// Details: SQL Server edition, RCSI, partition reserve, number of sources with
+/// gaps (ARCH-7 item 5).
 ///
 /// ⚠ Текст винятку сюди НЕ потрапляє (ФВ-6.11): у ньому бувають імена об'єктів
 /// БД і фрагменти запитів. Клієнту — сам факт, у журнал — подробиці.

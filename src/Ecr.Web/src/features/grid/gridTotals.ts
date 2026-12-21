@@ -5,49 +5,49 @@ import { decimalTextOf } from './rounding';
 import { effectiveDefault } from './rowDefaults';
 
 /**
- * Рядок підсумків сітки документа (`UI-08`).
+ * Totals row of the document grid (`UI-08`).
  *
- * ⛔ Підсумок рахується НА КЛІЄНТІ, і це названо рішенням, а не замовчано.
- * Контракт зрізу (`TableSliceDto`) агрегатів не несе взагалі: ні поля суми в
- * `ColumnDto`, ні окремого рядка підсумків у `rows` — перевірено по
- * `Ecr.Application/Documents/Dto/TableSliceDto.cs`. Заводити заради цього
- * ендпоінт означало б попросити сервер повторити додавання тих самих чисел,
- * які клієнт уже тримає в пам'яті, — і показати при цьому СТАРУ суму, бо
- * незбережена правка серверу ще не відома.
+ * ⛔ The total is computed ON THE CLIENT, and this is named a decision, not left unsaid.
+ * The slice contract (`TableSliceDto`) carries no aggregates at all: no sum field in
+ * `ColumnDto`, no separate totals row in `rows` — verified in
+ * `Ecr.Application/Documents/Dto/TableSliceDto.cs`. Adding an endpoint for this
+ * would mean asking the server to repeat the addition of the same numbers
+ * that the client already holds in memory — and to show the OLD sum, because
+ * an unsaved edit is not yet known to the server.
  *
- * ⛔ Тому правило одне й просте: підсумок — це сума рівно тих значень, які
- * ВИДНО в сітці. Саме тому `valueAt` нижче дослівно повторює порядок
- * `DocumentGrid.gridRows` (правка → підтверджене значення → комірка →
- * `defaultValue` колонки, `ФВ-3.8`): розійшовшись із ним, підсумок показував
- * би суму чисел, яких на екрані немає.
+ * ⛔ So the rule is one and simple: the total is the sum of exactly the values
+ * VISIBLE in the grid. That is why `valueAt` below repeats verbatim the order of
+ * `DocumentGrid.gridRows` (edit → confirmed value → cell →
+ * column `defaultValue`, `FR-3.8`): diverging from it, the total would show
+ * the sum of numbers that are not on the screen.
  *
- * ⛔ Арифметика — РЯДКОВА, через `BigInt`. `decimal(25,16)` не вкладається в
- * `double`: `Number('1234.1234567890123456')` уже втрачає три знаки
- * (`shared/format/decimal.ts`), а сума п'ятисот таких значень накопичила б
- * похибку в самому підсумковому рядку — тобто рівно там, куди дивиться
- * інспектор. Канон входу дає `decimalTextOf` (`rounding.ts`), а не другий
- * розбір числа поруч із ним.
+ * ⛔ The arithmetic is STRING-based, via `BigInt`. `decimal(25,16)` does not fit in a
+ * `double`: `Number('1234.1234567890123456')` already loses three digits
+ * (`shared/format/decimal.ts`), and a sum of five hundred such values would accumulate
+ * error in the totals row itself — exactly where the inspector looks. The input canon is given by
+ * `decimalTextOf` (`rounding.ts`), not a second
+ * number parse next to it.
  */
 
-/** Підсумок однієї колонки. */
+/** Total of one column. */
 export interface ColumnTotal {
-  /** Сума заповнених комірок — десятковий рядок у канонічному записі. */
+  /** Sum of the filled cells — a decimal string in canonical form. */
   readonly sum: string;
-  /** Скільки комірок у ній узяло участь. */
+  /** How many cells took part in it. */
   readonly count: number;
 }
 
 /**
- * Типи колонок, які підсумовуються.
+ * Column types that are summed.
  *
- * ⚠ Це ті самі чотири типи, що й `isNumericColumn` (`cellValue.ts`): що
- * підсумовується, те й малюється числом. До `U-05` цей перелік був
- * ШИРШИЙ рівно на `Int` — і саме ця розбіжність давала рядок підсумків,
- * у якому сума цілої колонки подана інакше, ніж сума сусідньої.
+ * ⚠ These are the same four types as `isNumericColumn` (`cellValue.ts`): what
+ * is summed is drawn as a number. Before `U-05` this list was
+ * WIDER by exactly `Int` — and this divergence gave a totals row
+ * in which the sum of an integer column was presented differently from the neighbouring one.
  *
- * ⛔ Вужче за «усе, що є числом» рівно на `Lookup`: його комірка тримає
- * `ValueRegistryEntryId` (`edits.coerce`) — число, сума якого не означає
- * нічого, а виглядає як вимірювання.
+ * ⛔ Narrower than "everything that is a number" by exactly `Lookup`: its cell holds
+ * a `ValueRegistryEntryId` (`edits.coerce`) — a number whose sum means
+ * nothing, yet looks like a measurement.
  */
 const TotalableColumnTypes: ReadonlySet<string> = new Set([
   'Decimal',
@@ -56,33 +56,33 @@ const TotalableColumnTypes: ReadonlySet<string> = new Set([
   'Calculated',
 ]);
 
-/** Чи підсумовується ця колонка. */
+/** Whether this column is summed. */
 export function isTotalableColumn(column: ColumnDto): boolean {
   return TotalableColumnTypes.has(column.dataType);
 }
 
-/** Мінімальна форма незбереженої правки, потрібна підсумку. */
+/** Minimal form of an unsaved edit needed by the total. */
 export interface TotalsEdit {
   readonly rowKey: string;
   readonly columnCode: string;
   readonly value: unknown;
 }
 
-/** Джерела значень поверх зрізу — ті самі, що бачить `gridRows`. */
+/** Value sources on top of the slice — the same ones `gridRows` sees. */
 interface TotalsOverlay {
-  /** Незбережені правки цього зрізу (`pendingStore`), ключ — `rowKey:columnCode`. */
+  /** Unsaved edits of this slice (`pendingStore`), key — `rowKey:columnCode`. */
   readonly pending?: ReadonlyMap<string, TotalsEdit>;
-  /** Значення, підтверджені оператором (`ФВ-2.16`), ключ — `rowKey:columnCode`. */
+  /** Values confirmed by the operator (`FR-2.16`), key — `rowKey:columnCode`. */
   readonly overrides?: ReadonlyMap<string, unknown>;
 }
 
 /**
- * Значення комірки, ЯК ЙОГО ВИДНО в сітці.
+ * Cell value AS IT IS SEEN in the grid.
  *
- * ⚠ Порядок дослівно той самий, що в `DocumentGrid.gridRows` плюс шар
- * незбережених правок, яких та функція не знає (вони живуть у моделі RevoGrid,
- * а не в масиві `source`). Без цього шару підсумок відставав би від екрана на
- * все вікно автозбереження — 500 мс тиші плюс час запиту.
+ * ⚠ The order is verbatim the same as in `DocumentGrid.gridRows` plus a layer of
+ * unsaved edits that function does not know (they live in the RevoGrid model,
+ * not in the `source` array). Without this layer the total would lag the screen for
+ * the whole autosave window — 500 ms of silence plus the request time.
  */
 function valueAt(
   slice: TableSliceDto,
@@ -100,21 +100,21 @@ function valueAt(
 
   if (overlay.overrides?.has(key) === true) return overlay.overrides.get(key);
 
-  // ✎ B175: дефолт рядка перекриває дефолт колонки — той самий, що показує сітка (`gridRows`).
+  // ✎ B175: the row default overrides the column default — the same one the grid shows (`gridRows`).
   return row.cells[column.code] ?? effectiveDefault(row, column) ?? '';
 }
 
 /**
- * Число комірки для підсумку; `null` — комірка в суму НЕ йде.
+ * Cell number for the total; `null` — the cell does NOT go into the sum.
  *
- * ⛔ Порожня комірка — це `null`, а не нуль. «Не заповнювали» і «нуль»
- * різняться у звіті регулятора (той самий рядок стоїть над `cellDisplay`), і
- * підсумок, який рахує порожнечу нулем, ще й псує `count`: колонка з двома
- * заповненими комірками з п'ятисот звітувала б «500 значень».
+ * ⛔ An empty cell is `null`, not zero. "Not filled in" and "zero"
+ * differ in the regulator's report (the same row stands above `cellDisplay`), and
+ * a total that counts emptiness as zero also spoils `count`: a column with two
+ * filled cells out of five hundred would report "500 values".
  *
- * ⛔ Нечислове значення (`'н/д'`, яке `coerce` лишає текстом до відповіді
- * `ECR-CELL-0422`) теж НЕ стає нулем — воно просто не бере участі. Мовчазний
- * нуль тут читався б як виміряне значення.
+ * ⛔ A non-numeric value (`'н/д'`, which `coerce` leaves as text until the
+ * `ECR-CELL-0422` response) also does NOT become zero — it simply takes no part. A silent
+ * zero here would read as a measured value.
  */
 export function addendOf(value: unknown): string | null {
   if (value === null || value === undefined) return null;
@@ -126,7 +126,7 @@ export function addendOf(value: unknown): string | null {
   return decimalTextOf(text);
 }
 
-/** Десятковий рядок → ціле в масштабі `scale` (кількість знаків після коми). */
+/** Decimal string → integer at scale `scale` (number of digits after the point). */
 export function scaledOf(decimal: string, scale: number): bigint {
   const negative = decimal.startsWith('-');
   const magnitude = negative ? decimal.slice(1) : decimal;
@@ -141,7 +141,7 @@ export function scaledOf(decimal: string, scale: number): bigint {
   return negative ? -value : value;
 }
 
-/** Ціле в масштабі `scale` → канонічний десятковий рядок. */
+/** Integer at scale `scale` → canonical decimal string. */
 export function unscale(value: bigint, scale: number): string {
   const negative = value < 0n;
   const digits = (negative ? -value : value).toString().padStart(scale + 1, '0');
@@ -151,18 +151,18 @@ export function unscale(value: bigint, scale: number): string {
 
   const magnitude = frac.length === 0 ? int : `${int}.${frac}`;
 
-  // ⚠ `-0` зводиться до `0` — тим самим правилом, що й `normalizeDecimal`:
-  // `decimal` від'ємного нуля не має.
+  // ⚠ `-0` is reduced to `0` — by the same rule as `normalizeDecimal`:
+  // `decimal` has no negative zero.
   return magnitude === '0' ? '0' : (negative ? '-' : '') + magnitude;
 }
 
 /**
- * Підсумки колонок, які підсумовуються; колонка без жодного заповненого
- * значення у мапу НЕ потрапляє.
+ * Totals of the summed columns; a column without a single filled
+ * value does NOT get into the map.
  *
- * ⛔ Саме «не потрапляє», а не «нуль»: порожня колонка з написом `0` у рядку
- * підсумків — це те саме, проти чого застерігає `addendOf`, лише на рівні
- * колонки. Читач бачить виміряний нуль там, де не виміряно нічого.
+ * ⛔ Precisely "does not get in", not "zero": an empty column with a `0` label in the totals
+ * row is the same thing `addendOf` warns against, only at the column
+ * level. The reader sees a measured zero where nothing was measured.
  */
 export function columnTotals(
   slice: TableSliceDto,
@@ -175,10 +175,10 @@ export function columnTotals(
   for (const column of slice.columns) {
     if (!isTotalableColumn(column)) continue;
 
-    // ⚠ `P2`: колонка без жодної незбереженої правки/підтвердження дає ту саму суму,
-    // що й сирий зріз, тож рахується ОДИН раз на зріз (`baseTotalsOf`), а не на кожну
-    // зміну `pending`/`overrides` (232 колонки × 500 рядків = ~116 тис. розборів
-    // десяткового до першої видимої комірки).
+    // ⚠ `P2`: a column without any unsaved edit/confirmation gives the same sum
+    // as the raw slice, so it is computed ONCE per slice (`baseTotalsOf`), not on every
+    // change of `pending`/`overrides` (232 columns × 500 rows = ~116 thousand decimal
+    // parses before the first visible cell).
     let total: ColumnTotal | null;
 
     if (touched.has(column.code)) {
@@ -202,12 +202,12 @@ export function columnTotals(
 
 const NoOverlay: TotalsOverlay = {};
 
-/** Підсумки колонок сирого зрізу (без шарів); зріз незмінний, тож ключ — сам об'єкт. */
+/** Totals of the raw slice columns (without layers); the slice is immutable, so the key is the object itself. */
 const baseTotals = new WeakMap<TableSliceDto, { locale: string; totals: Map<string, ColumnTotal | null> }>();
 
 /**
- * ⚠ Ключ ще й локаль: неоднозначний запис (`1.234`) читається за роздільниками
- * локалі інтерфейсу (`readNumber`), тож зміна мови робить кеш зрізу недійсним.
+ * ⚠ The key is also the locale: an ambiguous notation (`1.234`) is read by the separators of
+ * the interface locale (`readNumber`), so changing the language invalidates the slice cache.
  */
 function baseTotalsOf(slice: TableSliceDto): Map<string, ColumnTotal | null> {
   const locale = formatLocale();
@@ -222,11 +222,11 @@ function baseTotalsOf(slice: TableSliceDto): Map<string, ColumnTotal | null> {
 }
 
 /**
- * Колонки, чиї значення шари перекривають.
+ * Columns whose values the layers override.
  *
- * ⚠ Код колонки з ключа `overrides` береться з ОБОХ боків (перша й остання
- * двокрапка): `rowKey` двокрапок не має, але помилитися «в бік перерахунку» дешево, а в
- * бік застарілої суми — ні.
+ * ⚠ The column code from the `overrides` key is taken from BOTH sides (first and last
+ * colon): `rowKey` has no colons, but erring "towards recalculation" is cheap, and towards
+ * a stale sum — not.
  */
 function touchedColumns(overlay: TotalsOverlay): ReadonlySet<string> {
   const touched = new Set<string>();
@@ -263,9 +263,9 @@ function totalOfColumn(slice: TableSliceDto, column: ColumnDto, overlay: TotalsO
 
   if (addends.length === 0) return null;
 
-  // ⚠ Масштаб суми — найдовший дріб серед доданків, а не `column.scale`:
-  // колонка може не оголошувати масштабу зовсім, і тоді зведення до нуля
-  // знаків мовчки відкинуло б дробові частини ще до додавання.
+  // ⚠ The scale of the sum is the longest fraction among the addends, not `column.scale`:
+  // a column may not declare a scale at all, and then reduction to zero
+  // digits would silently drop the fractional parts before the addition.
   const scale = addends.reduce((longest, addend) => {
     const dot = addend.indexOf('.');
 
@@ -279,19 +279,19 @@ function totalOfColumn(slice: TableSliceDto, column: ColumnDto, overlay: TotalsO
 }
 
 /**
- * Службовий ключ рядка підсумків.
+ * Service key of the totals row.
  *
- * ⛔ Подвійне підкреслення — та сама домовленість, що в `__rowKey`/`__rowLabel`
- * (`DocumentGrid.tsx`): значення не має права збігтися з `RowKey` справжнього
- * рядка. Ключі рядків видає сервер як GUID у форматі `N` (`ФВ-3.2`), тож
- * підкреслень у них не буває.
+ * ⛔ A double underscore — the same convention as in `__rowKey`/`__rowLabel`
+ * (`DocumentGrid.tsx`): the value must not coincide with the `RowKey` of a real
+ * row. Row keys are issued by the server as GUIDs in `N` format (`FR-3.2`), so
+ * there are no underscores in them.
  */
 export const TotalsRowKey = '__totals';
 
-/** Рядок підсумків у моделі сітки. */
+/** Totals row in the grid model. */
 export type GridTotalsRow = Record<string, unknown> & { __rowKey: string };
 
-/** Чи це модель рядка підсумків, а не рядка документа. */
+/** Whether this is a totals-row model, not a document row. */
 export function isTotalsRow(model: unknown): boolean {
   return (
     typeof model === 'object' &&
@@ -301,18 +301,18 @@ export function isTotalsRow(model: unknown): boolean {
 }
 
 /**
- * Модель закріпленого рядка підсумків (`pinnedBottomSource` RevoGrid).
+ * Model of the pinned totals row (RevoGrid `pinnedBottomSource`).
  *
- * @param caption Підпис рядка з каталогу; літерала тут бути не може.
- * @param labelProp Ім'я властивості колонки підпису рядків, якщо ця колонка в
- * сітці є; `null` — її немає.
+ * @param caption Row caption from the catalog; there can be no literal here.
+ * @param labelProp Property name of the row-label column, if that column is in
+ * the grid; `null` — it is not there.
  *
- * ⚠ Куди лягає підпис. Є колонка підпису — у неї: вона перша й лише для
- * читання, тобто рівно те місце, де око шукає назву рядка. Немає — підпис іде
- * в першу НЕпідсумовувану колонку (текст, дата, довідник): у неї підсумку
- * однаково немає, а рядок без підпису читається як іще один рядок даних.
- * Немає й такої — рядок лишається самими числами; вигадувати для підпису
- * зайву колонку означало б посунути всі дані вбік заради напису.
+ * ⚠ Where the caption goes. If there is a label column — into it: it is first and
+ * read-only, exactly where the eye looks for the row name. If not — the caption goes
+ * into the first NON-summed column (text, date, registry): it has no total
+ * anyway, and a row without a caption reads as one more data row.
+ * If there is no such column either — the row stays just numbers; inventing
+ * an extra column for the caption would shift all the data aside for the sake of a label.
  */
 export function totalsRow(
   slice: TableSliceDto,

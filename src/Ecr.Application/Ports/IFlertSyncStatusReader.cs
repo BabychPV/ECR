@@ -1,14 +1,14 @@
 // src/Ecr.Application/Ports/IFlertSyncStatusReader.cs
 namespace Ecr.Application.Ports;
 
-/// <summary>Задача разового імпорту складу газу FLERT → ECR (<c>D-476</c>, D-NEW): маркер для постановки «Імпортувати з FLERT».</summary>
+/// <summary>One-off gas composition import job FLERT → ECR (<c>D-476</c>, D-NEW): the marker for queuing "Import from FLERT".</summary>
 public interface IFlertCompositionSyncJob : IBackgroundJob;
 
 /// <summary>Стан імпорту FLERT для сторінки «Склад газу» (<c>D-476</c>, D-NEW): останній прогін.</summary>
 public interface IFlertSyncStatusReader
 {
-    /// <summary>Читає стан; прогонів ще не було — <see cref="FlertSyncStatusDto.LastRun"/> = <c>null</c>.</summary>
-    /// <param name="ct">Скасування.</param>
+    /// <summary>Reads the state; no runs yet — <see cref="FlertSyncStatusDto.LastRun"/> = <c>null</c>.</summary>
+    /// <param name="ct">Cancellation.</param>
     public Task<FlertSyncStatusDto> ReadAsync(CancellationToken ct);
 }
 

@@ -9,13 +9,13 @@ import { resetPending } from '../pendingStore';
 import { DocumentGrid } from '../DocumentGrid';
 
 /**
- * `G1-02`: людина повертає комірку до збереженого значення, поки її попереднє
- * значення ЛЕТИТЬ на сервер. Збережено C1=0 → введено 5 (PATCH у дорозі) →
- * введено 0. Доти `captureEdit` порівнював 0 із кешем (там ще 0), `V-01` знімав
- * правку зі сховища, і після відповіді на сервері й на екрані лишалось 5.
+ * `G1-02`: a person returns a cell to the saved value while its previous
+ * value is IN FLIGHT to the server. Saved C1=0 -> entered 5 (PATCH in flight) ->
+ * entered 0. Until then `captureEdit` compared 0 with the cache (still 0), `V-01` removed
+ * the edit from the store, and after the response 5 remained on the server and on screen.
  *
- * ⚠ Автозбереження приглушене (як у `DocumentGrid.concurrentSave.test.tsx`):
- * порядок запитів задає тест через Ctrl+S, а не годинник машини.
+ * ⚠ Autosave is muted (as in `DocumentGrid.concurrentSave.test.tsx`):
+ * the order of requests is set by the test via Ctrl+S, not by the machine clock.
  */
 vi.mock('@/features/grid/autosave', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/features/grid/autosave')>();
@@ -142,12 +142,12 @@ function show(): void {
 }
 
 /**
- * Людина набирає значення в редакторі комірки, а потім кнопка-заглушка комітить його.
+ * A person types a value in the cell editor, and then a stub button commits it.
  *
- * ⚠ Без вводу в редакторі сітка вважає коміт «редактор відкрито й закрито без
- * вводу» (`untouched`, AN-39/L8-15), і `captureOverInFlight` такий коміт свідомо
- * не бере — це захист від луни показаного значення. Тест G1-02 про ЯВНЕ
- * повернення значення, тож і введення має бути явним.
+ * ⚠ Without input in the editor the grid treats the commit as "editor opened and closed without
+ * input" (`untouched`, AN-39/L8-15), and `captureOverInFlight` deliberately does not take
+ * such a commit: this is protection against an echo of the displayed value. The G1-02 test is about an EXPLICIT
+ * return of the value, so the input must be explicit too.
  */
 function type(val: string): void {
   fireEvent.input(screen.getByTestId('editor-input'), { target: { value: val } });
@@ -179,10 +179,10 @@ describe('DocumentGrid: повернення до збереженого, пок
     await waitFor(() => expect(sent).toHaveLength(1));
     expect(Number(sent[0]?.rows[0]?.cells[0]?.value)).toBe(5);
 
-    // Людина бачить помилку й повертає збережене 0, поки PATCH(5) летить.
+    // A person sees the error and returns the saved 0 while PATCH(5) is in flight.
     type('0');
 
-    // Рядок у дорозі — другий запит чекає відповіді першого (`splitByInFlight`).
+    // The row is in flight: the second request waits for the first's response (`splitByInFlight`).
     await pressCtrlS();
     expect(sent).toHaveLength(1);
 
@@ -191,15 +191,15 @@ describe('DocumentGrid: повернення до збереженого, пок
       await Promise.resolve();
     });
 
-    // ⚠ Відповідь розбирається кілька тактів (`Response.json`), а відкладене
-    // автозбереження тут приглушене: Ctrl+S, натиснутий поки рядок ще «в дорозі»,
-    // знову відклав би правку — і назавжди. Тож спершу — дочекатися, що запит
-    // справді завершився (`endInFlight`), як `settle` + `waitFor` у
+    // ⚠ The response is parsed over several ticks (`Response.json`), and the deferred
+    // autosave is muted here: Ctrl+S pressed while the row is still "in flight"
+    // would again defer the edit, forever. So first wait until the request
+    // has really completed (`endInFlight`), like `settle` + `waitFor` in
     // `DocumentGrid.concurrentSave.test.tsx`.
     await waitFor(() => expect(inFlightRowKeys(1, 202609).size).toBe(0));
 
-    // ⛔ Мутаційний доказ: без `captureOverInFlight` сховище порожнє — другого
-    // PATCH немає, на сервері лишається 5.
+    // ⛔ Mutation proof: without `captureOverInFlight` the store is empty: there is no second
+    // PATCH, and 5 remains on the server.
     await pressCtrlS();
     await waitFor(() => expect(sent).toHaveLength(2));
     expect(sent[1]?.rows[0]?.rowKey).toBe('r1');

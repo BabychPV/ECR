@@ -5,16 +5,16 @@ import { normalizeDecimal } from '@/shared/format';
 import { type BorderWeight, type StyleDraft, whyCannotSaveStyle } from './style';
 
 /**
- * Панель оформлення колонки (директива
- * `docs/build/directive-registry-lookup-and-cell-style.md`, Частина B, PR
- * B1) — Bold/Italic, розмір і назва шрифту, колір тексту/фону, товщина
- * рамки по чотирьох сторонах, вирівнювання, перенос тексту, формат числа.
+ * The column styling panel (directive
+ * `docs/build/directive-registry-lookup-and-cell-style.md`, Part B, PR
+ * B1) — Bold/Italic, font size and name, text/background colour, border thickness
+ * on four sides, alignment, text wrapping, number format.
  *
- * ⚠ Показ поза редагуванням цього самого стилю в живій сітці — окремий шар
- * (`DocumentGrid.tsx`, `cellProperties`, PR B2), не ця форма: тут лише
- * АВТОРСТВО стилю, шаблонного рівня, ОДИН РАЗ при конструюванні структури
- * (`B.0` директиви, "Рішення людини" — свідомо не Excel-подібне довільне
- * форматування довільного діапазону користувачем-заповнювачем).
+ * ⚠ Showing this same style outside editing in the live grid is a separate layer
+ * (`DocumentGrid.tsx`, `cellProperties`, PR B2), not this form: here is only
+ * the AUTHORING of the style, template level, ONCE at structure construction
+ * (`B.0` of the directive, "Human decision" — deliberately not an Excel-like arbitrary
+ * formatting of an arbitrary range by the filling user).
  */
 
 const BorderOptions: readonly { value: string; label: string }[] = [
@@ -88,40 +88,40 @@ export function StyleEditor({
           value={draft.fontName}
           onChange={(event) => onChange({ ...draft, fontName: event.currentTarget.value })}
         />
-        {/* ⛔ `TextInput`, а не `NumberInput`; `String(value)` поверх
-            `NumberInput` цього НЕ рятував — він друкував уже зіпсоване число.
-            Розмір шрифту — `decimal` контракту
-            (`SaveStyleDefRequest.fontSize`, `Format: decimal`), а `decimal`
-            їде рядком (`e470777a`), тож тут він не перетворюється на число
-            взагалі.
+        {/* ⛔ `TextInput`, not `NumberInput`; `String(value)` on top of
+            `NumberInput` did NOT save this — it printed an already corrupted number.
+            The font size is a contract `decimal`
+            (`SaveStyleDefRequest.fontSize`, `Format: decimal`), and `decimal`
+            goes as a string (`e470777a`), so here it is not turned into a number
+            at all.
 
-            ⚠ Механізм названо точно, бо він НЕ той, що здається (знято зондом
-            на `@mantine/core` 7.15.2, не взято з документації). У самому
-            `onChange` втрати немає: `isValidNumber` віддає СИРИЙ рядок, щойно
-            в значенні ≥ 14 цифр — `getDecimalPlaces` там рахує всі цифри, а
-            не лише дробові. Ламає ВТРАТА ФОКУСА: `trimLeadingZeroesOnBlur`
-            для значення з < 15 знаками після коми робить `parseFloat` і
-            кладе в стан ЧИСЛО (`NumberInput.mjs:324`). Тобто
-            `12345678901234.567` переживав набір і гинув на переході до
-            наступного поля — `12345678901234.566`, мовчки й без жодної дії
-            користувача. Тією ж дорогою `11.0000000000` із сервера ставало
+            ⚠ The mechanism is named precisely, because it is NOT what it seems (taken by a probe
+            on `@mantine/core` 7.15.2, not from the documentation). There is no loss in
+            `onChange` itself: `isValidNumber` returns the RAW string as soon as
+            the value has ≥ 14 digits — `getDecimalPlaces` counts all digits there, not
+            only the fractional ones. The FOCUS LOSS breaks it: `trimLeadingZeroesOnBlur`
+            for a value with < 15 digits after the point does `parseFloat` and
+            puts a NUMBER into the state (`NumberInput.mjs:324`). I.e.
+            `12345678901234.567` survived typing and died on moving to the
+            next field — `12345678901234.566`, silently and without any user
+            action. By the same road `11.0000000000` from the server became
             `11`.
 
-            ⚠ Порожньо — це `null`, і саме `null` контракт називає «розмір
-            теми за замовчуванням»: тут порожнє поле має власне значення, на
-            відміну від множника одиниці, де воно було б вигаданим нулем.
-            А от нерозбірний текст мовчки `null`-ом НЕ стає — він блокує
-            збереження (`whyCannotSaveColumn`, `column.ts`), бо «шрифт теми»
-            замість «ви ввели не число» — це та сама правдоподібна неправда,
-            лише іншим значенням. */}
+            ⚠ Empty is `null`, and it is `null` that the contract calls "the theme
+            default size": here an empty field has a value of its own, unlike
+            the unit multiplier, where it would be an invented zero.
+            But unparsable text does NOT silently become `null` — it blocks
+            saving (`whyCannotSaveColumn`, `column.ts`), because "theme font"
+            instead of "you entered not a number" is the same plausible untruth,
+            just with another value. */}
         <TextInput
           label={t('styles.fontSize')}
           inputMode="decimal"
           error={draft.fontSize !== null && normalizeDecimal(draft.fontSize) === null}
           value={draft.fontSize ?? ''}
           onChange={(event) => {
-            // ⚠ `trim` саме тут: тіло запиту збирає `styleBody`, і воно везе
-            // `fontSize` як є, тож пробіли по краях доїхали б до сервера.
+            // ⚠ `trim` exactly here: the request body is built by `styleBody`, and it carries
+            // `fontSize` as is, so spaces at the edges would reach the server.
             const next = event.currentTarget.value.trim();
 
             onChange({ ...draft, fontSize: next.length === 0 ? null : next });

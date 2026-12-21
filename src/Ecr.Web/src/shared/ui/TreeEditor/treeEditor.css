@@ -1,7 +1,7 @@
 /*
- * Редактор дерева (`shared/ui/TreeEditor`, NAE plan N1/N2). Вигляд - з макета «NAE structure» (hybrid, D15-01):
- * ліворуч дерево з пошуком, праворуч панель вузла. Кольори - лише токени теми (`--ecr-*`), тож світла й темна теми
- * однакові за побудовою. Ширина 500 px: панелі переносяться одна під одну (flex-wrap), а не стискаються.
+ * Tree editor (`shared/ui/TreeEditor`, NAE plan N1/N2). The look is from the "NAE structure" mockup (hybrid, D15-01):
+ * tree with search on the left, node panel on the right. Colors are only theme tokens (`--ecr-*`), so the light and dark themes
+ * are identical by construction. Width 500 px: panels wrap one under another (flex-wrap) instead of shrinking.
  */
 
 .ecr-tree {
@@ -107,7 +107,7 @@
   outline-offset: -2px;
 }
 
-/* Вікно прокрутки: висота обмежена, рядки віртуалізовані (позиціонуються абсолютно). */
+/* Scroll window: height is limited, rows are virtualized (positioned absolutely). */
 .ecr-tree-viewport {
   --ecr-tree-indent: 18px;
   max-height: min(60vh, 32rem);
@@ -210,7 +210,7 @@
   background: transparent;
 }
 
-/* Виведений вузол: приглушений і закреслений + ТЕКСТОВА позначка (не лише колір). */
+/* Derived node: muted and struck through + a TEXT marker (not color alone). */
 .ecr-tree-row[data-retired='true'] .ecr-tree-name {
   color: var(--ecr-muted);
   text-decoration: line-through;
@@ -265,7 +265,7 @@
   font-size: calc(12px * var(--ecr-fs, 1));
 }
 
-/* Лише для читалки (живий регіон, підказка клавіш). */
+/* For the screen reader only (live region, key hint). */
 .ecr-tree-sr {
   position: absolute;
   width: 1px;

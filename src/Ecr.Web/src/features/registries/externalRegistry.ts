@@ -2,25 +2,25 @@ import type { RegistryDefDto } from '@/api/types';
 import { SystemRegistryRole, systemRegistryCode, type SystemRegistryCodes } from './systemRegistryCodes';
 
 /**
- * D-211: записи довідника з master-джерелом `External` вручну не змінюються —
- * master AF, дані приходять синком. Сервер відмовляє `409 ECR-REG-0409`
- * (`externalSource`); інтерфейс не пропонує дії, яка напевно впаде.
- * `Hybrid` і `Local` — редагуються.
+ * D-211: entries of a registry with the `External` master source are not changed by hand —
+ * the master is AF, data comes by sync. The server refuses `409 ECR-REG-0409`
+ * (`externalSource`); the UI does not offer an action that will surely fail.
+ * `Hybrid` and `Local` — are edited.
  */
 export function isExternalRegistry(registry: Pick<RegistryDefDto, 'sourceKind'> | undefined): boolean {
   return registry?.sourceKind === 'External';
 }
 
-/** Ролі довідників складу газу (сервер — `FlertCompositionSchema.PageOwnedRoles`). */
+/** Roles of gas composition registries (the server — `FlertCompositionSchema.PageOwnedRoles`). */
 const GasCompositionRoles = [SystemRegistryRole.GasStream, SystemRegistryRole.GasCase, SystemRegistryRole.GasComposition] as const;
 
 /**
- * Довідники складу газу (D-NEW; сервер — `ExternalRegistryGuard.IsGasCompositionRegistry`): їх пише лише сторінка «Склад газу»
- * (шкала версій, замкнені періоди, Σ). Загальний редактор показує їх лише для читання, з посиланням туди; до імпорту з FLERT чи
- * першого потоку їх немає зовсім — нейтральний стан, а не червоне «не знайдено» і «New entry».
+ * Gas composition registries (D-NEW; the server — `ExternalRegistryGuard.IsGasCompositionRegistry`): they are written only by the "Gas composition" page
+ * (version timeline, closed periods, Σ). The general editor shows them read-only, with a link there; before the import from FLERT or
+ * the first stream they do not exist at all — a neutral state, not a red "not found" and "New entry".
  *
- * ✎ no-hardcode-templates PR9: за кодами, які сервер дає для ролей (`useSystemRegistryCodes`), а не за кодами в коді; без огляду на
- * регістр, як на сервері. Коди ще не завантажено — `false`.
+ * ✎ no-hardcode-templates PR9: by the codes the server gives for roles (`useSystemRegistryCodes`), not by codes in code; case-
+ * insensitive, as on the server. Codes not loaded yet — `false`.
  */
 export function isGasCompositionRegistryCode(code: string, codes: SystemRegistryCodes | undefined): boolean {
   return GasCompositionRoles.some((role) => systemRegistryCode(codes, role)?.toUpperCase() === code.toUpperCase());

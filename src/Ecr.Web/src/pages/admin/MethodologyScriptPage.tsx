@@ -58,7 +58,7 @@ import { registerUnsavedSource } from '@/shared/ui/unsavedSources';
 import { apiFetch } from '@/api/client';
 import type { MethodologyDto } from '@/api/types';
 
-/** Панель «Обов'язкові колонки» — наявний компонент у власному чанку (`D-132`). */
+/** The "Required columns" panel — an existing component in its own chunk (`D-132`). */
 const MethodologyRequiredInputsPanel = lazy(async () => {
   const loaded = await import('@/features/methodologies/MethodologyContentPanels');
 
@@ -66,9 +66,9 @@ const MethodologyRequiredInputsPanel = lazy(async () => {
 });
 
 /*
- * ⛔ Усе, що не потрібне для першого кадру, — за `import()`: бюджет маршруту 250 КБ gzip (`D-132`). Редактор, шапка,
- * збереження й перевірка — у чанку сторінки; перегляд (вибір документа, період, таблиця), форма тестів, діалоги
- * «таблиця коефіцієнтів» і «порівняння» вантажаться паралельно з даними (вкладки) або за дією (діалоги).
+ * ⛔ Everything not needed for the first frame is behind `import()`: route budget 250 KB gzip (`D-132`). Editor, header,
+ * saving and validation are in the page chunk; the preview (document choice, period, table), tests form, the dialogs
+ * "coefficient table" and "comparison" load in parallel with data (tabs) or on action (dialogs).
  */
 const ScriptPreviewPanel = lazy(async () => ({
   default: (await import('@/features/methodologyScript/ScriptPreviewPanel')).ScriptPreviewPanel,
@@ -91,16 +91,16 @@ type TabId = 'preview' | 'io' | 'tests' | 'required' | 'problems';
 const ValidationDelayMs = 500;
 
 /**
- * Редактор скрипта методології (`METHODOLOGY-SCRIPT-PLAN.md`, розд. 6).
+ * Methodology script editor (`METHODOLOGY-SCRIPT-PLAN.md`, section 6).
  *
- * ⛔ Текст лежить у редакторі, а не в запиті: збереження, перевірка й перегляд
- * працюють із ПОТОЧНИМ текстом (збереження — з `expectedHash`, щоб не затерти
- * правку з іншої вкладки). Опублікована чи застаріла версія відкривається лише
- * на читання; вкладки справа працюють і для неї (перегляд — зі збереженим
- * текстом).
+ * ⛔ The text lives in the editor, not in the request: saving, validation and preview
+ * work with the CURRENT text (saving — with `expectedHash`, so as not to overwrite
+ * an edit from another tab). A published or obsolete version opens read-only;
+ * the tabs on the right work for it too (preview — with the saved
+ * text).
  *
- * ⚠ Заборону правки опублікованої версії тримає сервер (`409 scriptNotEditable`);
- * тут лише немає кнопки, яка не спрацює.
+ * ⚠ The ban on editing a published version is held by the server (`409 scriptNotEditable`);
+ * here there is simply no button that would not work.
  */
 export function MethodologyScriptPage(): JSX.Element {
   const params = useParams();
@@ -126,7 +126,7 @@ export function MethodologyScriptPage(): JSX.Element {
   const [previewPeriod, setPreviewPeriod] = useState<number | null>(null);
   const editor = useRef<ScriptEditorHandle | null>(null);
 
-  // ── Дані ──────────────────────────────────────────────────────────────────
+  // ── Data ──────────────────────────────────────────────────────────────────
   const versions = useQuery({
     queryKey: queryKeys.methodologies.versionsOf(methodologyId),
     queryFn: () => methodologyVersions(methodologyId),
@@ -148,8 +148,8 @@ export function MethodologyScriptPage(): JSX.Element {
     refetchOnWindowFocus: false,
   });
 
-  // ⚠ Текст з сервера переходить у редактор ОДИН раз (і після явного «Перезавантажити»):
-  // подальші оновлення кешу (збереження) не повинні затирати те, що людина набирає.
+  // ⚠ Server text goes into the editor ONCE (and after an explicit "Reload"):
+  // later cache updates (saving) must not overwrite what the person is typing.
   const applied = useRef<MethodologyScriptDto | null>(null);
   const applyServerScript = useCallback((data: MethodologyScriptDto): void => {
     applied.current = data;
@@ -180,22 +180,22 @@ export function MethodologyScriptPage(): JSX.Element {
     return map;
   }, [substances.data]);
 
-  // ── Права й режим ─────────────────────────────────────────────────────────
+  // ── Rights and mode ─────────────────────────────────────────────────────────
   const isScript = (script.data?.engine ?? version?.engine) === 'Script';
   const readOnly =
     !mayEditContent(version, mayEdit) || script.data?.isDraft === false || !isScript;
   const requiredInputsEditable = mayEditContent(version, mayManageRequiredInputs);
 
-  // Версія рівня Module (HSE400): сервер на перегляд відповідає 422 `scriptPreviewModuleLevel` (набір аргументів складає
-  // модуль, а не рядки скрипта) — вкладку вимкнено з поясненням, відкрита за замовчуванням — «Входи й виходи».
+  // Module-level version (HSE400): for preview the server answers 422 `scriptPreviewModuleLevel` (the argument set is composed by the
+  // module, not by script rows) — the tab is disabled with an explanation, opened by default — "Inputs and outputs".
   const previewUnavailable = version?.level === 'Module';
   useEffect(() => {
     if (previewUnavailable) setTab((current) => (current === 'preview' ? 'io' : current));
   }, [previewUnavailable]);
 
-  // ── Перевірка живого тексту ───────────────────────────────────────────────
+  // ── Live text validation ───────────────────────────────────────────────
   const [debouncedText] = useDebouncedValue(state.text, ValidationDelayMs);
-  // PSS-21: `429` перевірки — не тиша, а пауза з повтором (рядок стану нижче).
+  // PSS-21: validation `429` — not silence, but a pause with a retry (status line below).
   const { validation, pausedSeconds } = useScriptValidation(
     methodologyId,
     versionId,
@@ -213,12 +213,12 @@ export function MethodologyScriptPage(): JSX.Element {
   const checking =
     loaded && pausedSeconds === null && (state.text !== debouncedText || validation.isFetching);
 
-  // ── Підказки ──────────────────────────────────────────────────────────────
+  // ── Hints ──────────────────────────────────────────────────────────────
   const completionBase = useScriptCompletionData(outline, versionId);
   const completionRef = useRef<ScriptCompletionBase>(completionBase);
   completionRef.current = completionBase;
 
-  // ── Збереження ────────────────────────────────────────────────────────────
+  // ── Saving ────────────────────────────────────────────────────────────
   const stateRef = useRef(state);
   stateRef.current = state;
 
@@ -231,7 +231,7 @@ export function MethodologyScriptPage(): JSX.Element {
       applied.current = saved;
       dispatch({ type: 'saved', submitted, hash: saved.hash });
       queryClient.setQueryData(scriptKeys.script(versionId), saved);
-      // Збереження матеріалізує виходи: покриття й перелік тестів можуть змінитися.
+      // Saving materializes the outputs: coverage and the test list may change.
       void queryClient.invalidateQueries({ queryKey: scriptKeys.coverage(methodologyId, versionId) });
       if (saved.diagnostics.length > 0) {
         showWarning(t('methodologyScript.savedWithProblems', { count: saved.diagnostics.length }));
@@ -258,8 +258,8 @@ export function MethodologyScriptPage(): JSX.Element {
 
   const dirty = isScriptDirty(state);
 
-  // ⛔ Захист від втрати правок: `UnsavedGuard` (навігація в застосунку) + `beforeunload`
-  // (закриття вкладки). `flush` — зберегти й дозволити перехід; не вдалося (конфлікт, відмова) — лишитись.
+  // ⛔ Protection against losing edits: `UnsavedGuard` (in-app navigation) + `beforeunload`
+  // (tab close). `flush` — save and allow the transition; if it failed (conflict, refusal) — stay.
   useEffect(() => {
     if (!dirty || readOnly) return undefined;
 
@@ -289,22 +289,22 @@ export function MethodologyScriptPage(): JSX.Element {
     };
   }, [dirty, readOnly, save]);
 
-  // «Перезавантажити» застосовує відповідь напряму: за ідентичних даних кеш не змінюється, ефект не спрацював би, і
-  // набраний текст лишився б замість серверного. Відмова мережі правок не чіпає.
+  // "Reload" applies the response directly: with identical data the cache does not change, the effect would not fire, and
+  // the typed text would remain instead of the server one. A network failure does not touch the edits.
   const reload = (): void => {
     void script.refetch().then((result) => {
       if (!result.isError && result.data !== undefined) applyServerScript(result.data);
     });
   };
 
-  // ── Публікація ────────────────────────────────────────────────────────────
+  // ── Publishing ────────────────────────────────────────────────────────
   const publishFlow = usePublishVersion(methodologyId, () => {
     void queryClient.invalidateQueries({ queryKey: scriptKeys.script(versionId) });
     reload();
   });
   const publishVisible = version !== undefined && version.status !== 'Published' && mayPublish && isScript;
 
-  // ── «Редагувати як таблицю» ───────────────────────────────────────────────
+  // ── "Edit as table" ───────────────────────────────────────────────────
   const constAtCursor = useMemo(() => findConstAt(state.text, cursor), [state.text, cursor]);
   const openConstTable = (): void => {
     const range = findConstAt(stateRef.current.text, editor.current?.cursorOffset() ?? cursor);
@@ -318,8 +318,8 @@ export function MethodologyScriptPage(): JSX.Element {
     const range = constRange;
     if (range === null) return;
 
-    // ⛔ Літерал уже в каноні клієнта (`printConstGrid`) і несе коментарі та вихідний текст чисел; серверний
-    // `format-const` друкує зі значень — прибрав би коментарі й змінив би `1.0`/довгі `decimal`.
+    // ⛔ The literal is already in the client canon (`printConstGrid`) and carries comments and the source text of numbers; the server
+    // `format-const` prints from values — it would drop comments and change `1.0`/long `decimal`.
     const canonical = literal;
 
     if (editor.current === null) {
@@ -333,7 +333,7 @@ export function MethodologyScriptPage(): JSX.Element {
     setConstRange(null);
   };
 
-  // ── Тест із рядка перегляду ───────────────────────────────────────────────
+  // ── Test from the preview row ─────────────────────────────────────────
   const createTestFromRow = (form: TestCaseForm): void => {
     setTestEditing({
       code: suggestTestCode((tests.data ?? []).map((test) => test.code)),
@@ -343,7 +343,7 @@ export function MethodologyScriptPage(): JSX.Element {
     setTab('tests');
   };
 
-  // ── Шапка ─────────────────────────────────────────────────────────────────
+  // ── Header ────────────────────────────────────────────────────────────
   const methodologyName = methodology === undefined ? '' : localized(methodology.nameL10n);
   const title =
     methodology === undefined
@@ -355,8 +355,8 @@ export function MethodologyScriptPage(): JSX.Element {
 
   const problemCount = diagnostics.length;
 
-  // ── Код на весь екран (✎ 24.11) ───────────────────────────────────────────
-  // ⛔ Той самий екземпляр редактора: змінюється лише рамка, тож курсор, виділення, прокрутка й незбережене живуть.
+  // ── Full-screen code (✎ 24.11) ────────────────────────────────────────
+  // ⛔ The same editor instance: only the frame changes, so cursor, selection, scroll and unsaved edits survive.
   const fullScreen = useScriptFullScreen({
     onEnter: () => {
       editor.current?.layout();
@@ -487,7 +487,7 @@ export function MethodologyScriptPage(): JSX.Element {
           style={
             fullScreen.full
               ? {
-                  // ⚠ Нижче за модалки Mantine (200): «таблиця коефіцієнтів» і діалоги лишаються поверх.
+                  // ⚠ Below Mantine modals (200): the "coefficient table" and dialogs stay on top.
                   position: 'fixed',
                   inset: 0,
                   zIndex: 190,
@@ -496,8 +496,8 @@ export function MethodologyScriptPage(): JSX.Element {
               : { flex: '1 1 480px', minWidth: 0 }
           }
         >
-          {/* ⚠ Смуга над редактором стоїть В ОБОХ режимах (та сама кнопка — на неї повертається фокус після виходу);
-              на весь екран вона ще й несе назву, лічильник проблем і «Save». */}
+          {/* ⚠ The strip above the editor is present in BOTH modes (the same button — focus returns to it after exit);
+              in full screen it also carries the name, the problem counter and "Save". */}
           <Group justify="space-between" gap="xs" mb="xs" wrap="nowrap">
             <Group gap="xs" wrap="nowrap" style={{ minWidth: 0 }}>
               {fullScreen.full && (
@@ -553,7 +553,7 @@ export function MethodologyScriptPage(): JSX.Element {
           </Text>
         </Box>
 
-        {/* Бічні вкладки лишаються змонтованими й на весь екран (стан перегляду й тестів живе), лише ховаються. */}
+        {/* The side tabs stay mounted in full screen too (preview and tests state lives on), they are only hidden. */}
         <Box style={{ flex: '1 1 420px', minWidth: 0, display: fullScreen.full ? 'none' : undefined }}>
           <Tabs
             value={tab}

@@ -7,13 +7,13 @@ import type { JSX } from 'react';
 import { ConsistencyIssuesPage, severityState } from '@/pages/admin/ConsistencyIssuesPage';
 
 /**
- * UI-20: журнал узгодженості на шаблоні переліку (макет `screens-ops.js`
+ * UI-20: the consistency log on the list template (mockup `screens-ops.js`
  * `/admin/consistency`, `35-consistency.png`).
  *
- * Стережеться: пояснення під заголовком; смуга за вагою — лише над ПОВНИМ
- * результатом; клац по показнику фільтрує; шторка `?panel=issue-<id>`
- * відкривається кнопкою з клавіатури; «Run check now» — головна дія шапки
- * лише з правом.
+ * Guarded: the explanation under the heading; the severity band — only above the FULL
+ * result; clicking an indicator filters; the drawer `?panel=issue-<id>`
+ * opens via a keyboard button; "Run check now" — the main header action
+ * only with the permission.
  */
 
 const issue = (id: number, severity: number, resolvedAt: string | null = null): Record<string, unknown> => ({
@@ -32,7 +32,7 @@ const Findings = [issue(1, 3), issue(2, 3), issue(3, 2), issue(4, 1), issue(5, 3
 
 const requested: string[] = [];
 
-/** Розклад за вагою, як його рахує СЕРВЕР по всьому журналу (LS-E). */
+/** Breakdown by severity, as the SERVER counts it across the whole log (LS-E). */
 const Totals = { errors: 12, warnings: 4, info: 1 };
 
 function respondWith(page: unknown, permissions: string[] = [], jobs: Record<string, unknown[]> = {}): void {
@@ -92,7 +92,7 @@ describe('ConsistencyIssuesPage на шаблоні переліку (UI-20)', (
     show();
 
     await screen.findByText('Знахідка 1');
-    // Рівно одне пояснення під заголовком — у рядку пояснення, не другим `meta` (batch-2-a, дефект 3).
+    // Exactly one explanation under the heading — in the explanation row, not a second `meta` (batch-2-a, defect 3).
     expect(screen.getAllByTestId('page-description').map((node) => node.textContent)).toEqual(['⟦consistency.description⟧']);
     expect(screen.getAllByText('⟦consistency.description⟧')).toHaveLength(1);
 
@@ -100,8 +100,8 @@ describe('ConsistencyIssuesPage на шаблоні переліку (UI-20)', (
     const value = (label: string): string =>
       within(strip).getByText(label).closest('[data-stat]')?.querySelector('[data-stat-value]')?.textContent ?? '';
 
-    // ⛔ Мутаційний доказ: поверніть лічбу по завантаженій сторінці — буде
-    // 3/1/1 замість 12/4/1, тобто перша сотня видаватиме себе за весь журнал.
+    // ⛔ Mutation proof: bring back the count over the loaded page — it will be
+    // 3/1/1 instead of 12/4/1, i.e. the first hundred would pass itself off as the whole log.
     expect(value('⟦consistency.statErrors⟧')).toBe('12');
     expect(value('⟦consistency.statWarnings⟧')).toBe('4');
     expect(value('⟦consistency.statInfo⟧')).toBe('1');
@@ -121,8 +121,8 @@ describe('ConsistencyIssuesPage на шаблоні переліку (UI-20)', (
 
     await screen.findByText('Знахідка 1');
 
-    // ⛔ Мутаційний доказ: замініть умову на `totals ?? { errors: 0, … }` —
-    // з'явиться смуга з нулями, тобто «помилок немає», яких ніхто не рахував.
+    // ⛔ Mutation proof: replace the condition with `totals ?? { errors: 0, … }` —
+    // a band with zeros would appear, i.e. "no errors" that nobody counted.
     expect(screen.queryByRole('group', { name: '⟦consistency.statsLabel⟧' })).toBeNull();
   });
 
@@ -133,8 +133,8 @@ describe('ConsistencyIssuesPage на шаблоні переліку (UI-20)', (
     await screen.findByText('Знахідка 1');
     fireEvent.click(screen.getByRole('button', { name: /⟦consistency.statWarnings⟧/ }));
 
-    // ⚠ Вага — фільтр СЕРВЕРА (LS-E): журнал курсорний, і фільтр по
-    // завантаженій сотні пропускав би решту. Код ваги — 2 (`ValidationSeverity`).
+    // ⚠ Severity is a SERVER filter (LS-E): the log is cursor-based, and a filter over the
+    // loaded hundred would skip the rest. The severity code is 2 (`ValidationSeverity`).
     await waitFor(() => {
       expect(requested.some((url) => url.includes('/consistency/issues') && url.includes('&severity=2'))).toBe(true);
     });
@@ -174,7 +174,7 @@ describe('ConsistencyIssuesPage на шаблоні переліку (UI-20)', (
 
 describe('журнал — знімок на момент перевірки (рішення людини 12.11)', () => {
   it('без стану «відкрито/розв’язано» і без перемикача «лише нерозв’язані»', async () => {
-    // ⛔ Неправдиву знахідку перевірка ВИДАЛЯЄ, тож стан рядка й перемикач нічого не відрізняють.
+    // ⛔ The check DELETES a false finding, so the row state and the toggle distinguish nothing.
     respondWith({ items: Findings, nextCursor: null, totalCount: 17, totals: Totals });
     show();
 
@@ -198,7 +198,7 @@ describe('журнал — знімок на момент перевірки (р
     });
     expect(line.textContent).toContain('⟦consistency.lastCheck⟧');
     expect(requested.some((url) => url.includes('state=Succeeded') && url.includes('IConsistencyCheckJob'))).toBe(true);
-    // Свіжіший — ручний 12.11, а не нічний 11.11.
+    // The fresher one is the manual 12.11, not the nightly 11.11.
     expect(line.querySelector('time')?.getAttribute('datetime')).toBe('2026-11-12T13:01:45Z');
   });
 

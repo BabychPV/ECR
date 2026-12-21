@@ -7,17 +7,17 @@ import { theme } from '@/shared/theme/theme';
 import { Banner, ResultBanner } from '@/shared/ui/Banner';
 
 /**
- * `Banner` / `ResultBanner` — директива №15 §2, шар 2:
- * «`role="status"` для success, `role="alert"` для danger».
+ * `Banner` / `ResultBanner` — directive #15 §2, layer 2:
+ * «`role="status"` for success, `role="alert"` for danger».
  *
- * ⛔ Перевіряється САМЕ РОЛЬ, а не колір. Колір для читалки не існує взагалі,
- * а роль визначає, чи буде людину перебито посеред речення. Тест на колір був
- * би тестом на те, що ніхто не чує.
+ * ⛔ EXACTLY THE ROLE is checked, not the colour. Colour does not exist for a screen reader at all,
+ * while the role determines whether a person will be interrupted mid-sentence. A colour test would
+ * be a test for something nobody hears.
  *
- * ⛔ Чому це не «зайва перевірка бібліотеки»: Mantine `Alert` зашиває
- * `role="alert"` ПІСЛЯ розгортання чужих пропсів, тож `<Alert role="status">`
- * мовчки не працює. Перша ж наївна реалізація дала б danger правильно й
- * success — ні, і різниця не видна ані на екрані, ані в жодному знімку.
+ * ⛔ Why this is not a «redundant library check»: Mantine `Alert` hard-codes
+ * `role="alert"` AFTER spreading foreign props, so `<Alert role="status">`
+ * silently does not work. The very first naive implementation would give danger correctly and
+ * success not, and the difference is visible neither on screen nor in any snapshot.
  */
 
 function mount(node: ReactNode): JSX.Element {
@@ -34,8 +34,8 @@ describe('Banner — роль живої області відповідає т�
 
     const banner = screen.getByTestId('b');
 
-    // Позитивне твердження: роль саме `status`. Формулювання «не alert»
-    // лишалося б зеленим і тоді, коли смуги немає взагалі (#384).
+    // A positive assertion: the role is exactly `status`. The wording «not alert»
+    // would stay green even when there is no banner at all (#384).
     expect(banner.getAttribute('role')).toBe('status');
     expect(screen.getByRole('status')).toBe(banner);
     expect(screen.queryByRole('alert')).toBeNull();
@@ -80,11 +80,11 @@ describe('Banner — колір береться з теми, а не з літ�
     render(mount(<Banner tone={tone} text="text" testId="b" />));
 
     /*
-     * ⚠ Перевіряється не сам рядок токена (це була б перевірка власного
-     * коду), а те, що Mantine РОЗВ'ЯЗАВ його у змінну теми: `--alert-bg`
-     * отримує значення виду `var(--mantine-color-<token>-light)`. Якби в
-     * компоненті стояв літерал `#B42318`, тут був би саме він — і тест
-     * почервонів би, не чекаючи на лінтер.
+     * ⚠ What is checked is not the token string itself (that would be checking one's own
+     * code), but that Mantine RESOLVED it into a theme variable: `--alert-bg`
+     * receives a value of the form `var(--mantine-color-<token>-light)`. If the
+     * component had the literal `#B42318`, it would be exactly that here — and the test
+     * would go red without waiting for the linter.
      */
     const style = screen.getByTestId('b').getAttribute('style') ?? '';
 
@@ -97,23 +97,23 @@ describe('Banner — елемент без даних не малюється (D
   it('без заголовка, тексту й дій смуга не з’являється взагалі', () => {
     const { container } = render(mount(<Banner tone="success" testId="empty" />));
 
-    // Порожня кольорова стрічка вгорі екрана повідомляє рівно нічого, а для
-    // читалки ще й «оголошує» порожнечу.
+    // An empty coloured strip at the top of the screen conveys exactly nothing, and for
+    // a screen reader it also «announces» emptiness.
     //
-    // ⚠ `container.textContent` тут НЕ годиться: `MantineProvider` вставляє
-    // в те саме піддерево `<style>` зі змінними теми, тож текст контейнера
-    // ніколи не порожній. Перевіряємо наявність самого вузла смуги.
+    // ⚠ `container.textContent` is NOT suitable here: `MantineProvider` inserts
+    // into the same subtree a `<style>` with theme variables, so the container text
+    // is never empty. We check for the presence of the strip node itself.
     expect(screen.queryByTestId('empty')).toBeNull();
     expect(screen.queryByRole('status')).toBeNull();
     expect(container.querySelectorAll('[data-tone]')).toHaveLength(0);
   });
 
   /*
-   * ⚠ Наступні два тести — ПАРА, і поодинці жоден із них не доказ.
-   * Твердження «тіла немає» стало б зеленим від самого зникнення смуги
-   * (урок #384: «атрибута немає» читається як «атрибут правильний»). Тому
-   * поруч стоїть дзеркальне твердження «з текстом тіло Є» — разом вони
-   * відрізняють «не намалювали порожнє» від «не намалювали нічого».
+   * ⚠ The next two tests are a PAIR, and neither is proof alone.
+   * The «no body» assertion would turn green from the strip merely disappearing
+   * (lesson #384: «the attribute is absent» reads as «the attribute is correct»). So
+   * alongside stands the mirror assertion «with text the body IS there» — together they
+   * distinguish «did not draw an empty one» from «did not draw anything».
    */
   it('є лише заголовок — смуга Є (це дані), але порожнього ТІЛА немає', () => {
     render(mount(<Banner tone="info" title="Read-only period" testId="b" />));
@@ -163,9 +163,9 @@ describe('Banner — дії та закривання', () => {
       mount(<Banner tone="info" text="Filter applied." dismiss={{ label: 'Dismiss', onDismiss }} testId="b" />),
     );
 
-    // ⛔ Саме `getByRole(..., {name})`: кнопка без доступного імені
-    // знаходиться, але оголошується як «кнопка» — і єдиний спосіб прибрати
-    // смугу стає невидимим для того, хто не бачить значка.
+    // ⛔ Exactly `getByRole(..., {name})`: a button without an accessible name
+    // is found, but is announced as «button» — and the only way to remove the
+    // strip becomes invisible to someone who cannot see the icon.
     await user.click(screen.getByRole('button', { name: 'Dismiss' }));
 
     expect(onDismiss).toHaveBeenCalledTimes(1);

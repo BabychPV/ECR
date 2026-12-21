@@ -4,29 +4,29 @@ import { columnBody, type ColumnDefDto, type ColumnDraft } from './column';
 import { styleBody, type StyleDefDto } from './style';
 
 /**
- * Звернення редактора колонок (`W5.2`) — за зразком `sheetApi.ts` (`ФВ-2.1`,
+ * Calls of the column editor (`W5.2`) — modelled on `sheetApi.ts` (`FR-2.1`,
  * `W5.0`).
  *
- * ⚠ Таблиця адресується числовим `tableId`, а не парою кодів аркуша й
- * таблиці: та сама форма, що й `SaveTableRelationRequest.SourceTableDefId`/
- * `TargetTableDefId` (`features/tables/api.ts`) — клієнт уже має
- * `TableDto.id` з попереднього `GET …/structure`.
+ * ⚠ The table is addressed by a numeric `tableId`, not by a pair of sheet and
+ * table codes: the same shape as `SaveTableRelationRequest.SourceTableDefId`/
+ * `TargetTableDefId` (`features/tables/api.ts`) — the client already has
+ * `TableDto.id` from the previous `GET …/structure`.
  */
 
 /**
- * Записує колонку; створює її, якщо коду ще немає.
+ * Writes a column; creates it if the code does not exist yet.
  *
- * ⚠ `PUT`, а не `POST` — та сама причина, що й у `saveSheet` (`D2-147`).
+ * ⚠ `PUT`, not `POST` — the same reason as in `saveSheet` (`D2-147`).
  *
- * ⛔ Директива registry-lookup / cell-style, PR B1: коли форма несе чернетку
- * стилю (`draft.style !== null`), стиль записується ПЕРШИМ окремим `PUT
- * …/styles/{code}` — колонці потрібен щойно присвоєний `StyleDef.Id`, якого
- * до цього виклику просто не існує. Дві мережеві дії, а не одна, — той
- * самий компроміс, що вже прийнятий для `ColumnEditor.tsx` A3 (реєстр
- * обирається окремим запитом, колонка зберігається окремим): стиль і
- * колонка — різні сутності з різними CRUD-ендпоінтами (`B.0` директиви), і
- * об'єднувати їх в один запит означало б вигадати контракт, якого сервер не
- * оголошує.
+ * ⛔ The registry-lookup / cell-style directive, PR B1: when the form carries a style
+ * draft (`draft.style !== null`), the style is written FIRST by a separate `PUT
+ * …/styles/{code}` — the column needs the just-assigned `StyleDef.Id`, which
+ * simply does not exist before this call. Two network actions, not one — the same
+ * trade-off already accepted for `ColumnEditor.tsx` A3 (the registry
+ * is chosen by a separate request, the column is saved by a separate one): a style and
+ * a column are different entities with different CRUD endpoints (`B.0` of the directive), and
+ * merging them into one request would mean inventing a contract the server does not
+ * declare.
  */
 export async function saveColumn(
   templateVersionId: number,
@@ -58,9 +58,9 @@ export async function saveColumn(
 }
 
 /**
- * Повний склад колонки — те, що приймає `PUT` вище (X-02). Форма правки
- * відкривається лише з цієї відповіді: чернетка з бідної структури версії
- * стирала б розширені поля при збереженні.
+ * The full column composition — what the `PUT` above accepts (X-02). The edit form
+ * opens only from this response: a draft from the poor version structure
+ * would erase the extended fields on save.
  */
 export function getColumn(templateVersionId: number, tableId: number, code: string): Promise<ColumnDefDto> {
   return apiFetch<ColumnDefDto>(
@@ -68,7 +68,7 @@ export function getColumn(templateVersionId: number, tableId: number, code: stri
   );
 }
 
-/** Ключ запиту {@link getColumn} — локальний, як `columnUsageKey`. */
+/** The {@link getColumn} query key — local, like `columnUsageKey`. */
 export function columnKey(
   templateVersionId: number,
   tableId: number,
@@ -77,7 +77,7 @@ export function columnKey(
   return ['templates', 'column', templateVersionId, tableId, code] as const;
 }
 
-/** Прибирає колонку з чернетки (м'яко, `ФВ-7.6`). */
+/** Removes a column from the draft (softly, `FR-7.6`). */
 export function deleteColumn(templateVersionId: number, tableId: number, code: string): Promise<void> {
   return apiFetch<void>(
     `/api/v1/template-versions/${String(templateVersionId)}/tables/${String(tableId)}/columns/${encodeURIComponent(code)}`,
@@ -86,11 +86,11 @@ export function deleteColumn(templateVersionId: number, tableId: number, code: s
 }
 
 /**
- * Де використовується колонка (ФВ-8.14): формули шаблону й прив'язки
- * методологій, що на неї посилаються. Право `Template.View`.
+ * Where a column is used (FR-8.14): template formulas and methodology
+ * bindings that reference it. The `Template.View` right.
  *
- * ⚠ Адресується числовим `ColumnDefDto.id`, а не парою `tableId`/`code` —
- * саме так її адресує сервер (`GET /api/v1/column-defs/{id}/usage`).
+ * ⚠ Addressed by the numeric `ColumnDefDto.id`, not by the `tableId`/`code` pair —
+ * this is how the server addresses it (`GET /api/v1/column-defs/{id}/usage`).
  */
 export function columnUsage(columnDefId: number): Promise<UsageResponse> {
   return apiFetch<UsageResponse>(`/api/v1/column-defs/${String(columnDefId)}/usage`);

@@ -1,6 +1,6 @@
 /*
- * Оболонка діалогу (`FormModal.tsx`, `ResizableModal.tsx`): вікно — стовпчик, тіло росте, футер притиснутий до низу
- * й липкий у видимій області (B-02, B-04, B-05 тестера 06.12).
+ * Dialog shell (`FormModal.tsx`, `ResizableModal.tsx`): the window is a column, the body grows, the footer is pushed to the bottom
+ * and sticky in the visible area (B-02, B-04, B-05 of tester 06.12).
  */
 .ecr-dlg-content {
   display: flex;
@@ -19,7 +19,7 @@
   flex-direction: column;
 }
 
-/* Кожен предок футера між тілом і футером росте, щоб `margin-top: auto` мав куди притиснути кнопки. */
+/* Every ancestor of the footer between the body and the footer grows so that `margin-top: auto` has room to push the buttons down. */
 .ecr-dlg-fill :has(.ecr-dlg-footer),
 .ecr-rm-fill:has(.ecr-dlg-footer),
 .ecr-rm-fill :has(.ecr-dlg-footer) {
@@ -53,7 +53,7 @@
   background: var(--mantine-color-body);
 }
 
-/* `DisabledReason.tsx`: наведення на вимкнену кнопку має дійти до обгортки з підказкою. */
+/* `DisabledReason.tsx`: hovering a disabled button must reach the wrapper with the hint. */
 .ecr-disabled-reason {
   display: inline-block;
 }
@@ -67,13 +67,13 @@
   pointer-events: none;
 }
 
-/* ── Вікно, яке можна розгорнути чи потягнути (`ResizableModal.tsx`, P44). Один файл стилів оболонки: менше чанків (D-132). ── */
+/* ── A window that can be maximized or dragged (`ResizableModal.tsx`, P44). One shell stylesheet: fewer chunks (D-132). ── */
 /*
- * Вікно, яке можна розгорнути чи потягнути за кут (`ResizableModal.tsx`, P44).
+ * A window that can be maximized or dragged by the corner (`ResizableModal.tsx`, P44).
  *
- * ⚠ Вміст вікна — колонка: заголовок не прокручується, тіло займає решту висоти і прокручується
- * саме (довга таблиця чи diff — усередині вікна, а не сторінкою). У звичайному розмірі вікно,
- * як і досі, рівно на висоту вмісту, доки той не впреться в межу екрана Mantine.
+ * ⚠ The window content is a column: the heading does not scroll, the body takes the remaining height and scrolls
+ * itself (a long table or diff - inside the window, not the page). At the normal size the window is,
+ * as before, exactly the content height until it hits the Mantine screen boundary.
  */
 .ecr-rm-content {
   display: flex;
@@ -99,18 +99,18 @@
 }
 
 /*
- * Обгортка вмісту — звичайний блок, що лише добирає вільну висоту: розкладка форм усередині та
- * сама, що й без обгортки.
+ * The content wrapper is an ordinary block that only takes the free height: the layout of forms inside is the
+ * same as without the wrapper.
  */
 .ecr-rm-fill {
   flex: 1 0 auto;
 }
 
 /*
- * Ланцюжок до редактора виразу (`data-rm-grow`, `ExpressionEditor`) стає колонкою, що росте:
- * збільшене вікно віддає висоту саме полю формули, а не порожнечі під кнопкою «Зберегти».
+ * The chain to the expression editor (`data-rm-grow`, `ExpressionEditor`) becomes a growing column:
+ * an enlarged window gives the height to the formula field itself, not to the emptiness under the «Save» button.
  *
- * ⚠ `Group` (рядок) не чіпається: колонкою він переставив би сусідні кнопки одна під одну.
+ * ⚠ `Group` (a row) is not touched: as a column it would move neighbouring buttons one under another.
  */
 .ecr-rm-fill:has([data-rm-grow]),
 .ecr-rm-fill :has([data-rm-grow]):not(.mantine-Group-root) {
@@ -152,7 +152,7 @@
   outline-offset: -2px;
 }
 
-/* Телефон: тягнути кут пальцем на вузькому екрані нема куди — лишається «на весь екран». */
+/* Phone: there is nowhere to drag the corner with a finger on a narrow screen - it stays «full screen». */
 @media (max-width: 47.99em) {
   .ecr-rm-handle {
     display: none;

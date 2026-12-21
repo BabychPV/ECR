@@ -8,9 +8,9 @@ import { ProjectSettingsPage } from '@/pages/admin/ProjectSettingsPage';
 import { testTheme } from '@/test/render';
 
 /**
- * ✎ Period clarity (людина 07.11, п. c): поточний період — у налаштуваннях проєкту з видимим режимом
- * («Automatic by date» / «Pinned to <місяць>»), «Pin…» і «Back to automatic» — через нові ендпоінти
- * `…/settings/current-period` (`PUT` / `DELETE …/pin`). Старий `PUT /projects/{id}/current-period` не кличеться.
+ * ✎ Period clarity (human 07.11, item c): the current period is in the project settings with a visible mode
+ * ("Automatic by date" / "Pinned to <month>"), "Pin…" and "Back to automatic" — via the new endpoints
+ * `…/settings/current-period` (`PUT` / `DELETE …/pin`). The old `PUT /projects/{id}/current-period` is not called.
  */
 
 configure({ asyncUtilTimeout: 30_000 });
@@ -87,7 +87,7 @@ function respond(mode: 'Auto' | 'Pinned', grant: 'Manage' | 'Read' = 'Manage'): 
         });
       }
 
-      // ✎ 15.12: редактор отримувачів переходу року в розділі «Next-year project» (до гілки переліку проєктів).
+      // ✎ 15.12: the year-rollover recipients editor in the "Next-year project" section (before the project list branch).
       if (url.endsWith('/api/v1/projects/7/rollover/recipients')) {
         return json({ projectId: 7, recipients: [], effectiveSource: 'Owner', effective: [], mailConfigured: true });
       }
@@ -142,17 +142,17 @@ describe('ProjectSettingsPage: поточний період — режим, «P
 
       const box = await section();
       expect(within(box).getByText('⟦projectSettings.modeAuto⟧')).toBeTruthy();
-      // ✎ project-general-ui: значення рядка — сам місяць (речення «Current period is …» зникло зі сторінки).
+      // ✎ project-general-ui: the row value is the month itself (the sentence "Current period is …" disappeared from the page).
       expect(box.textContent).toContain('March 2026');
       expect(within(box).queryByRole('button', { name: '⟦projectSettings.backToAuto⟧' })).toBeNull();
 
       const pinButton = within(box).getByRole('button', { name: '⟦projectSettings.pinAction⟧' });
       await user.click(pinButton);
       const dialog = await screen.findByRole('dialog', { name: '⟦periods.pin⟧' });
-      // ✎ project-general-ui: пояснення дії — у діалозі, а не на сторінці.
+      // ✎ project-general-ui: the action explanation is in the dialog, not on the page.
       expect(within(dialog).getByText('⟦projectSettings.pinActionDesc⟧')).toBeTruthy();
       const confirm = within(dialog).getByRole('button', { name: '⟦periods.pin⟧' });
-      // ⛔ Без періоду й причини — не шлемо.
+      // ⛔ Without a period and a reason — we do not send.
       expect((confirm as HTMLButtonElement).disabled).toBe(true);
 
       await user.click(within(dialog).getByRole('textbox', { name: /projectSettings\.pinPeriod/ }));
@@ -169,7 +169,7 @@ describe('ProjectSettingsPage: поточний період — режим, «P
           },
         ]),
       );
-      // ⛔ Старий маршрут (`PUT /projects/{id}/current-period`) — не кличеться.
+      // ⛔ The old route (`PUT /projects/{id}/current-period`) — is not called.
       expect(state.calls.some((c) => c.url.endsWith('/7/current-period'))).toBe(false);
 
       expect(await within(box).findByText('⟦projectSettings.modePinned (period=January 2026)⟧')).toBeTruthy();
@@ -187,8 +187,8 @@ describe('ProjectSettingsPage: поточний період — режим, «P
       const box = await section();
       expect(within(box).getByText('⟦projectSettings.modePinned (period=January 2026)⟧')).toBeTruthy();
       expect(within(box).getByText('⟦projectSettings.pinnedReason (reason=Year-end catch-up)⟧')).toBeTruthy();
-      // «Back to automatic» і пояснення автоматичного режиму — у діалозі (форма тексту залежить від сьогоднішнього місяця
-      // — перевіряється окремо в `automaticExplanation.test.ts`).
+      // "Back to automatic" and the explanation of the automatic mode are in the dialog (the text form depends on today's month
+      // — checked separately in `automaticExplanation.test.ts`).
       await user.click(within(box).getByRole('button', { name: '⟦projectSettings.pinAction⟧' }));
       const dialog = await screen.findByRole('dialog', { name: '⟦periods.pin⟧' });
       const explain = dialog.querySelector('[data-current-period-explain]')?.textContent ?? '';

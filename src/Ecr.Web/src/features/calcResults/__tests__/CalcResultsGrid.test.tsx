@@ -12,7 +12,7 @@ const labels: ResultLabels = {
   month: (month) => `M${String(month)}`,
 };
 
-// ✎ docvalue-missing-message (3): версія «V3» не стає «vV3». Мутація: повернути `v${version}` — червоніє.
+// ✎ docvalue-missing-message (3): version "V3" does not become "vV3". Mutation: return `v${version}` — goes red.
 describe('versionLabel', () => {
   it('додає «v» лише версії без префікса; «V3»/«v3» — одна літера', () => {
     expect(versionLabel('2.0')).toBe('v2.0');
@@ -21,7 +21,7 @@ describe('versionLabel', () => {
   });
 });
 
-/** Сумарна ширина рядка в колонках (з урахуванням colSpan). */
+/** Total row width in columns (taking colSpan into account). */
 function width(row: HTMLTableRowElement): number {
   return Array.from(row.cells).reduce((sum, cell) => sum + cell.colSpan, 0);
 }
@@ -53,7 +53,7 @@ function show(items: GridItem[], onMore = vi.fn(), loading: ReadonlySet<string> 
 
 describe('CalcResultsGrid', () => {
   it('розпірки віртуалізації займають усі колонки рядка (вихід, одиниця, 12 місяців, сума)', () => {
-    // Досить рядків, щоб після прокрутки була і верхня, і нижня розпірка.
+    // Enough rows so that after scrolling both the top and the bottom spacer exist.
     const items: GridItem[] = [
       { kind: 'sheet', key: 's', table },
       ...Array.from({ length: 300 }, (_, i): GridItem => ({ kind: 'output', key: `o${String(i)}`, row })),

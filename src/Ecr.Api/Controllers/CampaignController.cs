@@ -5,12 +5,12 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace Ecr.Api.Controllers;
 
-/// <summary>Огляд кампанії звітності: усі проєкти одного періоду (<c>BE-22</c>).</summary>
+/// <summary>Reporting campaign overview: all projects of one period (<c>BE-22</c>).</summary>
 /// <remarks>
-/// ⛔ Окремий контролер, а не дія в <c>ReportsController</c>: там межа — це
-/// <c>rpt.*</c>, опис звіту і зріз. Тут же питання інше й ширше за звітність —
-/// «на якому етапі кампанія в кожному проєкті», і відповідь складається з
-/// документів, аркушів і зрізів разом.
+/// ⛔ A separate controller, not an action in <c>ReportsController</c>: there the boundary is
+/// <c>rpt.*</c>, the report description and the slice. Here the question is different and wider than reporting —
+/// "at what stage is the campaign in each project", and the answer is composed of
+/// documents, sheets and slices together.
 /// </remarks>
 [ApiController]
 [Route("api/v1/campaign")]

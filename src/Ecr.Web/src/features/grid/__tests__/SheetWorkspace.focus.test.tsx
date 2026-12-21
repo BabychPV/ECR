@@ -8,7 +8,7 @@ import type { DocumentTableDto } from '@/api/types';
 import { isFullToggleKey, SheetWorkspace, shouldExitOnEscape } from '../SheetWorkspace';
 
 /**
- * ui-sheet-focus: згортання панелі таблиць (A) і режим «на весь екран» (B).
+ * ui-sheet-focus: collapsing the tables panel (A) and the "full screen" mode (B).
  */
 vi.mock('@/features/grid/DocumentGrid', () => ({
   DocumentGrid: ({ tableInstanceId }: { tableInstanceId: number }): JSX.Element => (
@@ -18,8 +18,8 @@ vi.mock('@/features/grid/DocumentGrid', () => ({
 
 vi.mock('@/features/documents/api', () => ({ useTableStatus: () => ({ data: [] }) }));
 
-// ⚠ Опитування маркера змін (setInterval 30 с) під `vi.runAllTimers()` крутилося б без кінця; його перевіряє
-// `liveRefresh/__tests__`, тут — лише панель і повний екран.
+// ⚠ Polling the change marker (setInterval 30 s) would spin endlessly under `vi.runAllTimers()`; it is verified by
+// `liveRefresh/__tests__`, here only the panel and full screen.
 vi.mock('@/features/grid/liveRefresh/useSheetChanges', () => ({
   useSheetChanges: () => ({
     change: null,
@@ -60,7 +60,7 @@ function Probe(): null {
 function show(tables: DocumentTableDto[], entry = '/documents/1?periodKey=202610'): void {
   render(
     <MantineProvider>
-      {/* LIVE-REFRESH: «Refresh» і маркер змін аркуша працюють через кеш запитів. */}
+      {/* LIVE-REFRESH: "Refresh" and the sheet change marker work through the query cache. */}
       <QueryClientProvider client={new QueryClient()}>
         <MemoryRouter initialEntries={[entry]}>
           <SheetWorkspace documentId={1} periodKey={202610} readOnly={false} tables={tables} />
@@ -71,7 +71,7 @@ function show(tables: DocumentTableDto[], entry = '/documents/1?periodKey=202610
   );
 }
 
-/** Спостерігач «як у браузері»: єдиний слот видимий (у jsdom розкладки немає). */
+/** A "browser-like" observer: the only slot is visible (jsdom has no layout). */
 class VisibleObserver {
   private readonly targets = new Set<Element>();
 
@@ -205,10 +205,10 @@ describe('таблиця на весь екран', () => {
   });
 
   it('клік, що прийшов ДО перемальовки після виходу, знову вмикає режим (а не вимикає вдруге)', () => {
-    // ⛔ Флейк e2e sheetFocus.spec.ts:121 (run 41186933182): адреса вже без `full=1`, але рендер
-    // (перехід react-router, `startTransition`) ще не закомічений — кнопка показує «Exit full screen».
-    // Клік рішення брав зі ЗАСТАРІЛОГО `full` і вдруге «вимикав» уже вимкнений режим. Тут обидві
-    // події в одному `act`: між ними React не перемальовує, як і в повільному переході на CI.
+    // ⛔ An e2e flake sheetFocus.spec.ts:121 (run 41186933182): the address is already without `full=1`, but the render
+    // (react-router transition, `startTransition`) is not yet committed - the button shows "Exit full screen".
+    // The click took its decision from the STALE `full` and "turned off" the already disabled mode a second time. Here both
+    // events are in one `act`: React does not repaint between them, as in a slow transition on CI.
     show(Three, '/documents/1?periodKey=202610&full=1');
     const button = screen.getByTestId('sheet-full-toggle');
 
@@ -227,7 +227,7 @@ describe('таблиця на весь екран', () => {
   it('Esc у редакторі комірки НЕ виходить з повного екрана і не перехоплюється', async () => {
     show(Three, '/documents/1?periodKey=202610&full=1');
 
-    // Редактор RevoGrid у DOM: Esc належить йому (скасувати правку).
+    // The RevoGrid editor in the DOM: Esc belongs to it (cancel the edit).
     document.body.appendChild(document.createElement('revogr-edit'));
     const event = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
     const grid = await screen.findByTestId('grid-101');

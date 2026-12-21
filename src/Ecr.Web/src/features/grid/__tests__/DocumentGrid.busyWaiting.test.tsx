@@ -9,12 +9,12 @@ import { pendingRejections, resetPending } from '../pendingStore';
 import { DocumentGrid } from '../DocumentGrid';
 
 /**
- * AN-123 (`R1-03` = `R2-01`): `409 ECR-DOC-4091 lockTimeout` у сітці — НЕ відмова.
+ * AN-123 (`R1-03` = `R2-01`): `409 ECR-DOC-4091 lockTimeout` in the grid is NOT a refusal.
  *
- * ⛔ До виправлення: увесь пакет утримано (`V-01`), червоний банер «Нічого не
- * збережено», позначка «Not saved» і кнопка «Retry save» — ручна робота на стан,
- * що минає сам. Тепер — нейтральний стан «чекає» (`data-save-status="waiting"`),
- * без утримання й без кнопки повтору: автозбереження повторить саме.
+ * ⛔ Before the fix: the whole batch was held (`V-01`), the red "Nothing
+ * saved" banner, the "Not saved" mark and the "Retry save" button — manual work for a state
+ * that passes by itself. Now — a neutral "waiting" state (`data-save-status="waiting"`),
+ * without holding and without a retry button: autosave will retry itself.
  */
 
 vi.mock('@revolist/react-datagrid', () => ({
@@ -130,7 +130,7 @@ afterEach(() => {
 
 describe('DocumentGrid: 409 lockTimeout — стан «чекає», а не відмова (AN-123)', () => {
   it('нейтральний стан «чекає»; правка не утримана; немає банера, позначки й кнопки повтору', async () => {
-    // Найдовший відступ першого повтору (5 с): стан «чекає» встигаємо побачити до повтору.
+    // The longest backoff of the first retry (5 s): we manage to see the "waiting" state before the retry.
     vi.spyOn(Math, 'random').mockReturnValue(0.999);
     mockServer();
     const container = show();
@@ -147,8 +147,8 @@ describe('DocumentGrid: 409 lockTimeout — стан «чекає», а не в�
       { timeout: 3_000 },
     );
 
-    // ⛔ Мутація: прибрати гілку `isTransientBusy` у `holdRejectedEdits`/`rejectionMarksOf` —
-    // правка утримана, з'являються позначка помилки й «Retry save».
+    // ⛔ Mutation: remove the `isTransientBusy` branch in `holdRejectedEdits`/`rejectionMarksOf` —
+    // the edit is held, the error mark and "Retry save" appear.
     expect(pendingRejections(1, 202609).size).toBe(0);
     expect(container.querySelector('[data-save-status="error"]')).toBeNull();
     expect(screen.queryByTestId('grid-retry-save')).toBeNull();
