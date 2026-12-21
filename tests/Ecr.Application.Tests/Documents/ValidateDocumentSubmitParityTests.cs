@@ -175,4 +175,49 @@ public sealed class ValidateDocumentSubmitParityTests
         Assert.Empty(await RunAsync());
         Assert.Equal(0, _saved!.ErrorCount);
     }
+
+    /// <summary>
+    /// S-19 (lane/fx-scenarios-validation-count, AC-1): the CI flake «Expected 3, Actual 2» of
+    /// <c>DataEntryScenarios.Валідація_віддає_повідомлення_а_не_лише_кількість</c>, reproduced without timing.
+    /// <c>POST …/validate</c> runs while the PATCH's own formula/recalculation job is still live, so its answer and the saved
+    /// summary carry the transient gate <c>ownRecalculationPending</c>. The job ends before <c>GET …/validation</c>, and the
+    /// reader recounts transient gates live (<c>SheetMonthState.Reconcile</c>, live b39 A): the gate is gone, the persistent
+    /// findings stay. Nothing replaced the stored summary (one save, no revalidation): the difference is the reader's live gate,
+    /// not <c>RecalculationRevalidation</c>.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage1)]
+    public async Task S19_ворота_власного_перерахунку_є_у_відповіді_Перевірити_і_зникають_при_читанні_після_задачі()
+    {
+        // A persistent finding (orphaned rows) and the transient gate while the job is live.
+        _rows.GetOrphanedRowIdsAsync(DocumentId, Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<IReadOnlyList<long>>([71]));
+        _methodologies.GetMethodologyIdsBoundToTablesAsync(Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<IReadOnlyList<int>>([5]));
+        _methodologies.GetCalculationFreshnessAsync(DocumentId, Period, Arg.Any<IReadOnlyCollection<int>?>(), Arg.Any<CancellationToken>())
+            .Returns(new CalculationFreshness(null, null));
+        _cascadeGate.GetPendingReasonAsync(DocumentId, Period, Arg.Any<CancellationToken>())
+            .Returns(CascadePendingReason.OwnRecalculation);
+
+        var posted = await RunAsync();
+
+        // The job finishes between the two calls.
+        _cascadeGate.GetPendingReasonAsync(DocumentId, Period, Arg.Any<CancellationToken>())
+            .Returns(CascadePendingReason.None);
+        _results.GetLatestAsync(DocumentId, Period, Arg.Any<CancellationToken>()).Returns(_ => _saved);
+        var documents = Substitute.For<IDocumentStore>();
+        documents.GetTemplateVersionIdAsync(DocumentId, Arg.Any<CancellationToken>()).Returns(TemplateVersionId);
+        var reader = new GetValidationResultHandler(
+            _results, documents, _metadata, _access, _user, Substitute.For<ITemplateVersionStore>(), Substitute.For<IUiStringCatalog>(),
+            methodologies: _methodologies, rowStore: _rows, cascadeGate: _cascadeGate);
+
+        var read = (await reader.ReadAsync(DocumentId, new PeriodKey(Period), CancellationToken.None))!.Messages;
+
+        Assert.Equal(2, posted.Count);
+        Assert.Contains(posted, m => m.MessageKey == SourceCascadePendingCheck.OwnRecalculationMessageKey);
+        Assert.Equal(posted.Count - 1, read.Count);
+        Assert.DoesNotContain(read, Ecr.Application.Documents.Issues.SheetMonthState.IsTransientGate);
+        Assert.Contains(read, m => m.MessageKey == SubmitBlockChecks.OrphanedRowsMessageKey);
+        await _results.Received(1).SaveAsync(Arg.Any<ValidationSummary>(), Arg.Any<CancellationToken>());
+    }
 }
