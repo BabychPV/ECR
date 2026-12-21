@@ -103,7 +103,13 @@ public sealed class ValidateDocumentSubmitParityTests
         Assert.Equal(SourceMonthApprovalCheck.MessageKey, message.MessageKey);
         Assert.Equal(ValidationSeverity.Error, message.Severity);
         Assert.Equal("11", message.Params!["sourceDocumentId"]);
-        Assert.Equal(1, _saved!.ErrorCount);
+
+        // ✎ lane/fx-validation-stored-count-transient (coordinator answer on #1455, 21.12): a transient gate is live state, not a
+        // finding about the data. It stays in the saved messages (GET /validation recounts it live), but not in the stored
+        // counts that the document list and its summary read: otherwise they showed one error more than Issues after the job.
+        // Was `ErrorCount = 1`. Submit and approve never read the stored counts; they check the gate live.
+        Assert.Equal(0, _saved!.ErrorCount);
+        Assert.Contains(_saved.MessagesJson, SourceMonthApprovalCheck.MessageKey, StringComparison.Ordinal);
 
         // Та сама відмова, що кидає «Подати» (одна перевірка, не копія).
         var refusal = await SourceMonthApprovalCheck.FindAsync(_sourceGate, DocumentId, Period, "Подання", CancellationToken.None);
@@ -123,6 +129,7 @@ public sealed class ValidateDocumentSubmitParityTests
         Assert.Equal(SourceCascadePendingCheck.OwnRecalculationMessageKey, message.MessageKey);
         Assert.Equal(ValidationSeverity.Error, message.Severity);
         Assert.False(HiddenValidationIssues.IsPlaceholder(message));
+        Assert.Equal(0, _saved!.ErrorCount);
     }
 
     [Fact]
