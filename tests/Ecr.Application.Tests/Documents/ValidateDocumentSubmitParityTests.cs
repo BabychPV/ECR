@@ -181,7 +181,8 @@ public sealed class ValidateDocumentSubmitParityTests
     /// PATCH's own formula job is live, so its answer carries the transient gate <c>ownRecalculationPending</c>; the job ends
     /// before Issues is read, and the reader recounts the gate live (gone). The stored counts (list row, summary) must equal
     /// the Issues count after the job — so they leave the gate out — while the gate stays in <c>MessagesJson</c> for the
-    /// reader. On main the stored <c>ErrorCount</c> was 2 against 1 error in Issues (the CI flake «Expected 3, Actual 2»).
+    /// reader. Without the fix the stored <c>ErrorCount</c> is 2 against 1 error in Issues. The CI flake itself («Expected 3,
+    /// Actual 2») compared the POST answer with Issues: same gate, but the answer stays a snapshot of its moment.
     /// </summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage1)]
