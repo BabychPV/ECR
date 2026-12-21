@@ -306,19 +306,70 @@ public sealed partial class RecalculationJob(
         // the database queue, where a claim yields to the document's formula job; here a cascade of a nearby edit could be
         // missed by the decision (YearPressSkipsUnchangedMonthsTests).
         payload = first with { SkipUnchanged = false };
+
+        // ⛔ Review MED-1: a deferral or retry of this job re-runs it with the payload it was queued with - the whole year
+        // from January again, although the months before the failed one are switched. The chain keeps its cursor (the next
+        // month's payload) per job, and a re-run of the same job with the same queued payload resumes from it.
+        var jobId = (progress as IJobIdentity)?.JobId;
+        var queued = JsonSerializer.Serialize(first, PayloadOptions);
+        if (jobId is not null && ChainCursors.TryGetValue(jobId, out var cursor) && cursor.Queued == queued)
+        {
+            payload = cursor.Next;
+        }
+
         using var shared = CalculationJobCache.Begin(first.DocumentId);
         while (true)
         {
             try
             {
                 await ExecuteStepAsync(payload, progress, shared, ct, inProcessChain: true).ConfigureAwait(false);
+                ForgetCursor(jobId);
                 return;
             }
             catch (JobContinuedException next)
             {
                 payload = next.PayloadJson;
                 InPlaceSteps++;
+                if (jobId is not null)
+                {
+                    RememberCursor(jobId, queued, next.PayloadJson);
+                }
             }
+            catch (OperationCanceledException)
+            {
+                // A cancelled job is not re-run (the adapter closes it); a new job of the same year starts from its plan.
+                ForgetCursor(jobId);
+                throw;
+            }
+        }
+    }
+
+    /// <summary>Review MED-1: the in-process chain's cursor per job (queued payload, next month's payload, when).</summary>
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, (string Queued, string Next, DateTime At)>
+        ChainCursors = new(StringComparer.Ordinal);
+
+    /// <summary>How long a cursor of a job that is never re-run (failed for good) is kept.</summary>
+    private static readonly TimeSpan ChainCursorLifetime = TimeSpan.FromDays(1);
+
+    private void RememberCursor(string jobId, string queued, string next)
+    {
+        var now = clock.UtcNow;
+        foreach (var (key, value) in ChainCursors)
+        {
+            if (now - value.At > ChainCursorLifetime)
+            {
+                ChainCursors.TryRemove(key, out _);
+            }
+        }
+
+        ChainCursors[jobId] = (queued, next, now);
+    }
+
+    private static void ForgetCursor(string? jobId)
+    {
+        if (jobId is not null)
+        {
+            ChainCursors.TryRemove(jobId, out _);
         }
     }
 
