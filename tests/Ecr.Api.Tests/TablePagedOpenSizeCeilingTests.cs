@@ -52,6 +52,7 @@ public sealed class TablePagedOpenSizeCeilingTests(PagedOpenSizesDatabase data, 
         using var client = await SignInAsync(app, data.User).ConfigureAwait(true);
         var opens = new List<Measured>();
         var pages = new List<Measured>();
+        var totals = new List<Measured>();
         foreach (var (rows, table) in data.Tables)
         {
             var (pageRows, token, _) = await FrameAsync(app, client, table).ConfigureAwait(true);
@@ -59,14 +60,20 @@ public sealed class TablePagedOpenSizeCeilingTests(PagedOpenSizesDatabase data, 
             opens.Add(await MeasureOneAsync(app, client, rows, $"{table}/compact?rows={pageRows}").ConfigureAwait(true));
             pages.Add(await MeasureOneAsync(app, client, rows, string.Create(CultureInfo.InvariantCulture,
                 $"{table}/rows?from={rows / 2}&count={pageRows}&rowset={Uri.EscapeDataString(token)}")).ConfigureAwait(true));
+            totals.Add(await MeasureOneAsync(app, client, rows, $"{table}/totals").ConfigureAwait(true));
         }
 
         Write("after: paged open", opens);
         Write("after: page fetch", pages);
+        Write("after: totals (reads every row by design, §4)", totals);
         foreach (var list in new[] { opens, pages })
         {
             Assert.All(list, r => Assert.Equal((list[0].Commands, list[0].Normalized), (r.Commands, r.Normalized)));
         }
+
+        // Totals read the whole table (in chunks), so their SQL and reads grow with rows and are reported above; the
+        // response is one totals row, so its size does not grow.
+        Assert.All(totals, r => Assert.Equal(totals[0].Normalized, r.Normalized));
     }
 
     private void Write(string what, List<Measured> results)

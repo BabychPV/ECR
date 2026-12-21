@@ -34,6 +34,11 @@ public sealed class TablePagedOpenConcurrentUsersLoadTests(PagedOpenLoadDatabase
     /// <summary>Budget of one page fetch (14-performance §2.0 row 4).</summary>
     private const double PageBudgetMs = 200;
 
+    private const string OpenPhase = "(a) paged open";
+    private const string PagePhase = "(b) page fetch";
+    private const string TotalsPhase = "(c) totals";
+    private const string FirstScreenPhase = "(d) open + totals together";
+
     [Fact]
     public async Task Before_grid_open_reads_the_whole_table_per_user()
     {
@@ -115,28 +120,42 @@ public sealed class TablePagedOpenConcurrentUsersLoadTests(PagedOpenLoadDatabase
             output.WriteLine(string.Create(CultureInfo.InvariantCulture,
                 $"after: {data.Rows} rows x {data.Columns} columns, pageRows {pageRows}; open Brotli {wire / 1024.0:0.#} KB on the wire"));
 
-            var opens = new List<(string What, Phase Phase)>();
-            var others = new List<(string What, Phase Phase)>();
+            // (a) the open, (b) a page fetch, (c) totals, each alone; (d) the whole first screen as a real user makes it: the
+            // open and the totals request that follows it, both in flight together. Every phase is reported separately.
+            var phases = new List<(string What, Phase Phase)>();
             foreach (var n in UserCounts)
             {
                 var some = clients.Take(n).ToList();
-                opens.Add(("paged open", await MeasureAsync(counter, some, (c, _) => GetAsync(app, c, open)).ConfigureAwait(true)));
-                others.Add(("totals", await MeasureAsync(counter, some, (c, _) => GetAsync(app, c, totals)).ConfigureAwait(true)));
-                others.Add(("page fetch", await MeasureAsync(counter, some, (c, i) => GetAsync(app, c, Page(i))).ConfigureAwait(true)));
+                phases.Add((OpenPhase, await MeasureAsync(counter, some, (c, _) => GetAsync(app, c, open)).ConfigureAwait(true)));
+                phases.Add((PagePhase, await MeasureAsync(counter, some, (c, i) => GetAsync(app, c, Page(i))).ConfigureAwait(true)));
+                phases.Add((TotalsPhase, await MeasureAsync(counter, some, (c, _) => GetAsync(app, c, totals)).ConfigureAwait(true)));
+                phases.Add((FirstScreenPhase, await MeasureAsync(counter, some, (c, _) =>
+                    Task.WhenAll(GetAsync(app, c, open), GetAsync(app, c, totals))).ConfigureAwait(true)));
             }
 
-            Report([.. opens, .. others]);
-            AssertNoGrowth(opens, requestsPerUser: 1);
-            AssertNoGrowth(others.Where(o => o.What == "totals").ToList(), requestsPerUser: 1);
-            AssertNoGrowth(others.Where(o => o.What == "page fetch").ToList(), requestsPerUser: 1);
+            Report(phases);
+            List<(string What, Phase Phase)> Of(string what) => phases.Where(p => p.What == what).ToList();
 
-            // Every user gets the same open: bytes per user are those of one user, whatever N is.
-            Assert.All(opens, o => Assert.Equal(opens[0].Phase.Bytes, o.Phase.Bytes / o.Phase.Users));
+            // Asserted in CI: requests per user fixed, SQL commands per user never above the single-user cost, and the
+            // same bytes per user whatever N is (every user gets the same open and the same totals).
+            AssertNoGrowth(Of(OpenPhase), requestsPerUser: 1);
+            AssertNoGrowth(Of(PagePhase), requestsPerUser: 1);
+            AssertNoGrowth(Of(TotalsPhase), requestsPerUser: 1);
+            AssertNoGrowth(Of(FirstScreenPhase), requestsPerUser: 2);
+            foreach (var what in new[] { OpenPhase, TotalsPhase, FirstScreenPhase })
+            {
+                var list = Of(what);
+                Assert.All(list, o => Assert.True(list[0].Phase.Bytes == o.Phase.Bytes / o.Phase.Users,
+                    $"{what} N={o.Phase.Users}: {o.Phase.Bytes / o.Phase.Users} B per user, {list[0].Phase.Bytes} B alone"));
+            }
 
-            // Page fetch p95 within budget for a user scrolling alone; at 10/100 users it is reported (one machine runs the
-            // server, SQL Server and all the clients, so it measures this machine's CPU, not the per-request cost).
-            var single = others.First(o => o.What == "page fetch").Phase;
-            Assert.True(single.P95 <= PageBudgetMs, $"page fetch p95 {single.P95:0} ms > {PageBudgetMs:0} ms");
+            // Wall clock is opt-in (ECR_PERF_ASSERT_TIME=1, on a quiet machine): page fetch p95 within budget for a user
+            // scrolling alone. At 10/100 users it is reported - one machine runs the server, SQL Server and every client.
+            if (Environment.GetEnvironmentVariable("ECR_PERF_ASSERT_TIME") is "1")
+            {
+                var single = Of(PagePhase)[0].Phase;
+                Assert.True(single.P95 <= PageBudgetMs, $"page fetch p95 {single.P95:0} ms > {PageBudgetMs:0} ms");
+            }
         }
         finally
         {

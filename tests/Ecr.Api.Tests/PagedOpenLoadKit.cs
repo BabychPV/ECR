@@ -261,7 +261,7 @@ internal static partial class PagedOpenLoadKit
         await command.ExecuteNonQueryAsync().ConfigureAwait(false);
     }
 
-    [GeneratedRegex(@"""(?:v|rowVersion|rowsetToken)"":""[^""]*""")]
+    [GeneratedRegex(@"""(?:v|rowVersion|rowsetToken|watermark)"":""[^""]*""")]
     private static partial Regex Opaque();
 
     [GeneratedRegex(@"\d+")]
