@@ -686,6 +686,13 @@ public sealed partial class RecalculationJob(
                     var step = periods[0];
                     if (await ParkCoveredAsync(request, step, ct).ConfigureAwait(false) > 0)
                     {
+                        // PR5 AC-5: the in-place step took the source states from the press memo (month 1); the parked job brings a
+                        // newer source write (ForgetForeignData) - the step records the states it calculates with, read again.
+                        if (shared is not null && request.DocumentId > 0)
+                        {
+                            sourceStates = await SourceStatesAsync(request, ct).ConfigureAwait(false);
+                        }
+
                         awaitingOpen.Clear();
                         refused = await RefusedPeriodsAsync(docRequest, ct, awaitingOpen, submittedChanges).ConfigureAwait(false);
                         periods = await ScopePeriodsAsync(docRequest, refused, ct).ConfigureAwait(false);
