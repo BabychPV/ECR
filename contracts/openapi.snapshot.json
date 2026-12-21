@@ -8383,6 +8383,26 @@
         ],
         "type": "object"
       },
+      "ColumnTotalDto": {
+        "description": "Total of one column.",
+        "properties": {
+          "count": {
+            "description": "How many cells took part.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "sum": {
+            "description": "Sum of the addends.",
+            "format": "decimal",
+            "type": "string"
+          }
+        },
+        "required": [
+          "sum",
+          "count"
+        ],
+        "type": "object"
+      },
       "CompactCellGroupDto": {
         "description": "Група комірок однієї колонки з однаковим значенням.",
         "properties": {
@@ -8543,6 +8563,44 @@
         ],
         "type": "object"
       },
+      "CompactRowsPageDto": {
+        "description": "doc-server-paging (PR 1): rows of one page of a table (`GET …/rows?from&amp;count&amp;rowset`,\n`POST …/rows/by-keys`).",
+        "properties": {
+          "from": {
+            "description": "Grid position of the first row; `null` for `by-keys`.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "page": {
+            "$ref": "#/components/schemas/CompactTableSliceDto",
+            "description": "The rows and their maps."
+          },
+          "rowsetChanged": {
+            "description": "The request's `rowset` was given and is not the current one.",
+            "type": "boolean"
+          },
+          "rowsetToken": {
+            "description": "Token of the current row order.",
+            "type": "string"
+          },
+          "totalRows": {
+            "description": "Rows in the table.",
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "from",
+          "totalRows",
+          "rowsetToken",
+          "rowsetChanged",
+          "page"
+        ],
+        "type": "object"
+      },
       "CompactSubmissionTargetDto": {
         "description": "✎ perf-doc93: SubmissionTargetDto без повторів (`GET …/submission-targets/compact`): замість\nIReadOnlyList&lt;MonthColumnStatusDto&gt; SubmissionTargetDto.MonthColumns (колонка × стан) — стани місяців і таблиці «місяці в колонках»; колонки\nмісяців — IReadOnlyList&lt;MonthColumnRefDto&gt;? CompactSubmissionTargetDto.MonthColumnCodes. SubmissionTargetDto CompactSubmissionTargetDto.Expand() відновлює повну форму без втрат.",
         "properties": {
@@ -8688,6 +8746,17 @@
               "string"
             ]
           },
+          "paging": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/TablePagingDto",
+                "description": "doc-server-paging (PR 1): page response only - the paging settings and the page size for this table."
+              }
+            ]
+          },
           "permissions": {
             "oneOf": [
               {
@@ -8705,6 +8774,13 @@
               "$ref": "#/components/schemas/CompactRowDto"
             },
             "type": "array"
+          },
+          "rowsetToken": {
+            "description": "doc-server-paging (PR 1): page response only (`?rows=`, `rows=0` = frame) - token of the row order.",
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "slice": {
             "$ref": "#/components/schemas/TableSliceDto",
@@ -35101,6 +35177,29 @@
           "Count"
         ]
       },
+      "RowsByKeysRequest": {
+        "description": "doc-server-paging (PR 1): body of `POST …/rows/by-keys`.",
+        "properties": {
+          "rowKeys": {
+            "description": "Row keys (at most `Documents:Paging:MaxRows`).",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "rowset": {
+            "description": "Token the client holds; `null` - none.",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "rowKeys"
+        ],
+        "type": "object"
+      },
       "RunConsistencyCheckRequest": {
         "description": "Запит на прогін перевірки узгодженості.",
         "properties": {
@@ -43008,6 +43107,38 @@
           "PerPeriodInstance"
         ]
       },
+      "TablePagingDto": {
+        "description": "doc-server-paging (PR 1): Options `Documents:Paging` and the page size derived for one table.",
+        "properties": {
+          "cellBudget": {
+            "description": "Cells per page.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "maxRows": {
+            "description": "Largest page, and the most rows one request may ask for.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "minRows": {
+            "description": "Smallest page.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "pageRows": {
+            "description": "`clamp(floor(CellBudget / visible columns), MinRows, MaxRows)`.",
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "cellBudget",
+          "minRows",
+          "maxRows",
+          "pageRows"
+        ],
+        "type": "object"
+      },
       "TableRelationDto": {
         "description": "Зв'язок між таблицями версії, як його бачить редактор (`ФВ-2.12`,\n`ФВ-2.13`).",
         "properties": {
@@ -43396,6 +43527,38 @@
           "inputCells",
           "errorCount",
           "warningCount"
+        ],
+        "type": "object"
+      },
+      "TableTotalsDto": {
+        "description": "doc-server-paging (§4): totals row of a table (`GET …/tables/{id}/totals`).",
+        "properties": {
+          "columns": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/ColumnTotalDto"
+            },
+            "description": "Summed visible columns with at least one addend: column code to total.",
+            "type": "object"
+          },
+          "rowsetToken": {
+            "description": "Token of the row order the totals were read in.",
+            "type": "string"
+          },
+          "totalRows": {
+            "description": "Rows in the table.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "watermark": {
+            "description": "Highest row version read (base64, like `RowDto.RowVersion`): own edits at or below it are included.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "columns",
+          "watermark",
+          "totalRows",
+          "rowsetToken"
         ],
         "type": "object"
       },
@@ -63169,6 +63332,242 @@
         ]
       }
     },
+    "/api/v1/documents/{documentId}/tables/{tableInstanceId}/rows": {
+      "get": {
+        "description": "Same rights, masking and maps as the slice, only for these rows. Columns come from the frame\n(`/compact?rows=0`). rowset is the token the client's other pages were fetched with: if\nthe row order changed since, the page is of the CURRENT order and `rowsetChanged` is `true`.",
+        "parameters": [
+          {
+            "description": "Document.",
+            "in": "path",
+            "name": "documentId",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Table instance.",
+            "in": "path",
+            "name": "tableInstanceId",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Grid position of the first row, 0 or more.",
+            "in": "query",
+            "name": "from",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Rows, 1..`Documents:Paging:MaxRows`.",
+            "in": "query",
+            "name": "count",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Token of the client's pages; absent - none.",
+            "in": "query",
+            "name": "rowset",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompactRowsPageDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompactRowsPageDto"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompactRowsPageDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "doc-server-paging (PR 1): rows of the table at grid position from.",
+        "tags": [
+          "Cells"
+        ]
+      }
+    },
+    "/api/v1/documents/{documentId}/tables/{tableInstanceId}/rows/by-keys": {
+      "post": {
+        "parameters": [
+          {
+            "description": "Document.",
+            "in": "path",
+            "name": "documentId",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Table instance.",
+            "in": "path",
+            "name": "tableInstanceId",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/RowsByKeysRequest"
+              }
+            },
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RowsByKeysRequest"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RowsByKeysRequest"
+              }
+            }
+          },
+          "description": "Cancellation.",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompactRowsPageDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompactRowsPageDto"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompactRowsPageDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "doc-server-paging (PR 1): rows of the table by row key, in grid order; unknown keys are skipped.",
+        "tags": [
+          "Cells"
+        ]
+      }
+    },
     "/api/v1/documents/{documentId}/tables/{tableInstanceId}/rows/{rowKey}": {
       "delete": {
         "description": "Лише рядки, додані користувачем; лише поки аркуш у Draft/Rejected; право — те саме, що на створення рядка.\nРядка немає або його вже видалено — однакова 404 (нерозкриття).",
@@ -63285,6 +63684,81 @@
           }
         },
         "summary": "М'яко видаляє динамічний рядок таблиці (D3).",
+        "tags": [
+          "Cells"
+        ]
+      }
+    },
+    "/api/v1/documents/{documentId}/tables/{tableInstanceId}/totals": {
+      "get": {
+        "description": "Same rights and masking as the slice; a masked cell takes no part. Read lazily after the first screen.",
+        "parameters": [
+          {
+            "description": "Document.",
+            "in": "path",
+            "name": "documentId",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Table instance.",
+            "in": "path",
+            "name": "tableInstanceId",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TableTotalsDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TableTotalsDto"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/TableTotalsDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        },
+        "summary": "doc-server-paging §4: totals row of the whole table, with the watermark for own edits (R5).",
         "tags": [
           "Cells"
         ]

@@ -9663,6 +9663,155 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/documents/{documentId}/tables/{tableInstanceId}/rows": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * doc-server-paging (PR 1): rows of the table at grid position from.
+         * @description Same rights, masking and maps as the slice, only for these rows. Columns come from the frame
+         *     (`/compact?rows=0`). rowset is the token the client's other pages were fetched with: if
+         *     the row order changed since, the page is of the CURRENT order and `rowsetChanged` is `true`.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description Grid position of the first row, 0 or more. */
+                    from?: number;
+                    /** @description Rows, 1..`Documents:Paging:MaxRows`. */
+                    count?: number;
+                    /** @description Token of the client's pages; absent - none. */
+                    rowset?: string;
+                };
+                header?: never;
+                path: {
+                    /** @description Document. */
+                    documentId: number;
+                    /** @description Table instance. */
+                    tableInstanceId: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CompactRowsPageDto"];
+                        "text/json": components["schemas"]["CompactRowsPageDto"];
+                        "text/plain": components["schemas"]["CompactRowsPageDto"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/documents/{documentId}/tables/{tableInstanceId}/rows/by-keys": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** doc-server-paging (PR 1): rows of the table by row key, in grid order; unknown keys are skipped. */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Document. */
+                    documentId: number;
+                    /** @description Table instance. */
+                    tableInstanceId: number;
+                };
+                cookie?: never;
+            };
+            /** @description Cancellation. */
+            requestBody: {
+                content: {
+                    "application/*+json": components["schemas"]["RowsByKeysRequest"];
+                    "application/json": components["schemas"]["RowsByKeysRequest"];
+                    "text/json": components["schemas"]["RowsByKeysRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CompactRowsPageDto"];
+                        "text/json": components["schemas"]["CompactRowsPageDto"];
+                        "text/plain": components["schemas"]["CompactRowsPageDto"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/documents/{documentId}/tables/{tableInstanceId}/rows/{rowKey}": {
         parameters: {
             query?: never;
@@ -9737,6 +9886,63 @@ export interface paths {
                 };
             };
         };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/documents/{documentId}/tables/{tableInstanceId}/totals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * doc-server-paging §4: totals row of the whole table, with the watermark for own edits (R5).
+         * @description Same rights and masking as the slice; a masked cell takes no part. Read lazily after the first screen.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Document. */
+                    documentId: number;
+                    /** @description Table instance. */
+                    tableInstanceId: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["TableTotalsDto"];
+                        "text/json": components["schemas"]["TableTotalsDto"];
+                        "text/plain": components["schemas"]["TableTotalsDto"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -44541,6 +44747,19 @@ export interface components {
             /** @description Код виходу (кроку) методології, що пише колонку; `null` для `readBy`. */
             step: null | string;
         };
+        /** @description Total of one column. */
+        ColumnTotalDto: {
+            /**
+             * Format: int32
+             * @description How many cells took part.
+             */
+            count: number;
+            /**
+             * Format: decimal
+             * @description Sum of the addends.
+             */
+            sum: string;
+        };
         /** @description Група комірок однієї колонки з однаковим значенням. */
         CompactCellGroupDto: {
             /**
@@ -44604,6 +44823,28 @@ export interface components {
             x: null | boolean;
         };
         /**
+         * @description doc-server-paging (PR 1): rows of one page of a table (`GET …/rows?from&amp;count&amp;rowset`,
+         *     `POST …/rows/by-keys`).
+         */
+        CompactRowsPageDto: {
+            /**
+             * Format: int32
+             * @description Grid position of the first row; `null` for `by-keys`.
+             */
+            from: null | number;
+            /** @description The rows and their maps. */
+            page: components["schemas"]["CompactTableSliceDto"];
+            /** @description The request's `rowset` was given and is not the current one. */
+            rowsetChanged: boolean;
+            /** @description Token of the current row order. */
+            rowsetToken: string;
+            /**
+             * Format: int32
+             * @description Rows in the table.
+             */
+            totalRows: number;
+        };
+        /**
          * @description ✎ perf-doc93: SubmissionTargetDto без повторів (`GET …/submission-targets/compact`): замість
          *     IReadOnlyList&lt;MonthColumnStatusDto&gt; SubmissionTargetDto.MonthColumns (колонка × стан) — стани місяців і таблиці «місяці в колонках»; колонки
          *     місяців — IReadOnlyList&lt;MonthColumnRefDto&gt;? CompactSubmissionTargetDto.MonthColumnCodes. SubmissionTargetDto CompactSubmissionTargetDto.Expand() відновлює повну форму без втрат.
@@ -44661,9 +44902,12 @@ export interface components {
              *     сторінки; немає — сторінка остання.
              */
             nextCursor?: null | string;
+            paging?: null | components["schemas"]["TablePagingDto"];
             permissions?: null | components["schemas"]["CompactPermissionMapDto"];
             /** @description Рядки в тому самому порядку, що й у IReadOnlyList&lt;RowDto&gt; TableSliceDto.Rows. */
             rows: components["schemas"]["CompactRowDto"][];
+            /** @description doc-server-paging (PR 1): page response only (`?rows=`, `rows=0` = frame) - token of the row order. */
+            rowsetToken?: null | string;
             /** @description Зріз БЕЗ рядків (IReadOnlyList&lt;RowDto&gt; TableSliceDto.Rows порожній): колонки, мапи заборон, стилі тощо. */
             slice: components["schemas"]["TableSliceDto"];
             /**
@@ -57385,6 +57629,13 @@ export interface components {
          * @enum {unknown}
          */
         RowWindowSummaryKind: "Total" | "Average" | "Minimum" | "Maximum" | "Count";
+        /** @description doc-server-paging (PR 1): body of `POST …/rows/by-keys`. */
+        RowsByKeysRequest: {
+            /** @description Row keys (at most `Documents:Paging:MaxRows`). */
+            rowKeys: string[];
+            /** @description Token the client holds; `null` - none. */
+            rowset?: null | string;
+        };
         /** @description Запит на прогін перевірки узгодженості. */
         RunConsistencyCheckRequest: {
             /** @description Причина; обов'язкова, потрапляє в журнал безпеки (`aud.SecurityEvent`). */
@@ -60959,6 +61210,29 @@ export interface components {
          * @enum {unknown}
          */
         TableLayoutKind: "MonthsInColumns" | "MonthsInRows" | "Static" | "PerPeriodInstance";
+        /** @description doc-server-paging (PR 1): Options `Documents:Paging` and the page size derived for one table. */
+        TablePagingDto: {
+            /**
+             * Format: int32
+             * @description Cells per page.
+             */
+            cellBudget: number;
+            /**
+             * Format: int32
+             * @description Largest page, and the most rows one request may ask for.
+             */
+            maxRows: number;
+            /**
+             * Format: int32
+             * @description Smallest page.
+             */
+            minRows: number;
+            /**
+             * Format: int32
+             * @description `clamp(floor(CellBudget / visible columns), MinRows, MaxRows)`.
+             */
+            pageRows: number;
+        };
         /**
          * @description Зв'язок між таблицями версії, як його бачить редактор (`ФВ-2.12`,
          *     `ФВ-2.13`).
@@ -61189,6 +61463,22 @@ export interface components {
              * @description `null` — не перевіряли; інакше — скільки попереджень.
              */
             warningCount: null | number;
+        };
+        /** @description doc-server-paging (§4): totals row of a table (`GET …/tables/{id}/totals`). */
+        TableTotalsDto: {
+            /** @description Summed visible columns with at least one addend: column code to total. */
+            columns: {
+                [key: string]: components["schemas"]["ColumnTotalDto"];
+            };
+            /** @description Token of the row order the totals were read in. */
+            rowsetToken: string;
+            /**
+             * Format: int32
+             * @description Rows in the table.
+             */
+            totalRows: number;
+            /** @description Highest row version read (base64, like `RowDto.RowVersion`): own edits at or below it are included. */
+            watermark: string;
         };
         /** @description Картка шаблону. */
         TemplateCard: {
