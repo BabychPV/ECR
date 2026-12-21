@@ -154,6 +154,49 @@ public sealed class ReportViewGenerationWorkTests : IAsyncLifetime
     }
 
     /// <summary>
+    /// Review HIGH (#1446): a view written by anything other than this generator since it stored the fingerprint - an older
+    /// generator after a rollback (deploy N+1, roll back to N, redeploy N+1), a manual ALTER VIEW - is regenerated, not
+    /// skipped, although the inputs did not change. The other template stays skipped.
+    /// </summary>
+    [Fact]
+    [Trait("Requirement", "ФВ-10.2")]
+    public async Task A_view_rewritten_outside_the_generator_is_regenerated_not_skipped()
+    {
+        var a = await CreateTemplateAsync("RA", [
+            (TemplateLayout.PerMonthCopies, TableLayoutKind.PerPeriodInstance, [new Col("N1", CellDataType.Decimal), new Col("S1", CellDataType.String)]),
+        ]);
+        var b = await CreateTemplateAsync("RB", [
+            (TemplateLayout.PerMonthCopies, TableLayoutKind.PerPeriodInstance, [new Col("N1", CellDataType.Decimal)]),
+        ]);
+        var first = await RunAllAsync();
+        Assert.Equal(["Skipped"], (await RunAllAsync()).Template);
+
+        var stableA = first.Stable.Where(x => x.View.StartsWith($"v_{a.TemplateCode}_", StringComparison.Ordinal)).Select(x => x.View).ToList();
+        var templateA = (await ViewsAsync($"v_{a.TemplateCode}_"))
+            .Where(v => !v.EndsWith("_m", StringComparison.Ordinal) && !stableA.Contains(v)).ToList();
+        Assert.NotEmpty(stableA);
+        Assert.NotEmpty(templateA);
+        var before = await SnapshotAsync([$"v_{a.TemplateCode}_"]);
+        var bDates = await ModifyDatesAsync(await ViewsAsync($"v_{b.TemplateCode}_"));
+
+        // "Rollback": another writer leaves both views in a different shape (same inputs, same fingerprint).
+        foreach (var view in new[] { templateA[0], stableA[0] })
+        {
+            var old = new System.Text.RegularExpressions.Regex(@"CREATE\s+(OR\s+ALTER\s+)?VIEW", System.Text.RegularExpressions.RegexOptions.IgnoreCase)
+                .Replace(before.Views[view], "ALTER VIEW", 1);
+            await ExecAsync(old + "\n-- written by an older generator");
+        }
+
+        var after = await RunAllAsync();
+        Assert.Contains("Altered", after.Template);
+        Assert.Contains(after.Stable, x => x.View == stableA[0] && x.Action == "Altered");
+        Assert.Equal(before.Views, (await SnapshotAsync([$"v_{a.TemplateCode}_"])).Views);
+        Assert.Contains(after.Stable, x => x.View.StartsWith($"v_{b.TemplateCode}_", StringComparison.Ordinal) && x.Action == "Skipped");
+        Assert.Equal(bDates, await ModifyDatesAsync(await ViewsAsync($"v_{b.TemplateCode}_")));
+        Assert.Equal(["Skipped"], (await RunAllAsync()).Template);
+    }
+
+    /// <summary>
     /// AC-P: the number of SQL statements the procedure executes for a view is the same for a table of 1 column and of 40
     /// columns (each executed statement returns its plan under <c>SET STATISTICS XML ON</c>). Before the set-based rewrite the
     /// column loop ran ~4 statements per column.
@@ -178,13 +221,15 @@ public sealed class ReportViewGenerationWorkTests : IAsyncLifetime
     }
 
     /// <summary>
-    /// The calculation is not blocked by a generation: a generation of both procedures held open in a transaction (Sch-M on
-    /// its views, rpt.ViewSlot rows, the template applock of the stable views) does not stop what a recalculation step does -
-    /// cell writes, reads of the template metadata and the calc tables - within a 2 s lock timeout.
+    /// Guard, not evidence of the speed-up (review MED #1446): it passes on main too. The generation never held a lock the
+    /// calculation needs - the 36 s month press during IReportViewsJob was CPU/IO contention of the per-column loop, which
+    /// AC-3 measures on a copy of live. The guard keeps it that way: a generation of both procedures held open in a
+    /// transaction (Sch-M on its views, rpt.ViewSlot and rpt.ViewFingerprint rows, the template applock) does not stop what a
+    /// recalculation step does - cell writes, reads of the template metadata and the calc tables - within a 2 s lock timeout.
     /// </summary>
     [Fact]
     [Trait("Requirement", "ФВ-10.2")]
-    public async Task An_open_generation_does_not_hold_locks_the_calculation_needs()
+    public async Task Guard_an_open_generation_holds_no_lock_the_calculation_needs()
     {
         var doc = await new TestDocumentBuilder(_sql.ConnectionString).BuildAsync(columnCount: 3, rowCount: 2,
             layoutKind: TableLayoutKind.MonthsInColumns, monthColumns: 12);
