@@ -163,8 +163,11 @@ public sealed class LayerRulesTests
             .Select(x => $"{x.Path}:{x.Line}  {x.Text.Trim()}")
             .ToList();
 
+    // ⚠ Case-insensitive: a raw SQL `WHERE` (multi-line raw strings reach the rule as code lines) bounds the query
+    // exactly like a C# `where`; a case-sensitive pattern flagged a legitimate bounded query.
     private static readonly System.Text.RegularExpressions.Regex Rule6Bounded = new(
-        @"\.Where\(|\.Take\(|\bwhere\b|SqlQueryRaw");
+        @"\.Where\(|\.Take\(|\bwhere\b|SqlQueryRaw",
+        System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage1)]

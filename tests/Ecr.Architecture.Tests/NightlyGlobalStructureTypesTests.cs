@@ -199,7 +199,10 @@ public sealed partial class NightlyGlobalStructureTypesTests
     [GeneratedRegex(@"TemplateVersionId:\s*0\s*,(?:(?!TemplateVersionId:)[\s\S]){0,600}?EntityType:\s*(?<expr>[^,\r\n)]+)")]
     private static partial Regex NamedWriter();
 
-    [GeneratedRegex(@"INSERT\s+INTO\s+aud\.StructureChange[\s\S]{0,400}?VALUES\s*\(\s*@\w+\s*,\s*0\s*,\s*N'(?<type>[^']+)'")]
+    // ⚠ Case-insensitive: SQL keywords are; a lower-case `insert into aud.StructureChange` must not slip past the guard.
+    [GeneratedRegex(
+        @"INSERT\s+INTO\s+aud\.StructureChange[\s\S]{0,400}?VALUES\s*\(\s*@\w+\s*,\s*0\s*,\s*N'(?<type>[^']+)'",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex RawWriter();
 
     [GeneratedRegex(@"const\s+string\s+\w+\s*=\s*""(?<value>[^""]*)""")]
