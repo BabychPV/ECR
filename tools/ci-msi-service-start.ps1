@@ -120,17 +120,11 @@ $jobs = Resolve-JobExecutionConfig -WorkerEnabled ([bool] (Get-Service EcrWorker
 foreach ($name in $jobs.Set.Keys) { Set-ServiceEnvironmentVariable -ServiceName 'EcrApi' -Name $name -Value $jobs.Set[$name] }
 
 foreach ($name in 'EcrApi', 'EcrWorker') {
-    $key = "HKLM:\SYSTEM\CurrentControlSet\Services\$name"
-    $entries = @((Get-ItemProperty $key -Name Environment).Environment)
-    # Known defect of deploy-ecr.ps1 (found by this job, run 50861744069): on a fresh install
-    # Set-ServiceEnvironmentVariable gets $existing = $null (an `if` expression unrolls @()), the
-    # merge keeps that $null as an empty first entry, and SCM stops reading REG_MULTI_SZ at the first
-    # empty string - the service then sees none of the variables. Removed here until deploy-ecr.ps1
-    # is fixed; the warning keeps the defect visible on every run.
+    $entries = @((Get-ItemProperty "HKLM:\SYSTEM\CurrentControlSet\Services\$name" -Name Environment).Environment)
+    # SCM stops reading REG_MULTI_SZ at the first empty string, so an empty entry hides every
+    # variable after it (deploy-ecr.ps1 defect fixed in #1459, found by this job in run 50861744069).
     if (@($entries | Where-Object { -not $_ }).Count) {
-        Write-Host "::warning::$name Environment written by deploy-ecr.ps1 functions has an empty entry (SCM would ignore every variable after it); removed by the CI job - deploy-ecr.ps1 needs the fix."
-        $entries = [string[]] @($entries | Where-Object { $_ })
-        Set-ItemProperty -Path $key -Name Environment -Value $entries -Type MultiString
+        throw "$name Environment written by the deploy-ecr.ps1 functions has an empty entry (SCM would pass no variables after it)"
     }
     # Names only: the connection string is not printed.
     Write-Host "  $name Environment: $(($entries | ForEach-Object { $_.Split('=')[0] }) -join ', ')"
