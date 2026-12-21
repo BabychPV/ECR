@@ -180,7 +180,6 @@ public sealed class CalcSubjectStreamQueryTests
     /// <summary>fx-stream-clone-viewcolumns-422: only Input view columns must be columns of the stream query.</summary>
     [Theory]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
-    [Trait("Requirement", "fx-stream-clone-viewcolumns-422")]
     [InlineData("Output", "ANY_OUTPUT", null)]
     [InlineData("Permit", "PermitNumber", null)]
     [InlineData("Permit", "Volume", "viewColumns.sourceName")]
