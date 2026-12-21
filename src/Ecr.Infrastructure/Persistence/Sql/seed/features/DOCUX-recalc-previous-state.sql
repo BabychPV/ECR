@@ -1,0 +1,17 @@
+-- DOCUX:recalc-previous-state ── integ-recalc-atomic-visibility (рішення людини 21.12): поки перерахунок не перемкнув місяць, видно попередній стан ──
+INSERT INTO #I18N ([Key], Lang, Val)
+SELECT v.[Key], v.Lang, v.Val
+  FROM (VALUES
+    (N'calcStatus.previousStateShown', N'ru', N'Идёт перерасчёт: показаны прежние результаты расчёта, пока не готовы новые.'),
+    (N'calcStatus.previousStateShown', N'kz', N'Қайта есептеу жүріп жатыр: жаңалары дайын болғанша бұрынғы есептеу нәтижелері көрсетілген.')
+       ) AS v ([Key], Lang, Val)
+OPTION (RECOMPILE);
+GO
+INSERT INTO #UiEn ([Key], Lang, Val, Scope)
+SELECT v.[Key], v.Lang, v.Val, v.Scope
+  FROM (VALUES
+    (N'calcStatus.previousStateShown', N'en', N'Recalculating: the previous calculation results are shown until the new ones are ready.', 1)
+       ) AS v ([Key], Lang, Val, Scope)
+OPTION (RECOMPILE);
+GO
+-- DOCUX:recalc-previous-state ── кінець секції ──

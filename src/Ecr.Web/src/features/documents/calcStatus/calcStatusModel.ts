@@ -75,6 +75,25 @@ function originOf(kind: string, own: boolean, by: string | null): JobOrigin {
   return { kind: known, own, by };
 }
 
+/**
+ * integ-recalc-atomic-visibility (human decision 21.12): a recalculation publishes each month in ONE switch, so while a running
+ * job still has the shown month ahead, the screen shows that month's previous calculated state. "Ahead" from the contract's
+ * fields (no plan list in it): the job's current month is the shown month, or - a run of several steps - a later month of the
+ * same year (a skipped unchanged month also keeps its previous state, so the note is true for it as well). A year-layout
+ * document shows the whole year: any running month of that year.
+ */
+export function showsPreviousState(server: DocumentCalcStatus | undefined, periodKey: number): boolean {
+  if (server === undefined) return false;
+  const yearOf = (key: number): number => Math.floor(key / 100);
+  return server.activeJobs.some((job) => {
+    const current = job.currentPeriodKey;
+    if (job.state !== 'Running' || current === null) return false;
+    if (server.year !== null) return yearOf(current) === server.year;
+    if (current === periodKey) return true;
+    return (job.stepTotal ?? 1) > 1 && yearOf(current) === yearOf(periodKey) && current < periodKey;
+  });
+}
+
 /** Which task to show: the one being calculated is more important than the queue; own — over foreign. */
 function pickJob(jobs: readonly CalcActiveJob[]): CalcActiveJob | undefined {
   const rank = (job: CalcActiveJob): number => (job.state === 'Running' ? 0 : 2) + (job.own ? 0 : 1);

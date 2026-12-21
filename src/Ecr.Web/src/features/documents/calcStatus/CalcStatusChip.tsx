@@ -5,7 +5,16 @@ import { formatMonthName } from '@/shared/format';
 import { t } from '@/shared/i18n';
 import { badgeLook } from '@/shared/ui/StatusBadge';
 import { DisabledReason } from '@/features/common/DisabledReason';
-import { calcStatusOf, type CalcStatusView, type CardStaleness, type JobOrigin, type LocalRecalc, type LockedReason } from './calcStatusModel';
+import { NoticeSlot } from '../notices/NoticeSlot';
+import {
+  calcStatusOf,
+  showsPreviousState,
+  type CalcStatusView,
+  type CardStaleness,
+  type JobOrigin,
+  type LocalRecalc,
+  type LockedReason,
+} from './calcStatusModel';
 import { useDocumentCalcStatus } from './useDocumentCalcStatus';
 
 export { CalcStatusPollMs } from './useDocumentCalcStatus';
@@ -100,6 +109,7 @@ export function CalcStatusChip({
   const detailId = useId();
   const view = calcStatusOf(server, card, local);
   const { status } = view;
+  const previousState = showsPreviousState(server, periodKey);
 
   const notes = recalculatedAfterInputClosed
     ? [...notesOf(view), t('calcStatus.recalculatedAfterInputClosed')]
@@ -223,6 +233,13 @@ export function CalcStatusChip({
           {`ⓘ ${note}`}
         </Text>
       ))}
+      {previousState && (
+        <NoticeSlot id="calc-previous-state" priority={6} tone="info" text={t('calcStatus.previousStateShown')} testId="notice-calc-previous-state">
+          <Text size="xs" c="dimmed" data-testid="calc-previous-state">
+            {`ⓘ ${t('calcStatus.previousStateShown')}`}
+          </Text>
+        </NoticeSlot>
+      )}
     </Group>
   );
 }
