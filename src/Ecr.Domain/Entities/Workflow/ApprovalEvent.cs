@@ -24,6 +24,12 @@ public enum ApprovalAction : byte
 
     /// <summary>Відкликання поданого автором, доки жоден крок не підписано (<c>BE-31</c>).</summary>
     Recall = 6,
+
+    /// <summary>
+    /// PI values were written into the submitted sheet after submission (integ-submitted-sheet-receives-pi): the state stays
+    /// <c>Submitted</c>; the reason carries the number of changed cells.
+    /// </summary>
+    SourceRefreshed = 7,
 }
 
 /// <summary>

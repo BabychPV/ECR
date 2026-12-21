@@ -8702,6 +8702,48 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                     b.ToTable("ApprovalStep", "wf");
                 });
 
+            modelBuilder.Entity("Ecr.Domain.Entities.Workflow.SheetSourceRefresh", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
+
+                    b.Property<int>("ChangedCells")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime?>("CompletedAt")
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<long>("DocumentId")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("JobId")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<int>("PeriodKey")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("RequestedAt")
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<int?>("RequestedByUserId")
+                        .HasColumnType("int");
+
+                    b.Property<byte>("Status")
+                        .HasColumnType("tinyint");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("DocumentId", "PeriodKey", "Status")
+                        .HasDatabaseName("IX_SheetSourceRefresh_DocPeriodStatus");
+
+                    b.ToTable("SheetSourceRefresh", "wf");
+                });
+
             modelBuilder.Entity("Ecr.Domain.Entities.Workflow.SubmissionSnapshot", b =>
                 {
                     b.Property<long>("Id")

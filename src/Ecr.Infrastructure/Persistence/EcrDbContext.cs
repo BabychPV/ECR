@@ -215,6 +215,7 @@ public sealed class EcrDbContext(DbContextOptions<EcrDbContext> options)
     public DbSet<ApprovalStep> ApprovalSteps => Set<ApprovalStep>();
     public DbSet<ApprovalState> ApprovalStates => Set<ApprovalState>();
     public DbSet<ApprovalEvent> ApprovalEvents => Set<ApprovalEvent>();
+    public DbSet<SheetSourceRefresh> SheetSourceRefreshes => Set<SheetSourceRefresh>();
     public DbSet<ValidationResult> ValidationResults => Set<ValidationResult>();
     public DbSet<SubmissionSnapshot> SubmissionSnapshots => Set<SubmissionSnapshot>();
 
