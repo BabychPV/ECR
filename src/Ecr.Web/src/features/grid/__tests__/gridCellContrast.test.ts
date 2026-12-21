@@ -177,16 +177,21 @@ describe('Контраст тексту в комірці сітки (ФВ-14.17
     const packageOnly = parseCss(PackageCss);
     const chain = cellChain('dark', null);
 
+    // RevoGrid 4.35 no longer hardcodes `rgba(0, 0, 0, 0.87)` on the cell: it sets `var(--rg-theme-text)`, declared on
+    // `revo-grid` as `var(--revo-grid-text, black)` (the `compact` theme is the light scheme). The guarantee is the same:
+    // the package alone paints the operator's text dark on the dark body.
     const rawText = declared(packageOnly, chain, 'color') ?? '';
-    expect(rawText).toBe('rgba(0, 0, 0, 0.87)');
+    expect(rawText).toBe('var(--rg-theme-text)');
+    expect(resolveVar(packageOnly, chain, rawText)).toBe('black');
 
-    const onDarkBody = flatten(rawText, themeSurface.dark.body);
+    const onDarkBody = flatten('#000000', themeSurface.dark.body);
     expect(contrast(onDarkBody, themeSurface.dark.body)).toBeCloseTo(1.35, 1);
 
-    // And the state fill likewise lost to the package: `.rgCell.disabled`.
-    expect(declared(packageOnly, cellChain('dark', 'calculated'), 'background-color')).toBe(
-      '#f7f7f7',
-    );
+    // And the state fill likewise lost to the package: `.rgCell.disabled` (4.11: `#f7f7f7`; 4.35: the theme variable
+    // `--rg-theme-cell-disabled-bg`, a translucent gray) - one fill for every read-only state.
+    const calculated = cellChain('dark', 'calculated');
+    const rawFill = declared(packageOnly, calculated, 'background-color') ?? '';
+    expect(resolveVar(packageOnly, calculated, rawFill)).toBe('rgba(0, 0, 0, 0.07)');
 
     // Our stylesheet exists and overrides both declarations.
     expect(parseCss(AppCss).length).toBeGreaterThan(0);
