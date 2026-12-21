@@ -325,8 +325,10 @@ public sealed class RecalculationSwitchIntegrityTests(SqlServerFixture sql)
     /// <summary>Waits until the session waits for an application lock; <c>false</c> after 30 s.</summary>
     private async Task<bool> WaitUntilWaitingAsync(int session)
     {
+        // Polls the condition (the lock wait in sys.dm_tran_locks) every 25 ms up to the deadline.
         var deadline = DateTime.UtcNow.AddSeconds(30);
-        while (DateTime.UtcNow < deadline)
+        using var poll = new PeriodicTimer(TimeSpan.FromMilliseconds(25));
+        do
         {
             if (await CountAsync(
                     "SELECT COUNT(*) FROM sys.dm_tran_locks WHERE resource_type = 'APPLICATION' AND request_status = 'WAIT' " +
@@ -334,9 +336,8 @@ public sealed class RecalculationSwitchIntegrityTests(SqlServerFixture sql)
             {
                 return true;
             }
-
-            await Task.Delay(25);
         }
+        while (DateTime.UtcNow < deadline && await poll.WaitForNextTickAsync());
 
         return false;
     }
