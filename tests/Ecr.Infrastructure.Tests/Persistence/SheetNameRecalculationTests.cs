@@ -437,10 +437,13 @@ public sealed class SheetNameRecalculationTests(SqlServerFixture sql)
 
         using var preempt = new CancellationTokenSource();
         var scopes = 0;
+        string? held = null;
         world.BeforeScope = () =>
         {
             if (++scopes == 2)
             {
+                // View 1 was computed and is held unwritten for the switch (the overlay of this step).
+                held = Held(world.Doc, world.Doc.RowIds[0]);
                 preempt.Cancel();
                 preempt.Token.ThrowIfCancellationRequested();
             }
@@ -456,6 +459,15 @@ public sealed class SheetNameRecalculationTests(SqlServerFixture sql)
         Assert.Null(await TextAsync(world.Doc, copyRow));
         Assert.False(await MarkedAsync(world.Doc, world.Doc.SheetCode));
         Assert.False(await CopyMarkedAsync(world.Doc, copy.SheetCopyId));
+        Assert.Equal("Vessel 1", held);
+
+        // The next run writes both views in its switch and marks both submitted sheets.
+        await world.RunRecalculationJobAsync(new RecalculationRequest(
+            world.Doc.ProjectId, world.Doc.DocumentId, world.Doc.PeriodKey.Value, TriggeredByUserId: UserId));
+        Assert.Equal("Vessel 1", await TextAsync(world.Doc, world.Doc.RowIds[0]));
+        Assert.Equal("Vessel 2", await TextAsync(world.Doc, copyRow));
+        Assert.True(await MarkedAsync(world.Doc, world.Doc.SheetCode));
+        Assert.True(await CopyMarkedAsync(world.Doc, copy.SheetCopyId));
     }
 
     /// <remarks>
@@ -481,14 +493,25 @@ public sealed class SheetNameRecalculationTests(SqlServerFixture sql)
             Ecr.Domain.Errors.ErrorCodes.SheetBusy, "Аркуш подається.",
             new Dictionary<string, object?> { ["messageKey"] = "err.ECR-DOC-4091.sheetBeingSubmitted" });
         SwitchFailingStore? store = null;
+        string? held = null;
         var thrown = await Record.ExceptionAsync(() => world.RunRecalculationJobAsync(
             new RecalculationRequest(world.Doc.ProjectId, world.Doc.DocumentId, world.Doc.PeriodKey.Value, TriggeredByUserId: UserId),
+            calculationRunner: new ProbeRunner(() => held = Held(world.Doc, copyRow)),
             results: inner => store = new SwitchFailingStore(inner, busy)));
 
         Assert.IsType<JobDeferredException>(thrown);
         Assert.True(store!.Switches > 1, "перемикання мало повторюватися (Y1-02)");
         Assert.Null(await TextAsync(world.Doc, copyRow));
         Assert.False(await CopyMarkedAsync(world.Doc, copy.SheetCopyId));
+
+        // The formula was computed and held for the switch (the methodologies read it), only never committed.
+        Assert.Equal("Vessel 2", held);
+
+        // The deferred job's next run switches: it writes the copy and marks it.
+        await world.RunRecalculationJobAsync(new RecalculationRequest(
+            world.Doc.ProjectId, world.Doc.DocumentId, world.Doc.PeriodKey.Value, TriggeredByUserId: UserId));
+        Assert.Equal("Vessel 2", await TextAsync(world.Doc, copyRow));
+        Assert.True(await CopyMarkedAsync(world.Doc, copy.SheetCopyId));
     }
 
     /// <remarks>
@@ -1083,6 +1106,12 @@ public sealed class SheetNameRecalculationTests(SqlServerFixture sql)
         return result is null or DBNull ? null : (string)result;
     }
 
+    /// <summary>The step's unwritten formula value of the row (the overlay of the running step), read where the step runs.</summary>
+    private static string? Held(TestDocument doc, long rowId)
+        => FormulaOverlay.PendingIn([doc.PeriodKey.Value], [doc.TableDefId])
+            .SingleOrDefault(c => c.Address.TableRowId == rowId && c.Address.ColumnDefId == doc.ColumnDefIds[0])
+            ?.Value.ValueString;
+
     private static void SetId(object entity, int id)
         => typeof(Entity<int>).GetProperty("Id")!.SetValue(entity, id);
 
@@ -1302,6 +1331,18 @@ public sealed class SheetNameRecalculationTests(SqlServerFixture sql)
         public Task<IReadOnlyList<CalculationResultRow>> ReadRunAsync(
             long calculationRunId, long documentId, int periodKey, CurrentResultFilter filter, CancellationToken ct)
             => inner.ReadRunAsync(calculationRunId, documentId, periodKey, filter, ct);
+    }
+
+    /// <summary>The methodology phase as a probe: runs where the step's methodologies run (formulas computed, not switched).</summary>
+    private sealed class ProbeRunner(Action probe) : ICalculationRunner
+    {
+        public Task<ModuleProfile> RunAsync(
+            long calculationRunId, long documentId, PeriodKey periodKey,
+            IReadOnlyList<CalculationBindingRef> bindings, IJobProgress progress, CancellationToken ct)
+        {
+            probe();
+            return Task.FromResult(new ModuleProfile());
+        }
     }
 
     /// <summary>Оркестратор методологій без прив'язок: прогін методологій порожній.</summary>
