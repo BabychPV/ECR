@@ -5,8 +5,8 @@ import { signIn } from './multiSheet';
 /**
  * doc-server-paging AC-E2E: a synthetic 6 500-row document in the REAL grid against the live stand.
  * Path: open (one paged request, never the whole table) → scroll to the end (the placeholders fill with the last rows) →
- * edit a row far down (saved, keyed by rowKey) → filter on «Apply» (server query on a table larger than one page) →
- * clear → export is still the full server-side export (every row, the edit included).
+ * edit a row far down (saved, keyed by rowKey) → export is still the full server-side export (every row, the edit
+ * included) → filter on «Apply» (server query on a table larger than one page) → clear.
  *
  * Arrange is API only, like `excelImportRoundTrip.spec.ts`: own template (one Dynamic table, 20 columns, so a page holds
  * `CellBudget / 20` rows and the table spans many pages), project, document; the 6 500 rows are created by `PATCH /cells`
@@ -218,8 +218,16 @@ function workbookText(book: Buffer): Map<string, string> {
   return parts;
 }
 
-const cellAt = (page: Page, col: number, row: number) =>
-  page.locator(`revo-grid revogr-data[type="rgRow"] .rgCell[data-rgcol="${String(col)}"][data-rgrow="${String(row)}"]`);
+/**
+ * A data cell by grid row. The first column (NAME) is in the pinned section (`colPinStart`) and the rest in the scrolling
+ * one (`rgCol`); RevoGrid numbers `data-rgcol` from 0 in EACH section (as `gridFrozenColumns.spec.ts` reads it), so
+ * col 0 = NAME (pinned), col 1 = QTY (first scrolling column). Run 50921075388 showed both sections' row-0 cells under an
+ * unscoped selector: two different columns of one row, not a duplicated row.
+ */
+const cellAt = (page: Page, col: 0 | 1, row: number) =>
+  page.locator(
+    `revo-grid revogr-viewport-scroll.${col === 0 ? 'colPinStart' : 'rgCol'} revogr-data[type="rgRow"] .rgCell[data-rgcol="0"][data-rgrow="${String(row)}"]`,
+  );
 
 async function scrollToRow(page: Page, row: number): Promise<void> {
   await page.locator('revo-grid:visible').first().evaluate(async (grid, at) => {
@@ -275,7 +283,21 @@ test.describe('doc-server-paging: 6 500-row document', () => {
       .poll(async () => (await sliceOf(page, arranged)).rows.find((row) => row.rowKey === rowKeyOf(far))?.cells['NAME'], { timeout: 60_000 })
       .toBe('Edited far row');
 
-    // 4. Filter on Apply (QTY > 6 400): the 100 last rows match, counted over the WHOLE table.
+    // 4. Export unchanged: the server builds the workbook from the whole table, not from the grid's pages.
+    const parts = workbookText(await exportWorkbook(page, arranged));
+    const text = [...parts.values()].join('\n');
+    for (const n of [1, 3250, Rows - 1, Rows]) {
+      expect(text, `row ${String(n)} in the workbook`).toContain(nameOf(n));
+    }
+    expect(text, 'the edit in the workbook').toContain('Edited far row');
+    expect(text, 'the overwritten value is gone').not.toContain(`>${nameOf(far)}<`);
+    const sheetRows = [...parts.entries()]
+      .filter(([name]) => name.startsWith('xl/worksheets/'))
+      .map(([, xml]) => (xml.match(/<(?:\w+:)?row[\s>]/g) ?? []).length);
+    expect(Math.max(...sheetRows), `worksheet rows ${JSON.stringify(sheetRows)}`).toBeGreaterThanOrEqual(Rows);
+
+    // 5. Filter on Apply (QTY > 6 400): the 100 last rows match, counted over the WHOLE table (server query on a table
+    // larger than one page). Last, because it needs the query bar (#1416) and the server query (paging part 4).
     const bar = page.locator('[data-table-query-bar]');
     await expect(bar).toBeVisible();
     await bar.locator('[data-tq-add]').click();
@@ -288,18 +310,5 @@ test.describe('doc-server-paging: 6 500-row document', () => {
     await bar.locator('[data-tq-clear]').click();
     await expect(cellAt(page, 0, 0)).toHaveText(nameOf(1), { timeout: 10_000 });
     expect(tableCalls.filter(whole), 'the grid read the whole table').toEqual([]);
-
-    // 5. Export unchanged: the server builds the workbook from the whole table, not from the grid's pages.
-    const parts = workbookText(await exportWorkbook(page, arranged));
-    const text = [...parts.values()].join('\n');
-    for (const n of [1, 3250, Rows - 1, Rows]) {
-      expect(text, `row ${String(n)} in the workbook`).toContain(nameOf(n));
-    }
-    expect(text, 'the edit in the workbook').toContain('Edited far row');
-    expect(text, 'the overwritten value is gone').not.toContain(`>${nameOf(far)}<`);
-    const sheetRows = [...parts.entries()]
-      .filter(([name]) => name.startsWith('xl/worksheets/'))
-      .map(([, xml]) => (xml.match(/<(?:\w+:)?row[\s>]/g) ?? []).length);
-    expect(Math.max(...sheetRows), `worksheet rows ${JSON.stringify(sheetRows)}`).toBeGreaterThanOrEqual(Rows);
   });
 });
