@@ -177,17 +177,15 @@ public sealed class ValidateDocumentSubmitParityTests
     }
 
     /// <summary>
-    /// S-19 (lane/fx-scenarios-validation-count, AC-1): the CI flake «Expected 3, Actual 2» of
-    /// <c>DataEntryScenarios.Валідація_віддає_повідомлення_а_не_лише_кількість</c>, reproduced without timing.
-    /// <c>POST …/validate</c> runs while the PATCH's own formula/recalculation job is still live, so its answer and the saved
-    /// summary carry the transient gate <c>ownRecalculationPending</c>. The job ends before <c>GET …/validation</c>, and the
-    /// reader recounts transient gates live (<c>SheetMonthState.Reconcile</c>, live b39 A): the gate is gone, the persistent
-    /// findings stay. Nothing replaced the stored summary (one save, no revalidation): the difference is the reader's live gate,
-    /// not <c>RecalculationRevalidation</c>.
+    /// S-19 (fx-scenarios-validation-count, folded into lane/fx-validation-stored-count-transient): "Check" runs while the
+    /// PATCH's own formula job is live, so its answer carries the transient gate <c>ownRecalculationPending</c>; the job ends
+    /// before Issues is read, and the reader recounts the gate live (gone). The stored counts (list row, summary) must equal
+    /// the Issues count after the job — so they leave the gate out — while the gate stays in <c>MessagesJson</c> for the
+    /// reader. On main the stored <c>ErrorCount</c> was 2 against 1 error in Issues (the CI flake «Expected 3, Actual 2»).
     /// </summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage1)]
-    public async Task S19_ворота_власного_перерахунку_є_у_відповіді_Перевірити_і_зникають_при_читанні_після_задачі()
+    public async Task S19_збережена_кількість_помилок_дорівнює_Issues_після_задачі_а_ворота_лишаються_в_повідомленнях()
     {
         // A persistent finding (orphaned rows) and the transient gate while the job is live.
         _rows.GetOrphanedRowIdsAsync(DocumentId, Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>())
@@ -213,11 +211,12 @@ public sealed class ValidateDocumentSubmitParityTests
 
         var read = (await reader.ReadAsync(DocumentId, new PeriodKey(Period), CancellationToken.None))!.Messages;
 
-        Assert.Equal(2, posted.Count);
         Assert.Contains(posted, m => m.MessageKey == SourceCascadePendingCheck.OwnRecalculationMessageKey);
-        Assert.Equal(posted.Count - 1, read.Count);
         Assert.DoesNotContain(read, Ecr.Application.Documents.Issues.SheetMonthState.IsTransientGate);
         Assert.Contains(read, m => m.MessageKey == SubmitBlockChecks.OrphanedRowsMessageKey);
+        Assert.Equal(read.Count(m => m.Severity == ValidationSeverity.Error), _saved!.ErrorCount);
+        Assert.Equal(read.Count(m => m.Severity == ValidationSeverity.Warning), _saved.WarningCount);
+        Assert.Contains(SourceCascadePendingCheck.OwnRecalculationMessageKey, _saved.MessagesJson, StringComparison.Ordinal);
         await _results.Received(1).SaveAsync(Arg.Any<ValidationSummary>(), Arg.Any<CancellationToken>());
     }
 }

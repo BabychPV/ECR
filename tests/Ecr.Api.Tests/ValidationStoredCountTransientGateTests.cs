@@ -32,7 +32,7 @@ namespace Ecr.Api.Tests;
 /// <para>
 /// The job is a synthetic <c>itg.JobProgress</c> row (the job code of <c>IFormulaRecalculationJob</c>, no lane): the test host
 /// queue is Quartz, so no executor takes it, and the gate reads only its state (as <c>SubmitApproveCascadePendingHttpTests</c>).
-/// The document, its period, rule and user are created in the test.
+/// The template, document, its period, rule and user are created in the test (two cases: AC-U).
 /// </para>
 /// </remarks>
 [Collection("SqlServer")]
@@ -40,12 +40,16 @@ public sealed class ValidationStoredCountTransientGateTests(SqlServerFixture sql
 {
     private const string Password = "Stored-Count-Gate-2026!";
 
-    [Fact]
+    // AC-U: each case builds its own template; two periods of different years and two row modes.
+    [Theory]
+    [InlineData(202601, TableRowMode.Fixed)]
+    [InlineData(202512, TableRowMode.Mixed)]
     [Trait(TestCategories.Stage, TestCategories.Stage3)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
-    public async Task Рядок_переліку_смуга_й_Issues_дають_однакову_кількість_помилок_під_час_і_після_задачі_формул()
+    public async Task Рядок_переліку_смуга_й_Issues_дають_однакову_кількість_помилок_під_час_і_після_задачі_формул(
+        int periodKey, TableRowMode rowMode)
     {
-        var s = await ArrangeAsync().ConfigureAwait(true);
+        var s = await ArrangeAsync(periodKey, rowMode).ConfigureAwait(true);
         using var app = new EcrApiFactory(sql);
         using var client = await SignedInAsync(app, s.UserName).ConfigureAwait(true);
 
@@ -151,10 +155,10 @@ public sealed class ValidationStoredCountTransientGateTests(SqlServerFixture sql
     }
 
     /// <summary>A document in an open period with one table rule that always fails, and a reader with a project grant.</summary>
-    private async Task<Scenario> ArrangeAsync()
+    private async Task<Scenario> ArrangeAsync(int periodKey, TableRowMode rowMode)
     {
         var builder = new TestDocumentBuilder(sql.ConnectionString);
-        var document = await builder.BuildAsync(columnCount: 1, rowCount: 1).ConfigureAwait(false);
+        var document = await builder.BuildAsync(periodKey, columnCount: 1, rowCount: 1, rowMode: rowMode).ConfigureAwait(false);
         await builder.OpenPeriodAsync(document).ConfigureAwait(false);
 
         var tag = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
