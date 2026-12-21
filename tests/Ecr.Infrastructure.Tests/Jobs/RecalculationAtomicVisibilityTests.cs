@@ -131,6 +131,56 @@ public sealed class RecalculationAtomicVisibilityTests(SqlServerFixture sql)
             $"AND Status = N'{Ecr.Domain.Entities.Calculations.CalculationRun.CurrentStatus}'"));
     }
 
+    /// <summary>
+    /// Review MED-1: without the database queue (Quartz) a year that fails in month two is retried (or deferred) by
+    /// re-running the same job with the payload it was queued with. The re-run resumes from month two - month one is
+    /// switched already and is not computed again - and ends with all three months new. Before: from January again.
+    /// </summary>
+    [Fact]
+    public async Task Quartz_rerun_of_a_year_failed_in_month_two_resumes_from_month_two()
+    {
+        const int january = 202901;
+        var world = await ArrangeAsync(periodKey: january, input: 3m, factor: 4m);
+        var months = new List<(int PeriodKey, long RowId)> { (january, world.Doc.RowIds[0]) };
+        foreach (var period in new[] { january + 1, january + 2 })
+        {
+            var instance = await world.Builder.AddPeriodInstanceAsync(world.Doc, new PeriodKey(period));
+            await ExecuteAsync(
+                "INSERT INTO doc.CellValue (PeriodKey, TableRowId, ColumnDefId, TableDefId, ValueNumeric, IsCalculated, IsEmpty) VALUES " +
+                $"({period}, {instance.RowIds[0]}, {world.Doc.ColumnDefIds[1]}, {world.Doc.TableDefId}, 3, 0, 0), " +
+                $"({period}, {instance.RowIds[0]}, {world.Doc.ColumnDefIds[2]}, {world.Doc.TableDefId}, {Stale}, 1, 0);");
+            months.Add((period, instance.RowIds[0]));
+        }
+
+        var runner = new FailOnceRunner(failAt: january + 1);
+        var progress = new Progress();
+        var queued = new RecalculationRequest(world.Doc.ProjectId, world.Doc.DocumentId, PeriodKey: null, TriggeredByUserId: 7)
+        {
+            Year = january / 100,
+        };
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => RunOnceAsync(world, runner, queued, progress));
+        await RunOnceAsync(world, runner, queued, progress);
+
+        Assert.Equal([january, january + 1, january + 1, january + 2], runner.Months);
+        var outputs = new List<decimal?>();
+        foreach (var (period, rowId) in months)
+        {
+            outputs.Add(await OutputAsync(world, period, rowId));
+        }
+
+        Assert.Equal([12m, 12m, 12m], outputs);
+    }
+
+    /// <summary>One execution of the job (no database queue) with the given progress (its job id).</summary>
+    private static async Task RunOnceAsync(World world, ICalculationRunner runner, object payload, Progress progress)
+    {
+        await using var db = world.Builder.CreateContext();
+        var clock = new TestClock(Now);
+        var job = new RecalculationJob(db, runner, Runs(db, clock), Formulas(db, world, clock), clock, audit: new AuditWriter(db));
+        await job.ExecuteAsync(payload, progress, CancellationToken.None);
+    }
+
     /// <summary>Runs the year; returns the number of executions (database-queue steps; one without the queue).</summary>
     private static async Task<int> RunYearAsync(World world, ICalculationRunner runner, bool databaseQueue)
     {
@@ -413,6 +463,28 @@ public sealed class RecalculationAtomicVisibilityTests(SqlServerFixture sql)
     private sealed class FixedLease(JobClaimToken claim) : IJobLeaseContext
     {
         public JobClaimToken? Current { get; } = claim;
+    }
+
+    /// <summary>The methodology phase: records each month it runs for; fails the first time in <paramref name="failAt"/>.</summary>
+    private sealed class FailOnceRunner(int failAt) : ICalculationRunner
+    {
+        private bool _failed;
+
+        public List<int> Months { get; } = [];
+
+        public Task<ModuleProfile> RunAsync(
+            long calculationRunId, long documentId, PeriodKey periodKey,
+            IReadOnlyList<CalculationBindingRef> bindings, IJobProgress progress, CancellationToken ct)
+        {
+            Months.Add(periodKey.Value);
+            if (periodKey.Value == failAt && !_failed)
+            {
+                _failed = true;
+                throw new InvalidOperationException("methodology failed once in month two (test)");
+            }
+
+            return Task.FromResult(new ModuleProfile());
+        }
     }
 
     private sealed class Progress : IJobProgress, IJobIdentity
