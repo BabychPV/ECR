@@ -539,7 +539,7 @@ async function runScenario(page: Page, browser: Browser, created: { roleId: numb
     // fx-publish-failed-run-counts AC-2: the diff dialog tells what the publish queued for recalculation, and no failure.
     const diffDialog = ui.getByRole('dialog', { name: 'What the publication changed in the numbers' });
     const recalculation = diffDialog.getByTestId('publish-recalculation');
-    await expect(recalculation).toHaveText(/Recalculation queued: \d+ calculated periods \(\d+ jobs\)\.|No calculated periods of this version to recalculate\./);
+    await expect(recalculation).toHaveText(/Recalculation queued: periods \d+, jobs \d+\.|No calculated periods of this version to recalculate\./);
     await expect(recalculation.getByRole('alert')).toHaveCount(0);
     await shot(ui, 'ms-ui-publish-recalculation-light');
 

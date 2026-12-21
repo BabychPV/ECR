@@ -152,13 +152,16 @@ function PublishRecalculation({
   readonly outcome: MethodologyPublicationDiff['recalculation'] | null;
 }): JSX.Element | null {
   if (outcome === null || outcome === undefined) return null;
+  // «None» only when nothing was queued AND nothing failed: with every enqueue failed it would read as reassurance.
   const queued =
     outcome.queuedPeriods > 0
       ? t('methodologies.recalcQueued', { periods: outcome.queuedPeriods, jobs: outcome.queuedJobs })
-      : t('methodologies.recalcNone');
+      : outcome.failedPeriods === 0
+        ? t('methodologies.recalcNone')
+        : null;
   return (
     <Stack gap="xs" data-testid="publish-recalculation">
-      {!outcome.failed && <Text size="sm">{queued}</Text>}
+      {!outcome.failed && queued !== null && <Text size="sm">{queued}</Text>}
       {outcome.failed && (
         <Text size="sm" c="statusError" role="alert">
           {t('methodologies.recalcFailed')}

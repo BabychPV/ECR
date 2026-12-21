@@ -91,9 +91,9 @@ const Strings = {
   'methodologies.diffCalendar': 'Calendar convention',
   'methodologies.diffChanges': 'Differences on the golden set',
   'methodologies.diffNone': 'No number changed.',
-  'methodologies.recalcQueued': 'Recalculation queued: {periods} calculated periods ({jobs} jobs).',
+  'methodologies.recalcQueued': 'Recalculation queued: periods {periods}, jobs {jobs}.',
   'methodologies.recalcNone': 'No calculated periods of this version to recalculate.',
-  'methodologies.recalcFailedPeriods': 'Recalculation could not be queued for {periods} periods.',
+  'methodologies.recalcFailedPeriods': 'Recalculation could not be queued: periods {periods}.',
   'methodologies.recalcFailed': 'The recalculation could not be queued.',
   'common.cancel': 'Cancel',
 };
@@ -305,7 +305,7 @@ describe('MethodologyVersionsPage: публікація версії', () => {
 
       // fx-publish-failed-run-counts AC-2: the publisher sees what was queued for recalculation.
       expect(within(diff).getByTestId('publish-recalculation').textContent).toBe(
-        'Recalculation queued: 3 calculated periods (1 jobs).',
+        'Recalculation queued: periods 3, jobs 1.',
       );
       expect(within(diff).queryByRole('alert')).toBeNull();
 
@@ -318,9 +318,15 @@ describe('MethodologyVersionsPage: публікація версії', () => {
   );
   it.each([
     [
+      // Review MED: every enqueue failed — no «no calculated periods» line contradicting the failure.
       { queuedPeriods: 0, queuedJobs: 0, failedPeriods: 12, failed: false },
-      'No calculated periods of this version to recalculate.',
-      'Recalculation could not be queued for 12 periods.',
+      null,
+      'Recalculation could not be queued: periods 12.',
+    ],
+    [
+      { queuedPeriods: 11, queuedJobs: 1, failedPeriods: 12, failed: false },
+      'Recalculation queued: periods 11, jobs 1.',
+      'Recalculation could not be queued: periods 12.',
     ],
     [
       { queuedPeriods: 0, queuedJobs: 0, failedPeriods: 0, failed: true },
@@ -352,7 +358,7 @@ describe('MethodologyVersionsPage: публікація версії', () => {
       });
       const block = within(diff).getByTestId('publish-recalculation');
       expect(within(block).getByRole('alert').textContent).toBe(alert);
-      // A failed read of the candidates has no count: no «queued»/«none» line that would look like a success.
+      // A failure with nothing queued has no «queued»/«none» line that would look like a success.
       if (info === null) expect(block.textContent).toBe(alert);
       else expect(block.textContent).toBe(`${info}${alert}`);
     },
