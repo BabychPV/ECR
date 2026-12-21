@@ -305,7 +305,13 @@ function Get-ValidationRows {
         $e = Resolve-Key $m.Groups[2].Value 'умовно обов''язковий'
         if ($k -and $e) { $conditional[$k] = $e }
     }
-    return @{ Rows = $rows; Conditional = $conditional }
+    # Required outside Development (fx-recalc-queue-mode-fail-closed): «{KEY} = «»: обов'язковий поза Development».
+    $outsideDevelopment = @{}
+    foreach ($m in [regex]::Matches($source, "\{([\w\.]+Key)\} = «»: обов'язковий поза Development")) {
+        $k = Resolve-Key $m.Groups[1].Value 'обов''язковий поза Development'
+        if ($k) { $outsideDevelopment[$k] = $true }
+    }
+    return @{ Rows = $rows; Conditional = $conditional; OutsideDevelopment = $outsideDevelopment }
 }
 
 function New-ConfigBlock {
@@ -330,6 +336,9 @@ function New-ConfigBlock {
         if ($key -like 'ConnectionStrings:*') { $required = 'так (секрет: лише змінна оточення `ECR_' + ($key -replace ':', '__') + '`)' }
         foreach ($ck in $validation.Conditional.Keys) {
             if ($ck.ToLowerInvariant() -eq $lower) { $required = 'так, якщо `' + $validation.Conditional[$ck] + '` = true' }
+        }
+        foreach ($dk in $validation.OutsideDevelopment.Keys) {
+            if ($dk.ToLowerInvariant() -eq $lower) { $required = 'так, поза Development (`deploy-ecr.ps1` пише сам)' }
         }
         $default = '—'
         if ($flat.Contains($key)) {

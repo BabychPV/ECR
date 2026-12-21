@@ -78,14 +78,33 @@ public sealed class DbBackgroundJobScheduler(
     /// <summary>Лише для тестів рівності: <c>false</c> — поштучний шлях постановки (як до пакета) на тій самій черзі.</summary>
     internal bool BatchEnqueue { get; init; } = true;
 
-    /// <summary>Режим із конфігурації; не задано — <see cref="JobQueueMode.Quartz"/>.</summary>
+    /// <summary>
+    /// Mode from configuration (name, case-insensitive). Not set (missing or blank) — <see cref="JobQueueMode.Quartz"/>:
+    /// only Development may run on it, startup validation (<c>EcrConfigurationValidation</c>) refuses an unset mode
+    /// in any other environment (fx-recalc-queue-mode-fail-closed).
+    /// </summary>
+    /// <exception cref="InvalidOperationException">
+    /// The value is not a mode name (a typo, a number): never a silent Quartz, in any environment and in any process
+    /// that reads the key (Api registration, health check, budget monitor).
+    /// </exception>
     public static JobQueueMode ReadMode(IConfiguration configuration)
     {
         ArgumentNullException.ThrowIfNull(configuration);
 
-        return Enum.TryParse<JobQueueMode>(configuration[ModeKey], ignoreCase: true, out var mode)
-            ? mode
-            : JobQueueMode.Quartz;
+        var text = configuration[ModeKey];
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            return JobQueueMode.Quartz;
+        }
+
+        // Name match only: Enum.TryParse also accepts "1" (Database) and "2" (an undefined mode).
+        var name = Array.Find(Enum.GetNames<JobQueueMode>(), n => string.Equals(n, text.Trim(), StringComparison.OrdinalIgnoreCase));
+        return name is not null
+            ? Enum.Parse<JobQueueMode>(name)
+            : throw new InvalidOperationException(
+                $"{ModeKey} = «{text}»: expected one of: {string.Join(", ", Enum.GetNames<JobQueueMode>())} "
+                + $"(environment variable ECR_{ModeKey.Replace(":", "__", StringComparison.Ordinal)}). "
+                + "An invalid value never falls back to Quartz.");
     }
 
     /// <inheritdoc />

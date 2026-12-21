@@ -33,6 +33,22 @@ public sealed class QueueModeFailClosedTests(SqlServerFixture sql)
         Assert.Contains("ECR_Jobs__Queue__Mode", failure.Message, StringComparison.Ordinal);
     }
 
+    /// <summary>AC-U: the recalculation executor reader never maps an invalid value to InProcess either.</summary>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait("Finding", "fx-recalc-queue-mode-fail-closed")]
+    [InlineData("Workers")]
+    [InlineData("1")]
+    public void Invalid_executor_is_an_error_not_InProcess(string value)
+    {
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection([new KeyValuePair<string, string?>(JobLaneMap.ExecutorKey, value)])
+            .Build();
+
+        var failure = Assert.Throws<InvalidOperationException>(() => JobLaneMap.ReadExecutor(configuration));
+        Assert.Contains("Jobs:Recalculation:Executor = «" + value + "»", failure.Message, StringComparison.Ordinal);
+    }
+
     /// <summary>Valid names read case-insensitively; not set stays Quartz here (Development), startup validation refuses it elsewhere.</summary>
     [Theory]
     [Trait(TestCategories.Stage, TestCategories.Stage7)]
@@ -45,6 +61,50 @@ public sealed class QueueModeFailClosedTests(SqlServerFixture sql)
     [InlineData(null, JobQueueMode.Quartz)]
     public void Valid_or_unset_mode_is_read(string? value, JobQueueMode expected)
         => Assert.Equal(expected, DbBackgroundJobScheduler.ReadMode(Config(value)));
+
+    /// <summary>
+    /// AC-1: outside Development an unset mode is a startup problem naming the key; an explicit mode (Quartz included:
+    /// a small install, PERF-12 warning) and Development without the key pass.
+    /// </summary>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait("Finding", "fx-recalc-queue-mode-fail-closed")]
+    [InlineData("Production", null, true)]
+    [InlineData("Production", "", true)]
+    [InlineData("Production", "  ", true)]
+    [InlineData("Staging", null, true)]
+    [InlineData("Production", "Database", false)]
+    [InlineData("Production", "Quartz", false)]
+    [InlineData("Development", null, false)]
+    [InlineData("development", null, false)]
+    [InlineData(null, null, false)]
+    public void Unset_mode_outside_Development_stops_startup(string? environment, string? mode, bool expectProblem)
+    {
+        var problems = Ecr.Api.Options.EcrConfigurationValidation.Validate(Config(mode), environment);
+
+        if (expectProblem)
+        {
+            var problem = Assert.Single(problems);
+            Assert.StartsWith("Jobs:Queue:Mode = «»", problem, StringComparison.Ordinal);
+            Assert.Contains("ECR_Jobs__Queue__Mode", problem, StringComparison.Ordinal);
+            Assert.Contains(environment!, problem, StringComparison.Ordinal);
+        }
+        else
+        {
+            Assert.Empty(problems);
+        }
+    }
+
+    /// <summary>The shipped appsettings.json carries no mode (the install states it); Development states Quartz itself.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait("Finding", "fx-recalc-queue-mode-fail-closed")]
+    public void Shipped_settings_have_no_silent_Quartz_default()
+    {
+        var api = Path.Combine(RepositoryRoot(), "src", "Ecr.Api");
+        Assert.Equal(string.Empty, ReadJsonMode(Path.Combine(api, "appsettings.json")));
+        Assert.Equal("Quartz", ReadJsonMode(Path.Combine(api, "appsettings.Development.json")));
+    }
 
     /// <summary>
     /// AC-1: the real Program.cs in Production without the key does not start, and the reason names the key
@@ -83,6 +143,27 @@ public sealed class QueueModeFailClosedTests(SqlServerFixture sql)
         => new ConfigurationBuilder()
             .AddInMemoryCollection([new KeyValuePair<string, string?>(DbBackgroundJobScheduler.ModeKey, mode)])
             .Build();
+
+    private static string? ReadJsonMode(string path)
+    {
+        using var document = System.Text.Json.JsonDocument.Parse(
+            File.ReadAllText(path),
+            new System.Text.Json.JsonDocumentOptions { CommentHandling = System.Text.Json.JsonCommentHandling.Skip, AllowTrailingCommas = true });
+        return document.RootElement.GetProperty("Jobs").GetProperty("Queue").GetProperty("Mode").GetString();
+    }
+
+    private static string RepositoryRoot()
+    {
+        for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
+        {
+            if (File.Exists(Path.Combine(dir.FullName, "Ecr.sln")))
+            {
+                return dir.FullName;
+            }
+        }
+
+        throw new InvalidOperationException("Ecr.sln not found above " + AppContext.BaseDirectory);
+    }
 
     private static string Flatten(Exception root)
     {

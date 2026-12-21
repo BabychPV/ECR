@@ -147,13 +147,27 @@ public static class JobLaneMap
     }
 
     /// <summary>Виконавець перерахунку з конфігурації; не задано — <see cref="RecalculationExecutor.InProcess"/>.</summary>
-    /// <remarks>Недійсне значення старт зупиняє раніше (<c>EcrConfigurationValidation.Choices</c>).</remarks>
+    /// <remarks>
+    /// Недійсне значення старт зупиняє раніше (<c>EcrConfigurationValidation.Choices</c>); fx-recalc-queue-mode-fail-closed
+    /// (AC-U): and the reader itself never maps it to InProcess (a typo or a number throws, naming the key). Unset stays
+    /// InProcess: the Api process always executes recalculation then, and deploy-ecr.ps1 writes the key on every install.
+    /// </remarks>
+    /// <exception cref="InvalidOperationException">The value is not an executor name.</exception>
     public static RecalculationExecutor ReadExecutor(IConfiguration configuration)
     {
         ArgumentNullException.ThrowIfNull(configuration);
 
-        return Enum.TryParse<RecalculationExecutor>(configuration[ExecutorKey], ignoreCase: true, out var value)
-            ? value
-            : RecalculationExecutor.InProcess;
+        var text = configuration[ExecutorKey];
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            return RecalculationExecutor.InProcess;
+        }
+
+        var name = Array.Find(Enum.GetNames<RecalculationExecutor>(), n => string.Equals(n, text.Trim(), StringComparison.OrdinalIgnoreCase));
+        return name is not null
+            ? Enum.Parse<RecalculationExecutor>(name)
+            : throw new InvalidOperationException(
+                $"{ExecutorKey} = «{text}»: expected one of: {string.Join(", ", Enum.GetNames<RecalculationExecutor>())} "
+                + $"(environment variable ECR_{ExecutorKey.Replace(":", "__", StringComparison.Ordinal)}).");
     }
 }

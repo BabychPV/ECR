@@ -259,6 +259,9 @@ public static partial class EcrConfigurationValidation
         // (читач вимикає лише явне false), а «ture» у пропуску незмінних — так само ввімкненим.
         Ecr.Api.Startup.NightlyRecalculationScheduling.EnabledKey,
         Ecr.Api.Startup.NightlyRecalculationScheduling.SkipUnchangedKey,
+
+        // fx-recalc-queue-mode-fail-closed (AC-U): catch-up of missed nightly jobs is on unless exactly false; "flase" kept it on silently.
+        Ecr.Api.Startup.NightlyCatchUp.EnabledKey,
         "Logging:File:Json",
         Ecr.Api.Observability.TelemetrySetup.EnabledKey,
         Ecr.Infrastructure.Jobs.SnapshotRetentionOptions.EnabledKey,
@@ -302,11 +305,26 @@ public static partial class EcrConfigurationValidation
 
     /// <summary>Недійсні значення — по рядку на ключ; порожньо, якщо все гаразд.</summary>
     /// <param name="configuration">Зведена конфігурація застосунку.</param>
-    public static IReadOnlyList<string> Validate(IConfiguration configuration)
+    /// <param name="environmentName">
+    /// Environment of the host; <c>null</c> — environment-independent rules only (unit tests of single keys).
+    /// Outside Development an unset <c>Jobs:Queue:Mode</c> is a problem (fx-recalc-queue-mode-fail-closed).
+    /// </param>
+    public static IReadOnlyList<string> Validate(IConfiguration configuration, string? environmentName = null)
     {
         ArgumentNullException.ThrowIfNull(configuration);
 
         var problems = new List<string>();
+
+        // fx-recalc-queue-mode-fail-closed (P1): in-place continuation, cascade merging and SkipUnchanged work only with the
+        // database queue, so an install that lost the key must not start on the silent Quartz default. Development keeps
+        // Quartz without the key; every other environment (Production, Staging, local stands without a launch profile)
+        // states the mode explicitly. deploy-ecr.ps1 always writes it to the EcrApi service environment.
+        if (environmentName is not null
+            && !string.Equals(environmentName, Environments.Development, StringComparison.OrdinalIgnoreCase)
+            && Value(configuration, Infrastructure.Jobs.DbBackgroundJobScheduler.ModeKey) is null)
+        {
+            problems.Add(QueueModeRequiredProblem(environmentName));
+        }
 
         foreach (var (key, min) in Integers)
         {
@@ -470,6 +488,14 @@ public static partial class EcrConfigurationValidation
 
         return problems;
     }
+
+    /// <summary>fx-recalc-queue-mode-fail-closed: why startup stops when the queue mode is not set outside Development.</summary>
+    /// <param name="environmentName">Environment of the host.</param>
+    public static string QueueModeRequiredProblem(string environmentName)
+        => $"{Infrastructure.Jobs.DbBackgroundJobScheduler.ModeKey} = «»: обов'язковий поза Development (середовище {environmentName}) — "
+           + "Database (черга в базі зі службою EcrWorker; deploy-ecr.ps1 пише його в Environment EcrApi сам) або Quartz "
+           + "(лише мала інсталяція без EcrWorker); без нього служба не стартує, а не бере Quartz мовчки "
+           + "(змінна оточення ECR_Jobs__Queue__Mode).";
 
     /// <summary>
     /// PERF-12: текст попередження про Quartz у Production (журнал старту; перевірка <c>worker</c> на /health/ready
@@ -653,7 +679,7 @@ public static partial class EcrConfigurationValidation
             LogConfigurationWarning(logger, workerWarning);
         }
 
-        var problems = Validate(app.Configuration);
+        var problems = Validate(app.Configuration, app.Environment.EnvironmentName);
         if (problems.Count == 0)
         {
             return;

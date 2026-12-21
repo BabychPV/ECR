@@ -266,6 +266,7 @@ try {
     $env:ECR_Collection__MonthColumnRouting = 'true'
     $env:ECR_Calculations__SupersededPurge__Enabled = 'true'; $env:ECR_Calculations__SupersededPurge__DeleteEnabled = 'true'; $env:ECR_Calculations__SupersededPurge__RebuildAfter = 'false'
     $env:ECR_Documents__VersionMigration__FromMonthEnabled = 'true'
+    $env:ECR_Jobs__Queue__Mode = 'Quartz'   # fx-recalc-queue-mode-fail-closed: Production needs an explicit mode; the copy has no EcrWorker
     Remove-Item Env:ECR_Retention__SubmissionSnapshots__DeleteEnabled -ErrorAction SilentlyContinue
     if (Test-Path $LiveEnvFile) {
         $le = Get-Content $LiveEnvFile -Raw | ConvertFrom-Json

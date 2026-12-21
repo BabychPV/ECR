@@ -673,6 +673,14 @@ Developer/Evaluation-подібному стенді, де ліцензія ці
 працює на `Quartz` (`-DisableWorker`, SQL Server Express, втрачений `Environment` після оновлення), `EcrApi` пише
 попередження в журнал старту, а перевірка `worker` на `/health/ready` жовтіє. Вибір режиму — runbook п. 10.4.
 
+✎ 2026-12-21 (fx-recalc-queue-mode-fail-closed, P1): **`Jobs:Queue:Mode` обов'язковий поза Development.** У
+`appsettings.json` типового значення більше немає: без ключа (`ECR_Jobs__Queue__Mode` у `Services\EcrApi\Environment`
+або `Jobs:Queue:Mode` у `%ProgramData%\ECR\config\appsettings.Production.json`) `EcrApi` не стартує й пише рядок
+`Jobs:Queue:Mode = «»: обов'язковий поза Development …`; недійсне значення (описка, число) теж зупиняє старт, а не
+дає `Quartz` мовчки. `deploy-ecr.ps1` пише ключ сам на кожній установці й оновленні (`Database` зі службою
+`EcrWorker`, `Quartz` без неї, або лишає значення файлу майданчика). Явний `Quartz` у Production — дозволений
+(мала інсталяція), з попередженням, як і раніше. Примітки до оновлення — `docs/release-notes/queue-mode-fail-closed.md`.
+
 **Без воркера** — додати до виклику 2.2 (і до КОЖНОГО наступного оновлення,
 розділ 4 — MSI не пам'ятає цей вибір):
 
@@ -687,7 +695,8 @@ Developer/Evaluation-подібному стенді, де ліцензія ці
 вимкнути), але режим Api MSI не пише: `EcrApi` лишається `InProcess`, служба
 простоює, доки режим не задано вручну (розділ 9, ті самі дві змінні; те саме
 після КОЖНОГО оновлення MSI — воно стирає `Environment`, розділ 4) —
-`docs/build/10-installer.md` §1.6, §7.
+`docs/build/10-installer.md` §1.6, §7. ✎ 2026-12-21: без `ECR_Jobs__Queue__Mode` (або ключа у файлі майданчика)
+`EcrApi` після такого `msiexec` не стартує — задай `Database` (зі службою) чи `Quartz` разом із рядком підключення.
 
 **Перевірка.** `/health/ready` → перевірка `worker`: `Healthy` — пул бере
 задачі або Api рахує сам; `Degraded` — Api налаштовано на `Worker`, а служби
