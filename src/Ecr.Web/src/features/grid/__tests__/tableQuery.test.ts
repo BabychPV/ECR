@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { ColumnDto, RowDto, TableSliceDto } from '@/api/types';
 import {
   applyQuery,
+  collatorFor,
   countNonMatching,
   distinctValues,
   filterKindOf,
@@ -105,7 +106,8 @@ function refMatch(row: RowDto, f: QueryFilter, c: ColumnDto, kind: string): bool
   }
   return false;
 }
-const collator = new Intl.Collator('en', { numeric: true, sensitivity: 'base' });
+// Same as the engine without a locale: the runtime default.
+const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 function refRun(s: TableSliceDto, q: TableQuery, kindOf: (c: ColumnDto) => string): string[] {
   let rows = s.rows.filter((row) =>
     q.filters.every((f) => refMatch(row, f, Columns.find((c) => c.code === f.col)!, kindOf(Columns.find((c) => c.code === f.col)!))));
@@ -253,6 +255,20 @@ describe('tableQuery: ієрархія й незмінність (AC-1, AC-D)', 
   it('distinctValues: значення з лічильниками, порожнє — під ключем пустого рядка', () => {
     const d = distinctValues(slice(makeRows(100, 2)), Columns[3]!);
     expect(d.reduce((sum, e) => sum + e.count, 0)).toBe(100);
+  });
+});
+
+describe('tableQuery: text sorts by the reader\'s alphabet (locale)', () => {
+  const data = (): TableSliceDto =>
+    slice(['b', 'а', 'a', 'б'].map((v, i) => ({ rowKey: `r${i}`, rowKind: 'Item', cells: { S: v } }) as unknown as RowDto));
+  const sorted = (locale: string): readonly string[] =>
+    applyQuery(data(), { filters: [], sort: [{ col: 'S', dir: 'asc' }] }, { locale }).order;
+
+  it('ru puts Cyrillic before Latin, en puts Latin first; kz is BCP 47 kk', () => {
+    expect(sorted('ru')).toEqual(['r1', 'r3', 'r2', 'r0']);
+    expect(sorted('en')).toEqual(['r2', 'r0', 'r1', 'r3']);
+    expect(collatorFor('kz').resolvedOptions().locale).toBe('kk');
+    expect(collatorFor('ru')).toBe(collatorFor('ru'));
   });
 });
 
