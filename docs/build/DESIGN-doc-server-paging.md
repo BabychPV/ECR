@@ -1,7 +1,7 @@
 # DESIGN: server-side paging of large document tables (handoff/paging, Step 1)
 
 Rev 2, after COORDINATOR REVIEW — RETURNED on #1453. Facts: `main` @ `8f2e6325c`, filter branches #1415/#1416/#1434/
-#1447/#1448. Owner questions: **[Q-n]** with a default. R1–R10 tag the review items.
+#1447/#1448. Owner decisions 21.12 are marked as such. R1–R10 tag the review items.
 
 ## 0. Starting point
 
@@ -24,10 +24,10 @@ Rev 2, after COORDINATOR REVIEW — RETURNED on #1453. Facts: `main` @ `8f2e6325
 - **Open = one request** (frame + page 0). A table that fits in page 0 is complete.
 - **Prefetch**: `viewportscroll` (idle 80 ms) → visible range ±1 page + 1 ahead; ≤ 2 in flight; aborted when left; LRU 12
   pages via `gcTime`.
-- **RevoGrid 4.11**: full-length `source`, unloaded rows = one shared frozen placeholder (skeleton, not editable); an
-  arriving page fills its slots in a copy of the array. Fixed `rowSize`.
+- **RevoGrid 4.11 (owner decision 21.12)**: full-length `source`; unloaded rows = one shared grey placeholder, not editable
+  until loaded, filled within ≤ 0.2 s (page p95 ≤ 200 ms, §2.0 row 4, in AC-P); scrolling is never blocked. Fixed `rowSize`.
 
-## 2. Filter and sort — server evaluates, client keeps the ordered `rowKey` list (B, accepted)
+## 2. Filter and sort — on tables over one page: server on «Apply», 1 request, fixed until «Refresh» (owner decision 21.12)
 
 - One `POST …/query { filters, sort }` per Apply, 0 per keystroke (bar applies on `Apply`, #1416); POST keeps filter values
   out of URLs. → `{ viewToken, matched, total, rowKeys[], groups, totals, watermark }`. `Apply` first waits for in-flight
@@ -44,9 +44,9 @@ Rev 2, after COORDINATOR REVIEW — RETURNED on #1453. Facts: `main` @ `8f2e6325
   `OwnerScopeMask` path). A masked cell is treated as absent: it does not take part in the predicate, sort, totals,
   distinct values or counts; a filter/sort on a wholly unreadable column → 422. AC-D test: a user with a masked column or
   row gets the same `matched`, order, totals and distinct values as if those cells were blank.
-- **Set filter `distinct` (R8) [Q-2]**: `GET …/columns/{code}/distinct` returns all distinct (value, label, count) up to
-  Options `Documents:Paging:DistinctCap` (default 5 000), with `truncated: true` and a visible note "first N values;
-  type to narrow by a text filter". The local list search works over what was returned. **Default: cap + note.**
+- **Set filter `distinct` (R8, owner decision 21.12)**: first N (value, label, count), N = Options `Documents:Paging:
+  DistinctCap`; returns `truncated` + `totalDistinct` (M). Note «showing N of M, refine by search» — new UiString key
+  en/ru/kz in the PR 4 seed feature file. The local list search works over the returned values.
 
 ## 3. Edits (keyed by `rowKey`; `PATCH /cells` unchanged)
 
@@ -64,8 +64,8 @@ Rev 2, after COORDINATOR REVIEW — RETURNED on #1453. Facts: `main` @ `8f2e6325
 ## 4. Totals, formula rows, status, issues
 
 - Formula/total rows (Balance/group rows, Formula/Calculated columns) come from the server recalculation as cell values.
-- **Totals**: the server sums the totalable columns through the same value pipeline and mask. Natural view: lazy
-  `GET …/totals` after page 0 **[Q-3]**; filtered view: in `POST …/query`.
+- **Totals**: the server sums the totalable columns through the same value pipeline and mask. Natural view: own
+  request right after the first screen (owner decision 21.12); filtered view: in `POST …/query`.
   **Watermark (R5)**: every totals response carries `watermark` = max row version of the instance at read time. The
   client keeps own-edit deltas (`new − old`, BigInt) with the row version the PATCH returned, adds only deltas newer than
   the current watermark, and drops older ones when a newer totals response lands. Test: edit, totals refetch in flight,
@@ -125,7 +125,7 @@ A guard test fails if any of these reads the full slice key or `GET tables/{id}`
   totalRows, rowsetToken, rowsetChanged }`; `POST …/query`; `GET …/totals`; `GET …/columns/{code}/distinct`;
   `GET …/rows/locate`; issues DTO + `rowLabel`, `rowPosition`. Same permission path as the slice (404 for hidden).
 - `openapi.snapshot.json` + `schema.d.ts` regenerated last, in the commit of each endpoint and its consumer.
-- Old full endpoints stay for API consumers; the grid never uses them (guard test, accepted Q-4).
+- Old full endpoints stay for API consumers; the grid never uses them (guard test, coordinator decision).
 
 ## 8. SQL and indexes (accepted: no migration)
 
