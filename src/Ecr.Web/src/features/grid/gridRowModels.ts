@@ -107,7 +107,10 @@ interface CachedRow {
 /** Whether the model still holds exactly the values it was built with (RevoGrid writes input straight into the model object). */
 function modelIntact(hit: CachedRow): boolean {
   const { model, columns, built } = hit;
-  return columns.every((column, i) => model[column.code] === built[i]);
+  // A plain loop: this runs for every cell of the table on every filter and edit (6,430 × 60).
+  for (let i = 0; i < columns.length; i += 1) if (model[columns[i]!.code] !== built[i]) return false;
+
+  return true;
 }
 
 function sameOverrides(a: ReadonlyMap<string, unknown> | undefined, b: ReadonlyMap<string, unknown> | undefined): boolean {

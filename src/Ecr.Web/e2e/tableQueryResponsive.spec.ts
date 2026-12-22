@@ -15,13 +15,21 @@ const rows = (page: Page) => page.locator('revo-grid revogr-data[type="rgRow"] .
 async function open(page: Page, query: string): Promise<void> {
   await page.setViewportSize({ width: 1600, height: 900 });
   await page.addInitScript(() => {
-    const store = window as unknown as { __tasks: number[] };
+    const store = window as unknown as { __tasks: number[]; __last: number };
     store.__tasks = [];
-    new PerformanceObserver((list) => { for (const entry of list.getEntries()) store.__tasks.push(Math.round(entry.duration)); }).observe({ type: 'longtask' });
+    store.__last = 0;
+    new PerformanceObserver((list) => {
+      for (const entry of list.getEntries()) store.__tasks.push(Math.round(entry.duration));
+      store.__last = performance.now();
+    }).observe({ type: 'longtask' });
   });
   await page.goto(`/_key-commit-gate/document?${query}`);
   await expect(rows(page).first()).toBeVisible({ timeout: 120_000 });
-  await page.waitForTimeout(3_000);
+  await quiet(page);
+}
+/** The main thread has been free of long tasks for 2 s: work left over from the step before is not counted in the next one. */
+async function quiet(page: Page): Promise<void> {
+  await page.waitForFunction(() => performance.now() - (window as unknown as { __last: number }).__last > 2_000, null, { polling: 200, timeout: 120_000 });
 }
 const longest = (page: Page): Promise<number> =>
   page.evaluate(() => {
@@ -41,7 +49,6 @@ const apply = (page: Page): Promise<void> => page.locator('[data-tq-apply]').cli
 const count = (page: Page) => page.locator('[data-tq-count]');
 /** The text of the catalog, or the bare key with its numbers when the page has no server to take the catalog from. */
 const shownOf = (shown: number, total: number): RegExp => new RegExp(`${String(shown)} of ${String(total)}|shown=${String(shown)}, total=${String(total)}`);
-const Busy = /Filtering 30000 rows|grid\.query\.busy/;
 
 test('tableQueryResponsive: 6,430 × 60 — two filters, clearing and an edit without a freeze', async ({ page }) => {
   await open(page, 'big=6430x60');
@@ -49,12 +56,12 @@ test('tableQueryResponsive: 6,430 × 60 — two filters, clearing and an edit wi
   const report: string[] = [];
   const step = async (name: string, run: () => Promise<void>, limit = 400): Promise<void> => {
     await run();
-    await page.waitForTimeout(1_500);
+    await quiet(page);
     const ms = await longest(page);
     report.push(`${name}: ${String(ms)} ms`);
     expect.soft(ms, name).toBeLessThan(limit);
   };
-  await choose(page, 'K1', '1');
+  await step('value list of the first filter', () => choose(page, 'K1', '1'));
   await step('first filter', () => apply(page));
   await expect(count(page)).toContainText(shownOf(6269, 6430));
   await step('value list of the second filter', () => choose(page, 'K2', '5'));
@@ -72,20 +79,36 @@ test('tableQueryResponsive: 6,430 × 60 — two filters, clearing and an edit wi
 test('tableQueryResponsive: 30,000 × 60 on a slow processor — a progress line appears, the page answers, Cancel and Esc work, the result comes', async ({ page }) => {
   await open(page, 'big=30000x60');
   const cdp = await page.context().newCDPSession(page);
-  await cdp.send('Emulation.setCPUThrottlingRate', { rate: 6 });
-  await choose(page, 'K1', '1');
-  await apply(page);
-  await expect(count(page)).toContainText(Busy, { timeout: 30_000 });
   mkdirSync(Shots, { recursive: true });
-  await page.screenshot({ path: path.join(Shots, 'progress-1600-light.png') });
-  await page.locator('[data-tq-cancel]').click({ timeout: 30_000 });
-  await expect(page.locator('[data-tq-chip]')).toHaveCount(0);
-
-  await choose(page, 'K1', '1');
-  await apply(page);
-  await expect(count(page)).toContainText(Busy, { timeout: 30_000 });
-  await page.keyboard.press('Escape');
-  await expect(page.locator('[data-tq-chip]')).toHaveCount(0);
+  // Pressed the moment the line appears, in the page itself: on a fast machine the work would be over before the test gets there.
+  const cancelWhenShown = (how: 'button' | 'Escape'): Promise<void> =>
+    page.evaluate(
+      (way) =>
+        new Promise<void>((resolve, reject) => {
+          const started = performance.now();
+          const look = (): void => {
+            const button = document.querySelector<HTMLElement>('[data-tq-cancel]');
+            if (button !== null) {
+              if (way === 'button') button.click();
+              else document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+              resolve();
+            } else if (performance.now() - started > 60_000) reject(new Error('the progress line did not appear'));
+            else setTimeout(look, 10);
+          };
+          look();
+        }),
+      how,
+    );
+  for (const way of ['button', 'Escape'] as const) {
+    await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
+    await choose(page, 'K1', '1');
+    await cdp.send('Emulation.setCPUThrottlingRate', { rate: 20 });
+    const cancelled = cancelWhenShown(way);
+    await page.locator('[data-tq-apply]').evaluate((element) => (element as HTMLElement).click());
+    await cancelled;
+    await expect(page.locator('[data-tq-chip]'), way).toHaveCount(0, { timeout: 60_000 });
+    await expect(page.locator('[data-tq-busy]')).toHaveCount(0);
+  }
 
   await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
   await choose(page, 'K1', '1');

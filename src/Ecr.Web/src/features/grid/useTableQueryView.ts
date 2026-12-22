@@ -14,6 +14,8 @@ export interface TableQueryView {
   readonly refresh: () => void;
   /** The query is being worked out in slices: the view and `result` are still those of `applied`. */
   readonly busy: boolean;
+  /** The table and the values the view was worked out with: while they are the same, no shown row can have stopped matching. */
+  readonly basis: { readonly base: TableSliceDto; readonly context: QueryContext } | null;
   /** The query the view was made with (`EmptyQuery` - none): what a cancelled change goes back to. */
   readonly applied: TableQuery;
 }
@@ -22,6 +24,7 @@ export interface TableQueryView {
 export const SyncRows = 2000;
 
 interface Baseline {
+  readonly basis: { readonly base: TableSliceDto; readonly context: QueryContext };
   readonly query: TableQuery;
   readonly queryKey: string;
   readonly seq: number;
@@ -58,8 +61,10 @@ export function useTableQueryView(
     if (base === undefined || empty || engine === null || base.rows.length <= SyncRows) return undefined;
     if (isFresh(baseline.current, queryKey, seq)) return undefined;
 
-    return engine.runSliced(engine.applyQuerySteps(base, query, contextRef.current), (result) => {
-      baseline.current = { query, queryKey, seq, result, known: keysOf(base) };
+    const basis = { base, context: contextRef.current };
+
+    return engine.runSliced(engine.applyQuerySteps(base, query, basis.context), (result) => {
+      baseline.current = { basis, query, queryKey, seq, result, known: keysOf(base) };
       startTransition(() => setFinished((n) => n + 1));
     });
   }, [base, query, queryKey, empty, seq, contextRef, engine]);
@@ -67,18 +72,19 @@ export function useTableQueryView(
   return useMemo(() => {
     if (base === undefined || empty || engine === null) {
       baseline.current = null;
-      return { view: base, result: null, newKeys: EmptyKeys, refresh, busy: false, applied: EmptyQuery };
+      return { view: base, result: null, newKeys: EmptyKeys, refresh, busy: false, basis: null, applied: EmptyQuery };
     }
     if (base.rows.length <= SyncRows && !isFresh(baseline.current, queryKey, seq)) {
-      const result = engine.applyQuery(base, query, contextRef.current);
-      baseline.current = { query, queryKey, seq, result, known: keysOf(base) };
+      const basis = { base, context: contextRef.current };
+      const result = engine.applyQuery(base, query, basis.context);
+      baseline.current = { basis, query, queryKey, seq, result, known: keysOf(base) };
     }
     const current = baseline.current;
-    if (current === null) return { view: base, result: null, newKeys: EmptyKeys, refresh, busy: true, applied: EmptyQuery };
+    if (current === null) return { view: base, result: null, newKeys: EmptyKeys, refresh, busy: true, basis: null, applied: EmptyQuery };
 
     const { view, newKeys } = viewOf(base, current);
 
-    return { view, result: current.result, newKeys, refresh, busy: !isFresh(current, queryKey, seq), applied: current.query };
+    return { view, result: current.result, newKeys, refresh, busy: !isFresh(current, queryKey, seq), basis: current.basis, applied: current.query };
   }, [base, query, queryKey, empty, seq, refresh, contextRef, engine, finished]);
 }
 

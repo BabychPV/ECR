@@ -1753,13 +1753,15 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   const staleRows = useMemo(
     () =>
       // While a new query is worked out the shown rows are those of the previous one: nothing is «no longer matching».
-      baseView === undefined || tableQuery.filters.length === 0 || view === undefined || queryEngine === null || queryView.busy
+      baseView === undefined || tableQuery.filters.length === 0 || view === undefined || queryEngine === null || queryView.busy ||
+      // Just worked out with these very values.
+      (queryView.basis?.base === baseView && queryView.basis.context.pending === pending && queryView.basis.context.overrides === overrides)
         ? NoStaleRows
         : queryEngine.sameOrNext(
             staleRowsRef.current,
             queryEngine.nonMatchingKeys(baseView, view.rows.map((row) => row.rowKey), tableQuery, { ...queryContextRef.current, pending, overrides }),
           ),
-    [baseView, view, tableQuery, pending, overrides, queryEngine, queryView.busy],
+    [baseView, view, tableQuery, pending, overrides, queryEngine, queryView.busy, queryView.basis],
   );
   staleRowsRef.current = staleRows;
   const staleCount = staleRows.size;
