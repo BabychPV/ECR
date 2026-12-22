@@ -125,3 +125,16 @@
 .mantine-Notifications-root[data-position='top-center'] {
   top: calc(40px + var(--mantine-spacing-xs));
 }
+
+/*
+ * Mantine draws the list marker INSIDE the item and gives the text beside it the full width of the list, so every wrapped
+ * item stood out by the width of its marker, and a box that hides the overflow (`Alert`) cut the end of each line: "theirs 1"
+ * instead of 11.
+ */
+.mantine-List-itemWrapper {
+  max-width: calc(100% - 1.5em);
+}
+
+ol.mantine-List-root > .mantine-List-item > .mantine-List-itemWrapper {
+  max-width: calc(100% - 2.5em);
+}

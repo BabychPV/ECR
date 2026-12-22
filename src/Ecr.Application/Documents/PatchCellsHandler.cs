@@ -1108,6 +1108,12 @@ public sealed partial class PatchCellsHandler(
         public bool DependentInputWritten { get; set; }
 
         /// <summary>
+        /// Approvals older than the row of EVERY shared cell of the batch (<see cref="EditDecision.ApprovedBeforeRow"/>): only
+        /// these do not refuse the write under the locks. <c>null</c> — no shared cell seen yet.
+        /// </summary>
+        public HashSet<(int SheetDefId, int Period)>? ApprovedBeforeRows { get; set; }
+
+        /// <summary>
         /// ✎ B79 (квіз 16.11): ІНШІ аркуші, чиї формули читають записані стовпці з залежними, — їхні місяці року запис бере
         /// під спільні замки в каноничному порядку (<see cref="DependentReaderLocks"/>) і повторює правило.
         /// </summary>
@@ -1898,6 +1904,21 @@ public sealed partial class PatchCellsHandler(
 
         // ✎ B79: стовпець із залежними розрахунками — поза річним агрегатом: його під блокуванням судить правило
         // залежних місяців. Перерахунок ставиться як для будь-якої правки (це не «текст якоря»).
+        // fx-shared-value-edit-in-approved-month: any shared value - a month approved between the decision and the locks
+        // refuses the write (the same check under the locks of the year that B79 runs for columns with dependents).
+        context.DependentInputWritten |= decision.SharedYearInput;
+        if (decision.SharedYearInput)
+        {
+            if (context.ApprovedBeforeRows is null)
+            {
+                context.ApprovedBeforeRows = [.. decision.ApprovedBeforeRow ?? new HashSet<(int, int)>()];
+            }
+            else
+            {
+                context.ApprovedBeforeRows.IntersectWith(decision.ApprovedBeforeRow ?? new HashSet<(int, int)>());
+            }
+        }
+
         if (decision.DependentInput)
         {
             // ✎ Квіз 16.11: власні затверджені місяці під замком перевіряються, лише коли стовпець читає формула цього ж
@@ -3870,7 +3891,8 @@ public sealed partial class PatchCellsHandler(
 
             CheckLockedColumnPeriods(
                 new Dictionary<int, DocumentStatus> { [context.PeriodKey.Value] = lockedStatus },
-                context.ColumnPeriods, context.AnnualPeriods, changes, context.AnnualTextOnly, context.DependentInputWritten);
+                context.ColumnPeriods, context.AnnualPeriods, changes, context.AnnualTextOnly, context.DependentInputWritten,
+                context.Table.SheetDefId, context.ApprovedBeforeRows);
             return;
         }
 
@@ -3936,12 +3958,12 @@ public sealed partial class PatchCellsHandler(
 
         CheckLockedColumnPeriods(
             lockedStatuses, context.ColumnPeriods, context.AnnualPeriods, changes, context.AnnualTextOnly,
-            context.DependentInputWritten);
+            context.DependentInputWritten, context.Table.SheetDefId, context.ApprovedBeforeRows);
 
         // ✎ B79 (квіз 16.11): місяць аркуша-читача, затверджений між рішенням і цим замком, відхиляє запис (з `sheets`).
         DependentReaderLocks.ThrowIfLocked(
             context.DependentReaderSheets, context.AnnualPeriods, readerStatuses,
-            changes.Upserts.Count + changes.Deletes.Count);
+            changes.Upserts.Count + changes.Deletes.Count, context.ApprovedBeforeRows);
     }
 
     /// <summary>
@@ -3979,7 +4001,9 @@ public sealed partial class PatchCellsHandler(
         IReadOnlyCollection<int> annualPeriods,
         CellChangeLists changes,
         bool annualTextOnly = false,
-        bool dependentInputWritten = false)
+        bool dependentInputWritten = false,
+        int sheetDefId = 0,
+        IReadOnlySet<(int SheetDefId, int Period)>? approvedBeforeRow = null)
     {
         foreach (var columnPeriod in columnPeriods)
         {
@@ -3993,7 +4017,7 @@ public sealed partial class PatchCellsHandler(
             if (dependentInputWritten)
             {
                 DependentMonthsRule.ThrowIfLocked(
-                    annualPeriods, lockedStatuses, changes.Upserts.Count + changes.Deletes.Count);
+                    annualPeriods, lockedStatuses, changes.Upserts.Count + changes.Deletes.Count, sheetDefId, approvedBeforeRow);
             }
 
             // Решта річних комірок батчу (без залежних, текст якоря, нові рядки) — за річним агрегатом, як і було.
@@ -4021,7 +4045,8 @@ public sealed partial class PatchCellsHandler(
         IReadOnlyCollection<int>? annualPeriods = null,
         bool annualTextOnly = false,
         bool dependentInputWritten = false,
-        IReadOnlyCollection<DependentReaderSheet>? readerSheets = null)
+        IReadOnlyCollection<DependentReaderSheet>? readerSheets = null,
+        IReadOnlySet<(int SheetDefId, int Period)>? approvedBeforeRow = null)
     {
         // ⛔ Q-17: усі періоди — за зростанням ключа (див. EnsureSheetStillEditableAsync).
         var annual = annualPeriods ?? [];
@@ -4041,9 +4066,9 @@ public sealed partial class PatchCellsHandler(
             .ConfigureAwait(false);
 
         CheckLockedColumnPeriods(
-            lockedStatuses, columnPeriods, annual, changes, annualTextOnly, dependentInputWritten);
+            lockedStatuses, columnPeriods, annual, changes, annualTextOnly, dependentInputWritten, sheetDefId, approvedBeforeRow);
         DependentReaderLocks.ThrowIfLocked(
-            readers, annual, readerStatuses, changes.Upserts.Count + changes.Deletes.Count);
+            readers, annual, readerStatuses, changes.Upserts.Count + changes.Deletes.Count, approvedBeforeRow);
     }
 
     /// <summary>
