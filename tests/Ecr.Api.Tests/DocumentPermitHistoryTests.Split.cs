@@ -176,23 +176,7 @@ public sealed partial class DocumentPermitHistoryTests
         Assert.Equal(HttpStatusCode.OK, (await SplitAsync(client, s, 5.5m, 7.25m).ConfigureAwait(true)).StatusCode);
         Assert.Equal(2, await PartCountAsync(s).ConfigureAwait(true));
 
-        var response = await client.PatchAsJsonAsync(
-            new Uri($"/api/v1/documents/{s.DocumentId.ToString(CultureInfo.InvariantCulture)}/cells", UriKind.Relative),
-            new
-            {
-                tableInstanceId = s.TableInstanceId,
-                periodKey = 202601,
-                origin = "UserEdit",
-                rows = new[]
-                {
-                    new
-                    {
-                        rowKey = s.RowKey,
-                        baseVersion = await RowVersionAsync(s).ConfigureAwait(true),
-                        cells = new[] { new { columnCode = s.DataColumnCode, value = (object?)null } },
-                    },
-                },
-            }).ConfigureAwait(true);
+        var response = await ClearSeenAsync(client, s, [5.5m, 7.25m]).ConfigureAwait(true);
         var body = await response.Content.ReadAsStringAsync().ConfigureAwait(true);
 
         Assert.True(response.StatusCode == HttpStatusCode.OK, $"{response.StatusCode}: {body}\n{app.ErrorsText}");

@@ -98,7 +98,7 @@ public sealed partial class DocumentVersionMigrationTests
         var row = await store.RowSegmentsAsync(s.Doc.DocumentId, s.TargetTableDefId, null, h.RowKey, s.TargetColumns["C2"], default).ConfigureAwait(false);
         Assert.Equal([(PermitFrom, h.EntryId)], row.Select(x => (x.ValidFrom, x.RegistryEntryId)));
 
-        var parts = await store.CellPartsAsync(202601, s.Doc.DocumentId, s.TargetTableDefId, null, h.RowKey, s.TargetColumns["C2"], default).ConfigureAwait(false);
+        var parts = await store.LockCellPartsAsync(s.Doc.DocumentId, s.TargetTableDefId, null, [202601], [h.RowKey], [s.TargetColumns["C2"]], default).ConfigureAwait(false);
         Assert.Equal([((byte)1, 20m), ((byte)2, 22m)], parts.Select(p => (p.PartNo, p.ValueNumeric ?? 0m)));
 
         var header = await store.HeaderSegmentsAsync(s.Doc.DocumentId, h.TargetHeaderId, default).ConfigureAwait(false);
