@@ -1474,6 +1474,9 @@ public sealed partial class EndpointCoverageTests
         "GET /api/v1/documents/{p}/tables/{p}/rows",
         "POST /api/v1/documents/{p}/tables/{p}/rows/by-keys",
         "GET /api/v1/documents/{p}/tables/{p}/totals",
+        // doc-server-paging PR 4: server filter/sort and the set filter list; the grid calls them once it pages (PR 2).
+        "POST /api/v1/documents/{p}/tables/{p}/query",
+        "GET /api/v1/documents/{p}/tables/{p}/columns/{p}/distinct",
 
         // ✎ 2026-11-07 Period clarity (п. c): старий маршрут закріплення поточного періоду — застарілий (`[Obsolete]`
         // на сервері, лишається для старого клієнта); інтерфейс кличе `…/settings/current-period` (налаштування проєкту,
