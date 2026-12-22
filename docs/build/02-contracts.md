@@ -8125,9 +8125,9 @@ integ-access-gaps AC-19 (✎ 17.12): чинні передачі (не прос�
   `422 calcSubjectReopenReasonRequired`) → `CalcSubjectPeriodDto` зі станом `Open`. Право — глобальне
   `Calculation.ReopenSubjectPeriod` (сід `seed/features/CALCSUBJ-period-reopen.sql`; із вбудованих ролей — лише
   SystemAdministrator); `GET /calc-subjects` віддає `canReopen`. Відмови `409 ECR-CALC-0409`: `calcSubjectPeriodNotApproved`
-  (місяць не погоджено або його немає), `calcSubjectReopenNoOwner` (місяць не має єдиного проєкту-власника —
-  `StreamOwner`), `calcSubjectReopenOutsideWindow` (зараз поза вікном проєкту-власника), `calcSubjectReopenOwnerArchived`
-  (власник в архіві чи архівується). Однією транзакцією: `calc.CalcSubjectPeriod` → `Open` (погодження очищено,
+  (місяць не погоджено або його немає), `calcSubjectReopenOutsideWindow` (зараз поза вікном проєкту, що читає місяць),
+  `calcSubjectReopenOwnerArchived` (такий проєкт в архіві чи архівується); `projectCode` — цей проєкт. ✎ fx-stream-clone-viewcolumns-422
+  (AC-2): перевіряються ВСІ проєкти, у дати яких потрапляє перший день місяця; місяць, який не читає жоден, повертається. Однією транзакцією: `calc.CalcSubjectPeriod` → `Open` (погодження очищено,
   `ReopenedByUserId`/`ReopenedAt`/`ReopenReason`) і `aud.StructureChange` (`CalcSubjectPeriod` / `Reopen`, `EntityId` —
   суб'єкт, причина). Синхронізацію дія не ставить — зміни джерела застосує наступна.
 - `GET /calc-subjects/{id}/source-projects` (✎ після етапу 4f, екран «рік → проєкт-джерело») →

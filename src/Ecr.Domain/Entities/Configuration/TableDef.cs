@@ -32,6 +32,12 @@ public sealed class TableDef : Entity<int>
     public int Ordinal { get; private set; }
     public TableLayoutKind LayoutKind { get; private set; }
     public TableRowMode RowMode { get; private set; }
+
+    /// <summary>
+    /// integ-source-doc-reader-generic: in a month whose entered inputs are all zero, every calculated row without a result reads
+    /// as 0 (and the month is reported as empty) when this table is read as a source; off - such a month has no calculated values.
+    /// </summary>
+    public bool ZeroInputMonthGivesZeroResults { get; private set; }
     public int? MaxDynamicRows { get; private set; }
     public int? HeaderStyleId { get; private set; }
 
@@ -145,6 +151,10 @@ public sealed class TableDef : Entity<int>
     /// обробнику (<c>ChangeClassifier.Classify</c>), а не ця сутність.
     /// </remarks>
     public void SetLayout(TableLayoutKind layoutKind) => LayoutKind = layoutKind;
+
+    /// <summary>Sets <see cref="ZeroInputMonthGivesZeroResults"/> (template data; not a structural change).</summary>
+    /// <param name="value">Whether an all-zero input month gives zero results.</param>
+    public void SetZeroInputMonthGivesZeroResults(bool value) => ZeroInputMonthGivesZeroResults = value;
 
     /// <summary>
     /// Змінює спосіб формування рядків.

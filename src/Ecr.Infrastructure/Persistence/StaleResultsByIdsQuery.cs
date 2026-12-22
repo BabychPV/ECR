@@ -145,11 +145,9 @@ internal static class StaleResultsByIdsQuery
                 SELECT x.DocumentId AS DocumentId, c.ChangedAt AS At
                   FROM {{CurrentRuns(documents)}}
                   JOIN calc.CalculationRun AS r ON r.Id = x.RunId
-                  JOIN aud.CellChange AS c
+                  JOIN {{StaleInputChanges.Journal("{0}")}}
                     ON c.DocumentId = x.DocumentId
-                   AND c.PeriodKey = {0}
                    AND c.ChangedAt > r.StartedAt
-                   AND c.Origin NOT IN (N'Recalculation', N'CalcError', N'CalcErrorResolved')
                 UNION ALL
                 SELECT x.DocumentId AS DocumentId, rd.DataChangedAt AS At
                   FROM {{CurrentRuns(documents)}}
@@ -174,11 +172,9 @@ internal static class StaleResultsByIdsQuery
         SELECT c.ChangedByUserId AS UserId, x.DocumentId AS DocumentId, MIN(c.ChangedAt) AS Since
           FROM {{CurrentRuns(documents)}}
           JOIN calc.CalculationRun AS r ON r.Id = x.RunId
-          JOIN aud.CellChange AS c
+          JOIN {{StaleInputChanges.Journal("{0}")}}
             ON c.DocumentId = x.DocumentId
-           AND c.PeriodKey = {0}
            AND c.ChangedAt > r.StartedAt
-           AND c.Origin NOT IN (N'Recalculation', N'CalcError', N'CalcErrorResolved')
          GROUP BY c.ChangedByUserId, x.DocumentId
         """;
 

@@ -456,9 +456,11 @@ public sealed partial class PatchCellsHandler
         }
 
         // Власний набір: claim ВСІХ рядків запиту (версії клієнта), навіть коли власних комірок немає.
+        // The period is named explicitly: every row here is a row of the request instance (its ids were read by this very
+        // period), and without cells the store cannot tell the partition - the claim read every document's rows.
         var viewSet = new CellChangeSet(
             context.Instance.TableInstanceId, ownUpserts, ownDeletes, changes.Touched,
-            context.UserId, isLateEdit, changes.ExpectedRowVersions);
+            context.UserId, isLateEdit, changes.ExpectedRowVersions, context.PeriodKey);
 
         var ownerSets = new List<CellChangeSet>();
         var groups = new List<RecalcGroup>();
