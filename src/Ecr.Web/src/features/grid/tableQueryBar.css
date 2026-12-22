@@ -34,7 +34,7 @@
 }
 
 .ecr-tq-stale {
-  color: var(--mantine-color-yellow-text);
+  color: var(--ecr-warning); /* gated at 4.5:1 or more in both themes; `yellow-text` gave 1.86:1 on white */
   font-size: var(--mantine-font-size-xs);
 }
 

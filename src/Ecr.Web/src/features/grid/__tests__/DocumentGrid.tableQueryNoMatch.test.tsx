@@ -14,14 +14,11 @@ import { DocumentGrid } from '@/features/grid/DocumentGrid';
  */
 
 type Source = readonly { __rowKey?: string }[];
-type Col = { prop?: string; columnProperties?: () => Record<string, string>; cellTemplate?: (h: (...a: unknown[]) => unknown, c: { model: Record<string, unknown> }) => unknown };
-let lastProps: { source?: Source; columns?: Col[]; onHeaderclick?: (e: { detail: { prop: string } }) => void } = {};
 
 vi.mock('@revolist/react-datagrid', () => ({
-  RevoGrid: (props: { source?: Source; columns?: Col[]; onHeaderclick?: (e: { detail: { prop: string } }) => void }) => {
-    lastProps = props;
-    return <div data-testid="revogrid-stub" data-order={(props.source ?? []).map((r) => r.__rowKey).join(',')} />;
-  },
+  RevoGrid: (props: { source?: Source }) => (
+    <div data-testid="revogrid-stub" data-order={(props.source ?? []).map((r) => r.__rowKey).join(',')} />
+  ),
 }));
 
 function column(code: string, dataType: string, id: number): Record<string, unknown> {

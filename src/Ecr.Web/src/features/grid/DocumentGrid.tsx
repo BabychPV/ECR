@@ -3135,10 +3135,18 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   // ⚠ The emptiness rule is in the pure module `emptiness.ts`, not here: it
   // differs for a fixed and a dynamic table (`S-13`), and that is why it must be
   // verified separately from the grid, which is not rendered in jsdom.
+  // ⛔ AC-0 22.12: judged by the LOADED slice, not by the filtered view: with a filter that matches nothing a fixed table
+  // claimed «no rows for the selected period» and took the filter bar away — the filter could not be cleared, even by a reload.
   const sliceEmpty = useCallback(
-    (loaded: TableSliceDto) => isSliceEmpty(loaded, allowsDynamicRows),
-    [allowsDynamicRows],
+    (shownSlice: TableSliceDto) => isSliceEmpty(fullSlice ?? shownSlice, allowsDynamicRows),
+    [fullSlice, allowsDynamicRows],
   );
+  /** The table has rows, but the filter shows none of them. */
+  const noFilterMatch =
+    tableQuery.filters.length > 0 &&
+    queryView.result !== null &&
+    queryView.result.total > 0 &&
+    (queryView.result.matched === 0 || data?.rows.length === 0);
 
   /** Whether it is specifically about columns — what is written in the empty state depends on this. */
   const noColumns = isMissingColumns(data);
@@ -3771,7 +3779,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
             variant="default"
             loading={addRowLoading}
             disabled={
-              addRowDenial !== null || (maxDynamicRows !== null && (data?.rows.length ?? 0) >= maxDynamicRows)
+              addRowDenial !== null || (maxDynamicRows !== null && (fullSlice?.rows.length ?? 0) >= maxDynamicRows)
             }
             // ✎ D9: the reason — as the button tooltip (a disabled button has no `title` text of its own).
             title={addRowDenial?.hint}
@@ -3994,8 +4002,29 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
       </Group>
       </div>
 
+      {/* AC-0 22.12: the filter hides every row — said in words, with a way out next to it; the filter bar above stays. */}
+      {noFilterMatch && (
+        <Group gap="xs" className="ecr-grid-no-rows" role="status" data-tq-no-match="">
+          <Text size="sm" c="dimmed">
+            {t('grid.query.noMatch')}
+          </Text>
+          <Button
+            variant="subtle"
+            size="xs"
+            data-tq-no-match-clear=""
+            onClick={(event) => {
+              // The button goes away with the filter: focus moves to the bar, not to the page start.
+              event.currentTarget.closest('[data-tq-no-match]')?.parentElement?.querySelector<HTMLElement>('[data-tq-add]')?.focus();
+              setTableQuery({ ...tableQuery, filters: [] });
+            }}
+          >
+            {t('grid.query.clearFilter')}
+          </Button>
+        </Group>
+      )}
+
       {/* ✎ integ-sheet-open-table AC-4: a table with no rows says so in words (not an empty field) and offers "Add row". */}
-      {allowsDynamicRows && data !== undefined && data.rows.length === 0 && (
+      {allowsDynamicRows && !noFilterMatch && data !== undefined && data.rows.length === 0 && (
         <Group gap="xs" className="ecr-grid-no-rows" data-grid-no-rows="">
           <Text size="sm" c="dimmed">
             {t('grid.noRowsYet')}
