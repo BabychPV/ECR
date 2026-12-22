@@ -1,4 +1,5 @@
 using Ecr.Application.Ports;
+using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Enums;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
@@ -63,6 +64,45 @@ public sealed partial class DocumentStaleResultsStoreTests
 
             // Results without a table instance: the next run would calculate the approved sheet, so a binding switched on counts.
             Assert.Single(await store.ListSignedWithNumbersAsync(Ask(OutputWithoutResults, true), CancellationToken.None));
+        }
+        finally
+        {
+            await ReleaseMonthRunsAsync(db, chain);
+        }
+    }
+
+    /// <summary>
+    /// A run that started at the moment of the change or later counts, current or still running; an older one only when it is still running
+    /// and the caller asks for it.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-binding-change-marks-months")]
+    public async Task Run_that_overlaps_the_change_is_found()
+    {
+        var (db, chain) = await YearChainAsync(TemplateLayout.PerMonthCopies);
+        await using var _ = db;
+        try
+        {
+            var version = await BoundVersionAsync(db, chain, OutputWithResults);
+            var store = new BindingMonthStore(db);
+            Task<bool> AskAsync(DateTime since, bool alsoRunning)
+                => store.RunOverlapsAsync(chain.TableDefId, since, alsoRunning, CancellationToken.None);
+
+            Assert.False(await AskAsync(Now, alsoRunning: true));
+
+            await MonthRunAsync(db, chain, version.VersionId, YearMonth, Now);
+            Assert.True(await AskAsync(Now, alsoRunning: false));
+            Assert.False(await AskAsync(Now.AddSeconds(1), alsoRunning: true));
+
+            var running = new CalculationRun(chain.ProjectId, YearMonth, triggeredByUserId: null, Now, chain.DocumentId);
+            db.CalculationRuns.Add(running);
+            await db.SaveChangesAsync(CancellationToken.None);
+            Assert.True(await AskAsync(Now.AddSeconds(1), alsoRunning: true));
+            Assert.False(await AskAsync(Now.AddSeconds(1), alsoRunning: false));
+            running.Supersede();
+            await db.SaveChangesAsync(CancellationToken.None);
         }
         finally
         {

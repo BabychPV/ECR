@@ -9,6 +9,7 @@ using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
 using Ecr.TestKit;
+using Microsoft.Extensions.Logging;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
 using Xunit;
@@ -44,6 +45,8 @@ public sealed class SaveCalculationBindingMarksTests
     private readonly IPeriodStore _periods = Substitute.For<IPeriodStore>();
     private readonly List<(long DocumentId, int Year, int[] Periods)> _jobs = [];
     private readonly List<string> _operations = [];
+    private readonly List<StructureChangeRecord> _records = [];
+    private readonly LogLines _log = new();
 
     public SaveCalculationBindingMarksTests()
     {
@@ -87,7 +90,11 @@ public sealed class SaveCalculationBindingMarksTests
                 _jobs.Add((call.ArgAt<long>(0), call.ArgAt<int>(1), periods));
                 return new SourceCascadeEnqueued("job", periods);
             });
-        _audit.WriteStructureChangeAsync(Arg.Do<StructureChangeRecord>(r => _operations.Add(r.Operation)), Arg.Any<CancellationToken>());
+        _audit.WriteStructureChangeAsync(Arg.Do<StructureChangeRecord>(r =>
+        {
+            _operations.Add(r.Operation);
+            _records.Add(r);
+        }), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -235,6 +242,124 @@ public sealed class SaveCalculationBindingMarksTests
             Arg.Any<CancellationToken>());
     }
 
+    /// <summary>
+    /// Every submitted sheet is locked and read again, in portions: 1,200 months of submitted sheets, the approval of the last but one is seen.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    [Trait(TestCategories.Stage, TestCategories.Stage4)]
+    [Trait("Requirement", "fx-binding-change-marks-months")]
+    public async Task Every_submitted_sheet_is_locked_not_only_the_first_portion(bool approvedMeanwhile)
+    {
+        var submitted = Enumerable.Range(1, 100)
+            .SelectMany(d => Enumerable.Range(1, 12).Select(m => new SignedSheetMonth(d, 202600 + m, SheetDefId, null, false, TemplateVersionId)))
+            .ToArray();
+        Signed(submitted);
+        var locked = new List<SheetEditTarget>();
+        var calls = new List<int>();
+        _gate.EnterEditsAsync(Arg.Any<IReadOnlyList<SheetEditTarget>>(), Arg.Any<CancellationToken>()).Returns(call =>
+        {
+            var targets = call.Arg<IReadOnlyList<SheetEditTarget>>();
+            calls.Add(targets.Count);
+            locked.AddRange(targets);
+            return (IReadOnlyList<SheetEditEntry>)
+                [.. targets.Select(t => new SheetEditEntry(
+                    TemplateVersionId, null, null,
+                    approvedMeanwhile && t is { DocumentId: 100, PeriodKey: 202611 } ? DocumentStatus.Approved : DocumentStatus.Submitted))];
+        });
+
+        if (approvedMeanwhile)
+        {
+            var error = await Assert.ThrowsAsync<BusinessRuleException>(() => SaveAsync());
+            Assert.Equal("Sheet one, 100, 2026-11", error.Details!["examples"]);
+        }
+        else
+        {
+            await SaveAsync();
+        }
+
+        Assert.Equal(submitted.Select(s => (s.DocumentId, s.PeriodKey)), locked.Select(t => (t.DocumentId, t.PeriodKey)));
+        Assert.All(calls, count => Assert.InRange(count, 1, 500));
+    }
+
+    /// <summary>
+    /// The moment of the change is taken before the question about approved sheets: an approval that the question could not see is then
+    /// later than the change, and the month stays marked. The approval itself is found after the commit and named in the log.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage4)]
+    [Trait("Requirement", "fx-binding-change-marks-months")]
+    public async Task Approval_during_the_save_is_later_than_the_change_and_is_named_in_the_log()
+    {
+        var now = new DateTime(2026, 9, 29, 9, 0, 0, DateTimeKind.Utc);
+        _clock.UtcNow.Returns(_ => now = now.AddSeconds(1));
+        DateTime? asked = null;
+        _months.ListSignedWithNumbersAsync(Arg.Any<BindingNumbersQuestion>(), Arg.Any<CancellationToken>()).Returns(_ =>
+        {
+            if (asked is not null)
+            {
+                return (IReadOnlyList<SignedSheetMonth>)[new SignedSheetMonth(100, 202609, SheetDefId, null, true, TemplateVersionId)];
+            }
+
+            asked = _clock.UtcNow;
+            return [];
+        });
+        Months(Month(100, 202609));
+
+        await SaveAsync();
+
+        Assert.True(Assert.Single(_records).ChangedAt < asked, $"{_records[0].ChangedAt:O} is not before {asked:O}");
+        var line = Assert.Single(_log.Written, l => l.Level == LogLevel.Warning).Text;
+        Assert.Contains("100, 2026-09", line, StringComparison.Ordinal);
+        Assert.Contains("OUT1", line, StringComparison.Ordinal);
+    }
+
+    /// <summary>No calculated month is reached: the change is journalled as before and starts no work of the staleness queries.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage4)]
+    [Trait("Requirement", "fx-binding-change-marks-months")]
+    public async Task Change_that_reaches_no_calculated_month_leaves_a_record_that_marks_nothing()
+    {
+        await SaveAsync();
+        Assert.Equal(["Create"], _operations);
+
+        // A month before the methodology is in force is not reached either.
+        Existing(active: true);
+        Months(Month(100, 202512));
+        await SaveAsync(active: false);
+        Assert.Equal(["Create", "Update"], _operations);
+    }
+
+    /// <summary>
+    /// A calculation that ran while the change was being saved may have read the old binding. Its month gets a mark of its own, later than
+    /// the run, and the months are listed again: at the first look there was none.
+    /// </summary>
+    [Theory]
+    [InlineData(false, "Create")]
+    [InlineData(true, "CreatePublished")]
+    [Trait(TestCategories.Stage, TestCategories.Stage4)]
+    [Trait("Requirement", "fx-binding-change-marks-months")]
+    public async Task Calculation_during_the_save_is_marked_by_a_second_record(bool reachedBefore, string first)
+    {
+        var now = new DateTime(2026, 9, 29, 9, 0, 0, DateTimeKind.Utc);
+        _clock.UtcNow.Returns(_ => now = now.AddSeconds(1));
+        Months(reachedBefore ? [Month(100, 202609)] : []);
+        _months.RunOverlapsAsync(TableDefId, Arg.Any<DateTime>(), !reachedBefore, Arg.Any<CancellationToken>()).Returns(_ =>
+        {
+            Months(Month(100, 202609), Month(200, 202609));
+            return true;
+        });
+
+        await SaveAsync();
+
+        Assert.Equal([first, "UpdatePublished"], _operations);
+        Assert.Equal(_records[0].EntityId, _records[1].EntityId);
+        Assert.True(_records[1].ChangedAt > _records[0].ChangedAt);
+        Assert.Equal([100L, 200L], _jobs.Select(j => j.DocumentId).Order());
+        await _months.Received(1).RunOverlapsAsync(TableDefId, _records[0].ChangedAt, !reachedBefore, Arg.Any<CancellationToken>());
+    }
+
     /// <summary>A job that could not be queued does not undo the saved binding.</summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage4)]
@@ -259,7 +384,7 @@ public sealed class SaveCalculationBindingMarksTests
         object[] services =
         [
             _bindings, _drafts, _methodologies, _uow, _access, _user, _audit, _clock, Substitute.For<ITemplateVersionStore>(), _tables,
-            _sheets, _months, _gate, _trigger, _periods,
+            _sheets, _months, _gate, _trigger, _periods, _log,
         ];
         var constructor = typeof(SaveCalculationBindingHandler).GetConstructors().Single();
         return (SaveCalculationBindingHandler)constructor.Invoke(
@@ -288,4 +413,18 @@ public sealed class SaveCalculationBindingMarksTests
         => new(documentId, period, new DateOnly(period / 100, period % 100, DateTime.DaysInMonth(period / 100, period % 100)), approved);
 
     private static LocalizedText Name(string value) => new(new Dictionary<string, string> { ["en"] = value });
+
+    private sealed class LogLines : ILogger<SaveCalculationBindingHandler>
+    {
+        public List<(LogLevel Level, string Text)> Written { get; } = [];
+
+        public IDisposable? BeginScope<TState>(TState state)
+            where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(
+            LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+            => Written.Add((logLevel, formatter(state, exception)));
+    }
 }

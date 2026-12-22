@@ -80,6 +80,7 @@ public sealed class SetRowActivityFilterMarksTests
         await SaveAsync(before, after, MethodologyEngine.Formulas);
 
         Assert.Equal(("calc.MethodologyRowFilter", 0), (Assert.Single(_records).EntityType, _records[0].TemplateVersionId));
+        Assert.Equal("UpdatePublished", _records[0].Operation);
         Assert.Equal([202609, 202610], Assert.Single(_jobs).Periods);
     }
 
@@ -120,8 +121,40 @@ public sealed class SetRowActivityFilterMarksTests
     {
         await SaveAsync(null, "STATUS:Running", MethodologyEngine.Script);
 
-        Assert.Single(_records);
+        Assert.Equal("Update", Assert.Single(_records).Operation);
         Assert.Empty(_jobs);
+    }
+
+    /// <summary>No calculated month is reached: the change is journalled, and its record marks nothing.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage4)]
+    [Trait("Requirement", "fx-row-filter-change-marks-months")]
+    public async Task Filter_that_reaches_no_calculated_month_leaves_a_record_that_marks_nothing()
+    {
+        _months.ListCalculatedAsync(Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns((IReadOnlyList<CalculatedTableMonth>)[]);
+
+        await SaveAsync(null, "STATUS:Running", MethodologyEngine.Formulas);
+
+        Assert.Equal("Update", Assert.Single(_records).Operation);
+        Assert.False(CalculationBindingChange.MarksMonths(_records[0].EntityType, _records[0].Operation));
+        Assert.Empty(_jobs);
+    }
+
+    /// <summary>A calculation that ran while the filter was being saved gets a mark later than the run.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage4)]
+    [Trait("Requirement", "fx-row-filter-change-marks-months")]
+    public async Task Calculation_during_the_save_is_marked_by_a_second_record()
+    {
+        var now = new DateTime(2026, 9, 29, 9, 0, 0, DateTimeKind.Utc);
+        _clock.UtcNow.Returns(_ => now = now.AddSeconds(1));
+        _months.RunOverlapsAsync(OtherTableDefId, Arg.Any<DateTime>(), false, Arg.Any<CancellationToken>()).Returns(true);
+
+        await SaveAsync(null, "STATUS:Running", MethodologyEngine.Formulas);
+
+        Assert.Equal(["UpdatePublished", "UpdatePublished"], _records.Select(r => r.Operation));
+        Assert.True(_records[1].ChangedAt > _records[0].ChangedAt);
+        Assert.Equal([202609, 202610], Assert.Single(_jobs).Periods);
     }
 
     private async Task SaveAsync(string? before, string? after, MethodologyEngine engine, CancellationToken ct = default)

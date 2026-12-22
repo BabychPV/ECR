@@ -1,0 +1,182 @@
+using System.Net;
+using System.Text.Json;
+using Ecr.Domain.Entities.Calculations;
+using Ecr.Domain.Entities.Configuration;
+using Ecr.Domain.Entities.Workflow;
+using Ecr.Domain.Enums;
+using Ecr.Domain.ValueObjects;
+using Ecr.TestKit;
+using Microsoft.EntityFrameworkCore;
+using Xunit;
+
+namespace Ecr.Api.Tests;
+
+/// <summary>
+/// fx-binding-change-marks-months: the grid shows calculated numbers through the bindings of the template version, so a move to a version
+/// whose bindings differ would alter approved numbers. Such a sheet counts as touched: the refusal of a locked sheet.
+/// </summary>
+public sealed partial class DocumentVersionMigrationTests
+{
+    /// <summary>How the bindings of the target version differ from those of the source version.</summary>
+    public enum BindingDifference
+    {
+        /// <summary>The same bindings; the row condition names the columns of its own version.</summary>
+        None,
+
+        /// <summary>One more methodology is bound to the column.</summary>
+        Extra,
+
+        /// <summary>Another row condition.</summary>
+        Condition,
+
+        /// <summary>The same two bindings, the other one is last: the last one with a number wins.</summary>
+        Order,
+
+        /// <summary>The column is bound only in the target version.</summary>
+        OnlyInTarget,
+
+        /// <summary>One more binding, switched off.</summary>
+        ExtraSwitchedOff,
+    }
+
+    [Theory]
+    [InlineData(BindingDifference.Extra, true, false)]
+    [InlineData(BindingDifference.Extra, false, false)]
+    [InlineData(BindingDifference.Extra, true, true)]
+    [InlineData(BindingDifference.Condition, true, false)]
+    [InlineData(BindingDifference.Order, true, false)]
+    [InlineData(BindingDifference.OnlyInTarget, true, false)]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-binding-change-marks-months")]
+    public async Task Move_that_would_alter_a_locked_sheet_through_its_bindings_is_refused(
+        BindingDifference difference, bool approved, bool yearLayout)
+    {
+        var s = await ArrangeAsync(Target.OnlyLabels, submitted: true, approved: approved).ConfigureAwait(true);
+        await BindBothVersionsAsync(s, difference, yearLayout).ConfigureAwait(true);
+
+        using var app = new EcrApiFactory(sql);
+        using var client = await SignedInAsync(app, s.UserName).ConfigureAwait(true);
+
+        await AssertMoveRefusedForLockedSheetAsync(client, s).ConfigureAwait(true);
+    }
+
+    /// <summary>Controls: equal bindings, a difference that is switched off, a sheet that is not submitted.</summary>
+    [Theory]
+    [InlineData(BindingDifference.None, true)]
+    [InlineData(BindingDifference.ExtraSwitchedOff, true)]
+    [InlineData(BindingDifference.Extra, false)]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-binding-change-marks-months")]
+    public async Task Move_with_equal_bindings_or_without_locked_sheets_passes(BindingDifference difference, bool locked)
+    {
+        var s = await ArrangeAsync(Target.OnlyLabels, submitted: locked, approved: locked).ConfigureAwait(true);
+        await BindBothVersionsAsync(s, difference, yearLayout: false).ConfigureAwait(true);
+
+        using var app = new EcrApiFactory(sql);
+        using var client = await SignedInAsync(app, s.UserName).ConfigureAwait(true);
+
+        using var response = await PostAsync(client, s, "Safe", dryRun: false).ConfigureAwait(true);
+        Assert.True(response.StatusCode == HttpStatusCode.OK, await response.Content.ReadAsStringAsync().ConfigureAwait(true));
+    }
+
+    /// <summary>Only a copy of the sheet is approved: it is shown through the same bindings.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-binding-change-marks-months")]
+    public async Task Move_that_would_alter_an_approved_copy_of_a_sheet_is_refused()
+    {
+        var s = await ArrangeAsync(Target.OnlyLabels).ConfigureAwait(true);
+        await BindBothVersionsAsync(s, BindingDifference.Extra, yearLayout: false).ConfigureAwait(true);
+        await using (var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext())
+        {
+            await db.SheetDefs.Where(d => d.Id == s.Doc.SheetDefId || d.Id == s.TargetSheetDefId)
+                .ExecuteUpdateAsync(u => u.SetProperty(d => d.IsCopyable, true)).ConfigureAwait(true);
+            var original = await db.DocumentSheets
+                .SingleAsync(x => x.DocumentId == s.Doc.DocumentId && x.SheetDefId == s.Doc.SheetDefId).ConfigureAwait(true);
+            var copy = original.CreateCopy(2);
+            db.DocumentSheets.Add(copy);
+            await db.SaveChangesAsync().ConfigureAwait(true);
+
+            var state = new ApprovalState(s.Doc.DocumentId, s.Doc.SheetDefId, s.Doc.PeriodKey.Value, copy.Id);
+            state.Submit(1, new DateTime(2026, 1, 16, 9, 0, 0, DateTimeKind.Utc));
+            state.Approve(1, new DateTime(2026, 1, 16, 9, 5, 0, DateTimeKind.Utc));
+            db.ApprovalStates.Add(state);
+            await db.SaveChangesAsync().ConfigureAwait(true);
+        }
+
+        using var app = new EcrApiFactory(sql);
+        using var client = await SignedInAsync(app, s.UserName).ConfigureAwait(true);
+
+        await AssertMoveRefusedForLockedSheetAsync(client, s).ConfigureAwait(true);
+    }
+
+    private async Task AssertMoveRefusedForLockedSheetAsync(HttpClient client, Scenario s)
+    {
+        var before = await SnapshotAsync(s).ConfigureAwait(false);
+
+        using var dry = await PostAsync(client, s, "Safe", dryRun: true).ConfigureAwait(false);
+        var body = await dry.Content.ReadAsStringAsync().ConfigureAwait(false);
+        var report = JsonDocument.Parse(body).RootElement;
+        Assert.False(report.GetProperty("canApply").GetBoolean(), body);
+        Assert.Equal(["sheetsLocked"], report.GetProperty("refusals").EnumerateArray().Select(r => r.GetString()));
+        Assert.Equal(1, report.GetProperty("lockedSheetsAffected").GetInt32());
+        var reason = Assert.Single(report.GetProperty("items").EnumerateArray(), i => i.GetProperty("kind").GetString() == "BindingsDiffer");
+        Assert.StartsWith(s.Doc.SheetCode + ".", reason.GetProperty("path").GetString(), StringComparison.Ordinal);
+
+        using var applied = await PostAsync(client, s, "Safe", dryRun: false).ConfigureAwait(false);
+        await AssertProblemAsync(applied, HttpStatusCode.Conflict, "ECR-DOC-0409", "err.ECR-DOC-0409.migrateSheetsLocked").ConfigureAwait(false);
+        Assert.Equal(before, await SnapshotAsync(s).ConfigureAwait(false));
+        Assert.False(await HasMigrationMarkerAsync(s.Doc.ProjectId).ConfigureAwait(false));
+    }
+
+    /// <summary>Column C2 is bound in both versions; the row condition reads C1 of the same version.</summary>
+    private async Task BindBothVersionsAsync(Scenario s, BindingDifference difference, bool yearLayout)
+    {
+        await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
+        var first = NewMethodology();
+        var second = NewMethodology();
+        db.Methodologies.AddRange(first, second);
+        await db.SaveChangesAsync().ConfigureAwait(false);
+
+        if (yearLayout)
+        {
+            await db.TemplateVersions.Where(v => v.Id == s.Doc.TemplateVersionId || v.Id == s.TargetVersionId)
+                .ExecuteUpdateAsync(u => u.SetProperty(v => v.Layout, TemplateLayout.YearWithMonthColumns)).ConfigureAwait(false);
+        }
+
+        // One by one: the order of the identifiers is the order in which the grid takes them.
+        async Task BindAsync(bool target, Methodology methodology, string kind, bool active = true)
+        {
+            var (table, column, condition) = target
+                ? (s.TargetTableDefId, s.TargetColumns["C2"], s.TargetColumns["C1"])
+                : (s.Doc.TableDefId, s.Doc.ColumnDefIds[1], s.Doc.ColumnDefIds[0]);
+            var binding = new CalculationBinding(table, column, methodology.Id, "TONS", "{}");
+            binding.Update($$"""{"{{condition}}":"{{kind}}"}""", active);
+            db.CalculationBindings.Add(binding);
+            await db.SaveChangesAsync().ConfigureAwait(false);
+        }
+
+        if (difference != BindingDifference.OnlyInTarget)
+        {
+            await BindAsync(false, first, "stack").ConfigureAwait(false);
+        }
+
+        if (difference == BindingDifference.Order)
+        {
+            await BindAsync(false, second, "stack").ConfigureAwait(false);
+            await BindAsync(true, second, "stack").ConfigureAwait(false);
+        }
+
+        await BindAsync(true, first, difference == BindingDifference.Condition ? "flare" : "stack").ConfigureAwait(false);
+        if (difference is BindingDifference.Extra or BindingDifference.ExtraSwitchedOff)
+        {
+            await BindAsync(true, second, "stack", active: difference == BindingDifference.Extra).ConfigureAwait(false);
+        }
+
+        static Methodology NewMethodology()
+            => new(EcrCode.Create($"MBD_{Guid.NewGuid():N}"[..20]), new LocalizedText(new Dictionary<string, string> { ["en"] = "Bound" }));
+    }
+}

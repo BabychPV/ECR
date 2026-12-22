@@ -1,3 +1,4 @@
+using Ecr.Application.Calculations;
 using Ecr.Domain.Enums;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
@@ -103,11 +104,35 @@ public sealed partial class DocumentStaleResultsStoreTests
         }
     }
 
+    /// <summary>A change of the filter that reached no calculated month (its operation name) starts no work and marks nothing.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-row-filter-change-marks-months")]
+    public async Task Row_filter_record_without_reached_months_does_not_mark()
+    {
+        var (db, chain) = await YearChainAsync(TemplateLayout.PerMonthCopies);
+        await using var _ = db;
+        try
+        {
+            var version = await BoundVersionAsync(db, chain, OutputWithResults);
+            await MonthRunAsync(db, chain, version.VersionId, YearMonth, Now);
+            await FilterRecordAsync(db, chain, version.MethodologyId, Now.AddHours(1), CalculationBindingChange.Update);
+
+            await AssertEveryReaderAsync(db, chain, stale: false);
+        }
+        finally
+        {
+            await ReleaseMonthRunsAsync(db, chain);
+        }
+    }
+
     /// <summary>Under the version of the test document, not 0: a global record would wake the nightly tests of the shared database.</summary>
-    private static Task<int> FilterRecordAsync(EcrDbContext db, TestDocument chain, int methodologyId, DateTime at)
+    private static Task<int> FilterRecordAsync(
+        EcrDbContext db, TestDocument chain, int methodologyId, DateTime at, string operation = CalculationBindingChange.UpdatePublished)
         => db.Database.ExecuteSqlInterpolatedAsync($"""
             INSERT INTO aud.StructureChange
                 (ChangedAt, TemplateVersionId, EntityType, EntityId, ChangeClass, Operation, ChangedByUserId)
-            VALUES ({at}, {chain.TemplateVersionId}, N'calc.MethodologyRowFilter', {methodologyId}, 1, N'Update', {Me});
+            VALUES ({at}, {chain.TemplateVersionId}, N'calc.MethodologyRowFilter', {methodologyId}, 1, {operation}, {Me});
             """);
 }
