@@ -107,7 +107,8 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests
         Assert.True(await host.Queue.FailAsync(claim.Claim, "failing month", null, CancellationToken.None));
 
         var row = (await RowAsync(cascade))!;
-        Assert.Equal(("Queued", null), (row.State, row.Message));
+        Assert.Equal("Queued", row.State);
+        Assert.Null(row.Message);
         Assert.NotEqual(9999, row.AvailableAt!.Value.Year);
         Assert.Equal(CascadeMonths, Request(row.Payload).CascadePeriods!);
     }

@@ -677,6 +677,9 @@ public sealed partial class RecalculationJob(
         int? stepPeriod = null;
         IReadOnlyList<int> remaining = [];
 
+        // Months of the plan the chain may not write any more, with the reason (RefusedPlannedMonths).
+        string[] refusedMonths = request.ChainRefused ?? [];
+
         // integ-recalc-atomic-visibility step 4: "recalculated after submission" entries the chain already wrote (an
         // earlier step's year-level write marks later months too) - one entry per sheet-month per chain, as one job had.
         var sheetLogged = chain ? new HashSet<string>(request.ChainSheetLogged ?? [], StringComparer.Ordinal) : null;
@@ -949,6 +952,11 @@ public sealed partial class RecalculationJob(
                         periods = [periods[0]];
                         chainProgress!.Total = chainProgress.Done + periods.Count + remaining.Count;
                     }
+                }
+
+                if (chain)
+                {
+                    refusedMonths = RefusedPlannedMonths(request, refused);
                 }
 
                 IReadOnlyList<int> methodologyScope = periods;
@@ -1555,6 +1563,7 @@ public sealed partial class RecalculationJob(
 
             // ✎ PERF-01 (D-564a): останній крок ланцюжка, план якого пропустив незмінні місяці, — підсумок «пропущено незмінні»
             // (з підсумком журналу аркушів усередині): людина бачить, ЩО не перераховано і чому.
+            var outcome = sheetLogEnvelope;
             if (chain && remaining.Count == 0 && chainDecision is { Skipped.Count: > 0 } decided)
             {
                 if (logger is not null && logger.IsEnabled(LogLevel.Information))
@@ -1563,13 +1572,17 @@ public sealed partial class RecalculationJob(
                     LogSkippedUnchanged(logger, request.DocumentId, skippedText);
                 }
 
-                await progress
-                    .ReportAsync(100, JobProgressMessageCodec.Encode(SkippedUnchangedEnvelope(decided.Skipped, sheetLogEnvelope)), ct)
-                    .ConfigureAwait(false);
+                outcome = SkippedUnchangedEnvelope(decided.Skipped, sheetLogEnvelope);
             }
-            else if (sheetLogEnvelope is not null)
+
+            if (chain && remaining.Count == 0 && refusedMonths.Length > 0)
             {
-                await progress.ReportAsync(100, JobProgressMessageCodec.Encode(sheetLogEnvelope), ct).ConfigureAwait(false);
+                outcome = RefusedMonthsEnvelope(refusedMonths, outcome);
+            }
+
+            if (outcome is not null)
+            {
+                await progress.ReportAsync(100, JobProgressMessageCodec.Encode(outcome), ct).ConfigureAwait(false);
             }
         }
         catch (Exception) when (ct.IsCancellationRequested)
@@ -1792,6 +1805,7 @@ public sealed partial class RecalculationJob(
                 ChainPlan = [.. remaining],
                 ChainSkipped = chainDecision is { Skipped.Count: > 0 } skippedSoFar ? [.. skippedSoFar.Skipped] : null,
                 ChainRecheck = false,
+                ChainRefused = refusedMonths.Length > 0 ? refusedMonths : null,
                 ChainSheetLogged = sheetLogged is { Count: > 0 } ? [.. sheetLogged.Order(StringComparer.Ordinal)] : null,
 
                 // ✎ PERF-06 (D-566): злиті періоди каскаду й затравки вже в плані (решті) — наступний крок їх не дописує вдруге.
@@ -4676,6 +4690,7 @@ public sealed partial class RecalculationJob(
         }
 
         var refused = new HashSet<int>();
+        _refusalReasons.Clear();
 
         // ⛔ ✎ recalc-window (рішення людини 12.12, план «вікно проєкту» §1.2, §6 п. 1 і 5): закритий для вводу місяць
         // рахується ЦІЛИМ, доки відкрите вікно проєкту; відмова (вилучення) — лише закритому місяцю поза вікном. Виняток
@@ -4708,6 +4723,8 @@ public sealed partial class RecalculationJob(
             }
 
             refused.Add(period.PeriodKeyValue);
+            _refusalReasons[period.PeriodKeyValue] =
+                denial == RecalculationWriteDenial.SheetsSubmitted ? RefusedApproved : RefusedClosed;
 
             if (request.PeriodKey == period.PeriodKeyValue)
             {
@@ -5644,6 +5661,10 @@ public sealed partial class RecalculationJob(
 /// integ-recalc-queue: the change this job calculates comes from a person's edit; its cascade is a person's work for the queue
 /// (<see cref="QueueYieldRule"/>). Merging: either one.
 /// </param>
+/// <param name="ChainRefused">
+/// fx-closed-month-reason-in-job: months of the plan the chain could not calculate and why ("202605:closed"), for the summary of
+/// the job (<c>jobs.recalcMonthsClosed</c>, <c>jobs.recalcMonthsApproved</c>).
+/// </param>
 public sealed record RecalculationRequest(
     int ProjectId,
     long DocumentId,
@@ -5678,7 +5699,8 @@ public sealed record RecalculationRequest(
     int[]? ApproverSheets = null,
     int[]? AdminClosedPeriods = null,
     string[]? ChainSheetLogged = null,
-    bool PersonEdit = false)
+    bool PersonEdit = false,
+    string[]? ChainRefused = null)
 {
     /// <summary>
     /// ✎ AC-45 (P-1130-ADMIN-LITERAL): закриті періоди, які адміністратор усього наказав рахувати без перевідкриття

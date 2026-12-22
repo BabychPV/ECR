@@ -449,10 +449,10 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
     /// і <c>$.cascadeAppend</c> — його періоди вже в <c>$.cascadePeriods</c> (об'єднання), з якого перший крок планує знову.
     /// </remarks>
     internal const string ChainResetTemplate =
-        "JSON_MODIFY(JSON_MODIFY(JSON_MODIFY(JSON_MODIFY(JSON_MODIFY(JSON_MODIFY(JSON_MODIFY(JSON_MODIFY(JSON_MODIFY(JSON_MODIFY("
+        "JSON_MODIFY(JSON_MODIFY(JSON_MODIFY(JSON_MODIFY(JSON_MODIFY(JSON_MODIFY(JSON_MODIFY(JSON_MODIFY(JSON_MODIFY(JSON_MODIFY(JSON_MODIFY("
         + "{0}, '$.chainAfter', NULL), '$.chainDone', NULL), "
         + "'$.chainReaders', NULL), '$.chainStartedAt', NULL), '$.chainElapsedMs', NULL), '$.chainTotal', NULL), "
-        + "'$.chainPlan', NULL), '$.chainSkipped', NULL), '$.chainRecheck', NULL), '$.cascadeAppend', NULL)";
+        + "'$.chainPlan', NULL), '$.chainSkipped', NULL), '$.chainRecheck', NULL), '$.cascadeAppend', NULL), '$.chainRefused', NULL)";
 
     /// <summary>
     /// ✎ PERF-01/02 (<c>D-564a</c>/<c>D-564b</c>): поля натискання з <c>@payload</c> (нова постановка) у <c>@existing</c>
