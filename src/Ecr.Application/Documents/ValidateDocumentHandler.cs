@@ -347,11 +347,11 @@ public sealed class ValidateDocumentHandler(
         // застарілі результати методологій. Знахідка = відмова подання (код, ключ каталогу, параметри), рівень Error.
         await AddSubmitBlocksAsync(messages, profile, documentId, periodKey, instances, ct).ConfigureAwait(false);
 
-        // ✎ lane/fx-validation-stored-count-transient (coordinator answer on #1455): the stored counts (document list row and
-        // summary) leave transient submit gates out — they are live state, not findings about the data, and Issues recounts
-        // them live (`SheetMonthState.Reconcile`); counted here, the list kept one error more than Issues after the job ended.
-        // The gates stay in `MessagesJson` (the reader needs them to recount). Submit and approve never read these counts.
-        var findings = messages.Where(m => !Issues.SheetMonthState.IsTransientGate(m)).ToList();
+        // The stored counts (document list row and summary) leave out only the short-lived gates (a recalculation is running): Issues
+        // recounts them live (`SheetMonthState.Reconcile`), and nothing would recount the stored number after the job. The long-lived
+        // gates (source month not approved, no source document) are counted like findings. All gates stay in `MessagesJson`.
+        // Submit and approve never read these counts.
+        var findings = messages.Where(m => !Issues.SheetMonthState.IsShortLivedGate(m)).ToList();
         var summary = new ValidationSummary(
             documentId,
             periodKey.Value,
