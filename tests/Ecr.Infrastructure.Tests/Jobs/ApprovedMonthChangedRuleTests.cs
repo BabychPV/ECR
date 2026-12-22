@@ -47,6 +47,12 @@ public sealed class ApprovedMonthChangedRuleTests(SqlServerFixture sql)
         Assert.Equal("wf.ApprovalState", finding.EntityType);
         Assert.Equal(world.Period, finding.PeriodKey);
         Assert.Contains(origin, finding.Message, StringComparison.Ordinal);
+
+        // Who changed what: the row, the column and the name of the author.
+        await using var db = sql.CreateContext();
+        var column = await db.ColumnDefs.Where(c => c.Id == world.Doc.ColumnDefIds[0]).Select(c => c.Code).SingleAsync();
+        var author = await db.Users.Where(u => u.Id == 1).Select(u => u.DisplayName).SingleAsync();
+        Assert.Contains($"{world.RowKeys[0]}:{column}, {author}", finding.Message, StringComparison.Ordinal);
     }
 
     [Theory]

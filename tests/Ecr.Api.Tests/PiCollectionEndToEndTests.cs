@@ -255,8 +255,14 @@ public sealed class PiCollectionEndToEndTests(SqlServerFixture sql)
             Assert.Equal([(202610, 5m)], await stand.StoredAsync(stand.MonthColumn!.Value));
             Assert.Equal([(202601, 9m)], await stand.StoredAsync(stand.ColumnA));
             var events = await stand.CoverageEventsAsync(Ecr.Domain.Entities.Integration.CollectionCoverage.SkippedWriteConflict);
-            Assert.Contains(events, e => e.Contains(stand.ColumnACode, StringComparison.Ordinal)
-                                         && e.Contains("ECR-ACCS-0403", StringComparison.Ordinal));
+            var kept = Assert.Single(events, e => e.Contains(stand.ColumnACode, StringComparison.Ordinal));
+
+            // The person who looks after the document reads which cell, which value is waiting and which month to return.
+            Assert.True(Ecr.Application.Ports.JobProgressMessageCodec.TryDecode(kept, out var message));
+            Assert.Equal("coverageEvents.approvedMonth", message.Key);
+            Assert.EndsWith(":" + stand.ColumnACode, message.Params!["cell"], StringComparison.Ordinal);
+            Assert.Equal("12", message.Params["value"]);
+            Assert.Contains("202601", message.Params["months"], StringComparison.Ordinal);
         }
         finally
         {
