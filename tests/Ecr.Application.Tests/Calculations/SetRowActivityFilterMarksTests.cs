@@ -1,0 +1,139 @@
+using Ecr.Application.Calculations;
+using Ecr.Application.Common;
+using Ecr.Application.Ports;
+using Ecr.Application.Security;
+using Ecr.Domain.Abstractions;
+using Ecr.Domain.Entities.Calculations;
+using Ecr.Domain.Entities.Configuration;
+using Ecr.Domain.Enums;
+using Ecr.Domain.ValueObjects;
+using Ecr.TestKit;
+using NSubstitute;
+using Xunit;
+
+namespace Ecr.Application.Tests.Calculations;
+
+/// <summary>
+/// fx-row-filter-change-marks-months: a changed row filter leaves a record that marks the months and queues the open ones; the same value
+/// does nothing; approved months are neither queued nor a reason to refuse.
+/// </summary>
+public sealed class SetRowActivityFilterMarksTests
+{
+    private const int TableDefId = 3;
+    private const int OtherTableDefId = 4;
+    private const int Closed = 202603;
+
+    private readonly IMethodologyDraftStore _drafts = Substitute.For<IMethodologyDraftStore>();
+    private readonly IRegistryUseStore _uses = Substitute.For<IRegistryUseStore>();
+    private readonly IUnitOfWork _uow = Substitute.For<IUnitOfWork>();
+    private readonly IAccessDecisionService _access = Substitute.For<IAccessDecisionService>();
+    private readonly ICurrentUser _user = Substitute.For<ICurrentUser>();
+    private readonly IAuditWriter _audit = Substitute.For<IAuditWriter>();
+    private readonly IClock _clock = Substitute.For<IClock>();
+    private readonly ICalculationBindingStore _bindings = Substitute.For<ICalculationBindingStore>();
+    private readonly IBindingMonthStore _months = Substitute.For<IBindingMonthStore>();
+    private readonly IPeriodStore _periods = Substitute.For<IPeriodStore>();
+    private readonly ICalculationTrigger _trigger = Substitute.For<ICalculationTrigger>();
+    private readonly List<(long DocumentId, int[] Periods)> _jobs = [];
+    private readonly List<StructureChangeRecord> _records = [];
+
+    public SetRowActivityFilterMarksTests()
+    {
+        _user.UserId.Returns(9);
+        _clock.UtcNow.Returns(new DateTime(2026, 9, 29, 9, 0, 0, DateTimeKind.Utc));
+        _access.BuildProfileAsync(9, Arg.Any<CancellationToken>())
+            .Returns(new AccessBuilder { UserId = 9 }.Permission(SetMethodologyRowActivityFilterHandler.Permission).Build());
+        _uow.ExecuteInTransactionAsync(Arg.Any<Func<CancellationToken, Task>>(), Arg.Any<CancellationToken>())
+            .Returns(call => call.Arg<Func<CancellationToken, Task>>()(CancellationToken.None));
+        _audit.WriteStructureChangeAsync(Arg.Do<StructureChangeRecord>(_records.Add), Arg.Any<CancellationToken>());
+        _periods.FindPeriodStatesOfDocumentsAsync(Arg.Any<IReadOnlyCollection<long>>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns(call => call.ArgAt<IReadOnlyCollection<long>>(0).Distinct()
+                .ToDictionary(id => id, id => (PeriodState?)(call.ArgAt<int>(1) == Closed ? PeriodState.Closed : PeriodState.Open)));
+        _trigger.RequestSourceCascadeAsync(
+                Arg.Any<long>(), Arg.Any<int>(), Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns(call =>
+            {
+                int[] periods = [.. call.ArgAt<IReadOnlyCollection<int>>(2).Order()];
+                _jobs.Add((call.ArgAt<long>(0), periods));
+                return new SourceCascadeEnqueued("job", periods);
+            });
+
+        // Two tables of one document: one job all the same.
+        _bindings.ListAsync(Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns((IReadOnlyList<CalculationBinding>)
+                [new CalculationBinding(TableDefId, 42, 7, "OUT1", "{}"), new CalculationBinding(OtherTableDefId, 43, 7, "OUT2", "{}")]);
+        _months.ListCalculatedAsync(TableDefId, Arg.Any<CancellationToken>())
+            .Returns((IReadOnlyList<CalculatedTableMonth>)
+                [Month(100, Closed), Month(100, 202608, approved: true), Month(100, 202609)]);
+        _months.ListCalculatedAsync(OtherTableDefId, Arg.Any<CancellationToken>())
+            .Returns((IReadOnlyList<CalculatedTableMonth>)[Month(100, 202609), Month(100, 202610)]);
+    }
+
+    [Theory]
+    [InlineData(null, "STATUS:Running")]
+    [InlineData("STATUS:Running", "STATUS:Idle")]
+    [InlineData("STATUS:Running", null)]
+    [Trait(TestCategories.Stage, TestCategories.Stage4)]
+    [Trait("Requirement", "fx-row-filter-change-marks-months")]
+    public async Task Changed_filter_is_recorded_and_queues_open_months_once(string? before, string? after)
+    {
+        await SaveAsync(before, after, MethodologyEngine.Formulas);
+
+        Assert.Equal(("calc.MethodologyRowFilter", 0), (Assert.Single(_records).EntityType, _records[0].TemplateVersionId));
+        Assert.Equal([202609, 202610], Assert.Single(_jobs).Periods);
+    }
+
+    /// <summary>The same value, also with spaces around it or as an empty text: no save, no record, no job.</summary>
+    [Theory]
+    [InlineData("STATUS:Running", " STATUS:Running ")]
+    [InlineData(null, "  ")]
+    [Trait(TestCategories.Stage, TestCategories.Stage4)]
+    [Trait("Requirement", "fx-row-filter-change-marks-months")]
+    public async Task Same_filter_does_nothing(string? before, string after)
+    {
+        await SaveAsync(before, after, MethodologyEngine.Formulas);
+
+        Assert.Empty(_records);
+        Assert.Empty(_jobs);
+        await _uow.DidNotReceiveWithAnyArgs().SaveChangesAsync(default);
+    }
+
+    /// <summary>Control: a script chooses its rows itself, so the change is recorded and no month is queued.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage4)]
+    [Trait("Requirement", "fx-row-filter-change-marks-months")]
+    public async Task Filter_of_a_script_methodology_queues_nothing()
+    {
+        await SaveAsync(null, "STATUS:Running", MethodologyEngine.Script);
+
+        Assert.Single(_records);
+        Assert.Empty(_jobs);
+    }
+
+    private async Task SaveAsync(string? before, string? after, MethodologyEngine engine)
+    {
+        var methodology = new Methodology(EcrCode.Create("M1"), Name("M1"));
+        var version = new MethodologyVersion(methodology.Id, "1.0", CalculationLevel.Configuration, 1, _clock.UtcNow, engine: engine);
+        methodology.AddVersion(version);
+        version.Publish(2, "first", new DateOnly(2026, 1, 1), testsPassed: true, _clock.UtcNow);
+        methodology.SetRowActivityFilter(before);
+        _drafts.FindAsync(7, Arg.Any<CancellationToken>()).Returns(methodology);
+
+        await Handler().HandleAsync(7, after, CancellationToken.None);
+        Assert.Equal(string.IsNullOrWhiteSpace(after) ? null : after.Trim(), methodology.RowActivityFilter);
+    }
+
+    /// <summary>By type, so that the tests also compile against a handler that does not take the new services yet (red run).</summary>
+    private SetMethodologyRowActivityFilterHandler Handler()
+    {
+        object[] services = [_drafts, _uses, _uow, _access, _user, _audit, _clock, _bindings, _months, _periods, _trigger];
+        var constructor = typeof(SetMethodologyRowActivityFilterHandler).GetConstructors().Single();
+        return (SetMethodologyRowActivityFilterHandler)constructor.Invoke(
+            [.. constructor.GetParameters().Select(p => services.FirstOrDefault(s => p.ParameterType.IsInstanceOfType(s)))]);
+    }
+
+    private static CalculatedTableMonth Month(long documentId, int period, bool approved = false)
+        => new(documentId, period, new DateOnly(period / 100, period % 100, DateTime.DaysInMonth(period / 100, period % 100)), approved);
+
+    private static LocalizedText Name(string value) => new(new Dictionary<string, string> { ["en"] = value });
+}

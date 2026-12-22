@@ -169,6 +169,35 @@ public sealed class RecalculationJobSheetScopeResultsTests(SqlServerFixture sql)
         Assert.Equal(["A|2001", "B|1001"], await ShapeAsync(arranged));
     }
 
+    /// <summary>
+    /// fx-row-filter-change-marks-months: the row filter acts only inside a run, and a run does not calculate an approved sheet. After the
+    /// filter of both methodologies changed, the next run gives new numbers to the draft and leaves the approved ones as they were.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-row-filter-change-marks-months")]
+    public async Task Changed_row_filter_does_not_reach_the_numbers_of_an_approved_sheet()
+    {
+        var arranged = await ArrangeAsync(submitSecondSheet: false);
+        await RunJobAsync(arranged, SheetRequest(arranged, sheetDefId: null), label: 1_000m, stampTables: true);
+        await SubmitSecondSheetAsync(arranged);
+
+        await using (var db = arranged.Builder.CreateContext())
+        {
+            foreach (var methodologyId in arranged.Versions.Keys)
+            {
+                await db.Database.ExecuteSqlAsync(
+                    $"UPDATE calc.Methodology SET RowActivityFilter = N'STATUS:Running' WHERE Id = {methodologyId}");
+            }
+        }
+
+        // Another label stands for the numbers the new filter would give.
+        await RunJobAsync(arranged, SheetRequest(arranged, sheetDefId: null), label: 2_000m, stampTables: true);
+
+        Assert.Equal(["A|2001", "B|1001"], await ShapeAsync(arranged));
+    }
+
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
