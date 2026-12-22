@@ -19,6 +19,8 @@ const documents = [
   { ...base, id: 2, businessKey: 'CLEAN', errorCount: 0, warningCount: 0, modifiedAt: '2026-01-20T09:00:00Z', modifiedByDisplayName: 'Olena Editor' },
   { ...base, id: 3, businessKey: 'WITH-ISSUES', errorCount: 24, warningCount: 25, modifiedAt: '2026-01-20T09:00:00Z', modifiedByDisplayName: 'Olena Editor' },
   { ...base, id: 4, businessKey: 'WARNINGS-ONLY', errorCount: 0, warningCount: 2, modifiedAt: '2026-01-20T09:00:00Z', modifiedByDisplayName: 'Olena Editor' },
+  { ...base, id: 6, businessKey: 'READS-SOURCE', errorCount: 24, warningCount: 24, issuesAtLeast: true, modifiedAt: '2026-01-20T09:00:00Z', modifiedByDisplayName: 'Olena Editor' },
+  { ...base, id: 7, businessKey: 'READS-SOURCE-CLEAN', errorCount: 0, warningCount: 0, issuesAtLeast: true, modifiedAt: '2026-01-20T09:00:00Z', modifiedByDisplayName: 'Olena Editor' },
   { ...base, id: 5, businessKey: 'UNCHECKED', errorCount: null, warningCount: null, modifiedAt: '2026-01-20T09:00:00Z', modifiedByDisplayName: 'Olena Editor' },
 ];
 
@@ -178,8 +180,8 @@ describe('DocumentsPage: зведення переліку (BE-09)', () => {
       const cells = [...table.querySelectorAll('td[data-column="issues"]')];
       const shown = (cell: Element): string | null | undefined =>
         (cell.querySelector('[data-issue-count], [data-issues-unknown]') ?? cell).textContent;
-      expect(cells.map(shown)).toEqual(['—', '0', '49', '2', '—']);
-      expect(cells.map((cell) => cell.getAttribute('data-document-issues'))).toEqual(['none', '0', '49', '2', 'none']);
+      expect(cells.map(shown)).toEqual(['—', '0', '49', '2', '48+', '0+', '—']);
+      expect(cells.map((cell) => cell.getAttribute('data-document-issues'))).toEqual(['none', '0', '49', '2', '48', '0', 'none']);
 
       const hintOf = (cell: Element | undefined): string => {
         const id = cell?.querySelector('[aria-describedby]')?.getAttribute('aria-describedby') ?? '';
@@ -187,7 +189,11 @@ describe('DocumentsPage: зведення переліку (BE-09)', () => {
       };
       expect(hintOf(cells[0])).toContain('documents.issuesHidden');
       expect(hintOf(cells[2])).toContain('documents.issuesHint');
-      expect(hintOf(cells[4])).toContain('documents.issuesNotChecked');
+      // A document that reads a source document: the list cannot count the notes about it, so the number is «at least».
+      expect(hintOf(cells[4])).toContain('documents.issuesWithoutSource');
+      expect(hintOf(cells[5])).toContain('documents.issuesWithoutSource');
+      expect(hintOf(cells[2])).not.toContain('documents.issuesWithoutSource');
+      expect(hintOf(cells[6])).toContain('documents.issuesNotChecked');
     },
     SlowEnvTimeout,
   );

@@ -41,7 +41,8 @@ const documents = [
   doc(12, { GEN: 'Submitted' }, { hasLateEdits: true }),
   // ⛔ P1: роль бачить ОДИН аркуш (`sheetCount` сервер уже рахує за видимими); помилок не знає.
   doc(13, { GEN: 'Rejected' }, { errorCount: null, warningCount: null }),
-  doc(14, { GEN: 'Approved', AIR: 'Approved' }),
+  // Reads a source document: even a zero is shown, as «at least».
+  doc(14, { GEN: 'Approved', AIR: 'Approved' }, { issuesAtLeast: true }),
 ];
 let items: unknown[] = documents;
 let summary: unknown = { draft: 1, submitted: 1, approved: 1, rejected: 1, withIssues: 1 };
@@ -151,6 +152,8 @@ describe('DocumentsPage — подання Board (UI-40)', () => {
       expect(card('DOC-000011').querySelector('[data-issue-count]')?.textContent).toBe('7');
       // ⛔ P1 / BE-09: `null` — не «0».
       expect(card('DOC-000013').querySelector('[data-issue-count]')).toBeNull();
+      expect(card('DOC-000014').querySelector('[data-issue-count]')?.textContent).toBe('0+');
+      expect(card('DOC-000012').querySelector('[data-issue-count]')).toBeNull();
       expect(within(card('DOC-000013')).getByText('—')).toBeTruthy();
       expect(card('DOC-000012').querySelector('[data-late-edits]')).not.toBeNull();
       expect(card('DOC-000013').textContent).toContain('status.sheet.Rejected');
