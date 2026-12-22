@@ -321,12 +321,12 @@ function Add-EcrExpectedValue {
         if ($null -eq $row -or -not $read.ContainsKey([string]$row.rowKey)) { continue }
         $held = $read[[string]$row.rowKey].PSObject.Properties['cells']
         foreach ($c in $row.cells) {
-            $value = $null
+            $heldValue = $null
             if ($null -ne $held -and $null -ne $held.Value) {
                 $p = $held.Value.PSObject.Properties[[string]$c.columnCode]
-                if ($null -ne $p) { $value = $p.Value }
+                if ($null -ne $p) { $heldValue = $p.Value }
             }
-            $c['expected'] = @{ value = $value }
+            $c['expected'] = @{ value = $heldValue }
         }
     }
 }
