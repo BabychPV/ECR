@@ -69,12 +69,15 @@ public sealed class DbJobQueueOrderTests(SqlServerFixture sql) : DbJobQueueTests
     [InlineData(Who.OwnEdit, 4, 200)]
     [InlineData(Who.OwnEdit, 8, 40)]
     [InlineData(Who.CascadeOfEdit, 1, 40)]
+    [InlineData(Who.CascadeOfEdit, 2, 40)]
     [InlineData(Who.CascadeOfEdit, 4, 40)]
     [InlineData(Who.CascadeOfEdit, 8, 40)]
     [InlineData(Who.SystemCascade, 1, 40)]
+    [InlineData(Who.SystemCascade, 2, 40)]
     [InlineData(Who.SystemCascade, 4, 40)]
     [InlineData(Who.SystemCascade, 8, 40)]
     [InlineData(Who.SystemChain, 1, 40)]
+    [InlineData(Who.SystemChain, 2, 40)]
     [InlineData(Who.SystemChain, 4, 40)]
     [InlineData(Who.SystemChain, 8, 40)]
     public async Task Nobody_waits_longer_than_one_month_of_each_older_job(Who who, int ceiling, int older)
@@ -109,6 +112,43 @@ public sealed class DbJobQueueOrderTests(SqlServerFixture sql) : DbJobQueueTests
             foreach (var chain in running)
             {
                 await EndMonthAsync(host, chain, next);
+            }
+
+            running.Clear();
+        }
+    }
+
+    /// <summary>
+    /// At night: the older jobs are children of a schedule, on two slots, half of them between their steps. A system job behind them
+    /// waits one month of each like behind any others; a child itself makes nobody stop.
+    /// </summary>
+    [Theory]
+    [InlineData(Who.SystemCascade)]
+    [InlineData(Who.SystemChain)]
+    public async Task System_job_behind_nightly_children_waits_one_month_of_each(Who who)
+    {
+        const string child = """{"year":2026,"nightly":true,"fanOutParentJobId":"night"}""";
+        const string startedChild = """{"year":2026,"nightly":true,"fanOutParentJobId":"night","chainAfter":202601}""";
+        const int older = 40, slots = 2;
+        await InsertAsync(older / 2, "older", startedChild, waitedSeconds: 1300);
+        await InsertAsync(older / 2, "older", child, waitedSeconds: 1200);
+        await using var host = CeilingHost(slots + 1);
+        var running = new List<ClaimedJob>();
+        await FillAsync(host, running);
+        Assert.Equal(slots, running.Count);
+        Assert.True((await host.Queue.TryContinueInPlaceAsync(
+            running[0].Claim, startedChild, 202601, Rule, CancellationToken.None)).Continues);
+
+        await (who == Who.SystemCascade
+            ? InsertAsync(1, "waiter", SystemCascade, waitedSeconds: 31, suffix: "-dependents")
+            : InsertAsync(1, "waiter", Started, waitedSeconds: 601));
+        var months = 0;
+        while (!await FillAsync(host, running))
+        {
+            Assert.True(++months <= older / slots, $"{who}: still waits after {months} months");
+            foreach (var chain in running)
+            {
+                await EndMonthAsync(host, chain, startedChild);
             }
 
             running.Clear();
