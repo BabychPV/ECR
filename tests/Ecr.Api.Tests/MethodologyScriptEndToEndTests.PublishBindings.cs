@@ -134,6 +134,56 @@ public sealed partial class MethodologyScriptEndToEndTests
         Assert.Contains(s.Document.TableDefId, all.Select(b => b.TableDefId));
     }
 
+    /// <summary>
+    /// Two outputs of one methodology into one cell: the larger binding id used to win silently. A publish that would ADD
+    /// such a binding is refused with a readable message and writes nothing (AC-D); a methodology that already has both
+    /// bindings stays publishable.
+    /// </summary>
+    [Theory]
+    [InlineData(209808, false)]
+    [InlineData(209809, true)]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-publish-duplicate-binding AC-1")]
+    public async Task Publish_does_not_add_a_second_output_to_a_bound_column(int periodKey, bool bothBoundAlready)
+    {
+        var s = await ArrangeAsync(periodKey, ["OUT_A"], [("gas", 10m)]).ConfigureAwait(true);
+        using var app = new EcrApiFactory(sql);
+        var u = await SignInAllAsync(app, s).ConfigureAwait(true);
+        var m = await CreateScriptVersionAsync(u.Author, bothBoundAlready ? "D" : "C").ConfigureAwait(true);
+        await SaveOutputsAsync(u.Author, m, s, ["OUT_A", "OUT_B"]).ConfigureAwait(true);
+        var column = s.Calculated.Single().Id;
+        await using (var db = s.Builder.CreateContext())
+        {
+            // A person bound the other output to the column whose code is the first output's.
+            string[] manual = bothBoundAlready ? ["OUT_B", "OUT_A"] : ["OUT_B"];
+            db.CalculationBindings.AddRange(manual.Select(o => new Ecr.Domain.Entities.Configuration.CalculationBinding(
+                s.Document.TableDefId, column, m.MethodologyId, o, "{}")));
+            await db.SaveChangesAsync().ConfigureAwait(true);
+        }
+
+        using var response = await PublishRawAsync(u.Publisher, m, "2099-01-01").ConfigureAwait(true);
+        var body = await response.Content.ReadAsStringAsync().ConfigureAwait(true);
+
+        await using var after = s.Builder.CreateContext();
+        var outputs = await after.CalculationBindings.AsNoTracking()
+            .Where(b => b.MethodologyId == m.MethodologyId).OrderBy(b => b.OutputCode).Select(b => b.OutputCode)
+            .ToListAsync().ConfigureAwait(true);
+        var status = await after.MethodologyVersions.AsNoTracking()
+            .Where(v => v.Id == m.VersionId).Select(v => v.Status).SingleAsync().ConfigureAwait(true);
+        if (bothBoundAlready)
+        {
+            Assert.True(response.StatusCode == HttpStatusCode.OK, $"{(int)response.StatusCode}: {body}\n{app.ErrorsText}");
+            Assert.Equal(["OUT_A", "OUT_B"], outputs);
+            return;
+        }
+
+        Assert.True(response.StatusCode == HttpStatusCode.UnprocessableEntity, $"{(int)response.StatusCode}: {body}");
+        Assert.Contains("err.ECR-CALC-0422.twoOutputsOneColumn", body, StringComparison.Ordinal);
+        Assert.Equal(["OUT_B"], outputs);
+        Assert.NotEqual(Ecr.Domain.Enums.TemplateVersionStatus.Published, status);
+    }
+
     private async Task<Created> PublishedAsync(Users u, Stand s, string key, string[] outputs)
     {
         var m = await CreateScriptVersionAsync(u.Author, key).ConfigureAwait(false);
