@@ -1,5 +1,5 @@
 import { lazy, memo, Suspense, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type JSX } from 'react';
-import { ActionIcon, Badge, Button, Group, Popover, Stack, Text } from '@mantine/core';
+import { ActionIcon, Badge, Button, Group, Popover, Stack, Text, VisuallyHidden } from '@mantine/core';
 import { useMediaQuery } from '@mantine/hooks';
 import { RevoGrid } from '@revolist/react-datagrid';
 import { RevoGridDefaults } from './revoGridDefaults';
@@ -350,7 +350,7 @@ import { GridHeight } from '@/features/grid/gridFitHeight';
 import { useTableQueryState } from './tableQueryState';
 import { useTableQueryView, wholeTableOf } from './useTableQueryView';
 import type { QueryContext } from './tableQuery';
-import { isEmptyQuery, loadTableQueryEngine, nextSort, useTableQueryEngine } from './tableQueryBasics';
+import { isEmptyQuery, loadTableQueryEngine, nextSort, NoStaleRows, useTableQueryEngine } from './tableQueryBasics';
 
 /** Grid properties. */
 interface DocumentGridProps {
@@ -1737,15 +1737,24 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   const focusGrid = useCallback(() => {
     document.activeElement?.closest('[data-table-query-bar]')?.parentElement?.querySelector<HTMLElement>('revo-grid')?.focus();
   }, []);
-  // How many shown rows no longer match the conditions after edits (only with active filters).
+  // Shown rows that no longer match the conditions after edits (only with active filters): the row mark and the
+  // "Refresh" indicator. ✎ fx-table-filter-row-hatch: from `pending` itself, not a deferred copy — the mark lands in the
+  // same render as the edit (the columns rebuild for `flags` anyway), and an unchanged set keeps its identity.
   const deferredPending = useDeferredValue(pending);
-  const staleCount = useMemo(
+  const staleRowsRef = useRef<ReadonlySet<string>>(NoStaleRows);
+  const staleRows = useMemo(
     () =>
       baseView === undefined || tableQuery.filters.length === 0 || view === undefined || queryEngine === null
-        ? 0
-        : queryEngine.countNonMatching(baseView, view.rows.map((row) => row.rowKey), tableQuery, { ...queryContextRef.current, pending: deferredPending }),
-    [baseView, view, tableQuery, deferredPending, queryEngine],
+        ? NoStaleRows
+        : queryEngine.sameOrNext(
+            staleRowsRef.current,
+            queryEngine.nonMatchingKeys(baseView, view.rows.map((row) => row.rowKey), tableQuery, { ...queryContextRef.current, pending, overrides }),
+          ),
+    [baseView, view, tableQuery, pending, overrides, queryEngine],
   );
+  staleRowsRef.current = staleRows;
+  const staleCount = staleRows.size;
+  const staleRowsDescriptionId = `ecr-row-stale-${String(tableInstanceId)}`;
   const shownSum = useMemo(() => {
     if (view === undefined || queryView.result === null) return null;
     const code = [...tableQuery.filters.map((f) => f.col), ...tableQuery.sort.map((x) => x.col)].find((c) =>
@@ -1933,7 +1942,8 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
     () => new Map(tableQuery.sort.map((item) => [item.col, item.dir === 'asc' ? ('ascending' as const) : ('descending' as const)])),
     [tableQuery.sort],
   );
-  const columns = useMemo(
+  const markStale = staleRows.size > 0 ? queryEngine?.withStaleRowMark : undefined;
+  const plainColumns = useMemo(
     () =>
       data === undefined
         ? []
@@ -1985,6 +1995,10 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
       sortDirs,
       groupCounts,
     ],
+  );
+  const columns = useMemo(
+    () => markStale?.(plainColumns, staleRows, staleRowsDescriptionId, rowKeyOf) ?? plainColumns,
+    [plainColumns, markStale, staleRows, staleRowsDescriptionId],
   );
 
   // Group headers (up to 3 levels): the grid gets the `ColumnData` tree; the formula and status panels
@@ -3892,6 +3906,11 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
             noMatch={noFilterMatch}
           />
         </Suspense>
+      )}
+      {staleRows.size > 0 && (
+        <VisuallyHidden id={staleRowsDescriptionId} data-row-stale-description="">
+          {t('grid.query.rowStale')}
+        </VisuallyHidden>
       )}
       <div className="ecr-grid-hintrow">
       {data !== undefined && (
