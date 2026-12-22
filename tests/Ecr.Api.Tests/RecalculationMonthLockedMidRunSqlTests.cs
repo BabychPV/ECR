@@ -52,35 +52,49 @@ public sealed partial class RecalculationMonthLockedMidRunSqlTests(SqlServerFixt
         IReadOnlyDictionary<int, IReadOnlyList<long>> Rows,
         IReadOnlyDictionary<int, int> Formulas);
 
-    /// <summary>The four cases in both chain shapes: one month per claim and several months in one claim.</summary>
+    /// <summary>Not a budget: the job without the database queue (Quartz) - the whole year in one execution.</summary>
+    private const int Quartz = -1;
+
+    /// <summary>
+    /// The four cases with one month per claim, several months in one claim, and without the database queue (Quartz). What the
+    /// month held at the event stays - cell and results; a refused run names the document and the month; the repeat ends
+    /// without the month and still computes the next one.
+    /// </summary>
     /// <param name="approve">Approve the sheet; <c>false</c> - close the period.</param>
     /// <param name="afterFormulas">After the month's formula phase (before the switch); <c>false</c> - before it.</param>
-    /// <param name="budget">Step budget: 0 - one month per claim, large - the whole year in one claim.</param>
+    /// <param name="budget">Step budget: 0 - one month per claim, large - the whole year in one claim; <see cref="Quartz"/>.</param>
     [Theory]
     [InlineData(false, false, 0)]
     [InlineData(false, false, 600_000)]
+    [InlineData(false, false, Quartz)]
     [InlineData(false, true, 0)]
     [InlineData(false, true, 600_000)]
+    [InlineData(false, true, Quartz)]
     [InlineData(true, false, 0)]
     [InlineData(true, false, 600_000)]
+    [InlineData(true, false, Quartz)]
     [InlineData(true, true, 0)]
     [InlineData(true, true, 600_000)]
-    public async Task Formula_cell_does_not_change_after_the_month_is_approved_or_closed(bool approve, bool afterFormulas, int budget)
+    [InlineData(true, true, Quartz)]
+    public async Task Month_approved_or_closed_mid_run_keeps_its_cells_and_results(bool approve, bool afterFormulas, int budget)
     {
         var world = await ArrangeAsync();
         await using var provider = Provider();
         await provider.GetRequiredService<ITemplateLayoutRegistry>().RefreshAsync(CancellationToken.None);
-        await PressAsync(provider, world, budget, new Hook((_, _) => false, () => Task.CompletedTask));
+        await PressAsync(provider, world, budget, Hook.None);
         var first = await FormulaAsync(world, Target);
         Assert.Equal(Target * 3m, first);
         await EditInputAsync(world, Target, 1000m);
+        await EditInputAsync(world, Target + 1, 1000m);
 
         decimal? atEvent = null;
+        string? resultsAtEvent = null;
         DateTime eventAt = default;
-        var hook = new Hook((step, done) => step == Target && done == afterFormulas, async () =>
+        var hook = new Hook(At(budget, afterFormulas), async () =>
         {
             await (approve ? ApproveAsync(world) : CloseAsync(world));
             atEvent = await FormulaAsync(world, Target);
+            resultsAtEvent = await ResultAsync(world, Target);
             eventAt = await SqlNowAsync();
         });
         var outcome = await PressAsync(provider, world, budget, hook);
@@ -95,6 +109,107 @@ public sealed partial class RecalculationMonthLockedMidRunSqlTests(SqlServerFixt
             + $"results {results}"));
         Assert.True(hook.Fired);
         Assert.Equal(atEvent, end);
+        Assert.Equal(resultsAtEvent, results);
+        if (approve && !afterFormulas)
+        {
+            Assert.StartsWith("done", outcome, StringComparison.Ordinal);
+        }
+        else
+        {
+            AssertRefused(world, outcome);
+        }
+
+        await AssertRepeatEndsWithoutTheMonthAsync(provider, world, budget, atEvent, resultsAtEvent);
+    }
+
+    /// <summary>
+    /// The switch of the results waits for the month's sheet (somebody submits it), and the month is closed meanwhile: the
+    /// results stay the ones it was closed with. The period used to be read before the wait.
+    /// </summary>
+    /// <param name="budget">Step budget or <see cref="Quartz"/>.</param>
+    [Theory]
+    [InlineData(0)]
+    [InlineData(600_000)]
+    [InlineData(Quartz)]
+    public async Task Month_closed_while_the_switch_waits_for_its_sheet_keeps_its_results(int budget)
+    {
+        var world = await ArrangeAsync();
+        await using var provider = Provider();
+        await provider.GetRequiredService<ITemplateLayoutRegistry>().RefreshAsync(CancellationToken.None);
+        await PressAsync(provider, world, budget, Hook.None);
+        var before = await ResultAsync(world, Target);
+        await EditInputAsync(world, Target, 1000m);
+        await EditInputAsync(world, Target + 1, 1000m);
+
+        Task<decimal?>? closing = null;
+        var hook = new Hook(At(budget, afterFormulas: true), async () =>
+        {
+            var held = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            closing = Task.Run(() => CloseWhileTheSheetIsHeldAsync(world, held));
+            await Task.WhenAny(held.Task, closing);
+        });
+        var outcome = await PressAsync(provider, world, budget, hook);
+        Assert.NotNull(closing);
+        var atClosing = await closing;
+
+        output.WriteLine($"budget {budget}: {outcome}; cell at closing {atClosing}, end {await FormulaAsync(world, Target)}; "
+            + $"results before {before}, end {await ResultAsync(world, Target)}");
+        Assert.Equal(atClosing, await FormulaAsync(world, Target));
+        Assert.Equal(before, await ResultAsync(world, Target));
+        AssertRefused(world, outcome);
+        await AssertRepeatEndsWithoutTheMonthAsync(provider, world, budget, atClosing, before);
+    }
+
+    /// <summary>When the hook fires: the target month's step; without the database queue the year is one step.</summary>
+    private static Func<int, bool, bool> At(int budget, bool afterFormulas)
+        => (step, done) => step == (budget == Quartz ? 1 : Target) && done == afterFormulas;
+
+    /// <summary>The stored reason of the job: the state conflict with the document and the month in it.</summary>
+    private static void AssertRefused(World world, string outcome)
+    {
+        Assert.StartsWith("refused ECR-CALC-0409", outcome, StringComparison.Ordinal);
+        Assert.Contains("recalcStateChanged", outcome, StringComparison.Ordinal);
+        Assert.Contains("\"" + world.Doc.DocumentId.ToString(CultureInfo.InvariantCulture) + "\"", outcome, StringComparison.Ordinal);
+        Assert.Contains("\"" + Period(Target).ToString(CultureInfo.InvariantCulture) + "\"", outcome, StringComparison.Ordinal);
+    }
+
+    private async Task AssertRepeatEndsWithoutTheMonthAsync(
+        ServiceProvider provider, World world, int budget, decimal? cell, string? results)
+    {
+        Assert.StartsWith("done", await PressAsync(provider, world, budget, Hook.None), StringComparison.Ordinal);
+        Assert.Equal(cell, await FormulaAsync(world, Target));
+        Assert.Equal(results, await ResultAsync(world, Target));
+        Assert.Equal(3000m, await FormulaAsync(world, Target + 1));
+        Assert.Contains("6000", await ResultAsync(world, Target + 1), StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// Holds the month's sheet exclusively, as a submit does, closes the period once somebody waits for the sheet, and lets go.
+    /// </summary>
+    /// <returns>The formula cell at the closing.</returns>
+    private async Task<decimal?> CloseWhileTheSheetIsHeldAsync(World world, TaskCompletionSource held)
+    {
+        await using var db = world.Builder.CreateContext();
+        await using var transaction = await db.Database.BeginTransactionAsync();
+        await new SheetEditGate(db).EnterSubmitAsync(world.Doc.DocumentId, world.Doc.SheetDefId, Key(Target), CancellationToken.None);
+        held.SetResult();
+        for (var i = 0; ; i++)
+        {
+            Assert.True(i < 200, "nobody waited for the sheet");
+            if ((int)(await ScalarAsync(
+                    "SELECT COUNT(*) FROM sys.dm_tran_locks WHERE resource_type = N'APPLICATION' AND request_status = N'WAIT' "
+                    + "AND resource_database_id = DB_ID()"))! > 0)
+            {
+                break;
+            }
+
+            await Task.Delay(50);
+        }
+
+        await CloseAsync(world);
+        var cell = await FormulaAsync(world, Target);
+        await transaction.RollbackAsync();
+        return cell;
     }
 
     /// <summary>
@@ -124,6 +239,11 @@ public sealed partial class RecalculationMonthLockedMidRunSqlTests(SqlServerFixt
 
         Assert.True(hook.Fired);
         Assert.Equal(archive ? Target * 3m : 3000m, await FormulaAsync(world, Target));
+        if (archive)
+        {
+            // Its own text, not "closed, the job will repeat".
+            Assert.Contains("projectArchived", outcome, StringComparison.Ordinal);
+        }
     }
 
     /// <summary>
@@ -168,6 +288,77 @@ public sealed partial class RecalculationMonthLockedMidRunSqlTests(SqlServerFixt
         Assert.Equal([("close", 1222), ("other month", 0), ("other project", 0), ("write", 0)], tries);
     }
 
+    /// <summary>
+    /// A closed month open for ONE document: closing that exception by hand changes only its own row, so the write holds it too.
+    /// </summary>
+    [Fact]
+    public async Task Closing_the_exception_of_one_document_waits_for_the_formula_write()
+    {
+        var world = await ArrangeAsync();
+        await CloseAsync(world);
+        await using (var db = world.Builder.CreateContext())
+        {
+            var name = $"lm_{Guid.NewGuid():N}"[..20];
+            var user = new Ecr.Domain.Entities.Security.User(name, name, AuthProvider.Local);
+            user.SetPassword(new Ecr.Infrastructure.Security.PasswordHasher().Hash("Locked-Month-Exception-2026!"));
+            db.Users.Add(user);
+            await db.SaveChangesAsync();
+            db.DocumentPeriodReopens.Add(DocumentPeriodReopen.Open(
+                world.Doc.DocumentId, Period(Target), Now.AddDays(3), "this document only", user.Id, Now));
+            await db.SaveChangesAsync();
+        }
+
+        await using var provider = Provider();
+        await provider.GetRequiredService<ITemplateLayoutRegistry>().RefreshAsync(CancellationToken.None);
+        var close = string.Create(
+            CultureInfo.InvariantCulture,
+            $"UPDATE doc.DocumentPeriodReopen WITH (ROWLOCK) SET ClosedAt = SYSUTCDATETIME(), CloseReason = N'manual' WHERE DocumentId = {world.Doc.DocumentId} AND PeriodKey = {Period(Target)} AND ClosedAt IS NULL; IF @@ROWCOUNT <> 1 THROW 50000, N'no exception row', 1");
+        var tries = new List<int>();
+        var watching = false;
+        string outcome;
+        using (new SqlClientCommandCounter(new CommandTally(), command =>
+        {
+            if (watching && command.CommandText is { } text && text.Contains("MERGE doc.CellValue", StringComparison.OrdinalIgnoreCase)
+                && command.Transaction is not null)
+            {
+                watching = false;
+                tries.Add(TryNow(close));
+            }
+
+            return false;
+        }))
+        {
+            outcome = await PressAsync(provider, world, 0, new Hook(At(0, afterFormulas: false), () =>
+            {
+                watching = true;
+                return Task.CompletedTask;
+            }));
+        }
+
+        output.WriteLine($"{outcome}: {string.Join(", ", tries)}");
+        Assert.StartsWith("done", outcome, StringComparison.Ordinal);
+        Assert.Equal([1222], tries);
+        Assert.Equal(Target * 3m, await FormulaAsync(world, Target));
+        Assert.Equal(0, TryNow(close));
+    }
+
+    /// <summary>A writer that may write a closed month anyway (own edit, submit, administrator) keeps no lock: closing goes on.</summary>
+    /// <param name="allowClosed">The writer may write a closed month.</param>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Period_is_held_only_where_closing_would_stop_the_write(bool allowClosed)
+    {
+        var world = await ArrangeAsync();
+        await using var db = world.Builder.CreateContext();
+        await using var transaction = await db.Database.BeginTransactionAsync();
+        var denial = await new PeriodStore(db, new TestClock(Now))
+            .HoldForRecalculationAsync(world.Doc.DocumentId, Period(Target), allowClosed, CancellationToken.None);
+
+        Assert.Equal(Ecr.Application.Calculations.RecalculationWriteDenial.None, denial);
+        Assert.Equal(allowClosed ? 0 : 1222, TryNow(ExclusiveLock(PeriodRow(world, Target))));
+    }
+
     private static string PeriodRow(World world, int month)
         => string.Create(CultureInfo.InvariantCulture, $"WHERE ProjectId = {world.Doc.ProjectId} AND PeriodKey = {Period(month)}");
 
@@ -196,6 +387,24 @@ public sealed partial class RecalculationMonthLockedMidRunSqlTests(SqlServerFixt
     /// <summary>Enqueues the whole-document press and runs it as the worker: claim, lease bound, fenced complete/continue.</summary>
     private static async Task<string> PressAsync(ServiceProvider provider, World world, int budget, Hook hook)
     {
+        if (budget == Quartz)
+        {
+            // Quartz: no claim and no lease - the job runs the payload it was queued with.
+            await using var scope = provider.CreateAsyncScope();
+            try
+            {
+                await scope.ServiceProvider.GetRequiredService<IRecalculationJob>().ExecuteAsync(
+                    new RecalculationRequest(world.Doc.ProjectId, world.Doc.DocumentId, PeriodKey: null, TriggeredByUserId: 7) { Year = Year },
+                    hook,
+                    CancellationToken.None);
+                return "done, quartz";
+            }
+            catch (Exception refused) when (refused is ConcurrencyConflictException or BusinessRuleException)
+            {
+                return Refusal(refused);
+            }
+        }
+
         await using (var scope = provider.CreateAsyncScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<EcrDbContext>();
@@ -246,10 +455,14 @@ public sealed partial class RecalculationMonthLockedMidRunSqlTests(SqlServerFixt
             catch (Exception refused) when (refused is ConcurrencyConflictException or BusinessRuleException)
             {
                 Assert.True(await queue.CompleteAsync(claimed.Claim, CancellationToken.None));
-                return $"refused {JobRetryPolicy.ErrorCodeOf(refused)}";
+                return Refusal(refused);
             }
         }
     }
+
+    /// <summary>What the job list stores for a refused run: the code and the reason.</summary>
+    private static string Refusal(Exception refused)
+        => $"refused {JobRetryPolicy.ErrorCodeOf(refused)} {JobRetryPolicy.FailureText(refused, "test")}";
 
     private ServiceProvider Provider()
     {
@@ -306,6 +519,8 @@ public sealed partial class RecalculationMonthLockedMidRunSqlTests(SqlServerFixt
     private sealed class Hook(Func<int, bool, bool> when, Func<Task> action) : IJobProgress
     {
         private int _step;
+
+        public static Hook None => new((_, _) => false, () => Task.CompletedTask);
 
         public bool Fired { get; private set; }
 

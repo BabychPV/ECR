@@ -329,8 +329,8 @@ public sealed class CrossPeriodRecalculationSqlTests(SqlServerFixture sql)
         }
 
         await ExecuteAsync($"UPDATE doc.Project SET IsArchiving = 1 WHERE Id = {world.Doc.ProjectId}");
-        var archived = await Assert.ThrowsAsync<ConcurrencyConflictException>(() => WriteAsync(world, writer, key));
-        Assert.Equal("ECR-CALC-0409", archived.ErrorCode);
+        var archived = await Assert.ThrowsAsync<BusinessRuleException>(() => WriteAsync(world, writer, key));
+        Assert.Equal("err.ECR-CALC-4221.projectArchived", archived.Details?["messageKey"]);
         Assert.Equal(before, await OutputAsync(world, key));
 
         await ExecuteAsync($"UPDATE doc.Project SET IsArchiving = 0 WHERE Id = {world.Doc.ProjectId}");
