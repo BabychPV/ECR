@@ -178,7 +178,7 @@ public sealed class DependentMonthsAccessDecisionTests(SqlServerFixture sql) : I
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "B79")]
-    public async Task Інтеграція_пише_а_симуляція_бачить_SimulationReadOnly_а_не_місяці()
+    public async Task Integration_keeps_the_rule_of_an_approved_month_and_a_simulation_sees_SimulationReadOnly()
     {
         var w = await ArrangeAsync();
         await StateAsync(w, Jan, DocumentStatus.Approved);
@@ -203,7 +203,8 @@ public sealed class DependentMonthsAccessDecisionTests(SqlServerFixture sql) : I
         var bySimulation = await BatchAsync(w, simulation, w.Cell(w.Fuel));
         var byUser = await BatchAsync(w, own, w.Cell(w.Fuel));
 
-        Assert.True(byIntegration[w.Cell(w.Fuel)].IsAllowed);
+        Assert.Equal(EditDenyReason.DependentMonthsLocked, byIntegration[w.Cell(w.Fuel)].Reason);
+        Assert.Equal(new[] { Jan }, byIntegration[w.Cell(w.Fuel)].BlockingMonths);
         Assert.Equal(EditDenyReason.SimulationReadOnly, bySimulation[w.Cell(w.Fuel)].Reason);
         Assert.Null(bySimulation[w.Cell(w.Fuel)].BlockingMonths);
         Assert.Equal(EditDenyReason.DependentMonthsLocked, byUser[w.Cell(w.Fuel)].Reason);
