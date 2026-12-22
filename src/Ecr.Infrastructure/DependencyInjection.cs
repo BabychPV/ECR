@@ -148,6 +148,16 @@ public static class DependencyInjection
             PageCells = new PageCellReader(sp.GetRequiredService<EcrDbContext>(), sp.GetRequiredService<ArchiveAwareCellReader>()),
         });
         services.AddScoped<ICellStyleStore, CellStyleStore>();
+
+        // doc-server-paging §8: projected cells of a server query; the owner overlay is the slice's own (MonthRoutedCellStore).
+        services.AddScoped<ITableQueryCellReader>(sp => new TableQueryCellReader(
+            sp.GetRequiredService<EcrDbContext>(),
+            sp.GetRequiredService<ArchiveAwareCellReader>(),
+            new MonthRoutedCellStore(
+                sp.GetRequiredService<NormalizedCellStore>(),
+                sp.GetRequiredService<IMonthColumnRouter>(),
+                sp.GetRequiredService<IMetadataCache>(),
+                sp.GetRequiredService<EcrDbContext>())));
         services.AddScoped<IFormulaOverrideStore, FormulaOverrideStore>(); // ✎ D-461: ручне значення замість формули
         services.AddScoped<ICellSourceCatalog, CellSourceCatalog>(); // ✎ D-603: прив'язки комірок до PI і значення PI
         services.AddScoped<IRowStore, RowStore>();

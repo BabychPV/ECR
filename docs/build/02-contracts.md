@@ -4168,6 +4168,22 @@ public interface ITableTotalsReader
 }
 ```
 
+#### `ITableQueryCellReader`
+
+doc-server-paging (PR 4): cells of the few columns a server filter / sort / distinct needs, one command - the slice's join
+(instance → live rows → cells) on the clustered key `(PeriodKey, TableRowId, ColumnDefId)` with `ColumnDefId IN (…)`.
+Empty = nobody has filled these columns; `null` = the year is archived (V8-02): only then the caller reads through
+`ICellStore`. `OverlayOwnersAsync` (Q-17), only when an asked column belongs to another period: its values come from the
+owner's instance by the slice's own overlay, restricted to the asked columns.
+
+```csharp
+public interface ITableQueryCellReader
+{
+    public Task<IReadOnlyList<CellRecord>?> ReadColumnsAsync(long tableInstanceId, PeriodKey periodKey, IReadOnlyCollection<int> columnDefIds, CancellationToken ct);
+    public Task<IReadOnlyList<CellRecord>> OverlayOwnersAsync(long tableInstanceId, PeriodKey periodKey, IReadOnlyList<CellRecord> stored, IReadOnlyCollection<int> columnDefIds, CancellationToken ct);
+}
+```
+
 #### `ITableRowStateReader`
 
 doc-server-paging (PR 1): version and orphan flag of the rows of ONE page by id, one command, a seek on the clustered key
@@ -5608,6 +5624,8 @@ public sealed class NotFoundException(string errorCode, string message)
 | `GET` | `/api/v1/documents/{id}/tables/{tableInstanceId}/rows` | `Document.View` (doc-server-paging PR 1: `from` (0..) + `count` (1..`Documents:Paging:MaxRows`, else 422) rows in grid order, `rowset` = the client's token; → `CompactRowsPageDto { from, totalRows, rowsetToken, rowsetChanged, page }` - `page` is the compact slice of these rows (same rights, masking and maps, columns in the frame `compact?rows=0`); hidden - the same 404 as the slice) | 1 |
 | `GET` | `/api/v1/documents/{id}/tables/{tableInstanceId}/totals` | `Document.View` (doc-server-paging §4: totals row of the whole table with the read rights and masking of the slice; → `TableTotalsDto { columns: { code: { sum, count } }, watermark, totalRows, rowsetToken }`; summed types Decimal/Int/Formula/Calculated, value = cell → row default → column default, empty or non-numeric is not an addend; `watermark`: every edit with a row version at or below it is in the sums, none above it is; `null` - NOT settled (the table kept changing or another transaction was open during the read): do not add own deltas, do not replace settled totals, ask again; hidden - the same 404 as the slice) | 1 |
 | `POST` | `/api/v1/documents/{id}/tables/{tableInstanceId}/rows/by-keys` | `Document.View` (doc-server-paging PR 1: `{ rowKeys (1..MaxRows), rowset }` → the same `CompactRowsPageDto` for those rows in grid order, unknown keys skipped, `from` absent) | 1 |
+| `POST` | `/api/v1/documents/{id}/tables/{tableInstanceId}/query` | `Document.View` (doc-server-paging PR 4: one «Apply» on a table larger than one page - `{ filters: [{ col, op, v, v2, vs }], sort: [{ col, dir }] }` with the #1415 semantics (C# port `TableQueryEngine`, golden fixture `tests/fixtures/table-query-matrix.json` gated in vitest and xUnit) → `TableQueryResultDto { viewToken, matched, total, rowKeys, groups[{ rowKey, shown, total }] }`; same rights and per-cell mask as the page (Q-17 owner-masked cells are absent); a column outside the reader's view, existing or not - one 422 `err.ECR-REQ-0422.tableQueryColumn`; an empty item, an operator the column's kind does not have or an unknown `dir` - 422 `…tableQueryInvalid`; more than `Documents:Paging:MaxFilters` / `MaxSortLevels` / `MaxFilterValues` (at least `DistinctCap`) - 422 `…tableQueryTooLarge`; hidden table - the slice's 404) | 1 |
+| `GET` | `/api/v1/documents/{id}/tables/{tableInstanceId}/columns/{code}/distinct` | `Document.View` (doc-server-paging PR 4, owner decision 21.12: set filter list - the first N values by count, N = `Documents:Paging:DistinctCap` → `ColumnDistinctDto { values[{ value, label, count }], truncated, totalDistinct, cap }`; note `grid.query.distinctTruncated` «showing N of M, refine by search»; same mask and 422 as `query`) | 1 |
 | `GET` | `/api/v1/documents/{id}/tables/{tableInstanceId}/cell-source` | `Document.View` (D-463 «Звідки це значення»: `rowKey`, `columnDefId`; доступ рівно до комірки — видимість документа, право в проєкті, Deny аркуша/таблиці/колонки, прихована колонка, Q-17, існування рядка; невидиме — та сама `404 err.ECR-DOC-0404.document`, що й у зрізу; комірка без мапінгу — `200` з порожнім `sources`; вікно — `Period.FoldBounds`, як у матеріалізації: колонка місяця — лише свій місяць (`windowMonth`), Q-17 — період-власник (`windowPeriodKey`), поза періодом — `periodFromUtc = null`; `sources[].fold` — значення за правилом згортки тим самим кодом (`CollectedFold`, ≤ 50 000 точок, інакше `TooManyPoints`) і порівняння з останнім записом журналу змін комірки: `Match`/`ManualEdit`/`NotUpdated`/`NotWritten`/`NotComparable`; D-465: `eventSources[]` — для рядка події `EF-…`: подія (ID, назва, час у поясі проєкту й UTC, елемент, `Modified`, стан зв'язку, останній синк), шаблон, атрибут колонки, значення PI за останнім прочитанням, «що записав би синк», комірка, `comparison`/`reason`; інші рядки — порожньо без жодного звернення) | 5 |
 | `GET` | `/api/v1/documents/{id}/tables/{tableInstanceId}/cell-source/points` | `Document.View` (D-463: те саме + `mapId` мапінгу комірки (чужий — та сама 404); точки лише вікна періоду комірки; `limit` 1..500) | 5 |
 | `GET` | `/api/v1/documents/{id}/tables/{tableInstanceId}/cell-source/series` | `Document.View` (D-463: те саме + `mapId`; ≤ `buckets` (1..2000) кошиків за період комірки) | 5 |

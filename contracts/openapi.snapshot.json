@@ -8166,6 +8166,39 @@
         ],
         "type": "object"
       },
+      "ColumnDistinctDto": {
+        "description": "Set filter list of one column (`GET …/columns/{code}/distinct`, owner decision 21.12): the first\nint ColumnDistinctDto.Cap values by count; with bool ColumnDistinctDto.Truncated the list shows «showing N of M, refine by search»\n(`grid.query.distinctTruncated`).",
+        "properties": {
+          "cap": {
+            "description": "The cap (N), from `Documents:Paging:DistinctCap`.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "totalDistinct": {
+            "description": "Distinct values in all (M).",
+            "format": "int32",
+            "type": "integer"
+          },
+          "truncated": {
+            "description": "There are more distinct values than int ColumnDistinctDto.Cap.",
+            "type": "boolean"
+          },
+          "values": {
+            "description": "Values, most frequent first.",
+            "items": {
+              "$ref": "#/components/schemas/DistinctValueDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "values",
+          "truncated",
+          "totalDistinct",
+          "cap"
+        ],
+        "type": "object"
+      },
       "ColumnDto": {
         "description": "Опис колонки для клієнта.",
         "properties": {
@@ -12302,6 +12335,33 @@
           "message",
           "position",
           "length"
+        ],
+        "type": "object"
+      },
+      "DistinctValueDto": {
+        "description": "One value of the set filter list.",
+        "properties": {
+          "count": {
+            "description": "Data rows holding it.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "label": {
+            "description": "Lookup entry label in the reader's language; `null` for other columns and for blank.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "value": {
+            "description": "Value as the filter sends it back (`''` - blank; lookup - entry id).",
+            "type": "string"
+          }
+        },
+        "required": [
+          "value",
+          "label",
+          "count"
         ],
         "type": "object"
       },
@@ -16858,6 +16918,31 @@
         "required": [
           "sid",
           "roleCodes"
+        ],
+        "type": "object"
+      },
+      "GroupCountDto": {
+        "description": "«k of n» of one group row.",
+        "properties": {
+          "rowKey": {
+            "description": "Group row.",
+            "type": "string"
+          },
+          "shown": {
+            "description": "Data rows of its subtree that match.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "total": {
+            "description": "Data rows of its subtree.",
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "rowKey",
+          "shown",
+          "total"
         ],
         "type": "object"
       },
@@ -29426,6 +29511,66 @@
         "required": [
           "code",
           "reason"
+        ],
+        "type": "object"
+      },
+      "QueryFilter": {
+        "description": "One filter condition of the table view (doc-server-paging §2). Same shape and meaning as the client engine's\n`QueryFilter` (`features/grid/tableQuery.ts`, #1415): the golden fixture\n`tests/fixtures/table-query-matrix.json` holds both engines to one result.",
+        "properties": {
+          "col": {
+            "description": "Column code.",
+            "type": "string"
+          },
+          "op": {
+            "description": "Operator: `eq ne lt le gt ge between contains equals startsWith in inPeriod empty notEmpty`.",
+            "type": "string"
+          },
+          "v": {
+            "description": "First operand.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "v2": {
+            "description": "Second operand (`between`).",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "vs": {
+            "description": "Values of `in` (lookup id / `true` / `false` / `''` for blank).",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          }
+        },
+        "required": [
+          "col",
+          "op"
+        ],
+        "type": "object"
+      },
+      "QuerySort": {
+        "description": "One sort level of the table view.",
+        "properties": {
+          "col": {
+            "description": "Column code.",
+            "type": "string"
+          },
+          "dir": {
+            "description": "`asc` or `desc`.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "col",
+          "dir"
         ],
         "type": "object"
       },
@@ -43139,6 +43284,47 @@
         ],
         "type": "object"
       },
+      "TableQueryResultDto": {
+        "description": "Result of one «Apply» on the server (`POST …/tables/{id}/query`, doc-server-paging §2): the view's row keys in\ndisplay order. The client keeps them fixed until «Refresh» and loads the rows by key.",
+        "properties": {
+          "groups": {
+            "description": "«k of n» of every group row.",
+            "items": {
+              "$ref": "#/components/schemas/GroupCountDto"
+            },
+            "type": "array"
+          },
+          "matched": {
+            "description": "Shown data rows.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "rowKeys": {
+            "description": "Row keys in display order (data rows that match, their groups and structural rows).",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "total": {
+            "description": "All data rows.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "viewToken": {
+            "description": "Opaque id of this result (cache key of the view's pages); the same order, the same token.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "viewToken",
+          "matched",
+          "total",
+          "rowKeys",
+          "groups"
+        ],
+        "type": "object"
+      },
       "TableRelationDto": {
         "description": "Зв'язок між таблицями версії, як його бачить редактор (`ФВ-2.12`,\n`ФВ-2.13`).",
         "properties": {
@@ -43559,6 +43745,30 @@
           "watermark",
           "totalRows",
           "rowsetToken"
+        ],
+        "type": "object"
+      },
+      "TableViewQuery": {
+        "description": "Filters and sort levels of one «Apply».",
+        "properties": {
+          "filters": {
+            "description": "Conditions, all must hold.",
+            "items": {
+              "$ref": "#/components/schemas/QueryFilter"
+            },
+            "type": "array"
+          },
+          "sort": {
+            "description": "Sort levels, first one first.",
+            "items": {
+              "$ref": "#/components/schemas/QuerySort"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "filters",
+          "sort"
         ],
         "type": "object"
       },
@@ -63211,6 +63421,129 @@
         ]
       }
     },
+    "/api/v1/documents/{documentId}/tables/{tableInstanceId}/columns/{code}/distinct": {
+      "get": {
+        "parameters": [
+          {
+            "description": "Document.",
+            "in": "path",
+            "name": "documentId",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Table instance.",
+            "in": "path",
+            "name": "tableInstanceId",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Column code.",
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ColumnDistinctDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ColumnDistinctDto"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ColumnDistinctDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Values of one column for the set filter list: the first N by count (N = `Documents:Paging:DistinctCap`),\n`truncated` and `totalDistinct` (M) for the note «showing N of M, refine by search».",
+        "tags": [
+          "TableQuery"
+        ]
+      }
+    },
     "/api/v1/documents/{documentId}/tables/{tableInstanceId}/compact": {
       "get": {
         "description": "Ті самі права, видимість і дані, що Task&lt;ActionResult&lt;TableSliceDto&gt;&gt; CellsController.GetSlice(long documentId, long tableInstanceId, CancellationToken ct) (той самий обробник); лише рядки згорнуто: коди колонок —\nодин раз, комірка — пара «індекс, значення», десяткові без хвостових нулів. HSE401 на live: 9,5 МБ → 4,4 МБ.\n✎ perf-doc93: `rows` — лише перші рядки в порядку сітки (перший екран великої таблиці; межа\n1..2000, поза нею — притискається) і `totalRows` — скільки рядків\nу зрізі всього; без `rows` — увесь зріз, `totalRows` немає.\n✎ perf-open (all1217): сторінки — курсором, не зсувом: відповідь з `rows` несе `nextCursor`; наступна\nсторінка — `cursor` + `limit` (рядки ПІСЛЯ останнього виданого в порядку сітки; `limit` 1..2000, 0 —\n2000, поза межами — 422). Курсор непрозорий: клієнт віддає те, що отримав.",
@@ -63329,6 +63662,142 @@
         "summary": "✎ perf-doc93: той самий зріз у компактній формі (CompactTableSliceDto) — для сітки документа.",
         "tags": [
           "Cells"
+        ]
+      }
+    },
+    "/api/v1/documents/{documentId}/tables/{tableInstanceId}/query": {
+      "post": {
+        "description": "422 `err.ECR-REQ-0422.tableQueryColumn` - a condition names a column the reader does not see.",
+        "parameters": [
+          {
+            "description": "Document.",
+            "in": "path",
+            "name": "documentId",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Table instance.",
+            "in": "path",
+            "name": "tableInstanceId",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/TableViewQuery"
+              }
+            },
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TableViewQuery"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TableViewQuery"
+              }
+            }
+          },
+          "description": "Cancellation.",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TableQueryResultDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TableQueryResultDto"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/TableQueryResultDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "One «Apply»: the whole table filtered and sorted with the #1415 semantics; the client keeps the order until\n«Refresh». POST keeps the filter values out of URLs.",
+        "tags": [
+          "TableQuery"
         ]
       }
     },
@@ -106916,6 +107385,9 @@
     },
     {
       "name": "TableDiscussions"
+    },
+    {
+      "name": "TableQuery"
     },
     {
       "name": "TemplateImport"
