@@ -93,9 +93,29 @@ internal static partial class DirectSourceProjectCheck
         // періодів: 113 520 викликів і 4,9 с на кожну панель проблем). Без періодів чи текстів звернень більше немає.
         var owners = await OwnersQuery(db, documentId, keys).ToListAsync(ct).ConfigureAwait(false);
         var read = owners.Select(o => new OwnTemplate(o.PeriodKey, o.TemplateId, o.PeriodKind, o.ProjectId)).ToList();
+        foreach (var (owner, absent) in await MissingAsync(db, owners, ct, mentions, revision).ConfigureAwait(false))
+        {
+            result.TryAdd(owner.PeriodKey, (owner.ProjectCode, absent));
+        }
+
+        return (result, read);
+    }
+
+    /// <summary>
+    /// Source templates that have no document in the project of each owner in the year of its period: the same number of commands
+    /// for any number of projects, versions and periods. An owner whose version reads no source document is not in the answer.
+    /// </summary>
+    /// <param name="db">Context.</param>
+    /// <param name="owners">Versions of projects in periods.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <param name="mentions">Cache of version texts; <c>null</c> — no cache.</param>
+    /// <param name="revision">Revision of the dependency graph: allows the cache of methodology texts; <c>null</c> — no cache.</param>
+    internal static async Task<List<(Owner Owner, IReadOnlyList<string> Missing)>> MissingAsync(
+        EcrDbContext db, IReadOnlyCollection<Owner> owners, CancellationToken ct, FormulaMentionCache? mentions, string? revision)
+    {
         if (owners.Count == 0)
         {
-            return (result, read);
+            return [];
         }
 
         // Тексти з DOCVALUE: формули версії, формули й скрипт методологій з активною прив'язкою до її таблиць (AC-17).
@@ -160,7 +180,7 @@ internal static partial class DirectSourceProjectCheck
             .ToList();
         if (versionTexts.Count == 0)
         {
-            return (result, read);
+            return [];
         }
 
         var codesByVersion = versionTexts
@@ -170,21 +190,18 @@ internal static partial class DirectSourceProjectCheck
                 g => g.Select(t => t.Text).Distinct(StringComparer.Ordinal)
                     .SelectMany(text => Literal().Matches(text).Select(m => m.Groups["code"].Value))
                     .Distinct(StringComparer.OrdinalIgnoreCase).ToList());
-        var (projectId, projectCode) = (owners[0].ProjectId, owners[0].ProjectCode);
-        var codesByPeriod = owners
-            .Where(o => codesByVersion.ContainsKey(o.VersionId))
-            .GroupBy(o => o.PeriodKey)
-            .ToDictionary(g => g.Key, g => codesByVersion[g.First().VersionId]);
-        var allCodes = codesByPeriod.Values.SelectMany(c => c).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        var reading = owners.Where(o => codesByVersion.ContainsKey(o.VersionId)).ToList();
+        var projectIds = reading.Select(o => o.ProjectId).Distinct().ToList();
+        var allCodes = codesByVersion.Values.SelectMany(c => c).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
 
         // Наявність документа шаблону-джерела в проєкті споживача за кожен рік — одним запитом (золотий проєкт — не джерело).
-        var years = codesByPeriod.Keys.Select(k => k / 100).Distinct().ToList();
+        var years = reading.Select(o => o.PeriodKey / 100).Distinct().ToList();
         var (first, last) = (years.Min() * 100, (years.Max() * 100) + 99);
         var present = (await (
                     from i in db.TableInstances.AsNoTracking()
                     where i.SheetCopyId == null && i.PeriodKeyValue >= first && i.PeriodKeyValue <= last
                     join doc in db.Documents.AsNoTracking() on i.DocumentId equals doc.Id
-                    where doc.ProjectId == projectId
+                    where projectIds.Contains(doc.ProjectId)
                     join project in db.Projects.AsNoTracking() on doc.ProjectId equals project.Id
                     where !project.ExcludeFromSources
                     join d in db.TableDefs.AsNoTracking() on i.TableDefId equals d.Id
@@ -192,17 +209,17 @@ internal static partial class DirectSourceProjectCheck
                     join v in db.TemplateVersions.AsNoTracking() on s.TemplateVersionId equals v.Id
                     join t in db.Templates.AsNoTracking() on v.TemplateId equals t.Id
                     where allCodes.Contains(t.Code)
-                    select new { t.Code, Year = i.PeriodKeyValue / 100 })
+                    select new { doc.ProjectId, t.Code, Year = i.PeriodKeyValue / 100 })
                 .Distinct()
                 .ToListAsync(ct).ConfigureAwait(false))
-            .Select(p => (p.Code.ToUpperInvariant(), p.Year))
+            .Select(p => (p.ProjectId, p.Code.ToUpperInvariant(), p.Year))
             .ToHashSet();
 
         // ✎ project-window (етап 7, §10.6 п. 4): рік, перенесений в архів, у гарячих екземплярах порожній — документ-джерело
         // архівованого року шукається в `arc.TableInstance`, інакше перевірка хибно казала б «у проєкті немає джерела».
         // Лише читання архіву і лише коли гарячих немає (звичайний шлях зайвого звернення не платить).
-        var absentYears = codesByPeriod
-            .SelectMany(kv => kv.Value.Select(code => (Code: code.ToUpperInvariant(), Year: kv.Key / 100)))
+        var absentYears = reading
+            .SelectMany(o => codesByVersion[o.VersionId].Select(code => (o.ProjectId, Code: code.ToUpperInvariant(), Year: o.PeriodKey / 100)))
             .Where(x => !present.Contains(x))
             .Select(x => x.Year)
             .Distinct()
@@ -210,12 +227,14 @@ internal static partial class DirectSourceProjectCheck
         if (absentYears.Count > 0)
         {
             var (afirst, alast) = (absentYears.Min() * 100, (absentYears.Max() * 100) + 99);
+            var projectsJson = System.Text.Json.JsonSerializer.Serialize(projectIds);
             var archivedDefs = await db.Database
                 .SqlQuery<ArchivedInstance>($"""
-                    SELECT DISTINCT a.TableDefId, a.PeriodKey / 100 AS [Year]
+                    SELECT DISTINCT d.ProjectId, a.TableDefId, a.PeriodKey / 100 AS [Year]
                     FROM arc.TableInstance a
                     JOIN doc.Document d ON d.Id = a.DocumentId
-                    WHERE a.SheetCopyId IS NULL AND a.PeriodKey BETWEEN {afirst} AND {alast} AND d.ProjectId = {projectId}
+                    WHERE a.SheetCopyId IS NULL AND a.PeriodKey BETWEEN {afirst} AND {alast}
+                      AND d.ProjectId IN (SELECT CAST(j.[value] AS int) FROM OPENJSON({projectsJson}) AS j)
                     """)
                 .ToListAsync(ct).ConfigureAwait(false);
             if (archivedDefs.Count > 0)
@@ -230,27 +249,24 @@ internal static partial class DirectSourceProjectCheck
                         select new { d.Id, t.Code })
                     .ToDictionaryAsync(x => x.Id, x => x.Code, ct).ConfigureAwait(false);
                 // Проєкт, виключений із джерел (doc.Project.ExcludeFromSources, no-hardcode PR6), — не джерело, як і гарячий шлях.
-                var excluded = await db.Projects.AsNoTracking()
-                    .Where(p => p.Id == projectId).Select(p => p.ExcludeFromSources).FirstOrDefaultAsync(ct).ConfigureAwait(false);
-                if (!excluded)
+                var excluded = (await db.Projects.AsNoTracking()
+                        .Where(p => projectIds.Contains(p.Id) && p.ExcludeFromSources).Select(p => p.Id).ToListAsync(ct).ConfigureAwait(false))
+                    .ToHashSet();
+                foreach (var a in archivedDefs)
                 {
-                    foreach (var a in archivedDefs)
+                    if (!excluded.Contains(a.ProjectId) && codesOfDefs.TryGetValue(a.TableDefId, out var code))
                     {
-                        if (codesOfDefs.TryGetValue(a.TableDefId, out var code))
-                        {
-                            present.Add((code.ToUpperInvariant(), a.Year));
-                        }
+                        present.Add((a.ProjectId, code.ToUpperInvariant(), a.Year));
                     }
                 }
             }
         }
 
-        foreach (var (periodKey, codes) in codesByPeriod)
-        {
-            result[periodKey] = (projectCode, [.. codes.Where(code => !present.Contains((code.ToUpperInvariant(), periodKey / 100)))]);
-        }
-
-        return (result, read);
+        return
+        [
+            .. reading.Select(o => (o, (IReadOnlyList<string>)
+                [.. codesByVersion[o.VersionId].Where(code => !present.Contains((o.ProjectId, code.ToUpperInvariant(), o.PeriodKey / 100)))])),
+        ];
     }
 
     /// <summary>Перший рядок «у проєкті немає джерела» разом із власниками періоду (ворота подання читають їх раз).</summary>
@@ -304,7 +320,8 @@ internal static partial class DirectSourceProjectCheck
                : EcrDbContext.TemplateVersionOf(d.ProjectId, d.TemplateId.Value, per.PeriodKeyValue))
            select new Owner { PeriodKey = per.PeriodKeyValue, ProjectId = d.ProjectId, ProjectCode = p.Code, VersionId = pv.Id, Status = pv.Status, TemplateId = d.TemplateId ?? pv.TemplateId, PeriodKind = p.PeriodKind };
 
-    private sealed class Owner
+    /// <summary>Version of a project in a period.</summary>
+    internal sealed class Owner
     {
         public int PeriodKey { get; init; }
 
@@ -328,5 +345,5 @@ internal static partial class DirectSourceProjectCheck
     private static partial Regex Literal();
 
     /// <summary>Рядок архівного екземпляра: таблиця й рік.</summary>
-    private sealed record ArchivedInstance(int TableDefId, int Year);
+    private sealed record ArchivedInstance(int ProjectId, int TableDefId, int Year);
 }

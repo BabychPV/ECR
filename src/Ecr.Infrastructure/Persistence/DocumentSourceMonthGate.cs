@@ -40,8 +40,9 @@ public sealed class DocumentSourceMonthGate(
     : ISourceMonthApprovalGate, ISourceIssueReader
 {
     /// <inheritdoc />
-    public async Task<IReadOnlySet<int>> ConsumerTemplateIdsAsync(CancellationToken ct)
-        => (await graph.GetAsync(ct).ConfigureAwait(false)).TemplateDependencies.Select(d => d.ConsumerTemplateId).ToHashSet();
+    public Task<Ecr.Application.Documents.Issues.CheckSourceNote?> CheckNoteAsync(long documentId, int periodKey, CancellationToken ct)
+        => new DocumentSourceNotes(db, graph, mentions)
+            .OfCheckAsync(documentId, periodKey, () => ListEmptyMonthsAsync(documentId, [periodKey], ct), ct);
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<SourceEmptyMonthRow>> ListEmptyMonthsAsync(

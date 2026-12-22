@@ -46973,8 +46973,8 @@ export interface components {
              */
             id: number;
             /**
-             * @description The document reads a source document, so `errorCount + warningCount` is «at least»: notes about the source (its month is
-             *     empty, not approved, changed) are only in the document's Issues panel. `null` — no number. Only the list.
+             * @description `errorCount + warningCount` is «at least»: the source document or the results changed after the last check, or the source
+             *     changed after an approval; the document's Issues panel shows all of it. `null` — no number. Only the list.
              */
             issuesAtLeast?: null | boolean;
             /**

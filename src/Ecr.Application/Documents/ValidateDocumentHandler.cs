@@ -49,7 +49,10 @@ public sealed class ValidateDocumentHandler(
     IScriptRuntimeStore? scriptRuntime = null,
     ISourceMonthApprovalGate? sourceMonthGate = null,
     ISourceCascadePendingGate? cascadeGate = null,
-    IColumnPathMapper? columnMapper = null)    // ✎ B2 (L5, дефект 3): сегменти історії дозволу (чинна версія) → версія періоду.
+    IColumnPathMapper? columnMapper = null,    // ✎ B2 (L5, дефект 3): сегменти історії дозволу (чинна версія) → версія періоду.
+
+    // What the check says about the source document, for the document list. `null` (tests) — nothing: the list shows «N+».
+    ISourceIssueReader? sourceIssues = null)
 {
     /// <summary>✎ Огляд H4: стеля знахідок порожніх входів методологій у результаті «Перевірити» (як перелік при відкритті).</summary>
     public const int MaxRequiredInputMessages = 5000;
@@ -364,6 +367,9 @@ public sealed class ValidateDocumentHandler(
             }
         }
 
+        var source = sourceIssues is null
+            ? null
+            : await sourceIssues.CheckNoteAsync(documentId, periodKey.Value, ct).ConfigureAwait(false);
         var summary = new ValidationSummary(
             documentId,
             periodKey.Value,
@@ -374,7 +380,7 @@ public sealed class ValidateDocumentHandler(
             JsonSerializer.Serialize(messages))
         {
             // For the document list: it counts by sheet and does not read the findings.
-            IssueCounts = Issues.CheckIssueCounts.Of(messages, sheetOfTable),
+            IssueCounts = Issues.CheckIssueCounts.Of(messages, sheetOfTable) with { Source = source },
         };
 
         // The summary is stored for the document list row and the list summary (counts without transient gates).

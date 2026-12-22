@@ -17,7 +17,9 @@ public sealed class DocumentStore(
     Ecr.Domain.Abstractions.IClock? staleClock = null,
     StaleCountsEpoch? staleEpoch = null,
     Microsoft.Extensions.Logging.ILogger<DocumentStore>? staleLog = null,
-    Microsoft.Extensions.DependencyInjection.IServiceScopeFactory? staleScopeFactory = null) : IDocumentStore
+    Microsoft.Extensions.DependencyInjection.IServiceScopeFactory? staleScopeFactory = null,
+    IDependencyGraphProvider? graph = null,
+    DocumentDependencies.FormulaMentionCache? mentions = null) : IDocumentStore
 {
     /// <summary>Стеля карти періоду; у тестах зменшується, щоб довести деградацію без 200 тис. документів.</summary>
     internal int StaleMapMaxDocuments { get; init; } = StaleResultsMapCache.DefaultMaxDocuments;
@@ -743,7 +745,7 @@ public sealed class DocumentStore(
             ? IssueMonths.Month(issueMonth)
             : filter.Year is { } issueYear ? IssueMonths.Year(issueYear) : null;
         var issuesByDocument = issueMonths is { } months
-            ? await DocumentIssueCounts.OfDocumentsAsync(db, [.. page1.Select(d => d.Id)], months, ct).ConfigureAwait(false)
+            ? await DocumentIssueCounts.OfDocumentsAsync(db, graph is null ? null : new DocumentSourceNotes(db, graph, mentions), [.. page1.Select(d => d.Id)], months, ct).ConfigureAwait(false)
             : new Dictionary<long, DocumentIssueCount>();
 
         // BE-09b: і позначка пізніх правок — теж ОДИН запит на сторінку.
@@ -809,6 +811,7 @@ public sealed class DocumentStore(
                     : (d.WorkflowNone ? WorkflowMode.None : WorkflowMode.SubmitApprove).ToString())
             {
                 TemplateId = d.TemplateId,
+                IssuesAtLeast = issues?.AtLeast,
             });
         }
 
