@@ -383,7 +383,6 @@ public static class DocumentSheetVisibility
 
         return year is { } y
                && !profile.IsIntegrationWriter
-               && !profile.AdministersAll
                && profile.Scoped.TryGetValue(scope.ProjectId, out var scoped)
                && scoped.Narrowed.Any(l => l.PeriodFrom is not null || l.PeriodTo is not null)
                && Enumerable.Range(1, 12).Any(m => IsProjectNarrowed(scope.InPeriod(PeriodKey.Create(y, m))));
