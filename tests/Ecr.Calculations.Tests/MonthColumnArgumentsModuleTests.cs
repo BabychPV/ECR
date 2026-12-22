@@ -137,7 +137,7 @@ public sealed class MonthColumnArgumentsModuleTests
     [Trait(TestCategories.Stage, TestCategories.Stage4)]
     public void Неоднозначна_коротка_ціль_не_адресує_жоден_рядок()
     {
-        var targets = MonthColumnCalculatedRows.Targets(["F_X", "G_X", "F_Y"]);
+        var targets = MonthColumnCalculatedRows.Targets([("F_X", "X"), ("G_X", "X"), ("F_Y", "Y")]);
 
         Assert.False(targets.ContainsKey("X"));
         Assert.Equal("F_X", targets["F_X"]);

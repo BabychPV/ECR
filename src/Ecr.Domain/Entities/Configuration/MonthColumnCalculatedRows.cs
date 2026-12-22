@@ -15,10 +15,11 @@ namespace Ecr.Domain.Entities.Configuration;
 /// правила нуля — <see cref="RowCalculationRole.CalculatedZeroesTable"/>).
 /// </para>
 /// <para>
-/// Ціль формули модуля місячних колонок <c>&lt;простір&gt;_&lt;таблиця&gt;_&lt;X&gt;</c> — розрахунковий рядок із ключем
-/// <c>X</c>, а якщо такого немає — єдиний розрахунковий рядок, чия <see cref="TargetName"/> дорівнює <c>X</c> (ключ без першого
-/// сегмента до <c>_</c>). Два рядки з однаковою ціллю (<c>F_X</c>, <c>G_X</c>) — ціль неоднозначна: коротке ім'я не
-/// адресує жоден із них (лише повний ключ), а не «перший, хто встиг» (<see cref="Targets"/>).
+/// integ-source-doc-reader-generic: the formula <c>&lt;ns&gt;_&lt;table&gt;_&lt;X&gt;</c> of the month-column module addresses the
+/// calculated row whose key is <c>X</c>, otherwise the single calculated row whose <see cref="RowDef.CalculationTarget"/> is
+/// <c>X</c> (template data; before, the code derived it from the key: the key without its first <c>_</c> segment). Two rows with
+/// the same target are ambiguous: the short name addresses neither of them (only the full key), not "whoever came first"
+/// (<see cref="Targets"/>). Migration <c>SD01_SourceReaderConfig</c> moved the former rule into the data once.
 /// </para>
 /// </remarks>
 public static class MonthColumnCalculatedRows
@@ -35,36 +36,48 @@ public static class MonthColumnCalculatedRows
     /// <param name="role">Роль рядка.</param>
     public static bool IsCalculated(RowCalculationRole role) => role != RowCalculationRole.None;
 
-    /// <summary>
-    /// Словник «ціль формули → ключ розрахункового рядка» для набору ключів: кожен повний ключ, плюс <see cref="TargetName"/>, якщо
-    /// вона однозначна і не збігається з повним ключем іншого рядка.
-    /// </summary>
-    /// <param name="calculatedRowKeys">Ключі розрахункових рядків.</param>
-    public static Dictionary<string, string> Targets(IEnumerable<string> calculatedRowKeys)
+    /// <summary>Calculated rows of the table: key → configured short target (<c>null</c> - none); another layout - empty.</summary>
+    /// <param name="table">Table definition with rows.</param>
+    public static Dictionary<string, string?> TargetsOf(TableDef table)
     {
-        ArgumentNullException.ThrowIfNull(calculatedRowKeys);
+        ArgumentNullException.ThrowIfNull(table);
 
-        var keys = calculatedRowKeys.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-        var targets = keys.ToDictionary(k => k, k => k, StringComparer.OrdinalIgnoreCase);
-        foreach (var group in keys.GroupBy(TargetName, StringComparer.OrdinalIgnoreCase))
+        var result = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
+        if (table.LayoutKind != TableLayoutKind.MonthsInColumns)
+        {
+            return result;
+        }
+
+        foreach (var row in table.Rows.Where(r => !r.IsDeleted && IsCalculated(r.CalculationRole)))
+        {
+            result.TryAdd(row.RowKeyValue, row.CalculationTarget);
+        }
+
+        return result;
+    }
+
+    /// <summary>
+    /// Formula target → calculated row key: every full key, plus the configured <see cref="RowDef.CalculationTarget"/> when it is
+    /// unambiguous and is not the full key of another row.
+    /// </summary>
+    /// <param name="calculatedRows">Calculated rows: key and configured target.</param>
+    public static Dictionary<string, string> Targets(IEnumerable<(string Key, string? Target)> calculatedRows)
+    {
+        ArgumentNullException.ThrowIfNull(calculatedRows);
+
+        var rows = calculatedRows.DistinctBy(r => r.Key, StringComparer.OrdinalIgnoreCase).ToList();
+        var targets = rows.ToDictionary(r => r.Key, r => r.Key, StringComparer.OrdinalIgnoreCase);
+        foreach (var group in rows
+                     .Where(r => !string.IsNullOrWhiteSpace(r.Target))
+                     .GroupBy(r => r.Target!, StringComparer.OrdinalIgnoreCase))
         {
             if (group.Count() == 1 && !targets.ContainsKey(group.Key))
             {
-                targets[group.Key] = group.Single();
+                targets[group.Key] = group.Single().Key;
             }
         }
 
         return targets;
-    }
-
-    /// <summary>Ім'я цілі формули для розрахункового рядка: ключ без першого сегмента до <c>_</c>, або сам ключ.</summary>
-    /// <param name="rowKey">Ключ розрахункового рядка.</param>
-    public static string TargetName(string rowKey)
-    {
-        ArgumentNullException.ThrowIfNull(rowKey);
-
-        var cut = rowKey.IndexOf('_', StringComparison.Ordinal);
-        return cut > 0 && cut < rowKey.Length - 1 ? rowKey[(cut + 1)..] : rowKey;
     }
 
     private static HashSet<string> KeysOf(TableDef table, RowCalculationRole? includeOnly)
