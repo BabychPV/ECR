@@ -98,16 +98,18 @@ public sealed class ArchivedLargeSliceReadTests(SqlServerFixture sql)
                    ({PeriodKey}, {firstRow + 2}, {large}, N'R2', NULL, 3, 0, '2020-01-01'),
                    ({PeriodKey}, {firstRow + Rows}, {small}, N'R0', NULL, 1, 0, '2020-01-01');
 
-            DECLARE @from int = 0;
+            -- RECOMPILE and TOP (@n) inside the derived table: a plan made for unknown variables sorts the whole cross join.
+            DECLARE @from int = 0, @n int;
             WHILE @from < {Cells}
             BEGIN
+                SET @n = IIF({Cells} - @from < {Portion}, {Cells} - @from, {Portion});
                 INSERT INTO arc.CellValue (PeriodKey, TableRowId, ColumnDefId, TableDefId, ValueString, ValueNumeric,
                                            ValueDate, ValueBool, ValueRegistryEntryId, ValueUnitId, IsCalculated, IsEmpty)
                 SELECT {PeriodKey}, {firstRow} + n.N / {Columns}, n.N % {Columns} + 1, {TableDefId}, NULL,
                        n.N % {Columns} + 1, NULL, NULL, NULL, NULL, 0, 0
-                FROM (SELECT TOP (IIF({Cells} - @from < {Portion}, {Cells} - @from, {Portion}))
-                             @from + CAST(ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) AS int) - 1 AS N
-                      FROM sys.all_objects AS a CROSS JOIN sys.all_objects AS b) AS n;
+                FROM (SELECT TOP (@n) @from + CAST(ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) AS int) - 1 AS N
+                      FROM sys.all_objects AS a CROSS JOIN sys.all_objects AS b) AS n
+                OPTION (RECOMPILE);
                 SET @from += {Portion};
                 CHECKPOINT;
             END;
