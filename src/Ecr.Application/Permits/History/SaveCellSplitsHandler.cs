@@ -161,14 +161,22 @@ public sealed class SaveCellSplitsHandler(
             // The parts replace each other as a whole, so they are compared with the ones the dialog showed. A partial save
             // writes no total: neither the row version nor `Expected` would notice somebody else's parts. Every cell is
             // compared before the first one is written, so that one answer names them all.
-            var storedParts = new List<IReadOnlyList<CellPermitPart>>(plans.Count);
-            foreach (var plan in plans)
+            var byCell = new Dictionary<(int TableId, long? CopyId, int PartKey, string RowKey, int ColumnId), IReadOnlyList<CellPermitPart>>();
+            foreach (var table in plans.GroupBy(p => (p.Table.Id, p.Instance.SheetCopyId)).OrderBy(g => g.Key.Id).ThenBy(g => g.Key.SheetCopyId ?? 0))
             {
-                storedParts.Add(await store.CellPartsAsync(
-                        plan.Unit.PartKey, documentId, plan.Table.Id, plan.Instance.SheetCopyId, plan.RowKey, plan.Column.Id, innerCt)
-                    .ConfigureAwait(false));
+                var found = await store.LockCellPartsAsync(
+                        documentId, table.Key.Id, table.Key.SheetCopyId, [.. table.Select(p => p.Unit.PartKey).Distinct()],
+                        [.. table.Select(p => p.RowKey).Distinct(StringComparer.Ordinal)], [.. table.Select(p => p.Column.Id).Distinct()], innerCt)
+                    .ConfigureAwait(false);
+                foreach (var cell in found.GroupBy(p => (p.PeriodKeyValue, p.RowKey, p.ColumnDefId)))
+                {
+                    byCell[(table.Key.Id, table.Key.SheetCopyId, cell.Key.PeriodKeyValue, cell.Key.RowKey, cell.Key.ColumnDefId)] = [.. cell];
+                }
             }
 
+            var storedParts = plans
+                .Select(p => byCell.GetValueOrDefault((p.Table.Id, p.Instance.SheetCopyId, p.Unit.PartKey, p.RowKey, p.Column.Id)) ?? [])
+                .ToList();
             EnsurePartsAsSeen(plans, storedParts);
 
             foreach (var (plan, stored) in plans.Zip(storedParts))
@@ -372,7 +380,7 @@ public sealed class SaveCellSplitsHandler(
     /// </summary>
     private static void EnsurePartsAsSeen(List<Plan> plans, List<IReadOnlyList<CellPermitPart>> storedParts)
     {
-        var differing = plans.Zip(storedParts).Where(x => !SameParts(x.First.Parts, x.Second)).ToList();
+        var differing = plans.Zip(storedParts).Where(x => !CellPartsSeen.Same(x.First.Parts, x.Second)).ToList();
         var unseen = differing.Count(x => x.First.ExpectedParts is null);
         if (unseen > 0)
         {
@@ -386,7 +394,7 @@ public sealed class SaveCellSplitsHandler(
                 });
         }
 
-        var changed = differing.Where(x => !SameParts(x.First.ExpectedParts!, x.Second)).Select(x => x.First).ToList();
+        var changed = differing.Where(x => !CellPartsSeen.Same(x.First.ExpectedParts!, x.Second)).ToList();
         if (changed.Count > 0)
         {
             throw new ConcurrencyConflictException(
@@ -395,24 +403,18 @@ public sealed class SaveCellSplitsHandler(
                 new Dictionary<string, object?>
                 {
                     ["messageKey"] = "err.ECR-CELL-0409.batchStale",
-                    ["rowCount"] = changed.Select(p => (p.Instance.TableInstanceId, p.RowKey)).Distinct().Count()
+                    ["rowCount"] = changed.Select(x => (x.First.Instance.TableInstanceId, x.First.RowKey)).Distinct().Count()
                         .ToString(CultureInfo.InvariantCulture),
-                    // Two sets of parts are not one value, so the conflict names the cell only.
+                    // Two sets of parts are not one value: the conflict names the cell and its parts.
                     ["conflicts"] = changed
-                        .Select(p => new CellConflictDto(p.RowKey, p.Column.Code, null, null, null, null, null, p.BaseVersion))
+                        .Select(x => new CellConflictDto(
+                            x.First.RowKey, x.First.Column.Code, null, null, null, null, null, x.First.BaseVersion, CellPartsSeen.Values(x.Second)))
                         .ToList(),
                 });
         }
     }
 
     /// <summary>A part that is not stored equals a part without a value: the dialog shows both as an empty field.</summary>
-    private static bool SameParts(IReadOnlyList<decimal?> seen, IReadOnlyList<CellPermitPart> stored)
-    {
-        var values = stored.ToDictionary(p => (int)p.PartNo, p => p.ValueNumeric);
-        return Enumerable.Range(1, Math.Max(seen.Count, values.Count == 0 ? 0 : values.Keys.Max()))
-            .All(no => (no <= seen.Count ? seen[no - 1] : null) == values.GetValueOrDefault(no));
-    }
-
     private static BusinessRuleException PartsInvalid(string why)
         => new(
             ErrorCodes.RequestInvalid,
