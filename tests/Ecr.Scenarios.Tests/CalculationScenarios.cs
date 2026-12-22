@@ -518,7 +518,7 @@ public sealed class CalculationScenarios(SqlServerFixture sql)
 
         var rows = await BindingJournalRowsAsync(bindingId);
 
-        Assert.Equal(["Create", "Update"], rows.Select(r => r.Operation).ToList());
+        Assert.Equal(["Create", "UpdatePublished"], rows.Select(r => r.Operation).ToList());
 
         // Створення — до публікації.
         Assert.Contains("\"publishedMethodology\":false", rows[0].NewJson, StringComparison.Ordinal);
