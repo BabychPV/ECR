@@ -33,10 +33,25 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests
         /// <summary>A job parked on a later period (control: it waits for the press).</summary>
         ParkedLater,
 
-        /// <summary>Another target waiting in the lane past the threshold (fairness, review MED).</summary>
-        OtherTargetAged,
+        /// <summary>A person's job of another target waiting past the threshold (fairness, review MED).</summary>
+        PersonAged,
 
-        /// <summary>The same, with the fairness check off (control).</summary>
+        /// <summary>A recalculation after an edit (<c>…-auto</c>) waiting past the threshold.</summary>
+        AfterEditAged,
+
+        /// <summary>A source cascade that a person's edit caused.</summary>
+        CascadeOfPersonEdit,
+
+        /// <summary>A system cascade, one minute old: past the threshold for a person's work and for a system job.</summary>
+        SystemCascadeAged,
+
+        /// <summary>A system cascade, ten seconds old (control: a system job waits 30 s).</summary>
+        SystemCascadeYoung,
+
+        /// <summary>A reader pass carries the author of its press but is a system job; ten seconds old (control).</summary>
+        ReaderPassYoung,
+
+        /// <summary>A person's job, with both fairness checks off (control).</summary>
         OtherTargetCheckOff,
 
         /// <summary>An aged fan-out child: the yield frees no room under its cap (control, re-review LOW).</summary>
@@ -49,8 +64,10 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests
     /// <summary>Each waiter makes the press yield; the controls do not.</summary>
     /// <remarks>
     /// MUTATIONS (each turns its row red): drop the cancel check; drop the same-target check; compare the parked period with
-    /// <c>&lt;</c> instead of <c>&lt;=</c> (ParkedOnDone); drop the fairness clause (OtherTargetAged); drop the fan-out or the
-    /// running-document filter of that clause (AgedFanOutChild, AgedDocumentRunningElsewhere).
+    /// <c>&lt;</c> instead of <c>&lt;=</c> (ParkedOnDone); drop the person branch (PersonAged, AfterEditAged, CascadeOfPersonEdit are
+    /// "system" and one second old); drop the system branch (SystemCascadeAged); count a system job as a person's
+    /// (SystemCascadeYoung, ReaderPassYoung); drop the fan-out or the running-document filter (AgedFanOutChild,
+    /// AgedDocumentRunningElsewhere).
     /// </remarks>
     [Theory]
     [InlineData(Waiter.Nothing, true)]
@@ -58,7 +75,12 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests
     [InlineData(Waiter.SameTarget, false)]
     [InlineData(Waiter.ParkedOnDone, false)]
     [InlineData(Waiter.ParkedLater, true)]
-    [InlineData(Waiter.OtherTargetAged, false)]
+    [InlineData(Waiter.PersonAged, false)]
+    [InlineData(Waiter.AfterEditAged, false)]
+    [InlineData(Waiter.CascadeOfPersonEdit, false)]
+    [InlineData(Waiter.SystemCascadeAged, false)]
+    [InlineData(Waiter.SystemCascadeYoung, true)]
+    [InlineData(Waiter.ReaderPassYoung, true)]
     [InlineData(Waiter.OtherTargetCheckOff, true)]
     [InlineData(Waiter.AgedFanOutChild, true)]
     [InlineData(Waiter.AgedDocumentRunningElsewhere, true)]
@@ -97,8 +119,28 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests
                 case Waiter.ParkedOnDone or Waiter.ParkedLater:
                     await InsertWaiterAsync(db, other, null, parked, new DateTime(9999, 12, 31, 0, 0, 0, DateTimeKind.Utc));
                     break;
-                case Waiter.OtherTargetAged or Waiter.OtherTargetCheckOff:
-                    await InsertWaiterAsync(db, other, $"other-{other}", null, DateTime.UtcNow.AddMinutes(-1));
+                case Waiter.PersonAged:
+                    await InsertWaiterAsync(db, other, $"other-{other}", null, DateTime.UtcNow.AddSeconds(-10), user: Presser);
+                    break;
+                case Waiter.OtherTargetCheckOff:
+                    await InsertWaiterAsync(db, other, $"other-{other}", null, DateTime.UtcNow.AddMinutes(-1), user: Presser);
+                    break;
+                case Waiter.AfterEditAged:
+                    await InsertWaiterAsync(db, other, $"{other}-auto", null, DateTime.UtcNow.AddSeconds(-10));
+                    break;
+                case Waiter.CascadeOfPersonEdit:
+                    await InsertWaiterAsync(
+                        db, other, $"{other}-dependents", null, DateTime.UtcNow.AddSeconds(-10), payload: """{"personEdit":true}""");
+                    break;
+                case Waiter.SystemCascadeAged or Waiter.SystemCascadeYoung:
+                    await InsertWaiterAsync(
+                        db, other, $"{other}-dependents", null,
+                        DateTime.UtcNow.AddSeconds(waiter == Waiter.SystemCascadeAged ? -60 : -10), payload: """{"personEdit":false}""");
+                    break;
+                case Waiter.ReaderPassYoung:
+                    await InsertWaiterAsync(
+                        db, other, $"other-{other}", null, DateTime.UtcNow.AddSeconds(-10), payload: """{"foreignOwnerPass":true}""",
+                        user: Presser);
                     break;
                 case Waiter.AgedFanOutChild:
                     await InsertWaiterAsync(
@@ -115,23 +157,98 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests
 
         try
         {
-            var fairness = waiter is Waiter.OtherTargetAged or Waiter.AgedFanOutChild or Waiter.AgedDocumentRunningElsewhere
-                ? TimeSpan.FromSeconds(2)
-                : TimeSpan.Zero;
+            var fairness = waiter is Waiter.OtherTargetCheckOff or < Waiter.PersonAged
+                ? default
+                : new QueueYieldRule(TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(30));
             var next = JsonSerializer.Serialize(PressPayload(document, 202602, full: true), Web);
             var placeBefore = await FifoPlaceAsync(id);
-            Assert.Equal(continues, await host.Queue.TryContinueInPlaceAsync(
-                claim.Claim, next, 202601, fairness, CancellationToken.None));
+            var decision = await host.Queue.TryContinueInPlaceAsync(claim.Claim, next, 202601, fairness, CancellationToken.None);
+            Assert.Equal(continues, decision.Continues);
+            Assert.Equal(ReasonOf(waiter), decision.Reason);
+            Assert.Equal(decision.Reason is "person" or "system" ? other : null, decision.WaiterJobId);
 
             // A fairness yield gives up the chain's FIFO place, so the waiter is claimed before the continuation; the other
-            // yields keep it (review H2). MUTATION: keep AvailableAt on the fairness yield — red (OtherTargetAged).
-            Assert.Equal(waiter == Waiter.OtherTargetAged, await FifoPlaceAsync(id) > placeBefore);
+            // yields keep it (review H2). MUTATION: keep AvailableAt on the fairness yield — red (PersonAged, SystemCascadeAged).
+            Assert.Equal(decision.Reason is "person" or "system", await FifoPlaceAsync(id) > placeBefore);
         }
         finally
         {
             await using var cleanup = Sql.CreateContext();
             await cleanup.Database.ExecuteSqlAsync($"DELETE FROM itg.JobProgress WHERE JobId IN ({other}, {runner}, {id})");
         }
+    }
+
+    private static string? ReasonOf(Waiter waiter) => waiter switch
+    {
+        Waiter.Cancel => "cancel",
+        Waiter.SameTarget => "target",
+        Waiter.ParkedOnDone => "parked",
+        Waiter.PersonAged or Waiter.AfterEditAged or Waiter.CascadeOfPersonEdit => "person",
+        Waiter.SystemCascadeAged => "system",
+        _ => null,
+    };
+
+    /// <summary>
+    /// Starvation: the chain has used up its time and a system cascade has waited 30 s. The next claim takes the cascade, not the
+    /// chain; without such a waiter the chain keeps its place and is taken again at once (review H2).
+    /// </summary>
+    /// <remarks>MUTATION: a claim that ends by its budget keeps its place whoever waits - red (row <c>true</c>).</remarks>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Claim_that_used_up_its_time_lets_an_old_system_cascade_go_first(bool cascadeIsOld)
+    {
+        var (_, document) = await ArrangeAsync();
+        await using var host = NewHost();
+        var claim = await ClaimedPressAsync(host, document);
+        var id = claim.Claim.JobId;
+        var cascade = $"waiter-{Guid.NewGuid():N}";
+        try
+        {
+            await using (var db = Sql.CreateContext())
+            {
+                // The press is older than the cascade, as in a batch: by FIFO alone the chain would be taken again and again.
+                await db.Database.ExecuteSqlAsync(
+                    $"UPDATE itg.JobProgress SET AvailableAt = DATEADD(minute, -5, SYSUTCDATETIME()), CreatedByUserId = NULL WHERE JobId = {id}");
+                await InsertWaiterAsync(
+                    db, cascade, $"{cascade}-dependents", null, DateTime.UtcNow.AddSeconds(cascadeIsOld ? -60 : -10));
+            }
+
+            var next = JsonSerializer.Serialize(PressPayload(document, 202602, full: true), Web);
+            var rule = new QueueYieldRule(TimeSpan.FromMilliseconds(1), TimeSpan.FromSeconds(30), BudgetSpent: true);
+            var decision = await host.Queue.TryContinueInPlaceAsync(claim.Claim, next, 202601, rule, CancellationToken.None);
+
+            Assert.False(decision.Continues);
+            Assert.Equal(cascadeIsOld ? "system" : "budget", decision.Reason);
+            Assert.True(await host.Queue.ContinueAsync(claim.Claim, next, TimeSpan.Zero, 202601, CancellationToken.None));
+            Assert.Equal(cascadeIsOld ? cascade : id, (await ClaimAsync(host))?.Claim.JobId);
+        }
+        finally
+        {
+            await using var cleanup = Sql.CreateContext();
+            await cleanup.Database.ExecuteSqlAsync($"DELETE FROM itg.JobProgress WHERE JobId IN ({cascade}, {id})");
+        }
+    }
+
+    /// <summary>
+    /// The chain yields to a person's work at every month boundary, to a system job only after it has held the slot 30 s itself (or
+    /// its whole budget, if shorter): fifty old chains in the queue take turns by time, not by month.
+    /// </summary>
+    /// <remarks>MUTATION: the system part does not look at the time held - red (row 5 s).</remarks>
+    [Theory]
+    [InlineData(5, 600_000, 0, false)]
+    [InlineData(31, 600_000, 30, false)]
+    [InlineData(11, 10_000, 30, true)]
+    [InlineData(5, 10_000, 0, false)]
+    public async Task System_jobs_get_a_turn_by_time_held(int heldSeconds, int budgetMs, int systemSeconds, bool budgetSpent)
+    {
+        var (builder, _) = await ArrangeAsync();
+        await using var db = builder.CreateContext();
+        _stepBudget = budgetMs;
+        var rule = NewJob(builder, db, Press, null, null, null).YieldRule(TimeSpan.FromSeconds(heldSeconds));
+
+        Assert.Equal(
+            new QueueYieldRule(TimeSpan.Zero, TimeSpan.FromSeconds(systemSeconds), budgetSpent), rule);
     }
 
     /// <summary>
@@ -154,7 +271,7 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests
 
         try
         {
-            Assert.True(await host.Queue.TryContinueInPlaceAsync(claim.Claim, next, 202601, TimeSpan.Zero, CancellationToken.None));
+            Assert.True((await host.Queue.TryContinueInPlaceAsync(claim.Claim, next, 202601, default, CancellationToken.None)).Continues);
 
             // The process dies: nobody completes or continues the row; its lease runs out. AvailableAt puts it first among
             // expired leases other tests may leave in the shared queue.
@@ -189,11 +306,11 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests
 
     private static async Task InsertWaiterAsync(
         EcrDbContext db, string jobId, string? target, string? message, DateTime availableAt, string? payload = null,
-        long? documentId = null, string state = "Queued")
+        long? documentId = null, string state = "Queued", int? user = null)
         => await db.Database.ExecuteSqlAsync($"""
             INSERT INTO itg.JobProgress (JobId, JobCode, [State], [Percent], StartedAt, UpdatedAt, HeartbeatAt, CreatedAt,
-                                         TargetKey, [Message], Payload, DocumentId, Lane, AvailableAt, ReclaimCount)
+                                         TargetKey, [Message], Payload, DocumentId, Lane, AvailableAt, ReclaimCount, CreatedByUserId)
             VALUES ({jobId}, N'Test.Waiter', {state}, 0, SYSUTCDATETIME(), SYSUTCDATETIME(), SYSUTCDATETIME(), SYSUTCDATETIME(),
-                    {target}, {message}, {payload}, {documentId}, {JobLanes.Recalc}, {availableAt}, 0)
+                    {target}, {message}, {payload}, {documentId}, {JobLanes.Recalc}, {availableAt}, 0, {user})
             """);
 }

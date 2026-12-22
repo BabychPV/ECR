@@ -119,8 +119,10 @@ public sealed partial class RegistryImpactRecalculationJob(
             {
                 try
                 {
-                    var enqueued = await trigger
-                        .RequestSourceCascadeAsync(group.Key.DocumentId, group.Key.Year, [.. group.Select(t => t.PeriodKey)], request.Hop + 1, ct)
+                    int[] periods = [.. group.Select(t => t.PeriodKey)];
+                    var enqueued = await (request.PersonEdit
+                            ? trigger.RequestPersonEditCascadeAsync(group.Key.DocumentId, group.Key.Year, periods, request.Hop + 1, ct)
+                            : trigger.RequestSourceCascadeAsync(group.Key.DocumentId, group.Key.Year, periods, request.Hop + 1, ct))
                         .ConfigureAwait(false);
                     if (enqueued.JobId is not null)
                     {

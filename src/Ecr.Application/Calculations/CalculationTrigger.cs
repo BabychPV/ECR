@@ -298,6 +298,9 @@ public sealed class CalculationTrigger(
             SkipIfFresh = sheetDefId is null,
             ApproverSheets = approver,
             AdminClosedPeriods = adminClosed ? new[] { periodKey.Value } : null,
+
+            // integ-recalc-queue: a cascade this run causes comes from a person's edit.
+            PersonEdit = true,
         };
 
         return await jobs
@@ -333,6 +336,17 @@ public sealed class CalculationTrigger(
         long documentId, PeriodKey periodKey, IReadOnlyCollection<int> sourceMonths, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(sourceMonths);
+        return await RequestSourceAsync(documentId, periodKey, sourceMonths, personEdit: false, ct).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
+    public Task<string?> RequestAfterPersonEditAsync(
+        long documentId, PeriodKey periodKey, IReadOnlyCollection<int>? sourceMonths, CancellationToken ct)
+        => RequestSourceAsync(documentId, periodKey, sourceMonths ?? [], personEdit: true, ct);
+
+    private async Task<string?> RequestSourceAsync(
+        long documentId, PeriodKey periodKey, IReadOnlyCollection<int> sourceMonths, bool personEdit, CancellationToken ct)
+    {
         if (!await WritableAsync(documentId, periodKey, ct).ConfigureAwait(false))
         {
             return null;
@@ -340,7 +354,8 @@ public sealed class CalculationTrigger(
 
         // ✎ PERF-06b (D-572, live Quartz): і Quartz зливає місяці об'єднанням (QuartzSourceMonths) — не лише черга в базі.
         int[]? months = jobs.MergesSourceMonths && sourceMonths.Count > 0 ? [.. sourceMonths.Distinct().Order()] : null;
-        return await EnqueueSubmittedAsync(AutoTargetOf(documentId, periodKey), documentId, periodKey, ct, sourceMonths: months)
+        return await EnqueueSubmittedAsync(
+                AutoTargetOf(documentId, periodKey), documentId, periodKey, ct, sourceMonths: months, personEdit: personEdit)
             .ConfigureAwait(false);
     }
 
@@ -471,8 +486,17 @@ public sealed class CalculationTrigger(
     /// (<c>DbJobQueue.MergePressFieldsSql</c>), а не перша.
     /// </para>
     /// </remarks>
-    public async Task<SourceCascadeEnqueued> RequestSourceCascadeAsync(
+    public Task<SourceCascadeEnqueued> RequestSourceCascadeAsync(
         long documentId, int year, IReadOnlyCollection<int> periodKeys, int sourceHop, CancellationToken ct)
+        => RequestCascadeAsync(documentId, year, periodKeys, sourceHop, personEdit: false, ct);
+
+    /// <inheritdoc />
+    public Task<SourceCascadeEnqueued> RequestPersonEditCascadeAsync(
+        long documentId, int year, IReadOnlyCollection<int> periodKeys, int sourceHop, CancellationToken ct)
+        => RequestCascadeAsync(documentId, year, periodKeys, sourceHop, personEdit: true, ct);
+
+    private async Task<SourceCascadeEnqueued> RequestCascadeAsync(
+        long documentId, int year, IReadOnlyCollection<int> periodKeys, int sourceHop, bool personEdit, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(periodKeys);
         if (!CoalescesCascadePeriods)
@@ -541,6 +565,7 @@ public sealed class CalculationTrigger(
             SourceHop = sourceHop,
             CascadePeriods = periods.ToArray(),
             CascadeSeeds = seeds.Count > 0 ? seeds.ToArray() : null,
+            PersonEdit = personEdit,
         };
 
         var jobId = await jobs
@@ -777,9 +802,10 @@ public sealed class CalculationTrigger(
     /// </remarks>
     private Task<string> EnqueueSubmittedAsync(
         string target, long documentId, PeriodKey periodKey, CancellationToken ct, int sourceHop = 0,
-        ApprovedRecalculationOverride? approvedOverride = null, TimeSpan delay = default, int[]? sourceMonths = null)
+        ApprovedRecalculationOverride? approvedOverride = null, TimeSpan delay = default, int[]? sourceMonths = null,
+        bool personEdit = false)
     {
-        var payload = SubmittedPayload(documentId, periodKey, sourceHop, approvedOverride, sourceMonths);
+        var payload = SubmittedPayload(documentId, periodKey, sourceHop, approvedOverride, sourceMonths, personEdit);
 
         // Без відкладення — та сама постановка, що доти (PSS-07 відкладає лише каскад).
         return delay > TimeSpan.Zero
@@ -790,8 +816,21 @@ public sealed class CalculationTrigger(
     /// <summary>Payload системного перерахунку (<see cref="EnqueueSubmittedAsync"/>) — один для поштучної й пакетної постановки.</summary>
     private static object SubmittedPayload(
         long documentId, PeriodKey periodKey, int sourceHop = 0, ApprovedRecalculationOverride? approvedOverride = null,
-        int[]? sourceMonths = null)
+        int[]? sourceMonths = null, bool personEdit = false)
         =>
+            // integ-recalc-queue: the source's own recalculation after a person's edit (with or without the edit months).
+            personEdit
+                ? (object)new
+                {
+                    DocumentId = documentId,
+                    PeriodKey = periodKey.Value,
+                    TriggeredByUserId = (int?)null,
+                    SheetDefId = (int?)null,
+                    RecalculateSubmitted = true,
+                    SourceMonths = sourceMonths,
+                    PersonEdit = true,
+                }
+                :
             // ✎ PERF-06b (D-572): власний перерахунок річного/квартального джерела з місяцями правки.
             sourceMonths is not null
                 ? (object)new

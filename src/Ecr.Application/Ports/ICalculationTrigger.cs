@@ -153,6 +153,22 @@ public interface ICalculationTrigger
         => RequestAsync(documentId, periodKey, ct);
 
     /// <summary>
+    /// integ-recalc-queue: the source document's own recalculation after a PERSON's edit. The job carries that origin to the
+    /// cascade of its consumers, which the queue then treats like a person's work (<see cref="QueueYieldRule"/>).
+    /// </summary>
+    /// <param name="documentId">Document.</param>
+    /// <param name="periodKey">Period.</param>
+    /// <param name="sourceMonths">Months of the edit, as in the overload above; <c>null</c> - the whole period.</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns>As <see cref="RequestAsync(long, PeriodKey, CancellationToken)"/>.</returns>
+    /// <remarks>Default (test fakes) - without the origin.</remarks>
+    public Task<string?> RequestAfterPersonEditAsync(
+        long documentId, PeriodKey periodKey, IReadOnlyCollection<int>? sourceMonths, CancellationToken ct)
+        => sourceMonths is null
+            ? RequestAsync(documentId, periodKey, ct)
+            : RequestAsync(documentId, periodKey, sourceMonths, ct);
+
+    /// <summary>
     /// B63: enqueues a recalculation of a document DEPENDENT on a changed registry or source document (RT-25, HSE400 3b,
     /// FLERT F6) — only approved sheets are skipped, submitted ones are recalculated with a mark for the approver.
     /// </summary>
@@ -241,6 +257,18 @@ public interface ICalculationTrigger
 
         return new SourceCascadeEnqueued(last, queued);
     }
+
+    /// <summary>integ-recalc-queue: the same cascade, caused by a PERSON's edit of the source (<see cref="QueueYieldRule"/>).</summary>
+    /// <param name="documentId">Consumer document.</param>
+    /// <param name="year">Calendar year of the periods.</param>
+    /// <param name="periodKeys">Consumer periods.</param>
+    /// <param name="sourceHop">Link of the source chain.</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns>As <see cref="RequestSourceCascadeAsync"/>.</returns>
+    /// <remarks>Default (test fakes) - without the origin.</remarks>
+    public Task<SourceCascadeEnqueued> RequestPersonEditCascadeAsync(
+        long documentId, int year, IReadOnlyCollection<int> periodKeys, int sourceHop, CancellationToken ct)
+        => RequestSourceCascadeAsync(documentId, year, periodKeys, sourceHop, ct);
 }
 
 /// <summary>✎ integ-calc-trigger-batch: пара «документ × період» пакетної постановки (<see cref="ICalculationTrigger.RequestManyAsync"/>).</summary>

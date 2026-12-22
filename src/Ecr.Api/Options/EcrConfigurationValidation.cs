@@ -132,6 +132,7 @@ public static partial class EcrConfigurationValidation
         // PR5: budget of a chain step that continues in place, ms (0 - one month per step, as before).
         ("Jobs:Recalculation:StepBudgetMs", 0),
         ("Jobs:Recalculation:YieldToQueuedAfterMs", 0),
+        ("Jobs:Recalculation:YieldToSystemAfterMs", 0),
 
         // ✎ PERF-04 (D-564d): місця воркера Api — від одного.
         (Infrastructure.Jobs.JobWorkerOptions.ApiMaxConcurrencyKey, 1),

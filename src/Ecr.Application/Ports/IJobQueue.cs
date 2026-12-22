@@ -181,15 +181,12 @@ public interface IJobQueue
     /// <param name="claim">The step's lease.</param>
     /// <param name="payloadJson">Body of the next step.</param>
     /// <param name="stepPeriod">The period this step computed.</param>
-    /// <param name="yieldToQueuedAfter">
-    /// Review #1366 MED (fairness): also yield when a job of ANOTHER target has been available in the job's lane at least
-    /// this long (it waits for a slot this press holds); zero or less — no such check.
-    /// </param>
+    /// <param name="rule">For whom of the other targets waiting in the lane the job gives up its slot.</param>
     /// <param name="ct">Cancellation.</param>
-    /// <returns><c>false</c> — yield: continue through <see cref="ContinueAsync"/> as before.</returns>
-    public Task<bool> TryContinueInPlaceAsync(
-        JobClaimToken claim, string payloadJson, int stepPeriod, TimeSpan yieldToQueuedAfter, CancellationToken ct)
-        => Task.FromResult(false);
+    /// <returns>Not <see cref="InPlaceDecision.Continues"/> — yield: continue through <see cref="ContinueAsync"/> as before.</returns>
+    public Task<InPlaceDecision> TryContinueInPlaceAsync(
+        JobClaimToken claim, string payloadJson, int stepPeriod, QueueYieldRule rule, CancellationToken ct)
+        => Task.FromResult(default(InPlaceDecision));
 
     /// <summary>
     /// ✎ Огляд M1: покривна СПРАВДІ порахувала період <paramref name="periodKey"/> (і він уже актуальний) — запарковані
@@ -452,8 +449,33 @@ public sealed record QueuedDocumentJob(
 
 /// <summary>Задача, яку покриває інша, і період, за який її робота буде зроблена (<see cref="IJobQueue.ParkCoveredAsync"/>).</summary>
 /// <param name="JobId">Покрита задача.</param>
-/// <param name="PeriodKey">Період покритої роботи.</param>
-public sealed record CoveredJob(string JobId, int PeriodKey);
+/// <param name="PeriodKey">Період покритої роботи; for a job of several months - the last of them.</param>
+/// <param name="Months">
+/// integ-recalc-queue: every month of a job that covers several (a source cascade). It is closed only after the covering job has
+/// computed ALL of them; <c>null</c> - only <paramref name="PeriodKey"/>.
+/// </param>
+public sealed record CoveredJob(string JobId, int PeriodKey, IReadOnlyList<int>? Months = null);
+
+/// <summary>
+/// integ-recalc-queue: when a running chain gives up its slot between two months to a job of ANOTHER target waiting in its lane.
+/// </summary>
+/// <param name="PersonAfter">
+/// A person's job, a recalculation after an edit or a cascade that a person's edit caused has waited this long; zero - never.
+/// </param>
+/// <param name="SystemAfter">Any other job has waited this long; zero - never.</param>
+/// <param name="BudgetSpent">The execution used up its time: it ends anyway, the rule only decides whether the place in the queue is kept.</param>
+public readonly record struct QueueYieldRule(TimeSpan PersonAfter, TimeSpan SystemAfter, bool BudgetSpent = false);
+
+/// <summary>Whether a job runs its next step in place (<see cref="IJobQueue.TryContinueInPlaceAsync"/>).</summary>
+/// <param name="Continues">The claim is kept and the row has the next payload.</param>
+/// <param name="Reason">
+/// Why not: <c>cancel</c>, <c>target</c> (a newer job of the same target), <c>edit</c>, <c>parked</c>, <c>person</c>, <c>system</c>,
+/// <c>budget</c>; <c>null</c> - the lease is lost.
+/// </param>
+/// <param name="WaiterJobId">The waiting job the slot is given to (<c>person</c>, <c>system</c>).</param>
+/// <param name="WaitedMs">How long it has been waiting, ms.</param>
+public readonly record struct InPlaceDecision(
+    bool Continues, string? Reason = null, string? WaiterJobId = null, long? WaitedMs = null);
 
 /// <summary>Захоплена задача.</summary>
 /// <param name="Claim">Оренда.</param>

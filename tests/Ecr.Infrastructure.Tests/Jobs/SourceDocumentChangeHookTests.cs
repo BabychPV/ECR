@@ -341,6 +341,85 @@ public sealed class SourceDocumentChangeHookTests(SqlServerFixture sql) : DbJobQ
         Assert.Single(await ParentRowsAsync(bindingId));
     }
 
+    /// <summary>
+    /// integ-recalc-queue: the origin "a person's edit" travels from the edit of the source through its own recalculation and the
+    /// job of the link to the consumer's cascade, where the queue reads it; a system change stays a system one.
+    /// </summary>
+    /// <remarks>MUTATIONS: drop the origin in the hook, in <c>RegistryImpactRecalculationJob</c> or in the payload - red (true).</remarks>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Origin_of_the_edit_reaches_the_cascade_of_the_consumer(bool person)
+    {
+        var world = new SourceDependencyWorld(Sql);
+        var (registryId, code) = world.Link();
+        var source = await world.DocumentAsync([Month]);
+        var consumer = await world.DocumentAsync([Month], code);
+        var bindingId = await world.BindingAsync(source.TemplateId, registryId);
+        var changed = new ChangedPeriodsDictionary { [source.DocumentId] = [SourceDependencyWorld.Period(Month)] };
+        changed.PersonEdit = person;
+
+        await using (var host = NewHost())
+        {
+            var jobs = Scheduler(host);
+            await new SourceDocumentChangeHook(host.Db, jobs, Trigger(host, jobs)).OnCellsEditedAsync(changed, CancellationToken.None);
+        }
+
+        Assert.Equal(person, PersonEditOf(Assert.Single(await RecalculationRowsAsync(source))));
+
+        await using (var host = NewHost())
+        {
+            await new SourceDocumentChangeHook(host.Db, Scheduler(host)).OnSucceededAsync(changed, 0, CancellationToken.None);
+        }
+
+        await RunParentAsync(Assert.Single(await ParentRowsAsync(bindingId)).Payload!);
+        Assert.Equal(person, PersonEditOf(Assert.Single(await RecalculationRowsAsync(consumer))));
+    }
+
+    /// <summary>integ-recalc-queue: a merged cascade carries a person's change as soon as one of the merged ones does.</summary>
+    /// <remarks>MUTATION: <c>MergePressFieldsSql</c> without <c>personEdit</c> - red.</remarks>
+    [Fact]
+    public async Task Merged_cascade_keeps_the_origin_of_a_person()
+    {
+        var consumer = await new SourceDependencyWorld(Sql).DocumentAsync([9, Month]);
+        await using var host = NewHost();
+        var trigger = Trigger(host, Scheduler(host));
+        int[] september = [SourceDependencyWorld.Period(9)];
+        await trigger.RequestSourceCascadeAsync(consumer.DocumentId, SourceDependencyWorld.Year, september, 1, CancellationToken.None);
+        Assert.False(PersonEditOf(Assert.Single(await RecalculationRowsAsync(consumer))));
+
+        await trigger.RequestPersonEditCascadeAsync(consumer.DocumentId, SourceDependencyWorld.Year, september, 1, CancellationToken.None);
+        Assert.True(PersonEditOf(Assert.Single(await RecalculationRowsAsync(consumer))));
+
+        await trigger.RequestSourceCascadeAsync(consumer.DocumentId, SourceDependencyWorld.Year, september, 1, CancellationToken.None);
+        Assert.True(PersonEditOf(Assert.Single(await RecalculationRowsAsync(consumer))));
+    }
+
+    /// <summary>integ-recalc-queue: the source's own recalculation hands the origin over to the hook.</summary>
+    /// <remarks>MUTATION: <c>RecalculationJob</c> calls the hook without the origin - red (true).</remarks>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Recalculation_after_a_person_s_edit_tells_the_hook(bool person)
+    {
+        var builder = new TestDocumentBuilder(Sql.ConnectionString);
+        var document = await builder.BuildAsync();
+        var hook = Substitute.For<IRecalculationCompletionHook>();
+        IReadOnlyDictionary<long, int[]>? seen = null;
+        hook.OnSucceededAsync(Arg.Do<IReadOnlyDictionary<long, int[]>>(s => seen = s), Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns(Task.CompletedTask);
+
+        await RecalculateAsync(builder, document, hook, fail: false, sourceHop: 0, personEdit: person);
+
+        Assert.NotNull(seen);
+        Assert.Equal([document.PeriodKey.Value], seen[document.DocumentId]);
+        Assert.Equal(person, (seen as ChangedPeriodsDictionary)?.PersonEdit == true);
+    }
+
+    private static bool PersonEditOf(JobProgress row)
+        => System.Text.Json.JsonSerializer.Deserialize<RecalculationRequest>(
+            row.Payload!, System.Text.Json.JsonSerializerOptions.Web)!.PersonEdit;
+
     private async Task RunEditHookAsync(TestDocument document, int[] months)
     {
         await using var host = NewHost();
@@ -457,7 +536,8 @@ public sealed class SourceDocumentChangeHookTests(SqlServerFixture sql) : DbJobQ
     }
 
     private static async Task RecalculateAsync(
-        TestDocumentBuilder builder, TestDocument document, IRecalculationCompletionHook hook, bool fail, int sourceHop)
+        TestDocumentBuilder builder, TestDocument document, IRecalculationCompletionHook hook, bool fail, int sourceHop,
+        bool personEdit = false)
     {
         await using var db = builder.CreateContext();
         var job = new RecalculationJob(
@@ -467,6 +547,7 @@ public sealed class SourceDocumentChangeHookTests(SqlServerFixture sql) : DbJobQ
             new RecalculationRequest(document.ProjectId, document.DocumentId, document.PeriodKey.Value, TriggeredByUserId: null)
             {
                 SourceHop = sourceHop,
+                PersonEdit = personEdit,
             },
             Substitute.For<IJobProgress>(),
             CancellationToken.None);

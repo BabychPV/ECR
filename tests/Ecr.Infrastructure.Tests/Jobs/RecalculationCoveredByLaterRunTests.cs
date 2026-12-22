@@ -105,6 +105,76 @@ public sealed class RecalculationCoveredByLaterRunTests(SqlServerFixture sql) : 
         Assert.True(RecalculationJob.Covers(plain, 202601, plain));
     }
 
+    /// <summary>
+    /// integ-recalc-queue: a waiting source cascade is covered by a chain only when every month of it is still ahead and nothing
+    /// in it reaches further than the chain.
+    /// </summary>
+    [Fact]
+    public void Chain_covers_a_cascade_only_as_a_whole_and_only_ahead()
+    {
+        var chain = new RecalculationRequest(1, Doc, null, 7, Year: 2026);
+        var cascade = new RecalculationRequest(1, Doc, null, null, Year: 2026, SourceHop: 1, CascadePeriods: [202603, 202605]);
+        int[] ahead = [202603, 202604, 202605];
+
+        Assert.True(RecalculationJob.CoversCascade(chain, ahead, cascade));
+
+        // One month is behind (already read) - the whole cascade stays.
+        Assert.False(RecalculationJob.CoversCascade(chain, [202604, 202605], cascade));
+        Assert.False(RecalculationJob.CoversCascade(chain, [], cascade));
+
+        // It wakes readers of months it does not compute, runs already, or has months merged into its chain.
+        Assert.False(RecalculationJob.CoversCascade(chain, ahead, cascade with { CascadeSeeds = [202602] }));
+        Assert.True(RecalculationJob.CoversCascade(chain, ahead, cascade with { CascadeSeeds = [] }));
+        Assert.False(RecalculationJob.CoversCascade(chain, ahead, cascade with { ChainAfter = 202602 }));
+        Assert.False(RecalculationJob.CoversCascade(chain, ahead, cascade with { CascadeAppend = [202603] }));
+        Assert.False(RecalculationJob.CoversCascade(chain, ahead, cascade with { ForceFull = true }));
+
+        // Wider than the chain: approved sheets, an earlier source link, a sheet's chain, a reader pass, another document.
+        Assert.False(RecalculationJob.CoversCascade(chain, ahead, cascade with { IncludeApproved = true }));
+        Assert.False(RecalculationJob.CoversCascade(chain with { SourceHop = 2 }, ahead, cascade));
+        Assert.False(RecalculationJob.CoversCascade(chain with { SheetDefId = 5 }, ahead, cascade));
+        Assert.False(RecalculationJob.CoversCascade(chain with { ForeignOwnerPass = true }, ahead, cascade));
+        Assert.False(RecalculationJob.CoversCascade(chain, ahead, cascade with { DocumentId = Doc + 1 }));
+
+        // Not a cascade.
+        Assert.False(RecalculationJob.CoversCascade(chain, ahead, cascade with { CascadePeriods = null }));
+        Assert.False(RecalculationJob.CoversCascade(chain, ahead, cascade with { CascadePeriods = [] }));
+    }
+
+    /// <summary>
+    /// integ-recalc-queue: a covered job of several months is closed by the LAST computed of them; a month the chain never
+    /// computed returns it to the queue, even when the chain passed its last month.
+    /// </summary>
+    /// <remarks>MUTATION: <c>SettleParkedSql</c> closes at the first (or only looks at the last) month - red.</remarks>
+    [Fact]
+    public async Task Covered_job_of_several_months_is_closed_only_after_all_of_them()
+    {
+        await using var host = NewHost();
+        var chain = await ClaimCovererAsync(host);
+        var both = await EnqueueRecalcAsync("both");
+        var skipped = await EnqueueRecalcAsync("skipped");
+        await host.Queue.ParkCoveredAsync(
+            chain,
+            [new CoveredJob(both, 202605, [202603, 202605]), new CoveredJob(skipped, 202605, [202604, 202605])],
+            CancellationToken.None);
+
+        Assert.Equal(0, await host.Queue.SettleParkedAsync(chain, 202603, CancellationToken.None));
+        AssertParked(await RowAsync(both), chain.JobId);
+        AssertParked(await RowAsync(skipped), chain.JobId);
+
+        // The step of a month without parked jobs changes nothing; the covering job may go on in place.
+        Assert.True((await host.Queue.TryContinueInPlaceAsync(chain, "{\"step\":2}", 202603, default, CancellationToken.None)).Continues);
+
+        Assert.Equal(1, await host.Queue.SettleParkedAsync(chain, 202605, CancellationToken.None));
+        Assert.Equal(("Succeeded", 100), ((await RowAsync(both))!.State, (await RowAsync(both))!.Percent));
+        AssertParked(await RowAsync(skipped), chain.JobId);
+
+        // April was never computed: the chain has passed May, so the job goes back to the queue.
+        Assert.Equal("parked", (await host.Queue.TryContinueInPlaceAsync(chain, "{\"step\":3}", 202605, default, CancellationToken.None)).Reason);
+        Assert.True(await host.Queue.ContinueAsync(chain, "{\"step\":3}", TimeSpan.Zero, 202605, CancellationToken.None));
+        AssertQueuedPlain(await RowAsync(skipped));
+    }
+
     /// <remarks>
     /// ✎ Огляд M1: <c>Succeeded</c> — лише за періодом, який покривна явно назвала порахованим (<see cref="IJobQueue.SettleParkedAsync"/>);
     /// решту її кінець повертає в чергу — на колишнє місце FIFO (огляд L8).

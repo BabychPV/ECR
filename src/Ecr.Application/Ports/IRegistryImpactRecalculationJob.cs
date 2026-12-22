@@ -53,6 +53,7 @@ public interface IRegistryImpactRecalculationJob : IBackgroundJob;
 /// ✎ hse400-direct-ref P2 (P-1130-HSE400-PROJ): проєкт документа-джерела — ребра лише прямого посилання будять споживачів
 /// лише цього проєкту; <c>null</c> — усі проєкти (зміна налаштувань джерела, старі payload).
 /// </param>
+/// <param name="PersonEdit">integ-recalc-queue: the source changed by a person's edit (merging: either one).</param>
 public sealed record RegistryImpactRecalculationRequest(
     int RegistryDefId,
     IReadOnlyList<long> DocumentIds,
@@ -65,7 +66,8 @@ public sealed record RegistryImpactRecalculationRequest(
     string? OverrideReason = null,
     IReadOnlyList<int>? AlsoRegistryDefIds = null,
     int? SourceTemplateId = null,
-    int? SourceProjectId = null)
+    int? SourceProjectId = null,
+    bool PersonEdit = false)
 {
     /// <summary>✎ SGF-flaring AC-3: усі довідники постановки — <see cref="RegistryDefId"/> і <see cref="AlsoRegistryDefIds"/>, без дублів.</summary>
     [System.Text.Json.Serialization.JsonIgnore]
