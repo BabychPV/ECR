@@ -784,7 +784,8 @@ public sealed class CalcSubjectStore(
         // stamp can tell a newly recorded registry from a changed one: with them every open month would be queued at once.
         var uses = db.RegistryUses.Where(u => u.SourceKind == Domain.Entities.Configuration.RegistryUse.MethodologyVersionSource
                                               && (u.FormulaCode == MethodologyImplicitRegistryUses.Substances
-                                                  || !EF.Functions.Like(u.FormulaCode!, RegistryReadReasons.Mark + "%"))
+                                                  || u.FormulaCode == null
+                                                  || !EF.Functions.Like(u.FormulaCode, RegistryReadReasons.Mark + "%"))
                                               && versionIds.Contains(u.SourceId));
         var registries = await db.RegistryDefs.AsNoTracking()
             .Where(rd => registryCodes.Contains(rd.Code) || uses.Any(u => u.RegistryDefId == rd.Id))

@@ -43,7 +43,7 @@ public static class MethodologyImplicitRegistryUses
     /// </summary>
     /// <param name="uses">Records of <c>cfg.RegistryUse</c>.</param>
     public static IQueryable<RegistryUse> Named(this IQueryable<RegistryUse> uses)
-        => uses.Where(u => !EF.Functions.Like(u.FormulaCode!, RegistryReadReasons.Mark + "%"));
+        => uses.Where(u => u.FormulaCode == null || !EF.Functions.Like(u.FormulaCode, RegistryReadReasons.Mark + "%"));
 
     /// <summary>Derived table <c>i (MethodologyVersionId, Source, RegistryDefId)</c> of published versions, for the backfill.</summary>
     internal const string PublishedVersionsSql = $"""
