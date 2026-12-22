@@ -7,7 +7,7 @@ import { hasConfirmed } from './confirmedEdits';
 import { overrideReasonOf } from './overrideReasons';
 import { calculationResultsKey } from '@/features/methodologies/calculationResultsKey';
 import { refreshCalcIssuesAfterSave } from '@/features/calculationIssues/refreshIssues';
-import { noteSavedCells } from '@/features/documents/issues/savedEdits';
+import { noteDocumentChanged, noteSavedCells } from '@/features/documents/issues/savedEdits';
 
 /*
  * ⚠ Cell patch request and its application to the cache - a module separate from `useCellPatch.ts` (`D-132`).
@@ -246,6 +246,8 @@ export function refreshStaleness(
 ): void {
   // ✎ D-584: saved cells - Issues marks their remarks "being re-checked", the page quietly checks once more.
   if (saved !== undefined) noteSavedCells(documentId, saved.tableInstanceId, periodKey, saved.rows);
+  // A change without cells (a row added or deleted, `refreshAfterDataChange`): the chip waits for its consequences the same way.
+  else noteDocumentChanged(documentId);
   // ✎ DOCUX L1 (BUG-6): a row from the calculation problem list was fixed - the list is re-read immediately (strip above the grid).
   refreshCalcIssuesAfterSave(queryClient, documentId, savedRowKeys);
 
