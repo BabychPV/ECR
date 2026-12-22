@@ -739,7 +739,9 @@ public sealed class SetMethodologyRowActivityFilterHandler(
         }
 
         await uow.ExecuteInTransactionAsync(token => SaveAsync(methodology, before, token), ct).ConfigureAwait(false);
-        await EnqueueAsync(methodology, ct).ConfigureAwait(false);
+
+        // The change is saved: a request that is cancelled now must not leave the months without their recalculation.
+        await EnqueueAsync(methodology, CancellationToken.None).ConfigureAwait(false);
 
         return result;
     }
@@ -1005,11 +1007,13 @@ public sealed class SaveCalculationBindingHandler(
                 templateVersionId, lockedStatus, innerCt).ConfigureAwait(false);
         }, ct).ConfigureAwait(false);
 
-        // ⛔ After the commit: a job started earlier would calculate with the old binding.
+        // ⛔ After the commit: a job started earlier would calculate with the old binding. The change is saved, so a request that is
+        // cancelled now must not leave the months without their recalculation.
         if (recalculation is not null && periods is not null && months.Any(m => !m.Approved))
         {
             await BindingChangeRecalculation
-                .EnqueueAsync(recalculation, periods, logger, $"Binding {saved!.Id}", [.. months.Where(m => !m.Approved)], ct).ConfigureAwait(false);
+                .EnqueueAsync(recalculation, periods, logger, $"Binding {saved!.Id}", [.. months.Where(m => !m.Approved)], CancellationToken.None)
+                .ConfigureAwait(false);
         }
 
         return saved!;
