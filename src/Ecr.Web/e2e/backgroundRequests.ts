@@ -1,4 +1,4 @@
-import type { Page, Request } from '@playwright/test';
+import { expect, type Page, type Request } from '@playwright/test';
 
 /**
  * «The action makes no requests» on a REAL page: the page also asks the server by itself (jobs, changes, maintenance window…), and such
@@ -24,8 +24,11 @@ export function requestKey(method: string, url: string): string {
 const isApi = (request: Request): boolean => new URL(request.url()).pathname.startsWith('/api/');
 
 /** Records API requests; `action` is set by the test around each action. */
-export function recordRequests(page: Page): { readonly seen: SeenRequest[]; action: number | null } {
-  const record: { readonly seen: SeenRequest[]; action: number | null } = { seen: [], action: null };
+export function recordRequests(page: Page): { readonly seen: SeenRequest[]; readonly answered: Set<string>; action: number | null } {
+  const record: { readonly seen: SeenRequest[]; readonly answered: Set<string>; action: number | null } = { seen: [], answered: new Set(), action: null };
+  const answer = (request: Request): void => { if (isApi(request)) record.answered.add(requestKey(request.method(), request.url())); };
+  page.on('requestfinished', answer);
+  page.on('requestfailed', answer);
   page.on('request', (request) => {
     if (isApi(request)) record.seen.push({ key: requestKey(request.method(), request.url()), url: `${request.method()} ${request.url()}`, action: record.action });
   });
@@ -36,28 +39,52 @@ export function recordRequests(page: Page): { readonly seen: SeenRequest[]; acti
 /** Longer than the slowest poll of an open document (60 s). */
 const LongerThanAnyPollMs = 90_000;
 
+export interface OwnRequests {
+  /** What the page asks for once, while it opens (some of it well after the grid is on the screen). */
+  readonly firstLoad: ReadonlySet<string>;
+  /** What it goes on asking for: timers, and the session's activity mark because a person is active at all. */
+  readonly background: ReadonlySet<string>;
+}
+
 /**
- * Requests an open page makes by itself: on timers, and because a person is active at all (the session's activity mark).
+ * Learns both in another tab. The first turn of the clock belongs to the OPENING of the page: a load that starts late fires there,
+ * and it is not a poll. Only what comes again in the turns after it is one. (`GET …/required-inputs` came 28 ms after the first Apply,
+ * its first and only load, e2e 51038083391: taken for a poll, it would hide a real reload caused by the filter.)
  * `ready` waits for the page; `touch` is any click that is not the action under test.
  */
-export async function learnBackground(page: Page, url: string, ready: (tab: Page) => Promise<void>, touch: (tab: Page) => Promise<void>): Promise<ReadonlySet<string>> {
+export async function learnOwnRequests(page: Page, url: string, ready: (tab: Page) => Promise<void>, touch: (tab: Page) => Promise<void>): Promise<OwnRequests> {
   const tab = await page.context().newPage();
   try {
     await tab.clock.install();
+    const record = recordRequests(tab);
+    const turn = async (): Promise<void> => {
+      await tab.clock.fastForward(LongerThanAnyPollMs);
+      await tab.waitForLoadState('networkidle');
+    };
     await tab.goto(url);
     await ready(tab);
     await tab.waitForLoadState('networkidle');
-    const { seen } = recordRequests(tab);
-    for (let round = 0; round < 2; round += 1) {
-      await tab.clock.fastForward(LongerThanAnyPollMs);
-      await touch(tab);
-      await tab.waitForLoadState('networkidle');
-    }
+    await turn();
+    const opened = record.seen.length;
+    // The activity mark is sent a moment after the click, so the turn that follows shows it.
+    await touch(tab);
+    await turn();
+    await touch(tab);
+    await turn();
 
-    return new Set(seen.map((request) => request.key));
+    const background = new Set(record.seen.slice(opened).map((request) => request.key));
+
+    return { background, firstLoad: new Set(record.seen.slice(0, opened).map((request) => request.key).filter((key) => key.startsWith('GET ') && !background.has(key))) };
   } finally {
     await tab.close();
   }
+}
+
+/** The page has finished opening: everything it asks for once has been asked for and answered. A failure names what is missing. */
+export async function waitForFirstLoad(record: { readonly answered: ReadonlySet<string> }, own: OwnRequests): Promise<void> {
+  await expect
+    .poll(() => [...own.firstLoad].filter((key) => !record.answered.has(key)), { message: 'the page has not finished its first load', timeout: 60_000 })
+    .toEqual([]);
 }
 
 /**

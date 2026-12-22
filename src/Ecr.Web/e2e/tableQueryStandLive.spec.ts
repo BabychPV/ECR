@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { causedByActions, learnBackground, recordRequests } from './backgroundRequests';
+import { causedByActions, learnOwnRequests, recordRequests, waitForFirstLoad } from './backgroundRequests';
 import { SlicePath, sliceBody } from './sliceWire';
 
 /**
@@ -44,18 +44,24 @@ for (const width of [1366, 1600]) {
       await expect(tab.locator('revo-grid').first().locator('revogr-data .rgCell').first()).toBeVisible({ timeout: 60_000 });
       await expect(addIn(tab)).toBeVisible();
     };
-    const background = await learnBackground(page, url, ready, (tab) => tab.locator('[data-grid-view-menu]').first().click());
-    process.stdout.write(`[background] ${String(width)}px: ${[...background].join(' | ')}\n`);
-    expect([...background].filter((key) => SlicePath.test(key.split(' ')[1] ?? '')), 'дані таблиці не бувають фоновим опитуванням').toEqual([]);
+    const own = await learnOwnRequests(page, url, ready, (tab) => tab.locator('[data-grid-view-menu]').first().click());
+    const { background, firstLoad } = own;
+    process.stdout.write(`[background] ${String(width)}px: ${[...background].join(' | ')}\n[first load] ${String(width)}px: ${[...firstLoad].join(' | ')}\n`);
+    // Дані таблиці й перелік обов'язкових комірок - завантаження, а не опитування: повторне через фільтр має бути помічене.
+    const requiredInputs = `/api/v1/documents/${DocumentId}/required-inputs`;
+    const pathOf = (key: string): string => key.split(' ')[1] ?? '';
+    expect([...background].filter((key) => SlicePath.test(pathOf(key)) || pathOf(key) === requiredInputs), 'завантаження прийнято за фонове опитування').toEqual([]);
+    expect([...firstLoad].map(pathOf), 'перше відкриття читає обовʼязкові комірки').toContain(requiredInputs);
 
+    const requests = recordRequests(page);
     await page.goto(url);
     await ready(page);
     const bar = page.locator('[data-table-query-bar]').first(); // appears with the first condition
     const add = addIn(page);
-    await page.waitForLoadState('networkidle');
+    await waitForFirstLoad(requests, own);
+    requests.seen.length = 0; // відкриття сторінки закінчено: далі рахуємо дії
     const size = sizes.sort((a, b) => b.rows * b.columns - a.rows * a.columns)[0] ?? { rows: 0, columns: 0 };
 
-    const requests = recordRequests(page);
     const Actions = 10;
     const times: number[] = [];
     for (let i = 0; i < Actions; i++) {
@@ -74,21 +80,22 @@ for (const width of [1366, 1600]) {
     }
     expect(causedByActions(requests.seen, background, Actions), 'фільтр не має робити запитів до сервера').toEqual([]);
 
-    // Доказ, що перевірка щось ловить: запит зрізу, доданий на Apply, і опитування, що приходить із кожним Apply.
+    // Доказ, що перевірка щось ловить: зріз і повторне читання обов'язкових комірок, додані на Apply, та опитування з кожним Apply.
     const slice = `/api/v1/documents/${DocumentId}/tables/0/compact`;
-    await page.evaluate((path) => {
+    const added = [slice, `${requiredInputs}?periodKey=${PeriodKey}`];
+    await page.evaluate((paths) => {
       document.addEventListener('click', (event) => {
-        if ((event.target as Element | null)?.closest('[data-tq-apply]') != null) void fetch(path);
+        if ((event.target as Element | null)?.closest('[data-tq-apply]') != null) for (const path of paths) void fetch(path);
       }, { capture: true });
-    }, slice);
+    }, added);
     const from = requests.seen.length;
     await add.click();
     await page.locator('[data-tq-column]').first().click();
     await page.locator('[data-tq-operator]').selectOption('notEmpty');
-    const probe = page.waitForRequest((request) => request.url().endsWith(slice));
+    const probe = Promise.all(added.map((path) => page.waitForRequest((request) => request.url().endsWith(path))));
     await page.locator('[data-tq-apply]').click();
     await probe;
-    expect(causedByActions(requests.seen.slice(from), background, 1).map((line) => new URL(line.split(' ')[1] ?? '').pathname), 'доданий запит мав бути помічений').toEqual([slice]);
+    expect(causedByActions(requests.seen.slice(from), background, 1).map((line) => new URL(line.split(' ')[1] ?? '').pathname), 'додані запити мали бути помічені').toEqual([slice, requiredInputs]);
     const [poll] = background;
     if (poll !== undefined) {
       const everyTime = Array.from({ length: Actions }, (_, action) => ({ key: poll, url: poll, action }));
