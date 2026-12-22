@@ -1,6 +1,7 @@
 // src/Ecr.Application/Calculations/Scripting/ScriptMaterializer.cs
 using System.Globalization;
 using Ecr.Application.Calculations.RegistryReads;
+using Ecr.Application.Errors;
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
@@ -332,7 +333,11 @@ public sealed class ScriptMaterializer(
         var existing = await bindings.ListAsync(methodologyId, ct).ConfigureAwait(false);
         var bound = new HashSet<string>(
             existing.Where(b => b.IsActive).Select(b => b.OutputCode), StringComparer.OrdinalIgnoreCase);
+        var produced = script.Outputs.Select(o => o.Code).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var added = 0;
+
+        // fx-publish-duplicate-binding: output added by this publish, by column.
+        var addedTo = new Dictionary<int, string>();
 
         foreach (var table in environment.RowTables)
         {
@@ -357,6 +362,18 @@ public sealed class ScriptMaterializer(
                         continue;
                     }
 
+                    // Two outputs of one methodology into one cell: the larger binding id won silently. A publish does not
+                    // ADD such a pair; pairs that exist already stay as they are (nothing is added for them).
+                    // A binding of an output this script no longer has does not count: this version gives it no value.
+                    var other = existing.FirstOrDefault(b => b.IsActive && b.ColumnDefId == column.Id && produced.Contains(b.OutputCode))
+                                    ?.OutputCode
+                                ?? addedTo.GetValueOrDefault(column.Id);
+                    if (other is not null)
+                    {
+                        throw TwoOutputsOneColumn(table.TableCode, column.Code, other, output.Code);
+                    }
+
+                    addedTo[column.Id] = output.Code;
                     bindings.Add(new CalculationBinding(table.TableDefId, column.Id, methodologyId, output.Code, "{}"));
                     bound.Add(output.Code);
                     added++;
@@ -366,6 +383,19 @@ public sealed class ScriptMaterializer(
 
         return (added, [.. script.Outputs.Where(o => bound.Contains(o.Code)).Select(o => o.Code)]);
     }
+
+    private static BusinessRuleException TwoOutputsOneColumn(string table, string column, string bound, string output)
+        => new(
+            "ECR-CALC-0422",
+            $"Column {column} of table {table} already takes output {bound}; output {output} cannot be bound to the same column.",
+            new Dictionary<string, object?>
+            {
+                ["messageKey"] = "err.ECR-CALC-0422.twoOutputsOneColumn",
+                ["table"] = table,
+                ["column"] = column,
+                ["bound"] = bound,
+                ["output"] = output,
+            });
 
     /// <summary>
     /// ✎ fx-calc-subject-recalc-triggers (AC-1): ребра <c>cfg.RegistryUse</c> скрипта версії — те саме, що пише публікація

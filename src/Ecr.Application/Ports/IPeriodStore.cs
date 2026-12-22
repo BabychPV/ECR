@@ -319,6 +319,24 @@ public interface IPeriodStore
     /// рахуються, як і доти.
     /// </remarks>
     public Task<PeriodEvaluationState?> FindEvaluationStateAsync(long documentId, int periodKey, CancellationToken ct);
+
+    /// <summary>
+    /// May a recalculation write into this month NOW - read inside the write transaction with a shared lock on the period's row and
+    /// on the document's own "month is open" exception, held to its end: closing either waits for the commit, other writers of
+    /// the month do not. With <paramref name="allowClosed"/> - a plain read, nothing is held.
+    /// The rule is the one the recalculation job starts with: refused for a closed month outside the project window and for an
+    /// archived (archiving) project. One command.
+    /// </summary>
+    /// <param name="documentId">Document.</param>
+    /// <param name="periodKey">Period.</param>
+    /// <param name="allowClosed">
+    /// A closed month may be written: administrator bypass (AC-45), a user's own edit, the submit lock. An archive never may.
+    /// </param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns><see cref="Calculations.RecalculationWriteDenial.None"/> - write; no such period - write, as at the start, unless archived.</returns>
+    /// <remarks>Lock order: the document structure, the sheets, then the period row - closing takes no sheet, so no cycle.</remarks>
+    public Task<Calculations.RecalculationWriteDenial> HoldForRecalculationAsync(
+        long documentId, int periodKey, bool allowClosed, CancellationToken ct);
 }
 
 /// <summary>✎ D-575: стан періоду для перерахунку формул.</summary>

@@ -80,7 +80,7 @@ public sealed class CalcSubjectRowViewTests(SqlServerFixture sql, ITestOutputHel
         var (columns, data) = await ReadViewAsync(kit.ViewName);
         Assert.Equal(
             ["_RowKey", "_PeriodKey", "_PeriodStatus", "_PermitId", "ProjectId", "ProjectCode",
-             "Location", "Volume", "StartAt", "Y_out", "Permit", "RowDateCol"],
+             "Location", "Volume", "StartAt", "Y_out", "Permit", "RowDateCol", "_OutdatedReason"],
             columns);
 
         var r1 = data["r1"];
@@ -404,6 +404,66 @@ public sealed class CalcSubjectRowViewTests(SqlServerFixture sql, ITestOutputHel
         Assert.Equal(6, await CountAsync($"SELECT COUNT(*) FROM rpt.[ds_{code}] WHERE Vol = 12.5 AND _Status = 0"));
         Assert.Equal(1, await CountAsync($"SELECT COUNT(*) FROM rpt.[ds_{code}] WHERE Loc = N'A-17' AND Y = 4.5 AND _PeriodKey = 202602 AND Period = 202602"));
         Assert.Equal(1, await CountAsync($"SELECT COUNT(*) FROM rpt.[ds_{code}] WHERE Loc = N'Z' AND Y IS NULL"));
+    }
+
+    /// <summary>
+    /// ✎ sync-months-outside-project (AC-D): the generated view of a stream and a report dataset over it carry the reason why the numbers
+    /// of a month are out of date, as the LAST column; the columns before it keep their places. A month without numbers has
+    /// no reason. A dataset without a stream source does not get the column.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "sync-months-outside-project")]
+    public async Task Вʼюха_потоку_і_набір_над_нею_кажуть_що_числа_застаріли()
+    {
+        var kit = await ArrangeAsync(withMethodology: true);
+        string subjectCode;
+        await using (var db = Context())
+        {
+            subjectCode = (await db.CalcSubjects.AsNoTracking().SingleAsync(s => s.Id == kit.SubjectId)).Code;
+            var failed = CalculationRun.ForSubject(kit.SubjectId, 202602, null, Now);
+            failed.Complete("Failed", Now, null, "failed");
+            db.CalculationRuns.Add(failed);
+            await db.SaveChangesAsync();
+        }
+
+        Assert.Contains(await GenerateAsync(kit.SubjectId), r => r.Action == "Created");
+        var (columns, data) = await ReadViewAsync(kit.ViewName);
+        Assert.Equal("_OutdatedReason", columns[^1]);
+        Assert.Equal((4.5m, "LastRunFailed"), ((decimal)data["r1"]["Y_out"], (string)data["r1"]["_OutdatedReason"]));
+        Assert.Equal(DBNull.Value, data["r3"]["_OutdatedReason"]);
+
+        var code = "CSOD" + _tag;
+        var source = new DatasetSourceSpec(
+            "rows", string.Empty, string.Empty, string.Empty, ReportDatasetSourceShape.CalcSubject, null, null, null, null, [],
+            new Dictionary<string, DatasetMapSpec> { ["Y"] = new(ReportDatasetMapKind.Column, Column: "Y_out") }, [], subjectCode);
+        var spec = new ReportDatasetSpec(
+            ReportDatasetSpec.CurrentSchema, code, new Dictionary<string, string> { ["en"] = code }, null, "SSRS",
+            [new("Y", ReportDatasetColumnKind.Number)], [source]);
+        await using (var db = Context())
+        {
+            var store = new ReportDatasetStore(db);
+            var id = (await store.CreateAsync(spec, Now, default))!.Value;
+            var draft = await store.GetDraftAsync(id, default);
+            Assert.NotNull(await store.PublishDraftAsync(id, draft!.RowVersion, 1, "test", Now, default));
+            var result = Assert.Single(await new ReportDatasetViewGenerator(db).GenerateAsync(id, default));
+            Assert.True(result.IsCurrent, $"{result.Action}: {result.Warning}");
+        }
+
+        Assert.Equal("_OutdatedReason", (await ReadDatasetColumnsAsync(code))[^1]);
+        Assert.Equal(1, await CountAsync($"SELECT COUNT(*) FROM rpt.[ds_{code}] WHERE _PeriodKey = 202602 AND Y = 4.5 AND _OutdatedReason = N'LastRunFailed'"));
+        Assert.Equal(5, await CountAsync($"SELECT COUNT(*) FROM rpt.[ds_{code}] WHERE _PeriodKey <> 202602 AND _OutdatedReason IS NULL"));
+    }
+
+    private async Task<List<string>> ReadDatasetColumnsAsync(string code)
+    {
+        await using var connection = new SqlConnection(sql.ConnectionString);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = $"SELECT TOP (0) * FROM rpt.[ds_{code}]";
+        await using var reader = await command.ExecuteReaderAsync();
+        return [.. Enumerable.Range(0, reader.FieldCount).Select(reader.GetName)];
     }
 
     /// <summary>

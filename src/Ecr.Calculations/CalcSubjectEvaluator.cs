@@ -76,8 +76,17 @@ public sealed class CalcSubjectEvaluator(IMethodologyStore methodologies, Script
                     ct)
                 .ConfigureAwait(false);
 
+            // ✎ sync-months-outside-project (AC-2): which source value a row asked for and did not get, so that a
+            // rejection caused by missing source data is explained by the source and the month, not by the script variable.
+            var sources = binding.SourceDocuments is { } lookup ? new RowSourceMisses(lookup) : null;
+            if (sources is not null)
+            {
+                binding = binding with { SourceDocuments = sources };
+            }
+
             foreach (var (row, number, _) in group)
             {
+                sources?.Reset();
                 var input = new CalculationInput(descriptor, 0, 0, periodKey, row.Key, row.Arguments);
                 CalculationOutput output;
                 try
@@ -88,7 +97,10 @@ public sealed class CalcSubjectEvaluator(IMethodologyStore methodologies, Script
                 {
                     // ✎ integ-flert-methodologies: відхилений рядок (D-580: немає складу, кейсу, HSE400 місяця…) — без
                     // результату, а не зупинка всього прогону на першому такому рядку.
-                    rejected.Add(new CalcSubjectRejection(row.Key, Reason(error), number));
+                    rejected.Add(new CalcSubjectRejection(row.Key, Reason(error), number)
+                    {
+                        MissingSourceTemplate = sources?.FirstMissingTemplate,
+                    });
                     outputs.Add(new CalculationOutput(0, row.Key, [], []));
                     continue;
                 }
@@ -103,6 +115,37 @@ public sealed class CalcSubjectEvaluator(IMethodologyStore methodologies, Script
         }
 
         return new CalcSubjectEvaluation(outputs, withoutVersion, withErrors) { Rejections = rejected };
+    }
+
+    /// <summary>
+    /// ✎ sync-months-outside-project (AC-2): the source lookup of one row — the first template whose value was asked for
+    /// and not found (no source document, no month, no value). Reads go to the prepared lookup unchanged.
+    /// </summary>
+    private sealed class RowSourceMisses(Ecr.Expressions.Evaluation.ISourceDocumentLookup inner)
+        : Ecr.Expressions.Evaluation.ISourceDocumentLookup
+    {
+        /// <summary>First template without a value in the current row; <c>null</c> — none.</summary>
+        public string? FirstMissingTemplate { get; private set; }
+
+        /// <summary>Starts a new row.</summary>
+        public void Reset() => FirstMissingTemplate = null;
+
+        public Ecr.Expressions.Evaluation.SourceDocumentRead Read(string templateCode, int year, int month, string table, string row)
+        {
+            var read = inner.Read(templateCode, year, month, table, row);
+            if (read.Value is null)
+            {
+                FirstMissingTemplate ??= templateCode;
+            }
+
+            return read;
+        }
+
+        public void Note(string templateCode, Ecr.Expressions.Evaluation.SourceDocumentMiss miss)
+        {
+            FirstMissingTemplate ??= templateCode;
+            inner.Note(templateCode, miss);
+        }
     }
 
     /// <summary>Причина відхилення: умова <c>reject when</c> (текст) або причина <c>registry as of</c>.</summary>

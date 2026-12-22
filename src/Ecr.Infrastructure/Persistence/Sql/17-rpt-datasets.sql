@@ -308,6 +308,10 @@ BEGIN
             @view sysname, @oid int, @missing nvarchar(400), @svcList nvarchar(max), @colList nvarchar(max),
             @where nvarchar(max), @part nvarchar(max), @branch nvarchar(max), @sql nvarchar(max) = N'';
 
+    -- ✎ sync-months-outside-project (AC-D): _OutdatedReason - the LAST column of a dataset that has at least one calculation stream among
+    -- its sources (rpt.cs_<Code>._OutdatedReason; NULL in the branches of template tables). Datasets without a stream keep their text.
+    DECLARE @hasStream bit = CASE WHEN EXISTS (SELECT 1 FROM cfg.ReportDatasetSource WHERE RevisionId = @RevisionId AND Shape = 3) THEN 1 ELSE 0 END;
+
     DECLARE cur_src CURSOR LOCAL FAST_FORWARD FOR
         SELECT Id, Ordinal, TemplateCode, SheetCode, TableCode, Shape, FromYearMonth, ToYearMonth, TemplateVersionsJson, RowFilterJson,
                JoinsJson, CalcSubjectCode
@@ -688,7 +692,14 @@ N'SELECT ', @svcList, N',
             -- Потік розрахунку: шаблону немає (_SourceTemplate порожній), _SourceTable — код потоку.
             REPLACE(CASE WHEN @shape = 3 THEN @calc ELSE @tbl END, N'''', N''''''), N''' AS nvarchar(100)) AS [_SourceTable],
        CAST(', COALESCE(N'N''' + @permitSource + N'''', N'NULL'), N' AS nvarchar(10)) AS [_PermitSource],
-       ', @colList, N'
+       ', @colList,
+            -- A stream view generated before the column existed: NULL until rpt.usp_GenerateCalcSubjectViews runs.
+            CASE WHEN @hasStream = 0 THEN N''
+                 WHEN @shape = 3 AND EXISTS (SELECT 1 FROM sys.columns AS c WHERE c.object_id = @oid AND c.name = N'_OutdatedReason')
+                 THEN N',
+       TRY_CAST(s.[_OutdatedReason] AS nvarchar(32)) AS [_OutdatedReason]'
+                 ELSE N',
+       CAST(NULL AS nvarchar(32)) AS [_OutdatedReason]' END, N'
   FROM rpt.', QUOTENAME(@view), N' AS s', REPLACE(@joinSql, N' LEFT JOIN rpt.', N'
   LEFT JOIN rpt.'), CASE WHEN @where = N'' THEN N'' ELSE N'
  WHERE ' + STUFF(@where, 1, 5, N'') END);
@@ -1901,6 +1912,9 @@ GO
 -- ✎ project-window (етап 4d, §7.5): ProjectId/ProjectCode — проєкт-власник місяця рядка під новими правилами потоків
 -- (rpt.fn_CalcSubjectMonthScope; під старими й у довідкового потоку — NULL, як доти); рядок «без проєкту» під новими
 -- правилами у вʼюху не йде. Наявні rpt.cs_* перегенеровуються наприкінці цього скрипта.
+-- ✎ sync-months-outside-project (AC-D): _OutdatedReason - the LAST column, after the configured ones: why the calculated numbers of
+-- the row's month are out of date (rpt.fn_CalcSubjectMonthState: OutsideProjects, LastRunFailed); NULL - they are not, or there are
+-- none. The input columns are always the current source rows, so without it a new input would stand next to an old output unmarked.
 --   Kind 1 Input   — значення колонки рядка (ключ ValuesJson без регістру); Kind 2 Output — вихід методології (OutputCode,
 --   без речовини) поточного прогону періоду рядка; Kind 3 Permit — поле зіставлення з rpt.v_CalcSubjectRow (PermitNumber,
 --   PermitValidFrom, PermitValidTo, PermitLabel, PermitFlagField, PermitUnknown, PermitFormValue); Kind 4 Service —
@@ -1972,7 +1986,7 @@ BEGIN
         DELETE FROM @c;
         INSERT INTO @c
         SELECT c.Ordinal, c.Kind, c.SourceName, c.ColumnName, c.DataType,
-               CASE WHEN dup.n > 1 OR LEN(c.ColumnName) > 128 OR c.ColumnName IN (N'_RowKey', N'_PeriodKey', N'_PeriodStatus', N'_PermitId', N'ProjectId', N'ProjectCode')
+               CASE WHEN dup.n > 1 OR LEN(c.ColumnName) > 128 OR c.ColumnName IN (N'_RowKey', N'_PeriodKey', N'_PeriodStatus', N'_PermitId', N'ProjectId', N'ProjectCode', N'_OutdatedReason')
                          OR (c.Kind = 3 AND c.SourceName NOT IN (N'PermitNumber', N'PermitValidFrom', N'PermitValidTo', N'PermitLabel',
                                                                  N'PermitFlagField', N'PermitUnknown', N'PermitFormValue'))
                          OR (c.Kind = 4 AND c.SourceName NOT IN (N'RowKey', N'EventId', N'SourceTime', N'RowDate', N'PeriodKey', N'SubjectCode'))
@@ -1980,7 +1994,7 @@ BEGIN
                     THEN 0 ELSE 1 END,
                CASE WHEN dup.n > 1 THEN N'duplicate column name'
                     WHEN LEN(c.ColumnName) > 128 THEN N'column name longer than 128 characters'
-                    WHEN c.ColumnName IN (N'_RowKey', N'_PeriodKey', N'_PeriodStatus', N'_PermitId', N'ProjectId', N'ProjectCode')
+                    WHEN c.ColumnName IN (N'_RowKey', N'_PeriodKey', N'_PeriodStatus', N'_PermitId', N'ProjectId', N'ProjectCode', N'_OutdatedReason')
                          THEN N'name of a service column'
                     WHEN c.Kind NOT IN (1, 2, 3, 4) THEN N'unknown kind'
                     ELSE N'unknown source ' + c.SourceName END
@@ -2033,7 +2047,8 @@ BEGIN
         SET @sql = N'CREATE OR ALTER VIEW rpt.' + QUOTENAME(@view) + N'
 AS
 SELECT r.RowKey AS [_RowKey], r.PeriodKey AS [_PeriodKey], r.PeriodStatus AS [_PeriodStatus], r.PermitId AS [_PermitId],
-       r.ProjectId, r.ProjectCode' + @cols + N'
+       r.ProjectId, r.ProjectCode' + @cols + N',
+       ms.OutdatedReason AS [_OutdatedReason]
   FROM (SELECT b.*, w.PermitId, w.PermitNumber, w.ValidFrom AS PermitValidFrom, w.ValidTo AS PermitValidTo,
                COALESCE(w.PermitLabel, N''Unknown permit'') AS PermitLabel,
                CAST(CASE WHEN w.PermitId IS NULL THEN 1 ELSE 0 END AS bit) AS PermitUnknown,
@@ -2056,7 +2071,8 @@ SELECT r.RowKey AS [_RowKey], r.PeriodKey AS [_PeriodKey], r.PeriodStatus AS [_P
                  WHERE x.CalcSubjectId = ' + CAST(@id AS nvarchar(12)) + N' AND sc.IsReported = 1) AS b
           LEFT JOIN rpt.v_CalcSubjectPermitWindow AS w
             ON w.PermitTypeCode = b.PermitTypeCode AND w.PermitFlagField = b.PermitFlagField
-           AND w.ValidFrom <= b.[_d] AND w.ValidTo > b.[_d]) AS r'
+           AND w.ValidFrom <= b.[_d] AND w.ValidTo > b.[_d]) AS r
+  LEFT JOIN rpt.fn_CalcSubjectMonthState() AS ms ON ms.CalcSubjectId = r.CalcSubjectId AND ms.CurrentRunId = r.CalculationRunId AND ms.PeriodKey = r.PeriodKey'
             + CASE WHEN @outputs <> N'' THEN N'
  OUTER APPLY (SELECT ' + STUFF(@outputs, 1, 2, N'') + N'
                 FROM calc.CalculationResult AS cr

@@ -185,7 +185,8 @@ public sealed class FormulaJobFixedCostTests(SqlServerFixture sql, ITestOutputHe
     }
 
     /// <summary>Стеля звернень до БД теплої задачі з однією коміркою (було 21 з читанням графа).</summary>
-    private const int MaxWarmCommands = 20;
+    /// <remarks>21 since the archive check in the write transaction (<c>IPeriodStore.HoldForRecalculationAsync</c>): one command per write.</remarks>
+    private const int MaxWarmCommands = 21;
 
     private async Task ExecuteAsync(string statement)
     {

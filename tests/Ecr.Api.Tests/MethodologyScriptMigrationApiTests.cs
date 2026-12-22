@@ -249,7 +249,8 @@ public sealed class MethodologyScriptMigrationApiTests(SqlServerFixture sql)
         }
 
         var before = await EdgesAsync(s, foreign, registryId).ConfigureAwait(true);
-        Assert.Equal(["dep:main->library"], before);
+        // The start of the application records the registry of the version's substance list as a use of its own.
+        Assert.Equal(["dep:main->library", "use:main:(substances)->registry"], before);
 
         var main = await ConvertAsync(s.MainVersionId).ConfigureAwait(true);
         var library = await ConvertAsync(s.LibraryVersionId).ConfigureAwait(true);
@@ -288,7 +289,7 @@ public sealed class MethodologyScriptMigrationApiTests(SqlServerFixture sql)
             await db.SaveChangesAsync().ConfigureAwait(true);
         }
 
-        Assert.Equal(3, (await EdgesAsync(s, foreign, registryId).ConfigureAwait(true)).Count);
+        Assert.Equal(4, (await EdgesAsync(s, foreign, registryId).ConfigureAwait(true)).Count);
 
         // P4: «мертвий» рядок формули називає довідник, якого вже немає (виведений довідник видаляють і з такими рядками), —
         // назад на формули 422, рушії лишаються скриптом, а не тихий #REF у наступному прогоні.
