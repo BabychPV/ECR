@@ -1,4 +1,5 @@
 // tests/Ecr.Infrastructure.Tests/Persistence/CalculationBindingStoreBoundPeriodsTests.cs
+using System.Data.Common;
 using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
@@ -6,6 +7,7 @@ using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Xunit;
 
 namespace Ecr.Infrastructure.Tests.Persistence;
@@ -191,8 +193,8 @@ public sealed class CalculationBindingStoreBoundPeriodsTests(SqlServerFixture sq
             db.Methodologies.Add(methodology);
             await db.SaveChangesAsync();
             db.CalculationBindings.Add(new CalculationBinding(doc.TableDefId, doc.ColumnDefIds[1], methodology.Id, "Y", "{}"));
-            db.CalculationRuns.Add(new CalculationRun(doc.ProjectId, 202602, null, DateTime.UtcNow, doc.DocumentId));
-            db.CalculationRuns.Add(new CalculationRun(doc.ProjectId, 202603, null, DateTime.UtcNow));
+            db.CalculationRuns.Add(Finished(new CalculationRun(doc.ProjectId, 202602, null, DateTime.UtcNow, doc.DocumentId), "Succeeded"));
+            db.CalculationRuns.Add(Finished(new CalculationRun(doc.ProjectId, 202603, null, DateTime.UtcNow), "Succeeded"));
             await db.SaveChangesAsync();
             methodologyId = methodology.Id;
         }
@@ -209,10 +211,135 @@ public sealed class CalculationBindingStoreBoundPeriodsTests(SqlServerFixture sq
         await using var db = _builder.CreateContext();
         foreach (var key in periodKeys)
         {
-            db.CalculationRuns.Add(new CalculationRun(doc.ProjectId, key, null, DateTime.UtcNow, doc.DocumentId));
+            db.CalculationRuns.Add(Finished(new CalculationRun(doc.ProjectId, key, null, DateTime.UtcNow, doc.DocumentId), "Succeeded"));
         }
 
         await db.SaveChangesAsync();
+    }
+
+    /// <summary>
+    /// fx-publish-failed-run-counts AC-1: the predicate «the period has results» over the run history of the document (or of
+    /// its whole project, D-557). Succeeded-only → candidate; Failed after an earlier good run → candidate (the good run's
+    /// results are still shown); Failed-only, Running-only or no run → not a candidate (nothing was computed).
+    /// </summary>
+    /// <remarks>
+    /// AC-U: a new project, template and methodology per case; runs of the document itself and of the whole project.
+    /// Red on main: any run status counted, so the Failed-only and Running-only periods were returned.
+    /// </remarks>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task Кандидат_лише_період_з_результатами_прогону(bool projectWide)
+    {
+        var doc = await _builder.BuildAsync(columnCount: 2, rowCount: 1, periodKey: 202601);
+        for (var month = 2; month <= 6; month++)
+        {
+            await _builder.AddPeriodInstanceAsync(doc, new PeriodKey(202600 + month));
+        }
+
+        int methodologyId;
+        await using (var db = _builder.CreateContext())
+        {
+            var methodology = NewMethodology(projectWide ? "FP" : "FD");
+            db.Methodologies.Add(methodology);
+            await db.SaveChangesAsync();
+            db.CalculationBindings.Add(new CalculationBinding(doc.TableDefId, doc.ColumnDefIds[1], methodology.Id, "Y", "{}"));
+
+            long? owner = projectWide ? null : doc.DocumentId;
+            var start = DateTime.UtcNow.AddHours(-1);
+            CalculationRun Run(int key, int minute) => new(doc.ProjectId, key, null, start.AddMinutes(minute), owner);
+
+            // 202601 Succeeded-only (current); 202602 good then Failed; 202603 Failed-only; 202604 none;
+            // 202605 Running-only; 202606 Superseded by a later Current (both good).
+            var current = Finished(Run(202601, 1), "Succeeded");
+            current.MakeCurrent();
+            var good = Finished(Run(202602, 1), "Succeeded");
+            good.MakeCurrent();
+            var superseded = Finished(Run(202606, 1), "Succeeded");
+            superseded.Supersede();
+            var latest = Finished(Run(202606, 2), "Succeeded");
+            latest.MakeCurrent();
+            db.CalculationRuns.AddRange(
+                current, good, Finished(Run(202602, 2), "Failed"), Finished(Run(202603, 1), "Failed"),
+                Finished(Run(202603, 2), "Failed"), Run(202605, 1), superseded, latest);
+            await db.SaveChangesAsync();
+            methodologyId = methodology.Id;
+        }
+
+        await using var read = _builder.CreateContext();
+        var periods = await new CalculationBindingStore(read)
+            .ListBoundDocumentPeriodsAsync(methodologyId, new DateOnly(2026, 1, 1), null, CancellationToken.None);
+
+        Assert.Equal([202601, 202602, 202606], periods.Where(p => p.DocumentId == doc.DocumentId).Select(p => p.PeriodKey));
+    }
+
+    /// <summary>
+    /// fx-publish-failed-run-counts AC-P: the candidates are one set-based query — 12 calculated periods cost the same number
+    /// of SQL commands as one (no per-period loop).
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task Стеля_команд_1_і_12_періодів_однакова()
+    {
+        async Task<(int Periods, int Commands)> MeasureAsync(int months)
+        {
+            var doc = await _builder.BuildAsync(columnCount: 2, rowCount: 1, periodKey: 202601);
+            for (var month = 2; month <= months; month++)
+            {
+                await _builder.AddPeriodInstanceAsync(doc, new PeriodKey(202600 + month));
+            }
+
+            int methodologyId;
+            await using (var db = _builder.CreateContext())
+            {
+                var methodology = NewMethodology("CP");
+                db.Methodologies.Add(methodology);
+                await db.SaveChangesAsync();
+                db.CalculationBindings.Add(new CalculationBinding(doc.TableDefId, doc.ColumnDefIds[1], methodology.Id, "Y", "{}"));
+                await db.SaveChangesAsync();
+                methodologyId = methodology.Id;
+            }
+
+            await AddRunsAsync(doc, [.. Enumerable.Range(1, months).Select(m => 202600 + m)]);
+            var counter = new CommandCounter();
+            await using var read = sql.CreateContext(counter);
+            var periods = await new CalculationBindingStore(read)
+                .ListBoundDocumentPeriodsAsync(methodologyId, new DateOnly(2026, 1, 1), null, CancellationToken.None);
+            return (periods.Count(p => p.DocumentId == doc.DocumentId), counter.Count);
+        }
+
+        var one = await MeasureAsync(1);
+        var twelve = await MeasureAsync(12);
+
+        Assert.Equal((1, 12), (one.Periods, twelve.Periods));
+        Assert.Equal(one.Commands, twelve.Commands);
+
+        // One import-hop lookup (no importers) and one candidate query.
+        Assert.Equal(2, twelve.Commands);
+    }
+
+    private static CalculationRun Finished(CalculationRun run, string status)
+    {
+        run.Complete(status, run.StartedAt.AddSeconds(5), null, status == "Failed" ? "synthetic failure" : null);
+        return run;
+    }
+
+    private sealed class CommandCounter : DbCommandInterceptor
+    {
+        private int count;
+
+        public int Count => count;
+
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result,
+            CancellationToken cancellationToken = default)
+        {
+            Interlocked.Increment(ref count);
+            return ValueTask.FromResult(result);
+        }
     }
 
     private static Methodology NewMethodology(string prefix)
