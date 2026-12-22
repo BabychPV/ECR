@@ -101,8 +101,16 @@ public sealed class CellsByAddressReadsTests(SqlServerFixture sql)
     {
         var s = await ArrangeAsync();
         // A diagonal is left out: the read must not return the rest of the product "rows x columns".
-        List<CellAddress> asked = [.. AllAddresses(s).Where((_, i) => i % 7 != 3).Take(take)];
+        // The first column has no cells: a single address is taken from the second one.
+        List<CellAddress> asked =
+        [
+            .. AllAddresses(s)
+                .Where((_, i) => i % 7 != 3)
+                .Where(a => take > 1 || a.ColumnDefId == s.Document.ColumnDefIds[1])
+                .Take(take),
+        ];
         asked.Add(asked[0]);
+        // A row of January asked for in December: there is no such row.
         asked.Add(new CellAddress(new PeriodKey(Period(12)), s.Rows[1][0], s.Document.ColumnDefIds[1]));
 
         await using var db = sql.CreateContext();
