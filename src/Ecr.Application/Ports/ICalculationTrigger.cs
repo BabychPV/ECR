@@ -85,10 +85,9 @@ public interface ICalculationTrigger
     /// </summary>
     /// <param name="targets">Pairs; duplicates are merged.</param>
     /// <param name="ct">Cancellation token.</param>
-    /// <remarks>The default implementation (test fakes) keeps every pair.</remarks>
+    /// <remarks>No default implementation: a trigger that silently kept every pair would mark closed and approved months.</remarks>
     public Task<IReadOnlyList<CalculationTarget>> FilterRecalculableAsync(
-        IReadOnlyCollection<CalculationTarget> targets, CancellationToken ct)
-        => Task.FromResult<IReadOnlyList<CalculationTarget>>([.. targets.Distinct()]);
+        IReadOnlyCollection<CalculationTarget> targets, CancellationToken ct);
 
     /// <summary>
     /// ✎ D-577 (Q2, рішення людини 26.11: «автоперерахунок методологій після правок — так, тихо»): те саме, що

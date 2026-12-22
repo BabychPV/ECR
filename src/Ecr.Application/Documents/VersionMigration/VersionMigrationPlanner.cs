@@ -99,7 +99,7 @@ public sealed partial record VersionMigrationPlan(
 
     /// <summary>
     /// Months whose added template rows go to the row journal (and so mark the results out of date): those a recalculation may
-    /// write at the time of the migration. <c>null</c> - every month. Set right before the version switch, not part of the plan hash.
+    /// write at the time of the migration; the store adds every month of a draft project. <c>null</c> - every month. Set right before the version switch, not part of the plan hash.
     /// </summary>
     public IReadOnlyList<CalculationTarget>? AddedRowMonths { get; init; }
 
