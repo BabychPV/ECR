@@ -118,6 +118,9 @@ public static partial class EcrConfigurationValidation
         (DocumentPagingOptions.MinRowsKey, 1),
         (DocumentPagingOptions.MaxRowsKey, 1),
         (DocumentPagingOptions.DistinctCapKey, 1),
+        (DocumentPagingOptions.MaxFiltersKey, 1),
+        (DocumentPagingOptions.MaxSortLevelsKey, 1),
+        (DocumentPagingOptions.MaxFilterValuesKey, 1),
 
         // PR4 (W1): MAXDOP hint of recalculation reads; never above the server/database MAXDOP; 0 - no hint.
         (Infrastructure.Persistence.RecalcQueryHintInterceptor.MaxDopKey, 0),

@@ -27,6 +27,12 @@ namespace Ecr.Application.Documents.TableQuery;
 /// (one read), the values are ONE projected read of the asked columns (<see cref="ITableQueryCellReader"/>); the
 /// methodology overlays run only for asked columns of their kind; lookup labels only for a sort on a lookup column.
 /// </para>
+/// <para>
+/// ⚠ Anchor rows (HU-16, Q-17): rows of the year's anchor are mirrored into an instance when the document is OPENED
+/// (<see cref="GetTableSliceHandler"/>), not by a query - a query never writes. That is safe because the grid always reads
+/// the frame (<c>compact?rows=0</c>) first and the mirroring runs there before the row limit applies, so the rows exist by
+/// the first Apply. A caller that skips the frame gets a correct view of the rows that exist, without the rows not mirrored yet.
+/// </para>
 /// </remarks>
 /// <param name="rowStore">Rows.</param>
 /// <param name="cellStore">Logical cell reads (archive, month routing) - the fallback of the projected read.</param>
@@ -54,16 +60,21 @@ public sealed class TableQueryHandler(
     /// <param name="documentId">Document of the route.</param>
     /// <param name="tableInstanceId">Table instance.</param>
     /// <param name="query">Filters and sort.</param>
+    /// <param name="limits">Upper bounds of the request.</param>
     /// <param name="profile">Reader.</param>
     /// <param name="language">UI language (collation, lookup labels).</param>
     /// <param name="ct">Cancellation.</param>
     /// <returns>Row keys of the view in display order with the counts.</returns>
     public async Task<TableQueryResultDto> QueryAsync(
-        long documentId, long tableInstanceId, TableViewQuery query, AccessProfile profile, string language, CancellationToken ct)
+        long documentId, long tableInstanceId, TableViewQuery query, TableQueryLimits limits, AccessProfile profile,
+        string language, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(query);
+        TableQueryValidator.CheckShape(query, limits);
         var codes = query.Filters.Select(f => f.Col).Concat(query.Sort.Select(s => s.Col)).ToList();
         var view = await LoadAsync(documentId, tableInstanceId, codes, profile, ct).ConfigureAwait(false);
+        var kinds = TableQueryEngine.KindsOf([.. view.Columns.Where(c => codes.Contains(c.Code, StringComparer.Ordinal))], view.Rows);
+        TableQueryValidator.CheckOperators(query, code => kinds[code].Kind);
         var sortLookups = query.Sort.Select(s => view.Columns.First(c => c.Code == s.Col)).ToList();
         var labelOf = await LabelsAsync(sortLookups, language, ct).ConfigureAwait(false);
 

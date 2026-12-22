@@ -23,6 +23,15 @@ public sealed class DocumentPagingOptions
     /// <summary>Key of <see cref="DistinctCap"/>.</summary>
     public const string DistinctCapKey = "Documents:Paging:DistinctCap";
 
+    /// <summary>Key of <see cref="MaxFilters"/>.</summary>
+    public const string MaxFiltersKey = "Documents:Paging:MaxFilters";
+
+    /// <summary>Key of <see cref="MaxSortLevels"/>.</summary>
+    public const string MaxSortLevelsKey = "Documents:Paging:MaxSortLevels";
+
+    /// <summary>Key of <see cref="MaxFilterValues"/>.</summary>
+    public const string MaxFilterValuesKey = "Documents:Paging:MaxFilterValues";
+
     /// <summary>Cells per page.</summary>
     public int CellBudget { get; set; } = 6000;
 
@@ -37,6 +46,22 @@ public sealed class DocumentPagingOptions
     /// more distinct values give <c>truncated</c> and the note «showing N of M, refine by search».
     /// </summary>
     public int DistinctCap { get; set; } = 5000;
+
+    /// <summary>Conditions of one server query; more is a 422.</summary>
+    public int MaxFilters { get; set; } = 200;
+
+    /// <summary>Sort levels of one server query; more is a 422.</summary>
+    public int MaxSortLevels { get; set; } = 20;
+
+    /// <summary>
+    /// Values of one set filter; more is a 422. Never below <see cref="DistinctCap"/>: everything the list offers can be ticked.
+    /// </summary>
+    public int MaxFilterValues { get; set; } = 5000;
+
+    /// <summary>Bounds of a server query.</summary>
+    /// <returns>The bounds, each at least 1.</returns>
+    public Application.Documents.TableQuery.TableQueryLimits QueryLimits()
+        => new(Math.Max(1, MaxFilters), Math.Max(1, MaxSortLevels), Math.Max(1, Math.Max(MaxFilterValues, DistinctCap)));
 
     /// <summary>The settings, bounded, and the page size for a table with <paramref name="visibleColumns"/> columns.</summary>
     /// <param name="visibleColumns">Columns the reader sees.</param>

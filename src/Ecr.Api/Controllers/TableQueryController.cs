@@ -23,7 +23,11 @@ public sealed class TableQueryController(
     /// One «Apply»: the whole table filtered and sorted with the #1415 semantics; the client keeps the order until
     /// «Refresh». POST keeps the filter values out of URLs.
     /// </summary>
-    /// <remarks>422 <c>err.ECR-REQ-0422.tableQueryColumn</c> - a condition names a column the reader does not see.</remarks>
+    /// <remarks>
+    /// 422 <c>err.ECR-REQ-0422.</c>: <c>tableQueryColumn</c> - a condition names a column the reader does not see;
+    /// <c>tableQueryInvalid</c> - an empty item, an operator the column does not have, an unknown direction;
+    /// <c>tableQueryTooLarge</c> - more filters, sort levels or values than <c>Documents:Paging</c> allows.
+    /// </remarks>
     /// <param name="documentId">Document.</param>
     /// <param name="tableInstanceId">Table instance.</param>
     /// <param name="query">Filters and sort.</param>
@@ -37,7 +41,8 @@ public sealed class TableQueryController(
         long documentId, long tableInstanceId, [FromBody] TableViewQuery query, CancellationToken ct)
     {
         var profile = await ProfileAsync(ct).ConfigureAwait(false);
-        return await handler.QueryAsync(documentId, tableInstanceId, query, profile, currentUser.Language, ct)
+        return await handler
+            .QueryAsync(documentId, tableInstanceId, query, paging.Value.QueryLimits(), profile, currentUser.Language, ct)
             .ConfigureAwait(false);
     }
 
