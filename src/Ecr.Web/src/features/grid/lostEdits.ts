@@ -1,4 +1,6 @@
 import { safeReturnPath } from '@/shared/safeReturnPath';
+import { sameCellValue } from './cellValue';
+import { inFlightEdit } from './inFlightEdits';
 import { currentDocumentId, pendingCount, pendingSlices } from './pendingStore';
 import type { PendingEdit } from './useCellPatch';
 
@@ -35,39 +37,37 @@ import type { PendingEdit } from './useCellPatch';
  */
 const LostEditsKeyPrefix = 'ecr.lostEdits.v2:';
 
-/** Storage key for a user. */
-function lostEditsKey(userId: number): string {
-  return `${LostEditsKeyPrefix}${String(userId)}`;
+/** Storage key for a user's document: an unanswered trace of one document does not give way to another's. */
+function lostEditsKey(userId: number, documentId: number): string {
+  return `${LostEditsKeyPrefix}${String(userId)}:${String(documentId)}`;
 }
 
 /**
- * Maximum number of edits that fit into the trace.
+ * Maximum number of edits that fit into the trace of ONE document.
  *
- * ⚠ The number is named, not "however many fit", and here is where it came from. One
- * edit in JSON is ~110 bytes (`rowKey` - a GUID in `N` format, `baseVersion` -
- * base64 of eight bytes), so 500 edits ≈ 55 KB with a typical
- * `sessionStorage` quota of 5 MB per origin. The margin is twofold even if the tab
- * holds traces of several users and the rest of our keys.
+ * ⚠ One edit in JSON is ~200 bytes, so a full trace is ~1 MB of a typical 5 MB `sessionStorage` quota. What reaches
+ * the server after the page has left fits the browser's `keepalive` limit (64 KiB, some hundreds of cells), so every
+ * such edit is in the trace and is compared with the server by value.
  *
- * ⛔ The limit is on EDITS, not bytes: `setItem` throws `QuotaExceededError`
- * only after we have collected and serialized the whole trace, and catching the quota
- * would mean leaving the person without a trace at all (the `catch` branch below). The real
- * volume of unsaved data within 500 ms of quiet is a few cells; hundreds occur only
- * after pasting from Excel, and 500 covers a 100×5 paste.
- *
- * ⚠ What happens on overflow. The trace carries the FIRST 500 edits (storage order is
- * input order), while `count` stays the FULL number of unsaved edits, so the
- * banner says "restored X of Y" and does not pretend that exactly as many were lost
- * as fit. The difference must not be silently cut off: that is the same silent
- * loss this whole module exists against.
+ * ⛔ What does not fit is known only by number (`RestoreSlice.dropped`): it is never taken for saved, and the banner
+ * says how many values were not kept. The values of the last leave go first, in input order; older unanswered ones
+ * give way.
  */
-const MaxRestoredEdits = 500;
+export const MaxRestoredEdits = 5_000;
+
+/** The bound when the full trace does not fit the quota (other documents hold theirs): less is better than nothing. */
+const TightRestoredEdits = 500;
+
+/** An edit in the trace; `sent` - another value of the same cell that was in flight when the page left. */
+export type LostEdit = PendingEdit & { readonly sent?: unknown };
 
 /** Edits of one slice - address plus the values themselves. */
 export interface RestoreSlice {
   readonly tableInstanceId: number;
   readonly periodKey: number;
-  readonly edits: readonly PendingEdit[];
+  readonly edits: readonly LostEdit[];
+  /** How many more unsaved edits of this slice did not fit into the trace. */
+  readonly dropped?: number;
 }
 
 /** Substitutes the last known row versions into the slice's edits (see `withKnownVersions`). */
@@ -84,8 +84,13 @@ export interface LostEdits {
   readonly count: number;
   /** Where the user was redirected to login from - to bring the person back to the document. */
   readonly from: string;
-  /** Edits that could be saved - at most `MaxRestoredEdits`. */
+  /** Edits that fit into the trace - at most `MaxRestoredEdits`. */
   readonly slices: readonly RestoreSlice[];
+  /**
+   * The page left without seeing the answer to its last requests: some of these edits may already be on the server.
+   * The document compares them with the server before offering anything (`RestoreEditsBanner`).
+   */
+  readonly unconfirmed?: boolean;
 }
 
 /** How many edits can actually be restored (those that fit into the trace). */
@@ -94,6 +99,11 @@ export function restorableCount(lost: LostEdits): number {
   for (const slice of lost.slices) total += slice.edits.length;
 
   return total;
+}
+
+/** How many edits the slices stand for - together with those that did not fit. */
+export function unsavedCount(slices: readonly RestoreSlice[]): number {
+  return slices.reduce((sum, slice) => sum + slice.edits.length + (slice.dropped ?? 0), 0);
 }
 
 function storage(): Storage | null {
@@ -105,31 +115,45 @@ function storage(): Storage | null {
   }
 }
 
-/**
- * Trims the document's edits to `MaxRestoredEdits` without breaking slices.
- *
- * ⚠ A slice that did not fit WHOLE is trimmed by cells rather than
- * discarded: half a table is better than none, and what exactly did not fit
- * is visible from the difference between `count` and `restorableCount`.
- */
-function capSlices(slices: readonly RestoreSlice[]): RestoreSlice[] {
-  const capped: RestoreSlice[] = [];
-  let left = MaxRestoredEdits;
+/** Trims the document's edits to `bound`; what did not fit stays as a number, by slice. */
+function capSlices(slices: readonly RestoreSlice[], bound: number): RestoreSlice[] {
+  let left = bound;
 
-  for (const slice of slices) {
-    if (left <= 0) break;
-
+  return slices.map((slice) => {
     const edits = slice.edits.slice(0, left);
     left -= edits.length;
+    const dropped = (slice.dropped ?? 0) + slice.edits.length - edits.length;
 
-    capped.push({
+    return {
       tableInstanceId: slice.tableInstanceId,
       periodKey: slice.periodKey,
       edits,
-    });
+      ...(dropped === 0 ? {} : { dropped }),
+    };
+  });
+}
+
+/** Merges a new trace with an unanswered one, by cell: the newest value wins and goes first. */
+function mergeSlices(newest: readonly RestoreSlice[], unanswered: readonly RestoreSlice[]): RestoreSlice[] {
+  const merged = new Map(newest.map((slice) => [`${String(slice.tableInstanceId)}:${String(slice.periodKey)}`, slice]));
+
+  for (const old of unanswered) {
+    const key = `${String(old.tableInstanceId)}:${String(old.periodKey)}`;
+    const fresh = merged.get(key);
+    if (fresh === undefined) {
+      merged.set(key, old);
+      continue;
+    }
+
+    const cells = new Set(fresh.edits.map((edit) => `${edit.rowKey}:${edit.columnCode}`));
+    const rest = old.edits.filter((edit) => !cells.has(`${edit.rowKey}:${edit.columnCode}`));
+    // The same edits written twice (`401`, then `pagehide`): what did not fit the first time is in `fresh` already.
+    const dropped = old.dropped ?? 0;
+    const repeated = rest.length === 0 && dropped <= fresh.edits.length - old.edits.length;
+    merged.set(key, { ...fresh, edits: [...fresh.edits, ...rest], dropped: repeated ? 0 : dropped });
   }
 
-  return capped;
+  return [...merged.values()];
 }
 
 /**
@@ -144,9 +168,43 @@ export function recordLostEdits(
   from: string,
   refreshVersions?: RefreshVersions,
 ): void {
+  writeTrace(ownerUserId, from, refreshVersions, false);
+}
+
+/** What the last `pagehide` replaced: `pageshow` of the same page puts it back (`undoLeaveTrace`). */
+let beforeLeave: { readonly key: string; readonly raw: string | null } | null = null;
+
+/** Leaves a trace of edits whose saving was not confirmed when the page left (tab closed, reload, another address). */
+export function recordUnconfirmedEdits(
+  ownerUserId: number | undefined,
+  from: string,
+  refreshVersions?: RefreshVersions,
+): void {
   const documentId = currentDocumentId();
-  const count = pendingCount();
-  if (ownerUserId === undefined || documentId === null || count === 0) return;
+  if (ownerUserId === undefined || documentId === null) return;
+
+  const key = lostEditsKey(ownerUserId, documentId);
+  beforeLeave = { key, raw: storage()?.getItem(key) ?? null };
+  writeTrace(ownerUserId, from, refreshVersions, true);
+}
+
+/** The same page came back from bfcache with its edits in memory: only what `pagehide` wrote is taken back. */
+export function undoLeaveTrace(): void {
+  if (beforeLeave === null) return;
+
+  if (beforeLeave.raw === null) storage()?.removeItem(beforeLeave.key);
+  else storage()?.setItem(beforeLeave.key, beforeLeave.raw);
+  beforeLeave = null;
+}
+
+function writeTrace(
+  ownerUserId: number | undefined,
+  from: string,
+  refreshVersions: RefreshVersions | undefined,
+  unconfirmed: boolean,
+): void {
+  const documentId = currentDocumentId();
+  if (ownerUserId === undefined || documentId === null || pendingCount() === 0) return;
 
   // ⛔ G1-08: `baseVersion` in storage is the version at the moment of INPUT (`captureEdit`); only sending
   // pulls it up to the last known (`withKnownVersions`), and on `401`
@@ -155,20 +213,75 @@ export function recordLostEdits(
   // would look like "someone else's change to the row" - `planRestore` would reject the person's own edits
   // as a conflict. So we store the versions with which autosave would have sent them
   // at this very moment.
-  const slices =
-    refreshVersions === undefined
-      ? pendingSlices()
-      : pendingSlices().map((slice) => ({
-          ...slice,
-          edits: refreshVersions(slice.tableInstanceId, slice.periodKey, slice.edits),
-        }));
+  const slices = pendingSlices().map((slice) => ({
+    tableInstanceId: slice.tableInstanceId,
+    periodKey: slice.periodKey,
+    edits: (refreshVersions?.(slice.tableInstanceId, slice.periodKey, slice.edits) ?? slice.edits).map((edit): LostEdit => {
+      // ⛔ Typed over a value still in flight: if that value lands, the cell holds the person's OWN save, not a conflict.
+      const flying = inFlightEdit(slice.tableInstanceId, slice.periodKey, edit);
+      const sent = flying === undefined || flying.isEmpty ? null : flying.value;
 
-  const value: LostEdits = { documentId, count, from, slices: capSlices(slices) };
-  try {
-    storage()?.setItem(lostEditsKey(ownerUserId), JSON.stringify(value));
-  } catch {
-    // An overflowing storage is no reason to break the redirect.
+      return flying === undefined || sameCellValue(sent, edit.value) ? edit : { ...edit, sent };
+    }),
+  }));
+
+  // ⛔ An unanswered trace is not replaced: the person has not restored or dismissed those edits yet.
+  const unanswered = peekLostEdits(ownerUserId, documentId);
+
+  saveTrace(ownerUserId, {
+    documentId,
+    from,
+    slices: mergeSlices(slices, unanswered?.slices ?? []),
+    // Edits KNOWN to be lost (`401`) stay so: `pagehide` fires right after the redirect to login with the same edits.
+    ...(unconfirmed && (unanswered === null || unanswered.unconfirmed === true) ? { unconfirmed } : {}),
+  });
+}
+
+/** Writes the trace; `false` - not written even with the tight bound, and what was written earlier stays. */
+function saveTrace(userId: number, value: Omit<LostEdits, 'count'>): boolean {
+  for (const bound of [MaxRestoredEdits, TightRestoredEdits]) {
+    const slices = capSlices(value.slices, bound);
+    try {
+      storage()?.setItem(
+        lostEditsKey(userId, value.documentId),
+        JSON.stringify({ ...value, slices, count: unsavedCount(slices) }),
+      );
+
+      return true;
+    } catch {
+      // An overflowing storage is no reason to break the redirect.
+    }
   }
+
+  return false;
+}
+
+/**
+ * Takes over the trace of the previous client: one per user, under a key without the document.
+ *
+ * ⛔ It is written exactly during an update: the server is down, an edit fails in an open tab, then the old client
+ * goes to the login page, and the new client is loaded there. Unread, the edit would be lost silently.
+ *
+ * ✎ 2026-12-22: remove in the second release after this one: the trace lives no longer than its tab, so by then
+ * no open tab has been written to by the client without the document in the key.
+ */
+function adoptOldTrace(userId: number): void {
+  const oldKey = `${LostEditsKeyPrefix}${String(userId)}`;
+  const old = parseTrace(storage()?.getItem(oldKey) ?? null);
+  if (old === null) return;
+
+  // The old client counted what did not fit for the whole document.
+  const dropped = old.count - unsavedCount(old.slices);
+  const slices = old.slices.map((slice, index) => (index === 0 && dropped > 0 ? { ...slice, dropped } : slice));
+  const own = parseTrace(storage()?.getItem(lostEditsKey(userId, old.documentId)) ?? null);
+
+  if (saveTrace(userId, { ...old, slices: mergeSlices(own?.slices ?? [], slices) })) storage()?.removeItem(oldKey);
+}
+
+/** Leaves in the trace only the edits still without an answer; none - the trace is erased. */
+export function keepLostEdits(userId: number, lost: LostEdits, unanswered: readonly RestoreSlice[]): void {
+  if (unanswered.length === 0) clearLostEdits(userId, lost.documentId);
+  else saveTrace(userId, { ...lost, slices: unanswered });
 }
 
 /** Whether the tab holds at least one trace (without reading others' content). */
@@ -192,12 +305,28 @@ export function anyLostEdits(): boolean {
  * SURVIVE: erasing at login would destroy the edits exactly when the person
  * agreed to restore them. It is erased by whoever disposed of the edits -
  * `clearLostEdits` (applied, rejected).
+ *
+ * @param documentId The trace of this document; without it - any, edits known to be lost (`401`) first.
  */
-export function peekLostEdits(userId: number): LostEdits | null {
+export function peekLostEdits(userId: number, documentId?: number): LostEdits | null {
   const store = storage();
   if (store === null) return null;
 
-  const raw = store.getItem(lostEditsKey(userId));
+  adoptOldTrace(userId);
+  if (documentId !== undefined) return parseTrace(store.getItem(lostEditsKey(userId, documentId)));
+
+  const prefix = `${LostEditsKeyPrefix}${String(userId)}:`;
+  const traces: LostEdits[] = [];
+  for (let i = 0; i < store.length; i++) {
+    const key = store.key(i);
+    const trace = key?.startsWith(prefix) === true ? parseTrace(store.getItem(key)) : null;
+    if (trace !== null) traces.push(trace);
+  }
+
+  return traces.find((trace) => trace.unconfirmed !== true) ?? traces[0] ?? null;
+}
+
+function parseTrace(raw: string | null): LostEdits | null {
   if (raw === null) return null;
 
   try {
@@ -212,15 +341,16 @@ export function peekLostEdits(userId: number): LostEdits | null {
       // and control characters that `safeReturnPath` cuts off.
       from: safeReturnPath(typeof value.from === 'string' ? value.from : null),
       slices: parseSlices(value.slices),
+      ...(value.unconfirmed === true ? { unconfirmed: true } : {}),
     };
   } catch {
     return null;
   }
 }
 
-/** Erases the user's trace: edits applied or deliberately rejected. */
-export function clearLostEdits(userId: number): void {
-  storage()?.removeItem(lostEditsKey(userId));
+/** Erases the user's trace of the document: edits applied or deliberately rejected. */
+export function clearLostEdits(userId: number, documentId: number): void {
+  storage()?.removeItem(lostEditsKey(userId, documentId));
 }
 
 /**
@@ -242,19 +372,21 @@ function parseSlices(raw: unknown): RestoreSlice[] {
     if (!Array.isArray(item.edits)) continue;
 
     const edits = (item.edits as readonly unknown[]).filter(isEdit);
-    if (edits.length === 0) continue;
+    const dropped = typeof item.dropped === 'number' && item.dropped > 0 ? item.dropped : 0;
+    if (edits.length === 0 && dropped === 0) continue;
 
     slices.push({
       tableInstanceId: item.tableInstanceId,
       periodKey: item.periodKey,
       edits,
+      ...(dropped === 0 ? {} : { dropped }),
     });
   }
 
   return slices;
 }
 
-function isEdit(value: unknown): value is PendingEdit {
+function isEdit(value: unknown): value is LostEdit {
   if (typeof value !== 'object' || value === null) return false;
 
   const edit = value as Partial<PendingEdit>;

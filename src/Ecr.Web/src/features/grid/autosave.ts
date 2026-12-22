@@ -4,7 +4,7 @@ import { useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { showApiError } from '@/shared/ui/notify';
 import { hasUnsavedChangesExcept, registerUnsavedSource, UnsavedSettleMs } from '@/shared/ui/unsavedSources';
 import { EcrApiError, isSessionClosed, onBeforeLoginRedirect } from '@/api/client';
-import { recordLostEdits } from './lostEdits';
+import { recordLostEdits, recordUnconfirmedEdits, undoLeaveTrace } from './lostEdits';
 import { resetConfirmed } from './confirmedEdits';
 import { resetOverrideReasons } from './overrideReasons';
 import { registerHeldEditLookup } from './settleEdits';
@@ -41,8 +41,10 @@ import { beginInFlight, deferUntilInFlightSettles, hasInFlight, splitByInFlight 
 import { isSavingInParts, saveInParts, type PartResult } from './patchParts';
 import {
   applyPatchLocally,
+  bodyBytes,
   refreshStaleness,
   buildRequest,
+  keepaliveRoom,
   patchCells,
   sendPatchBeacon,
   type PendingEdit,
@@ -409,16 +411,6 @@ function subscribeBusy(listener: () => void): () => void {
 export function useBusyRetryWaiting(): boolean {
   return useSyncExternalStore(subscribeBusy, isBusyRetryWaiting, isBusyRetryWaiting);
 }
-
-/**
- * How many bytes of bodies the tab-close beacon may carry (`G1-03`).
- *
- * ⛔ The Fetch specification limits the sum of `keepalive` request bodies of a document to 64 KiB;
- * a larger request immediately fails with a network error, which the beacon swallows. So
- * a paste of a couple of thousand cells that was waiting for a retry silently never arrived. The limit
- * is with a margin for headers and rounding; above it — the browser's native question.
- */
-export const BeaconBudgetBytes = 60 * 1024;
 
 /**
  * Holds the batch's rejected edits and delivers the rest (`V-01`).
@@ -798,7 +790,7 @@ export function useDocumentPending(documentId: number, ownerUserId?: number): vo
             withKnownVersions(slice.edits, cachedSlice(queryClient, slice.tableInstanceId, slice.periodKey)),
           ),
         );
-        const tooBig = beaconBytes(requests) > BeaconBudgetBytes;
+        const tooBig = beaconBytes(requests) > keepaliveRoom();
 
         // ⛔ F6-05: likewise when the unsaved change is in ANOTHER source (a dirty document header): it
         // asks "Leave page?" itself, and "Stay" would leave the grid edits after a beacon with a
@@ -823,10 +815,11 @@ export function useDocumentPending(documentId: number, ownerUserId?: number): vo
         // We send a beacon with what still lies in the store, BUT with the same exceptions as before:
         //  - held (rejected) edits do not go - `sendableOnly`;
         //  - rows whose PATCH is still in flight are skipped (`splitByInFlight`): their version in the cache is old,
-        //    and `409` ("all or nothing") would take the rest of the batch. The in-flight request itself may be completed by the browser;
+        //    and `409` ("all or nothing") would take the rest of the batch. The in-flight request itself is completed by the
+        //    browser: `patchCells` sends it with `keepalive` (without it the page took the request along, and the edit was lost);
         //  - the session is closed (AN-108) - we send nothing (`sendPatchBeacon` checks this too);
-        //  - the batch is larger than the `keepalive` limit (64 KiB) - we do not send: the request would fail silently. This is the only
-        //    loss, and the person has already been asked about it;
+        //  - a request that does not fit the page's `keepalive` limit (64 KiB together with what is in flight) is not sent: it
+        //    would fail silently. The person has already been asked about it, and the edits stay in the tab trace (`lostEdits.ts`);
         //  - an unavailable server (`G1-03`) and "data busy" are NOT an exception: the beacon is free, and
         //    what was saved there is not committed, so there will be no duplicate.
         if (isSessionClosed()) return;
@@ -837,23 +830,38 @@ export function useDocumentPending(documentId: number, ownerUserId?: number): vo
             now: splitByInFlight(slice.tableInstanceId, slice.periodKey, slice.edits).now,
           }))
           .filter(({ now }) => now.length > 0);
-        const slicesNow = split.map(({ slice, now }) => ({ ...slice, edits: now }));
-        const requests = split
-          .map(({ slice, now }) =>
-            buildRequest(
-              slice.tableInstanceId,
-              slice.periodKey,
-              withKnownVersions(now, cachedSlice(queryClient, slice.tableInstanceId, slice.periodKey)),
+
+        beaconed = split
+          .filter(({ slice, now }) =>
+            sendPatchBeacon(
+              documentId,
+              buildRequest(
+                slice.tableInstanceId,
+                slice.periodKey,
+                withKnownVersions(now, cachedSlice(queryClient, slice.tableInstanceId, slice.periodKey)),
+              ),
             ),
-          );
-
-        if (beaconBytes(requests) > BeaconBudgetBytes) return;
-
-        for (const request of requests) sendPatchBeacon(documentId, request);
-        beaconed = slicesNow;
+          )
+          .map(({ slice, now }) => ({ ...slice, edits: now }));
       }),
     [documentId, queryClient],
   );
+
+  // ⛔ fx-e2e-grid-unload-leave: nobody sees the answer to a request that outlives the page - a refusal (`409`, `422`,
+  // network) would be a silent loss. So whatever is still unconfirmed at `pagehide` leaves a trace in the tab
+  // (`sessionStorage`); the next open of the document in this tab compares it with the server and offers only what
+  // did not arrive. A session closed in another tab has already left its own trace (AN-108).
+  useEffect(() => {
+    const onPageHide = (): void => {
+      if (isSessionClosed()) return;
+      recordUnconfirmedEdits(ownerUserId, window.location.pathname + window.location.search, (tableInstanceId, periodKey, edits) =>
+        withKnownVersions(edits, cachedSlice(queryClient, tableInstanceId, periodKey)),
+      );
+    };
+    window.addEventListener('pagehide', onPageHide);
+
+    return () => window.removeEventListener('pagehide', onPageHide);
+  }, [ownerUserId, queryClient]);
 
   // ⛔ bfcache: `pagehide` (and the beacon) can happen before a page is sent to bfcache, not to its death.
   // "Back" restores the same page: edits that already went by beacon are in the store with the old
@@ -865,6 +873,8 @@ export function useDocumentPending(documentId: number, ownerUserId?: number): vo
   useEffect(() => {
     const onPageShow = (event: PageTransitionEvent): void => {
       if (!event.persisted) return;
+      // The same page is back with its edits in memory: the trace would offer them a second time.
+      undoLeaveTrace();
       restoreAfterBfcache(queryClient);
     };
     window.addEventListener('pageshow', onPageShow);
@@ -905,9 +915,7 @@ export function restoreAfterBfcache(queryClient: QueryClient): void {
 
 /** Sum of beacon bodies in UTF-8 bytes — the way the `keepalive` limit counts them. */
 function beaconBytes(requests: readonly unknown[]): number {
-  const encoder = new TextEncoder();
-
-  return requests.reduce<number>((sum, request) => sum + encoder.encode(JSON.stringify(request)).length, 0);
+  return requests.reduce<number>((sum, request) => sum + bodyBytes(JSON.stringify(request)), 0);
 }
 
 /**

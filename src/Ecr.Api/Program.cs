@@ -202,7 +202,7 @@ builder.Services.AddHostedService<Ecr.Api.Startup.HealthFactsWarmupService>();
 // ✎ AC-9: і перше відкриття документа (проблеми й стан розрахунку); Startup:WarmDocumentOpen=false вимикає.
 Ecr.Infrastructure.Jobs.EditPathWarmupService.Register(
     builder.Services, builder.Configuration,
-    warmQuartz: Ecr.Infrastructure.Jobs.DbBackgroundJobScheduler.ReadMode(builder.Configuration)
+    warmQuartz: Ecr.Infrastructure.Jobs.DbBackgroundJobScheduler.ReadModeForRegistration(builder.Configuration)
                 == Ecr.Infrastructure.Jobs.JobQueueMode.Quartz,
     servesEdits: true);
 // D-430 (LP-45): прогрів і фоновий рефреш карти застарілості гарячих періодів; Documents:StaleMapWarm:Enabled=false вимикає.

@@ -259,7 +259,7 @@ function addKeyColumns(touched: Set<string>, key: string): void {
   touched.add(key.slice(key.lastIndexOf(':') + 1));
 }
 
-function totalOfColumn(slice: TableSliceDto, column: ColumnDto, overlay: TotalsOverlay): ColumnTotal | null {
+export function totalOfColumn(slice: TableSliceDto, column: ColumnDto, overlay: TotalsOverlay): ColumnTotal | null {
   const addends: string[] = [];
 
   for (let rowIndex = 0; rowIndex < slice.rows.length; rowIndex++) {

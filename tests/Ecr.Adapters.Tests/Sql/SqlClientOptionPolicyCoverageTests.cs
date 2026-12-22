@@ -95,6 +95,9 @@ public sealed class SqlClientOptionPolicyCoverageTests
         ["Command Timeout"] = OptionClass.Inert,
         ["IP Address Preference"] = OptionClass.Inert,
         ["Context Connection"] = OptionClass.Inert,
+
+        // SqlClient 7.1: pool timing only (how long an idle pooled connection lives) - not an address, path or sign-in.
+        ["Connection Idle Timeout"] = OptionClass.Inert,
     };
 
     /// <summary>Безпечне значення для класу <see cref="OptionClass.RestrictedValue"/> і заборонене.</summary>
@@ -253,10 +256,12 @@ public sealed class SqlClientOptionPolicyCoverageTests
     /// </summary>
     private static List<(string Spelling, string Canonical)> DriverSpellings()
     {
-        var type = typeof(SqlConnectionStringBuilder).Assembly.GetType("Microsoft.Data.SqlClient.SqlConnectionString")
-                   ?? throw new InvalidOperationException("Microsoft.Data.SqlClient.SqlConnectionString не знайдено — онови DriverSpellings");
-        var property = type.GetProperty("KeywordMap", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic)
-                       ?? throw new InvalidOperationException("SqlConnectionString.KeywordMap не знайдено — онови DriverSpellings");
+        // SqlClient 7.1 renamed the internal type that holds the map (7.0: Microsoft.Data.SqlClient.SqlConnectionString), so
+        // find it by the property instead of by the type name. Still fails loudly when no type carries the map.
+        var property = DriverTypes()
+                           .Select(t => t.GetProperty("KeywordMap", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic))
+                           .SingleOrDefault(p => p is not null && typeof(IReadOnlyDictionary<string, string>).IsAssignableFrom(p.PropertyType))
+                       ?? throw new InvalidOperationException("KeywordMap not found in Microsoft.Data.SqlClient - update DriverSpellings");
 
         var synonyms = (IReadOnlyDictionary<string, string>)property.GetValue(null)!;
 
@@ -264,5 +269,17 @@ public sealed class SqlClientOptionPolicyCoverageTests
         Assert.True(synonyms.Count > new SqlConnectionStringBuilder().Keys.Count, $"KeywordMap несподівано малий: {synonyms.Count}");
 
         return synonyms.Select(e => (e.Key, e.Value)).OrderBy(e => e.Key, StringComparer.Ordinal).ToList();
+    }
+
+    private static IEnumerable<Type> DriverTypes()
+    {
+        try
+        {
+            return typeof(SqlConnectionStringBuilder).Assembly.GetTypes();
+        }
+        catch (ReflectionTypeLoadException e)
+        {
+            return e.Types.OfType<Type>();
+        }
     }
 }

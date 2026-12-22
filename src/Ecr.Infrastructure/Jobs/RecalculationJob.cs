@@ -686,6 +686,13 @@ public sealed partial class RecalculationJob(
                     var step = periods[0];
                     if (await ParkCoveredAsync(request, step, ct).ConfigureAwait(false) > 0)
                     {
+                        // PR5 AC-5: the in-place step took the source states from the press memo (month 1); the parked job brings a
+                        // newer source write (ForgetForeignData) - the step records the states it calculates with, read again.
+                        if (shared is not null && request.DocumentId > 0)
+                        {
+                            sourceStates = await SourceStatesAsync(request, ct).ConfigureAwait(false);
+                        }
+
                         awaitingOpen.Clear();
                         refused = await RefusedPeriodsAsync(docRequest, ct, awaitingOpen, submittedChanges).ConfigureAwait(false);
                         periods = await ScopePeriodsAsync(docRequest, refused, ct).ConfigureAwait(false);
@@ -3024,15 +3031,21 @@ public sealed partial class RecalculationJob(
     {
         ArgumentNullException.ThrowIfNull(db);
         ArgumentNullException.ThrowIfNull(tableDefIds);
-        var ids = tableDefIds.Distinct().ToList();
-        var pairs = await db.CalculationBindings
-            .AsNoTracking()
-            .Where(b => b.IsActive && ids.Contains(b.TableDefId))
-            .Select(b => new { b.TableDefId, b.MethodologyId })
-            .Distinct()
-            .OrderBy(p => p.TableDefId).ThenBy(p => p.MethodologyId)
-            .Take(MaxBindings + 1)
-            .ToListAsync(ct)
+        var ids = tableDefIds.Distinct().Order().ToList();
+
+        // PR5 AC-7: once per press, not per month (a whole-document press is one job).
+        var pairs = await CalculationJobCache.SharedReadAsync(
+                "binding-pairs:" + string.Join(',', ids),
+                async () => (IReadOnlyList<BindingRow>)[.. (await db.CalculationBindings
+                    .AsNoTracking()
+                    .Where(b => b.IsActive && ids.Contains(b.TableDefId))
+                    .Select(b => new { b.TableDefId, b.MethodologyId })
+                    .Distinct()
+                    .OrderBy(p => p.TableDefId).ThenBy(p => p.MethodologyId)
+                    .Take(MaxBindings + 1)
+                    .ToListAsync(ct)
+                    .ConfigureAwait(false)).Select(p => new BindingRow(p.TableDefId, p.MethodologyId))],
+                ct)
             .ConfigureAwait(false);
         if (pairs.Count > MaxBindings)
         {
@@ -3040,7 +3053,7 @@ public sealed partial class RecalculationJob(
                 $"More than {MaxBindings} 'table x methodology' pairs in the run: the run does not silently truncate bindings.");
         }
 
-        return [.. pairs.Select(p => new BindingRow(p.TableDefId, p.MethodologyId))];
+        return [.. pairs];
     }
 
     /// <summary>
@@ -3330,14 +3343,18 @@ public sealed partial class RecalculationJob(
             return;
         }
 
-        var defIds = active.Select(i => i.TableDefId).Distinct().ToList();
-        var codeById = await db.TableDefs
-            .AsNoTracking()
-            .Where(t => defIds.Contains(t.Id))
-            .OrderBy(t => t.Id)
-            .Select(t => new { t.Id, t.Code })
-            .Take(MaxBindings)
-            .ToDictionaryAsync(t => t.Id, t => t.Code, ct)
+        var defIds = active.Select(i => i.TableDefId).Distinct().Order().ToList();
+        var codeById = await CalculationJobCache.SharedReadAsync(
+                "table-codes:" + string.Join(',', defIds),
+                async () => (IReadOnlyDictionary<int, string>)await db.TableDefs
+                    .AsNoTracking()
+                    .Where(t => defIds.Contains(t.Id))
+                    .OrderBy(t => t.Id)
+                    .Select(t => new { t.Id, t.Code })
+                    .Take(MaxBindings)
+                    .ToDictionaryAsync(t => t.Id, t => t.Code, ct)
+                    .ConfigureAwait(false),
+                ct)
             .ConfigureAwait(false);
 
         var store = new ScriptRuntimeStore(db);

@@ -20768,6 +20768,17 @@
               "integer"
             ]
           },
+          "recalculation": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PublishRecalculationOutcome",
+                "description": "What the publish queued for recalculation (fx-publish-failed-run-counts); `null` — no recalculation trigger\n(manual assembly, tests)."
+              }
+            ]
+          },
           "warnings": {
             "description": "Попередження публікації — те, що не валить її, але має бути\nпоказане (№05 §7): оголошений і невжитий аргумент.",
             "items": {
@@ -29397,6 +29408,37 @@
         "required": [
           "reason",
           "rowVersion"
+        ],
+        "type": "object"
+      },
+      "PublishRecalculationOutcome": {
+        "description": "What the recalculation after a methodology publish queued (fx-publish-failed-run-counts AC-2): shown to the publisher\nwith the results diff, so a failure to queue is not only a log line.",
+        "properties": {
+          "failed": {
+            "description": "The candidates could not be read at all: nothing was queued and the count is unknown.",
+            "type": "boolean"
+          },
+          "failedPeriods": {
+            "description": "Document periods whose enqueue failed — to be recalculated manually.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "queuedJobs": {
+            "description": "Queued jobs, one per document and year.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "queuedPeriods": {
+            "description": "Document periods queued for recalculation (closed periods and approved sheets are not).",
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "queuedPeriods",
+          "queuedJobs",
+          "failedPeriods",
+          "failed"
         ],
         "type": "object"
       },
