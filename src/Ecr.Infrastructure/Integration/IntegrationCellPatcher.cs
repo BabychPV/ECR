@@ -547,6 +547,7 @@ public sealed class IntegrationCellPatcher(
 
         var changedOf = new Dictionary<Target, List<(PlannedCell Cell, ColumnDef Column)>>();
         var closedOf = new Dictionary<Target, List<string>>();
+        var ownerApprovedOf = new Dictionary<Target, HashSet<string>>();
         var rejectedOf = new Dictionary<Target, HashSet<string>>();
         foreach (var target in targets.Where(t => t.Pending))
         {
@@ -563,14 +564,20 @@ public sealed class IntegrationCellPatcher(
                         : c.Cell.Value is not null)
                     .ToList();
 
-                var skippedClosed = target.Routing is null
-                    ? []
-                    : await ClosedOwnersAsync(target.Routing, target.PeriodKey, changed, ct).ConfigureAwait(false);
+                var (skippedClosed, skippedApproved) = target.Routing is null
+                    ? ([], [])
+                    : await LockedOwnersAsync(target.Routing, target.PeriodKey, changed, ct).ConfigureAwait(false);
 
                 if (skippedClosed.Count > 0)
                 {
                     var skipped = skippedClosed.Select(c => c[..c.LastIndexOf('@')]).ToHashSet(StringComparer.Ordinal);
                     changed = [.. changed.Where(c => !skipped.Contains($"{c.Cell.RowKey}:{c.Column.Code}"))];
+                }
+
+                if (skippedApproved.Count > 0)
+                {
+                    changed = [.. changed.Where(c => !skippedApproved.Contains($"{c.Cell.RowKey}:{c.Column.Code}"))];
+                    ownerApprovedOf[target] = skippedApproved;
                 }
 
                 var rejected = target.RowsOf is null
@@ -628,7 +635,7 @@ public sealed class IntegrationCellPatcher(
                 [.. awaiting.Order(StringComparer.Ordinal)],
                 [.. rejectedOf[target].Order(StringComparer.Ordinal)],
                 closedOf[target],
-                [.. approved.Order(StringComparer.Ordinal)]);
+                [.. approved.Concat(ownerApprovedOf.GetValueOrDefault(target) ?? []).Order(StringComparer.Ordinal)]);
         }
     }
 
@@ -666,8 +673,14 @@ public sealed class IntegrationCellPatcher(
     /// rejected it entirely, and materialization of an open month failed; and vice versa — a month opened for the document
     /// by an exception was removed from the batch although the handler would have accepted it. A single query, as before.
     /// </para>
+    /// <para>
+    /// fx-integration-approved-month: the second list is <c>rowKey:columnCode</c> of the columns of another month for which
+    /// the sheet is submitted or approved. A write into the sheet's own month is refused there; a write from another month
+    /// has no decision about the owner's state, so it is taken out here. Shared columns are not in it: they have their own
+    /// rule (<c>WithheldAsync</c>). A version without a workflow has no such states.
+    /// </para>
     /// </remarks>
-    private async Task<List<string>> ClosedOwnersAsync(
+    private async Task<(List<string> Closed, HashSet<string> Approved)> LockedOwnersAsync(
         Routing routing, PeriodKey periodKey, List<(PlannedCell Cell, ColumnDef Column)> changed, CancellationToken ct)
     {
         var owners = new Dictionary<int, PeriodKey>();
@@ -684,7 +697,7 @@ public sealed class IntegrationCellPatcher(
 
         if (owners.Count == 0)
         {
-            return [];
+            return ([], []);
         }
 
         var keys = owners.Values.Select(o => o.Value).Distinct().ToList();
@@ -701,7 +714,29 @@ public sealed class IntegrationCellPatcher(
                 .ConfigureAwait(false))
             .ToHashSet();
 
-        return
+        var documentId = routing.Document.DocumentId;
+        var sheetDefId = routing.Table.SheetDefId;
+        var monthOwners = changed.Select(c => c.Column)
+            .Where(c => c.IsMonthColumn && owners.TryGetValue(c.Id, out var owner) && !closedKeys.Contains(owner.Value))
+            .Select(c => owners[c.Id].Value)
+            .Distinct()
+            .ToList();
+        var approvedKeys = monthOwners.Count == 0
+            ? []
+            : (await db.ApprovalStates.AsNoTracking().ExceptWorkflowNone(db)
+                .Where(a => a.DocumentId == documentId && a.SheetDefId == sheetDefId && a.SheetCopyId == null
+                            && monthOwners.Contains(a.PeriodKey)
+                            && (a.Status == DocumentStatus.Submitted || a.Status == DocumentStatus.Approved))
+                .Select(a => a.PeriodKey)
+                .ToListAsync(ct)
+                .ConfigureAwait(false))
+            .ToHashSet();
+        var approved = changed
+            .Where(c => c.Column.IsMonthColumn && owners.TryGetValue(c.Column.Id, out var owner) && approvedKeys.Contains(owner.Value))
+            .Select(c => $"{c.Cell.RowKey}:{c.Column.Code}")
+            .ToHashSet(StringComparer.Ordinal);
+
+        List<string> closed =
         [
             .. changed
                 .Where(c => owners.TryGetValue(c.Column.Id, out var owner) && closedKeys.Contains(owner.Value))
@@ -709,6 +744,7 @@ public sealed class IntegrationCellPatcher(
                              + owners[c.Column.Id].Value.ToString(System.Globalization.CultureInfo.InvariantCulture))
                 .Order(StringComparer.Ordinal),
         ];
+        return (closed, approved);
     }
 
     /// <summary>

@@ -260,8 +260,9 @@ public enum IntegrationValueKind
 /// <c>rowKey:columnCode@periodKey</c>; the rest of the batch was written. <c>null</c> — there are none.
 /// </param>
 /// <param name="SkippedApprovedMonth">
-/// Cells of shared columns of a year sheet that were not written because a month of the year is approved:
-/// <c>rowKey:columnCode</c>; the rest of the batch was written. <c>null</c> — there are none.
+/// Cells that were not written because of the state of another month: shared columns of a year sheet with an approved month,
+/// and the column of a month for which the sheet is submitted or approved. <c>rowKey:columnCode</c>; the rest of the batch
+/// was written. <c>null</c> — there are none.
 /// </param>
 public sealed record IntegrationWriteResult(
     int Applied,
