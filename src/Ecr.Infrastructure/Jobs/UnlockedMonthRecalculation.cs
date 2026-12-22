@@ -1,9 +1,11 @@
 // src/Ecr.Infrastructure/Jobs/UnlockedMonthRecalculation.cs
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using Ecr.Application.Calculations;
 using Ecr.Application.Documents;
 using Ecr.Application.Documents.VersionMigration;
 using Ecr.Application.Ports;
+using Ecr.Domain.Abstractions;
 using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -26,35 +28,32 @@ public sealed partial class UnlockedMonthRecalculation(
     {
         ArgumentNullException.ThrowIfNull(scope);
 
-        // The whole-document run is the last calculation of the month (ModuleProfile.InputsScope); see the port for the rest.
+        // The last calculation of the month is the last full one (FullCalculation); see the port for the rest.
         var periods = scope.PeriodKeys is null ? null : JsonSerializer.Serialize(scope.PeriodKeys);
         var returnedSheet = scope.Returned?.SheetDefId;
         var approvedAt = scope.Returned?.ApprovedAt;
         var migrated = await db.Database
-            .SqlQuery<MonthRow>($"""
+            .SqlQuery<MonthRow>(FormattableStringFactory.Create($$"""
                 SELECT d.Id AS DocumentId, p.PeriodKey AS PeriodKey,
                        CONVERT(nvarchar(30), run.CalculatedAt, 126) AS CalculatedAt,
                        CONVERT(nvarchar(30), run.LastRunAt, 126) AS LastRunAt
                   FROM doc.Period AS p
                   JOIN doc.Document AS d ON d.ProjectId = p.ProjectId
                   OUTER APPLY (SELECT MAX(r.StartedAt) AS LastRunAt,
-                                      MAX(CASE WHEN CASE WHEN ISJSON(r.ModulesProfileJson) = 1
-                                                         THEN JSON_VALUE(r.ModulesProfileJson, '$.inputsScope') END
-                                                    = {ModuleProfile.DocumentInputsScope}
-                                               THEN r.StartedAt END) AS CalculatedAt
+                                      MAX({{FullCalculation.Since("r")}}) AS CalculatedAt
                                  FROM calc.CalculationRun AS r
                                 WHERE r.Status = 'Current' AND r.ProjectId = d.ProjectId AND r.PeriodKey = p.PeriodKey
                                   AND (r.DocumentId = d.Id OR r.DocumentId IS NULL)) AS run
-                 WHERE p.ProjectId = {scope.ProjectId}
-                   AND ({periods} IS NULL OR p.PeriodKey IN (SELECT CAST(k.[value] AS int) FROM OPENJSON({periods}) AS k))
-                   AND ({scope.DocumentId} IS NULL OR d.Id = {scope.DocumentId})
+                 WHERE p.ProjectId = {0}
+                   AND ({1} IS NULL OR p.PeriodKey IN (SELECT CAST(k.[value] AS int) FROM OPENJSON({1}) AS k))
+                   AND ({2} IS NULL OR d.Id = {2})
                    AND EXISTS (SELECT 1 FROM doc.TableInstance AS ti
                                 WHERE ti.PeriodKey = p.PeriodKey AND ti.DocumentId = d.Id
                                   AND ti.ModifiedAt > ti.CreatedAt
                                   AND (run.CalculatedAt IS NULL OR ti.ModifiedAt > run.CalculatedAt
-                                       OR (ti.ModifiedAt > {approvedAt} AND ti.TableDefId IN
-                                             (SELECT t.Id FROM cfg.TableDef AS t WHERE t.SheetDefId = {returnedSheet}))))
-                """)
+                                       OR (ti.ModifiedAt > {3} AND ti.TableDefId IN
+                                             (SELECT t.Id FROM cfg.TableDef AS t WHERE t.SheetDefId = {4}))))
+                """, scope.ProjectId, periods, scope.DocumentId, approvedAt, returnedSheet))
             .ToListAsync(ct)
             .ConfigureAwait(false);
         if (migrated.Count == 0)
