@@ -42,6 +42,13 @@ public static class CellChangeOrigins
     /// </remarks>
     public const string Permit = "Permit";
 
+    /// <summary>
+    /// Template version migration (<c>DocumentVersionMigrationStore</c>): a document row removed (no place in the target
+    /// version) or restored (year anchor) - journalled in <c>aud.RowChange</c> as the system (user 0).
+    /// </summary>
+    /// <remarks>An input origin (not in <see cref="NotInputOriginsSql"/>): the row change makes the results stale.</remarks>
+    public const string VersionMigration = "VersionMigration";
+
     /// <summary>Перерахунок: міняє похідне, а не вхід; для визначення «хто ввів значення» пропускається.</summary>
     public const string Recalculation = "Recalculation";
 

@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Ecr.Application.Documents;
 using Ecr.Application.Documents.VersionMigration;
 using Ecr.Application.Ports;
 using Ecr.Domain.Enums;
@@ -2123,8 +2124,10 @@ public sealed partial class DocumentVersionMigrationStore(
     /// перенесена комірка/рядок/значення індексу має колонку-відповідник (<c>m.o &lt;&gt; m.n</c> — відповідник
     /// завжди з ІНШОЇ версії), знятий рядок — <c>ModifiedAt = @now</c>, видалене зникло.
     /// </remarks>
-    private const string RangeCommandText = """
+    private const string RangeCommandText = $$"""
         DECLARE @c bigint = 0;
+        DECLARE @removedRows TABLE (PeriodKey int NOT NULL, Id bigint NOT NULL, TableInstanceId bigint NOT NULL,
+                                    TableDefId int NOT NULL, RowKey nvarchar(100) NOT NULL, WasDeleted bit NOT NULL);
 
         -- 0. ✎ LAND-YEAR L3: немісячна колонка «копії на місяць» → місячна колонка МІСЯЦЯ ПЕРІОДУ (m = PeriodKey % 100),
         -- НА МІСЦІ: власник місячної колонки m річної версії — екземпляр періоду (рік, m), тобто саме той, де значення
@@ -2254,6 +2257,8 @@ public sealed partial class DocumentVersionMigrationStore(
 
         UPDATE r
         SET    r.IsDeleted = 1, r.ModifiedAt = @now
+        OUTPUT inserted.PeriodKey, inserted.Id, inserted.TableInstanceId, i.TableDefId, inserted.RowKey, deleted.IsDeleted
+        INTO   @removedRows
         FROM   doc.TableRow r
         JOIN   @instances i    ON i.PeriodKey = r.PeriodKey AND i.Id = r.TableInstanceId
         WHERE  r.PeriodKey = @p AND r.Id BETWEEN @lo AND @hi
@@ -2263,6 +2268,18 @@ public sealed partial class DocumentVersionMigrationStore(
           AND  EXISTS (SELECT 1 FROM @tableMap t WHERE t.o = i.TableDefId)
         OPTION (MAXDOP 1, RECOMPILE);
         SET @c += @@ROWCOUNT;
+
+        -- fx-stale-on-row-delete: the removed rows go to the row journal in the same transaction (Action 2 = Deleted,
+        -- system user 0): the results of the document x period are stale until the next recalculation. OUTPUT cannot
+        -- target aud.RowChange directly (it has a CHECK constraint), hence the table variable. A row that was already
+        -- deleted (the UPDATE touches it again, e.g. on a resumed migration) is not journalled twice.
+        INSERT aud.RowChange (ChangedAt, DocumentId, PeriodKey, TableInstanceId, TableDefId, TableRowId, RowKey,
+                              Action, ChangedByUserId, Origin, CorrelationId)
+        SELECT @now, ti.DocumentId, x.PeriodKey, x.TableInstanceId, x.TableDefId, x.Id, x.RowKey,
+               2, 0, N'{{CellChangeOrigins.VersionMigration}}', NULL
+        FROM   @removedRows x
+        JOIN   doc.TableInstance ti ON ti.PeriodKey = x.PeriodKey AND ti.Id = x.TableInstanceId
+        WHERE  x.WasDeleted = 0;
 
         -- 3. Екземпляри таблиць, яких нова версія не має: порожні — прибираються повністю.
         DELETE cv
@@ -2460,7 +2477,7 @@ public sealed partial class DocumentVersionMigrationStore(
     /// екземпляри, рядки, потім комірки (порожня заглушка оновлюється, відсутня вставляється, рядок — <c>ModifiedAt</c>);
     /// кількості — у <c>@copied</c>, <c>@rowsCreated</c>, <c>@instancesCreated</c>. Конфліктні групи не пишуться ніколи.
     /// </remarks>
-    private const string AnchorFillSql = """
+    private const string AnchorFillSql = $$"""
         DECLARE @anchorCols TABLE (n int PRIMARY KEY);
         INSERT @anchorCols (n) SELECT DISTINCT CAST(value AS int) FROM OPENJSON(@anchorColumns);
 
@@ -2700,12 +2717,24 @@ public sealed partial class DocumentVersionMigrationStore(
                          ORDER BY mi.PeriodKey DESC) src;
 
             -- Знятий рядок якоря з тим самим ключем (UQ_TableRow_Key) — відновлюється замість вставки.
+            DECLARE @restoredRows TABLE (PeriodKey int NOT NULL, Id bigint NOT NULL, TableInstanceId bigint NOT NULL,
+                                         DocumentId bigint NOT NULL, TableDefId int NOT NULL, RowKey nvarchar(100) NOT NULL);
             UPDATE r
             SET    r.IsDeleted = 0, r.RowDefId = nr.RowDefId, r.Ordinal = nr.Ordinal, r.ModifiedAt = @now
+            OUTPUT inserted.PeriodKey, inserted.Id, inserted.TableInstanceId, nr.DocumentId, nr.TableDefId, inserted.RowKey
+            INTO   @restoredRows
             FROM   doc.TableRow r
             JOIN   @needRows nr ON r.PeriodKey = nr.AnchorPeriod AND r.TableInstanceId = nr.AnchorInstId AND r.RowKey = nr.RowKey
             WHERE  r.IsDeleted = 1;
             SET @rowsCreated = @@ROWCOUNT;
+
+            -- fx-stale-on-row-delete: a restored anchor row goes to the row journal in the same transaction
+            -- (Action 3 = Restored, system user 0), as the removal in RangeCommandText does.
+            INSERT aud.RowChange (ChangedAt, DocumentId, PeriodKey, TableInstanceId, TableDefId, TableRowId, RowKey,
+                                  Action, ChangedByUserId, Origin, CorrelationId)
+            SELECT @now, x.DocumentId, x.PeriodKey, x.TableInstanceId, x.TableDefId, x.Id, x.RowKey,
+                   3, 0, N'{{CellChangeOrigins.VersionMigration}}', NULL
+            FROM   @restoredRows x;
 
             INSERT doc.TableRow (PeriodKey, Id, TableInstanceId, RowKey, RowDefId, Ordinal, IsDeleted, IsOrphaned, ModifiedAt)
             SELECT nr.AnchorPeriod, NEXT VALUE FOR doc.TableRowSeq, nr.AnchorInstId, nr.RowKey, nr.RowDefId, nr.Ordinal, 0, 0, @now
