@@ -1,10 +1,9 @@
-import { useMutation, useQuery, useQueryClient, type QueryClient, type UseQueryResult } from '@tanstack/react-query';
+import { useMutation, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { queryKeys } from '@/api/queryKeys';
 import { invalidateSlices } from '@/features/grid/sliceCache';
 import {
   addHeaderPermit,
   addRowPermit,
-  getPermitHistory,
   permitHistoryKey,
   saveCellSplits,
   undoHeaderPermit,
@@ -12,25 +11,11 @@ import {
   type AddHeaderPermitRequest,
   type AddRowPermitRequest,
   type UndoHeaderPermitRequest,
-  type DocumentPermitHistory,
   type SaveCellSplitsRequest,
   type UndoRowPermitRequest,
 } from './api';
 
-/**
- * Feature (j) P3: the document's permit history for the period (one request for every grid of the page — same key).
- */
-export function usePermitHistory(
-  documentId: number,
-  periodKey: number,
-  enabled = true,
-): UseQueryResult<DocumentPermitHistory> {
-  return useQuery({
-    queryKey: permitHistoryKey(documentId, periodKey),
-    queryFn: () => getPermitHistory(documentId, periodKey),
-    enabled,
-  });
-}
+export { usePermitHistory } from './permitHistoryRead';
 
 /**
  * After a permit is added/undone or a month is split: the history, the cell values (the split writes the total), the

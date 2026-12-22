@@ -1,12 +1,8 @@
 import { apiFetch } from '@/api/client';
 import type { components } from '@/api/schema';
+import type { DocumentPermitHistory } from './permitHistoryRead';
 
-/**
- * Feature (j), human 08.11: a permit changes mid-month — the row (or the document header) keeps its permit history
- * «KZ…A until 14.02 · KZ…B from 15.02» in the same document; the shared month is split by the user (P3 builds the UI on
- * these calls).
- */
-export type DocumentPermitHistory = components['schemas']['DocumentPermitHistoryDto'];
+export { getPermitHistory, permitHistoryKey, type DocumentPermitHistory } from './permitHistoryRead';
 
 /** Permit history of one row's permit cell, with the months still to split. */
 export type RowPermitHistory = components['schemas']['RowPermitHistoryDto'];
@@ -37,23 +33,9 @@ export function saveCellSplits(documentId: number, body: SaveCellSplitsRequest):
   });
 }
 
-/**
- * Cache key — under the document prefix (`queryKeys.document.ofDocument`), so any invalidation of the document reaches it.
- */
-export function permitHistoryKey(documentId: number, periodKey: number): readonly unknown[] {
-  return ['document', documentId, 'permit-history', periodKey];
-}
-
 /*
  * ⛔ Addresses written IN FULL next to `apiFetch` (the `EndpointCoverageTests` guard looks for the `/api/v1/…` literal).
  */
-
-/** `GET /api/v1/documents/{id}/permit-history?periodKey=` — the document's permit history and cells needing a split. */
-export function getPermitHistory(documentId: number, periodKey: number): Promise<DocumentPermitHistory> {
-  return apiFetch<DocumentPermitHistory>(
-    `/api/v1/documents/${String(documentId)}/permit-history?periodKey=${String(periodKey)}`,
-  );
-}
 
 /** `POST /api/v1/documents/{id}/permit-history/rows` — adds a permit to a row from a date. */
 export function addRowPermit(documentId: number, body: AddRowPermitRequest): Promise<RowPermitHistory> {

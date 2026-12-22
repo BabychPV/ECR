@@ -2,7 +2,7 @@ import type { JSX } from 'react';
 import { Alert, Button, Group, List, Stack, Text } from '@mantine/core';
 import type { TableSliceDto } from '@/api/types';
 import { rowDisplayName } from '@/features/permits/history/rowName';
-import type { SplitRefusal } from '@/features/permits/history/splitModel';
+import { splitRefusalOf } from '@/features/permits/history/splitModel';
 import { requestCellSplit, type SplitTarget } from '@/features/permits/history/splitRequest';
 import { t } from '@/shared/i18n';
 import type { PatchNotice } from './patchNotices';
@@ -17,8 +17,8 @@ import { SaveErrorReasonsLimit, type RejectedCellReason } from './saveErrors';
 export interface SaveErrorAlertProps {
   readonly text: string;
   readonly data: TableSliceDto | undefined;
-  /** Rejection of a month split by permits (✎ (j) j3); `null` — none. */
-  readonly splitRefusal: SplitRefusal | null;
+  /** The save refusal: a month shared by two permits (✎ (j) j3) offers its split; any other, or `null` — nothing to offer. */
+  readonly refusal: unknown;
   /** Split target without a row/column; `null` — the split is unavailable (no table template). */
   readonly splitTarget: Omit<SplitTarget, 'rowKey' | 'columnCode'> | null;
   readonly reasons: readonly RejectedCellReason[];
@@ -28,7 +28,9 @@ export interface SaveErrorAlertProps {
  * ⛔ Q-30x (High): the ONLY place that says WHY it was not saved. The text is exactly what the server named (FR-14.24).
  * ✎ `U-17`: one rejection — one message.
  */
-export function SaveErrorAlert({ text, data, splitRefusal, splitTarget, reasons }: SaveErrorAlertProps): JSX.Element {
+export function SaveErrorAlert({ text, data, refusal, splitTarget, reasons }: SaveErrorAlertProps): JSX.Element {
+  const splitRefusal = splitRefusalOf(refusal);
+
   return (
     <Alert color="statusError" title={t('grid.saveError')} role="alert">
       <Text size="sm">{text}</Text>

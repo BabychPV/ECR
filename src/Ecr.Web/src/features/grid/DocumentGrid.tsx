@@ -320,10 +320,7 @@ import {
   lookupTargetsQuery,
   useLookupTargetsSource,
 } from '@/features/registries/lookupTargets';
-import { splitTargetOfEditStart, withPermitMarks } from '@/features/permits/history/gridPermitMarks';
-import { NoPermitMarks, permitGridMarksOf, splitRefusalOf, type SplitRefusal } from '@/features/permits/history/splitModel';
-import { requestCellSplit } from '@/features/permits/history/splitRequest';
-import { usePermitHistory } from '@/features/permits/history/usePermitHistory';
+import { useGridPermitMarks } from '@/features/permits/history/useGridPermitMarks';
 import { localized } from '@/shared/i18n/localized';
 import { withRowLockMarks } from '@/features/rowLocks/gridRowLockMarks';
 import { RowLockControl } from '@/features/rowLocks/RowLockControl';
@@ -968,7 +965,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
               denied.length > 0 ? t('grid.deniedCellsSummary', { count: deniedCountOf(error, denied.length) }) : refusalText(error),
             );
             setSaveErrorReasons(denied.length > 0 ? denied : rejectedCellReasons(error));
-            setSplitRefusal(splitRefusalOf(error));
+            setSplitRefusal(error);
           }
 
           // ⚠ A rethrow is NOT performed: no caller (`onPaste`, the "Save" button,
@@ -1105,8 +1102,8 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   const [saveError, setSaveError] = useState<string | null>(null);
   // ✎ D2: reasons from the 422 body (`cells[].message`) — the banner names the rule, not just the count.
   const [saveErrorReasons, setSaveErrorReasons] = useState<readonly RejectedCellReason[]>([]);
-  // ✎ (j) j3: «not saved — the month is split between two permits»: the banner offers «Split <month>».
-  const [splitRefusal, setSplitRefusal] = useState<SplitRefusal | null>(null);
+  // ✎ (j) j3: «not saved — the month is split between two permits»: the banner reads the cells of the refusal and offers «Split <month>».
+  const [splitRefusal, setSplitRefusal] = useState<unknown>(null);
 
   // ⛔ `V-01`: the cells the server rejected come from the document STORE, not from the
   // grid state. Autosave sees them there (so as not to carry them), they
@@ -1844,7 +1841,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   const pinnedStartRef = useRef(0);
   pinnedStartRef.current = frozenCount;
   // ✎ (j) permit changes mid-month: the permit history (only tables with a permit column ask for it) marks the permit
-  // cell of a row with history and the month cells shared by two permits (`withPermitMarks`).
+  // cell of a row with history and the month cells shared by two permits (`useGridPermitMarks`).
   const hasPermitColumn = useMemo(() => {
     const permitRegistries = new Set(
       registryTargets.filter((registry) => isPermitTarget(registry)).map((registry) => registry.id),
@@ -1854,11 +1851,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
       (column) => column.dataType === 'Lookup' && column.lookupRegistryDefId !== null && permitRegistries.has(column.lookupRegistryDefId),
     );
   }, [data?.columns, registryTargets]);
-  const permitHistory = usePermitHistory(documentId, periodKey, hasPermitColumn && tableDefId !== undefined);
-  const permitMarks = useMemo(
-    () => (tableDefId === undefined ? NoPermitMarks : permitGridMarksOf(permitHistory.data, tableDefId, sheetCopyId)),
-    [permitHistory.data, tableDefId, sheetCopyId],
-  );
+  const permitMarks = useGridPermitMarks({ documentId, periodKey, tableInstanceId, tableDefId, sheetCopyId }, hasPermitColumn, rowKeyOf);
   // ✎ B139 (B75): row locks of this table — one request per document and period (a shared key for all grids).
   const lockTable = useMemo(
     () => (sheetCode === undefined || tableCode === undefined ? null : { sheetCode, tableCode, sheetCopyId }),
@@ -1875,7 +1868,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   );
   const frozenColumns = useMemo(() => {
     const frozen = applyFrozenColumns(columns, frozenCount);
-    const marked = data === undefined ? frozen : withPermitMarks(frozen, data, permitMarks, rowKeyOf);
+    const marked = data === undefined ? frozen : permitMarks.mark(frozen, data);
 
     return withRowLockMarks(marked, locksByRow, rowKeyOf);
   }, [columns, frozenCount, data, permitMarks, locksByRow]);
@@ -1883,19 +1876,9 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   // ✎ (j) j2: Enter/F2/double-click/typing on a month cell shared by two permits opens the split dialog, not the editor.
   const onBeforeEditStart = useCallback(
     (event: CustomEvent<{ prop?: unknown; model?: unknown }>) => {
-      if (tableDefId === undefined) return;
-      const target = splitTargetOfEditStart(
-        permitMarks,
-        event.detail,
-        { documentId, periodKey, tableInstanceId, tableDefId, sheetCopyId },
-        rowKeyOf,
-      );
-      if (target === null) return;
-
-      event.preventDefault();
-      requestCellSplit(target);
+      if (permitMarks.takesEdit(event.detail)) event.preventDefault();
     },
-    [permitMarks, documentId, periodKey, tableInstanceId, tableDefId, sheetCopyId],
+    [permitMarks],
   );
 
   const gridColumnData = useMemo(
@@ -3326,7 +3309,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
       <SaveErrorAlert
         text={saveErrorText}
         data={data}
-        splitRefusal={saveError !== null ? splitRefusal : null}
+        refusal={saveError !== null ? splitRefusal : null}
         splitTarget={tableDefId === undefined ? null : { documentId, periodKey, tableInstanceId, tableDefId, sheetCopyId }}
         reasons={saveError !== null ? saveErrorReasons : NoReasons}
       />
