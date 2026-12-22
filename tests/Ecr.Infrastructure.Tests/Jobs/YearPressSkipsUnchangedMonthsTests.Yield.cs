@@ -48,6 +48,9 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests
         /// <summary>A system cascade, ten seconds old (control: a system job waits 30 s).</summary>
         SystemCascadeYoung,
 
+        /// <summary>A system chain between its own steps, one minute old (control: chains do not stop each other every month).</summary>
+        StartedChainAged,
+
         /// <summary>A reader pass carries the author of its press but is a system job; ten seconds old (control).</summary>
         ReaderPassYoung,
 
@@ -80,6 +83,7 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests
     [InlineData(Waiter.CascadeOfPersonEdit, false)]
     [InlineData(Waiter.SystemCascadeAged, false)]
     [InlineData(Waiter.SystemCascadeYoung, true)]
+    [InlineData(Waiter.StartedChainAged, true)]
     [InlineData(Waiter.ReaderPassYoung, true)]
     [InlineData(Waiter.OtherTargetCheckOff, true)]
     [InlineData(Waiter.AgedFanOutChild, true)]
@@ -136,6 +140,10 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests
                     await InsertWaiterAsync(
                         db, other, $"{other}-dependents", null,
                         DateTime.UtcNow.AddSeconds(waiter == Waiter.SystemCascadeAged ? -60 : -10), payload: """{"personEdit":false}""");
+                    break;
+                case Waiter.StartedChainAged:
+                    await InsertWaiterAsync(
+                        db, other, $"other-{other}", null, DateTime.UtcNow.AddMinutes(-1), payload: """{"chainAfter":202601}""");
                     break;
                 case Waiter.ReaderPassYoung:
                     await InsertWaiterAsync(
@@ -231,16 +239,13 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests
     }
 
     /// <summary>
-    /// The chain yields to a person's work at every month boundary, to a system job only after it has held the slot 30 s itself (or
-    /// its whole budget, if shorter): fifty old chains in the queue take turns by time, not by month.
+    /// The setting (30 s by default) reaches the queue at every month boundary, whatever time the chain has held its slot; past its
+    /// budget the claim ends.
     /// </summary>
-    /// <remarks>MUTATION: the system part does not look at the time held - red (row 5 s).</remarks>
     [Theory]
-    [InlineData(5, 600_000, 0, false)]
-    [InlineData(31, 600_000, 30, false)]
-    [InlineData(11, 10_000, 30, true)]
-    [InlineData(5, 10_000, 0, false)]
-    public async Task System_jobs_get_a_turn_by_time_held(int heldSeconds, int budgetMs, int systemSeconds, bool budgetSpent)
+    [InlineData(5, 10_000, false)]
+    [InlineData(11, 10_000, true)]
+    public async Task Yield_rule_of_a_chain(int heldSeconds, int budgetMs, bool budgetSpent)
     {
         var (builder, _) = await ArrangeAsync();
         await using var db = builder.CreateContext();
@@ -248,7 +253,7 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests
         var rule = NewJob(builder, db, Press, null, null, null).YieldRule(TimeSpan.FromSeconds(heldSeconds));
 
         Assert.Equal(
-            new QueueYieldRule(TimeSpan.Zero, TimeSpan.FromSeconds(systemSeconds), budgetSpent), rule);
+            new QueueYieldRule(TimeSpan.Zero, TimeSpan.FromSeconds(30), budgetSpent), rule);
     }
 
     /// <summary>

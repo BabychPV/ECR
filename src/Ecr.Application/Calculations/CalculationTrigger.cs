@@ -488,15 +488,11 @@ public sealed class CalculationTrigger(
     /// </remarks>
     public Task<SourceCascadeEnqueued> RequestSourceCascadeAsync(
         long documentId, int year, IReadOnlyCollection<int> periodKeys, int sourceHop, CancellationToken ct)
-        => RequestCascadeAsync(documentId, year, periodKeys, sourceHop, personEdit: false, ct);
+        => RequestSourceCascadeAsync(documentId, year, periodKeys, sourceHop, CascadeOrigins.System, ct);
 
     /// <inheritdoc />
-    public Task<SourceCascadeEnqueued> RequestPersonEditCascadeAsync(
-        long documentId, int year, IReadOnlyCollection<int> periodKeys, int sourceHop, CancellationToken ct)
-        => RequestCascadeAsync(documentId, year, periodKeys, sourceHop, personEdit: true, ct);
-
-    private async Task<SourceCascadeEnqueued> RequestCascadeAsync(
-        long documentId, int year, IReadOnlyCollection<int> periodKeys, int sourceHop, bool personEdit, CancellationToken ct)
+    public async Task<SourceCascadeEnqueued> RequestSourceCascadeAsync(
+        long documentId, int year, IReadOnlyCollection<int> periodKeys, int sourceHop, CascadeOrigins origins, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(periodKeys);
         if (!CoalescesCascadePeriods)
@@ -565,7 +561,8 @@ public sealed class CalculationTrigger(
             SourceHop = sourceHop,
             CascadePeriods = periods.ToArray(),
             CascadeSeeds = seeds.Count > 0 ? seeds.ToArray() : null,
-            PersonEdit = personEdit,
+            PersonEdit = origins.HasFlag(CascadeOrigins.PersonEdit),
+            SettingsChanged = origins.HasFlag(CascadeOrigins.SettingsChanged),
         };
 
         var jobId = await jobs

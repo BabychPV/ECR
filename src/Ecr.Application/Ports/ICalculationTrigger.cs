@@ -258,16 +258,17 @@ public interface ICalculationTrigger
         return new SourceCascadeEnqueued(last, queued);
     }
 
-    /// <summary>integ-recalc-queue: the same cascade, caused by a PERSON's edit of the source (<see cref="QueueYieldRule"/>).</summary>
+    /// <summary>integ-recalc-queue: the same cascade with what caused it (<see cref="CascadeOrigins"/>).</summary>
     /// <param name="documentId">Consumer document.</param>
     /// <param name="year">Calendar year of the periods.</param>
     /// <param name="periodKeys">Consumer periods.</param>
     /// <param name="sourceHop">Link of the source chain.</param>
+    /// <param name="origins">What caused the cascade.</param>
     /// <param name="ct">Cancellation.</param>
-    /// <returns>As <see cref="RequestSourceCascadeAsync"/>.</returns>
+    /// <returns>As the overload without the origin.</returns>
     /// <remarks>Default (test fakes) - without the origin.</remarks>
-    public Task<SourceCascadeEnqueued> RequestPersonEditCascadeAsync(
-        long documentId, int year, IReadOnlyCollection<int> periodKeys, int sourceHop, CancellationToken ct)
+    public Task<SourceCascadeEnqueued> RequestSourceCascadeAsync(
+        long documentId, int year, IReadOnlyCollection<int> periodKeys, int sourceHop, CascadeOrigins origins, CancellationToken ct)
         => RequestSourceCascadeAsync(documentId, year, periodKeys, sourceHop, ct);
 }
 
@@ -288,3 +289,20 @@ public sealed record SourceCascadeEnqueued(string? JobId, IReadOnlyList<int> Per
 /// <param name="UserId">Who enabled the override.</param>
 /// <param name="Reason">Reason (not empty).</param>
 public sealed record ApprovedRecalculationOverride(int UserId, string Reason);
+
+/// <summary>integ-recalc-queue: what caused a cascade of consumer months; the queue treats them differently.</summary>
+[Flags]
+public enum CascadeOrigins
+{
+    /// <summary>A number of a source document, changed by the system.</summary>
+    System = 0,
+
+    /// <summary>A person's edit of the source: a person waits for the numbers (<see cref="QueueYieldRule"/>).</summary>
+    PersonEdit = 1,
+
+    /// <summary>
+    /// A setting the calculation reads: a published methodology version, another template version of the document, a registry, the
+    /// state of a source. A chain that already runs has read the old one, so it never does this cascade's work.
+    /// </summary>
+    SettingsChanged = 2,
+}

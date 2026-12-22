@@ -388,11 +388,39 @@ public sealed class SourceDocumentChangeHookTests(SqlServerFixture sql) : DbJobQ
         await trigger.RequestSourceCascadeAsync(consumer.DocumentId, SourceDependencyWorld.Year, september, 1, CancellationToken.None);
         Assert.False(PersonEditOf(Assert.Single(await RecalculationRowsAsync(consumer))));
 
-        await trigger.RequestPersonEditCascadeAsync(consumer.DocumentId, SourceDependencyWorld.Year, september, 1, CancellationToken.None);
+        await trigger.RequestSourceCascadeAsync(
+            consumer.DocumentId, SourceDependencyWorld.Year, september, 1, CascadeOrigins.PersonEdit, CancellationToken.None);
         Assert.True(PersonEditOf(Assert.Single(await RecalculationRowsAsync(consumer))));
 
         await trigger.RequestSourceCascadeAsync(consumer.DocumentId, SourceDependencyWorld.Year, september, 1, CancellationToken.None);
         Assert.True(PersonEditOf(Assert.Single(await RecalculationRowsAsync(consumer))));
+    }
+
+    /// <summary>
+    /// Review H2: a changed setting stays in the waiting cascade whatever merges into it, and a system number does not add it.
+    /// A registry change and a switched source state count as settings, a changed number of a source does not.
+    /// </summary>
+    /// <remarks>MUTATIONS: <c>MergePressFieldsSql</c> without <c>settingsChanged</c>; <c>Origins</c> without a registry - red.</remarks>
+    [Fact]
+    public async Task Merged_cascade_keeps_the_changed_setting()
+    {
+        var consumer = await new SourceDependencyWorld(Sql).DocumentAsync([9, Month]);
+        await using var host = NewHost();
+        var trigger = Trigger(host, Scheduler(host));
+        foreach (var origins in new[] { CascadeOrigins.System, CascadeOrigins.SettingsChanged, CascadeOrigins.PersonEdit })
+        {
+            await trigger.RequestSourceCascadeAsync(
+                consumer.DocumentId, SourceDependencyWorld.Year, [SourceDependencyWorld.Period(9)], 1, origins, CancellationToken.None);
+            var merged = System.Text.Json.JsonSerializer.Deserialize<RecalculationRequest>(
+                Assert.Single(await RecalculationRowsAsync(consumer)).Payload!, System.Text.Json.JsonSerializerOptions.Web)!;
+            Assert.Equal(origins != CascadeOrigins.System, merged.SettingsChanged);
+            Assert.Equal(origins == CascadeOrigins.PersonEdit, merged.PersonEdit);
+        }
+
+        var number = new RegistryImpactRecalculationRequest(0, [], "number", SourceDependencyWorld.Year, SourceTemplateId: 1);
+        Assert.Equal(CascadeOrigins.System, number.Origins);
+        Assert.Equal(CascadeOrigins.SettingsChanged, (number with { SettingsChanged = true }).Origins);
+        Assert.Equal(CascadeOrigins.SettingsChanged, new RegistryImpactRecalculationRequest(7, [], "registry", SourceDependencyWorld.Year).Origins);
     }
 
     /// <summary>integ-recalc-queue: the source's own recalculation hands the origin over to the hook.</summary>

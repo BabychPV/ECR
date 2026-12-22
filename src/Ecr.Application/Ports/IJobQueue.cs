@@ -467,7 +467,7 @@ public sealed record CoveredJob(
 /// <param name="PersonAfter">
 /// A person's job, a recalculation after an edit or a cascade that a person's edit caused has waited this long; zero - never.
 /// </param>
-/// <param name="SystemAfter">Any other job has waited this long; zero - never.</param>
+/// <param name="SystemAfter">Any other job that has not started yet (not a chain between its steps) has waited this long; zero - never.</param>
 /// <param name="BudgetSpent">The execution used up its time: it ends anyway, the rule only decides whether the place in the queue is kept.</param>
 public readonly record struct QueueYieldRule(TimeSpan PersonAfter, TimeSpan SystemAfter, bool BudgetSpent = false);
 

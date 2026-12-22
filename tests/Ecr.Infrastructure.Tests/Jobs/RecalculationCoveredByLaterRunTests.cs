@@ -122,6 +122,12 @@ public sealed class RecalculationCoveredByLaterRunTests(SqlServerFixture sql) : 
         Assert.False(RecalculationJob.CoversCascade(chain, [202604, 202605], cascade));
         Assert.False(RecalculationJob.CoversCascade(chain, [], cascade));
 
+        // Review H2: a changed setting (a published version) - the chain has read the old one; the same for a job of one month.
+        Assert.False(RecalculationJob.CoversCascade(chain, ahead, cascade with { SettingsChanged = true }));
+        Assert.False(RecalculationJob.Covers(
+            new RecalculationRequest(1, Doc, 202603, null), 202603,
+            new RecalculationRequest(1, Doc, 202603, null, SettingsChanged: true)));
+
         // It wakes readers of months it does not compute, runs already, or has months merged into its chain.
         Assert.False(RecalculationJob.CoversCascade(chain, ahead, cascade with { CascadeSeeds = [202602] }));
         Assert.True(RecalculationJob.CoversCascade(chain, ahead, cascade with { CascadeSeeds = [] }));
