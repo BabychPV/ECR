@@ -828,7 +828,7 @@ public sealed partial class PatchCellsHandler
         foreach (var item in active)
         {
             var routed = await BlamedAsync(
-                    item.Id, () => RouteForeignOwnersAsync(item.Context, item.Applied!, isLateEdit, previous, ct))
+                    item.Id, () => RouteForeignOwnersAsync(item.Context, item.Applied!, isLateEdit, previous, item.Request.Origin, ct))
                 .ConfigureAwait(false);
             if (routed is null)
             {

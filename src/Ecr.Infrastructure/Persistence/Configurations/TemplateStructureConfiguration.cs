@@ -116,6 +116,8 @@ public sealed class TableDefConfiguration : IEntityTypeConfiguration<TableDef>
         // всіх переліків із DEFAULT, щоб наступна зміна DEFAULT не відкрила її.
         builder.Property(x => x.StorageMode).HasDefaultValueSql("0", "DF_TableDef_Storage").ValueGeneratedNever();
         builder.Property(x => x.IsDeleted).HasDefaultValue(false, "DF_TableDef_Del");
+        builder.Property(x => x.ZeroInputMonthGivesZeroResults)
+               .HasDefaultValue(false, "DF_TableDef_ZeroMonth").ValueGeneratedNever();
         builder.LocalizedText(x => x.NameL10n);
 
         builder.HasIndex(x => new { x.SheetDefId, x.Code })
@@ -273,6 +275,7 @@ public sealed class RowDefConfiguration : IEntityTypeConfiguration<RowDef>
         builder.Property(x => x.IsReadOnly).HasDefaultValue(false, "DF_RowDef_RO");
         builder.Property(x => x.CalculationRole).HasConversion<byte>()
                .HasDefaultValue(Domain.Enums.RowCalculationRole.None, "DF_RowDef_CalcRole").ValueGeneratedNever();
+        builder.Property(x => x.CalculationTarget).HasMaxLength(RowDef.MaxCalculationTargetLength);
         builder.Property(x => x.IsDeleted).HasDefaultValue(false, "DF_RowDef_Del");
         builder.LocalizedText(x => x.LabelL10n);
 

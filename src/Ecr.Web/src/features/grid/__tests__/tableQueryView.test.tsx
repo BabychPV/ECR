@@ -103,7 +103,7 @@ describe('TableQueryBar: клавіатура й читач екрана', () =>
 
   it('лічильник «N з M» — aria-live=polite; лише коли запит активний', () => {
     bar(vi.fn(), { filters: [{ col: 'A', op: 'ge', v: '5' }], sort: [] });
-    const count = document.querySelector('[data-tq-count]');
+    const count = document.querySelector('[data-tq-live]');
     expect(count?.getAttribute('aria-live')).toBe('polite');
     expect(count?.textContent).toContain('grid.query.count');
   });

@@ -453,12 +453,29 @@ public sealed class DependentMonthsApiTests(SqlServerFixture sql)
         HttpClient client, Scenario s, int row, params (string Alias, decimal Value)[] cells)
     {
         string version;
+        var seen = new Dictionary<string, decimal?>();
         await using (var db = s.Builder.CreateContext())
         {
             var rowId = s.Doc.RowIds[row];
             version = Convert.ToBase64String(await db.TableRows.AsNoTracking()
                 .Where(r => r.PeriodKeyValue == View && r.Id == rowId)
                 .Select(r => r.RowVersion).SingleAsync().ConfigureAwait(false));
+
+            // The value the slice would show: from the row of the month the cell is kept in.
+            var rowKey = s.RowKeys[row];
+            foreach (var (alias, _) in cells)
+            {
+                var columnId = s.ColumnIds[alias];
+                seen[alias] = await (
+                        from cell in db.CellValues.AsNoTracking()
+                        where cell.ColumnDefId == columnId
+                        join kept in db.TableRows.AsNoTracking()
+                            on new { P = cell.PeriodKeyValue, R = cell.TableRowId } equals new { P = kept.PeriodKeyValue, R = kept.Id }
+                        where kept.RowKeyValue == rowKey && !kept.IsDeleted
+                        orderby cell.PeriodKeyValue
+                        select cell.ValueNumeric)
+                    .FirstOrDefaultAsync().ConfigureAwait(false);
+            }
         }
 
         return await client.PatchAsJsonAsync(
@@ -478,6 +495,7 @@ public sealed class DependentMonthsApiTests(SqlServerFixture sql)
                         {
                             columnCode = s.ColumnCodes[c.Alias],
                             value = (object)c.Value.ToString(CultureInfo.InvariantCulture),
+                            expected = new { value = seen[c.Alias] },
                         }).ToArray(),
                     },
                 },

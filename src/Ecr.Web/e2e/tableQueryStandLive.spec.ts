@@ -39,15 +39,16 @@ for (const width of [1366, 1600]) {
     await page.goto(`/documents/${DocumentId}?periodKey=${PeriodKey}`);
     const grid = page.locator('revo-grid').first();
     await expect(grid.locator('revogr-data .rgCell').first()).toBeVisible({ timeout: 60_000 });
-    const bar = page.locator('[data-table-query-bar]').first();
-    await expect(bar).toBeVisible();
+    const bar = page.locator('[data-table-query-bar]').first(); // appears with the first condition
+    const add = page.locator('[data-grid-toolbar] [data-tq-add]').first();
+    await expect(add).toBeVisible();
     const size = sizes.sort((a, b) => b.rows * b.columns - a.rows * a.columns)[0] ?? { rows: 0, columns: 0 };
 
     const apiBefore: string[] = [];
     page.on('request', (request) => { if (request.url().includes('/api/')) apiBefore.push(request.url()); });
     const times: number[] = [];
     for (let i = 0; i < 10; i++) {
-      await bar.locator('[data-tq-add]').click();
+      await add.click();
       await page.locator('[data-tq-column]').first().click();
       await page.locator('[data-tq-operator]').selectOption('notEmpty');
       const t0 = Date.now();

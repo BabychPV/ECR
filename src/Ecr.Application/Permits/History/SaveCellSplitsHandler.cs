@@ -139,7 +139,7 @@ public sealed class SaveCellSplitsHandler(
                         [.. group.GroupBy(p => p.RowKey, StringComparer.Ordinal).Select(r => new PatchRow(
                             r.Key,
                             r.First().BaseVersion,
-                            [.. r.Select(p => new PatchCell(p.Column.Code, p.Total))]))]);
+                            [.. r.Select(p => new PatchCell(p.Column.Code, p.Total, Expected: p.Expected))]))]);
                     await patchCells.HandleAsync(patch, innerCt, first.Instance).ConfigureAwait(false);
                 }
             }
@@ -350,6 +350,7 @@ public sealed class SaveCellSplitsHandler(
         {
             Decision = decision,
             SegmentTarget = segmentTarget,
+            Expected = item.Expected,
         };
     }
 
@@ -374,5 +375,8 @@ public sealed class SaveCellSplitsHandler(
         /// за історією шапки.
         /// </summary>
         public RowSegmentTarget? SegmentTarget { get; init; }
+
+        /// <summary>The month value the user saw; it goes on with the total.</summary>
+        public ExpectedCellValue? Expected { get; init; }
     }
 }

@@ -30,6 +30,24 @@ for (const size of [
     await openPolicies(page);
 
     const editor = page.locator('[data-policy-editor]').first();
+    // The calendar arrives ~0.3 s after the window and makes it taller: measured before that, the footer looks fine (22.12: Save
+    // passed and Close, in the same footer, failed). Wait for the calendar, then for two equal measurements in a row.
+    await expect(page.locator('.ecr-polcal-axis .ecr-polcal-month-label').first()).toBeVisible({ timeout: 60_000 });
+    let previous = '';
+    await expect
+      .poll(
+        async () => {
+          const now = JSON.stringify(await page.locator('.ecr-policy-modal-content').boundingBox());
+          const settled = now === previous;
+          previous = now;
+          return settled;
+        },
+        { message: 'the dialog did not settle', intervals: [250] },
+      )
+      .toBe(true);
+    // Whatever policies the stand has: the tallest the window may get still ends on the screen.
+    const lowest = await page.locator('.ecr-policy-modal-content').evaluate((node) => node.getBoundingClientRect().top + Number.parseFloat(getComputedStyle(node).maxHeight));
+    expect(lowest, 'top + max-height of the dialog').toBeLessThanOrEqual(size.height);
     for (const name of [/^Save$/, /^Close$/]) {
       const button = editor.getByRole('button', { name });
       await expect(button).toBeVisible();

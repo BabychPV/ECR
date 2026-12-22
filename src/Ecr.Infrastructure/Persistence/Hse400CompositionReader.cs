@@ -73,15 +73,24 @@ public sealed class Hse400CompositionReader(
                     where !s.IsDeleted
                     join d in db.TableDefs.AsNoTracking() on s.Id equals d.SheetDefId
                     where readable.Contains(d.Id)
-                    select new { d.Id, d.Code, YearLayout = v.Layout == TemplateLayout.YearWithMonthColumns })
+                    select new { d.Id, d.Code, YearLayout = v.Layout == TemplateLayout.YearWithMonthColumns, d.ZeroInputMonthGivesZeroResults })
                 .ToListAsync(ct);
         }, ct).ConfigureAwait(false);
 
         var streamByTable = new Dictionary<int, string>();
         var yearLayoutTables = new HashSet<int>();
+
+        // integ-source-doc-reader-generic: tables whose all-zero input month gives zero results (TableDef data, not a rule for
+        // every source template).
+        var zeroMonthTables = new HashSet<int>();
         foreach (var table in allTables)
         {
             streamByTable[table.Id] = table.Code;
+            if (table.ZeroInputMonthGivesZeroResults)
+            {
+                zeroMonthTables.Add(table.Id);
+            }
+
             if (table.YearLayout)
             {
                 yearLayoutTables.Add(table.Id);
@@ -230,7 +239,7 @@ public sealed class Hse400CompositionReader(
                 rowCount,
                 rowStamp ?? [],
                 rowSum,
-                streamByTable,
+                streamByTable.ToDictionary(t => t.Key, t => zeroMonthTables.Contains(t.Key) ? $"{t.Value}|zero-month" : t.Value),
                 rowDefs.Select(r => (r.TableDefId, r.RowKeyValue, r.Ordinal, ExportOf(r.ExportName, r.ExportAliasesJson))),
                 monthColumns.Select(c => (c.Id, c.TableDefId, c.Code, (int)c.Month)),
                 currentRuns,
@@ -261,8 +270,7 @@ public sealed class Hse400CompositionReader(
                     SELECT c.TableRowId, c.ColumnDefId, c.ValueNumeric AS Value
                     FROM OPENJSON({rowsJson}) WITH (PeriodKey int '$[0]', TableRowId bigint '$[1]') AS r
                     INNER LOOP JOIN [doc].[CellValue] AS c ON c.PeriodKey = r.PeriodKey AND c.TableRowId = r.TableRowId
-                    -- bounded by the chosen rows (join above); `where` in lower case is how the LayerRules rule 6 guard sees it
-                    where c.ColumnDefId IN (SELECT CAST([value] AS int) FROM OPENJSON({columnsJson}))
+                    WHERE c.ColumnDefId IN (SELECT CAST([value] AS int) FROM OPENJSON({columnsJson}))
                       AND c.ValueNumeric IS NOT NULL
                       AND c.IsEmpty = 0
                     """).ToListAsync(ct).ConfigureAwait(false);
@@ -343,7 +351,7 @@ public sealed class Hse400CompositionReader(
             .ToHashSet();
         foreach (var ((year, tableDefId, month), allZero) in inputMonths)
         {
-            if (!allZero)
+            if (!allZero || !zeroMonthTables.Contains(tableDefId))
             {
                 continue;
             }
@@ -377,7 +385,8 @@ public sealed class Hse400CompositionReader(
             .Where(f => !f.Cell.IsCalculated && !kept.Contains(InputKeyOf(f)))
             .Select(f => new Hse400EmptyMonth(f.Year, f.Cell.Month, f.Cell.Stream))
             .ToHashSet();
-        var emptyMonths = Hse400EmptyMonths.Find(found.Select(f => f.Cell)).Where(m => !conflicted.Contains(m)).ToList();
+        var emptyMonths = Hse400EmptyMonths.Find(found.Where(f => zeroMonthTables.Contains(f.TableDefId)).Select(f => f.Cell))
+            .Where(m => !conflicted.Contains(m)).ToList();
 
         // ✎ no-hardcode-templates PR2: імена показників — з ДАНИХ рядків шаблону (RowDef.ExportName/ExportAliases), однаково
         // для будь-якого шаблону-джерела; склад рядків — версії шаблону документа цього року.
