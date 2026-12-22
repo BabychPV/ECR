@@ -93,12 +93,38 @@ public sealed class Hse400CompositionYearRangeTests(SqlServerFixture sql)
     }
 
     /// <summary>
+    /// The shape statement applies the rule of <see cref="SourceLinks.ReadableTableIds"/>: a deleted sheet, a deleted table, a table with
+    /// no month column, with a deleted one or with one without a number give nothing.
+    /// </summary>
+    [Theory]
+    [InlineData("none", true)]
+    [InlineData("UPDATE cfg.SheetDef SET IsDeleted = 1 WHERE Id = {1}", false)]
+    [InlineData("UPDATE cfg.TableDef SET IsDeleted = 1 WHERE Id = {0}", false)]
+    [InlineData("UPDATE cfg.ColumnDef SET IsMonthColumn = 0 WHERE TableDefId = {0}", false)]
+    [InlineData("UPDATE cfg.ColumnDef SET IsDeleted = 1 WHERE TableDefId = {0}", false)]
+    [InlineData("UPDATE cfg.ColumnDef SET MonthNumber = NULL WHERE TableDefId = {0}", false)]
+    public async Task The_shape_follows_the_rule_of_readable_tables(string change, bool readable)
+    {
+        var s = await ArrangeAsync(monthly: false, templateNamed: true);
+        if (change != "none")
+        {
+            await ExecAsync(string.Format(CultureInfo.InvariantCulture, change, s.Shape.TableDefId, s.Shape.SheetDefId));
+        }
+
+        await using var db = sql.CreateContext();
+        Assert.Equal(readable, (await SourceLinks.TableIdsAsync(db, s.Shape.TemplateId, CancellationToken.None)).Contains(s.Shape.TableDefId));
+        Assert.Equal(readable, (await ReadAsync(s, null)).Rows.Count > 0);
+        Assert.Equal(readable, (await ReadAsync(s, (Year, Year))).Rows.Count > 0);
+    }
+
+    /// <summary>
     /// Ceiling: logical reads of every statement with 1 and 10 other documents of the project (each 20 tables x 12 months) and with
-    /// 1 000 and 4 000 tables of other templates.
+    /// 3 000 and 6 000 tables of other templates.
     /// </summary>
     /// <remarks>
-    /// The catalogue starts large on purpose (13 000 columns; a live copy has about 150 000): in a nearly empty one a scan is cheaper
+    /// The catalogue starts large on purpose (39 000 columns; a live copy has about 150 000): in a nearly empty one a scan is cheaper
     /// than a seek, and the reads would show the size of the test database, not the shape of the statement.
+    /// Both sizes have the same index depth.
     /// </remarks>
     [Fact]
     public async Task Reads_do_not_grow_with_other_documents_and_templates()
@@ -118,7 +144,7 @@ public sealed class Hse400CompositionYearRangeTests(SqlServerFixture sql)
                     .AddTableAsync(other, TableLayoutKind.MonthsInColumns, 12)).TableDefId);
             }
 
-            await world.CloneTablesAsync(other, 1000);
+            await world.CloneTablesAsync(other, 3000);
             await world.AddConsumersAsync(s, other, tables, 1);
             var one = await world.ReadsAsync(s);
             await world.CloneTablesAsync(other, 3000);

@@ -73,32 +73,19 @@ public sealed class Hse400CompositionReader(
         // список кодів потоків; потік = код таблиці.
         // ✎ debts-1216-perf: опис шаблону (таблиці, місячні колонки, рядки, формули/прив'язки) у межах ОДНІЄЇ задачі перерахунку
         // не змінюється, а склад читається на кожну прив'язку × місяць (річний HSE400 — 12–14 разів) — раз на задачу (PerJobAsync).
-        // perf-issues-year-panel-1s: the DOCVALUE rule is asked for the tables of the source template only; over all tables of the
-        // database it read the month columns of every template.
-        var allTables = await PerJobAsync($"hse400-composition:tables:{templateCode}", () =>
-        {
-            var own =
-                from t in db.Templates.AsNoTracking()
-                where t.Code == templateCode
-                join v in db.TemplateVersions.AsNoTracking() on t.Id equals v.TemplateId
-                join s in db.SheetDefs.AsNoTracking() on v.Id equals s.TemplateVersionId
-                join d in db.TableDefs.AsNoTracking() on s.Id equals d.SheetDefId
-                select d.Id;
-            var readable = SourceLinks.ReadableTableIds(db).Where(id => own.Contains(id));
-            return (
-                    from t in db.Templates.AsNoTracking()
-                    where t.Code == templateCode
-                    join v in db.TemplateVersions.AsNoTracking() on t.Id equals v.TemplateId
-                    join s in db.SheetDefs.AsNoTracking() on v.Id equals s.TemplateVersionId
-                    where !s.IsDeleted
-                    join d in db.TableDefs.AsNoTracking() on s.Id equals d.SheetDefId
-                    where readable.Contains(d.Id)
-                    select new
-                    {
-                        TemplateId = t.Id, d.Id, d.Code, YearLayout = v.Layout == TemplateLayout.YearWithMonthColumns, d.ZeroInputMonthGivesZeroResults,
-                    })
-                .ToListAsync(ct);
-        }, ct).ConfigureAwait(false);
+        // perf-issues-year-panel-1s: from the source template down by seeks (TemplateVersion, SheetDef, TableDef, ColumnDef). As an EF query
+        // over SourceLinks.ReadableTableIds it scanned the tables and month columns of every template. The rule is the same one
+        // (a table with a month column); a test compares the two.
+        var allTables = await PerJobAsync($"hse400-composition:tables:{templateCode}", () => db.Database.SqlQuery<SourceTable>($"""
+                SELECT t.Id AS TemplateId, d.Id, d.Code, v.Layout, d.ZeroInputMonthGivesZeroResults
+                  FROM cfg.Template AS t
+                 INNER LOOP JOIN cfg.TemplateVersion AS v WITH (FORCESEEK) ON v.TemplateId = t.Id
+                 INNER LOOP JOIN cfg.SheetDef AS s WITH (FORCESEEK) ON s.TemplateVersionId = v.Id
+                 INNER LOOP JOIN cfg.TableDef AS d WITH (FORCESEEK) ON d.SheetDefId = s.Id
+                 WHERE t.Code = {templateCode} AND s.IsDeleted = 0 AND d.IsDeleted = 0
+                   AND EXISTS (SELECT 1 FROM cfg.ColumnDef AS c WITH (FORCESEEK)
+                                WHERE c.TableDefId = d.Id AND c.IsDeleted = 0 AND c.IsMonthColumn = 1 AND c.MonthNumber IS NOT NULL)
+                """).ToListAsync(ct), ct).ConfigureAwait(false);
 
         var streamByTable = new Dictionary<int, string>();
         var yearLayoutTables = new HashSet<int>();
@@ -114,7 +101,7 @@ public sealed class Hse400CompositionReader(
                 zeroMonthTables.Add(table.Id);
             }
 
-            if (table.YearLayout)
+            if (table.Layout == (byte)TemplateLayout.YearWithMonthColumns)
             {
                 yearLayoutTables.Add(table.Id);
             }
@@ -139,26 +126,26 @@ public sealed class Hse400CompositionReader(
                 select new SourceInstance(i.Id, i.DocumentId, i.TableDefId, i.PeriodKeyValue, project.PeriodKind == PeriodKind.Monthly))
             .ToListAsync(ct);
 
-        // The same list for a range of years, by key (PeriodKey, DocumentId, TableDefId): the periods come from the calendar of the
-        // project, the documents are those of the source template. A document keeps its template for life, and its instances are
-        // created only for tables of that template and periods of that calendar (RowStore). No template named (the main template of
-        // the project) - the document is asked too.
-        Task<List<SourceInstance>> InstancesOfYearsAsync((int From, int To) years)
+        // The same list for a range of years, by key (PeriodKey, DocumentId): the documents are those of the source template
+        // (IX_Document_Template), the periods come from the calendar of the project. A document keeps its template for life, and its
+        // instances are created only for tables of that template and periods of that calendar (RowStore). No template named (the main
+        // template of the project) - the document is asked too. The hints keep the order: otherwise every document of the project is read.
+        async Task<List<SourceInstance>> InstancesOfYearsAsync((int From, int To) years)
         {
             var (fromKey, toKey, templateId) = (years.From * 100, (years.To + 1) * 100, allTables[0].TemplateId);
-            return (
-                    from doc in db.Documents.AsNoTracking()
-                    where projectId == null || doc.ProjectId == projectId
-                    where doc.TemplateId == null || doc.TemplateId == templateId
-                    join project in db.Projects.AsNoTracking() on doc.ProjectId equals project.Id
-                    where !project.ExcludeFromSources
-                    join period in db.Periods.AsNoTracking() on doc.ProjectId equals period.ProjectId
-                    where period.PeriodKeyValue >= fromKey && period.PeriodKeyValue < toKey
-                    join i in db.TableInstances.AsNoTracking()
-                        on new { PeriodKey = period.PeriodKeyValue, DocumentId = doc.Id } equals new { PeriodKey = i.PeriodKeyValue, i.DocumentId }
-                    where tableIds.Contains(i.TableDefId) && i.SheetCopyId == null
-                    select new SourceInstance(i.Id, i.DocumentId, i.TableDefId, i.PeriodKeyValue, project.PeriodKind == PeriodKind.Monthly))
-                .ToListAsync(ct);
+            var read = await db.Database.SqlQuery<SourceInstance>($"""
+                    SELECT i.Id, i.DocumentId, i.TableDefId, i.PeriodKey AS PeriodKeyValue,
+                           CAST(CASE WHEN p.PeriodKind = {(byte)PeriodKind.Monthly} THEN 1 ELSE 0 END AS bit) AS Monthly
+                      FROM doc.Document AS src WITH (INDEX (IX_Document_Template), FORCESEEK)
+                     INNER LOOP JOIN doc.Project AS p ON p.Id = src.ProjectId
+                     INNER LOOP JOIN doc.Period AS per WITH (FORCESEEK) ON per.ProjectId = p.Id AND per.PeriodKey >= {fromKey} AND per.PeriodKey < {toKey}
+                     INNER LOOP JOIN doc.TableInstance AS i WITH (FORCESEEK (UQ_TableInstance (PeriodKey, DocumentId)))
+                           ON i.PeriodKey = per.PeriodKey AND i.DocumentId = src.Id
+                     WHERE (src.TemplateId = {templateId} OR src.TemplateId IS NULL)
+                       AND ({projectId} IS NULL OR src.ProjectId = {projectId})
+                       AND p.ExcludeFromSources = 0 AND i.SheetCopyId IS NULL
+                    """).ToListAsync(ct).ConfigureAwait(false);
+            return [.. read.Where(i => streamByTable.ContainsKey(i.TableDefId))];
         }
 
         // perf-recalc-source-scan, part 2: this list is a scan of doc.TableInstance; a job that writes NONE of the listed documents reads
@@ -594,6 +581,9 @@ public sealed class Hse400CompositionReader(
 
     /// <summary>Штамп рядків (<c>COUNT</c>, <c>MAX</c> і сума версій) для відбитка кешу.</summary>
     private sealed record RowStamp(long Cnt, byte[]? MaxVersion, decimal? SumVersion);
+
+    /// <summary>A readable table of the source template.</summary>
+    private sealed record SourceTable(int TemplateId, int Id, string Code, byte Layout, bool ZeroInputMonthGivesZeroResults);
 
     /// <summary>An original instance of a source table; <c>Monthly</c> - its project has month periods.</summary>
     private sealed record SourceInstance(long Id, long DocumentId, int TableDefId, int PeriodKeyValue, bool Monthly);
