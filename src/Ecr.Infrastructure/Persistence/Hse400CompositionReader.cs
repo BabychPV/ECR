@@ -99,6 +99,11 @@ public sealed class Hse400CompositionReader(
 
         if (streamByTable.Count == 0)
         {
+            if (logger is not null)
+            {
+                LogNoReadableTable(logger, templateCode, null);
+            }
+
             return new Hse400Composition([], [], []);
         }
 
@@ -485,6 +490,12 @@ public sealed class Hse400CompositionReader(
 
         return [.. found.Where((f, index) => !routedTables.Contains(f.TableDefId) || keep.Contains(index))];
     }
+
+    private static readonly Action<ILogger, string, Exception?> LogNoReadableTable =
+        LoggerMessage.Define<string>(
+            LogLevel.Warning,
+            new EventId(4002, "SourceWithoutMonthTables"),
+            "Source template {TemplateCode} has no table with month columns: nothing can be read from its documents.");
 
     private static readonly Action<ILogger, int, string, int, int, Exception?> LogOwnerConflict =
         LoggerMessage.Define<int, string, int, int>(
