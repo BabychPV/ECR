@@ -1,7 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { MantineProvider } from '@mantine/core';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { EcrApiError } from '@/api/client';
-import { renderWithQuery } from '@/test/render';
+import { putPendingEdit, resetPending } from '@/features/grid/pendingStore';
+import { renderWithQuery, testTheme } from '@/test/render';
 import { CellSplitDialog } from '../CellSplitDialog';
 import { permitGridMarksOf } from '../splitModel';
 import { historyOf, seaWaterRow } from './historyFixture';
@@ -24,6 +27,7 @@ vi.mock('@/features/permits/history/api', async (importOriginal) => ({
 
 afterEach(() => {
   cleanup();
+  resetPending();
   saveCellSplits.mockReset();
 });
 
@@ -101,6 +105,63 @@ describe('CellSplitDialog (j2)', () => {
 
     expect(dialog.textContent).toContain('permits.split.notNumber');
     expect((within(dialog).getByRole('button', { name: 'permits.split.save' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  /** The dialog over a cell that is re-read while it is open. */
+  function openOver(first: { version: string | null; seen: unknown }): { save: () => void; reread: (next: { version: string | null; seen: unknown }) => void } {
+    saveCellSplits.mockResolvedValue(historyOf());
+    const mark = permitGridMarksOf(historyOf(seaWaterRow()), 701, null).cells.get('R1:Feb') ?? null;
+    const at = (cell: { version: string | null; seen: unknown }) => (
+      <CellSplitDialog target={target} mark={mark} historyPending={false} rowLabel="Sea Water Intake" unit="t" baseVersion={cell.version} seen={cell.seen} onClose={vi.fn()} />
+    );
+    const client = new QueryClient();
+    const wrapped = (cell: { version: string | null; seen: unknown }) => (
+      <MantineProvider theme={testTheme}><QueryClientProvider client={client}>{at(cell)}</QueryClientProvider></MantineProvider>
+    );
+    const { rerender } = render(wrapped(first));
+    return {
+      reread: (next) => rerender(wrapped(next)),
+      save: () => fireEvent.click(screen.getByRole('button', { name: 'permits.split.save' })),
+    };
+  }
+  const sentItem = (): unknown => (saveCellSplits.mock.calls[0]?.[1] as { items: unknown[] }).items[0];
+
+  it('#1473: the month value changed by somebody else while the dialog is open - the save says what the person saw', async () => {
+    const dialog = openOver({ version: 'V1', seen: '12.4' });
+    dialog.reread({ version: 'V2', seen: '50' });
+    dialog.save();
+    await waitFor(() => expect(saveCellSplits).toHaveBeenCalled());
+
+    expect(sentItem()).toMatchObject({ baseVersion: 'V1', expected: { value: '12.4' } });
+  });
+
+  it('another cell of the row was saved meanwhile (own autosave): the current version, no conflict', async () => {
+    const dialog = openOver({ version: 'V1', seen: '12.4' });
+    dialog.reread({ version: 'V2', seen: '12.4000000000' });
+    dialog.save();
+    await waitFor(() => expect(saveCellSplits).toHaveBeenCalled());
+
+    expect(sentItem()).toMatchObject({ baseVersion: 'V2', expected: { value: '12.4000000000' } });
+  });
+
+  it('the person\'s own unsaved value of the month is saved while the dialog is open: no conflict', async () => {
+    putPendingEdit(41, 202602, { rowKey: 'R1', columnCode: 'Feb', value: '13', isEmpty: false, baseVersion: 'V1', before: '12.4' });
+    const dialog = openOver({ version: 'V1', seen: '12.4' });
+    dialog.reread({ version: 'V2', seen: '13' });
+    dialog.save();
+    await waitFor(() => expect(saveCellSplits).toHaveBeenCalled());
+
+    expect(sentItem()).toMatchObject({ baseVersion: 'V2', expected: { value: '13' } });
+  });
+
+  it('the row is not read yet (a page never loaded): Save waits for it instead of saying «the cell was empty»', async () => {
+    const dialog = openOver({ version: null, seen: null });
+    expect((screen.getByRole('button', { name: 'permits.split.save' }) as HTMLButtonElement).disabled).toBe(true);
+    dialog.reread({ version: 'V1', seen: '12.4' });
+    dialog.save();
+    await waitFor(() => expect(saveCellSplits).toHaveBeenCalled());
+
+    expect(sentItem()).toMatchObject({ baseVersion: 'V1', expected: { value: '12.4' } });
   });
 
   it('a refusal stays in the dialog (no close)', async () => {

@@ -9,6 +9,7 @@ import { testTheme } from '@/test/render';
 import { permitHistoryKey, type DocumentPermitHistory } from '../api';
 import { HeaderPermitSection } from '../HeaderPermitSection';
 import { HeaderSplitBanner } from '../HeaderSplitBanner';
+import { HeaderSplitDialog } from '../HeaderSplitDialog';
 import { headerSplitLinesOf, pendingRowsByTable } from '../headerSplitModel';
 import { seaWaterRow } from './historyFixture';
 
@@ -203,6 +204,33 @@ describe('HeaderSplitBanner (jh2/jh3)', () => {
       periodKey: 202602,
       items: [{ tableInstanceId: 51, rowKey: 'NO2', columnCode: 'Feb', baseVersion: 'V1', parts: ['12.6', '14.1'], expected: { value: null } }],
     });
+  });
+
+  it('#1473: a month value changed by somebody else while the dialog is open - the save says what the person saw; a row not read yet waits', async () => {
+    saveCellSplits.mockResolvedValue(history);
+    const line = headerSplitLinesOf(history, tables).find((candidate) => candidate.row.rowKey === 'NO2')!;
+    const slicesWith = (version: string, value: string): ReadonlyMap<number, TableSliceDto> =>
+      new Map([[51, { columns: [], rows: [{ rowKey: 'NO2', rowVersion: version, cells: { Feb: value } }] } as unknown as TableSliceDto]]);
+    const queries = client();
+    const dialogOver = (slices: ReadonlyMap<number, TableSliceDto>) => (
+      <MantineProvider theme={testTheme}>
+        <QueryClientProvider client={queries}>
+          <HeaderSplitDialog documentId={3} periodKey={202602} lines={[line]} slices={slices} onClose={vi.fn()} />
+        </QueryClientProvider>
+      </MantineProvider>
+    );
+    const { rerender } = render(dialogOver(new Map()));
+    const save = () => within(screen.getByRole('dialog')).getByRole('button', { name: 'permits.split.save' }) as HTMLButtonElement;
+    fireEvent.change(within(screen.getByRole('dialog')).getAllByRole('textbox')[0]!, { target: { value: '12.6' } });
+    expect(save().disabled).toBe(true);
+
+    rerender(dialogOver(slicesWith('V1', '26.7')));
+    expect(save().disabled).toBe(false);
+    rerender(dialogOver(slicesWith('V2', '50')));
+    fireEvent.click(save());
+    await waitFor(() => expect(saveCellSplits).toHaveBeenCalled());
+
+    expect((saveCellSplits.mock.calls[0]?.[1] as { items: unknown[] }).items[0]).toMatchObject({ baseVersion: 'V1', expected: { value: '26.7' } });
   });
 
   it('the history emptying while the dialog is open (the last save) keeps the same dialog: typed values stay, the save callback can still close it', async () => {
