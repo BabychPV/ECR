@@ -259,13 +259,18 @@ public enum IntegrationValueKind
 /// D-462 (Q-17, option A): cells of columns whose owner is a CLOSED period (the year anchor) were not written:
 /// <c>rowKey:columnCode@periodKey</c>; the rest of the batch was written. <c>null</c> — there are none.
 /// </param>
+/// <param name="SkippedApprovedMonth">
+/// Cells of shared columns of a year sheet that were not written because a month of the year is approved:
+/// <c>rowKey:columnCode</c>; the rest of the batch was written. <c>null</c> — there are none.
+/// </param>
 public sealed record IntegrationWriteResult(
     int Applied,
     IReadOnlyList<string> KeptManual,
     IReadOnlyList<string>? AwaitingConfirmation = null,
     IReadOnlyList<string>? WriteConflicts = null,
     IReadOnlyList<string>? Rejected = null,
-    IReadOnlyList<string>? SkippedClosedPeriod = null);
+    IReadOnlyList<string>? SkippedClosedPeriod = null,
+    IReadOnlyList<string>? SkippedApprovedMonth = null);
 
 /// <summary>
 /// Collection coverage log (<c>itg.CollectionCoverage</c>).

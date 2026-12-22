@@ -9,6 +9,7 @@ using Ecr.Domain.Entities.External;
 using Ecr.Domain.Entities.Integration;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
+using Ecr.Domain.Errors;
 using Ecr.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
@@ -600,6 +601,7 @@ public sealed partial class RowWindowFetchJob(
         Mark(items, written.KeptManual, RowWindowValueStatus.KeptManual, null);
         Mark(items, written.WriteConflicts ?? [], RowWindowValueStatus.SourceError, WriteConflictCode);
         Mark(items, written.AwaitingConfirmation ?? [], RowWindowValueStatus.SourceError, NeedsConfirmationCode);
+        Mark(items, written.SkippedApprovedMonth ?? [], RowWindowValueStatus.SourceError, ErrorCodes.AccessDenied);
     }
 
     private static void MarkRejected(List<Item> items, string rowKey, Exception ex)

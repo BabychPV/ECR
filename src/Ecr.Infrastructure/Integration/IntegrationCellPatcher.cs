@@ -278,7 +278,8 @@ public sealed class IntegrationCellPatcher(
                     if (plan.Rows.Count == 0)
                     {
                         target.Written = new IntegrationWriteResult(
-                            0, plan.Kept, plan.AwaitingConfirmation, Rejected: RejectedOf(plan), SkippedClosedPeriod: ClosedOf(plan));
+                            0, plan.Kept, plan.AwaitingConfirmation, Rejected: RejectedOf(plan), SkippedClosedPeriod: ClosedOf(plan),
+                            SkippedApprovedMonth: ApprovedOf(plan));
                         continue;
                     }
 
@@ -308,7 +309,8 @@ public sealed class IntegrationCellPatcher(
                 if (outcomes[i].Refusal is not { } refusal)
                 {
                     target.Written = new IntegrationWriteResult(
-                        plan.Applied, plan.Kept, plan.AwaitingConfirmation, Rejected: RejectedOf(plan), SkippedClosedPeriod: ClosedOf(plan));
+                        plan.Applied, plan.Kept, plan.AwaitingConfirmation, Rejected: RejectedOf(plan), SkippedClosedPeriod: ClosedOf(plan),
+                            SkippedApprovedMonth: ApprovedOf(plan));
                     continue;
                 }
 
@@ -323,7 +325,8 @@ public sealed class IntegrationCellPatcher(
                             plan.AwaitingConfirmation,
                             [.. plan.Rows.SelectMany(r => r.Cells.Select(c => $"{r.RowKey}:{c.ColumnCode}"))],
                             RejectedOf(plan),
-                            ClosedOf(plan));
+                            ClosedOf(plan),
+                            ApprovedOf(plan));
                         continue;
                     }
 
@@ -347,6 +350,8 @@ public sealed class IntegrationCellPatcher(
     }
 
     private static List<string>? RejectedOf(WritePlan plan) => plan.Rejected.Count == 0 ? null : plan.Rejected;
+
+    private static List<string>? ApprovedOf(WritePlan plan) => plan.SkippedApproved.Count == 0 ? null : plan.SkippedApproved;
 
     private static List<string>? ClosedOf(WritePlan plan) => plan.SkippedClosed.Count == 0 ? null : plan.SkippedClosed;
 
@@ -442,7 +447,8 @@ public sealed class IntegrationCellPatcher(
         int Applied,
         List<string> AwaitingConfirmation,
         List<string> Rejected,
-        List<string> SkippedClosed);
+        List<string> SkippedClosed,
+        List<string> SkippedApproved);
 
     /// <summary>Q-17 routing of the table: the table description and the monthly project document.</summary>
     private sealed record Routing(TableDef Table, MonthRoutingDocument Document);
@@ -582,12 +588,14 @@ public sealed class IntegrationCellPatcher(
             }).ConfigureAwait(false);
         }
 
-        // 5. Human confirmation (FR-2.16) — two batch decisions of the access service.
-        var awaitingOf = await AwaitingConfirmationAsync([.. targets.Where(t => t.Pending)], changedOf, ct).ConfigureAwait(false);
+        // 5. Human confirmation (FR-2.16) and shared values of a year with an approved month — two batch decisions of the
+        // access service.
+        var (awaitingOf, approvedOf) = await WithheldAsync([.. targets.Where(t => t.Pending)], changedOf, ct).ConfigureAwait(false);
 
         foreach (var target in targets.Where(t => t.Pending))
         {
             var awaiting = awaitingOf.GetValueOrDefault(target) ?? [];
+            var approved = approvedOf.GetValueOrDefault(target) ?? [];
             var rows = new List<PatchRow>();
             var applied = 0;
 
@@ -596,7 +604,8 @@ public sealed class IntegrationCellPatcher(
                 target.Existing.TryGetValue(group.Key, out var row);
 
                 var patchCells = group
-                    .Where(c => !awaiting.Contains($"{c.Cell.RowKey}:{c.Column.Code}"))
+                    .Where(c => !awaiting.Contains($"{c.Cell.RowKey}:{c.Column.Code}")
+                                && !approved.Contains($"{c.Cell.RowKey}:{c.Column.Code}"))
                     .Select(c => new PatchCell(c.Column.Code, c.Cell.Value))
                     .ToList();
 
@@ -618,7 +627,8 @@ public sealed class IntegrationCellPatcher(
                 applied,
                 [.. awaiting.Order(StringComparer.Ordinal)],
                 [.. rejectedOf[target].Order(StringComparer.Ordinal)],
-                closedOf[target]);
+                closedOf[target],
+                [.. approved.Order(StringComparer.Ordinal)]);
         }
     }
 
@@ -927,23 +937,26 @@ public sealed class IntegrationCellPatcher(
     /// will make its decision — we do not repeat the rules here. The remaining refusals
     /// (closed period, submitted sheet, calculated column) are given by the handler, as
     /// before: here only what the handler WOULD have allowed without
-    /// a confirmation that was not given is filtered out.
+    /// a confirmation that was not given is filtered out, and the shared values of a year sheet with an
+    /// approved month (<c>DependentMonthsLocked</c>): the handler refuses the whole batch for one such cell, and the
+    /// values of the open month would be lost with it.
     ///
     /// ⚠ Zero queries when there is nothing to write: the mapping scope guard
     /// (<c>MaterializeMappingScopeTests</c>) runs the patcher without access services.
     /// ✎ D-603 (batch): one instance — one-at-a-time decisions, as before; several — two batch decisions per call.
     /// </remarks>
-    private async Task<Dictionary<Target, HashSet<string>>> AwaitingConfirmationAsync(
+    private async Task<(Dictionary<Target, HashSet<string>> Awaiting, Dictionary<Target, HashSet<string>> Approved)> WithheldAsync(
         List<Target> targets,
         Dictionary<Target, List<(PlannedCell Cell, ColumnDef Column)>> changedOf,
         CancellationToken ct)
     {
         var result = new Dictionary<Target, HashSet<string>>();
+        var approvedOf = new Dictionary<Target, HashSet<string>>();
         var asking = targets.Where(t => changedOf.TryGetValue(t, out var changed) && changed.Count > 0).ToList();
 
         if (asking.Count == 0)
         {
-            return result;
+            return (result, approvedOf);
         }
 
         var userId = currentUser.UserId
@@ -1015,14 +1028,24 @@ public sealed class IntegrationCellPatcher(
         foreach (var target in asking)
         {
             var awaiting = new HashSet<string>(StringComparer.Ordinal);
+            var approved = new HashSet<string>(StringComparer.Ordinal);
 
             if (cellDecisions.TryGetValue(target.TableInstanceId, out var decisions))
             {
                 foreach (var (rowKey, code, address) in inExistingOf[target])
                 {
-                    if (decisions.TryGetValue(address, out var decision) && decision.RequiresConfirmation)
+                    if (!decisions.TryGetValue(address, out var decision))
+                    {
+                        continue;
+                    }
+
+                    if (decision.RequiresConfirmation)
                     {
                         awaiting.Add($"{rowKey}:{code}");
+                    }
+                    else if (decision is { IsAllowed: false, Reason: EditDenyReason.DependentMonthsLocked })
+                    {
+                        approved.Add($"{rowKey}:{code}");
                     }
                 }
             }
@@ -1041,9 +1064,10 @@ public sealed class IntegrationCellPatcher(
             }
 
             result[target] = awaiting;
+            approvedOf[target] = approved;
         }
 
-        return result;
+        return (result, approvedOf);
     }
 
     /// <summary>Effective values of candidate cells in existing rows — one read per call.</summary>

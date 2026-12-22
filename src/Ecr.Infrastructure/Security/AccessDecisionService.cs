@@ -2434,7 +2434,9 @@ public sealed class AccessDecisionService(
         // like it the LAST rule. Not for colour or row deletion and not for the cells of a new row (they stay on the
         // aggregate of the year, as before).
         var sharedYearInput = annualPeriods is not null && !ignoreColumnFlags && !newRow;
-        if (sharedYearInput && slice.ApprovedMonths.Count > 0)
+        var sharedByIntegration = profile.IsIntegrationWriter
+                                  && !column.IsMonthColumn && !column.IsComputed && !ignoreColumnFlags && !newRow;
+        if ((sharedYearInput || sharedByIntegration) && slice.ApprovedMonths.Count > 0)
         {
             decision = DependentMonthsRule.Apply(
                 decision,
@@ -2851,6 +2853,10 @@ public sealed class AccessDecisionService(
         var result = new Dictionary<long, SliceContext>(instances.Count);
         var dependentsByVersion = new Dictionary<int, GeneralInputDependents>();
 
+        // fx-integration-approved-month: approved months of the documents, one read per call, only for an integration write
+        // into a year sheet.
+        Dictionary<(long DocumentId, int Year, SheetKey Sheet), List<int>>? integrationApproved = null;
+
         var groups = instances.GroupBy(i => (i.DocumentId, i.PeriodKeyValue)).ToList();
 
         // ✎ D-603/D-118 (пакет синку PI): кілька груп — знімки, умови доступу, стани аркушів, передачі, правила періоду й
@@ -3024,6 +3030,18 @@ public sealed class AccessDecisionService(
                     && !profile.IsSimulation
                     && instanceTable is not null
                     && columns.Any(c => c.IsMonthColumn && c.MonthNumber is { } m && m != periodKey.Sequence);
+
+                // fx-integration-approved-month: an integration write stays on the state of its own period, with one exception:
+                // the shared values of a year sheet belong to every month, so an approved month refuses them.
+                if (profile.IsIntegrationWriter
+                    && !snapshot.WorkflowNone
+                    && instanceTable is { LayoutKind: TableLayoutKind.MonthsInColumns or TableLayoutKind.PerPeriodInstance }
+                    && monthRouter?.AppliesToTable(instanceTable) == true)
+                {
+                    integrationApproved ??= await ApprovedMonthsAsync(
+                        [.. instances.Select(i => i.DocumentId).Distinct()], ct).ConfigureAwait(false);
+                    approvedMonths = integrationApproved.GetValueOrDefault((documentId, periodKey.Year, sheetKey)) ?? [];
+                }
 
                 // ✎ D-474: маршрутизація — властивість версії шаблону, тож питаємо про ТАБЛИЦЮ, а не про прапор.
                 var annualRouting = isMonthsTable && monthRouter?.AppliesToTable(instanceTable!) == true;
@@ -3626,6 +3644,22 @@ public sealed class AccessDecisionService(
             project.WindowOffsetDays, systemDefault, project.TimeZoneId, instancePeriod.Year, now, project.Rule?.WindowOffsetDays);
 
         return new MonthEnvironment(instancePeriod.Year, states, yearWindow);
+    }
+
+    /// <summary>Approved months (period keys, ascending) of the sheets and sheet copies of the documents, by year. One query.</summary>
+    private async Task<Dictionary<(long DocumentId, int Year, SheetKey Sheet), List<int>>> ApprovedMonthsAsync(
+        List<long> documentIds, CancellationToken ct)
+    {
+        var rows = await db.ApprovalStates
+            .AsNoTracking()
+            .Where(a => documentIds.Contains(a.DocumentId) && a.Status == DocumentStatus.Approved)
+            .Select(a => new { a.DocumentId, a.SheetDefId, a.SheetCopyId, a.PeriodKey })
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+
+        return rows
+            .GroupBy(r => (r.DocumentId, new PeriodKey(r.PeriodKey).Year, new SheetKey(r.SheetDefId, r.SheetCopyId)))
+            .ToDictionary(g => g.Key, g => g.Select(r => r.PeriodKey).Order().ToList());
     }
 
     /// <summary>

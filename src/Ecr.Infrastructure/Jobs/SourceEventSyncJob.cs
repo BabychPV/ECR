@@ -11,6 +11,7 @@ using Ecr.Domain.Entities.External;
 using Ecr.Domain.Entities.Integration;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
+using Ecr.Domain.Errors;
 using Ecr.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
@@ -1992,6 +1993,12 @@ public sealed partial class SourceEventSyncJob(
                     : CoverageDetails.EventWritePartial(ev.EventId, item.RowKey)));
         }
 
+        events.AddRange(outcome.ApprovedMonth.Select(column => new CoverageEvent(
+            map.SourceEntityId,
+            periodKey,
+            CollectionCoverage.SkippedWriteConflict,
+            CoverageDetails.CellRejected($"{item.RowKey}:{column}", ErrorCodes.AccessDenied))));
+
         if (!outcome.RowExists)
         {
             if (outcome.RowLimit)
@@ -2255,6 +2262,14 @@ public sealed partial class SourceEventSyncJob(
             }
         }
 
+        foreach (var approved in result.SkippedApprovedMonth ?? [])
+        {
+            if (Split(approved) is { } parts && outcomes.TryGetValue(parts.RowKey, out var o))
+            {
+                o.ApprovedMonth.Add(parts.Column);
+            }
+        }
+
         foreach (var awaiting in result.AwaitingConfirmation ?? [])
         {
             if (Split(awaiting) is { } parts && outcomes.TryGetValue(parts.RowKey, out var o))
@@ -2411,6 +2426,9 @@ public sealed partial class SourceEventSyncJob(
         public bool WriteConflict { get; set; }
 
         public bool Awaiting { get; set; }
+
+        /// <summary>Shared columns of a year sheet left as they were because a month of the year is approved.</summary>
+        public List<string> ApprovedMonth { get; } = [];
 
         public string? Failure { get; set; }
 

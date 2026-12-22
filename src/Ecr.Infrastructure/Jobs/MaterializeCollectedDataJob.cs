@@ -440,6 +440,11 @@ public sealed partial class MaterializeCollectedDataJob(
             task.SourceEntityId, periodKey, CollectionCoverage.SkippedPeriodClosed,
             CoverageDetails.OwnerPeriodClosed(cell))));
 
+        // fx-integration-approved-month: a shared value of a year with an approved month is not written, and not silently.
+        events.AddRange((written.SkippedApprovedMonth ?? []).Select(cell => new CoverageEvent(
+            task.SourceEntityId, periodKey, CollectionCoverage.SkippedWriteConflict,
+            CoverageDetails.CellRejected(cell, ErrorCodes.AccessDenied))));
+
         events.AddRange(rejected.Select(cell => new CoverageEvent(
             task.SourceEntityId, periodKey, CollectionCoverage.SkippedWriteConflict,
             CoverageDetails.CellRejected(cell.Cell, cell.Code))));
@@ -538,6 +543,7 @@ public sealed partial class MaterializeCollectedDataJob(
         var awaiting = new List<string>();
         var conflicts = new List<string>();
         var closed = new List<string>();
+        var approved = new List<string>();
         var refused = new List<(IntegrationCellValue Cell, string Code)>();
 
         foreach (var cell in cells)
@@ -553,6 +559,7 @@ public sealed partial class MaterializeCollectedDataJob(
                 awaiting.AddRange(one.AwaitingConfirmation ?? []);
                 conflicts.AddRange(one.WriteConflicts ?? []);
                 closed.AddRange(one.SkippedClosedPeriod ?? []);
+                approved.AddRange(one.SkippedApprovedMonth ?? []);
             }
             catch (Exception ex) when (IsCellVerdict(ex))
             {
@@ -577,7 +584,7 @@ public sealed partial class MaterializeCollectedDataJob(
                 r.Code))
             .ToList();
 
-        return (new IntegrationWriteResult(applied, kept, awaiting, conflicts, SkippedClosedPeriod: closed), rejected);
+        return (new IntegrationWriteResult(applied, kept, awaiting, conflicts, SkippedClosedPeriod: closed, SkippedApprovedMonth: approved), rejected);
     }
 
     /// <summary>Відмова через поданий чи затверджений аркуш (причина відмови в подробицях — ім'я причини обробника).</summary>

@@ -222,6 +222,49 @@ public sealed class PiCollectionEndToEndTests(SqlServerFixture sql)
     }
 
     /// <summary>
+    /// January of the year sheet is approved, October is open: the collection writes the October value, leaves the shared
+    /// value (it belongs to January too) as it is, and says so in the coverage log. The job does not fail, now or on the
+    /// next collection.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-integration-approved-month")]
+    public async Task Approved_month_keeps_the_shared_value_and_the_open_month_is_still_collected()
+    {
+        var october = new DateTime(2026, 10, 10, 0, 0, 0, DateTimeKind.Utc);
+        var from = new DateTime(2026, 10, 1, 0, 0, 0, DateTimeKind.Utc);
+        var to = new DateTime(2026, 10, 20, 0, 0, 0, DateTimeKind.Utc);
+        var pi = new FakePi();
+        pi.Set(Flow, october, 3m);
+        pi.Set("E1|Plain", october, 9m);
+
+        var stand = await ArrangeAsync(pi, routing: true);
+        using var app = stand.App;
+
+        try
+        {
+            await stand.ReadColumnAByFormulaAsync();
+            await stand.CollectAsync(from, to);
+            Assert.Equal([(202601, 9m)], await stand.StoredAsync(stand.ColumnA));
+
+            await stand.ApproveAsync(202601);
+            pi.Set(Flow, october, 5m);
+            pi.Set("E1|Plain", october, 12m);
+            await stand.CollectAsync(from, to);
+
+            Assert.Equal([(202610, 5m)], await stand.StoredAsync(stand.MonthColumn!.Value));
+            Assert.Equal([(202601, 9m)], await stand.StoredAsync(stand.ColumnA));
+            var events = await stand.CoverageEventsAsync(Ecr.Domain.Entities.Integration.CollectionCoverage.SkippedWriteConflict);
+            Assert.Contains(events, e => e.Contains(stand.ColumnACode, StringComparison.Ordinal)
+                                         && e.Contains("ECR-ACCS-0403", StringComparison.Ordinal));
+        }
+        finally
+        {
+            await stand.DeactivateAsync();
+        }
+    }
+
+    /// <summary>
     /// ✎ D-462 (Q-17, варіант A рішення власника продукту): якір року ЗАКРИТИЙ — колонка відкритого жовтня
     /// записується, колонка якоря не чіпається, у журналі покриття подія з коміркою й періодом, прогін не падає.
     /// </summary>
@@ -755,6 +798,31 @@ public sealed class PiCollectionEndToEndTests(SqlServerFixture sql)
             await using var db = builder.CreateContext();
             var state = new Ecr.Domain.Entities.Workflow.ApprovalState(doc.DocumentId, doc.SheetDefId, doc.PeriodKey.Value);
             state.Submit(userId, DateTime.UtcNow);
+            db.ApprovalStates.Add(state);
+            await db.SaveChangesAsync();
+        }
+
+        /// <summary>A formula of December reads column A: an approved month then refuses its edit (B79).</summary>
+        public async Task ReadColumnAByFormulaAsync()
+        {
+            await using var db = builder.CreateContext();
+            var formula = new Ecr.Domain.Entities.Configuration.FormulaDef(
+                doc.TableDefId, FormulaScope.Column, $"[{ColumnACode}] * 2", ExpressionDialect.Template);
+            formula.AssignColumn(doc.MonthColumnDefIds[11]);
+            db.FormulaDefs.Add(formula);
+            await db.SaveChangesAsync();
+            db.FormulaDependencies.Add(Ecr.Domain.Entities.Configuration.FormulaDependency.ForFormula(
+                formula.Id, dependsOnKind: 0, doc.TableDefId, rowKey: null, ColumnA, filterJson: null, periodOffset: null, sortOrder: 0));
+            await db.SaveChangesAsync();
+        }
+
+        /// <summary>The sheet of the document is approved for the month <paramref name="periodKey"/>.</summary>
+        public async Task ApproveAsync(int periodKey)
+        {
+            await using var db = builder.CreateContext();
+            var state = new Ecr.Domain.Entities.Workflow.ApprovalState(doc.DocumentId, doc.SheetDefId, periodKey);
+            state.Submit(userId, DateTime.UtcNow);
+            state.Approve(userId, DateTime.UtcNow);
             db.ApprovalStates.Add(state);
             await db.SaveChangesAsync();
         }
