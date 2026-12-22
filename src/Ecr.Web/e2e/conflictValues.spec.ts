@@ -167,7 +167,7 @@ async function covered(page: Page, panel: Locator): Promise<string[]> {
   await under(panel.getByTestId('grid-conflict-keep'), '«Keep mine»');
   await under(panel.getByTestId('grid-conflict-discard'), '«Discard mine»');
   await under(page.getByTestId('grid-status-bar').first(), 'status line under the table');
-  await under(page.locator('nav button, nav a').last(), 'last item of the menu');
+  await under(page.locator('nav').locator('button:visible, a:visible').last(), 'last item of the menu');
   found.push(
     ...(await panel.evaluate((element) => {
       const problems: string[] = [];
