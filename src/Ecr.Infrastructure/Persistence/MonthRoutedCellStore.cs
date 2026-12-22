@@ -335,7 +335,12 @@ public sealed class MonthRoutedCellStore(
     /// </para>
     /// <para>
     /// The month columns come from the configuration into <c>@k</c> (small, the build side of the hash join): a month column counts in
-    /// the period of its month, any column in the anchor of the year.
+    /// the period of its month, any column in the anchor of the year. They are looked up once per table, not once per month.
+    /// </para>
+    /// <para>
+    /// The model's conversions do not apply to a SQL text: <c>ValueRegistryEntryId</c> is <c>int</c> in the table and <c>long</c> in
+    /// <see cref="MonthOwnerCellRow"/>, hence the <c>CAST</c>. <c>MAXDOP 1</c> is written here because
+    /// <see cref="RecalcQueryHintInterceptor"/> leaves batches alone; a read by keys gains nothing from a parallel plan.
     /// </para>
     /// </remarks>
     internal const string OwnerCellsSql = """
@@ -350,12 +355,14 @@ public sealed class MonthRoutedCellStore(
         DECLARE @k TABLE (ColumnDefId int NOT NULL PRIMARY KEY, MonthNumber int NOT NULL);
         INSERT @k (ColumnDefId, MonthNumber)
         SELECT cd.Id, cd.MonthNumber
-          FROM cfg.ColumnDef AS cd
-         WHERE cd.IsMonthColumn = 1 AND cd.MonthNumber IS NOT NULL AND cd.TableDefId IN (SELECT TableDefId FROM @i);
+          FROM (SELECT DISTINCT TableDefId FROM @i WHERE IsAnchor = 0) AS t
+          JOIN cfg.ColumnDef AS cd ON cd.TableDefId = t.TableDefId
+         WHERE cd.IsMonthColumn = 1 AND cd.MonthNumber IS NOT NULL;
 
         SELECT TOP (@top)
                c.PeriodKey AS [OwnerPeriodKey], r.Id AS RowId, r.RowKey, c.ColumnDefId, c.TableDefId, c.ValueString, c.ValueNumeric,
-               c.ValueDate, c.ValueBool, c.ValueRegistryEntryId, c.ValueUnitId, c.IsEmpty, CAST(0 AS bit) AS IsCalculated
+               c.ValueDate, c.ValueBool, CAST(c.ValueRegistryEntryId AS bigint) AS ValueRegistryEntryId, c.ValueUnitId, c.IsEmpty,
+               CAST(0 AS bit) AS IsCalculated
           FROM @k AS k
          RIGHT HASH JOIN (@i AS i
                           INNER LOOP JOIN doc.TableRow AS r
@@ -363,7 +370,8 @@ public sealed class MonthRoutedCellStore(
                           INNER LOOP JOIN doc.CellValue AS c
                              ON c.PeriodKey = r.PeriodKey AND c.TableRowId = r.Id AND c.IsCalculated = 0)
             ON k.ColumnDefId = c.ColumnDefId AND k.MonthNumber = c.PeriodKey % 100
-         WHERE i.IsAnchor = 1 OR k.ColumnDefId IS NOT NULL;
+         WHERE i.IsAnchor = 1 OR k.ColumnDefId IS NOT NULL
+        OPTION (MAXDOP 1);
         """;
 
     /// <summary>

@@ -712,10 +712,13 @@ public sealed class NormalizedCellStore(EcrDbContext db, ArchiveAwareCellReader?
     /// The seek is per row, not per address: a row is on one or two pages, and a wide request (recalculation, a sheet) asks for many
     /// columns of the same row. The columns are filtered by the hash join, the exact addresses in memory.
     /// </para>
+    /// <para>
+    /// <c>CAST</c>: the entry id is <c>int</c> in the table and <c>long</c> in the code; the model's conversion does not apply to a SQL text.
+    /// </para>
     /// </remarks>
     internal const string CellsOfRowsSql = """
         SELECT c.PeriodKey AS PeriodKeyValue, c.TableRowId, c.ColumnDefId, c.ValueString, c.ValueNumeric, c.ValueDate, c.ValueBool,
-               c.ValueRegistryEntryId, c.ValueUnitId, c.IsCalculated, c.IsEmpty
+               CAST(c.ValueRegistryEntryId AS bigint) AS ValueRegistryEntryId, c.ValueUnitId, c.IsCalculated, c.IsEmpty
           FROM OPENJSON(@columns) WITH (c int '$') AS k
          INNER HASH JOIN (OPENJSON(@rows) WITH (p int '$[0]', r bigint '$[1]') AS w
                           INNER LOOP JOIN [doc].[CellValue] AS c ON c.PeriodKey = w.p AND c.TableRowId = w.r)
