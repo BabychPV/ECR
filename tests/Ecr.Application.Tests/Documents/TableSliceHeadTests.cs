@@ -59,9 +59,9 @@ public sealed class TableSliceHeadTests
         // ✎ perf-open (all1217): і «можна фарбувати» — лише свої рядки, не весь зріз; запис і фарбування — ОДНИМ викликом
         // (один контекст зрізу на сторінку).
         await f.Access.DidNotReceive().CanStyleSliceAsync(Arg.Any<AccessProfile>(), TableInstance, Arg.Any<CancellationToken>());
-        await f.Access.Received(1).SliceRowsDecisionsAsync(
-            Arg.Any<AccessProfile>(), TableInstance,
-            Arg.Is<IReadOnlySet<long>>(ids => ids.Count == 3 && head.Rows.All(r => ids.Contains(f.RowIds[r.RowKey]))),
+        await f.Access.Received(1).PageDecisionsAsync(
+            Arg.Any<AccessProfile>(), Arg.Is<TableInstanceRef>(i => i.TableInstanceId == TableInstance), Arg.Any<DocumentReadScope>(),
+            Arg.Is<IReadOnlyDictionary<long, string>>(keys => keys.Count == 3 && head.Rows.All(r => keys[f.RowIds[r.RowKey]] == r.RowKey)),
             Arg.Any<CancellationToken>());
 
         // doc-server-paging PR 1: the order is the index-only id read, the version and orphan flag are read for the page
@@ -116,9 +116,9 @@ public sealed class TableSliceHeadTests
         // Кожна сторінка — права лише своїх рядків.
         foreach (var (slice, _) in pages)
         {
-            await f.Access.Received(1).SliceRowsDecisionsAsync(
-                Arg.Any<AccessProfile>(), TableInstance,
-                Arg.Is<IReadOnlySet<long>>(ids => ids.Count == slice.Rows.Count && slice.Rows.All(r => ids.Contains(f.RowIds[r.RowKey]))),
+            await f.Access.Received(1).PageDecisionsAsync(
+                Arg.Any<AccessProfile>(), Arg.Is<TableInstanceRef>(i => i.TableInstanceId == TableInstance), Arg.Any<DocumentReadScope>(),
+                Arg.Is<IReadOnlyDictionary<long, string>>(keys => keys.Count == slice.Rows.Count && slice.Rows.All(r => keys.ContainsKey(f.RowIds[r.RowKey]))),
                 Arg.Any<CancellationToken>());
         }
 
@@ -314,7 +314,9 @@ public sealed class TableSliceHeadTests
                 Arg.Any<AccessProfile>(), TableInstance, Arg.Any<PeriodKey>(), Arg.Any<IReadOnlyCollection<CellAddress>>(),
                 Arg.Any<CancellationToken>())
             .Returns(new Dictionary<CellAddress, EditDecision>());
-        access.SliceRowsDecisionsAsync(Arg.Any<AccessProfile>(), TableInstance, Arg.Any<IReadOnlySet<long>>(), Arg.Any<CancellationToken>())
+        access.PageDecisionsAsync(
+                Arg.Any<AccessProfile>(), Arg.Any<TableInstanceRef>(), Arg.Any<DocumentReadScope>(), Arg.Any<IReadOnlyDictionary<long, string>>(),
+                Arg.Any<CancellationToken>())
             .Returns(new SliceRowsDecisions(new Dictionary<CellAddress, EditDecision>(), new Dictionary<CellAddress, EditDecision>()));
         access.ReadScopeAsync(Arg.Any<AccessProfile>(), Arg.Any<long>(), Arg.Any<CancellationToken>())
             .Returns(async _ => ReadScopes.Everything(await metadata.GetAsync(2, CancellationToken.None)));

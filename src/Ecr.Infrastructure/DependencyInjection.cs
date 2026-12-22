@@ -145,6 +145,7 @@ public static class DependencyInjection
             sp.GetRequiredService<EcrDbContext>())
         {
             OwnerPrefetchMaxCells = ownerPrefetchMaxCells,
+            PageCells = new PageCellReader(sp.GetRequiredService<EcrDbContext>(), sp.GetRequiredService<ArchiveAwareCellReader>()),
         });
         services.AddScoped<ICellStyleStore, CellStyleStore>();
 
@@ -161,6 +162,7 @@ public static class DependencyInjection
         services.AddScoped<ICellSourceCatalog, CellSourceCatalog>(); // ✎ D-603: прив'язки комірок до PI і значення PI
         services.AddScoped<IRowStore, RowStore>();
         services.AddScoped<ITableRowStateReader, TableRowStateReader>(); // doc-server-paging: page row state by id
+        services.AddScoped<ITableTotalsReader, TableTotalsReader>(); // doc-server-paging §4: version mark and SQL sums
         services.AddScoped<IDocumentHeaderStore, DocumentHeaderStore>();
         services.AddScoped<ITableFillStore, TableFillStore>();
         services.AddScoped<IDocumentListSummaryStore, DocumentListSummaryStore>();

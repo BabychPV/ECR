@@ -5,6 +5,7 @@ using Ecr.TestKit;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Internal;
 
 namespace Ecr.Api.Tests;
 
@@ -25,13 +26,22 @@ internal static class PinnedCaches
 
     /// <summary>The application with 30-minute windows.</summary>
     /// <param name="sql">Database.</param>
+    /// <param name="stampCacheSeconds">Session stamp cache; 0 - the two session reads are part of every request.</param>
     /// <returns>The application.</returns>
-    public static EcrApiFactory Create(SqlServerFixture sql) => new(sql, revisionWindow: Window)
+    public static EcrApiFactory Create(SqlServerFixture sql, int stampCacheSeconds = 0) => new(sql, stampCacheSeconds, Window)
     {
-        ExtraServices = services => services.AddSingleton<IIdleTimeoutPolicy>(sp => new IdleTimeoutPolicy(
-            sp.GetRequiredService<IServiceScopeFactory>(),
-            sp.GetRequiredService<IConfiguration>(),
-            new StoppedClock(DateTime.UtcNow))),
+        ExtraServices = services =>
+        {
+            // The defaults of the project window (60 s) and the idle timeout (30 s) are kept by the host's clock; the entries of
+            // the memory cache by its own. Neither window can be configured.
+            var now = DateTime.UtcNow;
+            services.AddSingleton<IClock>(new StoppedClock(now));
+            services.Configure<MemoryCacheOptions>(o => o.Clock = new StoppedCacheClock(now));
+            services.AddSingleton<IIdleTimeoutPolicy>(sp => new IdleTimeoutPolicy(
+                sp.GetRequiredService<IServiceScopeFactory>(),
+                sp.GetRequiredService<IConfiguration>(),
+                new StoppedClock(now)));
+        },
     };
 
     /// <summary>Drops every in-process cache: the next request is the first one after a restart.</summary>
@@ -46,5 +56,10 @@ internal static class PinnedCaches
     private sealed class StoppedClock(DateTime now) : IClock
     {
         public DateTime UtcNow { get; } = now;
+    }
+
+    private sealed class StoppedCacheClock(DateTime now) : ISystemClock
+    {
+        public DateTimeOffset UtcNow { get; } = new(DateTime.SpecifyKind(now, DateTimeKind.Utc));
     }
 }
