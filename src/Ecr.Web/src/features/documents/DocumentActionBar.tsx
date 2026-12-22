@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useId, useRef, useState, type JSX, type MouseEvent, type ReactNode, type RefObject } from 'react';
+import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState, type JSX, type MouseEvent, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { Button, Menu, Text, UnstyledButton } from '@mantine/core';
 import { useDocumentMenuItems } from './documentMenuItems';
@@ -6,7 +6,8 @@ import { exportFormatOptions, type ExportFormat } from '@/features/export/export
 import { decisionLabel, periodLabel, RecalculateKbd, submitLabel, useSheetActions, type SheetActionsModel } from '@/features/workflow/SheetActions';
 import { Hint } from '@/shared/ui/Hint';
 import type { DocumentLock } from './documentLock';
-import { DocumentSheetBanner } from './DocumentSheetBanner';
+import { useWorkflowHistory } from '@/features/workflow/api';
+import { DocumentSheetBanner, returnReasonsOf } from './DocumentSheetBanner';
 import { DocumentSaveState } from './DocumentSaveState';
 import { DocumentToolbar } from './DocumentToolbar';
 // ✎ doc-head-a2 (mockup A″, defect 8): the ▾ next to the primary action (`SubmitPeriodPicker`, `DecisionPeriodPicker`) was removed — the month
@@ -257,6 +258,19 @@ export function DocumentActionBar({
       : shownMonth !== null && (shownStatus === 'Submitted' || shownStatus === 'Approved')
         ? { periodKey: shownMonth, state: shownStatus as 'Submitted' | 'Approved', canDecide: headActions.decide }
         : null;
+  // ✎ fx-returned-reason-year-strip: status, reason and «Reply» — all about the month the header shows.
+  // While the months are on their way nothing is said: the page's own month may not be the one that will be shown.
+  const chosenMonth =
+    !yearLayout || (!month.active && !actionsPending) || shownMonth === null
+      ? undefined
+      : { periodKey: shownMonth, status: month.active ? shownStatus : null };
+  // The hint of a returned month in the strip names the reason; the same year request as the banner's.
+  const someReturned = chosenMonth !== undefined && actions.monthStates.some((m) => m.status === 'Rejected');
+  const yearHistory = useWorkflowHistory(documentId, periodKey, someReturned, sheetCopyId ?? null, true);
+  const returnReasons = useMemo(
+    () => returnReasonsOf(someReturned ? yearHistory.data : undefined, sheetCode, sheetCopyId ?? null),
+    [someReturned, yearHistory.data, sheetCode, sheetCopyId],
+  );
   const openImport = useRef<((returnTo?: HTMLElement | null) => void) | null>(null);
   const startExport = useExportStarter();
 
@@ -487,7 +501,7 @@ export function DocumentActionBar({
   // A locked month (`Submittable` in the DTO ignores period state) — a CHECK row without an action.
   const earlierSubmittable = earlierPeriod !== null && acceptsSubmit(earlierPeriod);
   const strip = month.active ? (
-    <MonthStrip months={actions.monthStates} selected={shownMonth} onSelect={choose} periods={periods} reopened={reopenedMonths} waiting={waiting} next={nextWaiting} />
+    <MonthStrip months={actions.monthStates} selected={shownMonth} onSelect={choose} periods={periods} reopened={reopenedMonths} waiting={waiting} next={nextWaiting} reasons={returnReasons} />
   ) : null;
 
   return (
@@ -510,6 +524,7 @@ export function DocumentActionBar({
               state={state}
               lock={lock}
               monthTarget={factTarget}
+              chosenMonth={chosenMonth}
               canDecide={actions.approve !== null || actions.reject !== null}
               recalculatedAfterInputClosed={recalculatedAfterInputClosed}
               periodAction={periodAction}
@@ -659,6 +674,7 @@ export function DocumentActionBar({
           lock={lock}
           // ✎ D-6: yearly layout — a month banner (submitted / approved), not «the whole sheet»; an anchored Rejected has its own.
           monthTarget={yearLayout ? actions.monthBanner : undefined}
+          chosenMonth={chosenMonth}
           canDecide={actions.approve !== null || actions.reject !== null}
           recalculatedAfterInputClosed={recalculatedAfterInputClosed}
           periodAction={periodAction}

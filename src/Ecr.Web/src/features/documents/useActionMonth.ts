@@ -45,15 +45,31 @@ export function useActionMonth(
   const selected = active ? (chosenHere ?? defaultActionMonth(actions, preferred)) : null;
 
   const decide = (actions.approve?.options ?? []).join(',');
+
+  // ✎ fx-returned-reason-year-strip: a link names the month («Returned» in My tasks). A RETURNED month is chosen, once: the page drops the
+  // parameter from the address right after. Any other month that is not waiting for a decision is still ignored (the queue's rule).
+  const named = preferred !== null && actions.monthStates.some((month) => month.periodKey === preferred && month.status === 'Rejected') ? preferred : null;
+  useEffect(() => {
+    if (named !== null) setChosen({ sheetDefId, periodKey: named });
+  }, [named, sheetDefId]);
   const reopen = (actions.reopen?.options ?? []).join(',');
   const submit = actions.submit;
   const submitOptions = (submit?.options ?? []).join(',');
 
+  // The target this hook itself has set: its echo below is not a person's choice, or the default month would undo the one a link named.
+  const own = useRef<number | null>(null);
+
   // The model's action target — on the selected month (only where that month is available for the action at all).
   useEffect(() => {
     if (selected === null) return;
-    if (decide.split(',').includes(String(selected))) pickDecisionMonth(documentId, sheetDefId, selected, 'Submitted');
-    if (reopen.split(',').includes(String(selected))) pickDecisionMonth(documentId, sheetDefId, selected, 'Approved');
+    if (decide.split(',').includes(String(selected))) {
+      own.current = selected;
+      pickDecisionMonth(documentId, sheetDefId, selected, 'Submitted');
+    }
+    if (reopen.split(',').includes(String(selected))) {
+      own.current = selected;
+      pickDecisionMonth(documentId, sheetDefId, selected, 'Approved');
+    }
     if (submit !== null && !submit.checking && submit.periodKey !== selected && submitOptions.split(',').includes(String(selected))) {
       submit.pick(selected);
     }
@@ -65,7 +81,9 @@ export function useActionMonth(
     const before = last.current;
     last.current = { decide: picks.decide, reopen: picks.reopen };
     const next = picks.decide !== before.decide ? picks.decide : picks.reopen !== before.reopen ? picks.reopen : null;
-    if (next !== null && next !== selected) setChosen({ sheetDefId, periodKey: next });
+    const echo = next !== null && next === own.current;
+    own.current = null;
+    if (next !== null && !echo && next !== selected) setChosen({ sheetDefId, periodKey: next });
   }, [picks.decide, picks.reopen]);
 
   return { active, selected, choose: (periodKey) => setChosen({ sheetDefId, periodKey }) };

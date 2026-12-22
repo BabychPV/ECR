@@ -158,6 +158,12 @@ function mockFetch(months: Months, options: MockOptions = {}): void {
 
       if (url.includes('/recall')) return json({ canRecall: false });
       if (url.includes('/workflow/history')) {
+        // ✎ fx-returned-reason-year-strip: річний документ читає журнал ОДНИМ запитом за рік — подія несе свій місяць.
+        if (url.includes('year=true')) {
+          const all = Object.entries(options.history ?? {}).flatMap(([key, events]) => events.map((event) => ({ ...(event as { at: string }), periodKey: Number(key) })));
+
+          return json(all.sort((x, y) => y.at.localeCompare(x.at)));
+        }
         const period = Number(/periodKey=(\d+)/.exec(url)?.[1]);
 
         return json(options.history?.[period] ?? []);
@@ -532,37 +538,62 @@ describe('банер річної розкладки (рецензія №3)', (
     expect(banner.textContent).not.toContain('document.lock.sheetApproved');
   });
 
-  it('відхилений якір (січень) лишається з причиною поруч із банером поданого квітня', async () => {
-    show(
-      { 1: 'Rejected', 4: 'Submitted' },
-      {
-        state: 'Rejected',
-        history: {
-          [Jan]: [
-            {
-              action: 'Reject',
-              approvedBySubmitter: false,
-              at: '2026-02-03T10:00:00Z',
-              byDisplayName: 'D. Akhmetova',
-              fromState: 'Submitted',
-              toState: 'Rejected',
-              periodKey: Jan,
-              reason: 'wrong meter',
-              sheetCode: 'S1',
-              stepOrdinal: null,
-            },
-          ],
-        },
-      },
-    );
+  // ✎ fx-returned-reason-year-strip (координатор 22.12; замінює «відхилений якір лишається поруч із банером поданого квітня»):
+  // статус, причина повернення і «Відповісти» — про ВИБРАНИЙ місяць, хоч би як його вибрали.
+  const returned = (month: number, reason: string, at: string, sheetCopyId: number | null = null): Record<string, unknown> => ({
+    action: 'Reject', approvedBySubmitter: false, at, byDisplayName: 'D. Akhmetova', fromState: 'Submitted', toState: 'Rejected', periodKey: month, reason,
+    sheetCode: 'S1', sheetCopyId, stepOrdinal: null,
+  });
+  const reason = (): string | null => screen.queryByTestId('document-banner-reason')?.textContent ?? null;
+  const twoReturned: ShowOptions = {
+    state: 'Rejected',
+    submit: { targetPeriodKey: null, periods: [] },
+    history: {
+      [Jan]: [returned(Jan, 'wrong meter', '2026-02-03T10:00:00Z')],
+      // Старша причина того самого місяця й причина КОПІЇ аркуша — не ті.
+      [Mar]: [returned(Mar, 'no permit', '2026-04-05T10:00:00Z'), returned(Mar, 'an older reason', '2026-04-01T10:00:00Z'), returned(Mar, 'a reason of the copy', '2026-04-06T10:00:00Z', 9)],
+    },
+  };
+  const choose = async (month: number): Promise<void> => {
+    const strip = await screen.findByTestId('document-month-strip');
+    fireEvent.click(strip.querySelector(`[data-action-month="${String(month)}"]`) as HTMLElement);
+  };
 
-    await waitFor(() => expect(screen.getAllByTestId('document-sheet-banner')).toHaveLength(2));
-    // ✎ DOCUX L8: поданий квітень — чип у рядку стану (вище), відхилений січень — банер із причиною під рядком дій.
-    const banners = screen.getAllByTestId('document-sheet-banner');
-    const rejected = banners.find((node) => node.getAttribute('data-banner-period') === String(Jan));
-    const month = banners.find((node) => node.getAttribute('data-banner-period') === String(Apr));
-    await waitFor(() => expect(rejected?.textContent).toContain('wrong meter'));
-    expect(month?.getAttribute('data-sheet-state-chip')).toBe('Submitted');
+  it('два повернуті місяці: вибір у стрічці дає причину і «Відповісти» саме цього місяця, без нового запиту', async () => {
+    show({ 1: 'Rejected', 3: 'Rejected', 4: 'Submitted' }, twoReturned);
+    await choose(Mar);
+    await waitFor(() => expect(reason()).toBe('«no permit»'));
+    expect(screen.getByTestId('document-head-reply')).toBeTruthy();
+    expect(screen.getByTestId('document-head-status').getAttribute('data-status')).toBe('Rejected');
+    const asked = gets.filter((url) => url.includes('/workflow/history')).length;
+
+    await choose(Jan);
+    await waitFor(() => expect(reason()).toBe('«wrong meter»'));
+    await choose(Apr); // поданий: причини й «Відповісти» немає
+    await waitFor(() => expect(reason()).toBeNull());
+    expect(screen.queryByTestId('document-head-reply')).toBeNull();
+    await choose(May); // чернетка
+    await waitFor(() => expect(screen.getByTestId('document-head-status').getAttribute('data-status')).toBe('Draft'));
+    expect(reason()).toBeNull();
+
+    expect(asked).toBe(1);
+    expect(gets.filter((url) => url.includes('/workflow/history')).length).toBe(1);
+  });
+
+  it('підказка повернутого місяця в стрічці називає його причину; решта — без неї', async () => {
+    show({ 1: 'Rejected', 3: 'Rejected', 4: 'Submitted' }, twoReturned);
+    const button = async (month: number): Promise<HTMLElement> =>
+      (await screen.findByTestId('document-month-strip')).querySelector(`[data-action-month="${String(month)}"]`) as HTMLElement;
+    await waitFor(async () => expect((await button(Mar)).title).toContain('«no permit»'));
+    expect((await button(Jan)).title).toContain('«wrong meter»');
+    expect((await button(Mar)).getAttribute('aria-label')).toBe((await button(Mar)).title);
+    expect((await button(Apr)).title).not.toContain('«');
+  });
+
+  it('посилання з переліку повернутих аркушів відкриває саме той місяць', async () => {
+    show({ 1: 'Rejected', 3: 'Rejected', 4: 'Submitted' }, { ...twoReturned, decideMonth: Mar });
+    await waitFor(() => expect(reason()).toBe('«no permit»'));
+    expect(screen.getByTestId('document-head-month').getAttribute('data-period-key')).toBe(String(Mar));
   });
 
   it('«перераховано після подання» (позначка якоря) — лише коли банер про якір', async () => {
