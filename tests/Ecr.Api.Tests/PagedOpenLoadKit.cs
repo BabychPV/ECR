@@ -164,12 +164,23 @@ internal static partial class PagedOpenLoadKit
         Measuring.Value = flag;
         var wall = Stopwatch.StartNew();
         double[] times;
+        var failures = new System.Collections.Concurrent.ConcurrentQueue<string>();
         try
         {
             times = await Task.WhenAll(clients.Select(async (client, index) =>
             {
                 var clock = Stopwatch.StartNew();
-                await call(client, index).ConfigureAwait(false);
+                try
+                {
+                    await call(client, index).ConfigureAwait(false);
+                }
+                catch (Exception e) when (e is Xunit.Sdk.XunitException or HttpRequestException or TaskCanceledException)
+                {
+                    // A refused or failed request is a result of the phase (reported, then asserted), not a reason to
+                    // stop measuring the other phases.
+                    failures.Enqueue(e.Message.Split('\n')[0]);
+                }
+
                 return clock.Elapsed.TotalMilliseconds;
             })).ConfigureAwait(false);
         }
@@ -183,18 +194,18 @@ internal static partial class PagedOpenLoadKit
         counter.AssertObserved();
         var sorted = times.Order().ToArray();
         return new Phase(clients.Count, (int)Interlocked.Read(ref _serverRequests), counter.Tally.Snapshot(), Interlocked.Read(ref _serverBytes),
-            sorted[sorted.Length / 2], Percentile95(sorted), wall.Elapsed.TotalMilliseconds);
+            sorted[sorted.Length / 2], Percentile95(sorted), wall.Elapsed.TotalMilliseconds, [.. failures]);
     }
 
     public static double Percentile95(IReadOnlyList<double> sorted) => sorted[Math.Min(sorted.Count - 1, (int)Math.Ceiling(sorted.Count * 0.95) - 1)];
 
     public static string Row(string what, Phase p) => string.Create(CultureInfo.InvariantCulture,
         $"{what} | {p.Users} | {p.Requests} | {(double)p.Requests / p.Users:0.##} | {p.Sql.Total} | {(double)p.Sql.Total / p.Users:0.##} | "
-        + $"{p.Bytes / p.Users / 1024.0:0.#} | {p.P50:0} | {p.P95:0} | {p.WallMs:0}");
+        + $"{p.Bytes / p.Users / 1024.0:0.#} | {p.P50:0} | {p.P95:0} | {p.WallMs:0} | {p.Failures.Count}");
 
-    public const string Header = "phase | users | HTTP requests | per user | SQL commands | per user | KB per user | p50 ms | p95 ms | wall ms";
+    public const string Header = "phase | users | HTTP requests | per user | SQL commands | per user | KB per user | p50 ms | p95 ms | wall ms | failed requests";
 
-    /// <summary>Length with opaque base64 (row versions, token) dropped and every digit run as one digit: ids differ between documents.</summary>
+    /// <summary>Length with opaque base64 (row versions, token, watermark) dropped and every number (digits, optional fraction) as one digit: ids, counts and synthetic values differ in length between documents.</summary>
     public static int Normalized(string body) => DigitRun().Replace(Opaque().Replace(body, "\"\""), "0").Length;
 
     /// <summary>Replays the read commands of one request with <c>SET STATISTICS IO ON</c>; logical reads per table.</summary>
@@ -264,7 +275,7 @@ internal static partial class PagedOpenLoadKit
     [GeneratedRegex(@"""(?:v|rowVersion|rowsetToken|watermark)"":""[^""]*""")]
     private static partial Regex Opaque();
 
-    [GeneratedRegex(@"\d+")]
+    [GeneratedRegex(@"\d+(?:\.\d+)?")]
     private static partial Regex DigitRun();
 
     [GeneratedRegex(@"Table '([^']+)'\. Scan count \d+, logical reads (\d+)")]
@@ -274,7 +285,7 @@ internal static partial class PagedOpenLoadKit
     private static partial Regex Writes();
 
     /// <summary>One phase at N users: server-counted requests and bytes, SQL commands by category, latency.</summary>
-    public sealed record Phase(int Users, int Requests, CommandTallySnapshot Sql, long Bytes, double P50, double P95, double WallMs);
+    public sealed record Phase(int Users, int Requests, CommandTallySnapshot Sql, long Bytes, double P50, double P95, double WallMs, IReadOnlyList<string> Failures);
 
     /// <summary>Outermost middleware: counts the requests the server received and the bytes it wrote, under the flag only.</summary>
     private sealed class CountWhileMeasuring : IStartupFilter
