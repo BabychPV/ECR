@@ -1,0 +1,335 @@
+// tests/Ecr.Infrastructure.Tests/Jobs/EditReaderCheckSqlTests.cs
+using System.Data;
+using System.Data.Common;
+using System.Globalization;
+using System.Text.RegularExpressions;
+using Ecr.Application.Ports;
+using Ecr.Domain.Entities.Calculations;
+using Ecr.Domain.Entities.Configuration;
+using Ecr.Domain.Enums;
+using Ecr.Domain.ValueObjects;
+using Ecr.Infrastructure.Jobs;
+using Ecr.Infrastructure.Persistence;
+using Ecr.TestKit;
+using Microsoft.Data.SqlClient;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+using NSubstitute;
+using Xunit;
+using Xunit.Abstractions;
+
+namespace Ecr.Infrastructure.Tests.Jobs;
+
+/// <summary>
+/// "Does a methodology of this document read the edited column" after an edit in a year layout: the months queued stay the
+/// same, a binding or a version added just before the edit counts, and the price does not depend on other documents.
+/// </summary>
+[Collection("SqlServer")]
+[Trait(TestCategories.Stage, TestCategories.Stage5)]
+[Trait(TestCategories.Category, TestCategories.Integration)]
+public sealed class EditReaderCheckSqlTests(SqlServerFixture sql, ITestOutputHelper output)
+{
+    private const int Jan = 209701;
+    private const int Feb = 209702;
+    private const int Mar = 209703;
+
+    private static readonly DateTime Now = new(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+
+    private static readonly int[] OnlyEdited = [Jan];
+    private static readonly int[] WholeYear = [Jan, Feb, Mar];
+
+    /// <summary>What the methodology does with the edited column.</summary>
+    public enum Reader
+    {
+        /// <summary>A script that reads the column.</summary>
+        ScriptReads,
+
+        /// <summary>A script that reads another column.</summary>
+        ScriptReadsOther,
+
+        /// <summary>A formula version: read fields are not recorded, so it counts as a reader.</summary>
+        Formulas,
+
+        /// <summary>A script that reads the column, but the version is a draft.</summary>
+        Draft,
+
+        /// <summary>A script that reads the column, but the binding is switched off.</summary>
+        InactiveBinding,
+    }
+
+    /// <summary>The set of queued months for both layouts and both engines: the same before and after the change.</summary>
+    [Theory]
+    [InlineData(true, Reader.ScriptReads, true)]
+    [InlineData(true, Reader.ScriptReadsOther, false)]
+    [InlineData(true, Reader.Formulas, true)]
+    [InlineData(true, Reader.Draft, false)]
+    [InlineData(true, Reader.InactiveBinding, false)]
+    [InlineData(false, Reader.ScriptReads, false)]
+    [InlineData(false, Reader.Formulas, false)]
+    public async Task Queued_months_are_the_same(bool yearLayout, Reader reader, bool wakesTheYear)
+    {
+        var s = await ArrangeAsync();
+        await BindAsync(s, s.Doc.TableDefId, s.Doc.ColumnDefIds[^1], reader);
+
+        Assert.Equal(wakesTheYear ? WholeYear : OnlyEdited, await QueuedAsync(s, yearLayout));
+    }
+
+    /// <summary>
+    /// The reader is bound to a table whose only instance of the year is in March; the same table in another year, and the
+    /// same binding for another document, do not count.
+    /// </summary>
+    [Theory]
+    [InlineData(Mar, true)]
+    [InlineData(209603, false)]
+    [InlineData(209801, false)]
+    public async Task A_reader_bound_to_a_table_of_another_month_counts_only_within_the_year(int instancePeriod, bool wakesTheYear)
+    {
+        var s = await ArrangeAsync();
+        var other = await s.Builder.BuildAsync(periodKey: Jan);
+        await InsertInstanceAsync(s.Doc.DocumentId, other.TableDefId, instancePeriod);
+        await BindAsync(s, other.TableDefId, other.ColumnDefIds[^1], Reader.ScriptReads);
+
+        Assert.Equal(wakesTheYear ? WholeYear : OnlyEdited, await QueuedAsync(s, yearLayout: true));
+    }
+
+    /// <summary>AC-D2: nothing is remembered between edits, in one context and for one document.</summary>
+    [Fact]
+    public async Task A_binding_and_a_version_added_just_before_the_edit_count()
+    {
+        var s = await ArrangeAsync();
+        await using var db = s.Builder.CreateContext();
+        Assert.Equal(OnlyEdited, await QueuedAsync(s, yearLayout: true, db));
+
+        var draft = await BindAsync(s, s.Doc.TableDefId, s.Doc.ColumnDefIds[^1], Reader.Draft);
+        Assert.Equal(OnlyEdited, await QueuedAsync(s, yearLayout: true, db));
+
+        await PublishAsync(s, draft);
+        Assert.Equal(WholeYear, await QueuedAsync(s, yearLayout: true, db));
+    }
+
+    /// <summary>AC-P (c): logical reads of the reader check next to 1 and next to 20 documents.</summary>
+    [Fact]
+    public async Task Reads_do_not_depend_on_other_documents()
+    {
+        var s = await ArrangeAsync();
+        await BindAsync(s, s.Doc.TableDefId, s.Doc.ColumnDefIds[^1], Reader.ScriptReads);
+
+        var recorder = new Recorder();
+        await using (var db = new EcrDbContext(new DbContextOptionsBuilder<EcrDbContext>()
+                         .UseSqlServer(sql.ConnectionString).AddInterceptors(recorder).Options))
+        {
+            Assert.Equal(WholeYear, await QueuedAsync(s, yearLayout: true, db));
+        }
+
+        // The check itself: from the first query about versions or bindings of the year to the read fields of the versions.
+        var last = recorder.Commands.FindIndex(c => c.Text.Contains("[MethodologyReadField]", StringComparison.Ordinal));
+        Assert.True(last > 0, "The reader check was not recorded.");
+        var versions = recorder.Commands.FindIndex(c => c.Text.Contains("[MethodologyVersion]", StringComparison.Ordinal));
+        Assert.True(versions >= 0, "The version query was not recorded.");
+        var nested = recorder.Commands[versions].Text.Contains("[TableInstance]", StringComparison.Ordinal);
+        var check = recorder.Commands.Skip(nested ? versions : versions - 2).Take(last - (nested ? versions : versions - 2)).ToList();
+
+        var neighbours = new List<long>();
+        try
+        {
+            neighbours.Add(await NeighbourAsync(s));
+            var few = await ReadsAsync(check);
+            while (neighbours.Count < 20)
+            {
+                neighbours.Add(await NeighbourAsync(s));
+            }
+
+            var many = await ReadsAsync(check);
+            output.WriteLine($"Reader check, {check.Count} commands: {few} reads next to 1 document, {many} next to 20.");
+
+            Assert.True(
+                !nested, $"Versions are searched through table instances of the whole year: {few} reads next to 1 document, {many} next to 20.");
+            Assert.InRange(check.Count, 1, 3);
+            Assert.Equal(few, many);
+        }
+        finally
+        {
+            foreach (var id in neighbours)
+            {
+                await ExecuteAsync("DELETE FROM doc.TableInstance WHERE DocumentId = @id AND PeriodKey > 209700 AND PeriodKey < 209800 AND PeriodKey <> 209701;", id);
+            }
+        }
+    }
+
+    // ───────────────────────────── helpers ─────────────────────────────
+
+    private sealed record Scenario(TestDocumentBuilder Builder, TestDocument Doc, string ColumnCode);
+
+    private sealed record Command(string Text, IReadOnlyList<(string Name, object? Value, SqlDbType Type, int Size)> Parameters);
+
+    private async Task<Scenario> ArrangeAsync()
+    {
+        var builder = new TestDocumentBuilder(sql.ConnectionString);
+        var doc = await builder.BuildAsync(periodKey: Jan);
+        await builder.AddPeriodInstanceAsync(doc, new PeriodKey(Feb));
+        await builder.AddPeriodInstanceAsync(doc, new PeriodKey(Mar));
+        await using var db = builder.CreateContext();
+        var code = await db.ColumnDefs.AsNoTracking().Where(c => c.Id == doc.ColumnDefIds[0]).Select(c => c.Code).SingleAsync();
+        return new Scenario(builder, doc, code);
+    }
+
+    /// <summary>A methodology with one version bound to the column; returns the version.</summary>
+    private static async Task<int> BindAsync(Scenario s, int tableDefId, int columnDefId, Reader reader)
+    {
+        await using var db = s.Builder.CreateContext();
+        var methodology = new Methodology(
+            EcrCode.Create($"ER_{Guid.NewGuid():N}"[..20]), new LocalizedText(new Dictionary<string, string> { ["en"] = "m" }));
+        db.Methodologies.Add(methodology);
+        await db.SaveChangesAsync();
+
+        var version = new MethodologyVersion(
+            methodology.Id, "1.0", CalculationLevel.Configuration, 1, Now,
+            reader == Reader.Formulas ? MethodologyEngine.Formulas : MethodologyEngine.Script);
+        if (reader != Reader.Draft)
+        {
+            version.Publish(2, "reader check", new DateOnly(2026, 1, 1), testsPassed: true, Now);
+        }
+
+        db.MethodologyVersions.Add(version);
+        var binding = new CalculationBinding(tableDefId, columnDefId, methodology.Id, "E_CO2", "{}");
+        if (reader == Reader.InactiveBinding)
+        {
+            binding.Update("{}", isActive: false);
+        }
+
+        db.CalculationBindings.Add(binding);
+        await db.SaveChangesAsync();
+
+        if (reader != Reader.Formulas)
+        {
+            db.MethodologyReadFields.Add(new MethodologyReadField(version.Id, MethodologyReadField.RecordedMarker, otherMonths: false));
+            db.MethodologyReadFields.Add(new MethodologyReadField(
+                version.Id, reader == Reader.ScriptReadsOther ? "SomethingElse" : s.ColumnCode, otherMonths: false));
+            await db.SaveChangesAsync();
+        }
+
+        return version.Id;
+    }
+
+    private static async Task PublishAsync(Scenario s, int versionId)
+    {
+        await using var db = s.Builder.CreateContext();
+        var version = await db.MethodologyVersions.SingleAsync(v => v.Id == versionId);
+        version.Publish(2, "reader check", new DateOnly(2026, 1, 1), testsPassed: true, Now);
+        await db.SaveChangesAsync();
+    }
+
+    /// <summary>Months queued after an edit of the January row in a column that is not a month column.</summary>
+    private static async Task<int[]> QueuedAsync(Scenario s, bool yearLayout, EcrDbContext? context = null)
+    {
+        var columnId = s.Doc.ColumnDefIds[0];
+        var column = new ColumnDef(
+            s.Doc.TableDefId, EcrCode.Create(s.ColumnCode),
+            new LocalizedText(new Dictionary<string, string> { ["en"] = "c" }), 1, CellDataType.Decimal);
+        typeof(Ecr.Domain.Abstractions.Entity<int>).GetProperty("Id")!.SetValue(column, columnId);
+        var metadata = Substitute.For<IMetadataCache>();
+        metadata.GetAsync(s.Doc.TemplateVersionId, Arg.Any<CancellationToken>()).Returns(new TemplateVersionSnapshot(
+            s.Doc.TemplateVersionId, 0, [], new Dictionary<int, ColumnDef> { [columnId] = column },
+            new Dictionary<(int, string), RowDef>()));
+        var layouts = Substitute.For<ITemplateLayoutRegistry>();
+        layouts.HasAny.Returns(true);
+        layouts.IsYearVersion(s.Doc.TemplateVersionId).Returns(yearLayout);
+
+        var db = context ?? s.Builder.CreateContext();
+        try
+        {
+            // Called directly: the gate before it ("is any table bound at all") is not what is tested here.
+            var months = await new EditAutoRecalculation(
+                db, Substitute.For<ICalculationTrigger>(), metadata: metadata, layouts: layouts).WithReaderMonthsAsync(
+                s.Doc.DocumentId, [Jan], new HashSet<int> { s.Doc.TemplateVersionId },
+                new Dictionary<int, IReadOnlySet<int>> { [Jan] = new HashSet<int> { columnId } }, CancellationToken.None);
+            return [.. months];
+        }
+        finally
+        {
+            if (context is null)
+            {
+                await db.DisposeAsync();
+            }
+        }
+    }
+
+    /// <summary>Another document with an instance of many tables in every month of the year.</summary>
+    private static async Task<long> NeighbourAsync(Scenario s)
+    {
+        var doc = await s.Builder.BuildAsync(periodKey: Jan, columnCount: 1, rowCount: 0);
+        await using var connection = new SqlConnection(s.Builder.CreateContext().Database.GetConnectionString());
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            INSERT INTO doc.TableInstance (PeriodKey, Id, DocumentId, TableDefId, CreatedAt, ModifiedAt)
+            SELECT m.PeriodKey, NEXT VALUE FOR doc.TableInstanceSeq, @doc, t.Id, SYSUTCDATETIME(), SYSUTCDATETIME()
+              FROM (VALUES (209702), (209703), (209704), (209705), (209706), (209707),
+                           (209708), (209709), (209710), (209711), (209712)) AS m (PeriodKey)
+             CROSS JOIN (SELECT TOP (60) Id FROM cfg.TableDef ORDER BY Id) AS t;
+            """;
+        command.Parameters.Add("@doc", SqlDbType.BigInt).Value = doc.DocumentId;
+        await command.ExecuteNonQueryAsync();
+        return doc.DocumentId;
+    }
+
+    private Task InsertInstanceAsync(long documentId, int tableDefId, int periodKey)
+        => ExecuteAsync(
+            $"""
+            INSERT INTO doc.TableInstance (PeriodKey, Id, DocumentId, TableDefId, CreatedAt, ModifiedAt)
+            VALUES ({periodKey}, NEXT VALUE FOR doc.TableInstanceSeq, @id, {tableDefId}, SYSUTCDATETIME(), SYSUTCDATETIME());
+            """,
+            documentId);
+
+    private async Task ExecuteAsync(string text, long id)
+    {
+        await using var connection = new SqlConnection(sql.ConnectionString);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = text;
+        command.Parameters.Add("@id", SqlDbType.BigInt).Value = id;
+        await command.ExecuteNonQueryAsync();
+    }
+
+    private async Task<long> ReadsAsync(IEnumerable<Command> commands)
+    {
+        await using var connection = new SqlConnection(sql.ConnectionString);
+        await connection.OpenAsync();
+        var messages = new List<string>();
+        connection.InfoMessage += (_, args) => messages.Add(args.Message);
+
+        foreach (var recorded in commands)
+        {
+            await using var replay = connection.CreateCommand();
+            replay.CommandText = $"SET STATISTICS IO ON;\n{recorded.Text}\nOPTION (RECOMPILE);\nSET STATISTICS IO OFF;";
+            foreach (var (name, value, type, size) in recorded.Parameters)
+            {
+                replay.Parameters.Add(name, type, size).Value = value ?? DBNull.Value;
+            }
+
+            // ExecuteNonQuery: the messages of STATISTICS IO do not reach an asynchronous reader.
+            await replay.ExecuteNonQueryAsync();
+        }
+
+        var reads = messages
+            .SelectMany(m => Regex.Matches(m, @"logical reads\s+(\d+)", RegexOptions.IgnoreCase, TimeSpan.FromSeconds(5)))
+            .Select(m => long.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture)).ToList();
+        Assert.NotEmpty(reads);
+        return reads.Sum();
+    }
+
+    private sealed class Recorder : DbCommandInterceptor
+    {
+        public List<Command> Commands { get; } = [];
+
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
+        {
+            ArgumentNullException.ThrowIfNull(command);
+            Commands.Add(new Command(
+                command.CommandText,
+                [.. command.Parameters.OfType<SqlParameter>().Select(p => (p.ParameterName, p.Value, p.SqlDbType, p.Size))]));
+            return base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
+        }
+    }
+}
