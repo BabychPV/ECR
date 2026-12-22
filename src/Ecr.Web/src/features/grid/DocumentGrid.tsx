@@ -136,6 +136,7 @@ const ConflictPanel = lazy(async () => ({ default: (await import('./ConflictPane
 const FormulaOverrideReasonDialog = lazy(() => import('./FormulaOverrideReasonDialog'));
 // ⛔ Grid chunk budget: rarely used dialogs and the "View ▾" menu content go into separate chunks.
 const GridDialogs = lazy(() => import('./GridDialogs'));
+const GridRowActions = lazy(() => import('./GridRowActions'));
 const GridViewMenu = lazy(() => import('./GridViewMenu'));
 const SaveErrorAlert = lazy(async () => ({ default: (await import('./GridNoticeBlocks')).SaveErrorAlert }));
 const RoundedNotice = lazy(async () => ({ default: (await import('./GridNoticeBlocks')).RoundedNotice }));
@@ -279,7 +280,7 @@ import {
   type RejectedCellReason,
 } from './saveErrors';
 import { useAddRow } from './useAddRow';
-import { DeleteRowControl } from './DeleteRowControl';
+import { GridRowActionsPlaceholder } from './GridRowActionsPlaceholder';
 import { useRowHeight } from '@/shared/theme/preferences';
 import { t } from '@/shared/i18n';
 import { useMonthColumnMonths, useMonthColumnStatuses, type MarkedMonthStatus } from '@/features/grid/monthColumnStatus';
@@ -323,7 +324,6 @@ import {
 import { useGridPermitMarks } from '@/features/permits/history/useGridPermitMarks';
 import { localized } from '@/shared/i18n/localized';
 import { withRowLockMarks } from '@/features/rowLocks/gridRowLockMarks';
-import { RowLockControl } from '@/features/rowLocks/RowLockControl';
 import { activeLocksByRow, belongsTo } from '@/features/rowLocks/rowLockModel';
 import { useRowLocks } from '@/features/rowLocks/useRowLocks';
 import { gridBindingTargetOf, PiBindPermission } from '@/features/piBinding/gridBindingTarget';
@@ -3617,36 +3617,14 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
           /* ✎ AC-5 item 4: narrow window — "Delete row" and "Lock rows" hide in "⋯" (the same order); the components stay
              mounted while the menu is open (it closes only by the "⋯" button): a click in the "Delete row" confirmation dialog must not
              close it and unmount it together with the dialog. There are no hidden `role=dialog` in the DOM (paste Ctrl+V outside the grid, Esc). */
-          const rowActions = (
-            <>
-              {/* ✎ D3-A: deleting a user-added row (acts on the row of the focused cell); confirmation in
-                  the component itself. The same visibility predicate as "Add row". */}
-              {allowsDynamicRows && !rowsReadOnly && data !== undefined && (
-                <DeleteRowControl
-                  documentId={documentId}
-                  tableInstanceId={tableInstanceId}
-                  periodKey={periodKey}
-                  slice={data}
-                  onDeleted={() => void slice.refetch()}
-                />
-              )}
-
-              {/* ✎ B139 (B75): "Lock rows…" (the `Document.RowLock` right) and the list of table locks. Does not depend
-                  on the sheet state: locking is a mechanism separate from approval (templates "without submission"). */}
-              {lockTable !== null && data !== undefined && (
-                <RowLockControl
-                  documentId={documentId}
-                  periodKey={periodKey}
-                  tableInstanceId={tableInstanceId}
-                  table={lockTable}
-                  slice={data}
-                  locks={tableLocks}
-                />
-              )}
-            </>
+          const canDelete = allowsDynamicRows && !rowsReadOnly;
+          const rowActionProps = { documentId, periodKey, canDelete, lockTable, locks: tableLocks };
+          const rowActions = data !== undefined && (canDelete || lockTable !== null) && (
+            <Suspense fallback={<GridRowActionsPlaceholder {...rowActionProps} />}>
+              <GridRowActions {...rowActionProps} tableInstanceId={tableInstanceId} slice={data} onDeleted={() => void slice.refetch()} />
+            </Suspense>
           );
-          const hasRowActions = (allowsDynamicRows && !rowsReadOnly && data !== undefined) || (lockTable !== null && data !== undefined);
-          if (!narrowToolbar || !hasRowActions) return rowActions;
+          if (!narrowToolbar || rowActions === false) return rowActions;
           return (
             <Popover position="bottom-end" shadow="md" withinPortal opened={moreOpened} onChange={setMoreOpened} closeOnClickOutside={false}>
               <Popover.Target>
