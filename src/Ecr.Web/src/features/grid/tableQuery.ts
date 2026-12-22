@@ -7,7 +7,7 @@ import { effectiveDefault } from './rowDefaults';
  *
  * This is only a VIEW over the slice: the module returns a `rowKey` order and writes nothing - no cell values, no
  * `Ordinal`, no `RowKey` (AC-D). No server requests (AC-P): the slice is already in browser memory.
- * It knows nothing about templates: operators come only from `ColumnDto.dataType`, hierarchy only from `RowDto.rowKind`.
+ * It knows nothing about templates: operators come only from `ColumnDto.dataType`, hierarchy only from `RowDto.rowKind` and `RowDto.parentRowKey`.
  */
 
 export type FilterKind = 'number' | 'text' | 'date' | 'set' | 'bool';
@@ -238,7 +238,8 @@ function isHead(row: Pick<RowDto, 'rowKind'>): boolean {
 /**
  * Applies the query to the slice.
  *
- * Hierarchy follows row order: Group/Header opens a block until the next group; Balance/Note stay with their block.
+ * Hierarchy: with `parentRowKey` in the slice - the template tree (`applyTree`, any depth). Without it - row order:
+ * Group/Header opens a block until the next group; Balance/Note stay with their block.
  * A group disappears when none of its rows matched; sorting reorders only data rows within one block (structural rows
  * keep their places).
  */
@@ -297,6 +298,11 @@ export function applyQuery(slice: TableSliceDto, query: TableQuery, context: Que
     return 0;
   };
 
+  if (rows.some((row) => row.parentRowKey != null)) {
+    const tree = applyTree(rows, filtering ? matches : null, sorts.length > 0 ? compareRows : null);
+    return { ...tree, dropped };
+  }
+
   const order: string[] = [];
   const groups = new Map<string, { shown: number; total: number }>();
   let matched = 0;
@@ -335,6 +341,93 @@ export function applyQuery(slice: TableSliceDto, query: TableQuery, context: Que
   out(head, block);
 
   return { order, matched, total, groups, dropped };
+}
+
+/**
+ * Parent of every row when the slice carries `parentRowKey` (template `RowDef.ParentRowDefId`), so Group -> Group -> Item
+ * nests to any depth. Only a Group/Header row can be a parent. A row whose `parentRowKey` is absent, unknown (e.g. on
+ * another page) or would close a cycle falls back to row order: a Group/Header becomes a root, any other row (user-added
+ * dynamic rows included) joins the nearest Group/Header above it - the same block it belongs to without the field.
+ */
+function parentsOf(rows: readonly RowDto[]): Map<string, string | null> {
+  const heads = new Set<string>();
+  for (const row of rows) if (isHead(row)) heads.add(row.rowKey);
+  const parent = new Map<string, string | null>();
+  const declared = (row: RowDto): string | null =>
+    row.parentRowKey != null && row.parentRowKey !== row.rowKey && heads.has(row.parentRowKey) ? row.parentRowKey : null;
+  // Heads first (their chain is needed for the cycle check): a declared parent is kept unless it leads back to the row.
+  const byKey = new Map(rows.map((row) => [row.rowKey, row]));
+  for (const row of rows) {
+    if (!isHead(row)) continue;
+    let candidate = declared(row);
+    let up = candidate;
+    for (let steps = 0; up !== null; steps++) {
+      if (up === row.rowKey || steps > heads.size) { candidate = null; break; }
+      const above = byKey.get(up);
+      up = above === undefined ? null : declared(above);
+    }
+    parent.set(row.rowKey, candidate);
+  }
+  let lastHead: string | null = null;
+  for (const row of rows) {
+    if (isHead(row)) { lastHead = row.rowKey; continue; }
+    parent.set(row.rowKey, declared(row) ?? lastHead);
+  }
+
+  return parent;
+}
+
+/**
+ * Tree form of `applyQuery`: a group is shown while any data row of its subtree matches; "k of n" counts data rows of the
+ * whole subtree; sorting reorders data rows only among children of one parent, structural children (nested groups,
+ * Balance, Note) keep their places. Siblings keep slice order; a subtree follows its group.
+ */
+function applyTree(
+  rows: readonly RowDto[],
+  matches: ((row: RowDto) => boolean) | null,
+  compare: ((a: RowDto, b: RowDto) => number) | null,
+): Omit<QueryResult, 'dropped'> {
+  const parent = parentsOf(rows);
+  const children = new Map<string | null, RowDto[]>();
+  for (const row of rows) {
+    const key = parent.get(row.rowKey) ?? null;
+    let list = children.get(key);
+    if (list === undefined) children.set(key, (list = []));
+    list.push(row);
+  }
+  const groups = new Map<string, { shown: number; total: number }>();
+
+  const visit = (key: string | null, out: string[]): { shown: number; total: number } => {
+    const kids = children.get(key) ?? [];
+    const data = kids.filter(isDataRow);
+    const kept = matches === null ? data.slice() : data.filter(matches);
+    const keptSet = new Set(kept.map((row) => row.rowKey));
+    if (compare !== null) kept.sort(compare);
+    let shown = kept.length;
+    let total = data.length;
+    let slot = 0;
+    for (const row of kids) {
+      if (isDataRow(row)) {
+        if (keptSet.has(row.rowKey)) out.push(kept[slot++]!.rowKey);
+        continue;
+      }
+      if (!isHead(row)) { out.push(row.rowKey); continue; }
+      const sub: string[] = [];
+      const count = visit(row.rowKey, sub);
+      groups.set(row.rowKey, count);
+      shown += count.shown;
+      total += count.total;
+      if (matches !== null && count.total > 0 && count.shown === 0) continue;
+      out.push(row.rowKey);
+      for (const item of sub) out.push(item);
+    }
+    return { shown, total };
+  };
+
+  const order: string[] = [];
+  const { shown, total } = visit(null, order);
+
+  return { order, matched: shown, total, groups };
 }
 
 /** How many shown rows NO LONGER match the conditions (after edits) - for the "Refresh" indicator. */

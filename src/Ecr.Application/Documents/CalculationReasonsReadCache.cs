@@ -56,7 +56,8 @@ internal sealed class CalculationReasonsReadCache
     /// </summary>
     public async Task PrimeYearAsync(
         IRowStore rowStore, IPeriodStore periods, ICalculationResultStore? results, long documentId,
-        IReadOnlyCollection<int> months, CancellationToken ct)
+        IReadOnlyCollection<int> months, CancellationToken ct,
+        IReadOnlyDictionary<int, IReadOnlySet<string>>? wantedKeysByTable = null)
     {
         var keys = months.Distinct().ToList();
         if (keys.Count == 0)
@@ -95,6 +96,12 @@ internal sealed class CalculationReasonsReadCache
             return;
         }
 
+        if (wantedKeysByTable is not null)
+        {
+            await PrimeWantedRowsAsync(rowStore, documentId, byPeriod, wantedKeysByTable, ct).ConfigureAwait(false);
+            return;
+        }
+
         var rows = await rowStore.GetRowIdsOfPeriodsAsync(byPeriod, ct).ConfigureAwait(false);
         foreach (var (period, ids) in byPeriod)
         {
@@ -106,6 +113,55 @@ internal sealed class CalculationReasonsReadCache
                     ? keysOfRows
                     : new Dictionary<string, long>(StringComparer.Ordinal);
             }
+        }
+    }
+
+    /// <summary>
+    /// Reads, in one statement, only the live rows whose keys the answer can look up: for every instance of a table that has a rule
+    /// issue - the keys of the rule issues of that table in any month of the answer. Nothing is wanted - no rows are read.
+    /// </summary>
+    /// <remarks>
+    /// Consumers (<c>CalculationRejectionReasons</c>) look up only the row keys of the issues, in the instance of the issue and in the
+    /// owner-period instances of the same table, so the stored dictionaries answer every lookup exactly as the whole-period read did.
+    /// An instance that was not asked for is not stored: a later request for it falls back to the full single read.
+    /// </remarks>
+    private async Task PrimeWantedRowsAsync(
+        IRowStore rowStore, long documentId, IReadOnlyDictionary<int, IReadOnlyList<long>> byPeriod,
+        IReadOnlyDictionary<int, IReadOnlySet<string>> wantedKeysByTable, CancellationToken ct)
+    {
+        var wanted = new List<RowKeyWant>();
+        var asked = new List<(int Period, long Instance)>();
+        foreach (var period in byPeriod.Keys)
+        {
+            foreach (var instance in periodInstances[(documentId, period)].DistinctBy(i => i.TableInstanceId))
+            {
+                if (wantedKeysByTable.TryGetValue(instance.TableDefId, out var wantedKeys) && wantedKeys.Count > 0)
+                {
+                    asked.Add((period, instance.TableInstanceId));
+                    wanted.AddRange(wantedKeys.Select(k => new RowKeyWant(period, instance.TableInstanceId, k)));
+                }
+            }
+        }
+
+        if (wanted.Count > 0)
+        {
+            var rows = await rowStore.GetRowIdsOfKeysAsync(byPeriod, wanted, ct).ConfigureAwait(false);
+            foreach (var (period, instance) in asked)
+            {
+                if (rowIds.ContainsKey((instance, period)))
+                {
+                    continue;
+                }
+
+                rowIds[(instance, period)] = rows.TryGetValue(period, out var ofPeriod) && ofPeriod.TryGetValue(instance, out var found)
+                    ? found
+                    : new Dictionary<string, long>(StringComparer.Ordinal);
+            }
+        }
+
+        foreach (var period in byPeriod.Keys)
+        {
+            periodsPrefetched[(documentId, period)] = true;
         }
     }
 
