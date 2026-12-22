@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Calculations;
@@ -1355,59 +1356,57 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
         var tablesJson = JsonSerializer.Serialize(tableDefIds ?? []);
 
         var rows = await db.Database
-            .SqlQuery<FreshnessRow>($"""
-                SELECT TOP (1)
-                       r.Id AS RunId, r.StartedAt AS StartedAt,
-                       COALESCE(r.InputsAsOfUtc, r.StartedAt) AS InputsAsOf,
-                       r.FinishedAt AS CalculatedAt,
-                       (SELECT MAX(v.At) FROM (VALUES
-                       ((SELECT MAX(c.ChangedAt)
-                          FROM aud.CellChange AS c
-                         WHERE c.DocumentId = {documentId}
-                           AND c.PeriodKey = {periodKey}
-                           AND c.ChangedAt > r.StartedAt
-                           AND c.Origin NOT IN (N'Recalculation', N'CalcError', N'CalcErrorResolved')
-                           AND ({filterTables} = CAST(0 AS bit)
-                                OR EXISTS (SELECT 1
-                                             FROM cfg.ColumnDef AS cd
-                                            WHERE cd.Id = c.ColumnDefId
-                                              AND cd.TableDefId IN (SELECT CAST(j.value AS int)
-                                                                      FROM OPENJSON({tablesJson}) AS j))))),
-                       ((SELECT MAX(rc.ChangedAt)
-                          FROM aud.RowChange AS rc
-                         WHERE rc.DocumentId = {documentId}
-                           AND rc.PeriodKey = {periodKey}
-                           AND rc.ChangedAt > r.StartedAt
-                           AND rc.Origin NOT IN (N'Recalculation', N'CalcError', N'CalcErrorResolved')
-                           AND ({filterTables} = CAST(0 AS bit)
-                                OR rc.TableDefId IN (SELECT CAST(j.value AS int) FROM OPENJSON({tablesJson}) AS j))))
-                       ) AS v (At)) AS InputsChangedAt
-                  FROM calc.CalculationRun AS r
-                 WHERE r.Status = N'Current'
-                   AND r.PeriodKey = {periodKey}
-                   AND EXISTS (SELECT 1
-                                 FROM calc.CalculationResult AS cr
-                                WHERE cr.CalculationRunId = r.Id
-                                  AND cr.PeriodKey = {periodKey}
-                                  AND cr.DocumentId = {documentId})
-                 ORDER BY r.Id DESC
-                """)
+            .SqlQuery<FreshnessRow>(FormattableStringFactory.Create($$"""
+                SELECT m.RunId AS RunId, m.StartedAt AS StartedAt, m.InputsAsOf AS InputsAsOf, m.CalculatedAt AS CalculatedAt,
+                       m.InputsChangedAt AS InputsChangedAt,
+                       CASE WHEN {2} = CAST(0 AS bit) THEN {{StaleFormulaRegistries.Json("{0}", "{1}")}} END AS FormulaRegistriesJson
+                  FROM (SELECT 1 AS One) AS o
+                 OUTER APPLY (
+                      SELECT TOP (1)
+                             r.Id AS RunId, r.StartedAt AS StartedAt,
+                             COALESCE(r.InputsAsOfUtc, r.StartedAt) AS InputsAsOf,
+                             r.FinishedAt AS CalculatedAt,
+                             (SELECT MAX(v.At) FROM (VALUES
+                             ((SELECT MAX(c.ChangedAt)
+                                FROM aud.CellChange AS c
+                               WHERE c.DocumentId = {0}
+                                 AND c.PeriodKey = {1}
+                                 AND c.ChangedAt > r.StartedAt
+                                 AND c.Origin NOT IN (N'Recalculation', N'CalcError', N'CalcErrorResolved')
+                                 AND ({2} = CAST(0 AS bit)
+                                      OR EXISTS (SELECT 1
+                                                   FROM cfg.ColumnDef AS cd
+                                                  WHERE cd.Id = c.ColumnDefId
+                                                    AND cd.TableDefId IN (SELECT CAST(j.value AS int)
+                                                                            FROM OPENJSON({3}) AS j))))),
+                             ((SELECT MAX(rc.ChangedAt)
+                                FROM aud.RowChange AS rc
+                               WHERE rc.DocumentId = {0}
+                                 AND rc.PeriodKey = {1}
+                                 AND rc.ChangedAt > r.StartedAt
+                                 AND rc.Origin NOT IN (N'Recalculation', N'CalcError', N'CalcErrorResolved')
+                                 AND ({2} = CAST(0 AS bit)
+                                      OR rc.TableDefId IN (SELECT CAST(j.value AS int) FROM OPENJSON({3}) AS j))))
+                             ) AS v (At)) AS InputsChangedAt
+                        FROM calc.CalculationRun AS r
+                       WHERE r.Status = N'Current'
+                         AND r.PeriodKey = {1}
+                         AND EXISTS (SELECT 1
+                                       FROM calc.CalculationResult AS cr
+                                      WHERE cr.CalculationRunId = r.Id
+                                        AND cr.PeriodKey = {1}
+                                        AND cr.DocumentId = {0})
+                       ORDER BY r.Id DESC) AS m
+                """, documentId, periodKey, filterTables, tablesJson))
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
-        if (rows.Count == 0)
+        // One line always: a document whose numbers come only from template formulas has no methodology run in it.
+        var ofFormulas = FormulaRegistries(rows[0].FormulaRegistriesJson);
+        if (rows[0].RunId is not { } runId)
         {
-            return new CalculationFreshness(null, null);
+            return Freshness(null, null, ofFormulas);
         }
-
-        // ⛔ L3-01: `SqlQuery<…>` віддає `datetime2` з `Kind = Unspecified`; без `SpecifyKind` момент пішов би в JSON без «Z».
-        var row = rows[0] with
-        {
-            StartedAt = DateTime.SpecifyKind(rows[0].StartedAt, DateTimeKind.Utc),
-            InputsAsOf = DateTime.SpecifyKind(rows[0].InputsAsOf, DateTimeKind.Utc),
-            CalculatedAt = Utc(rows[0].CalculatedAt),
-            InputsChangedAt = Utc(rows[0].InputsChangedAt),
-        };
 
         // RT-25 (ФВ-9.19): правка ДОВІДНИКА, який читає методологія цього документа, теж робить
         // число застарілим. Лише для вікна «увесь документ» (панель результатів): фільтр таблиць —
@@ -1415,20 +1414,20 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
         // поведінки, якої ніхто не просив. Автоматичного перерахунку це НЕ запускає (R-14):
         // перерахунок ставить людина через `recalculate-impacted`.
         // ⚠ Ребра — `cfg.RegistryUse` версій методології (SourceKind = 1) для версій, що дали
-        // результати ЦЬОГО документа в цьому прогоні; ребра шаблону (SourceKind = 0) з'являться з RT-24.
+        // результати ЦЬОГО документа в цьому прогоні. Kind 0 (template formulas) came with the first statement.
         var changed = filterTables
             ? []
             : await db.Database
                 .SqlQuery<RegistryChangeRow>($"""
                     SELECT TOP (50) rd.Code AS Code, rd.DataChangedAt AS ChangedAt
                       FROM cfg.RegistryDef AS rd
-                     WHERE rd.DataChangedAt > {row.InputsAsOf}
+                     WHERE rd.DataChangedAt > {rows[0].InputsAsOf!.Value}
                        AND EXISTS (SELECT 1
                                      FROM cfg.RegistryUse AS u
                                      JOIN calc.CalculationResult AS cr ON cr.MethodologyVersionId = u.SourceId
                                     WHERE u.RegistryDefId = rd.Id
                                       AND u.SourceKind = 1
-                                      AND cr.CalculationRunId = {row.RunId}
+                                      AND cr.CalculationRunId = {runId}
                                       AND cr.PeriodKey = {periodKey}
                                       AND cr.DocumentId = {documentId})
                      ORDER BY rd.Code
@@ -1436,13 +1435,7 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
                 .ToListAsync(ct)
                 .ConfigureAwait(false);
 
-        changed = [.. changed.Select(c => c with { ChangedAt = DateTime.SpecifyKind(c.ChangedAt, DateTimeKind.Utc) })];
-
-        var inputsChangedAt = changed.Count == 0
-            ? row.InputsChangedAt
-            : new[] { row.InputsChangedAt, changed.Max(c => c.ChangedAt) }.Max();
-
-        return new CalculationFreshness(row.CalculatedAt, inputsChangedAt, [.. changed.Select(c => c.Code)]);
+        return Freshness(rows[0].CalculatedAt, rows[0].InputsChangedAt, [.. changed, .. ofFormulas]);
     }
 
     /// <inheritdoc />
@@ -1467,11 +1460,12 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
         var periodsJson = JsonSerializer.Serialize(keys);
 
         var rows = await db.Database
-            .SqlQuery<PeriodFreshnessRow>($"""
+            .SqlQuery<PeriodFreshnessRow>(FormattableStringFactory.Create($$"""
                 SELECT p.PeriodKey AS PeriodKey,
                        x.RunId AS RunId, x.InputsAsOf AS InputsAsOf, x.CalculatedAt AS CalculatedAt,
-                       x.InputsChangedAt AS InputsChangedAt
-                  FROM (SELECT CAST(j.value AS int) AS PeriodKey FROM OPENJSON({periodsJson}) AS j) AS p
+                       x.InputsChangedAt AS InputsChangedAt,
+                       CASE WHEN {2} = CAST(0 AS bit) THEN {{StaleFormulaRegistries.Json("{0}", "p.PeriodKey")}} END AS FormulaRegistriesJson
+                  FROM (SELECT CAST(j.value AS int) AS PeriodKey FROM OPENJSON({1}) AS j) AS p
                  OUTER APPLY (
                        SELECT TOP (1)
                               r.Id AS RunId,
@@ -1480,24 +1474,24 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
                               (SELECT MAX(v.At) FROM (VALUES
                               ((SELECT MAX(c.ChangedAt)
                                  FROM aud.CellChange AS c
-                                WHERE c.DocumentId = {documentId}
+                                WHERE c.DocumentId = {0}
                                   AND c.PeriodKey = p.PeriodKey
                                   AND c.ChangedAt > r.StartedAt
                                   AND c.Origin NOT IN (N'Recalculation', N'CalcError', N'CalcErrorResolved')
-                                  AND ({filterTables} = CAST(0 AS bit)
+                                  AND ({2} = CAST(0 AS bit)
                                        OR EXISTS (SELECT 1
                                                     FROM cfg.ColumnDef AS cd
                                                    WHERE cd.Id = c.ColumnDefId
                                                      AND cd.TableDefId IN (SELECT CAST(t.value AS int)
-                                                                             FROM OPENJSON({tablesJson}) AS t))))),
+                                                                             FROM OPENJSON({3}) AS t))))),
                               ((SELECT MAX(rc.ChangedAt)
                                  FROM aud.RowChange AS rc
-                                WHERE rc.DocumentId = {documentId}
+                                WHERE rc.DocumentId = {0}
                                   AND rc.PeriodKey = p.PeriodKey
                                   AND rc.ChangedAt > r.StartedAt
                                   AND rc.Origin NOT IN (N'Recalculation', N'CalcError', N'CalcErrorResolved')
-                                  AND ({filterTables} = CAST(0 AS bit)
-                                       OR rc.TableDefId IN (SELECT CAST(t.value AS int) FROM OPENJSON({tablesJson}) AS t))))
+                                  AND ({2} = CAST(0 AS bit)
+                                       OR rc.TableDefId IN (SELECT CAST(t.value AS int) FROM OPENJSON({3}) AS t))))
                               ) AS v (At)) AS InputsChangedAt
                          FROM calc.CalculationRun AS r
                         WHERE r.Status = N'Current'
@@ -1506,9 +1500,9 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
                                         FROM calc.CalculationResult AS cr
                                        WHERE cr.CalculationRunId = r.Id
                                          AND cr.PeriodKey = p.PeriodKey
-                                         AND cr.DocumentId = {documentId})
+                                         AND cr.DocumentId = {0})
                         ORDER BY r.Id DESC) AS x
-                """)
+                """, documentId, periodsJson, filterTables, tablesJson))
             .OrderBy(r => r.PeriodKey)
             .Take(keys.Count)
             .ToListAsync(ct)
@@ -1554,30 +1548,38 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
                     registryByPeriod[change.PeriodKey] = list = [];
                 }
 
-                list.Add(new RegistryChangeRow(change.Code, DateTime.SpecifyKind(change.ChangedAt, DateTimeKind.Utc)));
+                list.Add(new RegistryChangeRow(change.Code, change.ChangedAt));
             }
         }
 
         foreach (var row in rows)
         {
-            if (row.RunId is null)
-            {
-                result[row.PeriodKey] = new CalculationFreshness(null, null);
-                continue;
-            }
-
-            var changed = (registryByPeriod.GetValueOrDefault(row.PeriodKey) ?? []).OrderBy(c => c.Code, StringComparer.Ordinal).Take(50).ToList();
-            var inputs = Utc(row.InputsChangedAt);
-            var inputsChangedAt = changed.Count == 0 ? inputs : new[] { inputs, changed.Max(c => c.ChangedAt) }.Max();
-            result[row.PeriodKey] = new CalculationFreshness(Utc(row.CalculatedAt), inputsChangedAt, [.. changed.Select(c => c.Code)]);
+            result[row.PeriodKey] = Freshness(
+                row.CalculatedAt, row.InputsChangedAt,
+                [.. registryByPeriod.GetValueOrDefault(row.PeriodKey) ?? [], .. FormulaRegistries(row.FormulaRegistriesJson)]);
         }
 
         return result;
     }
 
+    /// <summary>Registries read by template formulas and changed after the run (<see cref="StaleFormulaRegistries.Json"/>).</summary>
+    private static List<RegistryChangeRow> FormulaRegistries(string? json)
+        => json is null ? [] : JsonSerializer.Deserialize<List<RegistryChangeRow>>(json) ?? [];
+
+    /// <summary>
+    /// The answer for one month: a registry read by a methodology and by a formula is named once. ⛔ L3-01: the moments come from SQL
+    /// without a kind; without <c>SpecifyKind</c> they would leave the API without «Z».
+    /// </summary>
+    private static CalculationFreshness Freshness(DateTime? calculatedAt, DateTime? inputsChangedAt, IReadOnlyList<RegistryChangeRow> changed)
+        => new(
+            Utc(calculatedAt),
+            Utc(changed.Select(c => (DateTime?)c.ChangedAt).Append(inputsChangedAt).Max()),
+            [.. changed.Select(c => c.Code).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).Take(50)]);
+
     /// <summary>✎ P-1204-ISSUES-ONE-SOURCE: рядок пакетного читання свіжості (період; прогону може не бути).</summary>
     public sealed record PeriodFreshnessRow(
-        int PeriodKey, long? RunId, DateTime? InputsAsOf, DateTime? CalculatedAt, DateTime? InputsChangedAt);
+        int PeriodKey, long? RunId, DateTime? InputsAsOf, DateTime? CalculatedAt, DateTime? InputsChangedAt,
+        string? FormulaRegistriesJson);
 
     /// <summary>✎ P-1204-ISSUES-ONE-SOURCE: довідник, змінений після прогону періоду.</summary>
     public sealed record PeriodRegistryChangeRow(int PeriodKey, string Code, DateTime ChangedAt);
@@ -1647,7 +1649,8 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
     /// (<c>InputsChangedAt</c>) лишаються від <c>StartedAt</c>: власні аркуші прогін щойно перерахував.
     /// </remarks>
     public sealed record FreshnessRow(
-        long RunId, DateTime StartedAt, DateTime InputsAsOf, DateTime? CalculatedAt, DateTime? InputsChangedAt);
+        long? RunId, DateTime? StartedAt, DateTime? InputsAsOf, DateTime? CalculatedAt, DateTime? InputsChangedAt,
+        string? FormulaRegistriesJson);
 
     /// <summary>Довідник, змінений після прогону (RT-25).</summary>
     public sealed record RegistryChangeRow(string Code, DateTime ChangedAt);
