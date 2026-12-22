@@ -5,6 +5,7 @@ import {
   pendingDeltas,
   totalsWithDeltas,
   versionOrder,
+  type ServerTotals,
   type TotalsDelta,
 } from './totalsWatermark';
 
@@ -49,9 +50,9 @@ describe('totalsWatermark (doc-server-paging R5)', () => {
 
   it('keeps settled totals plus the own edit when the refetch comes back not settled', () => {
     const edit: TotalsDelta = { columnCode: 'C2', delta: '2.5', countDelta: 0, rowVersion: version(11) };
-    const settled = { columns: { C2: { sum: 100, count: 4 } }, watermark: version(10) };
+    const settled: ServerTotals = { columns: { C2: { sum: 100, count: 4 } }, watermark: version(10) };
     // Read while another transaction was open: nobody knows whether the edit is inside (here it is).
-    const unsettled = { columns: { C2: { sum: '102.5', count: 4 } }, watermark: null };
+    const unsettled: ServerTotals = { columns: { C2: { sum: '102.5', count: 4 } }, watermark: null };
 
     const shown = nextTotals(settled, unsettled);
     expect(shown).toBe(settled);
@@ -61,7 +62,7 @@ describe('totalsWatermark (doc-server-paging R5)', () => {
     // Nothing better on screen: shown as they are, without the delta; the next settled response replaces them.
     expect(nextTotals(undefined, unsettled)).toBe(unsettled);
     expect(totalsWithDeltas(unsettled.columns, unsettled.watermark, [edit]).get('C2')).toEqual({ sum: '102.5', count: 4 });
-    const later = { columns: { C2: { sum: '102.5', count: 4 } }, watermark: version(12) };
+    const later: ServerTotals = { columns: { C2: { sum: '102.5', count: 4 } }, watermark: version(12) };
     expect(nextTotals(unsettled, later)).toBe(later);
   });
 
