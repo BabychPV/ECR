@@ -1,5 +1,4 @@
 import { useEffect, useState } from 'react';
-import type { ColumnRegular } from '@revolist/revogrid';
 import type { QuerySort, TableQuery } from './tableQuery';
 
 /**
@@ -66,50 +65,3 @@ export function useTableQueryEngine(needed: boolean): TableQueryEngine | null {
 
 /** No stale rows (a stable empty set: the grid columns do not rebuild for it). */
 export const NoStaleRows: ReadonlySet<string> = new Set();
-
-/** `next` if its keys differ from `previous`, otherwise `previous` (keeps the identity — no column rebuild). */
-export function sameOrNext(previous: ReadonlySet<string>, next: ReadonlySet<string>): ReadonlySet<string> {
-  if (previous.size !== next.size) return next;
-  for (const key of next) if (!previous.has(key)) return next;
-
-  return previous;
-}
-
-/**
- * ✎ fx-table-filter-row-hatch: the row-level mark of a shown row that no longer matches the filter after an edit.
- *
- * The mark sits on the row's FIRST grid column (the row label, or the first data column when the table has no
- * labels): a side bar (`.ecr-row-stale`, an inset edge — not hatching, see `cellStateMeasured.test.ts`) plus
- * `aria-describedby` to the text "no longer matches the filter". Only the first column's `cellProperties` is wrapped,
- * and only while some row is stale; the other columns and the row models stay as they are.
- */
-export function withStaleRowMark(
-  columns: ColumnRegular[],
-  stale: ReadonlySet<string>,
-  describedBy: string,
-  rowKeyOf: (model: unknown) => string,
-): ColumnRegular[] {
-  const first = columns[0];
-  if (stale.size === 0 || first === undefined) return columns;
-  const inner = first.cellProperties;
-  const marked: ColumnRegular = {
-    ...first,
-    cellProperties: (props) => {
-      const base = inner?.(props) ?? {};
-      if (!stale.has(rowKeyOf(props.model))) return base;
-      const own = base.class;
-      const merged =
-        typeof own === 'string'
-          ? `${own} ecr-row-stale`
-          : own !== null && typeof own === 'object'
-            ? { ...(own as Record<string, boolean>), 'ecr-row-stale': true }
-            : 'ecr-row-stale';
-
-      const described = typeof base['aria-describedby'] === 'string' ? `${base['aria-describedby']} ${describedBy}` : describedBy;
-
-      return { ...base, class: merged, 'data-row-stale': '', 'aria-describedby': described } as typeof base;
-    },
-  };
-
-  return [marked, ...columns.slice(1)];
-}

@@ -350,7 +350,7 @@ import { GridHeight } from '@/features/grid/gridFitHeight';
 import { useTableQueryState } from './tableQueryState';
 import { useTableQueryView, wholeTableOf } from './useTableQueryView';
 import type { QueryContext } from './tableQuery';
-import { isEmptyQuery, loadTableQueryEngine, nextSort, NoStaleRows, sameOrNext, useTableQueryEngine, withStaleRowMark } from './tableQueryBasics';
+import { isEmptyQuery, loadTableQueryEngine, nextSort, NoStaleRows, useTableQueryEngine } from './tableQueryBasics';
 
 /** Grid properties. */
 interface DocumentGridProps {
@@ -1744,12 +1744,12 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   const staleRowsRef = useRef<ReadonlySet<string>>(NoStaleRows);
   const staleRows = useMemo(
     () =>
-      sameOrNext(
-        staleRowsRef.current,
-        baseView === undefined || tableQuery.filters.length === 0 || view === undefined || queryEngine === null
-          ? NoStaleRows
-          : queryEngine.nonMatchingKeys(baseView, view.rows.map((row) => row.rowKey), tableQuery, { ...queryContextRef.current, pending, overrides }),
-      ),
+      baseView === undefined || tableQuery.filters.length === 0 || view === undefined || queryEngine === null
+        ? NoStaleRows
+        : queryEngine.sameOrNext(
+            staleRowsRef.current,
+            queryEngine.nonMatchingKeys(baseView, view.rows.map((row) => row.rowKey), tableQuery, { ...queryContextRef.current, pending, overrides }),
+          ),
     [baseView, view, tableQuery, pending, overrides, queryEngine],
   );
   staleRowsRef.current = staleRows;
@@ -1942,11 +1942,12 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
     () => new Map(tableQuery.sort.map((item) => [item.col, item.dir === 'asc' ? ('ascending' as const) : ('descending' as const)])),
     [tableQuery.sort],
   );
-  const columns = useMemo(
+  const markStale = staleRows.size > 0 ? queryEngine?.withStaleRowMark : undefined;
+  const plainColumns = useMemo(
     () =>
       data === undefined
         ? []
-        : withStaleRowMark(gridColumns(
+        : gridColumns(
             data,
             readOnly,
             flags,
@@ -1969,7 +1970,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
             piText,
             sortDirs,
             groupCounts ?? NoGroupCounts,
-          ), staleRows, staleRowsDescriptionId, rowKeyOf),
+          ),
     [
       data,
       readOnly,
@@ -1993,9 +1994,11 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
       piText,
       sortDirs,
       groupCounts,
-      staleRows,
-      staleRowsDescriptionId,
     ],
+  );
+  const columns = useMemo(
+    () => markStale?.(plainColumns, staleRows, staleRowsDescriptionId, rowKeyOf) ?? plainColumns,
+    [plainColumns, markStale, staleRows, staleRowsDescriptionId],
   );
 
   // Group headers (up to 3 levels): the grid gets the `ColumnData` tree; the formula and status panels
