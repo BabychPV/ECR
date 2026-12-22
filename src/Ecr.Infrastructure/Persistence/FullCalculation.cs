@@ -24,7 +24,7 @@ internal static class FullCalculation
             Since = r.StartedAt,
         });
 
-    /// <summary>A run with its <see cref="Since(string)"/>.</summary>
+    /// <summary>A run with the moment of <see cref="FullCalculation"/>.</summary>
     internal sealed class RunMoment
     {
         public long Id { get; init; }
