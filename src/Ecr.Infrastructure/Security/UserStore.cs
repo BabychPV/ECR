@@ -18,16 +18,11 @@ public sealed class UserStore(EcrDbContext db, SelfStampRotation? selfRotation =
     /// <summary>Код типової політики паролів із seed.</summary>
     private const string DefaultPolicyCode = "Default";
 
-    /// <summary>Стеля кількості ролей в одному зрізі.</summary>
-    /// <remarks>
-    /// Ролі — дані, а не enum (ФВ-6.6), тож їх кількість не обмежена схемою.
-    /// П'ятсот — та сама межа, що й <c>CursorRequest.MaxLimit</c>: більше
-    /// ролей на екрані все одно не читають.
-    /// </remarks>
-    private const int MaxRoles = 500;
+    /// <summary>The most roles listed; above it the list refuses instead of leaving roles out.</summary>
+    private const int MaxRoles = 5_000;
 
-    /// <summary>Стеля кількості прав; каталог закритий і не зростає сам.</summary>
-    private const int MaxPermissions = 128;
+    /// <summary>The most permissions in the catalogue, which is closed and grows only with the product; above it the list refuses.</summary>
+    private const int MaxPermissions = 1_000;
 
     /// <inheritdoc />
     public Task<User?> FindBootstrapAdminAsync(CancellationToken ct)
@@ -239,7 +234,6 @@ public sealed class UserStore(EcrDbContext db, SelfStampRotation? selfRotation =
             .Where(a => a.UserId == userId)
             .Join(db.Roles, a => a.RoleId, r => r.Id, (a, r) => new { r.Code, Assignment = a })
             .OrderBy(x => x.Code)
-            .Take(MaxRoles)
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
@@ -451,7 +445,6 @@ public sealed class UserStore(EcrDbContext db, SelfStampRotation? selfRotation =
             .Join(db.Permissions, rp => rp.PermissionCode, p => p.Id,
                   (rp, p) => new { Code = p.Id, p.IsDangerous })
             .OrderBy(x => x.Code)
-            .Take(MaxPermissions)
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
@@ -469,23 +462,21 @@ public sealed class UserStore(EcrDbContext db, SelfStampRotation? selfRotation =
     /// <inheritdoc />
     public async Task<IReadOnlyList<RoleView>> ListRolesAsync(CancellationToken ct)
     {
-        // ⚠ Take стоїть навіть тут, де набір свідомо малий: ролей десятки,
-        // прав 38. Але «свідомо малий» — це властивість сьогоднішніх даних, а
-        // не запиту; запит без межі рано чи пізно зустріне таблицю, яка виросла.
         var roles = await db.Roles
             .AsNoTracking()
             .OrderBy(r => r.Code)
-            .Take(MaxRoles)
+            .Take(MaxRoles + 1)
             .ToListAsync(ct)
             .ConfigureAwait(false);
+        var roleIds = ReadLimit.Whole(roles, MaxRoles, "roles").ConvertAll(r => r.Id);
 
         var permissions = await db.RolePermissions
             .AsNoTracking()
+            .Where(rp => roleIds.Contains(rp.RoleId))
             .Join(db.Permissions, rp => rp.PermissionCode, p => p.Id,
                   (rp, p) => new { rp.RoleId, Code = p.Id, p.IsDangerous })
             .OrderBy(x => x.RoleId)
             .ThenBy(x => x.Code)
-            .Take(MaxRoles * MaxPermissions)
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
@@ -757,7 +748,6 @@ public sealed class UserStore(EcrDbContext db, SelfStampRotation? selfRotation =
             .AsNoTracking()
             .Where(a => a.RoleId == roleId)
             .OrderBy(a => a.Id)
-            .Take(MaxAssignments)
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
@@ -809,16 +799,6 @@ public sealed class UserStore(EcrDbContext db, SelfStampRotation? selfRotation =
             groupSids);
     }
 
-    /// <summary>
-    /// Стеля вибірки призначень у діагностиці.
-    /// </summary>
-    /// <remarks>
-    /// Та сама межа, що й у побудові профілю (<c>AccessDecisionService</c>):
-    /// двісті призначень на одну людину — це вже наслідок помилки в
-    /// адмініструванні, і показувати їх усі на екрані все одно немає сенсу.
-    /// </remarks>
-    private const int MaxAssignments = 200;
-
     /// <inheritdoc />
     public async Task<IReadOnlyList<Ecr.Application.Security.RoleAssignmentTrace>> ListAssignmentsAsync(
         int userId, IReadOnlyList<string> groupSids, DateTime utcNow, CancellationToken ct)
@@ -836,7 +816,6 @@ public sealed class UserStore(EcrDbContext db, SelfStampRotation? selfRotation =
             .Where(a => a.UserId == userId || (a.PrincipalSid != null && groupSids.Contains(a.PrincipalSid)))
             .Join(db.Roles, a => a.RoleId, r => r.Id, (a, r) => new { Assignment = a, r.Code })
             .OrderByDescending(x => x.Assignment.Id)
-            .Take(MaxAssignments)
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
@@ -854,7 +833,6 @@ public sealed class UserStore(EcrDbContext db, SelfStampRotation? selfRotation =
             .Join(db.Roles, a => a.RoleId, r => r.Id, (a, r) => new { Assignment = a, r.Code })
             .OrderBy(x => x.Assignment.PrincipalSid)
             .ThenBy(x => x.Code)
-            .Take(MaxAssignments)
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
@@ -870,7 +848,6 @@ public sealed class UserStore(EcrDbContext db, SelfStampRotation? selfRotation =
             .Join(db.Roles, a => a.RoleId, r => r.Id, (a, r) => new { a, r.Code })
             .OrderBy(x => x.a.PrincipalSid)
             .ThenBy(x => x.Code)
-            .Take(MaxRoles)
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
@@ -951,19 +928,16 @@ public sealed class UserStore(EcrDbContext db, SelfStampRotation? selfRotation =
     /// <inheritdoc />
     public async Task<IReadOnlyList<PermissionCatalogItem>> ListPermissionsAsync(CancellationToken ct)
     {
-        // ⚠ Межа стоїть навіть тут, де каталог свідомо малий (38 прав
-        // сьогодні): «свідомо малий» — властивість поточних даних, а не
-        // запиту (правило 6, той самий принцип, що й `MaxRoles` вище).
         var permissions = await db.Permissions
             .AsNoTracking()
             .OrderBy(p => p.Group)
             .ThenBy(p => p.Id)
-            .Take(MaxPermissions)
+            .Take(MaxPermissions + 1)
             .Select(p => new { Code = p.Id, p.Group, p.IsDangerous })
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
-        return [.. permissions.Select(p => new PermissionCatalogItem(p.Code, p.Group, p.IsDangerous))];
+        return [.. ReadLimit.Whole(permissions, MaxPermissions, "permissions").Select(p => new PermissionCatalogItem(p.Code, p.Group, p.IsDangerous))];
     }
 
     /// <inheritdoc />

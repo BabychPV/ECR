@@ -8,7 +8,7 @@ namespace Ecr.Infrastructure.Security;
 /// <summary>Читає пояси проєктів для <see cref="RoleValidityCalendar"/> — одне місце для профілю, діагностики й переліків.</summary>
 internal static class RoleValidityZones
 {
-    /// <summary>Стеля проєктів (запобіжник, а не робоча межа): решта — доба майданчика.</summary>
+    /// <summary>The most projects read; above it the read refuses: a project left out would end its roles by another midnight.</summary>
     private const int MaxProjects = 10_000;
 
     /// <summary>Календар строків ролей на момент <paramref name="utcNow"/>.</summary>
@@ -20,12 +20,12 @@ internal static class RoleValidityZones
         var projects = await db.Projects
             .AsNoTracking()
             .OrderBy(p => p.Id)
-            .Take(MaxProjects)
+            .Take(MaxProjects + 1)
             .Select(p => new { p.Id, p.TimeZoneId, p.Status })
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
         return new RoleValidityCalendar(
-            utcNow, projects.ConvertAll(p => new RoleValidityProject(p.Id, p.TimeZoneId, p.Status)));
+            utcNow, ReadLimit.Whole(projects, MaxProjects, "projects").ConvertAll(p => new RoleValidityProject(p.Id, p.TimeZoneId, p.Status)));
     }
 }

@@ -143,6 +143,18 @@ public sealed class RightsAreReadWholeTests(SqlServerFixture sql) : IDisposable
         }
     }
 
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait("Requirement", "ФВ-6.6")]
+    public void A_list_above_its_limit_is_refused_with_its_name_and_the_number()
+    {
+        Assert.Equal([1, 2], ReadLimit.Whole([1, 2], 2, "roles"));
+
+        var refused = Assert.Throws<InvalidOperationException>(() => ReadLimit.Whole([1, 2, 3], 2, "roles"));
+        Assert.Contains("roles", refused.Message, StringComparison.Ordinal);
+        Assert.Contains("2", refused.Message, StringComparison.Ordinal);
+    }
+
     private async Task ArrangeRolesAsync()
     {
         await using var db = sql.CreateContext();
