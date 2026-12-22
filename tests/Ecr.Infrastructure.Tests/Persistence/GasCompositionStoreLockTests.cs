@@ -108,6 +108,71 @@ public sealed class GasCompositionStoreLockTests(SqlServerFixture sql)
         Assert.Empty(await new GasCompositionStore(db).ListLockedPeriodsAsync([-77], CancellationToken.None));
     }
 
+    /// <summary>
+    /// fx-methodology-substance-registry-use: a methodology that only has a gas component in its substance list (or its registry in the
+    /// row activity filter) reads no composition value: its closed and approved months do not lock a composition edit, and an edit does
+    /// not queue its years. The same methodology naming the registry in a formula locks and queues as before.
+    /// </summary>
+    [Theory]
+    [InlineData(PeriodState.Closed, false, false)]
+    [InlineData(PeriodState.Open, true, false)]
+    [InlineData(PeriodState.Closed, false, true)]
+    [InlineData(PeriodState.Open, true, true)]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-methodology-substance-registry-use")]
+    public async Task Component_in_a_substance_list_only_does_not_lock_a_composition_edit(PeriodState state, bool approve, bool rowFilter)
+    {
+        var f = await ArrangeAsync(state, approve, names: false);
+        await PublishImplicitUseAsync(f, rowFilter, named: false);
+        var ids = new GasRegistryIds(-1, -2, -3, f.Ids.Composition);
+        var edit = new GasDateRange(DateOnly.MinValue, null);
+
+        var locked = await LockedAsync(ids);
+        Assert.Empty(locked);
+        GasCompositionRules.RequireUnlocked(edit, locked);
+        await using (var db = Context())
+        {
+            // The same read as FlaringRegistryLock.
+            Assert.Empty(await new GasCompositionStore(db).ListLockedPeriodsAsync([ids.Component], CancellationToken.None));
+        }
+
+        Assert.Empty(await DependentsAsync(ids));
+
+        await PublishImplicitUseAsync(f, rowFilter, named: true);
+        locked = await LockedAsync(ids);
+        Assert.Equal(f.PeriodKey, Assert.Single(locked).PeriodKey);
+        Assert.Throws<Ecr.Application.Errors.BusinessRuleException>(() => GasCompositionRules.RequireUnlocked(edit, locked));
+        Assert.Equal(state == PeriodState.Open, (await DependentsAsync(ids)).ContainsKey(ids.Component));
+    }
+
+    /// <summary>The registry part of a publication: the implicit use through the substance list or the row filter, plus the named one.</summary>
+    private async Task PublishImplicitUseAsync(Fixture f, bool rowFilter, bool named)
+    {
+        await using var db = Context();
+        var version = await db.MethodologyVersions.SingleAsync(v => v.Id == f.VersionId);
+        var registry = await db.RegistryDefs.SingleAsync(r => r.Id == f.Ids.Composition);
+        if (rowFilter)
+        {
+            (await db.Methodologies.SingleAsync(m => m.Id == version.MethodologyId)).SetRowActivityFilter($"{registry.Code}:E1");
+        }
+        else if (!await db.MethodologySubstances.AnyAsync(x => x.MethodologyVersionId == version.Id))
+        {
+            var entry = new Ecr.Domain.Entities.Dictionaries.RegistryEntry(registry.Id, EcrCode.Create("E1"), registry.NameL10n);
+            db.RegistryEntries.Add(entry);
+            await db.SaveChangesAsync();
+            db.MethodologySubstances.Add(new MethodologySubstance(version.Id, entry.Id));
+        }
+
+        await db.SaveChangesAsync();
+        await new RegistryUseStore(db).ReplaceMethodologyUsesAsync(
+            version.Id, named ? [RegistryUse.ForMethodologyFormula(version.Id, "F1", registry.Id, "X")] : [], CancellationToken.None);
+        await new UnitOfWork(db).SaveChangesAsync(CancellationToken.None);
+        Assert.Contains(
+            await db.RegistryUses.AsNoTracking().Where(u => u.SourceKind == 1 && u.SourceId == version.Id).ToListAsync(),
+            u => u.FormulaCode!.Contains('(', StringComparison.Ordinal));
+    }
+
     private async Task<IReadOnlyList<GasLockedPeriod>> LockedAsync(GasRegistryIds ids)
     {
         await using var db = Context();
@@ -120,10 +185,10 @@ public sealed class GasCompositionStoreLockTests(SqlServerFixture sql)
         return await new GasCompositionStore(db).ListDependentYearsAsync(ids, CancellationToken.None);
     }
 
-    private sealed record Fixture(GasRegistryIds Ids, int PeriodKey, (DateOnly PeriodStart, DateOnly PeriodEnd) Bounds = default);
+    private sealed record Fixture(GasRegistryIds Ids, int PeriodKey, int VersionId, (DateOnly PeriodStart, DateOnly PeriodEnd) Bounds = default);
 
     /// <summary>Документ, методологія, що читає «склад» (власний довідник тесту), і актуальний прогін за період документа.</summary>
-    private async Task<Fixture> ArrangeAsync(PeriodState state, bool approve = false, bool current = true)
+    private async Task<Fixture> ArrangeAsync(PeriodState state, bool approve = false, bool current = true, bool names = true)
     {
         var builder = new TestDocumentBuilder(sql.ConnectionString);
         var document = await builder.BuildAsync();
@@ -145,7 +210,10 @@ public sealed class GasCompositionStoreLockTests(SqlServerFixture sql)
         var version = new MethodologyVersion(methodology.Id, "1.0", CalculationLevel.Configuration, 1, Now);
         db.MethodologyVersions.Add(version);
         await db.SaveChangesAsync();
-        db.RegistryUses.Add(RegistryUse.ForMethodologyFormula(version.Id, "F1", registry.Id, "X"));
+        if (names)
+        {
+            db.RegistryUses.Add(RegistryUse.ForMethodologyFormula(version.Id, "F1", registry.Id, "X"));
+        }
 
         var run = new CalculationRun(document.ProjectId, document.PeriodKey.Value, null, Now, document.DocumentId);
         db.CalculationRuns.Add(run);
@@ -172,7 +240,7 @@ public sealed class GasCompositionStoreLockTests(SqlServerFixture sql)
         await db.SaveChangesAsync();
 
         // Інші три Id — неіснуючі довідники: залежність тримає лише «склад».
-        return new Fixture(new GasRegistryIds(-1, -2, registry.Id, -3), document.PeriodKey.Value, (period.PeriodStart, period.PeriodEnd));
+        return new Fixture(new GasRegistryIds(-1, -2, registry.Id, -3), document.PeriodKey.Value, version.Id, (period.PeriodStart, period.PeriodEnd));
     }
 
     private EcrDbContext Context()

@@ -41,6 +41,8 @@ public sealed class RowExclusionSingleSourceGuardTests(ITestOutputHelper output)
         ["src/Ecr.Application/Calculations/MethodologyAuthoringHandlers.cs"] = "шлях ЗАПИСУ прапорця (PUT row-activity-filter) — прибирається у F6",
         ["src/Ecr.Infrastructure/Persistence/VersionSourceReader.cs"] = "міграція скриптів: читає збережений прапорець, щоб ЗГЕНЕРУВАТИ `active when` (read-only)",
         ["src/Ecr.Infrastructure/Persistence/RegistryDeletionStore.cs"] = "видалення довідника: SQL-скан посилань на значення прапорця (read-only, рішення про рядок не приймає)",
+        ["src/Ecr.Infrastructure/Persistence/MethodologyImplicitRegistryUses.cs"] =
+            "records WHICH registry the stored flag names in cfg.RegistryUse (set-based SQL, read-only, decides no row)",
         ["src/Ecr.Application/Calculations/Scripting/Migration/"] = "міграція скриптів: відбиток/джерело версії (read-only)",
         ["src/Ecr.Application/Calculations/Package/"] = "пакет методологій: читає збережений прапорець лише щоб ПОПЕРЕДИТИ, що імпорт його не переносить (read-only, рішення про рядок не приймає)",
         ["src/Ecr.Scripting/"] = "визначення MatchEvaluator",

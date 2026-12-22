@@ -165,6 +165,114 @@ public sealed class CalcSubjectRecalcTriggersSqlTests(SqlServerFixture sql)
         Assert.Equal(3, cache.Loads);
     }
 
+    /// <summary>
+    /// fx-methodology-substance-registry-use: the first sweep after the upgrade. The methodology of the subject has a substance list whose
+    /// use was not recorded until now. Months calculated after the last change of that registry: nothing is queued or marked. Months
+    /// calculated before it: the open one is queued, the approved one is only marked (visible on the periods page, i.e. Stale).
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-methodology-substance-registry-use")]
+    public async Task First_sweep_after_the_upgrade_takes_only_months_older_than_the_substance_change()
+    {
+        var f = await ArrangeRegistryAsync();
+        f.Source.Rows = [Row("EF1", 10m)];
+        foreach (var period in new[] { 209702, 209703, 209704, 209705 })
+        {
+            await RunAsync(f, period);
+        }
+
+        await ApproveAsync(f, 209704);
+        await ApproveAsync(f, 209705);
+        _ = await AddSubstanceAsync(f);
+        await CalculatedAsync(f, new DateTime(2999, 1, 1, 0, 0, 0, DateTimeKind.Utc), 209702, 209704);
+        await CalculatedAsync(f, new DateTime(2000, 1, 1, 0, 0, 0, DateTimeKind.Utc), 209703, 209705);
+
+        var queued = new List<CalcSubjectRunRequest>();
+        var sweep = await SweepAsync(f, queued);
+        Assert.Equal([209703], queued.Select(q => q.PeriodKey).ToList());
+        Assert.Equal(1, sweep.ApprovedChanged);
+        Assert.Equal([209705], await StaleStampsAsync(f)); // 209703 is already queued: its run writes the new stamp
+        Assert.Equal(["EF1|20"], await CurrentShapeAsync(f, 209705));
+    }
+
+    /// <summary>
+    /// After the upgrade: an edited substance code queues the open month and only marks the approved one; the record alone queues
+    /// nothing. Red without the separate stamp format: every open month is queued right after the upgrade.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-methodology-substance-registry-use")]
+    public async Task Edited_substance_queues_the_open_month_and_only_marks_the_approved_one()
+    {
+        var f = await ArrangeRegistryAsync();
+        f.Source.Rows = [Row("EF1", 10m)];
+        await RunAsync(f, 209703);
+        await RunAsync(f, 209704);
+        await ApproveAsync(f, 209704);
+        var entryId = await AddSubstanceAsync(f);
+        await CalculatedAsync(f, new DateTime(2999, 1, 1, 0, 0, 0, DateTimeKind.Utc), 209703, 209704);
+
+        var queued = new List<CalcSubjectRunRequest>();
+        var upgrade = await SweepAsync(f, queued);
+        Assert.Equal((0, 0), (upgrade.Queued, upgrade.ApprovedChanged));
+        Assert.Empty(await StaleStampsAsync(f));
+
+        await using (var db = f.Builder.CreateContext())
+        {
+            (await db.RegistryValues.SingleAsync(v => v.RegistryEntryId == entryId)).Set(CellDataType.Decimal, 302m, null);
+            await db.SaveChangesAsync();
+        }
+
+        var edited = await SweepAsync(f, queued);
+        Assert.Equal((1, 1), (edited.Queued, edited.ApprovedChanged));
+        Assert.Equal(209703, Assert.Single(queued).PeriodKey);
+        Assert.Equal([209703, 209704], await StaleStampsAsync(f));
+    }
+
+    /// <summary>A substance list on the subject's version and its record, as the start-up backfill writes it.</summary>
+    private static async Task<long> AddSubstanceAsync(Fixture f)
+    {
+        await using var db = f.Builder.CreateContext();
+        var tag = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
+        var substances = new RegistryDef(EcrCode.Create("RSUB_" + tag), Name("substances"), isTemporal: false);
+        db.RegistryDefs.Add(substances);
+        await db.SaveChangesAsync();
+        var code = new RegistryFieldDef(substances.Id, EcrCode.Create("SUBSTANCE_CODE"), Name("code"), CellDataType.Decimal, 1);
+        var entry = Entry(substances.Id, "S1", null, null);
+        db.RegistryFieldDefs.Add(code);
+        db.RegistryEntries.Add(entry);
+        await db.SaveChangesAsync();
+        db.RegistryValues.Add(Value(entry.Id, code.Id, CellDataType.Decimal, 301m));
+        db.MethodologySubstances.Add(new MethodologySubstance(f.VersionId, entry.Id));
+        db.RegistryUses.Add(RegistryUse.ForMethodologyFormula(f.VersionId, MethodologyImplicitRegistryUses.Substances, substances.Id, null));
+        await db.SaveChangesAsync();
+        return entry.Id;
+    }
+
+    private static async Task CalculatedAsync(Fixture f, DateTime at, params int[] periodKeys)
+    {
+        await using var db = f.Builder.CreateContext();
+        Assert.Equal(periodKeys.Length, await db.CalcSubjectPeriods
+            .Where(p => p.CalcSubjectId == f.SubjectId && periodKeys.Contains(p.PeriodKey))
+            .ExecuteUpdateAsync(s => s.SetProperty(p => p.CalculatedAt, at)));
+    }
+
+    /// <summary>Periods the screens show as calculated on other inputs.</summary>
+    private static async Task<List<int>> StaleStampsAsync(Fixture f)
+    {
+        await using var db = f.Builder.CreateContext();
+        var periods = await db.CalcSubjectPeriods.AsNoTracking().Where(p => p.CalcSubjectId == f.SubjectId).ToListAsync();
+        var store = new CalcSubjectStore(db, new CalculationResultStore(db, new TestClock(Now)));
+        var current = await store.CompositionStampsAsync(f.SubjectId, [.. periods.Select(p => p.PeriodKey)], default);
+        return [.. periods
+            .Where(p => CalcSubjectInputStamp.Compare(p.CompositionStamp, current[p.PeriodKey]) == CalcSubjectStampVerdict.Stale)
+            .Select(p => p.PeriodKey)
+            .Order()];
+    }
+
     private static async Task<string> StampAsync(Fixture f, CalcSubjectRegistryFactsCache cache, int periodKey)
     {
         await using var db = f.Builder.CreateContext();

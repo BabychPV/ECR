@@ -83,6 +83,17 @@ public sealed class CalculationBindingStore(EcrDbContext db) : ICalculationBindi
             .ConfigureAwait(false);
 
     /// <inheritdoc />
+    /// <remarks>The columns are found through the bindings, not through a list of ids: thousands of ids would travel as parameters.</remarks>
+    public async Task<IReadOnlyDictionary<int, string>> ListBoundColumnCodesAsync(int methodologyId, CancellationToken ct)
+        => await db.ColumnDefs
+            .AsNoTracking()
+            .Where(c => !c.IsDeleted
+                        && db.CalculationBindings.Any(b => b.MethodologyId == methodologyId && b.ColumnDefId == c.Id))
+            .Select(c => new { c.Id, c.Code })
+            .ToDictionaryAsync(c => c.Id, c => c.Code, ct)
+            .ConfigureAwait(false);
+
+    /// <inheritdoc />
     public async Task<IReadOnlyDictionary<int, BoundTableName>> ListTableNamesAsync(
         IReadOnlyCollection<int> tableDefIds, CancellationToken ct)
     {

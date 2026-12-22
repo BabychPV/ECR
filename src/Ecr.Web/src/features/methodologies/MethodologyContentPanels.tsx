@@ -1,4 +1,4 @@
-import { useState, type JSX } from 'react';
+import { useCallback, useMemo, useState, type JSX } from 'react';
 import {
   Alert,
   Badge,
@@ -42,6 +42,8 @@ import { InputSourceCell, InputStreams, useMethodologyInputSources } from './Inp
 import { MethodologySection } from './MethodologySection';
 import { calendarModeLabel, numericModeLabel, traceLevelLabel } from './versionModeLabels';
 import { usePendingLoading } from '@/features/common/usePendingLoading';
+import { InfiniteListFooter } from '@/features/common/infiniteList/InfiniteListFooter';
+import { MaxAutoRows, type InfinitePager } from '@/features/common/infiniteList/useInfiniteScroll';
 
 /**
  * Methodology panels remaining after the formula engine was removed from the UI (human decision 24.11:
@@ -429,6 +431,88 @@ interface BindingDraft {
   readonly isNew: boolean;
 }
 
+/** Rows drawn at first and added while scrolling. */
+const BindingsPortion = 100;
+
+/**
+ * Rows of the bindings list. A methodology collects thousands of bindings (every template version keeps its own copies), so
+ * they are drawn in portions; the footer says how many there are. Above `MaxAutoRows` one press adds that many rows: the
+ * bindings of the current template version have the largest column ids and stand at the end.
+ */
+function BindingsTable({
+  list,
+  editable,
+  onEdit,
+}: {
+  readonly list: readonly CalculationBindingDto[];
+  readonly editable: boolean;
+  readonly onEdit: (binding: CalculationBindingDto) => void;
+}): JSX.Element {
+  const [limit, setLimit] = useState(BindingsPortion);
+  const shown = Math.min(limit, list.length);
+  const fetchNextPage = useCallback((): Promise<void> => {
+    setLimit((value) => value + (value >= MaxAutoRows ? MaxAutoRows : BindingsPortion));
+    return Promise.resolve();
+  }, []);
+  const pager = useMemo<InfinitePager>(
+    () => ({
+      hasNextPage: shown < list.length,
+      isFetching: false,
+      isFetchingNextPage: false,
+      isFetchNextPageError: false,
+      error: null,
+      fetchNextPage,
+    }),
+    [shown, list.length, fetchNextPage],
+  );
+
+  return (
+    <>
+      <Table striped withTableBorder>
+        <Table.Thead>
+          <Table.Tr>
+            <Table.Th>{t('methodologies.tableDefId')}</Table.Th>
+            <Table.Th>{t('methodologies.columnDefId')}</Table.Th>
+            <Table.Th>{t('methodologies.outputCode')}</Table.Th>
+            <Table.Th>{t('methodologies.matchJson')}</Table.Th>
+            <Table.Th>{t('methodologies.active')}</Table.Th>
+            <Table.Th />
+          </Table.Tr>
+        </Table.Thead>
+        <Table.Tbody>
+          {list.slice(0, shown).map((binding) => (
+            <Table.Tr key={binding.id}>
+              {/* ⚠ F-21: table and column by codes, not "193 / 6017";
+                  the identifier remains only as a fallback. */}
+              <Table.Td>{binding.tableCode ?? binding.tableDefId}</Table.Td>
+              <Table.Td>{binding.columnCode ?? binding.columnDefId}</Table.Td>
+              <Table.Td>{binding.outputCode}</Table.Td>
+              <Table.Td>
+                <Text size="sm" ff="monospace">
+                  {binding.matchJson}
+                </Text>
+              </Table.Td>
+              <Table.Td>{binding.isActive ? '✓' : '—'}</Table.Td>
+              <Table.Td>
+                {editable && (
+                  <Button
+                    size="xs"
+                    variant="subtle"
+                    onClick={() => onEdit(binding)}
+                  >
+                    {t('methodologies.editFormula')}
+                  </Button>
+                )}
+              </Table.Td>
+            </Table.Tr>
+          ))}
+        </Table.Tbody>
+      </Table>
+      <InfiniteListFooter pager={pager} shown={shown} total={list.length} />
+    </>
+  );
+}
+
 /**
  * Bindings of a methodology to document columns (`D-69`).
  *
@@ -506,55 +590,21 @@ export function MethodologyBindingsPanel({
         onRetry={() => void bindings.refetch()}
       >
         {(list) => (
-          <Table striped withTableBorder>
-            <Table.Thead>
-              <Table.Tr>
-                <Table.Th>{t('methodologies.tableDefId')}</Table.Th>
-                <Table.Th>{t('methodologies.columnDefId')}</Table.Th>
-                <Table.Th>{t('methodologies.outputCode')}</Table.Th>
-                <Table.Th>{t('methodologies.matchJson')}</Table.Th>
-                <Table.Th>{t('methodologies.active')}</Table.Th>
-                <Table.Th />
-              </Table.Tr>
-            </Table.Thead>
-            <Table.Tbody>
-              {list.map((binding) => (
-                <Table.Tr key={binding.id}>
-                  {/* ⚠ F-21: table and column by codes, not "193 / 6017";
-                      the identifier remains only as a fallback. */}
-                  <Table.Td>{binding.tableCode ?? binding.tableDefId}</Table.Td>
-                  <Table.Td>{binding.columnCode ?? binding.columnDefId}</Table.Td>
-                  <Table.Td>{binding.outputCode}</Table.Td>
-                  <Table.Td>
-                    <Text size="sm" ff="monospace">
-                      {binding.matchJson}
-                    </Text>
-                  </Table.Td>
-                  <Table.Td>{binding.isActive ? '✓' : '—'}</Table.Td>
-                  <Table.Td>
-                    {editable && (
-                      <Button
-                        size="xs"
-                        variant="subtle"
-                        onClick={() =>
-                          setEditing({
-                            columnDefId: binding.columnDefId,
-                            columnLabel: savedColumnLabel(binding.columnDefId, binding.columnCode, binding.tableCode),
-                            outputCode: binding.outputCode,
-                            matchJson: binding.matchJson,
-                            isActive: binding.isActive,
-                            isNew: false,
-                          })
-                        }
-                      >
-                        {t('methodologies.editFormula')}
-                      </Button>
-                    )}
-                  </Table.Td>
-                </Table.Tr>
-              ))}
-            </Table.Tbody>
-          </Table>
+          <BindingsTable
+            key={methodologyId}
+            list={list}
+            editable={editable}
+            onEdit={(binding) =>
+              setEditing({
+                columnDefId: binding.columnDefId,
+                columnLabel: savedColumnLabel(binding.columnDefId, binding.columnCode, binding.tableCode),
+                outputCode: binding.outputCode,
+                matchJson: binding.matchJson,
+                isActive: binding.isActive,
+                isNew: false,
+              })
+            }
+          />
         )}
       </AsyncBoundary>
 
