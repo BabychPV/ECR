@@ -1128,6 +1128,7 @@ public sealed class ConsistencyCheckJob(
         DataIntegrityInvariantChecks.PeriodMixedRunsRule,
         DataIntegrityInvariantChecks.OrphanCurrentResultRule,
         DataIntegrityInvariantChecks.DuplicateSourceRowRule,
+        DataIntegrityInvariantChecks.SubjectFailedAfterCurrentRule,
     ];
 
     /// <summary>Масив <c>checks</c> деталей прогону: правило, знахідок, повнота, пропуск, час (мс).</summary>

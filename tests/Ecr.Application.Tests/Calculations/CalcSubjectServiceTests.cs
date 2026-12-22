@@ -274,9 +274,11 @@ public sealed class CalcSubjectServiceTests
         var clock = Substitute.For<IClock>();
         clock.UtcNow.Returns(new DateTime(2098, 3, 10, 9, 0, 0, DateTimeKind.Utc));
 
-        // ✎ project-window (закрите вікно): суб'єкти цих тестів без прив'язок до проєктів — сторож вікна нічого не блокує.
+        // ✎ project-window (закрите вікно): прив'язка за старими правилами — сторож вікна нічого не блокує.
+        // ✎ sync-months-outside-project: a stream month must lie in a linked project, so the tests' year has one.
         var links = Substitute.For<ICalcSubjectSyncStore>();
-        links.ProjectsAsync(Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns([]);
+        links.ProjectsAsync(Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(
+            [new CalcSubjectProjectLink(1, "P98", new DateOnly(2098, 1, 1), new DateOnly(2098, 12, 31), "UTC", 0, 0, 0, [])]);
         return (new CalcSubjectService(store, access, user, jobs, clock, links), store, jobs);
     }
 }

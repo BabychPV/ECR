@@ -169,6 +169,23 @@ public sealed class SourceDocumentFunctionTests
         Assert.Empty(Check("DOCVALUE('LAND', 'FG_Internal', 'Density20')", null));
     }
 
+    /// <summary>
+    /// integ-source-doc-reader-generic (Q3): a table of a source template that has no month columns cannot be read by DOCVALUE;
+    /// the check says so instead of "no such table" (and the calculation no longer reads nothing silently).
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage4)]
+    [Trait("Finding", "integ-source-doc-reader-generic")]
+    public void A_source_table_without_month_columns_is_rejected_with_a_clear_error()
+    {
+        var sources = new SourceTemplateCatalog(
+            [new SourceTemplateShape("SRC_A", [new SourceTableShape("T_MONTHS", ["Ind"])], ["T_PLAIN"])]);
+
+        Assert.Empty(Check("DOCVALUE('SRC_A', 'T_MONTHS', 'Ind')", sources));
+        Assert.Equal("expr.sourceTableNoMonthColumns", Assert.Single(Check("DOCVALUE('src_a', 't_plain', 'Ind')", sources)));
+        Assert.Equal("expr.sourceTableUnknown", Assert.Single(Check("DOCVALUE('SRC_A', 'T_NOPE', 'Ind')", sources)));
+    }
+
     /// <summary>Проєкт 7: HSE400 за 2026 (січень, березень) і 2027 (січень).</summary>
     private static TestEvaluationContext Context(int year, int month)
     {

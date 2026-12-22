@@ -141,7 +141,7 @@ public sealed class CalcSubjectStore(
 
             if (status.Count > 0 && status[0] == (byte)CalcSubjectPeriodStatus.Approved)
             {
-                run.Complete("Failed", utcNow, summaryJson, $"Період {periodKey} погоджено: результати незмінні.");
+                run.Complete("Failed", utcNow, CalcSubjectRunFailure.WithCode(summaryJson, CalcSubjectRunFailure.PeriodApproved), $"Період {periodKey} погоджено: результати незмінні.");
                 await db.SaveChangesAsync(ct).ConfigureAwait(false);
                 await tx.CommitAsync(ct).ConfigureAwait(false);
                 return CalcSubjectCompleteOutcome.PeriodApproved;
@@ -157,7 +157,7 @@ public sealed class CalcSubjectStore(
                 .ConfigureAwait(false);
             if (newer is { } newerId)
             {
-                run.Complete("Failed", utcNow, summaryJson, $"Актуальний уже новіший прогін {newerId}: результати цього не записано.");
+                run.Complete("Failed", utcNow, CalcSubjectRunFailure.WithCode(summaryJson, CalcSubjectRunFailure.NewerRunCurrent), $"Актуальний уже новіший прогін {newerId}: результати цього не записано.");
                 await db.SaveChangesAsync(ct).ConfigureAwait(false);
                 await tx.CommitAsync(ct).ConfigureAwait(false);
                 return CalcSubjectCompleteOutcome.NewerRunCurrent;
@@ -236,7 +236,10 @@ public sealed class CalcSubjectStore(
             .ConfigureAwait(false);
         db.CalculationIssues.AddRange(rejections.Take(ICalcSubjectStore.MaxIssues).Select(r => CalculationIssue.ForSubject(
             subjectId, periodKey, r.RowKey.Length > 0 ? r.RowKey : "-", r.RowNumber, methodologyId, run.Id, utcNow,
-            CalculationIssue.CategoryRuleRejectedKind, r.Reason)));
+            CalculationIssue.CategoryRuleRejectedKind, r.Reason, r.MissingSourceTemplate,
+            r.MissingSourceTemplate is not null ? CalcSubjectRejectionCodes.MissingSource
+                : r.Reason == RunCalcSubjectHandler.NoMethodologyReason ? CalcSubjectRejectionCodes.NoMethodologyRule
+                : null)));
     }
 
     /// <inheritdoc />
@@ -276,13 +279,23 @@ public sealed class CalcSubjectStore(
                 return CalcSubjectApproveOutcome.NotCalculated;
             }
 
+            // ✎ sync-months-outside-project (AC-D): numbers marked out of date are not frozen — the same facts as on the screen.
+            var attempt = (await AttemptRunsAsync(subjectId, periodKey, ct).ConfigureAwait(false)).FirstOrDefault();
+            if (attempt?.OutdatedReason is { } outdated)
+            {
+                await tx.CommitAsync(ct).ConfigureAwait(false);
+                return outdated == CalcSubjectOutdated.OutsideProjects ? CalcSubjectApproveOutcome.OutsideProjects : CalcSubjectApproveOutcome.LastRunFailed;
+            }
+
             // The same verdict as in the service and the sweep (CalcSubjectInputStamp.Compare): NULL or an old format is not "changed".
             var stamps = await CompositionStampsAsync(subjectId, [periodKey], ct).ConfigureAwait(false);
             if (stamps.TryGetValue(periodKey, out var current)
                 && CalcSubjectInputStamp.Compare(period.CompositionStamp, current) == CalcSubjectStampVerdict.Stale)
             {
                 await tx.CommitAsync(ct).ConfigureAwait(false);
-                return CalcSubjectApproveOutcome.CompositionStale;
+
+                // «Recalculate first» would be a false advice for a month in no linked project: it is not recalculated.
+                return attempt is { OutsideProjects: true } ? CalcSubjectApproveOutcome.OutsideProjects : CalcSubjectApproveOutcome.CompositionStale;
             }
 
             var approved = await db.CalcSubjectPeriods
@@ -480,6 +493,84 @@ public sealed class CalcSubjectStore(
             .ToListAsync(ct)
             .ConfigureAwait(false);
         return rows;
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<CalcSubjectAttemptInfo>> LastAttemptsAsync(int subjectId, CancellationToken ct)
+        => [.. (await AttemptRunsAsync(subjectId, null, ct).ConfigureAwait(false)).Select(r => new CalcSubjectAttemptInfo(
+            r.PeriodKey, r.RunId, r.Failed, r.FinishedAt, r.RowsRejected)
+        {
+            Cause = r.Failure,
+            OutsideProjects = r.OutsideProjects,
+            OutdatedReason = r.OutdatedReason,
+        })];
+
+    /// <summary>
+    /// The run that speaks for each period — the current one, or a failed one newer than it — with the reason its numbers are out of
+    /// date. Refused runs (the period was approved, a newer run is current) do not count: <c>rpt.fn_CalcSubjectMonthState</c>, the
+    /// one place of these rules for the report views, the export, the integrity check, the screen and the approval.
+    /// </summary>
+    private async Task<List<AttemptRun>> AttemptRunsAsync(int subjectId, int? periodKey, CancellationToken ct)
+        => [.. (await db.Database.SqlQuery<AttemptRun>($"""
+            SELECT r.Id AS RunId, ms.PeriodKey, CAST(CASE WHEN r.Status = N'Failed' THEN 1 ELSE 0 END AS bit) AS Failed,
+                   r.FinishedAt, j.Failure,
+                   COALESCE(j.RowsRejected, (SELECT COUNT(*) FROM calc.CalculationIssue AS i
+                                              WHERE i.CalculationRunId = r.Id AND i.CalcSubjectId = {subjectId} AND i.Kind = N'CategoryRuleRejected')) AS RowsRejected,
+                   ms.IsOutside AS OutsideProjects, ms.OutdatedReason
+              FROM rpt.fn_CalcSubjectMonthState() AS ms
+              JOIN calc.CalculationRun AS r
+                ON r.Id = CASE WHEN ms.FailedRunId > ISNULL(ms.CurrentRunId, 0) THEN ms.FailedRunId ELSE ms.CurrentRunId END
+             CROSS APPLY (SELECT CASE WHEN ISJSON(r.ModulesProfileJson) = 1 THEN JSON_VALUE(r.ModulesProfileJson, N'$.calcSubject.failure') END AS Failure,
+                                 CASE WHEN ISJSON(r.ModulesProfileJson) = 1
+                                      THEN TRY_CAST(JSON_VALUE(r.ModulesProfileJson, N'$.calcSubject.rowsRejected') AS int) END AS RowsRejected) AS j
+             WHERE ms.CalcSubjectId = {subjectId} AND ({periodKey} IS NULL OR ms.PeriodKey = {periodKey}) AND r.FinishedAt IS NOT NULL
+             ORDER BY ms.PeriodKey DESC
+            """).ToListAsync(ct).ConfigureAwait(false)).Select(r => r with { FinishedAt = DateTime.SpecifyKind(r.FinishedAt, DateTimeKind.Utc) })];
+
+    private sealed record AttemptRun(
+        long RunId, int PeriodKey, bool Failed, DateTime FinishedAt, string? Failure, int RowsRejected, bool OutsideProjects, string? OutdatedReason);
+
+    /// <inheritdoc />
+    public async Task<CalcSubjectAttemptRejections?> LastAttemptRejectionsAsync(
+        int subjectId, int periodKey, int maxRows, CancellationToken ct)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxRows);
+        if (await AttemptRunsAsync(subjectId, periodKey, ct).ConfigureAwait(false) is not [var run])
+        {
+            return null;
+        }
+
+        var issues = db.CalculationIssues.AsNoTracking()
+            .Where(i => i.CalculationRunId == run.RunId && i.CalcSubjectId == subjectId && i.Kind == CalculationIssue.CategoryRuleRejectedKind);
+        var rows = await issues
+            .OrderBy(i => i.RowNumber).ThenBy(i => i.Id)
+            .Take(maxRows)
+            .Select(i => new { i.RowNumber, i.RowKey, i.Reason, i.ErrorCode, Source = i.ErrorCode == CalcSubjectRejectionCodes.MissingSource ? i.StepCode : null })
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+
+        // The source name is data: the template with that code (one query for the distinct codes).
+        var codes = rows.Select(r => r.Source).OfType<string>().Distinct().ToList();
+        var templates = codes.Count == 0
+            ? []
+            : await db.Templates.AsNoTracking()
+                .Where(t => codes.Contains(t.Code))
+                .OrderBy(t => t.Id)
+                .Select(t => new { t.Code, t.NameL10n })
+                .ToListAsync(ct)
+                .ConfigureAwait(false);
+        var names = templates.GroupBy(t => t.Code, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.First().NameL10n, StringComparer.OrdinalIgnoreCase);
+        return new CalcSubjectAttemptRejections(
+            run.RunId,
+            run.Failed,
+            run.RowsRejected,
+            [.. rows.Select(r => new CalcSubjectRejectionRow(
+                r.RowNumber, r.RowKey, r.Reason, r.Source, r.Source is { } code ? names.GetValueOrDefault(code) : null)
+            {
+                // Rows stored before the code hold only the constant text of the same rejection.
+                NoMethodologyRule = r.ErrorCode == CalcSubjectRejectionCodes.NoMethodologyRule || r.Reason == RunCalcSubjectHandler.NoMethodologyReason,
+            })]);
     }
 
     /// <inheritdoc />
@@ -1171,7 +1262,7 @@ public sealed class CalcSubjectStore(
         var rows = await db.Database
             .SqlQuery<ExportRow>($"""
                 SELECT CalcSubjectId, SubjectCode, SubjectName, PeriodKey, PeriodStatus, SourceRowKey, OutputCode, [Value],
-                       UnitCode, MethodologyCode, MethodologyVersion
+                       UnitCode, MethodologyCode, MethodologyVersion, OutdatedReason
                   FROM rpt.v_FlaringResults
                 """)
             .Where(r => r.PeriodKey == periodKey && (subjectId == null || r.CalcSubjectId == subjectId))
@@ -1181,7 +1272,7 @@ public sealed class CalcSubjectStore(
             .ConfigureAwait(false);
         return [.. rows.Select(r => new CalcSubjectExportRow(
             r.SubjectCode, r.SubjectName, r.PeriodKey, r.PeriodStatus, r.SourceRowKey, r.OutputCode, r.Value, r.UnitCode,
-            r.MethodologyCode, r.MethodologyVersion))];
+            r.MethodologyCode, r.MethodologyVersion) { OutdatedReason = r.OutdatedReason })];
     }
 
     /// <summary>Row of <c>rpt.v_FlaringResults</c> for <c>SqlQuery</c> (properties - by column names).</summary>
@@ -1208,6 +1299,8 @@ public sealed class CalcSubjectStore(
         public string MethodologyCode { get; init; } = string.Empty;
 
         public string MethodologyVersion { get; init; } = string.Empty;
+
+        public string? OutdatedReason { get; init; }
     }
 
     /// <summary>Subjects with source and methodology codes; the filter by Id is before the projection (EF does not translate the record).</summary>

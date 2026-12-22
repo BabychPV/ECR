@@ -1,3 +1,4 @@
+import type { ColumnRegular } from '@revolist/revogrid';
 import type { ColumnDto, RowDto, TableSliceDto } from '@/api/types';
 import { cellKey } from './permissions';
 import { effectiveDefault } from './rowDefaults';
@@ -38,7 +39,8 @@ export interface TableQuery {
 }
 
 // Small helpers the grid needs eagerly live in `tableQueryBasics.ts` (this engine is lazy); re-exported for engine callers.
-export { EmptyQuery, isEmptyQuery, nextSort } from './tableQueryBasics';
+import { isDataRow } from './tableQueryBasics';
+export { EmptyQuery, isDataRow, isEmptyQuery, nextSort } from './tableQueryBasics';
 
 /** Value sources over the slice - the same the grid shows (pending edit -> confirmed -> cell -> default). */
 export interface QueryContext {
@@ -225,12 +227,6 @@ export interface QueryResult {
   readonly dropped: readonly string[];
 }
 
-/** A row that carries data (not structure): not Group/Header/Balance/Note. */
-export function isDataRow(row: Pick<RowDto, 'rowKind'>): boolean {
-  const kind = row.rowKind;
-  return kind !== 'Group' && kind !== 'Header' && kind !== 'Balance' && kind !== 'Note';
-}
-
 function isHead(row: Pick<RowDto, 'rowKind'>): boolean {
   return row.rowKind === 'Group' || row.rowKind === 'Header';
 }
@@ -244,6 +240,79 @@ function isHead(row: Pick<RowDto, 'rowKind'>): boolean {
  * keep their places).
  */
 export function applyQuery(slice: TableSliceDto, query: TableQuery, context: QueryContext = {}): QueryResult {
+  return finish(applyQuerySteps(slice, query, context));
+}
+
+/** How many rows are worked through between two pauses: about a millisecond of work. */
+const StepRows = 500;
+
+/** Work that can pause between rows: run to its end at once (`finish`) or in slices of the main thread (`runSliced`). */
+export type Steps<T> = Generator<undefined, T, undefined>;
+
+export function finish<T>(steps: Steps<T>): T {
+  for (;;) {
+    const step = steps.next();
+    if (step.done === true) return step.value;
+  }
+}
+
+/** Main-thread time of one slice, ms: input and drawing get their turn after it. */
+const SliceMs = 12;
+
+/**
+ * Runs the steps in slices with the page alive between them; `done` gets the result. Returns the cancel function: after it `done`
+ * is never called. ⛔ Not a worker: copying the slice to one costs more than the work itself (6,430 × 60: about 10 ms).
+ */
+export function runSliced<T>(steps: Steps<T>, done: (value: T) => void): () => void {
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const slice = (): void => {
+    const until = performance.now() + SliceMs;
+    do {
+      const step = steps.next();
+      if (step.done === true) {
+        timer = null;
+        done(step.value);
+        return;
+      }
+    } while (performance.now() < until);
+    timer = setTimeout(slice, 0);
+  };
+  timer = setTimeout(slice, 0);
+
+  return () => {
+    if (timer !== null) clearTimeout(timer);
+    timer = null;
+  };
+}
+
+/** Stable merge sort that pauses: a native sort of 30,000 names cannot be interrupted. */
+function* sortSteps<T>(items: readonly T[], compare: (a: T, b: T) => number): Steps<T[]> {
+  let from: T[] = [];
+  for (let at = 0; at < items.length; at += StepRows) {
+    from = from.concat(items.slice(at, at + StepRows).sort(compare));
+    yield;
+  }
+  for (let width = StepRows; width < items.length; width *= 2) {
+    const to: T[] = [];
+    for (let at = 0; at < items.length; at += 2 * width) {
+      const middle = Math.min(at + width, items.length);
+      const end = Math.min(at + 2 * width, items.length);
+      let left = at;
+      let right = middle;
+      while (left < middle || right < end) {
+        const takeLeft = right >= end || (left < middle && compare(from[left]!, from[right]!) <= 0);
+        to.push(takeLeft ? from[left++]! : from[right++]!);
+        if (to.length % StepRows === 0) yield;
+      }
+    }
+    from = to;
+  }
+
+  return from;
+}
+
+/** `applyQuery` in steps (rows are tested and sorted in portions). */
+export function* applyQuerySteps(slice: TableSliceDto, query: TableQuery, context: QueryContext = {}): Steps<QueryResult> {
   const kinds = kindsOf(slice, context);
   const dropped: string[] = [];
   const compiled: Compiled[] = [];
@@ -261,10 +330,14 @@ export function applyQuery(slice: TableSliceDto, query: TableQuery, context: Que
 
   const rows = slice.rows;
   const filtering = compiled.length > 0;
-  const matches = (row: RowDto): boolean => {
-    for (const item of compiled) if (!item.test(shownValue(row, item.column, context))) return false;
-    return true;
-  };
+  // Rows are tested here, with pauses; below only the ready answer is read.
+  const passed = new Set<RowDto>();
+  for (let at = 0; at < rows.length; at++) {
+    const row = rows[at]!;
+    if (isDataRow(row) && compiled.every((item) => item.test(shownValue(row, item.column, context)))) passed.add(row);
+    if (at % StepRows === StepRows - 1) yield;
+  }
+  const matches = (row: RowDto): boolean => passed.has(row);
 
   // Sort keys are computed once per row, not on every comparison.
   const keyed = new Map<string, unknown[]>();
@@ -298,8 +371,17 @@ export function applyQuery(slice: TableSliceDto, query: TableQuery, context: Que
     return 0;
   };
 
+  // One stable order of all shown rows; a block or a group then only compares places in it.
+  const place = new Map<RowDto, number>();
+  if (sorts.length > 0) {
+    const sorted = yield* sortSteps([...passed], compareRows);
+    for (const row of sorted) place.set(row, place.size);
+    yield;
+  }
+  const byPlace = (a: RowDto, b: RowDto): number => (place.get(a) ?? 0) - (place.get(b) ?? 0);
+
   if (rows.some((row) => row.parentRowKey != null)) {
-    const tree = applyTree(rows, filtering ? matches : null, sorts.length > 0 ? compareRows : null);
+    const tree = applyTree(rows, filtering ? matches : null, sorts.length > 0 ? byPlace : null);
     return { ...tree, dropped };
   }
 
@@ -314,7 +396,7 @@ export function applyQuery(slice: TableSliceDto, query: TableQuery, context: Que
     const data = rowsOfBlock.filter(isDataRow);
     const kept = filtering ? data.filter(matches) : data.slice();
     const keptSet = new Set(kept.map((row) => row.rowKey));
-    if (sorts.length > 0) kept.sort(compareRows);
+    if (sorts.length > 0) kept.sort(byPlace);
     total += data.length;
     matched += kept.length;
     if (h !== null) groups.set(h.rowKey, { shown: kept.length, total: data.length });
@@ -437,7 +519,18 @@ export function countNonMatching(
   query: TableQuery,
   context: QueryContext = {},
 ): number {
-  if (query.filters.length === 0) return 0;
+  return nonMatchingKeys(slice, keys, query, context).size;
+}
+
+/** Keys of the shown data rows that NO LONGER match the conditions (after edits) - the row mark and the "Refresh" indicator. */
+export function nonMatchingKeys(
+  slice: TableSliceDto,
+  keys: readonly string[],
+  query: TableQuery,
+  context: QueryContext = {},
+): Set<string> {
+  const stale = new Set<string>();
+  if (query.filters.length === 0) return stale;
   const kinds = kindsOf(slice, context);
   const tests: Compiled[] = [];
   for (const filter of query.filters) {
@@ -445,32 +538,112 @@ export function countNonMatching(
     const test = entry === undefined ? null : compileFilter(filter, entry.column, entry.kind);
     if (entry !== undefined && test !== null) tests.push({ column: entry.column, test });
   }
-  if (tests.length === 0) return 0;
+  if (tests.length === 0) return stale;
   const byKey = new Map(slice.rows.map((row) => [row.rowKey, row]));
-  let count = 0;
   for (const key of keys) {
     const row = byKey.get(key);
     if (row === undefined || !isDataRow(row)) continue;
-    if (!tests.every((item) => item.test(shownValue(row, item.column, context)))) count++;
+    if (!tests.every((item) => item.test(shownValue(row, item.column, context)))) stale.add(key);
   }
 
-  return count;
+  return stale;
 }
 
-/** Column values with counts - for the `in` condition (up to 200 most frequent; blank under key `''`). */
-export function distinctValues(
+export interface FacetValue {
+  readonly value: string;
+  readonly count: number;
+}
+
+/**
+ * Values of a column for its `in` condition. The number is how many rows would be shown if ONLY this value were chosen here, with all
+ * OTHER conditions of the query in force (the column's own conditions are left out). Values that would show nothing stay in the list,
+ * last and with 0. Up to 200 most frequent; blank under key `''`.
+ */
+export function facetValues(slice: TableSliceDto, column: ColumnDto, query: TableQuery, context: QueryContext = {}, limit = 200): FacetValue[] {
+  return finish(facetValuesSteps(slice, column, query, context, limit));
+}
+
+export function* facetValuesSteps(
   slice: TableSliceDto,
   column: ColumnDto,
+  query: TableQuery,
   context: QueryContext = {},
   limit = 200,
-): { value: string; count: number }[] {
+): Steps<FacetValue[]> {
+  const others = query.filters.filter((filter) => filter.col !== column.code);
+  const kinds = others.length === 0 ? new Map<string, { column: ColumnDto; kind: FilterKind }>() : kindsOf(slice, context);
+  const tests: Compiled[] = [];
+  for (const filter of others) {
+    const entry = kinds.get(filter.col);
+    const test = entry === undefined ? null : compileFilter(filter, entry.column, entry.kind);
+    if (entry !== undefined && test !== null) tests.push({ column: entry.column, test });
+  }
   const counts = new Map<string, number>();
-  for (const row of slice.rows) {
+  for (let at = 0; at < slice.rows.length; at++) {
+    if (at % StepRows === StepRows - 1) yield;
+    const row = slice.rows[at]!;
     if (!isDataRow(row)) continue;
     const raw = shownValue(row, column, context);
-    const value = isBlank(raw) ? '' : String(raw).toLowerCase() === 'true' || String(raw).toLowerCase() === 'false' ? String(raw).toLowerCase() : String(raw);
-    counts.set(value, (counts.get(value) ?? 0) + 1);
+    const text = isBlank(raw) ? '' : String(raw);
+    const value = /^(true|false)$/i.test(text) ? text.toLowerCase() : text;
+    const shown = tests.every((item) => item.test(shownValue(row, item.column, context)));
+    counts.set(value, (counts.get(value) ?? 0) + (shown ? 1 : 0));
   }
 
   return [...counts].map(([value, count]) => ({ value, count })).sort((a, b) => b.count - a.count).slice(0, limit);
+}
+
+/** Column values with counts over the whole table (no other condition). */
+export function distinctValues(slice: TableSliceDto, column: ColumnDto, context: QueryContext = {}, limit = 200): FacetValue[] {
+  return facetValues(slice, column, { filters: [], sort: [] }, context, limit);
+}
+
+// The row mark is here, in the lazy engine, not in `tableQueryBasics.ts`: a row can only be stale once a filter has been
+// applied, i.e. with the engine loaded, so the grid chunk (185 KB gzip budget) does not carry it.
+
+/** `next` if its keys differ from `previous`, otherwise `previous` (keeps the identity — no column rebuild). */
+export function sameOrNext(previous: ReadonlySet<string>, next: ReadonlySet<string>): ReadonlySet<string> {
+  if (previous.size !== next.size) return next;
+  for (const key of next) if (!previous.has(key)) return next;
+
+  return previous;
+}
+
+/**
+ * ✎ fx-table-filter-row-hatch: the row-level mark of a shown row that no longer matches the filter after an edit.
+ *
+ * The mark sits on the row's FIRST grid column (the row label, or the first data column when the table has no
+ * labels): a side bar (`.ecr-row-stale`, an inset edge — not hatching, see `cellStateMeasured.test.ts`) plus
+ * `aria-describedby` to the text "no longer matches the filter". Only the first column's `cellProperties` is wrapped,
+ * and only while some row is stale; the other columns and the row models stay as they are.
+ */
+export function withStaleRowMark(
+  columns: ColumnRegular[],
+  stale: ReadonlySet<string>,
+  describedBy: string,
+  rowKeyOf: (model: unknown) => string,
+): ColumnRegular[] {
+  const first = columns[0];
+  if (stale.size === 0 || first === undefined) return columns;
+  const inner = first.cellProperties;
+  const marked: ColumnRegular = {
+    ...first,
+    cellProperties: (props) => {
+      const base = inner?.(props) ?? {};
+      if (!stale.has(rowKeyOf(props.model))) return base;
+      const own = base.class;
+      const merged =
+        typeof own === 'string'
+          ? `${own} ecr-row-stale`
+          : own !== null && typeof own === 'object'
+            ? { ...(own as Record<string, boolean>), 'ecr-row-stale': true }
+            : 'ecr-row-stale';
+
+      const described = typeof base['aria-describedby'] === 'string' ? `${base['aria-describedby']} ${describedBy}` : describedBy;
+
+      return { ...base, class: merged, 'data-row-stale': '', 'aria-describedby': described } as typeof base;
+    },
+  };
+
+  return [marked, ...columns.slice(1)];
 }

@@ -1,7 +1,10 @@
 /* integ-table-filter-sort: the query bar above the grid (variant D). Theme tokens only; height as the neighbouring toolbar buttons. */
+/* One line: «N edited rows no longer match» appears while a person types, so it must not push the grid down. The chips shrink (their
+   text ends with an ellipsis and has a `title`), and if there are very many, the line scrolls. */
 .ecr-tq-bar {
   display: flex;
-  flex-wrap: wrap;
+  overflow-x: auto;
+  scrollbar-width: none;
   align-items: center;
   gap: var(--mantine-spacing-xs);
   min-width: 0;
@@ -11,6 +14,8 @@
   display: inline-flex;
   align-items: center;
   gap: var(--mantine-spacing-xs);
+  flex: 0 1 auto;
+  min-width: 5rem;
   max-width: 24rem;
   padding-inline: var(--mantine-spacing-xs);
   border: 1px solid var(--mantine-color-default-border);
@@ -33,6 +38,13 @@
   outline-offset: 2px;
 }
 
+.ecr-tq-stale,
+.ecr-tq-count,
+.ecr-tq-bar > button {
+  flex: none;
+  white-space: nowrap;
+}
+
 .ecr-tq-stale {
   color: var(--ecr-warning); /* gated at 4.5:1 or more in both themes; `yellow-text` gave 1.86:1 on white */
   font-size: var(--mantine-font-size-xs);
@@ -49,6 +61,20 @@
   overflow-y: auto;
 }
 
+/*
+ * fx-table-filter-row-hatch: a shown row that no longer matches the filter after an edit (until Refresh). A 4 px side
+ * strip on the row's first cell, in the status warning colour (`--ecr-warning`, contrast-gated in both themes); not
+ * hatching (`cellStateMeasured.test.ts`). Only `background-image`, positioned inside the padding box, so the cell-state
+ * colours, left borders and corner signs stay visible together with it. The reason is the `aria-describedby` text.
+ */
+.rgCell.ecr-row-stale {
+  background-image: linear-gradient(var(--ecr-warning), var(--ecr-warning));
+  background-repeat: no-repeat;
+  background-origin: padding-box;
+  background-position: left top;
+  background-size: 4px 100%;
+}
+
 /* A navigation target hidden by the filter: message + "clear filter" under the bar. */
 .ecr-tq-hidden {
   display: flex;
@@ -56,4 +82,20 @@
   gap: var(--mantine-spacing-xs);
   padding: 2px 0;
   font-size: var(--mantine-font-size-sm);
+}
+
+/* A value that would show no row with the other conditions: last in the list, grey, still selectable. */
+.ecr-tq-zero label {
+  color: var(--mantine-color-dimmed);
+}
+
+/* «Cancel» of the progress line: a link in the text, not a browser button. */
+.ecr-tq-count button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--mantine-color-anchor);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
 }

@@ -264,4 +264,23 @@ public sealed class TableDefTests
 
         Assert.Empty(_sheet.Tables);
     }
+
+    /// <summary>integ-source-doc-reader-generic: the zero-month rule changes calculated results, so its change is in the audit.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait("Finding", "integ-source-doc-reader-generic")]
+    public async Task Zero_month_rule_change_is_audited_and_null_keeps_it()
+    {
+        await Save().HandleAsync(1, "Water", "Balances", Command(), CancellationToken.None);
+        await Save().HandleAsync(
+            1, "Water", "Balances", Command() with { ZeroInputMonthGivesZeroResults = true }, CancellationToken.None);
+        await Save().HandleAsync(1, "Water", "Balances", Command(), CancellationToken.None);
+
+        Assert.True(_sheet.Tables.Single().ZeroInputMonthGivesZeroResults);
+        await _audit.Received(1).WriteStructureChangeAsync(
+            Arg.Is<StructureChangeRecord>(r => r.Operation == "Update"
+                && r.OldJson!.Contains("\"ZeroInputMonthGivesZeroResults\":false", StringComparison.Ordinal)
+                && r.NewJson!.Contains("\"ZeroInputMonthGivesZeroResults\":true", StringComparison.Ordinal)),
+            Arg.Any<CancellationToken>());
+    }
 }

@@ -22,6 +22,7 @@ const IntegrityRules = [
   'CALC_PERIOD_MIXED_RUNS',
   'CALC_ORPHAN_CURRENT_RESULT',
   'CALC_DUPLICATE_SOURCE_ROW',
+  'CALC_SUBJECT_FAILED_AFTER_CURRENT',
 ];
 
 const PeriodKey = process.env['ECR_E2E_PERIOD'] ?? '';
