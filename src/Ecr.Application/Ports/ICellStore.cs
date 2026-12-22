@@ -158,6 +158,11 @@ public sealed record CellRecord(CellAddress Address, int TableDefId, CellValueDa
 /// <paramref name="ExpectedRowVersions"/>. Needed when the set has row versions but no cells (all edited cells belong to
 /// other months): without it the row claim cannot name the partition. <c>null</c> - taken from the cells.
 /// </param>
+/// <param name="ExpectedCells">
+/// Cells whose stored value must still be the given one (<c>null</c> - no value) once the row is locked: the rows of
+/// another month, whose version nobody declared. Checked in the command that touches the rows, before any cell is written;
+/// a cell computed by the system is not checked - no one's value is lost. <c>null</c> - nothing to check.
+/// </param>
 /// <remarks>
 /// ⛔ <paramref name="ExpectedRowVersions"/> заведено по сліду тихого
 /// загубленого оновлення на сітці документа. До нього звірка <c>baseVersion</c>
@@ -181,8 +186,15 @@ public sealed record CellChangeSet(
     int ChangedByUserId,
     bool IsLateEdit,
     IReadOnlyDictionary<long, string>? ExpectedRowVersions = null,
-    PeriodKey? PeriodKey = null)
+    PeriodKey? PeriodKey = null,
+    IReadOnlyDictionary<CellAddress, CellValueData?>? ExpectedCells = null)
 {
+    /// <summary>
+    /// Key in the conflict's <c>Details</c>: the cells that no longer hold the expected value, with the value they hold
+    /// (<c>IReadOnlyDictionary&lt;CellAddress, CellValueData?&gt;</c>).
+    /// </summary>
+    public const string StaleCellsDetail = "staleCells";
+
     /// <summary>
     /// Ключ у <c>Details</c> конфлікту: перелік <c>TableRow.Id</c>, чия версія
     /// змінилася між читанням і записом.
