@@ -2619,6 +2619,28 @@ public static class PeriodOpenedRecalculationTrigger
 }
 ```
 
+#### `IRecalcOutbox`
+
+integ-recalc-self-heal (E1): транзакційний outbox намірів перерахунку (`ops.RecalcOutbox`). Місця, що раніше ставили перерахунок лише ПІСЛЯ коміту (A1 міграція версії, A2 відкритий період, A3 публікація методології, A4 затвердження/повернення джерела), пишуть намір `AddAsync` У СВОЇЙ транзакції (поза транзакцією — `InvalidOperationException`) і одразу після коміту викликають `DispatchNowAsync`. Збій постановки лишає намір у черзі: цикл диспетчера (`RecalcOutboxService`, кожні 5 с) повторює його з відступом. Черга в базі — заявка, постановка й позначка в одній транзакції; Quartz — постановка, потім позначка (coalesced-постановка робить повтор безпечним). `IRecalcIntentHandler` — по одному на вид наміру, резолвиться колекцією.
+
+```csharp
+public sealed record RecalcIntent(string Kind, string DedupKey, string PayloadJson);
+public readonly record struct RecalcIntentRef(long Id);
+public sealed record RecalcIntentOutcome(bool Done, object? Detail = null);
+
+public interface IRecalcIntentHandler
+{
+    public string Kind { get; }
+    public Task<RecalcIntentOutcome> DispatchAsync(string payloadJson, CancellationToken ct);
+}
+
+public interface IRecalcOutbox
+{
+    public Task<RecalcIntentRef> AddAsync(RecalcIntent intent, CancellationToken ct);
+    public Task<RecalcIntentOutcome?> DispatchNowAsync(RecalcIntentRef intent, CancellationToken ct);
+}
+```
+
 #### `ICollectionScheduleStore`
 
 Розклади збору (`ext.CollectionSchedule`) для редагування з інтерфейсу (`BE-21b`, ФВ-14.3). Окремо від `ICollectionStore`: той обслуговує ПРОГІН збору і живе в адаптерах джерела, а цей — конфігурацію, яку править людина. Розклад завжди віддається разом із кодом і підписом сутності джерела (`ScheduledSourceEntity`): сам по собі він має лише `SourceEntityId`, і перелік із голими числами не каже, ЩО збирається за цим cron.

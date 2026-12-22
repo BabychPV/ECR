@@ -25,7 +25,7 @@ public sealed partial class RecalcOutboxService(IServiceScopeFactory scopes, ILo
     /// <inheritdoc />
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        var nextPurge = DateTime.UtcNow + PurgeInterval;
+        var sincePurge = System.Diagnostics.Stopwatch.StartNew();
         while (!stoppingToken.IsCancellationRequested)
         {
             try
@@ -40,11 +40,11 @@ public sealed partial class RecalcOutboxService(IServiceScopeFactory scopes, ILo
                 }
                 while (dispatched == RecalcOutbox.BatchSize && !stoppingToken.IsCancellationRequested);
 
-                if (DateTime.UtcNow >= nextPurge)
+                if (sincePurge.Elapsed >= PurgeInterval)
                 {
                     await using var scope = scopes.CreateAsyncScope();
                     await scope.ServiceProvider.GetRequiredService<RecalcOutbox>().PurgeAsync(stoppingToken).ConfigureAwait(false);
-                    nextPurge = DateTime.UtcNow + PurgeInterval;
+                    sincePurge.Restart();
                 }
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)

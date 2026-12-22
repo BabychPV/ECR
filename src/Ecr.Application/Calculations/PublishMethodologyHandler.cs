@@ -1965,7 +1965,7 @@ public sealed class PublishMethodologyHandler(
         if (recalcOutbox is not null && publishIntent is { } intent)
         {
             var outcome = await recalcOutbox.DispatchNowAsync(intent, ct).ConfigureAwait(false);
-            return outcome?.Result as PublishRecalculationOutcome ?? new PublishRecalculationOutcome(0, 0, 0, Failed: true);
+            return outcome?.Detail as PublishRecalculationOutcome ?? new PublishRecalculationOutcome(0, 0, 0, Failed: true);
         }
 
         return await MethodologyPublishRecalculation.EnqueueAsync(bindings, recalculation, logger, methodology, version, ct);

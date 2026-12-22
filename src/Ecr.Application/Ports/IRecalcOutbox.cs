@@ -20,8 +20,8 @@ public readonly record struct RecalcIntentRef(long Id);
 /// <param name="Done">
 /// <c>true</c> — every job of the intent is enqueued, the intent is dispatched; <c>false</c> — retry it later (backoff).
 /// </param>
-/// <param name="Result">Kind-specific result for the fast path (e.g. what a methodology publish queued); may be <c>null</c>.</param>
-public sealed record RecalcIntentOutcome(bool Done, object? Result = null);
+/// <param name="Detail">Kind-specific result for the fast path (e.g. what a methodology publish queued); may be <c>null</c>.</param>
+public sealed record RecalcIntentOutcome(bool Done, object? Detail = null);
 
 /// <summary>Turns one kind of intent into ordinary (coalesced) recalculation jobs.</summary>
 /// <remarks>
