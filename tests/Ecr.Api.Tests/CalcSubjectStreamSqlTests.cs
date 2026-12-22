@@ -33,7 +33,7 @@ namespace Ecr.Api.Tests;
 /// <c>DeleteKeys</c> — червоніє <see cref="Синк_зберігає_рядки_раз_а_звірка_видаляє_зниклу_подію"/>.
 /// </remarks>
 [Collection("SqlServer")]
-public sealed class CalcSubjectStreamSqlTests(SqlServerFixture sql)
+public sealed partial class CalcSubjectStreamSqlTests(SqlServerFixture sql)
 {
     /// <summary>✎ integ-pi-sync-chunked: синк читає лише до «зараз + доба» — «зараз» після події пільгового вікна (10.01.2027).</summary>
     private static readonly DateTime Now = new(2027, 2, 1, 9, 0, 0, DateTimeKind.Utc);
