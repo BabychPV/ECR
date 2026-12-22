@@ -23,7 +23,7 @@ SELECT v.[Key], v.Lang, v.Val
     (N'registries.impact.jobUnreadable', N'ru', N'Состояние задачи недоступно с вашими правами.'),
     (N'registries.impact.progress', N'ru', N'Ход пересчёта'),
     (N'registries.impact.openJob', N'ru', N'Открыть в очереди задач'),
-    (N'calculation.staleRegistry', N'ru', N'Справочник "{name}" изменён после расчёта'),
+    (N'calculation.staleRegistry', N'ru', N'Справочник "{name}" изменён после расчёта. Чтобы учесть новые значения, пересчитайте месяц (закрытый месяц сначала откройте повторно)'),
     (N'registries.impact.open', N'kz', N'Әсер еткен құжаттар'),
     (N'registries.impact.title', N'kz', N'Анықтамалықтың әсері'),
     (N'registries.impact.hint', N'kz', N'Сандары осы анықтамалықты оқитын әдістемемен немесе үлгі формуласымен есептелген ашық кезеңдердің құжаттары. Жабық кезеңдер қайта есептелмейді және көрсетілмейді.'),
@@ -45,7 +45,7 @@ SELECT v.[Key], v.Lang, v.Val
     (N'registries.impact.jobUnreadable', N'kz', N'Тапсырма күйін сіздің құқықтарыңызбен оқу мүмкін емес.'),
     (N'registries.impact.progress', N'kz', N'Қайта есептеу барысы'),
     (N'registries.impact.openJob', N'kz', N'Тапсырмалар кезегінде ашу'),
-    (N'calculation.staleRegistry', N'kz', N'"{name}" анықтамалығы есептеуден кейін өзгертілді')
+    (N'calculation.staleRegistry', N'kz', N'"{name}" анықтамалығы есептеуден кейін өзгертілді. Жаңа мәндерді ескеру үшін айды қайта есептеңіз (жабық айды алдымен қайта ашыңыз)')
        ) AS v ([Key], Lang, Val)
 OPTION (RECOMPILE);
 GO
@@ -76,7 +76,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'registries.impact.jobUnreadable', N'en', N'The job state cannot be read with your rights.', 1),
     (N'registries.impact.progress', N'en', N'Recalculation progress', 1),
     (N'registries.impact.openJob', N'en', N'Open in the job queue', 1),
-    (N'calculation.staleRegistry', N'en', N'Registry "{name}" was changed after the calculation', 1)
+    (N'calculation.staleRegistry', N'en', N'Registry "{name}" was changed after the calculation. To use the new values, recalculate the month (reopen a closed month first)', 1)
        ) AS v ([Key], Lang, Val, Scope)
 OPTION (RECOMPILE);
 GO
