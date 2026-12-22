@@ -58,7 +58,7 @@ interface Sent {
 }
 
 /** The server refuses every request that carries a cell of the required column, and names those cells. */
-function mockServer(): Sent[] {
+function mockServer(problem?: Record<string, unknown> & { status: number }): Sent[] {
   const sent: Sent[] = [];
   vi.stubGlobal('fetch', async (_path: string, init?: RequestInit) => {
     if (init?.method !== 'PATCH') return Response.json(slice);
@@ -68,6 +68,13 @@ function mockServer(): Sent[] {
     const refused = body.rows.flatMap((r) => r.cells.filter((c) => c.columnCode === 'C1').map(() => r.rowKey));
     if (refused.length === 0) return Response.json({ appliedCells: 1, rowVersions: {}, validation: [], recalculationJobId: null });
 
+    if (problem !== undefined) {
+      return new Response(JSON.stringify({ title: 'Refused', ...problem }), {
+        status: problem.status,
+        headers: { 'Content-Type': 'application/problem+json' },
+      });
+    }
+
     return new Response(
       JSON.stringify({
         title: 'Unprocessable',
@@ -75,7 +82,7 @@ function mockServer(): Sent[] {
         errorCode: 'ECR-CELL-0422',
         messageKey: 'err.ECR-CELL-0422.validationBlocked',
         cellCount: String(refused.length),
-        cells: refused.map((rowKey) => ({ rowKey, columnCode: 'C1', ruleCode: 'REQUIRED', message: 'Column «Flow» is required.' })),
+        cells: refused.map((rowKey) => ({ rowKey, columnCode: 'C1', ruleCode: 'ECR-CELL-0422', message: 'Column «Flow» is required.' })),
       }),
       { status: 422, headers: { 'Content-Type': 'application/problem+json' } },
     );
@@ -120,6 +127,38 @@ describe('DocumentGrid: a required cell cannot be cleared', () => {
     expect(pendingSlice(1, 202609).size).toBe(0);
     await waitFor(() => expect(screen.queryByTestId('required-kept')).toBeNull());
     expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  // The advice «restore it or type a new value» helps only against the check of the required value; a new value would be refused too.
+  it.each([
+    ['a missing right', { status: 403, errorCode: 'ECR-SEC-0403', messageKey: 'err.ECR-SEC-0403.deniedCells', deniedCount: '1' }],
+    ['an approved month', { status: 409, errorCode: 'ECR-DOC-4090', messageKey: 'err.ECR-DOC-4090.monthApproved' }],
+    [
+      'a conflict',
+      { status: 409, errorCode: 'ECR-CELL-0409', messageKey: 'err.ECR-CELL-0409.batchStale', conflicts: [{ rowKey: 'R1', columnCode: 'C1' }] },
+    ],
+    [
+      'another rule of the same cell',
+      {
+        status: 422,
+        errorCode: 'ECR-CELL-0422',
+        messageKey: 'err.ECR-CELL-0422.validationBlocked',
+        cells: [{ rowKey: 'R1', columnCode: 'C1', ruleCode: 'FLOW-CHECK', message: 'Flow must match the meter.' }],
+      },
+    ],
+    [
+      'an unreadable value elsewhere in the column',
+      { status: 422, errorCode: 'ECR-CELL-0422', messageKey: 'err.ECR-CELL-0422.mismatch', columnCode: 'C1' },
+    ],
+  ])('%s keeps its own text', async (_reason, problem) => {
+    mockServer(problem);
+    await clear([['R1', 'C1']]);
+
+    await waitFor(() => expect(screen.getAllByRole('alert').length).toBeGreaterThan(0), { timeout: 5_000 });
+    expect(screen.queryByTestId('required-kept')).toBeNull();
+    expect(document.body.textContent).not.toContain('grid.requiredKept');
+    expect(document.body.textContent).toContain('cells' in problem ? 'Flow must match the meter.' : problem.messageKey);
+    expect(pendingSlice(1, 202609).size).toBe(1);
   });
 
   it('a cleared range: the other cells are saved, one message names all required ones', async () => {
