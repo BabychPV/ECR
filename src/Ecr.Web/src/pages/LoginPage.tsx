@@ -151,7 +151,9 @@ async function ownLostEdits(): Promise<{ userId: number; edits: LostEdits } | nu
 
     // ⛔ Слід із нульовим відновлюваним вмістом не показується: банер
     // «Відновити 0 змін» обіцяє дію, якої не буде.
-    return edits === null || restorableCount(edits) === 0
+    // ⛔ An unconfirmed trace (the page left before the answer) is not shown either: the edits may already be on the
+    // server, and only the document can compare them (`RestoreEditsBanner`).
+    return edits === null || edits.unconfirmed === true || restorableCount(edits) === 0
       ? null
       : { userId: me.userId, edits };
   } catch {
@@ -368,7 +370,7 @@ export function LoginPage(): JSX.Element {
             <Button
               variant="default"
               onClick={() => {
-                clearLostEdits(lost.userId);
+                clearLostEdits(lost.userId, lost.edits.documentId);
                 setLost(null);
                 navigate(safeReturnPath(searchParams.get('from')), { replace: true });
               }}

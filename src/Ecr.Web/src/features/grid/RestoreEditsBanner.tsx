@@ -1,25 +1,30 @@
 import { NoticeSlot } from '@/features/documents/notices/NoticeSlot';
-import { useEffect, useState, type JSX } from 'react';
+import { useEffect, useRef, useState, type JSX } from 'react';
 import { Stack, Text } from '@mantine/core';
 import { useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { fetchTableSlice } from './sliceFetch';
 import { queryKeys } from '@/api/queryKeys';
-import type { TableSliceDto } from '@/api/types';
+import type { CellConflictDto, TableSliceDto } from '@/api/types';
 import { Banner } from '@/shared/ui/Banner';
 import { t } from '@/shared/i18n';
+import { cellText } from './cellValue';
+import { ConflictPanel } from './ConflictPanel';
 import { isOpaqueRowKey } from './rowKeyText';
 import {
-  clearLostEdits,
+  keepLostEdits,
   peekLostEdits,
   restorableCount,
+  unsavedCount,
   type LostEdits,
   type RestoreSlice,
 } from './lostEdits';
 import {
   applyRestorePlan,
+  dropSavedEdits,
+  overCurrent,
   planRestore,
+  slicesOf,
   type RestoreConflict,
-  type SliceVersions,
 } from './restoreEdits';
 
 /**
@@ -50,17 +55,17 @@ interface RestoreEditsBannerProps {
   readonly userId?: number | undefined;
 }
 
-/** How the restore ended. */
+/** How the restore ended; `conflicts` wait for the person's decision and stay in the trace `lost`. */
 interface RestoreOutcome {
+  readonly lost: LostEdits;
   readonly applied: number;
+  /** "Only X of Y were kept" - the trace had no room for all values; empty when it had. */
+  readonly notKept: string;
   readonly conflicts: readonly RestoreConflict[];
 }
 
-/** How many conflicts to list by name before collapsing into a number. */
-const ShownConflicts = 20;
-
 /**
- * Fresh versions of the slice rows; `null` - could not be read.
+ * Fresh slice with its row versions; `null` - could not be read.
  *
  * ⛔ `fetchQuery` with `staleTime: 0`, not `getQueryData`. The slice in the cache lives
  * five minutes (`SliceStaleTime`), and on it the version check would become
@@ -72,19 +77,17 @@ const ShownConflicts = 20;
  * the period, the server does not read `?periodKey=`), and the cache key is the same: what is read here
  * is not wasted, but goes to the grid when it mounts.
  */
-async function loadVersions(
+async function loadSlice(
   queryClient: QueryClient,
   documentId: number,
   slice: RestoreSlice,
-): Promise<SliceVersions> {
+): Promise<TableSliceDto | null> {
   try {
-    const data = await queryClient.fetchQuery({
+    return await queryClient.fetchQuery({
       queryKey: queryKeys.slices.one(slice.tableInstanceId, slice.periodKey),
       queryFn: () => fetchTableSlice(documentId, slice.tableInstanceId),
       staleTime: 0,
     });
-
-    return new Map(data.rows.map((row) => [row.rowKey, row.rowVersion]));
   } catch {
     // Specifically `null`, not an empty map: "we do not know" and "there are no rows" are
     // different statements, and the second would allow applying edits that create
@@ -93,11 +96,38 @@ async function loadVersions(
   }
 }
 
+/** Fresh slices of the trace by address; an unread slice is `null`. */
+async function loadSlices(
+  queryClient: QueryClient,
+  documentId: number,
+  slices: readonly RestoreSlice[],
+): Promise<(tableInstanceId: number, periodKey: number) => TableSliceDto | null> {
+  const loaded = new Map<string, TableSliceDto | null>();
+  for (const slice of slices) {
+    loaded.set(
+      `${String(slice.tableInstanceId)}:${String(slice.periodKey)}`,
+      await loadSlice(queryClient, documentId, slice),
+    );
+  }
+
+  return (tableInstanceId, periodKey) => loaded.get(`${String(tableInstanceId)}:${String(periodKey)}`) ?? null;
+}
+
 export function RestoreEditsBanner({ documentId, userId }: RestoreEditsBannerProps): JSX.Element {
   const queryClient = useQueryClient();
   const [lost, setLost] = useState<LostEdits | null>(null);
   const [outcome, setOutcome] = useState<RestoreOutcome | null>(null);
   const [busy, setBusy] = useState(false);
+
+  /** The document and the owner on screen now; `null` - the page has been left. */
+  const onScreen = useRef<string | null>(null);
+  useEffect(() => {
+    onScreen.current = `${String(documentId)}:${String(userId)}`;
+
+    return () => {
+      onScreen.current = null;
+    };
+  }, [documentId, userId]);
 
   /*
    * ⚠ The trace is read EVERY time the owner becomes known or the
@@ -111,62 +141,95 @@ export function RestoreEditsBanner({ documentId, userId }: RestoreEditsBannerPro
       return;
     }
 
-    const found = peekLostEdits(userId);
-    setLost(found !== null && found.documentId === documentId ? found : null);
-  }, [documentId, userId]);
+    // ⛔ fx-e2e-grid-unload-leave: some of the edits may have reached the server - first find out what did not.
+    const found = peekLostEdits(userId, documentId);
+    let stale = false;
+    setLost(null);
+    setOutcome(null);
+    if (found === null) return;
+
+    void loadSlices(queryClient, documentId, found.slices).then((sliceOf) => {
+      if (stale) return;
+
+      const slices = dropSavedEdits(found.slices, sliceOf);
+      keepLostEdits(userId, found, slices);
+      if (slices.length > 0) setLost({ ...found, slices, count: unsavedCount(slices) });
+    });
+
+    return () => {
+      stale = true;
+    };
+  }, [documentId, queryClient, userId]);
 
   async function apply(current: LostEdits, owner: number): Promise<void> {
     setBusy(true);
 
     try {
-      const versions = new Map<string, SliceVersions>();
-      for (const slice of current.slices) {
-        versions.set(
-          `${String(slice.tableInstanceId)}:${String(slice.periodKey)}`,
-          await loadVersions(queryClient, documentId, slice),
-        );
-      }
+      const sliceOf = await loadSlices(queryClient, documentId, current.slices);
 
-      const plan = planRestore(
-        current.slices,
-        (tableInstanceId, periodKey) =>
-          versions.get(`${String(tableInstanceId)}:${String(periodKey)}`) ?? null,
-      );
+      // ⛔ The page was left while a large table was being read: there is nowhere to restore into, the trace stays.
+      if (onScreen.current !== `${String(documentId)}:${String(owner)}`) return;
 
+      // ⚠ A request may have arrived after the offer was shown: what is saved by now is not a conflict.
+      const plan = planRestore(dropSavedEdits(current.slices, sliceOf), sliceOf);
       const applied = applyRestorePlan(plan);
 
-      // ⛔ The trace is erased AFTER applying and in any case: the edits are already
-      // either in the unsaved store or named a conflict on screen.
-      // Leaving it would mean offering the same thing a second time - and the second time
-      // on top of one's own, just restored values.
-      clearLostEdits(owner);
-      setLost(null);
-      setOutcome({ applied, conflicts: plan.conflicts });
+      // ⛔ Only the restored edits leave the trace. A conflict waits for the person's decision in the panel, an unread
+      // table - for another "Restore": erasing either would lose a value nobody has seen.
+      const waiting = [...(outcome?.conflicts ?? []), ...plan.conflicts];
+      const unread = slicesOf(waiting.filter((conflict) => conflict.reason === 'unavailable'));
+      keepLostEdits(owner, current, slicesOf(waiting));
+      setLost(unread.length === 0 ? null : { ...current, slices: unread, count: unsavedCount(unread) });
+      setOutcome({
+        lost: current,
+        applied: (outcome?.applied ?? 0) + applied,
+        notKept: notKeptText(current) || (outcome?.notKept ?? ''),
+        conflicts: waiting.filter((conflict) => conflict.reason !== 'unavailable'),
+      });
     } finally {
       setBusy(false);
     }
   }
 
-  // ✎ DOCUX L7: restore summary - in the messages row (the list of conflicts - in Status).
-  if (lost === null) {
-    if (outcome === null) return <></>;
-    return (
-      <NoticeSlot
-        id="restore-edits-result"
-        priority={1}
-        tone={outcome.conflicts.length === 0 ? 'info' : 'warning'}
-        text={t('document.restoreEdits.applied', { count: outcome.applied })}
-        onDismiss={() => setOutcome(null)}
-        testId="notice-restore-result"
-      >
-        {outcomeBanner(outcome, () => setOutcome(null), queryClient)}
-      </NoticeSlot>
-    );
+  /** The person has seen both values of these cells and decided. */
+  function decide(current: RestoreOutcome, decided: readonly RestoreConflict[], keepMine: boolean): void {
+    if (userId === undefined) return;
+
+    // A row that is gone has nowhere to be written: it stays on screen until it is dismissed.
+    const answered = keepMine ? decided.filter((conflict) => conflict.reason === 'version') : decided;
+    const applied = keepMine ? applyRestorePlan({ applied: answered.map(overCurrent) }) : 0;
+    const conflicts = current.conflicts.filter((conflict) => !answered.includes(conflict));
+
+    keepLostEdits(userId, current.lost, [...slicesOf(conflicts), ...(lost?.slices ?? [])]);
+    setOutcome({ ...current, applied: current.applied + applied, conflicts });
   }
 
+  // ✎ DOCUX L7: restore summary - in the messages row (the values to choose from - in the Status tab).
+  const result = outcome !== null && (
+    <NoticeSlot
+      id="restore-edits-result"
+      priority={1}
+      tone={outcome.conflicts.length === 0 ? 'info' : 'warning'}
+      text={outcomeText(outcome)}
+      // ⛔ With conflicts there is no plain "close": they are answered in the panel, next to the server's values.
+      {...(outcome.conflicts.length === 0 ? { onDismiss: () => setOutcome(null) } : { blocking: true })}
+      testId="notice-restore-result"
+    >
+      {outcomeBanner(outcome, () => setOutcome(null), queryClient, (decided, keepMine) => decide(outcome, decided, keepMine))}
+    </NoticeSlot>
+  );
+
+  if (lost === null) return <>{result}</>;
+
   const stored = restorableCount(lost);
+  // ⛔ The one-line notice names what was not kept too: "Restore" is pressed right there, without opening the details.
+  const summary = [stored === 0 ? '' : t('document.restoreEdits.text', { count: stored }), notKeptText(lost)]
+    .filter((part) => part !== '')
+    .join(' ');
   const discard = (): void => {
-    if (userId !== undefined) clearLostEdits(userId);
+    if (userId === undefined) return;
+    // Conflicts still on screen are not part of this refusal.
+    keepLostEdits(userId, lost, slicesOf(outcome?.conflicts ?? []));
     setLost(null);
   };
   const restore = (): void => {
@@ -176,15 +239,20 @@ export function RestoreEditsBanner({ documentId, userId }: RestoreEditsBannerPro
 
   // ✎ DOCUX L7 (priority 1): edits that died with the session - a human decision is needed before work (`blocking`).
   return (
+    <>
+    {result}
     <NoticeSlot
       id="restore-edits"
       priority={1}
       blocking
       tone="warning"
-      text={t('document.restoreEdits.text', { count: stored })}
+      text={summary}
+      // ⛔ "Discard" is only in the details, under the list of values: a refusal of edits nobody has seen is a loss.
+      // No value was kept - there is nothing to restore or to list, only the number above.
       actions={[
-        { label: t('document.restoreEdits.apply'), run: restore, testId: 'notice-restore-apply' },
-        { label: t('document.restoreEdits.discard'), run: discard },
+        stored === 0
+          ? { label: t('document.restoreEdits.discard'), run: discard }
+          : { label: t('document.restoreEdits.apply'), run: restore, testId: 'notice-restore-apply' },
       ]}
       testId="notice-restore-edits"
     >
@@ -194,25 +262,22 @@ export function RestoreEditsBanner({ documentId, userId }: RestoreEditsBannerPro
       title={t('document.restoreEdits.title')}
       text={
         <Stack gap="xs">
-          <Text size="sm">{t('document.restoreEdits.text', { count: stored })}</Text>
+          <Text size="sm">{summary}</Text>
 
-          {/* ⚠ The difference between "was unsaved" and "fit into the trace" is stated
-              aloud. A silent "restore 500" where there were 640 edits is the
-              same silent loss this whole mechanism exists against. */}
-          {lost.count > stored && (
-            <Text size="sm">
-              {t('document.restoreEdits.partial', { count: stored, total: lost.count })}
-            </Text>
-          )}
+          {/* One text node, not a component per value: the trace holds thousands. */}
+          <Text size="sm" style={{ whiteSpace: 'pre-line' }} data-testid="restore-edits-values">
+            {lost.slices
+              .flatMap(({ tableInstanceId, periodKey, edits }) =>
+                edits.map((edit) => typedText(queryClient, { tableInstanceId, periodKey, edit })),
+              )
+              .join('\n')}
+          </Text>
         </Stack>
       }
       actions={[
         {
           label: t('document.restoreEdits.discard'),
-          onClick: () => {
-            if (userId !== undefined) clearLostEdits(userId);
-            setLost(null);
-          },
+          onClick: discard,
         },
         {
           // ⚠ The label does NOT change while the slices are read: a separate catalog
@@ -229,83 +294,125 @@ export function RestoreEditsBanner({ documentId, userId }: RestoreEditsBannerPro
       ]}
     />
     </NoticeSlot>
+    </>
   );
+}
+
+/**
+ * "Only X of Y changes were kept" - or nothing when all were.
+ *
+ * ⚠ The difference between "was unsaved" and "fit into the trace" is stated aloud: a silent "restored 500" where
+ * there were 640 edits is the same silent loss this whole mechanism exists against.
+ */
+function notKeptText(lost: LostEdits): string {
+  const count = restorableCount(lost);
+
+  return lost.count > count ? t('document.restoreEdits.partial', { count, total: lost.count }) : '';
+}
+
+function outcomeText({ applied, notKept }: RestoreOutcome): string {
+  const text = t('document.restoreEdits.applied', { count: applied });
+
+  return notKept === '' ? text : `${text}. ${notKept}`;
+}
+
+type EditAddress = Pick<RestoreConflict, 'tableInstanceId' | 'periodKey' | 'edit'>;
+
+function cachedSlice(queryClient: QueryClient, item: EditAddress): TableSliceDto | undefined {
+  return queryClient.getQueryData<TableSliceDto>(queryKeys.slices.one(item.tableInstanceId, item.periodKey));
+}
+
+/** The typed value with its cell. */
+function typedText(queryClient: QueryClient, item: EditAddress): string {
+  const value = item.edit.isEmpty || item.edit.value === null ? t('grid.conflictNoValue') : cellText(item.edit.value);
+
+  return `${rowText(queryClient, item)} · ${columnText(queryClient, item)}: ${value}`;
+}
+
+function columnText(queryClient: QueryClient, item: EditAddress): string {
+  const { columnCode } = item.edit;
+
+  return cachedSlice(queryClient, item)?.columns.find((column) => column.code === columnCode)?.header ?? columnCode;
 }
 
 /**
  * ✎ integ-row-label-messages: conflict row for the sentence "Row {rowKey}, column …": a short code - as is; the technical
  * GUID - the row number from the fresh slice (just read by the version check), none - "…", not 32 characters.
  */
-function conflictRowText(queryClient: QueryClient, conflict: RestoreConflict): string {
-  const rowKey = conflict.edit.rowKey;
+function rowText(queryClient: QueryClient, item: EditAddress): string {
+  const rowKey = item.edit.rowKey;
   if (!isOpaqueRowKey(rowKey)) return rowKey;
 
-  const slice = queryClient.getQueryData<TableSliceDto>(queryKeys.slices.one(conflict.tableInstanceId, conflict.periodKey));
-  const index = slice?.rows.findIndex((row) => row.rowKey === rowKey) ?? -1;
+  const index = cachedSlice(queryClient, item)?.rows.findIndex((row) => row.rowKey === rowKey) ?? -1;
 
   return index >= 0 ? String(index + 1) : '…';
 }
 
 /**
- * Restore summary: how many were returned and what was skipped.
+ * Restore summary: how many were returned, and the choice for the rest.
  *
- * ⛔ Conflicts are shown SEPARATELY and by name. "Restored 2 of 3" without a list
- * leads to no action: the person does not know which cell to enter again, and
- * would have to search for it by eye across the whole sheet.
+ * ⛔ The same panel as for a save conflict in the grid: the typed value next to the current one, "Keep mine" or
+ * "Discard mine". One panel per table: the decision is about the values the person sees together.
  */
-function outcomeBanner(outcome: RestoreOutcome | null, dismiss: () => void, queryClient: QueryClient): JSX.Element {
-  if (outcome === null) return <></>;
-
-  const conflicts = outcome.conflicts;
+function outcomeBanner(
+  outcome: RestoreOutcome,
+  dismiss: () => void,
+  queryClient: QueryClient,
+  decide: (conflicts: readonly RestoreConflict[], keepMine: boolean) => void,
+): JSX.Element {
+  const applied = outcomeText(outcome);
+  if (outcome.conflicts.length === 0) {
+    return (
+      <Banner
+        tone="success"
+        testId="restore-edits-result"
+        title={applied}
+        dismiss={{ label: t('document.restoreEdits.close'), onDismiss: dismiss }}
+      />
+    );
+  }
 
   return (
-    <Banner
-      tone={conflicts.length === 0 ? 'success' : 'warning'}
-      testId="restore-edits-result"
-      title={t('document.restoreEdits.applied', { count: outcome.applied })}
-      dismiss={{ label: t('document.restoreEdits.close'), onDismiss: dismiss }}
-      text={
-        conflicts.length === 0 ? undefined : (
-          <Stack gap="xs">
-            <Text size="sm">
-              {t('document.restoreEdits.conflicts', { count: conflicts.length })}
-            </Text>
-
-            {conflicts.slice(0, ShownConflicts).map((conflict) => (
-              <Text key={conflictKey(conflict)} size="sm" data-testid="restore-edits-conflict">
-                {t(
-                  conflict.reason === 'version'
-                    ? 'document.restoreEdits.conflictRow'
-                    : 'document.restoreEdits.unavailableRow',
-                  {
-                    rowKey: conflictRowText(queryClient, conflict),
-                    columnCode: conflict.edit.columnCode,
-                    // ⚠ Versions are optimistic-locking rows, not dates; they tell the person
-                    // nothing, and that is why they are not in the text. What
-                    // the person can do is enter the value again, and that is what is
-                    // named in the catalog row.
-                  },
-                )}
+    <Stack gap="xs" data-testid="restore-edits-result">
+      <Text size="sm">{applied}</Text>
+      {slicesOf(outcome.conflicts).map(({ tableInstanceId, periodKey, items }) => (
+        <Stack key={`${String(tableInstanceId)}:${String(periodKey)}`} gap="xs" data-testid="restore-edits-conflict">
+          <ConflictPanel
+            conflict={{ conflicts: items.map(conflictItem), more: 0 }}
+            rowLabel={(rowKey) => items.filter((item) => item.edit.rowKey === rowKey).map((item) => rowText(queryClient, item))[0] ?? rowKey}
+            columnHeader={(code) => items.filter((item) => item.edit.columnCode === code).map((item) => columnText(queryClient, item))[0] ?? code}
+            busy={false}
+            onKeepMine={() => decide(items, true)}
+            onDiscardMine={() => decide(items, false)}
+          />
+          {/* The panel only says that the row is gone; the value must be seen before it is dismissed. */}
+          {items
+            .filter((item) => item.reason === 'gone')
+            .map((item) => (
+              <Text key={editKey(item)} size="sm">
+                {typedText(queryClient, item)}
               </Text>
             ))}
-
-            {conflicts.length > ShownConflicts && (
-              <Text size="sm">
-                {t('document.restoreEdits.more', { count: conflicts.length - ShownConflicts })}
-              </Text>
-            )}
-          </Stack>
-        )
-      }
-    />
+        </Stack>
+      ))}
+    </Stack>
   );
 }
 
-function conflictKey(conflict: RestoreConflict): string {
-  return [
-    conflict.tableInstanceId,
-    conflict.periodKey,
-    conflict.edit.rowKey,
-    conflict.edit.columnCode,
-  ].join(':');
+/** The conflict as the save panel knows it; who changed the cell and when is not in the slice. */
+function conflictItem(conflict: RestoreConflict): CellConflictDto {
+  return {
+    rowKey: conflict.edit.rowKey,
+    columnCode: conflict.edit.columnCode,
+    currentVersion: conflict.currentVersion ?? '',
+    yourValue: conflict.edit.isEmpty ? null : conflict.edit.value,
+    theirValue: conflict.currentValue ?? null,
+    theirChangedAt: null,
+    theirOrigin: null,
+    theirUser: null,
+  } as CellConflictDto;
+}
+
+function editKey(item: EditAddress): string {
+  return [item.tableInstanceId, item.periodKey, item.edit.rowKey, item.edit.columnCode].join(':');
 }

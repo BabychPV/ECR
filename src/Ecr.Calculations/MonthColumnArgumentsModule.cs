@@ -529,7 +529,7 @@ public sealed partial class MonthColumnArgumentsModule : ICalculationModule
         foreach (var instance in group)
         {
             var snapshot = await _metadata.GetAsync(instance.TemplateVersionId, ct).ConfigureAwait(false);
-            var definition = snapshot.Sheets.SelectMany(s => s.Tables).FirstOrDefault(t => t.Id == instance.TableDefId);
+            var definition = TemplateStructureIndex.For(snapshot).Table(instance.TableDefId);
             if (definition is null || definition.IsDeleted || definition.LayoutKind != TableLayoutKind.MonthsInColumns)
             {
                 continue;

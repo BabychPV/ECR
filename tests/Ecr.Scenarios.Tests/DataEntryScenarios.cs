@@ -698,7 +698,14 @@ public sealed class DataEntryScenarios(SqlServerFixture sql)
             .GetProperty("tableInstanceId").GetInt64();
 
         // Число, яке правило порушує.
-        await PatchAsync(app, admin, doc, tableInstanceId, 101m);
+        var recalculationJobId = await PatchAsync(app, admin, doc, tableInstanceId, 101m);
+
+        // ⛔ S-19 flake (CI 50678542788, «Expected 3, Actual 2»): while the PATCH's own formula/recalculation job is live,
+        // `POST …/validate` adds the transient gate `ownRecalculationPending`, and `GET …/validation` recounts that gate live
+        // (`SheetMonthState.Reconcile`, live b39 A) — after the job it is gone. Both answers are right for their moment; the
+        // comparison below is only meaningful for one state, so wait for the condition (the job and any recalculation of the
+        // document are over), not for time. Cause test: `ValidateDocumentSubmitParityTests.S19_…`.
+        await AwaitDocumentCalculationSettledAsync(admin.Client, doc.DocumentId, doc.PeriodKey, recalculationJobId);
 
         var validate = await admin.Client.PostAsJsonAsync(
             new Uri($"/api/v1/documents/{doc.DocumentId}/validate", UriKind.Relative),
@@ -724,7 +731,9 @@ public sealed class DataEntryScenarios(SqlServerFixture sql)
 
         var stored = (await read.Content.ReadFromJsonAsync<JsonElement>())
             .GetProperty("messages").EnumerateArray().ToList();
-        Assert.Equal(messages.Count, stored.Count);
+        Assert.True(
+            messages.Count == stored.Count,
+            $"POST: {JsonSerializer.Serialize(messages)}\nGET: {JsonSerializer.Serialize(stored)}");
         Assert.Contains(stored, m => m.GetProperty("rowKey").GetString() == doc.RowKeys[0]);
     }
 
@@ -916,7 +925,8 @@ public sealed class DataEntryScenarios(SqlServerFixture sql)
     }
 
     /// <summary>Пише число в першу комірку першого рядка, звіряючи версію.</summary>
-    private static async Task PatchAsync(
+    /// <returns>The formula/recalculation job the PATCH queued (<c>recalculationJobId</c>); <c>null</c> — none.</returns>
+    private static async Task<string?> PatchAsync(
         EcrApiFactory app, Provisioning.Administrator admin, RealDocument doc,
         long tableInstanceId, decimal value)
     {
@@ -947,6 +957,42 @@ public sealed class DataEntryScenarios(SqlServerFixture sql)
             });
 
         Assert.True(patch.StatusCode == HttpStatusCode.OK, $"{patch.StatusCode}: {app.ErrorsText}");
+        var body = await patch.Content.ReadFromJsonAsync<JsonElement>();
+        return body.TryGetProperty("recalculationJobId", out var job) && job.ValueKind == JsonValueKind.String
+            ? job.GetString()
+            : null;
+    }
+
+    /// <summary>
+    /// Waits for a condition, not for time: the given job (if any) is no longer <c>Queued</c>/<c>Running</c>, and the
+    /// document has no live recalculation (<c>GET …/calc-status</c> → <c>activeJobs</c> empty).
+    /// </summary>
+    private static async Task AwaitDocumentCalculationSettledAsync(
+        HttpClient client, long documentId, int periodKey, string? jobId)
+    {
+        var timeout = TimeSpan.FromSeconds(60);
+        if (jobId is not null)
+        {
+            var job = await ScenarioHelpers.AwaitJobAsync(client, jobId, timeout);
+            var state = job.ValueKind == JsonValueKind.Object && job.TryGetProperty("state", out var s) ? s.GetString() : null;
+            Assert.True(state is not ("Queued" or "Running"), $"job {jobId} still {state} after {timeout}");
+        }
+
+        var deadline = DateTime.UtcNow + timeout;
+        var address = new Uri($"/api/v1/documents/{documentId}/calc-status?periodKey={periodKey}", UriKind.Relative);
+        while (true)
+        {
+            var status = await client.GetAsync(address);
+            Assert.Equal(HttpStatusCode.OK, status.StatusCode);
+            var active = (await status.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("activeJobs").GetArrayLength();
+            if (active == 0)
+            {
+                return;
+            }
+
+            Assert.True(DateTime.UtcNow < deadline, $"document {documentId} still has {active} active recalculation(s) after {timeout}");
+            await Task.Delay(TimeSpan.FromMilliseconds(200));
+        }
     }
 
     /// <summary>
