@@ -184,6 +184,13 @@ async function open(page: Page, doc: Arranged, month: number, panel: boolean): P
   await expect(page.getByTestId('document-actions-pending')).toHaveCount(0, { timeout: 60_000 });
   await expect(page.locator('[data-discussion-trigger]')).toBeVisible({ timeout: 30_000 });
   if (doc.kind === 'header') await expect(page.getByTestId('document-header-toggle')).toBeVisible({ timeout: 30_000 });
+  if (doc.kind === 'header') {
+    // A year document opens on the month that waits for a decision, whatever the address says: the month is chosen in the strip.
+    const key = String(doc.year * 100 + month);
+    await page.getByTestId('document-month-strip').locator(`[data-action-month="${key}"]`).click();
+    await expect(page.getByTestId('document-head-month')).toHaveAttribute('data-period-key', key, { timeout: 30_000 });
+    await expect(page.getByTestId('document-actions-pending')).toHaveCount(0, { timeout: 60_000 });
+  }
   await page.waitForTimeout(1_200);
 }
 
@@ -366,6 +373,12 @@ for (const kind of ['header', 'plain', 'monthly'] as const) {
               stale = out;
               await open(page, doc, month, panel);
               const where = `${kind} ${language} ${String(width)} px, ${state}, panel ${panel ? 'open' : 'closed'}`;
+              if (kind !== 'plain') {
+                const status = expect(page.getByTestId('document-head-status'), where);
+                if (state === 'submitted') await status.toHaveAttribute('data-status', 'Submitted', { timeout: 30_000 });
+                else if (state === 'returned') await status.toHaveAttribute('data-status', 'Rejected', { timeout: 30_000 });
+                else await status.not.toHaveAttribute('data-status', /Submitted|Rejected/, { timeout: 30_000 });
+              }
               heights.push([where, await headHeight(page)]);
               expect.soft(await placeProblems(page, kind === 'header'), where).toEqual([]);
               if (out) await expect(page.locator('[data-calc-status="stale"]'), `${where}: the calculation is out of date`).toBeVisible({ timeout: 15_000 });
