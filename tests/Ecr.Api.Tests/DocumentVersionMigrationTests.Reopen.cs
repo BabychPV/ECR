@@ -4,10 +4,14 @@ using System.Net;
 using System.Net.Http.Json;
 using Ecr.Application.Calculations;
 using Ecr.Application.Ports;
+using Ecr.Domain.Entities.Security;
+using Ecr.Domain.Enums;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using NSubstitute;
 using Xunit;
 
 namespace Ecr.Api.Tests;
@@ -17,8 +21,8 @@ namespace Ecr.Api.Tests;
 /// such a month may be recalculated again, its last run is older than the migration: it becomes out of date and is queued.
 /// </summary>
 /// <remarks>
-/// Mutation proof (not committed): drop the call of <c>IUnlockedMonthRecalculation</c> in <c>ChangeProjectWindowHandler</c> or
-/// <c>ReopenDocumentHandler</c> - the matching case is red.
+/// Mutation proof (not committed): drop the call of <c>IUnlockedMonthRecalculation</c> in <c>ChangeProjectWindowHandler</c>,
+/// <c>ReopenDocumentHandler</c> or <c>UnarchiveProjectHandler</c> - the matching case is red.
 /// </remarks>
 public sealed partial class DocumentVersionMigrationTests
 {
@@ -225,6 +229,75 @@ public sealed partial class DocumentVersionMigrationTests
 
         Assert.DoesNotContain(jobs.Calls, c => c.JobType == typeof(IRecalculationJob));
         Assert.Empty(await RowJournalAsync(db, s.Doc.DocumentId).ConfigureAwait(true));
+    }
+
+    /// <summary>
+    /// A project returned from the archive at once (its year was not moved yet): a month migrated after its last calculation is
+    /// marked and queued once.
+    /// </summary>
+    /// <param name="calculatedAfterMigration">The last calculation is newer than the migration: nothing to mark or queue.</param>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-reopen-after-version-migration")]
+    public async Task Project_returned_from_the_archive_is_queued_when_it_was_migrated_after_its_last_run(bool calculatedAfterMigration)
+    {
+        var s = await ArrangeLockedMonthAsync(approved: false).ConfigureAwait(true);
+        _ = await AddFormulaSheetAsync(s, "CNT", sourceRows: ["R1", "R3"], targetRows: ["R1", "R2", "R3"]).ConfigureAwait(true);
+        await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
+        var version = await ResultVersionAsync(db).ConfigureAwait(true);
+        try
+        {
+            await ResultRunAsync(db, s, version, DateTime.UtcNow.AddHours(-1)).ConfigureAwait(true);
+            await MigrateRecordingJobsAsync(s).ConfigureAwait(true);
+            if (calculatedAfterMigration)
+            {
+                await ResultRunAsync(db, s, version, DateTime.UtcNow).ConfigureAwait(true);
+            }
+
+            var roleId = await db.RoleAssignments.Where(a => a.UserId == s.UserId).Select(a => a.RoleId).SingleAsync().ConfigureAwait(true);
+            db.RolePermissions.AddRange(new RolePermission(roleId, "Project.Unarchive"), new RolePermission(roleId, "Document.View"));
+            await db.SaveChangesAsync().ConfigureAwait(true);
+            await db.Database.ExecuteSqlInterpolatedAsync(
+                $"UPDATE doc.Project SET Status = {(int)ProjectStatus.Archived}, ClosedAt = SYSUTCDATETIME() WHERE Id = {s.Doc.ProjectId};")
+                .ConfigureAwait(true);
+
+            var jobs = await UnarchiveRecordingJobsAsync(s).ConfigureAwait(true);
+
+            Assert.Equal(!calculatedAfterMigration, await ResultsStaleAsync(db, s).ConfigureAwait(true));
+            Assert.Equal(calculatedAfterMigration ? 0 : 1, (await RowJournalAsync(db, s.Doc.DocumentId).ConfigureAwait(true)).Count);
+            Assert.Equal(
+                calculatedAfterMigration ? 0 : 1,
+                jobs.Calls.Count(c => c.TargetKey == CalculationTrigger.AutoTargetOf(s.Doc.DocumentId, s.Doc.PeriodKey)));
+        }
+        finally
+        {
+            await SupersedeRunsAsync(db, s).ConfigureAwait(true);
+        }
+    }
+
+    /// <summary>Returns the project from the archive; the archive of its year is empty.</summary>
+    private async Task<TailRecordingScheduler> UnarchiveRecordingJobsAsync(Scenario s)
+    {
+        var jobs = new TailRecordingScheduler();
+        var archived = Substitute.For<IArchivedYearCheck>();
+        archived.ArchivedPeriodKeysAsync(Arg.Any<int>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<IReadOnlyList<int>>([]));
+        using var baseApp = new EcrApiFactory(sql);
+        using var app = baseApp.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+        {
+            Install(services, jobs, probe: null);
+            services.AddScoped(_ => archived);
+        }));
+        using var client = await SignedInAsync(app, s.UserName, baseApp).ConfigureAwait(false);
+        using var response = await client.PostAsJsonAsync(
+            new Uri($"/api/v1/projects/{s.Doc.ProjectId.ToString(CultureInfo.InvariantCulture)}/unarchive", UriKind.Relative),
+            new { reason = "correction", windowOffsetDays = ProjectWindowSettings.MaxOffsetDays }).ConfigureAwait(false);
+        var body = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+        Assert.True(response.StatusCode == HttpStatusCode.OK, $"{response.StatusCode}: {body} {baseApp.ErrorsText}");
+        return jobs;
     }
 
     /// <summary>A month nothing may recalculate: every sheet approved (window open), or closed after the end of the window.</summary>
