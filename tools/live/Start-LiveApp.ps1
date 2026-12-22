@@ -61,7 +61,7 @@ try {
     if ($QueueMode -eq 'Database') {
         if (-not (Get-Service EcrWorker -ErrorAction SilentlyContinue) -or (Get-Service EcrWorker).Status -ne 'Running') { throw 'REFUSED: QueueMode Database needs the EcrWorker service Running first' }
         $env:ECR_Jobs__Queue__Mode = 'Database'; $env:ECR_Jobs__Recalculation__Executor = 'Worker'; W 'queue mode Database (executor Worker)'
-    } else { W 'queue mode in-process (copy: no EcrWorker service)' }
+    } else { $env:ECR_Jobs__Queue__Mode = 'Quartz'; W 'queue mode in-process Quartz (copy: no EcrWorker service)' }   # fx-recalc-queue-mode-fail-closed: no silent default since appsettings.json has none
     if ($Copy) { $env:ECR_Jobs__NightlyRecalculation__Enabled = 'false' }   # the only deliberate difference from live: no uncontrolled nightly recalculation on the copy
     if ($ApiLogDir) { $env:ECR_Logging__File__Directory = $ApiLogDir }
     if ($KeyDir) { $env:ECR_DataProtection__KeyDirectory = $KeyDir }

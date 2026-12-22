@@ -161,6 +161,12 @@ public sealed class EcrApiFactory(
         // інші тести старими годинниками, і кожен старт хоста ставив би справжні нічні задачі проти чужих даних — той
         // самий клас, що й cron-вето нижче (`RecurringTriggerVeto`).
         builder.UseSetting(Ecr.Api.Startup.NightlyCatchUp.EnabledKey, "false");
+
+        // Per-host settings of one test (never process-wide environment: tests of the shard run in parallel).
+        foreach (var (key, value) in Settings)
+        {
+            builder.UseSetting(key, value);
+        }
         builder.ConfigureLogging(logging =>
         {
             // ⛔ Типові постачальники прибираються ЦІЛКОМ, і головний тут —
@@ -286,6 +292,9 @@ public sealed class EcrApiFactory(
     /// (<see cref="RetryingStartupSeed"/>). Для тесту, що псує засіяні дані й перевіряє, що старт їх відновлює.
     /// </summary>
     public bool SeedOnEveryStart { get; init; }
+
+    /// <summary>Configuration values for this host only, applied after the defaults above.</summary>
+    public IReadOnlyDictionary<string, string> Settings { get; init; } = new Dictionary<string, string>();
 
     /// <summary>
     /// Закріплений реєстр розкладок версій (D-474) замість того, що читає спільну базу колекції; <c>null</c> — справжній.

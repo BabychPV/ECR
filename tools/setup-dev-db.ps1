@@ -614,6 +614,10 @@ if ($Documents -gt 0 -or $Upgrade) {
     # незахищене кільце (тоді старт пише Critical, а db — Degraded).
     $env:ECR_Auth__DataProtection__AllowUnprotectedKeys = 'true'
 
+    # fx-recalc-queue-mode-fail-closed: outside Development Jobs:Queue:Mode must be set (no default in appsettings.json);
+    # the seed start keeps the in-process Quartz queue unless the caller set one.
+    if (-not $env:ECR_Jobs__Queue__Mode) { $env:ECR_Jobs__Queue__Mode = 'Quartz' }
+
     # ⚠ Шлях береться В ЛАПКИ: у ньому є пробіл («ECR Web»), а Start-Process
     # ділить -ArgumentList по пробілах і без лапок передає два аргументи.
     # ⛔ `--no-launch-profile` обов'язковий: інакше `dotnet run` бере

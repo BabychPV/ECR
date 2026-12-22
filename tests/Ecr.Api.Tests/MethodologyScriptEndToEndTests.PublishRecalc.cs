@@ -85,10 +85,17 @@ public sealed partial class MethodologyScriptEndToEndTests
         var b = await NewVersionAsync(u.Author, a).ConfigureAwait(true);
         await SaveTextAsync(u.Author, b, $"rows from {s.TableCode};\noutput OUT_A : t = row.{s.ValueColumn} * 3;").ConfigureAwait(true);
         await AddGoldenAsync(u.Author, b, s, rowIndex: 0, value: 10m, extra: [], expected: """{"OUT_A":30}""").ConfigureAwait(true);
-        await JsonAsync(
+        var published = await JsonAsync(
             await u.Publisher.PostAsJsonAsync(
                 new Uri(Root(b) + "/publish", UriKind.Relative), new { changeReason = "MS e2e v2", effectiveFrom = "2099-02-01" }).ConfigureAwait(true),
             HttpStatusCode.OK).ConfigureAwait(true);
+
+        // fx-publish-failed-run-counts AC-2: the response tells the publisher what was queued — the one calculated month.
+        var recalculation = published.GetProperty("recalculation");
+        Assert.Equal(
+            (1, 1, 0, false),
+            (recalculation.GetProperty("queuedPeriods").GetInt32(), recalculation.GetProperty("queuedJobs").GetInt32(),
+             recalculation.GetProperty("failedPeriods").GetInt32(), recalculation.GetProperty("failed").GetBoolean()));
         Assert.True(await CascadePendingAsync(app, s, s.PeriodKey).ConfigureAwait(true), "the calculated month must be queued for the new version");
 
         await DrainDocumentJobsAsync(app, u.Worker, s).ConfigureAwait(true);

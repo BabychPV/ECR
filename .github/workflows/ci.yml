@@ -770,6 +770,14 @@ jobs:
           path: ${{ runner.temp }}/msi-logs
           retention-days: 14
 
+  # MSI services started under SCM, /health/live = 200 (msi-service-start.yml). NOT a required
+  # check and NOT in the `windows` aggregator: making it required is the repo owner's decision.
+  msi-service-start:
+    needs: msi-windows
+    uses: ./.github/workflows/msi-service-start.yml
+    with:
+      msi-artifact: ecr-msi
+
   # ⛔ X8-01 (аудит R6): Windows-завдання — єдиний автоматичний доказ того, що
   # постачається замовнику (MSI на Windows Server, служби EcrApi/EcrWorker, Job
   # Object, deploy-ecr.ps1 під PowerShell 5.1, D-101). Сім гейтів ідуть на Linux і

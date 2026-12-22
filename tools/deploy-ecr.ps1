@@ -584,7 +584,10 @@ function Merge-ServiceEnvironmentEntry {
     )
 
     $prefix = "$Name="
-    $untouched = @($Existing | Where-Object { $_ -notlike "$prefix*" })
+    # Null and empty entries are dropped: SCM stops reading REG_MULTI_SZ at the first empty string,
+    # so one empty entry hides every variable after it. On a fresh install $Existing arrives as $null
+    # (`if (...) { @(...) } else { @() }` unrolls @() to $null), and piping $null keeps one $null.
+    $untouched = @($Existing | Where-Object { $_ -and $_ -notlike "$prefix*" })
     return ,([string[]]($untouched + "$prefix$Value"))
 }
 
