@@ -204,6 +204,8 @@ public sealed partial class Hse400DocumentReaderTests
         var ids = new BulkCellLoader(sql.ConnectionString, 1000);
         await using var db = builder.CreateContext();
         var table = new TableDef(a.SheetDefId, EcrCode.Create(Stream), Name(Stream), 50, TableLayoutKind.MonthsInColumns, TableRowMode.Fixed);
+        // integ-source-doc-reader-generic: a source table as SD01 leaves it (month columns -> the zero-month rule).
+        table.SetZeroInputMonthGivesZeroResults(true);
         db.TableDefs.Add(table);
         await db.SaveChangesAsync();
         var columns = new Dictionary<int, ColumnDef>();
