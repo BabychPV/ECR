@@ -20,6 +20,13 @@ export interface SliceAddress {
 export const KeyedView = 'by-keys';
 
 /**
+ * Pages of a server query's view (DESIGN §2): `view:<n of the Apply>`. Read by key along the FROZEN order of the view, so another
+ * natural order of the table does not move them: they stay when the rowset changes, stale like every page after a re-read.
+ */
+export const ViewPrefix = 'view:';
+const inNaturalOrder = (token: unknown): boolean => token !== KeyedView && !String(token).startsWith(ViewPrefix);
+
+/**
  * Writes per table (`inst:period` → count): frame writes, row writes of own edits and rowset changes; NOT plain page reads.
  * ⛔ G1-01 for pages: a page read that started before a write and lands after it would bring back old values and versions, so
  * the loader drops such a response (`writeCountOf` before/after) and reads the page again. Also the `settle` guard (review #1166).
@@ -90,10 +97,10 @@ function pagesOf(client: QueryClient, at: SliceAddress, viewToken?: string): Que
   return client.getQueryCache().findAll({ predicate: isPageOf(at, viewToken) });
 }
 
-/** R7: pages of another order are of no use against the frame of `token` (positions moved); rows read by key stay. */
+/** R7: pages of another order are of no use against the frame of `token` (positions moved); rows read by key and query views stay. */
 function dropOtherOrders(client: QueryClient, at: SliceAddress, token: string): void {
   for (const old of pagesOf(client, at)) {
-    if (old.queryKey[4] !== token && old.queryKey[4] !== KeyedView) client.removeQueries({ queryKey: old.queryKey, exact: true });
+    if (old.queryKey[4] !== token && inNaturalOrder(old.queryKey[4])) client.removeQueries({ queryKey: old.queryKey, exact: true });
   }
 }
 
@@ -208,6 +215,22 @@ export function findLoadedRow(
   return undefined;
 }
 
+
+/** The view of a query is left (cleared, applied again): its pages go. */
+export function dropView(client: QueryClient, at: SliceAddress, viewToken: string): void {
+  client.removeQueries({ predicate: isPageOf(at, viewToken) });
+}
+
+/** Keys of the rows loaded in any page and not stale (`any` - stale ones too). */
+export function loadedRowKeys(client: QueryClient, at: SliceAddress, any: boolean): Set<string> {
+  const keys = new Set<string>();
+  for (const query of pagesOf(client, at)) {
+    if (!any && (query.state.isInvalidated || query.state.status === 'error')) continue;
+    for (const row of (query.state.data as SlicePage | undefined)?.slice.rows ?? []) keys.add(row.rowKey);
+  }
+
+  return keys;
+}
 
 /** Every page entry of the table (all views, by-key rows too) becomes stale without a request: the next read takes fresh rows. */
 export function markPagesStale(client: QueryClient, at: SliceAddress): Promise<void> {
@@ -363,7 +386,7 @@ export function loadedSliceOf(client: QueryClient, at: SliceAddress): TableSlice
   if (frame === undefined) return undefined;
   const ordered = [...loadedPages(client, at, frame.rowsetToken).values()].map((entry) => entry.page);
   const keyed = pageEntriesOf(client, at)
-    .filter((entry) => entry.queryKey[4] === KeyedView)
+    .filter((entry) => !inNaturalOrder(entry.queryKey[4]))
     .map((entry) => entry.page);
 
   return mergeLoaded(frame, ordered, keyed);

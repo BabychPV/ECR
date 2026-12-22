@@ -3,6 +3,12 @@ INSERT INTO #I18N ([Key], Lang, Val)
 SELECT v.[Key], v.Lang, v.Val
   FROM (VALUES
     (N'grid.rowLoading', N'ru', N'Строка загружается — её можно будет изменить, как только она появится.'),
+    (N'grid.query.applying', N'ru', N'Фильтр применяется…'),
+    (N'grid.query.applying', N'kz', N'Сүзгі қолданылуда…'),
+    (N'grid.query.columnGone', N'ru', N'Условие снято: колонка вам больше не видна ({columns}).'),
+    (N'grid.query.columnGone', N'kz', N'Шарт алынды: баған сізге енді көрінбейді ({columns}).'),
+    (N'grid.query.searchValue', N'ru', N'Поиск значения'),
+    (N'grid.query.searchValue', N'kz', N'Мәнді іздеу'),
     (N'grid.rowUnnamed', N'ru', N'без названия (…{mark})'),
     (N'grid.rowUnnamed', N'kz', N'атауы жоқ (…{mark})'),
     (N'grid.totalsLoading', N'ru', N'Итоги загружаются'),
@@ -20,6 +26,9 @@ INSERT INTO #UiEn ([Key], Lang, Val, Scope)
 SELECT v.[Key], v.Lang, v.Val, v.Scope
   FROM (VALUES
     (N'grid.rowLoading', N'en', N'This row is loading — you can change it as soon as it appears.', 1),
+    (N'grid.query.applying', N'en', N'Applying the filter…', 1),
+    (N'grid.query.columnGone', N'en', N'Condition removed: you can no longer see this column ({columns}).', 1),
+    (N'grid.query.searchValue', N'en', N'Search a value', 1),
     (N'grid.rowUnnamed', N'en', N'unnamed (…{mark})', 1),
     (N'grid.totalsLoading', N'en', N'Totals are loading', 1),
     (N'grid.totalsUnavailable', N'en', N'Totals are unavailable', 1)

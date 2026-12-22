@@ -2,6 +2,8 @@ import { memo, useEffect, useMemo, useRef, useState, type JSX } from 'react';
 import { Button, Checkbox, Group, NativeSelect, Popover, Stack, Text, TextInput } from '@mantine/core';
 import type { ColumnDto, TableSliceDto } from '@/api/types';
 import { t } from '@/shared/i18n';
+import { showApiError } from '@/shared/ui/notify';
+import type { ColumnDistinctDto } from './paging/serverQuery';
 import {
   distinctValues,
   filterKindOf,
@@ -33,6 +35,10 @@ export interface TableQueryBarProps {
   /** "Clear filter": removes the filters and goes to the hidden row. */
   readonly onShowHiddenRow?: () => void;
   readonly onDismissHiddenRow?: () => void;
+  /** A server query is on its way (a table longer than one page): the grid still shows the previous rows. */
+  readonly busy?: boolean;
+  /** The set filter list from the server: a long table has only its loaded rows here. Not set — counted from `slice`. */
+  readonly loadDistinct?: ((columnCode: string) => Promise<ColumnDistinctDto>) | undefined;
 }
 
 interface Draft {
@@ -78,7 +84,7 @@ function valueText(filter: QueryFilter, column: ColumnDto | undefined, context: 
 }
 
 function TableQueryBarView(props: TableQueryBarProps): JSX.Element {
-  const { slice, query, onChange, shown, total, staleCount, onRefresh, onEscape, context, hiddenRow = null, onShowHiddenRow, onDismissHiddenRow } = props;
+  const { slice, query, onChange, shown, total, staleCount, onRefresh, onEscape, context, hiddenRow = null, onShowHiddenRow, onDismissHiddenRow, busy = false, loadDistinct } = props;
   const [draft, setDraft] = useState<Draft | null>(null);
   const [search, setSearch] = useState('');
   const addRef = useRef<HTMLButtonElement>(null);
@@ -107,10 +113,36 @@ function TableQueryBarView(props: TableQueryBarProps): JSX.Element {
 
   const draftColumn = draft === null ? undefined : byCode.get(draft.col);
   const draftKind = draftColumn === undefined ? 'text' : kindOf(draftColumn, slice);
-  const options = useMemo(
-    () => (draftColumn !== undefined && (draftKind === 'set' || draftKind === 'bool') ? distinctValues(slice, draftColumn, context) : []),
-    [slice, draftColumn, draftKind, context],
-  );
+  const listCode = draftColumn !== undefined && (draftKind === 'set' || draftKind === 'bool') ? draftColumn.code : null;
+  const [served, setServed] = useState<{ readonly code: string; readonly list: ColumnDistinctDto | null } | null>(null);
+  useEffect(() => {
+    if (loadDistinct === undefined || listCode === null) return undefined;
+    let live = true;
+    setServed(null);
+    loadDistinct(listCode).then(
+      (list) => { if (live) setServed({ code: listCode, list }); },
+      (error: unknown) => {
+        if (!live) return;
+        setServed({ code: listCode, list: null });
+        showApiError(error);
+      },
+    );
+
+    return () => { live = false; };
+  }, [loadDistinct, listCode]);
+  const remote = served?.code === listCode ? served.list : null;
+  const options = useMemo((): readonly { value: string; count: number | null; label?: string | null }[] => {
+    if (listCode === null || draftColumn === undefined) return [];
+    if (loadDistinct === undefined) return distinctValues(slice, draftColumn, context);
+    // A value chosen before that is not among the most frequent ones stays in the list: it can be taken off.
+    const listed = remote?.values ?? [];
+    const chosen = (draft?.vs ?? []).filter((value) => !listed.some((item) => item.value === value));
+
+    return [...chosen.map((value) => ({ value, count: null })), ...listed];
+  }, [slice, draftColumn, listCode, context, loadDistinct, remote, draft?.vs]);
+  const optionText = (option: { value: string; label?: string | null }): string =>
+    option.value === '' ? t('grid.query.emptyValue') : (option.label ?? (draftColumn === undefined ? undefined : context.labelOf?.(draftColumn, option.value)) ?? option.value);
+  const shownOptions = options.filter((option) => search === '' || optionText(option).toLowerCase().includes(search.trim().toLowerCase()));
 
   const commit = (): void => {
     if (draft === null) return;
@@ -126,6 +158,7 @@ function TableQueryBarView(props: TableQueryBarProps): JSX.Element {
 
   const startDraft = (column: ColumnDto, existing?: { filter: QueryFilter; index: number }): void => {
     const kind = kindOf(column, slice);
+    setSearch('');
     setDraft({
       index: existing?.index ?? -1,
       col: column.code,
@@ -145,6 +178,7 @@ function TableQueryBarView(props: TableQueryBarProps): JSX.Element {
       role="toolbar"
       aria-label={t('grid.query.toolbar')}
       data-table-query-bar=""
+      aria-busy={busy}
       onKeyDown={(event) => {
         if (event.key === 'Escape' && draft === null) onEscape();
       }}
@@ -205,12 +239,26 @@ function TableQueryBarView(props: TableQueryBarProps): JSX.Element {
                 data-tq-operator=""
               />
               {needsValue && (draftKind === 'set' || draftKind === 'bool') && (
-                <Stack gap="xs" className="ecr-tq-columns">
-                  {options.map((option) => (
+                <Stack gap="xs" className="ecr-tq-columns" aria-busy={loadDistinct !== undefined && served?.code !== listCode}>
+                  {loadDistinct !== undefined && served?.code !== listCode && <Text size="xs" c="dimmed" role="status">{t('common.loading')}</Text>}
+                  {remote?.truncated === true && (
+                    <>
+                      <Text size="xs" c="dimmed" role="status" data-tq-truncated="">
+                        {t('grid.query.distinctTruncated', { shown: remote.values.length, total: remote.totalDistinct })}
+                      </Text>
+                      <TextInput
+                        label={t('grid.query.searchValue')}
+                        value={search}
+                        onChange={(event) => setSearch(event.currentTarget.value)}
+                        data-tq-value-search=""
+                      />
+                    </>
+                  )}
+                  {shownOptions.map((option) => (
                     <Checkbox
                       key={option.value}
                       checked={draft.vs.includes(option.value)}
-                      label={`${option.value === '' ? t('grid.query.emptyValue') : (context.labelOf?.(draftColumn, option.value) ?? option.value)} (${option.count})`}
+                      label={option.count === null ? optionText(option) : `${optionText(option)} (${String(option.count)})`}
                       onChange={(event) => {
                         const on = event.currentTarget.checked;
                         setDraft({ ...draft, vs: on ? [...draft.vs, option.value] : draft.vs.filter((value) => value !== option.value) });
@@ -306,7 +354,7 @@ function TableQueryBarView(props: TableQueryBarProps): JSX.Element {
       )}
 
       <span className="ecr-tq-count" aria-live="polite" aria-atomic="true" data-tq-count="">
-        {active ? t('grid.query.count', { shown, total }) : ''}
+        {busy ? t('grid.query.applying') : active ? t('grid.query.count', { shown, total }) : ''}
       </span>
     </div>
     {hiddenRow !== null && (

@@ -65,8 +65,7 @@ export function useTableQueryView(
       }
     }
 
-    const view = { ...base, rows };
-    viewBases.set(view, base);
+    const view = asViewOf({ ...base, rows }, base);
 
     return { view, result: current.result, newKeys, refresh };
   }, [base, query, queryKey, seq, refresh, contextRef, engine]);
@@ -75,6 +74,13 @@ export function useTableQueryView(
 const EmptyKeys: ReadonlySet<string> = new Set();
 
 const viewBases = new WeakMap<TableSliceDto, TableSliceDto>();
+
+/** Marks `view` as a view of `base` (`wholeTableOf`). */
+export function asViewOf(view: TableSliceDto, base: TableSliceDto): TableSliceDto {
+  viewBases.set(view, base);
+
+  return view;
+}
 
 /** The whole table behind a filtered view: the grid's columns must not depend on which rows the filter shows. */
 export const wholeTableOf = (slice: TableSliceDto): TableSliceDto => viewBases.get(slice) ?? slice;

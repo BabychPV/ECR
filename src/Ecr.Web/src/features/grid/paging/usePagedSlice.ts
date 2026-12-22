@@ -2,23 +2,34 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query';
 import { queryKeys, sliceAddressOf, slicePartOf } from '@/api/queryKeys';
 import type { TableSliceDto } from '@/api/types';
-import { loadedPages, missedWhileHidden, storePage, touchPages, writeCountOf, type SliceAddress } from './pageCache';
+import { loadedPages, loadedRowKeys, missedWhileHidden, pageEntriesOf, storePage, touchPages, writeCountOf, type SliceAddress } from './pageCache';
 import { fetchRowsPage, type SliceFrame, type SlicePage } from './pageFetch';
-import { composeSlice, pagesOfRange } from './pagedSource';
+import { composeSlice, composeView, pagesOfRange } from './pagedSource';
 import { createPageLoader, type PageLoader } from './pageLoader';
 import { frameQueryOptions } from './pagedRows';
 
 /** Rows assumed visible until the grid reports its first viewport (two screens of a `70vh` dense grid). */
 export const FirstViewportRows = 60;
 
+/** The frozen order of a server query (`useServerQuery`): the grid shows these rows, read by key. */
+export interface QueryView {
+  /** `ViewPrefix` + the number of the Apply. */
+  readonly token: string;
+  readonly order: readonly string[];
+  /** Keys the server no longer has: they leave the order. */
+  readonly onGone: (rowKeys: readonly string[]) => void;
+}
+
 export interface PagedSlice {
   /** The `'frame'` query: pending/error/refetch of the TABLE (a page read failing only leaves its placeholders). */
   readonly frame: UseQueryResult<SliceFrame>;
   /** Full-length slice for the grid: loaded rows at their positions, `PlaceholderRow` elsewhere (owner decision 21.12). */
   readonly data: TableSliceDto | undefined;
+  /** The rows of `options.view` in its order (placeholders for those not loaded); `undefined` - no view. */
+  readonly view: TableSliceDto | undefined;
   /** Every row is loaded and fresh: what the whole slice used to be (local totals and filters are exact only then). */
   readonly complete: boolean;
-  /** Visible rows `[first, last]` in natural positions (RevoGrid `viewportscroll`). Never blocks: requests go in the background. */
+  /** Visible rows `[first, last]`: natural positions, in a view - positions of its order (RevoGrid `viewportscroll`). Never blocks: requests go in the background. */
   readonly onViewport: (first: number, last: number) => void;
 }
 
@@ -33,13 +44,16 @@ export function usePagedSlice(
   documentId: number,
   tableInstanceId: number,
   periodKey: number,
-  options: { readonly hidden?: boolean } = {},
+  options: { readonly hidden?: boolean; readonly view?: QueryView | null } = {},
 ): PagedSlice {
   // ⛔ C1-01/X2-05: a hidden grid (`display: none`) reads no pages: pages marked stale while it is hidden are re-read when it is
   // shown (the frame itself is re-read on show when an invalidation was missed: `missedWhileHidden` below).
   const hidden = options.hidden === true;
   const hiddenRef = useRef(hidden);
   hiddenRef.current = hidden;
+  const view = options.view ?? null;
+  const viewRef = useRef(view);
+  viewRef.current = view;
   const client = useQueryClient();
   const at = useMemo<SliceAddress>(() => ({ tableInstanceId, periodKey }), [tableInstanceId, periodKey]);
   const frameState = () => client.getQueryState(queryKeys.slices.frame(tableInstanceId, periodKey));
@@ -79,6 +93,12 @@ export function usePagedSlice(
           // asked then (the frame change below), not twice now.
           const state = frameState();
           if (state?.fetchStatus === 'fetching') return true;
+          const inView = viewRef.current;
+          if (inView !== null) {
+            // The view's order is its own: a page is there when every row of it is loaded, whichever page brought it.
+            const loaded = loadedRowKeys(client, at, state?.isInvalidated === true);
+            return inView.order.slice(n * current.pageRows, (n + 1) * current.pageRows).every((rowKey) => loaded.has(rowKey));
+          }
           const entry = loadedPages(client, at, current.rowsetToken).get(n);
           if (entry === undefined || !entry.complete) return false;
           // ⛔ R6: a stale page is re-read only after its TABLE was re-read (the frame is fresh again). A table marked stale without a
@@ -89,6 +109,11 @@ export function usePagedSlice(
         load: async (n, signal) => {
           const current = frameRef.current;
           if (current === undefined) return;
+          if (viewRef.current !== null) {
+            const asked = viewRef.current;
+            const { readViewPage } = await import('./byKeys');
+            return readViewPage(client, documentId, at, asked, n, current.pageRows, signal);
+          }
           const before = writeCountOf(client, at);
           const dto = await fetchRowsPage(documentId, at.tableInstanceId, n * current.pageRows, current.pageRows, current.rowsetToken, signal);
           // ⛔ G1-01: an own write (PATCH, colour, rowset change) landed while this page was read - its rows may predate it. The
@@ -98,8 +123,10 @@ export function usePagedSlice(
           return undefined;
         },
       }),
-    [client, at, documentId],
+    // Another view - another loader: its page numbers mean other rows.
+    [client, at, documentId, view?.token],
   );
+  const lengthOf = (current: SliceFrame): number => viewRef.current?.order.length ?? current.totalRows;
   const loaderRef = useRef<PageLoader | null>(null);
   const viewport = useRef<{ first: number; last: number }>({ first: 0, last: FirstViewportRows - 1 });
   useEffect(() => {
@@ -108,7 +135,7 @@ export function usePagedSlice(
     // A new loader (another table, or the effect re-run) gets the current viewport at once.
     const current = frameRef.current;
     if (current !== undefined && !hiddenRef.current) {
-      created.onViewport(viewport.current.first, viewport.current.last, current.pageRows, current.totalRows);
+      created.onViewport(viewport.current.first, viewport.current.last, current.pageRows, lengthOf(current));
     }
     return () => {
       created.dispose();
@@ -121,8 +148,9 @@ export function usePagedSlice(
       viewport.current = { first, last };
       const current = frameRef.current;
       if (current === undefined || hiddenRef.current) return;
-      loaderRef.current?.onViewport(first, last, current.pageRows, current.totalRows);
-      touchPages(client, at, current.rowsetToken, pagesOfRange(first, last, current.pageRows, current.totalRows));
+      const length = lengthOf(current);
+      loaderRef.current?.onViewport(first, last, current.pageRows, length);
+      touchPages(client, at, viewRef.current?.token ?? current.rowsetToken, pagesOfRange(first, last, current.pageRows, length));
     },
     [client, at],
   );
@@ -141,8 +169,9 @@ export function usePagedSlice(
       return;
     }
     if (frameData === undefined) return;
-    loaderRef.current?.onViewport(viewport.current.first, viewport.current.last, frameData.pageRows, frameData.totalRows);
-  }, [frameData, hidden, client, at, refetchFrame]);
+    loaderRef.current?.onViewport(viewport.current.first, viewport.current.last, frameData.pageRows, lengthOf(frameData));
+    // `view?.order`: a row added to or gone from the view changes what its pages hold.
+  }, [frameData, view?.order, hidden, client, at, refetchFrame]);
 
   // A page became stale or left the cache: ask again for what the viewport still needs (no request when all is loaded).
   useEffect(() => {
@@ -167,5 +196,16 @@ export function usePagedSlice(
     // `pagesVersion` is the cache revision of this table's pages.
   }, [frameData, pagesVersion, client, at]);
 
-  return { frame, data: composed.data, complete: composed.complete, onViewport };
+  const order = view?.order;
+  const token = view?.token;
+  const shown = useMemo(() => {
+    if (frameData === undefined || order === undefined) return undefined;
+    // The view's own pages last: read latest.
+    const entries = pageEntriesOf(client, at);
+    const own = entries.filter((entry) => entry.queryKey[4] === token);
+
+    return composeView(frameData, order, [...entries.filter((entry) => entry.queryKey[4] !== token), ...own].map((entry) => entry.page));
+  }, [frameData, order, token, pagesVersion, client, at]);
+
+  return { frame, data: composed.data, view: shown, complete: composed.complete, onViewport };
 }

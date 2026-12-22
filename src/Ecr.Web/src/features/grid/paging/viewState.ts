@@ -32,7 +32,10 @@ export function mergeHatch(client: QueryClient, at: SliceAddress, queryHash: str
     else hatch.add(rowKey);
   }
   const next: ViewState = { ...current, hatch };
-  client.setQueryData(queryKeys.slices.view(at.tableInstanceId, at.periodKey, queryHash), next);
+  const queryKey = queryKeys.slices.view(at.tableInstanceId, at.periodKey, queryHash);
+  // Nobody observes the entry: without this it would be collected after five minutes of a view still on the screen.
+  client.getQueryCache().build(client, { queryKey, gcTime: Infinity });
+  client.setQueryData(queryKey, next);
 
   return next;
 }
