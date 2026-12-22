@@ -1435,6 +1435,8 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
                 .ToListAsync(ct)
                 .ConfigureAwait(false);
 
+        // ⛔ L3-01: `SqlQuery` returns `datetime2` without a kind.
+        changed = [.. changed.Select(c => c with { ChangedAt = DateTime.SpecifyKind(c.ChangedAt, DateTimeKind.Utc) })];
         return Freshness(rows[0].CalculatedAt, rows[0].InputsChangedAt, [.. changed, .. ofFormulas]);
     }
 
@@ -1548,7 +1550,7 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
                     registryByPeriod[change.PeriodKey] = list = [];
                 }
 
-                list.Add(new RegistryChangeRow(change.Code, change.ChangedAt));
+                list.Add(new RegistryChangeRow(change.Code, DateTime.SpecifyKind(change.ChangedAt, DateTimeKind.Utc)));
             }
         }
 
