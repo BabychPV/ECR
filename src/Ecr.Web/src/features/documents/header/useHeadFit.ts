@@ -19,7 +19,7 @@ export function useHeadFit(): RefObject<HTMLDivElement | null> {
     const texts = part?.querySelector<HTMLElement>('.ecr-doc-status');
     if (part === null || texts === null || texts === undefined) return undefined;
 
-    const fit = (): void => {
+    const measure = (): void => {
       for (let level = 0; level <= MaxFit; level += 1) {
         part.dataset['fit'] = String(level);
         // The sheet's name gives way (with an ellipsis) only after the author and the dates, but before words become icons.
@@ -28,11 +28,11 @@ export function useHeadFit(): RefObject<HTMLDivElement | null> {
         if (!nameCut && texts.scrollWidth <= texts.clientWidth) return;
       }
     };
-    fit();
+    measure();
     // The width of the left part does not depend on its content, so setting a level cannot start the observer again.
-    const size = new ResizeObserver(fit);
+    const size = new ResizeObserver(measure);
     size.observe(part);
-    const content = new MutationObserver(fit);
+    const content = new MutationObserver(measure);
     content.observe(part, { childList: true, characterData: true, subtree: true });
 
     return () => {
