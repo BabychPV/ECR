@@ -43736,8 +43736,11 @@
             "type": "integer"
           },
           "watermark": {
-            "description": "Highest row version read (base64, like `RowDto.RowVersion`): own edits at or below it are included.",
-            "type": "string"
+            "description": "Every edit with a row version (base64, like `RowDto.RowVersion`) at or below it is in the sums, none above it is.\n`null` - NOT settled: the table kept changing, or another transaction was open, while the totals were read. Such sums\nare approximate: do not add own deltas to them, do not replace settled totals by them, ask again.",
+            "type": [
+              "null",
+              "string"
+            ]
           }
         },
         "required": [
@@ -63667,7 +63670,7 @@
     },
     "/api/v1/documents/{documentId}/tables/{tableInstanceId}/query": {
       "post": {
-        "description": "422 `err.ECR-REQ-0422.tableQueryColumn` - a condition names a column the reader does not see.",
+        "description": "422 `err.ECR-REQ-0422.`: `tableQueryColumn` - a condition names a column the reader does not see;\n`tableQueryInvalid` - an empty item, an operator the column does not have, an unknown direction;\n`tableQueryTooLarge` - more filters, sort levels or values than `Documents:Paging` allows.",
         "parameters": [
           {
             "description": "Document.",

@@ -9756,7 +9756,9 @@ export interface paths {
         /**
          * One «Apply»: the whole table filtered and sorted with the #1415 semantics; the client keeps the order until
          *     «Refresh». POST keeps the filter values out of URLs.
-         * @description 422 `err.ECR-REQ-0422.tableQueryColumn` - a condition names a column the reader does not see.
+         * @description 422 `err.ECR-REQ-0422.`: `tableQueryColumn` - a condition names a column the reader does not see;
+         *     `tableQueryInvalid` - an empty item, an operator the column does not have, an unknown direction;
+         *     `tableQueryTooLarge` - more filters, sort levels or values than `Documents:Paging` allows.
          */
         post: {
             parameters: {
@@ -61739,8 +61741,12 @@ export interface components {
              * @description Rows in the table.
              */
             totalRows: number;
-            /** @description Highest row version read (base64, like `RowDto.RowVersion`): own edits at or below it are included. */
-            watermark: string;
+            /**
+             * @description Every edit with a row version (base64, like `RowDto.RowVersion`) at or below it is in the sums, none above it is.
+             *     `null` - NOT settled: the table kept changing, or another transaction was open, while the totals were read. Such sums
+             *     are approximate: do not add own deltas to them, do not replace settled totals by them, ask again.
+             */
+            watermark: null | string;
         };
         /** @description Filters and sort levels of one «Apply». */
         TableViewQuery: {
