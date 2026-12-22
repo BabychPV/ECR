@@ -77,9 +77,14 @@ export function usePagedSlice(
           if (current === undefined) return true;
           // The table itself is being re-read: it writes (or marks stale) the pages; what is still missing after it lands is
           // asked then (the frame change below), not twice now.
-          if (frameState()?.fetchStatus === 'fetching') return true;
+          const state = frameState();
+          if (state?.fetchStatus === 'fetching') return true;
           const entry = loadedPages(client, at, current.rowsetToken).get(n);
-          return entry !== undefined && !entry.stale && entry.complete;
+          if (entry === undefined || !entry.complete) return false;
+          // ⛔ R6: a stale page is re-read only after its TABLE was re-read (the frame is fresh again). A table marked stale without a
+          // request (`refetchType: 'none'` - only another period was recalculated, a hidden grid) keeps showing its rows: the re-read
+          // waits for the frame's own (show, remount, refresh), as the whole-slice entry did before paging.
+          return !entry.stale || state?.isInvalidated === true;
         },
         load: async (n, signal) => {
           const current = frameRef.current;
@@ -148,10 +153,12 @@ export function usePagedSlice(
     if (frameData === undefined) return { data: undefined, complete: false };
     const entries = loadedPages(client, at, frameData.rowsetToken);
     const pages = new Map<number, SlicePage>();
+    // A table stale without a request shows (and sums) what it has, as before paging; stale pages of a re-read table do not count.
+    const tableStale = frameState()?.isInvalidated === true;
     let fresh = 0;
     for (const [n, entry] of entries) {
       pages.set(n, entry.page);
-      if (!entry.stale && entry.complete) fresh += 1;
+      if ((!entry.stale || tableStale) && entry.complete) fresh += 1;
     }
     const pageCount = frameData.totalRows === 0 ? 0 : Math.ceil(frameData.totalRows / frameData.pageRows);
 
