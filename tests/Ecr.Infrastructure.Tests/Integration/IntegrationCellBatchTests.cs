@@ -62,7 +62,16 @@ public sealed partial class IntegrationCellBatchTests(SqlServerFixture sql)
 
         /// <summary>Q-17: те саме, але травень закрито — стовпець пропущено (SkippedClosedPeriod), решта пишеться.</summary>
         RoutedOwnerClosed,
+
+        /// <summary>The same, but the sheet is submitted for May: its column stays, the rest is written.</summary>
+        RoutedOwnerSubmitted,
+
+        /// <summary>The same, but the sheet is approved for May.</summary>
+        RoutedOwnerApproved,
     }
+
+    private static bool IsRouted(Case @case)
+        => @case is Case.Routed or Case.RoutedOwnerClosed or Case.RoutedOwnerSubmitted or Case.RoutedOwnerApproved;
 
     /// <summary>Q-17: місяць перегляду (екземпляр запиту) і місяць-власник стовпця, у який пише інтеграція.</summary>
     private const int ViewPeriod = 202603;
@@ -226,6 +235,40 @@ public sealed partial class IntegrationCellBatchTests(SqlServerFixture sql)
         }
     }
 
+    /// <summary>
+    /// An event or a row window of March writes the column of May while the sheet is submitted or approved for May: May stays
+    /// as it was, the cell is named in the answer, and the other cell of the same write is stored.
+    /// </summary>
+    /// <param name="approved">May is approved; otherwise only submitted.</param>
+    [Theory]
+    [Trait("Requirement", "fx-integration-approved-month")]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Column_of_a_submitted_or_approved_month_is_not_written_from_another_month(bool approved)
+    {
+        // An approved May also refuses the shared value (it is a value of May too), so there nothing is written.
+        var arranged = await ArrangeAsync([approved ? Case.RoutedOwnerApproved : Case.RoutedOwnerSubmitted]);
+        try
+        {
+            await using var provider = BuildProvider();
+            await using var scope = provider.CreateAsyncScope();
+            using var author = await scope.ServiceProvider.GetRequiredService<IntegrationActor>().EnterAsync(CancellationToken.None);
+            var stand = arranged.Stands[0];
+
+            var written = await scope.ServiceProvider.GetRequiredService<ICellPatcher>().ApplyIntegrationAsync(
+                stand.Chain.DocumentId, stand.Chain.TableInstanceId, stand.Chain.PeriodKey, Cells(stand), CancellationToken.None);
+
+            Assert.Equal(approved ? 0 : 1, written.Applied);
+            var month = await ScalarAsync($"SELECT Code FROM cfg.ColumnDef WHERE Id = {stand.Chain.MonthColumnDefIds[(OwnerPeriod % 100) - 1]}");
+            Assert.Contains($"{stand.RowKey}:{month}", written.SkippedApprovedMonth ?? []);
+            Assert.DoesNotContain($"{OwnerPeriod}@", await StateAsync(stand), StringComparison.Ordinal);
+        }
+        finally
+        {
+            await RevokeAsync(arranged.RoleId);
+        }
+    }
+
     private static (int Applied, string Kept, string? Refusal) Outcome(IntegrationWriteResult? written, Exception? refusal)
         => (written?.Applied ?? -1,
             (written?.KeptManual.Count ?? -1).ToString(CultureInfo.InvariantCulture)
@@ -239,7 +282,7 @@ public sealed partial class IntegrationCellBatchTests(SqlServerFixture sql)
     /// стовпець місяця-власника.
     /// </summary>
     private static IReadOnlyList<IntegrationCellValue> Cells(Stand stand)
-        => stand.Case is Case.Routed or Case.RoutedOwnerClosed
+        => IsRouted(stand.Case)
             ? [
                 new(stand.RowKey, stand.Chain.ColumnDefIds[1], 11m),
                 new(stand.RowKey, stand.Chain.MonthColumnDefIds[(OwnerPeriod % 100) - 1], 12m),
@@ -274,7 +317,7 @@ public sealed partial class IntegrationCellBatchTests(SqlServerFixture sql)
         var stands = new List<Stand>();
         foreach (var @case in cases)
         {
-            var routed = @case is Case.Routed or Case.RoutedOwnerClosed;
+            var routed = IsRouted(@case);
             var chain = routed
                 ? await builder.BuildAsync(
                     periodKey: ViewPeriod, columnCount: 2, rowCount: 2, layoutKind: TableLayoutKind.MonthsInColumns, monthColumns: 12)
@@ -321,6 +364,17 @@ public sealed partial class IntegrationCellBatchTests(SqlServerFixture sql)
                     var approval = new ApprovalState(chain.DocumentId, chain.SheetDefId, chain.PeriodKey.Value);
                     approval.Submit(userId: human.Id, Now);
                     db.ApprovalStates.Add(approval);
+                    await db.SaveChangesAsync(CancellationToken.None);
+                    break;
+                case Case.RoutedOwnerSubmitted or Case.RoutedOwnerApproved:
+                    var owner = new ApprovalState(chain.DocumentId, chain.SheetDefId, OwnerPeriod);
+                    owner.Submit(userId: human.Id, Now);
+                    if (@case == Case.RoutedOwnerApproved)
+                    {
+                        owner.Approve(userId: human.Id, Now);
+                    }
+
+                    db.ApprovalStates.Add(owner);
                     await db.SaveChangesAsync(CancellationToken.None);
                     break;
                 case Case.InvalidValue:
