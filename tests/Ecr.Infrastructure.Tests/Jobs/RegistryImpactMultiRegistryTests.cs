@@ -58,6 +58,30 @@ public sealed class RegistryImpactMultiRegistryTests
         await trigger.Received(1).RequestDependentsAsync(ReadsBoth, new PeriodKey(202603), Arg.Any<CancellationToken>());
     }
 
+    /// <summary>A document is asked for once per year: a call per month made 12,000 of them for 1,000 documents.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Requirement", "integ-silent-read-limits")]
+    public async Task A_document_is_asked_for_once_per_year()
+    {
+        const int Documents = 30;
+        var impact = Substitute.For<IRegistryImpactStore>();
+        impact.ListImpactedForDocumentsAsync(Case, Arg.Any<IReadOnlyCollection<long>>(), Arg.Any<CancellationToken>()).Returns(
+            [.. Enumerable.Range(1, Documents).SelectMany(d => Enumerable.Range(1, 12).Select(m => Row(d, 202600 + m, "M")))]);
+        var trigger = Substitute.For<ICalculationTrigger>();
+        trigger.RequestSourceCascadeAsync(
+                Arg.Any<long>(), Arg.Any<int>(), Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns(call => new SourceCascadeEnqueued("job", [.. call.ArgAt<IReadOnlyCollection<int>>(2)]));
+
+        await new RegistryImpactRecalculationJob(impact, trigger).ExecuteAsync(
+            new RegistryImpactRecalculationRequest(Case, [.. Enumerable.Range(1, Documents).Select(d => (long)d)], "test"),
+            Substitute.For<IJobProgress>(), CancellationToken.None);
+
+        Assert.Equal(Documents, trigger.ReceivedCalls().Count());
+        await trigger.Received(1).RequestSourceCascadeAsync(
+            7, 2026, Arg.Is<IReadOnlyCollection<int>>(p => p.Count == 12), 0, Arg.Any<CancellationToken>());
+    }
+
     private static (IRegistryImpactStore Impact, ICalculationTrigger Trigger) Stores()
     {
         var impact = Substitute.For<IRegistryImpactStore>();
@@ -75,7 +99,7 @@ public sealed class RegistryImpactMultiRegistryTests
 
         var trigger = Substitute.For<ICalculationTrigger>();
         trigger.RequestDependentsAsync(Arg.Any<long>(), Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>()).Returns("job");
-        return (impact, trigger);
+        return (impact, trigger.PeriodByPeriod());
     }
 
     private static RegistryImpactRow Row(long document, int period, string methodology)

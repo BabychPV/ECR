@@ -124,6 +124,6 @@ public sealed class MaterializationScheduler(
         targets = targets.Where(t => ofSheet.Contains(t.TableInstanceId)).ToList();
         targets = await MaterializationTargets.KeepClosedWithRawPointsAsync(db, targets, ct).ConfigureAwait(false);
 
-        await MaterializationTargets.EnqueueAsync(jobs, targets, range: null, ct).ConfigureAwait(false);
+        await MaterializationTargets.EnqueueOfInstancesAsync(jobs, targets, ct).ConfigureAwait(false);
     }
 }

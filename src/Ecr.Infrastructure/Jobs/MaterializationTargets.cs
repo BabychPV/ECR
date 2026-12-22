@@ -624,14 +624,21 @@ internal static class MaterializationTargets
         public int PeriodKey { get; init; }
     }
 
-    /// <summary>Ставить по одній задачі матеріалізації на кожного адресата.</summary>
-    /// <param name="jobs">Планувальник.</param>
-    /// <param name="targets">Адресати.</param>
+    /// <summary>
+    /// Enqueues one job per source entity, project, period and table; the job goes over the documents itself.
+    /// </summary>
+    /// <param name="jobs">Scheduler.</param>
+    /// <param name="targets">Targets.</param>
     /// <param name="range">
-    /// Інтервал для задачі (довідково: згортка йде за межами ПЕРІОДУ, <c>D16-03</c>);
-    /// <c>null</c> — межі періоду адресата.
+    /// The collected interval (the fold goes by the bounds of the PERIOD, <c>D16-03</c>; only the cell bindings of the
+    /// neighbouring periods look at it); <c>null</c> - the bounds of the period.
     /// </param>
-    /// <param name="ct">Токен скасування.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <remarks>
+    /// ⛔ One job per document put 600-1,200 jobs per entity and run into the lane people's jobs wait in, and the next run put
+    /// them all again. The queue merges a job that has not started with the same one asked for again: both would write the
+    /// same values, because the fold reads the raw layer when the job runs.
+    /// </remarks>
     public static async Task EnqueueAsync(
         IBackgroundJobScheduler jobs,
         IEnumerable<MaterializationTarget> targets,
@@ -641,23 +648,71 @@ internal static class MaterializationTargets
         ArgumentNullException.ThrowIfNull(jobs);
         ArgumentNullException.ThrowIfNull(targets);
 
-        foreach (var target in targets)
-        {
-            var (from, to) = range ?? (target.UtcBounds().StartUtc, target.UtcBounds().EndUtc);
+        // GroupBy keeps the order of the targets: the newest period first.
+        var items = targets
+            .GroupBy(t => (t.SourceEntityId, t.ProjectId, t.PeriodKey, t.TableDefId))
+            .Select(group =>
+            {
+                var first = group.MinBy(t => t.TableInstanceId)!;
+                return Item(first, range, group.Any(t => t.HasBindings), first.TableDefId);
+            })
+            .ToList();
+        await PutAsync(jobs, items, ct).ConfigureAwait(false);
+    }
 
-            await jobs
-                .EnqueueAsync<IMaterializeCollectedDataJob>(
-                    new MaterializeTask(
-                        target.SourceEntityId,
-                        target.ProjectId,
-                        target.DocumentId,
-                        target.TableInstanceId,
-                        target.PeriodKey,
-                        from,
-                        to,
-                        CellBindings: target.HasBindings),
-                    ct)
-                .ConfigureAwait(false);
+    /// <summary>One job per target, for its table instance only: a sheet of ONE document came back to work.</summary>
+    /// <param name="jobs">Scheduler.</param>
+    /// <param name="targets">Targets.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public static Task EnqueueOfInstancesAsync(
+        IBackgroundJobScheduler jobs, IEnumerable<MaterializationTarget> targets, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(jobs);
+        ArgumentNullException.ThrowIfNull(targets);
+
+        return PutAsync(jobs, [.. targets.Select(t => Item(t, range: null, t.HasBindings, tableDefId: null))], ct);
+    }
+
+    private static (string TargetKey, object? Payload) Item(
+        MaterializationTarget target, (DateTime From, DateTime To)? range, bool bindings, int? tableDefId)
+    {
+        // Whole days, so that the runs of one day ask for the same interval and merge; wider only.
+        var (from, to) = range is { } asked
+            ? (asked.From.Date, asked.To == asked.To.Date ? asked.To : asked.To.Date.AddDays(1))
+            : (target.UtcBounds().StartUtc, target.UtcBounds().EndUtc);
+
+        // ⛔ The interval is a part of the key for cell bindings only: it decides which neighbouring periods are folded, and
+        // a job merged into one with another interval would leave those as they were, without a word.
+        var key = string.Create(
+            CultureInfo.InvariantCulture,
+            $"materialize:{target.SourceEntityId}:{target.ProjectId}:{target.PeriodKey}:")
+            + (tableDefId is { } table
+                ? string.Create(CultureInfo.InvariantCulture, $"t{table}")
+                : string.Create(CultureInfo.InvariantCulture, $"i{target.TableInstanceId}"))
+            + (bindings ? string.Create(CultureInfo.InvariantCulture, $":{from:yyyyMMddHH}-{to:yyyyMMddHH}") : string.Empty);
+
+        return (key, new MaterializeTask(
+            target.SourceEntityId, target.ProjectId, target.DocumentId, target.TableInstanceId, target.PeriodKey,
+            from, to, bindings, tableDefId));
+    }
+
+    private static async Task PutAsync(
+        IBackgroundJobScheduler jobs, List<(string TargetKey, object? Payload)> items, CancellationToken ct)
+    {
+        if (items.Count == 0)
+        {
+            return;
+        }
+
+        if (jobs.EnqueuesInBatch)
+        {
+            await jobs.EnqueueCoalescedManyAsync<IMaterializeCollectedDataJob>(items, ct).ConfigureAwait(false);
+            return;
+        }
+
+        foreach (var (targetKey, payload) in items)
+        {
+            await jobs.EnqueueCoalescedAsync<IMaterializeCollectedDataJob>(targetKey, payload, ct).ConfigureAwait(false);
         }
     }
 }

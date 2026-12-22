@@ -124,7 +124,7 @@ public sealed class RegistryImpactRecalculationJobTests(SqlServerFixture sql)
         var trigger = Substitute.For<ICalculationTrigger>();
         trigger.RequestDependentsAsync(Arg.Any<long>(), Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<string?>("recalc-1"));
-        return trigger;
+        return trigger.PeriodByPeriod();
     }
 
     private Task RunAsync(ICalculationTrigger trigger, int registryId, params long[] documentIds)

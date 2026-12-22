@@ -471,7 +471,7 @@ public sealed class NotificationJob(
     /// <summary>
     /// Код задачі матеріалізації в <c>itg.JobProgress</c> — тим самим рядком,
     /// яким її ставить <c>CollectionJob.EnqueueMaterializationAsync</c>
-    /// (<c>jobs.EnqueueAsync&lt;IMaterializeCollectedDataJob&gt;</c>).
+    /// (<c>jobs.EnqueueCoalescedAsync&lt;IMaterializeCollectedDataJob&gt;</c>).
     /// </summary>
     private static readonly string MaterializeJobCode =
         typeof(IMaterializeCollectedDataJob).FullName!;

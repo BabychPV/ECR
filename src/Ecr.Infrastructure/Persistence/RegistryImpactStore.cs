@@ -53,19 +53,22 @@ public sealed class RegistryImpactStore(EcrDbContext db) : IRegistryImpactStore
     /// названих документів у SQL і без <c>TOP</c>: вибраний документ не випадає через те, що перша
     /// тисяча рядків довідника належить іншим документам.
     /// </remarks>
-    public Task<IReadOnlyList<RegistryImpactRow>> ListImpactedForDocumentsAsync(
+    public async Task<IReadOnlyList<RegistryImpactRow>> ListImpactedForDocumentsAsync(
         int registryDefId, IReadOnlyCollection<long> documentIds, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(documentIds);
 
-        if (documentIds.Count == 0)
+        // In portions: thousands of documents in one list go to the server as JSON, and the read may not end in time. The ids
+        // are sorted, so the rows stay ordered by document across the portions.
+        var rows = new List<RegistryImpactRow>();
+        foreach (var ids in documentIds.Distinct().Order().Chunk(IdPortions.Size))
         {
-            return Task.FromResult<IReadOnlyList<RegistryImpactRow>>([]);
+            rows.AddRange(await QueryAsync(
+                    registryDefId, db.Documents.AsNoTracking().Where(d => ids.Contains(d.Id)), limit: null, ct)
+                .ConfigureAwait(false));
         }
 
-        var ids = documentIds.Distinct().ToList();
-        return QueryAsync(
-            registryDefId, db.Documents.AsNoTracking().Where(d => ids.Contains(d.Id)), limit: null, ct);
+        return rows;
     }
 
     /// <inheritdoc />

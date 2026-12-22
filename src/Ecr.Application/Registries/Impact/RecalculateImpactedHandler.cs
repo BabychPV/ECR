@@ -96,9 +96,11 @@ public sealed class RecalculateImpactedHandler(
 
         // ⛔ All of them: with the limit of the screen list the documents beyond a thousand rows were neither recalculated nor
         // named, and one asked for by its number was refused as not affected.
-        var rows = await impact
-            .ListImpactedAsync(definition.Id, visible, int.MaxValue, ct)
-            .ConfigureAwait(false);
+        // Documents asked for by number are read by their numbers, not together with every other affected one.
+        var rows = request.DocumentIds is { } asked
+            ? [.. (await impact.ListImpactedForDocumentsAsync(definition.Id, [.. asked.Distinct()], ct).ConfigureAwait(false))
+                .Where(r => visible.Contains(r.ProjectId))]
+            : await impact.ListImpactedAsync(definition.Id, visible, int.MaxValue, ct).ConfigureAwait(false);
 
         // ⛔ Документ зі схованим для читача аркушем/колонкою/періодом поза набором (як у `GET …/impact`): інакше
         // 202 проти 422 розкривав би, що методологія зі схованим виходом порахована і довідник змінено після неї.

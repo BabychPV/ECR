@@ -691,19 +691,44 @@ public sealed partial class MaterializeCollectedDataJob
             toWrite.Add((instance, new IntegrationCellValue(cell.Binding.RowKey, cell.Binding.ColumnDefId, fold.Value, Governed: true)));
         }
 
+        var (applied, _, failure) = await WriteInstancesAsync(
+                task, [.. toWrite.GroupBy(w => w.Instance, w => w.Cell).Select(g => new InstanceCells(g.Key, [.. g]))], events, ct)
+            .ConfigureAwait(false);
+
+        if (failure is not null)
+        {
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(failure);
+        }
+
+        return applied;
+    }
+
+    /// <summary>The cells to be written into one table instance.</summary>
+    private sealed record InstanceCells(BoundInstance Instance, IReadOnlyList<IntegrationCellValue> Cells);
+
+    /// <summary>Writes the cells of many table instances in batches - the only loop of the job over the documents.</summary>
+    /// <param name="task">The job.</param>
+    /// <param name="writes">The instances and their cells.</param>
+    /// <param name="events">Events of the coverage journal: what was not written and why.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>
+    /// Cells written, cells kept because a person edited them, and the first failure that is not a verdict about the data:
+    /// the other documents are written all the same, and the caller fails the job with it at the end.
+    /// </returns>
+    private async Task<(int Applied, int Kept, Exception? Failure)> WriteInstancesAsync(
+        MaterializeTask task, IReadOnlyList<InstanceCells> writes, List<CoverageEvent> events, CancellationToken ct)
+    {
         // ✎ D-118 / D-603 (рішення власника 18.12): екземпляри — пакетами через ПАКЕТНИЙ РЕЖИМ того самого шляху запису
         // (`ICellPatcher.ApplyIntegrationBatchAsync` → `PatchCellsHandler.HandleManyAsync`): наслідок кожного екземпляра
         // той самий, що й поштучно; відмова екземпляра — його наслідок (розбір — той самий `AfterRefusalAsync`).
         var applied = 0;
+        var kept = 0;
         Exception? failure = null;
-        foreach (var chunk in toWrite.GroupBy(w => w.Instance).Chunk(WriteBatchSize))
+        var perBatch = Math.Clamp(
+            MaxCellsPerBatch / Math.Max(1, writes.Select(w => w.Cells.Count).DefaultIfEmpty().Max()), 1, WriteBatchSize);
+        foreach (var chunk in writes.Chunk(perBatch))
         {
-            var outcomes = await patcher
-                .ApplyIntegrationBatchAsync(
-                    [.. chunk.Select(g => new IntegrationInstanceWrite(
-                        g.Key.DocumentId, g.Key.Id, new PeriodKey(g.Key.PeriodKey), [.. g.Select(w => w.Cell)]))],
-                    ct)
-                .ConfigureAwait(false);
+            var outcomes = await ApplyBatchAsync(chunk, ct).ConfigureAwait(false);
 
             var recalculate = new List<CalculationTarget>();
             System.Runtime.ExceptionServices.ExceptionDispatchInfo? thrown = null;
@@ -711,7 +736,7 @@ public sealed partial class MaterializeCollectedDataJob
             {
                 for (var i = 0; i < chunk.Length; i++)
                 {
-                    var instance = chunk[i].Key;
+                    var instance = chunk[i].Instance;
                     var periodKey = new PeriodKey(instance.PeriodKey);
                     var outcome = outcomes[i];
 
@@ -726,7 +751,7 @@ public sealed partial class MaterializeCollectedDataJob
                         (written, rejected) = await AfterRefusalAsync(
                                 task with { DocumentId = instance.DocumentId, TableInstanceId = instance.Id },
                                 periodKey,
-                                [.. chunk[i].Select(w => w.Cell)],
+                                chunk[i].Cells,
                                 outcome.Refusal,
                                 ct)
                             .ConfigureAwait(false);
@@ -734,6 +759,7 @@ public sealed partial class MaterializeCollectedDataJob
                     else
                     {
                         // Збій (не вердикт) — як і поштучно, задача падає; але записаним екземплярам пакета — їхній перерахунок.
+                        LogInstanceFailed(_logger, outcome.Refusal, task.SourceEntityId, instance.DocumentId, instance.PeriodKey);
                         failure ??= outcome.Refusal;
                         continue;
                     }
@@ -750,6 +776,7 @@ public sealed partial class MaterializeCollectedDataJob
                         task.SourceEntityId, periodKey, CollectionCoverage.SkippedWriteConflict, CoverageDetails.CellRejected(cell.Cell, cell.Code))));
 
                     applied += written.Applied;
+                    kept += written.KeptManual.Count;
 
                     // ⛔ HSE301 A4: нові числа — перерахунок документа за період; черга зливає дублікати (ICalculationTrigger).
                     if (written.Applied > 0)
@@ -790,13 +817,63 @@ public sealed partial class MaterializeCollectedDataJob
             thrown?.Throw();
         }
 
-        if (failure is not null)
+        return (applied, kept, failure);
+    }
+
+    /// <summary>
+    /// One batch of instances; when the batch as a whole fails (a timeout, a deadlock), the same instances one by one, so that
+    /// one document does not take the others with it.
+    /// </summary>
+    /// <remarks>
+    /// After <see cref="FailuresInARow"/> failures one after another it is the database, not a document: the rest gets the last
+    /// failure without being tried, and the queue repeats the job.
+    /// </remarks>
+    private async Task<IReadOnlyList<IntegrationBatchOutcome>> ApplyBatchAsync(InstanceCells[] chunk, CancellationToken ct)
+    {
+        try
         {
-            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(failure);
+            return await patcher.ApplyIntegrationBatchAsync([.. chunk.Select(Write)], ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (chunk.Length > 1 && ex is not OperationCanceledException)
+        {
+            LogBatchFailed(_logger, ex, chunk.Length);
         }
 
-        return applied;
+        var outcomes = new List<IntegrationBatchOutcome>(chunk.Length);
+        var inARow = 0;
+        foreach (var one in chunk)
+        {
+            if (inARow >= FailuresInARow)
+            {
+                outcomes.Add(new IntegrationBatchOutcome(null, outcomes[^1].Refusal));
+                continue;
+            }
+
+            // What the failed write left in the context must not be saved together with this document.
+            db.ChangeTracker.Clear();
+            try
+            {
+                outcomes.Add((await patcher.ApplyIntegrationBatchAsync([Write(one)], ct).ConfigureAwait(false))[0]);
+                inARow = 0;
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                outcomes.Add(new IntegrationBatchOutcome(null, ex));
+                inARow++;
+            }
+        }
+
+        return outcomes;
+
+        static IntegrationInstanceWrite Write(InstanceCells w)
+            => new(w.Instance.DocumentId, w.Instance.Id, new PeriodKey(w.Instance.PeriodKey), w.Cells);
     }
+
+    /// <summary>Failures one after another that mean the database rather than a document.</summary>
+    private const int FailuresInARow = 3;
+
+    /// <summary>Cells in one write transaction: a table with many mapped cells takes fewer instances per batch.</summary>
+    private const int MaxCellsPerBatch = 20_000;
 
     /// <summary>
     /// ✎ D-603: екземплярів на один пакетний запис — одна транзакція запису на пакет (D-29: не довга).

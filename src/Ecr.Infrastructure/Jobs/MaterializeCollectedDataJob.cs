@@ -75,6 +75,17 @@ public sealed partial class MaterializeCollectedDataJob(
         Message = "MaterializeCollectedDataJob: після збою пакета запису постановка перерахунку {Count} записаних документо-періодів теж не вдалась; кидається первинний збій.")]
     private static partial void LogRecalculationAfterFailure(ILogger logger, Exception exception, int count);
 
+    [LoggerMessage(
+        Level = LogLevel.Error,
+        Message = "MaterializeCollectedDataJob: values of source entity {SourceEntityId} were not written into document {DocumentId}, period {PeriodKey}; the other documents are written, and the job fails at the end")]
+    private static partial void LogInstanceFailed(
+        ILogger logger, Exception exception, int sourceEntityId, long documentId, int periodKey);
+
+    [LoggerMessage(
+        Level = LogLevel.Warning,
+        Message = "MaterializeCollectedDataJob: a batch of {Count} documents failed as a whole; they are written one by one")]
+    private static partial void LogBatchFailed(ILogger logger, Exception exception, int count);
+
     private void LogArchivedPeriodSkipped(int sourceEntityId, long tableInstanceId, int periodKey)
         => LogArchivedPeriodSkipped(_logger, sourceEntityId, tableInstanceId, periodKey);
 
@@ -189,6 +200,21 @@ public sealed partial class MaterializeCollectedDataJob(
 
             await progress.ReportKeyAsync(100, "jobs.materializePeriodClosed", ct).ConfigureAwait(false);
             return;
+        }
+
+        // One job for all documents of the table: which there are is read now, not when the job was enqueued. The first one
+        // stands for the table below; the fold is the same for all of them.
+        List<BoundInstance>? instances = null;
+        if (task.TableDefId is { } wholeTable)
+        {
+            instances = await InstancesOfTableAsync(task, wholeTable, ct).ConfigureAwait(false);
+            if (instances.Count == 0)
+            {
+                await progress.ReportKeyAsync(100, "jobs.materializeNoMappings", ct).ConfigureAwait(false);
+                return;
+            }
+
+            task = task with { DocumentId = instances[0].DocumentId, TableInstanceId = instances[0].Id };
         }
 
         // ✎ D-603: прив'язки комірок до PI — власним шляхом і ДО мапінгів: таблиця може мати лише прив'язки (якір —
@@ -397,6 +423,14 @@ public sealed partial class MaterializeCollectedDataJob(
 
         await progress.ReportKeyAsync(60, "jobs.materializeWriting", ct).ConfigureAwait(false);
 
+        if (instances is { Count: > 1 })
+        {
+            await WriteTableAsync(
+                    task, instances, aggregated, [.. unitFailures, .. bound.UnitFailures], overCeiling.Count, progress, ct)
+                .ConfigureAwait(false);
+            return;
+        }
+
         var (written, rejected) = await WriteAsync(task, periodKey, aggregated, ct).ConfigureAwait(false);
 
         // ⛔ Конфлікт із правкою людини НЕ мовчазний: людина виправила навмисно,
@@ -474,6 +508,64 @@ public sealed partial class MaterializeCollectedDataJob(
                     ["applied"] = written.Applied.ToString(CultureInfo.InvariantCulture),
                     ["keptManual"] = written.KeptManual.Count.ToString(CultureInfo.InvariantCulture),
                     ["overCeiling"] = overCeiling.Count.ToString(CultureInfo.InvariantCulture),
+                },
+                ct)
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>Table instances of all documents of the project and period, sheet originals only (RS, Q5).</summary>
+    private async Task<List<BoundInstance>> InstancesOfTableAsync(MaterializeTask task, int tableDefId, CancellationToken ct)
+        => await (
+                from t in db.TableInstances.AsNoTracking().OriginalOnly()
+                where t.TableDefId == tableDefId && t.PeriodKeyValue == task.PeriodKey
+                join d in db.Documents.AsNoTracking() on t.DocumentId equals d.Id
+                where d.ProjectId == task.ProjectId
+                orderby t.Id
+                select new BoundInstance(t.Id, t.DocumentId, t.PeriodKeyValue))
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+
+    /// <summary>Writes the folded values into every document of the table, one document independently of another.</summary>
+    /// <remarks>
+    /// The same write and the same events as for the cell bindings (<see cref="WriteInstancesAsync"/>): a refusal belongs to
+    /// its document, the recalculation is asked for the documents that got new numbers. A failure of one document does not
+    /// lose the others: the events are written first, then the job fails, and the queue tries again.
+    /// </remarks>
+    private async Task WriteTableAsync(
+        MaterializeTask task,
+        List<BoundInstance> instances,
+        IReadOnlyList<IntegrationCellValue> values,
+        IReadOnlyList<string> unitFailures,
+        int overCeiling,
+        IJobProgress progress,
+        CancellationToken ct)
+    {
+        var events = new List<CoverageEvent>();
+        var (applied, kept, failure) = await WriteInstancesAsync(
+                task, [.. instances.Select(i => new InstanceCells(i, values))], events, ct)
+            .ConfigureAwait(false);
+
+        if (events.Count > 0)
+        {
+            await coverage.RecordManyAsync(events, ct).ConfigureAwait(false);
+        }
+
+        if (failure is not null)
+        {
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(failure);
+        }
+
+        ThrowIfUnitFailures(unitFailures);
+
+        await progress
+            .ReportKeyAsync(
+                100,
+                "jobs.materializeDone",
+                new Dictionary<string, string>(StringComparer.Ordinal)
+                {
+                    ["applied"] = applied.ToString(CultureInfo.InvariantCulture),
+                    ["keptManual"] = kept.ToString(CultureInfo.InvariantCulture),
+                    ["overCeiling"] = overCeiling.ToString(CultureInfo.InvariantCulture),
                 },
                 ct)
             .ConfigureAwait(false);
@@ -832,6 +924,11 @@ internal static class MaterializePayload
 /// таблицю), решті — <c>false</c>: інакше N задач документів згортали б прив'язки N разів кожна (N²). Payload без поля
 /// (поставлений до D-603) — <c>true</c>: прив'язок тоді ще не було, тож це нуль роботи.
 /// </param>
+/// <param name="TableDefId">
+/// The job writes into this table of EVERY document of the project for the period; <paramref name="DocumentId"/> and
+/// <paramref name="TableInstanceId"/> only name the one it was enqueued by. <c>null</c> (also a job enqueued before this
+/// field) - into its own table instance only.
+/// </param>
 public sealed record MaterializeTask(
     int SourceEntityId,
     int ProjectId,
@@ -840,4 +937,5 @@ public sealed record MaterializeTask(
     int PeriodKey,
     DateTime FromUtc,
     DateTime ToUtc,
-    bool CellBindings = true);
+    bool CellBindings = true,
+    int? TableDefId = null);

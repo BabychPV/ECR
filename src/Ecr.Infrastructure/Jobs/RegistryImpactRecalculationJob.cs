@@ -112,7 +112,9 @@ public sealed partial class RegistryImpactRecalculationJob(
         // періодів, ланцюжок, що вже йде, дописує нові. Перекриття адміністратора (затверджені) — поперіодно, як доти.
         // ✎ PERF-06b (D-572): і на черзі без об'єднання (Quartz, live InProcess) — через ту саму постановку на документ і рік:
         // вона ставить поперіодно (payload першої, як до D-566), але читання документа — пакетом на всі його періоди.
-        var cascade = request.IsSourceDocumentChange && !request.IncludeApproved;
+        // A registry change goes the same way: a call per document and month made 12,000 of them for 1,000 documents.
+        var cascade = !(request.IsSourceDocumentChange && request.IncludeApproved);
+        var hop = request.IsSourceDocumentChange ? request.Hop + 1 : 0;
         if (cascade)
         {
             foreach (var group in targets.GroupBy(t => (t.DocumentId, Year: t.PeriodKey / 100)).OrderBy(g => g.Key))
@@ -120,7 +122,7 @@ public sealed partial class RegistryImpactRecalculationJob(
                 try
                 {
                     var enqueued = await trigger
-                        .RequestSourceCascadeAsync(group.Key.DocumentId, group.Key.Year, [.. group.Select(t => t.PeriodKey)], request.Hop + 1, ct)
+                        .RequestSourceCascadeAsync(group.Key.DocumentId, group.Key.Year, [.. group.Select(t => t.PeriodKey)], hop, ct)
                         .ConfigureAwait(false);
                     if (enqueued.JobId is not null)
                     {
@@ -146,14 +148,11 @@ public sealed partial class RegistryImpactRecalculationJob(
                 // ⛔ B63: залежні — по аркушу (пропуск лише затверджених), а не «будь-який поданий знімає документ».
                 // B179 L2: зміна джерела несе ланку далі — споживач, що сам є джерелом, поставить наступну.
                 // ✎ B80 N5: перекриття адміністратора (затверджені теж) несе хто й чому — у журнал записів аркушів.
-                var jobId = request.IsSourceDocumentChange
-                    ? request.IncludeApproved
-                        ? await trigger.RequestDependentsAsync(
-                                documentId, new PeriodKey(periodKey), request.Hop + 1,
-                                new ApprovedRecalculationOverride(request.OverrideUserId ?? 0, request.OverrideReason ?? string.Empty), ct)
-                            .ConfigureAwait(false)
-                        : await trigger.RequestDependentsAsync(documentId, new PeriodKey(periodKey), request.Hop + 1, ct).ConfigureAwait(false)
-                    : await trigger.RequestDependentsAsync(documentId, new PeriodKey(periodKey), ct).ConfigureAwait(false);
+                var jobId = await trigger
+                    .RequestDependentsAsync(
+                        documentId, new PeriodKey(periodKey), hop,
+                        new ApprovedRecalculationOverride(request.OverrideUserId ?? 0, request.OverrideReason ?? string.Empty), ct)
+                    .ConfigureAwait(false);
                 if (jobId is not null)
                 {
                     queued++;
