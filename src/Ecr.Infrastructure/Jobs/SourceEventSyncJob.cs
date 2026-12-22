@@ -1776,6 +1776,15 @@ public sealed partial class SourceEventSyncJob(
              WHERE c.PeriodKey = @period
                AND c.TableRowId IN (SELECT r.Id FROM doc.TableRow AS r
                                      WHERE r.PeriodKey = @period AND r.TableInstanceId = @instance AND r.RowKey = @rowKey);
+            -- fx-stale-on-row-delete: the removed row is an input change of the stale predicate (StaleInputChanges) and of
+            -- the submit gate - journal it in aud.RowChange in this transaction (Deleted, Integration), as DeleteRowHandler does.
+            INSERT INTO aud.RowChange
+                (ChangedAt, DocumentId, PeriodKey, TableInstanceId, TableDefId, TableRowId, RowKey, Action,
+                 ChangedByUserId, Origin, CorrelationId)
+            SELECT @now, @document, r.PeriodKey, r.TableInstanceId, ti.TableDefId, r.Id, r.RowKey, @deleted, @user, @origin, @run
+              FROM doc.TableRow AS r
+              JOIN doc.TableInstance AS ti ON ti.PeriodKey = r.PeriodKey AND ti.Id = r.TableInstanceId
+             WHERE r.PeriodKey = @period AND r.TableInstanceId = @instance AND r.RowKey = @rowKey;
             DELETE FROM doc.TableRow
              WHERE PeriodKey = @period AND TableInstanceId = @instance AND RowKey = @rowKey;
             DELETE FROM ext.SourceEventLink WHERE Id = @link;
@@ -1787,6 +1796,7 @@ public sealed partial class SourceEventSyncJob(
              WHERE PeriodKey = @period AND TableInstanceId = @instance AND RowKey = @rowKey AND IsCurrent = 1;
             -- ✎ PSS-15 (огляд H1): рядок із комірками видалено без aud.CellChange/aud.RowChange (журнал — aud.StructureChange
             -- з TemplateVersionId = 0, поза входами нічного перерахунку) — дотик документа і є вхід (D-562).
+            -- (fx-stale-on-row-delete: the row itself is journalled in aud.RowChange above; the touch stays for D-562.)
             UPDATE doc.Document SET ModifiedAt = @now, ModifiedByUserId = @user WHERE Id = @document;
             """;
         delete.Parameters.Add(new Microsoft.Data.SqlClient.SqlParameter("@now", System.Data.SqlDbType.DateTime2) { Scale = 3, Value = now });
@@ -1796,6 +1806,9 @@ public sealed partial class SourceEventSyncJob(
         delete.Parameters.AddWithValue("@instance", instance);
         delete.Parameters.AddWithValue("@rowKey", rowKey);
         delete.Parameters.AddWithValue("@link", item.Link.Id);
+        delete.Parameters.Add("@deleted", System.Data.SqlDbType.TinyInt).Value = (byte)RowChangeAction.Deleted;
+        delete.Parameters.Add("@origin", System.Data.SqlDbType.NVarChar, 32).Value = CellChangeOrigins.Integration;
+        delete.Parameters.Add("@run", System.Data.SqlDbType.NVarChar, 64).Value = _runId;
         await delete.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
     }
 

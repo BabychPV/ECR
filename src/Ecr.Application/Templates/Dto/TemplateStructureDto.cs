@@ -123,6 +123,9 @@ public sealed record TableDto(
 
     /// <summary>✎ R3 row-active-condition F2 (AC-1): правило «Rows excluded when» таблиці; <c>null</c> — правила немає.</summary>
     public TableRowExclusionDto? RowExclusion { get; init; }
+
+    /// <summary>Read as a source, an all-zero input month gives zero calculated results.</summary>
+    public bool ZeroInputMonthGivesZeroResults { get; init; }
 }
 
 /// <summary>
@@ -291,6 +294,9 @@ public sealed record TemplateRowDto(
 
     /// <summary>✎ no-hardcode PR11: роль рядка в розрахунку таблиці «місяці в колонках».</summary>
     public RowCalculationRole CalculationRole { get; init; }
+
+    /// <summary>Short formula target of a calculated row; <c>null</c> - only the full row key addresses it.</summary>
+    public string? CalculationTarget { get; init; }
 
     /// <summary>
     /// ✎ D-461: формула рядка дозволяє ручне значення. ⚠ Цілі формули рядка в колонках вводу редагуються й без

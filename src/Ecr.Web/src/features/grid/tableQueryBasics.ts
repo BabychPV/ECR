@@ -62,3 +62,6 @@ export function useTableQueryEngine(needed: boolean): TableQueryEngine | null {
 
   return engine ?? loaded;
 }
+
+/** No stale rows (a stable empty set: the grid columns do not rebuild for it). */
+export const NoStaleRows: ReadonlySet<string> = new Set();

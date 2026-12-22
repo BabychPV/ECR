@@ -51,7 +51,7 @@ describe('useAddRow', () => {
   it('повторюється після sheetBeingSubmitted і без червоного тосту', async () => {
     fetchMock.mockResolvedValueOnce(busy()).mockResolvedValue(json({ rowKey: 'r1' }, 200));
     const onAdded = vi.fn();
-    const { result } = renderHook(() => useAddRow(5, 9, onAdded), { wrapper });
+    const { result } = renderHook(() => useAddRow(5, 9, onAdded, 202603), { wrapper });
 
     act(() => result.current.mutate());
 
@@ -64,7 +64,7 @@ describe('useAddRow', () => {
     fetchMock.mockResolvedValue(
       json({ title: 'Limit', status: 409, errorCode: 'ECR-ROW-0409', messageKey: 'err.ECR-ROW-0409.limit' }, 409),
     );
-    const { result } = renderHook(() => useAddRow(5, 9, vi.fn()), { wrapper });
+    const { result } = renderHook(() => useAddRow(5, 9, vi.fn(), 202603), { wrapper });
 
     act(() => result.current.mutate());
 

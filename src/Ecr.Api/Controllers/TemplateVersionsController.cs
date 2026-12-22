@@ -528,7 +528,7 @@ public sealed class TemplateVersionsController(
                 code,
                 new SaveTableDefCommand(
                     request.NameL10n, request.Ordinal, request.LayoutKind, request.RowMode,
-                    request.MaxDynamicRows),
+                    request.MaxDynamicRows, request.ZeroInputMonthGivesZeroResults),
                 ct)
             .ConfigureAwait(false));
     }
@@ -914,7 +914,7 @@ public sealed class TemplateVersionsController(
                 new SaveRowDefCommand(
                     request.LabelL10n, request.Ordinal, request.RowKind,
                     request.ParentRowKey, request.IsReadOnly, request.StyleId, request.CellDefaults,
-                    request.ExportName, request.ExportAliases, request.CalculationRole),
+                    request.ExportName, request.ExportAliases, request.CalculationRole, request.CalculationTarget),
                 ct)
             .ConfigureAwait(false));
     }
@@ -1266,12 +1266,16 @@ public sealed record SetTemplateWorkflowModeRequest(Ecr.Domain.Enums.WorkflowMod
 /// <param name="LayoutKind">Розкладка: як періоди лягають на структуру.</param>
 /// <param name="RowMode">Спосіб формування рядків.</param>
 /// <param name="MaxDynamicRows">Стеля кількості рядків, якщо таблиця приймає додані користувачем; <c>null</c> — без стелі.</param>
+/// <param name="ZeroInputMonthGivesZeroResults">
+/// Read as a source, an all-zero input month gives zero calculated results; <c>null</c> - keep (a new table: off).
+/// </param>
 public sealed record SaveTableDefRequest(
     IReadOnlyDictionary<string, string> NameL10n,
     int? Ordinal,
     Ecr.Domain.Enums.TableLayoutKind LayoutKind,
     Ecr.Domain.Enums.TableRowMode RowMode,
-    int? MaxDynamicRows);
+    int? MaxDynamicRows,
+    bool? ZeroInputMonthGivesZeroResults = null);
 
 /// <summary>Налаштування колонки таблиці чернетки (<c>W5.2</c>).</summary>
 /// <param name="HeaderL10n">Заголовок колонки мовами каталогу.</param>
@@ -1415,6 +1419,9 @@ public sealed record SaveStyleDefRequest(
 /// ✎ no-hardcode PR11: роль рядка в розрахунку таблиці «місяці в колонках» (вхід / розрахунковий / розрахунковий-запобіжник, чий
 /// нуль обнуляє таблицю місяця). <c>null</c>/відсутній — НЕ чіпати наявну.
 /// </param>
+/// <param name="CalculationTarget">
+/// Short formula target of a calculated row (<c>&lt;ns&gt;_&lt;table&gt;_&lt;target&gt;</c>); <c>""</c> - remove; <c>null</c> - keep.
+/// </param>
 public sealed record SaveRowDefRequest(
     IReadOnlyDictionary<string, string> LabelL10n,
     int? Ordinal,
@@ -1425,7 +1432,8 @@ public sealed record SaveRowDefRequest(
     IReadOnlyDictionary<string, string>? CellDefaults = null,
     string? ExportName = null,
     IReadOnlyDictionary<string, int>? ExportAliases = null,
-    Ecr.Domain.Enums.RowCalculationRole? CalculationRole = null);
+    Ecr.Domain.Enums.RowCalculationRole? CalculationRole = null,
+    string? CalculationTarget = null);
 
 /// <summary>Налаштування формули чернетки (<c>W5.3</c>).</summary>
 /// <param name="Dialect">Діалект, за яким читається вираз.</param>
