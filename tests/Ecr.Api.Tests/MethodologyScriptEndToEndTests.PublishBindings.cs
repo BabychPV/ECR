@@ -184,6 +184,38 @@ public sealed partial class MethodologyScriptEndToEndTests
         Assert.NotEqual(Ecr.Domain.Enums.TemplateVersionStatus.Published, status);
     }
 
+    /// <summary>
+    /// The column is bound to an output that the new script no longer has: it is not a second output of this version, so the
+    /// publish binds the output of the script and leaves the old binding as it is.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-publish-duplicate-binding AC-1")]
+    public async Task Publish_ignores_the_binding_of_an_output_the_script_no_longer_has()
+    {
+        var s = await ArrangeAsync(209810, ["OUT_A"], [("gas", 10m)]).ConfigureAwait(true);
+        using var app = new EcrApiFactory(sql);
+        var u = await SignInAllAsync(app, s).ConfigureAwait(true);
+        var m = await CreateScriptVersionAsync(u.Author, "G").ConfigureAwait(true);
+        await SaveOutputsAsync(u.Author, m, s, ["OUT_A"]).ConfigureAwait(true);
+        await using (var db = s.Builder.CreateContext())
+        {
+            db.CalculationBindings.Add(new Ecr.Domain.Entities.Configuration.CalculationBinding(
+                s.Document.TableDefId, s.Calculated.Single().Id, m.MethodologyId, "OUT_GONE", "{}"));
+            await db.SaveChangesAsync().ConfigureAwait(true);
+        }
+
+        using var response = await PublishRawAsync(u.Publisher, m, "2099-01-01").ConfigureAwait(true);
+
+        Assert.True(
+            response.StatusCode == HttpStatusCode.OK,
+            $"{(int)response.StatusCode}: {await response.Content.ReadAsStringAsync().ConfigureAwait(true)}\n{app.ErrorsText}");
+        Assert.Equal(
+            ["OUT_A", "OUT_GONE"],
+            (await ActiveBindingsAsync(s, m.MethodologyId).ConfigureAwait(true)).Select(b => b.Output));
+    }
+
     private async Task<Created> PublishedAsync(Users u, Stand s, string key, string[] outputs)
     {
         var m = await CreateScriptVersionAsync(u.Author, key).ConfigureAwait(false);
