@@ -169,6 +169,8 @@ function render(key: string, rawParams: Record<string, string>): string | null {
     case 'coverageEvents.cellRejected':
       return t('coverageEvents.cellRejected', params);
     // A submitted or approved month shows the cell: the value waits until that month is returned to work.
+    case 'coverageEvents.doubleMapping':
+      return t('coverageEvents.doubleMapping', params);
     case 'coverageEvents.approvedMonth':
       return t('coverageEvents.approvedMonth', params);
     case 'coverageEvents.eventWriteFailed':

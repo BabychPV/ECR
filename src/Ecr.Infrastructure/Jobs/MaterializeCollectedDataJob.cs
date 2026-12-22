@@ -356,7 +356,8 @@ public sealed partial class MaterializeCollectedDataJob(
         var now = clock?.UtcNow;
 
         var folded = await AggregateAsync(task, maps, targets, RangeOf, now, ct).ConfigureAwait(false);
-        var (aggregated, overCeiling, unitFailures, partial, noData) =
+        await NameDoubleMappingsAsync(task, folded.Doubles, ct).ConfigureAwait(false);
+        var (aggregated, overCeiling, unitFailures, partial, noData, _) =
             await LeaveSharedToNewestMonthAsync(task, folded, maps, targets, months, zone, ct).ConfigureAwait(false);
 
         // ⛔ D2-02 (HU-13 Q2, варіант A): часткове число ЗАПИСАНО, але не мовчки —
@@ -664,7 +665,7 @@ public sealed partial class MaterializeCollectedDataJob(
         DateTime? now,
         CancellationToken ct)
     {
-        var result = new List<IntegrationCellValue>(maps.Count);
+        var result = new CellWinners(maps.Count);
         var partial = new List<PartialField>();
         var noData = new List<NoDataField>();
         var overCeiling = new List<string>();
@@ -745,7 +746,7 @@ public sealed partial class MaterializeCollectedDataJob(
                 if (outcome.Kind == FoldOutcomeKind.Clear)
                 {
                     // ⛔ D-462: комірку ОЧИЩУЄМО тим самим патчером (порожньо, не 0).
-                    result.Add(new IntegrationCellValue(map.TargetRowKey!, targets[map.Id], null));
+                    result.Add(map, targets[map.Id], null);
                     continue;
                 }
 
@@ -778,11 +779,11 @@ public sealed partial class MaterializeCollectedDataJob(
                     continue;
                 }
 
-                result.Add(new IntegrationCellValue(map.TargetRowKey!, targets[map.Id], storable));
+                result.Add(map, targets[map.Id], storable);
             }
         }
 
-        return new Aggregation(result, overCeiling, unitFailures, partial, noData);
+        return new Aggregation(result.Values, overCeiling, unitFailures, partial, noData, result.Doubles);
     }
 
     /// <summary>Результат згортки періоду.</summary>
@@ -791,12 +792,14 @@ public sealed partial class MaterializeCollectedDataJob(
     /// <param name="UnitFailures">Мапінги, чиє значення не переводиться в цільову одиницю.</param>
     /// <param name="Partial">Записані значення з покриттям нижче <see cref="MinPercentGood"/>.</param>
     /// <param name="NoData">Мапінги без придатних точок у періоді — не записано.</param>
+    /// <param name="Doubles">Cells that more than one mapping has a value for; the mappings in the order of their numbers.</param>
     private sealed record Aggregation(
         IReadOnlyList<IntegrationCellValue> Values,
         IReadOnlyList<string> OverCeiling,
         IReadOnlyList<string> UnitFailures,
         IReadOnlyList<PartialField> Partial,
-        IReadOnlyList<NoDataField> NoData);
+        IReadOnlyList<NoDataField> NoData,
+        IReadOnlyList<DoubleMapped> Doubles);
 
     /// <summary>Мапінг, записаний із неповним покриттям.</summary>
     private sealed record PartialField(string Field, int MapId, decimal PercentGood);

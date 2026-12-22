@@ -32,6 +32,7 @@ public static class CoverageDetails
     public const string NeedsConfirmationKey = "coverageEvents.needsConfirmation";
     public const string CellRejectedKey = "coverageEvents.cellRejected";
     public const string ApprovedMonthKey = "coverageEvents.approvedMonth";
+    public const string DoubleMappingKey = "coverageEvents.doubleMapping";
     public const string PartialCoverageKey = "coverageEvents.partialCoverage";
     public const string NoDataKey = "coverageEvents.noData";
     public const string RowWindowStaleKey = "coverageEvents.rowWindowStale";
@@ -219,6 +220,13 @@ public static class CoverageDetails
             }),
             ("months", JobProgressMessageCodec.Shorten(skip.Months, MaxReasonLength)));
     }
+
+    /// <summary>Several mappings write one cell: which ones, and whose value is used.</summary>
+    /// <param name="cell">Row and column.</param>
+    /// <param name="mappings">The mappings, with their fields and numbers.</param>
+    /// <param name="used">The one whose value is written.</param>
+    public static string DoubleMapping(string cell, string mappings, string used)
+        => Encode(DoubleMappingKey, ("cell", cell), ("mappings", JobProgressMessageCodec.Shorten(mappings, MaxReasonLength)), ("used", used));
 
     /// <summary>Подію не записано; <paramref name="reason"/> — текст відмови (дані, не наше формулювання).</summary>
     public static string EventWriteFailed(object eventId, string reason)

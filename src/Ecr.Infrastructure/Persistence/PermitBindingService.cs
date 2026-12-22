@@ -109,8 +109,8 @@ public sealed partial class PermitBindingService(
         foreach (var sheet in views.Where(v => instanceIds.ContainsKey(v.Binding.SheetTableDefId))
                      .Select(v => sheetOf[v.Binding.SheetTableDefId]).Distinct().Order())
         {
-            if (await sheetGate.EnterEditAsync(documentId, sheet, periodKey, ct).ConfigureAwait(false)
-                is DocumentStatus.Submitted or DocumentStatus.Approved)
+            if (await sheetGate.EnterEditAsync(documentId, sheet, periodKey, ct).ConfigureAwait(false) is { } status
+                && Application.Security.SourceMonthRule.Keeps(status))
             {
                 locked.Add(sheet);
             }
