@@ -1,6 +1,8 @@
 // tests/Ecr.Infrastructure.Tests/Persistence/Hse400CompositionYearRangeTests.cs
+using System.Data.Common;
 using System.Globalization;
 using System.Text.RegularExpressions;
+using System.Xml.Linq;
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Entities.Documents;
@@ -10,6 +12,7 @@ using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using NSubstitute;
 using Xunit;
 
@@ -89,7 +92,14 @@ public sealed class Hse400CompositionYearRangeTests(SqlServerFixture sql)
         }
     }
 
-    /// <summary>Ceiling: logical reads with 1 and 10 other documents of the project (each 20 tables x 12 months) and other templates.</summary>
+    /// <summary>
+    /// Ceiling: logical reads of every statement with 1 and 10 other documents of the project (each 20 tables x 12 months) and with
+    /// 1 000 and 4 000 tables of other templates.
+    /// </summary>
+    /// <remarks>
+    /// The catalogue starts large on purpose (13 000 columns; a live copy has about 150 000): in a nearly empty one a scan is cheaper
+    /// than a seek, and the reads would show the size of the test database, not the shape of the statement.
+    /// </remarks>
     [Fact]
     public async Task Reads_do_not_grow_with_other_documents_and_templates()
     {
@@ -108,16 +118,16 @@ public sealed class Hse400CompositionYearRangeTests(SqlServerFixture sql)
                     .AddTableAsync(other, TableLayoutKind.MonthsInColumns, 12)).TableDefId);
             }
 
+            await world.CloneTablesAsync(other, 1000);
             await world.AddConsumersAsync(s, other, tables, 1);
             var one = await world.ReadsAsync(s);
+            await world.CloneTablesAsync(other, 3000);
             await world.AddConsumersAsync(s, other, tables, 9);
             var ten = await world.ReadsAsync(s);
 
-            Assert.True(
-                ten.Values.Sum() <= one.Values.Sum() * 1.1,
-                $"Reads with 1 -> 10 other documents and templates: {one.Values.Sum()} -> {ten.Values.Sum()}. "
-                + string.Join("; ", ten.Keys.Union(one.Keys).Order()
-                    .Select(t => $"{t} {one.GetValueOrDefault(t)} -> {ten.GetValueOrDefault(t)}")));
+            var report = string.Join('\n', one.Zip(ten, (x, y) => $"{x.Reads} -> {y.Reads}  {x.Statement}  scans: [{x.Scans}] -> [{y.Scans}]"));
+            Assert.Equal(one.Select(x => x.Statement), ten.Select(y => y.Statement));
+            Assert.True(one.Zip(ten).All(x => x.Second.Reads <= x.First.Reads * 1.1), "Reads with 1 -> 10 other documents:\n" + report);
         }
         finally
         {
@@ -224,7 +234,7 @@ public sealed class Hse400CompositionYearRangeTests(SqlServerFixture sql)
         await db.SaveChangesAsync();
     }
 
-    /// <summary>Documents of another template in the project of the source, and as many new templates with month columns.</summary>
+    /// <summary>Documents of another template in the project of the source, with instances of its tables in every month.</summary>
     private async Task AddConsumersAsync(Scene s, TestDocument other, List<int> tables, int count)
     {
         for (var i = 0; i < count; i++)
@@ -242,14 +252,28 @@ public sealed class Hse400CompositionYearRangeTests(SqlServerFixture sql)
                   CROSS JOIN (VALUES (1), (2), (3), (4), (5), (6), (7), (8), (9), (10), (11), (12)) AS m(value)
                   WHERE t.Id IN ({string.Join(',', tables)});
                  """);
-            var template = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync(
-                Period(Year, 1), columnCount: 1, rowCount: 1, layoutKind: TableLayoutKind.MonthsInColumns, monthColumns: 12);
-            for (var t = 0; t < 10; t++)
-            {
-                await new TestDocumentBuilder(sql.ConnectionString).AddTableAsync(template, TableLayoutKind.MonthsInColumns, 12);
-            }
         }
     }
+
+    /// <summary>Copies of a table of the other template with all its columns.</summary>
+    private Task CloneTablesAsync(TestDocument other, int count)
+        => ExecAsync(
+            $"""
+             DECLARE @table nvarchar(max), @column nvarchar(max), @columnSource nvarchar(max), @from int = ISNULL((SELECT COUNT(*) FROM cfg.TableDef WHERE Code LIKE N'CLONE%'), 0);
+             SELECT @table = STRING_AGG(CAST(QUOTENAME(name) AS nvarchar(max)), N',') FROM sys.columns
+              WHERE object_id = OBJECT_ID(N'cfg.TableDef') AND is_identity = 0 AND is_computed = 0 AND system_type_id <> 189 AND name <> N'Code';
+             SELECT @column = STRING_AGG(CAST(QUOTENAME(name) AS nvarchar(max)), N',') FROM sys.columns
+              WHERE object_id = OBJECT_ID(N'cfg.ColumnDef') AND is_identity = 0 AND is_computed = 0 AND system_type_id <> 189 AND name <> N'TableDefId';
+             DECLARE @sql nvarchar(max) = N'
+             INSERT cfg.TableDef (Code, ' + @table + N')
+             SELECT CONCAT(N''CLONE'', n.n), ' + @table + N' FROM cfg.TableDef
+              CROSS JOIN (SELECT TOP ({count}) ROW_NUMBER() OVER (ORDER BY (SELECT 1)) + @from AS n FROM sys.all_objects AS a CROSS JOIN sys.all_objects AS b) AS n
+              WHERE Id = {other.TableDefId};
+             INSERT cfg.ColumnDef (TableDefId, ' + @column + N')
+             SELECT t.Id, c.* FROM (SELECT ' + @column + N' FROM cfg.ColumnDef WHERE TableDefId = {other.TableDefId}) AS c
+              CROSS JOIN cfg.TableDef AS t WHERE t.Code LIKE N''CLONE%'' AND NOT EXISTS (SELECT 1 FROM cfg.ColumnDef AS x WHERE x.TableDefId = t.Id);';
+             EXEC sys.sp_executesql @sql, N'@from int', @from;
+             """);
 
     private async Task<Hse400Composition> ReadAsync(Scene s, (int From, int To)? years, Hse400CompositionCache? cache = null)
     {
@@ -262,36 +286,88 @@ public sealed class Hse400CompositionYearRangeTests(SqlServerFixture sql)
         => new Hse400CompositionReader(db, EmptyResults(), s.TemplateCode, cache)
             .ReadCompositionAsync(approvedOnly: false, CancellationToken.None, s.Shape.ProjectId, years);
 
+    /// <summary>A statement of the warm read, its logical reads and the tables its plan scans.</summary>
+    private sealed record StatementReads(string Statement, long Reads, string Scans);
+
     /// <summary>
-    /// Logical reads of a warm read of one year by "statement/table" (<c>SET STATISTICS IO</c>), with plans compiled for the present
-    /// size of the tables.
+    /// The statements of a warm read of one year, replayed with their parameters on plans compiled for the present size of the tables
+    /// (<c>STATISTICS IO</c> with <c>ExecuteNonQuery</c>: its messages do not reach an asynchronous reader).
     /// </summary>
-    private async Task<Dictionary<string, long>> ReadsAsync(Scene s)
+    private async Task<List<StatementReads>> ReadsAsync(Scene s)
     {
         await ExecAsync("ALTER DATABASE SCOPED CONFIGURATION CLEAR PROCEDURE_CACHE");
+        var cache = new Hse400CompositionCache();
+        Assert.NotEmpty((await ReadAsync(s, (Year, Year), cache)).Rows);
+        var recorder = new Recorder();
+        await using (var db = sql.CreateContext(recorder))
+        {
+            await ReadAsync(db, s, (Year, Year), cache);
+        }
+
+        Assert.Equal(1, cache.Hits);
+        Assert.NotEmpty(recorder.Commands);
+
         await using var connection = new SqlConnection(sql.ConnectionString);
         await connection.OpenAsync();
-        await using var db = new EcrDbContext(new DbContextOptionsBuilder<EcrDbContext>().UseSqlServer(connection).Options);
-        var cache = new Hse400CompositionCache();
-        Assert.NotEmpty((await ReadAsync(db, s, (Year, Year), cache)).Rows);
-
-        var reads = new Dictionary<string, long>(StringComparer.Ordinal);
-        var statement = 0;
-        connection.InfoMessage += (_, e) =>
+        var messages = new List<string>();
+        connection.InfoMessage += (_, e) => messages.Add(e.Message);
+        var found = new List<StatementReads>();
+        foreach (var (text, parameters) in recorder.Commands)
         {
-            var found = Regex.Matches(e.Message, @"Table '([^']+)'\. Scan count \d+, logical reads (\d+)");
-            statement += found.Count > 0 ? 1 : 0;
-            foreach (Match match in found)
+            await using var command = connection.CreateCommand();
+            command.Parameters.AddRange(parameters);
+            command.CommandText = "SET STATISTICS XML ON;\n" + text + "\nSET STATISTICS XML OFF;";
+            var scans = await ScansAsync(command);
+
+            command.CommandText = "SET STATISTICS IO ON;\n" + text + "\nSET STATISTICS IO OFF;";
+            await command.ExecuteNonQueryAsync();
+            messages.Clear();
+            await command.ExecuteNonQueryAsync();
+            var reads = messages
+                .SelectMany(m => Regex.Matches(m, @"Table '[^']+'\. Scan count \d+, logical reads (\d+)", RegexOptions.None, TimeSpan.FromSeconds(5)))
+                .Select(m => long.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture))
+                .ToList();
+            Assert.NotEmpty(reads);
+            var tables = Regex.Matches(text, @"(?:FROM|JOIN) \[?(?:doc|cfg|calc|wf)\]?\.\[?(\w+)", RegexOptions.None, TimeSpan.FromSeconds(5))
+                .Select(m => m.Groups[1].Value).Distinct();
+            found.Add(new StatementReads(string.Join('+', tables), reads.Sum(), scans));
+        }
+
+        return found;
+    }
+
+    private static async Task<string> ScansAsync(SqlCommand command)
+    {
+        var scans = new SortedSet<string>(StringComparer.Ordinal);
+        await using var reader = await command.ExecuteReaderAsync();
+        do
+        {
+            while (await reader.ReadAsync())
             {
-                var key = $"{statement:00}/{match.Groups[1].Value}";
-                reads[key] = reads.GetValueOrDefault(key) + long.Parse(match.Groups[2].Value, CultureInfo.InvariantCulture);
+                if (reader.FieldCount == 1 && reader.GetValue(0) is string xml && xml.StartsWith("<ShowPlanXML", StringComparison.Ordinal))
+                {
+                    XNamespace ns = "http://schemas.microsoft.com/sqlserver/2004/07/showplan";
+                    scans.UnionWith(XDocument.Parse(xml).Descendants(ns + "RelOp")
+                        .Where(o => o.Attribute("PhysicalOp")!.Value.EndsWith("Index Scan", StringComparison.Ordinal))
+                        .Select(o => o.Descendants(ns + "Object").First().Attribute("Table")!.Value));
+                }
             }
-        };
-        await db.Database.ExecuteSqlRawAsync("SET STATISTICS IO ON");
-        await ReadAsync(db, s, (Year, Year), cache);
-        Assert.Equal(1, cache.Hits);
-        Assert.NotEmpty(reads);
-        return reads;
+        }
+        while (await reader.NextResultAsync());
+        return string.Join(',', scans);
+    }
+
+    private sealed class Recorder : DbCommandInterceptor
+    {
+        public List<(string Text, SqlParameter[] Parameters)> Commands { get; } = [];
+
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
+        {
+            ArgumentNullException.ThrowIfNull(command);
+            Commands.Add((command.CommandText, [.. command.Parameters.OfType<SqlParameter>().Select(p => (SqlParameter)((ICloneable)p).Clone())]));
+            return base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
+        }
     }
 
     private static ICalculationResultStore EmptyResults()
