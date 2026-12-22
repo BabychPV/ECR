@@ -155,6 +155,12 @@ public static partial class StartupSequence
 
         Lap(logger, lap, "4e ребра довідників скриптів");
 
+        // 4g) fx-registry-use-complete: every registry the versions published before this rule read. Once per revision of the rule, one
+        //     instance at a time, a stopped start goes on from the same place; never throws.
+        await RegistryUseCompletionBackfill.RunAtStartAsync(app.Services, logger, CancellationToken.None).ConfigureAwait(false);
+
+        Lap(logger, lap, "4g registry uses of published versions");
+
         // 4b) ✎ P-4b P3: вʼюхи rpt.v_* — тепер ПІСЛЯ кроку 5 (покинуті задачі), див. нижче.
 
         // 4a) Bootstrap-адміністратор. ⛔ Крок був ОГОЛОШЕНИЙ (обробник є,
