@@ -2,6 +2,7 @@ import { useRef, useState, type JSX } from 'react';
 import { Button, Group, Modal, Stack } from '@mantine/core';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { usePendingLoading } from '@/features/common/usePendingLoading';
+import { refreshAfterDataChange } from '@/features/grid/refreshAfterDataChange';
 import { LazyConfirmModal } from '@/features/workflow/lazyDialogs';
 import { t } from '@/shared/i18n';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
@@ -56,12 +57,15 @@ export function SheetCopyBar({ documentId, target, canAdd, onSelect }: SheetCopy
   // refetch (`onSettled` of the call), so a server refusal leaves the dialog open and allows a retry.
   const renaming = useRef(false);
 
-  const refresh = async (): Promise<void> => {
+  const refresh = async (dataChanged: boolean): Promise<void> => {
     // ⚠ Key prefixes: `['document-tables', id, period]` depends on the period, which is not needed here.
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: ['document-tables', documentId] }),
       queryClient.invalidateQueries({ queryKey: ['document-tables-status', documentId] }),
-      queryClient.invalidateQueries({ queryKey: ['document', documentId] }),
+      // A copy added or deleted changes the inputs of the calculation; a new name does not.
+      dataChanged
+        ? refreshAfterDataChange(queryClient, documentId, { kind: 'document' })
+        : queryClient.invalidateQueries({ queryKey: ['document', documentId] }),
     ]);
   };
 
@@ -70,7 +74,7 @@ export function SheetCopyBar({ documentId, target, canAdd, onSelect }: SheetCopy
     // The refusal is shown by the panel's own ErrorAlert — without a second global notification.
     meta: { handled: true },
     onSuccess: async (created) => {
-      await refresh();
+      await refresh(true);
       onSelect(sheetTabKey(target.sheetCode, created.sheetCopyId));
     },
   });
@@ -80,7 +84,7 @@ export function SheetCopyBar({ documentId, target, canAdd, onSelect }: SheetCopy
     meta: { handled: true },
     onSuccess: async () => {
       setRenameOpen(false);
-      await refresh();
+      await refresh(false);
     },
   });
 
@@ -90,7 +94,7 @@ export function SheetCopyBar({ documentId, target, canAdd, onSelect }: SheetCopy
       setDeleteOpen(false);
       // The deleted tab is active — return to the group's original.
       onSelect(sheetTabKey(target.sheetCode, null));
-      await refresh();
+      await refresh(true);
     },
     onError: () => {
       setDeleteOpen(false);

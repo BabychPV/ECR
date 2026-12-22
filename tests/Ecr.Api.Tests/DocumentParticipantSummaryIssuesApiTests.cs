@@ -106,6 +106,59 @@ public sealed class DocumentParticipantSummaryIssuesApiTests(SqlServerFixture sq
         Assert.Equal(WithErrors(rows), summary.GetProperty("withIssues").GetInt32());
     }
 
+    /// <summary>
+    /// fx-validation-stored-count: a real "Check" of a document with one error on each of two sheets. A full reader sees the same
+    /// count in the list row and in Issues (2 = 2). A reader of one sheet sees their own error in Issues plus one anonymous note
+    /// "something hidden blocks submit" (<see cref="HiddenValidationIssues"/>); the list row gives <c>null</c> (counts are for the
+    /// whole document, R-7) and the summary leaves the document out: no count, rather than a wrong one.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Decision", "D-446")]
+    public async Task Читач_частини_аркушів_бачить_свою_помилку_в_Issues_а_в_переліку_null()
+    {
+        var s = await ArrangeAsync().ConfigureAwait(true);
+        await using (var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext())
+        {
+            foreach (var table in new[] { s.TableDefId1, s.TableDefId2 })
+            {
+                db.ValidationRules.Add(new ValidationRule(
+                    table, EcrCode.Create($"PR_{Guid.NewGuid():N}"[..14]), ValidationSeverity.Error, scope: 2, "FALSE", Text("always fails")));
+            }
+
+            await db.SaveChangesAsync().ConfigureAwait(true);
+        }
+
+        using var app = new EcrApiFactory(sql);
+        using var manager = await SignedInAsync(app, s.Manager.UserName).ConfigureAwait(true);
+        var participant = await NewParticipantAsync(s, "pps").ConfigureAwait(true);
+        await GrantAsync(app, manager, s, s.SheetCode1, s.TableCode1, participant).ConfigureAwait(true);
+        await JsonAsync(
+            await manager.PostAsJsonAsync(
+                new Uri($"/api/v1/documents/{Num(s.DocumentId)}/validate", UriKind.Relative), new { periodKey = s.PeriodKey }).ConfigureAwait(true),
+            HttpStatusCode.OK, app).ConfigureAwait(true);
+
+        Assert.Equal(2, (await IssueErrorsAsync(app, manager, s).ConfigureAwait(true)).Count);
+        Assert.Equal(2, Field(Row(await ListAsync(app, manager, s, string.Empty).ConfigureAwait(true), s), "errorCount").GetInt32());
+
+        using var client = await SignedInAsync(app, participant.UserName).ConfigureAwait(true);
+        var seen = await IssueErrorsAsync(app, client, s).ConfigureAwait(true);
+        Assert.Equal(2, seen.Count);
+        Assert.Single(seen, m => m.GetProperty("tableDefId").GetInt32() == s.TableDefId1);
+        Assert.Single(seen, m => m.GetProperty("messageKey").GetString() == HiddenValidationIssues.MessageKey);
+        Assert.DoesNotContain(seen, m => m.GetProperty("tableDefId").GetInt32() == s.TableDefId2);
+        Assert.Equal(
+            JsonValueKind.Null, Field(Row(await ListAsync(app, client, s, string.Empty).ConfigureAwait(true), s), "errorCount").ValueKind);
+        Assert.Equal(0, (await SummaryAsync(app, client, s, string.Empty).ConfigureAwait(true)).GetProperty("withIssues").GetInt32());
+    }
+
+    private static async Task<List<JsonElement>> IssueErrorsAsync(EcrApiFactory app, HttpClient client, Scenario s)
+        => [.. (await JsonAsync(
+                await client.GetAsync(new Uri(
+                    $"/api/v1/documents/{Num(s.DocumentId)}/validation?periodKey={Num(s.PeriodKey)}", UriKind.Relative)).ConfigureAwait(false),
+                HttpStatusCode.OK, app).ConfigureAwait(false))
+            .GetProperty("messages").EnumerateArray().Where(m => m.GetProperty("severity").GetString() == "Error")];
+
     // ───────────────────────────── допоміжне ─────────────────────────────
 
     private static string Num(long value) => value.ToString(CultureInfo.InvariantCulture);

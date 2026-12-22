@@ -24,6 +24,7 @@ import { queryKeys } from '@/api/queryKeys';
 import type { components } from '@/api/schema';
 import type { RegistryEntryDto, UnitRef } from '@/api/types';
 import { coerce } from '@/features/grid/edits';
+import { refreshAfterDataChange } from '@/features/grid/refreshAfterDataChange';
 import { followRecalculation, useRecalculationStatus } from '@/features/grid/useCellPatch';
 import { cellText, sameCellValue, sameDateValue } from '@/features/grid/cellValue';
 import { can, useSession } from '@/shared/session/useSession';
@@ -674,6 +675,7 @@ export function DocumentHeaderPanel({
     onSuccess: (result) => {
       queryClient.setQueryData(['document-header', documentId], result);
       adopt(result);
+      if (periodKey !== undefined) void refreshAfterDataChange(queryClient, documentId, { kind: 'status', periodKey });
       for (const job of result.recalculationJobs ?? []) {
         if (job.jobId.length > 0) followRecalculation(queryClient, job.jobId, documentId, job.periodKey);
       }
