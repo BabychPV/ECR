@@ -17,9 +17,9 @@ import {
 } from './lostEdits';
 import {
   applyRestorePlan,
+  dropSavedEdits,
   planRestore,
   type RestoreConflict,
-  type SliceVersions,
 } from './restoreEdits';
 
 /**
@@ -60,7 +60,7 @@ interface RestoreOutcome {
 const ShownConflicts = 20;
 
 /**
- * Fresh versions of the slice rows; `null` - could not be read.
+ * Fresh slice with its row versions; `null` - could not be read.
  *
  * ⛔ `fetchQuery` with `staleTime: 0`, not `getQueryData`. The slice in the cache lives
  * five minutes (`SliceStaleTime`), and on it the version check would become
@@ -72,25 +72,40 @@ const ShownConflicts = 20;
  * the period, the server does not read `?periodKey=`), and the cache key is the same: what is read here
  * is not wasted, but goes to the grid when it mounts.
  */
-async function loadVersions(
+async function loadSlice(
   queryClient: QueryClient,
   documentId: number,
   slice: RestoreSlice,
-): Promise<SliceVersions> {
+): Promise<TableSliceDto | null> {
   try {
-    const data = await queryClient.fetchQuery({
+    return await queryClient.fetchQuery({
       queryKey: queryKeys.slices.one(slice.tableInstanceId, slice.periodKey),
       queryFn: () => fetchTableSlice(documentId, slice.tableInstanceId),
       staleTime: 0,
     });
-
-    return new Map(data.rows.map((row) => [row.rowKey, row.rowVersion]));
   } catch {
     // Specifically `null`, not an empty map: "we do not know" and "there are no rows" are
     // different statements, and the second would allow applying edits that create
     // rows we have not seen.
     return null;
   }
+}
+
+/** Fresh slices of the trace by address; an unread slice is `null`. */
+async function loadSlices(
+  queryClient: QueryClient,
+  documentId: number,
+  slices: readonly RestoreSlice[],
+): Promise<(tableInstanceId: number, periodKey: number) => TableSliceDto | null> {
+  const loaded = new Map<string, TableSliceDto | null>();
+  for (const slice of slices) {
+    loaded.set(
+      `${String(slice.tableInstanceId)}:${String(slice.periodKey)}`,
+      await loadSlice(queryClient, documentId, slice),
+    );
+  }
+
+  return (tableInstanceId, periodKey) => loaded.get(`${String(tableInstanceId)}:${String(periodKey)}`) ?? null;
 }
 
 export function RestoreEditsBanner({ documentId, userId }: RestoreEditsBannerProps): JSX.Element {
@@ -112,26 +127,45 @@ export function RestoreEditsBanner({ documentId, userId }: RestoreEditsBannerPro
     }
 
     const found = peekLostEdits(userId);
-    setLost(found !== null && found.documentId === documentId ? found : null);
-  }, [documentId, userId]);
+    if (found === null || found.documentId !== documentId) {
+      setLost(null);
+      return;
+    }
+    if (found.unconfirmed !== true) {
+      setLost(found);
+      return;
+    }
+
+    // ⛔ fx-e2e-grid-unload-leave: the page left without an answer - first find out what really did not arrive.
+    let stale = false;
+    setLost(null);
+    void loadSlices(queryClient, documentId, found.slices).then((sliceOf) => {
+      if (stale) return;
+
+      const slices = dropSavedEdits(found.slices, sliceOf);
+      const missing = { ...found, slices, count: found.count - restorableCount(found) + restorableCount({ ...found, slices }) };
+      if (missing.count === 0) clearLostEdits(userId);
+      else setLost(missing);
+    });
+
+    return () => {
+      stale = true;
+    };
+  }, [documentId, queryClient, userId]);
 
   async function apply(current: LostEdits, owner: number): Promise<void> {
     setBusy(true);
 
     try {
-      const versions = new Map<string, SliceVersions>();
-      for (const slice of current.slices) {
-        versions.set(
-          `${String(slice.tableInstanceId)}:${String(slice.periodKey)}`,
-          await loadVersions(queryClient, documentId, slice),
-        );
-      }
+      const sliceOf = await loadSlices(queryClient, documentId, current.slices);
 
-      const plan = planRestore(
-        current.slices,
-        (tableInstanceId, periodKey) =>
-          versions.get(`${String(tableInstanceId)}:${String(periodKey)}`) ?? null,
-      );
+      // ⚠ An unconfirmed request may have arrived after the offer was shown: what is saved by now is not a conflict.
+      const slices = current.unconfirmed === true ? dropSavedEdits(current.slices, sliceOf) : current.slices;
+      const plan = planRestore(slices, (tableInstanceId, periodKey) => {
+        const slice = sliceOf(tableInstanceId, periodKey);
+
+        return slice === null ? null : new Map(slice.rows.map((row) => [row.rowKey, row.rowVersion]));
+      });
 
       const applied = applyRestorePlan(plan);
 

@@ -3,7 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderHook } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cancelAutosave, holdRejectedEdits, resetFailedSaves, scheduleAutosave, useDocumentPending } from '../autosave';
-import { peekLostEdits } from '../lostEdits';
+import { buildRequest, patchCells } from '../cellPatchRequest';
+import { peekLostEdits, recordLostEdits } from '../lostEdits';
 import { putPendingEdit, putPendingEdits, resetPending } from '../pendingStore';
 import type { PendingEdit } from '../useCellPatch';
 
@@ -186,6 +187,19 @@ describe('the browser limit on keepalive bodies is shared by the page', () => {
     // ⛔ Mutation: check only the own body - both are `true`, and the browser refuses the second.
     expect(flags).toEqual([true, false]);
   });
+
+  it('a finished request gives its bytes back', async () => {
+    const fetchMock = open(1);
+    const request = buildRequest(4, PeriodKey, hugeBatch().slice(0, 380));
+    const first = patchCells(1, request).catch(() => 'failed');
+    for (const end of endRequests) end();
+    expect(await first).toBe('failed');
+
+    void patchCells(1, request).catch(() => undefined);
+
+    // ⛔ Mutation: do not release - after the first few pastes no autosave survives leaving the page.
+    expect((fetchMock.mock.calls as FetchCall[]).map(([, init]) => init?.keepalive === true)).toEqual([true, true]);
+  });
 });
 
 describe('a beacon after a request that was already sent', () => {
@@ -226,6 +240,28 @@ describe('AC-D: the answer after leaving is seen by nobody, so the edit leaves a
     expect(trace?.documentId).toBe(1);
     expect(trace?.slices.flatMap((slice) => slice.edits.map((item) => item.value))).toEqual([5]);
     expect(localStorage.length).toBe(0);
+  });
+
+  it('a trace of edits known to be lost (401) is not overwritten on the way to the login page', () => {
+    open(1);
+    putPendingEdit(4, PeriodKey, edit);
+    recordLostEdits(Owner, '/documents/1');
+    leave();
+
+    // ⛔ Mutation: always overwrite - the trace becomes "unconfirmed", and the login page says nothing about the loss.
+    expect(peekLostEdits(Owner)?.unconfirmed).toBeUndefined();
+  });
+
+  it('the same page came back from bfcache: its edits are in memory, the trace is erased', () => {
+    open(1);
+    putPendingEdit(4, PeriodKey, edit);
+    beforeUnload();
+    leave();
+    expect(peekLostEdits(Owner)?.unconfirmed).toBe(true);
+
+    window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true }));
+
+    expect(peekLostEdits(Owner)).toBeNull();
   });
 
   it('nothing unsaved: leaving writes no trace', () => {

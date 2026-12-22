@@ -1,4 +1,6 @@
 import type { PendingEdit } from './useCellPatch';
+import type { TableSliceDto } from '@/api/types';
+import { sameColumnValue } from './cellValue';
 import type { RestoreSlice } from './lostEdits';
 import { putPendingEdits } from './pendingStore';
 import { scheduleAutosave } from './autosave';
@@ -58,6 +60,38 @@ interface RestorePlan {
  * know", and taking it for an empty slice would invent a fact about the data.
  */
 export type SliceVersions = ReadonlyMap<string, string> | null;
+
+/**
+ * Drops the edits the server already holds (fx-e2e-grid-unload-leave).
+ *
+ * ⛔ An unconfirmed trace is written while the last requests are still in flight, and most of them arrive. Offering
+ * to restore a value that is already saved would be a false alarm, and after "Restore" - a false conflict: the row
+ * version was moved by the person's OWN save.
+ *
+ * ⚠ The slice could not be read (`null`) - all its edits stay: "we do not know" is not "it is saved".
+ */
+export function dropSavedEdits(
+  slices: readonly RestoreSlice[],
+  sliceOf: (tableInstanceId: number, periodKey: number) => TableSliceDto | null,
+): RestoreSlice[] {
+  return slices.flatMap((slice) => {
+    const server = sliceOf(slice.tableInstanceId, slice.periodKey);
+    if (server === null) return [slice];
+
+    const types = new Map(server.columns.map((column) => [column.code, column.dataType]));
+    const rows = new Map(server.rows.map((row) => [row.rowKey, row]));
+    const edits = slice.edits.filter((edit) => {
+      const row = rows.get(edit.rowKey);
+      if (row === undefined) return true;
+
+      const typed = edit.isEmpty ? null : edit.value;
+
+      return !sameColumnValue(types.get(edit.columnCode), typed, row.cells[edit.columnCode] ?? null);
+    });
+
+    return edits.length === 0 ? [] : [{ ...slice, edits }];
+  });
+}
 
 /**
  * Splits saved edits into "restore" and "conflict".

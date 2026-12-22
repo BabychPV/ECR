@@ -86,6 +86,11 @@ export interface LostEdits {
   readonly from: string;
   /** Edits that could be saved - at most `MaxRestoredEdits`. */
   readonly slices: readonly RestoreSlice[];
+  /**
+   * The page left without seeing the answer to its last requests: some of these edits may already be on the server.
+   * The document compares them with the server before offering anything (`RestoreEditsBanner`).
+   */
+  readonly unconfirmed?: boolean;
 }
 
 /** How many edits can actually be restored (those that fit into the trace). */
@@ -144,6 +149,34 @@ export function recordLostEdits(
   from: string,
   refreshVersions?: RefreshVersions,
 ): void {
+  writeTrace(ownerUserId, from, refreshVersions, false);
+}
+
+/**
+ * Leaves a trace of edits whose saving was not confirmed when the page left (tab closed, reload, another address).
+ *
+ * ⚠ A trace of edits KNOWN to be lost (`401`) is not overwritten: the person has not decided on it yet, and on a
+ * redirect to login `pagehide` fires right after it with the same edits.
+ */
+export function recordUnconfirmedEdits(
+  ownerUserId: number | undefined,
+  from: string,
+  refreshVersions?: RefreshVersions,
+): void {
+  if (ownerUserId === undefined) return;
+
+  const existing = peekLostEdits(ownerUserId);
+  if (existing !== null && existing.unconfirmed !== true) return;
+
+  writeTrace(ownerUserId, from, refreshVersions, true);
+}
+
+function writeTrace(
+  ownerUserId: number | undefined,
+  from: string,
+  refreshVersions: RefreshVersions | undefined,
+  unconfirmed: boolean,
+): void {
   const documentId = currentDocumentId();
   const count = pendingCount();
   if (ownerUserId === undefined || documentId === null || count === 0) return;
@@ -163,7 +196,13 @@ export function recordLostEdits(
           edits: refreshVersions(slice.tableInstanceId, slice.periodKey, slice.edits),
         }));
 
-  const value: LostEdits = { documentId, count, from, slices: capSlices(slices) };
+  const value: LostEdits = {
+    documentId,
+    count,
+    from,
+    slices: capSlices(slices),
+    ...(unconfirmed ? { unconfirmed } : {}),
+  };
   try {
     storage()?.setItem(lostEditsKey(ownerUserId), JSON.stringify(value));
   } catch {
@@ -212,6 +251,7 @@ export function peekLostEdits(userId: number): LostEdits | null {
       // and control characters that `safeReturnPath` cuts off.
       from: safeReturnPath(typeof value.from === 'string' ? value.from : null),
       slices: parseSlices(value.slices),
+      ...(value.unconfirmed === true ? { unconfirmed: true } : {}),
     };
   } catch {
     return null;
@@ -221,6 +261,11 @@ export function peekLostEdits(userId: number): LostEdits | null {
 /** Erases the user's trace: edits applied or deliberately rejected. */
 export function clearLostEdits(userId: number): void {
   storage()?.removeItem(lostEditsKey(userId));
+}
+
+/** Erases the user's trace only if it is an unconfirmed one: the same page came back with its edits in memory. */
+export function clearUnconfirmedEdits(userId: number): void {
+  if (peekLostEdits(userId)?.unconfirmed === true) clearLostEdits(userId);
 }
 
 /**
