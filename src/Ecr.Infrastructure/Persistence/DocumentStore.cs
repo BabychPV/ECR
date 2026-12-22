@@ -683,9 +683,16 @@ public sealed class DocumentStore(
                 // ✎ RPT-STABLE: типова версія шаблону — скалярний підзапит у тому самому запиті сторінки (запитів не додається).
                 // ✎ B74 P3 (D-576): чинна версія шаблону ДОКУМЕНТА (пара); без пари — версія проєкту, як доти.
                 db.TemplateVersions
-                    .Where(v => v.Id == (db.ProjectTemplates
+                    // No version of the document's own template in the project: empty, as in the sorting and the filter by
+                    // version, not the version of the project's main template.
+                    .Where(v => (d.TemplateId == null || v.TemplateId == d.TemplateId)
+                                && v.Id == (db.ProjectTemplates
                                              .Where(pt => pt.ProjectId == d.ProjectId && pt.TemplateId == d.TemplateId)
                                              .Select(pt => (int?)pt.CurrentTemplateVersionId).FirstOrDefault()
+                                         ?? db.ProjectTemplateVersions
+                                             .Where(t => t.ProjectId == d.ProjectId && t.TemplateId == d.TemplateId)
+                                             .OrderByDescending(t => t.FromPeriodKey)
+                                             .Select(t => (int?)t.TemplateVersionId).FirstOrDefault()
                                          ?? db.Projects.Where(p => p.Id == d.ProjectId).Select(p => p.TemplateVersionId).FirstOrDefault()))
                     .Select(v => v.Version)
                     .FirstOrDefault(),
@@ -841,7 +848,14 @@ public sealed class DocumentStore(
 
         var descending = filter.VersionSort == DocumentVersionSort.Descending;
         var ordered = kept
-            .OrderBy(e => e.Key, Comparer<string>.Create((a, b) => descending ? VersionOrder.Compare(b, a) : VersionOrder.Compare(a, b)))
+            .OrderBy(e => e.Key, Comparer<string>.Create((a, b) =>
+            {
+                // "2.9.0" and "2.9.00" are equal in number but are two groups: the text decides, otherwise their order is the
+                // order of the database and the cursor could repeat or skip a group on the next page.
+                var byVersion = VersionOrder.Compare(a, b);
+                var order = byVersion != 0 ? byVersion : string.CompareOrdinal(a, b);
+                return descending ? -order : order;
+            }))
             .Select(e => new VersionGroup(e.Key, [.. e.Value]))
             .ToList();
 
@@ -894,13 +908,16 @@ public sealed class DocumentStore(
             {
                 s.ProjectId,
                 s.TemplateId,
-                VersionId = s.TemplateId == null
+
+                // NULL: the template of the document has no version in this project. One such document anywhere in the
+                // database used to fail the whole list for every reader.
+                VersionId = (int?)(s.TemplateId == null
                     ? EcrDbContext.VersionOf(s.ProjectId, key)
-                    : EcrDbContext.TemplateVersionOf(s.ProjectId, s.TemplateId.Value, key),
+                    : EcrDbContext.TemplateVersionOf(s.ProjectId, s.TemplateId.Value, key)),
             })
             .ToListAsync(ct).ConfigureAwait(false);
         var projects = slices.Select(s => new { Id = SliceKey(s.ProjectId, s.TemplateId), s.VersionId }).ToList();
-        var versionIds = projects.Select(p => p.VersionId).Distinct().ToArray();
+        var versionIds = projects.Where(p => p.VersionId != null).Select(p => p.VersionId!.Value).Distinct().ToArray();
         var labels = await db.TemplateVersions.AsNoTracking()
             .Where(v => versionIds.Contains(v.Id))
             .Select(v => new { v.Id, v.Version })
@@ -908,7 +925,9 @@ public sealed class DocumentStore(
 
         return projects.ToDictionary(
             p => p.Id,
-            p => labels.TryGetValue(p.VersionId, out var version) && !string.IsNullOrWhiteSpace(version) ? version : null);
+            p => p.VersionId is { } id && labels.TryGetValue(id, out var version) && !string.IsNullOrWhiteSpace(version)
+                ? version
+                : null);
     }
 
     /// <inheritdoc />

@@ -116,7 +116,7 @@ public sealed class DocumentListLoadParityTests(SqlServerFixture sql)
 
     /// <summary>
     /// The project has no pair for the template of a document, so no version exists for any period: the sheets stay as
-    /// they are and the layout is the one of the project's current version.
+    /// they are, the layout is the one of the project's current version and the version is empty.
     /// </summary>
     [Fact]
     public async Task Document_whose_template_has_no_version_in_the_project_keeps_its_row()
@@ -135,16 +135,19 @@ public sealed class DocumentListLoadParityTests(SqlServerFixture sql)
             {
                 var row = (await WalkAsync(db, period, new DocumentListFilter(null, null, Year: year), [w.ProjectQ], 50))
                     .Single(i => i.Id == document.Id);
+
+                // The only difference on purpose: the old row named the version of the project's main template.
+                Assert.Null(row.TemplateVersion);
                 Assert.Equal(
-                    await DocumentListOldQuery.DescribeAsync(db, [document.Id], period, year), [DocumentListOldQuery.Describe(row)]);
+                    await DocumentListOldQuery.DescribeAsync(db, [document.Id], period, year),
+                    [DocumentListOldQuery.Describe(row with { TemplateVersion = "1" })]);
                 Assert.Equal("PerMonthCopies", row.TemplateLayout);
                 Assert.Equal(period is null ? 0 : 1, row.Sheets!.Count);
             }
         }
         finally
         {
-            // Sorting by version fails on such a document in any project (found by this test, not changed here), and the
-            // database is shared with the tests of that sorting.
+            // The database is shared, and the sorting by version looks at the documents of all projects.
             await db.DocumentSheets.Where(s => s.DocumentId == document.Id).ExecuteDeleteAsync();
             await db.Documents.Where(d => d.Id == document.Id).ExecuteDeleteAsync();
         }
