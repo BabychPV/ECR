@@ -42,7 +42,7 @@ public sealed partial class MethodologyScriptEndToEndTests
 
         // The second version is published; its binding is off, the person is told, the approved month shows what it showed.
         var second = await NextVersionAsync(u.Author, m, "2.0").ConfigureAwait(true);
-        var published = await PublishRawAsync(u.Publisher, second, "2099-02-01").ConfigureAwait(true);
+        var published = await PublishVersionRawAsync(u.Publisher, second, "2099-02-01").ConfigureAwait(true);
         Assert.True(published.Status == HttpStatusCode.OK, published.Body);
         Assert.False(await BindingIsActiveAsync(s, m).ConfigureAwait(true));
         var warning = JsonDocument.Parse(published.Body).RootElement.GetProperty("warnings").EnumerateArray()
@@ -52,7 +52,7 @@ public sealed partial class MethodologyScriptEndToEndTests
 
         // Until the output is bound the next version is refused, and switching the binding on is refused while the month is approved.
         var third = await NextVersionAsync(u.Author, second, "3.0").ConfigureAwait(true);
-        var unbound = await PublishRawAsync(u.Publisher, third, "2099-03-01").ConfigureAwait(true);
+        var unbound = await PublishVersionRawAsync(u.Publisher, third, "2099-03-01").ConfigureAwait(true);
         Assert.True(unbound.Status == HttpStatusCode.UnprocessableEntity && unbound.Body.Contains("noBoundOutput", StringComparison.Ordinal), unbound.Body);
         Assert.Contains("bindingChangesApproved", (await SwitchOnAsync(editor, s, m).ConfigureAwait(true)).Body, StringComparison.Ordinal);
 
@@ -61,7 +61,7 @@ public sealed partial class MethodologyScriptEndToEndTests
         await db.SaveChangesAsync().ConfigureAwait(true);
         var switchedOn = await SwitchOnAsync(editor, s, m).ConfigureAwait(true);
         Assert.True(switchedOn.Status == HttpStatusCode.OK, switchedOn.Body);
-        var last = await PublishRawAsync(u.Publisher, third, "2099-03-01").ConfigureAwait(true);
+        var last = await PublishVersionRawAsync(u.Publisher, third, "2099-03-01").ConfigureAwait(true);
         Assert.True(last.Status == HttpStatusCode.OK, last.Body);
         Assert.True(await BindingIsActiveAsync(s, m).ConfigureAwait(true));
         Assert.Equal(20m, await SliceValueAsync(u.Worker, s, 0, "OUT_A").ConfigureAwait(true));
@@ -84,7 +84,7 @@ public sealed partial class MethodologyScriptEndToEndTests
         return previous with { VersionId = version.GetProperty("id").GetInt32() };
     }
 
-    private static async Task<(HttpStatusCode Status, string Body)> PublishRawAsync(HttpClient client, Created m, string effectiveFrom)
+    private static async Task<(HttpStatusCode Status, string Body)> PublishVersionRawAsync(HttpClient client, Created m, string effectiveFrom)
     {
         using var response = await client.PostAsJsonAsync(
             new Uri(Root(m) + "/publish", UriKind.Relative), new { changeReason = "approved month", effectiveFrom }).ConfigureAwait(false);
