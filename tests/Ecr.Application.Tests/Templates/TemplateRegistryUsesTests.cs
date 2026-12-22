@@ -37,7 +37,7 @@ public sealed class TemplateRegistryUsesTests
     [InlineData("REGFIELD([Fuel], 'GROUP.RATE')", "FUEL,GRP")]
     [InlineData("RegField([Fuel], 'GROUP.RATE')", "FUEL,GRP")]
     [InlineData("REGFIELD(IF([Cap] > 0, [Fuel], REGFIND('PERMIT', 1)), 'RATE')", "FUEL,PERMIT")]
-    [InlineData("REGFIELD(HDR(\"Permit\"), 'RATE')", "PERMIT")]
+    [InlineData("REGFIELD(HDR.Permit, 'RATE')", "PERMIT")]
     [InlineData("REGSUM('FUEL', ROW.GROUP.RATE)", "FUEL,FUEL:GROUP.RATE,GRP")]
     [InlineData("[Zone]", "ZONE")]
     public void Registries_of_a_formula(string expression, string expected)
@@ -144,8 +144,8 @@ public sealed class PublishTemplateRegistryUsesTests(SqlServerFixture sql)
         var (read, stale) = (Registry("R"), Registry("O"));
         db.RegistryDefs.AddRange(read, stale);
         await db.SaveChangesAsync();
-        var (versionId, formulaId) = await DraftAsync(db, $"REGCOUNT('{read.Code}')");
-        var (_, otherFormulaId) = await DraftAsync(db, $"REGCOUNT('{stale.Code}')");
+        var (versionId, formulaId) = await DraftAsync(db, $"REGCOUNT('{read.Code}', TRUE)");
+        var (_, otherFormulaId) = await DraftAsync(db, $"REGCOUNT('{stale.Code}', TRUE)");
         db.RegistryUses.AddRange(
             RegistryUse.ForTemplateFormula(formulaId, stale.Id, null), RegistryUse.ForTemplateFormula(otherFormulaId, stale.Id, null));
         await db.SaveChangesAsync();

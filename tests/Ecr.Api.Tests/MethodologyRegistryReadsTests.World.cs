@@ -271,6 +271,7 @@ public sealed partial class MethodologyRegistryReadsTests
         services.AddEcrApplication();
         var user = Substitute.For<ICurrentUser>();
         user.UserId.Returns(1);
+        user.Language.Returns("en");
         services.AddSingleton(user);
         services.AddScoped(_ => Substitute.For<IBackgroundJobScheduler>());
         services.AddScoped(_ => new EcrDbContext(new DbContextOptionsBuilder<EcrDbContext>()
