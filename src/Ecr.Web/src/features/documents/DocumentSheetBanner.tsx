@@ -222,6 +222,8 @@ function SheetStateBanner({
         data-banner-period={month ? periodKey : undefined}
         data-sheet-state-chip={state}
         data-can-decide={canDecide || undefined}
+        // No room for the name: the date stays (`useHeadFit`), the whole text is in the hint.
+        data-short={who?.date}
         title={title}
       >
         {who === null ? <VisuallyHidden>{title}</VisuallyHidden> : t('document.head.whoWhen', who)}

@@ -165,11 +165,12 @@ test.beforeAll(async ({ browser }) => {
 async function withIssues(page: Page, doc: Arranged, count: () => number): Promise<void> {
   await page.route(new RegExp(`/api/v1/documents/${String(doc.documentId)}/validation\\?`), async (route) => {
     const response = await route.fetch();
-    const body = (await response.json()) as Record<string, unknown>;
+    // A month nobody has validated answers 404: here it becomes a finished validation, or the button says «not validated yet».
+    const body = response.ok() ? ((await response.json()) as Record<string, unknown>) : { documentId: doc.documentId, periodKey: Number(new URL(route.request().url()).searchParams.get('periodKey')) };
     const messages = Array.from({ length: count() }, (_, i) => ({
       blocksSave: false, columnCode: 'NAME', message: `Problem ${String(i + 1)}`, rowKey: `R${String(i + 1)}`, ruleCode: 'E2E', severity: 'Error', tableDefId: doc.tableDefId,
     }));
-    await route.fulfill({ response, json: { ...body, validatedAt: '2026-01-15T08:00:00Z', messages } });
+    await route.fulfill({ status: 200, json: { ...body, validatedAt: '2026-01-15T08:00:00Z', messages } });
   });
   await page.route(/\/api\/v1\/documents\/\d+\/calculation-issues/, async (route) => {
     const response = await route.fetch();
@@ -217,6 +218,13 @@ async function placeProblems(page: Page, hasHeader: boolean): Promise<string[]> 
       const firstAction = actions.querySelector('button, a')?.getBoundingClientRect();
       if (firstAction !== undefined && Math.abs(middle(i) - middle(firstAction)) > 6) problems.push('«Issues» is not in the row of the actions');
       if (issues.scrollWidth > issues.clientWidth + 1) problems.push('«Issues» is cut');
+      // Every text of the status is whole or not there at all; the «out of date» mark is always there.
+      for (const child of Array.from(status.children)) {
+        const c = child.getBoundingClientRect();
+        if (c.width > 0 && c.height > 0 && c.right > s.right + 1) problems.push(`«${(child.textContent ?? '').trim().slice(0, 24)}» is cut at the edge of the status`);
+      }
+      const chip = get('[data-testid="calc-status-chip"]')?.getBoundingClientRect();
+      if (get('[data-calc-status="stale"]') !== null && (chip === undefined || chip.width < 8 || chip.right > s.right + 1)) problems.push('«Results are out of date» is not visible');
       // No vertical line between «Issues» and the actions.
       for (const element of [issues.closest('[data-testid="document-head-tools"]'), get('[data-testid="document-right"]')]) {
         if (element === null) continue;
@@ -360,6 +368,7 @@ for (const kind of ['header', 'plain', 'monthly'] as const) {
               const where = `${kind} ${language} ${String(width)} px, ${state}, panel ${panel ? 'open' : 'closed'}`;
               heights.push([where, await headHeight(page)]);
               expect.soft(await placeProblems(page, kind === 'header'), where).toEqual([]);
+              if (out) await expect(page.locator('[data-calc-status="stale"]'), `${where}: the calculation is out of date`).toBeVisible({ timeout: 15_000 });
             }
           }
           const base = heights[0]?.[1] ?? Number.NaN;
