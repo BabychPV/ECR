@@ -1,7 +1,9 @@
 using Ecr.Application.Common;
 using Ecr.Domain.Entities.Configuration;
+using Ecr.Domain.Enums;
 using Ecr.Infrastructure.DocumentDependencies;
 using Ecr.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
 using Xunit;
 
 namespace Ecr.Infrastructure.Tests.Persistence;
@@ -63,5 +65,28 @@ public sealed partial class MethodologyImplicitRegistryUseTests
         db.RegistryUses.Add(RegistryUse.ForMethodologyFormula(version, "F1", registry.DefId, "X"));
         await db.SaveChangesAsync();
         Assert.Equal("F1", Assert.Single(await new MethodologyRegistryEdges(db).ListReadsAsync(default), r => r.MethodologyVersionId == version).FormulaCode);
+    }
+
+    /// <summary>
+    /// The column allows NULL and no constraint forbids it for a methodology version; only <see cref="RegistryUse.ForMethodologyFormula"/>
+    /// does. A record without a source is an ordinary use: it is reported before a retired registry is deleted and stays a named read.
+    /// </summary>
+    [Fact]
+    public async Task Use_without_a_source_is_not_an_implicit_one()
+    {
+        var registry = await RegistryAsync("A");
+        await using var db = Context();
+        await db.RegistryDefs.Where(d => d.Id == registry.DefId)
+            .ExecuteUpdateAsync(s => s.SetProperty(d => d.DeletionPolicy, RegistryDeletionPolicy.Retired));
+
+        // No such version: the use of a version that no longer calculates anything.
+        await db.Database.ExecuteSqlAsync(
+            $"INSERT INTO cfg.RegistryUse (SourceKind, SourceId, FormulaCode, RegistryDefId, FieldPath) VALUES (1, {int.MaxValue}, NULL, {registry.DefId}, NULL)");
+
+        var facts = await new RegistryDeletionStore(db).ReadFactsAsync(registry.Code, lockForChange: false, CancellationToken.None);
+
+        Assert.NotNull(facts);
+        Assert.Equal(1, Assert.Single(facts.ReportedReferences!).Count);
+        Assert.True(await db.RegistryUses.Named().AnyAsync(u => u.RegistryDefId == registry.DefId));
     }
 }
