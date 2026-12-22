@@ -62,6 +62,38 @@ public sealed partial class CalculationTriggerBatchTests
     }
 
     /// <summary>
+    /// integ-recalc-queue: what caused the recalculation reaches the job, queued as one batch or one by one. Without the mark of a
+    /// changed setting a chain that has read the old one could close the job.
+    /// </summary>
+    /// <remarks>MUTATION: either branch of <c>RequestManyAsync</c> does not pass <c>origins</c> - red (its row).</remarks>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Changed_setting_reaches_every_job_of_the_batch(bool inBatch)
+    {
+        var world = new World();
+        world.Add(1, 202601, PeriodState.Open, included: [10]);
+        world.Add(2, 202601, PeriodState.Open, included: [10]);
+        var jobs = Substitute.For<IBackgroundJobScheduler>();
+        jobs.EnqueuesInBatch.Returns(inBatch);
+        jobs.EnqueueCoalescedManyAsync<IRecalculationJob>(default!, default).ReturnsForAnyArgs(
+            Task.FromResult<IReadOnlyList<string>>(["a", "b"]));
+        jobs.EnqueueCoalescedAsync<IRecalculationJob>(default!, default!, default).ReturnsForAnyArgs("a");
+        var trigger = new CalculationTrigger(jobs, world.Periods(), world.Workflow(), world.Documents(), world.Copies());
+
+        await trigger.RequestManyAsync(
+            [new CalculationTarget(1, new PeriodKey(202601)), new CalculationTarget(2, new PeriodKey(202601))],
+            CascadeOrigins.SettingsChanged, CancellationToken.None);
+
+        var sent = string.Join('\n', jobs.ReceivedCalls().SelectMany(c => c.GetArguments())
+            .Where(argument => argument is not null and not CancellationToken)
+            .Select(argument => System.Text.Json.JsonSerializer.Serialize(argument, Fields)));
+        Assert.Equal(2, sent.Split("\"SettingsChanged\":true").Length - 1);
+    }
+
+    private static readonly System.Text.Json.JsonSerializerOptions Fields = new() { IncludeFields = true };
+
+    /// <summary>
     /// ⛔ B79 (правило людини: погоджені місяці не перераховуються): документ, де затверджено кожен аркуш складу й кожну копію,
     /// у пакеті задачі не отримує; сусід із одною незатвердженою копією — отримує.
     /// </summary>

@@ -7,7 +7,7 @@ namespace Ecr.Infrastructure.Jobs;
 
 /// <summary>
 /// fx-closed-month-reason-in-job: a month that was in the plan of a document's recalculation and may not be written any more (it
-/// was closed or approved while the job ran) is named in the summary of the job, with the document, the reason and what to do.
+/// was closed or approved while the job waited or ran) is named in the summary of the job, with the document, the reason and what to do.
 /// </summary>
 /// <remarks>
 /// The reasons come from the check every step makes anyway (<see cref="RefusedPeriodsAsync"/>); only a job that has such months
@@ -35,13 +35,19 @@ public sealed partial class RecalculationJob
 
     /// <summary>
     /// The refused months of the chain so far ("202605:closed"): those of earlier steps and the months of the plan refused now.
-    /// The plan of the first step is not written down yet; the months it was asked for by name are known (cascade, screen).
+    /// The plan of the first step is not written down yet. A person who asked for the whole year learns every month of it that is
+    /// left out - also one closed or approved while the job was still waiting; of a system job only the months it was asked for by
+    /// name are known (cascade, screen).
     /// </summary>
     /// <param name="request">Payload of the step.</param>
     /// <param name="refused">Months the document's recalculation may not write now.</param>
     private string[] RefusedPlannedMonths(RecalculationRequest request, IReadOnlySet<int> refused)
     {
-        var planned = request.ChainPlan ?? [.. (request.CascadePeriods ?? []).Concat(request.ScreenPeriods ?? [])];
+        var yearOfPerson = request is { TriggeredByUserId: not null, ForeignOwnerPass: false, PeriodKey: null, CascadePeriods: null };
+        var planned = request.ChainPlan
+                      ?? (yearOfPerson
+                          ? [.. _refusalReasons.Keys]
+                          : [.. (request.CascadePeriods ?? []).Concat(request.ScreenPeriods ?? [])]);
         var now = planned
             .Where(refused.Contains)
             .Where(_refusalReasons.ContainsKey)
