@@ -88,23 +88,52 @@ afterEach(() => {
 });
 
 describe('відхилені рядки й місяць без результату', () => {
-  it('місяць, де всі прогони відхилено, — «No result», погодити нічого', async () => {
+  const note = async (): Promise<string> => (await screen.findByTestId('flaring-last-failed-note')).textContent ?? '';
+  const last = formatPeriodKey(209712);
+
+  it('місяць, де всі рядки відхилено, — «No result» з кількістю, погодити нічого', async () => {
     serve([NoResult]);
     await show();
 
     expect((await screen.findByTestId('flaring-last-failed-209712')).textContent).toBe('No result');
     expect((screen.getByTestId('flaring-approve-209712') as HTMLButtonElement).disabled).toBe(true);
-    expect((await screen.findByTestId('flaring-last-failed-note')).textContent).toBe(
-      `The calculation for ${formatPeriodKey(209712)} gave no result: the methodology rejected every row. The reasons are under «Rejected rows».`,
+    expect(await note()).toBe(
+      `The calculation for ${last} gave no result. Source rows rejected: 2. The reason of each is under «Rejected rows».`,
     );
   });
 
-  it('старіші числа після невдалого прогону позначено', async () => {
-    serve([Earlier]);
+  it.each([
+    ['sourceProjectMissing', 'No source project of documents is set for 2097. Set it in the calculation settings and recalculate.'],
+    ['sourceProjectArchived', 'The source project of documents for 2097 is archived. Set another one in the calculation settings and recalculate.'],
+    [null, 'Recalculate the month; if it happens again, contact the administrator.'],
+  ])('збій без відхилених рядків (%s) — справжня причина, а не «відхилено рядки»', async (cause, text) => {
+    serve([{ ...NoResult, lastAttempt: { ...NoResult.lastAttempt, rowsRejected: 0, cause } }]);
+    await show();
+
+    expect(await note()).toBe(`The calculation for ${last} gave no result. ${text}`);
+    expect(screen.queryByTestId('flaring-rejected-209712')).toBeNull();
+  });
+
+  it('старіші числа після невдалого прогону позначено, з причиною', async () => {
+    serve([{ ...Earlier, lastAttempt: { ...Earlier.lastAttempt, rowsRejected: 0, cause: 'sourceProjectArchived' } }]);
     await show();
 
     expect((await screen.findByTestId('flaring-last-failed-209711')).textContent).toBe('Last run failed');
-    expect((await screen.findByTestId('flaring-last-failed-note')).textContent).toContain('come from an earlier calculation');
+    expect(await note()).toBe(
+      `The last calculation for ${formatPeriodKey(209711)} gave no result. The numbers shown come from an earlier calculation and may not include the latest data. `
+      + 'The source project of documents for 2097 is archived. Set another one in the calculation settings and recalculate.',
+    );
+  });
+
+  it('бракує джерела, але рядок міг відхилити інше правило — видно і джерело, і правило', async () => {
+    serve([NoResult]);
+    await show();
+
+    fireEvent.click(await screen.findByTestId('flaring-rejected-209712'));
+    const dialog = await screen.findByRole('dialog', { name: `Rejected rows for ${last}` });
+    const row = (await within(dialog).findByText('EV1')).closest('tr');
+    expect(row?.textContent).toContain(`No data in the source document «Test composition» for ${last}.`);
+    expect(row?.textContent).toContain('Rejected by the calculation rules: no_composition');
   });
 
   it('кожен відхилений рядок — з перекладеною причиною: джерело й місяць або правило', async () => {
@@ -117,9 +146,9 @@ describe('відхилені рядки й місяць без результа�
     const row2 = within(dialog).getByText('EV2').closest('tr');
 
     expect(row1?.textContent).toContain(
-      `No data in the source document «Test composition» for ${formatPeriodKey(209712)}: the row was not calculated.`,
+      `No data in the source document «Test composition» for ${formatPeriodKey(209712)}.`,
     );
-    expect(row1?.textContent).not.toContain('no_composition');
-    expect(row2?.textContent).toContain('The row was rejected by a methodology rule: row.Volume < 0');
+    expect(row2?.textContent).toContain('Rejected by the calculation rules: row.Volume < 0');
+    expect(row2?.textContent).not.toContain('No data in the source document');
   });
 });

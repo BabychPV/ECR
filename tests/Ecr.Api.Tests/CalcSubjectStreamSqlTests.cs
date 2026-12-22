@@ -85,6 +85,50 @@ public sealed class CalcSubjectStreamSqlTests(SqlServerFixture sql)
             .OrderBy(r => r.RowKey).Select(r => r.RowKey).ToListAsync());
     }
 
+    /// <summary>
+    /// ✎ sync-months-outside-project (AC-1), the OLD stream rules (links are not enforced): a month outside every project stays
+    /// dirty; a stream linked to no project has no project months, so nothing is queued and the month is kept; once a
+    /// project of that year is linked, the next sync queues it, although the source rows did not change.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "sync-months-outside-project")]
+    public async Task Місяць_поза_проєктами_лишається_брудним_і_ставиться_коли_прив_язано_проєкт_його_року()
+    {
+        var f = await ArrangeAsync();
+        f.View.Rows = [Row("E1", Utc(2026, 3, 5), "North", 10m), Row("E3", Utc(2027, 1, 10), "North", 1m)];
+        Assert.Equal([202603], (await SyncAsync(f)).EnqueuedPeriods);
+        Assert.Equal([202701], await DirtyAsync(f));
+
+        await using (var db = f.Builder.CreateContext())
+        {
+            await db.CalcSubjectProjectFilters.Where(l => l.CalcSubjectId == f.SubjectId).ExecuteDeleteAsync();
+            await db.CalcSubjectProjects.Where(l => l.CalcSubjectId == f.SubjectId).ExecuteDeleteAsync();
+        }
+
+        Assert.Empty((await SyncAsync(f)).EnqueuedPeriods);
+        Assert.Equal([202701], await DirtyAsync(f));
+
+        var next = (await f.Builder.BuildAsync(periodKey: 202701, columnCount: 1, rowCount: 1)).ProjectId;
+        await using (var db = f.Builder.CreateContext())
+        {
+            await db.Database.ExecuteSqlAsync($"UPDATE doc.Project SET PeriodStart = '2027-01-01', PeriodEnd = '2027-12-31' WHERE Id = {next}");
+            Assert.NotEqual(StreamEnforcement.Enforced, await db.Projects.Where(p => p.Id == next).Select(p => p.StreamEnforcement).SingleAsync());
+            db.CalcSubjectProjects.Add(new CalcSubjectProject(f.SubjectId, next, 0, 0));
+            await db.SaveChangesAsync();
+        }
+
+        Assert.Equal([202701], (await SyncAsync(f)).EnqueuedPeriods);
+        Assert.Empty(await DirtyAsync(f));
+    }
+
+    private static async Task<IReadOnlyList<int>> DirtyAsync(Fixture f)
+    {
+        await using var db = f.Builder.CreateContext();
+        return (await db.CalcSubjectSyncStates.AsNoTracking().SingleAsync(s => s.CalcSubjectId == f.SubjectId)).Dirty();
+    }
+
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
