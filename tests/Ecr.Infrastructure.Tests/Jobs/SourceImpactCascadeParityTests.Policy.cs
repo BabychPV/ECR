@@ -214,8 +214,12 @@ public sealed partial class SourceImpactCascadeParityTests
         var cascade = Assert.Single(await RowsAsync($"{nameof(IRecalculationJob)}~doc{consumer.DocumentId}-"));
         var payload = JsonDocument.Parse(cascade.Payload!).RootElement;
         var hook = Substitute.For<IRecalculationCompletionHook>();
-        IReadOnlyDictionary<long, int[]>? ran = null;
-        hook.OnSucceededAsync(Arg.Do<IReadOnlyDictionary<long, int[]>>(r => ran = r), Arg.Any<int>(), Arg.Any<CancellationToken>())
+
+        // integ-recalc-atomic-visibility step 4: a year without the database queue is an in-process chain, and the hook runs
+        // after EVERY step with that step's months (PSS-04: dependents of a switched month do not wait for the rest of the
+        // year), as in the database-queue chain. What the job computed is the union of its calls - each month exactly once.
+        var calls = new List<IReadOnlyDictionary<long, int[]>>();
+        hook.OnSucceededAsync(Arg.Do<IReadOnlyDictionary<long, int[]>>(calls.Add), Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns(Task.CompletedTask);
         await using (var db = Sql.CreateContext())
         {
@@ -231,9 +235,12 @@ public sealed partial class SourceImpactCascadeParityTests
                 CancellationToken.None);
         }
 
-        Assert.NotNull(ran);
-        Assert.Equal(ran[consumer.DocumentId].Order(), Recalculated(impact, consumer));
-        Assert.Equal(FirstQuarter.Select(SourceDependencyWorld.Period), ran[consumer.DocumentId].Order());
+        Assert.NotEmpty(calls);
+        int[] ran = [.. calls.SelectMany(r => r.GetValueOrDefault(consumer.DocumentId) ?? [])];
+        Assert.Equal(ran.Length, ran.Distinct().Count());
+        Assert.All(calls, r => Assert.Equal([consumer.DocumentId], r.Keys));
+        Assert.Equal(ran.Order(), Recalculated(impact, consumer));
+        Assert.Equal(FirstQuarter.Select(SourceDependencyWorld.Period), ran.Order());
     }
 
     /// <summary>
