@@ -117,6 +117,9 @@ public sealed partial class DocumentStaleResultsStoreTests
                 var cost = await CostAsync(command with { Text = command.Text + $"\nOPTION ({hint})" });
                 Assert.True(cost.ResultRows <= SeekRows + 2, $"{hint}: {cost}");
                 Assert.True(cost.ResultReads <= 50, $"{hint}: {cost}");
+
+                // Nor per run in another table: a plan that starts from the runs of the month looks up the document for each of them.
+                Assert.True(cost.LookupReads <= 40, $"{hint}: {cost}");
             }
         }
     }
@@ -256,15 +259,14 @@ public sealed partial class DocumentStaleResultsStoreTests
         };
     }
 
-    /// <summary>What the command read: pages and rows of the results, rows that came out of spools of the journals.</summary>
+    /// <summary>What the command read: pages and rows of the results, rows out of spools of the journals, pages of runs and documents.</summary>
     private async Task<SeekCost> CostAsync(CapturedCommand command)
     {
         XNamespace ns = "http://schemas.microsoft.com/sqlserver/2004/07/showplan";
         var operators = XDocument.Parse(await ActualPlanAsync(command)).Descendants(ns + "RelOp").ToList();
-        var results = operators
-            .Where(op => op.Elements().Any(e => e.Elements(ns + "Object")
-                .Any(o => (string?)o.Attribute("Table") == "[CalculationResult]")))
-            .ToList();
+        List<XElement> Of(params string[] tables) => [.. operators
+            .Where(op => op.Elements().Any(e => e.Elements(ns + "Object").Any(o => tables.Contains((string?)o.Attribute("Table")))))];
+        var results = Of("[CalculationResult]");
         Assert.NotEmpty(results);
         var spools = operators.Where(op => ((string?)op.Attribute("PhysicalOp"))!.EndsWith("Spool", StringComparison.Ordinal)
                                            && op.Descendants(ns + "Object").Any(o => (string?)o.Attribute("Table") == "[CellChange]"));
@@ -273,10 +275,14 @@ public sealed partial class DocumentStaleResultsStoreTests
             .SelectMany(op => op.Elements(ns + "RunTimeInformation").Elements(ns + "RunTimeCountersPerThread"))
             .Sum(t => long.Parse(names.Select(n => (string?)t.Attribute(n)).FirstOrDefault(v => v is not null) ?? "0", CultureInfo.InvariantCulture));
 
-        return new SeekCost(Sum(results, "ActualLogicalReads"), Sum(results, "ActualRowsRead", "ActualRows"), Sum(spools, "ActualRows"));
+        return new SeekCost(
+            Sum(results, "ActualLogicalReads"),
+            Sum(results, "ActualRowsRead", "ActualRows"),
+            Sum(spools, "ActualRows"),
+            Sum(Of("[CalculationRun]", "[Document]"), "ActualLogicalReads"));
     }
 
-    private sealed record SeekCost(long ResultReads, long ResultRows, long SpoolRows);
+    private sealed record SeekCost(long ResultReads, long ResultRows, long SpoolRows, long LookupReads);
 
     /// <summary>Remembers the commands that contain a text.</summary>
     private sealed class TextCapture(string text) : DbCommandInterceptor
