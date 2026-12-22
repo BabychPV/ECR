@@ -273,7 +273,6 @@ import { GridFormulaBar } from './GridFormulaBar';
 import { GridStatusBar } from './GridStatusBar';
 import { useOutOfWindowMarks } from './outOfWindowMarks';
 import {
-  columnTotals,
   isTotalableColumn,
   totalOfColumn,
   isTotalsRow,
@@ -281,6 +280,7 @@ import {
   type ColumnTotal,
   type GridTotalsRow,
 } from './gridTotals';
+import { useColumnTotals } from './useColumnTotals';
 import { AsyncBoundary } from '@/shared/ui/AsyncBoundary';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
 import { showWarning } from '@/shared/ui/notify';
@@ -1722,11 +1722,8 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   // by the next render, before the first scroll.
   // ✎ integ-table-filter-sort Q1: the totals row covers ALL table rows (document values), not only the shown ones.
   const totalsData = useDeferredValue(baseView);
-  const totals = useMemo(
-    () =>
-      totalsData === undefined ? new Map<string, ColumnTotal>() : columnTotals(totalsData, { pending, overrides }),
-    [totalsData, pending, overrides],
-  );
+  // ✎ fx-total-ordinary-rows: and the sum itself goes in slices, so a long table does not hold the page.
+  const totals = useColumnTotals(totalsData, { pending, overrides });
 
   // ⛔ `P2`: columns do NOT depend on the totals map directly. It is needed only by the totals cell
   // tooltip, and a new map (deferred computation, every edit) would rebuild
