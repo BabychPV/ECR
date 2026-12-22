@@ -56,7 +56,10 @@ public sealed partial class MaterializeCollectedDataJob(
     IntegrationActor actor,
     ICalculationTrigger? recalculation = null,
     IClock? clock = null,
-    ILogger<MaterializeCollectedDataJob>? logger = null) : IMaterializeCollectedDataJob
+    ILogger<MaterializeCollectedDataJob>? logger = null,
+
+    // Whether the installation keeps the values of ALL tables with months in columns once a year (the old flag).
+    IMonthColumnRouter? monthRouter = null) : IMaterializeCollectedDataJob
 {
     private readonly ILogger _logger = (ILogger?)logger ?? NullLogger.Instance;
 
@@ -352,8 +355,9 @@ public sealed partial class MaterializeCollectedDataJob(
         // тестах) кінець невідомий — подій немає; контейнер годинник завжди дає.
         var now = clock?.UtcNow;
 
+        var folded = await AggregateAsync(task, maps, targets, RangeOf, now, ct).ConfigureAwait(false);
         var (aggregated, overCeiling, unitFailures, partial, noData) =
-            await AggregateAsync(task, maps, targets, RangeOf, now, ct).ConfigureAwait(false);
+            await LeaveSharedToNewestMonthAsync(task, folded, maps, targets, months, zone, ct).ConfigureAwait(false);
 
         // ⛔ D2-02 (HU-13 Q2, варіант A): часткове число ЗАПИСАНО, але не мовчки —
         // подія з часткою покриття; поле без придатних точок НЕ записано й не

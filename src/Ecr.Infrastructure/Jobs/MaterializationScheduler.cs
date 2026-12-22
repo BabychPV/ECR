@@ -197,15 +197,10 @@ public sealed class MaterializationScheduler(
                   && (d.DependsOnKind == 0 || d.DependsOnKind == 3 || d.DependsOnKind == 5)
             select source.SheetDefId;
 
-        return await db.SheetDefs
-            .AsNoTracking()
-            .Where(s => (s.Id == sheetDefId || read.Contains(s.Id))
-                        && db.TemplateVersions.Any(v => v.Id == s.TemplateVersionId
-                                                        && (v.Layout == TemplateLayout.YearWithMonthColumns
-                                                            || (allMonthTables && db.TableDefs.Any(t =>
-                                                                t.SheetDefId == s.Id && !t.IsDeleted
-                                                                && t.LayoutKind == TableLayoutKind.MonthsInColumns)))))
-            .Select(s => s.Id)
+        return await YearSharedTables.Of(db, allMonthTables)
+            .Where(t => t.SheetDefId == sheetDefId || read.Contains(t.SheetDefId))
+            .Select(t => t.SheetDefId)
+            .Distinct()
             .ToListAsync(ct)
             .ConfigureAwait(false);
     }
@@ -240,7 +235,7 @@ public sealed class MaterializationScheduler(
             return;
         }
 
-        await refused.ExecuteUpdateAsync(set => set.SetProperty(v => v.IsCurrent, false), ct).ConfigureAwait(false);
+        // Queued first: if the queue fails, the refusal stays current and a later return finds it again.
         foreach (var window in windows)
         {
             await jobs
@@ -251,5 +246,7 @@ public sealed class MaterializationScheduler(
                     createdByUserId: null)
                 .ConfigureAwait(false);
         }
+
+        await refused.ExecuteUpdateAsync(set => set.SetProperty(v => v.IsCurrent, false), ct).ConfigureAwait(false);
     }
 }
