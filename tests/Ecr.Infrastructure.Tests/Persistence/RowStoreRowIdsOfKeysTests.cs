@@ -188,11 +188,11 @@ public sealed class RowStoreRowIdsOfKeysTests(SqlServerFixture sql, ITestOutputH
         var report = $"keyed: 300 rows {smallKeyed} reads, 3000 rows {largeKeyed} reads; whole-period: 300 rows {smallWhole}, 3000 rows {largeWhole}";
         output.WriteLine(report);
 
-        // The control grows with the rows - the measurement sees the table.
-        Assert.True(largeWhole > smallWhole * 3, report);
+        // The control grows with the rows - the measurement sees the table (page fill differs between databases, so no factor).
+        Assert.True(largeWhole > smallWhole, report);
 
-        // The keyed read does not: within 10 % (and two reads of slack for a one-page difference).
-        Assert.True(largeKeyed <= (smallKeyed * 1.10) + 2, report);
+        // The keyed read does not: the same reads for 300 and for 3 000 rows.
+        Assert.Equal(smallKeyed, largeKeyed);
     }
 
     private async Task<int> MeasureKeyedAsync(TestDocumentBuilder builder, TestDocument doc)
