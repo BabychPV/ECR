@@ -1,10 +1,12 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { signIn } from './multiSheet';
 import { arrange, createEditor, Editor, editorContext, type Arranged } from './missingInputsFixture';
 
 /**
  * integ-recalc-atomic-visibility step 5: a recalculation replaces the results of a month in one switch. Until the shown month is
- * switched, the document says that the previous results are shown; after the switch the line is gone, although the run goes on.
+ * switched, the calculation chip says that the previous results are shown; after the switch the words are gone, although the run goes on.
+ * The rule of `gridToolbarStatuses.spec.ts` holds: the grid top stays within 1 px before the run, with the words, after the switch and
+ * after the end - en/ru/kz x 1366/1600 px. The words are readable without a click: the chip is not cut.
  *
  * The document is synthetic (`missingInputsFixture.ts`). Replaced for the PAGE only: the answer of `calc-status` - a real run of
  * several months cannot be held at a chosen month. The page polls it by itself every second while a job is active.
@@ -12,12 +14,42 @@ import { arrange, createEditor, Editor, editorContext, type Arranged } from './m
  */
 test.describe.configure({ timeout: 300_000 });
 
-const PreviousShown = 'Recalculating: the previous calculation results are shown until the new ones are ready.';
+const Texts = {
+  en: { words: 'previous results shown', sentence: 'Recalculating: the previous calculation results are shown until the new ones are ready.' },
+  ru: { words: 'прежние результаты', sentence: 'Идёт пересчёт: показаны прежние результаты расчёта, пока не готовы новые.' },
+  kz: { words: 'бұрынғы нәтижелер', sentence: 'Қайта есептеу жүріп жатыр: жаңалары дайын болғанша бұрынғы есептеу нәтижелері көрсетілген.' },
+} as const;
+const Languages = ['en', 'ru', 'kz'] as const;
+const Widths = [1366, 1600] as const;
 
-test('recalcPreviousState: the line is shown while the shown month is not switched yet, and goes away after the switch', async ({ page, browser }) => {
+/** The language is a preference of the signed-in user, kept on the server; `en` is put back in `finally`. */
+async function setLanguage(page: Page, language: string): Promise<void> {
+  const answer = await page.request.put('/api/v1/me/preferences/language', { headers: { 'Content-Type': 'application/json' }, data: JSON.stringify(language) });
+  expect(answer.ok(), `language ${language}: ${String(answer.status())}`).toBe(true);
+}
+
+/** Grid top once it is at rest: the same in five frames 100 ms apart (after a load or a change of the window width). */
+async function gridTop(page: Page): Promise<number> {
+  const seen: number[] = [];
+  await expect
+    .poll(
+      async () => {
+        seen.push(Math.round(((await page.locator('revo-grid').first().boundingBox())?.y ?? -1) * 10) / 10);
+        const last = seen.slice(-5);
+        return last.length === 5 && last[0] !== -1 && last.every((top) => top === last[0]);
+      },
+      { timeout: 15_000, intervals: [100], message: 'the grid does not come to rest' },
+    )
+    .toBe(true);
+  return seen.at(-1) ?? -1;
+}
+
+test('recalcPreviousState: the chip says «previous results shown» until the shown month is switched, and the grid stays in place — en/ru/kz × 1366/1600', async ({ page, browser }) => {
   await signIn(page);
   await page.setViewportSize({ width: 1366, height: 900 });
   const created = { roleId: 0, userId: 0 };
+  const lines: string[] = [];
+  const moved: string[] = [];
   try {
     Object.assign(created, await createEditor(page, browser));
     const editor = await editorContext(browser, Editor.password);
@@ -36,32 +68,72 @@ test('recalcPreviousState: the line is shown while the shown month is not switch
     });
     const run = (currentPeriodKey: number, stepDone: number) => status([{
       jobId: 'e2e-run', state: 'Running', kind: 'manual', percent: 50, queuePosition: null, estimatedStartAt: null,
-      stepDone, stepTotal: 3, currentPeriodKey, queuedAt: now, startedAt: now, own: false, startedByDisplayName: 'E2E colleague',
+      stepDone, stepTotal: 12, currentPeriodKey, queuedAt: now, startedAt: now, own: false, startedByDisplayName: 'E2E colleague',
     }]);
-    let answer = run(periodKey, 1);
+    let answer = status([]);
     await page.route('**/calc-status?*', (route) => route.fulfill({ json: answer }));
-
-    await page.goto(`/documents/${String(documentId)}?periodKey=${String(periodKey)}`);
-    await expect(page.locator('revo-grid').first()).toBeVisible({ timeout: 60_000 });
     const chip = page.getByTestId('calc-status');
-    const line = page.getByTestId('notice-calc-previous-state');
-    await expect(chip).toContainText('(1 of 3)', { timeout: 30_000 });
-    await expect(line, 'the shown month is not switched yet').toContainText(PreviousShown);
-    await expect(page.getByText(PreviousShown), 'the text is on the page once').toHaveCount(1);
+    const words = page.getByTestId('calc-previous-results');
+    // Not «no chip»: with calculation problems an up-to-date document keeps one.
+    const running = page.locator('[data-calc-status="running"]');
 
-    // The shown month is switched, the run is on the next one. December has no next month in its year: there the run ends.
-    if (periodKey % 100 < 12) {
-      answer = run(periodKey + 1, 2);
-      await expect(chip).toContainText('(2 of 3)', { timeout: 15_000 });
-      await expect(chip).toHaveAttribute('data-calc-status', 'running');
-      await expect(line, 'the shown month is already switched').toHaveCount(0);
+    for (const language of Languages) {
+      await setLanguage(page, language);
+      const calm = new Map<number, number>();
+      const measure = async (what: string): Promise<void> => {
+        for (const width of Widths) {
+          await page.setViewportSize({ width, height: 900 });
+          const top = await gridTop(page);
+          if (!calm.has(width)) calm.set(width, top);
+          const line = `${language} ${String(width)} ${what}: ${String(calm.get(width))} -> ${String(top)}`;
+          lines.push(line);
+          if (Math.abs(top - (calm.get(width) ?? Number.NaN)) > 1) moved.push(line);
+          if (what === 'previous results') {
+            const cut = await words.evaluate((element) => {
+              const limit = Math.min(...['[data-testid="calc-status-chip"]', '.ecr-doc-status'].map((part) => element.closest(part)?.getBoundingClientRect().right ?? 0));
+              return Math.round(element.getBoundingClientRect().right - limit);
+            });
+            expect(cut, `${language} ${String(width)}: the words are cut by this many px`).toBeLessThanOrEqual(0);
+          }
+        }
+      };
+      const open = async (): Promise<void> => {
+        await page.goto(`/documents/${String(documentId)}?periodKey=${String(periodKey)}`);
+        await expect(page.locator('revo-grid revogr-data[type="rgRow"] .rgCell').first()).toBeVisible({ timeout: 60_000 });
+        await expect(page.locator('html')).toHaveAttribute('lang', language === 'kz' ? /^(kz|kk)$/ : language);
+      };
+
+      answer = status([]);
+      await open();
+      await expect(running, 'no run yet').toHaveCount(0);
+      await measure('before the run');
+
+      // At rest the page does not poll, so it learns about the run from the next load.
+      answer = run(periodKey, 10);
+      await open();
+      await expect(words, 'the shown month is not switched yet').toContainText(Texts[language].words, { timeout: 30_000 });
+      await measure('previous results');
+      await page.getByTestId('calc-status-chip').click();
+      await expect(page.getByRole('dialog').getByText(Texts[language].sentence)).toBeVisible();
+      await page.keyboard.press('Escape');
+
+      // The shown month is switched, the run is on the next one. December has no next month in its year: there the run just ends.
+      if (periodKey % 100 < 12) {
+        answer = run(periodKey + 1, 11);
+        await expect(words, 'the shown month is already switched').toHaveCount(0, { timeout: 15_000 });
+        await expect(chip).toHaveAttribute('data-calc-status', 'running');
+        await measure('after the switch');
+      }
+
+      answer = status([]);
+      await expect(running, 'the run has ended').toHaveCount(0, { timeout: 15_000 });
+      await measure('after the end');
     }
-
-    answer = status([]);
-    await expect(page.locator('[data-calc-status="running"]'), 'the run has ended').toHaveCount(0, { timeout: 15_000 });
-    await expect(page.getByText(PreviousShown)).toHaveCount(0);
+    console.log(`recalcPreviousState: ${lines.join(' | ')}`);
+    expect(moved, `the grid moved: ${moved.join(' | ')}`).toEqual([]);
   } finally {
     await page.unrouteAll({ behavior: 'ignoreErrors' });
+    await setLanguage(page, 'en');
     if (created.userId !== 0) await page.request.put(`/api/v1/users/${String(created.userId)}/roles`, { data: { roleCodes: [] } });
     if (created.roleId !== 0) await page.request.delete(`/api/v1/roles/${String(created.roleId)}`);
   }
