@@ -48,7 +48,7 @@ import { useNarrowScreen } from '@/shared/narrowScreen';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
 import { showApiError } from '@/shared/ui/notify';
 import { PageHeader } from '@/shared/ui/PageHeader';
-import { headSlotRef } from '@/features/documents/header/headSlots';
+import { HeaderRowPending, headSlotRef } from '@/features/documents/header/headSlots';
 import { currentProjectPeriodKey, useProjectCurrentPeriodDefault } from '@/features/documents/useProjectCurrentPeriodDefault';
 import {
   isYearLayout,
@@ -1456,7 +1456,7 @@ function DocumentPageBody(): JSX.Element {
           документа — ліворуч, «N on this sheet · M in document · Discussion · History» — праворуч, в ОДНОМУ рядку, без
           окремого порожнього рядка; розгорнута шапка займає рядок цілком; на вузькому екрані — перенос (`docHeadRow.css`). */}
       <div className="ecr-doc-headrow" data-doc-headrow="">
-      <Suspense fallback={null}>
+      <Suspense fallback={<HeaderRowPending />}>
         <DocumentHeaderPanel
           documentId={documentId}
           periodKey={periodKey}

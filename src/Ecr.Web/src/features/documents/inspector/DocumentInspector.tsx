@@ -36,7 +36,7 @@ import { InspectorResizeHandle } from './InspectorResizeHandle';
 import { SheetLog, type InspectorSheet, type SheetLogTarget } from './SheetLog';
 import './inspector.css';
 import { createPortal } from 'react-dom';
-import { useHeadSlot } from '../header/headSlots';
+import { useHeaderRow, useHeadSlot } from '../header/headSlots';
 import { provenanceFrom, provenanceLines } from './cellProvenance';
 import { NoticeList, useNoticeCount } from '../notices/NoticeLine';
 import { useStatusRequests, type InspectorRequest } from '../notices/useOpenStatus';
@@ -619,11 +619,13 @@ function InspectorTriggers({
   const checked = loading ? false : allChecked;
   const tone = totals.document === 0 ? 'gray' : totals.documentErrors > 0 ? 'statusError' : 'statusWarning';
   const label = triggerLabel(totals, checked, single);
-  // ✎ doc-header-redesign: the buttons — in the "Next step" row of the header (a fixed-width place), without a separate row above the grid.
+  // ✎ fx-doc-discussion-history-placement: Issues — in the status row, right after the texts; "Discussion · History" — on the
+  // "Document header" row, or next to Issues when the document has no such row. Never a row of their own.
   const slot = useHeadSlot('inspector');
-  // ✎ fx-sheet-header-ui: "Discussion · History" — in its own place UNDER the action buttons (on the right); Issues stays in the row with the actions.
-  const belowSlot = useHeadSlot('inspectorBelow');
-  const split = slot !== null && belowSlot !== null;
+  const headerTools = useHeadSlot('headerTools');
+  const headerRow = useHeaderRow();
+  const onHeaderRow = slot !== null && headerTools !== null && headerRow === 'present';
+  const placeUnknown = slot !== null && headerRow === 'pending';
 
   const issuesButtonElement = (
     <Button
@@ -673,32 +675,24 @@ function InspectorTriggers({
     </>
   );
 
-  if (!split) {
-    // No header slots (separate render, the header chunk is still loading) — everything together, as it was.
-    const group = (
-      <Group gap="xs" justify="flex-end" wrap="nowrap" data-inspector-triggers="">
-        {issuesButtonElement}
-        {secondary}
-      </Group>
-    );
-
-    return slot === null ? group : createPortal(group, slot);
-  }
+  // No header slots (separate render, the header chunk is still loading) — everything together, as it was.
+  const group = (
+    <Group gap="xs" wrap="nowrap" data-inspector-triggers="">
+      {issuesButtonElement}
+      {!onHeaderRow && !placeUnknown && secondary}
+    </Group>
+  );
 
   return (
     <>
-      {createPortal(
-        <Group gap="xs" justify="flex-end" wrap="nowrap" data-inspector-triggers="">
-          {issuesButtonElement}
-        </Group>,
-        slot,
-      )}
-      {createPortal(
-        <Group gap="xs" justify="flex-end" wrap="nowrap" data-inspector-triggers="" data-inspector-row="below">
-          {secondary}
-        </Group>,
-        belowSlot,
-      )}
+      {slot === null ? group : createPortal(group, slot)}
+      {onHeaderRow &&
+        createPortal(
+          <Group gap="xs" wrap="nowrap" data-inspector-triggers="" data-inspector-row="header">
+            {secondary}
+          </Group>,
+          headerTools,
+        )}
     </>
   );
 }

@@ -1,6 +1,6 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, useState, type JSX } from 'react';
+import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type JSX } from 'react';
 import { createPortal } from 'react-dom';
-import { useHeadSlot } from './header/headSlots';
+import { publishHeaderRow, useHeadSlot } from './header/headSlots';
 import { publishRequiredHeader } from './header/headSignals';
 import {
   Alert,
@@ -786,6 +786,13 @@ export function DocumentHeaderPanel({
     publishRequiredHeader(savedMissingRequired > 0 ? { missing: savedMissingRequired, reveal: stableReveal } : null);
   }, [savedMissingRequired, stableReveal]);
   useEffect(() => () => publishRequiredHeader(null), []);
+
+  // Whether the "Document header" row is there: "Discussion · History" stand on it, or next to Issues when there is none.
+  const headerRow = header.isPending ? 'pending' : header.error === null && seedFields.length > 0 ? 'present' : 'absent';
+  useLayoutEffect(() => {
+    if (collapsible) publishHeaderRow(headerRow);
+  }, [collapsible, headerRow]);
+  useEffect(() => () => publishHeaderRow(null), []);
 
   // ⚠ While the first request is in progress — nothing: the page already shows several
   // simultaneous loads (`summary`/`tables`/`validation`), and one more

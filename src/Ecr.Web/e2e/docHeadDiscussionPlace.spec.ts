@@ -210,7 +210,7 @@ async function placeProblems(page: Page, hasHeader: boolean): Promise<string[]> 
 
       // «Issues» — right after the last visible text of the status, in the row of the actions, never cut.
       const texts = Array.from(status.children).map((child) => child.getBoundingClientRect()).filter((rect) => rect.width > 0 && rect.height > 0);
-      const lastText = Math.min(s.right, Math.max(...texts.map((rect) => rect.right)));
+      const lastText = texts.length === 0 ? s.left : Math.min(s.right, Math.max(...texts.map((rect) => rect.right)));
       const gap = i.left - lastText;
       if (gap > nextTo) problems.push(`«Issues» stands ${gap.toFixed(0)} px after the status texts`);
       if (gap < 0) problems.push(`«Issues» lies on the status texts (${gap.toFixed(0)} px)`);
