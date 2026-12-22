@@ -1,15 +1,21 @@
 using Ecr.Application.Calculations;
+using Ecr.Domain.Enums;
 
 namespace Ecr.Infrastructure.Persistence;
 
 /// <summary>
-/// fx-binding-change-marks-months: the part of "out of date" that comes from a change of a calculation binding. One text for all readers:
-/// the list, the card, the map of a month and the results panels.
+/// fx-binding-change-marks-months, fx-row-filter-change-marks-months: the part of "out of date" that comes from a change of a calculation
+/// binding or of the row activity filter of a methodology. One text for all readers: the list, the card, the map of a month and the results
+/// panels.
 /// </summary>
 /// <remarks>
 /// <para>
 /// A binding decides which result of a methodology a column shows. The grid reads it live, so after a change every calculated month that is
 /// not approved shows other numbers than the calculation gave, open or closed. The month is out of date until it is calculated again.
+/// </para>
+/// <para>
+/// A changed filter lets other rows into the next calculation. It reaches the tables of the active bindings of the methodology, and only in
+/// the months whose version in force is of the <c>Formulas</c> engine: a script chooses its rows itself.
 /// </para>
 /// <para>
 /// ⛔ A change made after the approval does not mark the approved sheet (owner's rule): the save refuses a change that would alter approved
@@ -32,8 +38,11 @@ internal static class StaleBindingChanges
     private static readonly string Marking =
         $"sc.EntityType = N'{CalculationBindingChange.BindingEntityType}' AND sc.Operation IN ({string.Join(", ", CalculationBindingChange.MarkingMonths.Select(o => $"N'{o}'"))})";
 
+    private const string FilterMarking = $"sc.EntityType = N'{CalculationBindingChange.RowFilterEntityType}'";
+
     /// <summary>How many changes mark months: a part of the fingerprint of the cached map (another process has no epoch).</summary>
-    public static string Count { get; } = $"(SELECT COUNT_BIG(*) FROM aud.StructureChange AS sc WHERE {Marking})";
+    public static string Count { get; } = 
+        $"(SELECT COUNT_BIG(*) FROM aud.StructureChange AS sc WHERE ({Marking}) OR {FilterMarking})";
 
     /// <summary>
     /// ⛔ The only place that decides since when the numbers of a SHEET in a month hold: a binding changed later makes the month out of date.
@@ -75,15 +84,21 @@ internal static class StaleBindingChanges
     /// <param name="period">Period as it is written in the statement: a parameter or a column of an outer source.</param>
     public static string Branch(string documents, string period) => $"""
         SELECT x.DocumentId AS DocumentId, ch.ChangedAt AS At
-          FROM (SELECT b.TableDefId AS TableDefId, b.MethodologyId AS MethodologyId, sc.ChangedAt AS ChangedAt,
+          FROM (SELECT s.TableDefId AS TableDefId, s.MethodologyId AS MethodologyId, s.ChangedAt AS ChangedAt, s.ByFilter AS ByFilter,
                        td.SheetDefId AS SheetDefId, tv.WorkflowMode AS WorkflowMode
-                  FROM aud.StructureChange AS sc
-                  JOIN cfg.CalculationBinding AS b ON b.Id = sc.EntityId
-                  JOIN cfg.TableDef AS td ON td.Id = b.TableDefId
+                  FROM (SELECT b.TableDefId, b.MethodologyId, sc.ChangedAt, 0 AS ByFilter
+                          FROM aud.StructureChange AS sc
+                          JOIN cfg.CalculationBinding AS b ON b.Id = sc.EntityId
+                         WHERE {Marking}
+                        UNION ALL
+                        SELECT b.TableDefId, b.MethodologyId, sc.ChangedAt, 1 AS ByFilter
+                          FROM aud.StructureChange AS sc
+                          JOIN cfg.CalculationBinding AS b ON b.MethodologyId = sc.EntityId AND b.IsActive = 1
+                         WHERE {FilterMarking}) AS s
+                  JOIN cfg.TableDef AS td ON td.Id = s.TableDefId
                   JOIN cfg.SheetDef AS sd ON sd.Id = td.SheetDefId
                   JOIN cfg.TemplateVersion AS tv ON tv.Id = sd.TemplateVersionId
-                 WHERE {Marking}
-                   AND {NoSnapshot(period)}) AS ch
+                 WHERE {NoSnapshot(period)}) AS ch
           JOIN doc.TableInstance AS ti
             ON ti.TableDefId = ch.TableDefId
            AND ti.PeriodKey IN ({string.Join(", ", Enumerable.Range(1, 12).Select(m => $"{period} / 100 * 100 + {m}"))})
@@ -110,6 +125,11 @@ internal static class StaleBindingChanges
           JOIN doc.Period AS pe ON pe.ProjectId = r.ProjectId AND pe.PeriodKey = {period}
           JOIN calc.MethodologyVersion AS v
             ON v.MethodologyId = ch.MethodologyId AND v.Status IN (1, 2) AND v.EffectiveFrom <= pe.PeriodEnd
+           AND (ch.ByFilter = 0
+                OR (v.Engine = {(int)MethodologyEngine.Formulas}
+                    AND NOT EXISTS (SELECT 1 FROM calc.MethodologyVersion AS nv
+                                     WHERE nv.MethodologyId = v.MethodologyId AND nv.Status IN (1, 2)
+                                       AND nv.EffectiveFrom > v.EffectiveFrom AND nv.EffectiveFrom <= pe.PeriodEnd)))
         """;
 
     /// <summary>The newest such change of one document as one value: it is a column of a statement that runs anyway.</summary>

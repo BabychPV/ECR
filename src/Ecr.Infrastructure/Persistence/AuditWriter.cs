@@ -325,8 +325,7 @@ public sealed class AuditWriter(EcrDbContext db, StaleCountsEpoch? staleEpoch = 
     private const int MaxStructureChangesPerBatch = 150;
 
     private static bool MarksMonths(StructureChangeRecord change)
-        => change.EntityType == CalculationBindingChange.BindingEntityType
-           && CalculationBindingChange.MarkingMonths.Contains(change.Operation);
+        => CalculationBindingChange.MarksMonths(change.EntityType, change.Operation);
 
     /// <inheritdoc />
     public async Task WriteStructureChangesAsync(IReadOnlyList<StructureChangeRecord> changes, CancellationToken ct)

@@ -6,6 +6,8 @@ SELECT v.[Key], v.Lang, v.Val
     (N'audit.operationLabel.CreatePublished', N'kz', N'Құру (әдістеме жарияланған)'),
     (N'audit.operationLabel.UpdatePublished', N'ru', N'Изменение (методика опубликована)'),
     (N'audit.operationLabel.UpdatePublished', N'kz', N'Өзгерту (әдістеме жарияланған)'),
+    (N'audit.entityLabel.calc.MethodologyRowFilter', N'ru', N'Фильтр строк методики'),
+    (N'audit.entityLabel.calc.MethodologyRowFilter', N'kz', N'Әдістеме жолдарының сүзгісі'),
     (N'err.ECR-CALC-0422.bindingChangesApproved', N'ru', N'Привязка выхода «{outputCode}» к столбцу «{columnCode}» не сохранена: она изменила бы уже утверждённые числа. Утверждённых месяцев: {count}. Например (лист, документ, месяц): {examples}. Знак (+) — копия листа. Верните эти листы в работу и сохраните привязку снова.'),
     (N'err.ECR-CALC-0422.bindingChangesApproved', N'kz', N'«{outputCode}» шығысын «{columnCode}» бағанына байланыстыру сақталмады: ол бекітілген сандарды өзгертер еді. Бекітілген айлар: {count}. Мысалы (парақ, құжат, ай): {examples}. (+) белгісі — парақтың көшірмесі. Осы парақтарды жұмысқа қайтарып, байланыстыруды қайта сақтаңыз.')
        ) AS v ([Key], Lang, Val)
@@ -18,6 +20,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
   FROM (VALUES
     (N'audit.operationLabel.CreatePublished', N'en', N'Create (published methodology)', 1),
     (N'audit.operationLabel.UpdatePublished', N'en', N'Update (published methodology)', 1),
+    (N'audit.entityLabel.calc.MethodologyRowFilter', N'en', N'Methodology row filter', 1),
     (N'err.ECR-CALC-0422.bindingChangesApproved', N'en', N'The binding of output "{outputCode}" to column "{columnCode}" was not saved: it would change numbers that are already approved. Approved months: {count}. For example (sheet, document, month): {examples}. The sign (+) marks a copy of a sheet. Return these sheets to work, then save the binding again.', 1)
        ) AS v ([Key], Lang, Val, Scope)
 OPTION (RECOMPILE);

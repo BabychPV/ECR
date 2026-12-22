@@ -87,7 +87,7 @@ internal static class NightlyInputChangeQuery
 
     /// <summary>
     /// ✎ Огляд M2(a): ГЛОБАЛЬНИЙ журнал структури (<c>TemplateVersionId = 0</c>) будить документи лише цими типами — тими, що
-    /// змінюють розрахунок: прив'язки методологій до колонок, імпорт пакета методологій, опис і записи довідників (правила,
+    /// змінюють розрахунок: прив'язки методологій до колонок, фільтр активності рядків методології, імпорт пакета методологій, опис і записи довідників (правила,
     /// ієрархія, зовнішні ключі синку).
     /// </summary>
     /// <remarks>
@@ -100,6 +100,7 @@ internal static class NightlyInputChangeQuery
     internal static readonly string[] GlobalStructureEntityTypes =
     [
         "cfg.CalculationBinding",
+        Ecr.Application.Calculations.CalculationBindingChange.RowFilterEntityType,
         "calc.MethodologyPackage",
         "cfg.RegistryDef",
         "dic.RegistryEntry",
@@ -148,9 +149,9 @@ internal static class NightlyInputChangeQuery
         // ⚠ Переліки рядків — окремими параметрами, а не OPENJSON: значення OPENJSON мають колацію бази, і порівняння з
         // колонкою іншої колації дало б 468 замість відповіді.
         var (ignored0, ignored1) = (IgnoredStructureEntityTypes[0], IgnoredStructureEntityTypes[1]);
-        var (global0, global1, global2, global3, global4) = (
+        var (global0, global1, global2, global3, global4, global5) = (
             GlobalStructureEntityTypes[0], GlobalStructureEntityTypes[1], GlobalStructureEntityTypes[2],
-            GlobalStructureEntityTypes[3], GlobalStructureEntityTypes[4]);
+            GlobalStructureEntityTypes[3], GlobalStructureEntityTypes[4], GlobalStructureEntityTypes[5]);
         var (published0, published1) = (PublicationEntityTypes[0], PublicationEntityTypes[1]);
         var (recalc, calcError, calcResolved) =
             (CellChangeOrigins.Recalculation, CellChangeOrigins.CalcError, CellChangeOrigins.CalcErrorResolved);
@@ -179,7 +180,7 @@ internal static class NightlyInputChangeQuery
                   WHEN EXISTS (SELECT 1 FROM aud.StructureChange AS sc
                                 WHERE sc.ChangedAt >= {since}
                                   AND ((sc.TemplateVersionId = 0
-                                        AND sc.EntityType IN ({global0}, {global1}, {global2}, {global3}, {global4}))
+                                        AND sc.EntityType IN ({global0}, {global1}, {global2}, {global3}, {global4}, {global5}))
                                        OR (sc.TemplateVersionId IN (SELECT CAST([value] AS int) FROM OPENJSON({versions}))
                                            AND sc.EntityType NOT IN ({ignored0}, {ignored1}))))
                     THEN 5

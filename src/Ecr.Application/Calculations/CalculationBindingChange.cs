@@ -37,6 +37,18 @@ public static class CalculationBindingChange
     /// <summary>Operations that make the calculated months of the table out of date.</summary>
     public static IReadOnlyList<string> MarkingMonths { get; } = [CreatePublished, UpdatePublished];
 
+    /// <summary>
+    /// Entity type of a change of the row activity filter of a methodology; the identifier is <c>calc.Methodology.Id</c>. Every such record
+    /// marks: none was written before this rule. ⛔ Not <c>calc.Methodology</c>: the trace setting writes that and alters no number.
+    /// </summary>
+    public const string RowFilterEntityType = "calc.MethodologyRowFilter";
+
+    /// <summary>The record makes calculated months out of date.</summary>
+    /// <param name="entityType">Entity type of the record.</param>
+    /// <param name="operation">Operation of the record.</param>
+    public static bool MarksMonths(string entityType, string operation)
+        => entityType == RowFilterEntityType || (entityType == BindingEntityType && MarkingMonths.Contains(operation));
+
     /// <summary>Name of a change.</summary>
     /// <param name="created">The binding is new.</param>
     /// <param name="altersNumbers">The change can alter calculated numbers.</param>

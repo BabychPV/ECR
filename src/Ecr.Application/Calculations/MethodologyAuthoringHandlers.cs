@@ -679,8 +679,11 @@ public sealed class SetMethodologyModesHandler(
 /// </summary>
 /// <remarks>
 /// ⛔ Право — <c>Calculation.Publish</c>, а не <c>EditFormula</c>: дія змінює числа вже опублікованих версій БЕЗ
-/// нової версії (фільтр — властивість контейнера, не входить у <c>ContentHash</c>). Зміна фільтра сама перерахунок
-/// не запускає: числа оновить наступний перерахунок документа.
+/// нової версії (фільтр — властивість контейнера, не входить у <c>ContentHash</c>).
+///
+/// fx-row-filter-change-marks-months: a change leaves a record that marks the calculated months (<see cref="CalculationBindingChange"/>), and
+/// the open ones are queued after the commit, like after a change of a binding. The same value again does nothing. Nothing is refused for
+/// approved sheets: the filter acts only inside a run, a run does not calculate an approved sheet, and nothing on the screen reads it.
 ///
 /// ⚠ Формат значення — <c>КОД_ДОВІДНИКА:КОД_ЗАПИСУ</c>. Невідомий довідник чи запис не відмовляє: фільтр тоді
 /// просто не діє (так само, як таблиця без колонки статусу), а прогін це не ламає.
@@ -690,7 +693,14 @@ public sealed class SetMethodologyRowActivityFilterHandler(
     IRegistryUseStore registryUses,
     IUnitOfWork uow,
     IAccessDecisionService access,
-    ICurrentUser currentUser)
+    ICurrentUser currentUser,
+    IAuditWriter audit,
+    Domain.Abstractions.IClock clock,
+    ICalculationBindingStore bindings,
+    IBindingMonthStore bindingMonths,
+    ICalculationTrigger recalculation,
+    IPeriodStore periods,
+    ILogger<SetMethodologyRowActivityFilterHandler>? logger = null)
 {
     /// <summary>Право на публікацію методологій (`02-contracts.md` §9).</summary>
     public const string Permission = "Calculation.Publish";
@@ -720,16 +730,78 @@ public sealed class SetMethodologyRowActivityFilterHandler(
         // PRMG: група типів дозволів - порожній реєстр без записів; фільтр над нею мовчки не діяв би.
         Permits.Groups.PermitGroupRegistryGuard.RequireNotRowActivityTarget(filter);
 
+        var before = methodology.RowActivityFilter;
         methodology.SetRowActivityFilter(string.IsNullOrWhiteSpace(filter) ? null : filter.Trim());
+        var result = new MethodologyRowActivityFilterDto(methodology.Id, methodology.RowActivityFilter);
+        if (string.Equals(before, methodology.RowActivityFilter, StringComparison.Ordinal))
+        {
+            return result;
+        }
 
+        await uow.ExecuteInTransactionAsync(token => SaveAsync(methodology, before, token), ct).ConfigureAwait(false);
+        await EnqueueAsync(methodology, ct).ConfigureAwait(false);
+
+        return result;
+    }
+
+    /// <summary>The filter, the registry it uses and the record of the change: all or nothing.</summary>
+    private async Task SaveAsync(Methodology methodology, string? before, CancellationToken ct)
+    {
         // fx-methodology-substance-registry-use: published versions use the filter's registry from now on.
         await registryUses
-            .ReplaceRowFilterUsesAsync(methodologyId, RowActivityFilterSpec.TryParse(methodology.RowActivityFilter)?.RegistryCode, ct)
+            .ReplaceRowFilterUsesAsync(methodology.Id, RowActivityFilterSpec.TryParse(methodology.RowActivityFilter)?.RegistryCode, ct)
             .ConfigureAwait(false);
 
         await uow.SaveChangesAsync(ct).ConfigureAwait(false);
 
-        return new MethodologyRowActivityFilterDto(methodology.Id, methodology.RowActivityFilter);
+        await audit.WriteStructureChangeAsync(
+            new StructureChangeRecord(
+                ChangedAt: clock.UtcNow,
+
+                // Zero, like a binding: the filter belongs to the methodology, not to a template version.
+                TemplateVersionId: 0,
+                EntityType: CalculationBindingChange.RowFilterEntityType,
+                EntityId: methodology.Id,
+                ChangeClass: ChangeClass.Guarded,
+                Operation: CalculationBindingChange.Update,
+                OldJson: JsonSerializer.Serialize(new { rowActivityFilter = before }),
+                NewJson: JsonSerializer.Serialize(new { rowActivityFilter = methodology.RowActivityFilter }),
+                ChangeReason: null,
+                ChangedByUserId: currentUser.UserId ?? 0,
+                CorrelationId: currentUser.CorrelationId),
+            ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Queues the open months in which a version of the <c>Formulas</c> engine is in force. Never throws: the filter is already saved, and a
+    /// month that was not queued stays marked.
+    /// </summary>
+    private async Task EnqueueAsync(Methodology methodology, CancellationToken ct)
+    {
+        try
+        {
+            var reached = new List<CalculatedTableMonth>();
+            foreach (var table in (await bindings.ListAsync(methodology.Id, ct).ConfigureAwait(false))
+                         .Where(b => b.IsActive).Select(b => b.TableDefId).Distinct().Order())
+            {
+                reached.AddRange(await bindingMonths.ListCalculatedAsync(table, ct).ConfigureAwait(false));
+            }
+
+            var months = reached
+                .Where(m => !m.Approved && methodology.VersionOn(m.PeriodEnd)?.Engine == MethodologyEngine.Formulas)
+                .DistinctBy(m => (m.DocumentId, m.PeriodKey))
+                .ToList();
+            if (months.Count > 0)
+            {
+                await BindingChangeRecalculation
+                    .EnqueueAsync(recalculation, periods, logger, $"Row filter of methodology {methodology.Id}", months, ct)
+                    .ConfigureAwait(false);
+            }
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException and not OperationCanceledException)
+        {
+            BindingChangeRecalculation.NotQueued(logger, ex, $"Row filter of methodology {methodology.Id}");
+        }
     }
 }
 
@@ -937,7 +1009,7 @@ public sealed class SaveCalculationBindingHandler(
         if (recalculation is not null && periods is not null && months.Any(m => !m.Approved))
         {
             await BindingChangeRecalculation
-                .EnqueueAsync(recalculation, periods, logger, saved!.Id, [.. months.Where(m => !m.Approved)], ct).ConfigureAwait(false);
+                .EnqueueAsync(recalculation, periods, logger, $"Binding {saved!.Id}", [.. months.Where(m => !m.Approved)], ct).ConfigureAwait(false);
         }
 
         return saved!;
