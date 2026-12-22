@@ -550,6 +550,7 @@ public static class DependencyInjection
         services.AddScoped<IRecalcIntentHandler, Jobs.OpenedPeriodIntentHandler>(); // A2
         services.AddScoped<IRecalcIntentHandler, Application.Calculations.MethodologyPublishedIntentHandler>(); // A3
         services.AddScoped<IRecalcIntentHandler, Jobs.SourceApprovalIntentHandler>(); // A4
+        services.AddScoped<IRecalcIntentHandler, Jobs.DocumentPeriodsIntentHandler>(); // A1: rows changed without formulas; unlocked months
 
         // MI-02 (F1c): черга в базі. Порти реєструються завжди (fencing читає оренду
         // й у режимі Quartz — там вона null); виконавець і адаптер — лише за

@@ -5,6 +5,7 @@ using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.Entities.Integration;
 using Ecr.Domain.Enums;
+using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
@@ -56,6 +57,39 @@ public sealed class OpenedPeriodIntentHandler(EcrDbContext db, OpenedPeriodRecal
 
         await recalculation.RequestOrThrowAsync(p.ProjectId, target.LivePeriods, ct).ConfigureAwait(false);
         return new RecalcIntentOutcome(true);
+    }
+}
+
+/// <summary>
+/// Handler of <see cref="RecalcIntents.DocumentPeriods"/> (integ-recalc-self-heal): the batch trigger for the given pairs. It skips
+/// what may not be recalculated now (closed outside the window, fully approved, deleted document), as at the change itself.
+/// </summary>
+public sealed class DocumentPeriodsIntentHandler(EcrDbContext db, ICalculationTrigger trigger) : IRecalcIntentHandler
+{
+    /// <inheritdoc />
+    public string Kind => RecalcIntents.DocumentPeriods;
+
+    /// <inheritdoc />
+    public async Task<RecalcIntentOutcome> DispatchAsync(string payloadJson, CancellationToken ct)
+    {
+        var p = RecalcIntents.Read<RecalcIntents.DocumentPeriodsPayload>(payloadJson);
+        var target = await RecalcIntentTarget
+            .OfProjectAsync(
+                db, db.Projects.Where(x => x.Id == p.ProjectId), $"Project {p.ProjectId}",
+                [.. p.Documents.SelectMany(d => d.PeriodKeys).Distinct().Order()], ct)
+            .ConfigureAwait(false);
+        if (target.ClosedReason is { } reason)
+        {
+            return RecalcIntentOutcome.Closed(reason);
+        }
+
+        var live = target.LivePeriods.ToHashSet();
+        var queued = await trigger
+            .RequestManyAsync(
+                [.. from d in p.Documents from key in d.PeriodKeys where live.Contains(key) select new CalculationTarget(d.DocumentId, new PeriodKey(key))],
+                ct)
+            .ConfigureAwait(false);
+        return new RecalcIntentOutcome(true, queued.Count);
     }
 }
 

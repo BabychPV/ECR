@@ -42,7 +42,7 @@ public sealed partial class RecalcOutboxRealHandlersTests(SqlServerFixture sql, 
     private readonly TestDocumentBuilder _builder = new(sql.ConnectionString);
 
     /// <summary>The change sites of design group A.</summary>
-    public static TheoryData<string> Sites => ["A1", "A2", "A3", "A4"];
+    public static TheoryData<string> Sites => ["A1", "A1 rows", "A2", "A3", "A4"];
 
     public Task InitializeAsync() => ClearAsync();
 
@@ -119,6 +119,7 @@ public sealed partial class RecalcOutboxRealHandlersTests(SqlServerFixture sql, 
             Intent = site switch
             {
                 "A1" => RecalcIntents.ForMigration(Gone, 1, Now),
+                "A1 rows" => RecalcIntents.ForDocumentPeriods(Gone, [new(Gone, live.Document.PeriodKey)])!,
                 "A2" => RecalcIntents.ForOpenedPeriods(Gone, [PeriodKeyValue]),
                 "A3" => RecalcIntents.ForMethodologyPublish(Gone, Gone),
                 _ => RecalcIntents.ForSourceApproval(Gone, live.Document.SheetDefId, PeriodKeyValue, SourceApprovalChange.Approved, 7, null),
@@ -137,6 +138,7 @@ public sealed partial class RecalcOutboxRealHandlersTests(SqlServerFixture sql, 
 
     /// <summary>The month was moved to the archive (the project is still active): closed as well.</summary>
     [Theory]
+    [InlineData("A1 rows")]
     [InlineData("A2")]
     [InlineData("A4")]
     public async Task Archived_period_closes_the_intent(string site)
@@ -192,6 +194,10 @@ public sealed partial class RecalcOutboxRealHandlersTests(SqlServerFixture sql, 
             case "A1":
                 return new(doc, RecalcIntents.ForMigration(doc.ProjectId, 1, Now), typeof(IRecalculationJob),
                     $"{nameof(IRecalculationJob)}~{MigrationRecalculation.TargetOf(doc.ProjectId)}");
+
+            case "A1 rows":
+                return new(doc, RecalcIntents.ForDocumentPeriods(doc.ProjectId, [new(doc.DocumentId, doc.PeriodKey)])!, typeof(IRecalculationJob),
+                    $"{nameof(IRecalculationJob)}~{CalculationTrigger.AutoTargetOf(doc.DocumentId, doc.PeriodKey)}");
 
             case "A2":
                 return new(doc, RecalcIntents.ForOpenedPeriods(doc.ProjectId, [PeriodKeyValue]), typeof(IRecalculationJob),

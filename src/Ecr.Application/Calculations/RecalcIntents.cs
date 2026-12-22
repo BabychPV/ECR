@@ -26,6 +26,12 @@ public static class RecalcIntents
     /// <summary>A4: dependents of a source sheet approved or reopened (<see cref="ISourceApprovalChangeTrigger"/>).</summary>
     public const string SourceApproval = "SourceApproval";
 
+    /// <summary>
+    /// A1 (rows) and months unlocked after a migration: given documents × periods of a project
+    /// (<see cref="ICalculationTrigger.RequestManyAsync"/>).
+    /// </summary>
+    public const string DocumentPeriods = "DocumentPeriods";
+
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
     /// <summary>A1 intent.</summary>
@@ -65,6 +71,29 @@ public static class RecalcIntents
             Invariant($"doc{documentId}:sheet{sheetDefId}:p{periodKey}:{change}:u{userId}:o{approvedOverride?.UserId}:{approvedOverride?.Reason}"),
             new SourceApprovalPayload(documentId, sheetDefId, periodKey, change, userId, approvedOverride));
 
+    /// <summary>Intent of given documents × periods of one project.</summary>
+    /// <remarks>
+    /// The pairs are IN the payload, not read again at the dispatch: the change knows them exactly in its transaction, and a retry
+    /// depends neither on the retention of the audit nor on what later changes wrote there.
+    /// </remarks>
+    /// <param name="projectId">Project of the documents.</param>
+    /// <param name="targets">Pairs; duplicates are merged.</param>
+    /// <returns>The intent; <c>null</c> — no pairs, nothing to recalculate.</returns>
+    public static RecalcIntent? ForDocumentPeriods(int projectId, IEnumerable<CalculationTarget> targets)
+    {
+        ArgumentNullException.ThrowIfNull(targets);
+        DocumentPeriodsItem[] documents = [.. targets
+            .GroupBy(t => t.DocumentId)
+            .OrderBy(g => g.Key)
+            .Select(g => new DocumentPeriodsItem(g.Key, [.. g.Select(t => t.PeriodKey.Value).Distinct().Order()]))];
+        return documents.Length == 0
+            ? null
+            : Create(
+                DocumentPeriods,
+                Invariant($"project{projectId}:{string.Join(';', documents.Select(d => Invariant($"{d.DocumentId}={string.Join(',', d.PeriodKeys)}")))}"),
+                new DocumentPeriodsPayload(projectId, documents));
+    }
+
     /// <summary>Reads a payload.</summary>
     /// <typeparam name="T">Payload type of the kind.</typeparam>
     /// <param name="json">Stored payload.</param>
@@ -90,6 +119,12 @@ public static class RecalcIntents
     public sealed record SourceApprovalPayload(
         long DocumentId, int SheetDefId, int PeriodKey, SourceApprovalChange Change, int? UserId,
         ApprovedRecalculationOverride? ApprovedOverride);
+
+    /// <summary>Payload of <see cref="DocumentPeriods"/>.</summary>
+    public sealed record DocumentPeriodsPayload(int ProjectId, IReadOnlyList<DocumentPeriodsItem> Documents);
+
+    /// <summary>Periods of one document.</summary>
+    public sealed record DocumentPeriodsItem(long DocumentId, IReadOnlyList<int> PeriodKeys);
 }
 
 /// <summary>

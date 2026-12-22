@@ -29,6 +29,27 @@ public sealed class RecalcIntentsTests
         Assert.Equal(Of(7, new(7, "Act 1")), Of(7, new(7, "Act 1")));
     }
 
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait("Card", "integ-recalc-self-heal")]
+    public void Document_periods_name_every_pair_and_no_pairs_give_no_intent()
+    {
+        static CalculationTarget T(long document, int period) => new(document, new(period));
+
+        Assert.Null(RecalcIntents.ForDocumentPeriods(1, []));
+        var intent = RecalcIntents.ForDocumentPeriods(1, [T(5, 202602), T(4, 202601), T(5, 202601), T(5, 202602)]);
+        Assert.Equal(RecalcIntents.ForDocumentPeriods(1, [T(4, 202601), T(5, 202601), T(5, 202602)]), intent);
+        Assert.NotEqual(RecalcIntents.ForDocumentPeriods(1, [T(4, 202601), T(5, 202602)])!.DedupKey, intent!.DedupKey);
+        Assert.NotEqual(RecalcIntents.ForDocumentPeriods(2, [T(4, 202601), T(5, 202601), T(5, 202602)])!.DedupKey, intent.DedupKey);
+
+        var payload = RecalcIntents.Read<RecalcIntents.DocumentPeriodsPayload>(intent.PayloadJson);
+        Assert.Equal([(4L, 1), (5L, 2)], payload.Documents.Select(d => (d.DocumentId, d.PeriodKeys.Count)));
+
+        // Thousands of pairs still have a key of the allowed length.
+        var many = RecalcIntents.ForDocumentPeriods(1, Enumerable.Range(1, 5000).Select(d => T(d, 202601)));
+        Assert.InRange(many!.DedupKey.Length, 1, 200);
+    }
+
     /// <summary>Of a migration only the moment and the count for the log are not in the key: the job recalculates the whole project.</summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
