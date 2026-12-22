@@ -7447,9 +7447,9 @@ integ-access-gaps AC-19 (✎ 17.12): чинні передачі (не прос�
   автор) у тій самій транзакції і, коли читання з документа діє, злита задача `IRegistryImpactRecalculationJob` на
   кожен рік джерела (✎ B179 L2: `source-change-b{id}-y{year}`; затверджені аркуші Land не перераховуються, подані — з
   позначкою). Повтор того самого стану — `changed = false`, нічого не пише.
-- **`GET /api/v1/health/facts` → `calculations`** (додано): `hse400SourceState` (`any`|`approvedOnly`; `null` — зв'язки
-  немає), `hse400ApprovedMonths` (затверджених місяців обраного документа поточного року; `null` — зв'язки чи документа
-  немає), `hse400SourceWarning` (документ року є і зв'язка на `any` або на `approvedOnly` з незатвердженим місяцем, де є
+- **`GET /api/v1/health/facts` → `calculations`** (додано): `sourceDocumentState` (`any`|`approvedOnly`; `null` — зв'язки
+  немає), `sourceDocumentApprovedMonths` (затверджених місяців обраного документа поточного року; `null` — зв'язки чи документа
+  немає), `sourceDocumentWarning` (документ року є і зв'язка на `any` або на `approvedOnly` з незатвердженим місяцем, де є
   дані). `hse400CompositionSource` = `Binding`, коли ключ не задано, а значення дав біт зв'язки.
 - Порти: `IDocumentSourceBindingStore` (перелік, `UPDLOCK` зв'язки, обраний документ-джерело року з періодичністю проєкту й режимом погодження, роки джерела) і `IDocumentSourceFlagOverrides` (✎ P-0118-31/33: продукт завжди дає `null` — ключ виведено; порт лишається для тестів).
 - ✎ B179 L2 perf — порт `ISourceBindingGateInvalidation`: перемикач стану зв'язки після коміту скидає процесний кеш воріт

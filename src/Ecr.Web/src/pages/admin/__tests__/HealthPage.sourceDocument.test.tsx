@@ -8,7 +8,7 @@ vi.mock('@/shared/ui/notify', () => ({ showDone: vi.fn(), showApiError: vi.fn() 
 
 /**
  * ✎ B80 N6 (client ahead of N1): the HSE400 → Land link gate on the "System health" page — state (`any` /
- * `approvedOnly`), approved months and the `hse400SourceWarning` warning with text by state.
+ * `approvedOnly`), approved months and the `sourceDocumentWarning` warning with text by state.
  */
 const Facts = {
   productVersion: '1.4.2',
@@ -22,9 +22,9 @@ function facts(source: { state: string | null; months: number | null; warning: b
   return {
     ...Facts,
     calculations: {
-      hse400SourceState: source.state,
-      hse400ApprovedMonths: source.months,
-      hse400SourceWarning: source.warning,
+      sourceDocumentState: source.state,
+      sourceDocumentApprovedMonths: source.months,
+      sourceDocumentWarning: source.warning,
     },
   };
 }
@@ -56,7 +56,7 @@ function show(): void {
   );
 }
 
-const banner = (): Element | null => document.querySelector('[data-testid="health-hse400-source-warning"]');
+const banner = (): Element | null => document.querySelector('[data-testid="health-source-document-warning"]');
 
 /** The value text of the facts row "Land: HSE400 source gate" (the neighbor of the label in a key-value pair). */
 function sourceValue(): string {
@@ -127,6 +127,6 @@ describe('B80 N6: ворота джерела HSE400 → Land на сторін�
       checkedAt: null,
     } as never);
 
-    expect(text).toContain('Hse400SourceState: any · approved months: 3 · WARNING: unapproved source');
+    expect(text).toContain('SourceDocumentState: any · approved months: 3 · WARNING: unapproved source');
   });
 });

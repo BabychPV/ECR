@@ -106,7 +106,7 @@ export interface IssueItem {
    * `recalculate` (✎ issue-recalc-action): a sheet finding without a cell "methodology results are stale" — the action is not
    * "go to" (there is no place) but "Recalculate" (the same action as in the page action row); its `target` is `null`.
    */
-  readonly targetLabel: 'goTo' | 'openHse400' | 'recalculate';
+  readonly targetLabel: 'goTo' | 'openSource' | 'recalculate';
   /** Second action — show in the grid (for HSE400 — the cells waiting for it). */
   readonly secondary: IssueTarget | null;
   /** Technical (rule codes, formulas) — only in "Details". */
@@ -713,7 +713,7 @@ export function buildDocumentIssues(sources: IssueSources): DocumentIssues {
       atLeast: acc.atLeast,
       entries,
       target,
-      targetLabel: cause.kind === 'sourceDocument' || target?.type === 'source' ? 'openHse400' : 'goTo',
+      targetLabel: cause.kind === 'sourceDocument' || target?.type === 'source' ? 'openSource' : 'goTo',
       secondary: cause.kind === 'sourceDocument' ? firstCell : null,
       details: [
         // ✎ docvalue-missing-message: a known cause (no HSE400 composition) — a human-readable line, the code stays technical.
@@ -826,7 +826,7 @@ export function buildDocumentIssues(sources: IssueSources): DocumentIssues {
       atLeast: false,
       entries,
       target: entries[0]?.target ?? null,
-      targetLabel: sourceGate ? 'openHse400' : 'goTo',
+      targetLabel: sourceGate ? 'openSource' : 'goTo',
       secondary: null,
       details: [],
       calcMonths: [],

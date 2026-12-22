@@ -126,7 +126,7 @@ public sealed partial class SystemHealthStore(
 
         var freeGb = await ProbeAsync<long?>(_probes.FreeSpaceGb, ct).ConfigureAwait(false);
         var backup = await ProbeAsync<DateTime?>(_probes.LastBackupUtc, ct).ConfigureAwait(false);
-        var hse400Source = await SourceDocumentAsync(utcNow.Year, ct).ConfigureAwait(false);
+        var sourceDocument = await SourceDocumentAsync(utcNow.Year, ct).ConfigureAwait(false);
 
         return new SystemHealthSnapshot(
             new HealthJobCounts(jobs?.Running ?? 0, jobs?.Queued ?? 0, jobs?.Failed ?? 0),
@@ -134,7 +134,7 @@ public sealed partial class SystemHealthStore(
             freeGb is { } gb ? Math.Max(0, gb) : null,
             backup is { } b ? DateTime.SpecifyKind(b, DateTimeKind.Utc) : null,
             Latest(lastJobError, lastRunError, lastScheduleError),
-            hse400Source);
+            sourceDocument);
     }
 
     /// <summary>

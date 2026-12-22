@@ -184,28 +184,28 @@ public sealed record SystemFactsResponse(
     SystemFactsCalculationsDto Calculations);
 
 /// <summary>Прапори розрахунків цього процесу (B105).</summary>
-/// <param name="Hse400SourceState">
+/// <param name="SourceDocumentState">
 /// B80 (N1): стан-ворота джерела HSE400 — <c>any</c> або <c>approvedOnly</c>; <c>null</c> — джерела немає.
 /// </param>
-/// <param name="Hse400ApprovedMonths">
+/// <param name="SourceDocumentApprovedMonths">
 /// B80: затверджених місяців обраного документа HSE400 поточного року (0–12); <c>null</c> — зв'язки або документа
 /// поточного року немає.
 /// </param>
-/// <param name="Hse400SourceWarning">
+/// <param name="SourceDocumentWarning">
 /// B80: <c>true</c> — документ HSE400 поточного року є і зв'язка або ще на <c>any</c> (Land читає й незатверджене), або
 /// на <c>approvedOnly</c>, а місяць із введеними даними не затверджений (Land цього місяця без складу).
 /// </param>
 public sealed record SystemFactsCalculationsDto(
-    string? Hse400SourceState = null,
-    int? Hse400ApprovedMonths = null,
-    bool Hse400SourceWarning = false)
+    string? SourceDocumentState = null,
+    int? SourceDocumentApprovedMonths = null,
+    bool SourceDocumentWarning = false)
 {
     /// <summary>Факти джерела HSE400 зі знімка.</summary>
     /// <param name="snapshot">Знімок.</param>
     public static SystemFactsCalculationsDto Of(SystemHealthSnapshot snapshot)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
-        if (snapshot.Hse400Source is not { } facts)
+        if (snapshot.SourceDocument is not { } facts)
         {
             return new SystemFactsCalculationsDto();
         }

@@ -169,7 +169,7 @@ export function CalculationIssuesPanel({
   const causes = useMemo(() => buildIssueCauses(rows, tables), [rows, tables]);
   const [details, setDetails] = useState(false);
   // ✎ F13 P3-2: summary of "Open HSE400" — the document is missing or could not be opened (API refusal).
-  const [hse400State, setHse400State] = useState<'idle' | 'pending' | 'notFound' | 'failed'>('idle');
+  const [sourceOpenState, setSourceOpenState] = useState<'idle' | 'pending' | 'notFound' | 'failed'>('idle');
 
   if (causes.length === 0) return null;
 
@@ -188,13 +188,13 @@ export function CalculationIssuesPanel({
   };
 
   // ✎ no-hardcode PR11 (review L #1286): the source template's document that the server named for this cause.
-  const openHse400 = async (templateCode: string | null): Promise<void> => {
+  const openSource = async (templateCode: string | null): Promise<void> => {
     if (onOpenSourceDocument === undefined) return;
-    setHse400State('pending');
+    setSourceOpenState('pending');
     try {
-      setHse400State((await onOpenSourceDocument(templateCode)) ? 'idle' : 'notFound');
+      setSourceOpenState((await onOpenSourceDocument(templateCode)) ? 'idle' : 'notFound');
     } catch {
-      setHse400State('failed');
+      setSourceOpenState('failed');
     }
   };
 
@@ -294,13 +294,13 @@ export function CalculationIssuesPanel({
                     {t('document.calcIssues.source.changed.hint')}
                   </Text>
                 )}
-                {cause.kind === 'sourceDocument' && hse400State === 'notFound' && (
-                  <Text size="xs" data-testid="document-calc-issue-hse400-missing">
+                {cause.kind === 'sourceDocument' && sourceOpenState === 'notFound' && (
+                  <Text size="xs" data-testid="document-calc-issue-source-document-missing">
                     {t('document.calcIssues.hse400NotFound', { year: String(Math.trunc(periodKey / 100)) })}
                   </Text>
                 )}
-                {cause.kind === 'sourceDocument' && hse400State === 'failed' && (
-                  <Text size="xs" fw={600} role="alert" data-testid="document-calc-issue-hse400-failed">
+                {cause.kind === 'sourceDocument' && sourceOpenState === 'failed' && (
+                  <Text size="xs" fw={600} role="alert" data-testid="document-calc-issue-source-document-failed">
                     {t('document.calcIssues.hse400OpenFailed')}
                   </Text>
                 )}
@@ -310,10 +310,10 @@ export function CalculationIssuesPanel({
                   <Button
                     size="xs"
                     variant="light"
-                    data-testid="document-calc-issue-open-hse400"
-                    loading={hse400State === 'pending'}
+                    data-testid="document-calc-issue-open-source-document"
+                    loading={sourceOpenState === 'pending'}
                     aria-label={`${title} · ${t('document.calcIssues.openHse400')}`}
-                    onClick={() => void openHse400(cause.sourceTemplateCode ?? null)}
+                    onClick={() => void openSource(cause.sourceTemplateCode ?? null)}
                   >
                     {t('document.calcIssues.openHse400')}
                   </Button>

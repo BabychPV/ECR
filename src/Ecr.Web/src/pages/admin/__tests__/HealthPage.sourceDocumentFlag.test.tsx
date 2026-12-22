@@ -17,7 +17,7 @@ const Facts = {
   environment: 'Production',
   notificationTransport: { isConfigured: false, kind: null },
   logDirectory: null,
-  calculations: { hse400SourceState: 'any', hse400ApprovedMonths: 3, hse400SourceWarning: false },
+  calculations: { sourceDocumentState: 'any', sourceDocumentApprovedMonths: 3, sourceDocumentWarning: false },
 };
 
 function serve(facts: unknown): void {
@@ -70,6 +70,6 @@ describe('P4: прапора складу HSE400 на сторінці «Здо�
     });
 
     expect(text).not.toContain('Hse400ReadFromDocument');
-    expect(text).toContain('Hse400SourceState: any');
+    expect(text).toContain('SourceDocumentState: any');
   });
 });

@@ -32,7 +32,7 @@ public interface ISystemHealthStore
 /// копій немає або немає права читати <c>msdb</c>.
 /// </param>
 /// <param name="LastErrorAt">Момент останнього провалу задачі чи збору (UTC); <c>null</c> — не було.</param>
-/// <param name="Hse400Source">
+/// <param name="SourceDocument">
 /// B80 (N1): зв'язка HSE400 → склад газу Land; <c>null</c> — зв'язки немає (стан-ворота не визначено).
 /// </param>
 public sealed record SystemHealthSnapshot(
@@ -41,7 +41,7 @@ public sealed record SystemHealthSnapshot(
     long? FreeSpaceDataDiskGb,
     DateTime? LastBackupAt,
     DateTime? LastErrorAt,
-    HealthSourceDocumentFacts? Hse400Source = null);
+    HealthSourceDocumentFacts? SourceDocument = null);
 
 /// <summary>B80 (N1): факти зв'язки HSE400 → Land за поточний рік.</summary>
 /// <param name="ApprovedOnly">Стан-ворота — «лише затверджене».</param>

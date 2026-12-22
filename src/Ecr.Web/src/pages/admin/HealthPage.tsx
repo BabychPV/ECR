@@ -112,9 +112,9 @@ export function diagnostics({ ready, db, facts, checkedAt }: DiagnosticsInput): 
     const calculations = (facts as Partial<SystemFacts>).calculations;
     if (calculations !== undefined) {
       // ✎ B80 N6: the HSE400 → Land link gate (N1) — into the support copy, in the server language.
-      if (calculations.hse400SourceState != null) {
+      if (calculations.sourceDocumentState != null) {
         lines.push(
-          `Hse400SourceState: ${calculations.hse400SourceState} · approved months: ${calculations.hse400ApprovedMonths == null ? 'n/a' : String(calculations.hse400ApprovedMonths)}${calculations.hse400SourceWarning ? ' · WARNING: unapproved source' : ''}`,
+          `SourceDocumentState: ${calculations.sourceDocumentState} · approved months: ${calculations.sourceDocumentApprovedMonths == null ? 'n/a' : String(calculations.sourceDocumentApprovedMonths)}${calculations.sourceDocumentWarning ? ' · WARNING: unapproved source' : ''}`,
         );
       }
     }
@@ -412,7 +412,7 @@ export function HealthPage(): JSX.Element {
         {/* ✎ B80 N6: the current year's HSE400 document exists, but the Land source is not «clean»: the gate is still `any` (Land reads
             unapproved too) or `approvedOnly`, but the month with data is not approved (Land of this month has no composition).
             The text depends on the gate state; without a server flag there is no banner. */}
-        {hse400SourceBanner((facts.data as Partial<SystemFacts> | undefined)?.calculations)}
+        {sourceDocumentBanner((facts.data as Partial<SystemFacts> | undefined)?.calculations)}
 
         {/* ✎ access-gaps AC-19: handovers with a disabled issuer do not work — the count and rebinding to owners. */}
         <OrphanedAssignmentsBanner />
@@ -562,7 +562,7 @@ function factItems(facts: SystemFacts): { label: string; value: ReactNode }[] {
     // `null` — the log file is not written; `KeyValue` does not draw a pair without a value.
     { label: t('health.facts.logDirectory'), value: facts.logDirectory },
     // ✎ B80 N6: the HSE400 → Land link gate and approved months; no link — no row (`D15-06`).
-    { label: t('health.facts.hse400Source'), value: hse400Source(facts) },
+    { label: t('health.facts.hse400Source'), value: sourceDocument(facts) },
   ];
 }
 
@@ -572,9 +572,9 @@ type CalculationFacts = SystemFacts['calculations'];
  * ✎ B80 N6: «Approved months only · approved 11 of 12». `null` — no link or an old process without the field.
  * An unknown gate state is shown with the server label (like `hse400CompositionSource`), not an invented translation.
  */
-function hse400Source(facts: SystemFacts): string | null {
+function sourceDocument(facts: SystemFacts): string | null {
   const calculations = (facts as Partial<SystemFacts>).calculations;
-  const state = calculations?.hse400SourceState;
+  const state = calculations?.sourceDocumentState;
 
   if (calculations === undefined || state == null) return null;
 
@@ -584,23 +584,23 @@ function hse400Source(facts: SystemFacts): string | null {
       : state === 'any'
         ? t('health.facts.hse400Source.any')
         : state;
-  const months = calculations.hse400ApprovedMonths;
+  const months = calculations.sourceDocumentApprovedMonths;
 
   return months == null ? label : `${label} · ${t('health.facts.hse400Source.approvedMonths', { count: months })}`;
 }
 
 /** ✎ B80 N6: banner «HSE400 source for Land is not approved»; text depends on the gate state (`any` / `approvedOnly`). */
-function hse400SourceBanner(calculations: CalculationFacts | undefined): JSX.Element | null {
-  if (calculations?.hse400SourceWarning !== true) return null;
+function sourceDocumentBanner(calculations: CalculationFacts | undefined): JSX.Element | null {
+  if (calculations?.sourceDocumentWarning !== true) return null;
 
   return (
     <Banner
       tone="warning"
-      testId="health-hse400-source-warning"
+      testId="health-source-document-warning"
       title={t('health.hse400SourceWarning.title')}
       text={
         <Text size="sm">
-          {calculations.hse400SourceState === 'approvedOnly'
+          {calculations.sourceDocumentState === 'approvedOnly'
             ? t('health.hse400SourceWarning.textApprovedOnly')
             : t('health.hse400SourceWarning.textAny')}
         </Text>

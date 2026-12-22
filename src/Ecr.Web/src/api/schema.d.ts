@@ -60651,15 +60651,15 @@ export interface components {
              * @description B80: затверджених місяців обраного документа HSE400 поточного року (0–12); `null` — зв'язки або документа
              *     поточного року немає.
              */
-            hse400ApprovedMonths?: null | number;
+            sourceDocumentApprovedMonths?: null | number;
             /** @description B80 (N1): стан-ворота джерела HSE400 — `any` або `approvedOnly`; `null` — джерела немає. */
-            hse400SourceState?: null | string;
+            sourceDocumentState?: null | string;
             /**
              * @description B80: `true` — документ HSE400 поточного року є і зв'язка або ще на `any` (Land читає й незатверджене), або
              *     на `approvedOnly`, а місяць із введеними даними не затверджений (Land цього місяця без складу).
              * @default false
              */
-            hse400SourceWarning: boolean;
+            sourceDocumentWarning: boolean;
         };
         /** @description Стан БД: лише число й мітки часу, без шляхів чи імен. */
         SystemFactsDbDto: {
