@@ -138,6 +138,21 @@ public sealed class SaveCalculationBindingMarksTests
         Assert.Equal([202609], Assert.Single(_jobs).Periods);
     }
 
+    /// <summary>The change is saved: a browser closed at that moment does not leave the months without their recalculation.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage4)]
+    [Trait("Requirement", "fx-binding-change-marks-months")]
+    public async Task Recalculation_is_queued_also_when_the_request_is_cancelled_after_the_save()
+    {
+        Months(Month(100, 202609));
+        using var request = new CancellationTokenSource();
+
+        await Handler().HandleAsync(MethodologyId, ColumnDefId, "OUT1", "{}", true, request.Token);
+
+        await _trigger.Received(1).RequestSourceCascadeAsync(
+            100, 2026, Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<int>(), Arg.Is<CancellationToken>(token => !token.CanBeCanceled));
+    }
+
     /// <summary>Control: the same value again is no change at all; a binding that stays switched off alters nothing.</summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage4)]

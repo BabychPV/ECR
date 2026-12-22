@@ -98,6 +98,20 @@ public sealed class SetRowActivityFilterMarksTests
         await _uow.DidNotReceiveWithAnyArgs().SaveChangesAsync(default);
     }
 
+    /// <summary>The change is saved: a browser closed at that moment does not leave the months without their recalculation.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage4)]
+    [Trait("Requirement", "fx-row-filter-change-marks-months")]
+    public async Task Recalculation_is_queued_also_when_the_request_is_cancelled_after_the_save()
+    {
+        using var request = new CancellationTokenSource();
+
+        await SaveAsync(null, "STATUS:Running", MethodologyEngine.Formulas, request.Token);
+
+        await _trigger.Received(1).RequestSourceCascadeAsync(
+            100, 2026, Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<int>(), Arg.Is<CancellationToken>(token => !token.CanBeCanceled));
+    }
+
     /// <summary>Control: a script chooses its rows itself, so the change is recorded and no month is queued.</summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage4)]
@@ -110,7 +124,7 @@ public sealed class SetRowActivityFilterMarksTests
         Assert.Empty(_jobs);
     }
 
-    private async Task SaveAsync(string? before, string? after, MethodologyEngine engine)
+    private async Task SaveAsync(string? before, string? after, MethodologyEngine engine, CancellationToken ct = default)
     {
         var methodology = new Methodology(EcrCode.Create("M1"), Name("M1"));
         var version = new MethodologyVersion(methodology.Id, "1.0", CalculationLevel.Configuration, 1, _clock.UtcNow, engine: engine);
@@ -119,7 +133,7 @@ public sealed class SetRowActivityFilterMarksTests
         methodology.SetRowActivityFilter(before);
         _drafts.FindAsync(7, Arg.Any<CancellationToken>()).Returns(methodology);
 
-        await Handler().HandleAsync(7, after, CancellationToken.None);
+        await Handler().HandleAsync(7, after, ct);
         Assert.Equal(string.IsNullOrWhiteSpace(after) ? null : after.Trim(), methodology.RowActivityFilter);
     }
 
