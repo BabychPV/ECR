@@ -1,4 +1,4 @@
-import { lazy, memo, Suspense, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type JSX } from 'react';
+import { Fragment, lazy, memo, Suspense, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type JSX } from 'react';
 import { ActionIcon, Badge, Button, Group, Popover, Stack, Text, VisuallyHidden } from '@mantine/core';
 import { useMediaQuery } from '@mantine/hooks';
 import { RevoGrid } from '@revolist/react-datagrid';
@@ -346,6 +346,8 @@ import type { GridBindingRequest } from '@/features/piBinding/GridBindingHost';
 import { can, MeQueryKey, type MeDto } from '@/shared/session/useSession';
 import { GridHeight } from '@/features/grid/gridFitHeight';
 import { useTableQueryState } from './tableQueryState';
+import { FilterButtonFace } from './FilterButtonFace';
+import { useToolbarFit } from './toolbarFit';
 import { asViewOf, useTableQueryView, wholeTableOf } from './useTableQueryView';
 import type { QueryContext } from './tableQuery';
 import { EmptyQuery, isEmptyQuery, loadTableQueryEngine, nextSort, NoStaleRows, useTableQueryEngine } from './tableQueryBasics';
@@ -611,6 +613,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
     return positions;
   }, [listed, filteringManual, manualIndex]);
   const queryContextRef = useRef<QueryContext>({});
+  const filterRowsRef = useRef<HTMLDivElement>(null);
   const queryEngine = useTableQueryEngine(!isEmptyQuery(tableQuery));
   useEffect(() => {
     void loadTableQueryBar();
@@ -1692,7 +1695,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
     [fullSlice, tableQuery, changeQuery],
   );
   const focusGrid = useCallback(() => {
-    document.activeElement?.closest('[data-table-query-bar]')?.parentElement?.querySelector<HTMLElement>('revo-grid')?.focus();
+    document.activeElement?.closest('[data-grid-toolbar], [data-tq-rows]')?.parentElement?.querySelector<HTMLElement>('revo-grid')?.focus();
   }, []);
   // Shown rows that no longer match the conditions after edits (only with active filters): the row mark and the
   // "Refresh" indicator. ✎ fx-table-filter-row-hatch: from `pending` itself, not a deferred copy — the mark lands in the
@@ -3518,7 +3521,11 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   const narrowMedia = useMediaQuery(NarrowToolbarQuery, false, { getInitialValueInEffect: false }) === true;
   const midWidth = useMediaQuery(PanelNarrowQuery, false, { getInitialValueInEffect: false }) === true;
   const sidePanelOpen = useSidePanelOpen();
-  const narrowToolbar = narrowMedia || (midWidth && sidePanelOpen);
+  const narrowByWindow = narrowMedia || (midWidth && sidePanelOpen);
+  // Longer languages: the window is wide enough, the words are not short enough — measured on the toolbar itself.
+  const toolbarRef = useRef<HTMLDivElement>(null);
+  const tightToolbar = useToolbarFit(toolbarRef, !narrowByWindow && data !== undefined, language());
+  const narrowToolbar = narrowByWindow || tightToolbar;
   const [moreOpened, setMoreOpened] = useState(false);
   const addRowDenial = useMemo(() => (data === undefined ? null : addRowDenialOf(data)), [data]);
 
@@ -3688,8 +3695,9 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
        * colour, freezing; conditional buttons — at the end of the zone), row actions on the right; statuses — a separate status row under
        * the panel (constant height: the grid does not jump either).
        */}
-      <div className="ecr-grid-toolbar" data-grid-toolbar="" key={historyRevision}>
+      <div ref={toolbarRef} className="ecr-grid-toolbar" data-grid-toolbar="">
       <Group gap="xs" className="ecr-grid-toolbar-zone" data-grid-toolbar-zone="edit">
+        <Fragment key={`edit-${String(historyRevision)}`}>
         {/* ✎ AC-5 (doc-flow-ui-polish): the button is disabled — a short explanation why (the sheet is read-only / nothing to undo). */}
         <Button
           variant="default"
@@ -3744,78 +3752,40 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
             </Suspense>
           </Popover.Dropdown>
         </Popover>
-        {/* ✎ D-461: restore the formula in the selected manual cells (Delete does the same).
-            ✎ D-603: manual instead of PI — "Restore value from PI" (the same PATCH `null`). */}
-        {restorableCells.length > 0 && view !== undefined && (
-          <Button variant="default" onClick={restoreFormula} data-restore-formula>
-            {restoreLabelOf(overrideKindOf(view, restorableCells), restorableCells.length)}
-          </Button>
-        )}
-        {piBindTarget !== null && (
-          <Button
-            variant="default"
-            onClick={() => setPiBindRequest((previous) => ({ target: piBindTarget, seq: (previous?.seq ?? 0) + 1 }))}
-            data-pi-bind-cell=""
+        </Fragment>
+        {/* ✎ 22.12 (owner 11.12: no empty bands in the document): «+ Filter» stands here, not in a row of its own. It is outside the
+            keyed parts: they are rebuilt after every edit, which would close the open filter editor. */}
+        {baseView !== undefined && (
+          <Suspense
+            fallback={
+              <Button variant="default" className="ecr-tq-add" data-disabled tabIndex={-1} aria-hidden="true">
+                <FilterButtonFace />
+              </Button>
+            }
           >
-            {t('piBinding.bindRow')}
-          </Button>
-        )}
-        {piBindRequest !== null && (
-          <Suspense fallback={null}>
-            <GridBindingHost request={piBindRequest} onSaved={() => void refetchSlice()} />
+            <TableQueryBar
+              slice={baseView}
+              query={tableQuery}
+              onChange={changeQuery}
+              busy={serverQuery.busy}
+              failed={serverQuery.failed}
+              loadDistinct={longTable ? serverQuery.distinct : undefined}
+              shown={queryView.result?.matched ?? 0}
+              total={queryView.result?.total ?? 0}
+              staleCount={staleCount}
+              onRefresh={queryView.refresh}
+              onEscape={focusGrid}
+              context={queryContextRef.current}
+              hiddenRow={hiddenRowText}
+              onShowHiddenRow={showHiddenRow}
+              onDismissHiddenRow={dismissHiddenRow}
+              noMatch={noFilterMatch}
+              rowsRef={filterRowsRef}
+            />
           </Suspense>
         )}
-        {/*
-         * ⛔ `U-16`. The MAIN panel button stood here — "Save (N)", always
-         * visible and almost always disabled — and it contradicted the work
-         * model. The model is AUTOSAVE (`autosave.ts`, a per-document
-         * debounce): a correct edit after Enter arrives by itself, `pending`
-         * becomes empty, and the button stays "Save (0)" disabled. Its counter
-         * appeared exactly when the server REJECTED an edit — i.e. the label
-         * promised "this many changes await saving", and showed "this many changes
-         * failed to save".
-         *
-         * ⛔ The chosen model: autosave stays the ONLY way to
-         * save, and the button stops pretending that it does the saving. It
-         * appears ONLY when there is something to do by hand — when the last
-         * save was rejected and edits are still not accepted — and names what
-         * it really does: "Retry save (N)".
-         *
-         * ⚠ Exactly `saveStatus === 'error'`, not just `pending.size > 0`:
-         * between pressing Enter and the debounce firing, edits also lie in
-         * `pending`, and a "retry" button in that window would mean "repeat
-         * what has not been tried yet". That window is covered by the "saving"
-         * indicator next to it, not by the button.
-         *
-         * ⚠ Save behaviour is NOT changed: autosave is deliberate, and
-         * no call of it was removed here — only the label and the
-         * visibility of the button changed.
-         */}
-        {/*
-         * ⚠ `V-01`: and also when the last batch went through but rejected cells
-         * remain: autosave no longer carries them, so a retry is only by hand.
-         */}
-        {(((saveStatus === 'error' || failedSave) && !busyWaiting) || rejections.size > 0) && pending.size > 0 && (
-          <Button
-            loading={saveLoading}
-            onClick={() => {
-              if (isPending) return;
-              void save([...pending.values()]);
-            }}
-            data-testid="grid-retry-save"
-          >
-            {t('grid.retrySave', { count: pending.size })}
-          </Button>
-        )}
-        {/* ✎ fx-doc-workflow-ux AC-2 (A-07): a rejected edit cannot be retried — it can only be returned to the saved value. */}
-        {(((saveStatus === 'error' || failedSave) && !busyWaiting) || rejections.size > 0) && pending.size > 0 && (
-          <Button variant="default" onClick={discardUnsaved} data-testid="grid-discard-unsaved">
-            {t('grid.discardUnsaved', { count: pending.size })}
-          </Button>
-        )}
-
       </Group>
-      <Group gap="xs" className="ecr-grid-toolbar-zone ecr-grid-toolbar-zone--rows" data-grid-toolbar-zone="rows">
+      <Group gap="xs" className="ecr-grid-toolbar-zone ecr-grid-toolbar-zone--rows" data-grid-toolbar-zone="rows" key={`rows-${String(historyRevision)}`}>
         {/* ⛔ The button exists only where rows are added by the user, and disappears on
             reaching the ceiling. Shown in a `Fixed` table, it would promise what
             the server will reject: the row composition there is set by the template, and an "extra"
@@ -3898,28 +3868,9 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
           where the eye looks for "what is in the cell I am standing on". Under the grid it
           would be covered by the pinned totals row. */}
       {/* ✎ fx-live-b64-meds AC-3: the hint and the status row — in ONE row (status on the right), without a separate 28 px strip between the hint and the column headers. */}
-      {baseView !== undefined && (
-        <Suspense fallback={null}>
-          <TableQueryBar
-            slice={baseView}
-            query={tableQuery}
-            onChange={changeQuery}
-            busy={serverQuery.busy}
-            failed={serverQuery.failed}
-            loadDistinct={longTable ? serverQuery.distinct : undefined}
-            shown={queryView.result?.matched ?? 0}
-            total={queryView.result?.total ?? 0}
-            staleCount={staleCount}
-            onRefresh={queryView.refresh}
-            onEscape={focusGrid}
-            context={queryContextRef.current}
-            hiddenRow={hiddenRowText}
-            onShowHiddenRow={showHiddenRow}
-            onDismissHiddenRow={dismissHiddenRow}
-            noMatch={noFilterMatch}
-          />
-        </Suspense>
-      )}
+      {/* The rows of the table filter (chips, «no match»): nothing without a filter; with one, their height is kept from the first
+          paint, so a filter restored from the session does not move the grid when its lazy module arrives. */}
+      <div ref={filterRowsRef} className="ecr-tq-rows" data-tq-rows="" {...(isEmptyQuery(tableQuery) ? {} : { 'data-reserved': '' })} />
       {staleRows.size > 0 && (
         <VisuallyHidden id={staleRowsDescriptionId} data-row-stale-description="">
           {t('grid.query.rowStale')}
@@ -3941,7 +3892,10 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
       )}
 
       {/* ✎ fx-grid-toolbar-gap: the status row — UNDER the "Select a cell…" hint (constant height, buttons and grid do not move), not between the panel and the hint: there it left an empty ~60 px strip. */}
-      <Group gap="xs" className="ecr-grid-statusline" data-grid-statusline="">
+      {/* ⛔ 22.12: everything that comes and goes while a person works stands HERE, not in the toolbar: statuses, «Retry save», «Discard»,
+          «Restore formula», «Bind row». In the toolbar such a button wrapped it to a second line and the table jumped by 32 px exactly
+          when a save had failed. This line never wraps: long texts end with an ellipsis and have a `title`. */}
+      <Group gap="xs" wrap="nowrap" className="ecr-grid-statusline" data-grid-statusline="">
         {/*
          * ⚠ A visible indicator (`B-35`, `#38`): the operator must see whether
          * the edit reached the server, not guess from silence. `idle` is not
@@ -3956,12 +3910,12 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
          * (`W4.2`) for untouched Mantine colours.
          */}
         {pastesLoading > 0 && (
-          <Text size="xs" c="dimmed" role="status" data-paste-loading="">
+          <Text size="xs" c="dimmed" role="status" data-paste-loading="" title={t('grid.pasteLoading')}>
             {t('grid.pasteLoading')}
           </Text>
         )}
         {(saveStatus === 'saving' || saveStatus === 'saved') && !busyWaiting && (
-          <Text size="xs" c="dimmed" role="status" aria-live="polite" data-save-status={saveStatus}>
+          <Text size="xs" c="dimmed" role="status" aria-live="polite" data-save-status={saveStatus} title={t(saveStatus === 'saving' ? 'grid.saving' : 'grid.saved')}>
             {t(saveStatus === 'saving' ? 'grid.saving' : 'grid.saved')}
           </Text>
         )}
@@ -3981,7 +3935,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
         )}
         {/* ⚠ AN-123: neutral, like "saving", — not a failure colour. */}
         {busyWaiting && (
-          <Text size="xs" c="dimmed" role="status" aria-live="polite" data-save-status="waiting">
+          <Text size="xs" c="dimmed" role="status" aria-live="polite" data-save-status="waiting" title={t('grid.saveWaitingBusy')}>
             {t('grid.saveWaitingBusy')}
           </Text>
         )}
@@ -4002,7 +3956,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
          */}
         {/* ✎ fx-discard-chip: the chip — only while there are unsaved cells; after "Discard mine" `saveStatus` stays `error`, but there are no edits. */}
         {(((saveStatus === 'error' || failedSave) && !busyWaiting) || rejections.size > 0) && pending.size > 0 && (
-          <Badge color="statusError" variant="light" role="alert" data-save-status="error">
+          <Badge color="statusError" variant="light" role="alert" data-save-status="error" title={t('grid.saveFailedMark')}>
             {t('grid.saveFailedMark')}
           </Badge>
         )}
@@ -4025,20 +3979,91 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
          * it did not do.
          */}
         {recalc.outcome === 'running' && (
-          <Text size="xs" c="dimmed" role="status" aria-live="polite" data-recalc-status="running">
+          <Text size="xs" c="dimmed" role="status" aria-live="polite" data-recalc-status="running" title={t('grid.recalculating')}>
             {t('grid.recalculating')}
           </Text>
         )}
         {recalc.outcome === 'succeeded' && recalc.finishedAt !== null && (
-          <Text size="xs" c="dimmed" role="status" aria-live="polite" data-recalc-status="succeeded">
+          <Text size="xs" c="dimmed" role="status" aria-live="polite" data-recalc-status="succeeded" title={t('grid.recalculated', { time: recalc.finishedAt })}>
             {t('grid.recalculated', { time: recalc.finishedAt })}
           </Text>
         )}
         {recalc.outcome === 'failed' && (
-          <Badge color="statusWarning" variant="light" role="alert" data-recalc-status="failed">
+          <Badge color="statusWarning" variant="light" role="alert" data-recalc-status="failed" title={t('grid.recalcFailed')}>
             {t('grid.recalcFailed')}
           </Badge>
         )}
+        {/* ✎ D-461: restore the formula in the selected manual cells (Delete does the same).
+            ✎ D-603: manual instead of PI — "Restore value from PI" (the same PATCH `null`). */}
+        {restorableCells.length > 0 && view !== undefined && (
+          <Button variant="default" onClick={restoreFormula} data-restore-formula>
+            {restoreLabelOf(overrideKindOf(view, restorableCells), restorableCells.length)}
+          </Button>
+        )}
+        {piBindTarget !== null && (
+          <Button
+            variant="default"
+            onClick={() => setPiBindRequest((previous) => ({ target: piBindTarget, seq: (previous?.seq ?? 0) + 1 }))}
+            data-pi-bind-cell=""
+          >
+            {t('piBinding.bindRow')}
+          </Button>
+        )}
+        {piBindRequest !== null && (
+          <Suspense fallback={null}>
+            <GridBindingHost request={piBindRequest} onSaved={() => void refetchSlice()} />
+          </Suspense>
+        )}
+        {/*
+         * ⛔ `U-16`. The MAIN panel button stood here — "Save (N)", always
+         * visible and almost always disabled — and it contradicted the work
+         * model. The model is AUTOSAVE (`autosave.ts`, a per-document
+         * debounce): a correct edit after Enter arrives by itself, `pending`
+         * becomes empty, and the button stays "Save (0)" disabled. Its counter
+         * appeared exactly when the server REJECTED an edit — i.e. the label
+         * promised "this many changes await saving", and showed "this many changes
+         * failed to save".
+         *
+         * ⛔ The chosen model: autosave stays the ONLY way to
+         * save, and the button stops pretending that it does the saving. It
+         * appears ONLY when there is something to do by hand — when the last
+         * save was rejected and edits are still not accepted — and names what
+         * it really does: "Retry save (N)".
+         *
+         * ⚠ Exactly `saveStatus === 'error'`, not just `pending.size > 0`:
+         * between pressing Enter and the debounce firing, edits also lie in
+         * `pending`, and a "retry" button in that window would mean "repeat
+         * what has not been tried yet". That window is covered by the "saving"
+         * indicator next to it, not by the button.
+         *
+         * ⚠ Save behaviour is NOT changed: autosave is deliberate, and
+         * no call of it was removed here — only the label and the
+         * visibility of the button changed.
+         */}
+        {/*
+         * ⚠ `V-01`: and also when the last batch went through but rejected cells
+         * remain: autosave no longer carries them, so a retry is only by hand.
+         */}
+        {(((saveStatus === 'error' || failedSave) && !busyWaiting) || rejections.size > 0) && pending.size > 0 && (
+          <Button
+            loading={saveLoading}
+            onClick={() => {
+              if (isPending) return;
+              void save([...pending.values()]);
+            }}
+            title={t('grid.retrySave', { count: pending.size })}
+            data-testid="grid-retry-save"
+          >
+            {t('grid.retrySave', { count: pending.size })}
+          </Button>
+        )}
+        {/* ✎ fx-doc-workflow-ux AC-2 (A-07): a rejected edit cannot be retried — it can only be returned to the saved value. */}
+        {(((saveStatus === 'error' || failedSave) && !busyWaiting) || rejections.size > 0) && pending.size > 0 && (
+          <Button variant="default" onClick={discardUnsaved} title={t('grid.discardUnsaved', { count: pending.size })} data-testid="grid-discard-unsaved">
+            {t('grid.discardUnsaved', { count: pending.size })}
+          </Button>
+        )}
+
 
       </Group>
       </div>

@@ -149,7 +149,7 @@ async function show(): Promise<QueryClient> {
     { reactStrictMode: true },
   );
   await screen.findByTestId('revogrid-stub');
-  await screen.findByText('⟦grid.query.add⟧');
+  await waitFor(() => expect(document.querySelector('[data-tq-add]')).not.toBeNull()); // not its placeholder, which has the same words
   return client;
 }
 const pause = (ms: number): Promise<void> => act(() => new Promise<void>((resolve) => setTimeout(resolve, ms)));
@@ -157,7 +157,7 @@ const pause = (ms: number): Promise<void> => act(() => new Promise<void>((resolv
 describe('DocumentGrid: filter and sort of a table longer than one page', () => {
   it('one request per Apply, none per keystroke; the rows in view come by key; Clear gives the natural order back', async () => {
     await show();
-    fireEvent.click(screen.getByText('⟦grid.query.add⟧'));
+    fireEvent.click(document.querySelector('[data-tq-add]') as HTMLElement);
     fireEvent.click(await screen.findByText('H-V'));
     await waitFor(() => expect(document.querySelector('[data-tq-value]')).not.toBeNull());
     fireEvent.change(document.querySelector('[data-tq-operator]') as HTMLSelectElement, { target: { value: 'gt' } });
@@ -249,6 +249,10 @@ describe('DocumentGrid: filter and sort of a table longer than one page', () => 
     }, { timeout: 10_000 });
     expect(notes.errors).toBe(1);
     expect(document.querySelector('[data-tq-not-applied]')?.textContent).toContain('grid.query.notApplied');
+    // #1474: what comes and goes stands in the filter's one line (its height is reserved), never in the toolbar.
+    expect(document.querySelector('[data-tq-rows][data-reserved] [data-table-query-bar] [data-tq-retry]')).not.toBeNull();
+    expect(document.querySelector('[data-grid-toolbar] [data-tq-retry]')).toBeNull();
+    expect(document.querySelector('[data-tq-live]')?.textContent).toContain('grid.query.notApplied');
     expect(document.querySelector('[data-tq-chip="V"]')).not.toBeNull();
     expect(document.querySelector('[data-tq-count]')?.textContent).toBe('');
     expect(stored()).toEqual(AboveTen);
@@ -360,7 +364,7 @@ describe('DocumentGrid: filter and sort of a table longer than one page', () => 
 
   it('a search in the value list asks the server after a pause, once, and keeps what is ticked', async () => {
     await show();
-    fireEvent.click(screen.getByText('⟦grid.query.add⟧'));
+    fireEvent.click(document.querySelector('[data-tq-add]') as HTMLElement);
     fireEvent.click(await screen.findByText('H-S'));
     fireEvent.click(await screen.findByLabelText('Diesel (7)'));
     const input = document.querySelector<HTMLInputElement>('[data-tq-value-search]') as HTMLInputElement;
@@ -377,7 +381,7 @@ describe('DocumentGrid: filter and sort of a table longer than one page', () => 
 
   it('the set filter list is the server\'s: values of the whole column, «showing N of M»', async () => {
     await show();
-    fireEvent.click(screen.getByText('⟦grid.query.add⟧'));
+    fireEvent.click(document.querySelector('[data-tq-add]') as HTMLElement);
     fireEvent.click(await screen.findByText('H-S'));
     expect(await screen.findByLabelText('Diesel (7)')).toBeTruthy();
     expect(document.querySelector('[data-tq-truncated]')?.textContent).toContain('total=900');
