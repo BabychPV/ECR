@@ -58,16 +58,18 @@ export function useUnmatchedRows(
   periodKey: number,
   activeCopyId: number | null,
   canViewRun: boolean,
+  /** `false` — the period in the address is not the document's final one yet: nothing is read, `pending` stays `true`. */
+  fetchNow: boolean = true,
 ): UnmatchedRows {
-  const originals = useCalculationIssues(documentId, periodKey, null);
-  const copy = useCalculationIssues(documentId, periodKey, activeCopyId);
+  const originals = useCalculationIssues(documentId, periodKey, null, fetchNow);
+  const copy = useCalculationIssues(documentId, periodKey, activeCopyId, fetchNow);
   const run = useQuery({
     queryKey: [...calculationResultsKey(documentId, periodKey), 'run'],
     queryFn: () =>
       apiFetch<CalculationRunStatusDto>(
         `/api/v1/documents/${String(documentId)}/calculation-run?periodKey=${String(periodKey)}`,
       ),
-    enabled: canViewRun,
+    enabled: canViewRun && fetchNow,
     retry: false,
   });
 
