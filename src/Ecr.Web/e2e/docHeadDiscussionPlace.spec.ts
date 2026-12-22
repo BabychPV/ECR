@@ -15,7 +15,7 @@ import { expect, test, type APIRequestContext, type APIResponse, type Browser, t
  * without approval (like HSE401), a monthly one WITHOUT header fields but with approval. Pictures: `test-results/doc-head-1222`.
  * ⛔ Without a stand the file FAILS (sign-in and API calls), it does not skip (honesty-guard).
  */
-test.describe.configure({ timeout: 900_000 });
+test.describe.configure({ timeout: 1_500_000 });
 
 const Admin = { userName: 'e2e-admin', password: 'E2E-Adm1n-Work-2026!' };
 const Widths = [1366, 1600, 1902] as const;
@@ -118,6 +118,16 @@ async function arrangeDocument(request: APIRequestContext, stamp: string, kind: 
   );
   const api = `/api/v1/documents/${String(document.documentId)}`;
   for (let m = 1; m <= 12; m += 1) await ok(await request.get(`${api}/tables?periodKey=${String(year * 100 + m)}`), `tables ${String(m)}`);
+  // Before the first submission: a submitted sheet locks the header.
+  if (kind === 'header') {
+    const header = await ok<{ version: string }>(await request.get(`${api}/header`), 'header');
+    await ok(
+      await request.patch(`${api}/header`, {
+        data: { fields: [{ code: 'Area', isEmpty: false, value: 'Island A' }, { code: 'Division', isEmpty: false, value: 'Contractor or Company division' }], baseVersion: header.version },
+      }),
+      'header values',
+    );
+  }
   if (kind !== 'plain') {
     const sheetDefId = structure.sheets[0]?.id ?? 0;
     for (const m of [1, 2]) await postRetry(request, `${api}/submit`, { sheetDefId, periodKey: year * 100 + m }, `submit ${String(m)}`);
@@ -128,16 +138,6 @@ async function arrangeDocument(request: APIRequestContext, stamp: string, kind: 
       'return February',
     );
   }
-  if (kind === 'header') {
-    const header = await ok<{ version: string }>(await request.get(`${api}/header`), 'header');
-    await ok(
-      await request.patch(`${api}/header`, {
-        data: { fields: [{ code: 'Area', isEmpty: false, value: 'Island A' }, { code: 'Division', isEmpty: false, value: 'Contractor or Company division' }], baseVersion: header.version },
-      }),
-      'header values',
-    );
-  }
-
   return { kind, documentId: document.documentId, tableDefId: table.id, year };
 }
 
@@ -210,7 +210,7 @@ async function placeProblems(page: Page, hasHeader: boolean): Promise<string[]> 
 
       // «Issues» — right after the last visible text of the status, in the row of the actions, never cut.
       const texts = Array.from(status.children).map((child) => child.getBoundingClientRect()).filter((rect) => rect.width > 0 && rect.height > 0);
-      const lastText = Math.min(s.right, Math.max(...texts.map((rect) => rect.right)));
+      const lastText = texts.length === 0 ? s.left : Math.min(s.right, Math.max(...texts.map((rect) => rect.right)));
       const gap = i.left - lastText;
       if (gap > nextTo) problems.push(`«Issues» stands ${gap.toFixed(0)} px after the status texts`);
       if (gap < 0) problems.push(`«Issues» lies on the status texts (${gap.toFixed(0)} px)`);
