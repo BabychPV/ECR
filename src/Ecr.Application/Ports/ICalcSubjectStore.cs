@@ -259,7 +259,9 @@ public interface ICalcSubjectStore
 
     /// <summary>
     /// ✎ sync-months-outside-project (AC-2, AC-D): the last FINISHED run of each period of the subject (also periods whose
-    /// runs all failed and that have no <c>calc.CalcSubjectPeriod</c> row) with its rejected-row count. Three queries in all.
+    /// runs all failed and that have no <c>calc.CalcSubjectPeriod</c> row) with its rejected-row count. A run refused because the period was
+    /// approved or a newer run is current is not a failure of the shown numbers: the current run stands in for it. At most three
+    /// queries in all.
     /// </summary>
     /// <param name="subjectId">Subject.</param>
     /// <param name="ct">Cancellation.</param>
@@ -747,13 +749,17 @@ public sealed record CalcSubjectPeriodInfo(
 /// <param name="RunId">Run.</param>
 /// <param name="Failed">The run failed (its results, if any, were not written; the period keeps its previous current run).</param>
 /// <param name="FinishedAt">When it finished (UTC).</param>
-/// <param name="RowsRejected">Rejected rows recorded for the run.</param>
-public sealed record CalcSubjectAttemptInfo(int PeriodKey, long RunId, bool Failed, DateTime FinishedAt, int RowsRejected);
+/// <param name="RowsRejected">All rejected rows of the run (also those beyond <see cref="ICalcSubjectStore.MaxIssues"/> stored ones).</param>
+public sealed record CalcSubjectAttemptInfo(int PeriodKey, long RunId, bool Failed, DateTime FinishedAt, int RowsRejected)
+{
+    /// <summary>Known cause of the failure (<c>CalcSubjectRunFailure</c>); <c>null</c> — not failed or not known.</summary>
+    public string? Cause { get; init; }
+}
 
 /// <summary>✎ sync-months-outside-project (AC-2): rejected rows of a run.</summary>
 /// <param name="RunId">Run.</param>
 /// <param name="Failed">The run failed.</param>
-/// <param name="Total">All rejected rows recorded for the run.</param>
+/// <param name="Total">All rejected rows of the run (only the first <see cref="ICalcSubjectStore.MaxIssues"/> are stored).</param>
 /// <param name="Rows">The first rows by row number.</param>
 public sealed record CalcSubjectAttemptRejections(long RunId, bool Failed, int Total, IReadOnlyList<CalcSubjectRejectionRow> Rows);
 

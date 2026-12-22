@@ -199,6 +199,12 @@ public sealed class RunCalcSubjectHandler(
         {
             // ✎ fx-calc-subject-followups AC-2: будь-яка відмова (і 0409 з рушія чи сховища) — прогін Failed, а не вічний Running.
             // Прогін, який сховище вже завершило (погоджено / новіший актуальний), FailRunAsync не чіпає.
+            // ✎ sync-months-outside-project (AC-D): a known cause goes to the summary as a code - the screen names it, not the text.
+            if (CalcSubjectRunFailure.Of(ex) is { } failure)
+            {
+                summary = CalcSubjectRunFailure.WithCode(summary, failure);
+            }
+
             await store.FailRunAsync(runId, Trim(ex.Message), rejections, summary, clock.UtcNow, CancellationToken.None).ConfigureAwait(false);
             throw;
         }

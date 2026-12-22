@@ -119,11 +119,14 @@ public sealed partial class CalcSubjectService(
                 [.. found.Rows.Select(r => new CalcSubjectRejectionDto(r.RowNumber, r.RowKey, r.Rule, r.MissingSourceCode, r.MissingSourceName))]);
     }
 
-    /// <summary>✎ sync-months-outside-project: how many rejected rows one response lists (all are stored up to 1000).</summary>
+    /// <summary>✎ sync-months-outside-project: how many rejected rows one response lists (no more are stored).</summary>
     public const int MaxRejectedRows = 1_000;
 
     private static CalcSubjectAttemptDto? Attempt(CalcSubjectAttemptInfo? attempt)
-        => attempt is null ? null : new CalcSubjectAttemptDto(attempt.RunId, attempt.Failed, attempt.FinishedAt, attempt.RowsRejected);
+        => attempt is null ? null : new CalcSubjectAttemptDto(attempt.RunId, attempt.Failed, attempt.FinishedAt, attempt.RowsRejected)
+        {
+            Cause = attempt.Cause,
+        };
 
     /// <summary>Результати актуального прогону за період (до <see cref="MaxResultRows"/>).</summary>
     /// <param name="subjectId">Суб'єкт.</param>
@@ -363,14 +366,21 @@ public sealed record CalcSubjectPeriodDto(
 /// <param name="RunId">Run.</param>
 /// <param name="Failed">The run failed: nothing of it is current.</param>
 /// <param name="FinishedAt">When it finished (UTC).</param>
-/// <param name="RowsRejected">Rows the methodology rejected (each with a reason: <c>GET …/rejections</c>).</param>
-public sealed record CalcSubjectAttemptDto(long RunId, bool Failed, DateTime FinishedAt, int RowsRejected);
+/// <param name="RowsRejected">All rejected rows of the run (the first 1000 with a reason each: <c>GET …/rejections</c>).</param>
+public sealed record CalcSubjectAttemptDto(long RunId, bool Failed, DateTime FinishedAt, int RowsRejected)
+{
+    /// <summary>
+    /// Known cause of the failure: <c>sourceProjectMissing</c> or <c>sourceProjectArchived</c>; <c>null</c> — not failed or not
+    /// known (also runs stored before the code).
+    /// </summary>
+    public string? Cause { get; init; }
+}
 
 /// <summary>✎ sync-months-outside-project (AC-2): rejected rows of the last finished run of a month.</summary>
 /// <param name="RunId">Run; <c>null</c> — the month has no finished run.</param>
 /// <param name="Failed">The run failed.</param>
-/// <param name="Total">All rejected rows of the run.</param>
-/// <param name="Items">The rows by row number (up to the cap).</param>
+/// <param name="Total">All rejected rows of the run, also those that are not listed.</param>
+/// <param name="Items">The first rows by row number (1000 at most: no more are stored).</param>
 public sealed record CalcSubjectRejectionsDto(long? RunId, bool Failed, int Total, IReadOnlyList<CalcSubjectRejectionDto> Items);
 
 /// <summary>✎ sync-months-outside-project (AC-2): one rejected row.</summary>

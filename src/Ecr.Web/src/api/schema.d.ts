@@ -41935,6 +41935,11 @@ export interface components {
         };
         /** @description ✎ sync-months-outside-project (AC-D): the last finished run of a month. */
         CalcSubjectAttemptDto: {
+            /**
+             * @description Known cause of the failure: `sourceProjectMissing` or `sourceProjectArchived`; `null` — not failed or not
+             *     known (also runs stored before the code).
+             */
+            cause?: null | string;
             /** @description The run failed: nothing of it is current. */
             failed: boolean;
             /**
@@ -41944,7 +41949,7 @@ export interface components {
             finishedAt: string;
             /**
              * Format: int32
-             * @description Rows the methodology rejected (each with a reason: `GET …/rejections`).
+             * @description All rejected rows of the run (the first 1000 with a reason each: `GET …/rejections`).
              */
             rowsRejected: number;
             /**
@@ -42115,7 +42120,7 @@ export interface components {
         CalcSubjectRejectionsDto: {
             /** @description The run failed. */
             failed: boolean;
-            /** @description The rows by row number (up to the cap). */
+            /** @description The first rows by row number (1000 at most: no more are stored). */
             items: components["schemas"]["CalcSubjectRejectionDto"][];
             /**
              * Format: int64
@@ -42124,7 +42129,7 @@ export interface components {
             runId: null | number;
             /**
              * Format: int32
-             * @description All rejected rows of the run.
+             * @description All rejected rows of the run, also those that are not listed.
              */
             total: number;
         };

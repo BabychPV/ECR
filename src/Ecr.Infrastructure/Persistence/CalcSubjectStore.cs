@@ -141,7 +141,7 @@ public sealed class CalcSubjectStore(
 
             if (status.Count > 0 && status[0] == (byte)CalcSubjectPeriodStatus.Approved)
             {
-                run.Complete("Failed", utcNow, summaryJson, $"Період {periodKey} погоджено: результати незмінні.");
+                run.Complete("Failed", utcNow, CalcSubjectRunFailure.WithCode(summaryJson, CalcSubjectRunFailure.PeriodApproved), $"Період {periodKey} погоджено: результати незмінні.");
                 await db.SaveChangesAsync(ct).ConfigureAwait(false);
                 await tx.CommitAsync(ct).ConfigureAwait(false);
                 return CalcSubjectCompleteOutcome.PeriodApproved;
@@ -157,7 +157,7 @@ public sealed class CalcSubjectStore(
                 .ConfigureAwait(false);
             if (newer is { } newerId)
             {
-                run.Complete("Failed", utcNow, summaryJson, $"Актуальний уже новіший прогін {newerId}: результати цього не записано.");
+                run.Complete("Failed", utcNow, CalcSubjectRunFailure.WithCode(summaryJson, CalcSubjectRunFailure.NewerRunCurrent), $"Актуальний уже новіший прогін {newerId}: результати цього не записано.");
                 await db.SaveChangesAsync(ct).ConfigureAwait(false);
                 await tx.CommitAsync(ct).ConfigureAwait(false);
                 return CalcSubjectCompleteOutcome.NewerRunCurrent;
@@ -486,53 +486,86 @@ public sealed class CalcSubjectStore(
     /// <inheritdoc />
     public async Task<IReadOnlyList<CalcSubjectAttemptInfo>> LastAttemptsAsync(int subjectId, CancellationToken ct)
     {
+        var runs = await AttemptRunsAsync(subjectId, null, ct).ConfigureAwait(false);
+
+        // The summary holds the full count; a run without a summary is counted by its stored rows.
+        var uncounted = runs.Where(r => r.RowsRejected is null).Select(r => r.Id).ToList();
+        var stored = uncounted.Count == 0
+            ? []
+            : await db.CalculationIssues.AsNoTracking()
+                .Where(i => i.CalcSubjectId == subjectId && uncounted.Contains(i.CalculationRunId)
+                            && i.Kind == CalculationIssue.CategoryRuleRejectedKind)
+                .GroupBy(i => i.CalculationRunId)
+                .Select(g => new { RunId = g.Key, Count = g.Count() })
+                .ToDictionaryAsync(x => x.RunId, x => x.Count, ct)
+                .ConfigureAwait(false);
+        return [.. runs.OrderByDescending(r => r.PeriodKey).Select(r => new CalcSubjectAttemptInfo(
+            r.PeriodKey, r.Id, r.Failed, r.FinishedAt, r.RowsRejected ?? stored.GetValueOrDefault(r.Id)) { Cause = r.Failure })];
+    }
+
+    /// <summary>
+    /// The run that speaks for each period: the last finished one; if it was REFUSED (the period was approved or a newer run is current —
+    /// nothing written, the shown numbers are the right ones), the current run. Refusals stored before the code
+    /// (<see cref="CalcSubjectRunFailure"/>) are recognised by the approval: a run cannot start in an approved period, so a failed run that
+    /// finished after the approval changes nothing about the approved numbers.
+    /// </summary>
+    private async Task<List<AttemptRun>> AttemptRunsAsync(int subjectId, int? periodKey, CancellationToken ct)
+    {
         // IX_CalculationRun_CalcSubject (CalcSubjectId, PeriodKey): one seek per subject, not per period.
-        var lastIds = await db.CalculationRuns.AsNoTracking()
-            .Where(r => r.CalcSubjectId == subjectId && r.PeriodKey != null && r.FinishedAt != null)
-            .GroupBy(r => r.PeriodKey)
-            .Select(g => g.Max(r => r.Id))
-            .ToListAsync(ct)
-            .ConfigureAwait(false);
+        var ofSubject = db.CalculationRuns.AsNoTracking()
+            .Where(r => r.CalcSubjectId == subjectId && r.PeriodKey != null && r.FinishedAt != null && (periodKey == null || r.PeriodKey == periodKey));
+        var lastIds = await ofSubject.GroupBy(r => r.PeriodKey).Select(g => g.Max(r => r.Id)).ToListAsync(ct).ConfigureAwait(false);
         if (lastIds.Count == 0)
         {
             return [];
         }
 
-        var runs = await db.CalculationRuns.AsNoTracking()
-            .Where(r => r.CalcSubjectId == subjectId && lastIds.Contains(r.Id))
-            .Select(r => new { r.Id, PeriodKey = r.PeriodKey!.Value, r.Status, FinishedAt = r.FinishedAt!.Value })
+        var rows = await ofSubject
+            .Where(r => lastIds.Contains(r.Id) || r.Status == CalculationRun.CurrentStatus)
+            .Select(r => new
+            {
+                r.Id,
+                PeriodKey = r.PeriodKey!.Value,
+                r.Status,
+                FinishedAt = r.FinishedAt!.Value,
+                r.ModulesProfileJson,
+                ApprovedAt = db.CalcSubjectPeriods
+                    .Where(p => p.CalcSubjectId == subjectId && p.PeriodKey == r.PeriodKey && p.Status == CalcSubjectPeriodStatus.Approved)
+                    .Select(p => p.ApprovedAt)
+                    .FirstOrDefault(),
+            })
             .ToListAsync(ct)
             .ConfigureAwait(false);
-        var rejected = await db.CalculationIssues.AsNoTracking()
-            .Where(i => i.CalcSubjectId == subjectId && lastIds.Contains(i.CalculationRunId)
-                        && i.Kind == CalculationIssue.CategoryRuleRejectedKind)
-            .GroupBy(i => i.CalculationRunId)
-            .Select(g => new { RunId = g.Key, Count = g.Count() })
-            .ToDictionaryAsync(x => x.RunId, x => x.Count, ct)
-            .ConfigureAwait(false);
-        return [.. runs.OrderByDescending(r => r.PeriodKey).Select(r => new CalcSubjectAttemptInfo(
-            r.PeriodKey, r.Id, r.Status == FailedStatus, r.FinishedAt, rejected.GetValueOrDefault(r.Id)))];
+        return
+        [
+            .. rows.GroupBy(r => r.PeriodKey).Select(period =>
+            {
+                var last = period.MaxBy(r => r.Id)!;
+                var refused = last.Status == FailedStatus
+                              && (CalcSubjectRunFailure.IsRefusal(CalcSubjectRunFailure.Read(last.ModulesProfileJson).Failure)
+                                  || last.FinishedAt >= last.ApprovedAt);
+                var run = refused ? period.FirstOrDefault(r => r.Status == CalculationRun.CurrentStatus) ?? last : last;
+                var (failure, rowsRejected) = CalcSubjectRunFailure.Read(run.ModulesProfileJson);
+                return new AttemptRun(run.Id, run.PeriodKey, run.Status == FailedStatus, run.FinishedAt, failure, rowsRejected);
+            }),
+        ];
     }
+
+    private sealed record AttemptRun(long Id, int PeriodKey, bool Failed, DateTime FinishedAt, string? Failure, int? RowsRejected);
 
     /// <inheritdoc />
     public async Task<CalcSubjectAttemptRejections?> LastAttemptRejectionsAsync(
         int subjectId, int periodKey, int maxRows, CancellationToken ct)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxRows);
-        var run = await db.CalculationRuns.AsNoTracking()
-            .Where(r => r.CalcSubjectId == subjectId && r.PeriodKey == periodKey && r.FinishedAt != null)
-            .OrderByDescending(r => r.Id)
-            .Select(r => new { r.Id, r.Status })
-            .FirstOrDefaultAsync(ct)
-            .ConfigureAwait(false);
-        if (run is null)
+        if (await AttemptRunsAsync(subjectId, periodKey, ct).ConfigureAwait(false) is not [var run])
         {
             return null;
         }
 
         var issues = db.CalculationIssues.AsNoTracking()
             .Where(i => i.CalculationRunId == run.Id && i.CalcSubjectId == subjectId && i.Kind == CalculationIssue.CategoryRuleRejectedKind);
-        var total = await issues.CountAsync(ct).ConfigureAwait(false);
+        var total = run.RowsRejected ?? await issues.CountAsync(ct).ConfigureAwait(false);
         var rows = await issues
             .OrderBy(i => i.RowNumber).ThenBy(i => i.Id)
             .Take(maxRows)
@@ -554,7 +587,7 @@ public sealed class CalcSubjectStore(
             .ToDictionary(g => g.Key, g => g.First().NameL10n, StringComparer.OrdinalIgnoreCase);
         return new CalcSubjectAttemptRejections(
             run.Id,
-            run.Status == FailedStatus,
+            run.Failed,
             total,
             [.. rows.Select(r => new CalcSubjectRejectionRow(
                 r.RowNumber, r.RowKey, r.Reason, r.Source, r.Source is { } code ? names.GetValueOrDefault(code) : null))]);

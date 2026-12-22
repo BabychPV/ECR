@@ -2598,6 +2598,13 @@
       "CalcSubjectAttemptDto": {
         "description": "✎ sync-months-outside-project (AC-D): the last finished run of a month.",
         "properties": {
+          "cause": {
+            "description": "Known cause of the failure: `sourceProjectMissing` or `sourceProjectArchived`; `null` — not failed or not\nknown (also runs stored before the code).",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "failed": {
             "description": "The run failed: nothing of it is current.",
             "type": "boolean"
@@ -2608,7 +2615,7 @@
             "type": "string"
           },
           "rowsRejected": {
-            "description": "Rows the methodology rejected (each with a reason: `GET …/rejections`).",
+            "description": "All rejected rows of the run (the first 1000 with a reason each: `GET …/rejections`).",
             "format": "int32",
             "type": "integer"
           },
@@ -2974,7 +2981,7 @@
             "type": "boolean"
           },
           "items": {
-            "description": "The rows by row number (up to the cap).",
+            "description": "The first rows by row number (1000 at most: no more are stored).",
             "items": {
               "$ref": "#/components/schemas/CalcSubjectRejectionDto"
             },
@@ -2989,7 +2996,7 @@
             ]
           },
           "total": {
-            "description": "All rejected rows of the run.",
+            "description": "All rejected rows of the run, also those that are not listed.",
             "format": "int32",
             "type": "integer"
           }
