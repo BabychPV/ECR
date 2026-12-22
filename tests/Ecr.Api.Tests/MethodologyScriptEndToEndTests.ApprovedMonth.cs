@@ -74,14 +74,14 @@ public sealed partial class MethodologyScriptEndToEndTests
             .SingleAsync().ConfigureAwait(false);
     }
 
-    private static async Task<Created> NextVersionAsync(HttpClient client, Created from, string number)
+    private static async Task<Created> NextVersionAsync(HttpClient client, Created previous, string number)
     {
         var version = await JsonAsync(
             await client.PostAsJsonAsync(
-                new Uri($"/api/v1/methodologies/{from.MethodologyId}/versions", UriKind.Relative),
-                new { versionNumber = number, copyFromVersionId = from.VersionId, level = "Configuration", engine = "Script" }).ConfigureAwait(false),
+                new Uri($"/api/v1/methodologies/{previous.MethodologyId}/versions", UriKind.Relative),
+                new { versionNumber = number, copyFromVersionId = previous.VersionId, level = "Configuration", engine = "Script" }).ConfigureAwait(false),
             HttpStatusCode.OK).ConfigureAwait(false);
-        return from with { VersionId = version.GetProperty("id").GetInt32() };
+        return previous with { VersionId = version.GetProperty("id").GetInt32() };
     }
 
     private static async Task<(HttpStatusCode Status, string Body)> PublishRawAsync(HttpClient client, Created m, string effectiveFrom)
