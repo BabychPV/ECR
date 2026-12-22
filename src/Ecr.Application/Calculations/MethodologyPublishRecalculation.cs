@@ -111,42 +111,25 @@ public static partial class MethodologyPublishRecalculation
                 .ListBoundDocumentPeriodsAsync(methodology.Id, range.From, range.Before, ct)
                 .ConfigureAwait(false);
             var targets = InRange(methodology, version, candidates);
-            var jobs = 0;
-            var queuedPeriods = 0;
-            var failedPeriods = 0;
-            foreach (var group in targets
-                         .GroupBy(t => (t.DocumentId, t.PeriodKey.Year))
-                         .OrderBy(g => g.Key.DocumentId).ThenBy(g => g.Key.Year))
-            {
-                // One document failing to enqueue (race, transient DB error) does not stop the rest.
-                try
-                {
-                    var queued = await trigger
-                        .RequestSourceCascadeAsync(
-                            group.Key.DocumentId, group.Key.Year, [.. group.Select(t => t.PeriodKey.Value)], SourceHop, ct)
-                        .ConfigureAwait(false);
-                    if (queued.JobId is not null)
+            var queued = await DocumentYearRecalculation
+                .EnqueueAsync(
+                    trigger, targets,
+                    (ex, documentId, year) =>
                     {
-                        jobs++;
-                        queuedPeriods += queued.Periods.Count;
-                    }
-                }
-                catch (Exception ex) when (ex is not OutOfMemoryException and not OperationCanceledException)
-                {
-                    failedPeriods += group.Count();
-                    if (log is not null)
-                    {
-                        LogDocumentFailed(log, ex, methodology.Id, version.Id, group.Key.DocumentId, group.Key.Year);
-                    }
-                }
-            }
+                        if (log is not null)
+                        {
+                            LogDocumentFailed(log, ex, methodology.Id, version.Id, documentId, year);
+                        }
+                    },
+                    ct)
+                .ConfigureAwait(false);
 
             if (log is not null)
             {
-                LogQueued(log, methodology.Id, version.Id, range.From, range.Before, targets.Count, jobs);
+                LogQueued(log, methodology.Id, version.Id, range.From, range.Before, targets.Count, queued.QueuedJobs);
             }
 
-            return new PublishRecalculationOutcome(queuedPeriods, jobs, failedPeriods, Failed: false);
+            return queued;
         }
         catch (Exception ex) when (ex is not OutOfMemoryException and not OperationCanceledException)
         {
@@ -158,9 +141,6 @@ public static partial class MethodologyPublishRecalculation
             return new PublishRecalculationOutcome(0, 0, 0, Failed: true);
         }
     }
-
-    /// <summary>Hop of the queued jobs: the first link, like a registry change (<c>RegistryImpactRecalculationJob</c>).</summary>
-    internal const int SourceHop = 1;
 
     [LoggerMessage(EventId = 7341, Level = LogLevel.Information,
         Message = "Methodology {MethodologyId} version {VersionId} published: range {From}..{Before} (empty = open), {Targets} document periods, {Queued} document-year jobs queued.")]
