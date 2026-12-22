@@ -74,6 +74,9 @@ interface ServerRow {
 /** Rows the server holds when the document is opened again; `null` - the rows as they were. */
 let serverRows: readonly ServerRow[] | null = null;
 
+/** The table read waits for this: a large table on a slow server. */
+let tableRead: Promise<void> = Promise.resolve();
+
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
     status,
@@ -138,6 +141,7 @@ function stubServer(meUserId: number, signedIn = false): void {
 
       // Table slice: row versions are checked against it.
       if (/\/tables\/\d+(\/compact)?$/u.test(url)) {
+        await tableRead;
         return json({
           columns: [],
           rows: serverRows?.map((row, ordinal) => ({ ...row, isOrphaned: false, label: null, ordinal, rowKind: 'Item' })) ?? [
@@ -268,6 +272,7 @@ async function documentShown(): Promise<void> {
 
 beforeEach(() => {
   serverRows = null;
+  tableRead = Promise.resolve();
   setLoginRedirect(() => {});
   window.history.replaceState(null, '', `/documents/${String(DocumentId)}`);
 });
@@ -387,8 +392,8 @@ describe('відновлення незбережених правок післ�
       // ⛔ The refusal is next to the values, not in the one-line summary that does not show them.
       expect(screen.queryByRole('button', { name: '⟦document.restoreEdits.discard⟧' })).toBeNull();
       fireEvent.click(screen.getByRole('button', { name: '⟦document.notices.details⟧' }));
-      const values = await screen.findAllByTestId('restore-edits-value', {}, { timeout: SettleTimeout });
-      expect(values.map((value) => value.textContent)).toEqual(['r1 · A: 5', 'r2 · B: 6', 'r3 · C: 7']);
+      const values = await screen.findByTestId('restore-edits-values', {}, { timeout: SettleTimeout });
+      expect(values.textContent).toBe('r1 · A: 5\nr2 · B: 6\nr3 · C: 7');
       fireEvent.click(screen.getByRole('button', { name: '⟦document.restoreEdits.discard⟧' }));
 
       await waitFor(() => {
@@ -571,7 +576,7 @@ describe('fx-e2e-grid-unload-leave: the answer to the last request was seen by n
   );
 
   it(
-    'a paste of 640 cells that was saved whole: no banner, although the trace holds only 500 of them',
+    'a paste of 640 cells that was saved whole: no banner, nothing is reported as lost',
     async () => {
       stubServer(Owner, true);
       const { unmount } = renderHook(() => useDocumentPending(DocumentId, Owner), { wrapper });
@@ -596,6 +601,88 @@ describe('fx-e2e-grid-unload-leave: the answer to the last request was seen by n
       // ⛔ Mutation: count what did not fit as lost - "only 0 of 140 changes were kept".
       await waitFor(() => expect(traceKeys(sessionStorage)).toEqual([]), { timeout: SettleTimeout });
       expect(screen.queryByTestId('notice-restore-edits')).toBeNull();
+    },
+    SlowEnvTimeout,
+  );
+
+  it(
+    'more values than the trace holds: the one-line notice and the result both say how many were not kept',
+    async () => {
+      stubServer(Owner, true);
+      const { unmount } = renderHook(() => useDocumentPending(DocumentId, Owner), { wrapper });
+      putPendingEdits(
+        TableInstanceId,
+        PeriodKey,
+        Array.from({ length: 5100 }, (_, index) => ({
+          rowKey: `p${String(index)}`,
+          columnCode: 'A',
+          value: '5',
+          isEmpty: false,
+          baseVersion: null,
+        })),
+      );
+      window.dispatchEvent(new Event('beforeunload', { cancelable: true }));
+      window.dispatchEvent(new Event('pagehide'));
+      cancelAutosave();
+      unmount();
+      resetPending();
+      cleanup();
+
+      show(`/documents/${String(DocumentId)}`);
+      await documentShown();
+      const partial = '⟦document.restoreEdits.partial (count=5000, total=5100)⟧';
+
+      // ⛔ Mutation: name it only in the details - "Restore" erases the trace, and 100 values are never mentioned.
+      const offer = await screen.findByTestId('notice-restore-edits', {}, { timeout: SettleTimeout });
+      expect(offer.textContent).toContain(partial);
+      fireEvent.click(screen.getByRole('button', { name: '⟦document.restoreEdits.apply⟧' }));
+      const result = await screen.findByTestId('notice-restore-result', {}, { timeout: SettleTimeout });
+      expect(result.textContent).toContain(partial);
+    },
+    SlowEnvTimeout,
+  );
+
+  it(
+    'the page is left while "Restore" is still reading the table: the trace stays, nothing goes to another document',
+    async () => {
+      stubServer(Owner, true);
+      leaveWithUnconfirmedEdit();
+      show(`/documents/${String(DocumentId)}`);
+      await documentShown();
+      await screen.findByTestId('notice-restore-edits', {}, { timeout: SettleTimeout });
+
+      let answer = (): void => undefined;
+      tableRead = new Promise((resolve) => {
+        answer = resolve;
+      });
+      const reads = (): number => vi.mocked(fetch).mock.calls.filter(([url]) => /\/tables\/\d+/u.test(String(url))).length;
+      const before = reads();
+      fireEvent.click(screen.getByRole('button', { name: '⟦document.restoreEdits.apply⟧' }));
+      await waitFor(() => expect(reads()).toBeGreaterThan(before));
+      cleanup();
+      answer();
+      await new Promise((resolve) => setTimeout(resolve, 50));
+
+      // ⛔ Mutation: do not check after the read - the trace is erased, the edits are in a store nobody shows.
+      expect(traceKeys(sessionStorage)).toHaveLength(1);
+      expect(pendingSlices()).toHaveLength(0);
+    },
+    SlowEnvTimeout,
+  );
+
+  it(
+    'a trace written by the previous client (one key per user) is offered after the update',
+    async () => {
+      stubServer(Owner, true);
+      const edits = [{ rowKey: 'r1', columnCode: 'A', value: '5', isEmpty: false, baseVersion: BaseVersion }];
+      const old = { documentId: DocumentId, count: 1, from: '/', slices: [{ tableInstanceId: TableInstanceId, periodKey: PeriodKey, edits }] };
+      sessionStorage.setItem(`ecr.lostEdits.v2:${String(Owner)}`, JSON.stringify(old));
+
+      await restore();
+
+      // ⛔ Mutation: do not read the old key - an edit that failed during the update is lost after signing in again.
+      expect(pendingValues()).toEqual([['A', '5', BaseVersion]]);
+      expect(traceKeys(sessionStorage)).toEqual([]);
     },
     SlowEnvTimeout,
   );

@@ -5,7 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cancelAutosave, holdRejectedEdits, resetFailedSaves, scheduleAutosave, useDocumentPending } from '../autosave';
 import { buildRequest, patchCells } from '../cellPatchRequest';
 import { peekLostEdits, recordLostEdits } from '../lostEdits';
-import { planRestore } from '../restoreEdits';
+import { dropSavedEdits, planRestore } from '../restoreEdits';
 import type { TableSliceDto } from '@/api/types';
 import { putPendingEdit, putPendingEdits, resetPending } from '../pendingStore';
 import type { PendingEdit } from '../useCellPatch';
@@ -91,8 +91,8 @@ function leave(): void {
 }
 
 /** Rows whose body alone is larger than the browser's `keepalive` limit (64 KiB). */
-function hugeBatch(): PendingEdit[] {
-  return Array.from({ length: 2000 }, (_, index) => ({
+function hugeBatch(length = 2000): PendingEdit[] {
+  return Array.from({ length }, (_, index) => ({
     rowKey: `00000000-0000-0000-0000-${String(index).padStart(12, '0')}`,
     columnCode: 'C1',
     value: '12345.6789',
@@ -318,14 +318,41 @@ describe('AC-D: the answer after leaving is seen by nobody, so the edit leaves a
     expect(values(1)).toEqual([6]);
   });
 
-  it('at the bound the newest 500 values are kept, and the trace says how many did not fit', () => {
-    leaveWith(1, hugeBatch().slice(0, 500));
+  it('at the bound the values of the last leave go first, and the trace says how many did not fit', () => {
+    leaveWith(1, hugeBatch(5000));
     leaveWith(1, [{ ...edit, value: 6 }]);
 
     const trace = peekLostEdits(Owner, 1);
-    expect(values(1)).toHaveLength(500);
+    expect(values(1)).toHaveLength(5000);
     expect(values(1)[0]).toBe(6);
-    expect(trace?.count).toBe(501);
+    expect(trace?.count).toBe(5001);
+  });
+
+  it.each([
+    [640, [100, 100]],
+    [5000, [0, 100]],
+  ])('100 refused values, then a paste of %i cells that was saved: the refused ones are still named', (pasted, expected) => {
+    const refused = hugeBatch(100).map((item) => ({ ...item, rowKey: `old-${item.rowKey}` }));
+    leaveWith(1, refused);
+    leaveWith(1, hugeBatch(pasted));
+
+    const rows = hugeBatch(pasted).map((item) => ({ rowKey: item.rowKey, rowVersion: 'v2', cells: { C1: item.value } }));
+    const missing = dropSavedEdits(peekLostEdits(Owner, 1)?.slices ?? [], () => ({ columns: [], rows }) as unknown as TableSliceDto);
+
+    // [values to restore, all values not on the server]
+    // ⛔ Mutation: take what did not fit for saved together with the paste - the 100 refused values vanish.
+    const kept = missing.reduce((sum, slice) => sum + slice.edits.length, 0);
+    expect([kept, kept + missing.reduce((sum, slice) => sum + (slice.dropped ?? 0), 0)]).toEqual(expected);
+  });
+
+  it('a trace of the previous client does not displace a newer one, and its number of lost edits is kept', () => {
+    leaveWith(1, [{ ...edit, rowKey: 'r2', value: 6 }]);
+    const slices = [{ tableInstanceId: 4, periodKey: PeriodKey, edits: [edit] }];
+    sessionStorage.setItem(`ecr.lostEdits.v2:${String(Owner)}`, JSON.stringify({ documentId: 1, count: 3, from: '/', slices }));
+
+    expect(values(1)).toEqual([6, 5]);
+    expect(peekLostEdits(Owner, 1)?.count).toBe(4);
+    expect(sessionStorage.length).toBe(1);
   });
 
   it('a value typed over the one in flight is not a conflict with the own save', () => {
