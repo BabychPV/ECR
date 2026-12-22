@@ -1,12 +1,12 @@
 import { createElement } from 'react';
 import { notifications } from '@mantine/notifications';
-import type { TableSliceDto } from '@/api/types';
 import { formatNumber } from '@/shared/format';
 import { t } from '@/shared/i18n';
 import { notificationCloseButtonProps } from '@/shared/ui/notify';
 import type { PendingEdit } from './cellPatchRequest';
 import { withKnownVersions } from './knownVersions';
 import { cellKey, currentDocumentId, pendingSlice, subscribePending, wasSent } from './pendingStore';
+import { PatchCellsMaxCells, stopOf, type PartResult, type PartsOutcome, type SaveInPartsOptions } from './saveInParts';
 
 /*
  * ⛔ PSS-17 (human decision #12, 20.11): a batch of edits larger than the server ceiling is SPLIT into parts instead of being
@@ -15,21 +15,13 @@ import { cellKey, currentDocumentId, pendingSlice, subscribePending, wasSent } f
  *
  * ⚠ A separate module, not in `DocumentGrid.tsx`: BOTH slice savers split — the grid (`save`) and the document
  * on behalf of an unmounted grid (`autosave.ts`, `saveOrphanSlice`); if they diverged, "over the ceiling" would be saved only
- * from the screen. The module is in the document page's static graph (like `autosave.ts`), so it pulls in only cheap things.
+ * from the screen. Both call `saveInParts.ts`, which loads this module only for a batch above the ceiling (grid chunk budget).
  *
  * ⚠ What is NOT here. Validation of the whole paste happens before the first part, as before, and not in this module: `planPaste` (rights,
  * "the system calculates", ambiguous numbers — the whole buffer or nothing), the manual-value reason dialogs and
  * confirmation (one per batch), `computedEditsOf` in the saver (computed cells — before the split). The batch
  * arrives here already validated; the parts only carry it.
  */
-
-/**
- * Ceiling of cells per `PATCH …/cells` — a mirror of `PatchCellsRequest.MaxCells` (`WR-11`).
- *
- * ⚠ The ceiling is not exposed in the contract (OpenAPI) — only in the failure text (`err.ECR-REQ-0422.patchTooLarge`, `max`).
- * So — one constant here, and both the split and the guard in tests take it (`patchParts.test.ts`, reads the `.cs`).
- */
-export const PatchCellsMaxCells = 50_000;
 
 /**
  * Splits the slice's edits into parts of ≤ `max` cells.
@@ -83,58 +75,6 @@ export function splitIntoParts(edits: readonly PendingEdit[], max: number = Patc
 }
 
 /**
- * What happened to one part.
- *
- * - `saved` — the server accepted;
- * - `refused` — rejection (the reason has already been shown by the saver: grid banner or toast);
- * - `waiting` — "data busy", the retry is already scheduled (`scheduleBusyRetry`): the person does not see an error, only the
- *   "waiting" state — and the text about the rest must say exactly that, not "see the error".
- */
-export type PartResult = 'saved' | 'refused' | 'waiting';
-
-/** Summary of saving in parts. */
-export interface PartsOutcome {
-  /** Cells in the batch. */
-  readonly total: number;
-  /** Cells the server ACCEPTED (sum of successful parts). */
-  readonly saved: number;
-  /**
-   * Cells that did NOT go because the person has already changed or cancelled them while the previous parts were running: their new value
-   * will be carried by regular autosave as soon as the rows free up.
-   */
-  readonly superseded: number;
-  /** Parts in the batch. */
-  readonly parts: number;
-  /** Number (from zero) of the part where we stopped; `null` — all passed. */
-  readonly failedPart: number | null;
-  /** Why we stopped; `null` — did not stop. `left` — the document was closed in the middle of the batch. */
-  readonly stoppedBy: 'refused' | 'waiting' | 'left' | null;
-}
-
-interface SaveInPartsOptions {
-  /** The slice — for reconciling unsent parts with the store and for one toast per slice. */
-  readonly tableInstanceId: number;
-  readonly periodKey: number;
-  /**
-   * The slice cache at the moment of sending a PART: the previous part's response has already raised the row versions in it
-   * (`applyPatchLocally`), and the next takes them from there (`B-09`, `withKnownVersions`).
-   */
-  readonly slice: () => TableSliceDto | undefined;
-  /** Versions the person chose explicitly ("Keep mine") — as in the saver. */
-  readonly versionOverrides?: ReadonlyMap<string, string> | undefined;
-  /** Part ceiling (tests); by default — `PatchCellsMaxCells`. */
-  readonly max?: number;
-}
-
-/** How many batches in parts are currently running (for `flushAutosaveAndSettle`: exit waits while a batch is running). */
-let running = 0;
-
-/** Whether at least one batch in parts is currently running. */
-export function isSavingInParts(): boolean {
-  return running > 0;
-}
-
-/**
  * Sends a batch in parts SEQUENTIALLY: the next one only after the previous one's response.
  *
  * ⛔ Not in parallel: each part is a separate write transaction on the server (up to ~6 s per 50 000 cells), and a bunch
@@ -160,78 +100,66 @@ export function isSavingInParts(): boolean {
  * pasted values — saved and unsaved. Ctrl+Z reverts both groups (the saved one — with a new write,
  * the unsaved one — by replacement in the store), i.e. exactly what the person sees.
  *
+ * ⛔ This module is loaded on demand, so the person could cancel a cell or close the document while it was on its way: the FIRST
+ * part is reconciled like the others, and `document` is the one open when the save began.
+ *
  * @param send Sends ONE part and returns what happened to it (it shows a failure itself — grid banner or toast).
  */
-export async function saveInParts(
+export async function sendParts(
   edits: readonly PendingEdit[],
   send: (part: PendingEdit[]) => Promise<PartResult>,
   options: SaveInPartsOptions,
+  document: number | null,
 ): Promise<PartsOutcome> {
   const parts = splitIntoParts(edits, options.max);
   const total = edits.length;
   const id = sliceIdOf(options.tableInstanceId, options.periodKey);
 
-  if (parts.length <= 1) {
-    const result = parts.length === 0 ? 'saved' : await send(parts[0] ?? []);
-    const saved = result === 'saved' ? total : 0;
-
-    return { total, saved, superseded: 0, parts: parts.length, failedPart: result === 'saved' ? null : 0, stoppedBy: stopOf(result) };
-  }
-
   // A new batch in parts in the same slice — the old "not saved" count is no longer about that.
   clearPartialNotice(id);
   const report = reportParts(total);
-  const document = currentDocumentId();
-  running += 1;
 
-  try {
-    // Rows already sent by previous parts: "Keep mine" for them is stale — the response raised the version.
-    const sentRows = new Set<string>();
-    let saved = 0;
-    let superseded = 0;
+  // Rows already sent by previous parts: "Keep mine" for them is stale — the response raised the version.
+  const sentRows = new Set<string>();
+  let saved = 0;
+  let superseded = 0;
 
-    for (const [index, raw] of parts.entries()) {
-      let part = raw;
-
-      if (index > 0) {
-        if (currentDocumentId() !== document) {
-          const outcome = finish(total, saved, superseded, parts.length, index, 'left');
-          report.stopped(outcome);
-          return outcome;
-        }
-
-        const still = stillPending(raw, options.tableInstanceId, options.periodKey);
-        superseded += raw.length - still.length;
-        part = withKnownVersions(still, options.slice(), withoutRows(options.versionOverrides, sentRows));
-        if (part.length === 0) {
-          report.progress(saved, total - superseded);
-          continue;
-        }
-      }
-
-      for (const edit of part) sentRows.add(edit.rowKey);
-
-      const result = await send(part);
-      if (result !== 'saved') {
-        const outcome = finish(total, saved, superseded, parts.length, index, stopOf(result));
-        const unsent = parts.slice(index).flat();
-        report.stopped(outcome);
-        if (saved > 0) showPartialNotice(id, options.tableInstanceId, options.periodKey, outcome, unsent);
-
-        return outcome;
-      }
-
-      saved += part.length;
-      report.progress(saved, total - superseded);
+  for (const [index, raw] of parts.entries()) {
+    if (currentDocumentId() !== document) {
+      const outcome = finish(total, saved, superseded, parts.length, index, 'left');
+      report.stopped(outcome);
+      return outcome;
     }
 
-    const outcome = finish(total, saved, superseded, parts.length, null, null);
-    report.finished(outcome);
+    const still = stillPending(raw, options.tableInstanceId, options.periodKey);
+    superseded += raw.length - still.length;
+    // The saver has just given the first part its versions; the next ones take them from the previous response.
+    const part = index === 0 ? still : withKnownVersions(still, options.slice(), withoutRows(options.versionOverrides, sentRows));
+    if (part.length === 0) {
+      report.progress(saved, total - superseded);
+      continue;
+    }
 
-    return outcome;
-  } finally {
-    running -= 1;
+    for (const edit of part) sentRows.add(edit.rowKey);
+
+    const result = await send(part);
+    if (result !== 'saved') {
+      const outcome = finish(total, saved, superseded, parts.length, index, stopOf(result));
+      const unsent = parts.slice(index).flat();
+      report.stopped(outcome);
+      if (saved > 0) showPartialNotice(id, options.tableInstanceId, options.periodKey, outcome, unsent);
+
+      return outcome;
+    }
+
+    saved += part.length;
+    report.progress(saved, total - superseded);
   }
+
+  const outcome = finish(total, saved, superseded, parts.length, null, null);
+  report.finished(outcome);
+
+  return outcome;
 }
 
 function finish(
@@ -245,11 +173,7 @@ function finish(
   return { total, saved, superseded, parts, failedPart, stoppedBy };
 }
 
-function stopOf(result: PartResult): PartsOutcome['stoppedBy'] {
-  return result === 'saved' ? null : result;
-}
-
-/** Edits of the part that still lie in the store with the same value (see M2 in the `saveInParts` comment). */
+/** Edits of the part that still lie in the store with the same value (see M2 in the `sendParts` comment). */
 function stillPending(part: readonly PendingEdit[], tableInstanceId: number, periodKey: number): PendingEdit[] {
   const pending = pendingSlice(tableInstanceId, periodKey);
 

@@ -5,8 +5,9 @@ import { notifications } from '@mantine/notifications';
 import type { TableSliceDto } from '@/api/types';
 import { buildRequest, type PendingEdit } from '../cellPatchRequest';
 import { planPaste } from '../clipboard';
-import { PatchCellsMaxCells, saveInParts, splitIntoParts, type PartResult } from '../patchParts';
-import { discardPendingRows, openDocument, putPendingEdits, resetPending } from '../pendingStore';
+import { splitIntoParts } from '../patchParts';
+import { PatchCellsMaxCells, saveInParts, type PartResult } from '../saveInParts';
+import { discardPendingEdit, discardPendingRows, openDocument, putPendingEdits, resetPending } from '../pendingStore';
 
 /**
  * PSS-17 (human decision #12): a batch above the server ceiling is SPLIT into sequential parts of ≤ 50,000 cells.
@@ -218,6 +219,19 @@ describe('PSS-17: saveInParts', () => {
     resetPending();
   });
 
+  it('what the person cancelled while the split was loading is not sent, also from the first part', async () => {
+    const batch = stored(edits(1020, 50));
+    const sent: PendingEdit[] = [];
+    const done = saveInParts(batch, (part) => (sent.push(...part), Promise.resolve('saved')), options);
+    const cancelled = batch[0] as PendingEdit;
+    discardPendingEdit(Table, Period, cancelled);
+
+    const outcome = await done;
+    expect(sent).not.toContain(cancelled);
+    expect(sent).toHaveLength(batch.length - 1);
+    expect(outcome.superseded).toBe(1);
+  });
+
   it('частини йдуть ПОСЛІДОВНО: наступна — лише після відповіді попередньої; хід — у ввічливій області', async () => {
     const batch = stored(edits(2000, 60));
     const started: number[] = [];
@@ -234,8 +248,7 @@ describe('PSS-17: saveInParts', () => {
       options,
     );
 
-    await Promise.resolve();
-    expect(started).toEqual([49_980]);
+    await vi.waitFor(() => expect(started).toEqual([49_980]));
     // Until the first one responds — the second has not started.
     await new Promise((resolve) => setTimeout(resolve, 10));
     expect(started).toEqual([49_980]);

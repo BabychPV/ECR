@@ -38,7 +38,7 @@ import { withKnownVersions } from './knownVersions';
 import { loadedSliceOf, sliceForRows } from './paging/pagedRows';
 import { computedEditsOf, rejectionMarksOf } from './saveErrors';
 import { beginInFlight, deferUntilInFlightSettles, hasInFlight, splitByInFlight } from './inFlightEdits';
-import { isSavingInParts, saveInParts, type PartResult } from './patchParts';
+import { isSavingInParts, saveInParts, type PartResult } from './saveInParts';
 import {
   applyPatchLocally,
   bodyBytes,

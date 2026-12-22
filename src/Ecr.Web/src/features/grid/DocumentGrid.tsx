@@ -29,7 +29,7 @@ import { cellFormatOf, withCellFormat } from './conditionalAppearance';
 import type { ColourTarget } from './CellColorMenu';
 import './cellColorMenuBar.css';
 import { useCellStyles } from './useCellStyles';
-import { OptimisticMaxCells, areaChunks, areaOf, colourableCells, headerStyleProps, scopeRange, userStyleOf, withRowStyle, withUserStyle, type StyleScope } from './userCellStyle';
+import { colourableCells, headerStyleProps, scopeRange, userStyleOf, withRowStyle, withUserStyle, type StyleScope } from './userCellStyle';
 import { cellDisplayMemo, cellText, isNumericColumn, isTextColumnType, sameColumnValue } from './cellValue';
 import { columnIndexOf, rowIndexOf } from './rowIndex';
 import { planPaste, type PasteRejection } from './clipboard';
@@ -144,6 +144,8 @@ const SaveErrorAlert = lazy(async () => ({ default: (await import('./GridNoticeB
 const RoundedNotice = lazy(async () => ({ default: (await import('./GridNoticeBlocks')).RoundedNotice }));
 const PatchNoticesAlert = lazy(async () => ({ default: (await import('./GridNoticeBlocks')).PatchNoticesAlert }));
 const NoReasons: readonly RejectedCellReason[] = [];
+/** The right of “Bind to PI…” — the same as in the builder's “PI” tab (`TemplateVersionPage` → `canManagePiBindings`). */
+const PiBindPermission = 'Integration.Manage';
 // ✎ D-603: "Bind to PI…" — the dialog host loads with the first click.
 const GridBindingHost = lazy(() => import('@/features/piBinding/GridBindingHost'));
 // ✎ doc-header-1366-4 (PSS-20 budget, the RowLockDialog chunk pulls in the grid): colour palette is a lazy module; while loading -
@@ -202,7 +204,7 @@ import {
   useFailedSave,
 } from './autosave';
 import { beginInFlight, deferUntilInFlightSettles, inFlightEdit, splitByInFlight } from './inFlightEdits';
-import { saveInParts, type PartResult } from './patchParts';
+import { saveInParts, type PartResult } from './saveInParts';
 import { createGridRowsCache, RowLabelProp, rowLabelOf, type GridRow } from './gridRowModels';
 import { GridAriaPlugin } from './gridAria';
 import { attachStickyGroupLabels, withHeaderGroups } from './headerGroups';
@@ -281,7 +283,7 @@ import {
 } from './gridTotals';
 import { AsyncBoundary } from '@/shared/ui/AsyncBoundary';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
-import { showWarning } from '@/shared/ui/notify';
+import { showApiError, showWarning } from '@/shared/ui/notify';
 import {
   computedEditsOf,
   deniedCellReasons,
@@ -340,7 +342,6 @@ import { localized } from '@/shared/i18n/localized';
 import { withRowLockMarks } from '@/features/rowLocks/gridRowLockMarks';
 import { activeLocksByRow, belongsTo } from '@/features/rowLocks/rowLockModel';
 import { useRowLocks } from '@/features/rowLocks/useRowLocks';
-import { gridBindingTargetOf, PiBindPermission } from '@/features/piBinding/gridBindingTarget';
 import type { GridBindingRequest } from '@/features/piBinding/GridBindingHost';
 import { can, MeQueryKey, type MeDto } from '@/shared/session/useSession';
 import { GridHeight } from '@/features/grid/gridFitHeight';
@@ -656,16 +657,10 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
       // Server: `""` — clear, `null` — do not touch. "No fill"/"Automatic" = `""`.
       const value = hex ?? '';
       const style = target === 'fill' ? { backgroundHex: value } : { foregroundHex: value };
-      const area = areaOf(view, styleSelection, styleOffset, styleScope);
-      // Optimistic update — only for small areas; a large one waits for the server response and the slice re-read.
-      const cells = colourableCells(view, styleRange, styleOffset, area === null ? Number.POSITIVE_INFINITY : OptimisticMaxCells + 1);
-
-      cellStyles.mutate({
-        cells: area !== null && cells.length > OptimisticMaxCells ? [] : cells.map((cell) => ({ ...cell, ...style })),
-        // Row/column/table — one PATCH with `scope` (the server expands it and gives a partial refusal).
-        areas: area === null ? null : areaChunks(view, area),
-        style,
-      });
+      void import('./cellStylesMutation').then(
+        (module) => cellStyles.mutate(module.colourVariables(view, styleSelection, styleRange, styleOffset, styleScope, style)),
+        showApiError,
+      );
     },
     [canColour, cellStyles, view, styleSelection, styleScope, styleOffset, styleRange],
   );
@@ -2485,12 +2480,17 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   // ⚠ The profile is only from the cache (`enabled: false`): the app shell already reads it; the grid sends no extra `GET /me`.
   const me = useQuery<MeDto>({ queryKey: MeQueryKey, enabled: false }).data;
   const canBindPi = Array.isArray(me?.permissions) && can(me, PiBindPermission);
+  // Only who may bind loads what decides whether the selected cell can be bound (grid chunk budget).
+  const [bindTarget, setBindTarget] = useState<typeof import('@/features/piBinding/gridBindingTarget') | null>(null);
+  useEffect(() => {
+    if (canBindPi) void import('@/features/piBinding/gridBindingTarget').then(setBindTarget, () => undefined);
+  }, [canBindPi]);
   const [piBindRequest, setPiBindRequest] = useState<GridBindingRequest | null>(null);
   const piBindTarget = useMemo(
     () =>
-      !canBindPi || view === undefined
+      !canBindPi || view === undefined || bindTarget === null
         ? null
-        : gridBindingTargetOf({
+        : bindTarget.gridBindingTargetOf({
             slice: view,
             tableDefId,
             columnMonths,
@@ -2498,7 +2498,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
             labelOffset: styleOffset,
             rowLabel: (rowKey) => rowDisplayName(view, rowKey),
           }),
-    [canBindPi, view, tableDefId, columnMonths, styleSelection, styleOffset],
+    [canBindPi, bindTarget, view, tableDefId, columnMonths, styleSelection, styleOffset],
   );
 
   /**
