@@ -140,7 +140,79 @@ public sealed class MonthOwnerPrefetchReadsTests(SqlServerFixture sql)
         static string Text(MonthOwnerCellRow c) => System.Text.Json.JsonSerializer.Serialize(c);
     }
 
+    /// <summary>
+    /// perf-doc-open-slow-panel-reads F2: the calculated owner cells are the ones of the query it replaces, a deleted row excluded.
+    /// </summary>
+    /// <param name="periods">Owner months.</param>
+    /// <param name="anchor">Whether January is read as the anchor of the year.</param>
+    [Theory]
+    [InlineData(new[] { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12 }, true)]
+    [InlineData(new[] { 11, 4 }, true)]
+    [InlineData(new[] { 1, 12 }, false)]
+    public async Task Calculated_owner_cells_are_the_ones_of_the_query_it_replaces(int[] periods, bool anchor)
+    {
+        var s = await ArrangeAsync(3);
+        await MakeCalculatedAsync(s);
+        await AddOthersAsync(s, 2);
+        await using var db = sql.CreateContext();
+        await db.TableRows.Where(r => r.PeriodKeyValue == Period(4) && r.Id == db.TableRows
+                .Where(x => x.PeriodKeyValue == Period(4) && x.TableInstanceId == s.Instances[4]).Min(x => x.Id))
+            .ExecuteUpdateAsync(u => u.SetProperty(r => r.IsDeleted, true));
+        int[] keys = [.. periods.Select(Period)];
+        int[] tables = [s.Document.TableDefId];
+        int[] anchors = anchor ? [Period(1)] : [];
+
+        var expected = await MonthRoutedCellStore.OwnerComputedCellsQuery(db, s.Document.DocumentId, keys, tables, anchors).ToListAsync();
+        var actual = await MonthRoutedCellStore.OwnerComputedCellsOfDocumentAsync(
+            db, s.Document.DocumentId, keys, tables, anchors, CancellationToken.None);
+
+        Assert.NotEmpty(expected);
+        Assert.Equal(Texts(expected), Texts(actual));
+
+        static IEnumerable<string> Texts(IEnumerable<MonthOwnerCellRow> cells)
+            => cells.Select(c => System.Text.Json.JsonSerializer.Serialize(c)).Order(StringComparer.Ordinal);
+    }
+
+    /// <summary>F2, the ceiling: 50 other documents of the same tables do not change what is read.</summary>
+    [Fact]
+    public async Task Calculated_owner_cells_are_read_only_from_rows_of_their_own_document()
+    {
+        var large = await ArrangeAsync(Large);
+        await MakeCalculatedAsync(large);
+        var small = await ArrangeAsync(Small);
+        await MakeCalculatedAsync(small);
+        await AddOthersAsync(large, 1);
+        var largeRead = await CalculatedCommandAsync(large);
+        var smallRead = await CalculatedCommandAsync(small);
+        var one = await RowsReadAsync(first: largeRead, measured: largeRead);
+
+        await AddOthersAsync(large, OtherDocuments - 1);
+        var many = await RowsReadAsync(first: smallRead, measured: largeRead);
+
+        var detail = $"1 other: {one}\n50 others, compiled for the small document: {many}";
+        Assert.True(one.Rows >= 12 * Large && one.Instances >= 12, detail);
+        Assert.True(many.WithinTenPercentOf(one), detail);
+    }
+
     // ───────────────────────────── helpers ─────────────────────────────
+
+    /// <summary>All columns with a number become calculated ones; what the periods hold does not change.</summary>
+    private static async Task MakeCalculatedAsync(Scene s)
+    {
+        await using var db = s.Builder.CreateContext();
+        await db.ColumnDefs.Where(c => c.TableDefId == s.Document.TableDefId && c.DataType == CellDataType.Decimal)
+            .ExecuteUpdateAsync(u => u.SetProperty(c => c.DataType, CellDataType.Calculated));
+    }
+
+    private async Task<Recorded> CalculatedCommandAsync(Scene s)
+    {
+        var recorder = new Recorder();
+        await using var db = sql.CreateContext(recorder);
+        _ = await MonthRoutedCellStore.OwnerComputedCellsOfDocumentAsync(
+            db, s.Document.DocumentId, [.. Enumerable.Range(1, 12).Select(Period)], [s.Document.TableDefId], [Period(1)],
+            CancellationToken.None);
+        return Assert.Single(recorder.Commands);
+    }
 
     private sealed record Scene(TestDocumentBuilder Builder, TestDocument Document, IReadOnlyDictionary<int, long> Instances);
 
