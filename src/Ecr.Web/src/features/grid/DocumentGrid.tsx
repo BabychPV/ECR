@@ -1,4 +1,4 @@
-import { lazy, memo, Suspense, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type JSX } from 'react';
+import { Fragment, lazy, memo, Suspense, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type JSX } from 'react';
 import { ActionIcon, Badge, Button, Group, Popover, Stack, Text } from '@mantine/core';
 import { useMediaQuery } from '@mantine/hooks';
 import { RevoGrid } from '@revolist/react-datagrid';
@@ -649,6 +649,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   // query key does not change; stored values, `Ordinal`, `RowKey` are untouched). Edited values come from `queryContextRef`.
   const [tableQuery, setTableQuery] = useTableQueryState(tableDefId);
   const queryContextRef = useRef<QueryContext>({});
+  const filterRowsRef = useRef<HTMLDivElement>(null);
   const queryEngine = useTableQueryEngine(!isEmptyQuery(tableQuery));
   useEffect(() => {
     void loadTableQueryBar();
@@ -1735,7 +1736,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
     [fullSlice, tableQuery, setTableQuery],
   );
   const focusGrid = useCallback(() => {
-    document.activeElement?.closest('[data-table-query-bar]')?.parentElement?.querySelector<HTMLElement>('revo-grid')?.focus();
+    document.activeElement?.closest('[data-grid-toolbar], [data-tq-rows]')?.parentElement?.querySelector<HTMLElement>('revo-grid')?.focus();
   }, []);
   // How many shown rows no longer match the conditions after edits (only with active filters).
   const deferredPending = useDeferredValue(pending);
@@ -3641,8 +3642,9 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
        * colour, freezing; conditional buttons — at the end of the zone), row actions on the right; statuses — a separate status row under
        * the panel (constant height: the grid does not jump either).
        */}
-      <div className="ecr-grid-toolbar" data-grid-toolbar="" key={historyRevision}>
+      <div className="ecr-grid-toolbar" data-grid-toolbar="">
       <Group gap="xs" className="ecr-grid-toolbar-zone" data-grid-toolbar-zone="edit">
+        <Fragment key={`edit-${String(historyRevision)}`}>
         {/* ✎ AC-5 (doc-flow-ui-polish): the button is disabled — a short explanation why (the sheet is read-only / nothing to undo). */}
         <Button
           variant="default"
@@ -3697,6 +3699,37 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
             </Suspense>
           </Popover.Dropdown>
         </Popover>
+        </Fragment>
+        {/* ✎ 22.12 (owner 11.12: no empty bands in the document): «+ Filter» stands here, not in a row of its own. It is outside the
+            keyed parts: they are rebuilt after every edit, which would close the open filter editor. */}
+        {baseView !== undefined && (
+          <Suspense
+            fallback={
+              <Button variant="default" data-disabled tabIndex={-1} aria-hidden="true" {...(narrowToolbar ? { w: 34, px: 0 } : {})}>
+                {narrowToolbar ? '' : t('grid.query.add')}
+              </Button>
+            }
+          >
+            <TableQueryBar
+              slice={baseView}
+              query={tableQuery}
+              onChange={setTableQuery}
+              shown={queryView.result?.matched ?? 0}
+              total={queryView.result?.total ?? 0}
+              staleCount={staleCount}
+              onRefresh={queryView.refresh}
+              onEscape={focusGrid}
+              context={queryContextRef.current}
+              hiddenRow={hiddenRowText}
+              onShowHiddenRow={showHiddenRow}
+              onDismissHiddenRow={dismissHiddenRow}
+              noMatch={noFilterMatch}
+              rowsRef={filterRowsRef}
+              compact={narrowToolbar}
+            />
+          </Suspense>
+        )}
+        <Fragment key={`actions-${String(historyRevision)}`}>
         {/* ✎ D-461: restore the formula in the selected manual cells (Delete does the same).
             ✎ D-603: manual instead of PI — "Restore value from PI" (the same PATCH `null`). */}
         {restorableCells.length > 0 && view !== undefined && (
@@ -3767,8 +3800,9 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
           </Button>
         )}
 
+        </Fragment>
       </Group>
-      <Group gap="xs" className="ecr-grid-toolbar-zone ecr-grid-toolbar-zone--rows" data-grid-toolbar-zone="rows">
+      <Group gap="xs" className="ecr-grid-toolbar-zone ecr-grid-toolbar-zone--rows" data-grid-toolbar-zone="rows" key={`rows-${String(historyRevision)}`}>
         {/* ⛔ The button exists only where rows are added by the user, and disappears on
             reaching the ceiling. Shown in a `Fixed` table, it would promise what
             the server will reject: the row composition there is set by the template, and an "extra"
@@ -3874,25 +3908,9 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
           where the eye looks for "what is in the cell I am standing on". Under the grid it
           would be covered by the pinned totals row. */}
       {/* ✎ fx-live-b64-meds AC-3: the hint and the status row — in ONE row (status on the right), without a separate 28 px strip between the hint and the column headers. */}
-      {baseView !== undefined && (
-        <Suspense fallback={null}>
-          <TableQueryBar
-            slice={baseView}
-            query={tableQuery}
-            onChange={setTableQuery}
-            shown={queryView.result?.matched ?? 0}
-            total={queryView.result?.total ?? 0}
-            staleCount={staleCount}
-            onRefresh={queryView.refresh}
-            onEscape={focusGrid}
-            context={queryContextRef.current}
-            hiddenRow={hiddenRowText}
-            onShowHiddenRow={showHiddenRow}
-            onDismissHiddenRow={dismissHiddenRow}
-            noMatch={noFilterMatch}
-          />
-        </Suspense>
-      )}
+      {/* The rows of the table filter (chips, «no match»): nothing without a filter; with one, their height is kept from the first
+          paint, so a filter restored from the session does not move the grid when its lazy module arrives. */}
+      <div ref={filterRowsRef} className="ecr-tq-rows" data-tq-rows="" {...(isEmptyQuery(tableQuery) ? {} : { 'data-reserved': '' })} />
       <div className="ecr-grid-hintrow">
       {data !== undefined && (
         <GridFormulaBar

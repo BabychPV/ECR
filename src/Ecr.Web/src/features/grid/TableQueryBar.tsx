@@ -1,5 +1,6 @@
-import { memo, useEffect, useMemo, useRef, useState, type JSX } from 'react';
-import { Button, Checkbox, Group, NativeSelect, Popover, Stack, Text, TextInput } from '@mantine/core';
+import { memo, useEffect, useMemo, useRef, useState, type JSX, type KeyboardEvent as ReactKeyboardEvent, type RefObject } from 'react';
+import { createPortal } from 'react-dom';
+import { Button, Checkbox, Group, NativeSelect, Popover, Stack, Text, TextInput, VisuallyHidden } from '@mantine/core';
 import type { ColumnDto, TableSliceDto } from '@/api/types';
 import { t } from '@/shared/i18n';
 import {
@@ -35,6 +36,13 @@ export interface TableQueryBarProps {
   readonly onDismissHiddenRow?: () => void;
   /** The table has rows, but the filter shows none of them. */
   readonly noMatch?: boolean;
+  /**
+   * Where the rows under the toolbar go (chips, «no match», «hidden row»): the button itself stands in the grid toolbar.
+   * Not set — right after the button (tests of the bar alone).
+   */
+  readonly rowsRef?: RefObject<HTMLElement | null>;
+  /** Narrow toolbar: the button is an icon with the same name. */
+  readonly compact?: boolean;
 }
 
 interface Draft {
@@ -80,13 +88,21 @@ function valueText(filter: QueryFilter, column: ColumnDto | undefined, context: 
 }
 
 function TableQueryBarView(props: TableQueryBarProps): JSX.Element {
-  const { slice, query, onChange, shown, total, staleCount, onRefresh, onEscape, context, hiddenRow = null, onShowHiddenRow, onDismissHiddenRow, noMatch = false } = props;
+  const { slice, query, onChange, shown, total, staleCount, onRefresh, onEscape, context, hiddenRow = null, onShowHiddenRow, onDismissHiddenRow, noMatch = false, rowsRef, compact = false } = props;
   const [draft, setDraft] = useState<Draft | null>(null);
   const [search, setSearch] = useState('');
   const addRef = useRef<HTMLButtonElement>(null);
   const columns = slice.columns;
   const byCode = useMemo(() => new Map(columns.map((column) => [column.code, column])), [columns]);
   const active = query.filters.length > 0 || query.sort.length > 0;
+  // A plain effect, not a layout one: the place stands AFTER this component in the tree, so in the layout phase its ref is still
+  // empty when both mount in one commit. The row's height is reserved meanwhile (`.ecr-tq-rows[data-reserved]`).
+  const [rowsPlace, setRowsPlace] = useState<HTMLElement | null>(null);
+  useEffect(() => setRowsPlace(rowsRef?.current ?? null), [rowsRef]);
+  const countText = active ? t('grid.query.count', { shown, total }) : '';
+  const onBarKeyDown = (event: ReactKeyboardEvent): void => {
+    if (event.key === 'Escape' && draft === null) onEscape();
+  };
 
   // Ctrl+Shift+L — to the filter bar (as in Excel); Esc — back to the grid.
   useEffect(() => {
@@ -114,6 +130,12 @@ function TableQueryBarView(props: TableQueryBarProps): JSX.Element {
     [slice, draftColumn, draftKind, context],
   );
 
+  /** The chips row goes away with the last condition: focus stays on «+ Filter», not at the page start. */
+  const change = (next: TableQuery): void => {
+    if (next.filters.length === 0 && next.sort.length === 0) addRef.current?.focus();
+    onChange(next);
+  };
+
   const commit = (): void => {
     if (draft === null) return;
     const filter: QueryFilter =
@@ -140,17 +162,105 @@ function TableQueryBarView(props: TableQueryBarProps): JSX.Element {
 
   const needsValue = draft !== null && draft.op !== 'empty' && draft.op !== 'notEmpty';
 
+  const rows = (
+    <>
+      {active && (
+        <div className="ecr-tq-bar" role="toolbar" aria-label={t('grid.query.toolbar')} data-table-query-bar="" onKeyDown={onBarKeyDown}>
+          {query.filters.map((filter, index) => {
+            const column = byCode.get(filter.col);
+            const label = `${column?.header ?? filter.col} ${OpLabels[filter.op]()} ${valueText(filter, column, context)}`.trim();
+
+            return (
+              <span className="ecr-tq-chip" key={`${filter.col}:${index}`} data-tq-chip={filter.col}>
+                <button
+                  type="button"
+                  title={label}
+                  aria-label={t('grid.query.editChip', { filter: label })}
+                  onClick={() => { if (column !== undefined) startDraft(column, { filter, index }); }}
+                >
+                  {label}
+                </button>
+                <button
+                  type="button"
+                  aria-label={t('grid.query.removeChip', { filter: label })}
+                  onClick={() => change({ ...query, filters: query.filters.filter((_, i) => i !== index) })}
+                >
+                  ×
+                </button>
+              </span>
+            );
+          })}
+
+          {query.sort.map((sort, index) => {
+            const column = byCode.get(sort.col);
+            const label = `${column?.header ?? sort.col} ${sort.dir === 'asc' ? '↑' : '↓'}`;
+
+            return (
+              <span className="ecr-tq-chip" key={`s:${sort.col}`} data-tq-sort={sort.col}>
+                <button type="button" title={t(sort.dir === 'asc' ? 'grid.query.sortAsc' : 'grid.query.sortDesc', { column: column?.header ?? sort.col })}>
+                  {t('grid.query.sortLabel')} {label}
+                </button>
+                <button
+                  type="button"
+                  aria-label={t('grid.query.removeSort', { column: column?.header ?? sort.col })}
+                  onClick={() => change({ ...query, sort: query.sort.filter((_, i) => i !== index) })}
+                >
+                  ×
+                </button>
+              </span>
+            );
+          })}
+
+          {active && (
+            <Button variant="subtle" onClick={() => change({ filters: [], sort: [] })} data-tq-clear="">
+              {t('grid.query.clearAll')}
+            </Button>
+          )}
+
+          {staleCount > 0 && (
+            <span className="ecr-tq-stale" data-tq-stale="">
+              {t(staleCount === 1 ? 'grid.query.staleOne' : 'grid.query.staleMany', { count: staleCount })}{' · '}
+              <button type="button" onClick={onRefresh} data-tq-refresh="">{t('grid.query.refresh')}</button>
+            </span>
+          )}
+
+          <span className="ecr-tq-count" data-tq-count="">
+            {countText}
+          </span>
+        </div>
+      )}
+      {/* AC-0 22.12: the filter hides every row — said in words, with a way out next to it; the bar above stays. */}
+      {noMatch && (
+        <div className="ecr-tq-hidden" role="status" data-tq-no-match="">
+          {t('grid.query.noMatch')}{' '}
+          <Button
+            variant="light"
+            data-tq-no-match-clear=""
+            onClick={() => {
+              addRef.current?.focus(); // the button goes away with the filter: focus stays in the bar
+              onChange({ ...query, filters: [] });
+            }}
+          >
+            {t('grid.query.clearFilter')}
+          </Button>
+        </div>
+      )}
+      {hiddenRow !== null && (
+        <div className="ecr-tq-hidden" role="status" data-testid="tq-hidden-row">
+          {t('grid.query.hiddenRow', { row: hiddenRow })}{' '}
+          <Button variant="light" onClick={onShowHiddenRow} data-tq-show-hidden="">
+            {t('grid.query.showHidden')}
+          </Button>
+          <Button variant="subtle" onClick={onDismissHiddenRow} aria-label={t('grid.query.dismissHidden')}>
+            ×
+          </Button>
+        </div>
+      )}
+    </>
+  );
+
   return (
     <>
-    <div
-      className="ecr-tq-bar"
-      role="toolbar"
-      aria-label={t('grid.query.toolbar')}
-      data-table-query-bar=""
-      onKeyDown={(event) => {
-        if (event.key === 'Escape' && draft === null) onEscape();
-      }}
-    >
       <Popover
         opened={draft !== null}
         onChange={(open) => { if (!open) setDraft(null); }}
@@ -166,9 +276,11 @@ function TableQueryBarView(props: TableQueryBarProps): JSX.Element {
             data-tq-add=""
             aria-haspopup="dialog"
             aria-expanded={draft !== null}
+            onKeyDown={onBarKeyDown}
+            {...(compact ? { 'aria-label': t('grid.query.add'), title: t('grid.query.add'), px: 'xs' } : {})}
             onClick={() => { setSearch(''); setDraft(draft === null ? { index: -1, col: '', op: 'eq', v: '', v2: '', vs: [] } : null); }}
           >
-            {t('grid.query.add')}
+            {compact ? <FilterGlyph /> : t('grid.query.add')}
           </Button>
         </Popover.Target>
         <Popover.Dropdown data-tq-editor="" role="dialog" aria-label={t('grid.query.editorLabel')}>
@@ -248,97 +360,21 @@ function TableQueryBarView(props: TableQueryBarProps): JSX.Element {
           )}
         </Popover.Dropdown>
       </Popover>
-
-      {query.filters.map((filter, index) => {
-        const column = byCode.get(filter.col);
-        const label = `${column?.header ?? filter.col} ${OpLabels[filter.op]()} ${valueText(filter, column, context)}`.trim();
-
-        return (
-          <span className="ecr-tq-chip" key={`${filter.col}:${index}`} data-tq-chip={filter.col}>
-            <button
-              type="button"
-              title={label}
-              aria-label={t('grid.query.editChip', { filter: label })}
-              onClick={() => { if (column !== undefined) startDraft(column, { filter, index }); }}
-            >
-              {label}
-            </button>
-            <button
-              type="button"
-              aria-label={t('grid.query.removeChip', { filter: label })}
-              onClick={() => onChange({ ...query, filters: query.filters.filter((_, i) => i !== index) })}
-            >
-              ×
-            </button>
-          </span>
-        );
-      })}
-
-      {query.sort.map((sort, index) => {
-        const column = byCode.get(sort.col);
-        const label = `${column?.header ?? sort.col} ${sort.dir === 'asc' ? '↑' : '↓'}`;
-
-        return (
-          <span className="ecr-tq-chip" key={`s:${sort.col}`} data-tq-sort={sort.col}>
-            <button type="button" title={t(sort.dir === 'asc' ? 'grid.query.sortAsc' : 'grid.query.sortDesc', { column: column?.header ?? sort.col })}>
-              {t('grid.query.sortLabel')} {label}
-            </button>
-            <button
-              type="button"
-              aria-label={t('grid.query.removeSort', { column: column?.header ?? sort.col })}
-              onClick={() => onChange({ ...query, sort: query.sort.filter((_, i) => i !== index) })}
-            >
-              ×
-            </button>
-          </span>
-        );
-      })}
-
-      {active && (
-        <Button variant="subtle" onClick={() => onChange({ filters: [], sort: [] })} data-tq-clear="">
-          {t('grid.query.clearAll')}
-        </Button>
-      )}
-
-      {staleCount > 0 && (
-        <span className="ecr-tq-stale" data-tq-stale="">
-          {t(staleCount === 1 ? 'grid.query.staleOne' : 'grid.query.staleMany', { count: staleCount })}{' · '}
-          <button type="button" onClick={onRefresh} data-tq-refresh="">{t('grid.query.refresh')}</button>
-        </span>
-      )}
-
-      <span className="ecr-tq-count" aria-live="polite" aria-atomic="true" data-tq-count="">
-        {active ? t('grid.query.count', { shown, total }) : ''}
-      </span>
-    </div>
-    {/* AC-0 22.12: the filter hides every row — said in words, with a way out next to it; the bar above stays. */}
-    {noMatch && (
-      <div className="ecr-tq-hidden" role="status" data-tq-no-match="">
-        {t('grid.query.noMatch')}{' '}
-        <Button
-          variant="light"
-          data-tq-no-match-clear=""
-          onClick={() => {
-            addRef.current?.focus(); // the button goes away with the filter: focus stays in the bar
-            onChange({ ...query, filters: [] });
-          }}
-        >
-          {t('grid.query.clearFilter')}
-        </Button>
-      </div>
-    )}
-    {hiddenRow !== null && (
-      <div className="ecr-tq-hidden" role="status" data-testid="tq-hidden-row">
-        {t('grid.query.hiddenRow', { row: hiddenRow })}{' '}
-        <Button variant="light" onClick={onShowHiddenRow} data-tq-show-hidden="">
-          {t('grid.query.showHidden')}
-        </Button>
-        <Button variant="subtle" onClick={onDismissHiddenRow} aria-label={t('grid.query.dismissHidden')}>
-          ×
-        </Button>
-      </div>
-    )}
+      {/* The live region is always mounted: a region that appears together with its text is not announced. */}
+      <VisuallyHidden role="status" aria-live="polite" aria-atomic="true" data-tq-live="">
+        {countText}
+      </VisuallyHidden>
+      {rowsRef === undefined ? rows : rowsPlace !== null && createPortal(rows, rowsPlace)}
     </>
+  );
+}
+
+/** A funnel; decorative — the button has its name. */
+function FilterGlyph(): JSX.Element {
+  return (
+    <svg width={14} height={14} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75} strokeLinejoin="round" aria-hidden="true" focusable="false">
+      <path d="M4 5h16l-6 8v6l-4-2v-4z" />
+    </svg>
   );
 }
 
