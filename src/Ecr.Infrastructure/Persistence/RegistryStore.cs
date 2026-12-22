@@ -913,7 +913,13 @@ public sealed class RegistryStore(EcrDbContext db) : IRegistryStore
         // Формула методики адресується парою (версія, код формули): Id рядка — «версія:код», як у
         // FindFieldChainConsumersAsync, тому власний підрахунок, а не `AddAsync` з цілим Id.
         var pairs = uses
-            .Where(use => use.SourceKind == RegistryUse.MethodologyVersionSource)
+            // The substance list has its own usage kind above (UsageKinds.MethodologySubstance): its record is shown only when the
+            // registry comes from the entries the version's constants are narrowed to.
+            .Where(use => use.SourceKind == RegistryUse.MethodologyVersionSource
+                          && (use.FormulaCode != MethodologyImplicitRegistryUses.Substances
+                              || !db.MethodologySubstances.Any(s => s.MethodologyVersionId == use.SourceId
+                                                                    && db.RegistryEntries.Any(e => e.Id == s.SubstanceEntryId
+                                                                                                   && e.RegistryDefId == registryDefId))))
             .Select(use => new { use.SourceId, use.FormulaCode })
             .Distinct();
         var methodologyFormulas =
@@ -938,9 +944,19 @@ public sealed class RegistryStore(EcrDbContext db) : IRegistryStore
                 .Take(take - items.Count)
                 .ToListAsync(ct).ConfigureAwait(false);
             items.AddRange(page.Select(f => new UsageItemDto(
-                UsageKinds.MethodologyFormula,
+                f.FormulaCode switch
+                {
+                    MethodologyImplicitRegistryUses.RowFilter => UsageKinds.MethodologyRowFilter,
+                    MethodologyImplicitRegistryUses.Substances => UsageKinds.MethodologyConstant,
+                    _ => UsageKinds.MethodologyFormula,
+                },
                 f.VersionId.ToString(CultureInfo.InvariantCulture) + ":" + f.FormulaCode,
-                f.MethodologyCode + " v" + f.Version + (f.FormulaCode is null ? string.Empty : "." + f.FormulaCode),
+
+                // An implicit use has no formula code: the kind says how the version uses the registry.
+                f.MethodologyCode + " v" + f.Version
+                    + (f.FormulaCode is null or MethodologyImplicitRegistryUses.RowFilter or MethodologyImplicitRegistryUses.Substances
+                        ? string.Empty
+                        : "." + f.FormulaCode),
                 "/admin/methodologies/" + f.MethodologyId.ToString(CultureInfo.InvariantCulture) + "/versions",
                 string.IsNullOrWhiteSpace(f.NameL10n.Get("uk")) ? null : f.NameL10n.Get("uk"))));
         }

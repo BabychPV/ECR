@@ -67,6 +67,15 @@ public interface ICalculationBindingStore
     public Task<BoundColumnRef?> FindColumnAsync(int columnDefId, CancellationToken ct);
 
     /// <summary>
+    /// Codes of the columns the methodology is bound to, switched-off bindings included, by <c>ColumnDefId</c>: one command
+    /// whatever the number of bindings. A removed column is absent, as in <see cref="FindColumnAsync"/>.
+    /// </summary>
+    /// <param name="methodologyId">Methodology.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>Column id → code.</returns>
+    public Task<IReadOnlyDictionary<int, string>> ListBoundColumnCodesAsync(int methodologyId, CancellationToken ct);
+
+    /// <summary>
     /// Коди колонок кожної з названих таблиць — для публікаційної перевірки
     /// «аргумент методології відповідає колонці таблиці, до якої вона
     /// прив'язана» (<c>ECR-CALC-0438</c>).
