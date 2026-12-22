@@ -11,6 +11,7 @@ using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
+using Microsoft.Extensions.Logging;
 
 namespace Ecr.Application.Calculations;
 
@@ -842,6 +843,11 @@ public sealed class ListCalculationBindingsHandler(
 /// ⛔ Одна вузька заборона все ж є (<c>D-215</c>): відв'язка, після якої в колонки
 /// типу <c>Formula</c> опублікованої версії не лишається жодного джерела, —
 /// <c>409 ECR-TMPL-4091</c> (<see cref="RequireSourceLeftAsync"/>).
+///
+/// fx-binding-change-marks-months: the grid reads bindings live, so a change of a binding of a published methodology alters what every
+/// calculated month shows. A change that would alter approved numbers is refused (<see cref="ApprovedBindingNumbers"/>). The record of a
+/// saved change marks the months that are not approved as out of date (<see cref="CalculationBindingChange"/>), and the open ones are
+/// queued after the commit (<see cref="BindingChangeRecalculation"/>).
 /// </remarks>
 public sealed class SaveCalculationBindingHandler(
     ICalculationBindingStore bindings,
@@ -856,7 +862,12 @@ public sealed class SaveCalculationBindingHandler(
     IRepository<TableDef, int> tables,
     IRepository<SheetDef, int> sheets,
     ICalculationIssueStore? issues = null,
-    ICalculationRowStatusStore? rowStatuses = null)
+    ICalculationRowStatusStore? rowStatuses = null,
+    IBindingMonthStore? bindingMonths = null,
+    ICalculationTrigger? recalculation = null,
+    ISheetEditGate? sheetGate = null,
+    IPeriodStore? periods = null,
+    ILogger<SaveCalculationBindingHandler>? logger = null)
 {
     /// <summary>Право на редагування правил прив'язки (`02-contracts.md` §9).</summary>
     /// <remarks>
@@ -902,6 +913,7 @@ public sealed class SaveCalculationBindingHandler(
         var templateVersionId = await TemplateVersionOfColumnAsync(columnDefId, ct).ConfigureAwait(false);
 
         CalculationBindingDto? saved = null;
+        IReadOnlyList<CalculatedTableMonth> months = [];
 
         await uow.ExecuteInTransactionAsync(async innerCt =>
         {
@@ -916,10 +928,17 @@ public sealed class SaveCalculationBindingHandler(
                 lockedStatus = await templateVersions.LockVersionForUpdateAsync(versionId, innerCt).ConfigureAwait(false);
             }
 
-            saved = await SaveLockedAsync(
+            (saved, months) = await SaveLockedAsync(
                 methodologyId, columnDefId, code, matchJson, isActive, userId,
                 templateVersionId, lockedStatus, innerCt).ConfigureAwait(false);
         }, ct).ConfigureAwait(false);
+
+        // ⛔ After the commit: a job started earlier would calculate with the old binding.
+        if (recalculation is not null && periods is not null && months.Any(m => !m.Approved))
+        {
+            await BindingChangeRecalculation
+                .EnqueueAsync(recalculation, periods, logger, saved!.Id, [.. months.Where(m => !m.Approved)], ct).ConfigureAwait(false);
+        }
 
         return saved!;
     }
@@ -950,8 +969,9 @@ public sealed class SaveCalculationBindingHandler(
     /// <remarks>
     /// <paramref name="templateVersionId"/> — версія колонки (<c>null</c> — колонки немає);
     /// <paramref name="lockedStatus"/> — її стан, прочитаний ПІД блоком.
+    /// Returns the binding and the calculated months whose numbers the change can alter (empty - none).
     /// </remarks>
-    private async Task<CalculationBindingDto> SaveLockedAsync(
+    private async Task<(CalculationBindingDto Binding, IReadOnlyList<CalculatedTableMonth> Months)> SaveLockedAsync(
         int methodologyId,
         int columnDefId,
         EcrCode code,
@@ -1027,7 +1047,7 @@ public sealed class SaveCalculationBindingHandler(
                  && before.IsActive == binding.IsActive)
         {
             // Повтор того самого PUT — нічого не змінилось, і журналювати нічого.
-            return MethodologyAuthoringMap.Binding(binding);
+            return (MethodologyAuthoringMap.Binding(binding), []);
         }
 
         // ⛔ F-10 (UX-прохід, четвертий раунд): зміна прив'язки — у журнал
@@ -1045,6 +1065,26 @@ public sealed class SaveCalculationBindingHandler(
         // відповіді. `publishedMethodology` у записі каже, чи діяла правка на
         // живі числа.
         var published = methodology.Versions.Any(v => v.Status == TemplateVersionStatus.Published);
+
+        // A binding that was and stays switched off takes part in nothing, whatever its condition is. A version that is no longer current
+        // still gives the numbers of its months.
+        var altersNumbers = (published || methodology.Versions.Any(v => v.Status == TemplateVersionStatus.Deprecated))
+                            && (binding.IsActive || before?.IsActive == true);
+        var months = altersNumbers
+            ? await ReachedMonthsAsync(methodology, tableDefId, ct).ConfigureAwait(false)
+            : [];
+
+        // ⛔ The one place of the refusal: nothing is saved yet, the transaction and the lock of the version are held, and an exception from
+        // here leaves no record, no mark and no job.
+        if (altersNumbers)
+        {
+            await RequireNoApprovedNumbersAsync(
+                    new BindingNumbersQuestion(
+                        tableDefId, columnDefId, methodologyId, binding.OutputCode,
+                        SwitchesOn: binding.IsActive && before?.IsActive != true),
+                    column, templateVersionId, ct)
+                .ConfigureAwait(false);
+        }
 
         // ⚠ Запис і журнал — у транзакції викликача (`HandleAsync`), тій самій,
         // що тримає блок версії: окрема транзакція тут відпустила б його раніше.
@@ -1083,10 +1123,10 @@ public sealed class SaveCalculationBindingHandler(
                 // ⚠ Нуль, як і для довідників: прив'язка — властивість
                 // методології, а не однієї версії шаблону; таблиця й колонка — у JSON.
                 TemplateVersionId: 0,
-                EntityType: "cfg.CalculationBinding",
+                EntityType: CalculationBindingChange.BindingEntityType,
                 EntityId: binding.Id,
                 ChangeClass: ChangeClass.Guarded,
-                Operation: existing is null ? "Create" : "Update",
+                Operation: CalculationBindingChange.Operation(created: existing is null, altersNumbers),
                 OldJson: before is null ? null : JsonSerializer.Serialize(new
                 {
                     matchJson = before.MatchJson,
@@ -1101,13 +1141,46 @@ public sealed class SaveCalculationBindingHandler(
                     matchJson = binding.MatchJson,
                     isActive = binding.IsActive,
                     publishedMethodology = published,
+
+                    // How far the change reached when it was made; the marks themselves are derived, not stored.
+                    calculatedMonths = months.Count,
+                    approvedMonths = months.Count(m => m.Approved),
                 }),
                 ChangeReason: null,
                 ChangedByUserId: userId,
                 CorrelationId: currentUser.CorrelationId),
             ct).ConfigureAwait(false);
 
-        return MethodologyAuthoringMap.Binding(binding);
+        return (MethodologyAuthoringMap.Binding(binding), months);
+    }
+
+    /// <summary>Calculated months of the table for which the methodology has a version: in an earlier month the binding gives nothing.</summary>
+    private async Task<IReadOnlyList<CalculatedTableMonth>> ReachedMonthsAsync(
+        Methodology methodology, int tableDefId, CancellationToken ct)
+        => bindingMonths is null
+            ? []
+            : [.. (await bindingMonths.ListCalculatedAsync(tableDefId, ct).ConfigureAwait(false))
+                .Where(m => methodology.VersionOn(m.PeriodEnd) is not null)];
+
+    /// <summary>The change does not alter a number that is already approved.</summary>
+    /// <exception cref="BusinessRuleException"><c>ECR-CALC-0422</c>, <c>bindingChangesApproved</c>.</exception>
+    private async Task RequireNoApprovedNumbersAsync(
+        BindingNumbersQuestion change, BoundColumnRef column, int? templateVersionId, CancellationToken ct)
+    {
+        if (bindingMonths is null || templateVersionId is not { } versionId)
+        {
+            return;
+        }
+
+        var approved = await ApprovedBindingNumbers.FindAsync(bindingMonths, sheetGate, change, versionId, ct).ConfigureAwait(false);
+        if (approved.Count == 0)
+        {
+            return;
+        }
+
+        var sheet = await sheets.FindAsync(approved[0].SheetDefId, ct).ConfigureAwait(false);
+        throw ApprovedBindingNumbers.Refusal(
+            approved, change.OutputCode, column.Code, sheet?.NameL10n.Get(currentUser.Language) ?? sheet?.Code ?? string.Empty);
     }
 
     /// <summary>
