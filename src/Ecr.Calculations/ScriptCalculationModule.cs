@@ -456,9 +456,9 @@ public sealed class ScriptCalculationModule(
         {
             var snapshot = await metadata.GetAsync(instance.TemplateVersionId, ct).ConfigureAwait(false);
             var set = new HashSet<string>(columnNames, StringComparer.OrdinalIgnoreCase);
-            foreach (var column in snapshot.ColumnsById.Values)
+            foreach (var column in TemplateStructureIndex.For(snapshot).Columns(instance.TableDefId))
             {
-                if (column.TableDefId == instance.TableDefId && !column.IsDeleted && column.DataType == CellDataType.Calculated
+                if (!column.IsDeleted && column.DataType == CellDataType.Calculated
                     && (set.Contains(column.Code)
                         || monthly.Any(p => column.Code.StartsWith(p, StringComparison.OrdinalIgnoreCase))))
                 {
