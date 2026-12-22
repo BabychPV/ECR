@@ -265,7 +265,27 @@ test.describe('doc-server-paging: 6 500-row document', () => {
     expect(tableCalls.filter(whole), 'the grid read the whole table').toEqual([]);
 
     // 2. Scroll to the end: the placeholders there fill with the last rows (page fetch, not the whole table).
+    // Diagnostics for a failure here: the `viewportscroll` events the grid emitted (the grid reads pages from them).
+    await page.evaluate(() => {
+      const seen: string[] = [];
+      (window as unknown as { __pagingScroll: string[] }).__pagingScroll = seen;
+      document.addEventListener(
+        'viewportscroll',
+        (event) => {
+          const detail = (event as CustomEvent<{ dimension?: unknown; coordinate?: unknown }>).detail;
+          seen.push(`${String(detail.dimension)}@${String(detail.coordinate)}`);
+        },
+        true,
+      );
+    });
     await scrollToRow(page, Rows - 1);
+    await page.waitForTimeout(3_000);
+    const scrolled = await page.evaluate(() => ({
+      grids: document.querySelectorAll('revo-grid').length,
+      events: (window as unknown as { __pagingScroll: string[] }).__pagingScroll.slice(-12),
+      count: (window as unknown as { __pagingScroll: string[] }).__pagingScroll.length,
+    }));
+    console.log(`tablePagingLarge: after the jump ${JSON.stringify(scrolled)}; table calls ${JSON.stringify(tableCalls)}`);
     await expect(cellAt(page, 0, Rows - 1)).toHaveText(nameOf(Rows), { timeout: 10_000 });
     await expect(cellAt(page, 1, Rows - 1)).toContainText('6');
     await expect(page.locator('revo-grid .rgCell.ecr-cell-placeholder')).toHaveCount(0, { timeout: 10_000 });
