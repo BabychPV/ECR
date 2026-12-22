@@ -61,10 +61,35 @@ public sealed class TableQueryController(
     [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
     public async Task<ActionResult<ColumnDistinctDto>> Distinct(
         long documentId, long tableInstanceId, string code, CancellationToken ct)
+        => await ListAsync(documentId, tableInstanceId, code, search: null, ct).ConfigureAwait(false);
+
+    /// <summary>
+    /// The same list with a search over ALL values: <c>totalDistinct</c> and <c>truncated</c> are those of the matches. POST,
+    /// because the text may be document data: an address ends up in logs and in the browser history.
+    /// </summary>
+    /// <remarks>422 <c>err.ECR-REQ-0422.tableQuerySearchTooLong</c> - longer than <c>Documents:Paging:MaxSearchLength</c>.</remarks>
+    /// <param name="documentId">Document.</param>
+    /// <param name="tableInstanceId">Table instance.</param>
+    /// <param name="code">Column code.</param>
+    /// <param name="request">Search text.</param>
+    /// <param name="ct">Cancellation.</param>
+    [HttpPost("columns/{code}/distinct")]
+    [ProducesResponseType<ColumnDistinctDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
+    public async Task<ActionResult<ColumnDistinctDto>> SearchDistinct(
+        long documentId, long tableInstanceId, string code, [FromBody] ColumnDistinctRequest request, CancellationToken ct)
+        => await ListAsync(documentId, tableInstanceId, code, request.Search, ct).ConfigureAwait(false);
+
+    private async Task<ColumnDistinctDto> ListAsync(
+        long documentId, long tableInstanceId, string code, string? search, CancellationToken ct)
     {
         var profile = await ProfileAsync(ct).ConfigureAwait(false);
-        var cap = Math.Max(1, paging.Value.DistinctCap);
-        return await handler.DistinctAsync(documentId, tableInstanceId, code, cap, profile, currentUser.Language, ct)
+        return await handler
+            .DistinctAsync(
+                documentId, tableInstanceId, code, Math.Max(1, paging.Value.DistinctCap), search,
+                Math.Max(1, paging.Value.MaxSearchLength), profile, currentUser.Language, ct)
             .ConfigureAwait(false);
     }
 

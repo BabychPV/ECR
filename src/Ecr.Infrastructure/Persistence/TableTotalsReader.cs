@@ -33,15 +33,24 @@ public sealed class TableTotalsReader(EcrDbContext db, ArchiveAwareCellReader? a
     /// </summary>
     private const string NumbersSql = """
         SELECT c.ColumnDefId, SUM(c.ValueNumeric), COUNT(c.ValueNumeric), COUNT(*), SUM(CAST(c.IsEmpty AS int))
-        """ + CellsOfTable + " GROUP BY c.ColumnDefId;";
+        """ + CellsOfTable + RowsPlace + " GROUP BY c.ColumnDefId;";
+
+    /// <summary>Where the row filter of a filtered view goes; removed for the whole table.</summary>
+    private const string RowsPlace = "/*rows*/";
+
+    /// <summary>PR 4: the rows of a filtered view, one parameter whatever their number.</summary>
+    private const string RowsFilter = """
+
+           AND r.Id IN (SELECT j.value FROM OPENJSON(@rows) WITH (value bigint '$') j)
+        """;
 
     /// <summary>Filled cells of the given columns that hold no number (text in a formula column): rare, read as they are.</summary>
     private const string OthersSql = """
         SELECT c.ColumnDefId, c.ValueDate, c.ValueBool, c.ValueString, c.ValueRegistryEntryId, c.ValueUnitId
         """ + CellsOfTable + """
          AND c.IsEmpty = 0 AND c.ValueNumeric IS NULL
-           AND c.ColumnDefId IN (SELECT j.value FROM OPENJSON(@columns) WITH (value int '$') j);
-        """;
+           AND c.ColumnDefId IN (SELECT j.value FROM OPENJSON(@columns) WITH (value int '$') j)
+        """ + RowsPlace + ";";
 
     private const string CellsOfTable = """
 
@@ -70,7 +79,8 @@ public sealed class TableTotalsReader(EcrDbContext db, ArchiveAwareCellReader? a
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<ColumnCellGroup>?> GroupsAsync(
-        long tableInstanceId, PeriodKey periodKey, IReadOnlyCollection<int> columnDefIds, CancellationToken ct)
+        long tableInstanceId, PeriodKey periodKey, IReadOnlyCollection<int> columnDefIds, IReadOnlyCollection<long>? rowIds,
+        CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(columnDefIds);
 
@@ -82,9 +92,20 @@ public sealed class TableTotalsReader(EcrDbContext db, ArchiveAwareCellReader? a
         }
 
         var wanted = columnDefIds.ToHashSet();
+        var rows = rowIds is null ? null : JsonSerializer.Serialize(rowIds);
+        string Of(string sql) => sql.Replace(RowsPlace, rows is null ? string.Empty : RowsFilter, StringComparison.Ordinal);
+        void BindRows(SqlParameterCollection p)
+        {
+            Bind(p, tableInstanceId, periodKey);
+            if (rows is not null)
+            {
+                p.Add("@rows", SqlDbType.NVarChar, -1).Value = rows;
+            }
+        }
+
         var groups = new List<ColumnCellGroup>();
         var others = new List<int>();
-        await RunAsync(NumbersSql, p => Bind(p, tableInstanceId, periodKey), async reader =>
+        await RunAsync(Of(NumbersSql), BindRows, async reader =>
         {
             while (await reader.ReadAsync(ct).ConfigureAwait(false))
             {
@@ -113,10 +134,10 @@ public sealed class TableTotalsReader(EcrDbContext db, ArchiveAwareCellReader? a
         }
 
         return await RunAsync(
-            OthersSql,
+            Of(OthersSql),
             p =>
             {
-                Bind(p, tableInstanceId, periodKey);
+                BindRows(p);
                 p.Add("@columns", SqlDbType.NVarChar, -1).Value = JsonSerializer.Serialize(others);
             },
             async reader =>

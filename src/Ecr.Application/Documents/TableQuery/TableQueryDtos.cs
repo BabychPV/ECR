@@ -1,4 +1,10 @@
+using Ecr.Application.Documents.Dto;
+
 namespace Ecr.Application.Documents.TableQuery;
+
+/// <summary>Search in the set filter list (<c>POST …/columns/{code}/distinct</c>): in the body, because it may be document data.</summary>
+/// <param name="Search">Part of a value, or of the label of a lookup value, in any case; <c>null</c> or blank - no search.</param>
+public sealed record ColumnDistinctRequest(string? Search);
 
 /// <summary>
 /// Result of one «Apply» on the server (<c>POST …/tables/{id}/query</c>, doc-server-paging §2): the view's row keys in
@@ -9,12 +15,22 @@ namespace Ecr.Application.Documents.TableQuery;
 /// <param name="Total">All data rows.</param>
 /// <param name="RowKeys">Row keys in display order (data rows that match, their groups and structural rows).</param>
 /// <param name="Groups">«k of n» of every group row.</param>
+/// <param name="Totals">
+/// Sum and addend count per summed visible column over the MATCHING data rows; a column without addends is absent, a column
+/// the reader does not see never appears.
+/// </param>
+/// <param name="Watermark">
+/// As in <c>GET …/totals</c>, for the rows and the totals alike: every edit with a row version at or below it is in them, none
+/// above it is; <c>null</c> - not settled.
+/// </param>
 public sealed record TableQueryResultDto(
     string ViewToken,
     int Matched,
     int Total,
     IReadOnlyList<string> RowKeys,
-    IReadOnlyList<GroupCountDto> Groups);
+    IReadOnlyList<GroupCountDto> Groups,
+    IReadOnlyDictionary<string, ColumnTotalDto> Totals,
+    string? Watermark);
 
 /// <summary>«k of n» of one group row.</summary>
 /// <param name="RowKey">Group row.</param>
@@ -29,7 +45,7 @@ public sealed record GroupCountDto(string RowKey, int Shown, int Total);
 /// </summary>
 /// <param name="Values">Values, most frequent first.</param>
 /// <param name="Truncated">There are more distinct values than <see cref="Cap"/>.</param>
-/// <param name="TotalDistinct">Distinct values in all (M).</param>
+/// <param name="TotalDistinct">Distinct values in all (M); with a search - all that match it.</param>
 /// <param name="Cap">The cap (N), from <c>Documents:Paging:DistinctCap</c>.</param>
 public sealed record ColumnDistinctDto(
     IReadOnlyList<DistinctValueDto> Values,

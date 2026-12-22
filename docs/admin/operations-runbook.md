@@ -430,6 +430,7 @@ IF @@ROWCOUNT = 0
 | `Documents:Paging:MaxFilters` | ні | `200` | Ціле число, не менше 1. |
 | `Documents:Paging:MaxFilterValues` | ні | `5000` | Ціле число, не менше 1. |
 | `Documents:Paging:MaxRows` | ні | `2000` | Ціле число, не менше 1. |
+| `Documents:Paging:MaxSearchLength` | ні | `200` | Ціле число, не менше 1. |
 | `Documents:Paging:MaxSortLevels` | ні | `20` | Ціле число, не менше 1. |
 | `Documents:Paging:MinRows` | ні | `20` | Ціле число, не менше 1. |
 | `Documents:StaleMap:MaxDop` | ні | `4` | Ціле число, не менше 0. Верхня межа паралелізму запитів карти застарілості (OPTION MAXDOP): діє min(значення, MAXDOP бази чи сервера), вище за налаштування сервера НІКОЛИ не піднімає; 0 — без підказки. Стенду з малою пам'яттю SQL Server — 2. |
