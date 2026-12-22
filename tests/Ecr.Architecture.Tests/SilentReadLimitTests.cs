@@ -2,7 +2,6 @@ using System.Globalization;
 using System.Text.RegularExpressions;
 using Ecr.TestKit;
 using Xunit;
-using Xunit.Abstractions;
 
 namespace Ecr.Architecture.Tests;
 
@@ -11,14 +10,16 @@ namespace Ecr.Architecture.Tests;
 /// the number; a list on a screen says that it shows a part. A constant limit that nobody hears about is a silent cut.
 /// </summary>
 /// <remarks>
-/// Found: <c>Take</c> and <c>TOP</c> with a constant or a number above two, a row number compared with a constant, and a
-/// loop that stops at a constant although there is more to read (depth, hops, scanned rows). Accepted without a row in the
-/// list: <c>limit + 1</c>, the form that lets the reader see the cut.
-/// Not found: a limit passed as a parameter or kept in a local variable, and a depth checked with <c>if</c>.
-/// The list only shrinks: a new limit is red, a removed one is printed.
+/// Found: <c>Take</c> and <c>TOP</c> with a constant or a number above two (also a constant of the method), a row number
+/// <c>Rn</c> compared with a constant, a loop that stops at a constant although there is more to read (depth, hops, scanned
+/// rows), and an <c>if</c> that breaks out of a loop at a constant named as a limit. Accepted without a row in the list:
+/// <c>limit + 1</c>, when the same file compares something with that limit or gives it to <c>ReadLimit</c>.
+/// Not found: a limit passed as a parameter or computed, a row number of another name, <c>return</c> instead of <c>break</c>,
+/// and whether the comparison after <c>limit + 1</c> really tells the reader.
+/// The list and the code go together: a new limit is red, and so is a row whose limit is gone, or it could come back unseen.
 /// </remarks>
 [Trait("Category", "LaneGuard")]
-public sealed partial class SilentReadLimitTests(ITestOutputHelper output)
+public sealed partial class SilentReadLimitTests
 {
     private const string BaselineRelative = "tests/Ecr.Architecture.Tests/Baselines/silent-read-limits.txt";
 
@@ -45,12 +46,8 @@ public sealed partial class SilentReadLimitTests(ITestOutputHelper output)
 
         var shrunk = reviewed
             .Where(r => (current.TryGetValue(r.Key, out var lines) ? lines.Count : 0) < r.Value)
-            .Select(r => $"  {r.Key.File}|{r.Key.Limit}: {(current.TryGetValue(r.Key, out var lines) ? lines.Count : 0)}")
+            .Select(r => $"  {r.Key.File}|{r.Key.Limit}: reviewed {r.Value}, in the code {(current.TryGetValue(r.Key, out var lines) ? lines.Count : 0)}")
             .ToList();
-        if (shrunk.Count > 0)
-        {
-            output.WriteLine($"The list can shrink ({BaselineRelative}):\n{string.Join("\n", shrunk)}");
-        }
 
         Assert.NotEmpty(current);
         Assert.True(
@@ -58,6 +55,10 @@ public sealed partial class SilentReadLimitTests(ITestOutputHelper output)
             "A new constant read limit. Read everything, or read \"limit + 1\" and refuse with the name and the number"
             + " (a list on a screen: say that it shows a part). Only a limit that cannot be reached or a batch that goes on"
             + $" belongs in {BaselineRelative}, with its reason:\n{string.Join("\n", grown)}");
+        Assert.True(
+            shrunk.Count == 0,
+            $"A reviewed limit is gone: remove its row (or lower the count) in {BaselineRelative}, so that it cannot come back"
+            + $" unseen:\n{string.Join("\n", shrunk)}");
     }
 
     [Fact]
@@ -85,6 +86,11 @@ public sealed partial class SilentReadLimitTests(ITestOutputHelper output)
     [InlineData("SELECT TOP ({MaxRows}) Id FROM t", "TOP(MaxRows)")]
     [InlineData("SELECT TOP ({{MaxRows}}) Id FROM t", "TOP(MaxRows)")]
     [InlineData("SELECT TOP (500) Id FROM t", "TOP(500)")]
+    [InlineData("SELECT TOP 500 Id FROM t", "TOP(500)")]
+    [InlineData("const int maxRows = 100;\nrows.Take(maxRows).ToListAsync(ct);", "Take(maxRows)")]
+    [InlineData("rows.Take(MaxRows + 1).ToListAsync(ct);", "Take(MaxRows + 1)")]
+    [InlineData("if (rows.Count >= MaxRows)\n{\n    break;\n}", "break at MaxRows")]
+    [InlineData("if (++scanned > Store.MaxRows)\n{\n    cut = true;\n    break;\n}", "break at Store.MaxRows")]
     [InlineData("WHERE Rn <= {MaxCells}", "Rn<=MaxCells")]
     [InlineData("for (var hop = 0; hop < MaxHops && next.Count > 0; hop++)\n{", "loop<MaxHops")]
     [InlineData("while (rows.Count < MaxRows && await reader.ReadAsync(ct).ConfigureAwait(false))\n{", "loop<MaxRows")]
@@ -94,7 +100,10 @@ public sealed partial class SilentReadLimitTests(ITestOutputHelper output)
     [Theory]
     [Trait(TestCategories.Stage, TestCategories.Stage1)]
     [Trait(TestCategories.Category, TestCategories.Architecture)]
-    [InlineData("rows.Take(MaxRows + 1).ToListAsync(ct);")]
+    [InlineData("var r = await rows.Take(MaxRows + 1).ToListAsync(ct);\nif (r.Count > MaxRows) { throw x; }")]
+    [InlineData("ReadLimit.Whole(await rows.Take(MaxRows + 1).ToListAsync(ct), MaxRows, \"rows\", key);")]
+    [InlineData("rows.Take(max).ToListAsync(ct);")]
+    [InlineData("if (kind == Kind.Any)\n{\n    break;\n}")]
     [InlineData("SELECT TOP ({MaxRows + 1}) Id FROM t")]
     [InlineData("rows.Take(1).ToListAsync(ct);")]
     [InlineData("rows.Take(2).ToListAsync(ct);")]
@@ -102,6 +111,7 @@ public sealed partial class SilentReadLimitTests(ITestOutputHelper output)
     [InlineData("rows.Take(ids.Count).ToList();")]
     [InlineData("SELECT TOP (@take) Id FROM t")]
     [InlineData("SELECT TOP (1) Id FROM t")]
+    [InlineData("SELECT TOP 1 Id FROM t")]
     [InlineData("// rows.Take(MaxRows)")]
     [InlineData("/// <c>SELECT TOP (500)</c>")]
     [InlineData("var x = 1; // was .Take(MaxRows)")]
@@ -157,7 +167,10 @@ public sealed partial class SilentReadLimitTests(ITestOutputHelper output)
         foreach (Match take in TakeCall().Matches(text))
         {
             var limit = Argument(text, take.Index + take.Length - 1);
-            if (!limit.EndsWith("+ 1", StringComparison.Ordinal) && IsConstant(limit))
+            var isLimit = limit.EndsWith("+ 1", StringComparison.Ordinal)
+                ? IsConstant(limit) && !IsCompared(text, limit[..^3].Trim())
+                : IsConstant(limit) || IsConstantOfTheMethod(text, limit);
+            if (isLimit)
             {
                 found.Add(($"Take({limit})", LineOf(text, take.Index)));
             }
@@ -167,6 +180,8 @@ public sealed partial class SilentReadLimitTests(ITestOutputHelper output)
             .Where(m => !m.Groups[2].Success && IsConstant(m.Groups[1].Value))
             .Select(m => ($"TOP({m.Groups[1].Value})", LineOf(text, m.Index))));
         found.AddRange(RowNumber().Matches(text).Select(m => ($"Rn<={m.Groups[1].Value}", LineOf(text, m.Index))));
+
+        found.AddRange(BreakAtLimit().Matches(text).Select(m => ($"break at {m.Groups[1].Value}", LineOf(text, m.Index))));
 
         foreach (Match loop in Loop().Matches(text))
         {
@@ -226,15 +241,26 @@ public sealed partial class SilentReadLimitTests(ITestOutputHelper output)
            || Number().Matches(expression).Any(m => long.Parse(
                m.Value.Replace("_", string.Empty, StringComparison.Ordinal), CultureInfo.InvariantCulture) > 2);
 
+    /// <summary><c>const int maxRows = 100;</c> in the same file.</summary>
+    private static bool IsConstantOfTheMethod(string text, string name)
+        => Name().IsMatch(name) && Regex.IsMatch(text, $@"\bconst (?:int|long) {name}\s*=");
+
+    /// <summary>Whether the file compares something with the limit, or lets <c>ReadLimit</c> do it.</summary>
+    private static bool IsCompared(string text, string limit)
+    {
+        var name = Regex.Escape(limit[(limit.LastIndexOf('.') + 1)..]);
+        return Regex.IsMatch(text, $@"(?:[<>]=?)\s*(?:\w+\.)*{name}\b|ReadLimit\.Whole\([^;]*\b{name}\b");
+    }
+
     private static int LineOf(string text, int index) => text.AsSpan(0, index).Count('\n') + 1;
 
     [GeneratedRegex(@"\.Take\(")]
     private static partial Regex TakeCall();
 
-    [GeneratedRegex(@"\bTOP\s*\(\s*(\d+)\s*\)")]
+    [GeneratedRegex(@"\bTOP\s*\(?\s*(\d+)\b")]
     private static partial Regex SqlTop();
 
-    [GeneratedRegex(@"\bTOP\s*\(\s*(?:\{+)?\s*([A-Za-z_]\w*(?:\.\w+)*|\d+)\s*(\+ 1)?")]
+    [GeneratedRegex(@"\bTOP(?:\s*\(\s*|\s+)(?:\{+)?\s*([A-Za-z_]\w*(?:\.\w+)*|\d+)\b\s*(\+ 1)?")]
     private static partial Regex TextTop();
 
     [GeneratedRegex(@"\bRn\s*<=\s*\{+(\w+)\}+")]
@@ -254,6 +280,12 @@ public sealed partial class SilentReadLimitTests(ITestOutputHelper output)
 
     [GeneratedRegex(@"(?<![:""/\w])//(?!/).*$")]
     private static partial Regex TrailingComment();
+
+    [GeneratedRegex(@"\bif \([^\n]*(?:>=|>|==)\s*((?:[A-Z]\w*\.)*(?:[A-Z]\w*)?(?:Max|Limit|Cap)\w*)\)\s*\{?\s*(?:[^{};]*;\s*)?break;")]
+    private static partial Regex BreakAtLimit();
+
+    [GeneratedRegex(@"^[a-z]\w*$")]
+    private static partial Regex Name();
 
     [GeneratedRegex(@"\s+")]
     private static partial Regex Whitespace();

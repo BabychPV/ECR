@@ -3,7 +3,8 @@
 # and the number; a list on a screen says that it shows a part. Never a silent cut.
 # To fix (the cut is silent or not proven to be told): calculation, publication, rights, export, check, screen.
 # Accepted: told (the reader learns about the cut), bounded (cannot be reached), batch (the next pass goes on).
-# Only remove rows or lower a count. A new limit: read "limit + 1" and refuse or say so; it needs no row here.
+# A limit that is gone takes its row (or its count) with it in the same change; the test is red otherwise.
+# A new limit: read "limit + 1" and refuse or say so; it needs no row here.
 calculation|src/Ecr.Infrastructure/Jobs/EditAutoRecalculation.cs|Take(20_000)|1|which documents a cell edit wakes; #1487 removes the reader limits
 calculation|src/Ecr.Infrastructure/Jobs/EditAutoRecalculation.cs|Take(500)|1|which documents a cell edit wakes; #1487 removes the reader limits
 calculation|src/Ecr.Infrastructure/Jobs/EditAutoRecalculation.cs|Take(MaxTables)|1|which documents a cell edit wakes; #1487 removes the reader limits
@@ -59,6 +60,7 @@ screen|src/Ecr.Application/Calculations/Scripting/Migration/ScriptMigrationHandl
 screen|src/Ecr.Application/Documents/CalculationIssueHints.cs|Take(MaxOptions)|1|list shown to a person; not proven that it says it is a part
 screen|src/Ecr.Application/Documents/Discussions/TableDiscussionQueries.cs|loop<20|1|list shown to a person; not proven that it says it is a part
 screen|src/Ecr.Application/Documents/Discussions/TableDiscussionQueries.cs|loop<MentionScanBudget|1|list shown to a person; not proven that it says it is a part
+screen|src/Ecr.Application/Documents/EditAssignments/EditAssignmentHandlers.cs|break at MaxVisibilityProfiles|1|people whose view is worked out; the rest are shown as unknown
 screen|src/Ecr.Application/Documents/GetCalculationStepsHandler.cs|Take(MaxSteps)|1|list shown to a person; not proven that it says it is a part
 screen|src/Ecr.Application/Documents/RowLocks/RowLockHandlers.cs|Take(10)|3|examples or names in a message; that it says there are more is not proven
 screen|src/Ecr.Application/Documents/StepApproversResolver.cs|Take(MaxNames)|1|names shown for a role
@@ -74,6 +76,7 @@ screen|src/Ecr.Application/Permits/Bindings/RefreshPermitBindingHandler.cs|Take(
 screen|src/Ecr.Application/Projects/Archive/ArchiveReadinessMailNotifier.cs|Take(ProjectArchiving.MaxListedSheets)|1|examples or names in a message; that it says there are more is not proven
 screen|src/Ecr.Application/Projects/Archive/ProjectArchiving.cs|Take(MaxListedSheets)|2|examples or names in a message; that it says there are more is not proven
 screen|src/Ecr.Application/Projects/MyTasks/ListMyProjectTasksHandler.cs|Take(MaxRecipientChecks)|1|list shown to a person; not proven that it says it is a part
+screen|src/Ecr.Application/Projects/MyTasks/ListMyProjectTasksHandler.cs|break at MaxArchiveChecks|1|projects checked for the archive task; that it shows a part is not proven
 screen|src/Ecr.Application/Registries/Deletion/RegistryDeletionHandler.cs|Take(10)|1|examples or names in a message; that it says there are more is not proven
 screen|src/Ecr.Application/Registries/Keys/CheckRegistryKeyHandler.cs|Take(SampleLimit)|1|examples or names in a message; that it says there are more is not proven
 screen|src/Ecr.Application/Registries/Keys/RegistryKeyEmptyParts.cs|Take(SampleLimit)|1|examples or names in a message; that it says there are more is not proven
@@ -83,6 +86,7 @@ screen|src/Ecr.Application/Registries/RegistryDefinitionHandlers.cs|Take(Limit)|
 screen|src/Ecr.Application/RegistryImport/RegistryImportService.cs|Take(20)|1|examples or names in a message; that it says there are more is not proven
 screen|src/Ecr.Application/Security/AdminBypass.cs|Take(MaxScopes)|1|examples or names in a message; that it says there are more is not proven
 screen|src/Ecr.Application/Sources/Deletion/SourceDeleteHandler.cs|Take(20)|1|examples or names in a message; that it says there are more is not proven
+screen|src/Ecr.Application/Sources/MappingPreviewHandlers.cs|break at RowLimit|2|rows of a mapping preview; that it shows a part is not proven
 screen|src/Ecr.Application/Sources/SourceDryRunHandler.cs|Take(MaxUnmatchedValues)|1|examples or names in a message; that it says there are more is not proven
 screen|src/Ecr.Application/Templates/ColumnUsageHandler.cs|Take(Math.Max(0, UsageResponse.PageSize - usage.Items.Count))|1|list shown to a person; not proven that it says it is a part
 screen|src/Ecr.Application/Templates/MonthInputAliasesHandler.cs|Take(3)|2|examples or names in a message; that it says there are more is not proven
@@ -111,8 +115,10 @@ screen|src/Ecr.Infrastructure/Persistence/MethodologyStore.cs|Take(50)|1|registr
 screen|src/Ecr.Infrastructure/Persistence/RegistryDeletionStore.cs|Take(1000)|1|archived registries
 screen|src/Ecr.Infrastructure/Persistence/StyleCatalog.cs|Take(MaxStyles)|1|cell styles of a template version
 told|src/Ecr.Adapters.Excel/ExcelImporter.cs|Take(MaxDeniedCellsShown)|1|examples in a message; the check itself reads everything
+told|src/Ecr.Adapters.PiAf/PiSqlClientCatalog.cs|break at MaxCatalogRows|1|the listing is marked as cut
+told|src/Ecr.Adapters.PiAf/PiSqlClientCatalog.cs|break at PiAfCatalogReader.MaxNodesPerLevel|2|the listing is marked as cut
+told|src/Ecr.Adapters.PiAf/PiSqlClientObjects.cs|break at MaxCatalogRows|1|the listing is marked as cut
 told|src/Ecr.Api/Health/ReportDatasetsHealthCheck.cs|Take(MaxListed)|2|names in a health text
-told|src/Ecr.Api/Startup/RecurringScheduleService.cs|Take(MaxCollectionSchedules)|1|a cut is written to the log at start
 told|src/Ecr.Application/Calculations/CalculationPlan.cs|Take(ICalculationIssueStore.MaxPerTable)|1|examples kept in the profile of a run
 told|src/Ecr.Application/Calculations/CalculationPlan.cs|Take(MissingArgumentsKept)|1|examples kept in the profile of a run
 told|src/Ecr.Application/Calculations/CalculationPlan.cs|Take(UnmatchedKeysKept)|1|examples kept in the profile of a run
@@ -136,6 +142,7 @@ told|src/Ecr.Application/Integration/RawData/RawDataHandler.cs|Take(MaxIntervals
 told|src/Ecr.Application/Integration/RawData/RawDataHandler.cs|Take(MaxTags)|1|the answer has the total or a sign that it is cut
 told|src/Ecr.Application/Projects/Archive/ArchiveReadinessHandlers.cs|Take(MaxListed)|2|examples in a message; the check itself reads everything
 told|src/Ecr.Application/Projects/Archive/ArchiveReadinessHandlers.cs|Take(ProjectArchiving.MaxListedSheets)|1|examples in a message; the check itself reads everything
+told|src/Ecr.Application/Projects/ChangeDocumentAccessModeHandler.cs|break at MaxItems|1|the refusal has the full counts
 told|src/Ecr.Application/Projects/ProjectStreamEnforcementHandlers.cs|Take(20)|1|the answer has the total or a sign that it is cut
 told|src/Ecr.Application/Projects/ProjectStreamEnforcementHandlers.cs|Take(ProjectStreamEnforcementPlan.MaxViolations)|2|the answer has the total or a sign that it is cut
 told|src/Ecr.Application/ReportDatasets/ReportDatasetCoverageRules.cs|Take(MaxNamedColumns)|1|examples in a message; the check itself reads everything
@@ -158,12 +165,14 @@ told|src/Ecr.Infrastructure/Persistence/CalculationIssueStore.cs|Take(ICalculati
 told|src/Ecr.Infrastructure/Persistence/CollectionRunReader.cs|Take(MaxCoverage)|1|coverage of a run; one more is read to say that there are more
 told|src/Ecr.Infrastructure/Persistence/DocumentAccessModeStore.cs|Take(MaxItemsPerKind)|2|the refusal has the full counts
 told|src/Ecr.Infrastructure/Persistence/DocumentDeletionStore.cs|Take(DocumentLostData.MaxRows)|1|changes lost with a document; the answer says that the list is cut
+told|src/Ecr.Infrastructure/Persistence/FieldMapConversionStore.cs|Take(IFieldMapConversionStore.MaxCandidates + 1)|1|the handler refuses above the limit
 told|src/Ecr.Infrastructure/Persistence/Q222UniquePrecheck.cs|TOP(SampleSize)|1|examples in a message
 told|src/Ecr.Infrastructure/Persistence/RegistryDeletionStore.cs|TOP(CountCap.ToString)|1|the number is shown as "at least"
 told|src/Ecr.Infrastructure/Persistence/RegistryStore.cs|TOP(HardReferenceCap)|1|references of one kind; one is enough to refuse
 told|src/Ecr.Infrastructure/Persistence/RegistryStore.cs|Take(HardReferenceCap)|14|references of one kind; one is enough to refuse
 told|src/Ecr.Infrastructure/Persistence/Sql/03-archive-proc.sql|TOP(10)|1|examples in a message
 told|src/Ecr.Infrastructure/Persistence/Sql/17-rpt-datasets.sql|TOP(500)|1|value counts of a preview; the procedure is a preview only
+bounded|src/Ecr.Infrastructure/Persistence/StaleResultsMapCache.cs|Take(Math.Max(MaxIncremental, ids.Count) + 1)|1|one row for each document asked
 bounded|src/Ecr.Adapters.Excel/ExcelExporter.cs|loop<ColumnHeaderGroupDef.MaxDepth|1|guard against a cycle, far above the deepest tree
 bounded|src/Ecr.Api/Controllers/DocumentAfterSaveController.cs|Take(MaxMonths)|1|slices or months asked by the grid; the rest is read on its own
 bounded|src/Ecr.Api/Controllers/DocumentAfterSaveController.cs|Take(MaxSettleTables)|1|slices or months asked by the grid; the rest is read on its own
@@ -206,6 +215,7 @@ bounded|src/Ecr.Infrastructure/Persistence/StaleResultsByIdsQuery.cs|TOP(2147483
 bounded|src/Ecr.Infrastructure/Persistence/StaleResultsYear.cs|Take(MaxPeriodsInYear)|1|period keys of one year: at most 99
 bounded|src/Ecr.Worker/Isolation/WorkerSupervisor.cs|loop<Max.Ticks|1|timing of a loop, not a read
 batch|src/Ecr.Application/Calculations/Subjects/CalcSubjectSync/SyncProbe.cs|Take(map.Count - (MaxEntries * 3 / 4))|1|eviction from a cache
+batch|src/Ecr.Application/Integration/GapFinder.cs|break at MaxGaps|1|gaps collected in one go; the next look finds the rest
 batch|src/Ecr.Application/Integration/RawData/RawDataQuery.cs|Take(ExportPageSize)|1|page of a streamed export; the loop goes on
 batch|src/Ecr.Calculations/MethodologyResolver.cs|loop<PrefetchChunk|1|size of one prefetch; the rest is read on demand
 batch|src/Ecr.Calculations/ScriptProgramCache.cs|Take(Math.Max(1, Capacity / 4))|1|eviction from a cache

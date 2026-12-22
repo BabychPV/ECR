@@ -24,6 +24,13 @@ public sealed class DictionariesAreReadWholeTests(SqlServerFixture sql) : IAsync
     public Task InitializeAsync() => Task.CompletedTask;
 
     public Task DisposeAsync() => ExecuteAsync($"""
+        DELETE r FROM cfg.ColumnRename AS r JOIN cfg.ColumnDef AS c ON c.Id = r.FromColumnDefId WHERE c.Code LIKE N'{_tag}%';
+        DELETE FROM cfg.ColumnDef WHERE Code LIKE N'{_tag}%';
+        DECLARE @versions TABLE (Id int NOT NULL);
+        INSERT INTO @versions (Id) SELECT s.TemplateVersionId FROM cfg.SheetDef AS s WHERE s.Code = N'{_tag}_S';
+        DELETE FROM cfg.TableDef WHERE Code = N'{_tag}_CHAIN';
+        DELETE FROM cfg.SheetDef WHERE Code = N'{_tag}_S';
+        DELETE FROM cfg.TemplateVersion WHERE Id IN (SELECT Id FROM @versions);
         DELETE i FROM doc.TableInstance AS i JOIN cfg.TableDef AS t ON t.Id = i.TableDefId WHERE t.Code LIKE N'{_tag}%';
         DELETE FROM cfg.TableDef WHERE Code LIKE N'{_tag}[_]T%';
         DELETE FROM cfg.PermitGroup WHERE Code LIKE N'{_tag}%';
@@ -125,16 +132,16 @@ public sealed class DictionariesAreReadWholeTests(SqlServerFixture sql) : IAsync
                 var version = new TemplateVersion(doc.TemplateId, $"C{number}", 1, DateTime.UtcNow);
                 db.TemplateVersions.Add(version);
                 await db.SaveChangesAsync();
-                var sheet = new SheetDef(version.Id, EcrCode.Create("CHAIN_S"), Text("Chain"), 1);
+                var sheet = new SheetDef(version.Id, EcrCode.Create($"{_tag}_S"), Text("Chain"), 1);
                 db.SheetDefs.Add(sheet);
                 await db.SaveChangesAsync();
                 var table = new TableDef(
-                    sheet.Id, EcrCode.Create("CHAIN_T"), Text("Chain"), 1,
+                    sheet.Id, EcrCode.Create($"{_tag}_CHAIN"), Text("Chain"), 1,
                     Domain.Enums.TableLayoutKind.Static, Domain.Enums.TableRowMode.Fixed);
                 db.TableDefs.Add(table);
                 await db.SaveChangesAsync();
                 var column = new ColumnDef(
-                    table.Id, EcrCode.Create($"CHAIN_{number}"), Text("Chain"), 1, Domain.Enums.CellDataType.Decimal);
+                    table.Id, EcrCode.Create($"{_tag}_{number}"), Text("Chain"), 1, Domain.Enums.CellDataType.Decimal);
                 db.ColumnDefs.Add(column);
                 await db.SaveChangesAsync();
                 if (columns.Count > 0)
@@ -145,7 +152,7 @@ public sealed class DictionariesAreReadWholeTests(SqlServerFixture sql) : IAsync
                 columns.Add(column.Id);
             }
 
-            // A loop in the data: the walk still ends.
+            // A loop in the data: the walk still ends (the loop is deleted with the rest).
             db.ColumnRenames.Add(new ColumnRename(columns[^1], columns[0]));
             await db.SaveChangesAsync();
         }

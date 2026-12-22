@@ -145,42 +145,52 @@ public sealed class LayerRulesTests
         // хибне спрацювання, після якого сторожа зазвичай просто вимикають.
         // Пропустити воно при цьому нічого не могло: запит без жодної межі
         // не має ні `.Where(`, ні `where`, і ловиться далі.
-        var offenders = Rule6Offenders(SourceTree.Production("Ecr.Application", "Ecr.Infrastructure"))
-            .Where(o => !Array.Exists(
-                ReadWhole,
-                w => o.StartsWith(w.Path + ":", StringComparison.Ordinal)
-                     && o.Contains(w.Read, StringComparison.Ordinal)))
-            .ToList();
+        var found = Rule6Offenders(SourceTree.Production("Ecr.Application", "Ecr.Infrastructure"));
+        var offenders = found.Where(o => !Array.Exists(ReadWhole, w => Matches(o, w.Path, w.Read))).ToList();
 
-        Assert.Empty(offenders);
+        Assert.True(
+            offenders.Count == 0,
+            "A query without a bound. A `Take` that cuts without a word is not an answer (SilentReadLimitTests): read by key or"
+            + " in pages; or refuse above a limit with its name and the number (`Take(limit + 1)`); or, for a small table where a"
+            + $" part is worse than all, add it to ReadWhole with the reason:\n{string.Join("\n", offenders)}");
+
+        var miscounted = ReadWhole
+            .Where(w => found.Count(o => Matches(o, w.Path, w.Read)) != w.Count)
+            .Select(w => $"  {w.Path}: {w.Read}, reviewed {w.Count}, in the code {found.Count(o => Matches(o, w.Path, w.Read))}")
+            .ToList();
+        Assert.True(miscounted.Count == 0, $"ReadWhole does not match the code:\n{string.Join("\n", miscounted)}");
+
+        static bool Matches(string offender, string path, string read)
+            => offender.StartsWith(path + ":", StringComparison.Ordinal) && offender.Contains(read, StringComparison.Ordinal);
     }
 
     /// <summary>
-    /// Reads of a whole table that are a decision, not an oversight: small tables of settings, where a part of the rows is worse
-    /// than all of them and a refusal would close more than the read is worth. The path and the text the statement contains.
+    /// Reads of a whole table that are a decision, not an oversight: small tables, where a part of the rows is worse
+    /// than all of them and a refusal would close more than the read is worth. The path,
+    /// the text the statement contains and the number of such statements.
     /// </summary>
-    private static readonly (string Path, string Read)[] ReadWhole =
+    private static readonly (string Path, string Read, int Count)[] ReadWhole =
     [
         // Time zones of the projects decide when a role ends; a cut ends it by a wrong midnight, a refusal closes the sign-in.
-        ("src/Ecr.Infrastructure/Security/RoleValidityZones.cs", "db.Projects"),
+        ("src/Ecr.Infrastructure/Security/RoleValidityZones.cs", "db.Projects", 1),
 
         // A project left out would be closed to the administrator, or could be neither granted nor denied.
-        ("src/Ecr.Infrastructure/Security/AccessDecisionService.cs", "db.Projects"),
-        ("src/Ecr.Infrastructure/Security/ResourceNameResolver.cs", "db.Projects"),
+        ("src/Ecr.Infrastructure/Security/AccessDecisionService.cs", "db.Projects", 1),
+        ("src/Ecr.Infrastructure/Security/ResourceNameResolver.cs", "db.Projects", 1),
 
         // Permit groups and types: tens. A missing one takes its rows off the permit sheets.
-        ("src/Ecr.Infrastructure/Persistence/PermitGroupStore.cs", "db.PermitGroups"),
-        ("src/Ecr.Infrastructure/Persistence/PermitGroupStore.cs", "db.PermitGroupMembers"),
-        ("src/Ecr.Infrastructure/Persistence/PermitRegistryIndex.cs", "db.PermitGroups"),
-        ("src/Ecr.Infrastructure/Persistence/PermitTypeStore.cs", "db.PermitTypeDefs"),
-        ("src/Ecr.Infrastructure/Persistence/PermitTypeStore.cs", "db.PermitTypeTables"),
+        ("src/Ecr.Infrastructure/Persistence/PermitGroupStore.cs", "db.PermitGroups", 4),
+        ("src/Ecr.Infrastructure/Persistence/PermitGroupStore.cs", "db.PermitGroupMembers", 1),
+        ("src/Ecr.Infrastructure/Persistence/PermitRegistryIndex.cs", "db.PermitGroups", 1),
+        ("src/Ecr.Infrastructure/Persistence/PermitTypeStore.cs", "db.PermitTypeDefs", 2),
+        ("src/Ecr.Infrastructure/Persistence/PermitTypeStore.cs", "db.PermitTypeTables", 2),
 
         // A unit or an edge left out is a wrong conversion or a result that is not recalculated.
-        ("src/Ecr.Infrastructure/Persistence/UnitCatalog.cs", "db.Units"),
-        ("src/Ecr.Infrastructure/DocumentDependencies/MethodologyRegistryEdges.cs", "db.MethodologyDependencies"),
+        ("src/Ecr.Infrastructure/Persistence/UnitCatalog.cs", "db.Units", 1),
+        ("src/Ecr.Infrastructure/DocumentDependencies/MethodologyRegistryEdges.cs", "db.MethodologyDependencies", 1),
 
         // Not a whole table: the document and the month are in the query this one is built on.
-        ("src/Ecr.Infrastructure/Persistence/RowStore.cs", "TableInstancesQuery(db, documentId, periodKey)"),
+        ("src/Ecr.Infrastructure/Persistence/RowStore.cs", "TableInstancesQuery(db, documentId, periodKey)", 1),
     ];
 
     /// <summary>
