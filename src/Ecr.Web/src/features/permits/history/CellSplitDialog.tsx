@@ -14,6 +14,8 @@ import {
   totalOfParts,
   type SplitCellMark,
 } from './splitModel';
+import { changedSince, storedParts, type SeenCell } from './splitConflict';
+import { SplitConflictNotice } from './SplitConflictNotice';
 import type { SplitTarget } from './splitRequest';
 import { useSaveCellSplits } from './usePermitHistory';
 
@@ -53,14 +55,19 @@ function shown(value: string): string {
 export function CellSplitDialog({ target, mark, historyPending, rowLabel, unit, baseVersion, seen, fromHeader = false, onClose }: CellSplitDialogProps): JSX.Element {
   const save = useSaveCellSplits(target.documentId);
   const saveLoading = usePendingLoading(save.isPending);
-  const [texts, setTexts] = useState<readonly string[] | null>(null);
+  // What was typed, with the values the dialog showed when the typing began.
+  const [typed, setTyped] = useState<{ readonly texts: readonly string[]; readonly seen: SeenCell } | null>(null);
 
   const parts = mark?.month.parts ?? [];
   const initial = mark === null ? [] : initialParts(mark);
-  const values = texts ?? initial.map((value) => (value === null ? '' : value));
+  const values = typed?.texts ?? initial.map((value) => (value === null ? '' : value));
   const parsed = values.map((text) => (text.trim().length === 0 ? null : decimalTextOf(text)));
   const invalid = values.map((text, index) => text.trim().length > 0 && parsed[index] === null);
   const total = totalOfParts(parsed);
+  const now: SeenCell = { cell: mark?.cell ?? null, total: { value: seen ?? null } };
+  const shownThen = typed?.seen ?? now;
+  // An own save also changes the history, just before the dialog closes: not somebody else's.
+  const conflict = !save.isPending && !save.isSuccess && changedSince(shownThen.cell, now.cell, parts.length);
 
   const monthLabel = mark === null ? '' : splitUnitLabel(mark.month);
   const changedOn = parts[1]?.dayFrom;
@@ -68,7 +75,7 @@ export function CellSplitDialog({ target, mark, historyPending, rowLabel, unit, 
 
   const submit = (): void => {
     // ⛔ B149 (KIT §6.9): the spinner turns on only after 100 ms — the second submit sent a second PUT.
-    if (save.isPending || mark === null || invalid.some(Boolean)) return;
+    if (save.isPending || mark === null || conflict || invalid.some(Boolean)) return;
     save.mutate(
       {
         periodKey: target.periodKey,
@@ -79,7 +86,8 @@ export function CellSplitDialog({ target, mark, historyPending, rowLabel, unit, 
             columnCode: target.columnCode,
             baseVersion: baseVersion ?? '',
             parts: parsed,
-            expected: { value: seen ?? null },
+            expected: { value: shownThen.total?.value ?? null },
+            expectedParts: [...storedParts(shownThen.cell, parts.length)],
           },
         ],
       },
@@ -124,7 +132,7 @@ export function CellSplitDialog({ target, mark, historyPending, rowLabel, unit, 
                 onChange={(event) => {
                   const next = [...values];
                   next[index] = event.currentTarget.value;
-                  setTexts(next);
+                  setTyped({ texts: next, seen: shownThen });
                   if (save.error !== null) save.reset();
                 }}
                 rightSection={unit === null ? undefined : <Text size="xs" c="dimmed">{unit}</Text>}
@@ -149,7 +157,22 @@ export function CellSplitDialog({ target, mark, historyPending, rowLabel, unit, 
                     unit: unit ?? '',
                   })}
             </Text>
-            <ErrorAlert error={save.error} />
+            {conflict ? (
+              <SplitConflictNotice
+                saved={now.cell}
+                mine={parsed}
+                onTakeSaved={() => {
+                  setTyped(null);
+                  save.reset();
+                }}
+                onKeepMine={() => {
+                  setTyped({ texts: values, seen: now });
+                  save.reset();
+                }}
+              />
+            ) : (
+              <ErrorAlert error={save.error} />
+            )}
             <Text size="xs" c="dimmed" data-split-note="">
               {t('permits.split.ownLimit')} {t('permits.split.limitsOnTotal')}
             </Text>
@@ -157,7 +180,7 @@ export function CellSplitDialog({ target, mark, historyPending, rowLabel, unit, 
               <Button variant="default" onClick={onClose}>
                 {t('common.cancel')}
               </Button>
-              <Button type="submit" loading={saveLoading} disabled={invalid.some(Boolean)}>
+              <Button type="submit" loading={saveLoading} disabled={conflict || invalid.some(Boolean)}>
                 {t('permits.split.save')}
               </Button>
             </Group>

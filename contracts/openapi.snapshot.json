@@ -6941,6 +6941,13 @@
               }
             ]
           },
+          "expectedParts": {
+            "description": "The part values the user saw (A, B, …; `null` — not entered). Other stored parts are\n            `409 ECR-CELL-0409`, and so is a request without this field, unless the parts are stored already.",
+            "type": [
+              "null",
+              "array"
+            ]
+          },
           "parts": {
             "description": "Part values A, B, … in date order; `null` — not entered yet.",
             "type": "array"

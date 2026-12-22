@@ -43992,6 +43992,11 @@ export interface components {
             /** @description The month column (or a numeric column of a table without month columns). */
             columnCode: string;
             expected?: null | components["schemas"]["ExpectedCellValue"];
+            /**
+             * @description The part values the user saw (A, B, …; `null` — not entered). Other stored parts are
+             *                 `409 ECR-CELL-0409`, and so is a request without this field, unless the parts are stored already.
+             */
+            expectedParts?: null | unknown[];
             /** @description Part values A, B, … in date order; `null` — not entered yet. */
             parts: unknown[];
             /** @description Row key. */
