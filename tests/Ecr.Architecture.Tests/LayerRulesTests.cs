@@ -145,20 +145,43 @@ public sealed class LayerRulesTests
         // хибне спрацювання, після якого сторожа зазвичай просто вимикають.
         // Пропустити воно при цьому нічого не могло: запит без жодної межі
         // не має ні `.Where(`, ні `where`, і ловиться далі.
-        var offenders = Rule6Offenders(
-            SourceTree.Production("Ecr.Application", "Ecr.Infrastructure").Where(f => !ReadWhole.Contains(f.Path)));
+        var offenders = Rule6Offenders(SourceTree.Production("Ecr.Application", "Ecr.Infrastructure"))
+            .Where(o => !Array.Exists(
+                ReadWhole,
+                w => o.StartsWith(w.Path + ":", StringComparison.Ordinal)
+                     && o.Contains(w.Read, StringComparison.Ordinal)))
+            .ToList();
 
         Assert.Empty(offenders);
     }
 
     /// <summary>
-    /// Files whose read of a whole table is a decision, not an oversight: a part of the rows would be worse than all of them.
+    /// Reads of a whole table that are a decision, not an oversight: small tables of settings, where a part of the rows is worse
+    /// than all of them and a refusal would close more than the read is worth. The path and the text the statement contains.
     /// </summary>
-    private static readonly HashSet<string> ReadWhole = new(StringComparer.Ordinal)
-    {
+    private static readonly (string Path, string Read)[] ReadWhole =
+    [
         // Time zones of the projects decide when a role ends; a cut ends it by a wrong midnight, a refusal closes the sign-in.
-        "src/Ecr.Infrastructure/Security/RoleValidityZones.cs",
-    };
+        ("src/Ecr.Infrastructure/Security/RoleValidityZones.cs", "db.Projects"),
+
+        // A project left out would be closed to the administrator, or could be neither granted nor denied.
+        ("src/Ecr.Infrastructure/Security/AccessDecisionService.cs", "db.Projects"),
+        ("src/Ecr.Infrastructure/Security/ResourceNameResolver.cs", "db.Projects"),
+
+        // Permit groups and types: tens. A missing one takes its rows off the permit sheets.
+        ("src/Ecr.Infrastructure/Persistence/PermitGroupStore.cs", "db.PermitGroups"),
+        ("src/Ecr.Infrastructure/Persistence/PermitGroupStore.cs", "db.PermitGroupMembers"),
+        ("src/Ecr.Infrastructure/Persistence/PermitRegistryIndex.cs", "db.PermitGroups"),
+        ("src/Ecr.Infrastructure/Persistence/PermitTypeStore.cs", "db.PermitTypeDefs"),
+        ("src/Ecr.Infrastructure/Persistence/PermitTypeStore.cs", "db.PermitTypeTables"),
+
+        // A unit or an edge left out is a wrong conversion or a result that is not recalculated.
+        ("src/Ecr.Infrastructure/Persistence/UnitCatalog.cs", "db.Units"),
+        ("src/Ecr.Infrastructure/DocumentDependencies/MethodologyRegistryEdges.cs", "db.MethodologyDependencies"),
+
+        // Not a whole table: the document and the month are in the query this one is built on.
+        ("src/Ecr.Infrastructure/Persistence/RowStore.cs", "TableInstancesQuery(db, documentId, periodKey)"),
+    ];
 
     /// <summary>
     /// Rule 6 predicate over the given files, split out so the guard has its own tests

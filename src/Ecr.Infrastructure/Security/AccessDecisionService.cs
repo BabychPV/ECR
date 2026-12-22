@@ -144,9 +144,6 @@ public sealed class AccessDecisionService(
             : await AdministratorAsync(profile, ct).ConfigureAwait(false);
     }
 
-    /// <summary>Стеля проєктів у профілі адміністратора всього: проєктів — одиниці-сотні (захист від зіпсованих даних).</summary>
-    private const int MaxAdministeredProjects = 10_000;
-
     /// <summary>
     /// ✎ AC-45: профіль адміністратора всього на цей запит — з усіма проєктами й журналом обходів (лише власний профіль
     /// автора дії). Решті — той самий об'єкт, без жодного звернення до бази.
@@ -162,7 +159,6 @@ public sealed class AccessDecisionService(
             .AsNoTracking()
             .OrderByDescending(p => p.Id)
             .Select(p => p.Id)
-            .Take(MaxAdministeredProjects)
             .ToListAsync(ct)
             .ConfigureAwait(false);
         return profile.ForAdministrator(

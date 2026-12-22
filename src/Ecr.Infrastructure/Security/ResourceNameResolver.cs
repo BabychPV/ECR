@@ -28,9 +28,6 @@ namespace Ecr.Infrastructure.Security;
 /// </remarks>
 public sealed class ResourceNameResolver(EcrDbContext db) : IResourceNameResolver
 {
-    /// <summary>Межа довідника проєктів для видачі грантів.</summary>
-    public const int MaxProjects = 10_000;
-
     /// <inheritdoc />
     public async Task<IReadOnlyDictionary<(ResourceKind Kind, int Id), string>> ResolveAsync(
         IReadOnlyCollection<(ResourceKind Kind, int Id)> resources, CancellationToken ct)
@@ -123,15 +120,12 @@ public sealed class ResourceNameResolver(EcrDbContext db) : IResourceNameResolve
     /// перелік існує для адміністратора безпеки БЕЗ грантів на проєкти, і все,
     /// що понад ідентичність проєкту (стан, пояс, періоди), тут було б витоком.
     ///
-    /// ⚠ Межа <see cref="MaxProjects"/> (правило 6: без межі — «віддати весь
-    /// реєстр»): проєкт — це майданчик підприємства, їх десятки чи сотні, і
-    /// межа на порядки вища за реальний обсяг, а не тихе обрізання списку.
+    /// ⛔ No limit (rule 6: <c>LayerRulesTests.ReadWhole</c>): a project left out could be neither granted nor closed on this screen.
     /// </remarks>
     public async Task<IReadOnlyList<Ecr.Application.Security.GrantableProject>> ListProjectsAsync(CancellationToken ct)
     {
         var rows = await db.Projects.AsNoTracking()
             .OrderBy(p => p.Code)
-            .Take(MaxProjects)
             .Select(p => new { p.Id, p.Code, p.NameL10n })
             .ToListAsync(ct)
             .ConfigureAwait(false);
@@ -160,7 +154,6 @@ public sealed class ResourceNameResolver(EcrDbContext db) : IResourceNameResolve
 
         var rows = await projects
             .OrderBy(p => p.Code)
-            .Take(MaxProjects)
             .Join(
                 db.SheetDefs.AsNoTracking().Where(s => !s.IsDeleted),
                 p => p.TemplateVersionId,
@@ -172,7 +165,6 @@ public sealed class ResourceNameResolver(EcrDbContext db) : IResourceNameResolve
         // ✎ B74 P3 (D-576): і аркуші ПРИЄДНАНИХ шаблонів проєкту (doc.ProjectTemplate) — їм теж видають гранти.
         var listed = await projects
             .OrderBy(p => p.Code)
-            .Take(MaxProjects)
             .Select(p => p.Id)
             .ToListAsync(ct)
             .ConfigureAwait(false);
