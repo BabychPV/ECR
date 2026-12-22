@@ -468,11 +468,12 @@ public sealed class UserStore(EcrDbContext db, SelfStampRotation? selfRotation =
             .Take(MaxRoles + 1)
             .ToListAsync(ct)
             .ConfigureAwait(false);
-        var roleIds = ReadLimit.Whole(roles, MaxRoles, "roles", "err.ECR-REQ-0422.rolesOverLimit").ConvertAll(r => r.Id);
+        _ = ReadLimit.Whole(roles, MaxRoles, "roles", "err.ECR-REQ-0422.rolesOverLimit");
 
+        // Of every role: the list above is whole, so no ids go back to the server.
         var permissions = await db.RolePermissions
             .AsNoTracking()
-            .Where(rp => roleIds.Contains(rp.RoleId))
+            .Where(rp => db.Roles.Any(r => r.Id == rp.RoleId))
             .Join(db.Permissions, rp => rp.PermissionCode, p => p.Id,
                   (rp, p) => new { rp.RoleId, Code = p.Id, p.IsDangerous })
             .OrderBy(x => x.RoleId)
@@ -761,19 +762,23 @@ public sealed class UserStore(EcrDbContext db, SelfStampRotation? selfRotation =
             return new Ecr.Application.Security.RoleCarriers([], groupSids);
         }
 
-        var users = await db.Users
-            .AsNoTracking()
-            .Where(u => userIds.Contains(u.Id))
-            .Select(u => new { u.Id, u.UserName, u.DisplayName })
-            .ToListAsync(ct)
+        var users = await IdPortions.ReadAsync(
+                userIds,
+                portion => db.Users
+                    .AsNoTracking()
+                    .Where(u => portion.Contains(u.Id))
+                    .Select(u => new { u.Id, u.UserName, u.DisplayName }),
+                ct)
             .ConfigureAwait(false);
 
         // Інші особисті призначення цих людей — на АКТИВНІ ролі; чинність — доменом.
-        var others = await db.RoleAssignments
-            .AsNoTracking()
-            .Where(a => a.UserId != null && userIds.Contains(a.UserId.Value) && a.RoleId != roleId)
-            .Join(db.Roles.Where(r => r.IsActive), a => a.RoleId, r => r.Id, (a, _) => a)
-            .ToListAsync(ct)
+        var others = await IdPortions.ReadAsync(
+                userIds,
+                portion => db.RoleAssignments
+                    .AsNoTracking()
+                    .Where(a => a.UserId != null && portion.Contains(a.UserId.Value) && a.RoleId != roleId)
+                    .Join(db.Roles.Where(r => r.IsActive), a => a.RoleId, r => r.Id, (a, _) => a),
+                ct)
             .ConfigureAwait(false);
 
         var otherRoleIds = others.Where(calendar.IsEffective).Select(a => a.RoleId).Distinct().ToList();

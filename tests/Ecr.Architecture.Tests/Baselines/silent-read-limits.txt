@@ -5,12 +5,7 @@
 # Accepted: told (the reader learns about the cut), bounded (cannot be reached), batch (the next pass goes on).
 # A limit that is gone takes its row (or its count) with it in the same change; the test is red otherwise.
 # A new limit: read "limit + 1" and refuse or say so; it needs no row here.
-calculation|src/Ecr.Infrastructure/Jobs/EditAutoRecalculation.cs|Take(20_000)|1|which documents a cell edit wakes; #1487 removes the reader limits
-calculation|src/Ecr.Infrastructure/Jobs/EditAutoRecalculation.cs|Take(500)|1|which documents a cell edit wakes; #1487 removes the reader limits
-calculation|src/Ecr.Infrastructure/Jobs/EditAutoRecalculation.cs|Take(MaxTables)|1|which documents a cell edit wakes; #1487 removes the reader limits
 calculation|src/Ecr.Infrastructure/Persistence/CalculationBindingStore.cs|Take(MaxBindings)|7|bindings of a methodology or a template version; also publication; #1484 removes them
-calculation|src/Ecr.Infrastructure/Persistence/ScriptRuntimeStore.cs|Take(Max)|7|which methodologies read a table; #1487 removes the limits
-calculation|src/Ecr.Infrastructure/Persistence/ScriptRuntimeStore.cs|loop<MaxDepth|1|which methodologies read a table; #1487 removes the limits
 publication|src/Ecr.Infrastructure/Persistence/DocumentStore.cs|Take(MaxRules)|2|composition rules and grouped sheets of a template version
 publication|src/Ecr.Infrastructure/Persistence/DocumentStore.cs|Take(MaxSheets)|1|composition rules and grouped sheets of a template version
 publication|src/Ecr.Infrastructure/Persistence/MethodologyDraftStore.cs|Take(MaxChildren)|9|content of a draft copied to a new version and edited
@@ -172,7 +167,6 @@ told|src/Ecr.Infrastructure/Persistence/RegistryStore.cs|TOP(HardReferenceCap)|1
 told|src/Ecr.Infrastructure/Persistence/RegistryStore.cs|Take(HardReferenceCap)|14|references of one kind; one is enough to refuse
 told|src/Ecr.Infrastructure/Persistence/Sql/03-archive-proc.sql|TOP(10)|1|examples in a message
 told|src/Ecr.Infrastructure/Persistence/Sql/17-rpt-datasets.sql|TOP(500)|1|value counts of a preview; the procedure is a preview only
-bounded|src/Ecr.Infrastructure/Persistence/StaleResultsMapCache.cs|Take(Math.Max(MaxIncremental, ids.Count) + 1)|1|one row for each document asked
 bounded|src/Ecr.Adapters.Excel/ExcelExporter.cs|loop<ColumnHeaderGroupDef.MaxDepth|1|guard against a cycle, far above the deepest tree
 bounded|src/Ecr.Api/Controllers/DocumentAfterSaveController.cs|Take(MaxMonths)|1|slices or months asked by the grid; the rest is read on its own
 bounded|src/Ecr.Api/Controllers/DocumentAfterSaveController.cs|Take(MaxSettleTables)|1|slices or months asked by the grid; the rest is read on its own
@@ -212,6 +206,7 @@ bounded|src/Ecr.Infrastructure/Persistence/JobWindowStore.cs|Take(MaxSettings)|2
 bounded|src/Ecr.Infrastructure/Persistence/PeriodStore.cs|Take(MaxPeriods)|1|periods of one project: a year has twelve
 bounded|src/Ecr.Infrastructure/Persistence/RowStore.cs|Take(MaxOrphanReport)|1|rows named in a refusal; one is enough to refuse
 bounded|src/Ecr.Infrastructure/Persistence/StaleResultsByIdsQuery.cs|TOP(2147483647)|1|the largest int: only keeps the order inside a subquery
+bounded|src/Ecr.Infrastructure/Persistence/StaleResultsMapCache.cs|Take(Math.Max(MaxIncremental, ids.Count) + 1)|1|one row for each document asked
 bounded|src/Ecr.Infrastructure/Persistence/StaleResultsYear.cs|Take(MaxPeriodsInYear)|1|period keys of one year: at most 99
 bounded|src/Ecr.Worker/Isolation/WorkerSupervisor.cs|loop<Max.Ticks|1|timing of a loop, not a read
 batch|src/Ecr.Application/Calculations/Subjects/CalcSubjectSync/SyncProbe.cs|Take(map.Count - (MaxEntries * 3 / 4))|1|eviction from a cache

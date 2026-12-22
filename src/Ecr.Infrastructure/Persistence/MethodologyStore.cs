@@ -394,11 +394,13 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
         var fromField = new Dictionary<long, string>();
         if (fieldIds.Count > 0)
         {
-            var values = await db.RegistryValues
-                .AsNoTracking()
-                .Where(v => entryIds.Contains(v.RegistryEntryId) && fieldIds.Contains(v.RegistryFieldDefId))
-                .Select(v => new { v.RegistryEntryId, v.ValueString, v.ValueNumeric })
-                .ToListAsync(ct)
+            var values = await IdPortions.ReadAsync(
+                    entryIds,
+                    portion => db.RegistryValues
+                        .AsNoTracking()
+                        .Where(v => portion.Contains(v.RegistryEntryId) && fieldIds.Contains(v.RegistryFieldDefId))
+                        .Select(v => new { v.RegistryEntryId, v.ValueString, v.ValueNumeric }),
+                    ct)
                 .ConfigureAwait(false);
 
             foreach (var value in values)
@@ -988,12 +990,14 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
         }
 
         var ids = fromMethodologyIds.Distinct().ToList();
-        var rows = await db.MethodologyDependencies
-            .AsNoTracking()
-            .Where(d => ids.Contains(d.FromMethodologyId))
-            .OrderBy(d => d.Id)
-            .Select(d => new { d.FromMethodologyId, d.ToMethodologyId })
-            .ToListAsync(ct)
+        var rows = await IdPortions.ReadAsync(
+                ids,
+                portion => db.MethodologyDependencies
+                    .AsNoTracking()
+                    .Where(d => portion.Contains(d.FromMethodologyId))
+                    .OrderBy(d => d.Id)
+                    .Select(d => new { d.FromMethodologyId, d.ToMethodologyId }),
+                ct)
             .ConfigureAwait(false);
 
         return rows
@@ -1087,12 +1091,14 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
         // PR5 AC-7: once per job (a whole-document press reads it for every month otherwise).
         return await CalculationJobCache.SharedReadAsync(
                 "published-versions:" + string.Join(',', ids),
-                async () => (IReadOnlyList<MethodologyVersion>)await db.MethodologyVersions
-                    .AsNoTracking()
-                    .Where(v => ids.Contains(v.MethodologyId) && v.Status == TemplateVersionStatus.Published)
-                    .OrderBy(v => v.MethodologyId)
-                    .ThenByDescending(v => v.EffectiveFrom)
-                    .ToListAsync(ct)
+                async () => (IReadOnlyList<MethodologyVersion>)await IdPortions.ReadAsync(
+                        ids,
+                        portion => db.MethodologyVersions
+                            .AsNoTracking()
+                            .Where(v => portion.Contains(v.MethodologyId) && v.Status == TemplateVersionStatus.Published)
+                            .OrderBy(v => v.MethodologyId)
+                            .ThenByDescending(v => v.EffectiveFrom),
+                        ct)
                     .ConfigureAwait(false),
                 ct)
             .ConfigureAwait(false);
@@ -1108,16 +1114,18 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
             return [];
         }
 
-        var ids = methodologyVersionIds.Distinct().ToList();
+        var ids = methodologyVersionIds.Distinct().Order().ToList();
 
         // Порядок у межах версії — той самий, що в GetRulesAsync: Priority, потім Id («перший збіг виграє», ФВ-13.4).
-        return await db.MethodologyRules
-            .AsNoTracking()
-            .Where(r => ids.Contains(r.MethodologyVersionId) && r.IsActive)
-            .OrderBy(r => r.MethodologyVersionId)
-            .ThenBy(r => r.Priority)
-            .ThenBy(r => r.Id)
-            .ToListAsync(ct)
+        return await IdPortions.ReadAsync(
+                ids,
+                portion => db.MethodologyRules
+                    .AsNoTracking()
+                    .Where(r => portion.Contains(r.MethodologyVersionId) && r.IsActive)
+                    .OrderBy(r => r.MethodologyVersionId)
+                    .ThenBy(r => r.Priority)
+                    .ThenBy(r => r.Id),
+                ct)
             .ConfigureAwait(false);
     }
 
@@ -1131,14 +1139,16 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
             return [];
         }
 
-        var ids = methodologyVersionIds.Distinct().ToList();
+        var ids = methodologyVersionIds.Distinct().Order().ToList();
 
-        return await db.MethodologyRequiredInputs
-            .AsNoTracking()
-            .Where(r => ids.Contains(r.MethodologyVersionId))
-            .OrderBy(r => r.MethodologyVersionId)
-            .ThenBy(r => r.Id)
-            .ToListAsync(ct)
+        return await IdPortions.ReadAsync(
+                ids,
+                portion => db.MethodologyRequiredInputs
+                    .AsNoTracking()
+                    .Where(r => portion.Contains(r.MethodologyVersionId))
+                    .OrderBy(r => r.MethodologyVersionId)
+                    .ThenBy(r => r.Id),
+                ct)
             .ConfigureAwait(false);
     }
 
@@ -1188,14 +1198,16 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
             return [];
         }
 
-        var ids = methodologyVersionIds.Distinct().ToList();
-        return await db.MethodologyReadFields
-            .AsNoTracking()
-            .Where(f => ids.Contains(f.MethodologyVersionId))
-            .OrderBy(f => f.MethodologyVersionId)
-            .ThenBy(f => f.FieldCode)
-            .Select(f => new MethodologyReadFieldInfo(f.MethodologyVersionId, f.FieldCode, f.OtherMonths, f.IsConditional, f.Guard))
-            .ToListAsync(ct)
+        var ids = methodologyVersionIds.Distinct().Order().ToList();
+        return await IdPortions.ReadAsync(
+                ids,
+                portion => db.MethodologyReadFields
+                    .AsNoTracking()
+                    .Where(f => portion.Contains(f.MethodologyVersionId))
+                    .OrderBy(f => f.MethodologyVersionId)
+                    .ThenBy(f => f.FieldCode)
+                    .Select(f => new MethodologyReadFieldInfo(f.MethodologyVersionId, f.FieldCode, f.OtherMonths, f.IsConditional, f.Guard)),
+                ct)
             .ConfigureAwait(false);
     }
 
@@ -1273,12 +1285,14 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
 
         var methodologyIds = bindings.Select(b => b.MethodologyId).Distinct().ToList();
 
-        var versions = await db.MethodologyVersions
-            .AsNoTracking()
-            .Where(v => methodologyIds.Contains(v.MethodologyId))
-            .OrderBy(v => v.Id)
-            .Select(v => new { v.Id, v.MethodologyId })
-            .ToListAsync(ct)
+        var versions = await IdPortions.ReadAsync(
+                methodologyIds,
+                portion => db.MethodologyVersions
+                    .AsNoTracking()
+                    .Where(v => portion.Contains(v.MethodologyId))
+                    .OrderBy(v => v.Id)
+                    .Select(v => new { v.Id, v.MethodologyId }),
+                ct)
             .ConfigureAwait(false);
 
         var byMethodology = versions.ToLookup(v => v.MethodologyId, v => v.Id);
@@ -1557,15 +1571,14 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
             return new Dictionary<int, MethodologyVersionLabel>();
         }
 
-        var ids = methodologyVersionIds.ToList();
-
-        var labels = await (
-            from version in db.MethodologyVersions.AsNoTracking()
-            where ids.Contains(version.Id)
-            join methodology in db.Methodologies.AsNoTracking() on version.MethodologyId equals methodology.Id
-            orderby version.Id
-            select new { version.Id, methodology.Code, version.Version, methodology.NameL10n })
-            .ToListAsync(ct)
+        var labels = await IdPortions.ReadAsync(
+                methodologyVersionIds.Distinct(),
+                portion => from version in db.MethodologyVersions.AsNoTracking()
+                           where portion.Contains(version.Id)
+                           join methodology in db.Methodologies.AsNoTracking() on version.MethodologyId equals methodology.Id
+                           orderby version.Id
+                           select new { version.Id, methodology.Code, version.Version, methodology.NameL10n },
+                ct)
             .ConfigureAwait(false);
 
         return labels.ToDictionary(l => l.Id, l => new MethodologyVersionLabel(l.Id, l.Code, l.Version, l.NameL10n));

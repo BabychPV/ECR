@@ -507,14 +507,15 @@ public sealed class CalculationBindingStore(EcrDbContext db) : ICalculationBindi
         var frontier = new List<int> { methodologyId };
         while (frontier.Count > 0)   // ends by itself: only methodologies not seen yet go on
         {
-            var current = frontier;
-            var importers = await (
-                    from import in db.MethodologyImports.AsNoTracking()
-                    where current.Contains(import.ImportedMethodologyId)
-                    join version in db.MethodologyVersions.AsNoTracking() on import.MethodologyVersionId equals version.Id
-                    select version.MethodologyId)
-                .Distinct()
-                .ToListAsync(ct)
+            var importers = await IdPortions.ReadAsync(
+                    frontier,
+                    portion => (
+                            from import in db.MethodologyImports.AsNoTracking()
+                            where portion.Contains(import.ImportedMethodologyId)
+                            join version in db.MethodologyVersions.AsNoTracking() on import.MethodologyVersionId equals version.Id
+                            select version.MethodologyId)
+                        .Distinct(),
+                    ct)
                 .ConfigureAwait(false);
             frontier = [.. importers.Where(methodologyIds.Add)];
         }

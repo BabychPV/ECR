@@ -163,13 +163,8 @@ public sealed class ResourceNameResolver(EcrDbContext db) : IResourceNameResolve
             .ConfigureAwait(false);
 
         // ✎ B74 P3 (D-576): і аркуші ПРИЄДНАНИХ шаблонів проєкту (doc.ProjectTemplate) — їм теж видають гранти.
-        var listed = await projects
-            .OrderBy(p => p.Code)
-            .Select(p => p.Id)
-            .ToListAsync(ct)
-            .ConfigureAwait(false);
         var attached = await db.ProjectTemplates.AsNoTracking()
-            .Where(pt => listed.Contains(pt.ProjectId))
+            .Where(pt => projects.Any(p => p.Id == pt.ProjectId))
             .Join(
                 db.SheetDefs.AsNoTracking().Where(s => !s.IsDeleted),
                 pt => pt.CurrentTemplateVersionId,
