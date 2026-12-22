@@ -3979,7 +3979,8 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
             {t('grid.recalculating')}
           </Text>
         )}
-        {recalc.outcome === 'succeeded' && recalc.finishedAt !== null && (
+        {/* Not over a number that is still being re-read (`settle` did not bring it): the words come with the new values. */}
+        {recalc.outcome === 'succeeded' && recalc.finishedAt !== null && !slice.isFetching && (
           <Text size="xs" c="dimmed" role="status" aria-live="polite" data-recalc-status="succeeded" title={t('grid.recalculated', { time: recalc.finishedAt })}>
             {t('grid.recalculated', { time: recalc.finishedAt })}
           </Text>
