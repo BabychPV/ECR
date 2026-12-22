@@ -1,4 +1,5 @@
 import type { CellConflictDto } from '@/api/types';
+import type { PendingEdit } from './cellPatchRequest';
 
 // ✎ b51: the conflict model separate from the panel; the panel itself loads lazily (budget of the RowLockDialog dynamic chunk).
 /** A version conflict the person has not resolved yet (`B-09`). */
@@ -8,6 +9,32 @@ export interface OpenConflict {
 
   /** How many divergences the server did not fit in the list (ceiling is 100). */
   readonly more: number;
+}
+
+/**
+ * "Keep mine": the edits of the conflicting rows on top of the values the person has just been shown.
+ *
+ * ⛔ The value matters as much as the row version: a cell kept in another month's row is checked by the value
+ * (`expected`), and with the old one the server would refuse the person's own decision again.
+ */
+export function editsOverTheirs(
+  edits: Iterable<PendingEdit>,
+  conflicts: readonly CellConflictDto[],
+): { readonly edits: PendingEdit[]; readonly versions: ReadonlyMap<string, string> } {
+  const answered = conflicts.filter(hasCurrentVersion);
+  const versions = new Map(answered.map((conflict) => [conflict.rowKey, conflict.currentVersion] as const));
+  const theirs = new Map(answered.map((conflict) => [`${conflict.rowKey}:${conflict.columnCode}`, conflict.theirValue ?? null]));
+
+  return {
+    versions,
+    edits: [...edits]
+      .filter((edit) => versions.has(edit.rowKey))
+      .map((edit) => {
+        const key = `${edit.rowKey}:${edit.columnCode}`;
+
+        return theirs.has(key) ? { ...edit, before: theirs.get(key) } : edit;
+      }),
+  };
 }
 
 /**

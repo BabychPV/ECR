@@ -52,6 +52,7 @@ export function NeedsInputCounter({
             variant="light"
             color={blocking ? 'statusError' : 'statusWarning'}
             data-needs-input-count={cells.length}
+            title={t('grid.needsInput.counter', { count: cells.length })}
             // ✎ AC-A12b: Mantine closes the Popover on Escape only when focus is inside the window, and after a click focus is on the button:
             // Escape did nothing. We close with the same button (toggle).
             onKeyDown={(event) => {

@@ -214,10 +214,24 @@ internal sealed class MonthRoutedReadWorld : IDisposable
             .GetRowsBatchAsync([instance], new PeriodKey(viewPeriod), CancellationToken.None);
         var version = rows[instance].Single(r => r.RowKey == RowKey).RowVersion;
 
+        // The value on the author's screen: these tests write one row, each column in one month.
+        var seen = new Dictionary<string, ExpectedCellValue>();
+        foreach (var (alias, _) in changes)
+        {
+            var code = Codes[CodeIndex(alias)];
+            seen[alias] = new ExpectedCellValue(await (
+                    from cell in db.CellValues.AsNoTracking()
+                    join column in db.ColumnDefs.AsNoTracking() on cell.ColumnDefId equals column.Id
+                    where column.Code == code
+                    orderby cell.PeriodKeyValue
+                    select cell.ValueNumeric)
+                .FirstOrDefaultAsync());
+        }
+
         await patch.HandleAsync(
             new PatchCellsRequest(
                 instance, viewPeriod, CellChangeOrigins.UserEdit,
-                [new PatchRow(RowKey, version, [.. changes.Select(c => new PatchCell(Codes[CodeIndex(c.Alias)], c.Value))])]),
+                [new PatchRow(RowKey, version, [.. changes.Select(c => new PatchCell(Codes[CodeIndex(c.Alias)], c.Value, Expected: seen[c.Alias]))])]),
             CancellationToken.None);
     }
 

@@ -73,9 +73,8 @@ public static partial class MigrationRecalculation
     }
 
     /// <summary>
-    /// Queues the documents whose rows the migration removed, added or restored: one coalesced job per document and period
-    /// (<see cref="ICalculationTrigger.RequestManyAsync"/>). The trigger skips what may not be recalculated: a period that is not
-    /// open yet or is closed outside the project window, an archived project, a document with every sheet approved. Never throws.
+    /// Queues the documents whose rows the migration removed, added or restored: one job per document and set of months
+    /// (<see cref="RequestMonthsAsync"/>). Never throws.
     /// </summary>
     /// <param name="trigger">Recalculation trigger.</param>
     /// <param name="log">Logger.</param>
@@ -91,14 +90,54 @@ public static partial class MigrationRecalculation
 
         try
         {
-            var queued = await trigger.RequestManyAsync(targets, ct).ConfigureAwait(false);
-            LogRowsQueued(log, projectId, targets.Count, queued.Count);
+            var queued = await RequestMonthsAsync(trigger, targets, ct).ConfigureAwait(false);
+            LogRowsQueued(log, projectId, targets.Count, queued);
         }
         catch (Exception ex) when (ex is not OutOfMemoryException and not OperationCanceledException)
         {
             LogFailed(log, ex, projectId);
         }
     }
+
+    /// <summary>
+    /// Requests one job per document and set of months of a year, as the recalculation after a methodology publish does
+    /// (<see cref="ICalculationTrigger.RequestSourceCascadeAsync"/>); a document with one month keeps its usual automatic job. The
+    /// trigger skips what may not be recalculated: a period that is not open yet or is closed outside the project window, an
+    /// archived project, a document with every sheet approved.
+    /// </summary>
+    /// <param name="trigger">Recalculation trigger.</param>
+    /// <param name="targets">Document and period pairs; duplicates are merged.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>Number of requested jobs.</returns>
+    /// <remarks>The in-memory queue (Development) does not merge months: there it is one job per month, as before.</remarks>
+    public static async Task<int> RequestMonthsAsync(
+        ICalculationTrigger trigger, IReadOnlyCollection<CalculationTarget> targets, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(trigger);
+        ArgumentNullException.ThrowIfNull(targets);
+
+        var byYear = targets.Distinct()
+            .GroupBy(t => (t.DocumentId, t.PeriodKey.Year))
+            .OrderBy(g => g.Key.DocumentId).ThenBy(g => g.Key.Year)
+            .ToList();
+        var jobs = 0;
+        foreach (var months in byYear.Where(g => g.Count() > 1))
+        {
+            var queued = await trigger
+                .RequestSourceCascadeAsync(
+                    months.Key.DocumentId, months.Key.Year, [.. months.Select(t => t.PeriodKey.Value)], FirstHop, ct)
+                .ConfigureAwait(false);
+            jobs += queued.JobId is null ? 0 : 1;
+        }
+
+        List<CalculationTarget> single = [.. byYear.Where(g => g.Count() == 1).Select(g => g.Single())];
+        return single.Count == 0
+            ? jobs
+            : jobs + (await trigger.RequestManyAsync(single, ct).ConfigureAwait(false)).Count;
+    }
+
+    /// <summary>The first link of the source chain, like a registry change or a methodology publish.</summary>
+    private const int FirstHop = 1;
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Project {ProjectId} version migration: rows changed in {Targets} document periods; {Queued} recalculations enqueued.")]
     private static partial void LogRowsQueued(ILogger log, int projectId, int targets, int queued);

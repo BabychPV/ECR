@@ -9,7 +9,7 @@ namespace Ecr.Api.Tests;
 
 /// <summary>
 /// fx-stale-on-row-delete (coordinator item 2): the version migration journals the document rows it removes
-/// (<c>IsDeleted = 1</c>, the row has no place in the target version) and the anchor rows it restores
+/// (<c>IsDeleted = 1</c>, the row has no place in the target version) when the current run has a result of the row, and the anchor rows it restores
 /// (<c>IsDeleted = 0</c>, year layout) in <c>aud.RowChange</c>, in the same transaction as the row write. The journal
 /// is what makes the current results of the document x period stale until the next recalculation
 /// (<c>StaleInputChanges.Journal</c>).
@@ -27,6 +27,10 @@ public sealed partial class DocumentVersionMigrationTests
     public async Task Row_removed_by_the_migration_is_journalled_as_deleted()
     {
         var s = await ArrangeAsync(Target.DropsRow2).ConfigureAwait(true);
+        await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
+        await ResultRunAsync(
+            db, s, await ResultVersionAsync(db).ConfigureAwait(true), DateTime.UtcNow.AddHours(-1), s.Doc.TableInstanceId, $"R2_{s.Tag}")
+            .ConfigureAwait(true);
 
         using var app = new EcrApiFactory(sql);
         using var client = await SignedInAsync(app, s.UserName).ConfigureAwait(true);
@@ -35,8 +39,8 @@ public sealed partial class DocumentVersionMigrationTests
         Assert.True(response.StatusCode == HttpStatusCode.OK, $"{response.StatusCode}: {body} {app.ErrorsText}");
         Assert.True(JsonDocument.Parse(body).RootElement.GetProperty("applied").GetBoolean());
 
+        await SupersedeRunsAsync(db, s).ConfigureAwait(true);
         var removed = s.Doc.RowIds[1];
-        await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
         Assert.True(await db.TableRows.AsNoTracking()
             .Where(r => r.PeriodKeyValue == s.Doc.PeriodKey.Value && r.Id == removed)
             .Select(r => r.IsDeleted).SingleAsync().ConfigureAwait(true));

@@ -2,6 +2,7 @@ using System.Globalization;
 using Ecr.Application;
 using Ecr.Application.Calculations;
 using Ecr.Application.Common;
+using Ecr.Application.Documents;
 using Ecr.Application.Ports;
 using Ecr.Calculations;
 using Ecr.Domain.Entities.Calculations;
@@ -90,6 +91,110 @@ public sealed class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture sql)
         Assert.Equal("Z|60", await ReaderValueAsync(world, 3));
         Assert.Equal("Z|60", await ReaderValueAsync(world, 1));
         Assert.Empty(harness.Passes);   // прохід нових не ставить
+    }
+
+    /// <summary>
+    /// fx-recalc-owner-readers-cut (AC-D): with more than 5 000 bindings in the month-routed table a press of ONE month gives
+    /// every month the numbers of a full recalculation. The reader pass used to read the first 5 000 bindings only, the
+    /// reader's binding (the largest column id) was beyond the cut, and the other months kept the old number.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-recalc-owner-readers-cut")]
+    public async Task Above_five_thousand_bindings_a_month_press_gives_the_numbers_of_a_full_recalculation()
+    {
+        var world = await ArrangeAsync(olderBindings: 5_001);
+        await using var harness = NewHarness();
+        await harness.RefreshRegistryAsync();
+
+        await SetInputAsync(world, month: 2, 10m);
+        await harness.RunAsync(world, periodKey: null);
+        await harness.RunPassesAsync(world);
+
+        await SetInputAsync(world, month: 2, 30m);
+        await harness.RunAsync(world, periodKey: Period(2));
+        await harness.RunPassesAsync(world);
+        string[] pressed = [await ReaderValueAsync(world, 1), await ReaderValueAsync(world, 2), await ReaderValueAsync(world, 3)];
+
+        await harness.RunAsync(world, periodKey: null);
+        await harness.RunPassesAsync(world);
+        string[] full = [await ReaderValueAsync(world, 1), await ReaderValueAsync(world, 2), await ReaderValueAsync(world, 3)];
+
+        Assert.Equal("full run: Z|60, Z|60, Z|60", "full run: " + string.Join(", ", full));
+        Assert.Equal("month press: Z|60, Z|60, Z|60", "month press: " + string.Join(", ", pressed));
+    }
+
+    /// <summary>
+    /// fx-recalc-owner-readers-cut (review M1): an edit and then a run of the WHOLE document, with no month press before it.
+    /// A full run queues the reader months from what the scripts really read, not from the list that was cut.
+    /// </summary>
+    [Fact]
+    [Trait("Requirement", "fx-recalc-owner-readers-cut")]
+    public async Task Above_five_thousand_bindings_a_full_run_after_an_edit_gives_the_right_numbers()
+    {
+        var world = await ArrangeAsync(olderBindings: 5_001);
+        await using var harness = NewHarness();
+        await harness.RefreshRegistryAsync();
+
+        await SetInputAsync(world, month: 2, 10m);
+        await harness.RunAsync(world, periodKey: null);
+        await harness.RunPassesAsync(world);
+
+        await SetInputAsync(world, month: 2, 30m);
+        await harness.RunAsync(world, periodKey: null);
+        await harness.RunPassesAsync(world);
+
+        string[] full = [await ReaderValueAsync(world, 1), await ReaderValueAsync(world, 2), await ReaderValueAsync(world, 3)];
+        Assert.Equal(["Z|60", "Z|60", "Z|60"], full);
+    }
+
+    /// <summary>
+    /// fx-recalc-owner-readers-cut (review M2), a record of TODAY's display, not a requirement: a reader month whose pass
+    /// did not run keeps the old number and is NOT listed as out of date - the check looks at the month's own edits only.
+    /// The display is fixed by a separate card; that card turns the last assertion around.
+    /// </summary>
+    [Fact]
+    [Trait("Requirement", "fx-recalc-owner-readers-cut")]
+    public async Task A_reader_month_whose_pass_did_not_run_looks_current_with_the_old_number()
+    {
+        var world = await ArrangeAsync();
+        await using var harness = NewHarness();
+        await harness.RefreshRegistryAsync();
+        await SetInputAsync(world, month: 2, 10m);
+        await harness.RunAsync(world, periodKey: null);
+        await harness.RunPassesAsync(world);
+
+        await SetInputAsync(world, month: 2, 30m);
+        await using (var db = world.Builder.CreateContext())
+        {
+            await db.Database.ExecuteSqlAsync($"""
+                INSERT INTO aud.CellChange (ChangedAt, PeriodKey, DocumentId, TableRowId, RowKey, ColumnDefId, OldValue, NewValue,
+                                            ChangedByUserId, Origin)
+                VALUES ({Now.AddMinutes(1)}, {Period(2)}, {world.Doc.DocumentId}, {world.Rows[2]}, N'R1', {world.InputColumns[2]},
+                        N'10', N'30', 1, {CellChangeOrigins.UserEdit})
+                """);
+        }
+
+        Assert.Equal([Period(2)], await StaleMonthsAsync(world));   // the edited month itself is shown as out of date
+
+        // The press of month 2, later than the edit; the queued reader passes are NOT executed (as when they are lost).
+        await using var later = new Harness(sql.ConnectionString, Now.AddMinutes(10));
+        await later.RefreshRegistryAsync();
+        await later.RunAsync(world, periodKey: Period(2));
+
+        Assert.Equal("Z|60", await ReaderValueAsync(world, 2));
+        Assert.Equal("Z|20", await ReaderValueAsync(world, 1));
+        Assert.Equal("Z|20", await ReaderValueAsync(world, 3));
+        Assert.Empty(await StaleMonthsAsync(world));
+    }
+
+    private static async Task<int[]> StaleMonthsAsync(World world)
+    {
+        await using var db = world.Builder.CreateContext();
+        var stale = await new DocumentCalcStatusStore(db).StaleMonthsAsync(
+            world.Doc.DocumentId, world.Doc.ProjectId, Period(1), Year, CancellationToken.None);
+        return [.. stale.Select(m => m.PeriodKey)];
     }
 
     /// <summary>
@@ -200,7 +305,7 @@ public sealed class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture sql)
 
     // ── стенд ────────────────────────────────────────────────────────────
 
-    private async Task<World> ArrangeAsync()
+    private async Task<World> ArrangeAsync(int olderBindings = 0)
     {
         var builder = new TestDocumentBuilder(sql.ConnectionString);
         var doc = await builder.BuildAsync(
@@ -229,6 +334,12 @@ public sealed class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture sql)
 
             var table = await db.TableDefs.SingleAsync(t => t.Id == doc.TableDefId);
             tableCode = table.Code;
+            // fx-recalc-owner-readers-cut: columns bound earlier — smaller ids than the source and the reader columns.
+            db.ColumnDefs.AddRange(Enumerable.Range(1, olderBindings).Select(i => new ColumnDef(
+                table.Id, EcrCode.Create("OLD_" + i.ToString("00000", CultureInfo.InvariantCulture)), Name("OLD"), 1000 + i,
+                CellDataType.Calculated)));
+            await db.SaveChangesAsync();
+
             var columns = new List<ColumnDef>();
             for (var m = 1; m <= 12; m++)
             {
@@ -266,6 +377,11 @@ public sealed class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture sql)
         var reader = await PublishAsync(
             builder, doc, unitId, "R" + tag, "rows from " + tableCode + ";\noutput Z: kg = row.X[2];", "Z", resultColumn);
 
+        if (olderBindings > 0)
+        {
+            await BindOlderColumnsAsync(builder, doc, unitId, "F" + tag, tableCode, olderBindings);
+        }
+
         await using (var db = builder.CreateContext())
         {
             // Залежність читача від джерела — те, що пише матеріалізація публікації (ScriptMaterializer).
@@ -274,6 +390,32 @@ public sealed class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture sql)
         }
 
         return new World(builder, doc, instances, rows, inputs, tableCode);
+    }
+
+    /// <summary>A third published methodology whose one output is bound to every <c>OLD_*</c> column of the table.</summary>
+    private static async Task BindOlderColumnsAsync(
+        TestDocumentBuilder builder, TestDocument doc, int unitId, string key, string tableCode, int count)
+    {
+        await using var db = builder.CreateContext();
+        var first = await db.ColumnDefs.AsNoTracking()
+            .Where(c => c.TableDefId == doc.TableDefId && c.Code.StartsWith("OLD_"))
+            .MinAsync(c => c.Id);
+        var other = await PublishAsync(
+            builder, doc, unitId, key, "rows from " + tableCode + ";\noutput F: kg = row.IN[1];", "F", first);
+        var bound = await db.Database.ExecuteSqlAsync(
+            $"""
+             INSERT INTO cfg.CalculationBinding (TableDefId, ColumnDefId, MethodologyId, OutputCode, MatchJson, IsActive)
+             SELECT c.TableDefId, c.Id, {other.MethodologyId}, N'F', N'{"{}"}', 1
+             FROM cfg.ColumnDef c
+             WHERE c.TableDefId = {doc.TableDefId} AND c.Code LIKE N'OLD[_]%' AND c.Id <> {first}
+             """);
+        Assert.Equal(count - 1, bound);
+
+        // The third methodology reads only its own inputs: without a recorded field list it would count as "reads anything",
+        // wake every month by itself and hide the cut.
+        db.MethodologyReadFields.Add(new MethodologyReadField(other.VersionId, MethodologyReadField.RecordedMarker, otherMonths: false));
+        await db.SaveChangesAsync();
+        await db.MethodologyReadTables.Where(t => t.MethodologyVersionId == other.VersionId).ExecuteDeleteAsync();
     }
 
     /// <summary>

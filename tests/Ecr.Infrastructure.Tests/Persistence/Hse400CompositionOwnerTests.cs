@@ -191,6 +191,8 @@ public sealed class Hse400CompositionOwnerTests(SqlServerFixture sql)
 
         var table = new TableDef(
             source.SheetDefId, EcrCode.Create(Stream), Name(Stream), 50, TableLayoutKind.MonthsInColumns, TableRowMode.Fixed);
+        // integ-source-doc-reader-generic: a source table as SD01 leaves it (month columns -> the zero-month rule).
+        table.SetZeroInputMonthGivesZeroResults(true);
         db.TableDefs.Add(table);
         await db.SaveChangesAsync();
 
