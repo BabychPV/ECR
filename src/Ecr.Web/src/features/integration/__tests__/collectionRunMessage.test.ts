@@ -142,6 +142,7 @@ describe('collectionRunErrorText', () => {
       'rowKey=R1, mapId=7, status=NoData',
     ],
     ['coverageEvents.approvedMonth', { cell: 'R1:T', value: '12.5', months: '202601' }, 'cell=R1:T, value=12.5, months=202601'],
+    ['coverageEvents.doubleMapping', { cell: 'R1:T', mappings: 'F1 (№1), F2 (№2)', used: 'F2 (№2)' }, 'cell=R1:T, mappings=F1 (№1), F2 (№2), used=F2 (№2)'],
     ['coverageEvents.cellRejected', { cell: 'R1:T', code: 'ECR-CELL-0422' }, 'cell=R1:T, code=ECR-CELL-0422'],
     ['coverageEvents.eventWriteFailed', { eventId: '7', reason: 'нема доступу' }, 'eventId=7, reason=нема доступу'],
     ['coverageEvents.eventWritePartial', { eventId: '7', rowKey: 'R1' }, 'eventId=7, rowKey=R1'],

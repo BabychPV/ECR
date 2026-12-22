@@ -56,6 +56,7 @@ public sealed class MaterializeSharedValueNewestMonthTests(SqlServerFixture sql)
     [Theory]
     [InlineData("202601,202602")]
     [InlineData("202602,202601")]
+    [InlineData("202602")] // only the month that lost its points is asked: it puts the number of the next month with data itself
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     public async Task A_newer_month_whose_points_were_removed_leaves_the_older_number(string order)
@@ -68,18 +69,60 @@ public sealed class MaterializeSharedValueNewestMonthTests(SqlServerFixture sql)
         Assert.Equal(10m, (await RunAsync(stand, order)).Value);
     }
 
-    /// <summary>A newer month that is not open writes nothing, so it does not hold the older one back.</summary>
-    [Fact]
+    /// <summary>
+    /// The number of a closed month stays when an older month is reopened; a month that has not started yet has shown nothing.
+    /// </summary>
+    [Theory]
+    [InlineData(PeriodState.Closed, null)]
+    [InlineData(PeriodState.Scheduled, 10)]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
-    public async Task A_newer_month_that_is_not_open_does_not_count()
+    public async Task A_closed_newer_month_with_data_keeps_its_number(PeriodState state, int? expected)
     {
         await using var stand = await ArrangeAsync(yearSheet: true);
         await PointsAsync(stand, (1, 10m), (2, 20m));
         await stand.Db.Periods.Where(p => p.ProjectId == stand.Chain.ProjectId && p.PeriodKeyValue == 202602)
-            .ExecuteUpdateAsync(s => s.SetProperty(p => p.State, PeriodState.Closed));
+            .ExecuteUpdateAsync(s => s.SetProperty(p => p.State, state));
 
-        Assert.Equal(10m, (await RunAsync(stand, "202601")).Value);
+        Assert.Equal(expected, (await RunAsync(stand, "202601")).Value);
+    }
+
+    /// <summary>Nothing forbids two mappings on one cell: the one with the higher number wins, always, and the journal names both.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task Two_mappings_on_one_cell_write_one_value_and_are_named(bool yearSheet)
+    {
+        await using var stand = await ArrangeAsync(yearSheet);
+        await PointsAsync(stand, (1, 10m));
+        var first = await stand.Db.EntityFieldMaps.AsNoTracking().SingleAsync(m => m.SourceEntityId == stand.EntityId);
+        var second = EntityFieldMap.ToColumn(stand.EntityId, $"Second_{stand.Field}", first.TargetColumnDefId!.Value);
+        second.SetMaterialization(first.TargetRowKey!, AggregationKind.Sum);
+        var other = EntityFieldMap.ToColumn(stand.EntityId, $"Other_{stand.Field}", first.TargetColumnDefId.Value);
+        other.SetMaterialization("OTHER-ROW", AggregationKind.Sum);
+        stand.Db.EntityFieldMaps.AddRange(second, other);
+        await stand.Db.SaveChangesAsync();
+        var store = new CollectionStore(stand.Db, new TestClock(Now));
+        var run = await store.StartRunAsync(stand.EntityId, At(1).AddDays(-5), At(4), false, null, CancellationToken.None);
+        await store.UpsertRawPointsAsync(
+            run, stand.EntityId,
+            [
+                new SourceDataPoint(second.SourceField, At(1), 77m, null, null, "Good"),
+                new SourceDataPoint(other.SourceField, At(1), 5m, null, null, "Good"),
+            ],
+            CancellationToken.None);
+
+        var result = await RunAsync(stand, "202601");
+
+        Assert.Equal([5m, 77m], result.Written.Select(w => w.Value).Order());
+        var named = Assert.Single(result.Events, e => e.Details!.Contains(CoverageDetails.DoubleMappingKey, StringComparison.Ordinal));
+        Assert.True(JobProgressMessageCodec.TryDecode(named.Details, out var envelope));
+        var column = await stand.Db.ColumnDefs.Where(c => c.Id == first.TargetColumnDefId).Select(c => c.Code).SingleAsync();
+        Assert.Equal($"{first.TargetRowKey}:{column}", envelope.Params!["cell"]);
+        Assert.Equal($"{stand.Field} (№{first.Id}), {second.SourceField} (№{second.Id})", envelope.Params["mappings"]);
+        Assert.Equal($"{second.SourceField} (№{second.Id})", envelope.Params["used"]);
     }
 
     /// <summary>A sheet with a copy per month has no shared values: every month writes its own.</summary>
@@ -124,7 +167,7 @@ public sealed class MaterializeSharedValueNewestMonthTests(SqlServerFixture sql)
     }
 
     /// <summary>Runs the jobs of the months one after another; the last value written into the cell is the one that stays.</summary>
-    private async Task<(decimal? Value, List<(int Month, decimal? Value)> Written, int Commands)> RunAsync(Stand stand, string order)
+    private async Task<(decimal? Value, List<(int Month, decimal? Value)> Written, int Commands, List<CoverageEvent> Events)> RunAsync(Stand stand, string order)
     {
         var written = new List<(int Month, decimal? Value)>();
         var patcher = Substitute.For<ICellPatcher>();
@@ -139,6 +182,10 @@ public sealed class MaterializeSharedValueNewestMonthTests(SqlServerFixture sql)
                 return new IntegrationWriteResult(cells.Count, []);
             });
 
+        var events = new List<CoverageEvent>();
+        var journal = Substitute.For<ICoverageJournal>();
+        journal.RecordManyAsync(Arg.Do<IReadOnlyList<CoverageEvent>>(events.AddRange), Arg.Any<CancellationToken>()).Returns(Task.CompletedTask);
+
         var counter = new DbCommandCounter();
         await using var db = new EcrDbContext(new DbContextOptionsBuilder<EcrDbContext>()
             .UseSqlServer(sql.ConnectionString)
@@ -147,7 +194,7 @@ public sealed class MaterializeSharedValueNewestMonthTests(SqlServerFixture sql)
         foreach (var month in order.Split(',').Select(int.Parse))
         {
             var job = new MaterializeCollectedDataJob(
-                db, patcher, Substitute.For<ICoverageJournal>(),
+                db, patcher, journal,
                 new IntegrationActor(db, new Ecr.Application.Common.JobActorScope()),
                 recalculation: null, clock: new TestClock(Now));
             await job.ExecuteAsync(
@@ -158,7 +205,7 @@ public sealed class MaterializeSharedValueNewestMonthTests(SqlServerFixture sql)
                 CancellationToken.None);
         }
 
-        return (written.Count == 0 ? null : written[^1].Value, written, counter.Tally.Snapshot().Total);
+        return (written.Count == 0 ? null : written[^1].Value, written, counter.Tally.Snapshot().Total, events);
     }
 
     private async Task<Stand> ArrangeAsync(bool yearSheet)
