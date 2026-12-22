@@ -1670,10 +1670,18 @@ public sealed class AccessDecisionService(
         return all[tableInstanceId];
     }
 
+    /// <summary>
+    /// What a decision takes from the row: rows of one class share the decisions of the table view. <c>ApprovedBefore</c> —
+    /// the approvals older than the row, compared by reference: equal sets are one object (<see cref="SliceContextsAsync"/>).
+    /// </summary>
+    private readonly record struct RowClass(
+        bool ReadOnly, RowKind Kind, bool Computed, bool Overridable, bool Sourced,
+        HashSet<(int SheetDefId, int Period)>? ApprovedBefore);
+
     /// <summary>Рішення класу рядка за колонками (мемо зрізу): масив створюється при першому зверненні до класу.</summary>
     private static EditDecision?[] ByColumn(
-        Dictionary<(bool ReadOnly, RowKind Kind, bool Computed, bool Overridable, bool Sourced), EditDecision?[]> memo,
-        (bool ReadOnly, RowKind Kind, bool Computed, bool Overridable, bool Sourced) rowClass,
+        Dictionary<RowClass, EditDecision?[]> memo,
+        RowClass rowClass,
         int columnCount)
     {
         if (!memo.TryGetValue(rowClass, out var byColumn))
@@ -1742,7 +1750,7 @@ public sealed class AccessDecisionService(
                 // (решта — опис рядка вище; вікна й заблоковані рядки йдуть окремо). HSE401: 31 колонка формул із ручним
                 // значенням × 6 430 рядків = ~200k поштучних `Decide` (~0,9–1 с на зріз) → по одному на клас × колонку.
                 // ✎ D-603: прив'язка комірки до PI — ще один комірочний факт класу (`CellIsSourced`), не привід рахувати поштучно.
-                var memo = new Dictionary<(bool ReadOnly, RowKind Kind, bool Computed, bool Overridable, bool Sourced), EditDecision?[]>();
+                var memo = new Dictionary<RowClass, EditDecision?[]>();
                 var cellFacts = !ignoreColumnFlags && (slice.ComputedCells.Count > 0 || slice.Overrides.HasCellFacts);
 
                 foreach (var row in own)
@@ -1762,8 +1770,7 @@ public sealed class AccessDecisionService(
 
                     // ✎ B75: заблокований рядок — поштучно, поза мемо класу рядка (інакше рішення «заблоковано»
                     // перейшло б на сусідні незаблоковані рядки того самого класу або навпаки).
-                    // The same for a row added after an approval: its decision is its own, not the one of its class.
-                    if (slice.LockedRows.Contains(row.RowKey) || slice.ApprovedBeforeRow(row.RowKey) is not null)
+                    if (slice.LockedRows.Contains(row.RowKey))
                     {
                         foreach (var column in columns)
                         {
@@ -1777,7 +1784,8 @@ public sealed class AccessDecisionService(
                     var def = RowDefOf(slice, row.RowKey);
                     var readOnly = def?.IsReadOnly ?? false;
                     var kind = def?.RowKind ?? RowKind.Item;
-                    var plain = ByColumn(memo, (readOnly, kind, false, false, false), columns.Count);
+                    var approvedBefore = slice.ApprovedBeforeRow(row.RowKey);
+                    var plain = ByColumn(memo, new RowClass(readOnly, kind, false, false, false, approvedBefore), columns.Count);
 
                     for (var i = 0; i < columns.Count; i++)
                     {
@@ -1791,7 +1799,8 @@ public sealed class AccessDecisionService(
                             var sourced = slice.Overrides.IsSourced(row.RowKey, column.Id);
                             if (computed || overridable || sourced)
                             {
-                                byColumn = ByColumn(memo, (readOnly, kind, computed, overridable, sourced), columns.Count);
+                                byColumn = ByColumn(
+                                    memo, new RowClass(readOnly, kind, computed, overridable, sourced, approvedBefore), columns.Count);
                             }
                         }
 
@@ -3132,12 +3141,19 @@ public sealed class AccessDecisionService(
 
                     // The shared values of the original sheet are kept in the first month of the year, of a sheet copy in its own.
                     var home = sheetKey.SheetCopyId is null ? year[0] : periodKey.Value;
+                    // Rows added after the same approvals share ONE set: the table view keys its decisions by it (`RowClass`).
+                    var sets = new Dictionary<string, HashSet<(int SheetDefId, int Period)>>(StringComparer.Ordinal);
                     addedRows = rowsAfterApproval
                         .Where(r => r.TableDefId == instance.TableDefId && r.RowCopyId == sheetKey.SheetCopyId && r.RowPeriod == home)
                         .GroupBy(r => r.RowKey, StringComparer.OrdinalIgnoreCase)
                         .ToDictionary(
                             g => g.Key,
-                            g => ApprovalsOlderThanRow(g, sheetKey),
+                            g =>
+                            {
+                                var older = ApprovalsOlderThanRow(g, sheetKey);
+                                var name = string.Join(';', older.Order());
+                                return sets.TryGetValue(name, out var same) ? same : sets[name] = older;
+                            },
                             StringComparer.OrdinalIgnoreCase);
                 }
 

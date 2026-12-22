@@ -213,7 +213,6 @@ public sealed class RefreshPermitBindingHandler(
             instance.TemplateVersionId,
             instance.DocumentId);
 
-        await RowWriteLock.EnterAsync(sheetGate, instance.DocumentId, table.SheetDefId, periodKey, ct).ConfigureAwait(false);
         var (status, isProtected) = await EnterSheetsAsync(instance, table.SheetDefId, decisions, ct).ConfigureAwait(false);
 
         // Поданий і затверджений аркуш не оновлюється (ті самі причини, що й у створення рядка).
@@ -269,6 +268,9 @@ public sealed class RefreshPermitBindingHandler(
             .ToList();
         if (shared.Count == 0)
         {
+            await RowWriteLock
+                .EnterAsync(sheetGate, instance.DocumentId, sheetDefId, new PeriodKey(instance.PeriodKey), ct)
+                .ConfigureAwait(false);
             return (await sheetGate
                 .EnterEditAsync(instance.DocumentId, sheetDefId, new PeriodKey(instance.PeriodKey), ct)
                 .ConfigureAwait(false), null);
@@ -281,9 +283,21 @@ public sealed class RefreshPermitBindingHandler(
             .EnterAsync(
                 sheetGate, instance.DocumentId,
                 DependentReaderLocks.Plan(sheetDefId, null, year.Append(instance.PeriodKey), readers, year),
-                async period => own[period] = await sheetGate
-                    .EnterEditAsync(instance.DocumentId, sheetDefId, new PeriodKey(period), ct)
-                    .ConfigureAwait(false),
+                async period =>
+                {
+                    // ⛔ The exclusive lock of the month the rows go to is taken in its place among the months: taken first,
+                    // it would let a refresh of March and «Add row» (January and up) wait for each other.
+                    if (period == instance.PeriodKey)
+                    {
+                        await RowWriteLock
+                            .EnterAsync(sheetGate, instance.DocumentId, sheetDefId, new PeriodKey(period), ct)
+                            .ConfigureAwait(false);
+                    }
+
+                    own[period] = await sheetGate
+                        .EnterEditAsync(instance.DocumentId, sheetDefId, new PeriodKey(period), ct)
+                        .ConfigureAwait(false);
+                },
                 ct)
             .ConfigureAwait(false);
 
