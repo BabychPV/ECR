@@ -2,6 +2,7 @@
 using System.Globalization;
 using Ecr.Application.Documents.VersionMigration;
 using Ecr.Application.Errors;
+using Ecr.Application.Ports;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
 using Microsoft.Data.SqlClient;
@@ -133,6 +134,39 @@ public sealed partial class DocumentVersionMigrationTests
         Assert.Equal("ECR-CELL-0409", refused.ErrorCode);
         Assert.Equal(s.Doc.TemplateVersionId, await ProjectVersionAsync(s).ConfigureAwait(true));
         Assert.True(await MarkerPresentAsync(s).ConfigureAwait(true));
+    }
+
+    /// <summary>
+    /// A migration interrupted after the range that removed an empty row: the resumed run does not see the row again, the marker
+    /// still has its month, once. The completion removes the marker with it.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-stale-on-row-delete")]
+    public async Task Resumed_migration_keeps_the_month_an_empty_row_was_removed_from()
+    {
+        var s = await ArrangeAsync(Target.DropsRow2).ConfigureAwait(true);
+        var row = Assert.Single(await TargetRowDefsAsync(s).ConfigureAwait(true));
+        var plan = OnlyLabelsPlan(s, [row, row], 2) with { Rows = new Dictionary<int, int> { [s.Doc.RowDefIds[0]] = row } };
+
+        for (var attempt = 0; attempt < 2; attempt++)
+        {
+            await BeginAsync(s, plan).ConfigureAwait(true);
+            await using var heavy = new EcrDbContext(new DbContextOptionsBuilder<EcrDbContext>().UseSqlServer(sql.ConnectionString).Options);
+            var store = new DocumentVersionMigrationStore(heavy);
+            await store.MoveDataAsync(s.Doc.ProjectId, s.TargetVersionId, plan, null, CancellationToken.None).ConfigureAwait(true);
+
+            var start = await store.ReadMigrationStartAsync(s.Doc.ProjectId, CancellationToken.None).ConfigureAwait(true);
+            Assert.Equal(new CalculationTarget(s.Doc.DocumentId, s.Doc.PeriodKey), Assert.Single(start!.RemovedRowMonths));
+        }
+
+        await using var db = new EcrDbContext(new DbContextOptionsBuilder<EcrDbContext>().UseSqlServer(sql.ConnectionString).Options);
+        await using var tx = await db.Database.BeginTransactionAsync().ConfigureAwait(true);
+        await new DocumentVersionMigrationStore(db)
+            .CompleteAsync(s.Doc.ProjectId, s.TargetVersionId, plan, null, null, CancellationToken.None).ConfigureAwait(true);
+        await tx.CommitAsync().ConfigureAwait(true);
+        Assert.Null(await ProjectJsonAsync(s).ConfigureAwait(true));
     }
 
     private async Task BeginAsync(Scenario s, VersionMigrationPlan plan)
