@@ -86,7 +86,8 @@ export function dropSavedEdits(
       return !sameColumnValue(types.get(edit.columnCode), typed, row.cells[edit.columnCode] ?? null);
     });
 
-    return edits.length === 0 ? [] : [{ ...slice, edits }];
+    // ⛔ What did not fit into the trace is not known to be saved: it stays as a number until the person has seen it.
+    return edits.length === 0 && slice.dropped === undefined ? [] : [{ ...slice, edits }];
   });
 }
 

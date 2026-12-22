@@ -45,29 +45,18 @@ function lostEditsKey(userId: number, documentId: number): string {
 /**
  * Maximum number of edits that fit into the trace of ONE document.
  *
- * ⚠ The number is named, not "however many fit", and here is where it came from. One
- * edit in JSON is ~110 bytes (`rowKey` - a GUID in `N` format, `baseVersion` -
- * base64 of eight bytes), so 500 edits ≈ 55 KB with a typical
- * `sessionStorage` quota of 5 MB per origin. The margin is twofold even if the tab
- * holds traces of several users and the rest of our keys.
+ * ⚠ One edit in JSON is ~200 bytes, so a full trace is ~1 MB of a typical 5 MB `sessionStorage` quota. What reaches
+ * the server after the page has left fits the browser's `keepalive` limit (64 KiB, some hundreds of cells), so every
+ * such edit is in the trace and is compared with the server by value.
  *
- * ⛔ The limit is on EDITS, not bytes: `setItem` throws `QuotaExceededError`
- * only after we have collected and serialized the whole trace, and catching the quota
- * would mean leaving the person without a trace at all (the `catch` branch below). The real
- * volume of unsaved data within 500 ms of quiet is a few cells; hundreds occur only
- * after pasting from Excel, and 500 covers a 100×5 paste.
- *
- * ⚠ What happens on overflow. The trace carries the FIRST 500 edits (storage order is
- * input order), while `count` stays the FULL number of unsaved edits, so the
- * banner says "restored X of Y" and does not pretend that exactly as many were lost
- * as fit. The difference must not be silently cut off: that is the same silent
- * loss this whole module exists against.
- *
- * ⚠ When a new trace is merged with an unanswered one, the newest edits go first: at the bound it is the OLDEST
- * values that do not fit, and the banner says how many. The number of documents is bounded by the tab quota only
- * (~5 MB, tens of full traces): over it the new trace is not written, the unanswered ones stay.
+ * ⛔ What does not fit is known only by number (`RestoreSlice.dropped`): it is never taken for saved, and the banner
+ * says how many values were not kept. The values of the last leave go first, in input order; older unanswered ones
+ * give way.
  */
-const MaxRestoredEdits = 500;
+export const MaxRestoredEdits = 5_000;
+
+/** The bound when the full trace does not fit the quota (other documents hold theirs): less is better than nothing. */
+const TightRestoredEdits = 500;
 
 /** An edit in the trace; `sent` - another value of the same cell that was in flight when the page left. */
 export type LostEdit = PendingEdit & { readonly sent?: unknown };
@@ -95,7 +84,7 @@ export interface LostEdits {
   readonly count: number;
   /** Where the user was redirected to login from - to bring the person back to the document. */
   readonly from: string;
-  /** Edits that could be saved - at most `MaxRestoredEdits`. */
+  /** Edits that fit into the trace - at most `MaxRestoredEdits`. */
   readonly slices: readonly RestoreSlice[];
   /**
    * The page left without seeing the answer to its last requests: some of these edits may already be on the server.
@@ -126,19 +115,13 @@ function storage(): Storage | null {
   }
 }
 
-/**
- * Trims the document's edits to `MaxRestoredEdits` without losing whole slices.
- *
- * ⚠ Every slice keeps at least one edit: a slice goes to the server as one "all or nothing" batch, so what happened
- * to the kept edits tells what happened to the rest (`dropped`). Half a table is better than none.
- */
-function capSlices(slices: readonly RestoreSlice[]): RestoreSlice[] {
-  let spare = MaxRestoredEdits - slices.length;
+/** Trims the document's edits to `bound`; what did not fit stays as a number, by slice. */
+function capSlices(slices: readonly RestoreSlice[], bound: number): RestoreSlice[] {
+  let left = bound;
 
   return slices.map((slice) => {
-    const extra = Math.max(0, Math.min(slice.edits.length - 1, spare));
-    spare -= extra;
-    const edits = slice.edits.slice(0, 1 + extra);
+    const edits = slice.edits.slice(0, left);
+    left -= edits.length;
     const dropped = (slice.dropped ?? 0) + slice.edits.length - edits.length;
 
     return {
@@ -244,30 +227,61 @@ function writeTrace(
 
   // ⛔ An unanswered trace is not replaced: the person has not restored or dismissed those edits yet.
   const unanswered = peekLostEdits(ownerUserId, documentId);
-  const kept = capSlices(mergeSlices(slices, unanswered?.slices ?? []));
 
   saveTrace(ownerUserId, {
     documentId,
-    count: unsavedCount(kept),
     from,
-    slices: kept,
+    slices: mergeSlices(slices, unanswered?.slices ?? []),
     // Edits KNOWN to be lost (`401`) stay so: `pagehide` fires right after the redirect to login with the same edits.
     ...(unconfirmed && (unanswered === null || unanswered.unconfirmed === true) ? { unconfirmed } : {}),
   });
 }
 
-function saveTrace(userId: number, value: LostEdits): void {
-  try {
-    storage()?.setItem(lostEditsKey(userId, value.documentId), JSON.stringify(value));
-  } catch {
-    // An overflowing storage is no reason to break the redirect; what was written earlier stays.
+/** Writes the trace; `false` - not written even with the tight bound, and what was written earlier stays. */
+function saveTrace(userId: number, value: Omit<LostEdits, 'count'>): boolean {
+  for (const bound of [MaxRestoredEdits, TightRestoredEdits]) {
+    const slices = capSlices(value.slices, bound);
+    try {
+      storage()?.setItem(
+        lostEditsKey(userId, value.documentId),
+        JSON.stringify({ ...value, slices, count: unsavedCount(slices) }),
+      );
+
+      return true;
+    } catch {
+      // An overflowing storage is no reason to break the redirect.
+    }
   }
+
+  return false;
+}
+
+/**
+ * Takes over the trace of the previous client: one per user, under a key without the document.
+ *
+ * ⛔ It is written exactly during an update: the server is down, an edit fails in an open tab, then the old client
+ * goes to the login page, and the new client is loaded there. Unread, the edit would be lost silently.
+ *
+ * ✎ 2026-12-22: remove in the second release after this one: the trace lives no longer than its tab, so by then
+ * no open tab has been written to by the client without the document in the key.
+ */
+function adoptOldTrace(userId: number): void {
+  const oldKey = `${LostEditsKeyPrefix}${String(userId)}`;
+  const old = parseTrace(storage()?.getItem(oldKey) ?? null);
+  if (old === null) return;
+
+  // The old client counted what did not fit for the whole document.
+  const dropped = old.count - unsavedCount(old.slices);
+  const slices = old.slices.map((slice, index) => (index === 0 && dropped > 0 ? { ...slice, dropped } : slice));
+  const own = parseTrace(storage()?.getItem(lostEditsKey(userId, old.documentId)) ?? null);
+
+  if (saveTrace(userId, { ...old, slices: mergeSlices(own?.slices ?? [], slices) })) storage()?.removeItem(oldKey);
 }
 
 /** Leaves in the trace only the edits still without an answer; none - the trace is erased. */
 export function keepLostEdits(userId: number, lost: LostEdits, unanswered: readonly RestoreSlice[]): void {
   if (unanswered.length === 0) clearLostEdits(userId, lost.documentId);
-  else saveTrace(userId, { ...lost, slices: unanswered, count: unsavedCount(unanswered) });
+  else saveTrace(userId, { ...lost, slices: unanswered });
 }
 
 /** Whether the tab holds at least one trace (without reading others' content). */
@@ -298,6 +312,7 @@ export function peekLostEdits(userId: number, documentId?: number): LostEdits | 
   const store = storage();
   if (store === null) return null;
 
+  adoptOldTrace(userId);
   if (documentId !== undefined) return parseTrace(store.getItem(lostEditsKey(userId, documentId)));
 
   const prefix = `${LostEditsKeyPrefix}${String(userId)}:`;
@@ -357,13 +372,14 @@ function parseSlices(raw: unknown): RestoreSlice[] {
     if (!Array.isArray(item.edits)) continue;
 
     const edits = (item.edits as readonly unknown[]).filter(isEdit);
-    if (edits.length === 0) continue;
+    const dropped = typeof item.dropped === 'number' && item.dropped > 0 ? item.dropped : 0;
+    if (edits.length === 0 && dropped === 0) continue;
 
     slices.push({
       tableInstanceId: item.tableInstanceId,
       periodKey: item.periodKey,
       edits,
-      ...(typeof item.dropped === 'number' && item.dropped > 0 ? { dropped: item.dropped } : {}),
+      ...(dropped === 0 ? {} : { dropped }),
     });
   }
 

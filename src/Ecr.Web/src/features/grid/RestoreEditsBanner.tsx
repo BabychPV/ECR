@@ -1,5 +1,5 @@
 import { NoticeSlot } from '@/features/documents/notices/NoticeSlot';
-import { useEffect, useState, type JSX } from 'react';
+import { useEffect, useRef, useState, type JSX } from 'react';
 import { Stack, Text } from '@mantine/core';
 import { useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { fetchTableSlice } from './sliceFetch';
@@ -59,6 +59,8 @@ interface RestoreEditsBannerProps {
 interface RestoreOutcome {
   readonly lost: LostEdits;
   readonly applied: number;
+  /** "Only X of Y were kept" - the trace had no room for all values; empty when it had. */
+  readonly notKept: string;
   readonly conflicts: readonly RestoreConflict[];
 }
 
@@ -117,6 +119,16 @@ export function RestoreEditsBanner({ documentId, userId }: RestoreEditsBannerPro
   const [outcome, setOutcome] = useState<RestoreOutcome | null>(null);
   const [busy, setBusy] = useState(false);
 
+  /** The document and the owner on screen now; `null` - the page has been left. */
+  const onScreen = useRef<string | null>(null);
+  useEffect(() => {
+    onScreen.current = `${String(documentId)}:${String(userId)}`;
+
+    return () => {
+      onScreen.current = null;
+    };
+  }, [documentId, userId]);
+
   /*
    * ⚠ The trace is read EVERY time the owner becomes known or the
    * document changes, and only the person's OWN: someone else's cannot be reached even theoretically - the key carries
@@ -155,6 +167,9 @@ export function RestoreEditsBanner({ documentId, userId }: RestoreEditsBannerPro
     try {
       const sliceOf = await loadSlices(queryClient, documentId, current.slices);
 
+      // ⛔ The page was left while a large table was being read: there is nowhere to restore into, the trace stays.
+      if (onScreen.current !== `${String(documentId)}:${String(owner)}`) return;
+
       // ⚠ A request may have arrived after the offer was shown: what is saved by now is not a conflict.
       const plan = planRestore(dropSavedEdits(current.slices, sliceOf), sliceOf);
       const applied = applyRestorePlan(plan);
@@ -168,6 +183,7 @@ export function RestoreEditsBanner({ documentId, userId }: RestoreEditsBannerPro
       setOutcome({
         lost: current,
         applied: (outcome?.applied ?? 0) + applied,
+        notKept: notKeptText(current) || (outcome?.notKept ?? ''),
         conflicts: waiting.filter((conflict) => conflict.reason !== 'unavailable'),
       });
     } finally {
@@ -194,7 +210,7 @@ export function RestoreEditsBanner({ documentId, userId }: RestoreEditsBannerPro
       id="restore-edits-result"
       priority={1}
       tone={outcome.conflicts.length === 0 ? 'info' : 'warning'}
-      text={t('document.restoreEdits.applied', { count: outcome.applied })}
+      text={outcomeText(outcome)}
       // ⛔ With conflicts there is no plain "close": they are answered in the panel, next to the server's values.
       {...(outcome.conflicts.length === 0 ? { onDismiss: () => setOutcome(null) } : { blocking: true })}
       testId="notice-restore-result"
@@ -206,6 +222,16 @@ export function RestoreEditsBanner({ documentId, userId }: RestoreEditsBannerPro
   if (lost === null) return <>{result}</>;
 
   const stored = restorableCount(lost);
+  // ⛔ The one-line notice names what was not kept too: "Restore" is pressed right there, without opening the details.
+  const summary = [stored === 0 ? '' : t('document.restoreEdits.text', { count: stored }), notKeptText(lost)]
+    .filter((part) => part !== '')
+    .join(' ');
+  const discard = (): void => {
+    if (userId === undefined) return;
+    // Conflicts still on screen are not part of this refusal.
+    keepLostEdits(userId, lost, slicesOf(outcome?.conflicts ?? []));
+    setLost(null);
+  };
   const restore = (): void => {
     if (userId === undefined || busy) return;
     void apply(lost, userId);
@@ -220,9 +246,14 @@ export function RestoreEditsBanner({ documentId, userId }: RestoreEditsBannerPro
       priority={1}
       blocking
       tone="warning"
-      text={t('document.restoreEdits.text', { count: stored })}
+      text={summary}
       // ⛔ "Discard" is only in the details, under the list of values: a refusal of edits nobody has seen is a loss.
-      actions={[{ label: t('document.restoreEdits.apply'), run: restore, testId: 'notice-restore-apply' }]}
+      // No value was kept - there is nothing to restore or to list, only the number above.
+      actions={[
+        stored === 0
+          ? { label: t('document.restoreEdits.discard'), run: discard }
+          : { label: t('document.restoreEdits.apply'), run: restore, testId: 'notice-restore-apply' },
+      ]}
       testId="notice-restore-edits"
     >
     <Banner
@@ -231,35 +262,22 @@ export function RestoreEditsBanner({ documentId, userId }: RestoreEditsBannerPro
       title={t('document.restoreEdits.title')}
       text={
         <Stack gap="xs">
-          <Text size="sm">{t('document.restoreEdits.text', { count: stored })}</Text>
+          <Text size="sm">{summary}</Text>
 
-          {/* ⚠ The difference between "was unsaved" and "fit into the trace" is stated
-              aloud. A silent "restore 500" where there were 640 edits is the
-              same silent loss this whole mechanism exists against. */}
-          {lost.count > stored && (
-            <Text size="sm">
-              {t('document.restoreEdits.partial', { count: stored, total: lost.count })}
-            </Text>
-          )}
-
-          {lost.slices
-            .flatMap((slice) => slice.edits.map((edit) => ({ tableInstanceId: slice.tableInstanceId, periodKey: slice.periodKey, edit })))
-            .map((item) => (
-              <Text key={editKey(item)} size="sm" data-testid="restore-edits-value">
-                {typedText(queryClient, item)}
-              </Text>
-            ))}
+          {/* One text node, not a component per value: the trace holds thousands. */}
+          <Text size="sm" style={{ whiteSpace: 'pre-line' }} data-testid="restore-edits-values">
+            {lost.slices
+              .flatMap(({ tableInstanceId, periodKey, edits }) =>
+                edits.map((edit) => typedText(queryClient, { tableInstanceId, periodKey, edit })),
+              )
+              .join('\n')}
+          </Text>
         </Stack>
       }
       actions={[
         {
           label: t('document.restoreEdits.discard'),
-          onClick: () => {
-            if (userId === undefined) return;
-            // Conflicts still on screen are not part of this refusal.
-            keepLostEdits(userId, lost, slicesOf(outcome?.conflicts ?? []));
-            setLost(null);
-          },
+          onClick: discard,
         },
         {
           // ⚠ The label does NOT change while the slices are read: a separate catalog
@@ -278,6 +296,24 @@ export function RestoreEditsBanner({ documentId, userId }: RestoreEditsBannerPro
     </NoticeSlot>
     </>
   );
+}
+
+/**
+ * "Only X of Y changes were kept" - or nothing when all were.
+ *
+ * ⚠ The difference between "was unsaved" and "fit into the trace" is stated aloud: a silent "restored 500" where
+ * there were 640 edits is the same silent loss this whole mechanism exists against.
+ */
+function notKeptText(lost: LostEdits): string {
+  const count = restorableCount(lost);
+
+  return lost.count > count ? t('document.restoreEdits.partial', { count, total: lost.count }) : '';
+}
+
+function outcomeText({ applied, notKept }: RestoreOutcome): string {
+  const text = t('document.restoreEdits.applied', { count: applied });
+
+  return notKept === '' ? text : `${text}. ${notKept}`;
 }
 
 type EditAddress = Pick<RestoreConflict, 'tableInstanceId' | 'periodKey' | 'edit'>;
@@ -324,7 +360,7 @@ function outcomeBanner(
   queryClient: QueryClient,
   decide: (conflicts: readonly RestoreConflict[], keepMine: boolean) => void,
 ): JSX.Element {
-  const applied = t('document.restoreEdits.applied', { count: outcome.applied });
+  const applied = outcomeText(outcome);
   if (outcome.conflicts.length === 0) {
     return (
       <Banner
