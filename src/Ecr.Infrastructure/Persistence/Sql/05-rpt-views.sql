@@ -3487,6 +3487,10 @@ SELECT CAST(CASE WHEN a.IsReference = 1 THEN 1
                                   THEN 1 ELSE 0 END AS Owns) AS o
          WHERE l.CalcSubjectId = @CalcSubjectId) AS a;
 GO
+-- ✎ sync-months-outside-project (AC-D): OutdatedReason (the LAST column) - why the number is out of date: OutsideProjects (the
+-- stream month is in no linked project and its source rows changed or its last run failed; such a month is not recalculated)
+-- or LastRunFailed (a run newer than the current one failed; a run refused because the period was approved or a newer run is
+-- current does not count); NULL - not out of date. C# counterpart - CalcSubjectStore.AttemptRunsAsync + CalcSubjectOutdated.
 CREATE OR ALTER VIEW rpt.v_FlaringResults
 AS
 SELECT sc.ProjectId, sc.ProjectCode,
@@ -3494,7 +3498,10 @@ SELECT sc.ProjectId, sc.ProjectCode,
        CASE p.Status WHEN 1 THEN N'Approved' ELSE N'Open' END AS PeriodStatus,
        cr.SourceRowKey, cr.OutputCode, cr.Value, cr.UnitId, u.Code AS UnitCode,
        mv.MethodologyId, m.Code AS MethodologyCode, cr.MethodologyVersionId, mv.[Version] AS MethodologyVersion,
-       cr.CalculationRunId, run.FinishedAt AS RunFinishedAt
+       cr.CalculationRunId, run.FinishedAt AS RunFinishedAt,
+       CAST(CASE WHEN run.Id IS NULL THEN NULL
+                 WHEN od.OutsideProjects = 1 AND (od.SourceChanged = 1 OR od.LastRunFailed = 1) THEN N'OutsideProjects'
+                 WHEN od.LastRunFailed = 1 THEN N'LastRunFailed' END AS nvarchar(32)) AS OutdatedReason
   FROM calc.CalculationResult  AS cr
   JOIN calc.CalculationRun     AS run ON run.Id = cr.CalculationRunId AND run.Status = N'Current'
                                      AND run.CalcSubjectId = cr.CalcSubjectId
@@ -3504,6 +3511,22 @@ SELECT sc.ProjectId, sc.ProjectCode,
   JOIN calc.Methodology        AS m   ON m.Id = mv.MethodologyId
   JOIN uom.Unit                AS u   ON u.Id = cr.UnitId
  CROSS APPLY rpt.fn_CalcSubjectMonthScope(cr.CalcSubjectId, cr.PeriodKey) AS sc
+ CROSS APPLY (SELECT
+       CASE WHEN EXISTS (SELECT 1 FROM calc.CalculationRun AS f
+                           LEFT JOIN calc.CalcSubjectPeriod AS fp ON fp.CalcSubjectId = f.CalcSubjectId AND fp.PeriodKey = f.PeriodKey
+                          WHERE f.CalcSubjectId = run.CalcSubjectId AND f.PeriodKey = run.PeriodKey AND f.Id > run.Id
+                            AND f.Status = N'Failed' AND f.FinishedAt IS NOT NULL
+         AND CASE WHEN fp.Status = 1 AND f.FinishedAt >= fp.ApprovedAt THEN 1
+              WHEN CASE WHEN ISJSON(f.ModulesProfileJson) = 1 THEN JSON_VALUE(f.ModulesProfileJson, N'$.calcSubject.failure') END
+                   IN (N'periodApproved', N'newerRunCurrent') THEN 1 ELSE 0 END = 0) THEN 1 ELSE 0 END AS LastRunFailed,
+       CASE WHEN EXISTS (SELECT 1 FROM calc.CalcSubjectSyncState AS st
+                          WHERE st.CalcSubjectId = run.CalcSubjectId
+                            AND CONCAT(',', st.DirtyPeriods, ',') LIKE CONCAT('%,', run.PeriodKey, ',%')) THEN 1 ELSE 0 END AS SourceChanged,
+       CASE WHEN s.SourceEntityId IS NOT NULL
+             AND NOT EXISTS (SELECT 1 FROM calc.CalcSubjectProject AS ol JOIN doc.Project AS op ON op.Id = ol.ProjectId
+                              WHERE ol.CalcSubjectId = run.CalcSubjectId
+                                AND op.PeriodStart <= EOMONTH(TRY_CONVERT(date, CONVERT(char(8), (run.PeriodKey * 100) + 1), 112))
+                                AND op.PeriodEnd >= TRY_CONVERT(date, CONVERT(char(8), (run.PeriodKey * 100) + 1), 112)) THEN 1 ELSE 0 END AS OutsideProjects) AS od
  WHERE cr.CalcSubjectId IS NOT NULL AND cr.Kind = 0
    AND sc.IsReported = 1   -- ✎ project-window 4d: місяць без проєкту під новими правилами — не у звіт
    -- ✎ integ-calc-streams-live (огляд #1118 MED): тіньовий потік X_PI (поруч суб'єкт X) — лише для звірки паритету,
@@ -3528,22 +3551,127 @@ GO
 -- to rpt.v_CalculationResult. Rows of the subject's CURRENT run of the period, and of a Failed run NEWER than it (the last
 -- attempt, e.g. every row rejected: the period keeps its previous numbers, the cause is here). RunStatus says which.
 -- A subject belongs to no project (ProjectId/Code NULL). Columns are only appended at the end (D-53).
+-- ✎ sync-months-outside-project (AC-D): OutdatedReason (the LAST column) - as in rpt.v_FlaringResults, for the numbers of the
+-- month. Two kinds of rows about a whole month (RowKey NULL, IssueId = minus the run id: they are not calc.CalculationIssue
+-- rows): RunFailed - the last attempt failed without a single rejected row (ErrorCode - the known cause, e.g.
+-- sourceProjectMissing); MonthOutsideProjects - current numbers of a stream month that is in no linked project any more and whose
+-- source changed. A refused run (period approved, newer run current) is not a failure and does not hide the one before it.
 CREATE OR ALTER VIEW rpt.v_CalcSubjectIssue
 AS
 SELECT i.Id AS IssueId, CAST(NULL AS int) AS ProjectId, CAST(NULL AS nvarchar(64)) AS ProjectCode,
        i.CalcSubjectId, s.Code AS SubjectCode, s.Name AS SubjectName, i.PeriodKey, i.RowKey, i.RowNumber, i.Kind,
        i.Reason, i.MethodologyId, m.Code AS MethodologyCode, i.ErrorCode, i.StepCode, i.DetectedAt,
-       i.CalculationRunId, run.Status AS RunStatus
+       i.CalculationRunId, run.Status AS RunStatus,
+       CAST(CASE WHEN cur.Id IS NULL THEN NULL
+                 WHEN od.OutsideProjects = 1 AND (od.SourceChanged = 1 OR od.LastRunFailed = 1) THEN N'OutsideProjects'
+                 WHEN od.LastRunFailed = 1 THEN N'LastRunFailed' END AS nvarchar(32)) AS OutdatedReason
   FROM calc.CalculationIssue AS i
   JOIN calc.CalculationRun   AS run ON run.Id = i.CalculationRunId AND run.CalcSubjectId = i.CalcSubjectId
   JOIN calc.CalcSubject      AS s   ON s.Id = i.CalcSubjectId
   LEFT JOIN calc.Methodology AS m   ON m.Id = i.MethodologyId
+ OUTER APPLY (SELECT MAX(c.Id) AS Id FROM calc.CalculationRun AS c
+               WHERE c.CalcSubjectId = run.CalcSubjectId AND c.PeriodKey = run.PeriodKey AND c.Status = N'Current') AS cur
+ CROSS APPLY (SELECT
+       CASE WHEN EXISTS (SELECT 1 FROM calc.CalculationRun AS f
+                           LEFT JOIN calc.CalcSubjectPeriod AS fp ON fp.CalcSubjectId = f.CalcSubjectId AND fp.PeriodKey = f.PeriodKey
+                          WHERE f.CalcSubjectId = run.CalcSubjectId AND f.PeriodKey = run.PeriodKey AND f.Id > cur.Id
+                            AND f.Status = N'Failed' AND f.FinishedAt IS NOT NULL
+         AND CASE WHEN fp.Status = 1 AND f.FinishedAt >= fp.ApprovedAt THEN 1
+              WHEN CASE WHEN ISJSON(f.ModulesProfileJson) = 1 THEN JSON_VALUE(f.ModulesProfileJson, N'$.calcSubject.failure') END
+                   IN (N'periodApproved', N'newerRunCurrent') THEN 1 ELSE 0 END = 0) THEN 1 ELSE 0 END AS LastRunFailed,
+       CASE WHEN EXISTS (SELECT 1 FROM calc.CalcSubjectSyncState AS st
+                          WHERE st.CalcSubjectId = run.CalcSubjectId
+                            AND CONCAT(',', st.DirtyPeriods, ',') LIKE CONCAT('%,', run.PeriodKey, ',%')) THEN 1 ELSE 0 END AS SourceChanged,
+       CASE WHEN s.SourceEntityId IS NOT NULL
+             AND NOT EXISTS (SELECT 1 FROM calc.CalcSubjectProject AS ol JOIN doc.Project AS op ON op.Id = ol.ProjectId
+                              WHERE ol.CalcSubjectId = run.CalcSubjectId
+                                AND op.PeriodStart <= EOMONTH(TRY_CONVERT(date, CONVERT(char(8), (run.PeriodKey * 100) + 1), 112))
+                                AND op.PeriodEnd >= TRY_CONVERT(date, CONVERT(char(8), (run.PeriodKey * 100) + 1), 112)) THEN 1 ELSE 0 END AS OutsideProjects) AS od
  WHERE i.CalcSubjectId IS NOT NULL
    AND (run.Status = N'Current'
         OR (run.Status = N'Failed'
             AND NOT EXISTS (SELECT 1 FROM calc.CalculationRun AS nx
-                             WHERE nx.CalcSubjectId = run.CalcSubjectId AND nx.PeriodKey = run.PeriodKey
-                               AND nx.Id > run.Id AND nx.Status IN (N'Current', N'Failed'))));
+                     LEFT JOIN calc.CalcSubjectPeriod AS np ON np.CalcSubjectId = nx.CalcSubjectId AND np.PeriodKey = nx.PeriodKey
+                    WHERE nx.CalcSubjectId = run.CalcSubjectId AND nx.PeriodKey = run.PeriodKey AND nx.Id > run.Id
+                      AND (nx.Status = N'Current'
+                           OR (nx.Status = N'Failed' AND nx.FinishedAt IS NOT NULL
+         AND CASE WHEN np.Status = 1 AND nx.FinishedAt >= np.ApprovedAt THEN 1
+              WHEN CASE WHEN ISJSON(nx.ModulesProfileJson) = 1 THEN JSON_VALUE(nx.ModulesProfileJson, N'$.calcSubject.failure') END
+                   IN (N'periodApproved', N'newerRunCurrent') THEN 1 ELSE 0 END = 0)))))
+UNION ALL
+SELECT -run.Id, CAST(NULL AS int), CAST(NULL AS nvarchar(64)),
+       run.CalcSubjectId, s.Code, s.Name, run.PeriodKey, NULL, 0, N'RunFailed',
+       NULL, s.MethodologyId, m.Code, CAST(CASE WHEN ISJSON(run.ModulesProfileJson) = 1 THEN JSON_VALUE(run.ModulesProfileJson, N'$.calcSubject.failure') END AS nvarchar(64)), NULL, run.FinishedAt,
+       run.Id, run.Status,
+       CAST(CASE WHEN cur.Id IS NULL THEN NULL
+                 WHEN od.OutsideProjects = 1 AND (od.SourceChanged = 1 OR od.LastRunFailed = 1) THEN N'OutsideProjects'
+                 WHEN od.LastRunFailed = 1 THEN N'LastRunFailed' END AS nvarchar(32))
+  FROM calc.CalculationRun   AS run
+  JOIN calc.CalcSubject      AS s   ON s.Id = run.CalcSubjectId
+  LEFT JOIN calc.CalcSubjectPeriod AS p ON p.CalcSubjectId = run.CalcSubjectId AND p.PeriodKey = run.PeriodKey
+  LEFT JOIN calc.Methodology AS m   ON m.Id = s.MethodologyId
+ OUTER APPLY (SELECT MAX(c.Id) AS Id FROM calc.CalculationRun AS c
+               WHERE c.CalcSubjectId = run.CalcSubjectId AND c.PeriodKey = run.PeriodKey AND c.Status = N'Current') AS cur
+ CROSS APPLY (SELECT
+       CASE WHEN EXISTS (SELECT 1 FROM calc.CalculationRun AS f
+                           LEFT JOIN calc.CalcSubjectPeriod AS fp ON fp.CalcSubjectId = f.CalcSubjectId AND fp.PeriodKey = f.PeriodKey
+                          WHERE f.CalcSubjectId = run.CalcSubjectId AND f.PeriodKey = run.PeriodKey AND f.Id > cur.Id
+                            AND f.Status = N'Failed' AND f.FinishedAt IS NOT NULL
+         AND CASE WHEN fp.Status = 1 AND f.FinishedAt >= fp.ApprovedAt THEN 1
+              WHEN CASE WHEN ISJSON(f.ModulesProfileJson) = 1 THEN JSON_VALUE(f.ModulesProfileJson, N'$.calcSubject.failure') END
+                   IN (N'periodApproved', N'newerRunCurrent') THEN 1 ELSE 0 END = 0) THEN 1 ELSE 0 END AS LastRunFailed,
+       CASE WHEN EXISTS (SELECT 1 FROM calc.CalcSubjectSyncState AS st
+                          WHERE st.CalcSubjectId = run.CalcSubjectId
+                            AND CONCAT(',', st.DirtyPeriods, ',') LIKE CONCAT('%,', run.PeriodKey, ',%')) THEN 1 ELSE 0 END AS SourceChanged,
+       CASE WHEN s.SourceEntityId IS NOT NULL
+             AND NOT EXISTS (SELECT 1 FROM calc.CalcSubjectProject AS ol JOIN doc.Project AS op ON op.Id = ol.ProjectId
+                              WHERE ol.CalcSubjectId = run.CalcSubjectId
+                                AND op.PeriodStart <= EOMONTH(TRY_CONVERT(date, CONVERT(char(8), (run.PeriodKey * 100) + 1), 112))
+                                AND op.PeriodEnd >= TRY_CONVERT(date, CONVERT(char(8), (run.PeriodKey * 100) + 1), 112)) THEN 1 ELSE 0 END AS OutsideProjects) AS od
+ WHERE run.CalcSubjectId IS NOT NULL AND run.PeriodKey IS NOT NULL AND run.Status = N'Failed' AND run.FinishedAt IS NOT NULL
+   AND CASE WHEN p.Status = 1 AND run.FinishedAt >= p.ApprovedAt THEN 1
+              WHEN CASE WHEN ISJSON(run.ModulesProfileJson) = 1 THEN JSON_VALUE(run.ModulesProfileJson, N'$.calcSubject.failure') END
+                   IN (N'periodApproved', N'newerRunCurrent') THEN 1 ELSE 0 END = 0
+   AND NOT EXISTS (SELECT 1 FROM calc.CalculationIssue AS x WHERE x.CalculationRunId = run.Id AND x.CalcSubjectId = run.CalcSubjectId)
+   AND NOT EXISTS (SELECT 1 FROM calc.CalculationRun AS nx
+                     LEFT JOIN calc.CalcSubjectPeriod AS np ON np.CalcSubjectId = nx.CalcSubjectId AND np.PeriodKey = nx.PeriodKey
+                    WHERE nx.CalcSubjectId = run.CalcSubjectId AND nx.PeriodKey = run.PeriodKey AND nx.Id > run.Id
+                      AND (nx.Status = N'Current'
+                           OR (nx.Status = N'Failed' AND nx.FinishedAt IS NOT NULL
+         AND CASE WHEN np.Status = 1 AND nx.FinishedAt >= np.ApprovedAt THEN 1
+              WHEN CASE WHEN ISJSON(nx.ModulesProfileJson) = 1 THEN JSON_VALUE(nx.ModulesProfileJson, N'$.calcSubject.failure') END
+                   IN (N'periodApproved', N'newerRunCurrent') THEN 1 ELSE 0 END = 0)))
+UNION ALL
+SELECT -run.Id, CAST(NULL AS int), CAST(NULL AS nvarchar(64)),
+       run.CalcSubjectId, s.Code, s.Name, run.PeriodKey, NULL, 0, N'MonthOutsideProjects',
+       NULL, s.MethodologyId, m.Code, CAST(NULL AS nvarchar(64)), NULL, run.FinishedAt,
+       run.Id, run.Status,
+       CAST(CASE WHEN cur.Id IS NULL THEN NULL
+                 WHEN od.OutsideProjects = 1 AND (od.SourceChanged = 1 OR od.LastRunFailed = 1) THEN N'OutsideProjects'
+                 WHEN od.LastRunFailed = 1 THEN N'LastRunFailed' END AS nvarchar(32))
+  FROM calc.CalculationRun   AS run
+  JOIN calc.CalcSubject      AS s   ON s.Id = run.CalcSubjectId
+  LEFT JOIN calc.CalcSubjectPeriod AS p ON p.CalcSubjectId = run.CalcSubjectId AND p.PeriodKey = run.PeriodKey
+  LEFT JOIN calc.Methodology AS m   ON m.Id = s.MethodologyId
+ OUTER APPLY (SELECT MAX(c.Id) AS Id FROM calc.CalculationRun AS c
+               WHERE c.CalcSubjectId = run.CalcSubjectId AND c.PeriodKey = run.PeriodKey AND c.Status = N'Current') AS cur
+ CROSS APPLY (SELECT
+       CASE WHEN EXISTS (SELECT 1 FROM calc.CalculationRun AS f
+                           LEFT JOIN calc.CalcSubjectPeriod AS fp ON fp.CalcSubjectId = f.CalcSubjectId AND fp.PeriodKey = f.PeriodKey
+                          WHERE f.CalcSubjectId = run.CalcSubjectId AND f.PeriodKey = run.PeriodKey AND f.Id > cur.Id
+                            AND f.Status = N'Failed' AND f.FinishedAt IS NOT NULL
+         AND CASE WHEN fp.Status = 1 AND f.FinishedAt >= fp.ApprovedAt THEN 1
+              WHEN CASE WHEN ISJSON(f.ModulesProfileJson) = 1 THEN JSON_VALUE(f.ModulesProfileJson, N'$.calcSubject.failure') END
+                   IN (N'periodApproved', N'newerRunCurrent') THEN 1 ELSE 0 END = 0) THEN 1 ELSE 0 END AS LastRunFailed,
+       CASE WHEN EXISTS (SELECT 1 FROM calc.CalcSubjectSyncState AS st
+                          WHERE st.CalcSubjectId = run.CalcSubjectId
+                            AND CONCAT(',', st.DirtyPeriods, ',') LIKE CONCAT('%,', run.PeriodKey, ',%')) THEN 1 ELSE 0 END AS SourceChanged,
+       CASE WHEN s.SourceEntityId IS NOT NULL
+             AND NOT EXISTS (SELECT 1 FROM calc.CalcSubjectProject AS ol JOIN doc.Project AS op ON op.Id = ol.ProjectId
+                              WHERE ol.CalcSubjectId = run.CalcSubjectId
+                                AND op.PeriodStart <= EOMONTH(TRY_CONVERT(date, CONVERT(char(8), (run.PeriodKey * 100) + 1), 112))
+                                AND op.PeriodEnd >= TRY_CONVERT(date, CONVERT(char(8), (run.PeriodKey * 100) + 1), 112)) THEN 1 ELSE 0 END AS OutsideProjects) AS od
+ WHERE run.CalcSubjectId IS NOT NULL AND run.Status = N'Current' AND od.OutsideProjects = 1 AND (od.SourceChanged = 1 OR od.LastRunFailed = 1);
 GO
 -- ✎ R3 row-active-condition F2 (AC-9, human 29.11 Q2): «Calculation status» of each row of the current run, from what the
 -- run stored (calc.CalculationRowStatus) — the same source as the row inspector and the results export. Inactive rows are
