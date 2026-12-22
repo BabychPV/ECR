@@ -700,7 +700,56 @@ public sealed class NormalizedCellStore(EcrDbContext db, ArchiveAwareCellReader?
         public bool IsEmpty { get; init; }
     }
 
+    /// <summary>The statement of <see cref="ReadCellsAsync"/>.</summary>
+    /// <remarks>
+    /// <para>
+    /// perf-cells-by-address-scan: three IN lists (periods, rows, columns) left the access to the server, and with 20 x 30 x 140 values it
+    /// scanned the whole of <c>doc.CellValue</c> (973 ms CPU for 50 cells). Here the asked rows come first and
+    /// <c>INNER LOOP JOIN</c> goes to the cells of each one by (<c>PeriodKey</c>, <c>TableRowId</c>), the leading key columns: the cost
+    /// follows the rows asked for, not the documents of the database. The hint names no index: without this index the statement gets slower, it does not fail.
+    /// </para>
+    /// <para>
+    /// The seek is per row, not per address: a row is on one or two pages, and a wide request (recalculation, a sheet) asks for many
+    /// columns of the same row. The columns are filtered by the hash join, the exact addresses in memory.
+    /// </para>
+    /// </remarks>
+    internal const string CellsOfRowsSql = """
+        SELECT c.PeriodKey AS PeriodKeyValue, c.TableRowId, c.ColumnDefId, c.ValueString, c.ValueNumeric, c.ValueDate, c.ValueBool,
+               c.ValueRegistryEntryId, c.ValueUnitId, c.IsCalculated, c.IsEmpty
+          FROM OPENJSON(@columns) WITH (c int '$') AS k
+         INNER HASH JOIN (OPENJSON(@rows) WITH (p int '$[0]', r bigint '$[1]') AS w
+                          INNER LOOP JOIN [doc].[CellValue] AS c ON c.PeriodKey = w.p AND c.TableRowId = w.r)
+            ON c.ColumnDefId = k.c
+        """;
+
+    /// <summary>One cell of <see cref="CellsOfRowsSql"/>.</summary>
+    private sealed class CellOfRow
+    {
+        public int PeriodKeyValue { get; init; }
+
+        public long TableRowId { get; init; }
+
+        public int ColumnDefId { get; init; }
+
+        public string? ValueString { get; init; }
+
+        public decimal? ValueNumeric { get; init; }
+
+        public DateTime? ValueDate { get; init; }
+
+        public bool? ValueBool { get; init; }
+
+        public long? ValueRegistryEntryId { get; init; }
+
+        public int? ValueUnitId { get; init; }
+
+        public bool IsCalculated { get; init; }
+
+        public bool IsEmpty { get; init; }
+    }
+
     /// <inheritdoc />
+    /// <remarks>One command for all addresses, also of several periods; the partition key is in the join of every row.</remarks>
     public async Task<IReadOnlyDictionary<CellAddress, CellValueData>> ReadCellsAsync(
         IReadOnlyCollection<CellAddress> addresses, CancellationToken ct)
     {
@@ -712,113 +761,21 @@ public sealed class NormalizedCellStore(EcrDbContext db, ArchiveAwareCellReader?
             return result;
         }
 
-        // Групування за періодом — не мікрооптимізація: кожна група це рівно
-        // одна партиція, тож запит на групу читає один діапазон замість усіх.
-        foreach (var group in addresses.GroupBy(a => a.PeriodKey.Value))
-        {
-            var periodKey = group.Key;
-            var rowIds = group.Select(a => a.TableRowId).Distinct().ToArray();
-            var columnIds = group.Select(a => a.ColumnDefId).Distinct().ToArray();
-
-            var cells = await db.CellValues
-                .AsNoTracking()
-                .Where(c => c.PeriodKeyValue == periodKey
-                            && rowIds.Contains(c.TableRowId)
-                            && columnIds.Contains(c.ColumnDefId))
-                .Select(c => new
-                {
-                    c.TableRowId,
-                    c.ColumnDefId,
-                    c.ValueString,
-                    c.ValueNumeric,
-                    c.ValueDate,
-                    c.ValueBool,
-                    c.ValueRegistryEntryId,
-                    c.ValueUnitId,
-                    c.IsCalculated,
-                    c.IsEmpty,
-                })
-                .ToListAsync(ct)
-                .ConfigureAwait(false);
-
-            // Декартів добуток rowIds × columnIds ширший за запитані адреси,
-            // тому зайве відсіюється тут, а не в базі: звузити запит до точних
-            // пар означало б або OR на кожну адресу, або тимчасову таблицю.
-            var wanted = group.ToHashSet();
-
-            foreach (var cell in cells)
-            {
-                var address = new CellAddress(new PeriodKey(periodKey), cell.TableRowId, cell.ColumnDefId);
-                if (!wanted.Contains(address))
-                {
-                    continue;
-                }
-
-                result[address] = new CellValueData
-                {
-                    ValueString = cell.ValueString,
-                    ValueNumeric = cell.ValueNumeric,
-                    ValueDate = cell.ValueDate,
-                    ValueBool = cell.ValueBool,
-                    ValueRegistryEntryId = cell.ValueRegistryEntryId,
-                    ValueUnitId = cell.ValueUnitId,
-                    IsCalculated = cell.IsCalculated,
-                    IsEmpty = cell.IsEmpty,
-                };
-            }
-        }
-
-        // Адреси, яких немає в базі, у словник не потрапляють: «немає комірки»
-        // і «комірка явно порожня» — різні стани (R-B4), і склеювати їх тут
-        // означало б втратити різницю назавжди.
-        return result;
-    }
-
-    /// <inheritdoc />
-    /// <remarks>
-    /// ⚡ b31 issues-sql: одна адреса-група — як <see cref="ReadCellsAsync"/>; кілька періодів — ОДИН запит із ключами партицій
-    /// у предикаті (<c>PeriodKey IN</c>) замість запиту на період. Зайве (декартів добуток періодів × рядків × колонок) відсіюється
-    /// за набором запитаних адрес, як і там; результат той самий.
-    /// </remarks>
-    public async Task<IReadOnlyDictionary<CellAddress, CellValueData>> ReadCellsOfPeriodsAsync(
-        IReadOnlyCollection<CellAddress> addresses, CancellationToken ct)
-    {
-        ArgumentNullException.ThrowIfNull(addresses);
-
-        var periods = addresses.Select(a => a.PeriodKey.Value).Distinct().ToArray();
-        if (periods.Length <= 1)
-        {
-            return await ReadCellsAsync(addresses, ct).ConfigureAwait(false);
-        }
-
-        var rowIds = addresses.Select(a => a.TableRowId).Distinct().ToArray();
-        var columnIds = addresses.Select(a => a.ColumnDefId).Distinct().ToArray();
-        var cells = await db.CellValues
-            .AsNoTracking()
-            .Where(c => periods.Contains(c.PeriodKeyValue)
-                        && rowIds.Contains(c.TableRowId)
-                        && columnIds.Contains(c.ColumnDefId))
-            .Select(c => new
-            {
-                c.PeriodKeyValue,
-                c.TableRowId,
-                c.ColumnDefId,
-                c.ValueString,
-                c.ValueNumeric,
-                c.ValueDate,
-                c.ValueBool,
-                c.ValueRegistryEntryId,
-                c.ValueUnitId,
-                c.IsCalculated,
-                c.IsEmpty,
-            })
+        var wanted = addresses.ToHashSet();
+        var rows = System.Text.Json.JsonSerializer.Serialize(
+            wanted.Select(a => (Period: a.PeriodKey.Value, a.TableRowId)).Distinct().Select(r => new[] { r.Period, r.TableRowId }));
+        var columns = System.Text.Json.JsonSerializer.Serialize(wanted.Select(a => a.ColumnDefId).Distinct());
+        var cells = await db.Database
+            .SqlQueryRaw<CellOfRow>(
+                CellsOfRowsSql,
+                new SqlParameter("@rows", SqlDbType.NVarChar, -1) { Value = rows },
+                new SqlParameter("@columns", SqlDbType.NVarChar, -1) { Value = columns })
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
-        var wanted = addresses.ToHashSet();
-        var result = new Dictionary<CellAddress, CellValueData>();
         foreach (var cell in cells)
         {
+            // The rows and the columns are read as a product, so a cell that was not asked for is dropped here.
             var address = new CellAddress(new PeriodKey(cell.PeriodKeyValue), cell.TableRowId, cell.ColumnDefId);
             if (!wanted.Contains(address))
             {
@@ -838,8 +795,15 @@ public sealed class NormalizedCellStore(EcrDbContext db, ArchiveAwareCellReader?
             };
         }
 
+        // An address without a stored cell is not in the dictionary: "no cell" and "an empty cell" are different states (R-B4).
         return result;
     }
+
+    /// <inheritdoc />
+    /// <remarks>The same read: <see cref="ReadCellsAsync"/> takes addresses of several periods in one command.</remarks>
+    public Task<IReadOnlyDictionary<CellAddress, CellValueData>> ReadCellsOfPeriodsAsync(
+        IReadOnlyCollection<CellAddress> addresses, CancellationToken ct)
+        => ReadCellsAsync(addresses, ct);
 
     /// <inheritdoc />
     /// <remarks>
@@ -1676,6 +1640,7 @@ public sealed class NormalizedCellStore(EcrDbContext db, ArchiveAwareCellReader?
             // commit, and everyone who writes an entered cell locks its row first. So this read (a statement of its own,
             // with a fresh snapshot) sees the last committed value, and nobody can change it before ours is written.
             // A read before the lock would let two writers both find the old value.
+            // It starts from the rows just touched, not from lists of rows and columns (see CellsOfRowsSql).
             var wanted = periodKey is { } period ? chunk.SelectMany(id => expected[(period, id)]).ToList() : [];
             if (wanted.Count > 0)
             {
@@ -1688,10 +1653,11 @@ public sealed class NormalizedCellStore(EcrDbContext db, ArchiveAwareCellReader?
 
                 command.CommandText += $"""
 
-                    SELECT TableRowId, ColumnDefId, ValueString, ValueNumeric, ValueDate, ValueBool,
-                           CAST(ValueRegistryEntryId AS bigint), ValueUnitId, IsCalculated, IsEmpty
-                      FROM doc.CellValue
-                     WHERE PeriodKey = @pk AND TableRowId IN ({ids}) AND ColumnDefId IN ({columns});
+                    SELECT c.TableRowId, c.ColumnDefId, c.ValueString, c.ValueNumeric, c.ValueDate, c.ValueBool,
+                           CAST(c.ValueRegistryEntryId AS bigint), c.ValueUnitId, c.IsCalculated, c.IsEmpty
+                      FROM @touched AS t
+                     INNER LOOP JOIN doc.CellValue AS c ON c.PeriodKey = @pk AND c.TableRowId = t.Id
+                     WHERE c.ColumnDefId IN ({columns});
                     """;
             }
 
