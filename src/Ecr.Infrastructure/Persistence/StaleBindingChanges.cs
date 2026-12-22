@@ -29,7 +29,9 @@ namespace Ecr.Infrastructure.Persistence;
 /// </para>
 /// <para>
 /// ⛔ The text starts from the changes: there are few, and without any nothing else is read, also in the reader whose hash join fixes the
-/// order of the joins of the whole statement. The runs of the document and of its project are read separately (<c>UNION ALL</c>): with one
+/// order of the joins of the whole statement. They are grouped by table and methodology before any document is read, and the moment since
+/// when the numbers hold is computed once for a sheet: joined one by one, 10,000 changes of one table and 200 documents took 55 seconds.
+/// The change itself is looked up only for a sheet that has one. The runs of the document and of its project are read separately (<c>UNION ALL</c>): with one
 /// condition "own or of the project" the whole month becomes documents × runs.
 /// </para>
 /// </remarks>
@@ -93,26 +95,37 @@ internal static class StaleBindingChanges
     public static string NoSnapshot(string period)
         => $"NOT EXISTS (SELECT 1 FROM arc.CalcSnapshotPeriod AS snap WHERE snap.PeriodKey = {period})";
 
-    /// <summary>Lines "document, moment of the change" - a branch of the staleness queries. Ends with a join, a <c>WHERE</c> may follow.</summary>
+    /// <summary>The marking changes with the tables they reach: one line for a change and a binding.</summary>
+    private static string Changes { get; } = $"""
+        (SELECT b.TableDefId, b.MethodologyId, sc.ChangedAt, 0 AS ByFilter
+           FROM aud.StructureChange AS sc
+           JOIN cfg.CalculationBinding AS b ON b.Id = sc.EntityId
+          WHERE {Marking}
+         UNION ALL
+         SELECT b.TableDefId, b.MethodologyId, sc.ChangedAt, 1 AS ByFilter
+           FROM aud.StructureChange AS sc
+           JOIN cfg.CalculationBinding AS b ON b.MethodologyId = sc.EntityId AND b.IsActive = 1
+          WHERE {FilterMarking})
+        """;
+
+    /// <summary>
+    /// Lines "document, moment of the change" - a branch of the staleness queries: one change for a sheet and a methodology. Ends with a join,
+    /// a <c>WHERE</c> may follow.
+    /// </summary>
     /// <param name="documents">Source with <c>dd.Id</c> and <c>dd.ProjectId</c>.</param>
     /// <param name="period">Period as it is written in the statement: a parameter or a column of an outer source.</param>
-    public static string Branch(string documents, string period) => $"""
-        SELECT x.DocumentId AS DocumentId, ch.ChangedAt AS At
-          FROM (SELECT s.TableDefId AS TableDefId, s.MethodologyId AS MethodologyId, s.ChangedAt AS ChangedAt, s.ByFilter AS ByFilter,
+    /// <param name="pick"><c>MIN</c> - the first change that made the sheet out of date, <c>MAX</c> - the last one.</param>
+    public static string Branch(string documents, string period, string pick = "MIN") => $"""
+        SELECT x.DocumentId AS DocumentId, picked.ChangedAt AS At
+          FROM (SELECT g.TableDefId AS TableDefId, g.MethodologyId AS MethodologyId, g.LastAt AS LastAt, g.ByFilter AS ByFilter,
                        td.SheetDefId AS SheetDefId, tv.WorkflowMode AS WorkflowMode
-                  FROM (SELECT b.TableDefId, b.MethodologyId, sc.ChangedAt, 0 AS ByFilter
-                          FROM aud.StructureChange AS sc
-                          JOIN cfg.CalculationBinding AS b ON b.Id = sc.EntityId
-                         WHERE {Marking}
-                        UNION ALL
-                        SELECT b.TableDefId, b.MethodologyId, sc.ChangedAt, 1 AS ByFilter
-                          FROM aud.StructureChange AS sc
-                          JOIN cfg.CalculationBinding AS b ON b.MethodologyId = sc.EntityId AND b.IsActive = 1
-                         WHERE {FilterMarking}) AS s
-                  JOIN cfg.TableDef AS td ON td.Id = s.TableDefId
+                  FROM (SELECT s.TableDefId, s.MethodologyId, s.ByFilter, MAX(s.ChangedAt) AS LastAt
+                          FROM {Changes} AS s
+                         WHERE {NoSnapshot(period)}
+                         GROUP BY s.TableDefId, s.MethodologyId, s.ByFilter) AS g
+                  JOIN cfg.TableDef AS td ON td.Id = g.TableDefId
                   JOIN cfg.SheetDef AS sd ON sd.Id = td.SheetDefId
-                  JOIN cfg.TemplateVersion AS tv ON tv.Id = sd.TemplateVersionId
-                 WHERE {NoSnapshot(period)}) AS ch
+                  JOIN cfg.TemplateVersion AS tv ON tv.Id = sd.TemplateVersionId) AS ch
           JOIN doc.TableInstance AS ti
             ON ti.TableDefId = ch.TableDefId
            AND ti.PeriodKey IN ({string.Join(", ", Enumerable.Range(1, 12).Select(m => $"{period} / 100 * 100 + {m}"))})
@@ -132,11 +145,14 @@ internal static class StaleBindingChanges
           LEFT JOIN wf.ApprovalState AS st
             ON st.DocumentId = x.DocumentId AND st.SheetDefId = ch.SheetDefId AND st.PeriodKey = {period}
            AND st.SheetCopyId IS NULL AND ch.WorkflowMode = 0
-          JOIN calc.CalculationRun AS r
-            ON r.Id = x.RunId
-           AND {NotApprovedBefore("st", "ch.ChangedAt")}
-           AND ch.ChangedAt > {CalculatedAsOf("r", "st", "ch.SheetDefId")}
-          JOIN doc.Period AS pe ON pe.ProjectId = r.ProjectId AND pe.PeriodKey = {period}
+          JOIN calc.CalculationRun AS r ON r.Id = x.RunId
+         CROSS APPLY (SELECT {CalculatedAsOf("r", "st", "ch.SheetDefId")} AS At) AS since
+          JOIN doc.Period AS pe ON pe.ProjectId = r.ProjectId AND pe.PeriodKey = {period} AND ch.LastAt > since.At
+         CROSS APPLY (SELECT {pick}(one.ChangedAt) AS ChangedAt
+                        FROM {Changes} AS one
+                       WHERE one.TableDefId = ch.TableDefId AND one.MethodologyId = ch.MethodologyId AND one.ByFilter = ch.ByFilter
+                         AND one.ChangedAt > since.At AND {NotApprovedBefore("st", "one.ChangedAt")}
+                      HAVING COUNT(*) > 0) AS picked
           JOIN calc.MethodologyVersion AS v
             ON v.MethodologyId = ch.MethodologyId AND v.Status IN (1, 2) AND v.EffectiveFrom <= pe.PeriodEnd
            AND (ch.ByFilter = 0
@@ -151,6 +167,6 @@ internal static class StaleBindingChanges
     /// <param name="period">Period as it is written in the statement: a parameter or a column of an outer source.</param>
     public static string Moment(string document, string period) => $"""
         (SELECT MAX(bc.At) FROM (
-        {Branch($"(SELECT d0.Id, d0.ProjectId FROM doc.Document AS d0 WHERE d0.Id = {document}) AS dd", period)}) AS bc)
+        {Branch($"(SELECT d0.Id, d0.ProjectId FROM doc.Document AS d0 WHERE d0.Id = {document}) AS dd", period, "MAX")}) AS bc)
         """;
 }
