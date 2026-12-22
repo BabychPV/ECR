@@ -1698,6 +1698,7 @@ public sealed partial class RecalculationJob(
                 completed = withMonths;
             }
 
+            completed = await ForCompletionHookAsync(chainScope, request.DocumentId, completed, ct).ConfigureAwait(false);
             await completionHook.OnSucceededAsync(completed, request.SourceHop, ct).ConfigureAwait(false);
         }
 

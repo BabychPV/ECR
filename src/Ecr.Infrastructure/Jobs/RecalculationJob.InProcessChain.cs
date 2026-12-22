@@ -1,5 +1,6 @@
 using Ecr.Application.Ports;
 using Ecr.Application.Recalculation;
+using Microsoft.EntityFrameworkCore;
 
 namespace Ecr.Infrastructure.Jobs;
 
@@ -51,6 +52,8 @@ public sealed partial class RecalculationJob
         public BindingPlan? Bindings { get; set; }
 
         public HashSet<int> BindingPeriods { get; } = [];
+
+        public IReadOnlySet<int>? TemplateVersions { get; set; }
     }
 
     /// <summary><see cref="RefusedPeriodsAsync"/> of the chain: refused periods, not yet open ones, input-closed marks.</summary>
@@ -87,6 +90,42 @@ public sealed partial class RecalculationJob
     /// </summary>
     private static int[] InProcessChainMonths(RecalculationRequest request, int? stepPeriod, IReadOnlyList<int> remaining)
         => [.. (request.ChainDone ?? []).Concat(remaining).Concat(stepPeriod is { } step ? [step] : []).Distinct()];
+
+    /// <summary>
+    /// What a step of an in-process chain hands the completion hook: its document and periods with the template versions of the
+    /// document's instances in the chain's scope (read once per chain), so the source hook (<see cref="SourceDocumentChangeHook"/>)
+    /// drops a document that is not a source without its per-step instance query - main's year job called the hook once, the
+    /// chain calls it after every month (PSS-04). Outside a chain, or a period outside the scope read: the step's own map.
+    /// </summary>
+    private async Task<IReadOnlyDictionary<long, int[]>> ForCompletionHookAsync(
+        InProcessChainScope? scope, long documentId, IReadOnlyDictionary<long, int[]> completed, CancellationToken ct)
+    {
+        if (scope?.ScopePeriods is not { } periods
+            || completed is ChangedPeriodsDictionary
+            || completed.Count != 1
+            || !completed.TryGetValue(documentId, out var done)
+            || !done.All(periods.Contains))
+        {
+            return completed;
+        }
+
+        if (scope.TemplateVersions is null)
+        {
+            int[] keys = [.. periods];
+            scope.TemplateVersions = (await (
+                        from i in db.TableInstances.AsNoTracking()
+                        where i.DocumentId == documentId && keys.Contains(i.PeriodKeyValue)
+                        join t in db.TableDefs.AsNoTracking() on i.TableDefId equals t.Id
+                        join s in db.SheetDefs.AsNoTracking() on t.SheetDefId equals s.Id
+                        select s.TemplateVersionId)
+                    .Distinct()
+                    .ToListAsync(ct)
+                    .ConfigureAwait(false))
+                .ToHashSet();
+        }
+
+        return new ChangedPeriodsDictionary { [documentId] = done, TemplateVersionIds = scope.TemplateVersions };
+    }
 
     /// <summary>
     /// <see cref="BindingsAsync"/> of an in-process chain: once for the step and the rest of the plan (main's year job read
