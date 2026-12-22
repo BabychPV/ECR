@@ -550,7 +550,8 @@ public sealed class DependentMonthsApiTests(SqlServerFixture sql)
         await ExpectAsync(app, HttpStatusCode.OK, CreateRowAsync(client, s, NewKey, alias)).ConfigureAwait(true);
         if (approved)
         {
-            await SetStatusAsync(s, month: 1, DocumentStatus.Approved).ConfigureAwait(true);
+            // Later than the row: the row is a part of what was approved.
+            await SetStatusAsync(s, month: 1, DocumentStatus.Approved, at: DateTime.UtcNow.AddSeconds(1)).ConfigureAwait(true);
         }
 
         using var response = await client.DeleteAsync(new Uri(
@@ -566,6 +567,77 @@ public sealed class DependentMonthsApiTests(SqlServerFixture sql)
             Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
             Assert.Contains("err.ECR-ROW-0409.monthDataLocked", body, StringComparison.Ordinal);
         }
+    }
+
+    /// <summary>
+    /// The button «Add row»: POST of an empty row, then the shared value by PATCH. A row added after the approval may be
+    /// filled in, corrected and deleted; a month approved AFTER the row was added protects it.
+    /// </summary>
+    /// <param name="alias">The shared column: nothing reads it, or a formula of the sheet does (B79).</param>
+    [Theory]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-shared-value-edit-in-approved-month")]
+    [InlineData(Free)]
+    [InlineData(Fuel)]
+    public async Task Row_added_after_an_approval_is_filled_in_until_the_next_approval(string alias)
+    {
+        const string NewKey = "NEWROW3";
+        var s = await ArrangeAsync().ConfigureAwait(true);
+        await SetStatusAsync(s, month: 1, DocumentStatus.Approved).ConfigureAwait(true);
+        using var app = Boot();
+        using var client = await SignInAsync(app, s.Writer).ConfigureAwait(true);
+
+        await ExpectAsync(app, HttpStatusCode.Created, client.PostAsJsonAsync(
+            new Uri($"/api/v1/documents/{s.Doc.DocumentId}/rows", UriKind.Relative),
+            new { tableInstanceId = s.Doc.TableInstanceId, rowKey = NewKey })).ConfigureAwait(true);
+        await ExpectAsync(app, HttpStatusCode.OK, PatchRowAsync(client, s, NewKey, alias, 7m, null)).ConfigureAwait(true);
+        await ExpectAsync(app, HttpStatusCode.OK, PatchRowAsync(client, s, NewKey, alias, 8m, 7m)).ConfigureAwait(true);
+
+        await SetStatusAsync(s, month: 2, DocumentStatus.Approved, at: DateTime.UtcNow.AddSeconds(1)).ConfigureAwait(true);
+        using (var refused = await PatchRowAsync(client, s, NewKey, alias, 9m, 8m).ConfigureAwait(true))
+        {
+            var body = await refused.Content.ReadAsStringAsync().ConfigureAwait(true);
+            Assert.True(refused.StatusCode == HttpStatusCode.Forbidden, $"{refused.StatusCode}: {body}");
+            Assert.Contains("\"reason\":\"DependentMonthsLocked\"", body, StringComparison.Ordinal);
+            Assert.Contains($"\"monthsText\":\"{(Year * 100) + 2}\"", body, StringComparison.Ordinal);
+        }
+
+        await using (var db = s.Builder.CreateContext())
+        {
+            await db.ApprovalStates.Where(a => a.DocumentId == s.Doc.DocumentId && a.PeriodKey == (Year * 100) + 2)
+                .ExecuteDeleteAsync().ConfigureAwait(true);
+        }
+
+        using var deleted = await client.DeleteAsync(new Uri(
+            $"/api/v1/documents/{s.Doc.DocumentId}/tables/{s.Doc.TableInstanceId}/rows/{NewKey}", UriKind.Relative)).ConfigureAwait(true);
+        Assert.True(deleted.IsSuccessStatusCode, $"{deleted.StatusCode}: {await deleted.Content.ReadAsStringAsync().ConfigureAwait(true)}");
+    }
+
+    /// <summary>PATCH of a shared cell of the row <paramref name="rowKey"/> with its real version, as the grid sends it.</summary>
+    private static async Task<HttpResponseMessage> PatchRowAsync(
+        HttpClient client, Scenario s, string rowKey, string alias, decimal value, decimal? seen)
+    {
+        await using var db = s.Builder.CreateContext();
+        var version = await db.TableRows.AsNoTracking()
+            .Where(r => r.TableInstanceId == s.Doc.TableInstanceId && r.RowKeyValue == rowKey && !r.IsDeleted)
+            .Select(r => r.RowVersion).SingleAsync().ConfigureAwait(false);
+        return await client.PatchAsJsonAsync(
+            new Uri($"/api/v1/documents/{s.Doc.DocumentId}/cells", UriKind.Relative),
+            new
+            {
+                tableInstanceId = s.Doc.TableInstanceId,
+                periodKey = View,
+                origin = "UserEdit",
+                rows = new[]
+                {
+                    new
+                    {
+                        rowKey,
+                        baseVersion = Convert.ToBase64String(version),
+                        cells = new[] { new { columnCode = s.ColumnCodes[alias], value, expected = new { value = seen } } },
+                    },
+                },
+            }).ConfigureAwait(false);
     }
 
     /// <summary>PATCH that creates a row (no base version) with the value 7 in one column.</summary>
@@ -917,8 +989,9 @@ public sealed class DependentMonthsApiTests(SqlServerFixture sql)
     /// <param name="status">Стан.</param>
     /// <param name="sheetDefId">Аркуш; <c>null</c> — аркуш таблиці сценарію (A).</param>
     /// <param name="copyId">Копія аркуша; <c>null</c> — оригінал.</param>
+    /// <param name="at">When the sheet was approved; by default before every row the test adds.</param>
     private static async Task SetStatusAsync(
-        Scenario s, int month, DocumentStatus status, int? sheetDefId = null, long? copyId = null)
+        Scenario s, int month, DocumentStatus status, int? sheetDefId = null, long? copyId = null, DateTime? at = null)
     {
         if (status == DocumentStatus.Draft)
         {
@@ -931,7 +1004,7 @@ public sealed class DependentMonthsApiTests(SqlServerFixture sql)
         state.Submit(s.WriterId, Now);
         if (status == DocumentStatus.Approved)
         {
-            state.Approve(s.WriterId, Now);
+            state.Approve(s.WriterId, at ?? Now);
         }
         else if (status == DocumentStatus.Rejected)
         {
