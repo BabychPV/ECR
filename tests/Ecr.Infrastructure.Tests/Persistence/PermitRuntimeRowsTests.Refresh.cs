@@ -189,15 +189,20 @@ public sealed partial class PermitRuntimeRowsTests
     /// </summary>
     /// <param name="when">When February is approved: before, between the decision and the locks, never, or before the rows were added.</param>
     /// <param name="kept">The limit of the existing row stays as it was.</param>
+    /// <param name="onReader">The approved February is of another sheet, whose formula reads the limit.</param>
     [Theory]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "fx-shared-value-edit-in-approved-month")]
-    [InlineData("before", true)]
-    [InlineData("between", true)]
-    [InlineData("never", false)]
-    [InlineData("beforeRows", false)]
-    public async Task Refresh_keeps_the_shared_values_of_an_approved_month(string when, bool kept)
+    [InlineData("before", true, false)]
+    [InlineData("between", true, false)]
+    [InlineData("never", false, false)]
+    [InlineData("beforeRows", false, false)]
+    [InlineData("before", true, true)]
+    [InlineData("between", true, true)]
+    [InlineData("never", false, true)]
+    [InlineData("beforeRows", false, true)]
+    public async Task Refresh_keeps_the_shared_values_of_an_approved_month(string when, bool kept, bool onReader)
     {
         var scene = await ArrangeAsync();
         await using var _ = scene.H;
@@ -214,6 +219,7 @@ public sealed partial class PermitRuntimeRowsTests
             await db.SaveChangesAsync();
         }
 
+        var approvedSheet = onReader ? await AddReaderSheetAsync(scene, limitColumn) : scene.Sheet.Doc.SheetDefId;
         if (when == "beforeRows")
         {
             await scene.ExecuteAsync(
@@ -226,7 +232,7 @@ public sealed partial class PermitRuntimeRowsTests
         async Task ApproveAsync()
         {
             await using var db = scene.NewContext();
-            var state = new ApprovalState(scene.DocumentId, scene.Sheet.Doc.SheetDefId, 202602);
+            var state = new ApprovalState(scene.DocumentId, approvedSheet, 202602);
             state.Submit(profile.UserId, Now);
             state.Approve(profile.UserId, Now);
             db.ApprovalStates.Add(state);
@@ -244,6 +250,32 @@ public sealed partial class PermitRuntimeRowsTests
         Assert.Equal(kept ? 12.5m : 99m, (await scene.CellsAsync(row.Id))[limitColumn].Number);
         Assert.Equal(kept ? 0 : 1, result.Updated);
         Assert.Equal(kept, result.Warnings.Any(w => w.Code.EndsWith("approvedMonths", StringComparison.Ordinal)));
+    }
+
+    /// <summary>Another sheet of the same version, in the document, with a formula that reads <paramref name="columnDefId"/>.</summary>
+    private static async Task<int> AddReaderSheetAsync(Scene scene, int columnDefId)
+    {
+        await using var db = scene.NewContext();
+        var tag = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
+        var sheet = new SheetDef(scene.Sheet.Doc.TemplateVersionId, EcrCode.Create($"RS{tag}"), PermitHarness.Text("Reader sheet"), 9);
+        db.SheetDefs.Add(sheet);
+        await db.SaveChangesAsync();
+        db.DocumentSheets.Add(new DocumentSheet(scene.DocumentId, sheet.Id));
+        var table = new TableDef(
+            sheet.Id, EcrCode.Create($"RT{tag}"), PermitHarness.Text("Reader table"), 1, TableLayoutKind.PerPeriodInstance, TableRowMode.Fixed);
+        db.TableDefs.Add(table);
+        await db.SaveChangesAsync();
+        var column = new ColumnDef(table.Id, EcrCode.Create($"RC{tag}"), PermitHarness.Text("Reader"), 1, CellDataType.Formula);
+        db.ColumnDefs.Add(column);
+        await db.SaveChangesAsync();
+        var formula = new FormulaDef(table.Id, FormulaScope.Column, "0", ExpressionDialect.Template);
+        formula.AssignColumn(column.Id);
+        db.FormulaDefs.Add(formula);
+        await db.SaveChangesAsync();
+        db.FormulaDependencies.Add(FormulaDependency.ForFormula(
+            formula.Id, dependsOnKind: 0, scene.Sheet.Doc.TableDefId, rowKey: null, columnDefId, filterJson: null, periodOffset: null, sortOrder: 0));
+        await db.SaveChangesAsync();
+        return sheet.Id;
     }
 
     private static IBackgroundJobScheduler Jobs()
