@@ -98,7 +98,7 @@ describe('відхилені рядки й місяць без результа�
     expect((await screen.findByTestId('flaring-last-failed-209712')).textContent).toBe('No result');
     expect((screen.getByTestId('flaring-approve-209712') as HTMLButtonElement).disabled).toBe(true);
     expect(await note()).toBe(
-      `The calculation for ${last} gave no result. Source rows rejected: 2. The reason of each is under «Rejected rows».`,
+      `The calculation for ${last} gave no result. Source rows rejected: 2. The reasons are under «Rejected rows».`,
     );
   });
 

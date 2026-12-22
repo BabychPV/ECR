@@ -16,20 +16,20 @@ interface RejectedRowsDialogProps {
 }
 
 /**
- * The reason of one rejected row in the interface language (✎ sync-months-outside-project, AC-2): a row that did not
- * get a value of a source document of its month names that document (its name is data) and the month; any other row names the
- * methodology rule that rejected it.
+ * The reason of one rejected row in the interface language (✎ sync-months-outside-project, AC-2): the calculation rule that
+ * rejected it and, when the row did not get a value of a source document of its month, that document (its name is data). Both:
+ * the missing value may be optional and the rule about something else.
  */
 export function rejectionReason(row: CalcSubjectRejection, periodKey: number): string {
-  if (row.missingSourceCode !== null && row.missingSourceCode !== undefined) {
-    const name = localized(row.missingSourceName);
-    return t('flaring.rejected.sourceMissing', {
-      source: name === '' ? row.missingSourceCode : name,
-      period: formatPeriodKey(periodKey),
-    });
-  }
+  const rule = t('flaring.rejected.rule', { rule: row.rule ?? '—' });
+  if (row.missingSourceCode === null || row.missingSourceCode === undefined) return rule;
 
-  return t('flaring.rejected.rule', { rule: row.rule ?? '—' });
+  const name = localized(row.missingSourceName);
+  const source = t('flaring.rejected.sourceMissing', {
+    source: name === '' ? row.missingSourceCode : name,
+    period: formatPeriodKey(periodKey),
+  });
+  return `${source} ${rule}`;
 }
 
 /**

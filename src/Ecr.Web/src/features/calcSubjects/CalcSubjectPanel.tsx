@@ -44,6 +44,25 @@ function statusText(status: string): string {
 }
 
 /**
+ * Why the last run of a month gave nothing (✎ sync-months-outside-project, AC-D): rejected rows only when there are some,
+ * else the known cause, else a neutral text — a run may fail before a single row is read.
+ */
+function failedAttemptText(period: CalcSubjectPeriod, attempt: NonNullable<CalcSubjectPeriod['lastAttempt']>): string {
+  const params = { period: formatPeriodKey(period.periodKey) };
+  const year = Math.trunc(period.periodKey / 100);
+  const result = period.lastRunId === null ? t('flaring.noResultHint', params) : t('flaring.lastRunFailedHint', params);
+  const reason =
+    attempt.rowsRejected > 0
+      ? t('flaring.failed.rowsRejected', { count: attempt.rowsRejected })
+      : attempt.cause === 'sourceProjectMissing'
+        ? t('flaring.failed.sourceProjectMissing', { year })
+        : attempt.cause === 'sourceProjectArchived'
+          ? t('flaring.failed.sourceProjectArchived', { year })
+          : t('flaring.failed.unknown');
+  return `${result} ${reason}`;
+}
+
+/**
  * Calculation-subject drawer (✎ integ-flert-ui): periods (state, rows, when calculated/approved, «composition changed»),
  * «Calculate period», «Recalculate», «Approve», results of the selected period and the Excel export.
  *
@@ -150,9 +169,7 @@ export function CalcSubjectPanel({
               without any result it is «No result», with an earlier one the earlier numbers are marked. */}
           {p.lastAttempt?.failed === true && (
             <Tooltip
-              label={t(p.lastRunId === null ? 'flaring.noResultHint' : 'flaring.lastRunFailedHint', {
-                period: formatPeriodKey(p.periodKey),
-              })}
+              label={failedAttemptText(p, p.lastAttempt)}
               multiline
               w={280}
             >
@@ -362,9 +379,7 @@ export function CalcSubjectPanel({
           </Group>
           {shown.lastAttempt?.failed === true && (
             <Alert color={shown.lastRunId === null ? 'statusError' : 'statusWarning'} data-testid="flaring-last-failed-note">
-              {t(shown.lastRunId === null ? 'flaring.noResultHint' : 'flaring.lastRunFailedHint', {
-                period: formatPeriodKey(shown.periodKey),
-              })}
+              {failedAttemptText(shown, shown.lastAttempt)}
             </Alert>
           )}
           {results.data?.truncated === true && (
