@@ -347,19 +347,23 @@ public sealed class ValidateDocumentHandler(
         // застарілі результати методологій. Знахідка = відмова подання (код, ключ каталогу, параметри), рівень Error.
         await AddSubmitBlocksAsync(messages, profile, documentId, periodKey, instances, ct).ConfigureAwait(false);
 
+        // The stored counts (document list row and summary) leave out only the short-lived gates (a recalculation is running): Issues
+        // recounts them live (`SheetMonthState.Reconcile`), and nothing would recount the stored number after the job. The long-lived
+        // gates (source month not approved, no source document) are counted like findings. All gates stay in `MessagesJson`.
+        // Submit and approve never read these counts.
+        var findings = messages.Where(m => !Issues.SheetMonthState.IsShortLivedGate(m)).ToList();
         var summary = new ValidationSummary(
             documentId,
             periodKey.Value,
             clock.UtcNow,
-            messages.Count(m => m.Severity == ValidationSeverity.Error),
-            messages.Count(m => m.Severity == ValidationSeverity.Warning),
-            messages.Count(m => m.Severity == ValidationSeverity.Info),
+            findings.Count(m => m.Severity == ValidationSeverity.Error),
+            findings.Count(m => m.Severity == ValidationSeverity.Warning),
+            findings.Count(m => m.Severity == ValidationSeverity.Info),
             JsonSerializer.Serialize(messages));
 
-        // ⚠ Підсумок ЗБЕРІГАЄТЬСЯ: подання питає в нього, чи є незакриті
-        // помилки (ФВ-5.19). Якби воно щоразу перевалідовувало документ,
-        // «подати» коштувало б стільки ж, скільки «перевірити», і на великому
-        // документі це були б ті самі три секунди в найгірший момент.
+        // The summary is stored for the document list row and the list summary (counts without transient gates).
+        // Submit and approve do NOT read it: they validate fresh and check the cascade gate live
+        // (SubmitSheetHandler / ApproveSheetHandler -> SourceCascadePendingCheck.EnsureNotPendingAsync).
         await results.SaveAsync(summary, ct).ConfigureAwait(false);
         await uow.SaveChangesAsync(ct).ConfigureAwait(false);
         return (messages, instances);
