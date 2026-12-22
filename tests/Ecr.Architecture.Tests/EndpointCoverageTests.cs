@@ -680,7 +680,7 @@ public sealed partial class EndpointCoverageTests
             ["audit.originLabel.UserEdit", "audit.originLabel.Import", "audit.originLabel.Recalculation",
              "audit.originLabel.Migration", "audit.originLabel.FormulaOverride", "audit.originLabel.FormulaRestored",
              "audit.originLabel.CalcError", "audit.originLabel.CalcErrorResolved",
-             "audit.originLabel.SourceOverride", "audit.originLabel.SourceRestored"],
+             "audit.originLabel.SourceOverride", "audit.originLabel.SourceRestored", "audit.originLabel.VersionMigration"],
             "UI-38: походження зміни словом (OriginIcons); ✎ D-461 — ручне значення замість формули й повернення формули; ✎ C-1 (D-475) — помилка розрахунку та її усунення; ✎ D-603 — ручне значення замість PI й повернення до PI."),
         new("features/audit/auditLabels.ts", "key", 1, "features/audit/auditLabels.ts",
             ["audit.operationLabel.Create",

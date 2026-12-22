@@ -1,0 +1,62 @@
+// src/Ecr.Application/Ports/IUnlockedMonthRecalculation.cs
+namespace Ecr.Application.Ports;
+
+/// <summary>
+/// fx-reopen-after-version-migration: months that may be recalculated AGAIN after a template version migration they sat out
+/// closed, approved or archived. The migration does not mark such a month for a row the template only added; once the month opens,
+/// its last run is older than the migration, so the month is marked out of date and queued.
+/// </summary>
+/// <remarks>
+/// <para>
+/// The last run is one that calculated the whole document (<c>ModuleProfile.InputsScope</c>). A run of one sheet leaves the other
+/// sheets at the old version, and a run that recorded no scope (before it was recorded, a reader pass, a project run) is not
+/// trusted: at worst such a month is calculated once more.
+/// </para>
+/// <para>
+/// Called where a month changes from «may not be recalculated» to «may» (<see cref="ICalculationTrigger.FilterRecalculableAsync"/>):
+/// a sheet returned to work, a project window that was over and is open again, a project returned from the archive, an activated
+/// draft project. NOT called when a period is reopened (by a person, for one document, by the year job): that is possible only
+/// while the project window is open, and inside the window
+/// a closed month is recalculated anyway - the migration has already marked and queued it.
+/// </para>
+/// <para>
+/// The time of the last migration of a document month is <c>doc.TableInstance.ModifiedAt</c>: only the migration changes it, in
+/// the transaction of the version switch (at creation it equals <c>CreatedAt</c>). It lives with the data and is never purged.
+/// </para>
+/// </remarks>
+public interface IUnlockedMonthRecalculation
+{
+    /// <summary>
+    /// Inside the transaction that opens the months, after its changes are saved: finds the months whose last calculation is older
+    /// than their last migration and journals the rows added since, so that the one staleness predicate sees them.
+    /// </summary>
+    /// <remarks>
+    /// A migration that changed only formulas leaves nothing to journal; until the recalculation ends the month is held by
+    /// <see cref="ISourceCascadePendingGate"/> (submit and approve are refused while a job of the document is alive). Therefore a
+    /// queue that takes part in the transaction (<see cref="ICalculationTrigger.EnlistsInCallerTransaction"/>) gets the jobs here.
+    /// </remarks>
+    /// <param name="scope">Which months were opened.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>
+    /// Months to enqueue after the commit; empty - no migration since the last calculation, or the jobs are already queued.
+    /// </returns>
+    public Task<IReadOnlyList<CalculationTarget>> MarkAsync(UnlockedMonths scope, CancellationToken ct);
+
+    /// <summary>After the commit: one job per document and set of months. Never throws (a failure is logged).</summary>
+    /// <param name="targets">Result of <see cref="MarkAsync"/>.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public Task EnqueueAsync(IReadOnlyCollection<CalculationTarget> targets, CancellationToken ct);
+}
+
+/// <summary>Months that were opened for recalculation.</summary>
+/// <param name="ProjectId">Project.</param>
+/// <param name="DocumentId">One document; <c>null</c> - every document of the project.</param>
+/// <param name="PeriodKeys">Months; <c>null</c> - every month of the project.</param>
+/// <param name="Returned">The approved sheet that was returned to work; <c>null</c> - the months opened in another way.</param>
+public sealed record UnlockedMonths(
+    int ProjectId, long? DocumentId = null, IReadOnlyCollection<int>? PeriodKeys = null, ReturnedSheet? Returned = null);
+
+/// <summary>An approved sheet returned to work: a run of the document after the approval skipped it.</summary>
+/// <param name="SheetDefId">Sheet.</param>
+/// <param name="ApprovedAt">When it was approved (UTC): its numbers are not newer than this.</param>
+public sealed record ReturnedSheet(int SheetDefId, DateTime ApprovedAt);

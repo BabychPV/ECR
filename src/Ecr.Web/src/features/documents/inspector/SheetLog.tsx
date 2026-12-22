@@ -1,6 +1,7 @@
 import { useState, type JSX } from 'react';
 import { Badge, Box, Button, Checkbox, Group, Text } from '@mantine/core';
 import { auditValueText, rowText } from '@/features/audit/auditValue';
+import { originLabel } from '@/features/audit/CellChangesTable';
 import { formatPeriodKey } from '@/shared/format/periodKey';
 import { useSheetActivity, type SheetActivityItem } from '@/features/workflow/api';
 import { t } from '@/shared/i18n';
@@ -180,7 +181,7 @@ function RowChangeRow({ item, month }: { item: SheetActivityItem; month: JSX.Ele
       </Text>
       <Group gap="xs">
         <Badge size="xs" variant="default" radius="sm" tt="none">
-          {`${t('audit.origin')}: ${item.origin ?? ''}`}
+          {`${t('audit.origin')}: ${originLabel(item.origin ?? '')}`}
         </Badge>
       </Group>
     </div>
@@ -189,7 +190,7 @@ function RowChangeRow({ item, month }: { item: SheetActivityItem; month: JSX.Ele
 
 /**
  * Literal keys for the catalog guard. The existing texts "Row added" / "Row deleted" (ru/kz in the catalog) are the same
- * words as here; we do not add separate inspector keys. An unknown action — the raw code.
+ * words as here; "Row restored" has its own key. An unknown action — the raw code.
  */
 function rowActionLabel(action: string): string {
   switch (action) {
@@ -197,6 +198,8 @@ function rowActionLabel(action: string): string {
       return t('permits.page.row.added');
     case 'RowDeleted':
       return t('permits.page.row.deleted');
+    case 'RowRestored':
+      return t('inspector.rowRestored');
     default:
       return action;
   }
@@ -272,7 +275,7 @@ function CellEditRow({
       </div>
       <Group gap="xs">
         <Badge size="xs" variant="default" radius="sm" tt="none">
-          {`${t('audit.origin')}: ${item.origin ?? ''}`}
+          {`${t('audit.origin')}: ${originLabel(item.origin ?? '')}`}
         </Badge>
       </Group>
     </>

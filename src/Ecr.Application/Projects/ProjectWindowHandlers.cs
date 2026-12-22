@@ -1,6 +1,7 @@
 // src/Ecr.Application/Projects/ProjectWindowHandlers.cs
 using System.Globalization;
 using System.Text.Json;
+using Ecr.Application.Calculations;
 using Ecr.Application.Common;
 using Ecr.Application.Errors;
 using Ecr.Application.Periods;
@@ -274,7 +275,9 @@ public sealed class ChangeProjectWindowHandler(
     IMaterializationScheduler? materialization = null,
     IOpenedPeriodRecalculation? openedRecalculation = null,
     IProjectWindowDefaults? windowDefaults = null,
-    IProjectWindowResolver? windowResolver = null)
+    IProjectWindowResolver? windowResolver = null,
+    // fx-reopen-after-version-migration: closed months a longer window makes recalculable again.
+    IUnlockedMonthRecalculation? unlocked = null)
 {
     /// <summary>Право.</summary>
     public const string Permission = "Project.Manage";
@@ -310,6 +313,7 @@ public sealed class ChangeProjectWindowHandler(
         ProjectWindowChangeResult? result = null;
         IReadOnlyList<int> toMaterialize = [];
         IReadOnlyList<int> toRecalculate = [];
+        IReadOnlyList<CalculationTarget> migrated = [];
         await uow.ExecuteInTransactionAsync(async innerCt =>
         {
             var now = clock.UtcNow;
@@ -324,6 +328,16 @@ public sealed class ChangeProjectWindowHandler(
             {
                 throw ProjectWindowPlan.Wider(plan.WiderTemplates);
             }
+
+            // Months only an open window makes recalculable: closed (also when the state job is late) while the window is over.
+            var (before, window) = await RecalculationWritePolicy
+                .WindowOfAsync(project, windowResolver, windowDefaults, now, innerCt).ConfigureAwait(false);
+            List<int> locked = before == RecalculationWindowState.Open
+                ? []
+                : [.. project.Periods
+                    .Where(p => p.State == PeriodState.Closed
+                                || PeriodStateCatchUp.TargetState(p, now, window.PeriodGrace) == PeriodState.Closed)
+                    .Select(p => p.PeriodKeyValue)];
 
             var old = project.WindowOffsetDays;
             project.ChangeWindowOffset(offsetDays);
@@ -364,11 +378,22 @@ public sealed class ChangeProjectWindowHandler(
             toRecalculate = PeriodStateCatchUp.ToRecalculate(advanced);
 
             await uow.SaveChangesAsync(innerCt).ConfigureAwait(false);
+            var (after, _) = await RecalculationWritePolicy
+                .WindowOfAsync(project, windowResolver, windowDefaults, now, innerCt).ConfigureAwait(false);
+            migrated = unlocked is null || locked.Count == 0 || after != RecalculationWindowState.Open
+                ? []
+                : await unlocked.MarkAsync(new UnlockedMonths(projectId, PeriodKeys: locked), innerCt).ConfigureAwait(false);
 
             result = new ProjectWindowChangeResult(
                 plan.Proposed,
                 [.. advanced.Select(a => new ProjectWindowPeriodChange(a.Period.PeriodKeyValue, a.Before, a.After))]);
         }, ct).ConfigureAwait(false);
+
+        // First after the commit: a failure of a later step must not lose the recalculation.
+        if (unlocked is not null)
+        {
+            await unlocked.EnqueueAsync(migrated, CancellationToken.None).ConfigureAwait(false);
+        }
 
         // ⚠ Після коміту, як у зміні політики: відкритий наздоганянням період — матеріалізація й перерахунок.
         if (materialization is not null && toMaterialize.Count > 0)

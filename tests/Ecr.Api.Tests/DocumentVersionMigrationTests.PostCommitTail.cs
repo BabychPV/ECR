@@ -174,6 +174,15 @@ public sealed partial class DocumentVersionMigrationTests
 
         public ConcurrentQueue<TailCall> Calls { get; } = new();
 
+        /// <summary><c>true</c> - like the queue in the database: a job is queued in the transaction of the caller.</summary>
+        public bool EnlistsInCallerTransaction { get; init; }
+
+        /// <summary><c>true</c> - like the queue in the database: the months of a document are one job.</summary>
+        public bool MergesCascadePeriods { get; init; }
+
+        /// <summary>Called with the target at the moment a job is queued.</summary>
+        public Action<string?>? OnEnqueue { get; init; }
+
         public Task<string> EnqueueAsync<TJob>(object? payload, CancellationToken ct, int? createdByUserId = null)
             where TJob : IBackgroundJob
             => Record<TJob>(null, payload, createdByUserId, ct);
@@ -219,6 +228,7 @@ public sealed partial class DocumentVersionMigrationTests
         private Task<string> Record<TJob>(string? targetKey, object? payload, int? createdBy, CancellationToken ct)
         {
             ct.ThrowIfCancellationRequested();
+            OnEnqueue?.Invoke(targetKey);
             Calls.Enqueue(new TailCall(typeof(TJob), targetKey, payload, createdBy));
             return Task.FromResult($"{typeof(TJob).Name}#{Interlocked.Increment(ref _next)}");
         }
