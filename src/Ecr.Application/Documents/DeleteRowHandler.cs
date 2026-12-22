@@ -172,7 +172,7 @@ public sealed class DeleteRowHandler(
             async innerCt =>
             {
                 seeds = await DeleteUnderLockAsync(
-                        instance, table, key, profile, rowDecision.AssignmentsPresent, sheetCode, mirror, innerCt)
+                        instance, table, key, profile, rowDecision, sheetCode, mirror, innerCt)
                     .ConfigureAwait(false);
 
                 // ⛔ MI-02 (в): черга в базі — постановка ВСЕРЕДИНІ транзакції останнім оператором; Quartz — після коміту.
@@ -271,9 +271,11 @@ public sealed class DeleteRowHandler(
     /// <remarks>⚠ No read when no month is approved. The answer is the one of a value of a locked month, without the column.</remarks>
     private async Task EnsureNoSharedValueOfApprovedMonthAsync(
         List<ColumnDef> columns, List<TableInstanceRef> instances, Dictionary<int, DocumentStatus> statuses,
-        IReadOnlyList<int>? periodsOfYear, RowKey key, CancellationToken ct)
+        IReadOnlyList<int>? periodsOfYear, RowKey key, int sheetDefId, EditDecision rowDecision, CancellationToken ct)
     {
-        if (periodsOfYear is null || !periodsOfYear.Any(p => DependentMonthsRule.Blocks(statuses[p])))
+        if (periodsOfYear is null
+            || !periodsOfYear.Any(p => DependentMonthsRule.Blocks(statuses[p])
+                                       && rowDecision.ApprovedBeforeRow?.Contains((sheetDefId, p)) != true))
         {
             return;
         }
@@ -299,9 +301,11 @@ public sealed class DeleteRowHandler(
     /// <summary>Перевірки й видалення під блокуванням аркуша; кличеться лише всередині транзакції.</summary>
     /// <returns>Насіння каскаду перерахунку (порожнє — перераховувати нічого).</returns>
     private async Task<IReadOnlyList<RecalculationSeed>> DeleteUnderLockAsync(
-        TableInstanceRef instance, TableDef table, RowKey key, AccessProfile profile, bool assignmentsPresent,
+        TableInstanceRef instance, TableDef table, RowKey key, AccessProfile profile, EditDecision rowDecision,
         string? sheetCode, IReadOnlyList<int>? mirrorPeriods, CancellationToken ct)
     {
+        var assignmentsPresent = rowDecision.AssignmentsPresent;
+
         // ⛔ P3: очікування блокувань обмежене (409 ECR-DOC-4091 замість висіння до CommandTimeout) — до всіх блокувань.
         await cells.LimitLockWaitAsync(ct).ConfigureAwait(false);
 
@@ -441,7 +445,8 @@ public sealed class DeleteRowHandler(
             }
         }
 
-        await EnsureNoSharedValueOfApprovedMonthAsync(columns, mirrorInstances, statuses, mirrorPeriods, key, ct).ConfigureAwait(false);
+        await EnsureNoSharedValueOfApprovedMonthAsync(columns, mirrorInstances, statuses, mirrorPeriods, key, table.SheetDefId, rowDecision, ct)
+            .ConfigureAwait(false);
 
         var addresses = columns.ConvertAll(c => new CellAddress(periodKey, row.Id, c.Id));
         var values = addresses.Count == 0

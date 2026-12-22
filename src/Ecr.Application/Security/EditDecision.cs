@@ -99,6 +99,12 @@ public readonly record struct EditDecision(
     public bool SharedYearInput { get; init; }
 
     /// <summary>
+    /// fx-shared-value-edit-in-approved-month: approvals (sheet, month) that do not protect the row of this cell, because the
+    /// row was added after them. The check under the locks skips the same ones; <c>null</c> — every approval protects it.
+    /// </summary>
+    public IReadOnlySet<(int SheetDefId, int Period)>? ApprovedBeforeRow { get; init; }
+
+    /// <summary>
     /// ✎ B79 (квіз 16.11): при <see cref="DependentInput"/> стовпець читають формули ЛИШЕ інших аркушів — власні
     /// затверджені місяці аркуша правки не блокують, і запис не повторює їх під замками аркушів року (стани аркушів-читачів
     /// врахувало рішення поза транзакцією; повторної перевірки їх під замком немає — відома межа). <c>false</c> — читає й
