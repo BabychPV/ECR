@@ -73,10 +73,10 @@ public sealed class SourceReadableTablesTests(SqlServerFixture sql)
         var store = new SystemHealthStore(db, NullLogger<SystemHealthStore>.Instance) { OnlySourceTemplates = [source.TemplateId] };
 
         // Джерело є (LoadAsync), але його ніхто не читає — фактів немає.
-        var before = await store.Hse400SourceAsync(2030, ct);
+        var before = await store.SourceDocumentAsync(2030, ct);
 
-        await Hse400DocumentReaderTests.ConsumerEdgeAsync(sql, source);
-        var after = await store.Hse400SourceAsync(2030, ct);
+        await SourceDocumentReaderTests.ConsumerEdgeAsync(sql, source);
+        var after = await store.SourceDocumentAsync(2030, ct);
 
         Assert.NotNull(after);
         Assert.NotNull(after.ApprovedMonths);

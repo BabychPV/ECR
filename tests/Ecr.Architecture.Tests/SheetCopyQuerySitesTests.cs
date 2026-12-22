@@ -91,9 +91,9 @@ public sealed partial class SheetCopyQuerySitesTests
 
         ["src/Ecr.Infrastructure/Persistence/DirectSourceProjectCheck.cs"] =
             "hse400-direct-ref P1: чи є в проєкті документ шаблону-джерела за рік — екземпляри оригіналу (SheetCopyId == null), як у читачі складу",
-        ["src/Ecr.Infrastructure/Persistence/Hse400DocumentReader.cs"] =
-            "✎ огляд #1111: остання зміна документа-джерела — лише оригінал (SheetCopyId IS NULL), як читання складу в Hse400CompositionReader",
-        ["src/Ecr.Infrastructure/Persistence/Hse400CompositionReader.cs"] =
+        ["src/Ecr.Infrastructure/Persistence/SourceDocumentReader.cs"] =
+            "✎ огляд #1111: остання зміна документа-джерела — лише оригінал (SheetCopyId IS NULL), як читання складу в SourceDocumentCompositionReader",
+        ["src/Ecr.Infrastructure/Persistence/SourceDocumentCompositionReader.cs"] =
             "HSE400: склад газу для Land — лише екземпляри оригіналу (SheetCopyId == null); копії аркуша складу не дають",
         ["src/Ecr.Infrastructure/Persistence/DocumentSourceGate.cs"] =
             "B80: ворота «лише затверджене» — стан оригіналу аркуша (ApprovalState.SheetCopyId == null), як у завантажувачі складу",
@@ -103,7 +103,7 @@ public sealed partial class SheetCopyQuerySitesTests
             "B80 N4: затвердження місяця споживача — стани оригіналів аркушів (ApprovalState.SheetCopyId == null); копії не враховуються",
         ["src/Ecr.Infrastructure/Persistence/DocumentSourceIssues.States.cs"] =
             "#1353: the source state fingerprint (rows and F_ results) and the choice of the source document - only original instances "
-            + "(SheetCopyId IS NULL), because the consumer reads only the original from the source (Hse400CompositionReader, DocumentSourceStore): "
+            + "(SheetCopyId IS NULL), because the consumer reads only the original from the source (SourceDocumentCompositionReader, DocumentSourceStore): "
             + "a change to a copy does not change what the consumer reads and must not wake its recalculation",
         ["src/Ecr.Infrastructure/Jobs/StaleApprovedDependentCheck.cs"] =
             "B80 N4: кандидати STALE_APPROVED_DEPENDENT — затверджені стани оригіналу аркуша (SheetCopyId == null), як у DocumentSourceIssues",

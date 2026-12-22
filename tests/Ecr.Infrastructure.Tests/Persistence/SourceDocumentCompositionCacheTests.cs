@@ -1,4 +1,4 @@
-// tests/Ecr.Infrastructure.Tests/Persistence/Hse400CompositionCacheTests.cs
+// tests/Ecr.Infrastructure.Tests/Persistence/SourceDocumentCompositionCacheTests.cs
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Entities.Configuration;
@@ -28,7 +28,7 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 [Trait(TestCategories.Stage, TestCategories.Stage8)]
 [Trait(TestCategories.Category, TestCategories.Integration)]
 [Trait("Finding", "PERF-11")]
-public sealed class Hse400CompositionCacheTests(SqlServerFixture sql)
+public sealed class SourceDocumentCompositionCacheTests(SqlServerFixture sql)
 {
     private const int Year = 2097;
     private const int Month = 10;
@@ -43,7 +43,7 @@ public sealed class Hse400CompositionCacheTests(SqlServerFixture sql)
     {
         var s = await ArrangeAsync();
         await WriteAsync(s, 0.81m);
-        var cache = new Hse400CompositionCache();
+        var cache = new SourceDocumentCompositionCache();
 
         var first = await ReadAsync(s, cache, counter: null);
         Assert.Contains(first.Rows, r => r.Value == 0.81m && r.Month == Month);
@@ -80,7 +80,7 @@ public sealed class Hse400CompositionCacheTests(SqlServerFixture sql)
     {
         var s = await ArrangeAsync();
         await WriteAsync(s, 0.81m);
-        var cache = new Hse400CompositionCache();
+        var cache = new SourceDocumentCompositionCache();
 
         var before = await ReadAsync(s, cache, counter: null);
         Assert.Contains(before.Rows, r => r.Value == 0.81m);
@@ -105,7 +105,7 @@ public sealed class Hse400CompositionCacheTests(SqlServerFixture sql)
         await WriteAsync(s, 0.77m);
 
         var uncached = await ReadAsync(s, cache: null, counter: null);
-        var cached = await ReadAsync(s, new Hse400CompositionCache(), counter: null);
+        var cached = await ReadAsync(s, new SourceDocumentCompositionCache(), counter: null);
 
         Assert.NotEmpty(uncached.Rows);
         Assert.Equal(uncached.Rows, cached.Rows);
@@ -117,7 +117,7 @@ public sealed class Hse400CompositionCacheTests(SqlServerFixture sql)
     {
         var s = await ArrangeAsync();
         await WriteAsync(s, 0.5m);
-        var cache = new Hse400CompositionCache();
+        var cache = new SourceDocumentCompositionCache();
         var results = Substitute.For<ICalculationResultStore>();
         results.ReadCurrentAsync(Arg.Any<long>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyList<CalculationResultRow>>([]));
@@ -150,7 +150,7 @@ public sealed class Hse400CompositionCacheTests(SqlServerFixture sql)
         var s = await ArrangeAsync();
         await WriteRowAsync(s, s.RowId, 1m, touch: true);
         await WriteRowAsync(s, s.SecondRowId, 2m, touch: true);
-        var cache = new Hse400CompositionCache();
+        var cache = new SourceDocumentCompositionCache();
 
         await using var conn1 = new Microsoft.Data.SqlClient.SqlConnection(sql.ConnectionString);
         await conn1.OpenAsync();
@@ -193,7 +193,7 @@ public sealed class Hse400CompositionCacheTests(SqlServerFixture sql)
             await db.SaveChangesAsync();
         }
 
-        var cache = new Hse400CompositionCache();
+        var cache = new SourceDocumentCompositionCache();
         var before = await ReadAsync(s, cache, counter: null);
         Assert.Contains(before.Rows, r => r.Value == 0.1m);
 
@@ -211,7 +211,7 @@ public sealed class Hse400CompositionCacheTests(SqlServerFixture sql)
         var s = await ArrangeAsync();
         await WriteRowAsync(s, s.RowId, 1.5m, touch: true);
         await WriteRowAsync(s, s.SecondRowId, 2.5m, touch: true);
-        var cache = new Hse400CompositionCache();
+        var cache = new SourceDocumentCompositionCache();
 
         var all = await ReadAsync(s, cache, counter: null);
         Assert.Contains(all.Rows, r => r.Value == 1.5m);
@@ -234,7 +234,7 @@ public sealed class Hse400CompositionCacheTests(SqlServerFixture sql)
     {
         var s = await ArrangeAsync();
         await WriteAsync(s, 0.6m);
-        var cache = new Hse400CompositionCache();
+        var cache = new SourceDocumentCompositionCache();
 
         var draft = await ReadAsync(s, cache, counter: null, approvedOnly: true);
         Assert.DoesNotContain(draft.Rows, r => r.Value == 0.6m);
@@ -263,7 +263,7 @@ public sealed class Hse400CompositionCacheTests(SqlServerFixture sql)
     {
         var s = await ArrangeAsync();
         await WriteAsync(s, 0.4m);
-        var cache = new Hse400CompositionCache();
+        var cache = new SourceDocumentCompositionCache();
 
         var before = await ReadAsync(s, cache, counter: null);
         Assert.Contains(before.Rows, r => r.Value == 0.4m);
@@ -286,7 +286,7 @@ public sealed class Hse400CompositionCacheTests(SqlServerFixture sql)
     {
         var s = await ArrangeAsync();
         await WriteAsync(s, 0.4m);
-        var cache = new Hse400CompositionCache();
+        var cache = new SourceDocumentCompositionCache();
 
         var before = await ReadAsync(s, cache, counter: null);
         Assert.Contains(before.Rows, r => r.Value == 0.4m && r.Indicator == RowKeyValue);
@@ -315,7 +315,7 @@ public sealed class Hse400CompositionCacheTests(SqlServerFixture sql)
     {
         var s = await ArrangeAsync();
         await WriteAsync(s, 0.31m);
-        var cache = new Hse400CompositionCache();
+        var cache = new SourceDocumentCompositionCache();
 
         using (CalculationJobCache.Begin())
         {
@@ -356,7 +356,7 @@ public sealed class Hse400CompositionCacheTests(SqlServerFixture sql)
     {
         var s = await ArrangeAsync();
         await WriteAsync(s, 0.51m);
-        var cache = new Hse400CompositionCache();
+        var cache = new SourceDocumentCompositionCache();
 
         using (CalculationJobCache.Begin(sourceJob ? s.DocumentId : s.DocumentId + 1_000_000))
         {
@@ -396,7 +396,7 @@ public sealed class Hse400CompositionCacheTests(SqlServerFixture sql)
     {
         var s = await ArrangeAsync();
         await WriteAsync(s, 0.51m);
-        var cache = new Hse400CompositionCache();
+        var cache = new SourceDocumentCompositionCache();
 
         using (CalculationJobCache.Begin(s.DocumentId + 1_000_000))
         {
@@ -416,7 +416,7 @@ public sealed class Hse400CompositionCacheTests(SqlServerFixture sql)
     {
         var s = await ArrangeAsync();
         await WriteAsync(s, 0.4m);
-        var cache = new Hse400CompositionCache();
+        var cache = new SourceDocumentCompositionCache();
 
         using (CalculationJobCache.Begin())
         {
@@ -508,12 +508,12 @@ public sealed class Hse400CompositionCacheTests(SqlServerFixture sql)
         await cmd.ExecuteNonQueryAsync();
     }
 
-    private async Task<(IReadOnlyList<Ecr.Application.Registries.Hse400CompositionRow> Rows, IReadOnlyCollection<int> Years)> ReadAsync(
-        Scene s, Hse400CompositionCache? cache, CellQueryCounter? counter, ICalculationResultStore? results = null,
+    private async Task<(IReadOnlyList<Ecr.Application.Registries.SourceDocumentCompositionRow> Rows, IReadOnlyCollection<int> Years)> ReadAsync(
+        Scene s, SourceDocumentCompositionCache? cache, CellQueryCounter? counter, ICalculationResultStore? results = null,
         bool approvedOnly = false)
     {
         await using var db = counter is null ? sql.CreateContext() : sql.CreateContext(counter);
-        var loader = new Hse400CompositionReader(db, results ?? EmptyResults(), s.TemplateCode, cache);
+        var loader = new SourceDocumentCompositionReader(db, results ?? EmptyResults(), s.TemplateCode, cache);
         return await loader.ReadDocumentsAsync(approvedOnly, CancellationToken.None);
     }
 

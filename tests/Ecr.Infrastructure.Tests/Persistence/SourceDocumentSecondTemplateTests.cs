@@ -16,8 +16,8 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 
 /// <summary>
 /// integ-source-doc-reader-generic (AC-2, AC-U, AC-D, Q3): a second source template, created in the test with synthetic codes and
-/// a shape the code knows nothing about, feeds a consumer through the DOCVALUE port (<see cref="Hse400DocumentReader"/>) and the
-/// composition read (<see cref="Hse400CompositionReader"/>) with no code change. Its behaviour comes from template data:
+/// a shape the code knows nothing about, feeds a consumer through the DOCVALUE port (<see cref="SourceDocumentReader"/>) and the
+/// composition read (<see cref="SourceDocumentCompositionReader"/>) with no code change. Its behaviour comes from template data:
 /// <see cref="TableDef.ZeroInputMonthGivesZeroResults"/> decides whether an all-zero input month gives zero calculated results.
 /// </summary>
 /// <remarks>
@@ -64,7 +64,7 @@ public sealed class SourceDocumentSecondTemplateTests(SqlServerFixture sql)
         Assert.Equal(
             [Row(s, 1, "In.Gas", Input), Row(s, 1, "Total", Result), Row(s, 2, "In.Gas", 0m), Row(s, 2, "Total", 0m)],
             composition.Rows);
-        Assert.Equal([new Hse400EmptyMonth(Year, 2, s.Stream)], composition.EmptyMonths);
+        Assert.Equal([new SourceDocumentEmptyMonth(Year, 2, s.Stream)], composition.EmptyMonths);
     }
 
     [Fact]
@@ -73,7 +73,7 @@ public sealed class SourceDocumentSecondTemplateTests(SqlServerFixture sql)
         var s = await ArrangeAsync("Calc.Total", zeroMonthRule: false);
 
         await using var db = sql.CreateContext();
-        var shapes = await new Hse400DocumentReader(db, Results(s)).ListSourceTemplatesAsync(CancellationToken.None);
+        var shapes = await new SourceDocumentReader(db, Results(s)).ListSourceTemplatesAsync(CancellationToken.None);
 
         var shape = Assert.Single(shapes, t => t.Code == s.TemplateCode);
         Assert.Equal(s.Stream, Assert.Single(shape.Tables).Code);
@@ -89,13 +89,13 @@ public sealed class SourceDocumentSecondTemplateTests(SqlServerFixture sql)
         var logger = new ListLogger();
         await using var db = sql.CreateContext();
 
-        await new Hse400CompositionReader(db, Results(s), s.TemplateCode, logger: logger)
+        await new SourceDocumentCompositionReader(db, Results(s), s.TemplateCode, logger: logger)
             .ReadCompositionAsync(approvedOnly: false, CancellationToken.None, s.ProjectId);
         Assert.Empty(logger.Warnings);
 
         await db.ColumnDefs.Where(c => c.TableDefId == s.TableDefId && c.IsMonthColumn)
             .ExecuteUpdateAsync(x => x.SetProperty(c => c.IsDeleted, true));
-        var composition = await new Hse400CompositionReader(db, Results(s), s.TemplateCode, logger: logger)
+        var composition = await new SourceDocumentCompositionReader(db, Results(s), s.TemplateCode, logger: logger)
             .ReadCompositionAsync(approvedOnly: false, CancellationToken.None, s.ProjectId);
 
         Assert.Empty(composition.Rows);
@@ -118,7 +118,7 @@ public sealed class SourceDocumentSecondTemplateTests(SqlServerFixture sql)
             .Select(t => t.ZeroInputMonthGivesZeroResults).SingleAsync();
         var plainFlag = await db.TableDefs.AsNoTracking().Where(t => t.Id == s.PlainTableDefId)
             .Select(t => t.ZeroInputMonthGivesZeroResults).SingleAsync();
-        var composition = await new Hse400CompositionReader(db, Results(s), s.TemplateCode)
+        var composition = await new SourceDocumentCompositionReader(db, Results(s), s.TemplateCode)
             .ReadCompositionAsync(approvedOnly: false, CancellationToken.None, s.ProjectId);
         await transaction.RollbackAsync();
 
@@ -133,7 +133,7 @@ public sealed class SourceDocumentSecondTemplateTests(SqlServerFixture sql)
             composition.Rows.Where(r => r.Indicator is "In.Gas" or "F_Total"));
         Assert.Equal(keys.Length + 1, composition.Rows.Count(r => r.Month == 2));
         Assert.DoesNotContain(composition.Rows, r => r.Month == 1 && r.Indicator != "In.Gas" && r.Indicator != "F_Total");
-        Assert.Equal([new Hse400EmptyMonth(Year, 2, s.Stream)], composition.EmptyMonths);
+        Assert.Equal([new SourceDocumentEmptyMonth(Year, 2, s.Stream)], composition.EmptyMonths);
 
         // The same short formula target as the former key rule (the key after its first inner "_"), for every key shape.
         Assert.Equal(
@@ -148,7 +148,7 @@ public sealed class SourceDocumentSecondTemplateTests(SqlServerFixture sql)
         TestDocumentBuilder Builder, string TemplateCode, string Stream, int TableDefId, int ProjectId, long DocumentId,
         long InstanceId, IReadOnlyList<string> MonthCodes, string PlainTable, int PlainTableDefId, string CalculatedKey);
 
-    private static Hse400CompositionRow Row(Scene s, int month, string indicator, decimal value)
+    private static SourceDocumentCompositionRow Row(Scene s, int month, string indicator, decimal value)
         => new(Year, month, s.Stream, indicator, value);
 
     /// <summary>The former code rule, kept here only as the oracle: the key after its first inner <c>_</c>, otherwise none.</summary>
@@ -234,17 +234,17 @@ public sealed class SourceDocumentSecondTemplateTests(SqlServerFixture sql)
         await db.SaveChangesAsync();
     }
 
-    private async Task<Hse400Composition> CompositionAsync(Scene s)
+    private async Task<SourceDocumentComposition> CompositionAsync(Scene s)
     {
         await using var db = sql.CreateContext();
-        return await new Hse400CompositionReader(db, Results(s), s.TemplateCode)
+        return await new SourceDocumentCompositionReader(db, Results(s), s.TemplateCode)
             .ReadCompositionAsync(approvedOnly: false, CancellationToken.None, s.ProjectId);
     }
 
     private async Task<SourceDocumentData> DocValueAsync(Scene s)
     {
         await using var db = sql.CreateContext();
-        var data = await new Hse400DocumentReader(db, Results(s)).GetAsync(s.ProjectId, s.TemplateCode, Year, CancellationToken.None);
+        var data = await new SourceDocumentReader(db, Results(s)).GetAsync(s.ProjectId, s.TemplateCode, Year, CancellationToken.None);
         Assert.NotNull(data);
         return data;
     }
@@ -260,7 +260,7 @@ public sealed class SourceDocumentSecondTemplateTests(SqlServerFixture sql)
         return results;
     }
 
-    private sealed class ListLogger : Microsoft.Extensions.Logging.ILogger<Hse400CompositionReader>
+    private sealed class ListLogger : Microsoft.Extensions.Logging.ILogger<SourceDocumentCompositionReader>
     {
         public List<string> Warnings { get; } = [];
 

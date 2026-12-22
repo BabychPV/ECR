@@ -41,7 +41,7 @@ public sealed record SystemHealthSnapshot(
     long? FreeSpaceDataDiskGb,
     DateTime? LastBackupAt,
     DateTime? LastErrorAt,
-    HealthHse400SourceFacts? Hse400Source = null);
+    HealthSourceDocumentFacts? Hse400Source = null);
 
 /// <summary>B80 (N1): факти зв'язки HSE400 → Land за поточний рік.</summary>
 /// <param name="ApprovedOnly">Стан-ворота — «лише затверджене».</param>
@@ -49,7 +49,7 @@ public sealed record SystemHealthSnapshot(
 /// Затверджених місяців обраного документа поточного року (0–12); <c>null</c> — документа поточного року немає.
 /// </param>
 /// <param name="UnapprovedMonthWithData">Є місяць із введеними даними джерела, не затверджений.</param>
-public sealed record HealthHse400SourceFacts(
+public sealed record HealthSourceDocumentFacts(
     bool ApprovedOnly, int? ApprovedMonths, bool UnapprovedMonthWithData);
 
 /// <summary>Лічильники черги фонових задач.</summary>

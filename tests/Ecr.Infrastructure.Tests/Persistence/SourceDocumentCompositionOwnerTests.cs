@@ -1,4 +1,4 @@
-// tests/Ecr.Infrastructure.Tests/Persistence/Hse400CompositionOwnerTests.cs
+// tests/Ecr.Infrastructure.Tests/Persistence/SourceDocumentCompositionOwnerTests.cs
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Entities.Documents;
@@ -26,7 +26,7 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 [Trait(TestCategories.Stage, TestCategories.Stage8)]
 [Trait(TestCategories.Category, TestCategories.Integration)]
 [Trait("Finding", "b14-document-move-P1")]
-public sealed class Hse400CompositionOwnerTests(SqlServerFixture sql)
+public sealed class SourceDocumentCompositionOwnerTests(SqlServerFixture sql)
 {
     private const int Year = 2096;
     private const int Month = 10;
@@ -254,7 +254,7 @@ public sealed class Hse400CompositionOwnerTests(SqlServerFixture sql)
             CancellationToken.None);
     }
 
-    private async Task<IReadOnlyList<Ecr.Application.Registries.Hse400CompositionRow>> ReadAsync(
+    private async Task<IReadOnlyList<Ecr.Application.Registries.SourceDocumentCompositionRow>> ReadAsync(
         Scene s, ICalculationResultStore results)
     {
         await using var db = sql.CreateContext();
@@ -262,7 +262,7 @@ public sealed class Hse400CompositionOwnerTests(SqlServerFixture sql)
         return rows;
     }
 
-    private static Hse400CompositionReader Loader(Scene s, EcrDbContext db, ICalculationResultStore results)
+    private static SourceDocumentCompositionReader Loader(Scene s, EcrDbContext db, ICalculationResultStore results)
         => new(db, results, s.TemplateCode, cache: null);
 
     private static ICalculationResultStore EmptyResults()

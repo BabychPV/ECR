@@ -11,7 +11,7 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 /// ✎ no-hardcode-templates PR6 (L-огляд #1216, LOW): факти джерела HSE400 на сторінці здоров'я не беруть документ проєкту з
 /// прапором «не джерело даних» (<c>Project.ExcludeFromSources</c>, колишній код HSE400_GOLD). На реальній базі.
 /// </summary>
-/// <remarks>Мутація: <c>where !project.ExcludeFromSources</c> → <c>where true</c> у <c>Hse400SourceAsync</c> — червоне.</remarks>
+/// <remarks>Мутація: <c>where !project.ExcludeFromSources</c> → <c>where true</c> у <c>SourceDocumentAsync</c> — червоне.</remarks>
 [Collection("SqlServer")]
 public sealed class SystemHealthExcludeFromSourcesTests(SqlServerFixture sql)
 {
@@ -29,15 +29,15 @@ public sealed class SystemHealthExcludeFromSourcesTests(SqlServerFixture sql)
         await DependencyGraphTestKit.MakeSourceTableAsync(db, source.TableDefId, ct);
         await db.Templates.Where(t => t.Id == source.TemplateId)
             .ExecuteUpdateAsync(x => x.SetProperty(t => t.SingleDocumentPerProject, true), ct);
-        await Hse400DocumentReaderTests.ConsumerEdgeAsync(sql, source);
+        await SourceDocumentReaderTests.ConsumerEdgeAsync(sql, source);
         var store = new SystemHealthStore(db, NullLogger<SystemHealthStore>.Instance) { OnlySourceTemplates = [source.TemplateId] };
 
-        var facts = await store.Hse400SourceAsync(year, ct);
+        var facts = await store.SourceDocumentAsync(year, ct);
         Assert.NotNull(facts);
         Assert.NotNull(facts.ApprovedMonths);
 
         await db.Projects.Where(p => p.Id == source.ProjectId).ExecuteUpdateAsync(x => x.SetProperty(p => p.ExcludeFromSources, true), ct);
-        var excluded = await store.Hse400SourceAsync(year, ct);
+        var excluded = await store.SourceDocumentAsync(year, ct);
         Assert.NotNull(excluded);
         Assert.Null(excluded.ApprovedMonths);
     }
