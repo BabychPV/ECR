@@ -240,7 +240,7 @@ public sealed class CalcSubjectStreamAdminStore(EcrDbContext db, CalcSubjectSync
     public async Task<IReadOnlyList<StoredCalcSubjectRow>> ReadAllRowsAsync(int subjectId, CancellationToken ct)
         => await db.CalcSubjectSourceRows.AsNoTracking()
             .Where(r => r.CalcSubjectId == subjectId)
-            .Select(r => new StoredCalcSubjectRow(r.RowKey, r.SourceTime, r.RowDate, r.ValuesJson))
+            .Select(r => new StoredCalcSubjectRow(r.RowKey, r.SourceTime, r.RowDate, r.ValuesJson) { PeriodKey = r.PeriodKey })
             .ToListAsync(ct)
             .ConfigureAwait(false);
 

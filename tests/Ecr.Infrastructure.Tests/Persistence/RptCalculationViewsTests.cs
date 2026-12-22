@@ -51,7 +51,12 @@ public sealed class RptCalculationViewsTests(SqlServerFixture sql)
         // ✎ fx-calc-issues-purge AC-3: problems of calc subjects (no document) — rpt.v_CalculationIssue cannot show them.
         { "v_CalcSubjectIssue", ["IssueId", "ProjectId", "ProjectCode", "CalcSubjectId", "SubjectCode", "SubjectName", "PeriodKey",
             "RowKey", "RowNumber", "Kind", "Reason", "MethodologyId", "MethodologyCode", "ErrorCode", "StepCode", "DetectedAt",
-            "CalculationRunId", "RunStatus"] },
+            "CalculationRunId", "RunStatus", "OutdatedReason"] },
+
+        // sync-months-outside-project: the mark is appended at the end, the earlier columns keep their places.
+        { "v_FlaringResults", ["ProjectId", "ProjectCode", "CalcSubjectId", "SubjectCode", "SubjectName", "PeriodKey", "PeriodStatus",
+            "SourceRowKey", "OutputCode", "Value", "UnitId", "UnitCode", "MethodologyId", "MethodologyCode", "MethodologyVersionId",
+            "MethodologyVersion", "CalculationRunId", "RunFinishedAt", "OutdatedReason"] },
     };
 
     [Theory]

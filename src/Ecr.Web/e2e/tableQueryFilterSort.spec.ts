@@ -57,7 +57,8 @@ for (const width of [1366, 1600]) {
     await expect(codes(page).nth(0)).toHaveText('R4');
     await header.click();
     await expect(codes(page).nth(0)).toHaveText('R3');
-    expect(apiCalls.length).toBe(before); // sorting and filtering — 0 requests
+    // sorting and filtering — 0 requests (the in-browser stand has no background polls); a failure names them
+    expect(apiCalls.slice(before), 'requests caused by sorting').toEqual([]);
 
     // edit R3: 9 → empty. The row does not disappear: "no longer matches" + Refresh appear
     await cell(page, 1, 0).click();

@@ -1,0 +1,523 @@
+// tests/Ecr.Infrastructure.Tests/Persistence/DocumentSourceStateScanTests.cs
+using System.Globalization;
+using System.Text.Json;
+using Ecr.Domain.Entities.Calculations;
+using Ecr.Domain.Entities.Configuration;
+using Ecr.Domain.Entities.Documents;
+using Ecr.Domain.Entities.Workflow;
+using Ecr.Domain.Enums;
+using Ecr.Domain.ValueObjects;
+using Ecr.Infrastructure.Persistence;
+using Ecr.TestKit;
+using Microsoft.Data.SqlClient;
+using Microsoft.EntityFrameworkCore;
+using Xunit;
+
+namespace Ecr.Infrastructure.Tests.Persistence;
+
+/// <summary>
+/// perf-recalc-source-scan, part 1: the source-state token and fingerprint read the instances of the source document by key
+/// (period, document, table) instead of scanning all instances of the database, and every value stays what it was.
+/// </summary>
+/// <remarks>
+/// The fingerprint is stored in <c>CalculationRun.SourceStateJson</c> and compared later: one different character marks a
+/// calculated month as out of date. So the old statements are frozen here (<see cref="OldTokenSql"/>,
+/// <see cref="OldFingerprintSql"/>) and must never be edited together with the product.
+/// </remarks>
+[Collection("SqlServer")]
+[Trait(TestCategories.Stage, TestCategories.Stage8)]
+[Trait(TestCategories.Category, TestCategories.Integration)]
+[Trait("Finding", "perf-recalc-source-scan")]
+public sealed class DocumentSourceStateScanTests(SqlServerFixture sql)
+{
+    private const int Year = 2099;
+    private static readonly DateTime Stamp = new(2026, 12, 1, 8, 0, 0, DateTimeKind.Utc);
+
+    private const string OldCte =
+        """
+        WITH s AS (SELECT j.D, j.P FROM OPENJSON(@src) WITH (D bigint '$.d', P int '$.p') AS j),
+             t AS (SELECT j.D, j.T FROM OPENJSON(@tab) WITH (D bigint '$.d', T int '$.t') AS j),
+             inst AS (SELECT i.Id, i.DocumentId
+                        FROM doc.TableInstance AS i
+                        JOIN t ON t.D = i.DocumentId AND t.T = i.TableDefId
+                       WHERE i.SheetCopyId IS NULL)
+
+        """;
+
+    /// <summary>The token statement before the change (main 13ccdb8a4). Frozen.</summary>
+    private const string OldTokenSql = OldCte +
+        """
+        SELECT s.D AS Doc, CONCAT(N'R', s.P, N'=', rs.Cnt, N':', rs.Sm) AS Value
+          FROM s
+         OUTER APPLY (SELECT COUNT_BIG(*) AS Cnt, SUM(CAST(CAST(r.RowVersion AS bigint) AS decimal(38, 0))) AS Sm
+                        FROM doc.TableRow AS r
+                       WHERE r.IsDeleted = 0 AND r.PeriodKey = s.P
+                         AND r.TableInstanceId IN (SELECT inst.Id FROM inst WHERE inst.DocumentId = s.D)) AS rs
+        UNION ALL
+        SELECT res.DocumentId, CONCAT(N'C', res.PeriodKey, N'=', COUNT_BIG(*), N':', MAX(res.Id))
+          FROM calc.CalculationResult AS res
+          JOIN s ON s.D = res.DocumentId AND s.P = res.PeriodKey
+         GROUP BY res.DocumentId, res.PeriodKey
+        UNION ALL
+        SELECT s.D, CONCAT(N'U', cr.PeriodKey, N'=', cr.Id)
+          FROM s
+          JOIN doc.Document AS d ON d.Id = s.D
+          JOIN calc.CalculationRun AS cr ON cr.Status = N'Current' AND cr.PeriodKey = s.P
+               AND (cr.DocumentId = s.D OR (cr.DocumentId IS NULL AND cr.ProjectId = d.ProjectId))
+        """;
+
+    /// <summary>The fingerprint statement before the change (main 13ccdb8a4). Frozen.</summary>
+    private const string OldFingerprintSql = OldCte +
+        """
+        SELECT s.D AS Doc, s.P AS Period,
+               CONCAT(rs.Cnt, N':', rs.Sm, N'|F2:', fs.Cnt, N':', fs.A, N':', fs.B) AS Value
+          FROM s
+         OUTER APPLY (SELECT COUNT_BIG(*) AS Cnt, SUM(CAST(CAST(r.RowVersion AS bigint) AS decimal(38, 0))) AS Sm
+                        FROM doc.TableRow AS r
+                       WHERE r.IsDeleted = 0 AND r.PeriodKey = s.P
+                         AND r.TableInstanceId IN (SELECT inst.Id FROM inst WHERE inst.DocumentId = s.D)) AS rs
+         OUTER APPLY (SELECT COUNT_BIG(*) AS Cnt,
+                             SUM(CAST(CAST(SUBSTRING(h.H, 1, 8) AS bigint) AS decimal(38, 0))) AS A,
+                             SUM(CAST(CAST(SUBSTRING(h.H, 9, 8) AS bigint) AS decimal(38, 0))) AS B
+                        FROM calc.CalculationRun AS cr
+                        JOIN calc.CalculationResult AS res ON res.CalculationRunId = cr.Id
+                        JOIN inst ON inst.Id = res.TableInstanceId AND inst.DocumentId = s.D
+                       CROSS APPLY (SELECT HASHBYTES('SHA2_256', CONCAT(res.TableInstanceId, N'|', res.SourceRowKey, N'|',
+                                           res.OutputCode, N'|', CONVERT(nvarchar(80), res.[Value]))) AS H) AS h
+                       WHERE cr.Status = N'Current' AND res.PeriodKey = s.P AND res.DocumentId = s.D
+                         AND res.SourceRowKey LIKE N'F[_]%'
+                         AND (cr.DocumentId = s.D
+                              OR (cr.DocumentId IS NULL
+                                  AND cr.ProjectId = (SELECT d.ProjectId FROM doc.Document AS d WHERE d.Id = s.D)
+                                  AND NOT EXISTS (SELECT 1 FROM calc.CalculationRun AS own
+                                                   WHERE own.Status = N'Current' AND own.DocumentId = s.D
+                                                     AND own.PeriodKey = s.P)))) AS fs
+        """;
+
+    /// <summary>A source document of the comparison: its source tables and the periods asked for.</summary>
+    private sealed record Source(long DocumentId, int[] Tables, int[] Periods);
+
+    [Fact]
+    public async Task Every_stamp_equals_the_old_query()
+    {
+        var monthly = await BuildAsync(Period(1));
+        var second = await new TestDocumentBuilder(sql.ConnectionString).AddTableAsync(monthly, TableLayoutKind.PerPeriodInstance, 0);
+        var other = await new TestDocumentBuilder(sql.ConnectionString).AddTableAsync(monthly, TableLayoutKind.PerPeriodInstance, 0);
+        var copyId = await CopySheetAsync(monthly);
+
+        // January: a deleted row, a sheet copy, a table that is not read, results of all of them.
+        await ExecAsync($"UPDATE doc.TableRow SET IsDeleted = 1 WHERE PeriodKey = {Period(1)} AND Id = {monthly.RowIds[0]}");
+        var copy = await InstanceAsync(monthly.DocumentId, monthly.TableDefId, Period(1), rows: 2, copyId);
+        var january = await RunAsync(monthly.ProjectId, Period(1), monthly.DocumentId);
+        await ResultAsync(january, monthly.DocumentId, Period(1), monthly.TableInstanceId, "F_A", 1.5m);
+        await ResultAsync(january, monthly.DocumentId, Period(1), second.TableInstanceId, "F_B", 0m);
+        await ResultAsync(january, monthly.DocumentId, Period(1), other.TableInstanceId, "F_NOT_READ", 3m);
+        await ResultAsync(january, monthly.DocumentId, Period(1), copy, "F_COPY", 4m);
+        await ResultAsync(january, monthly.DocumentId, Period(1), monthly.TableInstanceId, "R_A", 5m);
+        await ResultAsync(january, monthly.DocumentId, Period(1), null, "F_NO_INSTANCE", 6m);
+
+        // February: only a run of the whole project. March: that run and an own one; one result names the February instance
+        // (calc.CalculationResult has no key to the instance, so the schema allows it), one the instance of the sheet copy of
+        // January and one an instance that is gone.
+        var february = await InstanceAsync(monthly.DocumentId, monthly.TableDefId, Period(2), rows: 3);
+        await ResultAsync(await RunAsync(monthly.ProjectId, Period(2), null), monthly.DocumentId, Period(2), february, "F_A", 7m);
+        var march = await InstanceAsync(monthly.DocumentId, monthly.TableDefId, Period(3), rows: 1);
+        await ResultAsync(await RunAsync(monthly.ProjectId, Period(3), null), monthly.DocumentId, Period(3), march, "F_A", 8m);
+        var own = await RunAsync(monthly.ProjectId, Period(3), monthly.DocumentId);
+        await ResultAsync(own, monthly.DocumentId, Period(3), march, "F_A", 9m);
+        await ResultAsync(own, monthly.DocumentId, Period(3), february, "F_OTHER_PERIOD", 10m);
+        await ResultAsync(own, monthly.DocumentId, Period(3), copy, "F_OTHER_PERIOD_COPY", 10m);
+        await ResultAsync(own, monthly.DocumentId, Period(3), long.MaxValue, "F_GONE", 11m);
+
+        // Year layout: one instance holds the year. The third document has an instance and no rows.
+        var yearly = await BuildAsync(Period(1), TableLayoutKind.MonthsInColumns, monthColumns: 12);
+        await ResultAsync(
+            await RunAsync(yearly.ProjectId, Period(1), yearly.DocumentId), yearly.DocumentId, Period(1), yearly.TableInstanceId, "F_Y", 12m);
+        var empty = await BuildAsync(Period(1), rowCount: 0);
+
+        // The table lists differ on purpose: a table left out for the first document is named by the second one.
+        Source[] sources =
+        [
+            new(monthly.DocumentId, [monthly.TableDefId, second.TableDefId], [Period(1), Period(2), Period(3), Period(4)]),
+            new(yearly.DocumentId, [yearly.TableDefId, other.TableDefId], [Period(1)]),
+            new(empty.DocumentId, [empty.TableDefId], [Period(1)]),
+        ];
+
+        var first = await AssertSameAsync(sources);
+        Assert.StartsWith("6:", first[(monthly.DocumentId, Period(1))], StringComparison.Ordinal); // 3 live rows + 3 of the second table
+        Assert.Contains("|F2:2:", first[(monthly.DocumentId, Period(1))], StringComparison.Ordinal);
+        Assert.StartsWith("3:", first[(monthly.DocumentId, Period(2))], StringComparison.Ordinal);
+        Assert.Contains("|F2:1:", first[(monthly.DocumentId, Period(2))], StringComparison.Ordinal);
+        Assert.StartsWith("1:", first[(monthly.DocumentId, Period(3))], StringComparison.Ordinal);
+        Assert.Contains("|F2:2:", first[(monthly.DocumentId, Period(3))], StringComparison.Ordinal);
+        Assert.Equal("0:|F2:0::", first[(monthly.DocumentId, Period(4))]);
+        Assert.Contains("|F2:1:", first[(yearly.DocumentId, Period(1))], StringComparison.Ordinal);
+        Assert.Equal("0:|F2:0::", first[(empty.DocumentId, Period(1))]);
+
+        // One table left out of the list: its rows and results leave the value.
+        var less = await AssertSameAsync([sources[0] with { Tables = [second.TableDefId] }]);
+        Assert.StartsWith("3:", less[(monthly.DocumentId, Period(1))], StringComparison.Ordinal);
+        Assert.Contains("|F2:1:", less[(monthly.DocumentId, Period(1))], StringComparison.Ordinal);
+
+        // Approval and reopening are not part of the value; an edit and a deletion are.
+        await ApproveAsync(monthly, reopen: false);
+        Assert.Equal(first, await AssertSameAsync(sources));
+        await ApproveAsync(monthly, reopen: true);
+        Assert.Equal(first, await AssertSameAsync(sources));
+        await ExecAsync($"UPDATE doc.TableRow SET ModifiedAt = SYSUTCDATETIME() WHERE PeriodKey = {Period(1)} AND Id = {monthly.RowIds[1]}");
+        await ExecAsync($"DELETE doc.TableRow WHERE PeriodKey = {Period(2)} AND TableInstanceId = {february}");
+        var edited = await AssertSameAsync(sources);
+        Assert.NotEqual(first[(monthly.DocumentId, Period(1))], edited[(monthly.DocumentId, Period(1))]);
+        Assert.StartsWith("0:|F2:1:", edited[(monthly.DocumentId, Period(2))], StringComparison.Ordinal);
+    }
+
+    /// <summary>A row cannot name an instance of another period: the key of the new join is the key of the foreign key.</summary>
+    [Fact]
+    public async Task A_row_with_another_period_than_its_instance_is_rejected_by_the_schema()
+    {
+        var document = await BuildAsync(Period(1));
+
+        var error = await Assert.ThrowsAsync<SqlException>(() => ExecAsync(
+            $"""
+             INSERT doc.TableRow (PeriodKey, Id, TableInstanceId, RowKey, Ordinal, ModifiedAt)
+             VALUES ({Period(2)}, NEXT VALUE FOR doc.TableRowSeq, {document.TableInstanceId}, N'X', 1, SYSUTCDATETIME())
+             """));
+
+        Assert.Equal(547, error.Number);
+        Assert.Contains("FK_TableRow_Instance", error.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// A real transfer of the period to the archive: before, the value has rows and results; after, both statements give the
+    /// same value of a period without rows.
+    /// </summary>
+    [Fact]
+    public async Task An_archived_period_has_the_old_value()
+    {
+        const int archived = 202601;
+        var database = SqlServerFixture.WithOwnDatabase("_srcarc");
+        await database.InitializeAsync();
+        try
+        {
+            var world = new DocumentSourceStateScanTests(database);
+            var document = await world.BuildAsync(archived);
+            await world.ResultAsync(
+                await world.RunAsync(document.ProjectId, archived, document.DocumentId),
+                document.DocumentId, archived, document.TableInstanceId, "F_A", 2m);
+            Source[] sources = [new(document.DocumentId, [document.TableDefId], [archived, archived + 1])];
+            var before = await world.AssertSameAsync(sources);
+            Assert.StartsWith("4:", before[(document.DocumentId, archived)], StringComparison.Ordinal);
+            Assert.Contains("|F2:1:", before[(document.DocumentId, archived)], StringComparison.Ordinal);
+
+            await world.ExecAsync($"UPDATE doc.Project SET Status = 4 WHERE Id = {document.ProjectId}");
+            await world.ExecAsync(
+                $"EXEC arc.usp_ArchiveYear @ProjectId = {document.ProjectId}, @FromPeriodKey = {archived}, @ToPeriodKey = {archived}");
+
+            var after = await world.AssertSameAsync(sources);
+            Assert.StartsWith("0:|F2:", after[(document.DocumentId, archived)], StringComparison.Ordinal);
+        }
+        finally
+        {
+            await database.DisposeAsync();
+        }
+    }
+
+    /// <summary>
+    /// The stored text (<c>SourceStateJson</c>) through the product path, for a source template with months as periods and
+    /// with one period per year, with a sheet copy: every value is the value of the old query.
+    /// </summary>
+    [Theory]
+    [InlineData(PeriodKind.Monthly, 12)]
+    [InlineData(PeriodKind.Yearly, 1)]
+    public async Task The_recorded_state_of_a_consumer_equals_the_old_query(PeriodKind kind, int periods)
+    {
+        var world = await SourceIssueWorld.ArrangeAsync(sql, DocumentSourceState.Any);
+        var documentId = world.Source.DocumentId;
+        await ExecAsync($"UPDATE doc.Project SET PeriodKind = {(int)kind} WHERE Id = {world.Source.ProjectId}");
+        var copyId = await CopySheetAsync(world.Source);
+        await using var db = sql.CreateContext();
+        var tables = (await SourceLinks.TableIdsByTemplateAsync(db, [world.SourceTemplateId], CancellationToken.None))[world.SourceTemplateId];
+        foreach (var period in new[] { Period(1), Period(3) })
+        {
+            var id = await db.TableInstances
+                         .Where(i => i.DocumentId == documentId && i.PeriodKeyValue == period && i.TableDefId == tables[0])
+                         .Select(i => (long?)i.Id).FirstOrDefaultAsync()
+                     ?? await InstanceAsync(documentId, tables[0], period, rows: 0);
+            await RowsAsync(id, period, 2);
+            await InstanceAsync(documentId, tables[0], period, rows: 1, copyId);
+            await ResultAsync(await RunAsync(world.Source.ProjectId, period, documentId), documentId, period, id, "F_A", period);
+        }
+
+        var json = await new DocumentSourceIssues(db, DependencyGraphTestKit.Provider(db))
+            .SourceStatesJsonAsync(world.Land.DocumentId, [Year], CancellationToken.None);
+
+        var recorded = JsonSerializer.Deserialize<Dictionary<string, string>>(json)!;
+        Assert.Equal(periods, recorded.Count);
+        var asked = recorded.Keys.Select(k => int.Parse(k[(k.LastIndexOf(':') + 1)..], CultureInfo.InvariantCulture));
+        var old = await ReadAsync(OldFingerprintSql, [new(documentId, [.. tables], [.. asked])]);
+        Assert.Equal(periods, old.Count);
+        Assert.All(old, row => Assert.Equal(row.Value, recorded[$"t{world.SourceTemplateId}:{row.Doc}:{row.Period}"]));
+        Assert.Contains(
+            old,
+            row => row.Value.StartsWith("2:", StringComparison.Ordinal) && row.Value.Contains("|F2:1:", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// The price of one read does not depend on the other documents of the database: 1 and 10 other documents
+    /// (20 tables, 12 months, own runs each), every statement within 10 % of its reads.
+    /// </summary>
+    [Fact]
+    public async Task Reads_do_not_grow_with_other_documents()
+    {
+        var database = SqlServerFixture.WithOwnDatabase("_srcscan");
+        await database.InitializeAsync();
+        try
+        {
+            var world = new DocumentSourceStateScanTests(database);
+            var document = await world.BuildAsync(Period(1));
+            var tables = new List<int> { document.TableDefId };
+            for (var i = 1; i < 20; i++)
+            {
+                tables.Add((await new TestDocumentBuilder(database.ConnectionString)
+                    .AddTableAsync(document, TableLayoutKind.PerPeriodInstance, 0)).TableDefId);
+            }
+
+            await world.FillYearAsync(document.DocumentId, document.ProjectId, tables);
+            Source[] sources = [new(document.DocumentId, [.. tables.Take(6)], [.. Enumerable.Range(1, 12).Select(Period)])];
+
+            await world.AddOtherDocumentsAsync(document.ProjectId, tables, 1);
+            var one = await world.BothReadsAsync(sources);
+            await world.AddOtherDocumentsAsync(document.ProjectId, tables, 9);
+            var ten = await world.BothReadsAsync(sources);
+
+            Assert.True(
+                ten.Token <= one.Token * 1.1 && ten.Fingerprint <= one.Fingerprint * 1.1,
+                $"Reads with 1 -> 10 other documents: token {one.Token} -> {ten.Token}, fingerprint {one.Fingerprint} -> {ten.Fingerprint}.");
+        }
+        finally
+        {
+            await database.DisposeAsync();
+        }
+    }
+
+    private static int Period(int month) => (Year * 100) + month;
+
+    /// <summary>Runs the old and the new statements over all sources at once and one by one: no value may differ.</summary>
+    private async Task<Dictionary<(long, int), string>> AssertSameAsync(Source[] sources)
+    {
+        foreach (var set in sources.Select(s => new[] { s }).Prepend(sources))
+        {
+            Assert.Equal(await ReadAsync(OldTokenSql, set), await ReadAsync(DocumentSourceIssues.SourceTokenSql, set));
+            Assert.Equal(await ReadAsync(OldFingerprintSql, set), await ReadAsync(DocumentSourceIssues.SourceFingerprintSql, set));
+        }
+
+        var rows = await ReadAsync(DocumentSourceIssues.SourceFingerprintSql, sources);
+        Assert.Equal(sources.Sum(s => s.Periods.Length), rows.Count);
+        return rows.ToDictionary(r => (r.Doc, r.Period), r => r.Value);
+    }
+
+    private async Task<List<(long Doc, int Period, string Value)>> ReadAsync(string statement, Source[] sources)
+    {
+        await using var connection = new SqlConnection(sql.ConnectionString);
+        await connection.OpenAsync();
+        return await ReadAsync(connection, statement, sources);
+    }
+
+    private static async Task<List<(long Doc, int Period, string Value)>> ReadAsync(
+        SqlConnection connection, string statement, Source[] sources)
+    {
+        await using var command = connection.CreateCommand();
+        command.CommandText = statement;
+        command.Parameters.AddWithValue(
+            "@src", JsonSerializer.Serialize(sources.SelectMany(s => s.Periods.Select(p => new { d = s.DocumentId, p }))));
+        command.Parameters.AddWithValue(
+            "@tab", JsonSerializer.Serialize(sources.SelectMany(s => s.Tables.Select(t => new { d = s.DocumentId, t }))));
+        await using var reader = await command.ExecuteReaderAsync();
+        var rows = new List<(long, int, string)>();
+        while (await reader.ReadAsync())
+        {
+            rows.Add((reader.GetInt64(0), reader.FieldCount == 3 ? reader.GetInt32(1) : 0, reader.GetString(reader.FieldCount - 1)));
+        }
+
+        rows.Sort();
+        return rows;
+    }
+
+    private async Task<(long Token, long Fingerprint)> BothReadsAsync(Source[] sources)
+        => (await ReadsAsync(DocumentSourceIssues.SourceTokenSql, sources), await ReadsAsync(DocumentSourceIssues.SourceFingerprintSql, sources));
+
+    /// <summary>Logical reads of the second execution, with a plan compiled for the present size of the tables.</summary>
+    private async Task<long> ReadsAsync(string statement, Source[] sources)
+    {
+        await ExecAsync("ALTER DATABASE SCOPED CONFIGURATION CLEAR PROCEDURE_CACHE");
+        await using var connection = new SqlConnection(sql.ConnectionString);
+        await connection.OpenAsync();
+
+        async Task<long> SessionAsync()
+        {
+            await using var command = connection.CreateCommand();
+            command.CommandText = "SELECT logical_reads FROM sys.dm_exec_sessions WHERE session_id = @@SPID";
+            return Convert.ToInt64(await command.ExecuteScalarAsync(), CultureInfo.InvariantCulture);
+        }
+
+        Assert.NotEmpty(await ReadAsync(connection, statement, sources));
+        var before = await SessionAsync();
+        await ReadAsync(connection, statement, sources);
+        return await SessionAsync() - before;
+    }
+
+    private Task<TestDocument> BuildAsync(
+        int period, TableLayoutKind layout = TableLayoutKind.PerPeriodInstance, int monthColumns = 0, int rowCount = 4)
+        => new TestDocumentBuilder(sql.ConnectionString)
+            .BuildAsync(periodKey: period, rowCount: rowCount, layoutKind: layout, monthColumns: monthColumns);
+
+    private async Task<long> CopySheetAsync(TestDocument document)
+    {
+        await using var db = sql.CreateContext();
+        var original = new DocumentSheet(document.DocumentId, document.SheetDefId);
+        db.DocumentSheets.Add(original);
+        await db.SaveChangesAsync();
+        var copy = original.CreateCopy(2);
+        db.DocumentSheets.Add(copy);
+        await db.SaveChangesAsync();
+        return copy.Id;
+    }
+
+    private async Task<long> InstanceAsync(long documentId, int tableDefId, int period, int rows, long? copyId = null)
+    {
+        var id = await new BulkCellLoader(sql.ConnectionString, 1000).ReserveIdsAsync("doc.TableInstanceSeq", 1, CancellationToken.None);
+        await using var db = sql.CreateContext();
+        db.TableInstances.Add(new TableInstance(new PeriodKey(period), id, documentId, tableDefId, Stamp, copyId));
+        await db.SaveChangesAsync();
+        await RowsAsync(id, period, rows);
+        return id;
+    }
+
+    private async Task RowsAsync(long instanceId, int period, int count)
+    {
+        for (var i = 1; i <= count; i++)
+        {
+            await ExecAsync(
+                $"""
+                 INSERT doc.TableRow (PeriodKey, Id, TableInstanceId, RowKey, Ordinal, ModifiedAt)
+                 VALUES ({period}, NEXT VALUE FOR doc.TableRowSeq, {instanceId}, N'S{i}', {i}, SYSUTCDATETIME())
+                 """);
+        }
+    }
+
+    private async Task<long> RunAsync(int projectId, int period, long? documentId)
+    {
+        await using var db = sql.CreateContext();
+        var run = new CalculationRun(projectId, period, 5, Stamp, documentId);
+        db.CalculationRuns.Add(run);
+        await db.SaveChangesAsync();
+        run.Complete(CalculationRun.CurrentStatus, Stamp, null, null);
+        await db.SaveChangesAsync();
+        return run.Id;
+    }
+
+    private async Task ResultAsync(long runId, long documentId, int period, long? instanceId, string rowKey, decimal value)
+    {
+        var versionId = await MethodologyVersionAsync();
+        await using var db = sql.CreateContext();
+        var unitId = await db.Units.AsNoTracking().OrderBy(u => u.Id).Select(u => u.Id).FirstAsync();
+        await db.Database.ExecuteSqlAsync(
+            $"""
+             INSERT calc.CalculationResult
+                 (Id, CalculationRunId, MethodologyVersionId, PeriodKey, DocumentId, SourceRowKey, OutputCode, Value, UnitId, TableInstanceId)
+             VALUES (NEXT VALUE FOR calc.CalculationResultSeq, {runId}, {versionId}, {period}, {documentId}, {rowKey}, N'M3', {value}, {unitId},
+                     {instanceId})
+             """);
+    }
+
+    private async Task<int> MethodologyVersionAsync()
+    {
+        await using var db = sql.CreateContext();
+        if (await db.MethodologyVersions.OrderBy(v => v.Id).Select(v => (int?)v.Id).FirstOrDefaultAsync() is { } id)
+        {
+            return id;
+        }
+
+        var methodology = new Methodology(
+            EcrCode.Create($"SCAN_{Guid.NewGuid().ToString("N")[..8].ToUpperInvariant()}"),
+            new LocalizedText(new Dictionary<string, string> { ["en"] = "m" }));
+        db.Methodologies.Add(methodology);
+        await db.SaveChangesAsync();
+        var version = new MethodologyVersion(methodology.Id, "1.0", CalculationLevel.Configuration, createdByUserId: 1, Stamp);
+        db.MethodologyVersions.Add(version);
+        await db.SaveChangesAsync();
+        return version.Id;
+    }
+
+    private async Task ApproveAsync(TestDocument document, bool reopen)
+    {
+        await using var db = sql.CreateContext();
+        if (reopen)
+        {
+            var state = await db.ApprovalStates.SingleAsync(s => s.DocumentId == document.DocumentId && s.PeriodKey == Period(1));
+            state.Reopen(userId: 7, "correction", Stamp.AddHours(2));
+        }
+        else
+        {
+            var state = new ApprovalState(document.DocumentId, document.SheetDefId, Period(1));
+            state.Submit(userId: 5, Stamp);
+            state.Approve(userId: 6, Stamp.AddHours(1));
+            db.ApprovalStates.Add(state);
+        }
+
+        await db.SaveChangesAsync();
+    }
+
+    /// <summary>The tables in 12 months, 10 rows each, and a current run per month with one result per table.</summary>
+    private async Task FillYearAsync(long documentId, int projectId, List<int> tables)
+    {
+        var versionId = await MethodologyVersionAsync();
+        for (var month = 1; month <= 12; month++)
+        {
+            var runId = await RunAsync(projectId, Period(month), documentId);
+            await using var db = sql.CreateContext();
+            var unitId = await db.Units.AsNoTracking().OrderBy(u => u.Id).Select(u => u.Id).FirstAsync();
+            await ExecAsync(
+                $"""
+                 INSERT doc.TableInstance (PeriodKey, Id, DocumentId, TableDefId, CreatedAt, ModifiedAt)
+                 SELECT {Period(month)}, NEXT VALUE FOR doc.TableInstanceSeq, {documentId}, t.Id, SYSUTCDATETIME(), SYSUTCDATETIME()
+                   FROM cfg.TableDef AS t
+                  WHERE t.Id IN ({string.Join(',', tables)})
+                    AND NOT EXISTS (SELECT 1 FROM doc.TableInstance AS x
+                                     WHERE x.PeriodKey = {Period(month)} AND x.DocumentId = {documentId} AND x.TableDefId = t.Id);
+                 INSERT doc.TableRow (PeriodKey, Id, TableInstanceId, RowKey, Ordinal, ModifiedAt)
+                 SELECT i.PeriodKey, NEXT VALUE FOR doc.TableRowSeq, i.Id, CONCAT(N'S', n.value), n.value, SYSUTCDATETIME()
+                   FROM doc.TableInstance AS i CROSS JOIN (VALUES (1), (2), (3), (4), (5), (6), (7), (8), (9), (10)) AS n(value)
+                  WHERE i.PeriodKey = {Period(month)} AND i.DocumentId = {documentId};
+                 INSERT calc.CalculationResult
+                     (Id, CalculationRunId, MethodologyVersionId, PeriodKey, DocumentId, SourceRowKey, OutputCode, Value, UnitId, TableInstanceId)
+                 SELECT NEXT VALUE FOR calc.CalculationResultSeq, {runId}, {versionId}, i.PeriodKey, {documentId}, N'F_A', N'M3', i.Id % 97,
+                        {unitId}, i.Id
+                   FROM doc.TableInstance AS i
+                  WHERE i.PeriodKey = {Period(month)} AND i.DocumentId = {documentId};
+                 """);
+        }
+    }
+
+    private async Task AddOtherDocumentsAsync(int projectId, List<int> tables, int count)
+    {
+        for (var i = 0; i < count; i++)
+        {
+            await using var db = sql.CreateContext();
+            var document = new Document(projectId, $"OTHER{Guid.NewGuid().ToString("N")[..8]}", 1, Stamp);
+            db.Documents.Add(document);
+            await db.SaveChangesAsync();
+            await FillYearAsync(document.Id, projectId, tables);
+        }
+    }
+
+    private async Task ExecAsync(string text)
+    {
+        await using var connection = new SqlConnection(sql.ConnectionString);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = text;
+        command.CommandTimeout = 300;
+        await command.ExecuteNonQueryAsync();
+    }
+}

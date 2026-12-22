@@ -34,7 +34,7 @@ namespace Ecr.Api.Tests;
 /// обробнику разом із нею — червоніє <see cref="Погоджений_період_не_перераховується"/>.
 /// </remarks>
 [Collection("SqlServer")]
-public sealed class CalcSubjectRunSqlTests(SqlServerFixture sql)
+public sealed partial class CalcSubjectRunSqlTests(SqlServerFixture sql)
 {
     private static readonly DateTime Now = new(2098, 3, 10, 9, 0, 0, DateTimeKind.Utc);
 

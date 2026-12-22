@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { expect, test, type APIRequestContext, type APIResponse, type Browser, type BrowserContext } from '@playwright/test';
+import { overSeen, type SeenRow } from './seenCell';
 
 /**
  * ✎ LAND-YEAR L7a/L7b на РЕАЛЬНОМУ стенді (`tools/e2e-stand.ps1 -Grep yearLayout`): документ версії
@@ -174,7 +175,7 @@ async function arrange(request: APIRequestContext): Promise<Arranged> {
   for (const table of [t1, t2]) {
     await ok(await request.post(`/api/v1/documents/${String(documentId)}/rows`, { data: { tableInstanceId: table.tableInstanceId, rowKey: 'R1' } }), `рядок ${table.tableCode}`);
     for (const [code, value] of [['M09', 9], ['M10', 10]] as const) {
-      const slice = await ok<{ rows: { rowKey: string; rowVersion: string }[] }>(
+      const slice = await ok<{ rows: SeenRow[] }>(
         await request.get(`/api/v1/documents/${String(documentId)}/tables/${String(table.tableInstanceId)}`),
         `зріз ${table.tableCode}`,
       );
@@ -184,7 +185,7 @@ async function arrange(request: APIRequestContext): Promise<Arranged> {
         await request.patch(`/api/v1/documents/${String(documentId)}/cells`, {
           data: {
             tableInstanceId: table.tableInstanceId, periodKey: anchor, origin: 'UserEdit',
-            rows: [{ rowKey: 'R1', baseVersion: row.rowVersion, cells: [{ columnCode: code, value }] }],
+            rows: [{ rowKey: 'R1', baseVersion: row.rowVersion, cells: [overSeen(row, { columnCode: code, value })] }],
           },
         }),
         `правка ${table.tableCode}.${code}`,
