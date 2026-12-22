@@ -318,9 +318,9 @@ test.describe('doc-server-paging: 6 500-row document', () => {
 
     // 5. Filter on Apply (QTY > 6 400): the 100 last rows match, counted over the WHOLE table (server query on a table
     // larger than one page). Last, because it needs the query bar (#1416) and the server query (paging part 4).
+    // The button stands in the grid toolbar (#1474); the bar exists only while a filter is set.
     const bar = page.locator('[data-table-query-bar]');
-    await expect(bar).toBeVisible();
-    await bar.locator('[data-tq-add]').click();
+    await page.locator('[data-grid-toolbar] [data-tq-add]').click();
     await page.locator('[data-tq-column="QTY"]').click();
     await page.locator('[data-tq-operator]').selectOption('gt');
     await page.locator('[data-tq-value]').fill('6400');
