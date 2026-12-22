@@ -3704,6 +3704,10 @@ FEATURE-REGISTRY-TABLES §5.8): публікація версії перепис
 версії й ставить у чергу нові; зберігає `IUnitOfWork` публікації тим самим `SaveChanges`.
 Правила довідника (`SourceKind = 2`) — `IRegistryStore.ReplaceRuleUsesAsync`.
 
+Versions published before the rule was complete get their uses at the start of the application (`RegistryUseCompletionBackfill`, once per
+revision of the rule). Its progress is the row `Registry.UseCompletion` of `sys_ecr.SystemSetting` (JSON: revision, last version id and
+failed ids per kind); deleting the row makes the next start read all published versions again.
+
 ```csharp
 public interface IRegistryUseStore
 {
