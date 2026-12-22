@@ -9,8 +9,8 @@ namespace Ecr.Application.Ports;
 /// <remarks>
 /// <para>
 /// Called where a month changes from «may not be recalculated» to «may» (<see cref="ICalculationTrigger.FilterRecalculableAsync"/>):
-/// a sheet returned to work, a changed project window, a project returned from the archive. NOT called when a period is reopened
-/// (by a person, for one document, by the year job): that is possible only while the project window is open, and inside the window
+/// a sheet returned to work, a changed project window, a project returned from the archive, an activated draft project.
+/// NOT called when a period is reopened (by a person, for one document, by the year job): that is possible only while the project window is open, and inside the window
 /// a closed month is recalculated anyway - the migration has already marked and queued it.
 /// </para>
 /// <para>
