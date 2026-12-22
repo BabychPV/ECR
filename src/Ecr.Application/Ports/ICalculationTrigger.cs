@@ -80,6 +80,17 @@ public interface ICalculationTrigger
     }
 
     /// <summary>
+    /// The pairs <see cref="RequestManyAsync"/> would enqueue, without enqueueing: the period is open (or closed inside the project
+    /// window), the project is not archived and not every sheet of the document is approved. Same batched reads.
+    /// </summary>
+    /// <param name="targets">Pairs; duplicates are merged.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <remarks>The default implementation (test fakes) keeps every pair.</remarks>
+    public Task<IReadOnlyList<CalculationTarget>> FilterRecalculableAsync(
+        IReadOnlyCollection<CalculationTarget> targets, CancellationToken ct)
+        => Task.FromResult<IReadOnlyList<CalculationTarget>>([.. targets.Distinct()]);
+
+    /// <summary>
     /// ✎ D-577 (Q2, рішення людини 26.11: «автоперерахунок методологій після правок — так, тихо»): те саме, що
     /// <see cref="RequestAsync(long, PeriodKey, CancellationToken)"/>, після ПРАВКИ людини, з відкладенням (вікно злиття
     /// сплеску правок). Ціль — та сама <c>-auto</c>: одна задача в черзі на документ і період, хоч би скільки правок.

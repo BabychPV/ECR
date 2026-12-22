@@ -903,6 +903,11 @@ public sealed partial class DocumentVersionMigrationStore(
         var headers = JsonSerializer.Serialize(plan.HeaderFields.Select(p => new { o = p.Key, n = p.Value }));
         var newRows = JsonSerializer.Serialize(plan.NewRows.Select(r => new { t = r.TargetTableDefId, d = r.TargetRowDefId, k = r.RowKey, s = r.Ordinal }));
 
+        // Months whose added rows are journalled (NewRowsJournalSql); null - every month.
+        var addedRowMonths = plan.AddedRowMonths is { } addedIn
+            ? JsonSerializer.Serialize(addedIn.Select(t => new { d = t.DocumentId, p = t.PeriodKey.Value }))
+            : null;
+
         // Мапа Lookup шапки: порожня (`[]`) — параметр лише у спільному списку, текст `HeaderSql` не змінюється.
         var lookupRemap = JsonSerializer.Serialize(
             plan.LookupRemaps.Select(r => new { f = r.HeaderFieldDefId, o = r.OldEntryId, n = r.NewEntryId }));
@@ -934,6 +939,7 @@ public sealed partial class DocumentVersionMigrationStore(
                 new("@headers", System.Data.SqlDbType.NVarChar, -1) { Value = headers },
                 new("@newRows", System.Data.SqlDbType.NVarChar, -1) { Value = newRows },
                 new("@lookupRemap", System.Data.SqlDbType.NVarChar, -1) { Value = lookupRemap },
+                new("@addedRowMonths", System.Data.SqlDbType.NVarChar, -1) { Value = (object?)addedRowMonths ?? DBNull.Value },
             ];
             if (changedOutput is not null)
             {
@@ -2968,7 +2974,9 @@ public sealed partial class DocumentVersionMigrationStore(
     /// <summary>
     /// 4a. The rows added by the batch of <see cref="NewRowsBatchSql"/> go to the row journal in the same transaction (Action 1 =
     /// Added, system user 0): a formula or a methodology that reads the whole table (count, sum over column defaults) changes its
-    /// result with a new row even when no formula text changed.
+    /// result with a new row even when no formula text changed. Only in the months a recalculation may write
+    /// (<see cref="VersionMigrationPlan.AddedRowMonths"/>): an empty template row does not mark a closed or approved month. There
+    /// the row gets no journal entry; the migration itself stays in the security log.
     /// </summary>
     private const string NewRowsJournalSql = $$"""
 
@@ -2977,7 +2985,9 @@ public sealed partial class DocumentVersionMigrationStore(
         SELECT @now, ti.DocumentId, x.PeriodKey, x.TableInstanceId, ti.TableDefId, x.Id, x.RowKey,
                1, 0, N'{{CellChangeOrigins.VersionMigration}}', NULL
         FROM   @addedRows x
-        JOIN   doc.TableInstance ti ON ti.PeriodKey = x.PeriodKey AND ti.Id = x.TableInstanceId;
+        JOIN   doc.TableInstance ti ON ti.PeriodKey = x.PeriodKey AND ti.Id = x.TableInstanceId
+        WHERE  @addedRowMonths IS NULL
+           OR  EXISTS (SELECT 1 FROM OPENJSON(@addedRowMonths) WITH (d bigint, p int) m WHERE m.d = ti.DocumentId AND m.p = x.PeriodKey);
         """;
 
     /// <summary>5. Шапка.</summary>

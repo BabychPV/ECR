@@ -1283,6 +1283,11 @@ public sealed class MigrateDocumentVersionHandler(
 
             // The start is read before the completion removes the marker: it covers the ranges of an interrupted attempt too.
             var migrationStart = await store.ReadMigrationStartAsync(projectId, innerCt).ConfigureAwait(false);
+            if (plan.NewRows.Count > 0 && calculation is not null)
+            {
+                plan = plan with { AddedRowMonths = await AddedRowMonthsAsync(projectId, plan, calculation, innerCt).ConfigureAwait(false) };
+            }
+
             await store.CompleteAsync(projectId, target.Id, plan, onStep, BeforeCellsAsync, innerCt).ConfigureAwait(false);
             rowChanges = migrationStart is { } since
                 ? await store.ListRowChangesAsync(projectId, since, innerCt).ConfigureAwait(false)
@@ -1333,6 +1338,20 @@ public sealed class MigrateDocumentVersionHandler(
         }
 
         return result!;
+    }
+
+    /// <summary>
+    /// The document months a recalculation may write now. An empty row the template adds changes no approved or closed number: it
+    /// was right for the version it was approved in, so there the row is not an input change (coordinator decision, #1449).
+    /// </summary>
+    private async Task<IReadOnlyList<CalculationTarget>> AddedRowMonthsAsync(
+        int projectId, VersionMigrationPlan plan, ICalculationTrigger trigger, CancellationToken ct)
+    {
+        var documents = await store.ListDocumentIdsAsync(projectId, ct).ConfigureAwait(false);
+        var months = await store.ListPeriodKeysAsync(projectId, ct).ConfigureAwait(false);
+        return await trigger.FilterRecalculableAsync(
+            [.. from d in documents from m in months where m >= plan.FromPeriodKey select new CalculationTarget(d, new Domain.ValueObjects.PeriodKey(m))],
+            ct).ConfigureAwait(false);
     }
 
     /// <summary>
