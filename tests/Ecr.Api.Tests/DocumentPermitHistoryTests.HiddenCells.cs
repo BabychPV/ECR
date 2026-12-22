@@ -122,12 +122,6 @@ public sealed partial class DocumentPermitHistoryTests
         }
     }
 
-    private async Task ResetYearAsync(YearScenario s)
-    {
-        await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
-        await YearLayoutCleanup.ResetAsync(db, [s.TemplateVersionId]).ConfigureAwait(false);
-    }
-
     private static async Task<string> SentAsync(EcrApiFactory app, Task<HttpResponseMessage> call)
     {
         using var response = await call.ConfigureAwait(false);
