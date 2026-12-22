@@ -26,21 +26,22 @@ public sealed class TableTotalsReader(EcrDbContext db, ArchiveAwareCellReader? a
         """;
 
     /// <summary>
-    /// Numeric cells: one group per column. Grouped by the column only and with no predicate on a value column, so the first
-    /// run does not wait for statistics on them. FORCESEEK: one seek per row of THIS table; a merge over the period's
-    /// partition would read the cells of all documents.
+    /// Numbers of every column: sum and count, cells, explicitly empty cells (an empty cell holds no value,
+    /// <c>CK_CellValue_Empty</c>). As little work per cell as possible: grouped by the column only, the wanted columns are
+    /// picked by the caller, no predicate on a value column (the first run would wait for statistics on it). FORCESEEK: one
+    /// seek per row of THIS table; a merge over the period's partition would read the cells of all documents.
     /// </summary>
     private const string NumbersSql = """
-        SELECT c.ColumnDefId,
-               SUM(CASE WHEN c.IsEmpty = 0 THEN c.ValueNumeric END),
-               COUNT(CASE WHEN c.IsEmpty = 0 THEN c.ValueNumeric END),
-               COUNT(CASE WHEN c.IsEmpty = 0 AND c.ValueNumeric IS NULL THEN 1 END)
+        SELECT c.ColumnDefId, SUM(c.ValueNumeric), COUNT(c.ValueNumeric), COUNT(*), SUM(CAST(c.IsEmpty AS int))
         """ + CellsOfTable + " GROUP BY c.ColumnDefId;";
 
-    /// <summary>Filled cells of a numeric column that hold no number (text in a formula column): rare, read as they are.</summary>
+    /// <summary>Filled cells of the given columns that hold no number (text in a formula column): rare, read as they are.</summary>
     private const string OthersSql = """
         SELECT c.ColumnDefId, c.ValueDate, c.ValueBool, c.ValueString, c.ValueRegistryEntryId, c.ValueUnitId
-        """ + CellsOfTable + " AND c.IsEmpty = 0 AND c.ValueNumeric IS NULL;";
+        """ + CellsOfTable + """
+         AND c.IsEmpty = 0 AND c.ValueNumeric IS NULL
+           AND c.ColumnDefId IN (SELECT j.value FROM OPENJSON(@columns) WITH (value int '$') j);
+        """;
 
     private const string CellsOfTable = """
 
@@ -48,7 +49,6 @@ public sealed class TableTotalsReader(EcrDbContext db, ArchiveAwareCellReader? a
           JOIN doc.CellValue c WITH (FORCESEEK (PK_CellValue (PeriodKey, TableRowId)))
             ON c.PeriodKey = r.PeriodKey AND c.TableRowId = r.Id
          WHERE r.PeriodKey = @period AND c.PeriodKey = @period AND r.TableInstanceId = @instance AND r.IsDeleted = 0
-           AND c.ColumnDefId IN (SELECT j.value FROM OPENJSON(@columns) WITH (value int '$') j)
         """;
 
     /// <inheritdoc />
@@ -81,54 +81,64 @@ public sealed class TableTotalsReader(EcrDbContext db, ArchiveAwareCellReader? a
             return null;
         }
 
-        var columns = JsonSerializer.Serialize(columnDefIds);
+        var wanted = columnDefIds.ToHashSet();
         var groups = new List<ColumnCellGroup>();
-        var others = await RunAsync(NumbersSql, BindCells, async reader =>
+        var others = new List<int>();
+        await RunAsync(NumbersSql, p => Bind(p, tableInstanceId, periodKey), async reader =>
         {
-            var found = false;
             while (await reader.ReadAsync(ct).ConfigureAwait(false))
             {
-                if (reader.GetInt32(2) > 0)
+                var (column, numbers) = (reader.GetInt32(0), reader.GetInt32(2));
+                if (!wanted.Contains(column))
                 {
-                    groups.Add(new ColumnCellGroup(
-                        reader.GetInt32(0), new CellValueData { ValueNumeric = ToDecimal(reader.GetSqlDecimal(1)) }, reader.GetInt32(2)));
+                    continue;
                 }
 
-                found |= reader.GetInt32(3) > 0;
+                if (numbers > 0)
+                {
+                    groups.Add(new ColumnCellGroup(column, new CellValueData { ValueNumeric = ToDecimal(reader.GetSqlDecimal(1)) }, numbers));
+                }
+
+                if (reader.GetInt32(3) > numbers + reader.GetInt32(4))
+                {
+                    others.Add(column);
+                }
             }
 
-            return found;
+            return true;
         }, ct).ConfigureAwait(false);
-        if (!others)
+        if (others.Count == 0)
         {
             return groups;
         }
 
-        return await RunAsync(OthersSql, BindCells, async reader =>
-        {
-            while (await reader.ReadAsync(ct).ConfigureAwait(false))
+        return await RunAsync(
+            OthersSql,
+            p =>
             {
-                groups.Add(new ColumnCellGroup(
-                    reader.GetInt32(0),
-                    new CellValueData
-                    {
-                        ValueDate = reader.IsDBNull(1) ? null : reader.GetDateTime(1),
-                        ValueBool = reader.IsDBNull(2) ? null : reader.GetBoolean(2),
-                        ValueString = reader.IsDBNull(3) ? null : reader.GetString(3),
-                        ValueRegistryEntryId = reader.IsDBNull(4) ? null : reader.GetInt32(4),
-                        ValueUnitId = reader.IsDBNull(5) ? null : reader.GetInt32(5),
-                    },
-                    Cells: 1));
-            }
+                Bind(p, tableInstanceId, periodKey);
+                p.Add("@columns", SqlDbType.NVarChar, -1).Value = JsonSerializer.Serialize(others);
+            },
+            async reader =>
+            {
+                while (await reader.ReadAsync(ct).ConfigureAwait(false))
+                {
+                    groups.Add(new ColumnCellGroup(
+                        reader.GetInt32(0),
+                        new CellValueData
+                        {
+                            ValueDate = reader.IsDBNull(1) ? null : reader.GetDateTime(1),
+                            ValueBool = reader.IsDBNull(2) ? null : reader.GetBoolean(2),
+                            ValueString = reader.IsDBNull(3) ? null : reader.GetString(3),
+                            ValueRegistryEntryId = reader.IsDBNull(4) ? null : reader.GetInt32(4),
+                            ValueUnitId = reader.IsDBNull(5) ? null : reader.GetInt32(5),
+                        },
+                        Cells: 1));
+                }
 
-            return groups;
-        }, ct).ConfigureAwait(false);
-
-        void BindCells(SqlParameterCollection p)
-        {
-            Bind(p, tableInstanceId, periodKey);
-            p.Add("@columns", SqlDbType.NVarChar, -1).Value = columns;
-        }
+                return groups;
+            },
+            ct).ConfigureAwait(false);
     }
 
     /// <summary>
