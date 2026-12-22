@@ -1185,20 +1185,34 @@ public sealed class NormalizedCellStore(EcrDbContext db, ArchiveAwareCellReader?
     }
 
     /// <summary>
-    /// Період батчу — ключ партиції; <c>null</c>, якщо батч не несе жодної
-    /// адреси.
+    /// Період батчу — ключ партиції; <c>null</c>, якщо батч не несе ні
+    /// адреси, ні явного <see cref="CellChangeSet.PeriodKey"/>.
     /// </summary>
     /// <remarks>
     /// Усі комірки одного <c>TableInstance</c> лежать в одній партиції, і без
     /// <c>PeriodKey</c> у <c>WHERE</c> запит по <c>doc.TableRow</c> сканував би
     /// всі 25.
+    ///
+    /// The cells decide; the explicit period is for a set without cells (row versions only). The two never differ: a set is
+    /// one table instance, and an instance lives in one period. A set that says otherwise is refused before anything is
+    /// written, because its claim would look for the rows in the wrong partition.
     /// </remarks>
     private static int? PeriodKeyOf(CellChangeSet changes)
-        => changes.Upserts.Count > 0
+    {
+        int? ofCells = changes.Upserts.Count > 0
             ? changes.Upserts[0].Address.PeriodKey.Value
             : changes.Deletes.Count > 0
                 ? changes.Deletes[0].PeriodKey.Value
                 : null;
+        if (ofCells is { } cells && changes.PeriodKey is { } named && named.Value != cells)
+        {
+            throw new ArgumentException(
+                $"The change set of table instance {changes.TableInstanceId} names period {named.Value}, its cells are in {cells}.",
+                nameof(changes));
+        }
+
+        return ofCells ?? changes.PeriodKey?.Value;
+    }
 
     private static async Task DeleteAsync(
         SqlConnection connection, SqlTransaction tx, IReadOnlyList<CellAddress> deletes, CancellationToken ct)

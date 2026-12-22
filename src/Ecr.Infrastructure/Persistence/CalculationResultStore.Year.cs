@@ -139,7 +139,11 @@ public sealed partial class CalculationResultStore : ICalculationYearReader
         var labelCells = new List<YearLabelCell>();
         if (instanceIds.Count > 0)
         {
-            if (request.Aggregate)
+            if (!request.IncludeFormulaCells)
+            {
+                // Methodology numbers only: no read of doc.CellValue for the formula cells.
+            }
+            else if (request.Aggregate)
             {
                 formulaMonths = await AggregateFormulaCellsAsync(documentId, keys, archived, instanceIds, limit, ct).ConfigureAwait(false);
             }

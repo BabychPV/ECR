@@ -4,6 +4,7 @@ import { Badge, Button, Group, Popover, Stack, Text, UnstyledButton, VisuallyHid
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import type { DocumentTableDto } from '@/api/types';
 import { DisabledReason } from '@/features/common/DisabledReason';
+import { refreshAfterDataChange } from '@/features/grid/refreshAfterDataChange';
 import { invalidateSlices } from '@/features/grid/sliceCache';
 import { usePendingLoading } from '@/features/common/usePendingLoading';
 import { localized } from '@/shared/i18n/localized';
@@ -44,6 +45,7 @@ export function PermitRefreshStrip({ documentId, periodKey, tables, readOnly }: 
     mutationFn: ({ code }: { code: string; tableName: string; sheetDefId: number }) => refreshPermitBinding(documentId, code, periodKey),
     onSuccess: async (result, variables) => {
       setOutcome({ tableName: variables.tableName, summary: refreshSummary(result) });
+      if (result.added + result.updated > 0) void refreshAfterDataChange(queryClient, documentId, { kind: 'input', periodKey });
       // Slices of exactly this sheet (CL-02), not the whole ['table-slice'] prefix: otherwise all mounted slices go.
       await Promise.all([
         invalidateSlices(queryClient, { documentId, periodKey, sheetDefId: variables.sheetDefId }),

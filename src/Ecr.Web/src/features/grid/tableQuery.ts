@@ -1,3 +1,4 @@
+import type { ColumnRegular } from '@revolist/revogrid';
 import type { ColumnDto, RowDto, TableSliceDto } from '@/api/types';
 import { cellKey } from './permissions';
 import { effectiveDefault } from './rowDefaults';
@@ -7,7 +8,7 @@ import { effectiveDefault } from './rowDefaults';
  *
  * This is only a VIEW over the slice: the module returns a `rowKey` order and writes nothing - no cell values, no
  * `Ordinal`, no `RowKey` (AC-D). No server requests (AC-P): the slice is already in browser memory.
- * It knows nothing about templates: operators come only from `ColumnDto.dataType`, hierarchy only from `RowDto.rowKind`.
+ * It knows nothing about templates: operators come only from `ColumnDto.dataType`, hierarchy only from `RowDto.rowKind` and `RowDto.parentRowKey`.
  */
 
 export type FilterKind = 'number' | 'text' | 'date' | 'set' | 'bool';
@@ -37,11 +38,8 @@ export interface TableQuery {
   readonly sort: readonly QuerySort[];
 }
 
-export const EmptyQuery: TableQuery = { filters: [], sort: [] };
-
-export function isEmptyQuery(query: TableQuery): boolean {
-  return query.filters.length === 0 && query.sort.length === 0;
-}
+// Small helpers the grid needs eagerly live in `tableQueryBasics.ts` (this engine is lazy); re-exported for engine callers.
+export { EmptyQuery, isEmptyQuery, nextSort } from './tableQueryBasics';
 
 /** Value sources over the slice - the same the grid shows (pending edit -> confirmed -> cell -> default). */
 export interface QueryContext {
@@ -241,7 +239,8 @@ function isHead(row: Pick<RowDto, 'rowKind'>): boolean {
 /**
  * Applies the query to the slice.
  *
- * Hierarchy follows row order: Group/Header opens a block until the next group; Balance/Note stay with their block.
+ * Hierarchy: with `parentRowKey` in the slice - the template tree (`applyTree`, any depth). Without it - row order:
+ * Group/Header opens a block until the next group; Balance/Note stay with their block.
  * A group disappears when none of its rows matched; sorting reorders only data rows within one block (structural rows
  * keep their places).
  */
@@ -300,6 +299,11 @@ export function applyQuery(slice: TableSliceDto, query: TableQuery, context: Que
     return 0;
   };
 
+  if (rows.some((row) => row.parentRowKey != null)) {
+    const tree = applyTree(rows, filtering ? matches : null, sorts.length > 0 ? compareRows : null);
+    return { ...tree, dropped };
+  }
+
   const order: string[] = [];
   const groups = new Map<string, { shown: number; total: number }>();
   let matched = 0;
@@ -340,6 +344,93 @@ export function applyQuery(slice: TableSliceDto, query: TableQuery, context: Que
   return { order, matched, total, groups, dropped };
 }
 
+/**
+ * Parent of every row when the slice carries `parentRowKey` (template `RowDef.ParentRowDefId`), so Group -> Group -> Item
+ * nests to any depth. Only a Group/Header row can be a parent. A row whose `parentRowKey` is absent, unknown (e.g. on
+ * another page) or would close a cycle falls back to row order: a Group/Header becomes a root, any other row (user-added
+ * dynamic rows included) joins the nearest Group/Header above it - the same block it belongs to without the field.
+ */
+function parentsOf(rows: readonly RowDto[]): Map<string, string | null> {
+  const heads = new Set<string>();
+  for (const row of rows) if (isHead(row)) heads.add(row.rowKey);
+  const parent = new Map<string, string | null>();
+  const declared = (row: RowDto): string | null =>
+    row.parentRowKey != null && row.parentRowKey !== row.rowKey && heads.has(row.parentRowKey) ? row.parentRowKey : null;
+  // Heads first (their chain is needed for the cycle check): a declared parent is kept unless it leads back to the row.
+  const byKey = new Map(rows.map((row) => [row.rowKey, row]));
+  for (const row of rows) {
+    if (!isHead(row)) continue;
+    let candidate = declared(row);
+    let up = candidate;
+    for (let steps = 0; up !== null; steps++) {
+      if (up === row.rowKey || steps > heads.size) { candidate = null; break; }
+      const above = byKey.get(up);
+      up = above === undefined ? null : declared(above);
+    }
+    parent.set(row.rowKey, candidate);
+  }
+  let lastHead: string | null = null;
+  for (const row of rows) {
+    if (isHead(row)) { lastHead = row.rowKey; continue; }
+    parent.set(row.rowKey, declared(row) ?? lastHead);
+  }
+
+  return parent;
+}
+
+/**
+ * Tree form of `applyQuery`: a group is shown while any data row of its subtree matches; "k of n" counts data rows of the
+ * whole subtree; sorting reorders data rows only among children of one parent, structural children (nested groups,
+ * Balance, Note) keep their places. Siblings keep slice order; a subtree follows its group.
+ */
+function applyTree(
+  rows: readonly RowDto[],
+  matches: ((row: RowDto) => boolean) | null,
+  compare: ((a: RowDto, b: RowDto) => number) | null,
+): Omit<QueryResult, 'dropped'> {
+  const parent = parentsOf(rows);
+  const children = new Map<string | null, RowDto[]>();
+  for (const row of rows) {
+    const key = parent.get(row.rowKey) ?? null;
+    let list = children.get(key);
+    if (list === undefined) children.set(key, (list = []));
+    list.push(row);
+  }
+  const groups = new Map<string, { shown: number; total: number }>();
+
+  const visit = (key: string | null, out: string[]): { shown: number; total: number } => {
+    const kids = children.get(key) ?? [];
+    const data = kids.filter(isDataRow);
+    const kept = matches === null ? data.slice() : data.filter(matches);
+    const keptSet = new Set(kept.map((row) => row.rowKey));
+    if (compare !== null) kept.sort(compare);
+    let shown = kept.length;
+    let total = data.length;
+    let slot = 0;
+    for (const row of kids) {
+      if (isDataRow(row)) {
+        if (keptSet.has(row.rowKey)) out.push(kept[slot++]!.rowKey);
+        continue;
+      }
+      if (!isHead(row)) { out.push(row.rowKey); continue; }
+      const sub: string[] = [];
+      const count = visit(row.rowKey, sub);
+      groups.set(row.rowKey, count);
+      shown += count.shown;
+      total += count.total;
+      if (matches !== null && count.total > 0 && count.shown === 0) continue;
+      out.push(row.rowKey);
+      for (const item of sub) out.push(item);
+    }
+    return { shown, total };
+  };
+
+  const order: string[] = [];
+  const { shown, total } = visit(null, order);
+
+  return { order, matched: shown, total, groups };
+}
+
 /** How many shown rows NO LONGER match the conditions (after edits) - for the "Refresh" indicator. */
 export function countNonMatching(
   slice: TableSliceDto,
@@ -347,7 +438,18 @@ export function countNonMatching(
   query: TableQuery,
   context: QueryContext = {},
 ): number {
-  if (query.filters.length === 0) return 0;
+  return nonMatchingKeys(slice, keys, query, context).size;
+}
+
+/** Keys of the shown data rows that NO LONGER match the conditions (after edits) - the row mark and the "Refresh" indicator. */
+export function nonMatchingKeys(
+  slice: TableSliceDto,
+  keys: readonly string[],
+  query: TableQuery,
+  context: QueryContext = {},
+): Set<string> {
+  const stale = new Set<string>();
+  if (query.filters.length === 0) return stale;
   const kinds = kindsOf(slice, context);
   const tests: Compiled[] = [];
   for (const filter of query.filters) {
@@ -355,16 +457,15 @@ export function countNonMatching(
     const test = entry === undefined ? null : compileFilter(filter, entry.column, entry.kind);
     if (entry !== undefined && test !== null) tests.push({ column: entry.column, test });
   }
-  if (tests.length === 0) return 0;
+  if (tests.length === 0) return stale;
   const byKey = new Map(slice.rows.map((row) => [row.rowKey, row]));
-  let count = 0;
   for (const key of keys) {
     const row = byKey.get(key);
     if (row === undefined || !isDataRow(row)) continue;
-    if (!tests.every((item) => item.test(shownValue(row, item.column, context)))) count++;
+    if (!tests.every((item) => item.test(shownValue(row, item.column, context)))) stale.add(key);
   }
 
-  return count;
+  return stale;
 }
 
 /** Column values with counts - for the `in` condition (up to 200 most frequent; blank under key `''`). */
@@ -385,20 +486,52 @@ export function distinctValues(
   return [...counts].map(([value, count]) => ({ value, count })).sort((a, b) => b.count - a.count).slice(0, limit);
 }
 
-/**
- * Next sort state after a header click: asc -> desc -> removed.
- * Without Shift - a single level (replaces the rest); with Shift - adds/toggles this column's level, keeps the rest.
- */
-export function nextSort(sort: readonly QuerySort[], col: string, additive: boolean): readonly QuerySort[] {
-  const current = sort.find((item) => item.col === col);
-  const step = (dir: 'asc' | 'desc' | undefined): QuerySort | null =>
-    dir === undefined ? { col, dir: 'asc' } : dir === 'asc' ? { col, dir: 'desc' } : null;
-  const next = step(current?.dir);
-  if (additive) {
-    const rest = sort.filter((item) => item.col !== col);
-    if (next === null) return rest;
-    return current === undefined ? [...rest, next] : sort.map((item) => (item.col === col ? next : item));
-  }
+// The row mark is here, in the lazy engine, not in `tableQueryBasics.ts`: a row can only be stale once a filter has been
+// applied, i.e. with the engine loaded, so the grid chunk (185 KB gzip budget) does not carry it.
 
-  return next === null ? [] : [next];
+/** `next` if its keys differ from `previous`, otherwise `previous` (keeps the identity — no column rebuild). */
+export function sameOrNext(previous: ReadonlySet<string>, next: ReadonlySet<string>): ReadonlySet<string> {
+  if (previous.size !== next.size) return next;
+  for (const key of next) if (!previous.has(key)) return next;
+
+  return previous;
+}
+
+/**
+ * ✎ fx-table-filter-row-hatch: the row-level mark of a shown row that no longer matches the filter after an edit.
+ *
+ * The mark sits on the row's FIRST grid column (the row label, or the first data column when the table has no
+ * labels): a side bar (`.ecr-row-stale`, an inset edge — not hatching, see `cellStateMeasured.test.ts`) plus
+ * `aria-describedby` to the text "no longer matches the filter". Only the first column's `cellProperties` is wrapped,
+ * and only while some row is stale; the other columns and the row models stay as they are.
+ */
+export function withStaleRowMark(
+  columns: ColumnRegular[],
+  stale: ReadonlySet<string>,
+  describedBy: string,
+  rowKeyOf: (model: unknown) => string,
+): ColumnRegular[] {
+  const first = columns[0];
+  if (stale.size === 0 || first === undefined) return columns;
+  const inner = first.cellProperties;
+  const marked: ColumnRegular = {
+    ...first,
+    cellProperties: (props) => {
+      const base = inner?.(props) ?? {};
+      if (!stale.has(rowKeyOf(props.model))) return base;
+      const own = base.class;
+      const merged =
+        typeof own === 'string'
+          ? `${own} ecr-row-stale`
+          : own !== null && typeof own === 'object'
+            ? { ...(own as Record<string, boolean>), 'ecr-row-stale': true }
+            : 'ecr-row-stale';
+
+      const described = typeof base['aria-describedby'] === 'string' ? `${base['aria-describedby']} ${describedBy}` : describedBy;
+
+      return { ...base, class: merged, 'data-row-stale': '', 'aria-describedby': described } as typeof base;
+    },
+  };
+
+  return [marked, ...columns.slice(1)];
 }

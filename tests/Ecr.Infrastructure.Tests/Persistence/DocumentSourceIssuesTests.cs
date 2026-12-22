@@ -321,6 +321,8 @@ internal static class SourceIssueWorld
             source.SheetDefId, EcrCode.Create("FG_Internal"),
             new LocalizedText(new Dictionary<string, string> { ["en"] = "FG_Internal" }), 50,
             TableLayoutKind.MonthsInColumns, TableRowMode.Fixed);
+        // integ-source-doc-reader-generic: a source table as SD01 leaves it (month columns -> the zero-month rule).
+        stream.SetZeroInputMonthGivesZeroResults(true);
         db.TableDefs.Add(stream);
         await db.SaveChangesAsync();
 

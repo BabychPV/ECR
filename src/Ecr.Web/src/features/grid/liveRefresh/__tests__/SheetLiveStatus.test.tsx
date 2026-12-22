@@ -1,5 +1,5 @@
 import type { JSX } from 'react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, render } from '@testing-library/react';
 import { MantineProvider } from '@mantine/core';
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
@@ -11,6 +11,9 @@ import { seenApprovalRevision, forgetApprovalRevision } from '@/features/workflo
 import { MemoryRouter } from 'react-router-dom';
 import { NoticeLine } from '@/features/documents/notices/NoticeLine';
 import { resetNotices } from '@/features/documents/notices/noticeStore';
+
+// The banners are a lazy module: load it before the tests, so its first import does not race the fake timers.
+beforeAll(async () => { await import('../SheetLiveBanners'); });
 
 /**
  * LIVE-STATUS: a transition of the sheet by someone else (new `statusRevision` in the change marker) re-reads the

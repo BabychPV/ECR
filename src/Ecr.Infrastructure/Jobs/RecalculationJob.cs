@@ -2595,9 +2595,9 @@ public sealed partial class RecalculationJob(
             result.AddRange(ofYear.Where(i => candidates.Contains(i.PeriodKeyValue)));
         }
 
-        // ✎ Огляд #1337 (AC-R2): стеля — після фільтра кандидатів, як доти (запит року без стелі: пар «період × таблиця»
-        // не більше 12 × таблиць шаблону), інакше стеля на весь рік обрізала б пізні місяці.
-        return [.. result.Take(MaxBindings)];
+        // fx-recalc-owner-readers-cut: no ceiling here - a silent cut dropped the late pairs (period x table of the year are
+        // at most 12 x the tables of the template).
+        return result;
     }
 
     /// <summary>✎ Огляд #1337 (AC-R2): ключі періодів року проєкту — один запит маршрутизатора на (проєкт, рік) за виконання.</summary>
@@ -2640,7 +2640,6 @@ public sealed partial class RecalculationJob(
                 .Where(t => !t.IsDeleted
                             && db.SheetDefs.Any(s => s.Id == t.SheetDefId && s.TemplateVersionId == templateVersionId))
                 .OrderBy(t => t.Id)
-                .Take(MaxBindings)
                 .ToListAsync(token);
         }
 
@@ -2678,7 +2677,6 @@ public sealed partial class RecalculationJob(
             .OrderBy(b => b.TableDefId)
             .ThenBy(b => b.ColumnDefId)
             .ThenBy(b => b.MethodologyId)
-            .Take(MaxBindings)
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
@@ -2700,7 +2698,6 @@ public sealed partial class RecalculationJob(
                          .Select(a => new { a.ColumnDefId, a.Alias })
                          .OrderBy(a => a.ColumnDefId)
                          .ThenBy(a => a.Alias)
-                         .Take(MaxBindings)
                          .ToListAsync(ct)
                          .ConfigureAwait(false))
             {
@@ -3350,11 +3347,9 @@ public sealed partial class RecalculationJob(
             return scopesQuery
                 .Select(i => i.PeriodKeyValue)
                 .Distinct()
-                // За зростанням ДО стелі: на межі беруться найраніші періоди —
-                // ті, від яких рахуються наступні (`[Period:-1]`), — а не
-                // довільні (EF 10102).
+                // Ascending: the earliest periods first - the following ones are computed from them (`[Period:-1]`).
+                // fx-recalc-owner-readers-cut: every period of the scope, no silent cut.
                 .OrderBy(key => key)
-                .Take(MaxBindings)
                 .ToListAsync(ct);
         }
 
@@ -3496,7 +3491,6 @@ public sealed partial class RecalculationJob(
                         && scopeKeys.Contains(i.PeriodKeyValue))
             .OrderBy(i => i.PeriodKeyValue)
             .ThenBy(i => i.Id)
-            .Take(MaxBindings)
             .Select(i => new InstanceRow(
                 i.Id, i.TableDefId, i.PeriodKeyValue,
                 db.TableDefs.Where(td => td.Id == i.TableDefId).Select(td => td.SheetDefId).FirstOrDefault()))
@@ -3712,7 +3706,6 @@ public sealed partial class RecalculationJob(
                     .Where(t => defIds.Contains(t.Id))
                     .OrderBy(t => t.Id)
                     .Select(t => new { t.Id, t.Code })
-                    .Take(MaxBindings)
                     .ToDictionaryAsync(t => t.Id, t => t.Code, ct)
                     .ConfigureAwait(false),
                 ct)

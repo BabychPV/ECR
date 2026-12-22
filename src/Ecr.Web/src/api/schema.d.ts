@@ -44593,6 +44593,8 @@ export interface components {
              * @description int RowDto.Ordinal; немає — 0.
              */
             o: null | number;
+            /** @description string? RowDto.ParentRowKey; absent - `null`. */
+            p?: null | string;
             s: null | components["schemas"]["CellStyleDto"];
             /** @description string RowDto.RowKind. */
             t: string;
@@ -57141,6 +57143,7 @@ export interface components {
         /** @description Рядок у відповіді на запис/читання через цей обробник. */
         RowDefDto: {
             calculationRole?: components["schemas"]["RowCalculationRole"];
+            calculationTarget?: null | string;
             cellDefaults?: null | {
                 [key: string]: string;
             };
@@ -57192,6 +57195,12 @@ export interface components {
              * @description Позиція.
              */
             ordinal: number;
+            /**
+             * @description fx-table-filter-nested-groups: row key of the template parent (`RowDef.ParentRowDefId`) in the same table, so groups
+             *     nest (Group -&gt; Group -&gt; Item). `null` - a root template row, a parent that is deleted, or a user-added row (no
+             *     `RowDef`): the client then places the row by row order.
+             */
+            parentRowKey?: null | string;
             /** @description Ідентичність рядка. */
             rowKey: string;
             /** @description Режим рядків таблиці. */
@@ -57916,6 +57925,8 @@ export interface components {
         /** @description Налаштування рядка фіксованої таблиці чернетки (`W5.2`). */
         SaveRowDefRequest: {
             calculationRole?: null | components["schemas"]["RowCalculationRole"];
+            /** @description Short formula target of a calculated row (`&lt;ns&gt;_&lt;table&gt;_&lt;target&gt;`); `""` - remove; `null` - keep. */
+            calculationTarget?: null | string;
             /**
              * @description ✎ B175: значення комірок рядка за замовчуванням, код колонки → текст (Lookup — код запису; `""` — прибрати
              *     дефолт колонки). `null` — не чіпати наявні; `{}` — прибрати всі.
@@ -58040,6 +58051,8 @@ export interface components {
             ordinal: null | number;
             /** @description Спосіб формування рядків. */
             rowMode: components["schemas"]["TableRowMode"];
+            /** @description Read as a source, an all-zero input month gives zero calculated results; `null` - keep (a new table: off). */
+            zeroInputMonthGivesZeroResults?: null | boolean;
         };
         /** @description Налаштування зв'язку між таблицями (`ФВ-2.12`). */
         SaveTableRelationRequest: {
@@ -60969,6 +60982,8 @@ export interface components {
             rowMode: components["schemas"]["TableRowMode"];
             /** @description Рядки таблиці в порядку `Ordinal`. */
             rows: components["schemas"]["TemplateRowDto"][];
+            /** @description Read as a source, an all-zero input month gives zero calculated results. */
+            zeroInputMonthGivesZeroResults?: boolean;
         };
         /**
          * @description Розкладка таблиці: як періоди лягають на структуру.
@@ -61951,6 +61966,7 @@ export interface components {
         /** @description Рядок таблиці. */
         TemplatePackageRowDto: {
             calculationRole?: null | components["schemas"]["RowCalculationRole"];
+            calculationTarget?: null | string;
             cellDefaults: null | {
                 [key: string]: string;
             };
@@ -62031,6 +62047,7 @@ export interface components {
             rows: components["schemas"]["TemplatePackageRowDto"][];
             storageMode: components["schemas"]["CellStorageMode"];
             validationRules: components["schemas"]["TemplatePackageValidationRuleDto"][];
+            zeroInputMonthGivesZeroResults?: null | boolean;
         };
         /** @description Таблиця версії за кодами. */
         TemplatePackageTableRefDto: {
@@ -62103,6 +62120,8 @@ export interface components {
             allowManualOverride?: boolean;
             /** @description ✎ no-hardcode PR11: роль рядка в розрахунку таблиці «місяці в колонках». */
             calculationRole?: components["schemas"]["RowCalculationRole"];
+            /** @description Short formula target of a calculated row; `null` - only the full row key addresses it. */
+            calculationTarget?: null | string;
             /** @description ✎ no-hardcode-templates: імена, які рядок дає як запасне джерело, → пріоритет; `null` — немає. */
             exportAliases?: null | {
                 [key: string]: number;

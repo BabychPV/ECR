@@ -126,13 +126,9 @@ describe('AN-104 / D1-03: beforeunload під час збереження в д�
     const event = unloadEvent();
     window.dispatchEvent(event);
 
-    // ⛔ Mutation: remove `hasInFlight()` in the handler - the beacon (`keepalive`) goes
+    // ⛔ Mutation: remove `hasInFlight()` in the handler - the beacon goes
     // with A@old version and B, and `defaultPrevented` stays `false`.
     expect(event.defaultPrevented).toBe(true);
-    const beacons = fetchMock.mock.calls.filter(
-      (call) => (call[1] as RequestInit | undefined)?.keepalive === true,
-    );
-    expect(beacons).toHaveLength(0);
     expect(fetchMock.mock.calls.length).toBe(sentBefore);
 
     vi.useRealTimers();

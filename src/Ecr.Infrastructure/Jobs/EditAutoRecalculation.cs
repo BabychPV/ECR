@@ -1,4 +1,5 @@
 // src/Ecr.Infrastructure/Jobs/EditAutoRecalculation.cs
+using System.Globalization;
 using Ecr.Application.Ports;
 using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Persistence;
@@ -317,14 +318,38 @@ public sealed partial class EditAutoRecalculation(
     private async Task<bool> AnyReaderAsync(
         long documentId, int year, HashSet<string> codes, HashSet<string> monthBases, CancellationToken ct)
     {
-        var from = year * 100;
-        var to = (year + 1) * 100;
+        // Three narrow reads instead of one nested EXISTS (versions x bindings x table instances of ALL documents of the
+        // year). Nothing is cached: a binding or a version saved just before the edit counts.
+        // The seek on (PeriodKey, DocumentId) is forced: left to itself the server may read the whole year of every document
+        // and filter. 1..99 is every sequence a period key may have (PeriodKey.IsValid), as in the range used before.
+        var yearKeys = string.Join(',', Enumerable.Range(1, 99).Select(sequence =>
+            ((year * 100) + sequence).ToString(CultureInfo.InvariantCulture)));
+        var sql = $$"""
+            SELECT DISTINCT i.TableDefId AS Value
+              FROM doc.TableInstance AS i WITH (FORCESEEK (UQ_TableInstance (PeriodKey, DocumentId)))
+             WHERE i.PeriodKey IN ({{yearKeys}}) AND i.DocumentId = {0}
+            """;
+        var tableDefIds = await db.Database.SqlQueryRaw<int>(sql, documentId).ToListAsync(ct).ConfigureAwait(false);
+        if (tableDefIds.Count == 0)
+        {
+            return false;
+        }
+
+        var methodologyIds = await db.CalculationBindings
+            .AsNoTracking()
+            .Where(b => b.IsActive && tableDefIds.Contains(b.TableDefId))
+            .Select(b => b.MethodologyId)
+            .Distinct()
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        if (methodologyIds.Count == 0)
+        {
+            return false;
+        }
+
         var versions = await db.MethodologyVersions
             .AsNoTracking()
-            .Where(v => v.Status == Domain.Enums.TemplateVersionStatus.Published
-                        && db.CalculationBindings.Any(b => b.IsActive && b.MethodologyId == v.MethodologyId
-                            && db.TableInstances.Any(i => i.DocumentId == documentId && i.TableDefId == b.TableDefId
-                                                          && i.PeriodKeyValue > from && i.PeriodKeyValue < to)))
+            .Where(v => v.Status == Domain.Enums.TemplateVersionStatus.Published && methodologyIds.Contains(v.MethodologyId))
             .Select(v => new { v.Id, v.Engine })
             .OrderBy(v => v.Id)
             .Take(500)

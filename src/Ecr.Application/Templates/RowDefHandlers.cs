@@ -79,7 +79,7 @@ public sealed class SaveRowDefHandler(
         var table = SaveColumnDefHandler.FindTable(version, tableDefId);
 
         var rowKey = RowKey.Create(code);
-        RowExportRules.Validate(rowKey.Value, command.ExportName, command.ExportAliases);
+        RowExportRules.Validate(rowKey.Value, command.ExportName, command.ExportAliases, command.CalculationTarget);
         var label = new LocalizedText(new Dictionary<string, string>(command.LabelL10n, StringComparer.OrdinalIgnoreCase));
 
         // ⛔ Не видалені (аудит 2026-09-16, §4.4) — і з тією самою причиною, що
@@ -389,6 +389,12 @@ public sealed class SaveRowDefHandler(
         {
             row.SetCalculationRole(role);
         }
+
+        // integ-source-doc-reader-generic: the short formula target - data of the row, null keeps it.
+        if (command.CalculationTarget is { } target)
+        {
+            row.SetCalculationTarget(target);
+        }
     }
 
     /// <summary>Складає DTO рядка для відповіді.</summary>
@@ -403,7 +409,8 @@ public sealed class SaveRowDefHandler(
             row.CellDefaults.Count == 0 ? null : row.CellDefaults,
             row.ExportName,
             row.ExportAliases.Count == 0 ? null : row.ExportAliases,
-            row.CalculationRole);
+            row.CalculationRole,
+            row.CalculationTarget);
     }
 
     /// <summary>Стан рядка для аудиту.</summary>
@@ -442,6 +449,11 @@ public sealed class SaveRowDefHandler(
             state["ExportAliases"] = row.ExportAliases;
         }
 
+        if (row.CalculationTarget is not null)
+        {
+            state["CalculationTarget"] = row.CalculationTarget;
+        }
+
         return System.Text.Json.JsonSerializer.Serialize(state);
     }
 }
@@ -471,6 +483,7 @@ public sealed class SaveRowDefHandler(
 /// <c>{}</c> — прибрати.
 /// </param>
 /// <param name="CalculationRole">✎ no-hardcode PR11: роль рядка в розрахунку місячних колонок; <c>null</c> — не чіпати.</param>
+/// <param name="CalculationTarget">Short formula target of a calculated row; <c>""</c> - remove; <c>null</c> - keep.</param>
 public sealed record SaveRowDefCommand(
     IReadOnlyDictionary<string, string> LabelL10n,
     int? Ordinal,
@@ -481,7 +494,8 @@ public sealed record SaveRowDefCommand(
     IReadOnlyDictionary<string, string>? CellDefaults = null,
     string? ExportName = null,
     IReadOnlyDictionary<string, int>? ExportAliases = null,
-    RowCalculationRole? CalculationRole = null);
+    RowCalculationRole? CalculationRole = null,
+    string? CalculationTarget = null);
 
 /// <summary>Рядок у відповіді на запис/читання через цей обробник.</summary>
 /// <remarks>
@@ -501,7 +515,8 @@ public sealed record RowDefDto(
     IReadOnlyDictionary<string, string>? CellDefaults = null,
     string? ExportName = null,
     IReadOnlyDictionary<string, int>? ExportAliases = null,
-    RowCalculationRole CalculationRole = RowCalculationRole.None);
+    RowCalculationRole CalculationRole = RowCalculationRole.None,
+    string? CalculationTarget = null);
 
 /// <summary>
 /// Прибирає рядок із таблиці версії-чернетки — м'яко (<c>ФВ-7.6</c>).
