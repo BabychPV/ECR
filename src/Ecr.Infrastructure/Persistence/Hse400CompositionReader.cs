@@ -73,27 +73,31 @@ public sealed class Hse400CompositionReader(
         // список кодів потоків; потік = код таблиці.
         // ✎ debts-1216-perf: опис шаблону (таблиці, місячні колонки, рядки, формули/прив'язки) у межах ОДНІЄЇ задачі перерахунку
         // не змінюється, а склад читається на кожну прив'язку × місяць (річний HSE400 — 12–14 разів) — раз на задачу (PerJobAsync).
-        // perf-issues-year-panel-1s: first the tables of the source template, then the DOCVALUE rule for these only; the rule over all
-        // tables of the database read the month columns of every template.
-        var allTables = await PerJobAsync($"hse400-composition:tables:{templateCode}", async () =>
+        // perf-issues-year-panel-1s: the DOCVALUE rule is asked for the tables of the source template only; over all tables of the
+        // database it read the month columns of every template.
+        var allTables = await PerJobAsync($"hse400-composition:tables:{templateCode}", () =>
         {
-            var own = await (
+            var own =
+                from t in db.Templates.AsNoTracking()
+                where t.Code == templateCode
+                join v in db.TemplateVersions.AsNoTracking() on t.Id equals v.TemplateId
+                join s in db.SheetDefs.AsNoTracking() on v.Id equals s.TemplateVersionId
+                join d in db.TableDefs.AsNoTracking() on s.Id equals d.SheetDefId
+                select d.Id;
+            var readable = SourceLinks.ReadableTableIds(db).Where(id => own.Contains(id));
+            return (
                     from t in db.Templates.AsNoTracking()
                     where t.Code == templateCode
                     join v in db.TemplateVersions.AsNoTracking() on t.Id equals v.TemplateId
                     join s in db.SheetDefs.AsNoTracking() on v.Id equals s.TemplateVersionId
                     where !s.IsDeleted
                     join d in db.TableDefs.AsNoTracking() on s.Id equals d.SheetDefId
+                    where readable.Contains(d.Id)
                     select new
                     {
                         TemplateId = t.Id, d.Id, d.Code, YearLayout = v.Layout == TemplateLayout.YearWithMonthColumns, d.ZeroInputMonthGivesZeroResults,
                     })
-                .ToListAsync(ct).ConfigureAwait(false);
-            var ownIds = own.Select(d => d.Id).ToList();
-            var readable = own.Count == 0
-                ? []
-                : (await SourceLinks.ReadableTableIds(db).Where(id => ownIds.Contains(id)).ToListAsync(ct).ConfigureAwait(false)).ToHashSet();
-            return own.Where(d => readable.Contains(d.Id)).ToList();
+                .ToListAsync(ct);
         }, ct).ConfigureAwait(false);
 
         var streamByTable = new Dictionary<int, string>();

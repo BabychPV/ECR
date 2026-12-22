@@ -1,5 +1,6 @@
 // tests/Ecr.Infrastructure.Tests/Persistence/Hse400CompositionYearRangeTests.cs
 using System.Globalization;
+using System.Text.RegularExpressions;
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Entities.Documents;
@@ -112,7 +113,11 @@ public sealed class Hse400CompositionYearRangeTests(SqlServerFixture sql)
             await world.AddConsumersAsync(s, other, tables, 9);
             var ten = await world.ReadsAsync(s);
 
-            Assert.True(ten <= one * 1.1, $"Reads with 1 -> 10 other documents and templates: {one} -> {ten}.");
+            Assert.True(
+                ten.Values.Sum() <= one.Values.Sum() * 1.1,
+                $"Reads with 1 -> 10 other documents and templates: {one.Values.Sum()} -> {ten.Values.Sum()}. "
+                + string.Join("; ", ten.Keys.Union(one.Keys).Order()
+                    .Select(t => $"{t} {one.GetValueOrDefault(t)} -> {ten.GetValueOrDefault(t)}")));
         }
         finally
         {
@@ -257,26 +262,36 @@ public sealed class Hse400CompositionYearRangeTests(SqlServerFixture sql)
         => new Hse400CompositionReader(db, EmptyResults(), s.TemplateCode, cache)
             .ReadCompositionAsync(approvedOnly: false, CancellationToken.None, s.Shape.ProjectId, years);
 
-    /// <summary>Logical reads of a warm read of one year, with plans compiled for the present size of the tables.</summary>
-    private async Task<long> ReadsAsync(Scene s)
+    /// <summary>
+    /// Logical reads of a warm read of one year by "statement/table" (<c>SET STATISTICS IO</c>), with plans compiled for the present
+    /// size of the tables.
+    /// </summary>
+    private async Task<Dictionary<string, long>> ReadsAsync(Scene s)
     {
         await ExecAsync("ALTER DATABASE SCOPED CONFIGURATION CLEAR PROCEDURE_CACHE");
         await using var connection = new SqlConnection(sql.ConnectionString);
         await connection.OpenAsync();
-        async Task<long> SessionAsync()
-        {
-            await using var command = connection.CreateCommand();
-            command.CommandText = "SELECT logical_reads FROM sys.dm_exec_sessions WHERE session_id = @@SPID";
-            return Convert.ToInt64(await command.ExecuteScalarAsync(), CultureInfo.InvariantCulture);
-        }
-
         await using var db = new EcrDbContext(new DbContextOptionsBuilder<EcrDbContext>().UseSqlServer(connection).Options);
         var cache = new Hse400CompositionCache();
         Assert.NotEmpty((await ReadAsync(db, s, (Year, Year), cache)).Rows);
-        var before = await SessionAsync();
+
+        var reads = new Dictionary<string, long>(StringComparer.Ordinal);
+        var statement = 0;
+        connection.InfoMessage += (_, e) =>
+        {
+            var found = Regex.Matches(e.Message, @"Table '([^']+)'\. Scan count \d+, logical reads (\d+)");
+            statement += found.Count > 0 ? 1 : 0;
+            foreach (Match match in found)
+            {
+                var key = $"{statement:00}/{match.Groups[1].Value}";
+                reads[key] = reads.GetValueOrDefault(key) + long.Parse(match.Groups[2].Value, CultureInfo.InvariantCulture);
+            }
+        };
+        await db.Database.ExecuteSqlRawAsync("SET STATISTICS IO ON");
         await ReadAsync(db, s, (Year, Year), cache);
         Assert.Equal(1, cache.Hits);
-        return await SessionAsync() - before;
+        Assert.NotEmpty(reads);
+        return reads;
     }
 
     private static ICalculationResultStore EmptyResults()
