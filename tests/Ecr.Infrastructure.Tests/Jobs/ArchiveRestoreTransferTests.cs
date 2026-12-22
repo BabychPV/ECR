@@ -615,8 +615,9 @@ public sealed class ArchiveRestoreTransferTests(SqlServerFixture sql)
         var doc = await ReadyProjectAsync(year, 1m);
         await PinYearAsync(doc.ProjectId, year);
         _ = await CalcSnapshotSeed.CreateAsync(sql, doc);
+        const string Profile = """{"inputsScope":"doc"}""";
         await ExecuteAsync($"""
-            UPDATE calc.CalculationRun SET StartedAt = '{(calculatedAfterMigration ? "2026-04-01" : "2026-02-01")}', ModulesProfileJson = N'{{"inputsScope":"doc"}}'
+            UPDATE calc.CalculationRun SET StartedAt = '{(calculatedAfterMigration ? "2026-04-01" : "2026-02-01")}', ModulesProfileJson = N'{Profile}'
              WHERE DocumentId = {doc.DocumentId} AND Status = N'Current';
             UPDATE doc.TableInstance SET CreatedAt = '2026-01-01', ModifiedAt = '2026-03-01' WHERE PeriodKey = {Key(year)} AND Id = {doc.TableInstanceId};
             INSERT doc.TableRow (PeriodKey, Id, TableInstanceId, RowKey, RowDefId, Ordinal, IsDeleted, IsOrphaned, ModifiedAt)
