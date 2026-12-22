@@ -60,7 +60,8 @@ public sealed class RunConsistencyCheckHandlerTests
                 var state = ((JobListFilter)call[0]).State;
 
                 return (IReadOnlyList<JobSummary>)_queue
-                    .Where(job => string.Equals(job.State, state, StringComparison.Ordinal))
+                    .Where(job => string.Equals(job.State, state, StringComparison.Ordinal)
+                                  && job.JobCode.EndsWith(((JobListFilter)call[0]).JobCodeSuffix!, StringComparison.Ordinal))
                     .ToList();
             });
     }

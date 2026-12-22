@@ -196,7 +196,6 @@ public sealed class RegistryDeletionStore(EcrDbContext db) : IRegistryDeletionSt
             .Where(d => !db.PermitTypeTables.Any(t => t.RegistryDefId == d.Id))
             .OrderBy(d => d.Code)
             .Select(d => new { d.Id, d.Code, d.NameL10n })
-            .Take(1000)
             .ToListAsync(ct).ConfigureAwait(false);
         return [.. rows.Select(r => new ArchivedRegistryDto(r.Id, r.Code, r.NameL10n))];
     }

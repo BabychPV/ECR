@@ -216,7 +216,7 @@ public sealed class RunConsistencyCheckHandler(
         foreach (var state in InFlightStates)
         {
             var page = await jobs
-                .ListRecentAsync(new JobListFilter(State: state), ListJobsHandler.MaxLimit, ct)
+                .ListRecentAsync(new JobListFilter(State: state, JobCodeSuffix: JobCodeSuffix), ListJobsHandler.MaxLimit, ct)
                 .ConfigureAwait(false);
 
             if (page.FirstOrDefault(job => IsConsistencyCheckCode(job.JobCode)) is { } found)

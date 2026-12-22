@@ -67,7 +67,7 @@ public sealed class GetWorkflowHistoryHandlerTests
             (rejected.SheetCode, rejected.FromState, rejected.ToState, rejected.Reason, rejected.At));
 
         await workflow.Received(1).GetHistoryAsync(
-            DocumentId, new PeriodKey(PeriodKeyValue), GetWorkflowHistoryHandler.MaxEvents,
+            DocumentId, new PeriodKey(PeriodKeyValue), int.MaxValue,
             Arg.Any<CancellationToken>()).ConfigureAwait(true);
     }
 

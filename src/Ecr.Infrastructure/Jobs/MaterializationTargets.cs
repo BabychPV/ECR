@@ -227,7 +227,7 @@ internal static class MaterializationTargets
             if (attempt == 2)
             {
                 throw new InvalidOperationException(
-                    "Table instances not created: "
+                    "Table instances not created (" + missing.Count.ToString(CultureInfo.InvariantCulture) + "): "
                     + string.Join(
                         ", ",
                         missing.Take(5).Select(m =>

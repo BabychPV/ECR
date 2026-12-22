@@ -312,7 +312,6 @@ public sealed class DocumentStore(
     private static IReadOnlyList<DocumentSheetState> WithoutApprovalStates(IReadOnlyList<DocumentSheetState> sheets)
         => [.. sheets.Select(s => s with { State = nameof(DocumentStatus.Draft) })];
 
-
     /// <summary>
     /// ✎ recalc-window (рішення людини 12.12, план «вікно проєкту» §6 п. 4): позначка «перераховано після закриття вводу» —
     /// чернетка (не поданий і не затверджений аркуш), чиї числа перерахунок змінив у місяці, закритому для вводу.
@@ -971,7 +970,6 @@ public sealed class DocumentStore(
             .GroupBy(d => new { d.ProjectId, d.TemplateId })
             .Select(g => new { g.Key.ProjectId, g.Key.TemplateId, Count = g.Count() })
             .OrderBy(g => g.ProjectId)
-            .Take(MaxVersionProjects)
             .ToListAsync(ct).ConfigureAwait(false);
         if (perProject.Count == 0)
         {
@@ -997,17 +995,10 @@ public sealed class DocumentStore(
         var items = byVersion
             .OrderBy(e => e.Key, Comparer<string>.Create(VersionOrder.Compare))
             .ThenBy(e => e.Key, StringComparer.Ordinal)
-            .Take(MaxVersionOptions)
             .Select(e => new DocumentTemplateVersionOption(e.Key, e.Value))
             .ToList();
         return new DocumentTemplateVersionOptions(items, without);
     }
-
-    /// <summary>Стеля проєктів, з яких збираються варіанти версій (проти необмеженого читання).</summary>
-    private const int MaxVersionProjects = 5000;
-
-    /// <summary>Стеля варіантів версій у відповіді.</summary>
-    private const int MaxVersionOptions = 200;
 
     /// <summary>Найпізніший можливий ключ періоду (YYYYMM): версія за нього = чинна версія проєкту.</summary>
     private const int MaxPeriodKey = 999912;
@@ -2023,7 +2014,6 @@ public sealed class DocumentStore(
         // (@pssMap). The rule itself lives in PeriodSheetScope, its set form; the scope is ApprovalSheetScope.InScope:
         // included, not deleted in the template, present in the version of the period.
         var idsJson = JsonSerializer.Serialize(documentIds);
-        var limit = documentIds.Count * MaxSheets;
 
         // A batch with table variables cannot be composed: ToListAsync only.
         var rows = await db.Database
@@ -2034,8 +2024,7 @@ public sealed class DocumentStore(
                 INSERT INTO @pssDocs (id) SELECT DISTINCT CAST(j.value AS bigint) FROM OPENJSON({idsJson}) j;
                 @@PSS_VER@@
                 @@PSS_MAP@@
-                SELECT TOP ({limit})
-                       s.DocumentId, sd.Code, sd.NameL10n AS Name, st.Status, s.Id AS RowId, s.SheetDefId, s.CopyOfId,
+                SELECT s.DocumentId, sd.Code, sd.NameL10n AS Name, st.Status, s.Id AS RowId, s.SheetDefId, s.CopyOfId,
                        s.CopyOrdinal, s.NameOverrideL10n AS NameOverride
                 FROM @@PSS_ROWS@@ s
                 JOIN cfg.SheetDef sd ON sd.Id = s.SheetDefId AND sd.IsDeleted = 0
@@ -3087,9 +3076,6 @@ public sealed class DocumentStore(
 
     /// <summary>Who made the latest approval event that nothing took back, and the display name, if the user exists.</summary>
     private sealed record ApproverRow(int? UserId, string? DisplayName);
-
-    /// <summary>Стеля кількості аркушів у версії; у чинному шаблоні їх 24.</summary>
-    private const int MaxSheets = 500;
 
     /// <summary>Скільки номерів перебирати, шукаючи вільний ключ.</summary>
     private const int MaxKeyAttempts = 1000;
