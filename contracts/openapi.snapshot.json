@@ -3906,6 +3906,17 @@
             },
             "type": "array"
           },
+          "optionsPart": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ListPart",
+                "description": "Options are a part; `null` - whole."
+              }
+            ]
+          },
           "sheetCopyId": {
             "description": "Копія аркуша; `null` — оригінал.",
             "format": "int64",
@@ -6616,6 +6627,17 @@
             },
             "type": "array"
           },
+          "eventsPart": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ListPart",
+                "description": "`Events` are a part; `null` - whole."
+              }
+            ]
+          },
           "fold": {
             "oneOf": [
               {
@@ -6797,6 +6819,17 @@
             },
             "type": "array"
           },
+          "eventSourcesPart": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ListPart",
+                "description": "`EventSources` are a part; `null` - whole."
+              }
+            ]
+          },
           "periodFromUtc": {
             "description": "Початок вікна згортки (UTC); `null` — колонка місяця поза періодом без власника.",
             "format": "date-time",
@@ -6844,6 +6877,17 @@
               "$ref": "#/components/schemas/CellSourceItem"
             },
             "type": "array"
+          },
+          "sourcesPart": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ListPart",
+                "description": "`Sources` are a part; `null` - whole."
+              }
+            ]
           },
           "windowMonth": {
             "description": "Місяць колонки місяця (1..12): вікно — лише цей місяць періоду (D-462); `null` — увесь період.",
@@ -8272,6 +8316,34 @@
           "lookupRegistryDefId",
           "lookupFilter",
           "unitId"
+        ],
+        "type": "object"
+      },
+      "ColumnDefSearchResponse": {
+        "description": "Found columns.",
+        "properties": {
+          "items": {
+            "description": "The first of them.",
+            "items": {
+              "$ref": "#/components/schemas/ColumnDefSearchResultDto"
+            },
+            "type": "array"
+          },
+          "part": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ListPart",
+                "description": "They are a part, a longer text narrows them; `null` - whole."
+              }
+            ]
+          }
+        },
+        "required": [
+          "items",
+          "part"
         ],
         "type": "object"
       },
@@ -12786,6 +12858,17 @@
               "$ref": "#/components/schemas/DocumentOwnerOption"
             },
             "type": "array"
+          },
+          "part": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ListPart",
+                "description": "The list is a part, the search narrows it; `null` - whole."
+              }
+            ]
           }
         },
         "required": [
@@ -19396,6 +19479,29 @@
         ],
         "type": "object"
       },
+      "ListPart": {
+        "description": "Says that a list in an answer is a part of what there is: how many are shown and how many there are. `null` in its\nplace - the list is whole. One shape for every list that has a limit.",
+        "properties": {
+          "shown": {
+            "description": "How many items the list has.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "total": {
+            "description": "How many there are; `null` - more than shown, not counted.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          }
+        },
+        "required": [
+          "shown",
+          "total"
+        ],
+        "type": "object"
+      },
       "LocalLoginRequest": {
         "description": "Запит локального входу.",
         "properties": {
@@ -19508,6 +19614,17 @@
               "$ref": "#/components/schemas/LookupRemapNotUsable"
             },
             "type": "array"
+          },
+          "targetNotUsablePart": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ListPart",
+                "description": "TargetNotUsable is a part; `null` - whole."
+              }
+            ]
           },
           "unmappedEntries": {
             "description": "Скільки різних старих записів його не має.",
@@ -19800,6 +19917,17 @@
               "$ref": "#/components/schemas/MappingPreviewRow"
             },
             "type": "array"
+          },
+          "rowsPart": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ListPart",
+                "description": "Rows are a part; `null` - whole."
+              }
+            ]
           },
           "sourceEntityId": {
             "description": "Сутність джерела.",
@@ -22261,6 +22389,17 @@
               "$ref": "#/components/schemas/NaeAfIssueDto"
             },
             "type": "array"
+          },
+          "issuesPart": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ListPart",
+                "description": "Issues are a part; `null` - whole."
+              }
+            ]
           },
           "levels": {
             "description": "Per level: created and existing nodes (levels with no nodes are present with zeros).",
@@ -28699,6 +28838,17 @@
       "ProjectTasksDto": {
         "description": "Сторінка блоку «Завдання проєктів»: вид за видом, у межах виду — за проєктом.",
         "properties": {
+          "archivePart": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ListPart",
+                "description": "Ended projects whose readiness was checked, of all of them; `null` - every one."
+              }
+            ]
+          },
           "items": {
             "description": "Завдання.",
             "items": {
@@ -31763,6 +31913,33 @@
           "isHierarchical",
           "levels",
           "maxDepth"
+        ],
+        "type": "object"
+      },
+      "RegistryHistoryDto": {
+        "description": "Changes of a registry description, the newest first.",
+        "properties": {
+          "items": {
+            "description": "The changes.",
+            "items": {
+              "$ref": "#/components/schemas/RegistryHistoryEntryDto"
+            },
+            "type": "array"
+          },
+          "part": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ListPart",
+                "description": "The list is a part; `null` - whole."
+              }
+            ]
+          }
+        },
+        "required": [
+          "items"
         ],
         "type": "object"
       },
@@ -42808,6 +42985,33 @@
         "required": [
           "userId",
           "name"
+        ],
+        "type": "object"
+      },
+      "TableDiscussionMentionCandidatesDto": {
+        "description": "People who can be mentioned.",
+        "properties": {
+          "items": {
+            "description": "The first of them.",
+            "items": {
+              "$ref": "#/components/schemas/TableDiscussionMentionCandidateDto"
+            },
+            "type": "array"
+          },
+          "part": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ListPart",
+                "description": "The list is a part, a longer name narrows it; `null` - whole."
+              }
+            ]
+          }
+        },
+        "required": [
+          "items"
         ],
         "type": "object"
       },
@@ -55617,26 +55821,17 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/ColumnDefSearchResultDto"
-                  },
-                  "type": "array"
+                  "$ref": "#/components/schemas/ColumnDefSearchResponse"
                 }
               },
               "text/json": {
                 "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/ColumnDefSearchResultDto"
-                  },
-                  "type": "array"
+                  "$ref": "#/components/schemas/ColumnDefSearchResponse"
                 }
               },
               "text/plain": {
                 "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/ColumnDefSearchResultDto"
-                  },
-                  "type": "array"
+                  "$ref": "#/components/schemas/ColumnDefSearchResponse"
                 }
               }
             },
@@ -61947,26 +62142,17 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/TableDiscussionMentionCandidateDto"
-                  },
-                  "type": "array"
+                  "$ref": "#/components/schemas/TableDiscussionMentionCandidatesDto"
                 }
               },
               "text/json": {
                 "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/TableDiscussionMentionCandidateDto"
-                  },
-                  "type": "array"
+                  "$ref": "#/components/schemas/TableDiscussionMentionCandidatesDto"
                 }
               },
               "text/plain": {
                 "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/TableDiscussionMentionCandidateDto"
-                  },
-                  "type": "array"
+                  "$ref": "#/components/schemas/TableDiscussionMentionCandidatesDto"
                 }
               }
             },
@@ -88725,26 +88911,17 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/RegistryHistoryEntryDto"
-                  },
-                  "type": "array"
+                  "$ref": "#/components/schemas/RegistryHistoryDto"
                 }
               },
               "text/json": {
                 "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/RegistryHistoryEntryDto"
-                  },
-                  "type": "array"
+                  "$ref": "#/components/schemas/RegistryHistoryDto"
                 }
               },
               "text/plain": {
                 "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/RegistryHistoryEntryDto"
-                  },
-                  "type": "array"
+                  "$ref": "#/components/schemas/RegistryHistoryDto"
                 }
               }
             },
