@@ -49,6 +49,9 @@ internal sealed partial class DataIntegrityInvariantChecks(EcrDbContext db, Date
     /// <summary>F: numbers of a subject month are older than its last failed (not refused) run.</summary>
     public const string SubjectFailedAfterCurrentRule = "CALC_SUBJECT_FAILED_AFTER_CURRENT";
 
+    /// <summary>G: a write into an approved month made after the approval, whatever made it.</summary>
+    public const string ApprovedMonthChangedRule = "APPROVED_MONTH_CHANGED";
+
     /// <summary>Input changes younger than this are still being recalculated (the queue delays and coalesces recalculation).</summary>
     public static readonly TimeSpan InputGrace = TimeSpan.FromMinutes(30);
 
@@ -65,6 +68,7 @@ internal sealed partial class DataIntegrityInvariantChecks(EcrDbContext db, Date
         OrphanCurrentResultRule,
         DuplicateSourceRowRule,
         SubjectFailedAfterCurrentRule,
+        ApprovedMonthChangedRule,
     ];
 
     private static readonly Lazy<IReadOnlyDictionary<string, string>> Sections = new(LoadSections);
@@ -77,6 +81,7 @@ internal sealed partial class DataIntegrityInvariantChecks(EcrDbContext db, Date
         CurrentRunNotSucceededRule => CalculationConsistencyChecks.RunEntity,
         UnmarkedInputChangeRule => "aud.RowChange",
         DuplicateSourceRowRule or SubjectFailedAfterCurrentRule => "calc.CalcSubject",
+        ApprovedMonthChangedRule => StaleApprovedDependentCheck.EntityType,
         _ => throw new ArgumentOutOfRangeException(nameof(ruleCode), ruleCode, "Unknown integrity rule."),
     };
 
