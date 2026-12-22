@@ -94,6 +94,9 @@ public sealed class PublicationApprovedBindingsTests
         }
 
         Assert.DoesNotContain("OUT_B", warning, StringComparison.Ordinal);
+        var named = Assert.Single(diff.SwitchedOffBindings ?? []);
+        Assert.Equal(("OUT_A", "T1", false, 3), (named.OutputCode, named.TableCode, named.InUse, named.MonthCount));
+        Assert.Equal([(100L, 209901), (100L, 209902), (200L, 209901)], named.Months.Select(m => (m.DocumentId, m.PeriodKey)));
         Assert.Contains("OUT_A", Assert.Single(_events).ResultDiffJson, StringComparison.Ordinal);
         Assert.Contains("switched off", Assert.Single(_log.Written, l => l.Level == LogLevel.Warning).Text, StringComparison.Ordinal);
     }
@@ -128,7 +131,14 @@ public sealed class PublicationApprovedBindingsTests
             .Returns((IReadOnlyList<SheetEditEntry>)
                 [new SheetEditEntry(TemplateVersionId, null, busy ? new ConcurrencyConflictException("ECR-DOC-4091", "busy") : null, after)]);
 
-        await PublishAsync();
+        var diff = await PublishAsync();
+
+        // A sheet that could not be locked is not called approved: the text says it is in use and to repeat.
+        if (!active)
+        {
+            Assert.Equal(busy, Assert.Single(diff.SwitchedOffBindings ?? []).InUse);
+            Assert.Contains(busy ? "in use right now" : "already approved", Assert.Single(diff.Warnings ?? []), StringComparison.Ordinal);
+        }
 
         Assert.Equal(active, _added.Single(b => b.OutputCode == "OUT_A").IsActive);
         Assert.True(_added.Single(b => b.OutputCode == "OUT_B").IsActive);

@@ -35,18 +35,6 @@ public interface IBindingMonthStore
     /// <param name="alsoRunning">Count every run that is still running, whenever it started.</param>
     /// <param name="ct">Cancellation.</param>
     public Task<bool> RunOverlapsAsync(int tableDefId, DateTime since, bool alsoRunning, CancellationToken ct);
-
-    /// <summary>
-    /// Approved months of the tables to which a publication has just added bindings: the newest <paramref name="added"/> bindings of the
-    /// methodology. One statement, at most <paramref name="max"/> lines.
-    /// </summary>
-    /// <param name="methodologyId">Published methodology.</param>
-    /// <param name="added">How many bindings the publication added.</param>
-    /// <param name="max">Most lines to return.</param>
-    /// <param name="ct">Cancellation.</param>
-    /// <returns>One line per added binding whose table has an approved month.</returns>
-    public Task<IReadOnlyList<AddedBindingApprovedMonths>> ListApprovedOfAddedAsync(
-        int methodologyId, int added, int max, CancellationToken ct);
 }
 
 /// <summary>A calculated month of a document that has the table.</summary>
@@ -76,13 +64,3 @@ public sealed record BindingNumbersQuestion(
 /// <param name="TemplateVersionId">Template version of the sheet.</param>
 public sealed record SignedSheetMonth(
     long DocumentId, int PeriodKey, int SheetDefId, long? SheetCopyId, bool Approved, int TemplateVersionId);
-
-/// <summary>A binding added by a publication and the approved months of its table.</summary>
-/// <param name="TableCode">Table.</param>
-/// <param name="ColumnCode">Column.</param>
-/// <param name="OutputCode">Output.</param>
-/// <param name="ApprovedMonths">Approved months (document and month) of the table.</param>
-/// <param name="WithNumbers">Those of them whose current run holds results of the output: the shown number changes at once.</param>
-/// <param name="Examples">The first months as text: document and month.</param>
-public sealed record AddedBindingApprovedMonths(
-    string TableCode, string ColumnCode, string OutputCode, int ApprovedMonths, int WithNumbers, string Examples);

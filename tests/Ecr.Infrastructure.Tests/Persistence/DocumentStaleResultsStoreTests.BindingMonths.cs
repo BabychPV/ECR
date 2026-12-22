@@ -109,31 +109,4 @@ public sealed partial class DocumentStaleResultsStoreTests
             await ReleaseMonthRunsAsync(db, chain);
         }
     }
-
-    /// <summary>The question of the publication log: column, output, number of approved months and examples.</summary>
-    [Fact]
-    [Trait(TestCategories.Stage, TestCategories.Stage6)]
-    [Trait(TestCategories.Category, TestCategories.Integration)]
-    [Trait("Requirement", "fx-binding-change-marks-months")]
-    public async Task Approved_months_of_added_bindings_are_counted_with_examples()
-    {
-        var (db, chain) = await YearChainAsync(TemplateLayout.PerMonthCopies);
-        await using var _ = db;
-        try
-        {
-            var version = await BoundVersionAsync(db, chain, OutputWithResults);
-            await MonthRunAsync(db, chain, version.VersionId, YearMonth, Now);
-            await ApprovedAsync(db, chain, Now.AddHours(1));
-
-            var line = Assert.Single(
-                await new BindingMonthStore(db).ListApprovedOfAddedAsync(version.MethodologyId, 1, 10, CancellationToken.None));
-
-            Assert.Equal((OutputWithResults, 1, 1), (line.OutputCode, line.ApprovedMonths, line.WithNumbers));
-            Assert.Equal($"document {chain.DocumentId} month {YearMonth}", line.Examples);
-        }
-        finally
-        {
-            await ReleaseMonthRunsAsync(db, chain);
-        }
-    }
 }

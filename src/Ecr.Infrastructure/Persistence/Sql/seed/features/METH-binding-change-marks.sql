@@ -8,6 +8,20 @@ SELECT v.[Key], v.Lang, v.Val
     (N'audit.operationLabel.UpdatePublished', N'kz', N'Өзгерту (әдістеме жарияланған)'),
     (N'audit.entityLabel.calc.MethodologyRowFilter', N'ru', N'Фильтр строк методики'),
     (N'audit.entityLabel.calc.MethodologyRowFilter', N'kz', N'Әдістеме жолдарының сүзгісі'),
+    (N'publish.warning.bindingAddedOff', N'ru', N'Выход «{output}» привязан к столбцу {table}.{column}, но привязка выключена: она изменила бы уже утверждённые числа. Утверждённых месяцев: {count}. Например (документ, месяц): {examples}. Чтобы её включить, верните эти листы в работу, затем включите привязку в списке привязок методики. Если у методики нет другой включённой привязки, до этого её следующую версию опубликовать нельзя.'),
+    (N'publish.warning.bindingAddedOff', N'kz', N'«{output}» шығысы {table}.{column} бағанына байланыстырылды, бірақ байланыстыру өшірулі: ол бекітілген сандарды өзгертер еді. Бекітілген айлар: {count}. Мысалы (құжат, ай): {examples}. Оны қосу үшін осы парақтарды жұмысқа қайтарып, содан кейін әдістеменің байланыстырулар тізімінде байланыстыруды қосыңыз. Әдістеменің басқа қосулы байланыстыруы болмаса, оған дейін келесі нұсқасын жариялау мүмкін емес.'),
+    (N'publish.warning.bindingAddedOffInUse', N'ru', N'Выход «{output}» привязан к столбцу {table}.{column}, но привязка выключена: некоторые листы сейчас заняты, поэтому проверить, утверждены ли они, не удалось. Занятых листов: {count}. Например (документ, месяц): {examples}. Подождите немного и включите привязку в списке привязок методики: проверка повторится.'),
+    (N'publish.warning.bindingAddedOffInUse', N'kz', N'«{output}» шығысы {table}.{column} бағанына байланыстырылды, бірақ байланыстыру өшірулі: кейбір парақтар қазір бос емес, сондықтан олардың бекітілгенін тексеру мүмкін болмады. Бос емес парақтар: {count}. Мысалы (құжат, ай): {examples}. Сәл күтіп, әдістеменің байланыстырулар тізімінде байланыстыруды қосыңыз: тексеру қайталанады.'),
+    (N'methodologies.switchedOffApproved', N'ru', N'{output} → {column}: выключена из-за утверждённых месяцев ({count})'),
+    (N'methodologies.switchedOffApproved', N'kz', N'{output} → {column}: бекітілген айларға байланысты өшірулі ({count})'),
+    (N'methodologies.switchedOffInUse', N'ru', N'{output} → {column}: выключена, листы сейчас заняты ({count})'),
+    (N'methodologies.switchedOffInUse', N'kz', N'{output} → {column}: өшірулі, парақтар қазір бос емес ({count})'),
+    (N'methodologies.switchedOffMonth', N'ru', N'Документ {document}, {period}'),
+    (N'methodologies.switchedOffMonth', N'kz', N'{document}-құжат, {period}'),
+    (N'methodologies.switchedOffMore', N'ru', N'и ещё {count}'),
+    (N'methodologies.switchedOffMore', N'kz', N'және тағы {count}'),
+    (N'methodologies.switchedOffOpenBindings', N'ru', N'Открыть привязки методики'),
+    (N'methodologies.switchedOffOpenBindings', N'kz', N'Әдістеменің байланыстыруларын ашу'),
     (N'err.ECR-CALC-0422.bindingChangesApproved', N'ru', N'Привязка выхода «{outputCode}» к столбцу «{columnCode}» не сохранена: она изменила бы уже утверждённые числа. Утверждённых месяцев: {count}. Например (лист, документ, месяц): {examples}. Знак (+) — копия листа. Верните эти листы в работу и сохраните привязку снова.'),
     (N'err.ECR-CALC-0422.bindingChangesApproved', N'kz', N'«{outputCode}» шығысын «{columnCode}» бағанына байланыстыру сақталмады: ол бекітілген сандарды өзгертер еді. Бекітілген айлар: {count}. Мысалы (парақ, құжат, ай): {examples}. (+) белгісі — парақтың көшірмесі. Осы парақтарды жұмысқа қайтарып, байланыстыруды қайта сақтаңыз.')
        ) AS v ([Key], Lang, Val)
@@ -21,6 +35,13 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'audit.operationLabel.CreatePublished', N'en', N'Create (published methodology)', 1),
     (N'audit.operationLabel.UpdatePublished', N'en', N'Update (published methodology)', 1),
     (N'audit.entityLabel.calc.MethodologyRowFilter', N'en', N'Methodology row filter', 1),
+    (N'publish.warning.bindingAddedOff', N'en', N'Output {output} is bound to column {table}.{column}, but the binding is switched off: it would change numbers that are already approved. Approved months: {count}. For example (document, month): {examples}. To switch it on, return these sheets to work, then switch the binding on in the list of bindings of the methodology. If the methodology has no other binding that is switched on, its next version cannot be published until then.', 1),
+    (N'publish.warning.bindingAddedOffInUse', N'en', N'Output {output} is bound to column {table}.{column}, but the binding is switched off: some sheets are in use right now, so it could not be checked whether they are approved. Sheets in use: {count}. For example (document, month): {examples}. Wait a moment, then switch the binding on in the list of bindings of the methodology: the check is repeated there.', 1),
+    (N'methodologies.switchedOffApproved', N'en', N'{output} → {column}: switched off because of approved months ({count})', 1),
+    (N'methodologies.switchedOffInUse', N'en', N'{output} → {column}: switched off, the sheets are in use now ({count})', 1),
+    (N'methodologies.switchedOffMonth', N'en', N'Document {document}, {period}', 1),
+    (N'methodologies.switchedOffMore', N'en', N'and {count} more', 1),
+    (N'methodologies.switchedOffOpenBindings', N'en', N'Open the bindings of the methodology', 1),
     (N'err.ECR-CALC-0422.bindingChangesApproved', N'en', N'The binding of output "{outputCode}" to column "{columnCode}" was not saved: it would change numbers that are already approved. Approved months: {count}. For example (sheet, document, month): {examples}. The sign (+) marks a copy of a sheet. Return these sheets to work, then save the binding again.', 1)
        ) AS v ([Key], Lang, Val, Scope)
 OPTION (RECOMPILE);

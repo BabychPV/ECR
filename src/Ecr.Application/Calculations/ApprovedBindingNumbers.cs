@@ -39,9 +39,6 @@ internal static partial class ApprovedBindingNumbers
     /// <summary>How many submitted sheets are locked by one statement; all of them are locked, portion after portion, in the same order.</summary>
     public const int LockPortion = 500;
 
-    /// <summary>How many lines a publication writes to the log.</summary>
-    public const int MaxLoggedBindings = 50;
-
     /// <summary>Approved sheets whose numbers the change would alter. Call inside the transaction of the save, before it saves.</summary>
     /// <param name="store">Months of the table.</param>
     /// <param name="gate">Locks of sheets; <c>null</c> - states are read without waiting (tests).</param>
@@ -51,11 +48,28 @@ internal static partial class ApprovedBindingNumbers
     public static async Task<IReadOnlyList<SignedSheetMonth>> FindAsync(
         IBindingMonthStore store, ISheetEditGate? gate, BindingNumbersQuestion change, CancellationToken ct)
     {
+        var look = await LookAsync(store, gate, change, ct).ConfigureAwait(false);
+        if (look.Approved.Count == 0 && look.Refusal is { } busy)
+        {
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(busy);
+        }
+
+        return look.Approved;
+    }
+
+    /// <summary>The same question without a refusal: a sheet that could not be locked is named separately from the approved ones.</summary>
+    /// <param name="store">Months of the table.</param>
+    /// <param name="gate">Locks of sheets; <c>null</c> - states are read without waiting (tests).</param>
+    /// <param name="change">The change.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public static async Task<SignedSheetLook> LookAsync(
+        IBindingMonthStore store, ISheetEditGate? gate, BindingNumbersQuestion change, CancellationToken ct)
+    {
         var signed = await store.ListSignedWithNumbersAsync(change, ct).ConfigureAwait(false);
         var approved = signed.Where(s => s.Approved).ToList();
         if (approved.Count > 0 || gate is null)
         {
-            return approved;
+            return new SignedSheetLook(approved, [], null);
         }
 
         foreach (var portion in signed.Chunk(LockPortion))
@@ -65,21 +79,29 @@ internal static partial class ApprovedBindingNumbers
                     [.. portion.Select(s => new SheetEditTarget(s.DocumentId, s.PeriodKey, s.SheetDefId, s.SheetCopyId, s.TemplateVersionId))],
                     ct)
                 .ConfigureAwait(false);
+            var inUse = new List<SignedSheetMonth>();
+            Exception? refusal = null;
             for (var i = 0; i < portion.Length; i++)
             {
                 if ((entries[i].StructureRefusal ?? entries[i].SheetRefusal) is { } busy)
                 {
-                    System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(busy);
+                    inUse.Add(portion[i]);
+                    refusal ??= busy;
                 }
-
-                if (entries[i].Status == DocumentStatus.Approved)
+                else if (entries[i].Status == DocumentStatus.Approved)
                 {
                     approved.Add(portion[i] with { Approved = true });
                 }
             }
+
+            // The answer is known: the sheets of the next portions are not waited for.
+            if (approved.Count > 0 || inUse.Count > 0)
+            {
+                return new SignedSheetLook(approved, inUse, refusal);
+            }
         }
 
-        return approved;
+        return new SignedSheetLook([], [], null);
     }
 
     /// <summary>
@@ -156,48 +178,6 @@ internal static partial class ApprovedBindingNumbers
             });
     }
 
-    /// <summary>
-    /// A publication adds bindings without a refusal: the log says which approved months they reach. Never throws: the publication is
-    /// already saved.
-    /// </summary>
-    /// <param name="store">Months of the table; <c>null</c> - nothing is done.</param>
-    /// <param name="log">Logger; <c>null</c> - nothing is done.</param>
-    /// <param name="methodologyCode">Methodology.</param>
-    /// <param name="methodologyId">Its identifier.</param>
-    /// <param name="version">Published version.</param>
-    /// <param name="added">How many bindings the publication added.</param>
-    /// <param name="ct">Cancellation token.</param>
-    public static async Task LogPublicationAsync(
-        IBindingMonthStore? store, ILogger? log, string methodologyCode, int methodologyId, string version, int added, CancellationToken ct)
-    {
-        if (store is null || log is null || added <= 0)
-        {
-            return;
-        }
-
-        try
-        {
-            foreach (var line in await store.ListApprovedOfAddedAsync(methodologyId, added, MaxLoggedBindings, ct).ConfigureAwait(false))
-            {
-                LogApprovedMonths(
-                    log, methodologyCode, version, line.OutputCode, line.TableCode, line.ColumnCode, line.ApprovedMonths, line.WithNumbers,
-                    line.Examples);
-            }
-        }
-#pragma warning disable CA1031 // The publication is saved: a failed look into the approved months must not turn it into an error.
-        catch (Exception ex) when (ex is not OutOfMemoryException)
-#pragma warning restore CA1031
-        {
-            LogFailed(log, ex, methodologyCode, version);
-        }
-    }
-
-    [LoggerMessage(EventId = 7346, Level = LogLevel.Warning,
-        Message = "Publication of methodology {Methodology} version {Version} bound output {Output} to column {Table}.{Column}, whose sheet is approved in {ApprovedMonths} months; in {WithNumbers} of them the shown number changes at once. First months: {Examples}.")]
-    private static partial void LogApprovedMonths(
-        ILogger logger, string methodology, string version, string output, string table, string column, int approvedMonths, int withNumbers,
-        string examples);
-
     [LoggerMessage(EventId = 7349, Level = LogLevel.Warning,
         Message = "The binding of output {Output} to column {ColumnDefId} was saved while sheets were being approved: {Months} approved months may show another number than the approved one. First (document, month): {Examples}.")]
     private static partial void LogApprovedDuringSave(ILogger logger, string output, int columnDefId, int months, string examples);
@@ -205,8 +185,11 @@ internal static partial class ApprovedBindingNumbers
     [LoggerMessage(EventId = 7350, Level = LogLevel.Error,
         Message = "A change of bindings is saved, but the approved months could not be read again: an approval during the save would not be named.")]
     private static partial void LogLookFailed(ILogger logger, Exception exception);
-
-    [LoggerMessage(EventId = 7347, Level = LogLevel.Error,
-        Message = "Methodology {Methodology} version {Version} is published, but the approved months of its new bindings could not be read.")]
-    private static partial void LogFailed(ILogger logger, Exception exception, string methodology, string version);
 }
+
+/// <summary>What the look into the signed sheets found.</summary>
+/// <param name="Approved">Approved sheets whose numbers the change would alter.</param>
+/// <param name="InUse">Submitted sheets that somebody is submitting, approving or saving now: their state is not known.</param>
+/// <param name="Refusal">Why the first of them could not be locked.</param>
+internal sealed record SignedSheetLook(
+    IReadOnlyList<SignedSheetMonth> Approved, IReadOnlyList<SignedSheetMonth> InUse, Exception? Refusal);

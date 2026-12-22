@@ -110,40 +110,6 @@ public sealed class BindingMonthStore(EcrDbContext db) : IBindingMonthStore
             .SingleAsync(ct)
             .ConfigureAwait(false) == 1;
 
-    /// <inheritdoc />
-    public async Task<IReadOnlyList<AddedBindingApprovedMonths>> ListApprovedOfAddedAsync(
-        int methodologyId, int added, int max, CancellationToken ct)
-        => await db.Database
-            .SqlQuery<AddedBindingApprovedMonths>(FormattableStringFactory.Create($$"""
-                SELECT m.TableCode AS TableCode, m.ColumnCode AS ColumnCode, m.OutputCode AS OutputCode,
-                       COUNT(*) AS ApprovedMonths, SUM(m.HasNumber) AS WithNumbers,
-                       CONCAT(MAX(CASE WHEN m.Ord = 1 THEN {{Example("")}} END), MAX(CASE WHEN m.Ord = 2 THEN {{Example(", ")}} END),
-                              MAX(CASE WHEN m.Ord = 3 THEN {{Example(", ")}} END)) AS Examples
-                  FROM (SELECT s.BindingId AS BindingId, s.TableCode AS TableCode, s.ColumnCode AS ColumnCode, s.OutputCode AS OutputCode,
-                               s.DocumentId AS DocumentId, s.PeriodKey AS PeriodKey,
-                               ROW_NUMBER() OVER (PARTITION BY s.BindingId ORDER BY s.DocumentId, s.PeriodKey) AS Ord,
-                               CASE WHEN EXISTS (SELECT 1
-                                                   FROM {{CurrentResultsOf("s")}}
-                                                  WHERE {{OfTable("s.TableDefId")}}
-                                                    AND v.MethodologyId = {1} AND cr.OutputCode = s.OutputCode)
-                                    THEN 1 ELSE 0 END AS HasNumber
-                          FROM (SELECT DISTINCT n.Id AS BindingId, n.TableDefId AS TableDefId, td.Code AS TableCode, cd.Code AS ColumnCode,
-                                       n.OutputCode AS OutputCode, a.DocumentId AS DocumentId, a.PeriodKey AS PeriodKey
-                                  FROM (SELECT TOP ({0}) b.Id, b.TableDefId, b.ColumnDefId, b.OutputCode
-                                          FROM cfg.CalculationBinding AS b
-                                         WHERE b.MethodologyId = {1}
-                                         ORDER BY b.Id DESC) AS n
-                                  JOIN cfg.ColumnDef AS cd ON cd.Id = n.ColumnDefId
-                                  JOIN {{SheetOfTable}} ON td.Id = n.TableDefId
-                                  JOIN wf.ApprovalState AS a ON a.SheetDefId = sd.Id AND a.Status = 2
-                                 WHERE {{StaleBindingChanges.NoSnapshot("a.PeriodKey")}}) AS s) AS m
-                 GROUP BY m.BindingId, m.TableCode, m.ColumnCode, m.OutputCode
-                """, added, methodologyId))
-            .OrderBy(m => m.TableCode).ThenBy(m => m.ColumnCode).ThenBy(m => m.OutputCode)
-            .Take(max)
-            .ToListAsync(ct)
-            .ConfigureAwait(false);
-
     /// <summary>The table with its sheet, when the version has approval at all: without it an old state locks nothing.</summary>
     private const string SheetOfTable =
         "(cfg.TableDef AS td JOIN cfg.SheetDef AS sd ON sd.Id = td.SheetDefId "
@@ -161,8 +127,6 @@ public sealed class BindingMonthStore(EcrDbContext db) : IBindingMonthStore
           ON cr.CalculationRunId = r.Id AND cr.PeriodKey = {month}.PeriodKey AND cr.DocumentId = {month}.DocumentId
         JOIN calc.MethodologyVersion AS v ON v.Id = cr.MethodologyVersionId AND d.Id = {month}.DocumentId
         """;
-
-    private static string Example(string before) => $"CONCAT(N'{before}document ', m.DocumentId, N' month ', m.PeriodKey)";
 
     private static string OfTable(string tableDefId) => $"""
         (cr.TableInstanceId IS NULL
