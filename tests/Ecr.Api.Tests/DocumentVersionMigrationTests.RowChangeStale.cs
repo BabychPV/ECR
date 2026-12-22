@@ -179,6 +179,53 @@ public sealed partial class DocumentVersionMigrationTests
     }
 
     /// <summary>
+    /// A month that may not be recalculated stays "up to date" when the target version only adds an empty template row: its numbers
+    /// were right for the version they were approved in. In a month that may be recalculated the same row counts and is queued.
+    /// </summary>
+    /// <param name="month">State of the month at the migration.</param>
+    /// <remarks>
+    /// A migration that adds a row to an approved sheet is refused (409, <c>sheetsLocked</c>). A fully approved month gets a row only
+    /// in a table of a sheet outside the composition of the document - that is the approved case here.
+    /// </remarks>
+    [Theory]
+    [InlineData("open")]
+    [InlineData("closed")]
+    [InlineData("approved")]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-stale-on-row-delete")]
+    public async Task Added_template_row_marks_only_a_month_that_may_be_recalculated(string month)
+    {
+        var approved = month == "approved";
+        var s = await ArrangeAsync(Target.OnlyLabels, submitted: approved, approved: approved).ConfigureAwait(true);
+        await ProjectWindowAsync(s, open: month != "closed").ConfigureAwait(true);
+        var counted = await AddFormulaSheetAsync(
+            s, "CNT", sourceRows: ["R1", "R3"], targetRows: ["R1", "R2", "R3"], included: !approved).ConfigureAwait(true);
+        await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
+        var version = await ResultVersionAsync(db).ConfigureAwait(true);
+        try
+        {
+            await ResultRunAsync(db, s, version, DateTime.UtcNow.AddHours(-1)).ConfigureAwait(true);
+
+            var jobs = await MigrateRecordingJobsAsync(s).ConfigureAwait(true);
+
+            Assert.Equal(3, await db.TableRows.AsNoTracking()
+                .CountAsync(r => r.PeriodKeyValue == s.Doc.PeriodKey.Value && r.TableInstanceId == counted.InstanceId)
+                .ConfigureAwait(true));
+            var recalculable = month == "open";
+            Assert.Equal(recalculable, await ResultsStaleAsync(db, s).ConfigureAwait(true));
+            Assert.Equal(recalculable ? 1 : 0, (await RowJournalAsync(db, s.Doc.DocumentId).ConfigureAwait(true)).Count);
+            Assert.Equal(
+                recalculable,
+                jobs.Calls.Any(c => c.TargetKey == CalculationTrigger.AutoTargetOf(s.Doc.DocumentId, s.Doc.PeriodKey)));
+        }
+        finally
+        {
+            await SupersedeRunsAsync(db, s).ConfigureAwait(true);
+        }
+    }
+
+    /// <summary>
     /// The only period of the scenario is closed for input; the project window decides whether it may be recalculated
     /// (the same set-up as the test of a closed period after a formula migration).
     /// </summary>
@@ -298,7 +345,7 @@ public sealed partial class DocumentVersionMigrationTests
     /// </summary>
     private async Task<FormulaSheet> AddFormulaSheetAsync(
         Scenario s, string code, bool approved = false, bool inTarget = true, string expression = "2 * 21",
-        string[]? sourceRows = null, string[]? targetRows = null)
+        string[]? sourceRows = null, string[]? targetRows = null, bool included = true)
     {
         await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
         var rows = sourceRows ?? ["R1"];
@@ -307,9 +354,12 @@ public sealed partial class DocumentVersionMigrationTests
             ? await AddFormulaStructureAsync(db, s.TargetVersionId, code, targetRows ?? rows, expression).ConfigureAwait(false)
             : default;
 
-        var document = await db.Documents.Include(d => d.Sheets).SingleAsync(d => d.Id == s.Doc.DocumentId).ConfigureAwait(false);
-        document.IncludeSheet(source.Sheet);
-        await db.SaveChangesAsync().ConfigureAwait(false);
+        if (included)
+        {
+            var document = await db.Documents.Include(d => d.Sheets).SingleAsync(d => d.Id == s.Doc.DocumentId).ConfigureAwait(false);
+            document.IncludeSheet(source.Sheet);
+            await db.SaveChangesAsync().ConfigureAwait(false);
+        }
 
         var loader = new BulkCellLoader(sql.ConnectionString, 1000);
         var instanceId = await loader.ReserveIdsAsync("doc.TableInstanceSeq", 1, CancellationToken.None).ConfigureAwait(false);
