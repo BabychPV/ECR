@@ -7,19 +7,30 @@ namespace Ecr.Infrastructure.Persistence;
 
 /// <summary>
 /// Moves the manual marks (<c>doc.CellFormulaOverride</c>) that were left at the opened month to the month the value is kept
-/// in (year layout). Runs at every start; the second run finds nothing to move.
+/// in (year layout). The second run finds nothing to move.
 /// </summary>
 /// <remarks>
-/// Only where the owner's value is STILL manual. ⛔ Where the recalculation has already written the computed number over it, the
-/// mark is not moved: it would freeze that number as if a person had typed it. Those marks stay as they are (nothing reads
-/// them), and <c>tools/diagnostics/override-marks-lost-values.sql</c> lists them with the lost value for a person to decide.
-/// No value is changed here, so an approved month keeps its numbers.
+/// <para>
+/// Before the first job that could meet such a mark, in every process that runs jobs: the start of the application, the start
+/// of a worker (the two start side by side), and the return of a year from the archive, before its project is opened.
+/// </para>
+/// <para>
+/// ⛔ Only where the owner's value is STILL manual, and that is asked again under the locks a recalculation takes in the same
+/// order: first the owner's mark (a range lock on the missing key), then the cell. A recalculation in flight either commits
+/// first, and its number is seen here as computed, or waits and then finds the mark. A mark put next to a computed number
+/// would freeze that number as if a person had typed it.
+/// </para>
+/// <para>
+/// Marks whose value has been overwritten stay as they are (nothing reads them);
+/// <c>tools/diagnostics/override-marks-lost-values.sql</c> lists them with the lost value for a person to decide. No value is
+/// changed here, so an approved month keeps its numbers.
+/// </para>
 /// </remarks>
 /// <param name="db">Context.</param>
-/// <param name="logger">Start-up log; <c>null</c> - none.</param>
+/// <param name="logger">Log; <c>null</c> - none.</param>
 public sealed partial class OverrideMarkOwnerRepair(EcrDbContext db, ILogger? logger = null)
 {
-    /// <summary>Marks at a month that does not own their column, with the owner's cell. The diagnostics script has the same text.</summary>
+    /// <summary>Marks at a month that does not own their column, with the owner's cell. The diagnostics script asks the same.</summary>
     internal const string Misplaced = """
             SELECT o.PeriodKey AS OpenedPeriod, o.TableRowId AS OpenedRowId, o.ColumnDefId, o.Reason, o.SetByUserId, o.SetAt,
                    ow.PeriodKey AS OwnerPeriod, oi.Id AS OwnerInstanceId, orw.Id AS OwnerRowId,
@@ -58,11 +69,22 @@ public sealed partial class OverrideMarkOwnerRepair(EcrDbContext db, ILogger? lo
         SELECT m.OpenedPeriod, m.OpenedRowId, m.ColumnDefId, m.Reason, m.SetByUserId, m.SetAt, m.OwnerPeriod, m.OwnerInstanceId,
                m.OwnerRowId, m.StillManual
           FROM ({Misplaced}) AS m;
-        SELECT @left = COUNT(*) FROM @misplaced WHERE StillManual = 0;
         SELECT @moved = COUNT(*) FROM @misplaced WHERE StillManual = 1;
         IF @moved > 0
         BEGIN
+            DECLARE @locked int;
             BEGIN TRANSACTION;
+            SELECT @locked = COUNT(*)
+              FROM @misplaced AS m
+              INNER LOOP JOIN doc.CellFormulaOverride AS o WITH (UPDLOCK, HOLDLOCK)
+                 ON o.PeriodKey = m.OwnerPeriod AND o.TableRowId = m.OwnerRowId AND o.ColumnDefId = m.ColumnDefId
+             WHERE m.StillManual = 1;
+            UPDATE m SET StillManual = CASE WHEN v.IsCalculated = 0 AND v.IsEmpty = 0 THEN 1 ELSE 0 END
+              FROM @misplaced AS m
+              LEFT LOOP JOIN doc.CellValue AS v WITH (UPDLOCK, HOLDLOCK)
+                ON v.PeriodKey = m.OwnerPeriod AND v.TableRowId = m.OwnerRowId AND v.ColumnDefId = m.ColumnDefId
+             WHERE m.StillManual = 1;
+            SELECT @moved = COUNT(*) FROM @misplaced WHERE StillManual = 1;
             -- One cell may have been typed over from several months: the latest reason is the one of the value.
             INSERT INTO doc.CellFormulaOverride
                    (PeriodKey, TableRowId, ColumnDefId, TableInstanceId, Reason, SetByUserId, SetAt, SourceKind, BindingId)
@@ -77,43 +99,104 @@ public sealed partial class OverrideMarkOwnerRepair(EcrDbContext db, ILogger? lo
              WHERE m.StillManual = 1;
             COMMIT;
         END;
+        SELECT @left = COUNT(*) FROM @misplaced WHERE StillManual = 0;
         """;
 
-    /// <summary>Moves the marks. A failure is logged and does not stop the start: the next one repeats it.</summary>
+    /// <summary>What is still to move, for the log and the health page.</summary>
+    private const string Waiting = $"SELECT TOP (20) DocumentId, RowKey, ColumnDefId, OwnerPeriod, OpenedPeriod FROM ({Misplaced}) AS m WHERE StillManual = 1";
+
+    /// <summary>Pauses between the attempts: a deadlock or a busy table passes, a longer trouble is for a person.</summary>
+    private static readonly TimeSpan[] Pauses = [TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(3), TimeSpan.FromSeconds(9)];
+
+    /// <summary>Tests only: runs after the first reading, before the locks (a recalculation that writes in between).</summary>
+    internal string BeforeLocks { get; init; } = string.Empty;
+
+    /// <summary>Tests only: replaces the pauses between the attempts.</summary>
+    internal IReadOnlyList<TimeSpan> AttemptPauses { get; init; } = Pauses;
+
+    /// <summary>Moves the marks, one command when there is nothing to move; an error is thrown after the last attempt.</summary>
     /// <param name="ct">Cancellation.</param>
-    /// <returns>Marks moved, and marks left because their value has been overwritten.</returns>
-    public async Task<(int Moved, int Left)> RunAsync(CancellationToken ct)
+    /// <returns>Marks moved, and marks left because their value is a computed one.</returns>
+    public async Task<(int Moved, int Left)> MoveAsync(CancellationToken ct)
     {
-        try
+        for (var attempt = 0; ; attempt++)
         {
-            var moved = new SqlParameter("@moved", SqlDbType.Int) { Direction = ParameterDirection.Output };
-            var left = new SqlParameter("@left", SqlDbType.Int) { Direction = ParameterDirection.Output };
-            await db.Database.ExecuteSqlRawAsync(Move, [moved, left], ct).ConfigureAwait(false);
-
-            var result = ((int)moved.Value, (int)left.Value);
-            if (logger is not null && result != (0, 0))
+            try
             {
-                LogRepaired(logger, result.Item1, result.Item2);
-            }
+                var moved = new SqlParameter("@moved", SqlDbType.Int) { Direction = ParameterDirection.Output };
+                var left = new SqlParameter("@left", SqlDbType.Int) { Direction = ParameterDirection.Output };
+                await db.Database.ExecuteSqlRawAsync(
+                        BeforeLocks.Length == 0 ? Move : Move.Replace("BEGIN TRANSACTION;", BeforeLocks + "BEGIN TRANSACTION;", StringComparison.Ordinal),
+                        [moved, left], ct)
+                    .ConfigureAwait(false);
 
-            return result;
-        }
-        catch (Exception ex) when (ex is System.Data.Common.DbException or Microsoft.EntityFrameworkCore.Storage.RetryLimitExceededException)
-        {
-            if (logger is not null)
+                var result = ((int)moved.Value, (int)left.Value);
+                if (logger is not null && result != (0, 0))
+                {
+                    LogRepaired(logger, result.Item1, result.Item2);
+                }
+
+                return result;
+            }
+            catch (Exception ex) when (IsDatabase(ex) && attempt < AttemptPauses.Count)
             {
-                LogFailed(logger, ex.Message);
+                await Task.Delay(AttemptPauses[attempt], ct).ConfigureAwait(false);
             }
-
-            return (0, 0);
         }
     }
 
-    [LoggerMessage(Level = LogLevel.Warning,
-        Message = "Manual marks moved to the month of their value: {Moved}. Manual values overwritten by the recalculation, to be checked by a person: {Left} (tools/diagnostics/override-marks-lost-values.sql).")]
-    private static partial void LogRepaired(ILogger logger, int moved, int left);
+    /// <summary>The same for a start: a failure is logged with the marks and does not stop the start.</summary>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns><c>null</c> - done; otherwise the error.</returns>
+    public async Task<string?> TryMoveAsync(CancellationToken ct)
+    {
+        try
+        {
+            await MoveAsync(ct).ConfigureAwait(false);
+            return null;
+        }
+        catch (Exception ex) when (IsDatabase(ex))
+        {
+            if (logger is not null)
+            {
+                LogFailed(logger, ex.Message, await WaitingTextAsync(ct).ConfigureAwait(false));
+            }
+
+            return ex.Message;
+        }
+    }
+
+    /// <summary>How many marks still wait to be moved (at most 20 are counted).</summary>
+    /// <param name="ct">Cancellation.</param>
+    public async Task<int> CountWaitingAsync(CancellationToken ct) => (await WaitingAsync(ct).ConfigureAwait(false)).Count;
+
+    private Task<List<WaitingMark>> WaitingAsync(CancellationToken ct)
+        => db.Database.SqlQueryRaw<WaitingMark>(Waiting).ToListAsync(ct);
+
+    private async Task<string> WaitingTextAsync(CancellationToken ct)
+    {
+        try
+        {
+            var marks = await WaitingAsync(ct).ConfigureAwait(false);
+            return string.Join("; ", marks.Select(m =>
+                $"document {m.DocumentId}, row {m.RowKey}, column {m.ColumnDefId}, month {m.OwnerPeriod} (typed in {m.OpenedPeriod})"));
+        }
+        catch (Exception ex) when (IsDatabase(ex))
+        {
+            return "could not be read";
+        }
+    }
+
+    private static bool IsDatabase(Exception ex)
+        => ex is System.Data.Common.DbException or Microsoft.EntityFrameworkCore.Storage.RetryLimitExceededException;
+
+    private sealed record WaitingMark(long DocumentId, string RowKey, int ColumnDefId, int OwnerPeriod, int OpenedPeriod);
 
     [LoggerMessage(Level = LogLevel.Warning,
-        Message = "Manual marks were not moved to the month of their value ({Error}); the next start repeats it.")]
-    private static partial void LogFailed(ILogger logger, string error);
+        Message = "Manual marks moved to the month of their value: {Moved}. Marks whose value is a computed one, to be checked by a person: {Left} (tools/diagnostics/override-marks-lost-values.sql).")]
+    private static partial void LogRepaired(ILogger logger, int moved, int left);
+
+    [LoggerMessage(Level = LogLevel.Error,
+        Message = "Manual marks were NOT moved to the month of their value ({Error}): the next recalculation may overwrite these manual values: {Marks}. Remove the cause and restart the service; it repeats the move before it takes jobs.")]
+    private static partial void LogFailed(ILogger logger, string error, string marks);
 }

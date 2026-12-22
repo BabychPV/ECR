@@ -1,7 +1,11 @@
 // tests/Ecr.Api.Tests/YearLayoutOpenAndEditSqlTests.ManualOverFormula.cs
+using System.Data.Common;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Ecr.Api.Health;
+using Ecr.Application.Common;
+using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.Enums;
@@ -9,6 +13,10 @@ using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Persistence;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.Extensions.Diagnostics.HealthChecks;
+using Microsoft.Extensions.Logging;
+using NSubstitute;
 using Xunit;
 
 namespace Ecr.Api.Tests;
@@ -343,7 +351,7 @@ public sealed partial class YearLayoutOpenAndEditSqlTests
             // does not take the mark of the copy for a misplaced one.
             Assert.Null(await OriginalReasonAsync(client, s, column).ConfigureAwait(true));
             Assert.Equal("measured", await ReasonOfInstanceAsync(client, s, instance, column).ConfigureAwait(true));
-            await new OverrideMarkOwnerRepair(db).RunAsync(CancellationToken.None).ConfigureAwait(true);
+            await new OverrideMarkOwnerRepair(db).MoveAsync(CancellationToken.None).ConfigureAwait(true);
             Assert.Equal([Jan], await MarkedMonthsAsync(s, column).ConfigureAwait(true));
 
             var december = (await RowAsync(client, app, s, await OriginalInstanceAsync(s, Dec).ConfigureAwait(true)).ConfigureAwait(true));
@@ -416,11 +424,12 @@ public sealed partial class YearLayoutOpenAndEditSqlTests
                 .ConfigureAwait(true);
 
             var before = await ReportAsync(s).ConfigureAwait(true);
-            var (moved, left) = await new OverrideMarkOwnerRepair(db).RunAsync(CancellationToken.None).ConfigureAwait(true);
+            var (moved, left) = await new OverrideMarkOwnerRepair(db).MoveAsync(CancellationToken.None).ConfigureAwait(true);
             var after = await ReportAsync(s).ConfigureAwait(true);
-            var again = await new OverrideMarkOwnerRepair(db).RunAsync(CancellationToken.None).ConfigureAwait(true);
+            var again = await new OverrideMarkOwnerRepair(db).MoveAsync(CancellationToken.None).ConfigureAwait(true);
 
-            Assert.Equal((before.ToMove, before.Overwritten), (moved, left));
+            Assert.Equal(before.ToMove, moved);
+            Assert.True(left >= before.Overwritten, $"{left} left, {before.Overwritten} listed");
             Assert.Equal((0, left), again);
             Assert.Equal([Nov], await MarkedMonthsAsync(s, kept).ConfigureAwait(true));
             Assert.Equal([Dec], await MarkedMonthsAsync(s, lost).ConfigureAwait(true));
@@ -429,20 +438,224 @@ public sealed partial class YearLayoutOpenAndEditSqlTests
             // The person reads: which cell, which month, what it was, whose it was.
             Assert.Equal([$"{s.RowKey}|{s.Codes[lost]}|{Jan}|{Dec}|50|measured|{s.UserName}"], before.Lines);
             Assert.Equal(before.Lines, after.Lines);
+
+            // A person restores the formula in the month of the value: nothing is lost, nothing to list.
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                INSERT INTO aud.CellChange (ChangedAt, PeriodKey, DocumentId, TableRowId, RowKey, ColumnDefId, OldValue, ChangedByUserId, Origin)
+                SELECT DATEADD(MINUTE, 1, a.ChangedAt), a.PeriodKey, a.DocumentId, a.TableRowId, a.RowKey, a.ColumnDefId, a.NewValue, 1, N'FormulaRestored'
+                  FROM aud.CellChange AS a WHERE a.DocumentId = {s.Doc.DocumentId} AND a.ColumnDefId = {lostId} AND a.Origin = N'FormulaOverride'
+                """).ConfigureAwait(true);
+            Assert.Empty((await ReportAsync(s).ConfigureAwait(true)).Lines);
         }
         finally
         {
-            await using (var db = s.Builder.CreateContext())
-            {
-                var columnIds = new[] { s.Ids[kept], s.Ids[lost] };
-                await db.CellFormulaOverrides.Where(o => columnIds.Contains(o.ColumnDefId)).ExecuteDeleteAsync().ConfigureAwait(true);
-            }
-
+            await DeleteMarksAsync(s, kept, lost).ConfigureAwait(true);
             await CleanUpAsync(s).ConfigureAwait(true);
         }
     }
 
+    /// <summary>
+    /// A recalculation writes its number between the reading of the marks and their move: the mark is not put next to it, or
+    /// the computed number would stay for good as if a person had typed it.
+    /// </summary>
+    [Fact]
+    public async Task A_mark_is_not_moved_to_a_number_computed_in_the_meantime()
+    {
+        var (s, column) = await ArrangeMisplacedAsync().ConfigureAwait(true);
+        try
+        {
+            var columnId = s.Ids[column];
+            await using var db = s.Builder.CreateContext();
+            await new OverrideMarkOwnerRepair(db)
+            {
+                BeforeLocks = $"UPDATE doc.CellValue SET ValueNumeric = 77, IsCalculated = 1 WHERE PeriodKey = {Nov} AND ColumnDefId = {columnId};",
+            }.MoveAsync(CancellationToken.None).ConfigureAwait(true);
+
+            Assert.Equal([Dec], await MarkedMonthsAsync(s, column).ConfigureAwait(true));
+            Assert.Equal((Computed, true), await CellAsync(s, column).ConfigureAwait(true));
+        }
+        finally
+        {
+            await DeleteMarksAsync(s, column).ConfigureAwait(true);
+            await CleanUpAsync(s).ConfigureAwait(true);
+        }
+    }
+
+    /// <summary>
+    /// A recalculation that has the cell locked commits first: the move waits for it and sees its number. The other way round
+    /// is the lock the recalculation itself takes on the marks (<c>FormulaOverrideRecalculationRaceTests</c>).
+    /// </summary>
+    [Fact]
+    public async Task The_move_waits_for_a_recalculation_that_is_writing_the_cell()
+    {
+        var (s, column) = await ArrangeMisplacedAsync().ConfigureAwait(true);
+        try
+        {
+            var columnId = s.Ids[column];
+            await using var writer = s.Builder.CreateContext();
+            await using var transaction = await writer.Database.BeginTransactionAsync().ConfigureAwait(true);
+            await writer.CellValues.Where(c => c.PeriodKeyValue == Nov && c.ColumnDefId == columnId)
+                .ExecuteUpdateAsync(c => c.SetProperty(x => x.ValueNumeric, Computed).SetProperty(x => x.IsCalculated, true))
+                .ConfigureAwait(true);
+
+            await using var db = s.Builder.CreateContext();
+            var move = new OverrideMarkOwnerRepair(db).MoveAsync(CancellationToken.None);
+            await Task.Delay(1_000).ConfigureAwait(true);
+            Assert.False(move.IsCompleted);
+            await transaction.CommitAsync().ConfigureAwait(true);
+            await move.ConfigureAwait(true);
+
+            Assert.Equal([Dec], await MarkedMonthsAsync(s, column).ConfigureAwait(true));
+        }
+        finally
+        {
+            await DeleteMarksAsync(s, column).ConfigureAwait(true);
+            await CleanUpAsync(s).ConfigureAwait(true);
+        }
+    }
+
+    /// <summary>The start of the application moves the mark before its first job: a change of the input leaves the value alone.</summary>
+    [Fact]
+    public async Task The_start_protects_a_manual_value_whose_mark_lies_in_another_month()
+    {
+        var (s, column) = await ArrangeMisplacedAsync().ConfigureAwait(true);
+        try
+        {
+            using var app = Boot(Shape.Year);
+            using var client = await SignInAsync(app, s).ConfigureAwait(true);
+            Assert.Equal([Nov], await MarkedMonthsAsync(s, column).ConfigureAwait(true));
+            await SaveFromAsync(client, s, Dec, "M11", "12").ConfigureAwait(true);
+            await JobsDoneAsync(s).ConfigureAwait(true);
+            Assert.Equal((50m, false), await CellAsync(s, column).ConfigureAwait(true));
+        }
+        finally
+        {
+            await DeleteMarksAsync(s, column).ConfigureAwait(true);
+            await CleanUpAsync(s).ConfigureAwait(true);
+        }
+    }
+
+    /// <summary>One error passes unnoticed; a lasting one is logged with the cells and shown on the health page until it is over.</summary>
+    [Fact]
+    public async Task A_failed_move_is_repeated_and_then_shown_on_the_health_page()
+    {
+        var (s, column) = await ArrangeMisplacedAsync().ConfigureAwait(true);
+        try
+        {
+            var status = new OverrideMarkRepairStatus();
+            var log = new ListLogger();
+            await using (var broken = sql.CreateContext(new FailingMove(int.MaxValue)))
+            {
+                var repair = new OverrideMarkOwnerRepair(broken, log) { AttemptPauses = [TimeSpan.Zero, TimeSpan.Zero] };
+                status.Set(await repair.TryMoveAsync(CancellationToken.None).ConfigureAwait(true));
+            }
+
+            Assert.True(status.Failed);
+            Assert.Contains(
+                $"document {s.Doc.DocumentId}, row {s.RowKey}, column {s.Ids[column]}, month {Nov} (typed in {Dec})",
+                Assert.Single(log.Lines), StringComparison.Ordinal);
+
+            await using var db = sql.CreateContext();
+            Assert.Equal(HealthStatus.Degraded, (await HealthAsync(status, db).ConfigureAwait(true)).Status);
+
+            await using (var shaky = sql.CreateContext(new FailingMove(times: 1)))
+            {
+                await new OverrideMarkOwnerRepair(shaky) { AttemptPauses = [TimeSpan.Zero] }
+                    .MoveAsync(CancellationToken.None).ConfigureAwait(true);
+            }
+
+            Assert.Equal([Nov], await MarkedMonthsAsync(s, column).ConfigureAwait(true));
+            Assert.Equal(HealthStatus.Healthy, (await HealthAsync(status, db).ConfigureAwait(true)).Status);
+        }
+        finally
+        {
+            await DeleteMarksAsync(s, column).ConfigureAwait(true);
+            await CleanUpAsync(s).ConfigureAwait(true);
+        }
+    }
+
+    [Fact]
+    public async Task Nothing_to_move_costs_one_command()
+    {
+        var counter = new FailingMove(times: 0);
+        await using var db = sql.CreateContext(counter);
+        await new OverrideMarkOwnerRepair(db).MoveAsync(CancellationToken.None).ConfigureAwait(true);
+        Assert.Equal(1, counter.Commands);
+    }
+
     // ───────────────────────────── helpers ─────────────────────────────
+
+    /// <summary>A manual 50 in November whose mark lies in December, as the versions before left it.</summary>
+    private async Task<(Scenario Scenario, string Column)> ArrangeMisplacedAsync()
+    {
+        var (s, column) = await ArrangeFormulaAsync(Shape.Year, Replaced.MonthColumn).ConfigureAwait(false);
+        using (var app = Boot(Shape.Year))
+        using (var client = await SignInAsync(app, s).ConfigureAwait(false))
+        {
+            var row = (await OpenAsync(client, s, Dec).ConfigureAwait(false))[s.RowKey];
+            await ExpectOkAsync(TypeOverAsync(client, s, Dec, row, column, "50")).ConfigureAwait(false);
+            await JobsDoneAsync(s).ConfigureAwait(false);
+        }
+
+        await using var db = s.Builder.CreateContext();
+        await LeaveMarksAtAsync(db, s, Dec).ConfigureAwait(false);
+        Assert.Equal([Dec], await MarkedMonthsAsync(s, column).ConfigureAwait(false));
+        return (s, column);
+    }
+
+    private static async Task DeleteMarksAsync(Scenario s, params string[] columns)
+    {
+        await using var db = s.Builder.CreateContext();
+        var columnIds = columns.Select(c => s.Ids[c]).ToList();
+        await db.CellFormulaOverrides.Where(o => columnIds.Contains(o.ColumnDefId)).ExecuteDeleteAsync().ConfigureAwait(false);
+    }
+
+    private static Task<HealthCheckResult> HealthAsync(OverrideMarkRepairStatus status, EcrDbContext db)
+    {
+        var catalog = Substitute.For<IUiStringCatalog>();
+        return new ManualMarksHealthCheck(status, db, catalog, Substitute.For<ICurrentUser>())
+            .CheckHealthAsync(new HealthCheckContext(), CancellationToken.None);
+    }
+
+    /// <summary>Fails the first commands that write (the reads of the health page pass), counts all of them.</summary>
+    private sealed class FailingMove(int times) : DbCommandInterceptor
+    {
+        private int _failed;
+
+        public int Commands { get; private set; }
+
+        public override ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            Commands++;
+            return _failed++ < times
+                ? throw new BusyException()
+                : base.NonQueryExecutingAsync(command, eventData, result, cancellationToken);
+        }
+
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
+        {
+            Commands++;
+            return base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
+        }
+    }
+
+    private sealed class BusyException() : DbException("busy");
+
+    private sealed class ListLogger : ILogger
+    {
+        public List<string> Lines { get; } = [];
+
+        public IDisposable? BeginScope<TState>(TState state)
+            where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(
+            LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+            => Lines.Add(formatter(state, exception));
+    }
 
     private static int OwnerOf(Replaced formula) => formula == Replaced.YearColumn ? Jan : Nov;
 
@@ -649,7 +862,8 @@ public sealed partial class YearLayoutOpenAndEditSqlTests
 #pragma warning restore CA2100
         await using var reader = await command.ExecuteReaderAsync().ConfigureAwait(false);
         Assert.True(await reader.ReadAsync().ConfigureAwait(false));
-        var counts = (reader.GetInt32(0), reader.GetInt32(1));
+        Assert.Equal("doc", reader["Place"]);
+        var counts = ((int)reader["ToMove"], (int)reader["Overwritten"]);
         Assert.True(await reader.NextResultAsync().ConfigureAwait(false));
         var lines = new List<string>();
         while (await reader.ReadAsync().ConfigureAwait(false))
