@@ -372,13 +372,15 @@ public sealed partial class DocumentVersionMigrationTests
     /// A successful Current run of the document with one result; the previous Current run is superseded. The result belongs to the
     /// row <paramref name="rowKey"/> of <paramref name="instanceId"/> (null - a result recorded without its table).
     /// </summary>
+    /// <remarks><paramref name="scope"/> is what the run calculated: the document, <c>sheet:{id}</c>, or null - not recorded.</remarks>
     private static async Task ResultRunAsync(
-        EcrDbContext db, Scenario s, int versionId, DateTime startedAt, long? instanceId = null, string rowKey = "row-1")
+        EcrDbContext db, Scenario s, int versionId, DateTime startedAt, long? instanceId = null, string rowKey = "row-1",
+        string? scope = "doc")
     {
         await SupersedeRunsAsync(db, s).ConfigureAwait(false);
         var period = s.Doc.PeriodKey.Value;
         var run = new CalculationRun(s.Doc.ProjectId, period, triggeredByUserId: null, startedAt, s.Doc.DocumentId);
-        run.Complete("Succeeded", startedAt.AddSeconds(1), "{}", errorMessage: null);
+        run.Complete("Succeeded", startedAt.AddSeconds(1), scope is null ? "{}" : $$"""{"inputsScope":"{{scope}}"}""", errorMessage: null);
         run.MakeCurrent();
         db.CalculationRuns.Add(run);
         await db.SaveChangesAsync().ConfigureAwait(false);
