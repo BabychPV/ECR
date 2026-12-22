@@ -38,4 +38,5 @@ foreach($tb in $model.tables){
   } }
   $res=Call PATCH "/api/v1/documents/$docId/cells" @{origin='UserEdit';periodKey=$period;tableInstanceId=$ti;rows=$rows}
   "$($tb.code): rows=$($rows.Count) PATCH -> $($res.S) $($res.T)"
+  if($res.S -eq 409){ throw "$($tb.code): cells changed since the script read them (named above). The tables before it are written and kept, this one and the rest are not. A new run reads the new values and REPLACES them: look at these cells first." }
 }

@@ -301,9 +301,17 @@ public sealed class ExcelImporter(
         // the table name did not say whose row it is - "Vessel 1" or "Vessel 2".
         var sheetCopyNames = await SheetCopyNamesAsync(documentId, snapshot.Sheets, tables, instances, ct).ConfigureAwait(false);
 
+        // After the slices: they have already made the router read the document and the calendar of the year.
+        var otherPeriod = await OtherPeriodColumns
+            .ByTableAsync(monthRouter, documentId, period, validBlocks.Select(v => v.Table), ct)
+            .ConfigureAwait(false);
+        var copyOf = instances.ToDictionary(i => i.TableInstanceId, i => i.SheetCopyId);
+        var notCompared = false;
+
         foreach (var (block, table) in validBlocks)
         {
             var worksheet = workbook.Worksheet(block.SheetName);
+            var elsewhere = OtherPeriodColumns.Of(otherPeriod, table.Id, copyOf[block.TableInstanceId]);
 
             // ⛔ No decisions for an instance - refusal, not an empty dictionary:
             // `ImportDiffBuilder` reads a missing decision as "no prohibition".
@@ -326,7 +334,9 @@ public sealed class ExcelImporter(
                 Ecr.Application.Localization.NumberCulture.ForLanguage(currentUser.Language),
                 unusableLookups,
                 ambiguousLookups,
-                hiddenLookups);
+                hiddenLookups,
+                elsewhere);
+            notCompared |= ChangesNotCompared(block, table, diff, elsewhere);
 
             if (permitLocked.TryGetValue(table.Id, out var lockedCodes))
             {
@@ -373,7 +383,25 @@ public sealed class ExcelImporter(
         // preview and apply someone edited the same rows. Showing them
         // in advance would mean inventing them.
         return new ImportPreview(
-            token, changes, rejected, [], overwritable, OutdatedWorkbook(map) ? [ImportMessageKeys.OutdatedWorkbook] : null);
+            token, changes, rejected, [], overwritable,
+
+            // One warning is enough: the older one says the same and more.
+            OutdatedWorkbook(map) ? [ImportMessageKeys.OutdatedWorkbook]
+            : notCompared ? [ImportMessageKeys.OtherPeriodsNotCompared]
+            : null);
+    }
+
+    /// <summary>
+    /// Whether the table has changes of cells kept in the rows of another period about which the workbook does not say what
+    /// they held at the export.
+    /// </summary>
+    private static bool ChangesNotCompared(ExcelTableBlock block, TableDef table, TableDiff diff, IReadOnlySet<int> elsewhere)
+    {
+        var unknown = block.Columns
+            .Where(c => elsewhere.Contains(c.ColumnDefId) && c.OtherPeriod != true).Select(c => c.ColumnDefId).ToHashSet();
+        var codes = table.Columns.Where(c => unknown.Contains(c.Id)).Select(c => c.Code).ToHashSet(StringComparer.Ordinal);
+
+        return codes.Count > 0 && diff.Changes.Any(c => codes.Contains(c.ColumnCode));
     }
 
     /// <summary>

@@ -280,7 +280,7 @@ if ($exec) {
                     $st.cellsSent += [int](@($slice | ForEach-Object { $_.cells.Count }) | Measure-Object -Sum).Sum
                 }
                 else { $st.rowsRejected += $slice.Count; $st.codes += ("HTTP$($pr.Status) " + (Get-EcrErrorCode $pr) + ';') }
-                $conflict = Get-EcrCellConflict $pr
+                $conflict = Get-EcrCellConflict $pr "$($st.rowsOk) row(s) of this table and the tables listed above it"
                 if ($conflict) { Write-Host "WRITE STOPPED at $($st.key): $conflict"; break }
             }
             Write-Host ('{0} ok={1} rej={2} cells={3} {4}' -f $st.key, $st.rowsOk, $st.rowsRejected, $st.cellsSent, $st.codes)

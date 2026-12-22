@@ -386,7 +386,7 @@ foreach ($tableCode in $tables) {
     $patch = Invoke-Api PATCH "/api/v1/documents/$docId/cells" @{ tableInstanceId = $instanceId; periodKey = $PeriodKey; origin = 'UserEdit'; rows = @($patchRows) }
     if ($patch.Status -eq 409) {
         $taken = @(foreach ($x in (Get-Prop $patch.Json 'conflicts')) { if ($null -ne $x) { "$(Get-Prop $x 'rowKey').$(Get-Prop $x 'columnCode')" } })
-        if ($taken.Count -gt 0) { throw "PATCH cells ${tableCode}: changed since the script read them: $($taken -join ', '). Nothing of the table is written; run the script again." }
+        if ($taken.Count -gt 0) { throw "PATCH cells ${tableCode}: changed since the script read them: $($taken -join ', '). The tables before it are written and kept, this one and the rest are not. A new run reads the new values and REPLACES them: look at these cells first." }
     }
     Assert-Api $patch "PATCH cells $tableCode"
     foreach ($v in @(Get-Prop $patch.Json 'validation')) {

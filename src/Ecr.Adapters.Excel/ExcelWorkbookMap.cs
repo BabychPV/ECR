@@ -106,6 +106,10 @@ public sealed record ExcelTableBlock(
 /// a column inserted or deleted in Excel shifts the headers, and import rejects the table
 /// instead of reading the neighbouring column's values. <c>null</c> - the workbook was exported before the field appeared.
 /// </param>
+/// <param name="OtherPeriod">
+/// The cells of the column were kept in the rows of another period at export time (a month column of another month, a
+/// column shared by the year). <c>null</c> - in the rows of the workbook's own period, or an older workbook.
+/// </param>
 public sealed record ExcelColumnRef(
     int ColumnDefId,
     string Code,
@@ -114,7 +118,10 @@ public sealed record ExcelColumnRef(
     int? LookupRegistryDefId,
     [property: System.Text.Json.Serialization.JsonIgnore(
         Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
-    string? Header = null);
+    string? Header = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(
+        Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    bool? OtherPeriod = null);
 
 /// <summary>Block row.</summary>
 /// <param name="RowKey">Row identity in the system.</param>
@@ -150,8 +157,8 @@ public sealed record ExcelColumnRef(
 /// </param>
 /// <param name="Stored">
 /// Fingerprints of the values the row's cells held in the database at export time
-/// (<see cref="StoredValueFingerprint"/>), in tables with months in columns: a cell kept in another month's row changes
-/// without a change of <paramref name="Version"/>. <c>null</c> - another table or an older workbook.
+/// (<see cref="StoredValueFingerprint"/>), only of the columns with <see cref="ExcelColumnRef.OtherPeriod"/>: such a cell
+/// changes without a change of <paramref name="Version"/>. <c>null</c> - there are none, or an older workbook.
 /// </param>
 public sealed record ExcelRowRef(
     string RowKey,

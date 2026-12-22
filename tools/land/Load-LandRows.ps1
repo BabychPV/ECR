@@ -216,7 +216,7 @@ if ($exec) {
                 $pr = Invoke-LandEcrRetry -HttpMethod PATCH -ApiPath "/api/v1/documents/$($job.DocId)/cells" -RequestBody $body
                 if ($pr.Status -eq 200) { $job.Result.rowsOk += $slice.Count }
                 else { $job.Result.rowsRejected += $slice.Count; $job.Result.codes += ("HTTP$($pr.Status) " + (Get-EcrErrorCode $pr) + ';') }
-                $conflict = Get-EcrCellConflict $pr
+                $conflict = Get-EcrCellConflict $pr "$($job.Result.rowsOk) row(s) of this table and the tables listed above it"
                 if ($conflict) { Write-Host "WRITE STOPPED at $($job.Key): $conflict"; break }
                 if ($pr.Status -eq 422) {
                     $rr = Get-LandRowsRejectReasons -Response $pr

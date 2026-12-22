@@ -232,14 +232,14 @@ function Send-LandStaleRows {
         $chunk = @($all[$i..([Math]::Min($i + $ChunkRows - 1, $all.Count - 1))])
         $cellsUrl = "/api/v1/documents/$DocumentId/cells"
         $r = Invoke-LandStaleCall -Method PATCH -Path $cellsUrl -PaceSeconds $PaceSeconds -Body @{ origin = 'UserEdit'; periodKey = $PeriodKey; tableInstanceId = $TableInstanceId; rows = $chunk }
-        $conflict = Get-EcrCellConflict $r; if ($conflict) { throw "document $DocumentId, period ${PeriodKey}: $conflict" }
+        $conflict = Get-EcrCellConflict $r "$done row(s) of this table and the tables before it"; if ($conflict) { throw "document $DocumentId, period ${PeriodKey}: $conflict" }
         if ($r.Status -eq 200) {
             foreach ($row in $chunk) { $done++; [void]$doneKeys.Add([string]$row.rowKey) }
             continue
         }
         foreach ($one in $chunk) {
             $r1 = Invoke-LandStaleCall -Method PATCH -Path $cellsUrl -PaceSeconds $PaceSeconds -Body @{ origin = 'UserEdit'; periodKey = $PeriodKey; tableInstanceId = $TableInstanceId; rows = @($one) }
-            $conflict = Get-EcrCellConflict $r1; if ($conflict) { throw "document $DocumentId, period ${PeriodKey}: $conflict" }
+            $conflict = Get-EcrCellConflict $r1 "$done row(s) of this table and the tables before it"; if ($conflict) { throw "document $DocumentId, period ${PeriodKey}: $conflict" }
             if ($r1.Status -eq 200) { $done++; [void]$doneKeys.Add([string]$one.rowKey) } else { $failed++ }
         }
     }

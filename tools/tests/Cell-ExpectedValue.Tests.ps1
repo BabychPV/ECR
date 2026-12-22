@@ -47,6 +47,7 @@ Describe 'cell writes of the scripts' {
         $script:Sent = @(); $script:Answer = ConvertTo-Answer 409 $script:Conflict
         $message = Get-Thrown { Patch-Rows 1 202601 2 (New-Rows) 'T' }
         if ($message -notlike '*B/M11*' -or $message -like '*777*') { throw "message: $message" }
+        if ($message -notlike '*0 row(s) of this table and the tables before it*' -or $message -notlike '*REPLACES*') { throw "what is written: $message" }
         if ($script:Sent.Count -ne 1) { throw "requests: $($script:Sent.Count)" }
     }
 

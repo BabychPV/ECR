@@ -336,8 +336,9 @@ function Get-EcrCellConflict {
     .SYNOPSIS
         Text for a save refused because somebody has changed its cells since the script read them; '' - another answer.
         Names the cells, not their values. Such a save is not to be repeated: the values must be read again first.
+        $Written says what this run has written before the refused request.
     #>
-    param($Response)
+    param($Response, [string]$Written = '')
     if ($Response.Status -ne 409 -or (Get-EcrErrorCode $Response) -ne 'ECR-CELL-0409') { return '' }
     $list = $null
     foreach ($p in $Response.Json.PSObject.Properties) {
@@ -346,7 +347,9 @@ function Get-EcrCellConflict {
     }
     $names = @(foreach ($c in $list) { if ($null -ne $c) { "$($c.rowKey)/$($c.columnCode)" } })
     if ($names.Count -eq 0) { $names = @('cells not named by the server') }
-    return "HTTP 409 ECR-CELL-0409: changed since the script read them: $($names -join ', '). This batch is not written; look at the cells and run the script again."
+    return "HTTP 409 ECR-CELL-0409: changed since the script read them: $($names -join ', '). " +
+        "$(if ($Written) { "Already written and kept: $Written. " } else { 'What was sent before is written and kept. ' })This request and everything after it is not written. " +
+        'A new run reads the new values and REPLACES them: look at these cells first.'
 }
 
 function Assert-EcrOk {
