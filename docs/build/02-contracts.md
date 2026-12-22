@@ -5751,6 +5751,7 @@ public sealed class NotFoundException(string errorCode, string message)
 | `PUT` | `/api/v1/methodologies/{id}/bindings/{columnDefId}/{outputCode}` | `Calculation.EditRule` | 7 |
 | `GET` | `/api/v1/methodologies/{id}/publications` | `Calculation.View` | 7 |
 | `GET` | `/api/v1/documents/{id}/calculation-results` | `Calculation.View` | 7 |
+| `GET` | `/api/v1/documents/{id}/calculation-results/changed-registries` | `Calculation.View` | 8 |
 | `GET` | `/api/v1/documents/{id}/calculation-results/year/summary` | `Calculation.View` | 7 |
 | `GET` | `/api/v1/documents/{id}/calculation-results/year/rows` | `Calculation.View` | 7 |
 | `POST` | `/api/v1/documents/{id}/calculation-results/year/export` | `Document.Export` (PT-6: той самий кошик `document-export`, 429 `tooManyExports`) | 7 |

@@ -761,6 +761,18 @@ public sealed class DocumentsController(
         => Ok(await calculationResults.HandleAsync(id, periodKey, ct).ConfigureAwait(false));
 
     /// <summary>
+    /// Registries changed after the calculation of the month, for a month without methodology numbers. Right <c>Calculation.View</c>.
+    /// </summary>
+    /// <remarks>
+    /// Empty: nothing changed, or the reader does not see the whole document. With numbers the same codes come in <c>calculation-results</c>.
+    /// </remarks>
+    [HttpGet("{id:long}/calculation-results/changed-registries")]
+    [ProducesResponseType<IReadOnlyList<string>>(StatusCodes.Status200OK)]
+    public async Task<IActionResult> CalculationChangedRegistries(
+        long id, [FromQuery] int periodKey, CancellationToken ct)
+        => Ok(await calculationResults.ChangedRegistriesAsync(id, periodKey, ct).ConfigureAwait(false));
+
+    /// <summary>
     /// Зведення «Calculation results» за рік (CALC-RESULTS.md): місяці, таблиці з лічильниками виходів і «проблем»,
     /// варіанти фільтрів — без чисел. Право <c>Calculation.View</c>.
     /// </summary>
