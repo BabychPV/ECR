@@ -21,7 +21,7 @@ namespace Ecr.Infrastructure.Tests.Jobs;
 /// an empty outbox.
 /// </remarks>
 [Collection("SqlServer")]
-public sealed class RecalcOutboxTests(SqlServerFixture sql)
+public sealed partial class RecalcOutboxTests(SqlServerFixture sql)
 {
     private static readonly DateTime Start = new(2031, 5, 6, 7, 0, 0, DateTimeKind.Utc);
 
@@ -224,7 +224,7 @@ public sealed class RecalcOutboxTests(SqlServerFixture sql)
         return new RecalcOutbox(db, new UnitOfWork(db), jobs, [handler], clock);
     }
 
-    private static RecalcIntent Intent(string key) => new(CountingHandler.TestKind, key, "{}");
+    private static RecalcIntent Intent(string key) => new(CountingHandler.TestKind, key, $"\"{key}\"");
 
     private static async Task<RecalcIntentRef> AddCommittedAsync(EcrDbContext db, RecalcOutbox outbox, string key)
     {
