@@ -190,6 +190,64 @@ public sealed class MonthMirrorRowsApiTests(SqlServerFixture sql)
         Assert.Equal(valueOnCopy, body.Contains("err.ECR-ROW-0409.monthDataLocked", StringComparison.Ordinal));
     }
 
+    /// <summary>
+    /// A copy keeps all its columns in its own month, so only the approval of that month refuses the deletion of its row.
+    /// </summary>
+    /// <param name="approvedMonth">The approved month of the copy; its row is in October.</param>
+    /// <param name="refused">The deletion is refused.</param>
+    [Theory]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-row-delete-on-copy")]
+    [InlineData(Oct, true)]
+    [InlineData(202601, false)]
+    public async Task Row_of_a_copy_is_protected_by_the_approval_of_its_own_month_only(int approvedMonth, bool refused)
+    {
+        var s = await ArrangeAsync(instanceMonths: [1, 10, 11]).ConfigureAwait(true);
+        var (app, client) = await BootAsync(s, flag: true).ConfigureAwait(true);
+        using var _ = app;
+        using var __ = client;
+        var copy = await AddCopyAsync(s, "SAMEKEY").ConfigureAwait(true);
+        await using var db = s.Builder.CreateContext();
+        var state = new ApprovalState(s.Doc.DocumentId, s.Doc.SheetDefId, approvedMonth, copy.Id);
+        state.Submit(userId: 1, Now);
+        state.Approve(userId: 1, Now);
+        db.ApprovalStates.Add(state);
+        await db.SaveChangesAsync().ConfigureAwait(true);
+
+        await ExpectAsync(
+            app, refused ? HttpStatusCode.Forbidden : HttpStatusCode.OK,
+            client.DeleteAsync(CopyRowUri(s, copy.Instance, "SAMEKEY"))).ConfigureAwait(true);
+
+        Assert.Equal(refused, await db.TableRows.AsNoTracking().AnyAsync(r => r.Id == copy.Row && !r.IsDeleted).ConfigureAwait(true));
+    }
+
+    /// <summary>The other direction: a row added or deleted on the original leaves the copy as it is.</summary>
+    /// <param name="delete">The row is deleted on the original after it was added there.</param>
+    [Theory]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-row-delete-on-copy")]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Row_of_the_original_is_added_and_deleted_without_touching_a_copy(bool delete)
+    {
+        var s = await ArrangeAsync(instanceMonths: [1, 10, 11]).ConfigureAwait(true);
+        var (app, client) = await BootAsync(s, flag: true).ConfigureAwait(true);
+        using var _ = app;
+        using var __ = client;
+        var copy = await AddCopyAsync(s, delete ? "SAMEKEY" : null).ConfigureAwait(true);
+
+        await ExpectAsync(app, HttpStatusCode.Created, PostRowAsync(client, s, Oct, "SAMEKEY")).ConfigureAwait(true);
+        if (delete)
+        {
+            await ExpectAsync(app, HttpStatusCode.OK, DeleteRowAsync(client, s, Oct, "SAMEKEY")).ConfigureAwait(true);
+        }
+
+        await using var db = s.Builder.CreateContext();
+        var onCopy = await db.TableRows.AsNoTracking()
+            .CountAsync(r => r.TableInstanceId == copy.Instance && r.RowKeyValue == "SAMEKEY" && !r.IsDeleted).ConfigureAwait(true);
+        Assert.Equal(delete ? 1 : 0, onCopy);
+    }
+
     private static Uri CopyRowUri(Scenario s, long instanceId, string rowKey)
         => new($"/api/v1/documents/{s.Doc.DocumentId}/tables/{instanceId}/rows/{rowKey}", UriKind.Relative);
 
