@@ -205,8 +205,11 @@ internal static partial class PagedOpenLoadKit
 
     public const string Header = "phase | users | HTTP requests | per user | SQL commands | per user | KB per user | p50 ms | p95 ms | wall ms | failed requests";
 
-    /// <summary>Length with opaque base64 (row versions, token, watermark) dropped and every number (digits, optional fraction) as one digit: ids, counts and synthetic values differ in length between documents.</summary>
-    public static int Normalized(string body) => DigitRun().Replace(Opaque().Replace(body, "\"\""), "0").Length;
+    /// <summary>Length with opaque base64 (row versions, token, watermark, cursor) dropped and every number (digits, optional fraction) as one digit: ids, counts and synthetic values differ in length between documents.</summary>
+    public static int Normalized(string body) => Shape(body).Length;
+
+    /// <summary>The response with opaque values emptied and every number as one digit (see <see cref="Normalized"/>).</summary>
+    public static string Shape(string body) => DigitRun().Replace(Opaque().Replace(body, "\"\""), "0");
 
     /// <summary>Replays the read commands of one request with <c>SET STATISTICS IO ON</c>; logical reads per table.</summary>
     public static async Task<(Dictionary<string, long> Reads, int Replayed, int Skipped)> LogicalReadsAsync(string connectionString, IEnumerable<SqlCommand> commands)
@@ -272,7 +275,7 @@ internal static partial class PagedOpenLoadKit
         await command.ExecuteNonQueryAsync().ConfigureAwait(false);
     }
 
-    [GeneratedRegex(@"""(?:v|rowVersion|rowsetToken|watermark)"":""[^""]*""")]
+    [GeneratedRegex(@"""(?:v|rowVersion|rowsetToken|watermark|nextCursor)"":""[^""]*""")]
     private static partial Regex Opaque();
 
     [GeneratedRegex(@"\d+(?:\.\d+)?")]
