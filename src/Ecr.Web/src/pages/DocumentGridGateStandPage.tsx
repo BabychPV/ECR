@@ -2,6 +2,7 @@ import type { JSX } from 'react';
 import type { PatchCellStylesRequest } from '@/api/types';
 import { DocumentGrid } from '@/features/grid/DocumentGrid';
 import { compactSlice as compactOf } from '@/features/grid/sliceFetch';
+import { requestCellNavigation, useCellNavigation } from '@/features/grid/cellNavigation';
 
 /**
  * Стенд швидкого вводу у СПРАВЖНЬОМУ `DocumentGrid` (T5-01) для
@@ -34,6 +35,8 @@ interface StandPatchRow {
 
 interface StandWindow {
   __standPatches?: StandPatchRow[];
+  /** integ-table-filter-sort: navigation to a stand row (as from Issues), `e2e/tableQueryFilterSort.spec.ts`. */
+  __standNavigate?: (rowKey: string) => void;
   __standFetchInstalled?: boolean;
 }
 
@@ -294,6 +297,8 @@ function installStandServer(): void {
 
 export function DocumentGridGateStandPage(): JSX.Element {
   installStandServer();
+  const navigateTo = useCellNavigation();
+  standWindow.__standNavigate = (rowKey) => requestCellNavigation({ tableDefId: StandTableInstanceId, rowKey, columnCode: 'QTY' });
 
   return (
     <div data-stand="document-grid-gate" style={{ width: 480 }}>
@@ -307,6 +312,7 @@ export function DocumentGridGateStandPage(): JSX.Element {
         readOnly={new URLSearchParams(window.location.search).get('readonly') === '1'}
         allowsDynamicRows={false}
         maxDynamicRows={null}
+        navigateTo={navigateTo}
       />
     </div>
   );

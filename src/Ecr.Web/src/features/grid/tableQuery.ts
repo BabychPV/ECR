@@ -37,11 +37,8 @@ export interface TableQuery {
   readonly sort: readonly QuerySort[];
 }
 
-export const EmptyQuery: TableQuery = { filters: [], sort: [] };
-
-export function isEmptyQuery(query: TableQuery): boolean {
-  return query.filters.length === 0 && query.sort.length === 0;
-}
+// Small helpers the grid needs eagerly live in `tableQueryBasics.ts` (this engine is lazy); re-exported for engine callers.
+export { EmptyQuery, isEmptyQuery, nextSort } from './tableQueryBasics';
 
 /** Value sources over the slice - the same the grid shows (pending edit -> confirmed -> cell -> default). */
 export interface QueryContext {
@@ -383,22 +380,4 @@ export function distinctValues(
   }
 
   return [...counts].map(([value, count]) => ({ value, count })).sort((a, b) => b.count - a.count).slice(0, limit);
-}
-
-/**
- * Next sort state after a header click: asc -> desc -> removed.
- * Without Shift - a single level (replaces the rest); with Shift - adds/toggles this column's level, keeps the rest.
- */
-export function nextSort(sort: readonly QuerySort[], col: string, additive: boolean): readonly QuerySort[] {
-  const current = sort.find((item) => item.col === col);
-  const step = (dir: 'asc' | 'desc' | undefined): QuerySort | null =>
-    dir === undefined ? { col, dir: 'asc' } : dir === 'asc' ? { col, dir: 'desc' } : null;
-  const next = step(current?.dir);
-  if (additive) {
-    const rest = sort.filter((item) => item.col !== col);
-    if (next === null) return rest;
-    return current === undefined ? [...rest, next] : sort.map((item) => (item.col === col ? next : item));
-  }
-
-  return next === null ? [] : [next];
 }

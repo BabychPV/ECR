@@ -1,0 +1,59 @@
+/* integ-table-filter-sort: the query bar above the grid (variant D). Theme tokens only; height as the neighbouring toolbar buttons. */
+.ecr-tq-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--mantine-spacing-xs);
+  min-width: 0;
+}
+
+.ecr-tq-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--mantine-spacing-xs);
+  max-width: 24rem;
+  padding-inline: var(--mantine-spacing-xs);
+  border: 1px solid var(--mantine-color-default-border);
+  border-radius: var(--mantine-radius-xl);
+  background: var(--mantine-color-default);
+  font-size: var(--mantine-font-size-xs);
+  line-height: 1.8;
+}
+
+.ecr-tq-chip > button {
+  all: unset;
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ecr-tq-chip > button:focus-visible {
+  outline: 2px solid var(--mantine-primary-color-filled);
+  outline-offset: 2px;
+}
+
+.ecr-tq-stale {
+  color: var(--ecr-warning); /* gated at 4.5:1 or more in both themes; `yellow-text` gave 1.86:1 on white */
+  font-size: var(--mantine-font-size-xs);
+}
+
+.ecr-tq-count {
+  margin-inline-start: auto;
+  font-size: var(--mantine-font-size-xs);
+  color: var(--mantine-color-dimmed);
+}
+
+.ecr-tq-columns {
+  max-height: 14rem;
+  overflow-y: auto;
+}
+
+/* A navigation target hidden by the filter: message + "clear filter" under the bar. */
+.ecr-tq-hidden {
+  display: flex;
+  align-items: center;
+  gap: var(--mantine-spacing-xs);
+  padding: 2px 0;
+  font-size: var(--mantine-font-size-sm);
+}
