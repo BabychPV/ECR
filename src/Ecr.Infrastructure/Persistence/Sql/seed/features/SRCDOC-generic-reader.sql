@@ -3,10 +3,14 @@
 INSERT INTO #I18N ([Key], Lang, Val)
 SELECT v.[Key], v.Lang, v.Val
   FROM (VALUES
-    (N'err.ECR-TMPL-0422.calculatedRowNotAddressed', N'ru', N'Таблица {tableCode}: ни одно короткое имя формулы не заполняет расчётные строки {rows} — нет цели формулы (calculationTarget) или она общая с другой строкой. Задайте каждой строке свою цель (сам ключ строки, если формулы используют полный ключ).'),
-    (N'err.ECR-TMPL-0422.calculatedRowNotAddressed', N'kz', N'{tableCode} кестесі: {rows} есептік жолдарын формуланың ешбір қысқа атауы толтырмайды — формула мақсаты (calculationTarget) жоқ немесе ол басқа жолмен ортақ. Әр жолға өз мақсатын беріңіз (формулалар толық кілтті қолданса — жолдың кілтін).'),
+    (N'err.ECR-TMPL-0422.calculatedRowNotAddressed', N'ru', N'Таблица {tableCode}: ни одно короткое имя формулы не заполняет расчётные строки {rows} — нет цели формулы или она общая с другой строкой. Откройте каждую из этих строк в черновике версии и заполните поле «Цель формулы» (сам ключ строки, если формулы используют полный ключ); нужно право на правку шаблонов.'),
+    (N'err.ECR-TMPL-0422.calculatedRowNotAddressed', N'kz', N'{tableCode} кестесі: {rows} есептік жолдарын формуланың ешбір қысқа атауы толтырмайды — формула мақсаты жоқ немесе ол басқа жолмен ортақ. Нұсқаның жобасында осы жолдардың әрқайсысын ашып, «Формула мақсаты» өрісін толтырыңыз (формулалар толық кілтті қолданса — жолдың кілтін); үлгілерді өңдеу құқығы қажет.'),
     (N'err.ECR-TMPL-0422.calculationTargetTooLong', N'ru', N'Имя цели формулы строки {rowKey} содержит {length} символов — больше допустимых {max}.'),
     (N'err.ECR-TMPL-0422.calculationTargetTooLong', N'kz', N'{rowKey} жолының формула мақсатының атауы {length} таңбадан тұрады — рұқсат етілген {max}-дан көп.'),
+    (N'rows.calculationTarget', N'ru', N'Цель формулы'),
+    (N'rows.calculationTarget', N'kz', N'Формула мақсаты'),
+    (N'rows.calculationTargetHint', N'ru', N'Короткое имя, по которому формулы заполняют эту расчётную строку. Своё для каждой строки таблицы; если формулы используют полный ключ, укажите ключ строки. Без него новую расчётную строку нельзя опубликовать.'),
+    (N'rows.calculationTargetHint', N'kz', N'Формулалар осы есептік жолды толтыратын қысқа атау. Кестенің әр жолында өзінікі болуы тиіс; формулалар толық кілтті қолданса, жолдың кілтін көрсетіңіз. Онсыз жаңа есептік жолды жариялау мүмкін емес.'),
     (N'expr.sourceTableNoMonthColumns', N'ru', N'В таблице «{table}» шаблона «{template}» нет месячных колонок: {function} читает только таблицы, где колонки — месяцы.'),
     (N'expr.sourceTableNoMonthColumns', N'kz', N'«{template}» үлгісінің «{table}» кестесінде ай бағандары жоқ: {function} тек бағандары ай болып табылатын кестелерді оқиды.')
        ) AS v ([Key], Lang, Val)
@@ -18,8 +22,10 @@ GO
 INSERT INTO #UiEn ([Key], Lang, Val, Scope)
 SELECT v.[Key], v.Lang, v.Val, v.Scope
   FROM (VALUES
-    (N'err.ECR-TMPL-0422.calculatedRowNotAddressed', N'en', N'Table {tableCode}: no short formula name fills the calculated rows {rows}: they have no formula target (calculationTarget) or share it with another row. Set a target of its own for each row (the row key itself, if the formulas use the full key).', 1),
+    (N'err.ECR-TMPL-0422.calculatedRowNotAddressed', N'en', N'Table {tableCode}: no short formula name fills the calculated rows {rows}: they have no formula target or share it with another row. Open each of these rows in the draft version and fill in "Formula target" (the row key itself, if the formulas use the full key); this needs the right to edit templates.', 1),
     (N'err.ECR-TMPL-0422.calculationTargetTooLong', N'en', N'The formula target name of row {rowKey} has {length} characters, more than the allowed {max}.', 1),
+    (N'rows.calculationTarget', N'en', N'Formula target', 1),
+    (N'rows.calculationTargetHint', N'en', N'The short name by which formulas fill this calculated row. Each row of the table needs its own; if the formulas use the full key, enter the row key. A new calculated row cannot be published without it.', 1),
     (N'expr.sourceTableNoMonthColumns', N'en', N'Table "{table}" of template "{template}" has no month columns: {function} reads only tables whose columns are months.', 1)
        ) AS v ([Key], Lang, Val, Scope)
 OPTION (RECOMPILE);

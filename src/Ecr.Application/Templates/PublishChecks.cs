@@ -1376,7 +1376,7 @@ public static class PublishChecks
                 .Select(g => (Table: g.Key, Rows: string.Join(", ", g)))
                 .Select(g => new ExpressionDiagnostic(
                     ErrorCodes.TemplateInvalid,
-                    $"Table {g.Table}: no short formula name fills the calculated rows {g.Rows}. Set calculationTarget for each row "
+                    $"Table {g.Table}: no short formula name fills the calculated rows {g.Rows}. Set the formula target of each row "
                     + "(the row key itself, if the formulas use the full key).",
                     0,
                     1,
