@@ -66,6 +66,52 @@ describe('usePagedSlice (DESIGN §1/§6)', () => {
     expect(result.current.complete).toBe(false);
   });
 
+  it('a grid unmounted while its table opens and mounted again (lazy tables, a re-keyed sheet) pays ONE open request', async () => {
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    server();
+    const answer = apiFetch.getMockImplementation();
+    apiFetch.mockImplementation(async (url: string) => {
+      if (url.includes('/compact?rows=')) await held;
+      return answer?.(url);
+    });
+    const c = client();
+    const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={c}>{children}</QueryClientProvider>;
+    const first = renderHook(() => usePagedSlice(1, At.tableInstanceId, At.periodKey), { wrapper });
+    first.unmount();
+    const second = renderHook(() => usePagedSlice(1, At.tableInstanceId, At.periodKey), { wrapper });
+    release();
+
+    await waitFor(() => expect(second.result.current.data?.rows).toHaveLength(Total));
+    expect(apiFetch.mock.calls.filter(([url]) => String(url).includes('/compact'))).toHaveLength(1);
+  });
+
+  it('a colour removed from a loaded row stays removed: per-cell maps come from the pages, never from the open response kept in the frame', async () => {
+    const red = { backgroundHex: '#ff0000', foregroundHex: null, isBold: false };
+    const green = { ...red, backgroundHex: '#00ff00' };
+    server();
+    const { result, c } = mount();
+    await waitFor(() => expect(result.current.data).toBeDefined());
+    // The open response's page 0 carried a style; the frame entry was cut from the same response.
+    const frameKey = queryKeys.slices.frame(At.tableInstanceId, At.periodKey);
+    act(() => {
+      const frame = c.getQueryData<{ slice: object }>(frameKey);
+      c.setQueryData(frameKey, { ...frame, slice: { ...frame?.slice, cellStyles: { 'r1:amount': red } } });
+    });
+    await waitFor(() => expect(result.current.data?.cellStyles?.['r1:amount']).toBeUndefined());
+
+    act(() => {
+      updatePagesWithRows(c, At, new Set(['r1']), (slice) => ({ ...slice, cellStyles: { 'r1:amount': green } }));
+    });
+    await waitFor(() => expect(result.current.data?.cellStyles?.['r1:amount']).toEqual(green));
+    act(() => {
+      updatePagesWithRows(c, At, new Set(['r1']), (slice) => ({ ...slice, cellStyles: {} }));
+    });
+    await waitFor(() => expect(result.current.data?.cellStyles?.['r1:amount']).toBeUndefined());
+  });
+
   it('a jump to the end reads the pages in view; the placeholders fill and the source keeps its length', async () => {
     server();
     const { result } = mount();
