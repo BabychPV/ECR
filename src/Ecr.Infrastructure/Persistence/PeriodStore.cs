@@ -1,3 +1,4 @@
+using Ecr.Application.Calculations;
 using Ecr.Application.Errors;
 using Ecr.Application.Ports;
 using Ecr.Application.Projects;
@@ -285,6 +286,64 @@ public sealed class PeriodStore(
             .ConfigureAwait(false);
 
         return await EvaluationOfAsync(row, documentId, now, ct).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// The database uses row versioning, so a plain read would not wait for anything: <c>REPEATABLEREAD</c> takes a real shared
+    /// lock and keeps it to the end of the transaction.
+    /// </remarks>
+    public async Task<RecalculationWriteDenial> HoldForRecalculationAsync(
+        long documentId, int periodKey, bool allowClosed, CancellationToken ct)
+    {
+        var now = clock?.UtcNow ?? default;
+        var held = db.Periods.FromSql($"""
+            SELECT * FROM doc.Period WITH (REPEATABLEREAD, ROWLOCK)
+             WHERE PeriodKey = {periodKey} AND ProjectId = (SELECT d.ProjectId FROM doc.Document AS d WHERE d.Id = {documentId})
+            """);
+        var row = await (
+                from period in held.AsNoTracking()
+                join project in db.Projects.AsNoTracking() on period.ProjectId equals project.Id
+                select new
+                {
+                    Period = period,
+                    Project = project,
+                    LastArchiveDirection = db.ArchiveRuns
+                        .Where(r => r.ProjectId == project.Id && r.Status == "Completed"
+                                    && r.FromPeriodKey <= periodKey && r.ToPeriodKey >= periodKey)
+                        .OrderByDescending(r => r.StartedAt)
+                        .Select(r => r.Direction)
+                        .FirstOrDefault(),
+                    Reopened = db.DocumentPeriodReopens.Any(x => x.DocumentId == documentId
+                                                                 && x.PeriodKeyValue == periodKey
+                                                                 && x.ClosedAt == null
+                                                                 && x.OpenUntil > now),
+                })
+            .FirstOrDefaultAsync(ct)
+            .ConfigureAwait(false);
+        if (row is null)
+        {
+            return RecalculationWriteDenial.None;
+        }
+
+        var archived = RecalculationWritePolicy.CheckProject(
+            row.Project.Status, row.Project.IsArchiving,
+            row.LastArchiveDirection == Ecr.Domain.Entities.Integration.ArchiveRun.ToArchive);
+        if (archived != RecalculationWriteDenial.None || clock is null)
+        {
+            return archived;
+        }
+
+        var (state, window) = await RecalculationWritePolicy
+            .WindowOfAsync(row.Project, windowResolver, windowDefaults, now, ct)
+            .ConfigureAwait(false);
+        var effective = row.Project.Status == Ecr.Domain.Enums.ProjectStatus.Active
+            ? PeriodStates.Effective(row.Period, now, window.PeriodGrace)
+            : row.Period.State;
+        return RecalculationWritePolicy.Check(
+            state,
+            Ecr.Domain.Services.DocumentPeriodReopenRule.Apply(effective, allowClosed || row.Reopened),
+            hasSubmittedSheets: false);
     }
 
     /// <summary>Рядок стану періоду документа (<see cref="FindEvaluationStateAsync"/>, пакет — <see cref="FindPeriodStatesOfDocumentsAsync"/>).</summary>

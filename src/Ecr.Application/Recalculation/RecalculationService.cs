@@ -283,11 +283,15 @@ public sealed class RecalculationService(
 
         var instance = await rowStore.ResolveTableInstanceAsync(tableInstanceId, ct).ConfigureAwait(false);
 
+        // allowClosed: the user's own edit was allowed when it was written, so its formulas follow even if the month closes in
+        // between (AC-3) - refused, the closed month would keep the new input next to the old formula for good. Only cells of
+        // THIS month that depend on the edit; readers in other months go through RecalculateFromOtherPeriodsAsync and are
+        // refused in a closed month. Do not "fix" this to false. An archive and an approved sheet are refused here too.
         // RS: правка комірки копії — «вид» цієї копії (instance.SheetCopyId), правка оригіналу — оригінал.
         return await RunAsync(
                 instance, dirty, ct, changedColumns: changedColumns, approverEditSheets: approverEditSheets,
                 inputColumns: inputColumns, shared: shared, writeSubmitted: true,
-                submittedWritten: submittedWritten, submittedYearWritten: submittedYearWritten)
+                submittedWritten: submittedWritten, submittedYearWritten: submittedYearWritten, allowClosed: true)
             .ConfigureAwait(false);
     }
 
@@ -338,7 +342,7 @@ public sealed class RecalculationService(
             written += await RunAsync(
                     representative, dirty: null, ct, sheetDefId: null, heldSheet: null, instances,
                     changedColumns, sources, shared: shared, writeSubmitted: true,
-                    submittedWritten: submittedWritten, submittedYearWritten: submittedYearWritten)
+                    submittedWritten: submittedWritten, submittedYearWritten: submittedYearWritten, allowClosed: false)
                 .ConfigureAwait(false);
         }
 
@@ -407,16 +411,17 @@ public sealed class RecalculationService(
     /// </param>
     /// <param name="submittedYearWritten">✎ B79: подані місяці року при записі не-місячної комірки (див. <see cref="RecalculateAsync"/>).</param>
     /// <param name="writeApproved">✎ B80 N5 (D-554): писати й ЗАТВЕРДЖЕНІ аркуші — лише явне перекриття адміністратора (<c>Calculation.RecalculateApprovedDependents</c>); інакше затверджені не пишуться ніколи.</param>
+    /// <param name="allowClosed">The run may write a closed month outside the project window (administrator bypass, AC-45).</param>
     public Task<int> RecalculateAllAsync(
         long documentId, PeriodKey periodKey, CancellationToken ct, int? sheetDefId = null,
         HashSet<(int TableDefId, int ColumnDefId)>? changedColumns = null, bool writeSubmitted = false,
         HashSet<(int SheetDefId, long? CopyId)>? submittedWritten = null,
         HashSet<(int PeriodKey, int SheetDefId)>? submittedYearWritten = null,
-        bool writeApproved = false)
+        bool writeApproved = false, bool allowClosed = false)
         => RecalculateDocumentAsync(
             documentId, periodKey, sheetDefId, heldSheet: null, ScopeFilter.All, ct, changedColumns, writeSubmitted,
             submittedWritten: submittedWritten, submittedYearWritten: submittedYearWritten,
-            writeApproved: writeApproved);
+            writeApproved: writeApproved, allowClosed: allowClosed);
 
     /// <inheritdoc />
     /// <remarks>
@@ -430,16 +435,20 @@ public sealed class RecalculationService(
     public Task<int> RecalculateSheetUnderSubmitLockAsync(
         long documentId, int sheetDefId, PeriodKey periodKey, CancellationToken ct, long? sheetCopyId = null)
         => RecalculateDocumentAsync(
-            documentId, periodKey, sheetDefId, heldSheet: (sheetDefId, sheetCopyId), ScopeFilter.Of(sheetCopyId), ct);
+            documentId, periodKey, sheetDefId, heldSheet: (sheetDefId, sheetCopyId), ScopeFilter.Of(sheetCopyId), ct,
+            allowClosed: true); // see RecalculateSheetForSubmitAsync
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<FormulaErrorCell>> RecalculateSheetForSubmitAsync(
         long documentId, int sheetDefId, PeriodKey periodKey, CancellationToken ct, long? sheetCopyId = null)
     {
+        // allowClosed: submit and approval decide themselves, by the access rules, whether the month takes the action, and hold the
+        // sheet exclusively here. A period check would let the action pass and leave its numbers out. Do not "fix" this to false;
+        // an archive is refused here too.
         var errors = new List<FormulaErrorCell>();
         await RecalculateDocumentAsync(
                 documentId, periodKey, sheetDefId, heldSheet: (sheetDefId, sheetCopyId), ScopeFilter.Of(sheetCopyId), ct,
-                errorSink: errors)
+                errorSink: errors, allowClosed: true)
             .ConfigureAwait(false);
         return errors;
     }
@@ -452,7 +461,7 @@ public sealed class RecalculationService(
         List<FormulaErrorCell>? errorSink = null,
         HashSet<(int SheetDefId, long? CopyId)>? submittedWritten = null,
         HashSet<(int PeriodKey, int SheetDefId)>? submittedYearWritten = null,
-        bool writeApproved = false)
+        bool writeApproved = false, bool allowClosed = false)
     {
         var instances = await rowStore
             .GetTableInstancesAsync(documentId, periodKey, ct)
@@ -475,7 +484,7 @@ public sealed class RecalculationService(
                     errorSink: errorSink,
                     submittedWritten: submittedWritten,
                     submittedYearWritten: submittedYearWritten,
-                    writeApproved: writeApproved)
+                    writeApproved: writeApproved, allowClosed: allowClosed)
                 .ConfigureAwait(false);
         }
 
@@ -522,6 +531,7 @@ public sealed class RecalculationService(
     /// за агрегатом року (якір річної розкладки, B60); <c>null</c> — не збирати. Після коміту.
     /// </param>
     /// <param name="writeApproved">✎ B80 N5 (D-554): писати й ЗАТВЕРДЖЕНІ аркуші — лише явне перекриття адміністратора; інакше затверджені не пишуться ніколи.</param>
+    /// <param name="allowClosed">A closed month may be written (<see cref="IPeriodStore.HoldForRecalculationAsync"/>); an archived one never.</param>
     private async Task<int> RunAsync(
         TableInstanceRef instance, DirtySet? dirty, CancellationToken ct, int? sheetDefId = null,
         (int SheetDefId, long? CopyId)? heldSheet = null, IReadOnlyList<TableInstanceRef>? knownInstances = null,
@@ -533,7 +543,7 @@ public sealed class RecalculationService(
         List<FormulaErrorCell>? errorSink = null,
         HashSet<(int SheetDefId, long? CopyId)>? submittedWritten = null,
         HashSet<(int PeriodKey, int SheetDefId)>? submittedYearWritten = null,
-        bool writeApproved = false)
+        bool writeApproved = false, bool allowClosed = false)
     {
         var periodKey = new PeriodKey(instance.PeriodKey);
 
@@ -1314,6 +1324,25 @@ public sealed class RecalculationService(
                     submittedSheets,
                     submittedMonths)
                 .ConfigureAwait(false);
+
+            // The period may have been closed, or the project archived, since the run read its state: it is read again here and
+            // the period's row is held to the commit, so a number of a closed month never changes - not even for a moment.
+            // After the sheets (closing takes no sheet lock - no cycle); one command per write transaction.
+            if (await periods.HoldForRecalculationAsync(instance.DocumentId, periodKey.Value, allowClosed, token)
+                    .ConfigureAwait(false) != Calculations.RecalculationWriteDenial.None)
+            {
+                throw new Errors.ConcurrencyConflictException(
+                    "ECR-CALC-0409",
+                    $"Period {periodKey.Value.ToString(System.Globalization.CultureInfo.InvariantCulture)} of document "
+                    + $"{instance.DocumentId.ToString(System.Globalization.CultureInfo.InvariantCulture)} was closed or archived "
+                    + "during the recalculation: nothing was written.",
+                    new Dictionary<string, object?>
+                    {
+                        ["messageKey"] = "err.ECR-CALC-0409.recalcStateChanged",
+                        ["documentId"] = instance.DocumentId,
+                        ["periodKey"] = periodKey.Value,
+                    });
+            }
 
             // ⛔ O2 (ФВ-9.8, замір I2). Доти тіло нижче виконувалося НА КОЖЕН
             // екземпляр: `ReadCellsAsync` → `MERGE doc.CellValue` →

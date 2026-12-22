@@ -2877,7 +2877,8 @@ public sealed partial class RecalculationJob(
                         writeSubmitted: true,
                         writeApproved: request.IncludeApproved,
                         submittedWritten: submittedWritten,
-                        submittedYearWritten: submittedYearWritten)
+                        submittedYearWritten: submittedYearWritten,
+                        allowClosed: request.AllowsClosed(period))
                     .ConfigureAwait(false);
             }
             finally
