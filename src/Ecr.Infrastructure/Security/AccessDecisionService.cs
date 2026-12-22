@@ -2445,6 +2445,26 @@ public sealed class AccessDecisionService(
                     approvedBeforeRow));
         }
 
+        // fx-integration-approved-month: also an approved month of another sheet whose formula reads the shared value; and
+        // the months the write reads again under their locks.
+        if (slice.IntegrationYear is { } integrationYear && !column.IsComputed && !ignoreColumnFlags)
+        {
+            if (sharedByIntegration)
+            {
+                decision = DependentMonthsRule.Apply(
+                    decision, [.. slice.BlockingSheets(column.Id).Where(b => b.SheetDefId != slice.SheetDefId)]);
+                decision = decision with
+                {
+                    IntegrationMonths = new IntegrationMonths([.. Enumerable.Range(1, 12).Select(m => (integrationYear * 100) + m)], Shared: true),
+                    DependentReaderSheets = slice.OtherReaderSheets(column.Id),
+                };
+            }
+            else if (column is { IsMonthColumn: true, MonthNumber: { } ownerMonth } && ownerMonth != slice.PeriodKey.Sequence)
+            {
+                decision = decision with { IntegrationMonths = new IntegrationMonths([(integrationYear * 100) + ownerMonth], Shared: false) };
+            }
+        }
+
         // Прапорець «через передачу» переживає правила періоду, що замінили
         // рішення на AllowWithConfirmation/AllowMarked.
         if (viaAssignment && decision.IsAllowed)
@@ -2605,6 +2625,9 @@ public sealed class AccessDecisionService(
 
         /// <summary>✎ B79 (квіз 16.11): копії аркушів документа (аркуш → Id копій) — для замків аркушів-читачів.</summary>
         public IReadOnlyDictionary<int, IReadOnlyList<long>> ReaderCopies { get; init; } = NoReaderCopies;
+
+        /// <summary>The year of a year sheet an integration writes to; <c>null</c> — another writer or another layout.</summary>
+        public int? IntegrationYear { get; init; }
 
         /// <summary>
         /// ✎ B79 (квіз 16.11): аркуші-читачі стовпця з їхніми затвердженими місяцями — те, що відхиляє правку й називає
@@ -3016,6 +3039,7 @@ public sealed class AccessDecisionService(
                 (CellAccessContext Context, IReadOnlyList<int> Periods)? annual = null;
                 var dependents = GeneralInputDependents.None;
                 List<int> approvedMonths = [];
+                int? integrationYear = null;
                 IReadOnlyDictionary<int, (string Code, IReadOnlyList<int> Months)> otherApproved = NoOtherSheetsApproved;
                 IReadOnlyDictionary<int, IReadOnlyList<long>> readerCopies = NoReaderCopies;
                 var instanceTable = snapshot.Sheets.SelectMany(s => s.Tables).FirstOrDefault(t => t.Id == instance.TableDefId);
@@ -3041,6 +3065,23 @@ public sealed class AccessDecisionService(
                     integrationApproved ??= await ApprovedMonthsAsync(
                         [.. instances.Select(i => i.DocumentId).Distinct()], ct).ConfigureAwait(false);
                     approvedMonths = integrationApproved.GetValueOrDefault((documentId, periodKey.Year, sheetKey)) ?? [];
+                    integrationYear = periodKey.Year;
+
+                    // Other sheets that read a shared value: their approved months show numbers made from it.
+                    dependents = await DependentsAsync(dependentsByVersion, VersionOfSheet(snapshot, sheetDefId), ct)
+                        .ConfigureAwait(false);
+                    if (dependents.AllReaderSheets().Any(r => r != sheetDefId))
+                    {
+                        otherApproved = integrationApproved
+                            .Where(a => a.Key.DocumentId == documentId && a.Key.Year == periodKey.Year && a.Key.Sheet.SheetDefId != sheetDefId)
+                            .GroupBy(a => a.Key.Sheet.SheetDefId)
+                            .ToDictionary(
+                                g => g.Key,
+                                g => (SheetCodeOf(snapshot, g.Key) ?? string.Empty,
+                                    (IReadOnlyList<int>)[.. g.SelectMany(a => a.Value).Distinct().Order()]));
+                        readerCopiesAll ??= await SheetCopiesAsync(documentId, ct).ConfigureAwait(false);
+                        readerCopies = readerCopiesAll;
+                    }
                 }
 
                 // ✎ D-474: маршрутизація — властивість версії шаблону, тож питаємо про ТАБЛИЦЮ, а не про прапор.
@@ -3191,6 +3232,7 @@ public sealed class AccessDecisionService(
                     Dependents = dependents,
                     ApprovedMonths = approvedMonths,
                     RowsAfterApproval = addedRows,
+                    IntegrationYear = integrationYear,
                     OtherSheetsApproved = otherApproved,
                     ReaderCopies = readerCopies,
                 };

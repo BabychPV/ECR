@@ -1065,6 +1065,15 @@ public sealed partial class PatchCellsHandler(
         /// </summary>
         public SortedSet<int> ColumnPeriods { get; } = [];
 
+        /// <summary>
+        /// fx-integration-approved-month: months whose column an integration writes from another month
+        /// (<see cref="EditDecision.IntegrationMonths"/>); empty for a person.
+        /// </summary>
+        public SortedSet<int> IntegrationOwnerMonths { get; } = [];
+
+        /// <summary>The same: months that share a value an integration writes.</summary>
+        public SortedSet<int> IntegrationSharedMonths { get; } = [];
+
         /// <summary>P2-A: у батчі є комірка (чи новий рядок), яку керує період САМОГО екземпляра.</summary>
         public bool OwnPeriodWritten { get; set; }
 
@@ -1878,6 +1887,12 @@ public sealed partial class PatchCellsHandler(
     /// </summary>
     private static void NoteGoverningPeriod(RequestContext context, EditDecision decision)
     {
+        if (decision.IntegrationMonths is { } months)
+        {
+            (months.Shared ? context.IntegrationSharedMonths : context.IntegrationOwnerMonths).UnionWith(months.Periods);
+            context.DependentReaderSheets.UnionWith(decision.DependentReaderSheets ?? []);
+        }
+
         if (decision.AnnualPeriods is { } annualPeriods)
         {
             context.AnnualPeriods.UnionWith(annualPeriods);
@@ -3907,7 +3922,7 @@ public sealed partial class PatchCellsHandler(
         // правки в каноничному порядку (аркуш ↑, копія ↑, період ↑); власні кроки — як були, у своєму місці порядку.
         var plan = DependentReaderLocks.Plan(
             context.Table.SheetDefId, context.Instance.SheetCopyId, AllInvolvedPeriods(context),
-            context.DependentReaderSheets, context.AnnualPeriods);
+            context.DependentReaderSheets, context.AnnualPeriods.Concat(context.IntegrationSharedMonths));
         var readerStatuses = await DependentReaderLocks
             .EnterAsync(
                 sheetGate, context.Instance.DocumentId, plan,
@@ -3954,6 +3969,32 @@ public sealed partial class PatchCellsHandler(
         DependentReaderLocks.ThrowIfLocked(
             context.DependentReaderSheets, context.AnnualPeriods, readerStatuses,
             changes.Upserts.Count + changes.Deletes.Count, context.ApprovedBeforeRows);
+
+        EnsureIntegrationMonthsUnchanged(context, lockedStatuses, readerStatuses);
+    }
+
+    /// <summary>
+    /// fx-integration-approved-month: a month submitted or approved between the decision and the locks. The answer is a
+    /// conflict, not a refusal: the integration plans the write again from the present states, leaves the cells of that month
+    /// out and writes the rest.
+    /// </summary>
+    private static void EnsureIntegrationMonthsUnchanged(
+        RequestContext context, Dictionary<int, DocumentStatus> lockedStatuses,
+        Dictionary<(int SheetDefId, long? CopyId, int Period), DocumentStatus> readerStatuses)
+    {
+        if (context.IntegrationOwnerMonths.Any(p => lockedStatuses[p] is DocumentStatus.Submitted or DocumentStatus.Approved)
+            || context.IntegrationSharedMonths.Any(p => DependentMonthsRule.Blocks(lockedStatuses[p]))
+            || (context.IntegrationSharedMonths.Count > 0 && readerStatuses.Values.Any(DependentMonthsRule.Blocks)))
+        {
+            throw new ConcurrencyConflictException(
+                ErrorCodes.CellConflict,
+                "The state of a month the write belongs to was changed while it was being prepared.",
+                new Dictionary<string, object?>
+                {
+                    ["messageKey"] = "err.ECR-CELL-0409.batchStale",
+                    ["rowCount"] = "0",
+                });
+        }
     }
 
     /// <summary>
@@ -3966,6 +4007,8 @@ public sealed partial class PatchCellsHandler(
            && context.ColumnPeriods.Count == 0
            && context.AnnualPeriods.Count == 0
            && context.DependentReaderSheets.Count == 0
+           && context.IntegrationOwnerMonths.Count == 0
+           && context.IntegrationSharedMonths.Count == 0
            && context.Instance.PeriodKey == context.PeriodKey.Value;
 
     /// <summary>Q-17: власний період + періоди колонок + річні періоди — без повторів, за зростанням ключа.</summary>
@@ -3973,6 +4016,8 @@ public sealed partial class PatchCellsHandler(
     {
         var all = new SortedSet<int>(context.ColumnPeriods);
         all.UnionWith(context.AnnualPeriods);
+        all.UnionWith(context.IntegrationOwnerMonths);
+        all.UnionWith(context.IntegrationSharedMonths);
         all.Add(context.PeriodKey.Value);
         if (context.MirrorInstances is { } mirror)
         {
