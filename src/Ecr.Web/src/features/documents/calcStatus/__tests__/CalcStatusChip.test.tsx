@@ -273,6 +273,13 @@ describe('showsPreviousState', () => {
     expect(showsPreviousState(dto({ year: 2026, activeJobs: [job({ currentPeriodKey: 202701 })] }), 202601)).toBe(false);
   });
 
+  it('not for the automatic run after an edit: it recalculates the shown month after every edit, and the line above the grid would move the grid', () => {
+    expect(showsPreviousState(dto({ activeJobs: [job({ kind: 'auto', currentPeriodKey: 202601, stepDone: null, stepTotal: null })] }), 202601)).toBe(false);
+    expect(showsPreviousState(dto({ year: 2026, activeJobs: [job({ kind: 'auto', currentPeriodKey: 202601, stepDone: null, stepTotal: null })] }), 202601)).toBe(false);
+    // A person's run next to it still gives the note.
+    expect(showsPreviousState(dto({ activeJobs: [job({ kind: 'auto', currentPeriodKey: 202601 }), job({ jobId: 'j2', currentPeriodKey: 202601 })] }), 202601)).toBe(true);
+  });
+
   it('the chip shows the note while the shown month is ahead and drops it after the switch', async () => {
     show([dto({ activeJobs: [job({ currentPeriodKey: 202601 })] }), dto({ calculatedAt: '2026-11-26T14:05:00Z' })]);
     await waitFor(() => expect(screen.getByTestId('calc-previous-state').textContent).toContain('calcStatus.previousStateShown'));
