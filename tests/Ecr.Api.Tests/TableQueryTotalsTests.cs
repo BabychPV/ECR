@@ -35,9 +35,9 @@ public sealed class TableQueryTotalsTests(PagingDatabase database) : IClassFixtu
         foreach (var (name, user, absent) in new[]
                  {
                      ("all", all, new[] { "M1" }),
-                     ("deny", deny, ["M1", "C3"]),
-                     ("march", march, ["M1", "C2", "C3", "CC11"]),
-                     ("denyPredicate", denyPredicate, ["M1", "C1"]),
+                     ("deny", deny, new[] { "M1", "C3" }),
+                     ("march", march, new[] { "M1", "C2", "C3", "CC11" }),
+                     ("denyPredicate", denyPredicate, new[] { "M1", "C1" }),
                  })
         {
             using var client = await TableRowsPagingApiTests.SignInAsync(app, user).ConfigureAwait(true);
