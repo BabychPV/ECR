@@ -11,16 +11,22 @@ export const MaxAgain = 3;
 export interface PageLoaderDeps {
   /**
    * Reads and stores page `n`; must honour `signal`. `'again'` - the response was dropped on purpose (an own write raced it) and
-   * the page should be read again at once.
+   * the page should be read again at once. `'short'` - stored, and still not all of its rows are there: the same question would get the
+   * same answer, so it is asked again only after the table was read again (`tableRead`).
    */
-  readonly load: (n: number, signal: AbortSignal) => Promise<void | 'again'>;
+  readonly load: (n: number, signal: AbortSignal) => Promise<void | 'again' | 'short'>;
+  /** What is wanted now: the cache must not drop it. */
+  readonly onWanted?: (pages: readonly number[]) => void;
   /** Whether page `n` is in the cache and fresh (stale = needs a re-read, R6). */
   readonly isLoaded: (n: number) => boolean;
 }
 
 export interface PageLoader {
-  /** Visible rows `[first, last]` (from RevoGrid `viewportscroll`); `totalRows`/`pageRows` from the frame. */
-  onViewport(first: number, last: number, pageRows: number, totalRows: number): void;
+  /** Visible rows `[first, last]` (from RevoGrid `viewportscroll`); `totalRows`/`pageRows` from the frame; `shown` - their positions when a filter
+   * scatters them. */
+  onViewport(first: number, last: number, pageRows: number, totalRows: number, shown?: readonly number[]): void;
+  /** Another frame: pages that came back short may be asked again. */
+  tableRead(): void;
   /**
    * The cache changed (a page became stale or left the LRU, the frame was re-read): ask again what is still wanted, for the SAME
    * viewport - no new scroll direction, nothing aborted.
@@ -44,29 +50,32 @@ export function createPageLoader(deps: PageLoaderDeps): PageLoader {
   // ⛔ A page whose read failed (or that a read did not make loaded) is PARKED: the slot-freed pump does not ask it again, or
   // a failing server would be asked in a tight loop. It is asked again on the next viewport or cache change (`refresh`).
   const parked = new Set<number>();
+  // ⛔ Not cleared by `refresh`: storing the short page is a cache change itself, and it would be read for ever.
+  const short = new Set<number>();
   const again = new Map<number, number>();
 
-  const settle = (n: number, outcome: 'failed' | 'done' | 'again'): void => {
+  const settle = (n: number, outcome: 'failed' | 'done' | 'again' | 'short'): void => {
     const tries = outcome === 'again' ? (again.get(n) ?? 0) + 1 : 0;
     if (outcome === 'again' && tries < MaxAgain) {
       again.set(n, tries);
       return;
     }
     again.delete(n);
-    if (outcome !== 'done' || !deps.isLoaded(n)) parked.add(n);
+    if (outcome === 'short') short.add(n);
+    else if (outcome !== 'done' || !deps.isLoaded(n)) parked.add(n);
   };
 
   const pump = (queue: readonly number[]): void => {
     for (const n of queue) {
       if (disposed || inFlight.size >= MaxInFlight) return;
-      if (inFlight.has(n) || parked.has(n) || deps.isLoaded(n)) continue;
+      if (inFlight.has(n) || parked.has(n) || short.has(n) || deps.isLoaded(n)) continue;
       const controller = new AbortController();
       inFlight.set(n, controller);
       void deps
         .load(n, controller.signal)
         .then(
           (result) => {
-            if (!controller.signal.aborted) settle(n, result === 'again' ? 'again' : 'done');
+            if (!controller.signal.aborted) settle(n, result ?? 'done');
           },
           () => {
             if (!controller.signal.aborted) settle(n, 'failed');
@@ -81,14 +90,15 @@ export function createPageLoader(deps: PageLoaderDeps): PageLoader {
   };
 
   return {
-    onViewport(first, last, pageRows, totalRows) {
+    onViewport(first, last, pageRows, totalRows, shown) {
       const direction = lastFirst === null || first === lastFirst ? 0 : first > lastFirst ? 1 : -1;
       lastFirst = first;
-      const plan = wantedPages(first, last, pageRows, totalRows, direction);
+      const plan = wantedPages(first, last, pageRows, totalRows, direction, shown);
       wanted = plan.visible;
       ahead = plan.ahead;
       parked.clear();
       const keep = new Set([...wanted, ...ahead]);
+      deps.onWanted?.([...keep]);
       for (const [n, controller] of inFlight) {
         if (keep.has(n)) continue;
         controller.abort();
@@ -100,6 +110,9 @@ export function createPageLoader(deps: PageLoaderDeps): PageLoader {
         idle = null;
         pump([...wanted, ...ahead]);
       }, PrefetchIdleMs);
+    },
+    tableRead() {
+      short.clear();
     },
     refresh() {
       parked.clear();

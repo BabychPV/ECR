@@ -5,7 +5,7 @@ import { addendOf, isTotalableColumn, scaledOf, unscale, type ColumnTotal, type 
 import { effectiveDefault } from '../rowDefaults';
 import { columnIndexOf, rowIndexOf } from '../rowIndex';
 import { isSettled, nextTotals, totalsWithDeltas, versionOrder, type ServerTotals, type TotalsDelta } from '../totalsWatermark';
-import { ownEditsOf } from './ownEdits';
+import { collectOwnEdits, ownEditsOf, stopOwnEdits } from './ownEdits';
 import type { SliceAddress } from './pageCache';
 
 /** Where the totals come from: the whole table (`tableTotals`) or the rows of a filtered view (`serverQuery.viewTotals`). */
@@ -74,6 +74,7 @@ export function createPagedTotals(client: QueryClient, at: SliceAddress, source:
       const pause = final ? undefined : TotalsRetryMs[attempt];
       // Settled totals stay while the retries go on; without a fresh answer at the end they are too old to show.
       if (pause === undefined || (failed && settled === undefined)) show('unavailable');
+      if (pause === undefined) stopOwnEdits(client, at);
       if (pause !== undefined) timer = setTimeout(() => send(attempt + 1), pause);
     };
     timer = setTimeout(() => again(true, false), TotalsTimeoutMs);
@@ -110,6 +111,7 @@ export function createPagedTotals(client: QueryClient, at: SliceAddress, source:
       if (asked === frame) return;
       const seed = asked === null ? source.seed : undefined;
       asked = frame;
+      collectOwnEdits(client, at);
       if (status === 'unavailable') {
         settled = undefined;
         show('loading');

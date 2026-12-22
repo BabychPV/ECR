@@ -74,6 +74,17 @@ export function useServerQuery(
   const live = useRef({ setQuery, columnName });
   live.current = { setQuery, columnName };
 
+  // The marks of the view have no lifetime of their own (`viewState.ts`): the grid takes them along.
+  const gone = useRef(false);
+  useEffect(() => {
+    gone.current = false;
+    return () => {
+      gone.current = true;
+      const token = viewRef.current?.token;
+      if (token !== undefined) void load().then((module) => module.leaveView(client, at, token));
+    };
+  }, [client, at]);
+
   const text = useMemo(() => JSON.stringify(query), [query]);
   const none = isEmptyQuery(query);
   useEffect(() => {
@@ -152,6 +163,7 @@ export function useServerQuery(
       if (now === null || now.query.filters.length === 0) return;
       const { token, query: shown } = now;
       void load().then((module) => {
+        if (gone.current || viewRef.current?.token !== token) return;
         const stale = module.markStale(client, at, token, rows, shown, edited, context);
         setMarked((known) => {
           const next = module.sameOrNext(known.token === token ? known.rows : NoStaleRows, stale);

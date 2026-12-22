@@ -140,12 +140,27 @@ export function pagesOfRange(first: number, last: number, pageRows: number, tota
   return out;
 }
 
+/** Visible pages asked at once, whatever the options and the screen: at the smallest page of the server (20 rows) this is 960 rows. */
+export const MaxWanted = 48;
+
 /**
  * DESIGN §1 prefetch: the visible pages first, then ±1 page around them, then ONE more page in the scroll direction.
- * `direction`: +1 down, −1 up, 0 unknown (no extra page).
+ * `direction`: +1 down, −1 up, 0 unknown (no extra page). `shown` - positions of the visible rows when they are not one range.
  */
-export function wantedPages(first: number, last: number, pageRows: number, totalRows: number, direction: -1 | 0 | 1): { visible: number[]; ahead: number[] } {
-  const visible = pagesOfRange(first, last, pageRows, totalRows);
+export function wantedPages(
+  first: number,
+  last: number,
+  pageRows: number,
+  totalRows: number,
+  direction: -1 | 0 | 1,
+  shown?: readonly number[],
+): { visible: number[]; ahead: number[] } {
+  // Rows shown by a filter may stand far apart: their pages only, never the range between them.
+  if (shown !== undefined) {
+    const pages = new Set(shown.flatMap((position) => pagesOfRange(position, position, pageRows, totalRows)));
+    return { visible: [...pages].slice(0, MaxWanted), ahead: [] };
+  }
+  const visible = pagesOfRange(first, last, pageRows, totalRows).slice(0, MaxWanted);
   if (visible.length === 0) return { visible, ahead: [] };
   const lastPage = Math.floor((totalRows - 1) / pageRows);
   const lo = visible[0] ?? 0;

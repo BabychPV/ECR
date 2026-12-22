@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query';
+import { QueryObserver, useQuery, useQueryClient, type Query, type UseQueryResult } from '@tanstack/react-query';
 import { queryKeys, sliceAddressOf, slicePartOf } from '@/api/queryKeys';
 import type { TableSliceDto } from '@/api/types';
-import { loadedPages, loadedRowKeys, missedWhileHidden, pageEntriesOf, storePage, touchPages, writeCountOf, type SliceAddress } from './pageCache';
+import { keepWanted, KeyedView, loadedPages, loadedRowKeys, missedWhileHidden, pageEntriesOf, storePage, touchPages, writeCountOf, type SliceAddress } from './pageCache';
 import { fetchRowsPage, type SliceFrame, type SlicePage } from './pageFetch';
-import { composeSlice, composeView, pagesOfRange } from './pagedSource';
+import { composeSlice, composeView } from './pagedSource';
 import { createPageLoader, type PageLoader } from './pageLoader';
 import { frameQueryOptions } from './pagedRows';
 
@@ -29,8 +29,9 @@ export interface PagedSlice {
   readonly view: TableSliceDto | undefined;
   /** Every row is loaded and fresh: what the whole slice used to be (local totals and filters are exact only then). */
   readonly complete: boolean;
-  /** Visible rows `[first, last]`: natural positions, in a view - positions of its order (RevoGrid `viewportscroll`). Never blocks: requests go in the background. */
-  readonly onViewport: (first: number, last: number) => void;
+  /** Visible rows `[first, last]`: natural positions, in a view - positions of its order (RevoGrid `viewportscroll`). `shown` - the positions of the visible rows when a filter
+   * scatters them. Never blocks: requests go in the background. */
+  readonly onViewport: (first: number, last: number, shown?: readonly number[]) => void;
 }
 
 /**
@@ -66,11 +67,31 @@ export function usePagedSlice(
   const [pagesVersion, setPagesVersion] = useState(0);
   useEffect(() => {
     let scheduled = false;
-    return client.getQueryCache().subscribe((event) => {
+    // ⛔ An entry nobody observes is collected five minutes after it was written, also from under the reader: the rows turned grey and
+    // were read again, in every idle tab. A disabled observer holds it while the grid is mounted and never makes it «active» (an
+    // invalidation must not read pages by itself; the entry keeps its own options); then the five minutes run. Rows read by key are not held: they are not on the screen.
+    const held = new Map<Query, () => void>();
+    const isOwn = (query: Query): boolean => {
+      if (slicePartOf(query.queryKey) !== 'page') return false;
+      const address = sliceAddressOf(query.queryKey);
+      return address?.tableInstanceId === at.tableInstanceId && address.periodKey === at.periodKey;
+    };
+    const hold = (query: Query): void => {
+      if (query.queryKey[4] === KeyedView || held.has(query)) return;
+      held.set(query, new QueryObserver(client, { ...query.options, queryKey: query.queryKey, enabled: false }).subscribe(() => undefined));
+    };
+    const cache = client.getQueryCache();
+    cache.getAll().filter(isOwn).forEach(hold);
+    const unsubscribe = cache.subscribe((event) => {
       if (event.type !== 'added' && event.type !== 'removed' && event.type !== 'updated') return;
-      if (slicePartOf(event.query.queryKey) !== 'page') return;
-      const address = sliceAddressOf(event.query.queryKey);
-      if (address?.tableInstanceId !== at.tableInstanceId || address.periodKey !== at.periodKey) return;
+      if (!isOwn(event.query)) return;
+      if (event.type === 'removed') {
+        const release = held.get(event.query);
+        held.delete(event.query);
+        release?.();
+      } else {
+        hold(event.query);
+      }
       if (scheduled) return;
       scheduled = true;
       queueMicrotask(() => {
@@ -78,6 +99,13 @@ export function usePagedSlice(
         setPagesVersion((version) => version + 1);
       });
     });
+
+    return () => {
+      unsubscribe();
+      for (const release of held.values()) release();
+      held.clear();
+      keepWanted(client, at, '', null);
+    };
   }, [client, at]);
 
   // ⛔ The loader is created by the effect that disposes it, never by `useMemo`: StrictMode (dev, the e2e stand) and a reconnected
@@ -106,6 +134,11 @@ export function usePagedSlice(
           // waits for the frame's own (show, remount, refresh), as the whole-slice entry did before paging.
           return !entry.stale || state?.isInvalidated === true;
         },
+        onWanted: (pages) => {
+          const token = viewRef.current?.token ?? frameRef.current?.rowsetToken ?? '';
+          keepWanted(client, at, token, pages);
+          touchPages(client, at, token, pages);
+        },
         load: async (n, signal) => {
           const current = frameRef.current;
           if (current === undefined) return;
@@ -118,9 +151,11 @@ export function usePagedSlice(
           const dto = await fetchRowsPage(documentId, at.tableInstanceId, n * current.pageRows, current.pageRows, current.rowsetToken, signal);
           // ⛔ G1-01: an own write (PATCH, colour, rowset change) landed while this page was read - its rows may predate it. The
           // page is not stored; it stays wanted and is read again (the loader asks for what is still missing when a slot frees).
+          if (signal.aborted) return undefined;
           if (writeCountOf(client, at) !== before && dto.rowsetChanged !== true) return 'again';
           storePage(client, at, dto);
-          return undefined;
+          // Against the frame as this answer left it (it may have changed the length and the order).
+          return loadedPages(client, at, dto.rowsetToken).get(n)?.complete === true ? undefined : 'short';
         },
       }),
     // Another view - another loader: its page numbers mean other rows.
@@ -128,14 +163,14 @@ export function usePagedSlice(
   );
   const lengthOf = (current: SliceFrame): number => viewRef.current?.order.length ?? current.totalRows;
   const loaderRef = useRef<PageLoader | null>(null);
-  const viewport = useRef<{ first: number; last: number }>({ first: 0, last: FirstViewportRows - 1 });
+  const viewport = useRef<{ first: number; last: number; shown?: readonly number[] | undefined }>({ first: 0, last: FirstViewportRows - 1 });
   useEffect(() => {
     const created = makeLoader();
     loaderRef.current = created;
     // A new loader (another table, or the effect re-run) gets the current viewport at once.
     const current = frameRef.current;
     if (current !== undefined && !hiddenRef.current) {
-      created.onViewport(viewport.current.first, viewport.current.last, current.pageRows, lengthOf(current));
+      created.onViewport(viewport.current.first, viewport.current.last, current.pageRows, lengthOf(current), viewport.current.shown);
     }
     return () => {
       created.dispose();
@@ -144,15 +179,13 @@ export function usePagedSlice(
   }, [makeLoader]);
 
   const onViewport = useCallback(
-    (first: number, last: number) => {
-      viewport.current = { first, last };
+    (first: number, last: number, shown?: readonly number[]) => {
+      viewport.current = { first, last, shown };
       const current = frameRef.current;
       if (current === undefined || hiddenRef.current) return;
-      const length = lengthOf(current);
-      loaderRef.current?.onViewport(first, last, current.pageRows, length);
-      touchPages(client, at, viewRef.current?.token ?? current.rowsetToken, pagesOfRange(first, last, current.pageRows, length));
+      loaderRef.current?.onViewport(first, last, current.pageRows, lengthOf(current), shown);
     },
-    [client, at],
+    [],
   );
 
   // The frame changed (open, re-read, another rowset or length) or the grid was shown: the same viewport against the frame.
@@ -160,7 +193,12 @@ export function usePagedSlice(
   // pages are written or marked stale by that read, the frame change brings the loader here again).
   const wasHidden = useRef(hidden);
   const { refetch: refetchFrame } = frame;
+  const readFrame = useRef(frameData);
   useEffect(() => {
+    if (readFrame.current !== frameData) {
+      readFrame.current = frameData;
+      loaderRef.current?.tableRead();
+    }
     const shownNow = wasHidden.current && !hidden;
     wasHidden.current = hidden;
     if (hidden) return;
@@ -169,7 +207,7 @@ export function usePagedSlice(
       return;
     }
     if (frameData === undefined) return;
-    loaderRef.current?.onViewport(viewport.current.first, viewport.current.last, frameData.pageRows, lengthOf(frameData));
+    loaderRef.current?.onViewport(viewport.current.first, viewport.current.last, frameData.pageRows, lengthOf(frameData), viewport.current.shown);
     // `view?.order`: a row added to or gone from the view changes what its pages hold.
   }, [frameData, view?.order, hidden, client, at, refetchFrame]);
 

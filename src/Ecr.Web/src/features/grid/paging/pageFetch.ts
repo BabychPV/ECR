@@ -69,7 +69,7 @@ export async function fetchOpen(documentId: number, tableInstanceId: number, row
     totalRows,
     rowsetToken: body.rowsetToken ?? '',
     pageRows: Math.max(1, body.paging?.pageRows ?? Math.max(rows, body.rows.length, 1)),
-    ...(body.paging == null ? {} : { maxRows: body.paging.maxRows }),
+    ...(body.paging == null ? {} : { maxRows: Math.max(1, body.paging.maxRows) }),
   };
   // ⚠ The field is the server's since PR 4 `d11da4be2`; the generated contract gets it with its next regeneration.
   const { hasRowLabels } = body as { readonly hasRowLabels?: boolean | null };

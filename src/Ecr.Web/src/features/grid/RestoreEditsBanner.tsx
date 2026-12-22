@@ -8,6 +8,7 @@ import { t } from '@/shared/i18n';
 import { cellText } from './cellValue';
 import { ConflictPanel } from './ConflictPanel';
 import { ensureRows, loadedSliceOf, rowPositionIn } from './paging/pagedRows';
+import { rowIndexOf } from './rowIndex';
 import { isOpaqueRowKey } from './rowKeyText';
 import {
   keepLostEdits,
@@ -347,7 +348,7 @@ function rowText(queryClient: QueryClient, item: EditAddress): string {
   const slice = cachedSlice(queryClient, item);
   const index = rowPositionIn(slice, rowKey);
   if (index >= 0) return String(index + 1);
-  const label = slice?.rows.find((row) => row.rowKey === rowKey)?.label?.trim() ?? '';
+  const label = (slice === undefined ? undefined : rowIndexOf(slice).get(rowKey))?.label?.trim() ?? '';
 
   return label === '' ? t('grid.rowUnnamed', { mark: rowKey.slice(-4) }) : label;
 }

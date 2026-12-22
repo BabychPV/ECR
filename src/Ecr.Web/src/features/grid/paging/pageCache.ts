@@ -44,7 +44,13 @@ const addressId = (at: SliceAddress): string => `${String(at.tableInstanceId)}:$
 export function writePage(client: QueryClient, queryKey: readonly unknown[], page: SlicePage): void {
   const cache = client.getQueryCache();
   if (cache.find({ queryKey, exact: true }) === undefined) {
-    cache.build(client, { queryKey, queryFn: () => client.getQueryData<SlicePage>(queryKey) ?? page, structuralSharing: false });
+    // ⛔ Not `?? page`: the entry would hold its first rows next to the current ones for as long as it lives.
+    const queryFn = (): SlicePage => {
+      const kept = client.getQueryData<SlicePage>(queryKey);
+      if (kept === undefined) throw new Error('The page has left the cache.');
+      return kept;
+    };
+    cache.build(client, { queryKey, queryFn, structuralSharing: false });
   }
   client.setQueryData(queryKey, page);
 }
@@ -70,14 +76,19 @@ function noteWrite(client: QueryClient, at: SliceAddress): void {
   bump(writes, client, at);
 }
 
-/** Last use of a page entry (`queryHash` → tick): the LRU order, not the write order. */
-const lastUsed = new WeakMap<QueryClient, Map<string, number>>();
+/** Last use of a page entry: the LRU order, not the write order. Weak: an entry that left the cache in any way leaves nothing here. */
+const lastUsed = new WeakMap<Query, number>();
 let tick = 0;
 
-function touch(client: QueryClient, query: Query): void {
-  let used = lastUsed.get(client);
-  if (used === undefined) lastUsed.set(client, (used = new Map()));
-  used.set(query.queryHash, ++tick);
+/** Pages the grid on the screen wants now, by table. ⛔ Never evicted: the loader would read them again, each pushing out the next. */
+const wantedNow = new WeakMap<QueryClient, Map<string, { readonly token: string; readonly numbers: ReadonlySet<number> }>>();
+
+/** `null` - the grid is gone. */
+export function keepWanted(client: QueryClient, at: SliceAddress, token: string, numbers: Iterable<number> | null): void {
+  let tables = wantedNow.get(client);
+  if (tables === undefined) wantedNow.set(client, (tables = new Map()));
+  if (numbers === null) tables.delete(addressId(at));
+  else tables.set(addressId(at), { token, numbers: new Set(numbers) });
 }
 
 /** Page entries of the table (`viewToken` - of one view only). */
@@ -108,7 +119,7 @@ function dropOtherOrders(client: QueryClient, at: SliceAddress, token: string): 
 export function touchPages(client: QueryClient, at: SliceAddress, viewToken: string, numbers: Iterable<number>): void {
   for (const n of numbers) {
     const query = client.getQueryCache().find({ queryKey: queryKeys.slices.page(at.tableInstanceId, at.periodKey, viewToken, n), exact: true });
-    if (query !== undefined) touch(client, query);
+    if (query !== undefined) lastUsed.set(query, ++tick);
   }
 }
 
@@ -165,12 +176,12 @@ export function syncFrame(client: QueryClient, at: SliceAddress, dto: CompactRow
   return frame;
 }
 
-/** Keeps the `PageLru` most recently used pages of the view; the view state (`'view'`) is never touched here (R4). */
+/** Keeps the `PageLru` most recently used pages of the view and every wanted one; the view state (`'view'`) is never touched here (R4). */
 export function evict(client: QueryClient, at: SliceAddress, viewToken: string): void {
-  const used = lastUsed.get(client);
-  const pages = pagesOf(client, at, viewToken).sort((a, b) => (used?.get(b.queryHash) ?? 0) - (used?.get(a.queryHash) ?? 0));
+  const wanted = wantedNow.get(client)?.get(addressId(at));
+  const pages = pagesOf(client, at, viewToken).sort((a, b) => (lastUsed.get(b) ?? 0) - (lastUsed.get(a) ?? 0));
   for (const query of pages.slice(PageLru)) {
-    used?.delete(query.queryHash);
+    if (wanted?.token === viewToken && wanted.numbers.has(query.queryKey[5] as number)) continue;
     client.removeQueries({ queryKey: query.queryKey, exact: true });
   }
 }
@@ -376,10 +387,14 @@ export async function ensureRows(
   await readRowsByKeys(client, documentId, at, wanted, chunk);
 }
 
+/** The last merged slice by its frame, with the pages it was made of. Weak: it leaves with the frame. */
+const merged = new WeakMap<SliceFrame, { readonly pages: readonly SlicePage[]; readonly slice: TableSliceDto }>();
+
 /**
  * What used to be `getQueryData(slices.one(…))` for everything but display: the frame + every LOADED row (pages of the natural
  * order, then rows read by key). `undefined` - the table was never read. ⛔ Not the full table: a row that is not loaded is
  * absent here, exactly as it was absent before the slice arrived - call `ensureRows` first where a row must be known.
+ * ⛔ The SAME object until a page changes: messages ask it once per line, and thousands of merges froze the tab.
  */
 export function loadedSliceOf(client: QueryClient, at: SliceAddress): TableSliceDto | undefined {
   const frame = client.getQueryData<SliceFrame>(queryKeys.slices.frame(at.tableInstanceId, at.periodKey));
@@ -389,7 +404,13 @@ export function loadedSliceOf(client: QueryClient, at: SliceAddress): TableSlice
     .filter((entry) => !inNaturalOrder(entry.queryKey[4]))
     .map((entry) => entry.page);
 
-  return mergeLoaded(frame, ordered, keyed);
+  const pages = [...ordered, ...keyed];
+  const known = merged.get(frame);
+  if (known !== undefined && known.pages.length === pages.length && known.pages.every((page, i) => page === pages[i])) return known.slice;
+  const slice = mergeLoaded(frame, ordered, keyed);
+  merged.set(frame, { pages, slice });
+
+  return slice;
 }
 
 /**

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import type { SliceFrame } from './pageFetch';
+import { stopOwnEdits } from './ownEdits';
 import type { PagedTotals, TotalsStatus } from './pagedTotals';
 import type { Applied } from './useServerQuery';
 
@@ -27,6 +28,9 @@ export function usePagedTotals(documentId: number, tableInstanceId: number, peri
   // A hidden grid asks nothing; shown again, it asks if the table was read meanwhile (`ask` skips a read it already asked for).
   const wanted = useRef<SliceFrame | undefined>(undefined);
   wanted.current = hidden ? undefined : frame;
+
+  // The grid is gone: nobody adds own edits to totals any more.
+  useEffect(() => () => stopOwnEdits(client, { tableInstanceId, periodKey }), [client, tableInstanceId, periodKey]);
 
   useEffect(() => {
     if (!long) return undefined;

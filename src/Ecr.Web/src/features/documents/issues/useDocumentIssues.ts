@@ -4,6 +4,7 @@ import { queryKeys } from '@/api/queryKeys';
 import type { DocumentTableDto, ValidationFindingDto } from '@/api/types';
 import type { SliceFrame } from '@/features/grid/paging/pageFetch';
 import { loadedSliceOf, rowPositionIn } from '@/features/grid/paging/pagedRows';
+import { rowIndexOf } from '@/features/grid/rowIndex';
 import {
   calculationIssuesKey,
   calculationIssuesYearKey,
@@ -265,7 +266,7 @@ export function namesFrom(
   return {
     rowName: (tableInstanceId, rowKey, rowNumber) => {
       const loaded = loadedSliceOf(queryClient, { tableInstanceId, periodKey });
-      const label = loaded?.rows.find((row) => row.rowKey === rowKey)?.label;
+      const label = (loaded === undefined ? undefined : rowIndexOf(loaded).get(rowKey))?.label;
       const index = rowPositionIn(loaded, rowKey);
       const known = labels.get(`${String(defOf.get(tableInstanceId) ?? '')}:${rowKey}`);
       const named = typeof label === 'string' && label.trim().length > 0 ? label : known;

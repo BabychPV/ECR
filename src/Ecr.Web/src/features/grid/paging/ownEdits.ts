@@ -16,13 +16,30 @@ export interface OwnEdit {
  * watermark). In the grid chunk, because a save must be noted also before that chunk is there. ⛔ Only the cells the user ENTERED (the
  * request's own): a recalculated column has no row version of its own and comes with the re-read after the recalculation.
  */
-const byClient = new WeakMap<QueryClient, Map<string, OwnEdit[]>>();
+const byClient = new WeakMap<QueryClient, Map<string, OwnEdit[] | null>>();
+
+const idOf = (at: SliceAddress): string => `${String(at.tableInstanceId)}:${String(at.periodKey)}`;
+
+/**
+ * No totals are there to add them to (refused, the grid is gone): the edits leave and new ones are not collected - they keep two rows
+ * each - until totals are asked again. Those read the saved values themselves.
+ */
+export function stopOwnEdits(client: QueryClient, at: SliceAddress): void {
+  byClient.get(client)?.set(idOf(at), null);
+}
+
+/** Totals are asked: edits saved from now on are collected. */
+export function collectOwnEdits(client: QueryClient, at: SliceAddress): void {
+  const tables = byClient.get(client);
+  if (tables?.get(idOf(at)) === null) tables.delete(idOf(at));
+}
 
 export function ownEditsOf(client: QueryClient, at: SliceAddress): OwnEdit[] {
   let tables = byClient.get(client);
   if (tables === undefined) byClient.set(client, (tables = new Map()));
-  const id = `${String(at.tableInstanceId)}:${String(at.periodKey)}`;
+  const id = idOf(at);
   let edits = tables.get(id);
+  if (edits === null) return [];
   if (edits === undefined) tables.set(id, (edits = []));
 
   return edits;
