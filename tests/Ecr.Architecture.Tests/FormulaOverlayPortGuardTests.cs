@@ -237,14 +237,16 @@ public sealed partial class FormulaOverlayPortGuardTests
             }
         }
 
-        // CodeLines strips string literals, so raw SQL is searched in the text, skipping comment lines.
+        // CodeLines strips string literals, so raw SQL is searched in the text, skipping comment lines; bracketed names too
+        // (the HSE400 composition read went to raw SQL on [doc].[CellValue] in #1441).
         var lines = file.Text.Split('\n');
         for (var i = 0; i < lines.Length; i++)
         {
             var trimmed = lines[i].TrimStart();
             if (!trimmed.StartsWith("//", StringComparison.Ordinal)
                 && !trimmed.StartsWith('*')
-                && trimmed.Contains("doc.CellValue", StringComparison.OrdinalIgnoreCase)
+                && (trimmed.Contains("doc.CellValue", StringComparison.OrdinalIgnoreCase)
+                    || trimmed.Contains("[doc].[CellValue]", StringComparison.OrdinalIgnoreCase))
                 && !trimmed.Contains("<c>doc.CellValue", StringComparison.Ordinal))
             {
                 yield return $"{file.Path}:{i + 1}: SQL doc.CellValue";
