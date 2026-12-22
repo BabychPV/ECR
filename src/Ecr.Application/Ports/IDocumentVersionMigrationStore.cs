@@ -15,6 +15,11 @@ public sealed record VersionMigrationScope(
     int LockedSheets,
     IReadOnlyList<VersionMigrationLockedSheet>? LockedSheetRefs = null);
 
+/// <summary>What the marker of a migration in progress knows about its rows.</summary>
+/// <param name="StartedAt">When the migration started (UTC); an interrupted and resumed migration keeps its first start.</param>
+/// <param name="RemovedRowMonths">Document and period pairs a row was removed from, also a row without a result.</param>
+public sealed record VersionMigrationStart(DateTime StartedAt, IReadOnlyList<CalculationTarget> RemovedRowMonths);
+
 /// <summary>Подана або затверджена пара «аркуш × період» документа проєкту (LP-32).</summary>
 /// <param name="DocumentId">Документ.</param>
 /// <param name="SheetDefId">Аркуш вихідної версії.</param>
@@ -442,14 +447,18 @@ public interface IDocumentVersionMigrationStore
     /// <param name="ct">Токен скасування.</param>
     public Task<int?> ReadMigrationMarkerAsync(int projectId, CancellationToken ct) => Task.FromResult<int?>(null);
 
-    /// <summary>When the migration in progress started (UTC, the marker); <c>null</c> - no migration in progress.</summary>
+    /// <summary>
+    /// Start of the migration in progress and the months it removed rows from so far (the marker); <c>null</c> - no migration in
+    /// progress.
+    /// </summary>
     /// <param name="projectId">Project.</param>
     /// <param name="ct">Cancellation token.</param>
-    public Task<DateTime?> ReadMigrationStartAsync(int projectId, CancellationToken ct) => Task.FromResult<DateTime?>(null);
+    public Task<VersionMigrationStart?> ReadMigrationStartAsync(int projectId, CancellationToken ct)
+        => Task.FromResult<VersionMigrationStart?>(null);
 
     /// <summary>
     /// Document and period pairs whose rows the migration changed (<c>aud.RowChange</c>, origin <c>VersionMigration</c>) since
-    /// <paramref name="since"/>.
+    /// <paramref name="since"/>. An empty removed row is not journalled: see <see cref="VersionMigrationStart.RemovedRowMonths"/>.
     /// </summary>
     /// <param name="projectId">Project.</param>
     /// <param name="since">Start of the migration (UTC).</param>

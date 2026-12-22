@@ -369,11 +369,12 @@ public sealed partial class DocumentVersionMigrationStore(
     }
 
     /// <inheritdoc />
-    public async Task<DateTime?> ReadMigrationStartAsync(int projectId, CancellationToken ct)
+    public async Task<VersionMigrationStart?> ReadMigrationStartAsync(int projectId, CancellationToken ct)
     {
         var start = await db.Database
-            .SqlQuery<DateTime>($"""
-                SELECT TOP (1) TRY_CAST(JSON_VALUE(ExternalSettingsJson, '$.startedAt') AS datetime2(3)) AS Value
+            .SqlQuery<MigrationStartRow>($"""
+                SELECT TOP (1) TRY_CAST(JSON_VALUE(ExternalSettingsJson, '$.startedAt') AS datetime2(3)) AS StartedAt,
+                       JSON_QUERY(ExternalSettingsJson, '$.removedRowMonths') AS RemovedRowMonths
                 FROM   doc.Project
                 WHERE  Id = {projectId} AND ISJSON(ExternalSettingsJson) = 1
                   AND  JSON_VALUE(ExternalSettingsJson, '$.migratingTo') IS NOT NULL
@@ -382,8 +383,23 @@ public sealed partial class DocumentVersionMigrationStore(
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
-        return start.Count == 0 ? null : DateTime.SpecifyKind(start[0], DateTimeKind.Utc);
+        if (start.Count == 0)
+        {
+            return null;
+        }
+
+        var months = start[0].RemovedRowMonths is { } json ? JsonSerializer.Deserialize<List<RemovedRowMonth>>(json) ?? [] : [];
+        return new VersionMigrationStart(
+            DateTime.SpecifyKind(start[0].StartedAt, DateTimeKind.Utc),
+            [.. months.Select(m => new CalculationTarget(m.D, new Domain.ValueObjects.PeriodKey(m.P)))]);
     }
+
+    private sealed record MigrationStartRow(DateTime StartedAt, string? RemovedRowMonths);
+
+    /// <summary>One item of <c>removedRowMonths</c> in the marker (<c>RangeCommandText</c> writes it).</summary>
+    private sealed record RemovedRowMonth(
+        [property: System.Text.Json.Serialization.JsonPropertyName("d")] long D,
+        [property: System.Text.Json.Serialization.JsonPropertyName("p")] int P);
 
     /// <inheritdoc />
     /// <remarks>Per document and period - a seek on <c>IX_RowChange_Document</c>, in the partitions from the start on.</remarks>
@@ -468,7 +484,7 @@ public sealed partial class DocumentVersionMigrationStore(
         await db.Database.ExecuteSqlAsync($"""
             UPDATE doc.Project
             SET    ExternalSettingsJson =
-                   JSON_MODIFY(JSON_MODIFY(JSON_MODIFY(JSON_MODIFY(JSON_MODIFY(JSON_MODIFY(JSON_MODIFY(JSON_MODIFY(
+                   JSON_MODIFY(JSON_MODIFY(JSON_MODIFY(JSON_MODIFY(JSON_MODIFY(JSON_MODIFY(JSON_MODIFY(JSON_MODIFY(JSON_MODIFY(
                        CASE WHEN ExternalSettingsJson IS NULL OR ISJSON(ExternalSettingsJson) = 0
                             THEN CONCAT(CHAR(123), '"migratingTo":', {targetVersionId}, CHAR(125))
                             ELSE JSON_MODIFY(ExternalSettingsJson, '$.migratingTo', {targetVersionId}) END,
@@ -476,7 +492,7 @@ public sealed partial class DocumentVersionMigrationStore(
                        '$.startedAt', CONVERT(varchar(30), SYSUTCDATETIME(), 126)),
                        '$.startedBy', {startedByUserId}),
                        '$.owner', NULL), '$.leaseUntil', NULL),
-                       '$.wmCellsPeriod', NULL), '$.wmCellsHi', NULL), '$.wmIndexHi', NULL)
+                       '$.wmCellsPeriod', NULL), '$.wmCellsHi', NULL), '$.wmIndexHi', NULL), '$.removedRowMonths', NULL)
             WHERE  Id = {projectId}
             """, ct).ConfigureAwait(false);
     }
@@ -2365,7 +2381,8 @@ public sealed partial class DocumentVersionMigrationStore(
         -- recalculation. OUTPUT cannot target aud.RowChange directly (it has a CHECK constraint), hence the table variable.
         -- A row that was already deleted (the UPDATE touches it again, e.g. on a resumed migration) is not journalled twice.
         -- Only a row the current run has a result of: a removed row never holds a value (the plan refuses, dataLoss), and an
-        -- empty row nobody calculated changes no number (coordinator decision, #1449). A result without TableInstanceId was
+        -- empty row nobody calculated has no number of its own (coordinator decision, #1449). A formula may still count it: its
+        -- month is queued without a mark, see removedRowMonths below. A result without TableInstanceId was
         -- recorded before D-401. Seeks on IX_CalculationResult_DocRun down to the table instance, not a read of the document.
         -- The table is the one of the target version (when it has one): the submit gate asks about the current version.
         INSERT aud.RowChange (ChangedAt, DocumentId, PeriodKey, TableInstanceId, TableDefId, TableRowId, RowKey,
@@ -2441,6 +2458,31 @@ public sealed partial class DocumentVersionMigrationStore(
 
         IF @leaseOwner IS NOT NULL
         BEGIN
+            -- The months of the removed rows, with a result or without: they are queued after the commit of the migration. They are
+            -- kept in the marker by the transaction that removes the rows: a resumed migration does not see these rows again.
+            DECLARE @removedMonths TABLE (d bigint NOT NULL, p int NOT NULL, PRIMARY KEY (d, p));
+            INSERT @removedMonths (d, p)
+            SELECT DISTINCT ti.DocumentId, x.PeriodKey
+            FROM   @removedRows x
+            JOIN   doc.TableInstance ti ON ti.PeriodKey = x.PeriodKey AND ti.Id = x.TableInstanceId
+            WHERE  x.WasDeleted = 0
+            OPTION (MAXDOP 1, RECOMPILE);
+
+            IF EXISTS (SELECT 1 FROM @removedMonths)
+                UPDATE pr
+                SET    pr.ExternalSettingsJson = JSON_MODIFY(pr.ExternalSettingsJson, '$.removedRowMonths', JSON_QUERY((
+                           SELECT u.d, u.p
+                           FROM   (SELECT k.d, k.p
+                                   FROM   OPENJSON(pr.ExternalSettingsJson, '$.removedRowMonths') WITH (d bigint, p int) k
+                                   UNION
+                                   SELECT m.d, m.p FROM @removedMonths m) u
+                           ORDER BY u.d, u.p
+                           FOR JSON PATH)))
+                FROM   doc.Project pr
+                WHERE  pr.Id = @projectId AND ISJSON(pr.ExternalSettingsJson) = 1
+                  AND  JSON_VALUE(pr.ExternalSettingsJson, '$.migratingTo') IS NOT NULL
+                  AND  JSON_VALUE(pr.ExternalSettingsJson, '$.owner') = @leaseOwner;
+
             UPDATE doc.Project
             SET    ExternalSettingsJson = JSON_MODIFY(JSON_MODIFY(JSON_MODIFY(ExternalSettingsJson, '$.wmCellsPeriod', @p), '$.wmCellsHi', @hi),
                        '$.leaseUntil', CONVERT(varchar(30), DATEADD(MINUTE, @leaseMinutes, SYSUTCDATETIME()), 126))
@@ -3323,11 +3365,11 @@ public sealed partial class DocumentVersionMigrationStore(
         SET    ExternalSettingsJson =
                    CASE WHEN ISJSON(ExternalSettingsJson) = 1 AND JSON_VALUE(ExternalSettingsJson, '$.migratingTo') IS NOT NULL
                         THEN NULLIF(
-                                 JSON_MODIFY(JSON_MODIFY(JSON_MODIFY(JSON_MODIFY(JSON_MODIFY(JSON_MODIFY(JSON_MODIFY(JSON_MODIFY(JSON_MODIFY(
+                                 JSON_MODIFY(JSON_MODIFY(JSON_MODIFY(JSON_MODIFY(JSON_MODIFY(JSON_MODIFY(JSON_MODIFY(JSON_MODIFY(JSON_MODIFY(JSON_MODIFY(
                                      ExternalSettingsJson,
                                      '$.migratingTo', NULL), '$.planHash', NULL), '$.startedAt', NULL), '$.startedBy', NULL),
                                      '$.owner', NULL), '$.leaseUntil', NULL), '$.wmCellsPeriod', NULL),
-                                     '$.wmCellsHi', NULL), '$.wmIndexHi', NULL),
+                                     '$.wmCellsHi', NULL), '$.wmIndexHi', NULL), '$.removedRowMonths', NULL),
                                  CONCAT(CHAR(123), CHAR(125)))
                         ELSE ExternalSettingsJson END
         WHERE  Id = @projectId;

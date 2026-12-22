@@ -1281,7 +1281,7 @@ public sealed class MigrateDocumentVersionHandler(
                     innerCt).ConfigureAwait(false);
             }
 
-            // The start is read before the completion removes the marker: it covers the ranges of an interrupted attempt too.
+            // Read before the completion removes the marker: it covers the ranges of an interrupted attempt too.
             var migrationStart = await store.ReadMigrationStartAsync(projectId, innerCt).ConfigureAwait(false);
             if (plan.NewRows.Count > 0 && calculation is not null)
             {
@@ -1289,8 +1289,11 @@ public sealed class MigrateDocumentVersionHandler(
             }
 
             await store.CompleteAsync(projectId, target.Id, plan, onStep, BeforeCellsAsync, innerCt).ConfigureAwait(false);
-            rowChanges = migrationStart is { } since
-                ? await store.ListRowChangesAsync(projectId, since, innerCt).ConfigureAwait(false)
+
+            // An empty removed row is not journalled (nothing is marked as out of date), but a formula may count it: its month is
+            // queued together with the journalled ones.
+            rowChanges = migrationStart is { } start
+                ? [.. (await store.ListRowChangesAsync(projectId, start.StartedAt, innerCt).ConfigureAwait(false)).Union(start.RemovedRowMonths)]
                 : [];
         }, ct).ConfigureAwait(false);
 
@@ -1318,7 +1321,7 @@ public sealed class MigrateDocumentVersionHandler(
         }
         else if (result is not null && rowChanges.Count > 0 && calculation is not null)
         {
-            // fx-migration-rowchange-audit: rows changed without a formula change - the results of these documents are stale,
+            // fx-migration-rowchange-audit: rows changed without a formula change - the numbers of these documents may differ,
             // so they are queued. The project job above covers the rows too: never both.
             await MigrationRecalculation
                 .EnqueueRowChangesAsync(calculation, log, projectId, rowChanges, CancellationToken.None)
