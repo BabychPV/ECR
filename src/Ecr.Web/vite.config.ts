@@ -12,6 +12,7 @@ import {
   pruneCss,
   pruneScaleVars,
 } from './src/app/mantineCssPrune';
+import { requireInstalledPackages } from './scripts/check-installed-packages.mjs';
 import { MantineUseTransitionModule, patchMantineUseTransition } from './scripts/patch-mantine-transition.mjs';
 
 /**
@@ -169,6 +170,9 @@ const preloadLists = trimPreloadLists();
  */
 const vitePort = Number(process.env.ECR_VITE_PORT ?? 5173);
 const apiUrl = process.env.ECR_API_URL ?? 'http://localhost:5080';
+
+// Only for vitest: `vite dev` and `vite build` load this file too.
+if (process.env.VITEST) requireInstalledPackages(__dirname);
 
 export default defineConfig({
   /*

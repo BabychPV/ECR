@@ -115,7 +115,10 @@ interface CachedRow {
 /** Whether the model still holds exactly the values it was built with (RevoGrid writes input straight into the model object). */
 function modelIntact(hit: CachedRow): boolean {
   const { model, columns, built } = hit;
-  return columns.every((column, i) => model[column.code] === built[i]);
+  // A plain loop: this runs for every cell of the table on every filter and edit (6,430 × 60).
+  for (let i = 0; i < columns.length; i += 1) if (model[columns[i]!.code] !== built[i]) return false;
+
+  return true;
 }
 
 function sameOverrides(a: ReadonlyMap<string, unknown> | undefined, b: ReadonlyMap<string, unknown> | undefined): boolean {
@@ -138,7 +141,7 @@ function sameOverrides(a: ReadonlyMap<string, unknown> | undefined, b: ReadonlyM
  * row.
  *
  * ⛔ RevoGrid writes input straight into the row model object (`source[i][prop] = val`). So the cache holds ONLY the model
- * built for the row's CURRENT overrides, and is replaced entirely on every call: accepted input changes the
+ * built for the row's CURRENT overrides (compared on every call): accepted input changes the
  * row's overrides (an edit in the store) - the model is rebuilt; a return to the saved value (Undo, "Discard") changes
  * the overrides again - and again a new model, not the one RevoGrid once wrote input into. Input that did not
  * change the overrides (the same value) leaves the same value in the model - as before, when memory was rebuilt only on a change of
@@ -153,30 +156,22 @@ function sameOverrides(a: ReadonlyMap<string, unknown> | undefined, b: ReadonlyM
  * the query cache also frees its models.
  */
 export function createGridRowsCache(): (slice: TableSliceDto, overrides?: ReadonlyMap<string, unknown>) => GridRow[] {
-  let cache = new WeakMap<SliceRow, CachedRow>();
+  // ⛔ One map for all calls: a row hidden by a filter keeps its model, and clearing the filter does not build 6,430 × 60 cells again.
+  // Whether a kept model may be used is still decided below for every row (columns, overrides, untouched by RevoGrid).
+  const cache = new WeakMap<SliceRow, CachedRow>();
 
   return (slice, overrides) => {
     const byRow = overridesByRow(slice, overrides);
-    const next = new WeakMap<SliceRow, CachedRow>();
 
-    const rows = slice.rows.map((row) => {
+    return slice.rows.map((row) => {
       const own = byRow.get(row.rowKey);
       const hit = cache.get(row);
-      const model =
-        hit !== undefined && hit.columns === slice.columns && sameOverrides(hit.overrides, own) && modelIntact(hit)
-          ? hit.model
-          : rowModel(row, slice.columns, own);
+      if (hit !== undefined && hit.columns === slice.columns && sameOverrides(hit.overrides, own) && modelIntact(hit)) return hit.model;
 
-      next.set(row, {
-        columns: slice.columns,
-        overrides: own,
-        model,
-        built: hit?.model === model ? hit.built : slice.columns.map((column) => model[column.code]),
-      });
+      const model = rowModel(row, slice.columns, own);
+      cache.set(row, { columns: slice.columns, overrides: own, model, built: slice.columns.map((column) => model[column.code]) });
+
       return model;
     });
-    cache = next;
-
-    return rows;
   };
 }

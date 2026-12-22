@@ -3688,6 +3688,9 @@ public interface IRegistryUseStore
 {
     public Task ReplaceMethodologyUsesAsync(
         int methodologyVersionId, IReadOnlyCollection<RegistryUse> uses, CancellationToken ct);
+
+    // The row activity filter belongs to the methodology and changes without a publication: its uses are replaced in all published versions.
+    public Task ReplaceRowFilterUsesAsync(int methodologyId, string? registryCode, CancellationToken ct);
 }
 ```
 
@@ -5099,7 +5102,7 @@ public sealed class NotFoundException(string errorCode, string message)
 | `ECR-DOC-0422` | 422 | склад документа порушує `SheetGroupRule` |
 | `ECR-ROW-0404` | 404 | рядок не знайдено |
 | `ECR-ROW-0409` | 409 | рядок із таким `RowKey` уже існує в цьому екземплярі |
-| `ECR-CELL-0409` | 409 | конфлікт `baseVersion`; у `Extensions2.conflicts` — перелік. ✎ 2026-12-22: комірка, що лежить у рядку ІНШОГО місяця (місячна колонка, спільна колонка року), звіряється за значенням, яке бачила людина, — `cells[].expected: { value }` у `PATCH …/cells` і `PUT …/permit-history/splits` (сире значення зрізу, `null` — було порожньо): інше збережене значення — той самий конфлікт; без `expected` така комірка відхиляється (`err.ECR-CELL-0409.reloadPage`, без `conflicts`). Для решти комірок вирішує версія рядка, `expected` необов'язкове. Лише `UserEdit`: імпорт та інтеграція — без змін |
+| `ECR-CELL-0409` | 409 | конфлікт `baseVersion`; у `Extensions2.conflicts` — перелік. ✎ 2026-12-22: комірка, що лежить у рядку ІНШОГО місяця (місячна колонка, спільна колонка року), звіряється за значенням, яке бачила людина, — `cells[].expected: { value }` у `PATCH …/cells` і `PUT …/permit-history/splits` (сире значення зрізу, `null` — було порожньо): інше збережене значення — той самий конфлікт; без `expected` така комірка відхиляється (`err.ECR-CELL-0409.reloadPage`, без `conflicts`). Для решти комірок вирішує версія рядка, `expected` необов'язкове. Стосується `UserEdit` та `Import` (імпорт звіряє зі значенням, показаним у перегляді; комірка, змінена після експорту, — у `rejected` і `overwritable` перегляду); інтеграція — без змін |
 | `ECR-CELL-0422` | 422 | значення не відповідає типу, обов'язковості або довіднику |
 | `ECR-CELL-4221` | 422 | спроба записати в обчислену комірку |
 | `ECR-CELL-4222` | 422 | значення поза межами реєстру або дії дозволу |
@@ -8334,7 +8337,7 @@ integ-access-gaps AC-19 (✎ 17.12): чинні передачі (не прос�
     `ToArchive`) дає ту саму відмову `ProjectArchived` (нового значення переліку немає). `RecalculationJob`: гейт
     `EnsureNotArchivedAsync` — ДО першого `INSERT calc.CalculationRun` (названий період створював прогін до гейта станів і
     лишав `Failed`-рядок у гарячому `calc.*`); той самий запит, без нового звернення, у `RefusedPeriodsAsync` (розклад
-    проєкту/нічний — пропуск документа з журналом, B81) і `GuardCompletionAsync`; відмова `ECR-CALC-4221` не тимчасова —
+    проєкту/нічний — пропуск документа з журналом, B81) і `HoldMonthAsync`; відмова `ECR-CALC-4221` не тимчасова —
     `JobRetryPolicy` не повторює. `MaterializeCollectedDataJob` (синхронізація з джерела): перевірка тим самим запитом
     стану періоду, піднятим до читання мапінгів, — журнал + покриття `SkippedPeriodClosed`, без винятку.
     Решта шляхів: перерахунок після зміни прив'язки/методології, джерела, реєстру — постановка `RecalculationJob` (гейт

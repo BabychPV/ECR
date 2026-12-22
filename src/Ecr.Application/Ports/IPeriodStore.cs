@@ -333,7 +333,7 @@ public interface IPeriodStore
     /// A closed month may be written: administrator bypass (AC-45), a user's own edit, the submit lock. An archive never may.
     /// </param>
     /// <param name="ct">Cancellation token.</param>
-    /// <returns><see cref="Calculations.RecalculationWriteDenial.None"/> - write; no such period - write, as at the start.</returns>
+    /// <returns><see cref="Calculations.RecalculationWriteDenial.None"/> - write; no such period - write, as at the start, unless archived.</returns>
     /// <remarks>Lock order: the document structure, the sheets, then the period row - closing takes no sheet, so no cycle.</remarks>
     public Task<Calculations.RecalculationWriteDenial> HoldForRecalculationAsync(
         long documentId, int periodKey, bool allowClosed, CancellationToken ct);

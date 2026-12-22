@@ -167,6 +167,7 @@ foreach ($docName in @($docIds.Keys | Sort-Object)) {
             $tp = New-LandRowsTablePlan -DocNumber $docNumber -TableCode $tableCode -MonthNo $monthNo -SourceRows $srcRows -ColumnMap $columnMap `
                 -TableAliases $tableAliases -LookupResolver $lookupResolver -KeyFormat $RowKeyFormat -RowLimit $MaxRowsPerTable
             foreach ($pr in $tp.Rows) { if ($versions.ContainsKey($pr.rowKey)) { $pr.baseVersion = $versions[$pr.rowKey] } }
+            if ($haveCredentials) { Add-EcrExpectedValue -Rows $tp.Rows -Slice $cur.Json }
             $row.rows = $tp.Rows.Count; $row.cells = $tp.Cells; $row.capped = $tp.Capped
             $row.lookupMiss = $tp.LookupMiss; $row.lookupUnresolved = $tp.LookupUnresolved; $row.dupCells = $tp.DupCells; $row.mixedText = $tp.MixedText; $row.mixedNumber = $tp.MixedNumber; $row.type3InMixed = $tp.Type3InMixed; $row.naeNormalized = $tp.NaeNormalized
             $row.unmapped = ($tp.Unmapped -join ',')
@@ -205,7 +206,9 @@ $blocked = ($counters.NO_DOC + $counters.NO_TABLE + $counters.MISSING_COLUMN + $
 if ($exec) {
     if ($blocked) { Write-Host 'WRITE STOPPED before the first PATCH: the preview has findings (see above).' }
     else {
+        $conflict = ''
         foreach ($job in $prepared) {
+            if ($conflict) { break }
             if ($job.Patch.Count -eq 0) { continue }
             for ($i = 0; $i -lt $job.Patch.Count; $i += $BatchRows) {
                 $slice = @($job.Patch[$i..([Math]::Min($i + $BatchRows, $job.Patch.Count) - 1)])
@@ -213,6 +216,8 @@ if ($exec) {
                 $pr = Invoke-LandEcrRetry -HttpMethod PATCH -ApiPath "/api/v1/documents/$($job.DocId)/cells" -RequestBody $body
                 if ($pr.Status -eq 200) { $job.Result.rowsOk += $slice.Count }
                 else { $job.Result.rowsRejected += $slice.Count; $job.Result.codes += ("HTTP$($pr.Status) " + (Get-EcrErrorCode $pr) + ';') }
+                $conflict = Get-EcrCellConflict $pr "$($job.Result.rowsOk) row(s) of this table and the tables listed above it"
+                if ($conflict) { Write-Host "WRITE STOPPED at $($job.Key): $conflict"; break }
                 if ($pr.Status -eq 422) {
                     $rr = Get-LandRowsRejectReasons -Response $pr
                     if ($rr) { $job.Result.rejectReasons += $rr + ';'; Write-Host ('rejected: ' + $rr) }

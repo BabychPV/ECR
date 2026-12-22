@@ -236,9 +236,7 @@ function Write-Hse400GoldenInputs {
         if (-not $Gold.Instances.ContainsKey($table)) { throw "У золотому документі $($Gold.DocumentId) немає таблиці $table." }
         $ti = $Gold.Instances[$table]
         $slice = (Invoke-Hse400Ok -Method GET -Path ("/api/v1/documents/{0}/tables/{1}?periodKey={2}" -f $Gold.DocumentId, $ti, $Gold.PeriodKey)).Json
-        $rv = @{}
-        foreach ($r in @($slice.rows)) { if ($null -ne $r) { $rv[[string]$r.rowKey] = [string]$r.rowVersion } }
-        $body = New-Hse400CellsPatchBody -PeriodKey $Gold.PeriodKey -TableInstanceId $ti -Rows $writes[$table] -RowVersions $rv
+        $body = New-Hse400CellsPatchBody -PeriodKey $Gold.PeriodKey -TableInstanceId $ti -Rows $writes[$table] -Slice $slice
         Invoke-Hse400Ok -Method PATCH -Path ("/api/v1/documents/{0}/cells" -f $Gold.DocumentId) -Body $body | Out-Null
         Write-Hse400Log ("  золотий ввід {0}: рядків {1}." -f $table, @($writes[$table]).Count)
     }

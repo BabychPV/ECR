@@ -6,9 +6,13 @@ import { t } from '@/shared/i18n';
 import { showApiError } from '@/shared/ui/notify';
 import type { ColumnDistinctDto } from './paging/serverQuery';
 import {
-  distinctValues,
+  facetValues,
+  facetValuesSteps,
   filterKindOf,
+  isDataRow,
   operatorsFor,
+  runSliced,
+  type FacetValue,
   type FilterKind,
   type FilterOp,
   type QueryContext,
@@ -16,6 +20,7 @@ import {
   type TableQuery,
 } from './tableQuery';
 import { FilterButtonFace } from './FilterButtonFace';
+import { SyncRows } from './useTableQueryView';
 import './tableQueryBar.css';
 
 export interface TableQueryBarProps {
@@ -25,6 +30,10 @@ export interface TableQueryBarProps {
   readonly onChange: (next: TableQuery) => void;
   readonly shown: number;
   readonly total: number;
+  /** The query is being worked out: after `SlowMs` a progress line with «Cancel» stands in the place of the numbers. */
+  readonly busy?: boolean;
+  /** «Cancel» or Esc while busy: back to the query the grid still shows. */
+  readonly onCancel?: () => void;
   /** How many shown rows no longer match the conditions after edits. */
   readonly staleCount: number;
   readonly onRefresh: () => void;
@@ -37,8 +46,6 @@ export interface TableQueryBarProps {
   /** "Clear filter": removes the filters and goes to the hidden row. */
   readonly onShowHiddenRow?: () => void;
   readonly onDismissHiddenRow?: () => void;
-  /** A server query is on its way (a table longer than one page): the grid still shows the previous rows. */
-  readonly busy?: boolean;
   /** The server could not run the query: the grid shows every row, the conditions are kept; `onRefresh` tries again. */
   readonly failed?: boolean;
   /** The set filter list from the server: a long table has only its loaded rows here. Not set — counted from `slice`. */
@@ -86,6 +93,46 @@ function kindOf(column: ColumnDto, slice: TableSliceDto): FilterKind {
   return filterKindOf(column, column.dataType === 'Formula' ? slice.rows.slice(0, 50).map((row) => row.cells[column.code]) : undefined);
 }
 
+/** Work shorter than this is not announced: a line that flashes says nothing. */
+const SlowMs = 150;
+
+/** Whether `busy` has lasted long enough to be shown. */
+function useSlow(busy: boolean): boolean {
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    if (!busy) return undefined;
+    const timer = setTimeout(() => setSlow(true), SlowMs);
+
+    return () => {
+      clearTimeout(timer);
+      setSlow(false);
+    };
+  }, [busy]);
+
+  return busy && slow;
+}
+
+const NoFacets: readonly FacetValue[] = [];
+
+/** Values of the column with their numbers; `null` — still being counted (a long table is counted in slices): never a wrong number. */
+function useFacets(slice: TableSliceDto, column: ColumnDto | undefined, query: TableQuery, context: QueryContext): readonly FacetValue[] | null {
+  const long = slice.rows.length > SyncRows;
+  const now = useMemo(
+    () => (column === undefined ? NoFacets : long ? null : facetValues(slice, column, query, context)),
+    [slice, column, query, context, long],
+  );
+  const [counted, setCounted] = useState<{ readonly values: readonly FacetValue[]; readonly of: readonly unknown[] } | null>(null);
+  useEffect(() => {
+    if (column === undefined || !long) return undefined;
+
+    return runSliced(facetValuesSteps(slice, column, query, context), (values) => setCounted({ values, of: [slice, column, query] }));
+  }, [slice, column, query, context, long]);
+  if (now !== null) return now;
+  const inputs = [slice, column, query];
+
+  return counted !== null && counted.of.every((input, i) => input === inputs[i]) ? counted.values : null;
+}
+
 function valueText(filter: QueryFilter, column: ColumnDto | undefined, context: QueryContext): string {
   if (filter.op === 'empty' || filter.op === 'notEmpty') return '';
   if (filter.vs !== undefined) {
@@ -98,7 +145,7 @@ function valueText(filter: QueryFilter, column: ColumnDto | undefined, context: 
 }
 
 function TableQueryBarView(props: TableQueryBarProps): JSX.Element {
-  const { slice, query, onChange, shown, total, staleCount, onRefresh, onEscape, context, hiddenRow = null, onShowHiddenRow, onDismissHiddenRow, busy = false, failed = false, loadDistinct, noMatch = false, rowsRef } = props;
+  const { slice, query, onChange, shown, total, staleCount, onRefresh, onEscape, context, hiddenRow = null, onShowHiddenRow, onDismissHiddenRow, busy = false, onCancel, failed = false, loadDistinct, noMatch = false, rowsRef } = props;
   const [draft, setDraft] = useState<Draft | null>(null);
   const [search, setSearch] = useState('');
   const addRef = useRef<HTMLButtonElement>(null);
@@ -109,8 +156,16 @@ function TableQueryBarView(props: TableQueryBarProps): JSX.Element {
   // empty when both mount in one commit. The row's height is reserved meanwhile (`.ecr-tq-rows[data-reserved]`).
   const [rowsPlace, setRowsPlace] = useState<HTMLElement | null>(null);
   useEffect(() => setRowsPlace(rowsRef?.current ?? null), [rowsRef]);
-  // ⛔ «Not applied» never stands beside a count of matches.
-  const countText = !active || failed ? '' : busy ? t('grid.query.applying') : t('grid.query.count', { shown, total });
+  const slow = useSlow(busy);
+  // In a table with groups the text says what is counted; group, balance and note rows are not.
+  const structured = useMemo(() => slice.rows.some((row) => !isDataRow(row)), [slice]);
+  const dataRows = useMemo(() => slice.rows.filter(isDataRow).length, [slice]);
+  // While busy the old numbers belong to the previous query: nothing, then the progress line (a long table: the server works, the
+  // rows here are not all of them, so no number). ⛔ «Not applied» never stands beside a count of matches.
+  const busyText = !slow ? '' : loadDistinct === undefined ? t('grid.query.busy', { total: dataRows }) : t('grid.query.applying');
+  const countText = !active || failed
+    ? ''
+    : busy ? busyText : structured ? t('grid.query.countData', { shown, total }) : t('grid.query.count', { shown, total });
   const onBarKeyDown = (event: ReactKeyboardEvent): void => {
     if (event.key === 'Escape' && draft === null) onEscape();
   };
@@ -127,6 +182,21 @@ function TableQueryBarView(props: TableQueryBarProps): JSX.Element {
 
     return () => document.removeEventListener('keydown', onKey);
   }, []);
+
+  // Esc cancels the work from wherever the focus is; with the editor open Esc closes the editor first.
+  const editing = draft !== null;
+  useEffect(() => {
+    if (!busy || editing || onCancel === undefined) return undefined;
+    const onKey = (event: KeyboardEvent): void => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      event.stopPropagation();
+      onCancel();
+    };
+    document.addEventListener('keydown', onKey, true);
+
+    return () => document.removeEventListener('keydown', onKey, true);
+  }, [busy, editing, onCancel]);
 
   const found = useMemo(() => {
     const needle = search.trim().toLowerCase();
@@ -170,15 +240,16 @@ function TableQueryBarView(props: TableQueryBarProps): JSX.Element {
   }, [loadDistinct, listCode, wanted]);
   const remote = served?.code === listCode ? served.list : null;
   const listing = loadDistinct !== undefined && listCode !== null && (served?.code !== listCode || served.search !== wanted);
-  const options = useMemo((): readonly { value: string; count: number | null; label?: string | null }[] => {
-    if (listCode === null || draftColumn === undefined) return [];
-    if (loadDistinct === undefined) return distinctValues(slice, draftColumn, context);
+  const facets = useFacets(slice, loadDistinct === undefined && listCode !== null ? draftColumn : undefined, query, context);
+  const options = useMemo((): readonly { value: string; count: number | null; label?: string | null }[] | null => {
+    if (loadDistinct === undefined) return facets;
+    if (listCode === null) return [];
     // What is ticked stays in the list whatever was searched for since: it can be seen and taken off.
     const listed = remote?.values ?? [];
     const chosen = (draft?.vs ?? []).filter((value) => !listed.some((item) => item.value === value));
 
     return [...chosen.map((value) => ({ value, count: null, label: labels.current.get(`${listCode}:${value}`) ?? null })), ...listed];
-  }, [slice, draftColumn, listCode, context, loadDistinct, remote, draft?.vs]);
+  }, [facets, listCode, loadDistinct, remote, draft?.vs]);
   const optionText = (option: { value: string; label?: string | null }): string =>
     option.value === '' ? t('grid.query.emptyValue') : (option.label ?? (draftColumn === undefined ? undefined : context.labelOf?.(draftColumn, option.value)) ?? option.value);
 
@@ -284,8 +355,14 @@ function TableQueryBarView(props: TableQueryBarProps): JSX.Element {
             </span>
           )}
 
-          <span className="ecr-tq-count" data-tq-count="">
+          <span className="ecr-tq-count" data-tq-count="" {...(slow ? { 'data-tq-busy': '' } : {})}>
             {countText}
+            {slow && onCancel !== undefined && (
+              <>
+                {' '}
+                <button type="button" onClick={onCancel} data-tq-cancel="">{t('grid.query.cancel')}</button>
+              </>
+            )}
           </span>
         </div>
       )}
@@ -381,7 +458,7 @@ function TableQueryBarView(props: TableQueryBarProps): JSX.Element {
                 data-tq-operator=""
               />
               {needsValue && (draftKind === 'set' || draftKind === 'bool') && (
-                <Stack gap="xs" className="ecr-tq-columns" aria-busy={listing}>
+                <Stack gap="xs" className="ecr-tq-columns" aria-busy={listing || options === null}>
                   {listCode !== null && searchable === listCode && (
                     <TextInput
                       label={t('grid.query.searchValue')}
@@ -399,10 +476,12 @@ function TableQueryBarView(props: TableQueryBarProps): JSX.Element {
                       {t('grid.query.distinctTruncated', { shown: remote.values.length, total: remote.totalDistinct })}
                     </Text>
                   ) : null}
-                  {options.map((option) => (
+                  {options === null && <Text size="xs" c="dimmed" data-tq-counting="">{t('common.loading')}</Text>}
+                  {options?.map((option) => (
                     <Checkbox
                       key={option.value}
                       checked={draft.vs.includes(option.value)}
+                      {...(option.count === 0 ? { className: 'ecr-tq-zero', 'data-tq-zero': '' } : {})}
                       label={option.count === null ? optionText(option) : `${optionText(option)} (${String(option.count)})`}
                       onChange={(event) => {
                         const on = event.currentTarget.checked;

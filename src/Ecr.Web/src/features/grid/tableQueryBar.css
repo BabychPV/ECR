@@ -83,3 +83,19 @@
   padding: 2px 0;
   font-size: var(--mantine-font-size-sm);
 }
+
+/* A value that would show no row with the other conditions: last in the list, grey, still selectable. */
+.ecr-tq-zero label {
+  color: var(--mantine-color-dimmed);
+}
+
+/* «Cancel» of the progress line: a link in the text, not a browser button. */
+.ecr-tq-count button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--mantine-color-anchor);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}

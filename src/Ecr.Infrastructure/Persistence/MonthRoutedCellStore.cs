@@ -596,17 +596,28 @@ public sealed class MonthRoutedCellStore(
         }
 
         OwnerComputedQueryCount++;
+        var ownerPeriods = computedEntries
+            .SelectMany(e => e.ForeignComputed.Values.Select(f => f.OwnerPeriod.Value)).Distinct().ToList();
+        var tableDefIds = computedEntries.Select(e => e.Instance.TableDefId).Distinct().ToList();
         var rows = await OwnerComputedCellsQuery(
                 db,
                 documentId,
-                computedEntries.SelectMany(e => e.ForeignComputed.Values.Select(f => f.OwnerPeriod.Value)).Distinct().ToList(),
-                computedEntries.Select(e => e.Instance.TableDefId).Distinct().ToList(),
+                ownerPeriods,
+                tableDefIds,
                 computedEntries.SelectMany(e => e.ForeignComputed.Values.Where(f => !f.Column.IsMonthColumn)
                     .Select(f => f.OwnerPeriod.Value)).Distinct().ToList(),
                 rowKeys)
             .OfColumns(columnFilter)
             .ToListAsync(ct)
             .ConfigureAwait(false);
+
+        // integ-recalc-atomic-visibility (review MED-4): inside a recalculation step an owner's computed cells may be computed
+        // but not written yet - the formula layer takes precedence over the stored values, as in the port's slice reads.
+        var pending = Application.Recalculation.FormulaOverlay.PendingIn(ownerPeriods, tableDefIds);
+        if (pending.Count > 0)
+        {
+            rows = await WithPendingOwnerCellsAsync(documentId, rows, pending, rowKeys, ct).ConfigureAwait(false);
+        }
 
         var byTable = rows.ToLookup(c => c.TableDefId);
         foreach (var entry in computedEntries)
@@ -642,6 +653,74 @@ public sealed class MonthRoutedCellStore(
                     }));
             }
         }
+    }
+
+    /// <summary>
+    /// integ-recalc-atomic-visibility (review MED-4): stored owner cells with the formula layer applied - a layer cell of an
+    /// original owner row of the document replaces the stored cell at the same (owner period, row key, column) or is added
+    /// (first evaluation). Which owner and column a cell may come from is decided by the caller, as for stored cells.
+    /// </summary>
+    /// <param name="documentId">Document of the owners.</param>
+    /// <param name="rows">Stored owner cells.</param>
+    /// <param name="pending">Layer cells of the owner periods and tables.</param>
+    /// <param name="rowKeys">Only rows with these keys; <c>null</c> - all.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>The merged cells.</returns>
+    private async Task<List<MonthOwnerCellRow>> WithPendingOwnerCellsAsync(
+        long documentId,
+        List<MonthOwnerCellRow> rows,
+        IReadOnlyList<CellRecord> pending,
+        IReadOnlyCollection<string>? rowKeys,
+        CancellationToken ct)
+    {
+        var periods = pending.Select(c => c.Address.PeriodKey.Value).Distinct().ToList();
+        var rowIds = pending.Select(c => c.Address.TableRowId).Distinct().ToList();
+        var ownerRows = await (
+                from row in db.TableRows.AsNoTracking()
+                where periods.Contains(row.PeriodKeyValue) && rowIds.Contains(row.Id) && !row.IsDeleted
+                join instance in db.TableInstances.AsNoTracking().OriginalOnly()
+                    on new { P = row.PeriodKeyValue, I = row.TableInstanceId }
+                    equals new { P = instance.PeriodKeyValue, I = instance.Id }
+                where instance.DocumentId == documentId
+                select new { row.PeriodKeyValue, row.Id, row.RowKeyValue })
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        var keyOfRow = ownerRows.ToDictionary(r => (r.PeriodKeyValue, r.Id), r => r.RowKeyValue);
+
+        var merged = new Dictionary<(int Period, string RowKey, int ColumnDefId), MonthOwnerCellRow>();
+        foreach (var row in rows)
+        {
+            merged[(row.OwnerPeriodKey, row.RowKey, row.ColumnDefId)] = row;
+        }
+
+        foreach (var cell in pending)
+        {
+            if (!keyOfRow.TryGetValue((cell.Address.PeriodKey.Value, cell.Address.TableRowId), out var rowKey)
+                || (rowKeys is not null && !rowKeys.Contains(rowKey)))
+            {
+                continue;
+            }
+
+            var value = cell.Value;
+            merged[(cell.Address.PeriodKey.Value, rowKey, cell.Address.ColumnDefId)] = new MonthOwnerCellRow
+            {
+                OwnerPeriodKey = cell.Address.PeriodKey.Value,
+                RowId = cell.Address.TableRowId,
+                RowKey = rowKey,
+                ColumnDefId = cell.Address.ColumnDefId,
+                TableDefId = cell.TableDefId,
+                ValueString = value.ValueString,
+                ValueNumeric = value.ValueNumeric,
+                ValueDate = value.ValueDate,
+                ValueBool = value.ValueBool,
+                ValueRegistryEntryId = value.ValueRegistryEntryId,
+                ValueUnitId = value.ValueUnitId,
+                IsEmpty = value.IsEmpty,
+                IsCalculated = value.IsCalculated,
+            };
+        }
+
+        return [.. merged.Values];
     }
 
     /// <summary>

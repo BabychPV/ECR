@@ -190,7 +190,7 @@ internal static class ExcelExportHarness
             {
                 text.Append(cell.Address).Append('|')
                     .Append(cell.DataType).Append('|')
-                    .Append(cell.GetString()).Append('|')
+                    .Append(cell.Value.ToString(System.Globalization.CultureInfo.InvariantCulture)).Append('|')
                     .Append(cell.Style.Font.Bold ? "B" : "-").Append('|')
                     .Append(cell.Style.NumberFormat.Format).Append('|')
                     .Append(cell.Style.Fill.BackgroundColor.ToString()).Append('\n');
