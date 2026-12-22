@@ -2,11 +2,13 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.Entities.Security;
 using Ecr.Domain.Entities.Workflow;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
+using Ecr.Infrastructure.Persistence;
 using Ecr.Infrastructure.Security;
 using Ecr.TestKit;
 using Microsoft.Data.SqlClient;
@@ -101,6 +103,92 @@ public sealed class MonthMirrorRowsApiTests(SqlServerFixture sql)
         // Подання без введеного значення місячного стовпця не заважає: видаляється в усіх екземплярах.
         await ExpectAsync(app, HttpStatusCode.OK, DeleteRowAsync(client, s, Oct, "KEEPME")).ConfigureAwait(true);
         Assert.Empty(await LiveRowsAsync(s, "KEEPME").ConfigureAwait(true));
+    }
+
+    /// <summary>
+    /// A sheet copy has its own rows: adding or deleting a row on it does not touch the rows of the original with the same
+    /// key, in any month, an approved one included. The journal names the row of the copy only.
+    /// </summary>
+    /// <param name="delete">The row is deleted on the copy; otherwise it is added there.</param>
+    /// <param name="approved">November of the original is approved.</param>
+    [Theory]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-row-delete-on-copy")]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    public async Task Row_of_a_sheet_copy_is_added_and_deleted_without_touching_the_original(bool delete, bool approved)
+    {
+        var s = await ArrangeAsync(instanceMonths: [1, 10, 11]).ConfigureAwait(true);
+        var (app, client) = await BootAsync(s, flag: true).ConfigureAwait(true);
+        using var _ = app;
+        using var __ = client;
+        var copy = await AddCopyAsync(s, delete ? "SAMEKEY" : null).ConfigureAwait(true);
+        if (delete)
+        {
+            await ExpectAsync(app, HttpStatusCode.Created, PostRowAsync(client, s, Oct, "SAMEKEY")).ConfigureAwait(true);
+            if (approved)
+            {
+                await using var states = s.Builder.CreateContext();
+                var state = new ApprovalState(s.Doc.DocumentId, s.Doc.SheetDefId, 202611);
+                state.Submit(userId: 1, Now);
+                state.Approve(userId: 1, Now);
+                states.ApprovalStates.Add(state);
+                await states.SaveChangesAsync().ConfigureAwait(true);
+            }
+
+            await ExpectAsync(app, HttpStatusCode.OK, client.DeleteAsync(CopyRowUri(s, copy.Instance, "SAMEKEY"))).ConfigureAwait(true);
+        }
+        else
+        {
+            await ExpectAsync(app, HttpStatusCode.Created, client.PostAsJsonAsync(
+                new Uri($"/api/v1/documents/{s.Doc.DocumentId}/rows", UriKind.Relative),
+                new { tableInstanceId = copy.Instance, rowKey = "SAMEKEY" })).ConfigureAwait(true);
+        }
+
+        await using var db = s.Builder.CreateContext();
+        var alive = await (
+                from row in db.TableRows.AsNoTracking()
+                join instance in db.TableInstances.AsNoTracking() on row.TableInstanceId equals instance.Id
+                where instance.DocumentId == s.Doc.DocumentId && row.RowKeyValue == "SAMEKEY" && !row.IsDeleted
+                select new { instance.PeriodKeyValue, OnCopy = instance.SheetCopyId != null })
+            .ToListAsync().ConfigureAwait(true);
+
+        Assert.Equal(delete ? [202601, 202610, 202611] : [], alive.Where(r => !r.OnCopy).Select(r => r.PeriodKeyValue).Order());
+        Assert.Equal(delete ? 0 : 1, alive.Count(r => r.OnCopy));
+
+        var action = (byte)(delete ? RowChangeAction.Deleted : RowChangeAction.Added);
+        var journal = await db.Database.SqlQuery<long>($"""
+            SELECT TableInstanceId AS Value FROM aud.RowChange
+            WHERE DocumentId = {s.Doc.DocumentId} AND RowKey = N'SAMEKEY' AND Action = {action}
+            """).ToListAsync().ConfigureAwait(true);
+        Assert.Equal([copy.Instance], journal);
+    }
+
+    private static Uri CopyRowUri(Scenario s, long instanceId, string rowKey)
+        => new($"/api/v1/documents/{s.Doc.DocumentId}/tables/{instanceId}/rows/{rowKey}", UriKind.Relative);
+
+    /// <summary>A copy of the sheet with the table of October and, when asked, one row a person added.</summary>
+    private async Task<(long Id, long Instance, long Row)> AddCopyAsync(Scenario s, string? rowKey)
+    {
+        await using var db = s.Builder.CreateContext();
+        var original = await db.DocumentSheets
+            .SingleAsync(d => d.DocumentId == s.Doc.DocumentId && d.SheetDefId == s.Doc.SheetDefId).ConfigureAwait(false);
+        var copy = original.CreateCopy(2);
+        db.DocumentSheets.Add(copy);
+        await db.SaveChangesAsync().ConfigureAwait(false);
+
+        var loader = new BulkCellLoader(sql.ConnectionString, 1000);
+        var instanceId = await loader.ReserveIdsAsync("doc.TableInstanceSeq", 1, CancellationToken.None).ConfigureAwait(false);
+        var rowId = await loader.ReserveIdsAsync("doc.TableRowSeq", 1, CancellationToken.None).ConfigureAwait(false);
+        db.TableInstances.Add(new TableInstance(new PeriodKey(Oct), instanceId, s.Doc.DocumentId, s.Doc.TableDefId, Now, copy.Id));
+        if (rowKey is not null)
+        {
+            db.TableRows.Add(new TableRow(new PeriodKey(Oct), rowId, instanceId, RowKey.Create(rowKey), 1, Now));
+        }
+
+        await db.SaveChangesAsync().ConfigureAwait(false);
+        return (copy.Id, instanceId, rowId);
     }
 
     // ── (21) якір Closed, місяць 10 Open: проходить; усі Closed → 403 ──
