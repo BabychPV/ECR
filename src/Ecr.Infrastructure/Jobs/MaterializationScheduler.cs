@@ -1,5 +1,8 @@
 // src/Ecr.Infrastructure/Jobs/MaterializationScheduler.cs
 using Ecr.Application.Ports;
+using Ecr.Domain.Entities.External;
+using Ecr.Domain.Enums;
+using Ecr.Domain.Errors;
 using Ecr.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 
@@ -21,7 +24,12 @@ namespace Ecr.Infrastructure.Jobs;
 /// </para>
 /// </remarks>
 public sealed class MaterializationScheduler(
-    EcrDbContext db, IBackgroundJobScheduler jobs, IRowStore? rowStore = null) : IMaterializationScheduler
+    EcrDbContext db,
+    IBackgroundJobScheduler jobs,
+    IRowStore? rowStore = null,
+
+    // Whether the installation keeps the values of ALL tables with months in columns once a year (the old flag).
+    IMonthColumnRouter? monthRouter = null) : IMaterializationScheduler
 {
     /// <summary>Стеля пар «документ + період» для заведення екземплярів за один перехід.</summary>
     private const int MaxEnsured = 1000;
@@ -87,8 +95,14 @@ public sealed class MaterializationScheduler(
                 "Materialization after a sheet return is enqueued only after the transition commits: the transaction is still open.");
         }
 
-        // D-464: мапінги подій аркуша — негайний синк (правило — SourceEventSyncTrigger).
-        await SourceEventSyncTrigger.EnqueueForSheetAsync(db, jobs, documentId, sheetDefId, ct).ConfigureAwait(false);
+        var yearSheets = await YearSheetsHeldBackByAsync(sheetDefId, ct).ConfigureAwait(false);
+
+        // D-464: the event mappings of the sheets are synchronised at once (the rule is in SourceEventSyncTrigger). A sync reads
+        // all open periods of the document, so it needs no list of months.
+        foreach (var sheet in yearSheets.Append(sheetDefId).Distinct().Order())
+        {
+            await SourceEventSyncTrigger.EnqueueForSheetAsync(db, jobs, documentId, sheet, ct).ConfigureAwait(false);
+        }
 
         var projectId = await db.Documents
             .AsNoTracking()
@@ -102,34 +116,140 @@ public sealed class MaterializationScheduler(
             return;
         }
 
-        var targets = (await MaterializationTargets
-                .FindAsync(db, sourceEntityId: null, projectId, [periodKey], null, null, int.MaxValue, ct)
-                .ConfigureAwait(false))
-            // ✎ D-603: адресат прив'язок комірок — один на таблицю (найменший екземпляр, можливо, іншого документа), і його
-            // задача пише прив'язки всіх документів; без нього повернений аркуш не отримав би значень PI до наступного збору.
-            .Where(t => t.DocumentId == documentId || t.HasBindings)
-            .ToList();
+        // The other months of the year: only the open ones, nothing can be written into the rest.
+        var yearFirst = (periodKey / 100 * 100) + 1;
+        var yearLast = (periodKey / 100 * 100) + 12;
+        var otherMonths = yearSheets.Count == 0
+            ? []
+            : await db.Periods
+                .AsNoTracking()
+                .Where(p => p.ProjectId == projectId && p.PeriodKeyValue != periodKey
+                            && p.PeriodKeyValue >= yearFirst && p.PeriodKeyValue <= yearLast
+                            && (p.State == PeriodState.Open || p.State == PeriodState.Grace))
+                .Select(p => p.PeriodKeyValue)
+                .ToListAsync(ct)
+                .ConfigureAwait(false);
+        List<int> months = [periodKey, .. otherMonths];
 
-        if (targets.Count == 0)
-        {
-            return;
-        }
-
-        var instanceIds = targets.Select(t => t.TableInstanceId).Distinct().ToList();
-        // RS (Q5): лише оригінал аркуша — адресати збору копій не містять (MaterializationTargets).
-        var ofSheet = (await db.TableInstances
+        // RS (Q5): the original sheet only; the targets of a collection hold no copies (MaterializationTargets).
+        var instances = (await db.TableInstances
                 .AsNoTracking()
                 .OriginalOnly()
-                .Where(i => i.PeriodKeyValue == periodKey && instanceIds.Contains(i.Id)
-                            && db.TableDefs.Any(t => t.Id == i.TableDefId && t.SheetDefId == sheetDefId))
+                .Where(i => i.DocumentId == documentId && months.Contains(i.PeriodKeyValue)
+                            && db.TableDefs.Any(t => t.Id == i.TableDefId
+                                                     && ((i.PeriodKeyValue == periodKey && t.SheetDefId == sheetDefId)
+                                                         || yearSheets.Contains(t.SheetDefId))))
                 .Select(i => i.Id)
                 .ToListAsync(ct)
                 .ConfigureAwait(false))
             .ToHashSet();
 
-        targets = targets.Where(t => ofSheet.Contains(t.TableInstanceId)).ToList();
+        await EnqueueRefusedWindowsAsync(months, instances, ct).ConfigureAwait(false);
+
+        var targets = await MaterializationTargets
+            .FindAsync(db, sourceEntityId: null, projectId, months, null, null, int.MaxValue, ct)
+            .ConfigureAwait(false);
+        if (targets.Any(t => t.HasBindings && t.DocumentId != documentId))
+        {
+            // ✎ D-603: the target of the cell bindings is one per table and month (the smallest instance, maybe of another
+            // document): its job writes the bindings of all documents, so it is wanted for this document too.
+            var bound = targets.Where(t => t.HasBindings && t.DocumentId != documentId).Select(t => t.TableDefId).Distinct().ToList();
+            var boundSheets = await db.TableDefs
+                .AsNoTracking()
+                .Where(t => bound.Contains(t.Id))
+                .ToDictionaryAsync(t => t.Id, t => t.SheetDefId, ct)
+                .ConfigureAwait(false);
+            instances.UnionWith(targets
+                .Where(t => t.HasBindings && boundSheets.TryGetValue(t.TableDefId, out var sheet)
+                            && ((t.PeriodKey == periodKey && sheet == sheetDefId) || yearSheets.Contains(sheet)))
+                .Select(t => t.TableInstanceId));
+        }
+
+        targets = targets.Where(t => instances.Contains(t.TableInstanceId)).ToList();
+        if (targets.Count == 0)
+        {
+            return;
+        }
+
         targets = await MaterializationTargets.KeepClosedWithRawPointsAsync(db, targets, ct).ConfigureAwait(false);
 
         await MaterializationTargets.EnqueueAsync(jobs, targets, range: null, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// The year sheets into which a write may have been held back because of a month of <paramref name="sheetDefId"/>: the sheet
+    /// itself and the sheets whose columns its formulas read.
+    /// </summary>
+    /// <remarks>
+    /// fx-integration-approved-month: a shared value of a year sheet is written from ANY month, and an approved month of the sheet,
+    /// or of a sheet that reads the value, holds it back. The held-back value belongs to the month that brought it, so the return
+    /// asks again for the whole year. A sheet with a copy per month has no shared values: only the returned month is asked for.
+    /// </remarks>
+    private async Task<List<int>> YearSheetsHeldBackByAsync(int sheetDefId, CancellationToken ct)
+    {
+        var allMonthTables = monthRouter?.AllVersions == true;
+        var read =
+            from d in db.FormulaDependencies
+            join f in db.FormulaDefs on d.FormulaDefId equals f.Id
+            join reader in db.TableDefs on f.TableDefId equals reader.Id
+            join source in db.TableDefs on d.TableDefId equals source.Id
+            where reader.SheetDefId == sheetDefId && !f.IsDeleted
+                  && (d.DependsOnKind == 0 || d.DependsOnKind == 3 || d.DependsOnKind == 5)
+            select source.SheetDefId;
+
+        return await db.SheetDefs
+            .AsNoTracking()
+            .Where(s => (s.Id == sheetDefId || read.Contains(s.Id))
+                        && db.TemplateVersions.Any(v => v.Id == s.TemplateVersionId
+                                                        && (v.Layout == TemplateLayout.YearWithMonthColumns
+                                                            || (allMonthTables && db.TableDefs.Any(t =>
+                                                                t.SheetDefId == s.Id && !t.IsDeleted
+                                                                && t.LayoutKind == TableLayoutKind.MonthsInColumns)))))
+            .Select(s => s.Id)
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>Queues the row windows whose value was refused by the state of a sheet.</summary>
+    /// <remarks>
+    /// The hourly job reads a refused window again only for some days after its end (<c>RefetchWithinDays</c>), and a month is often
+    /// returned later. So the refusal stops being the current record: a window without one is read again whatever its age.
+    /// </remarks>
+    private async Task EnqueueRefusedWindowsAsync(List<int> months, HashSet<long> instances, CancellationToken ct)
+    {
+        if (instances.Count == 0)
+        {
+            return;
+        }
+
+        var ids = instances.ToList();
+        var refused = db.RowWindowValues.Where(v => v.IsCurrent
+                                                    && months.Contains(v.PeriodKey)
+                                                    && ids.Contains(v.TableInstanceId)
+                                                    && v.Status == RowWindowValueStatus.SourceError
+                                                    && v.ErrorCode == ErrorCodes.AccessDenied);
+        var windows = await refused
+            .AsNoTracking()
+            .Select(v => new { v.TableInstanceId, v.PeriodKey })
+            .Distinct()
+            .OrderBy(v => v.TableInstanceId)
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        if (windows.Count == 0)
+        {
+            return;
+        }
+
+        await refused.ExecuteUpdateAsync(set => set.SetProperty(v => v.IsCurrent, false), ct).ConfigureAwait(false);
+        foreach (var window in windows)
+        {
+            await jobs
+                .EnqueueCoalescedAsync<IRowWindowFetchJob>(
+                    RowWindowFetchTarget.Of(window.TableInstanceId),
+                    new RowWindowFetchRequest(window.TableInstanceId, window.PeriodKey),
+                    ct,
+                    createdByUserId: null)
+                .ConfigureAwait(false);
+        }
     }
 }
