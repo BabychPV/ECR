@@ -488,7 +488,7 @@ public sealed partial class PermitBindingService(
         {
             warnings.Add(Warning(
                 "binding.warning.approvedMonths",
-                $"{ofApprovedMonth} комірок не оновлено: місяці року, які їх показують, затверджено."));
+                $"{ofApprovedMonth} cells were not updated: approved months of the year show them."));
         }
 
         if (audits.Count == 0)

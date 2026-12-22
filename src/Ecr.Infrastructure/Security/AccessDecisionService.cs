@@ -3121,7 +3121,7 @@ public sealed class AccessDecisionService(
                 if (annual is { Periods: { Count: > 0 } year }
                     && (approvedMonths.Count > 0 || otherApproved.Values.Any(o => o.Months.Count > 0)))
                 {
-                    rowsAfterApproval ??= await RowsAfterApprovalAsync(documentId, year, periodKey, ct).ConfigureAwait(false);
+                    rowsAfterApproval ??= await RowsAfterApprovalAsync(documentId, year, periodKey.Value, ct).ConfigureAwait(false);
 
                     // The shared values of the original sheet are kept in the first month of the year, of a sheet copy in its own.
                     var home = sheetKey.SheetCopyId is null ? year[0] : periodKey.Value;
@@ -3622,7 +3622,7 @@ public sealed class AccessDecisionService(
     /// as one that existed: the approval protects it.
     /// </remarks>
     private async Task<List<RowAfterApproval>> RowsAfterApprovalAsync(
-        long documentId, IReadOnlyList<int> year, PeriodKey instancePeriod, CancellationToken ct)
+        long documentId, IReadOnlyList<int> year, int instancePeriod, CancellationToken ct)
     {
         var (first, last) = (year[0], year[^1]);
         var approved = (byte)DocumentStatus.Approved;
@@ -3642,7 +3642,7 @@ public sealed class AccessDecisionService(
                     FROM aud.RowChange c
                     JOIN doc.TableRow r ON r.PeriodKey = c.PeriodKey AND r.Id = c.TableRowId AND r.IsDeleted = 0
                     JOIN doc.TableInstance i ON i.PeriodKey = r.PeriodKey AND i.Id = r.TableInstanceId
-                    WHERE c.DocumentId = {documentId} AND c.PeriodKey IN ({first}, {instancePeriod.Value})
+                    WHERE c.DocumentId = {documentId} AND c.PeriodKey IN ({first}, {instancePeriod})
                       AND c.Action = {added} AND c.ChangedAt > (SELECT MIN(ApprovedAt) FROM approval)
                     GROUP BY c.TableDefId, i.SheetCopyId, c.PeriodKey, r.RowKey
                 )
