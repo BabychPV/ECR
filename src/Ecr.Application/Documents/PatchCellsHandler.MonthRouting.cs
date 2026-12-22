@@ -57,13 +57,33 @@ public sealed partial class PatchCellsHandler
     /// <param name="PreviousPhysical">Попередні значення на фізичних адресах.</param>
     /// <param name="OutOfWindowPhysical">Позначки «поза вікном» на фізичних адресах.</param>
     /// <param name="Groups">Насіння перерахунку по фізичних екземплярах.</param>
+    /// <param name="AlreadyHeld">Cells that turned out to hold the written value already (<see cref="CellChangeSet.AlreadyHeld"/>).</param>
     private sealed record RoutedWrite(
         CellChangeSet ViewSet,
         IReadOnlyList<CellChangeSet> OwnerSets,
         CellChangeLists Physical,
-        IReadOnlyDictionary<CellAddress, CellValueData> PreviousPhysical,
+        Dictionary<CellAddress, CellValueData> PreviousPhysical,
         IReadOnlyCollection<CellAddress> OutOfWindowPhysical,
-        IReadOnlyList<RecalcGroup> Groups);
+        IReadOnlyList<RecalcGroup> Groups,
+        HashSet<CellAddress> AlreadyHeld)
+    {
+        /// <summary>
+        /// Takes the cells somebody has meanwhile set to the value we wrote as unchanged: the journal of this save must not
+        /// tell of a change that was made by the other one.
+        /// </summary>
+        public void ForgetAlreadyHeld()
+        {
+            foreach (var upsert in Physical.Upserts.Where(u => AlreadyHeld.Contains(u.Address)))
+            {
+                PreviousPhysical[upsert.Address] = upsert.Value;
+            }
+
+            foreach (var delete in Physical.Deletes.Where(AlreadyHeld.Contains))
+            {
+                PreviousPhysical.Remove(delete);
+            }
+        }
+    }
 
     /// <summary>
     /// План логічного базового стану gate-у обов'язкових входів: адреси введених комірок у екземплярах-власниках
@@ -481,6 +501,7 @@ public sealed partial class PatchCellsHandler
                 .ConfigureAwait(false)
             : null;
 
+        var alreadyHeld = new HashSet<CellAddress>();
         var ownerSets = new List<CellChangeSet>();
         var groups = new List<RecalcGroup>();
 
@@ -519,7 +540,8 @@ public sealed partial class PatchCellsHandler
             // Очікуваних версій немає (див. примітку класу); «дотик» рядків власника — сховищем.
             ownerSets.Add(new CellChangeSet(
                 instance.TableInstanceId, upserts, deletes, touched, context.UserId, isLateEdit, ExpectedRowVersions: null,
-                ExpectedCells: expected?.Where(e => e.Key.PeriodKey.Value == period).ToDictionary(e => e.Key, e => e.Value)));
+                ExpectedCells: expected?.Where(e => e.Key.PeriodKey.Value == period).ToDictionary(e => e.Key, e => e.Value),
+                AlreadyHeld: alreadyHeld));
 
             var shadowSeeds = NewRowDefaultSeeds(shadowRowIds.GetValueOrDefault(period), defaultColumns).ToList();
             groups.Add(new RecalcGroup(
@@ -535,6 +557,6 @@ public sealed partial class PatchCellsHandler
         var physical2 = new CellChangeLists(
             physUpserts, physDeletes, changes.Touched, physRowKeys, changes.ExpectedRowVersions);
 
-        return new RoutedWrite(viewSet, ownerSets, physical2, previousPhysical, outOfWindow, groups);
+        return new RoutedWrite(viewSet, ownerSets, physical2, previousPhysical, outOfWindow, groups, alreadyHeld);
     }
 }

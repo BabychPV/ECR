@@ -3680,6 +3680,7 @@ public sealed partial class PatchCellsHandler(
                 writing.Item = item;
                 var routed = item.Routed!;
                 var batch = await cellStore.ApplyBatchAsync([routed.ViewSet, .. routed.OwnerSets], innerCt).ConfigureAwait(false);
+                routed.ForgetAlreadyHeld();
                 item.Applied = item.Applied! with
                 {
                     NewRowVersions = batch.TryGetValue(item.Request.TableInstanceId, out var own)

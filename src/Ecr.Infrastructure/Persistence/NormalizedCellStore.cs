@@ -1544,7 +1544,7 @@ public sealed class NormalizedCellStore(EcrDbContext db, ArchiveAwareCellReader?
         var owner = new Dictionary<long, long>();
         var groups = new Dictionary<int, List<long>>();
         var unfiltered = new List<long>();
-        var expected = new Dictionary<CellAddress, CellValueData?>();
+        var expected = new Dictionary<CellAddress, ExpectedCell>();
         var stale = new Dictionary<CellAddress, CellValueData?>();
 
         foreach (var set in sets)
@@ -1558,9 +1558,13 @@ public sealed class NormalizedCellStore(EcrDbContext db, ArchiveAwareCellReader?
                 groups[periodKey.Value] = target;
             }
 
-            foreach (var (address, value) in set.ExpectedCells ?? new Dictionary<CellAddress, CellValueData?>())
+            if (set.ExpectedCells is { Count: > 0 } cells)
             {
-                expected[address] = value;
+                var written = set.Upserts.ToDictionary(u => u.Address, u => u.Value);
+                foreach (var (address, value) in cells)
+                {
+                    expected[address] = new ExpectedCell(value, written.GetValueOrDefault(address), set.AlreadyHeld);
+                }
             }
 
             foreach (var id in set.TouchedRowIds)
@@ -1591,6 +1595,12 @@ public sealed class NormalizedCellStore(EcrDbContext db, ArchiveAwareCellReader?
         }
     }
 
+    /// <summary>A cell checked under the lock of its row.</summary>
+    /// <param name="Value">The value the caller read.</param>
+    /// <param name="Written">The value being written; <c>null</c> - the cell is being cleared.</param>
+    /// <param name="AlreadyHeld">Where to note that the cell holds the written value already.</param>
+    private sealed record ExpectedCell(CellValueData? Value, CellValueData? Written, ISet<CellAddress>? AlreadyHeld);
+
     /// <summary>Somebody has changed a cell since the user saw it; the first set in the order of the input is named.</summary>
     private static ConcurrencyConflictException StaleCells(
         List<CellChangeSet> sets, Dictionary<CellAddress, CellValueData?> stale)
@@ -1619,7 +1629,7 @@ public sealed class NormalizedCellStore(EcrDbContext db, ArchiveAwareCellReader?
         List<long> pending,
         Dictionary<long, long> owner,
         Dictionary<long, Dictionary<long, string>> newVersions,
-        ILookup<(int PeriodKey, long TableRowId), KeyValuePair<CellAddress, CellValueData?>> expected,
+        ILookup<(int PeriodKey, long TableRowId), KeyValuePair<CellAddress, ExpectedCell>> expected,
         Dictionary<CellAddress, CellValueData?> stale,
         CancellationToken ct)
     {
@@ -1669,8 +1679,13 @@ public sealed class NormalizedCellStore(EcrDbContext db, ArchiveAwareCellReader?
             var wanted = periodKey is { } period ? chunk.SelectMany(id => expected[(period, id)]).ToList() : [];
             if (wanted.Count > 0)
             {
-                var columns = string.Join(',', wanted.Select(e => e.Key.ColumnDefId).Distinct().Order()
-                    .Select(id => id.ToString(CultureInfo.InvariantCulture)));
+                var columnIds = wanted.Select(e => e.Key.ColumnDefId).Distinct().Order().ToArray();
+                var columns = string.Join(',', columnIds.Select((_, i) => $"@c{i.ToString(CultureInfo.InvariantCulture)}"));
+                for (var i = 0; i < columnIds.Length; i++)
+                {
+                    AddInt32(command, $"@c{i.ToString(CultureInfo.InvariantCulture)}", columnIds[i]);
+                }
+
                 command.CommandText += $"""
 
                     SELECT TableRowId, ColumnDefId, ValueString, ValueNumeric, ValueDate, ValueBool,
@@ -1694,10 +1709,20 @@ public sealed class NormalizedCellStore(EcrDbContext db, ArchiveAwareCellReader?
 
             await reader.NextResultAsync(ct).ConfigureAwait(false);
             var stored = await ReadStoredAsync(reader, new PeriodKey(periodKey!.Value), ct).ConfigureAwait(false);
-            foreach (var (address, value) in wanted)
+            foreach (var (address, cell) in wanted)
             {
                 var now = stored.GetValueOrDefault(address);
-                if (now is not { IsCalculated: true } && !SeenCellValue.Same(value, now))
+                if (now is { IsCalculated: true } || SeenCellValue.Same(cell.Value, now))
+                {
+                    continue;
+                }
+
+                // Changed, but to the very value being written (a repeat while the first save is still committing).
+                if (SeenCellValue.Same(cell.Written, now))
+                {
+                    cell.AlreadyHeld?.Add(address);
+                }
+                else
                 {
                     stale[address] = now;
                 }
