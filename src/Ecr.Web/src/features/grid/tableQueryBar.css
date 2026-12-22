@@ -88,3 +88,14 @@
 .ecr-tq-zero label {
   color: var(--mantine-color-dimmed);
 }
+
+/* «Cancel» of the progress line: a link in the text, not a browser button. */
+.ecr-tq-count button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--mantine-color-anchor);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
