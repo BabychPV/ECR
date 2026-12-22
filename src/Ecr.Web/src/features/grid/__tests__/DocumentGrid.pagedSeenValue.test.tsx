@@ -380,6 +380,25 @@ describe('DocumentGrid, a long table: every save says which value the person saw
     expect(valueOf('R301')).toBe('301');
   });
 
+  it('the row under the editor has left the cache (a row was added above, the pages are read again): the value is not lost', async () => {
+    const client = await show();
+    await scrollTo(300);
+    await openEditor('R301');
+    typeInto('7');
+    await scrollTo(0);
+    await act(async () => {
+      client.removeQueries({ predicate: (query) => query.queryKey[3] === 'page' && query.queryKey[5] === 6 });
+      await Promise.resolve();
+    });
+    changedByOther('R301', '50');
+    await commit('R301', '7');
+    await wait(100);
+    await saveNow(1);
+
+    expect(sent).toEqual([{ rowKey: 'R301', baseVersion: 'v1', value: '7', expected: { value: '301' } }]);
+    expect(answers).toEqual([409]);
+  });
+
   it('a retry goes with the seen value again; «Keep mine» with the one the panel showed, also when the page has left the cache', async () => {
     const client = await show();
     await scrollTo(300);
