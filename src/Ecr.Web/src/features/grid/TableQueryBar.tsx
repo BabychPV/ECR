@@ -33,6 +33,8 @@ export interface TableQueryBarProps {
   /** "Clear filter": removes the filters and goes to the hidden row. */
   readonly onShowHiddenRow?: () => void;
   readonly onDismissHiddenRow?: () => void;
+  /** The table has rows, but the filter shows none of them. */
+  readonly noMatch?: boolean;
 }
 
 interface Draft {
@@ -78,7 +80,7 @@ function valueText(filter: QueryFilter, column: ColumnDto | undefined, context: 
 }
 
 function TableQueryBarView(props: TableQueryBarProps): JSX.Element {
-  const { slice, query, onChange, shown, total, staleCount, onRefresh, onEscape, context, hiddenRow = null, onShowHiddenRow, onDismissHiddenRow } = props;
+  const { slice, query, onChange, shown, total, staleCount, onRefresh, onEscape, context, hiddenRow = null, onShowHiddenRow, onDismissHiddenRow, noMatch = false } = props;
   const [draft, setDraft] = useState<Draft | null>(null);
   const [search, setSearch] = useState('');
   const addRef = useRef<HTMLButtonElement>(null);
@@ -309,6 +311,22 @@ function TableQueryBarView(props: TableQueryBarProps): JSX.Element {
         {active ? t('grid.query.count', { shown, total }) : ''}
       </span>
     </div>
+    {/* AC-0 22.12: the filter hides every row — said in words, with a way out next to it; the bar above stays. */}
+    {noMatch && (
+      <div className="ecr-tq-hidden" role="status" data-tq-no-match="">
+        {t('grid.query.noMatch')}{' '}
+        <Button
+          variant="light"
+          data-tq-no-match-clear=""
+          onClick={() => {
+            addRef.current?.focus(); // the button goes away with the filter: focus stays in the bar
+            onChange({ ...query, filters: [] });
+          }}
+        >
+          {t('grid.query.clearFilter')}
+        </Button>
+      </div>
+    )}
     {hiddenRow !== null && (
       <div className="ecr-tq-hidden" role="status" data-testid="tq-hidden-row">
         {t('grid.query.hiddenRow', { row: hiddenRow })}{' '}
