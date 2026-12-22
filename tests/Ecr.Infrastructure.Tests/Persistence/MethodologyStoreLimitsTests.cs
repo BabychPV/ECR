@@ -33,6 +33,8 @@ public sealed class MethodologyStoreLimitsTests(SqlServerFixture sql) : IAsyncLi
                JOIN calc.Methodology AS m ON m.Id = v.MethodologyId WHERE m.Code LIKE N'{_tag}%';
         DELETE f FROM calc.MethodologyFormula AS f JOIN calc.MethodologyVersion AS v ON v.Id = f.MethodologyVersionId
                JOIN calc.Methodology AS m ON m.Id = v.MethodologyId WHERE m.Code LIKE N'{_tag}%';
+        DELETE t FROM calc.TestCase AS t JOIN calc.MethodologyVersion AS v ON v.Id = t.MethodologyVersionId
+               JOIN calc.Methodology AS m ON m.Id = v.MethodologyId WHERE m.Code LIKE N'{_tag}%';
         DELETE v FROM calc.MethodologyVersion AS v JOIN calc.Methodology AS m ON m.Id = v.MethodologyId WHERE m.Code LIKE N'{_tag}%';
         DELETE FROM calc.Methodology WHERE Code LIKE N'{_tag}%';
         DELETE FROM cfg.ColumnDef WHERE Code LIKE N'{_tag}%';
@@ -65,6 +67,23 @@ public sealed class MethodologyStoreLimitsTests(SqlServerFixture sql) : IAsyncLi
         var (found, commands) = await ReadAsync(store => store.GetReadFieldsOfVersionsAsync([version], CancellationToken.None));
 
         Assert.Equal((Fields, 1), (found.Select(f => f.FieldCode).Distinct().Count(), commands));
+    }
+
+    /// <summary>The publication counts a version as tested by these cases; the draft is edited and copied from the same rows.</summary>
+    [Fact]
+    public async Task Every_test_case_of_a_version_is_read()
+    {
+        var (_, version) = await AddMethodologiesAsync(1);
+        await ExecuteAsync($"""
+            INSERT INTO calc.TestCase (MethodologyVersionId, Code, InputJson, ExpectedJson)
+            SELECT {version}, CONCAT(N'T', n.N), CONCAT(NCHAR(123), NCHAR(125)), CONCAT(NCHAR(123), NCHAR(125)) FROM {Numbers(OverTheLimit)}
+            """);
+
+        var (found, commands) = await ReadAsync(store => store.GetTestCasesAsync(version, CancellationToken.None));
+        await using var db = sql.CreateContext();
+        var edited = await new MethodologyDraftStore(db).GetTestCaseEntitiesAsync(version, CancellationToken.None);
+
+        Assert.Equal((OverTheLimit, 1, OverTheLimit), (found.Count, commands, edited.Count));
     }
 
     [Fact]

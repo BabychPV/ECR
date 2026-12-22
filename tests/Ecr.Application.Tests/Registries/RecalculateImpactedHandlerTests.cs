@@ -197,7 +197,9 @@ public sealed class RecalculateImpactedHandlerTests
         await _impact.Received(1).ListImpactedAsync(
             RegistryId,
             Arg.Is<IReadOnlyCollection<int>?>(p => p != null && p.Order().SequenceEqual(new[] { MyProject, OtherProject })),
-            IRegistryImpactStore.MaxRows,
+
+            // All of them: the list on the screen shows the first thousand rows, the recalculation takes every document.
+            int.MaxValue,
             Arg.Any<CancellationToken>());
     }
 

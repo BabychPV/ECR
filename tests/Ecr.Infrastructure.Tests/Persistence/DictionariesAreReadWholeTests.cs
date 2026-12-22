@@ -37,6 +37,9 @@ public sealed class DictionariesAreReadWholeTests(SqlServerFixture sql) : IAsync
         DELETE e FROM dic.RegistryEntry AS e JOIN cfg.RegistryDef AS d ON d.Id = e.RegistryDefId WHERE d.Code LIKE N'{_tag}%';
         DELETE FROM cfg.RegistryDef WHERE Code LIKE N'{_tag}%';
         DELETE FROM ext.DataSource WHERE Code LIKE N'{_tag}%';
+        DELETE r FROM cfg.SheetGroupRule AS r WHERE r.SheetGroup = N'{_tag}';
+        DELETE FROM cfg.SheetDef WHERE SheetGroup = N'{_tag}';
+        DELETE FROM cfg.ReportDataset WHERE Code LIKE N'{_tag}%';
         """);
 
     [Fact]
@@ -115,6 +118,43 @@ public sealed class DictionariesAreReadWholeTests(SqlServerFixture sql) : IAsync
         var rows = await new DataSourceStore(db).ListAsync(CancellationToken.None);
 
         Assert.Equal(Sources, rows.Count(r => r.Source.Code.ToString().StartsWith(_tag, StringComparison.Ordinal)));
+    }
+
+    /// <summary>A group of sheets that goes into a document as a whole: the check stopped at 500 sheets of the version.</summary>
+    [Fact]
+    public async Task A_missing_sheet_of_a_large_group_is_reported()
+    {
+        const int Sheets = 501;
+        var doc = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync();
+        await ExecuteAsync($"""
+            INSERT INTO cfg.SheetDef (TemplateVersionId, Code, NameL10n, Ordinal, SheetGroup)
+            SELECT {doc.TemplateVersionId}, CONCAT(N'{_tag}_G', n.N), {Name}, 1000 + n.N, N'{_tag}' FROM {Numbers(Sheets)};
+            INSERT INTO cfg.SheetGroupRule (TemplateVersionId, SheetGroup, RuleKind) VALUES ({doc.TemplateVersionId}, N'{_tag}', 0)
+            """);
+
+        await using var db = sql.CreateContext();
+        var group = await db.SheetDefs.Where(s => s.SheetGroup == _tag).OrderBy(s => s.Id).Select(s => s.Id).ToListAsync();
+        var store = new DocumentStore(db);
+
+        // All but the last one, which the check did not see.
+        var violations = await store.ValidateCompositionAsync(doc.TemplateVersionId, [.. group.Take(Sheets - 1)], CancellationToken.None);
+
+        Assert.Equal(_tag, Assert.Single(violations).SheetGroup);
+        Assert.Empty(await store.ValidateCompositionAsync(doc.TemplateVersionId, group, CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task Every_report_data_set_is_listed()
+    {
+        const int Datasets = 501;
+        await ExecuteAsync($"""
+            INSERT INTO cfg.ReportDataset (Code, NameL10n) SELECT CONCAT(N'{_tag}_', n.N), {Name} FROM {Numbers(Datasets)}
+            """);
+
+        await using var db = sql.CreateContext();
+        var listed = await new ReportDatasetStore(db).ListAsync(templateCode: null, includeArchived: true, CancellationToken.None);
+
+        Assert.Equal(Datasets, listed.Count(d => d.Code.StartsWith(_tag, StringComparison.Ordinal)));
     }
 
     /// <summary>A column renamed in every version: the walk stopped after eight steps and lost the oldest versions.</summary>
