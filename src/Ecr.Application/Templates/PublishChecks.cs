@@ -1337,6 +1337,54 @@ public static class PublishChecks
     }
 
     /// <summary>
+    /// integ-source-doc-reader-generic: calculated rows of month tables that no short formula name fills
+    /// (<see cref="MonthColumnCalculatedRows.NotAddressed"/>) - their result would be lost without a word.
+    /// </summary>
+    /// <param name="version">Version being published.</param>
+    /// <returns>Rows by table; empty - every calculated row is addressed.</returns>
+    public static IReadOnlyList<NotAddressedRow> FindNotAddressedRows(TemplateVersion version)
+    {
+        ArgumentNullException.ThrowIfNull(version);
+        return
+        [
+            .. from sheet in version.Sheets
+               where !sheet.IsDeleted
+               from table in sheet.Tables
+               where !table.IsDeleted
+               from key in MonthColumnCalculatedRows.NotAddressed(
+                   [.. MonthColumnCalculatedRows.TargetsOf(table).Select(r => (r.Key, r.Value))])
+               select new NotAddressedRow(sheet.Code, table.Code, key),
+        ];
+    }
+
+    /// <summary>
+    /// A refusal for each table with such rows, except rows that are already so in the published version: their results do not
+    /// change, so the template stays publishable.
+    /// </summary>
+    /// <param name="found">Rows of the version being published.</param>
+    /// <param name="published">The same rows of the current published version.</param>
+    /// <remarks>
+    /// A refusal, not a warning: publish answers without a body, and its warnings go only to the server log, so the author would
+    /// not see one.
+    /// </remarks>
+    public static IReadOnlyList<ExpressionDiagnostic> CheckNotAddressedRows(
+        IReadOnlyList<NotAddressedRow> found, IReadOnlyList<NotAddressedRow> published)
+        =>
+        [
+            .. found.Except(published)
+                .GroupBy(r => r.TableCode, r => r.RowKey, StringComparer.Ordinal)
+                .Select(g => (Table: g.Key, Rows: string.Join(", ", g)))
+                .Select(g => new ExpressionDiagnostic(
+                    ErrorCodes.TemplateInvalid,
+                    $"Table {g.Table}: no short formula name fills the calculated rows {g.Rows}. Set calculationTarget for each row "
+                    + "(the row key itself, if the formulas use the full key).",
+                    0,
+                    1,
+                    "err.ECR-TMPL-0422.calculatedRowNotAddressed",
+                    new Dictionary<string, string> { ["tableCode"] = g.Table, ["rows"] = g.Rows })),
+        ];
+
+    /// <summary>
     /// Розкладка «рік, місяці колонками» (<c>D-474</c>) несумісна з розрахунками, що залежать від місяця, у НЕмісячних
     /// колонках: відмова публікації.
     /// </summary>
@@ -1937,3 +1985,9 @@ public sealed record ExpressionScope(
 public sealed record ExpressionCheckResult(
     ParsedExpression Expression,
     IReadOnlyList<FormulaDependencyRef> Dependencies);
+
+/// <summary>A calculated row that no short formula name fills.</summary>
+/// <param name="SheetCode">Sheet.</param>
+/// <param name="TableCode">Table.</param>
+/// <param name="RowKey">Row key.</param>
+public sealed record NotAddressedRow(string SheetCode, string TableCode, string RowKey);
