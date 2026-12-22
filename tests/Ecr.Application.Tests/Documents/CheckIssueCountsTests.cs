@@ -47,25 +47,25 @@ public sealed class CheckIssueCountsTests
             .Select(i => Finding(CheckIssueCounts.EmptyRequiredCellRule, 41, CheckIssueCounts.RowsMarker + i)).ToList();
         var json = JsonSerializer.Serialize(messages);
 
-        var saved = CheckIssueCounts.Of(messages, SheetOfTable).AppendTo(json);
+        var saved = CheckIssueCounts.Of(messages, SheetOfTable).AddTo(json);
 
         using var parsed = JsonDocument.Parse(saved);
         Assert.Equal(findings + 2, parsed.RootElement.GetArrayLength());
-        var rows = parsed.RootElement[findings].GetRawText();
-        Assert.Equal(rows.Length, parsed.RootElement[findings + 1].GetProperty("IssueCounts").GetProperty("rows").GetInt32());
+        var rows = parsed.RootElement[1].GetRawText();
+        Assert.Equal(rows.Length, parsed.RootElement[0].GetProperty("IssueCounts").GetProperty("rows").GetInt32());
         Assert.Equal(json, CheckIssueCounts.Strip(saved));
         Assert.Equal(json, CheckIssueCounts.Strip(json));
     }
 
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage1)]
-    public void Counts_that_do_not_fit_the_end_of_the_text_are_not_saved()
+    public void Counts_that_do_not_fit_the_start_of_the_text_are_not_saved()
     {
         var tables = Enumerable.Range(1, 400).ToDictionary(t => t);
         var messages = tables.Keys.Select(t => Finding("CAP", t, "R1")).ToList();
         var json = JsonSerializer.Serialize(messages);
 
-        Assert.Equal(json, CheckIssueCounts.Of(messages, tables).AppendTo(json));
+        Assert.Equal(json, CheckIssueCounts.Of(messages, tables).AddTo(json));
     }
 
     private static ValidationMessage Finding(string rule, int table, string? row, ValidationSeverity severity = ValidationSeverity.Error)

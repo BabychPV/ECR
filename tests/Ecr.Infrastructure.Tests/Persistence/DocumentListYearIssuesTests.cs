@@ -38,6 +38,9 @@ public sealed class DocumentListYearIssuesTests(SqlServerFixture sql)
     private const string EmptyRequiredCell = "ECR-CELL-0422";
     private const string FormulaErrorFinding = "FORMULA-ERROR";
 
+    /// <summary>A row key with everything that JSON writes differently.</summary>
+    private const string OddRow = "R 3/a\\b \"c\" <d> \u0416\u04D9";
+
     private static readonly DateTime T0 = new(2026, 12, 2, 8, 0, 0, DateTimeKind.Utc);
 
     [Theory]
@@ -178,7 +181,7 @@ public sealed class DocumentListYearIssuesTests(SqlServerFixture sql)
         List<ValidationMessage> findings =
         [
             Finding(f, Cap, "R1"), Finding(f, Cap, "R2", ValidationSeverity.Warning), Finding(f, FormulaErrorFinding, "F1"),
-            Finding(f, EmptyRequiredCell, "R3"), Finding(f, "ECR-CALC-0437", "R4", ValidationSeverity.Warning),
+            Finding(f, EmptyRequiredCell, OddRow), Finding(f, "ECR-CALC-0437", "R4", ValidationSeverity.Warning),
             Gate(SourceCascadePendingCheck.OwnRecalculationMessageKey),
         ];
         var json = JsonSerializer.Serialize(findings);
@@ -191,7 +194,7 @@ public sealed class DocumentListYearIssuesTests(SqlServerFixture sql)
             CancellationToken.None);
         var run = await PurgeKit.AddRunAsync(db, f, "Running", T0);
         db.CalculationIssues.AddRange(
-            Issue(f, period, run, "R3", CalculationIssue.NoMatchingRuleKind),
+            Issue(f, period, run, OddRow, CalculationIssue.NoMatchingRuleKind),
             Issue(f, period, run, "R4", CalculationIssue.MissingInputsKind),
             Issue(f, period, run, "R5", CalculationIssue.MissingInputsKind));
         await db.SaveChangesAsync();
@@ -200,10 +203,10 @@ public sealed class DocumentListYearIssuesTests(SqlServerFixture sql)
         Assert.Equal(json, (await store.GetLatestAsync(f.Document.DocumentId, period, CancellationToken.None))!.MessagesJson);
 
         await db.Database.ExecuteSqlInterpolatedAsync(
-            $"UPDATE wf.ValidationResult SET MessagesJson = STUFF(MessagesJson, 1, 1, N'!') WHERE DocumentId = {f.Document.DocumentId}");
+            $"UPDATE wf.ValidationResult SET MessagesJson = LEFT(MessagesJson, LEN(MessagesJson) - 1) + N'!' WHERE DocumentId = {f.Document.DocumentId}");
         Assert.Equal((2, 3), await RowAsync(f, year: period / 100));
 
-        // Submitted: missing inputs are gone in both layouts, in the yearly one every finding of the sheet. R3 is then a problem of its
+        // Submitted: missing inputs are gone in both layouts, in the yearly one every finding of the sheet. The odd row is then a problem of its
         // own there, because the finding that explained it is not shown.
         var state = new ApprovalState(f.Document.DocumentId, f.Document.SheetDefId, period);
         state.Submit(1, T0);

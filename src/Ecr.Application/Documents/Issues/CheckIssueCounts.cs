@@ -1,4 +1,6 @@
 // src/Ecr.Application/Documents/Issues/CheckIssueCounts.cs
+using System.Text;
+using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Ecr.Application.Validation;
@@ -17,8 +19,8 @@ namespace Ecr.Application.Documents.Issues;
 /// is out of date» (they are not issues).
 /// </para>
 /// <para>
-/// Saved as the last two elements of the array in <c>wf.ValidationResult.MessagesJson</c>, the counts at the very end: the list reads
-/// only the end of the text. The store adds them and takes them off (<see cref="AppendTo"/>, <see cref="Strip"/>), so no reader of the
+/// Saved as the first two elements of the array in <c>wf.ValidationResult.MessagesJson</c>: the list reads only the start of the text.
+/// The store adds them and takes them off (<see cref="AddTo"/>, <see cref="Strip"/>), so no reader of the
 /// findings sees them. A check without them (older, or with too many sheets) is counted from its findings.
 /// </para>
 /// </remarks>
@@ -39,8 +41,8 @@ public sealed record CheckIssueCounts(
     /// <summary>Start of the rows element.</summary>
     public const string RowsMarker = "{\"IssueRows\":";
 
-    /// <summary>The list looks for the counts in this many last characters.</summary>
-    public const int TailLength = 4000;
+    /// <summary>The list looks for the counts in this many first characters.</summary>
+    public const int HeadLength = 4000;
 
     /// <summary>Counts the findings of a check.</summary>
     /// <param name="messages">All findings, before the reader's filter.</param>
@@ -75,22 +77,24 @@ public sealed record CheckIssueCounts(
             ]);
     }
 
-    /// <summary>The findings with the counts at the end.</summary>
+    /// <summary>Quotes are escaped, other letters stay as they are: the list looks a row up in the text by its key.</summary>
+    private static readonly JsonSerializerOptions Readable = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+
+    /// <summary>The findings with the counts at the start.</summary>
     /// <param name="messagesJson">Array of findings.</param>
-    public string AppendTo(string messagesJson)
+    public string AddTo(string messagesJson)
     {
         ArgumentNullException.ThrowIfNull(messagesJson);
 
-        var rows = RowsMarker + JsonSerializer.Serialize(EmptyRequired) + "}";
-        var counts = CountsMarker + JsonSerializer.Serialize(new Tail(rows.Length, Sheets)) + "}";
-        var end = messagesJson.LastIndexOf(']');
-        if (end < 0 || counts.Length >= TailLength)
+        var rows = RowsMarker + JsonSerializer.Serialize(EmptyRequired, Readable) + "}";
+        var counts = CountsMarker + JsonSerializer.Serialize(new Head(rows.Length, Sheets)) + "}";
+        if (!messagesJson.StartsWith('[') || counts.Length + RowsMarker.Length + 2 > HeadLength)
         {
             return messagesJson;
         }
 
-        var head = messagesJson[..end].TrimEnd();
-        return $"{head}{(head.EndsWith('[') ? string.Empty : ",")}{rows},{counts}]";
+        var findings = messagesJson[1..].TrimStart();
+        return $"[{counts},{rows}{(findings.StartsWith(']') ? string.Empty : ",")}{findings}";
     }
 
     /// <summary>The findings alone; a text without the counts comes back as it is.</summary>
@@ -99,11 +103,25 @@ public sealed record CheckIssueCounts(
     {
         ArgumentNullException.ThrowIfNull(saved);
 
-        var at = saved.LastIndexOf(RowsMarker, StringComparison.Ordinal);
-        return at < 0 ? saved : saved[..at].TrimEnd().TrimEnd(',') + "]";
+        if (!saved.StartsWith("[" + CountsMarker, StringComparison.Ordinal))
+        {
+            return saved;
+        }
+
+        // Skip two elements whatever their length: the text may have been rewritten since.
+        var reader = new Utf8JsonReader(Encoding.UTF8.GetBytes(saved));
+        reader.Read();
+        for (var i = 0; i < 2; i++)
+        {
+            reader.Read();
+            reader.Skip();
+        }
+
+        var findings = Encoding.UTF8.GetString(Encoding.UTF8.GetBytes(saved).AsSpan((int)reader.BytesConsumed)).TrimStart();
+        return "[" + (findings.StartsWith(',') ? findings[1..] : findings);
     }
 
-    private sealed record Tail(
+    private sealed record Head(
         [property: JsonPropertyName("rows")] int RowsLength,
         [property: JsonPropertyName("sheets")] IReadOnlyList<CheckSheetCount> Sheets);
 }

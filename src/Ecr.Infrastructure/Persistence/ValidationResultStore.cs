@@ -24,7 +24,7 @@ public sealed class ValidationResultStore(EcrDbContext db) : IValidationResultSt
             summary.ErrorCount,
             summary.WarningCount,
             summary.InfoCount,
-            summary.IssueCounts?.AppendTo(summary.MessagesJson) ?? summary.MessagesJson));
+            summary.IssueCounts?.AddTo(summary.MessagesJson) ?? summary.MessagesJson));
 
         return Task.CompletedTask;
     }
