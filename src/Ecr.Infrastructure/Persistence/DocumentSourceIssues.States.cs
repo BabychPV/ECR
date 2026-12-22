@@ -269,6 +269,58 @@ internal sealed partial class DocumentSourceIssues
                        WHERE i.SheetCopyId IS NULL)
         """;
 
+    /// <summary>Statement of <see cref="TokensAsync"/>; parameters <c>@src</c> (document, period) and <c>@tab</c> (document, table).</summary>
+    internal const string SourceTokenSql =
+        SourcesCte + "\n" +
+        """
+        SELECT s.D AS Doc, CONCAT(N'R', s.P, N'=', rs.Cnt, N':', rs.Sm) AS Value
+          FROM s
+         OUTER APPLY (SELECT COUNT_BIG(*) AS Cnt, SUM(CAST(CAST(r.RowVersion AS bigint) AS decimal(38, 0))) AS Sm
+                        FROM doc.TableRow AS r
+                       WHERE r.IsDeleted = 0 AND r.PeriodKey = s.P
+                         AND r.TableInstanceId IN (SELECT inst.Id FROM inst WHERE inst.DocumentId = s.D)) AS rs
+        UNION ALL
+        SELECT res.DocumentId, CONCAT(N'C', res.PeriodKey, N'=', COUNT_BIG(*), N':', MAX(res.Id))
+          FROM calc.CalculationResult AS res
+          JOIN s ON s.D = res.DocumentId AND s.P = res.PeriodKey
+         GROUP BY res.DocumentId, res.PeriodKey
+        UNION ALL
+        SELECT s.D, CONCAT(N'U', cr.PeriodKey, N'=', cr.Id)
+          FROM s
+          JOIN doc.Document AS d ON d.Id = s.D
+          JOIN calc.CalculationRun AS cr ON cr.Status = N'Current' AND cr.PeriodKey = s.P
+               AND (cr.DocumentId = s.D OR (cr.DocumentId IS NULL AND cr.ProjectId = d.ProjectId))
+        """;
+
+    /// <summary>Statement of <see cref="FingerprintsAsync"/>; the same parameters. Its values are stored and compared later.</summary>
+    internal const string SourceFingerprintSql =
+        SourcesCte + "\n" +
+        """
+        SELECT s.D AS Doc, s.P AS Period,
+               CONCAT(rs.Cnt, N':', rs.Sm, N'|F2:', fs.Cnt, N':', fs.A, N':', fs.B) AS Value
+          FROM s
+         OUTER APPLY (SELECT COUNT_BIG(*) AS Cnt, SUM(CAST(CAST(r.RowVersion AS bigint) AS decimal(38, 0))) AS Sm
+                        FROM doc.TableRow AS r
+                       WHERE r.IsDeleted = 0 AND r.PeriodKey = s.P
+                         AND r.TableInstanceId IN (SELECT inst.Id FROM inst WHERE inst.DocumentId = s.D)) AS rs
+         OUTER APPLY (SELECT COUNT_BIG(*) AS Cnt,
+                             SUM(CAST(CAST(SUBSTRING(h.H, 1, 8) AS bigint) AS decimal(38, 0))) AS A,
+                             SUM(CAST(CAST(SUBSTRING(h.H, 9, 8) AS bigint) AS decimal(38, 0))) AS B
+                        FROM calc.CalculationRun AS cr
+                        JOIN calc.CalculationResult AS res ON res.CalculationRunId = cr.Id
+                        JOIN inst ON inst.Id = res.TableInstanceId AND inst.DocumentId = s.D
+                       CROSS APPLY (SELECT HASHBYTES('SHA2_256', CONCAT(res.TableInstanceId, N'|', res.SourceRowKey, N'|',
+                                           res.OutputCode, N'|', CONVERT(nvarchar(80), res.[Value]))) AS H) AS h
+                       WHERE cr.Status = N'Current' AND res.PeriodKey = s.P AND res.DocumentId = s.D
+                         AND res.SourceRowKey LIKE N'F[_]%'
+                         AND (cr.DocumentId = s.D
+                              OR (cr.DocumentId IS NULL
+                                  AND cr.ProjectId = (SELECT d.ProjectId FROM doc.Document AS d WHERE d.Id = s.D)
+                                  AND NOT EXISTS (SELECT 1 FROM calc.CalculationRun AS own
+                                                   WHERE own.Status = N'Current' AND own.DocumentId = s.D
+                                                     AND own.PeriodKey = s.P)))) AS fs
+        """;
+
     /// <summary>
     /// ⚡ b32 docopen-followup: the validity token of each source's fingerprint - the row stamp (<c>R</c>), the count and the largest Id
     /// of the results (<c>C</c>), the current runs of the document or project (<c>U</c>) for each period; one query for all sources.
@@ -278,25 +330,7 @@ internal sealed partial class DocumentSourceIssues
         var (src, tab) = SourceParameters(sources);
         var rows = await db.Database
             .SqlQueryRaw<TokenRow>(
-                SourcesCte + "\n" + """
-                SELECT s.D AS Doc, CONCAT(N'R', s.P, N'=', rs.Cnt, N':', rs.Sm) AS Value
-                  FROM s
-                 OUTER APPLY (SELECT COUNT_BIG(*) AS Cnt, SUM(CAST(CAST(r.RowVersion AS bigint) AS decimal(38, 0))) AS Sm
-                                FROM doc.TableRow AS r
-                               WHERE r.IsDeleted = 0 AND r.PeriodKey = s.P
-                                 AND r.TableInstanceId IN (SELECT inst.Id FROM inst WHERE inst.DocumentId = s.D)) AS rs
-                UNION ALL
-                SELECT res.DocumentId, CONCAT(N'C', res.PeriodKey, N'=', COUNT_BIG(*), N':', MAX(res.Id))
-                  FROM calc.CalculationResult AS res
-                  JOIN s ON s.D = res.DocumentId AND s.P = res.PeriodKey
-                 GROUP BY res.DocumentId, res.PeriodKey
-                UNION ALL
-                SELECT s.D, CONCAT(N'U', cr.PeriodKey, N'=', cr.Id)
-                  FROM s
-                  JOIN doc.Document AS d ON d.Id = s.D
-                  JOIN calc.CalculationRun AS cr ON cr.Status = N'Current' AND cr.PeriodKey = s.P
-                       AND (cr.DocumentId = s.D OR (cr.DocumentId IS NULL AND cr.ProjectId = d.ProjectId))
-                """,
+                SourceTokenSql,
                 src,
                 tab)
             .ToListAsync(ct).ConfigureAwait(false);
@@ -313,31 +347,7 @@ internal sealed partial class DocumentSourceIssues
         var (src, tab) = SourceParameters(sources);
         var rows = await db.Database
             .SqlQueryRaw<FingerprintRow>(
-                SourcesCte + "\n" + """
-                SELECT s.D AS Doc, s.P AS Period,
-                       CONCAT(rs.Cnt, N':', rs.Sm, N'|F2:', fs.Cnt, N':', fs.A, N':', fs.B) AS Value
-                  FROM s
-                 OUTER APPLY (SELECT COUNT_BIG(*) AS Cnt, SUM(CAST(CAST(r.RowVersion AS bigint) AS decimal(38, 0))) AS Sm
-                                FROM doc.TableRow AS r
-                               WHERE r.IsDeleted = 0 AND r.PeriodKey = s.P
-                                 AND r.TableInstanceId IN (SELECT inst.Id FROM inst WHERE inst.DocumentId = s.D)) AS rs
-                 OUTER APPLY (SELECT COUNT_BIG(*) AS Cnt,
-                                     SUM(CAST(CAST(SUBSTRING(h.H, 1, 8) AS bigint) AS decimal(38, 0))) AS A,
-                                     SUM(CAST(CAST(SUBSTRING(h.H, 9, 8) AS bigint) AS decimal(38, 0))) AS B
-                                FROM calc.CalculationRun AS cr
-                                JOIN calc.CalculationResult AS res ON res.CalculationRunId = cr.Id
-                                JOIN inst ON inst.Id = res.TableInstanceId AND inst.DocumentId = s.D
-                               CROSS APPLY (SELECT HASHBYTES('SHA2_256', CONCAT(res.TableInstanceId, N'|', res.SourceRowKey, N'|',
-                                                   res.OutputCode, N'|', CONVERT(nvarchar(80), res.[Value]))) AS H) AS h
-                               WHERE cr.Status = N'Current' AND res.PeriodKey = s.P AND res.DocumentId = s.D
-                                 AND res.SourceRowKey LIKE N'F[_]%'
-                                 AND (cr.DocumentId = s.D
-                                      OR (cr.DocumentId IS NULL
-                                          AND cr.ProjectId = (SELECT d.ProjectId FROM doc.Document AS d WHERE d.Id = s.D)
-                                          AND NOT EXISTS (SELECT 1 FROM calc.CalculationRun AS own
-                                                           WHERE own.Status = N'Current' AND own.DocumentId = s.D
-                                                             AND own.PeriodKey = s.P)))) AS fs
-                """,
+                SourceFingerprintSql,
                 src,
                 tab)
             .ToListAsync(ct).ConfigureAwait(false);
