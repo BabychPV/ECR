@@ -354,6 +354,26 @@ public sealed class SheetMonthState(IMethodologyStore methodologies, DocumentSta
     }
 
     /// <summary>
+    /// The transient gates that end by themselves in seconds or minutes (a recalculation or a source cascade is running): left out
+    /// of the stored validation counts, because nothing recounts those when the job ends. The other <see cref="TransientGateKeys"/>
+    /// (source month not approved, no source document) last until a person acts, often for weeks, so they are counted: otherwise the
+    /// document list shows 0 errors while Issues shows one and submit refuses.
+    /// </summary>
+    public static readonly IReadOnlySet<string> ShortLivedGateKeys = new HashSet<string>(StringComparer.Ordinal)
+    {
+        Workflow.SourceCascadePendingCheck.MessageKey,
+        Workflow.SourceCascadePendingCheck.OwnRecalculationMessageKey,
+    };
+
+    /// <summary>Whether the message is a short-lived gate (<see cref="ShortLivedGateKeys"/>).</summary>
+    /// <param name="message">The message.</param>
+    public static bool IsShortLivedGate(ValidationMessage message)
+    {
+        ArgumentNullException.ThrowIfNull(message);
+        return message.MessageKey is { } key && ShortLivedGateKeys.Contains(key);
+    }
+
+    /// <summary>
     /// Живі тимчасові ворота подання місяця — ті самі перевірки, що зупиняють «Подати» (<see cref="Workflow.SourceMonthApprovalCheck"/>,
     /// <see cref="Workflow.SourceCascadePendingCheck"/>), як знахідки рівня документа. <c>null</c> — жодних воріт не під'єднано.
     /// </summary>

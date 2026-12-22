@@ -2,7 +2,7 @@ import type { JSX } from 'react';
 import { Alert, Button, Group, List, Stack, Text } from '@mantine/core';
 import type { TableSliceDto } from '@/api/types';
 import { rowDisplayName } from '@/features/permits/history/rowName';
-import type { SplitRefusal } from '@/features/permits/history/splitModel';
+import type { SplitRefusal } from '@/features/permits/history/splitRefusal';
 import { requestCellSplit, type SplitTarget } from '@/features/permits/history/splitRequest';
 import { t } from '@/shared/i18n';
 import type { PatchNotice } from './patchNotices';
