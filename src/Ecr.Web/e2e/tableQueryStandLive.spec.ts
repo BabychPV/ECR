@@ -1,11 +1,13 @@
 import { expect, test, type Page } from '@playwright/test';
+import { causedByActions, learnBackground, recordRequests } from './backgroundRequests';
 import { SlicePath, sliceBody } from './sliceWire';
 
 /**
  * integ-table-filter-sort: РЕАЛЬНИЙ стенд (`tools/e2e-stand.ps1` / `e2e-stand.yml`, `-Grep tableQueryStandLive`).
  * Знімки 1366 і 1600 px з справжньою темою й текстами; видимий час застосування фільтра («Apply» -> сітка перемальована,
  * два кадри) — медіана й найгірше за 10 повторів на найбільшій таблиці документа стенда; розмір таблиці пишеться в
- * анотацію й у stdout. Запитів до `/api/` на дію немає. Без стенда падає (honesty-guard).
+ * анотацію й у stdout. Дія фільтра не дає жодного запиту до `/api/` (власні опитування сторінки вивчено окремо,
+ * `backgroundRequests.ts`), і тест сам доводить, що такий запит помітив би. Без стенда падає (honesty-guard).
  */
 const Admin = { user: 'e2e-admin', password: 'E2E-Adm1n-Work-2026!' };
 const PeriodKey = process.env['ECR_E2E_PERIOD'] ?? '';
@@ -36,30 +38,62 @@ for (const width of [1366, 1600]) {
       } catch { /* не зріз */ }
     });
     await signIn(page);
-    await page.goto(`/documents/${DocumentId}?periodKey=${PeriodKey}`);
-    const grid = page.locator('revo-grid').first();
-    await expect(grid.locator('revogr-data .rgCell').first()).toBeVisible({ timeout: 60_000 });
+    const url = `/documents/${DocumentId}?periodKey=${PeriodKey}`;
+    const addIn = (tab: Page) => tab.locator('[data-grid-toolbar] [data-tq-add]').first();
+    const ready = async (tab: Page): Promise<void> => {
+      await expect(tab.locator('revo-grid').first().locator('revogr-data .rgCell').first()).toBeVisible({ timeout: 60_000 });
+      await expect(addIn(tab)).toBeVisible();
+    };
+    const background = await learnBackground(page, url, ready, (tab) => tab.locator('[data-grid-view-menu]').first().click());
+    process.stdout.write(`[background] ${String(width)}px: ${[...background].join(' | ')}\n`);
+    expect([...background].filter((key) => SlicePath.test(key.split(' ')[1] ?? '')), 'дані таблиці не бувають фоновим опитуванням').toEqual([]);
+
+    await page.goto(url);
+    await ready(page);
     const bar = page.locator('[data-table-query-bar]').first(); // appears with the first condition
-    const add = page.locator('[data-grid-toolbar] [data-tq-add]').first();
-    await expect(add).toBeVisible();
+    const add = addIn(page);
+    await page.waitForLoadState('networkidle');
     const size = sizes.sort((a, b) => b.rows * b.columns - a.rows * a.columns)[0] ?? { rows: 0, columns: 0 };
 
-    const apiBefore: string[] = [];
-    page.on('request', (request) => { if (request.url().includes('/api/')) apiBefore.push(request.url()); });
+    const requests = recordRequests(page);
+    const Actions = 10;
     const times: number[] = [];
-    for (let i = 0; i < 10; i++) {
+    for (let i = 0; i < Actions; i++) {
       await add.click();
       await page.locator('[data-tq-column]').first().click();
       await page.locator('[data-tq-operator]').selectOption('notEmpty');
       const t0 = Date.now();
-      const before = apiBefore.length;
+      requests.action = i;
       await page.locator('[data-tq-apply]').click();
       await expect(bar.locator('[data-tq-chip]')).toHaveCount(1);
       await frames(page);
       times.push(Date.now() - t0);
-      expect(apiBefore.length, 'фільтр не має робити запитів до сервера').toBe(before);
+      requests.action = null;
       if (i === 0) await page.screenshot({ path: info.outputPath(`stand-filter-${String(width)}.png`) });
       await bar.locator('[data-tq-clear]').click();
+    }
+    expect(causedByActions(requests.seen, background, Actions), 'фільтр не має робити запитів до сервера').toEqual([]);
+
+    // Доказ, що перевірка щось ловить: запит зрізу, доданий на Apply, і опитування, що приходить із кожним Apply.
+    const slice = `/api/v1/documents/${DocumentId}/tables/0/compact`;
+    await page.evaluate((path) => {
+      document.addEventListener('click', (event) => {
+        if ((event.target as Element | null)?.closest('[data-tq-apply]') != null) void fetch(path);
+      }, { capture: true });
+    }, slice);
+    const from = requests.seen.length;
+    await add.click();
+    await page.locator('[data-tq-column]').first().click();
+    await page.locator('[data-tq-operator]').selectOption('notEmpty');
+    const probe = page.waitForRequest((request) => request.url().endsWith(slice));
+    await page.locator('[data-tq-apply]').click();
+    await probe;
+    expect(causedByActions(requests.seen.slice(from), background, 1).map((line) => new URL(line.split(' ')[1] ?? '').pathname), 'доданий запит мав бути помічений').toEqual([slice]);
+    const [poll] = background;
+    if (poll !== undefined) {
+      const everyTime = Array.from({ length: Actions }, (_, action) => ({ key: poll, url: poll, action }));
+      expect(causedByActions(everyTime, background, Actions), 'запит із кожним Apply — не опитування').toHaveLength(Actions);
+      expect(causedByActions(everyTime.slice(0, 3), background, Actions), 'опитування, що випадково збіглося').toEqual([]);
     }
     const sorted = [...times].sort((a, b) => a - b);
     const report = `[stand-perf] ${String(width)}px table ${String(size.rows)}x${String(size.columns)}: apply->repaint median ${String(sorted[5])} ms, worst ${String(sorted[9])} ms (n=10)`;
