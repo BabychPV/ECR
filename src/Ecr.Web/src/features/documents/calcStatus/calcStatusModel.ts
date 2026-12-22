@@ -81,13 +81,16 @@ function originOf(kind: string, own: boolean, by: string | null): JobOrigin {
  * fields (no plan list in it): the job's current month is the shown month, or - a run of several steps - a later month of the
  * same year (a skipped unchanged month also keeps its previous state, so the note is true for it as well). A year-layout
  * document shows the whole year: any running month of that year.
+ *
+ * Not for an automatic run: it follows every edit, covers the edited month only and is short. The line takes a row above the grid,
+ * so the grid would move down and up after each edit (docWorkflowUx, A-10); the chip already says «Recalculating · automatic».
  */
 export function showsPreviousState(server: DocumentCalcStatus | undefined, periodKey: number): boolean {
   if (server === undefined) return false;
   const yearOf = (key: number): number => Math.floor(key / 100);
   return server.activeJobs.some((job) => {
     const current = job.currentPeriodKey;
-    if (job.state !== 'Running' || current === null) return false;
+    if (job.state !== 'Running' || job.kind === 'auto' || current === null) return false;
     if (server.year !== null) return yearOf(current) === server.year;
     if (current === periodKey) return true;
     return (job.stepTotal ?? 1) > 1 && yearOf(current) === yearOf(periodKey) && current < periodKey;
