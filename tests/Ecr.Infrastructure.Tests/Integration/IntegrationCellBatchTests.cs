@@ -326,26 +326,120 @@ public sealed partial class IntegrationCellBatchTests(SqlServerFixture sql)
         }
     }
 
+    /// <summary>
+    /// An approval protects the rows that existed: a late correction of a row added after it is written by an integration as
+    /// a person may write it. The older row of the same write keeps its value, and doesn't stop the newer one.
+    /// </summary>
+    [Fact]
+    [Trait("Requirement", "fx-integration-approved-month")]
+    public async Task Row_added_after_the_approval_is_updated_by_its_source()
+    {
+        var arranged = await ArrangeAsync([Case.RoutedOwnerApproved]);
+        try
+        {
+            var stand = arranged.Stands[0];
+            var chain = stand.Chain;
+            var newer = Convert.ToString(
+                await ScalarAsync($"SELECT RowKey FROM doc.TableRow WHERE PeriodKey = {chain.PeriodKey.Value} AND Id = {chain.RowIds[1]}"),
+                CultureInfo.InvariantCulture)!;
+            await ExecuteAsync(
+                "INSERT INTO aud.RowChange (ChangedAt, DocumentId, PeriodKey, TableInstanceId, TableDefId, TableRowId, RowKey, Action, ChangedByUserId, Origin) "
+                + $"SELECT DATEADD(hour, 1, a.ApprovedAt), i.DocumentId, r.PeriodKey, i.Id, i.TableDefId, r.Id, r.RowKey, {(byte)RowChangeAction.Added}, 1, N'Integration' "
+                + "FROM doc.TableRow r JOIN doc.TableInstance i ON i.PeriodKey = r.PeriodKey AND i.Id = r.TableInstanceId "
+                + "JOIN wf.ApprovalState a ON a.DocumentId = i.DocumentId "
+                + $"WHERE i.DocumentId = {chain.DocumentId} AND r.PeriodKey = 202601 AND r.RowKey = N'{newer}'");
+
+            await using var provider = BuildProvider();
+            await using var scope = provider.CreateAsyncScope();
+            using var author = await scope.ServiceProvider.GetRequiredService<IntegrationActor>().EnterAsync(CancellationToken.None);
+            var written = await scope.ServiceProvider.GetRequiredService<ICellPatcher>().ApplyIntegrationAsync(
+                chain.DocumentId, chain.TableInstanceId, chain.PeriodKey,
+                [new(stand.RowKey, chain.ColumnDefIds[1], 11m), new(newer, chain.ColumnDefIds[1], 22m)], CancellationToken.None);
+
+            var shared = await ScalarAsync($"SELECT Code FROM cfg.ColumnDef WHERE Id = {chain.ColumnDefIds[1]}");
+            Assert.Equal([$"{stand.RowKey}:{shared}"], written.SkippedApprovedMonth ?? []);
+            Assert.Null(written.WriteConflicts);
+            Assert.Equal(1, written.Applied);
+        }
+        finally
+        {
+            await RevokeAsync(arranged.RoleId);
+        }
+    }
+
+    /// <summary>
+    /// The locks of a shared value: one call, and only the months that could get an approval. The calendar of the document has
+    /// three open months, so the other nine have nothing to protect.
+    /// </summary>
+    [Fact]
+    [Trait("Requirement", "fx-integration-approved-month")]
+    public async Task Shared_value_locks_only_the_months_that_could_be_approved_and_in_one_call()
+    {
+        var arranged = await ArrangeAsync([Case.Routed]);
+        try
+        {
+            var stand = arranged.Stands[0];
+            var held = "";
+            var calls = new List<string>();
+            await using var provider = BuildProvider(calls: calls);
+            await using var scope = provider.CreateAsyncScope();
+            using var author = await scope.ServiceProvider.GetRequiredService<IntegrationActor>().EnterAsync(CancellationToken.None);
+            var db = scope.ServiceProvider.GetRequiredService<EcrDbContext>();
+            await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+            {
+                await using var transaction = await db.Database.BeginTransactionAsync();
+                var written = await scope.ServiceProvider.GetRequiredService<ICellPatcher>().ApplyIntegrationAsync(
+                    stand.Chain.DocumentId, stand.Chain.TableInstanceId, stand.Chain.PeriodKey,
+                    [new(stand.RowKey, stand.Chain.ColumnDefIds[1], 11m)], CancellationToken.None);
+                Assert.Equal(1, written.Applied);
+
+                // Application locks are held to the end of the transaction, so they can be read here.
+                held = string.Join(';', await db.Database
+                    .SqlQuery<string>($"""
+                        SELECT resource_description AS Value FROM sys.dm_tran_locks
+                         WHERE resource_type = 'APPLICATION' AND request_session_id = @@SPID AND resource_description LIKE '%ecr:sheet-edit%'
+                        """)
+                    .ToListAsync());
+                await transaction.RollbackAsync();
+            });
+
+            Assert.Equal(3, held.Split(';').Length);
+            Assert.Single(calls);
+        }
+        finally
+        {
+            await RevokeAsync(arranged.RoleId);
+        }
+    }
+
     /// <summary>The sheet gate with a step before the first lock of the write transaction (the structure lock).</summary>
 #pragma warning disable CA1852 // DispatchProxy derives from this type at run time, so it can't be sealed.
     private class HookedGate : DispatchProxy
 #pragma warning restore CA1852
     {
         private ISheetEditGate _inner = null!;
-        private Func<Task> _before = null!;
+        private Func<Task>? _before;
+        private List<string>? _calls;
 
-        public static ISheetEditGate Over(ISheetEditGate inner, Func<Task> before)
+        public static ISheetEditGate Over(ISheetEditGate inner, Func<Task>? before, List<string>? calls)
         {
             var proxy = Create<ISheetEditGate, HookedGate>();
             var hook = (HookedGate)(object)proxy;
             hook._inner = inner;
             hook._before = before;
+            hook._calls = calls;
             return proxy;
         }
 
         protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
         {
-            if (targetMethod!.Name.StartsWith("EnterStructure", StringComparison.Ordinal))
+            var structure = targetMethod!.Name.StartsWith("EnterStructure", StringComparison.Ordinal);
+            if (!structure && targetMethod.Name.StartsWith("Enter", StringComparison.Ordinal))
+            {
+                _calls?.Add(targetMethod.Name);
+            }
+
+            if (structure && _before is not null)
             {
                 Task.Run(_before).GetAwaiter().GetResult();
             }
@@ -617,7 +711,7 @@ public sealed partial class IntegrationCellBatchTests(SqlServerFixture sql)
 
     /// <summary>Контейнер як у проді: застосунок + інфраструктура + обгортка автора задачі.</summary>
     private ServiceProvider BuildProvider(
-        bool databaseQueue = false, bool batchEnqueue = true, Func<Task>? beforeLocks = null)
+        bool databaseQueue = false, bool batchEnqueue = true, Func<Task>? beforeLocks = null, List<string>? calls = null)
     {
         var configuration = Substitute.For<IConfiguration>();
         configuration[Arg.Any<string>()].Returns((string?)null);
@@ -635,11 +729,11 @@ public sealed partial class IntegrationCellBatchTests(SqlServerFixture sql)
         services.AddScoped<JobActorScope>();
         services.AddScoped<ICurrentUser>(sp => new JobAwareCurrentUser(new NoHttpRequestUser(), sp.GetRequiredService<JobActorScope>()));
 
-        if (beforeLocks is not null)
+        if (beforeLocks is not null || calls is not null)
         {
             var gate = services.Last(s => s.ServiceType == typeof(ISheetEditGate)).ImplementationType!;
             services.AddScoped<ISheetEditGate>(sp => HookedGate.Over(
-                (ISheetEditGate)ActivatorUtilities.CreateInstance(sp, gate), beforeLocks));
+                (ISheetEditGate)ActivatorUtilities.CreateInstance(sp, gate), beforeLocks, calls));
         }
 
         // ⚠ Черга перерахунку — підробка (див. IntegrationRowUpsertTests); databaseQueue — справжня черга в БД.
