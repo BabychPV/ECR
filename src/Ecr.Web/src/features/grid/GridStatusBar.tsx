@@ -6,6 +6,7 @@ import { t } from '@/shared/i18n';
 import type { TotalsEdit } from './gridTotals';
 import { useSelectedRange } from './selectionStore';
 import { selectionStats } from './selectionStats';
+import { isDataRow } from './tableQueryBasics';
 
 interface GridStatusBarProps {
   readonly tableInstanceId: number;
@@ -52,6 +53,10 @@ function GridStatusBarView(props: GridStatusBarProps): JSX.Element {
     [slice, columns, rows, range, pending],
   );
 
+  // Rows of data, as «N of M rows» of the filter counts them; group, balance and note rows are named separately.
+  const dataRows = useMemo(() => slice.rows.filter(isDataRow).length, [slice]);
+  const structureRows = slice.rows.length - dataRows;
+
   return (
     <Group
       gap="md"
@@ -72,7 +77,8 @@ function GridStatusBarView(props: GridStatusBarProps): JSX.Element {
       )}
       {stats === null ? (
         <Text size="xs" c="dimmed" data-testid="grid-status-size">
-          {t('grid.status.size', { rows: props.slice.rows.length, columns: props.slice.columns.length })}
+          {t('grid.status.size', { rows: dataRows, columns: props.slice.columns.length })}
+          {structureRows > 0 && ` · ${t('grid.query.structureRows', { count: structureRows })}`}
         </Text>
       ) : (
         <>
