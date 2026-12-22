@@ -100,6 +100,40 @@ export function buildRequest(
 }
 
 /**
+ * How many bytes of `keepalive` bodies the page may have in flight (`G1-03`).
+ *
+ * ⛔ The Fetch specification limits the SUM of `keepalive` request bodies in flight to 64 KiB for the whole page;
+ * a request over it fails at once with a network error. The limit is with a margin; what does not fit goes
+ * as an ordinary request, and closing the tab asks the browser's native question.
+ */
+export const BeaconBudgetBytes = 60 * 1024;
+
+/** Bytes of `keepalive` bodies in flight now: autosave requests and tab-close beacons share one limit. */
+let keepaliveBytes = 0;
+
+/** Body size in UTF-8 bytes - the way the browser counts the `keepalive` limit. */
+export function bodyBytes(body: string): number {
+  return new TextEncoder().encode(body).length;
+}
+
+/** How many more bytes of `keepalive` bodies the browser will take now. */
+export function keepaliveRoom(): number {
+  return BeaconBudgetBytes - keepaliveBytes;
+}
+
+/** Takes room for a body until its request ends; `null` - it does not fit. */
+function takeKeepalive(body: string): (() => void) | null {
+  const size = bodyBytes(body);
+  if (size > keepaliveRoom()) return null;
+
+  keepaliveBytes += size;
+
+  return () => {
+    keepaliveBytes -= size;
+  };
+}
+
+/**
  * Sends the batch of edits and returns the server response.
  *
  * ⚠ The address carries the DOCUMENT, not just the table instance: the contract route is
@@ -113,14 +147,26 @@ export function buildRequest(
  * inside `useCellPatch`, "only a mounted grid can save" was not
  * a decision but a consequence of where the code was located.
  */
-export function patchCells(
+export async function patchCells(
   documentId: number,
   request: PatchCellsRequest,
 ): Promise<PatchCellsResponse> {
-  return apiFetch<PatchCellsResponse>(`/api/v1/documents/${documentId}/cells`, {
-    method: 'PATCH',
-    body: JSON.stringify(request),
-  });
+  const body = JSON.stringify(request);
+
+  // ⛔ fx-e2e-grid-unload-leave: without `keepalive` the browser cuts the request off together with the page, and
+  // the leave beacon skips rows in flight - so an edit in flight at the moment of leaving was lost without a word.
+  // A body that does not fit the page's limit goes as an ordinary request: closing the tab asks while it flies.
+  const release = takeKeepalive(body);
+
+  try {
+    return await apiFetch<PatchCellsResponse>(`/api/v1/documents/${documentId}/cells`, {
+      method: 'PATCH',
+      body,
+      ...(release === null ? {} : { keepalive: true }),
+    });
+  } finally {
+    release?.();
+  }
 }
 
 /**
@@ -310,8 +356,10 @@ export function refreshStaleness(
  * The alternative - leaving the rejection without a handler - is not "doing nothing":
  * it yields `unhandledrejection`, i.e. noise nobody reads, and a risk
  * that a handler of that event (ours or someone else's) does something else during unload.
+ *
+ * @returns Whether the request went out; `false` - the session is closed or the page's `keepalive` limit is used up.
  */
-export function sendPatchBeacon(documentId: number, request: PatchCellsRequest): void {
+export function sendPatchBeacon(documentId: number, request: PatchCellsRequest): boolean {
   // ⚠ Two DIFFERENT failure paths, and `try/catch` covers only the first:
   //   • a synchronous `fetch` throw (invalid URL, policy ban) -
   //     caught by the `catch` below;
@@ -325,7 +373,11 @@ export function sendPatchBeacon(documentId: number, request: PatchCellsRequest):
   // ⛔ AN-108 / S2-05: the tab session is closed (logout or another user in a neighboring tab) - the cookie no longer
   // belongs to the owner of these edits. The beacon does not bypass `apiFetch`, so the check here is its own; edits remain in the
   // `lostEdits` trail under their owner.
-  if (isSessionClosed()) return;
+  if (isSessionClosed()) return false;
+
+  const body = JSON.stringify(request);
+  const release = takeKeepalive(body);
+  if (release === null) return false;
 
   try {
     fetch(`/api/v1/documents/${documentId}/cells`, {
@@ -335,9 +387,16 @@ export function sendPatchBeacon(documentId: number, request: PatchCellsRequest):
       headers: { 'Content-Type': 'application/json', ...sessionUserHeaders() },
       credentials: 'include',
       keepalive: true,
-      body: JSON.stringify(request),
-    }).catch(swallow);
+      body,
+    })
+      .catch(swallow)
+      .finally(release);
+
+    return true;
   } catch {
     swallow();
+    release();
+
+    return false;
   }
 }
