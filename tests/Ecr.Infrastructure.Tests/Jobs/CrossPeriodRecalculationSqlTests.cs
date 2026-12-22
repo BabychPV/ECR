@@ -1,6 +1,7 @@
 ﻿// tests/Ecr.Infrastructure.Tests/Jobs/CrossPeriodRecalculationSqlTests.cs
 using System.Globalization;
 using System.Text.Json;
+using Ecr.Application.Errors;
 using Ecr.Application.Ports;
 using Ecr.Application.Recalculation;
 using Ecr.Domain.Abstractions;
@@ -300,6 +301,75 @@ public sealed class CrossPeriodRecalculationSqlTests(SqlServerFixture sql)
         await setup.SaveChangesAsync();
     }
 
+    /// <summary>
+    /// The five writers of formula cells when the month is closed (project window ended) or the project archived AFTER the run
+    /// checked it: an archive refuses all of them; a closed month refuses the recalculation and a reader of another month, and
+    /// lets through the user's own edit and the submit lock (their rule is their own, see <c>RecalculationService</c>).
+    /// </summary>
+    /// <param name="writer">Entry point.</param>
+    /// <param name="closedMayWrite">Whether it writes into a closed month.</param>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [InlineData("all", false)]
+    [InlineData("reader", false)]
+    [InlineData("edit", true)]
+    [InlineData("submitLock", true)]
+    [InlineData("submit", true)]
+    public async Task Every_formula_writer_re_checks_the_month_in_its_transaction(string writer, bool closedMayWrite)
+    {
+        var world = await ArrangeAsync();
+        var key = writer == "reader" ? July : 202603;
+        var before = await OutputAsync(world, key);
+        await using (var setup = world.Builder.CreateContext())
+        {
+            (await setup.Periods.SingleAsync(p => p.ProjectId == world.Doc.ProjectId && p.PeriodKeyValue == key))
+                .AdvanceTo(PeriodState.Closed, DateTime.UtcNow);
+            await setup.SaveChangesAsync();
+        }
+
+        await ExecuteAsync($"UPDATE doc.Project SET IsArchiving = 1 WHERE Id = {world.Doc.ProjectId}");
+        var archived = await Assert.ThrowsAsync<ConcurrencyConflictException>(() => WriteAsync(world, writer, key));
+        Assert.Equal("ECR-CALC-0409", archived.ErrorCode);
+        Assert.Equal(before, await OutputAsync(world, key));
+
+        await ExecuteAsync($"UPDATE doc.Project SET IsArchiving = 0 WHERE Id = {world.Doc.ProjectId}");
+        if (closedMayWrite)
+        {
+            await WriteAsync(world, writer, key);
+            Assert.Equal(30m, await OutputAsync(world, key));
+        }
+        else
+        {
+            await Assert.ThrowsAsync<ConcurrencyConflictException>(() => WriteAsync(world, writer, key));
+            Assert.Equal(before, await OutputAsync(world, key));
+        }
+    }
+
+    private static DirtySet Dirty(TestDocument doc)
+    {
+        var dirty = new DirtySet();
+        dirty.Add(new DirtyCell(doc.RowIds[0], doc.ColumnDefIds[1]));
+        return dirty;
+    }
+
+    private static async Task WriteAsync(World world, string writer, int key)
+    {
+        await using var db = world.Builder.CreateContext();
+        var formulas = Formulas(db, world);
+        var (doc, period, ct) = (world.Doc, new PeriodKey(key), CancellationToken.None);
+        _ = writer switch
+        {
+            "all" => await formulas.RecalculateAllAsync(doc.DocumentId, period, ct),
+            "reader" => await formulas.RecalculateFromOtherPeriodsAsync(
+                doc.DocumentId, period, [new CrossPeriodSource(3, doc.TableDefId, doc.ColumnDefIds[1])], ct),
+            "edit" => await formulas.RecalculateAsync(
+                doc.TableInstanceId, Dirty(doc), ct),
+            "submitLock" => await formulas.RecalculateSheetUnderSubmitLockAsync(doc.DocumentId, doc.SheetDefId, period, ct),
+            _ => (await formulas.RecalculateSheetForSubmitAsync(doc.DocumentId, doc.SheetDefId, period, ct)).Count,
+        };
+    }
+
     private async Task<CapturingJobProgress> RunJobAsync(
         World world, List<(string Target, string Payload)> enqueued, FormulaRecalculationRequest request)
     {
@@ -378,9 +448,16 @@ public sealed class CrossPeriodRecalculationSqlTests(SqlServerFixture sql)
         return new World(builder, doc);
     }
 
-    private static IPeriodStore Periods(World world)
+    private static IPeriodStore Periods(World world, EcrDbContext? writeCheck = null)
     {
         var periods = Substitute.For<IPeriodStore>();
+        if (writeCheck is not null)
+        {
+            // The check of the write transaction - the real store on the writer's own context.
+            var real = new PeriodStore(writeCheck, new TestClock(Now));
+            periods.HoldForRecalculationAsync(world.Doc.DocumentId, Arg.Any<int>(), Arg.Any<bool>(), Arg.Any<CancellationToken>())
+                .Returns(call => real.HoldForRecalculationAsync(world.Doc.DocumentId, call.ArgAt<int>(1), call.ArgAt<bool>(2), call.ArgAt<CancellationToken>(3)));
+        }
         periods.FindPeriodBoundsAsync(world.Doc.DocumentId, Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns(new PeriodBounds(new DateOnly(2026, 1, 1), new DateOnly(2026, 1, 31)));
 
@@ -444,7 +521,7 @@ public sealed class CrossPeriodRecalculationSqlTests(SqlServerFixture sql)
             .Returns(new Dictionary<string, ExpressionValue>());
 
         return new RecalculationService(
-            new NormalizedCellStore(db), new RowStore(db, bulk, clock), Periods(world), Metadata(world.Doc),
+            new NormalizedCellStore(db), new RowStore(db, bulk, clock), Periods(world, db), Metadata(world.Doc),
             Versions(world), new RealFormulaEngine(), units, Substitute.For<IRegistryStore>(), headers,
             new AuditWriter(db), clock, new UnitOfWork(db), new SheetEditGate(db));
     }

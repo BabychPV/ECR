@@ -37,7 +37,7 @@ namespace Ecr.Api.Tests;
 [Collection("SqlServer")]
 [Trait(TestCategories.Stage, TestCategories.Stage6)]
 [Trait(TestCategories.Category, TestCategories.Integration)]
-public sealed class RecalculationMonthLockedMidRunSqlTests(SqlServerFixture sql, ITestOutputHelper output)
+public sealed partial class RecalculationMonthLockedMidRunSqlTests(SqlServerFixture sql, ITestOutputHelper output)
 {
     private const int Year = 2096;
     private const int Months = 3;
@@ -225,6 +225,12 @@ public sealed class RecalculationMonthLockedMidRunSqlTests(SqlServerFixture sql,
             {
                 Assert.True(await queue.ContinueAsync(
                     claimed.Claim, next.PayloadJson, next.Delay, next.SettleThrough, CancellationToken.None));
+            }
+            catch (JobDeferredException deferred) when (!deferred.Message.Contains("stalled", StringComparison.OrdinalIgnoreCase))
+            {
+                // The sheet was busy: the worker would run the job again later. A deadlock or a timeout ("stalled") goes out.
+                Assert.True(await queue.CompleteAsync(claimed.Claim, CancellationToken.None));
+                return "deferred";
             }
             catch (Exception refused) when (refused is ConcurrencyConflictException or BusinessRuleException)
             {
