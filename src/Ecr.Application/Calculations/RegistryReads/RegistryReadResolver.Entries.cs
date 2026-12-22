@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using Ecr.Domain.Enums;
 using Ecr.Expressions.Ast;
 using Ecr.Expressions.Evaluation;
@@ -7,22 +8,59 @@ namespace Ecr.Application.Calculations.RegistryReads;
 /// <summary>Whose entry an expression can give.</summary>
 public sealed partial class RegistryReadResolver
 {
+    /// <summary>What is known so far about the entry an expression gives, in a scope and inside an aggregate over <c>Row</c>.</summary>
+    private readonly Dictionary<EntrySource, (HashSet<string> Registries, bool Proven)> _entries = [];
+    private readonly HashSet<EntrySource> _visited = [];
+    private bool _changed;
+
     /// <summary>
     /// Registries whose entry the expression can give; <c>false</c> - something here could give an entry of a registry we do not know.
     /// </summary>
-    private (HashSet<string> Registries, bool Proven) Entries(
-        AstNode node, string? row, RegistryReadScope scope, HashSet<AstNode> seen)
+    /// <remarks>
+    /// Names can form a cycle (a parameter is named as a variable, a function is applied to its own result), so the answer is repeated until
+    /// it stops growing. One pass visits each expression once; a repeated visit takes what is known by then.
+    /// </remarks>
+    private (IReadOnlyCollection<string> Registries, bool Proven) Entries(AstNode node, string? row, RegistryReadScope scope)
     {
-        var result = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        if (!seen.Add(node))
+        (HashSet<string> Registries, bool Proven) result;
+        do
         {
-            return (result, true);
+            _changed = false;
+            _visited.Clear();
+            result = Visit(node, row, scope);
+        }
+        while (_changed);
+
+        return ([.. result.Registries], result.Proven);
+    }
+
+    private (HashSet<string> Registries, bool Proven) Visit(AstNode node, string? row, RegistryReadScope scope)
+    {
+        var key = new EntrySource(node, row, scope);
+        if (!_entries.TryGetValue(key, out var known))
+        {
+            _entries[key] = known = (new HashSet<string>(StringComparer.OrdinalIgnoreCase), true);
         }
 
+        if (!_visited.Add(key))
+        {
+            return known;
+        }
+
+        var (registries, proven) = Sources(node, row, scope);
+        var before = known.Registries.Count;
+        known.Registries.UnionWith(registries);
+        _changed |= known.Registries.Count > before || (known.Proven && !proven);
+        return _entries[key] = (known.Registries, known.Proven && proven);
+    }
+
+    private (HashSet<string> Registries, bool Proven) Sources(AstNode node, string? row, RegistryReadScope scope)
+    {
+        var result = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var proven = true;
         void Union(AstNode part, RegistryReadScope owner)
         {
-            var (registries, known) = Entries(part, row, owner, seen);
+            var (registries, known) = Visit(part, row, owner);
             result.UnionWith(registries);
             proven &= known;
         }
@@ -43,9 +81,10 @@ public sealed partial class RegistryReadResolver
             case SymbolReferenceNode { Kind: SymbolKind.Formula } name:
                 var definitions = Definitions(name.Name, scope);
 
-                // A parameter of a function that nothing calls: the function never runs.
-                proven = definitions.Count > 0
-                         || (!_calledFromOutside && scope.Functions.Values.Any(f => f.Parameters.Contains(name.Name, StringComparer.Ordinal)));
+                // A parameter of a library that is published: importers call the function too, with entries we do not see. Otherwise a
+                // parameter without arguments belongs to a function that never runs.
+                var parameter = scope.Functions.Values.Any(f => f.Parameters.Contains(name.Name, StringComparer.Ordinal));
+                proven = parameter ? !_calledFromOutside || !ReferenceEquals(scope, _scopes[0]) : definitions.Count > 0;
                 foreach (var (definition, owner) in definitions)
                 {
                     Union(definition, owner);
@@ -71,7 +110,7 @@ public sealed partial class RegistryReadResolver
                 Union(function.Body, function.Scope);
                 break;
             case FunctionNode { Name: RegistryForms.Field, Arguments: [var entry, LiteralNode { Value: string text }] }:
-                var (sources, known) = Entries(entry, row, scope, seen);
+                var (sources, known) = Visit(entry, row, scope);
                 proven = known;
                 result.UnionWith(sources.Select(r => Targets(r, text.Split('.')).LastOrDefault()).OfType<string>());
                 break;
@@ -103,7 +142,8 @@ public sealed partial class RegistryReadResolver
             result.Add(registry);
         }
 
-        return true;
+        // The columns of a library say nothing about the tables of its importers.
+        return !_calledFromOutside;
     }
 
     /// <summary>
@@ -135,5 +175,24 @@ public sealed partial class RegistryReadResolver
         return owner is not null && owner.Functions.TryGetValue(name[(dot + 1)..], out var function)
             ? (owner, function.Parameters, function.Body)
             : null;
+    }
+
+    /// <summary>The node by reference: equal texts in different places can have different names behind them.</summary>
+    private readonly struct EntrySource(AstNode node, string? row, RegistryReadScope scope) : IEquatable<EntrySource>
+    {
+        private readonly AstNode _node = node;
+        private readonly string? _row = row;
+        private readonly RegistryReadScope _scope = scope;
+
+        public bool Equals(EntrySource other)
+            => ReferenceEquals(_node, other._node) && ReferenceEquals(_scope, other._scope)
+               && string.Equals(_row, other._row, StringComparison.OrdinalIgnoreCase);
+
+        public override bool Equals(object? obj) => obj is EntrySource other && Equals(other);
+
+        public override int GetHashCode()
+            => HashCode.Combine(
+                RuntimeHelpers.GetHashCode(_node), RuntimeHelpers.GetHashCode(_scope),
+                StringComparer.OrdinalIgnoreCase.GetHashCode(_row ?? string.Empty));
     }
 }
