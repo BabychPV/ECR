@@ -260,8 +260,7 @@ public interface ICalcSubjectStore
     /// <summary>
     /// ✎ sync-months-outside-project (AC-2, AC-D): the last FINISHED run of each period of the subject (also periods whose
     /// runs all failed and that have no <c>calc.CalcSubjectPeriod</c> row) with its rejected-row count. A run refused because the period was
-    /// approved or a newer run is current is not a failure of the shown numbers: the current run stands in for it. At most three
-    /// queries in all.
+    /// approved or a newer run is current is not a failure of the shown numbers and is skipped. One query in all.
     /// </summary>
     /// <param name="subjectId">Subject.</param>
     /// <param name="ct">Cancellation.</param>
@@ -485,6 +484,15 @@ public interface ICalcSubjectSyncStore
     /// <param name="enqueued">Enqueued periods.</param>
     /// <param name="ct">Cancellation.</param>
     public Task ClearDirtyPeriodsAsync(int subjectId, IReadOnlyList<int> enqueued, CancellationToken ct);
+
+    /// <summary>
+    /// ✎ sync-months-outside-project: puts a month back on the dirty list — its queued run was refused because the month is in no
+    /// linked project any more, so its change was never calculated.
+    /// </summary>
+    /// <param name="subjectId">Stream.</param>
+    /// <param name="periodKey">Month.</param>
+    /// <param name="ct">Cancellation.</param>
+    public Task MarkDirtyAsync(int subjectId, int periodKey, CancellationToken ct);
 
     /// <summary>Невдалий синк: стан <c>Failed</c> з причиною; водяний знак і діапазон не змінюються.</summary>
     /// <param name="subjectId">Потік.</param>
@@ -754,6 +762,12 @@ public sealed record CalcSubjectAttemptInfo(int PeriodKey, long RunId, bool Fail
 {
     /// <summary>Known cause of the failure (<c>CalcSubjectRunFailure</c>); <c>null</c> — not failed or not known.</summary>
     public string? Cause { get; init; }
+
+    /// <summary>The month of a stream lies in no linked project: it is neither queued nor recalculated.</summary>
+    public bool OutsideProjects { get; init; }
+
+    /// <summary>Why the current numbers are out of date (<c>CalcSubjectOutdated</c>); <c>null</c> — they are not.</summary>
+    public string? OutdatedReason { get; init; }
 }
 
 /// <summary>✎ sync-months-outside-project (AC-2): rejected rows of a run.</summary>
@@ -770,7 +784,11 @@ public sealed record CalcSubjectAttemptRejections(long RunId, bool Failed, int T
 /// <param name="MissingSourceCode">Source template whose value of the period month was missing; <c>null</c> — none.</param>
 /// <param name="MissingSourceName">Its name from the template catalog; <c>null</c> — no such template.</param>
 public sealed record CalcSubjectRejectionRow(
-    int RowNumber, string RowKey, string? Rule, string? MissingSourceCode, Ecr.Domain.ValueObjects.LocalizedText? MissingSourceName);
+    int RowNumber, string RowKey, string? Rule, string? MissingSourceCode, Ecr.Domain.ValueObjects.LocalizedText? MissingSourceName)
+{
+    /// <summary>No methodology rule of the stream matched the row (<see cref="CalcSubjectRejectionCodes.NoMethodologyRule"/>).</summary>
+    public bool NoMethodologyRule { get; init; }
+}
 
 /// <summary>Один результат суб'єкта.</summary>
 /// <param name="SourceRowKey">Ключ рядка джерела.</param>
@@ -803,7 +821,11 @@ public sealed record CalcSubjectExportRow(
     decimal Value,
     string UnitCode,
     string MethodologyCode,
-    string MethodologyVersion);
+    string MethodologyVersion)
+{
+    /// <summary>✎ sync-months-outside-project: why the number is out of date (<c>CalcSubjectOutdated</c>); <c>null</c> — it is not.</summary>
+    public string? OutdatedReason { get; init; }
+}
 
 /// <summary>✎ fx-calc-subject-followups: how the write of a subject run ended.</summary>
 public enum CalcSubjectCompleteOutcome
@@ -862,6 +884,12 @@ public enum CalcSubjectApproveOutcome
     /// period row; nothing was approved.
     /// </summary>
     CompositionStale,
+
+    /// <summary>✎ sync-months-outside-project: a run newer than the current one failed; nothing was approved.</summary>
+    LastRunFailed,
+
+    /// <summary>✎ sync-months-outside-project: the month is in no linked project and its source changed; nothing was approved.</summary>
+    OutsideProjects,
 }
 
 /// <summary>
@@ -930,6 +958,9 @@ public static class CalcSubjectRejectionCodes
 {
     /// <summary><c>calc.CalculationIssue.ErrorCode</c> of such a rejection; <c>StepCode</c> holds the source template code.</summary>
     public const string MissingSource = "#NOSOURCE";
+
+    /// <summary><c>ErrorCode</c> of a stream row that no methodology rule matched.</summary>
+    public const string NoMethodologyRule = "#NORULE";
 }
 
 /// <summary>✎ fx-flert-fg-new-version (AC-2, MED-1): періоди на заміщених версіях і позначка набору версій суб'єкта.</summary>

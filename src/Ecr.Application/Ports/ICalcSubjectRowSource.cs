@@ -26,7 +26,11 @@ public interface ICalcSubjectRowSource
 /// <param name="SourceTime">Час події (UTC).</param>
 /// <param name="RowDate">Дата рядка.</param>
 /// <param name="ValuesJson">Значення (<c>CalcSubjectValues</c>).</param>
-public sealed record StoredCalcSubjectRow(string RowKey, DateTime SourceTime, DateTime? RowDate, string ValuesJson);
+public sealed record StoredCalcSubjectRow(string RowKey, DateTime SourceTime, DateTime? RowDate, string ValuesJson)
+{
+    /// <summary>✎ sync-months-outside-project: month of the row; <c>null</c> — the reader did not ask for it.</summary>
+    public int? PeriodKey { get; init; }
+}
 
 /// <summary>Правило потоку (методології, дозволу чи фільтра проєкту).</summary>
 /// <param name="Ordinal">Порядок.</param>

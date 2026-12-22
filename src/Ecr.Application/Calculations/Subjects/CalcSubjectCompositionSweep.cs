@@ -173,6 +173,14 @@ public sealed class CalcSubjectCompositionSweep(
                 // ✎ project-window (рішення власника 14.12): вікно проєкту-власника місяця закрите (нові правила) — прогін
                 // відмовив би (RunCalcSubjectHandler); не ставимо, лише лічимо — як погоджений.
                 links ??= await streamLinks.ProjectsAsync(subject.Id, ct).ConfigureAwait(false);
+
+                // ✎ sync-months-outside-project: a stream month in no linked project is not recalculated (the run would be refused);
+                // «composition changed» stays visible and blocks the approval.
+                if (subject.SourceEntityId is not null && StreamOwner.OutsideProjects(period.PeriodKey, links))
+                {
+                    continue;
+                }
+
                 if (StreamFreeze.ClosedOwner(period.PeriodKey, links, now) is not null)
                 {
                     windowClosed++;

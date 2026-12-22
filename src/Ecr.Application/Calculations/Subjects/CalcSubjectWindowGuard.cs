@@ -39,6 +39,12 @@ public static class CalcSubjectWindowGuard
     /// <summary>Ключ: те саме, що <see cref="SourceYearKey"/>, але всі проєкти-власники закритих місяців року в архіві.</summary>
     public const string SourceYearArchivedKey = "err.ECR-CALC-0409.calcSubjectSourceYearOwnerArchived";
 
+    /// <summary>
+    /// ✎ sync-months-outside-project: key — the stream month lies in no linked project (any stream rules): it is not calculated, the
+    /// owner decides about its earlier numbers.
+    /// </summary>
+    public const string RunOutsideProjectsKey = "err.ECR-CALC-0409.calcSubjectMonthOutsideProjects";
+
     /// <summary>Відмовляє, якщо вікно проєкту-власника місяця закрите (нові правила).</summary>
     /// <param name="links">Сховище прив'язок.</param>
     /// <param name="subject">Суб'єкт.</param>
@@ -55,6 +61,20 @@ public static class CalcSubjectWindowGuard
         if (StreamFreeze.ClosedOwner(periodKey, all, utcNow) is { } owner)
         {
             throw RunRefused(subject, periodKey, owner);
+        }
+
+        // ✎ sync-months-outside-project: the same months the sync does not queue; a subject without a stream has no links.
+        if (subject.SourceEntityId is not null && StreamOwner.OutsideProjects(periodKey, all))
+        {
+            throw new BusinessRuleException(
+                ErrorCodes.MethodologyConflict,
+                $"Month {periodKey} of calculation {subject.Code} belongs to no linked project: it is not calculated.",
+                new Dictionary<string, object?>
+                {
+                    ["messageKey"] = RunOutsideProjectsKey,
+                    ["code"] = subject.Code,
+                    ["periodKey"] = Text(periodKey),
+                });
         }
     }
 
@@ -90,7 +110,14 @@ public static class CalcSubjectWindowGuard
         => exception is BusinessRuleException { Details: { } details }
            && details.TryGetValue("messageKey", out var key)
            && key is string text
-           && (string.Equals(text, RunKey, StringComparison.Ordinal) || string.Equals(text, RunArchivedKey, StringComparison.Ordinal));
+           && (string.Equals(text, RunKey, StringComparison.Ordinal) || string.Equals(text, RunArchivedKey, StringComparison.Ordinal)
+               || string.Equals(text, RunOutsideProjectsKey, StringComparison.Ordinal));
+
+    /// <summary>✎ sync-months-outside-project: the refusal is <see cref="RunOutsideProjectsKey"/>.</summary>
+    /// <param name="exception">Exception of the run.</param>
+    public static bool IsOutsideProjectsRefusal(Exception? exception)
+        => exception is BusinessRuleException { Details: { } details }
+           && details.TryGetValue("messageKey", out var key) && key is RunOutsideProjectsKey;
 
     /// <summary>Чи відмова запуску — через архівного власника (<see cref="RunArchivedKey"/>).</summary>
     /// <param name="exception">Виняток запуску.</param>

@@ -94,7 +94,13 @@ public sealed partial class CalcSubjectService(
             .Select(a => new CalcSubjectPeriodInfo(a.PeriodKey, CalcSubjectPeriodStatus.Open, null, 0, 0, null, null, null, null));
         return [.. periods.Concat(neverCalculated)
             .OrderByDescending(p => p.PeriodKey)
-            .Select(p => Dto(p, stamps.GetValueOrDefault(p.PeriodKey)) with { LastAttempt = Attempt(attempts.GetValueOrDefault(p.PeriodKey)) })];
+            .Select(p => (Period: p, Attempt: attempts.GetValueOrDefault(p.PeriodKey)))
+            .Select(x => Dto(x.Period, stamps.GetValueOrDefault(x.Period.PeriodKey)) with
+            {
+                LastAttempt = Attempt(x.Attempt),
+                OutsideProjects = x.Attempt?.OutsideProjects ?? false,
+                OutdatedReason = x.Attempt?.OutdatedReason,
+            })];
     }
 
     /// <summary>
@@ -116,7 +122,10 @@ public sealed partial class CalcSubjectService(
                 found.RunId,
                 found.Failed,
                 found.Total,
-                [.. found.Rows.Select(r => new CalcSubjectRejectionDto(r.RowNumber, r.RowKey, r.Rule, r.MissingSourceCode, r.MissingSourceName))]);
+                [.. found.Rows.Select(r => new CalcSubjectRejectionDto(r.RowNumber, r.RowKey, r.Rule, r.MissingSourceCode, r.MissingSourceName)
+                {
+                    RuleCode = r.NoMethodologyRule ? "noMethodologyRule" : null,
+                })]);
     }
 
     /// <summary>✎ sync-months-outside-project: how many rejected rows one response lists (no more are stored).</summary>
@@ -215,6 +224,10 @@ public sealed partial class CalcSubjectService(
                         ["code"] = subject.Code,
                         ["periodKey"] = periodKey.ToString(CultureInfo.InvariantCulture),
                     });
+            case CalcSubjectApproveOutcome.LastRunFailed:
+                throw OutdatedRefusal(subject, periodKey, ApproveLastRunFailedKey, "its last run failed, the numbers come from an earlier one");
+            case CalcSubjectApproveOutcome.OutsideProjects:
+                throw OutdatedRefusal(subject, periodKey, ApproveOutsideProjectsKey, "it belongs to no linked project and its source changed");
             case CalcSubjectApproveOutcome.AlreadyApproved:
                 throw RunCalcSubjectHandler.Approved(subject, periodKey);
             case CalcSubjectApproveOutcome.NotCalculated:
@@ -234,6 +247,23 @@ public sealed partial class CalcSubjectService(
         var stamp = (await store.CompositionStampsAsync(subjectId, [periodKey], ct).ConfigureAwait(false)).GetValueOrDefault(periodKey);
         return Dto(period, stamp);
     }
+
+    /// <summary>✎ sync-months-outside-project: key — the last run failed: the earlier numbers are not approved.</summary>
+    public const string ApproveLastRunFailedKey = "err.ECR-CALC-0409.calcSubjectApproveLastRunFailed";
+
+    /// <summary>✎ sync-months-outside-project: key — the month is in no linked project and its source changed.</summary>
+    public const string ApproveOutsideProjectsKey = "err.ECR-CALC-0409.calcSubjectApproveOutsideProjects";
+
+    private static BusinessRuleException OutdatedRefusal(CalcSubjectInfo subject, int periodKey, string key, string why)
+        => new(
+            ErrorCodes.MethodologyConflict,
+            $"Period {periodKey} of calculation {subject.Code} is out of date and can not be approved: {why}.",
+            new Dictionary<string, object?>
+            {
+                ["messageKey"] = key,
+                ["code"] = subject.Code,
+                ["periodKey"] = periodKey.ToString(CultureInfo.InvariantCulture),
+            });
 
     private async Task EnsureHasProjectAsync(CalcSubjectInfo subject, int periodKey, CancellationToken ct)
     {
@@ -360,6 +390,18 @@ public sealed record CalcSubjectPeriodDto(
     /// <see cref="LastRunId"/> set — the shown numbers come from an EARLIER run; without it — the month has no result.
     /// </summary>
     public CalcSubjectAttemptDto? LastAttempt { get; init; }
+
+    /// <summary>
+    /// ✎ sync-months-outside-project: the month lies in no project linked to the stream. It is not recalculated; the owner decides
+    /// about its earlier numbers.
+    /// </summary>
+    public bool OutsideProjects { get; init; }
+
+    /// <summary>
+    /// ✎ sync-months-outside-project: why the numbers are out of date — <c>OutsideProjects</c> (the source changed and the month is in
+    /// no linked project) or <c>LastRunFailed</c>; <c>null</c> — they are not. While it is set, approval is refused.
+    /// </summary>
+    public string? OutdatedReason { get; init; }
 }
 
 /// <summary>✎ sync-months-outside-project (AC-D): the last finished run of a month.</summary>
@@ -392,7 +434,11 @@ public sealed record CalcSubjectRejectionsDto(long? RunId, bool Failed, int Tota
 /// </param>
 /// <param name="MissingSourceName">Its name in the catalog languages; <c>null</c> — unknown (the code is shown).</param>
 public sealed record CalcSubjectRejectionDto(
-    int RowNumber, string RowKey, string? Rule, string? MissingSourceCode, Ecr.Domain.ValueObjects.LocalizedText? MissingSourceName);
+    int RowNumber, string RowKey, string? Rule, string? MissingSourceCode, Ecr.Domain.ValueObjects.LocalizedText? MissingSourceName)
+{
+    /// <summary><c>noMethodologyRule</c> — no methodology rule of the stream matched the row; <c>null</c> — a script rule (<c>Rule</c>).</summary>
+    public string? RuleCode { get; init; }
+}
 
 /// <summary>Результати актуального прогону.</summary>
 /// <param name="Items">Рядки.</param>

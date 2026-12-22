@@ -121,7 +121,17 @@ public sealed class RunCalcSubjectHandler(
 
         // ✎ project-window (рішення власника 14.12): закрите вікно проєкту-власника місяця під новими правилами — прогону немає
         // (ні рядка прогону, ні читання джерела). Єдине місце заборони для всіх шляхів запуску.
-        await CalcSubjectWindowGuard.EnsureRunAllowedAsync(streamLinks, subject, periodKey, clock.UtcNow, ct).ConfigureAwait(false);
+        try
+        {
+            await CalcSubjectWindowGuard.EnsureRunAllowedAsync(streamLinks, subject, periodKey, clock.UtcNow, ct).ConfigureAwait(false);
+        }
+        catch (BusinessRuleException refusal) when (CalcSubjectWindowGuard.IsOutsideProjectsRefusal(refusal))
+        {
+            // ✎ sync-months-outside-project: the run was queued while the month still had a project, and queuing took the month off
+            // the dirty list. Without a run the change would be forgotten and the earlier numbers would look current.
+            await streamLinks.MarkDirtyAsync(subjectId, periodKey, CancellationToken.None).ConfigureAwait(false);
+            throw;
+        }
 
         // ✎ integ-flert-ui (AC-4): штамп складу — ДО читання джерела: правка складу під час прогону лишить період застарілим, і
         // наступний прохід перерахунку (CalcSubjectCompositionSweep) порахує його знову, а не навпаки.

@@ -78,7 +78,12 @@ internal static class CalcSubjectMonthProbe
         return values;
     }
 
-    private static CalcSubjectStore Store(EcrDbContext db, DateTime now) => new(db, new CalculationResultStore(db, new TestClock(now)));
+    /// <summary>With the source documents, like in the product: without them the composition stamp of a DOCVALUE script differs.</summary>
+    private static CalcSubjectStore Store(EcrDbContext db, DateTime now)
+    {
+        var results = new CalculationResultStore(db, new TestClock(now));
+        return new CalcSubjectStore(db, results, new Hse400DocumentReader(db, results));
+    }
 
     private static IAccessDecisionService Access()
     {

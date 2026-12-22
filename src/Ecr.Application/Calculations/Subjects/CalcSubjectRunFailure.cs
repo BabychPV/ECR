@@ -38,12 +38,6 @@ public static class CalcSubjectRunFailure
             }
             : null;
 
-    /// <summary>
-    /// The run was refused, not failed: it wrote nothing because the numbers already there are the right ones.
-    /// </summary>
-    /// <param name="failure">Code from the summary.</param>
-    public static bool IsRefusal(string? failure) => failure is PeriodApproved or NewerRunCurrent;
-
     /// <summary>The summary with the code; a run without a summary yet gets one.</summary>
     /// <param name="summaryJson">Run summary or <c>null</c>.</param>
     /// <param name="failure">Code.</param>

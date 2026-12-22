@@ -56,6 +56,16 @@ public sealed partial class CalcSubjectStreamSqlTests
             ["MonthOutsideProjects"],
             await CalcSubjectMonthProbe.ColumnAsync(sql.ConnectionString, $"SELECT Kind FROM rpt.v_CalcSubjectIssue WHERE CalcSubjectId = {f.SubjectId} AND PeriodKey = 202701"));
 
+        // The stream drawer names the month (from the dirty list even when its last row is gone).
+        await using (var provider = Provider(f.View))
+        await using (var scope = provider.CreateAsyncScope())
+        {
+            var stored = await scope.ServiceProvider.GetRequiredService<ICalcSubjectStreamAdminStore>().ReadAllRowsAsync(f.SubjectId, default);
+            Assert.All(stored, r => Assert.NotNull(r.PeriodKey));
+            var state = await scope.ServiceProvider.GetRequiredService<ICalcSubjectSyncStore>().FindSyncStateAsync(f.SubjectId, default);
+            Assert.Contains(202701, state!.DirtyPeriods);
+        }
+
         // Nobody recalculates it: neither a person nor a job queued before; the job leaves no failed run and the mark stays.
         await using (var provider = Provider(f.View))
         await using (var scope = provider.CreateAsyncScope())
