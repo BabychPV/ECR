@@ -14,7 +14,7 @@ namespace Ecr.Infrastructure.Jobs;
 /// The steps still compute and switch month by month (AC-U, atomic visibility per month); only the year-level reads and the
 /// lock are taken once, as main's year job took them. Between the steps of the chain no other recalculation runs on the
 /// document (the lock is held), so the reads stay what main's job saw; the switch of every month re-reads the sheet and
-/// period state in its transaction (<c>GuardCompletionAsync</c>), as before. A re-run of the job (deferral, retry;
+/// period state in its transaction (<c>GuardSheetsAsync</c>, <c>HoldMonthAsync</c>), as before. A re-run of the job (deferral, retry;
 /// MED-1(a)) builds a new scope.
 /// <para>
 /// As in main's year job, the chain plans its months up front: no S1 comparison unless the step may extend the plan, and

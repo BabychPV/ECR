@@ -590,18 +590,22 @@ public sealed class RecalculationService(
     /// <param name="periodKey">Period.</param>
     /// <param name="outputs">Where to collect changed columns and written submitted sheets (per attempt).</param>
     /// <param name="ct">Cancellation token.</param>
-    /// <param name="inSwitch">
-    /// Written in the switch of the period's methodology run (review MED-3): a sheet approved since its values were computed,
-    /// whose values the methodologies read through the overlay, refuses the switch (<c>ECR-CALC-0409</c> recalcStateChanged)
-    /// instead of being skipped - skipped, its old values would stay next to results computed from the new ones.
+    /// <param name="holdMonth">
+    /// Given - written in the switch of the period's methodology run, which reads and holds the month itself, once for its
+    /// formulas and results: called after the sheets of a pass and before its first cell (again for a further pass - the
+    /// switch does it once). <c>null</c> - outside a switch: every pass re-checks the month in its own transaction, by the rule
+    /// it was computed with. In the switch (review MED-3) a sheet approved since its values were computed, whose values the
+    /// methodologies read through the overlay, refuses the switch (<c>ECR-CALC-0409</c> recalcStateChanged) instead of being
+    /// skipped - skipped, its old values would stay next to results computed from the new ones.
     /// </param>
     /// <param name="sheetsHeld">
-    /// The caller already holds sheet locks in this transaction (review MED-2, X6-02): no sheet lock is waited for here.
+    /// The caller already holds sheet locks in this transaction (review MED-2, X6-02): no sheet lock is waited for here. In the
+    /// switch this also goes for every pass after the first (a sheet copy): the first one's sheets and the month are held.
     /// </param>
     /// <returns>Number of cells written.</returns>
     public async Task<int> ApplyDeferredAsync(
         FormulaWriteDeferral deferral, int periodKey, FormulaWriteOutputs outputs, CancellationToken ct,
-        bool inSwitch = false, bool sheetsHeld = false)
+        Func<CancellationToken, Task>? holdMonth = null, bool sheetsHeld = false)
     {
         ArgumentNullException.ThrowIfNull(deferral);
         ArgumentNullException.ThrowIfNull(outputs);
@@ -618,8 +622,10 @@ public sealed class RecalculationService(
                     },
                     ct,
                     sheetsHeld,
-                    inSwitch ? sheet => deferral.Overlaid(periodKey, sheet) : null)
+                    holdMonth is not null ? sheet => deferral.Overlaid(periodKey, sheet) : null,
+                    holdMonth)
                 .ConfigureAwait(false);
+            sheetsHeld |= holdMonth is not null;
         }
 
         return written;
@@ -1301,9 +1307,11 @@ public sealed class RecalculationService(
     /// <param name="ct">Cancellation token.</param>
     /// <param name="sheetsHeld">The caller holds sheet locks already: no sheet lock is waited for (X6-02).</param>
     /// <param name="refuseIfApproved">Sheets whose approval refuses the write instead of skipping it (review MED-3).</param>
+    /// <param name="holdMonth">The switch's own check and hold of the month; <c>null</c> - this write checks and holds it.</param>
     /// <returns>Number of cells written.</returns>
     private async Task<int> ApplyAsync(
-        PendingFormulaWrite pending, CancellationToken ct, bool sheetsHeld = false, Func<int, bool>? refuseIfApproved = null)
+        PendingFormulaWrite pending, CancellationToken ct, bool sheetsHeld = false, Func<int, bool>? refuseIfApproved = null,
+        Func<CancellationToken, Task>? holdMonth = null)
     {
         var (instance, periodKey, instances, tables, byInstance, errorDelta, stored, rowKeyByRowIdByInstance,
             evaluationState, openAnchorYear, crossPeriodPass, overridesActive, heldSheet, approverEditSheets,
@@ -1451,13 +1459,21 @@ public sealed class RecalculationService(
 
             // The period may have been closed, or the project archived, since the run read its state: it is read again here and
             // the period's row is held to the commit, so a number of a closed month never changes - not even for a moment.
-            // After the sheets (closing takes no sheet lock - no cycle); one command per write transaction.
-            var denial = await periods
-                .HoldForRecalculationAsync(instance.DocumentId, periodKey.Value, allowClosed, token)
-                .ConfigureAwait(false);
-            if (denial != Calculations.RecalculationWriteDenial.None)
+            // After the sheets (closing takes no sheet lock - no cycle); one command per write transaction. In the switch the
+            // job does it (its results fall under the same check).
+            if (holdMonth is not null)
             {
-                throw Calculations.RecalculationWritePolicy.ChangedMidRun(denial, instance.DocumentId, periodKey.Value);
+                await holdMonth(token).ConfigureAwait(false);
+            }
+            else
+            {
+                var denial = await periods
+                    .HoldForRecalculationAsync(instance.DocumentId, periodKey.Value, allowClosed, token)
+                    .ConfigureAwait(false);
+                if (denial != Calculations.RecalculationWriteDenial.None)
+                {
+                    throw Calculations.RecalculationWritePolicy.ChangedMidRun(denial, instance.DocumentId, periodKey.Value);
+                }
             }
 
             // ⛔ O2 (ФВ-9.8, замір I2). Доти тіло нижче виконувалося НА КОЖЕН
@@ -2035,9 +2051,10 @@ public sealed class RecalculationService(
                     new Dictionary<string, object?>
                     {
                         ["messageKey"] = "err.ECR-CALC-0409.recalcStateChanged",
-                        ["documentId"] = documentId,
-                        ["periodKey"] = periodKey.Value,
-                        ["sheetDefId"] = sheetDefId,
+                        // Text: the stored reason of a job keeps only strings (JobFailureText.ForStored).
+                        ["documentId"] = documentId.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                        ["periodKey"] = periodKey.Value.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                        ["sheetDefId"] = sheetDefId.ToString(System.Globalization.CultureInfo.InvariantCulture),
                     });
             }
 

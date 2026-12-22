@@ -1272,7 +1272,19 @@ public sealed partial class RecalculationJob(
                                             .ConfigureAwait(false);
                                     }
 
-                                    await GuardCompletionAsync(projectId, period, guards, request, token).ConfigureAwait(false);
+                                    await GuardSheetsAsync(period, guards, request, token).ConfigureAwait(false);
+
+                                    // The month: read and held once per switch, after the last sheet that is waited for - the
+                                    // formula write calls it between its sheets and its cells, otherwise it runs below.
+                                    var monthHeld = false;
+                                    async Task HoldMonthOnceAsync(CancellationToken t)
+                                    {
+                                        if (!monthHeld)
+                                        {
+                                            await HoldMonthAsync(projectId, period, guards, request, t).ConfigureAwait(false);
+                                            monthHeld = true;
+                                        }
+                                    }
 
                                     if (pendingFormulas
                                         && await NewerCurrentRunAsync(projectId, request.DocumentId, period, run.Id, token)
@@ -1288,7 +1300,7 @@ public sealed partial class RecalculationJob(
                                     {
                                         var attemptOutputs = new FormulaWriteOutputs();
                                         await formulas.ApplyDeferredAsync(
-                                                deferredFormulas!, period, attemptOutputs, token, inSwitch: true,
+                                                deferredFormulas!, period, attemptOutputs, token, HoldMonthOnceAsync,
                                                 sheetsHeld: sheetGate is not null && guards.Any(g => g.Sheets.Count > 0))
                                             .ConfigureAwait(false);
                                         formulaOutputs = attemptOutputs;
@@ -1297,6 +1309,8 @@ public sealed partial class RecalculationJob(
                                             stepFormulasChanged = true;
                                         }
                                     }
+
+                                    await HoldMonthOnceAsync(token).ConfigureAwait(false);
 
                                     // ✎ B79: після воріт (стан аркушів уже під блокуванням) і ДО переносу й перемикання —
                                     // поки є з чим порівнювати.
@@ -3636,7 +3650,7 @@ public sealed partial class RecalculationJob(
                 : 0;
         }
 
-        // D2-03: аркуші, чиї таблиці прогін перерахував методологіями, — їх перевіряє `GuardCompletionAsync`.
+        // D2-03: аркуші, чиї таблиці прогін перерахував методологіями, — їх перевіряє `GuardSheetsAsync`.
         var activeSheets = instances
             .Where(i => IsActive(i)
                         && byPeriod.TryGetValue(i.PeriodKeyValue, out var periodBindings)
@@ -3832,17 +3846,15 @@ public sealed partial class RecalculationJob(
     /// D2-03: перевірка перед перемиканням актуальності прогону періоду — у ТІЙ САМІЙ
     /// транзакції (<see cref="RunCalculationHandler.CompleteAsync"/>, <c>beforeSwitch</c>).
     /// </summary>
-    /// <param name="projectId">Проєкт.</param>
     /// <param name="period">Період прогону.</param>
     /// <param name="guards">Перераховані аркуші за документами.</param>
     /// <param name="request">
-    /// Завдання: ✎ B80 N5 — явне перекриття «й затверджені» (затверджені аркуші скоупу не відмовляють); ✎ AC-45 — закриті
-    /// періоди, відкриті прогону адміністратором (<see cref="RecalculationRequest.AllowsClosed"/>).
+    /// Завдання: ✎ B80 N5 — явне перекриття «й затверджені» (затверджені аркуші скоупу не відмовляють).
     /// </param>
     /// <param name="ct">Токен скасування.</param>
     /// <exception cref="ConcurrencyConflictException">
-    /// <c>ECR-CALC-0409</c> <c>recalcStateChanged</c>: аркуш ЗАТВЕРДЖЕНО або період
-    /// закрито під час прогону. Відмова відкочує перемикання; прогін стає <c>Failed</c>,
+    /// <c>ECR-CALC-0409</c> <c>recalcStateChanged</c>: аркуш ЗАТВЕРДЖЕНО
+    /// під час прогону (період — <see cref="HoldMonthAsync"/>). Відмова відкочує перемикання; прогін стає <c>Failed</c>,
     /// попередній лишається актуальним, а повтор задачі (<c>JobRetryPolicy</c> повторює
     /// конфлікт стану) планує вже з новим станом — затверджений аркуш пропустить і перенесе.
     /// ✎ B79: аркуш, ПОДАНИЙ під час прогону, не відмовляє — подані перераховує кожен прогін; позначку він отримає,
@@ -3855,21 +3867,11 @@ public sealed partial class RecalculationJob(
     /// <c>IsStale</c> уже за новим прогоном). Блокування — за зростанням (документ, аркуш),
     /// як у <c>RecalculationService.EnterSheetsAsync</c>. Без воріт (пряме конструювання в
     /// тестах) — той самий стан читається без блокування.
-    /// <para>
-    /// ⚠ Період, рядка якого немає, не відмовляє — як у <see cref="RefusedPeriodsAsync"/>.
-    /// </para>
     /// </remarks>
-    private async Task GuardCompletionAsync(
-        int projectId, int period, IReadOnlyList<SheetGuard> guards, RecalculationRequest request, CancellationToken ct)
+    private async Task GuardSheetsAsync(
+        int period, IReadOnlyList<SheetGuard> guards, RecalculationRequest request, CancellationToken ct)
     {
         var includeApproved = request.IncludeApproved;
-
-        // A run with documents reads the project and the period AFTER its sheets (below): read here, a period closed while the
-        // switch waits for a sheet would still get the new results.
-        if (guards.Count == 0)
-        {
-            await GuardPeriodWithoutDocumentsAsync(projectId, period, request, ct).ConfigureAwait(false);
-        }
 
         // ⛔ X6-02: чекати дозволено лише перший аркуш — поки нічого не тримаємо. Далі без
         // черги: інакше, чекаючи аркуш N із S на попередніх, перемикання ставило б за собою
@@ -3905,11 +3907,33 @@ public sealed partial class RecalculationJob(
                 }
             }
         }
+    }
 
-        // The same rule and the same held read as the formula write (RecalculationService): after the sheets, once nothing is
-        // left to wait for, and to the end of the switch - the results of a closed month do not change either. The real store,
-        // on this transaction: the rule must not depend on what the job was composed with. One command per document; a run has
-        // one document (a project request is split into document jobs, FanOutAsync).
+    /// <summary>
+    /// Reads the month again and holds it to the end of the switch: neither the formulas nor the results of a closed month
+    /// change. Called after the sheets, the formula sheets included (<see cref="GuardSheetsAsync"/>): read earlier, a period
+    /// closed while the switch waits for a sheet would get the new numbers, and closing would wait for that sheet too.
+    /// </summary>
+    /// <param name="projectId">Project.</param>
+    /// <param name="period">Period of the run.</param>
+    /// <param name="guards">Documents of the run.</param>
+    /// <param name="request">The job's request: its administrator exception (AC-45) lets a closed month be written.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <exception cref="ConcurrencyConflictException"><c>ECR-CALC-0409</c> <c>recalcStateChanged</c>: closed meanwhile.</exception>
+    /// <exception cref="Ecr.Application.Errors.BusinessRuleException"><c>ECR-CALC-4221</c>: archiving started meanwhile.</exception>
+    /// <remarks>A period without a row does not refuse, as in <see cref="RefusedPeriodsAsync"/>; an archive always does.</remarks>
+    private async Task HoldMonthAsync(
+        int projectId, int period, IReadOnlyList<SheetGuard> guards, RecalculationRequest request, CancellationToken ct)
+    {
+        if (guards.Count == 0)
+        {
+            await GuardPeriodWithoutDocumentsAsync(projectId, period, request, ct).ConfigureAwait(false);
+            return;
+        }
+
+        // The same rule and the same held read as a formula write outside the switch (RecalculationService). The real store, on
+        // this transaction: the rule must not depend on what the job was composed with. One command per document; a run has one
+        // document (a project request is split into document jobs, FanOutAsync).
         var months = new PeriodStore(db, clock, windowDefaults, windowResolver);
         foreach (var documentId in guards.Select(g => g.DocumentId).Distinct().Order())
         {
@@ -3923,7 +3947,7 @@ public sealed partial class RecalculationJob(
         }
     }
 
-    /// <summary>The project and the period of a run without documents, right before its switch (<see cref="GuardCompletionAsync"/>).</summary>
+    /// <summary>The project and the period of a run without documents, right before its switch (<see cref="HoldMonthAsync"/>).</summary>
     /// <remarks>
     /// Such a run carries no results: every document of a run adds its guard in the loop that computes it, so no guard means a
     /// project without documents. Not reachable in the product - a project request is split into document jobs whenever there is
@@ -4192,7 +4216,7 @@ public sealed partial class RecalculationJob(
 
     /// <summary>
     /// ✎ B79: подані аркуші періоду, у яких новий прогін змінив результати методологій, — у <paramref name="changes"/>.
-    /// Виконується в транзакції перемикання після <see cref="GuardCompletionAsync"/>, до переносу й перемикання.
+    /// Виконується в транзакції перемикання після <see cref="GuardSheetsAsync"/>, до переносу й перемикання.
     /// </summary>
     /// <param name="runId">Новий прогін періоду (ще не актуальний).</param>
     /// <param name="period">Період прогону.</param>
@@ -4423,7 +4447,7 @@ public sealed partial class RecalculationJob(
         // інакше пускав прогін писати в архівований проєкт.
         await EnsureNotArchivedAsync(request, ct).ConfigureAwait(false);
 
-        // ⛔ X6-01: ефективний стан (F-08) — те саме правило, що й у `GuardCompletionAsync`
+        // ⛔ X6-01: ефективний стан (F-08) — те саме правило, що й у `HoldMonthAsync`
         // і в рішенні про запис; інакше прогін, допущений тут за збереженим `Grace`, падав би
         // на перемиканні за ефективним `Closed` і повторювався до годинної задачі станів.
         // ✎ LAND-YEAR B59: рік кнопки річного документа звужує й стани (решта років у скоуп не потрапляє).
