@@ -34620,6 +34620,12 @@
           "calculationRole": {
             "$ref": "#/components/schemas/RowCalculationRole"
           },
+          "calculationTarget": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "cellDefaults": {
             "additionalProperties": {
               "type": "string"
@@ -36344,6 +36350,13 @@
               }
             ]
           },
+          "calculationTarget": {
+            "description": "Short formula target of a calculated row (`&lt;ns&gt;_&lt;table&gt;_&lt;target&gt;`); `\"\"` - remove; `null` - keep.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "cellDefaults": {
             "additionalProperties": {
               "type": "string"
@@ -36595,6 +36608,13 @@
           "rowMode": {
             "$ref": "#/components/schemas/TableRowMode",
             "description": "Спосіб формування рядків."
+          },
+          "zeroInputMonthGivesZeroResults": {
+            "description": "Read as a source, an all-zero input month gives zero calculated results; `null` - keep (a new table: off).",
+            "type": [
+              "null",
+              "boolean"
+            ]
           }
         },
         "required": [
@@ -43026,6 +43046,10 @@
               "$ref": "#/components/schemas/TemplateRowDto"
             },
             "type": "array"
+          },
+          "zeroInputMonthGivesZeroResults": {
+            "description": "Read as a source, an all-zero input month gives zero calculated results.",
+            "type": "boolean"
           }
         },
         "required": [
@@ -45613,6 +45637,12 @@
               }
             ]
           },
+          "calculationTarget": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "cellDefaults": {
             "additionalProperties": {
               "type": "string"
@@ -45946,6 +45976,12 @@
               "$ref": "#/components/schemas/TemplatePackageValidationRuleDto"
             },
             "type": "array"
+          },
+          "zeroInputMonthGivesZeroResults": {
+            "type": [
+              "null",
+              "boolean"
+            ]
           }
         },
         "required": [
@@ -46180,6 +46216,13 @@
           "calculationRole": {
             "$ref": "#/components/schemas/RowCalculationRole",
             "description": "✎ no-hardcode PR11: роль рядка в розрахунку таблиці «місяці в колонках»."
+          },
+          "calculationTarget": {
+            "description": "Short formula target of a calculated row; `null` - only the full row key addresses it.",
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "exportAliases": {
             "additionalProperties": {

@@ -63,6 +63,9 @@ public sealed class TemplatePackageDraftWriter(
             throw new InvalidOperationException("Template import writes only in the caller's transaction.");
         }
 
+        // integ-source-doc-reader-generic: a package of an older build gets the former source reader rules.
+        package = package with { TemplateVersion = TemplatePackageFormerReaderRules.Fill(package.TemplateVersion) };
+
         await LockTemplateCodeAsync(package.Template.Code, ct).ConfigureAwait(false);
 
         // ── Шаблон ───────────────────────────────────────────────────────────────
@@ -125,6 +128,7 @@ public sealed class TemplatePackageDraftWriter(
                 var table = new TableDef(0, EcrCode.Create(tableDto.Code), tableDto.NameL10n, tableDto.Ordinal, tableDto.LayoutKind, tableDto.RowMode);
                 table.SetMaxDynamicRows(tableDto.MaxDynamicRows);
                 table.SwitchStorage(tableDto.StorageMode);
+                table.SetZeroInputMonthGivesZeroResults(tableDto.ZeroInputMonthGivesZeroResults ?? false);
                 sheet.AddTable(table);
                 tables[(sheetDto.Code, tableDto.Code)] = (table, tableDto);
 
@@ -171,6 +175,7 @@ public sealed class TemplatePackageDraftWriter(
                     row.SetExportName(r.ExportName);
                     row.SetExportAliases(r.ExportAliases);
                     row.SetCalculationRole(r.CalculationRole ?? Domain.Enums.RowCalculationRole.None);
+                    row.SetCalculationTarget(r.CalculationTarget);
                     table.AddRow(row);
                 }
             }

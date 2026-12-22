@@ -27,6 +27,7 @@ public static class MethodologySourceChecks
         "expr.sourceTemplateMustBeLiteral",
         "expr.sourceTemplateUnknown",
         "expr.sourceTableUnknown",
+        "expr.sourceTableNoMonthColumns",
         "expr.sourceRowUnknown",
     };
 
