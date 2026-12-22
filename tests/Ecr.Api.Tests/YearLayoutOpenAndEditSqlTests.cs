@@ -31,7 +31,7 @@ namespace Ecr.Api.Tests;
 [Collection("SqlServer")]
 [Trait(TestCategories.Stage, TestCategories.Stage3)]
 [Trait(TestCategories.Category, TestCategories.Integration)]
-public sealed class YearLayoutOpenAndEditSqlTests(SqlServerFixture sql, ITestOutputHelper output)
+public sealed partial class YearLayoutOpenAndEditSqlTests(SqlServerFixture sql, ITestOutputHelper output)
 {
     /// <summary>How the template keeps the months of a year.</summary>
     public enum Shape
@@ -450,7 +450,7 @@ public sealed class YearLayoutOpenAndEditSqlTests(SqlServerFixture sql, ITestOut
     {
         var builder = new TestDocumentBuilder(sql.ConnectionString);
         var doc = await builder.BuildAsync(
-            Jan, columnCount: 2, rowCount: 1, rowMode: TableRowMode.Mixed,
+            Jan, columnCount: 2, rowCount: 2, rowMode: TableRowMode.Mixed,
             layoutKind: TableLayoutKind.MonthsInColumns, monthColumns: 12).ConfigureAwait(false);
         var tag = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
         var userName = $"yoe_{tag}";
@@ -530,6 +530,8 @@ public sealed class YearLayoutOpenAndEditSqlTests(SqlServerFixture sql, ITestOut
         {
             ids[$"M{month}"] = doc.MonthColumnDefIds[month - 1];
         }
+
+        ids["Shared"] = doc.ColumnDefIds[1];
 
         await using (var db = builder.CreateContext())
         {
