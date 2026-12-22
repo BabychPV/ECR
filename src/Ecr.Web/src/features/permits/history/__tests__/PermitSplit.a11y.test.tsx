@@ -60,6 +60,7 @@ describe('feature (j): accessibility', { timeout: 120_000 }, () => {
               rowLabel="Sea Water Intake"
               unit="thousand m³"
               baseVersion="v"
+              seen={null}
               onClose={vi.fn()}
             />
           </QueryClientProvider>

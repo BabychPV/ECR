@@ -1,5 +1,5 @@
 import { Suspense, lazy, useState, type JSX } from 'react';
-import { Badge, Button, Group, Stack, Text, Title, Tooltip } from '@mantine/core';
+import { Alert, Badge, Button, Group, Stack, Text, Title, Tooltip } from '@mantine/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { queryKeys } from '@/api/queryKeys';
 import { usePendingLoading } from '@/features/common/usePendingLoading';
@@ -25,6 +25,8 @@ import {
 
 /* Return-to-work dialog is loaded via `import()` (route budget `D-132`): it is needed only after a click. */
 const ReopenPeriodDialog = lazy(async () => ({ default: (await import('./ReopenPeriodDialog')).ReopenPeriodDialog }));
+/* ✎ sync-months-outside-project: the rejected-rows dialog — likewise only after a click. */
+const RejectedRowsDialog = lazy(async () => ({ default: (await import('./RejectedRowsDialog')).RejectedRowsDialog }));
 
 interface CalcSubjectPanelProps {
   readonly subject: CalcSubject;
@@ -39,6 +41,62 @@ interface CalcSubjectPanelProps {
 /** Period state in the interface language — keys as literals (the catalog guard sees each one). */
 function statusText(status: string): string {
   return status === 'Approved' ? t('flaring.status.approved') : t('flaring.status.open');
+}
+
+/**
+ * Why the numbers of a month are missing or out of date (✎ sync-months-outside-project, AC-D); `null` — they are not. A month
+ * outside every linked project never advises a recalculation: the server refuses it. A failed run names rejected rows
+ * only when there are some, else the known cause, else a neutral text — it may fail before a single row is read.
+ */
+function monthProblem(period: CalcSubjectPeriod): { readonly badge: string; readonly text: string } | null {
+  const params = { period: formatPeriodKey(period.periodKey) };
+  const attempt = period.lastAttempt;
+  if (period.outsideProjects && (period.outdatedReason === 'OutsideProjects' || period.lastRunId === null)) {
+    return period.lastRunId === null
+      ? { badge: t('flaring.noResult'), text: t('flaring.outsideNoResultHint', params) }
+      : { badge: t('flaring.outdated'), text: t('flaring.outsideOutdatedHint', params) };
+  }
+  if (attempt?.failed !== true) return null;
+  // Approved after the failure (possible only before the approval began to refuse it): recalculation is refused, so do not advise it.
+  if (period.status === 'Approved') return { badge: t('flaring.lastRunFailed'), text: t('flaring.lastRunFailedApprovedHint', params) };
+
+  const year = Math.trunc(period.periodKey / 100);
+  const result = period.lastRunId === null ? t('flaring.noResultHint', params) : t('flaring.lastRunFailedHint', params);
+  const reason =
+    attempt.rowsRejected > 0
+      ? t('flaring.failed.rowsRejected', { count: attempt.rowsRejected })
+      : attempt.cause === 'sourceProjectMissing'
+        ? t('flaring.failed.sourceProjectMissing', { year })
+        : attempt.cause === 'sourceProjectArchived'
+          ? t('flaring.failed.sourceProjectArchived', { year })
+          : t('flaring.failed.unknown');
+  return { badge: period.lastRunId === null ? t('flaring.noResult') : t('flaring.lastRunFailed'), text: `${result} ${reason}` };
+}
+
+function MonthProblemBadge({ period }: { readonly period: CalcSubjectPeriod }): JSX.Element | null {
+  const problem = monthProblem(period);
+  if (problem === null) return null;
+  return (
+    <Tooltip label={problem.text} multiline w={280}>
+      <Badge
+        size="sm"
+        variant="light"
+        color="statusError"
+        style={{ width: 'max-content', flexShrink: 0 }}
+        data-testid={`flaring-last-failed-${String(period.periodKey)}`}
+      >
+        {problem.badge}
+      </Badge>
+    </Tooltip>
+  );
+}
+
+/** Why outdated numbers can not be approved — the same reason the server refuses with; `null` — not outdated. */
+function outdatedApproveReason(period: CalcSubjectPeriod): string | null {
+  if (period.outdatedReason === 'OutsideProjects' || (period.outsideProjects && period.compositionChanged === true)) {
+    return t('flaring.outsideApprove');
+  }
+  return period.outdatedReason === 'LastRunFailed' ? t('flaring.lastRunFailedApprove') : null;
 }
 
 /**
@@ -63,6 +121,8 @@ export function CalcSubjectPanel({
   // The dialog is mounted on first open and stays (reopening — without chunk flicker).
   const [reopenAsked, setReopenAsked] = useState(false);
   const [reopening, setReopening] = useState<number | null>(null);
+  const [rejectedAsked, setRejectedAsked] = useState(false);
+  const [rejectedOf, setRejectedOf] = useState<number | null>(null);
 
   const periods = useQuery({
     queryKey: queryKeys.calcSubjects.periods(subject.id),
@@ -142,9 +202,18 @@ export function CalcSubjectPanel({
           >
             {statusText(p.status)}
           </Badge>
+          {/* ✎ sync-months-outside-project (AC-D): a month whose last run failed is never shown as a plain result —
+              without any result it is «No result», with an earlier one the earlier numbers are marked. */}
+          <MonthProblemBadge period={p} />
           {p.compositionChanged === true && (
             <Tooltip
-              label={p.status === 'Approved' ? t('flaring.compositionChangedApprovedHint') : t('flaring.compositionChangedOpenHint')}
+              label={
+                p.status === 'Approved'
+                  ? t('flaring.compositionChangedApprovedHint')
+                  : p.outsideProjects
+                    ? t('flaring.outsideOutdatedHint', { period: formatPeriodKey(p.periodKey) })
+                    : t('flaring.compositionChangedOpenHint')
+              }
               multiline
               w={260}
             >
@@ -168,7 +237,26 @@ export function CalcSubjectPanel({
       label: t('flaring.col.results'),
       num: true,
       sortValue: (p) => p.resultRows,
-      render: (p) => String(p.resultRows),
+      render: (p) =>
+        p.lastAttempt !== null && p.lastAttempt !== undefined && p.lastAttempt.rowsRejected > 0 ? (
+          <Group gap="xs" wrap="nowrap" justify="flex-end" onClick={(event) => event.stopPropagation()}>
+            <span>{String(p.resultRows)}</span>
+            <Button
+              size="xs"
+              variant="subtle"
+              color="statusWarning"
+              data-testid={`flaring-rejected-${String(p.periodKey)}`}
+              onClick={() => {
+                setRejectedAsked(true);
+                setRejectedOf(p.periodKey);
+              }}
+            >
+              {t('flaring.rejectedRows', { count: p.lastAttempt.rowsRejected })}
+            </Button>
+          </Group>
+        ) : (
+          String(p.resultRows)
+        ),
     },
     {
       key: 'calculatedAt',
@@ -188,16 +276,16 @@ export function CalcSubjectPanel({
       sortable: false,
       render: (p) => {
         const approved = p.status === 'Approved';
-        const recalcReason = approved ? t('flaring.approvedLocked') : runDisabledReason;
+        const recalcReason = approved ? t('flaring.approvedLocked') : p.outsideProjects ? t('flaring.outsideRecalculate') : runDisabledReason;
         // ✎ review #1100 no. 3: an open period with a changed composition is queued for recalculation — approving it now would
         // freeze stale numbers (the server would refuse with 409 anyway).
         const approveReason = !canApprove
           ? t('flaring.noApproveRight')
           : approved
             ? t('flaring.approvedLocked')
-            : p.compositionChanged === true
-              ? t('flaring.compositionStaleApprove')
-              : null;
+            : p.lastRunId === null
+              ? t('flaring.notCalculated')
+              : (outdatedApproveReason(p) ?? (p.compositionChanged === true ? t('flaring.compositionStaleApprove') : null));
         return (
           <Group gap="xs" wrap="nowrap" onClick={(event) => event.stopPropagation()}>
             <Tooltip label={recalcReason ?? ''} disabled={recalcReason === null} multiline w={240}>
@@ -244,6 +332,8 @@ export function CalcSubjectPanel({
       },
     },
   ];
+
+  const shownProblem = shown === undefined ? null : monthProblem(shown);
 
   return (
     <Stack gap="lg">
@@ -314,6 +404,11 @@ export function CalcSubjectPanel({
               {t('flaring.export')}
             </Button>
           </Group>
+          {shownProblem !== null && (
+            <Alert color={shown.lastRunId === null ? 'statusError' : 'statusWarning'} data-testid="flaring-last-failed-note">
+              {shownProblem.text}
+            </Alert>
+          )}
           {results.data?.truncated === true && (
             <Text size="sm" c="dimmed" data-testid="flaring-results-truncated">
               {t('flaring.resultsTruncated', {
@@ -349,6 +444,12 @@ export function CalcSubjectPanel({
       >
         <Text size="sm">{t('flaring.approveText')}</Text>
       </ConfirmModal>
+
+      {rejectedAsked && (
+        <Suspense fallback={null}>
+          <RejectedRowsDialog subject={subject} periodKey={rejectedOf} onClose={() => setRejectedOf(null)} />
+        </Suspense>
+      )}
 
       {reopenAsked && (
         <Suspense fallback={null}>

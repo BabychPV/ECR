@@ -320,6 +320,15 @@ describe('ImportPanel: попередження про книгу (AN-118, R1-02
     expect(screen.getByRole('button', { name: '⟦import.apply⟧' }).hasAttribute('disabled')).toBe(false);
   });
 
+  it('a workbook without the values of other months: said once, the changes can still be applied', async () => {
+    mockServer({ ...oneChange, warnings: ['import.otherPeriodsNotCompared'] });
+
+    await openPreview();
+
+    expect(screen.getAllByText('⟦import.otherPeriodsNotCompared⟧')).toHaveLength(1);
+    expect(screen.getByRole('button', { name: '⟦import.apply⟧' }).hasAttribute('disabled')).toBe(false);
+  });
+
   it('без попереджень — блоку немає', async () => {
     mockServer(oneChange);
 

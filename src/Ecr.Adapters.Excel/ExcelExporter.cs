@@ -52,7 +52,10 @@ public sealed class ExcelExporter(
 
     // ⛔ S-2 (audit 17.12): the period must be in the document's project BEFORE instances are created - the task can be repeated with
     // any key. Optional only for the sake of tests that construct the exporter by hand.
-    IPeriodStore? periods = null) : IExcelExporter
+    IPeriodStore? periods = null,
+
+    // Which columns are kept in the rows of another period: their values are noted in the map. `null` - none.
+    IMonthColumnRouter? monthRouter = null) : IExcelExporter
 {
     /// <summary>Row where the first block of a sheet starts.</summary>
     private const int FirstRow = 1;
@@ -198,6 +201,11 @@ public sealed class ExcelExporter(
                 .ConfigureAwait(false);
         }
 
+        // After the slices: they have already made the router read the document and the calendar of the year.
+        var otherPeriod = await OtherPeriodColumns.ByTableAsync(
+                monthRouter, documentId, periodKey, snapshot.Sheets.SelectMany(s => s.Tables), ct)
+            .ConfigureAwait(false);
+
         using var workbook = new XLWorkbook();
 
         // Carrier of individual style values: ClosedXML does not let you create an `IXLStyle`
@@ -254,6 +262,7 @@ public sealed class ExcelExporter(
                         slicesBatch.GetValueOrDefault(instance.TableInstanceId, NoCells),
                         formatRules,
                         contentLength,
+                        OtherPeriodColumns.Of(otherPeriod, table.Id, instance.SheetCopyId),
                         userStyles.GetValueOrDefault(instance.TableInstanceId));
 
                     blocks.Add(block with { SheetCopyId = instance.SheetCopyId });
@@ -574,6 +583,7 @@ public sealed class ExcelExporter(
         IReadOnlyList<CellRecord> cells,
         IReadOnlyDictionary<string, IReadOnlyList<ConditionalFormatRule>> formatRules,
         List<int> contentLength,
+        IReadOnlySet<int> otherPeriod,
         IReadOnlyList<Ecr.Domain.Entities.Documents.CellStyle>? userStyles = null)
     {
         // ⛔ S6: a forbidden column is treated like a hidden one: no header, no values.
@@ -622,7 +632,10 @@ public sealed class ExcelExporter(
                 column.Code,
                 i + 1,
                 IsCalculated(column),
-                column.LookupRegistryDefId));
+                column.LookupRegistryDefId)
+            {
+                OtherPeriod = otherPeriod.Contains(column.Id) ? true : null,
+            });
         }
 
         if (columns.Count > 0)
@@ -649,13 +662,25 @@ public sealed class ExcelExporter(
             .ThenBy(k => rowIds[k])
             .ToList();
 
+        // The map does not carry the versions of the other periods' rows, so their values are noted instead.
+        var storedByRow = otherPeriod.Count == 0
+            ? null
+            : cells.Where(c => otherPeriod.Contains(c.Address.ColumnDefId)).ToLookup(c => c.Address.TableRowId);
+
         var rowRefs = new List<ExcelRowRef>(keys.Count);
         var rowNumbers = new Dictionary<string, int>(keys.Count, StringComparer.Ordinal);
 
         for (var r = 0; r < keys.Count; r++)
         {
             var number = headerRow + 1 + r;
-            rowRefs.Add(new ExcelRowRef(keys[r], number) { Version = rowVersions.GetValueOrDefault(keys[r]) });
+            rowRefs.Add(new ExcelRowRef(keys[r], number)
+            {
+                Version = rowVersions.GetValueOrDefault(keys[r]),
+                Stored = storedByRow is null
+                    ? null
+                    : StoredValueFingerprint.OfRow(
+                        columnRefs, storedByRow[rowIds[keys[r]]].ToDictionary(c => c.Address.ColumnDefId, c => c.Value)),
+            });
             rowNumbers[keys[r]] = number;
         }
 

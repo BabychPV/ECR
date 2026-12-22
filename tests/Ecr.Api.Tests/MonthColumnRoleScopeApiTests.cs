@@ -173,6 +173,7 @@ public sealed class MonthColumnRoleScopeApiTests(SqlServerFixture sql)
                         {
                             columnCode = s.ColumnCodes[c.Alias],
                             value = (object)c.Value.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                            expected = SeenCell.Of(text, s.RowKey, s.ColumnCodes[c.Alias]),
                         }).ToArray(),
                     },
                 },

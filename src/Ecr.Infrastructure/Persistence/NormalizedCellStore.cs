@@ -2,8 +2,10 @@ using System.Data;
 using System.Data.Common;
 using System.Globalization;
 using System.Text;
+using Ecr.Application.Documents;
 using Ecr.Application.Errors;
 using Ecr.Application.Ports;
+using Ecr.Application.Recalculation;
 using Ecr.Domain.Errors;
 using Ecr.Domain.ValueObjects;
 using Microsoft.Data.SqlClient;
@@ -238,7 +240,7 @@ public sealed class NormalizedCellStore(EcrDbContext db, ArchiveAwareCellReader?
                 .ConfigureAwait(false);
         }
 
-        return await SliceOrArchiveAsync(tableInstanceId, rows, ct).ConfigureAwait(false);
+        return FormulaOverlay.Apply(tableInstanceId, await SliceOrArchiveAsync(tableInstanceId, rows, ct).ConfigureAwait(false));
     }
 
     /// <inheritdoc />
@@ -254,7 +256,7 @@ public sealed class NormalizedCellStore(EcrDbContext db, ArchiveAwareCellReader?
                 RowStore.TableInstancesInPeriodQuery(db, [tableInstanceId], periodKey), byInstance: false, ct)
             .ConfigureAwait(false);
 
-        return await SliceOrArchiveAsync(tableInstanceId, rows, ct).ConfigureAwait(false);
+        return FormulaOverlay.Apply(tableInstanceId, await SliceOrArchiveAsync(tableInstanceId, rows, ct).ConfigureAwait(false), periodKey: periodKey.Value);
     }
 
     /// <inheritdoc />
@@ -277,7 +279,7 @@ public sealed class NormalizedCellStore(EcrDbContext db, ArchiveAwareCellReader?
             .ConfigureAwait(false);
 
         // Архів (гаряча вибірка порожня чи частина року) — той самий вибір джерела, що й для всього зрізу, лише цих рядків.
-        var cells = await SliceOrArchiveAsync(tableInstanceId, rows, ct).ConfigureAwait(false);
+        var cells = FormulaOverlay.Apply(tableInstanceId, await SliceOrArchiveAsync(tableInstanceId, rows, ct).ConfigureAwait(false), rowIds, periodKey.Value);
         return [.. cells.Where(c => rowIds.Contains(c.Address.TableRowId))];
     }
 
@@ -303,7 +305,7 @@ public sealed class NormalizedCellStore(EcrDbContext db, ArchiveAwareCellReader?
                 db.TableInstances.AsNoTracking().Where(t => tableInstanceIds.Contains(t.Id)), byInstance: true, ct)
             .ConfigureAwait(false);
 
-        return await SlicesOrArchiveAsync(tableInstanceIds, rows, ct).ConfigureAwait(false);
+        return FormulaOverlay.Apply(tableInstanceIds, await SlicesOrArchiveAsync(tableInstanceIds, rows, ct).ConfigureAwait(false));
     }
 
     /// <inheritdoc />
@@ -320,7 +322,7 @@ public sealed class NormalizedCellStore(EcrDbContext db, ArchiveAwareCellReader?
                 RowStore.TableInstancesInPeriodQuery(db, tableInstanceIds, periodKey), byInstance: true, ct)
             .ConfigureAwait(false);
 
-        return await SlicesOrArchiveAsync(tableInstanceIds, rows, ct).ConfigureAwait(false);
+        return FormulaOverlay.Apply(tableInstanceIds, await SlicesOrArchiveAsync(tableInstanceIds, rows, ct).ConfigureAwait(false), periodKey.Value);
     }
 
     /// <summary>
@@ -1543,6 +1545,8 @@ public sealed class NormalizedCellStore(EcrDbContext db, ArchiveAwareCellReader?
         var owner = new Dictionary<long, long>();
         var groups = new Dictionary<int, List<long>>();
         var unfiltered = new List<long>();
+        var expected = new Dictionary<CellAddress, ExpectedCell>();
+        var stale = new Dictionary<CellAddress, CellValueData?>();
 
         foreach (var set in sets)
         {
@@ -1553,6 +1557,15 @@ public sealed class NormalizedCellStore(EcrDbContext db, ArchiveAwareCellReader?
             {
                 target = [];
                 groups[periodKey.Value] = target;
+            }
+
+            if (set.ExpectedCells is { Count: > 0 } cells)
+            {
+                var written = set.Upserts.ToDictionary(u => u.Address, u => u.Value);
+                foreach (var (address, value) in cells)
+                {
+                    expected[address] = new ExpectedCell(value, written.GetValueOrDefault(address), set.AlreadyHeld);
+                }
             }
 
             foreach (var id in set.TouchedRowIds)
@@ -1567,13 +1580,46 @@ public sealed class NormalizedCellStore(EcrDbContext db, ArchiveAwareCellReader?
             }
         }
 
+        var expectedByRow = expected.ToLookup(e => (e.Key.PeriodKey.Value, e.Key.TableRowId));
         foreach (var (periodKey, pending) in LockOrder.Periods(groups, unfiltered))
         {
             if (pending.Count > 0)
             {
-                await TouchGroupAsync(connection, tx, periodKey, pending, owner, newVersions, ct).ConfigureAwait(false);
+                await TouchGroupAsync(connection, tx, periodKey, pending, owner, newVersions, expectedByRow, stale, ct)
+                    .ConfigureAwait(false);
             }
         }
+
+        if (stale.Count > 0)
+        {
+            throw StaleCells(sets, stale);
+        }
+    }
+
+    /// <summary>A cell checked under the lock of its row.</summary>
+    /// <param name="Value">The value the caller read.</param>
+    /// <param name="Written">The value being written; <c>null</c> - the cell is being cleared.</param>
+    /// <param name="AlreadyHeld">Where to note that the cell holds the written value already.</param>
+    private sealed record ExpectedCell(CellValueData? Value, CellValueData? Written, ISet<CellAddress>? AlreadyHeld);
+
+    /// <summary>Somebody has changed a cell since the user saw it; the first set in the order of the input is named.</summary>
+    private static ConcurrencyConflictException StaleCells(
+        List<CellChangeSet> sets, Dictionary<CellAddress, CellValueData?> stale)
+    {
+        var culprit = sets.First(s => s.ExpectedCells is { } cells && cells.Keys.Any(stale.ContainsKey));
+        var rows = stale.Keys.Select(a => (a.PeriodKey.Value, a.TableRowId)).Distinct().Count()
+            .ToString(CultureInfo.InvariantCulture);
+
+        return new ConcurrencyConflictException(
+            ErrorCodes.CellConflict,
+            $"Cells changed since they were read: {stale.Count}, rows: {rows}.",
+            new Dictionary<string, object?>
+            {
+                [CellChangeSet.StaleCellsDetail] = stale,
+                ["messageKey"] = "err.ECR-CELL-0409.batchStale",
+                ["rowCount"] = rows,
+                ["tableInstanceId"] = culprit.TableInstanceId.ToString(CultureInfo.InvariantCulture),
+            });
     }
 
     /// <summary>«Дотик» рядків однієї групи періоду — по чанку на запит.</summary>
@@ -1584,6 +1630,8 @@ public sealed class NormalizedCellStore(EcrDbContext db, ArchiveAwareCellReader?
         List<long> pending,
         Dictionary<long, long> owner,
         Dictionary<long, Dictionary<long, string>> newVersions,
+        ILookup<(int PeriodKey, long TableRowId), KeyValuePair<CellAddress, ExpectedCell>> expected,
+        Dictionary<CellAddress, CellValueData?> stale,
         CancellationToken ct)
     {
         // ⛔ AN-139: рядки — за зростанням Id (як і в захопленні); порядок входу тут був довільним.
@@ -1625,13 +1673,85 @@ public sealed class NormalizedCellStore(EcrDbContext db, ArchiveAwareCellReader?
                 SELECT Id, RowVersion FROM @touched;
                 """;
 
+            // The expected cells of these rows are read in the same command, AFTER the UPDATE: it holds the rows until the
+            // commit, and everyone who writes an entered cell locks its row first. So this read (a statement of its own,
+            // with a fresh snapshot) sees the last committed value, and nobody can change it before ours is written.
+            // A read before the lock would let two writers both find the old value.
+            var wanted = periodKey is { } period ? chunk.SelectMany(id => expected[(period, id)]).ToList() : [];
+            if (wanted.Count > 0)
+            {
+                var columnIds = wanted.Select(e => e.Key.ColumnDefId).Distinct().Order().ToArray();
+                var columns = string.Join(',', columnIds.Select((_, i) => $"@c{i.ToString(CultureInfo.InvariantCulture)}"));
+                for (var i = 0; i < columnIds.Length; i++)
+                {
+                    AddInt32(command, $"@c{i.ToString(CultureInfo.InvariantCulture)}", columnIds[i]);
+                }
+
+                command.CommandText += $"""
+
+                    SELECT TableRowId, ColumnDefId, ValueString, ValueNumeric, ValueDate, ValueBool,
+                           CAST(ValueRegistryEntryId AS bigint), ValueUnitId, IsCalculated, IsEmpty
+                      FROM doc.CellValue
+                     WHERE PeriodKey = @pk AND TableRowId IN ({ids}) AND ColumnDefId IN ({columns});
+                    """;
+            }
+
             await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
             while (await reader.ReadAsync(ct).ConfigureAwait(false))
             {
                 var id = reader.GetInt64(0);
                 newVersions[owner[id]][id] = Convert.ToBase64String(reader.GetFieldValue<byte[]>(1));
             }
+
+            if (wanted.Count == 0)
+            {
+                continue;
+            }
+
+            await reader.NextResultAsync(ct).ConfigureAwait(false);
+            var stored = await ReadStoredAsync(reader, new PeriodKey(periodKey!.Value), ct).ConfigureAwait(false);
+            foreach (var (address, cell) in wanted)
+            {
+                var now = stored.GetValueOrDefault(address);
+                if (now is { IsCalculated: true } || SeenCellValue.Same(cell.Value, now))
+                {
+                    continue;
+                }
+
+                // Changed, but to the very value being written (a repeat while the first save is still committing).
+                if (SeenCellValue.Same(cell.Written, now))
+                {
+                    cell.AlreadyHeld?.Add(address);
+                }
+                else
+                {
+                    stale[address] = now;
+                }
+            }
         }
+    }
+
+    /// <summary>Cell values of the second result of the touch command.</summary>
+    private static async Task<Dictionary<CellAddress, CellValueData>> ReadStoredAsync(
+        SqlDataReader reader, PeriodKey periodKey, CancellationToken ct)
+    {
+        var stored = new Dictionary<CellAddress, CellValueData>();
+        while (await reader.ReadAsync(ct).ConfigureAwait(false))
+        {
+            stored[new CellAddress(periodKey, reader.GetInt64(0), reader.GetInt32(1))] = new CellValueData
+            {
+                ValueString = reader.IsDBNull(2) ? null : reader.GetString(2),
+                ValueNumeric = reader.IsDBNull(3) ? null : reader.GetDecimal(3),
+                ValueDate = reader.IsDBNull(4) ? null : reader.GetDateTime(4),
+                ValueBool = reader.IsDBNull(5) ? null : reader.GetBoolean(5),
+                ValueRegistryEntryId = reader.IsDBNull(6) ? null : reader.GetInt64(6),
+                ValueUnitId = reader.IsDBNull(7) ? null : reader.GetInt32(7),
+                IsCalculated = reader.GetBoolean(8),
+                IsEmpty = reader.GetBoolean(9),
+            };
+        }
+
+        return stored;
     }
 
     /// <summary><c>int</c> зі сталою сигнатурою.</summary>

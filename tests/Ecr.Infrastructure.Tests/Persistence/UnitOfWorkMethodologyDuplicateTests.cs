@@ -124,6 +124,7 @@ public sealed class UnitOfWorkMethodologyDuplicateTests(SqlServerFixture sql)
     [InlineData("category")]
     [InlineData("categoryRule")]
     [InlineData("substance")]
+    [InlineData("binding")]
     [Trait(TestCategories.Stage, TestCategories.Stage3)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Finding", "B158")]
@@ -243,7 +244,7 @@ public sealed class UnitOfWorkMethodologyDuplicateTests(SqlServerFixture sql)
             substanceId = entry.Id;
         }
 
-        var columnDefId = part == "requiredInput"
+        var columnDefId = part is "requiredInput" or "binding"
             ? (await new TestDocumentBuilder(sql.ConnectionString).BuildAsync(209911)).ColumnDefIds[0]
             : 0;
         return (unitId, columnDefId, substanceId);
@@ -283,6 +284,11 @@ public sealed class UnitOfWorkMethodologyDuplicateTests(SqlServerFixture sql)
             case "substance":
                 db.Add(version.AddSubstance(refs.SubstanceEntryId, 0));
                 break;
+            case "binding":
+                // Two publishes at once, or a publish and a manual binding: the same column, methodology and output.
+                var tableDefId = await db.ColumnDefs.Where(c => c.Id == refs.ColumnDefId).Select(c => c.TableDefId).SingleAsync();
+                db.Add(new CalculationBinding(tableDefId, refs.ColumnDefId, version.MethodologyId, "O1", "{}"));
+                break;
             default:
                 throw new ArgumentOutOfRangeException(nameof(part), part, null);
         }
@@ -306,6 +312,9 @@ public sealed class UnitOfWorkMethodologyDuplicateTests(SqlServerFixture sql)
         await db.MethodologyCategories.Where(x => ids.Contains(x.MethodologyVersionId)).ExecuteDeleteAsync();
         await db.MethodologyCategoryRules.Where(x => ids.Contains(x.MethodologyVersionId)).ExecuteDeleteAsync();
         await db.MethodologySubstances.Where(x => ids.Contains(x.MethodologyVersionId)).ExecuteDeleteAsync();
+        await db.CalculationBindings
+            .Where(b => db.Methodologies.Any(m => m.Id == b.MethodologyId && m.Code == code))
+            .ExecuteDeleteAsync();
         await db.MethodologyVersions.Where(x => ids.Contains(x.Id)).ExecuteDeleteAsync();
         await db.Methodologies.Where(m => m.Code == code).ExecuteDeleteAsync();
 

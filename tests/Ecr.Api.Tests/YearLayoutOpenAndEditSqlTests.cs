@@ -8,6 +8,7 @@ using System.Net.Http.Json;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using Ecr.Application.Security;
 using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Entities.Documents;
@@ -31,7 +32,7 @@ namespace Ecr.Api.Tests;
 [Collection("SqlServer")]
 [Trait(TestCategories.Stage, TestCategories.Stage3)]
 [Trait(TestCategories.Category, TestCategories.Integration)]
-public sealed class YearLayoutOpenAndEditSqlTests(SqlServerFixture sql, ITestOutputHelper output)
+public sealed partial class YearLayoutOpenAndEditSqlTests(SqlServerFixture sql, ITestOutputHelper output)
 {
     /// <summary>How the template keeps the months of a year.</summary>
     public enum Shape
@@ -41,6 +42,9 @@ public sealed class YearLayoutOpenAndEditSqlTests(SqlServerFixture sql, ITestOut
 
         /// <summary>A copy per month whose tables have months in columns.</summary>
         Monthly,
+
+        /// <summary>One year layout; the table is of the kind "one instance per period", so the year keeps it once.</summary>
+        YearOneInstance,
     }
 
     private const string Password = "Year-Open-Edit-Sql-2026!";
@@ -140,10 +144,10 @@ public sealed class YearLayoutOpenAndEditSqlTests(SqlServerFixture sql, ITestOut
 
             async Task<Command> ClaimAsync(decimal value)
             {
-                var version = await VersionAsync(client, app, s, s.Doc.TableInstanceId).ConfigureAwait(false);
+                var row = await RowAsync(client, app, s, s.Doc.TableInstanceId).ConfigureAwait(false);
                 var commands = await RecordAsync(async () =>
                 {
-                    using var response = await PatchAsync(client, s, s.Doc.TableInstanceId, Jan, version, ("M11", value))
+                    using var response = await PatchAsync(client, s, s.Doc.TableInstanceId, Jan, row, ("M11", value))
                         .ConfigureAwait(false);
                     Assert.True(
                         response.StatusCode == HttpStatusCode.OK,
@@ -194,13 +198,13 @@ public sealed class YearLayoutOpenAndEditSqlTests(SqlServerFixture sql, ITestOut
 
             for (var round = 1; round <= Rounds; round++)
             {
-                var version = await VersionAsync(first, app, s, s.Doc.TableInstanceId).ConfigureAwait(true);
+                var row = await RowAsync(first, app, s, s.Doc.TableInstanceId).ConfigureAwait(true);
                 var before = (M11: await StoredAsync(s, "M11", Nov).ConfigureAwait(true), M12: await StoredAsync(s, "M12", 209912).ConfigureAwait(true));
                 var (m11, m12) = (1000m + round, 2000m + round);
 
                 var answers = await TogetherAsync(
-                    () => PatchAsync(first, s, s.Doc.TableInstanceId, Jan, version, ("M11", m11)),
-                    () => PatchAsync(second, s, s.Doc.TableInstanceId, Jan, version, ("M12", m12))).ConfigureAwait(true);
+                    () => PatchAsync(first, s, s.Doc.TableInstanceId, Jan, row, ("M11", m11)),
+                    () => PatchAsync(second, s, s.Doc.TableInstanceId, Jan, row, ("M12", m12))).ConfigureAwait(true);
 
                 var statuses = $"round {round}: {answers[0].Status}, {answers[1].Status}\n{answers[0].Body}\n{answers[1].Body}\n{app.ErrorsText}";
                 Assert.True(answers.Count(a => a.Status == HttpStatusCode.OK) == 1, statuses);
@@ -235,8 +239,8 @@ public sealed class YearLayoutOpenAndEditSqlTests(SqlServerFixture sql, ITestOut
 
             for (var round = 1; round <= Rounds; round++)
             {
-                var january = await VersionAsync(first, app, s, s.Doc.TableInstanceId).ConfigureAwait(true);
-                var november = await VersionAsync(second, app, s, s.NovemberInstanceId).ConfigureAwait(true);
+                var january = await RowAsync(first, app, s, s.Doc.TableInstanceId).ConfigureAwait(true);
+                var november = await RowAsync(second, app, s, s.NovemberInstanceId).ConfigureAwait(true);
 
                 var answers = await TogetherAsync(
                     () => PatchAsync(first, s, s.Doc.TableInstanceId, Jan, january, ("M11", 3000m + round)),
@@ -351,11 +355,8 @@ public sealed class YearLayoutOpenAndEditSqlTests(SqlServerFixture sql, ITestOut
             .First(r => r.GetProperty("rowKey").GetString() == s.RowKey).Clone();
     }
 
-    private static async Task<string> VersionAsync(HttpClient client, EcrApiFactory app, Scenario s, long instanceId)
-        => (await RowAsync(client, app, s, instanceId).ConfigureAwait(false)).GetProperty("rowVersion").GetString()!;
-
     private static Task<HttpResponseMessage> PatchAsync(
-        HttpClient client, Scenario s, long instanceId, int period, string version, (string Alias, decimal Value) cell)
+        HttpClient client, Scenario s, long instanceId, int period, JsonElement row, (string Alias, decimal Value) cell)
         => client.PatchAsJsonAsync(
             new Uri($"/api/v1/documents/{s.Doc.DocumentId}/cells", UriKind.Relative),
             new
@@ -368,18 +369,23 @@ public sealed class YearLayoutOpenAndEditSqlTests(SqlServerFixture sql, ITestOut
                     new
                     {
                         rowKey = s.RowKey,
-                        baseVersion = version,
+                        baseVersion = row.GetProperty("rowVersion").GetString(),
                         cells = new[]
                         {
                             new
                             {
                                 columnCode = s.Codes[cell.Alias],
                                 value = (object)cell.Value.ToString(CultureInfo.InvariantCulture),
+                                expected = new { value = Seen(row, s.Codes[cell.Alias]) },
                             },
                         },
                     },
                 },
             });
+
+    /// <summary>The raw value of the cell in the opened row, as the page keeps it.</summary>
+    private static JsonElement? Seen(JsonElement row, string code)
+        => row.GetProperty("cells").TryGetProperty(code, out var value) ? value : null;
 
     private static async Task<decimal?> StoredAsync(Scenario s, string alias, int period)
     {
@@ -446,12 +452,13 @@ public sealed class YearLayoutOpenAndEditSqlTests(SqlServerFixture sql, ITestOut
     /// <paramref name="calculated"/>: result columns of months 1 and 11 (999 in the January run, 111 in the November
     /// run) and a formula column of month 11 whose cell lives in November (77).
     /// </summary>
-    private async Task<Scenario> ArrangeAsync(Shape shape, bool calculated, MethodologyEngine engine)
+    private async Task<Scenario> ArrangeAsync(Shape shape, bool calculated, MethodologyEngine engine, bool typed = false)
     {
         var builder = new TestDocumentBuilder(sql.ConnectionString);
         var doc = await builder.BuildAsync(
-            Jan, columnCount: 2, rowCount: 1, rowMode: TableRowMode.Mixed,
-            layoutKind: TableLayoutKind.MonthsInColumns, monthColumns: 12).ConfigureAwait(false);
+            Jan, columnCount: 2, rowCount: 2, rowMode: TableRowMode.Mixed,
+            layoutKind: shape == Shape.YearOneInstance ? TableLayoutKind.PerPeriodInstance : TableLayoutKind.MonthsInColumns,
+            monthColumns: 12).ConfigureAwait(false);
         var tag = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
         var userName = $"yoe_{tag}";
         var ids = new Dictionary<string, int>();
@@ -478,6 +485,11 @@ public sealed class YearLayoutOpenAndEditSqlTests(SqlServerFixture sql, ITestOut
                 ids[alias] = column.Id;
             }
 
+            if (typed)
+            {
+                await AddTypedColumnsAsync(db, doc, ids).ConfigureAwait(false);
+            }
+
             if (calculated)
             {
                 var methodology = new Methodology(
@@ -492,7 +504,7 @@ public sealed class YearLayoutOpenAndEditSqlTests(SqlServerFixture sql, ITestOut
                 methodologyVersionId = version.Id;
             }
 
-            if (shape == Shape.Year)
+            if (shape != Shape.Monthly)
             {
                 var template = await db.TemplateVersions.SingleAsync(v => v.Id == doc.TemplateVersionId).ConfigureAwait(false);
                 db.Entry(template).Property(v => v.Layout).CurrentValue = TemplateLayout.YearWithMonthColumns;
@@ -518,6 +530,8 @@ public sealed class YearLayoutOpenAndEditSqlTests(SqlServerFixture sql, ITestOut
             db.Roles.Add(role);
             await db.SaveChangesAsync().ConfigureAwait(false);
             db.RolePermissions.Add(new RolePermission(role.Id, "Document.View"));
+            db.RolePermissions.Add(new RolePermission(role.Id, "Registry.View"));
+            db.RolePermissions.Add(new RolePermission(role.Id, EditRules.OverrideFormulaPermission));
             db.RoleAssignments.Add(new RoleAssignment(role.Id, user.Id, null));
             db.ResourceGrants.Add(new ResourceGrant(role.Id, ResourceKind.Project, doc.ProjectId, GrantLevel.Submit));
             await db.SaveChangesAsync().ConfigureAwait(false);
@@ -530,6 +544,9 @@ public sealed class YearLayoutOpenAndEditSqlTests(SqlServerFixture sql, ITestOut
         {
             ids[$"M{month}"] = doc.MonthColumnDefIds[month - 1];
         }
+
+        ids["Shared"] = doc.ColumnDefIds[1];
+        ids["Text"] = doc.ColumnDefIds[0];
 
         await using (var db = builder.CreateContext())
         {
@@ -569,7 +586,8 @@ public sealed class YearLayoutOpenAndEditSqlTests(SqlServerFixture sql, ITestOut
 
             await db.SaveChangesAsync().ConfigureAwait(false);
             return new Scenario(
-                builder, doc, november.TableInstanceId, rowKey, userName, ids.ToDictionary(p => p.Key, p => codeOf[p.Value]), ids);
+                builder, doc, november.TableInstanceId, rowKey, userName, ids.Where(p => codeOf.ContainsKey(p.Value) && !p.Key.StartsWith("Entry", StringComparison.Ordinal) && !p.Key.StartsWith("Unit", StringComparison.Ordinal) || p.Key == "Unit")
+                    .ToDictionary(p => p.Key, p => codeOf[p.Value]), ids);
         }
     }
 }

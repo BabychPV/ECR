@@ -15,6 +15,8 @@ export type CalcSubject = components['schemas']['CalcSubjectDto'];
 export type CalcSubjectPeriod = components['schemas']['CalcSubjectPeriodDto'];
 export type CalcSubjectResults = components['schemas']['CalcSubjectResultsDto'];
 export type CalcSubjectResult = components['schemas']['CalcSubjectResultDto'];
+export type CalcSubjectRejections = components['schemas']['CalcSubjectRejectionsDto'];
+export type CalcSubjectRejection = components['schemas']['CalcSubjectRejectionDto'];
 export type CalcSubjectStream = components['schemas']['CalcSubjectStreamDto'];
 export type CalcSubjectPipeline = components['schemas']['CalcSubjectPipelineDto'];
 export type CalcSubjectPipelineStep = components['schemas']['CalcSubjectPipelineStepDto'];
@@ -85,6 +87,13 @@ export const listCalcSubjectPeriods = (id: number): Promise<CalcSubjectPeriod[]>
 
 export const getCalcSubjectResults = (id: number, periodKey: number): Promise<CalcSubjectResults> =>
   apiFetch<CalcSubjectResults>(`/api/v1/calc-subjects/${String(id)}/periods/${String(periodKey)}/results`);
+
+/**
+ * ✎ sync-months-outside-project (AC-2): rows the methodology rejected in the last finished run of the month, each with
+ * its reason (the missing source document, or the rule).
+ */
+export const getCalcSubjectRejections = (id: number, periodKey: number): Promise<CalcSubjectRejections> =>
+  apiFetch<CalcSubjectRejections>(`/api/v1/calc-subjects/${String(id)}/periods/${String(periodKey)}/rejections`);
 
 /** «Recalculate» / «Calculate period»: 202 with `jobId` (job queued). */
 export const runCalcSubjectPeriod = (id: number, periodKey: number): Promise<AcceptedJob> =>

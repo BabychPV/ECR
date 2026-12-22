@@ -63,6 +63,32 @@ public sealed class CalcSubjectInputStampTests
         Assert.NotEqual(CalcSubjectInputStamp.Compute(June, [], [], [none]), CalcSubjectInputStamp.Compute(June, [], [], [before]));
     }
 
+    /// <summary>
+    /// fx-methodology-substance-registry-use: a stamp from before the implicit uses is still compared by its named inputs; when those
+    /// are the same, the implicit part is judged by time (ImplicitUsesUnknown). Two stamps with implicit uses are compared by all values.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Requirement", "fx-methodology-substance-registry-use")]
+    public void Stamp_without_implicit_uses_is_compared_by_its_named_inputs()
+    {
+        var own = Entry(1, null, null);
+        var substance = Entry(2, null, null) with { RegistryDefId = 77 };
+        string Wider(params CalcSubjectRegistryEntryFact[] facts) => CalcSubjectInputStamp.Compute(May, [own.RegistryDefId, 77], facts, [], null, [77]);
+        var named = CalcSubjectInputStamp.Compute(May, [own.RegistryDefId], [own], []);
+        var wider = Wider(own, substance);
+
+        Assert.Equal(64, wider.Length);
+        Assert.True(CalcSubjectInputStamp.IsCurrentFormat(wider));
+        Assert.Equal(CalcSubjectStampVerdict.ImplicitUsesUnknown, CalcSubjectInputStamp.Compare(named, wider));
+        Assert.Equal(CalcSubjectStampVerdict.Stale, CalcSubjectInputStamp.Compare(CalcSubjectInputStamp.WithChangedImplicitUses(wider), wider));
+        Assert.Equal(CalcSubjectStampVerdict.Stale, CalcSubjectInputStamp.Compare(named, Wider(own with { ValueTicks = 99 }, substance)));
+        Assert.Equal(CalcSubjectStampVerdict.Baseline, CalcSubjectInputStamp.Compare(wider, named));
+        Assert.Equal(CalcSubjectStampVerdict.Same, CalcSubjectInputStamp.Compare(wider, wider));
+        Assert.Equal(CalcSubjectStampVerdict.Stale, CalcSubjectInputStamp.Compare(wider, Wider(own, substance with { ValueTicks = 99 })));
+        Assert.Equal(CalcSubjectStampVerdict.Stale, CalcSubjectInputStamp.Compare(wider, Wider(own with { ValueTicks = 99 }, substance)));
+    }
+
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
     public void Формат_s3_і_64_символи()

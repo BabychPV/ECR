@@ -2595,6 +2595,44 @@
         ],
         "type": "object"
       },
+      "CalcSubjectAttemptDto": {
+        "description": "✎ sync-months-outside-project (AC-D): the last finished run of a month.",
+        "properties": {
+          "cause": {
+            "description": "Known cause of the failure: `sourceProjectMissing` or `sourceProjectArchived`; `null` — not failed or not\nknown (also runs stored before the code).",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "failed": {
+            "description": "The run failed: nothing of it is current.",
+            "type": "boolean"
+          },
+          "finishedAt": {
+            "description": "When it finished (UTC).",
+            "format": "date-time",
+            "type": "string"
+          },
+          "rowsRejected": {
+            "description": "All rejected rows of the run (the first 1000 with a reason each: `GET …/rejections`).",
+            "format": "int32",
+            "type": "integer"
+          },
+          "runId": {
+            "description": "Run.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "runId",
+          "failed",
+          "finishedAt",
+          "rowsRejected"
+        ],
+        "type": "object"
+      },
       "CalcSubjectDto": {
         "description": "Суб'єкт розрахунку.",
         "properties": {
@@ -2701,6 +2739,17 @@
             "description": "✎ integ-flert-ui (AC-4): склад газу змінився після прогону — відкритий період уже стоїть у черзі на перерахунок,\nпогоджений лишається як є (екран: «склад змінено після погодження»).",
             "type": "boolean"
           },
+          "lastAttempt": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CalcSubjectAttemptDto",
+                "description": "✎ sync-months-outside-project (AC-D): the last finished run of the month; `null` — none. `Failed` with\nlong? CalcSubjectPeriodDto.LastRunId set — the shown numbers come from an EARLIER run; without it — the month has no result."
+              }
+            ]
+          },
           "lastRunId": {
             "description": "Останній прогін.",
             "format": "int64",
@@ -2708,6 +2757,17 @@
               "null",
               "integer"
             ]
+          },
+          "outdatedReason": {
+            "description": "✎ sync-months-outside-project: why the numbers are out of date — `OutsideProjects` (the source changed and the month is in\nno linked project) or `LastRunFailed`; `null` — they are not. While it is set, approval is refused.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "outsideProjects": {
+            "description": "✎ sync-months-outside-project: the month lies in no project linked to the stream. It is not recalculated; the owner decides\nabout its earlier numbers.",
+            "type": "boolean"
           },
           "periodKey": {
             "description": "Період РРРРММ.",
@@ -2797,7 +2857,7 @@
             "type": "integer"
           },
           "label": {
-            "description": "Підпис (код проєкту, стан джерела).",
+            "description": "Підпис (код проєкту, стан джерела; outsideProjects — the months, `yyyyMM,…`).",
             "type": [
               "null",
               "string"
@@ -2874,6 +2934,96 @@
         "required": [
           "fromUtc",
           "toUtc"
+        ],
+        "type": "object"
+      },
+      "CalcSubjectRejectionDto": {
+        "description": "✎ sync-months-outside-project (AC-2): one rejected row.",
+        "properties": {
+          "missingSourceCode": {
+            "description": "Source document template whose value of the month the row did not get; `null` — the row was rejected by its own data.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "missingSourceName": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/LocalizedText",
+                "description": "Its name in the catalog languages; `null` — unknown (the code is shown)."
+              }
+            ]
+          },
+          "rowKey": {
+            "description": "Source row key.",
+            "type": "string"
+          },
+          "rowNumber": {
+            "description": "Row number in the source, from 1; 0 — unknown.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "rule": {
+            "description": "The script reason (`reject when` condition).",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "ruleCode": {
+            "description": "`noMethodologyRule` — no methodology rule of the stream matched the row; `null` — a script rule (`Rule`).",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "rowNumber",
+          "rowKey",
+          "rule",
+          "missingSourceCode",
+          "missingSourceName"
+        ],
+        "type": "object"
+      },
+      "CalcSubjectRejectionsDto": {
+        "description": "✎ sync-months-outside-project (AC-2): rejected rows of the last finished run of a month.",
+        "properties": {
+          "failed": {
+            "description": "The run failed.",
+            "type": "boolean"
+          },
+          "items": {
+            "description": "The first rows by row number (1000 at most: no more are stored).",
+            "items": {
+              "$ref": "#/components/schemas/CalcSubjectRejectionDto"
+            },
+            "type": "array"
+          },
+          "runId": {
+            "description": "Run; `null` — the month has no finished run.",
+            "format": "int64",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "total": {
+            "description": "All rejected rows of the run, also those that are not listed.",
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "runId",
+          "failed",
+          "total",
+          "items"
         ],
         "type": "object"
       },
@@ -6779,6 +6929,17 @@
           "columnCode": {
             "description": "The month column (or a numeric column of a table without month columns).",
             "type": "string"
+          },
+          "expected": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ExpectedCellValue",
+                "description": "The month value the user saw, as in `PATCH …/cells`: the sum of the parts replaces it."
+              }
+            ]
           },
           "parts": {
             "description": "Part values A, B, … in date order; `null` — not entered yet.",
@@ -14901,6 +15062,18 @@
             "$ref": "#/components/schemas/StringSegment"
           }
         },
+        "type": "object"
+      },
+      "ExpectedCellValue": {
+        "description": "The value seen in a cell; an object, so that \"the cell was empty\" differs from \"not said\".",
+        "properties": {
+          "value": {
+            "description": "Raw value; `null` - the cell was empty."
+          }
+        },
+        "required": [
+          "value"
+        ],
         "type": "object"
       },
       "ExportRequest": {
@@ -23656,6 +23829,17 @@
           "columnCode": {
             "description": "Код колонки.",
             "type": "string"
+          },
+          "expected": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ExpectedCellValue",
+                "description": "The value the user saw in the cell when he changed it (raw, as the slice gave it, not as it is displayed). Compared with\nthe stored one where the row version cannot protect the cell: it is kept in another month's row (a month column of a\ntable with months in columns, a column shared by the whole year). A different value is `409 ECR-CELL-0409`; such a\ncell without this field is refused too. For any other cell the row version decides, as before."
+              }
+            ]
           },
           "isEmpty": {
             "default": false,
@@ -52403,6 +52587,120 @@
           }
         },
         "summary": "Погоджує період: після цього результати незмінні.",
+        "tags": [
+          "CalcSubjects"
+        ]
+      }
+    },
+    "/api/v1/calc-subjects/{id}/periods/{periodKey}/rejections": {
+      "get": {
+        "parameters": [
+          {
+            "description": "Calc-subject.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Period YYYYMM.",
+            "in": "path",
+            "name": "periodKey",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CalcSubjectRejectionsDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CalcSubjectRejectionsDto"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/CalcSubjectRejectionsDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "✎ sync-months-outside-project (AC-2): rows the methodology rejected in the last finished run of the period, each\nwith its reason (the missing source document and month, or the rule).",
         "tags": [
           "CalcSubjects"
         ]

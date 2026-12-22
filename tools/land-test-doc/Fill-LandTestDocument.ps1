@@ -362,7 +362,10 @@ foreach ($tableCode in $tables) {
             if ($current -ceq (ConvertTo-Comparable $desired)) { $totUnchanged++; continue }
             $v = $desired
             if ($c.kind -eq 'number') { $v = $desired.ToString([Globalization.CultureInfo]::InvariantCulture) }
-            [void]$changes.Add(@{ columnCode = $c.column; value = $v })
+            $change = @{ columnCode = $c.column; value = $v }
+            # The value read above: the server refuses the save when somebody has changed the cell since.
+            if ($null -ne $existing) { $change.expected = @{ value = Get-Prop (Get-Prop $existing 'cells') $c.column } }
+            [void]$changes.Add($change)
         }
         if ($null -eq $existing) { $totCreate++ }
         if ($changes.Count -gt 0 -or $null -eq $existing) {
@@ -381,6 +384,10 @@ foreach ($tableCode in $tables) {
     if (-not $exec -or $patchRows.Count -eq 0) { continue }
 
     $patch = Invoke-Api PATCH "/api/v1/documents/$docId/cells" @{ tableInstanceId = $instanceId; periodKey = $PeriodKey; origin = 'UserEdit'; rows = @($patchRows) }
+    if ($patch.Status -eq 409) {
+        $taken = @(foreach ($x in (Get-Prop $patch.Json 'conflicts')) { if ($null -ne $x) { "$(Get-Prop $x 'rowKey').$(Get-Prop $x 'columnCode')" } })
+        if ($taken.Count -gt 0) { throw "PATCH cells ${tableCode}: changed since the script read them: $($taken -join ', '). The tables before it are written and kept, this one and the rest are not. A new run reads the new values and REPLACES them: look at these cells first." }
+    }
     Assert-Api $patch "PATCH cells $tableCode"
     foreach ($v in @(Get-Prop $patch.Json 'validation')) {
         if ($null -ne $v -and [string](Get-Prop $v 'severity') -match 'Error') { $validationErrors.Add("$tableCode $(Get-Prop $v 'rowKey').$(Get-Prop $v 'columnCode'): $(Get-Prop $v 'ruleCode') $(Get-Prop $v 'message')") }

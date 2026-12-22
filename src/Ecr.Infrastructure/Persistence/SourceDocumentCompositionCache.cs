@@ -28,8 +28,12 @@ namespace Ecr.Infrastructure.Persistence;
 /// </para>
 /// <para>
 /// ⚠ Пам'ять процесу (PERF-17): кожен вузол Api/воркера має свій кеш і однаково коректний — відбиток читається з бази, а не
-/// передається між вузлами. Один запис на область (<c>сервер|база|шаблон|довідник</c>) — найновіший; областей мало, стеля
-/// <see cref="MaxScopes"/> захищає від розростання.
+/// передається між вузлами.
+/// </para>
+/// <para>
+/// perf-recalc-source-scan: a scope (<c>server|database|template|project</c>) keeps the last <see cref="MaxStatesPerScope"/> states.
+/// With a single one, jobs holding the old and the new run of the source pushed each other out and read all cells again every time.
+/// <see cref="MaxScopes"/> bounds the number of scopes.
 /// </para>
 /// </remarks>
 public sealed class SourceDocumentCompositionCache
@@ -37,7 +41,11 @@ public sealed class SourceDocumentCompositionCache
     /// <summary>Скільки областей тримати (база × шаблон × довідник); понад — кеш скидається цілком.</summary>
     public const int MaxScopes = 16;
 
-    private readonly ConcurrentDictionary<string, Entry> _entries = new(StringComparer.Ordinal);
+    /// <summary>How many source states (fingerprints) a scope keeps, the least recently used one leaves first.</summary>
+    public const int MaxStatesPerScope = 4;
+
+    /// <summary>States of a scope, the most recently used one last; the list is locked while used.</summary>
+    private readonly ConcurrentDictionary<string, List<Entry>> _entries = new(StringComparer.Ordinal);
     private long _hits;
     private long _misses;
 
@@ -54,11 +62,21 @@ public sealed class SourceDocumentCompositionCache
     /// <returns><c>true</c> — збіг відбитка.</returns>
     internal bool TryGet(string scope, string fingerprint, out SourceDocumentComposition value)
     {
-        if (_entries.TryGetValue(scope, out var entry) && string.Equals(entry.Fingerprint, fingerprint, StringComparison.Ordinal))
+        if (_entries.TryGetValue(scope, out var states))
         {
-            Interlocked.Increment(ref _hits);
-            value = entry.Value;
-            return true;
+            lock (states)
+            {
+                var index = states.FindIndex(e => string.Equals(e.Fingerprint, fingerprint, StringComparison.Ordinal));
+                if (index >= 0)
+                {
+                    var entry = states[index];
+                    states.RemoveAt(index);
+                    states.Add(entry);
+                    Interlocked.Increment(ref _hits);
+                    value = entry.Value;
+                    return true;
+                }
+            }
         }
 
         Interlocked.Increment(ref _misses);
@@ -66,7 +84,7 @@ public sealed class SourceDocumentCompositionCache
         return false;
     }
 
-    /// <summary>Кладе склад під відбиток (замінює запис області).</summary>
+    /// <summary>Stores the composition under its fingerprint; a full scope loses its least recently used state.</summary>
     /// <param name="scope">Область.</param>
     /// <param name="fingerprint">Відбиток входів.</param>
     /// <param name="value">Склад і роки документів (незмінні записи).</param>
@@ -77,7 +95,17 @@ public sealed class SourceDocumentCompositionCache
             _entries.Clear();
         }
 
-        _entries[scope] = new Entry(fingerprint, value);
+        var states = _entries.GetOrAdd(scope, static _ => []);
+        lock (states)
+        {
+            states.RemoveAll(e => string.Equals(e.Fingerprint, fingerprint, StringComparison.Ordinal));
+            if (states.Count >= MaxStatesPerScope)
+            {
+                states.RemoveAt(0);
+            }
+
+            states.Add(new Entry(fingerprint, value));
+        }
     }
 
     /// <summary>Скидає кеш (тести, діагностика).</summary>

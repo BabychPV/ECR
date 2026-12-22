@@ -381,6 +381,12 @@ function outcomeBanner(
             conflict={{ conflicts: items.map(conflictItem), more: 0 }}
             rowLabel={(rowKey) => items.filter((item) => item.edit.rowKey === rowKey).map((item) => rowText(queryClient, item))[0] ?? rowKey}
             columnHeader={(code) => items.filter((item) => item.edit.columnCode === code).map((item) => columnText(queryClient, item))[0] ?? code}
+            columnOf={(code) => {
+              const [first] = items;
+              const column = first === undefined ? undefined : cachedSlice(queryClient, first)?.columns.find((candidate) => candidate.code === code);
+
+              return column === undefined ? undefined : { column };
+            }}
             busy={false}
             onKeepMine={() => decide(items, true)}
             onDiscardMine={() => decide(items, false)}

@@ -835,6 +835,8 @@ public sealed class PiCollectionEndToEndTests(SqlServerFixture sql)
 
         public async Task HumanEditAsync(string columnCode, decimal value)
         {
+            var slice = await client.GetStringAsync(
+                new Uri($"/api/v1/documents/{doc.DocumentId}/tables/{doc.TableInstanceId}", UriKind.Relative));
             var response = await client.PatchAsJsonAsync(
                 new Uri($"/api/v1/documents/{doc.DocumentId}/cells", UriKind.Relative),
                 new
@@ -848,7 +850,7 @@ public sealed class PiCollectionEndToEndTests(SqlServerFixture sql)
                         {
                             rowKey,
                             baseVersion = await RowVersionAsync(),
-                            cells = new object[] { new { columnCode, value } },
+                            cells = new object[] { new { columnCode, value, expected = SeenCell.Of(slice, rowKey, columnCode) } },
                         },
                     },
                 });
