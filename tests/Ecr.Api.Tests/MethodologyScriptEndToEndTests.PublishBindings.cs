@@ -17,6 +17,10 @@ public sealed partial class MethodologyScriptEndToEndTests
     /// <summary>More than the 5 000 rows <c>CalculationBindingStore.ListAsync</c> used to read.</summary>
     private const int ManyBindings = 5_100;
 
+    /// <summary>Calculated columns of an OLDER table: one binding of the same output each, as template clones leave them.</summary>
+    private static readonly string[] OldColumns =
+        [.. Enumerable.Range(1, ManyBindings).Select(i => "OLD_" + i.ToString("00000", System.Globalization.CultureInfo.InvariantCulture))];
+
     /// <remarks>
     /// Cause: every template version keeps its own copies of the bindings, and the binding list was cut at 5 000 rows ordered by
     /// column id — the columns of the LIVE template version (the largest ids) were the ones cut off. The auto-binding took them
@@ -24,20 +28,22 @@ public sealed partial class MethodologyScriptEndToEndTests
     /// template of the two cases differ (AC-U).
     /// </remarks>
     [Theory]
-    [InlineData(209906, new[] { "OUT_A" })]
-    [InlineData(209907, new[] { "OUT_B", "OUT_C" })]
+    [InlineData(209806, 209906, new[] { "OUT_A" })]
+    [InlineData(209807, 209907, new[] { "OUT_B", "OUT_C" })]
     [Trait(TestCategories.Stage, TestCategories.Stage7)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "fx-publish-duplicate-binding AC-1")]
-    public async Task Unchanged_clone_is_published_when_older_template_versions_left_thousands_of_bindings(int periodKey, string[] outputs)
+    public async Task Unchanged_clone_is_published_when_older_template_versions_left_thousands_of_bindings(
+        int olderPeriodKey, int periodKey, string[] outputs)
     {
+        var older = await ArrangeAsync(olderPeriodKey, OldColumns, [("gas", 10m)]).ConfigureAwait(true);
         var s = await ArrangeAsync(periodKey, outputs, [("gas", 10m), ("gas", 5m)]).ConfigureAwait(true);
         using var app = new EcrApiFactory(sql);
         var u = await SignInAllAsync(app, s).ConfigureAwait(true);
 
         var v1 = await PublishedAsync(u, s, "M", outputs).ConfigureAwait(true);
         await RecalculateAsync(app, u.Worker, s).ConfigureAwait(true);
-        await SeedOldBindingsAsync(s, v1.MethodologyId, ManyBindings).ConfigureAwait(true);
+        await SeedOldBindingsAsync(older, v1.MethodologyId, outputs[0]).ConfigureAwait(true);
         var before = await ActiveBindingsAsync(s, v1.MethodologyId).ConfigureAwait(true);
 
         var v2 = await NewVersionAsync(u.Author, v1).ConfigureAwait(true);
@@ -88,19 +94,18 @@ public sealed partial class MethodologyScriptEndToEndTests
     [Trait("Requirement", "fx-publish-duplicate-binding AC-1")]
     public async Task Active_bindings_of_a_template_version_are_read_completely()
     {
-        var s = await ArrangeAsync(209902, ["OUT_A"], [("gas", 10m)]).ConfigureAwait(true);
+        var s = await ArrangeAsync(209902, ["OUT_A", .. OldColumns], [("gas", 10m)]).ConfigureAwait(true);
         using var app = new EcrApiFactory(sql);
         var u = await SignInAllAsync(app, s).ConfigureAwait(true);
         var v1 = await PublishedAsync(u, s, "T", ["OUT_A"]).ConfigureAwait(true);
-        await SeedOldBindingsAsync(s, v1.MethodologyId, ManyBindings).ConfigureAwait(true);
+        await SeedOldBindingsAsync(s, v1.MethodologyId, "OUT_A").ConfigureAwait(true);
 
         await using var db = s.Builder.CreateContext();
         var active = await new Ecr.Infrastructure.Persistence.CalculationBindingStore(db)
             .ListActiveBindingsAsync(s.Document.TemplateVersionId, CancellationToken.None).ConfigureAwait(true);
 
-        // The binding made by the publish has the largest id: it was the one cut off.
         Assert.Equal(ManyBindings + 1, active.Count);
-        Assert.Contains(active, b => b.OutputCode == "OUT_A");
+        Assert.Equal(ManyBindings + 1, active.Select(b => b.ColumnDefId).Distinct().Count());
     }
 
     /// <summary>
@@ -113,25 +118,20 @@ public sealed partial class MethodologyScriptEndToEndTests
     [Trait("Requirement", "fx-publish-duplicate-binding AC-1")]
     public async Task Binding_list_of_a_methodology_keeps_the_table_with_the_largest_column_ids()
     {
-        var s = await ArrangeAsync(209903, ["OUT_A"], [("gas", 10m)]).ConfigureAwait(true);
-        var newer = await ArrangeAsync(209904, ["OUT_A"], [("gas", 10m)]).ConfigureAwait(true);
+        var older = await ArrangeAsync(209903, OldColumns, [("gas", 10m)]).ConfigureAwait(true);
+        var s = await ArrangeAsync(209904, ["OUT_A"], [("gas", 10m)]).ConfigureAwait(true);
         using var app = new EcrApiFactory(sql);
         var u = await SignInAllAsync(app, s).ConfigureAwait(true);
         var v1 = await PublishedAsync(u, s, "L", ["OUT_A"]).ConfigureAwait(true);
-        var newerColumn = newer.Calculated.Single().Id;
-        Assert.True(newerColumn > s.Calculated.Single().Id);
+        Assert.True(s.Calculated.Single().Id > older.Calculated.Max(c => c.Id));
+        await SeedOldBindingsAsync(older, v1.MethodologyId, "OUT_A").ConfigureAwait(true);
 
         await using var db = s.Builder.CreateContext();
-        db.CalculationBindings.Add(new Ecr.Domain.Entities.Configuration.CalculationBinding(
-            newer.Document.TableDefId, newerColumn, v1.MethodologyId, "OUT_A", "{}"));
-        await db.SaveChangesAsync().ConfigureAwait(true);
-        await SeedOldBindingsAsync(s, v1.MethodologyId, ManyBindings).ConfigureAwait(true);
-
         var all = await new Ecr.Infrastructure.Persistence.CalculationBindingStore(db)
             .ListAsync(v1.MethodologyId, CancellationToken.None).ConfigureAwait(true);
 
-        Assert.Equal(ManyBindings + 2, all.Count);
-        Assert.Contains(newer.Document.TableDefId, all.Select(b => b.TableDefId));
+        Assert.Equal(ManyBindings + 1, all.Count);
+        Assert.Contains(s.Document.TableDefId, all.Select(b => b.TableDefId));
     }
 
     private async Task<Created> PublishedAsync(Users u, Stand s, string key, string[] outputs)
@@ -156,22 +156,18 @@ public sealed partial class MethodologyScriptEndToEndTests
         => client.PostAsJsonAsync(
             new Uri(Root(m) + "/publish", UriKind.Relative), new { changeReason = "unchanged clone", effectiveFrom });
 
-    /// <summary>
-    /// Bindings left by older template versions: whole-table bindings on a column with a smaller id than the live output columns.
-    /// </summary>
-    private static async Task SeedOldBindingsAsync(Stand s, int methodologyId, int count)
+    /// <summary>Binds <paramref name="output"/> of the methodology to every <c>OLD_*</c> column of the stand's table (set-based).</summary>
+    private static async Task SeedOldBindingsAsync(Stand columns, int methodologyId, string output)
     {
-        var oldColumn = s.Document.ColumnDefIds.Min();
-        Assert.All(s.Calculated, c => Assert.True(c.Id > oldColumn));
-        await using var db = s.Builder.CreateContext();
+        await using var db = columns.Builder.CreateContext();
         var inserted = await db.Database.ExecuteSqlAsync(
             $"""
              INSERT INTO cfg.CalculationBinding (TableDefId, ColumnDefId, MethodologyId, OutputCode, MatchJson, IsActive)
-             SELECT TOP ({count}) {s.Document.TableDefId}, {oldColumn}, {methodologyId},
-                    CONCAT(N'OLD_', ROW_NUMBER() OVER (ORDER BY (SELECT NULL))), N'{"{}"}', 1
-             FROM sys.all_columns a CROSS JOIN sys.all_columns b
+             SELECT c.TableDefId, c.Id, {methodologyId}, {output}, N'{"{}"}', 1
+             FROM cfg.ColumnDef c
+             WHERE c.TableDefId = {columns.Document.TableDefId} AND c.Code LIKE N'OLD[_]%'
              """).ConfigureAwait(false);
-        Assert.Equal(count, inserted);
+        Assert.Equal(ManyBindings, inserted);
     }
 
     /// <summary>Active bindings of the methodology on the output columns of the live table.</summary>
