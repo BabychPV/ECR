@@ -10,7 +10,8 @@ import { apiFetch, EcrApiError, isSessionClosed, type RequiredInputCell } from '
 import { usePagedSlice } from './paging/usePagedSlice';
 import { rowLabelsOf } from './paging/pageFetch';
 import { usePagedTotals } from './paging/usePagedTotals';
-import { useServerQuery } from './paging/useServerQuery';
+import type { ManualCell } from './paging/manualCells';
+import { loadQueryModule, useServerQuery } from './paging/useServerQuery';
 import { ensureRows, loadedSliceOf, PlaceholderCellClass, sliceForRows } from './paging/pagedRows';
 import './paging/placeholderRows.css';
 import { queryKeys } from '@/api/queryKeys';
@@ -76,7 +77,6 @@ import {
   manualCellHint,
   manualCellOf,
   overrideIntentOf,
-  manualIndexOf,
   restorableCellsIn,
   splitOverrideEdits,
 } from './formulaOverride';
@@ -269,6 +269,7 @@ import {
   requestCellNavigation,
   revealGridCell,
   type CellNavigationRequest,
+  type CellNavigationTarget,
 } from './cellNavigation';
 import { GridFormulaBar } from './GridFormulaBar';
 import { GridStatusBar } from './GridStatusBar';
@@ -276,7 +277,6 @@ import { useOutOfWindowMarks } from './outOfWindowMarks';
 import {
   columnTotals,
   isTotalableColumn,
-  totalOfColumn,
   isTotalsRow,
   totalsRow,
   type ColumnTotal,
@@ -579,8 +579,10 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   // one page: the local engine, 0 server requests, edited values come from `queryContextRef`. A longer one: the server (`useServerQuery`).
   const [tableQuery, setTableQuery] = useTableQueryState(tableDefId);
   const columnNames = useRef<(columnCode: string) => string>((code) => code);
-  const serverQuery = useServerQuery(documentId, tableInstanceId, periodKey, tableQuery, setTableQuery, (code) => columnNames.current(code));
-  const { change: changeQuery, long: longTable } = serverQuery;
+  // ✎ D-461: «Only rows with manual values»: a table of one page - a VIEW of its slice (`baseView`), a longer one - the server's.
+  const [manualOnly, setManualOnly] = useState(false);
+  const serverQuery = useServerQuery(documentId, tableInstanceId, periodKey, tableQuery, setTableQuery, (code) => columnNames.current(code), manualOnly, setManualOnly);
+  const { change: changeQuery, long: longTable, locate: locateRow } = serverQuery;
   const paged = usePagedSlice(documentId, tableInstanceId, periodKey, { hidden, view: serverQuery.view });
   columnNames.current = (code) => paged.data?.columns.find((column) => column.code === code)?.header ?? code;
   const slice = paged.frame;
@@ -589,31 +591,18 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   // cell); the filter is a VIEW of the slice (`view`), not a second cache: everything that addresses rows by index (selection,
   // paste, colour, "Restore formula", navigation) works with the same rows the grid shows. Writing is
   // by `rowKey`, so it does not touch hidden rows. Without manual cells the filter has no effect.
-  const [manualOnly, setManualOnly] = useState(false);
   const fullSlice = paged.data;
   // The rows in the grid's order before the "manual values" filter: a long table under a query — the server's view of it.
   const listed = useMemo(
     () => (paged.view === undefined || fullSlice === undefined ? fullSlice : asViewOf(paged.view, fullSlice)),
     [paged.view, fullSlice],
   );
-  const manualIndex = useMemo(() => manualIndexOf(fullSlice), [fullSlice]);
-  const filteringManual = manualOnly && manualIndex.rowKeys.size > 0;
-  const baseView = useMemo(
-    () =>
-      listed === undefined || !filteringManual
-        ? listed
-        : { ...listed, rows: listed.rows.filter((row) => manualIndex.rowKeys.has(row.rowKey)) },
-    [listed, filteringManual, manualIndex],
-  );
-  // Paging: grid row index → position in the listed order (pages are addressed by position); `null` - the same.
-  const viewPositions = useMemo(() => {
-    if (listed === undefined || !filteringManual) return null;
-    const positions: number[] = [];
-    listed.rows.forEach((row, at) => {
-      if (manualIndex.rowKeys.has(row.rowKey)) positions.push(at);
-    });
-    return positions;
-  }, [listed, filteringManual, manualIndex]);
+  const manualRows = useMemo(() => {
+    const manual = manualOnly && !longTable ? listed?.formulaOverride?.manualCells : undefined;
+    return manual === undefined || listed === undefined ? [] : listed.rows.filter((row) => listed.columns.some((column) => `${row.rowKey}:${column.code}` in manual));
+  }, [listed, longTable, manualOnly]);
+  const filteringManual = manualRows.length > 0;
+  const baseView = useMemo(() => (listed === undefined || !filteringManual ? listed : { ...listed, rows: manualRows }), [listed, filteringManual, manualRows]);
   const queryContextRef = useRef<QueryContext>({});
   const filterRowsRef = useRef<HTMLDivElement>(null);
   const queryEngine = useTableQueryEngine(!isEmptyQuery(tableQuery));
@@ -1216,6 +1205,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
     setBatchConfirm(null);
     setOverrideRequest(null);
     setManualOnly(false);
+    manualCursor.current = null;
 
     // ⚠ Selection also belongs to THIS slice: row index 50 in another table
     // points to other data, and a paste would start from a foreign anchor.
@@ -1269,30 +1259,34 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   const [hiddenTarget, setHiddenTarget] = useState<CellNavigationRequest | null>(null);
   const [replayTarget, setReplayTarget] = useState<CellNavigationRequest | null>(null);
   const replaySeq = useRef(-1_000_000);
+  const goTo = useCallback((target: CellNavigationTarget & { readonly position?: number }) => {
+    replaySeq.current -= 1;
+    setReplayTarget({ ...target, seq: replaySeq.current });
+  }, []);
   const serverOrder = serverQuery.view?.order;
   const hiddenByFilter = useCallback(
     (rowKey: string): boolean =>
-      tableQuery.filters.length > 0 &&
-      (serverOrder !== undefined ? !serverOrder.includes(rowKey) : baseView !== undefined && cellCoordinateOf(baseView, false, rowKey, null) !== null),
-    [tableQuery.filters.length, baseView, serverOrder],
+      (tableQuery.filters.length > 0 || manualOnly) &&
+      (serverOrder !== undefined ? !serverOrder.includes(rowKey) : listed !== undefined && cellCoordinateOf(listed, false, rowKey, null) !== null),
+    [tableQuery.filters.length, manualOnly, listed, serverOrder],
   );
   const showHiddenRow = useCallback(() => {
     if (hiddenTarget === null) return;
     setTableQuery({ ...tableQuery, filters: [] });
-    replaySeq.current -= 1;
-    setReplayTarget({ ...hiddenTarget, seq: replaySeq.current });
+    setManualOnly(false);
+    goTo(hiddenTarget);
     setHiddenTarget(null);
-  }, [hiddenTarget, tableQuery, setTableQuery]);
+  }, [hiddenTarget, tableQuery, setTableQuery, goTo]);
   const dismissHiddenRow = useCallback(() => setHiddenTarget(null), []);
   const hiddenRowText = useMemo(() => {
-    if (hiddenTarget === null || hiddenTarget.rowKey === null || tableQuery.filters.length === 0 || fullSlice === undefined) return null;
+    if (hiddenTarget === null || hiddenTarget.rowKey === null || (tableQuery.filters.length === 0 && !manualOnly) || fullSlice === undefined) return null;
     const index = fullSlice.rows.findIndex((row) => row.rowKey === hiddenTarget.rowKey);
 
     // A long table: the row may be on a page never loaded.
     if (index < 0) return longTable ? t('grid.rowUnnamed', { mark: hiddenTarget.rowKey.slice(-4) }) : null;
 
     return fullSlice.rows[index]?.label ?? `#${String(index + 1)}`;
-  }, [hiddenTarget, tableQuery.filters.length, fullSlice, longTable]);
+  }, [hiddenTarget, tableQuery.filters.length, manualOnly, fullSlice, longTable]);
 
   // ⚠ Client marks are separate from the slice: the server knows neither about unsaved
   // edits nor that a value was rounded on paste right here.
@@ -1687,10 +1681,9 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   // ✎ Paging: local sums are exact only over the whole table. Until every row is here the totals are the server's (own request after
   // the first screen, own edits added on top); ⛔ a sum of the loaded pages is never shown - a wrong number, not a partial one.
   // ✎ A filtered long table: the totals of ITS data rows, which the caption says (`totalsCaption`) — never the whole table's without a word.
-  const filteredView = serverQuery.view !== null && serverQuery.view.query.filters.length > 0 ? serverQuery.view : null;
+  const filteredView = serverQuery.view !== null && (serverQuery.view.query.filters.length > 0 || serverQuery.view.manualToken !== null) ? serverQuery.view : null;
   const serverTotals = usePagedTotals(documentId, tableInstanceId, periodKey, paged.frame.data, hidden, filteredView);
-  // The "manual values" filter knows only the loaded rows: no totals of it.
-  const totalsStatus = serverTotals === null ? 'local' : filteringManual ? 'unavailable' : paged.complete && filteredView === null ? 'local' : serverTotals.status;
+  const totalsStatus = serverTotals === null ? 'local' : paged.complete && filteredView === null ? 'local' : serverTotals.status;
   const totals = useMemo<ReadonlyMap<string, ColumnTotal>>(() => {
     if (totalsStatus === 'local') return totalsData === undefined ? new Map() : columnTotals(totalsData, { pending, overrides });
 
@@ -1743,19 +1736,13 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   staleRowsRef.current = staleRows;
   const staleCount = staleRows.size;
   const staleRowsDescriptionId = `ecr-row-stale-${String(tableInstanceId)}`;
-  const shownSum = useMemo(() => {
-    if (view === undefined || queryView.result === null || queryView.busy) return null;
-    const code = [...tableQuery.filters.map((f) => f.col), ...tableQuery.sort.map((x) => x.col)].find((c) =>
-      view.columns.some((column) => column.code === c && isTotalableColumn(column)),
-    );
-    const column = view.columns.find((item) => item.code === code);
-    if (column === undefined) return null;
-    // A long table: the server's sum (summing the loaded rows would give a wrong number, not a partial one).
-    const total = longTable ? totals.get(column.code) : totalOfColumn(view, column, { pending: deferredPending, overrides });
-    if (longTable && total === undefined) return null;
-
-    return { header: column.header, sum: total?.sum ?? '0', shown: queryView.result.matched, total: queryView.result.total };
-  }, [longTable, totals, view, queryView.result, queryView.busy, tableQuery, deferredPending, overrides]);
+  const shownSum = useMemo(
+    () =>
+      view === undefined || queryView.result === null || queryView.busy
+        ? null
+        : { view, query: tableQuery, result: queryView.result, totals: longTable ? totals : null, overlay: { pending: deferredPending, overrides } },
+    [longTable, totals, view, queryView.result, queryView.busy, tableQuery, deferredPending, overrides],
+  );
   queryContextRef.current = {
     pending,
     overrides,
@@ -2413,14 +2400,10 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
       // ⛔ Paging: the pages were read again while the editor was open (somebody added a row), and this row is not back yet: it is read
       // and the value applied then. Before, the typed value vanished without a word.
       if (table === undefined && signal.rowKey !== '' && signal.untouched !== true && !rowIndexOf(data).has(signal.rowKey)) {
-        const at = { tableInstanceId, periodKey };
-        void ensureRows(queryClient, documentId, at, [signal.rowKey]).then(() => {
-          if (gridContainer.current === null) return;
-          const loaded = loadedSliceOf(queryClient, at);
-          // Deleted meanwhile (or the table is gone): said, with the value - never another round.
-          if (loaded === undefined || !rowIndexOf(loaded).has(signal.rowKey)) showWarning(t('grid.editRowGone', { value: signal.raw }));
-          else applyEditedValueRef.current(signal, loaded);
-        }, showApiError);
+        void loadQueryModule().then((module) =>
+          module.applyLate(queryClient, documentId, { tableInstanceId, periodKey }, signal, () => gridContainer.current !== null, (loaded) => {
+            applyEditedValueRef.current(signal, loaded);
+          }), showApiError);
         return null;
       }
 
@@ -3078,17 +3061,17 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
         applyHistory(edits);
         return;
       }
-      const at = { tableInstanceId, periodKey };
+      const undoStep = (): void => {
+        history.current[direction === 'undo' ? 'redo' : 'undo']();
+        touchHistory();
+      };
       historyLoading.current = true;
-      void ensureRows(queryClient, documentId, at, missing)
+      void loadQueryModule()
         .then(
-          () => {
-            // The grid may have been left meanwhile: nothing is written into a table nobody sees.
-            if (gridContainer.current !== null) applyHistoryRef.current(edits, loadedSliceOf(queryClient, at));
-          },
+          (module) =>
+            module.stepLate(queryClient, documentId, { tableInstanceId, periodKey }, missing, () => gridContainer.current !== null, (loaded) => applyHistoryRef.current(edits, loaded), undoStep),
           (error: unknown) => {
-            history.current[direction === 'undo' ? 'redo' : 'undo']();
-            touchHistory();
+            undoStep();
             showApiError(error);
           },
         )
@@ -3319,16 +3302,9 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
       const visible = node === null ? 1 : pageRowsOf(node, rowSize) + 1;
       const first = Math.max(0, Math.floor(event.detail.coordinate / rowSize));
       const last = first + visible;
-      const positions = viewPositions;
-      if (positions === null) {
-        onViewport(first, last);
-        return;
-      }
-      if (positions.length === 0) return;
-      const shown = positions.slice(Math.min(first, positions.length - 1), last + 1);
-      onViewport(shown[0] ?? 0, shown.at(-1) ?? 0, shown);
+      onViewport(first, last);
     },
-    [onViewport, rowSize, viewPositions],
+    [onViewport, rowSize],
   );
 
   // AN-39/L8-16: a paste 70-250 ms after Enter (macro, scanner) landed in the PREVIOUS cell -
@@ -3508,24 +3484,30 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
     const request = navigateTo ?? replayTarget;
     if (request === null || request.rowKey === null || data === undefined) return;
     // ✎ integ-table-filter-sort: while the lazy filter engine loads the grid shows the UNFILTERED slice — wait for the view.
-    if (!isEmptyQuery(tableQuery) && (longTable ? !serverQuery.current : queryEngine === null || queryView.busy)) return;
+    if (longTable ? !serverQuery.current : !isEmptyQuery(tableQuery) && (queryEngine === null || queryView.busy)) return;
 
     const node = gridContainer.current;
     if (node === null) return;
 
     const labeled = hasRowLabels(data);
-    // ✎ Paging: in a server view the place of every row is known, also of one not loaded yet.
-    const known = serverOrder?.indexOf(request.rowKey) ?? -1;
+    // ✎ Paging: in a server view the place of every row is known, also of one not loaded yet; in the table's order - when it was asked.
+    const known = serverOrder === undefined ? (request.position ?? -1) : serverOrder.indexOf(request.rowKey);
     const found = known < 0 ? null : cellCoordinateOf({ ...data, rows: [{ ...(data.rows[known] ?? data.rows[0]), rowKey: request.rowKey } as TableSliceDto['rows'][number]] }, labeled, request.rowKey, request.columnCode);
-    const coordinate = found === null || filteringManual ? cellCoordinateOf(data, labeled, request.rowKey, request.columnCode) : { ...found, y: known };
+    const coordinate = found === null ? cellCoordinateOf(data, labeled, request.rowKey, request.columnCode) : { ...found, y: known };
     const done = (): void => {
       completeCellNavigation(request.seq);
       setReplayTarget((current) => (current?.seq === request.seq ? null : current));
     };
 
     if (coordinate === null) {
-      setHiddenTarget(hiddenByFilter(request.rowKey) ? request : null);
+      const { rowKey } = request;
+      const behindFilter = hiddenByFilter(rowKey);
+      setHiddenTarget(behindFilter ? request : null);
       done();
+      // The row is on a page not read yet, or gone: the server says which.
+      if (!behindFilter) {
+        void locateRow(rowKey, longTable && request.position === undefined).then((position) => { if (position !== null) goTo({ ...request, position }); }, showApiError);
+      }
       return;
     }
     setHiddenTarget(null);
@@ -3545,7 +3527,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
         if (revealed) publishFocus(tableInstanceId, periodKey, { rowIndex: coordinate.y, columnIndex: coordinate.x });
       })
       .finally(done);
-  }, [navigateTo, replayTarget, data, tableInstanceId, periodKey, tableQuery, queryEngine, queryView.busy, hiddenByFilter, longTable, serverQuery.current, serverOrder, filteringManual]);
+  }, [navigateTo, replayTarget, data, tableInstanceId, periodKey, tableQuery, queryEngine, queryView.busy, hiddenByFilter, longTable, serverQuery.current, serverOrder, goTo, locateRow]);
 
   // ⚠ The timer is separate from the navigation: the request finishes right after focus, and
   // cleaning up the navigation effect would extinguish the highlight before it is seen.
@@ -3557,36 +3539,8 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
     return () => clearTimeout(timer);
   }, [navigated]);
 
-  // ✎ D-461: navigation to the previous/next manual cell (cyclic, in grid order) — by the same path as
-  // navigation from a remark: scroll, focus, highlight.
-  const manualCursor = useRef(-1);
-  const goToManual = useCallback(
-    (step: 1 | -1) => {
-      const cells = manualIndex.cells;
-      const node = gridContainer.current;
-      if (cells.length === 0 || data === undefined || node === null) return;
-
-      const from = manualCursor.current < 0 && step < 0 ? 0 : manualCursor.current;
-      const next = (((from + step) % cells.length) + cells.length) % cells.length;
-      const cell = cells[next];
-      if (cell === undefined) return;
-
-      const coordinate = cellCoordinateOf(data, hasRowLabels(data), cell.rowKey, cell.columnCode);
-      if (coordinate === null) {
-        if (tableDefId !== undefined && hiddenByFilter(cell.rowKey)) setHiddenTarget({ tableDefId, rowKey: cell.rowKey, columnCode: cell.columnCode, seq: 0 });
-        return;
-      }
-
-      manualCursor.current = next;
-      setNavigated({ key: cellKey(cell.rowKey, cell.columnCode), seq: -1 - next });
-      void revealGridCell(node, coordinate, pinnedStartRef.current)
-        .then((revealed) => {
-          if (revealed) publishFocus(tableInstanceId, periodKey, { rowIndex: coordinate.y, columnIndex: coordinate.x });
-        })
-        .catch(() => undefined);
-    },
-    [manualIndex, data, tableInstanceId, periodKey, tableDefId, hiddenByFilter],
-  );
+  // ✎ D-461: the manual cell the ‹ › steps of the «View» menu stand on (`GridViewMenu`); the jump is the one of a remark (`goTo`).
+  const manualCursor = useRef<ManualCell | null>(null);
 
   // ⚠ `FR-14.26`: the spinner on the button — only after 100 ms of the action, not from the first frame.
   const saveLoading = usePendingLoading(isPending);
@@ -3823,11 +3777,13 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
                 frozenOverride={frozenOverride}
                 onFrozenChange={setFrozenOverride}
                 manualFilter={fullSlice?.formulaOverride !== null && fullSlice?.formulaOverride !== undefined}
-                filteringManual={filteringManual}
+                filteringManual={longTable ? manualOnly : filteringManual}
                 manualOnly={manualOnly}
-                manualCount={manualIndex.cells.length}
-                onToggleManual={() => setManualOnly((on) => !on)}
-                onStepManual={goToManual}
+                slice={longTable ? null : fullSlice}
+                table={{ documentId, tableInstanceId, periodKey }}
+                onToggleManual={() => (longTable ? serverQuery.filterManual : setManualOnly)(!manualOnly)}
+                manualCursor={manualCursor}
+                onGoTo={(cell) => goTo({ tableDefId: tableDefId ?? 0, ...cell })}
                 canResetWidths={Object.keys(widths).length > 0}
                 onResetWidths={resetColumnWidths}
               />

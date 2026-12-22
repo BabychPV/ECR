@@ -58,8 +58,6 @@ let answers: number[] = [];
 let keysFail = false;
 /** Rows deleted on the server: `by-keys` does not return them. */
 let deleted = new Set<string>();
-/** Cells with a manual value over the formula. */
-let manual: string[] = [];
 /** First rows of the pages asked by position. */
 let pagesAsked: number[] = [];
 
@@ -74,7 +72,6 @@ function changedByOther(rowKey: string, value: string): void {
 function sliceOf(rowKeys: readonly string[]): TableSliceDto {
   return {
     cellConfirmations: confirmations, cellPermissions: {}, periodKey: Period, tableInstanceId: 1,
-    ...(manual.length === 0 ? {} : { formulaOverride: { canOverride: true, overridableColumns: ['V'], overridableCells: [], manualCells: Object.fromEntries(manual.filter((key) => rowKeys.includes(key.split(':')[0] ?? '')).map((key) => [key, { reason: 'a', setBy: 'x', setAt: '2026-09-30T10:00:00Z' }])) } }),
     columns: [{
       id: 1, code: 'V', header: 'Value', dataType: 'Decimal', defaultValue: null, displayFormat: null, isReadOnly: false,
       isRequired: false, isRequiredByMethodology: false, lookupRegistryDefId: null, ordinal: 1, unitId: null, unitSymbol: null,
@@ -120,7 +117,6 @@ beforeEach(() => {
   answers = [];
   keysFail = false;
   deleted = new Set();
-  manual = [];
   pagesAsked = [];
   notes.warnings.length = 0;
   notes.errors = 0;
@@ -426,25 +422,6 @@ describe('DocumentGrid, a long table: every save says which value the person saw
 
     expect(notes.warnings).toHaveLength(1);
     expect(sent).toEqual([]);
-  });
-
-  it('«only rows with manual values», two of them at both ends of the table: the pages between them are not read', async () => {
-    manual = ['R4:V', 'R480:V'];
-    await show();
-    await scrollTo(479);
-    await wait(200);
-    const before = pagesAsked.length;
-    fireEvent.click(document.querySelector('[data-grid-view-menu]') as HTMLElement);
-    await waitFor(() => expect(document.querySelector('[data-manual-only-toggle]')).not.toBeNull());
-    fireEvent.click(document.querySelector('[data-manual-only-toggle]') as HTMLElement);
-    await waitFor(() => expect(props.source?.map((row) => row.__rowKey)).toEqual(['R4', 'R480']));
-    await act(async () => {
-      props.onViewportscroll?.(new CustomEvent('viewportscroll', { detail: { dimension: 'rgRow', coordinate: 0 } }));
-      await Promise.resolve();
-    });
-    await wait(400);
-
-    expect(pagesAsked.slice(before)).toEqual([]);
   });
 
   it('a retry goes with the seen value again; «Keep mine» with the one the panel showed, also when the page has left the cache', async () => {

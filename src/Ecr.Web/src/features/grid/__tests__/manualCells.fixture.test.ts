@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { TableSliceDto } from '@/api/types';
-import { manualIndexOf } from '../formulaOverride';
+import { manualIndexOf } from '../manualIndex';
 
 /**
  * One rule for both ends: which cells are manual and in what order they are walked. The fixture is run here against `manualIndexOf`

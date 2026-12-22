@@ -50,7 +50,7 @@ describe('GridStatusBar', () => {
     expect(screen.getByTestId('grid-status-size').textContent).toBe('⟦grid.status.size (rows=2, columns=2)⟧');
   });
 
-  it('діапазон чисел — Average · Count · Sum; виділення іншого зрізу не чіпає', () => {
+  it('діапазон чисел — Average · Count · Sum; виділення іншого зрізу не чіпає', async () => {
     show();
 
     act(() => {
@@ -61,7 +61,7 @@ describe('GridStatusBar', () => {
     act(() => {
       publishSelection(9, 202610, { fromRow: 0, toRow: 1, fromColumn: 0, toColumn: 1 });
     });
-    expect(screen.getByTestId('grid-status-count').textContent).toContain('3');
+    expect((await screen.findByTestId('grid-status-count')).textContent).toContain('3');
     expect(screen.getByTestId('grid-status-sum').textContent).toContain('6');
     expect(screen.getByTestId('grid-status-average').textContent).toContain('2');
   });
@@ -70,7 +70,7 @@ describe('GridStatusBar', () => {
    * ⛔ C1-05: the selection sum was computed on EVERY render of the parent. A repaint with the same inputs
    * (selection, slice, columns, rows unchanged) must not recompute anything.
    */
-  it('перемальовка батька з тими самими входами не перераховує підсумок виділення', () => {
+  it('перемальовка батька з тими самими входами не перераховує підсумок виділення', async () => {
     const columns = [{ prop: 'A' }, { prop: 'B' }];
     // A new element on every call (like a parent repaint), the inputs are the same references.
     const tree = (): JSX.Element => (
@@ -82,7 +82,7 @@ describe('GridStatusBar', () => {
     act(() => {
       publishSelection(9, 202610, { fromRow: 0, toRow: 1, fromColumn: 0, toColumn: 1 });
     });
-    expect(screen.getByTestId('grid-status-sum').textContent).toContain('6');
+    expect((await screen.findByTestId('grid-status-sum')).textContent).toContain('6');
 
     vi.mocked(selectionStats).mockClear();
     view.rerender(tree());

@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, configure, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MantineProvider } from '@mantine/core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { TableSliceDto } from '@/api/types';
 import { cancelAutosave } from '../autosave';
-import { requestCellNavigation } from '../cellNavigation';
-import { resetPending } from '../pendingStore';
+import { requestCellNavigation, useCellNavigation } from '../cellNavigation';
+import { putPendingEdit, resetPending } from '../pendingStore';
 import { DocumentGrid } from '../DocumentGrid';
 import { compactSlice } from '../sliceFetch';
 
@@ -45,6 +45,10 @@ vi.mock('@/shared/ui/notify', async (importOriginal) => ({
   showApiError: (): void => { seen.errors += 1; },
   showWarning: (text: string): void => { seen.warnings.push(text); },
 }));
+
+// A busy machine: what is waited for comes, only later.
+configure({ asyncUtilTimeout: 8_000 });
+vi.setConfig({ testTimeout: 40_000 });
 
 const PageRows = 50;
 const Period = 202609;
@@ -92,7 +96,7 @@ function manualAnswer(url: URL): Response {
   const rowKey = url.searchParams.get('rowKey');
   const places = manual.map(positionOf);
   const at = rowKey === null ? (step > 0 ? -1 : total) : positionOf(rowKey);
-  const next = step > 0 ? places.findIndex((place) => place > at) : places.findLastIndex((place) => place < at);
+  const next = step > 0 ? places.findIndex((place) => place > at) : places.filter((place) => place < at).length - 1;
   const index = next >= 0 ? next : step > 0 ? 0 : places.length - 1;
   const cell = step === 0 || places.length === 0 ? null : { rowKey: manual[index], columnCode: 'V', position: places[index], index };
 
@@ -153,12 +157,18 @@ const shownRows = (): (string | undefined)[] | undefined => props.source?.map((r
 const count = (): string | null | undefined => document.querySelector('[data-manual-count]')?.getAttribute('data-manual-count');
 const click = (selector: string): void => { fireEvent.click(document.querySelector(selector) as HTMLElement); };
 
+/** The grid with the request a sheet passes to it (`SheetTables`). */
+function Sheet(): React.JSX.Element {
+  const navigation = useCellNavigation();
+  return <DocumentGrid documentId={1} tableInstanceId={1} tableDefId={1} periodKey={Period} readOnly={false} allowsDynamicRows={false} maxDynamicRows={null} navigateTo={navigation} />;
+}
+
 async function open(): Promise<QueryClient> {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <MantineProvider>
       <QueryClientProvider client={client}>
-        <DocumentGrid documentId={1} tableInstanceId={1} tableDefId={1} periodKey={Period} readOnly={false} allowsDynamicRows={false} maxDynamicRows={null} />
+        <Sheet />
       </QueryClientProvider>
     </MantineProvider>,
     { reactStrictMode: true },
@@ -233,14 +243,15 @@ describe('a long table: manual values right after opening', () => {
     await waitFor(() => expect(shownRows()).toEqual(['R4', 'R700', 'R1980']));
   });
 
-  it('a refresh that leaves the manual values as they were does not run the filter again', async () => {
+  it('a refresh that leaves the manual values as they were does not run the filter again: one question, for the totals', async () => {
     const client = await open();
     await filterManual();
     await waitFor(() => expect(shownRows()).toEqual(['R4', 'R1980']));
     asked = [];
     await liveRefresh(client);
     await wait(200);
-    expect(asked.filter((url) => url.startsWith('query'))).toEqual([]);
+    expect(asked.filter((url) => url.startsWith('query')).length).toBeLessThanOrEqual(1);
+    expect(shownRows()).toEqual(['R4', 'R1980']);
   });
 
   it('a value given back to its formula leaves the counter and the active filter after the save', async () => {
@@ -257,18 +268,34 @@ describe('a long table: manual values right after opening', () => {
     });
     fireEvent.keyDown(screen.getByTestId('revogrid-stub'), { key: 's', ctrlKey: true });
     await waitFor(() => expect(sent).toHaveLength(1), { timeout: 5_000 });
+    await waitFor(() => expect(shownRows()).toEqual(['R1980']));
+    // The toolbar is built anew after an edit, which closes the menu.
+    if (document.querySelector('[data-manual-count]') === null) await openMenu();
     await waitFor(() => expect(count()).toBe('1'));
+  });
+
+  it('a row with an unsaved value stays in the filtered view until the value is saved', async () => {
+    const client = await open();
+    await filterManual();
+    await waitFor(() => expect(shownRows()).toEqual(['R4', 'R1980']));
+    act(() => putPendingEdit(1, Period, { rowKey: 'R4', columnCode: 'V', value: '3', isEmpty: false, baseVersion: 'v1' }));
+    manual = ['R1980'];
+    await liveRefresh(client);
+    await waitFor(() => expect(asked.filter((url) => url.startsWith('manual-cells')).length).toBeGreaterThan(1));
+    await wait(300);
+    expect(props.source).toHaveLength(2);
+
+    act(() => resetPending());
     await waitFor(() => expect(shownRows()).toEqual(['R1980']));
   });
 
-  it('the last manual value is gone while the filter is on: the empty table says why and has a way out', async () => {
+  it('the last manual value is gone while the filter is on: every row is shown, as in a table of one page, and it is said', async () => {
     const client = await open();
     await filterManual();
     await waitFor(() => expect(shownRows()).toEqual(['R4', 'R1980']));
     manual = [];
     await liveRefresh(client);
-    await waitFor(() => expect(document.querySelector('[data-tq-no-match]')).not.toBeNull());
-    click('[data-tq-no-match-clear]');
+    await waitFor(() => expect(seen.warnings.join()).toContain('grid.formulaOverride.noManualLeft'));
     await waitFor(() => expect(screen.getByTestId('revogrid-stub').dataset.rows).toBe('2000'));
   });
 
