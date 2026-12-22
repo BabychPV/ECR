@@ -177,6 +177,9 @@ public sealed partial class DocumentVersionMigrationTests
         /// <summary><c>true</c> - like the queue in the database: a job is queued in the transaction of the caller.</summary>
         public bool EnlistsInCallerTransaction { get; init; }
 
+        /// <summary><c>true</c> - like the queue in the database: the months of a document are one job.</summary>
+        public bool MergesCascadePeriods { get; init; }
+
         /// <summary>Called with the target at the moment a job is queued.</summary>
         public Action<string?>? OnEnqueue { get; init; }
 

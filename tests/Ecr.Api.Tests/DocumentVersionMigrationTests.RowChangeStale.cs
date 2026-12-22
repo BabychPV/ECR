@@ -21,7 +21,8 @@ namespace Ecr.Api.Tests;
 /// fx-migration-rowchange-audit, the rule after a migration: every affected result is either recalculated, or marked out of
 /// date and queued. An added row and a removed row that had a result are journalled, the results of the document x period are
 /// stale (<c>StaleResultsQuery.Documents</c>), and the migration queues the affected documents even when no formula changed. A
-/// removed row without a result marks nothing. Closed periods are not queued; approved sheets are not recalculated.
+/// removed row without a result marks nothing, but its month is queued: a formula may count the rows. Closed periods are not queued;
+/// approved sheets are not recalculated.
 /// </summary>
 /// <remarks>
 /// Mutation proof (local, not committed): drop the row branch after the commit in <c>MigrateDocumentVersionHandler</c> - the
@@ -63,7 +64,8 @@ public sealed partial class DocumentVersionMigrationTests
 
     /// <summary>
     /// A removed row never holds a value (the migration is refused, <c>dataLoss</c>). It marks the month only when the current run
-    /// has a result of that row; an empty row nobody calculated marks and queues nothing (coordinator decision, #1449).
+    /// has a result of that row. A month that may be recalculated is queued in every case: a formula may count the rows of the table
+    /// (coordinator decision, #1449).
     /// </summary>
     /// <param name="result">Whose result the current run holds.</param>
     [Theory]
@@ -104,12 +106,115 @@ public sealed partial class DocumentVersionMigrationTests
                 .Select(r => r.IsDeleted).SingleAsync().ConfigureAwait(true));
             Assert.Equal(marked ? 1 : 0, (await RowJournalAsync(db, s.Doc.DocumentId).ConfigureAwait(true)).Count);
             Assert.Equal(marked, await ResultsStaleAsync(db, s).ConfigureAwait(true));
-            Assert.Equal(marked, jobs.Calls.Any(c => c.JobType == typeof(IRecalculationJob)));
+            Assert.Equal(
+                [CalculationTrigger.AutoTargetOf(s.Doc.DocumentId, s.Doc.PeriodKey)],
+                jobs.Calls.Where(c => c.JobType == typeof(IRecalculationJob)).Select(c => c.TargetKey));
         }
         finally
         {
             await SupersedeRunsAsync(db, s).ConfigureAwait(true);
         }
+    }
+
+    /// <summary>
+    /// The target version has no row R2, an empty row without a number; the formula of both versions counts the rows of the table.
+    /// The queued job runs for real: the number is right, and nothing was marked.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-stale-on-row-delete")]
+    public async Task Empty_row_removed_by_the_migration_recalculates_a_formula_that_counts_the_rows()
+    {
+        var s = await ArrangeAsync(Target.OnlyLabels).ConfigureAwait(true);
+        await ProjectWindowAsync(s, open: true).ConfigureAwait(true);
+        var counted = await AddFormulaSheetAsync(
+            s, "CNT", expression: "COUNT([T_CNT].[R1:R3].[N_CNT])", sourceRows: ["R1", "R2", "R3"], targetRows: ["R1", "R3"], emptyRow: "R2")
+            .ConfigureAwait(true);
+
+        await MigrateAndRecalculateAsync(s).ConfigureAwait(true);
+
+        await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
+        Assert.Equal([2m, 2m], await FormulaValuesAsync(db, s, counted).ConfigureAwait(true));
+        Assert.Empty(await RowJournalAsync(db, s.Doc.DocumentId).ConfigureAwait(true));
+    }
+
+    /// <summary>A month that may not be recalculated: an empty row removed from it is neither marked nor queued.</summary>
+    /// <param name="month">State of the month at the migration.</param>
+    [Theory]
+    [InlineData("draft")]
+    [InlineData("closed")]
+    [InlineData("approved")]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-stale-on-row-delete")]
+    public async Task Empty_row_removed_from_a_month_that_may_not_be_recalculated_does_nothing(string month)
+    {
+        var approved = month == "approved";
+        var s = await ArrangeAsync(Target.OnlyLabels, submitted: approved, approved: approved).ConfigureAwait(true);
+        if (month != "draft")
+        {
+            await ProjectWindowAsync(s, open: month != "closed").ConfigureAwait(true);
+        }
+
+        var counted = await AddFormulaSheetAsync(
+            s, "CNT", sourceRows: ["R1", "R2", "R3"], targetRows: ["R1", "R3"], emptyRow: "R2", included: !approved).ConfigureAwait(true);
+        await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
+        var version = await ResultVersionAsync(db).ConfigureAwait(true);
+        try
+        {
+            await ResultRunAsync(db, s, version, DateTime.UtcNow.AddHours(-1)).ConfigureAwait(true);
+
+            var jobs = await MigrateRecordingJobsAsync(s).ConfigureAwait(true);
+
+            Assert.Equal(2, await db.TableRows.AsNoTracking()
+                .CountAsync(r => r.PeriodKeyValue == s.Doc.PeriodKey.Value && r.TableInstanceId == counted.InstanceId && !r.IsDeleted)
+                .ConfigureAwait(true));
+            Assert.False(await ResultsStaleAsync(db, s).ConfigureAwait(true));
+            Assert.Empty(await RowJournalAsync(db, s.Doc.DocumentId).ConfigureAwait(true));
+            Assert.DoesNotContain(jobs.Calls, c => c.JobType == typeof(IRecalculationJob));
+        }
+        finally
+        {
+            await SupersedeRunsAsync(db, s).ConfigureAwait(true);
+        }
+    }
+
+    /// <summary>
+    /// One migration removes an empty row in two months and adds a row in the first of them. A queue that merges months gets one job
+    /// of the document with both months; only the added row is journalled, and the project keeps nothing of the migration in progress.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-stale-on-row-delete")]
+    public async Task Rows_added_and_empty_rows_removed_in_several_months_queue_one_job_per_document()
+    {
+        var s = await ArrangeAsync(Target.DropsRow2).ConfigureAwait(true);
+        var second = await new TestDocumentBuilder(sql.ConnectionString)
+            .AddPeriodInstanceAsync(s.Doc, new PeriodKey(s.Doc.PeriodKey.Value + 1)).ConfigureAwait(true);
+        await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
+        for (var i = 0; i < second.RowIds.Count; i++)
+        {
+            // As in a real fixed table: the row of the document refers to the row of the template.
+            var (rowId, rowDefId) = (second.RowIds[i], s.Doc.RowDefIds[i]);
+            await db.Database.ExecuteSqlInterpolatedAsync(
+                $"UPDATE doc.TableRow SET RowDefId = {rowDefId} WHERE PeriodKey = {second.PeriodKey.Value} AND Id = {rowId};").ConfigureAwait(true);
+        }
+
+        await ProjectWindowAsync(s, open: true).ConfigureAwait(true);
+        _ = await AddFormulaSheetAsync(s, "ADDS", sourceRows: ["R1"], targetRows: ["R1", "R2"]).ConfigureAwait(true);
+
+        var jobs = await MigrateRecordingJobsAsync(s, new TailRecordingScheduler { MergesCascadePeriods = true }).ConfigureAwait(true);
+
+        var job = Assert.Single(jobs.Calls, c => c.JobType == typeof(IRecalculationJob));
+        Assert.Equal(CalculationTrigger.SourceCascadeTargetOf(s.Doc.DocumentId, s.Doc.PeriodKey.Year), job.TargetKey);
+        Assert.Contains(
+            $"\"CascadePeriods\":[{s.Doc.PeriodKey.Value},{second.PeriodKey.Value}]",
+            System.Text.Json.JsonSerializer.Serialize(job.Payload), StringComparison.Ordinal);
+        Assert.Contains("/R2/1/VersionMigration/0", Assert.Single(await RowJournalAsync(db, s.Doc.DocumentId).ConfigureAwait(true)), StringComparison.Ordinal);
+        Assert.Null(await db.Projects.AsNoTracking()
+            .Where(p => p.Id == s.Doc.ProjectId).Select(p => p.ExternalSettingsJson).SingleAsync().ConfigureAwait(true));
     }
 
     /// <summary>A closed period is recalculated only while the project window is open: outside it nothing is queued.</summary>
@@ -321,9 +426,9 @@ public sealed partial class DocumentVersionMigrationTests
     }
 
     /// <summary>Applies the migration with a scheduler that only records what is queued.</summary>
-    private async Task<TailRecordingScheduler> MigrateRecordingJobsAsync(Scenario s)
+    private async Task<TailRecordingScheduler> MigrateRecordingJobsAsync(Scenario s, TailRecordingScheduler? scheduler = null)
     {
-        var jobs = new TailRecordingScheduler();
+        var jobs = scheduler ?? new TailRecordingScheduler();
         using var baseApp = new EcrApiFactory(sql);
         using var app = baseApp.WithWebHostBuilder(
             builder => builder.ConfigureTestServices(services => Install(services, jobs, probe: null)));
@@ -413,11 +518,13 @@ public sealed partial class DocumentVersionMigrationTests
 
     /// <summary>
     /// Adds the sheet to both versions and to the document; every formula cell holds 5, a number the recalculation replaces.
-    /// A sheet that is not in the target version has rows without values (otherwise the migration refuses: data loss).
+    /// A sheet that is not in the target version has rows without values (otherwise the migration refuses: data loss), and so has
+    /// the row <paramref name="emptyRow"/>.
     /// </summary>
     private async Task<FormulaSheet> AddFormulaSheetAsync(
         Scenario s, string code, bool approved = false, bool inTarget = true, string expression = "2 * 21",
-        string[]? sourceRows = null, string[]? targetRows = null, bool included = true, string? targetExpression = null)
+        string[]? sourceRows = null, string[]? targetRows = null, bool included = true, string? targetExpression = null,
+        string? emptyRow = null)
     {
         await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
         var rows = sourceRows ?? ["R1"];
@@ -445,7 +552,7 @@ public sealed partial class DocumentVersionMigrationTests
                 INSERT doc.TableRow (PeriodKey, Id, TableInstanceId, RowKey, RowDefId, Ordinal, IsDeleted, IsOrphaned, ModifiedAt)
                 VALUES ({period}, {firstRowId + i}, {instanceId}, {rows[i]}, {source.Rows[i]}, {i + 1}, 0, 0, SYSUTCDATETIME());
                 """).ConfigureAwait(false);
-            if (inTarget)
+            if (inTarget && rows[i] != emptyRow)
             {
                 await db.Database.ExecuteSqlInterpolatedAsync($"""
                     INSERT doc.CellValue (PeriodKey, TableRowId, ColumnDefId, TableDefId, ValueNumeric, IsCalculated, IsEmpty)

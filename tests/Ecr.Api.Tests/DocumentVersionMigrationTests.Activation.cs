@@ -91,6 +91,39 @@ public sealed partial class DocumentVersionMigrationTests
         }
     }
 
+    /// <summary>
+    /// The migration of the draft only removed an empty row: nothing is marked, neither by the migration nor by the activation, but
+    /// the activation queues the month - a formula may count the rows.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-activate-after-version-migration")]
+    public async Task Draft_activated_after_a_migration_that_removed_an_empty_row_is_queued_without_a_mark()
+    {
+        var s = await ArrangeDraftAsync().ConfigureAwait(true);
+        _ = await AddFormulaSheetAsync(
+            s, "CNT", sourceRows: ["R1", "R2", "R3"], targetRows: ["R1", "R3"], emptyRow: "R2").ConfigureAwait(true);
+        await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
+        var version = await ResultVersionAsync(db).ConfigureAwait(true);
+        try
+        {
+            await ResultRunAsync(db, s, version, DateTime.UtcNow.AddHours(-1)).ConfigureAwait(true);
+            var migration = await MigrateRecordingJobsAsync(s).ConfigureAwait(true);
+            Assert.DoesNotContain(migration.Calls, c => c.TargetKey == AutoTarget(s));
+
+            var jobs = await ActivateRecordingJobsAsync(s).ConfigureAwait(true);
+
+            Assert.Single(jobs.Calls, c => c.TargetKey == AutoTarget(s));
+            Assert.Empty(await RowJournalAsync(db, s.Doc.DocumentId).ConfigureAwait(true));
+            Assert.False(await ResultsStaleAsync(db, s).ConfigureAwait(true));
+        }
+        finally
+        {
+            await SupersedeRunsAsync(db, s).ConfigureAwait(true);
+        }
+    }
+
     /// <summary>The queued job runs for real: the formula counts the added row right after the activation.</summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
