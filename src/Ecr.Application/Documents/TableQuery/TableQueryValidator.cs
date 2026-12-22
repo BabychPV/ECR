@@ -85,6 +85,21 @@ public static class TableQueryValidator
         }
     }
 
+    /// <summary>Length of a search text; the text itself goes into no message.</summary>
+    /// <param name="search">Search text.</param>
+    /// <param name="max">Longest allowed.</param>
+    /// <exception cref="BusinessRuleException">422.</exception>
+    public static void CheckSearch(string? search, int max)
+    {
+        if (search?.Length > max)
+        {
+            throw new BusinessRuleException(
+                ErrorCodes.RequestInvalid,
+                $"The search text has {search.Length} characters, the limit is {max}.",
+                new Dictionary<string, object?> { ["messageKey"] = "err.ECR-REQ-0422.tableQuerySearchTooLong", ["max"] = max });
+        }
+    }
+
     private static void Bound(int count, int max)
     {
         if (count > max)

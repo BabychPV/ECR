@@ -46,6 +46,13 @@ public sealed record CompactTableSliceDto(
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public TablePagingDto? Paging { get; init; }
 
+    /// <summary>
+    /// doc-server-paging: page response only - whether ANY live row of the table has a label, also one that is not loaded: the
+    /// client lays the label column out from the first screen and the other columns never shift.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? HasRowLabels { get; init; }
+
     /// <summary>Згортає повний зріз у компактний (ті самі дані, рядки — у тому самому порядку).</summary>
     /// <param name="slice">Повний зріз.</param>
     public static CompactTableSliceDto From(TableSliceDto slice)

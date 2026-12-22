@@ -33,12 +33,12 @@ public sealed class TableTotalsParityTests(PagingDatabase database, ITestOutputH
     [Fact]
     public async Task Totals_equal_the_slice_for_every_mask_with_owner_months_calculated_columns_and_rows()
     {
-        var s = await ArrangeAsync().ConfigureAwait(true);
+        var s = await ArrangeAsync(sql).ConfigureAwait(true);
         var (all, _) = await TableRowsPagingApiTests.ReaderAsync(sql, s.Doc, denyColumn: false).ConfigureAwait(true);
         var (deny, _) = await TableRowsPagingApiTests.ReaderAsync(sql, s.Doc, denyColumn: true).ConfigureAwait(true);
-        var march = await ScopedReaderAsync(s.Doc, Mar, Mar).ConfigureAwait(true);
-        var toNovember = await ScopedReaderAsync(s.Doc, Jan, Nov).ConfigureAwait(true);
-        var denyPredicate = await DenyAsync(s.Doc, s.Doc.ColumnDefIds[0]).ConfigureAwait(true);
+        var march = await ScopedReaderAsync(sql, s.Doc, Mar, Mar).ConfigureAwait(true);
+        var toNovember = await ScopedReaderAsync(sql, s.Doc, Jan, Nov).ConfigureAwait(true);
+        var denyPredicate = await DenyAsync(sql, s.Doc, s.Doc.ColumnDefIds[0]).ConfigureAwait(true);
         using var app = new EcrApiFactory(sql);
         var table = $"/api/v1/documents/{s.Doc.DocumentId}/tables/{s.Doc.TableInstanceId}";
         var seen = new Dictionary<string, Dictionary<string, (decimal Sum, int Count)>>(StringComparer.Ordinal);
@@ -91,7 +91,7 @@ public sealed class TableTotalsParityTests(PagingDatabase database, ITestOutputH
         var counts = new List<int>();
         foreach (var rows in new[] { Rows, 1200 })
         {
-            var s = await ArrangeAsync(rows).ConfigureAwait(true);
+            var s = await ArrangeAsync(sql, rows).ConfigureAwait(true);
             var (user, _) = await TableRowsPagingApiTests.ReaderAsync(sql, s.Doc, denyColumn: false).ConfigureAwait(true);
             using var app = PinnedCaches.Create(sql);
             app.Server.PreserveExecutionContext = true;
@@ -135,14 +135,14 @@ public sealed class TableTotalsParityTests(PagingDatabase database, ITestOutputH
 
     private static readonly AsyncLocal<bool> Measuring = new();
 
-    private sealed record Scenario(TestDocument Doc, Dictionary<string, string> Codes, int Matched);
+    internal sealed record Scenario(TestDocument Doc, Dictionary<string, string> Codes, int Matched);
 
     /// <summary>
     /// March document of a year-layout version: C1 (text), C2, C3 (owner: January, the anchor), M1..M12, <c>Calculated</c> CC11
     /// (November) and CM (March, chosen by the value of C2), a calculation row. Cells of January, March and November name
     /// their period: 1xxx, 3xxx, 11xxx; some are absent, some explicitly empty.
     /// </summary>
-    private async Task<Scenario> ArrangeAsync(int rowCount = Rows)
+    internal static async Task<Scenario> ArrangeAsync(SqlServerFixture sql, int rowCount = Rows)
     {
         var builder = new TestDocumentBuilder(sql.ConnectionString);
         var doc = await builder.BuildAsync(
@@ -261,7 +261,7 @@ public sealed class TableTotalsParityTests(PagingDatabase database, ITestOutputH
     }
 
     /// <summary>Document.View on the project, Deny on one column.</summary>
-    private async Task<string> DenyAsync(TestDocument doc, int columnDefId)
+    internal static async Task<string> DenyAsync(SqlServerFixture sql, TestDocument doc, int columnDefId)
     {
         var (name, _) = await TableRowsPagingApiTests.ReaderAsync(sql, doc, denyColumn: false).ConfigureAwait(false);
         await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
@@ -273,7 +273,7 @@ public sealed class TableTotalsParityTests(PagingDatabase database, ITestOutputH
     }
 
     /// <summary>Document.View on the project, role scope of periods <paramref name="from"/>..<paramref name="to"/>.</summary>
-    private async Task<string> ScopedReaderAsync(TestDocument doc, int from, int to)
+    internal static async Task<string> ScopedReaderAsync(SqlServerFixture sql, TestDocument doc, int from, int to)
     {
         var (name, _) = await TableRowsPagingApiTests.ReaderAsync(sql, doc, denyColumn: false).ConfigureAwait(false);
         await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();

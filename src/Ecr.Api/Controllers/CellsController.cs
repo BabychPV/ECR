@@ -106,14 +106,14 @@ public sealed class CellsController(
 
         if (take is { } size)
         {
-            var (page, totalRows, nextCursor, rowsetToken) = await sliceHandler
+            var (page, totalRows, nextCursor, rowsetToken, hasRowLabels) = await sliceHandler
                 .HandleOpenAsync(documentId, tableInstanceId, profile, currentUser.Language, cursor, size, ct)
                 .ConfigureAwait(false);
             Observability.EcrMetrics.ReportCount(HttpContext, page.Rows.Sum(r => r.Cells.Count));
             return CompactTableSliceDto.From(page) with
             {
                 TotalRows = totalRows, NextCursor = nextCursor, RowsetToken = rowsetToken,
-                Paging = paging.Value.For(page.Columns.Count),
+                Paging = paging.Value.For(page.Columns.Count), HasRowLabels = hasRowLabels,
             };
         }
 

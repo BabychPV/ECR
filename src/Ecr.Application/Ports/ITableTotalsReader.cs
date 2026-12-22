@@ -21,8 +21,14 @@ public interface ITableTotalsReader
     /// Filled cells of live rows by column, summed by the database; <c>null</c> - the source of the period is the archive, use
     /// the slice.
     /// </summary>
+    /// <param name="tableInstanceId">Table instance.</param>
+    /// <param name="periodKey">Its period.</param>
+    /// <param name="columnDefIds">Columns.</param>
+    /// <param name="rowIds">Only these rows (a filtered view); <c>null</c> - every live row.</param>
+    /// <param name="ct">Cancellation.</param>
     public Task<IReadOnlyList<ColumnCellGroup>?> GroupsAsync(
-        long tableInstanceId, PeriodKey periodKey, IReadOnlyCollection<int> columnDefIds, CancellationToken ct);
+        long tableInstanceId, PeriodKey periodKey, IReadOnlyCollection<int> columnDefIds, IReadOnlyCollection<long>? rowIds,
+        CancellationToken ct);
 }
 
 /// <summary>Version state of a table instance.</summary>

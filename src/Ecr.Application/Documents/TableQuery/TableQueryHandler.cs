@@ -28,23 +28,29 @@ namespace Ecr.Application.Documents.TableQuery;
 /// methodology overlays run only for asked columns of their kind; lookup labels only for a sort on a lookup column.
 /// </para>
 /// <para>
+/// <b>Totals</b> (§4): sum and count per summed visible column over the MATCHING data rows. The filter, the order and the sums
+/// are read between one version mark and its check (<see cref="GetTableTotalsHandler.SettleAsync"/>), so the watermark is true
+/// for all of them: <c>null</c> - not settled. If the table changed meanwhile, all are read again, at most
+/// <see cref="GetTableTotalsHandler.Attempts"/> times.
+/// </para>
+/// <para>
 /// ⚠ Anchor rows (HU-16, Q-17): rows of the year's anchor are mirrored into an instance when the document is OPENED
 /// (<see cref="GetTableSliceHandler"/>), not by a query - a query never writes. That is safe because the grid always reads
 /// the frame (<c>compact?rows=0</c>) first and the mirroring runs there before the row limit applies, so the rows exist by
 /// the first Apply. A caller that skips the frame gets a correct view of the rows that exist, without the rows not mirrored yet.
 /// </para>
 /// </remarks>
+/// <param name="slices">The slice's read checks (<see cref="GetTableSliceHandler.OpenAsync"/>).</param>
+/// <param name="totals">Version mark and sums of <c>GET …/totals</c>, here over the matching rows.</param>
 /// <param name="rowStore">Rows.</param>
 /// <param name="columnReader">The asked columns as the slice shows them (projected read, owner periods, methodology numbers).</param>
-/// <param name="metadata">Template snapshot.</param>
-/// <param name="access">Access decisions.</param>
 /// <param name="registries">Lookup entry labels.</param>
 /// <param name="monthRouter">Q-17 month routing; <c>null</c> only in tests.</param>
 public sealed class TableQueryHandler(
+    GetTableSliceHandler slices,
+    GetTableTotalsHandler totals,
     IRowStore rowStore,
     LogicalColumnReader columnReader,
-    IMetadataCache metadata,
-    IAccessDecisionService access,
     IRegistryStore registries,
     IMonthColumnRouter? monthRouter = null)
 {
@@ -64,19 +70,40 @@ public sealed class TableQueryHandler(
         ArgumentNullException.ThrowIfNull(query);
         TableQueryValidator.CheckShape(query, limits);
         var codes = query.Filters.Select(f => f.Col).Concat(query.Sort.Select(s => s.Col)).ToList();
-        var view = await LoadAsync(documentId, tableInstanceId, codes, profile, ct).ConfigureAwait(false);
-        var kinds = TableQueryEngine.KindsOf([.. view.Columns.Where(c => codes.Contains(c.Code, StringComparer.Ordinal))], view.Rows);
-        TableQueryValidator.CheckOperators(query, code => kinds[code].Kind);
-        var sortLookups = query.Sort.Select(s => view.Columns.First(c => c.Code == s.Col)).ToList();
-        var labelOf = await LabelsAsync(sortLookups, language, ct).ConfigureAwait(false);
-
-        var outcome = TableQueryEngine.Apply(view.Columns, view.Rows, query, language, labelOf);
+        var open = await slices.OpenAsync(documentId, tableInstanceId, profile, ct).ConfigureAwait(false);
+        var ((outcome, sums), watermark) = await totals.SettleAsync(
+            tableInstanceId, new PeriodKey(open.Instance.PeriodKey),
+            async token =>
+            {
+                var view = await LoadAsync(documentId, open, codes, token).ConfigureAwait(false);
+                var shown = await ApplyAsync(view, query, codes, language, token).ConfigureAwait(false);
+                var inOrder = shown.Order.ToHashSet(StringComparer.Ordinal);
+                var matching = view.Rows.Where(r => TableQueryEngine.IsDataRow(r) && inOrder.Contains(r.RowKey))
+                    .ToDictionary(r => r.RowKey, r => view.RowIds[r.RowKey], StringComparer.Ordinal);
+                var columns = await totals.SumAsync(
+                    documentId, open, view.RowIds, matching.Count == view.RowIds.Count ? null : matching, token).ConfigureAwait(false);
+                return ((shown, columns), view.RowIds.Count);
+            },
+            ct).ConfigureAwait(false);
         return new TableQueryResultDto(
             ViewToken(outcome.Order),
             outcome.Matched,
             outcome.Total,
             outcome.Order,
-            [.. outcome.Groups.Select(g => new GroupCountDto(g.Key, g.Value.Shown, g.Value.Total))]);
+            [.. outcome.Groups.Select(g => new GroupCountDto(g.Key, g.Value.Shown, g.Value.Total))],
+            sums,
+            watermark);
+    }
+
+    /// <summary>The engine over one reading of the table.</summary>
+    private async Task<QueryOutcome> ApplyAsync(
+        View view, TableViewQuery query, List<string> codes, string language, CancellationToken ct)
+    {
+        var kinds = TableQueryEngine.KindsOf([.. view.Columns.Where(c => codes.Contains(c.Code, StringComparer.Ordinal))], view.Rows);
+        TableQueryValidator.CheckOperators(query, code => kinds[code].Kind);
+        var sortLookups = query.Sort.Select(s => view.Columns.First(c => c.Code == s.Col)).ToList();
+        var labelOf = await LabelsAsync(sortLookups, language, ct).ConfigureAwait(false);
+        return TableQueryEngine.Apply(view.Columns, view.Rows, query, language, labelOf);
     }
 
     /// <summary>Values of one column for the set filter list: the first <paramref name="cap"/> by count.</summary>
@@ -84,19 +111,26 @@ public sealed class TableQueryHandler(
     /// <param name="tableInstanceId">Table instance.</param>
     /// <param name="columnCode">Column code.</param>
     /// <param name="cap">How many values at most (<c>Documents:Paging:DistinctCap</c>).</param>
+    /// <param name="search">Only values whose label (a lookup) or text contains this; <c>null</c> or blank - all.</param>
+    /// <param name="maxSearchLength">Longest search text (<c>Documents:Paging:MaxSearchLength</c>).</param>
     /// <param name="profile">Reader.</param>
     /// <param name="language">UI language (lookup labels).</param>
     /// <param name="ct">Cancellation.</param>
-    /// <returns>Values with labels and counts, <c>truncated</c> and the number of distinct values in all.</returns>
+    /// <returns>
+    /// Values with labels and counts, <c>truncated</c> and the number of distinct values in all - with a search, of all that match it.
+    /// </returns>
     public async Task<ColumnDistinctDto> DistinctAsync(
-        long documentId, long tableInstanceId, string columnCode, int cap, AccessProfile profile, string language,
-        CancellationToken ct)
+        long documentId, long tableInstanceId, string columnCode, int cap, string? search, int maxSearchLength, AccessProfile profile,
+        string language, CancellationToken ct)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(cap, 1);
-        var view = await LoadAsync(documentId, tableInstanceId, [columnCode], profile, ct).ConfigureAwait(false);
+        TableQueryValidator.CheckSearch(search, maxSearchLength);
+        var open = await slices.OpenAsync(documentId, tableInstanceId, profile, ct).ConfigureAwait(false);
+        var view = await LoadAsync(documentId, open, [columnCode], ct).ConfigureAwait(false);
         var column = view.Columns.First(c => c.Code == columnCode);
         var labelOf = await LabelsAsync([column], language, ct).ConfigureAwait(false);
-        var all = TableQueryEngine.Distinct(view.Rows, column);
+        var all = TableQueryEngine.Search(
+            TableQueryEngine.Distinct(view.Rows, column), search, language, labelOf is null ? null : value => labelOf(column, value));
         return new ColumnDistinctDto(
             [.. all.Take(cap).Select(d => new DistinctValueDto(
                 d.Value, d.Value.Length == 0 || labelOf is null ? null : labelOf(column, d.Value), d.Count))],
@@ -112,42 +146,18 @@ public sealed class TableQueryHandler(
         return "v1:" + Convert.ToBase64String(hash, 0, 16).TrimEnd('=').Replace('+', '-').Replace('/', '_');
     }
 
-    private sealed record View(List<QueryColumn> Columns, List<QueryRow> Rows);
+    /// <summary>One reading: visible columns, rows in grid order, live rows by key.</summary>
+    private sealed record View(List<QueryColumn> Columns, List<QueryRow> Rows, IReadOnlyDictionary<string, long> RowIds);
 
     private async Task<View> LoadAsync(
-        long documentId, long tableInstanceId, IReadOnlyCollection<string> codes, AccessProfile profile, CancellationToken ct)
+        long documentId, GetTableSliceHandler.OpenedTable open, IReadOnlyCollection<string> codes, CancellationToken ct)
     {
-        ArgumentNullException.ThrowIfNull(profile);
-
-        // ⛔ The slice's checks, in the slice's order and with its answers (GetTableSliceHandler.HandleCoreAsync).
-        if (!profile.HasInAnyProject("Document.View"))
-        {
-            throw new Errors.AccessDeniedException(
-                "ECR-AUTH-0403", "Permission Document.View required.",
-                new Dictionary<string, object?>
-                {
-                    ["messageKey"] = "err.ECR-AUTH-0403.permission",
-                    ["permission"] = "Document.View",
-                });
-        }
-
-        await DocumentVisibility.RequireVisibleAsync(access, profile, documentId, "Document.View", ct).ConfigureAwait(false);
-        var instance = await DocumentVisibility.ResolveInDocumentAsync(rowStore, documentId, tableInstanceId, ct).ConfigureAwait(false);
+        var (instance, table) = (open.Instance, open.Table);
         var period = new PeriodKey(instance.PeriodKey);
-        var anyPeriodScope = await access.ReadScopeAsync(profile, documentId, ct).ConfigureAwait(false);
-        var readable = anyPeriodScope.InPeriod(period);
-        if (!readable.CanReadTable(instance.TableDefId))
-        {
-            throw DocumentVisibility.DocumentNotFound(documentId);
-        }
-
-        var snapshot = await metadata.GetAsync(instance.TemplateVersionId, ct).ConfigureAwait(false);
-        var table = snapshot.Sheets.SelectMany(s => s.Tables).FirstOrDefault(t => t.Id == instance.TableDefId)
-                    ?? throw DocumentVisibility.DocumentNotFound(documentId);
 
         // Columns the slice returns: not deleted, not hidden, readable in the instance's period (S6, V-14).
         var defs = table.Columns
-            .Where(c => !c.IsDeleted && !c.IsHidden && readable.CanReadColumn(c.Id))
+            .Where(c => !c.IsDeleted && !c.IsHidden && open.Readable.CanReadColumn(c.Id))
             .OrderBy(c => c.Ordinal)
             .ToList();
         var columns = defs
@@ -167,11 +177,11 @@ public sealed class TableQueryHandler(
 
         // Q-17: cells of a column whose owner period is outside the reader's scope are masked on the page - not read here.
         var ownerBlocked = await MonthOwnerReadScope
-            .BlockedColumnsAsync(monthRouter, documentId, table, instance.PeriodKey, anyPeriodScope, ct)
+            .BlockedColumnsAsync(monthRouter, documentId, table, instance.PeriodKey, open.AnyPeriod, ct)
             .ConfigureAwait(false);
         var read = asked.Where(c => !ownerBlocked.Contains(c.Id)).ToList();
 
-        var rowIds = await rowStore.GetRowIdsAsync(tableInstanceId, period, ct).ConfigureAwait(false);
+        var rowIds = await rowStore.GetRowIdsAsync(instance.TableInstanceId, period, ct).ConfigureAwait(false);
         var foreign = await columnReader.ForeignColumnsAsync(documentId, instance, table, ct).ConfigureAwait(false);
         var visible = defs.Where(c => !ownerBlocked.Contains(c.Id)).Select(c => c.Id).ToHashSet();
         var cells = await columnReader
@@ -216,7 +226,7 @@ public sealed class TableQueryHandler(
                 GetTableSliceHandler.RowDefaults(r.Def, visibleCodes)))
             .ToList();
 
-        return new View(columns, rows);
+        return new View(columns, rows, rowIds);
     }
 
     /// <summary>

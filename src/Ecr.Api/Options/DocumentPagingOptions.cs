@@ -32,6 +32,9 @@ public sealed class DocumentPagingOptions
     /// <summary>Key of <see cref="MaxFilterValues"/>.</summary>
     public const string MaxFilterValuesKey = "Documents:Paging:MaxFilterValues";
 
+    /// <summary>Key of <see cref="MaxSearchLength"/>.</summary>
+    public const string MaxSearchLengthKey = "Documents:Paging:MaxSearchLength";
+
     /// <summary>Cells per page.</summary>
     public int CellBudget { get; set; } = 6000;
 
@@ -57,6 +60,9 @@ public sealed class DocumentPagingOptions
     /// Values of one set filter; more is a 422. Never below <see cref="DistinctCap"/>: everything the list offers can be ticked.
     /// </summary>
     public int MaxFilterValues { get; set; } = 5000;
+
+    /// <summary>Characters of a search in the set filter list; more is a 422.</summary>
+    public int MaxSearchLength { get; set; } = 200;
 
     /// <summary>Bounds of a server query.</summary>
     /// <returns>The bounds, each at least 1.</returns>

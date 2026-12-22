@@ -179,18 +179,45 @@ public static class TableQueryEngine
     /// <returns>Sort key of a text.</returns>
     public static Func<string, SortKey> CollatorFor(string? locale)
     {
+        var compare = CompareInfoOf(locale);
+        return text => compare.GetSortKey(text, BaseSensitivity);
+    }
+
+    /// <summary>
+    /// Values of a set filter list that contain <paramref name="search"/>, in any case, by the rules of the reader's language;
+    /// the order stays. A lookup value is searched by its label. The grid needs this search only for a list longer than the
+    /// cap, so it has no twin in the client engine.
+    /// </summary>
+    /// <param name="values">Values.</param>
+    /// <param name="search">Search text; <c>null</c> or blank - every value.</param>
+    /// <param name="locale">UI language of the reader.</param>
+    /// <param name="labelOf">Label of a value; <c>null</c> - the value itself.</param>
+    /// <returns>The values that match.</returns>
+    public static IReadOnlyList<DistinctCount> Search(
+        IReadOnlyList<DistinctCount> values, string? search, string? locale, Func<string, string?>? labelOf = null)
+    {
+        ArgumentNullException.ThrowIfNull(values);
+        var needle = search?.Trim() ?? string.Empty;
+        if (needle.Length == 0)
+        {
+            return values;
+        }
+
+        var compare = CompareInfoOf(locale);
+        return [.. values.Where(v => compare.IndexOf(labelOf?.Invoke(v.Value) ?? v.Value, needle, CompareOptions.IgnoreCase) >= 0)];
+    }
+
+    private static CompareInfo CompareInfoOf(string? locale)
+    {
         var tag = locale == "kz" ? "kk" : locale ?? string.Empty;
-        CompareInfo compare;
         try
         {
-            compare = tag.Length == 0 ? CultureInfo.InvariantCulture.CompareInfo : CultureInfo.GetCultureInfo(tag).CompareInfo;
+            return tag.Length == 0 ? CultureInfo.InvariantCulture.CompareInfo : CultureInfo.GetCultureInfo(tag).CompareInfo;
         }
         catch (CultureNotFoundException)
         {
-            compare = CultureInfo.InvariantCulture.CompareInfo; // an unknown UI language sorts by the root alphabet
+            return CultureInfo.InvariantCulture.CompareInfo; // an unknown UI language uses the root alphabet
         }
-
-        return text => compare.GetSortKey(text, BaseSensitivity);
     }
 
     /// <summary>Columns by code with their filter kind (Formula sample: the first 50 rows).</summary>
