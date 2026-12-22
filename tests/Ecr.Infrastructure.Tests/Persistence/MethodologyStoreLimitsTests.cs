@@ -12,7 +12,7 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 /// What a calculation reads about its methodologies is read whole. The reads were cut at 10,000 rows (20,000 read fields)
 /// without a word: a formula, a version or a reader that was cut changed the stored number or left it old.
 /// </summary>
-/// <remarks>One item more than the old limit, in one command. The rows carry a tag of their own and are deleted after.</remarks>
+/// <remarks>One item more than the old limit, in one command. The rows carry a tag of their own and are rolled back (<see cref="RolledBackDatabase"/>).</remarks>
 [Collection("SqlServer")]
 [Trait(TestCategories.Stage, TestCategories.Stage8)]
 [Trait(TestCategories.Category, TestCategories.Integration)]
@@ -23,22 +23,11 @@ public sealed class MethodologyStoreLimitsTests(SqlServerFixture sql) : IAsyncLi
 
     private readonly string _tag = "ML" + Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
 
-    public Task InitializeAsync() => Task.CompletedTask;
+    private RolledBackDatabase _database = null!;
 
-    public Task DisposeAsync() => ExecuteAsync($"""
-        DELETE b FROM cfg.CalculationBinding AS b JOIN calc.Methodology AS m ON m.Id = b.MethodologyId WHERE m.Code LIKE N'{_tag}%';
-        DELETE f FROM calc.MethodologyReadField AS f JOIN calc.MethodologyVersion AS v ON v.Id = f.MethodologyVersionId
-               JOIN calc.Methodology AS m ON m.Id = v.MethodologyId WHERE m.Code LIKE N'{_tag}%';
-        DELETE r FROM calc.MethodologyReadTable AS r JOIN calc.MethodologyVersion AS v ON v.Id = r.MethodologyVersionId
-               JOIN calc.Methodology AS m ON m.Id = v.MethodologyId WHERE m.Code LIKE N'{_tag}%';
-        DELETE f FROM calc.MethodologyFormula AS f JOIN calc.MethodologyVersion AS v ON v.Id = f.MethodologyVersionId
-               JOIN calc.Methodology AS m ON m.Id = v.MethodologyId WHERE m.Code LIKE N'{_tag}%';
-        DELETE t FROM calc.TestCase AS t JOIN calc.MethodologyVersion AS v ON v.Id = t.MethodologyVersionId
-               JOIN calc.Methodology AS m ON m.Id = v.MethodologyId WHERE m.Code LIKE N'{_tag}%';
-        DELETE v FROM calc.MethodologyVersion AS v JOIN calc.Methodology AS m ON m.Id = v.MethodologyId WHERE m.Code LIKE N'{_tag}%';
-        DELETE FROM calc.Methodology WHERE Code LIKE N'{_tag}%';
-        DELETE FROM cfg.ColumnDef WHERE Code LIKE N'{_tag}%';
-        """);
+    public async Task InitializeAsync() => _database = await RolledBackDatabase.OpenAsync(sql.ConnectionString);
+
+    public Task DisposeAsync() => _database.DisposeAsync().AsTask();
 
     [Fact]
     public async Task Every_formula_of_a_version_is_read()
@@ -80,7 +69,7 @@ public sealed class MethodologyStoreLimitsTests(SqlServerFixture sql) : IAsyncLi
             """);
 
         var (found, commands) = await ReadAsync(store => store.GetTestCasesAsync(version, CancellationToken.None));
-        await using var db = sql.CreateContext();
+        await using var db = _database.CreateContext();
         var edited = await new MethodologyDraftStore(db).GetTestCaseEntitiesAsync(version, CancellationToken.None);
 
         Assert.Equal((OverTheLimit, 1, OverTheLimit), (found.Count, commands, edited.Count));
@@ -136,8 +125,8 @@ public sealed class MethodologyStoreLimitsTests(SqlServerFixture sql) : IAsyncLi
     {
         var builder = new TestDocumentBuilder(sql.ConnectionString);
         var doc = await builder.BuildAsync();
-        var (methodology, version) = await AddMethodologiesAsync(1);
         var other = await builder.BuildAsync();
+        var (methodology, version) = await AddMethodologiesAsync(1);
         await ExecuteAsync($"""
             INSERT INTO cfg.ColumnDef (TableDefId, Code, HeaderL10n, Ordinal, DataType)
             SELECT c.TableDefId, CONCAT(N'{_tag}_', n.N), c.HeaderL10n, 1000 + n.N, c.DataType
@@ -164,7 +153,7 @@ public sealed class MethodologyStoreLimitsTests(SqlServerFixture sql) : IAsyncLi
             SELECT m.Id, N'1.0', 1, {(int)TemplateVersionStatus.Deprecated}, SYSUTCDATETIME(), 1, {(int)MethodologyEngine.Script}
               FROM calc.Methodology AS m WHERE m.Code LIKE N'{_tag}%'
             """);
-        await using var db = sql.CreateContext();
+        await using var db = _database.CreateContext();
         var id = await db.Methodologies.Where(m => m.Code.StartsWith(_tag)).MinAsync(m => m.Id);
         return (id, await db.MethodologyVersions.Where(v => v.MethodologyId == id).Select(v => v.Id).SingleAsync());
     }
@@ -172,24 +161,12 @@ public sealed class MethodologyStoreLimitsTests(SqlServerFixture sql) : IAsyncLi
     private static string Numbers(int count) =>
         $"(SELECT TOP ({count}) ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) AS N FROM sys.all_columns AS a CROSS JOIN sys.all_columns AS b) AS n";
 
-    private async Task ExecuteAsync(string text)
-    {
-        await using var db = sql.CreateContext();
-        await using var connection = db.Database.GetDbConnection();
-        await connection.OpenAsync();
-        await using var command = connection.CreateCommand();
-        command.CommandTimeout = 120;
-#pragma warning disable CA2100 // Text of this file, with a tag made here.
-        command.CommandText = text;
-#pragma warning restore CA2100
-        await command.ExecuteNonQueryAsync();
-    }
+    private Task ExecuteAsync(string text) => _database.ExecuteAsync(text);
 
     private async Task<(T Result, int Commands)> ReadAsync<T>(Func<MethodologyStore, Task<T>> read)
     {
         var counter = new Counter();
-        await using var db = new EcrDbContext(new DbContextOptionsBuilder<EcrDbContext>()
-            .UseSqlServer(sql.ConnectionString).AddInterceptors(counter).Options);
+        await using var db = _database.CreateContext(counter);
         var result = await read(new MethodologyStore(db));
         return (result, counter.Commands);
     }
