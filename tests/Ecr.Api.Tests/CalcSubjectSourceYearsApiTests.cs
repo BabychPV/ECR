@@ -92,6 +92,27 @@ public sealed class CalcSubjectSourceYearsApiTests(SqlServerFixture sql)
         Assert.Equal(manager.ProjectId, await ScalarAsync(ProjectOf(stream.Id, 2026)));
     }
 
+    /// <summary>✎ sync-months-outside-project: rejected rows of a month need <c>Calculation.View</c>, like the results.</summary>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "sync-months-outside-project")]
+    public async Task Відхилені_рядки_місяця_без_права_перегляду_403_а_з_ним_200()
+    {
+        var stranger = await ArrangeAsync(["Document.View"], GrantLevel.Read);
+        var viewer = await ArrangeAsync(Viewer, GrantLevel.Read);
+        var stream = await StreamAsync(stranger.Tag, "R");
+        var url = $"/api/v1/calc-subjects/{stream.Id}/periods/202603/rejections";
+
+        using var app = new EcrApiFactory(sql);
+        var refused = await (await SignInAsync(app, stranger.UserName)).GetAsync(url);
+        var body = await refused.Content.ReadAsStringAsync();
+        Assert.True(refused.StatusCode == HttpStatusCode.Forbidden, $"{refused.StatusCode}: {body}");
+        Assert.Equal("ECR-AUTH-0403", JsonDocument.Parse(body).RootElement.GetProperty("errorCode").GetString());
+
+        var allowed = await JsonAsync(app, await (await SignInAsync(app, viewer.UserName)).GetAsync(url));
+        Assert.Empty(allowed.GetProperty("items").EnumerateArray());
+    }
+
     [Fact]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "project-window")]

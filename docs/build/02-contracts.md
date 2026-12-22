@@ -5802,6 +5802,7 @@ public sealed class NotFoundException(string errorCode, string message)
 | `POST` | `/api/v1/calc-subjects/{id}/inputs` | `Integration.Manage` і `Calculation.ManageSourceBinding` (integ-pi-source-wizard lane 5, «Add input from PI»: джерело потоку з ролей сутності, решта конфігурації без змін; колонки перевіряються як при зміні потоку) | 7 |
 | `GET` | `/api/v1/calc-subjects/{id}/periods` | `Calculation.View` (стани періодів суб'єкта; 404 — невідомий суб'єкт) | 5 |
 | `GET` | `/api/v1/calc-subjects/{id}/periods/{periodKey}/results` | `Calculation.View` (актуальні результати періоду, ≤ 5000 рядків, `truncated`) | 5 |
+| `GET` | `/api/v1/calc-subjects/{id}/periods/{periodKey}/rejections` | `Calculation.View` (✎ sync-months-outside-project: rejected rows of the last finished run of the month, ≤ 1000, each with its reason — the missing source document or the rule) | 5 |
 | `POST` | `/api/v1/calc-subjects/{id}/periods/{periodKey}/run` | `Calculation.Recalculate` (`202 JobAcceptedResponse`, злита задача `ICalcSubjectRunJob`; 409 — період погоджено) | 5 |
 | `POST` | `/api/v1/calc-subjects/{id}/periods/{periodKey}/approve` | `Document.ApproveAny` (погодження періоду; 409 — уже погоджено або ще не пораховано) | 5 |
 | `POST` | `/api/v1/calc-subjects/{id}/periods/{periodKey}/reopen` | `Calculation.ReopenSubjectPeriod` (✎ project-window §7.6: погоджений місяць знову відкритий; причина обов'язкова; 409 — не погоджено, немає проєкту-власника, вікно власника закрите або він в архіві) | 5 |
