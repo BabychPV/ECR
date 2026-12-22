@@ -80,6 +80,9 @@ const OriginIcons: Readonly<Record<string, string>> = {
   Recalculation: 'M18 7V5H6l7 7-7 7h12v-2',
   Migration:
     'M4 6c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3zM4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3',
+  // Row journal only (sheet log): the template version migration removed, added or restored a row.
+  VersionMigration:
+    'M4 6c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3zM4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3',
   // ✎ D-461: a manual value instead of a formula — the human edit pencil (the reason stands next to it in words);
   // restoring the formula — the recalculation sign. The catalog name says the rest.
   FormulaOverride: 'M4 20l4-1L19 8l-3-3L5 16z',
