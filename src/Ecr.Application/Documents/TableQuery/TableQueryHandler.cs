@@ -228,10 +228,12 @@ public sealed class TableQueryHandler(
 
         var period = new PeriodKey(instance.PeriodKey);
         var ids = read.Select(c => c.Id).ToHashSet();
-        var routed = monthRouter is { Enabled: true } && instance.SheetCopyId is null && monthRouter.AppliesToTable(table);
-        var cells = routed
-            ? null
-            : await columnReader.ReadColumnsAsync(instance.TableInstanceId, period, ids, ct).ConfigureAwait(false);
+        var cells = await columnReader.ReadColumnsAsync(instance.TableInstanceId, period, ids, ct).ConfigureAwait(false);
+        if (cells is not null && await OwnedElsewhereAsync(documentId, instance, table, ids, ct).ConfigureAwait(false))
+        {
+            cells = await columnReader.OverlayOwnersAsync(instance.TableInstanceId, period, cells, ids, ct).ConfigureAwait(false);
+        }
+
         cells ??= [.. (await cellStore.ReadSliceAsync(instance.TableInstanceId, period, ct).ConfigureAwait(false))
             .Where(c => ids.Contains(c.Address.ColumnDefId))];
 
@@ -261,6 +263,25 @@ public sealed class TableQueryHandler(
         }
 
         return cells;
+    }
+
+    /// <summary>
+    /// Q-17: whether an asked column is owned by another period (the calendar is already in the router's scope cache after
+    /// <see cref="MonthOwnerReadScope"/>). A year-layout table whose asked columns are its own reads like any other.
+    /// </summary>
+    private async Task<bool> OwnedElsewhereAsync(
+        long documentId, TableInstanceRef instance, TableDef table, HashSet<int> columnDefIds, CancellationToken ct)
+    {
+        if (monthRouter is not { Enabled: true } || instance.SheetCopyId is not null || !monthRouter.AppliesToTable(table))
+        {
+            return false;
+        }
+
+        var period = new PeriodKey(instance.PeriodKey);
+        var document = await monthRouter.GetDocumentAsync(documentId, period, ct).ConfigureAwait(false);
+        return document is not null
+               && (await monthRouter.ForeignColumnsAsync(document, table, period, ct).ConfigureAwait(false))
+               .Any(f => columnDefIds.Contains(f.Column.Id));
     }
 
     /// <summary>

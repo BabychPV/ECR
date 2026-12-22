@@ -29,10 +29,10 @@ public sealed class TableQueryYearLayoutTests(PagingDatabase database) : IClassF
     [Fact]
     public async Task Every_column_answers_as_the_page_shows_it_and_without_a_full_slice_read()
     {
-        var doc = await ArrangeAsync().ConfigureAwait(true);
+        var doc = await ArrangeAsync(sql).ConfigureAwait(true);
         var (user, _) = await TableRowsPagingApiTests.ReaderAsync(sql, doc, denyColumn: false).ConfigureAwait(true);
         var reads = new ConcurrentQueue<string>();
-        using var app = new EcrApiFactory(sql) { ExtraServices = services => RecordingCellStore.Record(services, reads) };
+        using var app = new EcrApiFactory(sql) { ExtraServices = services => CallRecorder.Record<Ecr.Application.Ports.ICellStore>(services, reads) };
         using var client = await TableRowsPagingApiTests.SignInAsync(app, user).ConfigureAwait(true);
         var table = $"/api/v1/documents/{doc.DocumentId}/tables/{doc.TableInstanceId}";
         var (columns, rows) = await TableQueryApiTests.ClientViewAsync(client, table).ConfigureAwait(true);
@@ -73,7 +73,7 @@ public sealed class TableQueryYearLayoutTests(PagingDatabase database) : IClassF
     /// a Calculated column of November. Every column is filled in January, March and November with values that name the
     /// period (1xxx, 3xxx, 11xxx); some March cells of input columns are calculated, with and without a value.
     /// </summary>
-    private async Task<TestDocument> ArrangeAsync()
+    internal static async Task<TestDocument> ArrangeAsync(SqlServerFixture sql)
     {
         var builder = new TestDocumentBuilder(sql.ConnectionString);
         var doc = await builder.BuildAsync(

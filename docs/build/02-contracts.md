@@ -4156,13 +4156,15 @@ public interface ICellSourceCatalog
 
 doc-server-paging (PR 4): cells of the few columns a server filter / sort / distinct needs, one command - the slice's join
 (instance → live rows → cells) on the clustered key `(PeriodKey, TableRowId, ColumnDefId)` with `ColumnDefId IN (…)`.
-`null` = nothing hot or the year is archived (V8-02): the caller reads through `ICellStore`, as it does for a month-routed
-table (Q-17).
+Empty = nobody has filled these columns; `null` = the year is archived (V8-02): only then the caller reads through
+`ICellStore`. `OverlayOwnersAsync` (Q-17), only when an asked column belongs to another period: its values come from the
+owner's instance by the slice's own overlay, restricted to the asked columns.
 
 ```csharp
 public interface ITableQueryCellReader
 {
     public Task<IReadOnlyList<CellRecord>?> ReadColumnsAsync(long tableInstanceId, PeriodKey periodKey, IReadOnlyCollection<int> columnDefIds, CancellationToken ct);
+    public Task<IReadOnlyList<CellRecord>> OverlayOwnersAsync(long tableInstanceId, PeriodKey periodKey, IReadOnlyList<CellRecord> stored, IReadOnlyCollection<int> columnDefIds, CancellationToken ct);
 }
 ```
 

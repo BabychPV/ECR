@@ -1,6 +1,8 @@
+using System.Collections.Concurrent;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Ecr.Application.Documents.TableQuery;
+using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.Entities.Security;
 using Ecr.Domain.Enums;
@@ -47,7 +49,9 @@ public sealed class TableQueryOwnerMaskApiTests(SqlServerFixture sql)
         Environment.SetEnvironmentVariable(FlagVariable, "true");
         try
         {
-            using var app = new EcrApiFactory(sql);
+            var reads = new ConcurrentQueue<string>();
+            using var app = new EcrApiFactory(sql) { ExtraServices = services => CallRecorder.Record<ITableQueryCellReader>(services, reads) };
+            var m11Id = s.Doc.MonthColumnDefIds[10].ToString(System.Globalization.CultureInfo.InvariantCulture);
             foreach (var (user, masked) in new[] { (s.OctoberOnly, true), (s.OctoberNovember, false) })
             {
                 using var client = app.CreateClient();
@@ -60,6 +64,7 @@ public sealed class TableQueryOwnerMaskApiTests(SqlServerFixture sql)
                 var (columns, rows) = await TableQueryApiTests.ClientViewAsync(client, table).ConfigureAwait(true);
                 Assert.Equal(masked, rows.All(r => !r.Cells.ContainsKey(m11)));
 
+                reads.Clear();
                 foreach (var query in queries)
                 {
                     var expected = TableQueryEngine.Apply(columns, rows, query, "en");
@@ -87,6 +92,11 @@ public sealed class TableQueryOwnerMaskApiTests(SqlServerFixture sql)
                 {
                     Assert.Equal(Rows, values.Count);
                 }
+
+                // The cell reader knows no rights: a masked column must never be asked for, stored or from its owner.
+                var asked = reads.SelectMany(r => r[(r.IndexOf('(', StringComparison.Ordinal) + 1)..^1].Split(',')).ToHashSet();
+                Assert.Equal(!masked, asked.Contains(m11Id));
+                Assert.Equal(!masked, reads.Any(r => r.StartsWith(nameof(ITableQueryCellReader.OverlayOwnersAsync), StringComparison.Ordinal)));
             }
         }
         finally

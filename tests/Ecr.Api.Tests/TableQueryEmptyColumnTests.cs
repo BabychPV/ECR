@@ -1,10 +1,8 @@
 using System.Collections.Concurrent;
-using System.Reflection;
 using Ecr.Application.Documents.TableQuery;
 using Ecr.Application.Ports;
 using Ecr.TestKit;
 using Microsoft.Data.SqlClient;
-using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace Ecr.Api.Tests;
@@ -35,7 +33,7 @@ public sealed class TableQueryEmptyColumnTests(PagingDatabase database) : IClass
             : $"DELETE FROM doc.CellValue WHERE ColumnDefId = {emptyId}").ConfigureAwait(true);
 
         var reads = new ConcurrentQueue<string>();
-        using var app = new EcrApiFactory(sql) { ExtraServices = services => RecordingCellStore.Record(services, reads) };
+        using var app = new EcrApiFactory(sql) { ExtraServices = services => CallRecorder.Record<ICellStore>(services, reads) };
         using var client = await TableRowsPagingApiTests.SignInAsync(app, user).ConfigureAwait(true);
         var table = $"/api/v1/documents/{doc.DocumentId}/tables/{doc.TableInstanceId}";
         var (columns, rows) = await TableQueryApiTests.ClientViewAsync(client, table).ConfigureAwait(true);
@@ -141,36 +139,5 @@ public sealed class TableQueryEmptyColumnTests(PagingDatabase database) : IClass
         command.CommandText = text;
         command.CommandTimeout = 300;
         await command.ExecuteNonQueryAsync().ConfigureAwait(false);
-    }
-}
-
-/// <summary>Pass-through <see cref="ICellStore"/> that records the called methods.</summary>
-public class RecordingCellStore : DispatchProxy
-{
-    /// <summary>The real store.</summary>
-    public ICellStore Inner { get; set; } = null!;
-
-    /// <summary>Names of the called methods.</summary>
-    public ConcurrentQueue<string> Reads { get; set; } = null!;
-
-    /// <summary>Wraps the registered <see cref="ICellStore"/>: a call goes through and leaves its name in <paramref name="reads"/>.</summary>
-    public static void Record(IServiceCollection services, ConcurrentQueue<string> reads)
-    {
-        var registered = services.Last(d => d.ServiceType == typeof(ICellStore)).ImplementationFactory!;
-        services.AddScoped(sp =>
-        {
-            var proxy = DispatchProxy.Create<ICellStore, RecordingCellStore>();
-            var recorder = (RecordingCellStore)(object)proxy;
-            recorder.Inner = (ICellStore)registered(sp);
-            recorder.Reads = reads;
-            return proxy;
-        });
-    }
-
-    /// <inheritdoc />
-    protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
-    {
-        Reads.Enqueue(targetMethod!.Name);
-        return targetMethod.Invoke(Inner, args);
     }
 }
