@@ -11,10 +11,12 @@ namespace Ecr.Infrastructure.Persistence;
 /// </summary>
 public sealed class CalculationBindingStore(EcrDbContext db) : ICalculationBindingStore
 {
-    /// <summary>Selection ceiling: bindings per methodology are tens, not thousands.</summary>
+    /// <summary>Default ceiling of DISTINCT "output × scale" pairs (<see cref="OutputScalePairsCap"/>): above it the read refuses.</summary>
     /// <remarks>
-    /// The same limit and for the same reason as in the other stores: a data error without
-    /// it would look like slowness rather than like an error.
+    /// ⛔ fx-publish-duplicate-binding: no read of this store is cut silently. Binding ROWS are thousands per methodology and
+    /// per template version (every template version keeps its own copies), so a row cut hid the live version's bindings:
+    /// the publish inserted them again (500, <c>UQ_CalculationBinding</c>). Reads are complete and stay narrowed by key
+    /// (methodology, template version, table ids) — never the whole table.
     /// </remarks>
     private const int MaxBindings = 5_000;
 
@@ -57,7 +59,6 @@ public sealed class CalculationBindingStore(EcrDbContext db) : ICalculationBindi
             .Where(b => b.MethodologyId == methodologyId)
             .OrderBy(b => b.ColumnDefId)
             .ThenBy(b => b.OutputCode)
-            .Take(MaxBindings)
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
@@ -89,7 +90,6 @@ public sealed class CalculationBindingStore(EcrDbContext db) : ICalculationBindi
             .Where(t => tableDefIds.Contains(t.Id))
             .OrderBy(t => t.Id)
             .Select(t => new { t.Id, t.Code, t.NameL10n })
-            .Take(MaxBindings)
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
@@ -141,7 +141,6 @@ public sealed class CalculationBindingStore(EcrDbContext db) : ICalculationBindi
                 select new { ColumnCode = column.Code, RegistryCode = registry.Code })
             .OrderBy(r => r.ColumnCode)
             .ThenBy(r => r.RegistryCode)
-            .Take(MaxBindings)
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
@@ -172,7 +171,6 @@ public sealed class CalculationBindingStore(EcrDbContext db) : ICalculationBindi
                 join version in db.TemplateVersions.AsNoTracking() on sheet.TemplateVersionId equals version.Id
                 orderby table.Id
                 select new { TableDefId = table.Id, VersionId = version.Id, version.TemplateId })
-            .Take(MaxBindings)
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
@@ -268,7 +266,6 @@ public sealed class CalculationBindingStore(EcrDbContext db) : ICalculationBindi
                 select column.Id)
             .Distinct()
             .OrderBy(id => id)
-            .Take(MaxBindings)
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
@@ -296,7 +293,6 @@ public sealed class CalculationBindingStore(EcrDbContext db) : ICalculationBindi
                 orderby methodology.Code, table.Code, column.Code, binding.OutputCode
                 select new UnpublishedMethodologyBinding(
                     methodology.Id, methodology.Code, table.Code, column.Code, binding.OutputCode))
-            .Take(MaxBindings)
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
@@ -482,7 +478,6 @@ public sealed class CalculationBindingStore(EcrDbContext db) : ICalculationBindi
                                                     && v.Status == TemplateVersionStatus.Published
                                                     && (db.MethodologyRules.Any(r => r.MethodologyVersionId == v.Id && r.IsActive)
                                                         || db.MethodologyCategoryRules.Any(r => r.MethodologyVersionId == v.Id)))))
-            .Take(MaxBindings)
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
