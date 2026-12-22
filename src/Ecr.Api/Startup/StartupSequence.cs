@@ -155,6 +155,10 @@ public static partial class StartupSequence
 
         Lap(logger, lap, "4e ребра довідників скриптів");
 
+        // 4g) Manual marks over formulas go to the month their value is kept in (year layout). Before the jobs start: a job of
+        //     that month would not see the mark. Repeated runs move nothing; it never throws.
+        await new OverrideMarkOwnerRepair(db, logger).RunAsync(CancellationToken.None).ConfigureAwait(false);
+
         // 4b) ✎ P-4b P3: вʼюхи rpt.v_* — тепер ПІСЛЯ кроку 5 (покинуті задачі), див. нижче.
 
         // 4a) Bootstrap-адміністратор. ⛔ Крок був ОГОЛОШЕНИЙ (обробник є,

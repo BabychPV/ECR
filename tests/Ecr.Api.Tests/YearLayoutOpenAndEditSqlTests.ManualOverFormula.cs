@@ -1,0 +1,454 @@
+// tests/Ecr.Api.Tests/YearLayoutOpenAndEditSqlTests.ManualOverFormula.cs
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using Ecr.Domain.Entities.Configuration;
+using Ecr.Domain.Entities.Documents;
+using Ecr.Domain.Enums;
+using Ecr.Domain.ValueObjects;
+using Ecr.Infrastructure.Persistence;
+using Microsoft.Data.SqlClient;
+using Microsoft.EntityFrameworkCore;
+using Xunit;
+
+namespace Ecr.Api.Tests;
+
+/// <summary>
+/// A manual value over a formula stays, whatever month it was typed from. The value of a year layout is kept in the month that
+/// owns the column; its mark was left at the opened month, the formula job of the owner did not find it and wrote the computed
+/// number over the manual one.
+/// </summary>
+/// <remarks>⛔ Every test waits for the jobs of the save. Without that the outcome depends on who is quicker, and it was green.</remarks>
+public sealed partial class YearLayoutOpenAndEditSqlTests
+{
+    private const decimal Computed = 77m;
+
+    /// <summary>Which formula the manual value replaces.</summary>
+    public enum Replaced
+    {
+        /// <summary>A formula of a month column (kept in November).</summary>
+        MonthColumn,
+
+        /// <summary>A formula of one row in that column.</summary>
+        MonthCell,
+
+        /// <summary>A formula of a column without a month (kept in the first month of the year).</summary>
+        YearColumn,
+    }
+
+    [Theory]
+    [InlineData(Shape.Year, Replaced.MonthColumn, Jan, Dec)]
+    [InlineData(Shape.Year, Replaced.MonthColumn, Nov, Jan)]
+    [InlineData(Shape.Year, Replaced.MonthColumn, Jan, Nov)]
+    [InlineData(Shape.Year, Replaced.MonthCell, Jan, Dec)]
+    [InlineData(Shape.Year, Replaced.YearColumn, Nov, Dec)]
+    [InlineData(Shape.Year, Replaced.YearColumn, Jan, Nov)]
+    [InlineData(Shape.YearOneInstance, Replaced.YearColumn, Nov, Dec)]
+    public async Task A_manual_value_over_a_formula_outlives_the_recalculation(Shape shape, Replaced formula, int typedIn, int laterIn)
+    {
+        var (s, column) = await ArrangeFormulaAsync(shape, formula).ConfigureAwait(true);
+        try
+        {
+            using var app = Boot(shape);
+            using var client = await SignInAsync(app, s).ConfigureAwait(true);
+            var opened = (await OpenAsync(client, s, typedIn).ConfigureAwait(true))[s.RowKey];
+            var old = (await OpenAsync(client, s, laterIn).ConfigureAwait(true))[s.RowKey];
+
+            await ExpectOkAsync(TypeOverAsync(client, s, typedIn, opened, column, "50")).ConfigureAwait(true);
+            await JobsDoneAsync(s).ConfigureAwait(true);
+
+            Assert.Equal((50m, false), await CellAsync(s, column).ConfigureAwait(true));
+            Assert.Equal([OwnerOf(formula)], await MarkedMonthsAsync(s, column).ConfigureAwait(true));
+            foreach (var month in new[] { Jan, Nov, Dec })
+            {
+                Assert.Equal("measured", await ShownReasonAsync(client, s, month, column).ConfigureAwait(true));
+            }
+
+            // The other person still sees the cell as it was before.
+            var second = await TypeOverAsync(client, s, laterIn, old, column, "60").ConfigureAwait(true);
+            Assert.True(second.Status == HttpStatusCode.Conflict, $"{second.Status}\n{second.Body}");
+            await JobsDoneAsync(s).ConfigureAwait(true);
+            Assert.Equal((50m, false), await CellAsync(s, column).ConfigureAwait(true));
+
+            // An input of the formula changes: the manual value stays.
+            await SaveFromAsync(client, s, Dec, "M11", "12").ConfigureAwait(true);
+            await JobsDoneAsync(s).ConfigureAwait(true);
+            Assert.Equal((50m, false), await CellAsync(s, column).ConfigureAwait(true));
+        }
+        finally
+        {
+            await CleanUpAsync(s).ConfigureAwait(true);
+        }
+    }
+
+    /// <summary>
+    /// Clearing the manual value brings the formula back, from any month, also when the formula does not allow manual values
+    /// any more (then only the mark says that the cell may be cleared).
+    /// </summary>
+    [Theory]
+    [InlineData(Replaced.MonthColumn, Jan, Dec, false)]
+    [InlineData(Replaced.MonthColumn, Jan, Nov, false)]
+    [InlineData(Replaced.MonthColumn, Nov, Jan, false)]
+    [InlineData(Replaced.YearColumn, Nov, Dec, false)]
+    [InlineData(Replaced.MonthColumn, Jan, Dec, true)]
+    [InlineData(Replaced.YearColumn, Nov, Dec, true)]
+    public async Task Clearing_a_manual_value_from_any_month_restores_the_formula(
+        Replaced formula, int typedIn, int clearedIn, bool noLongerAllowed)
+    {
+        var (s, column) = await ArrangeFormulaAsync(Shape.Year, formula).ConfigureAwait(true);
+        try
+        {
+            using (var app = Boot(Shape.Year))
+            using (var client = await SignInAsync(app, s).ConfigureAwait(true))
+            {
+                var opened = (await OpenAsync(client, s, typedIn).ConfigureAwait(true))[s.RowKey];
+                await ExpectOkAsync(TypeOverAsync(client, s, typedIn, opened, column, "50")).ConfigureAwait(true);
+                await JobsDoneAsync(s).ConfigureAwait(true);
+            }
+
+            if (noLongerAllowed)
+            {
+                await using var db = s.Builder.CreateContext();
+                await db.FormulaDefs.Where(f => f.TableDefId == s.Doc.TableDefId)
+                    .ExecuteUpdateAsync(f => f.SetProperty(x => x.AllowManualOverride, false)).ConfigureAwait(true);
+            }
+
+            // A host of its own: the template is read again.
+            using var later = Boot(Shape.Year);
+            using var other = await SignInAsync(later, s).ConfigureAwait(true);
+            var row = (await OpenAsync(other, s, clearedIn).ConfigureAwait(true))[s.RowKey];
+            await ExpectOkAsync(SaveAsync(other, s, clearedIn, (row, column, null))).ConfigureAwait(true);
+            await JobsDoneAsync(s).ConfigureAwait(true);
+
+            Assert.Equal((Computed, true), await CellAsync(s, column).ConfigureAwait(true));
+            Assert.Empty(await MarkedMonthsAsync(s, column).ConfigureAwait(true));
+            Assert.Null(await ShownReasonAsync(other, s, typedIn, column).ConfigureAwait(true));
+        }
+        finally
+        {
+            await CleanUpAsync(s).ConfigureAwait(true);
+        }
+    }
+
+    /// <summary>The import writes by its own path; its value over a formula of another month stays as well.</summary>
+    [Theory]
+    [InlineData(Replaced.MonthColumn, Jan)]
+    [InlineData(Replaced.YearColumn, Nov)]
+    public async Task An_imported_value_over_a_formula_of_another_month_outlives_the_recalculation(Replaced formula, int bookView)
+    {
+        var (s, column) = await ArrangeFormulaAsync(Shape.Year, formula, import: true).ConfigureAwait(true);
+        try
+        {
+            using var app = Boot(Shape.Year);
+            using var client = await SignInAsync(app, s).ConfigureAwait(true);
+            using var book = await ExportAsync(app, s, bookView).ConfigureAwait(true);
+            BookCell(book, s, column).Value = 60;
+
+            var preview = await PreviewAsync(client, app, s, book).ConfigureAwait(true);
+            var applied = await ApplyAsync(client, s, preview).ConfigureAwait(true);
+            Assert.True(applied.Status == HttpStatusCode.OK, $"{applied.Status}\n{applied.Body}\n{preview}\n{app.ErrorsText}");
+            await JobsDoneAsync(s).ConfigureAwait(true);
+
+            Assert.Equal((60m, false), await CellAsync(s, column).ConfigureAwait(true));
+            Assert.Equal([OwnerOf(formula)], await MarkedMonthsAsync(s, column).ConfigureAwait(true));
+        }
+        finally
+        {
+            await CleanUpAsync(s).ConfigureAwait(true);
+        }
+    }
+
+    /// <summary>A copy of a sheet keeps all its values in its own month, and so its marks.</summary>
+    [Fact]
+    public async Task A_manual_value_in_a_copy_of_a_sheet_keeps_its_mark_in_the_copy()
+    {
+        var (s, column) = await ArrangeFormulaAsync(Shape.Year, Replaced.MonthColumn).ConfigureAwait(true);
+        try
+        {
+            var (instance, rowId) = await AddCopyAsync(s).ConfigureAwait(true);
+            using var app = Boot(Shape.Year);
+            using var client = await SignInAsync(app, s).ConfigureAwait(true);
+            var row = await RowAsync(client, app, s, instance).ConfigureAwait(true);
+
+            using var response = await client.PatchAsJsonAsync(
+                new Uri($"/api/v1/documents/{s.Doc.DocumentId}/cells", UriKind.Relative),
+                new
+                {
+                    tableInstanceId = instance,
+                    periodKey = Jan,
+                    origin = "UserEdit",
+                    rows = new[]
+                    {
+                        new
+                        {
+                            rowKey = s.RowKey,
+                            baseVersion = row.GetProperty("rowVersion").GetString(),
+                            cells = new[] { new { columnCode = s.Codes[column], value = "50", overrideReason = "measured" } },
+                        },
+                    },
+                }).ConfigureAwait(true);
+            Assert.True(
+                response.StatusCode == HttpStatusCode.OK,
+                await response.Content.ReadAsStringAsync().ConfigureAwait(true));
+            await JobsDoneAsync(s).ConfigureAwait(true);
+
+            await using var db = s.Builder.CreateContext();
+            var columnId = s.Ids[column];
+            var mark = await db.CellFormulaOverrides.AsNoTracking().SingleAsync(o => o.ColumnDefId == columnId).ConfigureAwait(true);
+            Assert.Equal((Jan, instance, rowId), (mark.PeriodKeyValue, mark.TableInstanceId, mark.TableRowId));
+            Assert.Equal(50m, await db.CellValues.AsNoTracking()
+                .Where(c => c.PeriodKeyValue == Jan && c.TableRowId == rowId && c.ColumnDefId == columnId)
+                .Select(c => c.ValueNumeric).SingleAsync().ConfigureAwait(true));
+        }
+        finally
+        {
+            await CleanUpAsync(s).ConfigureAwait(true);
+        }
+    }
+
+    /// <summary>
+    /// Marks left at the opened month by the versions before: moved where the value is still manual, left alone and listed for a
+    /// person where it has been overwritten. The second start moves nothing.
+    /// </summary>
+    [Fact]
+    public async Task Marks_left_at_the_opened_month_are_moved_only_where_the_value_is_still_manual()
+    {
+        var (s, kept) = await ArrangeFormulaAsync(Shape.Year, Replaced.MonthColumn).ConfigureAwait(true);
+        var lost = await AddYearFormulaAsync(s).ConfigureAwait(true);
+        try
+        {
+            using (var app = Boot(Shape.Year))
+            using (var client = await SignInAsync(app, s).ConfigureAwait(true))
+            {
+                foreach (var column in new[] { kept, lost })
+                {
+                    var row = (await OpenAsync(client, s, Dec).ConfigureAwait(true))[s.RowKey];
+                    await ExpectOkAsync(TypeOverAsync(client, s, Dec, row, column, "50")).ConfigureAwait(true);
+                    await JobsDoneAsync(s).ConfigureAwait(true);
+                }
+            }
+
+            await using var db = s.Builder.CreateContext();
+            await LeaveMarksAtAsync(db, s, Dec).ConfigureAwait(true);
+            var lostId = s.Ids[lost];
+            await db.CellValues.Where(c => c.ColumnDefId == lostId)
+                .ExecuteUpdateAsync(c => c.SetProperty(x => x.ValueNumeric, Computed).SetProperty(x => x.IsCalculated, true))
+                .ConfigureAwait(true);
+
+            var before = await ReportAsync(s).ConfigureAwait(true);
+            var (moved, left) = await new OverrideMarkOwnerRepair(db).RunAsync(CancellationToken.None).ConfigureAwait(true);
+            var after = await ReportAsync(s).ConfigureAwait(true);
+            var again = await new OverrideMarkOwnerRepair(db).RunAsync(CancellationToken.None).ConfigureAwait(true);
+
+            Assert.Equal((before.ToMove, before.Overwritten), (moved, left));
+            Assert.Equal((0, left), again);
+            Assert.Equal([Nov], await MarkedMonthsAsync(s, kept).ConfigureAwait(true));
+            Assert.Equal([Dec], await MarkedMonthsAsync(s, lost).ConfigureAwait(true));
+            Assert.Equal((Computed, true), await CellAsync(s, lost).ConfigureAwait(true));
+
+            // The person reads: which cell, which month, what it was, whose it was.
+            Assert.Equal([$"{s.RowKey}|{s.Codes[lost]}|{Jan}|{Dec}|50|measured|{s.UserName}"], before.Lines);
+            Assert.Equal(before.Lines, after.Lines);
+        }
+        finally
+        {
+            await using (var db = s.Builder.CreateContext())
+            {
+                var columnIds = new[] { s.Ids[kept], s.Ids[lost] };
+                await db.CellFormulaOverrides.Where(o => columnIds.Contains(o.ColumnDefId)).ExecuteDeleteAsync().ConfigureAwait(true);
+            }
+
+            await CleanUpAsync(s).ConfigureAwait(true);
+        }
+    }
+
+    // ───────────────────────────── helpers ─────────────────────────────
+
+    private static int OwnerOf(Replaced formula) => formula == Replaced.YearColumn ? Jan : Nov;
+
+    private async Task<(Scenario Scenario, string Column)> ArrangeFormulaAsync(Shape shape, Replaced formula, bool import = false)
+    {
+        var s = import
+            ? await ArrangeImportAsync(shape).ConfigureAwait(false)
+            : await ArrangeAsync(shape, calculated: false, MethodologyEngine.Script).ConfigureAwait(false);
+        if (formula == Replaced.YearColumn)
+        {
+            return (s, await AddYearFormulaAsync(s).ConfigureAwait(false));
+        }
+
+        await using var db = s.Builder.CreateContext();
+        var def = formula == Replaced.MonthCell
+            ? new FormulaDef(s.Doc.TableDefId, FormulaScope.Cell, $"[{s.Codes["M11"]}] * 7", ExpressionDialect.Template)
+            : new FormulaDef(s.Doc.TableDefId, FormulaScope.Column, $"[{s.Codes["M11"]}] * 7", ExpressionDialect.Template);
+        if (formula == Replaced.MonthCell)
+        {
+            def.AssignCell(s.Doc.RowDefIds[0], s.Ids["F11"]);
+        }
+        else
+        {
+            def.AssignColumn(s.Ids["F11"]);
+        }
+
+        def.SetAllowManualOverride(true);
+        db.FormulaDefs.Add(def);
+        await db.SaveChangesAsync().ConfigureAwait(false);
+        return (s, "F11");
+    }
+
+    /// <summary>A formula column without a month: its cells are kept in January, the formula reads November.</summary>
+    private static async Task<string> AddYearFormulaAsync(Scenario s)
+    {
+        await using var db = s.Builder.CreateContext();
+        var column = new ColumnDef(
+            s.Doc.TableDefId, EcrCode.Create($"FY_{s.Doc.TableDefId}"),
+            new LocalizedText(new Dictionary<string, string> { ["en"] = "FY" }), 200, CellDataType.Formula);
+        db.ColumnDefs.Add(column);
+        await db.SaveChangesAsync().ConfigureAwait(false);
+        s.Ids["FY"] = column.Id;
+        s.Codes["FY"] = column.Code;
+
+        var def = new FormulaDef(s.Doc.TableDefId, FormulaScope.Column, $"[{s.Codes["M11"]}] * 7", ExpressionDialect.Template);
+        def.AssignColumn(column.Id);
+        def.SetAllowManualOverride(true);
+        db.FormulaDefs.Add(def);
+        await db.SaveChangesAsync().ConfigureAwait(false);
+        return "FY";
+    }
+
+    private static Task<(HttpStatusCode Status, string Body)> TypeOverAsync(
+        HttpClient client, Scenario s, int view, JsonElement row, string column, string value)
+        => SendAsync(client, s, view, [(row, column, new
+        {
+            columnCode = s.Codes[column], value, overrideReason = "measured", expected = new { value = Seen(row, s.Codes[column]) },
+        })]);
+
+    private static async Task ExpectOkAsync(Task<(HttpStatusCode Status, string Body)> save)
+    {
+        var (status, body) = await save.ConfigureAwait(false);
+        Assert.True(status == HttpStatusCode.OK, $"{status}\n{body}");
+    }
+
+    /// <summary>The jobs of the document have ended, and the ones they queued too.</summary>
+    private static async Task JobsDoneAsync(Scenario s)
+    {
+        await using var db = s.Builder.CreateContext();
+        long? documentId = s.Doc.DocumentId;
+        for (var attempt = 0; attempt < 300; attempt++)
+        {
+            var states = await db.JobProgresses.AsNoTracking()
+                .Where(j => j.DocumentId == documentId).Select(j => j.State).ToListAsync().ConfigureAwait(false);
+
+            // No job at all would make the tests say nothing.
+            if (states.Count > 0 && !states.Exists(x => x is "Queued" or "Running"))
+            {
+                Assert.DoesNotContain("Failed", states);
+                return;
+            }
+
+            await Task.Delay(100).ConfigureAwait(false);
+        }
+
+        Assert.Fail("The jobs of the document did not end in 30 s.");
+    }
+
+    /// <summary>The cell of the row, in whichever month it is kept.</summary>
+    private static async Task<(decimal? Value, bool IsCalculated)> CellAsync(Scenario s, string column)
+    {
+        await using var db = s.Builder.CreateContext();
+        var columnId = s.Ids[column];
+        var cell = await (
+                from value in db.CellValues.AsNoTracking()
+                where value.ColumnDefId == columnId
+                join row in db.TableRows.AsNoTracking()
+                    on new { P = value.PeriodKeyValue, R = value.TableRowId } equals new { P = row.PeriodKeyValue, R = row.Id }
+                where row.RowKeyValue == s.RowKey
+                select new { value.ValueNumeric, value.IsCalculated })
+            .SingleAsync().ConfigureAwait(false);
+        return (cell.ValueNumeric, cell.IsCalculated);
+    }
+
+    private static async Task<List<int>> MarkedMonthsAsync(Scenario s, string column)
+    {
+        await using var db = s.Builder.CreateContext();
+        var columnId = s.Ids[column];
+        return await db.CellFormulaOverrides.AsNoTracking()
+            .Where(o => o.ColumnDefId == columnId).Select(o => o.PeriodKeyValue).Order().ToListAsync().ConfigureAwait(false);
+    }
+
+    /// <summary>The reason the page of the month shows at the cell; <c>null</c> - it shows no manual value.</summary>
+    private static async Task<string?> ShownReasonAsync(HttpClient client, Scenario s, int view, string column)
+    {
+        var text = await client.GetStringAsync(new Uri(
+            $"/api/v1/documents/{s.Doc.DocumentId}/tables/{await InstanceAsync(s, view).ConfigureAwait(false)}", UriKind.Relative))
+            .ConfigureAwait(false);
+        return JsonDocument.Parse(text).RootElement.GetProperty("formulaOverride").GetProperty("manualCells")
+            .TryGetProperty($"{s.RowKey}:{s.Codes[column]}", out var mark)
+            ? mark.GetProperty("reason").GetString()
+            : null;
+    }
+
+    private async Task<(long Instance, long Row)> AddCopyAsync(Scenario s)
+    {
+        await using var db = s.Builder.CreateContext();
+        var original = await db.DocumentSheets
+            .SingleAsync(d => d.DocumentId == s.Doc.DocumentId && d.SheetDefId == s.Doc.SheetDefId).ConfigureAwait(false);
+        var copy = original.CreateCopy(2);
+        db.DocumentSheets.Add(copy);
+        await db.SaveChangesAsync().ConfigureAwait(false);
+
+        var loader = new BulkCellLoader(sql.ConnectionString, 1000);
+        var instance = await loader.ReserveIdsAsync("doc.TableInstanceSeq", 1, CancellationToken.None).ConfigureAwait(false);
+        var row = await loader.ReserveIdsAsync("doc.TableRowSeq", 1, CancellationToken.None).ConfigureAwait(false);
+        db.TableInstances.Add(new TableInstance(new PeriodKey(Jan), instance, s.Doc.DocumentId, s.Doc.TableDefId, Now, copy.Id));
+        db.TableRows.Add(new TableRow(new PeriodKey(Jan), row, instance, RowKey.Create(s.RowKey), 1, Now));
+        await db.SaveChangesAsync().ConfigureAwait(false);
+        return (instance, row);
+    }
+
+    /// <summary>What the versions before left behind: the marks of the document lie at the month it was opened in.</summary>
+    private static async Task LeaveMarksAtAsync(EcrDbContext db, Scenario s, int month)
+    {
+        var instance = await InstanceAsync(s, month).ConfigureAwait(false);
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            UPDATE o SET PeriodKey = {month}, TableInstanceId = {instance}, TableRowId = r.Id
+              FROM doc.CellFormulaOverride AS o
+              JOIN doc.TableInstance AS i ON i.PeriodKey = o.PeriodKey AND i.Id = o.TableInstanceId
+              JOIN doc.TableRow AS r ON r.PeriodKey = {month} AND r.TableInstanceId = {instance} AND r.RowKey = {s.RowKey}
+             WHERE i.DocumentId = {s.Doc.DocumentId}
+            """).ConfigureAwait(false);
+    }
+
+    /// <summary>The script for the administrator, run as it is; the lines of this document only.</summary>
+    private async Task<(int ToMove, int Overwritten, List<string> Lines)> ReportAsync(Scenario s)
+    {
+        var root = new DirectoryInfo(AppContext.BaseDirectory);
+        while (!File.Exists(Path.Combine(root.FullName, "Ecr.sln")))
+        {
+            root = root.Parent ?? throw new InvalidOperationException("Ecr.sln was not found above the tests.");
+        }
+
+        var script = await File.ReadAllTextAsync(
+            Path.Combine(root.FullName, "tools", "diagnostics", "override-marks-lost-values.sql")).ConfigureAwait(false);
+        await using var connection = new SqlConnection(sql.ConnectionString);
+        await connection.OpenAsync().ConfigureAwait(false);
+        await using var command = connection.CreateCommand();
+#pragma warning disable CA2100 // A file of the repository.
+        command.CommandText = script;
+#pragma warning restore CA2100
+        await using var reader = await command.ExecuteReaderAsync().ConfigureAwait(false);
+        Assert.True(await reader.ReadAsync().ConfigureAwait(false));
+        var counts = (reader.GetInt32(0), reader.GetInt32(1));
+        Assert.True(await reader.NextResultAsync().ConfigureAwait(false));
+        var lines = new List<string>();
+        while (await reader.ReadAsync().ConfigureAwait(false))
+        {
+            if (reader.GetInt64(reader.GetOrdinal("DocumentId")) == s.Doc.DocumentId)
+            {
+                lines.Add(string.Join('|', new[] { "RowKey", "ColumnCode", "OwnerPeriod", "OpenedPeriod", "LostValue", "Reason", "TypedBy" }
+                    .Select(name => Convert.ToString(reader[name], System.Globalization.CultureInfo.InvariantCulture))));
+            }
+        }
+
+        return (counts.Item1, counts.Item2, lines);
+    }
+}

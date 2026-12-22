@@ -2956,7 +2956,9 @@ public sealed class AccessDecisionService(
                     ? null
                     : await cellSources.ForVersionAsync(snapshot.TemplateVersionId, ct).ConfigureAwait(false);
                 overrideFacts = await FormulaOverrideFacts
-                    .LoadAsync(db, snapshot, [.. group.Select(i => (i.Id, i.TableDefId))], periodKey, ct, cellBindings)
+                    .LoadAsync(
+                        db, snapshot, [.. group.Select(i => (i.Id, i.TableDefId))], periodKey, ct, cellBindings,
+                        await OverrideOwnersAsync([.. group.Select(i => (i, snapshot, projectId))], periodKey, ct).ConfigureAwait(false))
                     .ConfigureAwait(false);
             }
 
@@ -3221,6 +3223,40 @@ public sealed class AccessDecisionService(
     }
 
     /// <summary>
+    /// The tables whose manual marks lie partly in other months (year layout): only the ones with a formula a person could
+    /// replace. The calendar of the year is read once per request by the router, the writing path needs it anyway.
+    /// </summary>
+    private async Task<Dictionary<long, OverrideOwners>> OverrideOwnersAsync(
+        IReadOnlyList<(SliceInstance Instance, TemplateVersionSnapshot Snapshot, int ProjectId)> instances, PeriodKey periodKey,
+        CancellationToken ct)
+    {
+        var result = new Dictionary<long, OverrideOwners>();
+        foreach (var (instance, snapshot, projectId) in instances)
+        {
+            if (instance.SheetCopyId is not null
+                || monthRouter?.RoutesComputedVersion(snapshot.TemplateVersionId) != true
+                || snapshot.Sheets.SelectMany(s => s.Tables).FirstOrDefault(t => t.Id == instance.TableDefId) is not { } table
+                || !Application.Documents.FormulaOverride.FormulaOverridePolicy.For(table).HasTargets)
+            {
+                continue;
+            }
+
+            var columns = await Application.Documents.FormulaOverride.ComputedColumnOwners
+                .ForAsync(
+                    monthRouter,
+                    new Application.Ports.MonthRoutingDocument(instance.DocumentId, projectId, snapshot.TemplateVersionId),
+                    table, periodKey, ct)
+                .ConfigureAwait(false);
+            if (columns.Count > 0)
+            {
+                result[instance.Id] = new OverrideOwners(instance.DocumentId, instance.TableDefId, columns);
+            }
+        }
+
+        return result;
+    }
+
+    /// <summary>
     /// ✎ D-603/D-118 (пакет синку PI): читання <see cref="SliceContextsAsync"/> для багатьох груп — сталою кількістю
     /// звернень: знімки (1 + кеш метаданих), умови й стани аркушів (2 на період), передачі (1, лише коли є), правила
     /// періоду (на версію × проєкт × період), позначки (1 на знімок × період).
@@ -3300,6 +3336,7 @@ public sealed class AccessDecisionService(
         var bindingsOf = new Dictionary<int, Ecr.Application.Documents.CellSources.CellSourceBindingSet?>();
         foreach (var byPeriod in covered.GroupBy(g => g.Key.PeriodKeyValue))
         {
+            var routed = new List<(SliceInstance Instance, TemplateVersionSnapshot Snapshot, int ProjectId)>();
             var instances = new List<(long InstanceId, int TableDefId, TemplateVersionSnapshot Snapshot, Ecr.Application.Documents.CellSources.CellSourceBindingSet? Bindings)>();
             foreach (var group in byPeriod)
             {
@@ -3312,10 +3349,14 @@ public sealed class AccessDecisionService(
                 }
 
                 instances.AddRange(group.Select(i => (i.Id, i.TableDefId, snapshot, cellBindings)));
+                var projectId = batch.StateOf(group.Key.DocumentId, group.Key.PeriodKeyValue)!.ProjectId;
+                routed.AddRange(group.Select(i => (i, snapshot, projectId)));
             }
 
             foreach (var (id, facts) in await FormulaOverrideFacts
-                         .LoadManyAsync(db, instances, new PeriodKey(byPeriod.Key), ct)
+                         .LoadManyAsync(
+                             db, instances, new PeriodKey(byPeriod.Key), ct,
+                             await OverrideOwnersAsync(routed, new PeriodKey(byPeriod.Key), ct).ConfigureAwait(false))
                          .ConfigureAwait(false))
             {
                 batch.Overrides[id] = facts;

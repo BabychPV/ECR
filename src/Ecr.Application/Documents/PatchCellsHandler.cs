@@ -3646,17 +3646,17 @@ public sealed partial class PatchCellsHandler(
                 var changes = await MaterializeNewRowsAsync(item.Request, item.Context, item.Changes, now, innerCt)
                     .ConfigureAwait(false);
 
-                // ✎ D-461: позначки ручних значень — тією самою транзакцією, і ПЕРЕД значеннями: перерахунок бере
-                // блокування позначок (`IFormulaOverrideStore.LockKeysAsync`) до свого MERGE, тож або він чекає на коміт
-                // цієї правки й бачить позначку, або правка чекає на нього й пише ручне значення ПІСЛЯ — ручне не
-                // перезаписується ніколи. Порядок «позначки → рядки → комірки» однаковий у обох — без циклу (AN-139).
-                await ApplyFormulaOverrideMarksAsync(item.Context, changes, now, innerCt).ConfigureAwait(false);
-
                 // ✎ Q-17: комірки колонок з іншим власником (місячний m / якір року) йдуть в екземпляр власника, решта
                 // — як і раніше. `null` — прапор вимкнено або чужих комірок у батчі немає: старий шлях БЕЗ змін.
                 item.Routed = await RouteForeignOwnersAsync(
                         item.Context, changes, item.IsLateEdit, previous, item.Request.Origin, innerCt)
                     .ConfigureAwait(false);
+
+                // ✎ D-461: позначки ручних значень — тією самою транзакцією, і ПЕРЕД значеннями: перерахунок бере
+                // блокування позначок (`IFormulaOverrideStore.LockKeysAsync`) до свого MERGE, тож або він чекає на коміт
+                // цієї правки й бачить позначку, або правка чекає на нього й пише ручне значення ПІСЛЯ — ручне не
+                // перезаписується ніколи. Порядок «позначки → рядки → комірки» однаковий у обох — без циклу (AN-139).
+                await ApplyFormulaOverrideMarksAsync(item.Context, changes, item.Routed, now, innerCt).ConfigureAwait(false);
                 item.Applied = changes;
             }
 
