@@ -163,6 +163,10 @@ public sealed record CellRecord(CellAddress Address, int TableDefId, CellValueDa
 /// another month, whose version nobody declared. Checked in the command that touches the rows, before any cell is written;
 /// a cell computed by the system is not checked - no one's value is lost. <c>null</c> - nothing to check.
 /// </param>
+/// <param name="AlreadyHeld">
+/// Filled by the store: cells of <paramref name="ExpectedCells"/> that somebody has changed meanwhile to the very value
+/// being written. Not a conflict, and not a change either - the caller leaves them out of the journal.
+/// </param>
 /// <remarks>
 /// ⛔ <paramref name="ExpectedRowVersions"/> заведено по сліду тихого
 /// загубленого оновлення на сітці документа. До нього звірка <c>baseVersion</c>
@@ -187,7 +191,8 @@ public sealed record CellChangeSet(
     bool IsLateEdit,
     IReadOnlyDictionary<long, string>? ExpectedRowVersions = null,
     PeriodKey? PeriodKey = null,
-    IReadOnlyDictionary<CellAddress, CellValueData?>? ExpectedCells = null)
+    IReadOnlyDictionary<CellAddress, CellValueData?>? ExpectedCells = null,
+    ISet<CellAddress>? AlreadyHeld = null)
 {
     /// <summary>
     /// Key in the conflict's <c>Details</c>: the cells that no longer hold the expected value, with the value they hold

@@ -283,6 +283,46 @@ public sealed partial class YearLayoutOpenAndEditSqlTests
     }
 
     /// <summary>
+    /// The same value from two months at the same moment (a repeat while the first save is still committing): both succeed,
+    /// and the journal holds one change, not a second one over a value that was already there.
+    /// </summary>
+    [Fact]
+    public async Task Two_equal_saves_at_the_same_moment_are_no_conflict()
+    {
+        var s = await ArrangeAsync(Shape.Year, calculated: false, MethodologyEngine.Script).ConfigureAwait(true);
+        try
+        {
+            using var app = Boot(Shape.Year);
+            using var first = await SignInAsync(app, s).ConfigureAwait(true);
+            using var second = await SignInAsync(app, s).ConfigureAwait(true);
+            var (jan, dec) = (await InstanceAsync(s, Jan).ConfigureAwait(true), await InstanceAsync(s, Dec).ConfigureAwait(true));
+
+            for (var round = 1; round <= Rounds; round++)
+            {
+                var january = await RowAsync(first, app, s, jan).ConfigureAwait(true);
+                var december = await RowAsync(second, app, s, dec).ConfigureAwait(true);
+                var value = 7000m + round;
+                var answers = await TogetherAsync(
+                    () => PatchAsync(first, s, jan, Jan, january, ("M11", value)),
+                    () => PatchAsync(second, s, dec, Dec, december, ("M11", value))).ConfigureAwait(true);
+
+                Assert.All(answers, a => Assert.True(a.Status == HttpStatusCode.OK, $"round {round}: {a.Status}\n{a.Body}"));
+            }
+
+            await using var db = s.Builder.CreateContext();
+            var column = s.Ids["M11"];
+            var changes = await db.Database
+                .SqlQuery<int>($"SELECT COUNT(*) AS Value FROM aud.CellChange WHERE DocumentId = {s.Doc.DocumentId} AND ColumnDefId = {column}")
+                .SingleAsync().ConfigureAwait(true);
+            Assert.Equal(Rounds, changes);
+        }
+        finally
+        {
+            await CleanUpAsync(s).ConfigureAwait(true);
+        }
+    }
+
+    /// <summary>
     /// AC-P: the check costs no command of its own - the values are read by the command that locks the row. The number is the
     /// one measured before the check, for the same warm save of one cell of another month.
     /// </summary>

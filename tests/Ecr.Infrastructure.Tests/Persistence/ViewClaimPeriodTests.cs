@@ -103,6 +103,43 @@ public sealed class ViewClaimPeriodTests(SqlServerFixture sql)
         }
     }
 
+    /// <summary>
+    /// The cell changed after it was read, but to the very value being written: nothing is lost, so it is no conflict, and the
+    /// store says so - the journal must not claim a change that did not happen.
+    /// </summary>
+    [Theory]
+    [InlineData(7, true)]
+    [InlineData(8, false)]
+    public async Task A_cell_changed_to_the_value_being_written_is_no_conflict(int written, bool accepted)
+    {
+        var fx = await ArrangeAsync();
+        await using var db = fx.Builder.CreateContext();
+        var store = new NormalizedCellStore(db);
+        await store.ApplyBatchAsync([fx.Owner(fx.Early, 7m)], CancellationToken.None);
+
+        var address = new CellAddress(fx.Early.PeriodKey, fx.Early.RowIds[0], fx.Doc.ColumnDefIds[1]);
+        var held = new HashSet<CellAddress>();
+        var late = fx.Owner(fx.Early, written) with
+        {
+            ExpectedCells = new Dictionary<CellAddress, CellValueData?> { [address] = new() { ValueNumeric = 1m } },
+            AlreadyHeld = held,
+        };
+
+        if (accepted)
+        {
+            await store.ApplyBatchAsync([late], CancellationToken.None);
+            Assert.Equal([address], held);
+        }
+        else
+        {
+            var conflict = await Assert.ThrowsAsync<ConcurrencyConflictException>(() => store.ApplyBatchAsync([late], CancellationToken.None));
+            Assert.True(conflict.Details!.ContainsKey(CellChangeSet.StaleCellsDetail));
+            Assert.Empty(held);
+        }
+
+        Assert.Equal(7m, await fx.StoredAsync());
+    }
+
     /// <summary>A set that names one period and carries cells of another would look for its rows in the wrong partition.</summary>
     [Fact]
     public async Task A_set_whose_cells_are_in_another_period_is_refused()
