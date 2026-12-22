@@ -78,6 +78,62 @@ public sealed partial class MethodologyScriptEndToEndTests
         Assert.Equal(["OUT_A"], (await ActiveBindingsAsync(s, v1.MethodologyId).ConfigureAwait(true)).Select(b => b.Output));
     }
 
+    /// <summary>
+    /// The publish checks of a TEMPLATE version read its active bindings: all of them, not the first 5 000 by id
+    /// (<c>PublishTemplateVersionHandler</c> looked at about half of a live version).
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-publish-duplicate-binding AC-1")]
+    public async Task Active_bindings_of_a_template_version_are_read_completely()
+    {
+        var s = await ArrangeAsync(209902, ["OUT_A"], [("gas", 10m)]).ConfigureAwait(true);
+        using var app = new EcrApiFactory(sql);
+        var u = await SignInAllAsync(app, s).ConfigureAwait(true);
+        var v1 = await PublishedAsync(u, s, "T", ["OUT_A"]).ConfigureAwait(true);
+        await SeedOldBindingsAsync(s, v1.MethodologyId, ManyBindings).ConfigureAwait(true);
+
+        await using var db = s.Builder.CreateContext();
+        var active = await new Ecr.Infrastructure.Persistence.CalculationBindingStore(db)
+            .ListActiveBindingsAsync(s.Document.TemplateVersionId, CancellationToken.None).ConfigureAwait(true);
+
+        // The binding made by the publish has the largest id: it was the one cut off.
+        Assert.Equal(ManyBindings + 1, active.Count);
+        Assert.Contains(active, b => b.OutputCode == "OUT_A");
+    }
+
+    /// <summary>
+    /// The publish of a methodology takes its tables from the binding list (lookup registries of the arguments, registry uses,
+    /// column checks): a table whose columns have the largest ids — the live one — must be in it above 5 000 bindings too.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-publish-duplicate-binding AC-1")]
+    public async Task Binding_list_of_a_methodology_keeps_the_table_with_the_largest_column_ids()
+    {
+        var s = await ArrangeAsync(209903, ["OUT_A"], [("gas", 10m)]).ConfigureAwait(true);
+        var newer = await ArrangeAsync(209904, ["OUT_A"], [("gas", 10m)]).ConfigureAwait(true);
+        using var app = new EcrApiFactory(sql);
+        var u = await SignInAllAsync(app, s).ConfigureAwait(true);
+        var v1 = await PublishedAsync(u, s, "L", ["OUT_A"]).ConfigureAwait(true);
+        var newerColumn = newer.Calculated.Single().Id;
+        Assert.True(newerColumn > s.Calculated.Single().Id);
+
+        await using var db = s.Builder.CreateContext();
+        db.CalculationBindings.Add(new Ecr.Domain.Entities.Configuration.CalculationBinding(
+            newer.Document.TableDefId, newerColumn, v1.MethodologyId, "OUT_A", "{}"));
+        await db.SaveChangesAsync().ConfigureAwait(true);
+        await SeedOldBindingsAsync(s, v1.MethodologyId, ManyBindings).ConfigureAwait(true);
+
+        var all = await new Ecr.Infrastructure.Persistence.CalculationBindingStore(db)
+            .ListAsync(v1.MethodologyId, CancellationToken.None).ConfigureAwait(true);
+
+        Assert.Equal(ManyBindings + 2, all.Count);
+        Assert.Contains(newer.Document.TableDefId, all.Select(b => b.TableDefId));
+    }
+
     private async Task<Created> PublishedAsync(Users u, Stand s, string key, string[] outputs)
     {
         var m = await CreateScriptVersionAsync(u.Author, key).ConfigureAwait(false);
