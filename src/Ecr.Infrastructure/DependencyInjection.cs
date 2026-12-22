@@ -145,6 +145,7 @@ public static class DependencyInjection
             sp.GetRequiredService<EcrDbContext>())
         {
             OwnerPrefetchMaxCells = ownerPrefetchMaxCells,
+            PageCells = new PageCellReader(sp.GetRequiredService<EcrDbContext>(), sp.GetRequiredService<ArchiveAwareCellReader>()),
         });
         services.AddScoped<ICellStyleStore, CellStyleStore>();
         services.AddScoped<IFormulaOverrideStore, FormulaOverrideStore>(); // ✎ D-461: ручне значення замість формули

@@ -4093,6 +4093,7 @@ public interface IConditionalFormatStore
 public interface ICellStyleStore
 {
     public Task<IReadOnlyList<CellStyle>> ReadInstanceAsync(long tableInstanceId, PeriodKey periodKey, CancellationToken ct);
+    public Task<IReadOnlyList<CellStyle>> ReadRowsAsync(PeriodKey periodKey, IReadOnlyCollection<long> rowIds, CancellationToken ct);
     public Task<IReadOnlyDictionary<long, IReadOnlyList<CellStyle>>> ReadInstancesAsync(
         IReadOnlyCollection<long> tableInstanceIds, PeriodKey periodKey, CancellationToken ct);
     public Task<IReadOnlyList<CellStyle>> LoadForUpdateAsync(

@@ -23,7 +23,8 @@ namespace Ecr.Api.Tests;
 /// <remarks>
 /// Always asserted: SQL commands (equal for every size and under a ceiling, warm and after a cache drop), response bytes
 /// (every digit run as one digit, because ids, codes and <c>totalRows</c> differ in length between documents) and the
-/// logical reads of the page's SQL (replayed with <c>SET STATISTICS IO</c>), which grow only by the index-only row order.
+/// logical reads of the page's SQL (replayed with <c>SET STATISTICS IO</c>): bounded, growing only by the index-only row
+/// order, and the same whatever plan was cached first.
 /// <para>
 /// One exact measurement, no retries: the documents are on a PUBLISHED template version, the cache windows are 30 min, and
 /// the clocks of the host and of its memory cache stand still, because some windows are constants (idle timeout 30 s, project
@@ -126,7 +127,7 @@ public sealed partial class TableRowsPagingCeilingTests(PagingDatabase database,
             var (pageMs, pageCpu) = await TimeAsync(40, () => GetBodyAsync(client, $"{table}/rows?from={random.Next(0, rows - 100)}&count=100")).ConfigureAwait(true);
             var (totalsMs, totalsCpu) = await TimeAsync(5, () => GetBodyAsync(client, totals)).ConfigureAwait(true);
             var (sliceMs, sliceCpu) = await TimeAsync(3, () => GetBodyAsync(client, $"{table}/compact")).ConfigureAwait(true);
-            results.Add(new Cost(rows, cold, openCommands, Normalized(openBody), pageCommands, Normalized(pageBody), totalsCommands, pageMs, pageReads));
+            results.Add(new Cost(rows, cold, openCommands, Normalized(openBody), pageCommands, Normalized(pageBody), totalsCommands, pageMs, pageReads, pageSql));
 
             // CPU, unlike elapsed time, can be compared on a busy machine: of the statements in SQL Server, and of this process.
             output.WriteLine(string.Create(CultureInfo.InvariantCulture, $"""
@@ -151,10 +152,26 @@ public sealed partial class TableRowsPagingCeilingTests(PagingDatabase database,
             Assert.All(results, r => Assert.True(r.PageMs <= 200, $"{r.Rows} rows: page p95 {r.PageMs:0} ms > 200 ms"));
         }
 
-        // Index-only order read: + about one page per few hundred rows; a key lookup per row would add >= 2 reads per row.
-        var largest = results[^1];
-        var growth = largest.PageReads.GetValueOrDefault("TableRow") - small.PageReads.GetValueOrDefault("TableRow");
-        Assert.True(growth <= (largest.Rows - small.Rows) / 20, $"TableRow logical reads grew by {growth}");
+        // Reads of a page: its own 100 rows (a seek per row, for the versions and for the cells) and their cells, plus the
+        // index-only row order of the table, about one page per 100 rows. A seek per cell, a lookup per row of the table or a
+        // scan of the period would be thousands.
+        Assert.All(results, r =>
+        {
+            Assert.InRange(r.PageReads.GetValueOrDefault("TableRow"), 1, 700 + (r.Rows / 100));
+            Assert.InRange(r.PageReads.GetValueOrDefault("CellValue"), 1, 600);
+            Assert.InRange(r.PageReads.Values.Sum(), 1, 1500 + (r.Rows / 100));
+        });
+
+        // The same whatever plan was cached first: plans made anew for the largest table, then used for the others.
+        await ExecuteAsync("ALTER DATABASE SCOPED CONFIGURATION CLEAR PROCEDURE_CACHE").ConfigureAwait(true);
+        foreach (var r in results.AsEnumerable().Reverse())
+        {
+            var (again, _) = await ReplayAsync(r.PageSql).ConfigureAwait(true);
+            Assert.True(
+                Math.Abs(again.GetValueOrDefault("TableRow") - r.PageReads.GetValueOrDefault("TableRow")) <= 100
+                && Math.Abs(again.GetValueOrDefault("CellValue") - r.PageReads.GetValueOrDefault("CellValue")) <= 100,
+                $"{r.Rows} rows: page reads depend on the cached plan: {Reads(r.PageReads)} / {Reads(again)}");
+        }
     }
 
     private sealed class StoppedClock : ISystemClock
@@ -163,7 +180,8 @@ public sealed partial class TableRowsPagingCeilingTests(PagingDatabase database,
     }
 
     private sealed record Cost(
-        int Rows, int Cold, int Open, int OpenBytes, int Page, int PageBytes, int Totals, double PageMs, Dictionary<string, long> PageReads);
+        int Rows, int Cold, int Open, int OpenBytes, int Page, int PageBytes, int Totals, double PageMs, Dictionary<string, long> PageReads,
+        List<SqlCommand> PageSql);
 
     private static string Reads(Dictionary<string, long> reads)
         => string.Join(", ", reads.Where(r => r.Value > 0).OrderByDescending(r => r.Value).Select(r => $"{r.Key} {r.Value}"));
@@ -184,6 +202,14 @@ public sealed partial class TableRowsPagingCeilingTests(PagingDatabase database,
         process.Refresh();
         all.Sort();
         return (all[(int)Math.Ceiling(times * 0.95) - 1], (process.TotalProcessorTime - before).TotalMilliseconds / times);
+    }
+
+    private async Task ExecuteAsync(string statement)
+    {
+        await using var connection = new SqlConnection(sql.ConnectionString);
+        await connection.OpenAsync().ConfigureAwait(false);
+        await using var command = new SqlCommand(statement, connection);
+        await command.ExecuteNonQueryAsync().ConfigureAwait(false);
     }
 
     /// <summary>Documents are filled on a published version, whose structure is cached for the metadata lifetime.</summary>
@@ -254,9 +280,10 @@ public sealed partial class TableRowsPagingCeilingTests(PagingDatabase database,
         var before = await SessionCpuAsync(connection).ConfigureAwait(false);
         foreach (var command in commands.Where(c => !Writes().IsMatch(c.CommandText)))
         {
-            command.Connection = connection;
-            command.Transaction = null;
-            await using var reader = await command.ExecuteReaderAsync().ConfigureAwait(false);
+            await using var replay = command.Clone();
+            replay.Connection = connection;
+            replay.Transaction = null;
+            await using var reader = await replay.ExecuteReaderAsync().ConfigureAwait(false);
             do
             {
                 while (await reader.ReadAsync().ConfigureAwait(false))

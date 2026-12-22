@@ -69,6 +69,12 @@ public sealed class MonthRoutedCellStore(
     /// </summary>
     public int OwnerPrefetchMaxCells { get; init; } = DefaultOwnerPrefetchMaxCells;
 
+    /// <summary>
+    /// doc-server-paging: reads the stored cells of a page with a pinned plan; <c>null</c> (tests) or no answer from it (empty,
+    /// archived) - the inner store reads them.
+    /// </summary>
+    public PageCellReader? PageCells { get; init; }
+
     /// <summary>Year prefetches made (tests: a plain session never prefetches the year).</summary>
     internal int OwnerYearPrefetches { get; private set; }
 
@@ -123,7 +129,10 @@ public sealed class MonthRoutedCellStore(
         long tableInstanceId, PeriodKey periodKey, IReadOnlySet<long> rowIds, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(rowIds);
-        var physical = await inner.ReadSliceOfRowsAsync(tableInstanceId, periodKey, rowIds, ct).ConfigureAwait(false);
+        var physical = (PageCells is null || rowIds.Count == 0
+                ? null
+                : await PageCells.ReadAsync(tableInstanceId, periodKey, rowIds, ct).ConfigureAwait(false))
+            ?? await inner.ReadSliceOfRowsAsync(tableInstanceId, periodKey, rowIds, ct).ConfigureAwait(false);
         if (!router.Enabled)
         {
             return physical;
