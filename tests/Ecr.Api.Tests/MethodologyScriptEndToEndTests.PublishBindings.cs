@@ -24,8 +24,8 @@ public sealed partial class MethodologyScriptEndToEndTests
     /// template of the two cases differ (AC-U).
     /// </remarks>
     [Theory]
-    [InlineData(209913, new[] { "OUT_A" })]
-    [InlineData(209914, new[] { "OUT_B", "OUT_C" })]
+    [InlineData(209906, new[] { "OUT_A" })]
+    [InlineData(209907, new[] { "OUT_B", "OUT_C" })]
     [Trait(TestCategories.Stage, TestCategories.Stage7)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "fx-publish-duplicate-binding AC-1")]
@@ -59,7 +59,7 @@ public sealed partial class MethodologyScriptEndToEndTests
     [Trait("Requirement", "fx-publish-duplicate-binding AC-1")]
     public async Task Inactive_binding_with_the_same_key_does_not_collide_and_stays_inactive()
     {
-        var s = await ArrangeAsync(209915, ["OUT_A", "OUT_B"], [("gas", 10m)]).ConfigureAwait(true);
+        var s = await ArrangeAsync(209908, ["OUT_A", "OUT_B"], [("gas", 10m)]).ConfigureAwait(true);
         using var app = new EcrApiFactory(sql);
         var u = await SignInAllAsync(app, s).ConfigureAwait(true);
         var v1 = await PublishedAsync(u, s, "I", ["OUT_A", "OUT_B"]).ConfigureAwait(true);
