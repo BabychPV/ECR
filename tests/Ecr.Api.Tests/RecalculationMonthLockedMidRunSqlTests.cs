@@ -86,11 +86,13 @@ public sealed class RecalculationMonthLockedMidRunSqlTests(SqlServerFixture sql,
         var outcome = await PressAsync(provider, world, budget, hook);
 
         var end = await FormulaAsync(world, Target);
+        var endAt = await SqlNowAsync();
+        var results = await ResultAsync(world, Target);
         output.WriteLine(string.Create(
             CultureInfo.InvariantCulture,
             $"{(approve ? "approve" : "close")} {(afterFormulas ? "after" : "before")} formulas, budget {budget}: before {first:0}, "
-            + $"at event ({eventAt:HH:mm:ss.fff}) {atEvent:0}, end ({await SqlNowAsync():HH:mm:ss.fff}) {end:0}; job: {outcome}; "
-            + $"results {await ResultAsync(world, Target)}"));
+            + $"at event ({eventAt:HH:mm:ss.fff}) {atEvent:0}, end ({endAt:HH:mm:ss.fff}) {end:0}; job: {outcome}; "
+            + $"results {results}"));
         Assert.True(hook.Fired);
         Assert.Equal(atEvent, end);
     }
@@ -163,14 +165,14 @@ public sealed class RecalculationMonthLockedMidRunSqlTests(SqlServerFixture sql,
         return services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = false });
     }
 
-    private Task EditInputAsync(World world, int month, decimal value)
+    private Task<object?> EditInputAsync(World world, int month, decimal value)
         => ExecuteAsync(string.Create(
             CultureInfo.InvariantCulture,
             $"UPDATE v SET ValueNumeric = {value} FROM doc.CellValue AS v JOIN cfg.ColumnDef AS c ON c.Id = v.ColumnDefId "
             + $"WHERE v.PeriodKey = {Period(month)} AND v.TableRowId = {world.Rows[month][0]} AND c.Code = N'{Code("IN", month)}'; "
-            + "IF @@ROWCOUNT <> 1 THROW 50000, N'no input cell', 1;"));
+            + $"IF @@ROWCOUNT <> 1 THROW 50000, N'no input cell', 1;"));
 
-    private Task ApproveAsync(World world)
+    private Task<object?> ApproveAsync(World world)
         => ExecuteAsync(string.Create(
             CultureInfo.InvariantCulture,
             $"INSERT INTO wf.ApprovalState (DocumentId, SheetDefId, PeriodKey, Status, ApprovedAt, ApprovedByUserId) VALUES "
@@ -185,7 +187,7 @@ public sealed class RecalculationMonthLockedMidRunSqlTests(SqlServerFixture sql,
         await db.SaveChangesAsync();
     }
 
-    private Task ExecuteAsync(string statement) => ScalarAsync(statement);
+    private Task<object?> ExecuteAsync(string statement) => ScalarAsync(statement);
 
     private async Task<DateTime> SqlNowAsync() => (DateTime)(await ScalarAsync("SELECT SYSUTCDATETIME()"))!;
 
