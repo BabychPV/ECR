@@ -20,10 +20,14 @@ internal static class StaleFormulaRegistries
     /// <summary>Lines "document, moment of the change" - a branch of the staleness queries.</summary>
     /// <param name="documents">Source with <c>dd.Id</c> and <c>dd.ProjectId</c>.</param>
     /// <param name="period">Period as it is written in the statement (a parameter).</param>
-    /// <param name="hash">Join by hash: for the reader of the whole month that is composed into another query and has poor estimates.</param>
+    /// <param name="hash">
+    /// Join the registries by hash: for the reader of the whole month that is composed into another query and has poor estimates. ⛔ The hash
+    /// key is the table, never the document: a caller that narrows the query to one document makes the document a constant, the hash join
+    /// loses its only key and SQL Server refuses the whole statement (Msg 8622).
+    /// </param>
     public static string Branch(string documents, string period, bool hash = false) => $"""
         SELECT x.DocumentId AS DocumentId, rd.DataChangedAt AS At
-          FROM {Changed(documents, period, ReadsOf(period, document: null), hash ? "INNER HASH JOIN" : "JOIN")}
+          FROM {Changed(documents, period, hash ? HashReadsOf(period) : ReadsOf(period, document: null))}
         """;
 
     /// <summary>
@@ -36,12 +40,12 @@ internal static class StaleFormulaRegistries
         (SELECT TOP (50) rd.Code AS Code, rd.DataChangedAt AS ChangedAt
            FROM {Changed(
                $"(SELECT d0.Id, d0.ProjectId FROM doc.Document AS d0 WHERE d0.Id = {document}) AS dd",
-               period, ReadsOf(period, document), "JOIN")}
+               period, ReadsOf(period, document))}
           ORDER BY rd.Code
             FOR JSON PATH)
         """;
 
-    private static string Changed(string documents, string period, string reads, string join) => $"""
+    private static string Changed(string documents, string period, string reads) => $"""
         (SELECT fr.DocumentId AS DocumentId, MAX(fr.RunId) AS RunId
                   FROM (SELECT dd.Id AS DocumentId, r1.Id AS RunId
                           FROM {documents}
@@ -56,18 +60,29 @@ internal static class StaleFormulaRegistries
                            AND r1.PeriodKey = {period} AND r1.Status = N'Current') AS fr
                  GROUP BY fr.DocumentId) AS x
           JOIN calc.CalculationRun AS r ON r.Id = x.RunId
-          {join} {reads} AS reads ON reads.DocumentId = x.DocumentId
+          {reads}
           JOIN cfg.RegistryDef AS rd ON rd.Id = reads.RegistryDefId AND rd.DataChangedAt > {FullCalculation.SinceOrAssumed("r")}
         """;
 
+    /// <summary>Joins <c>reads</c> to <c>x</c>: one line per document and registry.</summary>
     private static string ReadsOf(string period, string? document) => $"""
-        (SELECT ti.DocumentId AS DocumentId, tr.RegistryDefId AS RegistryDefId
-                  FROM (SELECT DISTINCT f.TableDefId AS TableDefId, u.RegistryDefId AS RegistryDefId
-                          FROM cfg.RegistryUse AS u
-                          JOIN cfg.FormulaDef AS f ON f.Id = u.SourceId AND f.IsDeleted = 0
-                         WHERE u.SourceKind = 0) AS tr
+        JOIN (SELECT ti.DocumentId AS DocumentId, tr.RegistryDefId AS RegistryDefId
+                  FROM {TableReads} AS tr
                   JOIN doc.TableInstance AS ti
                     ON ti.TableDefId = tr.TableDefId AND ti.PeriodKey = {period}{(document is null ? string.Empty : $" AND ti.DocumentId = {document}")}
-                 GROUP BY ti.DocumentId, tr.RegistryDefId)
+                 GROUP BY ti.DocumentId, tr.RegistryDefId) AS reads ON reads.DocumentId = x.DocumentId
+        """;
+
+    /// <summary>The same registries by hash; a registry read in two tables gives two lines, the callers take the earliest moment.</summary>
+    private static string HashReadsOf(string period) => $"""
+        JOIN doc.TableInstance AS ti ON ti.DocumentId = x.DocumentId AND ti.PeriodKey = {period}
+          INNER HASH JOIN {TableReads} AS reads ON reads.TableDefId = ti.TableDefId
+        """;
+
+    private const string TableReads = """
+        (SELECT DISTINCT f.TableDefId AS TableDefId, u.RegistryDefId AS RegistryDefId
+                          FROM cfg.RegistryUse AS u
+                          JOIN cfg.FormulaDef AS f ON f.Id = u.SourceId AND f.IsDeleted = 0
+                         WHERE u.SourceKind = 0)
         """;
 }
