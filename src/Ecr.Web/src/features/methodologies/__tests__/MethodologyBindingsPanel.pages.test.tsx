@@ -17,6 +17,8 @@ const Strings: Record<string, string> = {
   'documents.more': 'Load more',
   'methodologies.bindingSearch': 'Find',
   'methodologies.bindingSearchNone': 'None of {count} contains {text}',
+  'methodologies.bindingSearchFound': '{found} of {count} match',
+  'methodologies.bindingSearchClear': 'Clear the search',
 };
 
 const binding = (n: number): Record<string, unknown> => ({
@@ -98,6 +100,29 @@ describe('MethodologyBindingsPanel: a long list', () => {
 
     fireEvent.change(search, { target: { value: '' } });
     await waitFor(() => expect(outputs()).toHaveLength(100));
+  }, 30_000);
+
+  // A forgotten search must not look like the full list.
+  it('a found list says how many of all bindings match and clears the search', async () => {
+    vi.stubGlobal('IntersectionObserver', undefined);
+    await show(250);
+    const search = screen.getByRole('searchbox', { name: 'Find' });
+    const footer = (): string => document.querySelector('[data-infinite-status]')?.textContent ?? '';
+
+    fireEvent.change(search, { target: { value: 'c_24' } });
+    await waitFor(() => expect(footer()).toBe('11 of 250 match'));
+
+    // More matches than one portion: both numbers.
+    fireEvent.change(search, { target: { value: 'out_' } });
+    await waitFor(() => expect(footer()).toBe('Showing 100 of 250. 250 of 250 match'));
+
+    fireEvent.change(search, { target: { value: 'nothing like it' } });
+    await screen.findByText('None of 250 contains nothing like it');
+    fireEvent.click(screen.getByRole('button', { name: 'Clear the search' }));
+    await waitFor(() => expect(outputs()).toHaveLength(100));
+    expect(footer()).toBe('Showing 100 of 250');
+    expect(document.activeElement).toBe(search);
+    expect(screen.queryByRole('button', { name: 'Clear the search' })).toBeNull();
   }, 30_000);
 
   it('draws a short list at once', async () => {

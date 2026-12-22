@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MantineProvider } from '@mantine/core';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -54,7 +54,7 @@ interface Sent {
   readonly body: string;
 }
 
-function mockServer(permissions: string[], simulation = false): Sent[] {
+function mockServer(permissions: string[], simulation = false, definition: RegistryDefinitionDto = Definition): Sent[] {
   const sent: Sent[] = [];
   vi.stubGlobal(
     'fetch',
@@ -74,7 +74,7 @@ function mockServer(permissions: string[], simulation = false): Sent[] {
       }
 
       if (path.endsWith('/definition')) {
-        return json(Definition);
+        return json(definition);
       }
 
       if (path.endsWith('/api/v1/registries')) {
@@ -149,6 +149,28 @@ describe('RegistryConstructorPage: relations are edited on their tab', () => {
     expect(screen.getByText(/registries\.relationsRemoveHint/)).toBeTruthy();
     expect(screen.getByRole('link', { name: /registries\.relationsOpenRecords/ }).getAttribute('href')).toBe('/admin/registries/PERMIT/entries');
     expect(screen.getByText(/registries\.relationSource\.field/)).toBeTruthy();
+  });
+
+  // A required field does not accept an empty value, so «leave it empty» would be advice that the next save refuses.
+  it('advice for a required relation is its own, and names the field', async () => {
+    const substance = Definition.fields[1]!;
+    const required = { ...substance, isRequired: true };
+    const site = { ...substance, id: 43, code: 'Site' };
+    const link = Definition.relations[0]!;
+    mockServer(['Registry.View', 'Registry.EditDefinition'], false, { ...Definition, fields: [Definition.fields[0]!, required] });
+    await openRelations();
+    expect((await screen.findByText(/registries\.relationsRequiredHint/)).textContent).toContain('fields=Substance');
+    expect(screen.queryByText(/registries\.relationsLeaveEmptyHint/)).toBeNull();
+    cleanup();
+
+    mockServer(['Registry.View', 'Registry.EditDefinition'], false, {
+      ...Definition,
+      fields: [Definition.fields[0]!, required, site],
+      relations: [link, { ...link, fieldCode: 'Site' }],
+    });
+    await openRelations();
+    expect((await screen.findByText(/registries\.relationsRequiredHint/)).textContent).toContain('fields=Substance');
+    expect(screen.getByText(/registries\.relationsLeaveEmptyHint/).textContent).toContain('fields=Site');
   });
 
   it('without the right nothing can be added', async () => {
