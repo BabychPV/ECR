@@ -40,6 +40,9 @@ internal static class MethodologyDuplicateKeys
         "'UQ_MethodologyCategory'",
         "'UQ_CategoryRule_Version'",
         "'UQ_MethodologySubstance'",
+
+        // fx-publish-duplicate-binding: two publishes at once, or a publish and a manual binding.
+        "'UQ_CalculationBinding'",
     ];
 
     /// <summary>Відмова для відомого індексу методологій або <c>null</c>.</summary>
