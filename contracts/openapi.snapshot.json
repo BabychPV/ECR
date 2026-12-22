@@ -13369,6 +13369,13 @@
             "format": "int64",
             "type": "integer"
           },
+          "issuesAtLeast": {
+            "description": "The document reads a source document, so `errorCount + warningCount` is «at least»: notes about the source (its month is\nempty, not approved, changed) are only in the document's Issues panel. `null` — no number. Only the list.",
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
           "modifiedAt": {
             "description": "Остання зміна (UTC); `null` — шлях читання її не несе.",
             "format": "date-time",

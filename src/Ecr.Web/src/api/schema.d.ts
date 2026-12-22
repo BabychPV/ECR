@@ -46973,6 +46973,11 @@ export interface components {
              */
             id: number;
             /**
+             * @description The document reads a source document, so `errorCount + warningCount` is «at least»: notes about the source (its month is
+             *     empty, not approved, changed) are only in the document's Issues panel. `null` — no number. Only the list.
+             */
+            issuesAtLeast?: null | boolean;
+            /**
              * Format: date-time
              * @description Остання зміна (UTC); `null` — шлях читання її не несе.
              */

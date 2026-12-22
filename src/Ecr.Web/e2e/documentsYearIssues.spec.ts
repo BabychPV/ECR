@@ -14,6 +14,7 @@ interface Row {
   readonly businessKey: string;
   readonly errorCount: number | null;
   readonly warningCount: number | null;
+  readonly issuesAtLeast?: boolean | null;
 }
 
 test.describe('documentsYearIssues: issues of the year in the list', () => {
@@ -45,6 +46,9 @@ test.describe('documentsYearIssues: issues of the year in the list', () => {
     const shown = Number(((await counter.innerText()).match(/\d+/) ?? ['-1'])[0]);
     expect(shown, '«With issues» ≠ rows with issues').toBe(rows.filter((row) => (total(row) ?? 0) > 0).length);
     await test.info().attach('documentsYearIssues-list-1366', { body: await page.screenshot(), contentType: 'image/png' });
+
+    // A document that reads a source document has more in its panel than the list can count: its number is «at least».
+    if (own.issuesAtLeast === true) return;
 
     // The document has one checked month at least; its button counts that month (monthly layout) or the whole year (yearly layout).
     const month = await monthRow(page, id);

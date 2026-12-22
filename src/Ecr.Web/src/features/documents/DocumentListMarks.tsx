@@ -10,7 +10,7 @@ import { toneFills } from '@/shared/ui/StatusBadge';
  * Document list row marks — shared by the table (`DocumentsPage`) and the board
  * (`DocumentsBoard`, `UI-40`), so the error "pill" and the "eye" are identical in both views.
  */
-type IssueSource = Pick<DocumentSummary, 'errorCount' | 'warningCount' | 'modifiedAt' | 'resultsStaleUndetermined'>;
+type IssueSource = Pick<DocumentSummary, 'errorCount' | 'warningCount' | 'issuesAtLeast' | 'modifiedAt' | 'resultsStaleUndetermined'>;
 
 /**
  * Issues of a document in the list: errors and warnings together, the number the Issues panel shows as "Whole document"
@@ -37,7 +37,8 @@ export function DocumentIssues({ document, hideZero = false }: { readonly docume
       </Hint>
     );
   }
-  if (total === 0) {
+  const atLeast = document.issuesAtLeast === true;
+  if (total === 0 && !atLeast) {
     return hideZero ? null : (
       <Text size="sm" c="dimmed">
         {formatNumber(0)}
@@ -45,25 +46,29 @@ export function DocumentIssues({ document, hideZero = false }: { readonly docume
     );
   }
 
-  return <IssueCount errors={document.errorCount ?? 0} warnings={document.warningCount ?? 0} />;
+  return <IssueCount errors={document.errorCount ?? 0} warnings={document.warningCount ?? 0} atLeast={atLeast} />;
 }
 
-/** Number of issues — a "pill", as in the mockup (`.count.bad`): red when any of them blocks submission. */
-export function IssueCount({ errors, warnings }: { readonly errors: number; readonly warnings: number }): JSX.Element {
-  const warning = toneFills.warning;
+/**
+ * Number of issues — a "pill", as in the mockup (`.count.bad`): red when any of them blocks submission. `atLeast` — the document reads
+ * a source document, whose notes only its Issues panel shows: "48+", never an exact 48 next to the panel's 49.
+ */
+export function IssueCount({ errors, warnings, atLeast }: { readonly errors: number; readonly warnings: number; readonly atLeast: boolean }): JSX.Element {
+  const quiet = errors + warnings === 0 ? toneFills.muted : toneFills.warning;
+  const numbers = t('documents.issuesHint', { errors, warnings });
 
   return (
-    <Hint label={t('documents.issuesHint', { errors, warnings })} focusable>
+    <Hint label={atLeast ? `${numbers}. ${t('documents.issuesWithoutSource')}` : numbers} focusable>
       <Badge
         size="sm"
         variant="transparent"
         radius="xl"
-        c={errors > 0 ? 'var(--ecr-danger)' : warning.text}
-        bg={errors > 0 ? 'var(--ecr-danger-soft)' : warning.bg}
+        c={errors > 0 ? 'var(--ecr-danger)' : quiet.text}
+        bg={errors > 0 ? 'var(--ecr-danger-soft)' : quiet.bg}
         ff="monospace"
         data-issue-count={errors + warnings}
       >
-        {formatNumber(errors + warnings)}
+        {`${formatNumber(errors + warnings)}${atLeast ? '+' : ''}`}
       </Badge>
     </Hint>
   );

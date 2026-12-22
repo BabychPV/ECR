@@ -249,6 +249,12 @@ public sealed record DocumentSummary(
     /// <summary>Шаблон документа — лише для зрізу меж читача (<see cref="DocumentSlice"/>); у відповіді — <c>TemplateCode</c>.</summary>
     [System.Text.Json.Serialization.JsonIgnore]
     public int? TemplateId { get; init; }
+
+    /// <summary>
+    /// The document reads a source document, so <c>errorCount + warningCount</c> is «at least»: notes about the source (its month is
+    /// empty, not approved, changed) are only in the document's Issues panel. <c>null</c> — no number. Only the list.
+    /// </summary>
+    public bool? IssuesAtLeast { get; init; }
 }
 
 /// <summary>

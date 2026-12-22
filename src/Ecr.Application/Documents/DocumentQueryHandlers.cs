@@ -295,8 +295,29 @@ public sealed class ListDocumentsHandler(
         var total = page.Cursor is null && all.NextCursor is null ? visible.Count : (int?)null;
 
         visible = await MarkSourceChangedAsync(visible, periodKey, ct).ConfigureAwait(false);
+        visible = await MarkIssuesAtLeastAsync(visible, ct).ConfigureAwait(false);
 
         return new PagedResult<DocumentSummary>(visible, all.NextCursor, total);
+    }
+
+    /// <summary>
+    /// fx-doc-list-year-issue-counts: rows whose number cannot include the notes about a source document
+    /// (<see cref="DocumentSummary.IssuesAtLeast"/>). A document without its own template: counted as a reader if there is any.
+    /// </summary>
+    private async Task<List<DocumentSummary>> MarkIssuesAtLeastAsync(List<DocumentSummary> page, CancellationToken ct)
+    {
+        if (sourceIssues is null || !page.Exists(d => d.ErrorCount is not null))
+        {
+            return page;
+        }
+
+        var readers = await sourceIssues.ConsumerTemplateIdsAsync(ct).ConfigureAwait(false);
+        return
+        [
+            .. page.Select(d => d.ErrorCount is null
+                ? d
+                : d with { IssuesAtLeast = d.TemplateId is { } template ? readers.Contains(template) : readers.Count > 0 }),
+        ];
     }
 
     /// <summary>
