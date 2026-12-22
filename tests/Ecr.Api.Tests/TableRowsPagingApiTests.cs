@@ -160,31 +160,7 @@ public sealed class TableRowsPagingApiTests(PagingDatabase database) : IClassFix
         var table = $"/api/v1/documents/{doc.DocumentId}/tables/{doc.TableInstanceId}";
 
         using var full = await GetAsync(client, $"{table}/compact").ConfigureAwait(true);
-        var f = full.RootElement;
-        var summed = f.GetProperty("slice").GetProperty("columns").EnumerateArray()
-            .Where(c => c.GetProperty("dataType").GetString() is "Decimal" or "Int" or "Formula" or "Calculated")
-            .Select(c => c.GetProperty("code").GetString()!).ToHashSet(StringComparer.Ordinal);
-        var columns = f.GetProperty("cellColumns").EnumerateArray().Select(c => c.GetString()!).ToList();
-        var defaults = f.GetProperty("slice").GetProperty("columns").EnumerateArray()
-            .ToDictionary(c => c.GetProperty("code").GetString()!, c => Text(c, "defaultValue"), StringComparer.Ordinal);
-        var expected = new Dictionary<string, (decimal Sum, int Count)>(StringComparer.Ordinal);
-        foreach (var row in f.GetProperty("rows").EnumerateArray())
-        {
-            // The client's rule (gridTotals.ts): cell, else row default, else column default; only numbers are addends.
-            var cells = row.GetProperty("c").EnumerateArray().ToList();
-            var own = Enumerable.Range(0, cells.Count / 2)
-                .ToDictionary(i => columns[cells[i * 2].GetInt32()], i => cells[(i * 2) + 1].ValueKind == JsonValueKind.Null ? null : cells[(i * 2) + 1].ToString());
-            foreach (var code in summed)
-            {
-                var value = own.GetValueOrDefault(code)
-                    ?? (row.TryGetProperty("d", out var d) ? Text(d, code) : null) ?? defaults[code];
-                if (decimal.TryParse(value, System.Globalization.NumberStyles.Number, System.Globalization.CultureInfo.InvariantCulture, out var addend))
-                {
-                    var (sum, count) = expected.GetValueOrDefault(code);
-                    expected[code] = (sum + addend, count + 1);
-                }
-            }
-        }
+        var expected = ExpectedTotals(full.RootElement);
 
         // The defaults and the uneven cells really took part.
         Assert.Equal(2500, expected[codes[doc.ColumnDefIds[4]]].Count);
@@ -193,8 +169,7 @@ public sealed class TableRowsPagingApiTests(PagingDatabase database) : IClassFix
         var a = before.RootElement;
         Assert.Equal(2500, a.GetProperty("totalRows").GetInt32());
         Assert.DoesNotContain(deniedCode, a.GetRawText(), StringComparison.Ordinal);
-        var totals = a.GetProperty("columns").EnumerateObject()
-            .ToDictionary(c => c.Name, c => (Dec(c.Value.GetProperty("sum")), c.Value.GetProperty("count").GetInt32()), StringComparer.Ordinal);
+        var totals = TotalsOf(a);
         Assert.Equal(expected.OrderBy(e => e.Key, StringComparer.Ordinal), totals.OrderBy(e => e.Key, StringComparer.Ordinal));
 
         // Own edit of C2 in row 8 (+1000): value and row version change in one transaction, as a PATCH does.
@@ -383,6 +358,42 @@ public sealed class TableRowsPagingApiTests(PagingDatabase database) : IClassFix
     private Task<(TestDocument Doc, List<string> Keys)> SeedAsync(int rowCount, bool yearly) => SeedAsync(sql, rowCount, yearly);
 
     private Task<(string User, string DeniedCode)> ReaderAsync(TestDocument doc, bool denyColumn) => ReaderAsync(sql, doc, denyColumn);
+
+    /// <summary>The totals row the client would count over a full compact slice (gridTotals.ts).</summary>
+    internal static Dictionary<string, (decimal Sum, int Count)> ExpectedTotals(JsonElement compact)
+    {
+        var described = compact.GetProperty("slice").GetProperty("columns").EnumerateArray().ToList();
+        var summed = described
+            .Where(c => c.GetProperty("dataType").GetString() is "Decimal" or "Int" or "Formula" or "Calculated")
+            .Select(c => c.GetProperty("code").GetString()!).ToHashSet(StringComparer.Ordinal);
+        var defaults = described.ToDictionary(c => c.GetProperty("code").GetString()!, c => Text(c, "defaultValue"), StringComparer.Ordinal);
+        var columns = compact.GetProperty("cellColumns").EnumerateArray().Select(c => c.GetString()!).ToList();
+        var totals = new Dictionary<string, (decimal Sum, int Count)>(StringComparer.Ordinal);
+        foreach (var row in compact.GetProperty("rows").EnumerateArray())
+        {
+            // Cell, else row default, else column default; only numbers are addends.
+            var cells = row.GetProperty("c").EnumerateArray().ToList();
+            var own = Enumerable.Range(0, cells.Count / 2)
+                .ToDictionary(i => columns[cells[i * 2].GetInt32()], i => cells[(i * 2) + 1].ValueKind == JsonValueKind.Null ? null : cells[(i * 2) + 1].ToString());
+            foreach (var code in summed)
+            {
+                var value = own.GetValueOrDefault(code)
+                    ?? (row.TryGetProperty("d", out var d) ? Text(d, code) : null) ?? defaults[code];
+                if (decimal.TryParse(value, System.Globalization.NumberStyles.Number, System.Globalization.CultureInfo.InvariantCulture, out var addend))
+                {
+                    var (sum, count) = totals.GetValueOrDefault(code);
+                    totals[code] = (sum + addend, count + 1);
+                }
+            }
+        }
+
+        return totals;
+    }
+
+    /// <summary>Columns of a <c>GET …/totals</c> response.</summary>
+    internal static Dictionary<string, (decimal Sum, int Count)> TotalsOf(JsonElement response)
+        => response.GetProperty("columns").EnumerateObject()
+            .ToDictionary(c => c.Name, c => (Dec(c.Value.GetProperty("sum")), c.Value.GetProperty("count").GetInt32()), StringComparer.Ordinal);
 
     private static string? Text(JsonElement owner, string name)
         => owner.TryGetProperty(name, out var value) && value.ValueKind != JsonValueKind.Null ? value.ToString() : null;

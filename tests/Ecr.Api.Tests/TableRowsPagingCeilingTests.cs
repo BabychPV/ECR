@@ -2,15 +2,10 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Text.RegularExpressions;
-using Ecr.Domain.Abstractions;
 using Ecr.Domain.Enums;
-using Ecr.Infrastructure.Caching;
 using Ecr.TestKit;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Caching.Memory;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Internal;
 using Xunit;
 using Xunit.Abstractions;
 
@@ -26,9 +21,8 @@ namespace Ecr.Api.Tests;
 /// logical reads of the page's SQL (replayed with <c>SET STATISTICS IO</c>): bounded, growing only by the index-only row
 /// order, and the same whatever plan was cached first.
 /// <para>
-/// One exact measurement, no retries: the documents are on a PUBLISHED template version, the cache windows are 30 min, and
-/// the clocks of the host and of its memory cache stand still, because some windows are constants (idle timeout 30 s, project
-/// window defaults 60 s): nothing expires between warm-up and measurement however slow the run is.
+/// One exact measurement, no retries: the documents are on a PUBLISHED template version and the caches do not expire
+/// (<see cref="PinnedCaches"/>), however slow the run is.
 /// </para>
 /// <para>
 /// Wall clock (page p95 within 200 ms, 14-performance §2.0 row 4) is asserted only with <c>ECR_PERF_PAGING=1</c>: on a shared
@@ -70,16 +64,7 @@ public sealed partial class TableRowsPagingCeilingTests(PagingDatabase database,
             docs.Add((rows, doc, (await TableRowsPagingApiTests.ReaderAsync(sql, doc, denyColumn: false).ConfigureAwait(true)).User));
         }
 
-        var window = TimeSpan.FromMinutes(30);
-        using var app = new EcrApiFactory(sql, stampCacheSeconds: (int)window.TotalSeconds)
-        {
-            ExtraServices = services =>
-            {
-                services.AddSingleton(new CacheLifetimes(window, window, window));
-                services.AddSingleton<IClock>(new TestClock(DateTime.UtcNow));
-                services.Configure<MemoryCacheOptions>(o => o.Clock = new StoppedClock());
-            },
-        };
+        using var app = PinnedCaches.Create(sql, stampCacheSeconds: (int)PinnedCaches.Window.TotalSeconds);
         app.Server.PreserveExecutionContext = true;
         var captured = new List<SqlCommand>();
         using var counter = new SqlClientCommandCounter(new CommandTally(), command =>
@@ -108,7 +93,7 @@ public sealed partial class TableRowsPagingCeilingTests(PagingDatabase database,
 
             // Cold: the first open after a cache drop.
             await GetBodyAsync(client, open).ConfigureAwait(true);
-            ((MemoryCache)app.Services.GetRequiredService<IMemoryCache>()).Clear();
+            PinnedCaches.Drop(app);
             var (cold, _, _) = await MeasureAsync(counter, captured, client, open).ConfigureAwait(true);
             var coldTally = counter.Tally.Snapshot().Format();
 
@@ -172,11 +157,6 @@ public sealed partial class TableRowsPagingCeilingTests(PagingDatabase database,
                 && Math.Abs(again.GetValueOrDefault("CellValue") - r.PageReads.GetValueOrDefault("CellValue")) <= 100,
                 $"{r.Rows} rows: page reads depend on the cached plan: {Reads(r.PageReads)} / {Reads(again)}");
         }
-    }
-
-    private sealed class StoppedClock : ISystemClock
-    {
-        public DateTimeOffset UtcNow { get; } = DateTimeOffset.UtcNow;
     }
 
     private sealed record Cost(
