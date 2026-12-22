@@ -138,6 +138,17 @@ public interface ICalcSubjectStore
         int subjectId, IReadOnlyCollection<int> periodKeys, CancellationToken ct);
 
     /// <summary>
+    /// fx-methodology-substance-registry-use: the same, but only for registries the subject's methodologies use without naming them
+    /// (<see cref="Calculations.Subjects.CalcSubjectStampVerdict.ImplicitUsesUnknown"/>): the named inputs are already compared by the stamp.
+    /// </summary>
+    /// <param name="subjectId">Subject.</param>
+    /// <param name="periodKeys">Periods (YYYYMM).</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns>Period → moment of the last change (UTC); no key - no such change is known.</returns>
+    public Task<IReadOnlyDictionary<int, DateTime>> LastImplicitUseChangesAsync(
+        int subjectId, IReadOnlyCollection<int> periodKeys, CancellationToken ct);
+
+    /// <summary>
     /// ✎ fx-flert-fg-new-version (AC-2): periods whose current results were computed by a SUPERSEDED methodology version — one
     /// withdrawn from use (<c>Deprecated</c>) when a new one has already been published from the same date (a new version instead of an old text one). Such a
     /// period is stale although the inputs (stamp) did not change.

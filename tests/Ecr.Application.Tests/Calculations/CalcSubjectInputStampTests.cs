@@ -65,7 +65,7 @@ public sealed class CalcSubjectInputStampTests
 
     /// <summary>
     /// fx-methodology-substance-registry-use: a stamp from before the implicit uses is still compared by its named inputs; when those
-    /// are the same, the implicit part is judged by time (Legacy). Two stamps with implicit uses are compared by all values.
+    /// are the same, the implicit part is judged by time (ImplicitUsesUnknown). Two stamps with implicit uses are compared by all values.
     /// </summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
@@ -80,7 +80,8 @@ public sealed class CalcSubjectInputStampTests
 
         Assert.Equal(64, wider.Length);
         Assert.True(CalcSubjectInputStamp.IsCurrentFormat(wider));
-        Assert.Equal(CalcSubjectStampVerdict.Legacy, CalcSubjectInputStamp.Compare(named, wider));
+        Assert.Equal(CalcSubjectStampVerdict.ImplicitUsesUnknown, CalcSubjectInputStamp.Compare(named, wider));
+        Assert.Equal(CalcSubjectStampVerdict.Stale, CalcSubjectInputStamp.Compare(CalcSubjectInputStamp.WithChangedImplicitUses(wider), wider));
         Assert.Equal(CalcSubjectStampVerdict.Stale, CalcSubjectInputStamp.Compare(named, Wider(own with { ValueTicks = 99 }, substance)));
         Assert.Equal(CalcSubjectStampVerdict.Baseline, CalcSubjectInputStamp.Compare(wider, named));
         Assert.Equal(CalcSubjectStampVerdict.Same, CalcSubjectInputStamp.Compare(wider, wider));

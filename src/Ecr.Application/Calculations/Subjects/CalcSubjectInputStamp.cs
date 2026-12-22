@@ -74,6 +74,12 @@ public enum CalcSubjectStampVerdict
 
     /// <summary>Штамп без префікса (до штампів входів) чи порожній: склад невідомий, вирішує «змінено після прогону?».</summary>
     Legacy,
+
+    /// <summary>
+    /// fx-methodology-substance-registry-use: the named inputs are the same, but the stamp is older than the record of the implicitly used
+    /// registries (<see cref="CalcSubjectInputStamp.ImplicitUsesPrefix"/>): "did such a registry change after the run?" decides.
+    /// </summary>
+    ImplicitUsesUnknown,
 }
 
 /// <summary>
@@ -185,7 +191,7 @@ public static class CalcSubjectInputStamp
 
         if (!IsCurrentFormat(stored))
         {
-            return widened ? CalcSubjectStampVerdict.Legacy : CalcSubjectStampVerdict.Baseline;
+            return widened ? CalcSubjectStampVerdict.ImplicitUsesUnknown : CalcSubjectStampVerdict.Baseline;
         }
 
         // Нове затвердження — пізніший момент або той самий момент і більше частин; лише повернення (менше, без нового моменту) — нічого.
@@ -198,9 +204,20 @@ public static class CalcSubjectInputStamp
 
         // Widened: the stored stamp says nothing about the implicitly used registries - the caller asks by time ("did an input change
         // after the run"), so the upgrade does not recalculate every open month. Narrowed: the current stamp becomes the baseline.
-        return widened ? CalcSubjectStampVerdict.Legacy
+        return widened ? CalcSubjectStampVerdict.ImplicitUsesUnknown
             : narrowed ? CalcSubjectStampVerdict.Baseline
             : CalcSubjectStampVerdict.Same;
+    }
+
+    /// <summary>
+    /// The stamp of a period whose implicitly used registries changed after its run: the same named inputs, the implicit half blank, so
+    /// <see cref="Compare"/> says <see cref="CalcSubjectStampVerdict.Stale"/> until the period is calculated again.
+    /// </summary>
+    /// <param name="current">Current stamp with <see cref="ImplicitUsesPrefix"/>.</param>
+    public static string WithChangedImplicitUses(string current)
+    {
+        ArgumentNullException.ThrowIfNull(current);
+        return current[..^NamedLength] + new string('0', NamedLength);
     }
 
     private static bool CoversImplicitUses(string? stamp)

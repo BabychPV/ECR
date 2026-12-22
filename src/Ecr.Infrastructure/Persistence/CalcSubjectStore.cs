@@ -524,6 +524,19 @@ public sealed class CalcSubjectStore(
     }
 
     /// <inheritdoc />
+    public async Task<IReadOnlyDictionary<int, DateTime>> LastImplicitUseChangesAsync(
+        int subjectId, IReadOnlyCollection<int> periodKeys, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(periodKeys);
+        var resolved = await ResolveRegistryInputsAsync(subjectId, periodKeys.Count == 0, ct).ConfigureAwait(false);
+        var entries = resolved is null ? [] : await EntryFactsAsync(resolved.Value.ImplicitIds, ct).ConfigureAwait(false);
+        return periodKeys.Distinct()
+            .Select(p => (Period: p, Last: CalcSubjectInputStamp.LastChange(p, entries, [])))
+            .Where(x => x.Last is not null)
+            .ToDictionary(x => x.Period, x => x.Last!.Value);
+    }
+
+    /// <inheritdoc />
     /// <remarks>
     /// The cheap path first: superseded versions of only the subject's methodologies (its own and those of the stream rules); none - results are not read
     /// (sweep every 10 min). A version merely withdrawn from circulation with no successor from the same date is not "superseded": a recalculation would produce
