@@ -66,6 +66,12 @@ for (const width of [1366, 1600]) {
     await page.keyboard.press('Delete');
     await expect(bar.locator('[data-tq-stale]')).toBeVisible();
     await expect(codes(page)).toHaveCount(3);
+    // fx-table-filter-row-hatch: the row-level mark on the edited row's first cell, with aria text
+    const marked = page.locator('revo-grid .rgCell[data-row-stale]');
+    await expect(marked).toHaveCount(1);
+    await expect(marked).toHaveText('R3');
+    const describedBy = (await marked.getAttribute('aria-describedby')) ?? '';
+    await expect(page.locator(`[id="${describedBy.split(' ').at(-1) ?? ''}"]`)).not.toBeEmpty();
 
     // geometry: the bar is fully inside the viewport and above the grid (no overlap with the column headers)
     const barBox = await bar.boundingBox();
@@ -80,6 +86,7 @@ for (const width of [1366, 1600]) {
     await bar.locator('[data-tq-refresh]').click();
     await expect(codes(page)).toHaveCount(2);
     await expect(bar.locator('[data-tq-stale]')).toHaveCount(0);
+    await expect(page.locator('revo-grid .rgCell[data-row-stale]')).toHaveCount(0);
 
     await bar.locator('[data-tq-clear]').click();
     await expect(codes(page)).toHaveCount(8);

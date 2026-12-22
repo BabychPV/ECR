@@ -33,7 +33,7 @@ vi.mock('@/features/grid/settleEdits', async (importOriginal) => ({
 }));
 
 interface GridProps {
-  columns?: { prop?: string; cellTemplate?: (h: unknown, props: { model: unknown }) => unknown }[];
+  columns?: { prop?: string; cellProperties?: (props: { model: unknown; prop?: string }) => unknown; cellTemplate?: (h: unknown, props: { model: unknown }) => unknown }[];
   rowSize?: number;
   source?: { __rowKey?: string }[];
   pinnedBottomSource?: Record<string, unknown>[];
@@ -298,6 +298,17 @@ describe('DocumentGrid: filter and sort of a table longer than one page', () => 
       return button as HTMLElement;
     });
     expect(shownKeys(0, 1)).toEqual(['R500']);
+    // #1434: the row itself is marked, whatever pages are loaded; its neighbour is not.
+    const markOf = (rowKey: string): string => JSON.stringify(props.columns?.[0]?.cellProperties?.({ model: { __rowKey: rowKey }, prop: props.columns[0].prop }) ?? null);
+    expect(markOf('R500')).toContain('ecr-row-stale');
+    expect(markOf('R498')).not.toContain('ecr-row-stale');
+    for (const row of [180, 0]) {
+      await act(async () => {
+        props.onViewportscroll?.(new CustomEvent('viewportscroll', { detail: { dimension: 'rgRow', coordinate: row * (props.rowSize ?? 0) } }));
+        await new Promise((resolve) => setTimeout(resolve, 200));
+      });
+    }
+    expect(markOf('R500')).toContain('ecr-row-stale');
     queryAnswer = () => found(ViewOrder.slice(1));
     fireEvent.click(refresh);
     await waitFor(() => expect(shownKeys(0, 1)).toEqual(['R498']));

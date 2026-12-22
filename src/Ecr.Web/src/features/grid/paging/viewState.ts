@@ -1,7 +1,7 @@
 import type { QueryClient } from '@tanstack/react-query';
 import { queryKeys } from '@/api/queryKeys';
 import type { TableSliceDto } from '@/api/types';
-import { countNonMatching, type QueryContext, type TableQuery } from '../tableQuery';
+import { nonMatchingKeys, type QueryContext, type TableQuery } from '../tableQuery';
 import type { SliceAddress } from './pageCache';
 
 /**
@@ -60,9 +60,11 @@ export function hatchAfterEdit(
   context: QueryContext = {},
 ): ViewState {
   const loaded = new Set(slice.rows.map((row) => row.rowKey));
+  const asked = [...rowKeys];
+  const stale = nonMatchingKeys(slice, asked, query, context);
   const verdicts = new Map<string, boolean>();
-  for (const rowKey of rowKeys) {
-    if (loaded.has(rowKey)) verdicts.set(rowKey, countNonMatching(slice, [rowKey], query, context) === 0);
+  for (const rowKey of asked) {
+    if (loaded.has(rowKey)) verdicts.set(rowKey, !stale.has(rowKey));
   }
 
   return mergeHatch(client, at, queryHash, verdicts);

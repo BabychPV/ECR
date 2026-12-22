@@ -5,7 +5,7 @@ import type { TableSliceDto } from '@/api/types';
 import { t } from '@/shared/i18n';
 import { showApiError, showWarning } from '@/shared/ui/notify';
 import type { QueryContext, QueryResult, TableQuery } from '../tableQuery';
-import { isEmptyQuery } from '../tableQueryBasics';
+import { isEmptyQuery, NoStaleRows } from '../tableQueryBasics';
 import type { ServerTotals } from '../totalsWatermark';
 import { ViewPrefix } from './pageCache';
 import type { SliceFrame } from './pageFetch';
@@ -33,8 +33,8 @@ export interface ServerQuery {
   /** The query is on its way: the grid still shows the rows of the previous one. */
   readonly busy: boolean;
   /** Rows of the view that no longer match after edits (#1434; kept per view, whatever pages are loaded). */
-  readonly staleCount: number;
-  /** Judges the edited rows of the view again. */
+  readonly staleRows: ReadonlySet<string>;
+  /** Judges the rows of the view again: the edited ones and what a recalculation changed. */
   readonly mark: (rows: TableSliceDto, edited: Iterable<string>, context: QueryContext) => void;
   readonly refresh: () => void;
   /** Apply, a sort click, a removed condition: unsaved edits are saved first, a refused save leaves the query as it was. */
@@ -68,7 +68,7 @@ export function useServerQuery(
   const [seq, setSeq] = useState(0);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
-  const [marked, setMarked] = useState({ token: '', count: 0 });
+  const [marked, setMarked] = useState<{ readonly token: string; readonly rows: ReadonlySet<string> }>({ token: '', rows: NoStaleRows });
   const viewRef = useRef(view);
   viewRef.current = view;
   const live = useRef({ setQuery, columnName });
@@ -152,8 +152,11 @@ export function useServerQuery(
       if (now === null || now.query.filters.length === 0) return;
       const { token, query: shown } = now;
       void load().then((module) => {
-        const count = module.markEdited(client, at, token, rows, shown, edited, context);
-        setMarked((known) => (known.token === token && known.count === count ? known : { token, count }));
+        const stale = module.markStale(client, at, token, rows, shown, edited, context);
+        setMarked((known) => {
+          const next = module.sameOrNext(known.token === token ? known.rows : NoStaleRows, stale);
+          return known.token === token && next === known.rows ? known : { token, rows: next };
+        });
       });
     },
     [client, at],
@@ -162,6 +165,6 @@ export function useServerQuery(
   const shown = enabled && !none ? view : null;
 
   return {
-    long: enabled, current: failed || (shown !== null && !busy && JSON.stringify(shown.query) === text), failed, view: shown, busy, staleCount: marked.token === shown?.token ? marked.count : 0, mark, refresh, change, distinct, append,
+    long: enabled, current: failed || (shown !== null && !busy && JSON.stringify(shown.query) === text), failed, view: shown, busy, staleRows: marked.token === shown?.token ? marked.rows : NoStaleRows, mark, refresh, change, distinct, append,
   };
 }

@@ -55,7 +55,7 @@ public static class TemplateImportPlanner
         var blockers = new List<TemplateImportIssueDto>();
         var warnings = new List<TemplateImportIssueDto>();
         var renames = new List<TemplateImportRenameDto>();
-        var version = package.TemplateVersion;
+        var version = TemplatePackageFormerReaderRules.Fill(package.TemplateVersion);
 
         // ── Шаблон і номер версії ───────────────────────────────────────────────
         var mode = state.TemplateExists ? "newVersionOfExisting" : "new";

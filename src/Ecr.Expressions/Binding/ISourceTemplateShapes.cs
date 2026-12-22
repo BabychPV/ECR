@@ -17,8 +17,18 @@ public interface ISourceTemplateShapes
 /// <summary>Шаблон-джерело і таблиці його поточної версії.</summary>
 /// <param name="Code">Код шаблону.</param>
 /// <param name="Tables">Таблиці з рядками.</param>
-public sealed record SourceTemplateShape(string Code, IReadOnlyList<SourceTableShape> Tables)
+/// <param name="TablesWithoutMonthColumns">
+/// integ-source-doc-reader-generic (Q3): tables of the current version that DOCVALUE cannot read (no month columns): a reference
+/// to one is rejected with a clear error instead of reading nothing.
+/// </param>
+public sealed record SourceTemplateShape(
+    string Code, IReadOnlyList<SourceTableShape> Tables, IReadOnlyList<string>? TablesWithoutMonthColumns = null)
 {
+    /// <summary>Whether the current version has this table without month columns (case-insensitive).</summary>
+    /// <param name="tableCode">Table code.</param>
+    public bool HasTableWithoutMonthColumns(string tableCode)
+        => TablesWithoutMonthColumns?.Contains(tableCode, StringComparer.OrdinalIgnoreCase) == true;
+
     /// <summary>Таблиця за кодом (без регістру).</summary>
     /// <param name="tableCode">Код таблиці.</param>
     public SourceTableShape? FindTable(string tableCode)
