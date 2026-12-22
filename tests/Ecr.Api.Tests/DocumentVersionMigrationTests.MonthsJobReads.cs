@@ -45,7 +45,7 @@ public sealed partial class DocumentVersionMigrationTests
             var crowded = await GateReadsAsync(s).ConfigureAwait(true);
 
             Console.WriteLine(FormattableString.Invariant($"GATE logical reads: {alone} alone, {crowded} with 500 other live jobs"));
-            Assert.InRange(crowded, 0, alone + 12);
+            Assert.InRange(crowded, 1, MostGateReads);
         }
         finally
         {
@@ -77,6 +77,9 @@ public sealed partial class DocumentVersionMigrationTests
         Assert.Equal(s.Doc.ProjectId, Assert.Single(own, j => j.JobCode == MonthsJobCode).ProjectId);
         Assert.DoesNotContain(other, j => j.JobCode == MonthsJobCode);
     }
+
+    /// <summary>15 were measured with 500 other jobs. Their payloads alone take thousands of pages, so a scan is far above this.</summary>
+    private const long MostGateReads = 60;
 
     /// <summary>Logical reads of one question to the gate, the second one: the plan is ready.</summary>
     /// <remarks>Counted by the session: the messages of <c>STATISTICS IO</c> do not reach an asynchronous reader.</remarks>
