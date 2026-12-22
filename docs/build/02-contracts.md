@@ -2194,6 +2194,9 @@ public interface ICalculationBindingStore
     /// <summary>Таблиця колонки; <c>TableDefId</c> прив'язки виводиться, а не приймається.</summary>
     public Task<int?> FindTableOfColumnAsync(int columnDefId, CancellationToken ct);
 
+    /// <summary>Every lookup column of the tables with its registry, and whether it has a default value (fx-registry-use-complete).</summary>
+    public Task<IReadOnlyList<LookupColumn>> ListLookupColumnsAsync(IReadOnlyCollection<int> tableDefIds, CancellationToken ct);
+
     /// <summary>Ставить прив'язку в чергу на вставку; зберігає <c>IUnitOfWork</c>.</summary>
     public void Add(CalculationBinding binding);
 }
@@ -3691,6 +3694,10 @@ public interface IRegistryUseStore
 
     // The row activity filter belongs to the methodology and changes without a publication: its uses are replaced in all published versions.
     public Task ReplaceRowFilterUsesAsync(int methodologyId, string? registryCode, CancellationToken ct);
+
+    // fx-registry-use-complete: a new library version is used by the published versions that import it; only adds the missing uses.
+    public Task AddImporterUsesAsync(
+        int libraryMethodologyId, IReadOnlyCollection<int> registryDefIds, bool readsCallerEntries, CancellationToken ct);
 }
 ```
 

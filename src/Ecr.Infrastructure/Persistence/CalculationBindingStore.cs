@@ -161,6 +161,7 @@ public sealed class CalculationBindingStore(EcrDbContext db) : ICalculationBindi
     /// <inheritdoc />
     /// <remarks>
     /// A default of a fixed row is stored as JSON "column code → text": a table with any such row counts for all its lookup columns.
+    /// Bounded by the bound tables, without a cut: a column left out would be a registry use left out.
     /// </remarks>
     public async Task<IReadOnlyList<LookupColumn>> ListLookupColumnsAsync(IReadOnlyCollection<int> tableDefIds, CancellationToken ct)
     {
@@ -175,14 +176,9 @@ public sealed class CalculationBindingStore(EcrDbContext db) : ICalculationBindi
                 from column in db.ColumnDefs.AsNoTracking()
                 where tables.Contains(column.TableDefId) && !column.IsDeleted
                 join registry in db.RegistryDefs.AsNoTracking() on column.LookupRegistryDefId equals (int?)registry.Id
-                select new
-                {
-                    column.Code,
-                    Registry = registry.Code,
-                    registry.Id,
-                    HasDefault = (column.DefaultValue != null && column.DefaultValue != "")
-                                 || db.RowDefs.Any(r => r.TableDefId == column.TableDefId && r.CellDefaultsJson != null),
-                })
+                let hasDefault = (column.DefaultValue != null && column.DefaultValue != "")
+                                 || db.RowDefs.Any(r => r.TableDefId == column.TableDefId && r.CellDefaultsJson != null)
+                select new { column.Code, Registry = registry.Code, registry.Id, HasDefault = hasDefault })
             .Distinct()
             .OrderBy(c => c.Code).ThenBy(c => c.Id)
             .Select(c => new LookupColumn(c.Code, c.Registry, c.Id, c.HasDefault))

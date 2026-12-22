@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using Ecr.Domain.Enums;
 using Ecr.Expressions.Ast;
 using Ecr.Expressions.Binding;
@@ -141,6 +142,7 @@ public sealed partial class RegistryReadResolver
 
     private void CollectCalls(AstNode node, RegistryReadScope scope)
     {
+        RuntimeHelpers.EnsureSufficientExecutionStack();
         if (node is FunctionNode call && Function(call.Name, scope) is { } function)
         {
             for (var i = 0; i < Math.Min(call.Arguments.Count, function.Parameters.Count); i++)
@@ -163,6 +165,7 @@ public sealed partial class RegistryReadResolver
 
     private void Walk(AstNode node, string? row, RegistryReadScope scope)
     {
+        RuntimeHelpers.EnsureSufficientExecutionStack();
         if (node is RowFieldNode field && row is not null)
         {
             Path(row, field.Path);

@@ -9,7 +9,7 @@ namespace Ecr.Application.Calculations.RegistryReads;
 public sealed partial class RegistryReadResolver
 {
     /// <summary>What is known so far about the entry an expression gives, in a scope and inside an aggregate over <c>Row</c>.</summary>
-    private readonly Dictionary<EntrySource, (HashSet<string> Registries, bool Proven)> _entries = [];
+    private readonly Dictionary<EntrySource, EntryRegistries> _entries = [];
     private readonly HashSet<EntrySource> _visited = [];
     private bool _changed;
 
@@ -22,7 +22,7 @@ public sealed partial class RegistryReadResolver
     /// </remarks>
     private (IReadOnlyCollection<string> Registries, bool Proven) Entries(AstNode node, string? row, RegistryReadScope scope)
     {
-        (HashSet<string> Registries, bool Proven) result;
+        EntryRegistries result;
         do
         {
             _changed = false;
@@ -34,12 +34,13 @@ public sealed partial class RegistryReadResolver
         return ([.. result.Registries], result.Proven);
     }
 
-    private (HashSet<string> Registries, bool Proven) Visit(AstNode node, string? row, RegistryReadScope scope)
+    private EntryRegistries Visit(AstNode node, string? row, RegistryReadScope scope)
     {
+        RuntimeHelpers.EnsureSufficientExecutionStack();
         var key = new EntrySource(node, row, scope);
         if (!_entries.TryGetValue(key, out var known))
         {
-            _entries[key] = known = (new HashSet<string>(StringComparer.OrdinalIgnoreCase), true);
+            _entries[key] = known = new EntryRegistries(new HashSet<string>(StringComparer.OrdinalIgnoreCase), true);
         }
 
         if (!_visited.Add(key))
@@ -51,20 +52,14 @@ public sealed partial class RegistryReadResolver
         var before = known.Registries.Count;
         known.Registries.UnionWith(registries);
         _changed |= known.Registries.Count > before || (known.Proven && !proven);
-        return _entries[key] = (known.Registries, known.Proven && proven);
+        return _entries[key] = known with { Proven = known.Proven && proven };
     }
 
-    private (HashSet<string> Registries, bool Proven) Sources(AstNode node, string? row, RegistryReadScope scope)
+    private EntryRegistries Sources(AstNode node, string? row, RegistryReadScope scope)
     {
         var result = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var proven = true;
-        void Union(AstNode part, RegistryReadScope owner)
-        {
-            var (registries, known) = Visit(part, row, owner);
-            result.UnionWith(registries);
-            proven &= known;
-        }
-
+        List<(AstNode Node, RegistryReadScope Scope)> parts = [];
         switch (node)
         {
             case LiteralNode { Value: null }:
@@ -85,33 +80,22 @@ public sealed partial class RegistryReadResolver
                 // parameter without arguments belongs to a function that never runs.
                 var parameter = scope.Functions.Values.Any(f => f.Parameters.Contains(name.Name, StringComparer.Ordinal));
                 proven = parameter ? !_calledFromOutside || !ReferenceEquals(scope, _scopes[0]) : definitions.Count > 0;
-                foreach (var (definition, owner) in definitions)
-                {
-                    Union(definition, owner);
-                }
-
+                parts.AddRange(definitions);
                 break;
             case ConditionalNode conditional:
-                Union(conditional.WhenTrue, scope);
-                Union(conditional.WhenFalse, scope);
+                parts.AddRange([(conditional.WhenTrue, scope), (conditional.WhenFalse, scope)]);
                 break;
             case FunctionNode { Name: "if", Arguments.Count: 3 } choice:
-                Union(choice.Arguments[1], scope);
-                Union(choice.Arguments[2], scope);
+                parts.AddRange([(choice.Arguments[1], scope), (choice.Arguments[2], scope)]);
                 break;
             case FunctionNode call when string.Equals(call.Name, "IFERROR", StringComparison.OrdinalIgnoreCase):
-                foreach (var argument in call.Arguments)
-                {
-                    Union(argument, scope);
-                }
-
+                parts.AddRange(call.Arguments.Select(a => (a, scope)));
                 break;
             case FunctionNode call when Function(call.Name, scope) is { } function:
-                Union(function.Body, function.Scope);
+                parts.Add((function.Body, function.Scope));
                 break;
             case FunctionNode { Name: RegistryForms.Field, Arguments: [var entry, LiteralNode { Value: string text }] }:
-                var (sources, known) = Visit(entry, row, scope);
-                proven = known;
+                (var sources, proven) = Visit(entry, row, scope);
                 result.UnionWith(sources.Select(r => Targets(r, text.Split('.')).LastOrDefault()).OfType<string>());
                 break;
             case RowFieldNode field when row is not null:
@@ -126,7 +110,15 @@ public sealed partial class RegistryReadResolver
                 break;
         }
 
-        return (result, proven);
+        // What the expression can stand for: any of the parts.
+        foreach (var (part, owner) in parts)
+        {
+            var (registries, known) = Visit(part, row, owner);
+            result.UnionWith(registries);
+            proven &= known;
+        }
+
+        return new EntryRegistries(result, proven);
     }
 
     private bool FromColumn(string column, HashSet<string> result)
@@ -176,6 +168,9 @@ public sealed partial class RegistryReadResolver
             ? (owner, function.Parameters, function.Body)
             : null;
     }
+
+    /// <summary>Registries of an entry; not proven - it can also belong to a registry we do not know.</summary>
+    private readonly record struct EntryRegistries(HashSet<string> Registries, bool Proven);
 
     /// <summary>The node by reference: equal texts in different places can have different names behind them.</summary>
     private readonly struct EntrySource(AstNode node, string? row, RegistryReadScope scope) : IEquatable<EntrySource>
