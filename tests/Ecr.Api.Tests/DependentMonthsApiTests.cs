@@ -404,23 +404,7 @@ public sealed class DependentMonthsApiTests(SqlServerFixture sql)
         using var app = Boot();
         using var client = await SignInAsync(app, s.Writer).ConfigureAwait(true);
 
-        using var response = await client.PatchAsJsonAsync(
-            new Uri($"/api/v1/documents/{s.Doc.DocumentId.ToString(CultureInfo.InvariantCulture)}/cells", UriKind.Relative),
-            new
-            {
-                tableInstanceId = s.Doc.TableInstanceId,
-                periodKey = View,
-                origin = "UserEdit",
-                rows = new[]
-                {
-                    new
-                    {
-                        rowKey = NewKey,
-                        baseVersion = (string?)null,
-                        cells = new[] { new { columnCode = s.ColumnCodes[Free], value = (object)"7" } },
-                    },
-                },
-            }).ConfigureAwait(true);
+        using var response = await CreateRowAsync(client, s, NewKey, Free).ConfigureAwait(true);
         var body = await response.Content.ReadAsStringAsync().ConfigureAwait(true);
 
         Assert.True(response.StatusCode == HttpStatusCode.OK, $"{response.StatusCode}: {body}\n{app.ErrorsText}");
@@ -543,6 +527,66 @@ public sealed class DependentMonthsApiTests(SqlServerFixture sql)
             new Uri($"{import}/apply", UriKind.Relative), new { previewToken = token }).ConfigureAwait(false);
         return $"preview: {previewBody}\napply {applied.StatusCode}: {await applied.Content.ReadAsStringAsync().ConfigureAwait(false)}";
     }
+
+    /// <summary>
+    /// Deleting a row erases its shared values, so an approved month refuses it as it refuses the edit. Controls: no month
+    /// approved, and a row that holds no shared value.
+    /// </summary>
+    /// <param name="approved">January is approved before the row is deleted.</param>
+    /// <param name="alias">The column the row holds a value in: shared, or of an open month.</param>
+    /// <param name="deleted">The row is deleted.</param>
+    [Theory]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-shared-value-edit-in-approved-month")]
+    [InlineData(true, Free, false)]
+    [InlineData(false, Free, true)]
+    [InlineData(true, "M10", true)]
+    public async Task Row_with_a_shared_value_is_not_deleted_once_a_month_is_approved(bool approved, string alias, bool deleted)
+    {
+        const string NewKey = "NEWROW2";
+        var s = await ArrangeAsync().ConfigureAwait(true);
+        using var app = Boot();
+        using var client = await SignInAsync(app, s.Writer).ConfigureAwait(true);
+        await ExpectAsync(app, HttpStatusCode.OK, CreateRowAsync(client, s, NewKey, alias)).ConfigureAwait(true);
+        if (approved)
+        {
+            await SetStatusAsync(s, month: 1, DocumentStatus.Approved).ConfigureAwait(true);
+        }
+
+        using var response = await client.DeleteAsync(new Uri(
+            $"/api/v1/documents/{s.Doc.DocumentId}/tables/{s.Doc.TableInstanceId}/rows/{NewKey}", UriKind.Relative)).ConfigureAwait(true);
+        var body = await response.Content.ReadAsStringAsync().ConfigureAwait(true);
+
+        await using var db = s.Builder.CreateContext();
+        var alive = await db.TableRows.AsNoTracking().AnyAsync(r => r.RowKeyValue == NewKey && !r.IsDeleted
+            && db.TableInstances.Any(i => i.Id == r.TableInstanceId && i.DocumentId == s.Doc.DocumentId)).ConfigureAwait(true);
+        Assert.True(alive != deleted, $"{response.StatusCode}: {body}\n{app.ErrorsText}");
+        if (!deleted)
+        {
+            Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+            Assert.Contains("err.ECR-ROW-0409.monthDataLocked", body, StringComparison.Ordinal);
+        }
+    }
+
+    /// <summary>PATCH that creates a row (no base version) with the value 7 in one column.</summary>
+    private static Task<HttpResponseMessage> CreateRowAsync(HttpClient client, Scenario s, string rowKey, string alias)
+        => client.PatchAsJsonAsync(
+            new Uri($"/api/v1/documents/{s.Doc.DocumentId.ToString(CultureInfo.InvariantCulture)}/cells", UriKind.Relative),
+            new
+            {
+                tableInstanceId = s.Doc.TableInstanceId,
+                periodKey = View,
+                origin = "UserEdit",
+                rows = new[]
+                {
+                    new
+                    {
+                        rowKey,
+                        baseVersion = (string?)null,
+                        cells = new[] { new { columnCode = s.ColumnCodes[alias], value = (object)"7" } },
+                    },
+                },
+            });
 
     /// <summary>PATCH of one cell of the first row sent from month <paramref name="view"/>; <c>null</c> clears the cell.</summary>
     private static async Task<HttpResponseMessage> PatchValueAsync(
