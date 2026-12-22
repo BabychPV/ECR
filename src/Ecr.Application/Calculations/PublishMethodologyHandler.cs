@@ -46,7 +46,9 @@ public sealed class PublishMethodologyHandler(
     IMethodologySourceReadStore? sourceReads = null,
     // Template batch AC-3 (D-NEW 20.12): range recalculation after publish; absent (manual assembly, tests) — none.
     ICalculationTrigger? recalculation = null,
-    Microsoft.Extensions.Logging.ILogger<PublishMethodologyHandler>? logger = null) : IFormulaLinkRebuilder, IGoldenSetGate
+    Microsoft.Extensions.Logging.ILogger<PublishMethodologyHandler>? logger = null,
+    // fx-binding-change-marks-months: approved months reached by the bindings a publication adds are named in the log; absent - no log.
+    IBindingMonthStore? bindingMonths = null) : IFormulaLinkRebuilder, IGoldenSetGate
 {
     /// <summary>Ключ попередження: комбінації значень реальних рядків, яких не зачіпає жодне правило (ФВ-13.9).</summary>
     public const string CoverageGapsWarningKey = "publish.warning.ruleCoverageGaps";
@@ -1897,6 +1899,7 @@ public sealed class PublishMethodologyHandler(
         await RejectBackdatedStrictAsync(methodology, version, previous, from, ct).ConfigureAwait(false);
 
         MethodologyPublicationDiff? diff = null;
+        var addedBindings = 0;
         await uow.ExecuteInTransactionAsync(
             async token =>
             {
@@ -1904,7 +1907,7 @@ public sealed class PublishMethodologyHandler(
                 // залежностей документів; перевірка — після публікації й збереження в цій транзакції (відмова її відкочує).
                 var onCycle = await Templates.DependencyCyclePublishCheck
                     .MethodologiesOnCycleAsync(dependencyGraph, [methodology.Id], token).ConfigureAwait(false);
-                await scriptChecks.RunAsync(methodology, version, from, token).ConfigureAwait(false);
+                addedBindings = (await scriptChecks.RunAsync(methodology, version, from, token).ConfigureAwait(false)).AddedBindings;
                 await uow.SaveChangesAsync(token).ConfigureAwait(false);
 
                 diff = await BuildDiffAsync(methodology, version, previous, testCases, token).ConfigureAwait(false);
@@ -1934,6 +1937,10 @@ public sealed class PublishMethodologyHandler(
                 await uow.SaveChangesAsync(token).ConfigureAwait(false);
             },
             ct).ConfigureAwait(false);
+
+        await ApprovedBindingNumbers
+            .LogPublicationAsync(bindingMonths, logger, methodology.Code, methodology.Id, version.Version, addedBindings, ct)
+            .ConfigureAwait(false);
 
         return diff!;
     }
