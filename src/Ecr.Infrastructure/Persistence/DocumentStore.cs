@@ -382,7 +382,7 @@ public sealed class DocumentStore(
     /// <summary>
     /// Коди аркушів складу документів ОДНИМ запитом — для обробника, що відсікає аркуші поза
     /// межами читача (<c>DocumentSheetVisibility</c>). З періодом склад уже є в
-    /// <c>Sheets</c> (той самий запит, <c>SheetStatesQuery</c>) — другого запиту нема (Q-167);
+    /// <c>Sheets</c> (той самий запит, <c>SheetStatesAsync</c>) — другого запиту нема (Q-167);
     /// без періоду стану аркушів немає, а кількість видимих аркушів усе одно потрібна.
     /// </summary>
     private async Task<Dictionary<long, IReadOnlyList<string>>> IncludedCodesBatchAsync(
@@ -1995,41 +1995,82 @@ public sealed class DocumentStore(
     /// отримує назви без жодного додаткового запиту (<c>Q-167</c>). Сортування
     /// — у SQL, до <c>Take</c>: стеля обрізає хвіст, а не випадкові аркуші.
     /// </remarks>
-    private IQueryable<SheetStateRow> SheetStatesQuery(long[] documentIds, int periodKey)
-        // ✎ B2 L1 (знахідка 14): склад — У ПЕРІОДІ (аркуш, якого немає у версії періоду, не рахується), а стан рядка шукається
-        // під аркушем ВЕРСІЇ ПЕРІОДУ (`StateDefId`): після переносу «з місяця» стани старих періодів лежать на аркушах старої
-        // версії, тоді як рядок складу вже на чинній. Без переносу `StateDefId == SheetDefId`.
-        => ApprovalSheetScope.InScope(db, periodKey)   // D-558: єдине правило «аркуші, що затверджуються» (без видалених логічно)
-            .AsNoTracking()
-            .Where(s => documentIds.Contains(s.DocumentId))
-            .Join(
-                db.SheetDefs,
-                s => s.SheetDefId,
-                d => d.Id,
-                (s, d) => new
-                {
-                    RowId = s.Id, s.DocumentId, s.SheetDefId, s.CopyOfId, s.CopyOrdinal, s.NameOverrideL10n,
-                    d.Code, d.NameL10n, d.Ordinal,
-                    StateDefId = PeriodSheetRule.StateOf(s, periodKey),
-                })
-            .OrderBy(s => s.DocumentId)
-            .ThenBy(s => s.Ordinal)
-            .ThenBy(s => s.Code)
-            .ThenBy(s => s.CopyOrdinal)
-            .Select(s => new SheetStateRow(
-                s.DocumentId,
-                s.Code,
-                s.NameL10n,
-                // ⛔ RS: стан СВОГО рядка складу — копія має власний `wf.ApprovalState` (SheetCopyId = Id рядка), оригінал — без копії.
-                db.ApprovalStates
-                    .Where(a => a.DocumentId == s.DocumentId
-                                && a.SheetDefId == s.StateDefId
-                                && a.PeriodKey == periodKey
-                                && (a.SheetCopyId == s.RowId || (a.SheetCopyId == null && s.CopyOfId == null)))
-                    .Select(a => (DocumentStatus?)a.Status)
-                    .FirstOrDefault(),
-                s.RowId, s.SheetDefId, s.CopyOfId, s.CopyOrdinal, s.NameOverrideL10n))
-            .Expand(db);
+    /// <param name="documentIds">Documents of the page (or the one document of a card).</param>
+    /// <param name="periodKey">Period.</param>
+    /// <param name="ct">Cancellation token.</param>
+    private async Task<List<SheetStateRow>> SheetStatesAsync(IReadOnlyCollection<long> documentIds, int periodKey, CancellationToken ct)
+    {
+        // perf-doc-list-load: the version of the period is computed once per (project, template) pair of these documents
+        // (@pssVer), not by function calls for every sheet row, and sheets are matched by code once per template sheet
+        // (@pssMap). The rule itself lives in PeriodSheetScope, its set form; the scope is ApprovalSheetScope.InScope:
+        // included, not deleted in the template, present in the version of the period.
+        var idsJson = JsonSerializer.Serialize(documentIds);
+        var limit = documentIds.Count * MaxSheets;
+
+        // A batch with table variables cannot be composed: ToListAsync only.
+        var rows = await db.Database
+            .SqlQuery<SheetStateSqlRow>(WithSheetRule($"""
+                SET NOCOUNT ON;
+                DECLARE @pssPeriod int = {periodKey};
+                DECLARE @pssDocs TABLE (id bigint NOT NULL PRIMARY KEY);
+                INSERT INTO @pssDocs (id) SELECT DISTINCT CAST(j.value AS bigint) FROM OPENJSON({idsJson}) j;
+                @@PSS_VER@@
+                @@PSS_MAP@@
+                SELECT TOP ({limit})
+                       s.DocumentId, sd.Code, sd.NameL10n AS Name, st.Status, s.Id AS RowId, s.SheetDefId, s.CopyOfId,
+                       s.CopyOrdinal, s.NameOverrideL10n AS NameOverride
+                FROM @@PSS_ROWS@@ s
+                JOIN cfg.SheetDef sd ON sd.Id = s.SheetDefId AND sd.IsDeleted = 0
+                OUTER APPLY (
+                    SELECT TOP (1) a.Status
+                    FROM wf.ApprovalState a
+                    WHERE a.DocumentId = s.DocumentId AND a.SheetDefId = s.StateSheetDefId AND a.PeriodKey = @pssPeriod
+                      AND (a.SheetCopyId = s.Id OR (a.SheetCopyId IS NULL AND s.CopyOfId IS NULL))
+                ) st
+                WHERE s.IsIncluded = 1 AND s.StateSheetDefId IS NOT NULL
+                ORDER BY s.DocumentId, sd.Ordinal, sd.Code, s.CopyOrdinal, s.Id
+                """))
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+
+        return
+        [
+            .. rows.Select(r => new SheetStateRow(
+                r.DocumentId, r.Code, LocalizedText.FromJson(r.Name), (DocumentStatus?)r.Status, r.RowId, r.SheetDefId,
+                r.CopyOfId, r.CopyOrdinal, r.NameOverride is null ? null : LocalizedText.FromJson(r.NameOverride))),
+        ];
+    }
+
+    /// <summary>Puts the text of the period sheet rule in place of the marks (it has no braces, so the parameters stay whole).</summary>
+    private static FormattableString WithSheetRule(FormattableString query)
+        => System.Runtime.CompilerServices.FormattableStringFactory.Create(
+            query.Format
+                .Replace("@@PSS_VER@@", PeriodSheetScope.SqlMonthVersionTable("@pssPeriod", "@pssDocs"), StringComparison.Ordinal)
+                .Replace("@@PSS_MAP@@", PeriodSheetScope.SqlSheetMapTable("@pssDocs"), StringComparison.Ordinal)
+                .Replace("@@PSS_ROWS@@", PeriodSheetScope.SqlStateSheetRows("@pssDocs"), StringComparison.Ordinal),
+            query.GetArguments());
+
+    /// <summary>Row of the raw sheet state query.</summary>
+    private sealed class SheetStateSqlRow
+    {
+        public long DocumentId { get; init; }
+
+        public string Code { get; init; } = "";
+
+        public string Name { get; init; } = "";
+
+        public byte? Status { get; init; }
+
+        public long RowId { get; init; }
+
+        public int SheetDefId { get; init; }
+
+        public long? CopyOfId { get; init; }
+
+        public short CopyOrdinal { get; init; }
+
+        public string? NameOverride { get; init; }
+    }
 
     /// <summary>Аркуш складу, його назва і стан; <c>null</c> — рядка стану ще немає. Копія — окремий рядок (RS).</summary>
     private sealed record SheetStateRow(
@@ -2086,19 +2127,14 @@ public sealed class DocumentStore(
             return [];
         }
 
-        var states = await SheetStatesQuery([documentId], periodKey)
-            .Take(MaxSheets)
-            .ToListAsync(ct)
-            .ConfigureAwait(false);
-
-        return ToSheets(states);
+        return ToSheets(await SheetStatesAsync([documentId], periodKey, ct).ConfigureAwait(false));
     }
 
     /// <summary>Стан аркушів кількох документів ОДНИМ запитом; порожньо, якщо період не вказано.</summary>
     /// <remarks>
     /// ⛔ Q-167 (аудит фази 2, продуктивність). Той самий стан, що й
     /// <see cref="StatesAsync"/> — буквально той самий запит
-    /// (<see cref="SheetStatesQuery"/>), лише для сторінки документів разом:
+    /// (<see cref="SheetStatesAsync"/>), лише для сторінки документів разом:
     /// `WHERE DocumentId IN (...)`, згруповано на клієнті, а не запит на
     /// кожен документ сторінки.
     ///
@@ -2114,13 +2150,7 @@ public sealed class DocumentStore(
             return new Dictionary<long, IReadOnlyList<DocumentSheetState>>();
         }
 
-        // Масив, а не `IReadOnlyList`: `Contains` над масивом EF перекладає в
-        // `IN (...)`, над інтерфейсом — не гарантовано (та сама причина, що в
-        // `ListAsync` для переліку проєктів).
-        var states = await SheetStatesQuery([.. documentIds], periodKey)
-            .Take(documentIds.Count * MaxSheets)
-            .ToListAsync(ct)
-            .ConfigureAwait(false);
+        var states = await SheetStatesAsync(documentIds, periodKey, ct).ConfigureAwait(false);
 
         // ⚠ `GroupBy` на клієнті зберігає порядок рядків усередині групи —
         // тобто порядок аркушів із SQL (`Ordinal`).

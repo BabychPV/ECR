@@ -176,6 +176,53 @@ public sealed class PeriodSheetScopeTests(SqlServerFixture sql)
         }
     }
 
+    /// <summary>
+    /// perf-doc-list-load: the set form (<see cref="PeriodSheetScope.SqlStateSheetRows"/>), used by the document list and the
+    /// document card, gives the value of the rule for every composition row and period.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "RPT-STABLE")]
+    public async Task Set_form_gives_the_same_sheet_as_the_rule_for_every_row_and_period()
+    {
+        var w = await ArrangeAsync();
+        await using var db = sql.CreateContext();
+        foreach (var period in Periods)
+        {
+#pragma warning disable EF1003 // identifiers come from the test, not from a user
+            var set = await db.Database.SqlQueryRaw<ScopeRow>(
+                    "SET NOCOUNT ON; DECLARE @docs TABLE (id bigint NOT NULL PRIMARY KEY);\n"
+                    + $"INSERT INTO @docs (id) VALUES {string.Join(",", w.DocumentIds.Select(id => $"({id})"))};\n"
+                    + $"DECLARE @period int = {period};\n"
+                    + PeriodSheetScope.SqlMonthVersionTable("@period", "@docs")
+                    + PeriodSheetScope.SqlSheetMapTable("@docs")
+                    + "SELECT s.Id AS RowId, @period AS PeriodKey, s.StateSheetDefId FROM "
+                    + PeriodSheetScope.SqlStateSheetRows("@docs") + " s")
+                .ToListAsync();
+#pragma warning restore EF1003
+            var rule = await PeriodSheetScope
+                .InPeriod(db, db.DocumentSheets.Where(s => w.DocumentIds.Contains(s.DocumentId)), period)
+                .Select(r => new ScopeRow { RowId = r.Sheet.Id, PeriodKey = r.PeriodKey, StateSheetDefId = r.StateSheetDefId })
+                .ToListAsync();
+            Assert.Equal(5, rule.Count);
+            Assert.Equal(Order(rule), Order(set));
+        }
+    }
+
+    [Theory]
+    [InlineData("docs")]
+    [InlineData("@docs; DROP TABLE x")]
+    [InlineData("")]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Requirement", "RPT-STABLE")]
+    public void Set_form_takes_only_a_table_variable(string table)
+    {
+        Assert.Throws<ArgumentException>(() => PeriodSheetScope.SqlMonthVersionTable("@period", table));
+        Assert.Throws<ArgumentException>(() => PeriodSheetScope.SqlSheetMapTable(table));
+        Assert.Throws<ArgumentException>(() => PeriodSheetScope.SqlStateSheetRows(table));
+    }
+
     [Theory]
     [InlineData("s;", "d", "@periodKey")]
     [InlineData("s", "d d", "@periodKey")]
