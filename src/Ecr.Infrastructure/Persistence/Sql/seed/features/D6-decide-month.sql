@@ -22,10 +22,10 @@ SELECT v.[Key], v.Lang, v.Val
     (N'grid.monthMakeDecision', N'kz', N'{status} — {period} шешім айы ету'),
     (N'grid.monthMakeReturn', N'ru', N'{status} — сделать {period} месяцем возврата в работу'),
     (N'grid.monthMakeReturn', N'kz', N'{status} — {period} жұмысқа қайтару айы ету'),
-    (N'workflow.submitSourceNotApproved', N'ru', N'{period} пока нельзя отправить: месяц источника HSE400 {source} не утверждён (см. «Проблемы расчёта»).'),
-    (N'workflow.submitSourceNotApproved', N'kz', N'{period} әзірге жіберу мүмкін емес: HSE400 көзінің {source} айы бекітілмеген («Есептеу мәселелері» бөлімін қараңыз).'),
-    (N'workflow.approveSourceNotApproved', N'ru', N'{period} нельзя утвердить, пока не утверждён месяц источника HSE400 {source} (см. «Проблемы расчёта»).'),
-    (N'workflow.approveSourceNotApproved', N'kz', N'HSE400 көзінің {source} айы бекітілмейінше {period} бекіту мүмкін емес («Есептеу мәселелері» бөлімін қараңыз).'),
+    (N'workflow.submitSourceNotApproved', N'ru', N'{period} пока нельзя отправить: месяц документа-источника {source} не утверждён (см. «Проблемы расчёта»).'),
+    (N'workflow.submitSourceNotApproved', N'kz', N'{period} әзірге жіберу мүмкін емес: бастапқы құжаттың {source} айы бекітілмеген («Есептеу мәселелері» бөлімін қараңыз).'),
+    (N'workflow.approveSourceNotApproved', N'ru', N'{period} нельзя утвердить, пока не утверждён месяц документа-источника {source} (см. «Проблемы расчёта»).'),
+    (N'workflow.approveSourceNotApproved', N'kz', N'Бастапқы құжаттың {source} айы бекітілмейінше {period} бекіту мүмкін емес («Есептеу мәселелері» бөлімін қараңыз).'),
     (N'workflow.rejectClosedPeriodNote', N'ru', N'Период {period} закрыт: после возврата его нужно переоткрыть (Period.Reopen), иначе автор не сможет исправить и снова отправить данные.'),
     (N'workflow.rejectClosedPeriodNote', N'kz', N'{period} кезеңі жабық: қайтарғаннан кейін оны қайта ашу керек (Period.Reopen), әйтпесе автор деректерді түзетіп, қайта жібере алмайды.')
        ) AS v ([Key], Lang, Val)
@@ -46,8 +46,8 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'workflow.recallPeriodTitle', N'en', N'Recall the submission for {period}', 1),
     (N'grid.monthMakeDecision', N'en', N'{status} — make {period} the decision month', 1),
     (N'grid.monthMakeReturn', N'en', N'{status} — make {period} the month to return for edits', 1),
-    (N'workflow.submitSourceNotApproved', N'en', N'{period} can''t be submitted yet: the HSE400 source month {source} isn''t approved (see Calculation issues).', 1),
-    (N'workflow.approveSourceNotApproved', N'en', N'{period} cannot be approved until the HSE400 source month {source} is approved (see Calculation issues).', 1),
+    (N'workflow.submitSourceNotApproved', N'en', N'{period} can''t be submitted yet: the source document month {source} isn''t approved (see Calculation issues).', 1),
+    (N'workflow.approveSourceNotApproved', N'en', N'{period} cannot be approved until the source document month {source} is approved (see Calculation issues).', 1),
     (N'workflow.rejectClosedPeriodNote', N'en', N'{period} is closed: after rejection the period must be reopened (Period.Reopen) before the author can edit and resubmit.', 1)
        ) AS v ([Key], Lang, Val, Scope)
 OPTION (RECOMPILE);
