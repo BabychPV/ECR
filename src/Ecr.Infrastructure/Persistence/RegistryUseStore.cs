@@ -81,6 +81,23 @@ public sealed class RegistryUseStore(EcrDbContext db) : IRegistryUseStore
     }
 
     /// <inheritdoc />
+    public async Task ReplaceTemplateUsesAsync(int templateVersionId, IReadOnlyCollection<RegistryUse> uses, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(uses);
+        var formulas =
+            from formula in db.FormulaDefs
+            join table in db.TableDefs on formula.TableDefId equals table.Id
+            join sheet in db.SheetDefs on table.SheetDefId equals sheet.Id
+            where sheet.TemplateVersionId == templateVersionId
+            select formula.Id;
+        db.RegistryUses.RemoveRange(await db.RegistryUses
+            .Where(u => u.SourceKind == RegistryUse.TemplateFormulaSource && formulas.Contains(u.SourceId))
+            .ToListAsync(ct)
+            .ConfigureAwait(false));
+        db.RegistryUses.AddRange(uses);
+    }
+
+    /// <inheritdoc />
     public async Task AddImporterUsesAsync(
         int libraryMethodologyId, IReadOnlyCollection<int> registryDefIds, bool readsCallerEntries, CancellationToken ct)
     {

@@ -3698,6 +3698,9 @@ public interface IRegistryUseStore
     // fx-registry-use-complete: a new library version is used by the published versions that import it; only adds the missing uses.
     public Task AddImporterUsesAsync(
         int libraryMethodologyId, IReadOnlyCollection<int> registryDefIds, bool readsCallerEntries, CancellationToken ct);
+
+    // fx-registry-use-complete: uses of the formulas of a template version (SourceKind = 0); its publication replaces them.
+    public Task ReplaceTemplateUsesAsync(int templateVersionId, IReadOnlyCollection<RegistryUse> uses, CancellationToken ct);
 }
 ```
 

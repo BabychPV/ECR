@@ -14,7 +14,7 @@ namespace Ecr.Application.Ports;
 /// якої у виразах уже немає.
 ///
 /// ⚠ Правила довідника (<c>SourceKind = 2</c>) переписує <see cref="IRegistryStore.ReplaceRuleUsesAsync"/>;
-/// формули шаблону (<c>SourceKind = 0</c>) — публікація шаблону (RT-24).
+/// <c>SourceKind = 0</c> is replaced by <see cref="ReplaceTemplateUsesAsync"/>.
 /// </remarks>
 public interface IRegistryUseStore
 {
@@ -67,4 +67,14 @@ public interface IRegistryUseStore
     /// <returns>Completed when the new uses are staged.</returns>
     public Task AddImporterUsesAsync(
         int libraryMethodologyId, IReadOnlyCollection<int> registryDefIds, bool readsCallerEntries, CancellationToken ct);
+
+    /// <summary>
+    /// fx-registry-use-complete: replaces the uses of the formulas of a template version (<c>SourceKind = 0</c>). The caller saves, together
+    /// with the publication of the version.
+    /// </summary>
+    /// <param name="templateVersionId">Version that is published.</param>
+    /// <param name="uses">New uses, only <see cref="RegistryUse.ForTemplateFormula"/>; empty - the formulas read no registry.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>Completed when the replacement is staged.</returns>
+    public Task ReplaceTemplateUsesAsync(int templateVersionId, IReadOnlyCollection<RegistryUse> uses, CancellationToken ct);
 }

@@ -46,4 +46,14 @@ public sealed class InMemoryRegistryUseStore : IRegistryUseStore
     public Task AddImporterUsesAsync(
         int libraryMethodologyId, IReadOnlyCollection<int> registryDefIds, bool readsCallerEntries, CancellationToken ct)
         => Task.CompletedTask;
+
+    /// <inheritdoc />
+    /// <remarks>The kit does not know which version a formula belongs to: it replaces the uses of all template formulas.</remarks>
+    public Task ReplaceTemplateUsesAsync(int templateVersionId, IReadOnlyCollection<RegistryUse> uses, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(uses);
+        _uses.RemoveAll(u => u.SourceKind == RegistryUse.TemplateFormulaSource);
+        _uses.AddRange(uses);
+        return Task.CompletedTask;
+    }
 }
