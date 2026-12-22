@@ -96,6 +96,7 @@ public sealed partial class DocumentStaleResultsStoreTests
         await ResultsAsync(old.Id, version, Period, chain.DocumentId, History);
         old.Supersede();
         await db.SaveChangesAsync(CancellationToken.None);
+        await SeekMonthAsync(builder, db, Period, SeekDocuments, rows: 1);   // newer runs of other documents
         await RefreshStatisticsAsync();
 
         var capture = new TextCapture("calc.CalculationResult");
@@ -108,21 +109,21 @@ public sealed partial class DocumentStaleResultsStoreTests
 
         // The run and its registries: two statements, each with the plan of its own values and with a plan for unknown ones.
         Assert.Equal(2, capture.Commands.Count);
-        var runs = await db.CalculationRuns.CountAsync(r => r.PeriodKey == Period && r.Status == "Current");
+        // The only candidate is the run of the document itself: runs of other documents, however new, are not even looked up.
         foreach (var command in capture.Commands)
         {
             foreach (var hint in new[] { "RECOMPILE", "OPTIMIZE FOR UNKNOWN" })
             {
                 var cost = await CostAsync(command with { Text = command.Text + $"\nOPTION ({hint})" });
-                Assert.True(cost.ResultRows <= SeekRows + (2L * runs), $"{hint}: {cost}");
-                Assert.True(cost.ResultReads <= 50 + (10L * runs), $"{hint}: {cost}");
+                Assert.True(cost.ResultRows <= SeekRows + 2, $"{hint}: {cost}");
+                Assert.True(cost.ResultReads <= 50, $"{hint}: {cost}");
             }
         }
     }
 
     /// <summary>
     /// The answer stays the same: no numbers of the document in its newest run, several runs, a run of one sheet,
-    /// numbers only in a copy of a sheet, a month without runs.
+    /// numbers only in a copy of a sheet, a month without runs, newer runs of another document and of another project.
     /// The map, the freshness of one month and of several months agree with the plain form.
     /// </summary>
     [Fact]
@@ -153,6 +154,10 @@ public sealed partial class DocumentStaleResultsStoreTests
         var copyInstance = await CopyInstanceAsync(builder, db, chain);
         await db.Database.ExecuteSqlAsync(
             $"UPDATE calc.CalculationResult SET TableInstanceId = {copyInstance} WHERE PeriodKey = {Period} AND CalculationRunId = {copyRun.Id}");
+        var other = await AddDocumentAsync(db, chain, $"RS{tag}-E");            // newer runs that are not of these documents
+        _ = await RunAsync(db, chain, version, Now.AddHours(4), [other], runDocumentId: other);
+        var project = await builder.BuildAsync(periodKey: Period, ct: CancellationToken.None);
+        _ = await RunAsync(db, project, version, Now.AddHours(5), [project.DocumentId]);
         long[] documents = [inCopy, withoutNumbers, severalRuns, oneSheet, never];
         foreach (var document in documents)
         {
@@ -180,6 +185,8 @@ public sealed partial class DocumentStaleResultsStoreTests
             var one = await store.GetCalculationFreshnessAsync(document, Period, null, CancellationToken.None);
             var many = await store.GetCalculationFreshnessManyAsync(document, [Period, Empty], null, CancellationToken.None);
             Assert.Equal(document != severalRuns && document != never, one.IsStale);
+            Assert.Equal(
+                document == never ? (DateTime?)null : Now.AddHours(document == severalRuns || document == inCopy ? 2 : 0).AddMinutes(1), one.CalculatedAt);
             Assert.Equal((one.IsStale, one.CalculatedAt, one.InputsChangedAt),
                 (many[Period].IsStale, many[Period].CalculatedAt, many[Period].InputsChangedAt));
             Assert.Null(many[Empty].CalculatedAt);
