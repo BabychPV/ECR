@@ -891,7 +891,7 @@ public sealed partial class ScriptMethodologyRunSqlTests(SqlServerFixture sql)
             CancellationToken.None);
     }
 
-    private ServiceProvider Provider()
+    private ServiceProvider Provider(Action<IServiceCollection>? configure = null)
     {
         var configuration = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?> { ["ConnectionStrings:Ecr"] = sql.ConnectionString })
@@ -907,6 +907,7 @@ public sealed partial class ScriptMethodologyRunSqlTests(SqlServerFixture sql)
 
         // Задача не має ставити нову задачу в Quartz: у тесті планувальника немає.
         services.AddScoped(_ => Substitute.For<IBackgroundJobScheduler>());
+        configure?.Invoke(services);
 
         return services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = false });
     }

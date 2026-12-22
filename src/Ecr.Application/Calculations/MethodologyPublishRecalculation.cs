@@ -34,7 +34,11 @@ namespace Ecr.Application.Calculations;
 /// <c>EffectiveFrom</c> — do not exist in the application today (<c>MethodologyVersion.Deprecate</c> has no caller, the date is
 /// set only by publishing); a new one must call <see cref="EnqueueAsync"/> for the affected range.
 /// </para>
-/// <para>Never throws: the publication is already committed; a failure is logged (like <c>MigrationRecalculation</c>).</para>
+/// <para>
+/// Never throws: the publication is already committed; a failure is logged (like <c>MigrationRecalculation</c>) AND returned
+/// in <see cref="PublishRecalculationOutcome"/>, so the publisher sees how many periods were queued and what was not
+/// (fx-publish-failed-run-counts).
+/// </para>
 /// </remarks>
 public static partial class MethodologyPublishRecalculation
 {
@@ -86,8 +90,8 @@ public static partial class MethodologyPublishRecalculation
     /// <param name="methodology">Methodology with all its versions loaded.</param>
     /// <param name="version">The published version.</param>
     /// <param name="ct">Cancellation token.</param>
-    /// <returns>Number of jobs queued (document × year); 0 on failure.</returns>
-    public static async Task<int> EnqueueAsync(
+    /// <returns>Queued periods and jobs (document × year) and what failed to queue.</returns>
+    public static async Task<PublishRecalculationOutcome> EnqueueAsync(
         ICalculationBindingStore bindings, ICalculationTrigger trigger, ILogger? log,
         Methodology methodology, MethodologyVersion version, CancellationToken ct)
     {
@@ -100,7 +104,7 @@ public static partial class MethodologyPublishRecalculation
         {
             if (RangeOf(methodology, version) is not { } range)
             {
-                return 0;
+                return new PublishRecalculationOutcome(0, 0, 0, Failed: false);
             }
 
             var candidates = await bindings
@@ -108,6 +112,8 @@ public static partial class MethodologyPublishRecalculation
                 .ConfigureAwait(false);
             var targets = InRange(methodology, version, candidates);
             var jobs = 0;
+            var queuedPeriods = 0;
+            var failedPeriods = 0;
             foreach (var group in targets
                          .GroupBy(t => (t.DocumentId, t.PeriodKey.Year))
                          .OrderBy(g => g.Key.DocumentId).ThenBy(g => g.Key.Year))
@@ -122,10 +128,12 @@ public static partial class MethodologyPublishRecalculation
                     if (queued.JobId is not null)
                     {
                         jobs++;
+                        queuedPeriods += queued.Periods.Count;
                     }
                 }
                 catch (Exception ex) when (ex is not OutOfMemoryException and not OperationCanceledException)
                 {
+                    failedPeriods += group.Count();
                     if (log is not null)
                     {
                         LogDocumentFailed(log, ex, methodology.Id, version.Id, group.Key.DocumentId, group.Key.Year);
@@ -138,7 +146,7 @@ public static partial class MethodologyPublishRecalculation
                 LogQueued(log, methodology.Id, version.Id, range.From, range.Before, targets.Count, jobs);
             }
 
-            return jobs;
+            return new PublishRecalculationOutcome(queuedPeriods, jobs, failedPeriods, Failed: false);
         }
         catch (Exception ex) when (ex is not OutOfMemoryException and not OperationCanceledException)
         {
@@ -147,7 +155,7 @@ public static partial class MethodologyPublishRecalculation
                 LogFailed(log, ex, methodology.Id, version.Id);
             }
 
-            return 0;
+            return new PublishRecalculationOutcome(0, 0, 0, Failed: true);
         }
     }
 
@@ -168,3 +176,13 @@ public static partial class MethodologyPublishRecalculation
         Message = "Methodology {MethodologyId} version {VersionId} published, but its range recalculation was not queued.")]
     private static partial void LogFailed(ILogger logger, Exception exception, int methodologyId, int versionId);
 }
+
+/// <summary>
+/// What the recalculation after a methodology publish queued (fx-publish-failed-run-counts AC-2): shown to the publisher
+/// with the results diff, so a failure to queue is not only a log line.
+/// </summary>
+/// <param name="QueuedPeriods">Document periods queued for recalculation (closed periods and approved sheets are not).</param>
+/// <param name="QueuedJobs">Queued jobs, one per document and year.</param>
+/// <param name="FailedPeriods">Document periods whose enqueue failed — to be recalculated manually.</param>
+/// <param name="Failed">The candidates could not be read at all: nothing was queued and the count is unknown.</param>
+public sealed record PublishRecalculationOutcome(int QueuedPeriods, int QueuedJobs, int FailedPeriods, bool Failed);

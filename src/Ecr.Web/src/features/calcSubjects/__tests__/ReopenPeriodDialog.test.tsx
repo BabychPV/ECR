@@ -163,7 +163,7 @@ describe('повернення погодженого місяця потоку 
 
     await waitFor(() =>
       expect(dialog.textContent).toContain(
-        'Month 209702 of calculation TEST_STREAM_A belongs to project KSH_2097, and the window of that project is closed. Extend the project window first.',
+        'Month 209702 of calculation TEST_STREAM_A is read by project KSH_2097, and the window of that project is closed. Extend the project window first.',
       ),
     );
   });
