@@ -57,7 +57,8 @@ public interface IRegistryUseStore
     /// </summary>
     /// <param name="libraryMethodologyId">Library.</param>
     /// <param name="registryDefIds">Registries its new version reads.</param>
-    /// <param name="readsCallerEntries">The library reads an entry the caller gives it: any lookup column of the caller's tables is possible.</param>
+    /// <param name="readsCallerEntries">The library reads an entry the caller gives it: possible is every registry the caller's run loads -
+    /// its lookup columns, its recorded registries and all that these refer to.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <remarks>
     /// Only adds: an earlier library version stays in effect for earlier months. A month of an importer becomes out of date only if such a

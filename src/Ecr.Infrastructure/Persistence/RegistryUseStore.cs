@@ -120,7 +120,7 @@ public sealed class RegistryUseStore(EcrDbContext db) : IRegistryUseStore
                 .Select(u => new { u.SourceId, u.RegistryDefId })
                 .ToListAsync(ct)
                 .ConfigureAwait(false))
-            .Select(u => (u.SourceId, u.RegistryDefId))
+            .Select(u => (Version: u.SourceId, Registry: u.RegistryDefId))
             .ToHashSet();
         var wanted = versionIds.SelectMany(v => registryDefIds.Select(r => (Version: v, Registry: r, Reason: RegistryReadReasons.Library))).ToList();
         if (readsCallerEntries)
@@ -135,10 +135,28 @@ public sealed class RegistryUseStore(EcrDbContext db) : IRegistryUseStore
                 .Distinct()
                 .ToListAsync(ct)
                 .ConfigureAwait(false);
-            wanted.AddRange(
-                from importer in importers
-                join lookup in lookups on importer.Value equals lookup.MethodologyId
-                select (importer.Key, lookup.RegistryId, RegistryReadReasons.PossibleLookupColumn));
+            var references = (await db.RegistryFieldDefs.AsNoTracking()
+                    .Where(f => f.DataType == CellDataType.Lookup && f.RefRegistryDefId != null)
+                    .Select(f => new { f.RegistryDefId, Target = f.RefRegistryDefId!.Value })
+                    .ToListAsync(ct)
+                    .ConfigureAwait(false))
+                .ToLookup(f => f.RegistryDefId, f => f.Target);
+            foreach (var (version, methodologyId) in importers)
+            {
+                // What the run of the importer loads (RegistrySnapshotLoader): the entry can belong to any of these.
+                List<int> loaded =
+                [
+                    .. lookups.Where(l => l.MethodologyId == methodologyId).Select(l => l.RegistryId)
+                        .Concat(known.Where(k => k.Version == version).Select(k => k.Registry)).Concat(registryDefIds).Distinct(),
+                ];
+                var seen = loaded.ToHashSet();
+                for (var i = 0; i < loaded.Count; i++)
+                {
+                    loaded.AddRange(references[loaded[i]].Where(seen.Add));
+                }
+
+                wanted.AddRange(loaded.Select(r => (version, r, RegistryReadReasons.PossibleLookupColumn)));
+            }
         }
 
         foreach (var (version, registry, reason) in wanted)
