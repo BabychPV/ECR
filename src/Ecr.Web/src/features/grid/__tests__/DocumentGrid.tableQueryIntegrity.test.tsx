@@ -230,7 +230,7 @@ describe('DocumentGrid · table filter performance (AC-P)', () => {
     await waitFor(() => expect(order()).toBe(`r1,r2,r3,${Guid}`));
     vi.mocked(applyQuery).mockClear();
 
-    fireEvent.click(await screen.findByText('⟦grid.query.add⟧'));
+    fireEvent.click(await waitFor(() => { const el = document.querySelector('[data-tq-add]'); expect(el).not.toBeNull(); return el as HTMLElement; }));
     fireEvent.click(await screen.findByText('H-N'));
     const input = await waitFor(() => {
       const element = document.querySelector<HTMLInputElement>('[data-tq-value]');
