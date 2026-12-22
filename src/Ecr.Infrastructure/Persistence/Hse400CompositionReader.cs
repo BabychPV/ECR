@@ -60,29 +60,40 @@ public sealed class Hse400CompositionReader(
     /// <param name="approvedOnly">Стан-ворота зв'язки: лише затверджені місяці.</param>
     /// <param name="ct">Скасування.</param>
     /// <param name="projectId">Проєкт документа-джерела; <c>null</c> - усі.</param>
-    /// <param name="yearRange">Years asked, both ends included; not used yet.</param>
+    /// <param name="yearRange">
+    /// perf-issues-year-panel-1s: only the source documents of these years, both ends included (the Issues panel); <c>null</c> - all years
+    /// (a recalculation). Part of the cache scope: different ranges do not push each other out.
+    /// </param>
     internal async Task<Hse400Composition> ReadCompositionAsync(
         bool approvedOnly, CancellationToken ct, int? projectId = null, (int From, int To)? yearRange = null)
     {
-        _ = yearRange;
+        var scope = CacheScope(projectId) + (yearRange is { } range ? $"|y{range.From}-{range.To}" : string.Empty);
 
         // ✎ no-hardcode PR4: таблиці джерела — ті, що DOCVALUE може читати (SourceLinks.ReadableTableIds: місяці в колонках), а не
         // список кодів потоків; потік = код таблиці.
         // ✎ debts-1216-perf: опис шаблону (таблиці, місячні колонки, рядки, формули/прив'язки) у межах ОДНІЄЇ задачі перерахунку
         // не змінюється, а склад читається на кожну прив'язку × місяць (річний HSE400 — 12–14 разів) — раз на задачу (PerJobAsync).
-        var allTables = await PerJobAsync($"hse400-composition:tables:{templateCode}", () =>
+        // perf-issues-year-panel-1s: first the tables of the source template, then the DOCVALUE rule for these only; the rule over all
+        // tables of the database read the month columns of every template.
+        var allTables = await PerJobAsync($"hse400-composition:tables:{templateCode}", async () =>
         {
-            var readable = SourceLinks.ReadableTableIds(db);
-            return (
+            var own = await (
                     from t in db.Templates.AsNoTracking()
                     where t.Code == templateCode
                     join v in db.TemplateVersions.AsNoTracking() on t.Id equals v.TemplateId
                     join s in db.SheetDefs.AsNoTracking() on v.Id equals s.TemplateVersionId
                     where !s.IsDeleted
                     join d in db.TableDefs.AsNoTracking() on s.Id equals d.SheetDefId
-                    where readable.Contains(d.Id)
-                    select new { d.Id, d.Code, YearLayout = v.Layout == TemplateLayout.YearWithMonthColumns, d.ZeroInputMonthGivesZeroResults })
-                .ToListAsync(ct);
+                    select new
+                    {
+                        TemplateId = t.Id, d.Id, d.Code, YearLayout = v.Layout == TemplateLayout.YearWithMonthColumns, d.ZeroInputMonthGivesZeroResults,
+                    })
+                .ToListAsync(ct).ConfigureAwait(false);
+            var ownIds = own.Select(d => d.Id).ToList();
+            var readable = own.Count == 0
+                ? []
+                : (await SourceLinks.ReadableTableIds(db).Where(id => ownIds.Contains(id)).ToListAsync(ct).ConfigureAwait(false)).ToHashSet();
+            return own.Where(d => readable.Contains(d.Id)).ToList();
         }, ct).ConfigureAwait(false);
 
         var streamByTable = new Dictionary<int, string>();
@@ -114,7 +125,7 @@ public sealed class Hse400CompositionReader(
 
         // ⛔ Документ проєкту золотих тестів (Project.ExcludeFromSources, no-hardcode-templates PR6) — синтетичний ввід: без цього
         // виключення «найбільший Id за рік» узяв би його, щойно робочий документ створено раніше за золотий.
-        Task<List<SourceInstance>> InstancesAsync() => (
+        Task<List<SourceInstance>> InstancesAsync() => yearRange is { } wanted ? InstancesOfYearsAsync(wanted) : (
                 from i in db.TableInstances.AsNoTracking()
                 where tableIds.Contains(i.TableDefId) && i.SheetCopyId == null
                 join doc in db.Documents.AsNoTracking() on i.DocumentId equals doc.Id
@@ -123,6 +134,28 @@ public sealed class Hse400CompositionReader(
                 where projectId == null || doc.ProjectId == projectId
                 select new SourceInstance(i.Id, i.DocumentId, i.TableDefId, i.PeriodKeyValue, project.PeriodKind == PeriodKind.Monthly))
             .ToListAsync(ct);
+
+        // The same list for a range of years, by key (PeriodKey, DocumentId, TableDefId): the periods come from the calendar of the
+        // project, the documents are those of the source template. A document keeps its template for life, and its instances are
+        // created only for tables of that template and periods of that calendar (RowStore). No template named (the main template of
+        // the project) - the document is asked too.
+        Task<List<SourceInstance>> InstancesOfYearsAsync((int From, int To) years)
+        {
+            var (fromKey, toKey, templateId) = (years.From * 100, (years.To + 1) * 100, allTables[0].TemplateId);
+            return (
+                    from doc in db.Documents.AsNoTracking()
+                    where projectId == null || doc.ProjectId == projectId
+                    where doc.TemplateId == null || doc.TemplateId == templateId
+                    join project in db.Projects.AsNoTracking() on doc.ProjectId equals project.Id
+                    where !project.ExcludeFromSources
+                    join period in db.Periods.AsNoTracking() on doc.ProjectId equals period.ProjectId
+                    where period.PeriodKeyValue >= fromKey && period.PeriodKeyValue < toKey
+                    join i in db.TableInstances.AsNoTracking()
+                        on new { PeriodKey = period.PeriodKeyValue, DocumentId = doc.Id } equals new { PeriodKey = i.PeriodKeyValue, i.DocumentId }
+                    where tableIds.Contains(i.TableDefId) && i.SheetCopyId == null
+                    select new SourceInstance(i.Id, i.DocumentId, i.TableDefId, i.PeriodKeyValue, project.PeriodKind == PeriodKind.Monthly))
+                .ToListAsync(ct);
+        }
 
         // perf-recalc-source-scan, part 2: this list is a scan of doc.TableInstance; a job that writes NONE of the listed documents reads
         // it once (25 times per month before), by the same rule as the row stamp below. All documents are checked, not only the
@@ -140,7 +173,7 @@ public sealed class Hse400CompositionReader(
         {
             var readNow = false;
             instances = await job.GetOrAddAsync(
-                $"{CacheScope(projectId)}|hse400-composition:instances:g{job.ForeignGeneration}",
+                $"{scope}|hse400-composition:instances:g{job.ForeignGeneration}",
                 () =>
                 {
                     readNow = true;
@@ -264,7 +297,7 @@ public sealed class Hse400CompositionReader(
             // the consumer records the source state at start (SourceStateJson), so the next press will recalculate it.
             var (stamp, currentRuns) = job is not null && foreign
                 ? await job.GetOrAddAsync(
-                        $"{CacheScope(projectId)}|hse400-composition:stamp:g{job.ForeignGeneration}:{approvedOnly}|{periodsJson}|{instancesJson}", StampAsync, ct)
+                        $"{scope}|hse400-composition:stamp:g{job.ForeignGeneration}:{approvedOnly}|{periodsJson}|{instancesJson}", StampAsync, ct)
                     .ConfigureAwait(false)
                 : await StampAsync().ConfigureAwait(false);
             var rowCount = stamp.Cnt;
@@ -286,7 +319,7 @@ public sealed class Hse400CompositionReader(
             // The same fingerprint means the same composition: the job keeps it (no re-read when other jobs push it out of the process
             // cache), and parallel branches of the job wait for one read.
             return job is not null && foreign
-                ? await job.GetOrAddAsync($"{CacheScope(projectId)}|hse400-composition:value:{fingerprint}", CachedAsync, ct).ConfigureAwait(false)
+                ? await job.GetOrAddAsync($"{scope}|hse400-composition:value:{fingerprint}", CachedAsync, ct).ConfigureAwait(false)
                 : await CachedAsync().ConfigureAwait(false);
         }
 
@@ -294,13 +327,13 @@ public sealed class Hse400CompositionReader(
 
         async Task<Hse400Composition> CachedAsync()
         {
-            if (cache!.TryGet(CacheScope(projectId), fingerprint!, out var hit))
+            if (cache!.TryGet(scope, fingerprint!, out var hit))
             {
                 return hit;
             }
 
             var composition = await ComposeAsync().ConfigureAwait(false);
-            cache.Set(CacheScope(projectId), fingerprint!, composition);
+            cache.Set(scope, fingerprint!, composition);
             return composition;
         }
 

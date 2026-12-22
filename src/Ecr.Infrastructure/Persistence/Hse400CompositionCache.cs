@@ -31,7 +31,8 @@ namespace Ecr.Infrastructure.Persistence;
 /// передається між вузлами.
 /// </para>
 /// <para>
-/// perf-recalc-source-scan: a scope (<c>server|database|template|project</c>) keeps the last <see cref="MaxStatesPerScope"/> states.
+/// perf-recalc-source-scan: a scope (<c>server|database|template|project</c>, and the years when only some are read) keeps the
+/// last <see cref="MaxStatesPerScope"/> states.
 /// With a single one, jobs holding the old and the new run of the source pushed each other out and read all cells again every time.
 /// <see cref="MaxScopes"/> bounds the number of scopes.
 /// </para>
@@ -39,7 +40,7 @@ namespace Ecr.Infrastructure.Persistence;
 public sealed class Hse400CompositionCache
 {
     /// <summary>Скільки областей тримати (база × шаблон × довідник); понад — кеш скидається цілком.</summary>
-    public const int MaxScopes = 16;
+    public const int MaxScopes = 32;
 
     /// <summary>How many source states (fingerprints) a scope keeps, the least recently used one leaves first.</summary>
     public const int MaxStatesPerScope = 4;
