@@ -12,7 +12,7 @@ using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 namespace Ecr.Infrastructure.Persistence.Migrations
 {
     [DbContext(typeof(EcrDbContext))]
-    [Migration("20261221221717_SH01RecalcOutbox")]
+    [Migration("20261222105119_SH01RecalcOutbox")]
     partial class SH01RecalcOutbox
     {
         /// <inheritdoc />
@@ -3191,6 +3191,10 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                         .HasColumnType("tinyint")
                         .HasDefaultValue((byte)0, "DF_RowDef_CalcRole");
 
+                    b.Property<string>("CalculationTarget")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
                     b.Property<string>("CellDefaultsJson")
                         .HasColumnType("nvarchar(max)")
                         .HasColumnName("CellDefaultsJson");
@@ -3469,6 +3473,10 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                     b.Property<byte>("StorageMode")
                         .HasColumnType("tinyint")
                         .HasDefaultValueSql("0", "DF_TableDef_Storage");
+
+                    b.Property<bool>("ZeroInputMonthGivesZeroResults")
+                        .HasColumnType("bit")
+                        .HasDefaultValue(false, "DF_TableDef_ZeroMonth");
 
                     b.HasKey("Id");
 
