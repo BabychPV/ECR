@@ -269,7 +269,16 @@ public sealed class GetCalculationIssuesHandler(
             return;
         }
 
-        await shared.PrimeYearAsync(rowStore, periods, results, documentId, months, ct).ConfigureAwait(false);
+        // Only the row keys of rule issues are ever looked up (reason and owner-period values): read just those keys. Every month must
+        // have its issues prefetched, else a month read later could ask for a key that was not read - then the whole period is read.
+        IReadOnlyDictionary<int, IReadOnlySet<string>>? wantedKeys = !ReadWholePeriodRows && months.All(prefetched.Issues.ContainsKey)
+            ? prefetched.Issues.Values
+                .SelectMany(v => v)
+                .Where(r => HasRuleReason(r.Kind))
+                .GroupBy(r => r.TableDefId)
+                .ToDictionary(g => g.Key, g => (IReadOnlySet<string>)g.Select(r => r.RowKey).ToHashSet(StringComparer.Ordinal))
+            : null;
+        await shared.PrimeYearAsync(rowStore, periods, results, documentId, months, ct, wantedKeys).ConfigureAwait(false);
 
         // Опубліковані версії методологій усіх місяців — одним читанням (лише кеш: що саме побачить читач, не змінюється).
         var methodologyIds = prefetched.Issues.Values
