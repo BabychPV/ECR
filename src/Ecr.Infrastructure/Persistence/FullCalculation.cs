@@ -4,7 +4,8 @@ using Ecr.Application.Calculations;
 namespace Ecr.Infrastructure.Persistence;
 
 /// <summary>
-/// The one place that says since when a run of calculations vouches for the whole month of its document. A partial run never does.
+/// The one place that says since when a run of calculations vouches for the whole month of its document, or for one of its sheets. A partial
+/// run never vouches for the month.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -27,9 +28,27 @@ internal static class FullCalculation
     /// Alias of <c>calc.CalculationRun</c> in the statement. It goes into the text of the statement: a constant of the code only,
     /// never a value.
     /// </param>
-    public static string Since(string run) => $"""
-        CASE WHEN CASE WHEN ISJSON({run}.ModulesProfileJson) = 1
-                       THEN JSON_VALUE({run}.ModulesProfileJson, '$.inputsScope') END = N'{ModuleProfile.DocumentInputsScope}'
-             THEN {run}.StartedAt END
-        """;
+    public static string Since(string run) => $"CASE WHEN {Scope(run)} = {WholeDocument} THEN {run}.StartedAt END";
+
+    /// <summary>
+    /// SQL expression: the start of the run if it calculated this sheet - it was full or a run of this very sheet - otherwise <c>NULL</c>.
+    /// </summary>
+    /// <param name="run">Alias of <c>calc.CalculationRun</c>, as in <see cref="Since"/>.</param>
+    /// <param name="sheetDefId">Sheet as it is written in the statement.</param>
+    public static string SinceOfSheet(string run, string sheetDefId)
+        => $"CASE WHEN {Scope(run)} IN ({WholeDocument}, CONCAT(N'sheet:', {sheetDefId})) THEN {run}.StartedAt END";
+
+    /// <summary>
+    /// SQL condition: the run calculated one sheet, and not this one. A run without a recorded scope is not such a run: it is not known what
+    /// it calculated.
+    /// </summary>
+    /// <param name="run">Alias of <c>calc.CalculationRun</c>, as in <see cref="Since"/>.</param>
+    /// <param name="sheetDefId">Sheet as it is written in the statement.</param>
+    public static string IsOfAnotherSheet(string run, string sheetDefId)
+        => $"({Scope(run)} LIKE N'sheet:%' AND {Scope(run)} <> CONCAT(N'sheet:', {sheetDefId}))";
+
+    private const string WholeDocument = $"N'{ModuleProfile.DocumentInputsScope}'";
+
+    private static string Scope(string run)
+        => $"CASE WHEN ISJSON({run}.ModulesProfileJson) = 1 THEN JSON_VALUE({run}.ModulesProfileJson, '$.inputsScope') END";
 }

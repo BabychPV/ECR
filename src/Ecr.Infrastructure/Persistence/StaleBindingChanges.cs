@@ -53,24 +53,35 @@ internal static class StaleBindingChanges
     /// <remarks>
     /// <para>
     /// A run does not calculate approved sheets, so a sheet that was approved when the run started has its numbers from before the approval.
-    /// A run of the whole document or of this very sheet calculated the sheet when it started; the older moment of the results it took over
-    /// (<c>InputsAsOfUtc</c>) belongs to other sheets. Any other run: the older moment.
+    /// A run of the whole document or of this very sheet (<see cref="FullCalculation.SinceOfSheet"/>) calculated the sheet when it started;
+    /// the older moment of the results it took over (<c>InputsAsOfUtc</c>) belongs to other sheets. Any other run: the older moment.
     /// </para>
     /// <para>
-    /// Known limit: a run of ANOTHER sheet that took over nothing (this sheet has no results yet) looks complete, and the mark is lost.
-    /// ⚠ When <c>FullCalculation</c> exists in this branch, the recorded scope is read there (<c>FullCalculation.Since</c>), not here.
+    /// A run of ANOTHER sheet that took over nothing (this sheet has no results yet) says nothing about this sheet: the last earlier run of
+    /// the month that does say something decides, and without one the sheet was never calculated. A run without a recorded scope (of a whole
+    /// project, of a reader, from before the scope was recorded) counts from its start: otherwise its month would never lose the mark.
     /// </para>
     /// </remarks>
     /// <param name="run">Alias of <c>calc.CalculationRun</c>.</param>
     /// <param name="sheet">Alias of <c>wf.ApprovalState</c> of the original sheet; the line may be absent.</param>
     /// <param name="sheetDefId">Sheet as it is written in the statement.</param>
-    private static string CalculatedAsOf(string run, string sheet, string sheetDefId) => $"""
+    private static string CalculatedAsOf(string run, string sheet, string sheetDefId)
+        => VouchedSince(run, sheet, sheetDefId, $"""
+            COALESCE((SELECT MAX(e.At)
+                        FROM (SELECT {VouchedSince("er", sheet, sheetDefId, "NULL")} AS At
+                                FROM calc.CalculationRun AS er
+                               WHERE er.ProjectId = {run}.ProjectId AND er.PeriodKey = {run}.PeriodKey AND er.Id < {run}.Id
+                                 AND er.Status IN (N'Current', N'Superseded')
+                                 AND (er.DocumentId = {run}.DocumentId OR er.DocumentId IS NULL)) AS e), CAST('19000101' AS datetime2(3)))
+            """);
+
+    /// <summary>What one run says about the sheet; <paramref name="ofAnother"/> - the value for a run of another sheet that names no moment.</summary>
+    private static string VouchedSince(string run, string sheet, string sheetDefId, string ofAnother) => $"""
         CASE WHEN {sheet}.ApprovedAt < {run}.StartedAt AND ({sheet}.Status = 2 OR {sheet}.ReopenedAt > {run}.StartedAt)
              THEN {sheet}.ApprovedAt
-             WHEN CASE WHEN ISJSON({run}.ModulesProfileJson) = 1 THEN JSON_VALUE({run}.ModulesProfileJson, '$.inputsScope') END
-                  IN (N'{ModuleProfile.DocumentInputsScope}', CONCAT(N'sheet:', {sheetDefId}))
-             THEN {run}.StartedAt
-             ELSE COALESCE({run}.InputsAsOfUtc, {run}.StartedAt) END
+             WHEN {run}.InputsAsOfUtc IS NULL AND {FullCalculation.IsOfAnotherSheet(run, sheetDefId)}
+             THEN {ofAnother}
+             ELSE COALESCE({FullCalculation.SinceOfSheet(run, sheetDefId)}, {run}.InputsAsOfUtc, {run}.StartedAt) END
         """;
 
     /// <summary>Condition: the sheet is not approved, or was approved after the change (then the signature does not hide it).</summary>
