@@ -33,7 +33,7 @@ vi.mock('@/features/grid/settleEdits', async (importOriginal) => ({
 }));
 
 interface GridProps {
-  columns?: { prop?: string; cellProperties?: (props: { model: unknown; prop?: string }) => unknown; cellTemplate?: (h: unknown, props: { model: unknown }) => unknown }[];
+  columns?: { prop?: string; cellProperties?: (props: { model: unknown; prop: string | undefined }) => unknown; cellTemplate?: (h: unknown, props: { model: unknown }) => unknown }[];
   rowSize?: number;
   source?: { __rowKey?: string }[];
   pinnedBottomSource?: Record<string, unknown>[];
