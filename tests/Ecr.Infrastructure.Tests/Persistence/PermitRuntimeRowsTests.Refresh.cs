@@ -252,6 +252,40 @@ public sealed partial class PermitRuntimeRowsTests
         Assert.Equal(kept, result.Warnings.Any(w => w.Code.EndsWith("approvedMonths", StringComparison.Ordinal)));
     }
 
+    /// <summary>
+    /// A refresh of a later month takes the locks of the sheet from the first month up, as a save and «Add row» do. Taking
+    /// its own month first would let the two wait for each other.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-shared-value-edit-in-approved-month")]
+    public async Task Refresh_of_a_later_month_takes_the_locks_of_the_year_in_the_order_of_the_months()
+    {
+        var february = new PeriodKey(202602);
+        var scene = await ArrangeAsync();
+        await using var _ = scene.H;
+        var profile = await OpenPeriodProfileAsync(scene);
+        await using (var db = scene.NewContext())
+        {
+            await db.TableDefs.Where(t => t.Id == scene.Sheet.Doc.TableDefId)
+                .ExecuteUpdateAsync(u => u.SetProperty(t => t.LayoutKind, TableLayoutKind.MonthsInColumns));
+            var period = new Period(scene.ProjectId, february, 2, new DateOnly(2026, 2, 1), new DateOnly(2026, 2, 28));
+            period.AdvanceTo(PeriodState.Open, Now);
+            db.Periods.Add(period);
+            await db.SaveChangesAsync();
+            await NewStore(db, permits: true).EnsureTableInstancesAsync(scene.DocumentId, february, default);
+        }
+
+        var months = new List<int>();
+        await using var handlerDb = scene.NewContext();
+        await NewHandler(handlerDb, Jobs(), gate: SheetLockOrder.Wrap(new SheetEditGate(handlerDb), months))
+            .HandleAsync(scene.DocumentId, $"B{_tag}", february.Value, profile, default);
+
+        Assert.Equal([January.Value, february.Value], months.Distinct());
+        Assert.Equal(months.Order(), months);
+    }
+
     /// <summary>Another sheet of the same version, in the document, with a formula that reads <paramref name="columnDefId"/>.</summary>
     private static async Task<int> AddReaderSheetAsync(Scene scene, int columnDefId)
     {
@@ -288,7 +322,7 @@ public sealed partial class PermitRuntimeRowsTests
         return jobs;
     }
 
-    private RefreshPermitBindingHandler NewHandler(EcrDbContext db, IBackgroundJobScheduler jobs, Func<Task>? afterDecision = null)
+    private RefreshPermitBindingHandler NewHandler(EcrDbContext db, IBackgroundJobScheduler jobs, Func<Task>? afterDecision = null, ISheetEditGate? gate = null)
     {
         var clock = new TestClock(Now);
         var memory = new MemoryCache(new MemoryCacheOptions());
@@ -303,7 +337,7 @@ public sealed partial class PermitRuntimeRowsTests
 
         return new RefreshPermitBindingHandler(
             NewStore(db, permits: true), new DocumentStore(db), new PermitBindingStore(db), new PeriodStore(db), NewService(db),
-            new PermitTypeStore(db), new MetadataCache(memory, db), decided, new UnitOfWork(db), clock, new SheetEditGate(db), jobs,
+            new PermitTypeStore(db), new MetadataCache(memory, db), decided, new UnitOfWork(db), clock, gate ?? new SheetEditGate(db), jobs,
             new EditAssignmentStore(db), new RowLockStore(db));
     }
 
@@ -366,5 +400,34 @@ public class AfterRowDecision : System.Reflection.DispatchProxy
         var found = await decisions.ConfigureAwait(false);
         await _hook().ConfigureAwait(false);
         return found;
+    }
+}
+
+/// <summary>Writes down the month of every sheet lock, in the order the locks are taken.</summary>
+public class SheetLockOrder : System.Reflection.DispatchProxy
+{
+    private ISheetEditGate _inner = null!;
+    private List<int> _months = null!;
+
+    /// <summary>Wraps the gate.</summary>
+    public static ISheetEditGate Wrap(ISheetEditGate inner, List<int> months)
+    {
+        var proxy = Create<ISheetEditGate, SheetLockOrder>();
+        var self = (SheetLockOrder)(object)proxy;
+        self._inner = inner;
+        self._months = months;
+        return proxy;
+    }
+
+    /// <inheritdoc />
+    protected override object? Invoke(System.Reflection.MethodInfo? targetMethod, object?[]? args)
+    {
+        ArgumentNullException.ThrowIfNull(targetMethod);
+        if (args?.OfType<PeriodKey>().FirstOrDefault() is { Value: > 0 } period)
+        {
+            _months.Add(period.Value);
+        }
+
+        return targetMethod.Invoke(_inner, args);
     }
 }

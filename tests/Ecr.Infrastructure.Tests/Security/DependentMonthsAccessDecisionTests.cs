@@ -347,6 +347,57 @@ public sealed class DependentMonthsAccessDecisionTests(SqlServerFixture sql) : I
         Assert.True(other.SharedYearInput);
     }
 
+    /// <summary>
+    /// The table view decides once for all rows added after the same approvals, so a long table of such rows costs as many
+    /// decisions as one row; each of them is open and the older rows stay protected.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-shared-value-edit-in-approved-month")]
+    public async Task Rows_added_after_the_same_approvals_share_one_decision_per_column()
+    {
+        async Task<(int Decisions, int Open, bool OldOpen)> ReadAsync(int later)
+        {
+            var w = await ArrangeAsync();
+            await StateAsync(w, Jan, DocumentStatus.Approved);
+            var loader = new BulkCellLoader(sql.ConnectionString, 1000);
+            var first = await loader.ReserveIdsAsync("doc.TableRowSeq", later * 2, CancellationToken.None);
+            await using var db = w.Builder.CreateContext();
+            var home = await db.TableInstances.SingleAsync(i => i.DocumentId == w.Doc.DocumentId && i.PeriodKeyValue == Jan);
+            for (var i = 0; i < later; i++)
+            {
+                var key = RowKey.Create($"LATER{i}");
+                db.TableRows.Add(new TableRow(new PeriodKey(Jan), first + (2 * i), home.Id, key, 10 + i, Now));
+                db.TableRows.Add(new TableRow(w.Doc.PeriodKey, first + (2 * i) + 1, w.Doc.TableInstanceId, key, 10 + i, Now));
+            }
+
+            await db.SaveChangesAsync();
+            await db.Database.ExecuteSqlAsync($"""
+                INSERT INTO aud.RowChange (ChangedAt, DocumentId, PeriodKey, TableInstanceId, TableDefId, TableRowId, RowKey, Action,
+                                           ChangedByUserId, Origin)
+                SELECT {Now}, {w.Doc.DocumentId}, r.PeriodKey, r.TableInstanceId, {w.Doc.TableDefId}, r.Id, r.RowKey,
+                       {(byte)RowChangeAction.Added}, {w.UserId}, N'UserEdit'
+                FROM doc.TableRow r WHERE r.PeriodKey = {Jan} AND r.TableInstanceId = {home.Id} AND r.RowKey LIKE N'LATER%'
+                """);
+
+            var slice = await Service(db).CanEditSliceAsync(Writer(w), w.Doc.TableInstanceId, CancellationToken.None);
+            return (
+
+                // Every decision on this column builds its own list of reader sheets, so the lists count the decisions.
+                slice.Where(d => d.Key.ColumnDefId == w.Fuel).Select(d => (object)d.Value.DependentReaderSheets!)
+                    .ToHashSet(ReferenceEqualityComparer.Instance).Count,
+                slice.Count(d => d.Key.ColumnDefId == w.Free && d.Value.IsAllowed),
+                slice[w.Cell(w.Free)].IsAllowed);
+        }
+
+        var one = await ReadAsync(1);
+        var many = await ReadAsync(1000);
+
+        // Two classes of rows: the ones that existed and the later ones.
+        Assert.Equal((2, 1, false), one);
+        Assert.Equal((2, 1000, false), many);
+    }
+
     /// <summary>Копія аркуша таблиці з екземпляром перегляду і першим рядком (той самий ключ рядка).</summary>
     /// <summary>
     /// A manual value over the formula of a shared column. In the year layout it is one value for all months: open while no
