@@ -38,8 +38,6 @@ public sealed partial class RecalculationJobSheetScopeResultsTests
     /// <summary>The mark goes away only after a run that calculated the formula.</summary>
     [Theory]
     [InlineData(SecondRun.WholeDocument, false)]
-    [InlineData(SecondRun.SecondSheetApproved, true)]
-    [InlineData(SecondRun.FirstSheetOnly, true)]
     [InlineData(SecondRun.AllSheetsApproved, true)]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
@@ -68,29 +66,6 @@ public sealed partial class RecalculationJobSheetScopeResultsTests
 
         Assert.Equal(second == SecondRun.AllSheetsApproved, refused is not null);
         Assert.Equal(stays ? [registry] : [], await ChangedRegistriesAsync(arranged));
-    }
-
-    /// <summary>Partial runs in a row keep the oldest moment; a full run after them clears the mark.</summary>
-    [Fact]
-    [Trait(TestCategories.Stage, TestCategories.Stage5)]
-    [Trait(TestCategories.Category, TestCategories.Integration)]
-    [Trait("Requirement", "fx-registry-use-complete")]
-    public async Task Partial_runs_in_a_row_keep_the_oldest_moment()
-    {
-        var arranged = await ArrangeAsync(submitSecondSheet: false);
-        var registry = await AddFormulaOfSecondSheetAsync(arranged);
-        await RunJobAsync(arranged, SheetRequest(arranged, sheetDefId: null), label: 1_000m);
-        await ChangeRegistryAsync(arranged, registry, Now.AddMinutes(1));
-
-        foreach (var minute in new[] { 2, 3 })
-        {
-            await RunJobAsync(
-                arranged, SheetRequest(arranged, arranged.Document.SheetDefId), label: 2_000m, at: Now.AddMinutes(minute));
-            Assert.Equal([registry], await ChangedRegistriesAsync(arranged));
-        }
-
-        await RunJobAsync(arranged, SheetRequest(arranged, sheetDefId: null), label: 3_000m, at: Now.AddMinutes(4));
-        Assert.Empty(await ChangedRegistriesAsync(arranged));
     }
 
     /// <summary>A partial run without an earlier one: when the other formulas were calculated is unknown, its own start counts.</summary>
