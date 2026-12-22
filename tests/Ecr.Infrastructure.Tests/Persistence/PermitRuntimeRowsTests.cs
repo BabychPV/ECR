@@ -317,6 +317,42 @@ public sealed partial class PermitRuntimeRowsTests(SqlServerFixture sql)
     }
 
     /// <summary>
+    /// fx-permit-rows-approved-month: a table that appears in a month after the sheet was submitted or approved (a move to
+    /// another template version) is created without the rows of the permit: the month stays what was approved.
+    /// </summary>
+    /// <param name="status">State of the sheet for the month; <c>Draft</c> — returned, the rows are created.</param>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-integration-approved-month")]
+    [InlineData(DocumentStatus.Submitted)]
+    [InlineData(DocumentStatus.Approved)]
+    [InlineData(DocumentStatus.Draft)]
+    public async Task Permit_adds_no_rows_to_a_submitted_or_approved_month(DocumentStatus status)
+    {
+        var scene = await ArrangeAsync();
+        await using var _ = scene.H;
+        if (status != DocumentStatus.Draft)
+        {
+            await using var approve = scene.NewContext();
+            var state = new Ecr.Domain.Entities.Workflow.ApprovalState(scene.DocumentId, scene.Sheet.Doc.SheetDefId, January.Value);
+            state.Submit(userId: 1, Now);
+            if (status == DocumentStatus.Approved)
+            {
+                state.Approve(userId: 1, Now);
+            }
+
+            approve.ApprovalStates.Add(state);
+            await approve.SaveChangesAsync();
+        }
+
+        await using var db = scene.NewContext();
+        await NewStore(db, permits: true).EnsureTableInstancesAsync(scene.DocumentId, January, default);
+
+        Assert.Equal(status == DocumentStatus.Draft ? 3 : 0, (await scene.RowsAsync()).Count);
+    }
+
+    /// <summary>
     /// fx-permit-row-journal: a row that a permit adds is in the row journal, like a row added by a person or a collection:
     /// once when the sheet is opened, and once for each row a refresh adds.
     /// </summary>

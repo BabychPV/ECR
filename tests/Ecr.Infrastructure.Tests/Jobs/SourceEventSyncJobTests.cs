@@ -1497,6 +1497,71 @@ public sealed partial class SourceEventSyncJobTests(SqlServerFixture sql)
         Assert.Equal(14, await JournalCountAsync(stand));
     }
 
+    /// <summary>
+    /// The row of a year sheet holds values of all months, so an approved February keeps the row of a January event that is
+    /// gone from the source. Controls: February only submitted, and February approved before the row was added.
+    /// </summary>
+    /// <param name="status">State of the sheet for February.</param>
+    /// <param name="beforeRow">The state is older than the row.</param>
+    /// <param name="removed">The row is removed.</param>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-integration-approved-month")]
+    [InlineData(DocumentStatus.Approved, false, false)]
+    [InlineData(DocumentStatus.Submitted, false, true)]
+    [InlineData(DocumentStatus.Approved, true, true)]
+    public async Task Row_of_a_year_sheet_is_not_removed_once_another_month_is_approved(
+        DocumentStatus status, bool beforeRow, bool removed)
+    {
+        await using var stand = await ArrangeAsync();
+        await ScalarAsync(
+            $"UPDATE v SET Layout = {(int)TemplateLayout.YearWithMonthColumns} FROM cfg.TemplateVersion v "
+            + "JOIN cfg.SheetDef s ON s.TemplateVersionId = v.Id JOIN cfg.TableDef t ON t.SheetDefId = s.Id "
+            + $"WHERE t.Id = {stand.TableDefId}; SELECT 1;");
+        var sheetDefId = Convert.ToInt32(
+            await ScalarAsync($"SELECT SheetDefId FROM cfg.TableDef WHERE Id = {stand.TableDefId}"), CultureInfo.InvariantCulture);
+
+        async Task SetFebruaryAsync(DateTime at)
+        {
+            await using var db = sql.CreateContext();
+            var state = new ApprovalState(stand.DocumentId, sheetDefId, 202602);
+            state.Submit(stand.HumanId, at);
+            if (status == DocumentStatus.Approved)
+            {
+                state.Approve(stand.HumanId, at);
+            }
+
+            db.ApprovalStates.Add(state);
+            await db.SaveChangesAsync();
+        }
+
+        if (beforeRow)
+        {
+            await SetFebruaryAsync(Now.AddDays(-1));
+        }
+
+        var source = new FakeEventSource(Ev("E1", Start, End), Ev("E2", Start.AddHours(1), End.AddHours(1)));
+        await RunAsync(stand, source);
+        Assert.Contains("EF-E1", (await RowsAsync(stand)).Select(r => r.RowKey));
+        if (!beforeRow)
+        {
+            await SetFebruaryAsync(Now.AddDays(1));
+        }
+
+        source.Result = new SourceEventResult([Ev("E2", Start.AddHours(1), End.AddHours(1))], false, null);
+        await RunAsync(stand, source);
+
+        var january = await ScalarAsync(
+            "SELECT COUNT(*) FROM doc.TableRow r JOIN doc.TableInstance i ON i.PeriodKey = r.PeriodKey AND i.Id = r.TableInstanceId "
+            + $"WHERE i.DocumentId = {stand.DocumentId} AND r.PeriodKey = 202601 AND r.RowKey = N'EF-E1'");
+        Assert.Equal(removed ? 0 : 1, Convert.ToInt32(january, CultureInfo.InvariantCulture));
+        var events = await ScalarAsync(
+            $"SELECT COUNT(*) FROM itg.CollectionCoverage WHERE SourceEntityId = {stand.EntityId} "
+            + "AND Details LIKE N'%eventRemovalSheetSubmitted%'");
+        Assert.Equal(removed ? 0 : 1, Convert.ToInt32(events, CultureInfo.InvariantCulture));
+    }
+
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
