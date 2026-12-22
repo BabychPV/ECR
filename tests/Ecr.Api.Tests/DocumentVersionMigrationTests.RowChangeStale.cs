@@ -345,13 +345,13 @@ public sealed partial class DocumentVersionMigrationTests
     /// </summary>
     private async Task<FormulaSheet> AddFormulaSheetAsync(
         Scenario s, string code, bool approved = false, bool inTarget = true, string expression = "2 * 21",
-        string[]? sourceRows = null, string[]? targetRows = null, bool included = true)
+        string[]? sourceRows = null, string[]? targetRows = null, bool included = true, string? targetExpression = null)
     {
         await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
         var rows = sourceRows ?? ["R1"];
         var source = await AddFormulaStructureAsync(db, s.Doc.TemplateVersionId, code, rows, expression).ConfigureAwait(false);
         var target = inTarget
-            ? await AddFormulaStructureAsync(db, s.TargetVersionId, code, targetRows ?? rows, expression).ConfigureAwait(false)
+            ? await AddFormulaStructureAsync(db, s.TargetVersionId, code, targetRows ?? rows, targetExpression ?? expression).ConfigureAwait(false)
             : default;
 
         if (included)

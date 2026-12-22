@@ -149,9 +149,9 @@ public sealed partial class DocumentVersionMigrationTests
         return s;
     }
 
-    private async Task<TailRecordingScheduler> OpenRecordingJobsAsync(Scenario s, bool sheet)
+    private async Task<TailRecordingScheduler> OpenRecordingJobsAsync(Scenario s, bool sheet, TailRecordingScheduler? scheduler = null)
     {
-        var jobs = new TailRecordingScheduler();
+        var jobs = scheduler ?? new TailRecordingScheduler();
         using var baseApp = new EcrApiFactory(sql);
         using var app = baseApp.WithWebHostBuilder(
             builder => builder.ConfigureTestServices(services => Install(services, jobs, probe: null)));
@@ -162,28 +162,26 @@ public sealed partial class DocumentVersionMigrationTests
 
     private async Task OpenAsync(HttpClient client, Scenario s, bool sheet)
     {
-        HttpResponseMessage response;
+        using var response = await SendOpenAsync(client, s, sheet).ConfigureAwait(false);
+        var body = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+        Assert.True(response.StatusCode is HttpStatusCode.OK or HttpStatusCode.NoContent, $"{response.StatusCode}: {body}");
+    }
+
+    private async Task<HttpResponseMessage> SendOpenAsync(HttpClient client, Scenario s, bool sheet)
+    {
         if (sheet)
         {
             // The approved sheet of the document: the id depends on whether the project was migrated.
             await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
             var sheetDefId = await db.ApprovalStates.AsNoTracking()
                 .Where(a => a.DocumentId == s.Doc.DocumentId).Select(a => a.SheetDefId).SingleAsync().ConfigureAwait(false);
-            response = await client.PostAsJsonAsync(
+            return await client.PostAsJsonAsync(
                 new Uri($"/api/v1/documents/{s.Doc.DocumentId.ToString(CultureInfo.InvariantCulture)}/reopen", UriKind.Relative),
                 new { sheetDefId, periodKey = s.Doc.PeriodKey.Value, reason = "correction" }).ConfigureAwait(false);
         }
-        else
-        {
-            response = await client.PutAsJsonAsync(
-                new Uri($"/api/v1/projects/{s.Doc.ProjectId.ToString(CultureInfo.InvariantCulture)}/window", UriKind.Relative),
-                new { offsetDays = ProjectWindowSettings.MaxOffsetDays, reason = "longer window" }).ConfigureAwait(false);
-        }
 
-        using (response)
-        {
-            var body = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
-            Assert.True(response.StatusCode is HttpStatusCode.OK or HttpStatusCode.NoContent, $"{response.StatusCode}: {body}");
-        }
+        return await client.PutAsJsonAsync(
+            new Uri($"/api/v1/projects/{s.Doc.ProjectId.ToString(CultureInfo.InvariantCulture)}/window", UriKind.Relative),
+            new { offsetDays = ProjectWindowSettings.MaxOffsetDays, reason = "longer window" }).ConfigureAwait(false);
     }
 }
