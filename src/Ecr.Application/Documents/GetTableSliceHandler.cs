@@ -184,7 +184,7 @@ public sealed class GetTableSliceHandler(
         long documentId, long tableInstanceId, AccessProfile profile, string language, string? cursor, int rows,
         CancellationToken ct)
     {
-        var (slice, totalRows, nextCursor, _) = await HandleOpenAsync(
+        var (slice, totalRows, nextCursor, _, _) = await HandleOpenAsync(
             documentId, tableInstanceId, profile, language, cursor, rows, ct).ConfigureAwait(false);
         return (slice, totalRows, nextCursor);
     }
@@ -193,8 +193,10 @@ public sealed class GetTableSliceHandler(
     /// doc-server-paging (PR 1): <see cref="HandlePageAsync"/> plus the <c>rowsetToken</c> of the whole table.
     /// <paramref name="rows"/> = 0 is the frame: columns and maps, row count and token, no rows.
     /// </summary>
-    /// <returns>The page, the row count, the next cursor and the <c>rowsetToken</c>.</returns>
-    public async Task<(TableSliceDto Slice, int TotalRows, string? NextCursor, string RowsetToken)> HandleOpenAsync(
+    /// <returns>
+    /// The page, the row count, the next cursor, the <c>rowsetToken</c> and whether any live row of the table has a label.
+    /// </returns>
+    public async Task<(TableSliceDto Slice, int TotalRows, string? NextCursor, string RowsetToken, bool HasRowLabels)> HandleOpenAsync(
         long documentId, long tableInstanceId, AccessProfile profile, string language, string? cursor, int rows,
         CancellationToken ct)
     {
@@ -202,7 +204,7 @@ public sealed class GetTableSliceHandler(
         ArgumentOutOfRangeException.ThrowIfGreaterThan(rows, MaxHeadRows);
         var head = new HeadInfo { After = TableSliceCursor.Decode(cursor) };
         var slice = await HandleCoreAsync(documentId, tableInstanceId, profile, language, rows, head, ct).ConfigureAwait(false);
-        return (slice, head.TotalRows, head.NextCursor, head.RowsetToken);
+        return (slice, head.TotalRows, head.NextCursor, head.RowsetToken, head.HasRowLabels);
     }
 
     /// <summary>
@@ -278,6 +280,9 @@ public sealed class GetTableSliceHandler(
         public string? NextCursor { get; set; }
 
         public string RowsetToken { get; set; } = string.Empty;
+
+        /// <summary>Some live row of the table, loaded or not, has a label in the reader's language.</summary>
+        public bool HasRowLabels { get; set; }
     }
 
     /// <summary>A table the profile may read: the instance, the read scope (any period and this one) and the structure.</summary>
@@ -422,6 +427,10 @@ public sealed class GetTableSliceHandler(
             head!.TotalRows = rowIds.Count;
             var ordered = Paging.TableRowOrder.Of(rowIds, table);
             head.RowsetToken = Paging.TableRowOrder.Token(ordered);
+
+            // A label comes only from the template row (`Label` below); a dynamic row has none. The snapshot and the live row keys
+            // are already here: no command. The keys are those of the rows this reader pages through, deleted ones are not among them.
+            head.HasRowLabels = table.Rows.Any(r => !r.IsDeleted && !string.IsNullOrEmpty(r.LabelL10n.Get(language)) && rowIds.ContainsKey(r.RowKeyValue));
             List<Paging.TableRowOrder.Entry> page;
             if (head.Keys is { } keys)
             {
