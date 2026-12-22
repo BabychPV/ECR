@@ -88,10 +88,10 @@ public sealed partial class MethodologyImplicitRegistryUseTests
         db.CalcSubjects.Add(subject);
         await db.SaveChangesAsync();
         await db.Database.ExecuteSqlInterpolatedAsync($"""
-            INSERT INTO calc.CalcSubjectPeriod (CalcSubjectId, PeriodKey, Status, LastRunId, CalculatedAt)
-            VALUES ({subject.Id}, 202601, 0, 1, SYSUTCDATETIME()),
-                   ({subject.Id}, 202602, 1, 1, SYSUTCDATETIME()),
-                   ({subject.Id}, 202603, 0, 1, '2999-01-01')
+            INSERT INTO calc.CalcSubjectPeriod (CalcSubjectId, PeriodKey, Status, SourceRows, ResultRows, LastRunId, CalculatedAt)
+            VALUES ({subject.Id}, 202601, 0, 1, 1, 1, SYSUTCDATETIME()),
+                   ({subject.Id}, 202602, 1, 1, 1, 1, SYSUTCDATETIME()),
+                   ({subject.Id}, 202603, 0, 1, 1, 1, '2999-01-01')
             """);
     }
 
