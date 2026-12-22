@@ -34,6 +34,7 @@ public sealed class RegistryUseStore(EcrDbContext db) : IRegistryUseStore
         // The same read brings the implicit uses (Id < 0, MethodologyImplicitRegistryUses): no extra command.
         var rows = await db.RegistryUses
             .FromSqlRaw(MethodologyImplicitRegistryUses.OfVersionSql, methodologyVersionId, added, removed)
+            .Where(u => u.SourceKind == RegistryUse.MethodologyVersionSource && u.SourceId == methodologyVersionId)
             .ToListAsync(ct)
             .ConfigureAwait(false);
         var wanted = rows.Where(u => u.Id < 0).ToList();

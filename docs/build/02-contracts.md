@@ -3688,6 +3688,9 @@ public interface IRegistryUseStore
 {
     public Task ReplaceMethodologyUsesAsync(
         int methodologyVersionId, IReadOnlyCollection<RegistryUse> uses, CancellationToken ct);
+
+    // The row activity filter belongs to the methodology and changes without a publication: its uses are replaced in all published versions.
+    public Task ReplaceRowFilterUsesAsync(int methodologyId, string? registryCode, CancellationToken ct);
 }
 ```
 
