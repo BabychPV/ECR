@@ -117,7 +117,7 @@ public sealed partial class YearLayoutOpenAndEditSqlTests
 
         static long Saved(ClosedXML.Excel.XLWorkbook book)
         {
-            using var stream = new MemoryStream();
+            var stream = new MemoryStream(); // the workbook reads it when it is saved again
             book.SaveAs(stream);
             return stream.Length;
         }
