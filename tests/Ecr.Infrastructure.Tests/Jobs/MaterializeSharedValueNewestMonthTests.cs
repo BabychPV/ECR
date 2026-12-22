@@ -1,0 +1,216 @@
+// tests/Ecr.Infrastructure.Tests/Jobs/MaterializeSharedValueNewestMonthTests.cs
+using Ecr.Application.Ports;
+using Ecr.Domain.Entities.External;
+using Ecr.Domain.Enums;
+using Ecr.Domain.ValueObjects;
+using Ecr.Infrastructure.Jobs;
+using Ecr.Infrastructure.Persistence;
+using Ecr.TestKit;
+using Microsoft.EntityFrameworkCore;
+using NSubstitute;
+using Xunit;
+
+namespace Ecr.Infrastructure.Tests.Jobs;
+
+/// <summary>
+/// A value without a month is ONE cell for the whole year sheet, and every open month folds its own points into it. The number of
+/// the newest open month that has data stays there, whatever order the jobs of the months run in.
+/// </summary>
+/// <remarks>
+/// Mutation: drop the call of <c>LeaveSharedToNewestMonthAsync</c>: the last job of the order wins and the year sheet cases go red.
+/// </remarks>
+[Collection("SqlServer")]
+public sealed class MaterializeSharedValueNewestMonthTests(SqlServerFixture sql)
+{
+    private static readonly DateTime Now = new(2026, 4, 15, 9, 0, 0, DateTimeKind.Utc);
+
+    [Theory]
+    [InlineData("202601,202602", 20)]
+    [InlineData("202602,202601", 20)]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task The_newest_month_with_data_stays_in_any_order(string order, int expected)
+    {
+        await using var stand = await ArrangeAsync(yearSheet: true);
+        await PointsAsync(stand, (1, 10m), (2, 20m));
+
+        Assert.Equal(expected, (await RunAsync(stand, order)).Value);
+    }
+
+    /// <summary>An open month that brought nothing does not keep the older number out.</summary>
+    [Theory]
+    [InlineData("202601,202602,202603")]
+    [InlineData("202603,202602,202601")]
+    [InlineData("202602,202603,202601")]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task A_newer_month_without_data_leaves_the_older_number(string order)
+    {
+        await using var stand = await ArrangeAsync(yearSheet: true);
+        await PointsAsync(stand, (1, 10m), (2, 20m));
+
+        Assert.Equal(20m, (await RunAsync(stand, order)).Value);
+    }
+
+    /// <summary>Points of the newer month that the source has removed are not data: its job must not clear the older number.</summary>
+    [Theory]
+    [InlineData("202601,202602")]
+    [InlineData("202602,202601")]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task A_newer_month_whose_points_were_removed_leaves_the_older_number(string order)
+    {
+        await using var stand = await ArrangeAsync(yearSheet: true);
+        await PointsAsync(stand, (1, 10m), (2, 20m));
+        Assert.Equal(1, await new CollectionStore(stand.Db, new TestClock(Now)).DeleteMissingRawPointsAsync(
+            stand.EntityId, stand.Field, At(2).AddDays(-5), At(2).AddDays(5), [], CancellationToken.None));
+
+        Assert.Equal(10m, (await RunAsync(stand, order)).Value);
+    }
+
+    /// <summary>A newer month that is not open writes nothing, so it does not hold the older one back.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task A_newer_month_that_is_not_open_does_not_count()
+    {
+        await using var stand = await ArrangeAsync(yearSheet: true);
+        await PointsAsync(stand, (1, 10m), (2, 20m));
+        await stand.Db.Periods.Where(p => p.ProjectId == stand.Chain.ProjectId && p.PeriodKeyValue == 202602)
+            .ExecuteUpdateAsync(s => s.SetProperty(p => p.State, PeriodState.Closed));
+
+        Assert.Equal(10m, (await RunAsync(stand, "202601")).Value);
+    }
+
+    /// <summary>A sheet with a copy per month has no shared values: every month writes its own.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task A_month_sheet_keeps_a_number_per_month()
+    {
+        await using var stand = await ArrangeAsync(yearSheet: false);
+        await PointsAsync(stand, (1, 10m), (2, 20m));
+
+        var run = await RunAsync(stand, "202602,202601");
+
+        Assert.Equal([(202602, 20m), (202601, 10m)], run.Written);
+    }
+
+    /// <summary>The older month asks which month is newest with the same number of commands for one mapping and for many.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task Without_newer_data_the_question_is_two_commands_whatever_the_number_of_mappings()
+    {
+        await using var stand = await ArrangeAsync(yearSheet: true);
+        await PointsAsync(stand, (1, 10m));
+        var year = (await RunAsync(stand, "202601")).Commands;
+        await stand.Db.TemplateVersions.Where(v => v.Id == stand.VersionId)
+            .ExecuteUpdateAsync(s => s.SetProperty(v => v.Layout, TemplateLayout.PerMonthCopies));
+        var month = (await RunAsync(stand, "202601")).Commands;
+
+        Assert.InRange(year - month, 0, 2);
+    }
+
+    private static DateTime At(int month) => new(2026, month, 10, 0, 0, 0, DateTimeKind.Utc);
+
+    private static async Task PointsAsync(Stand stand, params (int Month, decimal Value)[] values)
+    {
+        var store = new CollectionStore(stand.Db, new TestClock(Now));
+        var run = await store.StartRunAsync(stand.EntityId, At(1).AddDays(-5), At(4), false, null, CancellationToken.None);
+        await store.UpsertRawPointsAsync(
+            run, stand.EntityId, [.. values.Select(v => new SourceDataPoint(stand.Field, At(v.Month), v.Value, null, null, "Good"))],
+            CancellationToken.None);
+    }
+
+    /// <summary>Runs the jobs of the months one after another; the last value written into the cell is the one that stays.</summary>
+    private async Task<(decimal? Value, List<(int Month, decimal? Value)> Written, int Commands)> RunAsync(Stand stand, string order)
+    {
+        var written = new List<(int Month, decimal? Value)>();
+        var patcher = Substitute.For<ICellPatcher>();
+        patcher
+            .ApplyIntegrationAsync(
+                Arg.Any<long>(), Arg.Any<long>(), Arg.Any<PeriodKey>(),
+                Arg.Any<IReadOnlyList<IntegrationCellValue>>(), Arg.Any<CancellationToken>())
+            .Returns(call =>
+            {
+                var cells = (IReadOnlyList<IntegrationCellValue>)call[3];
+                written.AddRange(cells.Select(c => (((PeriodKey)call[2]).Value, c.Value)));
+                return new IntegrationWriteResult(cells.Count, []);
+            });
+
+        var counter = new DbCommandCounter();
+        await using var db = new EcrDbContext(new DbContextOptionsBuilder<EcrDbContext>()
+            .UseSqlServer(sql.ConnectionString)
+            .AddInterceptors(counter)
+            .Options);
+        foreach (var month in order.Split(',').Select(int.Parse))
+        {
+            var job = new MaterializeCollectedDataJob(
+                db, patcher, Substitute.For<ICoverageJournal>(),
+                new IntegrationActor(db, new Ecr.Application.Common.JobActorScope()),
+                recalculation: null, clock: new TestClock(Now));
+            await job.ExecuteAsync(
+                new MaterializeTask(
+                    stand.EntityId, stand.Chain.ProjectId, stand.Chain.DocumentId, stand.Instances[month], month,
+                    new DateTime(2025, 12, 31, 19, 0, 0, DateTimeKind.Utc), new DateTime(2026, 12, 31, 19, 0, 0, DateTimeKind.Utc)),
+                Substitute.For<IJobProgress>(),
+                CancellationToken.None);
+        }
+
+        return (written.Count == 0 ? null : written[^1].Value, written, counter.Tally.Snapshot().Total);
+    }
+
+    private async Task<Stand> ArrangeAsync(bool yearSheet)
+    {
+        var builder = new TestDocumentBuilder(sql.ConnectionString);
+        var chain = await builder.BuildAsync(202601, columnCount: 2, rowCount: 1);
+        var february = await builder.AddPeriodInstanceAsync(chain, new PeriodKey(202602));
+        var march = await builder.AddPeriodInstanceAsync(chain, new PeriodKey(202603));
+        var db = builder.CreateContext();
+        foreach (var period in await db.Periods.Where(p => p.ProjectId == chain.ProjectId).ToListAsync())
+        {
+            period.TransitionTo(PeriodState.Open, Now);
+        }
+
+        await db.SaveChangesAsync();
+        var versionId = await db.SheetDefs.Where(s => s.Id == chain.SheetDefId).Select(s => s.TemplateVersionId).SingleAsync();
+        if (yearSheet)
+        {
+            await db.TemplateVersions.Where(v => v.Id == versionId)
+                .ExecuteUpdateAsync(s => s.SetProperty(v => v.Layout, TemplateLayout.YearWithMonthColumns));
+        }
+
+        var tag = Guid.NewGuid().ToString("N")[..8];
+        var source = new DataSource(
+            EcrCode.Create($"Src{tag}"), new LocalizedText(new Dictionary<string, string> { ["en"] = "Newest month" }),
+            ExternalTransport.PiSqlClient, "pi-sql.example", "secret");
+        db.DataSources.Add(source);
+        await db.SaveChangesAsync();
+        var entity = new SourceEntity(source.Id, $"Ent{tag}", RegistrySourceKind.External);
+        entity.Deactivate();
+        db.SourceEntities.Add(entity);
+        await db.SaveChangesAsync();
+
+        var rowKey = await db.TableRows.AsNoTracking().Where(r => r.Id == chain.RowIds[0]).Select(r => r.RowKeyValue).SingleAsync();
+        var map = EntityFieldMap.ToColumn(entity.Id, $"Flow_{tag}", chain.ColumnDefIds[1]);
+        map.SetMaterialization(rowKey, AggregationKind.Sum);
+        db.EntityFieldMaps.Add(map);
+        await db.SaveChangesAsync();
+
+        return new Stand(db, chain, versionId, entity.Id, $"Flow_{tag}", new Dictionary<int, long>
+        {
+            [202601] = chain.TableInstanceId, [202602] = february.TableInstanceId, [202603] = march.TableInstanceId,
+        });
+    }
+
+    private sealed record Stand(
+        EcrDbContext Db, TestDocument Chain, int VersionId, int EntityId, string Field, Dictionary<int, long> Instances) : IAsyncDisposable
+    {
+        public async ValueTask DisposeAsync()
+        {
+            await Db.RawDataPoints.Where(p => p.SourceEntityId == EntityId).ExecuteDeleteAsync();
+            await Db.DisposeAsync();
+        }
+    }
+}
