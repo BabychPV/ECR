@@ -40,7 +40,7 @@ namespace Ecr.Infrastructure.Persistence;
 public sealed class Hse400CompositionCache
 {
     /// <summary>Скільки областей тримати (база × шаблон × довідник); понад — кеш скидається цілком.</summary>
-    public const int MaxScopes = 32;
+    public const int MaxScopes = 16;
 
     /// <summary>How many source states (fingerprints) a scope keeps, the least recently used one leaves first.</summary>
     public const int MaxStatesPerScope = 4;
