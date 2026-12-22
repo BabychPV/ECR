@@ -16,6 +16,10 @@ namespace Ecr.Infrastructure.Persistence;
 /// the strict one would mark every month whose run recorded no scope.
 /// </para>
 /// <para>
+/// <c>FullAsOfUtc</c> answers for every run from after the column (<see cref="PartialRunInheritance"/> fills it): a full run has its own
+/// start, a partial one the moment it took over. The rest is for runs from before the column.
+/// </para>
+/// <para>
 /// Full is a run that recorded the scope <see cref="ModuleProfile.DocumentInputsScope"/>. A run of one sheet is not full: the other
 /// sheets keep their old numbers. A run without a recorded scope (before the scope was recorded, a reader pass, a run of a whole
 /// project) is unknown.
@@ -28,22 +32,23 @@ namespace Ecr.Infrastructure.Persistence;
 /// </remarks>
 internal static class FullCalculation
 {
-    /// <summary>Strict, SQL: the start of the run if it was full, otherwise <c>NULL</c> - not known to be full.</summary>
+    /// <summary>Strict, SQL: since when the month is calculated in full, <c>NULL</c> - not known.</summary>
     /// <param name="run">
     /// Alias of <c>calc.CalculationRun</c> in the statement. It goes into the text of the statement: a constant of the code only,
     /// never a value.
     /// </param>
     public static string Since(string run) => $"""
-        CASE WHEN CASE WHEN ISJSON({run}.ModulesProfileJson) = 1
-                       THEN JSON_VALUE({run}.ModulesProfileJson, '$.inputsScope') END = N'{ModuleProfile.DocumentInputsScope}'
-             THEN {run}.StartedAt END
+        COALESCE({run}.FullAsOfUtc,
+                 CASE WHEN CASE WHEN ISJSON({run}.ModulesProfileJson) = 1
+                                THEN JSON_VALUE({run}.ModulesProfileJson, '$.inputsScope') END = N'{ModuleProfile.DocumentInputsScope}'
+                      THEN {run}.StartedAt END)
         """;
 
     /// <summary>
-    /// Lenient, SQL: <c>InputsAsOfUtc</c> if the run carried older results over, otherwise the start of the run.
+    /// Lenient, SQL: <c>FullAsOfUtc</c>, then <c>InputsAsOfUtc</c> (the run carried older results over), then the start of the run.
     /// </summary>
     /// <param name="run">As in <see cref="Since"/>.</param>
-    public static string SinceOrAssumed(string run) => $"COALESCE({run}.InputsAsOfUtc, {run}.StartedAt)";
+    public static string SinceOrAssumed(string run) => $"COALESCE({run}.FullAsOfUtc, {run}.InputsAsOfUtc, {run}.StartedAt)";
 
     /// <summary>
     /// Current runs with the moment of <see cref="SinceOrAssumed"/>, to be joined into a LINQ query. The same SQL text, so the two

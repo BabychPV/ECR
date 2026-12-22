@@ -207,15 +207,24 @@ public sealed class RecalculationJobRegistryAsOfTests(SqlServerFixture sql)
     /// Годинник задачі не читався жодного разу: прогону (<c>startedAt</c>) на знімку без цього запису немає.
     /// <para>Мутація: прибрати <c>SET LOCK_TIMEOUT</c> → червоний.</para>
     /// </remarks>
-    [Fact]
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Finding", "Z5-01")]
-    public async Task Довгий_запис_довідника_методології_відкладає_перерахунок()
+    public async Task Довгий_запис_довідника_методології_відкладає_перерахунок(bool methodology)
     {
         var builder = new TestDocumentBuilder(sql.ConnectionString);
         var document = await builder.BuildAsync();
-        var registryId = await CreateRegistryAsync(builder, "Z501M", readByMethodology: true);
+        var registryId = await CreateRegistryAsync(builder, "Z501M", readByMethodology: methodology);
+        if (!methodology)
+        {
+            // fx-registry-use-complete: a formula of a template reads it.
+            await using var setup = builder.CreateContext();
+            setup.RegistryUses.Add(RegistryUse.ForTemplateFormula(int.MaxValue, registryId, fieldPath: null));
+            await setup.SaveChangesAsync();
+        }
 
         await using var writer = new SqlConnection(sql.ConnectionString);
         await writer.OpenAsync();
