@@ -32,9 +32,7 @@ async function openWithValues(page: Page): Promise<void> {
 }
 
 async function filterNotEmpty(page: Page): Promise<void> {
-  const bar = page.locator('[data-table-query-bar]');
-  await expect(bar).toBeVisible();
-  await bar.locator('[data-tq-add]').click();
+  await page.locator('[data-grid-toolbar] [data-tq-add]').click();
   await page.locator('[data-tq-column="QTY"]').click();
   await page.locator('[data-tq-operator]').selectOption('notEmpty');
   await page.locator('[data-tq-apply]').click();
@@ -94,7 +92,7 @@ for (const scheme of ['light', 'dark'] as const) {
     await page.setViewportSize({ width: 1366, height: 800 });
     await openWithValues(page);
     const bar = page.locator('[data-table-query-bar]');
-    await bar.locator('[data-tq-add]').click();
+    await page.locator('[data-tq-add]').click();
     await page.locator('[data-tq-column="QTY"]').click();
     await page.locator('[data-tq-operator]').selectOption('gt');
     await page.locator('[data-tq-value]').fill('1000');
@@ -138,7 +136,8 @@ for (const scheme of ['light', 'dark'] as const) {
     const header = page.locator('revo-grid .rgHeaderCell', { hasText: 'QTY' }).first();
     await header.click();
     await expect(page.locator('revo-grid [aria-sort="ascending"]')).toHaveCount(1);
-    await expect(page.locator('[data-tq-count]')).toHaveAttribute('aria-live', 'polite');
+    await expect(page.locator('[data-tq-live]')).toHaveAttribute('aria-live', 'polite');
+    await expect(page.locator('[data-tq-live]')).toContainText('3');
     await expect(page.locator('[data-tq-count]')).toContainText('3');
 
     for (const rule of ['color-contrast', 'button-name', 'aria-allowed-attr', 'aria-valid-attr-value', 'aria-required-attr']) {
@@ -155,6 +154,50 @@ for (const scheme of ['light', 'dark'] as const) {
       expect(await axeViolations(page, rule, '[data-tq-editor]'), `${scheme}: axe ${rule} (editor)`).toEqual([]);
     }
     await page.screenshot({ path: info.outputPath(`table-filter-1366-${scheme}.png`), fullPage: false });
+  });
+}
+
+/**
+ * Owner 11.12 «no empty bands in the document»: without a filter «+ Filter» stands in the toolbar row next to «View» and nothing is
+ * added between the toolbar and the hint; the chips row comes only with a condition; the button never moves.
+ */
+for (const width of [1366, 1600]) {
+  test(`tableQuery: «+ Filter» is in the toolbar row, a second row only with a filter — ${String(width)} px`, async ({ page }, info) => {
+    await page.setViewportSize({ width, height: 800 });
+    await openWithValues(page);
+    const add = page.locator('[data-grid-toolbar] [data-tq-add]');
+    const view = page.locator('[data-grid-view-menu]');
+    const gridTop = async (): Promise<number> => (await page.locator('revo-grid').first().boundingBox())!.y;
+    const box = async (): Promise<{ x: number; y: number; width: number; height: number }> => (await add.boundingBox())!;
+
+    const idle = await box();
+    const viewBox = (await view.boundingBox())!;
+    expect(Math.abs(idle.y + idle.height / 2 - (viewBox.y + viewBox.height / 2)), 'one row with «View»').toBeLessThanOrEqual(1);
+    expect(idle.x, 'right after «View»').toBeGreaterThanOrEqual(viewBox.x + viewBox.width);
+    expect(idle.x - (viewBox.x + viewBox.width)).toBeLessThanOrEqual(16);
+    await expect(page.locator('[data-table-query-bar]')).toHaveCount(0);
+    const toolbar = (await page.locator('[data-grid-toolbar]').boundingBox())!;
+    const hint = (await page.locator('[data-formula-bar]').first().boundingBox())!;
+    expect(hint.y - (toolbar.y + toolbar.height), 'toolbar → hint').toBeLessThanOrEqual(12);
+    const top = await gridTop();
+    await page.screenshot({ path: info.outputPath(`filter-button-idle-${String(width)}.png`) });
+
+    await add.click();
+    await expect(page.locator('[data-tq-editor]')).toBeVisible();
+    expect(await box(), 'the button stays while the editor is open').toEqual(idle);
+    expect(await gridTop()).toBe(top);
+    await page.keyboard.press('Escape');
+
+    await filterNotEmpty(page);
+    expect(await box(), 'the button stays when the chips row appears').toEqual(idle);
+    const bar = (await page.locator('[data-table-query-bar]').boundingBox())!;
+    expect(bar.y).toBeGreaterThanOrEqual(idle.y + idle.height);
+    await page.screenshot({ path: info.outputPath(`filter-button-active-${String(width)}.png`) });
+
+    await page.locator('[data-tq-clear]').click();
+    await expect(page.locator('[data-table-query-bar]')).toHaveCount(0);
+    expect(await gridTop(), 'the grid is back in its place').toBe(top);
+    await expect(add).toBeFocused();
   });
 }
 

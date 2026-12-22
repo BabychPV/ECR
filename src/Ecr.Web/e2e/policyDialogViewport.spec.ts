@@ -19,6 +19,8 @@ async function openPolicies(page: Page): Promise<void> {
 }
 
 for (const size of [
+  // The content is certainly taller than the window here: the footer sits on the lower limit whatever policies the stand has.
+  { width: 1366, height: 600 },
   { width: 1366, height: 768 },
   { width: 1600, height: 900 },
 ]) {
