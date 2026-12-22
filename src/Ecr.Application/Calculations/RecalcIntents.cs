@@ -62,7 +62,7 @@ public static class RecalcIntents
         ApprovedRecalculationOverride? approvedOverride)
         => Create(
             SourceApproval,
-            Invariant($"doc{documentId}:sheet{sheetDefId}:p{periodKey}:{change}:o{approvedOverride?.UserId}"),
+            Invariant($"doc{documentId}:sheet{sheetDefId}:p{periodKey}:{change}:u{userId}:o{approvedOverride?.UserId}:{approvedOverride?.Reason}"),
             new SourceApprovalPayload(documentId, sheetDefId, periodKey, change, userId, approvedOverride));
 
     /// <summary>Reads a payload.</summary>
@@ -92,28 +92,11 @@ public static class RecalcIntents
         ApprovedRecalculationOverride? ApprovedOverride);
 }
 
-/// <summary>A1 handler: the coalesced project recalculation of <see cref="MigrationRecalculation"/>; a failure throws.</summary>
-public sealed class MigrationRecalcIntentHandler(IBackgroundJobScheduler jobs, ILogger<MigrationRecalcIntentHandler> log)
-    : IRecalcIntentHandler
-{
-    /// <inheritdoc />
-    public string Kind => RecalcIntents.MigrationRecalc;
-
-    /// <inheritdoc />
-    public async Task<RecalcIntentOutcome> DispatchAsync(string payloadJson, CancellationToken ct)
-    {
-        var p = RecalcIntents.Read<RecalcIntents.MigrationPayload>(payloadJson);
-        var jobId = await MigrationRecalculation
-            .EnqueueOrThrowAsync(jobs, log, p.RequestedAt, p.ProjectId, p.FormulaTables, ct)
-            .ConfigureAwait(false);
-        return new RecalcIntentOutcome(true, jobId);
-    }
-}
-
 /// <summary>
 /// A3 handler: <see cref="MethodologyPublishRecalculation.EnqueueAsync"/>; done only when nothing failed to queue. Its result
 /// is the <see cref="PublishRecalculationOutcome"/> shown to the publisher.
 /// </summary>
+/// <remarks>Documents of archived projects are left out by <see cref="ICalculationTrigger.RequestSourceCascadeAsync"/>.</remarks>
 public sealed class MethodologyPublishedIntentHandler(
     IMethodologyStore methodologies,
     ICalculationBindingStore bindings,
@@ -130,8 +113,8 @@ public sealed class MethodologyPublishedIntentHandler(
         var methodology = await methodologies.FindByVersionAsync(p.VersionId, ct).ConfigureAwait(false);
         if (methodology?.Versions.FirstOrDefault(v => v.Id == p.VersionId) is not { } version)
         {
-            // The version is gone (draft discarded after a rollback is impossible; deleted later): nothing to recalculate.
-            return new RecalcIntentOutcome(true);
+            return RecalcIntentOutcome.Closed(
+                string.Create(CultureInfo.InvariantCulture, $"Methodology version {p.VersionId} no longer exists"));
         }
 
         var outcome = await MethodologyPublishRecalculation
