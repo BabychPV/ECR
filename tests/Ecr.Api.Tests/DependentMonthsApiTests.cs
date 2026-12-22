@@ -1,17 +1,23 @@
 // tests/Ecr.Api.Tests/DependentMonthsApiTests.cs
 using System.Globalization;
 using System.Net;
+using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
+using ClosedXML.Excel;
+using Ecr.Adapters.Excel;
+using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.Entities.Security;
 using Ecr.Domain.Entities.Workflow;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
+using Ecr.Infrastructure.Jobs;
 using Ecr.Infrastructure.Security;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace Ecr.Api.Tests;
@@ -49,6 +55,8 @@ public sealed class DependentMonthsApiTests(SqlServerFixture sql)
 
     /// <summary>Загальний числовий стовпець без жодного читача.</summary>
     private const string Free = "FREE";
+
+    private static readonly JsonSerializerOptions MapJson = new(JsonSerializerDefaults.Web);
 
     private static readonly DateTime Now = new(2026, 10, 15, 10, 0, 0, DateTimeKind.Utc);
 
@@ -332,14 +340,231 @@ public sealed class DependentMonthsApiTests(SqlServerFixture sql)
         Assert.Equal([(Anchor, 6m)], await StoredAsync(s, Free).ConfigureAwait(true));
     }
 
+    /// <summary>
+    /// No month approved: a shared value may be changed, and an optional one may be cleared. For a column the template marks
+    /// as required the facts of today are pinned: an explicit empty value is refused by the cell validation, while a plain
+    /// clear (<c>value: null</c>, what the Delete key sends) is ACCEPTED. The second is a gap against the owner's rule; it is
+    /// the same for every table and layout and is not changed by this PR.
+    /// </summary>
+    /// <param name="required">The template marks the column as required.</param>
+    /// <param name="explicitEmpty">The request says «empty on purpose» instead of a plain clear.</param>
+    /// <param name="accepted">What the server answers today.</param>
+    [Theory]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-shared-value-edit-in-approved-month")]
+    [InlineData(false, false, true)]
+    [InlineData(true, true, false)]
+    [InlineData(true, false, true)]
+    public async Task Without_an_approved_month_emptying_a_shared_value_answers_as_today(
+        bool required, bool explicitEmpty, bool accepted)
+    {
+        var s = await ArrangeAsync().ConfigureAwait(true);
+        await using (var db = s.Builder.CreateContext())
+        {
+            var columnId = s.ColumnIds[Free];
+            await db.ColumnDefs.Where(c => c.Id == columnId)
+                .ExecuteUpdateAsync(set => set.SetProperty(c => c.IsRequired, required)).ConfigureAwait(true);
+        }
+
+        using var app = Boot();
+        using var client = await SignInAsync(app, s.Writer).ConfigureAwait(true);
+        await ExpectAsync(app, HttpStatusCode.OK, PatchAsync(client, s, (Free, 5m))).ConfigureAwait(true);
+        await ExpectAsync(app, HttpStatusCode.OK, PatchAsync(client, s, (Free, 6m))).ConfigureAwait(true);
+
+        using var response = await PatchValueAsync(client, s, Free, null, explicitEmpty: explicitEmpty).ConfigureAwait(true);
+        var body = await response.Content.ReadAsStringAsync().ConfigureAwait(true);
+        var stored = await StoredAsync(s, Free).ConfigureAwait(true);
+
+        if (accepted)
+        {
+            Assert.True(response.StatusCode == HttpStatusCode.OK, $"{response.StatusCode}: {body}\n{app.ErrorsText}");
+            Assert.Empty(stored);
+        }
+        else
+        {
+            Assert.True(response.StatusCode == HttpStatusCode.UnprocessableEntity, $"{response.StatusCode}: {body}");
+            Assert.Contains("ECR-CELL-0422", body, StringComparison.Ordinal);
+            Assert.Equal([(Anchor, 6m)], stored);
+        }
+    }
+
+    /// <summary>
+    /// What happens today, pinned so that the owner can decide on facts: the cells of a NEW row keep the rule of the whole
+    /// year (one month still in draft leaves the year open), so a row with a shared value is created while January is
+    /// approved. This PR does not change it.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-shared-value-edit-in-approved-month")]
+    public async Task New_row_with_a_shared_value_is_still_created_while_a_month_is_approved()
+    {
+        const string NewKey = "NEWROW1";
+        var s = await ArrangeAsync().ConfigureAwait(true);
+        await SetStatusAsync(s, month: 1, DocumentStatus.Approved).ConfigureAwait(true);
+        using var app = Boot();
+        using var client = await SignInAsync(app, s.Writer).ConfigureAwait(true);
+
+        using var response = await client.PatchAsJsonAsync(
+            new Uri($"/api/v1/documents/{s.Doc.DocumentId.ToString(CultureInfo.InvariantCulture)}/cells", UriKind.Relative),
+            new
+            {
+                tableInstanceId = s.Doc.TableInstanceId,
+                periodKey = View,
+                origin = "UserEdit",
+                rows = new[]
+                {
+                    new
+                    {
+                        rowKey = NewKey,
+                        baseVersion = (string?)null,
+                        cells = new[] { new { columnCode = s.ColumnCodes[Free], value = (object)"7" } },
+                    },
+                },
+            }).ConfigureAwait(true);
+        var body = await response.Content.ReadAsStringAsync().ConfigureAwait(true);
+
+        Assert.True(response.StatusCode == HttpStatusCode.OK, $"{response.StatusCode}: {body}\n{app.ErrorsText}");
+        await using var db = s.Builder.CreateContext();
+        var columnId = s.ColumnIds[Free];
+        var stored = await (
+                from cell in db.CellValues.AsNoTracking()
+                where cell.ColumnDefId == columnId
+                join kept in db.TableRows.AsNoTracking()
+                    on new { P = cell.PeriodKeyValue, R = cell.TableRowId } equals new { P = kept.PeriodKeyValue, R = kept.Id }
+                where kept.RowKeyValue == NewKey && !kept.IsDeleted
+                select new { cell.PeriodKeyValue, cell.ValueNumeric })
+            .ToListAsync().ConfigureAwait(true);
+        var only = Assert.Single(stored);
+        Assert.Equal(7m, only.ValueNumeric);
+    }
+
+    /// <summary>
+    /// The same rule through Excel import: a workbook of an open month cannot change a shared value once a month of the year
+    /// is approved; without an approved month the same workbook is stored (control).
+    /// </summary>
+    /// <param name="approved">January is approved before the import.</param>
+    [Theory]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-shared-value-edit-in-approved-month")]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Import_does_not_change_a_shared_value_once_a_month_is_approved(bool approved)
+    {
+        var s = await ArrangeAsync().ConfigureAwait(true);
+        using var app = Boot();
+        using var client = await SignInAsync(app, s.Writer).ConfigureAwait(true);
+        await ExpectAsync(app, HttpStatusCode.OK, PatchAsync(client, s, (Free, 5m))).ConfigureAwait(true);
+        if (approved)
+        {
+            await SetStatusAsync(s, month: 1, DocumentStatus.Approved).ConfigureAwait(true);
+        }
+
+        var answer = await ImportFreeAsync(app, client, s, 30m).ConfigureAwait(true);
+
+        Assert.True(
+            (await StoredAsync(s, Free).ConfigureAwait(true)).SequenceEqual([(Anchor, approved ? 5m : 30m)]), answer);
+        if (approved)
+        {
+            Assert.Contains("DependentMonthsLocked", answer, StringComparison.Ordinal);
+        }
+    }
+
+    /// <summary>
+    /// The rule is for people's edits: the recalculation still writes a computed cell of an open month (M12 = FUEL * 2) while
+    /// January is approved and the shared value itself can no longer be edited.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-shared-value-edit-in-approved-month")]
+    public async Task Recalculation_still_writes_a_computed_cell_while_a_month_is_approved()
+    {
+        var s = await ArrangeAsync().ConfigureAwait(true);
+        using var app = Boot();
+        using var client = await SignInAsync(app, s.Writer).ConfigureAwait(true);
+        await ExpectAsync(app, HttpStatusCode.OK, PatchAsync(client, s, (Fuel, 5m))).ConfigureAwait(true);
+        await SetStatusAsync(s, month: 1, DocumentStatus.Approved).ConfigureAwait(true);
+        Assert.Empty(await StoredAsync(s, "M12").ConfigureAwait(true));
+
+        await using (var scope = app.Services.CreateAsyncScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<IFormulaRecalculationJob>().ExecuteAsync(
+                new FormulaRecalculationRequest(
+                    s.Doc.TableInstanceId, View,
+                    [new DirtyCell(s.Doc.RowIds[0], s.ColumnIds[Fuel], PeriodKey: View, TableInstanceId: s.Doc.TableInstanceId)],
+                    s.Doc.DocumentId),
+                new NoProgress(), CancellationToken.None).ConfigureAwait(true);
+        }
+
+        Assert.Contains((View, 10m), await StoredAsync(s, "M12").ConfigureAwait(true));
+        await ExpectAsync(app, HttpStatusCode.Forbidden, PatchAsync(client, s, (Fuel, 6m))).ConfigureAwait(true);
+    }
+
+    private sealed class NoProgress : IJobProgress
+    {
+        public Task ReportAsync(int percent, string? message, CancellationToken ct) => Task.CompletedTask;
+    }
+
+    /// <summary>Preview and apply of a workbook with one value of the shared column FREE; returns both answers as text.</summary>
+    private static async Task<string> ImportFreeAsync(EcrApiFactory app, HttpClient client, Scenario s, decimal value)
+    {
+        int templateVersionId;
+        await using (var db = s.Builder.CreateContext())
+        {
+            templateVersionId = await db.SheetDefs.AsNoTracking().Where(d => d.Id == s.Doc.SheetDefId)
+                .Select(d => d.TemplateVersionId).SingleAsync().ConfigureAwait(false);
+        }
+
+        using var workbook = new XLWorkbook();
+        workbook.Worksheets.Add("MAIN").Cell(2, 1).Value = value;
+        var map = new ExcelWorkbookMap(
+            s.Doc.DocumentId, View, templateVersionId,
+            [
+                new ExcelTableBlock(
+                    s.Doc.TableInstanceId, s.Doc.TableDefId, s.TableCode, "MAIN", HeaderRow: 1,
+                    Columns: [new ExcelColumnRef(s.ColumnIds[Free], s.ColumnCodes[Free], 1, false, null)],
+                    Rows: [new ExcelRowRef(s.RowKeys[0], 2)]),
+            ]);
+        workbook.Worksheets.Add(ExcelWorkbookMap.SheetName).Cell(1, 1).Value =
+            JsonSerializer.Serialize(map, MapJson);
+        using var stream = new MemoryStream();
+        workbook.SaveAs(stream);
+
+        var import = $"/api/v1/documents/{s.Doc.DocumentId.ToString(CultureInfo.InvariantCulture)}/import";
+        using var content = new MultipartFormDataContent();
+        using var file = new ByteArrayContent(stream.ToArray());
+        file.Headers.ContentType = new MediaTypeHeaderValue("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+        content.Add(file, "file", "book.xlsx");
+        using var preview = await client.PostAsync(new Uri($"{import}/preview", UriKind.Relative), content).ConfigureAwait(false);
+        var previewBody = await preview.Content.ReadAsStringAsync().ConfigureAwait(false);
+        Assert.True(preview.StatusCode == HttpStatusCode.OK, $"preview: {preview.StatusCode}\n{previewBody}\n{app.ErrorsText}");
+
+        var token = JsonDocument.Parse(previewBody).RootElement.GetProperty("previewToken").GetString();
+        using var applied = await client.PostAsJsonAsync(
+            new Uri($"{import}/apply", UriKind.Relative), new { previewToken = token }).ConfigureAwait(false);
+        return $"preview: {previewBody}\napply {applied.StatusCode}: {await applied.Content.ReadAsStringAsync().ConfigureAwait(false)}";
+    }
+
     /// <summary>PATCH of one cell of the first row sent from month <paramref name="view"/>; <c>null</c> clears the cell.</summary>
     private static async Task<HttpResponseMessage> PatchValueAsync(
-        HttpClient client, Scenario s, string alias, string? value, int view = View)
+        HttpClient client, Scenario s, string alias, string? value, int view = View, bool explicitEmpty = false)
     {
         string version;
         long instanceId;
+        decimal? seen;
         await using (var db = s.Builder.CreateContext())
         {
+            // The value the slice would show: from the row of the month the cell is kept in.
+            var columnId = s.ColumnIds[alias];
+            var key = s.RowKeys[0];
+            seen = await (
+                    from cell in db.CellValues.AsNoTracking()
+                    where cell.ColumnDefId == columnId
+                    join kept in db.TableRows.AsNoTracking()
+                        on new { P = cell.PeriodKeyValue, R = cell.TableRowId } equals new { P = kept.PeriodKeyValue, R = kept.Id }
+                    where kept.RowKeyValue == key && !kept.IsDeleted
+                    orderby cell.PeriodKeyValue
+                    select cell.ValueNumeric)
+                .FirstOrDefaultAsync().ConfigureAwait(false);
             instanceId = await db.TableInstances.AsNoTracking()
                 .Where(i => i.DocumentId == s.Doc.DocumentId && i.PeriodKeyValue == view && i.TableDefId == s.Doc.TableDefId)
                 .Select(i => i.Id).SingleAsync().ConfigureAwait(false);
@@ -362,7 +587,14 @@ public sealed class DependentMonthsApiTests(SqlServerFixture sql)
                     {
                         rowKey = s.RowKeys[0],
                         baseVersion = version,
-                        cells = new[] { new { columnCode = s.ColumnCodes[alias], value = (object?)value } },
+                        cells = new[]
+                        {
+                            new
+                            {
+                                columnCode = s.ColumnCodes[alias], value = (object?)value, isEmpty = explicitEmpty,
+                                expected = new { value = seen },
+                            },
+                        },
                     },
                 },
             }).ConfigureAwait(false);
@@ -649,6 +881,7 @@ public sealed class DependentMonthsApiTests(SqlServerFixture sql)
             return;
         }
 
+        Assert.InRange(month, 1, 12);
         await using var db = s.Builder.CreateContext();
         var state = new ApprovalState(s.Doc.DocumentId, sheetDefId ?? s.Doc.SheetDefId, (Year * 100) + month, copyId);
         state.Submit(s.WriterId, Now);
@@ -793,6 +1026,7 @@ public sealed class DependentMonthsApiTests(SqlServerFixture sql)
                 await db.SaveChangesAsync().ConfigureAwait(false);
 
                 db.RolePermissions.Add(new RolePermission(role.Id, "Document.View"));
+                db.RolePermissions.Add(new RolePermission(role.Id, "Document.Import"));
                 db.RoleAssignments.Add(new RoleAssignment(role.Id, user.Id, null));
                 if (level is { } granted)
                 {

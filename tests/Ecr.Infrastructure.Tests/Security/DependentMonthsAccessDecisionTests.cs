@@ -102,8 +102,11 @@ public sealed class DependentMonthsAccessDecisionTests(SqlServerFixture sql) : I
             Assert.Equal(new[] { Jan }, decision.BlockingMonths);
         }
 
-        Assert.True(batch[w.Cell(w.Free)].IsAllowed);
-        Assert.True(slice[w.Cell(w.Free)].IsAllowed);
+        // fx-shared-value-edit-in-approved-month (changed decision): the neighbour shared column nothing reads is refused
+        // too once a month is approved; a month column of an open month is still written.
+        Assert.Equal(EditDenyReason.DependentMonthsLocked, batch[w.Cell(w.Free)].Reason);
+        Assert.Equal(EditDenyReason.DependentMonthsLocked, slice[w.Cell(w.Free)].Reason);
+        Assert.Equal(new[] { Jan }, batch[w.Cell(w.Free)].BlockingMonths);
         Assert.True(slice[w.Cell(w.Doc.MonthColumnDefIds[9])].IsAllowed);
     }
 
@@ -232,11 +235,14 @@ public sealed class DependentMonthsAccessDecisionTests(SqlServerFixture sql) : I
     [Trait("Requirement", "B79")]
     public async Task Видалена_формула_залежних_не_дає()
     {
+        // fx-shared-value-edit-in-approved-month: an approved month now refuses the column with or without readers, so
+        // the mark of dependents is observed on a submitted month, where the decision is allowed and carries it.
         var w = await ArrangeAsync();
-        await StateAsync(w, Jan, DocumentStatus.Approved);
+        await StateAsync(w, Jan, DocumentStatus.Submitted);
 
         var live = await BatchAsync(w, Writer(w), w.Cell(w.Fuel));
-        Assert.Equal(EditDenyReason.DependentMonthsLocked, live[w.Cell(w.Fuel)].Reason);
+        Assert.True(live[w.Cell(w.Fuel)].IsAllowed);
+        Assert.True(live[w.Cell(w.Fuel)].DependentInput);
 
         await using (var connection = new SqlConnection(sql.ConnectionString))
         {
@@ -305,6 +311,38 @@ public sealed class DependentMonthsAccessDecisionTests(SqlServerFixture sql) : I
     }
 
     // ───────────────────────────── допоміжне ─────────────────────────────
+
+    /// <summary>
+    /// fx-shared-value-edit-in-approved-month: a sheet copy counts its own months only. January approved on one of the two
+    /// sheets refuses the shared value that nothing reads on that sheet and leaves the other one open.
+    /// </summary>
+    /// <param name="onCopy">January is approved on the copy; otherwise on the original.</param>
+    [Theory]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-shared-value-edit-in-approved-month")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Shared_value_nothing_reads_is_refused_only_on_the_sheet_whose_month_is_approved(bool onCopy)
+    {
+        var w = await ArrangeAsync();
+        var (copyId, copyInstance, copyRow) = await AddCopyInstanceAsync(w);
+        await StateAsync(w, Jan, DocumentStatus.Approved, onCopy ? copyId : null);
+
+        var originalCell = w.Cell(w.Free);
+        var copyCell = new CellAddress(w.Doc.PeriodKey, copyRow, w.Free);
+        await using var db = w.Builder.CreateContext();
+        var service = Service(db);
+        var original = (await service.CanEditCellsAsync(
+            Writer(w), w.Doc.TableInstanceId, w.Doc.PeriodKey, [originalCell], CancellationToken.None))[originalCell];
+        var copy = (await service.CanEditCellsAsync(
+            Writer(w), copyInstance, w.Doc.PeriodKey, [copyCell], CancellationToken.None))[copyCell];
+
+        var (approved, other) = onCopy ? (copy, original) : (original, copy);
+        Assert.Equal(EditDenyReason.DependentMonthsLocked, approved.Reason);
+        Assert.Equal(new[] { Jan }, approved.BlockingMonths);
+        Assert.True(other.IsAllowed);
+        Assert.True(other.SharedYearInput);
+    }
 
     /// <summary>Копія аркуша таблиці з екземпляром перегляду і першим рядком (той самий ключ рядка).</summary>
     private async Task<(long CopyId, long Instance, long Row)> AddCopyInstanceAsync(World w)
