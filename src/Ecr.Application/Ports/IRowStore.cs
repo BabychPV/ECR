@@ -360,6 +360,47 @@ public interface IRowStore
     }
 
     /// <summary>
+    /// Live row keys of the wanted (period, instance, row key) triples only, in ONE statement: period -> instance -> key -> row id.
+    /// </summary>
+    /// <param name="tableInstanceIdsByPeriod">
+    /// ALL instances of the document per period. They decide the archive fallback exactly as in
+    /// <see cref="GetRowIdsOfPeriodsAsync"/> (no hot row of any of them - the period may be archived), never which keys are read.
+    /// </param>
+    /// <param name="wanted">The triples to look up; a key without a live row is simply absent from the answer.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <remarks>
+    /// The answer holds only the wanted keys, so the cost does not grow with the number of rows of the document. "No hot row with
+    /// this key" is never read as "the period has no hot rows": the archive is asked only when the period has no hot row at all.
+    /// The default implementation reads whole periods and filters them (test doubles).
+    /// </remarks>
+    public async Task<IReadOnlyDictionary<int, IReadOnlyDictionary<long, IReadOnlyDictionary<string, long>>>> GetRowIdsOfKeysAsync(
+        IReadOnlyDictionary<int, IReadOnlyList<long>> tableInstanceIdsByPeriod,
+        IReadOnlyCollection<RowKeyWant> wanted,
+        CancellationToken ct)
+    {
+        var all = await GetRowIdsOfPeriodsAsync(tableInstanceIdsByPeriod, ct).ConfigureAwait(false);
+        var wantedBy = wanted.ToLookup(w => (w.PeriodKey, w.TableInstanceId), w => w.RowKey);
+        var result = new Dictionary<int, IReadOnlyDictionary<long, IReadOnlyDictionary<string, long>>>();
+        foreach (var (period, instances) in all)
+        {
+            var byInstance = new Dictionary<long, IReadOnlyDictionary<string, long>>();
+            foreach (var (instance, keys) in instances)
+            {
+                var wantedKeys = wantedBy[(period, instance)].ToHashSet(StringComparer.Ordinal);
+                var kept = keys.Where(k => wantedKeys.Contains(k.Key)).ToDictionary(k => k.Key, k => k.Value, StringComparer.Ordinal);
+                if (kept.Count > 0)
+                {
+                    byInstance[instance] = kept;
+                }
+            }
+
+            result[period] = byInstance;
+        }
+
+        return result;
+    }
+
+    /// <summary>
     /// HU-16 (Q-17): добирає в наявний екземпляр таблиці «місяці в колонках» НЕ-якірного періоду дзеркала живих рядків
     /// якоря року, яких там бракує (екземпляр створено до прапора або до появи якоря).
     /// </summary>
@@ -414,6 +455,12 @@ public interface IRowStore
 public sealed record TableInstanceRef(
     long TableInstanceId, long DocumentId, int TableDefId, int TemplateVersionId, int PeriodKey, long? SheetCopyId = null,
     bool HasFormulaErrors = false, int? ProjectId = null, int? DocumentOwnerUserId = null);
+
+/// <summary>One live row key to look up in <see cref="IRowStore.GetRowIdsOfKeysAsync"/>.</summary>
+/// <param name="PeriodKey">Period of the instance (partition key).</param>
+/// <param name="TableInstanceId">Table instance.</param>
+/// <param name="RowKey">Row key to look up.</param>
+public sealed record RowKeyWant(int PeriodKey, long TableInstanceId, string RowKey);
 
 /// <summary>Живий рядок екземпляра для видалення (D3).</summary>
 /// <param name="Id"><c>TableRow.Id</c>.</param>
