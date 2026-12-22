@@ -82,4 +82,78 @@ public sealed partial class NightlyDependentDocumentsTests(SqlServerFixture sql)
 
         Assert.Equal(NightlyReason.Registry, await w.ReasonAsync());
     }
+
+    /// <summary>Not known means dependent: the uses were not worked out, a version failed, or the record names no registry.</summary>
+    [Theory]
+    [InlineData("no state")]
+    [InlineData("damaged state")]
+    [InlineData("older rule")]
+    [InlineData("not finished")]
+    [InlineData("failed template")]
+    [InlineData("failed methodology")]
+    [InlineData("failed library")]
+    [InlineData("draft template")]
+    [InlineData("unknown entry")]
+    public async Task What_is_not_known_wakes_the_document(string unknown)
+    {
+        await using var w = await WorldAsync();
+        var version = await w.BoundAsync();
+        await w.MakeUnknownAsync(unknown, version);
+
+        await w.ChangeAsync(await w.RegistryAsync("OTHER"), unknown == "unknown entry" ? "purged entry" : "data");
+
+        Assert.NotNull(await w.ReasonAsync());
+    }
+
+    /// <summary>A failed version of another document says nothing about this one.</summary>
+    [Fact]
+    public async Task Failed_version_the_document_does_not_use_wakes_nobody()
+    {
+        await using var w = await WorldAsync();
+        await w.BoundAsync();
+        await w.StateAsync(templates: [int.MaxValue], methodologies: [int.MaxValue], libraries: [int.MaxValue]);
+
+        await w.ChangeAsync(await w.RegistryAsync("OTHER"), "data");
+
+        Assert.Null(await w.ReasonAsync());
+    }
+
+    /// <summary>A published methodology wakes the documents it calculates, directly or as a library; also those it calculated before.</summary>
+    [Theory]
+    [InlineData("bound", true)]
+    [InlineData("library", true)]
+    [InlineData("results of an earlier binding", true)]
+    [InlineData("unknown version", true)]
+    [InlineData("another", false)]
+    public async Task Publication_of_a_methodology_wakes_only_its_documents(string which, bool wakes)
+    {
+        await using var w = await WorldAsync();
+        var bound = await w.BoundAsync();
+        var published = which switch
+        {
+            "bound" => bound,
+            "library" => await w.LibraryOfAsync(bound),
+            "results of an earlier binding" => await w.CalculatedByAsync(),
+            "unknown version" => int.MaxValue,
+            _ => await w.MethodologyAsync("X"),
+        };
+
+        await w.PublicationAsync("calc.MethodologyVersion", published);
+
+        Assert.Equal(wakes ? NightlyReason.Publication : (NightlyReason?)null, await w.ReasonAsync());
+    }
+
+    /// <summary>The other global changes wake every document as before, also when an unrelated registry changed with them.</summary>
+    [Theory]
+    [InlineData("template", NightlyReason.Publication)]
+    [InlineData("binding", NightlyReason.Configuration)]
+    [InlineData("own cells", NightlyReason.Document)]
+    public async Task Other_changes_are_still_found_behind_an_unrelated_registry(string other, NightlyReason expected)
+    {
+        await using var w = await WorldAsync();
+        await w.ChangeAsync(await w.RegistryAsync("OTHER"), "data");
+        await w.OtherChangeAsync(other);
+
+        Assert.Equal(expected, await w.ReasonAsync());
+    }
 }
