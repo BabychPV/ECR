@@ -281,7 +281,7 @@ public sealed class CalcSubjectStore(
 
             // ✎ sync-months-outside-project (AC-D): numbers marked out of date are not frozen — the same facts as on the screen.
             var attempt = (await AttemptRunsAsync(subjectId, periodKey, ct).ConfigureAwait(false)).FirstOrDefault();
-            if (attempt is not null && OutdatedReason(attempt) is { } outdated)
+            if (attempt?.OutdatedReason is { } outdated)
             {
                 await tx.CommitAsync(ct).ConfigureAwait(false);
                 return outdated == CalcSubjectOutdated.OutsideProjects ? CalcSubjectApproveOutcome.OutsideProjects : CalcSubjectApproveOutcome.LastRunFailed;
@@ -498,68 +498,37 @@ public sealed class CalcSubjectStore(
     /// <inheritdoc />
     public async Task<IReadOnlyList<CalcSubjectAttemptInfo>> LastAttemptsAsync(int subjectId, CancellationToken ct)
         => [.. (await AttemptRunsAsync(subjectId, null, ct).ConfigureAwait(false)).Select(r => new CalcSubjectAttemptInfo(
-            r.PeriodKey, r.RunId, r.Failed, DateTime.SpecifyKind(r.FinishedAt, DateTimeKind.Utc), r.RowsRejected)
+            r.PeriodKey, r.RunId, r.Failed, r.FinishedAt, r.RowsRejected)
         {
             Cause = r.Failure,
             OutsideProjects = r.OutsideProjects,
-            OutdatedReason = OutdatedReason(r),
+            OutdatedReason = r.OutdatedReason,
         })];
 
-    private static string? OutdatedReason(AttemptRun run)
-        => CalcSubjectOutdated.Reason(run.HasResult, run.OutsideProjects, run.SourceChanged, run.Failed);
-
     /// <summary>
-    /// The run that speaks for each period — the last finished one that was not REFUSED (the period was approved or a newer run is
-    /// current: nothing written, the shown numbers are the right ones) — with the facts that make its numbers out of date.
+    /// The run that speaks for each period — the current one, or a failed one newer than it — with the reason its numbers are out of
+    /// date. Refused runs (the period was approved, a newer run is current) do not count: <c>rpt.fn_CalcSubjectMonthState</c>, the
+    /// one place of these rules for the report views, the export, the integrity check, the screen and the approval.
     /// </summary>
-    /// <remarks>
-    /// Refusals stored before the code (<see cref="CalcSubjectRunFailure"/>) are recognised by the approval: a run cannot start in an
-    /// approved period, so a failed run that finished after the approval changes nothing about the approved numbers.
-    /// ⚠ The same rules are in <c>rpt.v_FlaringResults</c>, <c>rpt.v_CalcSubjectIssue</c> and the integrity rule
-    /// <c>CALC_SUBJECT_FAILED_AFTER_CURRENT</c>; the tests ask every reader about the same month (<c>CalcSubjectMonthProbe</c>).
-    /// </remarks>
-    private Task<List<AttemptRun>> AttemptRunsAsync(int subjectId, int? periodKey, CancellationToken ct)
-        => db.Database.SqlQuery<AttemptRun>($"""
-            WITH attempt AS (
-                SELECT r.Id, r.PeriodKey, r.Status, r.FinishedAt, r.ModulesProfileJson,
-                       ROW_NUMBER() OVER (PARTITION BY r.PeriodKey ORDER BY r.Id DESC) AS Nr
-                  FROM calc.CalculationRun AS r
-                  LEFT JOIN calc.CalcSubjectPeriod AS p ON p.CalcSubjectId = r.CalcSubjectId AND p.PeriodKey = r.PeriodKey
-                 WHERE r.CalcSubjectId = {subjectId} AND r.PeriodKey IS NOT NULL AND r.FinishedAt IS NOT NULL
-                   AND ({periodKey} IS NULL OR r.PeriodKey = {periodKey})
-                   AND CASE WHEN r.Status <> N'Failed' THEN 0
-                            WHEN p.Status = 1 AND r.FinishedAt >= p.ApprovedAt THEN 1
-                            WHEN CASE WHEN ISJSON(r.ModulesProfileJson) = 1 THEN JSON_VALUE(r.ModulesProfileJson, N'$.calcSubject.failure') END
-                                 IN (N'periodApproved', N'newerRunCurrent') THEN 1
-                            ELSE 0 END = 0)
-            SELECT a.Id AS RunId, a.PeriodKey, CAST(CASE WHEN a.Status = N'Failed' THEN 1 ELSE 0 END AS bit) AS Failed, a.FinishedAt,
-                   j.Failure,
+    private async Task<List<AttemptRun>> AttemptRunsAsync(int subjectId, int? periodKey, CancellationToken ct)
+        => [.. (await db.Database.SqlQuery<AttemptRun>($"""
+            SELECT r.Id AS RunId, ms.PeriodKey, CAST(CASE WHEN r.Status = N'Failed' THEN 1 ELSE 0 END AS bit) AS Failed,
+                   r.FinishedAt, j.Failure,
                    COALESCE(j.RowsRejected, (SELECT COUNT(*) FROM calc.CalculationIssue AS i
-                                              WHERE i.CalculationRunId = a.Id AND i.CalcSubjectId = {subjectId} AND i.Kind = N'CategoryRuleRejected')) AS RowsRejected,
-                   CAST(CASE WHEN EXISTS (SELECT 1 FROM calc.CalculationRun AS c
-                                           WHERE c.CalcSubjectId = {subjectId} AND c.PeriodKey = a.PeriodKey AND c.Status = N'Current')
-                             THEN 1 ELSE 0 END AS bit) AS HasResult,
-                   CAST(CASE WHEN s.SourceEntityId IS NOT NULL
-                              AND NOT EXISTS (SELECT 1 FROM calc.CalcSubjectProject AS l JOIN doc.Project AS pr ON pr.Id = l.ProjectId
-                                               WHERE l.CalcSubjectId = s.Id AND pr.PeriodStart <= EOMONTH(d.FirstDay) AND pr.PeriodEnd >= d.FirstDay)
-                             THEN 1 ELSE 0 END AS bit) AS OutsideProjects,
-                   CAST(CASE WHEN EXISTS (SELECT 1 FROM calc.CalcSubjectSyncState AS st
-                                           WHERE st.CalcSubjectId = s.Id
-                                             AND CONCAT(',', st.DirtyPeriods, ',') LIKE CONCAT('%,', a.PeriodKey, ',%'))
-                             THEN 1 ELSE 0 END AS bit) AS SourceChanged
-              FROM attempt AS a
-              JOIN calc.CalcSubject AS s ON s.Id = {subjectId}
-             CROSS APPLY (SELECT TRY_CONVERT(date, CONVERT(char(8), a.PeriodKey * 100 + 1), 112) AS FirstDay) AS d
-             CROSS APPLY (SELECT CASE WHEN ISJSON(a.ModulesProfileJson) = 1 THEN JSON_VALUE(a.ModulesProfileJson, N'$.calcSubject.failure') END AS Failure,
-                                 CASE WHEN ISJSON(a.ModulesProfileJson) = 1
-                                      THEN TRY_CAST(JSON_VALUE(a.ModulesProfileJson, N'$.calcSubject.rowsRejected') AS int) END AS RowsRejected) AS j
-             WHERE a.Nr = 1
-             ORDER BY a.PeriodKey DESC
-            """).ToListAsync(ct);
+                                              WHERE i.CalculationRunId = r.Id AND i.CalcSubjectId = {subjectId} AND i.Kind = N'CategoryRuleRejected')) AS RowsRejected,
+                   ms.IsOutside AS OutsideProjects, ms.OutdatedReason
+              FROM rpt.fn_CalcSubjectMonthState() AS ms
+              JOIN calc.CalculationRun AS r
+                ON r.Id = CASE WHEN ms.FailedRunId > ISNULL(ms.CurrentRunId, 0) THEN ms.FailedRunId ELSE ms.CurrentRunId END
+             CROSS APPLY (SELECT CASE WHEN ISJSON(r.ModulesProfileJson) = 1 THEN JSON_VALUE(r.ModulesProfileJson, N'$.calcSubject.failure') END AS Failure,
+                                 CASE WHEN ISJSON(r.ModulesProfileJson) = 1
+                                      THEN TRY_CAST(JSON_VALUE(r.ModulesProfileJson, N'$.calcSubject.rowsRejected') AS int) END AS RowsRejected) AS j
+             WHERE ms.CalcSubjectId = {subjectId} AND ({periodKey} IS NULL OR ms.PeriodKey = {periodKey}) AND r.FinishedAt IS NOT NULL
+             ORDER BY ms.PeriodKey DESC
+            """).ToListAsync(ct).ConfigureAwait(false)).Select(r => r with { FinishedAt = DateTime.SpecifyKind(r.FinishedAt, DateTimeKind.Utc) })];
 
     private sealed record AttemptRun(
-        long RunId, int PeriodKey, bool Failed, DateTime FinishedAt, string? Failure, int RowsRejected, bool HasResult, bool OutsideProjects,
-        bool SourceChanged);
+        long RunId, int PeriodKey, bool Failed, DateTime FinishedAt, string? Failure, int RowsRejected, bool OutsideProjects, string? OutdatedReason);
 
     /// <inheritdoc />
     public async Task<CalcSubjectAttemptRejections?> LastAttemptRejectionsAsync(

@@ -149,16 +149,22 @@ public static class StreamOwner
 
     /// <summary>
     /// ✎ sync-months-outside-project (AC-1): the month overlaps the dates (<c>PeriodStart…PeriodEnd</c>, without
-    /// offsets) of NO linked project. The sync reads a margin around the project dates and stores those rows, but a month outside
+    /// offsets) of NO linked project. A stream linked to no project at all has no «outside»: it is queued and calculated as before
+    /// (such streams exist on purpose, e.g. a shadow stream for the parity check). The sync reads a margin around the project dates and stores those rows, but a month outside
     /// every project is never queued, under any stream rules: the run has no source project of that year (ECR-CALC-4091) and the
     /// margin holds only part of the month.
     /// </summary>
     /// <param name="periodKey">Month (YYYYMM).</param>
     /// <param name="links">Stream links.</param>
-    /// <returns><c>true</c> — no linked project covers any day of the month (or the key is not a month).</returns>
+    /// <returns><c>true</c> — there are links and none of the projects covers any day of the month (or the key is not a month).</returns>
     public static bool OutsideProjects(int periodKey, IReadOnlyList<CalcSubjectProjectLink> links)
     {
         ArgumentNullException.ThrowIfNull(links);
+        if (links.Count == 0)
+        {
+            return false;
+        }
+
         if (FirstDay(periodKey) is not { } first)
         {
             return true;

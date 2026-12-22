@@ -189,19 +189,12 @@ OPTION (RECOMPILE);
 
 -- @rule CALC_SUBJECT_FAILED_AFTER_CURRENT
 -- The numbers of a subject month come from a run older than its last failed one. A refused run (the period was approved, a newer
--- run is current) is not a failure: nothing newer was lost.
+-- run is current) is not a failure: rpt.fn_CalcSubjectMonthState decides.
 SELECT TOP (@Limit + 1)
-       CAST(cur.CalcSubjectId AS bigint) AS EntityId, cur.PeriodKey, CAST(NULL AS bigint) AS DocumentId, MAX(f.Id) AS RunId,
-       CAST(CONCAT(N'current run ', cur.Id) AS nvarchar(400)) AS Info, COUNT(*) AS Cnt
-  FROM calc.CalculationRun AS cur
-  JOIN calc.CalculationRun AS f ON f.CalcSubjectId = cur.CalcSubjectId AND f.PeriodKey = cur.PeriodKey AND f.Id > cur.Id
-                               AND f.Status = N'Failed' AND f.FinishedAt IS NOT NULL
-  LEFT JOIN calc.CalcSubjectPeriod AS p ON p.CalcSubjectId = f.CalcSubjectId AND p.PeriodKey = f.PeriodKey
- WHERE cur.Status = N'Current' AND cur.CalcSubjectId IS NOT NULL AND @ProjectId IS NULL
-   AND (@CalcSubjectId IS NULL OR cur.CalcSubjectId = @CalcSubjectId)
-   AND CASE WHEN p.Status = 1 AND f.FinishedAt >= p.ApprovedAt THEN 1
-              WHEN CASE WHEN ISJSON(f.ModulesProfileJson) = 1 THEN JSON_VALUE(f.ModulesProfileJson, N'$.calcSubject.failure') END
-                   IN (N'periodApproved', N'newerRunCurrent') THEN 1 ELSE 0 END = 0
- GROUP BY cur.CalcSubjectId, cur.PeriodKey, cur.Id
- ORDER BY cur.CalcSubjectId, cur.PeriodKey
+       CAST(ms.CalcSubjectId AS bigint) AS EntityId, ms.PeriodKey, CAST(NULL AS bigint) AS DocumentId, ms.FailedRunId AS RunId,
+       CAST(CONCAT(N'current run ', ms.CurrentRunId) AS nvarchar(400)) AS Info, 1 AS Cnt
+  FROM rpt.fn_CalcSubjectMonthState() AS ms
+ WHERE ms.FailedRunId > ms.CurrentRunId AND @ProjectId IS NULL
+   AND (@CalcSubjectId IS NULL OR ms.CalcSubjectId = @CalcSubjectId)
+ ORDER BY ms.CalcSubjectId, ms.PeriodKey
 OPTION (RECOMPILE);
