@@ -33,7 +33,21 @@ public interface IRegistryUseStore
     /// <remarks>
     /// ⚠ Зберігає викликач тим самим <c>SaveChanges</c>, що й публікацію версії: видалення
     /// й вставка лягають разом із нею, тож проміжного стану «ребер немає» ніхто не бачить.
+    /// <para>
+    /// fx-methodology-substance-registry-use: <paramref name="uses"/> are the uses NAMED in the text. The store adds the implicit ones
+    /// itself (substances, entries of constants, row activity filter), so no publication path can forget them.
+    /// </para>
     /// </remarks>
     public Task ReplaceMethodologyUsesAsync(
         int methodologyVersionId, IReadOnlyCollection<RegistryUse> uses, CancellationToken ct);
+
+    /// <summary>
+    /// Replaces the row activity filter uses of all published versions of a methodology: the filter belongs to the methodology and
+    /// changes without a publication. The caller saves, together with the filter itself.
+    /// </summary>
+    /// <param name="methodologyId">Methodology.</param>
+    /// <param name="registryCode">Registry of the new filter; <c>null</c> - the filter is removed.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>Completed when the replacement is staged.</returns>
+    public Task ReplaceRowFilterUsesAsync(int methodologyId, string? registryCode, CancellationToken ct);
 }
