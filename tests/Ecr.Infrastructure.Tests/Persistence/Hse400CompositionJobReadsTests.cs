@@ -215,6 +215,23 @@ public sealed class Hse400CompositionJobReadsTests(SqlServerFixture sql)
         }
     }
 
+    /// <summary>No source document yet: the first one is seen inside the same job, whoever creates it.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task The_first_source_document_is_seen_in_the_middle_of_a_job(bool consumerJob)
+    {
+        var s = await ArrangeAsync(monthly: false);
+        await ExecAsync($"UPDATE doc.Project SET ExcludeFromSources = 1 WHERE Id = {s.Source.ProjectId}");
+        var cache = new Hse400CompositionCache();
+        using (CalculationJobCache.Begin(consumerJob ? Consumer : null))
+        {
+            Assert.Empty((await ReadAsync(s, cache)).Years);
+            await ExecAsync($"UPDATE doc.Project SET ExcludeFromSources = 0 WHERE Id = {s.Source.ProjectId}");
+            Assert.Equal([Year], (await ReadAsync(s, cache)).Years);
+        }
+    }
+
     /// <summary>Approved only: approval and reopening of a source month in the middle of a job are seen at once.</summary>
     [Fact]
     public async Task Approval_and_reopening_are_seen_in_the_middle_of_a_job()
