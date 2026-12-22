@@ -1279,7 +1279,6 @@ public sealed class AccessDecisionService(
             .Select(t => t.TemplateVersionId)
             .Distinct()
             .OrderBy(v => v)
-            .Take(200)
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
@@ -1398,6 +1397,7 @@ public sealed class AccessDecisionService(
             return current;   // ознака приїхала у вже наявному запиті документа: зайвого звернення на звичайному шляху немає
         }
 
+        // ⛔ No limit: the export and the search hide what this snapshot KNOWS to be denied, so a version left out would show it.
         var others = await db.ProjectTemplateVersions
             .AsNoTracking()
             .Where(t => t.ProjectId == projectId && t.TemplateVersionId != currentVersionId)
@@ -1406,7 +1406,6 @@ public sealed class AccessDecisionService(
             .Select(t => t.TemplateVersionId)
             .Distinct()
             .OrderBy(v => v)
-            .Take(200)
             .ToListAsync(ct)
             .ConfigureAwait(false);
         if (others.Count == 0)

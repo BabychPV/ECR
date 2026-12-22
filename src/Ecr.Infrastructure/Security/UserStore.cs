@@ -468,7 +468,7 @@ public sealed class UserStore(EcrDbContext db, SelfStampRotation? selfRotation =
             .Take(MaxRoles + 1)
             .ToListAsync(ct)
             .ConfigureAwait(false);
-        var roleIds = ReadLimit.Whole(roles, MaxRoles, "roles").ConvertAll(r => r.Id);
+        var roleIds = ReadLimit.Whole(roles, MaxRoles, "roles", "err.ECR-REQ-0422.rolesOverLimit").ConvertAll(r => r.Id);
 
         var permissions = await db.RolePermissions
             .AsNoTracking()
@@ -937,7 +937,8 @@ public sealed class UserStore(EcrDbContext db, SelfStampRotation? selfRotation =
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
-        return [.. ReadLimit.Whole(permissions, MaxPermissions, "permissions").Select(p => new PermissionCatalogItem(p.Code, p.Group, p.IsDangerous))];
+        return [.. ReadLimit.Whole(permissions, MaxPermissions, "permissions", "err.ECR-REQ-0422.permissionsOverLimit")
+            .Select(p => new PermissionCatalogItem(p.Code, p.Group, p.IsDangerous))];
     }
 
     /// <inheritdoc />

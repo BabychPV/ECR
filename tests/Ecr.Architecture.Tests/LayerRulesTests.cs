@@ -145,10 +145,20 @@ public sealed class LayerRulesTests
         // хибне спрацювання, після якого сторожа зазвичай просто вимикають.
         // Пропустити воно при цьому нічого не могло: запит без жодної межі
         // не має ні `.Where(`, ні `where`, і ловиться далі.
-        var offenders = Rule6Offenders(SourceTree.Production("Ecr.Application", "Ecr.Infrastructure"));
+        var offenders = Rule6Offenders(
+            SourceTree.Production("Ecr.Application", "Ecr.Infrastructure").Where(f => !ReadWhole.Contains(f.Path)));
 
         Assert.Empty(offenders);
     }
+
+    /// <summary>
+    /// Files whose read of a whole table is a decision, not an oversight: a part of the rows would be worse than all of them.
+    /// </summary>
+    private static readonly HashSet<string> ReadWhole = new(StringComparer.Ordinal)
+    {
+        // Time zones of the projects decide when a role ends; a cut ends it by a wrong midnight, a refusal closes the sign-in.
+        "src/Ecr.Infrastructure/Security/RoleValidityZones.cs",
+    };
 
     /// <summary>
     /// Rule 6 predicate over the given files, split out so the guard has its own tests

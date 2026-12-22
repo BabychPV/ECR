@@ -1,5 +1,6 @@
 using System.Globalization;
 using Ecr.Application.Common;
+using Ecr.Application.Errors;
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Entities.Documents;
@@ -151,11 +152,14 @@ public sealed class RightsAreReadWholeTests(SqlServerFixture sql) : IDisposable
     [Trait("Requirement", "ФВ-6.6")]
     public void A_list_above_its_limit_is_refused_with_its_name_and_the_number()
     {
-        Assert.Equal([1, 2], ReadLimit.Whole([1, 2], 2, "roles"));
+        const string Key = "err.ECR-REQ-0422.rolesOverLimit";
+        Assert.Equal([1, 2], ReadLimit.Whole([1, 2], 2, "roles", Key));
 
-        var refused = Assert.Throws<InvalidOperationException>(() => ReadLimit.Whole([1, 2, 3], 2, "roles"));
+        // A refusal with a text of its own reaches the screen; any other exception would be a general error there.
+        var refused = Assert.Throws<BusinessRuleException>(() => ReadLimit.Whole([1, 2, 3], 2, "roles", Key));
         Assert.Contains("roles", refused.Message, StringComparison.Ordinal);
-        Assert.Contains("2", refused.Message, StringComparison.Ordinal);
+        Assert.Equal(Key, refused.Details!["messageKey"]);
+        Assert.Equal("2", refused.Details["limit"]);
     }
 
     /// <summary>
