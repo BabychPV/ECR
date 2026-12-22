@@ -3572,6 +3572,11 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
             return index < 0 ? null : index + 1;
           }}
           columnHeader={(code) => data.columns.find((column) => column.code === code)?.header ?? code}
+          columnOf={(code) => {
+            const column = data.columns.find((candidate) => candidate.code === code);
+
+            return column === undefined ? undefined : { column, labelOf: lookupLabel, units: units.data };
+          }}
           busy={isPending}
           onKeepMine={() => void keepMine()}
           onDiscardMine={discardMine}
