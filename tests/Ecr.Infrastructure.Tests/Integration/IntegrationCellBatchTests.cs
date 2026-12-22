@@ -92,6 +92,12 @@ public sealed partial class IntegrationCellBatchTests(SqlServerFixture sql)
         var batched = await ArrangeAsync(cases);
         try
         {
+            // A document changed less than 5 seconds ago keeps its "modified by", so on a loaded machine the result depended on speed.
+            foreach (var stand in singles.Stands.Concat(batched.Stands))
+            {
+                await ExecuteAsync($"UPDATE doc.Document SET ModifiedAt = DATEADD(HOUR, -1, ModifiedAt) WHERE Id = {stand.Chain.DocumentId}");
+            }
+
             await using var provider = BuildProvider();
 
             var one = new List<(int Applied, string Kept, string? Refusal)>();
