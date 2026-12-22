@@ -130,6 +130,12 @@ test('paging: 5 000 rows open with one request, the end fills in after a jump, a
   expect(opened.reads.filter((read) => read.includes('/compact'))).toHaveLength(1);
   expect(opened.reads.some((read) => /\/tables\/9001(\/compact)?$/.test(read.split(' ')[1] ?? ''))).toBe(false);
 
+  // Before the jump only the top of the table is read (page 0 beyond the open's rows, its neighbour) - never the rest. The pause
+  // lets the neighbour prefetch (80 ms after the viewport settles) start, so it is not counted as a read of the jump.
+  await page.waitForTimeout(500);
+  const beforeJump = await probe(page);
+  for (const read of beforeJump.reads.filter((r) => r.includes('/rows?'))) expect(Number(/from=(\d+)/.exec(read)?.[1])).toBeLessThan(2 * PageRows);
+
   // Jump to the end: the grid is full-length at once (no waiting for rows), the rows in view are read and fill in.
   await page.locator('revo-grid').evaluate(async (grid, last) => {
     await (grid as unknown as { scrollToRow: (row: number) => Promise<void> }).scrollToRow(last);
@@ -138,7 +144,7 @@ test('paging: 5 000 rows open with one request, the end fills in after a jump, a
   await expect(page.locator('revo-grid .rgCell.ecr-cell-placeholder')).toHaveCount(0, { timeout: 10_000 });
 
   const afterJump = await probe(page);
-  const pageReads = afterJump.reads.filter((read) => read.includes('/rows?'));
+  const pageReads = afterJump.reads.slice(beforeJump.reads.length).filter((read) => read.includes('/rows?'));
   // Only pages near the end - never the thousands of rows it flew past, never the whole slice.
   expect(pageReads.length).toBeGreaterThan(0);
   expect(pageReads.length).toBeLessThanOrEqual(6);
