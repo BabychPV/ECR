@@ -261,6 +261,8 @@ public sealed partial class Hse400DocumentReaderTests(SqlServerFixture sql)
 
         await using var db = builder.CreateContext();
         var table = new TableDef(a.SheetDefId, EcrCode.Create(Stream), Name(Stream), 50, TableLayoutKind.PerPeriodInstance, TableRowMode.Fixed);
+        // integ-source-doc-reader-generic: a source table as SD01 leaves it (month columns -> the zero-month rule).
+        table.SetZeroInputMonthGivesZeroResults(true);
         db.TableDefs.Add(table);
         await db.SaveChangesAsync();
         var month = new ColumnDef(table.Id, EcrCode.Create(MonthCode), Name(MonthCode), 1, CellDataType.Decimal);

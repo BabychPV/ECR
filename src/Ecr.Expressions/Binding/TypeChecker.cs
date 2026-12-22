@@ -471,6 +471,14 @@ public sealed class TypeChecker(Func<string, FunctionSignature?>? signatures = n
             return Typed.Of(ExpressionValueType.Number);
         }
 
+        if (shape.FindTable(tableCode) is null && shape.HasTableWithoutMonthColumns(tableCode))
+        {
+            Report(walk.Diagnostics, node.Arguments[1], "expr.sourceTableNoMonthColumns",
+                DiagnosticParams.Of(("function", node.Name), ("template", shape.Code), ("table", tableCode)),
+                $"Table \"{tableCode}\" of template \"{shape.Code}\" has no month columns: {node.Name} reads only tables whose columns are months.");
+            return Typed.Of(ExpressionValueType.Number);
+        }
+
         if (shape.FindTable(tableCode) is not { } table)
         {
             Report(walk.Diagnostics, node.Arguments[1], "expr.sourceTableUnknown",
