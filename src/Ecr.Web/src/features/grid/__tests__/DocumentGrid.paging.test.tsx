@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { MantineProvider } from '@mantine/core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import type { ViewPortScrollEvent } from '@revolist/revogrid';
 import type { TableSliceDto } from '@/api/types';
 import { cancelAutosave } from '../autosave';
 import { resetPending } from '../pendingStore';
@@ -21,7 +22,8 @@ interface GridProps {
   readonly?: boolean;
   source?: { __rowKey?: string }[];
   pinnedBottomSource?: unknown[];
-  onViewportscroll?: (event: CustomEvent<{ dimension: string; coordinate: number }>) => void;
+  rowSize?: number;
+  onViewportscroll?: (event: CustomEvent<ViewPortScrollEvent>) => void;
 }
 const gridProps: GridProps[] = [];
 
@@ -95,7 +97,7 @@ function stubPagingServer(total: number): string[] {
   return requested;
 }
 
-function renderGrid(client: QueryClient): void {
+function renderGrid(client: QueryClient, options: { reactStrictMode?: boolean } = {}): void {
   render(
     <MantineProvider>
       <QueryClientProvider client={client}>
@@ -111,6 +113,7 @@ function renderGrid(client: QueryClient): void {
         />
       </QueryClientProvider>
     </MantineProvider>,
+    options,
   );
 }
 
@@ -167,6 +170,35 @@ describe('DocumentGrid: paging (DESIGN-doc-server-paging PR 2)', () => {
     // Never the rows it flew past, never the whole slice.
     expect(pages.every((url) => Number(/from=(\d+)/.exec(url)?.[1]) >= Total - 4 * PageRows)).toBe(true);
     expect(wholeSliceReads(requested)).toEqual([]);
+  });
+
+  // ⛔ Runs 50924154815 / 50939832099 / 50944711481: after the jump RevoGrid emitted `rgRow@181972` (pixels: row 6499 × 28), and no
+  // `/rows?` followed. The test above did not see it: it renders WITHOUT StrictMode, the app (`main.tsx`) renders with it, and there
+  // the loader was left disposed after the first effect cleanup. The detail is RevoGrid 4.11's own type, one pixel offset per event.
+  it('as in the app (StrictMode, RevoGrid 4.11 `viewportscroll` detail): one open request, a jump reads the page of the row under the pixel offset', async () => {
+    const requested = stubPagingServer(Total);
+
+    renderGrid(new QueryClient({ defaultOptions: { queries: { retry: false } } }), { reactStrictMode: true });
+    await waitFor(() => expect(screen.getByTestId('revogrid-stub').dataset.rows).toBe(String(Total)));
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    expect(tableReads(requested).filter((url) => url.includes('/compact'))).toHaveLength(1);
+    const beforeScroll = requested.length;
+
+    const rowSize = lastProps().rowSize ?? 0;
+    expect(rowSize).toBeGreaterThan(0);
+    // A horizontal scroll with the same offset is not a row position; then the jump to row 300 (page 6 of 50 rows).
+    const columns: ViewPortScrollEvent = { dimension: 'rgCol', coordinate: 450 * rowSize, delta: 1 };
+    const rows: ViewPortScrollEvent = { dimension: 'rgRow', coordinate: 300 * rowSize };
+    await act(async () => {
+      lastProps().onViewportscroll?.(new CustomEvent('viewportscroll', { detail: columns }));
+      lastProps().onViewportscroll?.(new CustomEvent('viewportscroll', { detail: rows }));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    await waitFor(() => expect(lastProps().source?.[300]?.__rowKey).toBe('R301'));
+    const pages = tableReads(requested.slice(beforeScroll)).filter((url) => url.includes('/rows?'));
+    expect(pages[0]).toContain('from=300&');
+    expect(pages.some((url) => url.includes('from=450&'))).toBe(false);
   });
 
   it('a table that fits the open request: one request, every row', async () => {
