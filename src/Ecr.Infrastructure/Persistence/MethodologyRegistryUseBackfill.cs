@@ -1,4 +1,5 @@
 // src/Ecr.Infrastructure/Persistence/MethodologyRegistryUseBackfill.cs
+using System.Text.Json;
 using Ecr.Application.Calculations.Scripting;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
@@ -23,6 +24,11 @@ namespace Ecr.Infrastructure.Persistence;
 /// ⚠ Не кидає (крім скасування): збій — попередження в журнал, додані рядки знімаються з відстеження спільного контексту старту.
 /// Штамп складу розрахунків-суб'єктів від ребер не залежить цілком: він ще й виводить довідники зі скрипта сам.
 /// </para>
+/// <para>
+/// fx-methodology-substance-registry-use: the second step adds the implicit uses (<see cref="MethodologyImplicitRegistryUses"/>) of
+/// published and deprecated versions with one <c>INSERT … SELECT … WHERE NOT EXISTS</c>: a second start inserts nothing. Results older
+/// than the last change of such a registry become out of date; the step itself queues nothing.
+/// </para>
 /// </remarks>
 /// <param name="db">Контекст бази.</param>
 /// <param name="logger">Журнал старту; <c>null</c> — без журналу.</param>
@@ -41,7 +47,7 @@ public sealed partial class MethodologyRegistryUseBackfill(EcrDbContext db, ILog
     {
         try
         {
-            return await RunCoreAsync(ct).ConfigureAwait(false);
+            return await RunCoreAsync(ct).ConfigureAwait(false) + await RunImplicitAsync(ct).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -74,7 +80,9 @@ public sealed partial class MethodologyRegistryUseBackfill(EcrDbContext db, ILog
                         // ✎ огляд #1111 LOW-3: скрипт без жодного REG* не компілювати на кожному старті (ребер у нього не буде).
                         && v.ScriptText.Contains("REG")
                         && (v.Status == TemplateVersionStatus.Published || v.Status == TemplateVersionStatus.Deprecated)
-                        && !db.RegistryUses.Any(u => u.SourceKind == RegistryUse.MethodologyVersionSource && u.SourceId == v.Id))
+                        && !db.RegistryUses.Any(u => u.SourceKind == RegistryUse.MethodologyVersionSource && u.SourceId == v.Id
+                                                     && u.FormulaCode != MethodologyImplicitRegistryUses.Substances
+                                                     && u.FormulaCode != MethodologyImplicitRegistryUses.RowFilter))
             .OrderBy(v => v.Id)
             .Select(v => new
             {
@@ -143,6 +151,41 @@ public sealed partial class MethodologyRegistryUseBackfill(EcrDbContext db, ILog
 
         return added;
     }
+
+    /// <summary>Implicit uses of published versions, set-based and idempotent.</summary>
+    private async Task<int> RunImplicitAsync(CancellationToken ct)
+    {
+        var only = OnlyVersions is { } versions ? JsonSerializer.Serialize(versions) : null;
+        var added = await db.Database
+            .ExecuteSqlRawAsync(
+                $$"""
+                INSERT INTO cfg.RegistryUse (SourceKind, SourceId, FormulaCode, RegistryDefId, FieldPath)
+                SELECT 1, i.MethodologyVersionId, i.Source, i.RegistryDefId, NULL
+                  FROM {{MethodologyImplicitRegistryUses.PublishedVersionsSql}}
+                  JOIN calc.MethodologyVersion AS v ON v.Id = i.MethodologyVersionId
+                 WHERE v.Status IN ({{(byte)TemplateVersionStatus.Published}}, {{(byte)TemplateVersionStatus.Deprecated}})
+                   AND ({0} IS NULL OR v.Id IN (SELECT CAST(j.value AS int) FROM OPENJSON({0}) AS j))
+                   AND NOT EXISTS (SELECT 1
+                                     FROM cfg.RegistryUse AS u WITH (UPDLOCK, HOLDLOCK)
+                                    WHERE u.SourceKind = 1
+                                      AND u.SourceId = i.MethodologyVersionId
+                                      AND u.FormulaCode = i.Source
+                                      AND u.RegistryDefId = i.RegistryDefId)
+                """,
+                [new Microsoft.Data.SqlClient.SqlParameter("@only", System.Data.SqlDbType.NVarChar, -1) { Value = (object?)only ?? DBNull.Value }],
+                ct)
+            .ConfigureAwait(false);
+        if (added > 0 && logger is not null)
+        {
+            LogImplicitBackfilled(logger, added);
+        }
+
+        return added;
+    }
+
+    [LoggerMessage(Level = LogLevel.Warning,
+        Message = "Backfilled {Uses} implicit registry uses (substances, row filter) of published methodology versions (cfg.RegistryUse).")]
+    private static partial void LogImplicitBackfilled(ILogger logger, int uses);
 
     [LoggerMessage(Level = LogLevel.Warning,
         Message = "AC-1: backfilled {Uses} 'script version -> registry' edges (cfg.RegistryUse) for {Versions} published versions.")]

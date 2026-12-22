@@ -119,10 +119,20 @@ public static class CalcSubjectInputStamp
     /// <summary>Префікс штампа входів (третій формат: значення + затверджені частини).</summary>
     public const string Prefix = "s3";
 
+    /// <summary>
+    /// fx-methodology-substance-registry-use: prefix of a stamp that also covers registries the subject's methodologies use without
+    /// naming them (their substances). Same layout as <see cref="Prefix"/>, but the 46 symbols of the values are two halves: the first 23
+    /// of the hash <see cref="Prefix"/> has, then 23 of the hash of the implicitly used registries. So a stamp of the previous format is
+    /// still compared by its named inputs, and only the new part is judged by time.
+    /// </summary>
+    public const string ImplicitUsesPrefix = "s4";
+
     /// <summary>Префікс попереднього формату (лише значення; fx-calc-subject-recalc-triggers, #1111).</summary>
     public const string PreviousPrefix = "s2";
 
     private const int ValuesLength = 46;
+
+    private const int NamedLength = ValuesLength / 2;
 
     private const int LatestLength = 12;
 
@@ -135,7 +145,8 @@ public static class CalcSubjectInputStamp
     /// <summary>Чи штамп поточного формату.</summary>
     /// <param name="stamp">Штамп періоду.</param>
     public static bool IsCurrentFormat(string? stamp)
-        => stamp is { Length: 64 } && stamp.StartsWith(Prefix, StringComparison.Ordinal);
+        => stamp is { Length: 64 }
+           && (stamp.StartsWith(Prefix, StringComparison.Ordinal) || stamp.StartsWith(ImplicitUsesPrefix, StringComparison.Ordinal));
 
     /// <summary>
     /// ✎ fx-calc-subject-approve-trigger: вердикт за записаним штампом періоду і поточним (<see cref="Compute"/>).
@@ -153,6 +164,15 @@ public static class CalcSubjectInputStamp
 
         var storedValues = ValuesPart(stored);
         var currentValues = ValuesPart(current);
+
+        // Only one of the stamps covers the implicit uses: compare the half both have.
+        var widened = storedValues is not null && !CoversImplicitUses(stored) && CoversImplicitUses(current);
+        var narrowed = CoversImplicitUses(stored) && !CoversImplicitUses(current);
+        if (widened || narrowed)
+        {
+            (storedValues, currentValues) = (storedValues?[..NamedLength], currentValues?[..NamedLength]);
+        }
+
         if (storedValues is null || currentValues is null)
         {
             return CalcSubjectStampVerdict.Legacy;
@@ -165,16 +185,26 @@ public static class CalcSubjectInputStamp
 
         if (!IsCurrentFormat(stored))
         {
-            return CalcSubjectStampVerdict.Baseline;
+            return widened ? CalcSubjectStampVerdict.Legacy : CalcSubjectStampVerdict.Baseline;
         }
 
         // Нове затвердження — пізніший момент або той самий момент і більше частин; лише повернення (менше, без нового моменту) — нічого.
         var (currentLatest, currentCount) = (Hex(current, 2, LatestLength), Hex(current, 2 + LatestLength, CountLength));
         var (storedLatest, storedCount) = (Hex(stored!, 2, LatestLength), Hex(stored!, 2 + LatestLength, CountLength));
-        return currentLatest > storedLatest || (currentLatest == storedLatest && currentCount > storedCount)
-            ? CalcSubjectStampVerdict.Stale
+        if (currentLatest > storedLatest || (currentLatest == storedLatest && currentCount > storedCount))
+        {
+            return CalcSubjectStampVerdict.Stale;
+        }
+
+        // Widened: the stored stamp says nothing about the implicitly used registries - the caller asks by time ("did an input change
+        // after the run"), so the upgrade does not recalculate every open month. Narrowed: the current stamp becomes the baseline.
+        return widened ? CalcSubjectStampVerdict.Legacy
+            : narrowed ? CalcSubjectStampVerdict.Baseline
             : CalcSubjectStampVerdict.Same;
     }
+
+    private static bool CoversImplicitUses(string? stamp)
+        => stamp is { Length: 64 } && stamp.StartsWith(ImplicitUsesPrefix, StringComparison.Ordinal);
 
     /// <summary>Частина значень штампа (46 символів); <c>null</c> — штамп невідомого формату.</summary>
     private static string? ValuesPart(string? stamp)
@@ -194,13 +224,15 @@ public static class CalcSubjectInputStamp
     /// ✎ calc-pi-2b (item 7): рядки довідкових потоків (<c>STREAMVALUE</c>); у штамп ідуть ті, чий час раніший за перший день
     /// наступного місяця (as-of читання прогону бачить саме їх). Порожньо / <c>null</c> — штамп такий самий, як без потоків.
     /// </param>
+    /// <param name="implicitRegistryIds">Those of <paramref name="registryDefIds"/> that are used without being named: <see cref="ImplicitUsesPrefix"/>.</param>
     /// <returns>Штамп (64 символи).</returns>
     public static string Compute(
         int periodKey,
         IEnumerable<int> registryDefIds,
         IEnumerable<CalcSubjectRegistryEntryFact> entries,
         IEnumerable<CalcSubjectSourceDocumentFact> sources,
-        IEnumerable<CalcSubjectReferenceRowFact>? references = null)
+        IEnumerable<CalcSubjectReferenceRowFact>? references = null,
+        IReadOnlyCollection<int>? implicitRegistryIds = null)
     {
         ArgumentNullException.ThrowIfNull(registryDefIds);
         ArgumentNullException.ThrowIfNull(entries);
@@ -211,25 +243,10 @@ public static class CalcSubjectInputStamp
         var month = periodKey % 100;
         var year = periodKey / 100;
 
+        var unnamed = (implicitRegistryIds ?? []).ToHashSet();
+        var (registries, facts) = (registryDefIds.Distinct().Order().ToList(), entries.ToList());
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-        foreach (var id in registryDefIds.Distinct().Order())
-        {
-            Append(hash, string.Create(CultureInfo.InvariantCulture, $"r{id};"));
-        }
-
-        foreach (var e in entries.OrderBy(e => e.RegistryDefId).ThenBy(e => e.EntryId))
-        {
-            if ((e.From is { } from && from >= end) || (e.To is { } to && to <= start))
-            {
-                continue;
-            }
-
-            var clipFrom = e.From is { } f && f > start ? Iso(f) : "-";
-            var clipTo = e.To is { } t && t < end ? Iso(t) : "-";
-            Append(hash, string.Create(
-                CultureInfo.InvariantCulture,
-                $"e{e.EntryId}|{e.RegistryDefId}|{e.Code}|{(e.IsActive ? 1 : 0)}{(e.IsDeleted ? 1 : 0)}|{e.ParentEntryId}|{clipFrom}|{clipTo}|{e.ValueCount}|{e.ValueTicks};"));
-        }
+        AppendRegistries(hash, registries.Where(id => !unnamed.Contains(id)), facts.Where(e => !unnamed.Contains(e.RegistryDefId)), start, end);
 
         foreach (var source in sources
                      .Where(s => s.Year == year)
@@ -272,10 +289,41 @@ public static class CalcSubjectInputStamp
         var latest = parts.Count == 0
             ? 0L
             : parts.Max(p => p.ApprovedAt is { } at ? Math.Max(0L, (long)(at - Epoch).TotalMilliseconds) : 0L);
-        return Prefix
+        var values = Convert.ToHexStringLower(hash.GetHashAndReset())[..ValuesLength];
+        if (unnamed.Count > 0)
+        {
+            AppendRegistries(hash, registries.Where(unnamed.Contains), facts.Where(e => unnamed.Contains(e.RegistryDefId)), start, end);
+            values = values[..NamedLength] + Convert.ToHexStringLower(hash.GetHashAndReset())[..NamedLength];
+        }
+
+        return (unnamed.Count > 0 ? ImplicitUsesPrefix : Prefix)
                + Math.Min(latest, 0xFFFFFFFFFFFFL).ToString("x12", CultureInfo.InvariantCulture)
                + Math.Min(parts.Count, 0xFFFF).ToString("x4", CultureInfo.InvariantCulture)
-               + Convert.ToHexStringLower(hash.GetHashAndReset())[..ValuesLength];
+               + values;
+    }
+
+    /// <summary>Registries and their entries in effect for at least a day of the month, with the window clipped to it.</summary>
+    private static void AppendRegistries(
+        IncrementalHash hash, IEnumerable<int> registryDefIds, IEnumerable<CalcSubjectRegistryEntryFact> entries, DateOnly start, DateOnly end)
+    {
+        foreach (var id in registryDefIds)
+        {
+            Append(hash, string.Create(CultureInfo.InvariantCulture, $"r{id};"));
+        }
+
+        foreach (var e in entries.OrderBy(e => e.RegistryDefId).ThenBy(e => e.EntryId))
+        {
+            if ((e.From is { } from && from >= end) || (e.To is { } to && to <= start))
+            {
+                continue;
+            }
+
+            var clipFrom = e.From is { } f && f > start ? Iso(f) : "-";
+            var clipTo = e.To is { } t && t < end ? Iso(t) : "-";
+            Append(hash, string.Create(
+                CultureInfo.InvariantCulture,
+                $"e{e.EntryId}|{e.RegistryDefId}|{e.Code}|{(e.IsActive ? 1 : 0)}{(e.IsDeleted ? 1 : 0)}|{e.ParentEntryId}|{clipFrom}|{clipTo}|{e.ValueCount}|{e.ValueTicks};"));
+        }
     }
 
     /// <summary>

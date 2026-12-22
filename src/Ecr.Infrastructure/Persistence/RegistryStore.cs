@@ -913,7 +913,9 @@ public sealed class RegistryStore(EcrDbContext db) : IRegistryStore
         // Формула методики адресується парою (версія, код формули): Id рядка — «версія:код», як у
         // FindFieldChainConsumersAsync, тому власний підрахунок, а не `AddAsync` з цілим Id.
         var pairs = uses
-            .Where(use => use.SourceKind == RegistryUse.MethodologyVersionSource)
+            // The substance list has its own usage kind above (UsageKinds.MethodologySubstance).
+            .Where(use => use.SourceKind == RegistryUse.MethodologyVersionSource
+                          && use.FormulaCode != MethodologyImplicitRegistryUses.Substances)
             .Select(use => new { use.SourceId, use.FormulaCode })
             .Distinct();
         var methodologyFormulas =
