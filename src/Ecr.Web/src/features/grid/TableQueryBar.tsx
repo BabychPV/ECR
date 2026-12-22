@@ -361,8 +361,9 @@ function TableQueryBarView(props: TableQueryBarProps): JSX.Element {
           )}
         </Popover.Dropdown>
       </Popover>
-      {/* The live region is always mounted: a region that appears together with its text is not announced. */}
-      <VisuallyHidden role="status" aria-live="polite" aria-atomic="true" data-tq-live="">
+      {/* The live region is always mounted: a region that appears together with its text is not announced. No `role="status"`: in
+          the grid that role belongs to the save indicator (`DocumentGrid.a11y-status.test.tsx`); `aria-live` alone is announced too. */}
+      <VisuallyHidden aria-live="polite" aria-atomic="true" data-tq-live="">
         {countText}
       </VisuallyHidden>
       {rowsRef === undefined ? rows : rowsPlace !== null && createPortal(rows, rowsPlace)}
