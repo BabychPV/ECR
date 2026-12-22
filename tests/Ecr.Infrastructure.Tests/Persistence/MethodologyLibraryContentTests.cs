@@ -78,6 +78,35 @@ public sealed class MethodologyLibraryContentTests(SqlServerFixture sql)
         Assert.Empty(content.Constants);
     }
 
+    /// <summary>
+    /// PR5 AC-7: inside one recalculation job the imports and the library versions are read once
+    /// (<c>CalculationJobCache.SharedReadAsync</c>), and the version effective on each month's date is chosen in memory — the
+    /// same answer per date as without the job cache. Mutation: drop the in-memory <c>EffectiveFrom ≤ date</c> filter in
+    /// <c>ReadImportsAsync</c> — every date gets the newest version, red here.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task В_одній_задачі_імпорт_обирає_версію_бібліотеки_на_дату_кожного_місяця()
+    {
+        var seed = await SeedAsync();
+        await using var db = sql.CreateContext();
+        var store = new MethodologyStore(db);
+        using var job = Ecr.Application.Ports.CalculationJobCache.Begin(writesDocument: 1);
+
+        var none = Assert.Single(await store.ResolveImportsAsync(seed.CallerVersionId, new DateOnly(2024, 6, 30), CancellationToken.None));
+        var first = Assert.Single(await store.ResolveImportsAsync(seed.CallerVersionId, new DateOnly(2025, 6, 30), CancellationToken.None));
+        var second = Assert.Single(await store.ResolveImportsAsync(seed.CallerVersionId, new DateOnly(2026, 3, 31), CancellationToken.None));
+        var againFirst = Assert.Single(await store.ResolveImportsAsync(seed.CallerVersionId, new DateOnly(2025, 12, 31), CancellationToken.None));
+
+        Assert.Null(none.MethodologyVersionId);
+        Assert.Equal(seed.FirstVersionId, first.MethodologyVersionId);
+        Assert.Equal(seed.SecondVersionId, second.MethodologyVersionId);
+        Assert.Equal(seed.FirstVersionId, againFirst.MethodologyVersionId);
+        Assert.Equal(["Common_X"], first.FormulaCodes);
+        Assert.Equal(["Common_X"], second.FormulaCodes);
+    }
+
     private sealed record Seeded(int CommonId, int FirstVersionId, int SecondVersionId, int CallerVersionId);
 
     /// <summary>

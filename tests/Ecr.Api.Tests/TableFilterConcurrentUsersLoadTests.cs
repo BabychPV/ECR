@@ -72,10 +72,24 @@ public sealed class TableFilterConcurrentUsersLoadTests(ITestOutputHelper output
         var document = await builder.BuildAsync(202601, columnCount: Columns, rowCount: Rows, rowMode: TableRowMode.Mixed)
             .ConfigureAwait(true);
         await FillCellsAsync(builder, document).ConfigureAwait(true);
+
+        // Documents are filled on a PUBLISHED template version, as in production: its structure stays cached for the metadata
+        // lifetime. A draft is cached only for the revision window (5 min here), so a long N=100 phase re-read the structure
+        // once (+10 cfg.* commands): a clock effect, not growth with N.
+        await using (var db = builder.CreateContext())
+        {
+            await db.Database.ExecuteSqlInterpolatedAsync(
+                $"UPDATE cfg.TemplateVersion SET Status = {(byte)TemplateVersionStatus.Published}, PublishedAt = SYSUTCDATETIME(), PublishedByUserId = 1 WHERE Id = {document.TemplateVersionId}")
+                .ConfigureAwait(true);
+        }
         var users = await NewUsersAsync(builder, document, UserCounts.Max()).ConfigureAwait(true);
         seed.Stop();
 
-        using var app = new EcrApiFactory(database, stampCacheSeconds: 300, revisionWindow: TimeSpan.FromMinutes(5))
+        // The revision window is longer than the whole run (N=100 alone takes minutes here): the test measures the cost of
+        // one request at N concurrent users. Window-driven re-reads (template revision probe, binding catalogue) happen once
+        // per window per process whatever N is; with a 5 min window the long N=100 phase crossed it and showed +5 commands
+        // (cfg.TemplateVersion x4, ext.CellSourceBinding x1) that are a clock effect, not growth with N.
+        using var app = new EcrApiFactory(database, stampCacheSeconds: 300, revisionWindow: TimeSpan.FromMinutes(30))
         {
             LayoutRegistry = EmptyLayoutRegistry.Instance,
             ExtraServices = services => services.AddSingleton<IStartupFilter, CountRequestsWhileMeasuring>(),

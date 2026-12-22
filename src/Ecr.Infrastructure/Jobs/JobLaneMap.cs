@@ -147,13 +147,43 @@ public static class JobLaneMap
     }
 
     /// <summary>Виконавець перерахунку з конфігурації; не задано — <see cref="RecalculationExecutor.InProcess"/>.</summary>
-    /// <remarks>Недійсне значення старт зупиняє раніше (<c>EcrConfigurationValidation.Choices</c>).</remarks>
+    /// <remarks>
+    /// Недійсне значення старт зупиняє раніше (<c>EcrConfigurationValidation.Choices</c>); fx-recalc-queue-mode-fail-closed
+    /// (AC-U): and the reader itself never maps it to InProcess (a typo or a number throws, naming the key). Unset stays
+    /// InProcess: the Api process always executes recalculation then, and deploy-ecr.ps1 writes the key on every install.
+    /// </remarks>
+    /// <exception cref="InvalidOperationException">The value is not an executor name.</exception>
+    /// <seealso cref="ReadExecutorForRegistration"/>
     public static RecalculationExecutor ReadExecutor(IConfiguration configuration)
     {
         ArgumentNullException.ThrowIfNull(configuration);
 
-        return Enum.TryParse<RecalculationExecutor>(configuration[ExecutorKey], ignoreCase: true, out var value)
-            ? value
+        var text = configuration[ExecutorKey];
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            return RecalculationExecutor.InProcess;
+        }
+
+        var name = Array.Find(Enum.GetNames<RecalculationExecutor>(), n => string.Equals(n, text.Trim(), StringComparison.OrdinalIgnoreCase));
+        return name is not null
+            ? Enum.Parse<RecalculationExecutor>(name)
+            : throw new InvalidOperationException(
+                $"{ExecutorKey} = «{text}»: expected one of: {string.Join(", ", Enum.GetNames<RecalculationExecutor>())} "
+                + $"(environment variable ECR_{ExecutorKey.Replace(":", "__", StringComparison.Ordinal)}).");
+    }
+
+    /// <summary>
+    /// Registration-time read: an invalid value gives InProcess HERE only, so the host builds and startup validation
+    /// stops it with the key in the ECR log (review MED-2; see <c>DbBackgroundJobScheduler.ReadModeForRegistration</c>).
+    /// </summary>
+    /// <param name="configuration">Configuration being registered.</param>
+    public static RecalculationExecutor ReadExecutorForRegistration(IConfiguration configuration)
+    {
+        ArgumentNullException.ThrowIfNull(configuration);
+
+        var text = configuration[ExecutorKey]?.Trim();
+        return Array.Exists(Enum.GetNames<RecalculationExecutor>(), n => string.Equals(n, text, StringComparison.OrdinalIgnoreCase))
+            ? Enum.Parse<RecalculationExecutor>(text!, ignoreCase: true)
             : RecalculationExecutor.InProcess;
     }
 }
