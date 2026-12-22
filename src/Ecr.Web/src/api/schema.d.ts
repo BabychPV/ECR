@@ -43842,6 +43842,7 @@ export interface components {
             baseVersion: string;
             /** @description The month column (or a numeric column of a table without month columns). */
             columnCode: string;
+            expected?: null | components["schemas"]["ExpectedCellValue"];
             /** @description Part values A, B, … in date order; `null` — not entered yet. */
             parts: unknown[];
             /** @description Row key. */
@@ -47752,6 +47753,11 @@ export interface components {
         EntityTagHeaderValue: {
             isWeak?: boolean;
             tag?: components["schemas"]["StringSegment"];
+        };
+        /** @description The value seen in a cell; an object, so that "the cell was empty" differs from "not said". */
+        ExpectedCellValue: {
+            /** @description Raw value; `null` - the cell was empty. */
+            value: unknown;
         };
         /** @description Запит на експорт. */
         ExportRequest: {
@@ -51916,6 +51922,7 @@ export interface components {
         PatchCell: {
             /** @description Код колонки. */
             columnCode: string;
+            expected?: null | components["schemas"]["ExpectedCellValue"];
             /**
              * @description Явна порожнеча.
              * @default false

@@ -89,12 +89,15 @@ export function HeaderSplitDialog({ documentId, periodKey, lines, slices, onClos
     const items = lines
       .filter((line) => line.table !== null && texts.has(lineKey(line)))
       .map((line) => {
-        const slice = slices.get(line.table?.tableInstanceId ?? 0);
+        const row = slices
+          .get(line.table?.tableInstanceId ?? 0)
+          ?.rows.find((candidate) => candidate.rowKey === line.row.rowKey);
         return {
           tableInstanceId: line.table?.tableInstanceId ?? 0,
           rowKey: line.row.rowKey,
           columnCode: line.columnCode,
-          baseVersion: slice?.rows.find((candidate) => candidate.rowKey === line.row.rowKey)?.rowVersion ?? '',
+          baseVersion: row?.rowVersion ?? '',
+          expected: { value: row?.cells[line.columnCode] ?? null },
           parts: [...parsedOf(line)],
         };
       });

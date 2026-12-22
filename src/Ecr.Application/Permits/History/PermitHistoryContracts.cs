@@ -1,4 +1,6 @@
 // src/Ecr.Application/Permits/History/PermitHistoryContracts.cs
+using Ecr.Application.Documents.Dto;
+
 namespace Ecr.Application.Permits.History;
 
 /// <summary>j1: add a permit to a row's permit cell, in force from <see cref="ValidFrom"/>.</summary>
@@ -73,8 +75,10 @@ public sealed record SaveCellSplitsRequest(int PeriodKey, IReadOnlyList<CellSpli
 /// <param name="ColumnCode">The month column (or a numeric column of a table without month columns).</param>
 /// <param name="BaseVersion">Row version the user started from (as in <c>PATCH …/cells</c>).</param>
 /// <param name="Parts">Part values A, B, … in date order; <c>null</c> — not entered yet.</param>
+/// <param name="Expected">The month value the user saw, as in <c>PATCH …/cells</c>: the sum of the parts replaces it.</param>
 public sealed record CellSplitItem(
-    long TableInstanceId, string RowKey, string ColumnCode, string BaseVersion, IReadOnlyList<decimal?> Parts);
+    long TableInstanceId, string RowKey, string ColumnCode, string BaseVersion, IReadOnlyList<decimal?> Parts,
+    ExpectedCellValue? Expected = null);
 
 /// <summary>Permit history of one row's permit cell.</summary>
 /// <param name="TableDefId">Table.</param>
