@@ -1,6 +1,7 @@
 import { Fragment, type CSSProperties, type JSX, type ReactNode } from 'react';
 import { Button, Group, Menu, Skeleton, VisuallyHidden } from '@mantine/core';
 import { t } from '@/shared/i18n';
+import { useHeadFit } from './header/useHeadFit';
 import './documentToolbar.css';
 
 /**
@@ -62,6 +63,7 @@ export function DocumentToolbar({
    */
   readonly tools?: ReactNode;
 }): JSX.Element {
+  const leftRef = useHeadFit();
   const items = more.filter((item): item is JSX.Element => item !== null);
 
   return (
@@ -72,7 +74,7 @@ export function DocumentToolbar({
       data-testid="document-toolbar"
       style={{ rowGap: 'var(--mantine-spacing-xs)' }}
     >
-      <div className="ecr-doc-left">
+      <div className="ecr-doc-left" ref={leftRef}>
         <Group gap="md" data-testid="document-status" className="ecr-doc-status" style={{ rowGap: 'var(--mantine-spacing-xs)' }}>
           {status}
         </Group>

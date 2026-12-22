@@ -107,9 +107,10 @@ describe('DocumentPage: шапка документа в одному рядку
     expect(toolbar.contains(tools)).toBe(true);
     expect(tools.compareDocumentPosition(screen.getByTestId('document-actions')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     // ✎ fx-doc-discussion-history-placement (людина 21.12, 22.12): історія (і Discussion) — у рядку «Document header», а не біля Issues.
-    const history = await screen.findByRole('button', { name: 'History' }, { timeout: SlowEnvTimeout });
-    expect(headerRow.contains(history)).toBe(true);
-    expect(tools.contains(history)).toBe(false);
+    // За місцем, а не за підписом: каталогу текстів у цьому файлі немає.
+    await waitFor(() => expect(headerRow.querySelector('[data-inspector-row="header"] button')).not.toBeNull(), { timeout: 30_000 });
+    expect(tools.querySelector('[data-inspector-issues]')).not.toBeNull();
+    expect(tools.querySelectorAll('button')).toHaveLength(1);
     // Тіло шапки — у рядку під шапкою документа; згорнуте — рядок без видимого вмісту.
     expect((panel.parentElement as HTMLElement).hasAttribute('data-doc-headrow')).toBe(true);
   }, SlowEnvTimeout);

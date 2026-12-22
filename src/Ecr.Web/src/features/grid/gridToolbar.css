@@ -12,21 +12,25 @@
   container-type: inline-size; /* «+ Filter» is an icon in a narrow toolbar, see below */
 }
 
-.ecr-tq-add-icon {
+.ecr-tq-add-icon,
+.ecr-tb-icon {
   display: none;
 }
 
 /* All buttons of a table with «Add row» and the filter's words need ~810 px; at 1366 px with the table list open there are 772. */
 @container (max-width: 52rem) {
-  .ecr-tq-add {
+  .ecr-tq-add,
+  .ecr-tb-short {
     padding-inline: var(--mantine-spacing-xs);
   }
 
-  .ecr-tq-add-text {
+  .ecr-tq-add-text,
+  .ecr-tb-text {
     display: none;
   }
 
-  .ecr-tq-add-icon {
+  .ecr-tq-add-icon,
+  .ecr-tb-icon {
     display: block;
   }
 
@@ -133,4 +137,9 @@
   flex-direction: column;
   gap: var(--mantine-spacing-xs);
   min-height: var(--ecr-ctl-height, 28px);
+}
+
+/* «No rows yet»: as high with the «Add row» link as without it (a submitted month) - or the grid moves by 5 px with the month. */
+.ecr-grid-no-rows {
+  min-height: var(--button-height-xs, 1.875rem);
 }

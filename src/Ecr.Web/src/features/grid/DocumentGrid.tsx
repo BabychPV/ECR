@@ -348,7 +348,7 @@ import type { GridBindingRequest } from '@/features/piBinding/GridBindingHost';
 import { can, MeQueryKey, type MeDto } from '@/shared/session/useSession';
 import { GridHeight } from '@/features/grid/gridFitHeight';
 import { useTableQueryState } from './tableQueryState';
-import { FilterButtonFace } from './FilterButtonFace';
+import { FilterButtonFace, HistoryButtonFace } from './FilterButtonFace';
 import { useToolbarFit } from './toolbarFit';
 import { useTableQueryView, wholeTableOf } from './useTableQueryView';
 import type { QueryContext } from './tableQuery';
@@ -3663,18 +3663,22 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
         <Button
           variant="default"
           disabled={readOnly || !history.current.canUndo}
-          title={readOnly ? t('grid.undoRedo.readOnly') : history.current.canUndo ? undefined : t('grid.undo.empty')}
+          className="ecr-tb-short"
+          aria-label={t('grid.undo')}
+          title={readOnly ? t('grid.undoRedo.readOnly') : t(history.current.canUndo ? 'grid.undo' : 'grid.undo.empty')}
           onClick={() => applyHistory(history.current.undo())}
         >
-          {t('grid.undo')}
+          <HistoryButtonFace>{t('grid.undo')}</HistoryButtonFace>
         </Button>
         <Button
           variant="default"
           disabled={readOnly || !history.current.canRedo}
-          title={readOnly ? t('grid.undoRedo.readOnly') : history.current.canRedo ? undefined : t('grid.redo.empty')}
+          className="ecr-tb-short"
+          aria-label={t('grid.redo')}
+          title={readOnly ? t('grid.undoRedo.readOnly') : t(history.current.canRedo ? 'grid.redo' : 'grid.redo.empty')}
           onClick={() => applyHistory(history.current.redo())}
         >
-          {t('grid.redo')}
+          <HistoryButtonFace redo>{t('grid.redo')}</HistoryButtonFace>
         </Button>
         <Suspense fallback={<CellColorMenuPlaceholder scope={styleScope} />}>
         <CellColorMenu

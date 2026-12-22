@@ -351,19 +351,90 @@
   }
 
   .ecr-doc-head div.ecr-doc-left:has([data-discussion-trigger]) {
-    flex-basis: calc(13rem * var(--ecr-fs, 1));
+    flex-basis: calc(10.5rem * var(--ecr-fs, 1));
   }
+}
 
-  /* No room: «Discussion» keeps its icon and its number, the name stays for the screen reader and in the hint. */
-  @container doc-status (max-width: 40rem) {
-    .ecr-doc-tools [data-discussion-trigger] .mantine-Button-label {
-      display: none;
-    }
+/*
+ * No room in the status row (`useHeadFit` measures it): 1 - the author's name goes, the date stays; 2 - the date, the term that is not
+ * urgent and the explanation go; 3 - «out of date», «Recalculate» and «Discussion» become icons. Every text stays in the hint and for the
+ * screen reader; 4 - the sheet and the month go (the tab and the month picker name them), Issues is its icon and number; 5 - «Recalculate»
+ * goes (F9 and the mark stay), and the actions get narrower edges. The state, the «out of date» mark, Issues and the actions are never dropped.
+ */
+.ecr-doc-left:not([data-fit='0']) [data-testid='document-progress'],
+.ecr-doc-left:not([data-fit='0'], [data-fit='1']) :is(.ecr-head-sig, .ecr-head-due:not([data-urgent])) {
+  display: none;
+}
 
-    .ecr-doc-tools [data-discussion-trigger] .mantine-Button-section:first-child {
-      margin-inline-end: 0;
-    }
-  }
+.ecr-doc-left[data-fit='1'] .ecr-head-sig[data-short] {
+  font-size: 0; /* «name · date» is one text of the catalog; the date alone comes from the attribute */
+}
+
+.ecr-doc-left[data-fit='1'] .ecr-head-sig[data-short]::after {
+  content: attr(data-short) / '';
+  font-size: var(--mantine-font-size-xs);
+}
+
+.ecr-doc-left:is([data-fit='3'], [data-fit='4'], [data-fit='5']) .ecr-doc-tools [data-discussion-trigger] .mantine-Button-label {
+  display: none;
+}
+
+.ecr-doc-left:is([data-fit='3'], [data-fit='4'], [data-fit='5']) .ecr-doc-tools [data-discussion-trigger] .mantine-Button-section:first-child {
+  margin-inline-end: 0;
+}
+
+/* The mark of the chip («●», «✕», «⟳») is its first character: the label is as wide as the mark. */
+.ecr-doc-left:is([data-fit='3'], [data-fit='4'], [data-fit='5']) [data-testid='calc-status-chip'] .mantine-Badge-label {
+  width: 0.9em;
+  text-overflow: clip;
+}
+
+.ecr-doc-left:is([data-fit='3'], [data-fit='4'], [data-fit='5']) [data-testid='calc-status-action'] {
+  padding-inline: calc(var(--mantine-spacing-xs) / 2);
+}
+
+.ecr-doc-left:is([data-fit='3'], [data-fit='4'], [data-fit='5']) [data-testid='calc-status-action'] .mantine-Button-label {
+  font-size: 0;
+}
+
+.ecr-doc-left:is([data-fit='3'], [data-fit='4'], [data-fit='5']) [data-testid='calc-status-action'] .mantine-Button-label::before {
+  content: '⟳' / '';
+  font-size: var(--mantine-font-size-md);
+}
+
+.ecr-doc-left:is([data-fit='4'], [data-fit='5']),
+.ecr-doc-left:is([data-fit='4'], [data-fit='5']) .ecr-doc-status {
+  gap: calc(var(--mantine-spacing-xs) / 2);
+}
+
+.ecr-doc-left:is([data-fit='4'], [data-fit='5']) .ecr-head-title,
+.ecr-doc-left[data-fit='5'] [data-testid='calc-status-action'] {
+  display: none;
+}
+
+.ecr-doc-left:is([data-fit='4'], [data-fit='5']) [data-inspector-triggers] {
+  gap: 0;
+}
+
+.ecr-doc-left:is([data-fit='4'], [data-fit='5']) .ecr-doc-tools button {
+  padding-inline: calc(var(--mantine-spacing-xs) / 2);
+}
+
+.ecr-doc-left:is([data-fit='4'], [data-fit='5']) [data-inspector-issues] .mantine-Button-label {
+  font-size: 0;
+}
+
+.ecr-doc-left:is([data-fit='4'], [data-fit='5']) [data-inspector-issues] {
+  display: inline-flex;
+  align-items: center;
+}
+
+.ecr-doc-left:is([data-fit='4'], [data-fit='5']) [data-inspector-issues]:not([data-inspector-issues='none'])::after {
+  content: attr(data-inspector-issues) / '';
+}
+
+.ecr-doc-left[data-fit='5'] + .ecr-doc-right button {
+  padding-inline: calc(var(--mantine-spacing-xs) / 2);
 }
 
 .ecr-doc-right > div.ecr-doc-actions {
