@@ -28,9 +28,11 @@ public static class MethodologyImplicitRegistryUses
 
     /// <summary>
     /// SQL condition on <c>cfg.RegistryUse AS r</c>: an implicit record. It only repeats a reference that exists in its own right (a
-    /// substance, a constant, the filter of a methodology).
+    /// substance, a constant, the filter of a methodology). Never UNKNOWN: the column allows NULL, and <c>NOT</c> of this condition decides
+    /// what is reported before a registry is deleted.
     /// </summary>
-    internal const string IsImplicitSql = $"(r.SourceKind = 1 AND r.FormulaCode IN (N'{Substances}', N'{RowFilter}'))";
+    internal const string IsImplicitSql =
+        $"(r.SourceKind = 1 AND r.FormulaCode IS NOT NULL AND r.FormulaCode IN (N'{Substances}', N'{RowFilter}'))";
 
     /// <summary>
     /// Only uses named in a formula, a rule or a script. For readers that REFUSE an action or start one because a registry value is
