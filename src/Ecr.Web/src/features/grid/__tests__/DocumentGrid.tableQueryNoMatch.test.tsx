@@ -83,7 +83,7 @@ const stored = (v: string, op = 'ge'): void =>
 const noMatch = (): HTMLElement | null => document.querySelector('[data-tq-no-match]');
 
 async function addFilter(v: string): Promise<void> {
-  fireEvent.click(await screen.findByText('⟦grid.query.add⟧'));
+  fireEvent.click(await waitFor(() => { const el = document.querySelector('[data-tq-add]'); expect(el).not.toBeNull(); return el as HTMLElement; }));
   fireEvent.click(await screen.findByText('H-A'));
   fireEvent.change((await waitFor(() => { const el = document.querySelector('[data-tq-operator]'); expect(el).not.toBeNull(); return el; })) as HTMLSelectElement, { target: { value: 'ge' } });
   fireEvent.change(document.querySelector('[data-tq-value]') as HTMLInputElement, { target: { value: v } });
@@ -168,5 +168,25 @@ describe('DocumentGrid: a filter that matches nothing', () => {
     show(true, slice, 4);
     await waitFor(() => expect(noMatch()).not.toBeNull());
     expect((screen.getByText('⟦grid.addRow⟧').closest('button') as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('«+ Filter» stands in the grid toolbar; without a condition there is no second row, with one its height is reserved at once', async () => {
+    show(false);
+    await waitFor(() => expect(order()).toContain('r1'));
+    await waitFor(() => expect(document.querySelector('[data-grid-toolbar] [data-tq-add]')).not.toBeNull());
+    const rows = document.querySelector('[data-tq-rows]') as HTMLElement;
+    expect(rows.childElementCount).toBe(0);
+    expect(rows.hasAttribute('data-reserved')).toBe(false);
+    expect(document.querySelector('[data-tq-live]')?.textContent).toBe('');
+
+    await addFilter('5');
+    await waitFor(() => expect(rows.querySelector('[data-table-query-bar] [data-tq-chip]')).not.toBeNull());
+    expect(rows.hasAttribute('data-reserved')).toBe(true);
+    expect(document.querySelector('[data-tq-live]')?.textContent).toContain('grid.query.count');
+
+    fireEvent.click(document.querySelector('[data-tq-clear]') as HTMLElement);
+    await waitFor(() => expect(rows.childElementCount).toBe(0));
+    expect(rows.hasAttribute('data-reserved')).toBe(false);
+    expect(document.activeElement).toBe(document.querySelector('[data-tq-add]'));
   });
 });

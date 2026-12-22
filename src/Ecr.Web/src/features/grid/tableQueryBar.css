@@ -1,7 +1,10 @@
 /* integ-table-filter-sort: the query bar above the grid (variant D). Theme tokens only; height as the neighbouring toolbar buttons. */
+/* One line: «N edited rows no longer match» appears while a person types, so it must not push the grid down. The chips shrink (their
+   text ends with an ellipsis and has a `title`), and if there are very many, the line scrolls. */
 .ecr-tq-bar {
   display: flex;
-  flex-wrap: wrap;
+  overflow-x: auto;
+  scrollbar-width: none;
   align-items: center;
   gap: var(--mantine-spacing-xs);
   min-width: 0;
@@ -11,6 +14,8 @@
   display: inline-flex;
   align-items: center;
   gap: var(--mantine-spacing-xs);
+  flex: 0 1 auto;
+  min-width: 5rem;
   max-width: 24rem;
   padding-inline: var(--mantine-spacing-xs);
   border: 1px solid var(--mantine-color-default-border);
@@ -31,6 +36,13 @@
 .ecr-tq-chip > button:focus-visible {
   outline: 2px solid var(--mantine-primary-color-filled);
   outline-offset: 2px;
+}
+
+.ecr-tq-stale,
+.ecr-tq-count,
+.ecr-tq-bar > button {
+  flex: none;
+  white-space: nowrap;
 }
 
 .ecr-tq-stale {

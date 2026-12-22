@@ -71,7 +71,9 @@
 .ecr-policy-modal-content {
   display: flex;
   flex-direction: column;
-  max-height: calc(100dvh - 2rem);
+  /* The window starts `--modal-y-offset` (Mantine, 5dvh) below the top: with `100dvh - 2rem` its bottom, i.e. Save/Close, ended below
+     the screen as soon as the content was tall (1366x768: 38 + 736 = 774 px). */
+  max-height: calc(100dvh - 2 * var(--modal-y-offset, 5dvh));
 }
 
 .ecr-policy-modal-body {
