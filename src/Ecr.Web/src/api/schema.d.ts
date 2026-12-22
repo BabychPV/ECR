@@ -50467,6 +50467,7 @@ export interface components {
              * @description Попередня чинна; `null` — перша версія.
              */
             previousVersionId: null | number;
+            recalculation?: null | components["schemas"]["PublishRecalculationOutcome"];
             /**
              * @description Попередження публікації — те, що не валить її, але має бути
              *     показане (№05 §7): оголошений і невжитий аргумент.
@@ -54665,6 +54666,29 @@ export interface components {
             reason: string;
             /** @description Токен чернетки, яку публікують. */
             rowVersion: string;
+        };
+        /**
+         * @description What the recalculation after a methodology publish queued (fx-publish-failed-run-counts AC-2): shown to the publisher
+         *     with the results diff, so a failure to queue is not only a log line.
+         */
+        PublishRecalculationOutcome: {
+            /** @description The candidates could not be read at all: nothing was queued and the count is unknown. */
+            failed: boolean;
+            /**
+             * Format: int32
+             * @description Document periods whose enqueue failed — to be recalculated manually.
+             */
+            failedPeriods: number;
+            /**
+             * Format: int32
+             * @description Queued jobs, one per document and year.
+             */
+            queuedJobs: number;
+            /**
+             * Format: int32
+             * @description Document periods queued for recalculation (closed periods and approved sheets are not).
+             */
+            queuedPeriods: number;
         };
         /** @description Запит на публікацію чернетки опису. */
         PublishRegistryDefinitionRequest: {

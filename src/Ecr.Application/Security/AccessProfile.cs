@@ -590,8 +590,27 @@ public sealed class AccessProfile
             ? Copy(CacheKey, HasDocumentParticipations, projectIds, journal)
             : this;
 
+    /// <summary>
+    /// The profile of a «view as» session: exactly the access of this (the subject's) profile, marked as a simulation run
+    /// by <paramref name="actorUserId"/>.
+    /// </summary>
+    /// <param name="cacheKey">Session key; never the subject's key, or the simulation profile would reach the real user.</param>
+    /// <param name="actorUserId">Who simulates; stays the author in the audit (D-86).</param>
+    /// <remarks>
+    /// ⛔ Built through <see cref="Copy"/>, the one place that lists every stored field, so a field added to the profile
+    /// cannot be forgotten here (a hand-built copy once dropped <see cref="HasDocumentParticipations"/>, and «view as»
+    /// refused documents a real login opened). Guarded by <c>AccessProfileSimulationCopyTests</c>.
+    /// </remarks>
+    /// <returns>A new profile; this one is not changed.</returns>
+    public AccessProfile ForSimulation(string cacheKey, int actorUserId)
+        => Copy(cacheKey, HasDocumentParticipations, AdministeredProjectIds, journal: null, simulationActorUserId: actorUserId);
+
     private AccessProfile Copy(
-        string cacheKey, bool hasDocumentParticipations, IReadOnlySet<int> administered, AdminBypassJournal? journal)
+        string cacheKey,
+        bool hasDocumentParticipations,
+        IReadOnlySet<int> administered,
+        AdminBypassJournal? journal,
+        int? simulationActorUserId = null)
         => new()
         {
             CacheKey = cacheKey,
@@ -603,10 +622,10 @@ public sealed class AccessProfile
             RoleIds = RoleIds,
             UnscopedRoleIds = UnscopedRoleIds,
             Scoped = DeclaredScoped,
-            IsSimulation = IsSimulation,
+            IsSimulation = IsSimulation || simulationActorUserId is not null,
             IsIntegrationWriter = IsIntegrationWriter,
-            SimulatedForUserId = SimulatedForUserId,
-            SimulationActorUserId = SimulationActorUserId,
+            SimulatedForUserId = simulationActorUserId is not null ? UserId : SimulatedForUserId,
+            SimulationActorUserId = simulationActorUserId ?? SimulationActorUserId,
             HasDocumentParticipations = hasDocumentParticipations,
             OwnerScopedProjectIds = OwnerScopedProjectIds,
             AdministeredProjectIds = administered,

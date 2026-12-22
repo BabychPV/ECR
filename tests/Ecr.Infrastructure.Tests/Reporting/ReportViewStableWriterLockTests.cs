@@ -132,9 +132,11 @@ public sealed partial class ReportViewStableWriterLockTests : IAsyncLifetime
         await holdTx.CommitAsync();
         await holdTx.DisposeAsync();
 
-        // Відбиток не записано (шаблон пропущено): наступний старт генерує, а не пропускає.
+        // The busy template's fingerprint was not written (template skipped): the next start generates it, not skips it.
+        // perf-report-views-job-blocks-recalc: per-template fingerprint - the blocker generated in the run above is now skipped.
         var next = await RunAsync("EXEC rpt.usp_GenerateStableViews NULL, 0, 1");
-        Assert.DoesNotContain(next, r => r.Action == "Skipped" || r.Action == "Busy");
+        Assert.DoesNotContain(next, r => r.View != blocker && (r.Action == "Skipped" || r.Action == "Busy"));
+        Assert.Contains(next, r => r.View != blocker && r.Action is "Created" or "Altered");
         Assert.Equal([(209901, "1"), (209902, "2")], await SeriesAsync(s));
     }
 

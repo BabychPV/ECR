@@ -113,35 +113,10 @@ public sealed class SimulationService(
         // покладатися лише на це не можна: побудова тут іде повз кеш узагалі.
         var subject = await access.BuildProfileAsync(subjectUserId, ct).ConfigureAwait(false);
 
-        return new AccessProfile
-        {
-            // Ключ навмисно інший: якби він збігся з ключем суб'єкта, профіль
-            // симуляції дістався б справжньому користувачеві.
-            CacheKey = $"sim:{sessionId}",
-            UserId = subjectUserId,
-            SecurityStamp = subject.SecurityStamp,
-            Permissions = subject.Permissions,
-            Grants = subject.Grants,
-            Denies = subject.DeclaredDenies,
-
-            // ⚠ Ролі беруться від СУБ'ЄКТА, а не від того, хто симулює:
-            // інакше правило, обмежене роллю, показувало б не ті комірки —
-            // тобто симуляція показувала б не те, що бачить користувач, і
-            // сенс режиму зникав би (`D-96`).
-            RoleIds = subject.RoleIds,
-
-            // ⛔ Області дії (ФВ-6.14) — теж від суб'єкта: без них симуляція
-            // не бачила б прав, які роль з областю дає в своїх проєктах.
-            UnscopedRoleIds = subject.UnscopedRoleIds,
-            Scoped = subject.DeclaredScoped,
-            OwnerScopedProjectIds = subject.OwnerScopedProjectIds,
-            IsSimulation = true,
-            SimulatedForUserId = subjectUserId,
-
-            // Автором дій лишається той, хто симулює (D-86): у аудиті має
-            // стояти людина, а не роль, яку вона приміряла.
-            SimulationActorUserId = actorUserId,
-        }.ForAdministrator(subject.AdministeredProjectIds, journal: null);
+        // ⚠ The session key differs from the subject's on purpose: otherwise the simulation profile would reach the real user.
+        // Roles, scopes, owner-mode projects and participations all come from the SUBJECT (D-96, FV-6.14, D-443): «view as»
+        // gives exactly the access of the subject's real login. The actor stays the author of actions (D-86).
+        return subject.ForSimulation($"sim:{sessionId}", actorUserId);
     }
 
     /// <summary>
