@@ -175,6 +175,49 @@ public sealed class RecalculationCoveredByLaterRunTests(SqlServerFixture sql) : 
         AssertQueuedPlain(await RowAsync(skipped));
     }
 
+    /// <summary>
+    /// Review H1: a second source change merges an earlier month into the waiting cascade after the chain has read the queue and
+    /// before it parks. The merging transaction is still open, so the park waits for it - and must not take the row it finds then.
+    /// </summary>
+    /// <remarks>MUTATION: <c>ParkCoveredAsync</c> does not compare the payload - red (parked, March would be lost).</remarks>
+    [Fact]
+    public async Task Cascade_changed_between_the_read_and_the_park_is_not_parked()
+    {
+        const long document = Doc + 77;
+        await using var host = NewHost();
+        await using var merging = NewHost();
+        var chain = await ClaimCovererAsync(host);
+        var target = Target();
+        static string Body(string months) => $"{{\"documentId\":{document},\"year\":2026,\"cascadePeriods\":[{months}]}}";
+        var cascade = (await host.Queue.EnqueueAsync(
+            new JobEnqueueRequest(Code, JobLanes.Recalc, Body("202605"), target, DocumentId: document), CancellationToken.None)).JobId;
+
+        await using var change = await merging.Db.Database.BeginTransactionAsync();
+        await merging.Queue.EnqueueAsync(
+            new JobEnqueueRequest(Code, JobLanes.Recalc, Body("202603"), target, DocumentId: document), CancellationToken.None);
+
+        // Row versioning: the list still shows the body without March.
+        var read = Assert.Single(await host.Queue.ListQueuedForDocumentAsync(document, CancellationToken.None), r => r.JobId == cascade);
+        Assert.DoesNotContain("202603", read.PayloadJson, StringComparison.Ordinal);
+
+        var parking = host.Queue.ParkCoveredAsync(
+            chain, [new CoveredJob(cascade, 202605, [202605], read.PayloadJson)], CancellationToken.None);
+        await Task.Delay(TimeSpan.FromMilliseconds(500));
+        await change.CommitAsync();
+
+        Assert.Empty(await parking);
+        var row = await RowAsync(cascade);
+        AssertQueuedPlain(row);
+        Assert.Contains("202603", row!.Payload, StringComparison.Ordinal);
+
+        // The next look at the queue sees the whole cascade and may park it.
+        var again = Assert.Single(await host.Queue.ListQueuedForDocumentAsync(document, CancellationToken.None), r => r.JobId == cascade);
+        Assert.Equal(
+            [cascade],
+            await host.Queue.ParkCoveredAsync(
+                chain, [new CoveredJob(cascade, 202605, [202603, 202605], again.PayloadJson)], CancellationToken.None));
+    }
+
     /// <remarks>
     /// ✎ Огляд M1: <c>Succeeded</c> — лише за періодом, який покривна явно назвала порахованим (<see cref="IJobQueue.SettleParkedAsync"/>);
     /// решту її кінець повертає в чергу — на колишнє місце FIFO (огляд L8).

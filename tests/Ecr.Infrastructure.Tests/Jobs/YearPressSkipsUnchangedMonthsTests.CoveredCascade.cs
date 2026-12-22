@@ -4,6 +4,7 @@ using Ecr.Application.Calculations;
 using Ecr.Application.Documents;
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Workflow;
+using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Jobs;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
@@ -201,6 +202,103 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests
 
         Assert.Equal([202603, 202604, 202605, 202606], steps);
         Assert.Equal("Succeeded", (await RowAsync(cascade))!.State);
+    }
+
+    /// <summary>
+    /// Review H2: a methodology version is published while the chain runs. The chain read the versions once for its whole claim, so
+    /// it may not do the cascade's work: every month of the cascade ends with the new version.
+    /// </summary>
+    /// <remarks>MUTATION: <c>CoversCascade</c> ignores <c>SettingsChanged</c> - red (the months keep the old version).</remarks>
+    [Fact]
+    public async Task Cascade_of_a_published_version_is_never_closed_by_a_chain_with_the_old_one()
+    {
+        var (builder, document) = await ArrangeAsync();
+        _stepBudget = 600_000;
+        var published = 0m;
+        string? cascade = null;
+        _runnerFactory = at => new AfterRunRunner(
+            new JobCachedVersionRunner(
+                () => published,
+                shift => new WritingRunner(builder, _methodologyVersionId, _unitId, at, valueShift: shift)),
+            async period =>
+            {
+                if (period == 202602 && cascade is null)
+                {
+                    published = 100m;
+                    await using var host = NewHost();
+                    cascade = await Scheduler(host).EnqueueCoalescedAsync<IRecalculationJob>(
+                        CalculationTrigger.SourceCascadeTargetOf(document.DocumentId, Year),
+                        new
+                        {
+                            document.DocumentId, PeriodKey = (int?)null, Year, RecalculateSubmitted = true, SourceHop = 1,
+                            CascadePeriods = new[] { 202603, 202604, 202605, 202606 }, SettingsChanged = true,
+                        },
+                        CancellationToken.None);
+                }
+            });
+
+        await ClaimsOfPressAsync(builder, document, screen: 202601, full: true);
+
+        Assert.Equal("Succeeded", (await RowAsync(cascade!))!.State);
+        Assert.Equal(
+            [1m, 2m, 103m, 104m, 105m, 106m],
+            (await CurrentValuesAsync(builder, document.DocumentId)).Select(v => v.Value));
+    }
+
+    /// <summary>
+    /// Review M2: a cascade that a person's edit caused does not wait for the later months of a chain - it is only covered by the
+    /// step that computes its one month next.
+    /// </summary>
+    /// <remarks>MUTATION: <c>ParkAsync</c> treats it like a system cascade - red (first row).</remarks>
+    [Theory]
+    [InlineData(new[] { 202603, 202605 }, new[] { 202603, 202605 })]
+    [InlineData(new[] { 202605 }, new int[0])]
+    [InlineData(new[] { 202603 }, new int[0])]
+    public async Task Cascade_of_a_person_s_edit_does_not_wait_behind_a_chain(int[] months, int[] computedByItself)
+    {
+        var (builder, document) = await ArrangeAsync();
+        _stepBudget = 600_000;
+        string? cascade = null;
+        var parkedLater = false;
+        _runnerFactory = at => new AfterRunRunner(
+            new WritingRunner(builder, _methodologyVersionId, _unitId, at),
+            async period =>
+            {
+                if (period == 202602 && cascade is null)
+                {
+                    await using var host = NewHost();
+                    cascade = await Scheduler(host).EnqueueCoalescedAsync<IRecalculationJob>(
+                        CalculationTrigger.SourceCascadeTargetOf(document.DocumentId, Year),
+                        new
+                        {
+                            document.DocumentId, PeriodKey = (int?)null, Year, RecalculateSubmitted = true, SourceHop = 1,
+                            CascadePeriods = months, PersonEdit = true,
+                        },
+                        CancellationToken.None);
+                }
+
+                parkedLater |= period == 202604
+                               && await RowAsync(cascade!) is { State: "Queued", AvailableAt.Year: 9999 };
+            });
+
+        var steps = (await ClaimsOfPressAsync(builder, document, screen: 202601, full: true)).SelectMany(c => c).ToList();
+
+        Assert.False(parkedLater);
+        Assert.Equal("Succeeded", (await RowAsync(cascade!))!.State);
+        Assert.Equal([.. Months, .. computedByItself], steps);
+    }
+
+    /// <summary>Reads the "published version" once per job cache, as the methodology store does.</summary>
+    private sealed class JobCachedVersionRunner(Func<decimal> published, Func<decimal, ICalculationRunner> runner) : ICalculationRunner
+    {
+        public async Task<ModuleProfile> RunAsync(
+            long calculationRunId, long documentId, PeriodKey periodKey, IReadOnlyList<CalculationBindingRef> bindings,
+            IJobProgress progress, CancellationToken ct)
+        {
+            var version = await CalculationJobCache.Current!
+                .GetOrAddAsync("test|published-version", () => Task.FromResult(published()), ct);
+            return await runner(version).RunAsync(calculationRunId, documentId, periodKey, bindings, progress, ct);
+        }
     }
 
     private async Task<string> EnqueueCascadeAsync(TestDocument document, params int[] periods)

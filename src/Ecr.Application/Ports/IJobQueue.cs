@@ -454,7 +454,12 @@ public sealed record QueuedDocumentJob(
 /// integ-recalc-queue: every month of a job that covers several (a source cascade). It is closed only after the covering job has
 /// computed ALL of them; <c>null</c> - only <paramref name="PeriodKey"/>.
 /// </param>
-public sealed record CoveredJob(string JobId, int PeriodKey, IReadOnlyList<int>? Months = null);
+/// <param name="PayloadJson">
+/// The body the decision "covered" was made on: the row is parked only while it still has it (review H1 - a change merged in
+/// between could add a month the chain has already passed). <c>null</c> - not compared.
+/// </param>
+public sealed record CoveredJob(
+    string JobId, int PeriodKey, IReadOnlyList<int>? Months = null, string? PayloadJson = null);
 
 /// <summary>
 /// integ-recalc-queue: when a running chain gives up its slot between two months to a job of ANOTHER target waiting in its lane.
