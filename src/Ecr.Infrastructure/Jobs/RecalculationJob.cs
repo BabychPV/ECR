@@ -2869,7 +2869,8 @@ public sealed partial class RecalculationJob(
                         writeSubmitted: true,
                         writeApproved: request.IncludeApproved,
                         submittedWritten: submittedWritten,
-                        submittedYearWritten: submittedYearWritten)
+                        submittedYearWritten: submittedYearWritten,
+                        allowClosed: request.AllowsClosed(period))
                     .ConfigureAwait(false);
             }
             finally
@@ -3498,60 +3499,11 @@ public sealed partial class RecalculationJob(
     {
         var includeApproved = request.IncludeApproved;
 
-
-        // ⛔ B69: архівація могла початися, поки прогін рахував, — перемикання в архівованому проєкті не відбувається.
-        // ✎ P6b: і сам факт перенесення періоду в архів — у тому самому запиті (без нового звернення).
-        var project = await db.Projects
-            .AsNoTracking()
-            .Where(p => p.Id == projectId)
-            .Select(p => new
-            {
-                p.Status,
-                p.IsArchiving,
-                LastArchiveDirection = db.ArchiveRuns
-                    .Where(r => r.ProjectId == p.Id && r.Status == "Completed" && r.FromPeriodKey <= period && r.ToPeriodKey >= period)
-                    .OrderByDescending(r => r.StartedAt)
-                    .Select(r => r.Direction)
-                    .FirstOrDefault(),
-            })
-            .FirstOrDefaultAsync(ct)
-            .ConfigureAwait(false);
-        if (project is not null
-            && RecalculationWritePolicy.CheckProject(
-                project.Status, project.IsArchiving, project.LastArchiveDirection == Domain.Entities.Integration.ArchiveRun.ToArchive)
-                is var projectDenial
-            && projectDenial != RecalculationWriteDenial.None)
+        // A run with documents reads the project and the period AFTER its sheets (below): read here, a period closed while the
+        // switch waits for a sheet would still get the new results.
+        if (guards.Count == 0)
         {
-            throw RecalculationWritePolicy.Reject(
-                projectDenial, period, guards.Count > 0 ? (object?)guards[0].DocumentId : null);
-        }
-
-        // ⛔ X6-01: стан — ЕФЕКТИВНИЙ (F-08), а не збережений: прогін, що завершується між
-        // `ComputedCloseAt` і найближчою годинною задачею станів, інакше перемикав актуальність
-        // у вже закритому періоді без погодження S1.
-        // ✎ recalc-window (рішення людини 12.12): закритий для вводу місяць перемикається, доки відкрите вікно проєкту.
-        var stateRow = (await EffectiveStatesAsync(
-                    db.Periods.Where(p => p.ProjectId == projectId && p.PeriodKeyValue == period), ct)
-                .ConfigureAwait(false))
-            .FirstOrDefault();
-        var state = stateRow?.State;
-        var window = stateRow?.Window ?? RecalculationWindowState.Open;
-
-        // ⛔ Приймальна 08.11 (i7): закритий місяць ПОЗА вікном перемикається, лише коли ВСІ документи прогону мають діючий
-        // виняток за нього (у скоуп їх допустив `RefusedPeriodsAsync`); документ без винятку — та сама відмова, що й доти.
-        // У вікні винятки не потрібні — і запиту за ними немає.
-        if (state == Domain.Enums.PeriodState.Closed && window == RecalculationWindowState.Ended && guards.Count > 0)
-        {
-            var reopened = await ReopenedPeriodsAsync([.. guards.Select(g => g.DocumentId)], period, ct).ConfigureAwait(false);
-            state = Domain.Services.DocumentPeriodReopenRule.Apply(
-                Domain.Enums.PeriodState.Closed,
-                request.AllowsClosed(period) || guards.All(g => reopened.Contains((g.DocumentId, period))));
-        }
-
-        if (state is { } current
-            && RecalculationWritePolicy.Check(window, current, false) != RecalculationWriteDenial.None)
-        {
-            throw StateChanged(guards.Count > 0 ? guards[0].DocumentId : 0, period, sheetDefId: null);
+            await GuardPeriodWithoutDocumentsAsync(projectId, period, request, ct).ConfigureAwait(false);
         }
 
         // ⛔ X6-02: чекати дозволено лише перший аркуш — поки нічого не тримаємо. Далі без
@@ -3587,6 +3539,83 @@ public sealed partial class RecalculationJob(
                     throw StateChanged(guard.DocumentId, period, sheetDefId);
                 }
             }
+        }
+
+        // The same rule and the same held read as the formula write (RecalculationService): after the sheets, once nothing is
+        // left to wait for, and to the end of the switch - the results of a closed month do not change either. The real store,
+        // on this transaction: the rule must not depend on what the job was composed with. One command per document; a run has
+        // one document (a project request is split into document jobs, FanOutAsync).
+        var months = new PeriodStore(db, clock, windowDefaults, windowResolver);
+        foreach (var documentId in guards.Select(g => g.DocumentId).Distinct().Order())
+        {
+            var denial = await months
+                .HoldForRecalculationAsync(documentId, period, request.AllowsClosed(period), ct)
+                .ConfigureAwait(false);
+            if (denial != RecalculationWriteDenial.None)
+            {
+                throw RecalculationWritePolicy.ChangedMidRun(denial, documentId, period);
+            }
+        }
+    }
+
+    /// <summary>The project and the period of a run without documents, right before its switch (<see cref="GuardCompletionAsync"/>).</summary>
+    /// <remarks>
+    /// Such a run carries no results: every document of a run adds its guard in the loop that computes it, so no guard means a
+    /// project without documents. Not reachable in the product - a project request is split into document jobs whenever there is
+    /// a scheduler (<see cref="FanOutAsync"/>). The period is held here all the same, so that no switch reads it unprotected.
+    /// </remarks>
+    private async Task GuardPeriodWithoutDocumentsAsync(
+        int projectId, int period, RecalculationRequest request, CancellationToken ct)
+    {
+        // ⛔ B69: архівація могла початися, поки прогін рахував, — перемикання в архівованому проєкті не відбувається.
+        // ✎ P6b: і сам факт перенесення періоду в архів — у тому самому запиті (без нового звернення).
+        var project = await db.Projects
+            .AsNoTracking()
+            .Where(p => p.Id == projectId)
+            .Select(p => new
+            {
+                p.Status,
+                p.IsArchiving,
+                LastArchiveDirection = db.ArchiveRuns
+                    .Where(r => r.ProjectId == p.Id && r.Status == "Completed" && r.FromPeriodKey <= period && r.ToPeriodKey >= period)
+                    .OrderByDescending(r => r.StartedAt)
+                    .Select(r => r.Direction)
+                    .FirstOrDefault(),
+            })
+            .FirstOrDefaultAsync(ct)
+            .ConfigureAwait(false);
+        if (project is not null
+            && RecalculationWritePolicy.CheckProject(
+                project.Status, project.IsArchiving, project.LastArchiveDirection == Domain.Entities.Integration.ArchiveRun.ToArchive)
+                is var projectDenial
+            && projectDenial != RecalculationWriteDenial.None)
+        {
+            throw RecalculationWritePolicy.Reject(projectDenial, period);
+        }
+
+        // ⛔ X6-01: стан — ЕФЕКТИВНИЙ (F-08), а не збережений: прогін, що завершується між
+        // `ComputedCloseAt` і найближчою годинною задачею станів, інакше перемикав актуальність
+        // у вже закритому періоді без погодження S1.
+        // ✎ recalc-window (рішення людини 12.12): закритий для вводу місяць перемикається, доки відкрите вікно проєкту.
+        var months = request.AllowsClosed(period)
+            ? db.Periods.Where(p => p.ProjectId == projectId && p.PeriodKeyValue == period)
+            : db.Periods.FromSql(
+                $"SELECT * FROM doc.Period WITH (REPEATABLEREAD, ROWLOCK) WHERE ProjectId = {projectId} AND PeriodKey = {period}");
+        var stateRow = (await EffectiveStatesAsync(months, ct)
+                .ConfigureAwait(false))
+            .FirstOrDefault();
+        var state = stateRow?.State;
+        var window = stateRow?.Window ?? RecalculationWindowState.Open;
+
+        if (state == Domain.Enums.PeriodState.Closed && request.AllowsClosed(period))
+        {
+            state = Domain.Services.DocumentPeriodReopenRule.Apply(Domain.Enums.PeriodState.Closed, true);
+        }
+
+        if (state is { } current
+            && RecalculationWritePolicy.Check(window, current, false) != RecalculationWriteDenial.None)
+        {
+            throw StateChanged(0, period, sheetDefId: null);
         }
     }
 
@@ -3876,9 +3905,10 @@ public sealed partial class RecalculationJob(
             new Dictionary<string, object?>
             {
                 ["messageKey"] = "err.ECR-CALC-0409.recalcStateChanged",
-                ["documentId"] = documentId,
-                ["periodKey"] = period,
-                ["sheetDefId"] = sheetDefId,
+                // Text: the stored reason of a job keeps only strings (JobFailureText.ForStored).
+                ["documentId"] = documentId.ToString(CultureInfo.InvariantCulture),
+                ["periodKey"] = period.ToString(CultureInfo.InvariantCulture),
+                ["sheetDefId"] = sheetDefId?.ToString(CultureInfo.InvariantCulture),
             });
 
     /// <summary>Документ (скоуп), для якого <see cref="EnsureNotArchivedAsync"/> уже пройшла в цьому виконанні.</summary>
