@@ -36,7 +36,7 @@ public sealed class UsageKindsTests
             [
                 "calculationBinding", "data", "derivedUnit", "dimensionBase", "document", "fieldMap",
                 "methodologyConstant", "methodologyFormula", "methodologyOutput",
-                "methodologyRequiredInput", "methodologyRule", "methodologySubstance", "registryField",
+                "methodologyRequiredInput", "methodologyRowFilter", "methodologyRule", "methodologySubstance", "registryField",
                 "registryRule", "rowWindowMap", "sourceEntity", "templateColumn", "templateFormula", "unitConversion",
                 "validationRule",
             ],

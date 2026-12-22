@@ -686,6 +686,7 @@ public sealed class SetMethodologyModesHandler(
 /// </remarks>
 public sealed class SetMethodologyRowActivityFilterHandler(
     IMethodologyDraftStore drafts,
+    IRegistryUseStore registryUses,
     IUnitOfWork uow,
     IAccessDecisionService access,
     ICurrentUser currentUser)
@@ -719,6 +720,11 @@ public sealed class SetMethodologyRowActivityFilterHandler(
         Permits.Groups.PermitGroupRegistryGuard.RequireNotRowActivityTarget(filter);
 
         methodology.SetRowActivityFilter(string.IsNullOrWhiteSpace(filter) ? null : filter.Trim());
+
+        // fx-methodology-substance-registry-use: published versions use the filter's registry from now on.
+        await registryUses
+            .ReplaceRowFilterUsesAsync(methodologyId, RowActivityFilterSpec.TryParse(methodology.RowActivityFilter)?.RegistryCode, ct)
+            .ConfigureAwait(false);
 
         await uow.SaveChangesAsync(ct).ConfigureAwait(false);
 
