@@ -71,32 +71,58 @@ public sealed class ScriptRuntimeStoreLimitsTests(SqlServerFixture sql) : IAsync
         Assert.Equal((tables, 1), (found.Count, commands));
     }
 
-    /// <summary>All edges, and both ways through them: the second step asks about 10 000 methodologies at once.</summary>
     [Fact]
-    public async Task Every_edge_is_read_and_both_closures_are_complete()
+    public async Task Every_edge_is_read()
     {
         var first = await AddMethodologiesAsync(OverTheLimit + 1);
-        await ExecuteAsync($"""
-            INSERT INTO calc.MethodologyDependency (FromMethodologyId, ToMethodologyId)
-            SELECT m.Id, {first} FROM calc.Methodology AS m WHERE m.Code LIKE N'{_tag}%' AND m.Id <> {first}
-            """);
+        await ReadersOfAsync(first);
 
         var (edges, commands) = await ReadAsync(store => store.GetDependencyEdgesAsync(CancellationToken.None));
-        var (readers, _) = await ReadAsync(store => store.GetReaderClosureAsync([first], CancellationToken.None));
+
+        Assert.Equal((OverTheLimit, 1), (edges.Count(e => e.ToMethodologyId == first), commands));
+    }
+
+    /// <summary>
+    /// A step of 10,001 methodologies, both ways, and what is read for all of them after it. Before, the second step sent the
+    /// whole list back to the server and timed out; that is why this case says nothing about the old limit: the edges and the
+    /// chain do.
+    /// </summary>
+    [Fact]
+    public async Task A_wide_step_ends_and_the_reads_after_it_go_in_portions()
+    {
+        var doc = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync();
+        var first = await AddMethodologiesAsync(OverTheLimit + 1);
+        await ReadersOfAsync(first);
+        await ExecuteAsync($"""
+            INSERT INTO calc.MethodologyReadTable (MethodologyVersionId, TableCode)
+            SELECT v.Id, CONCAT(N'{_tag}_', m.Id) FROM calc.MethodologyVersion AS v JOIN calc.Methodology AS m ON m.Id = v.MethodologyId
+             WHERE m.Code LIKE N'{_tag}%';
+            INSERT INTO cfg.CalculationBinding (TableDefId, ColumnDefId, MethodologyId, OutputCode, MatchJson, IsActive)
+            SELECT {doc.TableDefId}, {doc.ColumnDefIds[0]}, m.Id, N'O', CONCAT(NCHAR(123), NCHAR(125)), 1
+              FROM calc.Methodology AS m WHERE m.Code LIKE N'{_tag}%'
+            """);
+
+        var (readers, readerCommands) = await ReadAsync(store => store.GetReaderClosureAsync([first], CancellationToken.None));
+        var (codes, codeCommands) = await ReadAsync(store => store.GetReadTableCodesAsync(readers, CancellationToken.None));
+        var (tables, tableCommands) = await ReadAsync(store => store.GetBoundTableDefIdsAsync(readers, CancellationToken.None));
 
         await ExecuteAsync($"""
             DELETE d FROM calc.MethodologyDependency AS d WHERE d.ToMethodologyId = {first};
             INSERT INTO calc.MethodologyDependency (FromMethodologyId, ToMethodologyId)
             SELECT {first}, m.Id FROM calc.Methodology AS m WHERE m.Code LIKE N'{_tag}%' AND m.Id <> {first}
             """);
-        var (sources, _) = await ReadAsync(store => store.GetSourceClosureAsync([first], CancellationToken.None));
+        var (sources, sourceCommands) = await ReadAsync(store => store.GetSourceClosureAsync([first], CancellationToken.None));
 
-        Assert.Equal(
-            (OverTheLimit, 1, OverTheLimit + 1, OverTheLimit + 1),
-            (edges.Count(e => e.ToMethodologyId == first), commands, readers.Count, sources.Count));
+        Assert.Equal((OverTheLimit + 1, 1), (readers.Count, readerCommands));
+        Assert.Equal((OverTheLimit + 1, 1), (sources.Count, sourceCommands));
+        Assert.Equal(OverTheLimit + 1, codes.Count);
+        Assert.Equal([doc.TableDefId], tables);
+
+        // 10,002 ids: eleven portions of a thousand at most.
+        Assert.Equal((11, 11), (codeCommands, tableCommands));
     }
 
-    /// <summary>A chain longer than the old 64 steps; a loop in it does not make the walk endless.</summary>
+    /// <summary>A chain longer than the old 64 steps, in one command; a loop in it does not make the walk endless.</summary>
     [Fact]
     public async Task A_long_chain_of_readers_is_walked_to_its_end()
     {
@@ -108,9 +134,9 @@ public sealed class ScriptRuntimeStoreLimitsTests(SqlServerFixture sql) : IAsync
             SELECT b.Id, a.Id FROM m AS a JOIN m AS b ON b.N = a.N + 1 OR (a.N = {Chain} AND b.N = 1)
             """);
 
-        var (readers, _) = await ReadAsync(store => store.GetReaderClosureAsync([first], CancellationToken.None));
+        var (readers, commands) = await ReadAsync(store => store.GetReaderClosureAsync([first], CancellationToken.None));
 
-        Assert.Equal(Chain, readers.Count);
+        Assert.Equal((Chain, 1), (readers.Count, commands));
     }
 
     [Fact]
@@ -133,6 +159,12 @@ public sealed class ScriptRuntimeStoreLimitsTests(SqlServerFixture sql) : IAsync
     }
 
     // ───────────────────────────── helpers ─────────────────────────────
+
+    /// <summary>Every other methodology of this test reads the results of the given one.</summary>
+    private Task ReadersOfAsync(int methodology) => ExecuteAsync($"""
+        INSERT INTO calc.MethodologyDependency (FromMethodologyId, ToMethodologyId)
+        SELECT m.Id, {methodology} FROM calc.Methodology AS m WHERE m.Code LIKE N'{_tag}%' AND m.Id <> {methodology}
+        """);
 
     /// <summary>Methodologies with one retired version each (the store reads published and retired ones); the smallest id.</summary>
     private async Task<int> AddMethodologiesAsync(int count)
