@@ -2,6 +2,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.Entities.Security;
 using Ecr.Domain.Entities.Workflow;
@@ -106,15 +107,17 @@ public sealed class MonthMirrorRowsApiTests(SqlServerFixture sql)
 
     /// <summary>
     /// A sheet copy has its own rows: adding or deleting a row on it does not touch the rows of the original with the same
-    /// key, in any month.
+    /// key, in any month, an approved one included. The journal names the row of the copy only.
     /// </summary>
     /// <param name="delete">The row is deleted on the copy; otherwise it is added there.</param>
+    /// <param name="approved">November of the original is approved.</param>
     [Theory]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "fx-row-delete-on-copy")]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task Row_of_a_sheet_copy_is_added_and_deleted_without_touching_the_original(bool delete)
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    public async Task Row_of_a_sheet_copy_is_added_and_deleted_without_touching_the_original(bool delete, bool approved)
     {
         var s = await ArrangeAsync(instanceMonths: [1, 10, 11]).ConfigureAwait(true);
         var (app, client) = await BootAsync(s, flag: true).ConfigureAwait(true);
@@ -124,6 +127,16 @@ public sealed class MonthMirrorRowsApiTests(SqlServerFixture sql)
         if (delete)
         {
             await ExpectAsync(app, HttpStatusCode.Created, PostRowAsync(client, s, Oct, "SAMEKEY")).ConfigureAwait(true);
+            if (approved)
+            {
+                await using var states = s.Builder.CreateContext();
+                var state = new ApprovalState(s.Doc.DocumentId, s.Doc.SheetDefId, 202611);
+                state.Submit(userId: 1, Now);
+                state.Approve(userId: 1, Now);
+                states.ApprovalStates.Add(state);
+                await states.SaveChangesAsync().ConfigureAwait(true);
+            }
+
             await ExpectAsync(app, HttpStatusCode.OK, client.DeleteAsync(CopyRowUri(s, copy.Instance, "SAMEKEY"))).ConfigureAwait(true);
         }
         else
@@ -143,6 +156,13 @@ public sealed class MonthMirrorRowsApiTests(SqlServerFixture sql)
 
         Assert.Equal(delete ? [202601, 202610, 202611] : [], alive.Where(r => !r.OnCopy).Select(r => r.PeriodKeyValue).Order());
         Assert.Equal(delete ? 0 : 1, alive.Count(r => r.OnCopy));
+
+        var action = (byte)(delete ? RowChangeAction.Deleted : RowChangeAction.Added);
+        var journal = await db.Database.SqlQuery<long>($"""
+            SELECT TableInstanceId AS Value FROM aud.RowChange
+            WHERE DocumentId = {s.Doc.DocumentId} AND RowKey = N'SAMEKEY' AND Action = {action}
+            """).ToListAsync().ConfigureAwait(true);
+        Assert.Equal([copy.Instance], journal);
     }
 
     /// <summary>

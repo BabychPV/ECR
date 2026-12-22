@@ -28,6 +28,7 @@ export const ConsistencyRuleCodes = [
   'CALC_PERIOD_MIXED_RUNS',
   'CALC_ORPHAN_CURRENT_RESULT',
   'CALC_DUPLICATE_SOURCE_ROW',
+  'CALC_SUBJECT_FAILED_AFTER_CURRENT',
 ] as const;
 
 /** A rule code known to the client. */
@@ -80,6 +81,8 @@ export function ruleLabel(code: string): string {
       return t('consistency.rule.CALC_ORPHAN_CURRENT_RESULT');
     case 'CALC_DUPLICATE_SOURCE_ROW': // hardcode-ok: server rule code
       return t('consistency.rule.CALC_DUPLICATE_SOURCE_ROW');
+    case 'CALC_SUBJECT_FAILED_AFTER_CURRENT': // hardcode-ok: server rule code
+      return t('consistency.rule.CALC_SUBJECT_FAILED_AFTER_CURRENT');
     default:
       return code;
   }

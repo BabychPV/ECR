@@ -5054,7 +5054,7 @@ public sealed class NotFoundException(string errorCode, string message)
 | `ECR-DOC-0422` | 422 | склад документа порушує `SheetGroupRule` |
 | `ECR-ROW-0404` | 404 | рядок не знайдено |
 | `ECR-ROW-0409` | 409 | рядок із таким `RowKey` уже існує в цьому екземплярі |
-| `ECR-CELL-0409` | 409 | конфлікт `baseVersion`; у `Extensions2.conflicts` — перелік. ✎ 2026-12-22: комірка, що лежить у рядку ІНШОГО місяця (місячна колонка, спільна колонка року), звіряється за значенням, яке бачила людина, — `cells[].expected: { value }` у `PATCH …/cells` і `PUT …/permit-history/splits` (сире значення зрізу, `null` — було порожньо): інше збережене значення — той самий конфлікт; без `expected` така комірка відхиляється (`err.ECR-CELL-0409.reloadPage`, без `conflicts`). Для решти комірок вирішує версія рядка, `expected` необов'язкове. Лише `UserEdit`: імпорт та інтеграція — без змін |
+| `ECR-CELL-0409` | 409 | конфлікт `baseVersion`; у `Extensions2.conflicts` — перелік. ✎ 2026-12-22: комірка, що лежить у рядку ІНШОГО місяця (місячна колонка, спільна колонка року), звіряється за значенням, яке бачила людина, — `cells[].expected: { value }` у `PATCH …/cells` і `PUT …/permit-history/splits` (сире значення зрізу, `null` — було порожньо): інше збережене значення — той самий конфлікт; без `expected` така комірка відхиляється (`err.ECR-CELL-0409.reloadPage`, без `conflicts`). Для решти комірок вирішує версія рядка, `expected` необов'язкове. Стосується `UserEdit` та `Import` (імпорт звіряє зі значенням, показаним у перегляді; комірка, змінена після експорту, — у `rejected` і `overwritable` перегляду); інтеграція — без змін |
 | `ECR-CELL-0422` | 422 | значення не відповідає типу, обов'язковості або довіднику |
 | `ECR-CELL-4221` | 422 | спроба записати в обчислену комірку |
 | `ECR-CELL-4222` | 422 | значення поза межами реєстру або дії дозволу |
@@ -5802,6 +5802,7 @@ public sealed class NotFoundException(string errorCode, string message)
 | `POST` | `/api/v1/calc-subjects/{id}/inputs` | `Integration.Manage` і `Calculation.ManageSourceBinding` (integ-pi-source-wizard lane 5, «Add input from PI»: джерело потоку з ролей сутності, решта конфігурації без змін; колонки перевіряються як при зміні потоку) | 7 |
 | `GET` | `/api/v1/calc-subjects/{id}/periods` | `Calculation.View` (стани періодів суб'єкта; 404 — невідомий суб'єкт) | 5 |
 | `GET` | `/api/v1/calc-subjects/{id}/periods/{periodKey}/results` | `Calculation.View` (актуальні результати періоду, ≤ 5000 рядків, `truncated`) | 5 |
+| `GET` | `/api/v1/calc-subjects/{id}/periods/{periodKey}/rejections` | `Calculation.View` (✎ sync-months-outside-project: rejected rows of the last finished run of the month, ≤ 1000, each with its reason — the missing source document or the rule) | 5 |
 | `POST` | `/api/v1/calc-subjects/{id}/periods/{periodKey}/run` | `Calculation.Recalculate` (`202 JobAcceptedResponse`, злита задача `ICalcSubjectRunJob`; 409 — період погоджено) | 5 |
 | `POST` | `/api/v1/calc-subjects/{id}/periods/{periodKey}/approve` | `Document.ApproveAny` (погодження періоду; 409 — уже погоджено або ще не пораховано) | 5 |
 | `POST` | `/api/v1/calc-subjects/{id}/periods/{periodKey}/reopen` | `Calculation.ReopenSubjectPeriod` (✎ project-window §7.6: погоджений місяць знову відкритий; причина обов'язкова; 409 — не погоджено, немає проєкту-власника, вікно власника закрите або він в архіві) | 5 |
