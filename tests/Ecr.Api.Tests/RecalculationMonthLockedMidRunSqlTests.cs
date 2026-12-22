@@ -97,6 +97,91 @@ public sealed class RecalculationMonthLockedMidRunSqlTests(SqlServerFixture sql,
         Assert.Equal(atEvent, end);
     }
 
+    /// <summary>
+    /// The rule of what may be written stays as it was: a closed month inside an OPEN project window is recalculated; a
+    /// project that started archiving is not.
+    /// </summary>
+    /// <param name="archive">Archiving starts; <c>false</c> - the period closes, the window is open.</param>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Closing_inside_an_open_window_does_not_stop_the_write_and_archiving_does(bool archive)
+    {
+        var world = await ArrangeAsync();
+        await ExecuteAsync(string.Create(
+            CultureInfo.InvariantCulture,
+            $"UPDATE doc.Project SET PeriodStart = '{Year}-01-01', PeriodEnd = '{Year}-12-31', WindowOffsetDays = 30 WHERE Id = {world.Doc.ProjectId}"));
+        await using var provider = Provider();
+        await provider.GetRequiredService<ITemplateLayoutRegistry>().RefreshAsync(CancellationToken.None);
+        await PressAsync(provider, world, 0, new Hook((_, _) => false, () => Task.CompletedTask));
+        await EditInputAsync(world, Target, 1000m);
+
+        var hook = new Hook((step, done) => step == Target && !done, async () => await (archive
+            ? ExecuteAsync(string.Create(CultureInfo.InvariantCulture, $"UPDATE doc.Project SET IsArchiving = 1 WHERE Id = {world.Doc.ProjectId}"))
+            : CloseAsync(world)));
+        var outcome = await PressAsync(provider, world, 0, hook);
+        output.WriteLine($"archive {archive}: {outcome}, end {await FormulaAsync(world, Target)}");
+
+        Assert.True(hook.Fired);
+        Assert.Equal(archive ? Target * 3m : 3000m, await FormulaAsync(world, Target));
+    }
+
+    /// <summary>
+    /// While the formula cells are being written, closing the period waits for the commit (here: its lock times out), and
+    /// another writer of the same period does not (the lock is shared).
+    /// </summary>
+    [Fact]
+    public async Task Closing_waits_for_the_formula_write_and_another_writer_does_not()
+    {
+        var world = await ArrangeAsync();
+        await using var provider = Provider();
+        await provider.GetRequiredService<ITemplateLayoutRegistry>().RefreshAsync(CancellationToken.None);
+        var row = string.Create(CultureInfo.InvariantCulture, $"WHERE ProjectId = {world.Doc.ProjectId} AND PeriodKey = {Period(Target)}");
+        var tries = new List<(string Kind, int Error)>();
+        var watching = true;
+        using (new SqlClientCommandCounter(new CommandTally(), command =>
+        {
+            if (watching && command.CommandText is { } text && text.Contains("MERGE doc.CellValue", StringComparison.OrdinalIgnoreCase)
+                && command.Transaction is not null)
+            {
+                watching = false;
+                tries.Add(("close", TryNow($"SELECT 1 FROM doc.Period WITH (UPDLOCK, ROWLOCK) {row}; UPDATE doc.Period SET State = State {row}")));
+                tries.Add(("write", TryNow($"SELECT 1 FROM doc.Period WITH (REPEATABLEREAD, ROWLOCK) {row}")));
+            }
+
+            return false;
+        }))
+        {
+            await PressAsync(provider, world, 0, new Hook((step, done) => step == Target && !done, () =>
+            {
+                watching = true;
+                return Task.CompletedTask;
+            }));
+        }
+
+        output.WriteLine(string.Join("; ", tries));
+        Assert.Contains(("close", 1222), tries);
+        Assert.DoesNotContain(tries, t => t.Kind == "write" && t.Error != 0);
+    }
+
+    /// <summary>Runs a statement in its own transaction without waiting for locks; the SQL error number or 0.</summary>
+    private int TryNow(string statement)
+    {
+        using var connection = new SqlConnection(sql.ConnectionString);
+        connection.Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "SET LOCK_TIMEOUT 200; BEGIN TRANSACTION; " + statement + "; ROLLBACK;";
+        try
+        {
+            command.ExecuteNonQuery();
+            return 0;
+        }
+        catch (SqlException refused)
+        {
+            return refused.Number;
+        }
+    }
+
     /// <summary>Enqueues the whole-document press and runs it as the worker: claim, lease bound, fenced complete/continue.</summary>
     private static async Task<string> PressAsync(ServiceProvider provider, World world, int budget, Hook hook)
     {
@@ -141,10 +226,10 @@ public sealed class RecalculationMonthLockedMidRunSqlTests(SqlServerFixture sql,
                 Assert.True(await queue.ContinueAsync(
                     claimed.Claim, next.PayloadJson, next.Delay, next.SettleThrough, CancellationToken.None));
             }
-            catch (ConcurrencyConflictException refused)
+            catch (Exception refused) when (refused is ConcurrencyConflictException or BusinessRuleException)
             {
                 Assert.True(await queue.CompleteAsync(claimed.Claim, CancellationToken.None));
-                return $"refused {refused.ErrorCode}";
+                return $"refused {JobRetryPolicy.ErrorCodeOf(refused)}";
             }
         }
     }
