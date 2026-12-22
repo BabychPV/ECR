@@ -7,7 +7,7 @@ import { operatorsFor } from '../tableQuery';
 /** integ-table-filter-sort: усі ключі `grid.query.*` з коду є в сіді трьома мовами з тими самими підстановками; en без кирилиці. */
 const seed = readSeedSql();
 const dir = path.resolve(process.cwd(), 'src', 'features', 'grid');
-const sources = ['TableQueryBar.tsx', 'GridStatusBar.tsx', 'DocumentGrid.tsx'].map((f) => readFileSync(path.join(dir, f), 'utf8')).join('\n');
+const sources = ['TableQueryBar.tsx', 'GridStatusBar.tsx', 'DocumentGrid.tsx', 'paging/useServerQuery.ts'].map((f) => readFileSync(path.join(dir, f), 'utf8')).join('\n');
 
 const literal = [...sources.matchAll(/t\(\s*'(grid\.query\.[A-Za-z.]+)'/g), ...sources.matchAll(/'(grid\.query\.[A-Za-z]+)'/g)].map((m) => m[1]!);
 const ops = (['number', 'text', 'date', 'set', 'bool'] as const).flatMap((k) => operatorsFor(k)).map((op) => `grid.query.op.${op}`);
