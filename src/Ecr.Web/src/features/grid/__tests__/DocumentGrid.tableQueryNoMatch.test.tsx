@@ -14,10 +14,15 @@ import { DocumentGrid } from '@/features/grid/DocumentGrid';
  */
 
 type Source = readonly { __rowKey?: string }[];
+type Col = { readonly prop?: unknown };
 
 vi.mock('@revolist/react-datagrid', () => ({
-  RevoGrid: (props: { source?: Source }) => (
-    <div data-testid="revogrid-stub" data-order={(props.source ?? []).map((r) => r.__rowKey).join(',')} />
+  RevoGrid: (props: { source?: Source; columns?: readonly Col[] }) => (
+    <div
+      data-testid="revogrid-stub"
+      data-order={(props.source ?? []).map((r) => r.__rowKey).join(',')}
+      data-columns={(props.columns ?? []).map((c) => String(c.prop)).join(',')}
+    />
   ),
 }));
 
@@ -148,6 +153,14 @@ describe('DocumentGrid: a filter that matches nothing', () => {
     fireEvent.click(refresh);
     await waitFor(() => expect(noMatch()).not.toBeNull());
     expect(document.querySelector('[data-table-query-bar] [data-tq-chip]')).not.toBeNull();
+  });
+
+  it.each([['100', ''], ['9', 'r3']])('A >= %s: the row label column stays when no shown row has a label', async (v, shown) => {
+    const labelled = { ...slice, rows: slice.rows.map((row) => ({ ...row, label: row.rowKey === 'r3' ? null : `L-${row.rowKey}` })) };
+    stored(v);
+    show(false, labelled);
+    await waitFor(() => { expect(document.querySelector('[data-tq-count]')).not.toBeNull(); expect(order()).toBe(shown); });
+    expect(screen.getByTestId('revogrid-stub').getAttribute('data-columns')).toBe('__rowLabel,A,N');
   });
 
   it('the row limit counts the rows of the table, not the shown ones', async () => {
