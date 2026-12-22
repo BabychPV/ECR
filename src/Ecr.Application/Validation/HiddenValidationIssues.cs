@@ -44,6 +44,25 @@ public static class HiddenValidationIssues
         ColumnCode: null,
         BlocksSave: false);
 
+    /// <summary>Rule code of <see cref="HiddenWarning"/>.</summary>
+    public const string HiddenWarningCode = "HIDDEN-WARNING";
+
+    /// <summary>
+    /// One note for the warnings of a refused submit that the submitter may not read: they still need his confirmation. No number, place
+    /// or text of them.
+    /// </summary>
+    /// <param name="language">Language of the reader.</param>
+    /// <remarks>Its own code: <see cref="IsPlaceholder"/> is about the note that says the submit is blocked, and this one does not.</remarks>
+    public static ValidationMessage HiddenWarning(string language) => new(
+        ValidationSeverity.Warning,
+        HiddenWarningCode,
+        ValidationMessageTemplates.Render(ValidationMessageTemplates.HiddenWarning, language, new Dictionary<string, string>()),
+        TableDefId: 0,
+        RowKey: null,
+        ColumnCode: null,
+        BlocksSave: false,
+        MessageKey: ValidationMessageTemplates.HiddenWarning);
+
     /// <summary>
     /// ✎ P-1204-ISSUES-FINAL (issues-dedup-gates AC-0): ключ каталогу, яким знахідка називає свій ВИД клієнту (<c>messageKey</c> у
     /// відповіді): власний ключ повідомлення двигуна/воріт; знеособлене «приховане» (<see cref="IsPlaceholder"/>) не має
