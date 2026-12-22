@@ -5,7 +5,7 @@ import type { TableSliceDto } from '@/api/types';
 import { loadedPages, missedWhileHidden, storePage, touchPages, writeCountOf, type SliceAddress } from './pageCache';
 import { fetchRowsPage, type SliceFrame, type SlicePage } from './pageFetch';
 import { composeSlice, pagesOfRange } from './pagedSource';
-import { createPageLoader } from './pageLoader';
+import { createPageLoader, type PageLoader } from './pageLoader';
 import { frameQueryOptions } from './pagedRows';
 
 /** Rows assumed visible until the grid reports its first viewport (two screens of a `70vh` dense grid). */
@@ -66,8 +66,11 @@ export function usePagedSlice(
     });
   }, [client, at]);
 
-  const loader = useMemo(
-    () =>
+  // ⛔ The loader is created by the effect that disposes it, never by `useMemo`: StrictMode (dev, the e2e stand) and a reconnected
+  // subtree run the effect cleanup and then the effect again on the SAME render - a memoised loader stayed disposed and no page
+  // was ever read again (placeholders forever).
+  const makeLoader = useCallback(
+    (): PageLoader =>
       createPageLoader({
         isLoaded: (n) => {
           const current = frameRef.current;
@@ -92,19 +95,31 @@ export function usePagedSlice(
       }),
     [client, at, documentId],
   );
-  useEffect(() => () => loader.dispose(), [loader]);
-
+  const loaderRef = useRef<PageLoader | null>(null);
   const viewport = useRef<{ first: number; last: number }>({ first: 0, last: FirstViewportRows - 1 });
+  useEffect(() => {
+    const created = makeLoader();
+    loaderRef.current = created;
+    // A new loader (another table, or the effect re-run) gets the current viewport at once.
+    const current = frameRef.current;
+    if (current !== undefined && !hiddenRef.current) {
+      created.onViewport(viewport.current.first, viewport.current.last, current.pageRows, current.totalRows);
+    }
+    return () => {
+      created.dispose();
+      if (loaderRef.current === created) loaderRef.current = null;
+    };
+  }, [makeLoader]);
 
   const onViewport = useCallback(
     (first: number, last: number) => {
       viewport.current = { first, last };
       const current = frameRef.current;
       if (current === undefined || hiddenRef.current) return;
-      loader.onViewport(first, last, current.pageRows, current.totalRows);
+      loaderRef.current?.onViewport(first, last, current.pageRows, current.totalRows);
       touchPages(client, at, current.rowsetToken, pagesOfRange(first, last, current.pageRows, current.totalRows));
     },
-    [loader, client, at],
+    [client, at],
   );
 
   // The frame changed (open, re-read, another rowset or length) or the grid was shown: the same viewport against the frame.
@@ -121,13 +136,13 @@ export function usePagedSlice(
       return;
     }
     if (frameData === undefined) return;
-    loader.onViewport(viewport.current.first, viewport.current.last, frameData.pageRows, frameData.totalRows);
-  }, [frameData, loader, hidden, client, at, refetchFrame]);
+    loaderRef.current?.onViewport(viewport.current.first, viewport.current.last, frameData.pageRows, frameData.totalRows);
+  }, [frameData, hidden, client, at, refetchFrame]);
 
   // A page became stale or left the cache: ask again for what the viewport still needs (no request when all is loaded).
   useEffect(() => {
-    if (pagesVersion > 0 && !hiddenRef.current) loader.refresh();
-  }, [pagesVersion, loader]);
+    if (pagesVersion > 0 && !hiddenRef.current) loaderRef.current?.refresh();
+  }, [pagesVersion]);
 
   const composed = useMemo(() => {
     if (frameData === undefined) return { data: undefined, complete: false };
