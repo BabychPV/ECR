@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using Ecr.Application.Permits.Validity;
 using Ecr.Application.Ports;
 using Ecr.Application.Security;
 using Ecr.Domain.Abstractions;
@@ -271,14 +272,15 @@ public sealed class DeleteRowHandler(
     /// fx-shared-value-edit-in-approved-month: a shared (non-month) value of the row belongs to every month of the year, so one
     /// approved month refuses to erase it with the row, as it refuses to edit it. The statuses are read under the sheet locks.
     /// </summary>
-    /// <remarks>⚠ No read when no month is approved. The answer is the one of a value of a locked month, without the column.</remarks>
+    /// <remarks>⚠ No read when no month is approved. The answer names the approved months, never the column.</remarks>
     private async Task EnsureNoSharedValueOfApprovedMonthAsync(
         List<ColumnDef> columns, List<TableInstanceRef> instances, Dictionary<int, DocumentStatus> statuses,
         IReadOnlyList<int>? periodsOfYear, RowKey key, int sheetDefId, EditDecision rowDecision, CancellationToken ct)
     {
-        if (periodsOfYear is null
-            || !periodsOfYear.Any(p => DependentMonthsRule.Blocks(statuses[p])
-                                       && rowDecision.ApprovedBeforeRow?.Contains((sheetDefId, p)) != true))
+        var approved = (periodsOfYear ?? [])
+            .Where(p => DependentMonthsRule.Blocks(statuses[p]) && rowDecision.ApprovedBeforeRow?.Contains((sheetDefId, p)) != true)
+            .ToList();
+        if (approved.Count == 0)
         {
             return;
         }
@@ -297,7 +299,14 @@ public sealed class DeleteRowHandler(
         if (addresses.Count > 0
             && (await cells.ReadCellsAsync(addresses, ct).ConfigureAwait(false)).Values.Any(v => v is { IsEmpty: false, IsCalculated: false }))
         {
-            throw NotDeletable("err.ECR-ROW-0409.monthDataLocked");
+            throw new Errors.BusinessRuleException(
+                "ECR-ROW-0409",
+                "The row cannot be deleted: approved months show its shared values.",
+                new Dictionary<string, object?>
+                {
+                    ["messageKey"] = "err.ECR-ROW-0409.sharedValueOfApprovedMonths",
+                    ["months"] = PermitMonthCoverage.DescribePeriods(approved),
+                });
         }
     }
 

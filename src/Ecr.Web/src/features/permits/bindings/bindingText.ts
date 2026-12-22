@@ -1,4 +1,5 @@
 import { t } from '@/shared/i18n';
+import type { PermitPreviewWarning } from '../api/bindingsTypes';
 import type { NoPermitReason, WarningKind } from './bindingModel';
 
 /*
@@ -21,7 +22,7 @@ export function reasonText(kind: NoPermitReason): string {
   }
 }
 
-export function warningText(kind: WarningKind): string {
+export function warningText(kind: WarningKind, args?: PermitPreviewWarning['args']): string {
   switch (kind) {
     case 'inactive':
       return t('permits.sheetBinding.warning.inactive');
@@ -50,7 +51,9 @@ export function warningText(kind: WarningKind): string {
     case 'cellNotFromPermit':
       return t('permits.sheetBinding.warning.cellNotFromPermit');
     case 'approvedMonths':
-      return t('permits.sheetBinding.warning.approvedMonths');
+      return args?.count === undefined || args.months === undefined
+        ? t('permits.sheetBinding.warning.approvedMonths')
+        : t('permits.sheetBinding.warning.approvedMonthsNamed', { count: args.count, months: args.months });
     case 'periodUnknown':
       return t('permits.sheetBinding.warning.periodUnknown');
     case 'periodClosed':

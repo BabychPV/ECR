@@ -133,6 +133,9 @@ public static partial class EcrConfigurationValidation
         ("Jobs:Recalculation:StepBudgetMs", 0),
         ("Jobs:Recalculation:YieldToQueuedAfterMs", 0),
 
+        // Unwritten formula cells one step may hold in memory: zero would refuse every recalculation.
+        (Ecr.Application.Recalculation.FormulaWriteDeferral.MaxCellsKey, 1),
+
         // ✎ PERF-04 (D-564d): місця воркера Api — від одного.
         (Infrastructure.Jobs.JobWorkerOptions.ApiMaxConcurrencyKey, 1),
         (Infrastructure.Jobs.JobWorkerOptions.InteractiveReservedConcurrencyKey, 1),
