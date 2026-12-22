@@ -91,20 +91,31 @@ SELECT * FROM #w ORDER BY Changes DESC, CASE WHEN WidthAfter > TablesAfter THEN 
 -- 3. Control: table references really written in the text of each generated view (template, stable, month views; both branches).
 --    A reference to arc.v_Calc*Eff is several tables (4 for the bindings), the generator counts 4 for each; the server's own limit is 256.
 --    Stable views have NO table check in their generator, only a column check (1000).
-IF @countText = 1
-    SELECT o.name AS ViewName,
-           CASE WHEN d.txt LIKE N'%rpt.usp_GenerateStableViews%' THEN 'stable'
-                WHEN d.txt LIKE N'%rpt.usp_GenerateTemplateViews%' THEN 'template' ELSE 'month / other' END AS Kind,
-           (SELECT COUNT(*) FROM sys.columns AS cc WHERE cc.object_id = o.object_id) AS ViewColumns,
-           refs.Refs + 3 * eff.Eff AS TablesInText, LEN(d.txt) AS TextLength
-      FROM sys.views AS o
-     CROSS APPLY (SELECT OBJECT_DEFINITION(o.object_id) COLLATE Latin1_General_BIN2 AS txt) AS d
-     CROSS APPLY (SELECT SUM((DATALENGTH(d.txt) - DATALENGTH(REPLACE(d.txt, p.v, N''))) / DATALENGTH(p.v)) AS Refs
-                    FROM (VALUES (N'FROM doc.'), (N'JOIN doc.'), (N'FROM arc.'), (N'JOIN arc.'), (N'FROM cfg.'), (N'JOIN cfg.'),
-                                 (N'FROM calc.'), (N'JOIN calc.'), (N'FROM wf.'), (N'JOIN wf.'), (N'FROM rpt.'), (N'JOIN rpt.'),
-                                 (N'FROM dic.'), (N'JOIN dic.')) AS p(v)) AS refs
-     CROSS APPLY (SELECT (DATALENGTH(d.txt) - DATALENGTH(REPLACE(d.txt, N' arc.v_Calc', N''))) / DATALENGTH(N' arc.v_Calc') AS Eff) AS eff
-     WHERE o.schema_id = SCHEMA_ID(N'rpt') AND d.txt LIKE N'%rpt.usp_Generate%'
-     ORDER BY TablesInText DESC, o.name;
+IF OBJECT_ID('tempdb..#v') IS NOT NULL DROP TABLE #v;
 
+-- The texts go to a temporary table first: an aggregate over an outer reference and a second column is refused (Msg 8124).
+SELECT o.object_id AS ViewId, o.name AS ViewName, OBJECT_DEFINITION(o.object_id) COLLATE Latin1_General_BIN2 AS txt
+  INTO #v
+  FROM sys.views AS o
+ WHERE @countText = 1 AND o.schema_id = SCHEMA_ID(N'rpt');
+
+IF @countText = 1
+    WITH counted AS (
+        SELECT v.ViewId, SUM((DATALENGTH(v.txt) - DATALENGTH(REPLACE(v.txt, p.pattern, N''))) / DATALENGTH(p.pattern) * p.weight) AS TablesInText
+          FROM #v AS v
+         CROSS JOIN (VALUES (N'FROM doc.', 1), (N'JOIN doc.', 1), (N'FROM arc.', 1), (N'JOIN arc.', 1), (N'FROM cfg.', 1), (N'JOIN cfg.', 1),
+                            (N'FROM calc.', 1), (N'JOIN calc.', 1), (N'FROM wf.', 1), (N'JOIN wf.', 1), (N'FROM rpt.', 1), (N'JOIN rpt.', 1),
+                            (N'FROM dic.', 1), (N'JOIN dic.', 1), (N' arc.v_Calc', 3)) AS p(pattern, weight)
+         GROUP BY v.ViewId)
+    SELECT v.ViewName,
+           CASE WHEN v.txt LIKE N'%rpt.usp_GenerateStableViews%' THEN 'stable'
+                WHEN v.txt LIKE N'%rpt.usp_GenerateTemplateViews%' THEN 'template' ELSE 'month / other' END AS Kind,
+           (SELECT COUNT(*) FROM sys.columns AS cc WHERE cc.object_id = v.ViewId) AS ViewColumns,
+           c.TablesInText, LEN(v.txt) AS TextLength
+      FROM #v AS v
+      JOIN counted AS c ON c.ViewId = v.ViewId
+     WHERE v.txt LIKE N'%rpt.usp_Generate%'
+     ORDER BY c.TablesInText DESC, v.ViewName;
+
+DROP TABLE #v;
 DROP TABLE #w;
