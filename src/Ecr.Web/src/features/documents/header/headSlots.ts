@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from 'react';
+import { useLayoutEffect, useSyncExternalStore } from 'react';
 
 /**
  * ✎ doc-header-redesign (layout v5, row 3): places in the document header for elements that live in other chunks —
@@ -7,9 +7,9 @@ import { useSyncExternalStore } from 'react';
  * (the header chunk is still loading, a separate render in tests), the owner draws in its own place, as before.
  */
 /** ✎ doc-head-a2: `strip` — the place of the month strip in the document title row (`PageHeader` of the page). */
-export type HeadSlotName = 'header' | 'inspector' | 'inspectorBelow' | 'strip';
+export type HeadSlotName = 'header' | 'headerTools' | 'inspector' | 'strip';
 
-const slots: Record<HeadSlotName, HTMLElement | null> = { header: null, inspector: null, inspectorBelow: null, strip: null };
+const slots: Record<HeadSlotName, HTMLElement | null> = { header: null, headerTools: null, inspector: null, strip: null };
 const listeners = new Set<() => void>();
 
 function setSlot(name: HeadSlotName, element: HTMLElement | null): void {
@@ -22,8 +22,11 @@ function setSlot(name: HeadSlotName, element: HTMLElement | null): void {
 export const headSlotRef = {
   header: (element: HTMLElement | null): void => setSlot('header', element),
   inspector: (element: HTMLElement | null): void => setSlot('inspector', element),
-  /** ✎ fx-sheet-header-ui: "Discussion · History" — a row UNDER the action buttons, on the right. */
-  inspectorBelow: (element: HTMLElement | null): void => setSlot('inspectorBelow', element),
+  /**
+   * ✎ fx-doc-discussion-history-placement (owner 21.12, 22.12; replaces 19.12 "under the Approve buttons"): "Discussion · History" at
+   * the right end of the "Document header" row. A document without that row has them next to Issues (`useHeaderRow`).
+   */
+  headerTools: (element: HTMLElement | null): void => setSlot('headerTools', element),
   strip: (element: HTMLElement | null): void => setSlot('strip', element),
 } as const;
 
@@ -41,4 +44,41 @@ export function useHeadSlot(name: HeadSlotName): HTMLElement | null {
     () => slots[name],
     () => null,
   );
+}
+
+/**
+ * Whether the document has the "Document header" row: `pending` - its fields are still being read, `null` - nobody has said
+ * (no `DocumentHeaderPanel` on the page). While it is `pending`, "Discussion · History" are not drawn: they would appear in one place
+ * and jump to the other.
+ */
+export type HeaderRowState = 'pending' | 'present' | 'absent';
+
+let headerRow: HeaderRowState | null = null;
+
+export function publishHeaderRow(state: HeaderRowState | null): void {
+  if (headerRow === state) return;
+  headerRow = state;
+  for (const listener of listeners) listener();
+}
+
+export function useHeaderRow(): HeaderRowState | null {
+  return useSyncExternalStore(
+    subscribe,
+    () => headerRow,
+    () => null,
+  );
+}
+
+/** Suspense fallback of `DocumentHeaderPanel`: the row is not known yet, and nothing is drawn. */
+export function HeaderRowPending(): null {
+  useLayoutEffect(() => {
+    publishHeaderRow('pending');
+
+    // The panel's chunk did not arrive: nobody else will answer, so the buttons must not wait for ever.
+    return () => {
+      if (headerRow === 'pending') publishHeaderRow(null);
+    };
+  }, []);
+
+  return null;
 }

@@ -309,16 +309,13 @@
   flex: none;
 }
 
-/* Межа між «Issues» і діями (колонка дій + рядок «Discussion · History» під ними). */
-.ecr-doc-head .ecr-doc-tools + .ecr-doc-right {
-  padding-inline-start: var(--mantine-spacing-xs);
-  border-inline-start: 1px solid var(--ecr-border);
-}
-
+/*
+ * ✎ fx-doc-discussion-history-placement (owner 22.12: «Issues» alone in the middle behind a vertical line): no divider — «Issues»
+ * stands right after the status texts, the actions stay at the right edge.
+ */
 .ecr-head-tools-inspector {
   display: flex;
   flex: none;
-  justify-content: flex-end;
 }
 
 .ecr-head-tools-inspector :is(button, a) {
@@ -328,47 +325,53 @@
 .ecr-head-tools-inspector:empty {
   display: none;
 }
-/*
- * ✎ fx-sheet-header-ui (людина, live b89: «перенеси Discussion і History під кнопки Approve»): праворуч — колонка з двох рядків:
- * кнопки дій (Return for edits / More / Approve), під ними — «Discussion · History», вирівняні праворуч. Верх колонки — верх ряду
- * (стан і Issues стоять на лінії кнопок дій, а не посередині двоповерхової колонки). Підказки подання (.ecr-submit-hints, поза
- * потоком) тепер під ЦІЛОЮ колонкою, а не під кнопкою подання: не накладаються на рядок «Discussion · History».
- */
+
 .ecr-doc-right {
-  position: relative;
   display: flex;
   flex: none;
-  flex-direction: column;
-  align-items: flex-end;
+  justify-content: flex-end;
   align-self: flex-start;
-  gap: calc(var(--mantine-spacing-xs) / 4);
+  margin-inline-start: auto;
   min-width: 0;
   max-width: 100%;
 }
 
-/* Сталa ширина колонки (як була в блоку дій): % у min-width вкладеного блоку не розв'язується від колонки без ширини. */
+/* Сталa ширина місця дій: % у min-width вкладеного блоку не розв'язується від колонки без ширини. */
 @media (min-width: 1181px) {
   .ecr-doc-head .ecr-doc-right {
     min-width: min(calc(22rem * var(--ecr-fs, 1)), 100%);
   }
+
+  /*
+   * The left part gives way down to the tools themselves; narrower than that the actions go to the next line as a whole (a large
+   * text size with an open panel). A document without a «Document header» row has three buttons here instead of one.
+   */
+  .ecr-doc-head div.ecr-doc-left {
+    flex: 1 1 calc(9rem * var(--ecr-fs, 1));
+  }
+
+  .ecr-doc-head div.ecr-doc-left:has([data-discussion-trigger]) {
+    flex-basis: calc(13rem * var(--ecr-fs, 1));
+  }
+
+  /* No room: «Discussion» keeps its icon and its number, the name stays for the screen reader and in the hint. */
+  @container doc-status (max-width: 40rem) {
+    .ecr-doc-tools [data-discussion-trigger] .mantine-Button-label {
+      display: none;
+    }
+
+    .ecr-doc-tools [data-discussion-trigger] .mantine-Button-section:first-child {
+      margin-inline-end: 0;
+    }
+  }
 }
 
 .ecr-doc-right > div.ecr-doc-actions {
-  position: static;
-  /* На всю ширину колонки: кнопки притиснуті праворуч (justify-content), блок дій не міняє x між місяцями. */
-  align-self: stretch;
+  /* На всю ширину місця: кнопки притиснуті праворуч (justify-content), блок дій не міняє x між місяцями. */
+  flex: 1 1 auto;
   min-height: 2.125rem;
   align-items: center;
-}
-
-.ecr-doc-below {
-  display: flex;
   justify-content: flex-end;
-  max-width: 100%;
-}
-
-.ecr-doc-below:has(> .ecr-head-tools-inspector:empty) {
-  display: none;
 }
 
 div[data-testid='document-toolbar'] {
@@ -378,7 +381,6 @@ div[data-testid='document-toolbar'] {
 .ecr-doc-head .ecr-doc-tools {
   min-height: 2.125rem;
   align-items: center;
-  align-self: flex-start;
 }
 
 /* ── Рядки з причиною ─────────────────────────────────────────────────────────────────────────────────────────── */
@@ -457,13 +459,22 @@ div[data-testid='document-toolbar'] {
 }
 
 .ecr-head-header-row {
+  display: flex;
+  align-items: center;
+  gap: var(--mantine-spacing-md);
   width: 100%;
   min-width: 0;
   text-align: start;
 }
 
-.ecr-head-header-row:empty {
+/* No header fields: no row, no gap. */
+.ecr-head-header-row:not(:has([data-testid='document-header-toggle'])) {
   display: none;
+}
+
+.ecr-head-header-toggle {
+  flex: 1 1 0;
+  min-width: 0;
 }
 
 .ecr-head-header-row h2 {
@@ -513,8 +524,11 @@ div[data-testid='document-toolbar'] {
     flex-shrink: 0;
   }
 
-  /* Стан тісно — спершу ховається підсумок заповнення (без уламків); місяць, стан і хто/коли лишаються. */
-  @container doc-status (max-width: 560px) {
+  /*
+   * Стан тісно — спершу ховається підсумок заповнення (без уламків); місяць, стан і хто/коли лишаються. Межа — за лівою частиною,
+   * у якій тепер стоїть і «Issues» (~160 px): 900 px самого стану (`documentToolbar.css`) = 1060 px частини.
+   */
+  @container doc-status (max-width: 1060px) {
     .ecr-doc-head div.ecr-doc-status > [data-testid='document-progress'] {
       display: none;
     }
