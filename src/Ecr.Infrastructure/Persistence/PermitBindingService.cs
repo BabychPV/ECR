@@ -301,7 +301,7 @@ public sealed partial class PermitBindingService(
     /// <inheritdoc />
     public async Task<PermitRefreshResult> RefreshAsync(
         long documentId, PeriodKey periodKey, long tableInstanceId, PermitBindingView view, PermitBindingPlan plan, CancellationToken ct,
-        int? actorUserId = null)
+        int? actorUserId = null, Func<string, int, bool>? isProtected = null)
     {
         var author = actorUserId ?? SystemUserId;
         ArgumentNullException.ThrowIfNull(view);
@@ -343,7 +343,7 @@ public sealed partial class PermitBindingService(
                 documentId, periodKey, tableInstanceId, view, plan.Rows, existingKeys, warnings, changed, ct, author)
             .ConfigureAwait(false);
         var updated = await UpdateExistingAsync(
-                documentId, periodKey, tableInstanceId, view, plan.Rows, existing, warnings, changed, ct, author)
+                documentId, periodKey, tableInstanceId, view, plan.Rows, existing, warnings, changed, ct, author, isProtected)
             .ConfigureAwait(false);
 
         return new PermitRefreshResult(added, updated, removed, warnings, changed);
@@ -366,7 +366,8 @@ public sealed partial class PermitBindingService(
         List<PermitBindingIssue> warnings,
         List<(long RowId, int ColumnId)> changed,
         CancellationToken ct,
-        int author = SystemUserId)
+        int author = SystemUserId,
+        Func<string, int, bool>? isProtected = null)
     {
         var live = existing.Where(r => !r.IsDeleted).ToDictionary(r => r.Key, r => r.Id, StringComparer.Ordinal);
         var targets = plan.Rows.Where(p => live.ContainsKey(p.RowKey)).ToList();
@@ -407,6 +408,7 @@ public sealed partial class PermitBindingService(
         var audits = new List<CellChangeRecord>();
         var touchedRows = new HashSet<long>();
         var notFromPermit = 0;
+        var ofApprovedMonth = 0;
 
         foreach (var target in targets)
         {
@@ -449,6 +451,13 @@ public sealed partial class PermitBindingService(
                     continue;
                 }
 
+                // fx-shared-value-edit-in-approved-month: a value that an approved month shows stays as it was approved.
+                if (isProtected?.Invoke(target.RowKey, column.Id) == true)
+                {
+                    ofApprovedMonth++;
+                    continue;
+                }
+
                 if (desired is null)
                 {
                     deletes.Add(address);
@@ -473,6 +482,13 @@ public sealed partial class PermitBindingService(
             warnings.Add(Warning(
                 "binding.warning.cellNotFromPermit",
                 $"{notFromPermit} комірок не оновлено: їхня остання зміна не від дозволу."));
+        }
+
+        if (ofApprovedMonth > 0)
+        {
+            warnings.Add(Warning(
+                "binding.warning.approvedMonths",
+                $"{ofApprovedMonth} комірок не оновлено: місяці року, які їх показують, затверджено."));
         }
 
         if (audits.Count == 0)

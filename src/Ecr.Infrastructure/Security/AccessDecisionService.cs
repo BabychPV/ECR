@@ -2237,7 +2237,12 @@ public sealed class AccessDecisionService(
         var annualText = false;
         var annualRelaxed = false;
         var dependentInput = false;
-        if (slice.Annual is { } annual && !column.IsMonthColumn && !column.IsComputed)
+
+        // fx-shared-value-edit-in-approved-month: a manual value over the formula of a shared column. Where the computed values
+        // of a year have one owner too, it is one value for all months, so the year governs it as an entered one.
+        var sharedManual = column.IsComputed && !ignoreColumnFlags && !newRow && slice.RoutesComputed
+                           && slice.Overrides.Overridable(rowKey, column);
+        if (slice.Annual is { } annual && !column.IsMonthColumn && (!column.IsComputed || sharedManual))
         {
             shared = annual.Context;
             annualPeriods = annual.Periods;
@@ -2247,7 +2252,7 @@ public sealed class AccessDecisionService(
             // (`DependentMonthsRule`), ПІСЛЯ решти причин. Стан періоду (агрегат Open/Grace/Closed) — як був.
             // ⚠ Не для кольору/«стерти» (`ignoreColumnFlags`: колір числа не змінює, видалення рядка — за агрегатом)
             // і не для комірок НОВОГО рядка (створення рядка лишається на річному агрегаті).
-            if (!ignoreColumnFlags && !newRow && slice.Dependents.Reads(slice.TableDefId, column.Id))
+            if (!ignoreColumnFlags && !newRow && !sharedManual && slice.Dependents.Reads(slice.TableDefId, column.Id))
             {
                 dependentInput = true;
 
@@ -2520,6 +2525,9 @@ public sealed class AccessDecisionService(
         /// іншим власником перевіряється за періодом ВЛАСНИКА, а не періодом екземпляра запиту.
         /// </summary>
         public bool RoutesOwnership { get; init; }
+
+        /// <summary>A computed shared value of the year has one owner too (the year layout; not a sheet copy).</summary>
+        public bool RoutesComputed { get; init; }
 
         /// <summary>✎ D-461: які комірки зрізу можна замінити ручним значенням (за формулою чи наявною позначкою).</summary>
         public FormulaOverrideFacts Overrides { get; init; } = FormulaOverrideFacts.None;
@@ -3136,6 +3144,8 @@ public sealed class AccessDecisionService(
                     MonthShared = monthShared,
                     Annual = annual,
                     RoutesOwnership = annualRouting,
+                    RoutesComputed = annualRouting && sheetKey.SheetCopyId is null
+                                     && monthRouter!.RoutesComputedVersion(snapshot.TemplateVersionId),
                     LockedRows = LockedRowsOf(lockedRows, sheetKey.SheetCopyId, sheetCode, instanceTableCode),
                     Dependents = dependents,
                     ApprovedMonths = approvedMonths,
