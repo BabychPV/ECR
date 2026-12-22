@@ -8,6 +8,7 @@ import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { UseQueryResult } from '@tanstack/react-query';
 import { apiFetch, EcrApiError, isSessionClosed, type RequiredInputCell } from '@/api/client';
 import { usePagedSlice } from './paging/usePagedSlice';
+import { rowLabelsOf } from './paging/pageFetch';
 import { usePagedTotals } from './paging/usePagedTotals';
 import { useServerQuery } from './paging/useServerQuery';
 import { loadedSliceOf, PlaceholderCellClass, sliceForRows } from './paging/pagedRows';
@@ -429,10 +430,9 @@ interface DocumentGridProps {
  * technical keys would take width from the data while explaining nothing.
  */
 function hasRowLabels(slice: TableSliceDto): boolean {
-  const labeled = (rows: TableSliceDto['rows']): boolean => rows.some((row) => row.label !== null && row.label.length > 0);
-
-  // ✎ Paging: in a server view a labelled row may be loaded by the view only.
-  return labeled(wholeTableOf(slice).rows) || labeled(slice.rows);
+  // ✎ Paging: the server says it of the whole table when it is opened (`hasRowLabels` of the frame): the column does not appear while
+  // scrolling. Without its word (a whole slice, an older server) — by the rows, which are then all here.
+  return rowLabelsOf(slice) ?? wholeTableOf(slice).rows.some((row) => row.label !== null && row.label.length > 0);
 }
 
 /**
@@ -1664,15 +1664,17 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   const totalsData = useDeferredValue(baseView);
   // ✎ Paging: local sums are exact only over the whole table. Until every row is here the totals are the server's (own request after
   // the first screen, own edits added on top); ⛔ a sum of the loaded pages is never shown - a wrong number, not a partial one.
-  const serverTotals = usePagedTotals(documentId, tableInstanceId, periodKey, paged.frame.data, hidden);
-  // ⛔ A filtered long table: the server's totals are of the WHOLE table, and `POST …/query` returns none — said so, not shown as the filter's.
-  const totalsHidden = filteringManual || (longTable && !serverQuery.failed && tableQuery.filters.length > 0);
-  const totalsStatus = serverTotals === null ? 'local' : totalsHidden ? 'unavailable' : paged.complete ? 'local' : serverTotals.status;
+  // ✎ A filtered long table: the totals of ITS data rows, which the caption says (`totalsCaption`) — never the whole table's without a word.
+  const filteredView = serverQuery.view !== null && serverQuery.view.query.filters.length > 0 ? serverQuery.view : null;
+  const serverTotals = usePagedTotals(documentId, tableInstanceId, periodKey, paged.frame.data, hidden, filteredView);
+  // The "manual values" filter knows only the loaded rows: no totals of it.
+  const totalsStatus = serverTotals === null ? 'local' : filteringManual ? 'unavailable' : paged.complete && filteredView === null ? 'local' : serverTotals.status;
   const totals = useMemo<ReadonlyMap<string, ColumnTotal>>(() => {
     if (totalsStatus === 'local') return totalsData === undefined ? new Map() : columnTotals(totalsData, { pending, overrides });
 
-    return (totalsStatus === 'ready' && fullSlice !== undefined ? serverTotals?.view?.(fullSlice, pending, overrides) : undefined) ?? new Map();
-  }, [totalsStatus, serverTotals, totalsData, fullSlice, pending, overrides]);
+    const loaded = filteredView === null ? fullSlice : paged.view;
+    return (totalsStatus === 'ready' && loaded !== undefined ? serverTotals?.view?.(loaded, pending, overrides) : undefined) ?? new Map();
+  }, [totalsStatus, serverTotals, totalsData, filteredView, fullSlice, paged.view, pending, overrides]);
 
   // ⛔ `P2`: columns do NOT depend on the totals map directly. It is needed only by the totals cell
   // tooltip, and a new map (deferred computation, every edit) would rebuild
@@ -1705,17 +1707,18 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
     [longTable, serverQuery.staleCount, baseView, view, tableQuery, deferredPending, queryEngine],
   );
   const shownSum = useMemo(() => {
-    // A long table: only the loaded rows could be summed — a wrong number, not a partial one.
-    if (view === undefined || queryView.result === null || longTable) return null;
+    if (view === undefined || queryView.result === null) return null;
     const code = [...tableQuery.filters.map((f) => f.col), ...tableQuery.sort.map((x) => x.col)].find((c) =>
       view.columns.some((column) => column.code === c && isTotalableColumn(column)),
     );
     const column = view.columns.find((item) => item.code === code);
     if (column === undefined) return null;
-    const total = totalOfColumn(view, column, { pending: deferredPending, overrides });
+    // A long table: the server's sum (summing the loaded rows would give a wrong number, not a partial one).
+    const total = longTable ? totals.get(column.code) : totalOfColumn(view, column, { pending: deferredPending, overrides });
+    if (longTable && total === undefined) return null;
 
     return { header: column.header, sum: total?.sum ?? '0', shown: queryView.result.matched, total: queryView.result.total };
-  }, [longTable, view, queryView.result, tableQuery, deferredPending, overrides]);
+  }, [longTable, totals, view, queryView.result, tableQuery, deferredPending, overrides]);
   queryContextRef.current = {
     pending,
     overrides,
@@ -1727,8 +1730,10 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   const totalsRef = useRef(totals);
   totalsRef.current = totals;
   const totalsNote = totalsStatus === 'loading' ? t('grid.totalsLoading') : totalsStatus === 'unavailable' ? t('grid.totalsUnavailable') : null;
+  const filteredCount = filteredView === null ? null : t('grid.query.count', { shown: filteredView.result.matched, total: filteredView.result.total });
+  const totalsCaption = totalsNote ?? (filteredCount === null ? t('grid.totalsRowLabel') : `${t('grid.totalsRowLabel')} · ${filteredCount}`);
   const totalsNoteRef = useRef(totalsNote);
-  totalsNoteRef.current = totalsNote;
+  totalsNoteRef.current = totalsNote ?? filteredCount;
   const totalsView = useMemo<TotalsView>(
     () => ({ get: (code) => totalsRef.current.get(code), note: () => totalsNoteRef.current }),
     [],
@@ -2070,11 +2075,11 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
             totalsRow(
               data,
               totals,
-              totalsNote ?? t('grid.totalsRowLabel'),
+              totalsCaption,
               hasRowLabels(data) ? RowLabelProp : null,
             ),
           ],
-    [data, totals, totalsStatus, totalsNote],
+    [data, totals, totalsStatus, totalsCaption],
   );
 
   /**

@@ -4,12 +4,12 @@ import { queryKeys } from '@/api/queryKeys';
 import type { CompactRowsPageDto } from '@/api/types';
 import type { QueryView } from './usePagedSlice';
 import { KeyedView, evict, syncFrame, touchPages, updatePagesWithRows, writeCountOf, writePage, type SliceAddress } from './pageCache';
-import { base, pageOf } from './pageFetch';
+import { pageOf } from './pageFetch';
 
 let keyedSeq = 0;
 
 function askRows(documentId: number, at: SliceAddress, rowKeys: readonly string[], signal: AbortSignal | null = null): Promise<CompactRowsPageDto> {
-  return apiFetch<CompactRowsPageDto>(`${base(documentId, at.tableInstanceId)}/rows/by-keys`, {
+  return apiFetch<CompactRowsPageDto>(`/api/v1/documents/${String(documentId)}/tables/${String(at.tableInstanceId)}/rows/by-keys`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ rowKeys }),

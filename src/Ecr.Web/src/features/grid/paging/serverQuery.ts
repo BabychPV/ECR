@@ -4,21 +4,61 @@ import { queryKeys } from '@/api/queryKeys';
 import type { components } from '@/api/schema';
 import type { TableSliceDto } from '@/api/types';
 import { whenEditsSaved } from '../settleEdits';
-import type { QueryContext, QueryResult, TableQuery } from '../tableQuery';
+import { isDataRow, type QueryContext, type QueryResult, type TableQuery } from '../tableQuery';
+import type { ServerTotals } from '../totalsWatermark';
 import { dropView, type SliceAddress } from './pageCache';
+import type { TotalsSource } from './pagedTotals';
 import type { SliceFrame } from './pageFetch';
 import { clearView, hatchAfterEdit, viewStateOf } from './viewState';
 
 export type ColumnDistinctDto = components['schemas']['ColumnDistinctDto'];
-type TableQueryResultDto = components['schemas']['TableQueryResultDto'];
+/** ⚠ `totals`/`watermark` are the server's since PR 4 `aab3db511`; the generated contract gets them with its next regeneration. */
+type TableQueryResultDto = components['schemas']['TableQueryResultDto'] & { readonly totals?: ServerTotals['columns']; readonly watermark?: string | null };
 
 /** One «Apply» on the server: the order with the counts, or the query without conditions on columns the reader no longer sees. */
 export type QueryOutcome =
-  | { readonly kind: 'view'; readonly result: QueryResult }
+  | { readonly kind: 'view'; readonly result: QueryResult; readonly totals: ServerTotals | undefined }
   | { readonly kind: 'columnsGone'; readonly query: TableQuery; readonly columns: readonly string[] };
 
 const ColumnGoneKey = 'err.ECR-REQ-0422.tableQueryColumn';
-const tableUrl = (documentId: number, at: SliceAddress): string => `/api/v1/documents/${String(documentId)}/tables/${String(at.tableInstanceId)}`;
+
+function askQuery(documentId: number, at: SliceAddress, query: TableQuery, signal: AbortSignal): Promise<TableQueryResultDto> {
+  return apiFetch<TableQueryResultDto>(`/api/v1/documents/${String(documentId)}/tables/${String(at.tableInstanceId)}/query`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(query),
+    signal,
+  });
+}
+
+const totalsOf = (dto: TableQueryResultDto): ServerTotals | undefined =>
+  dto.totals === undefined ? undefined : { columns: dto.totals, watermark: dto.watermark ?? null };
+
+/**
+ * Totals of a filtered view: the matching DATA rows (not the group and balance rows the whole table's totals count). They come with the
+ * Apply; after a re-read of the table (recalculated numbers) or a `null` watermark they are asked for again. ⛔ The view itself stays as
+ * applied: an answer whose rows are not the rows on the screen (an edit moved one across the condition) gives no totals until «Refresh».
+ */
+export function viewTotals(documentId: number, at: SliceAddress, query: TableQuery, seed: ServerTotals | undefined, order: () => readonly string[]): TotalsSource {
+  let known: { readonly order: readonly string[]; readonly keys: ReadonlySet<string> } | null = null;
+  const shown = (): ReadonlySet<string> => {
+    const now = order();
+    if (known?.order !== now) known = { order: now, keys: new Set(now) };
+
+    return known.keys;
+  };
+
+  return {
+    ...(seed === undefined ? {} : { seed }),
+    read: async (signal) => {
+      const dto = await askQuery(documentId, at, query, signal);
+      const keys = shown();
+
+      return dto.rowKeys.length === keys.size && dto.rowKeys.every((rowKey) => keys.has(rowKey)) ? (totalsOf(dto) ?? null) : null;
+    },
+    covers: (row) => isDataRow(row) && shown().has(row.rowKey),
+  };
+}
 
 /**
  * DESIGN-doc-server-paging §2: filter and sort of a table longer than one page - ONE `POST …/query` per Apply, sort click or Refresh.
@@ -31,15 +71,11 @@ export async function runQuery(client: QueryClient, documentId: number, at: Slic
   if (gone.length > 0) return { kind: 'columnsGone', query: without(query, gone), columns: gone };
 
   try {
-    const dto = await apiFetch<TableQueryResultDto>(`${tableUrl(documentId, at)}/query`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(query),
-      signal,
-    });
+    const dto = await askQuery(documentId, at, query, signal);
 
     return {
       kind: 'view',
+      totals: totalsOf(dto),
       result: {
         order: dto.rowKeys,
         matched: dto.matched,
@@ -74,9 +110,21 @@ function without(query: TableQuery, columns: readonly string[]): TableQuery {
   };
 }
 
-/** The set filter list of a long table: the most frequent values of the WHOLE column (`truncated` - there are more). */
-export function readDistinct(documentId: number, at: SliceAddress, columnCode: string): Promise<ColumnDistinctDto> {
-  return apiFetch<ColumnDistinctDto>(`${tableUrl(documentId, at)}/columns/${encodeURIComponent(columnCode)}/distinct`);
+/**
+ * The set filter list of a long table: the most frequent values of the WHOLE column (`truncated` - there are more). With `search` - the
+ * values (labels of a lookup) that contain it; in the body, because the text may be document data.
+ */
+export function readDistinct(documentId: number, at: SliceAddress, columnCode: string, search: string, signal: AbortSignal): Promise<ColumnDistinctDto> {
+  if (search === '') {
+    return apiFetch<ColumnDistinctDto>(`/api/v1/documents/${String(documentId)}/tables/${String(at.tableInstanceId)}/columns/${encodeURIComponent(columnCode)}/distinct`, { signal });
+  }
+
+  return apiFetch<ColumnDistinctDto>(`/api/v1/documents/${String(documentId)}/tables/${String(at.tableInstanceId)}/columns/${encodeURIComponent(columnCode)}/distinct`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ search }),
+    signal,
+  });
 }
 
 /** ⛔ The server filters what is SAVED: unsaved edits go first; a refused save is named and the filter does not run. */

@@ -1,15 +1,26 @@
 import type { QueryClient } from '@tanstack/react-query';
 import { apiFetch, EcrApiError } from '@/api/client';
-import type { components } from '@/api/schema';
 import type { ColumnDto, RowDto, TableSliceDto } from '@/api/types';
 import { addendOf, isTotalableColumn, scaledOf, unscale, type ColumnTotal, type TotalsEdit } from '../gridTotals';
 import { effectiveDefault } from '../rowDefaults';
 import { columnIndexOf, rowIndexOf } from '../rowIndex';
-import { isSettled, nextTotals, totalsWithDeltas, versionOrder, type TotalsDelta } from '../totalsWatermark';
+import { isSettled, nextTotals, totalsWithDeltas, versionOrder, type ServerTotals, type TotalsDelta } from '../totalsWatermark';
 import { ownEditsOf } from './ownEdits';
 import type { SliceAddress } from './pageCache';
 
-type TableTotalsDto = components['schemas']['TableTotalsDto'];
+/** Where the totals come from: the whole table (`tableTotals`) or the rows of a filtered view (`serverQuery.viewTotals`). */
+export interface TotalsSource {
+  /** `null` - the server's rows are no longer the rows on the screen: no totals for them until the table is read or queried again. */
+  readonly read: (signal: AbortSignal) => Promise<ServerTotals | null>;
+  /** Totals that came with the rows: the first request is saved. */
+  readonly seed?: ServerTotals;
+  /** The rows the sums are over; not set - all. An own edit elsewhere is no part of them. */
+  readonly covers?: (row: RowDto) => boolean;
+}
+
+export const tableTotals = (documentId: number, at: SliceAddress): TotalsSource => ({
+  read: (signal) => apiFetch<ServerTotals>(`/api/v1/documents/${String(documentId)}/tables/${String(at.tableInstanceId)}/totals`, { signal }),
+});
 
 /** `loading` - no settled totals yet; `unavailable` - refused or failed: said so, never shown as 0. */
 export type TotalsStatus = 'loading' | 'ready' | 'unavailable';
@@ -34,8 +45,9 @@ export const TotalsRetryMs = [2_000, 4_000, 8_000, 16_000, 30_000, 30_000] as co
  * One rule for asking again: every re-read of the table (its frame - a settled recalculation, Refresh, another rowset) replaces the
  * request in flight and starts the retries over. An own save does not: it is a delta until a watermark covers it.
  */
-export function createPagedTotals(client: QueryClient, documentId: number, at: SliceAddress, onChange: (status: TotalsStatus) => void): PagedTotals {
-  let settled: TableTotalsDto | undefined;
+export function createPagedTotals(client: QueryClient, at: SliceAddress, source: TotalsSource, onChange: (status: TotalsStatus) => void): PagedTotals {
+  const covers = source.covers ?? (() => true);
+  let settled: ServerTotals | undefined;
   let status: TotalsStatus = 'loading';
   let asked: object | null = null;
   let request: AbortController | null = null;
@@ -52,7 +64,7 @@ export function createPagedTotals(client: QueryClient, documentId: number, at: S
     onChange(next);
   };
 
-  const send = (attempt: number): void => {
+  const send = (attempt: number, seed?: ServerTotals): void => {
     cancel();
     const own = new AbortController();
     request = own;
@@ -66,42 +78,49 @@ export function createPagedTotals(client: QueryClient, documentId: number, at: S
     };
     timer = setTimeout(() => again(true, false), TotalsTimeoutMs);
 
-    apiFetch<TableTotalsDto>(`/api/v1/documents/${String(documentId)}/tables/${String(at.tableInstanceId)}/totals`, { signal: own.signal }).then(
-      (answer) => {
-        if (request !== own) return;
-        if (!isSettled(answer)) {
-          again(false, false);
-          return;
-        }
-        cancel();
-        settled = nextTotals(settled, answer);
-        const mark = versionOrder(settled.watermark ?? '');
-        const edits = ownEditsOf(client, at);
-        edits.splice(0, edits.length, ...edits.filter((edit) => versionOrder(edit.after.rowVersion) > mark));
-        show('ready');
-      },
-      (error: unknown) => {
-        const code = error instanceof EcrApiError ? error.problem.status : 0;
-        again(true, code >= 400 && code < 500 && code !== 429);
-      },
-    );
+    const land = (answer: ServerTotals | null): void => {
+      if (request !== own) return;
+      if (answer === null) {
+        again(true, true);
+        return;
+      }
+      if (!isSettled(answer)) {
+        again(false, false);
+        return;
+      }
+      cancel();
+      settled = nextTotals(settled, answer);
+      const mark = versionOrder(settled.watermark ?? '');
+      const edits = ownEditsOf(client, at);
+      edits.splice(0, edits.length, ...edits.filter((edit) => versionOrder(edit.after.rowVersion) > mark));
+      show('ready');
+    };
+    if (seed !== undefined) {
+      land(seed);
+      return;
+    }
+    source.read(own.signal).then(land, (error: unknown) => {
+      const code = error instanceof EcrApiError ? error.problem.status : 0;
+      again(true, code >= 400 && code < 500 && code !== 429);
+    });
   };
 
   return {
     ask(frame) {
       if (asked === frame) return;
+      const seed = asked === null ? source.seed : undefined;
       asked = frame;
       if (status === 'unavailable') {
         settled = undefined;
         show('loading');
       }
-      send(0);
+      send(0, seed);
     },
     stop: cancel,
     view(slice, pending, overrides) {
       if (settled === undefined) return new Map();
-      const saved = ownEditsOf(client, at).flatMap((edit) => deltaOf(edit.column, shownValue(edit.before, edit.column), shownValue(edit.after, edit.column), edit.after.rowVersion));
-      const shown = totalsWithDeltas(settled.columns, settled.watermark, [...saved, ...unsavedDeltas(slice, pending, overrides)]);
+      const saved = ownEditsOf(client, at).filter((edit) => covers(edit.after)).flatMap((edit) => deltaOf(edit.column, shownValue(edit.before, edit.column), shownValue(edit.after, edit.column), edit.after.rowVersion));
+      const shown = totalsWithDeltas(settled.columns, settled.watermark, [...saved, ...unsavedDeltas(slice, pending, overrides, covers)]);
       for (const code of shown.keys()) if (!columnIndexOf(slice).has(code)) shown.delete(code);
 
       return shown;
@@ -113,7 +132,7 @@ export function createPagedTotals(client: QueryClient, documentId: number, at: S
 const NotSaved = '//////////8=';
 
 /** Edits over the cached rows (`pendingStore`, confirmed values) against those rows; a saved edit is in the row already - no delta. */
-function unsavedDeltas(slice: TableSliceDto, pending: ReadonlyMap<string, TotalsEdit>, overrides: ReadonlyMap<string, unknown>): TotalsDelta[] {
+function unsavedDeltas(slice: TableSliceDto, pending: ReadonlyMap<string, TotalsEdit>, overrides: ReadonlyMap<string, unknown>, covers: (row: RowDto) => boolean): TotalsDelta[] {
   const values = new Map<string, unknown>(overrides);
   for (const [key, edit] of pending) values.set(key, edit.value);
   const rows = rowIndexOf(slice);
@@ -124,7 +143,7 @@ function unsavedDeltas(slice: TableSliceDto, pending: ReadonlyMap<string, Totals
     const row = rows.get(key.slice(0, split));
     const column = columns.get(key.slice(split + 1));
 
-    return row === undefined || column === undefined ? [] : deltaOf(column, shownValue(row, column), value, NotSaved);
+    return row === undefined || column === undefined || !covers(row) ? [] : deltaOf(column, shownValue(row, column), value, NotSaved);
   });
 }
 

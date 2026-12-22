@@ -6,6 +6,7 @@ import { t } from '@/shared/i18n';
 import { showApiError, showWarning } from '@/shared/ui/notify';
 import type { QueryContext, QueryResult, TableQuery } from '../tableQuery';
 import { isEmptyQuery } from '../tableQueryBasics';
+import type { ServerTotals } from '../totalsWatermark';
 import { ViewPrefix } from './pageCache';
 import type { SliceFrame } from './pageFetch';
 import type { QueryView } from './usePagedSlice';
@@ -13,9 +14,11 @@ import type { QueryView } from './usePagedSlice';
 type Module = typeof import('./serverQuery');
 const load = (): Promise<Module> => import('./serverQuery');
 
-interface Applied extends QueryView {
+export interface Applied extends QueryView {
   readonly query: TableQuery;
   readonly result: QueryResult;
+  /** Totals of its data rows, as they came with the Apply. */
+  readonly totals: ServerTotals | undefined;
 }
 
 export interface ServerQuery {
@@ -36,7 +39,7 @@ export interface ServerQuery {
   readonly refresh: () => void;
   /** Apply, a sort click, a removed condition: unsaved edits are saved first, a refused save leaves the query as it was. */
   readonly change: (next: TableQuery) => void;
-  readonly distinct: (columnCode: string) => ReturnType<Module['readDistinct']>;
+  readonly distinct: (columnCode: string, search: string, signal: AbortSignal) => ReturnType<Module['readDistinct']>;
   /** An own row added while a view is shown goes to its end, as in the local engine. */
   readonly append: (rowKey: string) => void;
 }
@@ -111,6 +114,7 @@ export function useServerQuery(
           onGone: drop,
           query: JSON.parse(text) as TableQuery,
           result: outcome.result,
+          totals: outcome.totals,
         });
       })
       .catch((error: unknown) => {
@@ -136,7 +140,10 @@ export function useServerQuery(
   const refresh = useCallback(() => {
     void load().then((module) => module.afterSaving(() => setSeq((n) => n + 1)), showApiError);
   }, []);
-  const distinct = useCallback((columnCode: string) => load().then((module) => module.readDistinct(documentId, at, columnCode)), [documentId, at]);
+  const distinct = useCallback(
+    (columnCode: string, search: string, signal: AbortSignal) => load().then((module) => module.readDistinct(documentId, at, columnCode, search, signal)),
+    [documentId, at],
+  );
   const append = useCallback((rowKey: string) => setView((now) => (now === null ? null : { ...now, order: [...now.order, rowKey] })), []);
 
   const mark = useCallback(

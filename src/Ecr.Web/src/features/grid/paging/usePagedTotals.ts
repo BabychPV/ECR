@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import type { SliceFrame } from './pageFetch';
 import type { PagedTotals, TotalsStatus } from './pagedTotals';
+import type { Applied } from './useServerQuery';
 
 export interface PagedTotalsState {
   readonly status: TotalsStatus;
@@ -11,13 +12,16 @@ export interface PagedTotalsState {
 const Loading: PagedTotalsState = { status: 'loading', view: null };
 
 /**
- * Server totals of a table longer than one page; `null` - the table fits one page, its totals are summed here (`gridTotals.ts`).
+ * Server totals of a table longer than one page, `view` - of the rows of a filtered view (its own totals, by the same rules); `null` - the table fits one page, its totals are summed here (`gridTotals.ts`).
  * The work is in a lazy chunk (`pagedTotals.ts`), asked for after the first screen is painted.
  */
-export function usePagedTotals(documentId: number, tableInstanceId: number, periodKey: number, frame: SliceFrame | undefined, hidden: boolean): PagedTotalsState | null {
+export function usePagedTotals(documentId: number, tableInstanceId: number, periodKey: number, frame: SliceFrame | undefined, hidden: boolean, view: Applied | null): PagedTotalsState | null {
   const client = useQueryClient();
   const long = frame !== undefined && frame.totalRows > frame.pageRows;
-  const key = `${String(tableInstanceId)}:${String(periodKey)}`;
+  const token = view?.token ?? '';
+  const key = `${String(tableInstanceId)}:${String(periodKey)}:${token}`;
+  const viewRef = useRef(view);
+  viewRef.current = view;
   const [state, setState] = useState<PagedTotalsState & { readonly key: string }>({ ...Loading, key });
   const engine = useRef<PagedTotals | null>(null);
   // A hidden grid asks nothing; shown again, it asks if the table was read meanwhile (`ask` skips a read it already asked for).
@@ -27,10 +31,16 @@ export function usePagedTotals(documentId: number, tableInstanceId: number, peri
   useEffect(() => {
     if (!long) return undefined;
     let live = true;
-    void import('./pagedTotals').then(
-      ({ createPagedTotals }) => {
+    const applied = viewRef.current;
+    const at = { tableInstanceId, periodKey };
+    void Promise.all([import('./pagedTotals'), applied === null ? null : import('./serverQuery')]).then(
+      ([{ createPagedTotals, tableTotals }, queries]) => {
         if (!live) return;
-        const made = createPagedTotals(client, documentId, { tableInstanceId, periodKey }, (status) => {
+        const source =
+          applied === null || queries === null
+            ? tableTotals(documentId, at)
+            : queries.viewTotals(documentId, at, applied.query, applied.totals, () => viewRef.current?.order ?? applied.order);
+        const made = createPagedTotals(client, at, source, (status) => {
           setState({ key, status, view: made.view });
         });
         engine.current = made;

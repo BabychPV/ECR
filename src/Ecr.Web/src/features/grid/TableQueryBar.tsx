@@ -40,8 +40,11 @@ export interface TableQueryBarProps {
   /** The server could not run the query: the grid shows every row, the conditions are kept; `onRefresh` tries again. */
   readonly failed?: boolean;
   /** The set filter list from the server: a long table has only its loaded rows here. Not set — counted from `slice`. */
-  readonly loadDistinct?: ((columnCode: string) => Promise<ColumnDistinctDto>) | undefined;
+  readonly loadDistinct?: ((columnCode: string, search: string, signal: AbortSignal) => Promise<ColumnDistinctDto>) | undefined;
 }
+
+/** A pause in typing before the values are searched for on the server. */
+const SearchPauseMs = 300;
 
 interface Draft {
   readonly index: number; // -1 — a new condition
@@ -116,35 +119,50 @@ function TableQueryBarView(props: TableQueryBarProps): JSX.Element {
   const draftColumn = draft === null ? undefined : byCode.get(draft.col);
   const draftKind = draftColumn === undefined ? 'text' : kindOf(draftColumn, slice);
   const listCode = draftColumn !== undefined && (draftKind === 'set' || draftKind === 'bool') ? draftColumn.code : null;
-  const [served, setServed] = useState<{ readonly code: string; readonly list: ColumnDistinctDto | null } | null>(null);
+  const [served, setServed] = useState<{ readonly code: string; readonly search: string; readonly list: ColumnDistinctDto | null } | null>(null);
+  // The search box stays once the list was cut, also while a search gives a short one.
+  const [searchable, setSearchable] = useState<string | null>(null);
+  const labels = useRef(new Map<string, string>());
+  const wanted = search.trim();
   useEffect(() => {
     if (loadDistinct === undefined || listCode === null) return undefined;
-    let live = true;
-    setServed(null);
-    loadDistinct(listCode).then(
-      (list) => { if (live) setServed({ code: listCode, list }); },
-      (error: unknown) => {
-        if (!live) return;
-        setServed({ code: listCode, list: null });
-        showApiError(error);
-      },
-    );
+    const abort = new AbortController();
+    const ask = (): void => {
+      loadDistinct(listCode, wanted, abort.signal).then(
+        (list) => {
+          if (abort.signal.aborted) return;
+          for (const item of list.values) if (item.label != null) labels.current.set(`${listCode}:${item.value}`, item.label);
+          if (list.truncated) setSearchable(listCode);
+          setServed({ code: listCode, search: wanted, list });
+        },
+        (error: unknown) => {
+          if (abort.signal.aborted) return;
+          setServed({ code: listCode, search: wanted, list: null });
+          showApiError(error);
+        },
+      );
+    };
+    const timer = setTimeout(ask, wanted === '' ? 0 : SearchPauseMs);
 
-    return () => { live = false; };
-  }, [loadDistinct, listCode]);
+    // ⛔ An answer to an earlier text never replaces the list of a later one.
+    return () => {
+      clearTimeout(timer);
+      abort.abort();
+    };
+  }, [loadDistinct, listCode, wanted]);
   const remote = served?.code === listCode ? served.list : null;
+  const listing = loadDistinct !== undefined && listCode !== null && (served?.code !== listCode || served.search !== wanted);
   const options = useMemo((): readonly { value: string; count: number | null; label?: string | null }[] => {
     if (listCode === null || draftColumn === undefined) return [];
     if (loadDistinct === undefined) return distinctValues(slice, draftColumn, context);
-    // A value chosen before that is not among the most frequent ones stays in the list: it can be taken off.
+    // What is ticked stays in the list whatever was searched for since: it can be seen and taken off.
     const listed = remote?.values ?? [];
     const chosen = (draft?.vs ?? []).filter((value) => !listed.some((item) => item.value === value));
 
-    return [...chosen.map((value) => ({ value, count: null })), ...listed];
+    return [...chosen.map((value) => ({ value, count: null, label: labels.current.get(`${listCode}:${value}`) ?? null })), ...listed];
   }, [slice, draftColumn, listCode, context, loadDistinct, remote, draft?.vs]);
   const optionText = (option: { value: string; label?: string | null }): string =>
     option.value === '' ? t('grid.query.emptyValue') : (option.label ?? (draftColumn === undefined ? undefined : context.labelOf?.(draftColumn, option.value)) ?? option.value);
-  const shownOptions = options.filter((option) => search === '' || optionText(option).toLowerCase().includes(search.trim().toLowerCase()));
 
   const commit = (): void => {
     if (draft === null) return;
@@ -241,22 +259,25 @@ function TableQueryBarView(props: TableQueryBarProps): JSX.Element {
                 data-tq-operator=""
               />
               {needsValue && (draftKind === 'set' || draftKind === 'bool') && (
-                <Stack gap="xs" className="ecr-tq-columns" aria-busy={loadDistinct !== undefined && served?.code !== listCode}>
-                  {loadDistinct !== undefined && served?.code !== listCode && <Text size="xs" c="dimmed" role="status">{t('common.loading')}</Text>}
-                  {remote?.truncated === true && (
-                    <>
-                      <Text size="xs" c="dimmed" role="status" data-tq-truncated="">
-                        {t('grid.query.distinctTruncated', { shown: remote.values.length, total: remote.totalDistinct })}
-                      </Text>
-                      <TextInput
-                        label={t('grid.query.searchValue')}
-                        value={search}
-                        onChange={(event) => setSearch(event.currentTarget.value)}
-                        data-tq-value-search=""
-                      />
-                    </>
+                <Stack gap="xs" className="ecr-tq-columns" aria-busy={listing}>
+                  {listCode !== null && searchable === listCode && (
+                    <TextInput
+                      label={t('grid.query.searchValue')}
+                      value={search}
+                      onChange={(event) => setSearch(event.currentTarget.value)}
+                      // Enter in the search does not apply the condition.
+                      onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); event.stopPropagation(); } }}
+                      data-tq-value-search=""
+                    />
                   )}
-                  {shownOptions.map((option) => (
+                  {listing ? (
+                    <Text size="xs" c="dimmed" role="status">{t('common.loading')}</Text>
+                  ) : remote?.truncated === true ? (
+                    <Text size="xs" c="dimmed" role="status" data-tq-truncated="">
+                      {t('grid.query.distinctTruncated', { shown: remote.values.length, total: remote.totalDistinct })}
+                    </Text>
+                  ) : null}
+                  {options.map((option) => (
                     <Checkbox
                       key={option.value}
                       checked={draft.vs.includes(option.value)}
