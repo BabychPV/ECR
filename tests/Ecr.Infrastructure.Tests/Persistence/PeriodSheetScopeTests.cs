@@ -180,6 +180,10 @@ public sealed class PeriodSheetScopeTests(SqlServerFixture sql)
     /// perf-doc-list-load: the set form (<see cref="PeriodSheetScope.SqlStateSheetRows"/>), used by the document list and the
     /// document card, gives the value of the rule for every composition row and period.
     /// </summary>
+    /// <remarks>
+    /// Guard against changing one form only: every branch of the rule has a row here and the expected values are named, so
+    /// a change made in either form (or the same mistake in both) is red.
+    /// </remarks>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
@@ -188,25 +192,74 @@ public sealed class PeriodSheetScopeTests(SqlServerFixture sql)
     {
         var w = await ArrangeAsync();
         await using var db = sql.CreateContext();
+        var tag = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
+        var (template, version, _) = await TemplateAsync(db, "PSX" + tag);
+        var stranger = Sheet(db, version, "X" + tag);
+        await db.SaveChangesAsync();
+
+        // No row of the document is in the version of the period (it is the project's main template): own sheets stay.
+        var notMoved = new Document(w.ProjectId, "NOTMOVED" + tag, 1, Now);
+        notMoved.IncludeSheet(stranger.Id);
+
+        // The only row found in the version is excluded from the document: it still counts, so the stranger is not in the period.
+        var excluded = new Document(w.ProjectId, "EXCLUDED" + tag, 1, Now);
+        excluded.IncludeSheet(w.A2);
+        excluded.IncludeSheet(stranger.Id);
+
+        // The template has no version in the project at all.
+        var noVersion = new Document(w.ProjectId, "NOVERSION" + tag, 1, Now, template.Id);
+        noVersion.IncludeSheet(stranger.Id);
+        db.Documents.AddRange(notMoved, excluded, noVersion);
+        await db.SaveChangesAsync();
+        await db.DocumentSheets.Where(s => s.DocumentId == excluded.Id && s.SheetDefId == w.A2)
+            .ExecuteUpdateAsync(u => u.SetProperty(s => s.IsIncluded, false));
+
+        long[] ids = [.. w.DocumentIds, notMoved.Id, excluded.Id, noVersion.Id];
+        var rows = await db.DocumentSheets.AsNoTracking().Where(s => s.DocumentId == notMoved.Id || s.DocumentId == excluded.Id
+            || s.DocumentId == noVersion.Id).ToListAsync();
+        long Row(Document d, int sheet) => rows.Single(r => r.DocumentId == d.Id && r.SheetDefId == sheet).Id;
+
         foreach (var period in Periods)
         {
+            var old = period < 202603;
+            var expected = Order(new Dictionary<long, int?>
+            {
+                [w.RowA] = old ? w.A1 : w.A2,
+                [w.RowB] = old ? w.B1 : null,
+                [w.RowC] = old ? null : w.C2,
+                [w.RowD] = old ? w.D1 : null,
+                [w.RowT2] = period < 202604 ? w.WA1 : w.WA2,
+                [Row(notMoved, stranger.Id)] = stranger.Id,
+                [Row(excluded, w.A2)] = old ? w.A1 : w.A2,
+                [Row(excluded, stranger.Id)] = null,
+                [Row(noVersion, stranger.Id)] = stranger.Id,
+            }.Select(e => new ScopeRow { RowId = e.Key, PeriodKey = period, StateSheetDefId = e.Value }));
+
 #pragma warning disable EF1003 // identifiers come from the test, not from a user
             var set = await db.Database.SqlQueryRaw<ScopeRow>(
                     "SET NOCOUNT ON; DECLARE @docs TABLE (id bigint NOT NULL PRIMARY KEY);\n"
-                    + $"INSERT INTO @docs (id) VALUES {string.Join(",", w.DocumentIds.Select(id => $"({id})"))};\n"
+                    + $"INSERT INTO @docs (id) VALUES {string.Join(",", ids.Select(id => $"({id})"))};\n"
                     + $"DECLARE @period int = {period};\n"
                     + PeriodSheetScope.SqlMonthVersionTable("@period", "@docs")
                     + PeriodSheetScope.SqlSheetMapTable("@docs")
                     + "SELECT s.Id AS RowId, @period AS PeriodKey, s.StateSheetDefId FROM "
                     + PeriodSheetScope.SqlStateSheetRows("@docs") + " s")
                 .ToListAsync();
+            var perRow = await db.Database.SqlQueryRaw<ScopeRow>(
+                    "SELECT s.Id AS RowId, @periodKey AS PeriodKey, "
+                    + PeriodSheetScope.SqlStateSheetDefId("s", "d", "@periodKey") + " AS StateSheetDefId "
+                    + $"FROM doc.DocumentSheet s JOIN doc.Document d ON d.Id = s.DocumentId WHERE s.DocumentId IN ({string.Join(",", ids)})",
+                    new SqlParameter("@periodKey", period))
+                .ToListAsync();
 #pragma warning restore EF1003
             var rule = await PeriodSheetScope
-                .InPeriod(db, db.DocumentSheets.Where(s => w.DocumentIds.Contains(s.DocumentId)), period)
+                .InPeriod(db, db.DocumentSheets.Where(s => ids.Contains(s.DocumentId)), period)
                 .Select(r => new ScopeRow { RowId = r.Sheet.Id, PeriodKey = r.PeriodKey, StateSheetDefId = r.StateSheetDefId })
                 .ToListAsync();
-            Assert.Equal(5, rule.Count);
-            Assert.Equal(Order(rule), Order(set));
+
+            Assert.Equal(expected, Order(rule));
+            Assert.Equal(expected, Order(perRow));
+            Assert.Equal(expected, Order(set));
         }
     }
 
