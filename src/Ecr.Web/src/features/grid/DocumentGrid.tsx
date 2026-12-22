@@ -2405,7 +2405,11 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
       if (table === undefined && signal.rowKey !== '' && signal.untouched !== true && !rowIndexOf(data).has(signal.rowKey)) {
         const at = { tableInstanceId, periodKey };
         void ensureRows(queryClient, documentId, at, [signal.rowKey]).then(() => {
-          if (gridContainer.current !== null) applyEditedValueRef.current(signal, loadedSliceOf(queryClient, at));
+          if (gridContainer.current === null) return;
+          const loaded = loadedSliceOf(queryClient, at);
+          // Deleted meanwhile (or the table is gone): said, with the value - never another round.
+          if (loaded === undefined || !rowIndexOf(loaded).has(signal.rowKey)) showWarning(t('grid.editRowGone', { value: signal.raw }));
+          else applyEditedValueRef.current(signal, loaded);
         }, showApiError);
         return null;
       }
@@ -3310,7 +3314,8 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
         return;
       }
       if (positions.length === 0) return;
-      onViewport(positions[Math.min(first, positions.length - 1)] ?? 0, positions[Math.min(last, positions.length - 1)] ?? 0);
+      const shown = positions.slice(Math.min(first, positions.length - 1), last + 1);
+      onViewport(shown[0] ?? 0, shown.at(-1) ?? 0, shown);
     },
     [onViewport, rowSize, viewPositions],
   );
