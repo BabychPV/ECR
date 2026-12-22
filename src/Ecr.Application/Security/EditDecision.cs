@@ -115,7 +115,8 @@ public readonly record struct EditDecision(
     /// <summary>
     /// ✎ B79 (квіз 16.11): при <see cref="DependentInput"/> — ІНШІ аркуші, чиї формули читають стовпець: запис бере їхні
     /// спільні замки за місяці року (<see cref="DependentReaderLocks"/>) і повторює під ними правило; <c>null</c>/порожньо
-    /// — таких немає.
+    /// — таких немає. A cell of a new row carries them too, without <see cref="DependentInput"/>: a refresh from a permit asks
+    /// as for new rows about rows that exist.
     /// </summary>
     public IReadOnlyList<DependentReaderSheet>? DependentReaderSheets { get; init; }
 

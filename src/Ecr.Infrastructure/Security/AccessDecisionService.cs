@@ -1762,7 +1762,8 @@ public sealed class AccessDecisionService(
 
                     // ✎ B75: заблокований рядок — поштучно, поза мемо класу рядка (інакше рішення «заблоковано»
                     // перейшло б на сусідні незаблоковані рядки того самого класу або навпаки).
-                    if (slice.LockedRows.Contains(row.RowKey))
+                    // The same for a row added after an approval: its decision is its own, not the one of its class.
+                    if (slice.LockedRows.Contains(row.RowKey) || slice.ApprovedBeforeRow(row.RowKey) is not null)
                     {
                         foreach (var column in columns)
                         {
@@ -2456,7 +2457,13 @@ public sealed class AccessDecisionService(
                 SharedYearInput = sharedYearInput,
                 ApprovedBeforeRow = approvedBeforeRow,
                 DependentOnlyOtherSheets = dependentInput && !slice.OwnSheetReads(column.Id),
-                DependentReaderSheets = dependentInput ? slice.OtherReaderSheets(column.Id) : null,
+
+                // A new row has no rule of dependent months, but a refresh from a permit asks with it about rows that exist
+                // too and needs the sheets that read the column.
+                DependentReaderSheets = dependentInput
+                                        || (newRow && !column.IsComputed && slice.Dependents.Reads(slice.TableDefId, column.Id))
+                    ? slice.OtherReaderSheets(column.Id)
+                    : null,
             };
         }
 
@@ -3619,7 +3626,8 @@ public sealed class AccessDecisionService(
     /// </summary>
     /// <remarks>
     /// ⛔ No journal entry (a row of the template, a row older than the journal, an approval without a time) — the row counts
-    /// as one that existed: the approval protects it.
+    /// as one that existed: the approval protects it. The table is the one of the row now: after a move to another template
+    /// version the journal keeps the id of the old one.
     /// </remarks>
     private async Task<List<RowAfterApproval>> RowsAfterApprovalAsync(
         long documentId, IReadOnlyList<int> year, int instancePeriod, CancellationToken ct)
@@ -3638,13 +3646,13 @@ public sealed class AccessDecisionService(
                 ),
                 added AS
                 (
-                    SELECT c.TableDefId, i.SheetCopyId AS RowCopyId, c.PeriodKey AS RowPeriod, r.RowKey, MAX(c.ChangedAt) AS AddedAt
+                    SELECT i.TableDefId, i.SheetCopyId AS RowCopyId, c.PeriodKey AS RowPeriod, r.RowKey, MAX(c.ChangedAt) AS AddedAt
                     FROM aud.RowChange c
                     JOIN doc.TableRow r ON r.PeriodKey = c.PeriodKey AND r.Id = c.TableRowId AND r.IsDeleted = 0
                     JOIN doc.TableInstance i ON i.PeriodKey = r.PeriodKey AND i.Id = r.TableInstanceId
                     WHERE c.DocumentId = {documentId} AND c.PeriodKey IN ({first}, {instancePeriod})
                       AND c.Action = {added} AND c.ChangedAt > (SELECT MIN(ApprovedAt) FROM approval)
-                    GROUP BY c.TableDefId, i.SheetCopyId, c.PeriodKey, r.RowKey
+                    GROUP BY i.TableDefId, i.SheetCopyId, c.PeriodKey, r.RowKey
                 )
                 SELECT d.TableDefId, d.RowCopyId, d.RowPeriod, d.RowKey, a.SheetDefId, a.SheetCopyId, a.PeriodKey AS Period,
                        CAST(CASE WHEN a.ApprovedAt < d.AddedAt THEN 1 ELSE 0 END AS bit) AS Older
