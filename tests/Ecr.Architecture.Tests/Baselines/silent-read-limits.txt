@@ -1,0 +1,281 @@
+# Constant read limits under src/ (SilentReadLimitTests): group|file|limit|count|reason
+# Rule: a read that feeds a calculation, a check, a publication or an export is complete, or it refuses with the name
+# and the number; a list on a screen says that it shows a part. Never a silent cut.
+# To fix (the cut is silent or not proven to be told): calculation, publication, rights, export, check, screen.
+# Accepted: told (the reader learns about the cut), bounded (cannot be reached), batch (the next pass goes on).
+# Only remove rows or lower a count. A new limit: read "limit + 1" and refuse or say so; it needs no row here.
+calculation|src/Ecr.Api/Startup/RecurringScheduleService.cs|Take(MaxCollectionSchedules)|1|sources, entities, schedules and field maps used by the collection of values
+calculation|src/Ecr.Application/Registries/Rules/RegistryRuleEngine.cs|loop<MaxDepth|1|depth of a registry rule over related registries
+calculation|src/Ecr.Infrastructure/DocumentDependencies/MethodologyRegistryEdges.cs|Take(MaxResultReads)|1|which methodology reads the results of another one
+calculation|src/Ecr.Infrastructure/Integration/PiAfNaeReader.cs|loop<MaxDepth|1|depth of the emission source tree read from the source system
+calculation|src/Ecr.Infrastructure/Jobs/EditAutoRecalculation.cs|Take(20_000)|1|which documents a cell edit wakes; #1487 removes the reader limits
+calculation|src/Ecr.Infrastructure/Jobs/EditAutoRecalculation.cs|Take(500)|1|which documents a cell edit wakes; #1487 removes the reader limits
+calculation|src/Ecr.Infrastructure/Jobs/EditAutoRecalculation.cs|Take(MaxTables)|1|which documents a cell edit wakes; #1487 removes the reader limits
+calculation|src/Ecr.Infrastructure/Jobs/FormulaRecalculationJob.cs|loop<MaxPasses|1|passes over the periods of a cascade; far above what the hop limit allows, but nothing is said when it is reached
+calculation|src/Ecr.Infrastructure/Jobs/RecalculationJob.cs|Take(MaxSheetScopes)|2|sheet copies noted as recalculated in a month closed for input
+calculation|src/Ecr.Infrastructure/Jobs/SourceCascadePendingGate.cs|loop<RegistryImpactRecalculationRequest.MaxHops|2|hops from a source document to its readers
+calculation|src/Ecr.Infrastructure/Jobs/SubmittedSheetRecalcLog.cs|Take(MaxSheetScopes)|2|submitted sheets noted as changed by a recalculation
+calculation|src/Ecr.Infrastructure/Persistence/ArchiveAwareCellReader.cs|Rn<=MaxCells|1|cells of one table instance read from the archive; the largest instance on the copy has 292,438 cells
+calculation|src/Ecr.Infrastructure/Persistence/ArchiveAwareCellReader.cs|TOP(MaxCells)|1|cells of one table instance read from the archive; the largest instance on the copy has 292,438 cells
+calculation|src/Ecr.Infrastructure/Persistence/ArchiveAwareCellReader.cs|Take(MaxCells)|1|cells of one table instance read from the archive; the largest instance on the copy has 292,438 cells
+calculation|src/Ecr.Infrastructure/Persistence/CalculationBindingStore.cs|Take(MaxBindings)|7|bindings of a methodology or a template version; also publication; #1484 removes them
+calculation|src/Ecr.Infrastructure/Persistence/CalculationBindingStore.cs|Take(MaxColumnNames)|2|argument names of the bound tables
+calculation|src/Ecr.Infrastructure/Persistence/CalculationBindingStore.cs|loop<MaxImportHops|1|chain of library imports read for the affected documents; deeper importers are not marked
+calculation|src/Ecr.Infrastructure/Persistence/CalculationResultStore.Year.cs|Take(MaxTableInstancesPerPeriod)|1|table instances of a document and period; also export, submit and approval
+calculation|src/Ecr.Infrastructure/Persistence/CollectionScheduleStore.cs|Take(MaxSchedules)|1|sources, entities, schedules and field maps used by the collection of values
+calculation|src/Ecr.Infrastructure/Persistence/CollectionStore.cs|Take(MaxFieldMaps)|1|sources, entities, schedules and field maps used by the collection of values
+calculation|src/Ecr.Infrastructure/Persistence/CollectionStore.cs|Take(MaxSourceEntities)|1|sources, entities, schedules and field maps used by the collection of values
+calculation|src/Ecr.Infrastructure/Persistence/ColumnPathMapper.cs|loop<MaxLineageRounds|2|rounds of the column lineage between template versions
+calculation|src/Ecr.Infrastructure/Persistence/ColumnRenameMap.cs|Take(100_000)|1|column renames used to find the column of another template version
+calculation|src/Ecr.Infrastructure/Persistence/DataSourceStore.cs|Take(MaxSources)|3|sources, entities, schedules and field maps used by the collection of values
+calculation|src/Ecr.Infrastructure/Persistence/MethodologyStore.cs|Take(MaxCandidates)|1|values of one constant by substance, category and date
+calculation|src/Ecr.Infrastructure/Persistence/MethodologyStore.cs|Take(MaxChildren * 10)|3|content of a methodology version, its bindings and dependencies (calculation, publication and screens share the reads)
+calculation|src/Ecr.Infrastructure/Persistence/MethodologyStore.cs|Take(MaxChildren * ids.Count)|3|content of a methodology version, its bindings and dependencies (calculation, publication and screens share the reads)
+calculation|src/Ecr.Infrastructure/Persistence/MethodologyStore.cs|Take(MaxChildren)|27|content of a methodology version, its bindings and dependencies (calculation, publication and screens share the reads)
+calculation|src/Ecr.Infrastructure/Persistence/MethodologyStore.cs|Take(MaxReadFields)|1|read fields of the versions: which cells a methodology depends on
+calculation|src/Ecr.Infrastructure/Persistence/MethodologyStore.cs|Take(onDate == null ? MaxChildren + 1 : MaxChildren)|1|library versions; the read without a date refuses above the limit, the read with a date does not
+calculation|src/Ecr.Infrastructure/Persistence/PermitBindingStore.cs|Take(MaxRows)|3|permit types, groups, their members and bindings; the rows of the permit sheets come from them
+calculation|src/Ecr.Infrastructure/Persistence/PermitDataMonthsReader.cs|Take(MaxPairs)|1|month columns that show which months of a permit have data
+calculation|src/Ecr.Infrastructure/Persistence/PermitGroupStore.cs|Take(MaxMemberEntries)|1|permit types, groups, their members and bindings; the rows of the permit sheets come from them
+calculation|src/Ecr.Infrastructure/Persistence/PermitGroupStore.cs|Take(MaxRows * 100)|1|permit types, groups, their members and bindings; the rows of the permit sheets come from them
+calculation|src/Ecr.Infrastructure/Persistence/PermitGroupStore.cs|Take(MaxRows)|6|permit types, groups, their members and bindings; the rows of the permit sheets come from them
+calculation|src/Ecr.Infrastructure/Persistence/PermitListStore.cs|Take(MaxRows)|1|permit types, groups, their members and bindings; the rows of the permit sheets come from them
+calculation|src/Ecr.Infrastructure/Persistence/PermitRegistryIndex.cs|Take(MaxRows)|2|permit types, groups, their members and bindings; the rows of the permit sheets come from them
+calculation|src/Ecr.Infrastructure/Persistence/PermitTypeStore.cs|Take(MaxRows)|5|permit types, groups, their members and bindings; the rows of the permit sheets come from them
+calculation|src/Ecr.Infrastructure/Persistence/RegistryStore.cs|Take(MaxEntries)|7|entries, values and links of a registry: values for calculations, lookups, permits and screens; the largest registry on the copy has 22,725 entries
+calculation|src/Ecr.Infrastructure/Persistence/RegistryStore.cs|Take(MaxLinks)|1|entries, values and links of a registry: values for calculations, lookups, permits and screens; the largest registry on the copy has 22,725 entries
+calculation|src/Ecr.Infrastructure/Persistence/RowStore.cs|Take(MaxTableInstances)|2|table instances of a document and period; also export, submit and approval
+calculation|src/Ecr.Infrastructure/Persistence/ScriptRuntimeStore.cs|Take(Max)|7|which methodologies read a table; #1487 removes the limits
+calculation|src/Ecr.Infrastructure/Persistence/ScriptRuntimeStore.cs|loop<MaxDepth|1|which methodologies read a table; #1487 removes the limits
+calculation|src/Ecr.Infrastructure/Persistence/UnitCatalog.cs|Take(MaxUnits)|1|units used for conversion
+publication|src/Ecr.Infrastructure/Persistence/DocumentStore.cs|Take(MaxRules)|2|composition rules and grouped sheets of a template version
+publication|src/Ecr.Infrastructure/Persistence/DocumentStore.cs|Take(MaxSheets)|1|composition rules and grouped sheets of a template version
+publication|src/Ecr.Infrastructure/Persistence/MethodologyDraftStore.cs|Take(MaxChildren)|9|content of a draft copied to a new version and edited
+publication|src/Ecr.Infrastructure/Persistence/MethodologyStore.cs|Take(MaxTestCases)|1|test cases checked before a methodology is published
+publication|src/Ecr.Infrastructure/Persistence/ScriptMigrationStore.cs|Take(Max)|1|versions that import a library, checked when a methodology moves to a script
+rights|src/Ecr.Infrastructure/Persistence/DocumentAccessModeStore.cs|Take(MaxItemsPerKind)|2|projects, roles and permissions used to show or grant access
+rights|src/Ecr.Infrastructure/Security/AccessDecisionService.cs|Take(200)|2|projects and template versions of a permission profile
+rights|src/Ecr.Infrastructure/Security/AccessDecisionService.cs|Take(MaxAdministeredProjects)|1|projects and template versions of a permission profile
+rights|src/Ecr.Infrastructure/Security/AccessDecisionService.cs|Take(MaxRoleAssignments)|4|role assignments of a person, a group or a role
+rights|src/Ecr.Infrastructure/Security/EffectiveAccessStore.cs|Take(MaxAssignments)|1|role assignments of a person, a group or a role
+rights|src/Ecr.Infrastructure/Security/ResourceNameResolver.cs|Take(MaxProjects)|3|projects, roles and permissions used to show or grant access
+rights|src/Ecr.Infrastructure/Security/RoleValidityZones.cs|Take(MaxProjects)|1|projects, roles and permissions used to show or grant access
+rights|src/Ecr.Infrastructure/Security/UserStore.cs|Take(MaxAssignments)|3|role assignments of a person, a group or a role
+rights|src/Ecr.Infrastructure/Security/UserStore.cs|Take(MaxPermissions)|2|projects, roles and permissions used to show or grant access
+rights|src/Ecr.Infrastructure/Security/UserStore.cs|Take(MaxRoles * MaxPermissions)|1|projects, roles and permissions used to show or grant access
+rights|src/Ecr.Infrastructure/Security/UserStore.cs|Take(MaxRoles)|3|projects, roles and permissions used to show or grant access
+export|src/Ecr.Infrastructure/Persistence/ReportDatasetStore.cs|Take(MaxCalcSubjects)|1|report data sets and calculation subjects; published ones are built from this list
+export|src/Ecr.Infrastructure/Persistence/ReportDatasetStore.cs|Take(MaxHistoryColumns)|1|history of the source tables used to build a report data set
+export|src/Ecr.Infrastructure/Persistence/ReportDatasetStore.cs|Take(MaxHistoryTables)|1|history of the source tables used to build a report data set
+export|src/Ecr.Infrastructure/Persistence/ReportDatasetStore.cs|Take(MaxHistoryVersions)|1|history of the source tables used to build a report data set
+export|src/Ecr.Infrastructure/Persistence/ReportDatasetStore.cs|Take(MaxListed)|2|report data sets and calculation subjects; published ones are built from this list
+export|src/Ecr.Infrastructure/Persistence/ReportDatasetStore.cs|Take(MaxRenames)|1|history of the source tables used to build a report data set
+check|src/Ecr.Infrastructure/Jobs/AbandonedWorkSweeper.cs|Take(MaxLiveCodes)|1|codes of live jobs; a job beyond the limit could be taken for abandoned
+check|src/Ecr.Infrastructure/Jobs/ArchiveTamperCheck.cs|Take(MaxRuns)|1|findings or periods of one pass
+check|src/Ecr.Infrastructure/Jobs/CalculationConsistencyChecks.cs|Take(MaxConfigRows)|15|input of the nightly checks; most of them report an incomplete pass
+check|src/Ecr.Infrastructure/Jobs/CalculationConsistencyChecks.cs|Take(MaxRowsPerDocumentPeriod)|6|input of the nightly checks; most of them report an incomplete pass
+check|src/Ecr.Infrastructure/Jobs/ConsistencyCheckJob.cs|Take(MaxIssues)|4|findings or periods of one pass
+check|src/Ecr.Infrastructure/Jobs/ConsistencyCheckJob.cs|Take(MaxPeriods)|1|findings or periods of one pass
+check|src/Ecr.Infrastructure/Jobs/PartitionCheckJob.cs|Take(MaxBoundaries)|1|findings or periods of one pass
+check|src/Ecr.Infrastructure/Jobs/ProjectRolloverJob.cs|Take(UnownedHistoryDepth)|1|journal rows searched for the last message
+check|src/Ecr.Infrastructure/Notifications/NotificationDispatchStore.cs|Take(MaxRules)|1|channels, roles and rules of notifications; who is told
+check|src/Ecr.Infrastructure/Notifications/NotificationDispatchStore.cs|Take(NotificationStore.MaxChannels)|1|channels, roles and rules of notifications; who is told
+check|src/Ecr.Infrastructure/Notifications/NotificationStore.cs|Take(MaxChannelRoles)|1|channels, roles and rules of notifications; who is told
+check|src/Ecr.Infrastructure/Notifications/NotificationStore.cs|Take(MaxChannels)|1|channels, roles and rules of notifications; who is told
+check|src/Ecr.Infrastructure/Notifications/NotificationStore.cs|Take(MaxRules)|1|channels, roles and rules of notifications; who is told
+check|src/Ecr.Infrastructure/Notifications/ProjectRolloverRecipientStore.cs|Take(MaxRows)|1|channels, roles and rules of notifications; who is told
+check|src/Ecr.Infrastructure/Persistence/DocumentDeletionStore.cs|Take(MaxStates)|1|approved or submitted periods that forbid a deletion
+check|src/Ecr.Infrastructure/Persistence/DocumentPurgeStore.cs|Take(1_000)|2|approved or submitted periods that forbid a deletion
+check|src/Ecr.Infrastructure/Persistence/OrphanScanner.cs|Take(MaxMonthColumns)|1|periods and month columns of the orphan check
+check|src/Ecr.Infrastructure/Persistence/OrphanScanner.cs|Take(MaxOpenPeriods)|1|periods and month columns of the orphan check
+check|src/Ecr.Infrastructure/Persistence/PeriodStore.cs|Take(MaxPolicies)|1|period policies of a project
+check|src/Ecr.Infrastructure/Persistence/ProjectPurgeStore.cs|Take(1_000)|2|approved or submitted periods that forbid a deletion
+check|src/Ecr.Infrastructure/Persistence/TemplateVersionStore.cs|Take(MaxDuplicateDocuments)|2|documents and projects named in a refusal
+check|src/Ecr.Infrastructure/Persistence/UnitStore.cs|Take(MaxRawPairs)|1|mapped paths searched for raw points that use a unit
+screen|src/Ecr.Adapters.PiAf/PiAfCatalogReader.cs|Take(MaxNodesPerLevel)|1|source catalogue shown while a mapping is set up
+screen|src/Ecr.Adapters.PiAf/PiSqlClientDataSource.cs|loop<MaxCatalogRows|2|source catalogue shown while a mapping is set up
+screen|src/Ecr.Adapters.PiAf/PiSqlClientObjects.cs|Take(MaxElementPaths)|1|source catalogue shown while a mapping is set up
+screen|src/Ecr.Adapters.PiAf/PiSqlClientObjects.cs|Take(PiAfCatalogReader.MaxNodesPerLevel)|1|source catalogue shown while a mapping is set up
+screen|src/Ecr.Adapters.PiAf/PiSqlClientObjects.cs|loop<MaxElementPaths|1|source catalogue shown while a mapping is set up
+screen|src/Ecr.Adapters.PiAf/PiWebApiDataSource.cs|loop<MaxItemsPerLevel|1|source catalogue shown while a mapping is set up
+screen|src/Ecr.Adapters.Sql/SqlDataSource.cs|loop<MaxCatalogRows|1|source catalogue shown while a mapping is set up
+screen|src/Ecr.Api/Health/SourceTrashHealthCheck.cs|Take(MaxCodes)|1|examples or names in a message; that it says there are more is not proven
+screen|src/Ecr.Application/Calculations/MethodologySubstanceHandlers.cs|Take(5)|2|list shown to a person; not proven that it says it is a part
+screen|src/Ecr.Application/Calculations/RuleCoverageHandler.cs|Take(MaxCombinations)|1|list shown to a person; not proven that it says it is a part
+screen|src/Ecr.Application/Calculations/Scripting/MethodologyScriptHandlers.cs|Take(MaxMismatches)|1|list shown to a person; not proven that it says it is a part
+screen|src/Ecr.Application/Calculations/Scripting/Migration/FinalizeFormulasHandler.cs|Take(ScriptMigrationKeys.MaxDetails)|2|examples or names in a message; that it says there are more is not proven
+screen|src/Ecr.Application/Calculations/Scripting/Migration/ScriptMigrationHandlers.cs|Take(ScriptMigrationKeys.MaxDetails)|2|examples or names in a message; that it says there are more is not proven
+screen|src/Ecr.Application/Documents/CalculationIssueHints.cs|Take(MaxOptions)|1|list shown to a person; not proven that it says it is a part
+screen|src/Ecr.Application/Documents/Discussions/TableDiscussionQueries.cs|loop<20|1|list shown to a person; not proven that it says it is a part
+screen|src/Ecr.Application/Documents/Discussions/TableDiscussionQueries.cs|loop<MentionScanBudget|1|list shown to a person; not proven that it says it is a part
+screen|src/Ecr.Application/Documents/GetCalculationStepsHandler.cs|Take(MaxSteps)|1|list shown to a person; not proven that it says it is a part
+screen|src/Ecr.Application/Documents/RowLocks/RowLockHandlers.cs|Take(10)|3|examples or names in a message; that it says there are more is not proven
+screen|src/Ecr.Application/Documents/StepApproversResolver.cs|Take(MaxNames)|1|names shown for a role
+screen|src/Ecr.Application/Documents/VersionMigration/VersionMigrationPlanner.cs|Take(VersionMigrationLookupRemaps.MaxListed)|2|examples or names in a message; that it says there are more is not proven
+screen|src/Ecr.Application/Expressions/GetExpressionMetadataHandler.cs|Take(MaxHeaders)|1|list shown to a person; not proven that it says it is a part
+screen|src/Ecr.Application/Integration/IntegrationHandlers.cs|Take(MaxPositioned)|1|list shown to a person; not proven that it says it is a part
+screen|src/Ecr.Application/Integration/JobStatistics.cs|Take(MaxGroups)|1|list shown to a person; not proven that it says it is a part
+screen|src/Ecr.Application/Integration/JobStatistics.cs|Take(SlowestCount)|1|list shown to a person; not proven that it says it is a part
+screen|src/Ecr.Application/Integration/RawData/CellSourceHandler.cs|Take(MaxEvents)|1|events shown in the source panel
+screen|src/Ecr.Application/Integration/RawData/PiEventDataHandler.cs|Take(MaxRemovals)|1|events shown in the source panel
+screen|src/Ecr.Application/Notifications/NotificationChannelHandlers.cs|Take(ProbeRecipientLimit)|1|examples or names in a message; that it says there are more is not proven
+screen|src/Ecr.Application/Permits/Bindings/RefreshPermitBindingHandler.cs|Take(20)|2|examples or names in a message; that it says there are more is not proven
+screen|src/Ecr.Application/Projects/Archive/ArchiveReadinessMailNotifier.cs|Take(ProjectArchiving.MaxListedSheets)|1|examples or names in a message; that it says there are more is not proven
+screen|src/Ecr.Application/Projects/Archive/ProjectArchiving.cs|Take(MaxListedSheets)|2|examples or names in a message; that it says there are more is not proven
+screen|src/Ecr.Application/Projects/MyTasks/ListMyProjectTasksHandler.cs|Take(MaxRecipientChecks)|1|list shown to a person; not proven that it says it is a part
+screen|src/Ecr.Application/Registries/Deletion/RegistryDeletionHandler.cs|Take(10)|1|examples or names in a message; that it says there are more is not proven
+screen|src/Ecr.Application/Registries/Keys/CheckRegistryKeyHandler.cs|Take(SampleLimit)|1|examples or names in a message; that it says there are more is not proven
+screen|src/Ecr.Application/Registries/Keys/RegistryKeyEmptyParts.cs|Take(SampleLimit)|1|examples or names in a message; that it says there are more is not proven
+screen|src/Ecr.Application/Registries/Nae/NaeHandlers.cs|Take(MaxIssues)|1|examples or names in a message; that it says there are more is not proven
+screen|src/Ecr.Application/Registries/Nae/NaeTreeManualHandler.cs|Take(MaxIssues)|1|examples or names in a message; that it says there are more is not proven
+screen|src/Ecr.Application/Registries/RegistryDefinitionHandlers.cs|Take(Limit)|1|list shown to a person; not proven that it says it is a part
+screen|src/Ecr.Application/RegistryImport/RegistryImportService.cs|Take(20)|1|examples or names in a message; that it says there are more is not proven
+screen|src/Ecr.Application/Security/AdminBypass.cs|Take(MaxScopes)|1|examples or names in a message; that it says there are more is not proven
+screen|src/Ecr.Application/Sources/Deletion/SourceDeleteHandler.cs|Take(20)|1|examples or names in a message; that it says there are more is not proven
+screen|src/Ecr.Application/Sources/SourceDryRunHandler.cs|Take(MaxUnmatchedValues)|1|examples or names in a message; that it says there are more is not proven
+screen|src/Ecr.Application/Templates/ColumnUsageHandler.cs|Take(Math.Max(0, UsageResponse.PageSize - usage.Items.Count))|1|list shown to a person; not proven that it says it is a part
+screen|src/Ecr.Application/Templates/MonthInputAliasesHandler.cs|Take(3)|2|examples or names in a message; that it says there are more is not proven
+screen|src/Ecr.Application/Templates/PublishChecks.cs|Take(3)|4|examples or names in a message; that it says there are more is not proven
+screen|src/Ecr.Application/Templates/PublishChecks.cs|Take(5)|2|examples or names in a message; that it says there are more is not proven
+screen|src/Ecr.Application/Workflow/GetWorkflowHistoryHandler.cs|Take(MaxEvents)|1|list shown to a person; not proven that it says it is a part
+screen|src/Ecr.Application/Workflow/ScopedApprovalRouteHandlers.cs|Take(MaxListed)|1|list shown to a person; not proven that it says it is a part
+screen|src/Ecr.Infrastructure/Jobs/CalcSubjectRunJob.cs|Take(5)|1|examples or names in a message; that it says there are more is not proven
+screen|src/Ecr.Infrastructure/Jobs/DbJobQueuePosition.cs|TOP(200)|1|jobs counted before this one
+screen|src/Ecr.Infrastructure/Jobs/MaterializationTargets.cs|Take(5)|1|examples or names in a message; that it says there are more is not proven
+screen|src/Ecr.Infrastructure/Jobs/NotificationJob.cs|Take(MaxDigestItems)|6|failures in a mail digest
+screen|src/Ecr.Infrastructure/Persistence/CalcSubjectStore.cs|Take(ICalcSubjectStore.MaxIssues)|1|examples or names in a message; that it says there are more is not proven
+screen|src/Ecr.Infrastructure/Persistence/CalcSubjectSyncStore.cs|Take(ICalcSubjectStore.MaxIssues)|2|examples or names in a message; that it says there are more is not proven
+screen|src/Ecr.Infrastructure/Persistence/CampaignDocumentStore.cs|Take(MaxNames)|1|names shown for a role
+screen|src/Ecr.Infrastructure/Persistence/ColumnDefSearchStore.cs|Take(MaxScanned)|1|candidates of the column search before the filter; the copy has 145,291 columns
+screen|src/Ecr.Infrastructure/Persistence/Deletion/SourceDeletionStore.cs|Take(200)|1|sources in the recycle bin
+screen|src/Ecr.Infrastructure/Persistence/DocumentStore.cs|Take(MaxVersionOptions)|1|template versions offered as a filter
+screen|src/Ecr.Infrastructure/Persistence/DocumentStore.cs|Take(MaxVersionProjects)|1|template versions offered as a filter
+screen|src/Ecr.Infrastructure/Persistence/EditAssignmentStore.cs|Take(500)|1|tasks of a person
+screen|src/Ecr.Infrastructure/Persistence/MappingPreviewStore.cs|Take(MaxColumns)|4|maps and target columns of a source; a template version on the copy has 14,282 columns
+screen|src/Ecr.Infrastructure/Persistence/MappingPreviewStore.cs|Take(MaxMaps)|2|maps and target columns of a source; a template version on the copy has 14,282 columns
+screen|src/Ecr.Infrastructure/Persistence/MethodologyStore.cs|TOP(50)|1|registries named as changed after a run; the flag itself does not depend on the number
+screen|src/Ecr.Infrastructure/Persistence/MethodologyStore.cs|TOP(500)|1|publication history of a methodology, newest first
+screen|src/Ecr.Infrastructure/Persistence/MethodologyStore.cs|Take(50 * runs.Count)|1|registries named as changed after a run; the flag itself does not depend on the number
+screen|src/Ecr.Infrastructure/Persistence/MethodologyStore.cs|Take(50)|1|registries named as changed after a run; the flag itself does not depend on the number
+screen|src/Ecr.Infrastructure/Persistence/RegistryDeletionStore.cs|Take(1000)|1|archived registries
+screen|src/Ecr.Infrastructure/Persistence/StyleCatalog.cs|Take(MaxStyles)|1|cell styles of a template version
+told|src/Ecr.Adapters.Excel/ExcelImporter.cs|Take(MaxDeniedCellsShown)|1|examples in a message; the check itself reads everything
+told|src/Ecr.Api/Health/ReportDatasetsHealthCheck.cs|Take(MaxListed)|2|names in a health text
+told|src/Ecr.Application/Calculations/CalculationPlan.cs|Take(ICalculationIssueStore.MaxPerTable)|1|examples kept in the profile of a run
+told|src/Ecr.Application/Calculations/CalculationPlan.cs|Take(MissingArgumentsKept)|1|examples kept in the profile of a run
+told|src/Ecr.Application/Calculations/CalculationPlan.cs|Take(UnmatchedKeysKept)|1|examples kept in the profile of a run
+told|src/Ecr.Application/Calculations/MethodologyCategoryRuleChecks.cs|Take(ListedCodes)|1|examples in a message; the check itself reads everything
+told|src/Ecr.Application/Calculations/RecalculationSkips.cs|Take(MaxListed)|1|the answer has the total or a sign that it is cut
+told|src/Ecr.Application/Calculations/Subjects/CalcSubjectService.cs|Take(MaxResultRows)|1|the answer has the total or a sign that it is cut
+told|src/Ecr.Application/Calculations/Subjects/RunCalcSubjectHandler.cs|Take(MaxReportedRejections)|2|examples in a message; the check itself reads everything
+told|src/Ecr.Application/DocumentDependencies/CollectionGraph.cs|Take(GetDependencyGraphHandler.MaxEvidencePerEdge)|1|evidence of one edge
+told|src/Ecr.Application/DocumentDependencies/GetDependencyGraphHandler.cs|Take(MaxEdges)|1|the answer has the total or a sign that it is cut
+told|src/Ecr.Application/DocumentDependencies/GetDependencyGraphHandler.cs|Take(MaxEvidencePerEdge)|1|the answer has the total or a sign that it is cut
+told|src/Ecr.Application/Documents/DocumentVersionHandlers.cs|Take(MaxItems)|3|the answer has the total or a sign that it is cut
+told|src/Ecr.Application/Documents/GetCalculationIssuesHandler.cs|Take(CalculationIssuesDto.MaxFormulaErrors)|2|the answer has the total or a sign that it is cut
+told|src/Ecr.Application/Documents/PatchCellStylesHandler.cs|Take(AuditRowKeysCap)|1|the answer has the total or a sign that it is cut
+told|src/Ecr.Application/Documents/PatchCellStylesHandler.cs|Take(DeniedReasonsCap)|1|the answer has the total or a sign that it is cut
+told|src/Ecr.Application/Documents/PatchCellsHandler.SeenValue.cs|Take(MaxConflictDetails)|1|the answer has the total or a sign that it is cut
+told|src/Ecr.Application/Documents/VersionMigration/MigrateDocumentVersionHandler.cs|Take(MaxGuardedOverwriteItems)|1|the answer has the total or a sign that it is cut
+told|src/Ecr.Application/Documents/VersionMigration/MigrateDocumentVersionHandler.cs|Take(MaxItems)|2|the answer has the total or a sign that it is cut
+told|src/Ecr.Application/Documents/VersionMigration/MigrateDocumentVersionHandler.cs|Take(MaxLockedItems)|3|the answer has the total or a sign that it is cut
+told|src/Ecr.Application/Documents/VersionMigration/MigrateDocumentVersionHandler.cs|Take(MaxMappingKeysListed)|1|the answer has the total or a sign that it is cut
+told|src/Ecr.Application/Integration/RawData/RawDataHandler.cs|Take(MaxIntervals)|1|the answer has the total or a sign that it is cut
+told|src/Ecr.Application/Integration/RawData/RawDataHandler.cs|Take(MaxTags)|1|the answer has the total or a sign that it is cut
+told|src/Ecr.Application/Projects/Archive/ArchiveReadinessHandlers.cs|Take(MaxListed)|2|examples in a message; the check itself reads everything
+told|src/Ecr.Application/Projects/Archive/ArchiveReadinessHandlers.cs|Take(ProjectArchiving.MaxListedSheets)|1|examples in a message; the check itself reads everything
+told|src/Ecr.Application/Projects/ProjectStreamEnforcementHandlers.cs|Take(20)|1|the answer has the total or a sign that it is cut
+told|src/Ecr.Application/Projects/ProjectStreamEnforcementHandlers.cs|Take(ProjectStreamEnforcementPlan.MaxViolations)|2|the answer has the total or a sign that it is cut
+told|src/Ecr.Application/ReportDatasets/ReportDatasetCoverageRules.cs|Take(MaxNamedColumns)|1|examples in a message; the check itself reads everything
+told|src/Ecr.Application/Sources/Deletion/SourceDeletionContracts.cs|Take(MaxItems)|3|the answer has the total or a sign that it is cut
+told|src/Ecr.Application/Sources/WindowFold.cs|loop<MaxReads|1|the part not read is returned as a gap
+told|src/Ecr.Application/Templates/Package/Import/ImportTemplatePackageHandler.cs|Take(TemplateImportPlanner.ListCap)|1|examples in a message; the check itself reads everything
+told|src/Ecr.Application/Templates/Package/Import/TemplateImportPlanner.cs|Take(ListCap)|1|examples in a message; the check itself reads everything
+told|src/Ecr.Application/Workflow/ApprovalQueue/ListMyApprovalQueueHandler.cs|loop<MaxScanned|1|the answer has a cursor to go on
+told|src/Ecr.Application/Workflow/GetSourceImpactHandler.cs|Take(MaxConsumers)|1|the answer has the total or a sign that it is cut
+told|src/Ecr.Application/Workflow/ReturnedSheets/ListMyReturnedSheetsHandler.cs|loop<MaxScanned|1|the answer has a cursor to go on
+told|src/Ecr.Application/Workflow/SheetWorkflowNotifier.cs|Take(MaxCandidates)|1|recipients of one event; a cut is logged
+told|src/Ecr.Application/Workflow/SubmitSheetHandler.cs|Take(MaxRequiredInputMessages)|1|the answer has the total or a sign that it is cut
+told|src/Ecr.Infrastructure/Jobs/CalculationConsistencyChecks.cs|Take(MaxRowFindingsPerDocumentPeriod)|1|findings named one by one; the rest is one finding with a number
+told|src/Ecr.Infrastructure/Jobs/DatasetRangeCheckJob.cs|Take(MaxRowsPerDataset)|1|rows of a data set in the journal; marked as cut
+told|src/Ecr.Infrastructure/Jobs/FlertCompositionSyncJob.cs|Take(FlertCompositionSyncJob.MaxListedIssues)|1|examples in a message with the number
+told|src/Ecr.Infrastructure/Jobs/PeriodStateJob.cs|Take(MaxDetailItems)|2|items kept in the details; the number is separate
+told|src/Ecr.Infrastructure/Jobs/RecalculationJob.cs|Take(NoMatchingRuleRowsShown)|4|row numbers named in a message that carries the full count
+told|src/Ecr.Infrastructure/Persistence/CalculationIssueStore.cs|Take(ICalculationIssueStore.MaxPerTable)|1|issues of one table; the number of dropped ones is returned and written to the run
+told|src/Ecr.Infrastructure/Persistence/CollectionRunReader.cs|Take(MaxCoverage)|1|coverage of a run; one more is read to say that there are more
+told|src/Ecr.Infrastructure/Persistence/DocumentDeletionStore.cs|Take(DocumentLostData.MaxRows)|1|changes lost with a document; the answer says that the list is cut
+told|src/Ecr.Infrastructure/Persistence/Q222UniquePrecheck.cs|TOP(SampleSize)|1|examples in a message
+told|src/Ecr.Infrastructure/Persistence/RegistryDeletionStore.cs|TOP(CountCap.ToString)|1|the number is shown as "at least"
+told|src/Ecr.Infrastructure/Persistence/RegistryStore.cs|TOP(HardReferenceCap)|1|references of one kind; one is enough to refuse
+told|src/Ecr.Infrastructure/Persistence/RegistryStore.cs|Take(HardReferenceCap)|14|references of one kind; one is enough to refuse
+told|src/Ecr.Infrastructure/Persistence/Sql/03-archive-proc.sql|TOP(10)|1|examples in a message
+told|src/Ecr.Infrastructure/Persistence/Sql/17-rpt-datasets.sql|TOP(500)|1|value counts of a preview; the procedure is a preview only
+bounded|src/Ecr.Adapters.Excel/ExcelExporter.cs|loop<ColumnHeaderGroupDef.MaxDepth|1|guard against a cycle, far above the deepest tree
+bounded|src/Ecr.Api/Controllers/DocumentAfterSaveController.cs|Take(MaxMonths)|1|slices or months asked by the grid; the rest is read on its own
+bounded|src/Ecr.Api/Controllers/DocumentAfterSaveController.cs|Take(MaxSettleTables)|1|slices or months asked by the grid; the rest is read on its own
+bounded|src/Ecr.Api/Security/CspReportParser.cs|Take(MaxReportsPerRequest)|1|fixed size: mentions of a message, bytes of an address, reports of a request
+bounded|src/Ecr.Application/Documents/Discussions/TableDiscussionAccess.cs|Take(MaxMentions)|1|fixed size: mentions of a message, bytes of an address, reports of a request
+bounded|src/Ecr.Application/Documents/RowLocks/RowLockHandlers.cs|loop<4|1|guard against a cycle, far above the deepest tree
+bounded|src/Ecr.Application/Integration/DataSourceHandlers.cs|loop<16|1|guard against a cycle, far above the deepest tree
+bounded|src/Ecr.Application/Integration/JobCompletionWarning.cs|loop<4|1|guard against a cycle, far above the deepest tree
+bounded|src/Ecr.Application/Integration/ProbeSourcePathHandler.cs|Take(MaxSuggestions)|1|suggestions of similar names
+bounded|src/Ecr.Application/Notifications/SmtpEndpointPolicy.cs|Take(12)|1|fixed size: mentions of a message, bytes of an address, reports of a request
+bounded|src/Ecr.Application/Notifications/SmtpEndpointPolicy.cs|Take(8)|2|fixed size: mentions of a message, bytes of an address, reports of a request
+bounded|src/Ecr.Application/Permits/Import/PermitImportLookupHandler.cs|loop<64|1|guard against a cycle, far above the deepest tree
+bounded|src/Ecr.Application/Registries/Hierarchy/RegistryHierarchyRules.cs|loop<64|1|guard against a cycle, far above the deepest tree
+bounded|src/Ecr.Application/Registries/Nae/NaeTreeNodePolicy.cs|loop<64|1|guard against a cycle, far above the deepest tree
+bounded|src/Ecr.Application/Templates/Package/Import/TemplateImportRegistryWriter.cs|loop<64|1|guard against a cycle, far above the deepest tree
+bounded|src/Ecr.Domain/Services/CellWindowRule.cs|loop<MaxGap|1|months searched for the nearest window
+bounded|src/Ecr.Infrastructure/Jobs/DbJobQueue.cs|Take(60)|1|characters of a code
+bounded|src/Ecr.Infrastructure/Jobs/EditAutoRecalculation.cs|Take(100)|1|months of one year
+bounded|src/Ecr.Infrastructure/Jobs/QuartzJobScheduler.cs|loop<IntervalSamples|1|timing of a loop, not a read
+bounded|src/Ecr.Infrastructure/Jobs/RecalculationJob.Nightly.cs|Take(MaxPeriods * 4)|1|periods of one project: a year has twelve
+bounded|src/Ecr.Infrastructure/Jobs/RecalculationJob.cs|Take(MaxPeriods * Math.Max(1, documentIds.Count))|1|periods of one project: a year has twelve
+bounded|src/Ecr.Infrastructure/Jobs/RecalculationJob.cs|Take(MaxPeriods)|1|periods of one project: a year has twelve
+bounded|src/Ecr.Infrastructure/Jobs/RecalculationRevalidation.cs|Take(MaxMonths)|1|months of one document year
+bounded|src/Ecr.Infrastructure/Persistence/ApprovalQueueStore.cs|Take(Domain.Entities.Documents.EditAssignment.MaxPerDocument * Math.Max(1, ids.Length))|1|the same limit is enforced when an assignment is saved
+bounded|src/Ecr.Infrastructure/Persistence/CellSourceBindingStore.cs|Take(MaxZonePairs)|1|time zone and state pairs; the rule needs to know whether there are two
+bounded|src/Ecr.Infrastructure/Persistence/DocumentCalcStatusStore.cs|Take(MaxActive)|1|live jobs of one document
+bounded|src/Ecr.Infrastructure/Persistence/DocumentSourceGate.cs|loop<12|1|months of one year
+bounded|src/Ecr.Infrastructure/Persistence/DocumentStore.cs|Take(documentIds.Count * MaxRunTies)|1|summaries with the same time; four per document
+bounded|src/Ecr.Infrastructure/Persistence/EditAssignmentFactsReader.cs|Take(EditAssignment.MaxPerDocument * documentIds.Count)|1|the same limit is enforced when an assignment is saved
+bounded|src/Ecr.Infrastructure/Persistence/EditAssignmentFactsReader.cs|Take(EditAssignment.MaxPerDocument)|3|the same limit is enforced when an assignment is saved
+bounded|src/Ecr.Infrastructure/Persistence/EditAssignmentManagementStore.cs|Take(EditAssignment.MaxRecipients)|1|the same limit is enforced when an assignment is saved
+bounded|src/Ecr.Infrastructure/Persistence/EditAssignmentStore.cs|Take(EditAssignment.MaxPerDocument)|1|the same limit is enforced when an assignment is saved
+bounded|src/Ecr.Infrastructure/Persistence/EditAssignmentStore.cs|Take(EditorSet.MaxPerOwner)|1|the same limit is enforced when an assignment is saved
+bounded|src/Ecr.Infrastructure/Persistence/JobWindowStore.cs|Take(MaxSettings)|2|settings of the job catalogue
+bounded|src/Ecr.Infrastructure/Persistence/PeriodStore.cs|Take(MaxPeriods)|1|periods of one project: a year has twelve
+bounded|src/Ecr.Infrastructure/Persistence/RowStore.cs|Take(MaxOrphanReport)|1|rows named in a refusal; one is enough to refuse
+bounded|src/Ecr.Infrastructure/Persistence/StaleResultsByIdsQuery.cs|TOP(2147483647)|1|the largest int: only keeps the order inside a subquery
+bounded|src/Ecr.Infrastructure/Persistence/StaleResultsYear.cs|Take(MaxPeriodsInYear)|1|period keys of one year: at most 99
+bounded|src/Ecr.Worker/Isolation/WorkerSupervisor.cs|loop<Max.Ticks|1|timing of a loop, not a read
+batch|src/Ecr.Application/Calculations/Subjects/CalcSubjectSync/SyncProbe.cs|Take(map.Count - (MaxEntries * 3 / 4))|1|eviction from a cache
+batch|src/Ecr.Application/Integration/RawData/RawDataQuery.cs|Take(ExportPageSize)|1|page of a streamed export; the loop goes on
+batch|src/Ecr.Calculations/MethodologyResolver.cs|loop<PrefetchChunk|1|size of one prefetch; the rest is read on demand
+batch|src/Ecr.Calculations/ScriptProgramCache.cs|Take(Math.Max(1, Capacity / 4))|1|eviction from a cache
+batch|src/Ecr.Infrastructure/Integration/OutboxDispatcher.cs|Take(MaxPerRun)|1|a batch; the next pass or chunk goes on
+batch|src/Ecr.Infrastructure/Integration/PiAfNaeReader.cs|Take(Chunk)|1|a batch; the next pass or chunk goes on
+batch|src/Ecr.Infrastructure/Jobs/AbandonedWorkSweeper.cs|Take(MaxRunsPerSweep)|3|a batch; the next pass or chunk goes on
+batch|src/Ecr.Infrastructure/Jobs/ArchiveTransferJob.cs|Take(20)|1|projects, boundaries and batches of the archive transfer
+batch|src/Ecr.Infrastructure/Jobs/DbJobQueue.cs|TOP(FairCandidates)|1|candidates of one claim; the next claim looks again
+batch|src/Ecr.Infrastructure/Jobs/DbJobQueue.cs|TOP(FairWindow)|1|candidates of one claim; the next claim looks again
+batch|src/Ecr.Infrastructure/Jobs/DbJobQueue.cs|Take(EnqueueBatchSize)|1|a batch; the next pass or chunk goes on
+batch|src/Ecr.Infrastructure/Jobs/DocumentOpenWarmer.cs|Take(GetSubmissionTargetHandler.MaxSheetsPerBatch)|1|warm-up of a cache; what is not warmed is read on demand
+batch|src/Ecr.Infrastructure/Jobs/DocumentOpenWarmer.cs|Take(MaxActorCandidates)|1|warm-up of a cache; what is not warmed is read on demand
+batch|src/Ecr.Infrastructure/Jobs/DocumentOpenWarmer.cs|Take(MaxWarmSlices)|1|warm-up of a cache; what is not warmed is read on demand
+batch|src/Ecr.Infrastructure/Jobs/PeriodStateJob.cs|Take(MaxExpiredDocumentReopens)|1|a batch; the next pass or chunk goes on
+batch|src/Ecr.Infrastructure/Jobs/ReportRetentionJob.cs|TOP(ValidationBatchSize)|1|a batch; the next pass or chunk goes on
+batch|src/Ecr.Infrastructure/Jobs/RowWindowRefetchJob.cs|Take(MaxInstances)|1|a batch; the next pass or chunk goes on
+batch|src/Ecr.Infrastructure/Persistence/ArchiveRestoreQueue.cs|Take(MaxPending)|1|a batch; the next pass or chunk goes on
+batch|src/Ecr.Infrastructure/Persistence/ArchiveTransferStore.cs|Take(MaxBounds)|1|projects, boundaries and batches of the archive transfer
+batch|src/Ecr.Infrastructure/Persistence/ArchiveTransferStore.cs|Take(MaxProjects)|1|projects, boundaries and batches of the archive transfer
+batch|src/Ecr.Infrastructure/Persistence/MethodologyArgumentsBackfill.cs|Take(MaxFormulas)|1|one-time fill at start; the next start goes on
+batch|src/Ecr.Infrastructure/Persistence/MethodologyReadFieldsBackfill.cs|Take(MaxVersions)|1|one-time fill at start; the next start goes on
+batch|src/Ecr.Infrastructure/Persistence/MethodologyRegistryUseBackfill.cs|Take(MaxVersions)|1|one-time fill at start; the next start goes on
+batch|src/Ecr.Infrastructure/Persistence/SourceReadEdgesBackfill.cs|Take(MaxItems)|2|one-time fill at start; the next start goes on
+batch|src/Ecr.Infrastructure/Persistence/StaleMapWarmer.cs|Take(ring ? 120 : hotLimit)|1|warm-up of a cache; what is not warmed is read on demand
+batch|src/Ecr.Infrastructure/Persistence/TemplateCloneBulkRelink.cs|Take(ChunkSize)|1|a batch; the next pass or chunk goes on
+batch|src/Ecr.Infrastructure/Security/AccessDecisionService.cs|Take(ParticipationPageSize)|1|page of candidates; the loop goes on
+batch|src/Ecr.Infrastructure/Security/LoginAttemptRetention.cs|TOP(Batch)|1|a batch; the next pass or chunk goes on
+batch|src/Ecr.Infrastructure/Security/SessionRevocations.cs|TOP(500)|1|a batch; the next pass or chunk goes on
+batch|src/Ecr.Infrastructure/Startup/MetadataWarmup.cs|Take(MaxVersions)|1|warm-up of a cache; what is not warmed is read on demand
