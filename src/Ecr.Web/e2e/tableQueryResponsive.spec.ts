@@ -15,6 +15,10 @@ const rows = (page: Page) => page.locator('revo-grid revogr-data[type="rgRow"] .
 async function open(page: Page, query: string): Promise<void> {
   await page.setViewportSize({ width: 1600, height: 900 });
   await page.addInitScript(() => {
+    // The stand page is a DEVELOPMENT build: React compares the props of every component there to draw its tracks in the browser's
+    // performance panel - 1.6 s for 6,430 rows, not a single line of which is in a production build. Without `console.timeStamp`, looked
+    // up when React loads, it does not start.
+    Object.defineProperty(console, 'timeStamp', { value: undefined });
     const store = window as unknown as { __tasks: number[]; __last: number };
     store.__tasks = [];
     store.__last = 0;
