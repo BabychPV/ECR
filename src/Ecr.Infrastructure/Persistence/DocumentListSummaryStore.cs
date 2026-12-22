@@ -95,6 +95,11 @@ public sealed class DocumentListSummaryStore(
         // у цьому запиті — лише приєднання готових ключів, без функції версії на рядок.
         var noneJson = (await WorkflowNoneScope.ForPeriodAsync(db, periodKey, ct).ConfigureAwait(false)).Json;
 
+        // fx-doc-list-year-issue-counts: which documents have issues — the same source as the number in the list row. The reader's
+        // limits are applied to them in the query below.
+        var issuesJson = await DocumentIssueCounts
+            .WithIssuesJsonAsync(db, projectId, IssueMonths.Month(periodKey), ct).ConfigureAwait(false);
+
         // ⚠ Без композиції (ToListAsync, не SingleAsync): пакет із табличними змінними підзапитом бути не може.
         var row = (await db.Database
             .SqlQuery<SummaryRow>(WithSheetRule($"""
@@ -134,6 +139,8 @@ public sealed class DocumentListSummaryStore(
                 INSERT INTO @participantIssue (v) SELECT DISTINCT CAST(pix.value AS bigint) FROM OPENJSON({participantIssueJson}) pix WHERE pix.value IS NOT NULL;
                 DECLARE @narrowed TABLE (p int NOT NULL, t int NOT NULL, PRIMARY KEY (p, t));
                 INSERT INTO @narrowed (p, t) SELECT DISTINCT n.p, n.t FROM OPENJSON({narrowedJson}) WITH (p int '$.p', t int '$.t') n WHERE n.p IS NOT NULL AND n.t IS NOT NULL;
+                DECLARE @withIssues TABLE (v bigint NOT NULL PRIMARY KEY);
+                INSERT INTO @withIssues (v) SELECT CAST(wi.value AS bigint) FROM OPENJSON({issuesJson}) wi;
                 DECLARE @rsProjects TABLE (v int NOT NULL PRIMARY KEY);
                 INSERT INTO @rsProjects (v) SELECT DISTINCT CAST(rp.value AS int) FROM OPENJSON({rsProjects}) rp WHERE rp.value IS NOT NULL;
                 DECLARE @rsOwned TABLE (v int NOT NULL PRIMARY KEY);
@@ -144,7 +151,7 @@ public sealed class DocumentListSummaryStore(
                     COALESCE(SUM(CASE WHEN x.IsNone = 0 AND x.Rejected = 0 AND x.Draft = 0 AND x.Submitted > 0 THEN 1 ELSE 0 END), 0) AS Submitted,
                     COALESCE(SUM(CASE WHEN x.IsNone = 0 AND x.Sheets > 0 AND x.Approved = x.Sheets THEN 1 ELSE 0 END), 0) AS Approved,
                     COALESCE(SUM(CASE WHEN x.IsNone = 0 AND x.Rejected > 0 THEN 1 ELSE 0 END), 0) AS Rejected,
-                    COALESCE(SUM(CASE WHEN x.LastErrorCount > 0 THEN 1 ELSE 0 END), 0) AS WithIssues,
+                    COALESCE(SUM(x.HasIssues), 0) AS WithIssues,
                     COALESCE(SUM(CASE WHEN x.IsNone = 0 THEN x.Approved ELSE 0 END), 0) AS SheetsApproved,
                     COALESCE(SUM(CASE WHEN x.IsNone = 0 THEN x.Sheets ELSE 0 END), 0) AS SheetsTotal,
                     COALESCE(SUM(x.IsNone), 0) AS NoApproval
@@ -156,9 +163,7 @@ public sealed class DocumentListSummaryStore(
                            COALESCE(SUM(CASE WHEN a.Status = 1 THEN 1 ELSE 0 END), 0) AS Submitted,
                            COALESCE(SUM(CASE WHEN a.Status = 2 THEN 1 ELSE 0 END), 0) AS Approved,
                            COALESCE(SUM(CASE WHEN a.Status = 3 THEN 1 ELSE 0 END), 0) AS Rejected,
-                           (SELECT TOP (1) v.ErrorCount
-                            FROM wf.ValidationResult v
-                            WHERE v.DocumentId = d.Id AND v.PeriodKey = {periodKey}
+                           CASE WHEN d.Id IN (SELECT v FROM @withIssues)
                               AND ((d.Id NOT IN (SELECT v FROM @participantDocs)
                                     AND NOT EXISTS (SELECT 1 FROM @narrowed n WHERE n.p = d.ProjectId AND n.t = ISNULL(d.TemplateId, -1))
                                     AND ({restrict} = 0
@@ -172,7 +177,7 @@ public sealed class DocumentListSummaryStore(
                                                        JOIN @participantHidden hi
                                                          ON hi.d = d.Id AND hi.c = sdi.Code COLLATE DATABASE_DEFAULT
                                                        WHERE si.DocumentId = d.Id AND si.IsIncluded = 1)))
-                            ORDER BY v.RunAt DESC, v.Id DESC) AS LastErrorCount
+                                THEN 1 ELSE 0 END AS HasIssues
                     FROM doc.Document d
                     LEFT JOIN OPENJSON({noneJson}) WITH (p int '$.p', t int '$.t') nk   -- B147: документ без погодження (ключі — лише цього періоду)
                       ON nk.p = d.ProjectId
@@ -361,14 +366,14 @@ public sealed class DocumentListSummaryStore(
     /// <c>Approved</c>. Отже ті самі CASE, що й за місяць, лише над клітинками замість аркушів. Видимість (гранти,
     /// сховані аркуші, документи-надання) — ті самі предикати, що й у <see cref="SummarizeAsync"/>.
     ///
-    /// «З зауваженнями» — документ, у якого хоч в одному розпочатому періоді року ОСТАННІЙ підсумок перевірки має
-    /// помилки (та сама межа звуження, що за місяць). <c>SheetsApproved</c>/<c>SheetsTotal</c> — клітинки.
+    /// «З зауваженнями» — документ, у якого за рік є хоч одне зауваження (<see cref="DocumentIssueCounts"/>: те саме число, що в
+    /// рядку переліку; та сама межа звуження, що за місяць). <c>SheetsApproved</c>/<c>SheetsTotal</c> — клітинки.
     /// ✎ g4 (координатор 08.11): <c>StaleResultsCount</c>/<c>StaleResultsMineCount</c> — видимі документи (проєкт має
     /// період у році), застарілі хоч в одному періоді року: те саме число, що дає фільтр <c>resultsStale=true</c> переліку
     /// за рік. Окремими запитами (<c>StaleCountsAsync</c>), як і за місяць; жодного актуального прогону в році — один
     /// запит періодів і нулі.
     ///
-    /// ⚠ Межі року стоять у предикаті <c>wf.ApprovalState</c> і <c>wf.ValidationResult</c> (партиції, урок <c>WR-05</c>).
+    /// ⚠ Межі року стоять у предикаті <c>wf.ApprovalState</c> (партиції, урок <c>WR-05</c>).
     /// </remarks>
     public async Task<DocumentListSummaryResponse> SummarizeYearAsync(
         int? projectId, int year, IReadOnlyCollection<int>? visibleProjectIds,
@@ -409,6 +414,8 @@ public sealed class DocumentListSummaryStore(
         // ⚠ Такий документ клітинок не має зовсім, тож із п'яти плиток потрапив би лише в «чернетки» (жодної поданої
         // клітинки) — саме там і стоїть `x.IsNone = 0`; решта чотири без клітинок його не рахують і так.
         var noneJson = (await WorkflowNoneScope.ForYearAsync(db, year, ct).ConfigureAwait(false)).Json;
+        var issuesJson = await DocumentIssueCounts
+            .WithIssuesJsonAsync(db, projectId, IssueMonths.Year(year), ct).ConfigureAwait(false);
 
         // ⚠ Без композиції (ToListAsync, не SingleAsync): пакет із табличними змінними підзапитом бути не може.
         var row = (await db.Database
@@ -450,6 +457,8 @@ public sealed class DocumentListSummaryStore(
                 INSERT INTO @participantIssue (v) SELECT DISTINCT CAST(pix.value AS bigint) FROM OPENJSON({participantIssueJson}) pix WHERE pix.value IS NOT NULL;
                 DECLARE @narrowed TABLE (p int NOT NULL, t int NOT NULL, PRIMARY KEY (p, t));
                 INSERT INTO @narrowed (p, t) SELECT DISTINCT n.p, n.t FROM OPENJSON({narrowedJson}) WITH (p int '$.p', t int '$.t') n WHERE n.p IS NOT NULL AND n.t IS NOT NULL;
+                DECLARE @withIssues TABLE (v bigint NOT NULL PRIMARY KEY);
+                INSERT INTO @withIssues (v) SELECT CAST(wi.value AS bigint) FROM OPENJSON({issuesJson}) wi;
                 DECLARE @rsProjects TABLE (v int NOT NULL PRIMARY KEY);
                 INSERT INTO @rsProjects (v) SELECT DISTINCT CAST(rp.value AS int) FROM OPENJSON({rsProjects}) rp WHERE rp.value IS NOT NULL;
                 DECLARE @rsOwned TABLE (v int NOT NULL PRIMARY KEY);
@@ -485,15 +494,7 @@ public sealed class DocumentListSummaryStore(
                            COALESCE(SUM(CASE WHEN a.Status = 1 THEN 1 ELSE 0 END), 0) AS Submitted,
                            COALESCE(SUM(CASE WHEN a.Status = 2 THEN 1 ELSE 0 END), 0) AS Approved,
                            COALESCE(SUM(CASE WHEN a.Status = 3 THEN 1 ELSE 0 END), 0) AS Rejected,
-                           CASE WHEN EXISTS (
-                               SELECT 1
-                               FROM doc.Period pv
-                               WHERE pv.ProjectId = d.ProjectId AND pv.PeriodKey > {from} AND pv.PeriodKey < {to} AND pv.State <> 0
-                                 AND (SELECT TOP (1) v.ErrorCount
-                                      FROM wf.ValidationResult v
-                                      WHERE v.DocumentId = d.Id AND v.PeriodKey = pv.PeriodKey
-                                        AND v.PeriodKey > {from} AND v.PeriodKey < {to}
-                                      ORDER BY v.RunAt DESC, v.Id DESC) > 0)
+                           CASE WHEN d.Id IN (SELECT v FROM @withIssues)
                                  AND ((d.Id NOT IN (SELECT v FROM @participantDocs)
                                        AND NOT EXISTS (SELECT 1 FROM @narrowed n WHERE n.p = d.ProjectId AND n.t = ISNULL(d.TemplateId, -1))
                                        AND ({restrict} = 0

@@ -228,8 +228,10 @@ public sealed class GetValidationResultHandler(
         // РІЗНІ відповіді, і другу не можна показувати замість першої: зелений
         // напис «зауважень немає» під документом, який ніхто не перевіряв, —
         // це та сама неправда, що й порожній дашборд замість збою (`A7-04`).
+        var saved = JsonSerializer.Deserialize<List<ValidationMessage>>(summary.MessagesJson) ?? [];
+        saved.RemoveAll(Issues.SheetMonthState.IsSourceNote);
         var stored = await ReconcileAsync(
-                JsonSerializer.Deserialize<List<ValidationMessage>>(summary.MessagesJson) ?? [], summary.RunAt, profile, documentId,
+                saved, summary.RunAt, profile, documentId,
                 periodKey, ct)
             .ConfigureAwait(false);
 

@@ -82,6 +82,52 @@ public sealed class SheetMonthState(IMethodologyStore methodologies, DocumentSta
     /// <summary>Код правила зауваження «перевірка застаріла» (не код помилки каталогу).</summary>
     public const string OutdatedRuleCode = "ISSUES-OUTDATED";
 
+    /// <summary>
+    /// Rule code of a saved note about the source document that no finding of the check carries (the source changed after approval,
+    /// its month is empty or ambiguous). Only for the number of issues in the document list: Issues reads these live and in words
+    /// (<c>GetCalculationIssuesHandler</c>), so the note never leaves the saved result.
+    /// </summary>
+    public const string SourceNoteRuleCode = "ISSUES-SOURCE";
+
+    /// <summary>Whether the message is a <see cref="SourceNoteRuleCode"/> note.</summary>
+    /// <param name="message">The message.</param>
+    public static bool IsSourceNote(ValidationMessage message)
+    {
+        ArgumentNullException.ThrowIfNull(message);
+        return message.TableDefId == 0 && message.RuleCode == SourceNoteRuleCode;
+    }
+
+    /// <summary>
+    /// Notes about the source document for one month: one per kind of problem, source document and month, as the Issues panel counts
+    /// them. The two kinds that block submission are not here: the check carries them as gates.
+    /// </summary>
+    /// <param name="sourceIssues">Reader of source problems; <c>null</c> — no notes.</param>
+    /// <param name="documentId">Document.</param>
+    /// <param name="periodKey">Month.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public static async Task<IReadOnlyList<ValidationMessage>> SourceNotesAsync(
+        ISourceIssueReader? sourceIssues, long documentId, int periodKey, CancellationToken ct)
+    {
+        if (sourceIssues is null)
+        {
+            return [];
+        }
+
+        var rows = await sourceIssues.ListSourceIssuesAsync(documentId, [periodKey], ct).ConfigureAwait(false) ?? [];
+        var empty = await sourceIssues.ListEmptyMonthsAsync(documentId, [periodKey], ct).ConfigureAwait(false) ?? [];
+        return
+        [
+            .. rows
+                .Where(r => r.Kind is not (ISourceIssueReader.SourceMonthNotApproved or ISourceIssueReader.SourceProjectMissing))
+                .Select(r => (r.Kind, ByData: r.SourceChangedAt is not null, r.SourceDocumentId, r.MonthNumber))
+                .Concat(empty.Where(r => r.Rows.Count > 0).Select(r => (r.Kind, ByData: false, r.SourceDocumentId, r.MonthNumber)))
+                .Distinct()
+                .Select(r => new ValidationMessage(
+                    ValidationSeverity.Warning, SourceNoteRuleCode, r.Kind, TableDefId: 0, RowKey: null, ColumnCode: null,
+                    BlocksSave: false)),
+        ];
+    }
+
     /// <summary>Свіжість результатів методологій місяця — ЄДИНЕ місце виклику сховища.</summary>
     /// <param name="store">Сховище методологій.</param>
     /// <param name="documentId">Документ.</param>

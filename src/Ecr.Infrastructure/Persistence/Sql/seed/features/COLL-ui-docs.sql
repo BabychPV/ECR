@@ -8,8 +8,12 @@ SELECT v.[Key], v.Lang, v.Val
     (N'documents.document', N'kz', N'Құжат'),
     (N'documents.issues', N'ru', N'Ошибки'),
     (N'documents.issues', N'kz', N'Қателер'),
-    (N'documents.issuesHint', N'ru', N'Открытых ошибок проверки: {count}'),
-    (N'documents.issuesHint', N'kz', N'Ашық тексеру қателері: {count}'),
+    (N'documents.issuesHint', N'ru', N'Ошибок: {errors}, предупреждений: {warnings}'),
+    (N'documents.issuesHint', N'kz', N'Қателер: {errors}, ескертулер: {warnings}'),
+    (N'documents.issuesNotChecked', N'ru', N'Документ ещё не проверяли'),
+    (N'documents.issuesNotChecked', N'kz', N'Құжат әлі тексерілмеген'),
+    (N'documents.issuesHidden', N'ru', N'Часть документа вам не открыта, поэтому число не показано'),
+    (N'documents.issuesHidden', N'kz', N'Құжаттың бір бөлігі сізге ашық емес, сондықтан сан көрсетілмейді'),
     (N'documents.updated', N'ru', N'Изменён'),
     (N'documents.updated', N'kz', N'Өзгертілді'),
     (N'documents.quickLookColumn', N'ru', N'Быстрый просмотр'),
@@ -42,7 +46,9 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'segments.approvedOf', N'en', N'{done} of {total} approved', 1),
     (N'documents.document', N'en', N'Document', 1),
     (N'documents.issues', N'en', N'Issues', 1),
-    (N'documents.issuesHint', N'en', N'Open validation errors: {count}', 1),
+    (N'documents.issuesHint', N'en', N'Errors: {errors}, warnings: {warnings}', 1),
+    (N'documents.issuesNotChecked', N'en', N'This document has not been checked yet', 1),
+    (N'documents.issuesHidden', N'en', N'Part of the document is not open to you, so the number is not shown', 1),
     (N'documents.updated', N'en', N'Updated', 1),
     (N'documents.quickLookColumn', N'en', N'Quick look', 1),
     (N'documents.quickLook', N'en', N'Quick look at {key}', 1),
@@ -54,6 +60,17 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'documents.quickLookLatestChanges', N'en', N'Latest changes', 1),
     (N'documents.clearFilters', N'en', N'Clear filters', 1)
        ) AS v ([Key], Lang, Val, Scope)
+OPTION (RECOMPILE);
+GO
+-- COLL:ui-docs ── кінець секції ──
+-- COLL:ui-docs ── fx-doc-list-year-issue-counts: the hint names errors and warnings; existing bases, only while the old text stands ──
+INSERT INTO #UiChanged ([Key], Lang, OldVal, NewVal)
+SELECT v.[Key], v.Lang, v.OldVal, v.NewVal
+  FROM (VALUES
+    (N'documents.issuesHint', N'en', N'Open validation errors: {count}', N'Errors: {errors}, warnings: {warnings}'),
+    (N'documents.issuesHint', N'ru', N'Открытых ошибок проверки: {count}', N'Ошибок: {errors}, предупреждений: {warnings}'),
+    (N'documents.issuesHint', N'kz', N'Ашық тексеру қателері: {count}', N'Қателер: {errors}, ескертулер: {warnings}')
+       ) AS v ([Key], Lang, OldVal, NewVal)
 OPTION (RECOMPILE);
 GO
 -- COLL:ui-docs ── кінець секції ──

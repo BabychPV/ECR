@@ -49,7 +49,11 @@ public sealed class ValidateDocumentHandler(
     IScriptRuntimeStore? scriptRuntime = null,
     ISourceMonthApprovalGate? sourceMonthGate = null,
     ISourceCascadePendingGate? cascadeGate = null,
-    IColumnPathMapper? columnMapper = null)    // ✎ B2 (L5, дефект 3): сегменти історії дозволу (чинна версія) → версія періоду.
+    IColumnPathMapper? columnMapper = null,    // ✎ B2 (L5, дефект 3): сегменти історії дозволу (чинна версія) → версія періоду.
+
+    // fx-doc-list-year-issue-counts: source problems the check itself has no finding for; saved only for the count in the document
+    // list. `null` (tests) — off.
+    ISourceIssueReader? sourceIssues = null)
 {
     /// <summary>✎ Огляд H4: стеля знахідок порожніх входів методологій у результаті «Перевірити» (як перелік при відкритті).</summary>
     public const int MaxRequiredInputMessages = 5000;
@@ -352,14 +356,16 @@ public sealed class ValidateDocumentHandler(
         // gates (source month not approved, no source document) are counted like findings. All gates stay in `MessagesJson`.
         // Submit and approve never read these counts.
         var findings = messages.Where(m => !Issues.SheetMonthState.IsShortLivedGate(m)).ToList();
+        var sourceNotes = await Issues.SheetMonthState
+            .SourceNotesAsync(sourceIssues, documentId, periodKey.Value, ct).ConfigureAwait(false);
         var summary = new ValidationSummary(
             documentId,
             periodKey.Value,
             clock.UtcNow,
             findings.Count(m => m.Severity == ValidationSeverity.Error),
-            findings.Count(m => m.Severity == ValidationSeverity.Warning),
+            findings.Count(m => m.Severity == ValidationSeverity.Warning) + sourceNotes.Count,
             findings.Count(m => m.Severity == ValidationSeverity.Info),
-            JsonSerializer.Serialize(messages));
+            JsonSerializer.Serialize(messages.Concat(sourceNotes)));
 
         // The summary is stored for the document list row and the list summary (counts without transient gates).
         // Submit and approve do NOT read it: they validate fresh and check the cascade gate live
