@@ -170,6 +170,7 @@ public sealed class SaveTableDefHandler(
 
                 existing = new TableDef(sheet.Id, ecrCode, name, ordinal, command.LayoutKind, command.RowMode);
                 existing.SetMaxDynamicRows(command.MaxDynamicRows);
+                existing.SetZeroInputMonthGivesZeroResults(command.ZeroInputMonthGivesZeroResults ?? false);
 
                 sheet.AddTable(existing);
 
@@ -203,6 +204,10 @@ public sealed class SaveTableDefHandler(
                 // виклики стояли навпаки, перевірка бачила б ще СТАРИЙ режим.
                 existing.SetRowMode(command.RowMode);
                 existing.SetMaxDynamicRows(command.MaxDynamicRows);
+                if (command.ZeroInputMonthGivesZeroResults is { } zeroMonth)
+                {
+                    existing.SetZeroInputMonthGivesZeroResults(zeroMonth);
+                }
 
                 if (command.Ordinal is { } ordinal)
                 {
@@ -244,7 +249,10 @@ public sealed class SaveTableDefHandler(
         => new(
             table.Id, table.Code, table.NameL10n, table.Ordinal,
             table.LayoutKind, table.RowMode, table.MaxDynamicRows,
-            [], []);
+            [], [])
+        {
+            ZeroInputMonthGivesZeroResults = table.ZeroInputMonthGivesZeroResults,
+        };
 
     /// <summary>Стан таблиці для аудиту.</summary>
     /// <param name="table">Таблиця.</param>
@@ -258,6 +266,7 @@ public sealed class SaveTableDefHandler(
             table.LayoutKind,
             table.RowMode,
             table.MaxDynamicRows,
+            table.ZeroInputMonthGivesZeroResults,
         });
 }
 
@@ -411,12 +420,14 @@ public sealed record SaveTableRowExclusionCommand(
 /// <param name="LayoutKind">Розкладка: як періоди лягають на структуру.</param>
 /// <param name="RowMode">Спосіб формування рядків.</param>
 /// <param name="MaxDynamicRows">Стеля кількості рядків, якщо таблиця приймає додані користувачем; <c>null</c> — без стелі.</param>
+/// <param name="ZeroInputMonthGivesZeroResults">All-zero input month gives zero results when read as a source; <c>null</c> - keep.</param>
 public sealed record SaveTableDefCommand(
     IReadOnlyDictionary<string, string> NameL10n,
     int? Ordinal,
     TableLayoutKind LayoutKind,
     TableRowMode RowMode,
-    int? MaxDynamicRows);
+    int? MaxDynamicRows,
+    bool? ZeroInputMonthGivesZeroResults = null);
 
 /// <summary>
 /// Прибирає таблицю з аркуша версії-чернетки — м'яко (<c>ФВ-7.6</c>), той

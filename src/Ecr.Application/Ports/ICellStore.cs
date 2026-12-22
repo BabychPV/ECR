@@ -153,6 +153,11 @@ public sealed record CellRecord(CellAddress Address, int TableDefId, CellValueDa
 /// author starts from. The implementation must check the version <b>in the same query</b>
 /// that writes — see below. <c>null</c> or empty = nothing to check.
 /// </param>
+/// <param name="PeriodKey">
+/// Period of the instance, that is of every row in <paramref name="TouchedRowIds"/> and
+/// <paramref name="ExpectedRowVersions"/>. Needed when the set has row versions but no cells (all edited cells belong to
+/// other months): without it the row claim cannot name the partition. <c>null</c> - taken from the cells.
+/// </param>
 /// <remarks>
 /// ⛔ <paramref name="ExpectedRowVersions"/> заведено по сліду тихого
 /// загубленого оновлення на сітці документа. До нього звірка <c>baseVersion</c>
@@ -175,7 +180,8 @@ public sealed record CellChangeSet(
     IReadOnlyList<long> TouchedRowIds,
     int ChangedByUserId,
     bool IsLateEdit,
-    IReadOnlyDictionary<long, string>? ExpectedRowVersions = null)
+    IReadOnlyDictionary<long, string>? ExpectedRowVersions = null,
+    PeriodKey? PeriodKey = null)
 {
     /// <summary>
     /// Ключ у <c>Details</c> конфлікту: перелік <c>TableRow.Id</c>, чия версія

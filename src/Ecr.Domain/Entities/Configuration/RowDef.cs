@@ -44,6 +44,12 @@ public sealed class RowDef : Entity<int>
     /// залежить від <see cref="IsReadOnly"/> — рядок вводу, заблокований адміністратором, лишається вводом.
     /// </summary>
     public RowCalculationRole CalculationRole { get; private set; }
+
+    /// <summary>
+    /// integ-source-doc-reader-generic: the short formula target of a calculated row (<c>&lt;ns&gt;_&lt;table&gt;_&lt;target&gt;</c>
+    /// addresses this row); <c>null</c> - only the full row key addresses it. Template data, not a row-name convention.
+    /// </summary>
+    public string? CalculationTarget { get; private set; }
     public int? StyleId { get; private set; }
     public bool IsDeleted { get; private set; }
     public DateTime? DeletedAt { get; private set; }
@@ -255,6 +261,22 @@ public sealed class RowDef : Entity<int>
         }
 
         CalculationRole = role;
+    }
+
+    /// <summary>Longest <see cref="CalculationTarget"/> (<c>cfg.RowDef.CalculationTarget</c>).</summary>
+    public const int MaxCalculationTargetLength = 100;
+
+    /// <summary>Sets the short formula target of a calculated row (template data); blank - none.</summary>
+    /// <param name="target">Target name.</param>
+    public void SetCalculationTarget(string? target)
+    {
+        var value = string.IsNullOrWhiteSpace(target) ? null : target.Trim();
+        if (value is { Length: > MaxCalculationTargetLength })
+        {
+            throw new ArgumentOutOfRangeException(nameof(target), value.Length, $"Longer than {MaxCalculationTargetLength}.");
+        }
+
+        CalculationTarget = value;
     }
 
     /// <summary>

@@ -79,6 +79,9 @@ SELECT TOP (@Limit + 1)
 OPTION (RECOMPILE);
 
 -- @rule CALC_UNMARKED_INPUT_CHANGE
+-- "Marked" = the stale marker shows the period out of date: an input change after the run start in EITHER journal (the product
+-- predicate StaleInputChanges, fx-stale-on-row-delete). Since that fix the row change itself marks the period, so a finding here
+-- means the marker and this file disagree on what an input change is.
 WITH cur AS (
     SELECT r.Id, r.PeriodKey, r.DocumentId, r.StartedAt
       FROM calc.CalculationRun AS r
@@ -104,6 +107,10 @@ SELECT TOP (@Limit + 1)
                      FROM aud.CellChange AS c
                     WHERE c.DocumentId = e.DocumentId AND c.PeriodKey = e.PeriodKey AND c.ChangedAt > e.StartedAt
                       AND c.Origin NOT IN (N'Recalculation', N'CalcError', N'CalcErrorResolved'))
+   AND NOT EXISTS (SELECT 1
+                     FROM aud.RowChange AS m
+                    WHERE m.DocumentId = e.DocumentId AND m.PeriodKey = e.PeriodKey AND m.ChangedAt > e.StartedAt
+                      AND m.Origin NOT IN (N'Recalculation', N'CalcError', N'CalcErrorResolved'))
  GROUP BY e.DocumentId, e.PeriodKey
  ORDER BY MIN(rc.Id)
 OPTION (RECOMPILE);
