@@ -33,12 +33,16 @@ public sealed class FullCalculationReadingsTests(SqlServerFixture sql)
         await AddRunAsync(builder, document, 209903, scope: null, carried: false);
         await AddRunAsync(builder, document, 209904, scope: null, carried: true);
 
+        // A document run that left approved sheets out recorded the scope of the document, but it is not full: the mark must not be missed.
+        await AddRunAsync(builder, document, 209905, ModuleProfile.DocumentInputsScope, carried: true);
+
         await AssertReadingsAsync(builder, document,
         [
             new(209901, Start, Start),
             new(209902, null, Carried),
             new(209903, null, Start),
             new(209904, null, Carried),
+            new(209905, Start, Carried),
         ]);
     }
 
