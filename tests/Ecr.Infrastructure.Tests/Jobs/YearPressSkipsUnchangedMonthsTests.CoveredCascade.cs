@@ -25,6 +25,8 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests
 {
     private static readonly int[] CascadeMonths = [202603, 202605];
 
+    private static readonly int[] MonthsFromMarch = [202603, 202604, 202605, 202606];
+
     /// <summary>
     /// The source changes while month <paramref name="writeIn"/> is computed (after its read). The months of the cascade end with the
     /// new value whatever the moment, and no month is computed twice when all of them were still ahead.
@@ -231,7 +233,7 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests
                         new
                         {
                             document.DocumentId, PeriodKey = (int?)null, Year, RecalculateSubmitted = true, SourceHop = 1,
-                            CascadePeriods = new[] { 202603, 202604, 202605, 202606 }, SettingsChanged = true,
+                            CascadePeriods = MonthsFromMarch, SettingsChanged = true,
                         },
                         CancellationToken.None);
                 }

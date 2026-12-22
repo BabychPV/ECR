@@ -34,7 +34,7 @@ public sealed class DbJobQueueOrderTests(SqlServerFixture sql) : DbJobQueueTests
     private const string StartedPersonCascade = """{"year":2026,"cascadePeriods":[202603],"personEdit":true,"chainAfter":202601}""";
 
     /// <summary>The rule of a running chain: people at once, a system job after 30 s.</summary>
-    private static readonly QueueYieldRule Rule = new(TimeSpan.FromMilliseconds(1), TimeSpan.FromSeconds(30));
+    private static readonly QueueYieldRule Rule = new(TimeSpan.FromMilliseconds(1), TimeSpan.FromSeconds(30), TimeSpan.FromMinutes(10));
 
     /// <summary>Who waits.</summary>
     public enum Who

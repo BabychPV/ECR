@@ -1646,7 +1646,7 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
                         SELECT 1 FROM itg.JobProgress AS p WITH (INDEX(IX_JobProgress_Claim))
                         WHERE {ParkedBy} AND TRY_CAST(JSON_VALUE(p.[Message], '$.p.period') AS int) <= @restoreThrough) THEN 'parked'
                     END;
-            IF @ok = 1 AND @reason IS NULL AND (@personWaitMs > 0 OR @systemWaitMs > 0)
+            IF @ok = 1 AND @reason IS NULL AND (@personWaitMs > 0 OR @systemWaitMs > 0 OR @startedWaitMs > 0)
             BEGIN
                 SELECT TOP (1) @reason = CASE WHEN {PersonWaiter} THEN 'person' ELSE 'system' END,
                        @waiter = f.JobId, @waitedMs = DATEDIFF_BIG(millisecond, f.AvailableAt, @now)
@@ -1658,9 +1658,10 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
                   AND (@press = 0 OR (f.CreatedByUserId IS NOT NULL
                        AND ISNULL(CASE WHEN ISJSON(f.Payload) = 1 THEN JSON_VALUE(f.Payload, '$.foreignOwnerPass') END, N'false') <> N'true'))
                   AND ((@systemWaitMs > 0 AND f.AvailableAt <= DATEADD(millisecond, -@systemWaitMs, @now)
-                        -- A system chain between its steps has a longer patience, or the chains would stop each other every month.
-                        AND (f.AvailableAt <= DATEADD(millisecond, -@startedWaitMs, @now)
-                             OR CASE WHEN ISJSON(f.Payload) = 1 THEN JSON_VALUE(f.Payload, '$.chainAfter') END IS NULL))
+                        AND CASE WHEN ISJSON(f.Payload) = 1 THEN JSON_VALUE(f.Payload, '$.chainAfter') END IS NULL)
+                       -- A system chain between its steps has a longer patience, or the chains would stop each other every month.
+                       OR (@startedWaitMs > 0 AND f.AvailableAt <= DATEADD(millisecond, -@startedWaitMs, @now)
+                           AND CASE WHEN ISJSON(f.Payload) = 1 THEN JSON_VALUE(f.Payload, '$.chainAfter') END IS NOT NULL)
                        OR (@personWaitMs > 0 AND f.AvailableAt <= DATEADD(millisecond, -@personWaitMs, @now) AND {PersonWaiter}))
                   AND (f.DocumentId IS NULL OR f.DocumentId <= 0 OR f.DocumentId = @doc OR NOT EXISTS (
                       SELECT 1 FROM itg.JobProgress AS r WITH (INDEX(IX_JobProgress_Document_Active))

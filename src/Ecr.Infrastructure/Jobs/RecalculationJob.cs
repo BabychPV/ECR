@@ -290,13 +290,14 @@ public sealed partial class RecalculationJob(
     /// <summary>
     /// integ-recalc-queue: for whom the chain gives up its slot at the end of a month. A person's work - at once
     /// (<see cref="YieldToQueuedAfterMs"/>); a system job - once it has waited <see cref="YieldToSystemAfterMs"/>, a system chain
-    /// between its steps - <see cref="QueueYieldRule.StartedSystemAfter"/>. The chain then goes to the end of the line.
+    /// between its steps - <see cref="YieldToStartedAfterMs"/>. The chain then goes to the end of the line.
     /// </summary>
     /// <param name="held">How long this execution has been running.</param>
     internal QueueYieldRule YieldRule(TimeSpan held)
         => new(
             TimeSpan.FromMilliseconds(YieldToQueuedAfterMs),
             TimeSpan.FromMilliseconds(YieldToSystemAfterMs),
+            TimeSpan.FromMilliseconds(YieldToStartedAfterMs),
             BudgetSpent: held.TotalMilliseconds >= StepBudgetMs);
 
     /// <summary>
@@ -1577,7 +1578,8 @@ public sealed partial class RecalculationJob(
             if (chain && remaining.Count == 0 && refusedMonths.Length > 0)
             {
                 // The calculation issue reported above stays readable inside this summary (review L3).
-                outcome = RefusedMonthsEnvelope(refusedMonths, outcome ?? lastIssue);
+                outcome = RefusedMonthsEnvelope(
+                    refusedMonths, outcome ?? lastIssue, await DocumentNameAsync(request.DocumentId, ct).ConfigureAwait(false));
             }
 
             if (outcome is not null)
@@ -4262,7 +4264,26 @@ public sealed partial class RecalculationJob(
     /// </summary>
     public int YieldToSystemAfterMs { get; init; } = ConfiguredYieldToSystemAfterMs;
 
-    /// <summary>Applies <see cref="StepBudgetMsKey"/> (absent — 0), <see cref="YieldToQueuedAfterMsKey"/> and <see cref="YieldToSystemAfterMsKey"/>.</summary>
+    /// <summary>Configuration key of <see cref="YieldToStartedAfterMs"/>.</summary>
+    public const string YieldToStartedAfterMsKey = "Jobs:Recalculation:YieldToStartedAfterMs";
+
+    /// <summary>
+    /// Default of <see cref="YieldToStartedAfterMsKey"/>: 10 minutes. Two hundred chains need up to 17 minutes for one month each
+    /// (5 s a month, one slot): with a shorter patience they would stop each other after every month, and each stop costs a claim
+    /// that reads the settings again; with a longer one a half-calculated document would wait too long for its next month.
+    /// </summary>
+    public const int DefaultYieldToStartedAfterMs = 600_000;
+
+    /// <summary>Value of <see cref="YieldToStartedAfterMsKey"/> for new instances.</summary>
+    public static int ConfiguredYieldToStartedAfterMs { get; private set; } = DefaultYieldToStartedAfterMs;
+
+    /// <summary>
+    /// integ-recalc-queue: how long a system chain between its steps waits (ms) before a running chain gives up its slot to it;
+    /// 0 - a running chain never does.
+    /// </summary>
+    public int YieldToStartedAfterMs { get; init; } = ConfiguredYieldToStartedAfterMs;
+
+    /// <summary>Applies <see cref="StepBudgetMsKey"/> (absent — 0), <see cref="YieldToQueuedAfterMsKey"/>, <see cref="YieldToSystemAfterMsKey"/> and <see cref="YieldToStartedAfterMsKey"/>.</summary>
     /// <param name="configuration">Application configuration.</param>
     public static void ConfigureStepBudget(Microsoft.Extensions.Configuration.IConfiguration configuration)
     {
@@ -4290,6 +4311,14 @@ public sealed partial class RecalculationJob(
             : DefaultYieldToSystemAfterMs;
         ArgumentOutOfRangeException.ThrowIfNegative(systemWait);
         ConfiguredYieldToSystemAfterMs = systemWait;
+
+        var startedWait = int.TryParse(
+            configuration[YieldToStartedAfterMsKey], System.Globalization.NumberStyles.Integer,
+            System.Globalization.CultureInfo.InvariantCulture, out var startedWaitValue)
+            ? startedWaitValue
+            : DefaultYieldToStartedAfterMs;
+        ArgumentOutOfRangeException.ThrowIfNegative(startedWait);
+        ConfiguredYieldToStartedAfterMs = startedWait;
 
         var maxCells = int.TryParse(
             configuration[PendingFormulaMaxCellsKey], System.Globalization.NumberStyles.Integer,

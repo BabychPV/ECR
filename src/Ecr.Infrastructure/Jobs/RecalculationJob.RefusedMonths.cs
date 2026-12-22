@@ -1,15 +1,17 @@
 // src/Ecr.Infrastructure/Jobs/RecalculationJob.RefusedMonths.cs
 using System.Globalization;
 using Ecr.Application.Ports;
+using Microsoft.EntityFrameworkCore;
 
 namespace Ecr.Infrastructure.Jobs;
 
 /// <summary>
 /// fx-closed-month-reason-in-job: a month that was in the plan of a document's recalculation and may not be written any more (it
-/// was closed or approved while the job ran) is named, with the reason, in the summary of the job.
+/// was closed or approved while the job ran) is named in the summary of the job, with the document, the reason and what to do.
 /// </summary>
 /// <remarks>
-/// The reasons come from the check every step makes anyway (<see cref="RefusedPeriodsAsync"/>) - no additional database command.
+/// The reasons come from the check every step makes anyway (<see cref="RefusedPeriodsAsync"/>); only a job that has such months
+/// reads one thing more, the name of its document.
 /// The job stays Succeeded: the other months are calculated, and this one keeps the numbers it had when it was closed. An
 /// archived project needs nothing here: the whole job is refused with its own error.
 /// </remarks>
@@ -47,11 +49,31 @@ public sealed partial class RecalculationJob
         return [.. (request.ChainRefused ?? []).Concat(now).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)];
     }
 
+    /// <summary>How much of a document's name the summary shows.</summary>
+    private const int DocumentNameShown = 60;
+
+    /// <summary>The name people know the document by; without one - its key.</summary>
+    private async Task<string> DocumentNameAsync(long documentId, CancellationToken ct)
+    {
+        var document = await db.Documents.AsNoTracking()
+            .Where(d => d.Id == documentId)
+            .Select(d => new { d.BusinessKey, d.NameL10n })
+            .FirstOrDefaultAsync(ct)
+            .ConfigureAwait(false);
+        return document?.NameL10n?.Get("en") is { Length: > 0 } name
+            ? name
+            : document?.BusinessKey ?? documentId.ToString(CultureInfo.InvariantCulture);
+    }
+
     /// <summary>The summary with the refused months first; <paramref name="rest"/> is dropped if both do not fit the column.</summary>
     /// <param name="refused">Months with reasons (<see cref="RefusedPlannedMonths"/>).</param>
     /// <param name="rest">The summary the job has anyway; <c>null</c> - none.</param>
-    internal static JobProgressMessageEnvelope RefusedMonthsEnvelope(IReadOnlyList<string> refused, JobProgressMessageEnvelope? rest)
+    /// <param name="document">Name of the document.</param>
+    internal static JobProgressMessageEnvelope RefusedMonthsEnvelope(
+        IReadOnlyList<string> refused, JobProgressMessageEnvelope? rest, string document)
     {
+        // The message column is short: a long name is cut, the months and the reason never are.
+        var name = document.Length <= DocumentNameShown ? document : string.Concat(document.AsSpan(0, DocumentNameShown - 1), "…");
         var full = Compose(rest);
         return JobProgressMessageCodec.Encode(full).Length <= JobProgressMessageCodec.MaxEncodedLength ? full : Compose(null);
 
@@ -67,7 +89,7 @@ public sealed partial class RecalculationJob
                 {
                     inner = new JobProgressMessageEnvelope(
                         inner is null ? key : key + WithMoreSuffix,
-                        new Dictionary<string, string>(StringComparer.Ordinal) { ["months"] = string.Join(", ", months) },
+                        new Dictionary<string, string>(StringComparer.Ordinal) { ["document"] = name, ["months"] = string.Join(", ", months) },
                         inner);
                 }
             }

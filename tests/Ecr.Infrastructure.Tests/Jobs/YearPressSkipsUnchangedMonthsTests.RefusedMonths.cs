@@ -93,14 +93,15 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests
     public void Summary_names_both_reasons_first_and_always_fits()
     {
         var rest = new JobProgressMessageEnvelope("jobs.recalcSheetLog", new Dictionary<string, string> { ["skipped"] = "1" });
-        var both = RecalculationJob.RefusedMonthsEnvelope(["202603:approved", "202604:closed", "202605:closed"], rest);
+        var both = RecalculationJob.RefusedMonthsEnvelope(["202603:approved", "202604:closed", "202605:closed"], rest, "Emissions 2026");
 
         Assert.Equal((RecalculationJob.MonthsClosedKey + "More", "2026-04, 2026-05"), (both.Key, both.Params!["months"]));
         Assert.Equal((RecalculationJob.MonthsApprovedKey + "More", "2026-03"), (both.Inner!.Key, both.Inner.Params!["months"]));
         Assert.Equal("jobs.recalcSheetLog", both.Inner.Inner!.Key);
+        Assert.Equal(("Emissions 2026", "Emissions 2026"), (both.Params["document"], both.Inner.Params["document"]));
 
         var tooLong = rest with { Params = new Dictionary<string, string> { ["skipped"] = new string('9', 390) } };
-        var kept = RecalculationJob.RefusedMonthsEnvelope(["202604:closed"], tooLong);
+        var kept = RecalculationJob.RefusedMonthsEnvelope(["202604:closed"], tooLong, new string('x', 300));
         Assert.Equal(RecalculationJob.MonthsClosedKey, kept.Key);
         Assert.Null(kept.Inner);
         Assert.True(JobProgressMessageCodec.Encode(kept).Length <= JobProgressMessageCodec.MaxEncodedLength);
@@ -138,6 +139,7 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests
         var key = approved ? RecalculationJob.MonthsApprovedKey : RecalculationJob.MonthsClosedKey;
         Assert.StartsWith(key, envelope.Key, StringComparison.Ordinal);
         Assert.Equal("2026-04", envelope.Params!["months"]);
+        Assert.False(string.IsNullOrWhiteSpace(envelope.Params["document"]));
     }
 
     private sealed class IdentifiedProgress(string jobId, List<string?> messages) : IJobProgress, IJobIdentity

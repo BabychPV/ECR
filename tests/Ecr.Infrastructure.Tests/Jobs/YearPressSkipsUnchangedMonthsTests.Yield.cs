@@ -104,7 +104,9 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests
         await using (var db = Sql.CreateContext())
         {
             // The running chain is a system one here: a person's press stops for another press only (DbJobQueueOrderTests).
-            await db.Database.ExecuteSqlAsync($"UPDATE itg.JobProgress SET CreatedByUserId = NULL WHERE JobId = {id}");
+            // Its place is a minute old, so that "gave it up" below cannot fall into the same millisecond.
+            await db.Database.ExecuteSqlAsync(
+                $"UPDATE itg.JobProgress SET CreatedByUserId = NULL, AvailableAt = DATEADD(minute, -1, AvailableAt) WHERE JobId = {id}");
             var target = await db.Database
                 .SqlQuery<string>($"SELECT TargetKey AS [Value] FROM itg.JobProgress WHERE JobId = {id}")
                 .SingleAsync();
@@ -169,7 +171,7 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests
         {
             var fairness = waiter is Waiter.OtherTargetCheckOff or < Waiter.PersonAged
                 ? default
-                : new QueueYieldRule(TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(30));
+                : new QueueYieldRule(TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(30), TimeSpan.FromMinutes(10));
             var next = JsonSerializer.Serialize(PressPayload(document, 202602, full: true), Web);
             var placeBefore = await FifoPlaceAsync(id);
             var decision = await host.Queue.TryContinueInPlaceAsync(claim.Claim, next, 202601, fairness, CancellationToken.None);
@@ -225,7 +227,8 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests
             }
 
             var next = JsonSerializer.Serialize(PressPayload(document, 202602, full: true), Web);
-            var rule = new QueueYieldRule(TimeSpan.FromMilliseconds(1), TimeSpan.FromSeconds(30), BudgetSpent: true);
+            var rule = new QueueYieldRule(
+                TimeSpan.FromMilliseconds(1), TimeSpan.FromSeconds(30), TimeSpan.FromMinutes(10), BudgetSpent: true);
             var decision = await host.Queue.TryContinueInPlaceAsync(claim.Claim, next, 202601, rule, CancellationToken.None);
 
             Assert.False(decision.Continues);
@@ -255,7 +258,7 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests
         var rule = NewJob(builder, db, Press, null, null, null).YieldRule(TimeSpan.FromSeconds(heldSeconds));
 
         Assert.Equal(
-            new QueueYieldRule(TimeSpan.Zero, TimeSpan.FromSeconds(30), budgetSpent), rule);
+            new QueueYieldRule(TimeSpan.Zero, TimeSpan.FromSeconds(30), TimeSpan.FromMinutes(10), budgetSpent), rule);
     }
 
     /// <summary>

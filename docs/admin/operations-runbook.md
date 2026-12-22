@@ -477,8 +477,9 @@ IF @@ROWCOUNT = 0
 | `Jobs:Recalculation:SourceStateCacheCompactionPercent` | ні | `25` | Ціле число, не менше 1. |
 | `Jobs:Recalculation:SourceStateCacheLimit` | ні | `4096` | Ціле число, не менше 1. |
 | `Jobs:Recalculation:StepBudgetMs` | ні | `30000` | Ціле число, не менше 0. |
-| `Jobs:Recalculation:YieldToQueuedAfterMs` | ні | `1` | Ціле число, не менше 0. |
-| `Jobs:Recalculation:YieldToSystemAfterMs` | ні | `30000` | Ціле число, не менше 0. |
+| `Jobs:Recalculation:YieldToQueuedAfterMs` | ні | `1` | Ціле число, не менше 0. how long a person's work waits before a running chain stops for it; 0 - never |
+| `Jobs:Recalculation:YieldToStartedAfterMs` | ні | `600000` | Ціле число, не менше 0. the same for a system chain between its steps; as short as YieldToSystemAfterMs, chains stop each other every month; 0 - never |
+| `Jobs:Recalculation:YieldToSystemAfterMs` | ні | `30000` | Ціле число, не менше 0. how long a system job waits before a running chain stops for it; shorter - more stops in a batch; 0 - never |
 | `Jobs:ShutdownTimeoutSeconds` | ні | `120` | Ціле число, не менше 1. |
 | `Localization:ImportMaxBytes` | ні | `1048576` | Ціле число, не менше 1. |
 | `Logging:File:Directory` | ні | `%ProgramData%\ECR\logs` | Значення на старті не перевіряється. |

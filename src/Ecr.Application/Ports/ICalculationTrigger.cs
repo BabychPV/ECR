@@ -60,6 +60,7 @@ public interface ICalculationTrigger
     /// a constant number of round-trips per batch, not per document.
     /// </summary>
     /// <param name="targets">Pairs; duplicates are merged (the queue would merge them into one job anyway).</param>
+    /// <param name="origins">What caused the recalculation; required, so that a changed setting cannot be forgotten.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>Enqueued jobs by pair; pairs without a job are absent.</returns>
     /// <remarks>The default implementation is one by one (test fakes); the real one is <c>CalculationTrigger</c>.</remarks>

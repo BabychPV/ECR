@@ -469,18 +469,15 @@ public sealed record CoveredJob(
 /// A person's job, a recalculation after an edit or a cascade that a person's edit caused has waited this long; zero - never.
 /// </param>
 /// <param name="SystemAfter">
-/// Any other job that has not started yet has waited this long; zero - never. A system chain between its steps -
-/// <see cref="StartedSystemAfter"/>.
+/// Any other job that has not started yet has waited this long; zero - never.
+/// </param>
+/// <param name="StartedSystemAfter">
+/// A system chain between its steps has waited this long; zero - never. Longer than <paramref name="SystemAfter"/>, or the chains
+/// would stop each other every month.
 /// </param>
 /// <param name="BudgetSpent">The execution used up its time: it ends anyway, the rule only decides whether the place in the queue is kept.</param>
-public readonly record struct QueueYieldRule(TimeSpan PersonAfter, TimeSpan SystemAfter, bool BudgetSpent = false)
-{
-    /// <summary>How many times <see cref="SystemAfter"/> a system chain between its steps waits (30 s - 10 minutes).</summary>
-    public const int StartedFactor = 20;
-
-    /// <summary>The patience of a system chain between its steps: shorter, and chains would stop each other every month again.</summary>
-    public TimeSpan StartedSystemAfter => SystemAfter * StartedFactor;
-}
+public readonly record struct QueueYieldRule(
+    TimeSpan PersonAfter, TimeSpan SystemAfter, TimeSpan StartedSystemAfter, bool BudgetSpent = false);
 
 /// <summary>Whether a job runs its next step in place (<see cref="IJobQueue.TryContinueInPlaceAsync"/>).</summary>
 /// <param name="Continues">The claim is kept and the row has the next payload.</param>
