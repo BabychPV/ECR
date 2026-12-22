@@ -114,6 +114,10 @@ public sealed class RecalculationSwitchIntegrityTests(SqlServerFixture sql)
         Assert.Equal(33m, runner.SeenByMethodology);
         var conflict = Assert.IsType<ConcurrencyConflictException>(error);
         Assert.Equal("ECR-CALC-0409", conflict.ErrorCode);
+
+        // Text, not numbers: the stored reason of a job keeps only strings (JobFailureText.ForStored).
+        Assert.Equal(world.Doc.DocumentId.ToString(CultureInfo.InvariantCulture), conflict.Details?["documentId"]);
+        Assert.Equal(world.PeriodKey.ToString(CultureInfo.InvariantCulture), conflict.Details?["periodKey"]);
         Assert.Equal(Stale, await OutputAsync(world));
         Assert.Equal(0, await CurrentRunsAsync(world));
     }
