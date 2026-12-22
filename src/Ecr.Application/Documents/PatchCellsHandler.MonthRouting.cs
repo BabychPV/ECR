@@ -21,9 +21,9 @@ namespace Ecr.Application.Documents;
 /// </para>
 /// <para>
 /// ⚠ Конфлікт версій рядків ВЛАСНИКІВ: очікувані версії не передаються. Клієнт знає версії лише рядків екземпляра
-/// запиту — вони й захоплюються (claim) у власному наборі (навіть коли в батчі самі чужі комірки). Рядки власників
-/// захищає замок аркуша × період (власні комірки того періоду пишуться під спільним замком, а створення/видалення
-/// рядків — під виняткових) і «дотик» (<c>ModifiedAt</c>) у чужому наборі.
+/// запиту — вони й захоплюються (claim) у власному наборі (навіть коли в батчі самі чужі комірки). Комірку власника
+/// захищає ЗНАЧЕННЯ, яке бачила людина (<see cref="PatchCell.Expected"/>): звіряється тут, а під замком рядка власника —
+/// сховищем (<see cref="CellChangeSet.ExpectedCells"/>).
 /// </para>
 /// <para>
 /// ⚠ Перерахунок: насіння групується за фізичним екземпляром (<see cref="RecalcGroup"/>). Читачі стовпця в інших
@@ -57,13 +57,33 @@ public sealed partial class PatchCellsHandler
     /// <param name="PreviousPhysical">Попередні значення на фізичних адресах.</param>
     /// <param name="OutOfWindowPhysical">Позначки «поза вікном» на фізичних адресах.</param>
     /// <param name="Groups">Насіння перерахунку по фізичних екземплярах.</param>
+    /// <param name="AlreadyHeld">Cells that turned out to hold the written value already (<see cref="CellChangeSet.AlreadyHeld"/>).</param>
     private sealed record RoutedWrite(
         CellChangeSet ViewSet,
         IReadOnlyList<CellChangeSet> OwnerSets,
         CellChangeLists Physical,
-        IReadOnlyDictionary<CellAddress, CellValueData> PreviousPhysical,
+        Dictionary<CellAddress, CellValueData> PreviousPhysical,
         IReadOnlyCollection<CellAddress> OutOfWindowPhysical,
-        IReadOnlyList<RecalcGroup> Groups);
+        IReadOnlyList<RecalcGroup> Groups,
+        HashSet<CellAddress> AlreadyHeld)
+    {
+        /// <summary>
+        /// Takes the cells somebody has meanwhile set to the value we wrote as unchanged: the journal of this save must not
+        /// tell of a change that was made by the other one.
+        /// </summary>
+        public void ForgetAlreadyHeld()
+        {
+            foreach (var upsert in Physical.Upserts.Where(u => AlreadyHeld.Contains(u.Address)))
+            {
+                PreviousPhysical[upsert.Address] = upsert.Value;
+            }
+
+            foreach (var delete in Physical.Deletes.Where(AlreadyHeld.Contains))
+            {
+                PreviousPhysical.Remove(delete);
+            }
+        }
+    }
 
     /// <summary>
     /// План логічного базового стану gate-у обов'язкових входів: адреси введених комірок у екземплярах-власниках
@@ -284,6 +304,7 @@ public sealed partial class PatchCellsHandler
         CellChangeLists changes,
         bool isLateEdit,
         IReadOnlyDictionary<CellAddress, CellValueData> previous,
+        string origin,
         CancellationToken ct)
     {
         // RS: копії аркушів Q-17 не підтримують — власники місячних стовпців лежали б в оригіналі, і запис копії
@@ -462,6 +483,25 @@ public sealed partial class PatchCellsHandler
             context.Instance.TableInstanceId, ownUpserts, ownDeletes, changes.Touched,
             context.UserId, isLateEdit, changes.ExpectedRowVersions, context.PeriodKey);
 
+        // ── Previous values at the PHYSICAL addresses of the owners ──────
+        var previousPhysical = new Dictionary<CellAddress, CellValueData>(previous);
+        var ownerAddresses = physUpserts.Select(u => u.Address).Concat(physDeletes)
+            .Where(a => a.PeriodKey != context.PeriodKey).Distinct().ToList();
+        if (ownerAddresses.Count > 0)
+        {
+            foreach (var (address, value) in await cellStore.ReadCellsAsync(ownerAddresses, ct).ConfigureAwait(false))
+            {
+                previousPhysical[address] = value;
+            }
+        }
+
+        // The user's own edits only: the integration has no screen, and an import brings the versions of its file.
+        var expected = string.Equals(origin, UserEditOrigin, StringComparison.Ordinal)
+            ? await EnsureOwnersHoldSeenValuesAsync(context, physUpserts, physDeletes, physRowKeys, previousPhysical, ct)
+                .ConfigureAwait(false)
+            : null;
+
+        var alreadyHeld = new HashSet<CellAddress>();
         var ownerSets = new List<CellChangeSet>();
         var groups = new List<RecalcGroup>();
 
@@ -499,7 +539,9 @@ public sealed partial class PatchCellsHandler
 
             // Очікуваних версій немає (див. примітку класу); «дотик» рядків власника — сховищем.
             ownerSets.Add(new CellChangeSet(
-                instance.TableInstanceId, upserts, deletes, touched, context.UserId, isLateEdit, ExpectedRowVersions: null));
+                instance.TableInstanceId, upserts, deletes, touched, context.UserId, isLateEdit, ExpectedRowVersions: null,
+                ExpectedCells: expected?.Where(e => e.Key.PeriodKey.Value == period).ToDictionary(e => e.Key, e => e.Value),
+                AlreadyHeld: alreadyHeld));
 
             var shadowSeeds = NewRowDefaultSeeds(shadowRowIds.GetValueOrDefault(period), defaultColumns).ToList();
             groups.Add(new RecalcGroup(
@@ -512,21 +554,9 @@ public sealed partial class PatchCellsHandler
                     .Concat(shadowSeeds.Select(s => s.ColumnDefId)).Distinct()]));
         }
 
-        // ── 4. Попередні значення — на ФІЗИЧНИХ адресах власників ────────
-        var previousPhysical = new Dictionary<CellAddress, CellValueData>(previous);
-        var ownerAddresses = physUpserts.Select(u => u.Address).Concat(physDeletes)
-            .Where(a => a.PeriodKey != context.PeriodKey).Distinct().ToList();
-        if (ownerAddresses.Count > 0)
-        {
-            foreach (var (address, value) in await cellStore.ReadCellsAsync(ownerAddresses, ct).ConfigureAwait(false))
-            {
-                previousPhysical[address] = value;
-            }
-        }
-
         var physical2 = new CellChangeLists(
             physUpserts, physDeletes, changes.Touched, physRowKeys, changes.ExpectedRowVersions);
 
-        return new RoutedWrite(viewSet, ownerSets, physical2, previousPhysical, outOfWindow, groups);
+        return new RoutedWrite(viewSet, ownerSets, physical2, previousPhysical, outOfWindow, groups, alreadyHeld);
     }
 }

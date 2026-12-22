@@ -30,8 +30,9 @@ export interface PendingEdit {
   baseVersion: string | null;
   /**
    * Cell value the person SAW when entering (`null` - empty);
-   * `undefined` - unknown (path without a snapshot). Client-only, not sent to the server:
-   * `withKnownVersions` uses it to recognize someone else's edit of the same cell (L8-20).
+   * `undefined` - unknown (path without a snapshot). `withKnownVersions` uses it to recognize someone else's edit of the
+   * same cell (L8-20), and it goes to the server as `expected`: a cell kept in another month's row is protected by this
+   * value only. RAW, as the slice gave it: a displayed (rounded) one would be a false conflict.
    */
   before?: unknown;
   /**
@@ -79,6 +80,7 @@ export function buildRequest(
       value,
       isEmpty: edit.isEmpty,
       ...(overrideReason === undefined ? {} : { overrideReason }),
+      ...(edit.before === undefined ? {} : { expected: { value: edit.before } }),
     });
 
     rows.set(edit.rowKey, row);

@@ -46,7 +46,7 @@ import {
 } from './edits';
 import { NumericTypes, numericInputProblem, showNumericProblem } from './numericInput';
 import { captureRange, isRangeEdit, type RangeEditDetail } from './rangeEdit';
-import { hasCurrentVersion, type OpenConflict } from './conflictModel';
+import { editsOverTheirs, type OpenConflict } from './conflictModel';
 import { cellStateClass, cellStateOf, gridReadOnlyFor, rowsLockedBySheet, sheetLockClass, type LocalCellFlags } from './cellState';
 import { isMissingColumns, isSliceEmpty } from './emptiness';
 import { columnWidth, fitRowLabelWidth, stepRowLabelWidth, widthsFromEvent } from './columnWidths';
@@ -3121,13 +3121,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   const keepMine = useCallback(async () => {
     if (shownConflict === null) return;
 
-    const versions = new Map(
-      shownConflict.conflicts
-        .filter(hasCurrentVersion)
-        .map((conflict) => [conflict.rowKey, conflict.currentVersion] as const),
-    );
-
-    const edits = [...pending.values()].filter((edit) => versions.has(edit.rowKey));
+    const { edits, versions } = editsOverTheirs(pending.values(), shownConflict.conflicts);
 
     setOpenConflict(null);
     await save(edits, versions);

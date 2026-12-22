@@ -158,8 +158,19 @@ public sealed record PatchRow(
 /// символів, крім переносу рядка. Для звичайних комірок ігнорується. Видалення значення (<c>value: null</c>) у ручній
 /// комірці повертає формулу — причина не потрібна.
 /// </param>
+/// <param name="Expected">
+/// The value the user saw in the cell when he changed it (raw, as the slice gave it, not as it is displayed). Compared with
+/// the stored one where the row version cannot protect the cell: it is kept in another month's row (a month column of a
+/// table with months in columns, a column shared by the whole year). A different value is <c>409 ECR-CELL-0409</c>; such a
+/// cell without this field is refused too. For any other cell the row version decides, as before.
+/// </param>
 public sealed record PatchCell(
     string ColumnCode,
     object? Value,
     bool IsEmpty = false,
-    string? OverrideReason = null);
+    string? OverrideReason = null,
+    ExpectedCellValue? Expected = null);
+
+/// <summary>The value seen in a cell; an object, so that "the cell was empty" differs from "not said".</summary>
+/// <param name="Value">Raw value; <c>null</c> - the cell was empty.</param>
+public sealed record ExpectedCellValue(object? Value);

@@ -54,7 +54,7 @@ describe('B149: CellSplitDialog — один PUT на збереження', () 
       const [open, setOpen] = useState(true);
 
       return open ? (
-        <CellSplitDialog target={target} mark={mark} historyPending={false} rowLabel="Sea Water Intake" unit="t" baseVersion="AAAB" onClose={() => setOpen(false)} />
+        <CellSplitDialog target={target} mark={mark} historyPending={false} rowLabel="Sea Water Intake" unit="t" baseVersion="AAAB" seen={null} onClose={() => setOpen(false)} />
       ) : null;
     }
 
