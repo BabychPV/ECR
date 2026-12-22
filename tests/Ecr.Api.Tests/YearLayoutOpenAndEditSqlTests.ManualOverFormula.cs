@@ -158,6 +158,106 @@ public sealed partial class YearLayoutOpenAndEditSqlTests
         }
     }
 
+    /// <summary>
+    /// A block pasted in December: cells of November, of January (no month) and of December itself, in two rows of one request.
+    /// Every manual value stays, each mark lies with its value.
+    /// </summary>
+    [Fact]
+    public async Task A_pasted_block_of_several_months_keeps_every_manual_value()
+    {
+        var (s, month) = await ArrangeFormulaAsync(Shape.Year, Replaced.MonthColumn).ConfigureAwait(true);
+        var year = await AddYearFormulaAsync(s).ConfigureAwait(true);
+        try
+        {
+            using var app = Boot(Shape.Year);
+            using var client = await SignInAsync(app, s).ConfigureAwait(true);
+            var opened = await OpenAsync(client, s, Dec).ConfigureAwait(true);
+            Assert.Equal(2, opened.Count);
+
+            object Over(JsonElement row, string column, string value) => new
+            {
+                columnCode = s.Codes[column], value, overrideReason = "measured", expected = new { value = Seen(row, s.Codes[column]) },
+            };
+
+            using var response = await client.PatchAsJsonAsync(
+                new Uri($"/api/v1/documents/{s.Doc.DocumentId}/cells", UriKind.Relative),
+                new
+                {
+                    tableInstanceId = await InstanceAsync(s, Dec).ConfigureAwait(true),
+                    periodKey = Dec,
+                    origin = "UserEdit",
+                    rows = opened.Values.Select(row => new
+                    {
+                        rowKey = row.GetProperty("rowKey").GetString(),
+                        baseVersion = row.GetProperty("rowVersion").GetString(),
+                        cells = new[] { Over(row, month, "50"), Over(row, year, "51"), new { columnCode = s.Codes["M12"], value = "12" } },
+                    }).ToArray(),
+                }).ConfigureAwait(true);
+            Assert.True(
+                response.StatusCode == HttpStatusCode.OK, await response.Content.ReadAsStringAsync().ConfigureAwait(true));
+            await JobsDoneAsync(s).ConfigureAwait(true);
+
+            foreach (var rowKey in opened.Keys)
+            {
+                Assert.Equal(50m, await StoredInRowAsync(s, rowKey, month).ConfigureAwait(true));
+                Assert.Equal(51m, await StoredInRowAsync(s, rowKey, year).ConfigureAwait(true));
+                Assert.Equal(12m, await StoredInRowAsync(s, rowKey, "M12").ConfigureAwait(true));
+            }
+
+            Assert.Equal([Nov, Nov], await MarkedMonthsAsync(s, month).ConfigureAwait(true));
+            Assert.Equal([Jan, Jan], await MarkedMonthsAsync(s, year).ConfigureAwait(true));
+        }
+        finally
+        {
+            await CleanUpAsync(s).ConfigureAwait(true);
+        }
+    }
+
+    /// <summary>
+    /// The numbers the answer of a save carries, before any recalculation. A manual value of another month is not shown as
+    /// computed, and a formula that reads another month is not guessed without it; one that reads only the opened month is shown.
+    /// </summary>
+    [Theory]
+    [InlineData("manual", false)]
+    [InlineData("reads another month", false)]
+    [InlineData("reads the opened month", true)]
+    public async Task The_answer_of_a_save_never_shows_a_wrong_number_for_a_column_of_another_month(string about, bool shown)
+    {
+        var s = await ArrangeAsync(Shape.Year, calculated: false, MethodologyEngine.Script).ConfigureAwait(true);
+        var column = await AddYearFormulaAsync(
+            s, about == "reads another month" ? $"[{s.Codes["M11"]}] + [{s.Codes["M12"]}]" : null).ConfigureAwait(true);
+        try
+        {
+            using var app = Boot(Shape.Year);
+            using var client = await SignInAsync(app, s).ConfigureAwait(true);
+            await SaveFromAsync(client, s, Dec, "M12", "1").ConfigureAwait(true);
+            if (about == "manual")
+            {
+                var december = (await OpenAsync(client, s, Dec).ConfigureAwait(true))[s.RowKey];
+                await ExpectOkAsync(TypeOverAsync(client, s, Dec, december, column, "50")).ConfigureAwait(true);
+            }
+
+            await JobsDoneAsync(s).ConfigureAwait(true);
+            var row = (await OpenAsync(client, s, Nov).ConfigureAwait(true))[s.RowKey];
+            var (status, body) = await SaveAsync(client, s, Nov, (row, "M11", "12")).ConfigureAwait(true);
+            Assert.True(status == HttpStatusCode.OK, body);
+
+            var computed = JsonDocument.Parse(body).RootElement.GetProperty("computedCells");
+            var numbers = computed.ValueKind == JsonValueKind.Array
+                ? computed.EnumerateArray().Where(c => c.GetProperty("columnCode").GetString() == s.Codes[column])
+                    
+                    .Select(c => decimal.Parse(c.GetProperty("value").ToString(), System.Globalization.CultureInfo.InvariantCulture))
+                    .ToList()
+                : [];
+            List<decimal> expected = shown ? [84m] : [];
+            Assert.Equal(expected, numbers);
+        }
+        finally
+        {
+            await CleanUpAsync(s).ConfigureAwait(true);
+        }
+    }
+
     /// <summary>A copy of a sheet keeps all its values in its own month, and so its marks.</summary>
     [Fact]
     public async Task A_manual_value_in_a_copy_of_a_sheet_keeps_its_mark_in_the_copy()
@@ -296,7 +396,7 @@ public sealed partial class YearLayoutOpenAndEditSqlTests
     }
 
     /// <summary>A formula column without a month: its cells are kept in January, the formula reads November.</summary>
-    private static async Task<string> AddYearFormulaAsync(Scenario s)
+    private static async Task<string> AddYearFormulaAsync(Scenario s, string? expression = null)
     {
         await using var db = s.Builder.CreateContext();
         var column = new ColumnDef(
@@ -307,7 +407,8 @@ public sealed partial class YearLayoutOpenAndEditSqlTests
         s.Ids["FY"] = column.Id;
         s.Codes["FY"] = column.Code;
 
-        var def = new FormulaDef(s.Doc.TableDefId, FormulaScope.Column, $"[{s.Codes["M11"]}] * 7", ExpressionDialect.Template);
+        var def = new FormulaDef(
+            s.Doc.TableDefId, FormulaScope.Column, expression ?? $"[{s.Codes["M11"]}] * 7", ExpressionDialect.Template);
         def.AssignColumn(column.Id);
         def.SetAllowManualOverride(true);
         db.FormulaDefs.Add(def);
