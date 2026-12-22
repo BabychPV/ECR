@@ -346,10 +346,10 @@ public sealed class CrossPeriodRecalculationSqlTests(SqlServerFixture sql)
         }
     }
 
-    private static DirtySet Dirty(TestDocument doc)
+    private static DirtySet Dirty(TestDocument doc, PeriodKey period)
     {
         var dirty = new DirtySet();
-        dirty.Add(new DirtyCell(doc.RowIds[0], doc.ColumnDefIds[1]));
+        dirty.Add(new CellAddress(period, doc.RowIds[0], doc.ColumnDefIds[1]));
         return dirty;
     }
 
@@ -364,7 +364,7 @@ public sealed class CrossPeriodRecalculationSqlTests(SqlServerFixture sql)
             "reader" => await formulas.RecalculateFromOtherPeriodsAsync(
                 doc.DocumentId, period, [new CrossPeriodSource(3, doc.TableDefId, doc.ColumnDefIds[1])], ct),
             "edit" => await formulas.RecalculateAsync(
-                doc.TableInstanceId, Dirty(doc), ct),
+                doc.TableInstanceId, Dirty(doc, period), ct),
             "submitLock" => await formulas.RecalculateSheetUnderSubmitLockAsync(doc.DocumentId, doc.SheetDefId, period, ct),
             _ => (await formulas.RecalculateSheetForSubmitAsync(doc.DocumentId, doc.SheetDefId, period, ct)).Count,
         };
