@@ -141,6 +141,9 @@ public sealed partial class SheetCopyQuerySitesTests
         // ── перерахунок і Q-17 (RS5): «вид» копії, каскад усередині копії ──
         ["src/Ecr.Infrastructure/Jobs/RecalculationJob.cs"] =
             "формули — усі «види» (RecalculationService); методології, стани подання й гейти — лише оригінал",
+        ["src/Ecr.Infrastructure/Jobs/RecalculationJob.InProcessChain.cs"] =
+            "template versions for the source hook - instances of the original and every copy (a superset: the hook only skips a "
+            + "document with no version of a source template, and reads the original's instances itself otherwise)",
         ["src/Ecr.Infrastructure/Jobs/FormulaRecalculationJob.cs"] = "насіння розкладається за видами (оригінал, кожна копія)",
 
         // ✎ recalc-window (план «вікно проєкту» 12.12, §6 п. 4): запис «перераховано після закриття вводу» — на кожен «вид»
