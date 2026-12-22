@@ -73,6 +73,8 @@ public sealed partial class MethodologyRegistryUseBackfill(EcrDbContext db, ILog
             query = query.Where(v => only.Contains(v.Id));
         }
 
+        // An implicit use of the version says nothing about the registries its script names.
+        var named = db.RegistryUses.Named();
         var versions = await query
             .Where(v => v.Engine == MethodologyEngine.Script
                         && v.ScriptText != null
@@ -80,9 +82,7 @@ public sealed partial class MethodologyRegistryUseBackfill(EcrDbContext db, ILog
                         // ✎ огляд #1111 LOW-3: скрипт без жодного REG* не компілювати на кожному старті (ребер у нього не буде).
                         && v.ScriptText.Contains("REG")
                         && (v.Status == TemplateVersionStatus.Published || v.Status == TemplateVersionStatus.Deprecated)
-                        && !db.RegistryUses.Any(u => u.SourceKind == RegistryUse.MethodologyVersionSource && u.SourceId == v.Id
-                                                     && u.FormulaCode != MethodologyImplicitRegistryUses.Substances
-                                                     && u.FormulaCode != MethodologyImplicitRegistryUses.RowFilter))
+                        && !named.Any(u => u.SourceKind == RegistryUse.MethodologyVersionSource && u.SourceId == v.Id))
             .OrderBy(v => v.Id)
             .Select(v => new
             {

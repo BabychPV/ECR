@@ -1,0 +1,67 @@
+using Ecr.Application.Common;
+using Ecr.Domain.Entities.Configuration;
+using Ecr.Infrastructure.DocumentDependencies;
+using Ecr.Infrastructure.Persistence;
+using Xunit;
+
+namespace Ecr.Infrastructure.Tests.Persistence;
+
+/// <summary>What the other readers of <c>cfg.RegistryUse</c> show for an implicit use: a clear name, never the raw source marker.</summary>
+public sealed partial class MethodologyImplicitRegistryUseTests
+{
+    /// <summary>"Where used": one line per use, with its own kind and no marker in the name.</summary>
+    [Theory]
+    [InlineData(UseKind.FormulaSubstances, UsageKinds.MethodologySubstance)]
+    [InlineData(UseKind.ScriptSubstances, UsageKinds.MethodologySubstance)]
+    [InlineData(UseKind.ConstantScope, UsageKinds.MethodologyConstant)]
+    [InlineData(UseKind.RowActivityFilter, UsageKinds.MethodologyRowFilter)]
+    public async Task Where_used_names_the_implicit_use(UseKind kind, string expected)
+    {
+        var registry = await RegistryAsync("A");
+        _ = await PublishAsync(kind, registry, "1");
+        await using var db = Context();
+
+        var usage = await new RegistryStore(db).FindDefinitionUsageAsync(registry.DefId, 50, CancellationToken.None);
+
+        var item = Assert.Single(usage.Items);
+        Assert.Equal(1, usage.Total);
+        Assert.Equal(expected, item.Kind);
+        Assert.DoesNotContain("(", item.Label, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// Deletion: the registry is still in use, and the reason is the substance, the constant or the filter itself. The record adds no
+    /// second reason "formula or rule".
+    /// </summary>
+    [Theory]
+    [InlineData(UseKind.FormulaSubstances, "calc.MethodologySubstance.SubstanceEntryId")]
+    [InlineData(UseKind.ConstantScope, "calc.MethodologyConstant.SubstanceEntryId")]
+    [InlineData(UseKind.RowActivityFilter, "row activity filter")]
+    public async Task Deletion_is_refused_by_the_reference_itself(UseKind kind, string reason)
+    {
+        var registry = await RegistryAsync("A");
+        _ = await PublishAsync(kind, registry, "1");
+        await using var db = Context();
+
+        var facts = await new RegistryDeletionStore(db).ReadFactsAsync(registry.Code, lockForChange: false, CancellationToken.None);
+
+        Assert.NotNull(facts);
+        var reasons = facts.References.Select(r => r.Location).Concat(facts.Texts.Select(t => t.Location)).ToList();
+        Assert.Contains(reasons, r => r.Contains(reason, StringComparison.Ordinal));
+        Assert.DoesNotContain("cfg.RegistryUse.RegistryDefId", reasons);
+    }
+
+    /// <summary>The dependency graph (publish cycle check, cascades from source documents) keeps only the named reads.</summary>
+    [Fact]
+    public async Task Dependency_graph_reads_only_named_uses()
+    {
+        var registry = await RegistryAsync("A");
+        var version = await PublishAsync(UseKind.FormulaSubstances, registry, "1");
+        await using var db = Context();
+        Assert.DoesNotContain(await new MethodologyRegistryEdges(db).ListReadsAsync(default), r => r.MethodologyVersionId == version);
+
+        db.RegistryUses.Add(RegistryUse.ForMethodologyFormula(version, "F1", registry.DefId, "X"));
+        await db.SaveChangesAsync();
+        Assert.Equal("F1", Assert.Single(await new MethodologyRegistryEdges(db).ListReadsAsync(default), r => r.MethodologyVersionId == version).FormulaCode);
+    }
+}

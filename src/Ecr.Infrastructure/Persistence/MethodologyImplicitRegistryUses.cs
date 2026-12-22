@@ -1,3 +1,5 @@
+using Ecr.Domain.Entities.Configuration;
+
 namespace Ecr.Infrastructure.Persistence;
 
 /// <summary>
@@ -23,6 +25,20 @@ public static class MethodologyImplicitRegistryUses
 
     /// <summary>Source of the use: row activity filter of the methodology.</summary>
     public const string RowFilter = "(row filter)";
+
+    /// <summary>
+    /// SQL condition on <c>cfg.RegistryUse AS r</c>: an implicit record. It only repeats a reference that exists in its own right (a
+    /// substance, a constant, the filter of a methodology).
+    /// </summary>
+    internal const string IsImplicitSql = $"(r.SourceKind = 1 AND r.FormulaCode IN (N'{Substances}', N'{RowFilter}'))";
+
+    /// <summary>
+    /// Only uses named in a formula, a rule or a script. For readers that REFUSE an action or start one because a registry value is
+    /// read: a substance list or a row filter reads none.
+    /// </summary>
+    /// <param name="uses">Records of <c>cfg.RegistryUse</c>.</param>
+    public static IQueryable<RegistryUse> Named(this IQueryable<RegistryUse> uses)
+        => uses.Where(u => u.FormulaCode != Substances && u.FormulaCode != RowFilter);
 
     /// <summary>Derived table <c>i (MethodologyVersionId, Source, RegistryDefId)</c> of published versions, for the backfill.</summary>
     internal const string PublishedVersionsSql = $"""
