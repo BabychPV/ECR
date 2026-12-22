@@ -1,9 +1,12 @@
 using System.Globalization;
 using Ecr.Domain.Entities.Configuration;
+using Ecr.Domain.Entities.Notifications;
 using Ecr.Domain.ValueObjects;
+using Ecr.Infrastructure.Notifications;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
 using Xunit;
 
 namespace Ecr.Infrastructure.Tests.Persistence;
@@ -155,6 +158,91 @@ public sealed class DictionariesAreReadWholeTests(SqlServerFixture sql) : IAsync
         var listed = await new ReportDatasetStore(db).ListAsync(templateCode: null, includeArchived: true, CancellationToken.None);
 
         Assert.Equal(Datasets, listed.Count(d => d.Code.StartsWith(_tag, StringComparison.Ordinal)));
+    }
+
+    /// <summary>Renames decide whether a data set is published over a table whose columns changed their names.</summary>
+    [Fact]
+    public async Task Every_rename_of_a_table_is_known_to_a_report_data_set()
+    {
+        const int Renames = 5_001;
+        var doc = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync();
+        await ExecuteAsync($"""
+            INSERT INTO cfg.ColumnDef (TableDefId, Code, HeaderL10n, Ordinal, DataType)
+            SELECT {doc.TableDefId}, CONCAT(N'{_tag}', side.S, n.N), {Name}, 1000 + side.O * {Renames} + n.N, 2
+              FROM {Numbers(Renames)} CROSS JOIN (VALUES (N'_A', 0), (N'_B', 1)) AS side (S, O);
+            INSERT INTO cfg.ColumnRename (FromColumnDefId, ToColumnDefId)
+            SELECT a.Id, b.Id
+              FROM cfg.ColumnDef AS a
+              JOIN cfg.ColumnDef AS b ON b.TableDefId = a.TableDefId AND b.Code = REPLACE(a.Code, N'{_tag}_A', N'{_tag}_B')
+             WHERE a.TableDefId = {doc.TableDefId} AND a.Code LIKE N'{_tag}[_]A%'
+            """);
+
+        await using var db = sql.CreateContext();
+        var key = await (
+                from table in db.TableDefs
+                join sheet in db.SheetDefs on table.SheetDefId equals sheet.Id
+                join template in db.Templates on doc.TemplateId equals template.Id
+                where table.Id == doc.TableDefId
+                select new { Template = template.Code, Sheet = sheet.Code, Table = table.Code })
+            .SingleAsync();
+        var renames = await new ReportDatasetStore(db).ColumnRenamesAsync(key.Template, key.Sheet, key.Table, CancellationToken.None);
+
+        Assert.Equal(Renames, renames.Count);
+    }
+
+    /// <summary>What a deletion is decided by: the last state here is an approved month, the reason to refuse.</summary>
+    [Fact]
+    public async Task Every_sheet_state_of_a_document_is_read_before_it_is_deleted()
+    {
+        const int States = 10_001;
+        var doc = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync();
+        await ExecuteAsync($"""
+            INSERT INTO wf.ApprovalState (DocumentId, SheetDefId, PeriodKey, Status)
+            SELECT {doc.DocumentId}, {doc.SheetDefId}, 100000 + n.N, CASE WHEN n.N = {States} THEN 2 ELSE 0 END
+              FROM {Numbers(States)} ORDER BY n.N
+            """);
+
+        try
+        {
+            await using var db = sql.CreateContext();
+            await using var transaction = await db.Database.BeginTransactionAsync();
+            var facts = await new DocumentDeletionStore(db).LockWorkflowFactsAsync(doc.DocumentId, CancellationToken.None);
+
+            Assert.Equal(States, facts.SheetStates.Count);
+            Assert.Contains(facts.SheetStates, s => s.PeriodKey == 100000 + States);
+        }
+        finally
+        {
+            await ExecuteAsync($"DELETE FROM wf.ApprovalState WHERE DocumentId = {doc.DocumentId}");
+        }
+    }
+
+    /// <summary>A channel beyond the limit got no messages, and nothing said so.</summary>
+    [Fact]
+    public async Task Every_notification_channel_gets_its_messages()
+    {
+        const int Channels = 201;
+        await using var db = sql.CreateContext();
+        var added = Enumerable.Range(1, Channels)
+            .Select(i => new NotificationChannel(
+                NotificationChannelKind.Smtp, $"{_tag}_{i}", "{}", DateTime.UtcNow, null))
+            .ToList();
+        db.NotificationChannels.AddRange(added);
+        await db.SaveChangesAsync();
+        try
+        {
+            using var memory = new MemoryCache(new MemoryCacheOptions());
+            var plan = await new NotificationDispatchStore(db, memory).GetPlanAsync(CancellationToken.None);
+            var listed = await new NotificationStore(db).ListChannelsAsync(CancellationToken.None);
+
+            var ids = added.ConvertAll(c => c.Id);
+            Assert.Empty(ids.Except(plan.Channels.Select(c => c.Id)));
+            Assert.Empty(ids.Except(listed.Select(c => c.Id)));
+        }
+        finally
+        {
+            await ExecuteAsync($"DELETE FROM sys_ecr.NotificationChannel WHERE Name LIKE N'{_tag}[_]%'");
+        }
     }
 
     /// <summary>A column renamed in every version: the walk stopped after eight steps and lost the oldest versions.</summary>
