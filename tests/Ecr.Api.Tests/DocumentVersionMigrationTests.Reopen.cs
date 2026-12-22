@@ -1,0 +1,189 @@
+// tests/Ecr.Api.Tests/DocumentVersionMigrationTests.Reopen.cs
+using System.Globalization;
+using System.Net;
+using System.Net.Http.Json;
+using Ecr.Application.Calculations;
+using Ecr.Application.Ports;
+using Ecr.Infrastructure.Persistence;
+using Ecr.TestKit;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.EntityFrameworkCore;
+using Xunit;
+
+namespace Ecr.Api.Tests;
+
+/// <summary>
+/// fx-reopen-after-version-migration: a template row added to a closed or approved month marks nothing at the migration. When
+/// such a month may be recalculated again, its last run is older than the migration: it becomes out of date and is queued.
+/// </summary>
+/// <remarks>
+/// Mutation proof (not committed): drop the call of <c>IUnlockedMonthRecalculation</c> in <c>ChangeProjectWindowHandler</c> or
+/// <c>ReopenDocumentHandler</c> - the matching case is red.
+/// </remarks>
+public sealed partial class DocumentVersionMigrationTests
+{
+    /// <summary>Both ways a month of an active project opens for recalculation again.</summary>
+    /// <param name="way">The sheet returned from approved, or a longer project window.</param>
+    [Theory]
+    [InlineData("sheet")]
+    [InlineData("window")]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-reopen-after-version-migration")]
+    public async Task Month_opened_after_a_migration_is_out_of_date_and_queued_once(string way)
+    {
+        var sheet = way == "sheet";
+        var s = await ArrangeLockedMonthAsync(sheet).ConfigureAwait(true);
+        _ = await AddFormulaSheetAsync(
+            s, "CNT", sourceRows: ["R1", "R3"], targetRows: ["R1", "R2", "R3"], included: !sheet).ConfigureAwait(true);
+        await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
+        var version = await ResultVersionAsync(db).ConfigureAwait(true);
+        try
+        {
+            await ResultRunAsync(db, s, version, DateTime.UtcNow.AddHours(-1)).ConfigureAwait(true);
+            await MigrateRecordingJobsAsync(s).ConfigureAwait(true);
+            Assert.False(await ResultsStaleAsync(db, s).ConfigureAwait(true));
+
+            var jobs = await OpenRecordingJobsAsync(s, sheet).ConfigureAwait(true);
+
+            Assert.True(await ResultsStaleAsync(db, s).ConfigureAwait(true));
+            Assert.Contains(
+                "/R2/1/VersionMigration/0",
+                Assert.Single(await RowJournalAsync(db, s.Doc.DocumentId).ConfigureAwait(true)),
+                StringComparison.Ordinal);
+            Assert.Single(jobs.Calls, c => c.TargetKey == CalculationTrigger.AutoTargetOf(s.Doc.DocumentId, s.Doc.PeriodKey));
+
+            await ResultRunAsync(db, s, version, DateTime.UtcNow.AddHours(1)).ConfigureAwait(true);
+            Assert.False(await ResultsStaleAsync(db, s).ConfigureAwait(true));
+        }
+        finally
+        {
+            await SupersedeRunsAsync(db, s).ConfigureAwait(true);
+        }
+    }
+
+    /// <summary>The queued job runs for real: the formula of the closed month counts the added row after the window is longer.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-reopen-after-version-migration")]
+    public async Task Month_opened_after_a_migration_gets_the_right_number_of_rows()
+    {
+        var s = await ArrangeLockedMonthAsync(approved: false).ConfigureAwait(true);
+        var counted = await AddFormulaSheetAsync(
+            s, "CNT", expression: "COUNT([T_CNT].[R1:R3].[N_CNT])", sourceRows: ["R1", "R3"], targetRows: ["R1", "R2", "R3"])
+            .ConfigureAwait(true);
+        await MigrateRecordingJobsAsync(s).ConfigureAwait(true);
+        await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
+        Assert.Equal([5m, 5m], await FormulaValuesAsync(db, s, counted).ConfigureAwait(true));
+
+        using var app = new EcrApiFactory(sql);
+        using var client = await SignedInAsync(app, s.UserName).ConfigureAwait(true);
+        await OpenAsync(client, s, sheet: false).ConfigureAwait(true);
+        await WaitRecalcSettledAsync(s).ConfigureAwait(true);
+
+        Assert.Equal([3m, 3m, 3m], await FormulaValuesAsync(db, s, counted).ConfigureAwait(true));
+    }
+
+    /// <summary>
+    /// Nothing extra on an ordinary opening: no migration at all, or the last run is newer than the migration (and than the
+    /// approval of the returned sheet).
+    /// </summary>
+    /// <param name="way">How the month opens.</param>
+    /// <param name="migrated">The project was migrated before the last run.</param>
+    [Theory]
+    [InlineData("sheet", false)]
+    [InlineData("window", false)]
+    [InlineData("window", true)]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-reopen-after-version-migration")]
+    public async Task Month_opened_without_a_migration_since_its_last_run_queues_nothing(string way, bool migrated)
+    {
+        var sheet = way == "sheet";
+        var s = await ArrangeLockedMonthAsync(sheet).ConfigureAwait(true);
+        await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
+        var version = await ResultVersionAsync(db).ConfigureAwait(true);
+        try
+        {
+            if (migrated)
+            {
+                await MigrateRecordingJobsAsync(s).ConfigureAwait(true);
+            }
+
+            await ResultRunAsync(db, s, version, DateTime.UtcNow.AddMinutes(1)).ConfigureAwait(true);
+
+            var jobs = await OpenRecordingJobsAsync(s, sheet).ConfigureAwait(true);
+
+            Assert.DoesNotContain(
+                jobs.Calls, c => c.TargetKey == CalculationTrigger.AutoTargetOf(s.Doc.DocumentId, s.Doc.PeriodKey));
+            Assert.Empty(await RowJournalAsync(db, s.Doc.DocumentId).ConfigureAwait(true));
+            Assert.False(await ResultsStaleAsync(db, s).ConfigureAwait(true));
+        }
+        finally
+        {
+            await SupersedeRunsAsync(db, s).ConfigureAwait(true);
+        }
+    }
+
+    /// <summary>A month nothing may recalculate: every sheet approved (window open), or closed after the end of the window.</summary>
+    private async Task<Scenario> ArrangeLockedMonthAsync(bool approved)
+    {
+        var s = await ArrangeAsync(
+            Target.OnlyLabels, submitted: approved, approved: approved,
+            extraPermission: approved ? "Document.Reopen" : "Project.Manage").ConfigureAwait(false);
+        await ProjectWindowAsync(s, open: approved).ConfigureAwait(false);
+        if (approved)
+        {
+            // A sheet can be returned only in an open period: here it is reopened until tomorrow.
+            var now = DateTime.UtcNow;
+            await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
+            foreach (var period in await db.Periods.Where(p => p.ProjectId == s.Doc.ProjectId).ToListAsync().ConfigureAwait(false))
+            {
+                period.Reopen(now.AddDays(1), "correction", now);
+            }
+
+            await db.SaveChangesAsync().ConfigureAwait(false);
+        }
+
+        return s;
+    }
+
+    private async Task<TailRecordingScheduler> OpenRecordingJobsAsync(Scenario s, bool sheet)
+    {
+        var jobs = new TailRecordingScheduler();
+        using var baseApp = new EcrApiFactory(sql);
+        using var app = baseApp.WithWebHostBuilder(
+            builder => builder.ConfigureTestServices(services => Install(services, jobs, probe: null)));
+        using var client = await SignedInAsync(app, s.UserName, baseApp).ConfigureAwait(false);
+        await OpenAsync(client, s, sheet).ConfigureAwait(false);
+        return jobs;
+    }
+
+    private async Task OpenAsync(HttpClient client, Scenario s, bool sheet)
+    {
+        HttpResponseMessage response;
+        if (sheet)
+        {
+            // The approved sheet of the document: the id depends on whether the project was migrated.
+            await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
+            var sheetDefId = await db.ApprovalStates.AsNoTracking()
+                .Where(a => a.DocumentId == s.Doc.DocumentId).Select(a => a.SheetDefId).SingleAsync().ConfigureAwait(false);
+            response = await client.PostAsJsonAsync(
+                new Uri($"/api/v1/documents/{s.Doc.DocumentId.ToString(CultureInfo.InvariantCulture)}/reopen", UriKind.Relative),
+                new { sheetDefId, periodKey = s.Doc.PeriodKey.Value, reason = "correction" }).ConfigureAwait(false);
+        }
+        else
+        {
+            response = await client.PutAsJsonAsync(
+                new Uri($"/api/v1/projects/{s.Doc.ProjectId.ToString(CultureInfo.InvariantCulture)}/window", UriKind.Relative),
+                new { offsetDays = ProjectWindowSettings.MaxOffsetDays, reason = "longer window" }).ConfigureAwait(false);
+        }
+
+        using (response)
+        {
+            var body = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+            Assert.True(response.StatusCode is HttpStatusCode.OK or HttpStatusCode.NoContent, $"{response.StatusCode}: {body}");
+        }
+    }
+}
