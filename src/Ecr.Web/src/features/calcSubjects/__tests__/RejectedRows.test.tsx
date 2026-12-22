@@ -106,6 +106,7 @@ describe('відхилені рядки й місяць без результа�
   it.each([
     ['sourceProjectMissing', 'No source project of documents is set for 2097. Set it in the calculation settings and recalculate.'],
     ['sourceProjectArchived', 'The source project of documents for 2097 is archived. Set another one in the calculation settings and recalculate.'],
+    ['windowClosed', 'The project window closed during the calculation, so its results were not written. An administrator can extend the project window.'],
     [null, 'Recalculate the month; if it happens again, contact the administrator.'],
   ])('збій без відхилених рядків (%s) — справжня причина, а не «відхилено рядки»', async (cause, text) => {
     serve([{ ...NoResult, lastAttempt: { ...NoResult.lastAttempt, rowsRejected: 0, cause } }]);
