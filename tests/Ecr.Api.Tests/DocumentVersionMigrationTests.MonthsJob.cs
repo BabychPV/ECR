@@ -117,8 +117,8 @@ public sealed partial class DocumentVersionMigrationTests
     }
 
     /// <summary>
-    /// Twenty openings in a row leave one waiting job and one mark of a sheet that has a result. A second opening while the job runs gets a job behind it, and both together
-    /// leave one job per document with every month.
+    /// Twenty openings in a row leave one waiting job and one mark of a sheet that has a result. A second opening while the job runs
+    /// gets a job behind it, and both together leave one job per document with every month.
     /// </summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
@@ -144,7 +144,9 @@ public sealed partial class DocumentVersionMigrationTests
             }
 
             await OpenAsync(client, s, sheet: false).ConfigureAwait(true);
-            var first = Assert.Single(await MonthsJobsAsync(s, live: true).ConfigureAwait(true));
+            var waiting = await MonthsJobsAsync(s, live: true).ConfigureAwait(true);
+            Assert.True(waiting.Count == 1, string.Join(Environment.NewLine, waiting.Select(j => $"{j.State} {j.TargetKey} {j.Payload}")));
+            var first = waiting[0];
 
             await SetMonthsJobStateAsync(s, documents[0], "Running").ConfigureAwait(true);
             await OpenAsync(client, s, sheet: false, offsetDays: 0).ConfigureAwait(true);

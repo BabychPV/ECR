@@ -142,6 +142,32 @@ public sealed class SourceCascadePendingGateUpstreamTests(SqlServerFixture sql)
     }
 
     /// <summary>
+    /// The keys of all live jobs are a range of the index, from the start of the key: the end of the key is only checked inside it.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "F5")]
+    public async Task Live_keys_are_sought_by_the_start_of_the_key()
+    {
+        await using var connection = new SqlConnection(sql.ConnectionString);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = "SET SHOWPLAN_XML ON;";
+        await command.ExecuteNonQueryAsync();
+        command.CommandText = ProjectMonthsJobs.LiveKeysSql;
+        var plan = System.Xml.Linq.XDocument.Parse((string)(await command.ExecuteScalarAsync())!);
+        command.CommandText = "SET SHOWPLAN_XML OFF;";
+        await command.ExecuteNonQueryAsync();
+
+        var ranges = plan.Descendants().Where(e => e.Name.LocalName == "StartRange").Select(e => e.ToString()).ToList();
+        Assert.Equal(4, ranges.Count);
+        Assert.All(ranges, r => Assert.Contains("Column=\"TargetKey\"", r, StringComparison.Ordinal));
+        Assert.Equal(2, ranges.Count(r => r.Contains("IRecalculationJob~project", StringComparison.Ordinal)));
+        Assert.Equal(2, ranges.Count(r => r.Contains("IProjectMonthsRecalculationJob~project", StringComparison.Ordinal)));
+        Assert.DoesNotContain(plan.Descendants(), e => e.Attribute("PhysicalOp")?.Value is "Index Scan" or "Clustered Index Scan" or "Table Scan");
+    }
+
+    /// <summary>
     /// Projects whose numbers share a prefix (1 and 12): the job of a project is found for its own document and for the consumer of its
     /// document, the jobs of the other two projects are not, even when they name the same document.
     /// </summary>

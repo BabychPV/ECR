@@ -175,14 +175,15 @@ public sealed partial class DocumentVersionMigrationTests
         var unlocked = services.ServiceProvider.GetRequiredService<IUnlockedMonthRecalculation>();
         try
         {
-            await using (var tx = await db.Database.BeginTransactionAsync().ConfigureAwait(true))
+            await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
             {
+                await using var tx = await db.Database.BeginTransactionAsync().ConfigureAwait(true);
                 await new DocumentVersionMigrationStore(db)
                     .CompleteAsync(s.Doc.ProjectId, s.TargetVersionId, plan, null, null, CancellationToken.None).ConfigureAwait(true);
                 await unlocked.MarkMigratedAsync(s.Doc.ProjectId, removed, CancellationToken.None).ConfigureAwait(true);
                 await unlocked.MarkMigratedAsync(s.Doc.ProjectId, removed, CancellationToken.None).ConfigureAwait(true);
                 await tx.CommitAsync().ConfigureAwait(true);
-            }
+            }).ConfigureAwait(true);
 
             Assert.Null(await ProjectJsonAsync(s).ConfigureAwait(true));
             Assert.True(await ResultsStaleAsync(db, s).ConfigureAwait(true));

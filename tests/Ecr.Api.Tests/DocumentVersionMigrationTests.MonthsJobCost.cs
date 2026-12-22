@@ -3,6 +3,7 @@ using System.Collections.Concurrent;
 using System.Data.Common;
 using System.Diagnostics;
 using Ecr.Domain.Entities.Documents;
+using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
@@ -85,6 +86,15 @@ public sealed partial class DocumentVersionMigrationTests
 
             await db.SaveChangesAsync().ConfigureAwait(false);
         }
+
+        // A new month is scheduled until the job of the period states runs, at any time after the start of a host: an opening before it
+        // would name one month and the next opening two.
+        foreach (var period in await db.Periods.Where(p => p.ProjectId == s.Doc.ProjectId).ToListAsync().ConfigureAwait(false))
+        {
+            period.AdvanceTo(PeriodState.Closed, DateTime.UtcNow);
+        }
+
+        await db.SaveChangesAsync().ConfigureAwait(false);
 
         // Only a version migration moves ModifiedAt of an instance.
         long[] all = [s.Doc.DocumentId, .. more.Select(d => d.Id)];
