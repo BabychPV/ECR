@@ -346,7 +346,7 @@ import type { GridBindingRequest } from '@/features/piBinding/GridBindingHost';
 import { can, MeQueryKey, type MeDto } from '@/shared/session/useSession';
 import { GridHeight } from '@/features/grid/gridFitHeight';
 import { useTableQueryState } from './tableQueryState';
-import { useTableQueryView } from './useTableQueryView';
+import { useTableQueryView, wholeTableOf } from './useTableQueryView';
 import type { QueryContext } from './tableQuery';
 import { isEmptyQuery, loadTableQueryEngine, nextSort, useTableQueryEngine } from './tableQueryBasics';
 
@@ -436,7 +436,7 @@ interface DocumentGridProps {
  * technical keys would take width from the data while explaining nothing.
  */
 function hasRowLabels(slice: TableSliceDto): boolean {
-  return slice.rows.some((row) => row.label !== null && row.label.length > 0);
+  return wholeTableOf(slice).rows.some((row) => row.label !== null && row.label.length > 0);
 }
 
 /**

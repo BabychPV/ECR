@@ -65,8 +65,16 @@ export function useTableQueryView(
       }
     }
 
-    return { view: { ...base, rows }, result: current.result, newKeys, refresh };
+    const view = { ...base, rows };
+    viewBases.set(view, base);
+
+    return { view, result: current.result, newKeys, refresh };
   }, [base, query, queryKey, seq, refresh, contextRef, engine]);
 }
 
 const EmptyKeys: ReadonlySet<string> = new Set();
+
+const viewBases = new WeakMap<TableSliceDto, TableSliceDto>();
+
+/** The whole table behind a filtered view: the grid's columns must not depend on which rows the filter shows. */
+export const wholeTableOf = (slice: TableSliceDto): TableSliceDto => viewBases.get(slice) ?? slice;
