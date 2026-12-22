@@ -3,6 +3,7 @@ import { apiFetch, isSessionClosed, sessionUserHeaders } from '@/api/client';
 import { queryKeys } from '@/api/queryKeys';
 import type { PatchCell, PatchCellsRequest, PatchCellsResponse } from '@/api/types';
 import { updatePagesWithRows } from './paging/pagedRows';
+import { noteOwnEdits } from './paging/ownEdits';
 import { applyPatchToSlice } from './sliceApply';
 import { hasConfirmed } from './confirmedEdits';
 import { overrideReasonOf } from './overrideReasons';
@@ -167,7 +168,13 @@ export function applyPatchLocally(
   // rows read by key. Rows that are not loaded have nothing to update: they are read with the saved values when they come into view.
   // ✎ D-461: author of the manual value for the hint - from the already-read `/me` (no request).
   const author = queryClient.getQueryData<{ userName?: string | null }>(['me'])?.userName ?? null;
-  updatePagesWithRows(queryClient, at, new Set(request.rows.map((row) => row.rowKey)), (slice) => applyPatchToSlice(slice, request, response, author));
+  const noted = new Set<string>();
+  updatePagesWithRows(queryClient, at, new Set(request.rows.map((row) => row.rowKey)), (slice) => {
+    const next = applyPatchToSlice(slice, request, response, author);
+    noteOwnEdits(queryClient, at, request, slice, next, noted);
+
+    return next;
+  });
 
   // ⚠ And the table is marked stale - WITHOUT a request (`refetchType: 'none'`). A judgment worth stating aloud: local
   // application does not know the computed columns, and the slices' `staleTime` is 5 min (`CL-02`), so without this line the

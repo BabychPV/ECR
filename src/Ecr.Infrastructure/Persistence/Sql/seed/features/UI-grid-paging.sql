@@ -3,6 +3,10 @@ INSERT INTO #I18N ([Key], Lang, Val)
 SELECT v.[Key], v.Lang, v.Val
   FROM (VALUES
     (N'grid.rowLoading', N'ru', N'Строка загружается — её можно будет изменить, как только она появится.'),
+    (N'grid.totalsLoading', N'ru', N'Итоги загружаются'),
+    (N'grid.totalsLoading', N'kz', N'Қорытындылар жүктелуде'),
+    (N'grid.totalsUnavailable', N'ru', N'Итоги недоступны'),
+    (N'grid.totalsUnavailable', N'kz', N'Қорытындылар қолжетімсіз'),
     (N'grid.rowLoading', N'kz', N'Жол жүктелуде — ол пайда болғанда оны өзгертуге болады.')
        ) AS v ([Key], Lang, Val)
 OPTION (RECOMPILE);
@@ -13,7 +17,9 @@ GO
 INSERT INTO #UiEn ([Key], Lang, Val, Scope)
 SELECT v.[Key], v.Lang, v.Val, v.Scope
   FROM (VALUES
-    (N'grid.rowLoading', N'en', N'This row is loading — you can change it as soon as it appears.', 1)
+    (N'grid.rowLoading', N'en', N'This row is loading — you can change it as soon as it appears.', 1),
+    (N'grid.totalsLoading', N'en', N'Totals are loading', 1),
+    (N'grid.totalsUnavailable', N'en', N'Totals are unavailable', 1)
        ) AS v ([Key], Lang, Val, Scope)
 OPTION (RECOMPILE);
 GO

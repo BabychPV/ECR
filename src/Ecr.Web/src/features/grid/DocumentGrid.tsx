@@ -8,6 +8,7 @@ import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { UseQueryResult } from '@tanstack/react-query';
 import { apiFetch, EcrApiError, isSessionClosed, type RequiredInputCell } from '@/api/client';
 import { usePagedSlice } from './paging/usePagedSlice';
+import { usePagedTotals } from './paging/usePagedTotals';
 import { loadedSliceOf, PlaceholderCellClass, sliceForRows } from './paging/pagedRows';
 import './paging/placeholderRows.css';
 import { queryKeys } from '@/api/queryKeys';
@@ -259,10 +260,12 @@ import { GridStatusBar } from './GridStatusBar';
 import { useOutOfWindowMarks } from './outOfWindowMarks';
 import {
   columnTotals,
+  isTotalableColumn,
   isTotalsRow,
   totalsRow,
   type ColumnTotal,
   type GridTotalsRow,
+  type TotalsView,
 } from './gridTotals';
 import { AsyncBoundary } from '@/shared/ui/AsyncBoundary';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
@@ -1594,11 +1597,15 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   // visible cell) does not wait for the sum of 232 columns; the totals row is filled in
   // by the next render, before the first scroll.
   const totalsData = useDeferredValue(data);
-  const totals = useMemo(
-    () =>
-      totalsData === undefined ? new Map<string, ColumnTotal>() : columnTotals(totalsData, { pending, overrides }),
-    [totalsData, pending, overrides],
-  );
+  // ✎ Paging: local sums are exact only over the whole table. Until every row is here the totals are the server's (own request after
+  // the first screen, own edits added on top); ⛔ a sum of the loaded pages is never shown - a wrong number, not a partial one.
+  const serverTotals = usePagedTotals(documentId, tableInstanceId, periodKey, paged.frame.data, hidden);
+  const totalsStatus = serverTotals === null || paged.complete ? 'local' : filteringManual ? 'unavailable' : serverTotals.status;
+  const totals = useMemo<ReadonlyMap<string, ColumnTotal>>(() => {
+    if (totalsStatus === 'local') return totalsData === undefined ? new Map() : columnTotals(totalsData, { pending, overrides });
+
+    return (totalsStatus === 'ready' && data !== undefined ? serverTotals?.view?.(data, pending, overrides) : undefined) ?? new Map();
+  }, [totalsStatus, serverTotals, totalsData, data, pending, overrides]);
 
   // ⛔ `P2`: columns do NOT depend on the totals map directly. It is needed only by the totals cell
   // tooltip, and a new map (deferred computation, every edit) would rebuild
@@ -1606,8 +1613,11 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   // drawing from a `ref`; the totals cell itself is redrawn with a `pinnedTotals` change.
   const totalsRef = useRef(totals);
   totalsRef.current = totals;
-  const totalsView = useMemo<Pick<ReadonlyMap<string, ColumnTotal>, 'get'>>(
-    () => ({ get: (code) => totalsRef.current.get(code) }),
+  const totalsNote = totalsStatus === 'loading' ? t('grid.totalsLoading') : totalsStatus === 'unavailable' ? t('grid.totalsUnavailable') : null;
+  const totalsNoteRef = useRef(totalsNote);
+  totalsNoteRef.current = totalsNote;
+  const totalsView = useMemo<TotalsView>(
+    () => ({ get: (code) => totalsRef.current.get(code), note: () => totalsNoteRef.current }),
     [],
   );
 
@@ -1938,22 +1948,21 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
    * ⚠ An empty array until the slice exists: the library reads `undefined` as
    * "property not set" and on some paths fails on `.length`.
    */
-  // ✎ Paging: local sums are exact only over the whole table; a table with rows not loaded shows no totals row until the server
-  // totals arrive (DESIGN §4, PR 5) - a sum of the loaded pages would be a wrong number, not a partial one.
-  const totalsComplete = paged.complete;
+  // ✎ Paging: a long table keeps its totals row from the first screen - loading or unavailable is said in the caption, the sums are
+  // empty (never 0), so nothing moves when they come.
   const pinnedTotals = useMemo<GridTotalsRow[]>(
     () =>
-      data === undefined || totals.size === 0 || !totalsComplete
+      data === undefined || (totalsStatus === 'local' ? totals.size === 0 : !data.columns.some(isTotalableColumn))
         ? []
         : [
             totalsRow(
               data,
               totals,
-              t('grid.totalsRowLabel'),
+              totalsNote ?? t('grid.totalsRowLabel'),
               hasRowLabels(data) ? RowLabelProp : null,
             ),
           ],
-    [data, totals, totalsComplete],
+    [data, totals, totalsStatus, totalsNote],
   );
 
   /**
@@ -4005,7 +4014,7 @@ export function gridColumns(
   // the number of filled cells goes as a tooltip on the totals cell. A sum without
   // "how many values made it up" reads as a total over ALL rows of the column,
   // however many of them were empty.
-  totals: Pick<ReadonlyMap<string, ColumnTotal>, 'get'> = new Map(),
+  totals: TotalsView = new Map<string, ColumnTotal>(),
 
   // ⚠ `X-13`: registries still in flight — the editor shows "loading".
   lookupPending: ReadonlySet<number> = new Set(),
@@ -4330,7 +4339,8 @@ export function gridColumns(
           // ✎ UAT-p3 №2: the totals cell is read-only VISIBLY (a lock, like the others; no hatching since UAT 08.11), and with the reason as
           // text: before, with no total in the column (an empty cell next to "Total") there was neither a sign nor a
           // tooltip, and the set silently did nothing.
-          const readOnlyHint = t('grid.totalsReadOnlyHint');
+          // ✎ Paging: server totals on their way or unavailable - the empty cell says so.
+          const readOnlyHint = totals.note?.() ?? t('grid.totalsReadOnlyHint');
 
           // ⚠ `U-05`: the total is aligned by the same rule as the
           // column. A sum under a column aligned differently from itself

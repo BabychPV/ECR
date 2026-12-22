@@ -155,12 +155,13 @@ export function usePagedSlice(
     const pages = new Map<number, SlicePage>();
     // A table stale without a request shows (and sums) what it has, as before paging; stale pages of a re-read table do not count.
     const tableStale = frameState()?.isInvalidated === true;
+    const pageCount = frameData.totalRows === 0 ? 0 : Math.ceil(frameData.totalRows / frameData.pageRows);
     let fresh = 0;
     for (const [n, entry] of entries) {
       pages.set(n, entry.page);
-      if ((!entry.stale || tableStale) && entry.complete) fresh += 1;
+      // A table of one page is all there also while it is re-read: its totals row does not blink.
+      if ((!entry.stale || tableStale || pageCount === 1) && entry.complete) fresh += 1;
     }
-    const pageCount = frameData.totalRows === 0 ? 0 : Math.ceil(frameData.totalRows / frameData.pageRows);
 
     return { data: composeSlice(frameData, pages), complete: fresh >= pageCount };
     // `pagesVersion` is the cache revision of this table's pages.
