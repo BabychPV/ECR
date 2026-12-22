@@ -23,7 +23,7 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 [Trait(TestCategories.Stage, TestCategories.Stage8)]
 [Trait(TestCategories.Category, TestCategories.Integration)]
 [Trait("Requirement", "fx-registry-use-complete")]
-public sealed class TemplateFormulaRegistryStalenessTests(SqlServerFixture sql)
+public sealed partial class TemplateFormulaRegistryStalenessTests(SqlServerFixture sql)
 {
     private readonly TestDocumentBuilder _builder = new(sql.ConnectionString);
 
