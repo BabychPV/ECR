@@ -156,7 +156,8 @@ public sealed record TemplatePackageSheetDto(
 
 // HeaderStyle: Код стилю шапки.
 // RowExclusion: Правило «рядок не рахується».
-// ZeroInputMonthGivesZeroResults: an all-zero input month gives zero calculated results when read as a source (null - off).
+// ZeroInputMonthGivesZeroResults: an all-zero input month gives zero calculated results when read as a source.
+// Always exported; null - a package of an older build: the former rules are filled in on import (TemplatePackageFormerReaderRules).
 /// <summary>Таблиця аркуша.</summary>
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record TemplatePackageTableDto(

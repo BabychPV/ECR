@@ -3,6 +3,8 @@
 INSERT INTO #I18N ([Key], Lang, Val)
 SELECT v.[Key], v.Lang, v.Val
   FROM (VALUES
+    (N'err.ECR-TMPL-0422.calculationTargetTooLong', N'ru', N'Имя цели формулы строки {rowKey} содержит {length} символов — больше допустимых {max}.'),
+    (N'err.ECR-TMPL-0422.calculationTargetTooLong', N'kz', N'{rowKey} жолының формула мақсатының атауы {length} таңбадан тұрады — рұқсат етілген {max}-дан көп.'),
     (N'expr.sourceTableNoMonthColumns', N'ru', N'В таблице «{table}» шаблона «{template}» нет месячных колонок: {function} читает только таблицы, где колонки — месяцы.'),
     (N'expr.sourceTableNoMonthColumns', N'kz', N'«{template}» үлгісінің «{table}» кестесінде ай бағандары жоқ: {function} тек бағандары ай болып табылатын кестелерді оқиды.')
        ) AS v ([Key], Lang, Val)
@@ -14,6 +16,7 @@ GO
 INSERT INTO #UiEn ([Key], Lang, Val, Scope)
 SELECT v.[Key], v.Lang, v.Val, v.Scope
   FROM (VALUES
+    (N'err.ECR-TMPL-0422.calculationTargetTooLong', N'en', N'The formula target name of row {rowKey} has {length} characters, more than the allowed {max}.', 1),
     (N'expr.sourceTableNoMonthColumns', N'en', N'Table "{table}" of template "{template}" has no month columns: {function} reads only tables whose columns are months.', 1)
        ) AS v ([Key], Lang, Val, Scope)
 OPTION (RECOMPILE);

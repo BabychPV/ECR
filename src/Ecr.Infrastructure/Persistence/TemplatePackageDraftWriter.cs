@@ -63,6 +63,9 @@ public sealed class TemplatePackageDraftWriter(
             throw new InvalidOperationException("Template import writes only in the caller's transaction.");
         }
 
+        // integ-source-doc-reader-generic: a package of an older build gets the former source reader rules.
+        package = package with { TemplateVersion = TemplatePackageFormerReaderRules.Fill(package.TemplateVersion) };
+
         await LockTemplateCodeAsync(package.Template.Code, ct).ConfigureAwait(false);
 
         // ── Шаблон ───────────────────────────────────────────────────────────────

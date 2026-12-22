@@ -79,7 +79,7 @@ public sealed class SaveRowDefHandler(
         var table = SaveColumnDefHandler.FindTable(version, tableDefId);
 
         var rowKey = RowKey.Create(code);
-        RowExportRules.Validate(rowKey.Value, command.ExportName, command.ExportAliases);
+        RowExportRules.Validate(rowKey.Value, command.ExportName, command.ExportAliases, command.CalculationTarget);
         var label = new LocalizedText(new Dictionary<string, string>(command.LabelL10n, StringComparer.OrdinalIgnoreCase));
 
         // ⛔ Не видалені (аудит 2026-09-16, §4.4) — і з тією самою причиною, що
@@ -409,7 +409,8 @@ public sealed class SaveRowDefHandler(
             row.CellDefaults.Count == 0 ? null : row.CellDefaults,
             row.ExportName,
             row.ExportAliases.Count == 0 ? null : row.ExportAliases,
-            row.CalculationRole);
+            row.CalculationRole,
+            row.CalculationTarget);
     }
 
     /// <summary>Стан рядка для аудиту.</summary>
@@ -514,7 +515,8 @@ public sealed record RowDefDto(
     IReadOnlyDictionary<string, string>? CellDefaults = null,
     string? ExportName = null,
     IReadOnlyDictionary<string, int>? ExportAliases = null,
-    RowCalculationRole CalculationRole = RowCalculationRole.None);
+    RowCalculationRole CalculationRole = RowCalculationRole.None,
+    string? CalculationTarget = null);
 
 /// <summary>
 /// Прибирає рядок із таблиці версії-чернетки — м'яко (<c>ФВ-7.6</c>).

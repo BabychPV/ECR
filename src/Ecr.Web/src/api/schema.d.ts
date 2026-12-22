@@ -57141,6 +57141,7 @@ export interface components {
         /** @description Рядок у відповіді на запис/читання через цей обробник. */
         RowDefDto: {
             calculationRole?: components["schemas"]["RowCalculationRole"];
+            calculationTarget?: null | string;
             cellDefaults?: null | {
                 [key: string]: string;
             };
@@ -60973,6 +60974,8 @@ export interface components {
             rowMode: components["schemas"]["TableRowMode"];
             /** @description Рядки таблиці в порядку `Ordinal`. */
             rows: components["schemas"]["TemplateRowDto"][];
+            /** @description Read as a source, an all-zero input month gives zero calculated results. */
+            zeroInputMonthGivesZeroResults?: boolean;
         };
         /**
          * @description Розкладка таблиці: як періоди лягають на структуру.
@@ -62109,6 +62112,8 @@ export interface components {
             allowManualOverride?: boolean;
             /** @description ✎ no-hardcode PR11: роль рядка в розрахунку таблиці «місяці в колонках». */
             calculationRole?: components["schemas"]["RowCalculationRole"];
+            /** @description Short formula target of a calculated row; `null` - only the full row key addresses it. */
+            calculationTarget?: null | string;
             /** @description ✎ no-hardcode-templates: імена, які рядок дає як запасне джерело, → пріоритет; `null` — немає. */
             exportAliases?: null | {
                 [key: string]: number;

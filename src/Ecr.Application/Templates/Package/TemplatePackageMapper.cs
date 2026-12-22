@@ -358,7 +358,8 @@ public static class TemplatePackageMapper
                 ValidationRules(where, table, columns),
                 MonthInputAliases(where, table, columns),
                 RowExclusion(where, table, columns),
-                table.ZeroInputMonthGivesZeroResults ? true : null);
+                // Always written: a package without it is from an older build (TemplatePackageFormerReaderRules).
+                table.ZeroInputMonthGivesZeroResults);
         }
 
         private TemplatePackageColumnDto Column(string where, ColumnDef c, Dictionary<int, string> groupCodes)

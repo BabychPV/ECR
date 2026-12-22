@@ -249,7 +249,10 @@ public sealed class SaveTableDefHandler(
         => new(
             table.Id, table.Code, table.NameL10n, table.Ordinal,
             table.LayoutKind, table.RowMode, table.MaxDynamicRows,
-            [], []);
+            [], [])
+        {
+            ZeroInputMonthGivesZeroResults = table.ZeroInputMonthGivesZeroResults,
+        };
 
     /// <summary>Стан таблиці для аудиту.</summary>
     /// <param name="table">Таблиця.</param>
@@ -263,6 +266,7 @@ public sealed class SaveTableDefHandler(
             table.LayoutKind,
             table.RowMode,
             table.MaxDynamicRows,
+            table.ZeroInputMonthGivesZeroResults,
         });
 }
 
