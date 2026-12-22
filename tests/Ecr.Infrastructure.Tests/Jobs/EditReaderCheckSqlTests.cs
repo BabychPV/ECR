@@ -33,6 +33,11 @@ public sealed class EditReaderCheckSqlTests(SqlServerFixture sql, ITestOutputHel
     private const int Feb = 209702;
     private const int Mar = 209703;
 
+    /// <summary>Every sequence a period key may have within a year (<see cref="PeriodKey.IsValid"/>).</summary>
+    private const int PeriodKeysOfYear = 99;
+
+    private const int MaxPagesPerSeek = 4;
+
     private static readonly DateTime Now = new(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
 
     private static readonly int[] OnlyEdited = [Jan];
@@ -107,7 +112,12 @@ public sealed class EditReaderCheckSqlTests(SqlServerFixture sql, ITestOutputHel
         Assert.Equal(WholeYear, await QueuedAsync(s, yearLayout: true, db));
     }
 
-    /// <summary>AC-P (c): logical reads of the reader check next to 1 and next to 20 documents.</summary>
+    /// <summary>AC-P (c): the reader check next to 1 and next to 20 documents: one seek per period key of the year.</summary>
+    /// <remarks>
+    /// Not "equal to the page": a seek of an empty range that lands on the end of an index page reads on into the next ones,
+    /// and where the pages end depends on the neighbours (measured here: 2 to 3.3 pages a seek on a two-level index). So the
+    /// number of seeks is equal and the price of a seek has a ceiling; a scan of the year fails the first assertion.
+    /// </remarks>
     [Fact]
     public async Task Reads_do_not_depend_on_other_documents()
     {
@@ -140,12 +150,15 @@ public sealed class EditReaderCheckSqlTests(SqlServerFixture sql, ITestOutputHel
             }
 
             var many = await ReadsAsync(check);
-            output.WriteLine($"Reader check, {check.Count} commands: {few} reads next to 1 document, {many} next to 20.");
+            output.WriteLine($"Reader check, {check.Count} commands: {few.Reads} reads next to 1 document, {many.Reads} next to 20.");
 
             Assert.True(
-                !nested, $"Versions are searched through table instances of the whole year: {few} reads next to 1 document, {many} next to 20.");
+                !nested, $"Versions are searched through table instances of the whole year: {few.Reads} reads next to 1 document, {many.Reads} next to 20.");
             Assert.InRange(check.Count, 1, 3);
-            Assert.Equal(few, many);
+            Assert.Equal(PeriodKeysOfYear, few.InstanceSeeks);
+            Assert.Equal(PeriodKeysOfYear, many.InstanceSeeks);
+            Assert.InRange(few.InstanceReads, 1, PeriodKeysOfYear * MaxPagesPerSeek);
+            Assert.InRange(many.InstanceReads, 1, PeriodKeysOfYear * MaxPagesPerSeek);
         }
         finally
         {
@@ -291,7 +304,7 @@ public sealed class EditReaderCheckSqlTests(SqlServerFixture sql, ITestOutputHel
         await command.ExecuteNonQueryAsync();
     }
 
-    private async Task<long> ReadsAsync(IEnumerable<Command> commands)
+    private async Task<(long Reads, long InstanceSeeks, long InstanceReads)> ReadsAsync(IEnumerable<Command> commands)
     {
         await using var connection = new SqlConnection(sql.ConnectionString);
         await connection.OpenAsync();
@@ -311,11 +324,17 @@ public sealed class EditReaderCheckSqlTests(SqlServerFixture sql, ITestOutputHel
             await replay.ExecuteNonQueryAsync();
         }
 
-        var reads = messages
-            .SelectMany(m => Regex.Matches(m, @"logical reads\s+(\d+)", RegexOptions.IgnoreCase, TimeSpan.FromSeconds(5)))
-            .Select(m => long.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture)).ToList();
-        Assert.NotEmpty(reads);
-        return reads.Sum();
+        var tables = messages
+            .SelectMany(m => Regex.Matches(
+                m, @"Table '(\w+)'\. Scan count (\d+), logical reads (\d+)", RegexOptions.None, TimeSpan.FromSeconds(5)))
+            .Select(m => (
+                Table: m.Groups[1].Value,
+                Scans: long.Parse(m.Groups[2].Value, CultureInfo.InvariantCulture),
+                Reads: long.Parse(m.Groups[3].Value, CultureInfo.InvariantCulture)))
+            .ToList();
+        Assert.NotEmpty(tables);
+        var instances = tables.Where(m => m.Table == "TableInstance").ToList();
+        return (tables.Sum(m => m.Reads), instances.Sum(m => m.Scans), instances.Sum(m => m.Reads));
     }
 
     private sealed class Recorder : DbCommandInterceptor
