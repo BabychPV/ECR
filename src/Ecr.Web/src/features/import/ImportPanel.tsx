@@ -354,9 +354,13 @@ export function ImportPanel({
                 <Stack gap="xs">
                   {(preview.warnings ?? []).map((key) => (
                     <Text key={key} size="sm">
-                      {/* The key is a literal (guard EndpointCoverageTests): the server sends only
-                          ImportMessageKeys.OutdatedWorkbook; an unknown key — a generic heading. */}
-                      {key === 'import.outdatedWorkbook' ? t('import.outdatedWorkbook') : t('import.warningsTitle')}
+                      {/* The keys are literals (guard EndpointCoverageTests): the server sends only these two
+                          (ImportMessageKeys); an unknown key — a generic heading. */}
+                      {key === 'import.outdatedWorkbook'
+                        ? t('import.outdatedWorkbook')
+                        : key === 'import.otherPeriodsNotCompared'
+                          ? t('import.otherPeriodsNotCompared')
+                          : t('import.warningsTitle')}
                     </Text>
                   ))}
                 </Stack>

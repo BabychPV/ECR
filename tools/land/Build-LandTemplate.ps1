@@ -2212,13 +2212,16 @@ function Patch-Rows([int]$docId, [int]$period, [int]$ti, $rows, [string]$what) {
         $bv = $null; if ($rv.ContainsKey([string]$row.rowKey)) { $bv = $rv[[string]$row.rowKey] }
         $prepared += , @{ rowKey = [string]$row.rowKey; baseVersion = $bv; cells = $cells }
     }
+    Add-EcrExpectedValue -Rows $prepared -Slice $g
     $done = 0; $failed = 0; $lastErr = ''
     for ($i = 0; $i -lt $prepared.Count; $i += 40) {
         $chunk = @($prepared)[$i..([Math]::Min($i + 39, $prepared.Count - 1))]
         $r = Invoke-Ecr -Method PATCH -Path "/api/v1/documents/$docId/cells" -Body @{ origin = 'UserEdit'; periodKey = $period; tableInstanceId = $ti; rows = $chunk }
         if ($r.Status -eq 200) { $done += $chunk.Count; continue }
+        $conflict = Get-EcrCellConflict $r "$done row(s) of this table and the tables before it"; if ($conflict) { throw "${what}: $conflict" }
         foreach ($one in $chunk) {   # пачка відхилена: рятуємо валідні рядки по одному
             $r1 = Invoke-Ecr -Method PATCH -Path "/api/v1/documents/$docId/cells" -Body @{ origin = 'UserEdit'; periodKey = $period; tableInstanceId = $ti; rows = @($one) }
+            $conflict = Get-EcrCellConflict $r1 "$done row(s) of this table and the tables before it"; if ($conflict) { throw "${what}: $conflict" }
             if ($r1.Status -eq 200) { $done++ } else { $failed++; $lastErr = "HTTP $($r1.Status) $(Get-EcrErrorCode $r1) $(if ($r1.Json -and $r1.Json.PSObject.Properties['messageKey']) { $r1.Json.messageKey })".TrimEnd() }
         }
     }
