@@ -15,7 +15,7 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 /// Registries, table instances, permit groups, sources and column renames are read whole: what a limit cut was a value that
 /// a calculation, a permit sheet or a collection did not find, without a word.
 /// </summary>
-/// <remarks>One item more than the old limit. The rows carry a tag of their own and are deleted after.</remarks>
+/// <remarks>One item more than the old limit. The rows carry a tag of their own and are rolled back (<see cref="RolledBackDatabase"/>).</remarks>
 [Collection("SqlServer")]
 [Trait(TestCategories.Stage, TestCategories.Stage8)]
 [Trait(TestCategories.Category, TestCategories.Integration)]
@@ -24,26 +24,11 @@ public sealed class DictionariesAreReadWholeTests(SqlServerFixture sql) : IAsync
 {
     private readonly string _tag = "RW" + Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
 
-    public Task InitializeAsync() => Task.CompletedTask;
+    private RolledBackDatabase _database = null!;
 
-    public Task DisposeAsync() => ExecuteAsync($"""
-        DELETE r FROM cfg.ColumnRename AS r JOIN cfg.ColumnDef AS c ON c.Id = r.FromColumnDefId WHERE c.Code LIKE N'{_tag}%';
-        DELETE FROM cfg.ColumnDef WHERE Code LIKE N'{_tag}%';
-        DECLARE @versions TABLE (Id int NOT NULL);
-        INSERT INTO @versions (Id) SELECT s.TemplateVersionId FROM cfg.SheetDef AS s WHERE s.Code = N'{_tag}_S';
-        DELETE FROM cfg.TableDef WHERE Code = N'{_tag}_CHAIN';
-        DELETE FROM cfg.SheetDef WHERE Code = N'{_tag}_S';
-        DELETE FROM cfg.TemplateVersion WHERE Id IN (SELECT Id FROM @versions);
-        DELETE i FROM doc.TableInstance AS i JOIN cfg.TableDef AS t ON t.Id = i.TableDefId WHERE t.Code LIKE N'{_tag}%';
-        DELETE FROM cfg.TableDef WHERE Code LIKE N'{_tag}[_]T%';
-        DELETE FROM cfg.PermitGroup WHERE Code LIKE N'{_tag}%';
-        DELETE e FROM dic.RegistryEntry AS e JOIN cfg.RegistryDef AS d ON d.Id = e.RegistryDefId WHERE d.Code LIKE N'{_tag}%';
-        DELETE FROM cfg.RegistryDef WHERE Code LIKE N'{_tag}%';
-        DELETE FROM ext.DataSource WHERE Code LIKE N'{_tag}%';
-        DELETE r FROM cfg.SheetGroupRule AS r WHERE r.SheetGroup = N'{_tag}';
-        DELETE FROM cfg.SheetDef WHERE SheetGroup = N'{_tag}';
-        DELETE FROM cfg.ReportDataset WHERE Code LIKE N'{_tag}%';
-        """);
+    public async Task InitializeAsync() => _database = await RolledBackDatabase.OpenAsync(sql.ConnectionString);
+
+    public Task DisposeAsync() => _database.DisposeAsync().AsTask();
 
     [Fact]
     public async Task Every_entry_of_a_registry_is_read()
@@ -56,7 +41,7 @@ public sealed class DictionariesAreReadWholeTests(SqlServerFixture sql) : IAsync
               FROM cfg.RegistryDef AS d CROSS JOIN {Numbers(Entries)} WHERE d.Code = N'{_tag}'
             """);
 
-        await using var db = sql.CreateContext();
+        await using var db = _database.CreateContext();
         var registry = await db.RegistryDefs.Where(d => d.Code == _tag).Select(d => d.Id).SingleAsync();
         var entries = await new RegistryStore(db).ListEntriesAsync(registry, CancellationToken.None);
 
@@ -77,7 +62,7 @@ public sealed class DictionariesAreReadWholeTests(SqlServerFixture sql) : IAsync
               FROM cfg.TableDef AS t WHERE t.Code LIKE N'{_tag}[_]T%'
             """);
 
-        await using var db = sql.CreateContext();
+        await using var db = _database.CreateContext();
         var store = new RowStore(db, new BulkCellLoader(sql.ConnectionString, 1000), new TestClock(DateTime.UtcNow));
         var month = await store.GetTableInstancesAsync(doc.DocumentId, doc.PeriodKey, CancellationToken.None);
         var months = await store.GetTableInstancesOfPeriodsAsync(doc.DocumentId, [doc.PeriodKey.Value], CancellationToken.None);
@@ -97,7 +82,7 @@ public sealed class DictionariesAreReadWholeTests(SqlServerFixture sql) : IAsync
               FROM cfg.RegistryDef AS d WHERE d.Code LIKE N'{_tag}%'
             """);
 
-        await using var db = sql.CreateContext();
+        await using var db = _database.CreateContext();
         var mine = await db.RegistryDefs.Where(d => d.Code.StartsWith(_tag)).Select(d => d.Id).ToListAsync();
         var store = new PermitGroupStore(db);
         var snapshot = await store.LoadSnapshotAsync(CancellationToken.None);
@@ -117,7 +102,7 @@ public sealed class DictionariesAreReadWholeTests(SqlServerFixture sql) : IAsync
             SELECT CONCAT(N'{_tag}_', n.N), {Name}, 1, N'https://pi.example/piwebapi', N'secret' FROM {Numbers(Sources)}
             """);
 
-        await using var db = sql.CreateContext();
+        await using var db = _database.CreateContext();
         var rows = await new DataSourceStore(db).ListAsync(CancellationToken.None);
 
         Assert.Equal(Sources, rows.Count(r => r.Source.Code.ToString().StartsWith(_tag, StringComparison.Ordinal)));
@@ -135,7 +120,7 @@ public sealed class DictionariesAreReadWholeTests(SqlServerFixture sql) : IAsync
             INSERT INTO cfg.SheetGroupRule (TemplateVersionId, SheetGroup, RuleKind) VALUES ({doc.TemplateVersionId}, N'{_tag}', 0)
             """);
 
-        await using var db = sql.CreateContext();
+        await using var db = _database.CreateContext();
         var group = await db.SheetDefs.Where(s => s.SheetGroup == _tag).OrderBy(s => s.Id).Select(s => s.Id).ToListAsync();
         var store = new DocumentStore(db);
 
@@ -154,7 +139,7 @@ public sealed class DictionariesAreReadWholeTests(SqlServerFixture sql) : IAsync
             INSERT INTO cfg.ReportDataset (Code, NameL10n) SELECT CONCAT(N'{_tag}_', n.N), {Name} FROM {Numbers(Datasets)}
             """);
 
-        await using var db = sql.CreateContext();
+        await using var db = _database.CreateContext();
         var listed = await new ReportDatasetStore(db).ListAsync(templateCode: null, includeArchived: true, CancellationToken.None);
 
         Assert.Equal(Datasets, listed.Count(d => d.Code.StartsWith(_tag, StringComparison.Ordinal)));
@@ -177,7 +162,7 @@ public sealed class DictionariesAreReadWholeTests(SqlServerFixture sql) : IAsync
              WHERE a.TableDefId = {doc.TableDefId} AND a.Code LIKE N'{_tag}[_]A%'
             """);
 
-        await using var db = sql.CreateContext();
+        await using var db = _database.CreateContext();
         var key = await (
                 from table in db.TableDefs
                 join sheet in db.SheetDefs on table.SheetDefId equals sheet.Id
@@ -202,19 +187,11 @@ public sealed class DictionariesAreReadWholeTests(SqlServerFixture sql) : IAsync
               FROM {Numbers(States)} ORDER BY n.N
             """);
 
-        try
-        {
-            await using var db = sql.CreateContext();
-            await using var transaction = await db.Database.BeginTransactionAsync();
-            var facts = await new DocumentDeletionStore(db).LockWorkflowFactsAsync(doc.DocumentId, CancellationToken.None);
+        await using var db = _database.CreateContext();
+        var facts = await new DocumentDeletionStore(db).LockWorkflowFactsAsync(doc.DocumentId, CancellationToken.None);
 
-            Assert.Equal(States, facts.SheetStates.Count);
-            Assert.Contains(facts.SheetStates, s => s.PeriodKey == 100000 + States);
-        }
-        finally
-        {
-            await ExecuteAsync($"DELETE FROM wf.ApprovalState WHERE DocumentId = {doc.DocumentId}");
-        }
+        Assert.Equal(States, facts.SheetStates.Count);
+        Assert.Contains(facts.SheetStates, s => s.PeriodKey == 100000 + States);
     }
 
     /// <summary>A channel beyond the limit got no messages, and nothing said so.</summary>
@@ -222,27 +199,20 @@ public sealed class DictionariesAreReadWholeTests(SqlServerFixture sql) : IAsync
     public async Task Every_notification_channel_gets_its_messages()
     {
         const int Channels = 201;
-        await using var db = sql.CreateContext();
+        await using var db = _database.CreateContext();
         var added = Enumerable.Range(1, Channels)
             .Select(i => new NotificationChannel(
                 NotificationChannelKind.Smtp, $"{_tag}_{i}", "{}", DateTime.UtcNow, null))
             .ToList();
         db.NotificationChannels.AddRange(added);
         await db.SaveChangesAsync();
-        try
-        {
-            using var memory = new MemoryCache(new MemoryCacheOptions());
-            var plan = await new NotificationDispatchStore(db, memory).GetPlanAsync(CancellationToken.None);
-            var listed = await new NotificationStore(db).ListChannelsAsync(CancellationToken.None);
+        using var memory = new MemoryCache(new MemoryCacheOptions());
+        var plan = await new NotificationDispatchStore(db, memory).GetPlanAsync(CancellationToken.None);
+        var listed = await new NotificationStore(db).ListChannelsAsync(CancellationToken.None);
 
-            var ids = added.ConvertAll(c => c.Id);
-            Assert.Empty(ids.Except(plan.Channels.Select(c => c.Id)));
-            Assert.Empty(ids.Except(listed.Select(c => c.Id)));
-        }
-        finally
-        {
-            await ExecuteAsync($"DELETE FROM sys_ecr.NotificationChannel WHERE Name LIKE N'{_tag}[_]%'");
-        }
+        var ids = added.ConvertAll(c => c.Id);
+        Assert.Empty(ids.Except(plan.Channels.Select(c => c.Id)));
+        Assert.Empty(ids.Except(listed.Select(c => c.Id)));
     }
 
     /// <summary>A column renamed in every version: the walk stopped after eight steps and lost the oldest versions.</summary>
@@ -252,7 +222,7 @@ public sealed class DictionariesAreReadWholeTests(SqlServerFixture sql) : IAsync
         const int Versions = 12;
         var doc = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync();
         var columns = new List<int>();
-        await using (var db = sql.CreateContext())
+        await using (var db = _database.CreateContext())
         {
             for (var i = 0; i < Versions; i++)
             {
@@ -280,12 +250,12 @@ public sealed class DictionariesAreReadWholeTests(SqlServerFixture sql) : IAsync
                 columns.Add(column.Id);
             }
 
-            // A loop in the data: the walk still ends (the loop is deleted with the rest).
+            // A loop in the data: the walk still ends (the loop goes with the rest).
             db.ColumnRenames.Add(new ColumnRename(columns[^1], columns[0]));
             await db.SaveChangesAsync();
         }
 
-        await using var read = sql.CreateContext();
+        await using var read = _database.CreateContext();
         var lineage = await new ColumnPathMapper(read).LineageAsync([columns[^1]], documentId: null, CancellationToken.None);
 
         Assert.Equal(columns.Order(), lineage[columns[^1]]);
@@ -298,16 +268,5 @@ public sealed class DictionariesAreReadWholeTests(SqlServerFixture sql) : IAsync
     private static string Numbers(int count) =>
         $"(SELECT TOP ({count}) ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) AS N FROM sys.all_columns AS a CROSS JOIN sys.all_columns AS b) AS n";
 
-    private async Task ExecuteAsync(string text)
-    {
-        await using var db = sql.CreateContext();
-        await using var connection = db.Database.GetDbConnection();
-        await connection.OpenAsync();
-        await using var command = connection.CreateCommand();
-        command.CommandTimeout = 120;
-#pragma warning disable CA2100 // Text of this file, with a tag made here.
-        command.CommandText = text;
-#pragma warning restore CA2100
-        await command.ExecuteNonQueryAsync();
-    }
+    private Task ExecuteAsync(string text) => _database.ExecuteAsync(text);
 }

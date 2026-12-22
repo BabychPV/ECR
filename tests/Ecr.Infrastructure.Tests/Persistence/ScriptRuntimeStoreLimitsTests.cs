@@ -13,7 +13,7 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 /// word; what was cut was not recalculated and kept the old number.
 /// </summary>
 /// <remarks>
-/// One item more than the old limit, in one command. The rows go in by SQL, with a tag of their own, and are deleted after:
+/// One item more than the old limit, in one command. The rows go in by SQL, with a tag of their own, and are rolled back:
 /// <see cref="ScriptRuntimeStore.GetDependencyEdgesAsync"/> reads the whole table, so they would stay in the way of other tests.
 /// </remarks>
 [Collection("SqlServer")]
@@ -26,17 +26,11 @@ public sealed class ScriptRuntimeStoreLimitsTests(SqlServerFixture sql) : IAsync
 
     private readonly string _tag = "SL" + Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
 
-    public Task InitializeAsync() => Task.CompletedTask;
+    private RolledBackDatabase _database = null!;
 
-    public Task DisposeAsync() => ExecuteAsync($"""
-        DELETE d FROM calc.MethodologyDependency AS d JOIN calc.Methodology AS m ON m.Id = d.FromMethodologyId WHERE m.Code LIKE N'{_tag}%';
-        DELETE b FROM cfg.CalculationBinding AS b JOIN calc.Methodology AS m ON m.Id = b.MethodologyId WHERE m.Code LIKE N'{_tag}%';
-        DELETE r FROM calc.MethodologyReadTable AS r JOIN calc.MethodologyVersion AS v ON v.Id = r.MethodologyVersionId
-               JOIN calc.Methodology AS m ON m.Id = v.MethodologyId WHERE m.Code LIKE N'{_tag}%';
-        DELETE v FROM calc.MethodologyVersion AS v JOIN calc.Methodology AS m ON m.Id = v.MethodologyId WHERE m.Code LIKE N'{_tag}%';
-        DELETE FROM calc.Methodology WHERE Code LIKE N'{_tag}%';
-        DELETE FROM cfg.TableDef WHERE Code LIKE N'{_tag}%';
-        """);
+    public async Task InitializeAsync() => _database = await RolledBackDatabase.OpenAsync(sql.ConnectionString);
+
+    public Task DisposeAsync() => _database.DisposeAsync().AsTask();
 
     [Theory]
     [InlineData(2)]
@@ -176,32 +170,19 @@ public sealed class ScriptRuntimeStoreLimitsTests(SqlServerFixture sql) : IAsync
             SELECT m.Id, N'1.0', 1, {(int)Domain.Enums.TemplateVersionStatus.Deprecated}, SYSUTCDATETIME(), 1, {(int)Domain.Enums.MethodologyEngine.Script}
               FROM calc.Methodology AS m WHERE m.Code LIKE N'{_tag}%'
             """);
-        await using var db = sql.CreateContext();
+        await using var db = _database.CreateContext();
         return await db.Methodologies.Where(m => m.Code.StartsWith(_tag)).MinAsync(m => m.Id);
     }
 
     private static string Numbers(int count) =>
         $"(SELECT TOP ({count}) ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) AS N FROM sys.all_columns AS a CROSS JOIN sys.all_columns AS b) AS n";
 
-    private async Task ExecuteAsync(string text)
-    {
-        await using var db = sql.CreateContext();
-        db.Database.SetCommandTimeout(120);
-        await using var connection = db.Database.GetDbConnection();
-        await connection.OpenAsync();
-        await using var command = connection.CreateCommand();
-        command.CommandTimeout = 120;
-#pragma warning disable CA2100 // Text of this file, with a tag made here.
-        command.CommandText = text;
-#pragma warning restore CA2100
-        await command.ExecuteNonQueryAsync();
-    }
+    private Task ExecuteAsync(string text) => _database.ExecuteAsync(text);
 
     private async Task<(T Result, int Commands)> ReadAsync<T>(Func<ScriptRuntimeStore, Task<T>> read)
     {
         var counter = new Counter();
-        await using var db = new EcrDbContext(new DbContextOptionsBuilder<EcrDbContext>()
-            .UseSqlServer(sql.ConnectionString).AddInterceptors(counter).Options);
+        await using var db = _database.CreateContext(counter);
         var result = await read(new ScriptRuntimeStore(db));
         return (result, counter.Commands);
     }
