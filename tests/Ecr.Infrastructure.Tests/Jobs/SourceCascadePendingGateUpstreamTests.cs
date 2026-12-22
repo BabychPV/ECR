@@ -110,6 +110,38 @@ public sealed class SourceCascadePendingGateUpstreamTests(SqlServerFixture sql)
     }
 
     /// <summary>
+    /// The recalculation of a whole project after a migration names no documents: it holds every document of the project and the
+    /// consumers of these documents. The same job of a project with a common number prefix holds nothing.
+    /// </summary>
+    /// <param name="state">State of the job.</param>
+    [Theory]
+    [InlineData("Queued")]
+    [InlineData("Running")]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "F5")]
+    public async Task Recalculation_of_a_migrated_project_holds_its_documents_and_their_consumers(string state)
+    {
+        var w = await ArrangeAsync();
+        Assert.Equal((CascadePendingReason.OwnRecalculation, CascadePendingReason.SourceCascade), await HeldAsync(w.Source.ProjectId));
+        Assert.Equal((CascadePendingReason.None, CascadePendingReason.None), await HeldAsync((w.Source.ProjectId * 10) + 2));
+
+        async Task<(CascadePendingReason Own, CascadePendingReason Consumer)> HeldAsync(int project)
+        {
+            var target = DbBackgroundJobScheduler.TargetKeyOf<IRecalculationJob>(
+                Ecr.Application.Documents.VersionMigration.MigrationRecalculation.TargetOf(project));
+            await InsertAsync(target, state, documentId: null, "{}");
+            try
+            {
+                return (await ReasonAsync(w, w.Source), await ReasonAsync(w, w.Consumer));
+            }
+            finally
+            {
+                await SetStateAsync(target, "Succeeded");
+            }
+        }
+    }
+
+    /// <summary>
     /// Projects whose numbers share a prefix (1 and 12): the job of a project is found for its own document and for the consumer of its
     /// document, the jobs of the other two projects are not, even when they name the same document.
     /// </summary>

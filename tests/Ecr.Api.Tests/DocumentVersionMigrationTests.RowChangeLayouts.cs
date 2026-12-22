@@ -71,7 +71,7 @@ public sealed partial class DocumentVersionMigrationTests
                 [CalculationTrigger.AutoTargetOf(s.Doc.DocumentId, s.Doc.PeriodKey)],
                 jobs.Calls.Where(c => c.JobType == typeof(IRecalculationJob)).Select(c => c.TargetKey));
             Assert.Empty(await RowJournalAsync(db, s.Doc.DocumentId).ConfigureAwait(true));
-            Assert.False(await ResultsStaleAsync(db, s).ConfigureAwait(true));
+            Assert.True(await ResultsStaleAsync(db, s).ConfigureAwait(true));
         }
         finally
         {
@@ -92,7 +92,7 @@ public sealed partial class DocumentVersionMigrationTests
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "fx-stale-on-row-delete")]
-    public async Task Empty_row_removed_from_the_year_layout_queues_the_anchor_and_the_mirror_months_without_a_mark(bool windowOpen)
+    public async Task Empty_row_removed_from_the_year_layout_queues_and_marks_the_anchor_and_the_mirror_months(bool windowOpen)
     {
         var s = await ArrangeAsync(Target.DropsRow2, extraPermission: "Document.View").ConfigureAwait(true);
         var builder = new TestDocumentBuilder(sql.ConnectionString);
@@ -157,7 +157,7 @@ public sealed partial class DocumentVersionMigrationTests
                 windowOpen ? [january, february] : [february],
                 payload.GetProperty("CascadePeriods").EnumerateArray().Select(p => p.GetInt32()));
             Assert.Empty(await RowJournalAsync(db, s.Doc.DocumentId).ConfigureAwait(true));
-            Assert.False(await ResultsStaleAsync(db, InMonth(s, february)).ConfigureAwait(true));
+            Assert.True(await ResultsStaleAsync(db, InMonth(s, february)).ConfigureAwait(true));
         }
         finally
         {

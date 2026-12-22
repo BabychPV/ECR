@@ -21,7 +21,7 @@ namespace Ecr.Api.Tests;
 /// fx-migration-rowchange-audit, the rule after a migration: every affected result is either recalculated, or marked out of
 /// date and queued. An added row and a removed row that had a result are journalled, the results of the document x period are
 /// stale (<c>StaleResultsQuery.Documents</c>), and the migration queues the affected documents even when no formula changed. A
-/// removed row without a result marks nothing, but its month is queued: a formula may count the rows. Closed periods are not queued;
+/// removed row without a result is not journalled, but its month is marked and queued: a formula may count the rows. Closed periods are not queued;
 /// approved sheets are not recalculated.
 /// </summary>
 /// <remarks>
@@ -63,9 +63,9 @@ public sealed partial class DocumentVersionMigrationTests
     }
 
     /// <summary>
-    /// A removed row never holds a value (the migration is refused, <c>dataLoss</c>). It marks the month only when the current run
-    /// has a result of that row. A month that may be recalculated is queued in every case: a formula may count the rows of the table
-    /// (coordinator decision, #1449).
+    /// A removed row never holds a value (the migration is refused, <c>dataLoss</c>). It is journalled only when the current
+    /// run has a result of that row. A month that may be recalculated is queued in every case, and marked when it has a result at all:
+    /// a formula may count the rows of the table, and the queued job may fail (coordinator decision, #1481).
     /// </summary>
     /// <param name="result">Whose result the current run holds.</param>
     [Theory]
@@ -77,7 +77,7 @@ public sealed partial class DocumentVersionMigrationTests
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "fx-stale-on-row-delete")]
-    public async Task Removed_empty_row_marks_the_month_only_when_it_had_a_result(string result)
+    public async Task Removed_empty_row_is_journalled_only_when_it_had_a_result_and_always_marks_the_month(string result)
     {
         var s = await ArrangeAsync(Target.DropsRow2).ConfigureAwait(true);
         await ProjectWindowAsync(s, open: true).ConfigureAwait(true);
@@ -100,12 +100,12 @@ public sealed partial class DocumentVersionMigrationTests
 
             var jobs = await MigrateRecordingJobsAsync(s).ConfigureAwait(true);
 
-            var marked = result.StartsWith("removed row", StringComparison.Ordinal);
+            var journalled = result.StartsWith("removed row", StringComparison.Ordinal);
             Assert.True(await db.TableRows.AsNoTracking()
                 .Where(r => r.PeriodKeyValue == s.Doc.PeriodKey.Value && r.Id == s.Doc.RowIds[1])
                 .Select(r => r.IsDeleted).SingleAsync().ConfigureAwait(true));
-            Assert.Equal(marked ? 1 : 0, (await RowJournalAsync(db, s.Doc.DocumentId).ConfigureAwait(true)).Count);
-            Assert.Equal(marked, await ResultsStaleAsync(db, s).ConfigureAwait(true));
+            Assert.Equal(journalled ? 1 : 0, (await RowJournalAsync(db, s.Doc.DocumentId).ConfigureAwait(true)).Count);
+            Assert.Equal(result != "none", await ResultsStaleAsync(db, s).ConfigureAwait(true));
             Assert.Equal(
                 [CalculationTrigger.AutoTargetOf(s.Doc.DocumentId, s.Doc.PeriodKey)],
                 jobs.Calls.Where(c => c.JobType == typeof(IRecalculationJob)).Select(c => c.TargetKey));
@@ -118,7 +118,7 @@ public sealed partial class DocumentVersionMigrationTests
 
     /// <summary>
     /// The target version has no row R2, an empty row without a number; the formula of both versions counts the rows of the table.
-    /// The queued job runs for real: the number is right, and nothing was marked.
+    /// The queued job runs for real: the number is right, and no row was journalled.
     /// </summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]

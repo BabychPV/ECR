@@ -92,14 +92,14 @@ public sealed partial class DocumentVersionMigrationTests
     }
 
     /// <summary>
-    /// The migration of the draft only removed an empty row: nothing is marked, neither by the migration nor by the activation, but
-    /// the activation queues the month - a formula may count the rows.
+    /// The migration of the draft only removed an empty row: no row is journalled, but a formula may count the rows, so the activation
+    /// queues the month and marks it.
     /// </summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "fx-activate-after-version-migration")]
-    public async Task Draft_activated_after_a_migration_that_removed_an_empty_row_is_queued_without_a_mark()
+    public async Task Draft_activated_after_a_migration_that_removed_an_empty_row_is_queued_and_marked()
     {
         var s = await ArrangeDraftAsync().ConfigureAwait(true);
         _ = await AddFormulaSheetAsync(
@@ -116,7 +116,7 @@ public sealed partial class DocumentVersionMigrationTests
 
             Assert.Single(jobs.Calls, c => c.TargetKey == AutoTarget(s));
             Assert.Empty(await RowJournalAsync(db, s.Doc.DocumentId).ConfigureAwait(true));
-            Assert.False(await ResultsStaleAsync(db, s).ConfigureAwait(true));
+            Assert.True(await ResultsStaleAsync(db, s).ConfigureAwait(true));
         }
         finally
         {
