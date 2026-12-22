@@ -7,11 +7,10 @@ import type { DocumentTableDto } from '@/api/types';
 import { useSheetLiveRefresh } from '../SheetLiveRefresh';
 
 /**
- * The poll and the notices are a lazy chunk (bundle budget). While it loads: the button and Shift+F5 already work, and a change another
- * user makes in that time is still announced - the marker is asked when the sheet opens, not when the chunk comes.
+ * The banners are a lazy chunk (bundle budget); the poll, the button and Shift+F5 are not. A change another user makes is found by the
+ * poll whether the chunk is there or not, and is announced when it comes.
  *
- * Mutations: ask the marker only in the chunk → red 1 (the first request comes late and hides the change); make the button wait for the
- * chunk → red 2.
+ * Mutation: poll or keep the found change in the chunk → the change made before it came is not announced, red.
  */
 const chunk = vi.hoisted(() => {
   const gate: { open: () => void; ready: Promise<void> } = { open: () => undefined, ready: Promise.resolve() };
@@ -20,8 +19,8 @@ const chunk = vi.hoisted(() => {
   });
   return gate;
 });
-vi.mock('@/features/grid/liveRefresh/SheetLiveNotices', async (importOriginal) => {
-  const original = await importOriginal<typeof import('../SheetLiveNotices')>();
+vi.mock('@/features/grid/liveRefresh/SheetLiveBanners', async (importOriginal) => {
+  const original = await importOriginal<typeof import('../SheetLiveBanners')>();
   await chunk.ready;
   return original;
 });
@@ -75,7 +74,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it('while the notices chunk loads: Refresh works, a foreign change made meanwhile is announced after it', async () => {
+it('while the banners chunk loads: Refresh works, a foreign change made meanwhile is announced after it', async () => {
   client.setQueryData(['table-slice', 11, Period], { tableInstanceId: 11 });
   render(
     <MantineProvider>
@@ -85,70 +84,22 @@ it('while the notices chunk loads: Refresh works, a foreign change made meanwhil
     </MantineProvider>,
   );
   await tick(10);
-  // The marker is taken at once; the live region is in the tree, empty.
+  // The marker is taken at once.
   expect(requests).toHaveLength(1);
-  expect(screen.getByTestId('sheet-live-host').childElementCount).toBe(0);
-
-  // A click without the chunk: the marker moves to "now", the tables are re-read.
   fireEvent.click(screen.getByTestId('sheet-refresh'));
   await tick(300);
   expect(requests).toHaveLength(2);
   expect(client.getQueryState(['table-slice', 11, Period])?.isInvalidated).toBe(true);
   expect(screen.getByTestId('sheet-refresh').getAttribute('aria-busy')).toBe('false');
 
-  // Another user saves now; only then the chunk arrives and its chain goes on from the marker taken before the change.
+  // Another user saves; the poll finds it, the chunk is still on its way.
   changedAfter = 3;
+  await tick(30_000);
+  expect(requests[2]?.searchParams.get('since')).toBe('2');
+  expect(screen.queryByTestId('sheet-live-banner')).toBeNull();
+
   chunk.open();
-  await act(async () => void (await import('@/features/grid/liveRefresh/SheetLiveNotices')));
+  await act(async () => void (await import('@/features/grid/liveRefresh/SheetLiveBanners')));
   await tick(10);
-  expect(requests).toHaveLength(2);
-  await tick(30_000);
-  expect(requests[2]?.searchParams.get('since')).toBe('2');
   expect(screen.getByTestId('sheet-live-banner').getAttribute('data-live-tables')).toBe('11');
-});
-
-it('the chunk fails to load once: the sheet and Refresh work, the click loads it again and the notices come', async () => {
-  vi.resetModules();
-  const original = await vi.importActual<typeof import('../SheetLiveNotices')>('@/features/grid/liveRefresh/SheetLiveNotices');
-  let loads = 0;
-  vi.doMock('@/features/grid/liveRefresh/SheetLiveNotices', () => {
-    loads += 1;
-    if (loads === 1) throw new Error('Failed to fetch dynamically imported module');
-    return original;
-  });
-  const { useSheetLiveRefresh: fresh } = await import('../SheetLiveRefresh');
-  const Sheet = (): JSX.Element => {
-    const live = fresh({ documentId: 7, periodKey: Period, tables: Tables });
-    return (
-      <>
-        {live.banner}
-        {live.button}
-      </>
-    );
-  };
-  render(
-    <MantineProvider>
-      <QueryClientProvider client={client}>
-        <Sheet />
-      </QueryClientProvider>
-    </MantineProvider>,
-  );
-  await vi.waitFor(() => expect(loads).toBe(1));
-  await tick(10);
-  expect(requests).toHaveLength(1);
-  // Without the chunk nobody polls.
-  await tick(20_000);
-  expect(requests).toHaveLength(1);
-
-  fireEvent.click(screen.getByTestId('sheet-refresh'));
-  await act(async () => void (await import('@/features/grid/liveRefresh/SheetLiveNotices')));
-  await tick(300);
-  expect(loads).toBe(2);
-  expect(screen.getByTestId('sheet-refresh').getAttribute('aria-busy')).toBe('false');
-  expect(requests).toHaveLength(2);
-
-  changedAfter = 3;
-  await tick(30_000);
-  expect(requests[2]?.searchParams.get('since')).toBe('2');
-  expect(screen.getByTestId('sheet-live-banner')).toBeDefined();
 });

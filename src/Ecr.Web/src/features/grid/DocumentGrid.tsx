@@ -155,6 +155,9 @@ const loadTableQueryBar = async (): Promise<{ default: typeof import('./TableQue
 };
 const TableQueryBar = lazy(loadTableQueryBar);
 const RequiredInputsBlockedAlert = lazy(async () => ({ default: (await import('./requiredInputsAlert')).RequiredInputsBlockedAlert }));
+// Grid chunk budget: the counter shows only when required cells are empty; preloaded on grid mount, its row has a constant height.
+const loadNeedsInputCounter = () => import('./NeedsInputCounter');
+const NeedsInputCounter = lazy(async () => ({ default: (await loadNeedsInputCounter()).NeedsInputCounter }));
 const loadCellColorMenu = () => import('./CellColorMenu');
 const CellColorMenu = lazy(async () => ({ default: (await loadCellColorMenu()).CellColorMenu }));
 
@@ -218,7 +221,6 @@ import { clearNeedsInput, installNeedsInputKeys, publishNeedsInput, stepNeedsInp
 import { useNoticeHost } from '@/features/documents/notices/noticeStore';
 import { useOpenStatus } from '@/features/documents/notices/useOpenStatus';
 import { NoticeRow } from '@/features/documents/notices/NoticeRow';
-import { NeedsInputCounter } from './NeedsInputCounter';
 import { getRequiredInputs, requiredInputsKey } from './requiredInputsServer';
 import { calculationIssuesKey, calculationIssuesYearKey, getCalculationIssues } from '@/features/calculationIssues/api';
 // ⚠ The STORE cell key under its own name: this file already has `cellKey`
@@ -330,7 +332,10 @@ import {
   lookupTargetsQuery,
   useLookupTargetsSource,
 } from '@/features/registries/lookupTargets';
-import { useGridPermitMarks } from '@/features/permits/history/useGridPermitMarks';
+import { splitRefusalOf, type SplitRefusal } from '@/features/permits/history/splitRefusal';
+import { usePermitGridMarks } from '@/features/permits/history/usePermitGridMarks';
+import { requestCellSplit } from '@/features/permits/history/splitRequest';
+import { usePermitHistory } from '@/features/permits/history/permitHistoryRead';
 import { localized } from '@/shared/i18n/localized';
 import { withRowLockMarks } from '@/features/rowLocks/gridRowLockMarks';
 import { activeLocksByRow, belongsTo } from '@/features/rowLocks/rowLockModel';
@@ -608,6 +613,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   const queryEngine = useTableQueryEngine(!isEmptyQuery(tableQuery));
   useEffect(() => {
     void loadTableQueryBar();
+    void loadNeedsInputCounter();
   }, []);
   const localView = useTableQueryView(baseView, longTable ? EmptyQuery : tableQuery, queryContextRef, queryEngine);
   const queryView = longTable ? { ...localView, result: serverQuery.view?.result ?? null, refresh: serverQuery.refresh } : localView;
@@ -1002,7 +1008,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
               denied.length > 0 ? t('grid.deniedCellsSummary', { count: deniedCountOf(error, denied.length) }) : refusalText(error),
             );
             setSaveErrorReasons(denied.length > 0 ? denied : rejectedCellReasons(error));
-            setSplitRefusal(error);
+            setSplitRefusal(splitRefusalOf(error));
           }
 
           // ⚠ A rethrow is NOT performed: no caller (`onPaste`, the "Save" button,
@@ -1139,8 +1145,8 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   const [saveError, setSaveError] = useState<string | null>(null);
   // ✎ D2: reasons from the 422 body (`cells[].message`) — the banner names the rule, not just the count.
   const [saveErrorReasons, setSaveErrorReasons] = useState<readonly RejectedCellReason[]>([]);
-  // ✎ (j) j3: «not saved — the month is split between two permits»: the banner reads the cells of the refusal and offers «Split <month>».
-  const [splitRefusal, setSplitRefusal] = useState<unknown>(null);
+  // ✎ (j) j3: «not saved — the month is split between two permits»: the banner offers «Split <month>».
+  const [splitRefusal, setSplitRefusal] = useState<SplitRefusal | null>(null);
 
   // ⛔ `V-01`: the cells the server rejected come from the document STORE, not from the
   // grid state. Autosave sees them there (so as not to carry them), they
@@ -1985,7 +1991,8 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
       (column) => column.dataType === 'Lookup' && column.lookupRegistryDefId !== null && permitRegistries.has(column.lookupRegistryDefId),
     );
   }, [data?.columns, registryTargets]);
-  const permitMarks = useGridPermitMarks({ documentId, periodKey, tableInstanceId, tableDefId, sheetCopyId }, hasPermitColumn, rowKeyOf);
+  const permitHistory = usePermitHistory(documentId, periodKey, hasPermitColumn && tableDefId !== undefined);
+  const permitMarks = usePermitGridMarks(permitHistory.data, hasPermitColumn ? tableDefId : undefined, sheetCopyId);
   // ✎ B139 (B75): row locks of this table — one request per document and period (a shared key for all grids).
   const lockTable = useMemo(
     () => (sheetCode === undefined || tableCode === undefined ? null : { sheetCode, tableCode, sheetCopyId }),
@@ -2002,7 +2009,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   );
   const frozenColumns = useMemo(() => {
     const frozen = applyFrozenColumns(columns, frozenCount);
-    const marked = data === undefined ? frozen : permitMarks.mark(frozen, data);
+    const marked = data === undefined ? frozen : (permitMarks?.mark(frozen, data, rowKeyOf) ?? frozen);
 
     return withRowLockMarks(marked, locksByRow, rowKeyOf);
   }, [columns, frozenCount, data, permitMarks, locksByRow]);
@@ -2010,9 +2017,18 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   // ✎ (j) j2: Enter/F2/double-click/typing on a month cell shared by two permits opens the split dialog, not the editor.
   const onBeforeEditStart = useCallback(
     (event: CustomEvent<{ prop?: unknown; model?: unknown }>) => {
-      if (permitMarks.takesEdit(event.detail)) event.preventDefault();
+      if (tableDefId === undefined) return;
+      const target = permitMarks?.splitTarget(
+        event.detail,
+        { documentId, periodKey, tableInstanceId, tableDefId, sheetCopyId },
+        rowKeyOf,
+      );
+      if (target === null || target === undefined) return;
+
+      event.preventDefault();
+      requestCellSplit(target);
     },
-    [permitMarks],
+    [permitMarks, documentId, periodKey, tableInstanceId, tableDefId, sheetCopyId],
   );
 
   const gridColumnData = useMemo(
@@ -3471,7 +3487,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
       <SaveErrorAlert
         text={saveErrorText}
         data={data}
-        refusal={saveError !== null ? splitRefusal : null}
+        splitRefusal={saveError !== null ? splitRefusal : null}
         splitTarget={tableDefId === undefined ? null : { documentId, periodKey, tableInstanceId, tableDefId, sheetCopyId }}
         reasons={saveError !== null ? saveErrorReasons : NoReasons}
       />
@@ -3853,6 +3869,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
             hiddenRow={hiddenRowText}
             onShowHiddenRow={showHiddenRow}
             onDismissHiddenRow={dismissHiddenRow}
+            noMatch={noFilterMatch}
           />
         </Suspense>
       )}
@@ -3893,14 +3910,18 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
         )}
         {/* ✎ 25.11: unfilled required columns (Warn) — one button here, the list in a popup. */}
         {/* ✎ DOCUX L2: "N required cells empty ‹ ›" — counts cells (template, methodologies, calculation issues); F8 / Shift+F8. */}
-        <NeedsInputCounter
-          cells={needsCells}
-          tableDefId={tableDefId}
-          tableInstanceId={tableInstanceId}
-          periodKey={periodKey}
-          columnHeader={(code) => data?.columns.find((column) => column.code === code)?.header ?? code}
-          rowLabel={(rowKey) => (data === undefined ? rowKey : rowDisplayName(data, rowKey))}
-        />
+        {needsCells.length > 0 && (
+          <Suspense fallback={null}>
+            <NeedsInputCounter
+              cells={needsCells}
+              tableDefId={tableDefId}
+              tableInstanceId={tableInstanceId}
+              periodKey={periodKey}
+              columnHeader={(code) => data?.columns.find((column) => column.code === code)?.header ?? code}
+              rowLabel={(rowKey) => (data === undefined ? rowKey : rowDisplayName(data, rowKey))}
+            />
+          </Suspense>
+        )}
         {/* ⚠ AN-123: neutral, like "saving", — not a failure colour. */}
         {busyWaiting && (
           <Text size="xs" c="dimmed" role="status" aria-live="polite" data-save-status="waiting">
@@ -3964,27 +3985,6 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
 
       </Group>
       </div>
-
-      {/* AC-0 22.12: the filter hides every row — said in words, with a way out next to it; the filter bar above stays. */}
-      {noFilterMatch && (
-        <Group gap="xs" className="ecr-grid-no-rows" role="status" data-tq-no-match="">
-          <Text size="sm" c="dimmed">
-            {t('grid.query.noMatch')}
-          </Text>
-          <Button
-            variant="subtle"
-            size="xs"
-            data-tq-no-match-clear=""
-            onClick={(event) => {
-              // The button goes away with the filter: focus moves to the bar, not to the page start.
-              event.currentTarget.closest('[data-tq-no-match]')?.parentElement?.querySelector<HTMLElement>('[data-tq-add]')?.focus();
-              changeQuery({ ...tableQuery, filters: [] });
-            }}
-          >
-            {t('grid.query.clearFilter')}
-          </Button>
-        </Group>
-      )}
 
       {/* ✎ integ-sheet-open-table AC-4: a table with no rows says so in words (not an empty field) and offers "Add row". */}
       {allowsDynamicRows && !noFilterMatch && data !== undefined && data.rows.length === 0 && (

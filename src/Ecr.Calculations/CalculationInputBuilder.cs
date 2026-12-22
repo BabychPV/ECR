@@ -76,11 +76,6 @@ public sealed class CalculationInputBuilder(
                 .Complete(slice, instance.TableDefId, rowIds, instancePeriod);
         }
 
-        // ⚠ Ім'я аргументу — це КОД колонки, а не її ідентифікатор: формула
-        // методології пише `@Jan`, і зіставлення за числом зробило б її
-        // залежною від конкретного шаблону, тобто непереносною.
-        var codeById = snapshot.ColumnsById.ToDictionary(p => p.Key, p => p.Value.Code);
-
         var byRow = slice
             .GroupBy(c => c.Address.TableRowId)
             .ToDictionary(g => g.Key, g => g.ToList());
@@ -117,9 +112,12 @@ public sealed class CalculationInputBuilder(
 
             var arguments = byRow.TryGetValue(rowId, out var cells)
                 ? cells
-                    .Where(c => codeById.ContainsKey(c.Address.ColumnDefId))
+                    .Where(c => snapshot.ColumnsById.ContainsKey(c.Address.ColumnDefId))
                     .Select(c => new CalculationArgument(
-                        codeById[c.Address.ColumnDefId],
+                        // ⚠ Ім'я аргументу — це КОД колонки, а не її ідентифікатор: формула
+                        // методології пише `@Jan`, і зіставлення за числом зробило б її
+                        // залежною від конкретного шаблону, тобто непереносною.
+                        snapshot.ColumnsById[c.Address.ColumnDefId].Code,
                         c.Value.ValueNumeric,
                         c.Value.ValueString,
 

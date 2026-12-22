@@ -1,13 +1,21 @@
-import { useCallback, useEffect, useRef, useState, type ComponentType, type JSX } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState, type JSX } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import type { DocumentTableDto } from '@/api/types';
+import { queryKeys } from '@/api/queryKeys';
+import type { DocumentSummary, DocumentTableDto } from '@/api/types';
+import { sheetStateKey } from '@/features/documents/sheetCopies/sheetCopyTypes';
+import { isEventOfSheet, workflowHistoryQuery } from '@/features/workflow/api';
+import { refreshSheetWorkflow } from '@/features/workflow/refreshSheetWorkflow';
+import { whileStatusStale } from '@/features/workflow/statusStale';
 import { t } from '@/shared/i18n';
 import { isRefreshKey, isTypingOrDialogTarget } from '../shortcutKey';
 import { SheetChangesPollMs } from './api';
-import { sheetChainKey, startFirstPoll, type FirstPoll } from './firstPoll';
 import { refreshSheetTables } from './refreshSheet';
-import type { SheetLiveNoticesProps } from './SheetLiveNotices';
+import type { StatusNotice } from './SheetLiveBanners';
+import { useSheetChanges, type StatusChange } from './useSheetChanges';
 import './liveRefresh.css';
+
+// Grid chunk budget (185 KB gzip): the banners appear only after a poll found another user's change; the live region stays.
+const SheetLiveBanners = lazy(() => import('./SheetLiveBanners'));
 
 export interface SheetLiveRefreshProps {
   readonly documentId: number;
@@ -23,43 +31,26 @@ export interface SheetLiveRefresh {
   readonly banner: JSX.Element;
 }
 
-/** What the shell's refresh needs of the notices' marker chain (`useSheetChanges`). */
-export interface LiveChain {
-  readonly clear: () => void;
-  readonly rebase: () => Promise<void>;
-}
-
 /**
  * LIVE-REFRESH B2/B3 (`.sync-local/plans/LIVE-REFRESH-PLAN.md`): data of other users on the open sheet.
  *
  * ⛔ No silent auto-reload under the user's hands: the poll only SAYS that the sheet changed; the refetch happens on
  * a click (banner or toolbar) or Shift+F5. Own edits never raise the banner (the server filters them).
- * ⚠ The shell (button, Shift+F5, the live region) is in the grid chunk and works at once; the poll and the notices are a lazy
- * chunk (`SheetLiveNotices`, the grid chunk is at its budget). The marker is asked here, when the sheet opens.
+ * ⚠ Lives in the grid chunk (`SheetWorkspace`), so the route budget (`D-132`) does not grow.
  */
 export function useSheetLiveRefresh({ documentId, periodKey, tables }: SheetLiveRefreshProps): SheetLiveRefresh {
   const client = useQueryClient();
   const sheetDefId = tables[0]?.sheetDefId ?? null;
   const sheetCopyId = tables[0]?.sheetCopyId ?? null;
+  const changes = useSheetChanges(documentId, sheetDefId, periodKey, sheetCopyId);
   const [busy, setBusy] = useState(false);
   const inFlight = useRef(false);
 
   const tableIds = tables.map((table) => table.tableInstanceId);
   const idsRef = useRef(tableIds);
   idsRef.current = tableIds;
-
-  const chain = useRef<LiveChain | null>(null);
-  const first = useRef<FirstPoll | null>(null);
-  const { Notices, load } = useNoticesChunk();
-
-  const key = sheetChainKey(documentId, sheetDefId, periodKey, sheetCopyId);
-  const askMarker = useCallback((): void => {
-    first.current = key === null || sheetDefId === null ? null : startFirstPoll(key, documentId, sheetDefId, periodKey, sheetCopyId);
-  }, [key, documentId, sheetDefId, periodKey, sheetCopyId]);
-  useEffect(() => {
-    // With the chunk there the chain asks for itself.
-    if (chain.current === null && first.current?.key !== key) askMarker();
-  }, [askMarker, key]);
+  const changesRef = useRef(changes);
+  changesRef.current = changes;
 
   const run = useCallback(
     async (only: Iterable<number> | null): Promise<void> => {
@@ -69,18 +60,10 @@ export function useSheetLiveRefresh({ documentId, periodKey, tables }: SheetLive
       try {
         if (only === null) {
           // The whole sheet: whatever the banner announced is read too.
-          if (chain.current !== null) {
-            await chain.current.rebase();
-          } else {
-            // ⛔ The notices chunk is not there yet (or failed): the refresh does not wait for it. The marker moves to "now" first,
-            // as in `rebase`, and the chunk is asked for again.
-            load();
-            askMarker();
-            await first.current?.answer.catch(() => undefined);
-          }
+          await changesRef.current.rebase();
           await refreshSheetTables(client, periodKey, idsRef.current);
         } else {
-          chain.current?.clear();
+          changesRef.current.clear();
           await refreshSheetTables(client, periodKey, only);
         }
       } finally {
@@ -88,7 +71,7 @@ export function useSheetLiveRefresh({ documentId, periodKey, tables }: SheetLive
         setBusy(false);
       }
     },
-    [client, periodKey, load, askMarker],
+    [client, periodKey],
   );
 
   // Shift+F5 — the same action as the button; not from an input, a cell editor or a dialog.
@@ -106,6 +89,7 @@ export function useSheetLiveRefresh({ documentId, periodKey, tables }: SheetLive
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
+  const label = t('liveRefresh.refresh');
   const button = (
     <button
       type="button"
@@ -117,24 +101,33 @@ export function useSheetLiveRefresh({ documentId, periodKey, tables }: SheetLive
       data-testid="sheet-refresh"
     >
       <RefreshGlyph spinning={busy} />
-      <span>{t('liveRefresh.refresh')}</span>
+      <span>{label}</span>
     </button>
   );
 
+  const status = useStatusTransition(
+    documentId,
+    periodKey,
+    sheetDefId,
+    tables[0]?.sheetCode ?? null,
+    sheetCopyId,
+    changes.statusChange,
+  );
+
+  const change = changes.change;
   const banner = (
     <div className="ecr-live-host" role="status" aria-live="polite" aria-atomic="true" data-testid="sheet-live-host">
-      {Notices !== null && (
-        <Notices
-          documentId={documentId}
-          periodKey={periodKey}
-          sheetDefId={sheetDefId}
-          sheetCode={tables[0]?.sheetCode ?? null}
-          sheetCopyId={sheetCopyId}
-          first={first}
-          busy={busy}
-          onRefresh={(only) => void run(only)}
-          chain={chain}
-        />
+      {(status.notice !== null || change !== null) && (
+        <Suspense fallback={null}>
+          <SheetLiveBanners
+            sheetDefId={sheetDefId}
+            notice={status.notice}
+            onDismiss={status.dismiss}
+            change={change}
+            busy={busy}
+            onRefresh={() => void run(change?.tables.keys() ?? null)}
+          />
+        </Suspense>
       )}
     </div>
   );
@@ -142,36 +135,74 @@ export function useSheetLiveRefresh({ documentId, periodKey, tables }: SheetLive
   return { button, banner };
 }
 
+/** ✎ fx-livestatus-409: how long the state of the previous transition counts as "what the user was last told". */
+const FollowUpWindowMs = 2 * SheetChangesPollMs;
+
 /**
- * The notices chunk, asked right after the first paint. A failed load is asked again on the poll's beat and on a refresh click: without
- * the chunk the sheet works, only foreign changes are not announced (not `lazy`: its error would take the sheet down).
+ * ✎ LIVE-STATUS: a transition of the sheet seen by the poll → re-read everything that depends on the state
+ * (`refreshSheetWorkflow` — the same keys as own workflow actions) while the action bar is held disabled
+ * (`whileStatusStale`), then a polite notice — only when the state on the screen really moved (own action in this
+ * tab already re-read it; a route step keeps the state: buttons refresh silently).
  */
-function useNoticesChunk(): { readonly Notices: ComponentType<SheetLiveNoticesProps> | null; readonly load: () => void } {
-  const [Notices, setNotices] = useState<ComponentType<SheetLiveNoticesProps> | null>(null);
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const alive = useRef(false);
-  const load = useCallback((): void => {
-    if (timer.current !== null) clearTimeout(timer.current);
-    timer.current = null;
-    void import('./SheetLiveNotices').then(
-      (module) => setNotices(() => module.default),
-      () => {
-        if (alive.current) timer.current ??= setTimeout(load, SheetChangesPollMs);
-      },
-    );
-  }, []);
+function useStatusTransition(
+  documentId: number,
+  periodKey: number,
+  sheetDefId: number | null,
+  sheetCode: string | null,
+  sheetCopyId: number | null,
+  transition: StatusChange | null,
+): { readonly notice: StatusNotice | null; readonly dismiss: () => void } {
+  const client = useQueryClient();
+  const [notice, setNotice] = useState<StatusNotice | null>(null);
+  const handled = useRef<string | null>(null);
+  /** ✎ fx-livestatus-409: the state the user was last told about (or saw) — a fast follow-up transition is compared to it. */
+  const known = useRef<{ readonly state: string; readonly at: number } | null>(null);
+
   useEffect(() => {
-    alive.current = true;
-    load();
+    setNotice(null);
+    known.current = null;
+  }, [documentId, periodKey, sheetDefId]);
 
-    return () => {
-      alive.current = false;
-      if (timer.current !== null) clearTimeout(timer.current);
-      timer.current = null;
-    };
-  }, [load]);
+  useEffect(() => {
+    if (transition === null || sheetDefId === null || handled.current === transition.revision) return;
+    handled.current = transition.revision;
 
-  return { Notices, load };
+    // The state the page shows now (`DocumentPage`: a sheet without a row is `Draft`); no summary — unknown.
+    const summary = client.getQueryData<DocumentSummary>(queryKeys.document.summary(documentId, periodKey));
+    // ✎ RS: a copy has its own key in `sheetStates` (`CODE#sheetCopyId`).
+    const shown =
+      sheetCode === null || summary === undefined
+        ? undefined
+        : (summary.sheetStates[sheetStateKey(sheetCode, sheetCopyId)] ?? 'Draft');
+    // ✎ fx-livestatus-409: the re-read of the PREVIOUS transition may already have brought this one into the summary
+    // (Submitted → Rejected within one beat): compare with the state the user was last told, not only with the cache.
+    // Only a recent one (a follow-up beat): later own actions re-read the summary themselves and need no notice.
+    const now = Date.now();
+    const recent = known.current !== null && now - known.current.at <= FollowUpWindowMs ? known.current.state : undefined;
+    const before = recent ?? shown;
+    const moved = before !== undefined && before !== transition.state;
+    known.current = { state: transition.state, at: now };
+
+    void whileStatusStale(documentId, periodKey, () =>
+      refreshSheetWorkflow(client, documentId, { sheetDefId, periodKey }),
+    ).then(async () => {
+      if (!moved || handled.current !== transition.revision) return;
+
+      let by: string | null = null;
+      try {
+        const events = await client.fetchQuery({ ...workflowHistoryQuery(documentId, periodKey, sheetCopyId), staleTime: 5_000 });
+        const latest = Array.isArray(events) && sheetCode !== null
+          ? events.find((event) => isEventOfSheet(event, sheetCode, sheetCopyId) && event.toState === transition.state)
+          : undefined;
+        by = latest?.byDisplayName ?? null;
+      } catch {
+        // The author is an accessory: without the log the notice says "another user".
+      }
+      if (handled.current === transition.revision) setNotice({ state: transition.state, by });
+    });
+  }, [client, documentId, periodKey, sheetDefId, sheetCode, sheetCopyId, transition]);
+
+  return { notice, dismiss: useCallback(() => setNotice(null), []) };
 }
 
 /** Two arrows in a circle; decorative — the button has its text. */

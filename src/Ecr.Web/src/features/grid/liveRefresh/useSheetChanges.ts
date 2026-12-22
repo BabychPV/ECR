@@ -1,9 +1,8 @@
-import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { JitterFraction, failureBackoffMs } from '@/shared/polling/pollBackoff';
 import { usePollWhileVisible } from '@/shared/ui/usePollWhileVisible';
 import { acknowledgeApprovalRevision, forgetApprovalRevision } from '@/features/workflow/approvalRevision';
 import { getSheetChanges, isFinalChangesError, pollSheetChanges, SheetChangesPollMs, type SheetChanges } from './api';
-import { sheetChainKey, type FirstPoll } from './firstPoll';
 
 /** What somebody else changed since the screen last read the sheet (accumulated over polls until a refresh). */
 export interface ForeignChange {
@@ -56,15 +55,16 @@ export function useSheetChanges(
   sheetDefId: number | null,
   periodKey: number,
   sheetCopyId: number | null = null,
-  /** The marker asked for when the sheet opened, before this hook's chunk was there: the chain starts from it. */
-  first?: RefObject<FirstPoll | null>,
 ): SheetChangesState {
   const [change, setChange] = useState<ForeignChange | null>(null);
   const [stoppedKey, setStoppedKey] = useState<string | null>(null);
   const [statusChange, setStatusChange] = useState<StatusChange | null>(null);
 
   // ✎ RS: a copy is its own chain (own marker, own ETag, own approval state).
-  const key = sheetChainKey(documentId, sheetDefId, periodKey, sheetCopyId);
+  const key =
+    sheetDefId === null
+      ? null
+      : `${String(documentId)}:${String(sheetDefId)}:${String(periodKey)}${sheetCopyId === null ? '' : `:${String(sheetCopyId)}`}`;
   const marker = useRef<string | null>(null);
   /** ✎ LIVE-STATUS: `ETag` of the last full answer — `If-None-Match` of the next poll (`304` — nothing to do). */
   const etag = useRef<string | null>(null);
@@ -113,16 +113,9 @@ export function useSheetChanges(
 
     busy.current = true;
     const mine = generation.current;
-    const early = marker.current === null && first?.current?.key === key ? first.current : null;
 
     try {
-      let fresh;
-      try {
-        fresh = await (early?.answer ?? pollSheetChanges(documentId, sheetDefId, periodKey, marker.current, etag.current, sheetCopyId));
-      } finally {
-        // Used once: after a failure the next beat asks for itself.
-        if (early !== null && first?.current === early) first.current = null;
-      }
+      const fresh = await pollSheetChanges(documentId, sheetDefId, periodKey, marker.current, etag.current, sheetCopyId);
       if (mine !== generation.current) return;
       setFailures((count) => (count === 0 ? count : 0));
       // ✎ LIVE-STATUS: `304` — neither the data nor the state changed for this reader; the marker stays.
@@ -150,7 +143,7 @@ export function useSheetChanges(
     } finally {
       busy.current = false;
     }
-  }, [documentId, sheetDefId, periodKey, sheetCopyId, key, noteStatus, first]);
+  }, [documentId, sheetDefId, periodKey, sheetCopyId, key, noteStatus]);
 
   // A new sheet/period/document starts a new chain: take the marker at once (the baseline of "since now").
   useEffect(() => {

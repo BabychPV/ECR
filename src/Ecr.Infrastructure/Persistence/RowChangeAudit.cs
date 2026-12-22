@@ -77,6 +77,15 @@ public sealed class RowChangeAudit(EcrDbContext db) : IRowChangeAudit
                 """;
             await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
         }
+
+        // fx-stale-on-row-delete: a row insert/delete/restore is an input change of the stale predicate
+        // (StaleInputChanges), so the cached stale map heals these documents at once - the same dirty mark AuditWriter sets
+        // for a cell edit (on commit inside a transaction; a rollback drops it). Calculation origins mark nothing.
+        StaleCountsEpoch.Find(db)?.MarkDirty(
+            db,
+            changes
+                .Where(c => !CellChangeOrigins.IsNotInput(c.Origin))
+                .Select(c => (c.PeriodKey, c.DocumentId)));
     }
 
     /// <inheritdoc />

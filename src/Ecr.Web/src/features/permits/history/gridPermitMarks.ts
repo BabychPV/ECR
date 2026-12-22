@@ -6,8 +6,6 @@ import { cellKey, dayMonth, dottedDate, monthOf, type PermitGridMarks, type Spli
 import type { SplitTarget } from './splitRequest';
 import './permitMarks.css';
 
-export { permitGridMarksOf } from './splitModel';
-
 /**
  * Feature (j) in the grid, on top of the columns `gridColumns` built (the grid code itself stays as it was):
  *  - j1b: the permit cell of a row with history shows it in two lines — «KZ…A until 14.02 / KZ…B from 15.02»;

@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient, type QueryClient } from '@tanstack/react-query';
-import { queryKeys } from '@/api/queryKeys';
+import { refreshAfterDataChange } from '@/features/grid/refreshAfterDataChange';
 import { invalidateSlices } from '@/features/grid/sliceCache';
 import {
   addHeaderPermit,
@@ -28,7 +28,7 @@ export async function refreshAfterPermitChange(
   periodKey: number,
 ): Promise<void> {
   await Promise.all([
-    queryClient.invalidateQueries({ queryKey: queryKeys.document.ofDocument(documentId) }),
+    refreshAfterDataChange(queryClient, documentId, { kind: 'document' }),
     // ⛔ W-5 (audit 2026-11): targeted (`CL-02`/`C1-01`) — the visible slices of the document for the period are
     // refetched; hidden mounted grids («one table» mode) and the rest only become stale (read again when shown/mounted).
     // `slices.all()` refetched every mounted grid (on Land up to 5.8 MB each).

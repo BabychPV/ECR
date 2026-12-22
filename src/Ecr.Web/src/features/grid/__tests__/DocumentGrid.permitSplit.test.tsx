@@ -14,7 +14,7 @@ import { DocumentGrid } from '../DocumentGrid';
  * (`422 ECR-CELL-4225 splitRequired`, `cells[]`); the save banner keeps the reason and offers «Split <month>», which
  * opens the split of exactly that cell.
  *
- * Mutation: drop `setSplitRefusal(error)` in `DocumentGrid.tsx` — no `save-error-split`, red.
+ * Mutation: drop `setSplitRefusal(splitRefusalOf(error))` in `DocumentGrid.tsx` — no `save-error-split`, red.
  */
 vi.mock('@revolist/react-datagrid', () => ({
   RevoGrid: (props: { onAfteredit?: (event: { detail: unknown }) => void }) => (
