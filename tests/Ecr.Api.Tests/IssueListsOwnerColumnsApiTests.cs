@@ -2,6 +2,8 @@ using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Ecr.Application.Ports;
+using Ecr.Application.Workflow;
 using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Entities.Documents;
@@ -12,6 +14,7 @@ using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Security;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 using Xunit.Abstractions;
 
@@ -188,6 +191,7 @@ public sealed class IssueListsOwnerColumnsApiTests(SqlServerFixture sql, ITestOu
     {
         var s = await ArrangeAsync(severity: null, formulaErrors: true, submitted: true).ConfigureAwait(true);
         await using var session = await OpenAsync(s, reader).ConfigureAwait(true);
+        await session.SnapshotAsync(sql, s.Doc).ConfigureAwait(true);
         using var refusal = await session.PostAsync(
             HttpStatusCode.UnprocessableEntity, "approve",
             new { sheetDefId = s.Doc.SheetDefId, periodKey = Oct, approved = true, reason = (string?)null }).ConfigureAwait(true);
@@ -209,9 +213,9 @@ public sealed class IssueListsOwnerColumnsApiTests(SqlServerFixture sql, ITestOu
 
     private static void AssertTexts(Scenario s, string text, bool november)
     {
-        Assert.Contains("text-of-M10", text, StringComparison.Ordinal);
-        Assert.Equal(november, text.Contains("text-of-M11", StringComparison.Ordinal));
-        Assert.Equal(november, text.Contains($"\"{s.M11}\"", StringComparison.Ordinal));
+        Assert.Contains("8800010", text, StringComparison.Ordinal);
+        Assert.Equal(november, text.Contains("8800011", StringComparison.Ordinal));
+        Assert.Equal(november, text.Contains(s.M11, StringComparison.Ordinal));
     }
 
     private static int HiddenNotes(JsonElement messages)
@@ -232,6 +236,20 @@ public sealed class IssueListsOwnerColumnsApiTests(SqlServerFixture sql, ITestOu
 
     private sealed class Session(EcrApiFactory app, HttpClient client, long documentId) : IAsyncDisposable
     {
+        /// <summary>The submitted content of the sheet: unchanged since, so approval does not recalculate the stored errors away.</summary>
+        public async Task SnapshotAsync(SqlServerFixture sql, TestDocument doc)
+        {
+            using var scope = app.Services.CreateScope();
+            var slices = await scope.ServiceProvider.GetRequiredService<ICellStore>()
+                .ReadSlicesAsync([doc.TableInstanceId], new PeriodKey(Oct), CancellationToken.None).ConfigureAwait(false);
+            await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
+            var user = await db.Users.OrderBy(u => u.Id).Select(u => u.Id).FirstAsync().ConfigureAwait(false);
+            db.SubmissionSnapshots.Add(new SubmissionSnapshot(
+                doc.DocumentId, doc.SheetDefId, Oct, doc.TemplateVersionId, "[]", null, null,
+                SubmissionPayload.Write(slices.Values.SelectMany(x => x)), new byte[32], Now, user));
+            await db.SaveChangesAsync().ConfigureAwait(false);
+        }
+
         public async Task<JsonDocument> GetAsync(string path)
         {
             using var response = await client.GetAsync(Address(path)).ConfigureAwait(false);
@@ -263,7 +281,8 @@ public sealed class IssueListsOwnerColumnsApiTests(SqlServerFixture sql, ITestOu
 
     private sealed record Scenario(TestDocument Doc, string M10, string M11, string OctoberOnly, string OctoberNovember);
 
-    /// <param name="severity">Level of the rules both M10 and M11 of row 1 break; <c>null</c> - no rules.</param>
+    /// <param name="severity">Level of two Checks that compare M10 and M11 with a limit in another table and fail: the text holds the
+    /// value of the month. <c>null</c> - no Checks.</param>
     /// <param name="formulaErrors">Stored formula errors of M10 and M11 of row 1 and of M10 of row 2, with their inputs.</param>
     /// <param name="nextPeriodErrors">First rows (fewer than <paramref name="rows"/>) with an error of M10 that reads November; M10 of the
     /// row after them is not updated because of an error in November.</param>
@@ -300,17 +319,33 @@ public sealed class IssueListsOwnerColumnsApiTests(SqlServerFixture sql, ITestOu
         void Cell(int period, long rowId, int columnId, decimal value)
             => db.CellValues.Add(new CellValue(
                 new CellAddress(new PeriodKey(period), rowId, columnId), doc.TableDefId, new CellValueData { ValueNumeric = value }));
-        Cell(Oct, doc.RowIds[0], m10, 8_800_010m);
-        Cell(Oct, doc.RowIds[0], m11, 8_800_011m);
-        Cell(Nov, november.RowIds[november.RowKeys.ToList().IndexOf(rowKeys[doc.RowIds[0]])], m11, 8_800_011m);
+        foreach (var rowId in doc.RowIds.Take(rows - 1))
+        {
+            Cell(Oct, rowId, m10, 8_800_010m);
+            Cell(Oct, rowId, m11, 8_800_011m);
+            Cell(Nov, november.RowIds[november.RowKeys.ToList().IndexOf(rowKeys[rowId])], m11, 8_800_011m);
+        }
+
 
         var tag = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
         if (severity is { } level)
         {
-            db.ValidationRules.Add(new ValidationRule(
-                doc.TableDefId, EcrCode.Create($"R10_{tag}"), level, scope: 0, "FALSE", Name("text-of-M10"), m10));
-            db.ValidationRules.Add(new ValidationRule(
-                doc.TableDefId, EcrCode.Create($"R11_{tag}"), level, scope: 0, "FALSE", Name("text-of-M11"), m11));
+            var limit = await builder.AddTableAsync(doc, TableLayoutKind.PerPeriodInstance, monthColumns: 0, columnCount: 2, rowCount: 1)
+                .ConfigureAwait(false);
+            var limitId = limit.ColumnDefIds[1];
+            var limitCode = await db.ColumnDefs.Where(c => c.Id == limitId).Select(c => c.Code).SingleAsync().ConfigureAwait(false);
+            db.CellValues.Add(new CellValue(
+                new CellAddress(new PeriodKey(Oct), limit.RowIds[0], limitId), limit.TableDefId, new CellValueData { ValueNumeric = 1m }));
+            foreach (var (name, column) in new[] { ("A", m10), ("B", m11) })
+            {
+                var check = new TableRelationDef(
+                    EcrCode.Create($"CH{name}{tag}"), doc.TableDefId, limit.TableDefId, TableRelationKind.Check, "{}");
+                check.Update(
+                    doc.TableDefId, limit.TableDefId, TableRelationKind.Check, "{}",
+                    $$"""{"left":"{{codes[column]}}","right":"{{limitCode}}","tolerance":"0","severity":"{{(level == ValidationSeverity.Error ? "Block" : "Warn")}}"}""",
+                    0, true);
+                db.TableRelations.Add(check);
+            }
         }
 
         if (formulaErrors || nextPeriodErrors > 0)
