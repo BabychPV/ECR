@@ -369,6 +369,47 @@ public sealed partial class DocumentVersionMigrationStore(
     }
 
     /// <inheritdoc />
+    public async Task<DateTime?> ReadMigrationStartAsync(int projectId, CancellationToken ct)
+    {
+        var start = await db.Database
+            .SqlQuery<DateTime>($"""
+                SELECT TOP (1) TRY_CAST(JSON_VALUE(ExternalSettingsJson, '$.startedAt') AS datetime2(3)) AS Value
+                FROM   doc.Project
+                WHERE  Id = {projectId} AND ISJSON(ExternalSettingsJson) = 1
+                  AND  JSON_VALUE(ExternalSettingsJson, '$.migratingTo') IS NOT NULL
+                  AND  TRY_CAST(JSON_VALUE(ExternalSettingsJson, '$.startedAt') AS datetime2(3)) IS NOT NULL
+                """)
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+
+        return start.Count == 0 ? null : DateTime.SpecifyKind(start[0], DateTimeKind.Utc);
+    }
+
+    /// <inheritdoc />
+    /// <remarks>Per document and period - a seek on <c>IX_RowChange_Document</c>, in the partitions from the start on.</remarks>
+    public async Task<IReadOnlyList<CalculationTarget>> ListRowChangesAsync(int projectId, DateTime since, CancellationToken ct)
+    {
+        var (all, template, primary) = PairFilter();
+        var pairs = await db.Database
+            .SqlQuery<RowChangePair>($"""
+                SELECT d.Id AS DocumentId, p.PeriodKey AS PeriodKey
+                FROM   doc.Document d
+                JOIN   doc.Period p ON p.ProjectId = d.ProjectId
+                WHERE  d.ProjectId = {projectId}
+                  AND  ({all} = 1 OR d.TemplateId = {template} OR (d.TemplateId IS NULL AND {primary} = 1))
+                  AND  EXISTS (SELECT 1 FROM aud.RowChange rc
+                               WHERE  rc.DocumentId = d.Id AND rc.PeriodKey = p.PeriodKey
+                                 AND  rc.ChangedAt >= {since} AND rc.Origin = {CellChangeOrigins.VersionMigration})
+                """)
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+
+        return [.. pairs.Select(p => new CalculationTarget(p.DocumentId, new Domain.ValueObjects.PeriodKey(p.PeriodKey)))];
+    }
+
+    private sealed record RowChangePair(long DocumentId, int PeriodKey);
+
+    /// <inheritdoc />
     public async Task BeginMigrationAsync(
         int projectId, int targetVersionId, VersionMigrationPlan plan, int? startedByUserId, CancellationToken ct)
     {
@@ -939,9 +980,9 @@ public sealed partial class DocumentVersionMigrationStore(
             await ReportAsync(stage, 0).ConfigureAwait(false);
         }
 
-        async Task BatchesAsync(string stage, string sql)
+        async Task BatchesAsync(string stage, string sql, string journal = "")
         {
-            var command = BatchCommand(sql);
+            var command = BatchCommand(sql) + journal;
             long total = 0;
             int changed;
             do
@@ -1226,7 +1267,7 @@ public sealed partial class DocumentVersionMigrationStore(
             // Без нових рядків у плані команду не посилаємо зовсім.
             if (hasNewRows)
             {
-                await BatchesAsync(VersionMigrationStages.NewRows, NewRowsBatchSql).ConfigureAwait(false);
+                await BatchesAsync(VersionMigrationStages.NewRows, NewRowsBatchSql, NewRowsJournalSql).ConfigureAwait(false);
             }
 
             // ✎ LAND-YEAR L3 (B-static): немісячний ввід, якого немає в якорі року, — з найпізнішого місяця, у ТІЙ САМІЙ
@@ -2269,18 +2310,6 @@ public sealed partial class DocumentVersionMigrationStore(
         OPTION (MAXDOP 1, RECOMPILE);
         SET @c += @@ROWCOUNT;
 
-        -- fx-stale-on-row-delete: the removed rows go to the row journal in the same transaction (Action 2 = Deleted,
-        -- system user 0): the results of the document x period are stale until the next recalculation. OUTPUT cannot
-        -- target aud.RowChange directly (it has a CHECK constraint), hence the table variable. A row that was already
-        -- deleted (the UPDATE touches it again, e.g. on a resumed migration) is not journalled twice.
-        INSERT aud.RowChange (ChangedAt, DocumentId, PeriodKey, TableInstanceId, TableDefId, TableRowId, RowKey,
-                              Action, ChangedByUserId, Origin, CorrelationId)
-        SELECT @now, ti.DocumentId, x.PeriodKey, x.TableInstanceId, x.TableDefId, x.Id, x.RowKey,
-               2, 0, N'{{CellChangeOrigins.VersionMigration}}', NULL
-        FROM   @removedRows x
-        JOIN   doc.TableInstance ti ON ti.PeriodKey = x.PeriodKey AND ti.Id = x.TableInstanceId
-        WHERE  x.WasDeleted = 0;
-
         -- 3. Екземпляри таблиць, яких нова версія не має: порожні — прибираються повністю.
         DELETE cv
         FROM   doc.CellValue cv
@@ -2315,12 +2344,28 @@ public sealed partial class DocumentVersionMigrationStore(
         SET @c += @@ROWCOUNT;
 
         DELETE r
+        OUTPUT deleted.PeriodKey, deleted.Id, deleted.TableInstanceId, i.TableDefId, deleted.RowKey, deleted.IsDeleted
+        INTO   @removedRows
         FROM   doc.TableRow r
         JOIN   @instances i    ON i.PeriodKey = r.PeriodKey AND i.Id = r.TableInstanceId
         WHERE  r.PeriodKey = @p AND r.Id BETWEEN @lo AND @hi
           AND  NOT EXISTS (SELECT 1 FROM @tableMap t WHERE t.o = i.TableDefId)
         OPTION (MAXDOP 1, RECOMPILE);
         SET @c += @@ROWCOUNT;
+
+        -- fx-stale-on-row-delete: the rows removed by step 2 and deleted by step 3 go to the row journal in the same
+        -- transaction (Action 2 = Deleted, system user 0): the results of the document x period are stale until the next
+        -- recalculation. OUTPUT cannot target aud.RowChange directly (it has a CHECK constraint), hence the table variable.
+        -- A row that was already deleted (the UPDATE touches it again, e.g. on a resumed migration) is not journalled twice.
+        -- The table is the one of the target version (when it has one): the submit gate asks about the current version.
+        INSERT aud.RowChange (ChangedAt, DocumentId, PeriodKey, TableInstanceId, TableDefId, TableRowId, RowKey,
+                              Action, ChangedByUserId, Origin, CorrelationId)
+        SELECT @now, ti.DocumentId, x.PeriodKey, x.TableInstanceId, COALESCE(t.n, x.TableDefId), x.Id, x.RowKey,
+               2, 0, N'{{CellChangeOrigins.VersionMigration}}', NULL
+        FROM   @removedRows x
+        JOIN   doc.TableInstance ti ON ti.PeriodKey = x.PeriodKey AND ti.Id = x.TableInstanceId
+        LEFT JOIN @tableMap t ON t.o = x.TableDefId
+        WHERE  x.WasDeleted = 0;
 
         -- Watermark відновлення: остання виконана межа (період, TableRowId) - у ТІЙ САМІЙ транзакції, що й діапазон.
         -- Рядок проєкту тут не заблоковано (зовнішньої транзакції в важкій частині немає); без маркера - нічого не пише.
@@ -2905,7 +2950,9 @@ public sealed partial class DocumentVersionMigrationStore(
     /// Вставлений рядок виключається <c>NOT EXISTS</c> за <c>RowKey</c>, тож цикл скінченний.
     /// </summary>
     private const string NewRowsBatchSql = """
+        DECLARE @addedRows TABLE (PeriodKey int NOT NULL, Id bigint NOT NULL, TableInstanceId bigint NOT NULL, RowKey nvarchar(100) NOT NULL);
         INSERT doc.TableRow (PeriodKey, Id, TableInstanceId, RowKey, RowDefId, Ordinal, IsDeleted, IsOrphaned, ModifiedAt)
+        OUTPUT inserted.PeriodKey, inserted.Id, inserted.TableInstanceId, inserted.RowKey INTO @addedRows
         SELECT x.PeriodKey, NEXT VALUE FOR doc.TableRowSeq, x.Id, x.k, x.d, x.s, 0, 0, @now
         FROM (
             SELECT TOP (@batch) ti.PeriodKey, ti.Id, nr.k, nr.d, nr.s
@@ -2916,6 +2963,21 @@ public sealed partial class DocumentVersionMigrationStore(
               AND  NOT EXISTS (SELECT 1 FROM doc.TableRow y
                                WHERE y.PeriodKey = ti.PeriodKey AND y.TableInstanceId = ti.Id AND y.RowKey = nr.k)
         ) x;
+        """;
+
+    /// <summary>
+    /// 4a. The rows added by the batch of <see cref="NewRowsBatchSql"/> go to the row journal in the same transaction (Action 1 =
+    /// Added, system user 0): a formula or a methodology that reads the whole table (count, sum over column defaults) changes its
+    /// result with a new row even when no formula text changed.
+    /// </summary>
+    private const string NewRowsJournalSql = $$"""
+
+        INSERT aud.RowChange (ChangedAt, DocumentId, PeriodKey, TableInstanceId, TableDefId, TableRowId, RowKey,
+                              Action, ChangedByUserId, Origin, CorrelationId)
+        SELECT @now, ti.DocumentId, x.PeriodKey, x.TableInstanceId, ti.TableDefId, x.Id, x.RowKey,
+               1, 0, N'{{CellChangeOrigins.VersionMigration}}', NULL
+        FROM   @addedRows x
+        JOIN   doc.TableInstance ti ON ti.PeriodKey = x.PeriodKey AND ti.Id = x.TableInstanceId;
         """;
 
     /// <summary>5. Шапка.</summary>

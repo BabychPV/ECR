@@ -442,6 +442,21 @@ public interface IDocumentVersionMigrationStore
     /// <param name="ct">Токен скасування.</param>
     public Task<int?> ReadMigrationMarkerAsync(int projectId, CancellationToken ct) => Task.FromResult<int?>(null);
 
+    /// <summary>When the migration in progress started (UTC, the marker); <c>null</c> - no migration in progress.</summary>
+    /// <param name="projectId">Project.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public Task<DateTime?> ReadMigrationStartAsync(int projectId, CancellationToken ct) => Task.FromResult<DateTime?>(null);
+
+    /// <summary>
+    /// Document and period pairs whose rows the migration changed (<c>aud.RowChange</c>, origin <c>VersionMigration</c>) since
+    /// <paramref name="since"/>.
+    /// </summary>
+    /// <param name="projectId">Project.</param>
+    /// <param name="since">Start of the migration (UTC).</param>
+    /// <param name="ct">Cancellation token.</param>
+    public Task<IReadOnlyList<CalculationTarget>> ListRowChangesAsync(int projectId, DateTime since, CancellationToken ct)
+        => Task.FromResult<IReadOnlyList<CalculationTarget>>([]);
+
     /// <summary>Ставить маркер «міграція в процесі» (у транзакції виклику, яка його й фіксує).</summary>
     /// <param name="projectId">Проєкт.</param>
     /// <param name="targetVersionId">Цільова версія.</param>

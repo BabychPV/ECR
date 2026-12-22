@@ -72,6 +72,37 @@ public static partial class MigrationRecalculation
         }
     }
 
+    /// <summary>
+    /// Queues the documents whose rows the migration removed, added or restored: one coalesced job per document and period
+    /// (<see cref="ICalculationTrigger.RequestManyAsync"/>). The trigger skips what may not be recalculated: a period that is not
+    /// open yet or is closed outside the project window, an archived project, a document with every sheet approved. Never throws.
+    /// </summary>
+    /// <param name="trigger">Recalculation trigger.</param>
+    /// <param name="log">Logger.</param>
+    /// <param name="projectId">Project.</param>
+    /// <param name="targets">Document and period pairs with changed rows.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public static async Task EnqueueRowChangesAsync(
+        ICalculationTrigger trigger, ILogger log, int projectId, IReadOnlyCollection<CalculationTarget> targets, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(trigger);
+        ArgumentNullException.ThrowIfNull(log);
+        ArgumentNullException.ThrowIfNull(targets);
+
+        try
+        {
+            var queued = await trigger.RequestManyAsync(targets, ct).ConfigureAwait(false);
+            LogRowsQueued(log, projectId, targets.Count, queued.Count);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException and not OperationCanceledException)
+        {
+            LogFailed(log, ex, projectId);
+        }
+    }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Project {ProjectId} version migration: rows changed in {Targets} document periods; {Queued} recalculations enqueued.")]
+    private static partial void LogRowsQueued(ILogger log, int projectId, int targets, int queued);
+
     [LoggerMessage(Level = LogLevel.Information, Message = "Project {ProjectId} version migration: formulas added/changed in tables: {Tables}; recalculation {JobId} enqueued.")]
     private static partial void LogQueued(ILogger log, int projectId, int tables, string jobId);
 
