@@ -14,7 +14,7 @@ import type { TableQuery } from '../tableQuery';
  * «Refresh», the rows of the view read by key; what the server refuses never leaves unfiltered rows under a condition's chip.
  *
  * Mutations: ask on every keystroke → red 1; read the view by position → red 1/2; filter before the save → red 3; keep a condition the
- * server refuses → red 4; keep the chip after a failed query → red 5.
+ * server refuses → red 4; drop the filter after a failed query → red 5; count groups over loaded rows → red 6.
  */
 const notes = vi.hoisted(() => ({ warnings: [] as string[], errors: 0 }));
 vi.mock('@/shared/ui/notify', async (importOriginal) => ({
@@ -33,6 +33,7 @@ vi.mock('@/features/grid/settleEdits', async (importOriginal) => ({
 }));
 
 interface GridProps {
+  columns?: { prop?: string; cellTemplate?: (h: unknown, props: { model: unknown }) => unknown }[];
   rowSize?: number;
   source?: { __rowKey?: string }[];
   pinnedBottomSource?: Record<string, unknown>[];
@@ -56,6 +57,7 @@ const ViewOrder = Array.from({ length: Total / 2 }, (_, i) => keyOf(Total - 1 - 
 
 let columns = ['V', 'S'];
 const deleted = new Set<string>();
+const labels = new Map<string, string>();
 let queryAnswer: (body: TableQuery) => Response | Promise<Response>;
 let requests: { url: string; body: unknown }[] = [];
 const json = (body: unknown, status = 200): Response => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
@@ -68,7 +70,7 @@ function sliceOf(keys: readonly string[]): TableSliceDto {
       id: i + 1, code, header: `H-${code}`, dataType: code === 'S' ? 'Lookup' : 'Decimal', defaultValue: null, displayFormat: null, isReadOnly: false,
       isRequired: false, isRequiredByMethodology: false, lookupRegistryDefId: code === 'S' ? 9 : null, ordinal: i, unitId: null, unitSymbol: null,
     })),
-    rows: keys.map((rowKey) => ({ rowKey, ordinal: 0, rowKind: 'Dynamic', label: null, rowVersion: 'AA==', cells: { V: rowKey.slice(1) }, isOrphaned: false, style: null, defaults: null })),
+    rows: keys.map((rowKey) => ({ rowKey, ordinal: 0, rowKind: labels.has(rowKey) ? 'Group' : 'Dynamic', label: labels.get(rowKey) ?? null, rowVersion: 'AA==', cells: { V: rowKey.slice(1) }, isOrphaned: false, style: null, defaults: null })),
   } as unknown as TableSliceDto;
 }
 const pageOf = (keys: readonly string[]) => {
@@ -90,6 +92,7 @@ beforeEach(() => {
   saved.calls = 0;
   columns = ['V', 'S'];
   deleted.clear();
+  labels.clear();
   queryAnswer = () => found();
   vi.stubGlobal(
     'fetch',
@@ -226,13 +229,52 @@ describe('DocumentGrid: filter and sort of a table longer than one page', () => 
     expect(stored()).toEqual({ filters: [], sort });
   });
 
-  it('a failed query: said, and the condition is taken back - never unfiltered rows under its chip', async () => {
+  it('a restored filter the server cannot run now: kept as «not applied» with a retry, all rows shown; a later failure goes back to the view', async () => {
     store(AboveTen);
     queryAnswer = () => json({ title: 'busy', status: 503 }, 503);
     await show();
-    await waitFor(() => expect(notes.errors).toBe(1), { timeout: 10_000 });
-    expect(document.querySelector('[data-tq-chip]')).toBeNull();
+    const retry = await waitFor(() => {
+      const button = document.querySelector<HTMLElement>('[data-tq-retry]');
+      expect(button).not.toBeNull();
+      return button as HTMLElement;
+    }, { timeout: 10_000 });
+    expect(notes.errors).toBe(1);
+    expect(document.querySelector('[data-tq-not-applied]')?.textContent).toContain('grid.query.notApplied');
+    expect(document.querySelector('[data-tq-chip="V"]')).not.toBeNull();
+    expect(document.querySelector('[data-tq-count]')?.textContent).toBe('');
+    expect(stored()).toEqual(AboveTen);
     expect(shownKeys(0, 1)).toEqual(['R1']);
+
+    queryAnswer = () => found();
+    fireEvent.click(retry);
+    await waitFor(() => expect(shownKeys(0, 1)).toEqual(['R500']));
+    expect(document.querySelector('[data-tq-not-applied]')).toBeNull();
+
+    // With a view on the screen a failed change is taken back: the rows and the chips go on agreeing.
+    queryAnswer = () => json({ title: 'busy', status: 503 }, 503);
+    act(() => props.onHeaderclick?.({ detail: { prop: 'V' } }));
+    await waitFor(() => expect(notes.errors).toBe(2), { timeout: 10_000 });
+    expect(stored()).toEqual(AboveTen);
+    expect(document.querySelector('[data-tq-not-applied]')).toBeNull();
+    expect(shownKeys(0, 1)).toEqual(['R500']);
+  });
+
+  it('a group row says «k of n» as the server counted it - over the whole table, not the loaded rows', async () => {
+    labels.set('R500', 'Boilers');
+    store(AboveTen);
+    queryAnswer = () => json({ viewToken: 'v1:x', matched: 249, total: Total, rowKeys: ViewOrder, groups: [{ rowKey: 'R500', shown: 180, total: 420 }] });
+    await show();
+    await waitFor(() => expect(shownKeys(0, 1)).toEqual(['R500']));
+
+    const h = (_tag: unknown, _attrs: unknown, children: unknown): string => (Array.isArray(children) ? children.map(String).join('') : String(children));
+    const text = (rowKey: string): string => {
+      const label = (props.columns ?? []).find((column) => column.prop === '__rowLabel');
+      return String(label?.cellTemplate?.(h, { model: (props.source ?? []).find((row) => row.__rowKey === rowKey) }));
+    };
+    expect(text('R500')).toContain('grid.query.groupCount');
+    expect(text('R500')).toContain('shown=180');
+    expect(text('R500')).toContain('total=420');
+    expect(text('R498')).not.toContain('grid.query.groupCount');
   });
 
   it('an edit that leaves the filter stays in place and is counted until «Refresh», which asks again', async () => {
