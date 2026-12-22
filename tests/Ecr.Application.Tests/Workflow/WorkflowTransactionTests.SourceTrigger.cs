@@ -6,6 +6,7 @@ using Ecr.Domain.Enums;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
 using Xunit;
 
@@ -158,8 +159,12 @@ public sealed partial class WorkflowTransactionTests
         var handler = new FailOnceIntentHandler("SourceApproval");
         await using var db = CreateContext();
         await db.Database.ExecuteSqlRawAsync("DELETE FROM ops.RecalcOutbox WHERE Kind = 'SourceApproval';").ConfigureAwait(true);
-        var outbox = new Ecr.Infrastructure.Jobs.RecalcOutbox(
-            db, new UnitOfWork(db), Substitute.For<IBackgroundJobScheduler>(), [handler], clock);
+        await using var scopes = new ServiceCollection()
+            .AddScoped(_ => CreateContext())
+            .AddSingleton(Substitute.For<IBackgroundJobScheduler>())
+            .AddSingleton<IRecalcIntentHandler>(handler)
+            .BuildServiceProvider();
+        var outbox = new Ecr.Infrastructure.Jobs.RecalcOutbox(db, scopes.GetRequiredService<IServiceScopeFactory>(), clock);
 
         await new ApproveSheetHandler(
                 new WorkflowStore(db), AccessAt(Step(ordinal: 2, next: null)), new UnitOfWork(db), Approver(), clock,

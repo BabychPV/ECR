@@ -2621,12 +2621,12 @@ public static class PeriodOpenedRecalculationTrigger
 
 #### `IRecalcOutbox`
 
-integ-recalc-self-heal (E1): транзакційний outbox намірів перерахунку (`ops.RecalcOutbox`). Місця, що раніше ставили перерахунок лише ПІСЛЯ коміту (A1 міграція версії, A2 відкритий період, A3 публікація методології, A4 затвердження/повернення джерела), пишуть намір `AddAsync` У СВОЇЙ транзакції (поза транзакцією — `InvalidOperationException`) і одразу після коміту викликають `DispatchNowAsync`. Збій постановки лишає намір у черзі: цикл диспетчера (`RecalcOutboxService`, кожні 5 с) повторює його з відступом. Черга в базі — заявка, постановка й позначка в одній транзакції; Quartz — постановка, потім позначка (coalesced-постановка робить повтор безпечним). `IRecalcIntentHandler` — по одному на вид наміру, резолвиться колекцією.
+integ-recalc-self-heal (E1): транзакційний outbox намірів перерахунку (`ops.RecalcOutbox`). Місця, що раніше ставили перерахунок лише ПІСЛЯ коміту (A1 міграція версії, A2 відкритий період, A3 публікація методології, A4 затвердження/повернення джерела), пишуть намір `AddAsync` У СВОЇЙ транзакції (поза транзакцією — `InvalidOperationException`) і одразу після коміту викликають `DispatchNowAsync`. Збій постановки лишає намір у черзі: цикл диспетчера (`RecalcOutboxService`, кожні 5 с) повторює його з відступом. Кожен намір — у власному scope; черга в базі — заявка, постановка й позначка в одній транзакції на намір; Quartz — постановка, потім позначка (coalesced-постановка робить повтор безпечним). `IRecalcIntentHandler` — по одному на вид наміру, резолвиться колекцією. Той самий вид і ключ — та сама робота: намір, що не вдався, коли на його ключ уже чекає новіший, закривається як заміщений. Ціль видалено чи в архіві — намір закривається з причиною (`ClosedReason` → `LastError`), без перерахунку й повторів.
 
 ```csharp
 public sealed record RecalcIntent(string Kind, string DedupKey, string PayloadJson);
 public readonly record struct RecalcIntentRef(long Id);
-public sealed record RecalcIntentOutcome(bool Done, object? Detail = null);
+public sealed record RecalcIntentOutcome(bool Done, object? Detail = null, string? ClosedReason = null);
 
 public interface IRecalcIntentHandler
 {

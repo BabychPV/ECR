@@ -5,6 +5,7 @@ using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
 using Xunit;
 
@@ -13,7 +14,7 @@ namespace Ecr.Infrastructure.Tests.Jobs;
 /// <summary>
 /// integ-recalc-self-heal step 1 (foundation): <c>ops.RecalcOutbox</c> — the intent is atomic with the change, a failed
 /// enqueue is retried within the bound (AC-1), every intent is dispatched exactly once (AC-D), and the cost of a dispatcher
-/// cycle does not grow with the number of pending intents (AC-P).
+/// cycle is one statement plus two per DUE intent (AC-P; the handlers — <c>RecalcOutboxRealHandlersTests</c>).
 /// </summary>
 /// <remarks>
 /// ⚠ Real SQL Server, both queue modes (<c>enlist</c> — the queue in the database: claim, enqueue and mark in one
@@ -157,20 +158,18 @@ public sealed partial class RecalcOutboxTests(SqlServerFixture sql)
         Assert.Equal(0, await CountAsync("DispatchedAt IS NULL"));
     }
 
-    /// <summary>AC-P: statements of one cycle with 1 and with 50 pending intents — the same number.</summary>
+    /// <summary>AC-P: an idle cycle is one statement, however many intents wait for their time; a due intent adds two.</summary>
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Card", "integ-recalc-self-heal")]
     [Trait("AC", "AC-P")]
-    public async Task Cycle_statements_do_not_grow_with_pending_intents(bool enlist)
+    public async Task Cycle_is_one_statement_plus_two_per_due_intent(bool enlist)
     {
-        var one = await StatementsOfOneCycleAsync(1, enlist);
-        var fifty = await StatementsOfOneCycleAsync(RecalcOutbox.BatchSize, enlist);
-
-        Assert.Equal(one, fifty);
-        Assert.True(one <= 2, $"statements per cycle: {one}");
+        Assert.Equal(1, await StatementsOfOneCycleAsync(RecalcOutbox.BatchSize, enlist, due: false));
+        Assert.Equal(1 + 2, await StatementsOfOneCycleAsync(1, enlist, due: true));
+        Assert.Equal(1 + (2 * RecalcOutbox.BatchSize), await StatementsOfOneCycleAsync(RecalcOutbox.BatchSize, enlist, due: true));
     }
 
     [Fact]
@@ -192,7 +191,7 @@ public sealed partial class RecalcOutboxTests(SqlServerFixture sql)
         Assert.Equal(0, await CountAsync("DispatchedAt IS NOT NULL"));
     }
 
-    private async Task<int> StatementsOfOneCycleAsync(int pending, bool enlist)
+    private async Task<int> StatementsOfOneCycleAsync(int pending, bool enlist, bool due)
     {
         await ClearAsync();
         var clock = new TestClock(Start);
@@ -206,22 +205,37 @@ public sealed partial class RecalcOutboxTests(SqlServerFixture sql)
             }
         }
 
-        clock.Advance(RecalcOutbox.FastPathGrace);
+        if (due)
+        {
+            clock.Advance(RecalcOutbox.FastPathGrace);
+        }
+
         var counter = new CommandCounter();
-        await using var db = new EcrDbContext(
-            new DbContextOptionsBuilder<EcrDbContext>().UseSqlServer(sql.ConnectionString).AddInterceptors(counter).Options);
-        Assert.Equal(pending, await Outbox(db, clock, enlist, handler).DispatchOnceAsync(CancellationToken.None));
+        await using var db = Context(counter);
+        Assert.Equal(
+            due ? pending : 0, await Outbox(db, clock, enlist, handler, counter).DispatchOnceAsync(CancellationToken.None));
         return counter.Count;
     }
 
     private EcrDbContext Context()
         => new(new DbContextOptionsBuilder<EcrDbContext>().UseSqlServer(sql.ConnectionString).Options);
 
-    private static RecalcOutbox Outbox(EcrDbContext db, TestClock clock, bool enlist, CountingHandler handler)
+    private RecalcOutbox Outbox(
+        EcrDbContext db, TestClock clock, bool enlist, CountingHandler handler, IInterceptor? interceptor = null)
+        => new(db, Scopes(enlist, _ => handler, interceptor), clock);
+
+    /// <summary>Scopes as the product has them: every dispatch gets its own context, unit of work and handlers.</summary>
+    private IServiceScopeFactory Scopes(bool enlist, Func<EcrDbContext, IRecalcIntentHandler> handler, IInterceptor? interceptor)
     {
         var jobs = Substitute.For<IBackgroundJobScheduler>();
         jobs.EnlistsInCallerTransaction.Returns(enlist);
-        return new RecalcOutbox(db, new UnitOfWork(db), jobs, [handler], clock);
+        return new ServiceCollection()
+            .AddScoped(_ => interceptor is null ? Context() : Context(interceptor))
+            .AddScoped<IUnitOfWork>(sp => new UnitOfWork(sp.GetRequiredService<EcrDbContext>()))
+            .AddSingleton(jobs)
+            .AddScoped(sp => handler(sp.GetRequiredService<EcrDbContext>()))
+            .BuildServiceProvider()
+            .GetRequiredService<IServiceScopeFactory>();
     }
 
     private static RecalcIntent Intent(string key) => new(CountingHandler.TestKind, key, $"\"{key}\"");

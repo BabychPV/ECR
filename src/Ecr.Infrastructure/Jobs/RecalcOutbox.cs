@@ -1,10 +1,10 @@
-using System.Text.Json;
 using Ecr.Application.Ports;
 using Ecr.Domain.Abstractions;
 using Ecr.Domain.Entities.Integration;
 using Ecr.Infrastructure.Persistence;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -15,24 +15,31 @@ namespace Ecr.Infrastructure.Jobs;
 /// </summary>
 /// <remarks>
 /// <para>
-/// ⛔ Queue in the database (<see cref="IBackgroundJobScheduler.EnlistsInCallerTransaction"/>): the claim, the enqueues of
-/// the handlers and the «dispatched» mark are ONE transaction — exactly once. Quartz: enqueue first, then mark; a crash in
-/// between repeats the intent, which is harmless because every handler enqueue is coalesced.
+/// ⛔ Every intent is dispatched on its own: its own DI scope (a fresh <see cref="EcrDbContext"/>, so nothing one handler
+/// leaves in the change tracker reaches another handler or the caller) and, with the queue in the database
+/// (<see cref="IBackgroundJobScheduler.EnlistsInCallerTransaction"/>), its own transaction: the claim, the enqueues of the
+/// handler and the «dispatched» mark commit together — exactly once; a failure rolls all of them back. Quartz: claim,
+/// enqueue, mark; a crash in between repeats the intent after <see cref="Lease"/>, which is harmless because every handler
+/// enqueue is coalesced. A failure — even of the «failed» mark itself — stops only its own intent. ⚠ A handler that returns
+/// <see cref="RecalcIntentOutcome.Done"/> = <c>false</c> (a methodology publish that could not queue SOME documents) keeps what
+/// it did enqueue: one bad document must not hold back the others; the retry coalesces with the jobs still waiting.
 /// </para>
 /// <para>
-/// Cost per cycle is constant in the number of documents and intents (AC-P): one claim of up to <see cref="BatchSize"/>
-/// due rows (<c>IX_RecalcOutbox_Pending</c>), one mark of all dispatched rows; only failures cost a statement each.
+/// ⛔ <c>UX_RecalcOutbox_Dedup</c>: while an intent is claimed, the same change may write a new intent with its key. When the
+/// claimed one then fails, it is closed as superseded by the waiting one — same kind and key mean the same work
+/// (<see cref="RecalcIntent"/>), and two waiting rows of one key are not allowed.
 /// </para>
 /// <para>
-/// A batch whose transaction fails as a whole (deadlock, doomed transaction) is retried intent by intent, each in its own
-/// transaction, so one bad intent gets its backoff and does not hold back the others.
+/// Cost (AC-P): an idle cycle is ONE statement (<c>IX_RecalcOutbox_Pending</c>). A due intent adds two of the outbox (claim,
+/// mark) plus those of its handler, up to <see cref="BatchSize"/> intents per cycle: linear in the DUE intents. In the
+/// number of documents it is constant for A1, A2 and A4; a methodology publish (A3) adds about 7 statements per document and
+/// year of the version's range (<see cref="ICalculationTrigger.RequestSourceCascadeAsync"/>). Measured (database queue, claim
+/// and mark included): A1 5, A2 11, A3 6 + 7 per document-year, A4 10 — <c>RecalcOutboxRealHandlersTests</c>.
 /// </para>
 /// </remarks>
 public sealed partial class RecalcOutbox(
     EcrDbContext db,
-    IUnitOfWork uow,
-    IBackgroundJobScheduler jobs,
-    IEnumerable<IRecalcIntentHandler> handlers,
+    IServiceScopeFactory scopes,
     IClock clock,
     ILogger<RecalcOutbox>? logger = null) : IRecalcOutbox
 {
@@ -69,30 +76,37 @@ public sealed partial class RecalcOutbox(
         SELECT @id AS Value;
         """;
 
-    private const string ClaimSet = "SET ClaimedUntil = @lease, Attempts = Attempts + 1 OUTPUT inserted.Id, inserted.Kind, inserted.PayloadJson, inserted.Attempts";
-
-    private const string ClaimDueSql = $"""
-        WITH due AS (
-            SELECT TOP (@batch) * FROM ops.RecalcOutbox WITH (READPAST, UPDLOCK, ROWLOCK)
-            WHERE DispatchedAt IS NULL AND AvailableAt <= @now AND (ClaimedUntil IS NULL OR ClaimedUntil < @now)
-            ORDER BY AvailableAt, Id)
-        UPDATE due {ClaimSet};
+    private const string DueSql = """
+        SELECT TOP (@batch) Id AS Value FROM ops.RecalcOutbox WITH (READPAST, READCOMMITTEDLOCK)
+        WHERE DispatchedAt IS NULL AND AvailableAt <= @now AND (ClaimedUntil IS NULL OR ClaimedUntil < @now)
+        ORDER BY AvailableAt, Id;
         """;
 
-    private const string ClaimOneSql = $"""
-        UPDATE o {ClaimSet}
+    // @force = 1 — the fast path right after the commit: before AvailableAt.
+    private const string ClaimSql = """
+        UPDATE o SET ClaimedUntil = @lease, Attempts = Attempts + 1
+        OUTPUT inserted.Id, inserted.Kind, inserted.PayloadJson, inserted.Attempts
         FROM ops.RecalcOutbox o WITH (READPAST, UPDLOCK, ROWLOCK)
-        WHERE o.Id = @id AND o.DispatchedAt IS NULL AND (o.ClaimedUntil IS NULL OR o.ClaimedUntil < @now);
+        WHERE o.Id = @id AND o.DispatchedAt IS NULL AND (o.ClaimedUntil IS NULL OR o.ClaimedUntil < @now)
+          AND (@force = 1 OR o.AvailableAt <= @now);
         """;
 
-    private const string MarkDispatchedSql = """
-        UPDATE ops.RecalcOutbox SET DispatchedAt = @now, ClaimedUntil = NULL, LastError = NULL
-        WHERE Id IN (SELECT CAST([value] AS bigint) FROM OPENJSON(@ids));
-        """;
+    private const string MarkDispatchedSql =
+        "UPDATE ops.RecalcOutbox SET DispatchedAt = @now, ClaimedUntil = NULL, LastError = @reason WHERE Id = @id;";
 
+    // One statement, so no intent with this key can appear between the look for a twin and the update. Attempts is the fence:
+    // a dispatcher whose lease expired never touches the claim of the next one.
     private const string MarkFailedSql = """
-        UPDATE ops.RecalcOutbox SET ClaimedUntil = NULL, Attempts = @attempts, AvailableAt = @available, LastError = @error
-        WHERE Id = @id AND DispatchedAt IS NULL;
+        UPDATE o SET
+            ClaimedUntil = NULL, Attempts = @attempts, AvailableAt = @available,
+            DispatchedAt = CASE WHEN twin.Id IS NULL THEN NULL ELSE @now END,
+            LastError = CASE WHEN twin.Id IS NULL THEN @error
+                             ELSE LEFT(CONCAT(N'Superseded by intent ', twin.Id, N'. ', @error), @max) END
+        FROM ops.RecalcOutbox o
+        OUTER APPLY (SELECT TOP (1) t.Id FROM ops.RecalcOutbox t WITH (UPDLOCK, HOLDLOCK)
+                     WHERE t.Kind = o.Kind AND t.DedupKey = o.DedupKey AND t.Id <> o.Id
+                       AND t.DispatchedAt IS NULL AND t.ClaimedUntil IS NULL) AS twin
+        WHERE o.Id = @id AND o.DispatchedAt IS NULL AND o.Attempts <= @attempts;
         """;
 
     private const string PurgeSql = "DELETE TOP (@batch) FROM ops.RecalcOutbox WHERE DispatchedAt < @cutoff;";
@@ -130,26 +144,29 @@ public sealed partial class RecalcOutbox(
     }
 
     /// <inheritdoc />
-    public async Task<RecalcIntentOutcome?> DispatchNowAsync(RecalcIntentRef intent, CancellationToken ct)
-    {
-        try
-        {
-            var outcomes = await DispatchAsync(ClaimOneSql, () => new SqlParameter("@id", intent.Id), ct).ConfigureAwait(false);
-            return outcomes.Count == 1 ? outcomes[0] : null;
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException and not OutOfMemoryException)
-        {
-            LogFastPathFailed(_logger, intent.Id, ex);
-            return null;
-        }
-    }
+    public Task<RecalcIntentOutcome?> DispatchNowAsync(RecalcIntentRef intent, CancellationToken ct)
+        => DispatchAsync(intent.Id, force: true, ct);
 
-    /// <summary>One dispatcher cycle: dispatches up to <see cref="BatchSize"/> due intents.</summary>
+    /// <summary>One dispatcher cycle: dispatches up to <see cref="BatchSize"/> due intents, one by one.</summary>
     /// <param name="ct">Cancellation token.</param>
-    /// <returns>How many intents were dispatched completely.</returns>
+    /// <returns>How many intents were dispatched completely or closed.</returns>
     public async Task<int> DispatchOnceAsync(CancellationToken ct)
-        => (await DispatchAsync(ClaimDueSql, () => new SqlParameter("@batch", BatchSize), ct).ConfigureAwait(false))
-            .Count(o => o.Done);
+    {
+        var due = await db.Database
+            .SqlQueryRaw<long>(DueSql, new SqlParameter("@batch", BatchSize), new SqlParameter("@now", clock.UtcNow))
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        var done = 0;
+        foreach (var id in due)
+        {
+            if (await DispatchAsync(id, force: false, ct).ConfigureAwait(false) is { Done: true })
+            {
+                done++;
+            }
+        }
+
+        return done;
+    }
 
     /// <summary>Deletes dispatched intents older than <see cref="Retention"/>, in portions.</summary>
     /// <param name="ct">Cancellation token.</param>
@@ -171,112 +188,123 @@ public sealed partial class RecalcOutbox(
         return total;
     }
 
-    private async Task<IReadOnlyList<RecalcIntentOutcome>> DispatchAsync(
-        string claimSql, Func<SqlParameter> bind, CancellationToken ct)
+    /// <summary>Dispatches one intent in its own scope; throws only when <paramref name="ct"/> is cancelled.</summary>
+    /// <returns>The handler outcome; <c>null</c> — not claimed.</returns>
+    private async Task<RecalcIntentOutcome?> DispatchAsync(long id, bool force, CancellationToken ct)
     {
-        // Quartz: no transaction — enqueue, then mark. Database: claim + enqueues + mark commit together.
-        if (!jobs.EnlistsInCallerTransaction || db.Database.CurrentTransaction is not null)
-        {
-            return await CycleAsync(claimSql, bind, ct).ConfigureAwait(false);
-        }
-
-        List<Claimed> claimed = [];
+        Claimed? claimed = null;
+        RecalcIntentOutcome? outcome = null;
         try
         {
-            IReadOnlyList<RecalcIntentOutcome> outcomes = [];
-            await uow.ExecuteInTransactionAsync(
-                    async token => outcomes = await CycleAsync(claimSql, bind, token, claimed).ConfigureAwait(false), ct)
-                .ConfigureAwait(false);
-            return outcomes;
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException and not OutOfMemoryException && claimed.Count > 0)
-        {
-            // The whole batch rolled back: intent by intent, each in its own transaction.
-            LogBatchFailed(_logger, claimed.Count, ex);
-            var outcomes = new List<RecalcIntentOutcome>();
-            foreach (var row in claimed.ToList())
+            await using var scope = scopes.CreateAsyncScope();
+            var context = scope.ServiceProvider.GetRequiredService<EcrDbContext>();
+
+            // Assigned from scratch: the execution strategy may run it again after a transient failure.
+            async Task RunAsync(CancellationToken token)
             {
-                try
+                outcome = null;
+                claimed = await ClaimAsync(context, id, force, token).ConfigureAwait(false);
+                if (claimed is not { } row)
                 {
-                    await uow.ExecuteInTransactionAsync(
-                            async token => outcomes.AddRange(await CycleAsync(
-                                ClaimOneSql, () => new SqlParameter("@id", row.Id), token).ConfigureAwait(false)),
-                            ct)
+                    return;
+                }
+
+                var handler = scope.ServiceProvider.GetServices<IRecalcIntentHandler>().FirstOrDefault(h => h.Kind == row.Kind)
+                    ?? throw new InvalidOperationException($"No handler for recalculation intent kind '{row.Kind}'.");
+                outcome = await handler.DispatchAsync(row.PayloadJson, token).ConfigureAwait(false);
+                if (outcome.Done)
+                {
+                    await MarkDispatchedAsync(context, id, outcome.ClosedReason, token).ConfigureAwait(false);
+                }
+                else
+                {
+                    // What the handler did enqueue stays (reported to the caller); the retry coalesces with it.
+                    await MarkFailedAsync(context, row, "The handler did not enqueue every job of the intent.", token)
                         .ConfigureAwait(false);
                 }
-                catch (Exception one) when (one is not OperationCanceledException and not OutOfMemoryException)
-                {
-                    await MarkFailedAsync(row, one.Message, ct).ConfigureAwait(false);
-                }
             }
 
-            return outcomes;
-        }
-    }
-
-    private async Task<IReadOnlyList<RecalcIntentOutcome>> CycleAsync(
-        string claimSql, Func<SqlParameter> bind, CancellationToken ct, List<Claimed>? claimedSink = null)
-    {
-        var now = clock.UtcNow;
-        var claimed = await db.Database
-            .SqlQueryRaw<Claimed>(claimSql, bind(), new SqlParameter("@now", now), new SqlParameter("@lease", now + Lease))
-            .ToListAsync(ct)
-            .ConfigureAwait(false);
-        claimedSink?.Clear();
-        claimedSink?.AddRange(claimed);
-
-        var outcomes = new List<RecalcIntentOutcome>(claimed.Count);
-        var done = new List<long>(claimed.Count);
-        foreach (var row in claimed)
-        {
-            RecalcIntentOutcome outcome;
-            string? error;
-            try
+            if (scope.ServiceProvider.GetRequiredService<IBackgroundJobScheduler>().EnlistsInCallerTransaction)
             {
-                var handler = handlers.FirstOrDefault(h => h.Kind == row.Kind)
-                    ?? throw new InvalidOperationException($"No handler for recalculation intent kind '{row.Kind}'.");
-                outcome = await handler.DispatchAsync(row.PayloadJson, ct).ConfigureAwait(false);
-                error = outcome.Done ? null : "The handler did not enqueue every job of the intent.";
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException and not OutOfMemoryException)
-            {
-                outcome = new RecalcIntentOutcome(false);
-                error = ex.Message;
-            }
-
-            outcomes.Add(outcome);
-            if (error is null)
-            {
-                done.Add(row.Id);
+                await scope.ServiceProvider.GetRequiredService<IUnitOfWork>().ExecuteInTransactionAsync(RunAsync, ct).ConfigureAwait(false);
             }
             else
             {
-                await MarkFailedAsync(row, error, ct).ConfigureAwait(false);
+                await RunAsync(ct).ConfigureAwait(false);
             }
-        }
 
-        if (done.Count > 0)
+            if (outcome?.ClosedReason is { } reason)
+            {
+                LogClosed(_logger, id, claimed!.Kind, reason);
+            }
+
+            return outcome;
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested && ex is not OutOfMemoryException)
         {
-            await db.Database
-                .ExecuteSqlRawAsync(
-                    MarkDispatchedSql,
-                    [new SqlParameter("@now", clock.UtcNow), new SqlParameter("@ids", JsonSerializer.Serialize(done))],
-                    ct)
-                .ConfigureAwait(false);
+            await RecordFailureAsync(id, claimed, ex, ct).ConfigureAwait(false);
+            return claimed is null ? null : new RecalcIntentOutcome(false);
         }
-
-        return outcomes;
     }
 
-    private async Task MarkFailedAsync(Claimed row, string error, CancellationToken ct)
+    /// <summary>
+    /// The «failed» mark after the attempt is over, in a fresh scope: the context of the attempt may be broken. A failure here
+    /// is only logged — the intent is still pending (Database: the claim is rolled back; Quartz: its lease expires).
+    /// </summary>
+    private async Task RecordFailureAsync(long id, Claimed? claimed, Exception failure, CancellationToken ct)
     {
-        var text = error.Length > RecalcOutboxItem.ErrorMaxLength ? error[..RecalcOutboxItem.ErrorMaxLength] : error;
-        await db.Database
+        if (claimed is null)
+        {
+            LogClaimFailed(_logger, id, failure);
+            return;
+        }
+
+        try
+        {
+            await using var scope = scopes.CreateAsyncScope();
+            await MarkFailedAsync(
+                    scope.ServiceProvider.GetRequiredService<EcrDbContext>(), claimed, failure.GetBaseException().Message, ct)
+                .ConfigureAwait(false);
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested && ex is not OutOfMemoryException)
+        {
+            LogMarkFailed(_logger, id, claimed.Kind, failure.Message, ex);
+        }
+    }
+
+    private async Task<Claimed?> ClaimAsync(EcrDbContext context, long id, bool force, CancellationToken ct)
+    {
+        var now = clock.UtcNow;
+        var rows = await context.Database
+            .SqlQueryRaw<Claimed>(
+                ClaimSql, new SqlParameter("@id", id), new SqlParameter("@now", now), new SqlParameter("@lease", now + Lease),
+                new SqlParameter("@force", force))
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        return rows.SingleOrDefault();
+    }
+
+    private Task<int> MarkDispatchedAsync(EcrDbContext context, long id, string? reason, CancellationToken ct)
+        => context.Database.ExecuteSqlRawAsync(
+            MarkDispatchedSql,
+            [
+                new SqlParameter("@id", id), new SqlParameter("@now", clock.UtcNow),
+                new SqlParameter("@reason", System.Data.SqlDbType.NVarChar, RecalcOutboxItem.ErrorMaxLength)
+                    { Value = reason is null ? DBNull.Value : Truncate(reason) },
+            ],
+            ct);
+
+    private async Task MarkFailedAsync(EcrDbContext context, Claimed row, string error, CancellationToken ct)
+    {
+        var text = Truncate(error);
+        var now = clock.UtcNow;
+        await context.Database
             .ExecuteSqlRawAsync(
                 MarkFailedSql,
                 [
-                    new SqlParameter("@id", row.Id), new SqlParameter("@attempts", row.Attempts),
-                    new SqlParameter("@available", clock.UtcNow + BackoffAfter(row.Attempts)), new SqlParameter("@error", text),
+                    new SqlParameter("@id", row.Id), new SqlParameter("@attempts", row.Attempts), new SqlParameter("@now", now),
+                    new SqlParameter("@available", now + BackoffAfter(row.Attempts)), new SqlParameter("@error", text),
+                    new SqlParameter("@max", RecalcOutboxItem.ErrorMaxLength),
                 ],
                 ct)
             .ConfigureAwait(false);
@@ -290,16 +318,23 @@ public sealed partial class RecalcOutbox(
         }
     }
 
+    private static string Truncate(string text)
+        => text.Length > RecalcOutboxItem.ErrorMaxLength ? text[..RecalcOutboxItem.ErrorMaxLength] : text;
+
     /// <summary>A claimed intent (columns of the claim <c>OUTPUT</c>).</summary>
     private sealed record Claimed(long Id, string Kind, string PayloadJson, int Attempts);
 
     [LoggerMessage(Level = LogLevel.Warning,
-        Message = "Recalculation intent {IntentId}: the fast path after the commit failed; the dispatcher retries it.")]
-    private static partial void LogFastPathFailed(ILogger logger, long intentId, Exception exception);
+        Message = "Recalculation intent {IntentId} could not be claimed; the dispatcher retries it.")]
+    private static partial void LogClaimFailed(ILogger logger, long intentId, Exception exception);
 
     [LoggerMessage(Level = LogLevel.Warning,
-        Message = "Recalculation outbox: a batch of {Count} intents rolled back as a whole; dispatching them one by one.")]
-    private static partial void LogBatchFailed(ILogger logger, int count, Exception exception);
+        Message = "Recalculation intent {IntentId} ({Kind}) failed: {Error}. The failure could not be recorded; the intent stays pending.")]
+    private static partial void LogMarkFailed(ILogger logger, long intentId, string kind, string error, Exception exception);
+
+    [LoggerMessage(Level = LogLevel.Information,
+        Message = "Recalculation intent {IntentId} ({Kind}) closed without a recalculation: {Reason}.")]
+    private static partial void LogClosed(ILogger logger, long intentId, string kind, string reason);
 
     [LoggerMessage(Level = LogLevel.Warning,
         Message = "Recalculation intent {IntentId} ({Kind}) attempt {Attempts} failed: {Error}. It is retried after a backoff.")]

@@ -6,7 +6,6 @@ using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
-using NSubstitute;
 using Xunit;
 
 namespace Ecr.Infrastructure.Tests.Jobs;
@@ -137,11 +136,7 @@ public sealed partial class RecalcOutboxTests
 
     private RecalcOutbox IsolationOutbox(
         EcrDbContext db, TestClock clock, bool enlist, Func<EcrDbContext, string, Task> handle, IInterceptor? interceptor = null)
-    {
-        var jobs = Substitute.For<IBackgroundJobScheduler>();
-        jobs.EnlistsInCallerTransaction.Returns(enlist);
-        return new RecalcOutbox(db, new UnitOfWork(db), jobs, [new KeyHandler(db, handle)], clock);
-    }
+        => new(db, Scopes(enlist, context => new KeyHandler(context, handle), interceptor), clock);
 
     /// <summary>Handler over the context of the dispatch; the intent payload is its key.</summary>
     private sealed class KeyHandler(EcrDbContext db, Func<EcrDbContext, string, Task> handle) : IRecalcIntentHandler

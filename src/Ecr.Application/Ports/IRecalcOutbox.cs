@@ -7,7 +7,8 @@ namespace Ecr.Application.Ports;
 /// <param name="Kind">Handler name (<see cref="IRecalcIntentHandler.Kind"/>), at most 40 characters.</param>
 /// <param name="DedupKey">
 /// Merge key, at most 200 characters: a pending, unclaimed intent of the same kind and key absorbs this one, so it must
-/// identify everything the payload decides.
+/// identify everything the payload decides. ⛔ Same kind and key = the same work: the dispatcher also closes a failed intent
+/// when a newer one with its key is waiting.
 /// </param>
 /// <param name="PayloadJson">Kind-specific payload (JSON).</param>
 public sealed record RecalcIntent(string Kind, string DedupKey, string PayloadJson);
@@ -21,7 +22,16 @@ public readonly record struct RecalcIntentRef(long Id);
 /// <c>true</c> — every job of the intent is enqueued, the intent is dispatched; <c>false</c> — retry it later (backoff).
 /// </param>
 /// <param name="Detail">Kind-specific result for the fast path (e.g. what a methodology publish queued); may be <c>null</c>.</param>
-public sealed record RecalcIntentOutcome(bool Done, object? Detail = null);
+/// <param name="ClosedReason">
+/// With <paramref name="Done"/> = <c>true</c>: nothing was enqueued and never will be (the target is deleted or archived); the
+/// reason stays in <c>ops.RecalcOutbox.LastError</c>. <c>null</c> — dispatched normally.
+/// </param>
+public sealed record RecalcIntentOutcome(bool Done, object? Detail = null, string? ClosedReason = null)
+{
+    /// <summary>Closes the intent without a recalculation.</summary>
+    /// <param name="reason">Why, for the admin.</param>
+    public static RecalcIntentOutcome Closed(string reason) => new(true, null, reason);
+}
 
 /// <summary>Turns one kind of intent into ordinary (coalesced) recalculation jobs.</summary>
 /// <remarks>
