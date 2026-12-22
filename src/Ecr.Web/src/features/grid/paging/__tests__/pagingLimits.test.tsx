@@ -2,7 +2,7 @@ import { setFlagsFromString } from 'node:v8';
 import { runInNewContext } from 'node:vm';
 import { Profiler, type ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, renderHook, waitFor } from '@testing-library/react';
+import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ColumnDto, PatchCellsRequest, RowDto, TableSliceDto } from '@/api/types';
 import { compactSlice } from '../../sliceFetch';
@@ -173,6 +173,8 @@ describe('what is kept in memory', () => {
       }
       await later(100);
       unmount();
+      // testing-library keeps every mounted root (and its last result) until this: 0.4 MB a cycle that is not the page's.
+      cleanup();
       apiFetch.mockClear();
       gc();
       heap.push(Math.round(process.memoryUsage().heapUsed / 1e5) / 10);
@@ -197,6 +199,18 @@ describe('what is kept in memory', () => {
     storePage(client, At, pageDto(100, PageRows, Total));
     expect(loadedSliceOf(client, At)).not.toBe(first);
     expect(loadedSliceOf(client, At)?.rows).toHaveLength(200);
+  });
+
+  it('a page read again holds its rows once: the first answer is let go', async () => {
+    const client = newClient();
+    storeOpened(client, At, frameOf(Total, PageRows), null);
+    const first = new WeakRef(storePage(client, At, pageDto(0, PageRows, Total)) ?? {});
+    storePage(client, At, pageDto(0, PageRows, Total));
+    setFlagsFromString('--expose_gc');
+    await later(20);
+    (runInNewContext('gc') as () => void)();
+
+    expect(first.deref()).toBeUndefined();
   });
 
   it('the marks of a query view leave with the grid', async () => {

@@ -74,7 +74,7 @@ function changedByOther(rowKey: string, value: string): void {
 function sliceOf(rowKeys: readonly string[]): TableSliceDto {
   return {
     cellConfirmations: confirmations, cellPermissions: {}, periodKey: Period, tableInstanceId: 1,
-    ...(manual.length === 0 ? {} : { formulaOverride: { editableRows: [], manualCells: Object.fromEntries(manual.filter((key) => rowKeys.includes(key.split(':')[0] ?? '')).map((key) => [key, { formulaValue: '1', manualValue: '2', changedAt: null, changedBy: null }])) } }),
+    ...(manual.length === 0 ? {} : { formulaOverride: { canOverride: true, overridableColumns: ['V'], overridableCells: [], manualCells: Object.fromEntries(manual.filter((key) => rowKeys.includes(key.split(':')[0] ?? '')).map((key) => [key, { reason: 'a', setBy: 'x', setAt: '2026-09-30T10:00:00Z' }])) } }),
     columns: [{
       id: 1, code: 'V', header: 'Value', dataType: 'Decimal', defaultValue: null, displayFormat: null, isReadOnly: false,
       isRequired: false, isRequiredByMethodology: false, lookupRegistryDefId: null, ordinal: 1, unitId: null, unitSymbol: null,
@@ -434,6 +434,8 @@ describe('DocumentGrid, a long table: every save says which value the person saw
     await scrollTo(479);
     await wait(200);
     const before = pagesAsked.length;
+    fireEvent.click(document.querySelector('[data-grid-view-menu]') as HTMLElement);
+    await waitFor(() => expect(document.querySelector('[data-manual-only-toggle]')).not.toBeNull());
     fireEvent.click(document.querySelector('[data-manual-only-toggle]') as HTMLElement);
     await waitFor(() => expect(props.source?.map((row) => row.__rowKey)).toEqual(['R4', 'R480']));
     await act(async () => {
