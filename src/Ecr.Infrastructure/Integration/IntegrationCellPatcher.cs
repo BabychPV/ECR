@@ -740,7 +740,7 @@ public sealed class IntegrationCellPatcher(
             : (await db.ApprovalStates.AsNoTracking().ExceptWorkflowNone(db)
                 .Where(a => a.DocumentId == documentId && a.SheetDefId == sheetDefId && a.SheetCopyId == null
                             && monthOwners.Contains(a.PeriodKey)
-                            && (a.Status == DocumentStatus.Submitted || a.Status == DocumentStatus.Approved))
+                            && SourceMonthRule.KeepingStates.Contains(a.Status))
                 .Select(a => a.PeriodKey)
                 .ToListAsync(ct)
                 .ConfigureAwait(false))

@@ -5,6 +5,7 @@ using Ecr.Application.Documents;
 using Ecr.Application.Errors;
 using Ecr.Application.Integration.SourceEvents;
 using Ecr.Application.Ports;
+using Ecr.Application.Security;
 using Ecr.Application.Sources;
 using Ecr.Domain.Abstractions;
 using Ecr.Domain.Entities.External;
@@ -1606,7 +1607,7 @@ public sealed partial class SourceEventSyncJob(
                 SELECT Status, 0 AS Rank FROM wf.ApprovalState
                  WHERE @sheet IS NOT NULL AND DocumentId = @document AND SheetDefId = @sheet AND PeriodKey = @period
                    AND SheetCopyId IS NULL -- RS: події джерел пишуть лише в оригінал; стан копії його не замикає
-                   AND Status IN (@submitted, @approved)
+                   AND Status IN ({SourceMonthRule.KeepingStatesSql})
                 UNION ALL
                 SELECT a.Status, 1 FROM wf.ApprovalState AS a WITH (HOLDLOCK)
                  WHERE @yearTable IS NOT NULL AND a.DocumentId = @document AND a.Status = @approved
@@ -1662,7 +1663,6 @@ public sealed partial class SourceEventSyncJob(
         command.Parameters.Add("@added", System.Data.SqlDbType.TinyInt).Value = (byte)RowChangeAction.Added;
         command.Parameters.Add("@open", System.Data.SqlDbType.TinyInt).Value = (byte)PeriodState.Open;
         command.Parameters.Add("@grace", System.Data.SqlDbType.TinyInt).Value = (byte)PeriodState.Grace;
-        command.Parameters.Add("@submitted", System.Data.SqlDbType.TinyInt).Value = (byte)DocumentStatus.Submitted;
         command.Parameters.Add("@approved", System.Data.SqlDbType.TinyInt).Value = (byte)DocumentStatus.Approved;
 
         await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);

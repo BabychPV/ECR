@@ -1,10 +1,13 @@
 // src/Ecr.Infrastructure/Jobs/MaterializationScheduler.cs
+using Ecr.Application.Permits.Bindings;
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.External;
 using Ecr.Domain.Enums;
 using Ecr.Domain.Errors;
 using Ecr.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Ecr.Infrastructure.Jobs;
 
@@ -23,14 +26,18 @@ namespace Ecr.Infrastructure.Jobs;
 /// закриває.
 /// </para>
 /// </remarks>
-public sealed class MaterializationScheduler(
+public sealed partial class MaterializationScheduler(
     EcrDbContext db,
     IBackgroundJobScheduler jobs,
     IRowStore? rowStore = null,
 
     // Whether the installation keeps the values of ALL tables with months in columns once a year (the old flag).
-    IMonthColumnRouter? monthRouter = null) : IMaterializationScheduler
+    IMonthColumnRouter? monthRouter = null,
+    IPermitBindingService? permits = null,
+    ILogger<MaterializationScheduler>? logger = null) : IMaterializationScheduler
 {
+    private readonly ILogger _logger = (ILogger?)logger ?? NullLogger.Instance;
+
     /// <summary>Стеля пар «документ + період» для заведення екземплярів за один перехід.</summary>
     private const int MaxEnsured = 1000;
 

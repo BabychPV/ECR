@@ -4023,7 +4023,7 @@ public sealed partial class PatchCellsHandler(
         RequestContext context, Dictionary<int, DocumentStatus> lockedStatuses,
         Dictionary<(int SheetDefId, long? CopyId, int Period), DocumentStatus> readerStatuses)
     {
-        if (context.IntegrationOwnerMonths.Any(p => lockedStatuses[p] is DocumentStatus.Submitted or DocumentStatus.Approved)
+        if (context.IntegrationOwnerMonths.Any(p => SourceMonthRule.Keeps(lockedStatuses[p]))
             || context.IntegrationShared.Exists(shared =>
                 context.IntegrationSharedMonths.Any(p => DependentMonthsRule.Blocks(lockedStatuses[p])
                                                          && shared.OlderApprovals?.Contains((context.Table.SheetDefId, p)) != true)
