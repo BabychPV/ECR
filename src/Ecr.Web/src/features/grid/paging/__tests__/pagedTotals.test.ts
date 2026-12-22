@@ -5,7 +5,7 @@ import type { PatchCellsRequest, PatchCellsResponse, TableSliceDto } from '@/api
 import { applyPatchLocally } from '../../cellPatchRequest';
 import type { SliceFrame } from '../pageFetch';
 import { storeOpened } from '../pageCache';
-import { createPagedTotals, TotalsRetryMs, TotalsTimeoutMs, type TotalsStatus } from '../pagedTotals';
+import { createPagedTotals, tableTotals, TotalsRetryMs, TotalsTimeoutMs, type TotalsSource, type TotalsStatus } from '../pagedTotals';
 import { At, client as newClient } from './paging.fixtures';
 
 /**
@@ -34,7 +34,7 @@ const None = new Map<string, never>();
 
 let client: QueryClient;
 let states: TotalsStatus[];
-const engine = () => createPagedTotals(client, 1, At, (status) => states.push(status));
+const engine = (source: Partial<TotalsSource> = {}) => createPagedTotals(client, At, { ...tableTotals(1, At), ...source }, (status) => states.push(status));
 const tick = (ms: number) => vi.advanceTimersByTimeAsync(ms);
 
 beforeEach(() => {
@@ -86,6 +86,32 @@ describe('server totals of a long table', () => {
     const pending = (value: unknown) => new Map([['r1:QTY', { rowKey: 'r1', columnCode: 'QTY', value }]]);
     expect(totals.view(slice, pending('11'), None).get('QTY')).toEqual({ sum: '100.5', count: 9 });
     expect(totals.view(slice, pending(''), None).get('QTY')).toEqual({ sum: '89.5', count: 8 });
+  });
+
+  it('a filtered view: the totals that came with the rows are shown without a request, own edits of rows outside it are no part of them', async () => {
+    const inside = engine({ seed: answer(version(6)) });
+    inside.ask(frame);
+    save('12', version(7));
+    expect(states).toEqual(['ready']);
+    expect(inside.view(slice, None, None).get('QTY')?.sum).toBe('101.5');
+    const pending = new Map([['r1:QTY', { rowKey: 'r1', columnCode: 'QTY', value: '13' }]]);
+    const outside = engine({ seed: answer(version(6)), covers: () => false });
+    outside.ask(frame);
+    expect(outside.view(slice, pending, None).get('QTY')?.sum).toBe('100');
+    expect(apiFetch).not.toHaveBeenCalled();
+  });
+
+  it('a filtered view not settled when it was applied is asked again; rows that are no longer the ones on the screen give no totals', async () => {
+    const read = vi.fn().mockResolvedValueOnce(answer(version(6))).mockResolvedValueOnce(null);
+    const totals = engine({ seed: answer(null, '777'), read });
+    totals.ask(frame);
+    expect(states).toEqual([]);
+    await tick(TotalsRetryMs[0]);
+    expect(states).toEqual(['ready']);
+    totals.ask({});
+    await tick(600_000);
+    expect(states.at(-1)).toBe('unavailable');
+    expect(read).toHaveBeenCalledTimes(2);
   });
 
   it('watermark null: the settled totals and own deltas stay, asked again after growing pauses, not in a loop', async () => {

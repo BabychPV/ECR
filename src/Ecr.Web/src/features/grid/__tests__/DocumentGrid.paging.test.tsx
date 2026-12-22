@@ -19,6 +19,7 @@ import { compactSlice } from '../sliceFetch';
  * → red 2; open a small table with two requests → red 3.
  */
 interface GridProps {
+  columns?: { prop?: string }[];
   readonly?: boolean;
   source?: { __rowKey?: string }[];
   pinnedBottomSource?: unknown[];
@@ -69,7 +70,7 @@ const json = (body: unknown): Response =>
   new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
 
 /** The paging server of a `total`-row table: open (frame + first rows) and pages by position. */
-function stubPagingServer(total: number, totals: () => Promise<Response> = () => Promise.resolve(json([]))): string[] {
+function stubPagingServer(total: number, totals: () => Promise<Response> = () => Promise.resolve(json([])), hasRowLabels?: boolean): string[] {
   const requested: string[] = [];
   vi.stubGlobal(
     'fetch',
@@ -79,7 +80,7 @@ function stubPagingServer(total: number, totals: () => Promise<Response> = () =>
       const open = /\/tables\/1\/compact\?rows=(\d+)$/.exec(url);
       if (open !== null) {
         const rows = Math.min(total, Number(open[1]), PageRows);
-        return json({ ...compactSlice(sliceOf(0, rows)), totalRows: total, rowsetToken: 't1', paging: { cellBudget: 0, minRows: 0, maxRows: 2000, pageRows: PageRows } });
+        return json({ ...compactSlice(sliceOf(0, rows)), totalRows: total, rowsetToken: 't1', ...(hasRowLabels === undefined ? {} : { hasRowLabels }), paging: { cellBudget: 0, minRows: 0, maxRows: 2000, pageRows: PageRows } });
       }
       const page = /\/tables\/1\/rows\?from=(\d+)&count=(\d+)&rowset=t1$/.exec(url);
       if (page !== null) {
@@ -239,6 +240,14 @@ describe('DocumentGrid: paging (DESIGN-doc-server-paging PR 2)', () => {
 
     // A re-read of the sheet (recalculation, Refresh) ends without waiting for the totals.
     await act(() => client.invalidateQueries({ queryKey: ['table-slice'] }));
+  });
+
+  it('the label column is there from the first screen when the server says some row has a label, wherever it is', async () => {
+    stubPagingServer(Total, undefined, true);
+    renderGrid(new QueryClient({ defaultOptions: { queries: { retry: false } } }));
+    await waitFor(() => expect(screen.getByTestId('revogrid-stub').dataset.rows).toBe(String(Total)));
+
+    expect(lastProps().columns?.map((column) => column.prop)).toEqual(['__rowLabel', 'V']);
   });
 
   it('server totals are shown for the whole table, not for the loaded rows', async () => {

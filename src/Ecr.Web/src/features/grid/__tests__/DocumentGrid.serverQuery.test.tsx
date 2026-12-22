@@ -61,7 +61,9 @@ const labels = new Map<string, string>();
 let queryAnswer: (body: TableQuery) => Response | Promise<Response>;
 let requests: { url: string; body: unknown }[] = [];
 const json = (body: unknown, status = 200): Response => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
-const found = (order = ViewOrder): Response => json({ viewToken: 'v1:x', matched: order.length, total: Total, rowKeys: order, groups: [] });
+const Settled = 'AAAAAAAAAAk=';
+const found = (order = ViewOrder, sum = '62750', watermark: string | null = Settled): Response =>
+  json({ viewToken: 'v1:x', matched: order.length, total: Total, rowKeys: order, groups: [], totals: { V: { sum, count: order.length } }, watermark });
 
 function sliceOf(keys: readonly string[]): TableSliceDto {
   return {
@@ -104,7 +106,7 @@ beforeEach(() => {
       const open = /\/tables\/1\/compact\?rows=(\d+)$/.exec(url);
       if (open !== null) {
         const keys = Array.from({ length: Math.min(Number(open[1]), PageRows) }, (_, i) => keyOf(i));
-        return Promise.resolve(json({ ...compactSlice(sliceOf(keys)), ...paging, paging: { cellBudget: 0, minRows: 0, maxRows: 2000, pageRows: PageRows } }));
+        return Promise.resolve(json({ ...compactSlice(sliceOf(keys)), ...paging, hasRowLabels: labels.size > 0, paging: { cellBudget: 0, minRows: 0, maxRows: 2000, pageRows: PageRows } }));
       }
       const page = /\/tables\/1\/rows\?from=(\d+)&count=(\d+)/.exec(url);
       if (page !== null) {
@@ -116,6 +118,9 @@ beforeEach(() => {
         return Promise.resolve(json({ from: null, page: pageOf(keys), ...paging, rowsetChanged: false }));
       }
       if (url.endsWith('/tables/1/query')) return Promise.resolve(queryAnswer(body as TableQuery));
+      if (url.endsWith('/columns/S/distinct') && body !== null) {
+        return Promise.resolve(json({ values: [{ value: '5', label: 'Kerosene', count: 1 }], truncated: false, totalDistinct: 1, cap: 2 }));
+      }
       if (url.endsWith('/columns/S/distinct')) {
         return Promise.resolve(json({ values: [{ value: '4', label: 'Diesel', count: 7 }, { value: '', label: null, count: 2 }], truncated: true, totalDistinct: 900, cap: 2 }));
       }
@@ -169,8 +174,9 @@ describe('DocumentGrid: filter and sort of a table longer than one page', () => 
     const byKeys = asked('/rows/by-keys').map((item) => (item.body as { rowKeys: string[] }).rowKeys);
     expect(byKeys[0]).toEqual(ViewOrder.slice(0, PageRows));
     expect(byKeys.flat()).not.toContain('R2');
-    // The whole table's totals are never shown as the filter's.
-    expect(props.pinnedBottomSource).toEqual([expect.objectContaining({ V: '' })]);
+    // The totals are of the filtered rows, and the row above the numbers says so.
+    await waitFor(() => expect(props.pinnedBottomSource).toEqual([expect.objectContaining({ V: '62750', S: expect.stringContaining('shown=250') as string })]));
+    expect(screen.getByTestId('grid-status-shown-sum').textContent).toContain('62');
 
     fireEvent.click(document.querySelector('[data-tq-clear]') as HTMLElement);
     await waitFor(() => expect(shownKeys()).toEqual(['R1', 'R2', 'R3']));
@@ -192,11 +198,14 @@ describe('DocumentGrid: filter and sort of a table longer than one page', () => 
     await waitFor(() => expect(props.source).toHaveLength(249));
     expect(shownKeys(198, 199)).toEqual(['R104']);
 
-    queryAnswer = () => found(['R7']);
+    await waitFor(() => expect(props.pinnedBottomSource).toEqual([expect.objectContaining({ V: '62750' })]));
+    queryAnswer = () => found(['R7'], '7');
     await act(() => client.invalidateQueries({ queryKey: ['table-slice'] }));
+    await waitFor(() => expect(asked('/query')).toHaveLength(2));
     await pause(200);
-    // ⛔ Fixed until «Refresh»: a recalculation re-reads rows, never the filter.
-    expect(asked('/query')).toHaveLength(1);
+    // ⛔ Fixed until «Refresh»: a recalculation re-reads the rows and asks for the TOTALS again, the filter's rows stay. Totals of
+    // other rows than those on the screen are not shown.
+    expect(props.pinnedBottomSource).toEqual([expect.objectContaining({ V: '', S: '⟦grid.totalsUnavailable⟧' })]);
     expect(props.source).toHaveLength(249);
     expect(shownKeys(198, 199)).toEqual(['R104']);
   });
@@ -314,6 +323,33 @@ describe('DocumentGrid: filter and sort of a table longer than one page', () => 
     expect(shownKeys(150, 151)).toEqual(['']);
     expect(fill([0, 150])).toBe(true);
     expect(notes.warnings).toEqual(['⟦grid.rowLoading⟧']);
+  });
+
+  it('totals of the filter follow a recalculation when its rows are the same', async () => {
+    store(AboveTen);
+    const client = await show();
+    await waitFor(() => expect(props.pinnedBottomSource).toEqual([expect.objectContaining({ V: '62750' })]));
+    queryAnswer = () => found([...ViewOrder].reverse(), '62751');
+    await act(() => client.invalidateQueries({ queryKey: ['table-slice'] }));
+    await waitFor(() => expect(props.pinnedBottomSource).toEqual([expect.objectContaining({ V: '62751' })]));
+    expect(shownKeys(0, 1)).toEqual(['R500']);
+  });
+
+  it('a search in the value list asks the server after a pause, once, and keeps what is ticked', async () => {
+    await show();
+    fireEvent.click(screen.getByText('⟦grid.query.add⟧'));
+    fireEvent.click(await screen.findByText('H-S'));
+    fireEvent.click(await screen.findByLabelText('Diesel (7)'));
+    const input = document.querySelector<HTMLInputElement>('[data-tq-value-search]') as HTMLInputElement;
+    for (const value of ['k', 'ke', 'ker']) fireEvent.change(input, { target: { value } });
+
+    expect(await screen.findByLabelText('Kerosene (1)')).toBeTruthy();
+    // In the body, never in the address: the text may be document data.
+    expect(asked('/distinct').map((item) => item.body)).toEqual([null, { search: 'ker' }]);
+    const ticked = screen.getByLabelText<HTMLInputElement>('Diesel');
+    expect(ticked.checked).toBe(true);
+    fireEvent.click(document.querySelector('[data-tq-apply]') as HTMLElement);
+    await waitFor(() => expect(asked('/query').map((item) => item.body)).toEqual([{ filters: [{ col: 'S', op: 'in', vs: ['4'] }], sort: [] }]));
   });
 
   it('the set filter list is the server\'s: values of the whole column, «showing N of M»', async () => {
