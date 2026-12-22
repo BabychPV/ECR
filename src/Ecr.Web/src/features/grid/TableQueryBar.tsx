@@ -13,6 +13,7 @@ import {
   type QueryFilter,
   type TableQuery,
 } from './tableQuery';
+import { FilterButtonFace } from './FilterButtonFace';
 import './tableQueryBar.css';
 
 export interface TableQueryBarProps {
@@ -41,8 +42,6 @@ export interface TableQueryBarProps {
    * Not set — right after the button (tests of the bar alone).
    */
   readonly rowsRef?: RefObject<HTMLElement | null>;
-  /** Narrow toolbar: the button is an icon with the same name. */
-  readonly compact?: boolean;
 }
 
 interface Draft {
@@ -88,7 +87,7 @@ function valueText(filter: QueryFilter, column: ColumnDto | undefined, context: 
 }
 
 function TableQueryBarView(props: TableQueryBarProps): JSX.Element {
-  const { slice, query, onChange, shown, total, staleCount, onRefresh, onEscape, context, hiddenRow = null, onShowHiddenRow, onDismissHiddenRow, noMatch = false, rowsRef, compact = false } = props;
+  const { slice, query, onChange, shown, total, staleCount, onRefresh, onEscape, context, hiddenRow = null, onShowHiddenRow, onDismissHiddenRow, noMatch = false, rowsRef } = props;
   const [draft, setDraft] = useState<Draft | null>(null);
   const [search, setSearch] = useState('');
   const addRef = useRef<HTMLButtonElement>(null);
@@ -277,10 +276,12 @@ function TableQueryBarView(props: TableQueryBarProps): JSX.Element {
             aria-haspopup="dialog"
             aria-expanded={draft !== null}
             onKeyDown={onBarKeyDown}
-            {...(compact ? { 'aria-label': t('grid.query.add'), title: t('grid.query.add'), px: 'xs' } : {})}
+            className="ecr-tq-add"
+            aria-label={t('grid.query.add')}
+            title={t('grid.query.add')}
             onClick={() => { setSearch(''); setDraft(draft === null ? { index: -1, col: '', op: 'eq', v: '', v2: '', vs: [] } : null); }}
           >
-            {compact ? <FilterGlyph /> : t('grid.query.add')}
+            <FilterButtonFace />
           </Button>
         </Popover.Target>
         <Popover.Dropdown data-tq-editor="" role="dialog" aria-label={t('grid.query.editorLabel')}>
@@ -366,15 +367,6 @@ function TableQueryBarView(props: TableQueryBarProps): JSX.Element {
       </VisuallyHidden>
       {rowsRef === undefined ? rows : rowsPlace !== null && createPortal(rows, rowsPlace)}
     </>
-  );
-}
-
-/** A funnel; decorative — the button has its name. */
-function FilterGlyph(): JSX.Element {
-  return (
-    <svg width={14} height={14} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75} strokeLinejoin="round" aria-hidden="true" focusable="false">
-      <path d="M4 5h16l-6 8v6l-4-2v-4z" />
-    </svg>
   );
 }
 

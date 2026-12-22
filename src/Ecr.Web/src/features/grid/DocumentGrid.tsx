@@ -348,6 +348,7 @@ import type { GridBindingRequest } from '@/features/piBinding/GridBindingHost';
 import { can, MeQueryKey, type MeDto } from '@/shared/session/useSession';
 import { GridHeight } from '@/features/grid/gridFitHeight';
 import { useTableQueryState } from './tableQueryState';
+import { FilterButtonFace } from './FilterButtonFace';
 import { useTableQueryView, wholeTableOf } from './useTableQueryView';
 import type { QueryContext } from './tableQuery';
 import { isEmptyQuery, loadTableQueryEngine, nextSort, useTableQueryEngine } from './tableQueryBasics';
@@ -3705,8 +3706,8 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
         {baseView !== undefined && (
           <Suspense
             fallback={
-              <Button variant="default" data-disabled tabIndex={-1} aria-hidden="true" {...(narrowToolbar ? { w: 34, px: 0 } : {})}>
-                {narrowToolbar ? '' : t('grid.query.add')}
+              <Button variant="default" className="ecr-tq-add" data-disabled tabIndex={-1} aria-hidden="true">
+                <FilterButtonFace />
               </Button>
             }
           >
@@ -3725,7 +3726,6 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
               onDismissHiddenRow={dismissHiddenRow}
               noMatch={noFilterMatch}
               rowsRef={filterRowsRef}
-              compact={narrowToolbar}
             />
           </Suspense>
         )}

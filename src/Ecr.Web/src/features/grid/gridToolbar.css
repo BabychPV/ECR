@@ -9,6 +9,26 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--mantine-spacing-xs);
+  container-type: inline-size; /* «+ Filter» is an icon in a narrow toolbar, see below */
+}
+
+.ecr-tq-add-icon {
+  display: none;
+}
+
+/* All buttons of a table with «Add row» and the filter's words need ~810 px; at 1366 px with the table list open there are 772. */
+@container (max-width: 52rem) {
+  .ecr-tq-add {
+    padding-inline: var(--mantine-spacing-xs);
+  }
+
+  .ecr-tq-add-text {
+    display: none;
+  }
+
+  .ecr-tq-add-icon {
+    display: block;
+  }
 }
 
 .ecr-grid-toolbar-zone--rows {
