@@ -1,4 +1,5 @@
 using System.Data;
+using Ecr.Application.Calculations;
 using Ecr.Application.Documents;
 using Ecr.Application.Ports;
 using Microsoft.Data.SqlClient;
@@ -292,6 +293,12 @@ public sealed class AuditWriter(EcrDbContext db, StaleCountsEpoch? staleEpoch = 
     {
         ArgumentNullException.ThrowIfNull(change);
 
+        // fx-binding-change-marks-months: the cached marks of every month reload after the commit.
+        if (MarksMonths(change))
+        {
+            staleEpoch?.Invalidate(db);
+        }
+
         await using var command = CreateCommand();
         command.CommandText = """
             INSERT INTO aud.StructureChange
@@ -317,10 +324,19 @@ public sealed class AuditWriter(EcrDbContext db, StaleCountsEpoch? staleEpoch = 
     /// <summary>Structure change rows per one <c>INSERT</c>: 11 parameters per row, the SQL Server limit is 2100.</summary>
     private const int MaxStructureChangesPerBatch = 150;
 
+    private static bool MarksMonths(StructureChangeRecord change)
+        => change.EntityType == CalculationBindingChange.BindingEntityType
+           && CalculationBindingChange.MarkingMonths.Contains(change.Operation);
+
     /// <inheritdoc />
     public async Task WriteStructureChangesAsync(IReadOnlyList<StructureChangeRecord> changes, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(changes);
+
+        if (changes.Any(MarksMonths))
+        {
+            staleEpoch?.Invalidate(db);
+        }
 
         for (var offset = 0; offset < changes.Count; offset += MaxStructureChangesPerBatch)
         {

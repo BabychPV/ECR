@@ -1,4 +1,5 @@
 ﻿using System.Collections.Concurrent;
+using System.Runtime.CompilerServices;
 using Ecr.Domain.Abstractions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
@@ -124,7 +125,8 @@ internal sealed partial class StaleResultsMapCache(
 
     /// <summary>Рядок відбитка стану.</summary>
     public sealed record FingerprintRow(
-        long RunCount, long RunIdSum, int RunChecksum, long RegistryCount, int RegistryChecksum, long UseCount, long UseIdSum);
+        long RunCount, long RunIdSum, int RunChecksum, long RegistryCount, int RegistryChecksum, long UseCount, long UseIdSum,
+        long BindingChangeCount);
 
     /// <summary>Карти кожного автора періоду: <c>userId → (документ → відколи)</c>.</summary>
     private sealed record AuthorMaps(IReadOnlyDictionary<int, IReadOnlyDictionary<long, DateTime?>> ByUser);
@@ -310,7 +312,8 @@ internal sealed partial class StaleResultsMapCache(
 
     private static bool SameExceptRuns(FingerprintRow a, FingerprintRow b)
         => a.RegistryCount == b.RegistryCount && a.RegistryChecksum == b.RegistryChecksum
-           && a.UseCount == b.UseCount && a.UseIdSum == b.UseIdSum;
+           && a.UseCount == b.UseCount && a.UseIdSum == b.UseIdSum
+           && a.BindingChangeCount == b.BindingChangeCount;
 
     /// <summary>Актуальні прогони періоду: <c>Id → DocumentId</c> (дешевий запит: десятки-сотні рядків).</summary>
     private async Task<IReadOnlyDictionary<long, long?>?> LoadRunsAsync(int periodKey, CancellationToken ct)
@@ -705,7 +708,8 @@ internal sealed partial class StaleResultsMapCache(
     private static partial void LogOverflow(ILogger logger, int periodKey, int max);
 
     /// <summary>Частина відбитка по довідниках: глобальна, не залежить від періоду (кешується <see cref="RegistryFingerprintTtl"/>).</summary>
-    private sealed record RegistryPart(long RegistryCount, int RegistryChecksum, long UseCount, long UseIdSum);
+    private sealed record RegistryPart(
+        long RegistryCount, int RegistryChecksum, long UseCount, long UseIdSum, long BindingChangeCount);
 
     private sealed record RunPart(long RunCount, long RunIdSum, int RunChecksum);
 
@@ -738,7 +742,8 @@ internal sealed partial class StaleResultsMapCache(
         var registry = await RegistryPartAsync(ct).ConfigureAwait(false);
         return new FingerprintRow(
             run.RunCount, run.RunIdSum, run.RunChecksum,
-            registry.RegistryCount, registry.RegistryChecksum, registry.UseCount, registry.UseIdSum);
+            registry.RegistryCount, registry.RegistryChecksum, registry.UseCount, registry.UseIdSum,
+            registry.BindingChangeCount);
     }
 
     /// <summary>
@@ -767,13 +772,14 @@ internal sealed partial class StaleResultsMapCache(
             try
             {
                 var part = await db.Database
-                    .SqlQuery<RegistryPart>($"""
+                    .SqlQuery<RegistryPart>(FormattableStringFactory.Create($$"""
                         SELECT
                             (SELECT COUNT_BIG(*) FROM cfg.RegistryDef) AS RegistryCount,
                             (SELECT COALESCE(CHECKSUM_AGG(CHECKSUM(Id, DataChangedAt)), 0) FROM cfg.RegistryDef) AS RegistryChecksum,
                             (SELECT COUNT_BIG(*) FROM cfg.RegistryUse WHERE SourceKind = 1) AS UseCount,
-                            (SELECT COALESCE(SUM(CAST(Id AS bigint)), 0) FROM cfg.RegistryUse WHERE SourceKind = 1) AS UseIdSum
-                        """)
+                            (SELECT COALESCE(SUM(CAST(Id AS bigint)), 0) FROM cfg.RegistryUse WHERE SourceKind = 1) AS UseIdSum,
+                            {{StaleBindingChanges.Count}} AS BindingChangeCount
+                        """))
                     .SingleAsync(ct)
                     .ConfigureAwait(false);
                 holder.Entry = new RegistryEntry(part, clock!.UtcNow, epochNow);
