@@ -1,0 +1,59 @@
+-- METH:binding-change-marks ── ru/kz: names of the changes of a binding of a published methodology; en - below ──
+INSERT INTO #I18N ([Key], Lang, Val)
+SELECT v.[Key], v.Lang, v.Val
+  FROM (VALUES
+    (N'audit.operationLabel.CreatePublished', N'ru', N'Создание (методика опубликована)'),
+    (N'audit.operationLabel.CreatePublished', N'kz', N'Құру (әдістеме жарияланған)'),
+    (N'audit.operationLabel.UpdatePublished', N'ru', N'Изменение (методика опубликована)'),
+    (N'audit.operationLabel.UpdatePublished', N'kz', N'Өзгерту (әдістеме жарияланған)'),
+    (N'err.ECR-CALC-0422.bindingChangesApproved', N'ru', N'Привязка выхода «{outputCode}» к столбцу «{columnCode}» не сохранена: она изменила бы уже утверждённые числа. Утверждённых месяцев: {count}. Например (лист, документ, месяц): {examples}. Знак (+) — копия листа. Верните эти листы в работу и сохраните привязку снова.'),
+    (N'err.ECR-CALC-0422.bindingChangesApproved', N'kz', N'«{outputCode}» шығысын «{columnCode}» бағанына байланыстыру сақталмады: ол бекітілген сандарды өзгертер еді. Бекітілген айлар: {count}. Мысалы (парақ, құжат, ай): {examples}. (+) белгісі — парақтың көшірмесі. Осы парақтарды жұмысқа қайтарып, байланыстыруды қайта сақтаңыз.')
+       ) AS v ([Key], Lang, Val)
+OPTION (RECOMPILE);
+GO
+-- METH:binding-change-marks ── кінець секції ──
+-- METH:binding-change-marks ── en; ru/kz - above ──
+INSERT INTO #UiEn ([Key], Lang, Val, Scope)
+SELECT v.[Key], v.Lang, v.Val, v.Scope
+  FROM (VALUES
+    (N'audit.operationLabel.CreatePublished', N'en', N'Create (published methodology)', 1),
+    (N'audit.operationLabel.UpdatePublished', N'en', N'Update (published methodology)', 1),
+    (N'err.ECR-CALC-0422.bindingChangesApproved', N'en', N'The binding of output "{outputCode}" to column "{columnCode}" was not saved: it would change numbers that are already approved. Approved months: {count}. For example (sheet, document, month): {examples}. The sign (+) marks a copy of a sheet. Return these sheets to work, then save the binding again.', 1)
+       ) AS v ([Key], Lang, Val, Scope)
+OPTION (RECOMPILE);
+GO
+-- METH:binding-change-marks ── кінець секції ──
+-- METH:binding-change-marks ── changed texts: a month is out of date also after a change of the calculation settings ──
+INSERT INTO #UiChanged ([Key], Lang, OldVal, NewVal)
+SELECT v.[Key], v.Lang, v.OldVal, v.NewVal
+  FROM (VALUES
+    (N'documents.calculationResultsStaleHint', N'en',
+     N'The inputs changed after the last recalculation, so these numbers no longer match the data. Recalculate the sheet before submitting it.',
+     N'The input data or the calculation settings changed after the last recalculation, so these numbers are out of date. Recalculate the sheet before submitting it.'),
+    (N'documents.calculationResultsStaleHint', N'ru',
+     N'Входные значения изменились после последнего пересчёта, поэтому эти числа больше не соответствуют данным. Пересчитайте лист перед подачей.',
+     N'Входные данные или настройки расчёта изменились после последнего пересчёта, поэтому эти числа устарели. Пересчитайте лист перед подачей.'),
+    (N'documents.calculationResultsStaleHint', N'kz',
+     N'Соңғы қайта есептеуден кейін кіріс мәндері өзгерді, сондықтан бұл сандар енді деректерге сәйкес келмейді. Тапсыру алдында парақты қайта есептеңіз.',
+     N'Соңғы қайта есептеуден кейін кіріс деректері немесе есептеу баптаулары өзгерді, сондықтан бұл сандар ескірген. Тапсыру алдында парақты қайта есептеңіз.'),
+    (N'document.staleResults.hint', N'en',
+     N'Input data was changed after the last calculation. Recalculate to refresh the results.',
+     N'Input data or calculation settings were changed after the last calculation. Recalculate to refresh the results.'),
+    (N'document.staleResults.hint', N'ru',
+     N'Входные данные изменены после последнего расчёта. Пересчитайте, чтобы обновить результаты.',
+     N'Входные данные или настройки расчёта изменены после последнего расчёта. Пересчитайте, чтобы обновить результаты.'),
+    (N'document.staleResults.hint', N'kz',
+     N'Кіріс деректер соңғы есептеуден кейін өзгерген. Нәтижелерді жаңарту үшін қайта есептеңіз.',
+     N'Кіріс деректер немесе есептеу баптаулары соңғы есептеуден кейін өзгерген. Нәтижелерді жаңарту үшін қайта есептеңіз.'),
+    (N'document.staleResults.hintSince', N'en',
+     N'Input data was changed on {date}, after the last calculation. Recalculate to refresh the results.',
+     N'Input data or calculation settings were changed on {date}, after the last calculation. Recalculate to refresh the results.'),
+    (N'document.staleResults.hintSince', N'ru',
+     N'Входные данные изменены {date}, после последнего расчёта. Пересчитайте, чтобы обновить результаты.',
+     N'Входные данные или настройки расчёта изменены {date}, после последнего расчёта. Пересчитайте, чтобы обновить результаты.'),
+    (N'document.staleResults.hintSince', N'kz',
+     N'Кіріс деректер {date} күні, соңғы есептеуден кейін өзгерген. Нәтижелерді жаңарту үшін қайта есептеңіз.',
+     N'Кіріс деректер немесе есептеу баптаулары {date} күні, соңғы есептеуден кейін өзгерген. Нәтижелерді жаңарту үшін қайта есептеңіз.')
+       ) AS v ([Key], Lang, OldVal, NewVal);
+GO
+-- METH:binding-change-marks ── кінець секції ──
