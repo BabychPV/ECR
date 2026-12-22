@@ -131,6 +131,9 @@ public sealed partial class SourceEmptyMonths(
             .ConsumerBindingsByPeriodAsync(db, graph, documentId, periodKeys, ct, includeAny: true).ConfigureAwait(false);
         var compositions = new Dictionary<(int SourceTemplateId, int? ProjectId), IReadOnlyList<Hse400EmptyMonth>>();
         var months = new List<EmptyMonth>();
+
+        // perf-issues-year-panel-1s: only the years of the asked periods; the source documents of other years are not read.
+        var years = (From: periodKeys.Min() / 100, To: periodKeys.Max() / 100);
         foreach (var (periodKey, links) in bindings.OrderBy(b => b.Key))
         {
             foreach (var binding in links)
@@ -139,7 +142,7 @@ public sealed partial class SourceEmptyMonths(
                 if (!compositions.TryGetValue(key, out var empty))
                 {
                     compositions[key] = empty = (await new Hse400CompositionReader(db, results, binding.Link.TemplateCode, cache)
-                        .ReadCompositionAsync(binding.State == DocumentSourceState.ApprovedOnly, ct, binding.SourceProjectId)
+                        .ReadCompositionAsync(binding.State == DocumentSourceState.ApprovedOnly, ct, binding.SourceProjectId, years)
                         .ConfigureAwait(false)).EmptyMonths;
                 }
 
