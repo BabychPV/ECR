@@ -130,10 +130,13 @@ public sealed record CalculatedOwnerResults(
             return new CalculatedOwnerResults([], instances);
         }
 
+        // Numbers only: the formula cells of the owner months (every cell of the table, for up to 12 months) were read on
+        // each open of the table and on each script read, and dropped here.
         var facts = await year
             .ReadYearAsync(
                 new CalculationYearReadRequest(
-                    documentId, periods, [.. instances.Values], [], IncludeRows: false, SliceResults: true, Aggregate: false),
+                    documentId, periods, [.. instances.Values], [], IncludeRows: false, SliceResults: true, Aggregate: false,
+                    IncludeFormulaCells: false),
                 ct)
             .ConfigureAwait(false);
 

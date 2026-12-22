@@ -44593,6 +44593,8 @@ export interface components {
              * @description int RowDto.Ordinal; немає — 0.
              */
             o: null | number;
+            /** @description string? RowDto.ParentRowKey; absent - `null`. */
+            p?: null | string;
             s: null | components["schemas"]["CellStyleDto"];
             /** @description string RowDto.RowKind. */
             t: string;
@@ -57192,6 +57194,12 @@ export interface components {
              * @description Позиція.
              */
             ordinal: number;
+            /**
+             * @description fx-table-filter-nested-groups: row key of the template parent (`RowDef.ParentRowDefId`) in the same table, so groups
+             *     nest (Group -&gt; Group -&gt; Item). `null` - a root template row, a parent that is deleted, or a user-added row (no
+             *     `RowDef`): the client then places the row by row order.
+             */
+            parentRowKey?: null | string;
             /** @description Ідентичність рядка. */
             rowKey: string;
             /** @description Режим рядків таблиці. */
