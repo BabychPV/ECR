@@ -3,8 +3,8 @@ import { expect, test, type APIRequestContext, type APIResponse, type Locator, t
 
 /**
  * fx-year-page-stale-after-job: a year document is open on January; a job writes only November. The page shows the new number without a
- * reload, and «Recalculated» never stands over the old one. The result is in ANOTHER table (`[S1].[T1].[R1].[M11] * 2`): a formula of the
- * same row is shown at once by the save itself and would hide the defect.
+ * reload. The result is read in ANOTHER row (R2: `[S1].[T1].[R1].[M11] * 2`): a formula of the edited row is shown at once by the save itself
+ * and would hide the defect.
  * ⛔ Without a stand the file FAILS (sign-in and API calls), it does not skip (honesty-guard).
  */
 test.describe.configure({ timeout: 300_000 });
@@ -31,21 +31,20 @@ async function arrange(request: APIRequestContext): Promise<{ documentId: number
     headerL10n: { en: header }, ordinal, dataType, isRequired: false, isReadOnly: false, isHidden: false, precision: 18, scale: 2, defaultValue: null, displayFormat: null,
     lookupFilter: null, lookupRegistryDefId: null, styleId: null, unitId: null, isMonthColumn: true, monthNumber: month,
   });
-  const tables: Record<string, number> = {};
-  for (const [ordinal, code, name] of [[0, 'T1', 'Input'], [1, 'T2', 'Result']] as const) {
-    const table = await ok<{ id: number }>(
-      await request.put(`${base}/sheets/S1/tables/${code}`, { data: { nameL10n: { en: name }, ordinal, layoutKind: 'MonthsInColumns', rowMode: 'Fixed', maxDynamicRows: null } }), `table ${code}`);
-    tables[code] = table.id;
-    await ok(await request.put(`${base}/tables/${String(table.id)}/rows/R1`, { data: { labelL10n: { en: 'Row 1' }, ordinal: 1, rowKind: 'Item', parentRowKey: null, isReadOnly: false } }), `row of ${code}`);
-    for (const [i, month] of Months.entries()) {
-      await ok(await request.put(`${base}/tables/${String(table.id)}/columns/${code === 'T1' ? 'M' : 'F'}${two(month)}`, { data: column(i, `${name} ${two(month)}`, code === 'T1' ? 'Decimal' : 'Formula', month) }), `column ${two(month)}`);
-    }
+  const table = await ok<{ id: number }>(
+    await request.put(`${base}/sheets/S1/tables/T1`, { data: { nameL10n: { en: 'Fuel by month' }, ordinal: 0, layoutKind: 'MonthsInColumns', rowMode: 'Fixed', maxDynamicRows: null } }), 'table');
+  const api = `${base}/tables/${String(table.id)}`;
+  for (const n of [1, 2]) {
+    await ok(await request.put(`${api}/rows/R${String(n)}`, { data: { labelL10n: { en: `Row ${String(n)}` }, ordinal: n, rowKind: 'Item', parentRowKey: null, isReadOnly: false } }), `row ${String(n)}`);
   }
-  const draft = await ok<{ sheets: { tables: { id: number; columns: { id: number; code: string }[] }[] }[] }>(await request.get(`${base}/structure`), 'draft structure');
-  const results = draft.sheets[0]?.tables.find((table) => table.id === tables['T2']);
+  for (const [i, month] of Months.entries()) {
+    await ok(await request.put(`${api}/columns/M${two(month)}`, { data: column(i, `Input ${two(month)}`, 'Decimal', month) }), `input ${two(month)}`);
+    await ok(await request.put(`${api}/columns/F${two(month)}`, { data: column(i + Months.length, `Result ${two(month)}`, 'Formula', month) }), `result ${two(month)}`);
+  }
+  const draft = await ok<{ sheets: { tables: { columns: { id: number; code: string }[] }[] }[] }>(await request.get(`${base}/structure`), 'draft structure');
   for (const month of Months) {
-    const id = results?.columns.find((candidate) => candidate.code === `F${two(month)}`)?.id ?? 0;
-    await ok(await request.put(`${base}/tables/${String(tables['T2'])}/formulas/column/${String(id)}`, { data: { dialect: 'Template', expression: `[S1].[T1].[R1].[M${two(month)}] * 2` } }), `formula ${two(month)}`);
+    const id = draft.sheets[0]?.tables[0]?.columns.find((candidate) => candidate.code === `F${two(month)}`)?.id ?? 0;
+    await ok(await request.put(`${api}/formulas/column/${String(id)}`, { data: { dialect: 'Template', expression: `[S1].[T1].[R1].[M${two(month)}] * 2` } }), `formula ${two(month)}`);
   }
   await ok(await request.post(`${base}/publish`, { data: { reason: 'e2e: a year page after a job' } }), 'publish');
   const policy = await ok<{ id: number }>(
@@ -64,12 +63,12 @@ async function arrange(request: APIRequestContext): Promise<{ documentId: number
   return { documentId: document.documentId, anchor: year * 100 + 1 };
 }
 
-/** The cell of a column by its header, in whichever grid of the page has it. */
-async function cell(page: Page, header: string): Promise<Locator> {
-  const grid = page.locator('revo-grid').filter({ has: page.locator('.rgHeaderCell', { hasText: header }) }).first();
-  const column = await grid.locator('.rgHeaderCell', { hasText: header }).first().getAttribute('data-rgcol');
+/** The cell of a column by its header; `row` - 0 for R1, 1 for R2. */
+async function cell(page: Page, header: string, row: number): Promise<Locator> {
+  // `aria-colindex` is global; `data-rgcol` starts again in the scrolled part when the row names are pinned.
+  const column = await page.locator('revo-grid .rgHeaderCell[aria-colindex]', { hasText: header }).first().getAttribute('aria-colindex');
 
-  return grid.locator(`revogr-data[type="rgRow"] .rgCell[data-rgcol="${String(column)}"][data-rgrow="0"]`).last();
+  return page.locator(`revo-grid revogr-data[type="rgRow"] .rgCell[aria-colindex="${String(column)}"][data-rgrow="${String(row)}"]`).first();
 }
 
 test('yearPageAfterJob: a job that wrote only November (February, December) shows its number on the page opened on January, without a reload', async ({ page }) => {
@@ -79,7 +78,7 @@ test('yearPageAfterJob: a job that wrote only November (February, December) show
   let loads = 0;
   page.on('load', () => { loads += 1; });
   await page.goto(`/documents/${String(documentId)}?periodKey=${String(anchor)}&sheet=S1`);
-  await expect(page.locator('revo-grid')).toHaveCount(2, { timeout: 90_000 });
+  await expect(page.locator('revo-grid').first()).toBeVisible({ timeout: 90_000 });
   await expect(page.locator('.rgHeaderCell', { hasText: 'Result 11' })).toBeVisible({ timeout: 60_000 });
   await page.waitForTimeout(3_000);
   const loaded = loads;
@@ -87,15 +86,15 @@ test('yearPageAfterJob: a job that wrote only November (February, December) show
   let value = 20;
   for (const month of [11, 2, 12]) {
     value += 1;
-    const input = await cell(page, `Input ${two(month)}`);
+    const input = await cell(page, `Input ${two(month)}`, 0);
     await input.click();
     await page.keyboard.type(String(value));
     await page.keyboard.press('Enter');
     // The person goes on typing while the job runs: the unfinished text stays.
-    const next = await cell(page, `Input ${two(month === 11 ? 2 : 11)}`);
+    const next = await cell(page, `Input ${two(month === 11 ? 2 : 11)}`, 1);
     await next.click();
     await page.keyboard.type('77');
-    await expect(await cell(page, `Result ${two(month)}`), `month ${String(month)}: the result of the job`).toHaveText(new RegExp(`^${String(value * 2)}(\\.0+)?$`), { timeout: 45_000 });
+    await expect(await cell(page, `Result ${two(month)}`, 1), `month ${String(month)}: the result of the job`).toHaveText(new RegExp(`^${String(value * 2)}(\\.0+)?$`), { timeout: 45_000 });
     await expect(page.locator('revo-grid .edit-input-wrapper input').first(), 'the text being typed').toHaveValue('77');
     await page.keyboard.press('Escape');
   }
