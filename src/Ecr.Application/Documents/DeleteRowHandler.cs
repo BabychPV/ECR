@@ -264,6 +264,38 @@ public sealed class DeleteRowHandler(
             {
                 ["messageKey"] = messageKey,
             });
+    /// <summary>
+    /// fx-shared-value-edit-in-approved-month: a shared (non-month) value of the row belongs to every month of the year, so one
+    /// approved month refuses to erase it with the row, as it refuses to edit it. The statuses are read under the sheet locks.
+    /// </summary>
+    /// <remarks>⚠ No read when no month is approved. The answer is the one of a value of a locked month, without the column.</remarks>
+    private async Task EnsureNoSharedValueOfApprovedMonthAsync(
+        List<ColumnDef> columns, List<TableInstanceRef> instances, Dictionary<int, DocumentStatus> statuses,
+        IReadOnlyList<int>? periodsOfYear, RowKey key, CancellationToken ct)
+    {
+        if (periodsOfYear is null || !periodsOfYear.Any(p => DependentMonthsRule.Blocks(statuses[p])))
+        {
+            return;
+        }
+
+        var shared = columns.Where(c => !c.IsMonthColumn).ToList();
+        var addresses = new List<CellAddress>();
+        foreach (var instance in instances)
+        {
+            var period = new PeriodKey(instance.PeriodKey);
+            if (await rowStore.FindLiveRowAsync(instance.TableInstanceId, period, key.Value, ct).ConfigureAwait(false) is { } row)
+            {
+                addresses.AddRange(shared.Select(c => new CellAddress(period, row.Id, c.Id)));
+            }
+        }
+
+        if (addresses.Count > 0
+            && (await cells.ReadCellsAsync(addresses, ct).ConfigureAwait(false)).Values.Any(v => v is { IsEmpty: false, IsCalculated: false }))
+        {
+            throw NotDeletable("err.ECR-ROW-0409.monthDataLocked");
+        }
+    }
+
     /// <summary>Перевірки й видалення під блокуванням аркуша; кличеться лише всередині транзакції.</summary>
     /// <returns>Насіння каскаду перерахунку (порожнє — перераховувати нічого).</returns>
     private async Task<IReadOnlyList<RecalculationSeed>> DeleteUnderLockAsync(
@@ -408,6 +440,8 @@ public sealed class DeleteRowHandler(
                 throw NotDeletable("err.ECR-ROW-0409.monthDataLocked");
             }
         }
+
+        await EnsureNoSharedValueOfApprovedMonthAsync(columns, mirrorInstances, statuses, mirrorPeriods, key, ct).ConfigureAwait(false);
 
         var addresses = columns.ConvertAll(c => new CellAddress(periodKey, row.Id, c.Id));
         var values = addresses.Count == 0
