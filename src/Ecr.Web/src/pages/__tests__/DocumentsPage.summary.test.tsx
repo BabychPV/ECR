@@ -17,6 +17,9 @@ const base = { createdAt: '2026-01-01T00:00:00Z', projectId: 1, sheetCount: 1, s
 const documents = [
   { ...base, id: 1, businessKey: 'NEVER-VALIDATED', errorCount: null, warningCount: null, modifiedAt: null, modifiedByDisplayName: null },
   { ...base, id: 2, businessKey: 'CLEAN', errorCount: 0, warningCount: 0, modifiedAt: '2026-01-20T09:00:00Z', modifiedByDisplayName: 'Olena Editor' },
+  { ...base, id: 3, businessKey: 'WITH-ISSUES', errorCount: 24, warningCount: 25, modifiedAt: '2026-01-20T09:00:00Z', modifiedByDisplayName: 'Olena Editor' },
+  { ...base, id: 4, businessKey: 'WARNINGS-ONLY', errorCount: 0, warningCount: 2, modifiedAt: '2026-01-20T09:00:00Z', modifiedByDisplayName: 'Olena Editor' },
+  { ...base, id: 5, businessKey: 'UNCHECKED', errorCount: null, warningCount: null, modifiedAt: '2026-01-20T09:00:00Z', modifiedByDisplayName: 'Olena Editor' },
 ];
 
 const json = (body: unknown): Response =>
@@ -36,7 +39,7 @@ function mockFetch(rejected = 0): void {
       }
 
       if (url.includes('/api/v1/documents')) {
-        return json({ items: documents, nextCursor: null, totalCount: 2 });
+        return json({ items: documents, nextCursor: null, totalCount: documents.length });
       }
 
       if (url.includes('/api/v1/projects')) {
@@ -152,12 +155,39 @@ describe('DocumentsPage: зведення переліку (BE-09)', () => {
       show('/?periodKey=202601');
 
       const table = await screen.findByRole('table', {}, { timeout: SlowEnvTimeout });
-      const cells = table.querySelectorAll('[data-document-errors]');
+      const cells = table.querySelectorAll('td[data-column="issues"]');
 
-      expect(cells[0]?.getAttribute('data-document-errors')).toBe('none');
-      expect(cells[0]?.textContent).toBe('—');
+      expect(cells[0]?.querySelector('[data-issues-unknown]')?.textContent).toBe('—');
       expect(cells[1]?.textContent).toBe('0');
-      await within(table).findByText('Olena Editor');
+      expect((await within(table).findAllByText('Olena Editor')).length).toBeGreaterThan(0);
+    },
+    SlowEnvTimeout,
+  );
+
+  /*
+   * fx-doc-list-year-issue-counts: the row and the card show errors and warnings together, the number of the Issues panel ("Whole
+   * document"); "—" says why there is no number: not checked yet, or a part of the document is not open to the reader.
+   */
+  it(
+    'the row counts errors and warnings together, and «—» gives its reason',
+    async () => {
+      mockFetch();
+      show('/?year=2026');
+
+      const table = await screen.findByRole('table', {}, { timeout: SlowEnvTimeout });
+      const cells = [...table.querySelectorAll('td[data-column="issues"]')];
+      const shown = (cell: Element): string | null | undefined =>
+        (cell.querySelector('[data-issue-count], [data-issues-unknown]') ?? cell).textContent;
+      expect(cells.map(shown)).toEqual(['—', '0', '49', '2', '—']);
+      expect(cells.map((cell) => cell.getAttribute('data-document-issues'))).toEqual(['none', '0', '49', '2', 'none']);
+
+      const hintOf = (cell: Element | undefined): string => {
+        const id = cell?.querySelector('[aria-describedby]')?.getAttribute('aria-describedby') ?? '';
+        return document.getElementById(id)?.textContent ?? '';
+      };
+      expect(hintOf(cells[0])).toContain('documents.issuesHidden');
+      expect(hintOf(cells[2])).toContain('documents.issuesHint');
+      expect(hintOf(cells[4])).toContain('documents.issuesNotChecked');
     },
     SlowEnvTimeout,
   );

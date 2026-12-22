@@ -14,13 +14,13 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 /// <summary>
 /// ✎ b29 required-inputs-server (P-1202-REQUIRED-SUBMITTED-NO-MARKS): форма й значення читань, що мають мовчати про «бракує
 /// входів» поданого місяця. Читання проблем — один запит із перевіркою стану цього ж аркуша й періоду (ключ партиції в
-/// предикаті); лічильники переліку документів (<see cref="DocumentListSummaryStore"/>) читають лише підсумок перевірки
-/// (<c>wf.ValidationResult.ErrorCount</c>) і <c>MissingInputs</c> (Warn) у себе не рахують.
+/// предикаті); лічильник «З зауваженнями» (<see cref="DocumentListSummaryStore"/>) <c>MissingInputs</c> поданого місяця не рахує.
 /// </summary>
 /// <remarks>
 /// Мутації: прибрати умову стану з <c>CalculationIssueStore.ListAsync</c> — перший тест червоний (форма) і
-/// <c>CalculationIssueStoreTests</c> (значення); додати у зведення рахунок <c>calc.CalculationIssue</c> чи
-/// <c>WarningCount</c> у «З зауваженнями» — другий тест червоний.
+/// <c>CalculationIssueStoreTests</c> (значення); прибрати умову стану з <c>DocumentIssueCounts</c> — другий тест червоний.
+/// ✎ fx-doc-list-year-issue-counts: доти «З зауваженнями» рахувало лише помилки збереженої перевірки й проблем розрахунку не читало;
+/// тепер воно рахує те саме, що панель Issues (проблеми розрахунку й попередження теж), тож заборони читати їх більше немає.
 /// </remarks>
 [Collection("SqlServer")]
 [Trait(TestCategories.Stage, TestCategories.Stage8)]
@@ -47,27 +47,24 @@ public sealed class RequiredInputsSubmittedQueryShapeTests(SqlServerFixture sql)
     }
 
     [Fact]
-    public async Task Лічильники_переліку_не_рахують_MissingInputs_поданого_місяця_і_не_читають_проблем()
+    public async Task Лічильники_переліку_не_рахують_MissingInputs_поданого_місяця()
     {
         var f = await PurgeKit.ArrangeAsync(sql, 202708);
         await SeedMissingInputsAsync(f, submitted: true);
         await using (var seed = f.Builder.CreateContext())
         {
             seed.DocumentSheets.Add(new DocumentSheet(f.Document.DocumentId, f.Document.SheetDefId));
-            // Підсумок перевірки поданого місяця: помилок немає, лише попередження (Warn не блокує подання, P-1129-MONTHWARN).
-            seed.ValidationResults.Add(new ValidationResult(f.Document.DocumentId, f.Period, T0, 0, 7, 0, "[]"));
+            seed.ValidationResults.Add(new ValidationResult(f.Document.DocumentId, f.Period, T0, 0, 0, 0, "[]"));
             await seed.SaveChangesAsync();
         }
 
-        var recorder = new Recorder();
-        await using var db = sql.CreateContext(recorder);
+        await using var db = sql.CreateContext();
         var store = new DocumentListSummaryStore(db);
 
         var summary = await store.SummarizeAsync(
             f.Document.ProjectId, f.Period, [f.Document.ProjectId], restrictions: null, currentUserId: null, CancellationToken.None);
 
         Assert.Equal((1, 0), (summary.Submitted, summary.WithIssues));
-        Assert.DoesNotContain(recorder.Texts, t => t.Contains("CalculationIssue", StringComparison.Ordinal));
     }
 
     /// <summary>Рядок «бракує входів» по таблиці документа (шлях запису — той самий <c>ReplaceAsync</c>) і стан аркуша.</summary>

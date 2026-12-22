@@ -1,0 +1,339 @@
+// tests/Ecr.Infrastructure.Tests/Persistence/DocumentListYearIssuesTests.cs
+using System.Data.Common;
+using System.Text.Json;
+using Ecr.Application.Common;
+using Ecr.Application.Ports;
+using Ecr.Application.Validation;
+using Ecr.Application.Workflow;
+using Ecr.Domain.Entities.Calculations;
+using Ecr.Domain.Entities.Documents;
+using Ecr.Domain.Entities.Workflow;
+using Ecr.Domain.Enums;
+using Ecr.Domain.ValueObjects;
+using Ecr.Infrastructure.Persistence;
+using Ecr.TestKit;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+using Xunit;
+
+namespace Ecr.Infrastructure.Tests.Persistence;
+
+/// <summary>
+/// fx-doc-list-year-issue-counts: the number of issues in a document list row is the number the Issues panel shows for the whole
+/// document, the number of a year is the sum of its months, and the counter «With issues» counts the documents whose row shows more
+/// than zero. The rules are the rules of the panel (<c>documentIssuesModel.ts</c>).
+/// </summary>
+/// <remarks>
+/// Before the change the year list had no number at all (<c>null</c>), and a month had only the errors of the saved check, among them a
+/// gate that had passed long ago. Each document, template and period is made in the test, in both layouts.
+/// </remarks>
+[Collection("SqlServer")]
+[Trait(TestCategories.Stage, TestCategories.Stage6)]
+[Trait(TestCategories.Category, TestCategories.Integration)]
+[Trait("Finding", "fx-doc-list-year-issue-counts")]
+public sealed class DocumentListYearIssuesTests(SqlServerFixture sql)
+{
+    private const string Cap = "CAP";
+    private const string EmptyRequiredCell = "ECR-CELL-0422";
+    private const string FormulaErrorFinding = "FORMULA-ERROR";
+
+    private static readonly DateTime T0 = new(2026, 12, 2, 8, 0, 0, DateTimeKind.Utc);
+
+    [Theory]
+    [InlineData(202603, false)]
+    [InlineData(202711, true)]
+    public async Task Year_is_the_sum_of_its_months_and_counts_what_the_panel_counts(int first, bool yearLayout)
+    {
+        var f = await ArrangeAsync(first, yearLayout);
+        var second = first + 1;
+        await f.Builder.AddPeriodAsync(f.Document, new PeriodKey(second));
+        await using var db = f.Builder.CreateContext();
+
+        // First month: an older check does not count; of the latest one 2 errors and 1 warning do. The formula error is counted
+        // from its own table, the passed gate and the note «the check is out of date» are not issues.
+        Check(db, f, first, T0.AddHours(-1), [.. Enumerable.Range(1, 5).Select(i => Finding(f, Cap, $"OLD{i}"))]);
+        Check(db, f, first, T0,
+        [
+            Finding(f, Cap, "R1"), Finding(f, Cap, "R2"), Finding(f, Cap, "R3", ValidationSeverity.Warning),
+            Finding(f, FormulaErrorFinding, "F1"),
+            Gate(SourceCascadePendingCheck.OwnRecalculationMessageKey),
+            new(ValidationSeverity.Info, "ISSUES-OUTDATED", "out of date", 0, null, null, false, MessageKey: "issues.validationOutdated"),
+        ]);
+        var root = Error(f, first, "F1", 11);
+        db.FormulaErrors.AddRange(
+            root,
+            Waiting(f, first, "F1", 12, (first, "F1", 11)),
+            Waiting(f, first, "F1", 13, (first - 1, "F9", 11)),
+            Waiting(f, first, "F1", 14, (first - 1, "F9", 11)));
+
+        // Second month: checked and clean, but the methodologies did not calculate some rows.
+        Check(db, f, second, T0, []);
+        var run = await PurgeKit.AddRunAsync(db, f, "Running", T0);
+        db.CalculationIssues.AddRange(
+            Issue(f, second, run, "R1", CalculationIssue.MissingInputsKind),
+            Issue(f, second, run, "R1", CalculationIssue.MissingInputsKind, methodology: false),
+            Issue(f, second, run, "R2", CalculationIssue.MissingInputsKind),
+            Issue(f, second, run, "R3", CalculationIssue.CategoryRuleRejectedKind),
+            Issue(f, second, run, "R4", CalculationIssue.StepErrorKind),
+            Issue(f, second, run, "R5", CalculationIssue.RowInactiveKind),
+            Issue(f, first, run, "F1", CalculationIssue.StepErrorKind));
+        await db.SaveChangesAsync();
+
+        Assert.Equal((4, 1), await RowAsync(f, new PeriodKeyFilter(first)));
+        Assert.Equal((1, 3), await RowAsync(f, new PeriodKeyFilter(second)));
+        Assert.Equal((5, 4), await RowAsync(f, year: first / 100));
+        Assert.Equal((1, 1, 1), (await SummaryAsync(f, first), await SummaryAsync(f, second), await YearSummaryAsync(f, first / 100)));
+    }
+
+    [Fact]
+    public async Task Not_checked_is_not_known_clean_is_zero_and_a_passed_gate_is_not_an_issue()
+    {
+        var f = await ArrangeAsync(202605, yearLayout: false);
+        await using var db = f.Builder.CreateContext();
+        var clean = await AddDocumentAsync(db, f, "CLEAN");
+        var gate = await AddDocumentAsync(db, f, "GATE");
+        Check(db, f, f.Period, T0, [], clean);
+
+        // A check saved while a recalculation was running, with the gate in its stored count.
+        Check(db, f, f.Period, T0, [Gate(SourceCascadePendingCheck.OwnRecalculationMessageKey)], gate);
+        await db.SaveChangesAsync();
+
+        Assert.Null(await RowAsync(f, year: 2026));
+        Assert.Equal((0, 0), await RowAsync(f, year: 2026, document: clean));
+        Assert.Equal((0, 0), await RowAsync(f, year: 2026, document: gate));
+        Assert.Equal((0, 0), await RowAsync(f, new PeriodKeyFilter(f.Period), document: gate));
+        Assert.Equal((0, 0), (await SummaryAsync(f, f.Period), await YearSummaryAsync(f, 2026)));
+
+        // Neither month nor year is asked for: not known.
+        Assert.Null(await RowAsync(f, document: clean));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Submitting_a_sheet_takes_its_missing_inputs_off_and_returning_it_brings_them_back(bool yearLayout)
+    {
+        var f = await ArrangeAsync(202609, yearLayout);
+        await using var db = f.Builder.CreateContext();
+        Check(db, f, f.Period, T0, [Finding(f, Cap, "R9", ValidationSeverity.Warning)]);
+        var run = await PurgeKit.AddRunAsync(db, f, "Running", T0);
+        db.CalculationIssues.Add(Issue(f, f.Period, run, "R1", CalculationIssue.MissingInputsKind));
+        await db.SaveChangesAsync();
+        Assert.Equal((0, 2), await RowAsync(f, year: 2026));
+
+        var state = new ApprovalState(f.Document.DocumentId, f.Document.SheetDefId, f.Period);
+        state.Submit(1, T0);
+        db.ApprovalStates.Add(state);
+        await db.SaveChangesAsync();
+
+        // The yearly layout also leaves out the findings of the submitted month; the monthly one shows them.
+        Assert.Equal((0, yearLayout ? 0 : 1), await RowAsync(f, year: 2026));
+        Assert.Equal(yearLayout ? 0 : 1, await YearSummaryAsync(f, 2026));
+
+        state.Reject(1, "synthetic", T0);
+        await db.SaveChangesAsync();
+        Assert.Equal((0, 2), await RowAsync(f, year: 2026));
+    }
+
+    [Fact]
+    public async Task Row_with_an_empty_required_cell_is_one_issue()
+    {
+        var f = await ArrangeAsync(202604, yearLayout: true);
+        await using var db = f.Builder.CreateContext();
+        Check(db, f, f.Period, T0, [Finding(f, EmptyRequiredCell, "R1")]);
+        var run = await PurgeKit.AddRunAsync(db, f, "Running", T0);
+        db.CalculationIssues.AddRange(
+            Issue(f, f.Period, run, "R1", CalculationIssue.NoMatchingRuleKind),
+            Issue(f, f.Period, run, "R2", CalculationIssue.NoMatchingRuleKind));
+        await db.SaveChangesAsync();
+
+        Assert.Equal((1, 1), await RowAsync(f, year: 2026));
+    }
+
+    [Fact]
+    public async Task Excluded_sheet_brings_no_issues()
+    {
+        var f = await ArrangeAsync(202608, yearLayout: false);
+        await using var db = f.Builder.CreateContext();
+        Check(db, f, f.Period, T0, [Finding(f, Cap, "R1")]);
+        var run = await PurgeKit.AddRunAsync(db, f, "Running", T0);
+        db.CalculationIssues.Add(Issue(f, f.Period, run, "R2", CalculationIssue.NoMatchingRuleKind));
+        db.FormulaErrors.Add(Error(f, f.Period, "F1", 11));
+        await db.SaveChangesAsync();
+        Assert.Equal((2, 1), await RowAsync(f, year: 2026));
+
+        await db.DocumentSheets.Where(s => s.DocumentId == f.Document.DocumentId)
+            .ExecuteUpdateAsync(u => u.SetProperty(s => s.IsIncluded, false));
+
+        Assert.Equal((0, 0), await RowAsync(f, year: 2026));
+        Assert.Equal(0, await YearSummaryAsync(f, 2026));
+    }
+
+    [Fact]
+    public async Task Number_follows_the_next_check_and_the_next_recalculation()
+    {
+        var f = await ArrangeAsync(202610, yearLayout: true);
+        await using var db = f.Builder.CreateContext();
+        Check(db, f, f.Period, T0, [Finding(f, Cap, "R1"), Finding(f, Cap, "R2")]);
+        var run = await PurgeKit.AddRunAsync(db, f, "Running", T0);
+        var table = f.Document.TableInstanceId;
+        var issues = new CalculationIssueStore(db, new TestClock(T0));
+        await issues.ReplaceAsync(
+            run, [table], [new CalculationIssueInput(table, 3, "R3", f.MethodologyId, ICalculationIssueStore.MissingInputs)],
+            CancellationToken.None);
+        await db.SaveChangesAsync();
+        Assert.Equal((2, 1), await RowAsync(f, year: 2026));
+
+        // The quiet check after an edit saves a new result; the recalculation replaces the problems of the table.
+        Check(db, f, f.Period, T0.AddMinutes(1), [Finding(f, Cap, "R2")]);
+        await db.SaveChangesAsync();
+        Assert.Equal((1, 1), await RowAsync(f, year: 2026));
+
+        await issues.ReplaceAsync(run, [table], [], CancellationToken.None);
+        await db.SaveChangesAsync();
+        Assert.Equal((1, 0), await RowAsync(f, year: 2026));
+    }
+
+    /// <summary>AC-P: 100 documents with issues cost as many commands as one, for the page and for the counters, month and year.</summary>
+    [Fact]
+    public async Task Commands_do_not_depend_on_the_number_of_documents()
+    {
+        var f = await ArrangeAsync(202606, yearLayout: false);
+        await using var db = f.Builder.CreateContext();
+        Check(db, f, f.Period, T0, [Finding(f, Cap, "R1")]);
+        await db.SaveChangesAsync();
+        var one = await CommandsAsync(f, documents: 1);
+
+        var documents = Enumerable.Range(0, 99)
+            .Select(i => new Document(f.Document.ProjectId, $"MANY{i:D2}{f.Document.DocumentId}", 1, T0)).ToList();
+        db.Documents.AddRange(documents);
+        await db.SaveChangesAsync();
+        foreach (var document in documents)
+        {
+            Check(db, f, f.Period, T0, [Finding(f, Cap, "R1")], document.Id);
+            db.FormulaErrors.Add(Error(f, f.Period, "F1", 1000 + (int)(document.Id % 1_000_000), document.Id));
+        }
+
+        await db.SaveChangesAsync();
+        var hundred = await CommandsAsync(f, documents: 100);
+
+        Assert.True(one == hundred, $"1 document: {one}; 100 documents: {hundred}");
+    }
+
+    private async Task<string> CommandsAsync(PurgeStand f, int documents)
+    {
+        var counter = new CommandCounter();
+        await using var db = sql.CreateContext(counter);
+        var store = new DocumentStore(db);
+        var summary = new DocumentListSummaryStore(db);
+        int[] projects = [f.Document.ProjectId];
+        var costs = new List<int>();
+
+        async Task MeasureAsync(Func<Task> read)
+        {
+            counter.Count = 0;
+            await read();
+            costs.Add(counter.Count);
+        }
+
+        async Task PageAsync(int? period, int? year)
+        {
+            var page = await store.ListAsync(
+                null, new PeriodKeyFilter(period), new DocumentListFilter(null, null, Year: year), new CursorRequest(200), projects,
+                CancellationToken.None);
+            Assert.Equal(documents, page.Items.Count(i => i.ErrorCount > 0));
+        }
+
+        await MeasureAsync(() => PageAsync(f.Period, null));
+        await MeasureAsync(() => PageAsync(null, f.Period / 100));
+        await MeasureAsync(async () => Assert.Equal(documents, await SummaryAsync(f, f.Period, summary)));
+        await MeasureAsync(async () => Assert.Equal(documents, await YearSummaryAsync(f, f.Period / 100, summary)));
+        return string.Join(", ", costs);
+    }
+
+    private async Task<PurgeStand> ArrangeAsync(int period, bool yearLayout)
+    {
+        var f = await PurgeKit.ArrangeAsync(sql, period);
+        await using var db = f.Builder.CreateContext();
+        db.DocumentSheets.Add(new DocumentSheet(f.Document.DocumentId, f.Document.SheetDefId));
+        await db.SaveChangesAsync();
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"UPDATE cfg.TemplateVersion SET Layout = {(yearLayout ? 1 : 0)} WHERE Id = {f.Document.TemplateVersionId}");
+        return f;
+    }
+
+    private static async Task<long> AddDocumentAsync(EcrDbContext db, PurgeStand f, string key)
+    {
+        var document = new Document(f.Document.ProjectId, key + f.Document.DocumentId, 1, T0);
+        db.Documents.Add(document);
+        await db.SaveChangesAsync();
+        return document.Id;
+    }
+
+    /// <summary>A saved check whose counts are the number of its findings, as the oldest saved checks have them.</summary>
+    private static void Check(
+        EcrDbContext db, PurgeStand f, int period, DateTime at, IReadOnlyList<ValidationMessage> findings, long? document = null)
+        => db.ValidationResults.Add(new ValidationResult(
+            document ?? f.Document.DocumentId, period, at,
+            findings.Count(m => m.Severity == ValidationSeverity.Error),
+            findings.Count(m => m.Severity == ValidationSeverity.Warning),
+            findings.Count(m => m.Severity == ValidationSeverity.Info),
+            JsonSerializer.Serialize(findings)));
+
+    private static ValidationMessage Finding(
+        PurgeStand f, string rule, string row, ValidationSeverity severity = ValidationSeverity.Error)
+        => new(severity, rule, "synthetic", f.Document.TableDefId, row, "C1", false);
+
+    private static ValidationMessage Gate(string key)
+        => new(ValidationSeverity.Error, "ECR-SUB-4221", "synthetic", 0, null, null, false, MessageKey: key);
+
+    private static CalculationIssue Issue(PurgeStand f, int period, long run, string row, string kind, bool methodology = true)
+        => new(f.Document.DocumentId, period, f.Document.TableDefId, null, row, 1, methodology ? f.MethodologyId : null, run, T0, kind);
+
+    private static FormulaError Error(PurgeStand f, int period, string row, int column, long? document = null)
+        => new(document ?? f.Document.DocumentId, period, f.Document.TableInstanceId, f.Document.TableDefId, null, f.Document.RowIds[0], row,
+            column, 1, FormulaError.ErrorKind, "#DIV/0", null, null, null, null, null, T0);
+
+    private static FormulaError Waiting(PurgeStand f, int period, string row, int column, (int Period, string Row, int Column) source)
+        => new(f.Document.DocumentId, period, f.Document.TableInstanceId, f.Document.TableDefId, null, f.Document.RowIds[0], row,
+            column, 1, FormulaError.BlockedKind, "#DIV/0", null, source.Period, f.Document.TableDefId, source.Row, source.Column, T0);
+
+    private async Task<(int Errors, int Warnings)?> RowAsync(
+        PurgeStand f, PeriodKeyFilter period = default, int? year = null, long? document = null)
+    {
+        await using var db = sql.CreateContext();
+        var page = await new DocumentStore(db).ListAsync(
+            f.Document.ProjectId, period, new DocumentListFilter(null, null, Year: year), new CursorRequest(200),
+            [f.Document.ProjectId], CancellationToken.None);
+        var row = page.Items.Single(i => i.Id == (document ?? f.Document.DocumentId));
+        Assert.Equal(row.ErrorCount is null, row.WarningCount is null);
+        return row.ErrorCount is { } errors ? (errors, row.WarningCount!.Value) : null;
+    }
+
+    private async Task<int> SummaryAsync(PurgeStand f, int period, DocumentListSummaryStore? store = null)
+    {
+        await using var db = sql.CreateContext();
+        return (await (store ?? new DocumentListSummaryStore(db)).SummarizeAsync(
+            f.Document.ProjectId, period, [f.Document.ProjectId], restrictions: null, currentUserId: null, CancellationToken.None)).WithIssues;
+    }
+
+    private async Task<int> YearSummaryAsync(PurgeStand f, int year, DocumentListSummaryStore? store = null)
+    {
+        await using var db = sql.CreateContext();
+        return (await (store ?? new DocumentListSummaryStore(db)).SummarizeYearAsync(
+            f.Document.ProjectId, year, [f.Document.ProjectId], restrictions: null, currentUserId: null, CancellationToken.None)).WithIssues;
+    }
+
+    private sealed class CommandCounter : DbCommandInterceptor
+    {
+        public int Count { get; set; }
+
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result,
+            CancellationToken cancellationToken = default)
+        {
+            Count++;
+            return base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
+        }
+    }
+}
