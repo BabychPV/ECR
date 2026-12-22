@@ -42,6 +42,7 @@ function Start-Api {
     $env:ECR_Bootstrap__Password = $BootstrapPassword
     $env:ASPNETCORE_URLS = "http://localhost:$port"
     $env:ECR_Auth__DataProtection__AllowUnprotectedKeys = 'true'
+    $env:ECR_Jobs__Queue__Mode = 'Quartz'   # fx-recalc-queue-mode-fail-closed: Production needs an explicit mode
     $log = Join-Path $art 'hse401-api.log'
     $p = Start-Process -PassThru -FilePath dotnet -ArgumentList ('run --project "{0}" --no-build --no-launch-profile' -f (Join-Path $root 'src\Ecr.Api')) -RedirectStandardOutput $log -RedirectStandardError "$log.err" -WindowStyle Hidden
     $ready = $false

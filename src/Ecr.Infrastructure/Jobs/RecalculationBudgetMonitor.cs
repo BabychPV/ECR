@@ -41,7 +41,7 @@ public sealed record RecalculationBudgetOptions(TimeSpan WarnAfter, string Mode)
             : DefaultWarnSeconds;
 
         return new RecalculationBudgetOptions(
-            TimeSpan.FromSeconds(seconds), DbBackgroundJobScheduler.ReadMode(configuration).ToString());
+            TimeSpan.FromSeconds(seconds), DbBackgroundJobScheduler.ReadModeForRegistration(configuration).ToString()); // registration time (MED-2)
     }
 }
 

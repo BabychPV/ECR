@@ -156,8 +156,8 @@ Api й воркер на **одному** хості — різні ролі й 
 | `Jobs:NightlyRecalculation:Enabled` | `true` | ✎ 2026-11-21 (PSS-15, `D-562`): нічний перерахунок о 00:30 — **увімкнений за замовчуванням**, вимикає лише рядок `false` (змінна `ECR_Jobs__NightlyRecalculation__Enabled=false` служби `EcrApi`). Рахує відкриті періоди **поточного року** (пояс проєкту) і попереднього, поки триває його пільговий строк (`YearGraceOffsetDays` проєкту, типово 45 днів після 31.12), і лише документи, входи яких змінились після актуального прогону (п. 4, «Нічний перерахунок»). Недійсне значення зупиняє старт |
 | `Jobs:NightlyRecalculation:SkipUnchanged` | `true` | ✎ PSS-15: пропускати документи без змін входів. `false` — аварійний важіль: щоночі перераховувати всі відкриті періоди років розкладу кожного документа (навантаження як до PSS-15, лише без давніших років). Недійсне значення зупиняє старт |
 | `Jobs:ShutdownTimeoutSeconds` | 120 | скільки чекати завершення фонових задач при зупинці служби, с |
-| `Jobs:Queue:Mode` | `Quartz` | `Database` — черга задач у БД (пише `deploy-ecr.ps1` разом з `EcrWorker`, п. 10). ✎ PERF-12 (`D-563`): **у Production — `Database`** з воркером; `Quartz` — лише розробка й малі інсталяції, у Production дає попередження на старті та жовту перевірку `worker` (п. 10.4). ⚠ Недійсне значення мовчки = `Quartz` |
-| `Jobs:Recalculation:Executor` | `InProcess` | `Worker` — перерахунок у службі `EcrWorker` (лише з `Queue:Mode=Database`). ⚠ Недійсне значення мовчки = `InProcess` |
+| `Jobs:Queue:Mode` | — (обов'язковий поза Development; Development — `Quartz`) | `Database` — черга задач у БД (пише `deploy-ecr.ps1` разом з `EcrWorker`, п. 10). ✎ PERF-12 (`D-563`): **у Production — `Database`** з воркером; `Quartz` — лише розробка й малі інсталяції, у Production дає попередження на старті та жовту перевірку `worker` (п. 10.4). ✎ 2026-12-21 (fx-recalc-queue-mode-fail-closed): типового значення в `appsettings.json` немає — **поза Development обов'язковий** (без нього старт зупиняється з іменем ключа; `deploy-ecr.ps1` пише його сам); недійсне значення зупиняє старт, а не дає `Quartz` |
+| `Jobs:Recalculation:Executor` | `InProcess` | `Worker` — перерахунок у службі `EcrWorker` (лише з `Queue:Mode=Database`). Недійсне значення зупиняє старт (✎ 2026-12-21: і читач його не підміняє на `InProcess`) |
 | `Jobs:Excel:MaxConcurrency` | 2 | скільки задач експорту/імпорту Excel виконується одночасно (AN-116). `Database`: окремий лейн `excel` з власними місцями — не займає ні чотирьох спільних, ні резерву перерахунку формул; `Quartz`: задача понад межу відкладається на 5 с, не тримаючи потоку пулу. Мінімум 1 |
 | `Jobs:Quartz:ThreadCount` | 16 | потоків пулу Quartz (режим `Quartz`; вбудоване значення Quartz — 10). Мінімум 1 |
 | `Jobs:Recalculation:FanOutMaxConcurrency` | 4 | скільки ДОКУМЕНТНИХ задач розкладу перерахунку проєкту (після переносу версії, нічний, адмін-команда) виконується одночасно (F1). Режим `Quartz`: понад межу задача відкладається триґером (потік пулу вільний), FIFO. Ручний «Перерахувати» документа й перерахунок після правки комірок межі не мають. У `Database` — лічильник у базі на весь пул; ✎ 2026-11-21 (L1b, `D-561`): виконавець із кількома місцями (воркер Api при `Jobs:Recalculation:Executor = InProcess`) останнє вільне місце дітям розкладу не віддає — дітей на процес не більше «місця − 1» (типово 3 із 4), тож ручний, авто й задачі інших лейнів беруться за одне опитування; на старті — рядок Information з фактичною кількістю, не попередження. Попередження старту — лише там, де такого резерву немає: Quartz (межа ≥ `Jobs:Quartz:ThreadCount`) і пул `EcrWorker` (межа ≥ `Jobs:Workers:Count`, у дочірнього процесу одне місце). Мінімум 1 |
@@ -453,13 +453,14 @@ IF @@ROWCOUNT = 0
 | `Jobs:DeploymentWindows` | ні | *порожньо* | Значення на старті не перевіряється. |
 | `Jobs:Excel:MaxConcurrency` | ні | `2` | Ціле число, не менше 1. |
 | `Jobs:Interactive:ReservedConcurrency` | ні | — | Ціле число, не менше 1. |
+| `Jobs:NightlyCatchUp:Enabled` | ні | — | `true` або `false`. |
 | `Jobs:NightlyRecalculation:Enabled` | ні | `true` | `true` або `false`. |
 | `Jobs:NightlyRecalculation:SkipUnchanged` | ні | `true` | `true` або `false`. |
 | `Jobs:OutboxRetry:IntervalMinutes` | ні | `1` | Ціле число, не менше 0. fx-notify-outbox-retry: 0 — повторну відправку листів вимкнено |
 | `Jobs:OutboxRetry:PendingExpiryDays` | ні | `7` | Ціле число, не менше 1. менше доби — листи гаснуть раніше, ніж адмін налаштує пошту |
 | `Jobs:Quartz:LimitRetryDelayMs` | ні | — | Ціле число, не менше 1. |
 | `Jobs:Quartz:ThreadCount` | ні | `16` | Ціле число, не менше 1. |
-| `Jobs:Queue:Mode` | ні | `Quartz` | Одне з: Quartz, Database. |
+| `Jobs:Queue:Mode` | так, поза Development (`deploy-ecr.ps1` пише сам) | *порожньо* | Одне з: Quartz, Database. |
 | `Jobs:Queue:PollIntervalMs` | ні | — | Ціле число, не менше 1. |
 | `Jobs:QueueDepth:RefreshSeconds` | ні | `15` | Ціле число, не менше 5. |
 | `Jobs:Recalculation:CellChangeSkewSeconds` | ні | `3600` | Ціле число, не менше 60. |
