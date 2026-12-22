@@ -1,5 +1,5 @@
 import { type JSX } from 'react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi, beforeAll } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MantineProvider } from '@mantine/core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -152,6 +152,14 @@ const cachedSlice = (): TableSliceDto | undefined =>
 
 /** Filter A ≥ 3, sort A descending: r3 (9), r1 (5), Guid (3); r2 (1) is hidden. */
 const FilteredSorted = { filters: [{ col: 'A', op: 'ge', v: '3' }], sort: [{ col: 'A', dir: 'desc' }] };
+
+/*
+ * The grid's lazy parts are loaded first. A synchronous `act` (every `fireEvent`) that meets a pending `React.lazy` retries
+ * it in a loop, and the import cannot finish meanwhile: on a slow machine the file hung with 100 % CPU, no output.
+ */
+beforeAll(async () => {
+  await Promise.all([import('../TableQueryBar'), import('../CellColorMenu'), import('../ConflictPanel'), import('../GridNoticeBlocks'), import('../GridViewMenu'), import('../GridDialogs')]);
+});
 
 afterEach(() => {
   cancelAutosave();
