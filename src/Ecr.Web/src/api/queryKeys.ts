@@ -202,6 +202,10 @@ const slices = {
   view: (tableInstanceId: number, periodKey: number, queryHash: string) =>
     ['table-slice', tableInstanceId, periodKey, 'view', queryHash] as const,
 
+  /** Counter of the manual cells of a long table (`manualCountOptions`). */
+  manual: (tableInstanceId: number, periodKey: number) =>
+    ['table-slice', tableInstanceId, periodKey, 'manual'] as const,
+
   /**
    * Named rows of one table read by key for a dialog (frame + `POST …/rows/by-keys`, DESIGN §6 R2): under the table's prefix, so
    * the same invalidation that re-reads the grid re-reads them.

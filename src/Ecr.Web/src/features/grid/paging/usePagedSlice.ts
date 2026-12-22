@@ -29,9 +29,8 @@ export interface PagedSlice {
   readonly view: TableSliceDto | undefined;
   /** Every row is loaded and fresh: what the whole slice used to be (local totals and filters are exact only then). */
   readonly complete: boolean;
-  /** Visible rows `[first, last]`: natural positions, in a view - positions of its order (RevoGrid `viewportscroll`). `shown` - the positions of the visible rows when a filter
-   * scatters them. Never blocks: requests go in the background. */
-  readonly onViewport: (first: number, last: number, shown?: readonly number[]) => void;
+  /** Visible rows `[first, last]`: natural positions, in a view - positions of its order (RevoGrid `viewportscroll`). */
+  readonly onViewport: (first: number, last: number) => void;
 }
 
 /**
@@ -108,6 +107,23 @@ export function usePagedSlice(
     };
   }, [client, at]);
 
+  // Grey rows that do not come are said, with a retry; the message goes when they are read and with the grid (lazy: only after a failure).
+  const failureShown = useRef(false);
+  const tellFailed = useRef((_error: unknown): void => undefined);
+  useEffect(() => {
+    const id = `page-failed-${String(at.tableInstanceId)}-${String(at.periodKey)}`;
+    const tell = (error: unknown): void => {
+      if ((error === null) !== failureShown.current) return;
+      failureShown.current = error !== null;
+      void import('./serverQuery').then((module) => module.tellPageFailed(id, error, failureShown, () => loaderRef.current?.refresh()));
+    };
+    tellFailed.current = tell;
+    return () => {
+      tellFailed.current = () => undefined;
+      tell(null);
+    };
+  }, [at]);
+
   // ⛔ The loader is created by the effect that disposes it, never by `useMemo`: StrictMode (dev, the e2e stand) and a reconnected
   // subtree run the effect cleanup and then the effect again on the SAME render - a memoised loader stayed disposed and no page
   // was ever read again (placeholders forever).
@@ -134,6 +150,7 @@ export function usePagedSlice(
           // waits for the frame's own (show, remount, refresh), as the whole-slice entry did before paging.
           return !entry.stale || state?.isInvalidated === true;
         },
+        onFailed: (error) => tellFailed.current(error),
         onWanted: (pages) => {
           const token = viewRef.current?.token ?? frameRef.current?.rowsetToken ?? '';
           keepWanted(client, at, token, pages);
@@ -163,14 +180,14 @@ export function usePagedSlice(
   );
   const lengthOf = (current: SliceFrame): number => viewRef.current?.order.length ?? current.totalRows;
   const loaderRef = useRef<PageLoader | null>(null);
-  const viewport = useRef<{ first: number; last: number; shown?: readonly number[] | undefined }>({ first: 0, last: FirstViewportRows - 1 });
+  const viewport = useRef<{ first: number; last: number }>({ first: 0, last: FirstViewportRows - 1 });
   useEffect(() => {
     const created = makeLoader();
     loaderRef.current = created;
     // A new loader (another table, or the effect re-run) gets the current viewport at once.
     const current = frameRef.current;
     if (current !== undefined && !hiddenRef.current) {
-      created.onViewport(viewport.current.first, viewport.current.last, current.pageRows, lengthOf(current), viewport.current.shown);
+      created.onViewport(viewport.current.first, viewport.current.last, current.pageRows, lengthOf(current));
     }
     return () => {
       created.dispose();
@@ -179,11 +196,11 @@ export function usePagedSlice(
   }, [makeLoader]);
 
   const onViewport = useCallback(
-    (first: number, last: number, shown?: readonly number[]) => {
-      viewport.current = { first, last, shown };
+    (first: number, last: number) => {
+      viewport.current = { first, last };
       const current = frameRef.current;
       if (current === undefined || hiddenRef.current) return;
-      loaderRef.current?.onViewport(first, last, current.pageRows, lengthOf(current), shown);
+      loaderRef.current?.onViewport(first, last, current.pageRows, lengthOf(current));
     },
     [],
   );
@@ -207,7 +224,7 @@ export function usePagedSlice(
       return;
     }
     if (frameData === undefined) return;
-    loaderRef.current?.onViewport(viewport.current.first, viewport.current.last, frameData.pageRows, lengthOf(frameData), viewport.current.shown);
+    loaderRef.current?.onViewport(viewport.current.first, viewport.current.last, frameData.pageRows, lengthOf(frameData));
     // `view?.order`: a row added to or gone from the view changes what its pages hold.
   }, [frameData, view?.order, hidden, client, at, refetchFrame]);
 

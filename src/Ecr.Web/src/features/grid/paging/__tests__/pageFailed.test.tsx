@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { MantineProvider } from '@mantine/core';
-import { Notifications, notifications } from '@mantine/notifications';
+import { Notifications, notifications, notificationsStore } from '@mantine/notifications';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, renderHook, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -85,6 +85,6 @@ describe('rows on the screen that could not be read', () => {
     act(() => result.current.onViewport(450, 499));
     await waitFor(() => expect(document.querySelector('[data-page-failed]')).not.toBeNull());
     unmount();
-    expect(notifications.getState?.().notifications ?? []).toEqual([]);
+    await waitFor(() => expect(notificationsStore.getState().notifications).toEqual([]));
   });
 });

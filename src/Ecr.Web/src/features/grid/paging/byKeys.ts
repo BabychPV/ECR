@@ -8,7 +8,7 @@ import { pageOf } from './pageFetch';
 
 let keyedSeq = 0;
 
-function askRows(documentId: number, at: SliceAddress, rowKeys: readonly string[], signal: AbortSignal | null = null): Promise<CompactRowsPageDto> {
+export function askRows(documentId: number, at: SliceAddress, rowKeys: readonly string[], signal: AbortSignal | null = null): Promise<CompactRowsPageDto> {
   return apiFetch<CompactRowsPageDto>(`/api/v1/documents/${String(documentId)}/tables/${String(at.tableInstanceId)}/rows/by-keys`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },

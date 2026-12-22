@@ -235,6 +235,11 @@ export function applyPatchLocally(
     refetchType: racing ? 'all' : 'none',
   });
 
+  // A manual value set or given back: the counter of a long table and an active «manual values only» follow (nobody looks - no request).
+  if (request.rows.some((row) => row.cells.some((cell) => cell.isEmpty || cell.value == null || typeof cell.overrideReason === 'string'))) {
+    void queryClient.invalidateQueries({ queryKey: queryKeys.slices.manual(request.tableInstanceId, request.periodKey), exact: true });
+  }
+
   // ⛔ `FR-2.16`: the "out of window" marker is behind `import()`, not static (`D-132`,
   // comment in `outOfWindowMarks.ts`); an empty module response does not pull it in.
   const outOfWindow = response.outOfWindow ?? [];

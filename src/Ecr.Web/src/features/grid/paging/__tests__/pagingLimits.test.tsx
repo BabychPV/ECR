@@ -12,7 +12,6 @@ import { noteOwnEdits, ownEditsOf } from '../ownEdits';
 import { loadedSliceOf, storeOpened, storePage } from '../pageCache';
 import { createPagedTotals } from '../pagedTotals';
 import { fetchOpen } from '../pageFetch';
-import { createPageLoader } from '../pageLoader';
 import { usePagedSlice } from '../usePagedSlice';
 import { useServerQuery } from '../useServerQuery';
 import { mergeHatch, viewStateOf } from '../viewState';
@@ -109,14 +108,6 @@ describe('page reads end', () => {
     await later(400);
 
     expect(readsOf(100)).toBeLessThanOrEqual(2);
-  });
-
-  it('rows far apart (a filter): their pages, not everything between them; no more pages at once than the limit', () => {
-    const load = vi.fn(() => new Promise<void>(() => undefined));
-    const loader = createPageLoader({ load, isLoaded: () => false });
-    (loader.onViewport as (...args: unknown[]) => void)(0, 1, PageRows, Total, [3, 1_950]);
-    expect(load.mock.calls.map((call) => (call as unknown[])[0])).toEqual([0, 19]);
-    loader.dispose();
   });
 
   it('`maxRows: 0` in the options reads the rows by one, not for ever', async () => {

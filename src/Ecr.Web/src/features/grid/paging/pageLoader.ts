@@ -17,14 +17,15 @@ export interface PageLoaderDeps {
   readonly load: (n: number, signal: AbortSignal) => Promise<void | 'again' | 'short'>;
   /** What is wanted now: the cache must not drop it. */
   readonly onWanted?: (pages: readonly number[]) => void;
+  /** A read of a VISIBLE page failed (`error`), or no visible page is failed any more (`null`): the person is told. */
+  readonly onFailed?: (error: unknown) => void;
   /** Whether page `n` is in the cache and fresh (stale = needs a re-read, R6). */
   readonly isLoaded: (n: number) => boolean;
 }
 
 export interface PageLoader {
-  /** Visible rows `[first, last]` (from RevoGrid `viewportscroll`); `totalRows`/`pageRows` from the frame; `shown` - their positions when a filter
-   * scatters them. */
-  onViewport(first: number, last: number, pageRows: number, totalRows: number, shown?: readonly number[]): void;
+  /** Visible rows `[first, last]` (from RevoGrid `viewportscroll`); `totalRows`/`pageRows` from the frame. */
+  onViewport(first: number, last: number, pageRows: number, totalRows: number): void;
   /** Another frame: pages that came back short may be asked again. */
   tableRead(): void;
   /**
@@ -75,10 +76,14 @@ export function createPageLoader(deps: PageLoaderDeps): PageLoader {
         .load(n, controller.signal)
         .then(
           (result) => {
-            if (!controller.signal.aborted) settle(n, result ?? 'done');
+            if (controller.signal.aborted) return;
+            settle(n, result ?? 'done');
+            if (!wanted.some((page) => parked.has(page))) deps.onFailed?.(null);
           },
-          () => {
-            if (!controller.signal.aborted) settle(n, 'failed');
+          (error: unknown) => {
+            if (controller.signal.aborted) return;
+            settle(n, 'failed');
+            if (wanted.includes(n)) deps.onFailed?.(error);
           },
         )
         .finally(() => {
@@ -90,10 +95,10 @@ export function createPageLoader(deps: PageLoaderDeps): PageLoader {
   };
 
   return {
-    onViewport(first, last, pageRows, totalRows, shown) {
+    onViewport(first, last, pageRows, totalRows) {
       const direction = lastFirst === null || first === lastFirst ? 0 : first > lastFirst ? 1 : -1;
       lastFirst = first;
-      const plan = wantedPages(first, last, pageRows, totalRows, direction, shown);
+      const plan = wantedPages(first, last, pageRows, totalRows, direction);
       wanted = plan.visible;
       ahead = plan.ahead;
       parked.clear();

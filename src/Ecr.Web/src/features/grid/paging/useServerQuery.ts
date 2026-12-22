@@ -1,21 +1,28 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { queryKeys } from '@/api/queryKeys';
 import type { TableSliceDto } from '@/api/types';
-import { t } from '@/shared/i18n';
-import { showApiError, showWarning } from '@/shared/ui/notify';
+import { showApiError } from '@/shared/ui/notify';
+import { usePendingSlice } from '../pendingStore';
 import type { QueryContext, QueryResult, TableQuery } from '../tableQuery';
 import { isEmptyQuery, NoStaleRows } from '../tableQueryBasics';
 import type { ServerTotals } from '../totalsWatermark';
+import { manualCountOptions } from './manualCount';
 import { ViewPrefix } from './pageCache';
 import type { SliceFrame } from './pageFetch';
 import type { QueryView } from './usePagedSlice';
 
+type Asked = import('./serverQuery').AskedQuery;
 type Module = typeof import('./serverQuery');
-const load = (): Promise<Module> => import('./serverQuery');
+export const loadQueryModule = (): Promise<Module> => import('./serverQuery');
 
 export interface Applied extends QueryView {
   readonly query: TableQuery;
+  /** The query with «only rows with manual values», as it was asked. */
+  readonly asked: Asked;
+  /** The set of manual cells it was made of, and when. */
+  readonly manualToken: string | null;
+  readonly askedAt: number;
   readonly result: QueryResult;
   /** Totals of its data rows, as they came with the Apply. */
   readonly totals: ServerTotals | undefined;
@@ -24,7 +31,7 @@ export interface Applied extends QueryView {
 export interface ServerQuery {
   /** The table is longer than one page: this is its engine. Otherwise the local one, no requests here. */
   readonly long: boolean;
-  /** Nothing more to wait for: the view of the current query is on the screen, or the query is `failed`. */
+  /** Nothing more to wait for: the view of the current query is on the screen, the query is `failed`, or there is none. */
   readonly current: boolean;
   /** The query could not be run and no earlier view was there: it is kept, said to be not applied, the natural order is shown. */
   readonly failed: boolean;
@@ -39,9 +46,20 @@ export interface ServerQuery {
   readonly refresh: () => void;
   /** Apply, a sort click, a removed condition: unsaved edits are saved first, a refused save leaves the query as it was. */
   readonly change: (next: TableQuery) => void;
+  /** «Only rows with manual values» of a long table; on - after unsaved edits are saved, as `change`. */
+  readonly filterManual: (on: boolean) => void;
+  /** The place in the table's order of a row that is not loaded; `null` - the row is gone (said here). */
+  readonly locate: (rowKey: string, ask: boolean) => Promise<number | null>;
   readonly distinct: (columnCode: string, search: string, signal: AbortSignal) => ReturnType<Module['readDistinct']>;
   /** An own row added while a view is shown goes to its end, as in the local engine. */
   readonly append: (rowKey: string) => void;
+}
+
+/** What the server's answer may change around the view. */
+export interface QueryHost {
+  readonly setQuery: (next: TableQuery) => void;
+  readonly setManual: (on: boolean) => void;
+  readonly columnName: (columnCode: string) => string;
 }
 
 let applies = 0;
@@ -58,6 +76,8 @@ export function useServerQuery(
   query: TableQuery,
   setQuery: (next: TableQuery) => void,
   columnName: (columnCode: string) => string,
+  manual = false,
+  setManual: (on: boolean) => void = () => undefined,
 ): ServerQuery {
   const client = useQueryClient();
   const at = useMemo(() => ({ tableInstanceId, periodKey }), [tableInstanceId, periodKey]);
@@ -71,8 +91,8 @@ export function useServerQuery(
   const [marked, setMarked] = useState<{ readonly token: string; readonly rows: ReadonlySet<string> }>({ token: '', rows: NoStaleRows });
   const viewRef = useRef(view);
   viewRef.current = view;
-  const live = useRef({ setQuery, columnName });
-  live.current = { setQuery, columnName };
+  const live = useRef({ setQuery, columnName, setManual });
+  live.current = { setQuery, columnName, setManual };
 
   // The marks of the view have no lifetime of their own (`viewState.ts`): the grid takes them along.
   const gone = useRef(false);
@@ -81,17 +101,17 @@ export function useServerQuery(
     return () => {
       gone.current = true;
       const token = viewRef.current?.token;
-      if (token !== undefined) void load().then((module) => module.leaveView(client, at, token));
+      if (token !== undefined) void loadQueryModule().then((module) => module.leaveView(client, at, token));
     };
   }, [client, at]);
 
-  const text = useMemo(() => JSON.stringify(query), [query]);
-  const none = isEmptyQuery(query);
+  const text = useMemo(() => JSON.stringify(manual ? { ...query, manualOnly: true } : query), [query, manual]);
+  const none = isEmptyQuery(query) && !manual;
   useEffect(() => {
     setFailed(false);
     const leave = (): void => {
       const token = viewRef.current?.token;
-      if (token !== undefined) void load().then((module) => module.leaveView(client, at, token));
+      if (token !== undefined) void loadQueryModule().then((module) => module.leaveView(client, at, token));
     };
     if (!enabled || none) {
       leave();
@@ -100,43 +120,37 @@ export function useServerQuery(
       return undefined;
     }
     // Back to the query on the screen (a refused save, a failed request): nothing to ask.
-    if (viewRef.current !== null && JSON.stringify(viewRef.current.query) === text && viewRef.current.token.endsWith(`:${String(seq)}`)) return undefined;
+    if (viewRef.current !== null && JSON.stringify(viewRef.current.asked) === text && viewRef.current.token.endsWith(`:${String(seq)}`)) return undefined;
 
     const abort = new AbortController();
     setBusy(true);
-    void load()
-      .then((module) => (abort.signal.aborted ? null : module.runQuery(client, documentId, at, JSON.parse(text) as TableQuery, abort.signal)))
-      .then((outcome) => {
-        if (outcome === null || abort.signal.aborted) return;
-        setBusy(false);
-        if (outcome.kind === 'columnsGone') {
-          showWarning(t('grid.query.columnGone', { columns: outcome.columns.map(live.current.columnName).join(', ') }));
-          live.current.setQuery(outcome.query);
-          return;
-        }
-        leave();
-        const drop = (rowKeys: readonly string[]): void => {
-          const gone = new Set(rowKeys);
-          setView((now) => (now === null ? null : { ...now, order: now.order.filter((rowKey) => !gone.has(rowKey)) }));
-        };
-        setView({
-          token: `${ViewPrefix}${String((applies += 1))}:${String(seq)}`,
-          order: outcome.result.order,
-          onGone: drop,
-          query: JSON.parse(text) as TableQuery,
-          result: outcome.result,
-          totals: outcome.totals,
-        });
-      })
-      .catch((error: unknown) => {
-        if (abort.signal.aborted) return;
-        // ⛔ Never rows that do not follow the chips without a word: the query goes back to the view on the screen; without one (a
-        // filter restored from the session, the first Apply) it stays in the bar as not applied, with a retry - not lost.
-        setBusy(false);
-        showApiError(error);
-        if (viewRef.current === null) setFailed(true);
-        else live.current.setQuery(viewRef.current.query);
-      });
+    const view = viewRef.current;
+    void loadQueryModule()
+      .then((module) => (abort.signal.aborted ? null : module.applyQuery(client, documentId, at, JSON.parse(text) as Asked, view, live.current, abort.signal)))
+      .then(
+        (outcome) => {
+          if (outcome === null || abort.signal.aborted) return;
+          setBusy(false);
+          if (outcome === 'failed') setFailed(true);
+          if (typeof outcome === 'string') return;
+          leave();
+          setView({
+            ...outcome,
+            token: `${ViewPrefix}${String((applies += 1))}:${String(seq)}`,
+            onGone: (rowKeys) => {
+              const gone = new Set(rowKeys);
+              setView((now) => (now === null ? null : { ...now, order: now.order.filter((rowKey) => !gone.has(rowKey)) }));
+            },
+          });
+        },
+        // The chunk itself did not load.
+        (error: unknown) => {
+          if (abort.signal.aborted) return;
+          setBusy(false);
+          setFailed(true);
+          showApiError(error);
+        },
+      );
 
     return () => abort.abort();
   }, [client, documentId, at, enabled, none, text, seq]);
@@ -144,17 +158,25 @@ export function useServerQuery(
   const change = useCallback(
     (next: TableQuery): void => {
       if (!enabled || isEmptyQuery(next)) live.current.setQuery(next);
-      else void load().then((module) => module.afterSaving(() => live.current.setQuery(next)), showApiError);
+      else void loadQueryModule().then((module) => module.afterSaving(() => live.current.setQuery(next)), showApiError);
     },
     [enabled],
   );
+  const filterManual = useCallback(
+    (on: boolean): void => {
+      if (!on) live.current.setManual(false);
+      else void loadQueryModule().then((module) => module.afterSaving(() => live.current.setManual(true)), showApiError);
+    },
+    [],
+  );
   const refresh = useCallback(() => {
-    void load().then((module) => module.afterSaving(() => setSeq((n) => n + 1)), showApiError);
+    void loadQueryModule().then((module) => module.afterSaving(() => setSeq((n) => n + 1)), showApiError);
   }, []);
   const distinct = useCallback(
-    (columnCode: string, search: string, signal: AbortSignal) => load().then((module) => module.readDistinct(documentId, at, columnCode, search, signal)),
+    (columnCode: string, search: string, signal: AbortSignal) => loadQueryModule().then((module) => module.readDistinct(documentId, at, columnCode, search, signal)),
     [documentId, at],
   );
+  const locate = useCallback((rowKey: string, ask: boolean) => loadQueryModule().then((module) => module.locateRow(client, documentId, at, rowKey, ask)), [client, documentId, at]);
   const append = useCallback((rowKey: string) => setView((now) => (now === null ? null : { ...now, order: [...now.order, rowKey] })), []);
 
   const mark = useCallback(
@@ -162,7 +184,7 @@ export function useServerQuery(
       const now = viewRef.current;
       if (now === null || now.query.filters.length === 0) return;
       const { token, query: shown } = now;
-      void load().then((module) => {
+      void loadQueryModule().then((module) => {
         if (gone.current || viewRef.current?.token !== token) return;
         const stale = module.markStale(client, at, token, rows, shown, edited, context);
         setMarked((known) => {
@@ -176,7 +198,16 @@ export function useServerQuery(
 
   const shown = enabled && !none ? view : null;
 
+  // The set of manual cells changed under an active filter (a save, a value given back, somebody else): asked again, once per answer - and only when nothing is
+  // unsaved here: a row somebody types in does not leave the screen before its value is saved.
+  const unsaved = usePendingSlice(tableInstanceId, periodKey).size > 0;
+  const marks = useQuery({ ...manualCountOptions(documentId, tableInstanceId, periodKey), enabled: enabled && manual });
+  useEffect(() => {
+    if (unsaved || shown === null || shown.manualToken === null || marks.data === undefined) return;
+    if (marks.dataUpdatedAt > shown.askedAt && marks.data.token !== shown.manualToken) setSeq((n) => n + 1);
+  }, [marks.data, marks.dataUpdatedAt, shown, unsaved]);
+
   return {
-    long: enabled, current: failed || (shown !== null && !busy && JSON.stringify(shown.query) === text), failed, view: shown, busy, staleRows: marked.token === shown?.token ? marked.rows : NoStaleRows, mark, refresh, change, distinct, append,
+    long: enabled, current: none || failed || (shown !== null && !busy && JSON.stringify(shown.asked) === text), failed, view: shown, busy, staleRows: marked.token === shown?.token ? marked.rows : NoStaleRows, mark, refresh, change, filterManual, locate, distinct, append,
   };
 }

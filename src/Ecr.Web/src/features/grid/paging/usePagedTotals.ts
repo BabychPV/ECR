@@ -43,7 +43,7 @@ export function usePagedTotals(documentId: number, tableInstanceId: number, peri
         const source =
           applied === null || queries === null
             ? tableTotals(documentId, at)
-            : queries.viewTotals(documentId, at, applied.query, applied.totals, () => viewRef.current?.order ?? applied.order);
+            : queries.viewTotals(documentId, at, applied.asked, applied.totals, () => viewRef.current?.order ?? applied.order);
         const made = createPagedTotals(client, at, source, (status) => {
           setState({ key, status, view: made.view });
         });
