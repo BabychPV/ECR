@@ -142,8 +142,8 @@ public sealed partial class SheetCopyQuerySitesTests
         ["src/Ecr.Infrastructure/Jobs/RecalculationJob.cs"] =
             "формули — усі «види» (RecalculationService); методології, стани подання й гейти — лише оригінал",
         ["src/Ecr.Infrastructure/Jobs/RecalculationJob.InProcessChain.cs"] =
-            "template versions for the source hook - instances of the original and every copy (a superset: the hook only skips a "
-            + "document with no version of a source template, and reads the original's instances itself otherwise)",
+            "is this document a source - instances of the ORIGINAL only (SheetCopyId == null), the same rule as the hook's own query "
+            + "(SourceDocumentChangeHook) and the composition reader: consumers read the original, a sheet copy is not a source",
         ["src/Ecr.Infrastructure/Jobs/FormulaRecalculationJob.cs"] = "насіння розкладається за видами (оригінал, кожна копія)",
 
         // ✎ recalc-window (план «вікно проєкту» 12.12, §6 п. 4): запис «перераховано після закриття вводу» — на кожен «вид»

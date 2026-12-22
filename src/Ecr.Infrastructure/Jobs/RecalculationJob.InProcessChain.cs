@@ -96,7 +96,8 @@ public sealed partial class RecalculationJob
 
     /// <summary>
     /// What a step of an in-process chain hands the completion hook: its document and periods with the template versions of the
-    /// document's instances in the chain's scope (read once per chain), so the source hook (<see cref="SourceDocumentChangeHook"/>)
+    /// document's original instances in the chain's scope (a sheet copy is not a source, as in the hook's
+    /// own query; read once), so the source hook (<see cref="SourceDocumentChangeHook"/>)
     /// drops a document that is not a source without its per-step instance query - main's year job called the hook once, the
     /// chain calls it after every month (PSS-04). Outside a chain, or a period outside the scope read: the step's own map.
     /// </summary>
@@ -117,7 +118,7 @@ public sealed partial class RecalculationJob
             int[] keys = [.. periods];
             scope.TemplateVersions = (await (
                         from i in db.TableInstances.AsNoTracking()
-                        where i.DocumentId == documentId && keys.Contains(i.PeriodKeyValue)
+                        where i.DocumentId == documentId && keys.Contains(i.PeriodKeyValue) && i.SheetCopyId == null
                         join t in db.TableDefs.AsNoTracking() on i.TableDefId equals t.Id
                         join s in db.SheetDefs.AsNoTracking() on t.SheetDefId equals s.Id
                         select s.TemplateVersionId)
