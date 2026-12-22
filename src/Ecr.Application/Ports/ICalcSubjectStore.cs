@@ -486,8 +486,8 @@ public interface ICalcSubjectSyncStore
     public Task ClearDirtyPeriodsAsync(int subjectId, IReadOnlyList<int> enqueued, CancellationToken ct);
 
     /// <summary>
-    /// ✎ sync-months-outside-project: puts a month back on the dirty list — its queued run was refused because the month is in no
-    /// linked project any more, so its change was never calculated.
+    /// ✎ sync-months-outside-project: puts a month on the dirty list — its numbers are out of date, but the month is in no linked project,
+    /// so nothing recalculates it: a queued run was refused, or the sweep found a changed composition or a superseded version.
     /// </summary>
     /// <param name="subjectId">Stream.</param>
     /// <param name="periodKey">Month.</param>

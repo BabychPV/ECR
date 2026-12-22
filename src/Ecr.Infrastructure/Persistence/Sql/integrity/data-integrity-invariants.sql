@@ -189,12 +189,16 @@ OPTION (RECOMPILE);
 
 -- @rule CALC_SUBJECT_FAILED_AFTER_CURRENT
 -- The numbers of a subject month come from a run older than its last failed one. A refused run (the period was approved, a newer
--- run is current) is not a failure: rpt.fn_CalcSubjectMonthState decides.
+-- run is current) is not a failure: rpt.fn_CalcSubjectMonthState decides. An approved month is skipped: its numbers are what the
+-- owner approved (the approval now refuses such months, so only older approvals can be here), and nothing can be recalculated
+-- until the month is returned to work - the finding would be there every night. The views still name the reason.
 SELECT TOP (@Limit + 1)
        CAST(ms.CalcSubjectId AS bigint) AS EntityId, ms.PeriodKey, CAST(NULL AS bigint) AS DocumentId, ms.FailedRunId AS RunId,
        CAST(CONCAT(N'current run ', ms.CurrentRunId) AS nvarchar(400)) AS Info, 1 AS Cnt
   FROM rpt.fn_CalcSubjectMonthState() AS ms
  WHERE ms.FailedRunId > ms.CurrentRunId AND @ProjectId IS NULL
    AND (@CalcSubjectId IS NULL OR ms.CalcSubjectId = @CalcSubjectId)
+   AND NOT EXISTS (SELECT 1 FROM calc.CalcSubjectPeriod AS p
+                    WHERE p.CalcSubjectId = ms.CalcSubjectId AND p.PeriodKey = ms.PeriodKey AND p.Status = 1)
  ORDER BY ms.CalcSubjectId, ms.PeriodKey
 OPTION (RECOMPILE);

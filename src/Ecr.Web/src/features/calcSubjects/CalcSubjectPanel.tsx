@@ -57,6 +57,8 @@ function monthProblem(period: CalcSubjectPeriod): { readonly badge: string; read
       : { badge: t('flaring.outdated'), text: t('flaring.outsideOutdatedHint', params) };
   }
   if (attempt?.failed !== true) return null;
+  // Approved after the failure (possible only before the approval began to refuse it): recalculation is refused, so do not advise it.
+  if (period.status === 'Approved') return { badge: t('flaring.lastRunFailed'), text: t('flaring.lastRunFailedApprovedHint', params) };
 
   const year = Math.trunc(period.periodKey / 100);
   const result = period.lastRunId === null ? t('flaring.noResultHint', params) : t('flaring.lastRunFailedHint', params);

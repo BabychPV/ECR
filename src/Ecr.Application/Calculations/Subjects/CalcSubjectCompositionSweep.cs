@@ -112,6 +112,7 @@ public sealed class CalcSubjectCompositionSweep(
 
             // Прив'язки суб'єкта — раз на суб'єкт і лише коли є що ставити.
             IReadOnlyList<CalcSubjectProjectLink>? links = null;
+            HashSet<int>? dirty = null;
             foreach (var period in periods)
             {
                 if (withoutProject.Contains(period.PeriodKey))
@@ -174,10 +175,17 @@ public sealed class CalcSubjectCompositionSweep(
                 // відмовив би (RunCalcSubjectHandler); не ставимо, лише лічимо — як погоджений.
                 links ??= await streamLinks.ProjectsAsync(subject.Id, ct).ConfigureAwait(false);
 
-                // ✎ sync-months-outside-project: a stream month in no linked project is not recalculated (the run would be refused);
-                // «composition changed» stays visible and blocks the approval.
+                // ✎ sync-months-outside-project: a stream month in no linked project is not recalculated (the run would be refused), but
+                // its numbers are out of date: the composition changed or the methodology version was superseded. The dirty list is what
+                // every reader looks at (rpt.fn_CalcSubjectMonthState); written once, not on every pass.
                 if (subject.SourceEntityId is not null && StreamOwner.OutsideProjects(period.PeriodKey, links))
                 {
+                    dirty ??= [.. (await streamLinks.FindSyncStateAsync(subject.Id, ct).ConfigureAwait(false))?.DirtyPeriods ?? []];
+                    if (dirty.Add(period.PeriodKey))
+                    {
+                        await streamLinks.MarkDirtyAsync(subject.Id, period.PeriodKey, ct).ConfigureAwait(false);
+                    }
+
                     continue;
                 }
 
