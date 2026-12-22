@@ -12557,7 +12557,7 @@
             "type": "integer"
           },
           "withIssues": {
-            "description": "Документи, у яких ОСТАННІЙ збережений підсумок перевірки має помилки.\nНеперевірений документ сюди не входить — і «без зауважень» він теж не є.",
+            "description": "Documents with at least one issue (error or warning) in the month or the year: the documents whose list row shows\n`errorCount + warningCount` above zero. A document that was never checked is not here, and it is not «without issues» either.",
             "format": "int32",
             "type": "integer"
           }
@@ -13202,7 +13202,7 @@
             ]
           },
           "errorCount": {
-            "description": "Помилки з ОСТАННЬОГО збереженого підсумку перевірки за період (`BE-09`).\n⛔ `null` — документ за цей період не перевіряли (або період не\nзадано); це НЕ нуль: «0 зауважень» під неперевіреним документом — та сама\nнеправда, що `A7-28`.",
+            "description": "Issues of the document that block submission, for the month or — when only a year is asked for — for all months of the year\ntogether. With `warningCount` it is what the Issues panel shows as «Whole document»: findings of the latest saved\ncheck of each month and the current calculation problems.\n⛔ `null` — nothing was checked in these months (or neither month nor year is given), or the reader does not see the whole\ndocument. This is NOT zero (`A7-28`).",
             "format": "int32",
             "type": [
               "null",
@@ -13412,7 +13412,7 @@
             ]
           },
           "warningCount": {
-            "description": "Попередження звідти ж; `null` — за тим самим правилом.",
+            "description": "The other issues of the same months; `null` — by the same rule.",
             "format": "int32",
             "type": [
               "null",

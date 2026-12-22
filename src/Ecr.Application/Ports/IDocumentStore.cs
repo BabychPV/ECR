@@ -28,7 +28,7 @@ namespace Ecr.Application.Ports;
 /// <param name="ModifiedByDisplayName">Хто змінив; <c>null</c> — користувача вже немає.</param>
 /// <param name="ErrorCount">
 /// Issues of the document that block submission, for the month or — when only a year is asked for — for all months of the year
-/// together. With <paramref name="WarningCount"/> it is what the Issues panel shows as «Whole document»: findings of the latest saved
+/// together. With <c>warningCount</c> it is what the Issues panel shows as «Whole document»: findings of the latest saved
 /// check of each month and the current calculation problems.
 /// ⛔ <c>null</c> — nothing was checked in these months (or neither month nor year is given), or the reader does not see the whole
 /// document. This is NOT zero (<c>A7-28</c>).
