@@ -124,6 +124,12 @@ public sealed class TableRowsPagingApiTests(PagingDatabase database) : IClassFix
         Assert.False(b.TryGetProperty("from", out _));
         Assert.Equal([keys[5], keys[120], keys[250]], Expand(b.GetProperty("page")).Select(r => r.Key));
 
+        // One key: the place of the row too, so that a jump to a row not loaded yet knows where to go; a row that is gone has none.
+        using var one = await PostAsync(client, $"{table}/rows/by-keys", new { rowKeys = new[] { keys[250] } }).ConfigureAwait(true);
+        Assert.Equal(250, one.RootElement.GetProperty("from").GetInt32());
+        using var gone = await PostAsync(client, $"{table}/rows/by-keys", new { rowKeys = new[] { "missing" } }).ConfigureAwait(true);
+        Assert.False(gone.RootElement.TryGetProperty("from", out _));
+
         foreach (var bad in new[] { "from=0&count=0", "from=0&count=151", "from=-1&count=10" })
         {
             using var response = await client.GetAsync(new Uri($"{table}/rows?{bad}", UriKind.Relative)).ConfigureAwait(true);
