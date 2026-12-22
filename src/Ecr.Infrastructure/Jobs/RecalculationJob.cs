@@ -3512,7 +3512,7 @@ public sealed partial class RecalculationJob(
         var includeApproved = request.IncludeApproved;
 
         // A run with documents reads the project and the period AFTER its sheets (below): read here, a period closed while the
-        // switch waits for a sheet would still get the new results. Without documents there is no sheet to wait for.
+        // switch waits for a sheet would still get the new results.
         if (guards.Count == 0)
         {
             await GuardPeriodWithoutDocumentsAsync(projectId, period, request, ct).ConfigureAwait(false);
@@ -3555,7 +3555,8 @@ public sealed partial class RecalculationJob(
 
         // The same rule and the same held read as the formula write (RecalculationService): after the sheets, once nothing is
         // left to wait for, and to the end of the switch - the results of a closed month do not change either. The real store,
-        // on this transaction: the rule must not depend on what the job was composed with.
+        // on this transaction: the rule must not depend on what the job was composed with. One command per document; a run has
+        // one document (a project request is split into document jobs, FanOutAsync).
         var months = new PeriodStore(db, clock, windowDefaults, windowResolver);
         foreach (var documentId in guards.Select(g => g.DocumentId).Distinct().Order())
         {
@@ -3570,6 +3571,11 @@ public sealed partial class RecalculationJob(
     }
 
     /// <summary>The project and the period of a run without documents, right before its switch (<see cref="GuardCompletionAsync"/>).</summary>
+    /// <remarks>
+    /// Such a run carries no results: every document of a run adds its guard in the loop that computes it, so no guard means a
+    /// project without documents. Not reachable in the product - a project request is split into document jobs whenever there is
+    /// a scheduler (<see cref="FanOutAsync"/>). The period is held here all the same, so that no switch reads it unprotected.
+    /// </remarks>
     private async Task GuardPeriodWithoutDocumentsAsync(
         int projectId, int period, RecalculationRequest request, CancellationToken ct)
     {
@@ -3603,8 +3609,11 @@ public sealed partial class RecalculationJob(
         // `ComputedCloseAt` і найближчою годинною задачею станів, інакше перемикав актуальність
         // у вже закритому періоді без погодження S1.
         // ✎ recalc-window (рішення людини 12.12): закритий для вводу місяць перемикається, доки відкрите вікно проєкту.
-        var stateRow = (await EffectiveStatesAsync(
-                    db.Periods.Where(p => p.ProjectId == projectId && p.PeriodKeyValue == period), ct)
+        var months = request.AllowsClosed(period)
+            ? db.Periods.Where(p => p.ProjectId == projectId && p.PeriodKeyValue == period)
+            : db.Periods.FromSql(
+                $"SELECT * FROM doc.Period WITH (REPEATABLEREAD, ROWLOCK) WHERE ProjectId = {projectId} AND PeriodKey = {period}");
+        var stateRow = (await EffectiveStatesAsync(months, ct)
                 .ConfigureAwait(false))
             .FirstOrDefault();
         var state = stateRow?.State;
