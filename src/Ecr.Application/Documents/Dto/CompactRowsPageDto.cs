@@ -12,7 +12,7 @@ namespace Ecr.Application.Documents.Dto;
 /// <see cref="TotalRows"/> and <see cref="RowsetToken"/> describe the whole table NOW; <see cref="RowsetChanged"/> is
 /// <c>true</c> when the request's <c>rowset</c> differs from it, so pages fetched with the old token are stale.
 /// </remarks>
-/// <param name="From">Grid position of the first row; <c>null</c> for <c>by-keys</c>.</param>
+/// <param name="From">Grid position of the first row; for <c>by-keys</c> - only with ONE key (a jump to a row that is not loaded), otherwise <c>null</c>.</param>
 /// <param name="TotalRows">Rows in the table.</param>
 /// <param name="RowsetToken">Token of the current row order.</param>
 /// <param name="RowsetChanged">The request's <c>rowset</c> was given and is not the current one.</param>

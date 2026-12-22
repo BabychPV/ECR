@@ -45,6 +45,7 @@ namespace Ecr.Application.Documents.TableQuery;
 /// <param name="rowStore">Rows.</param>
 /// <param name="columnReader">The asked columns as the slice shows them (projected read, owner periods, methodology numbers).</param>
 /// <param name="registries">Lookup entry labels.</param>
+/// <param name="manualCells">Manual cells of the table (<c>manualOnly</c>).</param>
 /// <param name="monthRouter">Q-17 month routing; <c>null</c> only in tests.</param>
 public sealed class TableQueryHandler(
     GetTableSliceHandler slices,
@@ -52,6 +53,7 @@ public sealed class TableQueryHandler(
     IRowStore rowStore,
     LogicalColumnReader columnReader,
     IRegistryStore registries,
+    ManualCellsHandler manualCells,
     IMonthColumnRouter? monthRouter = null)
 {
     /// <summary>Runs one «Apply» over the whole table.</summary>
@@ -71,18 +73,18 @@ public sealed class TableQueryHandler(
         TableQueryValidator.CheckShape(query, limits);
         var codes = query.Filters.Select(f => f.Col).Concat(query.Sort.Select(s => s.Col)).ToList();
         var open = await slices.OpenAsync(documentId, tableInstanceId, profile, ct).ConfigureAwait(false);
-        var ((outcome, sums), watermark) = await totals.SettleAsync(
+        var ((outcome, sums, manualToken), watermark) = await totals.SettleAsync(
             tableInstanceId, new PeriodKey(open.Instance.PeriodKey),
             async token =>
             {
-                var view = await LoadAsync(documentId, open, codes, token).ConfigureAwait(false);
+                var view = await LoadAsync(documentId, open, codes, token, query.ManualOnly).ConfigureAwait(false);
                 var shown = await ApplyAsync(view, query, codes, language, token).ConfigureAwait(false);
                 var inOrder = shown.Order.ToHashSet(StringComparer.Ordinal);
                 var matching = view.Rows.Where(r => TableQueryEngine.IsDataRow(r) && inOrder.Contains(r.RowKey))
                     .ToDictionary(r => r.RowKey, r => view.RowIds[r.RowKey], StringComparer.Ordinal);
                 var columns = await totals.SumAsync(
                     documentId, open, view.RowIds, matching.Count == view.RowIds.Count ? null : matching, token).ConfigureAwait(false);
-                return ((shown, columns), view.RowIds.Count);
+                return ((shown, columns, view.ManualToken), view.RowIds.Count);
             },
             ct).ConfigureAwait(false);
         return new TableQueryResultDto(
@@ -92,7 +94,8 @@ public sealed class TableQueryHandler(
             outcome.Order,
             [.. outcome.Groups.Select(g => new GroupCountDto(g.Key, g.Value.Shown, g.Value.Total))],
             sums,
-            watermark);
+            watermark,
+            manualToken);
     }
 
     /// <summary>The engine over one reading of the table.</summary>
@@ -147,19 +150,18 @@ public sealed class TableQueryHandler(
     }
 
     /// <summary>One reading: visible columns, rows in grid order, live rows by key.</summary>
-    private sealed record View(List<QueryColumn> Columns, List<QueryRow> Rows, IReadOnlyDictionary<string, long> RowIds);
+    private sealed record View(
+        List<QueryColumn> Columns, List<QueryRow> Rows, IReadOnlyDictionary<string, long> RowIds, string? ManualToken);
 
     private async Task<View> LoadAsync(
-        long documentId, GetTableSliceHandler.OpenedTable open, IReadOnlyCollection<string> codes, CancellationToken ct)
+        long documentId, GetTableSliceHandler.OpenedTable open, IReadOnlyCollection<string> codes, CancellationToken ct,
+        bool manualOnly = false)
     {
         var (instance, table) = (open.Instance, open.Table);
         var period = new PeriodKey(instance.PeriodKey);
 
         // Columns the slice returns: not deleted, not hidden, readable in the instance's period (S6, V-14).
-        var defs = table.Columns
-            .Where(c => !c.IsDeleted && !c.IsHidden && open.Readable.CanReadColumn(c.Id))
-            .OrderBy(c => c.Ordinal)
-            .ToList();
+        var defs = ManualCellsHandler.VisibleColumns(open);
         var columns = defs
             .Select(c => new QueryColumn(c.Code, c.DataType.ToString(), c.Scale, c.DefaultValue, c.LookupRegistryDefId))
             .ToList();
@@ -226,7 +228,15 @@ public sealed class TableQueryHandler(
                 GetTableSliceHandler.RowDefaults(r.Def, visibleCodes)))
             .ToList();
 
-        return new View(columns, rows, rowIds);
+        if (!manualOnly)
+        {
+            return new View(columns, rows, rowIds, ManualToken: null);
+        }
+
+        // First the rows with a manual value, then the conditions over them - the order of a table of one page.
+        var manual = await manualCells.ReadAsync(open, defs, ownerBlocked, rowIds, ct).ConfigureAwait(false);
+        var withManual = manual.Cells.Select(c => c.RowKey).ToHashSet(StringComparer.Ordinal);
+        return new View(columns, [.. rows.Where(r => withManual.Contains(r.RowKey))], rowIds, manual.Token);
     }
 
     /// <summary>

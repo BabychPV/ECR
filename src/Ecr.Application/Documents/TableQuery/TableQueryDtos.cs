@@ -23,6 +23,9 @@ public sealed record ColumnDistinctRequest(string? Search);
 /// As in <c>GET …/totals</c>, for the rows and the totals alike: every edit with a row version at or below it is in them, none
 /// above it is; <c>null</c> - not settled.
 /// </param>
+/// <param name="ManualToken">
+/// With <c>manualOnly</c>: the set of manual cells the view was made of (<see cref="ManualCellsDto.Token"/>); otherwise <c>null</c>.
+/// </param>
 public sealed record TableQueryResultDto(
     string ViewToken,
     int Matched,
@@ -30,7 +33,24 @@ public sealed record TableQueryResultDto(
     IReadOnlyList<string> RowKeys,
     IReadOnlyList<GroupCountDto> Groups,
     IReadOnlyDictionary<string, ColumnTotalDto> Totals,
-    string? Watermark);
+    string? Watermark,
+    string? ManualToken = null);
+
+/// <summary>
+/// Manual cells of a table longer than one page (<c>GET …/tables/{id}/manual-cells</c>): the counter and one ‹ › step. The size does
+/// not depend on how many there are, so the cells themselves are never sent as a list.
+/// </summary>
+/// <param name="Count">Manual cells the reader sees.</param>
+/// <param name="Token">Opaque id of the set; it changes when a manual value is set or taken away.</param>
+/// <param name="Cell">The cell of the step; <c>null</c> - none was asked for, or there are no manual cells.</param>
+public sealed record ManualCellsDto(int Count, string Token, ManualCellDto? Cell);
+
+/// <summary>One manual cell.</summary>
+/// <param name="RowKey">Row.</param>
+/// <param name="ColumnCode">Column.</param>
+/// <param name="Position">0-based place of the row in the grid's own order: the row need not be loaded to be shown.</param>
+/// <param name="Index">0-based number among the manual cells.</param>
+public sealed record ManualCellDto(string RowKey, string ColumnCode, int Position, int Index);
 
 /// <summary>«k of n» of one group row.</summary>
 /// <param name="RowKey">Group row.</param>

@@ -197,12 +197,12 @@ public sealed class CellsController(
         CancellationToken ct)
     {
         var profile = await ProfileAsync(ct).ConfigureAwait(false);
-        var (page, totalRows, token) = await sliceHandler
+        var (page, totalRows, token, position) = await sliceHandler
             .HandleRowsAsync(documentId, tableInstanceId, profile, currentUser.Language, from, count, keys, ct)
             .ConfigureAwait(false);
         Observability.EcrMetrics.ReportCount(HttpContext, page.Rows.Sum(r => r.Cells.Count));
         return new CompactRowsPageDto(
-            keys is null ? from : null,
+            keys is null ? from : position,
             totalRows,
             token,
             rowset is not null && !string.Equals(rowset, token, StringComparison.Ordinal),

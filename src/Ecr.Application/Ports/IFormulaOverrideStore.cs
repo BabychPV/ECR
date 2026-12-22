@@ -29,6 +29,10 @@ public interface IFormulaOverrideStore
     public Task<IReadOnlyList<FormulaOverrideMark>> ReadInstanceAsync(
         long tableInstanceId, PeriodKey periodKey, CancellationToken ct);
 
+    /// <summary>Row and column of every mark of a table instance, deleted rows included: only the index of the marks is read.</summary>
+    public Task<IReadOnlyList<(long RowId, int ColumnId)>> ReadInstanceCellsAsync(
+        long tableInstanceId, PeriodKey periodKey, CancellationToken ct);
+
     /// <summary>Marks at addresses (batch write: what was manual before the edit).</summary>
     public Task<IReadOnlyDictionary<CellAddress, CellFormulaOverride>> ReadAsync(
         IReadOnlyCollection<CellAddress> addresses, CancellationToken ct);

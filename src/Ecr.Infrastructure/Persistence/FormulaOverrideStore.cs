@@ -134,6 +134,23 @@ public sealed class FormulaOverrideStore(EcrDbContext db) : IFormulaOverrideStor
     }
 
     /// <inheritdoc />
+    public async Task<IReadOnlyList<(long RowId, int ColumnId)>> ReadInstanceCellsAsync(
+        long tableInstanceId, PeriodKey periodKey, CancellationToken ct)
+    {
+        var key = periodKey.Value;
+
+        // ⛔ Only columns of IX_CellFormulaOverride_Instance: a table may have 40,000 marks, and the reason (up to 1,000 characters each)
+        // would be read from the clustered rows.
+        var rows = await db.CellFormulaOverrides.AsNoTracking()
+            .Where(o => o.PeriodKeyValue == key && o.TableInstanceId == tableInstanceId)
+            .Select(o => new { o.TableRowId, o.ColumnDefId })
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+
+        return [.. rows.Select(r => (r.TableRowId, r.ColumnDefId))];
+    }
+
+    /// <inheritdoc />
     public async Task<IReadOnlyDictionary<CellAddress, CellFormulaOverride>> ReadAsync(
         IReadOnlyCollection<CellAddress> addresses, CancellationToken ct)
     {

@@ -15,6 +15,7 @@ namespace Ecr.Api.Controllers;
 [Authorize]
 public sealed class TableQueryController(
     TableQueryHandler handler,
+    ManualCellsHandler manualCells,
     IAccessDecisionService access,
     Microsoft.Extensions.Options.IOptions<Options.DocumentPagingOptions> paging,
     Ecr.Api.Auth.CurrentUser currentUser) : ControllerBase
@@ -81,6 +82,34 @@ public sealed class TableQueryController(
     public async Task<ActionResult<ColumnDistinctDto>> SearchDistinct(
         long documentId, long tableInstanceId, string code, [FromBody] ColumnDistinctRequest request, CancellationToken ct)
         => await ListAsync(documentId, tableInstanceId, code, request.Search, ct).ConfigureAwait(false);
+
+    /// <summary>
+    /// Manual values of the whole table: how many the reader sees and one step of ‹ ›. The answer has the same size for one manual
+    /// cell and for tens of thousands.
+    /// </summary>
+    /// <remarks>
+    /// The step goes from the place of the cell the reader stands on, so a manual value taken back or a deleted row meanwhile gives the
+    /// nearest manual cell, with the new count.
+    /// </remarks>
+    /// <param name="documentId">Document.</param>
+    /// <param name="tableInstanceId">Table instance.</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <param name="step">1 - the next manual cell, -1 - the previous one, 0 - only the count.</param>
+    /// <param name="rowKey">Row of the cell the reader stands on; without it the step starts at the first (the last) one.</param>
+    /// <param name="columnCode">Its column.</param>
+    /// <param name="index">Its number among the manual cells, from the earlier answer.</param>
+    [HttpGet("manual-cells")]
+    [ProducesResponseType<ManualCellsDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<ManualCellsDto>> ManualCells(
+        long documentId, long tableInstanceId, CancellationToken ct, [FromQuery] int step = 0, [FromQuery] string? rowKey = null,
+        [FromQuery] string? columnCode = null, [FromQuery] int? index = null)
+    {
+        var profile = await ProfileAsync(ct).ConfigureAwait(false);
+        return await manualCells
+            .HandleAsync(documentId, tableInstanceId, step, rowKey, columnCode, index, profile, ct).ConfigureAwait(false);
+    }
 
     private async Task<ColumnDistinctDto> ListAsync(
         long documentId, long tableInstanceId, string code, string? search, CancellationToken ct)

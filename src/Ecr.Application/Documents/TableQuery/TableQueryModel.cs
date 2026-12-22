@@ -31,9 +31,14 @@ public sealed record QuerySort(
 /// <summary>Filters and sort levels of one «Apply».</summary>
 /// <param name="Filters">Conditions, all must hold.</param>
 /// <param name="Sort">Sort levels, first one first.</param>
+/// <param name="ManualOnly">
+/// Only rows with a manual value the reader sees (<see cref="ManualCellIndex"/>): the other conditions, the sort and the counts are over
+/// those rows, as in a table of one page.
+/// </param>
 public sealed record TableViewQuery(
     [property: JsonPropertyName("filters")] IReadOnlyList<QueryFilter> Filters,
-    [property: JsonPropertyName("sort")] IReadOnlyList<QuerySort> Sort);
+    [property: JsonPropertyName("sort")] IReadOnlyList<QuerySort> Sort,
+    [property: JsonPropertyName("manualOnly")] bool ManualOnly = false);
 
 /// <summary>A column as the engine sees it: only what the reader may see (masked columns are not passed).</summary>
 /// <param name="Code">Column code.</param>

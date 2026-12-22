@@ -167,7 +167,7 @@ public sealed class TableManualCellsApiTests(PagingDatabase database, ITestOutpu
 
             lock (commands)
             {
-                commands.Add(command.Clone());
+                commands.Add(((SqlCommand)command).Clone());
             }
 
             return true;

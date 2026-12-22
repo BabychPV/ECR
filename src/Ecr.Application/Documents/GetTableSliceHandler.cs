@@ -218,7 +218,7 @@ public sealed class GetTableSliceHandler(
     /// provenance, the column style. Rights, masking and every per-row and per-cell map are the full ones.
     /// </remarks>
     /// <returns>The rows, the row count of the table and the current <c>rowsetToken</c>.</returns>
-    public async Task<(TableSliceDto Slice, int TotalRows, string RowsetToken)> HandleRowsAsync(
+    public async Task<(TableSliceDto Slice, int TotalRows, string RowsetToken, int? Position)> HandleRowsAsync(
         long documentId, long tableInstanceId, AccessProfile profile, string language, int from, int rows,
         IReadOnlySet<string>? keys, CancellationToken ct)
     {
@@ -227,7 +227,7 @@ public sealed class GetTableSliceHandler(
         ArgumentOutOfRangeException.ThrowIfGreaterThan(rows, MaxHeadRows);
         var head = new HeadInfo { From = from, Keys = keys, Detail = SliceDetail.Rows };
         var slice = await HandleCoreAsync(documentId, tableInstanceId, profile, language, rows, head, ct).ConfigureAwait(false);
-        return (slice, head.TotalRows, head.RowsetToken);
+        return (slice, head.TotalRows, head.RowsetToken, head.Position);
     }
 
     /// <summary>How much of the slice a request needs.</summary>
@@ -276,6 +276,9 @@ public sealed class GetTableSliceHandler(
         public SliceDetail Detail { get; init; }
 
         public int TotalRows { get; set; }
+
+        /// <summary>Place of the row asked for by ONE key, in grid order.</summary>
+        public int? Position { get; set; }
 
         public string? NextCursor { get; set; }
 
@@ -435,6 +438,7 @@ public sealed class GetTableSliceHandler(
             if (head.Keys is { } keys)
             {
                 page = [.. ordered.Where(r => keys.Contains(r.RowKey)).Take(limit)];
+                head.Position = keys.Count == 1 && page.Count == 1 ? ordered.IndexOf(page[0]) : null;
             }
             else if (head.From is { } from)
             {
@@ -881,7 +885,7 @@ public sealed class GetTableSliceHandler(
         var bindings = cellSources is null
             ? null
             : (await cellSources.ForVersionAsync(templateVersionId, ct).ConfigureAwait(false)).ForTable(table.Id);
-        if (!policy.HasTargets && bindings is not { Count: > 0 })
+        if (!TableQuery.ManualCellIndex.CanHoldManualValues(policy, bindings is { Count: > 0 }))
         {
             return (null, null);
         }
