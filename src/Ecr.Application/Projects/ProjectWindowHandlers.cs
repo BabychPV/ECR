@@ -374,6 +374,12 @@ public sealed class ChangeProjectWindowHandler(
                 [.. advanced.Select(a => new ProjectWindowPeriodChange(a.Period.PeriodKeyValue, a.Before, a.After))]);
         }, ct).ConfigureAwait(false);
 
+        // First after the commit: a failure of a later step must not lose the recalculation.
+        if (unlocked is not null)
+        {
+            await unlocked.EnqueueAsync(migrated, CancellationToken.None).ConfigureAwait(false);
+        }
+
         // ⚠ Після коміту, як у зміні політики: відкритий наздоганянням період — матеріалізація й перерахунок.
         if (materialization is not null && toMaterialize.Count > 0)
         {
@@ -383,11 +389,6 @@ public sealed class ChangeProjectWindowHandler(
         if (openedRecalculation is not null && toRecalculate.Count > 0)
         {
             await openedRecalculation.RequestAsync(projectId, toRecalculate, ct).ConfigureAwait(false);
-        }
-
-        if (unlocked is not null)
-        {
-            await unlocked.EnqueueAsync(migrated, CancellationToken.None).ConfigureAwait(false);
         }
 
         return result!;

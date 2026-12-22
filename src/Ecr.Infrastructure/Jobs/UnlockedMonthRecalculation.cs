@@ -90,6 +90,15 @@ public sealed partial class UnlockedMonthRecalculation(
             StaleCountsEpoch.Find(db)?.MarkDirty(db, targets.Select(t => (t.PeriodKey.Value, t.DocumentId)));
         }
 
+        // The queue in the database commits the job together with the opening: submit and approve never see the open month without
+        // it, and a failure to queue rolls the opening back. The in-memory queue is asked after the commit (EnqueueAsync).
+        if (trigger.EnlistsInCallerTransaction)
+        {
+            var queued = await trigger.RequestManyAsync(targets, ct).ConfigureAwait(false);
+            LogQueued(_logger, targets.Count, queued.Count);
+            return [];
+        }
+
         return targets;
     }
 

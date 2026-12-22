@@ -24,9 +24,16 @@ public interface IUnlockedMonthRecalculation
     /// Inside the transaction that opens the months, after its changes are saved: finds the months whose last calculation is older
     /// than their last migration and journals the rows added since, so that the one staleness predicate sees them.
     /// </summary>
+    /// <remarks>
+    /// A migration that changed only formulas leaves nothing to journal; until the recalculation ends the month is held by
+    /// <see cref="ISourceCascadePendingGate"/> (submit and approve are refused while a job of the document is alive). Therefore a
+    /// queue that takes part in the transaction (<see cref="ICalculationTrigger.EnlistsInCallerTransaction"/>) gets the jobs here.
+    /// </remarks>
     /// <param name="scope">Which months were opened.</param>
     /// <param name="ct">Cancellation token.</param>
-    /// <returns>Months to enqueue after the commit; empty - no migration since the last calculation.</returns>
+    /// <returns>
+    /// Months to enqueue after the commit; empty - no migration since the last calculation, or the jobs are already queued.
+    /// </returns>
     public Task<IReadOnlyList<CalculationTarget>> MarkAsync(UnlockedMonths scope, CancellationToken ct);
 
     /// <summary>After the commit: one coalesced job per document and month. Never throws (a failure is logged).</summary>

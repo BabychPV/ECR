@@ -299,16 +299,17 @@ public sealed class ReopenDocumentHandler(
             }
         }, ct).ConfigureAwait(false);
 
+        // First after the commit: a failure of a later step must not lose the recalculation.
+        if (unlocked is not null)
+        {
+            await unlocked.EnqueueAsync(toRecalculate, CancellationToken.None).ConfigureAwait(false);
+        }
+
         if (sheetCopyId is null)
         {
             await SheetMaterializationTrigger
                 .AfterCommitAsync(materialization, documentId, sheetDefId, periodKey, ct)
                 .ConfigureAwait(false);
-        }
-
-        if (unlocked is not null)
-        {
-            await unlocked.EnqueueAsync(toRecalculate, CancellationToken.None).ConfigureAwait(false);
         }
 
         // ✎ B80 (T-B): після коміту; тригер сам вирішує за зв'язкою (ApprovedOnly) і не кидає на збій постановки.
