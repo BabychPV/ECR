@@ -249,7 +249,13 @@ public sealed partial class PermitRuntimeRowsTests
 
         Assert.Equal(kept ? 12.5m : 99m, (await scene.CellsAsync(row.Id))[limitColumn].Number);
         Assert.Equal(kept ? 0 : 1, result.Updated);
-        Assert.Equal(kept, result.Warnings.Any(w => w.Code.EndsWith("approvedMonths", StringComparison.Ordinal)));
+        var warning = result.Warnings.SingleOrDefault(w => w.Code.EndsWith("approvedMonths", StringComparison.Ordinal));
+        Assert.Equal(kept, warning is not null);
+        if (warning is not null)
+        {
+            // How many cells and which months: without them nobody knows which months to return for editing.
+            Assert.Equal(("1", "02.2026"), (warning.Args?["count"], warning.Args?["months"]));
+        }
     }
 
     /// <summary>

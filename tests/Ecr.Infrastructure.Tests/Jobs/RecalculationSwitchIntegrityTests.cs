@@ -148,8 +148,12 @@ public sealed class RecalculationSwitchIntegrityTests(SqlServerFixture sql)
         var error = await Record.ExceptionAsync(
             () => RunAsync(world, new HookRunner(world, () => Task.CompletedTask), CancellationToken.None, maxPendingCells: 0));
 
-        var failure = Assert.IsType<InvalidOperationException>(error);
-        Assert.Contains("PendingFormulaMaxCells", failure.Message, StringComparison.Ordinal);
+        // The person who started it reads the reason and the setting, not "unexpected error"; a repeat would end the same.
+        var failure = Assert.IsType<BusinessRuleException>(error);
+        Assert.Equal("err.ECR-CALC-0422.recalcTooLarge", failure.Details?["messageKey"]);
+        Assert.Equal("0", failure.Details?["max"]);
+        Assert.Contains("Recalculation:PendingFormulaMaxCells", failure.Message, StringComparison.Ordinal);
+        Assert.False(JobRetryPolicy.IsWorthRetrying(failure));
         Assert.Equal(Stale, await OutputAsync(world));
         Assert.Equal(0, await CurrentRunsAsync(world));
     }

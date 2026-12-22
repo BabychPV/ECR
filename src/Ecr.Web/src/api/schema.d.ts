@@ -53094,6 +53094,10 @@ export interface components {
         };
         /** @description Попередження перегляду. */
         PermitPreviewWarningDto: {
+            /** @description Values of the catalogue text of the case (how many cells, which months); `null` — it has none. */
+            args?: null | {
+                [key: string]: string;
+            };
             /** @description Стабільний код. */
             code: string;
             /** @description Пояснення. */

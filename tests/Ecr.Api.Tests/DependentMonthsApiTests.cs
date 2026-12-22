@@ -568,7 +568,9 @@ public sealed class DependentMonthsApiTests(SqlServerFixture sql)
         if (!deleted)
         {
             Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
-            Assert.Contains("err.ECR-ROW-0409.monthDataLocked", body, StringComparison.Ordinal);
+            // The value is of the whole year, not of a month: the reason, the months and the next step are its own.
+            Assert.Contains("err.ECR-ROW-0409.sharedValueOfApprovedMonths", body, StringComparison.Ordinal);
+            Assert.Contains($"01.{Year}", body, StringComparison.Ordinal);
         }
     }
 
