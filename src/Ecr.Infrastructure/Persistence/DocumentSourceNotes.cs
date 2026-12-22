@@ -136,7 +136,7 @@ internal sealed class DocumentSourceNotes(EcrDbContext db, IDependencyGraphProvi
 
         var revision = (await graph.GetAsync(ct).ConfigureAwait(false)).Revision;
         var missing = (await DirectSourceProjectCheck
-                .MissingAsync(db, [.. owners.Select(o => o.Owner)], ct, mentions, revision).ConfigureAwait(false))
+                .MissingAsync(db, [.. owners.Select(o => o.Owner)], mentions, revision, ct).ConfigureAwait(false))
             .Where(m => m.Missing.Count > 0)
             .Select(m => m.Owner)
             .ToHashSet();

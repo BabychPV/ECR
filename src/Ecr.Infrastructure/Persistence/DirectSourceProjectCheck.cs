@@ -93,7 +93,7 @@ internal static partial class DirectSourceProjectCheck
         // періодів: 113 520 викликів і 4,9 с на кожну панель проблем). Без періодів чи текстів звернень більше немає.
         var owners = await OwnersQuery(db, documentId, keys).ToListAsync(ct).ConfigureAwait(false);
         var read = owners.Select(o => new OwnTemplate(o.PeriodKey, o.TemplateId, o.PeriodKind, o.ProjectId)).ToList();
-        foreach (var (owner, absent) in await MissingAsync(db, owners, ct, mentions, revision).ConfigureAwait(false))
+        foreach (var (owner, absent) in await MissingAsync(db, owners, mentions, revision, ct).ConfigureAwait(false))
         {
             result.TryAdd(owner.PeriodKey, (owner.ProjectCode, absent));
         }
@@ -107,11 +107,11 @@ internal static partial class DirectSourceProjectCheck
     /// </summary>
     /// <param name="db">Context.</param>
     /// <param name="owners">Versions of projects in periods.</param>
-    /// <param name="ct">Cancellation token.</param>
     /// <param name="mentions">Cache of version texts; <c>null</c> — no cache.</param>
     /// <param name="revision">Revision of the dependency graph: allows the cache of methodology texts; <c>null</c> — no cache.</param>
+    /// <param name="ct">Cancellation token.</param>
     internal static async Task<List<(Owner Owner, IReadOnlyList<string> Missing)>> MissingAsync(
-        EcrDbContext db, IReadOnlyCollection<Owner> owners, CancellationToken ct, FormulaMentionCache? mentions, string? revision)
+        EcrDbContext db, IReadOnlyCollection<Owner> owners, FormulaMentionCache? mentions, string? revision, CancellationToken ct)
     {
         if (owners.Count == 0)
         {
