@@ -2,11 +2,13 @@
 using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
+using Ecr.Application.Calculations.RegistryReads;
 using Ecr.Application.Common;
 using Ecr.Application.Errors;
 using Ecr.Application.Ports;
 using Ecr.Domain.Abstractions;
 using Ecr.Domain.Entities.Calculations;
+using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
 using Ecr.Domain.Errors;
 
@@ -371,7 +373,7 @@ public sealed class PublishMethodologyHandler(
             // на кого, а ті, що лишилися від попередньої редакції, тягли б
             // методологію в чергу перерахунку без жодної причини.
             await methodologies.ReplaceDependenciesAsync(methodology.Id, [], ct).ConfigureAwait(false);
-            await ReplaceRegistryUsesAsync(methodologyVersionId, [], null, ct).ConfigureAwait(false);
+            await ReplaceRegistryUsesAsync(methodology, methodologyVersionId, [], [], null, ct).ConfigureAwait(false);
             return [];
         }
 
@@ -513,7 +515,9 @@ public sealed class PublishMethodologyHandler(
         // тож його перевіряють і фіксують у `cfg.RegistryUse` разом із ними (код джерела — `CategoryRule`).
         // Одиниці (`RequireCompatibleUnits` нижче) лишаються над формулами: ключ категорії — текст.
         IReadOnlyList<ParsedFormula> registryScope = [.. parsed, .. ruleFormulas];
-        var registryShapes = await RegistryShapesAsync(registryScope, ct).ConfigureAwait(false);
+        // fx-registry-use-complete: the run calculates library formulas in the row of the caller, so their registries are read by this version.
+        ParsedFormula[] libraryScope = [.. LibraryFormulas(libraries)];
+        var registryShapes = await RegistryShapesAsync([.. registryScope, .. libraryScope], ct).ConfigureAwait(false);
         // ✎ RC14 (P3): аргумент `@Col` з Lookup-колонки прив'язаної таблиці має відомий довідник -
         // `REGFIELD(@Col, 'X')` перевіряється (4222) і пише ребро `cfg.RegistryUse`, а не мовчить.
         var argumentRegistries = registryShapes is null
@@ -574,7 +578,7 @@ public sealed class PublishMethodologyHandler(
             .ReplaceDependenciesAsync(methodology.Id, dependencies, ct)
             .ConfigureAwait(false);
 
-        await ReplaceRegistryUsesAsync(methodologyVersionId, registryScope, registryShapes, ct, argumentRegistries)
+        await ReplaceRegistryUsesAsync(methodology, methodologyVersionId, registryScope, libraryScope, registryShapes, ct, argumentRegistries)
             .ConfigureAwait(false);
 
         return warnings;
@@ -626,8 +630,10 @@ public sealed class PublishMethodologyHandler(
     /// ребра не чіпаються: переписати їх порожньою множиною означало б стерти правду.
     /// </remarks>
     private async Task ReplaceRegistryUsesAsync(
+        Methodology methodology,
         int methodologyVersionId,
         IReadOnlyList<ParsedFormula> parsed,
+        IReadOnlyList<ParsedFormula> libraryFormulas,
         RegistryShapeCatalog? shapes,
         CancellationToken ct,
         IReadOnlyDictionary<string, string>? argumentRegistries = null)
@@ -637,7 +643,7 @@ public sealed class PublishMethodologyHandler(
             return;
         }
 
-        if (shapes is null && MethodologyRegistryChecks.UsesRegistries(parsed))
+        if (shapes is null && MethodologyRegistryChecks.UsesRegistries([.. parsed, .. libraryFormulas]))
         {
             return;
         }
@@ -646,7 +652,24 @@ public sealed class PublishMethodologyHandler(
             ? []
             : MethodologyRegistryChecks.BuildUses(methodologyVersionId, parsed, shapes, argumentRegistries);
 
+        // fx-registry-use-complete: lookup columns, paths into other registries, libraries and column defaults.
+        var isLibrary = methodology.Kind == MethodologyKind.Library;
+        var tables = (await bindings.ListAsync(methodology.Id, ct).ConfigureAwait(false) ?? []).Select(b => b.TableDefId).Distinct().ToList();
+        IReadOnlyList<LookupColumn> columns = tables.Count == 0 ? [] : await bindings.ListLookupColumnsAsync(tables, ct).ConfigureAwait(false);
+        var (reads, unproven) = RegistryReadResolver.Resolve(
+            RegistryReadScopeBuilder.Of(parsed, libraryFormulas),
+            columns,
+            shapes ?? RegistryShapeCatalog.From([], new Dictionary<int, IReadOnlyList<RegistryKeyDef>>()),
+            isLibrary);
+        uses = [.. MethodologyRegistryChecks.WithReads(methodologyVersionId, uses, reads, columns, shapes)];
+
         await registryUses.ReplaceMethodologyUsesAsync(methodologyVersionId, uses, ct).ConfigureAwait(false);
+        if (isLibrary)
+        {
+            await registryUses
+                .AddImporterUsesAsync(methodology.Id, [.. uses.Select(u => u.RegistryDefId).Distinct()], unproven, ct)
+                .ConfigureAwait(false);
+        }
     }
 
     /// <summary>
