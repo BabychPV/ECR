@@ -348,11 +348,13 @@ public sealed partial class EditAutoRecalculation(
             return false;
         }
 
-        var versions = await db.MethodologyVersions
-            .AsNoTracking()
-            .Where(v => v.Status == Domain.Enums.TemplateVersionStatus.Published && methodologyIds.Contains(v.MethodologyId))
-            .Select(v => new { v.Id, v.Engine })
-            .ToListAsync(ct)
+        var versions = await IdPortions.ReadAsync(
+                methodologyIds,
+                portion => db.MethodologyVersions
+                    .AsNoTracking()
+                    .Where(v => v.Status == Domain.Enums.TemplateVersionStatus.Published && portion.Contains(v.MethodologyId))
+                    .Select(v => new { v.Id, v.Engine }),
+                ct)
             .ConfigureAwait(false);
         if (versions.Count == 0)
         {
@@ -365,11 +367,13 @@ public sealed partial class EditAutoRecalculation(
         }
 
         var ids = versions.Where(v => v.Engine == Domain.Enums.MethodologyEngine.Script).Select(v => v.Id).ToList();
-        var fields = await db.MethodologyReadFields
-            .AsNoTracking()
-            .Where(f => ids.Contains(f.MethodologyVersionId))
-            .Select(f => new { f.MethodologyVersionId, f.FieldCode, f.OtherMonths })
-            .ToListAsync(ct)
+        var fields = await IdPortions.ReadAsync(
+                ids,
+                portion => db.MethodologyReadFields
+                    .AsNoTracking()
+                    .Where(f => portion.Contains(f.MethodologyVersionId))
+                    .Select(f => new { f.MethodologyVersionId, f.FieldCode, f.OtherMonths }),
+                ct)
             .ConfigureAwait(false);
         var byVersion = fields.ToLookup(f => f.MethodologyVersionId);
 
