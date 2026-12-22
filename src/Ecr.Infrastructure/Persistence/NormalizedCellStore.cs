@@ -350,34 +350,7 @@ public sealed class NormalizedCellStore(EcrDbContext db, ArchiveAwareCellReader?
         IQueryable<Domain.Entities.Documents.TableInstance> instances, bool byInstance, CancellationToken ct)
         => SliceRowsAsync(SliceQuery(instances), byInstance, ct);
 
-    private async Task<SliceRead> SliceRowsAsync(IQueryable<SliceRow> query, bool byInstance, CancellationToken ct)
-    {
-        var command = SliceCommand(query, out var parameterValues);
-        var connection = db.GetService<IRelationalConnection>();
-        var logger = db.GetService<IRelationalCommandDiagnosticsLogger>();
-
-        // ⚠ Стратегія повторів — та сама, що в запиту EF: виконання (не читання рядків) обгорнуте нею.
-        var reader = await db.Database.CreateExecutionStrategy().ExecuteAsync(
-                (command, parameterValues, connection, logger, db),
-                static (_, s, token) => s.command.ExecuteReaderAsync(
-                    new RelationalCommandParameterObject(
-                        s.connection, s.parameterValues, null, s.db, s.logger, CommandSource.LinqQuery),
-                    token),
-                null,
-                ct)
-            .ConfigureAwait(false);
-
-        await using (reader.ConfigureAwait(false))
-        {
-            return await ReadSliceRowsAsync(reader, byInstance, ct).ConfigureAwait(false);
-        }
-    }
-
-    /// <summary>
-    /// Команда зрізу: текст і параметри — з самого запиту EF (той самий SQL, що дав би <c>ToListAsync</c>).
-    /// </summary>
-    private IRelationalCommand SliceCommand(
-        IQueryable<SliceRow> query, out IReadOnlyDictionary<string, object?> parameterValues)
+    private Task<SliceRead> SliceRowsAsync(IQueryable<SliceRow> query, bool byInstance, CancellationToken ct)
     {
         string text;
         DbParameter[] parameters;
@@ -391,8 +364,51 @@ public sealed class NormalizedCellStore(EcrDbContext db, ArchiveAwareCellReader?
             probe.Parameters.Clear();
         }
 
+        return ReadSliceCommandAsync(db, text, parameters, CommandSource.LinqQuery, byInstance, ct);
+    }
+
+    /// <summary>
+    /// Runs one cell query through the EF pipeline and maps its rows as they come: the hot slice and the archived one
+    /// (<see cref="ArchiveAwareCellReader"/>) share the mapping, so their contents cannot drift apart.
+    /// </summary>
+    /// <param name="db">Context whose connection, interceptors and retry strategy are used.</param>
+    /// <param name="text">Query with the columns of <see cref="SliceColumns"/>, in that order.</param>
+    /// <param name="parameters">Parameters of the query, not attached to another command.</param>
+    /// <param name="source">Where the command comes from, for the EF log.</param>
+    /// <param name="byInstance">Group the cells by table instance.</param>
+    /// <param name="ct">Cancellation token.</param>
+    internal static async Task<SliceRead> ReadSliceCommandAsync(
+        EcrDbContext db, string text, IReadOnlyList<DbParameter> parameters, CommandSource source, bool byInstance,
+        CancellationToken ct)
+    {
+        var command = SliceCommand(db, text, parameters, out var parameterValues);
+        var connection = db.GetService<IRelationalConnection>();
+        var logger = db.GetService<IRelationalCommandDiagnosticsLogger>();
+
+        // ⚠ Стратегія повторів — та сама, що в запиту EF: виконання (не читання рядків) обгорнуте нею.
+        var reader = await db.Database.CreateExecutionStrategy().ExecuteAsync(
+                (command, parameterValues, connection, logger, db, source),
+                static (_, s, token) => s.command.ExecuteReaderAsync(
+                    new RelationalCommandParameterObject(
+                        s.connection, s.parameterValues, null, s.db, s.logger, s.source),
+                    token),
+                null,
+                ct)
+            .ConfigureAwait(false);
+
+        await using (reader.ConfigureAwait(false))
+        {
+            return await ReadSliceRowsAsync(reader, byInstance, ct).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>The slice command: the text and the parameters as given.</summary>
+    private static IRelationalCommand SliceCommand(
+        EcrDbContext db, string text, IReadOnlyList<DbParameter> parameters,
+        out IReadOnlyDictionary<string, object?> parameterValues)
+    {
         var builder = db.GetService<IRelationalCommandBuilderFactory>().Create().Append(text);
-        var values = new Dictionary<string, object?>(parameters.Length, StringComparer.Ordinal);
+        var values = new Dictionary<string, object?>(parameters.Count, StringComparer.Ordinal);
         foreach (var parameter in parameters)
         {
             builder.AddRawParameter(parameter.ParameterName, parameter);
@@ -649,7 +665,7 @@ public sealed class NormalizedCellStore(EcrDbContext db, ArchiveAwareCellReader?
     }
 
     /// <summary>Результат <c>SliceRowsAsync</c>: комірки (або групи за екземпляром) і періоди.</summary>
-    private sealed class SliceRead(bool byInstance)
+    internal sealed class SliceRead(bool byInstance)
     {
         /// <summary>Комірки одного зрізу в порядку читача; у пакетному читанні порожній.</summary>
         public List<CellRecord> Cells { get; } = [];
