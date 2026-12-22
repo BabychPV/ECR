@@ -4,6 +4,7 @@ import { MantineProvider } from '@mantine/core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import { CalcSubjectPanel } from '@/features/calcSubjects/CalcSubjectPanel';
+import { rejectionReason } from '@/features/calcSubjects/RejectedRowsDialog';
 import type { CalcSubject } from '@/features/calcSubjects/api';
 import { JobTrackerProvider } from '@/features/calcSubjects/jobTracker';
 import { formatPeriodKey } from '@/shared/format';
@@ -123,6 +124,44 @@ describe('відхилені рядки й місяць без результа�
       `The last calculation for ${formatPeriodKey(209711)} gave no result. The numbers shown come from an earlier calculation and may not include the latest data. `
       + 'The source project of documents for 2097 is archived. Set another one in the calculation settings and recalculate.',
     );
+  });
+
+  it('місяць поза проєктами без результату — сказано це, перерахунку не пропонують', async () => {
+    serve([{ ...NoResult, outsideProjects: true, outdatedReason: null, lastAttempt: { ...NoResult.lastAttempt, rowsRejected: 0, cause: null } }]);
+    await show();
+
+    expect(await note()).toBe(`${last} belongs to no linked project, so it is not calculated. To calculate it, link a project whose dates cover it.`);
+    expect(await note()).not.toContain('Recalculate');
+    expect((screen.getByTestId('flaring-recalc-209712') as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('старі числа місяця поза проєктами — «Out of date», ні погодити, ні перерахувати', async () => {
+    serve([{ ...Earlier, outsideProjects: true, outdatedReason: 'OutsideProjects', lastAttempt: { ...Earlier.lastAttempt, runId: 41, failed: false, rowsRejected: 0 } }]);
+    await show();
+
+    expect((await screen.findByTestId('flaring-last-failed-209711')).textContent).toBe('Out of date');
+    expect(await note()).toContain('The numbers shown are out of date and are not recalculated.');
+    expect((screen.getByTestId('flaring-approve-209711') as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByTestId('flaring-recalc-209711') as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('після невдалого прогону погодити не можна, перерахувати — можна; кнопка називає причину', async () => {
+    serve([{ ...Earlier, outsideProjects: false, outdatedReason: 'LastRunFailed' }]);
+    await show();
+
+    const approve = await screen.findByTestId('flaring-approve-209711');
+    expect((approve as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByTestId('flaring-recalc-209711') as HTMLButtonElement).disabled).toBe(false);
+    fireEvent.mouseEnter(approve);
+    expect(await screen.findByText('The last run failed, so the numbers are out of date. Recalculate the period first, then approve.')).toBeTruthy();
+  });
+
+  it('рядок без правила методології — перекладена причина, а не англійський текст рушія', () => {
+    const text = rejectionReason(
+      { rowNumber: 1, rowKey: 'EV1', rule: 'no methodology rule of the stream matched the row', missingSourceCode: null, missingSourceName: null, ruleCode: 'noMethodologyRule' },
+      209712,
+    );
+    expect(text).toBe('No methodology rule matches the row. Check the rules in the calculation settings.');
   });
 
   it('бракує джерела, але рядок міг відхилити інше правило — видно і джерело, і правило', async () => {

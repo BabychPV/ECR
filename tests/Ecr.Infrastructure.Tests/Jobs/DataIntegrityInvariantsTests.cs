@@ -3,6 +3,7 @@ using System.Data.Common;
 using System.Text.RegularExpressions;
 using Ecr.Infrastructure.Jobs;
 using Ecr.TestKit;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Xunit;
 
@@ -66,6 +67,36 @@ public sealed class DataIntegrityInvariantsTests(SqlServerFixture sql)
         var finding = Assert.Single(findings, f => f.RuleCode == rule);
         Assert.Equal(DataIntegrityInvariantChecks.EntityTypeOf(rule), finding.EntityType);
         Assert.Contains("consistency.finding." + rule, finding.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// ✎ sync-months-outside-project: a Current subject run with a newer Failed run. An older failure and a refused run (the period was
+    /// approved, a newer run is current) are not findings.
+    /// </summary>
+    [Theory]
+    [InlineData(1, "{}", 1)]
+    [InlineData(-1, "{}", 0)]
+    [InlineData(1, "{\"calcSubject\":{\"failure\":\"periodApproved\"}}", 0)]
+    [InlineData(1, "{\"calcSubject\":{\"failure\":\"newerRunCurrent\"}}", 0)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "sync-months-outside-project")]
+    public async Task Current_subject_run_with_a_newer_failed_run_is_reported(int failedAfter, string summary, int expected)
+    {
+        var f = await Persistence.PurgeKit.ArrangeAsync(sql, 202805);
+        await using var db = f.Builder.CreateContext();
+        var subject = await Persistence.PurgeKit.AddSubjectAsync(db, f);
+        foreach (var status in failedAfter > 0 ? ["Current", "Failed"] : new[] { "Failed", "Current" })
+        {
+            var run = await Persistence.PurgeKit.AddSubjectRunAsync(db, f, subject, status, Now.AddHours(-1), results: 1, issues: 0);
+            if (status == "Failed")
+            {
+                await db.CalculationRuns.Where(r => r.Id == run).ExecuteUpdateAsync(s => s.SetProperty(r => r.ModulesProfileJson, summary));
+            }
+        }
+
+        var outcomes = await new DataIntegrityInvariantChecks(db, Now).RunAllAsync(100, CancellationToken.None, calcSubjectId: subject);
+
+        Assert.Equal(expected, outcomes.SelectMany(o => o.Findings).Count(x => x.RuleCode == "CALC_SUBJECT_FAILED_AFTER_CURRENT"));
     }
 
     [Fact]
