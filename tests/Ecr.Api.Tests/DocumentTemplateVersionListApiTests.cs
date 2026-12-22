@@ -170,6 +170,94 @@ public sealed class DocumentTemplateVersionListApiTests(SqlServerFixture sql)
         Assert.NotEmpty(await AllPagesAsync(app, client, s, "&sort=&templateVersions=", 5).ConfigureAwait(true));
     }
 
+    /// <summary>
+    /// A document whose template has no version in its project (no pair, no timeline): the list answered 500 to EVERY
+    /// reader who sorted or filtered by version. It stays in the list, last in both directions, with an empty version.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "perf-doc-list-load")]
+    public async Task Document_without_a_version_is_last_in_both_directions_with_an_empty_version_for_every_reader()
+    {
+        var s = await ArrangeAsync().ConfigureAwait(true);
+        var orphans = await AddDocumentsWithoutVersionAsync(s).ConfigureAwait(true);
+        using var app = new EcrApiFactory(sql);
+        try
+        {
+            var readers = new (int[] Projects, List<long> Ascending, List<long> Descending)[]
+            {
+                ([s.ProjectA, s.ProjectB, s.ProjectC], [.. s.AscendingIds, .. orphans], [.. s.DescendingIds, .. orphans]),
+                ([s.ProjectA], [.. s.IdsOf(s.ProjectA), .. orphans], [.. s.IdsOf(s.ProjectA), .. orphans]),
+
+                // Sees none of them: nothing about them may show, neither an error nor a short page.
+                ([s.ProjectB], s.IdsOf(s.ProjectB), s.IdsOf(s.ProjectB)),
+            };
+            foreach (var (projects, ascending, descending) in readers)
+            {
+                var viewer = await NewUserAsync(projects).ConfigureAwait(true);
+                using var client = await SignedInAsync(app, viewer).ConfigureAwait(true);
+                foreach (var limit in new[] { 1, 2, 5, 50 })
+                {
+                    Assert.Equal(ascending, await EveryIdAsync(app, client, s, "&sort=templateVersion", limit).ConfigureAwait(true));
+                    Assert.Equal(descending, await EveryIdAsync(app, client, s, "&sort=-templateVersion", limit).ConfigureAwait(true));
+                }
+
+                // The filter names versions, so it does not find them; the count of documents without a version does.
+                var ofA = projects.Contains(s.ProjectA) ? s.IdsOf(s.ProjectA) : [];
+                Assert.Equal(ofA, await EveryIdAsync(app, client, s, $"&templateVersions={VersionA}", 2).ConfigureAwait(true));
+                var options = await JsonAsync(
+                    await client.GetAsync(new Uri($"/api/v1/documents/template-versions?periodKey={Num(s.PeriodKey)}", UriKind.Relative)).ConfigureAwait(true),
+                    HttpStatusCode.OK, app).ConfigureAwait(true);
+                Assert.Equal(projects.Contains(s.ProjectA) ? orphans.Count : 0, options.GetProperty("withoutVersionCount").GetInt32());
+
+                // The row says the same as its place in the order: an empty version, not the one of the project's other template.
+                var page = await JsonAsync(
+                    await client.GetAsync(new Uri($"/api/v1/documents?limit=50&periodKey={Num(s.PeriodKey)}", UriKind.Relative)).ConfigureAwait(true),
+                    HttpStatusCode.OK, app).ConfigureAwait(true);
+                foreach (var row in page.GetProperty("items").EnumerateArray())
+                {
+                    var version = row.TryGetProperty("templateVersion", out var value) ? value.GetString() : null;
+                    Assert.Equal(orphans.Contains(row.GetProperty("id").GetInt64()), version is null);
+                }
+            }
+        }
+        finally
+        {
+            await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
+            await db.DocumentSheets.Where(x => orphans.Contains(x.DocumentId)).ExecuteDeleteAsync().ConfigureAwait(true);
+            await db.Documents.Where(d => orphans.Contains(d.Id)).ExecuteDeleteAsync().ConfigureAwait(true);
+        }
+    }
+
+    /// <summary>
+    /// Versions equal in number but written differently ("2.9.0" and "2.9.00") are two groups; their order must not depend
+    /// on the order the database returns rows in, or the cursor could repeat or skip a group between pages.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "perf-doc-list-load")]
+    public async Task Versions_equal_in_number_have_a_fixed_order()
+    {
+        var s = await ArrangeAsync().ConfigureAwait(true);
+        await using (var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext())
+        {
+            var versions = await db.Projects.Where(p => p.Id == s.ProjectA || p.Id == s.ProjectC)
+                .ToDictionaryAsync(p => p.Id, p => p.TemplateVersionId).ConfigureAwait(true);
+            await db.Database.ExecuteSqlInterpolatedAsync(
+                $"UPDATE cfg.TemplateVersion SET Version = '2.9.00' WHERE Id = {versions[s.ProjectA]}").ConfigureAwait(true);
+            await db.Database.ExecuteSqlInterpolatedAsync(
+                $"UPDATE cfg.TemplateVersion SET Version = '2.9.0' WHERE Id = {versions[s.ProjectC]}").ConfigureAwait(true);
+        }
+
+        using var app = new EcrApiFactory(sql);
+        var viewer = await NewUserAsync(s.ProjectA, s.ProjectC).ConfigureAwait(true);
+        using var client = await SignedInAsync(app, viewer).ConfigureAwait(true);
+        List<long> ascending = [.. s.IdsOf(s.ProjectC), .. s.IdsOf(s.ProjectA)];
+        List<long> descending = [.. s.IdsOf(s.ProjectA), .. s.IdsOf(s.ProjectC)];
+        Assert.Equal(ascending, await AllPagesAsync(app, client, s, "&sort=templateVersion", 2).ConfigureAwait(true));
+        Assert.Equal(descending, await AllPagesAsync(app, client, s, "&sort=-templateVersion", 2).ConfigureAwait(true));
+    }
+
     // ───────────────────────────── допоміжне ─────────────────────────────
 
     private static string Num(long value) => value.ToString(CultureInfo.InvariantCulture);
@@ -196,6 +284,49 @@ public sealed class DocumentTemplateVersionListApiTests(SqlServerFixture sql)
         }
 
         throw new InvalidOperationException("Курсор не завершився за 50 сторінок.");
+    }
+
+    /// <summary>Every id of every page, nothing filtered out; each page but the last is full.</summary>
+    private static async Task<List<long>> EveryIdAsync(EcrApiFactory app, HttpClient client, Scenario s, string extra, int limit)
+    {
+        var result = new List<long>();
+        string? cursor = null;
+        do
+        {
+            var url = $"/api/v1/documents?limit={Num(limit)}&periodKey={Num(s.PeriodKey)}{extra}"
+                + (cursor is null ? string.Empty : "&cursor=" + Uri.EscapeDataString(cursor));
+            var page = await JsonAsync(
+                await client.GetAsync(new Uri(url, UriKind.Relative)).ConfigureAwait(false), HttpStatusCode.OK, app).ConfigureAwait(false);
+            var ids = page.GetProperty("items").EnumerateArray().Select(e => e.GetProperty("id").GetInt64()).ToList();
+            cursor = page.TryGetProperty("nextCursor", out var next) && next.ValueKind == JsonValueKind.String ? next.GetString() : null;
+            Assert.True(cursor is null || ids.Count == limit, $"short page: {ids.Count} of {limit}");
+            result.AddRange(ids);
+        }
+        while (cursor is not null && result.Count < 100);
+
+        return result;
+    }
+
+    /// <summary>Three documents of project A made from the template of project C, which project A does not have.</summary>
+    private async Task<List<long>> AddDocumentsWithoutVersionAsync(Scenario s)
+    {
+        await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
+        var template = await db.Projects.Where(p => p.Id == s.ProjectC)
+            .Join(db.TemplateVersions, p => p.TemplateVersionId, v => v.Id, (p, v) => v.TemplateId).SingleAsync().ConfigureAwait(false);
+        var sheet = await db.DocumentSheets.Where(x => x.DocumentId == s.IdsOf(s.ProjectC)[1])
+            .Select(x => x.SheetDefId).SingleAsync().ConfigureAwait(false);
+        var ids = new List<long>();
+        for (var i = 0; i < 3; i++)
+        {
+            var document = new Document(
+                s.ProjectA, $"NOVER{Num(s.ProjectA)}{Num(i)}", 1, new DateTime(2026, 1, 15, 10, 0, 0, DateTimeKind.Utc), template);
+            document.IncludeSheet(sheet);
+            db.Documents.Add(document);
+            await db.SaveChangesAsync().ConfigureAwait(false);
+            ids.Add(document.Id);
+        }
+
+        return ids;
     }
 
     private static async Task RefusedAsync(EcrApiFactory app, HttpClient client, Scenario s, string extra)

@@ -32,6 +32,17 @@ describe('sliceFetch', () => {
     expect('B' in (back.rows[1]?.cells ?? {})).toBe(false);
   });
 
+  it('round-trips parentRowKey under the short name p; absent p adds no field', () => {
+    const nested = { ...slice, rows: [slice.rows[0]!, { ...slice.rows[1]!, parentRowKey: 'r1' }] } as unknown as TableSliceDto;
+    const compact = compactSlice(nested);
+    expect((compact.rows[1] as { p?: string }).p).toBe('r1');
+    expect('p' in compact.rows[0]!).toBe(false);
+
+    const back = expandCompactSlice(compact);
+    expect(back).toEqual(nested);
+    expect('parentRowKey' in back.rows[0]!).toBe(false);
+  });
+
   it('expands a server body with absent optional fields to defaults', () => {
     const back = expandCompactSlice({
       slice: { ...slice, rows: [] },
