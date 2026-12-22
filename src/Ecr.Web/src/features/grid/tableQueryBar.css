@@ -83,3 +83,8 @@
   padding: 2px 0;
   font-size: var(--mantine-font-size-sm);
 }
+
+/* A value that would show no row with the other conditions: last in the list, grey, still selectable. */
+.ecr-tq-zero label {
+  color: var(--mantine-color-dimmed);
+}

@@ -2,6 +2,7 @@ import type { TableSliceDto } from '@/api/types';
 import { formatPeriodKey } from '@/shared/format/periodKey';
 import { t } from '@/shared/i18n';
 import { cellKey } from './permissions';
+import { rowIndexOf } from './rowIndex';
 import { rowKeyText } from './rowKeyText';
 import type { LockedRowItem, PeriodRowFindings, RowAttentionItem, TableAttention } from './rowAttentionStore';
 
@@ -51,15 +52,41 @@ export function describeColumns(slice: TableSliceDto, codes: ReadonlySet<string>
     .join(', ');
 }
 
-/** Slice columns in which the server rejected at least one cell (of row `rowKey`, if given) because of a closed period. */
+/**
+ * Slice columns in which the server rejected at least one cell (of row `rowKey`, if given) because of a closed period.
+ *
+ * ⛔ fx-table-filter-freeze-counts: for one row NO other row is visited. `lockedRowsOf` calls it for every row, and a search of
+ * the row here cost 6,430 × 6,430 comparisons - a second of a frozen page (guard: `rowAttention.linear.test.ts`).
+ */
 export function lockedColumnsOf(slice: TableSliceDto, rowKey?: string): Set<string> {
-  const rows = rowKey === undefined ? slice.rows : slice.rows.filter((row) => row.rowKey === rowKey);
   const codes = new Set<string>();
+  if (!hasClosedCells(slice)) return codes;
+  const keys = rowKey === undefined ? slice.rows.map((row) => row.rowKey) : [rowKey];
   for (const column of slice.columns) {
-    if (rows.some((row) => slice.cellPermissions[cellKey(row.rowKey, column.code)] === 'PeriodClosed')) codes.add(column.code);
+    if (keys.some((key) => slice.cellPermissions[cellKey(key, column.code)] === 'PeriodClosed')) codes.add(column.code);
   }
 
   return codes;
+}
+
+const closedCells = new WeakMap<TableSliceDto['cellPermissions'], boolean>();
+
+/** Whether the slice has a cell of a closed period at all; remembered by the permissions object (a slice is never edited in place). */
+function hasClosedCells(slice: TableSliceDto): boolean {
+  const permissions = slice.cellPermissions;
+  let found = closedCells.get(permissions);
+  if (found === undefined) {
+    found = false;
+    for (const key in permissions) {
+      if (permissions[key] === 'PeriodClosed') {
+        found = true;
+        break;
+      }
+    }
+    closedCells.set(permissions, found);
+  }
+
+  return found;
 }
 
 /** Month of a `MonthsInColumns` table column (D-441): number 1..12 and the period it corresponds to. */
@@ -257,7 +284,7 @@ function problemText(problem: RowLookupProblem, periodKey: number): string {
  * valid in the period), then — that the month is closed and must be reopened.
  */
 export function rowAttentionReason(slice: TableSliceDto, rowKey: string, problem?: RowLookupProblem): string | null {
-  const row = slice.rows.find((candidate) => candidate.rowKey === rowKey);
+  const row = rowIndexOf(slice).get(rowKey);
   if (row?.isOrphaned !== true) return null;
 
   const locked = describeColumns(slice, lockedColumnsOf(slice, rowKey));
