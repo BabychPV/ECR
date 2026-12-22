@@ -222,7 +222,7 @@ function SheetStateBanner({
   readonly month: boolean;
   readonly yearOf?: number;
 }): JSX.Element {
-  const history = useMonthHistory(documentId, periodKey, sheetCopyId, yearOf);
+  const history = useMonthHistory(documentId, periodKey, sheetCopyId, yearOf, true);
   const period = periodLabel(periodKey);
   // ✎ D-6: "Submitted 17 Sep by D. Akhmetova · April 2026" — the month in the heading, so it does not read as about the anchor.
   const monthSuffix = month ? ` · ${period}` : '';
@@ -323,7 +323,7 @@ function ReturnedBanner({
   readonly sheetCopyId: number | null;
   readonly yearOf?: number;
 }): JSX.Element | null {
-  const history = useMonthHistory(documentId, periodKey, sheetCopyId, yearOf);
+  const history = useMonthHistory(documentId, periodKey, sheetCopyId, yearOf, false);
   const latest = Array.isArray(history)
     ? (history.find((event) => isEventOfSheet(event, sheetCode, sheetCopyId)) ?? null)
     : null;
@@ -344,9 +344,6 @@ function widerLock(lock: DocumentLock | null): boolean {
   return lock === 'projectArchived' || lock === 'periodClosed' || lock === 'periodNotOpen';
 }
 
-/** `GetWorkflowHistoryHandler.MaxEvents`. */
-const YearEventsLimit = 200;
-
 /**
  * Events of one month. In a "year" document (`yearOf` — its page period) they come from ONE request for the whole year, so choosing
  * another month asks the server for nothing.
@@ -356,11 +353,14 @@ function useMonthHistory(
   periodKey: number,
   sheetCopyId: number | null,
   yearOf: number | undefined,
+  /** The state of the month says it has an event (submitted, approved, returned); a draft may have none. */
+  hasEvent: boolean,
 ): readonly WorkflowEvent[] | undefined {
   const { data } = useWorkflowHistory(documentId, yearOf ?? periodKey, true, sheetCopyId, yearOf !== undefined);
   const own = yearOf === undefined || !Array.isArray(data) ? data : data.filter((event) => event.periodKey === periodKey);
-  // The server gives the newest 200 events of the year: a month pushed out of them is asked for by itself.
-  const pushedOut = yearOf !== undefined && Array.isArray(data) && data.length >= YearEventsLimit && own?.length === 0;
+  // The server gives only the newest events of the year. A month that must have one and has none was pushed out of them: it is asked for
+  // by itself. No copy of the server's limit here - it could change there alone.
+  const pushedOut = hasEvent && yearOf !== undefined && Array.isArray(data) && own?.length === 0;
   const single = useWorkflowHistory(documentId, periodKey, pushedOut, sheetCopyId);
 
   return pushedOut ? single.data : own;

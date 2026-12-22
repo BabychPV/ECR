@@ -96,6 +96,8 @@ interface MockOptions {
   readonly postStatus?: number;
   /** Журнал переходів за період. */
   readonly history?: Record<number, readonly unknown[]>;
+  /** Місяці, чиї події не вмістилися в річну відповідь сервера (він віддає лише найновіші). */
+  readonly pushedOut?: readonly number[];
   /** Відповідь `GET …/approver-edit` (якірний режим). */
   readonly approverEdit?: boolean;
   readonly user?: typeof CurrentUser;
@@ -160,7 +162,7 @@ function mockFetch(months: Months, options: MockOptions = {}): void {
       if (url.includes('/workflow/history')) {
         // ✎ fx-returned-reason-year-strip: річний документ читає журнал ОДНИМ запитом за рік — подія несе свій місяць.
         if (url.includes('year=true')) {
-          const all = Object.entries(options.history ?? {}).flatMap(([key, events]) => events.map((event) => ({ ...(event as { at: string }), periodKey: Number(key) })));
+          const all = Object.entries(options.history ?? {}).filter(([key]) => options.pushedOut?.includes(Number(key)) !== true).flatMap(([key, events]) => events.map((event) => ({ ...(event as { at: string }), periodKey: Number(key) })));
 
           return json(all.sort((x, y) => y.at.localeCompare(x.at)));
         }
@@ -552,6 +554,7 @@ describe('банер річної розкладки (рецензія №3)', (
       [Jan]: [returned(Jan, 'wrong meter', '2026-02-03T10:00:00Z')],
       // Старша причина того самого місяця й причина КОПІЇ аркуша — не ті.
       [Mar]: [returned(Mar, 'no permit', '2026-04-05T10:00:00Z'), returned(Mar, 'an older reason', '2026-04-01T10:00:00Z'), returned(Mar, 'a reason of the copy', '2026-04-06T10:00:00Z', 9)],
+      [Apr]: [{ ...returned(Apr, '', '2026-05-02T10:00:00Z'), action: 'Submit', fromState: 'Draft', toState: 'Submitted', reason: null }],
     },
   };
   const choose = async (month: number): Promise<void> => {
@@ -578,6 +581,14 @@ describe('банер річної розкладки (рецензія №3)', (
 
     expect(asked).toBe(1);
     expect(gets.filter((url) => url.includes('/workflow/history')).length).toBe(1);
+  });
+
+  it('місяць, чиї події не вмістилися в річну відповідь, питають окремо — причина не зникає', async () => {
+    show({ 1: 'Rejected', 3: 'Rejected', 4: 'Submitted' }, { ...twoReturned, pushedOut: [Mar] });
+    await choose(Mar);
+    await waitFor(() => expect(reason()).toBe('«no permit»'));
+    await choose(Jan);
+    await waitFor(() => expect(reason()).toBe('«wrong meter»'));
   });
 
   it('підказка повернутого місяця в стрічці називає його причину; решта — без неї', async () => {
