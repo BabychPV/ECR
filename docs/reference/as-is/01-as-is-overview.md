@@ -214,7 +214,7 @@ Failover: `Configuration!B3` (primary) / `B12` (secondary), TTL кешу виб�
 | `B11` | AUTO_SAVE | `False` |
 | `I2` | IsBlockData | `True` (прапорець «InitDocument вже виконано») |
 | `I3` | Location | `Land` |
-| `J3` | GUID з AF (збігається з ID дозволу `KZ06VCZ14825472` у `DropdownList!AL5`; точне призначення уточнити при bootstrap-імпорті) | `c4eed347-52a5-11f1-…` |
+| `J3` | GUID з AF (збігається з ID дозволу `KZ01TST00000001` у `DropdownList!AL5`; точне призначення уточнити при bootstrap-імпорті) | `00000000-0000-0000-…` |
 | `J4` | GUID нового файлу | генерується при `SaveNewWorkbook` |
 | `K3` | Рік | `2026` |
 | `L1..L8` | Часові мітки синхронізацій довідників | |
