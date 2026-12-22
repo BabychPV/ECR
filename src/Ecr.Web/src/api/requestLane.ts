@@ -20,8 +20,18 @@
 /** Скільки тиші (жодного головного запиту в польоті) вважати «головне прочитано». */
 export const QuietMs = 300;
 
-/** Найдовше очікування другорядного запиту. */
+/** Найдовше очікування другорядного запиту, поки читається головне. */
 export const MaxWaitMs = 2500;
+
+/**
+ * perf-doc-open-requests: how many of the requests that WAITED go at once. The browser keeps 6 connections per host; all of them released
+ * together (17 on a year document) took every connection, and the grid's own code, the Lookup names and a save stood behind them.
+ * One connection always stays free (with two, the last panel answer came 1 s later than before; with one, as before). Only the ones that waited are counted: whatever is asked for later (a click, a save) goes at once.
+ */
+export const MaxDeferredInFlight = 5;
+
+/** A request that has not ended by then gives its place to the next one (longer than the slowest panel read measured, 3.5 s). */
+export const SlotHoldMs = 5000;
 
 const documentPath = /^\/api\/v1\/documents\/\d+(?:[/?]|$)/;
 const criticalPath = /^\/api\/v1\/documents\/\d+(?:\/tables(?:\/\d+\/compact)?)?(?:\?.*)?$/;
@@ -48,10 +58,37 @@ export function laneOf(input: string, method: string | undefined): 'critical' | 
 let enabled = import.meta.env.MODE !== 'test';
 let inFlight = 0;
 let quietTimer: ReturnType<typeof setTimeout> | undefined;
-const waiters = new Set<() => void>();
+let deferredInFlight = 0;
 
-function releaseAll(): void {
-  for (const release of [...waiters]) release();
+/** A waiting request; `overdue` — it waited `MaxWaitMs` and no longer waits for the main reads, only for a free place. */
+interface Waiter {
+  overdue: boolean;
+  readonly release: () => void;
+}
+const waiters = new Set<Waiter>();
+
+/** Lets waiting requests in, oldest first, while there are free places. */
+function releaseNext(): void {
+  for (const waiter of [...waiters]) {
+    if (deferredInFlight >= MaxDeferredInFlight) return;
+    if (waiter.overdue || !busy()) waiter.release();
+  }
+}
+
+/** Takes a place; the result gives it back (once), and so does `SlotHoldMs`. */
+function takeSlot(): () => void {
+  deferredInFlight += 1;
+  let held = true;
+  const giveBack = (): void => {
+    if (!held) return;
+    held = false;
+    clearTimeout(hold);
+    deferredInFlight = Math.max(0, deferredInFlight - 1);
+    releaseNext();
+  };
+  const hold = setTimeout(giveBack, SlotHoldMs);
+
+  return giveBack;
 }
 
 function onCriticalEnd(): void {
@@ -61,7 +98,7 @@ function onCriticalEnd(): void {
   clearTimeout(quietTimer);
   quietTimer = setTimeout(() => {
     quietTimer = undefined;
-    if (inFlight === 0) releaseAll();
+    releaseNext();
   }, QuietMs);
 }
 
@@ -94,13 +131,19 @@ export function enterLane(input: string, method: string | undefined): (() => voi
 
   if (lane === 'deferred' && busy()) {
     return new Promise<() => void>((resolve) => {
-      const release = (): void => {
-        clearTimeout(cap);
-        waiters.delete(release);
-        resolve(noop);
+      const waiter: Waiter = {
+        overdue: false,
+        release: () => {
+          clearTimeout(cap);
+          waiters.delete(waiter);
+          resolve(takeSlot());
+        },
       };
-      const cap = setTimeout(release, MaxWaitMs);
-      waiters.add(release);
+      const cap = setTimeout(() => {
+        waiter.overdue = true;
+        releaseNext();
+      }, MaxWaitMs);
+      waiters.add(waiter);
     });
   }
 
@@ -115,5 +158,6 @@ export function setRequestLaneForTests(on: boolean): void {
   inFlight = 0;
   clearTimeout(quietTimer);
   quietTimer = undefined;
-  releaseAll();
+  for (const waiter of [...waiters]) waiter.release();
+  deferredInFlight = 0;
 }
