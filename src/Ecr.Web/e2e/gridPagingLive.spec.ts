@@ -19,6 +19,8 @@ const PageLatencyMs = 120;
 interface PagingProbe {
   __patches: { rowKey: string; baseVersion: string | null; cells: { columnCode: string; value: unknown }[] }[];
   __reads: string[];
+  /** `POST …/query` answers 503 while set. */
+  __queryFails?: boolean;
 }
 
 /** Runs IN THE BROWSER before the app: the paging server of a synthetic table (compact form, as the API sends it). */
@@ -85,6 +87,13 @@ function installPagingStand(config: { documentId: number; tableInstanceId: numbe
       const keys = (JSON.parse(String(init?.body)) as { rowKeys: string[] }).rowKeys;
       const rows = keys.map((key) => Number(key.slice(1)) - 1).filter((i) => i >= 0 && i < config.rows).map(row);
       return json({ from: null, page: { slice: { ...meta, columns: [] }, cellColumns, rows }, totalRows: config.rows, rowsetToken: token, rowsetChanged: false });
+    }
+    if (url.pathname === `${base}/query` && method === 'POST') {
+      await new Promise((resolve) => setTimeout(resolve, config.latencyMs));
+      if (w.__queryFails === true) return json({ title: 'busy', status: 503 }, 503);
+      const least = Number((JSON.parse(String(init?.body)) as { filters: { v: string }[] }).filters[0]?.v);
+      const rowKeys = range(0, config.rows).filter((item) => Number(item.c[3]) >= least).map((item) => item.k);
+      return json({ viewToken: `v1:${String(rowKeys.length)}`, matched: rowKeys.length, total: config.rows, rowKeys, groups: [], totals: {}, watermark: null });
     }
     if (url.pathname === `/api/v1/documents/${String(config.documentId)}/cells` && method === 'PATCH') {
       const body = JSON.parse(String(init?.body)) as { rows: PagingProbe['__patches'] };
@@ -183,3 +192,42 @@ test('paging: a placeholder row is grey and not editable until its page lands', 
   // The page lands: the row is real and editable.
   await expect(cell(page, 2_500, 0)).toHaveText('C2501', { timeout: 10_000 });
 });
+
+for (const width of [1366, 1600]) {
+  test(`paging: the states of a filter on a long table do not move the grid — ${String(width)} px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.addInitScript(installPagingStand, { documentId: 9_001, tableInstanceId: 9_001, rows: Rows, pageRows: PageRows, latencyMs: 1_000 });
+    await page.addInitScript(() => {
+      (window as unknown as PagingProbe).__queryFails = true;
+      window.sessionStorage.setItem('ecr.tq.9001', JSON.stringify({ filters: [{ col: 'QTY', op: 'ge', v: '4000' }], sort: [] }));
+    });
+    await page.goto(DocStand);
+    const top = async (): Promise<number> => (await page.locator('revo-grid').first().boundingBox())!.y;
+    const tops: Record<string, number> = {};
+
+    // The filter kept from the session cannot be run: «not applied» with a retry, in the filter's line, not in the toolbar.
+    const retry = page.locator('[data-tq-rows] [data-tq-retry]');
+    await expect(retry).toBeVisible({ timeout: 30_000 });
+    await expect(page.locator('[data-grid-toolbar] [data-tq-add]')).toBeVisible();
+    await expect(page.locator('[data-grid-toolbar] [data-tq-retry]')).toHaveCount(0);
+    tops['not applied'] = await top();
+
+    await page.evaluate(() => { (window as unknown as PagingProbe).__queryFails = false; });
+    await retry.click();
+    await expect(page.locator('[data-table-query-bar][aria-busy="true"]')).toBeVisible();
+    tops['applying'] = await top();
+    await expect(cell(page, 0, 0)).toHaveText('C4000', { timeout: 10_000 });
+    tops['applied'] = await top();
+
+    // An edited row that no longer matches stays, with «Refresh» in the same line.
+    await cell(page, 0, 1).click();
+    await page.keyboard.type('5');
+    await page.keyboard.press('Enter');
+    await expect(page.locator('[data-tq-rows] [data-tq-refresh]')).toBeVisible({ timeout: 10_000 });
+    tops['no longer matches'] = await top();
+
+    const calm = tops['applied'];
+    for (const [state, y] of Object.entries(tops)) expect(Math.abs(y - calm), `${state}: ${JSON.stringify(tops)}`).toBeLessThanOrEqual(1);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'no horizontal page scroll').toBe(true);
+  });
+}
