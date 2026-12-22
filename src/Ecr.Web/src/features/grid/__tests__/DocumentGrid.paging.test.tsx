@@ -69,7 +69,7 @@ const json = (body: unknown): Response =>
   new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
 
 /** The paging server of a `total`-row table: open (frame + first rows) and pages by position. */
-function stubPagingServer(total: number): string[] {
+function stubPagingServer(total: number, totals: () => Promise<Response> = () => Promise.resolve(json([]))): string[] {
   const requested: string[] = [];
   vi.stubGlobal(
     'fetch',
@@ -89,6 +89,8 @@ function stubPagingServer(total: number): string[] {
         const rowsOnly = compactSlice(sliceOf(from, count));
         return json({ from, page: { ...rowsOnly, slice: { ...rowsOnly.slice, columns: [] } }, totalRows: total, rowsetToken: 't1', rowsetChanged: false });
       }
+
+      if (url.endsWith('/tables/1/totals')) return totals();
 
       return json([]);
     }),
@@ -141,8 +143,8 @@ describe('DocumentGrid: paging (DESIGN-doc-server-paging PR 2)', () => {
     const source = lastProps().source ?? [];
     expect(source[0]?.__rowKey).toBe('R1');
     expect(source[Total - 1]?.__rowKey).toBe('');
-    // Totals are not summed over loaded pages only (a wrong number): no totals row until every row is there (PR 5: server totals).
-    expect(lastProps().pinnedBottomSource ?? []).toEqual([]);
+    // Totals are not summed over loaded pages only (a wrong number): the row keeps its place, empty (not 0), until the server's come.
+    expect(lastProps().pinnedBottomSource).toEqual([expect.objectContaining({ V: '' })]);
   });
 
   it('the viewport reports the rows in view: their pages are read by position and the placeholders fill', async () => {
@@ -211,5 +213,40 @@ describe('DocumentGrid: paging (DESIGN-doc-server-paging PR 2)', () => {
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(tableReads(requested)).toHaveLength(1);
     expect(wholeSliceReads(requested)).toEqual([]);
+  });
+
+  // Owner decision: the totals come on their own request after the first screen; hanging or refused, they block nothing.
+  it.each([
+    ['hangs', () => new Promise<Response>(() => undefined)],
+    ['answers 503', () => Promise.resolve(new Response(JSON.stringify({ title: 'busy', status: 503 }), { status: 503, headers: { 'Content-Type': 'application/problem+json' } }))],
+  ])('the totals request %s: the table is shown and editable, pages load, the totals row has no numbers', async (_, totals) => {
+    const requested = stubPagingServer(Total, totals);
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+
+    renderGrid(client, { reactStrictMode: true });
+    await waitFor(() => expect(screen.getByTestId('revogrid-stub').dataset.rows).toBe(String(Total)));
+    await waitFor(() => expect(requested.some((url) => url.endsWith('/totals'))).toBe(true));
+    // After the open request, not with it.
+    expect(requested.findIndex((url) => url.endsWith('/totals'))).toBeGreaterThan(requested.findIndex((url) => url.includes('/compact?rows=')));
+    expect(screen.getByTestId('revogrid-stub').dataset.readonly).toBe('false');
+
+    await act(async () => {
+      lastProps().onViewportscroll?.(new CustomEvent('viewportscroll', { detail: { dimension: 'rgRow', coordinate: 300 * (lastProps().rowSize ?? 0) } }));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    await waitFor(() => expect(lastProps().source?.[300]?.__rowKey).toBe('R301'));
+    expect(lastProps().pinnedBottomSource).toEqual([expect.objectContaining({ V: '' })]);
+
+    // A re-read of the sheet (recalculation, Refresh) ends without waiting for the totals.
+    await act(() => client.invalidateQueries({ queryKey: ['table-slice'] }));
+  });
+
+  it('server totals are shown for the whole table, not for the loaded rows', async () => {
+    const answer = { columns: { V: { sum: '125250', count: Total } }, watermark: 'AAAAAAAAAAk=', totalRows: Total, rowsetToken: 't1' };
+    stubPagingServer(Total, () => Promise.resolve(json(answer)));
+
+    renderGrid(new QueryClient({ defaultOptions: { queries: { retry: false } } }), { reactStrictMode: true });
+
+    await waitFor(() => expect(lastProps().pinnedBottomSource).toEqual([expect.objectContaining({ V: '125250' })]));
   });
 });
