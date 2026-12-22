@@ -537,6 +537,7 @@ public sealed class GetTableSliceHandler(
         // ПЕРІОД ВЛАСНИКА: комірка «чужого» місяця поза областю маскується, як недоступна.
         var ownerBlocked = await OwnerBlockedColumnsAsync(documentId, table, instance.PeriodKey, anyPeriodScope, ct)
             .ConfigureAwait(false);
+        var mask = new SliceCellMask(keyById, columns.Select(c => (c.Id, c.Code)), ownerBlocked);
 
         // ⚡ Перф зрізу (HSE401: ~10⁵ комірок): рішення «віддати колонку?» і її ключ у `RowDto.Cells` — один раз на
         // колонку, а не на комірку; групування за рядком — без LINQ GroupBy. Набір і ключі — ті самі.
@@ -629,13 +630,13 @@ public sealed class GetTableSliceHandler(
 
         // ФВ-2.6/2.7: умовне форматування — ОДИН запит на версію й та сама
         // чиста функція, що в Excel-експорті (`ConditionalFormatEvaluator`).
-        var formats = await ConditionalFormatsAsync(instance.TemplateVersionId, table.Code, columns, rows, ct)
+        var formats = await ConditionalFormatsAsync(instance.TemplateVersionId, table.Code, [.. columns.Where(c => mask.Sees(c.Id))], rows, ct)
             .ConfigureAwait(false);
 
         var outOfWindow = await OutOfWindowCellsAsync(
-            documentId, instance.PeriodKey, keyById, columnCodeById, readable, ct).ConfigureAwait(false);
+            documentId, instance.PeriodKey, mask, ct).ConfigureAwait(false);
 
-        var userStyles = await UserCellStylesAsync(tableInstanceId, instance.PeriodKey, keyById, columns, ct)
+        var userStyles = await UserCellStylesAsync(tableInstanceId, instance.PeriodKey, mask, ct)
             .ConfigureAwait(false);
 
         // ⛔ CELL-STYLE P1A: «можна фарбувати» — рішення запису `PATCH …/cell-styles` (`CanStyleSliceAsync` = те саме
@@ -649,13 +650,13 @@ public sealed class GetTableSliceHandler(
             styleDecisions, keyById, columns.ToDictionary(c => c.Id, c => c.Code));
 
         var (formulaOverride, sourceCells) = await FormulaOverrideAsync(
-                table, instance.TemplateVersionId, tableInstanceId, instance.PeriodKey, keyById, columns, profile,
+                table, instance.TemplateVersionId, tableInstanceId, instance.PeriodKey, keyById, mask, profile,
                 anyPeriodScope.ProjectId, ct)
             .ConfigureAwait(false);
 
         // ✎ C-1 (D-475): позначки помилок формул — лише коли екземпляр їх має (прапорець із запиту екземпляра).
         var calcErrors = instance.HasFormulaErrors && formulaErrors is not null
-            ? await CalcErrorsAsync(tableInstanceId, instance.PeriodKey, keyById, columns, readable, snapshot, ct)
+            ? await CalcErrorsAsync(tableInstanceId, instance.PeriodKey, mask, readable, snapshot, ct)
                 .ConfigureAwait(false)
             : null;
 
@@ -704,17 +705,16 @@ public sealed class GetTableSliceHandler(
     /// таблицю й колонку (S6). ОДИН запит, лише з прапорцем екземпляра.
     /// </summary>
     private async Task<IReadOnlyDictionary<string, CellCalcErrorDto>?> CalcErrorsAsync(
-        long tableInstanceId, int periodKey, Dictionary<long, string> keyById, List<ColumnDto> columns,
+        long tableInstanceId, int periodKey, SliceCellMask mask,
         DocumentReadScope readable, Domain.Entities.Configuration.TemplateVersionSnapshot snapshot, CancellationToken ct)
     {
         var rows = await formulaErrors!
             .ReadInstancesAsync([tableInstanceId], new Domain.ValueObjects.PeriodKey(periodKey), ct)
             .ConfigureAwait(false);
-        var visibleCodeById = columns.ToDictionary(c => c.Id, c => c.Code);
         var result = new Dictionary<string, CellCalcErrorDto>(StringComparer.Ordinal);
         foreach (var row in rows)
         {
-            if (!keyById.TryGetValue(row.TableRowId, out var rowKey) || !visibleCodeById.TryGetValue(row.ColumnDefId, out var code))
+            if (mask.KeyOf(row.TableRowId, row.ColumnDefId) is not { } cell)
             {
                 continue;
             }
@@ -731,7 +731,7 @@ public sealed class GetTableSliceHandler(
                     row.SourcePeriodKey == periodKey ? null : row.SourcePeriodKey);
             }
 
-            result[$"{rowKey}:{code}"] = new CellCalcErrorDto(row.Kind, row.ErrorCode, row.Since, source);
+            result[cell] = new CellCalcErrorDto(row.Kind, row.ErrorCode, row.Since, source);
         }
 
         return result.Count == 0 ? null : result;
@@ -742,7 +742,7 @@ public sealed class GetTableSliceHandler(
     /// немає формул колонки/комірки (нуль звернень до бази й нуль байтів у відповіді).
     /// </summary>
     /// <remarks>
-    /// ⚠ S6, нерозкриття: лише ВИДИМІ колонки (<paramref name="columns"/> — без схованих і заборонених), як і значення.
+    /// ⚠ S6, нерозкриття: лише ВИДИМІ колонки (<paramref name="mask"/> — без схованих і заборонених), як і значення.
     /// Один запит позначок на зріз, лише коли в таблиці є формули колонки/комірки.
     /// <para>
     /// ✎ D-603: те саме для комірок, прив'язаних до PI: прив'язки — з кешу похідних версії (таблиця без прив'язок —
@@ -757,7 +757,7 @@ public sealed class GetTableSliceHandler(
         long tableInstanceId,
         int periodKey,
         Dictionary<long, string> keyById,
-        List<ColumnDto> columns,
+        SliceCellMask mask,
         AccessProfile profile,
         int projectId,
         CancellationToken ct)
@@ -771,7 +771,7 @@ public sealed class GetTableSliceHandler(
             return (null, null);
         }
 
-        var visibleCodeById = columns.ToDictionary(c => c.Id, c => c.Code);
+        var visibleCodeById = mask.CodeById;
         var computedVisible = table.Columns
             .Where(c => c.IsComputed && visibleCodeById.ContainsKey(c.Id))
             .ToList();
@@ -814,8 +814,7 @@ public sealed class GetTableSliceHandler(
 
             foreach (var mark in marks)
             {
-                if (keyById.TryGetValue(mark.TableRowId, out var rowKey)
-                    && visibleCodeById.TryGetValue(mark.ColumnDefId, out var code))
+                if (mask.KeyOf(mark.TableRowId, mark.ColumnDefId) is { } key)
                 {
                     var cell = new FormulaManualCellDto(mark.Reason, mark.SetByDisplayName, mark.SetAt);
                     if (mark.SourceKind == Domain.Entities.Documents.CellOverrideSourceKind.Pi)
@@ -829,7 +828,7 @@ public sealed class GetTableSliceHandler(
                         };
                     }
 
-                    manual[$"{rowKey}:{code}"] = cell;
+                    manual[key] = cell;
                 }
             }
         }
@@ -870,15 +869,14 @@ public sealed class GetTableSliceHandler(
     /// <c>"{rowKey}:{columnCode}"</c>. ОДИН запит на зріз.
     /// </summary>
     /// <remarks>
-    /// ⛔ S6, нерозкриття: лише колонки, що потрапили у відповідь (<paramref name="columns"/> —
+    /// ⛔ S6, нерозкриття: лише колонки, що потрапили у відповідь (<paramref name="mask"/> —
     /// без схованих і заборонених читачеві), — оформлення схованої колонки не віддається, як і її значення.
     /// Рядок оформлення без живого рядка таблиці (сирота) сюди не доходить за побудовою запиту.
     /// </remarks>
     private async Task<IReadOnlyDictionary<string, Templates.CellFormatDto>> UserCellStylesAsync(
         long tableInstanceId,
         int periodKey,
-        Dictionary<long, string> keyById,
-        List<ColumnDto> columns,
+        SliceCellMask mask,
         CancellationToken ct)
     {
         var result = new Dictionary<string, Templates.CellFormatDto>(StringComparer.Ordinal);
@@ -888,17 +886,15 @@ public sealed class GetTableSliceHandler(
             return result;
         }
 
-        var visibleCodeById = columns.ToDictionary(c => c.Id, c => c.Code);
         var all = await cellStyles
             .ReadInstanceAsync(tableInstanceId, new Domain.ValueObjects.PeriodKey(periodKey), ct)
             .ConfigureAwait(false);
 
         foreach (var style in all)
         {
-            if (keyById.TryGetValue(style.TableRowId, out var rowKey)
-                && visibleCodeById.TryGetValue(style.ColumnDefId, out var code))
+            if (mask.KeyOf(style.TableRowId, style.ColumnDefId) is { } cell)
             {
-                result[$"{rowKey}:{code}"] = new Templates.CellFormatDto(
+                result[cell] = new Templates.CellFormatDto(
                     style.BackgroundHex, style.ForegroundHex, style.IsBold);
             }
         }
@@ -915,15 +911,13 @@ public sealed class GetTableSliceHandler(
     /// перезавантаження, хоча позначка лежить у <c>aud.CellChange</c>.
     ///
     /// ⚠ Журнал знає документ, а не екземпляр таблиці — чужі таблиці того самого
-    /// документа відсікаються тут, за рядками зрізу (<paramref name="keyById"/>).
+    /// документа відсікаються тут, за рядками зрізу (<paramref name="mask"/>).
     /// Заборонена колонка (S6) не віддається так само, як і її значення.
     /// </remarks>
     private async Task<IReadOnlyList<string>> OutOfWindowCellsAsync(
         long documentId,
         int periodKey,
-        Dictionary<long, string> keyById,
-        Dictionary<int, string> columnCodeById,
-        DocumentReadScope readable,
+        SliceCellMask mask,
         CancellationToken ct)
     {
         if (audit is null)
@@ -934,11 +928,7 @@ public sealed class GetTableSliceHandler(
         var cells = await audit.ReadOutOfWindowCellsAsync(documentId, periodKey, ct).ConfigureAwait(false);
 
         return [.. cells
-            .Where(c => readable.CanReadColumn(c.ColumnDefId))
-            .Select(c => keyById.TryGetValue(c.TableRowId, out var rowKey)
-                         && columnCodeById.TryGetValue(c.ColumnDefId, out var code)
-                ? $"{rowKey}:{code}"
-                : null)
+            .Select(c => mask.KeyOf(c.TableRowId, c.ColumnDefId))
             .OfType<string>()
             .Order(StringComparer.Ordinal)];
     }
