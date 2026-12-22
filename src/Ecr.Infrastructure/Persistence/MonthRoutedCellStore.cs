@@ -400,26 +400,35 @@ public sealed class MonthRoutedCellStore(
 
     /// <summary>The statement of <see cref="OwnerComputedCellsOfDocumentAsync"/>: one batch, one round trip.</summary>
     /// <remarks>
-    /// The same form as <see cref="OwnerCellsSql"/>, for the same reasons (order, no index named, <c>CAST</c>, <c>MAXDOP 1</c>).
-    /// Here the columns decide more: only <c>Formula</c> and <c>Calculated</c> ones count, a month column in the period of its month
-    /// (also in the anchor), any other in the anchor (<c>MonthNumber</c> in <c>@k</c> is then <c>NULL</c>). A value typed by hand
-    /// into such a column is not calculated, so <c>IsCalculated</c> is returned, not filtered.
+    /// <para>
+    /// The order document -> rows -> cells, the <c>CAST</c> and <c>MAXDOP 1</c> are those of <see cref="OwnerCellsSql"/>, for the same
+    /// reasons. The columns are taken the other way round, first and into <c>@k</c>: a yearly document may have tens of thousands of
+    /// calculated cells, so a lookup per cell costs more (292 437 cells: 1 022 663 reads against 36 527), and most tables have no calculated
+    /// column of the month at all: only instances that have one are read (83 tables: 58 723 reads against 113 005).
+    /// </para>
+    /// <para>
+    /// Only <c>Formula</c> and <c>Calculated</c> columns count, a month column in the period of its month (also in the anchor), any
+    /// other in the anchor (<c>MonthNumber</c> in <c>@k</c> is then <c>NULL</c>). A value typed by hand into such a column is not
+    /// calculated, so <c>IsCalculated</c> is returned, not filtered.
+    /// </para>
     /// </remarks>
     internal const string OwnerComputedCellsSql = """
-        DECLARE @i TABLE (PeriodKey int NOT NULL, Id bigint NOT NULL, TableDefId int NOT NULL, IsAnchor bit NOT NULL,
-                          PRIMARY KEY (PeriodKey, Id));
-        INSERT @i (PeriodKey, Id, TableDefId, IsAnchor)
-        SELECT i.PeriodKey, i.Id, i.TableDefId, w.a
+        DECLARE @k TABLE (ColumnDefId int NOT NULL PRIMARY KEY, TableDefId int NOT NULL, MonthNumber int NULL,
+                          INDEX IX (TableDefId, MonthNumber));
+        INSERT @k (ColumnDefId, TableDefId, MonthNumber)
+        SELECT cd.Id, cd.TableDefId, CASE WHEN cd.IsMonthColumn = 1 THEN cd.MonthNumber END
+          FROM OPENJSON(@tables) AS t
+          JOIN cfg.ColumnDef AS cd ON cd.TableDefId = CAST(t.[value] AS int)
+         WHERE cd.DataType IN (@formula, @calculated) AND (cd.IsMonthColumn = 0 OR cd.MonthNumber IS NOT NULL);
+
+        DECLARE @i TABLE (PeriodKey int NOT NULL, Id bigint NOT NULL, IsAnchor bit NOT NULL, PRIMARY KEY (PeriodKey, Id));
+        INSERT @i (PeriodKey, Id, IsAnchor)
+        SELECT i.PeriodKey, i.Id, w.a
           FROM OPENJSON(@periods) WITH (p int '$.p', a bit '$.a') AS w
          INNER LOOP JOIN doc.TableInstance AS i ON i.PeriodKey = w.p AND i.DocumentId = @documentId AND i.SheetCopyId IS NULL
-         WHERE i.TableDefId IN (SELECT CAST([value] AS int) FROM OPENJSON(@tables));
-
-        DECLARE @k TABLE (ColumnDefId int NOT NULL PRIMARY KEY, MonthNumber int NULL);
-        INSERT @k (ColumnDefId, MonthNumber)
-        SELECT cd.Id, CASE WHEN cd.IsMonthColumn = 1 THEN cd.MonthNumber END
-          FROM (SELECT DISTINCT TableDefId FROM @i) AS t
-          JOIN cfg.ColumnDef AS cd ON cd.TableDefId = t.TableDefId
-         WHERE cd.DataType IN (@formula, @calculated) AND (cd.IsMonthColumn = 0 OR cd.MonthNumber IS NOT NULL);
+         WHERE EXISTS (SELECT 1 FROM @k AS k
+                        WHERE k.TableDefId = i.TableDefId
+                          AND (k.MonthNumber = w.p % 100 OR (k.MonthNumber IS NULL AND w.a = 1)));
 
         SELECT c.PeriodKey AS [OwnerPeriodKey], CAST(0 AS bigint) AS RowId, r.RowKey, c.ColumnDefId, c.TableDefId, c.ValueString,
                c.ValueNumeric, c.ValueDate, c.ValueBool, CAST(c.ValueRegistryEntryId AS bigint) AS ValueRegistryEntryId, c.ValueUnitId,
