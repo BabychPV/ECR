@@ -270,8 +270,8 @@ public interface ICalculationBindingStore
     /// Document periods that the methodology's results reach (active bindings of the methodology or, for a library, of its
     /// importers, transitively), with the period end date — candidates for the recalculation after a methodology version is
     /// published (D-NEW, template batch AC-3). Every period of such a document in a year with a bound table instance counts
-    /// (a year-layout table may live only on the year anchor), if it already has a calculation run of the document or of its
-    /// project: a never-calculated period has nothing to refresh.
+    /// (a year-layout table may live only on the year anchor), if it has results: a run of the document or of its project
+    /// that produced them (Succeeded, Current or Superseded). Failed-only, Running-only or never calculated — nothing to refresh.
     /// </summary>
     /// <param name="methodologyId">Methodology.</param>
     /// <param name="endFrom">Lower bound of the period end date (inclusive): the version's EffectiveFrom.</param>

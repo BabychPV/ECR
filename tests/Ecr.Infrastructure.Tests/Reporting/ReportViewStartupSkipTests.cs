@@ -169,15 +169,17 @@ public sealed class ReportViewStartupSkipTests : IAsyncLifetime
         var other = await new TestDocumentBuilder(_sql.ConnectionString).BuildAsync(columnCount: 1, rowCount: 1);
         await PublishAsync(other.TemplateVersionId);
         var afterPublish = await RunAsync(onlyIfChanged: true);
-        Assert.DoesNotContain("Skipped", afterPublish.Template);
+        // perf-report-views-job-blocks-recalc (AC-2): only what changed is regenerated - the new version is created, the view
+        // of the unchanged version is skipped (row Skipped), not generated again.
+        Assert.Equal(["Skipped", "Created"], afterPublish.Template);
         Assert.Equal(["Skipped"], (await RunAsync(onlyIfChanged: true)).Template);
 
         // Відбиток збігається, але вʼюху хтось скинув — пропуск небезпечний, генеруємо.
         var viewName = await ViewNameAsync(doc);
         await ExecuteAsync($"DROP VIEW rpt.[{viewName}]");
         var afterDrop = await RunAsync(onlyIfChanged: true);
-        Assert.DoesNotContain("Skipped", afterDrop.Template);
-        Assert.Contains("Created", afterDrop.Template);
+        // A dropped view - its version is generated (Created); the unchanged version of the other template is skipped.
+        Assert.Equal(["Created", "Skipped"], afterDrop.Template);
         Assert.NotEmpty(await ColumnsAsync(viewName));
     }
 
