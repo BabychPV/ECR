@@ -322,13 +322,9 @@ public sealed class MonthColumnRoutedWriteApiTests(SqlServerFixture sql)
     private static async Task<HttpResponseMessage> PatchWithVersionAsync(
         HttpClient client, Scenario s, int period, string? version, params (string Alias, decimal Value)[] cells)
     {
-        if (version is null)
-        {
-            var slice = await GetSliceAsync(client, s, period).ConfigureAwait(false);
-            version = slice.GetProperty("rows").EnumerateArray()
-                .First(r => r.GetProperty("rowKey").GetString() == s.RowKey)
-                .GetProperty("rowVersion").GetString()!;
-        }
+        var slice = await GetSliceAsync(client, s, period).ConfigureAwait(false);
+        var row = slice.GetProperty("rows").EnumerateArray().First(r => r.GetProperty("rowKey").GetString() == s.RowKey);
+        version ??= row.GetProperty("rowVersion").GetString()!;
 
         return await client.PatchAsJsonAsync(
             new Uri($"/api/v1/documents/{s.Doc.DocumentId}/cells", UriKind.Relative),
@@ -347,6 +343,7 @@ public sealed class MonthColumnRoutedWriteApiTests(SqlServerFixture sql)
                         {
                             columnCode = s.ColumnCodes[c.Alias],
                             value = (object)c.Value.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                            expected = SeenCell.Of(row, s.ColumnCodes[c.Alias]),
                         }).ToArray(),
                     },
                 },

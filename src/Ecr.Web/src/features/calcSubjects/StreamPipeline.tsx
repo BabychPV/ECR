@@ -4,7 +4,7 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import { PipelineStepCard } from '@/features/pipeline/PipelineStepCard';
 import type { PipelineStepKey } from '@/features/pipeline/pipelineSteps';
 import { usePendingLoading } from '@/features/common/usePendingLoading';
-import { formatDateTime } from '@/shared/format';
+import { formatDateTime, formatPeriodKey } from '@/shared/format';
 import { formatNumber } from '@/shared/format/number';
 import { t } from '@/shared/i18n';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
@@ -132,6 +132,19 @@ function stepBody(
                 <Counter key={s.label ?? ''} label={t('extcalc.recv.project', { project: s.label ?? '' })} value={s.count} />
               ))}
             <Counter label={t('extcalc.recv.outside')} value={n('outsideProjects')} />
+            {/* ✎ sync-months-outside-project: which months those are — they are not calculated until a project covers them. */}
+            {(stepOf(pipeline, 'outsideProjects')?.label ?? '') !== '' && (
+              <List.Item>
+                <Text span size="sm" c="dimmed" data-testid="extcalc-outside-months">
+                  {t('extcalc.recv.outsideMonths', {
+                    months: (stepOf(pipeline, 'outsideProjects')?.label ?? '')
+                      .split(',')
+                      .map((m) => formatPeriodKey(Number(m)))
+                      .join(', '),
+                  })}
+                </Text>
+              </List.Item>
+            )}
             <Counter label={t('extcalc.recv.deletesSkipped')} value={n('deletesSkipped')} />
             <Counter label={t('extcalc.recv.slotsDropped')} value={n('slotsDropped')} />
             <Counter label={t('extcalc.recv.approvedConflicts')} value={n('approvedConflicts')} />

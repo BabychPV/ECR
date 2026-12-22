@@ -50,7 +50,8 @@ public sealed partial class CalcSubjectSyncHandlerTests
 
     /// <summary>
     /// Місяць без власника (грудень 2025 дістає запас читання проєкту 2026): під новими правилами на ВСІХ прив'язках рядок
-    /// зберігається, прогін не ставиться; під старими — ставиться, як доти.
+    /// зберігається, прогін не ставиться; ✎ fx-flert-sync-months-outside-project: під старими — теж не ставиться (місяць поза
+    /// датами проєкту).
     /// </summary>
     /// <remarks>Мутація (локально): у <c>WithoutProject</c> місяць без власника завжди <c>false</c> — червоний випадок <c>true</c>.</remarks>
     [Theory]
@@ -76,7 +77,8 @@ public sealed partial class CalcSubjectSyncHandlerTests
         var result = await handler.SyncAsync(SubjectId, null, default);
 
         Assert.Equal(["E0", "E1"], writes.SelectMany(w => w.Upserts).Select(u => u.RowKey).Order());
-        Assert.Equal(enforced ? [202601] : [202512, 202601], result.EnqueuedPeriods);
+        // ✎ fx-flert-sync-months-outside-project (AC-1): 202512 lies outside the project dates — not queued under either rules.
+        Assert.Equal([202601], result.EnqueuedPeriods);
     }
 
     /// <summary>
