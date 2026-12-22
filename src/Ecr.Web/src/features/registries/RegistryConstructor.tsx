@@ -231,6 +231,19 @@ export function RegistryFields({
  * of what someone intended: an `Association` with zero relations will not appear here
  * at all, which is more honest than an empty row "configured but not filled".
  */
+/** What to do with a published relation that is no longer needed: a required field does not accept an empty value. */
+function unneededRelationHints(definition: RegistryDefinitionDto): string[] {
+  const linked = new Set(definition.relations.map((relation) => relation.fieldCode));
+  const fields = definition.fields.filter((field) => linked.has(field.code));
+  const codes = (required: boolean): string => fields.filter((field) => field.isRequired === required).map((field) => field.code).join(', ');
+  const [optional, required] = [codes(false), codes(true)];
+
+  return [
+    ...(optional === '' ? [] : [t('registries.relationsLeaveEmptyHint', { fields: optional })]),
+    ...(required === '' ? [] : [t('registries.relationsRequiredHint', { fields: required })]),
+  ];
+}
+
 export function RegistryRelations({
   definition,
   canEdit = false,
@@ -350,7 +363,7 @@ export function RegistryRelations({
       </Text>
       {canEdit && (
         <Text size="xs" c="dimmed">
-          {`${t('registries.relationsEditHint')} ${t('registries.relationsRemoveHint')} `}
+          {[t('registries.relationsEditHint'), t('registries.relationsRemoveHint'), ...unneededRelationHints(definition), ''].join(' ')}
           {recordsPath !== undefined && (
             <Anchor component={Link} to={recordsPath} size="xs">
               {t('registries.relationsOpenRecords')}

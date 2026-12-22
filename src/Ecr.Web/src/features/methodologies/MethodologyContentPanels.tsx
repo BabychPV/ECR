@@ -1,4 +1,4 @@
-import { useCallback, useDeferredValue, useMemo, useState, type JSX } from 'react';
+import { useCallback, useDeferredValue, useMemo, useRef, useState, type JSX } from 'react';
 import {
   Alert,
   Badge,
@@ -459,23 +459,46 @@ function SearchableBindings({
   const [text, setText] = useState('');
   const applied = useDeferredValue(text);
   const found = useMemo(() => bindingsWith(list, applied), [list, applied]);
+  const input = useRef<HTMLInputElement | null>(null);
 
   return (
     <>
-      <TextInput
-        type="search"
-        size="xs"
-        label={t('methodologies.bindingSearch')}
-        value={text}
-        onChange={(event) => setText(event.currentTarget.value)}
-      />
+      <Group gap="xs" align="flex-end">
+        <TextInput
+          ref={input}
+          type="search"
+          size="xs"
+          style={{ flex: 1 }}
+          label={t('methodologies.bindingSearch')}
+          value={text}
+          onChange={(event) => setText(event.currentTarget.value)}
+        />
+        {text !== '' && (
+          <Button
+            size="xs"
+            variant="default"
+            onClick={() => {
+              setText('');
+              input.current?.focus();
+            }}
+          >
+            {t('methodologies.bindingSearchClear')}
+          </Button>
+        )}
+      </Group>
       {found.length === 0 ? (
         <Text size="sm" c="dimmed" role="status">
           {t('methodologies.bindingSearchNone', { count: list.length, text: applied.trim() })}
         </Text>
       ) : (
         // A new search starts from its first rows.
-        <BindingsTable key={applied} list={found} editable={editable} onEdit={onEdit} />
+        <BindingsTable
+          key={applied}
+          list={found}
+          found={applied.trim() === '' ? undefined : t('methodologies.bindingSearchFound', { found: found.length, count: list.length })}
+          editable={editable}
+          onEdit={onEdit}
+        />
       )}
     </>
   );
@@ -488,10 +511,13 @@ function SearchableBindings({
  */
 function BindingsTable({
   list,
+  found,
   editable,
   onEdit,
 }: {
   readonly list: readonly CalculationBindingDto[];
+  /** How many bindings the search has found; without a search - nothing. */
+  readonly found: string | undefined;
   readonly editable: boolean;
   readonly onEdit: (binding: CalculationBindingDto) => void;
 }): JSX.Element {
@@ -555,7 +581,7 @@ function BindingsTable({
           ))}
         </Table.Tbody>
       </Table>
-      <InfiniteListFooter pager={pager} shown={shown} total={list.length} />
+      <InfiniteListFooter pager={pager} shown={shown} total={list.length} found={found} />
     </>
   );
 }
