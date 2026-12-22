@@ -126,24 +126,37 @@ public sealed class Hse400CompositionReader(
                 select new SourceInstance(i.Id, i.DocumentId, i.TableDefId, i.PeriodKeyValue, project.PeriodKind == PeriodKind.Monthly))
             .ToListAsync(ct);
 
-        // The same list for a range of years, by key (PeriodKey, DocumentId): the documents are those of the source template
-        // (IX_Document_Template), the periods come from the calendar of the project. A document keeps its template for life, and its
-        // instances are created only for tables of that template and periods of that calendar (RowStore). No template named (the main
-        // template of the project) - the document is asked too. The hints keep the order: otherwise every document of the project is read.
+        // The same list for a range of years, by key (PeriodKey, DocumentId), for the documents of the source template
+        // (IX_Document_Template): a document gets its template when it is created and keeps it. No template named (the main template of
+        // the project) - the document is asked too. The periods are those of the instances, not of the project calendar: nothing in the
+        // schema ties the two. Months 1-12 are seeks; the second branch finds any other key of the years (normally none). The hints
+        // keep the order: otherwise every document of the project is read.
         async Task<List<SourceInstance>> InstancesOfYearsAsync((int From, int To) years)
         {
-            var (fromKey, toKey, templateId) = (years.From * 100, (years.To + 1) * 100, allTables[0].TemplateId);
+            var templateId = allTables[0].TemplateId;
+            var all = Enumerable.Range(years.From, years.To - years.From + 1).ToList();
+            var months = System.Text.Json.JsonSerializer.Serialize(all.SelectMany(y => Enumerable.Range(1, 12).Select(m => (y * 100) + m)));
+            var gaps = System.Text.Json.JsonSerializer.Serialize(
+                all.SelectMany(y => new[] { new[] { y * 100, y * 100 }, new[] { (y * 100) + 13, (y * 100) + 99 } }));
             var read = await db.Database.SqlQuery<SourceInstance>($"""
-                    SELECT i.Id, i.DocumentId, i.TableDefId, i.PeriodKey AS PeriodKeyValue,
-                           CAST(CASE WHEN p.PeriodKind = {(byte)PeriodKind.Monthly} THEN 1 ELSE 0 END AS bit) AS Monthly
-                      FROM doc.Document AS src WITH (INDEX (IX_Document_Template), FORCESEEK)
-                     INNER LOOP JOIN doc.Project AS p ON p.Id = src.ProjectId
-                     INNER LOOP JOIN doc.Period AS per WITH (FORCESEEK) ON per.ProjectId = p.Id AND per.PeriodKey >= {fromKey} AND per.PeriodKey < {toKey}
+                    WITH src AS (SELECT d.Id, CAST(CASE WHEN p.PeriodKind = {(byte)PeriodKind.Monthly} THEN 1 ELSE 0 END AS bit) AS Monthly
+                                   FROM doc.Document AS d WITH (INDEX (IX_Document_Template), FORCESEEK)
+                                  INNER LOOP JOIN doc.Project AS p ON p.Id = d.ProjectId
+                                  WHERE (d.TemplateId = {templateId} OR d.TemplateId IS NULL)
+                                    AND ({projectId} IS NULL OR d.ProjectId = {projectId}) AND p.ExcludeFromSources = 0)
+                    SELECT i.Id, i.DocumentId, i.TableDefId, i.PeriodKey AS PeriodKeyValue, src.Monthly
+                      FROM src
+                     CROSS JOIN OPENJSON({months}) WITH (PeriodKey int '$') AS k
                      INNER LOOP JOIN doc.TableInstance AS i WITH (FORCESEEK (UQ_TableInstance (PeriodKey, DocumentId)))
-                           ON i.PeriodKey = per.PeriodKey AND i.DocumentId = src.Id
-                     WHERE (src.TemplateId = {templateId} OR src.TemplateId IS NULL)
-                       AND ({projectId} IS NULL OR src.ProjectId = {projectId})
-                       AND p.ExcludeFromSources = 0 AND i.SheetCopyId IS NULL
+                           ON i.PeriodKey = k.PeriodKey AND i.DocumentId = src.Id
+                     WHERE i.SheetCopyId IS NULL
+                    UNION ALL
+                    SELECT i.Id, i.DocumentId, i.TableDefId, i.PeriodKey, src.Monthly
+                      FROM src
+                     CROSS JOIN OPENJSON({gaps}) WITH (Lo int '$[0]', Hi int '$[1]') AS g
+                     INNER LOOP JOIN doc.TableInstance AS i WITH (FORCESEEK (UQ_TableInstance (PeriodKey)))
+                           ON i.PeriodKey >= g.Lo AND i.PeriodKey <= g.Hi AND i.DocumentId = src.Id
+                     WHERE i.SheetCopyId IS NULL
                     """).ToListAsync(ct).ConfigureAwait(false);
             return [.. read.Where(i => streamByTable.ContainsKey(i.TableDefId))];
         }

@@ -62,6 +62,40 @@ public sealed class Hse400CompositionYearRangeTests(SqlServerFixture sql)
     }
 
     /// <summary>
+    /// An instance whose period is not in the calendar of its project - a month removed from the calendar, no calendar at all, a key
+    /// after month 12 - is read as in the all-years read: nothing in the schema ties an instance to the calendar.
+    /// </summary>
+    [Theory]
+    [InlineData("one month")]
+    [InlineData("all")]
+    [InlineData("month 13")]
+    public async Task An_instance_outside_the_calendar_is_read(string outside)
+    {
+        var s = await ArrangeAsync(monthly: true, templateNamed: true);
+        if (outside == "month 13")
+        {
+            var period = Period(Year, 13);
+            await FillAsync(s.Shape, await InstanceAsync(s.Chosen, s.Shape.TableDefId, period, null), period, 6000m);
+
+            // A value only that instance has: the month belongs to no owner, so the key after month 12 gives it.
+            await ExecAsync(
+                $"DELETE c FROM doc.CellValue AS c JOIN doc.TableRow AS r ON r.PeriodKey = c.PeriodKey AND r.Id = c.TableRowId "
+                + $"JOIN doc.TableInstance AS i ON i.PeriodKey = r.PeriodKey AND i.Id = r.TableInstanceId WHERE i.DocumentId = {s.Chosen} AND i.PeriodKey < {period}");
+        }
+        else
+        {
+            await ExecAsync(
+                $"DELETE doc.Period WHERE ProjectId = {s.Shape.ProjectId}" + (outside == "all" ? string.Empty : $" AND PeriodKey = {Period(Year, 1)}"));
+        }
+
+        var all = await ReadAsync(s, null);
+        var part = await ReadAsync(s, (Year, Year));
+
+        Assert.Contains(all.Rows, r => r.Year == Year);
+        Assert.Equal(all.Rows.Where(r => r.Year == Year), part.Rows);
+    }
+
+    /// <summary>
     /// Years, all years and projects do not push each other out of the process cache, and an edit is seen by the next request of
     /// every range.
     /// </summary>
