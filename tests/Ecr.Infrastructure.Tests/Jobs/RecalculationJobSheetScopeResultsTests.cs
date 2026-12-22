@@ -315,7 +315,8 @@ public sealed class RecalculationJobSheetScopeResultsTests(SqlServerFixture sql)
         var error = Assert.IsType<ConcurrencyConflictException>(thrown);
         Assert.Equal("ECR-CALC-0409", error.ErrorCode);
         Assert.Equal("err.ECR-CALC-0409.recalcStateChanged", error.Details?["messageKey"]);
-        Assert.Equal(arranged.SecondSheetId, error.Details?["sheetDefId"]);
+        // Text: the stored reason of a job keeps only strings (JobFailureText.ForStored).
+        Assert.Equal(arranged.SecondSheetId.ToString(System.Globalization.CultureInfo.InvariantCulture), error.Details?["sheetDefId"]);
 
         // Попередній прогін лишився актуальним: подавець бачить і підписав саме ці числа.
         Assert.Equal(["A|1001", "B|1001"], await ShapeAsync(arranged));
@@ -346,7 +347,11 @@ public sealed class RecalculationJobSheetScopeResultsTests(SqlServerFixture sql)
         // `HoldMonthAsync` → винятку немає, `A|2001` у закритому періоді, червоний.
         var error = Assert.IsType<ConcurrencyConflictException>(thrown);
         Assert.Equal("ECR-CALC-0409", error.ErrorCode);
-        Assert.Null(error.Details?["sheetDefId"]);
+        // The month is the reason: it is named, and no sheet is.
+        Assert.Equal("err.ECR-CALC-0409.recalcStateChanged", error.Details?["messageKey"]);
+        Assert.Equal(
+            arranged.Document.PeriodKey.Value.ToString(System.Globalization.CultureInfo.InvariantCulture), error.Details?["periodKey"]);
+        Assert.False(error.Details?.ContainsKey("sheetDefId"));
         Assert.Equal(["A|1001", "B|1001"], await ShapeAsync(arranged));
 
         await using var db = arranged.Builder.CreateContext();
