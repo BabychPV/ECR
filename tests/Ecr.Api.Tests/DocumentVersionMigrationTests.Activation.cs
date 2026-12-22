@@ -12,9 +12,9 @@ using Xunit;
 namespace Ecr.Api.Tests;
 
 /// <summary>
-/// fx-activate-after-version-migration: the months of a draft project are not open yet, so a migration neither marks nor queues
-/// them for a row the template added, although a draft already has calculated numbers. The activation opens such months: those
-/// whose last run is older than the migration become out of date and are queued.
+/// fx-activate-after-version-migration: the months of a draft project are not open yet, so a migration queues nothing for a row
+/// the template added, although a draft already has calculated numbers; it only marks them out of date. The activation opens such
+/// months: those whose last calculation is older than the migration are queued.
 /// </summary>
 /// <remarks>
 /// Mutation proof (not committed): drop the call of <c>IUnlockedMonthRecalculation</c> in <c>ActivateProjectHandler</c> - the first
@@ -22,7 +22,7 @@ namespace Ecr.Api.Tests;
 /// </remarks>
 public sealed partial class DocumentVersionMigrationTests
 {
-    /// <summary>The migrated draft: marked and queued once by the activation, up to date after the next run.</summary>
+    /// <summary>The migrated draft: marked by the migration, queued once by the activation, up to date after the next run.</summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
@@ -38,7 +38,8 @@ public sealed partial class DocumentVersionMigrationTests
             await ResultRunAsync(db, s, version, DateTime.UtcNow.AddHours(-1)).ConfigureAwait(true);
             var migration = await MigrateRecordingJobsAsync(s).ConfigureAwait(true);
             Assert.DoesNotContain(migration.Calls, c => c.TargetKey == AutoTarget(s));
-            Assert.Empty(await RowJournalAsync(db, s.Doc.DocumentId).ConfigureAwait(true));
+            Assert.True(await ResultsStaleAsync(db, s).ConfigureAwait(true));
+            Assert.Single(await RowJournalAsync(db, s.Doc.DocumentId).ConfigureAwait(true));
 
             var jobs = await ActivateRecordingJobsAsync(s).ConfigureAwait(true);
 
@@ -51,6 +52,38 @@ public sealed partial class DocumentVersionMigrationTests
 
             await ResultRunAsync(db, s, version, DateTime.UtcNow.AddHours(1)).ConfigureAwait(true);
             Assert.False(await ResultsStaleAsync(db, s).ConfigureAwait(true));
+        }
+        finally
+        {
+            await SupersedeRunsAsync(db, s).ConfigureAwait(true);
+        }
+    }
+
+    /// <summary>
+    /// The run of one sheet of the migrated draft leaves the other sheets at the old version: the activation marks the month again
+    /// (the mark of the migration is older than that run) and queues it.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-activate-after-version-migration")]
+    public async Task Draft_activated_after_a_migration_and_a_run_of_one_sheet_is_queued()
+    {
+        var s = await ArrangeDraftAsync().ConfigureAwait(true);
+        _ = await AddFormulaSheetAsync(s, "CNT", sourceRows: ["R1", "R3"], targetRows: ["R1", "R2", "R3"]).ConfigureAwait(true);
+        await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
+        var version = await ResultVersionAsync(db).ConfigureAwait(true);
+        try
+        {
+            await MigrateRecordingJobsAsync(s).ConfigureAwait(true);
+            await ResultRunAsync(
+                db, s, version, DateTime.UtcNow,
+                scope: $"sheet:{s.TargetSheetDefId.ToString(CultureInfo.InvariantCulture)}").ConfigureAwait(true);
+
+            var jobs = await ActivateRecordingJobsAsync(s).ConfigureAwait(true);
+
+            Assert.True(await ResultsStaleAsync(db, s).ConfigureAwait(true));
+            Assert.Single(jobs.Calls, c => c.TargetKey == AutoTarget(s));
         }
         finally
         {
