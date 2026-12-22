@@ -274,6 +274,83 @@ public sealed class DependentMonthsApiTests(SqlServerFixture sql)
 
     // ───────────────────────────── допоміжне ─────────────────────────────
 
+    // ── fx-shared-value-edit-in-approved-month: one approved month of the sheet blocks ANY shared value ──
+
+    /// <summary>
+    /// Owner's rule: with at least one approved month of the sheet a shared value (a column that is not per month, stored in
+    /// the first month of the year) can be neither changed nor cleared, from any month - also when no formula reads it.
+    /// The grid sends edit, paste and undo through this same request (origin <c>UserEdit</c>).
+    /// </summary>
+    /// <param name="approvedMonth">1 - the month that stores the value; 2 - another month; the edit comes from month 10.</param>
+    /// <param name="clear">Clear the value instead of changing it.</param>
+    [Theory]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-shared-value-edit-in-approved-month")]
+    [InlineData(1, false)]
+    [InlineData(1, true)]
+    [InlineData(2, false)]
+    [InlineData(2, true)]
+    public async Task Approved_month_blocks_a_shared_value_that_nothing_reads(int approvedMonth, bool clear)
+    {
+        var s = await ArrangeAsync().ConfigureAwait(true);
+        using var app = Boot();
+        using var client = await SignInAsync(app, s.Writer).ConfigureAwait(true);
+        await ExpectAsync(app, HttpStatusCode.OK, PatchAsync(client, s, (Free, 5m))).ConfigureAwait(true);
+        await SetStatusAsync(s, approvedMonth, DocumentStatus.Approved).ConfigureAwait(true);
+
+        using var response = await PatchValueAsync(client, s, Free, clear ? null : "6").ConfigureAwait(true);
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        Assert.Equal([(Anchor, 5m)], await StoredAsync(s, Free).ConfigureAwait(true));
+    }
+
+    /// <summary>Control: a month that is only submitted does not block a shared value.</summary>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-shared-value-edit-in-approved-month")]
+    public async Task Submitted_month_does_not_block_a_shared_value_that_nothing_reads()
+    {
+        var s = await ArrangeAsync().ConfigureAwait(true);
+        await SetStatusAsync(s, 1, DocumentStatus.Submitted).ConfigureAwait(true);
+        using var app = Boot();
+        using var client = await SignInAsync(app, s.Writer).ConfigureAwait(true);
+
+        await ExpectAsync(app, HttpStatusCode.OK, PatchAsync(client, s, (Free, 6m))).ConfigureAwait(true);
+
+        Assert.Equal([(Anchor, 6m)], await StoredAsync(s, Free).ConfigureAwait(true));
+    }
+
+    /// <summary>PATCH of one cell of the first row from view 209910; <c>null</c> clears the cell.</summary>
+    private static async Task<HttpResponseMessage> PatchValueAsync(HttpClient client, Scenario s, string alias, string? value)
+    {
+        string version;
+        await using (var db = s.Builder.CreateContext())
+        {
+            var rowId = s.Doc.RowIds[0];
+            version = Convert.ToBase64String(await db.TableRows.AsNoTracking()
+                .Where(r => r.PeriodKeyValue == View && r.Id == rowId)
+                .Select(r => r.RowVersion).SingleAsync().ConfigureAwait(false));
+        }
+
+        return await client.PatchAsJsonAsync(
+            new Uri($"/api/v1/documents/{s.Doc.DocumentId.ToString(CultureInfo.InvariantCulture)}/cells", UriKind.Relative),
+            new
+            {
+                tableInstanceId = s.Doc.TableInstanceId,
+                periodKey = View,
+                origin = "UserEdit",
+                rows = new[]
+                {
+                    new
+                    {
+                        rowKey = s.RowKeys[0],
+                        baseVersion = version,
+                        cells = new[] { new { columnCode = s.ColumnCodes[alias], value = (object?)value } },
+                    },
+                },
+            }).ConfigureAwait(false);
+    }
+
     private sealed record Scenario(
         TestDocumentBuilder Builder, TestDocument Doc, string Writer, int WriterId, string ColumnDenied, string Stranger,
         int LockerId, IReadOnlyList<string> RowKeys, string TableCode,
