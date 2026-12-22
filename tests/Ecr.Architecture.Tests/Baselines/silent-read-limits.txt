@@ -5,7 +5,6 @@
 # Accepted: told (the reader learns about the cut), bounded (cannot be reached), batch (the next pass goes on).
 # A limit that is gone takes its row (or its count) with it in the same change; the test is red otherwise.
 # A new limit: read "limit + 1" and refuse or say so; it needs no row here.
-calculation|src/Ecr.Infrastructure/Persistence/CalculationBindingStore.cs|Take(MaxBindings)|7|bindings of a methodology or a template version; also publication; #1484 removes them
 publication|src/Ecr.Infrastructure/Persistence/DocumentStore.cs|Take(MaxRules)|2|composition rules and grouped sheets of a template version
 publication|src/Ecr.Infrastructure/Persistence/DocumentStore.cs|Take(MaxSheets)|1|composition rules and grouped sheets of a template version
 publication|src/Ecr.Infrastructure/Persistence/MethodologyDraftStore.cs|Take(MaxChildren)|9|content of a draft copied to a new version and edited
