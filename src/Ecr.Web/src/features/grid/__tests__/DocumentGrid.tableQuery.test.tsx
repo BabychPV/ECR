@@ -81,7 +81,7 @@ describe('DocumentGrid · фільтри й сортування таблиці'
     const refetch = vi.spyOn(client, 'refetchQueries');
 
     // фільтр A ≥ 3 через рядок-запит
-    fireEvent.click(await screen.findByText('⟦grid.query.add⟧'));
+    fireEvent.click(await waitFor(() => { const el = document.querySelector('[data-tq-add]'); expect(el).not.toBeNull(); return el as HTMLElement; }));
     fireEvent.click(await screen.findByText('H-A'));
     fireEvent.change((await waitFor(() => { const el = document.querySelector('[data-tq-operator]'); expect(el).not.toBeNull(); return el; })) as HTMLSelectElement, { target: { value: 'ge' } });
     fireEvent.change(document.querySelector('[data-tq-value]') as HTMLInputElement, { target: { value: '3' } });

@@ -9,6 +9,30 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--mantine-spacing-xs);
+  container-type: inline-size; /* «+ Filter» is an icon in a narrow toolbar, see below */
+}
+
+.ecr-tq-add-icon {
+  display: none;
+}
+
+/* All buttons of a table with «Add row» and the filter's words need ~810 px; at 1366 px with the table list open there are 772. */
+@container (max-width: 52rem) {
+  .ecr-tq-add {
+    padding-inline: var(--mantine-spacing-xs);
+  }
+
+  .ecr-tq-add-text {
+    display: none;
+  }
+
+  .ecr-tq-add-icon {
+    display: block;
+  }
+
+  .ecr-grid-toolbar .ecr-cell-color-scope {
+    max-width: 6.5rem;
+  }
 }
 
 .ecr-grid-toolbar-zone--rows {
@@ -25,12 +49,49 @@
 
 .ecr-grid-hintrow > [data-formula-bar] {
   flex: 1 1 0;
+  min-width: 25%; /* what is in the selected cell stays readable beside long statuses */
+}
+
+/* One line too: a long column name or formula wrapped here and pushed the grid. Cut with an ellipsis, in full in the `title`; the
+   address gives way first, the value last. */
+.ecr-grid-hintrow > [data-formula-bar] > *,
+.ecr-grid-hintrow [data-formula-bar-expression] * {
   min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ecr-grid-hintrow [data-formula-bar-address] {
+  flex-shrink: 4;
 }
 
 .ecr-grid-hintrow > .ecr-grid-statusline {
-  flex: none;
+  flex: 0 1 auto;
+  min-width: 0;
   align-items: center;
+}
+
+/* One line whatever stands in it: every status, counter and button may shrink to an ellipsis (each has a `title`). */
+.ecr-grid-statusline > * {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ecr-grid-statusline > [data-needs-input-counter] {
+  overflow: visible; /* the focus rings of its buttons */
+}
+
+.ecr-grid-statusline > button {
+  min-width: 3rem;
+}
+
+.ecr-grid-statusline [data-needs-input-count] {
+  flex: 0 1 auto;
+  min-width: 3rem;
 }
 
 .ecr-grid-statusline {
@@ -57,4 +118,19 @@
 
 .ecr-doc-work--full .ecr-grid-statusline:empty {
   display: none;
+}
+
+/*
+ * The table filter's rows under the toolbar (`TableQueryBar`). Without a filter - no box at all, so no gap of the parent stack either
+ * (owner 11.12: no empty bands). With a filter the height of one row is reserved from the first paint.
+ */
+.ecr-tq-rows {
+  display: contents;
+}
+
+.ecr-tq-rows[data-reserved] {
+  display: flex;
+  flex-direction: column;
+  gap: var(--mantine-spacing-xs);
+  min-height: var(--ecr-ctl-height, 28px);
 }
