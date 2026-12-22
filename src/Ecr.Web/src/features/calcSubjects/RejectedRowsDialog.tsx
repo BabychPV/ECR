@@ -21,7 +21,8 @@ interface RejectedRowsDialogProps {
  * the missing value may be optional and the rule about something else.
  */
 export function rejectionReason(row: CalcSubjectRejection, periodKey: number): string {
-  const rule = t('flaring.rejected.rule', { rule: row.rule ?? '—' });
+  const rule =
+    row.ruleCode === 'noMethodologyRule' ? t('flaring.rejected.noMethodologyRule') : t('flaring.rejected.rule', { rule: row.rule ?? '—' });
   if (row.missingSourceCode === null || row.missingSourceCode === undefined) return rule;
 
   const name = localized(row.missingSourceName);

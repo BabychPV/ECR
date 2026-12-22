@@ -42018,6 +42018,16 @@ export interface components {
              */
             lastRunId: null | number;
             /**
+             * @description ✎ sync-months-outside-project: why the numbers are out of date — `OutsideProjects` (the source changed and the month is in
+             *     no linked project) or `LastRunFailed`; `null` — they are not. While it is set, approval is refused.
+             */
+            outdatedReason?: null | string;
+            /**
+             * @description ✎ sync-months-outside-project: the month lies in no project linked to the stream. It is not recalculated; the owner decides
+             *     about its earlier numbers.
+             */
+            outsideProjects?: boolean;
+            /**
              * Format: int32
              * @description Період РРРРММ.
              */
@@ -42061,7 +42071,7 @@ export interface components {
              * @description Кількість.
              */
             count: number;
-            /** @description Підпис (код проєкту, стан джерела). */
+            /** @description Підпис (код проєкту, стан джерела; outsideProjects — the months, `yyyyMM,…`). */
             label: null | string;
             /** @description Повідомлення. */
             message: null | string;
@@ -42115,6 +42125,8 @@ export interface components {
             rowNumber: number;
             /** @description The script reason (`reject when` condition). */
             rule: null | string;
+            /** @description `noMethodologyRule` — no methodology rule of the stream matched the row; `null` — a script rule (`Rule`). */
+            ruleCode?: null | string;
         };
         /** @description ✎ sync-months-outside-project (AC-2): rejected rows of the last finished run of a month. */
         CalcSubjectRejectionsDto: {

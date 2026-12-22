@@ -2758,6 +2758,17 @@
               "integer"
             ]
           },
+          "outdatedReason": {
+            "description": "✎ sync-months-outside-project: why the numbers are out of date — `OutsideProjects` (the source changed and the month is in\nno linked project) or `LastRunFailed`; `null` — they are not. While it is set, approval is refused.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "outsideProjects": {
+            "description": "✎ sync-months-outside-project: the month lies in no project linked to the stream. It is not recalculated; the owner decides\nabout its earlier numbers.",
+            "type": "boolean"
+          },
           "periodKey": {
             "description": "Період РРРРММ.",
             "format": "int32",
@@ -2846,7 +2857,7 @@
             "type": "integer"
           },
           "label": {
-            "description": "Підпис (код проєкту, стан джерела).",
+            "description": "Підпис (код проєкту, стан джерела; outsideProjects — the months, `yyyyMM,…`).",
             "type": [
               "null",
               "string"
@@ -2958,6 +2969,13 @@
           },
           "rule": {
             "description": "The script reason (`reject when` condition).",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "ruleCode": {
+            "description": "`noMethodologyRule` — no methodology rule of the stream matched the row; `null` — a script rule (`Rule`).",
             "type": [
               "null",
               "string"
