@@ -2621,12 +2621,14 @@ public static class PeriodOpenedRecalculationTrigger
 
 #### `IUnlockedMonthRecalculation`
 
-fx-reopen-after-version-migration: a month that becomes recalculable again (a sheet returned to work, a project window that was over and is open again, a project returned from the archive, an activated draft) and whose last calculation of the whole document (`ModuleProfile.InputsScope` = `doc`; a run of one sheet or without a recorded scope does not count) is older than its last template version migration is marked out of date and queued. `MarkAsync` runs in the transaction that opens the months: it journals the rows added since and, when the queue is in the database (`ICalculationTrigger.EnlistsInCallerTransaction`), queues the jobs there and returns nothing. `EnqueueAsync` runs first after the commit for the in-memory queue; a failure is logged, not thrown.
+fx-reopen-after-version-migration: a month that becomes recalculable again (a sheet returned to work, a project window that was over and is open again, a project returned from the archive, an activated draft) and whose last calculation of the whole document (`ModuleProfile.InputsScope` = `doc`; a run of one sheet or without a recorded scope does not count) is older than its last template version migration is marked out of date and queued. `MarkAsync` runs in the transaction that opens the months: it journals the rows added since, marks every migrated sheet of a month that has a result (one `aud.RowChange` entry without a row: `TableRowId = 0`, empty `RowKey`), whatever the migration changed, and, when the queue is in the database (`ICalculationTrigger.EnlistsInCallerTransaction`), queues the jobs there and returns nothing. `EnqueueAsync` runs first after the commit for the in-memory queue; a failure is logged, not thrown. `MarkMigratedAsync` writes the same mark, by the same statement, in the transaction of a migration for the months it queues after the commit (`null` - every migrated month, for the project job after a formula change); it queues nothing. The rule: a result is calculated from today's rows and formulas, or it is marked as out of date. Months that may not be recalculated stay as they were accepted.
 
 ```csharp
 public interface IUnlockedMonthRecalculation
 {
     public Task<IReadOnlyList<CalculationTarget>> MarkAsync(UnlockedMonths scope, CancellationToken ct);
+
+    public Task MarkMigratedAsync(int projectId, IReadOnlyCollection<CalculationTarget>? changed, CancellationToken ct);
 
     public Task EnqueueAsync(IReadOnlyCollection<CalculationTarget> targets, CancellationToken ct);
 }
@@ -7517,7 +7519,8 @@ integ-access-gaps AC-19 (✎ 17.12): чинні передачі (не прос�
   повернення в роботу не блокуються.
   ✎ b11 (огляд b11-2 (A) + огляд координатора 24.11): ворота тримають рік і тоді, коли жива ВЛАСНА задача перерахунку чи
   формул документа (натискання, `-auto`, прохід читача, формули, SHEETNAME); тоді той самий 422 `ECR-SUB-4221` несе
-  `messageKey` **`err.ECR-SUB-4221.ownRecalculationPending`** («триває перерахунок цього документа»). Каскад залежних
+  `messageKey` **`err.ECR-SUB-4221.ownRecalculationPending`** (перерахунок документа в черзі або йде). Так само тримає
+  перерахунок проєкту після переносу версії (`project{id}-migrate-recalc`), доки не поставить завдань документів. Каскад залежних
   документа (`-dependents…`) і ланки джерел — як доти, `sourceCascadePending` (текст `D-567` без змін).
 - ✎ B80 N4 (R3.2) — `GET /documents/{id}/calculation-issues` (і `?year=true`): нове необов'язкове поле
   **`sourceIssues`** (`SourceIssueDto[] | null`, лише додаванням) у `CalculationIssuesDto`. Запис: `kind`, `monthNumber`

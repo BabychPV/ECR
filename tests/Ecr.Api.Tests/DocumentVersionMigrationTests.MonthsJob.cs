@@ -117,7 +117,7 @@ public sealed partial class DocumentVersionMigrationTests
     }
 
     /// <summary>
-    /// Twenty openings in a row leave one waiting job. A second opening while the job runs gets a job behind it, and both together
+    /// Twenty openings in a row leave one waiting job and one mark of a sheet that has a result. A second opening while the job runs gets a job behind it, and both together
     /// leave one job per document with every month.
     /// </summary>
     [Fact]
@@ -130,11 +130,16 @@ public sealed partial class DocumentVersionMigrationTests
         int[] months = [s.Doc.PeriodKey.Value, s.Doc.PeriodKey.Value + 1];
         using var app = QueueHost(database: true);
         using var client = await SignedInAsync(app, s.UserName).ConfigureAwait(true);
+        await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
         try
         {
+            // Older than the migration, which the arrangement puts one day after the creation of the tables.
+            await ResultRunAsync(
+                db, s, await ResultVersionAsync(db).ConfigureAwait(true), new DateTime(2026, 1, 15, 11, 0, 0, DateTimeKind.Utc)).ConfigureAwait(true);
             for (var i = 0; i < 20; i++)
             {
                 await OpenAsync(client, s, sheet: false).ConfigureAwait(true);
+                Assert.Equal(1, await SheetMarksAsync(db, documents).ConfigureAwait(true));
                 await OpenAsync(client, s, sheet: false, offsetDays: 0).ConfigureAwait(true);
             }
 
@@ -147,6 +152,7 @@ public sealed partial class DocumentVersionMigrationTests
             var live = await MonthsJobsAsync(s, live: true).ConfigureAwait(true);
             Assert.Equal(["Queued", "Running"], live.Select(j => j.State).Order(StringComparer.Ordinal));
             Assert.Equal(first.JobId, live.Single(j => j.State == "Running").JobId);
+            Assert.Equal(1, await SheetMarksAsync(db, documents).ConfigureAwait(true));
 
             foreach (var job in live)
             {
@@ -161,7 +167,18 @@ public sealed partial class DocumentVersionMigrationTests
         {
             await EndMonthsJobsAsync(s).ConfigureAwait(true);
             await EndDocumentJobsAsync(documents).ConfigureAwait(true);
+            await SupersedeRunsAsync(db, s).ConfigureAwait(true);
         }
+    }
+
+    /// <summary>Entries of the row journal that mark a whole sheet: they name no row.</summary>
+    private static Task<int> SheetMarksAsync(EcrDbContext db, IReadOnlyList<long> documents)
+    {
+        var ids = JsonSerializer.Serialize(documents);
+        return db.Database.SqlQuery<int>($"""
+            SELECT COUNT(*) AS Value FROM aud.RowChange
+             WHERE TableRowId = 0 AND RowKey = N'' AND DocumentId IN (SELECT CAST(d.[value] AS bigint) FROM OPENJSON({ids}) AS d)
+            """).SingleAsync();
     }
 
     /// <summary>

@@ -66,7 +66,8 @@ namespace Ecr.Infrastructure.Jobs;
 /// <para>
 /// The job of the project that will queue the recalculation of opened or migrated months (<see cref="ProjectMonthsJobs"/>) holds
 /// the documents it names, and the consumers of these documents, exactly as their own jobs would: it is read by the same statement,
-/// so there is no gap when it hands over to them.
+/// so there is no gap when it hands over to them. The recalculation of a whole project after a migration (<c>project{id}-migrate-recalc</c>)
+/// is read the same way: it holds every document of the project until it has queued their jobs.
 /// </para>
 /// </remarks>
 /// <param name="db">Контекст (запит іде в його підключенні й транзакції обробника).</param>
@@ -106,7 +107,10 @@ public sealed class SourceCascadePendingGate(
         """ + "\n" + ProjectMonthsJobs.LiveMonthsOfDocumentSql + "\n" + """
                ) AS months
          WHERE months.PeriodKey / 100 = @period / 100
-        """;
+        UNION ALL
+        SELECT N'M', migrated.TargetKey, migrated.[State], NULL, NULL, NULL, NULL, NULL, @doc, @period / 100
+          FROM (
+        """ + "\n" + ProjectMonthsJobs.LiveMigratedProjectSql + "\n) AS migrated";
 
     // ⛔ Огляд b9: ціль у черзі в базі — `{тип задачі}~{ціль}` (DbBackgroundJobScheduler.TargetKeyOf).
     private static readonly string AnyRecalcLike = DbBackgroundJobScheduler.TargetKeyOf<IRecalculationJob>("doc") + "%";

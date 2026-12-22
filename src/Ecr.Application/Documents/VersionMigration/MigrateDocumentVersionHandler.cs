@@ -326,7 +326,11 @@ public sealed class MigrateDocumentVersionHandler(
 
     // fx-migration-rowchange-audit: the recalculation of documents whose rows the migration removed, added or restored.
     // `null` (direct constructor in tests) - nothing is queued for rows.
-    ICalculationTrigger? calculation = null)
+    ICalculationTrigger? calculation = null,
+
+    // The mark "out of date" of the months the migration queues, in its own transaction. `null` (direct constructor in tests) -
+    // nothing is marked beyond the row journal.
+    IUnlockedMonthRecalculation? unlocked = null)
 {
     private readonly bool _fromMonthEnabled = migrationOptions?.FromMonthEnabled ?? false;
 
@@ -1290,11 +1294,17 @@ public sealed class MigrateDocumentVersionHandler(
 
             await store.CompleteAsync(projectId, target.Id, plan, onStep, BeforeCellsAsync, innerCt).ConfigureAwait(false);
 
-            // An empty removed row is not journalled (nothing is marked as out of date), but a formula may count it: its month is
-            // queued together with the journalled ones.
+            // An empty removed row is not journalled, but a formula may count it: its month is queued together with the journalled ones.
             rowChanges = migrationStart is { } start
                 ? [.. (await store.ListRowChangesAsync(projectId, start.StartedAt, innerCt).ConfigureAwait(false)).Union(start.RemovedRowMonths)]
                 : [];
+
+            // The jobs are queued after the commit and may fail for good: until then the months below must not look up to date. The
+            // project job (a formula changed) recalculates every month, otherwise only the months with changed rows are queued.
+            if (unlocked is not null && (formulaTables > 0 || rowChanges.Count > 0))
+            {
+                await unlocked.MarkMigratedAsync(projectId, formulaTables > 0 ? null : rowChanges, innerCt).ConfigureAwait(false);
+            }
         }, ct).ConfigureAwait(false);
 
         // ⛔ Профіль у кеші не бачить зміни грантів, яка не рухає відбиток груп

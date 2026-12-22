@@ -25,13 +25,29 @@ internal static class ProjectMonthsJobs
     public static readonly string AnyTargetPrefix = DbBackgroundJobScheduler.TargetKeyOf<IProjectMonthsRecalculationJob>("project");
 
     /// <summary>
+    /// Start and end of <c>TargetKey</c> of the recalculation of a whole project after a migration (<c>MigrationRecalculation.TargetOf</c>):
+    /// it names no documents - every document of the project waits for it until it has queued their own jobs.
+    /// </summary>
+    private static readonly string MigratedPrefix = DbBackgroundJobScheduler.TargetKeyOf<IRecalculationJob>("project");
+
+    private const string MigratedSuffix = "-migrate-recalc";
+
+    /// <summary>Rows <c>(TargetKey, State)</c>: the live recalculation of the project of the document <c>@doc</c> after a migration.</summary>
+    public static readonly string LiveMigratedProjectSql =
+        LiveMigratedPart("Queued") + "\nUNION ALL\n" + LiveMigratedPart("Running");
+
+    /// <summary>
     /// Rows <c>(JobId, TargetKey, State, PeriodKey)</c>: the live jobs that name the document <c>@doc</c>, one row per named month.
     /// </summary>
     public static readonly string LiveMonthsOfDocumentSql =
         LiveMonthsPart("Queued") + "\nUNION ALL\n" + LiveMonthsPart("Running");
 
-    /// <summary>Rows <c>(JobId, TargetKey, State)</c>: every live job of this type, from the keys of the indexes, without payloads.</summary>
-    public static readonly string LiveKeysSql = LiveKeysPart("Queued") + "\nUNION ALL\n" + LiveKeysPart("Running");
+    /// <summary>Rows <c>(JobId, TargetKey, State)</c>: every live job of this type and every
+    /// live recalculation of a project after a migration, from the keys of the indexes, without payloads.</summary>
+    public static readonly string LiveKeysSql = string.Join(
+        "\nUNION ALL\n",
+        LiveKeysPart("Queued", AnyTargetPrefix + "%"), LiveKeysPart("Running", AnyTargetPrefix + "%"),
+        LiveKeysPart("Queued", MigratedPrefix + "%" + MigratedSuffix), LiveKeysPart("Running", MigratedPrefix + "%" + MigratedSuffix));
 
     private static readonly string NameAnySql = $"""
         SELECT CASE WHEN EXISTS (
@@ -46,7 +62,15 @@ internal static class ProjectMonthsJobs
              CROSS APPLY OPENJSON(q.Payload, '$.documents') WITH (document bigint, months nvarchar(max) AS JSON) AS named
              CROSS APPLY OPENJSON(named.months) AS month
               JOIN OPENJSON(@documents) WITH (d bigint, y int) AS w
-                ON w.d = named.document AND w.y = CAST(month.[value] AS int) / 100) THEN 1 ELSE 0 END AS Value
+                ON w.d = named.document AND w.y = CAST(month.[value] AS int) / 100)
+          OR EXISTS (
+            SELECT 1
+              FROM OPENJSON(@jobs) AS j
+              JOIN itg.JobProgress AS live ON live.JobId = CAST(j.[value] AS nvarchar(100))
+             WHERE EXISTS (SELECT 1
+                             FROM OPENJSON(@documents) WITH (d bigint) AS s
+                             JOIN doc.Document AS owner ON owner.Id = s.d
+                            WHERE live.TargetKey = CONCAT(N'{MigratedPrefix}', owner.ProjectId, N'{MigratedSuffix}'))) THEN 1 ELSE 0 END AS Value
         """;
 
     /// <summary>Start of <c>TargetKey</c> of the jobs of a project.</summary>
@@ -55,7 +79,8 @@ internal static class ProjectMonthsJobs
         => DbBackgroundJobScheduler.TargetKeyOf<IProjectMonthsRecalculationJob>(ProjectMonthsRecalculationTarget.PrefixOf(projectId));
 
     /// <summary>
-    /// Whether the jobs named one of the documents for its year. By <c>JobId</c>, whatever the state is now: a job that has ended
+    /// Whether the jobs named one of the documents for its year (the recalculation after a migration names every document of its
+    /// project, for every year). By <c>JobId</c>, whatever the state is now: a job that has ended
     /// since its key was read has already queued the documents, and the caller did not see their jobs yet. Payloads are opened only
     /// for the projects of these documents.
     /// </summary>
@@ -85,9 +110,17 @@ internal static class ProjectMonthsJobs
          WHERE owner.Id = @doc AND named.document = @doc
         """;
 
-    private static string LiveKeysPart(string state) => $"""
+    private static string LiveMigratedPart(string state) => $"""
+        SELECT q.TargetKey, q.[State]
+          FROM doc.Document AS owner
+          JOIN itg.JobProgress AS q WITH (INDEX(UX_JobProgress_Target_{state}), FORCESEEK)
+            ON q.TargetKey = CONCAT(N'{MigratedPrefix}', owner.ProjectId, N'{MigratedSuffix}')
+         WHERE owner.Id = @doc AND q.[State] = '{state}' AND q.TargetKey IS NOT NULL
+        """;
+
+    private static string LiveKeysPart(string state, string target) => $"""
         SELECT q.JobId, q.TargetKey, q.[State]
           FROM itg.JobProgress AS q WITH (INDEX(UX_JobProgress_Target_{state}), FORCESEEK)
-         WHERE q.[State] = '{state}' AND q.TargetKey IS NOT NULL AND q.TargetKey LIKE N'{AnyTargetPrefix}%'
+         WHERE q.[State] = '{state}' AND q.TargetKey IS NOT NULL AND q.TargetKey LIKE N'{target}'
         """;
 }

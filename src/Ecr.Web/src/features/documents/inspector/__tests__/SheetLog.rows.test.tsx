@@ -108,4 +108,12 @@ describe('SheetLog: додавання й видалення рядків', () =
     expect(restored?.textContent).toContain('⟦inspector.rowRestored⟧');
     expect(restored?.textContent).not.toContain('RowRestored');
   });
+
+  it('an entry without a row: the results of the sheet are out of date, and what to do - no table and no row', async () => {
+    mount([{ ...RowItem, byDisplayName: 'system', origin: 'VersionMigration', action: 'ResultsOutOfDate', rowKey: '' }]);
+
+    const entry = (await screen.findByText('⟦documents.calculationResultsStale⟧')).closest('[data-inspector-sheet-event]');
+    expect(entry?.querySelector('[data-inspector-row-where]')?.textContent).toBe('⟦inspector.resultsOutOfDateHint⟧');
+    expect(entry?.textContent).toContain('⟦audit.originLabel.VersionMigration⟧');
+  });
 });

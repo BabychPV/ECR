@@ -267,7 +267,7 @@ public sealed partial class DocumentVersionMigrationTests
 
     /// <summary>
     /// The queued recalculation runs for real: a draft sheet gets its formula value, an approved sheet of the same document and
-    /// period keeps its number, its status and its journal.
+    /// period keeps its number, its status and its journal. The run skips the approved sheet and still ends the mark of the month.
     /// </summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
@@ -279,10 +279,13 @@ public sealed partial class DocumentVersionMigrationTests
         await ProjectWindowAsync(s, open: true).ConfigureAwait(true);
         var approved = await AddFormulaSheetAsync(s, "APPR", approved: true).ConfigureAwait(true);
         var draft = await AddFormulaSheetAsync(s, "DRFT", targetRows: ["R1", "R2"]).ConfigureAwait(true);
+        await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
+        await ResultRunAsync(db, s, await ResultVersionAsync(db).ConfigureAwait(true), DateTime.UtcNow.AddHours(-1)).ConfigureAwait(true);
 
         await MigrateAndRecalculateAsync(s).ConfigureAwait(true);
 
-        await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
+        Assert.False(await ResultsStaleAsync(db, s).ConfigureAwait(true));
+        await SupersedeRunsAsync(db, s).ConfigureAwait(true);
         Assert.Equal([42m, 42m], await FormulaValuesAsync(db, s, draft).ConfigureAwait(true));
         Assert.Equal([5m], await FormulaValuesAsync(db, s, approved).ConfigureAwait(true));
         var state = await db.ApprovalStates.AsNoTracking()

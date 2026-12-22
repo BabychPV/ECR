@@ -28,7 +28,36 @@ public sealed partial class UnlockedMonthRecalculation(
     public async Task<IReadOnlyList<CalculationTarget>> MarkAsync(UnlockedMonths scope, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(scope);
+        var targets = await MarkCoreAsync(scope, only: null, addedRows: true, ct).ConfigureAwait(false);
 
+        // The queue in the database commits the job together with the opening: submit and approve never see the open month without
+        // it, and a failure to queue rolls the opening back. Many documents - one job of the project that asks for each of them
+        // after the commit: asking takes about half a second per document, and here the project is locked. The in-memory queue is
+        // asked after the commit (EnqueueAsync).
+        if (targets.Count > 0 && jobs.EnlistsInCallerTransaction)
+        {
+            var queued = scope.DocumentId is null
+                ? await MigrationRecalculation.EnqueueProjectMonthsAsync(jobs, scope.ProjectId, targets, ct).ConfigureAwait(false)
+                : await MigrationRecalculation.RequestMonthsAsync(trigger, targets, ct).ConfigureAwait(false);
+            LogQueued(_logger, targets.Count, queued);
+            return [];
+        }
+
+        return targets;
+    }
+
+    /// <inheritdoc />
+    public async Task MarkMigratedAsync(int projectId, IReadOnlyCollection<CalculationTarget>? changed, CancellationToken ct)
+        => await MarkCoreAsync(new UnlockedMonths(projectId), changed, addedRows: false, ct).ConfigureAwait(false);
+
+    /// <summary>Finds the months, keeps those that may be recalculated and marks them.</summary>
+    /// <param name="scope">Which months.</param>
+    /// <param name="only">Narrows the months of the scope; <c>null</c> - all of them.</param>
+    /// <param name="addedRows">Journal the rows added since; the running migration has already journalled its own.</param>
+    /// <param name="ct">Cancellation token.</param>
+    private async Task<IReadOnlyList<CalculationTarget>> MarkCoreAsync(
+        UnlockedMonths scope, IReadOnlyCollection<CalculationTarget>? only, bool addedRows, CancellationToken ct)
+    {
         // The last calculation of the month is the last full one (FullCalculation); see the port for the rest.
         var periods = scope.PeriodKeys is null ? null : JsonSerializer.Serialize(scope.PeriodKeys);
         var returnedSheet = scope.Returned?.SheetDefId;
@@ -57,6 +86,12 @@ public sealed partial class UnlockedMonthRecalculation(
                 """, scope.ProjectId, periods, scope.DocumentId, approvedAt, returnedSheet))
             .ToListAsync(ct)
             .ConfigureAwait(false);
+        if (only is not null)
+        {
+            var kept = only.Select(t => (t.DocumentId, t.PeriodKey.Value)).ToHashSet();
+            migrated.RemoveAll(m => !kept.Contains((m.DocumentId, m.PeriodKey)));
+        }
+
         if (migrated.Count == 0)
         {
             return [];
@@ -74,6 +109,9 @@ public sealed partial class UnlockedMonthRecalculation(
         // calculation (in a returned sheet - than its approval). A row already journalled after the last run of any scope is seen by
         // the staleness predicate, which compares with that run. The entry has the time of the opening - from now on the row counts
         // for this month - by the clock that also gives the start of a run.
+        // Every other change of the version (a formula, an empty row removed, a sheet that reads another one) leaves no row to journal,
+        // but the results are older than it: each migrated sheet of a month with a result gets one entry without a row. Per sheet,
+        // because the submit gate asks only about the tables a sheet reads. An entry newer than the last run is not repeated.
         var open = targets.Select(t => (t.DocumentId, t.PeriodKey.Value)).ToHashSet();
         var months = JsonSerializer.Serialize(migrated
             .Where(m => open.Contains((m.DocumentId, m.PeriodKey)))
@@ -89,7 +127,7 @@ public sealed partial class UnlockedMonthRecalculation(
                   FROM OPENJSON({months}) WITH (d bigint, p int, c datetime2(3), l datetime2(3)) AS m
                   JOIN doc.TableInstance AS ti ON ti.PeriodKey = m.p AND ti.DocumentId = m.d
                   JOIN doc.TableRow AS r ON r.PeriodKey = ti.PeriodKey AND r.TableInstanceId = ti.Id
-                 WHERE ti.ModifiedAt > ti.CreatedAt
+                 WHERE {addedRows} = CAST(1 AS bit) AND ti.ModifiedAt > ti.CreatedAt
                    AND r.RowDefId IS NOT NULL AND r.IsDeleted = 0
                    AND r.ModifiedAt > ti.CreatedAt
                    AND (m.c IS NULL OR r.ModifiedAt > m.c
@@ -99,25 +137,29 @@ public sealed partial class UnlockedMonthRecalculation(
                    AND NOT EXISTS (SELECT 1 FROM aud.RowChange AS rc
                                     WHERE rc.DocumentId = m.d AND rc.PeriodKey = m.p AND rc.TableRowId = r.Id
                                       AND (m.l IS NULL OR rc.ChangedAt > m.l))
+                UNION ALL
+                SELECT {now}, sheet.d, sheet.p, sheet.InstanceId, sheet.TableDefId, 0, N'',
+                       3, 0, {CellChangeOrigins.VersionMigration}, NULL
+                  FROM (SELECT m.d, m.p, m.l, ti.Id AS InstanceId, ti.TableDefId, t.SheetDefId,
+                               ROW_NUMBER() OVER (PARTITION BY m.d, m.p, t.SheetDefId ORDER BY ti.TableDefId, ti.Id) AS Rn
+                          FROM OPENJSON({months}) WITH (d bigint, p int, c datetime2(3), l datetime2(3)) AS m
+                          JOIN doc.TableInstance AS ti ON ti.PeriodKey = m.p AND ti.DocumentId = m.d
+                          JOIN cfg.TableDef AS t ON t.Id = ti.TableDefId
+                         WHERE m.l IS NOT NULL AND ti.ModifiedAt > ti.CreatedAt
+                           AND (m.c IS NULL OR ti.ModifiedAt > m.c
+                                OR (ti.ModifiedAt > {approvedAt} AND t.SheetDefId = {returnedSheet}))) AS sheet
+                 WHERE sheet.Rn = 1
+                   AND NOT EXISTS (SELECT 1
+                                     FROM aud.RowChange AS rc
+                                     JOIN cfg.TableDef AS marked ON marked.Id = rc.TableDefId
+                                    WHERE rc.DocumentId = sheet.d AND rc.PeriodKey = sheet.p AND rc.TableRowId = 0
+                                      AND marked.SheetDefId = sheet.SheetDefId AND rc.ChangedAt > sheet.l)
                 """,
                 ct)
             .ConfigureAwait(false);
         if (journalled > 0)
         {
             StaleCountsEpoch.Find(db)?.MarkDirty(db, targets.Select(t => (t.PeriodKey.Value, t.DocumentId)));
-        }
-
-        // The queue in the database commits the job together with the opening: submit and approve never see the open month without
-        // it, and a failure to queue rolls the opening back. Many documents - one job of the project that asks for each of them
-        // after the commit: asking takes about half a second per document, and here the project is locked. The in-memory queue is
-        // asked after the commit (EnqueueAsync).
-        if (jobs.EnlistsInCallerTransaction)
-        {
-            var queued = scope.DocumentId is null
-                ? await MigrationRecalculation.EnqueueProjectMonthsAsync(jobs, scope.ProjectId, targets, ct).ConfigureAwait(false)
-                : await MigrationRecalculation.RequestMonthsAsync(trigger, targets, ct).ConfigureAwait(false);
-            LogQueued(_logger, targets.Count, queued);
-            return [];
         }
 
         return targets;
@@ -149,6 +191,6 @@ public sealed partial class UnlockedMonthRecalculation(
     [LoggerMessage(Level = LogLevel.Information, Message = "Months opened after a version migration: {Targets}; {Queued} recalculations enqueued.")]
     private static partial void LogQueued(ILogger logger, int targets, int queued);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Months opened after a version migration: {Targets}; the recalculation was not enqueued. Months with added rows stay marked out of date.")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Months opened after a version migration: {Targets}; the recalculation was not enqueued. The months stay marked as out of date.")]
     private static partial void LogFailed(ILogger logger, Exception ex, int targets);
 }

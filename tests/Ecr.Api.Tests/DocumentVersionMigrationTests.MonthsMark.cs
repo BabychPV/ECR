@@ -156,12 +156,14 @@ public sealed partial class DocumentVersionMigrationTests
         var s = await ArrangeLockedMonthAsync(approved: false).ConfigureAwait(true);
         await AddChangedSheetAsync(s, "empty row", included: true).ConfigureAwait(true);
         await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
+        await ResultRunAsync(db, s, await ResultVersionAsync(db).ConfigureAwait(true), DateTime.UtcNow.AddHours(-1)).ConfigureAwait(true);
+        await MigrateRecordingJobsAsync(s).ConfigureAwait(true);
+
+        // After the migration: a host that saw the project in the middle of it refuses for a while (409).
         using var app = QueueHost(database: true);
         using var client = await SignedInAsync(app, s.UserName).ConfigureAwait(true);
         try
         {
-            await ResultRunAsync(db, s, await ResultVersionAsync(db).ConfigureAwait(true), DateTime.UtcNow.AddHours(-1)).ConfigureAwait(true);
-            await MigrateRecordingJobsAsync(s).ConfigureAwait(true);
             await OpenAsync(client, s, sheet: false).ConfigureAwait(true);
             var job = Assert.Single(await MonthsJobsAsync(s, live: true).ConfigureAwait(true));
             await SetMonthsJobStateAsync(s, s.Doc.DocumentId, "Failed").ConfigureAwait(true);

@@ -148,7 +148,9 @@ function MonthTag({ periodKey }: { periodKey: number }): JSX.Element {
 
 /** /** Row added / deleted: action, time, performer, table · row key, origin. */
 function RowChangeRow({ item, month }: { item: SheetActivityItem; month: JSX.Element | null }): JSX.Element {
-  const where = [
+  // An entry without a row: the version of the whole sheet changed. It says what happened and what to do, not a table and a row.
+  const outOfDate = item.action === 'ResultsOutOfDate';
+  const row = [
     localized(item.tableNameL10n) || (item.tableCode ?? ''),
     // ✎ ux-tester-b48-meds AC-2: a row - by name or "Row N", not by a hex key.
     rowText({
@@ -161,6 +163,7 @@ function RowChangeRow({ item, month }: { item: SheetActivityItem; month: JSX.Ele
   ]
     .filter((part) => part.length > 0)
     .join(' · ');
+  const where = outOfDate ? t('inspector.resultsOutOfDateHint') : row;
 
   return (
     <div role="listitem" className="ecr-insp-hist" data-inspector-sheet-event={item.action ?? 'RowChange'}>
@@ -200,6 +203,8 @@ function rowActionLabel(action: string): string {
       return t('permits.page.row.deleted');
     case 'RowRestored':
       return t('inspector.rowRestored');
+    case 'ResultsOutOfDate':
+      return t('documents.calculationResultsStale');
     default:
       return action;
   }
