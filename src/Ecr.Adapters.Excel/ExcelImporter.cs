@@ -732,7 +732,11 @@ public sealed class ExcelImporter(
                                     c.ColumnCode,
                                     c.NewValue,
                                     // ✎ D-461: a manual value instead of a formula from the workbook - a fixed import reason.
-                                    OverrideReason: c.ReplacesFormula ? PatchCellsHandler.ExcelImportOverrideReason : null))]))]))
+                                    OverrideReason: c.ReplacesFormula ? PatchCellsHandler.ExcelImportOverrideReason : null,
+
+                                    // A cell of another month is protected by the value the person saw in the preview,
+                                    // the row version from it says nothing about such a cell.
+                                    Expected: new ExpectedCellValue(c.OldValue)))]))]))
                     .ToList();
 
                 IReadOnlyList<PatchCellsResponse> responses;

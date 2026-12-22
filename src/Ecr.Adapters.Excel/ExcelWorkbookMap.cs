@@ -148,6 +148,11 @@ public sealed record ExcelColumnRef(
 /// Excel shifts the labels, and import rejects the table instead of putting values into someone else's
 /// row. <c>null</c> - the workbook was exported before the field appeared.
 /// </param>
+/// <param name="Stored">
+/// Fingerprints of the values the row's cells held in the database at export time
+/// (<see cref="StoredValueFingerprint"/>), in tables with months in columns: a cell kept in another month's row changes
+/// without a change of <paramref name="Version"/>. <c>null</c> - another table or an older workbook.
+/// </param>
 public sealed record ExcelRowRef(
     string RowKey,
     int Number,
@@ -162,4 +167,7 @@ public sealed record ExcelRowRef(
     string? Cells = null,
     [property: System.Text.Json.Serialization.JsonIgnore(
         Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
-    string? Label = null);
+    string? Label = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(
+        Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    string? Stored = null);

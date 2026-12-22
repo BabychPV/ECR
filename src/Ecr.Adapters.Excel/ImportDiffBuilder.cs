@@ -176,8 +176,9 @@ public sealed class ImportDiffBuilder
                                       && versions.TryGetValue(row.RowKey, out var now)
                                       && !string.Equals(exported, now, StringComparison.Ordinal);
 
-            foreach (var column in block.Columns)
+            for (var columnIndex = 0; columnIndex < block.Columns.Count; columnIndex++)
             {
+                var column = block.Columns[columnIndex];
                 if (!columnsById.TryGetValue(column.ColumnDefId, out var definition))
                 {
                     continue;
@@ -362,7 +363,11 @@ public sealed class ImportDiffBuilder
                 // no change, no conflict, no refusal: the other value stays.
                 // ⚠ Without a fingerprint (workbook before AN-118) `Unchanged` gives `false`, and the
                 // cell goes on the former path - a row conflict.
-                if (changedSinceExport && EnteredCellFingerprint.Unchanged(row, block.Columns, column, cell))
+                //
+                // In a table with months in columns the version misses a cell kept in another month's row. There the
+                // difference itself is the sign: the workbook holds what the export put, the database holds something else.
+                if ((changedSinceExport || (table.LayoutKind == TableLayoutKind.MonthsInColumns && row.Version is not null))
+                    && EnteredCellFingerprint.Unchanged(row, block.Columns, column, cell))
                 {
                     continue;
                 }
@@ -589,7 +594,10 @@ public sealed class ImportDiffBuilder
                 // ⛔ AN-118: and only cells that the person CHANGED in the workbook relative to
                 // export - unchanged ones were filtered out above (`EnteredCellFingerprint`),
                 // so a row overwrite writes only their edits.
-                if (changedSinceExport)
+                //
+                // The same for one cell: the row is as it was, but the cell is kept in another month's row and holds
+                // another value now.
+                if (changedSinceExport || StoredValueFingerprint.Changed(row, columnIndex, existing))
                 {
                     // ⛔ R1-05: a conflicting cell also counts toward the ceiling - it goes into both `Rejected` and `Overwritable`, and
                     // the `continue` below bypassed the `MaxChanges` check: a 3000 x 15 table after integration (which raises row

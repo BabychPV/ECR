@@ -649,13 +649,25 @@ public sealed class ExcelExporter(
             .ThenBy(k => rowIds[k])
             .ToList();
 
+        // The cells of such a row may be kept in the rows of other months, whose versions the map does not carry.
+        var storedByRow = table.LayoutKind == TableLayoutKind.MonthsInColumns
+            ? cells.ToLookup(c => c.Address.TableRowId)
+            : null;
+
         var rowRefs = new List<ExcelRowRef>(keys.Count);
         var rowNumbers = new Dictionary<string, int>(keys.Count, StringComparer.Ordinal);
 
         for (var r = 0; r < keys.Count; r++)
         {
             var number = headerRow + 1 + r;
-            rowRefs.Add(new ExcelRowRef(keys[r], number) { Version = rowVersions.GetValueOrDefault(keys[r]) });
+            rowRefs.Add(new ExcelRowRef(keys[r], number)
+            {
+                Version = rowVersions.GetValueOrDefault(keys[r]),
+                Stored = storedByRow is null
+                    ? null
+                    : StoredValueFingerprint.OfRow(
+                        columns.Select(c => c.Id), storedByRow[rowIds[keys[r]]].ToDictionary(c => c.Address.ColumnDefId, c => c.Value)),
+            });
             rowNumbers[keys[r]] = number;
         }
 

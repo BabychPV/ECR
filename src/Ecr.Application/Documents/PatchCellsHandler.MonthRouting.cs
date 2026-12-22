@@ -83,6 +83,10 @@ public sealed partial class PatchCellsHandler
                 PreviousPhysical.Remove(delete);
             }
         }
+
+        /// <summary>Whether one of the cells is written by this item.</summary>
+        public bool Writes(IReadOnlyDictionary<CellAddress, CellValueData?> cells)
+            => Physical.Upserts.Any(u => cells.ContainsKey(u.Address)) || Physical.Deletes.Any(cells.ContainsKey);
     }
 
     /// <summary>
@@ -495,8 +499,8 @@ public sealed partial class PatchCellsHandler
             }
         }
 
-        // The user's own edits only: the integration has no screen, and an import brings the versions of its file.
-        var expected = string.Equals(origin, UserEditOrigin, StringComparison.Ordinal)
+        // Of a person only: he saw a value on the page or in the import preview. The integration has no screen.
+        var expected = origin is UserEditOrigin or CellChangeOrigins.Import
             ? await EnsureOwnersHoldSeenValuesAsync(context, physUpserts, physDeletes, physRowKeys, previousPhysical, ct)
                 .ConfigureAwait(false)
             : null;
