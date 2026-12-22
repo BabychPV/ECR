@@ -63,6 +63,47 @@ public sealed class RecalculationJobOwnerReadersCutTests(SqlServerFixture sql)
         Assert.True(found > 0);
     }
 
+    /// <summary>
+    /// The year button («skip unchanged») repairs the months: its plan wakes a reader month whose run is older than the
+    /// numbers of its owner (<c>ChangedMonthsAsync</c>, branch 5). With the cut the plan saw no reader and skipped them.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Year_button_with_skip_unchanged_wakes_the_reader_months_above_five_thousand_bindings(bool aliasReader)
+    {
+        var small = await YearPlanAsync(await ArrangeAsync(olderBindings: 0, aliasReader));
+        var large = await YearPlanAsync(await ArrangeAsync(olderBindings: ManyBindings, aliasReader));
+
+        // Months were calculated one after another, so every month but the last is older than a later owner.
+        Assert.Equal(Enumerable.Range(1, Months - 1).Select(Period), small);
+        Assert.Equal(small, large);
+    }
+
+    /// <summary>Calculates the months one by one, then asks the plan of the year press which months changed.</summary>
+    private async Task<List<int>> YearPlanAsync(World world)
+    {
+        for (var month = 1; month <= Months; month++)
+        {
+            await using var run = world.Builder.CreateContext();
+            await Job(run).ExecuteAsync(
+                new RecalculationRequest(world.Doc.ProjectId, world.Doc.DocumentId, Period(month), TriggeredByUserId: 7),
+                new NoOpProgress(),
+                CancellationToken.None);
+        }
+
+        await using var db = sql.CreateContext();
+        var press = new RecalculationRequest(world.Doc.ProjectId, world.Doc.DocumentId, PeriodKey: null, TriggeredByUserId: 7)
+        {
+            Year = Year,
+            SkipUnchanged = true,
+        };
+        int[] open = [.. Enumerable.Range(1, Months).Select(Period)];
+        int[] candidates = [.. open.Take(Months - 1)];
+        var flagged = await Job(db).ChangedMonthsAsync(press, candidates, open, [], CancellationToken.None);
+        return [.. flagged.Order()];
+    }
+
     private static async Task<List<int>> ReadersAsync(World world, int owner)
     {
         await using var db = world.Builder.CreateContext();
@@ -217,6 +258,11 @@ public sealed class RecalculationJobOwnerReadersCutTests(SqlServerFixture sql)
     private static LocalizedText Name(string value) => new(new Dictionary<string, string> { ["en"] = value });
 
     private sealed record World(TestDocumentBuilder Builder, TestDocument Doc);
+
+    private sealed class NoOpProgress : IJobProgress
+    {
+        public Task ReportAsync(int percent, string? message, CancellationToken ct) => Task.CompletedTask;
+    }
 
     /// <summary>Фейк оркестратора: нічого не рахує.</summary>
     private sealed class Runner : ICalculationRunner
