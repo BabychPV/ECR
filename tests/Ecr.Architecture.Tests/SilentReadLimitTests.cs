@@ -249,7 +249,7 @@ public sealed partial class SilentReadLimitTests
     private static bool IsCompared(string text, string limit)
     {
         var name = Regex.Escape(limit[(limit.LastIndexOf('.') + 1)..]);
-        return Regex.IsMatch(text, $@"(?:[<>]=?)\s*(?:\w+\.)*{name}\b|ReadLimit\.Whole\([^;]*\b{name}\b");
+        return Regex.IsMatch(text, $@"(?<!=)[<>]=?\s*(?:\w+\.)*{name}\b|ReadLimit\.Whole\([^;]*\b{name}\b");
     }
 
     private static int LineOf(string text, int index) => text.AsSpan(0, index).Count('\n') + 1;
