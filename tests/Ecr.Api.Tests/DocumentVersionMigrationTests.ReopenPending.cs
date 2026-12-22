@@ -6,6 +6,7 @@ using Ecr.Application.Calculations;
 using Ecr.Application.Ports;
 using Ecr.Application.Workflow;
 using Ecr.Domain.Entities.Security;
+using Ecr.Domain.Enums;
 using Ecr.Infrastructure.Jobs;
 using Ecr.TestKit;
 using Microsoft.AspNetCore.TestHost;
@@ -189,13 +190,14 @@ public sealed partial class DocumentVersionMigrationTests
             }
             : new EcrApiFactory(sql);
 
-    /// <summary>Whether another connection already sees the opening (a row the transaction still holds is skipped).</summary>
+    /// <summary>Whether another connection already sees the opening (a row the transaction still holds is skipped). The changed column
+    /// is read on purpose: an index without it holds no lock of the opening and would show the row.</summary>
     private bool OpeningCommitted(Scenario s, bool sheet)
     {
         using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
         return (sheet
             ? db.Database.SqlQuery<int>(
-                $"SELECT COUNT(*) AS Value FROM wf.ApprovalState WITH (READCOMMITTEDLOCK, READPAST) WHERE DocumentId = {s.Doc.DocumentId}")
+                $"SELECT COUNT(*) AS Value FROM wf.ApprovalState WITH (READCOMMITTEDLOCK, READPAST) WHERE DocumentId = {s.Doc.DocumentId} AND [Status] = {(byte)DocumentStatus.Draft}")
             : db.Database.SqlQuery<int>(
                 $"SELECT COUNT(*) AS Value FROM doc.Project WITH (READCOMMITTEDLOCK, READPAST) WHERE Id = {s.Doc.ProjectId} AND WindowOffsetDays > 0"))
             .AsEnumerable().Single() == 1;

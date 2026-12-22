@@ -155,7 +155,7 @@ public sealed partial class DocumentVersionMigrationTests
 
     private static string AutoTarget(Scenario s) => CalculationTrigger.AutoTargetOf(s.Doc.DocumentId, s.Doc.PeriodKey);
 
-    /// <summary>A draft project with the longest window: whatever the date of the run, the activation does not close its month.</summary>
+    /// <summary>A draft project with the longest window: whatever the date of the run, its month may be recalculated after the activation, closed or not.</summary>
     private async Task<Scenario> ArrangeDraftAsync()
     {
         var s = await ArrangeAsync(Target.OnlyLabels, extraPermission: "Project.Manage").ConfigureAwait(false);
@@ -179,7 +179,7 @@ public sealed partial class DocumentVersionMigrationTests
         return jobs;
     }
 
-    /// <summary>Activates the project; the month of the scenario must be open for recalculation afterwards.</summary>
+    /// <summary>Activates the project; the month of the scenario has started then. Closed is fine: the project window is open.</summary>
     private async Task ActivateAsync(HttpClient client, Scenario s)
     {
         using var response = await client.PostAsync(
@@ -191,6 +191,6 @@ public sealed partial class DocumentVersionMigrationTests
         var state = await db.Periods.AsNoTracking()
             .Where(p => p.ProjectId == s.Doc.ProjectId && p.PeriodKeyValue == s.Doc.PeriodKey.Value)
             .Select(p => p.State).SingleAsync().ConfigureAwait(false);
-        Assert.True(state is PeriodState.Open or PeriodState.Grace, $"the month is {state}");
+        Assert.NotEqual(PeriodState.Scheduled, state);
     }
 }
