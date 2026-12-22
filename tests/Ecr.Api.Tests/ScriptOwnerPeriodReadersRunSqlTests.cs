@@ -2,6 +2,7 @@ using System.Globalization;
 using Ecr.Application;
 using Ecr.Application.Calculations;
 using Ecr.Application.Common;
+using Ecr.Application.Documents;
 using Ecr.Application.Ports;
 using Ecr.Calculations;
 using Ecr.Domain.Entities.Calculations;
@@ -120,8 +121,80 @@ public sealed class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture sql)
         await harness.RunPassesAsync(world);
         string[] full = [await ReaderValueAsync(world, 1), await ReaderValueAsync(world, 2), await ReaderValueAsync(world, 3)];
 
+        Assert.Equal("full run: Z|60, Z|60, Z|60", "full run: " + string.Join(", ", full));
+        Assert.Equal("month press: Z|60, Z|60, Z|60", "month press: " + string.Join(", ", pressed));
+    }
+
+    /// <summary>
+    /// fx-recalc-owner-readers-cut (review M1): an edit and then a run of the WHOLE document, with no month press before it.
+    /// A full run queues the reader months from what the scripts really read, not from the list that was cut.
+    /// </summary>
+    [Fact]
+    [Trait("Requirement", "fx-recalc-owner-readers-cut")]
+    public async Task Above_five_thousand_bindings_a_full_run_after_an_edit_gives_the_right_numbers()
+    {
+        var world = await ArrangeAsync(olderBindings: 5_001);
+        await using var harness = NewHarness();
+        await harness.RefreshRegistryAsync();
+
+        await SetInputAsync(world, month: 2, 10m);
+        await harness.RunAsync(world, periodKey: null);
+        await harness.RunPassesAsync(world);
+
+        await SetInputAsync(world, month: 2, 30m);
+        await harness.RunAsync(world, periodKey: null);
+        await harness.RunPassesAsync(world);
+
+        string[] full = [await ReaderValueAsync(world, 1), await ReaderValueAsync(world, 2), await ReaderValueAsync(world, 3)];
         Assert.Equal(["Z|60", "Z|60", "Z|60"], full);
-        Assert.Equal(full, pressed);
+    }
+
+    /// <summary>
+    /// fx-recalc-owner-readers-cut (review M2), a record of TODAY's display, not a requirement: a reader month whose pass
+    /// did not run keeps the old number and is NOT listed as out of date - the check looks at the month's own edits only.
+    /// The display is fixed by a separate card; that card turns the last assertion around.
+    /// </summary>
+    [Fact]
+    [Trait("Requirement", "fx-recalc-owner-readers-cut")]
+    public async Task A_reader_month_whose_pass_did_not_run_looks_current_with_the_old_number()
+    {
+        var world = await ArrangeAsync();
+        await using var harness = NewHarness();
+        await harness.RefreshRegistryAsync();
+        await SetInputAsync(world, month: 2, 10m);
+        await harness.RunAsync(world, periodKey: null);
+        await harness.RunPassesAsync(world);
+
+        await SetInputAsync(world, month: 2, 30m);
+        await using (var db = world.Builder.CreateContext())
+        {
+            await db.Database.ExecuteSqlAsync($"""
+                INSERT INTO aud.CellChange (ChangedAt, PeriodKey, DocumentId, TableRowId, RowKey, ColumnDefId, OldValue, NewValue,
+                                            ChangedByUserId, Origin)
+                VALUES ({Now.AddMinutes(1)}, {Period(2)}, {world.Doc.DocumentId}, {world.Rows[2]}, N'R1', {world.InputColumns[2]},
+                        N'10', N'30', 1, {CellChangeOrigins.UserEdit})
+                """);
+        }
+
+        Assert.Equal([Period(2)], await StaleMonthsAsync(world));   // the edited month itself is shown as out of date
+
+        // The press of month 2, later than the edit; the queued reader passes are NOT executed (as when they are lost).
+        await using var later = new Harness(sql.ConnectionString, Now.AddMinutes(10));
+        await later.RefreshRegistryAsync();
+        await later.RunAsync(world, periodKey: Period(2));
+
+        Assert.Equal("Z|60", await ReaderValueAsync(world, 2));
+        Assert.Equal("Z|20", await ReaderValueAsync(world, 1));
+        Assert.Equal("Z|20", await ReaderValueAsync(world, 3));
+        Assert.Empty(await StaleMonthsAsync(world));
+    }
+
+    private static async Task<int[]> StaleMonthsAsync(World world)
+    {
+        await using var db = world.Builder.CreateContext();
+        var stale = await new DocumentCalcStatusStore(db).StaleMonthsAsync(
+            world.Doc.DocumentId, world.Doc.ProjectId, Period(1), Year, CancellationToken.None);
+        return [.. stale.Select(m => m.PeriodKey)];
     }
 
     /// <summary>
