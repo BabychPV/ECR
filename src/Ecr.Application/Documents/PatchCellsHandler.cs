@@ -1074,6 +1074,12 @@ public sealed partial class PatchCellsHandler(
         /// <summary>The same: months that share a value an integration writes.</summary>
         public SortedSet<int> IntegrationSharedMonths { get; } = [];
 
+        /// <summary>
+        /// The shared values an integration writes, by what protects them: the sheets that read the column and the approvals that
+        /// are older than the row. Kept apart, not merged: an old row and a row added after an approval may be in one write.
+        /// </summary>
+        public List<(HashSet<int> Readers, IReadOnlySet<(int SheetDefId, int Period)>? OlderApprovals)> IntegrationShared { get; } = [];
+
         /// <summary>P2-A: у батчі є комірка (чи новий рядок), яку керує період САМОГО екземпляра.</summary>
         public bool OwnPeriodWritten { get; set; }
 
@@ -1891,6 +1897,14 @@ public sealed partial class PatchCellsHandler(
         {
             (months.Shared ? context.IntegrationSharedMonths : context.IntegrationOwnerMonths).UnionWith(months.Periods);
             context.DependentReaderSheets.UnionWith(decision.DependentReaderSheets ?? []);
+            if (months.Shared)
+            {
+                var readers = (decision.DependentReaderSheets ?? []).Select(r => r.SheetDefId).ToHashSet();
+                if (!context.IntegrationShared.Exists(s => ReferenceEquals(s.OlderApprovals, decision.ApprovedBeforeRow) && s.Readers.SetEquals(readers)))
+                {
+                    context.IntegrationShared.Add((readers, decision.ApprovedBeforeRow));
+                }
+            }
         }
 
         if (decision.AnnualPeriods is { } annualPeriods)
@@ -3923,7 +3937,15 @@ public sealed partial class PatchCellsHandler(
         var plan = DependentReaderLocks.Plan(
             context.Table.SheetDefId, context.Instance.SheetCopyId, AllInvolvedPeriods(context),
             context.DependentReaderSheets, context.AnnualPeriods.Concat(context.IntegrationSharedMonths));
-        var readerStatuses = await DependentReaderLocks
+        var together = await EnterIntegrationSheetsAsync(context, plan, ct).ConfigureAwait(false);
+        foreach (var (step, locked) in together.Where(s => !s.Key.Reader))
+        {
+            lockedStatuses[step.Period] = locked;
+        }
+
+        var readerStatuses = together.Count > 0
+            ? together.Where(s => s.Key.Reader).ToDictionary(s => (s.Key.SheetDefId, s.Key.CopyId, s.Key.Period), s => s.Value)
+            : await DependentReaderLocks
             .EnterAsync(
                 sheetGate, context.Instance.DocumentId, plan,
                 async lockedPeriod =>
@@ -3974,6 +3996,25 @@ public sealed partial class PatchCellsHandler(
     }
 
     /// <summary>
+    /// The whole plan of locks of an integration write in ONE call: its shared value belongs to every month and to every sheet
+    /// that reads it. Empty: a person's write, or new rows with locks of their own; those take the plan step by step.
+    /// </summary>
+    private async Task<IReadOnlyDictionary<DependentReaderLocks.Step, DocumentStatus>> EnterIntegrationSheetsAsync(
+        RequestContext context, IReadOnlyList<DependentReaderLocks.Step> plan, CancellationToken ct)
+    {
+        if ((context.IntegrationSharedMonths.Count == 0 && context.IntegrationOwnerMonths.Count == 0)
+            || CreatesRowsUnderCeiling(context) || context.MirrorInstances is { Count: > 0 })
+        {
+            return new Dictionary<DependentReaderLocks.Step, DocumentStatus>();
+        }
+
+        var statuses = await sheetGate
+            .EnterSheetsAsync(context.Instance.DocumentId, [.. plan.Select(s => new SheetPeriod(s.SheetDefId, s.CopyId, s.Period))], ct)
+            .ConfigureAwait(false);
+        return plan.Zip(statuses).ToDictionary(s => s.First, s => s.Second);
+    }
+
+    /// <summary>
     /// fx-integration-approved-month: a month submitted or approved between the decision and the locks. The answer is a
     /// conflict, not a refusal: the integration plans the write again from the present states, leaves the cells of that month
     /// out and writes the rest.
@@ -3983,8 +4024,12 @@ public sealed partial class PatchCellsHandler(
         Dictionary<(int SheetDefId, long? CopyId, int Period), DocumentStatus> readerStatuses)
     {
         if (context.IntegrationOwnerMonths.Any(p => lockedStatuses[p] is DocumentStatus.Submitted or DocumentStatus.Approved)
-            || context.IntegrationSharedMonths.Any(p => DependentMonthsRule.Blocks(lockedStatuses[p]))
-            || (context.IntegrationSharedMonths.Count > 0 && readerStatuses.Values.Any(DependentMonthsRule.Blocks)))
+            || context.IntegrationShared.Exists(shared =>
+                context.IntegrationSharedMonths.Any(p => DependentMonthsRule.Blocks(lockedStatuses[p])
+                                                         && shared.OlderApprovals?.Contains((context.Table.SheetDefId, p)) != true)
+                || readerStatuses.Any(r => DependentMonthsRule.Blocks(r.Value)
+                                           && shared.Readers.Contains(r.Key.SheetDefId)
+                                           && shared.OlderApprovals?.Contains((r.Key.SheetDefId, r.Key.Period)) != true)))
         {
             throw new ConcurrencyConflictException(
                 ErrorCodes.CellConflict,
