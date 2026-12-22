@@ -25,6 +25,12 @@ public static class RegistryReadReasons
     /// The source of an entry could not be proven, so every registry the run loads for it is recorded. It may not be read at all.
     /// </summary>
     public const string PossibleLookupColumn = "(possible lookup column)";
+
+    /// <summary>
+    /// A formula names the registry, but the version was published before such names were recorded. The start-up completion writes it with a
+    /// mark: a named use would change the composition of calculation subjects and queue their months.
+    /// </summary>
+    public const string NamedEarlier = "(named in a formula)";
 }
 
 /// <summary>A lookup column of a table the methodology is bound to.</summary>
