@@ -297,9 +297,13 @@ public sealed class DeleteRowHandler(
         }
         else
         {
-            mirrorInstances.AddRange(await rowStore
-                .GetTableInstancesOfTableInYearAsync(instance.DocumentId, instance.TableDefId, periodKey.Year, ct)
-                .ConfigureAwait(false));
+            // ⛔ A sheet copy has its own rows in its own month: the list of the year holds only the original's instances, and
+            // the row of the original with the same key is another row.
+            mirrorInstances.AddRange(instance.SheetCopyId is null
+                ? await rowStore
+                    .GetTableInstancesOfTableInYearAsync(instance.DocumentId, instance.TableDefId, periodKey.Year, ct)
+                    .ConfigureAwait(false)
+                : [instance]);
 
             var toLock = new SortedSet<int>(mirrorPeriods);
             toLock.UnionWith(mirrorInstances.Select(i => i.PeriodKey));

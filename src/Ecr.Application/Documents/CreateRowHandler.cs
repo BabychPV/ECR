@@ -234,7 +234,9 @@ public sealed class CreateRowHandler(
     private async Task<Mirror?> TryResolveMirrorAsync(
         Ports.TableInstanceRef instance, TableDef table, EditDecision decision, CancellationToken ct)
     {
+        // ⛔ Not for a sheet copy, as in PATCH (`PrepareRowMirrorAsync`): its rows are its own, the mirrors are the original's.
         if (monthRouter is not { Enabled: true }
+            || instance.SheetCopyId is not null
             || !monthRouter.AppliesToTable(table)
             || decision.AnnualPeriods is not { Count: > 0 } annual)
         {
