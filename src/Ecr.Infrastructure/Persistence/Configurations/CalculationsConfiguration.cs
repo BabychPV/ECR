@@ -603,6 +603,9 @@ public sealed class CalculationRunConfiguration : IEntityTypeConfiguration<Calcu
         // N2-03 (AN-80): the moment of the number inputs when the run carried over the results of an older run; NULL is the start.
         builder.Property(x => x.InputsAsOfUtc).HasColumnType("datetime2(3)");
 
+        // fx-registry-use-complete: since when the month stands calculated in full (NULL - unknown, FullCalculation).
+        builder.Property(x => x.FullAsOfUtc).HasColumnType("datetime2(3)");
+
         // ✎ PERF-01 (D-564a, review H2): the cell log boundary at the moment the run finishes (no clocks).
         builder.Property(x => x.CellChangeWatermark);
 

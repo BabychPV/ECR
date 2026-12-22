@@ -46,6 +46,48 @@ public sealed class FullCalculationReadingsTests(SqlServerFixture sql)
         ]);
     }
 
+    /// <summary>
+    /// The column answers first in both readings. A partial run inherits the known moment or, if it is unknown, the assumed one; if the
+    /// previous run carried older results over, the older moment wins.
+    /// </summary>
+    [Fact]
+    public async Task Column_answers_first_and_a_partial_run_inherits_it()
+    {
+        var builder = new TestDocumentBuilder(sql.ConnectionString);
+        var document = await builder.BuildAsync();
+        var later = Start.AddDays(1);
+        var full = await AddRunAsync(builder, document, 209901, scope: null, carried: false);
+        var partial = await AddRunAsync(builder, document, 209902, ModuleProfile.DocumentInputsScope, carried: true, later);
+        var chained = await AddRunAsync(builder, document, 209903, ModuleProfile.SheetInputsScope(1), carried: false, later);
+        var byScope = await AddRunAsync(builder, document, 209904, ModuleProfile.DocumentInputsScope, carried: true);
+        var ofScope = await AddRunAsync(builder, document, 209905, ModuleProfile.SheetInputsScope(1), carried: false, later);
+        var unknown = await AddRunAsync(builder, document, 209906, scope: null, carried: true);
+        var ofUnknown = await AddRunAsync(builder, document, 209907, ModuleProfile.SheetInputsScope(1), carried: false, later);
+        var first = await AddRunAsync(builder, document, 209908, ModuleProfile.SheetInputsScope(1), carried: false);
+
+        await using (var db = builder.CreateContext())
+        {
+            await PartialRunInheritance.ApplyAsync(db, full, null, partial: false, null, CancellationToken.None);
+            await PartialRunInheritance.ApplyAsync(db, partial, full, partial: true, 7, CancellationToken.None);
+            await PartialRunInheritance.ApplyAsync(db, chained, partial, partial: true, null, CancellationToken.None);
+            await PartialRunInheritance.ApplyAsync(db, ofScope, byScope, partial: true, null, CancellationToken.None);
+            await PartialRunInheritance.ApplyAsync(db, ofUnknown, unknown, partial: true, null, CancellationToken.None);
+            await PartialRunInheritance.ApplyAsync(db, first, null, partial: true, 7, CancellationToken.None);
+        }
+
+        await AssertReadingsAsync(builder, document,
+        [
+            new(209901, Start, Start),
+            new(209902, Start, Start),
+            new(209903, Carried, Carried),
+            new(209904, Start, Carried),
+            new(209905, Carried, Carried),
+            new(209906, null, Carried),
+            new(209907, Carried, Carried),
+            new(209908, null, Start),
+        ]);
+    }
+
     private static async Task AssertReadingsAsync(TestDocumentBuilder builder, TestDocument document, Reading[] expected)
     {
         await using var db = builder.CreateContext();
@@ -70,11 +112,11 @@ public sealed class FullCalculationReadingsTests(SqlServerFixture sql)
     }
 
     private static async Task<long> AddRunAsync(
-        TestDocumentBuilder builder, TestDocument document, int period, string? scope, bool carried)
+        TestDocumentBuilder builder, TestDocument document, int period, string? scope, bool carried, DateTime? at = null)
     {
         await using var db = builder.CreateContext();
-        var run = new CalculationRun(document.ProjectId, period, null, Start, document.DocumentId);
-        run.Complete("Succeeded", Start, scope is null ? null : $$"""{"modules":[],"inputsScope":"{{scope}}"}""", null);
+        var run = new CalculationRun(document.ProjectId, period, null, at ?? Start, document.DocumentId);
+        run.Complete("Succeeded", at ?? Start, scope is null ? null : $$"""{"modules":[],"inputsScope":"{{scope}}"}""", null);
         run.MakeCurrent();
         if (carried)
         {
