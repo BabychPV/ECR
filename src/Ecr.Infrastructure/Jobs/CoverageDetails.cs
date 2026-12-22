@@ -209,7 +209,14 @@ public static class CoverageDetails
         return Encode(
             ApprovedMonthKey,
             ("cell", skip.Cell),
-            ("value", skip.Value is null ? "—" : JobProgressMessageCodec.Shorten(Text(skip.Value), MaxReasonLength)),
+            ("value", skip.Value switch
+            {
+                null => "—",
+
+                // As a person writes it: the source gives a decimal at the storage scale, 12.0000000000000000.
+                decimal number => number.ToString("0.############################", CultureInfo.InvariantCulture),
+                var other => JobProgressMessageCodec.Shorten(Text(other), MaxReasonLength),
+            }),
             ("months", JobProgressMessageCodec.Shorten(skip.Months, MaxReasonLength)));
     }
 
