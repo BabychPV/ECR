@@ -587,6 +587,10 @@ $env:ECR_Security__RateLimit__DiscussionPostPermitPerMinute = '1000'
 # й разом ставлять більше шести задач за хвилину. Лише на одноразовому стенді; типове значення не змінюється.
 $env:ECR_Security__RateLimit__ExportPermitPerMinute = '1000'
 
+# fx-recalc-queue-mode-fail-closed: outside Development (no launch profile = Production) Jobs:Queue:Mode must be set,
+# the shipped appsettings.json has no default. A one-off stand keeps the in-process Quartz queue unless the caller set one.
+if (-not $env:ECR_Jobs__Queue__Mode) { $env:ECR_Jobs__Queue__Mode = 'Quartz' }
+
 Step 'старт застосунку'
 $startArgs = @{
     PassThru               = $true

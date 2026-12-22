@@ -96,6 +96,39 @@ for (const width of [1366, 1600]) {
 }
 
 for (const scheme of ['light', 'dark'] as const) {
+  test(`tableQuery: a filter that matches nothing keeps the bar, Clear filter brings the rows back — ${scheme}`, async ({ page }, info) => {
+    await page.emulateMedia({ colorScheme: scheme });
+    await page.setViewportSize({ width: 1366, height: 800 });
+    await openWithValues(page);
+    const bar = page.locator('[data-table-query-bar]');
+    await bar.locator('[data-tq-add]').click();
+    await page.locator('[data-tq-column="QTY"]').click();
+    await page.locator('[data-tq-operator]').selectOption('gt');
+    await page.locator('[data-tq-value]').fill('1000');
+    await page.locator('[data-tq-apply]').click();
+
+    const message = page.locator('[data-tq-no-match]');
+    await expect(message).toBeVisible();
+    await expect(codes(page)).toHaveCount(0);
+    await expect(bar.locator('[data-tq-chip]')).toHaveCount(1);
+    for (const rule of ['color-contrast', 'button-name']) {
+      expect(await axeViolations(page, rule, '[data-tq-no-match]'), `${scheme}: axe ${rule}`).toEqual([]);
+    }
+    await page.screenshot({ path: info.outputPath(`table-filter-no-match-${scheme}.png`) });
+    await message.locator('[data-tq-no-match-clear]').click();
+    await expect(codes(page)).toHaveCount(8);
+    await expect(message).toHaveCount(0);
+
+    // the stale text of the bar is readable in both themes
+    await filterNotEmpty(page);
+    await cell(page, 1, 0).click();
+    await page.keyboard.press('Delete');
+    await expect(bar.locator('[data-tq-stale]')).toBeVisible();
+    expect(await axeViolations(page, 'color-contrast', '[data-table-query-bar]'), `${scheme}: axe color-contrast (stale)`).toEqual([]);
+  });
+}
+
+for (const scheme of ['light', 'dark'] as const) {
   test(`tableQuery: keyboard, aria and axe — ${scheme}`, async ({ page }, info) => {
     await page.emulateMedia({ colorScheme: scheme });
     await page.setViewportSize({ width: 1366, height: 800 });

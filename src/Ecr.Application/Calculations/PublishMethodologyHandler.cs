@@ -123,8 +123,7 @@ public sealed class PublishMethodologyHandler(
         if (version.Engine == MethodologyEngine.Script)
         {
             var scriptDiff = await PublishScriptAsync(methodology, version, changeReason, from, userId, ct).ConfigureAwait(false);
-            await QueueRangeRecalculationAsync(methodology, version, ct).ConfigureAwait(false);
-            return scriptDiff;
+            return scriptDiff with { Recalculation = await QueueRangeRecalculationAsync(methodology, version, ct).ConfigureAwait(false) };
         }
 
         // ✎ P-1124-1 (24.11, «має бути тільки наш новий редакор»): формульна версія з вимкненим авторингом не
@@ -225,13 +224,18 @@ public sealed class PublishMethodologyHandler(
 
         // D-NEW (human 20.12, template batch AC-3): the published version's range is recalculated — only the periods it is
         // valid for, never closed periods (FV-9.7) and never approved sheets (B79): both rules live in RequestManyAsync.
-        await QueueRangeRecalculationAsync(methodology, version, ct).ConfigureAwait(false);
+        // fx-publish-failed-run-counts AC-2: the outcome (queued periods, failures) goes back to the publisher.
+        var recalculationOutcome = await QueueRangeRecalculationAsync(methodology, version, ct).ConfigureAwait(false);
 
         // ⛔ Попередження йдуть тією самою відповіддю, що й diff. Окремий
         // канал (журнал, лист) означав би, що той, хто публікує, їх не
         // побачить — а 186 попереджень у логах не прочитає ніхто.
         // ✎ L2-5: попередження diff (попередня версія не обчислилась) — до попереджень публікації.
-        return diff with { Warnings = [.. diff.Warnings ?? [], .. warnings, .. coverageWarnings] };
+        return diff with
+        {
+            Warnings = [.. diff.Warnings ?? [], .. warnings, .. coverageWarnings],
+            Recalculation = recalculationOutcome,
+        };
     }
 
     /// <inheritdoc />
@@ -1935,10 +1939,11 @@ public sealed class PublishMethodologyHandler(
     }
 
     /// <summary>Template batch AC-3: queues the recalculation of the published version's range (never throws).</summary>
-    private Task<int> QueueRangeRecalculationAsync(Methodology methodology, MethodologyVersion version, CancellationToken ct)
+    private async Task<PublishRecalculationOutcome?> QueueRangeRecalculationAsync(
+        Methodology methodology, MethodologyVersion version, CancellationToken ct)
         => recalculation is null
-            ? Task.FromResult(0)
-            : MethodologyPublishRecalculation.EnqueueAsync(bindings, recalculation, logger, methodology, version, ct);
+            ? null
+            : await MethodologyPublishRecalculation.EnqueueAsync(bindings, recalculation, logger, methodology, version, ct);
 
     private static MethodologyDescriptor Descriptor(Methodology methodology, MethodologyVersion version)
         => new(
@@ -1971,13 +1976,18 @@ public sealed class PublishMethodologyHandler(
 /// Попередження публікації — те, що не валить її, але має бути
 /// показане (№05 §7): оголошений і невжитий аргумент.
 /// </param>
+/// <param name="Recalculation">
+/// What the publish queued for recalculation (fx-publish-failed-run-counts); <c>null</c> — no recalculation trigger
+/// (manual assembly, tests).
+/// </param>
 public sealed record MethodologyPublicationDiff(
     int MethodologyVersionId,
     int? PreviousVersionId,
     MethodologyModeChange Numeric,
     MethodologyCalendarChange Calendar,
     IReadOnlyList<MethodologyResultDelta> Changes,
-    IReadOnlyList<string>? Warnings = null)
+    IReadOnlyList<string>? Warnings = null,
+    PublishRecalculationOutcome? Recalculation = null)
 {
     /// <summary>Чи змінює публікація хоч одне число або режим.</summary>
     public bool IsSignificant

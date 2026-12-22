@@ -374,6 +374,11 @@ public sealed record CellStyleDto(
 /// самий формат, що <c>ColumnDto.DefaultValue</c> (Lookup — код запису). Перекриває дефолт колонки для
 /// незаповненої комірки; <c>""</c> — дефолту колонки в цьому рядку немає. <c>null</c> — рядок без власних дефолтів.
 /// </param>
+/// <param name="ParentRowKey">
+/// fx-table-filter-nested-groups: row key of the template parent (<c>RowDef.ParentRowDefId</c>) in the same table, so groups
+/// nest (Group -> Group -> Item). <c>null</c> - a root template row, a parent that is deleted, or a user-added row (no
+/// <c>RowDef</c>): the client then places the row by row order.
+/// </param>
 public sealed record RowDto(
     string RowKey,
     int Ordinal,
@@ -383,4 +388,5 @@ public sealed record RowDto(
     IReadOnlyDictionary<string, object?> Cells,
     bool IsOrphaned = false,
     CellStyleDto? Style = null,
-    IReadOnlyDictionary<string, string>? Defaults = null);
+    IReadOnlyDictionary<string, string>? Defaults = null,
+    string? ParentRowKey = null);

@@ -577,6 +577,14 @@ public sealed class GetTableSliceHandler(
             .Where(r => !r.IsDeleted)
             .ToDictionary(r => r.RowKeyValue, StringComparer.Ordinal);
 
+        // fx-table-filter-nested-groups: parent of a template row (`RowDef.ParentRowDefId`) as the parent's row key, so the
+        // client nests groups (Group -> Group -> Item). From the metadata snapshot already in memory: no extra query.
+        var rowKeyByDefId = new Dictionary<int, string>(rowDefs.Count);
+        foreach (var def in rowDefs.Values)
+        {
+            rowKeyByDefId.TryAdd(def.Id, def.RowKeyValue);
+        }
+
         // ✎ B175: дефолти рядка — тим самим сирим текстом, що `ColumnDto.DefaultValue` (Lookup — код запису), і лише
         // на колонки, які прийшли в зріз (прихована/заборонена колонка не віддає й свого дефолту).
         var visibleColumnCodes = columns.Select(c => c.Code).ToHashSet(StringComparer.Ordinal);
@@ -599,7 +607,8 @@ public sealed class GetTableSliceHandler(
                 Cells: RowCells(cellsByRow.GetValueOrDefault(r.RowId), cellKeyByColumn),
                 IsOrphaned: orphans.TryGetValue(r.RowId, out var orph) && orph,
                 Style: StyleOf(styleById, r.Def?.StyleId),
-                Defaults: RowDefaults(r.Def, visibleColumnCodes)))
+                Defaults: RowDefaults(r.Def, visibleColumnCodes),
+                ParentRowKey: r.Def?.ParentRowDefId is { } parentId ? rowKeyByDefId.GetValueOrDefault(parentId) : null))
             .ToList();
 
         // 5. Компактні мапи: grid має одразу знати, що сіре і чому (заборони),
