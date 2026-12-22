@@ -98,7 +98,7 @@ public sealed partial class SourceDocumentReaderTests
         var now = new DateTime(Year, 11, 17, 12, 0, 0, DateTimeKind.Utc);
 
         // Шаблон не «один документ на проєкт» — не джерело: фактів немає.
-        Assert.Null((await HealthAsync(m, now)).SourceDocument);
+        Assert.Empty((await HealthAsync(m, now)).SourceDocuments);
 
         await using (var db = sql.CreateContext())
         {
@@ -107,10 +107,10 @@ public sealed partial class SourceDocumentReaderTests
         }
 
         // ✎ no-hardcode PR4: шаблон «один документ на проєкт», але його ніхто не читає (немає ребра DOCVALUE) — фактів немає.
-        Assert.Null((await HealthAsync(m, now)).SourceDocument);
+        Assert.Empty((await HealthAsync(m, now)).SourceDocuments);
         await ConsumerEdgeAsync(m.Document);
 
-        var any = (await HealthAsync(m, now)).SourceDocument!;
+        var any = Assert.Single((await HealthAsync(m, now)).SourceDocuments);
         Assert.False(any.ApprovedOnly);
         Assert.Equal(0, any.ApprovedMonths);
         Assert.True(any.UnapprovedMonthWithData);
@@ -122,17 +122,17 @@ public sealed partial class SourceDocumentReaderTests
         }
 
         await SourceIssueWorld.AddStateAsync(sql, m.Document.DocumentId, m.Document.SheetDefId, (Year * 100) + 1, DateTime.UtcNow, DateTime.UtcNow);
-        var january = (await HealthAsync(m, now)).SourceDocument!;
+        var january = Assert.Single((await HealthAsync(m, now)).SourceDocuments);
         Assert.True(january.ApprovedOnly);
         Assert.Equal(1, january.ApprovedMonths);
         Assert.True(january.UnapprovedMonthWithData);
 
         await SourceIssueWorld.AddStateAsync(sql, m.Document.DocumentId, m.Document.SheetDefId, (Year * 100) + 2, DateTime.UtcNow, DateTime.UtcNow);
-        var both = (await HealthAsync(m, now)).SourceDocument!;
+        var both = Assert.Single((await HealthAsync(m, now)).SourceDocuments);
         Assert.Equal(2, both.ApprovedMonths);
         Assert.False(both.UnapprovedMonthWithData);
 
-        var otherYear = (await HealthAsync(m, now.AddYears(1))).SourceDocument!;
+        var otherYear = Assert.Single((await HealthAsync(m, now.AddYears(1))).SourceDocuments);
         Assert.Null(otherYear.ApprovedMonths);
         Assert.False(otherYear.UnapprovedMonthWithData);
     }

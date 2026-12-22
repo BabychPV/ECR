@@ -7,8 +7,8 @@ import { HealthPage, diagnostics } from '@/pages/admin/HealthPage';
 vi.mock('@/shared/ui/notify', () => ({ showDone: vi.fn(), showApiError: vi.fn() }));
 
 /**
- * ✎ B80 N6 (client ahead of N1): the HSE400 → Land link gate on the "System health" page — state (`any` /
- * `approvedOnly`), approved months and the `sourceDocumentWarning` warning with text by state.
+ * Source templates on the "System health" page: one row per source with its gate (`any` / `approvedOnly`) and approved months,
+ * and one warning per source that has a problem, with text by gate.
  */
 const Facts = {
   productVersion: '1.4.2',
@@ -18,13 +18,23 @@ const Facts = {
   logDirectory: null,
 };
 
-function facts(source: { state: string | null; months: number | null; warning: boolean }): object {
+interface Source {
+  code?: string;
+  state: string;
+  months: number | null;
+  warning: boolean;
+}
+
+function facts(...sources: Source[]): object {
   return {
     ...Facts,
     calculations: {
-      sourceDocumentState: source.state,
-      sourceDocumentApprovedMonths: source.months,
-      sourceDocumentWarning: source.warning,
+      sourceDocuments: sources.map(({ code = 'SRC_A', state, months, warning }) => ({
+        templateCode: code,
+        state,
+        approvedMonths: months,
+        warning,
+      })),
     },
   };
 }
@@ -58,9 +68,9 @@ function show(): void {
 
 const banner = (): Element | null => document.querySelector('[data-testid="health-source-document-warning"]');
 
-/** The value text of the facts row "Land: HSE400 source gate" (the neighbor of the label in a key-value pair). */
+/** The value text of the source gate row (the neighbor of the label in a key-value pair). */
 function sourceValue(): string {
-  const label = screen.getByText('⟦health.facts.hse400Source⟧');
+  const label = screen.getByText('⟦health.facts.hse400Source (template=SRC_A)⟧');
   const pair = label.parentElement;
 
   return (pair?.textContent ?? '').replace(label.textContent ?? '', '');
@@ -70,12 +80,12 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe('B80 N6: ворота джерела HSE400 → Land на сторінці «Здоров’я системи»', () => {
+describe('source templates on the "System health" page', () => {
   it('approvedOnly, усі місяці з даними затверджені — рядок фактів зі станом і місяцями, без попередження', async () => {
     serve(facts({ state: 'approvedOnly', months: 11, warning: false }));
     show();
 
-    expect(await screen.findByText('⟦health.facts.hse400Source⟧')).toBeDefined();
+    expect(await screen.findByText('⟦health.facts.hse400Source (template=SRC_A)⟧')).toBeDefined();
     const value = sourceValue();
     expect(value).toContain('⟦health.facts.hse400Source.approvedOnly⟧ · ');
     expect(value).toContain('health.facts.hse400Source.approvedMonths');
@@ -86,28 +96,52 @@ describe('B80 N6: ворота джерела HSE400 → Land на сторін�
     serve(facts({ state: 'any', months: 3, warning: true }));
     show();
 
-    expect(await screen.findByText('⟦health.hse400SourceWarning.title⟧')).toBeDefined();
-    expect(screen.getByText('⟦health.hse400SourceWarning.textAny⟧')).toBeDefined();
-    expect(screen.queryByText('⟦health.hse400SourceWarning.textApprovedOnly⟧')).toBeNull();
+    expect(await screen.findByText('⟦health.hse400SourceWarning.title (template=SRC_A)⟧')).toBeDefined();
+    expect(screen.getByText('⟦health.hse400SourceWarning.textAny (template=SRC_A)⟧')).toBeDefined();
+    expect(screen.queryByText('⟦health.hse400SourceWarning.textApprovedOnly (template=SRC_A)⟧')).toBeNull();
     const value = sourceValue();
     expect(value).toContain('⟦health.facts.hse400Source.any⟧ · ');
     expect(value).toContain('health.facts.hse400Source.approvedMonths');
   });
 
-  it('approvedOnly, але місяць із даними не затверджений — попередження з текстом «Land без складу»', async () => {
+  it('approvedOnly, але місяць із даними не затверджений — попередження з текстом «за місяць немає даних»', async () => {
     serve(facts({ state: 'approvedOnly', months: 10, warning: true }));
     show();
 
-    expect(await screen.findByText('⟦health.hse400SourceWarning.textApprovedOnly⟧')).toBeDefined();
-    expect(screen.queryByText('⟦health.hse400SourceWarning.textAny⟧')).toBeNull();
+    expect(await screen.findByText('⟦health.hse400SourceWarning.textApprovedOnly (template=SRC_A)⟧')).toBeDefined();
+    expect(screen.queryByText('⟦health.hse400SourceWarning.textAny (template=SRC_A)⟧')).toBeNull();
   });
 
-  it('зв’язки немає (state null) — ні рядка, ні попередження (D15-06)', async () => {
-    serve(facts({ state: null, months: null, warning: false }));
+  it('two sources: a row for each, a warning only for the one with a problem', async () => {
+    serve(
+      facts(
+        { code: 'SRC_A', state: 'approvedOnly', months: 12, warning: false },
+        { code: 'SRC_B', state: 'any', months: 3, warning: true },
+      ),
+    );
+    show();
+
+    expect(await screen.findByText('⟦health.facts.hse400Source (template=SRC_A)⟧')).toBeDefined();
+    expect(screen.getByText('⟦health.facts.hse400Source (template=SRC_B)⟧')).toBeDefined();
+    expect(document.querySelectorAll('[data-testid="health-source-document-warning"]')).toHaveLength(1);
+    expect(screen.getByText('⟦health.hse400SourceWarning.textAny (template=SRC_B)⟧')).toBeDefined();
+  });
+
+  it('an old server process without the field: no row, no warning, no error', async () => {
+    serve({ ...Facts, calculations: { hse400SourceState: 'any' } });
     show();
 
     await screen.findByText('1.4.2');
-    expect(screen.queryByText('⟦health.facts.hse400Source⟧')).toBeNull();
+    expect(screen.queryByText(/health\.facts\.hse400Source/)).toBeNull();
+    expect(banner()).toBeNull();
+  });
+
+  it('джерел ніхто не читає — ні рядка, ні попередження (D15-06)', async () => {
+    serve(facts());
+    show();
+
+    await screen.findByText('1.4.2');
+    expect(screen.queryByText(/health\.facts\.hse400Source/)).toBeNull();
     expect(banner()).toBeNull();
   });
 
@@ -115,7 +149,7 @@ describe('B80 N6: ворота джерела HSE400 → Land на сторін�
     serve(facts({ state: 'block', months: null, warning: false }));
     show();
 
-    expect(await screen.findByText('⟦health.facts.hse400Source⟧')).toBeDefined();
+    expect(await screen.findByText('⟦health.facts.hse400Source (template=SRC_A)⟧')).toBeDefined();
     expect(screen.getByText('block')).toBeDefined();
   });
 
@@ -123,10 +157,14 @@ describe('B80 N6: ворота джерела HSE400 → Land на сторін�
     const text = diagnostics({
       ready: undefined,
       db: undefined,
-      facts: facts({ state: 'any', months: 3, warning: true }) as never,
+      facts: facts(
+        { state: 'any', months: 3, warning: true },
+        { code: 'SRC_B', state: 'approvedOnly', months: null, warning: false },
+      ) as never,
       checkedAt: null,
     } as never);
 
-    expect(text).toContain('SourceDocumentState: any · approved months: 3 · WARNING: unapproved source');
+    expect(text).toContain('SourceDocument SRC_A: any · approved months: 3 · WARNING: unapproved source');
+    expect(text).toContain('SourceDocument SRC_B: approvedOnly · approved months: n/a');
   });
 });

@@ -17,7 +17,7 @@ const Facts = {
   environment: 'Production',
   notificationTransport: { isConfigured: false, kind: null },
   logDirectory: null,
-  calculations: { sourceDocumentState: 'any', sourceDocumentApprovedMonths: 3, sourceDocumentWarning: false },
+  calculations: { sourceDocuments: [{ templateCode: 'SRC_A', state: 'any', approvedMonths: 3, warning: false }] },
 };
 
 function serve(facts: unknown): void {
@@ -70,6 +70,6 @@ describe('P4: прапора складу HSE400 на сторінці «Здо�
     });
 
     expect(text).not.toContain('Hse400ReadFromDocument');
-    expect(text).toContain('SourceDocumentState: any');
+    expect(text).toContain('SourceDocument SRC_A: any');
   });
 });

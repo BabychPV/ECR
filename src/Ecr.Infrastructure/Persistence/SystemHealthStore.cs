@@ -126,7 +126,7 @@ public sealed partial class SystemHealthStore(
 
         var freeGb = await ProbeAsync<long?>(_probes.FreeSpaceGb, ct).ConfigureAwait(false);
         var backup = await ProbeAsync<DateTime?>(_probes.LastBackupUtc, ct).ConfigureAwait(false);
-        var sourceDocument = await SourceDocumentAsync(utcNow.Year, ct).ConfigureAwait(false);
+        var sourceDocuments = await SourceDocumentsAsync(utcNow.Year, ct).ConfigureAwait(false);
 
         return new SystemHealthSnapshot(
             new HealthJobCounts(jobs?.Running ?? 0, jobs?.Queued ?? 0, jobs?.Failed ?? 0),
@@ -134,7 +134,7 @@ public sealed partial class SystemHealthStore(
             freeGb is { } gb ? Math.Max(0, gb) : null,
             backup is { } b ? DateTime.SpecifyKind(b, DateTimeKind.Utc) : null,
             Latest(lastJobError, lastRunError, lastScheduleError),
-            sourceDocument);
+            sourceDocuments);
     }
 
     /// <summary>
@@ -144,10 +144,10 @@ public sealed partial class SystemHealthStore(
     /// </summary>
     /// <remarks>
     /// ✎ no-hardcode PR4: джерело — не шаблон із кодом у налаштуваннях, а кожен шаблон, який читає хоч одне ребро <c>DOCVALUE</c>
-    /// (<c>cfg.FormulaDependency</c> виду 6). Кілька джерел — найгірше з них: «лише затверджене», якщо так хоч в одного;
-    /// найменше затверджених місяців серед тих, що мають документ року; попередження — якщо воно є хоч в одного.
+    /// (<c>cfg.FormulaDependency</c> виду 6). Every source has its own item: one source with a problem must not hide the
+    /// state of the others.
     /// </remarks>
-    internal async Task<HealthSourceDocumentFacts?> SourceDocumentAsync(int year, CancellationToken ct)
+    internal async Task<IReadOnlyList<HealthSourceDocumentFacts>> SourceDocumentsAsync(int year, CancellationToken ct)
     {
         // ✎ P4: документ ніхто не читає напряму (немає ребра DOCVALUE) — фактів джерела немає.
         var consumed = await db.FormulaDependencies.AsNoTracking()
@@ -158,11 +158,8 @@ public sealed partial class SystemHealthStore(
         var links = (await SourceLinks.LoadAsync(db, ct).ConfigureAwait(false))
             .Where(l => consumed.Contains(l.SourceTemplateId)
                         && (OnlySourceTemplates is null || OnlySourceTemplates.Contains(l.SourceTemplateId)))
+            .OrderBy(l => l.TemplateCode, StringComparer.Ordinal)
             .ToList();
-        if (links.Count == 0)
-        {
-            return null;
-        }
 
         var facts = new List<HealthSourceDocumentFacts>();
         foreach (var link in links)
@@ -170,13 +167,10 @@ public sealed partial class SystemHealthStore(
             facts.Add(await SourceFactsAsync(link, year, ct).ConfigureAwait(false));
         }
 
-        return new HealthSourceDocumentFacts(
-            facts.Exists(f => f.ApprovedOnly),
-            facts.Where(f => f.ApprovedMonths is not null).Select(f => f.ApprovedMonths).Min(),
-            facts.Exists(f => f.UnapprovedMonthWithData));
+        return facts;
     }
 
-    /// <summary>Факти одного шаблону-джерела за рік (див. <see cref="SourceDocumentAsync"/>).</summary>
+    /// <summary>Факти одного шаблону-джерела за рік (див. <see cref="SourceDocumentsAsync"/>).</summary>
     private async Task<HealthSourceDocumentFacts> SourceFactsAsync(SourceLink link, int year, CancellationToken ct)
     {
         var approvedOnly = link.State == DocumentSourceState.ApprovedOnly;
@@ -197,7 +191,7 @@ public sealed partial class SystemHealthStore(
                 .MaxAsync(ct).ConfigureAwait(false);
         if (documentId is not { } chosen)
         {
-            return new HealthSourceDocumentFacts(approvedOnly, null, false);
+            return new HealthSourceDocumentFacts(link.TemplateCode, approvedOnly, null, false);
         }
 
         var approved = (await DocumentSourceGate.ApprovedMonthsAsync(db, [chosen], tableIds, ct).ConfigureAwait(false))
@@ -221,6 +215,7 @@ public sealed partial class SystemHealthStore(
             .ToListAsync(ct).ConfigureAwait(false);
 
         return new HealthSourceDocumentFacts(
+            link.TemplateCode,
             approvedOnly,
             approved.Count,
             monthsWithData.Exists(m => !approved.Contains(m)));

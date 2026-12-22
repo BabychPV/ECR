@@ -7447,10 +7447,11 @@ integ-access-gaps AC-19 (✎ 17.12): чинні передачі (не прос�
   автор) у тій самій транзакції і, коли читання з документа діє, злита задача `IRegistryImpactRecalculationJob` на
   кожен рік джерела (✎ B179 L2: `source-change-b{id}-y{year}`; затверджені аркуші Land не перераховуються, подані — з
   позначкою). Повтор того самого стану — `changed = false`, нічого не пише.
-- **`GET /api/v1/health/facts` → `calculations`** (додано): `sourceDocumentState` (`any`|`approvedOnly`; `null` — зв'язки
-  немає), `sourceDocumentApprovedMonths` (затверджених місяців обраного документа поточного року; `null` — зв'язки чи документа
-  немає), `sourceDocumentWarning` (документ року є і зв'язка на `any` або на `approvedOnly` з незатвердженим місяцем, де є
-  дані). `hse400CompositionSource` = `Binding`, коли ключ не задано, а значення дав біт зв'язки.
+- **`GET /api/v1/health/facts` → `calculations.sourceDocuments`** (✎ `integ-source-doc-reader-generic`: замість одного
+  набору полів, зведеного за всіма джерелами) — по елементу на кожен шаблон-джерело, який хтось читає, за кодом шаблону:
+  `templateCode`, `state` (`any`|`approvedOnly`), `approvedMonths` (затверджених місяців обраного документа поточного року;
+  `null` — документа немає), `warning` (документ року є і ворота `any` або `approvedOnly` з незатвердженим місяцем, де є
+  дані). Ніхто не читає — порожній масив.
 - Порти: `IDocumentSourceBindingStore` (перелік, `UPDLOCK` зв'язки, обраний документ-джерело року з періодичністю проєкту й режимом погодження, роки джерела) і `IDocumentSourceFlagOverrides` (✎ P-0118-31/33: продукт завжди дає `null` — ключ виведено; порт лишається для тестів).
 - ✎ B179 L2 perf — порт `ISourceBindingGateInvalidation`: перемикач стану зв'язки після коміту скидає процесний кеш воріт
   хука джерела (`SourceBindingGateCache`: активні зв'язки + версії шаблонів-джерел; TTL 60 с — межа застарілості для
