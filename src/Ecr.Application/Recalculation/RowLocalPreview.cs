@@ -59,6 +59,8 @@ public sealed class RowLocalPreview(
     IFormulaOverrideStore? formulaOverrides = null,
     IMonthColumnRouter? monthRouter = null) : IRowLocalPreview
 {
+    private static readonly IReadOnlyDictionary<int, int> NoOwners = new Dictionary<int, int>();
+
     /// <inheritdoc />
     public async Task<IReadOnlyList<ComputedCellDto>?> PreviewAsync(
         TableInstanceRef instance, IReadOnlyDictionary<string, long> editedRows, CancellationToken ct)
@@ -78,10 +80,15 @@ public sealed class RowLocalPreview(
             return null;
         }
 
+        var previewable = Previewable(table, index, NoOwners);
+        if (previewable.Count == 0)
+        {
+            return null;
+        }
+
         var period = new PeriodKey(instance.PeriodKey);
         var owners = await OwnersAsync(instance, table, period, ct).ConfigureAwait(false);
-        var previewable = Previewable(table, index, owners);
-        if (previewable.Count == 0)
+        if (owners.Count > 0 && (previewable = Previewable(table, index, owners)).Count == 0)
         {
             return null;
         }
@@ -214,14 +221,17 @@ public sealed class RowLocalPreview(
     }
 
     /// <summary>Column → the month its cells are kept in, for the columns the opened month does not own.</summary>
-    /// <remarks>No command of its own after a save: the routing of the save has read the document and the calendar already.</remarks>
+    /// <remarks>
+    /// By the template version of the opened month: an older month may be on another version than the project is now. Asked
+    /// only when there is something to show; the calendar has been read by the routing of the save.
+    /// </remarks>
     private async Task<IReadOnlyDictionary<int, int>> OwnersAsync(
         TableInstanceRef instance, TableDef table, PeriodKey period, CancellationToken ct)
     {
         if (monthRouter is not { Enabled: true } || instance.SheetCopyId is not null || !monthRouter.AppliesToTable(table)
-            || await monthRouter.GetDocumentAsync(instance.DocumentId, ct).ConfigureAwait(false) is not { } document)
+            || await monthRouter.GetDocumentAsync(instance.DocumentId, period, ct).ConfigureAwait(false) is not { } document)
         {
-            return new Dictionary<int, int>();
+            return NoOwners;
         }
 
         var foreign = await monthRouter.ForeignColumnsAsync(document, table, period, ct).ConfigureAwait(false);

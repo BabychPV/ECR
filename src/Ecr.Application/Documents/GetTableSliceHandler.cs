@@ -813,7 +813,7 @@ public sealed class GetTableSliceHandler(
             var period = new Domain.ValueObjects.PeriodKey(periodKey);
             var owners = instance.SheetCopyId is null
                 ? await FormulaOverride.ComputedColumnOwners.ForAsync(
-                        monthRouter, new MonthRoutingDocument(instance.DocumentId, projectId, templateVersionId), table, period, ct)
+                        monthRouter, instance.DocumentId, table, period, ct)
                     .ConfigureAwait(false)
                 : null;
             var shownRows = owners is { Count: > 0 } ? keyById.Values.ToHashSet(StringComparer.Ordinal) : [];

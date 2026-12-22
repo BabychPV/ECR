@@ -49,9 +49,17 @@ public sealed partial class OverrideMarkOwnerRepair(EcrDbContext db, ILogger? lo
 
     private const string Move = $"""
         SET XACT_ABORT, NOCOUNT ON;
-        SELECT * INTO #misplaced FROM ({Misplaced}) AS m;
-        SELECT @left = COUNT(*) FROM #misplaced WHERE StillManual = 0;
-        SELECT @moved = COUNT(*) FROM #misplaced WHERE StillManual = 1;
+        DECLARE @misplaced TABLE (
+            OpenedPeriod int NOT NULL, OpenedRowId bigint NOT NULL, ColumnDefId int NOT NULL, Reason nvarchar(1000) NOT NULL,
+            SetByUserId int NOT NULL, SetAt datetime2(3) NOT NULL, OwnerPeriod int NOT NULL, OwnerInstanceId bigint NULL,
+            OwnerRowId bigint NULL, StillManual bit NOT NULL,
+            PRIMARY KEY (OpenedPeriod, OpenedRowId, ColumnDefId));
+        INSERT @misplaced
+        SELECT m.OpenedPeriod, m.OpenedRowId, m.ColumnDefId, m.Reason, m.SetByUserId, m.SetAt, m.OwnerPeriod, m.OwnerInstanceId,
+               m.OwnerRowId, m.StillManual
+          FROM ({Misplaced}) AS m;
+        SELECT @left = COUNT(*) FROM @misplaced WHERE StillManual = 0;
+        SELECT @moved = COUNT(*) FROM @misplaced WHERE StillManual = 1;
         IF @moved > 0
         BEGIN
             BEGIN TRANSACTION;
@@ -60,16 +68,15 @@ public sealed partial class OverrideMarkOwnerRepair(EcrDbContext db, ILogger? lo
                    (PeriodKey, TableRowId, ColumnDefId, TableInstanceId, Reason, SetByUserId, SetAt, SourceKind, BindingId)
             SELECT m.OwnerPeriod, m.OwnerRowId, m.ColumnDefId, m.OwnerInstanceId, m.Reason, m.SetByUserId, m.SetAt, 0, NULL
               FROM (SELECT *, ROW_NUMBER() OVER (PARTITION BY OwnerPeriod, OwnerRowId, ColumnDefId ORDER BY SetAt DESC, OpenedPeriod DESC) AS N
-                      FROM #misplaced WHERE StillManual = 1) AS m
+                      FROM @misplaced WHERE StillManual = 1) AS m
              WHERE m.N = 1
                AND NOT EXISTS (SELECT 1 FROM doc.CellFormulaOverride AS o WITH (UPDLOCK, HOLDLOCK)
                                 WHERE o.PeriodKey = m.OwnerPeriod AND o.TableRowId = m.OwnerRowId AND o.ColumnDefId = m.ColumnDefId);
             DELETE o FROM doc.CellFormulaOverride AS o
-              JOIN #misplaced AS m ON m.OpenedPeriod = o.PeriodKey AND m.OpenedRowId = o.TableRowId AND m.ColumnDefId = o.ColumnDefId
+              JOIN @misplaced AS m ON m.OpenedPeriod = o.PeriodKey AND m.OpenedRowId = o.TableRowId AND m.ColumnDefId = o.ColumnDefId
              WHERE m.StillManual = 1;
             COMMIT;
         END;
-        DROP TABLE #misplaced;
         """;
 
     /// <summary>Moves the marks. A failure is logged and does not stop the start: the next one repeats it.</summary>

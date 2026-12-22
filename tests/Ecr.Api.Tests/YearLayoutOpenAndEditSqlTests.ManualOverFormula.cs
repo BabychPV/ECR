@@ -260,6 +260,43 @@ public sealed partial class YearLayoutOpenAndEditSqlTests
         }
     }
 
+    /// <summary>
+    /// The project has moved to a version without the year layout, from December on. The months before are still on the old one:
+    /// their marks are looked for by the version of the opened month, not by the current one.
+    /// </summary>
+    [Fact]
+    public async Task A_month_on_an_older_template_version_still_finds_the_mark_of_its_owner()
+    {
+        var (s, column) = await ArrangeFormulaAsync(Shape.Year, Replaced.YearColumn).ConfigureAwait(true);
+        try
+        {
+            using (var app = Boot(Shape.Year))
+            using (var client = await SignInAsync(app, s).ConfigureAwait(true))
+            {
+                var opened = (await OpenAsync(client, s, Nov).ConfigureAwait(true))[s.RowKey];
+                await ExpectOkAsync(TypeOverAsync(client, s, Nov, opened, column, "50")).ConfigureAwait(true);
+                await JobsDoneAsync(s).ConfigureAwait(true);
+            }
+
+            await MoveToNewVersionFromAsync(s, Dec).ConfigureAwait(true);
+
+            using var later = Boot(Shape.Year);
+            using var other = await SignInAsync(later, s).ConfigureAwait(true);
+            Assert.Equal("measured", await ShownReasonAsync(other, s, Nov, column).ConfigureAwait(true));
+
+            var row = (await OpenAsync(other, s, Nov).ConfigureAwait(true))[s.RowKey];
+            var (status, body) = await SaveAsync(other, s, Nov, (row, "M11", "12")).ConfigureAwait(true);
+            Assert.True(status == HttpStatusCode.OK, $"{status}\n{body}");
+            Assert.DoesNotContain(s.Codes[column], body, StringComparison.Ordinal);
+            await JobsDoneAsync(s).ConfigureAwait(true);
+            Assert.Equal((50m, false), await CellAsync(s, column).ConfigureAwait(true));
+        }
+        finally
+        {
+            await CleanUpAsync(s).ConfigureAwait(true);
+        }
+    }
+
     /// <summary>A copy of a sheet keeps all its values in its own month, and so its marks.</summary>
     [Fact]
     public async Task A_manual_value_in_a_copy_of_a_sheet_keeps_its_mark_in_the_copy()
@@ -301,6 +338,47 @@ public sealed partial class YearLayoutOpenAndEditSqlTests
             Assert.Equal(50m, await db.CellValues.AsNoTracking()
                 .Where(c => c.PeriodKeyValue == Jan && c.TableRowId == rowId && c.ColumnDefId == columnId)
                 .Select(c => c.ValueNumeric).SingleAsync().ConfigureAwait(true));
+
+            // The original has a row with the same key: neither shows the manual value of the other, and the repair at the start
+            // does not take the mark of the copy for a misplaced one.
+            Assert.Null(await OriginalReasonAsync(client, s, column).ConfigureAwait(true));
+            Assert.Equal("measured", await ReasonOfInstanceAsync(client, s, instance, column).ConfigureAwait(true));
+            await new OverrideMarkOwnerRepair(db).RunAsync(CancellationToken.None).ConfigureAwait(true);
+            Assert.Equal([Jan], await MarkedMonthsAsync(s, column).ConfigureAwait(true));
+
+            var december = (await RowAsync(client, app, s, await OriginalInstanceAsync(s, Dec).ConfigureAwait(true)).ConfigureAwait(true));
+            using (var saved = await client.PatchAsJsonAsync(
+                new Uri($"/api/v1/documents/{s.Doc.DocumentId}/cells", UriKind.Relative),
+                new
+                {
+                    tableInstanceId = await OriginalInstanceAsync(s, Dec).ConfigureAwait(true),
+                    periodKey = Dec,
+                    origin = "UserEdit",
+                    rows = new[]
+                    {
+                        new
+                        {
+                            rowKey = s.RowKey,
+                            baseVersion = december.GetProperty("rowVersion").GetString(),
+                            cells = new[]
+                            {
+                                new
+                                {
+                                    columnCode = s.Codes[column], value = "60", overrideReason = "original",
+                                    expected = new { value = Seen(december, s.Codes[column]) },
+                                },
+                            },
+                        },
+                    },
+                }).ConfigureAwait(true))
+            {
+                Assert.True(saved.StatusCode == HttpStatusCode.OK, await saved.Content.ReadAsStringAsync().ConfigureAwait(true));
+            }
+
+            await JobsDoneAsync(s).ConfigureAwait(true);
+            Assert.Equal("original", await OriginalReasonAsync(client, s, column).ConfigureAwait(true));
+            Assert.Equal("measured", await ReasonOfInstanceAsync(client, s, instance, column).ConfigureAwait(true));
+            Assert.Equal([Jan, Nov], await MarkedMonthsAsync(s, column).ConfigureAwait(true));
         }
         finally
         {
@@ -480,10 +558,41 @@ public sealed partial class YearLayoutOpenAndEditSqlTests
 
     /// <summary>The reason the page of the month shows at the cell; <c>null</c> - it shows no manual value.</summary>
     private static async Task<string?> ShownReasonAsync(HttpClient client, Scenario s, int view, string column)
+        => await ReasonOfInstanceAsync(client, s, await InstanceAsync(s, view).ConfigureAwait(false), column).ConfigureAwait(false);
+
+    /// <summary>What January of the original shows, when the sheet has a copy.</summary>
+    private static async Task<string?> OriginalReasonAsync(HttpClient client, Scenario s, string column)
+        => await ReasonOfInstanceAsync(
+            client, s, await OriginalInstanceAsync(s, Jan).ConfigureAwait(false), column).ConfigureAwait(false);
+
+    private static async Task<long> OriginalInstanceAsync(Scenario s, int view)
     {
-        var text = await client.GetStringAsync(new Uri(
-            $"/api/v1/documents/{s.Doc.DocumentId}/tables/{await InstanceAsync(s, view).ConfigureAwait(false)}", UriKind.Relative))
-            .ConfigureAwait(false);
+        await using var db = s.Builder.CreateContext();
+        return await db.TableInstances.AsNoTracking()
+            .Where(i => i.PeriodKeyValue == view && i.DocumentId == s.Doc.DocumentId && i.SheetCopyId == null)
+            .Select(i => i.Id).SingleAsync().ConfigureAwait(false);
+    }
+
+    /// <summary>From the given month on the project is on a new version, without the year layout.</summary>
+    private static async Task MoveToNewVersionFromAsync(Scenario s, int month)
+    {
+        await using var db = s.Builder.CreateContext();
+        var next = new TemplateVersion(s.Doc.TemplateId, "9.0.0", 1, Now);
+        db.TemplateVersions.Add(next);
+        await db.SaveChangesAsync().ConfigureAwait(false);
+        db.ProjectTemplateVersions.Add(new ProjectTemplateVersion(s.Doc.ProjectId, s.Doc.TemplateId, 200001, s.Doc.TemplateVersionId));
+        db.ProjectTemplateVersions.Add(new ProjectTemplateVersion(s.Doc.ProjectId, s.Doc.TemplateId, month, next.Id));
+        await db.SaveChangesAsync().ConfigureAwait(false);
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            UPDATE doc.Project SET TemplateVersionId = {next.Id} WHERE Id = {s.Doc.ProjectId};
+            UPDATE doc.ProjectTemplate SET CurrentTemplateVersionId = {next.Id} WHERE ProjectId = {s.Doc.ProjectId};
+            """).ConfigureAwait(false);
+    }
+
+    private static async Task<string?> ReasonOfInstanceAsync(HttpClient client, Scenario s, long instance, string column)
+    {
+        var text = await client.GetStringAsync(
+            new Uri($"/api/v1/documents/{s.Doc.DocumentId}/tables/{instance}", UriKind.Relative)).ConfigureAwait(false);
         return JsonDocument.Parse(text).RootElement.GetProperty("formulaOverride").GetProperty("manualCells")
             .TryGetProperty($"{s.RowKey}:{s.Codes[column]}", out var mark)
             ? mark.GetProperty("reason").GetString()
