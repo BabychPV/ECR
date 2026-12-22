@@ -35,14 +35,17 @@ namespace Ecr.Infrastructure.Persistence;
 /// </remarks>
 internal static class StaleBindingChanges
 {
-    private static readonly string Marking =
-        $"sc.EntityType = N'{CalculationBindingChange.BindingEntityType}' AND sc.Operation IN ({string.Join(", ", CalculationBindingChange.MarkingMonths.Select(o => $"N'{o}'"))})";
+    private static readonly string Marking = MarkingOf(CalculationBindingChange.BindingEntityType);
 
-    private const string FilterMarking = $"sc.EntityType = N'{CalculationBindingChange.RowFilterEntityType}'";
+    private static readonly string FilterMarking = MarkingOf(CalculationBindingChange.RowFilterEntityType);
 
     /// <summary>How many changes mark months: a part of the fingerprint of the cached map (another process has no epoch).</summary>
     public static string Count { get; } = 
         $"(SELECT COUNT_BIG(*) FROM aud.StructureChange AS sc WHERE ({Marking}) OR {FilterMarking})";
+
+    /// <summary>One operation list for both types: a record of a change that reached no calculated month is not even read here.</summary>
+    private static string MarkingOf(string entityType)
+        => $"sc.EntityType = N'{entityType}' AND sc.Operation IN ({string.Join(", ", CalculationBindingChange.MarkingMonths.Select(o => $"N'{o}'"))})";
 
     /// <summary>
     /// ⛔ The only place that decides since when the numbers of a SHEET in a month hold: a binding changed later makes the month out of date.

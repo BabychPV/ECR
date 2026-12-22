@@ -92,6 +92,7 @@ public sealed class BindingMonthStore(EcrDbContext db) : IBindingMonthStore
     }
 
     /// <inheritdoc />
+    /// <remarks>The start of a run is stored in whole milliseconds, cut down: a run of the same millisecond may look older than the change.</remarks>
     public async Task<bool> RunOverlapsAsync(int tableDefId, DateTime since, bool alsoRunning, CancellationToken ct)
         => await db.Database
             .SqlQuery<int>($"""
@@ -99,7 +100,7 @@ public sealed class BindingMonthStore(EcrDbContext db) : IBindingMonthStore
                          SELECT 1
                            FROM calc.CalculationRun AS r
                           WHERE r.Status IN (N'Running', N'Current')
-                            AND (r.StartedAt >= {since} OR ({alsoRunning} = CAST(1 AS bit) AND r.Status = N'Running'))
+                            AND (r.StartedAt >= {since.AddMilliseconds(-1)} OR ({alsoRunning} = CAST(1 AS bit) AND r.Status = N'Running'))
                             AND EXISTS (SELECT 1
                                           FROM doc.Document AS d
                                           JOIN doc.TableInstance AS ti ON ti.DocumentId = d.Id AND ti.TableDefId = {tableDefId}
