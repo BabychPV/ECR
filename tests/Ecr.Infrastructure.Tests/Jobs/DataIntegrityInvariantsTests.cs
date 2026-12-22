@@ -33,7 +33,6 @@ public sealed class DataIntegrityInvariantsTests(SqlServerFixture sql)
     [Theory]
     [InlineData("duplicate", DataIntegrityInvariantChecks.DuplicateCurrentResultRule)]
     [InlineData("notSucceeded", DataIntegrityInvariantChecks.CurrentRunNotSucceededRule)]
-    [InlineData("rowDeletedUnmarked", DataIntegrityInvariantChecks.UnmarkedInputChangeRule)]
     [InlineData("yearRunInMonth", DataIntegrityInvariantChecks.PeriodMixedRunsRule)]
     [InlineData("rowDeletedUnmarked", DataIntegrityInvariantChecks.OrphanCurrentResultRule)]
     [Trait(TestCategories.Category, TestCategories.Integration)]

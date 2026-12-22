@@ -76,7 +76,6 @@ public sealed class ScriptRowSelector(
             return new RowMatchOutcome([], null);
         }
 
-        var codeById = snapshot.ColumnsById.ToDictionary(p => p.Key, p => p.Value.Code);
         var byRow = table.Slice
             .GroupBy(c => c.Address.TableRowId)
             .ToDictionary(
@@ -86,9 +85,9 @@ public sealed class ScriptRowSelector(
                     var texts = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
                     foreach (var cell in g)
                     {
-                        if (codeById.TryGetValue(cell.Address.ColumnDefId, out var code))
+                        if (snapshot.ColumnsById.TryGetValue(cell.Address.ColumnDefId, out var column))
                         {
-                            texts[code] = MethodologyRuleMatcher.Text(cell.Value);
+                            texts[column.Code] = MethodologyRuleMatcher.Text(cell.Value);
                         }
                     }
 

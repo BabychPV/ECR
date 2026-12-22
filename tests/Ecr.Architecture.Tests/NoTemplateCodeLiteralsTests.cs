@@ -165,6 +165,30 @@ public sealed partial class NoTemplateCodeLiteralsTests
         Assert.NotEmpty(Verdict(new() { ["src/B.cs"] = Declared }, allow).Violations);
     }
 
+    /// <summary>
+    /// integ-source-doc-reader-generic (Q1): a new migration is scanned (a code in it is red); a listed historical migration is not,
+    /// and every listed file still exists and still holds a code (the list only shrinks).
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Architecture)]
+    [Trait(TestCategories.Check, TestCategories.Static)]
+    [Trait("Finding", "integ-source-doc-reader-generic")]
+    public void Historical_migrations_list_holds_only_files_with_codes()
+    {
+        AssertRed("src/Ecr.Infrastructure/Persistence/Migrations/29990101000000_New.cs",
+            "migrationBuilder.Sql(\"UPDATE cfg.Template SET X = 1 WHERE Code = N'HSE400'\");", "HSE400");
+
+        var folder = Path.Combine(SourceTree.Root, "src", "Ecr.Infrastructure", "Persistence", "Migrations");
+        Assert.All(HistoricalMigrations, name =>
+        {
+            var relative = $"src/Ecr.Infrastructure/Persistence/Migrations/{name}";
+            var path = Path.Combine(folder, name);
+            Assert.True(File.Exists(path), $"{relative}: listed in HistoricalMigrations but missing - remove the entry.");
+            Assert.False(InScope(relative));
+            Assert.True(AllCodes(relative, File.ReadAllText(path)).Any(), $"{relative}: holds no code any more - remove the entry.");
+        });
+    }
+
     private static void AssertRed(string file, string text, string code)
     {
         var (violations, codes) = Verdict(new() { [file] = text }, []);
@@ -401,12 +425,33 @@ public sealed partial class NoTemplateCodeLiteralsTests
             return false;
         }
 
-        string[] excludedParts = ["/Migrations/", "/e2e/", "/__tests__/", "/src/test/"];
+        // integ-source-doc-reader-generic (Q1): applied migrations are history and are not edited; only the ones that already
+        // hold codes are listed (HistoricalMigrations). Any other migration - every new one - is scanned like code.
+        if (relative.Contains("/Migrations/", StringComparison.Ordinal) && HistoricalMigrations.Contains(name))
+        {
+            return false;
+        }
+
+        string[] excludedParts = ["/e2e/", "/__tests__/", "/src/test/"];
         return !excludedParts.Any(p => relative.Contains(p, StringComparison.Ordinal))
                && !relative.EndsWith("schema.d.ts", StringComparison.Ordinal)
                && !relative.EndsWith(".test.ts", StringComparison.Ordinal)
                && !relative.EndsWith(".test.tsx", StringComparison.Ordinal);
     }
+
+    /// <summary>
+    /// integ-source-doc-reader-generic (Q1, coordinator 21.12: applied migrations are not edited): migration files that were applied
+    /// with template, table or row codes in them. Closed list - a new migration with a code is red; an entry whose file no longer
+    /// holds a code is red too (<see cref="Historical_migrations_list_holds_only_files_with_codes"/>).
+    /// </summary>
+    private static readonly HashSet<string> HistoricalMigrations = new(StringComparer.Ordinal)
+    {
+        "20261116202423_B151TemplateSingleDocumentPerProject.cs",
+        "20261126153529_B14TemplateYearEditWindow.cs",
+        "20261216182108_NH11RowCalculationRole.cs",
+        "NH01ExportNamesData.cs",
+        "SourceBindingDropSql.Migration.cs",
+    };
 
     /// <summary>Коди в C#-тексті без коментарів, у порядку першої появи, без повторів.</summary>
     private static List<string> Codes(string text) => AllCodes("src/X.cs", text).Distinct().ToList();

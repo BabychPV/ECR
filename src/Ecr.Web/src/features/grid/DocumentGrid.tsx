@@ -1,5 +1,5 @@
 import { lazy, memo, Suspense, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type JSX } from 'react';
-import { ActionIcon, Badge, Button, Group, Popover, Stack, Text } from '@mantine/core';
+import { ActionIcon, Badge, Button, Group, Popover, Stack, Text, VisuallyHidden } from '@mantine/core';
 import { useMediaQuery } from '@mantine/hooks';
 import { RevoGrid } from '@revolist/react-datagrid';
 import { RevoGridDefaults } from './revoGridDefaults';
@@ -158,6 +158,9 @@ const loadTableQueryBar = async (): Promise<{ default: typeof import('./TableQue
 };
 const TableQueryBar = lazy(loadTableQueryBar);
 const RequiredInputsBlockedAlert = lazy(async () => ({ default: (await import('./requiredInputsAlert')).RequiredInputsBlockedAlert }));
+// Grid chunk budget: the counter shows only when required cells are empty; preloaded on grid mount, its row has a constant height.
+const loadNeedsInputCounter = () => import('./NeedsInputCounter');
+const NeedsInputCounter = lazy(async () => ({ default: (await loadNeedsInputCounter()).NeedsInputCounter }));
 const loadCellColorMenu = () => import('./CellColorMenu');
 const CellColorMenu = lazy(async () => ({ default: (await loadCellColorMenu()).CellColorMenu }));
 
@@ -221,7 +224,6 @@ import { clearNeedsInput, installNeedsInputKeys, publishNeedsInput, stepNeedsInp
 import { useNoticeHost } from '@/features/documents/notices/noticeStore';
 import { useOpenStatus } from '@/features/documents/notices/useOpenStatus';
 import { NoticeRow } from '@/features/documents/notices/NoticeRow';
-import { NeedsInputCounter } from './NeedsInputCounter';
 import { getRequiredInputs, requiredInputsKey } from './requiredInputsServer';
 import { calculationIssuesKey, calculationIssuesYearKey, getCalculationIssues } from '@/features/calculationIssues/api';
 // ⚠ The STORE cell key under its own name: this file already has `cellKey`
@@ -332,8 +334,8 @@ import {
   lookupTargetsQuery,
   useLookupTargetsSource,
 } from '@/features/registries/lookupTargets';
-import { splitTargetOfEditStart, withPermitMarks } from '@/features/permits/history/gridPermitMarks';
-import { NoPermitMarks, permitGridMarksOf, splitRefusalOf, type SplitRefusal } from '@/features/permits/history/splitModel';
+import { splitRefusalOf, type SplitRefusal } from '@/features/permits/history/splitRefusal';
+import { usePermitGridMarks } from '@/features/permits/history/usePermitGridMarks';
 import { requestCellSplit } from '@/features/permits/history/splitRequest';
 import { usePermitHistory } from '@/features/permits/history/usePermitHistory';
 import { localized } from '@/shared/i18n/localized';
@@ -348,7 +350,7 @@ import { GridHeight } from '@/features/grid/gridFitHeight';
 import { useTableQueryState } from './tableQueryState';
 import { useTableQueryView, wholeTableOf } from './useTableQueryView';
 import type { QueryContext } from './tableQuery';
-import { isEmptyQuery, loadTableQueryEngine, nextSort, useTableQueryEngine } from './tableQueryBasics';
+import { isEmptyQuery, loadTableQueryEngine, nextSort, NoStaleRows, useTableQueryEngine } from './tableQueryBasics';
 
 /** Grid properties. */
 interface DocumentGridProps {
@@ -650,6 +652,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   const queryEngine = useTableQueryEngine(!isEmptyQuery(tableQuery));
   useEffect(() => {
     void loadTableQueryBar();
+    void loadNeedsInputCounter();
   }, []);
   const queryView = useTableQueryView(baseView, tableQuery, queryContextRef, queryEngine);
   const view = queryView.view;
@@ -1734,15 +1737,24 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   const focusGrid = useCallback(() => {
     document.activeElement?.closest('[data-table-query-bar]')?.parentElement?.querySelector<HTMLElement>('revo-grid')?.focus();
   }, []);
-  // How many shown rows no longer match the conditions after edits (only with active filters).
+  // Shown rows that no longer match the conditions after edits (only with active filters): the row mark and the
+  // "Refresh" indicator. ✎ fx-table-filter-row-hatch: from `pending` itself, not a deferred copy — the mark lands in the
+  // same render as the edit (the columns rebuild for `flags` anyway), and an unchanged set keeps its identity.
   const deferredPending = useDeferredValue(pending);
-  const staleCount = useMemo(
+  const staleRowsRef = useRef<ReadonlySet<string>>(NoStaleRows);
+  const staleRows = useMemo(
     () =>
       baseView === undefined || tableQuery.filters.length === 0 || view === undefined || queryEngine === null
-        ? 0
-        : queryEngine.countNonMatching(baseView, view.rows.map((row) => row.rowKey), tableQuery, { ...queryContextRef.current, pending: deferredPending }),
-    [baseView, view, tableQuery, deferredPending, queryEngine],
+        ? NoStaleRows
+        : queryEngine.sameOrNext(
+            staleRowsRef.current,
+            queryEngine.nonMatchingKeys(baseView, view.rows.map((row) => row.rowKey), tableQuery, { ...queryContextRef.current, pending, overrides }),
+          ),
+    [baseView, view, tableQuery, pending, overrides, queryEngine],
   );
+  staleRowsRef.current = staleRows;
+  const staleCount = staleRows.size;
+  const staleRowsDescriptionId = `ecr-row-stale-${String(tableInstanceId)}`;
   const shownSum = useMemo(() => {
     if (view === undefined || queryView.result === null) return null;
     const code = [...tableQuery.filters.map((f) => f.col), ...tableQuery.sort.map((x) => x.col)].find((c) =>
@@ -1930,7 +1942,8 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
     () => new Map(tableQuery.sort.map((item) => [item.col, item.dir === 'asc' ? ('ascending' as const) : ('descending' as const)])),
     [tableQuery.sort],
   );
-  const columns = useMemo(
+  const markStale = staleRows.size > 0 ? queryEngine?.withStaleRowMark : undefined;
+  const plainColumns = useMemo(
     () =>
       data === undefined
         ? []
@@ -1983,6 +1996,10 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
       groupCounts,
     ],
   );
+  const columns = useMemo(
+    () => markStale?.(plainColumns, staleRows, staleRowsDescriptionId, rowKeyOf) ?? plainColumns,
+    [plainColumns, markStale, staleRows, staleRowsDescriptionId],
+  );
 
   // Group headers (up to 3 levels): the grid gets the `ColumnData` tree; the formula and status panels
   // stay on the flat `columns`. Without groups — the same array, a one-row header.
@@ -2016,10 +2033,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
     );
   }, [data?.columns, registryTargets]);
   const permitHistory = usePermitHistory(documentId, periodKey, hasPermitColumn && tableDefId !== undefined);
-  const permitMarks = useMemo(
-    () => (tableDefId === undefined ? NoPermitMarks : permitGridMarksOf(permitHistory.data, tableDefId, sheetCopyId)),
-    [permitHistory.data, tableDefId, sheetCopyId],
-  );
+  const permitMarks = usePermitGridMarks(permitHistory.data, hasPermitColumn ? tableDefId : undefined, sheetCopyId);
   // ✎ B139 (B75): row locks of this table — one request per document and period (a shared key for all grids).
   const lockTable = useMemo(
     () => (sheetCode === undefined || tableCode === undefined ? null : { sheetCode, tableCode, sheetCopyId }),
@@ -2036,7 +2050,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   );
   const frozenColumns = useMemo(() => {
     const frozen = applyFrozenColumns(columns, frozenCount);
-    const marked = data === undefined ? frozen : withPermitMarks(frozen, data, permitMarks, rowKeyOf);
+    const marked = data === undefined ? frozen : (permitMarks?.mark(frozen, data, rowKeyOf) ?? frozen);
 
     return withRowLockMarks(marked, locksByRow, rowKeyOf);
   }, [columns, frozenCount, data, permitMarks, locksByRow]);
@@ -2045,13 +2059,12 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   const onBeforeEditStart = useCallback(
     (event: CustomEvent<{ prop?: unknown; model?: unknown }>) => {
       if (tableDefId === undefined) return;
-      const target = splitTargetOfEditStart(
-        permitMarks,
+      const target = permitMarks?.splitTarget(
         event.detail,
         { documentId, periodKey, tableInstanceId, tableDefId, sheetCopyId },
         rowKeyOf,
       );
-      if (target === null) return;
+      if (target === null || target === undefined) return;
 
       event.preventDefault();
       requestCellSplit(target);
@@ -3884,8 +3897,14 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
             hiddenRow={hiddenRowText}
             onShowHiddenRow={showHiddenRow}
             onDismissHiddenRow={dismissHiddenRow}
+            noMatch={noFilterMatch}
           />
         </Suspense>
+      )}
+      {staleRows.size > 0 && (
+        <VisuallyHidden id={staleRowsDescriptionId} data-row-stale-description="">
+          {t('grid.query.rowStale')}
+        </VisuallyHidden>
       )}
       <div className="ecr-grid-hintrow">
       {data !== undefined && (
@@ -3924,14 +3943,18 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
         )}
         {/* ✎ 25.11: unfilled required columns (Warn) — one button here, the list in a popup. */}
         {/* ✎ DOCUX L2: "N required cells empty ‹ ›" — counts cells (template, methodologies, calculation issues); F8 / Shift+F8. */}
-        <NeedsInputCounter
-          cells={needsCells}
-          tableDefId={tableDefId}
-          tableInstanceId={tableInstanceId}
-          periodKey={periodKey}
-          columnHeader={(code) => data?.columns.find((column) => column.code === code)?.header ?? code}
-          rowLabel={(rowKey) => (data === undefined ? rowKey : rowDisplayName(data, rowKey))}
-        />
+        {needsCells.length > 0 && (
+          <Suspense fallback={null}>
+            <NeedsInputCounter
+              cells={needsCells}
+              tableDefId={tableDefId}
+              tableInstanceId={tableInstanceId}
+              periodKey={periodKey}
+              columnHeader={(code) => data?.columns.find((column) => column.code === code)?.header ?? code}
+              rowLabel={(rowKey) => (data === undefined ? rowKey : rowDisplayName(data, rowKey))}
+            />
+          </Suspense>
+        )}
         {/* ⚠ AN-123: neutral, like "saving", — not a failure colour. */}
         {busyWaiting && (
           <Text size="xs" c="dimmed" role="status" aria-live="polite" data-save-status="waiting">
@@ -3995,27 +4018,6 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
 
       </Group>
       </div>
-
-      {/* AC-0 22.12: the filter hides every row — said in words, with a way out next to it; the filter bar above stays. */}
-      {noFilterMatch && (
-        <Group gap="xs" className="ecr-grid-no-rows" role="status" data-tq-no-match="">
-          <Text size="sm" c="dimmed">
-            {t('grid.query.noMatch')}
-          </Text>
-          <Button
-            variant="subtle"
-            size="xs"
-            data-tq-no-match-clear=""
-            onClick={(event) => {
-              // The button goes away with the filter: focus moves to the bar, not to the page start.
-              event.currentTarget.closest('[data-tq-no-match]')?.parentElement?.querySelector<HTMLElement>('[data-tq-add]')?.focus();
-              setTableQuery({ ...tableQuery, filters: [] });
-            }}
-          >
-            {t('grid.query.clearFilter')}
-          </Button>
-        </Group>
-      )}
 
       {/* ✎ integ-sheet-open-table AC-4: a table with no rows says so in words (not an empty field) and offers "Add row". */}
       {allowsDynamicRows && !noFilterMatch && data !== undefined && data.rows.length === 0 && (

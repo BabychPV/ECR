@@ -529,7 +529,7 @@ public sealed partial class MonthColumnArgumentsModule : ICalculationModule
         foreach (var instance in group)
         {
             var snapshot = await _metadata.GetAsync(instance.TemplateVersionId, ct).ConfigureAwait(false);
-            var definition = snapshot.Sheets.SelectMany(s => s.Tables).FirstOrDefault(t => t.Id == instance.TableDefId);
+            var definition = TemplateStructureIndex.For(snapshot).Table(instance.TableDefId);
             if (definition is null || definition.IsDeleted || definition.LayoutKind != TableLayoutKind.MonthsInColumns)
             {
                 continue;
@@ -566,14 +566,15 @@ public sealed partial class MonthColumnArgumentsModule : ICalculationModule
 
             // ✎ no-hardcode PR11: розрахункові рядки — роль рядка в даних шаблону; ключ словника — ціль формули (повний ключ
             // або однозначне коротке ім'я, MonthColumnCalculatedRows.Targets).
-            var calculatedKeys = MonthColumnCalculatedRows.KeysOf(definition);
-            var present = new List<string>();
+            // integ-source-doc-reader-generic: the short target is the row's CalculationTarget (data), not derived from the key.
+            var calculatedTargets = MonthColumnCalculatedRows.TargetsOf(definition);
+            var present = new List<(string Key, string? Target)>();
             var inputRows = new Dictionary<long, string>();
             foreach (var (rowKey, rowId) in rowIds)
             {
-                if (calculatedKeys.Contains(rowKey))
+                if (calculatedTargets.TryGetValue(rowKey, out var target))
                 {
-                    present.Add(rowKey);
+                    present.Add((rowKey, target));
                 }
                 else
                 {
@@ -640,7 +641,7 @@ public sealed partial class MonthColumnArgumentsModule : ICalculationModule
 
     /// <summary>
     /// Формула <c>&lt;простір&gt;_&lt;таблиця&gt;_&lt;X&gt;</c> → розрахунковий рядок таблиці з ціллю <c>X</c>
-    /// (<see cref="MonthColumnCalculatedRows.TargetName"/>); формула без такого рядка — проміжна (<c>Common_LHV0_*</c>).
+    /// (<see cref="RowDef.CalculationTarget"/>); формула без такого рядка — проміжна (<c>Common_LHV0_*</c>).
     /// </summary>
     private static List<FormulaTarget> MapFormulas(IReadOnlyList<ModuleStep> formulas, List<MonthTable> tables)
     {

@@ -1,5 +1,4 @@
-import { NoticeSlot } from '@/features/documents/notices/NoticeSlot';
-import { useCallback, useEffect, useRef, useState, type JSX } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState, type JSX } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { queryKeys } from '@/api/queryKeys';
 import type { DocumentSummary, DocumentTableDto } from '@/api/types';
@@ -7,13 +6,16 @@ import { sheetStateKey } from '@/features/documents/sheetCopies/sheetCopyTypes';
 import { isEventOfSheet, workflowHistoryQuery } from '@/features/workflow/api';
 import { refreshSheetWorkflow } from '@/features/workflow/refreshSheetWorkflow';
 import { whileStatusStale } from '@/features/workflow/statusStale';
-import { formatTime } from '@/shared/format/datetime';
 import { t } from '@/shared/i18n';
 import { isRefreshKey, isTypingOrDialogTarget } from '../shortcutKey';
 import { SheetChangesPollMs } from './api';
 import { refreshSheetTables } from './refreshSheet';
-import { useSheetChanges, type ForeignChange, type StatusChange } from './useSheetChanges';
+import type { StatusNotice } from './SheetLiveBanners';
+import { useSheetChanges, type StatusChange } from './useSheetChanges';
 import './liveRefresh.css';
+
+// Grid chunk budget (185 KB gzip): the banners appear only after a poll found another user's change; the live region stays.
+const SheetLiveBanners = lazy(() => import('./SheetLiveBanners'));
 
 export interface SheetLiveRefreshProps {
   readonly documentId: number;
@@ -115,103 +117,22 @@ export function useSheetLiveRefresh({ documentId, periodKey, tables }: SheetLive
   const change = changes.change;
   const banner = (
     <div className="ecr-live-host" role="status" aria-live="polite" aria-atomic="true" data-testid="sheet-live-host">
-      {/* ✎ DOCUX L7: a foreign state transition and a foreign change go in the page message line, not as banners. Priority 5 (above
-          calculation problems): the data on screen is stale, and the person must see this before the next edit (RC b18).
-          ✎ e2e-stand RC b18 (liveStatus): a foreign STATE TRANSITION has priority 4, above "Updated by …" (5). Edit A, noticed by
-          the previous poll, was published earlier with the same priority 5, and "Status changed by A: Submitted" hid behind
-          "+1 more": B did not see that the sheet was now read-only and waiting for their decision. */}
-      {status.notice !== null && (
-        <NoticeSlot
-          id={`live-status:${String(sheetDefId)}`}
-          priority={4}
-          tone="info"
-          text={statusBannerText(status.notice)}
-          onDismiss={status.dismiss}
-          testId="notice-live-status"
-          data={{ 'data-live-status': status.notice.state }}
-        >
-        <div className="ecr-live-banner" data-testid="sheet-status-banner" data-live-status={status.notice.state}>
-          <span className="ecr-live-banner-text">{statusBannerText(status.notice)}</span>
-          <button
-            type="button"
-            className="ecr-full-btn ecr-live-refresh-btn"
-            onClick={status.dismiss}
-            data-testid="sheet-status-dismiss"
-          >
-            {t('common.close')}
-          </button>
-        </div>
-        </NoticeSlot>
-      )}
-      {change !== null && (
-        <NoticeSlot
-          id={`live-change:${String(sheetDefId)}`}
-          priority={5}
-          data={{ 'data-live-tables': [...change.tables.keys()].join(',') }}
-          tone="info"
-          text={bannerText(change)}
-          actions={[{ label, run: () => void run(change.tables.keys()), keys: 'Shift+F5', testId: 'notice-live-refresh' }]}
-          testId="notice-live-change"
-        >
-        <div className="ecr-live-banner" data-testid="sheet-live-banner" data-live-tables={[...change.tables.keys()].join(',')}>
-          <span className="ecr-live-banner-text">{bannerText(change)}</span>
-          <button
-            type="button"
-            className="ecr-full-btn ecr-live-refresh-btn"
-            aria-busy={busy}
-            onClick={() => void run(change.tables.keys())}
-            data-testid="sheet-live-refresh"
-          >
-            {label}
-          </button>
-        </div>
-        </NoticeSlot>
+      {(status.notice !== null || change !== null) && (
+        <Suspense fallback={null}>
+          <SheetLiveBanners
+            sheetDefId={sheetDefId}
+            notice={status.notice}
+            onDismiss={status.dismiss}
+            change={change}
+            busy={busy}
+            onRefresh={() => void run(change?.tables.keys() ?? null)}
+          />
+        </Suspense>
       )}
     </div>
   );
 
   return { button, banner };
-}
-
-/** "Updated by <user> at HH:MM"; unknown author or time — the generic text (never a made-up name). */
-export function bannerText(change: ForeignChange): string {
-  const time = change.at === null ? '' : formatTime(change.at);
-
-  if (time === '') return t('liveRefresh.updatedNoTime');
-  if (change.by === null || change.by.trim() === '') return t('liveRefresh.updatedByOther', { time });
-
-  return t('liveRefresh.updatedBy', { user: change.by, time });
-}
-
-/** ✎ LIVE-STATUS: what the "Status changed" banner says. */
-export interface StatusNotice {
-  readonly state: string;
-  /** Author of the transition from the transition log; `null` — unknown (never a made-up name). */
-  readonly by: string | null;
-}
-
-/** "Status changed by <user>: Submitted"; unknown author — "by another user". */
-export function statusBannerText(notice: StatusNotice): string {
-  const status = sheetStateLabel(notice.state);
-  if (notice.by === null || notice.by.trim() === '') return t('liveStatus.changedByOther', { status });
-
-  return t('liveStatus.changedBy', { user: notice.by, status });
-}
-
-/** Label of a sheet state (`status.sheet.*`, literal keys for the catalog guard); an unknown state — as is. */
-function sheetStateLabel(state: string): string {
-  switch (state) {
-    case 'Draft':
-      return t('status.sheet.Draft');
-    case 'Submitted':
-      return t('status.sheet.Submitted');
-    case 'Approved':
-      return t('status.sheet.Approved');
-    case 'Rejected':
-      return t('status.sheet.Rejected');
-    default:
-      return state;
-  }
 }
 
 /** ✎ fx-livestatus-409: how long the state of the previous transition counts as "what the user was last told". */

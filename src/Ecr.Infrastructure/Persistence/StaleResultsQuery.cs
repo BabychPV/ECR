@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using Microsoft.EntityFrameworkCore;
 
 namespace Ecr.Infrastructure.Persistence;
@@ -61,6 +62,9 @@ public sealed record StaleDocumentRow(long DocumentId, DateTime? Since);
 /// тричі (Land: 14-29 тис. читань, у Query Store до 58 с). Тут лишилось те, що компонується в запит переліку підзапитом <c>IN</c>: фільтр
 /// <c>resultsStale</c> і лічильники при переповненні карти, річна розкладка.
 ///
+/// ⛔ fx-stale-on-row-delete: "input changed" is <see cref="StaleInputChanges.Journal"/> - cell edits AND row inserts, deletes
+/// and restores (<c>aud.RowChange</c>); the period and origin filters live there, the join keeps the document and the run start.
+///
 /// ⚠ Сирий SQL: <c>aud.*</c> поза моделлю EF. Результат лишається <c>IQueryable</c> — компонується в
 /// підзапит <c>IN</c> до <c>Take</c> (фільтр) або звужується до сторінки (позначка).
 /// </remarks>
@@ -78,31 +82,29 @@ internal static class StaleResultsQuery
         var by = byUserId ?? 0;
 
         return db.Database
-            .SqlQuery<StaleDocumentRow>($"""
+            .SqlQuery<StaleDocumentRow>(FormattableStringFactory.Create($$"""
                 SELECT t.DocumentId AS DocumentId, MIN(t.At) AS Since
                   FROM (
                         SELECT x.DocumentId AS DocumentId, c.ChangedAt AS At
                           FROM (SELECT cr.DocumentId AS DocumentId, MAX(r0.Id) AS RunId
                                   FROM calc.CalculationResult AS cr
                                   JOIN calc.CalculationRun AS r0 ON r0.Id = cr.CalculationRunId
-                                 WHERE cr.PeriodKey = {periodKey}
-                                   AND r0.PeriodKey = {periodKey}
+                                 WHERE cr.PeriodKey = {0}
+                                   AND r0.PeriodKey = {0}
                                    AND r0.Status = N'Current'
                                  GROUP BY cr.DocumentId) AS x
                           JOIN calc.CalculationRun AS r ON r.Id = x.RunId
-                          JOIN aud.CellChange AS c
+                          JOIN {{StaleInputChanges.Journal("{0}")}}
                             ON c.DocumentId = x.DocumentId
-                           AND c.PeriodKey = {periodKey}
                            AND c.ChangedAt > r.StartedAt
-                           AND c.Origin NOT IN (N'Recalculation', N'CalcError', N'CalcErrorResolved')
-                           AND ({hasBy} = 0 OR c.ChangedByUserId = {by})
+                           AND ({1} = 0 OR c.ChangedByUserId = {2})
                         UNION ALL
                         SELECT x.DocumentId AS DocumentId, rd.DataChangedAt AS At
                           FROM (SELECT cr.DocumentId AS DocumentId, MAX(r0.Id) AS RunId
                                   FROM calc.CalculationResult AS cr
                                   JOIN calc.CalculationRun AS r0 ON r0.Id = cr.CalculationRunId
-                                 WHERE cr.PeriodKey = {periodKey}
-                                   AND r0.PeriodKey = {periodKey}
+                                 WHERE cr.PeriodKey = {0}
+                                   AND r0.PeriodKey = {0}
                                    AND r0.Status = N'Current'
                                  GROUP BY cr.DocumentId) AS x
                           JOIN calc.CalculationRun AS r ON r.Id = x.RunId
@@ -110,16 +112,16 @@ internal static class StaleResultsQuery
                                              FROM cfg.RegistryUse AS u
                                              JOIN calc.CalculationResult AS cr2 ON cr2.MethodologyVersionId = u.SourceId
                                             WHERE u.SourceKind = 1
-                                              AND cr2.PeriodKey = {periodKey}
+                                              AND cr2.PeriodKey = {0}
                                             GROUP BY cr2.CalculationRunId, cr2.DocumentId, u.RegistryDefId) AS used
                             ON used.RunId = x.RunId AND used.DocumentId = x.DocumentId
                           JOIN cfg.RegistryDef AS rd
                             ON rd.Id = used.RegistryDefId
                            AND rd.DataChangedAt > COALESCE(r.InputsAsOfUtc, r.StartedAt)
-                         WHERE {hasBy} = 0
+                         WHERE {1} = 0
                        ) AS t
                  GROUP BY t.DocumentId
-                """);
+                """, periodKey, hasBy, by));
     }
 
     /// <summary>
@@ -140,23 +142,21 @@ internal static class StaleResultsQuery
         ArgumentNullException.ThrowIfNull(db);
 
         return db.Database
-            .SqlQuery<StaleAuthorRow>($"""
+            .SqlQuery<StaleAuthorRow>(FormattableStringFactory.Create($$"""
                 SELECT c.ChangedByUserId AS UserId, x.DocumentId AS DocumentId, MIN(c.ChangedAt) AS Since
                   FROM (SELECT cr.DocumentId AS DocumentId, MAX(r0.Id) AS RunId
                           FROM calc.CalculationResult AS cr
                           JOIN calc.CalculationRun AS r0 ON r0.Id = cr.CalculationRunId
-                         WHERE cr.PeriodKey = {periodKey}
-                           AND r0.PeriodKey = {periodKey}
+                         WHERE cr.PeriodKey = {0}
+                           AND r0.PeriodKey = {0}
                            AND r0.Status = N'Current'
                          GROUP BY cr.DocumentId) AS x
                   JOIN calc.CalculationRun AS r ON r.Id = x.RunId
-                  JOIN aud.CellChange AS c
+                  JOIN {{StaleInputChanges.Journal("{0}")}}
                     ON c.DocumentId = x.DocumentId
-                   AND c.PeriodKey = {periodKey}
                    AND c.ChangedAt > r.StartedAt
-                   AND c.Origin NOT IN (N'Recalculation', N'CalcError', N'CalcErrorResolved')
                  GROUP BY c.ChangedByUserId, x.DocumentId
-                """);
+                """, periodKey));
     }
 }
 
