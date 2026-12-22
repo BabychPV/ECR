@@ -54,6 +54,9 @@ public sealed partial class RecalculationJob
         public HashSet<int> BindingPeriods { get; } = [];
 
         public IReadOnlySet<int>? TemplateVersions { get; set; }
+
+        /// <summary>Owner-period readers outside the chain that already got their pass (or its skip was logged).</summary>
+        public HashSet<int> OutsideReaders { get; } = [];
     }
 
     /// <summary><see cref="RefusedPeriodsAsync"/> of the chain: refused periods, not yet open ones, input-closed marks.</summary>

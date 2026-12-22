@@ -1434,7 +1434,8 @@ public sealed partial class RecalculationJob(
             // before, every press queued up to 11 reader passes for an unchanged owner.
             await EnqueueOwnerPeriodReadersAsync(
                     request, ChangedOwnerScope(scopeByDocument, request.DocumentId, unchangedPeriods), ct,
-                    inProcessChain ? InProcessChainMonths(request, stepPeriod, remaining) : chain ? remaining : null)
+                    inProcessChain ? InProcessChainMonths(request, stepPeriod, remaining) : chain ? remaining : null,
+                    chainScope?.OutsideReaders)
                 .ConfigureAwait(false);
 
             // ✎ UAT-recalc-ux: журнал аркушів — пропущені затверджені й перераховані подані (журнал змін + повідомлення
@@ -2058,6 +2059,7 @@ public sealed partial class RecalculationJob(
     /// <param name="scopeByDocument">Періоди, які прогін рахував, за документами.</param>
     /// <param name="ct">Токен скасування.</param>
     /// <param name="alsoExclude">✎ PSS-04 / огляд M3: періоди-читачі, яких прохід не ставить (решта ланцюжка порахує їх сама).</param>
+    /// <param name="handledByChain">Review MED-1(b): readers an in-process chain already handled; filled with new ones.</param>
     /// <remarks>
     /// <para>
     /// Читач періоду Q — методологія-скрипт, що читає (<c>calc.MethodologyReadTable</c>) таблицю документа, у якої колонка
@@ -2078,7 +2080,7 @@ public sealed partial class RecalculationJob(
     /// </remarks>
     private async Task EnqueueOwnerPeriodReadersAsync(
         RecalculationRequest request, Dictionary<long, int[]> scopeByDocument, CancellationToken ct,
-        IReadOnlyList<int>? alsoExclude = null)
+        IReadOnlyList<int>? alsoExclude = null, HashSet<int>? handledByChain = null)
     {
         if (jobs is null || monthRouter is not { Enabled: true } || request.ForeignOwnerPass || scopeByDocument.Count == 0)
         {
@@ -2098,6 +2100,13 @@ public sealed partial class RecalculationJob(
             {
                 // ✎ Огляд M3: читача з решти ланцюжка порахує його пізніший крок.
                 if (alsoExclude is not null && alsoExclude.Contains(period))
+                {
+                    continue;
+                }
+
+                // Review MED-1(b): one pass (or one log entry of a skipped one) per reader outside the chain, as main's year
+                // job - the pass waits for the document lock the chain holds, so it reads the numbers of all its months.
+                if (documentId == request.DocumentId && handledByChain?.Add(period) == false)
                 {
                     continue;
                 }
