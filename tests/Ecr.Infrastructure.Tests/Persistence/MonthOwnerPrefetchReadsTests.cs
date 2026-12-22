@@ -134,10 +134,67 @@ public sealed class MonthOwnerPrefetchReadsTests(SqlServerFixture sql)
         var actual = await MonthRoutedCellStore.OwnerCellsOfDocumentAsync(
             db, s.Document.DocumentId, keys, tables, anchors, CancellationToken.None);
 
+        // fx-owner-read-large-month: the form for a table of many rows returns the same.
+        var large = await MonthRoutedCellStore.OwnerCellsOfDocumentAsync(
+            db, s.Document.DocumentId, keys, tables, anchors, CancellationToken.None, largeTable: true);
+
         Assert.NotEmpty(expected);
         Assert.Equal(expected.Select(Text), actual.Select(Text));
+        Assert.Equal(expected.Select(Text), large.Select(Text));
 
         static string Text(MonthOwnerCellRow c) => System.Text.Json.JsonSerializer.Serialize(c);
+    }
+
+    /// <summary>
+    /// fx-owner-read-large-month: a table of many rows is read by the primary key only (no second lookup per entered cell), in a
+    /// prefetched year, in a year over the ceiling and without a session; a smaller one keeps its statement.
+    /// </summary>
+    /// <param name="threshold">Rows from which a table counts as large; the document has three.</param>
+    /// <param name="ceiling">Most owner cells one prefetch may hold; 0 - no session.</param>
+    /// <param name="large">Whether the document is large by this threshold.</param>
+    [Theory]
+    [InlineData(3, MonthRoutedCellStore.DefaultOwnerPrefetchMaxCells, true)]
+    [InlineData(3, 10, true)]
+    [InlineData(3, 0, true)]
+    [InlineData(4, MonthRoutedCellStore.DefaultOwnerPrefetchMaxCells, false)]
+    [InlineData(4, 10, false)]
+    [InlineData(4, 0, false)]
+    public async Task A_table_of_many_rows_is_read_by_the_primary_key(int threshold, int ceiling, bool large)
+    {
+        var s = await ArrangeAsync(3);
+        var recorder = new Recorder();
+        await using var db = sql.CreateContext(recorder);
+        using var memory = new MemoryCache(new MemoryCacheOptions());
+        var store = Store(db, memory, ceiling, threshold);
+        using (ceiling > 0 ? store.BeginOwnerReadSession(prefetchYear: true) : null)
+        {
+            await store.ReadSliceAsync(s.Instances[6], new PeriodKey(Period(6)), CancellationToken.None);
+        }
+
+        // Over the ceiling: the read that found it out, and the read of the needed months.
+        Assert.Equal(ceiling == 10 ? 2 : 1, recorder.Commands.Count);
+        await using var connection = new SqlConnection(sql.ConnectionString);
+        await connection.OpenAsync();
+        await using (var on = connection.CreateCommand())
+        {
+            on.CommandText = "SET STATISTICS XML ON;";
+            await on.ExecuteNonQueryAsync();
+        }
+
+        foreach (var command in recorder.Commands)
+        {
+            var indexes = (await PlansAsync(connection, command))
+                .SelectMany(plan => plan.Descendants(plan.Root!.Name.Namespace + "Object"))
+                .Where(o => (string?)o.Attribute("Table") == "[CellValue]")
+                .Select(o => (string?)o.Attribute("Index"))
+                .Distinct()
+                .ToList();
+            Assert.Equal(large ? MonthRoutedCellStore.OwnerCellsOfLargeTableSql : MonthRoutedCellStore.OwnerCellsSql, command.Text);
+            if (large)
+            {
+                Assert.Equal("[PK_CellValue]", Assert.Single(indexes));
+            }
+        }
     }
 
     // ───────────────────────────── helpers ─────────────────────────────
@@ -336,7 +393,7 @@ public sealed class MonthOwnerPrefetchReadsTests(SqlServerFixture sql)
             .ToListAsync();
     }
 
-    private static MonthRoutedCellStore Store(EcrDbContext db, IMemoryCache memory, int ceiling)
+    private static MonthRoutedCellStore Store(EcrDbContext db, IMemoryCache memory, int ceiling, int largeTableRows = 1_000)
     {
         var routing = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?> { ["Collection:MonthColumnRouting"] = "true" })
@@ -345,6 +402,7 @@ public sealed class MonthOwnerPrefetchReadsTests(SqlServerFixture sql)
             new NormalizedCellStore(db), new MonthColumnRouter(db, routing), new MetadataCache(memory, db), db)
         {
             OwnerPrefetchMaxCells = ceiling,
+            LargeTableRows = largeTableRows,
         };
     }
 
