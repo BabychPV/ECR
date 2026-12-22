@@ -52,7 +52,7 @@ public sealed partial class DocumentPermitHistoryTests
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "fx-permit-split-lost-update")]
-    public async Task Parts_nobody_touched_are_saved_and_a_client_that_does_not_say_what_it_showed_works_as_before()
+    public async Task Parts_nobody_touched_are_saved_and_sending_the_stored_ones_again_is_no_conflict()
     {
         var s = await ArrangeAsync(rowBase: "year").ConfigureAwait(true);
         using var app = new EcrApiFactory(sql);
@@ -72,8 +72,31 @@ public sealed partial class DocumentPermitHistoryTests
             Assert.Equal(Entered(parts[0], parts[1]), await StoredPartsAsync(s).ConfigureAwait(true));
         }
 
-        Assert.Equal(HttpStatusCode.OK, (await SplitAsync(client, s, 1m, 2m).ConfigureAwait(true)).StatusCode);
-        Assert.Equal(Entered(1m, 2m), await StoredPartsAsync(s).ConfigureAwait(true));
+        // The answer of the last save was lost and the dialog sends it once more.
+        var again = await SplitSeenAsync(client, s, [6m, 7.25m], [5m, 7.25m]).ConfigureAwait(true);
+        Assert.True(again.StatusCode == HttpStatusCode.OK, await again.Content.ReadAsStringAsync().ConfigureAwait(true));
+        Assert.Equal(Entered(6m, 7.25m), await StoredPartsAsync(s).ConfigureAwait(true));
+    }
+
+    /// <summary>A page left open through the update sends no <c>expectedParts</c>: it has to be reloaded, as in PATCH.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-permit-split-lost-update")]
+    public async Task Parts_without_the_values_the_user_saw_are_refused()
+    {
+        var s = await ArrangeAsync(rowBase: "year").ConfigureAwait(true);
+        using var app = new EcrApiFactory(sql);
+        using var client = await SignedInAsync(app, s.UserName).ConfigureAwait(true);
+        Assert.Equal(HttpStatusCode.OK, (await AddRowAsync(client, s, s.MidJanId, "2026-01-15").ConfigureAwait(true)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await SplitAsync(client, s, 5m, null).ConfigureAwait(true)).StatusCode);
+
+        var response = await SplitSeenAsync(client, s, [4m, null], null).ConfigureAwait(true);
+        var body = await response.Content.ReadAsStringAsync().ConfigureAwait(true);
+
+        Assert.True(response.StatusCode == HttpStatusCode.Conflict, $"{response.StatusCode}: {body}\n{app.ErrorsText}");
+        Assert.Equal("err.ECR-CELL-0409.reloadPage", JsonDocument.Parse(body).RootElement.GetProperty("messageKey").GetString());
+        Assert.Equal(Entered(5m, null), await StoredPartsAsync(s).ConfigureAwait(true));
     }
 
     private static (int PartNo, decimal? Value)[] Entered(decimal? a, decimal? b) => [(1, a), (2, b)];
@@ -97,7 +120,7 @@ public sealed partial class DocumentPermitHistoryTests
         return [.. parts];
     }
 
-    private async Task<HttpResponseMessage> SplitSeenAsync(HttpClient client, Scenario s, decimal?[] parts, decimal?[] seen)
+    private async Task<HttpResponseMessage> SplitSeenAsync(HttpClient client, Scenario s, decimal?[] parts, decimal?[]? seen)
         => await client.PutAsJsonAsync(
             new Uri($"{Base(s)}/splits", UriKind.Relative),
             new

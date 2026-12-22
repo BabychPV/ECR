@@ -158,12 +158,22 @@ public sealed class SaveCellSplitsHandler(
                 PermitHistoryRules.EnsureUnchanged(plan.SegmentIds, locked);
             }
 
+            // The parts replace each other as a whole, so they are compared with the ones the dialog showed. A partial save
+            // writes no total: neither the row version nor `Expected` would notice somebody else's parts. Every cell is
+            // compared before the first one is written, so that one answer names them all.
+            var storedParts = new List<IReadOnlyList<CellPermitPart>>(plans.Count);
             foreach (var plan in plans)
             {
+                storedParts.Add(await store.CellPartsAsync(
+                        plan.Unit.PartKey, documentId, plan.Table.Id, plan.Instance.SheetCopyId, plan.RowKey, plan.Column.Id, innerCt)
+                    .ConfigureAwait(false));
+            }
+
+            EnsurePartsAsSeen(plans, storedParts);
+
+            foreach (var (plan, stored) in plans.Zip(storedParts))
+            {
                 var monthKey = plan.Unit.PartKey;
-                var stored = await store.CellPartsAsync(
-                        monthKey, documentId, plan.Table.Id, plan.Instance.SheetCopyId, plan.RowKey, plan.Column.Id, innerCt)
-                    .ConfigureAwait(false);
                 foreach (var old in stored)
                 {
                     store.RemovePart(old);
@@ -351,7 +361,56 @@ public sealed class SaveCellSplitsHandler(
             Decision = decision,
             SegmentTarget = segmentTarget,
             Expected = item.Expected,
+            ExpectedParts = item.ExpectedParts,
         };
+    }
+
+    /// <summary>
+    /// 409 when somebody stored other parts than the ones the user saw; it names every such cell. The rule is the one of a
+    /// cell of another month (<c>PatchCellsHandler.EnsureOwnersHoldSeenValuesAsync</c>): parts that are stored already are
+    /// no conflict, and a request that does not say what it showed is refused, or a page left open would go on overwriting.
+    /// </summary>
+    private static void EnsurePartsAsSeen(List<Plan> plans, List<IReadOnlyList<CellPermitPart>> storedParts)
+    {
+        var differing = plans.Zip(storedParts).Where(x => !SameParts(x.First.Parts, x.Second)).ToList();
+        var unseen = differing.Count(x => x.First.ExpectedParts is null);
+        if (unseen > 0)
+        {
+            throw new ConcurrencyConflictException(
+                ErrorCodes.CellConflict,
+                $"Month parts without the values the user saw: {unseen}.",
+                new Dictionary<string, object?>
+                {
+                    ["messageKey"] = "err.ECR-CELL-0409.reloadPage",
+                    ["count"] = unseen.ToString(CultureInfo.InvariantCulture),
+                });
+        }
+
+        var changed = differing.Where(x => !SameParts(x.First.ExpectedParts!, x.Second)).Select(x => x.First).ToList();
+        if (changed.Count > 0)
+        {
+            throw new ConcurrencyConflictException(
+                ErrorCodes.CellConflict,
+                $"Month parts changed since the user saw them: {changed.Count}.",
+                new Dictionary<string, object?>
+                {
+                    ["messageKey"] = "err.ECR-CELL-0409.batchStale",
+                    ["rowCount"] = changed.Select(p => (p.Instance.TableInstanceId, p.RowKey)).Distinct().Count()
+                        .ToString(CultureInfo.InvariantCulture),
+                    // Two sets of parts are not one value, so the conflict names the cell only.
+                    ["conflicts"] = changed
+                        .Select(p => new CellConflictDto(p.RowKey, p.Column.Code, null, null, null, null, null, p.BaseVersion))
+                        .ToList(),
+                });
+        }
+    }
+
+    /// <summary>A part that is not stored equals a part without a value: the dialog shows both as an empty field.</summary>
+    private static bool SameParts(IReadOnlyList<decimal?> seen, IReadOnlyList<CellPermitPart> stored)
+    {
+        var values = stored.ToDictionary(p => (int)p.PartNo, p => p.ValueNumeric);
+        return Enumerable.Range(1, Math.Max(seen.Count, values.Count == 0 ? 0 : values.Keys.Max()))
+            .All(no => (no <= seen.Count ? seen[no - 1] : null) == values.GetValueOrDefault(no));
     }
 
     private static BusinessRuleException PartsInvalid(string why)
@@ -378,5 +437,8 @@ public sealed class SaveCellSplitsHandler(
 
         /// <summary>The month value the user saw; it goes on with the total.</summary>
         public ExpectedCellValue? Expected { get; init; }
+
+        /// <summary>The parts the user saw; <c>null</c> — the client did not say.</summary>
+        public IReadOnlyList<decimal?>? ExpectedParts { get; init; }
     }
 }

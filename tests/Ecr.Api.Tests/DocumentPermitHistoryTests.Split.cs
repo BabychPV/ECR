@@ -210,6 +210,7 @@ public sealed partial class DocumentPermitHistoryTests
         return (int)(await command.ExecuteScalarAsync().ConfigureAwait(false))!;
     }
 
+    /// <summary>Saves the parts as a dialog that has just been opened does: it says which parts are stored now.</summary>
     private async Task<HttpResponseMessage> SplitAsync(HttpClient client, Scenario s, decimal? a, decimal? b)
         => await client.PutAsJsonAsync(
             new Uri($"{Base(s)}/splits", UriKind.Relative),
@@ -225,6 +226,7 @@ public sealed partial class DocumentPermitHistoryTests
                         columnCode = s.DataColumnCode,
                         baseVersion = await RowVersionAsync(s).ConfigureAwait(false),
                         parts = new[] { a, b },
+                        expectedParts = (await StoredPartsAsync(s).ConfigureAwait(false)).Select(p => p.Value).ToArray(),
                     },
                 },
             }).ConfigureAwait(false);
