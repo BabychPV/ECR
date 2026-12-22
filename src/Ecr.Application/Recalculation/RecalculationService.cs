@@ -1328,20 +1328,12 @@ public sealed class RecalculationService(
             // The period may have been closed, or the project archived, since the run read its state: it is read again here and
             // the period's row is held to the commit, so a number of a closed month never changes - not even for a moment.
             // After the sheets (closing takes no sheet lock - no cycle); one command per write transaction.
-            if (await periods.HoldForRecalculationAsync(instance.DocumentId, periodKey.Value, allowClosed, token)
-                    .ConfigureAwait(false) != Calculations.RecalculationWriteDenial.None)
+            var denial = await periods
+                .HoldForRecalculationAsync(instance.DocumentId, periodKey.Value, allowClosed, token)
+                .ConfigureAwait(false);
+            if (denial != Calculations.RecalculationWriteDenial.None)
             {
-                throw new Errors.ConcurrencyConflictException(
-                    "ECR-CALC-0409",
-                    $"Period {periodKey.Value.ToString(System.Globalization.CultureInfo.InvariantCulture)} of document "
-                    + $"{instance.DocumentId.ToString(System.Globalization.CultureInfo.InvariantCulture)} was closed or archived "
-                    + "during the recalculation: nothing was written.",
-                    new Dictionary<string, object?>
-                    {
-                        ["messageKey"] = "err.ECR-CALC-0409.recalcStateChanged",
-                        ["documentId"] = instance.DocumentId,
-                        ["periodKey"] = periodKey.Value,
-                    });
+                throw Calculations.RecalculationWritePolicy.ChangedMidRun(denial, instance.DocumentId, periodKey.Value);
             }
 
             // ⛔ O2 (ФВ-9.8, замір I2). Доти тіло нижче виконувалося НА КОЖЕН

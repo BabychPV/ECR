@@ -291,16 +291,28 @@ public sealed class PeriodStore(
     /// <inheritdoc />
     /// <remarks>
     /// The database uses row versioning, so a plain read would not wait for anything: <c>REPEATABLEREAD</c> takes a real shared
-    /// lock and keeps it to the end of the transaction.
+    /// lock and keeps it to the end of the transaction. The document's own exception ("the month is open for this document") is
+    /// held too: closing it by hand, or by its expiry, changes only that row and leaves the period's one alone. Both closings
+    /// take the period row first or not at all and take no sheet - no cycle.
+    /// <para>Where a closed month may be written anyway, closing changes nothing for the writer: a plain read, no lock.</para>
     /// </remarks>
     public async Task<RecalculationWriteDenial> HoldForRecalculationAsync(
         long documentId, int periodKey, bool allowClosed, CancellationToken ct)
     {
         var now = clock?.UtcNow ?? default;
-        var held = db.Periods.FromSql($"""
-            SELECT * FROM doc.Period WITH (REPEATABLEREAD, ROWLOCK)
-             WHERE PeriodKey = {periodKey} AND ProjectId = (SELECT d.ProjectId FROM doc.Document AS d WHERE d.Id = {documentId})
-            """);
+        IQueryable<Period> held = allowClosed
+            ? db.Periods.Where(p => p.PeriodKeyValue == periodKey
+                                    && p.ProjectId == db.Documents.Where(d => d.Id == documentId).Select(d => d.ProjectId).FirstOrDefault())
+            : db.Periods.FromSql($"""
+                SELECT * FROM doc.Period WITH (REPEATABLEREAD, ROWLOCK)
+                 WHERE PeriodKey = {periodKey} AND ProjectId = (SELECT d.ProjectId FROM doc.Document AS d WHERE d.Id = {documentId})
+                """);
+        IQueryable<DocumentPeriodReopen> exceptions = allowClosed
+            ? db.DocumentPeriodReopens
+            : db.DocumentPeriodReopens.FromSql($"""
+                SELECT * FROM doc.DocumentPeriodReopen WITH (REPEATABLEREAD, ROWLOCK)
+                 WHERE DocumentId = {documentId} AND PeriodKey = {periodKey} AND ClosedAt IS NULL
+                """);
         var row = await (
                 from period in held.AsNoTracking()
                 join project in db.Projects.AsNoTracking() on period.ProjectId equals project.Id
@@ -314,10 +326,10 @@ public sealed class PeriodStore(
                         .OrderByDescending(r => r.StartedAt)
                         .Select(r => r.Direction)
                         .FirstOrDefault(),
-                    Reopened = db.DocumentPeriodReopens.Any(x => x.DocumentId == documentId
-                                                                 && x.PeriodKeyValue == periodKey
-                                                                 && x.ClosedAt == null
-                                                                 && x.OpenUntil > now),
+                    Reopened = exceptions.Any(x => x.DocumentId == documentId
+                                                   && x.PeriodKeyValue == periodKey
+                                                   && x.ClosedAt == null
+                                                   && x.OpenUntil > now),
                 })
             .FirstOrDefaultAsync(ct)
             .ConfigureAwait(false);

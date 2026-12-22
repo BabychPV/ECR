@@ -321,8 +321,9 @@ public interface IPeriodStore
     public Task<PeriodEvaluationState?> FindEvaluationStateAsync(long documentId, int periodKey, CancellationToken ct);
 
     /// <summary>
-    /// May a recalculation write into this month NOW - read inside the write transaction with a shared lock on the period's row
-    /// held to its end: closing the period (it takes the row for update) waits for the commit, other writers of the month do not.
+    /// May a recalculation write into this month NOW - read inside the write transaction with a shared lock on the period's row and
+    /// on the document's own "month is open" exception, held to its end: closing either waits for the commit, other writers of
+    /// the month do not. With <paramref name="allowClosed"/> - a plain read, nothing is held.
     /// The rule is the one the recalculation job starts with: refused for a closed month outside the project window and for an
     /// archived (archiving) project. One command.
     /// </summary>
