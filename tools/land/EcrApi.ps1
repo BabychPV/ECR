@@ -302,6 +302,53 @@ function Get-EcrErrorCode {
     return ''
 }
 
+function Add-EcrExpectedValue {
+    <#
+    .SYNOPSIS
+        Notes in every cell of the PATCH rows the value the table slice held when the script read it (`expected`).
+        A row the slice does not have is being created: there is nothing to note.
+    .DESCRIPTION
+        In a table with months in columns the row version says nothing about a cell kept in another month's row, and the
+        server refuses such a cell without the value read. The cells are changed in place; $Rows is a list of
+        @{ rowKey; cells = @(@{ columnCode; value }) }, $Slice - the answer of GET documents/{id}/tables/{instanceId}.
+    #>
+    param($Rows, $Slice)
+    $read = @{}
+    if ($null -ne $Slice -and $null -ne $Slice.PSObject.Properties['rows']) {
+        foreach ($r in $Slice.rows) { if ($null -ne $r) { $read[[string]$r.rowKey] = $r } }
+    }
+    foreach ($row in $Rows) {
+        if ($null -eq $row -or -not $read.ContainsKey([string]$row.rowKey)) { continue }
+        $held = $read[[string]$row.rowKey].PSObject.Properties['cells']
+        foreach ($c in $row.cells) {
+            $value = $null
+            if ($null -ne $held -and $null -ne $held.Value) {
+                $p = $held.Value.PSObject.Properties[[string]$c.columnCode]
+                if ($null -ne $p) { $value = $p.Value }
+            }
+            $c['expected'] = @{ value = $value }
+        }
+    }
+}
+
+function Get-EcrCellConflict {
+    <#
+    .SYNOPSIS
+        Text for a save refused because somebody has changed its cells since the script read them; '' - another answer.
+        Names the cells, not their values. Such a save is not to be repeated: the values must be read again first.
+    #>
+    param($Response)
+    if ($Response.Status -ne 409 -or (Get-EcrErrorCode $Response) -ne 'ECR-CELL-0409') { return '' }
+    $list = $null
+    foreach ($p in $Response.Json.PSObject.Properties) {
+        if ($p.Name -eq 'conflicts') { $list = $p.Value }
+        elseif ($p.Value -is [psobject] -and $null -ne $p.Value.PSObject.Properties['conflicts']) { $list = $p.Value.conflicts }
+    }
+    $names = @(foreach ($c in $list) { if ($null -ne $c) { "$($c.rowKey)/$($c.columnCode)" } })
+    if ($names.Count -eq 0) { $names = @('cells not named by the server') }
+    return "HTTP 409 ECR-CELL-0409: changed since the script read them: $($names -join ', '). This batch is not written; look at the cells and run the script again."
+}
+
 function Assert-EcrOk {
     param(
         [Parameter(Mandatory)]$Response,

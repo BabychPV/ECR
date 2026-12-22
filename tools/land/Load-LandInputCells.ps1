@@ -237,6 +237,7 @@ foreach ($key in @($plan.Keys | Sort-Object)) {
         }
         if ($cells.Count -gt 0) { [void]$patch.Add(@{ rowKey = $r.RowKey; baseVersion = $versions[$r.RowKey]; cells = $cells }) }
     }
+    Add-EcrExpectedValue -Rows $patch -Slice $cur.Json
     $st.missingColumns = (@($absent.Keys | Sort-Object) -join ',')
     $prepared[$key] = [pscustomobject]@{ DocId = $docId; TableInstanceId = $tableInstanceId; PeriodNumber = $periodNumber; Patch = $patch }
     [void]$results.Add([pscustomobject]$st)
@@ -265,7 +266,9 @@ if ($exec) {
     }
     else {
         $utcStart = (Get-Date).ToUniversalTime()
+        $conflict = ''
         foreach ($st in $results) {
+            if ($conflict) { break }
             if (-not $prepared.Contains($st.key)) { continue }
             $job = $prepared[$st.key]
             for ($i = 0; $i -lt $job.Patch.Count; $i += $BatchRows) {
@@ -277,6 +280,8 @@ if ($exec) {
                     $st.cellsSent += [int](@($slice | ForEach-Object { $_.cells.Count }) | Measure-Object -Sum).Sum
                 }
                 else { $st.rowsRejected += $slice.Count; $st.codes += ("HTTP$($pr.Status) " + (Get-EcrErrorCode $pr) + ';') }
+                $conflict = Get-EcrCellConflict $pr
+                if ($conflict) { Write-Host "WRITE STOPPED at $($st.key): $conflict"; break }
             }
             Write-Host ('{0} ok={1} rej={2} cells={3} {4}' -f $st.key, $st.rowsOk, $st.rowsRejected, $st.cellsSent, $st.codes)
         }
