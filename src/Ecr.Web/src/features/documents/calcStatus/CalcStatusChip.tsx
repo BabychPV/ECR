@@ -5,7 +5,6 @@ import { formatMonthName } from '@/shared/format';
 import { t } from '@/shared/i18n';
 import { badgeLook } from '@/shared/ui/StatusBadge';
 import { DisabledReason } from '@/features/common/DisabledReason';
-import { NoticeSlot } from '../notices/NoticeSlot';
 import {
   calcStatusOf,
   showsPreviousState,
@@ -74,15 +73,23 @@ function notesOf(view: CalcStatusView): string[] {
   });
 }
 
-/** Who set the task: «· automatic», «· after a source change», «· scheduled», «· started by X». */
-function originText(origin: JobOrigin | null): string {
-  if (origin === null) return '';
-  if (origin.kind === 'auto') return ` · ${t('calcStatus.kind.auto')}`;
-  if (origin.kind === 'cascade') return ` · ${t('calcStatus.kind.cascade')}`;
-  if (origin.kind === 'scheduled') return ` · ${t('calcStatus.kind.scheduled')}`;
-  if (!origin.own && origin.by !== null) return ` · ${t('calcStatus.startedBy', { name: origin.by })}`;
-  return '';
+/** Who set the task: «automatic», «after a source change», «scheduled», «started by X»; `null` — own or unknown. */
+function originText(origin: JobOrigin | null): string | null {
+  if (origin === null) return null;
+  if (origin.kind === 'auto') return t('calcStatus.kind.auto');
+  if (origin.kind === 'cascade') return t('calcStatus.kind.cascade');
+  if (origin.kind === 'scheduled') return t('calcStatus.kind.scheduled');
+  if (!origin.own && origin.by !== null) return t('calcStatus.startedBy', { name: origin.by });
+  return null;
 }
+
+/**
+ * «Previous results shown» must be readable without a click, and the status row is one line of a fixed height: with no room the words
+ * before it («Recalculating · Mar (3 of 9)») end with «…» (whole in the popover), and the chip is never narrower than its last words.
+ */
+const KeepsLastWords = { minWidth: 'min-content', display: 'grid', gridTemplateColumns: 'minmax(1.2em, max-content) max-content' } as const;
+
+const suffix = (words: string | null): string => (words === null ? '' : ` · ${words}`);
 
 /**
  * ✎ DOCUX L4 (§3.2 of the plan; human's decisions Q2, Q3, Q5): ONE calculation chip in the status row — «Calculated 14:02» /
@@ -130,6 +137,10 @@ export function CalcStatusChip({
           ? 'neutral'
           : 'info';
   const look = badgeLook(tone);
+  const origin = status.kind === 'queued' || status.kind === 'running' || status.kind === 'failed' ? originText(status.origin) : null;
+  // Only the chip says it, not a row above the grid: nothing that comes and goes may move the grid. The words take the place of the
+  // starter, so the chip stays short in the one-line status row; the starter is in the popover.
+  const tail = suffix(previousState ? t('calcStatus.previousResults') : origin);
   const label = (() => {
     switch (status.kind) {
       case 'upToDate': {
@@ -139,7 +150,7 @@ export function CalcStatusChip({
       case 'stale':
         return `● ${t('calcStatus.stale')}`;
       case 'queued':
-        return `◷ ${status.position === null ? t('calcStatus.queuedNoPosition') : t('calcStatus.queued', { position: status.position })}${originText(status.origin)}`;
+        return `◷ ${status.position === null ? t('calcStatus.queuedNoPosition') : t('calcStatus.queued', { position: status.position })}${tail}`;
       case 'running':
         return `⟳ ${
           status.done === null || status.total === null
@@ -149,14 +160,14 @@ export function CalcStatusChip({
                 done: status.done,
                 total: status.total,
               })
-        }${originText(status.origin)}`;
+        }${tail}`;
       case 'failed':
-        return `✕ ${t('calcStatus.failed')}${originText(status.origin)}`;
+        return `✕ ${t('calcStatus.failed')}${suffix(origin)}`;
       case 'unknown':
         return null;
     }
   })();
-  const detail = (() => {
+  const hint = (() => {
     switch (status.kind) {
       case 'upToDate':
         return withIssues ? t('calcStatus.issuesHint') : null;
@@ -174,12 +185,15 @@ export function CalcStatusChip({
         return null;
     }
   })();
+  const details = [hint, ...(previousState ? [t('calcStatus.previousStateShown'), origin] : [])].filter((part) => part !== null);
+  const detail = details.length === 0 ? null : details.join(' · ');
   const action = status.kind === 'stale' ? t('workflow.recalculate') : status.kind === 'failed' ? t('calcStatus.retry') : null;
 
   return (
     <Group
       gap="xs"
       wrap="nowrap"
+      {...(previousState ? { style: { flexShrink: 1 } } : {})}
       data-testid="calc-status"
       data-calc-status={status.kind}
       data-calc-issues={withIssues || undefined}
@@ -201,11 +215,20 @@ export function CalcStatusChip({
               radius="xs"
               c={look.text}
               bg={look.bg}
-              styles={{ root: { textTransform: 'none', letterSpacing: 'normal', fontWeight: 500, cursor: detail === null ? 'default' : 'pointer', border: `1px solid ${look.border}` } }}
+              styles={{ root: { textTransform: 'none', letterSpacing: 'normal', fontWeight: 500, cursor: detail === null ? 'default' : 'pointer', border: `1px solid ${look.border}`, ...(previousState ? { minWidth: 'min-content' } : {}) }, ...(previousState ? { label: KeepsLastWords } : {}) }}
               data-testid="calc-status-chip"
               aria-describedby={detail === null ? undefined : detailId}
             >
-              {label}
+              {previousState ? (
+                <>
+                  <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{label.slice(0, label.length - tail.length)}</span>
+                  <span style={{ whiteSpace: 'pre' }} data-testid="calc-previous-results">
+                    {tail}
+                  </span>
+                </>
+              ) : (
+                label
+              )}
             </Badge>
           </Popover.Target>
           {detail !== null && (
@@ -214,7 +237,11 @@ export function CalcStatusChip({
                 <Text size="sm" fw={600}>
                   {label}
                 </Text>
-                <Text size="sm">{detail}</Text>
+                {details.map((part) => (
+                  <Text key={part} size="sm">
+                    {part}
+                  </Text>
+                ))}
               </Stack>
             </Popover.Dropdown>
           )}
@@ -233,13 +260,6 @@ export function CalcStatusChip({
           {`ⓘ ${note}`}
         </Text>
       ))}
-      {previousState && (
-        <NoticeSlot id="calc-previous-state" priority={6} tone="info" text={t('calcStatus.previousStateShown')} testId="notice-calc-previous-state">
-          <Text size="xs" c="dimmed" data-testid="calc-previous-state">
-            {`ⓘ ${t('calcStatus.previousStateShown')}`}
-          </Text>
-        </NoticeSlot>
-      )}
     </Group>
   );
 }

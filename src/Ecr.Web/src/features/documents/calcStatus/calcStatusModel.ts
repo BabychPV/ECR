@@ -76,21 +76,22 @@ function originOf(kind: string, own: boolean, by: string | null): JobOrigin {
 }
 
 /**
- * integ-recalc-atomic-visibility (human decision 21.12): a recalculation publishes each month in ONE switch, so while a running
- * job still has the shown month ahead, the screen shows that month's previous calculated state. "Ahead" from the contract's
+ * integ-recalc-atomic-visibility (human decision 21.12): a recalculation publishes each month in ONE switch, so while a
+ * run still has the shown month ahead, the screen shows that month's previous calculated state. "Ahead" from the contract's
  * fields (no plan list in it): the job's current month is the shown month, or - a run of several steps - a later month of the
  * same year (a skipped unchanged month also keeps its previous state, so the note is true for it as well). A year-layout
  * document shows the whole year: any running month of that year.
  *
- * Not for an automatic run: it follows every edit, covers the edited month only and is short. The line takes a row above the grid,
- * so the grid would move down and up after each edit (docWorkflowUx, A-10); the chip already says «Recalculating · automatic».
+ * A job that waits in the queue has not begun and changes nothing yet, except a year run between two of its months (`stepDone > 0`):
+ * over its step budget it goes back to the queue, and the words in the chip must not come and go with that.
  */
 export function showsPreviousState(server: DocumentCalcStatus | undefined, periodKey: number): boolean {
   if (server === undefined) return false;
   const yearOf = (key: number): number => Math.floor(key / 100);
   return server.activeJobs.some((job) => {
     const current = job.currentPeriodKey;
-    if (job.state !== 'Running' || job.kind === 'auto' || current === null) return false;
+    const begun = job.state === 'Running' || (job.stepDone ?? 0) > 0;
+    if (!begun || current === null) return false;
     if (server.year !== null) return yearOf(current) === server.year;
     if (current === periodKey) return true;
     return (job.stepTotal ?? 1) > 1 && yearOf(current) === yearOf(periodKey) && current < periodKey;
