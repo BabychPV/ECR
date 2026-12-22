@@ -462,14 +462,25 @@ public sealed record CoveredJob(
     string JobId, int PeriodKey, IReadOnlyList<int>? Months = null, string? PayloadJson = null);
 
 /// <summary>
-/// integ-recalc-queue: when a running chain gives up its slot between two months to a job of ANOTHER target waiting in its lane.
+/// integ-recalc-queue: when a running chain gives up its slot between two months to a job of ANOTHER target waiting in its lane -
+/// how much patience each kind of waiter has. Who is claimed next is not decided here: a press, then the line, oldest first.
 /// </summary>
 /// <param name="PersonAfter">
 /// A person's job, a recalculation after an edit or a cascade that a person's edit caused has waited this long; zero - never.
 /// </param>
-/// <param name="SystemAfter">Any other job that has not started yet (not a chain between its steps) has waited this long; zero - never.</param>
+/// <param name="SystemAfter">
+/// Any other job that has not started yet has waited this long; zero - never. A system chain between its steps -
+/// <see cref="StartedSystemAfter"/>.
+/// </param>
 /// <param name="BudgetSpent">The execution used up its time: it ends anyway, the rule only decides whether the place in the queue is kept.</param>
-public readonly record struct QueueYieldRule(TimeSpan PersonAfter, TimeSpan SystemAfter, bool BudgetSpent = false);
+public readonly record struct QueueYieldRule(TimeSpan PersonAfter, TimeSpan SystemAfter, bool BudgetSpent = false)
+{
+    /// <summary>How many times <see cref="SystemAfter"/> a system chain between its steps waits (30 s - 10 minutes).</summary>
+    public const int StartedFactor = 20;
+
+    /// <summary>The patience of a system chain between its steps: shorter, and chains would stop each other every month again.</summary>
+    public TimeSpan StartedSystemAfter => SystemAfter * StartedFactor;
+}
 
 /// <summary>Whether a job runs its next step in place (<see cref="IJobQueue.TryContinueInPlaceAsync"/>).</summary>
 /// <param name="Continues">The claim is kept and the row has the next payload.</param>

@@ -176,53 +176,14 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
         """;
 
     /// <summary>
-    /// integ-recalc-queue (review M2): the pass "a cascade that a person's edit caused" - the chain yields to it at once, so the
-    /// slot is for it and not for the oldest system job.
-    /// </summary>
-    internal const string PersonCascadeFilter = """
-              AND q.CreatedByUserId IS NULL AND q.FanOutParentJobId IS NULL AND q.TargetKey LIKE N'%-dependents'
-              AND CASE WHEN ISJSON(q.Payload) = 1 THEN JSON_VALUE(q.Payload, '$.personEdit') END = N'true'
-        """;
-
-    /// <summary>
-    /// integ-recalc-queue (review M1): the pass "has waited, has not started" - a system job that has waited <c>@systemWaitMs</c> and
-    /// is not a chain between its steps goes before the chains. Not a child of a schedule: those run one document after another
-    /// (review H2). Not while a started chain has itself waited <c>@chainWaitMs</c> since its last step - then the line decides,
-    /// so a steady stream of new jobs cannot stop a chain for good.
-    /// </summary>
-    internal const string WaitedNotStartedFilter = """
-              AND q.FanOutParentJobId IS NULL AND q.AvailableAt <= DATEADD(millisecond, -@systemWaitMs, CAST(SYSUTCDATETIME() AS datetime2(3)))
-              AND CASE WHEN ISJSON(q.Payload) = 1 THEN JSON_VALUE(q.Payload, '$.chainAfter') END IS NULL
-              AND NOT EXISTS (
-                  SELECT 1 FROM itg.JobProgress AS o WITH (INDEX(IX_JobProgress_Claim))
-                  WHERE o.Lane = @lane AND o.Lane IS NOT NULL AND o.[State] = 'Queued' AND o.AvailableAt <= CAST(SYSUTCDATETIME() AS datetime2(3))
-                    AND o.UpdatedAt <= DATEADD(millisecond, -@chainWaitMs, CAST(SYSUTCDATETIME() AS datetime2(3)))
-                    AND CASE WHEN ISJSON(o.Payload) = 1 THEN JSON_VALUE(o.Payload, '$.chainAfter') END IS NOT NULL)
-        """;
-
-    /// <summary>
-    /// Whether either pass can find a job at all: read together with <see cref="FairPickSql"/> (same round trip, no locks), so an
-    /// ordinary claim sends no additional statement.
-    /// </summary>
-    private static readonly string SystemPeekSql = $"""
-        SELECT CASE WHEN EXISTS (
-                   SELECT 1 FROM itg.JobProgress AS q WITH (INDEX(IX_JobProgress_Claim))
-                   WHERE q.Lane = @lane AND q.Lane IS NOT NULL AND q.[State] = 'Queued' AND q.AvailableAt <= CAST(SYSUTCDATETIME() AS datetime2(3))
-        {PersonCascadeFilter}) THEN 1 ELSE 0 END,
-               CASE WHEN @systemWaitMs > 0 AND EXISTS (
-                   SELECT 1 FROM itg.JobProgress AS q WITH (INDEX(IX_JobProgress_Claim))
-                   WHERE q.Lane = @lane AND q.Lane IS NOT NULL AND q.[State] = 'Queued' AND q.AvailableAt <= CAST(SYSUTCDATETIME() AS datetime2(3))
-        {WaitedNotStartedFilter}) THEN 1 ELSE 0 END;
-        """;
-
-    /// <summary>How many <see cref="RecalculationJob.YieldToSystemAfterMs"/> a started chain waits at most behind new system jobs (10 min by default).</summary>
-    private const int ChainWaitFactor = 20;
-
-    /// <summary>
     /// integ-recalc-queue: the waiter <c>f</c> is somebody's work (<see cref="QueueYieldRule.PersonAfter"/>): a job a person queued
     /// (<see cref="ManualFilter"/>), a recalculation after an edit (<see cref="AfterEditFilter"/>) or a source cascade that a
     /// person's edit caused (<c>$.personEdit</c>).
     /// </summary>
+    /// <remarks>
+    /// Review N1: this says only for whom a chain stops, never who is claimed next. Except for presses the claim knows one line,
+    /// oldest first, and a chain that stopped goes to its end - so nobody waits longer than one month of each older job.
+    /// </remarks>
     private const string PersonWaiter = """
         ((f.CreatedByUserId IS NOT NULL
           AND ISNULL(CASE WHEN ISJSON(f.Payload) = 1 THEN JSON_VALUE(f.Payload, '$.foreignOwnerPass') END, N'false') <> N'true')
@@ -389,14 +350,13 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
     /// <param name="afterEditOnly">✎ CALC-ENGINE-PERF (крок 4): лише автоперерахунок після правки (<see cref="AfterEditFilter"/>).</param>
     internal static string ClaimQueuedSqlFor(
         bool documentExclusive, bool fanOutCap, bool priority, bool recalcLane = false, bool manualOnly = false,
-        bool heavyCap = false, bool preferred = false, bool afterEditOnly = false, string? only = null)
+        bool heavyCap = false, bool preferred = false, bool afterEditOnly = false)
     {
         var sql = priority ? ClaimPriorityQueuedSql : ClaimQueuedSql;
         var extra = (documentExclusive ? DocumentExclusion : string.Empty)
                     + (recalcLane ? EditFirstExclusion : string.Empty)
                     + (manualOnly ? ManualFilter : string.Empty)
                     + (afterEditOnly ? AfterEditFilter : string.Empty)
-                    + (only is null ? string.Empty : "\n" + only + "\n")
                     + (fanOutCap ? FanOutCapFilter : string.Empty)
                     + (heavyCap ? HeavyCapFilter : string.Empty)
                     + (preferred ? "\n              AND q.JobId = @preferred\n" : string.Empty);
@@ -1155,22 +1115,18 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
             AddShown(p);
         }
 
-        string QueuedSqlOf(
-            string lane, bool priority, bool manualOnly = false, bool preferred = false, bool afterEditOnly = false, string? only = null)
+        string QueuedSqlOf(string lane, bool priority, bool manualOnly = false, bool preferred = false, bool afterEditOnly = false)
         {
             var recalc = string.Equals(lane, JobLanes.Recalc, StringComparison.Ordinal);
             return ClaimQueuedSqlFor(
                 documentExclusive: IsDocumentExclusiveLane(lane),
-                fanOutCap: (fanOutCap > 0 || exceptFanOut) && recalc && !manualOnly && !afterEditOnly
-                           // A cascade a person waits for is not under the ceiling of a schedule, as a recalculation after an edit is not.
-                           && !ReferenceEquals(only, PersonCascadeFilter),
+                fanOutCap: (fanOutCap > 0 || exceptFanOut) && recalc && !manualOnly && !afterEditOnly,
                 priority,
                 recalcLane: recalc,
                 manualOnly: manualOnly,
                 heavyCap: heavyCap > 0 && recalc,
                 preferred: preferred,
-                afterEditOnly: afterEditOnly,
-                only: only);
+                afterEditOnly: afterEditOnly);
         }
 
         async Task<ClaimedJob?> Read(SqlDataReader r, bool reclaimed)
@@ -1225,33 +1181,15 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
                     {
                         // ✎ PERF-10 / огляд M2: «черга людей» — вибір окремим запитом без блокувань, claim — названого рядка;
                         // не вийшло (узяли, документ зайнятий) — звичайний прохід ручних FIFO.
-                        // integ-recalc-queue: the second result - whether a person's cascade or a system job that has waited is there.
-                        var systemWaitMs = RecalculationJob.ConfiguredYieldToSystemAfterMs;
-                        var (personCascade, waited) = (false, false);
-                        void BindSystem(SqlParameterCollection p)
-                        {
-                            p.Add("@systemWaitMs", SqlDbType.Int).Value = systemWaitMs;
-                            p.Add("@chainWaitMs", SqlDbType.Int).Value = (int)Math.Min(int.MaxValue, (long)systemWaitMs * ChainWaitFactor);
-                        }
-
                         var picks = await RunAsync(
-                                FairPickSql + "\n" + SystemPeekSql,
-                                p =>
-                                {
-                                    p.Add("@lane", SqlDbType.VarChar, JobLanes.MaxLength).Value = lane;
-                                    BindSystem(p);
-                                },
+                                FairPickSql,
+                                p => p.Add("@lane", SqlDbType.VarChar, JobLanes.MaxLength).Value = lane,
                                 async r =>
                                 {
                                     var ids = new List<string>();
                                     while (await r.ReadAsync(ct).ConfigureAwait(false))
                                     {
                                         ids.Add(r.GetString(0));
-                                    }
-
-                                    if (await r.NextResultAsync(ct).ConfigureAwait(false) && await r.ReadAsync(ct).ConfigureAwait(false))
-                                    {
-                                        (personCascade, waited) = (r.GetInt32(0) == 1, r.GetInt32(1) == 1);
                                     }
 
                                     return ids;
@@ -1308,36 +1246,6 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
                             if (afterEdit is not null)
                             {
                                 return afterEdit;
-                            }
-                        }
-
-                        // integ-recalc-queue (review M1/M2): a cascade a person's edit caused, then the system job that has waited and
-                        // not started - both before the line, where the chains between their steps are.
-                        foreach (var (present, only, limit) in new[]
-                                 {
-                                     (personCascade, PersonCascadeFilter, interactiveReserved > 0 ? heavyCap : heavySystem),
-                                     (waited, WaitedNotStartedFilter, heavySystem),
-                                 })
-                        {
-                            if (!present)
-                            {
-                                continue;
-                            }
-
-                            var first = await RunAsync(
-                                    QueuedSqlOf(lane, priority: false, only: only),
-                                    p =>
-                                    {
-                                        Bind(p, lane);
-                                        BindSystem(p);
-                                        p.Add("@heavyLimit", SqlDbType.Int).Value = limit;
-                                    },
-                                    r => Read(r, false),
-                                    ct)
-                                .ConfigureAwait(false);
-                            if (first is not null)
-                            {
-                                return first;
                             }
                         }
                     }
@@ -1717,9 +1625,12 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
             SET XACT_ABORT ON;
             BEGIN TRANSACTION;
             DECLARE @target nvarchar(200), @doc bigint, @cancel datetime2(3), @lane varchar({JobLanes.MaxLength}), @ok int = 0,
-                    @reason varchar(16) = NULL, @waiter nvarchar(100) = NULL, @waitedMs bigint = NULL,
+                    @press bit = 0, @reason varchar(16) = NULL, @waiter nvarchar(100) = NULL, @waitedMs bigint = NULL,
                     @now datetime2(3) = SYSUTCDATETIME();
-            SELECT @target = TargetKey, @doc = DocumentId, @cancel = CancelRequestedAt, @lane = Lane, @ok = 1
+            SELECT @target = TargetKey, @doc = DocumentId, @cancel = CancelRequestedAt, @lane = Lane, @ok = 1,
+                   @press = CASE WHEN CreatedByUserId IS NOT NULL AND FanOutParentJobId IS NULL
+                                      AND ISNULL(CASE WHEN ISJSON(Payload) = 1 THEN JSON_VALUE(Payload, '$.foreignOwnerPass') END, N'false') <> N'true'
+                                 THEN 1 ELSE 0 END
             FROM itg.JobProgress WITH (UPDLOCK) {OwnedBy};
             IF @ok = 1
                 SET @reason = CASE
@@ -1743,9 +1654,13 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
                 WHERE f.Lane = @lane AND f.Lane IS NOT NULL AND f.[State] = 'Queued' AND f.AvailableAt <= @now
                   AND ISNULL(f.TargetKey, N'') <> ISNULL(@target, N'')
                   AND f.FanOutParentJobId IS NULL
-                  -- A system waiter is one that has not started: chains between their steps do not stop each other every month.
+                  -- A press goes first in the claim, so it would get its slot straight back from anybody but another press.
+                  AND (@press = 0 OR (f.CreatedByUserId IS NOT NULL
+                       AND ISNULL(CASE WHEN ISJSON(f.Payload) = 1 THEN JSON_VALUE(f.Payload, '$.foreignOwnerPass') END, N'false') <> N'true'))
                   AND ((@systemWaitMs > 0 AND f.AvailableAt <= DATEADD(millisecond, -@systemWaitMs, @now)
-                        AND CASE WHEN ISJSON(f.Payload) = 1 THEN JSON_VALUE(f.Payload, '$.chainAfter') END IS NULL)
+                        -- A system chain between its steps has a longer patience, or the chains would stop each other every month.
+                        AND (f.AvailableAt <= DATEADD(millisecond, -@startedWaitMs, @now)
+                             OR CASE WHEN ISJSON(f.Payload) = 1 THEN JSON_VALUE(f.Payload, '$.chainAfter') END IS NULL))
                        OR (@personWaitMs > 0 AND f.AvailableAt <= DATEADD(millisecond, -@personWaitMs, @now) AND {PersonWaiter}))
                   AND (f.DocumentId IS NULL OR f.DocumentId <= 0 OR f.DocumentId = @doc OR NOT EXISTS (
                       SELECT 1 FROM itg.JobProgress AS r WITH (INDEX(IX_JobProgress_Document_Active))
@@ -1776,6 +1691,7 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
                 p.Add("@editLane", SqlDbType.VarChar, JobLanes.MaxLength).Value = JobLanes.Interactive;
                 p.Add("@personWaitMs", SqlDbType.Int).Value = WaitMs(rule.PersonAfter);
                 p.Add("@systemWaitMs", SqlDbType.Int).Value = WaitMs(rule.SystemAfter);
+                p.Add("@startedWaitMs", SqlDbType.Int).Value = WaitMs(rule.StartedSystemAfter);
                 p.Add("@budgetSpent", SqlDbType.Bit).Value = rule.BudgetSpent;
                 AddShown(p);
             },

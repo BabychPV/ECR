@@ -289,9 +289,8 @@ public sealed partial class RecalculationJob(
 
     /// <summary>
     /// integ-recalc-queue: for whom the chain gives up its slot at the end of a month. A person's work - at once
-    /// (<see cref="YieldToQueuedAfterMs"/>); a system job that has not started yet - once it has waited
-    /// <see cref="YieldToSystemAfterMs"/>, and the claim then takes it before any chain goes on (review M1). Chains between their
-    /// steps do not count: they would stop each other every month, and each stop costs a claim that starts with cold settings.
+    /// (<see cref="YieldToQueuedAfterMs"/>); a system job - once it has waited <see cref="YieldToSystemAfterMs"/>, a system chain
+    /// between its steps - <see cref="QueueYieldRule.StartedSystemAfter"/>. The chain then goes to the end of the line.
     /// </summary>
     /// <param name="held">How long this execution has been running.</param>
     internal QueueYieldRule YieldRule(TimeSpan held)

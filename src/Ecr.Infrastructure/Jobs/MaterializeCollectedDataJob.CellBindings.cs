@@ -772,13 +772,13 @@ public sealed partial class MaterializeCollectedDataJob
             {
                 if (thrown is null)
                 {
-                    await recalculation.RequestManyAsync(recalculate, ct).ConfigureAwait(false);
+                    await recalculation.RequestManyAsync(recalculate, CascadeOrigins.System, ct).ConfigureAwait(false);
                 }
                 else
                 {
                     try
                     {
-                        await recalculation.RequestManyAsync(recalculate, CancellationToken.None).ConfigureAwait(false);
+                        await recalculation.RequestManyAsync(recalculate, CascadeOrigins.System, CancellationToken.None).ConfigureAwait(false);
                     }
                     catch (Exception enqueueFailure)
                     {

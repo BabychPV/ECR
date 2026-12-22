@@ -103,6 +103,8 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests
 
         await using (var db = Sql.CreateContext())
         {
+            // The running chain is a system one here: a person's press stops for another press only (DbJobQueueOrderTests).
+            await db.Database.ExecuteSqlAsync($"UPDATE itg.JobProgress SET CreatedByUserId = NULL WHERE JobId = {id}");
             var target = await db.Database
                 .SqlQuery<string>($"SELECT TargetKey AS [Value] FROM itg.JobProgress WHERE JobId = {id}")
                 .SingleAsync();

@@ -64,7 +64,7 @@ public interface ICalculationTrigger
     /// <returns>Enqueued jobs by pair; pairs without a job are absent.</returns>
     /// <remarks>The default implementation is one by one (test fakes); the real one is <c>CalculationTrigger</c>.</remarks>
     public async Task<IReadOnlyDictionary<CalculationTarget, string>> RequestManyAsync(
-        IReadOnlyCollection<CalculationTarget> targets, CancellationToken ct)
+        IReadOnlyCollection<CalculationTarget> targets, CascadeOrigins origins, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(targets);
         var queued = new Dictionary<CalculationTarget, string>();
@@ -237,11 +237,12 @@ public interface ICalculationTrigger
     /// <param name="year">Календарний рік періодів.</param>
     /// <param name="periodKeys">Періоди споживача (ключі <c>yyyyMM</c> року <paramref name="year"/>).</param>
     /// <param name="sourceHop">Ланка ланцюжка джерел (≥ 1).</param>
+    /// <param name="origins">What caused the cascade; required, so that a changed setting cannot be forgotten (review N3).</param>
     /// <param name="ct">Токен скасування.</param>
     /// <returns>Задача і періоди, які вона рахуватиме; без задачі — жоден період не дозволяє запису.</returns>
     /// <remarks>Типова реалізація — поперіодно (фейки тестів).</remarks>
     public async Task<SourceCascadeEnqueued> RequestSourceCascadeAsync(
-        long documentId, int year, IReadOnlyCollection<int> periodKeys, int sourceHop, CancellationToken ct)
+        long documentId, int year, IReadOnlyCollection<int> periodKeys, int sourceHop, CascadeOrigins origins, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(periodKeys);
         string? last = null;
@@ -258,18 +259,6 @@ public interface ICalculationTrigger
         return new SourceCascadeEnqueued(last, queued);
     }
 
-    /// <summary>integ-recalc-queue: the same cascade with what caused it (<see cref="CascadeOrigins"/>).</summary>
-    /// <param name="documentId">Consumer document.</param>
-    /// <param name="year">Calendar year of the periods.</param>
-    /// <param name="periodKeys">Consumer periods.</param>
-    /// <param name="sourceHop">Link of the source chain.</param>
-    /// <param name="origins">What caused the cascade.</param>
-    /// <param name="ct">Cancellation.</param>
-    /// <returns>As the overload without the origin.</returns>
-    /// <remarks>Default (test fakes) - without the origin.</remarks>
-    public Task<SourceCascadeEnqueued> RequestSourceCascadeAsync(
-        long documentId, int year, IReadOnlyCollection<int> periodKeys, int sourceHop, CascadeOrigins origins, CancellationToken ct)
-        => RequestSourceCascadeAsync(documentId, year, periodKeys, sourceHop, ct);
 }
 
 /// <summary>✎ integ-calc-trigger-batch: пара «документ × період» пакетної постановки (<see cref="ICalculationTrigger.RequestManyAsync"/>).</summary>
@@ -290,7 +279,7 @@ public sealed record SourceCascadeEnqueued(string? JobId, IReadOnlyList<int> Per
 /// <param name="Reason">Reason (not empty).</param>
 public sealed record ApprovedRecalculationOverride(int UserId, string Reason);
 
-/// <summary>integ-recalc-queue: what caused a cascade of consumer months; the queue treats them differently.</summary>
+/// <summary>integ-recalc-queue: what caused a recalculation the system queues; the queue treats them differently.</summary>
 [Flags]
 public enum CascadeOrigins
 {

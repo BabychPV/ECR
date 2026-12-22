@@ -385,14 +385,14 @@ public sealed class SourceDocumentChangeHookTests(SqlServerFixture sql) : DbJobQ
         await using var host = NewHost();
         var trigger = Trigger(host, Scheduler(host));
         int[] september = [SourceDependencyWorld.Period(9)];
-        await trigger.RequestSourceCascadeAsync(consumer.DocumentId, SourceDependencyWorld.Year, september, 1, CancellationToken.None);
+        await trigger.RequestSourceCascadeAsync(consumer.DocumentId, SourceDependencyWorld.Year, september, 1, CascadeOrigins.System, CancellationToken.None);
         Assert.False(PersonEditOf(Assert.Single(await RecalculationRowsAsync(consumer))));
 
         await trigger.RequestSourceCascadeAsync(
             consumer.DocumentId, SourceDependencyWorld.Year, september, 1, CascadeOrigins.PersonEdit, CancellationToken.None);
         Assert.True(PersonEditOf(Assert.Single(await RecalculationRowsAsync(consumer))));
 
-        await trigger.RequestSourceCascadeAsync(consumer.DocumentId, SourceDependencyWorld.Year, september, 1, CancellationToken.None);
+        await trigger.RequestSourceCascadeAsync(consumer.DocumentId, SourceDependencyWorld.Year, september, 1, CascadeOrigins.System, CancellationToken.None);
         Assert.True(PersonEditOf(Assert.Single(await RecalculationRowsAsync(consumer))));
     }
 
@@ -416,6 +416,14 @@ public sealed class SourceDocumentChangeHookTests(SqlServerFixture sql) : DbJobQ
             Assert.Equal(origins != CascadeOrigins.System, merged.SettingsChanged);
             Assert.Equal(origins == CascadeOrigins.PersonEdit, merged.PersonEdit);
         }
+
+        // Review N3: a single month queued with others says what caused it, too.
+        await trigger.RequestManyAsync(
+            [new CalculationTarget(consumer.DocumentId, new PeriodKey(SourceDependencyWorld.Period(Month)))],
+            CascadeOrigins.SettingsChanged, CancellationToken.None);
+        var single = Assert.Single(
+            await RecalculationRowsAsync(consumer), r => r.TargetKey!.EndsWith("-auto", StringComparison.Ordinal));
+        Assert.Contains("\"settingsChanged\":true", single.Payload, StringComparison.Ordinal);
 
         var number = new RegistryImpactRecalculationRequest(0, [], "number", SourceDependencyWorld.Year, SourceTemplateId: 1);
         Assert.Equal(CascadeOrigins.System, number.Origins);

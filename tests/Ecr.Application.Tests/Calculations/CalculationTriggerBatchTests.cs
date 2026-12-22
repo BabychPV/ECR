@@ -50,7 +50,7 @@ public sealed partial class CalculationTriggerBatchTests
         var newQueued = new List<string>();
         var trigger = new CalculationTrigger(
             world.Jobs(newQueued), world.Periods(), world.Workflow(), world.Documents(), world.Copies());
-        var result = await trigger.RequestManyAsync(targets, CancellationToken.None);
+        var result = await trigger.RequestManyAsync(targets, CascadeOrigins.System, CancellationToken.None);
 
         // Повтори пари в пакеті черга злила б в одну задачу — порівнюємо множини постановок.
         Assert.NotEmpty(oldQueued);
@@ -78,7 +78,7 @@ public sealed partial class CalculationTriggerBatchTests
         var queued = new List<string>();
         var trigger = new CalculationTrigger(world.Jobs(queued), world.Periods(), world.Workflow(), world.Documents(), world.Copies());
         var result = await trigger.RequestManyAsync(
-            [new CalculationTarget(1, new PeriodKey(202601)), new CalculationTarget(2, new PeriodKey(202601))], CancellationToken.None);
+            [new CalculationTarget(1, new PeriodKey(202601)), new CalculationTarget(2, new PeriodKey(202601))], CascadeOrigins.System, CancellationToken.None);
 
         var only = Assert.Single(result);
         Assert.Equal(new CalculationTarget(2, new PeriodKey(202601)), only.Key);
@@ -97,9 +97,9 @@ public sealed partial class CalculationTriggerBatchTests
         var documents = world.Documents();
 
         var trigger = new CalculationTrigger(world.Jobs([]), periods, workflow, documents, world.Copies());
-        Assert.Empty(await trigger.RequestManyAsync([], CancellationToken.None));
+        Assert.Empty(await trigger.RequestManyAsync([], CascadeOrigins.System, CancellationToken.None));
         Assert.Empty(await trigger.RequestManyAsync(
-            [new CalculationTarget(1, new PeriodKey(202601)), new CalculationTarget(2, new PeriodKey(202601))], CancellationToken.None));
+            [new CalculationTarget(1, new PeriodKey(202601)), new CalculationTarget(2, new PeriodKey(202601))], CascadeOrigins.System, CancellationToken.None));
 
         await periods.DidNotReceiveWithAnyArgs().DocumentsWithArchivedProjectAsync(default!, default);
         await workflow.DidNotReceiveWithAnyArgs().GetSheetsOfDocumentsAsync(default!, default, default);

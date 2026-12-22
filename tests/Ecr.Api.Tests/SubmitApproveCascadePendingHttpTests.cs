@@ -146,7 +146,7 @@ public sealed class SubmitApproveCascadePendingHttpTests(SqlServerFixture sql)
                     .GetRequiredService<Ecr.Application.Ports.ICalculationTrigger>(scope.ServiceProvider);
                 Assert.False(trigger.CoalescesCascadePeriods);
                 var enqueued = await trigger.RequestSourceCascadeAsync(
-                    s.Document.DocumentId, s.PeriodKey / 100, [s.PeriodKey], 1, CancellationToken.None).ConfigureAwait(true);
+                    s.Document.DocumentId, s.PeriodKey / 100, [s.PeriodKey], 1, CascadeOrigins.System, CancellationToken.None).ConfigureAwait(true);
                 jobId = enqueued.JobId!;
             }
 

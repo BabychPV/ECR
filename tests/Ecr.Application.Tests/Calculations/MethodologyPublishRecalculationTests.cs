@@ -238,10 +238,6 @@ public sealed class MethodologyPublishRecalculationTests
             => throw new InvalidOperationException("per-period enqueue is not used: one job per document and year");
 
         public Task<SourceCascadeEnqueued> RequestSourceCascadeAsync(
-            long documentId, int year, IReadOnlyCollection<int> periodKeys, int sourceHop, CancellationToken ct)
-            => throw new InvalidOperationException("a published version must say that a setting changed");
-
-        public Task<SourceCascadeEnqueued> RequestSourceCascadeAsync(
             long documentId, int year, IReadOnlyCollection<int> periodKeys, int sourceHop, CascadeOrigins origins, CancellationToken ct)
         {
             // A chain that already runs has read the old version: without this mark it could close the cascade.
