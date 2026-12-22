@@ -131,11 +131,11 @@ describe('DocumentGrid: a required cell cannot be cleared', () => {
 
   // The advice «restore it or type a new value» helps only against the check of the required value; a new value would be refused too.
   it.each([
-    ['a missing right', { status: 403, errorCode: 'ECR-SEC-0403', messageKey: 'err.ECR-SEC-0403.deniedCells', deniedCount: '1' }],
-    ['an approved month', { status: 409, errorCode: 'ECR-DOC-4090', messageKey: 'err.ECR-DOC-4090.monthApproved' }],
+    ['a missing right', { status: 403, errorCode: 'ECR-SEC-0403', messageKey: 'err.ECR-SEC-0403.deniedCells', detail: 'You have no right to change this cell.', deniedCount: '1' }],
+    ['an approved month', { status: 409, errorCode: 'ECR-DOC-4090', messageKey: 'err.ECR-DOC-4090.monthApproved', detail: 'The month is approved.' }],
     [
       'a conflict',
-      { status: 409, errorCode: 'ECR-CELL-0409', messageKey: 'err.ECR-CELL-0409.batchStale', conflicts: [{ rowKey: 'R1', columnCode: 'C1' }] },
+      { status: 409, errorCode: 'ECR-CELL-0409', messageKey: 'err.ECR-CELL-0409.batchStale', detail: 'Somebody else has changed the cell.', conflicts: [{ rowKey: 'R1', columnCode: 'C1' }] },
     ],
     [
       'another rule of the same cell',
@@ -148,7 +148,7 @@ describe('DocumentGrid: a required cell cannot be cleared', () => {
     ],
     [
       'an unreadable value elsewhere in the column',
-      { status: 422, errorCode: 'ECR-CELL-0422', messageKey: 'err.ECR-CELL-0422.mismatch', columnCode: 'C1' },
+      { status: 422, errorCode: 'ECR-CELL-0422', messageKey: 'err.ECR-CELL-0422.mismatch', detail: 'The column expects a number.', columnCode: 'C1' },
     ],
   ])('%s keeps its own text', async (_reason, problem) => {
     mockServer(problem);
@@ -157,7 +157,7 @@ describe('DocumentGrid: a required cell cannot be cleared', () => {
     await waitFor(() => expect(screen.getAllByRole('alert').length).toBeGreaterThan(0), { timeout: 5_000 });
     expect(screen.queryByTestId('required-kept')).toBeNull();
     expect(document.body.textContent).not.toContain('grid.requiredKept');
-    expect(document.body.textContent).toContain('cells' in problem ? 'Flow must match the meter.' : problem.messageKey);
+    expect(document.body.textContent).toContain('detail' in problem ? problem.detail : 'Flow must match the meter.');
     expect(pendingSlice(1, 202609).size).toBe(1);
   });
 

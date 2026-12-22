@@ -15,7 +15,8 @@ export const isAmong = (cells: readonly Cell[], cell: Cell): boolean =>
 
 /**
  * fx-clear-required-cell: refused cells of required columns that were cleared while a value is saved. The saved value is still
- * in the slice, so it can be restored by dropping the edit.
+ * in the slice, so it can be restored by dropping the edit. Only the check of the required value counts: for an approved month, a
+ * missing right or a conflict the advice «type a new one» would lead to the next refusal and hide the real reason.
  */
 export function clearedRequired(slice: TableSliceDto | undefined, rejections: Rejections): readonly Cell[] {
   if (slice === undefined || rejections.size === 0) return [];
@@ -24,8 +25,8 @@ export function clearedRequired(slice: TableSliceDto | undefined, rejections: Re
 
   return [...rejections.values()]
     .filter(
-      ({ edit, scope }) =>
-        scope === 'cell' &&
+      ({ edit, requiredValue }) =>
+        requiredValue === true &&
         required.has(edit.columnCode) &&
         (edit.isEmpty || blank(edit.value)) &&
         !blank(slice.rows.find((row) => row.rowKey === edit.rowKey)?.cells[edit.columnCode]),
