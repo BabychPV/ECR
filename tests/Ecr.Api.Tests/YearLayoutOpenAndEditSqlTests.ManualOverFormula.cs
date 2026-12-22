@@ -23,6 +23,9 @@ public sealed partial class YearLayoutOpenAndEditSqlTests
 {
     private const decimal Computed = 77m;
 
+    private static readonly string[] ReportColumns =
+        ["RowKey", "ColumnCode", "OwnerPeriod", "OpenedPeriod", "LostValue", "Reason", "TypedBy"];
+
     /// <summary>Which formula the manual value replaces.</summary>
     public enum Replaced
     {
@@ -245,7 +248,6 @@ public sealed partial class YearLayoutOpenAndEditSqlTests
             var computed = JsonDocument.Parse(body).RootElement.GetProperty("computedCells");
             var numbers = computed.ValueKind == JsonValueKind.Array
                 ? computed.EnumerateArray().Where(c => c.GetProperty("columnCode").GetString() == s.Codes[column])
-                    
                     .Select(c => decimal.Parse(c.GetProperty("value").ToString(), System.Globalization.CultureInfo.InvariantCulture))
                     .ToList()
                 : [];
@@ -545,7 +547,7 @@ public sealed partial class YearLayoutOpenAndEditSqlTests
         {
             if (reader.GetInt64(reader.GetOrdinal("DocumentId")) == s.Doc.DocumentId)
             {
-                lines.Add(string.Join('|', new[] { "RowKey", "ColumnCode", "OwnerPeriod", "OpenedPeriod", "LostValue", "Reason", "TypedBy" }
+                lines.Add(string.Join('|', ReportColumns
                     .Select(name => Convert.ToString(reader[name], System.Globalization.CultureInfo.InvariantCulture))));
             }
         }
