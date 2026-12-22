@@ -11,7 +11,7 @@ namespace Ecr.Api.Tests;
 /// <summary>
 /// doc-server-paging PR 4 (AC-P): one Apply and one distinct cost the same SQL commands at 300, 6 500 and 10 000 rows x 60
 /// columns - warm (caches as an open grid has them) and cold (first Apply after a cache drop) - and a warm Apply takes at
-/// most 10. Every command counts: the caches are pinned (<see cref="PinnedCaches"/>), so one measurement is exact.
+/// most 10. The same for a year-layout table (month columns, Q-17 routing). Every command counts: the caches are pinned (<see cref="PinnedCaches"/>), so one measurement is exact.
 /// </summary>
 [Collection("SqlServer")]
 [Trait(TestCategories.Stage, TestCategories.Stage2)]
@@ -20,14 +20,16 @@ public sealed class TableQueryCeilingTests(PagingDatabase database, ITestOutputH
 {
     private static readonly AsyncLocal<StrongBox<bool>?> Measuring = new();
 
-    [Fact]
-    public async Task Apply_and_distinct_cost_the_same_commands_at_300_6500_and_10000_rows()
+    [Theory]
+    [InlineData(false, new[] { 300, 6500, 10_000 })]
+    [InlineData(true, new[] { 300, 6500 })]
+    public async Task Apply_and_distinct_cost_the_same_commands_at_every_size(bool yearly, int[] sizes)
     {
         var sql = database.Sql;
         var docs = new List<(int Rows, TestDocument Doc, string User)>();
-        foreach (var rows in new[] { 300, 6500, 10_000 })
+        foreach (var rows in sizes)
         {
-            var (doc, _) = await TableRowsPagingApiTests.SeedAsync(sql, rows, yearly: false).ConfigureAwait(true);
+            var (doc, _) = await TableRowsPagingApiTests.SeedAsync(sql, rows, yearly).ConfigureAwait(true);
             docs.Add((rows, doc, (await TableRowsPagingApiTests.ReaderAsync(sql, doc, denyColumn: false).ConfigureAwait(true)).User));
         }
 
