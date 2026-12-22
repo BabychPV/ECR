@@ -39,6 +39,7 @@ function open(onClose = vi.fn()): { onClose: typeof onClose; dialog: HTMLElement
       rowLabel="Sea Water Intake"
       unit="thousand m³"
       baseVersion="AAAB"
+      seen="12.4000000000"
       onClose={onClose}
     />,
   );
@@ -90,7 +91,7 @@ describe('CellSplitDialog (j2)', () => {
     await waitFor(() => expect(onClose).toHaveBeenCalled());
     expect(saveCellSplits).toHaveBeenCalledWith(3, {
       periodKey: 202602,
-      items: [{ tableInstanceId: 41, rowKey: 'R1', columnCode: 'Feb', baseVersion: 'AAAB', parts: ['5.8', '6.6'] }],
+      items: [{ tableInstanceId: 41, rowKey: 'R1', columnCode: 'Feb', baseVersion: 'AAAB', parts: ['5.8', '6.6'], expected: { value: '12.4000000000' } }],
     });
   });
 

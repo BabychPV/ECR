@@ -165,7 +165,7 @@ public sealed partial class PatchCellsTests
     {
         RoutedTable(requiredColumnId: 12, routing: true);
 
-        var response = await Handler().HandleAsync(MonthRequest(new PatchCell("Category", null)), CancellationToken.None);
+        var response = await Handler().HandleAsync(MonthRequest(new PatchCell("Category", null, Expected: new ExpectedCellValue("Engine"))), CancellationToken.None);
 
         Assert.Equal(1, response.AppliedCells);
         var warning = Assert.Single(response.Validation, m => m.RuleCode == "ECR-CALC-0437");
@@ -189,7 +189,7 @@ public sealed partial class PatchCellsTests
         // Правило збігається лише на значеннях власника (статус 77, Category Engine); вимога — Fuel, не ключ.
         RoutedTable(requiredColumnId: FuelColumnId, routing: true);
 
-        var response = await Handler().HandleAsync(MonthRequest(new PatchCell("Fuel", null)), CancellationToken.None);
+        var response = await Handler().HandleAsync(MonthRequest(new PatchCell("Fuel", null, Expected: new ExpectedCellValue("Diesel"))), CancellationToken.None);
 
         var warning = Assert.Single(response.Validation, m => m.RuleCode == "ECR-CALC-0437");
         Assert.Equal("Fuel", warning.ColumnCode);
