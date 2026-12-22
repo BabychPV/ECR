@@ -19,6 +19,7 @@ public sealed partial class MethodologyRegistryReadsTests
     [InlineData("REGFIELD(REGFIND('{FUEL}', 'F1'), 'FACTOR')", true)]
     [InlineData("REGFIELD(@FUEL, 'FACTOR')", false)]
     [InlineData("REGFIELD(@FUEL, 'FACTOR')", true)]
+    [InlineData("REGFIELD(@FUEL, 'GROUP.WEIGHT')", true)]
     public async Task Later_library_version_is_recorded_for_its_importers(string expression, bool changedAfterRun)
     {
         var w = await ArrangeAsync(MethodologyEngine.Formulas, "!LIBF * 1", "1");
@@ -43,13 +44,17 @@ public sealed partial class MethodologyRegistryReadsTests
         Assert.False(await StaleAsync(w));
         await PublishFormulasAsync(provider, library);
 
-        Assert.Equal([w.Code("FUEL")], await RecordedAsync(w, w.VersionId));
+        // An entry of the caller can belong to every registry its run loads: FUEL refers to GROUP.
+        Assert.Equal(
+            expression.Contains('@', StringComparison.Ordinal) ? [w.Code("FUEL"), w.Code("GROUP")] : [w.Code("FUEL")],
+            (await RecordedAsync(w, w.VersionId)).Order(StringComparer.Ordinal));
         Assert.Equal(changedAfterRun, await StaleAsync(w));
 
         // The same publication again adds nothing.
         await PublishFormulasAsync(provider, library);
+        var recorded = await RecordedAsync(w, w.VersionId);
         await using var check = w.Builder.CreateContext();
-        Assert.Equal(1, await check.RegistryUses.CountAsync(u => u.SourceKind == 1 && u.SourceId == w.VersionId));
+        Assert.Equal(recorded.Count, await check.RegistryUses.CountAsync(u => u.SourceKind == 1 && u.SourceId == w.VersionId));
     }
 
     /// <summary>A current result of the importer for the document month; returns the start of its run.</summary>
