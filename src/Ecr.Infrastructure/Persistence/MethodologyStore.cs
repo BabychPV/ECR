@@ -385,6 +385,7 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
                 (s, e) => new { s.SubstanceEntryId, e.Code, e.RegistryDefId })
             .OrderBy(p => p.SubstanceEntryId)
             .Take(MaxChildren)
+            .TagWith(RegistryReadTags.SubstanceCodes)
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
@@ -408,6 +409,7 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
                 .AsNoTracking()
                 .Where(v => entryIds.Contains(v.RegistryEntryId) && fieldIds.Contains(v.RegistryFieldDefId))
                 .Select(v => new { v.RegistryEntryId, v.ValueString, v.ValueNumeric })
+                .TagWith(RegistryReadTags.SubstanceCodes)
                 .ToListAsync(ct)
                 .ConfigureAwait(false);
 
