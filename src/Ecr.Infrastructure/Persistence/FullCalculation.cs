@@ -12,8 +12,8 @@ namespace Ecr.Infrastructure.Persistence;
 /// <para>
 /// There are two readings, because a run may not say whether it was full, and the two users pay differently for a mistake.
 /// <see cref="Since"/> is strict: unknown is <c>NULL</c>. It is for the opened months, where the wrong answer it prefers is one more
-/// calculation. <see cref="SinceOrAssumed"/> is lenient: it always has a moment. It is for the staleness marks, where the wrong answer
-/// it prefers is a missing mark on a month with an old run; the strict one would mark every month whose run recorded no scope.
+/// calculation. <see cref="SinceOrAssumed"/> is lenient: it always has a moment and never reads the scope. It is for the staleness marks:
+/// the strict one would mark every month whose run recorded no scope.
 /// </para>
 /// <para>
 /// Full is a run that recorded the scope <see cref="ModuleProfile.DocumentInputsScope"/>. A run of one sheet is not full: the other
@@ -22,7 +22,8 @@ namespace Ecr.Infrastructure.Persistence;
 /// </para>
 /// <para>
 /// ⚠ A document run skips approved sheets and does not record that, so the scope does not know it. The caller of the strict reading
-/// covers it: a sheet returned to work brings the time of its approval (<see cref="Ecr.Application.Ports.ReturnedSheet"/>).
+/// covers it: a sheet returned to work brings the time of its approval (<see cref="Ecr.Application.Ports.ReturnedSheet"/>). The lenient
+/// reading needs nothing: such a run carried the approved results over and has <c>InputsAsOfUtc</c>.
 /// </para>
 /// </remarks>
 internal static class FullCalculation
@@ -39,18 +40,10 @@ internal static class FullCalculation
         """;
 
     /// <summary>
-    /// Lenient, SQL: <see cref="Since"/>, then <c>InputsAsOfUtc</c> (the run carried older results over), then the start of the run.
+    /// Lenient, SQL: <c>InputsAsOfUtc</c> if the run carried older results over, otherwise the start of the run.
     /// </summary>
-    /// <remarks>
-    /// Without <c>InputsAsOfUtc</c> both remaining answers are the start of the run, so it is asked first: the profile, a large text, is
-    /// read only for a run that carried results over.
-    /// </remarks>
     /// <param name="run">As in <see cref="Since"/>.</param>
-    public static string SinceOrAssumed(string run) => $"""
-        COALESCE(CASE WHEN {run}.InputsAsOfUtc IS NULL THEN {run}.StartedAt END,
-                 {Since(run)},
-                 {run}.InputsAsOfUtc)
-        """;
+    public static string SinceOrAssumed(string run) => $"COALESCE({run}.InputsAsOfUtc, {run}.StartedAt)";
 
     /// <summary>
     /// Current runs with the moment of <see cref="SinceOrAssumed"/>, to be joined into a LINQ query. The same SQL text, so the two
