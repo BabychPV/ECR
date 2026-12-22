@@ -83,20 +83,34 @@ test('yearPageAfterJob: a job that wrote only November (February, December) show
   await page.waitForTimeout(3_000);
   const loaded = loads;
 
-  let value = 20;
-  for (const month of [11, 2, 12]) {
-    value += 1;
-    const input = await cell(page, `Input ${two(month)}`, 0);
-    await input.click();
+  const recalculated = page.locator('[data-recalc-status="succeeded"]');
+  const edit = async (month: number, value: number): Promise<void> => {
+    await (await cell(page, `Input ${two(month)}`, 0)).click();
     await page.keyboard.type(String(value));
     await page.keyboard.press('Enter');
-    // The person goes on typing while the job runs: the unfinished text stays.
-    const next = await cell(page, `Input ${two(month === 11 ? 2 : 11)}`, 1);
-    await next.click();
-    await page.keyboard.type('77');
-    await expect(await cell(page, `Result ${two(month)}`, 1), `month ${String(month)}: the result of the job`).toHaveText(new RegExp(`^${String(value * 2)}(\\.0+)?$`), { timeout: 45_000 });
-    await expect(page.locator('revo-grid .edit-input-wrapper input').first(), 'the text being typed').toHaveValue('77');
-    await page.keyboard.press('Escape');
+  };
+  const shows = (value: number): RegExp => new RegExp(`^${String(value)}(\\.0+)?$`);
+
+  // November, February, December: the number comes by itself.
+  for (const [month, value] of [[11, 21], [2, 22], [12, 23]] as const) {
+    await edit(month, value);
+    await expect(await cell(page, `Result ${two(month)}`, 1), `month ${String(month)}: the result of the job`).toHaveText(shows(value * 2), { timeout: 45_000 });
+    await expect(recalculated).toBeVisible({ timeout: 15_000 });
   }
+
+  // The person goes on typing while the job runs: new rows wait for the editor (a redraw would lose the text), and until then nothing says
+  // «Recalculated» over the old number. The editor closes - the number is there.
+  const settled = page.waitForResponse((response) => response.url().includes('/settle') && response.ok(), { timeout: 60_000 });
+  await edit(11, 31);
+  await (await cell(page, 'Input 02', 1)).click();
+  await page.keyboard.type('77');
+  await settled;
+  await page.waitForTimeout(1_500);
+  await expect(page.locator('revo-grid .edit-input-wrapper input').first(), 'the text being typed').toHaveValue('77');
+  await expect(await cell(page, 'Result 11', 1)).toHaveText(shows(42));
+  await expect(recalculated, '«Recalculated» over the old number').toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(await cell(page, 'Result 11', 1), 'the number after the editor has closed').toHaveText(shows(62), { timeout: 5_000 });
+  await expect(recalculated).toBeVisible();
   expect(loads, 'the page was not reloaded').toBe(loaded);
 });
