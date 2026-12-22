@@ -290,16 +290,19 @@ public sealed class DependentMonthsApiTests(SqlServerFixture sql)
     /// the first month of the year) can be neither changed nor cleared, from any month - also when no formula reads it.
     /// The grid sends edit, paste and undo through this same request (origin <c>UserEdit</c>).
     /// </summary>
-    /// <param name="approvedMonth">1 - the month that stores the value; 2 - another month; the edit comes from month 10.</param>
+    /// <param name="approvedMonth">1 - the month that stores the value; 2 - another month.</param>
     /// <param name="clear">Clear the value instead of changing it.</param>
+    /// <param name="view">The month the edit is sent from: 10, or 1 (the month that stores the value).</param>
     [Theory]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "fx-shared-value-edit-in-approved-month")]
-    [InlineData(1, false)]
-    [InlineData(1, true)]
-    [InlineData(2, false)]
-    [InlineData(2, true)]
-    public async Task Approved_month_blocks_a_shared_value_that_nothing_reads(int approvedMonth, bool clear)
+    [InlineData(1, false, View)]
+    [InlineData(1, true, View)]
+    [InlineData(2, false, View)]
+    [InlineData(2, true, View)]
+    [InlineData(2, false, Anchor)]
+    [InlineData(1, true, Anchor)]
+    public async Task Approved_month_blocks_a_shared_value_that_nothing_reads(int approvedMonth, bool clear, int view)
     {
         var s = await ArrangeAsync().ConfigureAwait(true);
         using var app = Boot();
@@ -307,7 +310,7 @@ public sealed class DependentMonthsApiTests(SqlServerFixture sql)
         await ExpectAsync(app, HttpStatusCode.OK, PatchAsync(client, s, (Free, 5m))).ConfigureAwait(true);
         await SetStatusAsync(s, approvedMonth, DocumentStatus.Approved).ConfigureAwait(true);
 
-        using var response = await PatchValueAsync(client, s, Free, clear ? null : "6").ConfigureAwait(true);
+        using var response = await PatchValueAsync(client, s, Free, clear ? null : "6", view).ConfigureAwait(true);
 
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
         Assert.Equal([(Anchor, 5m)], await StoredAsync(s, Free).ConfigureAwait(true));
@@ -329,15 +332,20 @@ public sealed class DependentMonthsApiTests(SqlServerFixture sql)
         Assert.Equal([(Anchor, 6m)], await StoredAsync(s, Free).ConfigureAwait(true));
     }
 
-    /// <summary>PATCH of one cell of the first row from view 209910; <c>null</c> clears the cell.</summary>
-    private static async Task<HttpResponseMessage> PatchValueAsync(HttpClient client, Scenario s, string alias, string? value)
+    /// <summary>PATCH of one cell of the first row sent from month <paramref name="view"/>; <c>null</c> clears the cell.</summary>
+    private static async Task<HttpResponseMessage> PatchValueAsync(
+        HttpClient client, Scenario s, string alias, string? value, int view = View)
     {
         string version;
+        long instanceId;
         await using (var db = s.Builder.CreateContext())
         {
-            var rowId = s.Doc.RowIds[0];
+            instanceId = await db.TableInstances.AsNoTracking()
+                .Where(i => i.DocumentId == s.Doc.DocumentId && i.PeriodKeyValue == view && i.TableDefId == s.Doc.TableDefId)
+                .Select(i => i.Id).SingleAsync().ConfigureAwait(false);
+            var rowKey = s.RowKeys[0];
             version = Convert.ToBase64String(await db.TableRows.AsNoTracking()
-                .Where(r => r.PeriodKeyValue == View && r.Id == rowId)
+                .Where(r => r.PeriodKeyValue == view && r.TableInstanceId == instanceId && r.RowKeyValue == rowKey)
                 .Select(r => r.RowVersion).SingleAsync().ConfigureAwait(false));
         }
 
@@ -345,8 +353,8 @@ public sealed class DependentMonthsApiTests(SqlServerFixture sql)
             new Uri($"/api/v1/documents/{s.Doc.DocumentId.ToString(CultureInfo.InvariantCulture)}/cells", UriKind.Relative),
             new
             {
-                tableInstanceId = s.Doc.TableInstanceId,
-                periodKey = View,
+                tableInstanceId = instanceId,
+                periodKey = view,
                 origin = "UserEdit",
                 rows = new[]
                 {
