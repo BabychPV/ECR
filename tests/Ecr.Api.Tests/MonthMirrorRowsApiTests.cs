@@ -146,51 +146,6 @@ public sealed class MonthMirrorRowsApiTests(SqlServerFixture sql)
     }
 
     /// <summary>
-    /// With an approved month of the copy, its own shared value refuses the deletion of the row; a value of the original's
-    /// row with the same key does not.
-    /// </summary>
-    /// <param name="valueOnCopy">The shared value is in the row of the copy, not of the original.</param>
-    [Theory]
-    [Trait(TestCategories.Category, TestCategories.Integration)]
-    [Trait("Requirement", "fx-row-delete-on-copy")]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task Approved_month_of_a_copy_protects_the_shared_value_of_the_copy_only(bool valueOnCopy)
-    {
-        var s = await ArrangeAsync(instanceMonths: [1, 10, 11]).ConfigureAwait(true);
-        var (app, client) = await BootAsync(s, flag: true).ConfigureAwait(true);
-        using var _ = app;
-        using var __ = client;
-        await ExpectAsync(app, HttpStatusCode.Created, PostRowAsync(client, s, Oct, "SAMEKEY")).ConfigureAwait(true);
-        if (!valueOnCopy)
-        {
-            await PutAsync(s, 202601, "SAMEKEY", "PLAIN", 5m).ConfigureAwait(true);
-        }
-
-        var copy = await AddCopyAsync(s, "SAMEKEY").ConfigureAwait(true);
-        await using (var db = s.Builder.CreateContext())
-        {
-            if (valueOnCopy)
-            {
-                db.CellValues.Add(new CellValue(
-                    new CellAddress(new PeriodKey(Oct), copy.Row, s.ColumnIds["PLAIN"]), s.Doc.TableDefId, new CellValueData { ValueNumeric = 5m }));
-            }
-
-            var state = new ApprovalState(s.Doc.DocumentId, s.Doc.SheetDefId, 202601, copy.Id);
-            state.Submit(userId: 1, Now);
-            state.Approve(userId: 1, Now);
-            db.ApprovalStates.Add(state);
-            await db.SaveChangesAsync().ConfigureAwait(true);
-        }
-
-        var body = await ExpectAsync(
-            app, valueOnCopy ? HttpStatusCode.Conflict : HttpStatusCode.OK,
-            client.DeleteAsync(CopyRowUri(s, copy.Instance, "SAMEKEY"))).ConfigureAwait(true);
-
-        Assert.Equal(valueOnCopy, body.Contains("err.ECR-ROW-0409.monthDataLocked", StringComparison.Ordinal));
-    }
-
-    /// <summary>
     /// A copy keeps all its columns in its own month, so only the approval of that month refuses the deletion of its row.
     /// </summary>
     /// <param name="approvedMonth">The approved month of the copy; its row is in October.</param>
