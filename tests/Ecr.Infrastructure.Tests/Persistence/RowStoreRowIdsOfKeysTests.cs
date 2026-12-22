@@ -76,6 +76,37 @@ public sealed class RowStoreRowIdsOfKeysTests(SqlServerFixture sql, ITestOutputH
     }
 
     /// <summary>
+    /// SQL compares keys with the column collation (case and trailing spaces ignored), the wanted triples are ordinal: two spellings of
+    /// one key join the same row twice. The answer must hold the row once, and equal the whole-period read for both spellings.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "perf-issues-year-panel-1s")]
+    public async Task Two_spellings_of_one_key_do_not_break_the_read_and_match_the_whole_period_answer()
+    {
+        var builder = new TestDocumentBuilder(sql.ConnectionString);
+        var doc = await builder.BuildAsync(periodKey: 202609, rowMode: TableRowMode.Dynamic, rowCount: 3, ct: CancellationToken.None);
+        await using var db = builder.CreateContext();
+        var loader = new BulkCellLoader(sql.ConnectionString, 1000);
+        var store = new RowStore(db, loader, new FixedClock());
+        var key = (await store.GetRowIdsAsync(doc.TableInstanceId, doc.PeriodKey, CancellationToken.None)).Keys.First();
+        var instances = new Dictionary<int, IReadOnlyList<long>> { [doc.PeriodKey.Value] = [doc.TableInstanceId] };
+        RowKeyWant[] wanted =
+        [
+            new(doc.PeriodKey.Value, doc.TableInstanceId, key),
+            new(doc.PeriodKey.Value, doc.TableInstanceId, key.ToLowerInvariant()),
+            new(doc.PeriodKey.Value, doc.TableInstanceId, key + " "),
+        ];
+
+        var keyed = await store.GetRowIdsOfKeysAsync(instances, wanted, CancellationToken.None);
+        var whole = await store.GetRowIdsOfPeriodsAsync(instances, CancellationToken.None);
+
+        Assert.Equal(Describe(Restrict(whole, wanted)), Describe(keyed));
+        Assert.Equal([key], keyed[doc.PeriodKey.Value][doc.TableInstanceId].Keys);
+    }
+
+    /// <summary>
     /// The archive is asked only when the period has NO hot live row at all. "No hot row with the wanted key" is not "no hot rows":
     /// a stale archive copy of a key must not appear in a hot period.
     /// </summary>

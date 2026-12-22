@@ -65,8 +65,13 @@ public sealed class GetCalculationIssuesYearRowKeysTests
         if (yearLayout)
         {
             Assert.Contains(after.Items, i => i.Columns is not null);
+            // The rule code and the columns to fill are what users read: both are compared above and must exist.
+            Assert.Contains(after.Items, i => i.RuleCode is not null);
+            Assert.All(after.Items.Where(i => i.Columns is not null), i => Assert.NotNull(i.RuleCode));
             if (!sheetCopy)
             {
+                Assert.Contains(after.Items, i => i is { RowKey: World.OnlyAnchor, MonthNumber: 1, RuleCode: not null });
+                Assert.Contains(after.Items, i => i is { RowKey: World.OnlyAnchor, MonthNumber: 2, RuleCode: null });
                 Assert.Contains(after.Items, i => i.Columns is null && i.Kind == ICalculationIssueStore.CategoryRuleRejected);
                 // The row that exists only in the anchor month: resolved in the anchor, not in February.
                 Assert.Contains(after.Items, i => i is { RowKey: World.OnlyAnchor, MonthNumber: 1, Columns: not null });
@@ -279,6 +284,8 @@ public sealed class GetCalculationIssuesYearRowKeysTests
             var methodologies = Substitute.For<IMethodologyStore>();
             methodologies.GetPublishedVersionsOfAsync(Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>()).Returns([version]);
             methodologies.GetRulesAsync(2, Arg.Any<CancellationToken>()).Returns(rules);
+            methodologies.GetRulesOfVersionsAsync(Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>())
+                         .Returns(call => (IReadOnlyList<MethodologyRule>)[.. rules.Where(_ => call.ArgAt<IReadOnlyCollection<int>>(0).Contains(2))]);
             methodologies.GetFormulasAsync(2, Arg.Any<CancellationToken>()).Returns(formulas);
             methodologies.GetCategoryRuleAsync(2, Arg.Any<CancellationToken>()).Returns("!ECW_Location");
             methodologies.GetLibraryContentsAsync(2, Arg.Any<DateOnly>(), Arg.Any<CancellationToken>())
