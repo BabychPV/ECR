@@ -126,6 +126,19 @@ describe('usePagedSlice (DESIGN §1/§6)', () => {
     expect(result.current.data?.rows).toHaveLength(Total);
   });
 
+  it('StrictMode (dev, e2e stand): the effect re-run does not leave the page loader disposed - a jump still reads its pages', async () => {
+    server();
+    const c = client();
+    const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={c}>{children}</QueryClientProvider>;
+    const { result } = renderHook(() => usePagedSlice(1, At.tableInstanceId, At.periodKey), { wrapper, reactStrictMode: true });
+    await waitFor(() => expect(result.current.data).toBeDefined());
+
+    act(() => result.current.onViewport(950, 999));
+
+    await waitFor(() => expect(result.current.data?.rows[975]?.rowKey).toBe('r975'));
+    expect(pageReads().some((url) => url.includes('rows?from=900&count=100&rowset=t1'))).toBe(true);
+  });
+
   it('R6: a recalculation re-read marks pages stale; the visible page is read again, off-screen ones wait for scroll-back', async () => {
     let scale = 1;
     server({ scale: () => scale });
