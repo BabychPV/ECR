@@ -5,6 +5,8 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cancelAutosave, holdRejectedEdits, resetFailedSaves, scheduleAutosave, useDocumentPending } from '../autosave';
 import { buildRequest, patchCells } from '../cellPatchRequest';
 import { peekLostEdits, recordLostEdits } from '../lostEdits';
+import { planRestore } from '../restoreEdits';
+import type { TableSliceDto } from '@/api/types';
 import { putPendingEdit, putPendingEdits, resetPending } from '../pendingStore';
 import type { PendingEdit } from '../useCellPatch';
 
@@ -57,6 +59,10 @@ let endRequests: (() => void)[] = [];
 
 /** Opens the document; no request answers during the test - it stays in flight. */
 function open(documentId: number): ReturnType<typeof vi.fn> {
+  return openPage(documentId).fetchMock;
+}
+
+function openPage(documentId: number): { fetchMock: ReturnType<typeof vi.fn>; unmount: () => void } {
   const fetchMock = vi.fn(
     (..._args: unknown[]) =>
       new Promise<Response>((_resolve, reject) => {
@@ -68,9 +74,9 @@ function open(documentId: number): ReturnType<typeof vi.fn> {
   const wrapper = ({ children }: { children: ReactNode }): JSX.Element => (
     <QueryClientProvider client={client}>{children}</QueryClientProvider>
   );
-  renderHook(() => useDocumentPending(documentId, Owner), { wrapper });
+  const { unmount } = renderHook(() => useDocumentPending(documentId, Owner), { wrapper });
 
-  return fetchMock;
+  return { fetchMock, unmount };
 }
 
 function beforeUnload(): Event {
@@ -252,6 +258,15 @@ describe('AC-D: the answer after leaving is seen by nobody, so the edit leaves a
     expect(peekLostEdits(Owner)?.unconfirmed).toBeUndefined();
   });
 
+  it('the login redirect and `pagehide` write the same edits: the number of lost ones does not grow', () => {
+    open(1);
+    putPendingEdits(4, PeriodKey, hugeBatch().slice(0, 640));
+    recordLostEdits(Owner, '/documents/1');
+    leave();
+
+    expect(peekLostEdits(Owner, 1)?.count).toBe(640);
+  });
+
   it('the same page came back from bfcache: its edits are in memory, the trace is erased', () => {
     open(1);
     putPendingEdit(4, PeriodKey, edit);
@@ -262,6 +277,64 @@ describe('AC-D: the answer after leaving is seen by nobody, so the edit leaves a
     window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true }));
 
     expect(peekLostEdits(Owner)).toBeNull();
+  });
+
+  /** The page leaves with this edit and the next one starts in the same tab. */
+  function leaveWith(documentId: number, edits: readonly PendingEdit[]): void {
+    const { unmount } = openPage(documentId);
+    putPendingEdits(4, PeriodKey, edits);
+    leave();
+    unmount();
+    resetPending();
+  }
+
+  const values = (documentId: number): unknown[] =>
+    peekLostEdits(Owner, documentId)?.slices.flatMap((slice) => slice.edits.map((item) => item.value)) ?? [];
+
+  it('an unanswered trace stays when the page is left again - in the same document and in another one', () => {
+    leaveWith(1, [edit]);
+    leaveWith(96, [{ ...edit, value: 96 }]);
+    leaveWith(1, [{ ...edit, rowKey: 'r2', value: 6 }]);
+
+    // ⛔ Mutation: one trace per user, or replace instead of merge - 5 is gone without a word.
+    expect(values(1)).toEqual([6, 5]);
+    expect(values(96)).toEqual([96]);
+  });
+
+  it('the same cell typed again: the newest value replaces the unanswered one', () => {
+    leaveWith(1, [edit]);
+    leaveWith(1, [{ ...edit, value: 6 }]);
+
+    expect(values(1)).toEqual([6]);
+  });
+
+  it('at the bound the newest 500 values are kept, and the trace says how many did not fit', () => {
+    leaveWith(1, hugeBatch().slice(0, 500));
+    leaveWith(1, [{ ...edit, value: 6 }]);
+
+    const trace = peekLostEdits(Owner, 1);
+    expect(values(1)).toHaveLength(500);
+    expect(values(1)[0]).toBe(6);
+    expect(trace?.count).toBe(501);
+  });
+
+  it('a value typed over the one in flight is not a conflict with the own save', () => {
+    openPage(1);
+    putPendingEdit(4, PeriodKey, { ...edit, before: 3 });
+    scheduleAutosave();
+    vi.runOnlyPendingTimers();
+    putPendingEdit(4, PeriodKey, { ...edit, before: 3, value: 9 });
+    leave();
+
+    const plan = (cell: number) =>
+      planRestore(
+        peekLostEdits(Owner, 1)?.slices ?? [],
+        () => ({ columns: [], rows: [{ rowKey: 'r1', rowVersion: 'v2', cells: { C1: cell } }] }) as unknown as TableSliceDto,
+      );
+
+    // The own save (5) landed: 9 goes on top of it. Someone else's 7: the person decides.
+    expect(plan(5).applied.map((item) => [item.edit.value, item.edit.baseVersion])).toEqual([[9, 'v2']]);
+    expect(plan(7).conflicts.map((item) => [item.edit.value, item.currentValue])).toEqual([[9, 7]]);
   });
 
   it('nothing unsaved: leaving writes no trace', () => {
