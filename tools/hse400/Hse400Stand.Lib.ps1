@@ -101,6 +101,8 @@ function Invoke-Hse400Ok {
     param([Parameter(Mandatory)][string]$Method, [Parameter(Mandatory)][string]$Path, $Body = $null, [int[]]$Ok = @(200, 201, 202, 204))
     $r = Invoke-Hse400 -Method $Method -Path $Path -Body $Body
     if ($Ok -notcontains $r.Status) {
+        $conflict = Get-EcrCellConflict $r
+        if ($conflict) { throw "$Method ${Path}: $conflict" }
         $t = [string]$r.Text
         throw ("{0} {1} -> HTTP {2} {3} {4}" -f $Method, $Path, $r.Status, (Get-EcrErrorCode $r), $t.Substring(0, [Math]::Min(700, $t.Length)))
     }

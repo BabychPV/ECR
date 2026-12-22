@@ -223,7 +223,8 @@ function Invoke-LandStaleCall {
 
 function Send-LandStaleRows {
     <# PATCH cells порціями; відхилену порцію повторює по одному рядку. Повертає @{ Done; Failed; DoneKeys }. #>
-    param([int]$DocumentId, [int]$PeriodKey, [long]$TableInstanceId, $Rows, [int]$ChunkRows, [double]$PaceSeconds)
+    param([int]$DocumentId, [int]$PeriodKey, [long]$TableInstanceId, $Rows, $Slice, [int]$ChunkRows, [double]$PaceSeconds)
+    Add-EcrExpectedValue -Rows $Rows -Slice $Slice
     $done = 0; $failed = 0
     $doneKeys = New-Object System.Collections.Generic.HashSet[string]
     $all = $Rows.ToArray()   # List[object] (не @($Rows): PowerShell 5.1 дає «Argument types do not match»)
@@ -231,12 +232,14 @@ function Send-LandStaleRows {
         $chunk = @($all[$i..([Math]::Min($i + $ChunkRows - 1, $all.Count - 1))])
         $cellsUrl = "/api/v1/documents/$DocumentId/cells"
         $r = Invoke-LandStaleCall -Method PATCH -Path $cellsUrl -PaceSeconds $PaceSeconds -Body @{ origin = 'UserEdit'; periodKey = $PeriodKey; tableInstanceId = $TableInstanceId; rows = $chunk }
+        $conflict = Get-EcrCellConflict $r "$done row(s) of this table and the tables before it"; if ($conflict) { throw "document $DocumentId, period ${PeriodKey}: $conflict" }
         if ($r.Status -eq 200) {
             foreach ($row in $chunk) { $done++; [void]$doneKeys.Add([string]$row.rowKey) }
             continue
         }
         foreach ($one in $chunk) {
             $r1 = Invoke-LandStaleCall -Method PATCH -Path $cellsUrl -PaceSeconds $PaceSeconds -Body @{ origin = 'UserEdit'; periodKey = $PeriodKey; tableInstanceId = $TableInstanceId; rows = @($one) }
+            $conflict = Get-EcrCellConflict $r1 "$done row(s) of this table and the tables before it"; if ($conflict) { throw "document $DocumentId, period ${PeriodKey}: $conflict" }
             if ($r1.Status -eq 200) { $done++; [void]$doneKeys.Add([string]$one.rowKey) } else { $failed++ }
         }
     }
@@ -322,7 +325,7 @@ function Invoke-LandStaleMove {
                     $item = [pscustomobject]@{
                         Document = $doc; Period = $period; Sheet = $sheet; From = $m.From; To = $m.To
                         SourceTi = [long]$src.tableInstanceId; TargetTi = [long]$dst.tableInstanceId
-                        State = [string]$states[$sheet]; Plan = $plan
+                        State = [string]$states[$sheet]; Plan = $plan; SourceSlice = $sg.Json; TargetSlice = $tg.Json
                     }
                     $work.Add($item)
                     $res.Pairs++
@@ -362,7 +365,7 @@ function Invoke-LandStaleMove {
             $plan = $w.Plan
             $okKeys = New-Object System.Collections.Generic.HashSet[string]
             if ($plan.Rows.Count -gt 0) {
-                $s = Send-LandStaleRows -DocumentId $w.Document -PeriodKey $w.Period -TableInstanceId $w.TargetTi -Rows $plan.Rows -ChunkRows $ChunkRows -PaceSeconds $PaceSeconds
+                $s = Send-LandStaleRows -DocumentId $w.Document -PeriodKey $w.Period -TableInstanceId $w.TargetTi -Rows $plan.Rows -Slice $w.TargetSlice -ChunkRows $ChunkRows -PaceSeconds $PaceSeconds
                 $res.RowsWritten += $s.Done; $res.RowsFailed += $s.Failed
                 $okKeys = $s.DoneKeys
                 & $Log "  doc $($w.Document) / $($w.Period) / $($w.To): записано рядків $($s.Done), відхилено $($s.Failed)"
@@ -377,7 +380,7 @@ function Invoke-LandStaleMove {
                     $cellCount += $cells.Count
                 }
                 if ($clearRows.Count -gt 0) {
-                    $s2 = Send-LandStaleRows -DocumentId $w.Document -PeriodKey $w.Period -TableInstanceId $w.SourceTi -Rows $clearRows -ChunkRows $ChunkRows -PaceSeconds $PaceSeconds
+                    $s2 = Send-LandStaleRows -DocumentId $w.Document -PeriodKey $w.Period -TableInstanceId $w.SourceTi -Rows $clearRows -Slice $w.SourceSlice -ChunkRows $ChunkRows -PaceSeconds $PaceSeconds
                     $res.ClearFailed += $s2.Failed
                     if ($s2.Failed -eq 0) { $res.CellsCleared += $cellCount }
                     & $Log "  doc $($w.Document) / $($w.Period) / $($w.From): стерто в джерелі рядків $($s2.Done), відхилено $($s2.Failed)"
