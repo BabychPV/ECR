@@ -315,6 +315,37 @@ public sealed partial class PermitRuntimeRowsTests(SqlServerFixture sql)
         Assert.All(replacement.RowEntryIds, id => Assert.Contains($"P{id}", keys));
     }
 
+    /// <summary>
+    /// fx-permit-row-journal: a row that a permit adds is in the row journal, like a row added by a person or a collection:
+    /// once when the sheet is opened, and once for each row a refresh adds.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task Row_added_by_a_permit_is_in_the_row_journal()
+    {
+        var scene = await ArrangeAsync();
+        await using var _ = scene.H;
+        await using (var db = scene.NewContext())
+        {
+            await NewStore(db, permits: true).EnsureTableInstancesAsync(scene.DocumentId, January, default);
+        }
+
+        var opened = scene.Permit.RowEntryIds.Select(id => $"P{id}").Order(StringComparer.Ordinal).ToList();
+        Assert.Equal(opened, await scene.PermitRowsInJournalAsync());
+
+        var replacement = await scene.H.SeedPermitAsync(
+            Type, $"N4{_tag}", "Site A", new DateOnly(2026, 1, 15), null, true, ("NEW1", 1m, null), ("NEW2", 2m, "x"));
+        await RefreshAsync(scene);
+
+        // A second refresh adds nothing, so it journals nothing.
+        await RefreshAsync(scene);
+
+        Assert.Equal(
+            opened.Concat(replacement.RowEntryIds.Select(id => $"P{id}")).Order(StringComparer.Ordinal),
+            await scene.PermitRowsInJournalAsync());
+    }
+
     private async Task SetPermitLimitAsync(Scene scene, long rowEntryId, decimal limit)
     {
         var type = (await scene.H.Types.Permits.FindByCodeAsync(Type, default))!;
@@ -475,6 +506,20 @@ public sealed partial class PermitRuntimeRowsTests(SqlServerFixture sql)
             return await db.Database.SqlQuery<int>($"""
                 SELECT COUNT(*) AS Value FROM aud.CellChange WHERE DocumentId = {DocumentId} AND Origin = N'Permit'
                 """).SingleAsync();
+        }
+
+        /// <summary>Keys of the rows journalled as added by a permit; the journal entry must point at the row itself.</summary>
+        public async Task<List<string>> PermitRowsInJournalAsync()
+        {
+            await using var db = NewContext();
+            var keys = await db.Database.SqlQuery<string>($"""
+                SELECT rc.RowKey AS Value
+                FROM aud.RowChange rc
+                JOIN doc.TableRow r ON r.PeriodKey = rc.PeriodKey AND r.Id = rc.TableRowId
+                                   AND r.TableInstanceId = rc.TableInstanceId AND r.RowKey = rc.RowKey
+                WHERE rc.DocumentId = {DocumentId} AND rc.Origin = N'Permit' AND rc.Action = 1
+                """).ToListAsync();
+            return [.. keys.Order(StringComparer.Ordinal)];
         }
 
         public async Task ExecuteAsync(string text)
