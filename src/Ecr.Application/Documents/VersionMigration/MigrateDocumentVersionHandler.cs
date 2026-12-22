@@ -326,7 +326,11 @@ public sealed class MigrateDocumentVersionHandler(
 
     // fx-migration-rowchange-audit: the recalculation of documents whose rows the migration removed, added or restored.
     // `null` (direct constructor in tests) - nothing is queued for rows.
-    ICalculationTrigger? calculation = null)
+    ICalculationTrigger? calculation = null,
+
+    // fx-binding-change-marks-months: a submitted or approved sheet whose bindings differ counts as touched. `null` (direct constructor in
+    // tests) - bindings are not compared.
+    ICalculationBindingStore? bindings = null)
 {
     private readonly bool _fromMonthEnabled = migrationOptions?.FromMonthEnabled ?? false;
 
@@ -1163,6 +1167,8 @@ public sealed class MigrateDocumentVersionHandler(
                 await structureGate.EnterStructureAsync(id, exclusive: true, innerCt).ConfigureAwait(false);
             }
 
+            await RequireSameBindingsAsync(current, target.Id, planned.Plan, planned.LockedSheets, innerCt).ConfigureAwait(false);
+
             var (dto, plan, extended) = (planned.Dto, planned.Plan, planned.Extended);
 
             // ⛔ Усе нижче (аудит, мапінги збору) може відмовити й відкочується разом з T2 — до перемикання версії.
@@ -1683,6 +1689,7 @@ public sealed class MigrateDocumentVersionHandler(
         IReadOnlyList<string> ForeignKeys,
         ExtendedMappingRemap Extended,
         IReadOnlyList<HeaderLookupValueRow> LookupRows,
+        IReadOnlySet<int> LockedSheets,
         int AssignmentConflicts = 0,
         bool YearTransition = false);
 
@@ -1777,7 +1784,16 @@ public sealed class MigrateDocumentVersionHandler(
             }
         }
 
-        var locked = ClassifyLocked(scope, plan, from, AnchorWrittenSheets(anchorFill, plan, to));
+        // fx-binding-change-marks-months: other bindings - other numbers on a sheet that is already approved. First in the report: they are the
+        // reason of the refusal and the list has a limit.
+        var differentBindings = await LockedBindingDifferencesAsync(scope, plan, from, to, sourceVersionId, target.Id, ct).ConfigureAwait(false);
+        if (differentBindings.Count > 0)
+        {
+            plan = plan with { Items = [.. differentBindings.Select(d => d.Item), .. plan.Items] };
+        }
+
+        var locked = ClassifyLocked(
+            scope, plan, from, AnchorWrittenSheets(anchorFill, plan, to), differentBindings.Select(d => d.SourceSheetDefId).ToHashSet());
         if (locked.Affected > 0)
         {
             refusals.Add("sheetsLocked");
@@ -1982,7 +1998,7 @@ public sealed class MigrateDocumentVersionHandler(
 
         return new PlannedMigration(
             dto, plan, foreignKeys, extendedPlan.Remap with { CollectionMappingIds = collectionPlan.RemapIds }, lookup.Rows,
-            assignmentConflicts, yearTransition);
+            (scope.LockedSheetRefs ?? []).Select(l => l.SheetDefId).ToHashSet(), assignmentConflicts, yearTransition);
     }
 
     /// <summary>
@@ -2151,9 +2167,71 @@ public sealed class MigrateDocumentVersionHandler(
         return result;
     }
 
+    /// <summary>Differences of bindings on the sheets that are submitted or approved; without such sheets nothing is read.</summary>
+    private async Task<IReadOnlyList<VersionMigrationBindingDifference>> LockedBindingDifferencesAsync(
+        VersionMigrationScope scope, VersionMigrationPlan plan, TemplateVersionSnapshot from, TemplateVersionSnapshot to, int sourceVersionId,
+        int targetVersionId, CancellationToken ct)
+    {
+        if (bindings is null || scope.LockedSheetRefs is not { Count: > 0 } lockedRefs)
+        {
+            return [];
+        }
+
+        var lockedSheets = lockedRefs.Select(l => l.SheetDefId).ToHashSet();
+        return [.. VersionMigrationBindings
+            .Find(
+                from, to, plan, await bindings.ListActiveBindingsAsync(sourceVersionId, ct).ConfigureAwait(false),
+                await bindings.ListActiveBindingsAsync(targetVersionId, ct).ConfigureAwait(false))
+            .Where(d => lockedSheets.Contains(d.SourceSheetDefId))];
+    }
+
+    /// <summary>
+    /// The same comparison in the transaction that switches the version: bindings can be changed while the data is being moved. The move then
+    /// stays unfinished; it goes on when the bindings are equal again.
+    /// </summary>
+    /// <remarks>
+    /// No sheet is submitted or approved in between: the project is being moved, so the sheets of the plan are still the ones. ⚠ The versions of the template are not locked here, so a binding saved
+    /// between this check and the commit is not seen: the save of a binding takes the version first and the sheets then, the opposite order.
+    /// </remarks>
+    private async Task RequireSameBindingsAsync(
+        int sourceVersionId, int targetVersionId, VersionMigrationPlan plan, IReadOnlySet<int> lockedSheets, CancellationToken ct)
+    {
+        if (bindings is null || lockedSheets.Count == 0)
+        {
+            return;
+        }
+
+        var different = VersionMigrationBindings
+            .Find(
+                await metadata.GetAsync(sourceVersionId, ct).ConfigureAwait(false),
+                await metadata.GetAsync(targetVersionId, ct).ConfigureAwait(false), plan,
+                await bindings.ListActiveBindingsAsync(sourceVersionId, ct).ConfigureAwait(false),
+                await bindings.ListActiveBindingsAsync(targetVersionId, ct).ConfigureAwait(false))
+            .Where(d => lockedSheets.Contains(d.SourceSheetDefId))
+            .ToList();
+        if (different.Count == 0)
+        {
+            return;
+        }
+
+        var paths = string.Join(", ", different.Take(NamedBindingDifferences).Select(d => d.Item.Path));
+        throw new ConcurrencyConflictException(
+            ErrorCodes.DocumentSubmitted,
+            $"The bindings of {different.Count} columns were changed while the data was being moved ({paths}): the move is not finished.",
+            new Dictionary<string, object?>
+            {
+                ["messageKey"] = "err.ECR-DOC-0409.migrateBindingsChanged",
+                ["count"] = different.Count.ToString(CultureInfo.InvariantCulture),
+                ["columns"] = paths,
+            });
+    }
+
+    /// <summary>How many columns the refusal names: one line of text; the preliminary check lists all of them.</summary>
+    private const int NamedBindingDifferences = 3;
+
     private static LockedClassification ClassifyLocked(
         VersionMigrationScope scope, VersionMigrationPlan plan, TemplateVersionSnapshot from,
-        HashSet<(long DocumentId, int SheetDefId, int PeriodKey)>? anchorWritten = null)
+        HashSet<(long DocumentId, int SheetDefId, int PeriodKey)>? anchorWritten = null, HashSet<int>? differentBindings = null)
     {
         if (scope.LockedSheets == 0)
         {
@@ -2176,6 +2254,7 @@ public sealed class MigrateDocumentVersionHandler(
                 l.PeriodKey,
                 l.Status,
                 Affected: !plan.Sheets.ContainsKey(l.SheetDefId) || touched.Contains(l.SheetDefId)
+                          || differentBindings?.Contains(l.SheetDefId) == true
                           || anchorWritten?.Contains((l.DocumentId, l.SheetDefId, l.PeriodKey)) == true))
             .ToList();
 

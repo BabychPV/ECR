@@ -22,6 +22,12 @@ SELECT v.[Key], v.Lang, v.Val
     (N'methodologies.switchedOffMore', N'kz', N'және тағы {count}'),
     (N'methodologies.switchedOffOpenBindings', N'ru', N'Открыть привязки методики'),
     (N'methodologies.switchedOffOpenBindings', N'kz', N'Әдістеменің байланыстыруларын ашу'),
+    (N'documents.migrateKindBindingsDiffer', N'ru', N'Другие привязки расчёта'),
+    (N'documents.migrateKindBindingsDiffer', N'kz', N'Есептеу байланыстырулары басқа'),
+    (N'documents.migrateBindingsDifferHint', N'ru', N'У расчётных столбцов на поданных или утверждённых листах в новой версии другие привязки, поэтому числа на этих листах изменились бы. Столбцы и привязки перечислены ниже. Верните эти листы в работу или сделайте привязки новой версии такими же, затем повторите проверку.'),
+    (N'documents.migrateBindingsDifferHint', N'kz', N'Тапсырылған немесе бекітілген парақтардағы есептелетін бағандардың жаңа нұсқада байланыстырулары басқа, сондықтан бұл парақтардағы сандар өзгерер еді. Бағандар мен байланыстырулар төменде көрсетілген. Осы парақтарды жұмысқа қайтарыңыз немесе жаңа нұсқаның байланыстыруларын бірдей етіңіз, содан кейін тексеруді қайталаңыз.'),
+    (N'err.ECR-DOC-0409.migrateBindingsChanged', N'ru', N'Перенос не завершён: пока данные переносились, привязки расчёта изменились. Столбцов: {count}. Например: {columns}. Числа на поданных или утверждённых листах изменились бы. Сделайте привязки старой и новой версии одинаковыми и запустите перенос снова: он продолжится.'),
+    (N'err.ECR-DOC-0409.migrateBindingsChanged', N'kz', N'Көшіру аяқталмады: деректер көшірілген кезде есептеу байланыстырулары өзгерді. Бағандар: {count}. Мысалы: {columns}. Тапсырылған немесе бекітілген парақтардағы сандар өзгерер еді. Ескі және жаңа нұсқаның байланыстыруларын бірдей етіп, көшіруді қайта іске қосыңыз: ол жалғасады.'),
     (N'err.ECR-CALC-0422.bindingChangesApproved', N'ru', N'Привязка выхода «{outputCode}» к столбцу «{columnCode}» не сохранена: она изменила бы уже утверждённые числа. Утверждённых месяцев: {count}. Например (лист, документ, месяц): {examples}. Знак (+) — копия листа. Верните эти листы в работу и сохраните привязку снова.'),
     (N'err.ECR-CALC-0422.bindingChangesApproved', N'kz', N'«{outputCode}» шығысын «{columnCode}» бағанына байланыстыру сақталмады: ол бекітілген сандарды өзгертер еді. Бекітілген айлар: {count}. Мысалы (парақ, құжат, ай): {examples}. (+) белгісі — парақтың көшірмесі. Осы парақтарды жұмысқа қайтарып, байланыстыруды қайта сақтаңыз.')
        ) AS v ([Key], Lang, Val)
@@ -42,6 +48,9 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'methodologies.switchedOffMonth', N'en', N'Document {document}, {period}', 1),
     (N'methodologies.switchedOffMore', N'en', N'and {count} more', 1),
     (N'methodologies.switchedOffOpenBindings', N'en', N'Open the bindings of the methodology', 1),
+    (N'documents.migrateKindBindingsDiffer', N'en', N'Other calculation bindings', 1),
+    (N'documents.migrateBindingsDifferHint', N'en', N'Calculated columns on submitted or approved sheets have other bindings in the new version, so the numbers on these sheets would change. The columns and the bindings are listed below. Return these sheets to work or make the bindings of the new version the same, then repeat the check.', 1),
+    (N'err.ECR-DOC-0409.migrateBindingsChanged', N'en', N'The move is not finished: the calculation bindings were changed while the data was being moved. Columns: {count}. For example: {columns}. Numbers on submitted or approved sheets would change. Make the bindings of the old and the new version equal, then start the move again: it will go on.', 1),
     (N'err.ECR-CALC-0422.bindingChangesApproved', N'en', N'The binding of output "{outputCode}" to column "{columnCode}" was not saved: it would change numbers that are already approved. Approved months: {count}. For example (sheet, document, month): {examples}. The sign (+) marks a copy of a sheet. Return these sheets to work, then save the binding again.', 1)
        ) AS v ([Key], Lang, Val, Scope)
 OPTION (RECOMPILE);

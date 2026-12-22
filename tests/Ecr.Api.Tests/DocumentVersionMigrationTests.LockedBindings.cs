@@ -1,12 +1,16 @@
 using System.Net;
 using System.Text.Json;
+using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Entities.Workflow;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
+using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace Ecr.Api.Tests;
@@ -111,6 +115,56 @@ public sealed partial class DocumentVersionMigrationTests
         using var client = await SignedInAsync(app, s.UserName).ConfigureAwait(true);
 
         await AssertMoveRefusedForLockedSheetAsync(client, s).ConfigureAwait(true);
+    }
+
+    /// <summary>
+    /// A binding changed while the data is being moved: the switch of the version is refused, the refusal names the column and what to do, and
+    /// the move goes on when the bindings are equal again.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-binding-change-marks-months")]
+    public async Task Bindings_changed_during_the_move_stop_it_until_they_are_equal_again()
+    {
+        var s = await ArrangeAsync(Target.OnlyLabels, submitted: true, approved: true).ConfigureAwait(true);
+        await BindBothVersionsAsync(s, BindingDifference.ExtraSwitchedOff, yearLayout: false).ConfigureAwait(true);
+        async Task SwitchExtraAsync(bool active)
+        {
+            await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
+            var last = await db.CalculationBindings.Where(b => b.TableDefId == s.TargetTableDefId).OrderByDescending(b => b.Id).FirstAsync()
+                .ConfigureAwait(false);
+            last.Update(last.MatchJson, active);
+            await db.SaveChangesAsync().ConfigureAwait(false);
+        }
+
+        var pause = new ApplyPause();
+        pause.Release.TrySetResult();
+        var changed = false;
+        using var baseApp = new EcrApiFactory(sql);
+        using var app = baseApp.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+            services.AddScoped<IDocumentVersionMigrationStore>(sp => new PausingMigrationStore(
+                new DocumentVersionMigrationStore(sp.GetRequiredService<EcrDbContext>()), pause, async () =>
+                {
+                    if (!changed)
+                    {
+                        changed = true;
+                        await SwitchExtraAsync(active: true).ConfigureAwait(false);
+                    }
+                }))));
+        using var client = await SignedInAsync(app, s.UserName, baseApp).ConfigureAwait(true);
+
+        using var refused = await PostAsync(client, s, "Safe", dryRun: false).ConfigureAwait(true);
+        var body = await refused.Content.ReadAsStringAsync().ConfigureAwait(true);
+        Assert.True(refused.StatusCode == HttpStatusCode.Conflict, body);
+        Assert.Equal("err.ECR-DOC-0409.migrateBindingsChanged", JsonDocument.Parse(body).RootElement.GetProperty("messageKey").GetString());
+        Assert.Contains($"{s.Doc.SheetCode}.", body, StringComparison.Ordinal);
+        Assert.True(await HasMigrationMarkerAsync(s.Doc.ProjectId).ConfigureAwait(true));
+
+        await SwitchExtraAsync(active: false).ConfigureAwait(true);
+        using var finished = await PostAsync(client, s, "Safe", dryRun: false).ConfigureAwait(true);
+        Assert.True(finished.StatusCode == HttpStatusCode.OK, await finished.Content.ReadAsStringAsync().ConfigureAwait(true));
+        Assert.False(await HasMigrationMarkerAsync(s.Doc.ProjectId).ConfigureAwait(true));
     }
 
     private async Task AssertMoveRefusedForLockedSheetAsync(HttpClient client, Scenario s)
