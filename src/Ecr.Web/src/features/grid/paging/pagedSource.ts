@@ -89,31 +89,31 @@ export function rowPositionIn(slice: TableSliceDto | undefined, rowKey: string):
 }
 
 function withPageMaps(frame: SliceFrame, pages: readonly SlicePage[], rows: RowDto[]): TableSliceDto {
-  const maps: Partial<Record<CellMap, Record<string, unknown>>> = {};
-  const outOfWindow: string[] = [...(frame.slice.outOfWindowCells ?? [])];
-  let manual: Record<string, unknown> | null = null;
+  // ⛔ Per-cell maps (keys `rowKey:code`) come from the PAGES only. The frame of an open response still carries page 0's maps, and
+  // an edit (colour reset, patch) rewrites the page, not the frame: seeding from the frame brought removed keys back (e2e
+  // `cellColorGrid`: a reset row stayed filled).
+  // A map the table has none of stays absent (`null`), as the server sends it.
+  const maps: Record<string, object | null | undefined> = {};
+  for (const name of CellMaps) maps[name] = frame.slice[name] == null ? frame.slice[name] : {};
+  const outOfWindow: string[] = [];
+  const manual: Record<string, unknown> = {};
 
   for (const page of pages) {
     for (const name of CellMaps) {
-      const map = page.slice[name] as Record<string, unknown> | null | undefined;
-      if (map != null) Object.assign((maps[name] ??= { ...(frame.slice[name] as Record<string, unknown> | null | undefined) }), map);
+      const map = page.slice[name];
+      if (map != null) maps[name] = Object.assign(maps[name] ?? {}, map);
     }
-    if (page.slice.outOfWindowCells != null) outOfWindow.push(...page.slice.outOfWindowCells);
-    const pageManual = page.slice.formulaOverride?.manualCells;
-    if (pageManual != null) Object.assign((manual ??= { ...frame.slice.formulaOverride?.manualCells }), pageManual);
+    outOfWindow.push(...(page.slice.outOfWindowCells ?? []));
+    Object.assign(manual, page.slice.formulaOverride?.manualCells);
   }
-
-  const formulaOverride =
-    manual === null || frame.slice.formulaOverride == null ? frame.slice.formulaOverride : { ...frame.slice.formulaOverride, manualCells: manual };
+  const override = frame.slice.formulaOverride;
 
   return {
     ...frame.slice,
     ...maps,
-    cellPermissions: (maps.cellPermissions ?? frame.slice.cellPermissions) as TableSliceDto['cellPermissions'],
-    cellConfirmations: (maps.cellConfirmations ?? frame.slice.cellConfirmations) as TableSliceDto['cellConfirmations'],
     rows,
-    outOfWindowCells: outOfWindow.length === 0 ? frame.slice.outOfWindowCells : [...new Set(outOfWindow)],
-    formulaOverride,
+    outOfWindowCells: [...new Set(outOfWindow)],
+    formulaOverride: override == null ? override : { ...override, manualCells: manual },
   } as TableSliceDto;
 }
 

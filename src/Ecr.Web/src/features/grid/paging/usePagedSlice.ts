@@ -2,12 +2,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query';
 import { queryKeys, sliceAddressOf, slicePartOf } from '@/api/queryKeys';
 import type { TableSliceDto } from '@/api/types';
-import { loadedPages, storePage, touchPages, writeCountOf, type SliceAddress } from './pageCache';
+import { loadedPages, missedWhileHidden, storePage, touchPages, writeCountOf, type SliceAddress } from './pageCache';
 import { fetchRowsPage, type SliceFrame, type SlicePage } from './pageFetch';
 import { composeSlice, pagesOfRange } from './pagedSource';
 import { createPageLoader } from './pageLoader';
 import { frameQueryOptions } from './pagedRows';
-import { takeMissedInvalidation } from '../sliceCache';
 
 /** Rows assumed visible until the grid reports its first viewport (two screens of a `70vh` dense grid). */
 export const FirstViewportRows = 60;
@@ -37,7 +36,7 @@ export function usePagedSlice(
   options: { readonly hidden?: boolean } = {},
 ): PagedSlice {
   // ⛔ C1-01/X2-05: a hidden grid (`display: none`) reads no pages: pages marked stale while it is hidden are re-read when it is
-  // shown (the frame's own re-read on show is `DocumentGrid`'s, by `takeMissedInvalidation`).
+  // shown (the frame itself is re-read on show when an invalidation was missed: `missedWhileHidden` below).
   const hidden = options.hidden === true;
   const hiddenRef = useRef(hidden);
   hiddenRef.current = hidden;
@@ -109,20 +108,17 @@ export function usePagedSlice(
   );
 
   // The frame changed (open, re-read, another rowset or length) or the grid was shown: the same viewport against the frame.
-  // ⛔ C1-01/X2-05: shown again after an invalidation it MISSED while hidden (recalculation, import) - the table is re-read first
-  // (its pages are written or marked stale by that read, the frame change brings the loader here again). `isInvalidated` alone is
-  // not enough: every own save leaves it too, and going back to the grid must not cost a read then.
+  // ⛔ C1-01/X2-05: shown again after an invalidation it MISSED while hidden - the table is re-read first (`missedWhileHidden`; its
+  // pages are written or marked stale by that read, the frame change brings the loader here again).
   const wasHidden = useRef(hidden);
   const { refetch: refetchFrame } = frame;
   useEffect(() => {
     const shownNow = wasHidden.current && !hidden;
     wasHidden.current = hidden;
     if (hidden) return;
-    if (shownNow && takeMissedInvalidation(at.tableInstanceId, at.periodKey)) {
-      if (frameState()?.isInvalidated === true) {
-        void refetchFrame();
-        return;
-      }
+    if (shownNow && missedWhileHidden(client, at)) {
+      void refetchFrame();
+      return;
     }
     if (frameData === undefined) return;
     loader.onViewport(viewport.current.first, viewport.current.last, frameData.pageRows, frameData.totalRows);

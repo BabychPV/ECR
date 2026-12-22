@@ -37,7 +37,7 @@ export interface OpenedSlice {
 }
 
 
-const base = (documentId: number, tableInstanceId: number): string =>
+export const base = (documentId: number, tableInstanceId: number): string =>
   `/api/v1/documents/${String(documentId)}/tables/${String(tableInstanceId)}`;
 
 /** Expands page rows against the frame (column codes and the slice description come from the frame). */
@@ -97,13 +97,4 @@ export function fetchRowsPage(
 ): Promise<CompactRowsPageDto> {
   const query = `from=${String(from)}&count=${String(count)}&rowset=${encodeURIComponent(rowset)}`;
   return apiFetch<CompactRowsPageDto>(`${base(documentId, tableInstanceId)}/rows?${query}`, { signal: signal ?? null });
-}
-
-/** `POST …/rows/by-keys` - rows that are not loaded (edits, restore, dialogs) by `rowKey`, ≤ `MaxRows` per call. */
-export function fetchRowsByKeys(documentId: number, tableInstanceId: number, rowKeys: readonly string[]): Promise<CompactRowsPageDto> {
-  return apiFetch<CompactRowsPageDto>(`${base(documentId, tableInstanceId)}/rows/by-keys`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ rowKeys }),
-  });
 }

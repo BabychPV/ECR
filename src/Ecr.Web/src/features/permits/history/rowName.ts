@@ -1,6 +1,6 @@
 import type { TableSliceDto } from '@/api/types';
 import { t } from '@/shared/i18n';
-import { rowPositionIn } from '@/features/grid/paging/pagedSource';
+import { rowPositionIn } from '@/features/grid/paging/pagedRows';
 
 /**
  * Feature (j), fresh eyes 09.11: how OUR texts name a row — never the technical row key (a hex GUID for dynamic rows).
