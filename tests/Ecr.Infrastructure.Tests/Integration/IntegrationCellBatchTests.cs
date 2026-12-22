@@ -1,5 +1,6 @@
 // tests/Ecr.Infrastructure.Tests/Integration/IntegrationCellBatchTests.cs
 using System.Globalization;
+using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Text.RegularExpressions;
 using Ecr.Application;
@@ -269,6 +270,90 @@ public sealed partial class IntegrationCellBatchTests(SqlServerFixture sql)
         }
     }
 
+    /// <summary>
+    /// The same when May is submitted or approved after the write has read the states and before it takes its locks: the
+    /// states are read again under the locks, and the write is planned anew.
+    /// </summary>
+    /// <param name="approved">May is approved; otherwise only submitted.</param>
+    [Theory]
+    [Trait("Requirement", "fx-integration-approved-month")]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Month_submitted_or_approved_just_before_the_locks_is_not_written(bool approved)
+    {
+        var arranged = await ArrangeAsync([Case.Routed]);
+        try
+        {
+            var stand = arranged.Stands[0];
+            var before = await StateAsync(stand);
+            var fired = 0;
+            await using var provider = BuildProvider(beforeLocks: async () =>
+            {
+                if (Interlocked.Exchange(ref fired, 1) == 0)
+                {
+                    await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
+                    var owner = new ApprovalState(stand.Chain.DocumentId, stand.Chain.SheetDefId, OwnerPeriod);
+                    owner.Submit(userId: 1, Now);
+                    if (approved)
+                    {
+                        owner.Approve(userId: 1, Now);
+                    }
+
+                    db.ApprovalStates.Add(owner);
+                    await db.SaveChangesAsync(CancellationToken.None);
+                }
+            });
+            await using var scope = provider.CreateAsyncScope();
+            using var author = await scope.ServiceProvider.GetRequiredService<IntegrationActor>().EnterAsync(CancellationToken.None);
+
+            var written = await scope.ServiceProvider.GetRequiredService<ICellPatcher>().ApplyIntegrationAsync(
+                stand.Chain.DocumentId, stand.Chain.TableInstanceId, stand.Chain.PeriodKey, Cells(stand), CancellationToken.None);
+
+            Assert.Equal(1, fired);
+            Assert.Equal(approved ? 0 : 1, written.Applied);
+            Assert.Null(written.WriteConflicts);
+            var month = await ScalarAsync($"SELECT Code FROM cfg.ColumnDef WHERE Id = {stand.Chain.MonthColumnDefIds[(OwnerPeriod % 100) - 1]}");
+            Assert.Contains($"{stand.RowKey}:{month}", written.SkippedApprovedMonth ?? []);
+            Assert.DoesNotContain($"{OwnerPeriod}@", await StateAsync(stand), StringComparison.Ordinal);
+            if (approved)
+            {
+                Assert.Equal(before, await StateAsync(stand));
+            }
+        }
+        finally
+        {
+            await RevokeAsync(arranged.RoleId);
+        }
+    }
+
+    /// <summary>The sheet gate with a step before the first lock of the write transaction (the structure lock).</summary>
+#pragma warning disable CA1852 // DispatchProxy derives from this type at run time, so it can't be sealed.
+    private class HookedGate : DispatchProxy
+#pragma warning restore CA1852
+    {
+        private ISheetEditGate _inner = null!;
+        private Func<Task> _before = null!;
+
+        public static ISheetEditGate Over(ISheetEditGate inner, Func<Task> before)
+        {
+            var proxy = Create<ISheetEditGate, HookedGate>();
+            var hook = (HookedGate)(object)proxy;
+            hook._inner = inner;
+            hook._before = before;
+            return proxy;
+        }
+
+        protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
+        {
+            if (targetMethod!.Name.StartsWith("EnterStructure", StringComparison.Ordinal))
+            {
+                Task.Run(_before).GetAwaiter().GetResult();
+            }
+
+            return targetMethod.Invoke(_inner, args);
+        }
+    }
+
     private static (int Applied, string Kept, string? Refusal) Outcome(IntegrationWriteResult? written, Exception? refusal)
         => (written?.Applied ?? -1,
             (written?.KeptManual.Count ?? -1).ToString(CultureInfo.InvariantCulture)
@@ -531,7 +616,8 @@ public sealed partial class IntegrationCellBatchTests(SqlServerFixture sql)
     private static partial Regex Ids();
 
     /// <summary>Контейнер як у проді: застосунок + інфраструктура + обгортка автора задачі.</summary>
-    private ServiceProvider BuildProvider(bool databaseQueue = false, bool batchEnqueue = true)
+    private ServiceProvider BuildProvider(
+        bool databaseQueue = false, bool batchEnqueue = true, Func<Task>? beforeLocks = null)
     {
         var configuration = Substitute.For<IConfiguration>();
         configuration[Arg.Any<string>()].Returns((string?)null);
@@ -548,6 +634,13 @@ public sealed partial class IntegrationCellBatchTests(SqlServerFixture sql)
         services.AddEcrInfrastructure(configuration);
         services.AddScoped<JobActorScope>();
         services.AddScoped<ICurrentUser>(sp => new JobAwareCurrentUser(new NoHttpRequestUser(), sp.GetRequiredService<JobActorScope>()));
+
+        if (beforeLocks is not null)
+        {
+            var gate = services.Last(s => s.ServiceType == typeof(ISheetEditGate)).ImplementationType!;
+            services.AddScoped<ISheetEditGate>(sp => HookedGate.Over(
+                (ISheetEditGate)ActivatorUtilities.CreateInstance(sp, gate), beforeLocks));
+        }
 
         // ⚠ Черга перерахунку — підробка (див. IntegrationRowUpsertTests); databaseQueue — справжня черга в БД.
         if (databaseQueue)
