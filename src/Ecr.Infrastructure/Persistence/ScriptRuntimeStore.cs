@@ -7,14 +7,12 @@ namespace Ecr.Infrastructure.Persistence;
 /// <summary>
 /// Реалізація <see cref="IScriptRuntimeStore"/> над <see cref="EcrDbContext"/> (MS, план §13.1, §13.9).
 /// </summary>
+/// <remarks>
+/// ⛔ No read here has a limit (fx-silent-limits-recalc): the answer decides which months and tables are recalculated, and what
+/// is cut from it silently keeps the old number. Every read is by key or of a small table, one command, only ids and codes.
+/// </remarks>
 public sealed class ScriptRuntimeStore(EcrDbContext db) : IScriptRuntimeStore
 {
-    /// <summary>Стеля вибірки: методологій і таблиць у такому читанні — десятки.</summary>
-    private const int Max = 10_000;
-
-    /// <summary>Глибина замикання: ланцюг «читач → джерело» довшим за це — помилка даних, а не граф.</summary>
-    private const int MaxDepth = 64;
-
     /// <inheritdoc />
     public async Task<IReadOnlyDictionary<int, string>> GetTemplateCodesAsync(
         IReadOnlyCollection<int> templateVersionIds, CancellationToken ct)
@@ -32,7 +30,6 @@ public sealed class ScriptRuntimeStore(EcrDbContext db) : IScriptRuntimeStore
                 where ids.Contains(v.Id)
                 orderby v.Id
                 select new { v.Id, t.Code })
-            .Take(Max)
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
@@ -58,7 +55,6 @@ public sealed class ScriptRuntimeStore(EcrDbContext db) : IScriptRuntimeStore
                 select r.TableCode)
             .Distinct()
             .OrderBy(c => c)
-            .Take(Max)
             .ToListAsync(ct)
             .ConfigureAwait(false);
     }
@@ -94,7 +90,6 @@ public sealed class ScriptRuntimeStore(EcrDbContext db) : IScriptRuntimeStore
             .Distinct()
             .OrderBy(r => r.TableCode)
             .ThenBy(r => r.MethodologyId)
-            .Take(Max)
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
@@ -111,7 +106,6 @@ public sealed class ScriptRuntimeStore(EcrDbContext db) : IScriptRuntimeStore
                 .OrderBy(d => d.FromMethodologyId)
                 .ThenBy(d => d.ToMethodologyId)
                 .Select(d => new MethodologyEdge(d.FromMethodologyId, d.ToMethodologyId))
-                .Take(Max)
                 .ToListAsync(ct)
                 .ConfigureAwait(false),
             ct);
@@ -143,7 +137,6 @@ public sealed class ScriptRuntimeStore(EcrDbContext db) : IScriptRuntimeStore
             .Select(b => b.TableDefId)
             .Distinct()
             .OrderBy(id => id)
-            .Take(Max)
             .ToListAsync(ct)
             .ConfigureAwait(false);
     }
@@ -156,7 +149,8 @@ public sealed class ScriptRuntimeStore(EcrDbContext db) : IScriptRuntimeStore
         var seen = new SortedSet<int>(methodologyIds);
         var frontier = seen.ToList();
 
-        for (var depth = 0; frontier.Count > 0 && depth < MaxDepth; depth++)
+        // Ends by itself: a step goes on only with methodologies not seen yet, so a loop in the data does not repeat.
+        while (frontier.Count > 0)
         {
             var current = frontier;
             var next = towardsSources
@@ -166,7 +160,6 @@ public sealed class ScriptRuntimeStore(EcrDbContext db) : IScriptRuntimeStore
                     .Select(d => d.ToMethodologyId)
                     .Distinct()
                     .OrderBy(id => id)
-                    .Take(Max)
                     .ToListAsync(ct)
                     .ConfigureAwait(false)
                 : await db.MethodologyDependencies
@@ -175,7 +168,6 @@ public sealed class ScriptRuntimeStore(EcrDbContext db) : IScriptRuntimeStore
                     .Select(d => d.FromMethodologyId)
                     .Distinct()
                     .OrderBy(id => id)
-                    .Take(Max)
                     .ToListAsync(ct)
                     .ConfigureAwait(false);
 
