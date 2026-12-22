@@ -18,10 +18,12 @@ export function useCalculationIssues(
   documentId: number,
   periodKey: number,
   sheetCopyId: number | null,
+  enabled: boolean = true,
 ): UseQueryResult<CalculationIssues> {
   return useQuery({
     queryKey: calculationIssuesKey(documentId, periodKey, sheetCopyId),
     queryFn: () => getCalculationIssues(documentId, periodKey, sheetCopyId),
+    enabled,
     retry: (failures, error) => !isNotFound(error) && failures < 1,
   });
 }
