@@ -338,7 +338,7 @@ public sealed class MigrateDocumentVersionHandler(
     }
 
     /// <summary>
-    /// Скільки активна (<c>Queued</c>/<c>Running</c>) задача переносу може не оновлюватися, щоб ще вважатися
+    /// Скільки активна (<c>Running</c>) задача переносу може не оновлюватися, щоб ще вважатися
     /// живою: залишок від краху процесу не мусить назавжди блокувати новий перенос проєкту.
     /// </summary>
     /// <remarks>
@@ -947,7 +947,9 @@ public sealed class MigrateDocumentVersionHandler(
             var found = recent.FirstOrDefault(j =>
                 j.DocumentId is { } doc
                 && projectDocumentIds.Contains(doc)
-                && j.UpdatedAt >= freshAfter
+
+                // A job that waits writes nothing while it waits; only a running one shows by its silence that it is dead.
+                && (state == "Queued" || j.UpdatedAt >= freshAfter)
                 && (j.JobCode.EndsWith(nameof(IMigrateDocumentVersionJob), StringComparison.Ordinal)));
 
             if (found is not null)

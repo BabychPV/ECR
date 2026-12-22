@@ -507,6 +507,10 @@ public sealed partial class MaterializeCollectedDataJob(
         {
             await recalculation.RequestAsync(task.DocumentId, periodKey, ct).ConfigureAwait(false);
         }
+        else if (written.Applied == 0)
+        {
+            await RequestOwedAsync(task.ProjectId, [new CalculationTarget(task.DocumentId, periodKey)], ct).ConfigureAwait(false);
+        }
 
         // ⛔ Після запису решти: несумісна одиниця одного мапінгу не зупиняє
         // перенесення інших полів, але й не губиться — задача завершується

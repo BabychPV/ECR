@@ -694,8 +694,14 @@ public sealed partial class MaterializeCollectedDataJob
             toWrite.Add((instance, new IntegrationCellValue(cell.Binding.RowKey, cell.Binding.ColumnDefId, fold.Value, Governed: true)));
         }
 
+        // Cells that are already right come back from the synchronisation as nothing at all, not as an empty write.
+        var written = toWrite.Select(w => w.Instance.Id).ToHashSet();
+        var periodsToWrite = planned.Select(p => p.Window.Period.Key).ToHashSet();
+        var untouched = instances.Where(i => periodsToWrite.Contains(i.PeriodKey) && !written.Contains(i.Id));
+
         return await WriteInstancesAsync(
-                task, [.. toWrite.GroupBy(w => w.Instance, w => w.Cell).Select(g => new InstanceCells(g.Key, [.. g]))], ct)
+                task, [.. toWrite.GroupBy(w => w.Instance, w => w.Cell).Select(g => new InstanceCells(g.Key, [.. g]))], ct,
+                [.. untouched.Select(i => new CalculationTarget(i.DocumentId, new PeriodKey(i.PeriodKey)))])
             .ConfigureAwait(false);
     }
 
@@ -712,9 +718,11 @@ public sealed partial class MaterializeCollectedDataJob
     /// <param name="task">The job.</param>
     /// <param name="writes">The instances and their cells.</param>
     /// <param name="ct">Cancellation token.</param>
+    /// <param name="untouched">Documents of the run with nothing to write: their results may still be owed a recalculation.</param>
     /// <remarks>The events of a batch go into the coverage journal with that batch: a later failure does not take them back.</remarks>
     private async Task<WriteOutcome> WriteInstancesAsync(
-        MaterializeTask task, IReadOnlyList<InstanceCells> writes, CancellationToken ct)
+        MaterializeTask task, IReadOnlyList<InstanceCells> writes, CancellationToken ct,
+        IReadOnlyList<CalculationTarget>? untouched = null)
     {
         // ✎ D-118 / D-603 (рішення власника 18.12): екземпляри — пакетами через ПАКЕТНИЙ РЕЖИМ того самого шляху запису
         // (`ICellPatcher.ApplyIntegrationBatchAsync` → `PatchCellsHandler.HandleManyAsync`): наслідок кожного екземпляра
@@ -723,6 +731,7 @@ public sealed partial class MaterializeCollectedDataJob
         var kept = 0;
         var failed = new List<(BoundInstance Instance, Exception Error)>();
         Exception? enqueueFailure = null;
+        var unchanged = new List<CalculationTarget>(untouched ?? []);
         var databaseErrors = 0;
         var perBatch = Math.Clamp(
             MaxCellsPerBatch / Math.Max(1, writes.Select(w => w.Cells.Count).DefaultIfEmpty().Max()), 1, WriteBatchSize);
@@ -801,10 +810,14 @@ public sealed partial class MaterializeCollectedDataJob
                 {
                     recalculate.Add(new CalculationTarget(instance.DocumentId, periodKey));
                 }
+                else
+                {
+                    unchanged.Add(new CalculationTarget(instance.DocumentId, periodKey));
+                }
             }
 
-            // ✎ integ-calc-trigger-batch (D-118): one call per batch of writes, not per document. What is written is asked for
-            // before anything else can stop the job: the next run finds the cells unchanged and would not ask again.
+            // ✎ integ-calc-trigger-batch (D-118): one call per batch of writes, not per document. When it fails, the next run
+            // finds the cells unchanged and asks by the journal (RequestOwedAsync).
             if (recalculate.Count > 0 && recalculation is not null)
             {
                 try
@@ -828,9 +841,73 @@ public sealed partial class MaterializeCollectedDataJob
             cancelled?.Throw();
         }
 
+        try
+        {
+            await RequestOwedAsync(task.ProjectId, unchanged, ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            LogRecalculationAfterFailure(_logger, ex, unchanged.Count);
+            enqueueFailure ??= ex;
+        }
+
         return new WriteOutcome(
             applied, kept, failed.Count == 0 ? enqueueFailure : await NotWrittenAsync(task, failed, ct).ConfigureAwait(false));
     }
+
+    /// <summary>
+    /// Asks again for documents whose cells were already right, but whose result is older than the collected values: the run
+    /// that wrote them could not ask (the queue refused, the process ended between the two).
+    /// </summary>
+    /// <remarks>
+    /// By the journal of changes, not by a mark of this run: it also finds what a run left that was given up. A document never
+    /// calculated has no result that could look current, and is not asked for on every run. One command for all of them.
+    /// </remarks>
+    private async Task RequestOwedAsync(int projectId, IReadOnlyCollection<CalculationTarget> unchanged, CancellationToken ct)
+    {
+        if (recalculation is null || unchanged.Count == 0)
+        {
+            return;
+        }
+
+        var pairs = JsonSerializer.Serialize(unchanged.Distinct().Select(t => new { d = t.DocumentId, k = t.PeriodKey.Value }));
+        var owed = await db.Database
+            .SqlQuery<OwedRecalculation>($"""
+                SELECT j.DocumentId, j.PeriodKey
+                  FROM OPENJSON({pairs}) WITH (DocumentId bigint '$.d', PeriodKey int '$.k') AS j
+                 CROSS APPLY (SELECT MAX(r.StartedAt) AS StartedAt
+                                FROM calc.CalculationRun AS r
+                               WHERE r.Status = N'Current'
+                                 AND r.ProjectId = {projectId}
+                                 AND r.PeriodKey = j.PeriodKey
+                                 AND (r.DocumentId = j.DocumentId
+                                      OR (r.DocumentId IS NULL
+                                          AND EXISTS (SELECT 1
+                                                        FROM calc.CalculationResult AS c
+                                                       WHERE c.PeriodKey = j.PeriodKey
+                                                         AND c.DocumentId = j.DocumentId
+                                                         AND c.CalculationRunId = r.Id)))) AS run
+                 WHERE run.StartedAt IS NOT NULL
+                   AND EXISTS (SELECT 1
+                                 FROM aud.CellChange AS a
+                                WHERE a.DocumentId = j.DocumentId
+                                  AND a.PeriodKey = j.PeriodKey
+                                  AND a.ChangedAt > run.StartedAt
+                                  AND a.Origin = {Application.Documents.CellChangeOrigins.Integration})
+                """)
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+
+        if (owed.Count > 0)
+        {
+            await recalculation
+                .RequestManyAsync([.. owed.Select(o => new CalculationTarget(o.DocumentId, new PeriodKey(o.PeriodKey)))], ct)
+                .ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>A document and period whose result is older than its collected values.</summary>
+    internal sealed record OwedRecalculation(long DocumentId, int PeriodKey);
 
     /// <summary>
     /// The failure of the job when some documents could not be written, and the same in the coverage journal: which documents,
@@ -888,7 +965,7 @@ public sealed partial class MaterializeCollectedDataJob
                 [.. of.Select(f => f.Instance.DocumentId).Distinct().Select(id => keys.TryGetValue(id, out var key)
                     ? string.Create(CultureInfo.InvariantCulture, $"{key} ({id})")
                     : id.ToString(CultureInfo.InvariantCulture))],
-                of[0].Error);
+                of.ConvertAll(f => f.Error));
     }
 
     /// <summary>
