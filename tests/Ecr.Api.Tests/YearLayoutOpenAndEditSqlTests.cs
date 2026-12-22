@@ -42,6 +42,9 @@ public sealed partial class YearLayoutOpenAndEditSqlTests(SqlServerFixture sql, 
 
         /// <summary>A copy per month whose tables have months in columns.</summary>
         Monthly,
+
+        /// <summary>One year layout; the table is of the kind "one instance per period", so the year keeps it once.</summary>
+        YearOneInstance,
     }
 
     private const string Password = "Year-Open-Edit-Sql-2026!";
@@ -454,7 +457,8 @@ public sealed partial class YearLayoutOpenAndEditSqlTests(SqlServerFixture sql, 
         var builder = new TestDocumentBuilder(sql.ConnectionString);
         var doc = await builder.BuildAsync(
             Jan, columnCount: 2, rowCount: 2, rowMode: TableRowMode.Mixed,
-            layoutKind: TableLayoutKind.MonthsInColumns, monthColumns: 12).ConfigureAwait(false);
+            layoutKind: shape == Shape.YearOneInstance ? TableLayoutKind.PerPeriodInstance : TableLayoutKind.MonthsInColumns,
+            monthColumns: 12).ConfigureAwait(false);
         var tag = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
         var userName = $"yoe_{tag}";
         var ids = new Dictionary<string, int>();
@@ -500,7 +504,7 @@ public sealed partial class YearLayoutOpenAndEditSqlTests(SqlServerFixture sql, 
                 methodologyVersionId = version.Id;
             }
 
-            if (shape == Shape.Year)
+            if (shape != Shape.Monthly)
             {
                 var template = await db.TemplateVersions.SingleAsync(v => v.Id == doc.TemplateVersionId).ConfigureAwait(false);
                 db.Entry(template).Property(v => v.Layout).CurrentValue = TemplateLayout.YearWithMonthColumns;

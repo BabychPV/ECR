@@ -112,7 +112,10 @@ public sealed class ExcelImportMonthRoutingTests(SqlServerFixture sql) : IDispos
                     [new PatchCellsRequest(
                         world.Doc.TableInstanceId, Oct, CellChangeOrigins.Import,
                         [new PatchRow(world.RowKey, version,
-                            [new PatchCell(world.Codes[CodeIndex("M11")], 1m), new PatchCell(world.Codes[CodeIndex("PLAIN")], 2m)])])],
+                            [
+                                new PatchCell(world.Codes[CodeIndex("M11")], 1m, Expected: new ExpectedCellValue(null)),
+                                new PatchCell(world.Codes[CodeIndex("PLAIN")], 2m, Expected: new ExpectedCellValue(null)),
+                            ])])],
                     new List<RecalculationSeed>(),
                     new List<RowWindowChange>(),
                     ct);
