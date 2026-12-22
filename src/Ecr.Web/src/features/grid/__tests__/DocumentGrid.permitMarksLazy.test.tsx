@@ -51,6 +51,7 @@ vi.mock('@revolist/react-datagrid', () => ({
 }));
 
 afterEach(() => {
+  chunk.open();
   cleanup();
   cancelAutosave();
   resetPending();
