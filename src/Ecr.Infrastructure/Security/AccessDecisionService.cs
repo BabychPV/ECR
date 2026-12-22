@@ -1647,10 +1647,18 @@ public sealed class AccessDecisionService(
         return all[tableInstanceId];
     }
 
+    /// <summary>
+    /// What a decision takes from the row: rows of one class share the decisions of the table view. <c>ApprovedBefore</c> —
+    /// the approvals older than the row, compared by reference: equal sets are one object (<see cref="SliceContextsAsync"/>).
+    /// </summary>
+    private readonly record struct RowClass(
+        bool ReadOnly, RowKind Kind, bool Computed, bool Overridable, bool Sourced,
+        HashSet<(int SheetDefId, int Period)>? ApprovedBefore);
+
     /// <summary>Рішення класу рядка за колонками (мемо зрізу): масив створюється при першому зверненні до класу.</summary>
     private static EditDecision?[] ByColumn(
-        Dictionary<(bool ReadOnly, RowKind Kind, bool Computed, bool Overridable, bool Sourced), EditDecision?[]> memo,
-        (bool ReadOnly, RowKind Kind, bool Computed, bool Overridable, bool Sourced) rowClass,
+        Dictionary<RowClass, EditDecision?[]> memo,
+        RowClass rowClass,
         int columnCount)
     {
         if (!memo.TryGetValue(rowClass, out var byColumn))
@@ -1719,7 +1727,7 @@ public sealed class AccessDecisionService(
                 // (решта — опис рядка вище; вікна й заблоковані рядки йдуть окремо). HSE401: 31 колонка формул із ручним
                 // значенням × 6 430 рядків = ~200k поштучних `Decide` (~0,9–1 с на зріз) → по одному на клас × колонку.
                 // ✎ D-603: прив'язка комірки до PI — ще один комірочний факт класу (`CellIsSourced`), не привід рахувати поштучно.
-                var memo = new Dictionary<(bool ReadOnly, RowKind Kind, bool Computed, bool Overridable, bool Sourced), EditDecision?[]>();
+                var memo = new Dictionary<RowClass, EditDecision?[]>();
                 var cellFacts = !ignoreColumnFlags && (slice.ComputedCells.Count > 0 || slice.Overrides.HasCellFacts);
 
                 foreach (var row in own)
@@ -1753,7 +1761,8 @@ public sealed class AccessDecisionService(
                     var def = RowDefOf(slice, row.RowKey);
                     var readOnly = def?.IsReadOnly ?? false;
                     var kind = def?.RowKind ?? RowKind.Item;
-                    var plain = ByColumn(memo, (readOnly, kind, false, false, false), columns.Count);
+                    var approvedBefore = slice.ApprovedBeforeRow(row.RowKey);
+                    var plain = ByColumn(memo, new RowClass(readOnly, kind, false, false, false, approvedBefore), columns.Count);
 
                     for (var i = 0; i < columns.Count; i++)
                     {
@@ -1767,7 +1776,8 @@ public sealed class AccessDecisionService(
                             var sourced = slice.Overrides.IsSourced(row.RowKey, column.Id);
                             if (computed || overridable || sourced)
                             {
-                                byColumn = ByColumn(memo, (readOnly, kind, computed, overridable, sourced), columns.Count);
+                                byColumn = ByColumn(
+                                    memo, new RowClass(readOnly, kind, computed, overridable, sourced, approvedBefore), columns.Count);
                             }
                         }
 
@@ -2146,7 +2156,11 @@ public sealed class AccessDecisionService(
             var rowDecision = EditRules.CanEdit(profile, rowContext);
             if (slice.Annual is { } annualRow)
             {
-                rowDecision = rowDecision with { AnnualPeriods = annualRow.Periods };
+                rowDecision = rowDecision with
+                {
+                    AnnualPeriods = annualRow.Periods,
+                    ApprovedBeforeRow = slice.ApprovedBeforeRow(rowKey),
+                };
             }
 
             if (slice.DocumentHasAssignments)
@@ -2210,7 +2224,12 @@ public sealed class AccessDecisionService(
         var annualText = false;
         var annualRelaxed = false;
         var dependentInput = false;
-        if (slice.Annual is { } annual && !column.IsMonthColumn && !column.IsComputed)
+
+        // fx-shared-value-edit-in-approved-month: a manual value over the formula of a shared column. Where the computed values
+        // of a year have one owner too, it is one value for all months, so the year governs it as an entered one.
+        var sharedManual = column.IsComputed && !ignoreColumnFlags && !newRow && slice.RoutesComputed
+                           && slice.Overrides.Overridable(rowKey, column);
+        if (slice.Annual is { } annual && !column.IsMonthColumn && (!column.IsComputed || sharedManual))
         {
             shared = annual.Context;
             annualPeriods = annual.Periods;
@@ -2220,7 +2239,7 @@ public sealed class AccessDecisionService(
             // (`DependentMonthsRule`), ПІСЛЯ решти причин. Стан періоду (агрегат Open/Grace/Closed) — як був.
             // ⚠ Не для кольору/«стерти» (`ignoreColumnFlags`: колір числа не змінює, видалення рядка — за агрегатом)
             // і не для комірок НОВОГО рядка (створення рядка лишається на річному агрегаті).
-            if (!ignoreColumnFlags && !newRow && slice.Dependents.Reads(slice.TableDefId, column.Id))
+            if (!ignoreColumnFlags && !newRow && !sharedManual && slice.Dependents.Reads(slice.TableDefId, column.Id))
             {
                 dependentInput = true;
 
@@ -2375,12 +2394,30 @@ public sealed class AccessDecisionService(
             }
         }
 
+        // The owner's rule: a row added after a month was approved is not a part of what was approved, so that approval does
+        // not protect its shared values. It covers B79 and the rule below alike.
+        var approvedBeforeRow = annualPeriods is null ? null : slice.ApprovedBeforeRow(rowKey);
+
         // ✎ B79: ОСТАННЄ правило — лише там, де все інше дозволило (архів, період, RowLocked, NoGrant, вікно доступу
         // перемагають): затверджений місяць року відхиляє правку стовпця, від якого залежать розрахунки місяців.
         if (dependentInput)
         {
             // ✎ Квіз 16.11: затверджений місяць БУДЬ-ЯКОГО аркуша, чия формула читає стовпець, — з назвою аркуша.
-            decision = DependentMonthsRule.Apply(decision, slice.BlockingSheets(column.Id));
+            decision = DependentMonthsRule.Apply(decision, Protecting(slice.BlockingSheets(column.Id), approvedBeforeRow));
+        }
+
+        // fx-shared-value-edit-in-approved-month (owner's rule): one approved month of the sheet refuses a change of ANY
+        // shared value of the year sheet, also of a column no calculation reads. Same reason and month list as B79, and
+        // like it the LAST rule. Not for colour or row deletion and not for the cells of a new row (they stay on the
+        // aggregate of the year, as before).
+        var sharedYearInput = annualPeriods is not null && !ignoreColumnFlags && !newRow;
+        if (sharedYearInput && slice.ApprovedMonths.Count > 0)
+        {
+            decision = DependentMonthsRule.Apply(
+                decision,
+                Protecting(
+                    [new DependentMonthsBlock(slice.SheetDefId, slice.Shared.SheetCode ?? string.Empty, slice.ApprovedMonths)],
+                    approvedBeforeRow));
         }
 
         // Прапорець «через передачу» переживає правила періоду, що замінили
@@ -2403,13 +2440,28 @@ public sealed class AccessDecisionService(
                 AnnualTextOnly = annualText,
                 AnnualTextRelaxed = annualRelaxed,
                 DependentInput = dependentInput,
+                SharedYearInput = sharedYearInput,
+                ApprovedBeforeRow = approvedBeforeRow,
                 DependentOnlyOtherSheets = dependentInput && !slice.OwnSheetReads(column.Id),
-                DependentReaderSheets = dependentInput ? slice.OtherReaderSheets(column.Id) : null,
+
+                // A new row has no rule of dependent months, but a refresh from a permit asks with it about rows that exist
+                // too and needs the sheets that read the column.
+                DependentReaderSheets = dependentInput
+                                        || (newRow && !column.IsComputed && slice.Dependents.Reads(slice.TableDefId, column.Id))
+                    ? slice.OtherReaderSheets(column.Id)
+                    : null,
             };
         }
 
         return slice.DocumentHasAssignments ? decision with { AssignmentsPresent = true } : decision;
     }
+
+    /// <summary>The blocks without the approvals older than the row.</summary>
+    private static List<DependentMonthsBlock> Protecting(
+        IReadOnlyList<DependentMonthsBlock> blocks, HashSet<(int SheetDefId, int Period)>? approvedBeforeRow)
+        => approvedBeforeRow is null
+            ? [.. blocks]
+            : [.. blocks.Select(b => b with { Months = [.. b.Months.Where(m => !approvedBeforeRow.Contains((b.SheetDefId, m)))] })];
 
     /// <summary>Опис рядка з шаблону за його ключем; <c>null</c> — рядок вільний.</summary>
     private static RowDef? RowDefOf(SliceContext slice, string rowKey)
@@ -2467,6 +2519,9 @@ public sealed class AccessDecisionService(
         /// </summary>
         public bool RoutesOwnership { get; init; }
 
+        /// <summary>A computed shared value of the year has one owner too (the year layout; not a sheet copy).</summary>
+        public bool RoutesComputed { get; init; }
+
         /// <summary>✎ D-461: які комірки зрізу можна замінити ручним значенням (за формулою чи наявною позначкою).</summary>
         public FormulaOverrideFacts Overrides { get; init; } = FormulaOverrideFacts.None;
 
@@ -2485,7 +2540,16 @@ public sealed class AccessDecisionService(
         /// ✎ B79: ключі періодів ЗАТВЕРДЖЕНИХ місяців календаря року (за зростанням) — вони відхиляють правку стовпця
         /// з залежними розрахунками; порожньо — таких місяців немає, версія без погодження або річного контексту немає.
         /// </summary>
-        public IReadOnlyList<int> ApprovedMonths { get; init; } = [];
+        public List<int> ApprovedMonths { get; init; } = [];
+
+        /// <summary>
+        /// Row key → approvals (sheet, month) older than the row; only rows added after at least one approval of the year.
+        /// </summary>
+        public IReadOnlyDictionary<string, HashSet<(int SheetDefId, int Period)>> RowsAfterApproval { get; init; } = NoRowsAfterApproval;
+
+        /// <summary>Approvals that do not protect the row; <c>null</c> — all of them do.</summary>
+        public HashSet<(int SheetDefId, int Period)>? ApprovedBeforeRow(string rowKey)
+            => RowsAfterApproval.GetValueOrDefault(rowKey);
 
         /// <summary>
         /// ✎ B79 (квіз 16.11): ІНШІ аркуші документа (читачі стовпців версії) → їхні затверджені місяці року, з кодом
@@ -2549,6 +2613,9 @@ public sealed class AccessDecisionService(
 
     private static readonly IReadOnlyDictionary<int, IReadOnlyList<long>> NoReaderCopies =
         new Dictionary<int, IReadOnlyList<long>>();
+
+    private static readonly IReadOnlyDictionary<string, HashSet<(int SheetDefId, int Period)>> NoRowsAfterApproval =
+        new Dictionary<string, HashSet<(int, int)>>();
 
     private static readonly IReadOnlySet<string> NoLockedRows = new HashSet<string>(StringComparer.Ordinal);
 
@@ -2846,6 +2913,9 @@ public sealed class AccessDecisionService(
 
             // ✎ B79 (квіз 16.11): затверджені місяці аркушів-читачів документа за рік — один запит на групу.
             Dictionary<int, (string Code, IReadOnlyList<int> Months)>? otherApprovedAll = null;
+
+            // Rows of the document added after an approval of the year: one read per group, only when a month is approved.
+            List<RowAfterApproval>? rowsAfterApproval = null;
             Dictionary<int, IReadOnlyList<long>>? readerCopiesAll = null;
 
             // ✎ D-461: що з комірок групи можна замінити ручним значенням — ОДИН запит позначок на групу, і лише для
@@ -2916,7 +2986,7 @@ public sealed class AccessDecisionService(
                 var monthShared = NoMonthShared;
                 (CellAccessContext Context, IReadOnlyList<int> Periods)? annual = null;
                 var dependents = GeneralInputDependents.None;
-                IReadOnlyList<int> approvedMonths = [];
+                List<int> approvedMonths = [];
                 IReadOnlyDictionary<int, (string Code, IReadOnlyList<int> Months)> otherApproved = NoOtherSheetsApproved;
                 IReadOnlyDictionary<int, IReadOnlyList<long>> readerCopies = NoReaderCopies;
                 var instanceTable = snapshot.Sheets.SelectMany(s => s.Tables).FirstOrDefault(t => t.Id == instance.TableDefId);
@@ -3040,6 +3110,30 @@ public sealed class AccessDecisionService(
                     }
                 }
 
+                var addedRows = NoRowsAfterApproval;
+                if (annual is { Periods: { Count: > 0 } year }
+                    && (approvedMonths.Count > 0 || otherApproved.Values.Any(o => o.Months.Count > 0)))
+                {
+                    rowsAfterApproval ??= await RowsAfterApprovalAsync(documentId, year, periodKey.Value, ct).ConfigureAwait(false);
+
+                    // The shared values of the original sheet are kept in the first month of the year, of a sheet copy in its own.
+                    var home = sheetKey.SheetCopyId is null ? year[0] : periodKey.Value;
+                    // Rows added after the same approvals share ONE set: the table view keys its decisions by it (`RowClass`).
+                    var sets = new Dictionary<string, HashSet<(int SheetDefId, int Period)>>(StringComparer.Ordinal);
+                    addedRows = rowsAfterApproval
+                        .Where(r => r.TableDefId == instance.TableDefId && r.RowCopyId == sheetKey.SheetCopyId && r.RowPeriod == home)
+                        .GroupBy(r => r.RowKey, StringComparer.OrdinalIgnoreCase)
+                        .ToDictionary(
+                            g => g.Key,
+                            g =>
+                            {
+                                var older = ApprovalsOlderThanRow(g, sheetKey);
+                                var name = string.Join(';', older.Order());
+                                return sets.TryGetValue(name, out var same) ? same : sets[name] = older;
+                            },
+                            StringComparer.OrdinalIgnoreCase);
+                }
+
                 result[instance.Id] = new SliceContext(
                     periodKey, instance.TableDefId, sheetDefId, shared, columns, snapshot, ruleContext)
                 {
@@ -3050,9 +3144,12 @@ public sealed class AccessDecisionService(
                     MonthShared = monthShared,
                     Annual = annual,
                     RoutesOwnership = annualRouting,
+                    RoutesComputed = annualRouting && sheetKey.SheetCopyId is null
+                                     && monthRouter!.RoutesComputedVersion(snapshot.TemplateVersionId),
                     LockedRows = LockedRowsOf(lockedRows, sheetKey.SheetCopyId, sheetCode, instanceTableCode),
                     Dependents = dependents,
                     ApprovedMonths = approvedMonths,
+                    RowsAfterApproval = addedRows,
                     OtherSheetsApproved = otherApproved,
                     ReaderCopies = readerCopies,
                 };
@@ -3507,6 +3604,70 @@ public sealed class AccessDecisionService(
 
         return new MonthEnvironment(instancePeriod.Year, states, yearWindow);
     }
+
+    /// <summary>
+    /// A live row of the document added after an approval of the year, with one approval: <c>Older</c> — the approval was
+    /// made before the row was added.
+    /// </summary>
+    internal sealed record RowAfterApproval(
+        int TableDefId, long? RowCopyId, int RowPeriod, string RowKey, int SheetDefId, long? SheetCopyId, int Period, bool Older);
+
+    /// <summary>
+    /// Rows added after at least one approval of the year, from the row journal (<c>aud.RowChange</c>), against every approval
+    /// of the year. The journal is matched by the id of the row that is alive now, so a deleted and added again row counts by
+    /// its last adding.
+    /// </summary>
+    /// <remarks>
+    /// ⛔ No journal entry (a row of the template, a row older than the journal, an approval without a time) — the row counts
+    /// as one that existed: the approval protects it. The table is the one of the row now: after a move to another template
+    /// version the journal keeps the id of the old one.
+    /// </remarks>
+    private async Task<List<RowAfterApproval>> RowsAfterApprovalAsync(
+        long documentId, IReadOnlyList<int> year, int instancePeriod, CancellationToken ct)
+    {
+        var (first, last) = (year[0], year[^1]);
+        var approved = (byte)DocumentStatus.Approved;
+        var added = (byte)RowChangeAction.Added;
+        return await db.Database
+            .SqlQuery<RowAfterApproval>($"""
+                WITH approval AS
+                (
+                    SELECT a.SheetDefId, a.SheetCopyId, a.PeriodKey, a.ApprovedAt
+                    FROM wf.ApprovalState a
+                    WHERE a.DocumentId = {documentId} AND a.PeriodKey BETWEEN {first} AND {last}
+                      AND a.Status = {approved} AND a.ApprovedAt IS NOT NULL
+                ),
+                added AS
+                (
+                    SELECT i.TableDefId, i.SheetCopyId AS RowCopyId, c.PeriodKey AS RowPeriod, r.RowKey, MAX(c.ChangedAt) AS AddedAt
+                    FROM aud.RowChange c
+                    JOIN doc.TableRow r ON r.PeriodKey = c.PeriodKey AND r.Id = c.TableRowId AND r.IsDeleted = 0
+                    JOIN doc.TableInstance i ON i.PeriodKey = r.PeriodKey AND i.Id = r.TableInstanceId
+                    WHERE c.DocumentId = {documentId} AND c.PeriodKey IN ({first}, {instancePeriod})
+                      AND c.Action = {added} AND c.ChangedAt > (SELECT MIN(ApprovedAt) FROM approval)
+                    GROUP BY i.TableDefId, i.SheetCopyId, c.PeriodKey, r.RowKey
+                )
+                SELECT d.TableDefId, d.RowCopyId, d.RowPeriod, d.RowKey, a.SheetDefId, a.SheetCopyId, a.PeriodKey AS Period,
+                       CAST(CASE WHEN a.ApprovedAt < d.AddedAt THEN 1 ELSE 0 END AS bit) AS Older
+                FROM added d CROSS JOIN approval a
+                """)
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Approvals the row is newer than. The own sheet — by its own copy; another sheet — only when the row is newer than the
+    /// approval of every copy of it.
+    /// </summary>
+    private static HashSet<(int SheetDefId, int Period)> ApprovalsOlderThanRow(IEnumerable<RowAfterApproval> rows, SheetKey own)
+        =>
+        [
+            .. rows
+                .Where(r => r.SheetDefId != own.SheetDefId || r.SheetCopyId == own.SheetCopyId)
+                .GroupBy(r => (r.SheetDefId, r.Period))
+                .Where(g => g.All(r => r.Older))
+                .Select(g => g.Key),
+        ];
 
     /// <summary>
     /// P2-A: для кожного місяця року, КРІМ місяця періоду екземпляра, — стан його періоду й стан аркуша за цей період

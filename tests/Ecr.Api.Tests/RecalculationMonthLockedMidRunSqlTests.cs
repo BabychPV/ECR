@@ -186,8 +186,14 @@ public sealed partial class RecalculationMonthLockedMidRunSqlTests(SqlServerFixt
     /// <summary>
     /// Holds the month's sheet exclusively, as a submit does, closes the period once somebody waits for the sheet, and lets go.
     /// </summary>
+    /// <param name="world">The world.</param>
+    /// <param name="held">Set once the sheet is held.</param>
+    /// <param name="tries">
+    /// Receives whether the period can be locked while the switch waits for the sheet (the SQL error, 0 - yes); if it cannot,
+    /// the period is not closed (closing would wait for the switch, and the switch for this sheet).
+    /// </param>
     /// <returns>The formula cell at the closing.</returns>
-    private async Task<decimal?> CloseWhileTheSheetIsHeldAsync(World world, TaskCompletionSource held)
+    private async Task<decimal?> CloseWhileTheSheetIsHeldAsync(World world, TaskCompletionSource held, List<int>? tries = null)
     {
         await using var db = world.Builder.CreateContext();
         await using var transaction = await db.Database.BeginTransactionAsync();
@@ -206,7 +212,12 @@ public sealed partial class RecalculationMonthLockedMidRunSqlTests(SqlServerFixt
             await Task.Delay(50);
         }
 
-        await CloseAsync(world);
+        tries?.Add(TryNow(ExclusiveLock(PeriodRow(world, Target))));
+        if (tries is null || tries[^1] == 0)
+        {
+            await CloseAsync(world);
+        }
+
         var cell = await FormulaAsync(world, Target);
         await transaction.RollbackAsync();
         return cell;
@@ -568,7 +579,11 @@ public sealed partial class RecalculationMonthLockedMidRunSqlTests(SqlServerFixt
                 .Select(v => v.ToString("0.####", CultureInfo.InvariantCulture)));
     }
 
-    private async Task<World> ArrangeAsync()
+    /// <param name="methodologies">
+    /// <c>false</c> - formulas only: the month's run has no sheet of a methodology to guard, so the formula write is the first
+    /// one in the switch to take the sheet.
+    /// </param>
+    private async Task<World> ArrangeAsync(bool methodologies = true)
     {
         var builder = new TestDocumentBuilder(sql.ConnectionString);
         var doc = await builder.BuildAsync(
@@ -636,7 +651,7 @@ public sealed partial class RecalculationMonthLockedMidRunSqlTests(SqlServerFixt
         }
 
         var tag = Guid.NewGuid().ToString("N")[..6].ToUpperInvariant();
-        for (var m = 1; m <= Months; m++)
+        for (var m = 1; methodologies && m <= Months; m++)
         {
             var code = Code("M", m);
             await PublishAsync(
