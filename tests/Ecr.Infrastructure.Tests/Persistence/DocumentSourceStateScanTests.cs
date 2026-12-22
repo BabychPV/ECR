@@ -487,7 +487,7 @@ public sealed class DocumentSourceStateScanTests(SqlServerFixture sql)
                                      WHERE x.PeriodKey = {Period(month)} AND x.DocumentId = {documentId} AND x.TableDefId = t.Id);
                  INSERT doc.TableRow (PeriodKey, Id, TableInstanceId, RowKey, Ordinal, ModifiedAt)
                  SELECT i.PeriodKey, NEXT VALUE FOR doc.TableRowSeq, i.Id, CONCAT(N'S', n.value), n.value, SYSUTCDATETIME()
-                   FROM doc.TableInstance AS i CROSS JOIN GENERATE_SERIES(1, 10) AS n
+                   FROM doc.TableInstance AS i CROSS JOIN (VALUES (1), (2), (3), (4), (5), (6), (7), (8), (9), (10)) AS n(value)
                   WHERE i.PeriodKey = {Period(month)} AND i.DocumentId = {documentId};
                  INSERT calc.CalculationResult
                      (Id, CalculationRunId, MethodologyVersionId, PeriodKey, DocumentId, SourceRowKey, OutputCode, Value, UnitId, TableInstanceId)
