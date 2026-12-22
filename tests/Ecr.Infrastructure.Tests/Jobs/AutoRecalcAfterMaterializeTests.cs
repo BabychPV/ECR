@@ -3,6 +3,7 @@ using Ecr.Application;
 using Ecr.Application.Calculations;
 using Ecr.Application.Documents;
 using Ecr.Application.Ports;
+using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Entities.External;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
@@ -198,6 +199,51 @@ public sealed class AutoRecalcAfterMaterializeTests(SqlServerFixture sql) : IAsy
         // ⛔ МУТАЦІЙНИЙ ДОКАЗ: прибрати умову `Applied > 0` → перерахунок на
         // кожен прогін збору, навіть коли в документі не змінилося нічого.
         Assert.Empty(jobs.ReceivedCalls());
+    }
+
+    /// <summary>
+    /// The values are written, but the recalculation could not be asked for. The next run finds the cells unchanged and did not
+    /// ask again: the result calculated before the values stayed and looked current.
+    /// </summary>
+    [Theory]
+    [InlineData(-1, true)]
+    [InlineData(1, false)]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "integ-silent-read-limits")]
+    public async Task A_result_older_than_the_collected_values_is_asked_for_again(int runHoursAfterValues, bool expected)
+    {
+        var (db, chain) = await OpenChainAsync();
+        await using var _ = db;
+        var entity = await ArrangeEntityAsync(db, chain, [chain.RowIds[0]]);
+
+        // The run before left the values and their entry in the journal, but no request.
+        await db.Database.ExecuteSqlAsync($"""
+            INSERT INTO aud.CellChange
+                (ChangedAt, PeriodKey, DocumentId, TableRowId, RowKey, ColumnDefId, OldValue, NewValue, ChangedByUserId, Origin, IsLateEdit)
+            VALUES ({Now}, {chain.PeriodKey.Value}, {chain.DocumentId}, {chain.RowIds[0]}, N'R', {chain.ColumnDefIds[1]},
+                    N'1', N'3', 1, {CellChangeOrigins.Integration}, 0)
+            """);
+        var run = new CalculationRun(
+            chain.ProjectId, chain.PeriodKey.Value, triggeredByUserId: null, Now.AddHours(runHoursAfterValues), chain.DocumentId);
+        run.Complete("Succeeded", Now.AddHours(runHoursAfterValues), "{}", errorMessage: null);
+        run.MakeCurrent();
+        db.CalculationRuns.Add(run);
+        await db.SaveChangesAsync(CancellationToken.None);
+
+        var patcher = Substitute.For<ICellPatcher>();
+        patcher
+            .ApplyIntegrationAsync(
+                Arg.Any<long>(), Arg.Any<long>(), Arg.Any<PeriodKey>(),
+                Arg.Any<IReadOnlyList<IntegrationCellValue>>(), Arg.Any<CancellationToken>())
+            .Returns(new IntegrationWriteResult(0, []));
+        var jobs = Substitute.For<IBackgroundJobScheduler>();
+        await new MaterializeCollectedDataJob(db, patcher, Substitute.For<ICoverageJournal>(), Actor(db), Trigger(db, jobs))
+            .ExecuteAsync(MaterializeFor(entity, chain), Substitute.For<IJobProgress>(), CancellationToken.None);
+
+        await jobs.Received(expected ? 1 : 0).EnqueueCoalescedAsync<IRecalculationJob>(
+            CalculationTrigger.AutoTargetOf(chain.DocumentId, chain.PeriodKey),
+            Arg.Any<object?>(), Arg.Any<CancellationToken>(), null);
     }
 
     [Fact]
