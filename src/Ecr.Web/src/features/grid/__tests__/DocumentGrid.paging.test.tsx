@@ -1,11 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MantineProvider } from '@mantine/core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ViewPortScrollEvent } from '@revolist/revogrid';
 import type { TableSliceDto } from '@/api/types';
 import { cancelAutosave } from '../autosave';
-import { resetPending } from '../pendingStore';
+import { pendingSlices, resetPending } from '../pendingStore';
 import { DocumentGrid, forgetAsOfRequired } from '../DocumentGrid';
 import { compactSlice } from '../sliceFetch';
 
@@ -248,6 +248,42 @@ describe('DocumentGrid: paging (DESIGN-doc-server-paging PR 2)', () => {
     await waitFor(() => expect(screen.getByTestId('revogrid-stub').dataset.rows).toBe(String(Total)));
 
     expect(lastProps().columns?.map((column) => column.prop)).toEqual(['__rowLabel', 'V']);
+  });
+
+  const pasteRows = (count: number): void => {
+    const text = Array.from({ length: count }, () => '7').join('\n');
+    fireEvent.paste(screen.getByTestId('revogrid-stub'), { clipboardData: { getData: () => text } });
+  };
+  const pastedKeys = (): string[] => pendingSlices().flatMap((slice) => slice.edits.map((edit) => `${edit.rowKey}@${String(edit.baseVersion)}`));
+
+  it('a paste over rows not loaded reads them first and lands whole, each cell on its row and version', async () => {
+    const requested = stubPagingServer(Total);
+    renderGrid(new QueryClient({ defaultOptions: { queries: { retry: false } } }), { reactStrictMode: true });
+    await waitFor(() => expect(screen.getByTestId('revogrid-stub').dataset.rows).toBe(String(Total)));
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    expect(lastProps().source?.[219]?.__rowKey).toBe('');
+
+    pasteRows(220);
+    await waitFor(() => expect(pastedKeys()).toHaveLength(220), { timeout: 5_000 });
+    expect(pastedKeys()[0]).toBe('R1@AA==');
+    expect(pastedKeys()[219]).toBe('R220@AA==');
+    expect(wholeSliceReads(requested)).toEqual([]);
+  });
+
+  it('a paste whose rows cannot be read is refused whole, with the reason', async () => {
+    let failing = false;
+    stubPagingServer(Total);
+    const answer = globalThis.fetch;
+    vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL, init?: RequestInit) =>
+      failing && String(input).includes('/rows?') ? Promise.resolve(new Response('{"title":"x","status":500}', { status: 500, headers: { 'Content-Type': 'application/problem+json' } })) : answer(input, init)));
+    renderGrid(new QueryClient({ defaultOptions: { queries: { retry: false } } }), { reactStrictMode: true });
+    await waitFor(() => expect(screen.getByTestId('revogrid-stub').dataset.rows).toBe(String(Total)));
+    await new Promise((resolve) => setTimeout(resolve, 150));
+
+    failing = true;
+    pasteRows(220);
+    await waitFor(() => expect(document.body.textContent).toContain('grid.rowLoading'), { timeout: 5_000 });
+    expect(pastedKeys()).toEqual([]);
   });
 
   it('server totals are shown for the whole table, not for the loaded rows', async () => {

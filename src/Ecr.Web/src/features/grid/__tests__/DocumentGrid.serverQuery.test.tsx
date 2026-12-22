@@ -4,7 +4,7 @@ import { MantineProvider } from '@mantine/core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { TableSliceDto } from '@/api/types';
 import { cancelAutosave } from '../autosave';
-import { putPendingEdit, resetPending } from '../pendingStore';
+import { pendingSlices, putPendingEdit, resetPending } from '../pendingStore';
 import { DocumentGrid } from '../DocumentGrid';
 import { compactSlice } from '../sliceFetch';
 import type { TableQuery } from '../tableQuery';
@@ -323,6 +323,18 @@ describe('DocumentGrid: filter and sort of a table longer than one page', () => 
     expect(shownKeys(150, 151)).toEqual(['']);
     expect(fill([0, 150])).toBe(true);
     expect(notes.warnings).toEqual(['⟦grid.rowLoading⟧']);
+  });
+
+  it('a paste in the view over rows not loaded goes down the view\'s order, by key', async () => {
+    store(AboveTen);
+    await show();
+    await waitFor(() => expect(shownKeys(0, 1)).toEqual(['R500']));
+    await pause(150);
+    expect(shownKeys(160, 161)).toEqual(['']);
+
+    fireEvent.paste(screen.getByTestId('revogrid-stub'), { clipboardData: { getData: () => Array.from({ length: 170 }, () => '7').join('\n') } });
+    const pasted = (): string[] => pendingSlices().flatMap((slice) => slice.edits.map((edit) => edit.rowKey));
+    await waitFor(() => expect(pasted()).toEqual(ViewOrder.slice(0, 170)), { timeout: 5_000 });
   });
 
   it('totals of the filter follow a recalculation when its rows are the same', async () => {
