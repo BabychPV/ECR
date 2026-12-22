@@ -135,6 +135,19 @@ public sealed class DocumentListYearIssuesTests(SqlServerFixture sql)
         Assert.Equal((0, 2), await RowAsync(f, year: 2026));
     }
 
+    /// <summary>A rule of a table relation is saved as <c>REL-</c> and the code of the relation, which may be long.</summary>
+    [Fact]
+    public async Task Finding_with_a_long_rule_code_is_counted()
+    {
+        var f = await ArrangeAsync(202602, yearLayout: false);
+        await using var db = f.Builder.CreateContext();
+        Check(db, f, f.Period, T0, [Finding(f, "REL-" + new string('X', 100), "R1")]);
+        await db.SaveChangesAsync();
+
+        Assert.Equal((1, 0), await RowAsync(f, year: 2026));
+        Assert.Equal(1, await YearSummaryAsync(f, 2026));
+    }
+
     [Fact]
     public async Task Row_with_an_empty_required_cell_is_one_issue()
     {
