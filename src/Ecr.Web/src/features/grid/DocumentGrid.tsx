@@ -11,7 +11,7 @@ import { usePagedSlice } from './paging/usePagedSlice';
 import { rowLabelsOf } from './paging/pageFetch';
 import { usePagedTotals } from './paging/usePagedTotals';
 import { useServerQuery } from './paging/useServerQuery';
-import { loadedSliceOf, PlaceholderCellClass, sliceForRows } from './paging/pagedRows';
+import { ensureRows, loadedSliceOf, PlaceholderCellClass, sliceForRows } from './paging/pagedRows';
 import './paging/placeholderRows.css';
 import { queryKeys } from '@/api/queryKeys';
 import type {
@@ -37,6 +37,7 @@ import { parseClipboard, toClipboard } from './tsvClipboard';
 import {
   asShownStep,
   captureEdit,
+  type CapturedEdit,
   captureOverInFlight,
   coerce,
   revertStep,
@@ -45,6 +46,7 @@ import {
   withKnownVersions,
 } from './edits';
 import { NumericTypes, numericInputProblem, showNumericProblem } from './numericInput';
+import { onSeen, overUnsaved, seenCellOf, type SeenCell } from './seenBasis';
 import { captureRange, isRangeEdit, type RangeEditDetail } from './rangeEdit';
 import { editsOverTheirs, type OpenConflict } from './conflictModel';
 import { cellStateClass, cellStateOf, gridReadOnlyFor, rowsLockedBySheet, sheetLockClass, type LocalCellFlags } from './cellState';
@@ -182,7 +184,7 @@ function CellColorMenuPlaceholder({ scope }: { scope: StyleScope }): JSX.Element
   );
 }
 import { markSliceHidden } from './sliceCache';
-import { useHeldWhileEditing } from './heldWhileEditing';
+import { editorOpenIn, useHeldWhileEditing } from './heldWhileEditing';
 import { installGridKeyNav, pageRowsOf, type GridExtent } from './gridKeyNav';
 import { UndoStack, type CellEdit } from './undo';
 import {
@@ -771,6 +773,8 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
     columnCode: string;
     value: unknown;
     hint: string;
+    /** What the cell held when the value was entered: the table may be re-read under the dialog. */
+    seen: SeenCell | undefined;
   } | null>(null);
 
   // ⛔ `FR-2.16`: a batch edit (paste, drag) that contains
@@ -1057,7 +1061,14 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
    * there is nothing to wait for with a debounce.
    */
   const saveThroughStore = useCallback(
-    (edits: PendingEdit[]) => {
+    (entered: PendingEdit[]) => {
+      const unsaved = pendingSlice(tableInstanceId, periodKey);
+      const table = unsaved.size === 0 ? undefined : loadedSliceOf(queryClient, { tableInstanceId, periodKey });
+      const edits =
+        table === undefined
+          ? entered
+          : entered.map((edit) => overUnsaved(table, edit, unsaved.get(pendingCellKey(edit)), inFlightEdit(tableInstanceId, periodKey, edit)));
+
       // ⛔ As a batch, not a `putPendingEdit` loop: one-by-one each cell copied
       // the whole slice and notified subscribers — pasting 30,000 cells became
       // quadratic in the synchronous `onPaste`.
@@ -1065,7 +1076,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
 
       void save(edits);
     },
-    [save, tableInstanceId, periodKey],
+    [save, queryClient, tableInstanceId, periodKey],
   );
 
   // ⚠ `save` is read from outside the React render (document autosave), so
@@ -2029,9 +2040,17 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
     return withRowLockMarks(marked, locksByRow, rowKeyOf);
   }, [columns, frozenCount, data, permitMarks, locksByRow]);
 
+  /** The cell under the open editor as it was when the editor opened (`seenBasis.ts`). */
+  const openedCell = useRef<SeenCell | undefined>(undefined);
+
   // ✎ (j) j2: Enter/F2/double-click/typing on a month cell shared by two permits opens the split dialog, not the editor.
   const onBeforeEditStart = useCallback(
     (event: CustomEvent<{ prop?: unknown; model?: unknown }>) => {
+      const cell = { rowKey: rowKeyOf(event.detail?.model), columnCode: String(event.detail?.prop ?? '') };
+      openedCell.current =
+        data === undefined
+          ? undefined
+          : seenCellOf(data, cell.rowKey, cell.columnCode, pendingSlice(tableInstanceId, periodKey).get(pendingCellKey(cell)));
       if (tableDefId === undefined) return;
       const target = permitMarks?.splitTarget(
         event.detail,
@@ -2043,7 +2062,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
       event.preventDefault();
       requestCellSplit(target);
     },
-    [permitMarks, documentId, periodKey, tableInstanceId, tableDefId, sheetCopyId],
+    [data, permitMarks, documentId, periodKey, tableInstanceId, tableDefId, sheetCopyId],
   );
 
   const gridColumnData = useMemo(
@@ -2377,14 +2396,27 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   const untouchedEditor = (): boolean => editorTouched.current?.isTouched() === false;
 
   const applyEditedValue = useCallback(
-    (signal: { columnCode: string; rowKey: string; raw: string; untouched?: boolean }) => {
+    (signal: { columnCode: string; rowKey: string; raw: string; untouched?: boolean; seen?: SeenCell | undefined }, table?: TableSliceDto): CapturedEdit | null => {
+      const data = table ?? view;
       if (data === undefined) return null;
+
+      // ⛔ Paging: the pages were read again while the editor was open (somebody added a row), and this row is not back yet: it is read
+      // and the value applied then. Before, the typed value vanished without a word.
+      if (table === undefined && signal.rowKey !== '' && signal.untouched !== true && !rowIndexOf(data).has(signal.rowKey)) {
+        const at = { tableInstanceId, periodKey };
+        void ensureRows(queryClient, documentId, at, [signal.rowKey]).then(() => {
+          if (gridContainer.current !== null) applyEditedValueRef.current(signal, loadedSliceOf(queryClient, at));
+        }, showApiError);
+        return null;
+      }
 
       // ⛔ `G1-02`: returning to the saved value while another value of the cell is in flight —
       // is a new edit, not a cancellation (`captureOverInFlight`).
-      const captured =
-        captureEdit(data, signal) ??
-        captureOverInFlight(data, signal, inFlightEdit(tableInstanceId, periodKey, signal));
+      const flying = inFlightEdit(tableInstanceId, periodKey, signal);
+      const typed = captureEdit(data, signal) ?? captureOverInFlight(data, signal, flying);
+      // ⛔ #1473: over a value the person never saw (the table was re-read under the editor) - on the one he did.
+      const captured = typed === null ? null : onSeen(data, typed, signal.seen);
+      if (typed !== null && captured === null) return null;
       // ⚠ `X2-01`: the unsaved value of a cell is what the person currently sees.
       const held = pendingSlice(tableInstanceId, periodKey).get(pendingCellKey(signal));
       if (captured === null) {
@@ -2438,7 +2470,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
       // any sending. That is why it survives both grid unmounting
       // and sheet switching — the component is no longer the only place where
       // it exists.
-      putPendingEdit(tableInstanceId, periodKey, captured.pending);
+      putPendingEdit(tableInstanceId, periodKey, overUnsaved(data, captured.pending, held, flying));
 
       // ⚠ Every edit RESTARTS the debounce (`B-35`, `#38`): saving happens
       // after 500 ms of quiet AFTER THE LAST edit, not after the first — otherwise
@@ -2448,8 +2480,10 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
 
       return captured;
     },
-    [data, touchHistory, tableInstanceId, periodKey],
+    [view, touchHistory, queryClient, documentId, tableInstanceId, periodKey],
   );
+  const applyEditedValueRef = useRef(applyEditedValue);
+  applyEditedValueRef.current = applyEditedValue;
 
   /**
    * ✎ D-461: "Restore formula" — the manual cells of the selection (a toolbar button; Delete on a cell does the same).
@@ -2646,6 +2680,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
         rowKey: rowKeyOf(detail?.model),
         raw: String(detail?.val ?? ''),
         untouched,
+        seen: openedCell.current,
       });
     },
     [data, readOnly, applyEditedValue, applyRangeEdit],
@@ -2687,6 +2722,10 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
       if (column === undefined) return;
 
       const rowKey = rowKeyOf(detail?.model);
+      const seen =
+        openedCell.current?.rowKey === rowKey && openedCell.current.columnCode === columnCode
+          ? openedCell.current
+          : seenCellOf(data, rowKey, columnCode, pendingSlice(tableInstanceId, periodKey).get(pendingCellKey({ rowKey, columnCode })));
 
       // ✎ D-461: formula cell. Delete where a formula computes anyway — nothing (the grid must not show a blank);
       // a new value in a manual cell whose formula no longer allows a manual one — a refusal with an explanation; a new manual
@@ -2729,11 +2768,11 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
 
             // The cell is also `AllowWithConfirmation` (`FR-2.16`) — then the usual confirmation.
             if (confirmHint !== null) {
-              setConfirmRequest({ rowKey, columnCode, value: detail?.val, hint: confirmHint });
+              setConfirmRequest({ rowKey, columnCode, value: detail?.val, hint: confirmHint, seen });
               return;
             }
 
-            const captured = applyEditedValue({ rowKey, columnCode, raw });
+            const captured = applyEditedValue({ rowKey, columnCode, raw, seen });
             if (captured !== null) {
               setOverrides((current) => new Map(current).set(cellKey(rowKey, columnCode), captured.pending.value));
             }
@@ -2747,15 +2786,11 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
 
       // AN-39/L8-15: an unchanged value (including a shown default) is not an edit (`captureEdit`
       // returns null), so there is no confirmation modal either.
-      if (
-        captureEdit(data, { columnCode, rowKey, raw: String(detail?.val ?? ''), untouched: untouchedEditor() }) ===
-        null
-      ) {
-        return;
-      }
+      const typed = captureEdit(data, { columnCode, rowKey, raw, untouched: untouchedEditor() });
+      if (typed === null || onSeen(data, typed, seen) === null) return;
 
       event.preventDefault();
-      setConfirmRequest({ rowKey, columnCode, value: detail?.val, hint });
+      setConfirmRequest({ rowKey, columnCode, value: detail?.val, hint, seen });
     },
     [data, readOnly, applyEditedValue, tableInstanceId, periodKey],
   );
@@ -2773,6 +2808,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
       rowKey: confirmRequest.rowKey,
       columnCode: confirmRequest.columnCode,
       raw: String(confirmRequest.value ?? ''),
+      seen: confirmRequest.seen,
     });
 
     // ⚠ The basis is set ONLY if the edit was really captured: a refusal of
@@ -2928,11 +2964,12 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   );
 
   const applyHistory = useCallback(
-    (edits: CellEdit[] | null) => {
+    (edits: CellEdit[] | null, table?: TableSliceDto) => {
       // ⛔ F6-04: in read-only mode (submitted, closed period, narrow
       // screen) the step is not written — like the other write paths (`onPaste`, range
       // edits). Otherwise the screen showed an "undone" value in a submitted
       // sheet, and a batch rejected by the server hung "not saved" and blocked leaving.
+      const data = table ?? view;
       if (edits === null || data === undefined || readOnly) return;
 
       const rowsByKey = rowIndexOf(data);
@@ -3006,7 +3043,46 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
         })),
       );
     },
-    [data, readOnly, saveThroughStore, touchHistory, tableInstanceId, periodKey],
+    [view, readOnly, saveThroughStore, touchHistory, tableInstanceId, periodKey],
+  );
+  const applyHistoryRef = useRef(applyHistory);
+  applyHistoryRef.current = applyHistory;
+  const historyLoading = useRef(false);
+
+  /**
+   * Ctrl+Z / Ctrl+Y. ✎ Paging: rows of the step whose page has left the cache are read first - their value decides whether the step may
+   * be applied. They cannot be read: the step goes back where it was, with the reason.
+   */
+  const stepHistory = useCallback(
+    (direction: 'undo' | 'redo') => {
+      // ⛔ F6-04: read-only - the step stays in the stack. A step still waiting for its rows - the next one waits too, or they would cross.
+      if (readOnly || historyLoading.current) return;
+      const edits = history.current[direction]();
+      const loaded = view === undefined ? undefined : rowIndexOf(view);
+      const missing = loaded === undefined ? [] : (edits ?? []).map((edit) => edit.rowKey).filter((rowKey) => !loaded.has(rowKey));
+      if (missing.length === 0) {
+        applyHistory(edits);
+        return;
+      }
+      const at = { tableInstanceId, periodKey };
+      historyLoading.current = true;
+      void ensureRows(queryClient, documentId, at, missing)
+        .then(
+          () => {
+            // The grid may have been left meanwhile: nothing is written into a table nobody sees.
+            if (gridContainer.current !== null) applyHistoryRef.current(edits, loadedSliceOf(queryClient, at));
+          },
+          (error: unknown) => {
+            history.current[direction === 'undo' ? 'redo' : 'undo']();
+            touchHistory();
+            showApiError(error);
+          },
+        )
+        .finally(() => {
+          historyLoading.current = false;
+        });
+    },
+    [view, readOnly, applyHistory, touchHistory, queryClient, documentId, tableInstanceId, periodKey],
   );
 
   /** ✎ fx-doc-workflow-ux AC-2: "Discard" — all unsaved edits return to the saved value. */
@@ -3063,31 +3139,18 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
       // (Ctrl+S stays: save everything.)
       if (isInCellEditor(event.target)) return;
 
-      // ⛔ F6-04: the check goes BEFORE `history.current.undo()` — otherwise the step would be removed
-      // from the stack and lost, although nothing was applied.
-      if (readOnly && (shortcut === 'undo' || shortcut === 'redo')) {
+      if (shortcut === 'undo' || shortcut === 'redo') {
         event.preventDefault();
-        return;
-      }
-
-      if (shortcut === 'undo') {
-        event.preventDefault();
-        applyHistory(history.current.undo());
-        return;
-      }
-
-      if (shortcut === 'redo') {
-        event.preventDefault();
-        applyHistory(history.current.redo());
+        stepHistory(shortcut);
       }
     },
-    // ⛔ `V-15`: `applyHistory` in the dependencies is MANDATORY. Only
-    // `[pending, save]` stood here, and the handler held the `applyHistory` of the render in which it
+    // ⛔ `V-15`: `stepHistory` in the dependencies is MANDATORY. Only
+    // `[pending, save]` stood here, and the handler held the step function of the render in which it
     // was created — with the old `data`. Undo/redo save bypassing the store
     // (`pending` does not change), so the handler was not refreshed: Ctrl+Y took
     // a step from the stack but saved with stale row versions or did not save
     // at all (`data === undefined` of the first render) — while the buttons worked.
-    [pending, save, applyHistory, readOnly, explainReadOnlyKey],
+    [pending, save, stepHistory, explainReadOnlyKey],
   );
 
   /**
@@ -3410,6 +3473,10 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   // ⛔ integ-fx-grid-freshness AC-3 (tester A-03: "100" saved as "10"): new slice rows do not reach RevoGrid in the middle of typing.
   const gridContainerOf = useCallback(() => gridContainer.current, []);
   const sourceRows = useHeldWhileEditing(rows, gridContainerOf);
+  // The new rows are on the screen (they are held while an editor is open): what stood under the last editor is history.
+  useEffect(() => {
+    if (!editorOpenIn(gridContainer.current)) openedCell.current = undefined;
+  }, [sourceRows]);
 
   /*
    * ⛔ `FR-5.6`: navigation from a validation remark to a cell. Waits for the SLICE, not
@@ -3697,7 +3764,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
           variant="default"
           disabled={readOnly || !history.current.canUndo}
           title={readOnly ? t('grid.undoRedo.readOnly') : history.current.canUndo ? undefined : t('grid.undo.empty')}
-          onClick={() => applyHistory(history.current.undo())}
+          onClick={() => stepHistory('undo')}
         >
           {t('grid.undo')}
         </Button>
@@ -3705,7 +3772,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
           variant="default"
           disabled={readOnly || !history.current.canRedo}
           title={readOnly ? t('grid.undoRedo.readOnly') : history.current.canRedo ? undefined : t('grid.redo.empty')}
-          onClick={() => applyHistory(history.current.redo())}
+          onClick={() => stepHistory('redo')}
         >
           {t('grid.redo')}
         </Button>
