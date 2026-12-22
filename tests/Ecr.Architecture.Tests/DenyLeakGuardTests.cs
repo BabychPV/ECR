@@ -100,6 +100,16 @@ public sealed partial class DenyLeakGuardTests
     /// </remarks>
     private static readonly Dictionary<string, (int Count, string Why)> Reviewed = new(StringComparer.Ordinal)
     {
+        ["src/Ecr.Infrastructure/Integration/IntegrationCellPatcher.cs | текст | c.Column.Code"] =
+            (6, "fx-integration-approved-month: the address \"row:column\", without a value, of a cell the integration did not write; a key inside the batch and a line of the coverage journal of the integration (as KeptManual). No person's request gets it: the writer is the system user of a job"),
+        ["src/Ecr.Infrastructure/Integration/IntegrationCellPatcher.cs | текст | c.ColumnCode"] =
+            (1, "the same: the cells of a write that kept losing the race"),
+        ["src/Ecr.Infrastructure/Integration/IntegrationCellPatcher.cs | текст | code"] =
+            (2, "the same: cells that wait for a confirmation or belong to an approved month"),
+        ["src/Ecr.Infrastructure/Integration/IntegrationCellPatcher.cs | текст | column.Code"] =
+            (4, "the same address, as the key of a planned cell"),
+        ["src/Ecr.Infrastructure/Integration/IntegrationCellPatcher.cs | текст | target.PeriodKey.Value"] =
+            (1, "the period of the request of the job, in the error about a table instance that does not exist"),
         ["src/Ecr.Infrastructure/Persistence/DocumentStore.cs | текст | templateCode"] =
             (1, "✎ B74 P3 (D-576): префікс бізнес-ключа документа `{код шаблону}-P{проєкт}-` (DocumentStore.TemplateKeyPrefix) — код шаблону, структура конфігурації, не колонка і не значення комірки; не текст відмови"),
         ["src/Ecr.Application/Security/DependentMonthsRule.cs | деталь sheetCode | b.SheetCode"] =

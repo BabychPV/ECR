@@ -1538,7 +1538,7 @@ public sealed partial class SourceEventSyncJobTests(SqlServerFixture sql)
 
         if (beforeRow)
         {
-            await SetFebruaryAsync(Now.AddDays(-1));
+            await SetFebruaryAsync(DateTime.UtcNow.AddDays(-1)); // the row journal has the time of the real clock
         }
 
         var source = new FakeEventSource(Ev("E1", Start, End), Ev("E2", Start.AddHours(1), End.AddHours(1)));
@@ -1546,7 +1546,7 @@ public sealed partial class SourceEventSyncJobTests(SqlServerFixture sql)
         Assert.Contains("EF-E1", (await RowsAsync(stand)).Select(r => r.RowKey));
         if (!beforeRow)
         {
-            await SetFebruaryAsync(Now.AddDays(1));
+            await SetFebruaryAsync(DateTime.UtcNow.AddDays(1));
         }
 
         source.Result = new SourceEventResult([Ev("E2", Start.AddHours(1), End.AddHours(1))], false, null);

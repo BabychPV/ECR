@@ -45,6 +45,7 @@ public sealed partial class PermitRuntimeRowsTests
 
         // Попередження є (його журналює сервіс): ім'я прив'язки й тип збою, а не текст винятку з даними.
         await using var direct = scene.NewContext();
+        await using var transaction = await direct.Database.BeginTransactionAsync(); // as on the opening of a sheet
         var result = await ServiceWith(direct, resolver)
             .MaterializeAsync(scene.DocumentId, January, [scene.Sheet.Doc.TableDefId], default);
         Assert.Equal(0, result.Rows);
@@ -70,7 +71,7 @@ public sealed partial class PermitRuntimeRowsTests
             db, new BulkCellLoader(sql.ConnectionString, 1000), new PermitBindingStore(db), new PermitTypeStore(db),
             new PermitResolver(new RegistryStore(db)), new RegistrySnapshotLoader(db), new DocumentHeaderStore(db),
             new RegistryStore(db), new PeriodStore(db), new NormalizedCellStore(db), audit,
-            new RowChangeAudit(db), new TestClock(Now));
+            new RowChangeAudit(db), new SheetEditGate(db), new TestClock(Now));
         var store = new RowStore(db, new BulkCellLoader(sql.ConnectionString, 1000), new TestClock(Now), permits: service);
 
         var failure = await Assert.ThrowsAsync<InvalidOperationException>(
@@ -94,6 +95,6 @@ public sealed partial class PermitRuntimeRowsTests
         return new PermitBindingService(
             db, new BulkCellLoader(sql.ConnectionString, 1000), new PermitBindingStore(db), new PermitTypeStore(db), resolver,
             new RegistrySnapshotLoader(db), new DocumentHeaderStore(db), registries, new PeriodStore(db),
-            new NormalizedCellStore(db), new AuditWriter(db), new RowChangeAudit(db), new TestClock(Now));
+            new NormalizedCellStore(db), new AuditWriter(db), new RowChangeAudit(db), new SheetEditGate(db), new TestClock(Now));
     }
 }

@@ -104,6 +104,7 @@ public sealed partial class PermitRuntimeRowsTests(SqlServerFixture sql)
 
         // Те саме, що бачить журнал: попередження про відсутній дозвіл, а не виняток.
         await using var direct = scene.NewContext();
+        await using var transaction = await direct.Database.BeginTransactionAsync(); // as on the opening of a sheet
         var result = await NewService(direct).MaterializeAsync(scene.DocumentId, January, [scene.Sheet.Doc.TableDefId], default);
         Assert.Equal(0, result.Rows);
         Assert.Contains(result.Warnings, w => w.Case == "noPermit");
@@ -123,7 +124,9 @@ public sealed partial class PermitRuntimeRowsTests(SqlServerFixture sql)
         await NewStore(db, permits: false).EnsureTableInstancesAsync(scene.DocumentId, January, default);
 
         await using var direct = scene.NewContext();
+        await using var transaction = await direct.Database.BeginTransactionAsync(); // as on the opening of a sheet
         var result = await NewService(direct).MaterializeAsync(scene.DocumentId, January, [scene.Sheet.Doc.TableDefId], default);
+        await transaction.CommitAsync();
 
         Assert.Equal(2, result.Rows);
         Assert.Contains(result.Warnings, w => w.Case == "rowsClamped");
@@ -211,7 +214,7 @@ public sealed partial class PermitRuntimeRowsTests(SqlServerFixture sql)
             check, new BulkCellLoader(sql.ConnectionString, 1000), store, Substitute.For<IPermitTypeStore>(), resolver,
             Substitute.For<IRegistrySnapshotLoader>(), Substitute.For<IDocumentHeaderStore>(), Substitute.For<IRegistryStore>(),
             Substitute.For<IPeriodStore>(), Substitute.For<ICellStore>(), Substitute.For<IAuditWriter>(),
-            Substitute.For<IRowChangeAudit>(), new TestClock(Now));
+            Substitute.For<IRowChangeAudit>(), Substitute.For<ISheetEditGate>(), new TestClock(Now));
 
         var result = await service.MaterializeAsync(chain.DocumentId, chain.PeriodKey, [chain.TableDefId], default);
 
@@ -419,7 +422,7 @@ public sealed partial class PermitRuntimeRowsTests(SqlServerFixture sql)
         return new PermitBindingService(
             db, new BulkCellLoader(sql.ConnectionString, 1000), new PermitBindingStore(db), new PermitTypeStore(db),
             new PermitResolver(registries), new RegistrySnapshotLoader(db), new DocumentHeaderStore(db), registries,
-            new PeriodStore(db), new NormalizedCellStore(db), new AuditWriter(db), new RowChangeAudit(db),
+            new PeriodStore(db), new NormalizedCellStore(db), new AuditWriter(db), new RowChangeAudit(db), new SheetEditGate(db),
             new TestClock(Now));
     }
 

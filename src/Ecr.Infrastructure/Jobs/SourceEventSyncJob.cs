@@ -62,7 +62,10 @@ public sealed partial class SourceEventSyncJob(
     Application.Permits.Groups.ILookupTargetResolver? groups = null,
 
     // D-464: стеля сторінок і нарізка читання подій; `null` — типові (прямі тести).
-    SourceEventSyncOptions? options = null) : ISourceEventSyncJob
+    SourceEventSyncOptions? options = null,
+
+    // Whether the installation keeps the values of ALL tables with months in columns once a year (the old flag).
+    IMonthColumnRouter? monthRouter = null) : ISourceEventSyncJob
 {
     private readonly ILogger _logger = (ILogger?)logger ?? NullLogger.Instance;
 
@@ -1403,7 +1406,7 @@ public sealed partial class SourceEventSyncJob(
                         continue;
                     }
 
-                    if (await RecheckRemovalAsync(connection, tx, map, periodSheet, item, innerCt).ConfigureAwait(false) is { } refusal)
+                    if (await RecheckRemovalAsync(connection, tx, map, periodSheet, item, monthRouter?.AllVersions == true, innerCt).ConfigureAwait(false) is { } refusal)
                     {
                         refused.Add(refusal);
                         skipped++;
@@ -1566,6 +1569,7 @@ public sealed partial class SourceEventSyncJob(
         SourceEventMap map,
         int? sheetDefId,
         PendingRemoval item,
+        bool allMonthTablesAreYear,
         CancellationToken ct)
     {
         var state = item.State;
@@ -1586,10 +1590,45 @@ public sealed partial class SourceEventSyncJob(
              WHERE d.Id = @document AND p.PeriodKey = @period
                AND p.State NOT IN (@open, @grace);
 
-            SELECT TOP (1) Status FROM wf.ApprovalState
-             WHERE @sheet IS NOT NULL AND DocumentId = @document AND SheetDefId = @sheet AND PeriodKey = @period
-               AND SheetCopyId IS NULL -- RS: події джерел пишуть лише в оригінал; стан копії його не замикає
-               AND Status IN (@submitted, @approved);
+            -- fx-integration-approved-month: the row of a YEAR sheet holds shared values of all months, so an approved month of
+            -- the sheet, or of a sheet whose formula reads a value of the row, keeps the row too. An approval older than the row
+            -- doesn't: the row wasn't a part of it. HOLDLOCK: an approval of these months waits for this transaction.
+            DECLARE @yearTable int = (
+                SELECT t.Id
+                  FROM doc.TableInstance AS i
+                  JOIN cfg.TableDef AS t ON t.Id = i.TableDefId
+                  JOIN cfg.SheetDef AS s ON s.Id = t.SheetDefId
+                  JOIN cfg.TemplateVersion AS v ON v.Id = s.TemplateVersionId
+                 WHERE i.PeriodKey = @period AND i.Id = @instance AND v.WorkflowMode <> @noWorkflow
+                   AND (v.Layout = @yearLayout OR (@allMonthTables = 1 AND t.LayoutKind = @monthsInColumns)));
+
+            SELECT TOP (1) x.Status FROM (
+                SELECT Status, 0 AS Rank FROM wf.ApprovalState
+                 WHERE @sheet IS NOT NULL AND DocumentId = @document AND SheetDefId = @sheet AND PeriodKey = @period
+                   AND SheetCopyId IS NULL -- RS: події джерел пишуть лише в оригінал; стан копії його не замикає
+                   AND Status IN (@submitted, @approved)
+                UNION ALL
+                SELECT a.Status, 1 FROM wf.ApprovalState AS a WITH (HOLDLOCK)
+                 WHERE @yearTable IS NOT NULL AND a.DocumentId = @document AND a.Status = @approved
+                   AND a.PeriodKey BETWEEN @yearFirst AND @yearLast
+                   AND ((a.SheetDefId = @sheet AND a.SheetCopyId IS NULL)
+                        OR (a.SheetDefId <> @sheet AND EXISTS (
+                            SELECT 1
+                              FROM cfg.FormulaDependency AS d
+                              JOIN cfg.FormulaDef AS f ON f.Id = d.FormulaDefId AND f.IsDeleted = 0
+                              JOIN cfg.TableDef AS rt ON rt.Id = f.TableDefId AND rt.SheetDefId = a.SheetDefId
+                              JOIN doc.TableRow AS r ON r.PeriodKey = @period AND r.TableInstanceId = @instance AND r.RowKey = @rowKey
+                              JOIN doc.CellValue AS c ON c.PeriodKey = r.PeriodKey AND c.TableRowId = r.Id
+                                                     AND (d.ColumnDefId IS NULL OR d.ColumnDefId = c.ColumnDefId)
+                             WHERE d.TableDefId = @yearTable AND d.DependsOnKind IN (0, 3, 5))))
+                   AND NOT EXISTS (
+                        SELECT 1
+                          FROM aud.RowChange AS rc
+                          JOIN doc.TableRow AS r ON r.PeriodKey = rc.PeriodKey AND r.Id = rc.TableRowId
+                         WHERE rc.DocumentId = @document AND rc.PeriodKey = @period AND rc.Action = @added
+                           AND rc.ChangedAt > a.ApprovedAt
+                           AND r.TableInstanceId = @instance AND r.RowKey = @rowKey)) AS x
+             ORDER BY x.Rank;
 
             -- ⛔ R5-Q1-01: c.DocumentId = @document — провідна колонка IX_CellChange_Cell; без неї скан УСЬОГО
             -- журналу аудиту під HOLDLOCK на doc.Period/doc.TableRow вище (екземпляри мапи — лише її документа).
@@ -1614,6 +1653,13 @@ public sealed partial class SourceEventSyncJob(
         command.Parameters.AddWithValue("@rowKey", state.RowKey!);
         command.Parameters.AddWithValue("@document", map.DocumentId);
         command.Parameters.Add("@sheet", System.Data.SqlDbType.Int).Value = (object?)sheetDefId ?? DBNull.Value;
+        command.Parameters.Add("@allMonthTables", System.Data.SqlDbType.Bit).Value = allMonthTablesAreYear;
+        command.Parameters.Add("@monthsInColumns", System.Data.SqlDbType.TinyInt).Value = (byte)TableLayoutKind.MonthsInColumns;
+        command.Parameters.Add("@yearLayout", System.Data.SqlDbType.TinyInt).Value = (byte)TemplateLayout.YearWithMonthColumns;
+        command.Parameters.Add("@noWorkflow", System.Data.SqlDbType.TinyInt).Value = (byte)WorkflowMode.None;
+        command.Parameters.Add("@yearFirst", System.Data.SqlDbType.Int).Value = (periodKey / 100 * 100) + 1;
+        command.Parameters.Add("@yearLast", System.Data.SqlDbType.Int).Value = (periodKey / 100 * 100) + 12;
+        command.Parameters.Add("@added", System.Data.SqlDbType.TinyInt).Value = (byte)RowChangeAction.Added;
         command.Parameters.Add("@open", System.Data.SqlDbType.TinyInt).Value = (byte)PeriodState.Open;
         command.Parameters.Add("@grace", System.Data.SqlDbType.TinyInt).Value = (byte)PeriodState.Grace;
         command.Parameters.Add("@submitted", System.Data.SqlDbType.TinyInt).Value = (byte)DocumentStatus.Submitted;

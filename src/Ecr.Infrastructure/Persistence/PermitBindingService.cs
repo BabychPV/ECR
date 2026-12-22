@@ -44,6 +44,7 @@ public sealed partial class PermitBindingService(
     ICellStore cells,
     IAuditWriter audit,
     IRowChangeAudit rowAudit,
+    ISheetEditGate sheetGate,
     IClock clock,
     ILogger<PermitBindingService>? log = null)
     : IPermitBindingService
@@ -96,6 +97,25 @@ public sealed partial class PermitBindingService(
             .ToDictionaryAsync(t => t.TableDefId, t => t.Id, ct)
             .ConfigureAwait(false);
 
+        var sheetOf = await db.TableDefs.AsNoTracking()
+            .Where(t => createdTableDefIds.Contains(t.Id))
+            .ToDictionaryAsync(t => t.Id, t => t.SheetDefId, ct)
+            .ConfigureAwait(false);
+
+        // fx-integration-approved-month: a table may appear in a month that is submitted or approved already (a move to another
+        // template version). The month stays what was approved: no rows. The state is read under the lock of the sheet, which
+        // is held to the end of the caller's transaction; the sheets go in the order of all writers.
+        var locked = new HashSet<int>();
+        foreach (var sheet in views.Where(v => instanceIds.ContainsKey(v.Binding.SheetTableDefId))
+                     .Select(v => sheetOf[v.Binding.SheetTableDefId]).Distinct().Order())
+        {
+            if (await sheetGate.EnterEditAsync(documentId, sheet, periodKey, ct).ConfigureAwait(false)
+                is DocumentStatus.Submitted or DocumentStatus.Approved)
+            {
+                locked.Add(sheet);
+            }
+        }
+
         // Знімок довідників - раз на виклик (за набором довідників і датою).
         var cache = new Dictionary<string, IRegistrySnapshot>(StringComparer.Ordinal);
 
@@ -103,6 +123,14 @@ public sealed partial class PermitBindingService(
         {
             if (!instanceIds.TryGetValue(view.Binding.SheetTableDefId, out var instanceId))
             {
+                continue;
+            }
+
+            if (locked.Contains(sheetOf[view.Binding.SheetTableDefId]))
+            {
+                warnings.Add(Warning(
+                    "binding.warning.sheetLocked",
+                    $"The sheet is submitted or approved for the month: no rows of the permit were created for binding '{view.Binding.Code}'."));
                 continue;
             }
 

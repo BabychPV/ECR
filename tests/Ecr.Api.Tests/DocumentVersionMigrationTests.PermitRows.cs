@@ -178,7 +178,7 @@ public sealed partial class DocumentVersionMigrationTests
             db, new BulkCellLoader(sql.ConnectionString, 1000), Substitute.For<IPermitBindingStore>(), Substitute.For<IPermitTypeStore>(),
             Substitute.For<IPermitResolver>(), Substitute.For<IRegistrySnapshotLoader>(), Substitute.For<IDocumentHeaderStore>(),
             Substitute.For<IRegistryStore>(), Substitute.For<IPeriodStore>(), new NormalizedCellStore(db), new AuditWriter(db),
-            new RowChangeAudit(db), new TestClock(now));
+            new RowChangeAudit(db), new SheetEditGate(db), new TestClock(now));
 
         return await service
             .RefreshAsync(s.Doc.DocumentId, s.Doc.PeriodKey, s.Doc.TableInstanceId, view, plan, default)
