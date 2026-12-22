@@ -429,7 +429,10 @@ interface DocumentGridProps {
  * technical keys would take width from the data while explaining nothing.
  */
 function hasRowLabels(slice: TableSliceDto): boolean {
-  return wholeTableOf(slice).rows.some((row) => row.label !== null && row.label.length > 0);
+  const labeled = (rows: TableSliceDto['rows']): boolean => rows.some((row) => row.label !== null && row.label.length > 0);
+
+  // ✎ Paging: in a server view a labelled row may be loaded by the view only.
+  return labeled(wholeTableOf(slice).rows) || labeled(slice.rows);
 }
 
 /**
@@ -1663,7 +1666,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   // the first screen, own edits added on top); ⛔ a sum of the loaded pages is never shown - a wrong number, not a partial one.
   const serverTotals = usePagedTotals(documentId, tableInstanceId, periodKey, paged.frame.data, hidden);
   // ⛔ A filtered long table: the server's totals are of the WHOLE table, and `POST …/query` returns none — said so, not shown as the filter's.
-  const totalsHidden = filteringManual || (longTable && tableQuery.filters.length > 0);
+  const totalsHidden = filteringManual || (longTable && !serverQuery.failed && tableQuery.filters.length > 0);
   const totalsStatus = serverTotals === null ? 'local' : totalsHidden ? 'unavailable' : paged.complete ? 'local' : serverTotals.status;
   const totals = useMemo<ReadonlyMap<string, ColumnTotal>>(() => {
     if (totalsStatus === 'local') return totalsData === undefined ? new Map() : columnTotals(totalsData, { pending, overrides });
@@ -1889,8 +1892,8 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
     [tableQuery.filters.length, queryView.result],
   );
   const sortDirs = useMemo(
-    () => new Map(tableQuery.sort.map((item) => [item.col, item.dir === 'asc' ? ('ascending' as const) : ('descending' as const)])),
-    [tableQuery.sort],
+    () => new Map((serverQuery.failed ? [] : tableQuery.sort).map((item) => [item.col, item.dir === 'asc' ? ('ascending' as const) : ('descending' as const)])),
+    [serverQuery.failed, tableQuery.sort],
   );
   const columns = useMemo(
     () =>
@@ -3834,6 +3837,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
             query={tableQuery}
             onChange={changeQuery}
             busy={serverQuery.busy}
+            failed={serverQuery.failed}
             loadDistinct={longTable ? serverQuery.distinct : undefined}
             shown={queryView.result?.matched ?? 0}
             total={queryView.result?.total ?? 0}

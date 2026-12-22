@@ -37,6 +37,8 @@ export interface TableQueryBarProps {
   readonly onDismissHiddenRow?: () => void;
   /** A server query is on its way (a table longer than one page): the grid still shows the previous rows. */
   readonly busy?: boolean;
+  /** The server could not run the query: the grid shows every row, the conditions are kept; `onRefresh` tries again. */
+  readonly failed?: boolean;
   /** The set filter list from the server: a long table has only its loaded rows here. Not set — counted from `slice`. */
   readonly loadDistinct?: ((columnCode: string) => Promise<ColumnDistinctDto>) | undefined;
 }
@@ -84,7 +86,7 @@ function valueText(filter: QueryFilter, column: ColumnDto | undefined, context: 
 }
 
 function TableQueryBarView(props: TableQueryBarProps): JSX.Element {
-  const { slice, query, onChange, shown, total, staleCount, onRefresh, onEscape, context, hiddenRow = null, onShowHiddenRow, onDismissHiddenRow, busy = false, loadDistinct } = props;
+  const { slice, query, onChange, shown, total, staleCount, onRefresh, onEscape, context, hiddenRow = null, onShowHiddenRow, onDismissHiddenRow, busy = false, failed = false, loadDistinct } = props;
   const [draft, setDraft] = useState<Draft | null>(null);
   const [search, setSearch] = useState('');
   const addRef = useRef<HTMLButtonElement>(null);
@@ -346,6 +348,13 @@ function TableQueryBarView(props: TableQueryBarProps): JSX.Element {
         </Button>
       )}
 
+      {failed && (
+        <span className="ecr-tq-stale" role="status" data-tq-not-applied="">
+          {t('grid.query.notApplied')}{' · '}
+          <button type="button" onClick={onRefresh} data-tq-retry="">{t('grid.query.retry')}</button>
+        </span>
+      )}
+
       {staleCount > 0 && (
         <span className="ecr-tq-stale" data-tq-stale="">
           {t(staleCount === 1 ? 'grid.query.staleOne' : 'grid.query.staleMany', { count: staleCount })}{' · '}
@@ -354,7 +363,7 @@ function TableQueryBarView(props: TableQueryBarProps): JSX.Element {
       )}
 
       <span className="ecr-tq-count" aria-live="polite" aria-atomic="true" data-tq-count="">
-        {busy ? t('grid.query.applying') : active ? t('grid.query.count', { shown, total }) : ''}
+        {busy ? t('grid.query.applying') : active && !failed ? t('grid.query.count', { shown, total }) : ''}
       </span>
     </div>
     {hiddenRow !== null && (

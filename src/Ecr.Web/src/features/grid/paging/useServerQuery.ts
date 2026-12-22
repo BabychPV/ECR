@@ -5,7 +5,7 @@ import type { TableSliceDto } from '@/api/types';
 import { t } from '@/shared/i18n';
 import { showApiError, showWarning } from '@/shared/ui/notify';
 import type { QueryContext, QueryResult, TableQuery } from '../tableQuery';
-import { EmptyQuery, isEmptyQuery } from '../tableQueryBasics';
+import { isEmptyQuery } from '../tableQueryBasics';
 import { ViewPrefix } from './pageCache';
 import type { SliceFrame } from './pageFetch';
 import type { QueryView } from './usePagedSlice';
@@ -21,8 +21,10 @@ interface Applied extends QueryView {
 export interface ServerQuery {
   /** The table is longer than one page: this is its engine. Otherwise the local one, no requests here. */
   readonly long: boolean;
-  /** The view on the screen is of the current query. */
+  /** Nothing more to wait for: the view of the current query is on the screen, or the query is `failed`. */
   readonly current: boolean;
+  /** The query could not be run and no earlier view was there: it is kept, said to be not applied, the natural order is shown. */
+  readonly failed: boolean;
   /** The frozen view; `null` - the natural order is shown. */
   readonly view: Applied | null;
   /** The query is on its way: the grid still shows the rows of the previous one. */
@@ -62,6 +64,7 @@ export function useServerQuery(
   const [view, setView] = useState<Applied | null>(null);
   const [seq, setSeq] = useState(0);
   const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
   const [marked, setMarked] = useState({ token: '', count: 0 });
   const viewRef = useRef(view);
   viewRef.current = view;
@@ -71,6 +74,7 @@ export function useServerQuery(
   const text = useMemo(() => JSON.stringify(query), [query]);
   const none = isEmptyQuery(query);
   useEffect(() => {
+    setFailed(false);
     const leave = (): void => {
       const token = viewRef.current?.token;
       if (token !== undefined) void load().then((module) => module.leaveView(client, at, token));
@@ -111,10 +115,12 @@ export function useServerQuery(
       })
       .catch((error: unknown) => {
         if (abort.signal.aborted) return;
-        // ⛔ Never the unfiltered rows under the condition's chip: the query goes back to what is on the screen.
+        // ⛔ Never rows that do not follow the chips without a word: the query goes back to the view on the screen; without one (a
+        // filter restored from the session, the first Apply) it stays in the bar as not applied, with a retry - not lost.
         setBusy(false);
         showApiError(error);
-        live.current.setQuery(viewRef.current?.query ?? EmptyQuery);
+        if (viewRef.current === null) setFailed(true);
+        else live.current.setQuery(viewRef.current.query);
       });
 
     return () => abort.abort();
@@ -149,6 +155,6 @@ export function useServerQuery(
   const shown = enabled && !none ? view : null;
 
   return {
-    long: enabled, current: shown !== null && !busy && JSON.stringify(shown.query) === text, view: shown, busy, staleCount: marked.token === shown?.token ? marked.count : 0, mark, refresh, change, distinct, append,
+    long: enabled, current: failed || (shown !== null && !busy && JSON.stringify(shown.query) === text), failed, view: shown, busy, staleCount: marked.token === shown?.token ? marked.count : 0, mark, refresh, change, distinct, append,
   };
 }
