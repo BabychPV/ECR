@@ -127,5 +127,9 @@ public interface IRegistryImpactStore
 /// <param name="PeriodKey">Період результатів.</param>
 /// <param name="PeriodState">Стан періоду: <c>Open</c> або <c>Grace</c>.</param>
 /// <param name="MethodologyCode">Код методології, версія якої читає довідник.</param>
+/// <param name="TemplateCode">
+/// fx-registry-use-complete: the registry is read by a formula of this template (<paramref name="MethodologyCode"/> is empty then).
+/// </param>
 public sealed record RegistryImpactRow(
-    long DocumentId, string BusinessKey, int ProjectId, int PeriodKey, PeriodState PeriodState, string MethodologyCode);
+    long DocumentId, string BusinessKey, int ProjectId, int PeriodKey, PeriodState PeriodState, string MethodologyCode,
+    string? TemplateCode = null);

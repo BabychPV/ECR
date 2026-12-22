@@ -31658,7 +31658,7 @@
             "type": "string"
           },
           "via": {
-            "description": "Через що: `methodology:&lt;код&gt;`, впорядковано.",
+            "description": "Через що: `methodology:&lt;код&gt;` or `template:&lt;code&gt;` (a template formula), впорядковано.",
             "items": {
               "type": "string"
             },

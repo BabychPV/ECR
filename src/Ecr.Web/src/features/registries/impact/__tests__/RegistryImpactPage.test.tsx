@@ -253,6 +253,7 @@ describe('RegistryImpactPage: чисті функції', () => {
   it('позначка методології стає її кодом, інша лишається як є', () => {
     expect(viaLabel('methodology:HSE301')).toBe('HSE301');
     expect(viaLabel('rule:X')).toBe('rule:X');
+    expect(viaLabel('template:LAND')).toContain('registries.impact.viaTemplate');
   });
 
   it('адреса документа несе період', () => {

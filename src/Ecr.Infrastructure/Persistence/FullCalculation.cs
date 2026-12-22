@@ -1,3 +1,5 @@
+using Ecr.Domain.Entities.Calculations;
+
 namespace Ecr.Infrastructure.Persistence;
 
 /// <summary>
@@ -9,4 +11,30 @@ internal static class FullCalculation
     /// <summary>The moment as SQL.</summary>
     /// <param name="run">Alias of <c>calc.CalculationRun</c> in the statement: the current run of the month.</param>
     public static string Since(string run) => $"{run}.StartedAt";
+
+    /// <summary>The same moment for LINQ readers.</summary>
+    /// <param name="runs">Runs of documents or of whole projects.</param>
+    public static IQueryable<RunMoment> Moments(IQueryable<CalculationRun> runs)
+        => runs.Select(r => new RunMoment
+        {
+            Id = r.Id,
+            ProjectId = r.ProjectId,
+            DocumentId = r.DocumentId,
+            PeriodKey = r.PeriodKey,
+            Since = r.StartedAt,
+        });
+
+    /// <summary>A run with its <see cref="Since(string)"/>.</summary>
+    internal sealed class RunMoment
+    {
+        public long Id { get; init; }
+
+        public int? ProjectId { get; init; }
+
+        public long? DocumentId { get; init; }
+
+        public int? PeriodKey { get; init; }
+
+        public DateTime Since { get; init; }
+    }
 }

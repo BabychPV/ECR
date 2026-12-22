@@ -11,7 +11,7 @@ namespace Ecr.Application.Registries.Impact;
 /// <param name="BusinessKey">Бізнес-ключ документа.</param>
 /// <param name="PeriodKey">Період результатів.</param>
 /// <param name="PeriodState"><c>Open</c> або <c>Grace</c>.</param>
-/// <param name="Via">Через що: <c>methodology:&lt;код&gt;</c>, впорядковано.</param>
+/// <param name="Via">Через що: <c>methodology:&lt;код&gt;</c> or <c>template:&lt;code&gt;</c> (a template formula), впорядковано.</param>
 public sealed record RegistryImpactItemDto(
     long DocumentId, string BusinessKey, int PeriodKey, string PeriodState, IReadOnlyList<string> Via);
 
@@ -105,7 +105,7 @@ public sealed class GetRegistryImpactHandler(
                 order.Add(key);
             }
 
-            var via = "methodology:" + row.MethodologyCode;
+            var via = row.TemplateCode is { } template ? "template:" + template : "methodology:" + row.MethodologyCode;
             if (!entry.Via.Contains(via))
             {
                 entry.Via.Add(via);

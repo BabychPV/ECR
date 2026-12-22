@@ -16,8 +16,8 @@ public sealed class RegistryImpactStore(EcrDbContext db) : IRegistryImpactStore
     /// ⚠ Зв'язок «документ → довідник» виводиться, а не зберігається: актуальний прогін
     /// (<c>Status = Current</c>) дав результат за версією методології, а ребра версії
     /// (<c>cfg.RegistryUse</c>, <c>SourceKind = 1</c>) кажуть, що ця версія читає довідник.
-    /// Формули ШАБЛОНУ (<c>SourceKind = 0</c>) сюди не входять — їх ребра пише публікація
-    /// шаблону (RT-24), а результатів у <c>calc.CalculationResult</c> вони не лишають.
+    /// Template formulas (<c>SourceKind = 0</c>) leave no rows in <c>calc.CalculationResult</c>: their documents come from the tables of
+    /// the document and its newest current run (<see cref="FormulaDocuments"/>), by the rule of <see cref="StaleFormulaRegistries"/>.
     /// <para>
     /// ⛔ Фільтр стану періоду — суть виміру: <c>Open</c>/<c>Grace</c>, без <c>Closed</c> (<c>D-39</c>).
     /// </para>
@@ -276,19 +276,83 @@ public sealed class RegistryImpactStore(EcrDbContext db) : IRegistryImpactStore
                 document.ProjectId,
                 result.PeriodKey,
                 period.State,
-                MethodologyCode = methodology.Code,
+                methodology.Code,
+                OfTemplate = false,
             };
 
-        var ordered = query
-            .Distinct()
-            .OrderBy(r => r.Id).ThenBy(r => r.PeriodKey).ThenBy(r => r.MethodologyCode);
+        // A change of a source document reaches a registry only through methodologies: their own list, no template formulas.
+        var all = changedAt is not { } changed
+            ? query.Distinct()
+            : query.Union(FormulaDocuments(registryDefId, documents, changed).Select(r => new
+            {
+                r.Id, r.BusinessKey, r.ProjectId, r.PeriodKey, r.State, r.Code, OfTemplate = true,
+            }));
+        var ordered = all.OrderBy(r => r.Id).ThenBy(r => r.PeriodKey).ThenBy(r => r.OfTemplate).ThenBy(r => r.Code);
 
         var rows = await (limit is { } top ? ordered.Take(top) : ordered)
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
         return [.. rows.Select(r => new RegistryImpactRow(
-            r.Id, r.BusinessKey, r.ProjectId, r.PeriodKey, r.State, r.MethodologyCode))];
+            r.Id, r.BusinessKey, r.ProjectId, r.PeriodKey, r.State,
+            r.OfTemplate ? string.Empty : r.Code, r.OfTemplate ? r.Code : null))];
+    }
+
+    /// <summary>
+    /// Documents of open months whose template formulas read the registry and whose newest current run (own or of the whole project)
+    /// started before the change. No run - no line.
+    /// </summary>
+    private IQueryable<FormulaDocument> FormulaDocuments(
+        int registryDefId, IQueryable<Ecr.Domain.Entities.Documents.Document> documents, DateTime changedAt)
+    {
+        var runs = FullCalculation.Moments(db.CalculationRuns.AsNoTracking().Where(r => r.Status == CalculationRun.CurrentStatus));
+
+        return
+           from use in db.RegistryUses.AsNoTracking()
+           where use.SourceKind == RegistryUse.TemplateFormulaSource && use.RegistryDefId == registryDefId
+           join formula in db.FormulaDefs.AsNoTracking() on use.SourceId equals formula.Id
+           where !formula.IsDeleted
+           join instance in db.TableInstances.AsNoTracking() on formula.TableDefId equals instance.TableDefId
+           join document in documents on instance.DocumentId equals document.Id
+           join period in db.Periods.AsNoTracking()
+               on new { document.ProjectId, PeriodKey = instance.PeriodKeyValue }
+               equals new { period.ProjectId, PeriodKey = period.PeriodKeyValue }
+           where period.State == PeriodState.Open || period.State == PeriodState.Grace
+           where runs
+               .Where(r => r.ProjectId == document.ProjectId && r.PeriodKey == instance.PeriodKeyValue
+                           && (r.DocumentId == null || r.DocumentId == document.Id))
+               .OrderByDescending(r => r.Id)
+               .Select(r => (DateTime?)r.Since)
+               .FirstOrDefault() < changedAt
+           join table in db.TableDefs.AsNoTracking() on formula.TableDefId equals table.Id
+           join sheet in db.SheetDefs.AsNoTracking() on table.SheetDefId equals sheet.Id
+           join version in db.TemplateVersions.AsNoTracking() on sheet.TemplateVersionId equals version.Id
+           join template in db.Templates.AsNoTracking() on version.TemplateId equals template.Id
+           select new FormulaDocument
+           {
+               Id = document.Id,
+               BusinessKey = document.BusinessKey,
+               ProjectId = document.ProjectId,
+               PeriodKey = instance.PeriodKeyValue,
+               State = period.State,
+               Code = template.Code,
+           };
+    }
+
+    /// <summary>A document of <see cref="FormulaDocuments"/>.</summary>
+    private sealed class FormulaDocument
+    {
+        public long Id { get; init; }
+
+        public string BusinessKey { get; init; } = string.Empty;
+
+        public int ProjectId { get; init; }
+
+        public int PeriodKey { get; init; }
+
+        public PeriodState State { get; init; }
+
+        public string Code { get; init; } = string.Empty;
     }
 
     /// <summary>Документи дозволених проєктів — фільтр іде в SQL, до <c>TOP</c> (S18).</summary>

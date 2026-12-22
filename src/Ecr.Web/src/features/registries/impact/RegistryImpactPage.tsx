@@ -21,8 +21,10 @@ import { recalculateImpacted, registryImpact, type RegistryImpactItem, type Regi
 /** The right required by `POST …/recalculate-impacted` (`RecalculateImpactedHandler.Permission`). */
 export const RecalculatePermission = 'Calculation.Recalculate';
 
-/** Methodology code from the `methodology:<code>` label; another label — as is. */
+/** Methodology code from the `methodology:<code>` label, a phrase for `template:<code>` (template formulas); another label — as is. */
 export function viaLabel(via: string): string {
+  if (via.startsWith('template:')) return t('registries.impact.viaTemplate', { template: via.slice('template:'.length) });
+
   return via.startsWith('methodology:') ? via.slice('methodology:'.length) : via;
 }
 

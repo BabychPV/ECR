@@ -55887,7 +55887,7 @@ export interface components {
             periodKey: number;
             /** @description `Open` або `Grace`. */
             periodState: string;
-            /** @description Через що: `methodology:&lt;код&gt;`, впорядковано. */
+            /** @description Через що: `methodology:&lt;код&gt;` or `template:&lt;code&gt;` (a template formula), впорядковано. */
             via: string[];
         };
         /** @description Відповідь `GET /registries/{code}/impact`. */
