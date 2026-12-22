@@ -68,6 +68,7 @@ public sealed class ImportDiffBuilder
     /// C-12: codes of records the profile CANNOT choose (target → code → <c>Id</c>). Recognised only as an
     /// UNCHANGED current cell value; `null` - none.
     /// </param>
+    /// <param name="otherPeriod">Columns kept now in the rows of another period; <c>null</c> - none.</param>
     /// <remarks>
     /// ⛔ Q-168 (phase 2 audit, performance). The method NO LONGER goes to the database
     /// itself - the caller reads <paramref name="rowIds"/>, <paramref name="versions"/> and
@@ -90,7 +91,8 @@ public sealed class ImportDiffBuilder
         CultureInfo? culture = null,
         IReadOnlyDictionary<long, string>? unusableLookups = null,
         IReadOnlyDictionary<int, IReadOnlyDictionary<string, string>>? ambiguousLookups = null,
-        IReadOnlyDictionary<int, IReadOnlyDictionary<string, long>>? hiddenLookups = null)
+        IReadOnlyDictionary<int, IReadOnlyDictionary<string, long>>? hiddenLookups = null,
+        IReadOnlySet<int>? otherPeriod = null)
     {
         ArgumentNullException.ThrowIfNull(worksheet);
 
@@ -362,7 +364,11 @@ public sealed class ImportDiffBuilder
                 // no change, no conflict, no refusal: the other value stays.
                 // ⚠ Without a fingerprint (workbook before AN-118) `Unchanged` gives `false`, and the
                 // cell goes on the former path - a row conflict.
-                if (changedSinceExport && EnteredCellFingerprint.Unchanged(row, block.Columns, column, cell))
+                //
+                // The version misses a cell kept in the row of another period. There the difference itself is the sign:
+                // the workbook holds what the export put, the database holds something else.
+                if ((changedSinceExport || (row.Version is not null && otherPeriod?.Contains(column.ColumnDefId) == true))
+                    && EnteredCellFingerprint.Unchanged(row, block.Columns, column, cell))
                 {
                     continue;
                 }
@@ -589,7 +595,10 @@ public sealed class ImportDiffBuilder
                 // ⛔ AN-118: and only cells that the person CHANGED in the workbook relative to
                 // export - unchanged ones were filtered out above (`EnteredCellFingerprint`),
                 // so a row overwrite writes only their edits.
-                if (changedSinceExport)
+                //
+                // The same for one cell: the row is as it was, but the cell is kept in another period's row and holds
+                // another value now.
+                if (changedSinceExport || StoredValueFingerprint.Changed(row, block.Columns, column, existing))
                 {
                     // ⛔ R1-05: a conflicting cell also counts toward the ceiling - it goes into both `Rejected` and `Overwritable`, and
                     // the `continue` below bypassed the `MaxChanges` check: a 3000 x 15 table after integration (which raises row
@@ -1118,6 +1127,12 @@ public static class ImportMessageKeys
     /// tell from their edits, so they may bring back newer values of others.
     /// </summary>
     public const string OutdatedWorkbook = "import.outdatedWorkbook";
+
+    /// <summary>
+    /// Preview warning: the workbook was exported before the map began to note the values kept in the rows of other periods,
+    /// and changes such cells. Whether somebody else has changed them since the export cannot be told.
+    /// </summary>
+    public const string OtherPeriodsNotCompared = "import.otherPeriodsNotCompared";
 
     /// <summary>The system calculates the cell, and the user changed its value.</summary>
     public const string Calculated = "err.ECR-CELL-4221.importCalculated";

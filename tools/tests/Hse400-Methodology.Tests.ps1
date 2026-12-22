@@ -5,6 +5,7 @@
 Describe 'HSE400 methodology contract' {
     BeforeAll {
         $root = (Resolve-Path (Join-Path (Join-Path $PSScriptRoot '..') '..')).Path
+        . (Join-Path $root 'tools/land/EcrApi.ps1')
         . (Join-Path $root 'tools/hse400/Hse400Model.Lib.ps1')
         . (Join-Path $root 'tools/hse400/Hse400Methodology.Lib.ps1')
 
@@ -170,10 +171,12 @@ Describe 'HSE400 methodology contract' {
         Assert-Hse400Throws { Get-Hse400GoldenCellWrites -Tests @($a, $b) } 'різний ввід'
     }
     It 'тіло PATCH комірок: UserEdit, baseVersion із зрізу, без зрізу - null' {
+        $slice = '{"rows":[{"rowKey":"WCHS","rowVersion":"AAAB","cells":{"M01":"19.5000000000000001"}}]}' | ConvertFrom-Json
         $rows = @(@{ rowKey = 'WCHS'; cells = @(@{ columnCode = 'M01'; isEmpty = $false; value = [decimal]20 }) }, @{ rowKey = 'WCMS'; cells = @(@{ columnCode = 'M01'; isEmpty = $false; value = [decimal]16 }) })
-        $b = New-Hse400CellsPatchBody -PeriodKey 202601 -TableInstanceId 501 -Rows $rows -RowVersions @{ WCHS = 'AAAB' }
+        $b = New-Hse400CellsPatchBody -PeriodKey 202601 -TableInstanceId 501 -Rows $rows -Slice $slice
         if ($b.origin -cne 'UserEdit' -or $b.periodKey -ne 202601 -or $b.tableInstanceId -ne 501 -or @($b.rows).Count -ne 2) { throw 'заголовок' }
         if ($b.rows[0].baseVersion -cne 'AAAB' -or $null -ne $b.rows[1].baseVersion) { throw 'baseVersion' }
+        if ($b.rows[0].cells[0].expected.value -cne '19.5000000000000001' -or $b.rows[1].cells[0].ContainsKey('expected')) { throw 'expected' }
         $json = $b | ConvertTo-Json -Depth 8 -Compress
         if ($json -notlike '*"columnCode":"M01"*' -or $json -notlike '*"isEmpty":false*') { throw "json $json" }
     }

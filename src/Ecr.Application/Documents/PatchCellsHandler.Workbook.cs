@@ -254,6 +254,9 @@ public sealed partial class PatchCellsHandler
         }
     }
 
+    private static readonly IReadOnlyDictionary<CellAddress, CellValueData?> NoExpectedCells =
+        new Dictionary<CellAddress, CellValueData?>();
+
     /// <summary>Перевірки й запис непорожніх батчів книги — етап за етапом.</summary>
     private async Task ApplyWorkbookAsync(
         List<WorkbookItem> active,
@@ -825,10 +828,11 @@ public sealed partial class PatchCellsHandler
         var routedItems = new Dictionary<long, RoutedWrite>();
         var batchSets = new List<CellChangeSet>(active.Count);
         var ownerSetsById = new SortedDictionary<long, CellChangeSet>();
+        var alreadyHeld = new HashSet<CellAddress>();
         foreach (var item in active)
         {
             var routed = await BlamedAsync(
-                    item.Id, () => RouteForeignOwnersAsync(item.Context, item.Applied!, isLateEdit, previous, ct))
+                    item.Id, () => RouteForeignOwnersAsync(item.Context, item.Applied!, isLateEdit, previous, item.Request.Origin, ct))
                 .ConfigureAwait(false);
             if (routed is null)
             {
@@ -849,8 +853,11 @@ public sealed partial class PatchCellsHandler
                         [.. already.Upserts, .. owner.Upserts],
                         [.. already.Deletes, .. owner.Deletes],
                         [.. already.TouchedRowIds.Union(owner.TouchedRowIds)],
-                        userId, isLateEdit, ExpectedRowVersions: null)
-                    : owner;
+                        userId, isLateEdit, ExpectedRowVersions: null,
+                        ExpectedCells: (already.ExpectedCells ?? NoExpectedCells).Concat(owner.ExpectedCells ?? NoExpectedCells)
+                            .ToDictionary(e => e.Key, e => e.Value),
+                        AlreadyHeld: alreadyHeld)
+                    : owner with { AlreadyHeld = alreadyHeld };
             }
         }
 
@@ -900,10 +907,25 @@ public sealed partial class PatchCellsHandler
             // Запасний: версії знову збіглися — лишається адресна відмова сховища.
             throw Blame(StaleRowsConflict(guilty.Planned, staleRowIds), guilty.Id)!;
         }
+        catch (ConcurrencyConflictException error) when (StaleCells(error) is { Count: > 0 } staleCells)
+        {
+            // Another month's cell was changed between our read and our lock; the store has named the values it holds.
+            var guilty = active.First(x => routedItems.TryGetValue(x.Id, out var candidate) && candidate.Writes(staleCells));
+            var addresses = routedItems[guilty.Id].Physical.RowKeyById;
+            var own = staleCells.Where(c => addresses.ContainsKey(c.Key.TableRowId)).ToDictionary(c => c.Key, c => c.Value);
+
+            throw Blame(await SeenValueConflictAsync(guilty.Context, addresses, own, ct).ConfigureAwait(false), guilty.Id)!;
+        }
         catch (EcrException error) when (active.Count == 1 && Blame(error, active[0].Id) is { } named)
         {
             // Кілька наборів — сховище вже назвало винний; один — називаємо тут.
             throw named;
+        }
+
+        foreach (var routed in routedItems.Values)
+        {
+            routed.AlreadyHeld.UnionWith(alreadyHeld);
+            routed.ForgetAlreadyHeld();
         }
 
         // ✎ Feature (j): cells the workbook clears take their split parts with them — the book's transaction.

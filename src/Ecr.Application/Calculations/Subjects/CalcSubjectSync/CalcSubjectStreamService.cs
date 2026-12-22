@@ -269,7 +269,7 @@ public sealed class CalcSubjectStreamService(
                     "source", state?.SourceRows ?? 0, state?.LastStatus ?? "Never", mode.WithNotes(await LocalizedAsync(state?.Message, ct).ConfigureAwait(false))),
                 new CalcSubjectPipelineStepDto("stored", rows.Count, null, null),
                 .. links.Select(l => new CalcSubjectPipelineStepDto("project", perProject[l.ProjectId], l.ProjectCode, null)),
-                new CalcSubjectPipelineStepDto("outsideProjects", outside, null, null),
+                new CalcSubjectPipelineStepDto("outsideProjects", outside, OutsideMonths(rows, state, links), null),
                 new CalcSubjectPipelineStepDto("deletesSkipped", state?.SkippedDeletes ?? 0, null, null),
                 new CalcSubjectPipelineStepDto("slotsDropped", state?.DroppedSlots ?? 0, null, null),
                 new CalcSubjectPipelineStepDto("approvedConflicts", state?.ApprovedConflicts ?? 0, null, null),
@@ -286,6 +286,20 @@ public sealed class CalcSubjectStreamService(
                 }),
                 new CalcSubjectPipelineStepDto("reportView", view is null ? 0 : 1, view, view is null ? "rpt view not generated" : null),
             ]);
+    }
+
+    /// <summary>
+    /// ✎ sync-months-outside-project: months (<c>yyyyMM,…</c>) that have rows or an uncalculated change and lie in no linked project;
+    /// <c>null</c> — none.
+    /// </summary>
+    private static string? OutsideMonths(
+        IReadOnlyList<StoredCalcSubjectRow> rows, CalcSubjectSyncStateInfo? state, IReadOnlyList<CalcSubjectProjectLink> links)
+    {
+        var months = rows.Select(r => r.PeriodKey).OfType<int>().Concat(state?.DirtyPeriods ?? []).Distinct()
+            .Where(p => StreamOwner.OutsideProjects(p, links))
+            .Order()
+            .ToList();
+        return months.Count == 0 ? null : string.Join(',', months);
     }
 
     /// <summary>
@@ -816,7 +830,7 @@ public sealed record CalcSubjectPipelineDto(int SubjectId, IReadOnlyList<CalcSub
 /// <summary>Крок ланцюга.</summary>
 /// <param name="Step">source, stored, project, outsideProjects, deletesSkipped, slotsDropped, approvedConflicts, (✎ project-window 4d, лише під новими правилами потоків: withoutProject, frozenPeriods, deferredChanges), openPeriods, calculatedPeriods, approvedPeriods, rejectedRows, results; ✎ calc-pi-2b: permitMatched, permitUnknown (Label — поле-прапорець; <c>null</c> — жодне правило не збіглося), reportView (Label — ім'я вʼюхи rpt.cs_*).</param>
 /// <param name="Count">Кількість.</param>
-/// <param name="Label">Підпис (код проєкту, стан джерела).</param>
+/// <param name="Label">Підпис (код проєкту, стан джерела; outsideProjects — the months, <c>yyyyMM,…</c>).</param>
 /// <param name="Message">Повідомлення.</param>
 public sealed record CalcSubjectPipelineStepDto(string Step, int Count, string? Label, string? Message);
 

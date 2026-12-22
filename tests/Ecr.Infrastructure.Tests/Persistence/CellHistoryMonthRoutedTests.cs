@@ -229,11 +229,25 @@ public sealed class CellHistoryMonthRoutedTests(SqlServerFixture sql) : IDisposa
             .GetRowsBatchAsync([world.Doc.TableInstanceId], new PeriodKey(Oct), CancellationToken.None);
         var version = rows[world.Doc.TableInstanceId].Single(r => r.RowKey == world.RowKey).RowVersion;
 
+        // The value on the author's screen: these tests write one row, each column in one month.
+        var seen = new Dictionary<string, ExpectedCellValue>();
+        foreach (var (alias, _) in changes)
+        {
+            var code = world.Codes[CodeIndex(alias)];
+            seen[alias] = new ExpectedCellValue(await (
+                    from cell in db.CellValues.AsNoTracking()
+                    join column in db.ColumnDefs.AsNoTracking() on cell.ColumnDefId equals column.Id
+                    where column.Code == code
+                    orderby cell.PeriodKeyValue
+                    select cell.ValueNumeric)
+                .FirstOrDefaultAsync());
+        }
+
         await patch.HandleAsync(
             new PatchCellsRequest(
                 world.Doc.TableInstanceId, Oct, CellChangeOrigins.UserEdit,
                 [new PatchRow(world.RowKey, version,
-                    [.. changes.Select(c => new PatchCell(world.Codes[CodeIndex(c.Alias)], c.Value))])]),
+                    [.. changes.Select(c => new PatchCell(world.Codes[CodeIndex(c.Alias)], c.Value, Expected: seen[c.Alias]))])]),
             CancellationToken.None);
     }
 

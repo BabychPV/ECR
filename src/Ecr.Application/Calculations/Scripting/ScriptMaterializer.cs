@@ -332,6 +332,7 @@ public sealed class ScriptMaterializer(
         var existing = await bindings.ListAsync(methodologyId, ct).ConfigureAwait(false);
         var bound = new HashSet<string>(
             existing.Where(b => b.IsActive).Select(b => b.OutputCode), StringComparer.OrdinalIgnoreCase);
+        var produced = script.Outputs.Select(o => o.Code).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var added = 0;
 
         // fx-publish-duplicate-binding: output added by this publish, by column.
@@ -362,7 +363,9 @@ public sealed class ScriptMaterializer(
 
                     // Two outputs of one methodology into one cell: the larger binding id won silently. A publish does not
                     // ADD such a pair; pairs that exist already stay as they are (nothing is added for them).
-                    var other = existing.FirstOrDefault(b => b.IsActive && b.ColumnDefId == column.Id)?.OutputCode
+                    // A binding of an output this script no longer has does not count: this version gives it no value.
+                    var other = existing.FirstOrDefault(b => b.IsActive && b.ColumnDefId == column.Id && produced.Contains(b.OutputCode))
+                                    ?.OutputCode
                                 ?? addedTo.GetValueOrDefault(column.Id);
                     if (other is not null)
                     {

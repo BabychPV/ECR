@@ -26,6 +26,8 @@ export interface CellSplitDialogProps {
   readonly unit: string | null;
   /** The row version the grid holds (as `PATCH …/cells`); `null` — unknown, the server checks nothing then. */
   readonly baseVersion: string | null;
+  /** The raw month value the grid holds: the sum of the parts replaces it (as `expected` of `PATCH …/cells`). */
+  readonly seen: unknown;
   /** Ship 2: the row relies on the document header permit (no permit column of its own). */
   readonly fromHeader?: boolean;
   readonly onClose: () => void;
@@ -48,7 +50,7 @@ function shown(value: string): string {
  * starts with the old single value when the month was not split yet; the total A + B updates live. ⛔ ECR never divides
  * the value by days — nothing here computes a part. Save sends the parts (a part may stay empty: partial save).
  */
-export function CellSplitDialog({ target, mark, historyPending, rowLabel, unit, baseVersion, fromHeader = false, onClose }: CellSplitDialogProps): JSX.Element {
+export function CellSplitDialog({ target, mark, historyPending, rowLabel, unit, baseVersion, seen, fromHeader = false, onClose }: CellSplitDialogProps): JSX.Element {
   const save = useSaveCellSplits(target.documentId);
   const saveLoading = usePendingLoading(save.isPending);
   const [texts, setTexts] = useState<readonly string[] | null>(null);
@@ -77,6 +79,7 @@ export function CellSplitDialog({ target, mark, historyPending, rowLabel, unit, 
             columnCode: target.columnCode,
             baseVersion: baseVersion ?? '',
             parts: parsed,
+            expected: { value: seen ?? null },
           },
         ],
       },
