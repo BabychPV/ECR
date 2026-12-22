@@ -165,6 +165,30 @@ describe('usePagedSlice (DESIGN §1/§6)', () => {
     expect(pageReads().filter((url) => url.includes('from=500')).length).toBe(before + 1);
   });
 
+  it('marked stale WITHOUT a re-read (only another period was recalculated, `refetchType: none`): no page request; the visible page is read once the table is re-read', async () => {
+    let scale = 1;
+    server({ scale: () => scale });
+    const { c, result } = mount();
+    await waitFor(() => expect(result.current.data).toBeDefined());
+    act(() => result.current.onViewport(250, 260));
+    await waitFor(() => expect(result.current.data?.rows[255]?.cells.amount).toBe('255'));
+    await new Promise((resolve) => setTimeout(resolve, 120));
+    const before = pageReads().length;
+
+    scale = 10;
+    // `runInvalidate` for a scope this table is NOT in: everything else of the cache is stale without a request.
+    await act(() => c.invalidateQueries({ queryKey: queryKeys.slices.all(), refetchType: 'none' }));
+    await new Promise((resolve) => setTimeout(resolve, 200));
+
+    expect(pageReads()).toHaveLength(before);
+    expect(result.current.data?.rows[255]?.cells.amount).toBe('255');
+
+    // The table itself is re-read (shown again, F5-less refresh): now the visible stale page is read too.
+    await act(() => c.refetchQueries({ queryKey: queryKeys.slices.frame(At.tableInstanceId, At.periodKey) }));
+
+    await waitFor(() => expect(result.current.data?.rows[255]?.cells.amount).toBe('2550'));
+  });
+
   it('G1-01: an own write while a page is read drops that response; the page is read again with the saved value', async () => {
     let release: (() => void) | null = null;
     let first = true;
