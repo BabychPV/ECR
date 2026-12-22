@@ -321,6 +321,9 @@ public sealed class Hse400CompositionYearRangeTests(SqlServerFixture sql)
     /// </summary>
     private async Task<List<StatementReads>> ReadsAsync(Scene s)
     {
+        // Row-by-row inserts leave half-empty pages: the same 36 seeks then read 96 to 127 pages by where a page was split, 72 when packed
+        // (measured with 1, 10 and 10 documents of 11 times the size).
+        await ExecAsync("ALTER INDEX ALL ON doc.TableInstance REBUILD");
         await ExecAsync("ALTER DATABASE SCOPED CONFIGURATION CLEAR PROCEDURE_CACHE");
         var cache = new Hse400CompositionCache();
         Assert.NotEmpty((await ReadAsync(s, (Year, Year), cache)).Rows);
