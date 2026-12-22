@@ -43,6 +43,7 @@ public sealed partial class PermitBindingService(
     IPeriodStore periods,
     ICellStore cells,
     IAuditWriter audit,
+    IRowChangeAudit rowAudit,
     IClock clock,
     ILogger<PermitBindingService>? log = null)
     : IPermitBindingService
@@ -253,11 +254,15 @@ public sealed partial class PermitBindingService(
 
         var upserts = new List<CellRecord>();
         var audits = new List<CellChangeRecord>();
+        var added = new List<RowChangeRecord>(fresh.Count);
         for (var i = 0; i < fresh.Count; i++)
         {
             var planned = fresh[i];
             var rowId = firstId + i;
             db.TableRows.Add(new TableRow(periodKey, rowId, instanceId, RowKey.Create(planned.RowKey), ++ordinal, now));
+            added.Add(new RowChangeRecord(
+                now, documentId, periodKey.Value, instanceId, tableDefId, rowId, planned.RowKey, RowChangeAction.Added,
+                author, CellChangeOrigins.Permit, CorrelationId: null));
 
             foreach (var (code, value) in planned.Cells)
             {
@@ -286,6 +291,9 @@ public sealed partial class PermitBindingService(
 
         // Рядки мають бути в базі до комірок (FK) - у цій самій транзакції викликача.
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
+
+        // The row journal goes with the rows, in the same transaction: a rollback takes both.
+        await rowAudit.WriteRowChangesAsync(added, ct).ConfigureAwait(false);
 
         if (upserts.Count > 0)
         {

@@ -210,7 +210,8 @@ public sealed partial class PermitRuntimeRowsTests(SqlServerFixture sql)
         var service = new PermitBindingService(
             check, new BulkCellLoader(sql.ConnectionString, 1000), store, Substitute.For<IPermitTypeStore>(), resolver,
             Substitute.For<IRegistrySnapshotLoader>(), Substitute.For<IDocumentHeaderStore>(), Substitute.For<IRegistryStore>(),
-            Substitute.For<IPeriodStore>(), Substitute.For<ICellStore>(), Substitute.For<IAuditWriter>(), new TestClock(Now));
+            Substitute.For<IPeriodStore>(), Substitute.For<ICellStore>(), Substitute.For<IAuditWriter>(),
+            Substitute.For<IRowChangeAudit>(), new TestClock(Now));
 
         var result = await service.MaterializeAsync(chain.DocumentId, chain.PeriodKey, [chain.TableDefId], default);
 
@@ -382,7 +383,8 @@ public sealed partial class PermitRuntimeRowsTests(SqlServerFixture sql)
         return new PermitBindingService(
             db, new BulkCellLoader(sql.ConnectionString, 1000), new PermitBindingStore(db), new PermitTypeStore(db),
             new PermitResolver(registries), new RegistrySnapshotLoader(db), new DocumentHeaderStore(db), registries,
-            new PeriodStore(db), new NormalizedCellStore(db), new AuditWriter(db), new TestClock(Now));
+            new PeriodStore(db), new NormalizedCellStore(db), new AuditWriter(db), new RowChangeAudit(db),
+            new TestClock(Now));
     }
 
     /// <summary>Шаблон з прив'язкою, дозвіл з трьома рядками й документ без екземплярів таблиць.</summary>

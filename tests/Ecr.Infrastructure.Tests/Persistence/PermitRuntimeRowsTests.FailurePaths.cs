@@ -69,7 +69,8 @@ public sealed partial class PermitRuntimeRowsTests
         var service = new PermitBindingService(
             db, new BulkCellLoader(sql.ConnectionString, 1000), new PermitBindingStore(db), new PermitTypeStore(db),
             new PermitResolver(new RegistryStore(db)), new RegistrySnapshotLoader(db), new DocumentHeaderStore(db),
-            new RegistryStore(db), new PeriodStore(db), new NormalizedCellStore(db), audit, new TestClock(Now));
+            new RegistryStore(db), new PeriodStore(db), new NormalizedCellStore(db), audit,
+            new RowChangeAudit(db), new TestClock(Now));
         var store = new RowStore(db, new BulkCellLoader(sql.ConnectionString, 1000), new TestClock(Now), permits: service);
 
         var failure = await Assert.ThrowsAsync<InvalidOperationException>(
@@ -93,6 +94,6 @@ public sealed partial class PermitRuntimeRowsTests
         return new PermitBindingService(
             db, new BulkCellLoader(sql.ConnectionString, 1000), new PermitBindingStore(db), new PermitTypeStore(db), resolver,
             new RegistrySnapshotLoader(db), new DocumentHeaderStore(db), registries, new PeriodStore(db),
-            new NormalizedCellStore(db), new AuditWriter(db), new TestClock(Now));
+            new NormalizedCellStore(db), new AuditWriter(db), new RowChangeAudit(db), new TestClock(Now));
     }
 }
