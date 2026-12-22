@@ -60,8 +60,12 @@ public sealed class Hse400CompositionReader(
     /// <param name="approvedOnly">Стан-ворота зв'язки: лише затверджені місяці.</param>
     /// <param name="ct">Скасування.</param>
     /// <param name="projectId">Проєкт документа-джерела; <c>null</c> - усі.</param>
-    internal async Task<Hse400Composition> ReadCompositionAsync(bool approvedOnly, CancellationToken ct, int? projectId = null)
+    /// <param name="yearRange">Years asked, both ends included; not used yet.</param>
+    internal async Task<Hse400Composition> ReadCompositionAsync(
+        bool approvedOnly, CancellationToken ct, int? projectId = null, (int From, int To)? yearRange = null)
     {
+        _ = yearRange;
+
         // ✎ no-hardcode PR4: таблиці джерела — ті, що DOCVALUE може читати (SourceLinks.ReadableTableIds: місяці в колонках), а не
         // список кодів потоків; потік = код таблиці.
         // ✎ debts-1216-perf: опис шаблону (таблиці, місячні колонки, рядки, формули/прив'язки) у межах ОДНІЄЇ задачі перерахунку
