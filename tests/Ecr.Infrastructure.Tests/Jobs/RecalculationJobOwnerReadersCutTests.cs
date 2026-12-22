@@ -1,0 +1,229 @@
+// tests/Ecr.Infrastructure.Tests/Jobs/RecalculationJobOwnerReadersCutTests.cs
+using Ecr.Application.Calculations;
+using Ecr.Application.Common;
+using Ecr.Application.Ports;
+using Ecr.Domain.Entities.Calculations;
+using Ecr.Domain.Entities.Configuration;
+using Ecr.Domain.Enums;
+using Ecr.Domain.ValueObjects;
+using Ecr.Expressions.Evaluation;
+using Ecr.Infrastructure.Jobs;
+using Ecr.Infrastructure.Persistence;
+using Ecr.TestKit;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using NSubstitute;
+using Xunit;
+
+namespace Ecr.Infrastructure.Tests.Jobs;
+
+/// <summary>
+/// fx-recalc-owner-readers-cut: the reader pass of a month press (<c>ReaderPeriodsByYearAsync</c>) reads ALL bindings of the
+/// month-routed tables of the template version. They were cut at 5 000 (ordered by table, column, methodology): a reader
+/// bound to a column beyond the cut was not found, and the months that read a recalculated column kept the old number.
+/// </summary>
+/// <remarks>
+/// AC-U: every case builds its own template; the two cases differ in how the reader is recorded — by table alias
+/// (<c>calc.MethodologyReadTable</c>) or by a field of another month (<c>calc.MethodologyReadField</c>).
+/// </remarks>
+[Collection("SqlServer")]
+[Trait(TestCategories.Stage, TestCategories.Stage8)]
+[Trait(TestCategories.Category, TestCategories.Integration)]
+[Trait("Requirement", "fx-recalc-owner-readers-cut")]
+public sealed class RecalculationJobOwnerReadersCutTests(SqlServerFixture sql)
+{
+    private const int Year = 2097;
+    private const int Months = 4;
+
+    /// <summary>More bindings than the pass used to read.</summary>
+    private const int ManyBindings = 5_001;
+
+    private static readonly DateTime Now = new(2026, 12, 22, 8, 0, 0, DateTimeKind.Utc);
+    private static readonly DateTime At = new(2097, 12, 1, 8, 0, 0, DateTimeKind.Utc);
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Reader_months_of_a_pressed_month_are_the_same_above_five_thousand_bindings(bool aliasReader)
+    {
+        var small = await ArrangeAsync(olderBindings: 0, aliasReader);
+        var large = await ArrangeAsync(olderBindings: ManyBindings, aliasReader);
+
+        var found = 0;
+        for (var owner = 1; owner <= Months; owner++)
+        {
+            var expected = await ReadersAsync(small, owner);
+            var actual = await ReadersAsync(large, owner);
+
+            Assert.Equal(expected, actual);
+            found += expected.Count;
+        }
+
+        // Without readers in the small template the equality would prove nothing.
+        Assert.True(found > 0);
+    }
+
+    private static async Task<List<int>> ReadersAsync(World world, int owner)
+    {
+        await using var db = world.Builder.CreateContext();
+        var readers = await Job(db).ReaderPeriodsByYearAsync(world.Doc.DocumentId, [Period(owner)], CancellationToken.None);
+        return [.. readers.Order()];
+    }
+
+    private static RecalculationJob Job(EcrDbContext db, IMetadataCache? metadata = null)
+    {
+        var clock = new TestClock(At);
+        var registry = Substitute.For<ITemplateLayoutRegistry>();
+        registry.HasAny.Returns(true);
+        registry.IsYearVersion(Arg.Any<int>()).Returns(true);
+        registry.IsYearSheet(Arg.Any<int>()).Returns(true);
+
+        return new RecalculationJob(
+            db,
+            new Runner(),
+            RunHandler(db, clock),
+            FormulaService(),
+            clock,
+            jobs: Substitute.For<IBackgroundJobScheduler>(),
+            audit: new AuditWriter(db),
+            monthRouter: new MonthColumnRouter(db, Substitute.For<IConfiguration>(), registry),
+            metadataCache: metadata)
+        {
+            CompletionBusyDelay = TimeSpan.Zero,
+        };
+    }
+
+    /// <summary>
+    /// A year-layout document with <see cref="Months"/> open months. Month columns are <c>Formula</c>; the reader's output is a
+    /// <c>Calculated</c> column created AFTER <paramref name="olderBindings"/> other bound columns, so it has the largest id.
+    /// </summary>
+    private async Task<World> ArrangeAsync(int olderBindings, bool aliasReader)
+    {
+        var builder = new TestDocumentBuilder(sql.ConnectionString);
+        var doc = await builder.BuildAsync(
+            periodKey: Period(1), columnCount: 1, rowCount: 1, layoutKind: TableLayoutKind.MonthsInColumns, monthColumns: 12);
+        for (var month = 2; month <= Months; month++)
+        {
+            await builder.AddPeriodInstanceAsync(doc, new PeriodKey(Period(month)));
+        }
+
+        await using var db = builder.CreateContext();
+        for (var month = 1; month <= Months; month++)
+        {
+            var period = await db.Periods.SingleAsync(p => p.ProjectId == doc.ProjectId && p.PeriodKeyValue == Period(month));
+            period.AdvanceTo(PeriodState.Open, Now);
+        }
+
+        var field = "Q" + Guid.NewGuid().ToString("N")[..6].ToUpperInvariant();
+        var monthColumns = doc.MonthColumnDefIds.ToList();
+        await db.ColumnDefs.Where(c => monthColumns.Contains(c.Id))
+            .ExecuteUpdateAsync(s => s.SetProperty(c => c.DataType, CellDataType.Formula));
+        foreach (var column in await db.ColumnDefs.AsNoTracking().Where(c => monthColumns.Contains(c.Id)).ToListAsync())
+        {
+            var code = $"{field}_M{column.MonthNumber!.Value:00}";
+            await db.ColumnDefs.Where(c => c.Id == column.Id).ExecuteUpdateAsync(s => s.SetProperty(c => c.Code, code));
+        }
+
+        await db.SaveChangesAsync();
+
+        // Columns bound earlier by another methodology (as the other outputs of a large template are).
+        var other = new Methodology(EcrCode.Create("QOT_" + Guid.NewGuid().ToString("N")[..6].ToUpperInvariant()), Name("other"));
+        db.Methodologies.Add(other);
+        db.ColumnDefs.AddRange(Enumerable.Range(1, olderBindings).Select(i => new ColumnDef(
+            doc.TableDefId, EcrCode.Create($"OLD_{i:00000}"), Name("old"), 100 + i, CellDataType.Calculated)));
+        await db.SaveChangesAsync();
+        var bound = await db.Database.ExecuteSqlAsync(
+            $"""
+             INSERT INTO cfg.CalculationBinding (TableDefId, ColumnDefId, MethodologyId, OutputCode, MatchJson, IsActive)
+             SELECT c.TableDefId, c.Id, {other.Id}, N'F', N'{"{}"}', 1
+             FROM cfg.ColumnDef c
+             WHERE c.TableDefId = {doc.TableDefId} AND c.Code LIKE N'OLD[_]%'
+             """);
+        Assert.Equal(olderBindings, bound);
+
+        var output = new ColumnDef(doc.TableDefId, EcrCode.Create("ZOUT"), Name("output"), 90_000, CellDataType.Calculated);
+        db.ColumnDefs.Add(output);
+        await db.SaveChangesAsync();
+
+        var table = await db.TableDefs.AsNoTracking().SingleAsync(t => t.Id == doc.TableDefId);
+        var methodology = new Methodology(EcrCode.Create("QRC_" + Guid.NewGuid().ToString("N")[..6].ToUpperInvariant()), Name("reader"));
+        db.Methodologies.Add(methodology);
+        await db.SaveChangesAsync();
+
+        var version = new MethodologyVersion(
+            methodology.Id, "1.0", CalculationLevel.Configuration, 1, Now, MethodologyEngine.Script);
+        version.SetScript($"rows from T1; var a = row.{field}[period.Month]; output Z : t = a;", [1]);
+        version.Publish(2, "test", new DateOnly(Year, 1, 1), testsPassed: true, Now);
+        db.MethodologyVersions.Add(version);
+        await db.SaveChangesAsync();
+
+        db.MethodologyReadFields.Add(new MethodologyReadField(version.Id, MethodologyReadField.RecordedMarker, otherMonths: false));
+        if (aliasReader)
+        {
+            db.MethodologyReadTables.Add(new MethodologyReadTable(version.Id, table.Code));
+        }
+        else
+        {
+            db.MethodologyReadFields.Add(new MethodologyReadField(version.Id, field, otherMonths: true));
+        }
+
+        db.CalculationBindings.Add(new CalculationBinding(doc.TableDefId, output.Id, methodology.Id, "Z", "{}"));
+        await db.SaveChangesAsync();
+
+        return new World(builder, doc);
+    }
+
+    private static RunCalculationHandler RunHandler(EcrDbContext db, TestClock clock)
+        => new(
+            Substitute.For<IPeriodStore>(),
+            Substitute.For<IWorkflowStore>(),
+            new CalculationResultStore(db, clock),
+            Substitute.For<IBackgroundJobScheduler>(),
+            new UnitOfWork(db),
+            Substitute.For<Ecr.Application.Security.IAccessDecisionService>(),
+            Substitute.For<ICurrentUser>(),
+            clock);
+
+    private static Ecr.Application.Recalculation.RecalculationService FormulaService()
+    {
+        var rows = Substitute.For<IRowStore>();
+        rows.GetTableInstancesAsync(Arg.Any<long>(), Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<IReadOnlyList<TableInstanceRef>>([]));
+
+        var units = Substitute.For<IUnitCatalog>();
+        units.GetAsync(Arg.Any<CancellationToken>()).Returns(UnitCatalogSnapshot.Empty);
+
+        var header = Substitute.For<IDocumentHeaderStore>();
+        header.GetExpressionValuesAsync(Arg.Any<long>(), Arg.Any<CancellationToken>())
+            .Returns(new Dictionary<string, ExpressionValue>());
+
+        return new(
+            Substitute.For<ICellStore>(),
+            rows,
+            Substitute.For<IPeriodStore>(),
+            Substitute.For<IMetadataCache>(),
+            Substitute.For<ITemplateVersionStore>(),
+            Substitute.For<IFormulaEngine>(),
+            units,
+            Substitute.For<IRegistryStore>(),
+            header,
+            Substitute.For<IAuditWriter>(),
+            new TestClock(Now),
+            Substitute.For<IUnitOfWork>(), Substitute.For<ISheetEditGate>());
+    }
+
+    private static int Period(int month) => (Year * 100) + month;
+
+    private static LocalizedText Name(string value) => new(new Dictionary<string, string> { ["en"] = value });
+
+    private sealed record World(TestDocumentBuilder Builder, TestDocument Doc);
+
+    /// <summary>Фейк оркестратора: нічого не рахує.</summary>
+    private sealed class Runner : ICalculationRunner
+    {
+        public Task<ModuleProfile> RunAsync(
+            long calculationRunId, long documentId, PeriodKey periodKey,
+            IReadOnlyList<CalculationBindingRef> bindings, IJobProgress progress, CancellationToken ct)
+            => Task.FromResult(new ModuleProfile());
+    }
+}
