@@ -77,14 +77,15 @@ function stubPagingServer(total: number): string[] {
       const open = /\/tables\/1\/compact\?rows=(\d+)$/.exec(url);
       if (open !== null) {
         const rows = Math.min(total, Number(open[1]), PageRows);
-        return json({ ...compactSlice(sliceOf(0, rows)), totalRows: total, rowsetToken: 't1', pageRows: PageRows });
+        return json({ ...compactSlice(sliceOf(0, rows)), totalRows: total, rowsetToken: 't1', paging: { cellBudget: 0, minRows: 0, maxRows: 2000, pageRows: PageRows } });
       }
       const page = /\/tables\/1\/rows\?from=(\d+)&count=(\d+)&rowset=t1$/.exec(url);
       if (page !== null) {
         const from = Number(page[1]);
         const count = Math.max(0, Math.min(Number(page[2]), total - from));
-        const compact = compactSlice(sliceOf(from, count));
-        return json({ from, cellColumns: compact.cellColumns, rows: compact.rows, totalRows: total, rowsetToken: 't1', rowsetChanged: false });
+        // PR 1 contract: the rows as a compact slice of their own (the server sends no columns with a page).
+        const rowsOnly = compactSlice(sliceOf(from, count));
+        return json({ from, page: { ...rowsOnly, slice: { ...rowsOnly.slice, columns: [] } }, totalRows: total, rowsetToken: 't1', rowsetChanged: false });
       }
 
       return json([]);

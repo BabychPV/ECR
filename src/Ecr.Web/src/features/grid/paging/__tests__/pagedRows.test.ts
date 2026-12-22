@@ -23,7 +23,7 @@ function byKeysServer(total: number, scale = 1) {
       .map((k) => Number(k.slice(1)))
       .filter((i) => i >= 0 && i < total)
       .map((i) => ({ k: `r${String(i)}`, v: `w${String(i)}`, c: [0, String(i * scale)], t: 'Data' }));
-    return { from: 0, rows, totalRows: total, rowsetToken: 't1' };
+    return { from: null, page: { slice: { columns: [], rows: [] }, cellColumns: ['amount'], rows }, totalRows: total, rowsetToken: 't1', rowsetChanged: false };
   });
 }
 
@@ -143,7 +143,7 @@ describe('frame query (DESIGN §6: open = frame + page 0; frame alone = rows=0)'
         cellPermissions: {},
         cellConfirmations: {},
       };
-      return { ...compactSlice(slice as never), totalRows: total, rowsetToken: 't1', pageRows };
+      return { ...compactSlice(slice as never), totalRows: total, rowsetToken: 't1', paging: { cellBudget: 0, minRows: 0, maxRows: 2000, pageRows } };
     });
   }
   const urls = () => apiFetch.mock.calls.map(([url]) => String(url));

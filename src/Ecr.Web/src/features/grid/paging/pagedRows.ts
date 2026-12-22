@@ -6,7 +6,6 @@ import {
   findLoadedRow,
   loadedPages,
   markPagesStale,
-  noteDocumentOf,
   pageEntriesOf,
   storeKeyedRows,
   storeOpened,
@@ -42,7 +41,6 @@ export function frameQueryOptions(client: QueryClient, documentId: number, at: S
     // Perf: see `applySliceCachePolicy` (`replaceEqualDeep` on maps with tens of thousands of keys).
     structuralSharing: false,
     queryFn: async ({ signal }: { signal?: AbortSignal }): Promise<SliceFrame> => {
-      noteDocumentOf(client, at, documentId);
       const cached = client.getQueryData<SliceFrame>(queryKey);
       const rows = cached === undefined ? OpenRows : cached.totalRows <= cached.pageRows ? cached.pageRows : 0;
       const before = writeCountOf(client, at);
@@ -88,9 +86,10 @@ export async function ensureRows(
 ): Promise<void> {
   const wanted = options.fresh === true ? [...new Set(rowKeys)].filter((rowKey) => rowKey !== '') : missingRowKeys(client, at, rowKeys);
   if (wanted.length === 0) return;
-  await ensureFrame(client, documentId, at);
-  for (let i = 0; i < wanted.length; i += MaxRowsPerRequest) {
-    const dto = await fetchRowsByKeys(documentId, at.tableInstanceId, wanted.slice(i, i + MaxRowsPerRequest));
+  // The server's `Documents:Paging:MaxRows` (frame `paging.maxRows`) caps one call; 2000 is its default.
+  const chunk = (await ensureFrame(client, documentId, at)).maxRows ?? MaxRowsPerRequest;
+  for (let i = 0; i < wanted.length; i += chunk) {
+    const dto = await fetchRowsByKeys(documentId, at.tableInstanceId, wanted.slice(i, i + chunk));
     storeKeyedRows(client, at, dto);
   }
 }
@@ -127,8 +126,7 @@ export function sliceForRows(
     return loadedSliceOf(client, at);
   }
 
-  return ensureRows(client, documentId, at, keys).then(
-    () => loadedSliceOf(client, at),
-    () => loadedSliceOf(client, at),
-  );
+  return ensureRows(client, documentId, at, keys)
+    .catch(() => undefined)
+    .then(() => loadedSliceOf(client, at));
 }

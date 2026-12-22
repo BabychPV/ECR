@@ -33,8 +33,8 @@ function server(opts: { scale?: () => number; hold?: (from: number) => Promise<v
         cellPermissions: {},
         cellConfirmations: {},
       };
-      // One cell column: the frame alone (rows=0) names it too, so page rows (`c: [0, …]`) expand against it.
-      return { ...compactSlice(slice as never), cellColumns: ['amount'], totalRows: Total, rowsetToken: 't1', pageRows: PageRows };
+      // ⚠ PR 1: a frame alone (rows=0) has no cell columns (no rows) - a page brings its own `cellColumns`.
+      return { ...compactSlice(slice as never), totalRows: Total, rowsetToken: 't1', paging: { cellBudget: 0, minRows: 0, maxRows: 2000, pageRows: PageRows } };
     }
     const page = /rows\?from=(\d+)&count=(\d+)/.exec(url);
     if (page !== null) {
@@ -74,7 +74,9 @@ describe('usePagedSlice (DESIGN §1/§6)', () => {
     act(() => result.current.onViewport(950, 999));
 
     await waitFor(() => expect(result.current.data?.rows[975]?.rowKey).toBe('r975'));
-    expect(pageReads()[0]).toContain('rows?from=900&count=100&rowset=t1');
+    expect(pageReads().some((url) => url.includes('rows?from=900&count=100&rowset=t1'))).toBe(true);
+    // Only the pages around the viewport (and the open's neighbour prefetch) - never the ones it jumped over.
+    expect(pageReads().every((url) => /from=(100|[89]00)&/.test(url))).toBe(true);
     expect(result.current.data?.rows).toHaveLength(Total);
   });
 
@@ -143,7 +145,7 @@ describe('usePagedSlice (DESIGN §1/§6)', () => {
         cellPermissions: {},
         cellConfirmations: {},
       };
-      return { ...compactSlice(slice as never), totalRows: 30, rowsetToken: 't1', pageRows: PageRows };
+      return { ...compactSlice(slice as never), totalRows: 30, rowsetToken: 't1', paging: { cellBudget: 0, minRows: 0, maxRows: 2000, pageRows: PageRows } };
     });
     const { result } = mount();
 

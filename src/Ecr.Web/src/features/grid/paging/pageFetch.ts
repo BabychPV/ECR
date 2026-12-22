@@ -1,24 +1,14 @@
 import { apiFetch } from '@/api/client';
-import type { CompactTableSliceDto, TableSliceDto } from '@/api/types';
+import type { CompactRowsPageDto, CompactTableSliceDto, TableSliceDto } from '@/api/types';
 import { expandCompactSlice, isCompact } from '../sliceFetch';
 
 /**
- * Server paging contract (DESIGN-doc-server-paging §7). ⚠ Local types until PR 1 regenerates `schema.d.ts`:
- * a page is the compact form of the slice's rows `[from, from + rows.length)` in the deterministic order of `rowsetToken`.
+ * Server paging contract (DESIGN-doc-server-paging §7, PR 1): the open response is `CompactTableSliceDto` with `totalRows`,
+ * `rowsetToken` and `paging` (`rows=0` - the frame alone); a page (`rows?from&count&rowset`, `rows/by-keys`) is
+ * `CompactRowsPageDto` - its rows as a compact slice (`page`, with their own maps and `cellColumns`), `from` (`null` by key),
+ * `totalRows`, `rowsetToken` and `rowsetChanged`.
  */
-// eslint-disable-next-line no-restricted-syntax -- temporary: replaced by Schemas["CompactRowsPageDto"] when PR 1 regenerates schema.d.ts
-export interface CompactRowsPageDto {
-  readonly from: number;
-  readonly rows: CompactTableSliceDto['rows'];
-  /** Column codes of `rows[].c`; absent - the frame's. */
-  readonly cellColumns?: readonly string[] | null;
-  readonly permissions?: CompactTableSliceDto['permissions'];
-  readonly formats?: CompactTableSliceDto['formats'];
-  readonly totalRows: number;
-  readonly rowsetToken: string;
-  /** The asked `rowset` is stale: the page is for the CURRENT order (`totalRows`/`rowsetToken` win, §6 R7). */
-  readonly rowsetChanged?: boolean | null;
-}
+export type { CompactRowsPageDto };
 
 /** `'frame'` entry: everything except rows. The only source of `totalRows` and `rowsetToken` (R7). */
 export interface SliceFrame {
@@ -29,6 +19,8 @@ export interface SliceFrame {
   readonly rowsetToken: string;
   /** Rows per page (`Documents:Paging` Options, computed by the server for the visible columns). */
   readonly pageRows: number;
+  /** Most rows one request may ask for (`paging.maxRows`); absent - the default. */
+  readonly maxRows?: number;
 }
 
 /** `'page'` entry: rows of one page with their per-cell maps, as a slice (so `applyPatchToSlice` works on it). */
@@ -44,27 +36,27 @@ export interface OpenedSlice {
   readonly page: SlicePage | null;
 }
 
-type CompactFrame = CompactTableSliceDto & { rowsetToken?: string | null; pageRows?: number | null };
 
 const base = (documentId: number, tableInstanceId: number): string =>
   `/api/v1/documents/${String(documentId)}/tables/${String(tableInstanceId)}`;
 
 /** Expands page rows against the frame (column codes and the slice description come from the frame). */
 export function pageOf(frame: SliceFrame, dto: CompactRowsPageDto): SlicePage {
+  // The page's own maps (styles, confirmations, errors of ITS rows) on top of the frame's columns: the server sends a page
+  // without columns (header groups stay the frame's: a page is merged over the frame, never shown alone).
+  const own = dto.page;
   const slice = expandCompactSlice({
-    slice: frame.slice,
-    cellColumns: [...(dto.cellColumns ?? frame.cellColumns)],
-    rows: dto.rows,
-    permissions: dto.permissions,
-    formats: dto.formats,
-  } as CompactTableSliceDto);
+    ...own,
+    slice: { ...own.slice, columns: frame.slice.columns },
+    cellColumns: own.cellColumns.length > 0 ? own.cellColumns : [...frame.cellColumns],
+  });
 
-  return { from: dto.from, rowsetToken: dto.rowsetToken, slice };
+  return { from: dto.from ?? 0, rowsetToken: dto.rowsetToken, slice };
 }
 
 /** `GET …/compact?rows=N`: frame + the first `rows` rows (`rows = 0` - the frame alone, the frame query's own `queryFn`). */
 export async function fetchOpen(documentId: number, tableInstanceId: number, rows: number, signal?: AbortSignal): Promise<OpenedSlice> {
-  const body = await apiFetch<CompactFrame | TableSliceDto>(`${base(documentId, tableInstanceId)}/compact?rows=${String(rows)}`, { signal: signal ?? null });
+  const body = await apiFetch<CompactTableSliceDto | TableSliceDto>(`${base(documentId, tableInstanceId)}/compact?rows=${String(rows)}`, { signal: signal ?? null });
   // The full form (test stubs of the old route): the whole table in one page.
   if (!isCompact(body)) return wholeTable(body, rows);
   const totalRows = body.totalRows ?? body.rows.length;
@@ -73,10 +65,11 @@ export async function fetchOpen(documentId: number, tableInstanceId: number, row
     cellColumns: body.cellColumns,
     totalRows,
     rowsetToken: body.rowsetToken ?? '',
-    pageRows: Math.max(1, body.pageRows ?? Math.max(rows, body.rows.length, 1)),
+    pageRows: Math.max(1, body.paging?.pageRows ?? Math.max(rows, body.rows.length, 1)),
+    ...(body.paging == null ? {} : { maxRows: body.paging.maxRows }),
   };
   if (rows === 0) return { frame, page: null };
-  const page = pageOf(frame, { from: 0, rows: body.rows, permissions: body.permissions, formats: body.formats, totalRows, rowsetToken: frame.rowsetToken });
+  const page: SlicePage = { from: 0, rowsetToken: frame.rowsetToken, slice: expandCompactSlice(body) };
 
   return { frame, page };
 }

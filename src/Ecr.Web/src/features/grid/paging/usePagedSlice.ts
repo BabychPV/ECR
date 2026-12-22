@@ -43,6 +43,7 @@ export function usePagedSlice(
   hiddenRef.current = hidden;
   const client = useQueryClient();
   const at = useMemo<SliceAddress>(() => ({ tableInstanceId, periodKey }), [tableInstanceId, periodKey]);
+  const frameState = () => client.getQueryState(queryKeys.slices.frame(tableInstanceId, periodKey));
   const frame = useQuery(frameQueryOptions(client, documentId, at));
   const frameData = frame.data;
   const frameRef = useRef(frameData);
@@ -74,7 +75,7 @@ export function usePagedSlice(
           if (current === undefined) return true;
           // The table itself is being re-read: it writes (or marks stale) the pages; what is still missing after it lands is
           // asked then (the frame change below), not twice now.
-          if (client.getQueryState(queryKeys.slices.frame(at.tableInstanceId, at.periodKey))?.fetchStatus === 'fetching') return true;
+          if (frameState()?.fetchStatus === 'fetching') return true;
           const entry = loadedPages(client, at, current.rowsetToken).get(n);
           return entry !== undefined && !entry.stale && entry.complete;
         },
@@ -118,7 +119,7 @@ export function usePagedSlice(
     wasHidden.current = hidden;
     if (hidden) return;
     if (shownNow && takeMissedInvalidation(at.tableInstanceId, at.periodKey)) {
-      if (client.getQueryState(queryKeys.slices.frame(at.tableInstanceId, at.periodKey))?.isInvalidated === true) {
+      if (frameState()?.isInvalidated === true) {
         void refetchFrame();
         return;
       }

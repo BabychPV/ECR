@@ -119,7 +119,13 @@ describe('B149: HeaderSplitDialog — один PUT на збереження', (
     const server = holdWrites({
       read: (url) =>
         url.endsWith('/rows/by-keys')
-          ? { from: 0, rows: slice.rows.map((row) => ({ k: row.rowKey, v: row.rowVersion, c: [], t: 'Item', l: row.label })), totalRows: 2, rowsetToken: '', rowsetChanged: false }
+          ? {
+              from: null,
+              page: { slice: { ...slice, columns: [], rows: [] }, cellColumns: [], rows: slice.rows.map((row) => ({ k: row.rowKey, v: row.rowVersion, c: [], t: 'Item', l: row.label })) },
+              totalRows: 2,
+              rowsetToken: '',
+              rowsetChanged: false,
+            }
           : url.includes('/tables/')
             ? slice
             : history,

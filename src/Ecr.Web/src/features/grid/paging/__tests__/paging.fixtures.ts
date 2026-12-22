@@ -1,6 +1,7 @@
 import { QueryClient } from '@tanstack/react-query';
 import type { TableSliceDto } from '@/api/types';
-import type { CompactRowsPageDto, SliceFrame } from '../pageFetch';
+import type { CompactRowsPageDto } from '@/api/types';
+import type { SliceFrame } from '../pageFetch';
 import { storeOpened } from '../pageCache';
 
 /** Synthetic table: `total` rows `r0…`, one numeric column `amount` = row position × `scale`. */
@@ -30,7 +31,14 @@ export function pageDto(from: number, count: number, total: number, opts: { toke
     rows.push({ k, v: `v${String(i)}`, c: [0, String(i * (opts.scale ?? 1))], t: 'Data' });
   }
 
-  return { from, rows: rows as CompactRowsPageDto['rows'], totalRows: total, rowsetToken: opts.token ?? 't1', rowsetChanged: opts.changed ?? false };
+  // PR 1 contract: the rows as a compact slice of their own (no columns), with their own `cellColumns`.
+  const page = {
+    slice: { tableInstanceId: At.tableInstanceId, periodKey: At.periodKey, columns: [], rows: [], cellPermissions: {}, cellConfirmations: {} },
+    cellColumns: ['amount'],
+    rows,
+  } as unknown as CompactRowsPageDto['page'];
+
+  return { from, page, totalRows: total, rowsetToken: opts.token ?? 't1', rowsetChanged: opts.changed ?? false };
 }
 
 export function client(): QueryClient {
