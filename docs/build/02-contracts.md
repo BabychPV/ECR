@@ -3895,6 +3895,23 @@ public interface ICalculationTraceReader
 }
 ```
 
+#### `IBindingMonthStore`
+
+✎ fx-binding-change-marks-months: which months a change of a calculation binding reaches, and in which of them the numbers are
+approved. A month saved with the archive (`arc.CalcSnapshotPeriod`) is never returned.
+
+```csharp
+public interface IBindingMonthStore
+{
+    public Task<IReadOnlyList<CalculatedTableMonth>> ListCalculatedAsync(int tableDefId, CancellationToken ct);
+
+    public Task<IReadOnlyList<SignedSheetMonth>> ListSignedWithNumbersAsync(BindingNumbersQuestion change, CancellationToken ct);
+
+    public Task<IReadOnlyList<AddedBindingApprovedMonths>> ListApprovedOfAddedAsync(
+        int methodologyId, int added, int max, CancellationToken ct);
+}
+```
+
 #### `ICalculationRowStatusStore`
 
 ✎ R3 row-active-condition F2 (AC-8, AC-9): що прогін зробив з кожним рядком кожної перерахованої таблиці для кожної методології
