@@ -190,6 +190,73 @@ public sealed class CalcSubjectWithoutProjectTests
             CalcSubjectService.TargetKey(1, Period + 1), Arg.Any<object>(), Arg.Any<CancellationToken>(), Arg.Any<int?>());
     }
 
+    /// <summary>
+    /// ✎ sync-months-outside-project: under the old rules too, the sweep does not queue a STREAM month in no linked project; a subject
+    /// without a stream has no links and is queued as before.
+    /// </summary>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Requirement", "sync-months-outside-project")]
+    [InlineData(9, 2026, 1)]
+    [InlineData(9, 2025, 0)]
+    [InlineData(null, 2025, 1)]
+    public async Task Обхід_складу_не_ставить_місяць_потоку_поза_проєктами(int? sourceEntityId, int projectYear, int queued)
+    {
+        var store = Substitute.For<ICalcSubjectStore>();
+        store.ListAsync(Arg.Any<CancellationToken>()).Returns([Subject with { SourceEntityId = sourceEntityId }]);
+        store.ListPeriodsAsync(1, Arg.Any<CancellationToken>()).Returns(
+            [new CalcSubjectPeriodInfo(Period, CalcSubjectPeriodStatus.Open, 5, 3, 3, null, null, null, Stamp('a'))]);
+        store.CompositionStampsAsync(1, Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>())
+            .Returns(new Dictionary<int, string> { [Period] = Stamp('b') });
+        store.PeriodsOnSupersededVersionsAsync(1, Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>())
+            .Returns(new CalcSubjectSupersededPeriods(new HashSet<int>(), 0));
+        store.FailedAttemptStampAsync(1, Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns((string?)null);
+        store.PeriodsWithoutProjectAsync(1, Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>()).Returns(new HashSet<int>());
+        var links = Substitute.For<ICalcSubjectSyncStore>();
+        links.ProjectsAsync(1, Arg.Any<CancellationToken>()).Returns([Link(1, projectYear, enforced: false)]);
+
+        var result = await new CalcSubjectCompositionSweep(store, Substitute.For<IBackgroundJobScheduler>(), links, Substitute.For<IClock>()).RunAsync(default);
+
+        Assert.Equal(queued, result.Queued);
+    }
+
+    /// <summary>
+    /// ✎ sync-months-outside-project: a stream month in no linked project that the sweep would have recalculated is put on the dirty list,
+    /// so every reader marks its numbers. Both causes: the composition changed, and only the methodology version was superseded.
+    /// Once marked, the next passes write nothing; an approved month and an unchanged one are not marked.
+    /// </summary>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Requirement", "sync-months-outside-project")]
+    [InlineData(true, false, false, false, 1)]
+    [InlineData(false, true, false, false, 1)]
+    [InlineData(true, false, true, false, 0)]
+    [InlineData(true, false, false, true, 0)]
+    [InlineData(false, false, false, false, 0)]
+    public async Task Обхід_складу_позначає_місяць_поза_проєктами_один_раз(
+        bool compositionChanged, bool versionSuperseded, bool alreadyDirty, bool approved, int marks)
+    {
+        var store = Substitute.For<ICalcSubjectStore>();
+        store.ListAsync(Arg.Any<CancellationToken>()).Returns([Subject with { SourceEntityId = 9 }]);
+        store.ListPeriodsAsync(1, Arg.Any<CancellationToken>()).Returns(
+            [new CalcSubjectPeriodInfo(
+                Period, approved ? CalcSubjectPeriodStatus.Approved : CalcSubjectPeriodStatus.Open, 5, 3, 3, null, null, null, Stamp('a'))]);
+        store.CompositionStampsAsync(1, Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>())
+            .Returns(new Dictionary<int, string> { [Period] = Stamp(compositionChanged ? 'b' : 'a') });
+        store.PeriodsOnSupersededVersionsAsync(1, Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>())
+            .Returns(new CalcSubjectSupersededPeriods(versionSuperseded ? new HashSet<int> { Period } : new HashSet<int>(), 0));
+        store.PeriodsWithoutProjectAsync(1, Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>()).Returns(new HashSet<int>());
+        var links = Substitute.For<ICalcSubjectSyncStore>();
+        links.ProjectsAsync(1, Arg.Any<CancellationToken>()).Returns([Link(1, 2025, enforced: false)]);
+        links.FindSyncStateAsync(1, Arg.Any<CancellationToken>()).Returns(
+            new CalcSubjectSyncStateInfo(null, null, null, null, "Succeeded", 0, 0, 0, 0, 0, null) { DirtyPeriods = alreadyDirty ? [Period] : [] });
+
+        var result = await new CalcSubjectCompositionSweep(store, Substitute.For<IBackgroundJobScheduler>(), links, Substitute.For<IClock>()).RunAsync(default);
+
+        Assert.Equal(0, result.Queued);
+        await links.Received(marks).MarkDirtyAsync(1, Period, Arg.Any<CancellationToken>());
+    }
+
     /// <summary>Штамп поточного формату: 12 + 4 нулі й 46 символів значень.</summary>
     private static string Stamp(char values) => "s3" + new string('0', 16) + new string(values, 46);
 
