@@ -315,7 +315,8 @@ public sealed class RecalculationJobSheetScopeResultsTests(SqlServerFixture sql)
         var error = Assert.IsType<ConcurrencyConflictException>(thrown);
         Assert.Equal("ECR-CALC-0409", error.ErrorCode);
         Assert.Equal("err.ECR-CALC-0409.recalcStateChanged", error.Details?["messageKey"]);
-        Assert.Equal(arranged.SecondSheetId, error.Details?["sheetDefId"]);
+        // Text: the stored reason of a job keeps only strings (JobFailureText.ForStored).
+        Assert.Equal(arranged.SecondSheetId.ToString(System.Globalization.CultureInfo.InvariantCulture), error.Details?["sheetDefId"]);
 
         // Попередній прогін лишився актуальним: подавець бачить і підписав саме ці числа.
         Assert.Equal(["A|1001", "B|1001"], await ShapeAsync(arranged));
@@ -343,10 +344,14 @@ public sealed class RecalculationJobSheetScopeResultsTests(SqlServerFixture sql)
             during: () => ClosePeriodAsync(arranged)));
 
         // ⛔ МУТАЦІЙНИЙ ДОКАЗ: прибрати перевірку `RecalculationWritePolicy.Check` у
-        // `GuardCompletionAsync` → винятку немає, `A|2001` у закритому періоді, червоний.
+        // `HoldMonthAsync` → винятку немає, `A|2001` у закритому періоді, червоний.
         var error = Assert.IsType<ConcurrencyConflictException>(thrown);
         Assert.Equal("ECR-CALC-0409", error.ErrorCode);
-        Assert.Null(error.Details?["sheetDefId"]);
+        // The month is the reason: it is named, and no sheet is.
+        Assert.Equal("err.ECR-CALC-0409.recalcStateChanged", error.Details?["messageKey"]);
+        Assert.Equal(
+            arranged.Document.PeriodKey.Value.ToString(System.Globalization.CultureInfo.InvariantCulture), error.Details?["periodKey"]);
+        Assert.False(error.Details?.ContainsKey("sheetDefId"));
         Assert.Equal(["A|1001", "B|1001"], await ShapeAsync(arranged));
 
         await using var db = arranged.Builder.CreateContext();
@@ -861,7 +866,7 @@ public sealed class RecalculationJobSheetScopeResultsTests(SqlServerFixture sql)
     /// (<c>ECR-CALC-0409</c>); тепер поданий аркуш перераховує кожен прогін, тож прогін стає актуальним, а аркуш, чиї
     /// числа змінились, отримує позначку (стан читається в транзакції перемикання, після воріт).
     /// </summary>
-    /// <remarks>⛔ ДОКАЗ (локально, відкат власної правки): у <c>GuardCompletionAsync</c> повернути відмову для
+    /// <remarks>⛔ ДОКАЗ (локально, відкат власної правки): у <c>GuardSheetsAsync</c> повернути відмову для
     /// <c>Submitted</c> — летить <c>ECR-CALC-0409</c>, червоний.</remarks>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]

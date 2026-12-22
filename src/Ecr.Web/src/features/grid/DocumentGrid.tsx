@@ -35,7 +35,7 @@ import './cellColorMenuBar.css';
 import { useCellStyles } from './useCellStyles';
 import { OptimisticMaxCells, areaChunks, areaOf, colourableCells, headerStyleProps, scopeRange, userStyleOf, withRowStyle, withUserStyle, type StyleScope } from './userCellStyle';
 import { cellDisplayMemo, cellText, isNumericColumn, isTextColumnType, sameColumnValue } from './cellValue';
-import { columnIndexOf, rowIndexOf } from './rowIndex';
+import { columnIndexOf, entryIndexOf, rowIndexOf } from './rowIndex';
 import { planPaste, type PasteRejection } from './clipboard';
 import { parseClipboard, toClipboard } from './tsvClipboard';
 import {
@@ -348,7 +348,7 @@ import type { GridBindingRequest } from '@/features/piBinding/GridBindingHost';
 import { can, MeQueryKey, type MeDto } from '@/shared/session/useSession';
 import { GridHeight } from '@/features/grid/gridFitHeight';
 import { useTableQueryState } from './tableQueryState';
-import { FilterButtonFace } from './FilterButtonFace';
+import { FilterButtonFace, HistoryButtonFace } from './FilterButtonFace';
 import { useToolbarFit } from './toolbarFit';
 import { useTableQueryView, wholeTableOf } from './useTableQueryView';
 import type { QueryContext } from './tableQuery';
@@ -659,6 +659,8 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   }, []);
   const queryView = useTableQueryView(baseView, tableQuery, queryContextRef, queryEngine);
   const view = queryView.view;
+  const appliedQuery = queryView.applied;
+  const cancelQuery = useCallback(() => setTableQuery(appliedQuery), [setTableQuery, appliedQuery]);
 
   // AN-142: a submitted sheet with a cell editable (by the server's decision) — the anchor text — is not locked entirely.
   const readOnly = useMemo(
@@ -1544,23 +1546,25 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
 
   // ✎ PS-P2: ids of closed entries that are absent from the list on the date —
   // their name is fetched separately, instead of a raw id in the cell.
+  // ⛔ From the WHOLE table, not the filtered view: otherwise every filter gives a new list, and with it the row states for Issues
+  // are worked out again (fx-table-filter-freeze-counts); the filter's own value list also names rows that are hidden now.
   const unlistedRequests = useMemo(() => {
-    if (data === undefined) return [];
+    if (fullSlice === undefined) return [];
 
     return lookupRegistryCodes.flatMap(({ id, code }) => {
-      const columnCodes = data.columns
+      const columnCodes = fullSlice.columns
         .filter((column) => column.dataType === 'Lookup' && column.lookupRegistryDefId === id)
         .map((column) => column.code);
       if (columnCodes.length === 0) return [];
 
       const ids = unlistedIdsOf(
-        data.rows.flatMap((row) => columnCodes.map((columnCode) => row.cells[columnCode])),
+        fullSlice.rows.flatMap((row) => columnCodes.map((columnCode) => row.cells[columnCode])),
         lookupEntriesByRegistryId.get(id),
       );
 
       return ids.length === 0 ? [] : [{ registryId: id, code, ids }];
     });
-  }, [data, lookupRegistryCodes, lookupEntriesByRegistryId]);
+  }, [fullSlice, lookupRegistryCodes, lookupEntriesByRegistryId]);
 
   const unlistedDetailsByRegistryId = useUnlistedLookupDetails(unlistedRequests, accessDocumentId);
   const unlistedLabelsByRegistryId = useMemo(
@@ -1595,7 +1599,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
     return rowLookupProblemsOf(
       fullSlice,
       (registryId, id) => {
-        const listed = lookupEntriesByRegistryId.get(registryId)?.find((entry) => entry.id === id);
+        const listed = entryIndexOf(lookupEntriesByRegistryId.get(registryId))?.get(id);
         if (listed !== undefined) return { label: listed.display || listed.code, validFrom: listed.validFrom, validTo: listed.validTo };
         const detail = unlistedDetailsByRegistryId.get(registryId)?.get(id);
 
@@ -1623,7 +1627,8 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   // ✎ B51 (3): registry entry name — for the name of a row without a label (dynamic table: "Type of equipment").
   const lookupLabel = useCallback(
     (registryId: number, id: number): string | undefined => {
-      const listed = lookupEntriesByRegistryId.get(registryId)?.find((entry) => entry.id === id);
+      // By an index: this is asked for every row (sorting by a list column, names of closed rows), and a registry may have 50,000 entries.
+      const listed = entryIndexOf(lookupEntriesByRegistryId.get(registryId))?.get(id);
       if (listed !== undefined) return listed.display || listed.code;
       const detail = unlistedDetailsByRegistryId.get(registryId)?.get(id);
 
@@ -1747,19 +1752,22 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   const staleRowsRef = useRef<ReadonlySet<string>>(NoStaleRows);
   const staleRows = useMemo(
     () =>
-      baseView === undefined || tableQuery.filters.length === 0 || view === undefined || queryEngine === null
+      // While a new query is worked out the shown rows are those of the previous one: nothing is «no longer matching».
+      baseView === undefined || tableQuery.filters.length === 0 || view === undefined || queryEngine === null || queryView.busy ||
+      // Just worked out with these very values.
+      (queryView.basis?.base === baseView && queryView.basis.context.pending === pending && queryView.basis.context.overrides === overrides)
         ? NoStaleRows
         : queryEngine.sameOrNext(
             staleRowsRef.current,
             queryEngine.nonMatchingKeys(baseView, view.rows.map((row) => row.rowKey), tableQuery, { ...queryContextRef.current, pending, overrides }),
           ),
-    [baseView, view, tableQuery, pending, overrides, queryEngine],
+    [baseView, view, tableQuery, pending, overrides, queryEngine, queryView.busy, queryView.basis],
   );
   staleRowsRef.current = staleRows;
   const staleCount = staleRows.size;
   const staleRowsDescriptionId = `ecr-row-stale-${String(tableInstanceId)}`;
   const shownSum = useMemo(() => {
-    if (view === undefined || queryView.result === null) return null;
+    if (view === undefined || queryView.result === null || queryView.busy) return null;
     const code = [...tableQuery.filters.map((f) => f.col), ...tableQuery.sort.map((x) => x.col)].find((c) =>
       view.columns.some((column) => column.code === c && isTotalableColumn(column)),
     );
@@ -1768,7 +1776,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
     const total = totalOfColumn(view, column, { pending: deferredPending, overrides });
 
     return { header: column.header, sum: total?.sum ?? '0', shown: queryView.result.matched, total: queryView.result.total };
-  }, [view, queryView.result, tableQuery, deferredPending, overrides]);
+  }, [view, queryView.result, queryView.busy, tableQuery, deferredPending, overrides]);
   queryContextRef.current = {
     pending,
     overrides,
@@ -3153,6 +3161,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   );
   /** The table has rows, but the filter shows none of them. */
   const noFilterMatch =
+    !queryView.busy &&
     tableQuery.filters.length > 0 &&
     queryView.result !== null &&
     queryView.result.total > 0 &&
@@ -3390,7 +3399,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
     const request = navigateTo ?? replayTarget;
     if (request === null || request.rowKey === null || data === undefined) return;
     // ✎ integ-table-filter-sort: while the lazy filter engine loads the grid shows the UNFILTERED slice — wait for the view.
-    if (!isEmptyQuery(tableQuery) && queryEngine === null) return;
+    if (!isEmptyQuery(tableQuery) && (queryEngine === null || queryView.busy)) return;
 
     const node = gridContainer.current;
     if (node === null) return;
@@ -3424,7 +3433,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
         if (revealed) publishFocus(tableInstanceId, periodKey, { rowIndex: coordinate.y, columnIndex: coordinate.x });
       })
       .finally(done);
-  }, [navigateTo, replayTarget, data, tableInstanceId, periodKey, tableQuery, queryEngine, hiddenByFilter]);
+  }, [navigateTo, replayTarget, data, tableInstanceId, periodKey, tableQuery, queryEngine, queryView.busy, hiddenByFilter]);
 
   // ⚠ The timer is separate from the navigation: the request finishes right after focus, and
   // cleaning up the navigation effect would extinguish the highlight before it is seen.
@@ -3566,6 +3575,11 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
             return index < 0 ? null : index + 1;
           }}
           columnHeader={(code) => data.columns.find((column) => column.code === code)?.header ?? code}
+          columnOf={(code) => {
+            const column = data.columns.find((candidate) => candidate.code === code);
+
+            return column === undefined ? undefined : { column, labelOf: lookupLabel, units: units.data };
+          }}
           busy={isPending}
           onKeepMine={() => void keepMine()}
           onDiscardMine={discardMine}
@@ -3663,18 +3677,22 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
         <Button
           variant="default"
           disabled={readOnly || !history.current.canUndo}
-          title={readOnly ? t('grid.undoRedo.readOnly') : history.current.canUndo ? undefined : t('grid.undo.empty')}
+          className="ecr-tb-short"
+          aria-label={t('grid.undo')}
+          title={readOnly ? t('grid.undoRedo.readOnly') : t(history.current.canUndo ? 'grid.undo' : 'grid.undo.empty')}
           onClick={() => applyHistory(history.current.undo())}
         >
-          {t('grid.undo')}
+          <HistoryButtonFace>{t('grid.undo')}</HistoryButtonFace>
         </Button>
         <Button
           variant="default"
           disabled={readOnly || !history.current.canRedo}
-          title={readOnly ? t('grid.undoRedo.readOnly') : history.current.canRedo ? undefined : t('grid.redo.empty')}
+          className="ecr-tb-short"
+          aria-label={t('grid.redo')}
+          title={readOnly ? t('grid.undoRedo.readOnly') : t(history.current.canRedo ? 'grid.redo' : 'grid.redo.empty')}
           onClick={() => applyHistory(history.current.redo())}
         >
-          {t('grid.redo')}
+          <HistoryButtonFace redo>{t('grid.redo')}</HistoryButtonFace>
         </Button>
         <Suspense fallback={<CellColorMenuPlaceholder scope={styleScope} />}>
         <CellColorMenu
@@ -3731,6 +3749,8 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
               shown={queryView.result?.matched ?? 0}
               total={queryView.result?.total ?? 0}
               staleCount={staleCount}
+              busy={queryView.busy}
+              onCancel={cancelQuery}
               onRefresh={queryView.refresh}
               onEscape={focusGrid}
               context={queryContextRef.current}

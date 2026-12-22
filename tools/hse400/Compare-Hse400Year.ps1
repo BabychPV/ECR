@@ -71,8 +71,7 @@ if ($Fill) {
     $cells = 0
     foreach ($table in @($writes.Keys)) {
         $slice = Get-Slice $table
-        $rv = @{}; foreach ($x in @($slice.rows)) { if ($null -ne $x) { $rv[[string]$x.rowKey] = [string]$x.rowVersion } }
-        $body = New-Hse400CellsPatchBody -PeriodKey $pk -TableInstanceId $inst[$table] -Rows $writes[$table] -RowVersions $rv
+        $body = New-Hse400CellsPatchBody -PeriodKey $pk -TableInstanceId $inst[$table] -Rows $writes[$table] -Slice $slice
         Invoke-Hse400Ok -Method PATCH -Path ("/api/v1/documents/{0}/cells" -f $doc) -Body $body | Out-Null
         foreach ($r in @($writes[$table])) { $cells += @($r.cells).Count }
     }

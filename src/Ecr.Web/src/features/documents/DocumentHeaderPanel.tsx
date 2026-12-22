@@ -1,6 +1,6 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, useState, type JSX } from 'react';
+import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type JSX } from 'react';
 import { createPortal } from 'react-dom';
-import { useHeadSlot } from './header/headSlots';
+import { publishHeaderRow, useHeadSlot } from './header/headSlots';
 import { publishRequiredHeader } from './header/headSignals';
 import {
   Alert,
@@ -34,6 +34,7 @@ import { unitCellDisplay } from '@/features/grid/UnitCellEditor';
 import { formatDateOnly, parseDateOnly, todayDateOnly } from '@/shared/format';
 import { localized } from '@/shared/i18n/localized';
 import { t } from '@/shared/i18n';
+import { ComparedValue, sentenceWithValues } from '@/shared/ui/ComparedValue';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
 import { showDone } from '@/shared/ui/notify';
 import { registerUnsavedSource } from '@/shared/ui/unsavedSources';
@@ -251,13 +252,22 @@ function mergeAfterConflict(
 }
 
 /** /** A field value in a conflict row: empty — as a word, not as an empty space. */
-function conflictValueText(field: DocumentHeaderField, raw: unknown): string {
+function conflictValueText(
+  field: DocumentHeaderField,
+  raw: unknown,
+  readable: (field: DocumentHeaderField, value: unknown) => string | null,
+): string {
   if (field.dataType === 'Bool') {
     if (raw === true) return t('document.header.conflictYes');
     if (raw === false) return t('document.header.conflictNo');
   }
 
   if (raw === null || raw === undefined || raw === '') return t('document.header.conflictNoValue');
+
+  if (field.dataType === 'Lookup' || field.dataType === 'Unit') {
+    const name = readable(field, String(raw));
+    if (name !== null) return name;
+  }
 
   return typeof raw === 'string' || typeof raw === 'number' ? String(raw) : cellText(raw);
 }
@@ -787,6 +797,13 @@ export function DocumentHeaderPanel({
   }, [savedMissingRequired, stableReveal]);
   useEffect(() => () => publishRequiredHeader(null), []);
 
+  // Whether the "Document header" row is there: "Discussion · History" stand on it, or next to Issues when there is none.
+  const headerRow = header.isPending ? 'pending' : header.error === null && seedFields.length > 0 ? 'present' : 'absent';
+  useLayoutEffect(() => {
+    if (collapsible) publishHeaderRow(headerRow);
+  }, [collapsible, headerRow]);
+  useEffect(() => () => publishHeaderRow(null), []);
+
   // ⚠ While the first request is in progress — nothing: the page already shows several
   // simultaneous loads (`summary`/`tables`/`validation`), and one more
   // skeleton here would add noise without information (the same choice as
@@ -853,24 +870,28 @@ export function DocumentHeaderPanel({
   const expanded = !collapsible || opened || mustStayOpen;
   const bodyId = `document-header-body-${String(documentId)}`;
 
+  // A field value as the person reads it: the name of the registry entry and the unit code, not the identifier.
+  const readable = (field: DocumentHeaderField, value: unknown): string | null =>
+    headerSummaryValue(
+      field,
+      value,
+      field.lookupRegistryDefId === null || field.lookupRegistryDefId === undefined
+        ? EmptyLookupEntries
+        : (lookupEntriesByRegistryId.get(field.lookupRegistryDefId) ?? EmptyLookupEntries),
+      units.data ?? null,
+      field.lookupRegistryDefId === null || field.lookupRegistryDefId === undefined
+        ? undefined
+        : unlistedLabelsByRegistryId.get(field.lookupRegistryDefId),
+      lookupDenied(field),
+      // ✎ AC-4 (submitted-months-view): while the registry loads, the summary does not show an id instead of a name ("Area 442").
+      field.lookupRegistryDefId !== null &&
+        field.lookupRegistryDefId !== undefined &&
+        (registryAccess === 'pending' || (lookupPendingByRegistryId.get(field.lookupRegistryDefId) ?? registriesList.isPending)),
+    );
+
   const summary = fields
     .map((field) => {
-      const shown = headerSummaryValue(
-        field,
-        draft[field.code],
-        field.lookupRegistryDefId === null || field.lookupRegistryDefId === undefined
-          ? EmptyLookupEntries
-          : (lookupEntriesByRegistryId.get(field.lookupRegistryDefId) ?? EmptyLookupEntries),
-        units.data ?? null,
-        field.lookupRegistryDefId === null || field.lookupRegistryDefId === undefined
-          ? undefined
-          : unlistedLabelsByRegistryId.get(field.lookupRegistryDefId),
-        lookupDenied(field),
-        // ✎ AC-4 (submitted-months-view): while the registry loads, the summary does not show an id instead of a name ("Area 442").
-        field.lookupRegistryDefId !== null &&
-          field.lookupRegistryDefId !== undefined &&
-          (registryAccess === 'pending' || (lookupPendingByRegistryId.get(field.lookupRegistryDefId) ?? registriesList.isPending)),
-      );
+      const shown = readable(field, draft[field.code]);
 
       return shown === null ? null : `${localized(field.label)} ${shown}`;
     })
@@ -1014,14 +1035,19 @@ export function DocumentHeaderPanel({
           <List size="sm" my="xs">
             {headerConflict.map((item) => {
               const field = fields.find((candidate) => candidate.code === item.code);
+              const mine = field === undefined ? '' : conflictValueText(field, item.mine, readable);
+              const theirs = field === undefined ? '' : conflictValueText(field, item.theirs, readable);
 
               return (
                 <List.Item key={item.code} data-header-conflict={item.code}>
-                  {t('document.header.conflictItem', {
-                    field: field === undefined ? item.code : localized(field.label),
-                    yours: field === undefined ? '' : conflictValueText(field, item.mine),
-                    value: field === undefined ? '' : conflictValueText(field, item.theirs),
-                  })}
+                  {sentenceWithValues(
+                    ([yours, value]) =>
+                      t('document.header.conflictItem', { field: field === undefined ? item.code : localized(field.label), yours, value }),
+                    [
+                      <ComparedValue key="yours" text={mine} against={theirs} />,
+                      <ComparedValue key="theirs" text={theirs} against={mine} />,
+                    ],
+                  )}
                 </List.Item>
               );
             })}

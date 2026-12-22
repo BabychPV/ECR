@@ -98,6 +98,12 @@ public sealed class CalcSubjectCompositionSweep(
                 ? new Dictionary<int, DateTime>()
                 : await store.LastInputChangesAsync(subject.Id, legacy, ct).ConfigureAwait(false);
 
+            // fx-methodology-substance-registry-use: stamps older than the record of the implicitly used registries.
+            var unknown = verdicts.Where(v => v.Value == CalcSubjectStampVerdict.ImplicitUsesUnknown).Select(v => v.Key).ToList();
+            var implicitChanges = unknown.Count == 0
+                ? new Dictionary<int, DateTime>()
+                : await store.LastImplicitUseChangesAsync(subject.Id, unknown, ct).ConfigureAwait(false);
+
             // ✎ fx-flert-fg-new-version (AC-2): нова версія методології від тієї ж дати (стара — Deprecated) входів не змінює, але
             // числа відкритих періодів на старій версії застаріли — ставляться так само; погоджені — ні (B69).
             var superseded = await store
@@ -112,6 +118,7 @@ public sealed class CalcSubjectCompositionSweep(
 
             // Прив'язки суб'єкта — раз на суб'єкт і лише коли є що ставити.
             IReadOnlyList<CalcSubjectProjectLink>? links = null;
+            HashSet<int>? dirty = null;
             foreach (var period in periods)
             {
                 if (withoutProject.Contains(period.PeriodKey))
@@ -133,6 +140,22 @@ public sealed class CalcSubjectCompositionSweep(
                 if (!stamps.TryGetValue(period.PeriodKey, out var stamp))
                 {
                     stamp = period.CompositionStamp ?? string.Empty;
+                }
+
+                // Changed after the run: an open month is out of date (queued below), an approved one gets a stamp that shows the change.
+                // Not changed: the current stamp becomes the baseline - the upgrade recalculates and marks nothing.
+                if (verdict == CalcSubjectStampVerdict.ImplicitUsesUnknown)
+                {
+                    var outdated = implicitChanges.TryGetValue(period.PeriodKey, out var at)
+                                   && (period.CalculatedAt is null || at > period.CalculatedAt);
+                    if (outdated && period.Status == CalcSubjectPeriodStatus.Approved)
+                    {
+                        _ = await store.BackfillCompositionStampAsync(
+                                subject.Id, period.PeriodKey, period.CompositionStamp, CalcSubjectInputStamp.WithChangedImplicitUses(stamp), ct)
+                            .ConfigureAwait(false);
+                    }
+
+                    verdict = outdated ? CalcSubjectStampVerdict.Stale : CalcSubjectStampVerdict.Baseline;
                 }
 
                 if (verdict == CalcSubjectStampVerdict.Baseline)
@@ -173,6 +196,21 @@ public sealed class CalcSubjectCompositionSweep(
                 // ✎ project-window (рішення власника 14.12): вікно проєкту-власника місяця закрите (нові правила) — прогін
                 // відмовив би (RunCalcSubjectHandler); не ставимо, лише лічимо — як погоджений.
                 links ??= await streamLinks.ProjectsAsync(subject.Id, ct).ConfigureAwait(false);
+
+                // ✎ sync-months-outside-project: a stream month in no linked project is not recalculated (the run would be refused), but
+                // its numbers are out of date: the composition changed or the methodology version was superseded. The dirty list is what
+                // every reader looks at (rpt.fn_CalcSubjectMonthState); written once, not on every pass.
+                if (subject.SourceEntityId is not null && StreamOwner.OutsideProjects(period.PeriodKey, links))
+                {
+                    dirty ??= [.. (await streamLinks.FindSyncStateAsync(subject.Id, ct).ConfigureAwait(false))?.DirtyPeriods ?? []];
+                    if (dirty.Add(period.PeriodKey))
+                    {
+                        await streamLinks.MarkDirtyAsync(subject.Id, period.PeriodKey, ct).ConfigureAwait(false);
+                    }
+
+                    continue;
+                }
+
                 if (StreamFreeze.ClosedOwner(period.PeriodKey, links, now) is not null)
                 {
                     windowClosed++;

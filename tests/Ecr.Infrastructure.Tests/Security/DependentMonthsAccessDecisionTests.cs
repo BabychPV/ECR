@@ -1,4 +1,5 @@
 using Ecr.Application.Common;
+using Ecr.Application.Ports;
 using Ecr.Application.Security;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Entities.Documents;
@@ -53,8 +54,10 @@ public sealed class DependentMonthsAccessDecisionTests(SqlServerFixture sql) : I
         public CellAddress Cell(int column, int row = 0) => new(Doc.PeriodKey, Doc.RowIds[row], column);
     }
 
-    private AccessDecisionService Service(EcrDbContext db)
+    private AccessDecisionService Service(EcrDbContext db, bool yearLayout = false)
     {
+        var layouts = Substitute.For<ITemplateLayoutRegistry>();
+        layouts.IsYearVersion(Arg.Any<int>()).Returns(yearLayout);
         var configuration = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?> { ["Collection:MonthColumnRouting"] = "true" })
             .Build();
@@ -66,7 +69,7 @@ public sealed class DependentMonthsAccessDecisionTests(SqlServerFixture sql) : I
             new TestClock(Now),
             Substitute.For<ICurrentUser>(),
             new WorkflowStore(db),
-            new MonthColumnRouter(db, configuration));
+            new MonthColumnRouter(db, configuration, layouts));
     }
 
     private static AccessProfile Writer(World w)
@@ -102,8 +105,11 @@ public sealed class DependentMonthsAccessDecisionTests(SqlServerFixture sql) : I
             Assert.Equal(new[] { Jan }, decision.BlockingMonths);
         }
 
-        Assert.True(batch[w.Cell(w.Free)].IsAllowed);
-        Assert.True(slice[w.Cell(w.Free)].IsAllowed);
+        // fx-shared-value-edit-in-approved-month (changed decision): the neighbour shared column nothing reads is refused
+        // too once a month is approved; a month column of an open month is still written.
+        Assert.Equal(EditDenyReason.DependentMonthsLocked, batch[w.Cell(w.Free)].Reason);
+        Assert.Equal(EditDenyReason.DependentMonthsLocked, slice[w.Cell(w.Free)].Reason);
+        Assert.Equal(new[] { Jan }, batch[w.Cell(w.Free)].BlockingMonths);
         Assert.True(slice[w.Cell(w.Doc.MonthColumnDefIds[9])].IsAllowed);
     }
 
@@ -232,11 +238,14 @@ public sealed class DependentMonthsAccessDecisionTests(SqlServerFixture sql) : I
     [Trait("Requirement", "B79")]
     public async Task Видалена_формула_залежних_не_дає()
     {
+        // fx-shared-value-edit-in-approved-month: an approved month now refuses the column with or without readers, so
+        // the mark of dependents is observed on a submitted month, where the decision is allowed and carries it.
         var w = await ArrangeAsync();
-        await StateAsync(w, Jan, DocumentStatus.Approved);
+        await StateAsync(w, Jan, DocumentStatus.Submitted);
 
         var live = await BatchAsync(w, Writer(w), w.Cell(w.Fuel));
-        Assert.Equal(EditDenyReason.DependentMonthsLocked, live[w.Cell(w.Fuel)].Reason);
+        Assert.True(live[w.Cell(w.Fuel)].IsAllowed);
+        Assert.True(live[w.Cell(w.Fuel)].DependentInput);
 
         await using (var connection = new SqlConnection(sql.ConnectionString))
         {
@@ -306,7 +315,135 @@ public sealed class DependentMonthsAccessDecisionTests(SqlServerFixture sql) : I
 
     // ───────────────────────────── допоміжне ─────────────────────────────
 
+    /// <summary>
+    /// fx-shared-value-edit-in-approved-month: a sheet copy counts its own months only. January approved on one of the two
+    /// sheets refuses the shared value that nothing reads on that sheet and leaves the other one open.
+    /// </summary>
+    /// <param name="onCopy">January is approved on the copy; otherwise on the original.</param>
+    [Theory]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-shared-value-edit-in-approved-month")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Shared_value_nothing_reads_is_refused_only_on_the_sheet_whose_month_is_approved(bool onCopy)
+    {
+        var w = await ArrangeAsync();
+        var (copyId, copyInstance, copyRow) = await AddCopyInstanceAsync(w);
+        await StateAsync(w, Jan, DocumentStatus.Approved, onCopy ? copyId : null);
+
+        var originalCell = w.Cell(w.Free);
+        var copyCell = new CellAddress(w.Doc.PeriodKey, copyRow, w.Free);
+        await using var db = w.Builder.CreateContext();
+        var service = Service(db);
+        var original = (await service.CanEditCellsAsync(
+            Writer(w), w.Doc.TableInstanceId, w.Doc.PeriodKey, [originalCell], CancellationToken.None))[originalCell];
+        var copy = (await service.CanEditCellsAsync(
+            Writer(w), copyInstance, w.Doc.PeriodKey, [copyCell], CancellationToken.None))[copyCell];
+
+        var (approved, other) = onCopy ? (copy, original) : (original, copy);
+        Assert.Equal(EditDenyReason.DependentMonthsLocked, approved.Reason);
+        Assert.Equal(new[] { Jan }, approved.BlockingMonths);
+        Assert.True(other.IsAllowed);
+        Assert.True(other.SharedYearInput);
+    }
+
+    /// <summary>
+    /// The table view decides once for all rows added after the same approvals, so a long table of such rows costs as many
+    /// decisions as one row; each of them is open and the older rows stay protected.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-shared-value-edit-in-approved-month")]
+    public async Task Rows_added_after_the_same_approvals_share_one_decision_per_column()
+    {
+        async Task<(int Decisions, int Open, bool OldOpen)> ReadAsync(int later)
+        {
+            var w = await ArrangeAsync();
+            await StateAsync(w, Jan, DocumentStatus.Approved);
+            var loader = new BulkCellLoader(sql.ConnectionString, 1000);
+            var first = await loader.ReserveIdsAsync("doc.TableRowSeq", later * 2, CancellationToken.None);
+            await using var db = w.Builder.CreateContext();
+            var home = await db.TableInstances.SingleAsync(i => i.DocumentId == w.Doc.DocumentId && i.PeriodKeyValue == Jan);
+            for (var i = 0; i < later; i++)
+            {
+                var key = RowKey.Create($"LATER{i}");
+                db.TableRows.Add(new TableRow(new PeriodKey(Jan), first + (2 * i), home.Id, key, 10 + i, Now));
+                db.TableRows.Add(new TableRow(w.Doc.PeriodKey, first + (2 * i) + 1, w.Doc.TableInstanceId, key, 10 + i, Now));
+            }
+
+            await db.SaveChangesAsync();
+            await db.Database.ExecuteSqlAsync($"""
+                INSERT INTO aud.RowChange (ChangedAt, DocumentId, PeriodKey, TableInstanceId, TableDefId, TableRowId, RowKey, Action,
+                                           ChangedByUserId, Origin)
+                SELECT {Now}, {w.Doc.DocumentId}, r.PeriodKey, r.TableInstanceId, {w.Doc.TableDefId}, r.Id, r.RowKey,
+                       {(byte)RowChangeAction.Added}, {w.UserId}, N'UserEdit'
+                FROM doc.TableRow r WHERE r.PeriodKey = {Jan} AND r.TableInstanceId = {home.Id} AND r.RowKey LIKE N'LATER%'
+                """);
+
+            var slice = await Service(db).CanEditSliceAsync(Writer(w), w.Doc.TableInstanceId, CancellationToken.None);
+            return (
+
+                // Every decision on this column builds its own list of reader sheets, so the lists count the decisions.
+                slice.Where(d => d.Key.ColumnDefId == w.Fuel).Select(d => (object)d.Value.DependentReaderSheets!)
+                    .ToHashSet(ReferenceEqualityComparer.Instance).Count,
+                slice.Count(d => d.Key.ColumnDefId == w.Free && d.Value.IsAllowed),
+                slice[w.Cell(w.Free)].IsAllowed);
+        }
+
+        var one = await ReadAsync(1);
+        var many = await ReadAsync(1000);
+
+        // Two classes of rows: the ones that existed and the later ones.
+        Assert.Equal((2, 1, false), one);
+        Assert.Equal((2, 1000, false), many);
+    }
+
     /// <summary>Копія аркуша таблиці з екземпляром перегляду і першим рядком (той самий ключ рядка).</summary>
+    /// <summary>
+    /// A manual value over the formula of a shared column. In the year layout it is one value for all months: open while no
+    /// month is approved, refused with the months once January is. Without that layout each month keeps its own value, so an
+    /// approved January does not stop October.
+    /// </summary>
+    [Theory]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-shared-value-edit-in-approved-month")]
+    [InlineData(true, false, false)]
+    [InlineData(true, true, true)]
+    [InlineData(false, true, false)]
+    public async Task Manual_value_over_a_shared_formula_follows_the_same_rule(bool yearLayout, bool approved, bool refused)
+    {
+        var w = await ArrangeAsync();
+        await using (var db = w.Builder.CreateContext())
+        {
+            await db.ColumnDefs.Where(c => c.Id == w.Free)
+                .ExecuteUpdateAsync(u => u.SetProperty(c => c.DataType, CellDataType.Formula));
+            var formula = new FormulaDef(w.Doc.TableDefId, FormulaScope.Column, "1", ExpressionDialect.Template);
+            formula.AssignColumn(w.Free);
+            formula.SetAllowManualOverride(true);
+            db.FormulaDefs.Add(formula);
+            await db.SaveChangesAsync();
+        }
+
+        if (approved)
+        {
+            await StateAsync(w, Jan, DocumentStatus.Approved);
+        }
+
+        var profile = new AccessBuilder { UserId = w.UserId }
+            .Grant(ResourceKind.Project, w.Doc.ProjectId, GrantLevel.Write)
+            .Permission(EditRules.OverrideFormulaPermission)
+            .Build();
+        await using var read = w.Builder.CreateContext();
+        var decision = (await Service(read, yearLayout).CanEditCellsAsync(
+            profile, w.Doc.TableInstanceId, w.Doc.PeriodKey, [w.Cell(w.Free)], CancellationToken.None))[w.Cell(w.Free)];
+
+        Assert.Equal(refused ? EditDenyReason.DependentMonthsLocked : EditDenyReason.None, decision.Reason);
+        if (refused)
+        {
+            Assert.Equal(new[] { Jan }, decision.BlockingMonths);
+        }
+    }
+
     private async Task<(long CopyId, long Instance, long Row)> AddCopyInstanceAsync(World w)
     {
         await using var db = w.Builder.CreateContext();

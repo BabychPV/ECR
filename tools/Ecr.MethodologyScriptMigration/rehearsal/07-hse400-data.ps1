@@ -31,8 +31,12 @@ foreach($tb in $model.tables){
     $rows+=@{rowKey=[string]$row.key;baseVersion=$null;cells=$cells}
   }
   $slice=(Ok GET "/api/v1/documents/$docId/tables/$ti`?periodKey=$period").J
-  $rv=@{}; foreach($r in @($slice.rows)){ if($r){$rv[[string]$r.rowKey]=[string]$r.rowVersion} }
-  foreach($r in $rows){ if($rv.ContainsKey($r.rowKey)){$r.baseVersion=$rv[$r.rowKey]} }
+  $rv=@{}; foreach($r in @($slice.rows)){ if($r){$rv[[string]$r.rowKey]=$r} }
+  foreach($r in $rows){ if($rv.ContainsKey($r.rowKey)){
+    $r.baseVersion=[string]$rv[$r.rowKey].rowVersion
+    foreach($c in $r.cells){ $c.expected=@{value=$rv[$r.rowKey].cells.($c.columnCode)} }   # the value read: the server checks it
+  } }
   $res=Call PATCH "/api/v1/documents/$docId/cells" @{origin='UserEdit';periodKey=$period;tableInstanceId=$ti;rows=$rows}
   "$($tb.code): rows=$($rows.Count) PATCH -> $($res.S) $($res.T)"
+  if($res.S -eq 409){ throw "$($tb.code): cells changed since the script read them (named above). The tables before it are written and kept, this one and the rest are not. A new run reads the new values and REPLACES them: look at these cells first." }
 }

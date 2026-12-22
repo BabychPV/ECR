@@ -34,7 +34,7 @@ test.describe('інспектор документа', () => {
     await expect(page.getByRole('heading').first()).toBeVisible({ timeout: 30_000 });
 
     // L2: на відкритті інспектора немає.
-    // ✎ fx-sheet-header-ui: «Discussion · History» — окремий рядок під діями (теж [data-inspector-triggers]); Issues — перший.
+    // ✎ fx-doc-discussion-history-placement: «Discussion · History» — у рядку «Document header» або за Issues; Issues — перший.
     const triggers = page.locator('[data-inspector-triggers]').first();
     await expect(triggers).toBeVisible({ timeout: 30_000 });
     await expect(page.getByRole('complementary')).toHaveCount(0);
