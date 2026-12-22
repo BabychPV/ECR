@@ -4,7 +4,7 @@ import { useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { showApiError } from '@/shared/ui/notify';
 import { hasUnsavedChangesExcept, registerUnsavedSource, UnsavedSettleMs } from '@/shared/ui/unsavedSources';
 import { EcrApiError, isSessionClosed, onBeforeLoginRedirect } from '@/api/client';
-import { clearUnconfirmedEdits, recordLostEdits, recordUnconfirmedEdits } from './lostEdits';
+import { recordLostEdits, recordUnconfirmedEdits, undoLeaveTrace } from './lostEdits';
 import { resetConfirmed } from './confirmedEdits';
 import { resetOverrideReasons } from './overrideReasons';
 import { registerHeldEditLookup } from './settleEdits';
@@ -865,13 +865,13 @@ export function useDocumentPending(documentId: number, ownerUserId?: number): vo
     const onPageShow = (event: PageTransitionEvent): void => {
       if (!event.persisted) return;
       // The same page is back with its edits in memory: the trace would offer them a second time.
-      if (ownerUserId !== undefined) clearUnconfirmedEdits(ownerUserId);
+      undoLeaveTrace();
       restoreAfterBfcache(queryClient);
     };
     window.addEventListener('pageshow', onPageShow);
 
     return () => window.removeEventListener('pageshow', onPageShow);
-  }, [ownerUserId, queryClient]);
+  }, [queryClient]);
 }
 
 /** What went by beacon last time (for restoring from bfcache); `null` - nothing. */

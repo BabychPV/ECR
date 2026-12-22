@@ -301,6 +301,16 @@ describe('AC-D: the answer after leaving is seen by nobody, so the edit leaves a
     expect(values(96)).toEqual([96]);
   });
 
+  it('the page came back from bfcache: an older unanswered trace is still there', () => {
+    leaveWith(1, [edit]);
+    openPage(1);
+    putPendingEdit(4, PeriodKey, { ...edit, rowKey: 'r2', value: 6 });
+    leave();
+    window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true }));
+
+    expect(values(1)).toEqual([5]);
+  });
+
   it('the same cell typed again: the newest value replaces the unanswered one', () => {
     leaveWith(1, [edit]);
     leaveWith(1, [{ ...edit, value: 6 }]);

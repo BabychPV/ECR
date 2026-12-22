@@ -370,7 +370,7 @@ export function LoginPage(): JSX.Element {
             <Button
               variant="default"
               onClick={() => {
-                clearLostEdits(lost.userId);
+                clearLostEdits(lost.userId, lost.edits.documentId);
                 setLost(null);
                 navigate(safeReturnPath(searchParams.get('from')), { replace: true });
               }}

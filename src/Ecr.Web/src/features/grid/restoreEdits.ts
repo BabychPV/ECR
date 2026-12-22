@@ -1,7 +1,7 @@
 import type { PendingEdit } from './useCellPatch';
 import type { TableSliceDto } from '@/api/types';
 import { sameColumnValue } from './cellValue';
-import type { RestoreSlice } from './lostEdits';
+import type { LostEdit, RestoreSlice } from './lostEdits';
 import { putPendingEdits } from './pendingStore';
 import { scheduleAutosave } from './autosave';
 
@@ -23,8 +23,10 @@ import { scheduleAutosave } from './autosave';
 
 /** Why the edit was not applied. */
 type RestoreConflictReason =
-  /** The row version changed while the session was gone. */
+  /** The cell holds a value the person has not seen. */
   | 'version'
+  /** The row is no longer in the slice. */
+  | 'gone'
   /** The slice could not be read - versions unknown, and we will not guess. */
   | 'unavailable';
 
@@ -32,10 +34,12 @@ type RestoreConflictReason =
 export interface RestoreConflict {
   readonly tableInstanceId: number;
   readonly periodKey: number;
-  readonly edit: PendingEdit;
+  readonly edit: LostEdit;
   readonly reason: RestoreConflictReason;
   /** Row version NOW; `null` - the row is not in the slice (or the slice is unavailable). */
   readonly currentVersion: string | null;
+  /** Cell value NOW. */
+  readonly currentValue?: unknown;
 }
 
 /** An edit we put back into the unsaved store. */
@@ -51,15 +55,8 @@ interface RestorePlan {
   readonly conflicts: readonly RestoreConflict[];
 }
 
-/**
- * Row versions of the slice: `rowKey` → `rowVersion`; `null` - slice unavailable.
- *
- * ⛔ `null` and an empty map are DIFFERENT answers. An empty map means "the slice
- * was read, there are no rows in it", i.e. a row-creation edit
- * (`baseVersion: null`, `R-B2`) is legitimately applied. `null` means "we do not
- * know", and taking it for an empty slice would invent a fact about the data.
- */
-export type SliceVersions = ReadonlyMap<string, string> | null;
+/** Fresh slice by address; `null` - it could not be read: "we do not know" is not "there are no rows". */
+type SliceOf = (tableInstanceId: number, periodKey: number) => TableSliceDto | null;
 
 /**
  * Drops the edits the server already holds (fx-e2e-grid-unload-leave).
@@ -72,7 +69,7 @@ export type SliceVersions = ReadonlyMap<string, string> | null;
  */
 export function dropSavedEdits(
   slices: readonly RestoreSlice[],
-  sliceOf: (tableInstanceId: number, periodKey: number) => TableSliceDto | null,
+  sliceOf: SliceOf,
 ): RestoreSlice[] {
   return slices.flatMap((slice) => {
     const server = sliceOf(slice.tableInstanceId, slice.periodKey);
@@ -96,45 +93,66 @@ export function dropSavedEdits(
 /**
  * Splits saved edits into "restore" and "conflict".
  *
- * ⚠ One symmetric rule: an edit is restored if and only if the
- * row version NOW equals the one the edit was typed with. The remaining cases
- * follow from it without separate branches:
- *   — the row is in place and unchanged (`'AAA=' === 'AAA='`) → restore;
- *   — the row was changed by someone else (`'BBB=' !== 'AAA='`) → conflict;
- *   — the edit created a row (`null`) and the row still does not exist → restore;
- *   — the edit created a row, and it already exists (someone added it) → conflict;
- *   — the row existed, and now it does not (`null !== 'AAA='`) → conflict.
+ * An edit is restored when nobody changed what the person saw:
+ *   — the row version is the one the edit was typed with (for a new row - the row still does not exist);
+ *   — the version moved, but the CELL still holds the value the edit was based on (`before`), or the person's own
+ *     value that was in flight (`sent`). ⛔ Without this an own save of the same row, whose answer the page did not
+ *     wait for, looked like someone else's change. The same rule as `withKnownVersions` applies on sending.
+ * Everything else is a conflict, and the person decides with both values on screen: taking the fresh version
+ * silently would overwrite someone else's number.
  */
-export function planRestore(
-  slices: readonly RestoreSlice[],
-  versionsOf: (tableInstanceId: number, periodKey: number) => SliceVersions,
-): RestorePlan {
+export function planRestore(slices: readonly RestoreSlice[], sliceOf: SliceOf): RestorePlan {
   const applied: RestoreApplied[] = [];
   const conflicts: RestoreConflict[] = [];
 
   for (const slice of slices) {
-    const versions = versionsOf(slice.tableInstanceId, slice.periodKey);
+    const address = { tableInstanceId: slice.tableInstanceId, periodKey: slice.periodKey };
+    const server = sliceOf(slice.tableInstanceId, slice.periodKey);
+    const rows = new Map(server?.rows.map((row) => [row.rowKey, row]));
+    const types = new Map(server?.columns.map((column) => [column.code, column.dataType]));
 
     for (const edit of slice.edits) {
-      const address = { tableInstanceId: slice.tableInstanceId, periodKey: slice.periodKey };
-
-      if (versions === null) {
+      const row = rows.get(edit.rowKey);
+      if (server === null) {
         conflicts.push({ ...address, edit, reason: 'unavailable', currentVersion: null });
-        continue;
-      }
-
-      const currentVersion = versions.get(edit.rowKey) ?? null;
-
-      if (currentVersion === edit.baseVersion) {
+      } else if ((row?.rowVersion ?? null) === edit.baseVersion) {
         applied.push({ ...address, edit });
-        continue;
-      }
+      } else if (row === undefined) {
+        conflicts.push({ ...address, edit, reason: 'gone', currentVersion: null });
+      } else {
+        const currentValue: unknown = row.cells[edit.columnCode] ?? null;
+        const seen = [edit.before, edit.sent].some(
+          (value) => value !== undefined && sameColumnValue(types.get(edit.columnCode), value, currentValue),
+        );
+        const conflict = { ...address, edit, reason: 'version' as const, currentVersion: row.rowVersion, currentValue };
 
-      conflicts.push({ ...address, edit, reason: 'version', currentVersion });
+        if (seen) applied.push(overCurrent(conflict));
+        else conflicts.push(conflict);
+      }
     }
   }
 
   return { applied, conflicts };
+}
+
+/** The edit on top of the value the cell holds NOW - by the rule above or by the person's "Keep mine". */
+export function overCurrent({ tableInstanceId, periodKey, edit, currentVersion, currentValue }: RestoreConflict): RestoreApplied {
+  return { tableInstanceId, periodKey, edit: { ...edit, baseVersion: currentVersion, before: currentValue } };
+}
+
+/** Edits by slice - what stays in the trace. */
+export function slicesOf(conflicts: readonly RestoreConflict[]): (RestoreSlice & { readonly items: RestoreConflict[] })[] {
+  const slices = new Map<string, { tableInstanceId: number; periodKey: number; edits: LostEdit[]; items: RestoreConflict[] }>();
+  for (const item of conflicts) {
+    const { tableInstanceId, periodKey } = item;
+    const key = `${String(tableInstanceId)}:${String(periodKey)}`;
+    const slice = slices.get(key) ?? { tableInstanceId, periodKey, edits: [], items: [] };
+    slice.edits.push(item.edit);
+    slice.items.push(item);
+    slices.set(key, slice);
+  }
+
+  return [...slices.values()];
 }
 
 /**
@@ -148,7 +166,7 @@ export function planRestore(
  *
  * @returns How many edits were restored.
  */
-export function applyRestorePlan(plan: RestorePlan): number {
+export function applyRestorePlan(plan: Pick<RestorePlan, 'applied'>): number {
   // ⚠ In a batch per slice, not one by one: one-by-one writing copies the whole slice on
   // every edit (quadratic) and notifies subscribers as many times.
   const bySlice = new Map<string, { tableInstanceId: number; periodKey: number; edits: PendingEdit[] }>();
@@ -159,7 +177,9 @@ export function applyRestorePlan(plan: RestorePlan): number {
       group = { tableInstanceId: item.tableInstanceId, periodKey: item.periodKey, edits: [] };
       bySlice.set(key, group);
     }
-    group.edits.push(item.edit);
+    const edit: LostEdit = { ...item.edit };
+    delete (edit as { sent?: unknown }).sent;
+    group.edits.push(edit);
   }
 
   for (const group of bySlice.values()) {
