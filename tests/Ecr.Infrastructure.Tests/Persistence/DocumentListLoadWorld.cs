@@ -106,6 +106,8 @@ internal sealed class DocumentListLoadWorld
         var a2 = Sheet(db, v2, "A" + tag, 2);
         var c2 = Sheet(db, v2, "C" + tag, 1);
         var d2 = Sheet(db, v2, "D" + tag, 3);
+        var e1 = Sheet(db, v1, "E" + tag, 4);
+        var e2 = Sheet(db, v2, "E" + tag, 4);
         var t1 = Sheet(db, w1, "A" + tag, 1);
         var x = Sheet(db, x1, "X" + tag, 1);
         Sheet(db, x2, "Y" + tag, 1);
@@ -155,14 +157,18 @@ internal sealed class DocumentListLoadWorld
             return document.Id;
         }
 
-        w.Moved = await DocumentAsync(p.Id, "MOVED", w.UserOne, one.Id, a2.Id, b1.Id, c2.Id);
-        w.NoTemplate = await DocumentAsync(p.Id, "NOTPL", w.UserTwo, null, a2.Id, b1.Id, c2.Id);
+        w.Moved = await DocumentAsync(p.Id, "MOVED", w.UserOne, one.Id, a2.Id, b1.Id, c2.Id, e2.Id);
+        w.NoTemplate = await DocumentAsync(p.Id, "NOTPL", w.UserTwo, null, a2.Id, b1.Id, c2.Id, e2.Id);
         w.NoApproval = await DocumentAsync(p.Id, "NOAPP", w.UserOne, two.Id, t1.Id);
         w.NotMoved = await DocumentAsync(p.Id, "NOTMOV", w.UserTwo, three.Id, x.Id);
         w.Reopened = await DocumentAsync(p.Id, "REOPEN", w.UserOne, one.Id, a2.Id, d2.Id);
         w.Empty = await DocumentAsync(p.Id, "EMPTY", w.UserOne, one.Id);
-        w.OtherOne = await DocumentAsync(q.Id, "QONE", w.UserOne, one.Id, a1.Id, b1.Id, d1.Id);
+        w.OtherOne = await DocumentAsync(q.Id, "QONE", w.UserOne, one.Id, a1.Id, b1.Id, d1.Id, e1.Id);
         w.OtherTwo = await DocumentAsync(q.Id, "QTWO", w.UserTwo, two.Id, t1.Id);
+
+        // Sheet E is in both versions, so in both layouts, but it is excluded from every document that has it.
+        await db.DocumentSheets.Where(s => s.SheetDefId == e1.Id || s.SheetDefId == e2.Id)
+            .ExecuteUpdateAsync(u => u.SetProperty(s => s.IsIncluded, false));
 
         var movedA = await db.DocumentSheets.SingleAsync(s => s.DocumentId == w.Moved && s.SheetDefId == a2.Id);
         movedA.Rename(new LocalizedText(new Dictionary<string, string> { ["en"] = "Renamed A" }));
@@ -178,6 +184,8 @@ internal sealed class DocumentListLoadWorld
         State(db, w.Moved, b1.Id, Before, DocumentStatus.Rejected, w.UserTwo);
         State(db, w.Moved, a2.Id, After, DocumentStatus.Submitted, w.UserOne);
         State(db, w.Moved, a2.Id, After, DocumentStatus.Approved, w.UserOne, copy.Id);
+        State(db, w.Moved, e1.Id, Before, DocumentStatus.Approved, w.UserTwo);
+        State(db, w.Moved, e2.Id, After, DocumentStatus.Approved, w.UserTwo);
         State(db, w.NoTemplate, a1.Id, Before, DocumentStatus.Submitted, w.UserTwo);
         State(db, w.NoTemplate, c2.Id, After, DocumentStatus.Approved, w.UserOne);
         State(db, w.NoApproval, t1.Id, Before, DocumentStatus.Approved, w.UserOne);

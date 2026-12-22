@@ -84,6 +84,14 @@ public sealed class DocumentListLoadParityTests(SqlServerFixture sql)
             Assert.Equal("YearWithMonthColumns", after[id].TemplateLayout);
         }
 
+        // The excluded sheet is in the composition and in the version of both periods, but never in the list.
+        foreach (var id in new[] { w.Moved, w.NoTemplate, w.OtherOne })
+        {
+            Assert.True(await db.DocumentSheets.AnyAsync(s => s.DocumentId == id && !s.IsIncluded));
+            Assert.DoesNotContain(before[id].Sheets!, s => s.Code[0] == 'E');
+            Assert.DoesNotContain(after[id].Sheets!, s => s.Code[0] == 'E');
+        }
+
         Assert.Equal(["Rejected", "Approved", "Submitted"], before[w.Moved].Sheets!.Select(s => s.State));
         Assert.Equal(["Draft", "Submitted", "Approved"], after[w.Moved].Sheets!.Select(s => s.State));
         Assert.StartsWith("Three ", before[w.Moved].ApproverDisplayName, StringComparison.Ordinal);
