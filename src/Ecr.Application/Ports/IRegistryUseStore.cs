@@ -50,4 +50,20 @@ public interface IRegistryUseStore
     /// <param name="ct">Cancellation token.</param>
     /// <returns>Completed when the replacement is staged.</returns>
     public Task ReplaceRowFilterUsesAsync(int methodologyId, string? registryCode, CancellationToken ct);
+
+    /// <summary>
+    /// fx-registry-use-complete: a new version of a library is used by the published versions that import it (also through another
+    /// library), although they are not published again. Adds the missing uses to them; the caller saves.
+    /// </summary>
+    /// <param name="libraryMethodologyId">Library.</param>
+    /// <param name="registryDefIds">Registries its new version reads.</param>
+    /// <param name="readsCallerEntries">The library reads an entry the caller gives it: any lookup column of the caller's tables is possible.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <remarks>
+    /// Only adds: an earlier library version stays in effect for earlier months. A month of an importer becomes out of date only if such a
+    /// registry changed after its run - by the usual rule of the staleness queries.
+    /// </remarks>
+    /// <returns>Completed when the new uses are staged.</returns>
+    public Task AddImporterUsesAsync(
+        int libraryMethodologyId, IReadOnlyCollection<int> registryDefIds, bool readsCallerEntries, CancellationToken ct);
 }

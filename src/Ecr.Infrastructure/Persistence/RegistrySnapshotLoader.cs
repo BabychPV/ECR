@@ -93,8 +93,8 @@ public sealed class RegistrySnapshotLoader(EcrDbContext db) : IRegistrySnapshotL
     /// </summary>
     private IQueryable<RegistryEntry> Entries(DateTime? asOfUtc)
         => asOfUtc is { } asOf
-            ? db.RegistryEntries.TemporalAsOf(asOf).AsNoTracking()
-            : db.RegistryEntries.AsNoTracking();
+            ? db.RegistryEntries.TemporalAsOf(asOf).AsNoTracking().TagWith(RegistryReadTags.Snapshot)
+            : db.RegistryEntries.AsNoTracking().TagWith(RegistryReadTags.Snapshot);
 
     /// <summary>Значення «станом на» той самий момент, що й записи.</summary>
     private IQueryable<RegistryValue> Values(DateTime? asOfUtc)

@@ -40,4 +40,10 @@ public sealed class InMemoryRegistryUseStore : IRegistryUseStore
     /// <inheritdoc />
     /// <remarks>The kit knows neither versions of a methodology nor registry ids: there is nothing to replace.</remarks>
     public Task ReplaceRowFilterUsesAsync(int methodologyId, string? registryCode, CancellationToken ct) => Task.CompletedTask;
+
+    /// <inheritdoc />
+    /// <remarks>The kit does not know who imports a library.</remarks>
+    public Task AddImporterUsesAsync(
+        int libraryMethodologyId, IReadOnlyCollection<int> registryDefIds, bool readsCallerEntries, CancellationToken ct)
+        => Task.CompletedTask;
 }
