@@ -100,6 +100,17 @@ export function GridFormulaBar(props: GridFormulaBarProps): JSX.Element {
     });
   });
 
+  // The line is one row high (`gridToolbar.css`): what does not fit is in the `title`.
+  const address =
+    model === null
+      ? ''
+      : t('grid.formulaBarAddress', {
+          row: atLineStart(model.rowLabel),
+          column: model.unitSymbol === null ? model.columnHeader : `${model.columnHeader}, ${model.unitSymbol}`,
+        });
+  const value =
+    model === null ? '' : model.value.length === 0 ? t('grid.formulaBarNoValue') : t('grid.formulaBarValue', { value: model.valueLabel ?? model.value });
+
   return (
     <Group
       gap="xs"
@@ -117,14 +128,8 @@ export function GridFormulaBar(props: GridFormulaBarProps): JSX.Element {
           {/* Cell address: the same "where am I" as the name box to the left of the
               Excel formula bar: row label plus column header.
               ✎ DOCUX: capitalized at the start ("Row 18", not "row 18"). */}
-          <Text size="xs" c="dimmed" data-formula-bar-address="">
-            {t('grid.formulaBarAddress', {
-              row: atLineStart(model.rowLabel),
-              column:
-                model.unitSymbol === null
-                  ? model.columnHeader
-                  : `${model.columnHeader}, ${model.unitSymbol}`,
-            })}
+          <Text size="xs" c="dimmed" data-formula-bar-address="" title={address}>
+            {address}
           </Text>
 
           {model.isCalculated && (
@@ -141,7 +146,7 @@ export function GridFormulaBar(props: GridFormulaBarProps): JSX.Element {
               - an ordinary cell: show the value, like the Excel input field.
           */}
           {model.expression !== null ? (
-            <span data-formula-bar-expression="">
+            <span data-formula-bar-expression="" title={model.expression}>
               <CodeText>{model.expression}</CodeText>
             </span>
           ) : model.isCalculated ? (
@@ -150,10 +155,8 @@ export function GridFormulaBar(props: GridFormulaBarProps): JSX.Element {
             </Text>
           ) : null}
 
-          <Text size="xs" data-formula-bar-value="">
-            {model.value.length === 0
-              ? t('grid.formulaBarNoValue')
-              : t('grid.formulaBarValue', { value: model.valueLabel ?? model.value })}
+          <Text size="xs" data-formula-bar-value="" title={value}>
+            {value}
           </Text>
         </>
       )}
