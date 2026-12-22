@@ -25,6 +25,52 @@ set -u
 
 REJECTED=0
 
+# Репозиторій публічний, і запушений коміт уже не забрати: значення замовника шукаємо в КОЖНОМУ новому коміті (додані
+# рядки, шляхи й повідомлення), а не лише в кінцевих файлах. Перелік - поза git, по одному виразу grep -E в рядку: він
+# уже враховує регістр кирилиці й будь-який розділювач між словами. Друкуються тільки коміти, не самі значення.
+# Переліку немає - перевірку пропущено, і про це сказано. Перелік є, а перевірка не вдалась (git, awk, grep, зіпсований
+# вираз) - push відхилено: «не знайдено» приймається лише від grep, що справді все прочитав (код 1).
+PATTERNS="${ECR_PRIVATE_DATA:-C:/EcrData/private}/guard/patterns.txt"
+FOUND_VALUES=0
+CHECK_FAILED=0
+WORK=""
+trap '[ -z "$WORK" ] || rm -rf "$WORK"' EXIT
+trap 'exit 1' HUP INT TERM
+
+check_failed() {
+    CHECK_FAILED=1
+    printf '%s\n' "ВІДМОВА PUSH: перевірка значень замовника не вдалась ($1)" >&2
+}
+
+# Кроки - через файли, а не конвеєр: у POSIX sh код виходу конвеєра - лише останньої команди.
+check_values() {
+    [ -e "$PATTERNS" ] || {
+        printf '%s\n' "pre-push: переліку $PATTERNS немає - значення замовника не перевірено" >&2
+        return 0
+    }
+    [ -r "$PATTERNS" ] && [ -s "$PATTERNS" ] || { check_failed "перелік порожній або не читається"; return 0; }
+    # CR у кінці рядка (збережено в Windows) зробив би кожен вираз таким, що не збігається ні з чим.
+    LC_ALL=C grep -q "$(printf '\r')" "$PATTERNS"
+    [ $? -eq 1 ] || { check_failed "перелік має рядки CRLF або не читається"; return 0; }
+    [ -n "$WORK" ] || WORK=$(mktemp -d) || { WORK=""; check_failed "mktemp"; return 0; }
+
+    # Повідомлення (між \001 і \002), шляхи й додані рядки кожного нового коміту; --cc: і в merge-комітах.
+    git log --cc -p --unified=0 --no-ext-diff --no-renames --text --format='%x01%H%n%B%x02' "$1" --not --remotes \
+        </dev/null >"$WORK/log" || { check_failed "git log"; return 0; }
+    LC_ALL=C awk '
+        /^\001/ { commit = substr($0, 2); message = 1; next }
+        message { if (sub(/\002.*$/, "")) message = 0; print commit "\t" $0; next }
+        /^ ?\+/ { print commit "\t" $0 }' "$WORK/log" >"$WORK/added" || { check_failed "awk"; return 0; }
+    LC_ALL=C grep -aEf "$PATTERNS" "$WORK/added" >"$WORK/hits"
+    case $? in
+        0) FOUND_VALUES=1
+           printf '%s\n' "ВІДМОВА PUSH: ці коміти додають значення замовника:" >&2
+           cut -f1 "$WORK/hits" | sort -u >&2 ;;
+        1) : ;;
+        *) check_failed "grep: зіпсований вираз у переліку" ;;
+    esac
+}
+
 while read -r LOCAL_REF LOCAL_SHA REMOTE_REF REMOTE_SHA; do
     [ -n "${REMOTE_REF:-}" ] || continue
 
@@ -77,6 +123,8 @@ while read -r LOCAL_REF LOCAL_SHA REMOTE_REF REMOTE_SHA; do
             fi
             ;;
     esac
+
+    check_values "$LOCAL_SHA"
 done
 
 if [ "$REJECTED" -gt 0 ]; then
@@ -84,5 +132,12 @@ if [ "$REJECTED" -gt 0 ]; then
     printf '%s\n' "Відхилено посилань (refs): $REJECTED. Push не виконано повністю." >&2
     exit 1
 fi
+
+if [ "$FOUND_VALUES" -ne 0 ]; then
+    printf '%s\n' "Замініть їх вигаданими у САМОМУ коміті (git commit --amend / rebase до першого пушу): наступний коміт історії не чистить." >&2
+    exit 1
+fi
+
+[ "$CHECK_FAILED" -eq 0 ] || exit 1
 
 exit 0
