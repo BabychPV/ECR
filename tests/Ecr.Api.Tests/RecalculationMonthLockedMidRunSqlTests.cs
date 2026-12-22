@@ -128,24 +128,29 @@ public sealed partial class RecalculationMonthLockedMidRunSqlTests(SqlServerFixt
 
     /// <summary>
     /// While the formula cells are being written, closing the period waits for the commit (here: its lock times out), and
-    /// another writer of the same period does not (the lock is shared).
+    /// another writer of the same period does not (the lock is shared). The lock is on exactly ONE period row: another month of
+    /// the same project and the same month of another project can be locked exclusively at once.
     /// </summary>
     [Fact]
     public async Task Closing_waits_for_the_formula_write_and_another_writer_does_not()
     {
         var world = await ArrangeAsync();
+        var other = await ArrangeAsync();
+        Assert.NotEqual(world.Doc.ProjectId, other.Doc.ProjectId);
         await using var provider = Provider();
         await provider.GetRequiredService<ITemplateLayoutRegistry>().RefreshAsync(CancellationToken.None);
-        var row = string.Create(CultureInfo.InvariantCulture, $"WHERE ProjectId = {world.Doc.ProjectId} AND PeriodKey = {Period(Target)}");
+        var row = PeriodRow(world, Target);
         var tries = new List<(string Kind, int Error)>();
-        var watching = true;
+        var watching = false;
         using (new SqlClientCommandCounter(new CommandTally(), command =>
         {
             if (watching && command.CommandText is { } text && text.Contains("MERGE doc.CellValue", StringComparison.OrdinalIgnoreCase)
                 && command.Transaction is not null)
             {
                 watching = false;
-                tries.Add(("close", TryNow($"SELECT 1 FROM doc.Period WITH (UPDLOCK, ROWLOCK) {row}; UPDATE doc.Period SET State = State {row}")));
+                tries.Add(("close", TryNow(ExclusiveLock(row))));
+                tries.Add(("other month", TryNow(ExclusiveLock(PeriodRow(world, Target + 1)))));
+                tries.Add(("other project", TryNow(ExclusiveLock(PeriodRow(other, Target)))));
                 tries.Add(("write", TryNow($"SELECT 1 FROM doc.Period WITH (REPEATABLEREAD, ROWLOCK) {row}")));
             }
 
@@ -160,9 +165,15 @@ public sealed partial class RecalculationMonthLockedMidRunSqlTests(SqlServerFixt
         }
 
         output.WriteLine(string.Join("; ", tries));
-        Assert.Contains(("close", 1222), tries);
-        Assert.DoesNotContain(tries, t => t.Kind == "write" && t.Error != 0);
+        Assert.Equal([("close", 1222), ("other month", 0), ("other project", 0), ("write", 0)], tries);
     }
+
+    private static string PeriodRow(World world, int month)
+        => string.Create(CultureInfo.InvariantCulture, $"WHERE ProjectId = {world.Doc.ProjectId} AND PeriodKey = {Period(month)}");
+
+    /// <summary>Takes the period row as closing does; fails if there is no such row (an empty lock would prove nothing).</summary>
+    private static string ExclusiveLock(string row)
+        => $"UPDATE doc.Period WITH (UPDLOCK, ROWLOCK) SET State = State {row}; IF @@ROWCOUNT <> 1 THROW 50000, N'no period row', 1";
 
     /// <summary>Runs a statement in its own transaction without waiting for locks; the SQL error number or 0.</summary>
     private int TryNow(string statement)
