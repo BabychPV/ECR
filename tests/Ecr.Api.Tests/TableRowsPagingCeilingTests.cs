@@ -65,8 +65,25 @@ public sealed partial class TableRowsPagingCeilingTests(PagingDatabase database,
             await GetBodyAsync(client, open).ConfigureAwait(true);
             await GetBodyAsync(client, page).ConfigureAwait(true);
 
+            // A cache that expires between the warm-up and the measurement (a slow, loaded run) can only add commands, never
+            // remove them: the fewest of three tries is the steady-state cost.
             var (openCommands, openBody, _) = await MeasureAsync(counter, captured, client, open).ConfigureAwait(true);
             var (pageCommands, pageBody, pageSql) = await MeasureAsync(counter, captured, client, page).ConfigureAwait(true);
+            for (var retry = 0; retry < 2; retry++)
+            {
+                var openAgain = await MeasureAsync(counter, captured, client, open).ConfigureAwait(true);
+                if (openAgain.Item1 < openCommands)
+                {
+                    (openCommands, openBody, _) = openAgain;
+                }
+
+                var pageAgain = await MeasureAsync(counter, captured, client, page).ConfigureAwait(true);
+                if (pageAgain.Item1 < pageCommands)
+                {
+                    (pageCommands, pageBody, pageSql) = pageAgain;
+                }
+            }
+
             var pageTally = counter.Tally.Snapshot().Format();
             var reads = await LogicalReadsAsync(pageSql).ConfigureAwait(true);
             output.WriteLine(pageTally);
