@@ -255,9 +255,10 @@ internal static partial class DirectSourceProjectCheck
 
     /// <summary>Перший рядок «у проєкті немає джерела» разом із власниками періоду (ворота подання читають їх раз).</summary>
     internal static async Task<(UnapprovedSourceMonth? Missing, List<OwnTemplate> Owners)> FirstMissingWithOwnersAsync(
-        EcrDbContext db, long documentId, int periodKey, CancellationToken ct, FormulaMentionCache? mentions = null)
+        EcrDbContext db, long documentId, int periodKey, CancellationToken ct, FormulaMentionCache? mentions = null,
+        string? revision = null)
     {
-        var (found, owners) = await ReadAsync(db, documentId, [periodKey], ct, mentions).ConfigureAwait(false);
+        var (found, owners) = await ReadAsync(db, documentId, [periodKey], ct, mentions, revision).ConfigureAwait(false);
         var (projectCode, missing) = found.GetValueOrDefault(periodKey, (string.Empty, []));
         return (
             missing.Count == 0 ? null : new UnapprovedSourceMonth(0, periodKey, projectCode, missing[0], SourceProjectMissing: true),
