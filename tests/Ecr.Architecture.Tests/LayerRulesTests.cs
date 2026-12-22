@@ -145,19 +145,29 @@ public sealed class LayerRulesTests
         // хибне спрацювання, після якого сторожа зазвичай просто вимикають.
         // Пропустити воно при цьому нічого не могло: запит без жодної межі
         // не має ні `.Where(`, ні `where`, і ловиться далі.
-        var bounded = new System.Text.RegularExpressions.Regex(
-            @"\.Where\(|\.Take\(|\bwhere\b|SqlQueryRaw");
-
-        var offenders = SourceTree.Production("Ecr.Application", "Ecr.Infrastructure")
-            .SelectMany(f => Statements(f).Select(st => (f.Path, st.Line, st.Text)))
-            .Where(x => x.Text.Contains("ToListAsync(", StringComparison.Ordinal)
-                        && x.Text.Contains("db.", StringComparison.Ordinal)
-                        && !bounded.IsMatch(x.Text))
-            .Select(x => $"{x.Path}:{x.Line}  {x.Text.Trim()}")
-            .ToList();
+        var offenders = Rule6Offenders(SourceTree.Production("Ecr.Application", "Ecr.Infrastructure"));
 
         Assert.Empty(offenders);
     }
+
+    /// <summary>
+    /// Rule 6 predicate over the given files, split out so the guard has its own tests
+    /// (<see cref="LayerRulesRule6Tests"/>).
+    /// </summary>
+    internal static IReadOnlyList<string> Rule6Offenders(IEnumerable<SourceFile> files) =>
+        files
+            .SelectMany(f => Statements(f).Select(st => (f.Path, st.Line, st.Text)))
+            .Where(x => x.Text.Contains("ToListAsync(", StringComparison.Ordinal)
+                        && x.Text.Contains("db.", StringComparison.Ordinal)
+                        && !Rule6Bounded.IsMatch(x.Text))
+            .Select(x => $"{x.Path}:{x.Line}  {x.Text.Trim()}")
+            .ToList();
+
+    // ⚠ Case-insensitive: a raw SQL `WHERE` (multi-line raw strings reach the rule as code lines) bounds the query
+    // exactly like a C# `where`; a case-sensitive pattern flagged a legitimate bounded query.
+    private static readonly System.Text.RegularExpressions.Regex Rule6Bounded = new(
+        @"\.Where\(|\.Take\(|\bwhere\b|SqlQueryRaw",
+        System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage1)]

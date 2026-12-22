@@ -1,10 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MantineProvider } from '@mantine/core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import type { ViewPortScrollEvent } from '@revolist/revogrid';
 import type { TableSliceDto } from '@/api/types';
 import { cancelAutosave } from '../autosave';
-import { resetPending } from '../pendingStore';
+import { pendingSlices, resetPending } from '../pendingStore';
 import { DocumentGrid, forgetAsOfRequired } from '../DocumentGrid';
 import { compactSlice } from '../sliceFetch';
 
@@ -18,10 +19,12 @@ import { compactSlice } from '../sliceFetch';
  * → red 2; open a small table with two requests → red 3.
  */
 interface GridProps {
+  columns?: { prop?: string }[];
   readonly?: boolean;
   source?: { __rowKey?: string }[];
   pinnedBottomSource?: unknown[];
-  onViewportscroll?: (event: CustomEvent<{ dimension: string; coordinate: number }>) => void;
+  rowSize?: number;
+  onViewportscroll?: (event: CustomEvent<ViewPortScrollEvent>) => void;
 }
 const gridProps: GridProps[] = [];
 
@@ -67,7 +70,7 @@ const json = (body: unknown): Response =>
   new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
 
 /** The paging server of a `total`-row table: open (frame + first rows) and pages by position. */
-function stubPagingServer(total: number): string[] {
+function stubPagingServer(total: number, totals: () => Promise<Response> = () => Promise.resolve(json([])), hasRowLabels?: boolean): string[] {
   const requested: string[] = [];
   vi.stubGlobal(
     'fetch',
@@ -77,7 +80,7 @@ function stubPagingServer(total: number): string[] {
       const open = /\/tables\/1\/compact\?rows=(\d+)$/.exec(url);
       if (open !== null) {
         const rows = Math.min(total, Number(open[1]), PageRows);
-        return json({ ...compactSlice(sliceOf(0, rows)), totalRows: total, rowsetToken: 't1', paging: { cellBudget: 0, minRows: 0, maxRows: 2000, pageRows: PageRows } });
+        return json({ ...compactSlice(sliceOf(0, rows)), totalRows: total, rowsetToken: 't1', ...(hasRowLabels === undefined ? {} : { hasRowLabels }), paging: { cellBudget: 0, minRows: 0, maxRows: 2000, pageRows: PageRows } });
       }
       const page = /\/tables\/1\/rows\?from=(\d+)&count=(\d+)&rowset=t1$/.exec(url);
       if (page !== null) {
@@ -88,6 +91,8 @@ function stubPagingServer(total: number): string[] {
         return json({ from, page: { ...rowsOnly, slice: { ...rowsOnly.slice, columns: [] } }, totalRows: total, rowsetToken: 't1', rowsetChanged: false });
       }
 
+      if (url.endsWith('/tables/1/totals')) return totals();
+
       return json([]);
     }),
   );
@@ -95,7 +100,7 @@ function stubPagingServer(total: number): string[] {
   return requested;
 }
 
-function renderGrid(client: QueryClient): void {
+function renderGrid(client: QueryClient, options: { reactStrictMode?: boolean } = {}): void {
   render(
     <MantineProvider>
       <QueryClientProvider client={client}>
@@ -111,6 +116,7 @@ function renderGrid(client: QueryClient): void {
         />
       </QueryClientProvider>
     </MantineProvider>,
+    options,
   );
 }
 
@@ -138,8 +144,8 @@ describe('DocumentGrid: paging (DESIGN-doc-server-paging PR 2)', () => {
     const source = lastProps().source ?? [];
     expect(source[0]?.__rowKey).toBe('R1');
     expect(source[Total - 1]?.__rowKey).toBe('');
-    // Totals are not summed over loaded pages only (a wrong number): no totals row until every row is there (PR 5: server totals).
-    expect(lastProps().pinnedBottomSource ?? []).toEqual([]);
+    // Totals are not summed over loaded pages only (a wrong number): the row keeps its place, empty (not 0), until the server's come.
+    expect(lastProps().pinnedBottomSource).toEqual([expect.objectContaining({ V: '' })]);
   });
 
   it('the viewport reports the rows in view: their pages are read by position and the placeholders fill', async () => {
@@ -169,6 +175,35 @@ describe('DocumentGrid: paging (DESIGN-doc-server-paging PR 2)', () => {
     expect(wholeSliceReads(requested)).toEqual([]);
   });
 
+  // ⛔ Runs 50924154815 / 50939832099 / 50944711481: after the jump RevoGrid emitted `rgRow@181972` (pixels: row 6499 × 28), and no
+  // `/rows?` followed. The test above did not see it: it renders WITHOUT StrictMode, the app (`main.tsx`) renders with it, and there
+  // the loader was left disposed after the first effect cleanup. The detail is RevoGrid 4.11's own type, one pixel offset per event.
+  it('as in the app (StrictMode, RevoGrid 4.11 `viewportscroll` detail): one open request, a jump reads the page of the row under the pixel offset', async () => {
+    const requested = stubPagingServer(Total);
+
+    renderGrid(new QueryClient({ defaultOptions: { queries: { retry: false } } }), { reactStrictMode: true });
+    await waitFor(() => expect(screen.getByTestId('revogrid-stub').dataset.rows).toBe(String(Total)));
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    expect(tableReads(requested).filter((url) => url.includes('/compact'))).toHaveLength(1);
+    const beforeScroll = requested.length;
+
+    const rowSize = lastProps().rowSize ?? 0;
+    expect(rowSize).toBeGreaterThan(0);
+    // A horizontal scroll with the same offset is not a row position; then the jump to row 300 (page 6 of 50 rows).
+    const columns: ViewPortScrollEvent = { dimension: 'rgCol', coordinate: 450 * rowSize, delta: 1 };
+    const rows: ViewPortScrollEvent = { dimension: 'rgRow', coordinate: 300 * rowSize };
+    await act(async () => {
+      lastProps().onViewportscroll?.(new CustomEvent('viewportscroll', { detail: columns }));
+      lastProps().onViewportscroll?.(new CustomEvent('viewportscroll', { detail: rows }));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    await waitFor(() => expect(lastProps().source?.[300]?.__rowKey).toBe('R301'));
+    const pages = tableReads(requested.slice(beforeScroll)).filter((url) => url.includes('/rows?'));
+    expect(pages[0]).toContain('from=300&');
+    expect(pages.some((url) => url.includes('from=450&'))).toBe(false);
+  });
+
   it('a table that fits the open request: one request, every row', async () => {
     const requested = stubPagingServer(3);
 
@@ -179,5 +214,84 @@ describe('DocumentGrid: paging (DESIGN-doc-server-paging PR 2)', () => {
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(tableReads(requested)).toHaveLength(1);
     expect(wholeSliceReads(requested)).toEqual([]);
+  });
+
+  // Owner decision: the totals come on their own request after the first screen; hanging or refused, they block nothing.
+  it.each([
+    ['hangs', () => new Promise<Response>(() => undefined)],
+    ['answers 503', () => Promise.resolve(new Response(JSON.stringify({ title: 'busy', status: 503 }), { status: 503, headers: { 'Content-Type': 'application/problem+json' } }))],
+  ])('the totals request %s: the table is shown and editable, pages load, the totals row has no numbers', async (_, totals) => {
+    const requested = stubPagingServer(Total, totals);
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+
+    renderGrid(client, { reactStrictMode: true });
+    await waitFor(() => expect(screen.getByTestId('revogrid-stub').dataset.rows).toBe(String(Total)));
+    await waitFor(() => expect(requested.some((url) => url.endsWith('/totals'))).toBe(true));
+    // After the open request, not with it.
+    expect(requested.findIndex((url) => url.endsWith('/totals'))).toBeGreaterThan(requested.findIndex((url) => url.includes('/compact?rows=')));
+    expect(screen.getByTestId('revogrid-stub').dataset.readonly).toBe('false');
+
+    await act(async () => {
+      lastProps().onViewportscroll?.(new CustomEvent('viewportscroll', { detail: { dimension: 'rgRow', coordinate: 300 * (lastProps().rowSize ?? 0) } }));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    await waitFor(() => expect(lastProps().source?.[300]?.__rowKey).toBe('R301'));
+    expect(lastProps().pinnedBottomSource).toEqual([expect.objectContaining({ V: '' })]);
+
+    // A re-read of the sheet (recalculation, Refresh) ends without waiting for the totals.
+    await act(() => client.invalidateQueries({ queryKey: ['table-slice'] }));
+  });
+
+  it('the label column is there from the first screen when the server says some row has a label, wherever it is', async () => {
+    stubPagingServer(Total, undefined, true);
+    renderGrid(new QueryClient({ defaultOptions: { queries: { retry: false } } }));
+    await waitFor(() => expect(screen.getByTestId('revogrid-stub').dataset.rows).toBe(String(Total)));
+
+    expect(lastProps().columns?.map((column) => column.prop)).toEqual(['__rowLabel', 'V']);
+  });
+
+  const pasteRows = (count: number): void => {
+    const text = Array.from({ length: count }, () => '7').join('\n');
+    fireEvent.paste(screen.getByTestId('revogrid-stub'), { clipboardData: { getData: () => text } });
+  };
+  const pastedKeys = (): string[] => pendingSlices().flatMap((slice) => slice.edits.map((edit) => `${edit.rowKey}@${String(edit.baseVersion)}`));
+
+  it('a paste over rows not loaded reads them first and lands whole, each cell on its row and version', async () => {
+    const requested = stubPagingServer(Total);
+    renderGrid(new QueryClient({ defaultOptions: { queries: { retry: false } } }), { reactStrictMode: true });
+    await waitFor(() => expect(screen.getByTestId('revogrid-stub').dataset.rows).toBe(String(Total)));
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    expect(lastProps().source?.[219]?.__rowKey).toBe('');
+
+    pasteRows(220);
+    await waitFor(() => expect(pastedKeys()).toHaveLength(220), { timeout: 5_000 });
+    expect(pastedKeys()[0]).toBe('R1@AA==');
+    expect(pastedKeys()[219]).toBe('R220@AA==');
+    expect(wholeSliceReads(requested)).toEqual([]);
+  });
+
+  it('a paste whose rows cannot be read is refused whole, with the reason', async () => {
+    let failing = false;
+    stubPagingServer(Total);
+    const answer = globalThis.fetch;
+    vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL, init?: RequestInit) =>
+      failing && String(input).includes('/rows?') ? Promise.resolve(new Response('{"title":"x","status":500}', { status: 500, headers: { 'Content-Type': 'application/problem+json' } })) : answer(input, init)));
+    renderGrid(new QueryClient({ defaultOptions: { queries: { retry: false } } }), { reactStrictMode: true });
+    await waitFor(() => expect(screen.getByTestId('revogrid-stub').dataset.rows).toBe(String(Total)));
+    await new Promise((resolve) => setTimeout(resolve, 150));
+
+    failing = true;
+    pasteRows(220);
+    await waitFor(() => expect(document.body.textContent).toContain('grid.rowLoading'), { timeout: 5_000 });
+    expect(pastedKeys()).toEqual([]);
+  });
+
+  it('server totals are shown for the whole table, not for the loaded rows', async () => {
+    const answer = { columns: { V: { sum: '125250', count: Total } }, watermark: 'AAAAAAAAAAk=', totalRows: Total, rowsetToken: 't1' };
+    stubPagingServer(Total, () => Promise.resolve(json(answer)));
+
+    renderGrid(new QueryClient({ defaultOptions: { queries: { retry: false } } }), { reactStrictMode: true });
+
+    await waitFor(() => expect(lastProps().pinnedBottomSource).toEqual([expect.objectContaining({ V: '125250' })]));
   });
 });

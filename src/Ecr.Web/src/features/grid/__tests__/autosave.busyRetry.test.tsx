@@ -165,15 +165,14 @@ describe('AN-123: 409 lockTimeout повторюється з відступом
     scheduleAutosave();
     await advance(500);
 
+    const sentBefore = patchCalls(fetchMock).length;
+
     const event = new Event('beforeunload', { cancelable: true });
     window.dispatchEvent(event);
 
     expect(event.defaultPrevented).toBe(true);
     expect(sendableEdits(Table, Period)).toEqual([edit]);
-    const beacons = fetchMock.mock.calls.filter(
-      (call) => (call[1] as RequestInit | undefined)?.keepalive === true,
-    );
-    expect(beacons).toHaveLength(0);
+    expect(patchCalls(fetchMock)).toHaveLength(sentBefore);
   });
 });
 

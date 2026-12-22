@@ -28,6 +28,7 @@ public sealed class EcrConfigurationValidationTests(SqlServerFixture sql)
     [InlineData("Jobs:NightlyRecalculation:Enabled", "1")]
     [InlineData("Jobs:NightlyRecalculation:Enabled", "flase")]            // PSS-15: увімкнений за замовчуванням — опечатка не лишає його мовчки ввімкненим
     [InlineData("Jobs:NightlyRecalculation:SkipUnchanged", "ture")]       // PSS-15 (D-562)
+    [InlineData("Jobs:NightlyCatchUp:Enabled", "flase")]                  // fx-recalc-queue-mode-fail-closed (AC-U)
     [InlineData("Database:EditionMode", "Enterprse")]
     [InlineData("Database:EditionMode", "2")]
     [InlineData("Schema:StartupMode", "Migarte")]

@@ -186,6 +186,23 @@ public sealed class CalculationJobCache : IDisposable
         }
     }
 
+    /// <summary>
+    /// PR5 AC-7: a configuration read (bindings, methodology versions, imports, readers, dependency edges) once per job when a
+    /// job cache is open, otherwise straight from <paramref name="load"/>. A whole-document press is one job for all months:
+    /// without this every month repeated the same reads. Only for data the job itself does not change.
+    /// </summary>
+    /// <typeparam name="T">Read-only value.</typeparam>
+    /// <param name="key">Everything the value depends on.</param>
+    /// <param name="load">The read.</param>
+    /// <param name="ct">Cancellation token of the asking branch.</param>
+    /// <returns>The value.</returns>
+    public static Task<T> SharedReadAsync<T>(string key, Func<Task<T>> load, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(key);
+        ArgumentNullException.ThrowIfNull(load);
+        return Current is { } job ? job.GetOrAddAsync("shared-read:" + key, load, ct) : load();
+    }
+
     /// <summary>Значення з кешу задачі або обчислене <paramref name="factory"/> (один раз на ключ).</summary>
     /// <typeparam name="T">Тип значення; незмінне або лише для читання.</typeparam>
     /// <param name="key">Ключ: усе, від чого значення залежить (версія, дата…).</param>

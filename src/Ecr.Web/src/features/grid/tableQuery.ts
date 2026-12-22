@@ -1,3 +1,4 @@
+import type { ColumnRegular } from '@revolist/revogrid';
 import type { ColumnDto, RowDto, TableSliceDto } from '@/api/types';
 import { cellKey } from './permissions';
 import { effectiveDefault } from './rowDefaults';
@@ -37,11 +38,8 @@ export interface TableQuery {
   readonly sort: readonly QuerySort[];
 }
 
-export const EmptyQuery: TableQuery = { filters: [], sort: [] };
-
-export function isEmptyQuery(query: TableQuery): boolean {
-  return query.filters.length === 0 && query.sort.length === 0;
-}
+// Small helpers the grid needs eagerly live in `tableQueryBasics.ts` (this engine is lazy); re-exported for engine callers.
+export { EmptyQuery, isEmptyQuery, nextSort } from './tableQueryBasics';
 
 /** Value sources over the slice - the same the grid shows (pending edit -> confirmed -> cell -> default). */
 export interface QueryContext {
@@ -440,7 +438,18 @@ export function countNonMatching(
   query: TableQuery,
   context: QueryContext = {},
 ): number {
-  if (query.filters.length === 0) return 0;
+  return nonMatchingKeys(slice, keys, query, context).size;
+}
+
+/** Keys of the shown data rows that NO LONGER match the conditions (after edits) - the row mark and the "Refresh" indicator. */
+export function nonMatchingKeys(
+  slice: TableSliceDto,
+  keys: readonly string[],
+  query: TableQuery,
+  context: QueryContext = {},
+): Set<string> {
+  const stale = new Set<string>();
+  if (query.filters.length === 0) return stale;
   const kinds = kindsOf(slice, context);
   const tests: Compiled[] = [];
   for (const filter of query.filters) {
@@ -448,16 +457,15 @@ export function countNonMatching(
     const test = entry === undefined ? null : compileFilter(filter, entry.column, entry.kind);
     if (entry !== undefined && test !== null) tests.push({ column: entry.column, test });
   }
-  if (tests.length === 0) return 0;
+  if (tests.length === 0) return stale;
   const byKey = new Map(slice.rows.map((row) => [row.rowKey, row]));
-  let count = 0;
   for (const key of keys) {
     const row = byKey.get(key);
     if (row === undefined || !isDataRow(row)) continue;
-    if (!tests.every((item) => item.test(shownValue(row, item.column, context)))) count++;
+    if (!tests.every((item) => item.test(shownValue(row, item.column, context)))) stale.add(key);
   }
 
-  return count;
+  return stale;
 }
 
 /** Column values with counts - for the `in` condition (up to 200 most frequent; blank under key `''`). */
@@ -478,20 +486,52 @@ export function distinctValues(
   return [...counts].map(([value, count]) => ({ value, count })).sort((a, b) => b.count - a.count).slice(0, limit);
 }
 
-/**
- * Next sort state after a header click: asc -> desc -> removed.
- * Without Shift - a single level (replaces the rest); with Shift - adds/toggles this column's level, keeps the rest.
- */
-export function nextSort(sort: readonly QuerySort[], col: string, additive: boolean): readonly QuerySort[] {
-  const current = sort.find((item) => item.col === col);
-  const step = (dir: 'asc' | 'desc' | undefined): QuerySort | null =>
-    dir === undefined ? { col, dir: 'asc' } : dir === 'asc' ? { col, dir: 'desc' } : null;
-  const next = step(current?.dir);
-  if (additive) {
-    const rest = sort.filter((item) => item.col !== col);
-    if (next === null) return rest;
-    return current === undefined ? [...rest, next] : sort.map((item) => (item.col === col ? next : item));
-  }
+// The row mark is here, in the lazy engine, not in `tableQueryBasics.ts`: a row can only be stale once a filter has been
+// applied, i.e. with the engine loaded, so the grid chunk (185 KB gzip budget) does not carry it.
 
-  return next === null ? [] : [next];
+/** `next` if its keys differ from `previous`, otherwise `previous` (keeps the identity — no column rebuild). */
+export function sameOrNext(previous: ReadonlySet<string>, next: ReadonlySet<string>): ReadonlySet<string> {
+  if (previous.size !== next.size) return next;
+  for (const key of next) if (!previous.has(key)) return next;
+
+  return previous;
+}
+
+/**
+ * ✎ fx-table-filter-row-hatch: the row-level mark of a shown row that no longer matches the filter after an edit.
+ *
+ * The mark sits on the row's FIRST grid column (the row label, or the first data column when the table has no
+ * labels): a side bar (`.ecr-row-stale`, an inset edge — not hatching, see `cellStateMeasured.test.ts`) plus
+ * `aria-describedby` to the text "no longer matches the filter". Only the first column's `cellProperties` is wrapped,
+ * and only while some row is stale; the other columns and the row models stay as they are.
+ */
+export function withStaleRowMark(
+  columns: ColumnRegular[],
+  stale: ReadonlySet<string>,
+  describedBy: string,
+  rowKeyOf: (model: unknown) => string,
+): ColumnRegular[] {
+  const first = columns[0];
+  if (stale.size === 0 || first === undefined) return columns;
+  const inner = first.cellProperties;
+  const marked: ColumnRegular = {
+    ...first,
+    cellProperties: (props) => {
+      const base = inner?.(props) ?? {};
+      if (!stale.has(rowKeyOf(props.model))) return base;
+      const own = base.class;
+      const merged =
+        typeof own === 'string'
+          ? `${own} ecr-row-stale`
+          : own !== null && typeof own === 'object'
+            ? { ...(own as Record<string, boolean>), 'ecr-row-stale': true }
+            : 'ecr-row-stale';
+
+      const described = typeof base['aria-describedby'] === 'string' ? `${base['aria-describedby']} ${describedBy}` : describedBy;
+
+      return { ...base, class: merged, 'data-row-stale': '', 'aria-describedby': described } as typeof base;
+    },
+  };
+
+  return [marked, ...columns.slice(1)];
 }

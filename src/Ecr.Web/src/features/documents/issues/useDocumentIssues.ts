@@ -20,7 +20,8 @@ import { noteRunEndRead, noteRunStarted, settleAlreadyRead } from '@/features/gr
 import { rowLabelsOf, useTableAttention } from '@/features/grid/rowAttentionStore';
 import { rowKeyText } from '@/features/grid/rowKeyText';
 import { t } from '@/shared/i18n';
-import { splitIssuesByMonth, type MonthUnmatchedRows } from '../useUnmatchedRows';
+import type { MonthUnmatchedRows } from '../useUnmatchedRows';
+import { splitIssuesByMonth } from '../yearIssuesByMonth';
 import {
   buildDocumentIssues,
   calcFreshnessOf,

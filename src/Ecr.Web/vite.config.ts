@@ -105,6 +105,60 @@ function patchMantineTransition(): Plugin {
   };
 }
 
+/**
+ * Preload lists without what the host chunk has already loaded.
+ *
+ * Vite writes into every chunk with `import()` a table of ALL files the lazy chunk needs, also those the host itself imports
+ * statically. They are in the browser by then (a module runs only after its static imports), so preloading them does nothing,
+ * while their hashed names are the part of a chunk gzip cannot compress: 64 of 119 names in the grid chunk, 1.4 KB gzip.
+ * CSS stays in the lists as Vite puts it there.
+ */
+function trimPreloadLists(): {
+  readonly plugin: Plugin;
+  readonly resolveDependencies: (target: string, deps: string[], context: { hostId: string }) => string[];
+} {
+  const importsOf = new Map<string, readonly string[]>();
+  const closures = new Map<string, ReadonlySet<string>>();
+  const closureOf = (host: string): ReadonlySet<string> => {
+    const known = closures.get(host);
+    if (known !== undefined) return known;
+    const seen = new Set<string>();
+    const queue = [host];
+    for (let file = queue.pop(); file !== undefined; file = queue.pop()) {
+      if (seen.has(file)) continue;
+      seen.add(file);
+      queue.push(...(importsOf.get(file) ?? []));
+    }
+    closures.set(host, seen);
+    return seen;
+  };
+
+  return {
+    plugin: {
+      name: 'ecr:trim-preload-lists',
+      apply: 'build',
+      enforce: 'pre',
+      generateBundle: {
+        // Before `vite:build-import-analysis` writes the lists.
+        order: 'pre',
+        handler(_options, bundle) {
+          importsOf.clear();
+          closures.clear();
+          for (const item of Object.values(bundle)) if (item.type === 'chunk') importsOf.set(item.fileName, item.imports);
+        },
+      },
+    },
+    resolveDependencies: (target, deps, { hostId }) => {
+      const loaded = closureOf(hostId);
+      const rest = deps.filter((dep) => !loaded.has(dep));
+      // Only the lazy chunk itself is left: `import()` reads it anyway.
+      return rest.length === 1 && rest[0] === target ? [] : rest;
+    },
+  };
+}
+
+const preloadLists = trimPreloadLists();
+
 /*
  * ⛔ Директива паралельного аудиту (2026-09-11, Wave 0 / PR-0.2): кілька
  * ліній роботи піднімають dotnet+vite одночасно, і фіксовані 5173/5080
@@ -124,7 +178,7 @@ export default defineConfig({
    * «Invalid hook call» у чужому dev-сервері).
    */
   cacheDir: '.vite-cache',
-  plugins: [react(), pruneUnusedMantineCss(), patchMantineTransition()],
+  plugins: [react(), pruneUnusedMantineCss(), patchMantineTransition(), preloadLists.plugin],
   resolve: {
     alias: {
       '@': path.resolve(__dirname, './src'),
@@ -145,6 +199,7 @@ export default defineConfig({
      * що відкриває цю адресу.
      */
     manifest: true,
+    modulePreload: { resolveDependencies: preloadLists.resolveDependencies },
 
     /*
      * ⚠ Ціль — ES2022, як і в `tsconfig.json`, а не дефолт Vite `modules`
@@ -165,6 +220,8 @@ export default defineConfig({
      * сам). `passes: 2` міряли окремо — +0.1 КБ, тобто нічого, тому дефолт.
      */
     minify: 'terser',
+    // Vite asks terser for Safari 10 workarounds by default; the target here is ES2022 (above), which Safari 10 cannot run anyway.
+    terserOptions: { safari10: false },
 
     /*
      * ⚠ Хеш у назвах чанків — 7 символів замість типових 8 (`[hash:7]`; Rollup не дозволяє менше для такої кількості чанків). Назва кожного чанка повторюється у вхідному

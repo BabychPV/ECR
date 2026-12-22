@@ -137,42 +137,39 @@ public sealed class TableRowsPagingApiTests(PagingDatabase database) : IClassFix
     /// after totals A has a version above A's watermark (the client adds its delta), and the next totals contain it with a
     /// watermark at or above its version (the client drops the delta) - counted exactly once.
     /// </summary>
-    [Fact]
-    public async Task Totals_equal_the_masked_slice_and_the_watermark_counts_an_own_edit_exactly_once()
+    /// <remarks>
+    /// Two ways of summing, one result: in SQL, and through the slice pipeline (a row default sends the table there). Both see
+    /// absent cells, explicitly empty cells, a column default, text that is a number and text that is not.
+    /// </remarks>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Totals_equal_the_masked_slice_and_the_watermark_counts_an_own_edit_exactly_once(bool pipeline)
     {
         var (doc, keys) = await SeedAsync(2500, yearly: false).ConfigureAwait(true);
+        var codes = await CodesAsync(sql, doc).ConfigureAwait(true);
+        await MakeUnevenAsync(doc).ConfigureAwait(true);
+        if (pipeline)
+        {
+            await SetRowDefaultAsync(sql, doc, rowIndex: 1, codes[doc.ColumnDefIds[4]], "9.25").ConfigureAwait(true);
+        }
+
         var (user, deniedCode) = await ReaderAsync(doc, denyColumn: true).ConfigureAwait(true);
         using var app = new EcrApiFactory(sql);
         using var client = await SignInAsync(app, user).ConfigureAwait(true);
         var table = $"/api/v1/documents/{doc.DocumentId}/tables/{doc.TableInstanceId}";
 
         using var full = await GetAsync(client, $"{table}/compact").ConfigureAwait(true);
-        var f = full.RootElement;
-        var summed = f.GetProperty("slice").GetProperty("columns").EnumerateArray()
-            .Where(c => c.GetProperty("dataType").GetString() is "Decimal" or "Int" or "Formula" or "Calculated")
-            .Select(c => c.GetProperty("code").GetString()!).ToHashSet(StringComparer.Ordinal);
-        var columns = f.GetProperty("cellColumns").EnumerateArray().Select(c => c.GetString()!).ToList();
-        var expected = new Dictionary<string, (decimal Sum, int Count)>(StringComparer.Ordinal);
-        foreach (var row in f.GetProperty("rows").EnumerateArray())
-        {
-            var cells = row.GetProperty("c").EnumerateArray().ToList();
-            for (var i = 0; i < cells.Count; i += 2)
-            {
-                var code = columns[cells[i].GetInt32()];
-                if (summed.Contains(code) && cells[i + 1].ValueKind is JsonValueKind.Number or JsonValueKind.String)
-                {
-                    var (sum, count) = expected.GetValueOrDefault(code);
-                    expected[code] = (sum + Dec(cells[i + 1]), count + 1);
-                }
-            }
-        }
+        var expected = ExpectedTotals(full.RootElement);
 
+        // The defaults and the uneven cells really took part.
+        Assert.Equal(2500, expected[codes[doc.ColumnDefIds[4]]].Count);
+        Assert.Equal(2499, expected[codes[doc.ColumnDefIds[5]]].Count);
         using var before = await GetAsync(client, $"{table}/totals").ConfigureAwait(true);
         var a = before.RootElement;
         Assert.Equal(2500, a.GetProperty("totalRows").GetInt32());
         Assert.DoesNotContain(deniedCode, a.GetRawText(), StringComparison.Ordinal);
-        var totals = a.GetProperty("columns").EnumerateObject()
-            .ToDictionary(c => c.Name, c => (Dec(c.Value.GetProperty("sum")), c.Value.GetProperty("count").GetInt32()), StringComparer.Ordinal);
+        var totals = TotalsOf(a);
         Assert.Equal(expected.OrderBy(e => e.Key, StringComparer.Ordinal), totals.OrderBy(e => e.Key, StringComparer.Ordinal));
 
         // Own edit of C2 in row 8 (+1000): value and row version change in one transaction, as a PATCH does.
@@ -316,6 +313,23 @@ public sealed class TableRowsPagingApiTests(PagingDatabase database) : IClassFix
         return (name, '"' + code + '"');
     }
 
+    /// <summary>Column codes of the table by <c>ColumnDefId</c>.</summary>
+    internal static async Task<Dictionary<int, string>> CodesAsync(SqlServerFixture sql, TestDocument doc)
+    {
+        await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
+        return await db.ColumnDefs.AsNoTracking().Where(c => c.TableDefId == doc.TableDefId)
+            .ToDictionaryAsync(c => c.Id, c => c.Code).ConfigureAwait(false);
+    }
+
+    /// <summary>A row default (B175) on one template row; call before the host reads the template.</summary>
+    internal static async Task SetRowDefaultAsync(SqlServerFixture sql, TestDocument doc, int rowIndex, string columnCode, string value)
+    {
+        await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
+        var json = JsonSerializer.Serialize(new Dictionary<string, string> { [columnCode] = value });
+        Assert.Equal(1, await db.Database.ExecuteSqlInterpolatedAsync(
+            $"UPDATE cfg.RowDef SET CellDefaultsJson = {json} WHERE Id = {doc.RowDefIds[rowIndex]}").ConfigureAwait(false));
+    }
+
     internal static async Task<HttpClient> SignInAsync(EcrApiFactory app, string userName)
     {
         var client = app.CreateClient();
@@ -345,7 +359,65 @@ public sealed class TableRowsPagingApiTests(PagingDatabase database) : IClassFix
 
     private Task<(string User, string DeniedCode)> ReaderAsync(TestDocument doc, bool denyColumn) => ReaderAsync(sql, doc, denyColumn);
 
-    private static decimal Dec(JsonElement e) => e.ValueKind == JsonValueKind.Number
+    /// <summary>The totals row the client would count over a full compact slice (gridTotals.ts).</summary>
+    internal static Dictionary<string, (decimal Sum, int Count)> ExpectedTotals(
+        JsonElement compact, IReadOnlySet<string>? only = null)
+    {
+        var described = compact.GetProperty("slice").GetProperty("columns").EnumerateArray().ToList();
+        var summed = described
+            .Where(c => c.GetProperty("dataType").GetString() is "Decimal" or "Int" or "Formula" or "Calculated")
+            .Select(c => c.GetProperty("code").GetString()!).ToHashSet(StringComparer.Ordinal);
+        var defaults = described.ToDictionary(c => c.GetProperty("code").GetString()!, c => Text(c, "defaultValue"), StringComparer.Ordinal);
+        var columns = compact.GetProperty("cellColumns").EnumerateArray().Select(c => c.GetString()!).ToList();
+        var totals = new Dictionary<string, (decimal Sum, int Count)>(StringComparer.Ordinal);
+        foreach (var row in compact.GetProperty("rows").EnumerateArray()
+                     .Where(r => only is null || only.Contains(r.GetProperty("k").GetString()!)))
+        {
+            // Cell, else row default, else column default; only numbers are addends.
+            var cells = row.GetProperty("c").EnumerateArray().ToList();
+            var own = Enumerable.Range(0, cells.Count / 2)
+                .ToDictionary(i => columns[cells[i * 2].GetInt32()], i => cells[(i * 2) + 1].ValueKind == JsonValueKind.Null ? null : cells[(i * 2) + 1].ToString());
+            foreach (var code in summed)
+            {
+                var value = own.GetValueOrDefault(code)
+                    ?? (row.TryGetProperty("d", out var d) ? Text(d, code) : null) ?? defaults[code];
+                if (decimal.TryParse(value, System.Globalization.NumberStyles.Number, System.Globalization.CultureInfo.InvariantCulture, out var addend))
+                {
+                    var (sum, count) = totals.GetValueOrDefault(code);
+                    totals[code] = (sum + addend, count + 1);
+                }
+            }
+        }
+
+        return totals;
+    }
+
+    /// <summary>Columns of a <c>GET …/totals</c> response.</summary>
+    internal static Dictionary<string, (decimal Sum, int Count)> TotalsOf(JsonElement response, string name = "columns")
+        => response.GetProperty(name).EnumerateObject()
+            .ToDictionary(c => c.Name, c => (Dec(c.Value.GetProperty("sum")), c.Value.GetProperty("count").GetInt32()), StringComparer.Ordinal);
+
+    private static string? Text(JsonElement owner, string name)
+        => owner.TryGetProperty(name, out var value) && value.ValueKind != JsonValueKind.Null ? value.ToString() : null;
+
+    /// <summary>
+    /// Column 5 gets a default, one absent and one explicitly empty cell; column 6 one text that is a number and one that is not.
+    /// </summary>
+    private async Task MakeUnevenAsync(TestDocument doc)
+    {
+        await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
+        var (p, c5, c6) = (doc.PeriodKey.Value, doc.ColumnDefIds[4], doc.ColumnDefIds[5]);
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"""
+            UPDATE cfg.ColumnDef SET DefaultValue = N'3.5' WHERE Id = {c5};
+            DELETE doc.CellValue WHERE PeriodKey = {p} AND ColumnDefId = {c5} AND TableRowId = {doc.RowIds[1]};
+            UPDATE doc.CellValue SET ValueNumeric = NULL, IsEmpty = 1 WHERE PeriodKey = {p} AND ColumnDefId = {c5} AND TableRowId = {doc.RowIds[2]};
+            UPDATE doc.CellValue SET ValueNumeric = NULL, ValueString = N'12.5' WHERE PeriodKey = {p} AND ColumnDefId = {c6} AND TableRowId = {doc.RowIds[3]};
+            UPDATE doc.CellValue SET ValueNumeric = NULL, ValueString = N'n/a' WHERE PeriodKey = {p} AND ColumnDefId = {c6} AND TableRowId = {doc.RowIds[4]};
+            """).ConfigureAwait(false);
+    }
+
+    internal static decimal Dec(JsonElement e) => e.ValueKind == JsonValueKind.Number
         ? e.GetDecimal()
         : decimal.Parse(e.GetString()!, System.Globalization.NumberStyles.Number, System.Globalization.CultureInfo.InvariantCulture);
 

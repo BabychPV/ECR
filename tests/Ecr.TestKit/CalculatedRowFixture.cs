@@ -32,6 +32,9 @@ public static class CalculatedRowFixture
         {
             row.SetReadOnly(true);
             row.SetCalculationRole(RoleOf(row.RowKeyValue));
+
+            // integ-source-doc-reader-generic: the short formula target is row data, set the way migration SD01 set it on live data.
+            row.SetCalculationTarget(TargetOf(row.RowKeyValue));
         }
 
         return row;
@@ -42,7 +45,12 @@ public static class CalculatedRowFixture
     public static RowCalculationRole RoleOf(string rowKey)
         => !IsCalculatedKey(rowKey)
             ? RowCalculationRole.None
-            : string.Equals(MonthColumnCalculatedRows.TargetName(rowKey), ZeroesTableTarget, StringComparison.OrdinalIgnoreCase)
+            : string.Equals(TargetOf(rowKey), ZeroesTableTarget, StringComparison.OrdinalIgnoreCase)
                 ? RowCalculationRole.CalculatedZeroesTable
                 : RowCalculationRole.Calculated;
+
+    /// <summary>Short formula target the fixture gives a calculated key <c>F_X</c>: <c>X</c> (test data, as SD01 backfilled it).</summary>
+    /// <param name="rowKey">Calculated row key of the fixture.</param>
+    public static string? TargetOf(string rowKey)
+        => IsCalculatedKey(rowKey) && rowKey.Length > Prefix.Length ? rowKey[Prefix.Length..] : null;
 }

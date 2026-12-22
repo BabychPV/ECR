@@ -218,6 +218,21 @@ describe('SheetTables монтує сітки за прокруткою', () => 
     }
   });
 
+  /*
+   * Run 50966522566: with one more status line above the tables (a returned document) the grid height fell to 269px, the slot reserved
+   * 429px, but the placeholder was a fixed `60vh` (432px + the heading = 459px) and made the EMPTY slot taller than the mounted one.
+   * The placeholder takes the room the slot reserves; it never adds a height of its own.
+   */
+  it('заглушка займає місце, яке резервує слот, і не має власної висоти', () => {
+    renderSheet();
+
+    for (const placeholder of screen.getAllByTestId('lazy-table-placeholder')) {
+      expect(placeholder.style.flexGrow).toBe('1');
+      expect(placeholder.innerHTML).not.toMatch(/\d(vh|dvh)/);
+      expect(placeholder.querySelector<HTMLElement>('.mantine-Skeleton-root')?.style.position).toBe('absolute');
+    }
+  });
+
   it('монтує рівно ті таблиці, які з\'явилися, і не чіпає решти', () => {
     renderSheet();
 

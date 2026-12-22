@@ -73,7 +73,18 @@ public sealed class ScriptRuntimeStore(EcrDbContext db) : IScriptRuntimeStore
             return [];
         }
 
-        var codes = tableCodes.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        var codes = tableCodes.Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase).ToList();
+
+        // PR5 AC-7: once per press when a job cache is open.
+        return await CalculationJobCache.SharedReadAsync(
+                "table-readers:" + string.Join('\u001f', codes).ToUpperInvariant(),
+                () => ReadReadersOfTablesAsync(codes, ct),
+                ct)
+            .ConfigureAwait(false);
+    }
+
+    private async Task<IReadOnlyList<ReadTableReader>> ReadReadersOfTablesAsync(List<string> codes, CancellationToken ct)
+    {
         var rows = await (
                 from r in db.MethodologyReadTables.AsNoTracking()
                 join v in db.MethodologyVersions.AsNoTracking() on r.MethodologyVersionId equals v.Id
@@ -91,16 +102,19 @@ public sealed class ScriptRuntimeStore(EcrDbContext db) : IScriptRuntimeStore
     }
 
     /// <inheritdoc />
-    public async Task<IReadOnlyList<MethodologyEdge>> GetDependencyEdgesAsync(CancellationToken ct)
-        => await db.MethodologyDependencies
-            .AsNoTracking()
-            .Where(d => d.FromMethodologyId != d.ToMethodologyId)
-            .OrderBy(d => d.FromMethodologyId)
-            .ThenBy(d => d.ToMethodologyId)
-            .Select(d => new MethodologyEdge(d.FromMethodologyId, d.ToMethodologyId))
-            .Take(Max)
-            .ToListAsync(ct)
-            .ConfigureAwait(false);
+    public Task<IReadOnlyList<MethodologyEdge>> GetDependencyEdgesAsync(CancellationToken ct)
+        => CalculationJobCache.SharedReadAsync(
+            "dependency-edges",
+            async () => (IReadOnlyList<MethodologyEdge>)await db.MethodologyDependencies
+                .AsNoTracking()
+                .Where(d => d.FromMethodologyId != d.ToMethodologyId)
+                .OrderBy(d => d.FromMethodologyId)
+                .ThenBy(d => d.ToMethodologyId)
+                .Select(d => new MethodologyEdge(d.FromMethodologyId, d.ToMethodologyId))
+                .Take(Max)
+                .ToListAsync(ct)
+                .ConfigureAwait(false),
+            ct);
 
     /// <inheritdoc />
     public Task<IReadOnlyList<int>> GetSourceClosureAsync(

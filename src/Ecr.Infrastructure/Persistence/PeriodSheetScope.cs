@@ -169,7 +169,7 @@ internal static partial class PeriodSheetScope
 
     /// <summary>
     /// ✎ perf-live-doc96: заготовка версій для переліків — <see cref="SqlStateSheetDefId"/> з версією періоду з табличної
-    /// змінної <c>@pssVer</c> (<see cref="SqlMonthVersionTable"/>) замість виклику функцій на кожну пару «рядок складу × аркуш».
+    /// змінної <c>@pssVer</c> (<see cref="SqlMonthVersionTable(string)"/>) замість виклику функцій на кожну пару «рядок складу × аркуш».
     /// </summary>
     /// <param name="sheetAlias">Псевдонім <c>doc.DocumentSheet</c>.</param>
     /// <param name="documentAlias">Псевдонім <c>doc.Document</c> того самого документа.</param>
@@ -226,6 +226,78 @@ internal static partial class PeriodSheetScope
     /// </summary>
     /// <param name="periodVariable">Змінна періоду пакета, напр. <c>@pssPeriod</c>.</param>
     public static string SqlMonthVersionTable(string periodVariable)
+        => MonthVersionTable(periodVariable, "doc.Document");
+
+    /// <summary>
+    /// perf-doc-list-load: <see cref="SqlMonthVersionTable(string)"/> for the pairs of the given documents only (a list page,
+    /// a document card). The rule and the shape of <c>@pssVer</c> are the same.
+    /// </summary>
+    /// <param name="periodVariable">Period variable of the batch, e.g. <c>@pssPeriod</c>.</param>
+    /// <param name="documentTable">Table variable of the batch with the document ids in the column <c>id</c>, e.g. <c>@pssDocs</c>.</param>
+    public static string SqlMonthVersionTable(string periodVariable, string documentTable)
+    {
+        RequireTableVariable(documentTable);
+        return MonthVersionTable(periodVariable, $"{documentTable} pss_d JOIN doc.Document ON doc.Document.Id = pss_d.id");
+    }
+
+    /// <summary>
+    /// perf-doc-list-load: declares and fills <c>@pssMap</c>: for every version in <c>@pssVer</c> and every template sheet in the
+    /// composition of its documents, the sheet of that version with the same code (<c>st</c>; <c>NULL</c>: there is none).
+    /// Goes after <see cref="SqlMonthVersionTable(string, string)"/> for the same documents. No braces.
+    /// </summary>
+    /// <param name="documentTable">Table variable of the batch with the document ids in the column <c>id</c>.</param>
+    /// <remarks>
+    /// Why not <see cref="SqlStateSheetDefIdMonthTable"/> per row: on a copy with 202 documents a page of 50 (965 sheets) read
+    /// 80 thousand pages with it, more than with the functions (35 thousand). The page has a few dozen different sheets, so
+    /// they are matched by code once, and a row only looks up its pair (4.4 thousand).
+    /// </remarks>
+    public static string SqlSheetMapTable(string documentTable)
+    {
+        RequireTableVariable(documentTable);
+        return "DECLARE @pssMap TABLE (v int NOT NULL, own int NOT NULL, st int NULL, PRIMARY KEY (v, own));\n"
+               + "INSERT INTO @pssMap (v, own, st)\n"
+               + "SELECT pss_k.v, pss_k.SheetDefId, pss_sp.Id\n"
+               + "FROM (SELECT DISTINCT ISNULL(pss_v.v, -1) AS v, pss_s.SheetDefId\n"
+               + $"      FROM {documentTable} pss_j\n"
+               + "      JOIN doc.Document pss_d ON pss_d.Id = pss_j.id\n"
+               + "      JOIN @pssVer pss_v ON pss_v.p = pss_d.ProjectId AND pss_v.t = ISNULL(pss_d.TemplateId, -1)\n"
+               + "      JOIN doc.DocumentSheet pss_s ON pss_s.DocumentId = pss_d.Id) pss_k\n"
+               + "JOIN cfg.SheetDef pss_own ON pss_own.Id = pss_k.SheetDefId\n"
+               + "LEFT JOIN cfg.SheetDef pss_sp ON pss_sp.TemplateVersionId = pss_k.v AND pss_sp.Code = pss_own.Code AND pss_sp.IsDeleted = 0;\n";
+    }
+
+    /// <summary>
+    /// perf-doc-list-load: the set form of the rule, a derived table with the composition rows of the given documents and
+    /// <c>StateSheetDefId</c>, the same value as <see cref="SqlStateSheetDefId"/> gives for the row. Both branches are
+    /// here: the sheet of the period's version by code; <c>NULL</c> if there is none; the row's own sheet if no row of the
+    /// document is found in that version. Needs <c>@pssVer</c> and <c>@pssMap</c>. No braces.
+    /// </summary>
+    /// <param name="documentTable">Table variable of the batch with the document ids in the column <c>id</c>.</param>
+    public static string SqlStateSheetRows(string documentTable)
+    {
+        RequireTableVariable(documentTable);
+        return "(SELECT pss_s.Id, pss_s.DocumentId, pss_s.SheetDefId, pss_s.IsIncluded, pss_s.CopyOfId, pss_s.CopyOrdinal, pss_s.NameOverrideL10n,\n"
+               + "        CASE WHEN pss_m.st IS NOT NULL THEN pss_m.st WHEN pss_dv.lives = 0 THEN pss_s.SheetDefId END AS StateSheetDefId\n"
+               + " FROM (SELECT pss_d.Id, ISNULL(pss_v.v, -1) AS v,\n"
+               + "              CASE WHEN EXISTS (SELECT 1 FROM doc.DocumentSheet pss_xs\n"
+               + "                                JOIN @pssMap pss_xm ON pss_xm.v = ISNULL(pss_v.v, -1) AND pss_xm.own = pss_xs.SheetDefId\n"
+               + "                                WHERE pss_xs.DocumentId = pss_d.Id AND pss_xm.st IS NOT NULL) THEN 1 ELSE 0 END AS lives\n"
+               + $"       FROM {documentTable} pss_j\n"
+               + "       JOIN doc.Document pss_d ON pss_d.Id = pss_j.id\n"
+               + "       JOIN @pssVer pss_v ON pss_v.p = pss_d.ProjectId AND pss_v.t = ISNULL(pss_d.TemplateId, -1)) pss_dv\n"
+               + " JOIN doc.DocumentSheet pss_s ON pss_s.DocumentId = pss_dv.Id\n"
+               + " JOIN @pssMap pss_m ON pss_m.v = pss_dv.v AND pss_m.own = pss_s.SheetDefId)";
+    }
+
+    private static void RequireTableVariable(string documentTable)
+    {
+        if (string.IsNullOrEmpty(documentTable) || !documentTable.StartsWith('@') || !PeriodExpressionPattern().IsMatch(documentTable))
+        {
+            throw new ArgumentException($"'{documentTable}' is not a variable.", nameof(documentTable));
+        }
+    }
+
+    private static string MonthVersionTable(string periodVariable, string documents)
     {
         if (string.IsNullOrEmpty(periodVariable) || !periodVariable.StartsWith('@') || !PeriodExpressionPattern().IsMatch(periodVariable))
         {
@@ -237,7 +309,7 @@ internal static partial class PeriodSheetScope
                + "SELECT k.ProjectId, ISNULL(k.TemplateId, -1),\n"
                + $"       CASE WHEN k.TemplateId IS NULL THEN doc.fn_VersionOf(k.ProjectId, {periodVariable}) "
                + $"ELSE doc.fn_TemplateVersionOf(k.ProjectId, k.TemplateId, {periodVariable}) END\n"
-               + "FROM (SELECT DISTINCT ProjectId, TemplateId FROM doc.Document) k;\n";
+               + $"FROM (SELECT DISTINCT ProjectId, TemplateId FROM {documents}) k;\n";
     }
 
     /// <summary>

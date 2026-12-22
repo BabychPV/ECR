@@ -1,5 +1,5 @@
 import type { JSX } from 'react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { MantineProvider } from '@mantine/core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -8,6 +8,9 @@ import { formatTime } from '@/shared/format/datetime';
 import { Catalog } from '@/test/__tests__/a11yFixtures';
 import { SheetChangesPollMs } from '../api';
 import { useSheetLiveRefresh } from '../SheetLiveRefresh';
+
+// The banners are a lazy module: load it before the tests, so its first import does not race the fake timers.
+beforeAll(async () => { await import('../SheetLiveBanners'); });
 
 /**
  * LIVE-REFRESH B2: the change marker of the sheet — 30 s cadence on a visible tab only, the marker chain (`since`),

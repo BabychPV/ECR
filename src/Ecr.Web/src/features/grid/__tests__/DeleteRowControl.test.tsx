@@ -120,6 +120,27 @@ describe('DeleteRowControl', () => {
     expect(showApiError).not.toHaveBeenCalled();
   });
 
+  it('"Row N" in the dialog is the DOCUMENT number, not the position in a filtered/sorted view (table filter AC-D)', async () => {
+    const guid = 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
+    const view = { rows: [{ rowKey: guid, ordinal: 3, rowKind: 'Dynamic', label: null, rowVersion: 'v', cells: {}, isOrphaned: false }] } as unknown as TableSliceDto;
+    publishFocus(TableInstanceId, PeriodKey, { rowIndex: 0, columnIndex: 0 });
+    renderWithQuery(
+      <DeleteRowControl
+        documentId={DocumentId}
+        tableInstanceId={TableInstanceId}
+        periodKey={PeriodKey}
+        slice={view}
+        documentRows={[{ rowKey: 'tpl' }, { rowKey: 'dyn1' }, { rowKey: guid }]}
+        onDeleted={onDeleted}
+      />,
+    );
+
+    await userEvent.setup().click(screen.getByRole('button', { name: /grid\.deleteRow\b/ }));
+
+    await screen.findByTestId('confirm-verb');
+    expect(document.body.textContent).toMatch(/grid\.rowLabelHeader\S*\s3\b/);
+  });
+
   it('скасування не робить запиту', async () => {
     publishFocus(TableInstanceId, PeriodKey, { rowIndex: 1, columnIndex: 0 });
     mount();

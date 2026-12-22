@@ -37,6 +37,12 @@ export interface ColumnTotal {
   readonly count: number;
 }
 
+/** What the totals cells read when they are drawn; `note` - why there are no sums yet (server totals of a long table). */
+export interface TotalsView {
+  readonly get: (columnCode: string) => ColumnTotal | undefined;
+  readonly note?: () => string | null;
+}
+
 /**
  * Column types that are summed.
  *
@@ -253,7 +259,7 @@ function addKeyColumns(touched: Set<string>, key: string): void {
   touched.add(key.slice(key.lastIndexOf(':') + 1));
 }
 
-function totalOfColumn(slice: TableSliceDto, column: ColumnDto, overlay: TotalsOverlay): ColumnTotal | null {
+export function totalOfColumn(slice: TableSliceDto, column: ColumnDto, overlay: TotalsOverlay): ColumnTotal | null {
   const addends: string[] = [];
 
   for (let rowIndex = 0; rowIndex < slice.rows.length; rowIndex++) {

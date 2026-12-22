@@ -1,98 +1,248 @@
 using System.Buffers.Binary;
 using System.Globalization;
+using Ecr.Application.Calculations;
 using Ecr.Application.Documents.Dto;
+using Ecr.Application.Ports;
 using Ecr.Application.Security;
+using Ecr.Domain.Entities.Configuration;
+using Ecr.Domain.Enums;
+using Ecr.Domain.ValueObjects;
+using Ecr.Expressions.Evaluation;
 
 namespace Ecr.Application.Documents.Paging;
 
 /// <summary>
-/// doc-server-paging (§4, PR 5 server part): the totals row of a table without the client holding the whole slice
+/// doc-server-paging (§4): the totals row of a table without the client holding the whole slice
 /// (<c>GET …/tables/{id}/totals</c>).
 /// </summary>
 /// <remarks>
-/// The rows go through the SAME pipeline as the grid (<see cref="GetTableSliceHandler.HandleRowsAsync"/>: rights,
-/// column Deny and owner masking, calculated overlays), in chunks of <see cref="GetTableSliceHandler.MaxHeadRows"/>
-/// rows, so memory per request is bounded and a masked cell takes no part. The value of a cell is the one the grid
-/// shows (<c>gridTotals.ts</c>): cell, else row default, else column default; summed columns are the same four
-/// types; an empty or non-numeric value is not an addend; a column without addends is absent.
-/// <see cref="TableTotalsDto.Watermark"/> is the highest row version read: an own edit whose PATCH returned a version
-/// at or below it is already in the sums, a newer one is not (the client adds only those, R5).
-/// If the row order changes between chunks the pass is repeated (at most 3 times).
+/// <para>
+/// The value of a cell is the one the grid shows (<c>gridTotals.ts</c>): cell, else row default, else column default; summed
+/// columns are the same four types; an empty or non-numeric value is not an addend; a column without addends is absent. Read
+/// rights and masking are those of the slice (<see cref="GetTableSliceHandler.OpenAsync"/>): a masked cell takes no part.
+/// </para>
+/// <para>
+/// <b>Watermark.</b> The highest row version READ would be false: my edit V of a row already read, then somebody's V+1 of a
+/// row read later, gives V+1 without my edit; an open transaction holds a version below a committed one. So: take a mark no
+/// open transaction can get under (<see cref="ITableTotalsReader.MarkAsync"/>), read everything, then look at the versions of
+/// ALL rows, deleted ones too. None above the mark - everything up to it is in the sums and nothing newer is; that mark is
+/// the watermark. Otherwise read again, at most <see cref="Attempts"/> times, and then answer without a watermark (not
+/// settled) instead of claiming what is not known. A PATCH touches the rows of the viewed instance in the transaction of
+/// its values, also when month routing stores the value in another period, so checking this instance is enough for own
+/// edits. A physically deleted row leaves no version: the live row count must match too.
+/// </para>
+/// <para>
+/// <b>Cost.</b> A small constant number of commands, never the slice pipeline. Columns whose shown value IS the stored cell are
+/// summed by the database in one statement. Only the others are read, by one projected read
+/// (<see cref="LogicalColumnReader"/>): methodology numbers, month columns owned by another period or holding calculation
+/// rows, columns with row defaults.
+/// </para>
 /// </remarks>
 /// <param name="slices">The slice pipeline.</param>
-public sealed class GetTableTotalsHandler(GetTableSliceHandler slices)
+/// <param name="reader">Version mark and SQL sums.</param>
+/// <param name="rows">Row order.</param>
+/// <param name="columnReader">Columns that need an overlay.</param>
+/// <param name="monthRouter">Month routing; <c>null</c> - only tests that build the handler by hand.</param>
+public sealed class GetTableTotalsHandler(
+    GetTableSliceHandler slices, ITableTotalsReader reader, IRowStore rows, LogicalColumnReader columnReader,
+    IMonthColumnRouter? monthRouter = null)
 {
-    private static readonly HashSet<string> Summed = new(StringComparer.Ordinal) { "Decimal", "Int", "Formula", "Calculated" };
+    /// <summary>How many times a changing table is read before the answer is "not settled".</summary>
+    public const int Attempts = 3;
 
     /// <summary>Totals of the summed visible columns of the whole table.</summary>
     /// <returns>Sum and addend count per column code, the watermark, the row count and the rowsetToken.</returns>
     public async Task<TableTotalsDto> HandleAsync(
         long documentId, long tableInstanceId, AccessProfile profile, string language, CancellationToken ct)
     {
-        TableTotalsDto? result = null;
-        for (var attempt = 0; attempt < 3 && result is null; attempt++)
-        {
-            result = await PassAsync(documentId, tableInstanceId, profile, language, attempt == 2, ct).ConfigureAwait(false);
-        }
-
-        return result!;
+        var open = await slices.OpenAsync(documentId, tableInstanceId, profile, ct).ConfigureAwait(false);
+        var period = new PeriodKey(open.Instance.PeriodKey);
+        var (read, watermark) = await SettleAsync(
+            tableInstanceId, period,
+            async token =>
+            {
+                var ids = await rows.GetRowIdsAsync(tableInstanceId, period, token).ConfigureAwait(false);
+                var columns = await SumAsync(documentId, open, ids, only: null, token).ConfigureAwait(false);
+                return (new TableTotalsDto(columns, null, ids.Count, TableRowOrder.Token(TableRowOrder.Of(ids, open.Table))), ids.Count);
+            },
+            ct).ConfigureAwait(false);
+        return read with { Watermark = watermark };
     }
 
-    private async Task<TableTotalsDto?> PassAsync(
-        long documentId, long tableInstanceId, AccessProfile profile, string language, bool last, CancellationToken ct)
+    /// <summary>
+    /// Runs <paramref name="read"/> between the version mark and the version check (see the watermark remark of the class):
+    /// everything the answer is made of must be read inside. PR 4: a filtered view runs its filter here too, so its rows and
+    /// its sums belong to one watermark.
+    /// </summary>
+    /// <typeparam name="T">What was read.</typeparam>
+    /// <param name="tableInstanceId">Table instance.</param>
+    /// <param name="period">Its period.</param>
+    /// <param name="read">Reads the table once; also returns the number of live rows it saw. Called again if the table changed.</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns>The last reading and its watermark (base64), <c>null</c> - not settled.</returns>
+    internal async Task<(T Read, string? Watermark)> SettleAsync<T>(
+        long tableInstanceId, PeriodKey period, Func<CancellationToken, Task<(T Read, int LiveRows)>> read, CancellationToken ct)
     {
-        var sums = new Dictionary<string, (decimal Sum, int Count)>(StringComparer.Ordinal);
-        ulong watermark = 0;
-        string? token = null;
-        var total = 0;
-        for (var from = 0; token is null || from < total; from += GetTableSliceHandler.MaxHeadRows)
+        var mark = await reader.MarkAsync(ct).ConfigureAwait(false);
+        for (var attempt = 1; ; attempt++)
         {
-            var (page, totalRows, rowsetToken) = await slices
-                .HandleRowsAsync(documentId, tableInstanceId, profile, language, from, GetTableSliceHandler.MaxHeadRows, keys: null, ct)
-                .ConfigureAwait(false);
-            if (token is not null && !string.Equals(token, rowsetToken, StringComparison.Ordinal) && !last)
+            var (result, liveRows) = await read(ct).ConfigureAwait(false);
+            var state = await reader.StateAsync(tableInstanceId, period, ct).ConfigureAwait(false);
+
+            // No row at all in the live table while the slice has rows: an archived period, nothing can be edited there.
+            if (state.Highest <= mark && (state.LiveRows == liveRows || state.Rows == 0))
             {
-                return null;
+                return (result, VersionText(mark));
             }
 
-            (token, total) = (rowsetToken, totalRows);
-            var columns = page.Columns.Where(c => Summed.Contains(c.DataType)).ToList();
-            foreach (var row in page.Rows)
+            // Still a version above the NEW mark: a transaction older than that edit is open. Reading again cannot settle.
+            mark = await reader.MarkAsync(ct).ConfigureAwait(false);
+            if (attempt == Attempts || state.Highest > mark)
             {
-                watermark = Math.Max(watermark, VersionOrder(row.RowVersion));
-                foreach (var column in columns)
+                return (result, null);
+            }
+        }
+    }
+
+    /// <summary>Row version as text, like <c>RowDto.RowVersion</c>.</summary>
+    private static string VersionText(ulong version)
+    {
+        var bytes = new byte[sizeof(ulong)];
+        BinaryPrimitives.WriteUInt64BigEndian(bytes, version);
+        return Convert.ToBase64String(bytes);
+    }
+
+    /// <summary>Sums the visible summed columns once, over the whole table or over some of its rows.</summary>
+    /// <param name="documentId">Document.</param>
+    /// <param name="open">The table with the reader's rights.</param>
+    /// <param name="ids">Live rows of the table: row key to row id.</param>
+    /// <param name="only">PR 4: the rows of a filtered view, a part of <paramref name="ids"/>; <c>null</c> - all.</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns>Sum and addend count by column code; a column without addends is absent.</returns>
+    internal async Task<IReadOnlyDictionary<string, ColumnTotalDto>> SumAsync(
+        long documentId, GetTableSliceHandler.OpenedTable open, IReadOnlyDictionary<string, long> ids,
+        IReadOnlyDictionary<string, long>? only, CancellationToken ct)
+    {
+        var (table, instance, tableInstanceId) = (open.Table, open.Instance, open.Instance.TableInstanceId);
+        var period = new PeriodKey(instance.PeriodKey);
+        var pass = new Pass();
+        if (only is { Count: 0 })
+        {
+            return pass.Columns();
+        }
+
+        var chosen = only?.Values.ToHashSet();
+        ids = only ?? ids;
+        var visible = table.Columns
+            .Where(c => !c.IsDeleted && !c.IsHidden && IsSummed(c.DataType) && open.Readable.CanReadColumn(c.Id))
+            .ToList();
+        var rowDefaults = RowDefaults(table, ids, [.. visible.Select(c => c.Code)]);
+
+        // Q-17: cells of a column owned by a period outside the reader's scope are masked in the slice; only defaults are left.
+        var masked = await MonthOwnerReadScope
+            .BlockedColumnsAsync(monthRouter, documentId, table, instance.PeriodKey, open.AnyPeriod, ct).ConfigureAwait(false);
+        var foreign = await columnReader.ForeignColumnsAsync(documentId, instance, table, ct).ConfigureAwait(false);
+        var overlaidMonths = MonthColumnCalculatedRows.KeysOf(table).Count == 0
+            ? []
+            : MonthRowResultOverlay.MonthColumns(table).Values.ToHashSet();
+        var readable = visible.Where(c => !masked.Contains(c.Id)).ToList();
+        var stored = readable
+            .Where(c => c.DataType != CellDataType.Calculated && !foreign.Contains(c.Id) && !overlaidMonths.Contains(c.Id)
+                        && !rowDefaults.ContainsKey(c.Code))
+            .ToList();
+
+        var groups = stored.Count == 0
+            ? []
+            : await reader.GroupsAsync(tableInstanceId, period, [.. stored.Select(c => c.Id)], chosen, ct).ConfigureAwait(false);
+        if (groups is null || (groups.Count == 0 && ids.Count > 0))
+        {
+            stored = []; // the archive (or nothing filled): the projected read knows where the cells are
+        }
+
+        var byColumn = (groups ?? []).ToLookup(g => g.ColumnDefId);
+        foreach (var column in stored)
+        {
+            var shown = 0;
+            foreach (var group in byColumn[column.Id])
+            {
+                // One rule for what a cell value is, shared with the grid: a cell that holds nothing falls to the default.
+                if (CellValueMapping.ToRuleValue(group.Value) is not { } value)
                 {
-                    // Explicit emptiness (null) falls to the defaults too, as `row.cells[code] ?? default` in the grid.
-                    var value = row.Cells.GetValueOrDefault(column.Code)
-                        ?? row.Defaults?.GetValueOrDefault(column.Code) ?? column.DefaultValue;
-                    if (AddendOf(value) is { } addend)
-                    {
-                        var (sum, count) = sums.GetValueOrDefault(column.Code);
-                        sums[column.Code] = (sum + addend, count + 1);
-                    }
+                    continue;
+                }
+
+                shown += group.Cells;
+                if (group.Value.ValueNumeric is { } sum)
+                {
+                    pass.Add(column.Code, sum, group.Cells);
+                }
+                else
+                {
+                    pass.Add(column.Code, value, group.Cells);
                 }
             }
+
+            pass.Add(column.Code, column.DefaultValue, ids.Count - shown);
         }
 
-        var bytes = new byte[sizeof(ulong)];
-        BinaryPrimitives.WriteUInt64BigEndian(bytes, watermark);
-        return new TableTotalsDto(
-            sums.ToDictionary(kv => kv.Key, kv => new ColumnTotalDto(CompactTableSliceDto.Normalize(kv.Value.Sum), kv.Value.Count), StringComparer.Ordinal),
-            Convert.ToBase64String(bytes),
-            total,
-            token ?? string.Empty);
+        var projected = readable.Except(stored).ToList();
+        var seen = table.Columns
+            .Where(c => !c.IsDeleted && !c.IsHidden && open.Readable.CanReadColumn(c.Id) && !masked.Contains(c.Id))
+            .Select(c => c.Id).ToHashSet();
+        var cells = await columnReader
+            .ReadAsync(documentId, instance, table, ids, projected, seen.Contains, foreign, ct).ConfigureAwait(false);
+        var values = cells
+            .Where(c => chosen is null || chosen.Contains(c.Address.TableRowId)) // the projected read is by column, not by row
+            .Select(c => (c.Address.ColumnDefId, c.Address.TableRowId, Value: CellValueMapping.ToRuleValue(c.Value)))
+            .Where(c => c.Value is not null)
+            .ToLookup(c => c.ColumnDefId);
+        foreach (var column in projected.Concat(visible.Where(c => masked.Contains(c.Id))))
+        {
+            var filled = new HashSet<long>();
+            foreach (var cell in values[column.Id])
+            {
+                filled.Add(cell.TableRowId);
+                pass.Add(column.Code, cell.Value, 1);
+            }
+
+            var own = rowDefaults.GetValueOrDefault(column.Code);
+            foreach (var (rowId, value) in own ?? [])
+            {
+                if (filled.Add(rowId))
+                {
+                    pass.Add(column.Code, value, 1);
+                }
+            }
+
+            pass.Add(column.Code, column.DefaultValue, ids.Count - filled.Count);
+        }
+
+        return pass.Columns();
     }
 
-    /// <summary>A row version (base64 of SQL <c>rowversion</c>, 8 bytes big-endian) as a number; unreadable - 0.</summary>
-    /// <param name="rowVersion">Row version.</param>
-    /// <returns>Its order.</returns>
-    public static ulong VersionOrder(string? rowVersion)
+    /// <summary>B175: row defaults of the given columns, by column code: live row id to value.</summary>
+    private static Dictionary<string, List<(long RowId, string Value)>> RowDefaults(
+        TableDef table, IReadOnlyDictionary<string, long> ids, HashSet<string> codes)
     {
-        Span<byte> buffer = stackalloc byte[sizeof(ulong)];
-        return !string.IsNullOrEmpty(rowVersion) && Convert.TryFromBase64String(rowVersion, buffer, out var written) && written == sizeof(ulong)
-            ? BinaryPrimitives.ReadUInt64BigEndian(buffer)
-            : 0;
+        var result = new Dictionary<string, List<(long RowId, string Value)>>(StringComparer.Ordinal);
+        foreach (var row in table.Rows.Where(r => !r.IsDeleted && r.CellDefaults.Count > 0))
+        {
+            if (!ids.TryGetValue(row.RowKeyValue, out var rowId))
+            {
+                continue;
+            }
+
+            foreach (var (code, value) in row.CellDefaults.Where(d => codes.Contains(d.Key)))
+            {
+                (result.TryGetValue(code, out var list) ? list : result[code] = []).Add((rowId, value));
+            }
+        }
+
+        return result;
     }
+
+    private static bool IsSummed(CellDataType type)
+        => type is CellDataType.Decimal or CellDataType.Int or CellDataType.Formula or CellDataType.Calculated;
 
     private static decimal? AddendOf(object? value) => value switch
     {
@@ -103,4 +253,31 @@ public sealed class GetTableTotalsHandler(GetTableSliceHandler slices)
         string s when decimal.TryParse(s.Trim(), NumberStyles.Number, CultureInfo.InvariantCulture, out var d) => d,
         _ => null,
     };
+
+    /// <summary>One reading of the rows.</summary>
+    private sealed class Pass
+    {
+        private readonly Dictionary<string, ColumnTotalDto> _columns = new(StringComparer.Ordinal);
+
+        /// <summary><paramref name="cells"/> cells that show <paramref name="value"/>; only a number is an addend.</summary>
+        public void Add(string code, object? value, int cells)
+        {
+            if (cells > 0 && AddendOf(value) is { } addend)
+            {
+                Add(code, addend * cells, cells);
+            }
+        }
+
+        /// <summary>A sum of <paramref name="cells"/> addends.</summary>
+        public void Add(string code, decimal sum, int cells)
+        {
+            var known = _columns.GetValueOrDefault(code);
+            _columns[code] = new ColumnTotalDto((known?.Sum ?? 0) + sum, (known?.Count ?? 0) + cells);
+        }
+
+        /// <summary>The sums, without trailing zeros.</summary>
+        public Dictionary<string, ColumnTotalDto> Columns()
+            => _columns.ToDictionary(
+                c => c.Key, c => c.Value with { Sum = CompactTableSliceDto.Normalize(c.Value.Sum) }, StringComparer.Ordinal);
+    }
 }

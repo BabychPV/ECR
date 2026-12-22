@@ -4,6 +4,7 @@ import type { CreateRowRequest, RowKeyResponse } from '@/api/types';
 import { hasText, t } from '@/shared/i18n';
 import { showApiError, showErrorText } from '@/shared/ui/notify';
 import { denyText } from './permissions';
+import { refreshAfterDataChange } from './refreshAfterDataChange';
 import { followRecalculation } from './useCellPatch';
 
 /**
@@ -77,8 +78,8 @@ export function addRowRetryDelayMs(failureCount: number, error: unknown): number
 export function useAddRow(
   documentId: number,
   tableInstanceId: number,
-  onAdded: () => void,
-  periodKey?: number,
+  onAdded: (rowKey: string) => void,
+  periodKey: number,
 ) {
   const queryClient = useQueryClient();
 
@@ -91,11 +92,12 @@ export function useAddRow(
     // ✎ SHEETNAME (debt 09.11): a new row with a SHEETNAME() column gets a formula task - the grid follows it
     // by the same path as after PATCH/delete (`followRecalculation`), and updates the slice when the name is computed.
     onSuccess: (response) => {
+      void refreshAfterDataChange(queryClient, documentId, { kind: 'input', periodKey });
       const jobId = response.recalculationJobId;
-      if (periodKey !== undefined && typeof jobId === 'string' && jobId.length > 0) {
+      if (typeof jobId === 'string' && jobId.length > 0) {
         followRecalculation(queryClient, jobId, documentId, periodKey);
       }
-      onAdded();
+      onAdded(response.rowKey);
     },
     retry: shouldRetryAddRow,
     retryDelay: addRowRetryDelayMs,

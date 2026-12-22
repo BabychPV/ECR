@@ -686,6 +686,13 @@ public sealed partial class RecalculationJob(
                     var step = periods[0];
                     if (await ParkCoveredAsync(request, step, ct).ConfigureAwait(false) > 0)
                     {
+                        // PR5 AC-5: the in-place step took the source states from the press memo (month 1); the parked job brings a
+                        // newer source write (ForgetForeignData) - the step records the states it calculates with, read again.
+                        if (shared is not null && request.DocumentId > 0)
+                        {
+                            sourceStates = await SourceStatesAsync(request, ct).ConfigureAwait(false);
+                        }
+
                         awaitingOpen.Clear();
                         refused = await RefusedPeriodsAsync(docRequest, ct, awaitingOpen, submittedChanges).ConfigureAwait(false);
                         periods = await ScopePeriodsAsync(docRequest, refused, ct).ConfigureAwait(false);
@@ -2292,9 +2299,9 @@ public sealed partial class RecalculationJob(
             result.AddRange(ofYear.Where(i => candidates.Contains(i.PeriodKeyValue)));
         }
 
-        // ✎ Огляд #1337 (AC-R2): стеля — після фільтра кандидатів, як доти (запит року без стелі: пар «період × таблиця»
-        // не більше 12 × таблиць шаблону), інакше стеля на весь рік обрізала б пізні місяці.
-        return [.. result.Take(MaxBindings)];
+        // fx-recalc-owner-readers-cut: no ceiling here - a silent cut dropped the late pairs (period x table of the year are
+        // at most 12 x the tables of the template).
+        return result;
     }
 
     /// <summary>✎ Огляд #1337 (AC-R2): ключі періодів року проєкту — один запит маршрутизатора на (проєкт, рік) за виконання.</summary>
@@ -2337,7 +2344,6 @@ public sealed partial class RecalculationJob(
                 .Where(t => !t.IsDeleted
                             && db.SheetDefs.Any(s => s.Id == t.SheetDefId && s.TemplateVersionId == templateVersionId))
                 .OrderBy(t => t.Id)
-                .Take(MaxBindings)
                 .ToListAsync(token);
         }
 
@@ -2375,7 +2381,6 @@ public sealed partial class RecalculationJob(
             .OrderBy(b => b.TableDefId)
             .ThenBy(b => b.ColumnDefId)
             .ThenBy(b => b.MethodologyId)
-            .Take(MaxBindings)
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
@@ -2397,7 +2402,6 @@ public sealed partial class RecalculationJob(
                          .Select(a => new { a.ColumnDefId, a.Alias })
                          .OrderBy(a => a.ColumnDefId)
                          .ThenBy(a => a.Alias)
-                         .Take(MaxBindings)
                          .ToListAsync(ct)
                          .ConfigureAwait(false))
             {
@@ -2982,11 +2986,9 @@ public sealed partial class RecalculationJob(
             return scopesQuery
                 .Select(i => i.PeriodKeyValue)
                 .Distinct()
-                // За зростанням ДО стелі: на межі беруться найраніші періоди —
-                // ті, від яких рахуються наступні (`[Period:-1]`), — а не
-                // довільні (EF 10102).
+                // Ascending: the earliest periods first - the following ones are computed from them (`[Period:-1]`).
+                // fx-recalc-owner-readers-cut: every period of the scope, no silent cut.
                 .OrderBy(key => key)
-                .Take(MaxBindings)
                 .ToListAsync(ct);
         }
 
@@ -3024,15 +3026,21 @@ public sealed partial class RecalculationJob(
     {
         ArgumentNullException.ThrowIfNull(db);
         ArgumentNullException.ThrowIfNull(tableDefIds);
-        var ids = tableDefIds.Distinct().ToList();
-        var pairs = await db.CalculationBindings
-            .AsNoTracking()
-            .Where(b => b.IsActive && ids.Contains(b.TableDefId))
-            .Select(b => new { b.TableDefId, b.MethodologyId })
-            .Distinct()
-            .OrderBy(p => p.TableDefId).ThenBy(p => p.MethodologyId)
-            .Take(MaxBindings + 1)
-            .ToListAsync(ct)
+        var ids = tableDefIds.Distinct().Order().ToList();
+
+        // PR5 AC-7: once per press, not per month (a whole-document press is one job).
+        var pairs = await CalculationJobCache.SharedReadAsync(
+                "binding-pairs:" + string.Join(',', ids),
+                async () => (IReadOnlyList<BindingRow>)[.. (await db.CalculationBindings
+                    .AsNoTracking()
+                    .Where(b => b.IsActive && ids.Contains(b.TableDefId))
+                    .Select(b => new { b.TableDefId, b.MethodologyId })
+                    .Distinct()
+                    .OrderBy(p => p.TableDefId).ThenBy(p => p.MethodologyId)
+                    .Take(MaxBindings + 1)
+                    .ToListAsync(ct)
+                    .ConfigureAwait(false)).Select(p => new BindingRow(p.TableDefId, p.MethodologyId))],
+                ct)
             .ConfigureAwait(false);
         if (pairs.Count > MaxBindings)
         {
@@ -3040,7 +3048,7 @@ public sealed partial class RecalculationJob(
                 $"More than {MaxBindings} 'table x methodology' pairs in the run: the run does not silently truncate bindings.");
         }
 
-        return [.. pairs.Select(p => new BindingRow(p.TableDefId, p.MethodologyId))];
+        return [.. pairs];
     }
 
     /// <summary>
@@ -3122,7 +3130,6 @@ public sealed partial class RecalculationJob(
                         && scopeKeys.Contains(i.PeriodKeyValue))
             .OrderBy(i => i.PeriodKeyValue)
             .ThenBy(i => i.Id)
-            .Take(MaxBindings)
             .Select(i => new InstanceRow(
                 i.Id, i.TableDefId, i.PeriodKeyValue,
                 db.TableDefs.Where(td => td.Id == i.TableDefId).Select(td => td.SheetDefId).FirstOrDefault()))
@@ -3330,14 +3337,17 @@ public sealed partial class RecalculationJob(
             return;
         }
 
-        var defIds = active.Select(i => i.TableDefId).Distinct().ToList();
-        var codeById = await db.TableDefs
-            .AsNoTracking()
-            .Where(t => defIds.Contains(t.Id))
-            .OrderBy(t => t.Id)
-            .Select(t => new { t.Id, t.Code })
-            .Take(MaxBindings)
-            .ToDictionaryAsync(t => t.Id, t => t.Code, ct)
+        var defIds = active.Select(i => i.TableDefId).Distinct().Order().ToList();
+        var codeById = await CalculationJobCache.SharedReadAsync(
+                "table-codes:" + string.Join(',', defIds),
+                async () => (IReadOnlyDictionary<int, string>)await db.TableDefs
+                    .AsNoTracking()
+                    .Where(t => defIds.Contains(t.Id))
+                    .OrderBy(t => t.Id)
+                    .Select(t => new { t.Id, t.Code })
+                    .ToDictionaryAsync(t => t.Id, t => t.Code, ct)
+                    .ConfigureAwait(false),
+                ct)
             .ConfigureAwait(false);
 
         var store = new ScriptRuntimeStore(db);

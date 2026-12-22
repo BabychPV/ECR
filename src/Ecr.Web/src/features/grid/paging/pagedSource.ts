@@ -44,6 +44,17 @@ export function composeSlice(frame: SliceFrame, pages: ReadonlyMap<number, Slice
   return withPageMaps(frame, [...pages.values()], rows);
 }
 
+/**
+ * The view of a server query: rows in ITS order (`rowKey`s), each from any loaded page, `PlaceholderRow` where the row is not loaded.
+ * Later pages win, so the view's own go last.
+ */
+export function composeView(frame: SliceFrame, order: readonly string[], pages: readonly SlicePage[]): TableSliceDto {
+  const loaded = new Map<string, RowDto>();
+  for (const page of pages) for (const row of page.slice.rows) loaded.set(row.rowKey, row);
+
+  return withPageMaps(frame, pages, order.map((rowKey) => loaded.get(rowKey) ?? PlaceholderRow));
+}
+
 /** Positions of the rows of a slice built by `loadedSliceOf` (rows read by key have none). */
 const positions = new WeakMap<TableSliceDto, ReadonlyMap<string, number>>();
 

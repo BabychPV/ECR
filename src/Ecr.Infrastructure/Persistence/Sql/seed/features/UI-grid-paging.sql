@@ -3,6 +3,24 @@ INSERT INTO #I18N ([Key], Lang, Val)
 SELECT v.[Key], v.Lang, v.Val
   FROM (VALUES
     (N'grid.rowLoading', N'ru', N'Строка загружается — её можно будет изменить, как только она появится.'),
+    (N'grid.pasteLoading', N'ru', N'Загружаются строки для вставки…'),
+    (N'grid.pasteLoading', N'kz', N'Кірістіруге арналған жолдар жүктелуде…'),
+    (N'grid.query.applying', N'ru', N'Фильтр применяется…'),
+    (N'grid.query.applying', N'kz', N'Сүзгі қолданылуда…'),
+    (N'grid.query.columnGone', N'ru', N'Условие снято: колонка вам больше не видна ({columns}).'),
+    (N'grid.query.columnGone', N'kz', N'Шарт алынды: баған сізге енді көрінбейді ({columns}).'),
+    (N'grid.query.notApplied', N'ru', N'Фильтр не применён, показаны все строки'),
+    (N'grid.query.notApplied', N'kz', N'Сүзгі қолданылмады, барлық жолдар көрсетілген'),
+    (N'grid.query.retry', N'ru', N'Повторить'),
+    (N'grid.query.retry', N'kz', N'Қайталау'),
+    (N'grid.query.searchValue', N'ru', N'Поиск значения'),
+    (N'grid.query.searchValue', N'kz', N'Мәнді іздеу'),
+    (N'grid.rowUnnamed', N'ru', N'без названия (…{mark})'),
+    (N'grid.rowUnnamed', N'kz', N'атауы жоқ (…{mark})'),
+    (N'grid.totalsLoading', N'ru', N'Итоги загружаются'),
+    (N'grid.totalsLoading', N'kz', N'Қорытындылар жүктелуде'),
+    (N'grid.totalsUnavailable', N'ru', N'Итоги недоступны'),
+    (N'grid.totalsUnavailable', N'kz', N'Қорытындылар қолжетімсіз'),
     (N'grid.rowLoading', N'kz', N'Жол жүктелуде — ол пайда болғанда оны өзгертуге болады.')
        ) AS v ([Key], Lang, Val)
 OPTION (RECOMPILE);
@@ -13,7 +31,16 @@ GO
 INSERT INTO #UiEn ([Key], Lang, Val, Scope)
 SELECT v.[Key], v.Lang, v.Val, v.Scope
   FROM (VALUES
-    (N'grid.rowLoading', N'en', N'This row is loading — you can change it as soon as it appears.', 1)
+    (N'grid.rowLoading', N'en', N'This row is loading — you can change it as soon as it appears.', 1),
+    (N'grid.pasteLoading', N'en', N'Loading the rows for the paste…', 1),
+    (N'grid.query.applying', N'en', N'Applying the filter…', 1),
+    (N'grid.query.columnGone', N'en', N'Condition removed: you can no longer see this column ({columns}).', 1),
+    (N'grid.query.notApplied', N'en', N'Filter not applied, all rows are shown', 1),
+    (N'grid.query.retry', N'en', N'Retry', 1),
+    (N'grid.query.searchValue', N'en', N'Search a value', 1),
+    (N'grid.rowUnnamed', N'en', N'unnamed (…{mark})', 1),
+    (N'grid.totalsLoading', N'en', N'Totals are loading', 1),
+    (N'grid.totalsUnavailable', N'en', N'Totals are unavailable', 1)
        ) AS v ([Key], Lang, Val, Scope)
 OPTION (RECOMPILE);
 GO

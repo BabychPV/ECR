@@ -9581,6 +9581,87 @@ export interface paths {
         };
         trace?: never;
     };
+    "/api/v1/documents/{documentId}/tables/{tableInstanceId}/columns/{code}/distinct": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Values of one column for the set filter list: the first N by count (N = `Documents:Paging:DistinctCap`),
+         *     `truncated` and `totalDistinct` (M) for the note «showing N of M, refine by search».
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Document. */
+                    documentId: number;
+                    /** @description Table instance. */
+                    tableInstanceId: number;
+                    /** @description Column code. */
+                    code: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ColumnDistinctDto"];
+                        "text/json": components["schemas"]["ColumnDistinctDto"];
+                        "text/plain": components["schemas"]["ColumnDistinctDto"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/documents/{documentId}/tables/{tableInstanceId}/compact": {
         parameters: {
             query?: never;
@@ -9657,6 +9738,95 @@ export interface paths {
         };
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/documents/{documentId}/tables/{tableInstanceId}/query": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * One «Apply»: the whole table filtered and sorted with the #1415 semantics; the client keeps the order until
+         *     «Refresh». POST keeps the filter values out of URLs.
+         * @description 422 `err.ECR-REQ-0422.`: `tableQueryColumn` - a condition names a column the reader does not see;
+         *     `tableQueryInvalid` - an empty item, an operator the column does not have, an unknown direction;
+         *     `tableQueryTooLarge` - more filters, sort levels or values than `Documents:Paging` allows.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Document. */
+                    documentId: number;
+                    /** @description Table instance. */
+                    tableInstanceId: number;
+                };
+                cookie?: never;
+            };
+            /** @description Cancellation. */
+            requestBody: {
+                content: {
+                    "application/*+json": components["schemas"]["TableViewQuery"];
+                    "application/json": components["schemas"]["TableViewQuery"];
+                    "text/json": components["schemas"]["TableViewQuery"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["TableQueryResultDto"];
+                        "text/json": components["schemas"]["TableQueryResultDto"];
+                        "text/plain": components["schemas"]["TableQueryResultDto"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
         delete?: never;
         options?: never;
         head?: never;
@@ -44676,6 +44846,27 @@ export interface components {
              */
             templateVersionId: number;
         };
+        /**
+         * @description Set filter list of one column (`GET …/columns/{code}/distinct`, owner decision 21.12): the first
+         *     int ColumnDistinctDto.Cap values by count; with bool ColumnDistinctDto.Truncated the list shows «showing N of M, refine by search»
+         *     (`grid.query.distinctTruncated`).
+         */
+        ColumnDistinctDto: {
+            /**
+             * Format: int32
+             * @description The cap (N), from `Documents:Paging:DistinctCap`.
+             */
+            cap: number;
+            /**
+             * Format: int32
+             * @description Distinct values in all (M).
+             */
+            totalDistinct: number;
+            /** @description There are more distinct values than int ColumnDistinctDto.Cap. */
+            truncated: boolean;
+            /** @description Values, most frequent first. */
+            values: components["schemas"]["DistinctValueDto"][];
+        };
         /** @description Опис колонки для клієнта. */
         ColumnDto: {
             calculatedBy?: null | components["schemas"]["ColumnMethodologyDto"][];
@@ -46479,6 +46670,18 @@ export interface components {
              * @description Зсув у тексті виразу.
              */
             position: number;
+        };
+        /** @description One value of the set filter list. */
+        DistinctValueDto: {
+            /**
+             * Format: int32
+             * @description Data rows holding it.
+             */
+            count: number;
+            /** @description Lookup entry label in the reader's language; `null` for other columns and for blank. */
+            label: null | string;
+            /** @description Value as the filter sends it back (`''` - blank; lookup - entry id). */
+            value: string;
         };
         /**
          * @description ✎ P-1129-ACCESS: режим доступу до документів проєкту (`doc.Project.DocumentAccessMode`).
@@ -48881,6 +49084,21 @@ export interface components {
             /** @description SID AD-групи. */
             sid: string;
         };
+        /** @description «k of n» of one group row. */
+        GroupCountDto: {
+            /** @description Group row. */
+            rowKey: string;
+            /**
+             * Format: int32
+             * @description Data rows of its subtree that match.
+             */
+            shown: number;
+            /**
+             * Format: int32
+             * @description Data rows of its subtree.
+             */
+            total: number;
+        };
         /** @description Наслідок призначення ролі групі. */
         GroupRoleAssignedResult: {
             /**
@@ -50711,6 +50929,7 @@ export interface components {
              * @description Попередня чинна; `null` — перша версія.
              */
             previousVersionId: null | number;
+            recalculation?: null | components["schemas"]["PublishRecalculationOutcome"];
             /**
              * @description Попередження публікації — те, що не валить її, але має бути
              *     показане (№05 §7): оголошений і невжитий аргумент.
@@ -54910,6 +55129,29 @@ export interface components {
             /** @description Токен чернетки, яку публікують. */
             rowVersion: string;
         };
+        /**
+         * @description What the recalculation after a methodology publish queued (fx-publish-failed-run-counts AC-2): shown to the publisher
+         *     with the results diff, so a failure to queue is not only a log line.
+         */
+        PublishRecalculationOutcome: {
+            /** @description The candidates could not be read at all: nothing was queued and the count is unknown. */
+            failed: boolean;
+            /**
+             * Format: int32
+             * @description Document periods whose enqueue failed — to be recalculated manually.
+             */
+            failedPeriods: number;
+            /**
+             * Format: int32
+             * @description Queued jobs, one per document and year.
+             */
+            queuedJobs: number;
+            /**
+             * Format: int32
+             * @description Document periods queued for recalculation (closed periods and approved sheets are not).
+             */
+            queuedPeriods: number;
+        };
         /** @description Запит на публікацію чернетки опису. */
         PublishRegistryDefinitionRequest: {
             /** @description Версія чернетки, яку публікують. */
@@ -54951,6 +55193,30 @@ export interface components {
             code: null | string;
             /** @description Причина (обов'язкова; іде в журнал безпеки). */
             reason: null | string;
+        };
+        /**
+         * @description One filter condition of the table view (doc-server-paging §2). Same shape and meaning as the client engine's
+         *     `QueryFilter` (`features/grid/tableQuery.ts`, #1415): the golden fixture
+         *     `tests/fixtures/table-query-matrix.json` holds both engines to one result.
+         */
+        QueryFilter: {
+            /** @description Column code. */
+            col: string;
+            /** @description Operator: `eq ne lt le gt ge between contains equals startsWith in inPeriod empty notEmpty`. */
+            op: string;
+            /** @description First operand. */
+            v?: null | string;
+            /** @description Second operand (`between`). */
+            v2?: null | string;
+            /** @description Values of `in` (lookup id / `true` / `false` / `''` for blank). */
+            vs?: null | string[];
+        };
+        /** @description One sort level of the table view. */
+        QuerySort: {
+            /** @description Column code. */
+            col: string;
+            /** @description `asc` or `desc`. */
+            dir: string;
         };
         /** @description Стан збору сутності. */
         RawCollectionStatus: {
@@ -57363,6 +57629,7 @@ export interface components {
         /** @description Рядок у відповіді на запис/читання через цей обробник. */
         RowDefDto: {
             calculationRole?: components["schemas"]["RowCalculationRole"];
+            calculationTarget?: null | string;
             cellDefaults?: null | {
                 [key: string]: string;
             };
@@ -58151,6 +58418,8 @@ export interface components {
         /** @description Налаштування рядка фіксованої таблиці чернетки (`W5.2`). */
         SaveRowDefRequest: {
             calculationRole?: null | components["schemas"]["RowCalculationRole"];
+            /** @description Short formula target of a calculated row (`&lt;ns&gt;_&lt;table&gt;_&lt;target&gt;`); `""` - remove; `null` - keep. */
+            calculationTarget?: null | string;
             /**
              * @description ✎ B175: значення комірок рядка за замовчуванням, код колонки → текст (Lookup — код запису; `""` — прибрати
              *     дефолт колонки). `null` — не чіпати наявні; `{}` — прибрати всі.
@@ -58275,6 +58544,8 @@ export interface components {
             ordinal: null | number;
             /** @description Спосіб формування рядків. */
             rowMode: components["schemas"]["TableRowMode"];
+            /** @description Read as a source, an all-zero input month gives zero calculated results; `null` - keep (a new table: off). */
+            zeroInputMonthGivesZeroResults?: null | boolean;
         };
         /** @description Налаштування зв'язку між таблицями (`ФВ-2.12`). */
         SaveTableRelationRequest: {
@@ -61204,6 +61475,8 @@ export interface components {
             rowMode: components["schemas"]["TableRowMode"];
             /** @description Рядки таблиці в порядку `Ordinal`. */
             rows: components["schemas"]["TemplateRowDto"][];
+            /** @description Read as a source, an all-zero input month gives zero calculated results. */
+            zeroInputMonthGivesZeroResults?: boolean;
         };
         /**
          * @description Розкладка таблиці: як періоди лягають на структуру.
@@ -61232,6 +61505,28 @@ export interface components {
              * @description `clamp(floor(CellBudget / visible columns), MinRows, MaxRows)`.
              */
             pageRows: number;
+        };
+        /**
+         * @description Result of one «Apply» on the server (`POST …/tables/{id}/query`, doc-server-paging §2): the view's row keys in
+         *     display order. The client keeps them fixed until «Refresh» and loads the rows by key.
+         */
+        TableQueryResultDto: {
+            /** @description «k of n» of every group row. */
+            groups: components["schemas"]["GroupCountDto"][];
+            /**
+             * Format: int32
+             * @description Shown data rows.
+             */
+            matched: number;
+            /** @description Row keys in display order (data rows that match, their groups and structural rows). */
+            rowKeys: string[];
+            /**
+             * Format: int32
+             * @description All data rows.
+             */
+            total: number;
+            /** @description Opaque id of this result (cache key of the view's pages); the same order, the same token. */
+            viewToken: string;
         };
         /**
          * @description Зв'язок між таблицями версії, як його бачить редактор (`ФВ-2.12`,
@@ -61477,8 +61772,19 @@ export interface components {
              * @description Rows in the table.
              */
             totalRows: number;
-            /** @description Highest row version read (base64, like `RowDto.RowVersion`): own edits at or below it are included. */
-            watermark: string;
+            /**
+             * @description Every edit with a row version (base64, like `RowDto.RowVersion`) at or below it is in the sums, none above it is.
+             *     `null` - NOT settled: the table kept changing, or another transaction was open, while the totals were read. Such sums
+             *     are approximate: do not add own deltas to them, do not replace settled totals by them, ask again.
+             */
+            watermark: null | string;
+        };
+        /** @description Filters and sort levels of one «Apply». */
+        TableViewQuery: {
+            /** @description Conditions, all must hold. */
+            filters: components["schemas"]["QueryFilter"][];
+            /** @description Sort levels, first one first. */
+            sort: components["schemas"]["QuerySort"][];
         };
         /** @description Картка шаблону. */
         TemplateCard: {
@@ -62225,6 +62531,7 @@ export interface components {
         /** @description Рядок таблиці. */
         TemplatePackageRowDto: {
             calculationRole?: null | components["schemas"]["RowCalculationRole"];
+            calculationTarget?: null | string;
             cellDefaults: null | {
                 [key: string]: string;
             };
@@ -62305,6 +62612,7 @@ export interface components {
             rows: components["schemas"]["TemplatePackageRowDto"][];
             storageMode: components["schemas"]["CellStorageMode"];
             validationRules: components["schemas"]["TemplatePackageValidationRuleDto"][];
+            zeroInputMonthGivesZeroResults?: null | boolean;
         };
         /** @description Таблиця версії за кодами. */
         TemplatePackageTableRefDto: {
@@ -62377,6 +62685,8 @@ export interface components {
             allowManualOverride?: boolean;
             /** @description ✎ no-hardcode PR11: роль рядка в розрахунку таблиці «місяці в колонках». */
             calculationRole?: components["schemas"]["RowCalculationRole"];
+            /** @description Short formula target of a calculated row; `null` - only the full row key addresses it. */
+            calculationTarget?: null | string;
             /** @description ✎ no-hardcode-templates: імена, які рядок дає як запасне джерело, → пріоритет; `null` — немає. */
             exportAliases?: null | {
                 [key: string]: number;

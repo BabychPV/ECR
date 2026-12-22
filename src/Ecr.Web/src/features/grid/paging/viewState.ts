@@ -1,7 +1,7 @@
 import type { QueryClient } from '@tanstack/react-query';
 import { queryKeys } from '@/api/queryKeys';
 import type { TableSliceDto } from '@/api/types';
-import { countNonMatching, type QueryContext, type TableQuery } from '../tableQuery';
+import { nonMatchingKeys, type QueryContext, type TableQuery } from '../tableQuery';
 import type { SliceAddress } from './pageCache';
 
 /**
@@ -32,7 +32,10 @@ export function mergeHatch(client: QueryClient, at: SliceAddress, queryHash: str
     else hatch.add(rowKey);
   }
   const next: ViewState = { ...current, hatch };
-  client.setQueryData(queryKeys.slices.view(at.tableInstanceId, at.periodKey, queryHash), next);
+  const queryKey = queryKeys.slices.view(at.tableInstanceId, at.periodKey, queryHash);
+  // Nobody observes the entry: without this it would be collected after five minutes of a view still on the screen.
+  client.getQueryCache().build(client, { queryKey, gcTime: Infinity });
+  client.setQueryData(queryKey, next);
 
   return next;
 }
@@ -57,9 +60,11 @@ export function hatchAfterEdit(
   context: QueryContext = {},
 ): ViewState {
   const loaded = new Set(slice.rows.map((row) => row.rowKey));
+  const asked = [...rowKeys];
+  const stale = nonMatchingKeys(slice, asked, query, context);
   const verdicts = new Map<string, boolean>();
-  for (const rowKey of rowKeys) {
-    if (loaded.has(rowKey)) verdicts.set(rowKey, countNonMatching(slice, [rowKey], query, context) === 0);
+  for (const rowKey of asked) {
+    if (loaded.has(rowKey)) verdicts.set(rowKey, !stale.has(rowKey));
   }
 
   return mergeHatch(client, at, queryHash, verdicts);

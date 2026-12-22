@@ -137,6 +137,7 @@ public sealed class GetTemplateStructureHandler(
             ],
             CellFormulas = [.. CellFormulasOf(table)],
             RowExclusion = TableRowExclusionDto.Of(table),
+            ZeroInputMonthGivesZeroResults = table.ZeroInputMonthGivesZeroResults,
         };
     }
 
@@ -217,6 +218,7 @@ public sealed class GetTemplateStructureHandler(
             ExportName = row.ExportName,
             ExportAliases = row.ExportAliases.Count == 0 ? null : row.ExportAliases,
             CalculationRole = row.CalculationRole,
+            CalculationTarget = row.CalculationTarget,
         };
     }
 }

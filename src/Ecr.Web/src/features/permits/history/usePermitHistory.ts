@@ -1,10 +1,9 @@
-import { useMutation, useQuery, useQueryClient, type QueryClient, type UseQueryResult } from '@tanstack/react-query';
-import { queryKeys } from '@/api/queryKeys';
+import { useMutation, useQueryClient, type QueryClient } from '@tanstack/react-query';
+import { refreshAfterDataChange } from '@/features/grid/refreshAfterDataChange';
 import { invalidateSlices } from '@/features/grid/sliceCache';
 import {
   addHeaderPermit,
   addRowPermit,
-  getPermitHistory,
   permitHistoryKey,
   saveCellSplits,
   undoHeaderPermit,
@@ -12,25 +11,11 @@ import {
   type AddHeaderPermitRequest,
   type AddRowPermitRequest,
   type UndoHeaderPermitRequest,
-  type DocumentPermitHistory,
   type SaveCellSplitsRequest,
   type UndoRowPermitRequest,
 } from './api';
 
-/**
- * Feature (j) P3: the document's permit history for the period (one request for every grid of the page — same key).
- */
-export function usePermitHistory(
-  documentId: number,
-  periodKey: number,
-  enabled = true,
-): UseQueryResult<DocumentPermitHistory> {
-  return useQuery({
-    queryKey: permitHistoryKey(documentId, periodKey),
-    queryFn: () => getPermitHistory(documentId, periodKey),
-    enabled,
-  });
-}
+export { usePermitHistory } from './permitHistoryRead';
 
 /**
  * After a permit is added/undone or a month is split: the history, the cell values (the split writes the total), the
@@ -43,7 +28,7 @@ export async function refreshAfterPermitChange(
   periodKey: number,
 ): Promise<void> {
   await Promise.all([
-    queryClient.invalidateQueries({ queryKey: queryKeys.document.ofDocument(documentId) }),
+    refreshAfterDataChange(queryClient, documentId, { kind: 'document' }),
     // ⛔ W-5 (audit 2026-11): targeted (`CL-02`/`C1-01`) — the visible slices of the document for the period are
     // refetched; hidden mounted grids («one table» mode) and the rest only become stale (read again when shown/mounted).
     // `slices.all()` refetched every mounted grid (on Land up to 5.8 MB each).

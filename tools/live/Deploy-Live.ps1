@@ -385,6 +385,9 @@ function Step-Migrate {
 }
 function Invoke-Setup([int]$n) {
     Assert-AppOff; if (Test-PortListen $W.SetupPort) { throw "setup port $($W.SetupPort) busy" }
+    # fx-recalc-queue-mode-fail-closed (MED-1): the seed start states its queue mode explicitly - Quartz, so this short
+    # process never takes jobs from the database queue of the target (live itself is started with Database by Start-LiveApp).
+    $env:ECR_Jobs__Queue__Mode = 'Quartz'
     Invoke-Heavy { $t = Get-Date; Push-Location $Worktree; try { & $Shell -NoProfile -ExecutionPolicy Bypass -File tools\setup-dev-db.ps1 -Server $W.Server -Database $W.Db -Upgrade -AppPort $W.SetupPort -StartupTimeoutSec 300 2>&1 | Out-File "$($W.Out)\setup-upgrade-$n.txt" -Encoding utf8; $rc = $LASTEXITCODE } finally { Pop-Location }
         Log "setup -Upgrade #$n rc $rc $([int]((Get-Date)-$t).TotalSeconds) s"; if ($rc) { throw "setup -Upgrade failed (see $($W.Out)\setup-upgrade-$n.txt)" } }
     if (Test-PortListen $W.SetupPort) { throw 'setup left an app running' }

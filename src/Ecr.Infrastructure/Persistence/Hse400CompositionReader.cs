@@ -73,15 +73,24 @@ public sealed class Hse400CompositionReader(
                     where !s.IsDeleted
                     join d in db.TableDefs.AsNoTracking() on s.Id equals d.SheetDefId
                     where readable.Contains(d.Id)
-                    select new { d.Id, d.Code, YearLayout = v.Layout == TemplateLayout.YearWithMonthColumns })
+                    select new { d.Id, d.Code, YearLayout = v.Layout == TemplateLayout.YearWithMonthColumns, d.ZeroInputMonthGivesZeroResults })
                 .ToListAsync(ct);
         }, ct).ConfigureAwait(false);
 
         var streamByTable = new Dictionary<int, string>();
         var yearLayoutTables = new HashSet<int>();
+
+        // integ-source-doc-reader-generic: tables whose all-zero input month gives zero results (TableDef data, not a rule for
+        // every source template).
+        var zeroMonthTables = new HashSet<int>();
         foreach (var table in allTables)
         {
             streamByTable[table.Id] = table.Code;
+            if (table.ZeroInputMonthGivesZeroResults)
+            {
+                zeroMonthTables.Add(table.Id);
+            }
+
             if (table.YearLayout)
             {
                 yearLayoutTables.Add(table.Id);
@@ -230,7 +239,7 @@ public sealed class Hse400CompositionReader(
                 rowCount,
                 rowStamp ?? [],
                 rowSum,
-                streamByTable,
+                streamByTable.ToDictionary(t => t.Key, t => zeroMonthTables.Contains(t.Key) ? $"{t.Value}|zero-month" : t.Value),
                 rowDefs.Select(r => (r.TableDefId, r.RowKeyValue, r.Ordinal, ExportOf(r.ExportName, r.ExportAliasesJson))),
                 monthColumns.Select(c => (c.Id, c.TableDefId, c.Code, (int)c.Month)),
                 currentRuns,
@@ -243,18 +252,29 @@ public sealed class Hse400CompositionReader(
 
         var tableRows = await db.TableRows.AsNoTracking()
             .Where(r => periodKeys.Contains(r.PeriodKeyValue) && instanceIds.Contains(r.TableInstanceId) && !r.IsDeleted)
-            .Select(r => new { r.Id, r.TableInstanceId, r.RowKeyValue })
+            .Select(r => new { r.Id, r.PeriodKeyValue, r.TableInstanceId, r.RowKeyValue })
             .ToListAsync(ct).ConfigureAwait(false);
         var rowById = tableRows.ToDictionary(r => r.Id);
 
-        var cells = await db.CellValues.AsNoTracking()
-            .Where(c => periodKeys.Contains(c.PeriodKeyValue)
-                        && chosenTableIds.Contains(c.TableDefId)
-                        && monthColumnIds.Contains(c.ColumnDefId)
-                        && c.ValueNumeric != null
-                        && !c.IsEmpty)
-            .Select(c => new { c.TableRowId, c.ColumnDefId, Value = c.ValueNumeric!.Value })
-            .ToListAsync(ct).ConfigureAwait(false);
+        // ✎ perf-cellvalue-cross-doc-scan (P1): cells of the CHOSEN instances' rows only, by a seek on the key
+        // (PeriodKey, TableRowId). Before, the filter was only period x table x column: the cells of EVERY document using the same
+        // tables (other projects, older documents) were read and dropped in memory, and there is no TableDefId index - a scan of
+        // doc.CellValue (16.8 M rows on the live copy, a month step 78-255 s). Lists go as one JSON parameter each (OPENJSON, as
+        // the stamp above): no 2100-parameter ceiling, a stable query text; LOOP JOIN - the row list outside, a PK seek inside.
+        List<CellRead> cells = [];
+        if (tableRows.Count > 0 && monthColumnIds.Count > 0)
+        {
+            var rowsJson = System.Text.Json.JsonSerializer.Serialize(tableRows.Select(r => new[] { (long)r.PeriodKeyValue, r.Id }));
+            var columnsJson = System.Text.Json.JsonSerializer.Serialize(monthColumnIds);
+            cells = await db.Database.SqlQuery<CellRead>($"""
+                    SELECT c.TableRowId, c.ColumnDefId, c.ValueNumeric AS Value
+                    FROM OPENJSON({rowsJson}) WITH (PeriodKey int '$[0]', TableRowId bigint '$[1]') AS r
+                    INNER LOOP JOIN [doc].[CellValue] AS c ON c.PeriodKey = r.PeriodKey AND c.TableRowId = r.TableRowId
+                    WHERE c.ColumnDefId IN (SELECT CAST([value] AS int) FROM OPENJSON({columnsJson}))
+                      AND c.ValueNumeric IS NOT NULL
+                      AND c.IsEmpty = 0
+                    """).ToListAsync(ct).ConfigureAwait(false);
+        }
 
         var instanceById = chosen.ToDictionary(i => i.Id);
         var found = new List<(int Year, int TableDefId, int Ordinal, Hse400DocumentCell Cell, long InstanceId)>();
@@ -331,7 +351,7 @@ public sealed class Hse400CompositionReader(
             .ToHashSet();
         foreach (var ((year, tableDefId, month), allZero) in inputMonths)
         {
-            if (!allZero)
+            if (!allZero || !zeroMonthTables.Contains(tableDefId))
             {
                 continue;
             }
@@ -365,7 +385,8 @@ public sealed class Hse400CompositionReader(
             .Where(f => !f.Cell.IsCalculated && !kept.Contains(InputKeyOf(f)))
             .Select(f => new Hse400EmptyMonth(f.Year, f.Cell.Month, f.Cell.Stream))
             .ToHashSet();
-        var emptyMonths = Hse400EmptyMonths.Find(found.Select(f => f.Cell)).Where(m => !conflicted.Contains(m)).ToList();
+        var emptyMonths = Hse400EmptyMonths.Find(found.Where(f => zeroMonthTables.Contains(f.TableDefId)).Select(f => f.Cell))
+            .Where(m => !conflicted.Contains(m)).ToList();
 
         // ✎ no-hardcode-templates PR2: імена показників — з ДАНИХ рядків шаблону (RowDef.ExportName/ExportAliases), однаково
         // для будь-якого шаблону-джерела; склад рядків — версії шаблону документа цього року.
@@ -483,6 +504,9 @@ public sealed class Hse400CompositionReader(
 
     /// <summary>Штамп рядків (<c>COUNT</c>, <c>MAX</c> і сума версій) для відбитка кешу.</summary>
     private sealed record RowStamp(long Cnt, byte[]? MaxVersion, decimal? SumVersion);
+
+    /// <summary>A month cell of a chosen instance's row (composition read).</summary>
+    private sealed record CellRead(long TableRowId, int ColumnDefId, decimal Value);
 
     /// <summary>
     /// Область кешу: сервер + база + шаблон + довідник (інша база чи зв'язка не ділять запису) + ✎ hse400-direct-ref P1:

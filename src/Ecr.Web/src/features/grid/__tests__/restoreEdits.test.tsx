@@ -5,8 +5,10 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import type { JSX, ReactNode } from 'react';
 import { apiFetch, setLoginRedirect } from '@/api/client';
-import { useDocumentPending } from '@/features/grid/autosave';
-import { pendingSlices, putPendingEdit, resetPending } from '@/features/grid/pendingStore';
+import type { TableSliceDto } from '@/api/types';
+import { cancelAutosave, scheduleAutosave, useDocumentPending } from '@/features/grid/autosave';
+import { compactSlice } from '@/features/grid/sliceFetch';
+import { pendingSlices, putPendingEdit, putPendingEdits, resetPending } from '@/features/grid/pendingStore';
 import { LoginPage } from '@/pages/LoginPage';
 import { DocumentPage } from '@/pages/DocumentPage';
 
@@ -23,7 +25,7 @@ import { DocumentPage } from '@/pages/DocumentPage';
  *
  * ⛔ The grid is mocked (`D1-12`, as in the document page suites): `RevoGrid`
  * pulls its own requests and has no bearing on the restore. The slice that the version
- * check reads arrives by the same `GET` as for the grid.
+ * check reads arrives by the same requests as for the grid.
  */
 vi.mock('@/features/grid/SheetTables', () => ({
   SheetTables: (): JSX.Element => <div data-testid="grid-stub" />,
@@ -64,6 +66,22 @@ const STRINGS: Record<string, string> = {
 };
 
 let lang = 0;
+
+interface ServerRow {
+  readonly rowKey: string;
+  readonly rowVersion: string;
+  readonly cells: Record<string, string>;
+  readonly label?: string;
+}
+
+/** Rows the server holds when the document is opened again; `null` - the rows as they were. */
+let serverRows: readonly ServerRow[] | null = null;
+
+/** Rows the server sends with one page; the table is longer - the rest is not loaded. */
+let pageRows = 200;
+
+/** The table read waits for this: a large table on a slow server. */
+let tableRead: Promise<void> = Promise.resolve();
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -127,34 +145,28 @@ function stubServer(meUserId: number, signedIn = false): void {
 
       if (url.includes('/tables/status')) return json([]);
 
-      // Table rows: row versions are checked against them. ✎ Paging: the table is opened (`compact?rows=`) and the rows of the
-      // edits are read by key (`rows/by-keys`) - the restore asks the server, not the cache.
-      const versions: Record<string, string> = { r1: BaseVersion, r2: BaseVersion, r3: ChangedVersion };
+      // Table rows: row versions are checked against them. ✎ Paging: the table is opened (`compact?rows=`, its first page) and the
+      // rows of the edits are read by key (`rows/by-keys`) - the restore asks the server, not the cache, and never the whole table.
+      const rows = (serverRows ?? [
+        { cells: {}, rowKey: 'r1', rowVersion: BaseVersion },
+        { cells: {}, rowKey: 'r2', rowVersion: BaseVersion },
+        { cells: {}, rowKey: 'r3', rowVersion: ChangedVersion },
+      ]).map((row, ordinal) => ({ label: null, ...row, isOrphaned: false, ordinal, rowKind: 'Item' }));
+      const table = { columns: [], tableInstanceId: TableInstanceId, periodKey: PeriodKey, cellPermissions: {}, cellConfirmations: {} };
+      const paging = { totalRows: rows.length, rowsetToken: 't1' };
       if (/\/tables\/\d+\/compact\?rows=\d+$/u.test(url)) {
+        await tableRead;
         return json({
-          columns: [],
-          rows: Object.entries(versions).map(([rowKey, rowVersion], ordinal) => ({
-            cells: {}, isOrphaned: false, label: null, ordinal, rowKey, rowKind: 'Item', rowVersion,
-          })),
-          tableInstanceId: TableInstanceId,
-          periodKey: PeriodKey,
-          cellPermissions: {},
-          cellConfirmations: {},
+          ...compactSlice({ ...table, rows: rows.slice(0, pageRows) } as unknown as TableSliceDto),
+          ...paging,
+          paging: { cellBudget: 0, minRows: 0, maxRows: 2000, pageRows },
         });
       }
-      if (/\/tables\/\d+\/rows\/by-keys$/u.test(url) && init?.method === 'POST') {
-        const keys = (JSON.parse(String(init.body)) as { rowKeys: string[] }).rowKeys;
-        return json({
-          from: null,
-          page: {
-            slice: { columns: [], rows: [], tableInstanceId: TableInstanceId, periodKey: PeriodKey, cellPermissions: {}, cellConfirmations: {} },
-            cellColumns: [],
-            rows: keys.filter((key) => key in versions).map((k) => ({ k, v: versions[k], c: [], t: 'Item' })),
-          },
-          totalRows: 3,
-          rowsetToken: '',
-          rowsetChanged: false,
-        });
+      if (/\/tables\/\d+\/rows\/by-keys$/u.test(url)) {
+        await tableRead;
+        const { rowKeys } = JSON.parse(String(init?.body)) as { rowKeys: string[] };
+        const found = { ...table, rows: rows.filter((row) => rowKeys.includes(row.rowKey)) } as unknown as TableSliceDto;
+        return json({ from: null, page: compactSlice(found), ...paging, rowsetChanged: false });
       }
 
       if (url.includes('/validation')) {
@@ -275,6 +287,9 @@ async function documentShown(): Promise<void> {
 }
 
 beforeEach(() => {
+  serverRows = null;
+  pageRows = 200;
+  tableRead = Promise.resolve();
   setLoginRedirect(() => {});
   window.history.replaceState(null, '', `/documents/${String(DocumentId)}`);
 });
@@ -338,8 +353,11 @@ describe('відновлення незбережених правок післ�
       const conflicts = await screen.findAllByTestId('restore-edits-conflict', {}, { timeout: SettleTimeout });
       expect(conflicts).toHaveLength(1);
       expect(conflicts[0]?.textContent).toContain('r3');
+      expect(conflicts[0]?.textContent).toContain('yours=7');
 
-      // The trail is spent: there is nothing left to show it again with.
+      // ⛔ The trail holds the conflicting value until the person answers; the answer spends it.
+      expect(traceKeys(sessionStorage)).toHaveLength(1);
+      fireEvent.click(screen.getByTestId('grid-conflict-discard'));
       expect(traceKeys(sessionStorage)).toEqual([]);
     },
     SlowEnvTimeout,
@@ -387,6 +405,12 @@ describe('відновлення незбережених правок післ�
       await documentShown();
 
       await screen.findByTestId('notice-restore-edits', {}, { timeout: SettleTimeout });
+
+      // ⛔ The refusal is next to the values, not in the one-line summary that does not show them.
+      expect(screen.queryByRole('button', { name: '⟦document.restoreEdits.discard⟧' })).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: '⟦document.notices.details⟧' }));
+      const values = await screen.findByTestId('restore-edits-values', {}, { timeout: SettleTimeout });
+      expect(values.textContent).toBe('r1 · A: 5\nr2 · B: 6\nr3 · C: 7');
       fireEvent.click(screen.getByRole('button', { name: '⟦document.restoreEdits.discard⟧' }));
 
       await waitFor(() => {
@@ -435,5 +459,292 @@ describe('відновлення незбережених правок післ�
       });
     },
     SettleTimeout,
+  );
+});
+
+/** The owner edits `r1` and leaves the page (reload, another address) before the save is confirmed. */
+function leaveWithUnconfirmedEdit(): void {
+  const { unmount } = renderHook(() => useDocumentPending(DocumentId, Owner), { wrapper });
+  putPendingEdit(TableInstanceId, PeriodKey, {
+    rowKey: 'r1',
+    columnCode: 'A',
+    value: '5',
+    isEmpty: false,
+    baseVersion: BaseVersion,
+  });
+
+  window.dispatchEvent(new Event('beforeunload', { cancelable: true }));
+  window.dispatchEvent(new Event('pagehide'));
+
+  // The page is gone: memory vanishes.
+  unmount();
+  resetPending();
+  cleanup();
+}
+
+describe('fx-e2e-grid-unload-leave: the answer to the last request was seen by nobody', () => {
+  it(
+    'the server did not accept it: the next open in the same tab offers the edit back',
+    async () => {
+      stubServer(Owner, true);
+      leaveWithUnconfirmedEdit();
+
+      show(`/documents/${String(DocumentId)}`);
+      await documentShown();
+
+      const banner = await screen.findByTestId('notice-restore-edits', {}, { timeout: SettleTimeout });
+      expect(banner.textContent).toContain('⟦document.restoreEdits.text (count=1)⟧');
+
+      fireEvent.click(screen.getByRole('button', { name: '⟦document.restoreEdits.apply⟧' }));
+      await screen.findByTestId('notice-restore-result', {}, { timeout: SettleTimeout });
+      expect(pendingSlices().flatMap((slice) => slice.edits.map((edit) => edit.value))).toEqual(['5']);
+      expect(traceKeys(sessionStorage)).toEqual([]);
+    },
+    SlowEnvTimeout,
+  );
+
+  it(
+    'the server accepted it: nothing is offered and the trace is gone',
+    async () => {
+      stubServer(Owner, true);
+      leaveWithUnconfirmedEdit();
+      expect(traceKeys(sessionStorage)).toHaveLength(1);
+
+      serverRows = [{ rowKey: 'r1', rowVersion: 'SAVED=', cells: { A: '5' } }];
+      show(`/documents/${String(DocumentId)}`);
+      await documentShown();
+
+      // ⛔ Mutation: do not compare with the server - the banner offers to restore a value that is already saved.
+      await waitFor(() => expect(traceKeys(sessionStorage)).toEqual([]), { timeout: SettleTimeout });
+      expect(screen.queryByTestId('notice-restore-edits')).toBeNull();
+      expect(pendingSlices()).toHaveLength(0);
+    },
+    SlowEnvTimeout,
+  );
+
+  /** `A=5` goes to the server; before the answer the person types `B=7` in the same row and reloads the page. */
+  async function leaveWithSecondEditInRow(): Promise<void> {
+    const { unmount } = renderHook(() => useDocumentPending(DocumentId, Owner), { wrapper });
+    const edit = { rowKey: 'r1', isEmpty: false, baseVersion: BaseVersion, before: null };
+    putPendingEdit(TableInstanceId, PeriodKey, { ...edit, columnCode: 'A', value: '5' });
+    scheduleAutosave();
+    await waitFor(() =>
+      expect(vi.mocked(fetch).mock.calls.filter(([, init]) => init?.method === 'PATCH')).toHaveLength(1),
+    );
+    putPendingEdit(TableInstanceId, PeriodKey, { ...edit, columnCode: 'B', value: '7' });
+
+    window.dispatchEvent(new Event('beforeunload', { cancelable: true }));
+    window.dispatchEvent(new Event('pagehide'));
+    cancelAutosave();
+    unmount();
+    resetPending();
+    cleanup();
+  }
+
+  async function restore(): Promise<void> {
+    show(`/documents/${String(DocumentId)}`);
+    await documentShown();
+    await screen.findByTestId('notice-restore-edits', {}, { timeout: SettleTimeout });
+    fireEvent.click(screen.getByRole('button', { name: '⟦document.restoreEdits.apply⟧' }));
+    await screen.findByTestId('notice-restore-result', {}, { timeout: SettleTimeout });
+  }
+
+  const pendingValues = (): unknown[] =>
+    pendingSlices().flatMap((slice) => slice.edits.map((edit) => [edit.columnCode, edit.value, edit.baseVersion]));
+
+  it(
+    'the row version was moved by the own save: the second edit of the row is restored, no conflict',
+    async () => {
+      stubServer(Owner, true);
+      await leaveWithSecondEditInRow();
+      serverRows = [{ rowKey: 'r1', rowVersion: 'SAVED=', cells: { A: '5' } }];
+
+      await restore();
+
+      // ⛔ Mutation: compare only versions - a conflict with oneself, and the value is not restored.
+      expect(pendingValues()).toEqual([['B', '7', 'SAVED=']]);
+      expect(traceKeys(sessionStorage)).toEqual([]);
+    },
+    SlowEnvTimeout,
+  );
+
+  it(
+    'someone else changed the cell: both values are shown, the trace waits for the answer, "Keep mine" writes',
+    async () => {
+      stubServer(Owner, true);
+      await leaveWithSecondEditInRow();
+      serverRows = [{ rowKey: 'r1', rowVersion: 'OTHER=', cells: { A: '5', B: '99' } }];
+
+      await restore();
+      expect(pendingValues()).toEqual([]);
+      // ⛔ Mutation: erase the trace after "Restore" - the typed value is gone before anyone has seen it.
+      expect(traceKeys(sessionStorage)).toHaveLength(1);
+
+      fireEvent.click(screen.getByRole('button', { name: '⟦document.notices.details⟧' }));
+      const conflict = await screen.findByTestId('restore-edits-conflict', {}, { timeout: SettleTimeout });
+      expect(conflict.textContent).toContain('yours=7');
+      expect(conflict.textContent).toContain('value=99');
+
+      fireEvent.click(screen.getByTestId('grid-conflict-keep'));
+      expect(pendingValues()).toEqual([['B', '7', 'OTHER=']]);
+      expect(traceKeys(sessionStorage)).toEqual([]);
+    },
+    SlowEnvTimeout,
+  );
+
+  it(
+    'the edited rows are on pages never loaded: read by key, compared, named by the label or told apart by the key - never the whole table',
+    async () => {
+      const named = '0a1b2c3d4e5f60718293a4b5c6d70001';
+      const bare = '0a1b2c3d4e5f60718293a4b5c6d70002';
+      const other = '0a1b2c3d4e5f60718293a4b5c6d70003';
+      const saved = '0a1b2c3d4e5f60718293a4b5c6d70004';
+      stubServer(Owner, true);
+      const { unmount } = renderHook(() => useDocumentPending(DocumentId, Owner), { wrapper });
+      putPendingEdits(
+        TableInstanceId,
+        PeriodKey,
+        [named, bare, other, saved].map((rowKey) => ({ rowKey, columnCode: 'A', value: '7', isEmpty: false, baseVersion: BaseVersion })),
+      );
+      window.dispatchEvent(new Event('beforeunload', { cancelable: true }));
+      window.dispatchEvent(new Event('pagehide'));
+      cancelAutosave();
+      unmount();
+      resetPending();
+      cleanup();
+
+      pageRows = 1;
+      serverRows = [
+        { rowKey: 'r1', rowVersion: BaseVersion, cells: { A: '1' } },
+        { rowKey: named, rowVersion: 'OTHER=', cells: { A: '99' }, label: 'Flare stack' },
+        { rowKey: bare, rowVersion: 'OTHER=', cells: { A: '98' } },
+        { rowKey: other, rowVersion: 'OTHER=', cells: { A: '97' } },
+        { rowKey: saved, rowVersion: 'SAVED=', cells: { A: '7' } },
+      ];
+      await restore();
+      fireEvent.click(screen.getByRole('button', { name: '⟦document.notices.details⟧' }));
+      const conflict = await screen.findByTestId('restore-edits-conflict', {}, { timeout: SettleTimeout });
+
+      // ⛔ Mutation: look only at loaded rows - all four rows are "gone". The saved one is not offered at all.
+      const text = conflict.textContent ?? '';
+      for (const part of ['value=99', 'value=98', 'value=97', 'Flare stack', 'mark=0002', 'mark=0003']) expect(text).toContain(part);
+      expect(text).not.toContain('0004');
+      expect(text).not.toContain(bare);
+      const urls = vi.mocked(fetch).mock.calls.map(([url]) => String(url));
+      expect(urls.some((url) => /\/tables\/\d+(\/compact)?$/u.test(url))).toBe(false);
+    },
+    SlowEnvTimeout,
+  );
+
+  it(
+    'a paste of 640 cells that was saved whole: no banner, nothing is reported as lost',
+    async () => {
+      stubServer(Owner, true);
+      const { unmount } = renderHook(() => useDocumentPending(DocumentId, Owner), { wrapper });
+      const rowKeys = Array.from({ length: 640 }, (_, index) => `p${String(index)}`);
+      putPendingEdits(
+        TableInstanceId,
+        PeriodKey,
+        rowKeys.map((rowKey) => ({ rowKey, columnCode: 'A', value: '5', isEmpty: false, baseVersion: BaseVersion })),
+      );
+      window.dispatchEvent(new Event('beforeunload', { cancelable: true }));
+      window.dispatchEvent(new Event('pagehide'));
+      cancelAutosave();
+      unmount();
+      resetPending();
+      cleanup();
+      expect(traceKeys(sessionStorage)).toHaveLength(1);
+
+      serverRows = rowKeys.map((rowKey) => ({ rowKey, rowVersion: 'SAVED=', cells: { A: '5' } }));
+      show(`/documents/${String(DocumentId)}`);
+      await documentShown();
+
+      // ⛔ Mutation: count what did not fit as lost - "only 0 of 140 changes were kept".
+      await waitFor(() => expect(traceKeys(sessionStorage)).toEqual([]), { timeout: SettleTimeout });
+      expect(screen.queryByTestId('notice-restore-edits')).toBeNull();
+    },
+    SlowEnvTimeout,
+  );
+
+  it(
+    'more values than the trace holds: the one-line notice and the result both say how many were not kept',
+    async () => {
+      stubServer(Owner, true);
+      const { unmount } = renderHook(() => useDocumentPending(DocumentId, Owner), { wrapper });
+      putPendingEdits(
+        TableInstanceId,
+        PeriodKey,
+        Array.from({ length: 5100 }, (_, index) => ({
+          rowKey: `p${String(index)}`,
+          columnCode: 'A',
+          value: '5',
+          isEmpty: false,
+          baseVersion: null,
+        })),
+      );
+      window.dispatchEvent(new Event('beforeunload', { cancelable: true }));
+      window.dispatchEvent(new Event('pagehide'));
+      cancelAutosave();
+      unmount();
+      resetPending();
+      cleanup();
+
+      show(`/documents/${String(DocumentId)}`);
+      await documentShown();
+      const partial = '⟦document.restoreEdits.partial (count=5000, total=5100)⟧';
+
+      // ⛔ Mutation: name it only in the details - "Restore" erases the trace, and 100 values are never mentioned.
+      const offer = await screen.findByTestId('notice-restore-edits', {}, { timeout: SettleTimeout });
+      expect(offer.textContent).toContain(partial);
+      fireEvent.click(screen.getByRole('button', { name: '⟦document.restoreEdits.apply⟧' }));
+      const result = await screen.findByTestId('notice-restore-result', {}, { timeout: SettleTimeout });
+      expect(result.textContent).toContain(partial);
+    },
+    SlowEnvTimeout,
+  );
+
+  it(
+    'the page is left while "Restore" is still reading the table: the trace stays, nothing goes to another document',
+    async () => {
+      stubServer(Owner, true);
+      leaveWithUnconfirmedEdit();
+      show(`/documents/${String(DocumentId)}`);
+      await documentShown();
+      await screen.findByTestId('notice-restore-edits', {}, { timeout: SettleTimeout });
+
+      let answer = (): void => undefined;
+      tableRead = new Promise((resolve) => {
+        answer = resolve;
+      });
+      const reads = (): number => vi.mocked(fetch).mock.calls.filter(([url]) => /\/tables\/\d+/u.test(String(url))).length;
+      const before = reads();
+      fireEvent.click(screen.getByRole('button', { name: '⟦document.restoreEdits.apply⟧' }));
+      await waitFor(() => expect(reads()).toBeGreaterThan(before));
+      cleanup();
+      answer();
+      await new Promise((resolve) => setTimeout(resolve, 50));
+
+      // ⛔ Mutation: do not check after the read - the trace is erased, the edits are in a store nobody shows.
+      expect(traceKeys(sessionStorage)).toHaveLength(1);
+      expect(pendingSlices()).toHaveLength(0);
+    },
+    SlowEnvTimeout,
+  );
+
+  it(
+    'a trace written by the previous client (one key per user) is offered after the update',
+    async () => {
+      stubServer(Owner, true);
+      const edits = [{ rowKey: 'r1', columnCode: 'A', value: '5', isEmpty: false, baseVersion: BaseVersion }];
+      const old = { documentId: DocumentId, count: 1, from: '/', slices: [{ tableInstanceId: TableInstanceId, periodKey: PeriodKey, edits }] };
+      sessionStorage.setItem(`ecr.lostEdits.v2:${String(Owner)}`, JSON.stringify(old));
+
+      await restore();
+
+      // ⛔ Mutation: do not read the old key - an edit that failed during the update is lost after signing in again.
+      expect(pendingValues()).toEqual([['A', '5', BaseVersion]]);
+      expect(traceKeys(sessionStorage)).toEqual([]);
+    },
+    SlowEnvTimeout,
   );
 });

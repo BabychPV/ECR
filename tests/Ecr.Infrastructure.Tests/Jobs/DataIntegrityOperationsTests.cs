@@ -11,8 +11,8 @@ namespace Ecr.Infrastructure.Tests.Jobs;
 
 /// <summary>
 /// integ-data-integrity-invariants (human 20.12): every risky operation the product allows, run through the product's own
-/// switch/deletion/sync code, leaves the integrity invariants true - or, where today's code does not guarantee them (G1, row
-/// deletion), the nightly check shows the violation instead of staying silent.
+/// switch/deletion/sync code, leaves the integrity invariants true - or, where today's code does not guarantee them, the
+/// nightly check shows the violation instead of staying silent.
 /// </summary>
 /// <remarks>
 /// Mutation proof (run locally, not committed): write one result row twice in any scenario - <c>CALC_DUPLICATE_CURRENT_RESULT</c>.
@@ -132,7 +132,7 @@ public sealed class DataIntegrityOperationsTests(SqlServerFixture sql)
     [Fact]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "ФВ-9.11")]
-    public async Task Row_deleted_while_the_period_recalculates_is_reported_until_the_next_recalculation()
+    public async Task Row_deleted_while_the_period_recalculates_is_marked_stale_until_the_next_recalculation()
     {
         var world = await DataIntegrityWorld.ArrangeAsync(sql);
         var run = await world.RunAsync(world.Doc.DocumentId, world.Period, Now.AddHours(-3));
@@ -140,16 +140,27 @@ public sealed class DataIntegrityOperationsTests(SqlServerFixture sql)
         await DataIntegrityInvariantsTests.DeleteRowAsync(world, world.RowKeys[1], Now.AddHours(-2));
         Assert.Null(await world.CompleteAsync(run, Now.AddMinutes(-110)));
 
-        // G1: the row journal is not part of the stale predicate - the check is what makes the gap visible.
+        // fx-stale-on-row-delete (AC-D): the row journal is part of the stale predicate - the numbers of the deleted row are
+        // shown as stale, so the check has no unmarked input change to report (the orphan result stays visible until healed).
+        Assert.True(await StaleAsync(world));
         var findings = await world.FindingsAsync(Now);
         Assert.Contains(findings, f => f.RuleCode == DataIntegrityInvariantChecks.OrphanCurrentResultRule);
-        Assert.Contains(findings, f => f.RuleCode == DataIntegrityInvariantChecks.UnmarkedInputChangeRule);
+        Assert.DoesNotContain(findings, f => f.RuleCode == DataIntegrityInvariantChecks.UnmarkedInputChangeRule);
 
         // The recalculation queued by the deletion (EditAutoRecalculation) heals it.
         var next = await world.RunAsync(world.Doc.DocumentId, world.Period, Now.AddMinutes(-90));
         await world.FullResultsAsync(next, keys: [world.RowKeys[0], world.RowKeys[2]]);
         Assert.Null(await world.CompleteAsync(next, Now.AddMinutes(-80)));
+        Assert.False(await StaleAsync(world));
         Assert.Empty(await world.FindingsAsync(Now));
+    }
+
+    private async Task<bool> StaleAsync(DataIntegrityWorld world)
+    {
+        await using var db = sql.CreateContext();
+        var stale = await Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions.ToListAsync(
+            StaleResultsQuery.Documents(db, world.Period).Where(d => d.DocumentId == world.Doc.DocumentId));
+        return stale.Count > 0;
     }
 
     [Fact]

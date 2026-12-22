@@ -37,8 +37,11 @@ export interface OpenedSlice {
 }
 
 
-export const base = (documentId: number, tableInstanceId: number): string =>
-  `/api/v1/documents/${String(documentId)}/tables/${String(tableInstanceId)}`;
+/** The server's word on row labels, by the frame's columns: every slice made of the frame has the same `columns` object. */
+const rowLabels = new WeakMap<TableSliceDto['columns'], boolean>();
+
+/** Whether any row of the TABLE has a label (`hasRowLabels` of the open response); `undefined` - the server did not say. */
+export const rowLabelsOf = (slice: TableSliceDto): boolean | undefined => rowLabels.get(slice.columns);
 
 /** Expands page rows against the frame (column codes and the slice description come from the frame). */
 export function pageOf(frame: SliceFrame, dto: CompactRowsPageDto): SlicePage {
@@ -56,7 +59,7 @@ export function pageOf(frame: SliceFrame, dto: CompactRowsPageDto): SlicePage {
 
 /** `GET …/compact?rows=N`: frame + the first `rows` rows (`rows = 0` - the frame alone, the frame query's own `queryFn`). */
 export async function fetchOpen(documentId: number, tableInstanceId: number, rows: number, signal?: AbortSignal): Promise<OpenedSlice> {
-  const body = await apiFetch<CompactTableSliceDto | TableSliceDto>(`${base(documentId, tableInstanceId)}/compact?rows=${String(rows)}`, { signal: signal ?? null });
+  const body = await apiFetch<CompactTableSliceDto | TableSliceDto>(`/api/v1/documents/${String(documentId)}/tables/${String(tableInstanceId)}/compact?rows=${String(rows)}`, { signal: signal ?? null });
   // The full form (test stubs of the old route): the whole table in one page.
   if (!isCompact(body)) return wholeTable(body, rows);
   const totalRows = body.totalRows ?? body.rows.length;
@@ -68,6 +71,9 @@ export async function fetchOpen(documentId: number, tableInstanceId: number, row
     pageRows: Math.max(1, body.paging?.pageRows ?? Math.max(rows, body.rows.length, 1)),
     ...(body.paging == null ? {} : { maxRows: body.paging.maxRows }),
   };
+  // ⚠ The field is the server's since PR 4 `d11da4be2`; the generated contract gets it with its next regeneration.
+  const { hasRowLabels } = body as { readonly hasRowLabels?: boolean | null };
+  if (typeof hasRowLabels === 'boolean') rowLabels.set(frame.slice.columns, hasRowLabels);
   if (rows === 0) return { frame, page: null };
   const page: SlicePage = { from: 0, rowsetToken: frame.rowsetToken, slice: expandCompactSlice(body) };
 
@@ -96,5 +102,5 @@ export function fetchRowsPage(
   signal?: AbortSignal,
 ): Promise<CompactRowsPageDto> {
   const query = `from=${String(from)}&count=${String(count)}&rowset=${encodeURIComponent(rowset)}`;
-  return apiFetch<CompactRowsPageDto>(`${base(documentId, tableInstanceId)}/rows?${query}`, { signal: signal ?? null });
+  return apiFetch<CompactRowsPageDto>(`/api/v1/documents/${String(documentId)}/tables/${String(tableInstanceId)}/rows?${query}`, { signal: signal ?? null });
 }
