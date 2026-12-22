@@ -36,7 +36,9 @@ public sealed class ReopenDocumentHandler(
     // ✎ B80 (N5, D-554): повернення аркуша-джерела ІЗ ЗАТВЕРДЖЕНОГО, що зачепить затверджені залежні місяці, — за політикою
     // зв'язки (підтвердження впливу / причина / відмова), запис підтвердження в журнал безпеки; `null` — тестові фабрики.
     ISourceImpactAssessor? sourceImpact = null,
-    IAuditWriter? audit = null)
+    IAuditWriter? audit = null,
+    // fx-reopen-after-version-migration: a sheet returned from approved whose numbers are older than the last version migration.
+    IUnlockedMonthRecalculation? unlocked = null)
 {
     /// <summary>Право, без якого повернення в роботу неможливе (ФВ-6.12).</summary>
     public const string Permission = "Document.Reopen";
@@ -214,6 +216,7 @@ public sealed class ReopenDocumentHandler(
         var reopenedFromApproved = false;
         // ✎ B80 N5: перекриття «й затверджені залежні» (право + причина перевірено в транзакції); після коміту — у тригер.
         ApprovedRecalculationOverride? approvedOverride = null;
+        IReadOnlyList<CalculationTarget> toRecalculate = [];
         await uow.ExecuteInTransactionAsync(async innerCt =>
         {
             reopenedFromApproved = false;
@@ -269,6 +272,7 @@ public sealed class ReopenDocumentHandler(
                     .ConfigureAwait(false);
             }
 
+            var approvedAt = fromStatus == DocumentStatus.Approved ? state.ApprovedAt : null;
             state.Reopen(userId, reason, now);
 
             // ✎ B80 (T-B): лише вихід із Approved і лише оригінал; Reopen поданого джерело залежних не міняв.
@@ -280,6 +284,11 @@ public sealed class ReopenDocumentHandler(
                 innerCt).ConfigureAwait(false);
 
             await uow.SaveChangesAsync(innerCt).ConfigureAwait(false);
+
+            toRecalculate = unlocked is null || approvedAt is null
+                ? []
+                : await unlocked
+                    .MarkAsync(new UnlockedMonths(projectId, documentId, periodKey, approvedAt), innerCt).ConfigureAwait(false);
 
             // RS (Q5): збір пише лише в оригінал — для копії наздоганяти нічого.
             if (sheetCopyId is null)
@@ -295,6 +304,11 @@ public sealed class ReopenDocumentHandler(
             await SheetMaterializationTrigger
                 .AfterCommitAsync(materialization, documentId, sheetDefId, periodKey, ct)
                 .ConfigureAwait(false);
+        }
+
+        if (unlocked is not null)
+        {
+            await unlocked.EnqueueAsync(toRecalculate, CancellationToken.None).ConfigureAwait(false);
         }
 
         // ✎ B80 (T-B): після коміту; тригер сам вирішує за зв'язкою (ApprovedOnly) і не кидає на збій постановки.

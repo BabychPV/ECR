@@ -1,0 +1,45 @@
+// src/Ecr.Application/Ports/IUnlockedMonthRecalculation.cs
+namespace Ecr.Application.Ports;
+
+/// <summary>
+/// fx-reopen-after-version-migration: months that may be recalculated AGAIN after a template version migration they sat out
+/// closed, approved or archived. The migration does not mark such a month for a row the template only added; once the month opens,
+/// its last run is older than the migration, so the month is marked out of date and queued.
+/// </summary>
+/// <remarks>
+/// <para>
+/// Called where a month changes from «may not be recalculated» to «may» (<see cref="ICalculationTrigger.FilterRecalculableAsync"/>):
+/// a sheet returned to work, a changed project window, a project returned from the archive. NOT called when a period is reopened
+/// (by a person, for one document, by the year job): that is possible only while the project window is open, and inside the window
+/// a closed month is recalculated anyway - the migration has already marked and queued it.
+/// </para>
+/// <para>
+/// The time of the last migration of a document month is <c>doc.TableInstance.ModifiedAt</c>: only the migration changes it, in
+/// the transaction of the version switch (at creation it equals <c>CreatedAt</c>). It lives with the data and is never purged.
+/// </para>
+/// </remarks>
+public interface IUnlockedMonthRecalculation
+{
+    /// <summary>
+    /// Inside the transaction that opens the months, after its changes are saved: finds the months whose last calculation is older
+    /// than their last migration and journals the rows added since, so that the one staleness predicate sees them.
+    /// </summary>
+    /// <param name="scope">Which months were opened.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>Months to enqueue after the commit; empty - no migration since the last calculation.</returns>
+    public Task<IReadOnlyList<CalculationTarget>> MarkAsync(UnlockedMonths scope, CancellationToken ct);
+
+    /// <summary>After the commit: one coalesced job per document and month. Never throws (a failure is logged).</summary>
+    /// <param name="targets">Result of <see cref="MarkAsync"/>.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public Task EnqueueAsync(IReadOnlyCollection<CalculationTarget> targets, CancellationToken ct);
+}
+
+/// <summary>Months that were opened for recalculation.</summary>
+/// <param name="ProjectId">Project.</param>
+/// <param name="DocumentId">One document; <c>null</c> - every document of the project.</param>
+/// <param name="PeriodKey">One month; <c>null</c> - every month of the project.</param>
+/// <param name="CalculatedNotAfter">
+/// When the opened sheet was approved: a later run of the document skipped it, so its numbers are not newer than this.
+/// </param>
+public sealed record UnlockedMonths(int ProjectId, long? DocumentId = null, int? PeriodKey = null, DateTime? CalculatedNotAfter = null);

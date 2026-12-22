@@ -274,7 +274,9 @@ public sealed class ChangeProjectWindowHandler(
     IMaterializationScheduler? materialization = null,
     IOpenedPeriodRecalculation? openedRecalculation = null,
     IProjectWindowDefaults? windowDefaults = null,
-    IProjectWindowResolver? windowResolver = null)
+    IProjectWindowResolver? windowResolver = null,
+    // fx-reopen-after-version-migration: closed months a longer window makes recalculable again.
+    IUnlockedMonthRecalculation? unlocked = null)
 {
     /// <summary>Право.</summary>
     public const string Permission = "Project.Manage";
@@ -310,6 +312,7 @@ public sealed class ChangeProjectWindowHandler(
         ProjectWindowChangeResult? result = null;
         IReadOnlyList<int> toMaterialize = [];
         IReadOnlyList<int> toRecalculate = [];
+        IReadOnlyList<CalculationTarget> migrated = [];
         await uow.ExecuteInTransactionAsync(async innerCt =>
         {
             var now = clock.UtcNow;
@@ -364,6 +367,7 @@ public sealed class ChangeProjectWindowHandler(
             toRecalculate = PeriodStateCatchUp.ToRecalculate(advanced);
 
             await uow.SaveChangesAsync(innerCt).ConfigureAwait(false);
+            migrated = unlocked is null ? [] : await unlocked.MarkAsync(new UnlockedMonths(projectId), innerCt).ConfigureAwait(false);
 
             result = new ProjectWindowChangeResult(
                 plan.Proposed,
@@ -379,6 +383,11 @@ public sealed class ChangeProjectWindowHandler(
         if (openedRecalculation is not null && toRecalculate.Count > 0)
         {
             await openedRecalculation.RequestAsync(projectId, toRecalculate, ct).ConfigureAwait(false);
+        }
+
+        if (unlocked is not null)
+        {
+            await unlocked.EnqueueAsync(migrated, CancellationToken.None).ConfigureAwait(false);
         }
 
         return result!;
