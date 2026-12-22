@@ -95,4 +95,17 @@ describe('SheetLog: додавання й видалення рядків', () =
 
     expect((await screen.findByText(/^T1 · /)).textContent).toBe('T1 · ⟦grid.rowLabelHeader⟧ 1');
   });
+
+  it('rows changed by a template version migration: a translated origin and action, the system as the author', async () => {
+    const migrated = { ...RowItem, byDisplayName: 'system', origin: 'VersionMigration' };
+    mount([{ ...migrated, action: 'RowDeleted', rowKey: 'GONE_1' }, { ...migrated, action: 'RowRestored', rowKey: 'BACK_2' }]);
+
+    const deleted = (await screen.findByText('GONE_1', { exact: false })).closest('[data-inspector-sheet-event]');
+    expect(deleted?.textContent).toContain('⟦audit.origin⟧: ⟦audit.originLabel.VersionMigration⟧');
+    expect(deleted?.querySelector('[data-inspector-author]')?.textContent).toBe('⟦audit.systemAuthor⟧');
+
+    const restored = screen.getByText('BACK_2', { exact: false }).closest('[data-inspector-sheet-event]');
+    expect(restored?.textContent).toContain('⟦inspector.rowRestored⟧');
+    expect(restored?.textContent).not.toContain('RowRestored');
+  });
 });

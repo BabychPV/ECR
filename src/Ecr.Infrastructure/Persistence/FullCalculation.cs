@@ -1,30 +1,73 @@
+using System.Runtime.CompilerServices;
+using Ecr.Application.Calculations;
 using Ecr.Domain.Entities.Calculations;
+using Microsoft.EntityFrameworkCore;
 
 namespace Ecr.Infrastructure.Persistence;
 
 /// <summary>
-/// Since when a month of a document stands calculated in full. The one place for it: a run of one sheet, or one that left approved sheets
-/// out, says nothing about the rest of the month.
+/// The one place that says since when a run of calculations vouches for the whole month of its document. A partial run never does.
 /// </summary>
+/// <remarks>
+/// <para>
+/// There are two readings, because a run may not say whether it was full, and the two users pay differently for a mistake.
+/// <see cref="Since"/> is strict: unknown is <c>NULL</c>. It is for the opened months, where the wrong answer it prefers is one more
+/// calculation. <see cref="SinceOrAssumed"/> is lenient: it always has a moment. It is for the staleness marks, where the wrong answer
+/// it prefers is a missing mark on a month with an old run; the strict one would mark every month whose run recorded no scope.
+/// </para>
+/// <para>
+/// Full is a run that recorded the scope <see cref="ModuleProfile.DocumentInputsScope"/>. A run of one sheet is not full: the other
+/// sheets keep their old numbers. A run without a recorded scope (before the scope was recorded, a reader pass, a run of a whole
+/// project) is unknown.
+/// </para>
+/// <para>
+/// ⚠ A document run skips approved sheets and does not record that, so the scope does not know it. The caller of the strict reading
+/// covers it: a sheet returned to work brings the time of its approval (<see cref="Ecr.Application.Ports.ReturnedSheet"/>).
+/// </para>
+/// </remarks>
 internal static class FullCalculation
 {
-    /// <summary>The moment as SQL.</summary>
-    /// <param name="run">Alias of <c>calc.CalculationRun</c> in the statement: the current run of the month.</param>
-    public static string Since(string run) => $"{run}.StartedAt";
+    /// <summary>Strict, SQL: the start of the run if it was full, otherwise <c>NULL</c> - not known to be full.</summary>
+    /// <param name="run">
+    /// Alias of <c>calc.CalculationRun</c> in the statement. It goes into the text of the statement: a constant of the code only,
+    /// never a value.
+    /// </param>
+    public static string Since(string run) => $"""
+        CASE WHEN CASE WHEN ISJSON({run}.ModulesProfileJson) = 1
+                       THEN JSON_VALUE({run}.ModulesProfileJson, '$.inputsScope') END = N'{ModuleProfile.DocumentInputsScope}'
+             THEN {run}.StartedAt END
+        """;
 
-    /// <summary>The same moment for LINQ readers.</summary>
-    /// <param name="runs">Runs of documents or of whole projects.</param>
-    public static IQueryable<RunMoment> Moments(IQueryable<CalculationRun> runs)
-        => runs.Select(r => new RunMoment
-        {
-            Id = r.Id,
-            ProjectId = r.ProjectId,
-            DocumentId = r.DocumentId,
-            PeriodKey = r.PeriodKey,
-            Since = r.StartedAt,
-        });
+    /// <summary>
+    /// Lenient, SQL: <see cref="Since"/>, then <c>InputsAsOfUtc</c> (the run carried older results over), then the start of the run.
+    /// </summary>
+    /// <remarks>
+    /// Without <c>InputsAsOfUtc</c> both remaining answers are the start of the run, so it is asked first: the profile, a large text, is
+    /// read only for a run that carried results over.
+    /// </remarks>
+    /// <param name="run">As in <see cref="Since"/>.</param>
+    public static string SinceOrAssumed(string run) => $"""
+        COALESCE(CASE WHEN {run}.InputsAsOfUtc IS NULL THEN {run}.StartedAt END,
+                 {Since(run)},
+                 {run}.InputsAsOfUtc)
+        """;
 
-    /// <summary>A run with the moment of <see cref="FullCalculation"/>.</summary>
+    /// <summary>
+    /// Current runs with the moment of <see cref="SinceOrAssumed"/>, to be joined into a LINQ query. The same SQL text, so the two
+    /// cannot differ.
+    /// </summary>
+    /// <param name="db">Context.</param>
+    public static IQueryable<RunMoment> Moments(EcrDbContext db)
+        => db.Database.SqlQuery<RunMoment>(FormattableStringFactory.Create(
+            $$"""
+            SELECT r.Id AS Id, r.ProjectId AS ProjectId, r.DocumentId AS DocumentId, r.PeriodKey AS PeriodKey,
+                   {{SinceOrAssumed("r")}} AS Since
+              FROM calc.CalculationRun AS r
+             WHERE r.Status = {0}
+            """,
+            CalculationRun.CurrentStatus));
+
+    /// <summary>A current run and since when its month counts as calculated.</summary>
     internal sealed class RunMoment
     {
         public long Id { get; init; }

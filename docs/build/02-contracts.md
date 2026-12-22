@@ -2622,6 +2622,24 @@ public static class PeriodOpenedRecalculationTrigger
 }
 ```
 
+#### `IUnlockedMonthRecalculation`
+
+fx-reopen-after-version-migration: a month that becomes recalculable again (a sheet returned to work, a project window that was over and is open again, a project returned from the archive, an activated draft) and whose last calculation of the whole document (`ModuleProfile.InputsScope` = `doc`; a run of one sheet or without a recorded scope does not count) is older than its last template version migration is marked out of date and queued. `MarkAsync` runs in the transaction that opens the months: it journals the rows added since and, when the queue is in the database (`ICalculationTrigger.EnlistsInCallerTransaction`), queues the jobs there and returns nothing. `EnqueueAsync` runs first after the commit for the in-memory queue; a failure is logged, not thrown.
+
+```csharp
+public interface IUnlockedMonthRecalculation
+{
+    public Task<IReadOnlyList<CalculationTarget>> MarkAsync(UnlockedMonths scope, CancellationToken ct);
+
+    public Task EnqueueAsync(IReadOnlyCollection<CalculationTarget> targets, CancellationToken ct);
+}
+
+public sealed record UnlockedMonths(
+    int ProjectId, long? DocumentId = null, IReadOnlyCollection<int>? PeriodKeys = null, ReturnedSheet? Returned = null);
+
+public sealed record ReturnedSheet(int SheetDefId, DateTime ApprovedAt);
+```
+
 #### `ICollectionScheduleStore`
 
 Розклади збору (`ext.CollectionSchedule`) для редагування з інтерфейсу (`BE-21b`, ФВ-14.3). Окремо від `ICollectionStore`: той обслуговує ПРОГІН збору і живе в адаптерах джерела, а цей — конфігурацію, яку править людина. Розклад завжди віддається разом із кодом і підписом сутності джерела (`ScheduledSourceEntity`): сам по собі він має лише `SourceEntityId`, і перелік із голими числами не каже, ЩО збирається за цим cron.

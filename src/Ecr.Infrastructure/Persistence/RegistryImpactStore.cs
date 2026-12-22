@@ -305,7 +305,7 @@ public sealed class RegistryImpactStore(EcrDbContext db) : IRegistryImpactStore
     private IQueryable<FormulaDocument> FormulaDocuments(
         int registryDefId, IQueryable<Ecr.Domain.Entities.Documents.Document> documents, DateTime changedAt)
     {
-        var runs = FullCalculation.Moments(db.CalculationRuns.AsNoTracking().Where(r => r.Status == CalculationRun.CurrentStatus));
+        var runs = FullCalculation.Moments(db);
 
         return
            from use in db.RegistryUses.AsNoTracking()

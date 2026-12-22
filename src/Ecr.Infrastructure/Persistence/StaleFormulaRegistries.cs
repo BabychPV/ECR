@@ -57,7 +57,7 @@ internal static class StaleFormulaRegistries
                  GROUP BY fr.DocumentId) AS x
           JOIN calc.CalculationRun AS r ON r.Id = x.RunId
           {join} {reads} AS reads ON reads.DocumentId = x.DocumentId
-          JOIN cfg.RegistryDef AS rd ON rd.Id = reads.RegistryDefId AND rd.DataChangedAt > {FullCalculation.Since("r")}
+          JOIN cfg.RegistryDef AS rd ON rd.Id = reads.RegistryDefId AND rd.DataChangedAt > {FullCalculation.SinceOrAssumed("r")}
         """;
 
     private static string ReadsOf(string period, string? document) => $"""
