@@ -13,7 +13,7 @@ import { t } from '@/shared/i18n';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
 import { rowKeyOfLine, type HeaderSplitLine } from './headerSplitModel';
 import { rowDisplayName } from './rowName';
-import { changedSince, storedParts, type SeenCell } from './splitConflict';
+import { changedSince, seenNow, storedParts, type SeenCell } from './splitConflict';
 import { SplitConflictNotice } from './SplitConflictNotice';
 import { dayMonth, dottedDate, shortDecimal, splitUnitLabel, totalOfParts, wireDecimal, type SplitCellValue } from './splitModel';
 import { useSaveCellSplits } from './usePermitHistory';
@@ -82,7 +82,7 @@ export function HeaderSplitDialog({ documentId, periodKey, lines, current, slice
 
     return row === undefined ? null : { value: row.cells[line.columnCode] ?? null };
   };
-  const seenOf = (line: HeaderSplitLine): SeenCell => chosen.get(lineKey(line)) ?? { cell: line.cell, total: null };
+  const seenOf = (line: HeaderSplitLine): SeenCell => chosen.get(lineKey(line)) ?? seenNow(line.cell, null);
   const nowOf = (line: HeaderSplitLine): SplitCellValue | null | undefined =>
     current.find((candidate) => lineKey(candidate) === lineKey(line))?.cell;
   // Only what was typed is saved, so only there does it matter. An own save changes the history too, just before the close.
@@ -94,7 +94,7 @@ export function HeaderSplitDialog({ documentId, periodKey, lines, current, slice
     );
   };
   const choose = (line: HeaderSplitLine, keepMine: boolean): void => {
-    setChosen((before) => new Map(before).set(lineKey(line), { cell: nowOf(line) ?? null, total: rawOf(line) }));
+    setChosen((before) => new Map(before).set(lineKey(line), seenNow(nowOf(line) ?? null, rawOf(line))));
     if (!keepMine) {
       setTexts((before) => {
         const next = new Map(before);

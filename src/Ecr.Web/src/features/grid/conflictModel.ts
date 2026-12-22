@@ -23,7 +23,7 @@ export function editsOverTheirs(
 ): { readonly edits: PendingEdit[]; readonly versions: ReadonlyMap<string, string> } {
   const answered = conflicts.filter(hasCurrentVersion);
   const versions = new Map(answered.map((conflict) => [conflict.rowKey, conflict.currentVersion] as const));
-  const theirs = new Map(answered.map((conflict) => [`${conflict.rowKey}:${conflict.columnCode}`, conflict.theirValue ?? null]));
+  const theirs = new Map(answered.map((conflict) => [`${conflict.rowKey}:${conflict.columnCode}`, conflict]));
 
   return {
     versions,
@@ -32,7 +32,13 @@ export function editsOverTheirs(
       .map((edit) => {
         const key = `${edit.rowKey}:${edit.columnCode}`;
 
-        return theirs.has(key) ? { ...edit, before: theirs.get(key) } : edit;
+        const now = theirs.get(key);
+        if (now === undefined) return edit;
+
+        // Divided values differ, not the value of the cell: the person has just been shown them.
+        return now.theirParts == null
+          ? { ...edit, before: now.theirValue ?? null }
+          : { ...edit, beforeParts: now.theirParts.map((part) => (part == null ? null : String(part))) };
       }),
   };
 }

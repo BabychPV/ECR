@@ -3303,7 +3303,7 @@ public interface IPermitHistoryStore
     public Task<IReadOnlyList<PermitSegment>> HeaderSegmentsAsync(long documentId, int headerFieldDefId, CancellationToken ct);
     public Task<IReadOnlyList<CellPermitPart>> PartsAsync(long documentId, IReadOnlyCollection<int> periodKeys, CancellationToken ct);
     public Task<bool> RowHasPartsOfAsync(long documentId, int tableDefId, long? sheetCopyId, string rowKey, long registryEntryId, CancellationToken ct);
-    public Task<IReadOnlyList<CellPermitPart>> CellPartsAsync(int periodKey, long documentId, int tableDefId, long? sheetCopyId, string rowKey, int columnDefId, CancellationToken ct);
+    public Task<IReadOnlyList<CellPermitPart>> LockCellPartsAsync(long documentId, int tableDefId, long? sheetCopyId, IReadOnlyCollection<int> periodKeys, IReadOnlyCollection<string> rowKeys, IReadOnlyCollection<int> columnDefIds, CancellationToken ct);
     public void AddPart(CellPermitPart part);
     public void RemovePart(CellPermitPart part);
     public void Add(PermitSegment segment);
@@ -6819,7 +6819,10 @@ public sealed record PatchRow(
 public sealed record PatchCell(
     string ColumnCode,
     object? Value,
-    bool IsEmpty = false);
+    bool IsEmpty = false,
+    string? OverrideReason = null,
+    ExpectedCellValue? Expected = null,
+    IReadOnlyList<decimal?>? ExpectedParts = null);
 ```
 
 ```csharp
@@ -6865,7 +6868,8 @@ public sealed record CellConflictDto(
     object? TheirValue,
     string TheirUser,
     DateTime TheirChangedAt,
-    string CurrentVersion);
+    string CurrentVersion,
+    IReadOnlyList<decimal?>? TheirParts = null);
 ```
 
 ```csharp

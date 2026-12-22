@@ -14,7 +14,7 @@ import {
   totalOfParts,
   type SplitCellMark,
 } from './splitModel';
-import { changedSince, storedParts, type SeenCell } from './splitConflict';
+import { changedSince, seenNow, storedParts, type SeenCell } from './splitConflict';
 import { SplitConflictNotice } from './SplitConflictNotice';
 import type { SplitTarget } from './splitRequest';
 import { useSaveCellSplits } from './usePermitHistory';
@@ -64,7 +64,7 @@ export function CellSplitDialog({ target, mark, historyPending, rowLabel, unit, 
   const parsed = values.map((text) => (text.trim().length === 0 ? null : decimalTextOf(text)));
   const invalid = values.map((text, index) => text.trim().length > 0 && parsed[index] === null);
   const total = totalOfParts(parsed);
-  const now: SeenCell = { cell: mark?.cell ?? null, total: { value: seen ?? null } };
+  const now = seenNow(mark?.cell ?? null, { value: seen ?? null });
   const shownThen = typed?.seen ?? now;
   // An own save also changes the history, just before the dialog closes: not somebody else's.
   const conflict = !save.isPending && !save.isSuccess && changedSince(shownThen.cell, now.cell, parts.length);

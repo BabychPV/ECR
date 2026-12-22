@@ -13,6 +13,15 @@ export interface SeenCell {
   readonly total: { readonly value: unknown } | null;
 }
 
+/**
+ * What is on screen now. The month value comes from the history together with the parts, not from the grid: the two are read by
+ * different requests, and after a conflict the grid's one may arrive later - «Keep mine» would send the old value again and be
+ * refused again. The grid's value is taken only for a cell the history does not list.
+ */
+export function seenNow(cell: SplitCellValue | null, raw: SeenCell['total']): SeenCell {
+  return { cell, total: cell === null ? raw : { value: cell.total ?? null } };
+}
+
 function text(value: unknown): string | null {
   return shortDecimal(wireDecimal(value));
 }
