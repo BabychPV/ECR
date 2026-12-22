@@ -392,6 +392,17 @@ public sealed class CalcSubjectSyncStore(EcrDbContext db, ICalcSubjectStore subj
         });
     }
 
+    /// <inheritdoc />
+    public Task MarkDirtyAsync(int subjectId, int periodKey, CancellationToken ct)
+        => InTransactionAsync(
+            async () =>
+            {
+                var state = await StateAsync(subjectId, ct).ConfigureAwait(false);
+                state.SetPeriods(state.Dirty().Append(periodKey), state.Deferred());
+                return await db.SaveChangesAsync(ct).ConfigureAwait(false);
+            },
+            ct);
+
     /// <param name="message">Sync message.</param>
     /// <param name="deferred">Deferred months.</param>
     /// <param name="withoutRun">Changes without a run.</param>
