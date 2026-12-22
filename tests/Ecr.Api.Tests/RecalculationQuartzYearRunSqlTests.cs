@@ -48,13 +48,16 @@ namespace Ecr.Api.Tests;
 [Trait(TestCategories.Stage, TestCategories.Stage6)]
 [Trait(TestCategories.Category, TestCategories.Integration)]
 [Trait("Requirement", "integ-recalc-atomic-visibility")]
-public sealed class RecalculationQuartzYearRunSqlTests(SqlServerFixture sql, ITestOutputHelper output)
+public sealed partial class RecalculationQuartzYearRunSqlTests(ITestOutputHelper output) : IAsyncLifetime
 {
+    /// <summary>
+    /// Own database: the count must not depend on what other classes left in the collection's one - a source link of a
+    /// foreign template there added the source hook's queries (CI run 50947688219: 1135).
+    /// </summary>
+    private readonly SqlServerFixture sql = SqlServerFixture.WithOwnDatabase("_qyear");
+
     private const int Year = 2095;
     private const int Rows = 20;
-
-    /// <summary>SQL commands of main's Quartz year press on this world (53695721a, measured locally).</summary>
-    private const int MainCommandCeiling = 1134;
 
     private static readonly DateTime Now = new(Year, 1, 15, 9, 0, 0, DateTimeKind.Utc);
 
@@ -67,8 +70,19 @@ public sealed class RecalculationQuartzYearRunSqlTests(SqlServerFixture sql, ITe
         IReadOnlyDictionary<int, IReadOnlyList<long>> Rows,
         IReadOnlyDictionary<int, int> Formulas);
 
-    [Fact]
-    public async Task Quartz_year_press_makes_no_more_sql_commands_than_the_year_job_of_main()
+    /// <inheritdoc />
+    public Task InitializeAsync() => sql.InitializeAsync();
+
+    /// <inheritdoc />
+    public Task DisposeAsync() => sql.DisposeAsync();
+
+    /// <summary>The ceiling test of the class remarks, on a year of open months and on one with an approved month.</summary>
+    /// <param name="approvedMonth">June is approved before the measured press (its sheet is skipped and logged once).</param>
+    /// <param name="ceiling">SQL commands of main's Quartz year press on the same world (53695721a, measured locally).</param>
+    [Theory]
+    [InlineData(false, 1134)]
+    [InlineData(true, 1051)]
+    public async Task Quartz_year_press_makes_no_more_sql_commands_than_the_year_job_of_main(bool approvedMonth, int ceiling)
     {
         var world = await ArrangeAsync();
         await using var provider = Provider();
@@ -76,6 +90,10 @@ public sealed class RecalculationQuartzYearRunSqlTests(SqlServerFixture sql, ITe
 
         // First press: the year from nothing (not measured).
         await RunAsync(provider, YearRequest(world));
+        if (approvedMonth)
+        {
+            await ApproveAsync(world, 6);
+        }
 
         var texts = new ConcurrentQueue<string>();
         var commits = 0;
@@ -120,7 +138,7 @@ public sealed class RecalculationQuartzYearRunSqlTests(SqlServerFixture sql, ITe
         output.WriteLine(summary);
         WriteProfile(texts, summary);
 
-        Assert.True(texts.Count <= MainCommandCeiling, $"{summary}; main: {MainCommandCeiling}");
+        Assert.True(texts.Count <= ceiling, $"{summary}; main: {ceiling}");
     }
 
     /// <summary>Histogram of the measured commands (normalised text) - to the test output and, if set, to a file.</summary>
