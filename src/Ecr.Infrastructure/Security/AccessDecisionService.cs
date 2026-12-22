@@ -2406,6 +2406,18 @@ public sealed class AccessDecisionService(
             decision = DependentMonthsRule.Apply(decision, slice.BlockingSheets(column.Id));
         }
 
+        // fx-shared-value-edit-in-approved-month (owner's rule): one approved month of the sheet refuses a change of ANY
+        // shared value of the year sheet, also of a column no calculation reads. Same reason and month list as B79, and
+        // like it the LAST rule. Not for colour or row deletion and not for the cells of a new row (they stay on the
+        // aggregate of the year, as before).
+        var sharedYearInput = annualPeriods is not null && !ignoreColumnFlags && !newRow;
+        if (sharedYearInput && slice.ApprovedMonths.Count > 0)
+        {
+            decision = DependentMonthsRule.Apply(
+                decision,
+                [new DependentMonthsBlock(slice.SheetDefId, slice.Shared.SheetCode ?? string.Empty, slice.ApprovedMonths)]);
+        }
+
         // Прапорець «через передачу» переживає правила періоду, що замінили
         // рішення на AllowWithConfirmation/AllowMarked.
         if (viaAssignment && decision.IsAllowed)
@@ -2426,6 +2438,7 @@ public sealed class AccessDecisionService(
                 AnnualTextOnly = annualText,
                 AnnualTextRelaxed = annualRelaxed,
                 DependentInput = dependentInput,
+                SharedYearInput = sharedYearInput,
                 DependentOnlyOtherSheets = dependentInput && !slice.OwnSheetReads(column.Id),
                 DependentReaderSheets = dependentInput ? slice.OtherReaderSheets(column.Id) : null,
             };

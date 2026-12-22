@@ -1898,6 +1898,10 @@ public sealed partial class PatchCellsHandler(
 
         // ✎ B79: стовпець із залежними розрахунками — поза річним агрегатом: його під блокуванням судить правило
         // залежних місяців. Перерахунок ставиться як для будь-якої правки (це не «текст якоря»).
+        // fx-shared-value-edit-in-approved-month: any shared value - a month approved between the decision and the locks
+        // refuses the write (the same check under the locks of the year that B79 runs for columns with dependents).
+        context.DependentInputWritten |= decision.SharedYearInput;
+
         if (decision.DependentInput)
         {
             // ✎ Квіз 16.11: власні затверджені місяці під замком перевіряються, лише коли стовпець читає формула цього ж

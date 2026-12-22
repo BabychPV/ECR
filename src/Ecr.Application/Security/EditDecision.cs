@@ -92,6 +92,13 @@ public readonly record struct EditDecision(
     public bool DependentInput { get; init; }
 
     /// <summary>
+    /// fx-shared-value-edit-in-approved-month: the cell is a shared value of a year sheet (an input column that is not per
+    /// month). One approved month of the sheet refuses its change, whether a calculation reads the column or not; the
+    /// write repeats this under the locks of the sheets of the year.
+    /// </summary>
+    public bool SharedYearInput { get; init; }
+
+    /// <summary>
     /// ✎ B79 (квіз 16.11): при <see cref="DependentInput"/> стовпець читають формули ЛИШЕ інших аркушів — власні
     /// затверджені місяці аркуша правки не блокують, і запис не повторює їх під замками аркушів року (стани аркушів-читачів
     /// врахувало рішення поза транзакцією; повторної перевірки їх під замком немає — відома межа). <c>false</c> — читає й

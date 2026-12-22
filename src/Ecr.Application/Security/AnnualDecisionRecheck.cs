@@ -84,6 +84,12 @@ public static class AnnualDecisionRecheck
                 ct)
             .ConfigureAwait(false);
 
+        // fx-shared-value-edit-in-approved-month: one approved month refuses any shared value of the year sheet.
+        if (decision.SharedYearInput)
+        {
+            DependentMonthsRule.ThrowIfLocked(annual, locked, deniedCount);
+        }
+
         if (decision.DependentInput)
         {
             // ✎ Квіз 16.11: власні місяці — лише коли стовпець читає формула цього ж аркуша.

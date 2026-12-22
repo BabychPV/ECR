@@ -84,7 +84,10 @@ public sealed class DependentMonthsApiTests(SqlServerFixture sql)
 
         // Зріз для клієнта: комірка сіра з тією самою причиною (підказка `deny.DependentMonthsLocked`).
         Assert.Equal("DependentMonthsLocked", await SliceReasonAsync(client, s, Fuel).ConfigureAwait(true));
-        Assert.Null(await SliceReasonAsync(client, s, Free).ConfigureAwait(true));
+
+        // fx-shared-value-edit-in-approved-month (owner's decision, replaces B79 here): a shared column that nothing
+        // reads is refused as well.
+        Assert.Equal("DependentMonthsLocked", await SliceReasonAsync(client, s, Free).ConfigureAwait(true));
     }
 
     // ── 2–4. Поданий, чернетка, відхилений — не блокують (той самий запит, інший стан місяця) ──
@@ -114,12 +117,18 @@ public sealed class DependentMonthsApiTests(SqlServerFixture sql)
     [Trait("Requirement", "B79")]
     public async Task Стовпець_без_залежних_і_місячний_стовпець_при_затвердженому_місяці_пишуться()
     {
+        // fx-shared-value-edit-in-approved-month - a CHANGED DECISION of the owner, not a repaired test: the shared
+        // column without dependents used to be written here (200); now the approved month refuses it. The month column
+        // of a draft month is written as before.
         var s = await ArrangeAsync().ConfigureAwait(true);
-        await SetStatusAsync(s, 1, DocumentStatus.Approved).ConfigureAwait(true);
         using var app = Boot();
         using var client = await SignInAsync(app, s.Writer).ConfigureAwait(true);
-
         await ExpectAsync(app, HttpStatusCode.OK, PatchAsync(client, s, (Free, 9m))).ConfigureAwait(true);
+        await SetStatusAsync(s, 1, DocumentStatus.Approved).ConfigureAwait(true);
+
+        var refused = await ExpectAsync(app, HttpStatusCode.Forbidden, PatchAsync(client, s, (Free, 8m))).ConfigureAwait(true);
+        Assert.Equal("DependentMonthsLocked", ReasonOf(refused));
+        Assert.Equal("209901", JsonDocument.Parse(refused).RootElement.GetProperty("monthsText").GetString());
         await ExpectAsync(app, HttpStatusCode.OK, PatchAsync(client, s, ("M10", 10m))).ConfigureAwait(true);
 
         Assert.Equal([(Anchor, 9m)], await StoredAsync(s, Free).ConfigureAwait(true));
@@ -383,7 +392,11 @@ public sealed class DependentMonthsApiTests(SqlServerFixture sql)
     {
         var s = await ArrangeAsync(readerOnOtherSheet: true).ConfigureAwait(true);
         var (readerId, readerCode, readerCopy) = s.ReaderSheet!.Value;
-        await SetStatusAsync(s, 1, DocumentStatus.Approved).ConfigureAwait(true);
+
+        // fx-shared-value-edit-in-approved-month (changed decision): an approved month of the OWN sheet now refuses the
+        // shared column too, so the control (the reader's month only submitted) keeps the own January submitted.
+        await SetStatusAsync(s, 1, readerMarch == DocumentStatus.Approved ? DocumentStatus.Approved : DocumentStatus.Submitted)
+            .ConfigureAwait(true);
 
         // ✎ Квіз 16.11 (координатор): затверджений місяць КОПІЇ аркуша-читача — теж залежний затверджений місяць.
         await SetStatusAsync(s, 3, readerMarch, readerId, onCopy ? readerCopy : null).ConfigureAwait(true);
