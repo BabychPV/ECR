@@ -81,6 +81,27 @@ public sealed class SourceDocumentSecondTemplateTests(SqlServerFixture sql)
         Assert.False(shape.HasTableWithoutMonthColumns(s.Stream));
     }
 
+    /// <summary>A template with no month table at all: the composition read is empty, and the log says why (Q3).</summary>
+    [Fact]
+    public async Task Composition_read_of_a_template_without_month_columns_says_so_in_the_log()
+    {
+        var s = await ArrangeAsync("Calc.Total", zeroMonthRule: false);
+        var logger = new ListLogger();
+        await using var db = sql.CreateContext();
+
+        await new Hse400CompositionReader(db, Results(s), s.TemplateCode, logger: logger)
+            .ReadCompositionAsync(approvedOnly: false, CancellationToken.None, s.ProjectId);
+        Assert.Empty(logger.Warnings);
+
+        await db.ColumnDefs.Where(c => c.TableDefId == s.TableDefId && c.IsMonthColumn)
+            .ExecuteUpdateAsync(x => x.SetProperty(c => c.IsDeleted, true));
+        var composition = await new Hse400CompositionReader(db, Results(s), s.TemplateCode, logger: logger)
+            .ReadCompositionAsync(approvedOnly: false, CancellationToken.None, s.ProjectId);
+
+        Assert.Empty(composition.Rows);
+        Assert.Contains(s.TemplateCode, Assert.Single(logger.Warnings), StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task Former_shape_after_the_backfill_gives_the_same_numbers_and_targets_as_the_former_rules()
     {
@@ -237,6 +258,26 @@ public sealed class SourceDocumentSecondTemplateTests(SqlServerFixture sql)
                 ? [new CalculationResultRow(1, s.CalculatedKey, s.MonthCodes[0], Result, 1, null, s.InstanceId)]
                 : []));
         return results;
+    }
+
+    private sealed class ListLogger : Microsoft.Extensions.Logging.ILogger<Hse400CompositionReader>
+    {
+        public List<string> Warnings { get; } = [];
+
+        public IDisposable? BeginScope<TState>(TState state)
+            where TState : notnull => null;
+
+        public bool IsEnabled(Microsoft.Extensions.Logging.LogLevel logLevel) => true;
+
+        public void Log<TState>(
+            Microsoft.Extensions.Logging.LogLevel logLevel, Microsoft.Extensions.Logging.EventId eventId, TState state,
+            Exception? exception, Func<TState, Exception?, string> formatter)
+        {
+            if (logLevel == Microsoft.Extensions.Logging.LogLevel.Warning)
+            {
+                Warnings.Add(formatter(state, exception));
+            }
+        }
     }
 
     private static LocalizedText Name(string value) => new(new Dictionary<string, string> { ["en"] = value });
