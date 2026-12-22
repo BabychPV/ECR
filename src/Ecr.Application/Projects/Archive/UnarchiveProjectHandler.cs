@@ -177,8 +177,9 @@ public sealed class ProjectUnarchiving(
 
     /// <summary>After the commit: queues the months of <see cref="MarkUnlockedAsync"/>.</summary>
     /// <param name="targets">Marked months.</param>
-    public Task EnqueueUnlockedAsync(IReadOnlyList<CalculationTarget> targets)
-        => unlocked?.EnqueueAsync(targets, CancellationToken.None) ?? Task.CompletedTask;
+    /// <param name="ct">Cancellation token; the callers pass none, because the return is committed by then.</param>
+    public Task EnqueueUnlockedAsync(IReadOnlyList<CalculationTarget> targets, CancellationToken ct)
+        => unlocked?.EnqueueAsync(targets, ct) ?? Task.CompletedTask;
 
     /// <summary>
     /// ✎ restore-tails: суфікс причини в журналі структурних змін, коли нічна перевірка П9 продовжила вікно (мова журналу —
@@ -224,7 +225,7 @@ public sealed class ProjectUnarchiving(
             await uow.SaveChangesAsync(innerCt).ConfigureAwait(false);
             migrated = unarchived ? await MarkUnlockedAsync(request.ProjectId, innerCt).ConfigureAwait(false) : [];
         }, ct).ConfigureAwait(false);
-        await EnqueueUnlockedAsync(migrated).ConfigureAwait(false);
+        await EnqueueUnlockedAsync(migrated, CancellationToken.None).ConfigureAwait(false);
         return unarchived;
     }
 
@@ -474,7 +475,7 @@ public sealed class UnarchiveProjectHandler(
             await uow.SaveChangesAsync(innerCt).ConfigureAwait(false);
             result = new UnarchiveProjectResult(projectId, PendingRestoreState, year, id, plan.Proposed);
         }, ct).ConfigureAwait(false);
-        await core.EnqueueUnlockedAsync(migrated).ConfigureAwait(false);
+        await core.EnqueueUnlockedAsync(migrated, CancellationToken.None).ConfigureAwait(false);
 
         return result!;
     }
