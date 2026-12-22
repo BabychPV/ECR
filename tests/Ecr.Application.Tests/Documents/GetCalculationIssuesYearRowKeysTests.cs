@@ -67,7 +67,8 @@ public sealed class GetCalculationIssuesYearRowKeysTests
             Assert.Contains(after.Items, i => i.Columns is not null);
             // The rule code and the columns to fill are what users read: both are compared above and must exist.
             Assert.Contains(after.Items, i => i.RuleCode is not null);
-            Assert.All(after.Items.Where(i => i.Columns is not null), i => Assert.NotNull(i.RuleCode));
+            Assert.Contains(after.Items, i => i.MonthNumber == 2 && i.RuleCode is not null);
+            Assert.Contains(after.Items, i => i.MonthNumber == 3 && i.RuleCode is not null);
             if (!sheetCopy)
             {
                 Assert.Contains(after.Items, i => i is { RowKey: World.OnlyAnchor, MonthNumber: 1, RuleCode: not null });

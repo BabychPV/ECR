@@ -1035,7 +1035,8 @@ public sealed class RowStore(
                 continue;
             }
 
-            var own = hits.Where(h => h.PeriodKey == period).ToList();
+            // SQL matches keys with the column collation, so two spellings of one key return the same row twice: keep one hit per row.
+            var own = hits.Where(h => h.PeriodKey == period).DistinctBy(h => (h.TableInstanceId, h.Id)).ToList();
             IEnumerable<WantedRowHit> found = own;
             if (own.Count == 0 && archive is not null && await archive.MayHaveArchivedAsync(new PeriodKey(period), ct).ConfigureAwait(false)
                 && !await RowsBatchQuery(db, ids, new PeriodKey(period)).AnyAsync(ct).ConfigureAwait(false))
@@ -1044,7 +1045,8 @@ public sealed class RowStore(
                 var archived = await GetRowIdsBatchAsync(ids, new PeriodKey(period), ct).ConfigureAwait(false);
                 found = archived.SelectMany(
                         a => a.Value.Select(r => new WantedRowHit(period, a.Key, r.Key, r.Value)))
-                    .Where(h => keys.Contains((h.TableInstanceId, h.RowKey)));
+                    .Where(h => keys.Contains((h.TableInstanceId, h.RowKey)))
+                    .DistinctBy(h => (h.TableInstanceId, h.Id));
             }
 
             result[period] = found
