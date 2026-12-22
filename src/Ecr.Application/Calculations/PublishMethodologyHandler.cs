@@ -522,7 +522,7 @@ public sealed class PublishMethodologyHandler(
         // `REGFIELD(@Col, 'X')` перевіряється (4222) і пише ребро `cfg.RegistryUse`, а не мовчить.
         var argumentRegistries = registryShapes is null
             ? null
-            : await ArgumentRegistriesAsync(methodology.Id, ct).ConfigureAwait(false);
+            : await MethodologyRegistryUseBuilder.ArgumentRegistriesAsync(methodology.Id, bindings, ct).ConfigureAwait(false);
         var formulaRegistries = registryShapes is null
             ? null
             : MethodologyRegistryChecks.FormulaRegistries(parsed, argumentRegistries);
@@ -584,21 +584,6 @@ public sealed class PublishMethodologyHandler(
         return warnings;
     }
 
-    /// <summary>Код колонки → довідник її <c>Lookup</c>-цілі в таблицях прив'язки методології (порожньо - прив'язок немає).</summary>
-    private async Task<IReadOnlyDictionary<string, string>> ArgumentRegistriesAsync(int methodologyId, CancellationToken ct)
-    {
-        var methodologyBindings = await bindings.ListAsync(methodologyId, ct).ConfigureAwait(false);
-        if (methodologyBindings is null || methodologyBindings.Count == 0)
-        {
-            return new Dictionary<string, string>();
-        }
-
-        var map = await bindings
-            .ListLookupRegistryCodesAsync([.. methodologyBindings.Select(b => b.TableDefId).Distinct()], ct)
-            .ConfigureAwait(false);
-        return map ?? new Dictionary<string, string>();
-    }
-
     /// <summary>
     /// Форми довідників для перевірок 15–20; <c>null</c> — версія довідників не читає або
     /// сховищ довідників у цьому складанні немає.
@@ -648,26 +633,14 @@ public sealed class PublishMethodologyHandler(
             return;
         }
 
-        var uses = shapes is null
-            ? []
-            : MethodologyRegistryChecks.BuildUses(methodologyVersionId, parsed, shapes, argumentRegistries);
-
-        // fx-registry-use-complete: lookup columns, paths into other registries, libraries and column defaults.
-        var isLibrary = methodology.Kind == MethodologyKind.Library;
-        var tables = (await bindings.ListAsync(methodology.Id, ct).ConfigureAwait(false) ?? []).Select(b => b.TableDefId).Distinct().ToList();
-        IReadOnlyList<LookupColumn> columns = tables.Count == 0 ? [] : await bindings.ListLookupColumnsAsync(tables, ct).ConfigureAwait(false);
-        var (reads, unproven) = RegistryReadResolver.Resolve(
-            RegistryReadScopeBuilder.Of(parsed, libraryFormulas),
-            columns,
-            shapes ?? RegistryShapeCatalog.From([], new Dictionary<int, IReadOnlyList<RegistryKeyDef>>()),
-            isLibrary);
-        uses = [.. MethodologyRegistryChecks.WithReads(methodologyVersionId, uses, reads, columns, shapes)];
-
+        var (uses, readsCallerEntries) = await MethodologyRegistryUseBuilder
+            .OfFormulasAsync(methodology, methodologyVersionId, parsed, libraryFormulas, shapes, argumentRegistries, bindings, ct)
+            .ConfigureAwait(false);
         await registryUses.ReplaceMethodologyUsesAsync(methodologyVersionId, uses, ct).ConfigureAwait(false);
-        if (isLibrary)
+        if (methodology.Kind == MethodologyKind.Library)
         {
             await registryUses
-                .AddImporterUsesAsync(methodology.Id, [.. uses.Select(u => u.RegistryDefId).Distinct()], unproven, ct)
+                .AddImporterUsesAsync(methodology.Id, [.. uses.Select(u => u.RegistryDefId).Distinct()], readsCallerEntries, ct)
                 .ConfigureAwait(false);
         }
     }
@@ -1503,15 +1476,7 @@ public sealed class PublishMethodologyHandler(
 
     /// <summary>Формули замикання бібліотек як вхід перевірки аргументів.</summary>
     private IEnumerable<ParsedFormula> LibraryFormulas(CalculationLibraries? libraries)
-        => libraries?.Versions
-               .SelectMany(v => v.Formulas)
-               .Select(f => new ParsedFormula(
-                   f.Code,
-                   f.ResultType,
-                   formulaEngine.Parse(f.Expression, ExpressionDialect.Methodology).Expression?.Root,
-                   // D-OA: лише для 0438 — маркер `Name?` бібліотечної формули звільняє аргумент викликача.
-                   Ecr.Expressions.Binding.ArgumentDeclarationChecker.Declared(f.ArgumentsCsv)))
-           ?? [];
+        => MethodologyRegistryUseBuilder.LibraryFormulas(libraries, formulaEngine);
 
     /// <summary>
     /// Проблема «посилання <c>!Name</c> не веде ні у формулу цієї версії, ні в

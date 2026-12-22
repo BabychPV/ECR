@@ -390,31 +390,15 @@ public sealed class ScriptMaterializer(
             return;
         }
 
-        var uses = new List<RegistryUse>();
-        foreach (var code in script.RegistryCodes.Distinct(StringComparer.OrdinalIgnoreCase))
-        {
-            if (await registries.FindDefinitionAsync(code, ct).ConfigureAwait(false) is { } definition)
-            {
-                uses.Add(RegistryUse.ForMethodologyFormula(versionId, RegistryUseSource, definition.Id, fieldPath: null));
-            }
-        }
-
-        // fx-registry-use-complete: what the script reads without naming it. The tables of this publication count too: their bindings are
-        // not saved yet.
-        var bound = await bindings.ListAsync(methodologyId, ct).ConfigureAwait(false);
-        var tables = bound.Select(b => b.TableDefId).Concat(rowTables.Select(t => t.TableDefId)).Distinct().ToList();
-        IReadOnlyList<LookupColumn> columns = tables.Count == 0 ? [] : await bindings.ListLookupColumnsAsync(tables, ct).ConfigureAwait(false);
-        var shapes = RegistryShapeCatalog.From(
-            script.NeedsRegistries ? await registries.ListDefinitionsAsync(ct).ConfigureAwait(false) : [],
-            new Dictionary<int, IReadOnlyList<RegistryKeyDef>>());
-        var (reads, unproven) = RegistryReadResolver.Resolve(RegistryReadScopeBuilder.Of(script), columns, shapes, script.IsLibrary);
-        uses = [.. MethodologyRegistryChecks.WithReads(versionId, uses, reads, columns, shapes)];
-
+        // The tables of this publication count too: their bindings are not saved yet.
+        var (uses, readsCallerEntries) = await MethodologyRegistryUseBuilder
+            .OfScriptAsync(versionId, methodologyId, script, rowTables, bindings, registries, ct)
+            .ConfigureAwait(false);
         await registryUses.ReplaceMethodologyUsesAsync(versionId, uses, ct).ConfigureAwait(false);
         if (script.IsLibrary)
         {
             await registryUses
-                .AddImporterUsesAsync(methodologyId, [.. uses.Select(u => u.RegistryDefId).Distinct()], unproven, ct)
+                .AddImporterUsesAsync(methodologyId, [.. uses.Select(u => u.RegistryDefId).Distinct()], readsCallerEntries, ct)
                 .ConfigureAwait(false);
         }
     }
