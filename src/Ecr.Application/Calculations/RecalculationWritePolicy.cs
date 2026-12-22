@@ -231,4 +231,29 @@ public static class RecalculationWritePolicy
 
         return new Errors.BusinessRuleException(ErrorCode, Explain(denial, periodKey), details);
     }
+
+    /// <summary>
+    /// The month stopped being writable while the recalculation ran: the write is rolled back. Closed - a state conflict, the job
+    /// repeats without the month; archived - a verdict with its own text, a repeat changes nothing.
+    /// </summary>
+    /// <param name="denial">Reason (not <see cref="RecalculationWriteDenial.None"/>).</param>
+    /// <param name="documentId">Document.</param>
+    /// <param name="periodKey">Period.</param>
+    /// <remarks>The parameters are text: the stored reason of a job keeps only strings.</remarks>
+    public static Exception ChangedMidRun(RecalculationWriteDenial denial, long documentId, int periodKey)
+    {
+        var document = documentId.ToString(CultureInfo.InvariantCulture);
+        var period = periodKey.ToString(CultureInfo.InvariantCulture);
+        return denial == RecalculationWriteDenial.ProjectArchived
+            ? Reject(denial, periodKey, document)
+            : new Errors.ConcurrencyConflictException(
+                "ECR-CALC-0409",
+                $"Period {period} of document {document} was closed during the recalculation: nothing was written.",
+                new Dictionary<string, object?>
+                {
+                    ["messageKey"] = "err.ECR-CALC-0409.recalcStateChanged",
+                    ["documentId"] = document,
+                    ["periodKey"] = period,
+                });
+    }
 }
