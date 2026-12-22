@@ -41,7 +41,8 @@ public static partial class JsValues
     public static bool IsBlank(object? value)
         => value is null || (value is string text && text.All(IsJsSpace));
 
-    [GeneratedRegex("^[+-]?([0-9]+\\.?[0-9]*|\\.[0-9]+)([eE][+-]?[0-9]+)?$", RegexOptions.CultureInvariant)]
+    // \z, not $: a .NET $ also matches before a final "\n", the JS $ of the client (no m flag) does not.
+    [GeneratedRegex("^[+-]?([0-9]+\\.?[0-9]*|\\.[0-9]+)([eE][+-]?[0-9]+)?\\z", RegexOptions.CultureInvariant)]
     private static partial Regex NumberText();
 
     /// <summary>Client <c>parseNumber</c>: number from a cell or an input (comma or dot, space separators).</summary>
