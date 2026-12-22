@@ -13,6 +13,7 @@ import { t } from '@/shared/i18n';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
 import { rowKeyOfLine, type HeaderSplitLine } from './headerSplitModel';
 import { rowDisplayName } from './rowName';
+import { useSeenCells } from './seenCell';
 import { dayMonth, dottedDate, shortDecimal, splitUnitLabel, totalOfParts, wireDecimal } from './splitModel';
 import { useSaveCellSplits } from './usePermitHistory';
 
@@ -121,24 +122,26 @@ export function HeaderSplitDialog({ documentId, periodKey, lines, slices, onClos
   ).length;
   const anyInvalid = lines.some(invalidOf);
 
+  // Every line on each render: what is kept is the value of the moment the row was first shown, not of the moment of the save.
+  const seen = useSeenCells();
+  const basisOf = new Map(
+    lines.map((line) => {
+      const tableInstanceId = line.table?.tableInstanceId ?? 0;
+      const row = slices.get(tableInstanceId)?.rows.find((candidate) => candidate.rowKey === line.row.rowKey);
+      return [lineKey(line), seen({ tableInstanceId, periodKey }, line.columnCode, row)] as const;
+    }),
+  );
+  const typed = lines.filter((line) => line.table !== null && texts.has(lineKey(line)));
+  const unread = typed.some((line) => basisOf.get(lineKey(line)) === null);
+
   const submit = (): void => {
     // ⛔ B149 (KIT §6.9): the spinner turns on only after 100 ms — a second submit sent a second PUT.
     if (save.isPending) return;
-    const items = lines
-      .filter((line) => line.table !== null && texts.has(lineKey(line)))
-      .map((line) => {
-        const row = slices
-          .get(line.table?.tableInstanceId ?? 0)
-          ?.rows.find((candidate) => candidate.rowKey === line.row.rowKey);
-        return {
-          tableInstanceId: line.table?.tableInstanceId ?? 0,
-          rowKey: line.row.rowKey,
-          columnCode: line.columnCode,
-          baseVersion: row?.rowVersion ?? '',
-          expected: { value: row?.cells[line.columnCode] ?? null },
-          parts: [...parsedOf(line)],
-        };
-      });
+    const items = typed.flatMap((line) => {
+      const basis = basisOf.get(lineKey(line));
+      if (basis == null) return [];
+      return [{ tableInstanceId: line.table?.tableInstanceId ?? 0, rowKey: line.row.rowKey, columnCode: line.columnCode, parts: [...parsedOf(line)], ...basis }];
+    });
     if (items.length === 0) {
       onClose();
       return;
@@ -151,7 +154,7 @@ export function HeaderSplitDialog({ documentId, periodKey, lines, slices, onClos
       <form
         onSubmit={(event) => {
           event.preventDefault();
-          if (!anyInvalid) submit();
+          if (!anyInvalid && !unread) submit();
         }}
       >
         <Stack gap="sm">
@@ -240,7 +243,7 @@ export function HeaderSplitDialog({ documentId, periodKey, lines, slices, onClos
               <Button variant="default" onClick={onClose}>
                 {t('common.cancel')}
               </Button>
-              <Button type="submit" loading={saveLoading} disabled={anyInvalid}>
+              <Button type="submit" loading={saveLoading} disabled={anyInvalid || unread}>
                 {t('permits.split.save')}
               </Button>
             </Group>

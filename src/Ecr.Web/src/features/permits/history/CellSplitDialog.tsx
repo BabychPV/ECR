@@ -14,6 +14,7 @@ import {
   totalOfParts,
   type SplitCellMark,
 } from './splitModel';
+import { useSeenCells } from './seenCell';
 import type { SplitTarget } from './splitRequest';
 import { useSaveCellSplits } from './usePermitHistory';
 
@@ -24,12 +25,14 @@ export interface CellSplitDialogProps {
   readonly historyPending: boolean;
   readonly rowLabel: string;
   readonly unit: string | null;
-  /** The row version the grid holds (as `PATCH …/cells`); `null` — unknown, the server checks nothing then. */
+  /** The row version the grid holds (as `PATCH …/cells`); `null` — the row is not read yet, Save waits for it. */
   readonly baseVersion: string | null;
   /** The raw month value the grid holds: the sum of the parts replaces it (as `expected` of `PATCH …/cells`). */
   readonly seen: unknown;
   /** Ship 2: the row relies on the document header permit (no permit column of its own). */
   readonly fromHeader?: boolean;
+  /** The row could not be read. */
+  readonly readError?: unknown;
   readonly onClose: () => void;
 }
 
@@ -50,10 +53,15 @@ function shown(value: string): string {
  * starts with the old single value when the month was not split yet; the total A + B updates live. ⛔ ECR never divides
  * the value by days — nothing here computes a part. Save sends the parts (a part may stay empty: partial save).
  */
-export function CellSplitDialog({ target, mark, historyPending, rowLabel, unit, baseVersion, seen, fromHeader = false, onClose }: CellSplitDialogProps): JSX.Element {
+export function CellSplitDialog({ target, mark, historyPending, rowLabel, unit, baseVersion, seen, fromHeader = false, readError = null, onClose }: CellSplitDialogProps): JSX.Element {
   const save = useSaveCellSplits(target.documentId);
   const saveLoading = usePendingLoading(save.isPending);
   const [texts, setTexts] = useState<readonly string[] | null>(null);
+  const basis = useSeenCells()(
+    target,
+    target.columnCode,
+    baseVersion === null ? undefined : { rowKey: target.rowKey, rowVersion: baseVersion, cells: { [target.columnCode]: seen } },
+  );
 
   const parts = mark?.month.parts ?? [];
   const initial = mark === null ? [] : initialParts(mark);
@@ -68,7 +76,7 @@ export function CellSplitDialog({ target, mark, historyPending, rowLabel, unit, 
 
   const submit = (): void => {
     // ⛔ B149 (KIT §6.9): the spinner turns on only after 100 ms — the second submit sent a second PUT.
-    if (save.isPending || mark === null || invalid.some(Boolean)) return;
+    if (save.isPending || mark === null || basis === null || invalid.some(Boolean)) return;
     save.mutate(
       {
         periodKey: target.periodKey,
@@ -77,9 +85,8 @@ export function CellSplitDialog({ target, mark, historyPending, rowLabel, unit, 
             tableInstanceId: target.tableInstanceId,
             rowKey: target.rowKey,
             columnCode: target.columnCode,
-            baseVersion: baseVersion ?? '',
             parts: parsed,
-            expected: { value: seen ?? null },
+            ...basis,
           },
         ],
       },
@@ -149,7 +156,7 @@ export function CellSplitDialog({ target, mark, historyPending, rowLabel, unit, 
                     unit: unit ?? '',
                   })}
             </Text>
-            <ErrorAlert error={save.error} />
+            <ErrorAlert error={save.error ?? (basis === null ? readError : null)} />
             <Text size="xs" c="dimmed" data-split-note="">
               {t('permits.split.ownLimit')} {t('permits.split.limitsOnTotal')}
             </Text>
@@ -157,7 +164,7 @@ export function CellSplitDialog({ target, mark, historyPending, rowLabel, unit, 
               <Button variant="default" onClick={onClose}>
                 {t('common.cancel')}
               </Button>
-              <Button type="submit" loading={saveLoading} disabled={invalid.some(Boolean)}>
+              <Button type="submit" loading={saveLoading} disabled={basis === null || invalid.some(Boolean)}>
                 {t('permits.split.save')}
               </Button>
             </Group>

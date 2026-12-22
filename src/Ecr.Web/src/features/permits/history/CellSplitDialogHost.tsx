@@ -18,11 +18,14 @@ export function CellSplitDialogHost({ target }: { readonly target: SplitTarget }
   // ✎ Paging (DESIGN §6 R2): the row from a loaded page, else read by key; the column from the frame.
   const at = { tableInstanceId: target.tableInstanceId, periodKey: target.periodKey };
   const [, setRead] = useState(0);
+  const [readError, setReadError] = useState<unknown>(null);
   useEffect(() => {
     let live = true;
     if (findLoadedRow(queryClient, at, target.rowKey, true) !== undefined) return undefined;
     void ensureRows(queryClient, target.documentId, at, [target.rowKey])
-      .catch(() => undefined)
+      .catch((error: unknown) => {
+        if (live) setReadError(error);
+      })
       .then(() => {
         if (live) setRead((n) => n + 1);
       });
@@ -52,6 +55,7 @@ export function CellSplitDialogHost({ target }: { readonly target: SplitTarget }
       baseVersion={row?.rowVersion ?? null}
       seen={row?.cells[target.columnCode] ?? null}
       fromHeader={permitGridMarksOf(history.data, target.tableDefId, target.sheetCopyId).rows.get(target.rowKey)?.permitSource === 'header'}
+      readError={readError}
       onClose={closeCellSplit}
     />
   );
