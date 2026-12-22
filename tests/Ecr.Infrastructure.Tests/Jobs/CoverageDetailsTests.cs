@@ -91,7 +91,7 @@ public sealed class CoverageDetailsTests
     [Theory]
     [InlineData("MaterializeCollectedDataJob.cs", 11)]
     [InlineData("SourceEventSyncJob.cs", 15)]
-    [InlineData("RowWindowFetchJob.cs", 1)]
+    [InlineData("RowWindowFetchJob.cs", 2)]
     public void Coverage_events_in_jobs_take_details_from_the_envelope_helper(string file, int expectedCalls)
     {
         var text = File.ReadAllText(Path.Combine(RepoRoot(), "src", "Ecr.Infrastructure", "Jobs", file));

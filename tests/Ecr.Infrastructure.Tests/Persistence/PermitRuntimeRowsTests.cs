@@ -356,6 +356,55 @@ public sealed partial class PermitRuntimeRowsTests(SqlServerFixture sql)
     }
 
     /// <summary>
+    /// fx-permit-rows-approved-month: the rows a submitted month did not get are created when the sheet is returned, whatever the
+    /// kind of the queue; the formulas are asked for; a second return and rows a person removed create nothing.
+    /// </summary>
+    /// <remarks>Mutation: drop the call in <c>SheetMaterializationTrigger.AfterCommitAsync</c>, or the check of rows of the key P.</remarks>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_return_creates_the_rows_of_the_permit_that_a_submitted_month_did_not_get(bool enlists)
+    {
+        var scene = await ArrangeAsync();
+        await using var _ = scene.H;
+        var sheet = scene.Sheet.Doc.SheetDefId;
+        await using (var submit = scene.NewContext())
+        {
+            var state = new Ecr.Domain.Entities.Workflow.ApprovalState(scene.DocumentId, sheet, January.Value);
+            state.Submit(userId: 1, Now);
+            submit.ApprovalStates.Add(state);
+            await submit.SaveChangesAsync();
+            await NewStore(submit, permits: true).EnsureTableInstancesAsync(scene.DocumentId, January, default);
+        }
+
+        Assert.Empty(await scene.RowsAsync());
+
+        await using var db = scene.NewContext();
+        var jobs = Substitute.For<IBackgroundJobScheduler>();
+        jobs.EnlistsInCallerTransaction.Returns(enlists);
+        var scheduler = new Ecr.Infrastructure.Jobs.MaterializationScheduler(db, jobs, permits: NewService(db));
+
+        // Still submitted: nothing is created.
+        await SheetMaterializationTrigger.AfterCommitAsync(scheduler, scene.DocumentId, sheet, January.Value, default);
+        Assert.Empty(await scene.RowsAsync());
+
+        await db.ApprovalStates.Where(a => a.DocumentId == scene.DocumentId).ExecuteUpdateAsync(s => s.SetProperty(a => a.Status, DocumentStatus.Draft));
+        await SheetMaterializationTrigger.AfterCommitAsync(scheduler, scene.DocumentId, sheet, January.Value, default);
+        Assert.Equal(scene.Permit.RowEntryIds.Select(id => $"P{id}"), (await scene.RowsAsync()).Select(r => r.RowKey));
+        await jobs.Received(1).EnqueueCoalescedAsync<IFormulaRecalculationJob>(
+            Arg.Any<string>(), Arg.Any<object>(), Arg.Any<CancellationToken>(), Arg.Any<int?>());
+
+        var instanceId = await scene.InstanceIdAsync();
+        await db.TableRows.Where(r => r.TableInstanceId == instanceId).ExecuteUpdateAsync(s => s.SetProperty(r => r.IsDeleted, true));
+        await SheetMaterializationTrigger.AfterCommitAsync(scheduler, scene.DocumentId, sheet, January.Value, default);
+        await using var after = scene.NewContext();
+        Assert.Equal(3, await after.TableRows.CountAsync(r => r.TableInstanceId == instanceId && r.IsDeleted));
+        Assert.Equal(3, await after.TableRows.CountAsync(r => r.TableInstanceId == instanceId));
+    }
+
+    /// <summary>
     /// fx-permit-row-journal: a row that a permit adds is in the row journal, like a row added by a person or a collection:
     /// once when the sheet is opened, and once for each row a refresh adds.
     /// </summary>
