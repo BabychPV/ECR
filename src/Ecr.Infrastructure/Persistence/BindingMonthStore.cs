@@ -60,7 +60,7 @@ public sealed class BindingMonthStore(EcrDbContext db) : IBindingMonthStore
         return await db.Database
             .SqlQuery<SignedSheetMonth>(FormattableStringFactory.Create($$"""
                 SELECT a.DocumentId AS DocumentId, a.PeriodKey AS PeriodKey, a.SheetDefId AS SheetDefId, a.SheetCopyId AS SheetCopyId,
-                       CAST(CASE WHEN a.Status = 2 THEN 1 ELSE 0 END AS bit) AS Approved
+                       CAST(CASE WHEN a.Status = 2 THEN 1 ELSE 0 END AS bit) AS Approved, sd.TemplateVersionId AS TemplateVersionId
                   FROM {{SheetOfTable}}
                   JOIN wf.ApprovalState AS a ON a.SheetDefId = sd.Id AND a.Status IN (1, 2)
                  WHERE td.Id = {0}
@@ -86,10 +86,28 @@ public sealed class BindingMonthStore(EcrDbContext db) : IBindingMonthStore
                                                               AND own.PeriodKey = a.PeriodKey
                                                               AND own.DocumentId = a.DocumentId))))
                 """, change.TableDefId, change.ColumnDefId, change.MethodologyId, change.OutputCode, change.SwitchesOn))
-            .OrderByDescending(s => s.Approved).ThenBy(s => s.DocumentId).ThenBy(s => s.PeriodKey)
+            .OrderByDescending(s => s.Approved).ThenBy(s => s.DocumentId).ThenBy(s => s.PeriodKey).ThenBy(s => s.SheetCopyId)
             .ToListAsync(ct)
             .ConfigureAwait(false);
     }
+
+    /// <inheritdoc />
+    public async Task<bool> RunOverlapsAsync(int tableDefId, DateTime since, bool alsoRunning, CancellationToken ct)
+        => await db.Database
+            .SqlQuery<int>($"""
+                SELECT CASE WHEN EXISTS (
+                         SELECT 1
+                           FROM calc.CalculationRun AS r
+                          WHERE r.Status IN (N'Running', N'Current')
+                            AND (r.StartedAt >= {since} OR ({alsoRunning} = CAST(1 AS bit) AND r.Status = N'Running'))
+                            AND EXISTS (SELECT 1
+                                          FROM doc.Document AS d
+                                          JOIN doc.TableInstance AS ti ON ti.DocumentId = d.Id AND ti.TableDefId = {tableDefId}
+                                         WHERE d.ProjectId = r.ProjectId AND (r.DocumentId IS NULL OR r.DocumentId = d.Id)))
+                       THEN 1 ELSE 0 END AS Value
+                """)
+            .SingleAsync(ct)
+            .ConfigureAwait(false) == 1;
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<AddedBindingApprovedMonths>> ListApprovedOfAddedAsync(

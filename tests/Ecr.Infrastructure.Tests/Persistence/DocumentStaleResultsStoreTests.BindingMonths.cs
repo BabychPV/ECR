@@ -57,7 +57,7 @@ public sealed partial class DocumentStaleResultsStoreTests
 
             await ApprovedAsync(db, chain, Now.AddHours(1));
             var signed = Assert.Single(await store.ListSignedWithNumbersAsync(Ask(OutputWithResults, false), CancellationToken.None));
-            Assert.Equal(new SignedSheetMonth(chain.DocumentId, YearMonth, chain.SheetDefId, null, Approved: true), signed);
+            Assert.Equal(new SignedSheetMonth(chain.DocumentId, YearMonth, chain.SheetDefId, null, Approved: true, chain.TemplateVersionId), signed);
 
             Assert.Empty(await store.ListSignedWithNumbersAsync(Ask(OutputWithoutResults, false), CancellationToken.None));
 

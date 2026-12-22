@@ -192,8 +192,10 @@ public sealed class SaveCalculationBindingMarksTests
         Existing(active: true);
         Months(Month(100, 202609));
         Signed(
-            new SignedSheetMonth(100, 202601, SheetDefId, null, true), new SignedSheetMonth(100, 202602, SheetDefId, null, true),
-            new SignedSheetMonth(100, 202602, SheetDefId, 5, true), new SignedSheetMonth(200, 202601, SheetDefId, null, true));
+            new SignedSheetMonth(100, 202601, SheetDefId, null, true, TemplateVersionId),
+            new SignedSheetMonth(100, 202602, SheetDefId, null, true, TemplateVersionId),
+            new SignedSheetMonth(100, 202602, SheetDefId, 5, true, TemplateVersionId),
+            new SignedSheetMonth(200, 202601, SheetDefId, null, true, TemplateVersionId));
 
         var error = await Assert.ThrowsAsync<BusinessRuleException>(() => SaveAsync(active: false));
 
@@ -215,7 +217,7 @@ public sealed class SaveCalculationBindingMarksTests
     [Trait("Requirement", "fx-binding-change-marks-months")]
     public async Task Submitted_sheet_is_read_again_under_its_lock(DocumentStatus after, bool refused)
     {
-        Signed(new SignedSheetMonth(100, 202609, SheetDefId, null, false));
+        Signed(new SignedSheetMonth(100, 202609, SheetDefId, null, false, TemplateVersionId));
         _gate.EnterEditsAsync(Arg.Any<IReadOnlyList<SheetEditTarget>>(), Arg.Any<CancellationToken>())
             .Returns((IReadOnlyList<SheetEditEntry>)[new SheetEditEntry(TemplateVersionId, null, null, after)]);
 

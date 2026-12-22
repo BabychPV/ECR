@@ -27,6 +27,16 @@ public interface IBindingMonthStore
     public Task<IReadOnlyList<SignedSheetMonth>> ListSignedWithNumbersAsync(BindingNumbersQuestion change, CancellationToken ct);
 
     /// <summary>
+    /// A calculation of a document that has the table ran while a change was being saved: it may have read the settings from before the
+    /// change, although it looks newer than the moment of the change.
+    /// </summary>
+    /// <param name="tableDefId">Table of the bound column.</param>
+    /// <param name="since">Moment of the change (UTC): a run that is current or still running and started then or later counts.</param>
+    /// <param name="alsoRunning">Count every run that is still running, whenever it started.</param>
+    /// <param name="ct">Cancellation.</param>
+    public Task<bool> RunOverlapsAsync(int tableDefId, DateTime since, bool alsoRunning, CancellationToken ct);
+
+    /// <summary>
     /// Approved months of the tables to which a publication has just added bindings: the newest <paramref name="added"/> bindings of the
     /// methodology. One statement, at most <paramref name="max"/> lines.
     /// </summary>
@@ -63,7 +73,9 @@ public sealed record BindingNumbersQuestion(
 /// <param name="SheetDefId">Sheet.</param>
 /// <param name="SheetCopyId">Copy of the sheet; <c>null</c> - the original.</param>
 /// <param name="Approved"><c>true</c> - approved; <c>false</c> - submitted, so it can be approved at any moment.</param>
-public sealed record SignedSheetMonth(long DocumentId, int PeriodKey, int SheetDefId, long? SheetCopyId, bool Approved);
+/// <param name="TemplateVersionId">Template version of the sheet.</param>
+public sealed record SignedSheetMonth(
+    long DocumentId, int PeriodKey, int SheetDefId, long? SheetCopyId, bool Approved, int TemplateVersionId);
 
 /// <summary>A binding added by a publication and the approved months of its table.</summary>
 /// <param name="TableCode">Table.</param>
