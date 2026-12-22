@@ -84,12 +84,6 @@ public static class AnnualDecisionRecheck
                 ct)
             .ConfigureAwait(false);
 
-        // fx-shared-value-edit-in-approved-month: one approved month refuses any shared value of the year sheet.
-        if (decision.SharedYearInput)
-        {
-            DependentMonthsRule.ThrowIfLocked(annual, locked, deniedCount);
-        }
-
         if (decision.DependentInput)
         {
             // ✎ Квіз 16.11: власні місяці — лише коли стовпець читає формула цього ж аркуша.
@@ -104,12 +98,25 @@ public static class AnnualDecisionRecheck
                 // залежних) і в PATCH; поданий рік поблажку зберігає.
                 throw Denied(EditDenyReason.DocumentApproved, deniedCount);
             }
+            else if (decision.SharedYearInput)
+            {
+                // fx-shared-value-edit-in-approved-month: the own year is approved in part, and that already refuses a
+                // shared value, whoever reads it.
+                DependentMonthsRule.ThrowIfLocked(annual, locked, deniedCount);
+            }
 
             DependentReaderLocks.ThrowIfLocked(readers, annual, readerStatuses, deniedCount);
             return;
         }
 
         var aggregate = AnnualPeriodRule.AggregateStatus(annual.Select(period => locked[period]));
+
+        // fx-shared-value-edit-in-approved-month: one approved month refuses any shared value of the year sheet. A year
+        // approved as a whole keeps its own reason (DocumentApproved) below, as in the decision made before the lock.
+        if (decision.SharedYearInput && aggregate != DocumentStatus.Approved)
+        {
+            DependentMonthsRule.ThrowIfLocked(annual, locked, deniedCount);
+        }
         if (decision.AnnualTextOnly && aggregate == DocumentStatus.Submitted)
         {
             return;
