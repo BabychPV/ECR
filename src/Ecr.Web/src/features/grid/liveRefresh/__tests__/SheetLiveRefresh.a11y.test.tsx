@@ -8,6 +8,8 @@ import { mantineProviderProps } from '@/shared/theme/provider';
 import { Catalog, Themes } from '@/test/__tests__/a11yFixtures';
 import { describe as describeViolations, findViolations } from '@/test/a11y';
 import { useSheetLiveRefresh } from '../SheetLiveRefresh';
+// The notices are a lazy chunk; loaded beforehand, it is there right after the mount (`SheetLiveRefresh.lazy.test.tsx` - before it).
+import '../SheetLiveNotices';
 
 /**
  * LIVE-REFRESH B2/B3: axe without blocking violations in both themes — the toolbar "Refresh" and the polite banner

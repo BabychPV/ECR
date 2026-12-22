@@ -8,6 +8,8 @@ import { formatTime } from '@/shared/format/datetime';
 import { Catalog } from '@/test/__tests__/a11yFixtures';
 import { SheetChangesPollMs } from '../api';
 import { useSheetLiveRefresh } from '../SheetLiveRefresh';
+// The notices are a lazy chunk; loaded beforehand, it is there right after the mount (`SheetLiveRefresh.lazy.test.tsx` - before it).
+import '../SheetLiveNotices';
 
 /**
  * LIVE-REFRESH B2: the change marker of the sheet — 30 s cadence on a visible tab only, the marker chain (`since`),

@@ -7,6 +7,8 @@ import type { DocumentTableDto } from '@/api/types';
 import { useStatusStale } from '@/features/workflow/statusStale';
 import { Catalog } from '@/test/__tests__/a11yFixtures';
 import { useSheetLiveRefresh } from '../SheetLiveRefresh';
+// The notices are a lazy chunk; loaded beforehand, it is there right after the mount (`SheetLiveRefresh.lazy.test.tsx` - before it).
+import '../SheetLiveNotices';
 import { seenApprovalRevision, forgetApprovalRevision } from '@/features/workflow/approvalRevision';
 import { MemoryRouter } from 'react-router-dom';
 import { NoticeLine } from '@/features/documents/notices/NoticeLine';
