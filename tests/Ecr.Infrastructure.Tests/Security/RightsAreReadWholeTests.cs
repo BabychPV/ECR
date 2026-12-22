@@ -1,5 +1,8 @@
+using System.Globalization;
 using Ecr.Application.Common;
 using Ecr.Application.Ports;
+using Ecr.Domain.Entities.Configuration;
+using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.Entities.Security;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
@@ -155,12 +158,73 @@ public sealed class RightsAreReadWholeTests(SqlServerFixture sql) : IDisposable
         Assert.Contains("2", refused.Message, StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// The export and the search hide the tables this scope names. A table of the version number 202 was not in it, so a
+    /// denied one was shown.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "ФВ-6.6")]
+    public async Task A_denied_table_of_any_version_of_the_project_is_hidden()
+    {
+        const int OtherVersions = 201;
+        var doc = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync();
+        SheetDef lastSheet;
+        int lastVersion;
+        await using (var setup = sql.CreateContext())
+        {
+            var versions = Enumerable.Range(1, OtherVersions)
+                .Select(i => new TemplateVersion(doc.TemplateId, $"W{i.ToString(CultureInfo.InvariantCulture)}", 1, DateTime.UtcNow))
+                .ToList();
+            setup.TemplateVersions.AddRange(versions);
+            await setup.SaveChangesAsync(CancellationToken.None);
+            lastVersion = versions.Max(v => v.Id);
+            setup.ProjectTemplateVersions.AddRange(versions.Select((v, i) =>
+                new ProjectTemplateVersion(doc.ProjectId, doc.TemplateId, ((2000 + (i / 12)) * 100) + (i % 12) + 1, v.Id)));
+
+            lastSheet = new SheetDef(lastVersion, EcrCode.Create("WHOLE_SHEET"), Name("Whole"), 1);
+            setup.SheetDefs.Add(lastSheet);
+            await setup.SaveChangesAsync(CancellationToken.None);
+            setup.TableDefs.Add(new TableDef(
+                lastSheet.Id, EcrCode.Create("WHOLE_TABLE"), Name("Whole"), 1, TableLayoutKind.Static, TableRowMode.Dynamic));
+            await setup.SaveChangesAsync(CancellationToken.None);
+        }
+
+        await using var db = sql.CreateContext();
+        lastSheet = await db.SheetDefs.AsNoTracking().Include(s => s.Tables).SingleAsync(s => s.Id == lastSheet.Id);
+        var denied = lastSheet.Tables.Single().Id;
+
+        var role = new Role(EcrCode.Create($"ZW{Guid.NewGuid():N}"[..12]), Name("Whole"));
+        var person = User.CreateDomain($"zw.{Guid.NewGuid():N}"[..20], "Whole", $"S-1-5-21-{Guid.NewGuid():N}"[..40], DateTime.UtcNow);
+        db.Roles.Add(role);
+        db.Users.Add(person);
+        await db.SaveChangesAsync(CancellationToken.None);
+        db.RoleAssignments.Add(new RoleAssignment(role.Id, person.Id, principalSid: null));
+        db.ResourceGrants.Add(new ResourceGrant(role.Id, ResourceKind.Project, doc.ProjectId, GrantLevel.Read));
+        db.ResourceGrants.Add(new ResourceGrant(role.Id, ResourceKind.Table, denied, GrantLevel.None, isDeny: true));
+        await db.SaveChangesAsync(CancellationToken.None);
+
+        var metadata = Substitute.For<IMetadataCache>();
+        metadata.GetAsync(Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(call => new TemplateVersionSnapshot(
+            call.ArgAt<int>(0), 0, call.ArgAt<int>(0) == lastVersion ? [lastSheet] : [],
+            new Dictionary<int, ColumnDef>(), new Dictionary<(int, string), RowDef>()));
+
+        var access = Service(db, person.Id, [], metadata: metadata);
+        var profile = await access.BuildProfileAsync(person.Id, CancellationToken.None);
+        var scope = await access.ReadScopeAsync(profile, doc.DocumentId, CancellationToken.None);
+
+        Assert.Equal([denied], scope.HiddenTableIds());
+    }
+
+    private static LocalizedText Name(string value) => new(new Dictionary<string, string> { ["en"] = value });
+
     private async Task ArrangeRolesAsync()
     {
         await using var db = sql.CreateContext();
         var mark = $"{Guid.NewGuid():N}"[..8];
         var roles = Enumerable.Range(0, ManyRoles)
-            .Select(i => new Role(EcrCode.Create($"ZW{mark}{i:D3}"), new LocalizedText(new Dictionary<string, string> { ["en"] = "Whole" })))
+            .Select(i => new Role(EcrCode.Create($"ZW{mark}{i:D3}"), Name("Whole")))
             .ToList();
         var people = Enumerable.Range(0, ManyPeople)
             .Select(i => User.CreateDomain($"zw.{mark}.{i:D3}", "Whole", $"S-1-5-21-{mark}-{i}", DateTime.UtcNow))
@@ -200,14 +264,14 @@ public sealed class RightsAreReadWholeTests(SqlServerFixture sql) : IDisposable
         await db.Users.Where(u => _people.Contains(u.Id)).ExecuteDeleteAsync(CancellationToken.None);
     }
 
-    private AccessDecisionService Service(EcrDbContext db, int userId, string[] groupSids, IMemoryCache? cache = null)
+    private AccessDecisionService Service(EcrDbContext db, int userId, string[] groupSids, IMemoryCache? cache = null, IMetadataCache? metadata = null)
     {
         var session = Substitute.For<ICurrentUser>();
         session.UserId.Returns(userId);
         session.GroupSids.Returns(groupSids);
         return new AccessDecisionService(
             db,
-            Substitute.For<IMetadataCache>(),
+            metadata ?? Substitute.For<IMetadataCache>(),
             new AccessProfileCache(cache ?? _memory),
             new TestClock(DateTime.UtcNow),
             session,
