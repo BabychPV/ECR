@@ -1,0 +1,238 @@
+import type { JSX, ReactNode } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { renderHook } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { cancelAutosave, holdRejectedEdits, resetFailedSaves, scheduleAutosave, useDocumentPending } from '../autosave';
+import { peekLostEdits } from '../lostEdits';
+import { putPendingEdit, putPendingEdits, resetPending } from '../pendingStore';
+import type { PendingEdit } from '../useCellPatch';
+
+/**
+ * fx-e2e-grid-unload-leave: the page leaves while the autosave `PATCH` is still in flight.
+ *
+ * ⛔ The browser cuts off an ordinary `fetch` together with the page, and `pagehide` skips rows that are in flight
+ * (their version would give `409`), so nobody carried the edit: it vanished without a word. Only a `keepalive`
+ * request outlives the page.
+ */
+
+const Owner = 42;
+const PeriodKey = 202609;
+
+type FetchCall = [string, RequestInit | undefined];
+
+interface SentCell {
+  readonly url: string;
+  readonly keepalive: boolean;
+  readonly rowKey: string;
+  readonly baseVersion: string | null;
+  readonly columnCode: string;
+  readonly value: unknown;
+}
+
+/** Every cell that went to the server, in the order of sending. */
+function sentCells(fetchMock: { mock: { calls: unknown[][] } }): SentCell[] {
+  return (fetchMock.mock.calls as FetchCall[])
+    .filter((call) => call[1]?.method === 'PATCH')
+    .flatMap(([url, init]) => {
+      const body = JSON.parse(String(init?.body)) as {
+        rows: { rowKey: string; baseVersion: string | null; cells: { columnCode: string; value: unknown }[] }[];
+      };
+
+      return body.rows.flatMap((row) =>
+        row.cells.map((cell) => ({
+          url,
+          keepalive: init?.keepalive === true,
+          rowKey: row.rowKey,
+          baseVersion: row.baseVersion,
+          columnCode: cell.columnCode,
+          value: cell.value,
+        })),
+      );
+    });
+}
+
+/** Ends the requests of a test: the in-flight byte counter is the page's, not the document's. */
+let endRequests: (() => void)[] = [];
+
+/** Opens the document; no request answers during the test - it stays in flight. */
+function open(documentId: number): ReturnType<typeof vi.fn> {
+  const fetchMock = vi.fn(
+    (..._args: unknown[]) =>
+      new Promise<Response>((_resolve, reject) => {
+        endRequests.push(() => reject(new TypeError('the page is gone')));
+      }),
+  );
+  vi.stubGlobal('fetch', fetchMock);
+  const client = new QueryClient();
+  const wrapper = ({ children }: { children: ReactNode }): JSX.Element => (
+    <QueryClientProvider client={client}>{children}</QueryClientProvider>
+  );
+  renderHook(() => useDocumentPending(documentId, Owner), { wrapper });
+
+  return fetchMock;
+}
+
+function beforeUnload(): Event {
+  const event = new Event('beforeunload', { cancelable: true });
+  window.dispatchEvent(event);
+
+  return event;
+}
+
+function leave(): void {
+  window.dispatchEvent(new Event('pagehide'));
+}
+
+/** Rows whose body alone is larger than the browser's `keepalive` limit (64 KiB). */
+function hugeBatch(): PendingEdit[] {
+  return Array.from({ length: 2000 }, (_, index) => ({
+    rowKey: `00000000-0000-0000-0000-${String(index).padStart(12, '0')}`,
+    columnCode: 'C1',
+    value: '12345.6789',
+    isEmpty: false,
+    baseVersion: 'v1',
+  }));
+}
+
+beforeEach(() => {
+  vi.useFakeTimers();
+});
+
+afterEach(async () => {
+  for (const end of endRequests) end();
+  endRequests = [];
+  await vi.advanceTimersByTimeAsync(0);
+  cancelAutosave();
+  resetFailedSaves();
+  resetPending();
+  sessionStorage.clear();
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
+
+const cases: readonly (readonly [string, number, number, PendingEdit])[] = [
+  ['document 1, number column', 1, 4, { rowKey: 'r1', columnCode: 'C1', value: 5, isEmpty: false, baseVersion: 'v1' }],
+  ['document 96, text column', 96, 17, { rowKey: 'r7', columnCode: 'NOTE', value: '0012', isEmpty: false, baseVersion: 'v9', text: true }],
+  ['document 96, cleared cell', 96, 17, { rowKey: 'r8', columnCode: 'DAY', value: null, isEmpty: true, baseVersion: 'v9' }],
+];
+
+describe('page left while the autosave PATCH is in flight', () => {
+  it.each(cases)('(a) failed save, "Leave", the timer flush is in flight at pagehide - %s', (_name, documentId, table, edit) => {
+    const fetchMock = open(documentId);
+    putPendingEdit(table, PeriodKey, edit);
+    holdRejectedEdits(table, PeriodKey, new TypeError('Failed to fetch'), [edit]);
+
+    expect(beforeUnload().defaultPrevented).toBe(true);
+    // The browser runs the zero timer after "Leave" and before `pagehide`.
+    vi.runOnlyPendingTimers();
+    leave();
+
+    // ⛔ Mutation: drop `keepalive` in `patchCells` - `keepalive` is `false` and the edit dies with the page.
+    expect(sentCells(fetchMock)).toEqual([
+      {
+        url: `/api/v1/documents/${String(documentId)}/cells`,
+        keepalive: true,
+        rowKey: edit.rowKey,
+        baseVersion: edit.baseVersion,
+        columnCode: edit.columnCode,
+        value: edit.value,
+      },
+    ]);
+  });
+
+  it.each(cases)('(b) tab closed during an ordinary autosave - %s', (_name, documentId, table, edit) => {
+    const fetchMock = open(documentId);
+    putPendingEdit(table, PeriodKey, edit);
+    scheduleAutosave();
+    vi.runOnlyPendingTimers();
+
+    expect(beforeUnload().defaultPrevented).toBe(true);
+    leave();
+
+    // Exactly one request with this row: a second one would carry the same version and only earn a `409`.
+    const sent = sentCells(fetchMock);
+    expect(sent.map((cell) => [cell.rowKey, cell.value])).toEqual([[edit.rowKey, edit.value]]);
+    expect(sent[0]?.keepalive).toBe(true);
+  });
+});
+
+describe('the browser limit on keepalive bodies is shared by the page', () => {
+  it('a batch over the limit goes as an ordinary request, and closing the tab still asks', () => {
+    const fetchMock = open(1);
+    putPendingEdits(4, PeriodKey, hugeBatch());
+    scheduleAutosave();
+    vi.runOnlyPendingTimers();
+
+    // ⛔ Mutation: always `keepalive` - the browser would refuse the request at once and nothing would be saved.
+    const sent = sentCells(fetchMock);
+    expect(sent).toHaveLength(2000);
+    expect(sent.some((cell) => cell.keepalive)).toBe(false);
+    expect(beforeUnload().defaultPrevented).toBe(true);
+  });
+
+  it('bytes already in flight count: the second batch that no longer fits goes without keepalive', () => {
+    const fetchMock = open(1);
+    const third = hugeBatch().slice(0, 380);
+    for (const table of [4, 5]) putPendingEdits(table, PeriodKey, third);
+    scheduleAutosave();
+    vi.runOnlyPendingTimers();
+
+    const flags = (fetchMock.mock.calls as FetchCall[]).map(([, init]) => init?.keepalive === true);
+    const bytes = (fetchMock.mock.calls as FetchCall[]).map(([, init]) => String(init?.body).length);
+
+    // Each batch fits alone, both together do not.
+    expect(bytes.every((size) => size < 60 * 1024)).toBe(true);
+    expect(bytes.reduce((sum, size) => sum + size, 0)).toBeGreaterThan(64 * 1024);
+    // ⛔ Mutation: check only the own body - both are `true`, and the browser refuses the second.
+    expect(flags).toEqual([true, false]);
+  });
+});
+
+describe('a beacon after a request that was already sent', () => {
+  it('carries the same row version, so the server accepts only one of the two', () => {
+    const fetchMock = open(1);
+    const edit: PendingEdit = { rowKey: 'r1', columnCode: 'C1', value: 5, isEmpty: false, baseVersion: 'v1' };
+    putPendingEdit(4, PeriodKey, edit);
+    scheduleAutosave();
+
+    // No question: the beacon goes from `beforeunload`; the page then stays (another tab action cancelled the close),
+    // and the ordinary autosave sends the same edit.
+    expect(beforeUnload().defaultPrevented).toBe(false);
+    vi.runOnlyPendingTimers();
+
+    // ⛔ Mutation: refresh the version without a response - a blind overwrite of someone else's value becomes possible.
+    const sent = sentCells(fetchMock);
+    expect(sent).toHaveLength(2);
+    expect(sent.map((cell) => cell.baseVersion)).toEqual(['v1', 'v1']);
+    expect(sent.map((cell) => cell.value)).toEqual([5, 5]);
+  });
+});
+
+describe('AC-D: the answer after leaving is seen by nobody, so the edit leaves a trace in the tab', () => {
+  const edit: PendingEdit = { rowKey: 'r1', columnCode: 'C1', value: 5, isEmpty: false, baseVersion: 'v1' };
+
+  it.each(['autosave in flight', 'beacon without a question'])('%s: the trace holds the edit', (kind) => {
+    open(1);
+    putPendingEdit(4, PeriodKey, edit);
+    if (kind === 'autosave in flight') {
+      scheduleAutosave();
+      vi.runOnlyPendingTimers();
+    }
+    beforeUnload();
+    leave();
+
+    // ⛔ Mutation: do not record on `pagehide` - `null`, a refused request is a silent loss.
+    const trace = peekLostEdits(Owner);
+    expect(trace?.documentId).toBe(1);
+    expect(trace?.slices.flatMap((slice) => slice.edits.map((item) => item.value))).toEqual([5]);
+    expect(localStorage.length).toBe(0);
+  });
+
+  it('nothing unsaved: leaving writes no trace', () => {
+    open(1);
+    beforeUnload();
+    leave();
+
+    expect(peekLostEdits(Owner)).toBeNull();
+  });
+});

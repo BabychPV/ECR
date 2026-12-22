@@ -65,6 +65,9 @@ const STRINGS: Record<string, string> = {
 
 let lang = 0;
 
+/** What the server holds in `r1`: the row as it was, or the row after the edit `A=5` was accepted. */
+let savedOnServer = false;
+
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
     status,
@@ -132,7 +135,9 @@ function stubServer(meUserId: number, signedIn = false): void {
         return json({
           columns: [],
           rows: [
-            { cells: {}, isOrphaned: false, label: null, ordinal: 0, rowKey: 'r1', rowKind: 'Item', rowVersion: BaseVersion },
+            savedOnServer
+              ? { cells: { A: '5' }, isOrphaned: false, label: null, ordinal: 0, rowKey: 'r1', rowKind: 'Item', rowVersion: 'SAVED=' }
+              : { cells: {}, isOrphaned: false, label: null, ordinal: 0, rowKey: 'r1', rowKind: 'Item', rowVersion: BaseVersion },
             { cells: {}, isOrphaned: false, label: null, ordinal: 1, rowKey: 'r2', rowKind: 'Item', rowVersion: BaseVersion },
             { cells: {}, isOrphaned: false, label: null, ordinal: 2, rowKey: 'r3', rowKind: 'Item', rowVersion: ChangedVersion },
           ],
@@ -258,6 +263,7 @@ async function documentShown(): Promise<void> {
 }
 
 beforeEach(() => {
+  savedOnServer = false;
   setLoginRedirect(() => {});
   window.history.replaceState(null, '', `/documents/${String(DocumentId)}`);
 });
@@ -418,5 +424,66 @@ describe('відновлення незбережених правок післ�
       });
     },
     SettleTimeout,
+  );
+});
+
+/** The owner edits `r1` and leaves the page (reload, another address) before the save is confirmed. */
+function leaveWithUnconfirmedEdit(): void {
+  const { unmount } = renderHook(() => useDocumentPending(DocumentId, Owner), { wrapper });
+  putPendingEdit(TableInstanceId, PeriodKey, {
+    rowKey: 'r1',
+    columnCode: 'A',
+    value: '5',
+    isEmpty: false,
+    baseVersion: BaseVersion,
+  });
+
+  window.dispatchEvent(new Event('beforeunload', { cancelable: true }));
+  window.dispatchEvent(new Event('pagehide'));
+
+  // The page is gone: memory vanishes.
+  unmount();
+  resetPending();
+  cleanup();
+}
+
+describe('fx-e2e-grid-unload-leave: the answer to the last request was seen by nobody', () => {
+  it(
+    'the server did not accept it: the next open in the same tab offers the edit back',
+    async () => {
+      stubServer(Owner, true);
+      leaveWithUnconfirmedEdit();
+
+      show(`/documents/${String(DocumentId)}`);
+      await documentShown();
+
+      const banner = await screen.findByTestId('notice-restore-edits', {}, { timeout: SettleTimeout });
+      expect(banner.textContent).toContain('⟦document.restoreEdits.text (count=1)⟧');
+
+      fireEvent.click(screen.getByRole('button', { name: '⟦document.restoreEdits.apply⟧' }));
+      await screen.findByTestId('notice-restore-result', {}, { timeout: SettleTimeout });
+      expect(pendingSlices().flatMap((slice) => slice.edits.map((edit) => edit.value))).toEqual(['5']);
+      expect(traceKeys(sessionStorage)).toEqual([]);
+    },
+    SlowEnvTimeout,
+  );
+
+  it(
+    'the server accepted it: nothing is offered and the trace is gone',
+    async () => {
+      stubServer(Owner, true);
+      leaveWithUnconfirmedEdit();
+      expect(traceKeys(sessionStorage)).toHaveLength(1);
+
+      savedOnServer = true;
+      show(`/documents/${String(DocumentId)}`);
+      await documentShown();
+
+      // ⛔ Mutation: do not compare with the server - the banner offers to restore a value that is already saved.
+      await waitFor(() => expect(traceKeys(sessionStorage)).toEqual([]), { timeout: SettleTimeout });
+      expect(screen.queryByTestId('notice-restore-edits')).toBeNull();
+      expect(pendingSlices()).toHaveLength(0);
+    },
+    SlowEnvTimeout,
   );
 });
