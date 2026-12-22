@@ -49,6 +49,19 @@ export async function readViewPage(
   return undefined;
 }
 
+/** Stores rows as an entry of `KeyedView`; the same rows in loaded pages take the fresh copy too (version, values). */
+export function storeKeyed(client: QueryClient, at: SliceAddress, dto: CompactRowsPageDto): void {
+  const frame = syncFrame(client, at, dto);
+  if (frame === undefined) return;
+  const page = pageOf(frame, dto);
+  const fresh = new Map(page.slice.rows.map((row) => [row.rowKey, row]));
+  updatePagesWithRows(client, at, fresh, (slice) => ({ ...slice, rows: slice.rows.map((row) => fresh.get(row.rowKey) ?? row) }), false);
+  const n = (keyedSeq += 1);
+  writePage(client, queryKeys.slices.page(at.tableInstanceId, at.periodKey, KeyedView, n), page);
+  touchPages(client, at, KeyedView, [n]);
+  evict(client, at, KeyedView);
+}
+
 /**
  * `POST …/rows/by-keys` in chunks of `chunk` keys, sequential (`ensureRows` asks only rows that are not loaded or only stale).
  * Each answer is stored as an entry of `KeyedView`; the same rows in loaded pages take the fresh copy too (version, values): one row,
@@ -64,14 +77,6 @@ export async function readRowsByKeys(
 ): Promise<void> {
   for (let i = 0; i < wanted.length; i += chunk) {
     const dto = await askRows(documentId, at, wanted.slice(i, i + chunk));
-    const frame = syncFrame(client, at, dto);
-    if (frame === undefined) continue;
-    const page = pageOf(frame, dto);
-    const fresh = new Map(page.slice.rows.map((row) => [row.rowKey, row]));
-    updatePagesWithRows(client, at, fresh, (slice) => ({ ...slice, rows: slice.rows.map((row) => fresh.get(row.rowKey) ?? row) }), false);
-    const n = (keyedSeq += 1);
-    writePage(client, queryKeys.slices.page(at.tableInstanceId, at.periodKey, KeyedView, n), page);
-    touchPages(client, at, KeyedView, [n]);
-    evict(client, at, KeyedView);
+    storeKeyed(client, at, dto);
   }
 }

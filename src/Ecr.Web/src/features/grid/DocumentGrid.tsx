@@ -2129,25 +2129,10 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
     [units.data, lookupEntriesByRegistryId],
   );
 
-  /** Ctrl+V: lays the buffer out over the grid and rejects the whole batch if any are forbidden. */
-  const onPaste = useCallback(
-    (event: React.ClipboardEvent<HTMLDivElement>) => {
-      // AN-28/L8-03: a paste from an open editor's field belongs to the field, not the grid.
-      if (data === undefined || readOnly || isInCellEditor(event.target)) return;
-
-      const text = event.clipboardData.getData('text/plain');
-      if (text.length === 0) return;
-
-      event.preventDefault();
-
-      // ⛔ Audit 2026-09-16 §10.1: a hard anchor stood here
-      // `{ rowIndex: 0, columnIndex: 0 }`. The operator clicked row 50, column
-      // "C3", pasted a block from Excel — and the values landed from row 1, column 1,
-      // silently overwriting other, already correct data; the paste
-      // looked "successful". Now the anchor is the one the person really chose
-      // (`selection.ts`), and the table corner remains only as the "nothing
-      // selected" state: Ctrl+V right after loading must not fall into nowhere.
-      const anchor = selection.current?.anchor ?? TableCornerAnchor;
+  /** Lays the buffer out over the rows of `data` from `anchor` and rejects the whole batch if any are forbidden. */
+  const pasteInto = useCallback(
+    (data: TableSliceDto, text: string, anchor: { readonly rowIndex: number; readonly columnIndex: number }) => {
+      if (readOnly) return;
 
       // ⛔ `anchor.columnIndex` is a grid index (see `dataColumnIndexOf`):
       // on a table with row labels, without this correction the paste landed
@@ -2316,7 +2301,52 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
 
       proceed();
     },
-    [data, readOnly, saveThroughStore, touchHistory, pastedIdentifierOf, tableInstanceId, periodKey],
+    [readOnly, saveThroughStore, touchHistory, pastedIdentifierOf, tableInstanceId, periodKey],
+  );
+  const pasteIntoRef = useRef(pasteInto);
+  pasteIntoRef.current = pasteInto;
+  /** Pastes whose rows are being read (the status line says so). */
+  const [pastesLoading, setPastesLoading] = useState(0);
+  const shownOrder = serverQuery.view?.order ?? null;
+
+  /** Ctrl+V. ✎ Paging: rows under the paste that are not loaded are read first; if they cannot be, the paste is refused with the reason. */
+  const onPaste = useCallback(
+    (event: React.ClipboardEvent<HTMLDivElement>) => {
+      // AN-28/L8-03: a paste from an open editor's field belongs to the field, not the grid.
+      if (data === undefined || readOnly || isInCellEditor(event.target)) return;
+
+      const text = event.clipboardData.getData('text/plain');
+      if (text.length === 0) return;
+
+      event.preventDefault();
+
+      // ⛔ Audit 2026-09-16 §10.1: a hard anchor stood here
+      // `{ rowIndex: 0, columnIndex: 0 }`. The operator clicked row 50, column
+      // "C3", pasted a block from Excel — and the values landed from row 1, column 1,
+      // silently overwriting other, already correct data; the paste
+      // looked "successful". Now the anchor is the one the person really chose
+      // (`selection.ts`), and the table corner remains only as the "nothing
+      // selected" state: Ctrl+V right after loading must not fall into nowhere.
+      const anchor = selection.current?.anchor ?? TableCornerAnchor;
+
+      const first = anchor.rowIndex;
+      const last = Math.min(data.rows.length, first + parseClipboard(text).length) - 1;
+      if (!data.rows.slice(first, last + 1).some((row) => row.rowKey === '')) {
+        pasteInto(data, text, anchor);
+        return;
+      }
+      setPastesLoading((count) => count + 1);
+      void import('./paging/loadRange')
+        .then((module) => module.loadRange(queryClient, documentId, { tableInstanceId, periodKey }, data, shownOrder, first, last))
+        // The rows as they are on the screen: the plan refuses the ones not loaded, with the reason.
+        .catch(() => data)
+        .then((rows) => {
+          // The grid may have been left meanwhile: nothing is written into a table nobody sees.
+          if (gridContainer.current !== null) pasteIntoRef.current(rows, text, anchor);
+        })
+        .finally(() => setPastesLoading((count) => count - 1));
+    },
+    [data, readOnly, pasteInto, queryClient, documentId, tableInstanceId, periodKey, shownOrder],
   );
 
   /**
@@ -3903,6 +3933,11 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
          * would give a contrast of ~2.2–2.8:1 — what already once broke the a11y gate
          * (`W4.2`) for untouched Mantine colours.
          */}
+        {pastesLoading > 0 && (
+          <Text size="xs" c="dimmed" role="status" data-paste-loading="">
+            {t('grid.pasteLoading')}
+          </Text>
+        )}
         {(saveStatus === 'saving' || saveStatus === 'saved') && !busyWaiting && (
           <Text size="xs" c="dimmed" role="status" aria-live="polite" data-save-status={saveStatus}>
             {t(saveStatus === 'saving' ? 'grid.saving' : 'grid.saved')}

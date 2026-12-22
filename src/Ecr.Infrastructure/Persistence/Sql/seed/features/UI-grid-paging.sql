@@ -3,6 +3,8 @@ INSERT INTO #I18N ([Key], Lang, Val)
 SELECT v.[Key], v.Lang, v.Val
   FROM (VALUES
     (N'grid.rowLoading', N'ru', N'Строка загружается — её можно будет изменить, как только она появится.'),
+    (N'grid.pasteLoading', N'ru', N'Загружаются строки для вставки…'),
+    (N'grid.pasteLoading', N'kz', N'Кірістіруге арналған жолдар жүктелуде…'),
     (N'grid.query.applying', N'ru', N'Фильтр применяется…'),
     (N'grid.query.applying', N'kz', N'Сүзгі қолданылуда…'),
     (N'grid.query.columnGone', N'ru', N'Условие снято: колонка вам больше не видна ({columns}).'),
@@ -30,6 +32,7 @@ INSERT INTO #UiEn ([Key], Lang, Val, Scope)
 SELECT v.[Key], v.Lang, v.Val, v.Scope
   FROM (VALUES
     (N'grid.rowLoading', N'en', N'This row is loading — you can change it as soon as it appears.', 1),
+    (N'grid.pasteLoading', N'en', N'Loading the rows for the paste…', 1),
     (N'grid.query.applying', N'en', N'Applying the filter…', 1),
     (N'grid.query.columnGone', N'en', N'Condition removed: you can no longer see this column ({columns}).', 1),
     (N'grid.query.notApplied', N'en', N'Filter not applied, all rows are shown', 1),
