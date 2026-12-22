@@ -19,9 +19,9 @@ namespace Ecr.Api.Tests;
 
 /// <summary>
 /// fx-migration-rowchange-audit, the rule after a migration: every affected result is either recalculated, or marked out of
-/// date and queued. A removed, dropped or added row is journalled, the results of the document x period are stale
-/// (<c>StaleResultsQuery.Documents</c>), and the migration queues one job per affected document x period even when no formula
-/// changed. Closed periods are not queued; approved sheets are not recalculated.
+/// date and queued. An added row and a removed row that had a result are journalled, the results of the document x period are
+/// stale (<c>StaleResultsQuery.Documents</c>), and the migration queues the affected documents even when no formula changed. A
+/// removed row without a result marks nothing. Closed periods are not queued; approved sheets are not recalculated.
 /// </summary>
 /// <remarks>
 /// Mutation proof (local, not committed): drop the row branch after the commit in <c>MigrateDocumentVersionHandler</c> - the
@@ -41,7 +41,7 @@ public sealed partial class DocumentVersionMigrationTests
         var version = await ResultVersionAsync(db).ConfigureAwait(true);
         try
         {
-            await ResultRunAsync(db, s, version, DateTime.UtcNow.AddHours(-1)).ConfigureAwait(true);
+            await ResultRunAsync(db, s, version, DateTime.UtcNow.AddHours(-1), s.Doc.TableInstanceId, $"R2_{s.Tag}").ConfigureAwait(true);
             Assert.False(await ResultsStaleAsync(db, s).ConfigureAwait(true));
 
             // The scheduler only records: a real recalculation must not supersede the run of this test.
@@ -61,6 +61,57 @@ public sealed partial class DocumentVersionMigrationTests
         }
     }
 
+    /// <summary>
+    /// A removed row never holds a value (the migration is refused, <c>dataLoss</c>). It marks the month only when the current run
+    /// has a result of that row; an empty row nobody calculated marks and queues nothing (coordinator decision, #1449).
+    /// </summary>
+    /// <param name="result">Whose result the current run holds.</param>
+    [Theory]
+    [InlineData("none")]
+    [InlineData("other row")]
+    [InlineData("same key in another table")]
+    [InlineData("removed row")]
+    [InlineData("removed row, no table recorded")]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-stale-on-row-delete")]
+    public async Task Removed_empty_row_marks_the_month_only_when_it_had_a_result(string result)
+    {
+        var s = await ArrangeAsync(Target.DropsRow2).ConfigureAwait(true);
+        await ProjectWindowAsync(s, open: true).ConfigureAwait(true);
+        await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
+        var version = await ResultVersionAsync(db).ConfigureAwait(true);
+        var removedKey = $"R2_{s.Tag}";
+        try
+        {
+            if (result != "none")
+            {
+                (long? Instance, string RowKey) of = result switch
+                {
+                    "other row" => (s.Doc.TableInstanceId, $"R1_{s.Tag}"),
+                    "same key in another table" => (s.Doc.TableInstanceId + 1_000_000, removedKey),
+                    "removed row" => (s.Doc.TableInstanceId, removedKey),
+                    _ => (null, removedKey),
+                };
+                await ResultRunAsync(db, s, version, DateTime.UtcNow.AddHours(-1), of.Instance, of.RowKey).ConfigureAwait(true);
+            }
+
+            var jobs = await MigrateRecordingJobsAsync(s).ConfigureAwait(true);
+
+            var marked = result.StartsWith("removed row", StringComparison.Ordinal);
+            Assert.True(await db.TableRows.AsNoTracking()
+                .Where(r => r.PeriodKeyValue == s.Doc.PeriodKey.Value && r.Id == s.Doc.RowIds[1])
+                .Select(r => r.IsDeleted).SingleAsync().ConfigureAwait(true));
+            Assert.Equal(marked ? 1 : 0, (await RowJournalAsync(db, s.Doc.DocumentId).ConfigureAwait(true)).Count);
+            Assert.Equal(marked, await ResultsStaleAsync(db, s).ConfigureAwait(true));
+            Assert.Equal(marked, jobs.Calls.Any(c => c.JobType == typeof(IRecalculationJob)));
+        }
+        finally
+        {
+            await SupersedeRunsAsync(db, s).ConfigureAwait(true);
+        }
+    }
+
     /// <summary>A closed period is recalculated only while the project window is open: outside it nothing is queued.</summary>
     /// <param name="windowOpen">The project window is open.</param>
     [Theory]
@@ -73,8 +124,13 @@ public sealed partial class DocumentVersionMigrationTests
     {
         var s = await ArrangeAsync(Target.DropsRow2).ConfigureAwait(true);
         await ProjectWindowAsync(s, windowOpen).ConfigureAwait(true);
+        await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
+        await ResultRunAsync(
+            db, s, await ResultVersionAsync(db).ConfigureAwait(true), DateTime.UtcNow.AddHours(-1), s.Doc.TableInstanceId, $"R2_{s.Tag}")
+            .ConfigureAwait(true);
 
         var jobs = await MigrateRecordingJobsAsync(s).ConfigureAwait(true);
+        await SupersedeRunsAsync(db, s).ConfigureAwait(true);
 
         var recalculations = jobs.Calls.Where(c => c.JobType == typeof(IRecalculationJob)).Select(c => c.TargetKey).ToList();
         Assert.Equal(
@@ -112,17 +168,17 @@ public sealed partial class DocumentVersionMigrationTests
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "fx-stale-on-row-delete")]
-    public async Task Recalculation_after_a_removed_row_leaves_the_approved_sheet_untouched()
+    public async Task Recalculation_after_a_row_change_leaves_the_approved_sheet_untouched()
     {
         var s = await ArrangeAsync(Target.DropsRow2).ConfigureAwait(true);
         await ProjectWindowAsync(s, open: true).ConfigureAwait(true);
         var approved = await AddFormulaSheetAsync(s, "APPR", approved: true).ConfigureAwait(true);
-        var draft = await AddFormulaSheetAsync(s, "DRFT").ConfigureAwait(true);
+        var draft = await AddFormulaSheetAsync(s, "DRFT", targetRows: ["R1", "R2"]).ConfigureAwait(true);
 
         await MigrateAndRecalculateAsync(s).ConfigureAwait(true);
 
         await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
-        Assert.Equal([42m], await FormulaValuesAsync(db, s, draft).ConfigureAwait(true));
+        Assert.Equal([42m, 42m], await FormulaValuesAsync(db, s, draft).ConfigureAwait(true));
         Assert.Equal([5m], await FormulaValuesAsync(db, s, approved).ConfigureAwait(true));
         var state = await db.ApprovalStates.AsNoTracking()
             .SingleAsync(a => a.DocumentId == s.Doc.DocumentId).ConfigureAwait(true);
@@ -133,7 +189,7 @@ public sealed partial class DocumentVersionMigrationTests
             .SingleAsync().ConfigureAwait(true));
     }
 
-    /// <summary>A table that the target version does not have: its live rows are deleted and journalled.</summary>
+    /// <summary>A table that the target version does not have: a deleted live row that had a result is journalled.</summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
@@ -143,10 +199,14 @@ public sealed partial class DocumentVersionMigrationTests
         var s = await ArrangeAsync(Target.OnlyLabels).ConfigureAwait(true);
         await ProjectWindowAsync(s, open: true).ConfigureAwait(true);
         var dropped = await AddFormulaSheetAsync(s, "GONE", inTarget: false).ConfigureAwait(true);
+        await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
+        await ResultRunAsync(
+            db, s, await ResultVersionAsync(db).ConfigureAwait(true), DateTime.UtcNow.AddHours(-1), dropped.InstanceId, "R1")
+            .ConfigureAwait(true);
 
         var jobs = await MigrateRecordingJobsAsync(s).ConfigureAwait(true);
+        await SupersedeRunsAsync(db, s).ConfigureAwait(true);
 
-        await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
         Assert.False(await db.TableRows.AsNoTracking()
             .AnyAsync(r => r.PeriodKeyValue == s.Doc.PeriodKey.Value && r.Id == dropped.RowId).ConfigureAwait(true));
         Assert.Equal(
@@ -180,7 +240,8 @@ public sealed partial class DocumentVersionMigrationTests
 
     /// <summary>
     /// A month that may not be recalculated stays "up to date" when the target version only adds an empty template row: its numbers
-    /// were right for the version they were approved in. In a month that may be recalculated the same row counts and is queued.
+    /// were right for the version they were approved in. In a month that may be recalculated the same row counts and is queued. A
+    /// draft project is marked too, so an old number does not look current until the activation, but nothing is queued there.
     /// </summary>
     /// <param name="month">State of the month at the migration.</param>
     /// <remarks>
@@ -189,16 +250,21 @@ public sealed partial class DocumentVersionMigrationTests
     /// </remarks>
     [Theory]
     [InlineData("open")]
+    [InlineData("draft")]
     [InlineData("closed")]
     [InlineData("approved")]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "fx-stale-on-row-delete")]
-    public async Task Added_template_row_marks_only_a_month_that_may_be_recalculated(string month)
+    public async Task Added_template_row_marks_only_a_draft_or_a_month_that_may_be_recalculated(string month)
     {
         var approved = month == "approved";
         var s = await ArrangeAsync(Target.OnlyLabels, submitted: approved, approved: approved).ConfigureAwait(true);
-        await ProjectWindowAsync(s, open: month != "closed").ConfigureAwait(true);
+        if (month != "draft")
+        {
+            await ProjectWindowAsync(s, open: month != "closed").ConfigureAwait(true);
+        }
+
         var counted = await AddFormulaSheetAsync(
             s, "CNT", sourceRows: ["R1", "R3"], targetRows: ["R1", "R2", "R3"], included: !approved).ConfigureAwait(true);
         await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
@@ -212,11 +278,11 @@ public sealed partial class DocumentVersionMigrationTests
             Assert.Equal(3, await db.TableRows.AsNoTracking()
                 .CountAsync(r => r.PeriodKeyValue == s.Doc.PeriodKey.Value && r.TableInstanceId == counted.InstanceId)
                 .ConfigureAwait(true));
-            var recalculable = month == "open";
-            Assert.Equal(recalculable, await ResultsStaleAsync(db, s).ConfigureAwait(true));
-            Assert.Equal(recalculable ? 1 : 0, (await RowJournalAsync(db, s.Doc.DocumentId).ConfigureAwait(true)).Count);
+            var marked = month is "open" or "draft";
+            Assert.Equal(marked, await ResultsStaleAsync(db, s).ConfigureAwait(true));
+            Assert.Equal(marked ? 1 : 0, (await RowJournalAsync(db, s.Doc.DocumentId).ConfigureAwait(true)).Count);
             Assert.Equal(
-                recalculable,
+                month == "open",
                 jobs.Calls.Any(c => c.TargetKey == CalculationTrigger.AutoTargetOf(s.Doc.DocumentId, s.Doc.PeriodKey)));
         }
         finally
@@ -302,8 +368,12 @@ public sealed partial class DocumentVersionMigrationTests
         return version.Id;
     }
 
-    /// <summary>A successful Current run of the document with one result; the previous Current run is superseded.</summary>
-    private static async Task ResultRunAsync(EcrDbContext db, Scenario s, int versionId, DateTime startedAt)
+    /// <summary>
+    /// A successful Current run of the document with one result; the previous Current run is superseded. The result belongs to the
+    /// row <paramref name="rowKey"/> of <paramref name="instanceId"/> (null - a result recorded without its table).
+    /// </summary>
+    private static async Task ResultRunAsync(
+        EcrDbContext db, Scenario s, int versionId, DateTime startedAt, long? instanceId = null, string rowKey = "row-1")
     {
         await SupersedeRunsAsync(db, s).ConfigureAwait(false);
         var period = s.Doc.PeriodKey.Value;
@@ -316,9 +386,9 @@ public sealed partial class DocumentVersionMigrationTests
         var unitId = await db.Units.AsNoTracking().OrderBy(u => u.Id).Select(u => u.Id).FirstAsync().ConfigureAwait(false);
         await db.Database.ExecuteSqlInterpolatedAsync($"""
             INSERT INTO calc.CalculationResult
-                (Id, CalculationRunId, MethodologyVersionId, PeriodKey, DocumentId, SourceRowKey, OutputCode, Value, UnitId)
+                (Id, CalculationRunId, MethodologyVersionId, PeriodKey, DocumentId, TableInstanceId, SourceRowKey, OutputCode, Value, UnitId)
             VALUES (NEXT VALUE FOR calc.CalculationResultSeq, {run.Id}, {versionId},
-                    {period}, {s.Doc.DocumentId}, N'row-1', N'E_CO2', CAST(1 AS decimal(34,16)), {unitId})
+                    {period}, {s.Doc.DocumentId}, {instanceId}, {rowKey}, N'E_CO2', CAST(1 AS decimal(34,16)), {unitId})
             """).ConfigureAwait(false);
     }
 
