@@ -228,20 +228,6 @@ public sealed class GetTableSliceHandler(
         return (slice, head.TotalRows, head.RowsetToken);
     }
 
-    /// <summary>
-    /// doc-server-paging §4: values of up to <paramref name="rows"/> rows at grid position <paramref name="from"/> for the
-    /// totals: the same read rights, masking, month routing and calculated overlays as the slice, and nothing that does not
-    /// change a value (edit and style decisions, formats, marks, units).
-    /// </summary>
-    /// <returns>Rows with cells and defaults, visible columns; the row count and the <c>rowsetToken</c>.</returns>
-    internal async Task<(TableSliceDto Slice, int TotalRows, string RowsetToken)> HandleValuesAsync(
-        long documentId, long tableInstanceId, AccessProfile profile, string language, int from, int rows, CancellationToken ct)
-    {
-        var head = new HeadInfo { From = from, Detail = SliceDetail.Values };
-        var slice = await HandleCoreAsync(documentId, tableInstanceId, profile, language, rows, head, ct).ConfigureAwait(false);
-        return (slice, head.TotalRows, head.RowsetToken);
-    }
-
     /// <summary>How much of the slice a request needs.</summary>
     private enum SliceDetail
     {
@@ -250,9 +236,6 @@ public sealed class GetTableSliceHandler(
 
         /// <summary>Rows with all per-row and per-cell maps; column descriptions are in the frame.</summary>
         Rows,
-
-        /// <summary>Values and defaults only.</summary>
-        Values,
     }
 
     /// <summary>
@@ -485,7 +468,7 @@ public sealed class GetTableSliceHandler(
         // ✎ perf-open (all1217): сторінка — той самий прохід зрізу з мемо класу рядка (`SliceRowsDecisionsAsync`: запис і
         // фарбування з ОДНОГО контексту зрізу), а не
         // поштучний `Decide` на кожну адресу (`CanEditCellsAsync`: 2 000 рядків × 45 колонок = 90 тис. викликів на сторінку).
-        var pageDecisions = headRowIds is null || detail == SliceDetail.Values
+        var pageDecisions = headRowIds is null
             ? null
             // The rows just read as live need no second look by id; otherwise the decision service finds them itself.
             : liveRows
@@ -493,9 +476,7 @@ public sealed class GetTableSliceHandler(
                     profile, instance, anyPeriodScope, rowIds.ToDictionary(kv => kv.Value, kv => kv.Key), ct).ConfigureAwait(false)
                 : await access.SliceRowsDecisionsAsync(profile, tableInstanceId, headRowIds, ct).ConfigureAwait(false);
         var decisions = pageDecisions?.Edit
-            ?? (detail == SliceDetail.Values
-                ? new Dictionary<Domain.ValueObjects.CellAddress, EditDecision>()
-                : await access.CanEditSliceAsync(profile, tableInstanceId, ct).ConfigureAwait(false));
+            ?? await access.CanEditSliceAsync(profile, tableInstanceId, ct).ConfigureAwait(false);
 
         var keyById = rowIds.ToDictionary(kv => kv.Value, kv => kv.Key);
 
@@ -582,9 +563,8 @@ public sealed class GetTableSliceHandler(
         // запит на ВЕСЬ знімок стилів версії (`IStyleCatalog.GetAsync`, уже
         // такий самий за формою, що й `units.GetAsync` вище), не по колонці:
         // шістдесят колонок не повинні коштувати шістдесяти походів у базу.
-        // doc-server-paging: a page needs styles only for its rows' own style; the totals need none.
-        var needStyles = detail == SliceDetail.Full
-            || (detail == SliceDetail.Rows && table.Rows.Any(r => !r.IsDeleted && r.StyleId is not null));
+        // doc-server-paging: a page needs styles only for its rows' own style.
+        var needStyles = detail == SliceDetail.Full || table.Rows.Any(r => !r.IsDeleted && r.StyleId is not null);
         var styleById = needStyles
             ? await styles.GetAsync(instance.TemplateVersionId, ct).ConfigureAwait(false)
             : new Dictionary<int, Domain.Entities.Configuration.StyleDef>();
@@ -737,14 +717,6 @@ public sealed class GetTableSliceHandler(
                 ParentRowKey: r.Def?.ParentRowDefId is { } parentId ? rowKeyByDefId.GetValueOrDefault(parentId) : null))
             .ToList();
 
-        if (detail == SliceDetail.Values)
-        {
-            return new TableSliceDto(
-                tableInstanceId, instance.PeriodKey, columns, rows,
-                CellPermissions: new Dictionary<string, string>(StringComparer.Ordinal),
-                CellConfirmations: new Dictionary<string, string>(StringComparer.Ordinal));
-        }
-
         // 5. Компактні мапи: grid має одразу знати, що сіре і чому (заборони),
         //    і що дозволене лише з підтвердженням (`ФВ-2.16`, `#43`), — без
         //    другого запиту в обох випадках.
@@ -769,7 +741,7 @@ public sealed class GetTableSliceHandler(
         var outOfWindow = await OutOfWindowCellsAsync(
             documentId, instance.PeriodKey, keyById, columnCodeById, readable, ct).ConfigureAwait(false);
 
-        var userStyles = await UserCellStylesAsync(tableInstanceId, instance.PeriodKey, keyById, columns, ct)
+        var userStyles = await UserCellStylesAsync(tableInstanceId, instance.PeriodKey, keyById, columns, liveRows, ct)
             .ConfigureAwait(false);
 
         // ⛔ CELL-STYLE P1A: «можна фарбувати» — рішення запису `PATCH …/cell-styles` (`CanStyleSliceAsync` = те саме
@@ -1013,6 +985,7 @@ public sealed class GetTableSliceHandler(
         int periodKey,
         Dictionary<long, string> keyById,
         List<ColumnDto> columns,
+        bool liveRowsOnly,
         CancellationToken ct)
     {
         var result = new Dictionary<string, Templates.CellFormatDto>(StringComparer.Ordinal);
@@ -1023,9 +996,10 @@ public sealed class GetTableSliceHandler(
         }
 
         var visibleCodeById = columns.ToDictionary(c => c.Id, c => c.Code);
-        var all = await cellStyles
-            .ReadInstanceAsync(tableInstanceId, new Domain.ValueObjects.PeriodKey(periodKey), ct)
-            .ConfigureAwait(false);
+        var period = new Domain.ValueObjects.PeriodKey(periodKey);
+        var all = liveRowsOnly
+            ? await cellStyles.ReadRowsAsync(period, keyById.Keys, ct).ConfigureAwait(false)
+            : await cellStyles.ReadInstanceAsync(tableInstanceId, period, ct).ConfigureAwait(false);
 
         foreach (var style in all)
         {

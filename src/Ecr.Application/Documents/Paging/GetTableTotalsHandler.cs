@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.Globalization;
+using Ecr.Application.Calculations;
 using Ecr.Application.Documents.Dto;
 using Ecr.Application.Ports;
 using Ecr.Application.Security;
@@ -31,16 +32,20 @@ namespace Ecr.Application.Documents.Paging;
 /// edits. A physically deleted row leaves no version: the live row count must match too.
 /// </para>
 /// <para>
-/// <b>Cost.</b> A plain table is summed by the database in one statement. Month-routed tables, methodology results and row
-/// defaults go through the value part of the slice pipeline, in chunks of <see cref="GetTableSliceHandler.MaxHeadRows"/> rows.
+/// <b>Cost.</b> A small constant number of commands, never the slice pipeline. Columns whose shown value IS the stored cell are
+/// summed by the database in one statement. Only the others are read, by one projected read
+/// (<see cref="LogicalColumnReader"/>): methodology numbers, month columns owned by another period or holding calculation
+/// rows, columns with row defaults.
 /// </para>
 /// </remarks>
 /// <param name="slices">The slice pipeline.</param>
 /// <param name="reader">Version mark and SQL sums.</param>
 /// <param name="rows">Row order.</param>
+/// <param name="columnReader">Columns that need an overlay.</param>
 /// <param name="monthRouter">Month routing; <c>null</c> - only tests that build the handler by hand.</param>
 public sealed class GetTableTotalsHandler(
-    GetTableSliceHandler slices, ITableTotalsReader reader, IRowStore rows, IMonthColumnRouter? monthRouter = null)
+    GetTableSliceHandler slices, ITableTotalsReader reader, IRowStore rows, LogicalColumnReader columnReader,
+    IMonthColumnRouter? monthRouter = null)
 {
     /// <summary>How many times a changing table is read before the answer is "not settled".</summary>
     public const int Attempts = 3;
@@ -55,12 +60,11 @@ public sealed class GetTableTotalsHandler(
         var mark = await reader.MarkAsync(ct).ConfigureAwait(false);
         for (var attempt = 1; ; attempt++)
         {
-            var pass = await InDatabaseAsync(open, tableInstanceId, period, ct).ConfigureAwait(false)
-                ?? await ThroughSliceAsync(documentId, tableInstanceId, profile, language, ct).ConfigureAwait(false);
+            var pass = await PassAsync(documentId, open, tableInstanceId, period, ct).ConfigureAwait(false);
             var state = await reader.StateAsync(tableInstanceId, period, ct).ConfigureAwait(false);
 
             // No row at all in the live table while the slice has rows: an archived period, nothing can be edited there.
-            if (pass.Whole && state.Highest <= mark && (state.LiveRows == pass.TotalRows || state.Rows == 0))
+            if (state.Highest <= mark && (state.LiveRows == pass.TotalRows || state.Rows == 0))
             {
                 return pass.ToDto(mark);
             }
@@ -74,33 +78,41 @@ public sealed class GetTableTotalsHandler(
         }
     }
 
-    /// <summary>Sums by one SQL statement; <c>null</c> - this table needs the slice pipeline.</summary>
-    private async Task<Pass?> InDatabaseAsync(
-        GetTableSliceHandler.OpenedTable open, long tableInstanceId, PeriodKey period, CancellationToken ct)
+    /// <summary>Reads the whole table once.</summary>
+    private async Task<Pass> PassAsync(
+        long documentId, GetTableSliceHandler.OpenedTable open, long tableInstanceId, PeriodKey period, CancellationToken ct)
     {
-        var table = open.Table;
-        var columns = table.Columns
+        var (table, instance) = (open.Table, open.Instance);
+        var visible = table.Columns
             .Where(c => !c.IsDeleted && !c.IsHidden && IsSummed(c.DataType) && open.Readable.CanReadColumn(c.Id))
             .ToList();
-        var codes = columns.Select(c => c.Code).ToHashSet(StringComparer.Ordinal);
-        if (columns.Exists(c => c.DataType == CellDataType.Calculated)
-            || (monthRouter is { Enabled: true } && monthRouter.AppliesToTable(table))
-            || MonthColumnCalculatedRows.KeysOf(table).Count > 0
-            || table.Rows.Any(r => !r.IsDeleted && r.CellDefaults.Keys.Any(codes.Contains)))
-        {
-            return null;
-        }
-
-        var groups = await reader.GroupsAsync(tableInstanceId, period, [.. columns.Select(c => c.Id)], ct).ConfigureAwait(false);
         var ids = await rows.GetRowIdsAsync(tableInstanceId, period, ct).ConfigureAwait(false);
+        var pass = new Pass { TotalRows = ids.Count, RowsetToken = TableRowOrder.Token(TableRowOrder.Of(ids, table)) };
+        var rowDefaults = RowDefaults(table, ids, [.. visible.Select(c => c.Code)]);
+
+        // Q-17: cells of a column owned by a period outside the reader's scope are masked in the slice; only defaults are left.
+        var masked = await MonthOwnerReadScope
+            .BlockedColumnsAsync(monthRouter, documentId, table, instance.PeriodKey, open.AnyPeriod, ct).ConfigureAwait(false);
+        var foreign = await columnReader.ForeignColumnsAsync(documentId, instance, table, ct).ConfigureAwait(false);
+        var overlaidMonths = MonthColumnCalculatedRows.KeysOf(table).Count == 0
+            ? []
+            : MonthRowResultOverlay.MonthColumns(table).Values.ToHashSet();
+        var readable = visible.Where(c => !masked.Contains(c.Id)).ToList();
+        var stored = readable
+            .Where(c => c.DataType != CellDataType.Calculated && !foreign.Contains(c.Id) && !overlaidMonths.Contains(c.Id)
+                        && !rowDefaults.ContainsKey(c.Code))
+            .ToList();
+
+        var groups = stored.Count == 0
+            ? []
+            : await reader.GroupsAsync(tableInstanceId, period, [.. stored.Select(c => c.Id)], ct).ConfigureAwait(false);
         if (groups is null || (groups.Count == 0 && ids.Count > 0))
         {
-            return null; // archived period: only the slice knows how to read it
+            stored = []; // the archive (or an empty table): the projected read knows where the cells are
         }
 
-        var pass = new Pass { TotalRows = ids.Count, RowsetToken = TableRowOrder.Token(TableRowOrder.Of(ids, table)) };
-        var byColumn = groups.ToLookup(g => g.ColumnDefId);
-        foreach (var column in columns)
+        var byColumn = (groups ?? []).ToLookup(g => g.ColumnDefId);
+        foreach (var column in stored)
         {
             var shown = 0;
             foreach (var group in byColumn[column.Id])
@@ -116,50 +128,68 @@ public sealed class GetTableTotalsHandler(
                 {
                     pass.Add(column.Code, sum, group.Cells);
                 }
-                else if (AddendOf(value) is { } addend)
+                else
                 {
-                    pass.Add(column.Code, addend * group.Cells, group.Cells);
+                    pass.Add(column.Code, value, group.Cells);
                 }
             }
 
-            if (AddendOf(column.DefaultValue) is { } byDefault && ids.Count > shown)
+            pass.Add(column.Code, column.DefaultValue, ids.Count - shown);
+        }
+
+        var projected = readable.Except(stored).ToList();
+        var seen = table.Columns
+            .Where(c => !c.IsDeleted && !c.IsHidden && open.Readable.CanReadColumn(c.Id) && !masked.Contains(c.Id))
+            .Select(c => c.Id).ToHashSet();
+        var cells = await columnReader
+            .ReadAsync(documentId, instance, table, ids, projected, seen.Contains, foreign, ct).ConfigureAwait(false);
+        var values = cells
+            .Select(c => (c.Address.ColumnDefId, c.Address.TableRowId, Value: CellValueMapping.ToRuleValue(c.Value)))
+            .Where(c => c.Value is not null)
+            .ToLookup(c => c.ColumnDefId);
+        foreach (var column in projected.Concat(visible.Where(c => masked.Contains(c.Id))))
+        {
+            var filled = new HashSet<long>();
+            foreach (var cell in values[column.Id])
             {
-                pass.Add(column.Code, byDefault * (ids.Count - shown), ids.Count - shown);
+                filled.Add(cell.TableRowId);
+                pass.Add(column.Code, cell.Value, 1);
             }
+
+            var own = rowDefaults.GetValueOrDefault(column.Code);
+            foreach (var (rowId, value) in own ?? [])
+            {
+                if (filled.Add(rowId))
+                {
+                    pass.Add(column.Code, value, 1);
+                }
+            }
+
+            pass.Add(column.Code, column.DefaultValue, ids.Count - filled.Count);
         }
 
         return pass;
     }
 
-    private async Task<Pass> ThroughSliceAsync(
-        long documentId, long tableInstanceId, AccessProfile profile, string language, CancellationToken ct)
+    /// <summary>B175: row defaults of the given columns, by column code: live row id to value.</summary>
+    private static Dictionary<string, List<(long RowId, string Value)>> RowDefaults(
+        TableDef table, IReadOnlyDictionary<string, long> ids, HashSet<string> codes)
     {
-        var pass = new Pass();
-        string? token = null;
-        for (var from = 0; token is null || from < pass.TotalRows; from += GetTableSliceHandler.MaxHeadRows)
+        var result = new Dictionary<string, List<(long RowId, string Value)>>(StringComparer.Ordinal);
+        foreach (var row in table.Rows.Where(r => !r.IsDeleted && r.CellDefaults.Count > 0))
         {
-            var (page, totalRows, rowsetToken) = await slices
-                .HandleValuesAsync(documentId, tableInstanceId, profile, language, from, GetTableSliceHandler.MaxHeadRows, ct)
-                .ConfigureAwait(false);
-            pass.Whole &= token is null || string.Equals(token, rowsetToken, StringComparison.Ordinal);
-            (pass.TotalRows, pass.RowsetToken, token) = (totalRows, rowsetToken, rowsetToken);
-            var columns = page.Columns.Where(c => Enum.TryParse<CellDataType>(c.DataType, out var type) && IsSummed(type)).ToList();
-            foreach (var row in page.Rows)
+            if (!ids.TryGetValue(row.RowKeyValue, out var rowId))
             {
-                foreach (var column in columns)
-                {
-                    // Explicit emptiness (null) falls to the defaults too, as `row.cells[code] ?? default` in the grid.
-                    var value = row.Cells.GetValueOrDefault(column.Code)
-                        ?? row.Defaults?.GetValueOrDefault(column.Code) ?? column.DefaultValue;
-                    if (AddendOf(value) is { } addend)
-                    {
-                        pass.Add(column.Code, addend, 1);
-                    }
-                }
+                continue;
+            }
+
+            foreach (var (code, value) in row.CellDefaults.Where(d => codes.Contains(d.Key)))
+            {
+                (result.TryGetValue(code, out var list) ? list : result[code] = []).Add((rowId, value));
             }
         }
 
-        return pass;
+        return result;
     }
 
     private static bool IsSummed(CellDataType type)
@@ -184,13 +214,20 @@ public sealed class GetTableTotalsHandler(
 
         public string RowsetToken { get; set; } = string.Empty;
 
-        /// <summary>False: the row order changed between two chunks, a row may be missing or counted twice.</summary>
-        public bool Whole { get; set; } = true;
+        /// <summary><paramref name="cells"/> cells that show <paramref name="value"/>; only a number is an addend.</summary>
+        public void Add(string code, object? value, int cells)
+        {
+            if (cells > 0 && AddendOf(value) is { } addend)
+            {
+                Add(code, addend * cells, cells);
+            }
+        }
 
-        public void Add(string code, decimal sum, int count)
+        /// <summary>A sum of <paramref name="cells"/> addends.</summary>
+        public void Add(string code, decimal sum, int cells)
         {
             var known = _columns.GetValueOrDefault(code);
-            _columns[code] = new ColumnTotalDto((known?.Sum ?? 0) + sum, (known?.Count ?? 0) + count);
+            _columns[code] = new ColumnTotalDto((known?.Sum ?? 0) + sum, (known?.Count ?? 0) + cells);
         }
 
         public TableTotalsDto ToDto(ulong? watermark)
