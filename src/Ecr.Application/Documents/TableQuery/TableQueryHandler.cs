@@ -1,7 +1,7 @@
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
-using Ecr.Application.Calculations;
+using Ecr.Application.Documents.Paging;
 using Ecr.Application.Ports;
 using Ecr.Application.Security;
 using Ecr.Domain.Entities.Configuration;
@@ -24,7 +24,7 @@ namespace Ecr.Application.Documents.TableQuery;
 /// </para>
 /// <para>
 /// ⚡ Cost per Apply does not grow in commands with the table (AC-P): row order is the instance's live row ids
-/// (one read), the values are ONE projected read of the asked columns (<see cref="ITableQueryCellReader"/>); the
+/// (one read), the values are ONE projected read of the asked columns (<see cref="LogicalColumnReader"/>); the
 /// methodology overlays run only for asked columns of their kind; lookup labels only for a sort on a lookup column.
 /// </para>
 /// <para>
@@ -35,26 +35,18 @@ namespace Ecr.Application.Documents.TableQuery;
 /// </para>
 /// </remarks>
 /// <param name="rowStore">Rows.</param>
-/// <param name="cellStore">Logical cell reads (archive, month routing) - the fallback of the projected read.</param>
-/// <param name="columnReader">Projected cell read.</param>
+/// <param name="columnReader">The asked columns as the slice shows them (projected read, owner periods, methodology numbers).</param>
 /// <param name="metadata">Template snapshot.</param>
 /// <param name="access">Access decisions.</param>
-/// <param name="methodologies">Methodologies (overlay of <c>Calculated</c> columns).</param>
 /// <param name="registries">Lookup entry labels.</param>
-/// <param name="results">Methodology results; <c>null</c> only in tests.</param>
 /// <param name="monthRouter">Q-17 month routing; <c>null</c> only in tests.</param>
-/// <param name="archivedCalculations">Archived calculation snapshot; <c>null</c> only in tests.</param>
 public sealed class TableQueryHandler(
     IRowStore rowStore,
-    ICellStore cellStore,
-    ITableQueryCellReader columnReader,
+    LogicalColumnReader columnReader,
     IMetadataCache metadata,
     IAccessDecisionService access,
-    IMethodologyStore methodologies,
     IRegistryStore registries,
-    ICalculationResultStore? results = null,
-    IMonthColumnRouter? monthRouter = null,
-    IArchivedCalculationSnapshot? archivedCalculations = null)
+    IMonthColumnRouter? monthRouter = null)
 {
     /// <summary>Runs one «Apply» over the whole table.</summary>
     /// <param name="documentId">Document of the route.</param>
@@ -180,7 +172,10 @@ public sealed class TableQueryHandler(
         var read = asked.Where(c => !ownerBlocked.Contains(c.Id)).ToList();
 
         var rowIds = await rowStore.GetRowIdsAsync(tableInstanceId, period, ct).ConfigureAwait(false);
-        var cells = await CellsAsync(documentId, instance, table, rowIds, read, ct).ConfigureAwait(false);
+        var foreign = await columnReader.ForeignColumnsAsync(documentId, instance, table, ct).ConfigureAwait(false);
+        var visible = defs.Where(c => !ownerBlocked.Contains(c.Id)).Select(c => c.Id).ToHashSet();
+        var cells = await columnReader
+            .ReadAsync(documentId, instance, table, rowIds, read, visible.Contains, foreign, ct).ConfigureAwait(false);
 
         var codeById = read.ToDictionary(c => c.Id, c => c.Code);
         var cellsByRow = new Dictionary<long, Dictionary<string, object?>>();
@@ -211,7 +206,7 @@ public sealed class TableQueryHandler(
 
         // Natural order of the grid - the page's own order builder (RowDef ordinal, then row id).
         IReadOnlyDictionary<string, object?> none = new Dictionary<string, object?>();
-        var rows = Paging.TableRowOrder.Of(rowIds, table)
+        var rows = TableRowOrder.Of(rowIds, table)
             .Select(e => (Key: e.RowKey, e.Id, Def: rowDefs.GetValueOrDefault(e.RowKey)))
             .Select(r => new QueryRow(
                 r.Key,
@@ -222,77 +217,6 @@ public sealed class TableQueryHandler(
             .ToList();
 
         return new View(columns, rows);
-    }
-
-    /// <summary>
-    /// Values of the asked columns as the slice shows them: stored cells, then the methodology numbers of
-    /// <c>Calculated</c> columns and of calculation rows in month columns (the slice's overlays, asked columns only).
-    /// </summary>
-    private async Task<IReadOnlyList<CellRecord>> CellsAsync(
-        long documentId, TableInstanceRef instance, TableDef table, IReadOnlyDictionary<string, long> rowIds,
-        List<ColumnDef> read, CancellationToken ct)
-    {
-        if (read.Count == 0)
-        {
-            return [];
-        }
-
-        var period = new PeriodKey(instance.PeriodKey);
-        var ids = read.Select(c => c.Id).ToHashSet();
-        var cells = await columnReader.ReadColumnsAsync(instance.TableInstanceId, period, ids, ct).ConfigureAwait(false);
-        if (cells is not null && await OwnedElsewhereAsync(documentId, instance, table, ids, ct).ConfigureAwait(false))
-        {
-            cells = await columnReader.OverlayOwnersAsync(instance.TableInstanceId, period, cells, ids, ct).ConfigureAwait(false);
-        }
-
-        cells ??= [.. (await cellStore.ReadSliceAsync(instance.TableInstanceId, period, ct).ConfigureAwait(false))
-            .Where(c => ids.Contains(c.Address.ColumnDefId))];
-
-        var calculated = read.Where(c => c.DataType == Domain.Enums.CellDataType.Calculated).Select(c => c.Id).ToHashSet();
-        if (results is not null && calculated.Count > 0)
-        {
-            var owners = await CalculatedOwnerRouting
-                .OwnerPeriodsAsync(monthRouter, documentId, instance, table, calculated, ct).ConfigureAwait(false);
-            var overlaid = await new CalculatedCellOverlay(methodologies, results, null, archivedCalculations)
-                .ApplyAsync(
-                    documentId,
-                    instance.PeriodKey,
-                    [new OverlayTable(instance.TableInstanceId, table.Id, rowIds, cells, calculated, owners)],
-                    ct)
-                .ConfigureAwait(false);
-            cells = overlaid[instance.TableInstanceId];
-        }
-
-        var monthColumns = MonthRowResultOverlay.MonthColumns(table)
-            .Where(m => ids.Contains(m.Value))
-            .ToDictionary(m => m.Key, m => m.Value, StringComparer.OrdinalIgnoreCase);
-        if (results is not null && monthColumns.Count > 0)
-        {
-            cells = await new MonthRowResultOverlay(methodologies, results, monthRouter, archivedCalculations)
-                .ApplyAsync(documentId, instance.PeriodKey, instance.TableInstanceId, table, rowIds, cells, monthColumns, ct)
-                .ConfigureAwait(false);
-        }
-
-        return cells;
-    }
-
-    /// <summary>
-    /// Q-17: whether an asked column is owned by another period (the calendar is already in the router's scope cache after
-    /// <see cref="MonthOwnerReadScope"/>). A year-layout table whose asked columns are its own reads like any other.
-    /// </summary>
-    private async Task<bool> OwnedElsewhereAsync(
-        long documentId, TableInstanceRef instance, TableDef table, HashSet<int> columnDefIds, CancellationToken ct)
-    {
-        if (monthRouter is not { Enabled: true } || instance.SheetCopyId is not null || !monthRouter.AppliesToTable(table))
-        {
-            return false;
-        }
-
-        var period = new PeriodKey(instance.PeriodKey);
-        var document = await monthRouter.GetDocumentAsync(documentId, period, ct).ConfigureAwait(false);
-        return document is not null
-               && (await monthRouter.ForeignColumnsAsync(document, table, period, ct).ConfigureAwait(false))
-               .Any(f => columnDefIds.Contains(f.Column.Id));
     }
 
     /// <summary>
