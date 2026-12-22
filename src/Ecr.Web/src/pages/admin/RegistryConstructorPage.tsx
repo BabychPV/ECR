@@ -439,6 +439,10 @@ export function RegistryConstructorPage(): JSX.Element {
               </Tabs.Panel>
 
               <Tabs.Panel value="relations" pt="sm">
+                {/* The same as on the Fields tab: without the list of registries there is nothing to choose a target from. */}
+                {registries.error !== null && (
+                  <ErrorAlert error={registries.error} onRetry={() => void registries.refetch()} />
+                )}
                 <RegistryRelations
                   definition={loaded}
                   canEdit={mayEdit}
@@ -446,6 +450,17 @@ export function RegistryConstructorPage(): JSX.Element {
                   linkEdits={linkEdits}
                   onChangeLink={(fieldId, target) =>
                     setLinkEdits((all) => ({ ...all, [fieldId]: target }))
+                  }
+                  newFields={newFields}
+                  entryCount={entryCount}
+                  levelOptions={levelOptions}
+                  recordsPath={`/admin/registries/${encodeURIComponent(loaded.code)}/entries`}
+                  onAddRelation={() => setNewFields((all) => [...all, emptyField('Lookup')])}
+                  onChangeField={(index, field) =>
+                    setNewFields((all) => all.map((item, i) => (i === index ? field : item)))
+                  }
+                  onRemoveField={(index) =>
+                    setNewFields((all) => all.filter((_, i) => i !== index))
                   }
                 />
               </Tabs.Panel>
