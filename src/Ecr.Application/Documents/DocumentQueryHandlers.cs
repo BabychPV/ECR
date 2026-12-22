@@ -282,7 +282,7 @@ public sealed class ListDocumentsHandler(
 
         // ⛔ Аркуші, схована від читача (Deny / звуження ролі аркушами), не називаються ні кодом,
         // ні назвою, ні станом, ні лічильниками: фільтр — у `DocumentSheetVisibility`.
-        visible = await DocumentSheetVisibility.ApplyAsync(access, profile, visible, periodKey, scopes, ct).ConfigureAwait(false);
+        visible = await DocumentSheetVisibility.ApplyAsync(access, profile, visible, periodKey, scopes, ct, year).ConfigureAwait(false);
         visible = [.. visible.Select(d => RoleMonthsOnly(profile, d))];
 
         // ⛔ `all.TotalCount` НЕ проводиться далі як є — саме це й було дірою:
@@ -425,7 +425,10 @@ public sealed class ListDocumentsHandler(
                     HiddenColumns: new HiddenPairCollection<long>(own.Select(s => (s.Key, s.Value.HiddenColumnIds()))),
                     NarrowedDocumentIds: filter.ResultsStale is null
                         ? null
-                        : [.. own.Where(s => DocumentSheetVisibility.IsProjectNarrowed(s.Value)).Select(s => s.Key)],
+                        : [.. own.Where(s => DocumentSheetVisibility.IsProjectNarrowed(s.Value)
+                                              || DocumentSheetVisibility.HidesInSomeMonth(
+                                                  profile, s.Value, periodKey is null ? filter.Year : null))
+                            .Select(s => s.Key)],
                     DocumentIds: [.. bounded.Order()]),
             };
         }

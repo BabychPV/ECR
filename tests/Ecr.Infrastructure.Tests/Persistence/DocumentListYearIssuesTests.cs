@@ -2,6 +2,7 @@
 using System.Data.Common;
 using System.Text.Json;
 using Ecr.Application.Common;
+using Ecr.Application.Documents.Issues;
 using Ecr.Application.Ports;
 using Ecr.Application.Validation;
 using Ecr.Application.Workflow;
@@ -161,6 +162,54 @@ public sealed class DocumentListYearIssuesTests(SqlServerFixture sql)
         await db.SaveChangesAsync();
 
         Assert.Equal((1, 1), await RowAsync(f, year: 2026));
+    }
+
+    /// <summary>
+    /// A check saved by the store carries its counts: the number is the same as from the findings, and the findings are not read — here
+    /// their text is broken after the check is saved, so reading them would fail.
+    /// </summary>
+    [Theory]
+    [InlineData(202601, false)]
+    [InlineData(202712, true)]
+    public async Task Number_of_a_saved_check_comes_from_its_counts_not_from_its_findings(int period, bool yearLayout)
+    {
+        var f = await ArrangeAsync(period, yearLayout);
+        await using var db = f.Builder.CreateContext();
+        List<ValidationMessage> findings =
+        [
+            Finding(f, Cap, "R1"), Finding(f, Cap, "R2", ValidationSeverity.Warning), Finding(f, FormulaErrorFinding, "F1"),
+            Finding(f, EmptyRequiredCell, "R3"), Finding(f, "ECR-CALC-0437", "R4", ValidationSeverity.Warning),
+            Gate(SourceCascadePendingCheck.OwnRecalculationMessageKey),
+        ];
+        var json = JsonSerializer.Serialize(findings);
+        var store = new ValidationResultStore(db);
+        await store.SaveAsync(
+            new ValidationSummary(f.Document.DocumentId, period, T0, 4, 2, 0, json)
+            {
+                IssueCounts = CheckIssueCounts.Of(findings, new Dictionary<int, int> { [f.Document.TableDefId] = f.Document.SheetDefId }),
+            },
+            CancellationToken.None);
+        var run = await PurgeKit.AddRunAsync(db, f, "Running", T0);
+        db.CalculationIssues.AddRange(
+            Issue(f, period, run, "R3", CalculationIssue.NoMatchingRuleKind),
+            Issue(f, period, run, "R4", CalculationIssue.MissingInputsKind),
+            Issue(f, period, run, "R5", CalculationIssue.MissingInputsKind));
+        await db.SaveChangesAsync();
+
+        // Readers of the check see its findings only.
+        Assert.Equal(json, (await store.GetLatestAsync(f.Document.DocumentId, period, CancellationToken.None))!.MessagesJson);
+
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"UPDATE wf.ValidationResult SET MessagesJson = STUFF(MessagesJson, 1, 1, N'!') WHERE DocumentId = {f.Document.DocumentId}");
+        Assert.Equal((2, 3), await RowAsync(f, year: period / 100));
+
+        // Submitted: missing inputs are gone in both layouts, in the yearly one every finding of the sheet. R3 is then a problem of its
+        // own there, because the finding that explained it is not shown.
+        var state = new ApprovalState(f.Document.DocumentId, f.Document.SheetDefId, period);
+        state.Submit(1, T0);
+        db.ApprovalStates.Add(state);
+        await db.SaveChangesAsync();
+        Assert.Equal(yearLayout ? (0, 1) : (2, 1), await RowAsync(f, year: period / 100));
     }
 
     [Fact]

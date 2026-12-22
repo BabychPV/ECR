@@ -1521,6 +1521,7 @@ function DocumentPageBody(): JSX.Element {
           validatedSeq={validatedSeq}
           // ✎ D-584: проблеми розрахунку — пункти Issues (одна модель з перевіркою й обов'язковими комірками).
           calcIssues={issuePanels}
+          sheetStates={summary.data?.sheetStates}
           activeSheetKey={active?.key ?? null}
           activeCopyId={active?.sheetCopyId ?? null}
           onRevealCell={revealFromIssues}

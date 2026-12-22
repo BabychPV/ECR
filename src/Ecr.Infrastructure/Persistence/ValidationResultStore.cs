@@ -1,3 +1,4 @@
+using Ecr.Application.Documents.Issues;
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Workflow;
 using Microsoft.EntityFrameworkCore;
@@ -23,14 +24,15 @@ public sealed class ValidationResultStore(EcrDbContext db) : IValidationResultSt
             summary.ErrorCount,
             summary.WarningCount,
             summary.InfoCount,
-            summary.MessagesJson));
+            summary.IssueCounts?.AppendTo(summary.MessagesJson) ?? summary.MessagesJson));
 
         return Task.CompletedTask;
     }
 
     /// <inheritdoc />
     public async Task<ValidationSummary?> GetLatestAsync(long documentId, int periodKey, CancellationToken ct)
-        => await db.ValidationResults
+    {
+        var latest = await db.ValidationResults
             .AsNoTracking()
             .Where(v => v.DocumentId == documentId && v.PeriodKey == periodKey)
             .OrderByDescending(v => v.RunAt)
@@ -39,4 +41,8 @@ public sealed class ValidationResultStore(EcrDbContext db) : IValidationResultSt
                 v.ErrorCount, v.WarningCount, v.InfoCount, v.MessagesJson))
             .FirstOrDefaultAsync(ct)
             .ConfigureAwait(false);
+
+        // The counts for the document list are not findings.
+        return latest is null ? null : latest with { MessagesJson = CheckIssueCounts.Strip(latest.MessagesJson) };
+    }
 }

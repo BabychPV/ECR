@@ -68,6 +68,9 @@ public sealed class DocumentListSummaryStore(
         }
 
         var restrict = allowed is null ? 0 : 1;
+        IReadOnlyCollection<int>? issueProjects = allowed is null
+            ? null
+            : [.. allowed.Union((restrictions?.OwnedProjects ?? []).Where(id => projectId is null || id == projectId))];
         var projectsJson = JsonSerializer.Serialize(allowed ?? []);
 
         // ✎ D-444 (AN-131): документи учасника — ДОДАТКОВО до проєктів (поза забороненими й у межах фільтра проєкту),
@@ -98,7 +101,8 @@ public sealed class DocumentListSummaryStore(
         // fx-doc-list-year-issue-counts: which documents have issues — the same source as the number in the list row. The reader's
         // limits are applied to them in the query below.
         var issuesJson = await DocumentIssueCounts
-            .WithIssuesJsonAsync(db, projectId, IssueMonths.Month(periodKey), ct).ConfigureAwait(false);
+            .WithIssuesJsonAsync(
+                db, issueProjects, participants?.DocumentIds ?? [], IssueMonths.Month(periodKey), ct).ConfigureAwait(false);
 
         // ⚠ Без композиції (ToListAsync, не SingleAsync): пакет із табличними змінними підзапитом бути не може.
         var row = (await db.Database
@@ -391,6 +395,9 @@ public sealed class DocumentListSummaryStore(
         }
 
         var restrict = allowed is null ? 0 : 1;
+        IReadOnlyCollection<int>? issueProjects = allowed is null
+            ? null
+            : [.. allowed.Union((restrictions?.OwnedProjects ?? []).Where(id => projectId is null || id == projectId))];
         var projectsJson = JsonSerializer.Serialize(allowed ?? []);
 
         var participants = restrictions?.Participants;
@@ -415,7 +422,8 @@ public sealed class DocumentListSummaryStore(
         // клітинки) — саме там і стоїть `x.IsNone = 0`; решта чотири без клітинок його не рахують і так.
         var noneJson = (await WorkflowNoneScope.ForYearAsync(db, year, ct).ConfigureAwait(false)).Json;
         var issuesJson = await DocumentIssueCounts
-            .WithIssuesJsonAsync(db, projectId, IssueMonths.Year(year), ct).ConfigureAwait(false);
+            .WithIssuesJsonAsync(
+                db, issueProjects, participants?.DocumentIds ?? [], IssueMonths.Year(year), ct).ConfigureAwait(false);
 
         // ⚠ Без композиції (ToListAsync, не SingleAsync): пакет із табличними змінними підзапитом бути не може.
         var row = (await db.Database

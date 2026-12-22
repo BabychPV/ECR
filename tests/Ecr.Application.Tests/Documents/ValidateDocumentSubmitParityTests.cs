@@ -232,41 +232,23 @@ public sealed class ValidateDocumentSubmitParityTests
     }
 
     /// <summary>
-    /// fx-doc-list-year-issue-counts: source problems the check has no finding for are saved with it, one per kind, source and month, so
-    /// that the document list counts what Issues shows. They are not findings: neither the answer nor the saved result shows them.
+    /// fx-doc-list-year-issue-counts: the check is saved with its counts by sheet for the document list; a gate that passes by itself is
+    /// not in them, and the findings themselves carry nothing extra.
     /// </summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage1)]
-    public async Task Source_problems_are_saved_for_the_count_and_shown_to_nobody()
+    public async Task Check_is_saved_with_the_counts_for_the_document_list()
     {
-        var source = Substitute.For<ISourceIssueReader>();
-        SourceIssueRow Row(string kind, int month) => new(kind, Period, month, Period, 11, "P-SRC", "SRC", null, null);
-        source.ListSourceIssuesAsync(DocumentId, Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult<IReadOnlyList<SourceIssueRow>>(
-            [
-                Row(ISourceIssueReader.SourceChangedAfterApproval, 1), Row(ISourceIssueReader.SourceChangedAfterApproval, 1),
-                Row(ISourceIssueReader.SourceMonthNotApproved, 1), Row(ISourceIssueReader.SourceProjectMissing, 1),
-            ]));
-        source.ListEmptyMonthsAsync(DocumentId, Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult<IReadOnlyList<SourceEmptyMonthRow>>(
-            [
-                new(Period, 1, Period, 11, "P-SRC", "SRC", [new SourceEmptyMonthConsumerRow(3, "T3", null, "R1", ["S1"])]),
-            ]));
-        var handler = new ValidateDocumentHandler(
-            _cells, _rows, _metadata, _results, new ValidationEngine(Substitute.For<IFormulaEngine>()),
-            _headers, Substitute.For<IClock>(), Substitute.For<IUnitOfWork>(), _access, _user,
-            Substitute.For<IRegistryStore>(), Substitute.For<ITemplateVersionStore>(), sourceIssues: source);
+        _sourceGate.FindUnapprovedSourceMonthAsync(DocumentId, Period, Arg.Any<CancellationToken>())
+            .Returns(new UnapprovedSourceMonth(11, 202601, "P-SRC", "SRC"));
+        _cascadeGate.GetPendingReasonAsync(DocumentId, Period, Arg.Any<CancellationToken>())
+            .Returns(CascadePendingReason.OwnRecalculation);
 
-        var posted = await handler.HandleAsync(DocumentId, new PeriodKey(Period), CancellationToken.None);
+        await RunAsync();
 
-        Assert.Empty(posted);
-        Assert.Equal((0, 2), (_saved!.ErrorCount, _saved.WarningCount));
-        Assert.Contains("ISSUES-SOURCE", _saved.MessagesJson, StringComparison.Ordinal);
-
-        _results.GetLatestAsync(DocumentId, Period, Arg.Any<CancellationToken>()).Returns(_ => _saved);
-        var reader = new GetValidationResultHandler(
-            _results, Substitute.For<IDocumentStore>(), _metadata, _access, _user, Substitute.For<ITemplateVersionStore>(),
-            Substitute.For<IUiStringCatalog>());
-        Assert.Empty((await reader.ReadAsync(DocumentId, new PeriodKey(Period), CancellationToken.None))!.Messages);
+        var sheet = Assert.Single(_saved!.IssueCounts!.Sheets);
+        Assert.Equal((0, 1, 0), (sheet.SheetDefId, sheet.Errors, sheet.Warnings));
+        Assert.Empty(_saved.IssueCounts.EmptyRequired);
+        Assert.DoesNotContain("IssueCounts", _saved.MessagesJson, StringComparison.Ordinal);
     }
 }
