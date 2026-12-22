@@ -32,6 +32,8 @@ public sealed partial class YearLayoutOpenAndEditSqlTests
     [InlineData(Shape.Monthly, "Shared", Nov, Jan, false)]
     [InlineData(Shape.Monthly, "Shared", Nov, Dec, true)]
     [InlineData(Shape.Monthly, "M11", Nov, Jan, false)]
+    [InlineData(Shape.YearOneInstance, "Shared", Nov, Jan, false)]
+    [InlineData(Shape.YearOneInstance, "Shared", Nov, Dec, true)]
     public async Task Import_shows_a_cell_changed_since_the_export_as_a_conflict(
         Shape shape, string column, int bookView, int otherView, bool overwrite)
     {
@@ -69,6 +71,8 @@ public sealed partial class YearLayoutOpenAndEditSqlTests
     [InlineData(Shape.Year, "Shared", Nov, Jan)]
     [InlineData(Shape.Monthly, "M11", Jan, Dec)]
     [InlineData(Shape.Monthly, "Shared", Nov, Jan)]
+    [InlineData(Shape.YearOneInstance, "Shared", Nov, Jan)]
+    [InlineData(Shape.YearOneInstance, "Shared", Nov, Dec)]
     public async Task Import_leaves_a_newer_value_alone_when_the_workbook_was_not_edited_there(
         Shape shape, string column, int bookView, int otherView)
     {
@@ -105,6 +109,7 @@ public sealed partial class YearLayoutOpenAndEditSqlTests
     [InlineData(Shape.Monthly, "M11", Jan, Dec, false)]
     [InlineData(Shape.Monthly, "Shared", Nov, Jan, false)]
     [InlineData(Shape.Year, "M11", Jan, Nov, true)]
+    [InlineData(Shape.YearOneInstance, "Shared", Nov, Jan, false)]
     public async Task Import_refuses_a_cell_changed_since_the_preview(
         Shape shape, string column, int bookView, int otherView, bool agreedToOverwrite)
     {
@@ -140,9 +145,12 @@ public sealed partial class YearLayoutOpenAndEditSqlTests
         }
     }
 
-    /// <summary>A workbook exported before the stored values were noted in it is compared with the value at the preview.</summary>
+    /// <summary>
+    /// A workbook exported before the stored values were noted in it is compared with the value at the preview, and the
+    /// preview says once that later changes cannot be recognised; what was not edited there still loses nothing.
+    /// </summary>
     [Fact]
-    public async Task Import_of_an_older_workbook_replaces_the_value_the_preview_showed()
+    public async Task Import_of_an_older_workbook_says_so_and_replaces_only_the_value_the_preview_showed()
     {
         var s = await ArrangeImportAsync(Shape.Year).ConfigureAwait(true);
         try
@@ -152,14 +160,21 @@ public sealed partial class YearLayoutOpenAndEditSqlTests
             using var book = await ExportAsync(app, s, Jan).ConfigureAwait(true);
             WithoutStoredValues(book);
             await SaveFromAsync(client, s, Nov, "M11", "50").ConfigureAwait(true);
+            var untouched = await PreviewAsync(client, app, s, book).ConfigureAwait(true);
+            Assert.Empty(untouched.GetProperty("changes").EnumerateArray());
+            Assert.DoesNotContain("otherPeriodsNotCompared", untouched.GetRawText(), StringComparison.Ordinal);
+            await SaveFromAsync(client, s, Dec, "M12", "70").ConfigureAwait(true);
             BookCell(book, s, "M11").Value = 60;
 
             var preview = await PreviewAsync(client, app, s, book).ConfigureAwait(true);
+            Assert.Equal(
+                "import.otherPeriodsNotCompared", Assert.Single(preview.GetProperty("warnings").EnumerateArray()).GetString());
             var change = Assert.Single(preview.GetProperty("changes").EnumerateArray());
             Assert.Equal((50m, 60m), (Dec1(change, "oldValue"), Dec1(change, "newValue")));
 
             Assert.Equal(HttpStatusCode.OK, (await ApplyAsync(client, s, preview).ConfigureAwait(true)).Status);
             Assert.Equal(60m, await StoredInRowAsync(s, s.RowKey, "M11").ConfigureAwait(true));
+            Assert.Equal(70m, await StoredInRowAsync(s, s.RowKey, "M12").ConfigureAwait(true));
         }
         finally
         {
@@ -250,6 +265,40 @@ public sealed partial class YearLayoutOpenAndEditSqlTests
         }
     }
 
+    /// <summary>AC-P: the check costs an import no command of its own: the values are read by the command that locks the rows.</summary>
+    [Fact]
+    public async Task The_check_adds_no_command_to_an_import()
+    {
+        var s = await ArrangeImportAsync(Shape.Year).ConfigureAwait(true);
+        try
+        {
+            using var app = Boot(Shape.Year);
+            using var client = await SignInAsync(app, s).ConfigureAwait(true);
+            List<Command> preview = [];
+            List<Command> apply = [];
+            for (var round = 1; round <= 3; round++)
+            {
+                using var book = await ExportAsync(app, s, Jan).ConfigureAwait(true);
+                BookCell(book, s, "M11").Value = 60 + round;
+                JsonElement shown = default;
+                preview = await RecordAsync(async () => shown = await PreviewAsync(client, app, s, book).ConfigureAwait(false)).ConfigureAwait(true);
+                apply = await RecordAsync(async () =>
+                {
+                    var applied = await ApplyAsync(client, s, shown).ConfigureAwait(false);
+                    Assert.True(applied.Status == HttpStatusCode.OK, applied.Body);
+                }).ConfigureAwait(true);
+            }
+
+            output.WriteLine($"Commands: preview {preview.Count}, apply {apply.Count}.");
+            Assert.Single(apply, c => c.Text.Contains("INTO @touched", StringComparison.Ordinal)
+                                      && c.Text.Contains("FROM doc.CellValue", StringComparison.Ordinal));
+        }
+        finally
+        {
+            await CleanUpAsync(s).ConfigureAwait(true);
+        }
+    }
+
     // ───────────────────────────── helpers ─────────────────────────────
 
     private static decimal Dec1(JsonElement item, string property)
@@ -298,7 +347,7 @@ public sealed partial class YearLayoutOpenAndEditSqlTests
 
     private static void WithoutStoredValues(XLWorkbook book)
     {
-        var json = Regex.Replace(MapJson(book), ",\"stored\":\"[^\"]*\"", string.Empty);
+        var json = Regex.Replace(MapJson(book), ",\"(stored\":\"[^\"]*\"|otherPeriod\":true)", string.Empty);
         var sheet = book.Worksheet(ExcelWorkbookMap.SheetName);
         sheet.Clear();
         foreach (var (part, index) in json.Chunk(ExcelWorkbookMap.ChunkSize).Select((c, i) => (new string(c), i)))
