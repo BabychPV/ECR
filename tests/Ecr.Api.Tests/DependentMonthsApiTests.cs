@@ -7,6 +7,7 @@ using System.Text.Json;
 using ClosedXML.Excel;
 using Ecr.Adapters.Excel;
 using Ecr.Application.Ports;
+using Ecr.Application.Security;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.Entities.Security;
@@ -16,6 +17,8 @@ using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Jobs;
 using Ecr.Infrastructure.Security;
 using Ecr.TestKit;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
@@ -613,6 +616,54 @@ public sealed class DependentMonthsApiTests(SqlServerFixture sql)
         Assert.True(deleted.IsSuccessStatusCode, $"{deleted.StatusCode}: {await deleted.Content.ReadAsStringAsync().ConfigureAwait(true)}");
     }
 
+    /// <summary>
+    /// January is approved after the save was decided and before it took the locks: the shared value that nothing reads is
+    /// refused there. MUTATION: without <c>DependentInputWritten |= SharedYearInput</c> in PATCH it is written.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-shared-value-edit-in-approved-month")]
+    public async Task Month_approved_between_the_decision_and_the_write_refuses_the_shared_value()
+    {
+        var s = await ArrangeAsync().ConfigureAwait(true);
+        using var app = Boot();
+        var approvals = 0;
+        using var racing = app.WithWebHostBuilder(b => b.ConfigureTestServices(services =>
+        {
+            var registered = services.Last(d => d.ServiceType == typeof(IAccessDecisionService));
+            services.Remove(registered);
+            services.AddScoped(sp => AfterCellDecision.Wrap(
+                (IAccessDecisionService)(registered.ImplementationFactory?.Invoke(sp)
+                    ?? ActivatorUtilities.CreateInstance(sp, registered.ImplementationType!)),
+                () => Interlocked.Increment(ref approvals) == 1
+                    ? SetStatusAsync(s, month: 1, DocumentStatus.Approved)
+                    : Task.CompletedTask));
+        }));
+        Environment.SetEnvironmentVariable(FlagVariable, "true");
+        HttpClient client;
+        try
+        {
+            client = racing.CreateClient();
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(FlagVariable, null);
+        }
+
+        using var _ = client;
+        using (var login = await client.PostAsJsonAsync(
+            new Uri("/api/v1/login/local", UriKind.Relative), new { userName = s.Writer, password = Password }).ConfigureAwait(true))
+        {
+            Assert.True(login.IsSuccessStatusCode, $"{login.StatusCode}: {app.ErrorsText}");
+        }
+
+        var body = await ExpectAsync(app, HttpStatusCode.Forbidden, PatchAsync(client, s, (Free, 9m))).ConfigureAwait(true);
+
+        Assert.True(approvals > 0, "The save asked for no decision");
+        Assert.Contains("\"reason\":\"DependentMonthsLocked\"", body, StringComparison.Ordinal);
+        Assert.Contains($"\"monthsText\":\"{(Year * 100) + 1}\"", body, StringComparison.Ordinal);
+    }
+
     /// <summary>PATCH of a shared cell of the row <paramref name="rowKey"/> with its real version, as the grid sends it.</summary>
     private static async Task<HttpResponseMessage> PatchRowAsync(
         HttpClient client, Scenario s, string rowKey, string alias, decimal value, decimal? seen)
@@ -1175,5 +1226,44 @@ public sealed class DependentMonthsApiTests(SqlServerFixture sql)
         {
             ReaderSheet = readerSheet,
         };
+    }
+}
+
+/// <summary>The real access service; runs an action after each answer about cells to edit.</summary>
+public class AfterCellDecision : System.Reflection.DispatchProxy
+{
+    private IAccessDecisionService _inner = null!;
+    private Func<Task> _hook = null!;
+
+    /// <summary>Wraps the service.</summary>
+    public static IAccessDecisionService Wrap(IAccessDecisionService inner, Func<Task> hook)
+    {
+        var proxy = Create<IAccessDecisionService, AfterCellDecision>();
+        var self = (AfterCellDecision)(object)proxy;
+        self._inner = inner;
+        self._hook = hook;
+        return proxy;
+    }
+
+    /// <inheritdoc />
+    protected override object? Invoke(System.Reflection.MethodInfo? targetMethod, object?[]? args)
+    {
+        ArgumentNullException.ThrowIfNull(targetMethod);
+        var result = targetMethod.Invoke(_inner, args);
+        return targetMethod.Name.StartsWith("CanEditCells", StringComparison.Ordinal)
+            ? result switch
+            {
+                Task<IReadOnlyDictionary<CellAddress, EditDecision>> one => ThenAsync(one),
+                Task<IReadOnlyDictionary<long, IReadOnlyDictionary<CellAddress, EditDecision>>> many => ThenAsync(many),
+                _ => result,
+            }
+            : result;
+    }
+
+    private async Task<T> ThenAsync<T>(Task<T> decisions)
+    {
+        var found = await decisions.ConfigureAwait(false);
+        await _hook().ConfigureAwait(false);
+        return found;
     }
 }

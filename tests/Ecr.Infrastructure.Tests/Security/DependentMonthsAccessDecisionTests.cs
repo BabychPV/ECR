@@ -1,4 +1,5 @@
 using Ecr.Application.Common;
+using Ecr.Application.Ports;
 using Ecr.Application.Security;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Entities.Documents;
@@ -53,8 +54,10 @@ public sealed class DependentMonthsAccessDecisionTests(SqlServerFixture sql) : I
         public CellAddress Cell(int column, int row = 0) => new(Doc.PeriodKey, Doc.RowIds[row], column);
     }
 
-    private AccessDecisionService Service(EcrDbContext db)
+    private AccessDecisionService Service(EcrDbContext db, bool yearLayout = false)
     {
+        var layouts = Substitute.For<ITemplateLayoutRegistry>();
+        layouts.IsYearVersion(Arg.Any<int>()).Returns(yearLayout);
         var configuration = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?> { ["Collection:MonthColumnRouting"] = "true" })
             .Build();
@@ -66,7 +69,7 @@ public sealed class DependentMonthsAccessDecisionTests(SqlServerFixture sql) : I
             new TestClock(Now),
             Substitute.For<ICurrentUser>(),
             new WorkflowStore(db),
-            new MonthColumnRouter(db, configuration));
+            new MonthColumnRouter(db, configuration, layouts));
     }
 
     private static AccessProfile Writer(World w)
@@ -345,6 +348,51 @@ public sealed class DependentMonthsAccessDecisionTests(SqlServerFixture sql) : I
     }
 
     /// <summary>Копія аркуша таблиці з екземпляром перегляду і першим рядком (той самий ключ рядка).</summary>
+    /// <summary>
+    /// A manual value over the formula of a shared column. In the year layout it is one value for all months: open while no
+    /// month is approved, refused with the months once January is. Without that layout each month keeps its own value, so an
+    /// approved January does not stop October.
+    /// </summary>
+    [Theory]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-shared-value-edit-in-approved-month")]
+    [InlineData(true, false, false)]
+    [InlineData(true, true, true)]
+    [InlineData(false, true, false)]
+    public async Task Manual_value_over_a_shared_formula_follows_the_same_rule(bool yearLayout, bool approved, bool refused)
+    {
+        var w = await ArrangeAsync();
+        await using (var db = w.Builder.CreateContext())
+        {
+            await db.ColumnDefs.Where(c => c.Id == w.Free)
+                .ExecuteUpdateAsync(u => u.SetProperty(c => c.DataType, CellDataType.Formula));
+            var formula = new FormulaDef(w.Doc.TableDefId, FormulaScope.Column, "1", ExpressionDialect.Template);
+            formula.AssignColumn(w.Free);
+            formula.SetAllowManualOverride(true);
+            db.FormulaDefs.Add(formula);
+            await db.SaveChangesAsync();
+        }
+
+        if (approved)
+        {
+            await StateAsync(w, Jan, DocumentStatus.Approved);
+        }
+
+        var profile = new AccessBuilder { UserId = w.UserId }
+            .Grant(ResourceKind.Project, w.Doc.ProjectId, GrantLevel.Write)
+            .Permission(EditRules.OverrideFormulaPermission)
+            .Build();
+        await using var read = w.Builder.CreateContext();
+        var decision = (await Service(read, yearLayout).CanEditCellsAsync(
+            profile, w.Doc.TableInstanceId, w.Doc.PeriodKey, [w.Cell(w.Free)], CancellationToken.None))[w.Cell(w.Free)];
+
+        Assert.Equal(refused ? EditDenyReason.DependentMonthsLocked : EditDenyReason.None, decision.Reason);
+        if (refused)
+        {
+            Assert.Equal(new[] { Jan }, decision.BlockingMonths);
+        }
+    }
+
     private async Task<(long CopyId, long Instance, long Row)> AddCopyInstanceAsync(World w)
     {
         await using var db = w.Builder.CreateContext();

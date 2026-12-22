@@ -4,16 +4,19 @@ using Ecr.Application.Errors;
 using Ecr.Application.Permits.Bindings;
 using Ecr.Application.Ports;
 using Ecr.Application.Security;
+using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.Entities.Security;
 using Ecr.Domain.Entities.Workflow;
 using Ecr.Domain.Enums;
+using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Caching;
 using Ecr.Infrastructure.Persistence;
 using Ecr.Infrastructure.Security;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.Configuration;
 using NSubstitute;
 using Xunit;
 
@@ -179,6 +182,70 @@ public sealed partial class PermitRuntimeRowsTests
         Assert.Equal(3, (await scene.RowsAsync()).Count);
     }
 
+    /// <summary>
+    /// A year sheet with February approved, refreshed from January: the shared values of a row that was there when February
+    /// was approved stay, with a warning; the new row of the permit is added with its values. The approval may come before
+    /// the refresh or between its decision and its locks. Controls: February not approved, and a row added after the approval.
+    /// </summary>
+    /// <param name="when">When February is approved: before, between the decision and the locks, never, or before the rows were added.</param>
+    /// <param name="kept">The limit of the existing row stays as it was.</param>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-shared-value-edit-in-approved-month")]
+    [InlineData("before", true)]
+    [InlineData("between", true)]
+    [InlineData("never", false)]
+    [InlineData("beforeRows", false)]
+    public async Task Refresh_keeps_the_shared_values_of_an_approved_month(string when, bool kept)
+    {
+        var scene = await ArrangeAsync();
+        await using var _ = scene.H;
+        var profile = await OpenPeriodProfileAsync(scene);
+        var limitColumn = scene.Sheet.Doc.ColumnDefIds[1];
+        var row = (await scene.RowsAsync()).Single(r => r.RowKey == $"P{scene.Permit.RowEntryIds[0]}");
+        await using (var db = scene.NewContext())
+        {
+            await db.TableDefs.Where(t => t.Id == scene.Sheet.Doc.TableDefId)
+                .ExecuteUpdateAsync(u => u.SetProperty(t => t.LayoutKind, TableLayoutKind.MonthsInColumns));
+            var february = new Period(scene.ProjectId, new PeriodKey(202602), 2, new DateOnly(2026, 2, 1), new DateOnly(2026, 2, 28));
+            february.AdvanceTo(PeriodState.Open, Now);
+            db.Periods.Add(february);
+            await db.SaveChangesAsync();
+        }
+
+        if (when == "beforeRows")
+        {
+            await scene.ExecuteAsync(
+                "INSERT INTO aud.RowChange (ChangedAt, DocumentId, PeriodKey, TableInstanceId, TableDefId, TableRowId, RowKey, Action, "
+                + "ChangedByUserId, Origin) VALUES "
+                + $"('{Now.AddHours(1):yyyy-MM-ddTHH:mm:ss}', {scene.DocumentId}, {January.Value}, {await scene.InstanceIdAsync()}, "
+                + $"{scene.Sheet.Doc.TableDefId}, {row.Id}, N'{row.RowKey}', {(byte)RowChangeAction.Added}, {profile.UserId}, N'Permit')");
+        }
+
+        async Task ApproveAsync()
+        {
+            await using var db = scene.NewContext();
+            var state = new ApprovalState(scene.DocumentId, scene.Sheet.Doc.SheetDefId, 202602);
+            state.Submit(profile.UserId, Now);
+            state.Approve(profile.UserId, Now);
+            db.ApprovalStates.Add(state);
+            await db.SaveChangesAsync();
+        }
+
+        if (when is "before" or "beforeRows")
+        {
+            await ApproveAsync();
+        }
+
+        await SetPermitLimitAsync(scene, scene.Permit.RowEntryIds[0], 99m);
+        var result = await HandleAsync(scene, profile, Jobs(), when == "between" ? ApproveAsync : null);
+
+        Assert.Equal(kept ? 12.5m : 99m, (await scene.CellsAsync(row.Id))[limitColumn].Number);
+        Assert.Equal(kept ? 0 : 1, result.Updated);
+        Assert.Equal(kept, result.Warnings.Any(w => w.Code.EndsWith("approvedMonths", StringComparison.Ordinal)));
+    }
+
     private static IBackgroundJobScheduler Jobs()
     {
         var jobs = Substitute.For<IBackgroundJobScheduler>();
@@ -196,7 +263,9 @@ public sealed partial class PermitRuntimeRowsTests
         var serviceDb = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
         var access = new AccessDecisionService(
             serviceDb, new MetadataCache(memory, serviceDb), new AccessProfileCache(memory), clock,
-            Substitute.For<ICurrentUser>(), new WorkflowStore(serviceDb));
+            Substitute.For<ICurrentUser>(), new WorkflowStore(serviceDb),
+            new MonthColumnRouter(serviceDb, new ConfigurationBuilder()
+                .AddInMemoryCollection(new Dictionary<string, string?> { [MonthColumnRouter.EnabledKey] = "true" }).Build()));
 
         IAccessDecisionService decided = afterDecision is null ? access : AfterRowDecision.Wrap(access, afterDecision);
 
