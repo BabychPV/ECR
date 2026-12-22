@@ -160,8 +160,11 @@ public sealed class DeleteRowHandler(
         IReadOnlyList<RecalculationSeed> seeds = [];
 
         // ✎ Q-17: склад рядків спільний на рік — видаляється в усіх наявних екземплярах таблиці за рік.
+        // ⛔ Not for a sheet copy, as in «Add row»: its rows and all their columns are in its own month, so that month decides,
+        // and the rows of the year with the same key are the original's.
         var annual = rowDecision.AnnualPeriods;
         var mirror = monthRouter is { Enabled: true }
+                     && instance.SheetCopyId is null
                      && monthRouter.AppliesToTable(table)
                      && annual is { Count: > 0 }
                      && await monthRouter.GetDocumentAsync(instance.DocumentId, ct).ConfigureAwait(false) is not null
@@ -297,13 +300,9 @@ public sealed class DeleteRowHandler(
         }
         else
         {
-            // ⛔ A sheet copy has its own rows in its own month: the list of the year holds only the original's instances, and
-            // the row of the original with the same key is another row.
-            mirrorInstances.AddRange(instance.SheetCopyId is null
-                ? await rowStore
-                    .GetTableInstancesOfTableInYearAsync(instance.DocumentId, instance.TableDefId, periodKey.Year, ct)
-                    .ConfigureAwait(false)
-                : [instance]);
+            mirrorInstances.AddRange(await rowStore
+                .GetTableInstancesOfTableInYearAsync(instance.DocumentId, instance.TableDefId, periodKey.Year, ct)
+                .ConfigureAwait(false));
 
             var toLock = new SortedSet<int>(mirrorPeriods);
             toLock.UnionWith(mirrorInstances.Select(i => i.PeriodKey));
