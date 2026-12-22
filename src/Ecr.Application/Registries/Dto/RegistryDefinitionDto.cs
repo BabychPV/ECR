@@ -209,6 +209,11 @@ public sealed record RegistryHistoryEntryDto(
     string? ChangeReason,
     int ChangedByUserId);
 
+/// <summary>Changes of a registry description, the newest first.</summary>
+/// <param name="Items">The changes.</param>
+/// <param name="Part">The list is a part; <c>null</c> - whole.</param>
+public sealed record RegistryHistoryDto(IReadOnlyList<RegistryHistoryEntryDto> Items, Common.ListPart? Part = null);
+
 /// <summary>Поле, яке зберігає конструктор.</summary>
 /// <param name="Id"><c>null</c> — нове поле; інакше — правка наявного.</param>
 /// <param name="Code">Код поля; у наявного не змінюється.</param>

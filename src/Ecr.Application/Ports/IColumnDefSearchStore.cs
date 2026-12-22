@@ -47,6 +47,11 @@ public interface IColumnDefSearchStore
     /// <param name="query"><c>null</c> або порожній — без фільтра, перші за кодом.</param>
     /// <param name="limit">Стеля кількості результатів.</param>
     /// <param name="ct">Токен скасування.</param>
-    public Task<IReadOnlyList<ColumnDefSearchResult>> SearchAsync(
+    public Task<ColumnDefSearchPage> SearchAsync(
         string? query, int limit, CancellationToken ct);
 }
+
+/// <summary>What a column search found.</summary>
+/// <param name="Items">The first columns.</param>
+/// <param name="Part">They are a part, a longer text narrows them; <c>null</c> - whole.</param>
+public sealed record ColumnDefSearchPage(IReadOnlyList<ColumnDefSearchResult> Items, Common.ListPart? Part);

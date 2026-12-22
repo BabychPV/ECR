@@ -118,7 +118,7 @@ public sealed class RegistryConstructorChainTests(SqlServerFixture sql)
         var handler = new GetRegistryHistoryHandler(
             new RegistryStore(db), new AuditReader(db), Access(), User());
 
-        var history = await handler.HandleAsync(permitCode, CancellationToken.None);
+        var history = (await handler.HandleAsync(permitCode, CancellationToken.None)).Items;
 
         // ⚠ Перевіряється ПРИЧИНА, а не факт запису: питання, на яке цей
         // екран відповідає, — «чому тут з'явилося це поле», і відповідь на
@@ -193,9 +193,9 @@ public sealed class RegistryConstructorChainTests(SqlServerFixture sql)
         Assert.Equal(2, reread.DefinitionVersion);
 
         // Причина зміни лягла в журнал і читається історією того ж довідника.
-        var history = await new GetRegistryHistoryHandler(
+        var history = (await new GetRegistryHistoryHandler(
                 new RegistryStore(fresh), new AuditReader(fresh), Access(), User())
-            .HandleAsync(permitCode, CancellationToken.None);
+            .HandleAsync(permitCode, CancellationToken.None)).Items;
 
         Assert.Contains(history, h => h.ChangeReason == $"стеля ліміту {_tag}");
     }

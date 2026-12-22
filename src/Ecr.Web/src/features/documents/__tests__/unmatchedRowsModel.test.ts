@@ -75,7 +75,7 @@ describe('groupUnmatchedRows', () => {
       ],
     );
 
-    expect(groups[0]!.hint).toEqual({ columns: ['Code'], options: ['0903', '0905'], methodologies: ['M1'], unrecognizedCondition: null });
+    expect(groups[0]!.hint).toEqual({ columns: ['Code'], options: ['0903', '0905'], methodologies: ['M1'], unrecognizedCondition: null, optionsPart: null });
     expect(groups[0]!.rows[0]!.currentValues).toEqual(['X']);
     // fg6 F13 P3: назви колонок — один раз («Kind, Fuel»), варіант — значення через « / », необмежена — «any».
     expect(groups[1]!.hint!.columns).toEqual(['Kind', 'Fuel']);

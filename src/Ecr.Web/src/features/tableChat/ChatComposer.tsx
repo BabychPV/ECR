@@ -3,6 +3,7 @@ import { Button, Text, Textarea } from '@mantine/core';
 import { useDebouncedValue } from '@mantine/hooks';
 import { usePendingLoading } from '@/features/common/usePendingLoading';
 import { t } from '@/shared/i18n';
+import { ListPartNote } from '@/shared/ui/ListPartNote';
 import { MaxBodyLength, MinMentionQuery, useMentionCandidates } from './api';
 import { applyMention, liveMentionIds, mentionTrigger, newClientMessageId } from './chatModel';
 import type { MentionCandidate, PostMessageRequest } from './types';
@@ -71,7 +72,7 @@ export function ChatComposer({
 
   const suggestions: readonly MentionCandidate[] =
     trigger !== null && dismissed !== trigger.start && trigger.query.trim().length >= MinMentionQuery
-      ? (candidates.data ?? [])
+      ? (candidates.data?.items ?? [])
       : [];
   const open = suggestions.length > 0;
   const activeIndex = Math.min(active, Math.max(0, suggestions.length - 1));
@@ -180,6 +181,7 @@ export function ChatComposer({
           ))}
         </div>
       )}
+      {open && <ListPartNote part={candidates.data?.part} narrow />}
 
       <Textarea
         ref={area}

@@ -219,15 +219,13 @@ export function listDocumentOwners(params: {
   readonly projectId: number | null;
   readonly periodKey: number | null;
   readonly q: string;
-}): Promise<readonly DocumentOwnerOption[]> {
+}): Promise<components['schemas']['DocumentOwnersResponse']> {
   const query = new URLSearchParams();
   if (params.projectId !== null) query.set('projectId', String(params.projectId));
   if (params.periodKey !== null) query.set('periodKey', String(params.periodKey));
   if (params.q !== '') query.set('q', params.q);
 
-  return apiFetch<components['schemas']['DocumentOwnersResponse']>(`/api/v1/documents/owners?${query.toString()}`).then(
-    (response) => response.items,
-  );
+  return apiFetch<components['schemas']['DocumentOwnersResponse']>(`/api/v1/documents/owners?${query.toString()}`);
 }
 
 /** Options of the "Version" filter: all versions of visible documents in natural order and the number of documents without a version. */

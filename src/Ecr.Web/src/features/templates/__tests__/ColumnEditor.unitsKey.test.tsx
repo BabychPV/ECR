@@ -79,7 +79,7 @@ function mockServer(): { unitCalls: () => number } {
       }
 
       if (path.endsWith('/definition')) return json(Definition);
-      if (path.endsWith('/history')) return json([]);
+      if (path.endsWith('/history')) return json({ items: [] });
       if (path.endsWith('/api/v1/users')) return json({ items: [], totalCount: 0 });
       if (path.endsWith('/api/v1/registries')) return json([]);
       if (/\/styles$/.test(path)) return json([]);

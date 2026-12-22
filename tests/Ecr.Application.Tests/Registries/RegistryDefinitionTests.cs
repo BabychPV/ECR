@@ -455,7 +455,7 @@ public sealed class RegistryDefinitionTests
                     "чуже", 9),
             ]);
 
-        var history = await History().HandleAsync("PERMIT", default);
+        var history = (await History().HandleAsync("PERMIT", default)).Items;
 
         Assert.Equal(2, history.Count);
         Assert.Equal("SaveDefinition", history[0].Operation);
@@ -490,7 +490,7 @@ public sealed class RegistryDefinitionTests
                     "перехід", 9),
             ]);
 
-        var history = await History().HandleAsync("PERMIT", default);
+        var history = (await History().HandleAsync("PERMIT", default)).Items;
 
         var entry = Assert.Single(history);
         Assert.DoesNotContain("SUBSTANCE", entry.NewJson, StringComparison.Ordinal);

@@ -1,4 +1,5 @@
 // src/Ecr.Infrastructure/Persistence/ColumnDefSearchStore.cs
+using Ecr.Application.Common;
 using Ecr.Application.Ports;
 using Microsoft.EntityFrameworkCore;
 
@@ -36,7 +37,7 @@ public sealed class ColumnDefSearchStore(EcrDbContext db) : IColumnDefSearchStor
     private const int MaxLimit = 200;
 
     /// <inheritdoc />
-    public async Task<IReadOnlyList<ColumnDefSearchResult>> SearchAsync(
+    public async Task<ColumnDefSearchPage> SearchAsync(
         string? query, int limit, CancellationToken ct)
     {
         var take = limit is > 0 and <= MaxLimit ? limit : DefaultLimit;
@@ -80,7 +81,8 @@ public sealed class ColumnDefSearchStore(EcrDbContext db) : IColumnDefSearchStor
                 SheetCode = sheet.Code,
                 sheet.TemplateVersionId,
             })
-            .Take(MaxScanned)
+            // Without a text there is nothing to filter after the read, so nothing more is read than is shown.
+            .Take(string.IsNullOrEmpty(trimmed) ? take + 1 : MaxScanned + 1)
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
@@ -91,11 +93,13 @@ public sealed class ColumnDefSearchStore(EcrDbContext db) : IColumnDefSearchStor
                 || c.Column.HeaderL10n.Values.Values.Any(
                     v => v.Contains(trimmed, StringComparison.OrdinalIgnoreCase)));
 
-        return [.. matched
+        var found = matched.Take(take + 1).ToList();
+        return new ColumnDefSearchPage([.. found
             .Take(take)
             .Select(c => new ColumnDefSearchResult(
                 c.Column.Id, c.Column.Code, c.Column.HeaderL10n,
-                c.Column.TableDefId, c.TableCode, c.Id, c.SheetCode, c.TemplateVersionId))];
+                c.Column.TableDefId, c.TableCode, c.Id, c.SheetCode, c.TemplateVersionId))],
+            ListPart.Open(Math.Min(found.Count, take), found.Count > take || candidates.Count > MaxScanned));
     }
 
     /// <summary>Escapes the <c>LIKE</c> metacharacters (<c>%</c>, <c>_</c>, <c>[</c>, <c>!</c> itself).</summary>

@@ -36,6 +36,7 @@ public sealed record LookupRemapNotUsable(long EntryId, string Reason);
 /// <param name="UnmappedEntryIds">Id старих записів без відповідника (до <see cref="VersionMigrationLookupRemaps.MaxListed"/>).</param>
 /// <param name="UnmappedTruncated">Перелік <paramref name="UnmappedEntryIds"/> обрізано стелею.</param>
 /// <param name="TargetNotUsable">Записи нового довідника з мапи, які не можна використати (до стелі).</param>
+/// <param name="TargetNotUsablePart"><paramref name="TargetNotUsable"/> is a part; <c>null</c> - whole.</param>
 public sealed record LookupRemapReportItem(
     VersionMigrationLookupTarget Target,
     bool Applied,
@@ -45,7 +46,8 @@ public sealed record LookupRemapReportItem(
     int UnmappedEntries,
     IReadOnlyList<long> UnmappedEntryIds,
     bool UnmappedTruncated,
-    IReadOnlyList<LookupRemapNotUsable> TargetNotUsable);
+    IReadOnlyList<LookupRemapNotUsable> TargetNotUsable,
+    Common.ListPart? TargetNotUsablePart = null);
 
 /// <summary>Дані мапи одного поля шапки для планувальника: мапа, використання, придатність цілей.</summary>
 /// <param name="Code">Код поля шапки.</param>

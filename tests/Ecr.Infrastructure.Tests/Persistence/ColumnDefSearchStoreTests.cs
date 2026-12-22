@@ -61,7 +61,13 @@ public sealed class ColumnDefSearchStoreTests(SqlServerFixture sql)
         {
             var found = await new ColumnDefSearchStore(read).SearchAsync($"{tag}_EMISSION", 50, CancellationToken.None);
 
-            var hit = Assert.Single(found);
+            var hit = Assert.Single(found.Items);
+            Assert.Null(found.Part);
+
+            // The filler alone is more than is shown: the answer says so instead of looking like all there is.
+            var many = await new ColumnDefSearchStore(read).SearchAsync("AAA_R4M_", 50, CancellationToken.None);
+            Assert.Equal(50, many.Items.Count);
+            Assert.Equal(new Ecr.Application.Common.ListPart(50, null), many.Part);
             Assert.Equal($"ZZ_R4M_{tag}_EMISSION", hit.Code);
         }
         finally
@@ -99,7 +105,7 @@ public sealed class ColumnDefSearchStoreTests(SqlServerFixture sql)
 
         var found = await new ColumnDefSearchStore(read).SearchAsync(header, 50, CancellationToken.None);
 
-        Assert.Equal($"C_{tag}", Assert.Single(found).Code);
+        Assert.Equal($"C_{tag}", Assert.Single(found.Items).Code);
     }
 
     private async Task<int> TableAsync(string tag)

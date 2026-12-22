@@ -46,7 +46,7 @@ public sealed class ColumnDefSearchTests(SqlServerFixture sql)
 
         var body = await response.Content
             .ReadFromJsonAsync<System.Text.Json.JsonElement>().ConfigureAwait(true);
-        var results = body.EnumerateArray().ToList();
+        var results = body.GetProperty("items").EnumerateArray().ToList();
 
         var match = Assert.Single(results);
         Assert.Equal($"VOL{tag}", match.GetProperty("code").GetString());

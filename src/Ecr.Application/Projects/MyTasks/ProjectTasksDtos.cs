@@ -50,4 +50,5 @@ public sealed record ProjectTaskItemDto(
 /// <summary>Сторінка блоку «Завдання проєктів»: вид за видом, у межах виду — за проєктом.</summary>
 /// <param name="Items">Завдання.</param>
 /// <param name="NextCursor">Непрозорий курсор наступної сторінки; <c>null</c> — кінець.</param>
-public sealed record ProjectTasksDto(IReadOnlyList<ProjectTaskItemDto> Items, string? NextCursor);
+/// <param name="ArchivePart">Ended projects whose readiness was checked, of all of them; <c>null</c> - every one.</param>
+public sealed record ProjectTasksDto(IReadOnlyList<ProjectTaskItemDto> Items, string? NextCursor, Common.ListPart? ArchivePart = null);

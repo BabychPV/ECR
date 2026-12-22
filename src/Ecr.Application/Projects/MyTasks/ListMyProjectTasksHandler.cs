@@ -54,8 +54,8 @@ namespace Ecr.Application.Projects.MyTasks;
 /// ⚠ Продуктивність: проєкти — один запит; потоки без джерела — один запит на всі керовані
 /// проєкти; останні роки джерел — ще один запит. Розв'язувач
 /// отримувачів і факти готовності — на проєкт, тому лише для
-/// проєктів, що вже пройшли перевірки в пам'яті, і не більше <see cref="MaxRecipientChecks"/> / <see cref="MaxArchiveChecks"/>
-/// за запит.
+/// проєктів, що вже пройшли перевірки в пам'яті; факти готовності — не більше <see cref="MaxArchiveChecks"/> за запит,
+/// і відповідь каже, скількох із усіх (<see cref="ProjectTasksDto.ArchivePart"/>).
 /// </para>
 /// </remarks>
 public sealed class ListMyProjectTasksHandler(
@@ -73,9 +73,6 @@ public sealed class ListMyProjectTasksHandler(
 
     /// <summary>Найбільший розмір сторінки.</summary>
     public const int MaxLimit = 200;
-
-    /// <summary>Скільки чернеток перевіряється розв'язувачем отримувачів за запит.</summary>
-    public const int MaxRecipientChecks = 20;
 
     /// <summary>Скільки проєктів із закритим вікном оцінюється на готовність до архіву за запит.</summary>
     public const int MaxArchiveChecks = 10;
@@ -119,7 +116,7 @@ public sealed class ListMyProjectTasksHandler(
         var items = new List<ProjectTaskItemDto>();
 
         await AddActivationsAsync(items, projects, profile, userId, ct).ConfigureAwait(false);
-        await AddArchiveSheetsAsync(items, projects, profile, ct).ConfigureAwait(false);
+        var archivePart = await AddArchiveSheetsAsync(items, projects, profile, ct).ConfigureAwait(false);
         await AddYearSourcesAsync(items, projects, profile, ct).ConfigureAwait(false);
 
         var ordered = items
@@ -131,10 +128,10 @@ public sealed class ListMyProjectTasksHandler(
         {
             var page = ordered.Take(take).ToList();
             var last = page[^1];
-            return new ProjectTasksDto(page, FormatCursor(KindOrder(last.Kind), last.ProjectId));
+            return new ProjectTasksDto(page, FormatCursor(KindOrder(last.Kind), last.ProjectId), archivePart);
         }
 
-        return new ProjectTasksDto(ordered, null);
+        return new ProjectTasksDto(ordered, null, archivePart);
     }
 
     /// <summary>Чи керує користувач проєктом: знає його за роллю, без заборони, право в проєкті й грант <c>Manage</c>.</summary>
@@ -189,8 +186,7 @@ public sealed class ListMyProjectTasksHandler(
         var drafts = projects
             .Where(p => p.Status == ProjectStatus.Draft
                         && p.PredecessorProjectId is not null
-                        && ActsOnLifecycle(profile, p.Id))
-            .Take(MaxRecipientChecks);
+                        && ActsOnLifecycle(profile, p.Id));
         foreach (var draft in drafts)
         {
             // ⚠ Отримувачі — попередника, як у листів переходу року (перелік копіюється на наступника разом із ним).
@@ -203,7 +199,7 @@ public sealed class ListMyProjectTasksHandler(
         }
     }
 
-    private async Task AddArchiveSheetsAsync(
+    private async Task<ListPart?> AddArchiveSheetsAsync(
         List<ProjectTaskItemDto> items, IReadOnlyList<MyTaskProject> projects, AccessProfile profile, CancellationToken ct)
     {
         var now = clock.UtcNow;
@@ -211,7 +207,7 @@ public sealed class ListMyProjectTasksHandler(
         // ⚠ Межа «рік закінчився» — з запасом на добу (пояс майданчика), як у завдання автоматичної позначки; точне
         // «вікно закрите» — резолвер нижче.
         var yearEnded = DateOnly.FromDateTime(now).AddDays(1);
-        var checkedCount = 0;
+        var ended = 0;
         foreach (var project in projects.Where(p => p.Status == ProjectStatus.Active && p.PeriodEnd < yearEnded))
         {
             // ⛔ Як у панелі готовності: керування проєктом і видимість УСІХ його документів.
@@ -229,9 +225,10 @@ public sealed class ListMyProjectTasksHandler(
                 continue;
             }
 
-            if (checkedCount++ >= MaxArchiveChecks)
+            // The check of a project reads all of its sheets, so the block does ten; the answer says of how many.
+            if (++ended > MaxArchiveChecks)
             {
-                break;
+                continue;
             }
 
             ArchiveReadinessData data;
@@ -252,6 +249,8 @@ public sealed class ListMyProjectTasksHandler(
                     evaluated.Returned.Count, evaluated.SubmittedNotApproved.Count, 0, null, null));
             }
         }
+
+        return ListPart.Of(Math.Min(ended, MaxArchiveChecks), ended);
     }
 
     private async Task AddYearSourcesAsync(

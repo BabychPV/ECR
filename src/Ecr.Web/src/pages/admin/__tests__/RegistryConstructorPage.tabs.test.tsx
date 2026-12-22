@@ -74,7 +74,7 @@ function mockServer(definition: RegistryDefinitionDto, entryCount: number): void
       if (path.endsWith('/api/v1/users')) return json({ items: [], totalCount: 0 });
       if (path.endsWith('/definition')) return json(definition);
       if (path.endsWith('/definition/draft')) return json({ draft: null });
-      if (path.endsWith('/history')) return json([]);
+      if (path.endsWith('/history')) return json({ items: [] });
       if (path.endsWith('/usage')) return json({ total: 0, items: [] });
 
       if (path.endsWith('/api/v1/registries')) {

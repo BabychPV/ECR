@@ -83,7 +83,7 @@ public sealed class MentionCandidatesScanBudgetTests(SqlServerFixture sql)
             $"/api/v1/documents/{documentId.ToString(CultureInfo.InvariantCulture)}/tables/{Uri.EscapeDataString(tableCode)}/mention-candidates?q={query}",
             UriKind.Relative)).ConfigureAwait(false);
 
-        return [.. JsonDocument.Parse(text).RootElement.EnumerateArray().Select(c => c.GetProperty("name").GetString()!)];
+        return [.. JsonDocument.Parse(text).RootElement.GetProperty("items").EnumerateArray().Select(c => c.GetProperty("name").GetString()!)];
     }
 
     /// <summary>Активні користувачі БЕЗ жодної ролі: збігаються з пошуком, але таблиці не бачать.</summary>

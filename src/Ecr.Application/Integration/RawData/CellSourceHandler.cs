@@ -116,7 +116,7 @@ public sealed class CellSourceHandler(
         var cell = await ResolveAsync(documentId, tableInstanceId, rowKey, columnDefId, fromUtc, toUtc, ct).ConfigureAwait(false);
 
         var items = new List<CellSourceItem>(cell.Maps.Count);
-        foreach (var map in cell.Maps)
+        foreach (var map in cell.Maps.Take(MaxMaps))
         {
             var last = await reader.LastCollectionAsync(map.SourceEntityId, ct).ConfigureAwait(false);
             var events = await store
@@ -141,18 +141,22 @@ public sealed class CellSourceHandler(
                 fold = Compare(folded, cell.Last, cell.Scale);
             }
 
+            var concerned = events.Where(e => Concerns(e, map)).ToList();
             items.Add(new CellSourceItem(
                 map.MapId, map.SourceEntityId, map.SourceEntityCode, map.SourceEntityName, map.SourcePath,
                 map.Aggregation, map.SourceUnitCode, map.TargetUnitCode, map.IsActive, count, last,
-                [.. events.Where(e => Concerns(e, map)).Take(MaxEvents)],
-                fold));
+                [.. concerned.Take(MaxEvents)],
+                fold)
+            {
+                EventsPart = ListPart.Of(MaxEvents, concerned.Count),
+            });
         }
 
         // D-465: рядок події PI — подія, атрибут цієї колонки, прочитане з PI і порівняння з коміркою. Лише для ключа
         // `EF-…`: інші рядки не платять жодного звернення (сталі звернення D-463 не змінюються).
-        IReadOnlyList<CellEventSourceItem> eventSources = rowKey!.StartsWith(EventRowKeyPrefix, StringComparison.OrdinalIgnoreCase)
+        (IReadOnlyList<CellEventSourceItem> eventSources, var moreEvents) = rowKey!.StartsWith(EventRowKeyPrefix, StringComparison.OrdinalIgnoreCase)
             ? await EventSourcesAsync(documentId, tableInstanceId, rowKey, columnDefId, cell.PeriodKey, ct).ConfigureAwait(false)
-            : [];
+            : ([], false);
 
         return new CellSourceView(
             cell.PeriodKey,
@@ -167,6 +171,8 @@ public sealed class CellSourceHandler(
             RangeToUtc = cell.Range?.EndUtc,
             RangeIsCustom = cell.RangeIsCustom,
             Binding = cell.Binding,
+            SourcesPart = ListPart.Open(MaxMaps, cell.Maps.Count > MaxMaps),
+            EventSourcesPart = ListPart.Open(eventSources.Count, moreEvents),
         };
     }
 
@@ -174,17 +180,17 @@ public sealed class CellSourceHandler(
     /// D-465: події PI, що ведуть рядок комірки, — подія, атрибут колонки, значення за останнім прочитанням синку,
     /// що записав би синк, що в комірці, порівняння й причина. Доступ уже доведено (<see cref="ResolveAsync"/>).
     /// </summary>
-    private async Task<IReadOnlyList<CellEventSourceItem>> EventSourcesAsync(
+    private async Task<(IReadOnlyList<CellEventSourceItem> Items, bool More)> EventSourcesAsync(
         long documentId, long tableInstanceId, string rowKey, int columnDefId, int periodKey, CancellationToken ct)
     {
         if (events is null)
         {
-            return [];
+            return ([], false);
         }
 
-        var links = await events.LinksOfRowAsync(tableInstanceId, rowKey, MaxEventLinks, ct).ConfigureAwait(false);
+        var links = await events.LinksOfRowAsync(tableInstanceId, rowKey, MaxEventLinks + 1, ct).ConfigureAwait(false);
         var result = new List<CellEventSourceItem>(links.Count);
-        foreach (var link in links.Where(l => l.PeriodKey == periodKey))
+        foreach (var link in links.Take(MaxEventLinks).Where(l => l.PeriodKey == periodKey))
         {
             var map = await events.MapAsync(link.MapId, ct).ConfigureAwait(false);
 
@@ -215,7 +221,7 @@ public sealed class CellSourceHandler(
                 map.MapId, map.SourceEntityId, map.SourceEntityCode, map.SourceEntityName, map.IsActive, view, attribute));
         }
 
-        return result;
+        return (result, links.Count > MaxEventLinks);
     }
 
     /// <summary>
@@ -479,7 +485,7 @@ public sealed class CellSourceHandler(
             throw DocumentVisibility.DocumentNotFound(documentId);
         }
 
-        var maps = await store.MapsAsync(columnDefId, rowKey, MaxMaps, ct).ConfigureAwait(false);
+        var maps = await store.MapsAsync(columnDefId, rowKey, MaxMaps + 1, ct).ConfigureAwait(false);
 
         // 7. Вікно — ТЕ САМЕ правило, що в матеріалізації (`Period.FoldBounds`, D-462): колонка місяця річного
         //    періоду — лише свій місяць; місяць поза періодом екземпляра — у періоді-власнику (Q-17).
@@ -609,6 +615,12 @@ public sealed record CellSourceView(
     /// <summary>✎ D-603: кінець діапазону точок (UTC, виключно).</summary>
     public DateTime? RangeToUtc { get; init; }
 
+    /// <summary><c>Sources</c> are a part; <c>null</c> - whole.</summary>
+    public ListPart? SourcesPart { get; init; }
+
+    /// <summary><c>EventSources</c> are a part; <c>null</c> - whole.</summary>
+    public ListPart? EventSourcesPart { get; init; }
+
     /// <summary>✎ D-603: діапазон названо запитом (<c>from</c>/<c>to</c>, лише з правом інтеграції).</summary>
     public bool RangeIsCustom { get; init; }
 
@@ -702,7 +714,11 @@ public sealed record CellSourceItem(
     long PointCount,
     RawCollectionStatus LastCollection,
     IReadOnlyList<CellSourceEvent> Events,
-    CellFoldView? Fold);
+    CellFoldView? Fold)
+{
+    /// <summary><c>Events</c> are a part; <c>null</c> - whole.</summary>
+    public ListPart? EventsPart { get; init; }
+}
 
 /// <summary>Значення за правилом згортки поруч зі значенням комірки.</summary>
 /// <param name="State">Стан згортки (<see cref="CellFoldState"/>).</param>

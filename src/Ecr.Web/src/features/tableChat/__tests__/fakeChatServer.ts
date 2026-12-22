@@ -93,7 +93,7 @@ export class FakeChatServer {
     }
     if (method === 'GET' && path.endsWith('/mention-candidates')) {
       const q = (parsed.searchParams.get('q') ?? '').toLowerCase();
-      return json(this.candidates.filter((candidate) => candidate.name.toLowerCase().includes(q)));
+      return json({ items: this.candidates.filter((candidate) => candidate.name.toLowerCase().includes(q)), part: null });
     }
 
     return new Response('{}', { status: 404, headers: { 'Content-Type': 'application/problem+json' } });

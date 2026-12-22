@@ -8,6 +8,7 @@ import { dataSourceName } from '@/features/integration/dataSourceName';
 import { t } from '@/shared/i18n';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
 import { showApiError, showDone } from '@/shared/ui/notify';
+import { ListPartNote } from '@/shared/ui/ListPartNote';
 import { importNaeFromAf, type AfImportIssue, type AfImportReport } from './afImportApi';
 
 export interface AfImportPanelProps {
@@ -216,6 +217,7 @@ function ReportView({ report }: { readonly report: AfImportReport }): JSX.Elemen
               </li>
             ))}
           </ul>
+          <ListPartNote part={report.issuesPart} />
         </div>
       )}
     </div>

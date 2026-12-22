@@ -1572,7 +1572,7 @@ public sealed partial class TestDataSourceConnectionHandler(
             {
                 var catalog = await adapter.DiscoverAsync(source.Id, ct).ConfigureAwait(false);
 
-                return new DataSourceTestResult(true, null, catalog.Count);
+                return new DataSourceTestResult(true, null, catalog.Count(d => d.Kind != SourceCatalogKinds.Truncated));
             }
             catch (SourceNotConfiguredException missing)
                 when (missing.CatalogOnly && adapter is IExternalConnectionCheck check)

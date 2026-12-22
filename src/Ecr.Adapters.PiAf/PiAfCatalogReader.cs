@@ -62,7 +62,8 @@ public sealed class PiAfCatalogReader(IEnumerable<IExternalDataSource> sources, 
         };
 
         return Level(
-            descriptors.Where(d => adapter is IHierarchicalCatalogSource || IsChildOf(d.EntityPath, parentPath)),
+            descriptors.Where(d => adapter is IHierarchicalCatalogSource || d.Kind == SourceCatalogKinds.Truncated
+                                   || IsChildOf(d.EntityPath, parentPath)),
 
             // PI-FLOW-A: templates first, then views, event templates, elements - not mixed alphabetically.
             items => items
@@ -172,8 +173,9 @@ public sealed class PiAfCatalogReader(IEnumerable<IExternalDataSource> sources, 
 
         return Level(
             descriptors
-                .Where(d => d.DataType is not "Element")
-                .Where(d => string.Equals(d.EntityPath, elementPath, StringComparison.OrdinalIgnoreCase)),
+                .Where(d => d.Kind == SourceCatalogKinds.Truncated
+                            || (d.DataType is not "Element"
+                                && string.Equals(d.EntityPath, elementPath, StringComparison.OrdinalIgnoreCase))),
             items => items.OrderBy(d => d.Code, StringComparer.Ordinal));
     }
 

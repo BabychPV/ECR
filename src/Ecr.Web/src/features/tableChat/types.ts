@@ -13,6 +13,7 @@ export type DiscussionMessage = Schemas['TableDiscussionMessageDto'];
 export type DiscussionPage = Schemas['TableDiscussionPageDto'];
 export type DiscussionMention = Schemas['TableDiscussionMentionDto'];
 export type MentionCandidate = Schemas['TableDiscussionMentionCandidateDto'];
+export type MentionCandidates = Schemas['TableDiscussionMentionCandidatesDto'];
 export type MentionTask = Schemas['TableDiscussionMentionTaskDto'];
 export type MentionTasks = Schemas['TableDiscussionMentionTasksDto'];
 export type PostMessageRequest = Schemas['PostTableDiscussionMessageRequest'];

@@ -61,7 +61,7 @@ function mockApi(requiredInputs: unknown[]): void {
       }
 
       if (url.includes('/api/v1/column-defs/search')) {
-        return json([]);
+        return json({ items: [], part: null });
       }
 
       throw new Error(`Немає мока для ${url}`);

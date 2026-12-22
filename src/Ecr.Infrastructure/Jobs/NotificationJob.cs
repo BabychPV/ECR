@@ -109,7 +109,7 @@ public sealed class NotificationJob(
             .AsNoTracking()
             .Where(r => r.FinishedAt >= since && r.Status != "Succeeded")
             .OrderByDescending(r => r.FinishedAt)
-            .Take(MaxDigestItems)
+            .Take(MaxDigestItems + 1)
             .Select(r => new { r.SourceEntityId, r.Status, r.ErrorMessage, r.FinishedAt })
             .ToListAsync(ct)
             .ConfigureAwait(false);
@@ -150,7 +150,7 @@ public sealed class NotificationJob(
                 Details = g.Min(c => c.Details),
             })
             .OrderByDescending(g => g.At)
-            .Take(MaxDigestItems)
+            .Take(MaxDigestItems + 1)
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
@@ -198,7 +198,7 @@ public sealed class NotificationJob(
             .AsNoTracking()
             .Where(r => r.FinishedAt >= since && r.Status != "Succeeded" && r.JobCode != Code)
             .OrderByDescending(r => r.FinishedAt)
-            .Take(MaxDigestItems)
+            .Take(MaxDigestItems + 1)
             .Select(r => new DigestItem("maintenance", r.JobCode, r.Status, r.DetailsJson, r.FinishedAt))
             .ToListAsync(ct)
             .ConfigureAwait(false);
@@ -215,7 +215,7 @@ public sealed class NotificationJob(
             .AsNoTracking()
             .Where(p => p.UpdatedAt >= since && p.State == "Failed" && p.JobCode == MaterializeJobCode)
             .OrderByDescending(p => p.UpdatedAt)
-            .Take(MaxDigestItems)
+            .Take(MaxDigestItems + 1)
             .Select(p => new DigestItem(MaterializationKind, p.JobId, p.State, p.Error, p.UpdatedAt))
             .ToListAsync(ct)
             .ConfigureAwait(false);
@@ -231,7 +231,7 @@ public sealed class NotificationJob(
                 .AsNoTracking()
                 .Where(p => p.UpdatedAt >= since && p.State == "Failed" && alertedCodes.Contains(p.JobCode))
                 .OrderByDescending(p => p.UpdatedAt)
-                .Take(MaxDigestItems)
+                .Take(MaxDigestItems + 1)
                 .Select(p => new { p.JobId, p.JobCode, p.State, p.Error, p.UpdatedAt })
                 .ToListAsync(ct)
                 .ConfigureAwait(false))
@@ -268,13 +268,23 @@ public sealed class NotificationJob(
                 c.At))
             .ToList();
 
-        var items = collection
+        var all = collection
             .Concat(maintenance)
             .Concat(materialization)
             .Concat(jobFailures)
             .Concat(coverageItems)
-            .Take(MaxDigestItems)
             .ToList();
+        var items = all.Take(MaxDigestItems).ToList();
+
+        // A mail with a hundred lines must not read as if there had been a hundred failures.
+        string[] more = all.Count > MaxDigestItems
+            ? [Localized(
+                strings, "notifications.digest.more", MoreFallback,
+                new Dictionary<string, string>(StringComparer.Ordinal)
+                {
+                    ["shown"] = MaxDigestItems.ToString(CultureInfo.InvariantCulture),
+                })]
+            : [];
 
         // ⛔ Нуль адресатів — не помилка, а СТАН, який має бути видно (`D-125`).
         // Мовчазна система без адресатів і мовчазна система без збоїв ззовні
@@ -318,7 +328,7 @@ public sealed class NotificationJob(
                 Subject(strings, failures.Count),
                 string.Join(
                     Environment.NewLine,
-                    failures.Select(f => $"[{f.Kind}] {f.Subject}: {f.Status}. {f.Details}")),
+                    failures.Select(f => $"[{f.Kind}] {f.Subject}: {f.Status}. {f.Details}").Concat(more)),
                 recipients: null,
                 now));
         }
@@ -349,7 +359,7 @@ public sealed class NotificationJob(
                         group.Max(f => SeverityOf(f.Kind, f.Status)),
                         EventKeyOf(group.Key, group.Select(f => f.Subject)),
                         Subject(strings, lines.Count),
-                        string.Join(Environment.NewLine, lines)),
+                        string.Join(Environment.NewLine, lines.Concat(more))),
                     ct)
                 .ConfigureAwait(false);
 
@@ -403,6 +413,10 @@ public sealed class NotificationJob(
 
     /// <summary>Запасна рамка рядка покриття — en-значення <c>notifications.digest.coverageLine</c>.</summary>
     internal const string CoverageLineFallback = "period {period}: {count} events; {details}";
+
+    /// <summary>English value of <c>notifications.digest.more</c>, when there is no catalogue.</summary>
+    internal const string MoreFallback =
+        "Only the first {shown} are listed here, there were more. The full list is on the Jobs page.";
 
     /// <summary>Запасний рядок «немає адресатів» — en-значення <c>notifications.digest.noRecipients</c>.</summary>
     internal const string NoRecipientsFallback =

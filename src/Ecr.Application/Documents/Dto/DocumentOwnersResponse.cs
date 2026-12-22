@@ -7,4 +7,5 @@ namespace Ecr.Application.Documents.Dto;
 /// Люди за спаданням кількості документів, далі за іменем; не більше 50 (<c>ListDocumentsHandler.MaxOwners</c>) —
 /// решту знаходить пошук <c>q</c> за іменем.
 /// </param>
-public sealed record DocumentOwnersResponse(IReadOnlyList<DocumentOwnerOption> Items);
+/// <param name="Part">The list is a part, the search narrows it; <c>null</c> - whole.</param>
+public sealed record DocumentOwnersResponse(IReadOnlyList<DocumentOwnerOption> Items, Common.ListPart? Part = null);
