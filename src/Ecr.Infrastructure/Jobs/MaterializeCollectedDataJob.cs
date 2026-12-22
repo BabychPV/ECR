@@ -86,6 +86,11 @@ public sealed partial class MaterializeCollectedDataJob(
         Message = "MaterializeCollectedDataJob: a batch of {Count} documents failed as a whole; they are written one by one")]
     private static partial void LogBatchFailed(ILogger logger, Exception exception, int count);
 
+    [LoggerMessage(
+        Level = LogLevel.Warning,
+        Message = "MaterializeCollectedDataJob: source entity {SourceEntityId}: the documents that were not written could not be named in the coverage journal")]
+    private static partial void LogNamesNotRead(ILogger logger, Exception exception, int sourceEntityId);
+
     private void LogArchivedPeriodSkipped(int sourceEntityId, long tableInstanceId, int periodKey)
         => LogArchivedPeriodSkipped(_logger, sourceEntityId, tableInstanceId, periodKey);
 
@@ -272,7 +277,7 @@ public sealed partial class MaterializeCollectedDataJob(
         var maps = rows.Select(r => r.Map).ToList();
         if (maps.Count == 0)
         {
-            ThrowIfUnitFailures(bound.UnitFailures);
+            ThrowIfFailed(bound.Failure, bound.UnitFailures);
             await progress.ReportKeyAsync(100, "jobs.materializeNoMappings", ct).ConfigureAwait(false);
             return;
         }
@@ -302,7 +307,7 @@ public sealed partial class MaterializeCollectedDataJob(
 
             if (maps.Count == 0)
             {
-                ThrowIfUnitFailures(bound.UnitFailures);
+                ThrowIfFailed(bound.Failure, bound.UnitFailures);
                 await progress.ReportKeyAsync(100, "jobs.materializeNoMappings", ct).ConfigureAwait(false);
                 return;
             }
@@ -316,7 +321,7 @@ public sealed partial class MaterializeCollectedDataJob(
         // лишається сирим» — хибний рядок у журналі покриття щопрогону.
         if (state is PeriodState.Scheduled)
         {
-            ThrowIfUnitFailures(bound.UnitFailures);
+            ThrowIfFailed(bound.Failure, bound.UnitFailures);
             await progress
                 .ReportKeyAsync(
                     100,
@@ -343,7 +348,7 @@ public sealed partial class MaterializeCollectedDataJob(
                     .ConfigureAwait(false);
             }
 
-            ThrowIfUnitFailures(bound.UnitFailures);
+            ThrowIfFailed(bound.Failure, bound.UnitFailures);
             await progress.ReportKeyAsync(100, "jobs.materializePeriodClosed", ct).ConfigureAwait(false);
             return;
         }
@@ -416,7 +421,7 @@ public sealed partial class MaterializeCollectedDataJob(
 
         if (aggregated.Count == 0)
         {
-            ThrowIfUnitFailures([.. unitFailures, .. bound.UnitFailures]);
+            ThrowIfFailed(bound.Failure, [.. unitFailures, .. bound.UnitFailures]);
             await progress.ReportKeyAsync(100, "jobs.materializeNoPoints", ct).ConfigureAwait(false);
             return;
         }
@@ -426,12 +431,21 @@ public sealed partial class MaterializeCollectedDataJob(
         if (instances is { Count: > 1 })
         {
             await WriteTableAsync(
-                    task, instances, aggregated, [.. unitFailures, .. bound.UnitFailures], overCeiling.Count, progress, ct)
+                    task, instances, aggregated, bound.Failure, [.. unitFailures, .. bound.UnitFailures], overCeiling.Count, progress, ct)
                 .ConfigureAwait(false);
             return;
         }
 
-        var (written, rejected) = await WriteAsync(task, periodKey, aggregated, ct).ConfigureAwait(false);
+        IntegrationWriteResult written;
+        List<RejectedCell> rejected;
+        try
+        {
+            (written, rejected) = await WriteAsync(task, periodKey, aggregated, ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (instances is not null && !ct.IsCancellationRequested)
+        {
+            throw await NotWrittenAsync(task, [(instances[0], ex)], ct).ConfigureAwait(false);
+        }
 
         // ⛔ Конфлікт із правкою людини НЕ мовчазний: людина виправила навмисно,
         // і інтеграція не має права це стерти — але й приховати факт теж.
@@ -497,7 +511,7 @@ public sealed partial class MaterializeCollectedDataJob(
         // ⛔ Після запису решти: несумісна одиниця одного мапінгу не зупиняє
         // перенесення інших полів, але й не губиться — задача завершується
         // відмовою з переліком (журнал задач, сповіщення `JobFailed`).
-        ThrowIfUnitFailures([.. unitFailures, .. bound.UnitFailures]);
+        ThrowIfFailed(bound.Failure, [.. unitFailures, .. bound.UnitFailures]);
 
         await progress
             .ReportKeyAsync(
@@ -529,33 +543,23 @@ public sealed partial class MaterializeCollectedDataJob(
     /// <remarks>
     /// The same write and the same events as for the cell bindings (<see cref="WriteInstancesAsync"/>): a refusal belongs to
     /// its document, the recalculation is asked for the documents that got new numbers. A failure of one document does not
-    /// lose the others: the events are written first, then the job fails, and the queue tries again.
+    /// lose the others: the job fails at its end with the documents named, and the queue tries again.
     /// </remarks>
     private async Task WriteTableAsync(
         MaterializeTask task,
         List<BoundInstance> instances,
         IReadOnlyList<IntegrationCellValue> values,
+        Exception? bindingsFailure,
         IReadOnlyList<string> unitFailures,
         int overCeiling,
         IJobProgress progress,
         CancellationToken ct)
     {
-        var events = new List<CoverageEvent>();
         var (applied, kept, failure) = await WriteInstancesAsync(
-                task, [.. instances.Select(i => new InstanceCells(i, values))], events, ct)
+                task, [.. instances.Select(i => new InstanceCells(i, values))], ct)
             .ConfigureAwait(false);
 
-        if (events.Count > 0)
-        {
-            await coverage.RecordManyAsync(events, ct).ConfigureAwait(false);
-        }
-
-        if (failure is not null)
-        {
-            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(failure);
-        }
-
-        ThrowIfUnitFailures(unitFailures);
+        ThrowIfFailed(failure ?? bindingsFailure, unitFailures);
 
         await progress
             .ReportKeyAsync(
@@ -691,6 +695,17 @@ public sealed partial class MaterializeCollectedDataJob(
     /// зібрати період заново (ручний збір з початку періоду). Мовонейтральний код (Y4-05).
     /// </summary>
     public const string MixedSourceUnitsReason = "mixedSourceUnits";
+
+    /// <summary>Fails the job after everything else is written: documents not written first, then units that do not convert.</summary>
+    private static void ThrowIfFailed(Exception? failure, IReadOnlyList<string> unitFailures)
+    {
+        if (failure is not null)
+        {
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(failure);
+        }
+
+        ThrowIfUnitFailures(unitFailures);
+    }
 
     /// <summary>Відмова задачі, якщо значення хоч одного мапінгу не переводиться в цільову одиницю.</summary>
     /// <param name="unitFailures">Опис кожного такого мапінгу.</param>
