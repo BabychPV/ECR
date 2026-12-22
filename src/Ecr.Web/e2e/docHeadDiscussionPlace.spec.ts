@@ -168,9 +168,9 @@ async function withIssues(page: Page, doc: Arranged, count: () => number): Promi
     // A month nobody has validated answers 404: here it becomes a finished validation, or the button says «not validated yet».
     const body = response.ok() ? ((await response.json()) as Record<string, unknown>) : { documentId: doc.documentId, periodKey: Number(new URL(route.request().url()).searchParams.get('periodKey')) };
     const messages = Array.from({ length: count() }, (_, i) => ({
-      blocksSave: false, columnCode: 'NAME', message: `Problem ${String(i + 1)}`, rowKey: `R${String(i + 1)}`, ruleCode: 'E2E', severity: 'Error', tableDefId: doc.tableDefId,
+      blocksSave: false, columnCode: 'NAME', message: `Problem ${String(i + 1)}`, rowKey: `R${String(i + 1)}`, ruleCode: `E2E${String(i + 1)}`, severity: 'Error', tableDefId: doc.tableDefId,
     }));
-    await route.fulfill({ status: 200, json: { ...body, validatedAt: '2026-01-15T08:00:00Z', messages } });
+    await route.fulfill({ status: 200, json: { ...body, validated: true, validatedAt: '2026-01-15T08:00:00Z', messages } });
   });
   await page.route(/\/api\/v1\/documents\/\d+\/calculation-issues/, async (route) => {
     const response = await route.fetch();
