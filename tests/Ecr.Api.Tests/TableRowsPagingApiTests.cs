@@ -360,7 +360,8 @@ public sealed class TableRowsPagingApiTests(PagingDatabase database) : IClassFix
     private Task<(string User, string DeniedCode)> ReaderAsync(TestDocument doc, bool denyColumn) => ReaderAsync(sql, doc, denyColumn);
 
     /// <summary>The totals row the client would count over a full compact slice (gridTotals.ts).</summary>
-    internal static Dictionary<string, (decimal Sum, int Count)> ExpectedTotals(JsonElement compact)
+    internal static Dictionary<string, (decimal Sum, int Count)> ExpectedTotals(
+        JsonElement compact, IReadOnlySet<string>? only = null)
     {
         var described = compact.GetProperty("slice").GetProperty("columns").EnumerateArray().ToList();
         var summed = described
@@ -369,7 +370,8 @@ public sealed class TableRowsPagingApiTests(PagingDatabase database) : IClassFix
         var defaults = described.ToDictionary(c => c.GetProperty("code").GetString()!, c => Text(c, "defaultValue"), StringComparer.Ordinal);
         var columns = compact.GetProperty("cellColumns").EnumerateArray().Select(c => c.GetString()!).ToList();
         var totals = new Dictionary<string, (decimal Sum, int Count)>(StringComparer.Ordinal);
-        foreach (var row in compact.GetProperty("rows").EnumerateArray())
+        foreach (var row in compact.GetProperty("rows").EnumerateArray()
+                     .Where(r => only is null || only.Contains(r.GetProperty("k").GetString()!)))
         {
             // Cell, else row default, else column default; only numbers are addends.
             var cells = row.GetProperty("c").EnumerateArray().ToList();
@@ -391,8 +393,8 @@ public sealed class TableRowsPagingApiTests(PagingDatabase database) : IClassFix
     }
 
     /// <summary>Columns of a <c>GET …/totals</c> response.</summary>
-    internal static Dictionary<string, (decimal Sum, int Count)> TotalsOf(JsonElement response)
-        => response.GetProperty("columns").EnumerateObject()
+    internal static Dictionary<string, (decimal Sum, int Count)> TotalsOf(JsonElement response, string name = "columns")
+        => response.GetProperty(name).EnumerateObject()
             .ToDictionary(c => c.Name, c => (Dec(c.Value.GetProperty("sum")), c.Value.GetProperty("count").GetInt32()), StringComparer.Ordinal);
 
     private static string? Text(JsonElement owner, string name)
