@@ -334,8 +334,8 @@ public sealed class MonthRoutedCellStore(
     /// ⚠ No <c>SET NOCOUNT ON</c>: it would stay on the open connection and hide the row counts of the writes that follow.
     /// </para>
     /// <para>
-    /// The month columns come from the configuration into <c>@k</c> (small, the build side of the hash join): a month column counts in
-    /// the period of its month, any column in the anchor of the year. They are looked up once per table, not once per month.
+    /// A month column counts in the period of its month, any column in the anchor of the year. The column is looked up per cell read
+    /// outside the anchor: a document has far fewer entered cells there than its tables have columns.
     /// </para>
     /// <para>
     /// The model's conversions do not apply to a SQL text: <c>ValueRegistryEntryId</c> is <c>int</c> in the table and <c>long</c> in
@@ -352,25 +352,18 @@ public sealed class MonthRoutedCellStore(
          INNER LOOP JOIN doc.TableInstance AS i ON i.PeriodKey = w.p AND i.DocumentId = @documentId AND i.SheetCopyId IS NULL
          WHERE i.TableDefId IN (SELECT CAST([value] AS int) FROM OPENJSON(@tables));
 
-        DECLARE @k TABLE (ColumnDefId int NOT NULL PRIMARY KEY, MonthNumber int NOT NULL);
-        INSERT @k (ColumnDefId, MonthNumber)
-        SELECT cd.Id, cd.MonthNumber
-          FROM (SELECT DISTINCT TableDefId FROM @i WHERE IsAnchor = 0) AS t
-          JOIN cfg.ColumnDef AS cd ON cd.TableDefId = t.TableDefId
-         WHERE cd.IsMonthColumn = 1 AND cd.MonthNumber IS NOT NULL;
-
         SELECT TOP (@top)
                c.PeriodKey AS [OwnerPeriodKey], r.Id AS RowId, r.RowKey, c.ColumnDefId, c.TableDefId, c.ValueString, c.ValueNumeric,
                c.ValueDate, c.ValueBool, CAST(c.ValueRegistryEntryId AS bigint) AS ValueRegistryEntryId, c.ValueUnitId, c.IsEmpty,
                CAST(0 AS bit) AS IsCalculated
-          FROM @k AS k
-         RIGHT HASH JOIN (@i AS i
-                          INNER LOOP JOIN doc.TableRow AS r
-                             ON r.PeriodKey = i.PeriodKey AND r.TableInstanceId = i.Id AND r.IsDeleted = 0
-                          INNER LOOP JOIN doc.CellValue AS c
-                             ON c.PeriodKey = r.PeriodKey AND c.TableRowId = r.Id AND c.IsCalculated = 0)
-            ON k.ColumnDefId = c.ColumnDefId AND k.MonthNumber = c.PeriodKey % 100
-         WHERE i.IsAnchor = 1 OR k.ColumnDefId IS NOT NULL
+          FROM @i AS i
+         INNER LOOP JOIN doc.TableRow AS r
+            ON r.PeriodKey = i.PeriodKey AND r.TableInstanceId = i.Id AND r.IsDeleted = 0
+         INNER LOOP JOIN doc.CellValue AS c
+            ON c.PeriodKey = r.PeriodKey AND c.TableRowId = r.Id AND c.IsCalculated = 0
+          LEFT LOOP JOIN cfg.ColumnDef AS k
+            ON i.IsAnchor = 0 AND k.Id = c.ColumnDefId AND k.IsMonthColumn = 1 AND k.MonthNumber = c.PeriodKey % 100
+         WHERE i.IsAnchor = 1 OR k.Id IS NOT NULL
         OPTION (MAXDOP 1);
         """;
 
