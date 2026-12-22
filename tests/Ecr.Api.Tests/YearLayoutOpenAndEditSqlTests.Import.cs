@@ -162,13 +162,12 @@ public sealed partial class YearLayoutOpenAndEditSqlTests
             await SaveFromAsync(client, s, Nov, "M11", "50").ConfigureAwait(true);
             var untouched = await PreviewAsync(client, app, s, book).ConfigureAwait(true);
             Assert.Empty(untouched.GetProperty("changes").EnumerateArray());
-            Assert.DoesNotContain("otherPeriodsNotCompared", untouched.GetRawText(), StringComparison.Ordinal);
+            Assert.Empty(Warnings(untouched));
             await SaveFromAsync(client, s, Dec, "M12", "70").ConfigureAwait(true);
             BookCell(book, s, "M11").Value = 60;
 
             var preview = await PreviewAsync(client, app, s, book).ConfigureAwait(true);
-            Assert.Equal(
-                "import.otherPeriodsNotCompared", Assert.Single(preview.GetProperty("warnings").EnumerateArray()).GetString());
+            Assert.Equal(["import.otherPeriodsNotCompared"], Warnings(preview));
             var change = Assert.Single(preview.GetProperty("changes").EnumerateArray());
             Assert.Equal((50m, 60m), (Dec1(change, "oldValue"), Dec1(change, "newValue")));
 
@@ -356,6 +355,11 @@ public sealed partial class YearLayoutOpenAndEditSqlTests
         }
     }
 
+    private static string[] Warnings(JsonElement preview)
+        => preview.TryGetProperty("warnings", out var warnings) && warnings.ValueKind == JsonValueKind.Array
+            ? [.. warnings.EnumerateArray().Select(w => w.GetString()!)]
+            : [];
+
     /// <summary>Somebody else opens the month and saves the cell of the same row.</summary>
     private static async Task SaveFromAsync(HttpClient client, Scenario s, int view, string column, object value)
     {
@@ -366,7 +370,8 @@ public sealed partial class YearLayoutOpenAndEditSqlTests
 
     private static async Task<JsonElement> PreviewAsync(HttpClient client, EcrApiFactory app, Scenario s, XLWorkbook book)
     {
-        using var stream = new MemoryStream();
+        // Not disposed: after a save the workbook reads this stream when it is saved again.
+        var stream = new MemoryStream();
         book.SaveAs(stream);
         using var content = new MultipartFormDataContent();
         using var file = new ByteArrayContent(stream.ToArray());
