@@ -56,6 +56,12 @@ let sent: SentCell[] = [];
 let answers: number[] = [];
 /** `by-keys` answers 500 while set. */
 let keysFail = false;
+/** Rows deleted on the server: `by-keys` does not return them. */
+let deleted = new Set<string>();
+/** Cells with a manual value over the formula. */
+let manual: string[] = [];
+/** First rows of the pages asked by position. */
+let pagesAsked: number[] = [];
 
 const valueOf = (rowKey: string): string => values.get(rowKey) ?? rowKey.slice(1);
 const versionOf = (rowKey: string): string => `v${String(versions.get(rowKey) ?? 1)}`;
@@ -68,6 +74,7 @@ function changedByOther(rowKey: string, value: string): void {
 function sliceOf(rowKeys: readonly string[]): TableSliceDto {
   return {
     cellConfirmations: confirmations, cellPermissions: {}, periodKey: Period, tableInstanceId: 1,
+    ...(manual.length === 0 ? {} : { formulaOverride: { editableRows: [], manualCells: Object.fromEntries(manual.filter((key) => rowKeys.includes(key.split(':')[0] ?? '')).map((key) => [key, { formulaValue: '1', manualValue: '2', changedAt: null, changedBy: null }])) } }),
     columns: [{
       id: 1, code: 'V', header: 'Value', dataType: 'Decimal', defaultValue: null, displayFormat: null, isReadOnly: false,
       isRequired: false, isRequiredByMethodology: false, lookupRegistryDefId: null, ordinal: 1, unitId: null, unitSymbol: null,
@@ -112,6 +119,9 @@ beforeEach(() => {
   sent = [];
   answers = [];
   keysFail = false;
+  deleted = new Set();
+  manual = [];
+  pagesAsked = [];
   notes.warnings.length = 0;
   notes.errors = 0;
   vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
@@ -122,9 +132,10 @@ beforeEach(() => {
       return Promise.resolve(json({ ...compactSlice(sliceOf(keysFrom(0, Math.min(Number(open[1]), PageRows)))), totalRows: Total, rowsetToken: 't1', paging: { cellBudget: 0, minRows: 0, maxRows: 2000, pageRows: PageRows } }));
     }
     const page = /\/rows\?from=(\d+)&count=(\d+)/.exec(url);
+    if (page !== null) pagesAsked.push(Number(page[1]));
     if (page !== null) return Promise.resolve(pageOf(Number(page[1]), keysFrom(Number(page[1]), Number(page[2]))));
     if (url.endsWith('/rows/by-keys')) {
-      return Promise.resolve(keysFail ? json({ title: 'x', status: 500 }, 500) : pageOf(null, (JSON.parse(String(init?.body)) as { rowKeys: string[] }).rowKeys));
+      return Promise.resolve(keysFail ? json({ title: 'x', status: 500 }, 500) : pageOf(null, (JSON.parse(String(init?.body)) as { rowKeys: string[] }).rowKeys.filter((rowKey) => !deleted.has(rowKey))));
     }
     return Promise.resolve(json([]));
   }));
@@ -397,6 +408,41 @@ describe('DocumentGrid, a long table: every save says which value the person saw
 
     expect(sent).toEqual([{ rowKey: 'R301', baseVersion: 'v1', value: '7', expected: { value: '301' } }]);
     expect(answers).toEqual([409]);
+  });
+
+  it('the row was deleted on the server while its cell was being typed: the person is told the value was not saved', async () => {
+    const client = await show();
+    await scrollTo(300);
+    await openEditor('R301');
+    typeInto('7');
+    await scrollTo(0);
+    await act(async () => {
+      client.removeQueries({ predicate: (query) => query.queryKey[3] === 'page' && query.queryKey[5] === 6 });
+      await Promise.resolve();
+    });
+    deleted.add('R301');
+    await commit('R301', '7');
+    await waitFor(() => expect(notes.warnings.join()).toContain('grid.editRowGone'), { timeout: 5_000 });
+
+    expect(notes.warnings).toHaveLength(1);
+    expect(sent).toEqual([]);
+  });
+
+  it('«only rows with manual values», two of them at both ends of the table: the pages between them are not read', async () => {
+    manual = ['R4:V', 'R480:V'];
+    await show();
+    await scrollTo(479);
+    await wait(200);
+    const before = pagesAsked.length;
+    fireEvent.click(document.querySelector('[data-manual-only-toggle]') as HTMLElement);
+    await waitFor(() => expect(props.source?.map((row) => row.__rowKey)).toEqual(['R4', 'R480']));
+    await act(async () => {
+      props.onViewportscroll?.(new CustomEvent('viewportscroll', { detail: { dimension: 'rgRow', coordinate: 0 } }));
+      await Promise.resolve();
+    });
+    await wait(400);
+
+    expect(pagesAsked.slice(before)).toEqual([]);
   });
 
   it('a retry goes with the seen value again; «Keep mine» with the one the panel showed, also when the page has left the cache', async () => {
