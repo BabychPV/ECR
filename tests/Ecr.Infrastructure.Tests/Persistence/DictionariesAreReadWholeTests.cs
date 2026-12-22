@@ -1,0 +1,178 @@
+using System.Globalization;
+using Ecr.Domain.Entities.Configuration;
+using Ecr.Domain.ValueObjects;
+using Ecr.Infrastructure.Persistence;
+using Ecr.TestKit;
+using Microsoft.EntityFrameworkCore;
+using Xunit;
+
+namespace Ecr.Infrastructure.Tests.Persistence;
+
+/// <summary>
+/// Registries, table instances, permit groups, sources and column renames are read whole: what a limit cut was a value that
+/// a calculation, a permit sheet or a collection did not find, without a word.
+/// </summary>
+/// <remarks>One item more than the old limit. The rows carry a tag of their own and are deleted after.</remarks>
+[Collection("SqlServer")]
+[Trait(TestCategories.Stage, TestCategories.Stage8)]
+[Trait(TestCategories.Category, TestCategories.Integration)]
+[Trait("Requirement", "integ-silent-read-limits")]
+public sealed class DictionariesAreReadWholeTests(SqlServerFixture sql) : IAsyncLifetime
+{
+    private readonly string _tag = "RW" + Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
+
+    public Task InitializeAsync() => Task.CompletedTask;
+
+    public Task DisposeAsync() => ExecuteAsync($"""
+        DELETE i FROM doc.TableInstance AS i JOIN cfg.TableDef AS t ON t.Id = i.TableDefId WHERE t.Code LIKE N'{_tag}%';
+        DELETE FROM cfg.TableDef WHERE Code LIKE N'{_tag}[_]T%';
+        DELETE FROM cfg.PermitGroup WHERE Code LIKE N'{_tag}%';
+        DELETE e FROM dic.RegistryEntry AS e JOIN cfg.RegistryDef AS d ON d.Id = e.RegistryDefId WHERE d.Code LIKE N'{_tag}%';
+        DELETE FROM cfg.RegistryDef WHERE Code LIKE N'{_tag}%';
+        DELETE FROM ext.DataSource WHERE Code LIKE N'{_tag}%';
+        """);
+
+    [Fact]
+    public async Task Every_entry_of_a_registry_is_read()
+    {
+        const int Entries = 50_001;
+        await ExecuteAsync($"""
+            INSERT INTO cfg.RegistryDef (Code, NameL10n) VALUES (N'{_tag}', {Name});
+            INSERT INTO dic.RegistryEntry (RegistryDefId, Code, DisplayL10n, Ordinal, CreatedAt, CreatedByUserId)
+            SELECT d.Id, CONCAT(N'E', n.N), {Name}, n.N, SYSUTCDATETIME(), 1
+              FROM cfg.RegistryDef AS d CROSS JOIN {Numbers(Entries)} WHERE d.Code = N'{_tag}'
+            """);
+
+        await using var db = sql.CreateContext();
+        var registry = await db.RegistryDefs.Where(d => d.Code == _tag).Select(d => d.Id).SingleAsync();
+        var entries = await new RegistryStore(db).ListEntriesAsync(registry, CancellationToken.None);
+
+        Assert.Equal((Entries, "E50001"), (entries.Count, entries[^1].Code));
+    }
+
+    [Fact]
+    public async Task Every_table_of_a_document_month_is_read()
+    {
+        const int Tables = 1_001;
+        var doc = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync();
+        await ExecuteAsync($"""
+            INSERT INTO cfg.TableDef (SheetDefId, Code, NameL10n, Ordinal, LayoutKind, RowMode)
+            SELECT t.SheetDefId, CONCAT(N'{_tag}_T', n.N), t.NameL10n, 1000 + n.N, t.LayoutKind, t.RowMode
+              FROM cfg.TableDef AS t CROSS JOIN {Numbers(Tables)} WHERE t.Id = {doc.TableDefId};
+            INSERT INTO doc.TableInstance (PeriodKey, Id, DocumentId, TableDefId, CreatedAt, ModifiedAt)
+            SELECT {doc.PeriodKey.Value}, NEXT VALUE FOR doc.TableInstanceSeq, {doc.DocumentId}, t.Id, SYSUTCDATETIME(), SYSUTCDATETIME()
+              FROM cfg.TableDef AS t WHERE t.Code LIKE N'{_tag}[_]T%'
+            """);
+
+        await using var db = sql.CreateContext();
+        var store = new RowStore(db, new BulkCellLoader(sql.ConnectionString, 1000), new TestClock(DateTime.UtcNow));
+        var month = await store.GetTableInstancesAsync(doc.DocumentId, doc.PeriodKey, CancellationToken.None);
+        var months = await store.GetTableInstancesOfPeriodsAsync(doc.DocumentId, [doc.PeriodKey.Value], CancellationToken.None);
+
+        // One more: the table the document was built with.
+        Assert.Equal((Tables + 1, Tables + 1), (month.Count, months[doc.PeriodKey.Value].Count));
+    }
+
+    [Fact]
+    public async Task Every_permit_group_is_in_the_snapshot()
+    {
+        const int Groups = 5_001;
+        await ExecuteAsync($"""
+            INSERT INTO cfg.RegistryDef (Code, NameL10n) SELECT CONCAT(N'{_tag}_', n.N), {Name} FROM {Numbers(Groups)};
+            INSERT INTO cfg.PermitGroup (Code, NameL10n, DescriptionL10n, RegistryDefId, CreatedAt, CreatedByUserId, UpdatedAt, UpdatedByUserId)
+            SELECT d.Code, d.NameL10n, d.NameL10n, d.Id, SYSUTCDATETIME(), 1, SYSUTCDATETIME(), 1
+              FROM cfg.RegistryDef AS d WHERE d.Code LIKE N'{_tag}%'
+            """);
+
+        await using var db = sql.CreateContext();
+        var mine = await db.RegistryDefs.Where(d => d.Code.StartsWith(_tag)).Select(d => d.Id).ToListAsync();
+        var store = new PermitGroupStore(db);
+        var snapshot = await store.LoadSnapshotAsync(CancellationToken.None);
+        var listed = await store.ListAsync(CancellationToken.None);
+
+        Assert.Equal(Groups, mine.Count);
+        Assert.Empty(mine.Except(snapshot.Items.Select(i => i.GroupRegistryDefId)));
+        Assert.Empty(mine.Except(listed.Select(g => g.RegistryDefId)));
+    }
+
+    [Fact]
+    public async Task Every_data_source_is_listed()
+    {
+        const int Sources = 501;
+        await ExecuteAsync($"""
+            INSERT INTO ext.DataSource (Code, NameL10n, Transport, Endpoint, SecretName)
+            SELECT CONCAT(N'{_tag}_', n.N), {Name}, 1, N'https://pi.example/piwebapi', N'secret' FROM {Numbers(Sources)}
+            """);
+
+        await using var db = sql.CreateContext();
+        var rows = await new DataSourceStore(db).ListAsync(CancellationToken.None);
+
+        Assert.Equal(Sources, rows.Count(r => r.Source.Code.ToString().StartsWith(_tag, StringComparison.Ordinal)));
+    }
+
+    /// <summary>A column renamed in every version: the walk stopped after eight steps and lost the oldest versions.</summary>
+    [Fact]
+    public async Task A_long_chain_of_column_renames_is_walked_to_its_first_version()
+    {
+        const int Versions = 12;
+        var doc = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync();
+        var columns = new List<int>();
+        await using (var db = sql.CreateContext())
+        {
+            for (var i = 0; i < Versions; i++)
+            {
+                var number = i.ToString(CultureInfo.InvariantCulture);
+                var version = new TemplateVersion(doc.TemplateId, $"C{number}", 1, DateTime.UtcNow);
+                db.TemplateVersions.Add(version);
+                await db.SaveChangesAsync();
+                var sheet = new SheetDef(version.Id, EcrCode.Create("CHAIN_S"), Text("Chain"), 1);
+                db.SheetDefs.Add(sheet);
+                await db.SaveChangesAsync();
+                var table = new TableDef(
+                    sheet.Id, EcrCode.Create("CHAIN_T"), Text("Chain"), 1,
+                    Domain.Enums.TableLayoutKind.Static, Domain.Enums.TableRowMode.Fixed);
+                db.TableDefs.Add(table);
+                await db.SaveChangesAsync();
+                var column = new ColumnDef(
+                    table.Id, EcrCode.Create($"CHAIN_{number}"), Text("Chain"), 1, Domain.Enums.CellDataType.Decimal);
+                db.ColumnDefs.Add(column);
+                await db.SaveChangesAsync();
+                if (columns.Count > 0)
+                {
+                    db.ColumnRenames.Add(new ColumnRename(columns[^1], column.Id));
+                }
+
+                columns.Add(column.Id);
+            }
+
+            // A loop in the data: the walk still ends.
+            db.ColumnRenames.Add(new ColumnRename(columns[^1], columns[0]));
+            await db.SaveChangesAsync();
+        }
+
+        await using var read = sql.CreateContext();
+        var lineage = await new ColumnPathMapper(read).LineageAsync([columns[^1]], documentId: null, CancellationToken.None);
+
+        Assert.Equal(columns.Order(), lineage[columns[^1]]);
+    }
+
+    private const string Name = "CONCAT(NCHAR(123), N'\"en\":\"Whole\"', NCHAR(125))";
+
+    private static LocalizedText Text(string value) => new(new Dictionary<string, string> { ["en"] = value });
+
+    private static string Numbers(int count) =>
+        $"(SELECT TOP ({count}) ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) AS N FROM sys.all_columns AS a CROSS JOIN sys.all_columns AS b) AS n";
+
+    private async Task ExecuteAsync(string text)
+    {
+        await using var db = sql.CreateContext();
+        await using var connection = db.Database.GetDbConnection();
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandTimeout = 120;
+#pragma warning disable CA2100 // Text of this file, with a tag made here.
+        command.CommandText = text;
+#pragma warning restore CA2100
+        await command.ExecuteNonQueryAsync();
+    }
+}
