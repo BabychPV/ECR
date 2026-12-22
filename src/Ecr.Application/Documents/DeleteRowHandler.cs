@@ -175,7 +175,7 @@ public sealed class DeleteRowHandler(
             async innerCt =>
             {
                 seeds = await DeleteUnderLockAsync(
-                        instance, table, key, profile, rowDecision.AssignmentsPresent, sheetCode, mirror, innerCt)
+                        instance, table, key, profile, rowDecision, sheetCode, mirror, innerCt)
                     .ConfigureAwait(false);
 
                 // ⛔ MI-02 (в): черга в базі — постановка ВСЕРЕДИНІ транзакції останнім оператором; Quartz — після коміту.
@@ -267,12 +267,48 @@ public sealed class DeleteRowHandler(
             {
                 ["messageKey"] = messageKey,
             });
+    /// <summary>
+    /// fx-shared-value-edit-in-approved-month: a shared (non-month) value of the row belongs to every month of the year, so one
+    /// approved month refuses to erase it with the row, as it refuses to edit it. The statuses are read under the sheet locks.
+    /// </summary>
+    /// <remarks>⚠ No read when no month is approved. The answer is the one of a value of a locked month, without the column.</remarks>
+    private async Task EnsureNoSharedValueOfApprovedMonthAsync(
+        List<ColumnDef> columns, List<TableInstanceRef> instances, Dictionary<int, DocumentStatus> statuses,
+        IReadOnlyList<int>? periodsOfYear, RowKey key, int sheetDefId, EditDecision rowDecision, CancellationToken ct)
+    {
+        if (periodsOfYear is null
+            || !periodsOfYear.Any(p => DependentMonthsRule.Blocks(statuses[p])
+                                       && rowDecision.ApprovedBeforeRow?.Contains((sheetDefId, p)) != true))
+        {
+            return;
+        }
+
+        var shared = columns.Where(c => !c.IsMonthColumn).ToList();
+        var addresses = new List<CellAddress>();
+        foreach (var instance in instances)
+        {
+            var period = new PeriodKey(instance.PeriodKey);
+            if (await rowStore.FindLiveRowAsync(instance.TableInstanceId, period, key.Value, ct).ConfigureAwait(false) is { } row)
+            {
+                addresses.AddRange(shared.Select(c => new CellAddress(period, row.Id, c.Id)));
+            }
+        }
+
+        if (addresses.Count > 0
+            && (await cells.ReadCellsAsync(addresses, ct).ConfigureAwait(false)).Values.Any(v => v is { IsEmpty: false, IsCalculated: false }))
+        {
+            throw NotDeletable("err.ECR-ROW-0409.monthDataLocked");
+        }
+    }
+
     /// <summary>Перевірки й видалення під блокуванням аркуша; кличеться лише всередині транзакції.</summary>
     /// <returns>Насіння каскаду перерахунку (порожнє — перераховувати нічого).</returns>
     private async Task<IReadOnlyList<RecalculationSeed>> DeleteUnderLockAsync(
-        TableInstanceRef instance, TableDef table, RowKey key, AccessProfile profile, bool assignmentsPresent,
+        TableInstanceRef instance, TableDef table, RowKey key, AccessProfile profile, EditDecision rowDecision,
         string? sheetCode, IReadOnlyList<int>? mirrorPeriods, CancellationToken ct)
     {
+        var assignmentsPresent = rowDecision.AssignmentsPresent;
+
         // ⛔ P3: очікування блокувань обмежене (409 ECR-DOC-4091 замість висіння до CommandTimeout) — до всіх блокувань.
         await cells.LimitLockWaitAsync(ct).ConfigureAwait(false);
 
@@ -411,6 +447,9 @@ public sealed class DeleteRowHandler(
                 throw NotDeletable("err.ECR-ROW-0409.monthDataLocked");
             }
         }
+
+        await EnsureNoSharedValueOfApprovedMonthAsync(columns, mirrorInstances, statuses, mirrorPeriods, key, table.SheetDefId, rowDecision, ct)
+            .ConfigureAwait(false);
 
         var addresses = columns.ConvertAll(c => new CellAddress(periodKey, row.Id, c.Id));
         var values = addresses.Count == 0

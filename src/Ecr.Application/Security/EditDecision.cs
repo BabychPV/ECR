@@ -92,6 +92,19 @@ public readonly record struct EditDecision(
     public bool DependentInput { get; init; }
 
     /// <summary>
+    /// fx-shared-value-edit-in-approved-month: the cell is a shared value of a year sheet (an input column that is not per
+    /// month). One approved month of the sheet refuses its change, whether a calculation reads the column or not; the
+    /// write repeats this under the locks of the sheets of the year.
+    /// </summary>
+    public bool SharedYearInput { get; init; }
+
+    /// <summary>
+    /// fx-shared-value-edit-in-approved-month: approvals (sheet, month) that do not protect the row of this cell, because the
+    /// row was added after them. The check under the locks skips the same ones; <c>null</c> — every approval protects it.
+    /// </summary>
+    public IReadOnlySet<(int SheetDefId, int Period)>? ApprovedBeforeRow { get; init; }
+
+    /// <summary>
     /// ✎ B79 (квіз 16.11): при <see cref="DependentInput"/> стовпець читають формули ЛИШЕ інших аркушів — власні
     /// затверджені місяці аркуша правки не блокують, і запис не повторює їх під замками аркушів року (стани аркушів-читачів
     /// врахувало рішення поза транзакцією; повторної перевірки їх під замком немає — відома межа). <c>false</c> — читає й
@@ -102,7 +115,8 @@ public readonly record struct EditDecision(
     /// <summary>
     /// ✎ B79 (квіз 16.11): при <see cref="DependentInput"/> — ІНШІ аркуші, чиї формули читають стовпець: запис бере їхні
     /// спільні замки за місяці року (<see cref="DependentReaderLocks"/>) і повторює під ними правило; <c>null</c>/порожньо
-    /// — таких немає.
+    /// — таких немає. A cell of a new row carries them too, without <see cref="DependentInput"/>: a refresh from a permit asks
+    /// as for new rows about rows that exist.
     /// </summary>
     public IReadOnlyList<DependentReaderSheet>? DependentReaderSheets { get; init; }
 
