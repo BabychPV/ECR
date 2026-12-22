@@ -601,7 +601,7 @@ public sealed partial class RowWindowFetchJob(
         Mark(items, written.KeptManual, RowWindowValueStatus.KeptManual, null);
         Mark(items, written.WriteConflicts ?? [], RowWindowValueStatus.SourceError, WriteConflictCode);
         Mark(items, written.AwaitingConfirmation ?? [], RowWindowValueStatus.SourceError, NeedsConfirmationCode);
-        Mark(items, written.SkippedApprovedMonth ?? [], RowWindowValueStatus.SourceError, ErrorCodes.AccessDenied);
+        Mark(items, [.. (written.SkippedApprovedMonth ?? []).Select(s => s.Cell)], RowWindowValueStatus.SourceError, ErrorCodes.AccessDenied);
     }
 
     private static void MarkRejected(List<Item> items, string rowKey, Exception ex)

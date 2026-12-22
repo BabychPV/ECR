@@ -2039,11 +2039,11 @@ public sealed partial class SourceEventSyncJob(
                     : CoverageDetails.EventWritePartial(ev.EventId, item.RowKey)));
         }
 
-        events.AddRange(outcome.ApprovedMonth.Select(column => new CoverageEvent(
+        events.AddRange(outcome.ApprovedMonth.Select(skip => new CoverageEvent(
             map.SourceEntityId,
             periodKey,
             CollectionCoverage.SkippedWriteConflict,
-            CoverageDetails.CellRejected($"{item.RowKey}:{column}", ErrorCodes.AccessDenied))));
+            CoverageDetails.ApprovedMonth(skip))));
 
         if (!outcome.RowExists)
         {
@@ -2310,9 +2310,9 @@ public sealed partial class SourceEventSyncJob(
 
         foreach (var approved in result.SkippedApprovedMonth ?? [])
         {
-            if (Split(approved) is { } parts && outcomes.TryGetValue(parts.RowKey, out var o))
+            if (Split(approved.Cell) is { } parts && outcomes.TryGetValue(parts.RowKey, out var o))
             {
-                o.ApprovedMonth.Add(parts.Column);
+                o.ApprovedMonth.Add(approved);
             }
         }
 
@@ -2474,7 +2474,7 @@ public sealed partial class SourceEventSyncJob(
         public bool Awaiting { get; set; }
 
         /// <summary>Shared columns of a year sheet left as they were because a month of the year is approved.</summary>
-        public List<string> ApprovedMonth { get; } = [];
+        public List<ApprovedMonthSkip> ApprovedMonth { get; } = [];
 
         public string? Failure { get; set; }
 

@@ -441,9 +441,8 @@ public sealed partial class MaterializeCollectedDataJob(
             CoverageDetails.OwnerPeriodClosed(cell))));
 
         // fx-integration-approved-month: a shared value of a year with an approved month is not written, and not silently.
-        events.AddRange((written.SkippedApprovedMonth ?? []).Select(cell => new CoverageEvent(
-            task.SourceEntityId, periodKey, CollectionCoverage.SkippedWriteConflict,
-            CoverageDetails.CellRejected(cell, ErrorCodes.AccessDenied))));
+        events.AddRange((written.SkippedApprovedMonth ?? []).Select(skip => new CoverageEvent(
+            task.SourceEntityId, periodKey, CollectionCoverage.SkippedWriteConflict, CoverageDetails.ApprovedMonth(skip))));
 
         events.AddRange(rejected.Select(cell => new CoverageEvent(
             task.SourceEntityId, periodKey, CollectionCoverage.SkippedWriteConflict,
@@ -543,7 +542,7 @@ public sealed partial class MaterializeCollectedDataJob(
         var awaiting = new List<string>();
         var conflicts = new List<string>();
         var closed = new List<string>();
-        var approved = new List<string>();
+        var approved = new List<ApprovedMonthSkip>();
         var refused = new List<(IntegrationCellValue Cell, string Code)>();
 
         foreach (var cell in cells)

@@ -267,7 +267,7 @@ public sealed partial class IntegrationCellBatchTests(SqlServerFixture sql)
 
             Assert.Equal(approved ? 0 : 1, written.Applied);
             var month = await ScalarAsync($"SELECT Code FROM cfg.ColumnDef WHERE Id = {stand.Chain.MonthColumnDefIds[(OwnerPeriod % 100) - 1]}");
-            Assert.Contains($"{stand.RowKey}:{month}", written.SkippedApprovedMonth ?? []);
+            Assert.Contains(written.SkippedApprovedMonth ?? [], s => s.Cell == $"{stand.RowKey}:{month}" && s.Months == $"{OwnerPeriod}" && s.Value is not null);
             Assert.DoesNotContain($"{OwnerPeriod}@", await StateAsync(stand), StringComparison.Ordinal);
         }
         finally
@@ -319,7 +319,7 @@ public sealed partial class IntegrationCellBatchTests(SqlServerFixture sql)
             Assert.Equal(approved ? 0 : 1, written.Applied);
             Assert.Null(written.WriteConflicts);
             var month = await ScalarAsync($"SELECT Code FROM cfg.ColumnDef WHERE Id = {stand.Chain.MonthColumnDefIds[(OwnerPeriod % 100) - 1]}");
-            Assert.Contains($"{stand.RowKey}:{month}", written.SkippedApprovedMonth ?? []);
+            Assert.Contains(written.SkippedApprovedMonth ?? [], s => s.Cell == $"{stand.RowKey}:{month}" && s.Months == $"{OwnerPeriod}" && s.Value is not null);
             Assert.DoesNotContain($"{OwnerPeriod}@", await StateAsync(stand), StringComparison.Ordinal);
             if (approved)
             {
@@ -363,7 +363,7 @@ public sealed partial class IntegrationCellBatchTests(SqlServerFixture sql)
                 [new(stand.RowKey, chain.ColumnDefIds[1], 11m), new(newer, chain.ColumnDefIds[1], 22m)], CancellationToken.None);
 
             var shared = await ScalarAsync($"SELECT Code FROM cfg.ColumnDef WHERE Id = {chain.ColumnDefIds[1]}");
-            Assert.Equal([$"{stand.RowKey}:{shared}"], written.SkippedApprovedMonth ?? []);
+            Assert.Equal([$"{stand.RowKey}:{shared}"], (written.SkippedApprovedMonth ?? []).Select(s => s.Cell));
             Assert.Null(written.WriteConflicts);
             Assert.Equal(1, written.Applied);
         }

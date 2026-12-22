@@ -31,6 +31,7 @@ public static class CoverageDetails
     public const string WriteConflictKey = "coverageEvents.writeConflict";
     public const string NeedsConfirmationKey = "coverageEvents.needsConfirmation";
     public const string CellRejectedKey = "coverageEvents.cellRejected";
+    public const string ApprovedMonthKey = "coverageEvents.approvedMonth";
     public const string PartialCoverageKey = "coverageEvents.partialCoverage";
     public const string NoDataKey = "coverageEvents.noData";
     public const string RowWindowStaleKey = "coverageEvents.rowWindowStale";
@@ -197,6 +198,20 @@ public static class CoverageDetails
     /// </summary>
     public static string CellRejected(object cell, string code)
         => Encode(CellRejectedKey, ("cell", Text(cell)), ("code", Text(code)));
+
+    /// <summary>
+    /// A value that waits because a submitted or approved month shows the cell: which cell, which value, which month to return.
+    /// </summary>
+    public static string ApprovedMonth(ApprovedMonthSkip skip)
+    {
+        ArgumentNullException.ThrowIfNull(skip);
+
+        return Encode(
+            ApprovedMonthKey,
+            ("cell", skip.Cell),
+            ("value", skip.Value is null ? "—" : JobProgressMessageCodec.Shorten(Text(skip.Value), MaxReasonLength)),
+            ("months", JobProgressMessageCodec.Shorten(skip.Months, MaxReasonLength)));
+    }
 
     /// <summary>Подію не записано; <paramref name="reason"/> — текст відмови (дані, не наше формулювання).</summary>
     public static string EventWriteFailed(object eventId, string reason)

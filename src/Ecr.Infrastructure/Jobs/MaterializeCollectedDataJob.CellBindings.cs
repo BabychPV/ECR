@@ -747,9 +747,8 @@ public sealed partial class MaterializeCollectedDataJob
                         task.SourceEntityId, periodKey, CollectionCoverage.SkippedNeedsConfirmation, CoverageDetails.NeedsConfirmation(cell))));
                     events.AddRange((written.SkippedClosedPeriod ?? []).Select(cell => new CoverageEvent(
                         task.SourceEntityId, periodKey, CollectionCoverage.SkippedPeriodClosed, CoverageDetails.OwnerPeriodClosed(cell))));
-                    events.AddRange((written.SkippedApprovedMonth ?? []).Select(cell => new CoverageEvent(
-                        task.SourceEntityId, periodKey, CollectionCoverage.SkippedWriteConflict,
-                        CoverageDetails.CellRejected(cell, ErrorCodes.AccessDenied))));
+                    events.AddRange((written.SkippedApprovedMonth ?? []).Select(skip => new CoverageEvent(
+                        task.SourceEntityId, periodKey, CollectionCoverage.SkippedWriteConflict, CoverageDetails.ApprovedMonth(skip))));
                     events.AddRange(rejected.Select(cell => new CoverageEvent(
                         task.SourceEntityId, periodKey, CollectionCoverage.SkippedWriteConflict, CoverageDetails.CellRejected(cell.Cell, cell.Code))));
 

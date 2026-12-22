@@ -168,6 +168,9 @@ function render(key: string, rawParams: Record<string, string>): string | null {
     // F1-03: the collection cell value was rejected by the write handler, the other fields were written.
     case 'coverageEvents.cellRejected':
       return t('coverageEvents.cellRejected', params);
+    // A submitted or approved month shows the cell: the value waits until that month is returned to work.
+    case 'coverageEvents.approvedMonth':
+      return t('coverageEvents.approvedMonth', params);
     case 'coverageEvents.eventWriteFailed':
       return t('coverageEvents.eventWriteFailed', params);
     case 'coverageEvents.eventWritePartial':

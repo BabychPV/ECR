@@ -89,8 +89,8 @@ public sealed class CoverageDetailsTests
     /// <c>CoverageDetails.X(…)</c> літералом <c>$"Комірка {cell}…"</c> — тест червоний.
     /// </summary>
     [Theory]
-    [InlineData("MaterializeCollectedDataJob.cs", 10)]
-    [InlineData("SourceEventSyncJob.cs", 14)]
+    [InlineData("MaterializeCollectedDataJob.cs", 11)]
+    [InlineData("SourceEventSyncJob.cs", 15)]
     [InlineData("RowWindowFetchJob.cs", 1)]
     public void Coverage_events_in_jobs_take_details_from_the_envelope_helper(string file, int expectedCalls)
     {

@@ -235,7 +235,7 @@ tab AS (
       JOIN cfg.TableDef AS t ON t.SheetDefId = a.SheetDefId),
 cellHits AS (
     SELECT a.Id, a.DocumentId, a.PeriodKey, a.ApprovedAt, a.SheetCopyId, a.SheetCode, c.PeriodKey AS OwnerPeriod, c.TableRowId, c.RowKey,
-           c.ChangedAt, c.Origin, col.IsMonthColumn
+           c.ChangedAt, c.Origin, col.IsMonthColumn, col.Code AS ColumnCode, c.ChangedByUserId
       FROM app AS a
       JOIN aud.CellChange AS c
         ON c.DocumentId = a.DocumentId AND c.PeriodKey = a.PeriodKey AND c.ChangedAt > a.ApprovedAt
@@ -244,7 +244,7 @@ cellHits AS (
       JOIN cfg.ColumnDef AS col ON col.Id = c.ColumnDefId
     UNION ALL
     SELECT a.Id, a.DocumentId, a.PeriodKey, a.ApprovedAt, a.SheetCopyId, a.SheetCode, c.PeriodKey, c.TableRowId, c.RowKey,
-           c.ChangedAt, c.Origin, col.IsMonthColumn
+           c.ChangedAt, c.Origin, col.IsMonthColumn, col.Code AS ColumnCode, c.ChangedByUserId
       FROM app AS a
       JOIN aud.CellChange AS c
         ON c.DocumentId = a.DocumentId AND c.PeriodKey BETWEEN (a.PeriodKey / 100) * 100 AND (a.PeriodKey / 100) * 100 + 99
@@ -253,7 +253,8 @@ cellHits AS (
       JOIN cfg.ColumnDef AS col ON col.Id = c.ColumnDefId AND col.IsMonthColumn = 0
      WHERE a.SheetCopyId IS NULL),
 hits AS (
-    SELECT c.Id, c.DocumentId, c.PeriodKey, c.ApprovedAt, c.SheetCode, t.TableDefId, t.IsYear, c.RowKey, c.ChangedAt, c.Origin
+    SELECT c.Id, c.DocumentId, c.PeriodKey, c.ApprovedAt, c.SheetCode, t.TableDefId, t.IsYear, c.RowKey, c.ChangedAt, c.Origin,
+           c.ColumnCode, c.ChangedByUserId
       FROM cellHits AS c
       JOIN doc.TableRow AS r ON r.PeriodKey = c.OwnerPeriod AND r.Id = c.TableRowId
       JOIN doc.TableInstance AS i ON i.PeriodKey = r.PeriodKey AND i.Id = r.TableInstanceId
@@ -262,7 +263,8 @@ hits AS (
        AND ((c.OwnerPeriod = c.PeriodKey AND (t.IsYear = 0 OR c.IsMonthColumn = 1))
             OR (t.IsYear = 1 AND c.IsMonthColumn = 0 AND c.Origin = N'Integration'))
     UNION ALL
-    SELECT t.Id, t.DocumentId, t.PeriodKey, t.ApprovedAt, t.SheetCode, t.TableDefId, t.IsYear, rc.RowKey, rc.ChangedAt, rc.Origin
+    SELECT t.Id, t.DocumentId, t.PeriodKey, t.ApprovedAt, t.SheetCode, t.TableDefId, t.IsYear, rc.RowKey, rc.ChangedAt, rc.Origin,
+           NULL, rc.ChangedByUserId
       FROM tab AS t
       JOIN aud.RowChange AS rc
         ON rc.DocumentId = t.DocumentId AND rc.TableDefId = t.TableDefId AND rc.ChangedAt > t.ApprovedAt
@@ -271,7 +273,8 @@ hits AS (
       JOIN doc.TableInstance AS i ON i.PeriodKey = rc.PeriodKey AND i.Id = rc.TableInstanceId
      WHERE ISNULL(i.SheetCopyId, 0) = ISNULL(t.SheetCopyId, 0)
     UNION ALL
-    SELECT t.Id, t.DocumentId, t.PeriodKey, t.ApprovedAt, t.SheetCode, t.TableDefId, t.IsYear, r.RowKey, r.ModifiedAt, N'not in the journal'
+    SELECT t.Id, t.DocumentId, t.PeriodKey, t.ApprovedAt, t.SheetCode, t.TableDefId, t.IsYear, r.RowKey, r.ModifiedAt, N'not in the journal',
+           NULL, NULL
       FROM tab AS t
       JOIN doc.TableInstance AS i
         ON i.PeriodKey = t.PeriodKey AND i.DocumentId = t.DocumentId AND i.TableDefId = t.TableDefId
@@ -286,10 +289,11 @@ hits AS (
                           AND rc.ChangedAt > t.ApprovedAt))
 SELECT TOP (@Limit + 1)
        x.Id AS EntityId, x.PeriodKey, x.DocumentId, CAST(NULL AS bigint) AS RunId,
-       CAST(CONCAT(x.SheetCode, N': ', MIN(CONCAT(CONVERT(nvarchar(19), x.ChangedAt, 120), N' UTC, ', x.Origin, N', ', x.RowKey)))
+       CAST(CONCAT(x.SheetCode, N': ', MIN(CONCAT(CONVERT(nvarchar(19), x.ChangedAt, 120), N' UTC, ', x.Origin, N', ', x.RowKey, N':' + x.ColumnCode, N', ' + u.DisplayName)))
             AS nvarchar(400)) AS Info,
        COUNT(*) AS Cnt
   FROM hits AS x
+  LEFT JOIN sec.[User] AS u ON u.Id = x.ChangedByUserId
  WHERE x.IsYear = 0
     OR NOT EXISTS (SELECT 1 FROM aud.RowChange AS late
                     WHERE late.DocumentId = x.DocumentId AND late.TableDefId = x.TableDefId AND late.RowKey = x.RowKey AND late.Action = 1
