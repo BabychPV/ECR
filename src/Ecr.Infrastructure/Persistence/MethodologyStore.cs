@@ -1356,6 +1356,8 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
         // rows of that run. As EXISTS both could seek by the period only and read the whole month for every run of it.
         // Candidates are the runs that can have numbers of the document: its own and those of its whole project (as in the map,
         // StaleResultsByIdsQuery.CurrentRuns), not every current run of the month: with a run per document that was a seek per document.
+        // ⛔ The seek by project and month and cr.DocumentId = d.Id hold the order "document, its candidates, their results". Without them
+        // the plan started from all runs of the month and looked up the results, or the document, for each.
         var rows = await db.Database
             .SqlQuery<FreshnessRow>($"""
                 SELECT TOP (1)
@@ -1385,13 +1387,13 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
                                 OR rc.TableDefId IN (SELECT CAST(j.value AS int) FROM OPENJSON({tablesJson}) AS j))))
                        ) AS v (At)) AS InputsChangedAt
                   FROM doc.Document AS d
-                  JOIN calc.CalculationRun AS r
+                  JOIN calc.CalculationRun AS r WITH (FORCESEEK(UX_CalculationRun_Current (ProjectId, PeriodKey)))
                     ON r.ProjectId = d.ProjectId
                    AND (r.DocumentId IS NULL OR r.DocumentId = d.Id)
                   CROSS APPLY (SELECT TOP (1) 1 AS One
                                  FROM calc.CalculationResult AS cr WITH (FORCESEEK, INDEX(IX_CalculationResult_DocRun))
                                 WHERE cr.PeriodKey = {periodKey}
-                                  AND cr.DocumentId = {documentId}
+                                  AND cr.DocumentId = d.Id
                                   AND cr.CalculationRunId = r.Id) AS has
                  WHERE d.Id = {documentId}
                    AND r.Status = N'Current'
@@ -1505,13 +1507,13 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
                                        OR rc.TableDefId IN (SELECT CAST(t.value AS int) FROM OPENJSON({tablesJson}) AS t))))
                               ) AS v (At)) AS InputsChangedAt
                          FROM doc.Document AS d
-                         JOIN calc.CalculationRun AS r
+                         JOIN calc.CalculationRun AS r WITH (FORCESEEK(UX_CalculationRun_Current (ProjectId, PeriodKey)))
                            ON r.ProjectId = d.ProjectId
                           AND (r.DocumentId IS NULL OR r.DocumentId = d.Id)
                          CROSS APPLY (SELECT TOP (1) 1 AS One
                                         FROM calc.CalculationResult AS cr WITH (FORCESEEK, INDEX(IX_CalculationResult_DocRun))
                                        WHERE cr.PeriodKey = p.PeriodKey
-                                         AND cr.DocumentId = {documentId}
+                                         AND cr.DocumentId = d.Id
                                          AND cr.CalculationRunId = r.Id) AS has
                         WHERE d.Id = {documentId}
                           AND r.Status = N'Current'
