@@ -99,6 +99,19 @@ public sealed partial class NightlyGlobalStructureTypesTests
             + "або в NightlyGlobalStructureTypesTests.NotCalculationInputs з причиною:\n  " + string.Join("\n  ", unclassified));
     }
 
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage1)]
+    [InlineData("INSERT INTO aud.StructureChange (Id, TemplateVersionId, EntityType) VALUES (@id, 0, N'SampleType')")]
+    [InlineData("insert into aud.StructureChange (Id, TemplateVersionId, EntityType) values (@id, 0, N'SampleType')")]
+    public void Сирий_запис_журналу_розпізнано_незалежно_від_регістру(string sql)
+    {
+        // SQL keywords are case-insensitive; a lower-case raw writer must not slip past the guard above.
+        var match = RawWriter().Match(sql);
+
+        Assert.True(match.Success, sql);
+        Assert.Equal("SampleType", match.Groups["type"].Value);
+    }
+
     /// <summary>Перелік, що будить нічний перерахунок, — з продуктового коду (internal, тож рефлексією).</summary>
     private static HashSet<string> AllowList()
     {
@@ -186,7 +199,10 @@ public sealed partial class NightlyGlobalStructureTypesTests
     [GeneratedRegex(@"TemplateVersionId:\s*0\s*,(?:(?!TemplateVersionId:)[\s\S]){0,600}?EntityType:\s*(?<expr>[^,\r\n)]+)")]
     private static partial Regex NamedWriter();
 
-    [GeneratedRegex(@"INSERT\s+INTO\s+aud\.StructureChange[\s\S]{0,400}?VALUES\s*\(\s*@\w+\s*,\s*0\s*,\s*N'(?<type>[^']+)'")]
+    // ⚠ Case-insensitive: SQL keywords are; a lower-case `insert into aud.StructureChange` must not slip past the guard.
+    [GeneratedRegex(
+        @"INSERT\s+INTO\s+aud\.StructureChange[\s\S]{0,400}?VALUES\s*\(\s*@\w+\s*,\s*0\s*,\s*N'(?<type>[^']+)'",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex RawWriter();
 
     [GeneratedRegex(@"const\s+string\s+\w+\s*=\s*""(?<value>[^""]*)""")]

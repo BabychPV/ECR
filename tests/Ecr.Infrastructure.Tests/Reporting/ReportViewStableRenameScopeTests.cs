@@ -173,7 +173,9 @@ public sealed partial class ReportViewStableRenameScopeTests(ITestOutputHelper o
     {
         await IsolateAsync();   // «усі шаблони» + відбиток усієї бази
         var s = await ArrangeAsync(legacy: false, monthRouting: false);
-        Assert.DoesNotContain(await RunAllAsync(), a => a == "Skipped");
+        // perf-report-views-job-blocks-recalc: the ArrangeAsync generation already writes the template fingerprint - the first "all" run may
+        // skip (views are current); the point is: skip without changes, regenerate after the change below.
+        await RunAllAsync();
         Assert.Contains(await RunAllAsync(), a => a == "Skipped");   // нічого не змінилося
 
         // PA тепер теж переніс B -> Z (той самий перенос пари) - лише нова прив'язка.
@@ -191,7 +193,9 @@ public sealed partial class ReportViewStableRenameScopeTests(ITestOutputHelper o
     {
         await IsolateAsync();   // «усі шаблони» + відбиток усієї бази
         var s = await ArrangeAsync(legacy: false, monthRouting: false);
-        Assert.DoesNotContain(await RunAllAsync(), a => a == "Skipped");
+        // perf-report-views-job-blocks-recalc: the ArrangeAsync generation already writes the template fingerprint - the first "all" run may
+        // skip (views are current); the point is: skip without changes, regenerate after the change below.
+        await RunAllAsync();
         Assert.Contains(await RunAllAsync(), a => a == "Skipped");
         var before = await FingerprintAsync();
         Assert.Null(await CellAsync(s, s.Pa, 209901, "Z"));   // PA без прив'язки - аліаса немає

@@ -506,8 +506,9 @@ public sealed class CalculationBindingStore(EcrDbContext db) : ICalculationBindi
     /// <para>
     /// Periods: every period of the document that has any table instance, in a year in which the document has an instance
     /// of a bound table. A year-layout table (months in columns) may live only on the year anchor while its month columns
-    /// are computed by period m — so the bound table's own instance periods are not enough. Only periods that already have
-    /// a calculation run of the document or its project (a never-calculated period has no results to refresh). One query.
+    /// are computed by period m — so the bound table's own instance periods are not enough. Only periods that have results:
+    /// a Succeeded/Current/Superseded run of the document or its project (Failed-only, Running-only or never calculated —
+    /// nothing to refresh). One query.
     /// </para>
     /// </remarks>
     public async Task<IReadOnlyList<BoundDocumentPeriod>> ListBoundDocumentPeriodsAsync(
@@ -544,8 +545,12 @@ public sealed class CalculationBindingStore(EcrDbContext db) : ICalculationBindi
                 where period.PeriodEnd >= endFrom && (endBefore == null || period.PeriodEnd < endBefore)
                 // fx-publish-recalc-uncalculated: a publish refreshes results — a period with no calculation run of the
                 // document or of its whole project (D-557, the calc-status rule) has nothing computed with the old version.
+                // fx-publish-failed-run-counts: only a run that PRODUCED results counts (Succeeded / Current / Superseded);
+                // a Failed or still Running run alone left nothing to refresh. A Failed run after a good one still counts:
+                // the good run's results are what the period shows.
                 where db.CalculationRuns.Any(r => r.ProjectId == document.ProjectId && r.PeriodKey == instance.PeriodKeyValue
-                                                  && (r.DocumentId == instance.DocumentId || r.DocumentId == null))
+                                                  && (r.DocumentId == instance.DocumentId || r.DocumentId == null)
+                                                  && ResultStatuses.Contains(r.Status))
                 select new { instance.DocumentId, instance.PeriodKeyValue, period.PeriodEnd })
             .Distinct()
             .ToListAsync(ct)
@@ -558,4 +563,8 @@ public sealed class CalculationBindingStore(EcrDbContext db) : ICalculationBindi
 
     /// <inheritdoc />
     public void Add(CalculationBinding binding) => db.CalculationBindings.Add(binding);
+
+    /// <summary>Run statuses whose run produced results (<see cref="Ecr.Domain.Entities.Calculations.CalculationRun.Complete"/>, current switch).</summary>
+    private static readonly string[] ResultStatuses =
+        ["Succeeded", Ecr.Domain.Entities.Calculations.CalculationRun.CurrentStatus, Ecr.Domain.Entities.Calculations.CalculationRun.SupersededStatus];
 }

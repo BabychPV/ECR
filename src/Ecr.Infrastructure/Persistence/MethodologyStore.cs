@@ -218,17 +218,23 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
     private async Task<IReadOnlyList<MethodologyLibrary>> ReadImportsAsync(
         int methodologyVersionId, DateOnly onDate, CancellationToken ct)
     {
-        var imported = await db.MethodologyImports
-            .AsNoTracking()
-            .Where(i => i.MethodologyVersionId == methodologyVersionId)
-            .Join(
-                db.Methodologies.AsNoTracking(),
-                i => i.ImportedMethodologyId,
-                m => m.Id,
-                (i, m) => new { m.Id, m.Code })
-            .OrderBy(x => x.Code)
-            .Take(MaxChildren)
-            .ToListAsync(ct)
+        // PR5 AC-7: the imports and the library versions are read once per job (a whole-document press calculates every
+        // month in one job); only the choice of the version effective on the month's date is per month, in memory.
+        var imported = await CalculationJobCache.SharedReadAsync(
+                FormattableString.Invariant($"imports-of:{methodologyVersionId}"),
+                async () => (IReadOnlyList<(int Id, string Code)>)(await db.MethodologyImports
+                    .AsNoTracking()
+                    .Where(i => i.MethodologyVersionId == methodologyVersionId)
+                    .Join(
+                        db.Methodologies.AsNoTracking(),
+                        i => i.ImportedMethodologyId,
+                        m => m.Id,
+                        (i, m) => new { m.Id, m.Code })
+                    .OrderBy(x => x.Code)
+                    .Take(MaxChildren)
+                    .ToListAsync(ct)
+                    .ConfigureAwait(false)).ConvertAll(x => (x.Id, x.Code)),
+                ct)
             .ConfigureAwait(false);
 
         if (imported.Count == 0)
@@ -236,27 +242,21 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
             return [];
         }
 
-        var ids = imported.ConvertAll(x => x.Id);
+        var ids = imported.Select(x => x.Id).Order().ToList();
+        var allVersions = await CalculationJobCache.SharedReadAsync(
+                "import-versions:" + string.Join(',', ids),
+                () => LibraryVersionsAsync(ids, onDate: null, ct),
+                ct)
+            .ConfigureAwait(false);
 
         // ⚠ Deprecated теж бере участь: версія, виведена з обігу, лишається
         // чинною для періодів, які вона рахувала, — так само, як у
         // `Methodology.VersionOn`. Два різні правила вибору версії розійшлися б
         // на першому ж перерахунку минулого періоду.
-        var versions = await db.MethodologyVersions
-            .AsNoTracking()
-            .Where(v => ids.Contains(v.MethodologyId)
-                        && v.EffectiveFrom != null
-                        && v.EffectiveFrom <= onDate
-                        && (v.Status == TemplateVersionStatus.Published
-                            || v.Status == TemplateVersionStatus.Deprecated))
-            .OrderByDescending(v => v.EffectiveFrom)
-            // ⛔ `Version` у проєкції обов'язковий: без нього правило вибору
-            // нижче не має чим розрізнити дві версії від однієї дати, і
-            // відповідь визначав би порядок рядків.
-            .Select(v => new { v.Id, v.MethodologyId, v.EffectiveFrom, v.Version })
-            .Take(MaxChildren)
-            .ToListAsync(ct)
-            .ConfigureAwait(false);
+        // More versions than the ceiling: the undated list could cut the effective one — read this date's, as before.
+        IReadOnlyList<LibraryVersion> versions = allVersions.Count <= MaxChildren
+            ? [.. allVersions.Where(v => v.EffectiveFrom <= onDate)]
+            : await LibraryVersionsAsync(ids, onDate, ct).ConfigureAwait(false);
 
         // ⛔ Правило вибору — те саме, що в `Methodology.VersionOn` і
         // `MethodologyResolver`, і задане воно один раз у домені. Тут стояло
@@ -272,23 +272,25 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
                         MethodologyVersionKey.Currency)
                       .First().Id);
 
-        var versionIds = effective.Values.ToList();
+        var versionIds = effective.Values.Order().ToList();
 
-        var formulas = await db.MethodologyFormulas
-            .AsNoTracking()
-            .Where(f => versionIds.Contains(f.MethodologyVersionId))
-            .OrderBy(f => f.MethodologyVersionId)
-            .ThenBy(f => f.Id)
-            .Select(f => new { f.MethodologyVersionId, f.Code })
-            .Take(MaxChildren)
-            .ToListAsync(ct)
+        var byVersion = await CalculationJobCache.SharedReadAsync(
+                "import-formulas:" + string.Join(',', versionIds),
+                async () => (IReadOnlyDictionary<int, IReadOnlyList<string>>)(await db.MethodologyFormulas
+                        .AsNoTracking()
+                        .Where(f => versionIds.Contains(f.MethodologyVersionId))
+                        .OrderBy(f => f.MethodologyVersionId)
+                        .ThenBy(f => f.Id)
+                        .Select(f => new { f.MethodologyVersionId, f.Code })
+                        .Take(MaxChildren)
+                        .ToListAsync(ct)
+                        .ConfigureAwait(false))
+                    .GroupBy(f => f.MethodologyVersionId)
+                    .ToDictionary(g => g.Key, g => (IReadOnlyList<string>)g.Select(f => f.Code).ToList()),
+                ct)
             .ConfigureAwait(false);
 
-        var byVersion = formulas
-            .GroupBy(f => f.MethodologyVersionId)
-            .ToDictionary(g => g.Key, g => (IReadOnlyList<string>)g.Select(f => f.Code).ToList());
-
-        return imported.ConvertAll(x =>
+        return [.. imported.Select(x =>
         {
             var versionId = effective.TryGetValue(x.Id, out var found) ? found : (int?)null;
 
@@ -297,8 +299,29 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
                 x.Code,
                 versionId,
                 versionId is { } id && byVersion.TryGetValue(id, out var codes) ? codes : []);
-        });
+        })];
     }
+
+    /// <summary>Published/deprecated dated versions of the libraries, newest first; <paramref name="onDate"/> null — all dates (one more row than the ceiling, to detect overflow).</summary>
+    private async Task<IReadOnlyList<LibraryVersion>> LibraryVersionsAsync(List<int> ids, DateOnly? onDate, CancellationToken ct)
+        => (await db.MethodologyVersions
+            .AsNoTracking()
+            .Where(v => ids.Contains(v.MethodologyId)
+                        && v.EffectiveFrom != null
+                        && (onDate == null || v.EffectiveFrom <= onDate)
+                        && (v.Status == TemplateVersionStatus.Published
+                            || v.Status == TemplateVersionStatus.Deprecated))
+            .OrderByDescending(v => v.EffectiveFrom)
+            // ⛔ `Version` у проєкції обов'язковий: без нього правило вибору
+            // нижче не має чим розрізнити дві версії від однієї дати, і
+            // відповідь визначав би порядок рядків.
+            .Select(v => new { v.Id, v.MethodologyId, v.EffectiveFrom, v.Version })
+            .Take(onDate == null ? MaxChildren + 1 : MaxChildren)
+            .ToListAsync(ct)
+            .ConfigureAwait(false))
+            .ConvertAll(v => new LibraryVersion(v.Id, v.MethodologyId, v.EffectiveFrom, v.Version));
+
+    private sealed record LibraryVersion(int Id, int MethodologyId, DateOnly? EffectiveFrom, string Version);
 
     /// <inheritdoc />
     /// <remarks>
@@ -1080,15 +1103,20 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
             return [];
         }
 
-        var ids = methodologyIds.Distinct().ToList();
+        var ids = methodologyIds.Distinct().Order().ToList();
 
-        return await db.MethodologyVersions
-            .AsNoTracking()
-            .Where(v => ids.Contains(v.MethodologyId) && v.Status == TemplateVersionStatus.Published)
-            .OrderBy(v => v.MethodologyId)
-            .ThenByDescending(v => v.EffectiveFrom)
-            .Take(MaxChildren * ids.Count)
-            .ToListAsync(ct)
+        // PR5 AC-7: once per job (a whole-document press reads it for every month otherwise).
+        return await CalculationJobCache.SharedReadAsync(
+                "published-versions:" + string.Join(',', ids),
+                async () => (IReadOnlyList<MethodologyVersion>)await db.MethodologyVersions
+                    .AsNoTracking()
+                    .Where(v => ids.Contains(v.MethodologyId) && v.Status == TemplateVersionStatus.Published)
+                    .OrderBy(v => v.MethodologyId)
+                    .ThenByDescending(v => v.EffectiveFrom)
+                    .Take(MaxChildren * ids.Count)
+                    .ToListAsync(ct)
+                    .ConfigureAwait(false),
+                ct)
             .ConfigureAwait(false);
     }
 
@@ -1664,12 +1692,16 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
             return [];
         }
 
-        var ids = methodologyIds.Distinct().ToList();
-        return await db.Methodologies
-            .AsNoTracking()
-            .Where(m => m.TraceSteps && ids.Contains(m.Id))
-            .Select(m => m.Id)
-            .ToListAsync(ct)
+        var ids = methodologyIds.Distinct().Order().ToList();
+        return await CalculationJobCache.SharedReadAsync(
+                "trace-steps:" + string.Join(',', ids),
+                async () => (IReadOnlyList<int>)await db.Methodologies
+                    .AsNoTracking()
+                    .Where(m => m.TraceSteps && ids.Contains(m.Id))
+                    .Select(m => m.Id)
+                    .ToListAsync(ct)
+                    .ConfigureAwait(false),
+                ct)
             .ConfigureAwait(false);
     }
 
