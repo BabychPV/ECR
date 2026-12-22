@@ -2,7 +2,6 @@ using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
-using Ecr.Application.Documents.Issues;
 using Ecr.Application.Workflow;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Entities.Documents;
@@ -26,7 +25,7 @@ namespace Ecr.Api.Tests;
 /// <para>
 /// "Check" runs during the job, so its saved result carries the transient gate <c>ownRecalculationPending</c>. Issues recounts
 /// that gate live (shown while the job runs, gone after it); it is a submit block, not a finding about the data, so the
-/// compared Issues count leaves transient gates out (<see cref="SheetMonthState.IsTransientGate"/>). Before the fix the stored
+/// compared Issues count leaves the short-lived gates out (<see cref="SourceCascadePendingCheck"/>). Before the fix the stored
 /// <c>ErrorCount</c> counted the gate: row and summary said 2 errors, Issues 1 — during the job and after it.
 /// </para>
 /// <para>
@@ -82,7 +81,7 @@ public sealed class ValidationStoredCountTransientGateTests(SqlServerFixture sql
                 app).ConfigureAwait(false))
             .GetProperty("messages").EnumerateArray().ToList();
         Assert.Equal(gateShown, issues.Exists(m => Key(m) == SourceCascadePendingCheck.OwnRecalculationMessageKey));
-        var issueErrors = issues.Count(m => m.GetProperty("severity").GetString() == "Error" && !IsTransientGate(m));
+        var issueErrors = issues.Count(m => m.GetProperty("severity").GetString() == "Error" && !IsShortLivedGate(m));
 
         var rows = (await JsonAsync(
                 await client.GetAsync(new Uri($"/api/v1/documents?limit=200&periodKey={Num(s.PeriodKey)}", UriKind.Relative))
@@ -103,8 +102,8 @@ public sealed class ValidationStoredCountTransientGateTests(SqlServerFixture sql
         Assert.True(withIssues == (rowErrors > 0 ? 1 : 0), $"{when}: summary withIssues {withIssues}, row errorCount {rowErrors}");
     }
 
-    private static bool IsTransientGate(JsonElement message)
-        => Key(message) is { } key && SheetMonthState.TransientGateKeys.Contains(key);
+    private static bool IsShortLivedGate(JsonElement message)
+        => Key(message) is SourceCascadePendingCheck.MessageKey or SourceCascadePendingCheck.OwnRecalculationMessageKey;
 
     private static string? Key(JsonElement message)
         => message.TryGetProperty("messageKey", out var key) && key.ValueKind == JsonValueKind.String ? key.GetString() : null;

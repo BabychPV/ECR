@@ -104,17 +104,27 @@ public sealed class ValidateDocumentSubmitParityTests
         Assert.Equal(ValidationSeverity.Error, message.Severity);
         Assert.Equal("11", message.Params!["sourceDocumentId"]);
 
-        // ✎ lane/fx-validation-stored-count-transient (coordinator answer on #1455, 21.12): a transient gate is live state, not a
-        // finding about the data. It stays in the saved messages (GET /validation recounts it live), but not in the stored
-        // counts that the document list and its summary read: otherwise they showed one error more than Issues after the job.
-        // Was `ErrorCount = 1`. Submit and approve never read the stored counts; they check the gate live.
-        Assert.Equal(0, _saved!.ErrorCount);
+        // This gate lasts until a person approves the source month (often weeks), so it is counted: the list must not show 0 while
+        // Issues shows one error and submit refuses. Only the short-lived gates (a recalculation or a cascade is running) stay out.
+        Assert.Equal(1, _saved!.ErrorCount);
         Assert.Contains(SourceMonthApprovalCheck.MessageKey, _saved.MessagesJson, StringComparison.Ordinal);
 
         // Та сама відмова, що кидає «Подати» (одна перевірка, не копія).
         var refusal = await SourceMonthApprovalCheck.FindAsync(_sourceGate, DocumentId, Period, "Подання", CancellationToken.None);
         Assert.Equal(refusal!.Message, message.Message);
         Assert.Equal(refusal.ErrorCode, message.RuleCode);
+    }
+
+    /// <summary>The second long-lived gate (the project has no source document) is counted too.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage1)]
+    public async Task У_проєкті_немає_документа_джерела_ворота_рахуються_у_збереженій_кількості()
+    {
+        _sourceGate.FindUnapprovedSourceMonthAsync(DocumentId, Period, Arg.Any<CancellationToken>())
+            .Returns(new UnapprovedSourceMonth(0, 202601, "P-HSE", "HSE400", SourceProjectMissing: true));
+
+        Assert.Equal(SourceMonthApprovalCheck.ProjectMissingMessageKey, Assert.Single(await RunAsync()).MessageKey);
+        Assert.Equal(1, _saved!.ErrorCount);
     }
 
     [Fact]
