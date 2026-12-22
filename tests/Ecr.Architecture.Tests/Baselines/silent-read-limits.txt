@@ -5,7 +5,6 @@
 # Accepted: told (the reader learns about the cut), bounded (cannot be reached), batch (the next pass goes on).
 # A limit that is gone takes its row (or its count) with it in the same change; the test is red otherwise.
 # A new limit: read "limit + 1" and refuse or say so; it needs no row here.
-calculation|src/Ecr.Infrastructure/Persistence/CalculationBindingStore.cs|Take(MaxBindings)|7|bindings of a methodology or a template version; also publication; #1484 removes them
 told|src/Ecr.Adapters.Excel/ExcelImporter.cs|Take(MaxDeniedCellsShown)|1|examples in a message; the check itself reads everything
 told|src/Ecr.Adapters.PiAf/PiAfCatalogReader.cs|Take(MaxNodesPerLevel)|1|a marker row says that the level goes on
 told|src/Ecr.Adapters.PiAf/PiSqlClientCatalog.cs|break at MaxCatalogRows|1|the listing is marked as cut
