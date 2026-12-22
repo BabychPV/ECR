@@ -55,6 +55,12 @@ public sealed class GetCalculationIssuesHandler(
             : new CalculationRejectionReasons(
                 rowStore, cellStore, metadata, periods, methodologies, formulaEngine, columnMapper, results, monthRouter);
 
+    /// <summary>
+    /// Reference path for the parity test: read the row keys of whole periods (as before the row-key fix) instead of only the keys of the
+    /// rule issues. The answer must be the same either way.
+    /// </summary>
+    internal bool ReadWholePeriodRows { get; init; }
+
     /// <summary>Право на перегляд документа (`02-contracts.md` §9).</summary>
     public const string Permission = "Document.View";
 
