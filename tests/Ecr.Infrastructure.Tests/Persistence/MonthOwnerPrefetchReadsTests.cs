@@ -3,7 +3,6 @@ using System.Data;
 using System.Data.Common;
 using System.Globalization;
 using System.Xml.Linq;
-using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
@@ -108,6 +107,37 @@ public sealed class MonthOwnerPrefetchReadsTests(SqlServerFixture sql)
         }
 
         Assert.Equal(ceiling > 10 ? 1 : 0, store.OwnerYearPrefetches);
+    }
+
+    /// <summary>AC-D: the same cells in the same order as the query it replaces, for a pair of months and for the year.</summary>
+    /// <param name="periods">Owner months.</param>
+    /// <param name="anchor">Whether January is read as the anchor of the year.</param>
+    [Theory]
+    [InlineData(new[] { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12 }, true)]
+    [InlineData(new[] { 11, 4 }, true)]
+    [InlineData(new[] { 1, 12 }, false)]
+    public async Task Read_returns_the_same_cells_in_the_same_order_as_the_query_it_replaces(int[] periods, bool anchor)
+    {
+        var s = await ArrangeAsync(3);
+        await AddOthersAsync(s, 2);
+        await using var db = sql.CreateContext();
+        await db.TableRows.Where(r => r.PeriodKeyValue == Period(4) && r.Id == db.TableRows
+                .Where(x => x.PeriodKeyValue == Period(4) && x.TableInstanceId == s.Instances[4]).Min(x => x.Id))
+            .ExecuteUpdateAsync(u => u.SetProperty(r => r.IsDeleted, true));
+        int[] keys = [.. periods.Select(Period)];
+        int[] tables = [s.Document.TableDefId];
+        int[] anchors = anchor ? [Period(1)] : [];
+
+        var expected = await MonthRoutedCellStore.OwnerCellsQuery(db, s.Document.DocumentId, keys, tables, anchors)
+            .OrderBy(c => c.OwnerPeriodKey).ThenBy(c => c.RowId).ThenBy(c => c.ColumnDefId)
+            .ToListAsync();
+        var actual = await MonthRoutedCellStore.OwnerCellsOfDocumentAsync(
+            db, s.Document.DocumentId, keys, tables, anchors, CancellationToken.None);
+
+        Assert.NotEmpty(expected);
+        Assert.Equal(expected.Select(Text), actual.Select(Text));
+
+        static string Text(MonthOwnerCellRow c) => System.Text.Json.JsonSerializer.Serialize(c);
     }
 
     // ───────────────────────────── helpers ─────────────────────────────
