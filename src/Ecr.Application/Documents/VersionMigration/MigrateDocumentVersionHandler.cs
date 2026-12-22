@@ -2190,8 +2190,9 @@ public sealed class MigrateDocumentVersionHandler(
     /// stays unfinished; it goes on when the bindings are equal again.
     /// </summary>
     /// <remarks>
-    /// No sheet is submitted or approved in between: the project is being moved, so the sheets of the plan are still the ones. ⚠ The versions of the template are not locked here, so a binding saved
-    /// between this check and the commit is not seen: the save of a binding takes the version first and the sheets then, the opposite order.
+    /// No sheet is submitted or approved in between: the project is being moved, so the sheets of the plan are still the ones.
+    /// ⚠ The versions of the template are not locked here, so a binding saved between this check and the commit is not seen: the save of a
+    /// binding takes the version first and the sheets then, the opposite order.
     /// </remarks>
     private async Task RequireSameBindingsAsync(
         int sourceVersionId, int targetVersionId, VersionMigrationPlan plan, IReadOnlySet<int> lockedSheets, CancellationToken ct)
