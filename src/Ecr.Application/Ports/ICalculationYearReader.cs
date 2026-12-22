@@ -58,6 +58,10 @@ public interface ICalculationYearReader
 /// Only the presence of a number in a month, without values (summary): SQL groups numbers and formula cells into an output with a month mask
 /// instead of thousands of rows per month; <c>Value</c> in the facts is then = 0 and is not included in the response.
 /// </param>
+/// <param name="IncludeFormulaCells">
+/// Whether to read calculated template formula cells. <c>false</c> - for a caller that needs methodology numbers only:
+/// <see cref="CalculationYearFacts.FormulaCells"/> and <see cref="CalculationYearFacts.FormulaCellMonths"/> stay empty.
+/// </param>
 public sealed record CalculationYearReadRequest(
     long DocumentId,
     IReadOnlyList<int> PeriodKeys,
@@ -65,7 +69,8 @@ public sealed record CalculationYearReadRequest(
     IReadOnlyCollection<int> LabelColumnIds,
     bool IncludeRows,
     bool SliceResults,
-    bool Aggregate);
+    bool Aggregate,
+    bool IncludeFormulaCells = true);
 
 /// <summary>Факти року.</summary>
 /// <param name="Runs">Актуальний прогін кожного періоду, що має числа документа (власний документний або проєктний).</param>

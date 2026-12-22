@@ -14,6 +14,7 @@ import type {
 } from '@/api/types';
 import { denyText } from '@/features/grid/permissions';
 import { useOpenerFocusReturn } from '@/features/projects/useOpenerFocusReturn';
+import { refreshAfterDataChange } from '@/features/grid/refreshAfterDataChange';
 import { invalidateSlices } from '@/features/grid/sliceCache';
 import { followRecalculation } from '@/features/grid/useCellPatch';
 import { followImportJob } from './followImportJob';
@@ -164,7 +165,7 @@ export function ImportPanel({
       // mounted slice of the application. The remaining slices are marked stale
       // without any request — they are re-read when they are shown.
       await invalidateSlices(queryClient, { documentId, periodKey });
-      await queryClient.invalidateQueries({ queryKey: ['document', documentId, periodKey] });
+      await refreshAfterDataChange(queryClient, documentId, { kind: 'period', periodKey });
 
       // ⛔ W-1 (audit 2026-11): the workbook queued a formula job — computed columns are re-read when it
       // COMPLETES (the same follower outside the component as after a cell edit, N-1; the panel may already

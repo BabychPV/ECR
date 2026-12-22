@@ -68,7 +68,15 @@ export function noteSavedCells(
   notify();
 }
 
-/** When the document last saved cells (`Date.now()`); `null` — did not save in this tab. */
+/**
+ * fx-stale-on-row-delete: the document data changed without a cell save (a row deleted, an import…): the calculation chip waits
+ * for the consequences as after a cell save. There are no cells to mark as "being re-checked".
+ */
+export function noteDocumentChanged(documentId: number): void {
+  savedAtByDocument.set(documentId, Date.now());
+}
+
+/** When the document data was last changed in this tab (`Date.now()`); `null` — it was not. */
 export function lastSavedAtOf(documentId: number): number | null {
   return savedAtByDocument.get(documentId) ?? null;
 }

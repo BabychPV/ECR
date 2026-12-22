@@ -251,7 +251,8 @@ public sealed partial class ReportViewGenerator(
     private async Task<(bool Skipped, string? Blocked)> GenerateStableAsync(
         int? templateVersionId, bool routed, bool onlyIfChanged, CancellationToken ct)
     {
-        var skipped = false;
+        // perf-report-views-job-blocks-recalc: skipping is per template now - "skipped" only when EVERYTHING was skipped (no other row).
+        bool sawSkipped = false, sawOther = false;
         string? blocked = null;
         var connection = db.Database.GetDbConnection();
         var wasClosed = connection.State != System.Data.ConnectionState.Open;
@@ -285,7 +286,11 @@ public sealed partial class ReportViewGenerator(
             {
                 if (string.Equals(reader.GetString(1), "Skipped", StringComparison.Ordinal))
                 {
-                    skipped = true;
+                    sawSkipped = true;
+                }
+                else
+                {
+                    sawOther = true;
                 }
 
                 if (string.Equals(reader.GetString(1), BlockedAction, StringComparison.Ordinal))
@@ -308,7 +313,7 @@ public sealed partial class ReportViewGenerator(
             }
         }
 
-        return (skipped, blocked);
+        return (sawSkipped && !sawOther, blocked);
     }
 
     /// <summary>

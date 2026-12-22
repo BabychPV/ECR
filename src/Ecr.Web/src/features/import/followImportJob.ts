@@ -1,6 +1,7 @@
 import type { QueryClient } from '@tanstack/react-query';
 import { apiFetch, EcrApiError } from '@/api/client';
 import type { JobStatus } from '@/api/types';
+import { refreshAfterDataChange } from '@/features/grid/refreshAfterDataChange';
 import { invalidateSlices } from '@/features/grid/sliceCache';
 import { QueuedPollSteps, randomJittered, stepOf } from '@/shared/polling/pollBackoff';
 import { untilTabVisible } from '@/shared/polling/tabVisibility';
@@ -105,7 +106,7 @@ export async function followImportJob(
   }
 
   await invalidateSlices(queryClient, { documentId, periodKey });
-  await queryClient.invalidateQueries({ queryKey: ['document', documentId, periodKey] });
+  await refreshAfterDataChange(queryClient, documentId, { kind: 'period', periodKey });
   await queryClient.invalidateQueries({ queryKey: ['jobs'] });
 
   return outcome;
