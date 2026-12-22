@@ -9,9 +9,9 @@ using Xunit.Abstractions;
 namespace Ecr.Api.Tests;
 
 /// <summary>
-/// doc-server-paging PR 4 (AC-P): one «Apply» (<c>POST …/query</c>) and one set filter list (<c>distinct</c>) are a
-/// fixed number of SQL commands whatever the table size - one set-based projected read of the asked columns, no read
-/// per row - at 300, 6 500 and 10 000 rows x 60 columns. Reports Apply p95 per size.
+/// doc-server-paging PR 4 (AC-P): one Apply and one distinct cost the same SQL commands at 300, 6 500 and 10 000 rows x 60
+/// columns - warm (caches as an open grid has them) and cold (first Apply after a cache drop) - and a warm Apply takes at
+/// most 10. Every command counts: the caches are pinned (<see cref="PinnedCaches"/>), so one measurement is exact.
 /// </summary>
 [Collection("SqlServer")]
 [Trait(TestCategories.Stage, TestCategories.Stage2)]
@@ -19,9 +19,6 @@ namespace Ecr.Api.Tests;
 public sealed class TableQueryCeilingTests(PagingDatabase database, ITestOutputHelper output) : IClassFixture<PagingDatabase>
 {
     private static readonly AsyncLocal<StrongBox<bool>?> Measuring = new();
-
-    /// <summary>Commands of time-based caches (measured: 10 instead of 9 at 6 500 and 10 000 rows, one of these each).</summary>
-    private static readonly string[] CacheRefreshes = ["sys_ecr.SystemSetting", "[PresentationRevision]"];
 
     [Fact]
     public async Task Apply_and_distinct_cost_the_same_commands_at_300_6500_and_10000_rows()
@@ -34,25 +31,11 @@ public sealed class TableQueryCeilingTests(PagingDatabase database, ITestOutputH
             docs.Add((rows, doc, (await TableRowsPagingApiTests.ReaderAsync(sql, doc, denyColumn: false).ConfigureAwait(true)).User));
         }
 
-        using var app = new EcrApiFactory(sql);
+        using var app = PinnedCaches.Create(sql);
         app.Server.PreserveExecutionContext = true;
-        var seen = new System.Collections.Concurrent.ConcurrentQueue<string>();
-        using var counter = new SqlClientCommandCounter(new CommandTally(), command =>
-        {
-            if (Measuring.Value is not { Value: true })
-            {
-                return false;
-            }
+        using var counter = new SqlClientCommandCounter(new CommandTally(), _ => Measuring.Value is { Value: true });
 
-            var text = command.CommandText.ReplaceLineEndings(" ");
-            seen.Enqueue(text.Length > 140 ? text[..140] : text);
-
-            // Time-based caches (system settings, template presentation) refresh when an Apply outlives their TTL on a
-            // loaded machine: a refresh is not a read of the table, so it is listed but not counted.
-            return !CacheRefreshes.Any(c => text.Contains(c, StringComparison.Ordinal));
-        });
-
-        var results = new List<(int Rows, int Apply, int Distinct, double P95, string Tally)>();
+        var results = new List<(int Rows, int Apply, int Distinct, int Cold, double P95)>();
         foreach (var (rows, doc, user) in docs)
         {
             using var client = await TableRowsPagingApiTests.SignInAsync(app, user).ConfigureAwait(true);
@@ -69,31 +52,12 @@ public sealed class TableQueryCeilingTests(PagingDatabase database, ITestOutputH
             {
             }
 
-            // The fewest of three: one run on a loaded machine showed 18 distinct commands at 6 500 rows against 9 at the
-            // other sizes, and 9 on every other run.
-            var apply = int.MaxValue;
-            var tally = string.Empty;
-            string[] commands = [];
-            for (var i = 0; i < 3; i++)
+            var apply = await CountAsync(counter, () => TableQueryApiTests.QueryAsync(client, table, query)).ConfigureAwait(true);
+            var tally = counter.Tally.Snapshot().Format();
+            var distinct = await CountAsync(counter, async () =>
             {
-                seen.Clear();
-                var count = await CountAsync(counter, () => TableQueryApiTests.QueryAsync(client, table, query)).ConfigureAwait(true);
-                if (count < apply)
-                {
-                    (apply, tally, commands) = (count, counter.Tally.Snapshot().Format(), [.. seen]);
-                }
-            }
-
-            output.WriteLine($"{rows} rows, Apply commands:{Environment.NewLine}  {string.Join(Environment.NewLine + "  ", commands)}");
-
-            var distinct = int.MaxValue;
-            for (var i = 0; i < 3; i++)
-            {
-                distinct = Math.Min(distinct, await CountAsync(counter, async () =>
-                {
-                    using var json = await TableRowsPagingApiTests.GetAsync(client, $"{table}/columns/{text}/distinct").ConfigureAwait(false);
-                }).ConfigureAwait(true));
-            }
+                using var json = await TableRowsPagingApiTests.GetAsync(client, $"{table}/columns/{text}/distinct").ConfigureAwait(false);
+            }).ConfigureAwait(true);
 
             var times = new List<double>();
             for (var i = 0; i < 20; i++)
@@ -104,12 +68,19 @@ public sealed class TableQueryCeilingTests(PagingDatabase database, ITestOutputH
             }
 
             times.Sort();
-            results.Add((rows, apply, distinct, times[(int)Math.Ceiling(times.Count * 0.95) - 1], tally));
+            // Cold: the user's first Apply after a restart or a cache drop - more commands, but as many as for a small table.
+            PinnedCaches.Drop(app);
+            var cold = await CountAsync(counter, () => TableQueryApiTests.QueryAsync(client, table, query)).ConfigureAwait(true);
+            var coldTally = counter.Tally.Snapshot().Format();
+
+            results.Add((rows, apply, distinct, cold, times[(int)Math.Ceiling(times.Count * 0.95) - 1]));
             output.WriteLine(string.Create(CultureInfo.InvariantCulture,
-                $"{rows} rows: Apply {apply} SQL commands, p95 {results[^1].P95:0} ms; distinct {distinct} commands; {tally}"));
+                $"{rows} rows: Apply {apply} SQL commands (cold {cold}), p95 {results[^1].P95:0} ms; distinct {distinct} commands"));
+            output.WriteLine($"warm: {tally}{Environment.NewLine}cold: {coldTally}");
         }
 
-        Assert.All(results, r => Assert.Equal((results[0].Apply, results[0].Distinct), (r.Apply, r.Distinct)));
+        Assert.All(results, r => Assert.Equal(
+            (results[0].Apply, results[0].Distinct, results[0].Cold), (r.Apply, r.Distinct, r.Cold)));
         Assert.All(results, r => Assert.True(r.Apply <= 10, $"{r.Rows} rows: Apply took {r.Apply} SQL commands (ceiling 10)"));
     }
 
