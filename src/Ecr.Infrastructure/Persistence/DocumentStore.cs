@@ -656,24 +656,26 @@ public sealed class DocumentStore(
                 d.ModifiedAt,
                 db.Users.Where(u => u.Id == d.ModifiedByUserId).Select(u => u.DisplayName).FirstOrDefault(),
                 db.Users.Where(u => u.Id == d.CreatedByUserId).Select(u => u.DisplayName).FirstOrDefault(),
-                db.Users.Where(u => u.Id ==
-                    (db.ApprovalEvents
-                        .Where(e => e.DocumentId == d.Id && e.ByUserId != null
-                                    && (e.Action == Domain.Entities.Workflow.ApprovalAction.Approve
-                                        || e.Action == Domain.Entities.Workflow.ApprovalAction.ApproveStep)
-                                    && (!db.ApprovalEvents.Any(r => r.DocumentId == d.Id && r.At >= e.At
-                                        && (r.Action == Domain.Entities.Workflow.ApprovalAction.Reject
-                                            || r.Action == Domain.Entities.Workflow.ApprovalAction.Reopen
-                                            || r.Action == Domain.Entities.Workflow.ApprovalAction.Recall))))
-                        .OrderByDescending(e => e.At)
-                        .Select(e => e.ByUserId)
-                        .FirstOrDefault()
-                    ?? db.ApprovalStates
-                        .Where(a => a.DocumentId == d.Id && a.Status == DocumentStatus.Approved && a.ApprovedByUserId != null)
-                        .OrderByDescending(a => a.ApprovedAt)
-                        .Select(a => a.ApprovedByUserId)
-                        .FirstOrDefault()))
-                .Select(u => u.DisplayName).FirstOrDefault(),
+                // perf-doc-list-load: the approver is found first and the name is read by its id. As one condition
+                // `u.Id == (event ?? state)` it was evaluated for every user of the system in every row (25 of 28 thousand
+                // reads of this query). An event decides even when its user no longer exists, hence an object, not a name.
+                db.ApprovalEvents
+                    .Where(e => e.DocumentId == d.Id && e.ByUserId != null
+                                && (e.Action == Domain.Entities.Workflow.ApprovalAction.Approve
+                                    || e.Action == Domain.Entities.Workflow.ApprovalAction.ApproveStep)
+                                && (!db.ApprovalEvents.Any(r => r.DocumentId == d.Id && r.At >= e.At
+                                    && (r.Action == Domain.Entities.Workflow.ApprovalAction.Reject
+                                        || r.Action == Domain.Entities.Workflow.ApprovalAction.Reopen
+                                        || r.Action == Domain.Entities.Workflow.ApprovalAction.Recall))))
+                    .OrderByDescending(e => e.At)
+                    .Select(e => new ApproverRow(
+                        e.ByUserId, db.Users.Where(u => u.Id == e.ByUserId).Select(u => u.DisplayName).FirstOrDefault()))
+                    .FirstOrDefault(),
+                db.ApprovalStates
+                    .Where(a => a.DocumentId == d.Id && a.Status == DocumentStatus.Approved && a.ApprovedByUserId != null)
+                    .OrderByDescending(a => a.ApprovedAt)
+                    .Select(a => db.Users.Where(u => u.Id == a.ApprovedByUserId).Select(u => u.DisplayName).FirstOrDefault())
+                    .FirstOrDefault(),
                 // AN-63: періодичність проєкту - скалярний підзапит у тому самому запиті сторінки (запитів не додається).
                 db.Projects.Where(p => p.Id == d.ProjectId).Select(p => (PeriodKind?)p.PeriodKind).FirstOrDefault(),
                 // ✎ D-450: ідентифікатор власника поруч з іменем, тим самим розкриттям (звуженому читачеві `For` знімає обидва).
@@ -778,7 +780,7 @@ public sealed class DocumentStore(
                 d.Id, d.ProjectId, d.BusinessKey, d.CreatedAt, d.SheetCount, ToStateMap(sheets), d.NameL10n,
                 d.ModifiedAt, d.ModifiedByDisplayName, findings?.ErrorCount, findings?.WarningCount,
                 late.Contains(d.Id), sheets, includedByDocument.GetValueOrDefault(d.Id), d.OwnerDisplayName,
-                d.ApproverDisplayName,
+                d.EventApprover is { } approver ? approver.DisplayName : d.StateApproverDisplayName,
                 staleByDocument is null ? null : staleByDocument.ContainsKey(d.Id),
                 staleByDocument?.GetValueOrDefault(d.Id),
                 PeriodKind: d.ProjectPeriodKind?.ToString(),
@@ -3062,9 +3064,13 @@ public sealed class DocumentStore(
     private sealed record DocumentRow(
         long Id, int ProjectId, string BusinessKey, DateTime CreatedAt, int SheetCount,
         Domain.ValueObjects.LocalizedText? NameL10n, DateTime ModifiedAt, string? ModifiedByDisplayName,
-        string? OwnerDisplayName, string? ApproverDisplayName, PeriodKind? ProjectPeriodKind, int OwnerUserId,
+        string? OwnerDisplayName, ApproverRow? EventApprover, string? StateApproverDisplayName,
+        PeriodKind? ProjectPeriodKind, int OwnerUserId,
         string? TemplateVersion, TemplateLayout? Layout, bool MultiVersion = false, bool WorkflowNone = false,
         int? TemplateId = null, string? TemplateCode = null);
+
+    /// <summary>Who made the latest approval event that nothing took back, and the display name, if the user exists.</summary>
+    private sealed record ApproverRow(int? UserId, string? DisplayName);
 
     /// <summary>Стеля кількості правил складу в одній версії.</summary>
     private const int MaxRules = 500;

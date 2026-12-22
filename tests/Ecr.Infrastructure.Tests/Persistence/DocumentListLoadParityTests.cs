@@ -88,6 +88,7 @@ public sealed class DocumentListLoadParityTests(SqlServerFixture sql)
         Assert.Equal(["Draft", "Submitted", "Approved"], after[w.Moved].Sheets!.Select(s => s.State));
         Assert.StartsWith("Three ", before[w.Moved].ApproverDisplayName, StringComparison.Ordinal);
         Assert.StartsWith("Two ", before[w.Reopened].ApproverDisplayName, StringComparison.Ordinal);
+        Assert.Null(before[w.OtherOne].ApproverDisplayName);
         Assert.Equal(("None", "Draft"), (before[w.NoApproval].WorkflowMode, before[w.NoApproval].Sheets!.Single().State));
 
         // No sheet of the document is in the version of the period: the composition stays as it is.

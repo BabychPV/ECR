@@ -191,6 +191,9 @@ internal sealed class DocumentListLoadWorld
         Event(db, w.Reopened, a1.Id, ApprovalAction.Approve, w.UserOne, 1);
         Event(db, w.Reopened, a1.Id, ApprovalAction.Reopen, w.UserOne, 2);
 
+        // This event decides although its user does not exist: no name, not the approver of the state above.
+        Event(db, w.OtherOne, a1.Id, ApprovalAction.Approve, int.MaxValue, 1);
+
         foreach (var (document, code) in new[] { (w.Moved, a1.Code), (w.OtherOne, a1.Code) })
         {
             var assignment = new EditAssignment(

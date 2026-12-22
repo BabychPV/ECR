@@ -61,7 +61,7 @@ public sealed class DocumentListLoadCeilingTests(SqlServerFixture sql, ITestOutp
         var numbers = $"small {small}; more versions {versions}; more sheets {both}; more users {users}";
 
         Assert.True(small.Commands == versions.Commands && small.Commands == both.Commands && small.Commands == users.Commands, numbers);
-        Assert.True(small.Commands <= CommandsBefore + 1, numbers);
+        Assert.True(small.Commands <= CommandsBefore, numbers);
         Assert.True(both.FunctionCalls <= 20, numbers);
         Assert.True(versions.Reads <= small.Reads * 1.1, numbers);
         Assert.True(both.Reads <= small.Reads * 1.1, numbers);
