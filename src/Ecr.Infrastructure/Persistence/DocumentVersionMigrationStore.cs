@@ -400,6 +400,7 @@ public sealed partial class DocumentVersionMigrationStore(
                   AND  EXISTS (SELECT 1 FROM aud.RowChange rc
                                WHERE  rc.DocumentId = d.Id AND rc.PeriodKey = p.PeriodKey
                                  AND  rc.ChangedAt >= {since} AND rc.Origin = {CellChangeOrigins.VersionMigration})
+                ORDER BY d.Id, p.PeriodKey
                 """)
             .ToListAsync(ct)
             .ConfigureAwait(false);
@@ -903,7 +904,7 @@ public sealed partial class DocumentVersionMigrationStore(
         var headers = JsonSerializer.Serialize(plan.HeaderFields.Select(p => new { o = p.Key, n = p.Value }));
         var newRows = JsonSerializer.Serialize(plan.NewRows.Select(r => new { t = r.TargetTableDefId, d = r.TargetRowDefId, k = r.RowKey, s = r.Ordinal }));
 
-        // Months whose added rows are journalled (NewRowsJournalSql); null - every month.
+        // Months whose added rows are journalled (NewRowsJournalSql, which adds a draft project itself); null - every month.
         var addedRowMonths = plan.AddedRowMonths is { } addedIn
             ? JsonSerializer.Serialize(addedIn.Select(t => new { d = t.DocumentId, p = t.PeriodKey.Value }))
             : null;
@@ -2363,6 +2364,9 @@ public sealed partial class DocumentVersionMigrationStore(
         -- transaction (Action 2 = Deleted, system user 0): the results of the document x period are stale until the next
         -- recalculation. OUTPUT cannot target aud.RowChange directly (it has a CHECK constraint), hence the table variable.
         -- A row that was already deleted (the UPDATE touches it again, e.g. on a resumed migration) is not journalled twice.
+        -- Only a row the current run has a result of: a removed row never holds a value (the plan refuses, dataLoss), and an
+        -- empty row nobody calculated changes no number (coordinator decision, #1449). A result without TableInstanceId was
+        -- recorded before D-401. Seeks on IX_CalculationResult_DocRun down to the table instance, not a read of the document.
         -- The table is the one of the target version (when it has one): the submit gate asks about the current version.
         INSERT aud.RowChange (ChangedAt, DocumentId, PeriodKey, TableInstanceId, TableDefId, TableRowId, RowKey,
                               Action, ChangedByUserId, Origin, CorrelationId)
@@ -2371,7 +2375,20 @@ public sealed partial class DocumentVersionMigrationStore(
         FROM   @removedRows x
         JOIN   doc.TableInstance ti ON ti.PeriodKey = x.PeriodKey AND ti.Id = x.TableInstanceId
         LEFT JOIN @tableMap t ON t.o = x.TableDefId
-        WHERE  x.WasDeleted = 0;
+        WHERE  x.WasDeleted = 0
+          AND  EXISTS (SELECT 1
+                       FROM   calc.CalculationRun run
+                       WHERE  run.ProjectId = @projectId AND run.PeriodKey = x.PeriodKey AND run.Status = N'Current'
+                         AND  (run.DocumentId = ti.DocumentId OR run.DocumentId IS NULL)
+                         AND  (EXISTS (SELECT 1 FROM calc.CalculationResult res
+                                       WHERE  res.PeriodKey = x.PeriodKey AND res.DocumentId = ti.DocumentId
+                                         AND  res.CalculationRunId = run.Id AND res.Kind IN (0, 1)
+                                         AND  res.TableInstanceId = x.TableInstanceId AND res.SourceRowKey = x.RowKey)
+                               OR EXISTS (SELECT 1 FROM calc.CalculationResult res
+                                          WHERE  res.PeriodKey = x.PeriodKey AND res.DocumentId = ti.DocumentId
+                                            AND  res.CalculationRunId = run.Id AND res.Kind IN (0, 1)
+                                            AND  res.TableInstanceId IS NULL AND res.SourceRowKey = x.RowKey)))
+        OPTION (MAXDOP 1, RECOMPILE);
 
         -- Watermark відновлення: остання виконана межа (період, TableRowId) - у ТІЙ САМІЙ транзакції, що й діапазон.
         -- Рядок проєкту тут не заблоковано (зовнішньої транзакції в важкій частині немає); без маркера - нічого не пише.
@@ -2976,9 +2993,13 @@ public sealed partial class DocumentVersionMigrationStore(
     /// Added, system user 0): a formula or a methodology that reads the whole table (count, sum over column defaults) changes its
     /// result with a new row even when no formula text changed. Only in the months a recalculation may write
     /// (<see cref="VersionMigrationPlan.AddedRowMonths"/>): an empty template row does not mark a closed or approved month. There
-    /// the row gets no journal entry; the migration itself stays in the security log.
+    /// the row gets no journal entry; the migration itself stays in the security log. A draft project is marked in every month,
+    /// although nothing is queued before the activation: an old number must not look current until then.
     /// </summary>
     private const string NewRowsJournalSql = $$"""
+
+        DECLARE @journalMonths TABLE (d bigint NOT NULL, p int NOT NULL, PRIMARY KEY (d, p));
+        INSERT @journalMonths (d, p) SELECT DISTINCT d, p FROM OPENJSON(@addedRowMonths) WITH (d bigint, p int);
 
         INSERT aud.RowChange (ChangedAt, DocumentId, PeriodKey, TableInstanceId, TableDefId, TableRowId, RowKey,
                               Action, ChangedByUserId, Origin, CorrelationId)
@@ -2987,7 +3008,8 @@ public sealed partial class DocumentVersionMigrationStore(
         FROM   @addedRows x
         JOIN   doc.TableInstance ti ON ti.PeriodKey = x.PeriodKey AND ti.Id = x.TableInstanceId
         WHERE  @addedRowMonths IS NULL
-           OR  EXISTS (SELECT 1 FROM OPENJSON(@addedRowMonths) WITH (d bigint, p int) m WHERE m.d = ti.DocumentId AND m.p = x.PeriodKey);
+           OR  EXISTS (SELECT 1 FROM doc.Project pr WHERE pr.Id = @projectId AND pr.Status = 0)   -- 0 = ProjectStatus.Draft
+           OR  EXISTS (SELECT 1 FROM @journalMonths m WHERE m.d = ti.DocumentId AND m.p = x.PeriodKey);
         """;
 
     /// <summary>5. Шапка.</summary>

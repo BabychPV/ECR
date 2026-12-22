@@ -225,6 +225,26 @@ public sealed partial class DocumentStaleResultsStoreTests
     /// </summary>
     private async Task<long> ResultRowsReadAsync(CapturedCommand captured)
     {
+        var plan = await ActualPlanAsync(captured);
+        XNamespace ns = "http://schemas.microsoft.com/sqlserver/2004/07/showplan";
+        var operators = XDocument.Parse(plan).Descendants(ns + "RelOp")
+            .Where(op => op.Elements().Any(e => e.Elements(ns + "Object")
+                .Any(o => (string?)o.Attribute("Table") == "[CalculationResult]")))
+            .ToList();
+        if (operators.Count == 0)
+        {
+            throw new InvalidOperationException("У фактичному плані немає доступу до CalculationResult:" + Environment.NewLine + plan);
+        }
+
+        return operators
+            .SelectMany(op => op.Elements(ns + "RunTimeInformation").Elements(ns + "RunTimeCountersPerThread"))
+            .Sum(t => long.Parse(
+                (string?)t.Attribute("ActualRowsRead") ?? (string?)t.Attribute("ActualRows") ?? "0", CultureInfo.InvariantCulture));
+    }
+
+    /// <summary>Actual plan (showplan XML) of a captured command, run on its own connection with <c>SET STATISTICS XML ON</c>.</summary>
+    private async Task<string> ActualPlanAsync(CapturedCommand captured)
+    {
         await using var connection = new SqlConnection(sql.ConnectionString);
         await connection.OpenAsync();
         await using (var setup = connection.CreateCommand())
@@ -257,20 +277,7 @@ public sealed partial class DocumentStaleResultsStoreTests
         }
 
         Assert.NotNull(plan);
-        XNamespace ns = "http://schemas.microsoft.com/sqlserver/2004/07/showplan";
-        var operators = XDocument.Parse(plan).Descendants(ns + "RelOp")
-            .Where(op => op.Elements().Any(e => e.Elements(ns + "Object")
-                .Any(o => (string?)o.Attribute("Table") == "[CalculationResult]")))
-            .ToList();
-        if (operators.Count == 0)
-        {
-            throw new InvalidOperationException("У фактичному плані немає доступу до CalculationResult:" + Environment.NewLine + plan);
-        }
-
-        return operators
-            .SelectMany(op => op.Elements(ns + "RunTimeInformation").Elements(ns + "RunTimeCountersPerThread"))
-            .Sum(t => long.Parse(
-                (string?)t.Attribute("ActualRowsRead") ?? (string?)t.Attribute("ActualRows") ?? "0", CultureInfo.InvariantCulture));
+        return plan;
     }
 
     /// <summary>Захоплена команда: текст і копії параметрів.</summary>

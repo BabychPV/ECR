@@ -1,6 +1,7 @@
 // src/Ecr.Application/Projects/ProjectWindowHandlers.cs
 using System.Globalization;
 using System.Text.Json;
+using Ecr.Application.Calculations;
 using Ecr.Application.Common;
 using Ecr.Application.Errors;
 using Ecr.Application.Periods;
@@ -328,6 +329,16 @@ public sealed class ChangeProjectWindowHandler(
                 throw ProjectWindowPlan.Wider(plan.WiderTemplates);
             }
 
+            // Months only an open window makes recalculable: closed (also when the state job is late) while the window is over.
+            var (before, window) = await RecalculationWritePolicy
+                .WindowOfAsync(project, windowResolver, windowDefaults, now, innerCt).ConfigureAwait(false);
+            List<int> locked = before == RecalculationWindowState.Open
+                ? []
+                : [.. project.Periods
+                    .Where(p => p.State == PeriodState.Closed
+                                || PeriodStateCatchUp.TargetState(p, now, window.PeriodGrace) == PeriodState.Closed)
+                    .Select(p => p.PeriodKeyValue)];
+
             var old = project.WindowOffsetDays;
             project.ChangeWindowOffset(offsetDays);
             windows.AddChange(new ProjectWindowChange(project.Id, old, offsetDays, trimmed, profile.UserId, now));
@@ -367,7 +378,11 @@ public sealed class ChangeProjectWindowHandler(
             toRecalculate = PeriodStateCatchUp.ToRecalculate(advanced);
 
             await uow.SaveChangesAsync(innerCt).ConfigureAwait(false);
-            migrated = unlocked is null ? [] : await unlocked.MarkAsync(new UnlockedMonths(projectId), innerCt).ConfigureAwait(false);
+            var (after, _) = await RecalculationWritePolicy
+                .WindowOfAsync(project, windowResolver, windowDefaults, now, innerCt).ConfigureAwait(false);
+            migrated = unlocked is null || locked.Count == 0 || after != RecalculationWindowState.Open
+                ? []
+                : await unlocked.MarkAsync(new UnlockedMonths(projectId, PeriodKeys: locked), innerCt).ConfigureAwait(false);
 
             result = new ProjectWindowChangeResult(
                 plan.Proposed,

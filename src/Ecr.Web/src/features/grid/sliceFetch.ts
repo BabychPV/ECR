@@ -28,6 +28,7 @@ export function expandCompactSlice(compact: CompactTableSliceDto): TableSliceDto
       isOrphaned: row.x ?? false,
       style: row.s ?? null,
       defaults: row.d ?? null,
+      ...(row.p == null ? {} : { parentRowKey: row.p }),
     };
   });
 
@@ -105,6 +106,7 @@ export function compactSlice(slice: TableSliceDto): CompactTableSliceDto {
       ...(row.isOrphaned === true ? { x: true } : {}),
       ...(row.style == null ? {} : { s: row.style }),
       ...(row.defaults == null ? {} : { d: row.defaults }),
+      ...(row.parentRowKey == null ? {} : { p: row.parentRowKey }),
     };
   });
 

@@ -90,6 +90,34 @@ describe('tableQuery perf: 6 500 × 62', () => {
     }
   });
 
+  it('nested groups (depth 3 via parentRowKey): filter + sort p95 within the same budget', () => {
+    // Same 6 500 rows: every 130th a root group, every 26th a nested group, every 13th a group at depth 3, the rest items.
+    let root = '';
+    let mid = '';
+    let leaf = '';
+    const rows = data.rows.map((row, n) => {
+      if (n % 130 === 0) return { ...row, rowKind: 'Group', parentRowKey: null, rowKey: (root = mid = leaf = row.rowKey) };
+      if (n % 26 === 0) return { ...row, rowKind: 'Group', parentRowKey: root, rowKey: (mid = leaf = row.rowKey) };
+      if (n % 13 === 0) return { ...row, rowKind: 'Group', parentRowKey: mid, rowKey: (leaf = row.rowKey) };
+      return { ...row, parentRowKey: leaf };
+    }) as unknown as RowDto[];
+    const tree = { ...data, rows };
+    applyQuery(tree, q);
+    const times: number[] = [];
+    let groups = 0;
+    for (let i = 0; i < 40; i++) {
+      const t0 = performance.now();
+      groups = applyQuery(tree, q).groups.size;
+      times.push(performance.now() - t0);
+    }
+    const { median, p95, worst } = stats(times);
+    process.stdout.write(
+      `[perf] 6500x62 nested depth 3 filter(3)+sort(2): median ${median.toFixed(1)} ms, p95 ${p95.toFixed(1)} ms, worst ${worst.toFixed(1)} ms, groups ${groups}` + '\n',
+    );
+    expect(groups).toBe(500);
+    expect(p95).toBeLessThanOrEqual(150);
+  });
+
   it('пам\'ять не росте при багатьох повторних застосуваннях', () => {
     applyQuery(data, q);
     globalThis.gc?.();

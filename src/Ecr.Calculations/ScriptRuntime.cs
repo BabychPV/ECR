@@ -238,8 +238,9 @@ public sealed class ScriptRuntime
         var snapshot = await _data.Metadata.GetAsync(reference.TemplateVersionId, ct).ConfigureAwait(false);
 
         var tableCode = TableCodeOf(snapshot, reference.TableDefId);
-        var columns = snapshot.ColumnsById.Values
-            .Where(c => c.TableDefId == reference.TableDefId && !c.IsDeleted)
+        var structure = TemplateStructureIndex.For(snapshot);
+        var columns = structure.Columns(reference.TableDefId)
+            .Where(c => !c.IsDeleted)
             .ToList();
 
         var codes = new HashSet<string>(columns.Select(c => c.Code), StringComparer.OrdinalIgnoreCase);
@@ -267,17 +268,13 @@ public sealed class ScriptRuntime
             }
         }
 
-        var table = snapshot.Sheets.SelectMany(sheet => sheet.Tables).FirstOrDefault(t => t.Id == reference.TableDefId);
+        var table = structure.Table(reference.TableDefId);
         var calculated = await LoadCalculatedAsync(reference, table, columns, ct).ConfigureAwait(false);
         return new InstanceData(reference, tableCode, codes, months, calculated);
     }
 
     internal static string TableCodeOf(TemplateVersionSnapshot snapshot, int tableDefId)
-        => snapshot.Sheets
-               .SelectMany(s => s.Tables)
-               .FirstOrDefault(t => t.Id == tableDefId)
-               ?.Code
-           ?? string.Empty;
+        => TemplateStructureIndex.For(snapshot).Table(tableDefId)?.Code ?? string.Empty;
 
     private bool IsWanted(string columnCode)
         => _wantedNames.Contains(columnCode)

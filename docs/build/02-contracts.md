@@ -2621,7 +2621,7 @@ public static class PeriodOpenedRecalculationTrigger
 
 #### `IUnlockedMonthRecalculation`
 
-fx-reopen-after-version-migration: a month that becomes recalculable again (a sheet returned to work, a changed project window, a project returned from the archive, an activated draft) and whose last calculation is older than its last template version migration is marked out of date and queued. `MarkAsync` runs in the transaction that opens the months: it journals the rows added since and, when the queue is in the database (`ICalculationTrigger.EnlistsInCallerTransaction`), queues the jobs there and returns nothing. `EnqueueAsync` runs first after the commit for the in-memory queue; a failure is logged, not thrown.
+fx-reopen-after-version-migration: a month that becomes recalculable again (a sheet returned to work, a project window that was over and is open again, a project returned from the archive, an activated draft) and whose last calculation of the whole document (`ModuleProfile.InputsScope` = `doc`; a run of one sheet or without a recorded scope does not count) is older than its last template version migration is marked out of date and queued. `MarkAsync` runs in the transaction that opens the months: it journals the rows added since and, when the queue is in the database (`ICalculationTrigger.EnlistsInCallerTransaction`), queues the jobs there and returns nothing. `EnqueueAsync` runs first after the commit for the in-memory queue; a failure is logged, not thrown.
 
 ```csharp
 public interface IUnlockedMonthRecalculation
@@ -2631,7 +2631,10 @@ public interface IUnlockedMonthRecalculation
     public Task EnqueueAsync(IReadOnlyCollection<CalculationTarget> targets, CancellationToken ct);
 }
 
-public sealed record UnlockedMonths(int ProjectId, long? DocumentId = null, int? PeriodKey = null, DateTime? CalculatedNotAfter = null);
+public sealed record UnlockedMonths(
+    int ProjectId, long? DocumentId = null, IReadOnlyCollection<int>? PeriodKeys = null, ReturnedSheet? Returned = null);
+
+public sealed record ReturnedSheet(int SheetDefId, DateTime ApprovedAt);
 ```
 
 #### `ICollectionScheduleStore`
@@ -5069,7 +5072,7 @@ public sealed class NotFoundException(string errorCode, string message)
 | `ECR-DOC-0422` | 422 | склад документа порушує `SheetGroupRule` |
 | `ECR-ROW-0404` | 404 | рядок не знайдено |
 | `ECR-ROW-0409` | 409 | рядок із таким `RowKey` уже існує в цьому екземплярі |
-| `ECR-CELL-0409` | 409 | конфлікт `baseVersion`; у `Extensions2.conflicts` — перелік |
+| `ECR-CELL-0409` | 409 | конфлікт `baseVersion`; у `Extensions2.conflicts` — перелік. ✎ 2026-12-22: комірка, що лежить у рядку ІНШОГО місяця (місячна колонка, спільна колонка року), звіряється за значенням, яке бачила людина, — `cells[].expected: { value }` у `PATCH …/cells` і `PUT …/permit-history/splits` (сире значення зрізу, `null` — було порожньо): інше збережене значення — той самий конфлікт; без `expected` така комірка відхиляється (`err.ECR-CELL-0409.reloadPage`, без `conflicts`). Для решти комірок вирішує версія рядка, `expected` необов'язкове. Лише `UserEdit`: імпорт та інтеграція — без змін |
 | `ECR-CELL-0422` | 422 | значення не відповідає типу, обов'язковості або довіднику |
 | `ECR-CELL-4221` | 422 | спроба записати в обчислену комірку |
 | `ECR-CELL-4222` | 422 | значення поза межами реєстру або дії дозволу |

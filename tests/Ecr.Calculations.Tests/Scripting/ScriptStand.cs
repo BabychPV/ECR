@@ -125,6 +125,12 @@ internal sealed class ScriptStand
     /// <summary>✎ calc-pi-2b: збережені рядки довідкових потоків для <c>STREAMVALUE</c>; <c>null</c> — сховища немає.</summary>
     public ICalcSubjectReferenceRows? ReferenceRows { get; set; }
 
+    /// <summary>Replaces parts of the template snapshot before the stores hand it out (counting wrappers, deleted columns).</summary>
+    public Func<TemplateVersionSnapshot, TemplateVersionSnapshot>? SnapshotFilter { get; set; }
+
+    /// <summary>The input builder over the same stores as <see cref="Module"/> (after the module is built).</summary>
+    public CalculationInputBuilder InputBuilder => _inputBuilder!;
+
     public IReadOnlyList<StandTable> Tables => _tables;
 
     public StandTable Main => _tables[0];
@@ -488,11 +494,12 @@ internal sealed class ScriptStand
             sheet.AddTable(def);
         }
 
-        return new TemplateVersionSnapshot(
+        var snapshot = new TemplateVersionSnapshot(
             TemplateVersionId, 1, [sheet], columnsById, new Dictionary<(int, string), RowDef>())
         {
             MonthInputAliases = Aliases,
         };
+        return SnapshotFilter?.Invoke(snapshot) ?? snapshot;
     }
 
     /// <summary>Псевдоніми місячних входів (<c>cfg.MonthInputAlias</c>): (таблиця, місяць) → псевдоніми.</summary>
