@@ -304,6 +304,7 @@ public sealed partial class PatchCellsHandler(
         {
             await StepAsync(item, isolate, async () =>
             {
+                await EnsureRequiredValuesKeptAsync(item.Context, item.Request, item.Changes, previous, ct).ConfigureAwait(false);
                 await EnsureManualTextMatchesFormulaAsync(item.Context, item.Changes, previous, ct).ConfigureAwait(false);
                 await EnsureRegistryReferencesExistAsync(item.Context, item.Changes, previous, ct).ConfigureAwait(false);
                 await EnsurePermitValidityCoversDataAsync(item.Context, item.Changes, previous, ct).ConfigureAwait(false);
@@ -2672,18 +2673,7 @@ public sealed partial class PatchCellsHandler(
         var blocking = messages.Where(m => m.BlocksSave).ToList();
         if (blocking.Count > 0)
         {
-            throw new BusinessRuleException(
-                "ECR-CELL-0422",
-                $"Валідація відхилила запис: комірок із помилкою — {blocking.Count}.",
-                new Dictionary<string, object?>
-                {
-                    ["messageKey"] = "err.ECR-CELL-0422.validationBlocked",
-                    ["cellCount"] = blocking.Count.ToString(System.Globalization.CultureInfo.InvariantCulture),
-                    ["cells"] = blocking
-                        .Where(visible)
-                        .Select(m => new { m.RowKey, m.ColumnCode, m.RuleCode, m.Message })
-                        .ToList(),
-                });
+            throw ValidationBlocked(blocking, visible);
         }
 
         var blockingRequiredInputs = requiredInputMessages.Where(m => m.BlocksSave).ToList();
@@ -4626,6 +4616,69 @@ public sealed partial class PatchCellsHandler(
 
         return messages;
     }
+
+    /// <summary>The refusal of a save by the checks of its cells: one answer that names every refused cell.</summary>
+    private static BusinessRuleException ValidationBlocked(
+        List<Validation.ValidationMessage> blocking, Func<Validation.ValidationMessage, bool> visible)
+        => new(
+            "ECR-CELL-0422",
+            $"Валідація відхилила запис: комірок із помилкою — {blocking.Count}.",
+            new Dictionary<string, object?>
+            {
+                ["messageKey"] = "err.ECR-CELL-0422.validationBlocked",
+                ["cellCount"] = blocking.Count.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                ["cells"] = blocking
+                    .Where(visible)
+                    .Select(m => new { m.RowKey, m.ColumnCode, m.RuleCode, m.Message })
+                    .ToList(),
+            });
+
+    /// <summary>
+    /// fx-clear-required-cell: a stored value of a required column may be replaced, not removed, whatever empty is sent as: an
+    /// explicit empty is refused by the check of the column itself, a deletion and a blank text are refused here.
+    /// </summary>
+    /// <remarks>
+    /// A cell that has no value yet may stay without one: a row may be unfinished while it is being filled in, and submitting
+    /// the sheet checks it. A manual value over a formula may be removed, the formula takes its place. An integration keeps its
+    /// behaviour: a source that has no value any more removes the cell.
+    /// </remarks>
+    private async Task EnsureRequiredValuesKeptAsync(
+        RequestContext context, PatchCellsRequest request, CellChangeLists changes,
+        IReadOnlyDictionary<CellAddress, CellValueData> previous, CancellationToken ct)
+    {
+        if (context.Profile.IsIntegrationWriter)
+        {
+            return;
+        }
+
+        var blocking = new List<Validation.ValidationMessage>();
+        foreach (var address in changes.Deletes.Concat(changes.Upserts.Where(u => IsBlankText(u.Value)).Select(u => u.Address)))
+        {
+            if (!context.Snapshot.ColumnsById.TryGetValue(address.ColumnDefId, out var column)
+                || !column.IsRequired || column.IsComputed
+                || !previous.TryGetValue(address, out var stored) || stored.IsEmpty || IsBlankText(stored))
+            {
+                continue;
+            }
+
+            var rowKey = changes.RowKeyById.GetValueOrDefault(address.TableRowId);
+            blocking.AddRange(validation
+                .ValidateCell(
+                    column, CellValueData.Empty, [], new Dictionary<string, Ecr.Expressions.Evaluation.ExpressionValue>(),
+                    currentUser.Language, null, false)
+                .Where(m => m.BlocksSave)
+                .Select(m => m with { RowKey = rowKey }));
+        }
+
+        if (blocking.Count > 0)
+        {
+            throw ValidationBlocked(
+                blocking, await VisibleMessagesFilterAsync(context, request, blocking, ct).ConfigureAwait(false));
+        }
+    }
+
+    private static bool IsBlankText(CellValueData value)
+        => value.ValueString is { } text && string.IsNullOrWhiteSpace(text);
 
     /// <summary>Значення рядка з самого запиту — без звернення до сховища.</summary>
     /// <remarks>
