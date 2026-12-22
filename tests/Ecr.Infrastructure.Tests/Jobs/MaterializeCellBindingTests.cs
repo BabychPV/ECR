@@ -338,12 +338,12 @@ public sealed class MaterializeCellBindingTests(SqlServerFixture sql)
         }
 
         var targets = await MaterializationTargets.FindAsync(
-            stand.Db, stand.EntityId, stand.Chain.ProjectId, null, null, null, 200, CancellationToken.None);
+            stand.Db, stand.EntityId, stand.Chain.ProjectId, null, null, null, CancellationToken.None);
 
         // Заведення екземплярів із гілкою прив'язок перекладається в SQL (нічого не бракує — нічого й не заводить).
         await MaterializationTargets.EnsureInstancesAsync(
             stand.Db, new RowStore(stand.Db, new BulkCellLoader(sql.ConnectionString, 1000), new TestClock(AfterAll)),
-            stand.EntityId, stand.Chain.ProjectId, null, null, null, 10, CancellationToken.None);
+            stand.EntityId, stand.Chain.ProjectId, null, null, null, CancellationToken.None);
 
         var bound = targets.Where(t => t.HasBindings).ToList();
         if (bound.Count == 1)

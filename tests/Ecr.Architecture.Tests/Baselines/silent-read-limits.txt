@@ -6,39 +6,6 @@
 # A limit that is gone takes its row (or its count) with it in the same change; the test is red otherwise.
 # A new limit: read "limit + 1" and refuse or say so; it needs no row here.
 calculation|src/Ecr.Infrastructure/Persistence/CalculationBindingStore.cs|Take(MaxBindings)|7|bindings of a methodology or a template version; also publication; #1484 removes them
-publication|src/Ecr.Infrastructure/Persistence/DocumentStore.cs|Take(MaxRules)|2|composition rules and grouped sheets of a template version
-publication|src/Ecr.Infrastructure/Persistence/DocumentStore.cs|Take(MaxSheets)|1|composition rules and grouped sheets of a template version
-publication|src/Ecr.Infrastructure/Persistence/MethodologyDraftStore.cs|Take(MaxChildren)|9|content of a draft copied to a new version and edited
-publication|src/Ecr.Infrastructure/Persistence/MethodologyStore.cs|Take(MaxTestCases)|1|test cases checked before a methodology is published
-publication|src/Ecr.Infrastructure/Persistence/ScriptMigrationStore.cs|Take(Max)|1|versions that import a library, checked when a methodology moves to a script
-export|src/Ecr.Infrastructure/Persistence/ReportDatasetStore.cs|Take(MaxCalcSubjects)|1|report data sets and calculation subjects; published ones are built from this list
-export|src/Ecr.Infrastructure/Persistence/ReportDatasetStore.cs|Take(MaxHistoryColumns)|1|history of the source tables used to build a report data set
-export|src/Ecr.Infrastructure/Persistence/ReportDatasetStore.cs|Take(MaxHistoryTables)|1|history of the source tables used to build a report data set
-export|src/Ecr.Infrastructure/Persistence/ReportDatasetStore.cs|Take(MaxHistoryVersions)|1|history of the source tables used to build a report data set
-export|src/Ecr.Infrastructure/Persistence/ReportDatasetStore.cs|Take(MaxListed)|2|report data sets and calculation subjects; published ones are built from this list
-export|src/Ecr.Infrastructure/Persistence/ReportDatasetStore.cs|Take(MaxRenames)|1|history of the source tables used to build a report data set
-check|src/Ecr.Infrastructure/Jobs/AbandonedWorkSweeper.cs|Take(MaxLiveCodes)|1|codes of live jobs; a job beyond the limit could be taken for abandoned
-check|src/Ecr.Infrastructure/Jobs/ArchiveTamperCheck.cs|Take(MaxRuns)|1|findings or periods of one pass
-check|src/Ecr.Infrastructure/Jobs/CalculationConsistencyChecks.cs|Take(MaxConfigRows)|15|input of the nightly checks; most of them report an incomplete pass
-check|src/Ecr.Infrastructure/Jobs/CalculationConsistencyChecks.cs|Take(MaxRowsPerDocumentPeriod)|6|input of the nightly checks; most of them report an incomplete pass
-check|src/Ecr.Infrastructure/Jobs/ConsistencyCheckJob.cs|Take(MaxIssues)|4|findings or periods of one pass
-check|src/Ecr.Infrastructure/Jobs/ConsistencyCheckJob.cs|Take(MaxPeriods)|1|findings or periods of one pass
-check|src/Ecr.Infrastructure/Jobs/PartitionCheckJob.cs|Take(MaxBoundaries)|1|findings or periods of one pass
-check|src/Ecr.Infrastructure/Jobs/ProjectRolloverJob.cs|Take(UnownedHistoryDepth)|1|journal rows searched for the last message
-check|src/Ecr.Infrastructure/Notifications/NotificationDispatchStore.cs|Take(MaxRules)|1|channels, roles and rules of notifications; who is told
-check|src/Ecr.Infrastructure/Notifications/NotificationDispatchStore.cs|Take(NotificationStore.MaxChannels)|1|channels, roles and rules of notifications; who is told
-check|src/Ecr.Infrastructure/Notifications/NotificationStore.cs|Take(MaxChannelRoles)|1|channels, roles and rules of notifications; who is told
-check|src/Ecr.Infrastructure/Notifications/NotificationStore.cs|Take(MaxChannels)|1|channels, roles and rules of notifications; who is told
-check|src/Ecr.Infrastructure/Notifications/NotificationStore.cs|Take(MaxRules)|1|channels, roles and rules of notifications; who is told
-check|src/Ecr.Infrastructure/Notifications/ProjectRolloverRecipientStore.cs|Take(MaxRows)|1|channels, roles and rules of notifications; who is told
-check|src/Ecr.Infrastructure/Persistence/DocumentDeletionStore.cs|Take(MaxStates)|1|approved or submitted periods that forbid a deletion
-check|src/Ecr.Infrastructure/Persistence/DocumentPurgeStore.cs|Take(1_000)|2|approved or submitted periods that forbid a deletion
-check|src/Ecr.Infrastructure/Persistence/OrphanScanner.cs|Take(MaxMonthColumns)|1|periods and month columns of the orphan check
-check|src/Ecr.Infrastructure/Persistence/OrphanScanner.cs|Take(MaxOpenPeriods)|1|periods and month columns of the orphan check
-check|src/Ecr.Infrastructure/Persistence/PeriodStore.cs|Take(MaxPolicies)|1|period policies of a project
-check|src/Ecr.Infrastructure/Persistence/ProjectPurgeStore.cs|Take(1_000)|2|approved or submitted periods that forbid a deletion
-check|src/Ecr.Infrastructure/Persistence/TemplateVersionStore.cs|Take(MaxDuplicateDocuments)|2|documents and projects named in a refusal
-check|src/Ecr.Infrastructure/Persistence/UnitStore.cs|Take(MaxRawPairs)|1|mapped paths searched for raw points that use a unit
 screen|src/Ecr.Adapters.PiAf/PiAfCatalogReader.cs|Take(MaxNodesPerLevel)|1|source catalogue shown while a mapping is set up
 screen|src/Ecr.Adapters.PiAf/PiSqlClientDataSource.cs|loop<MaxCatalogRows|2|source catalogue shown while a mapping is set up
 screen|src/Ecr.Adapters.PiAf/PiSqlClientObjects.cs|Take(MaxElementPaths)|1|source catalogue shown while a mapping is set up
@@ -107,8 +74,10 @@ screen|src/Ecr.Infrastructure/Persistence/MethodologyStore.cs|TOP(50)|1|registri
 screen|src/Ecr.Infrastructure/Persistence/MethodologyStore.cs|TOP(500)|1|publication history of a methodology, newest first
 screen|src/Ecr.Infrastructure/Persistence/MethodologyStore.cs|Take(50 * runs.Count)|1|registries named as changed after a run; the flag itself does not depend on the number
 screen|src/Ecr.Infrastructure/Persistence/MethodologyStore.cs|Take(50)|1|registries named as changed after a run; the flag itself does not depend on the number
+screen|src/Ecr.Infrastructure/Persistence/PeriodStore.cs|Take(MaxPolicies)|1|period policies offered as a choice
 screen|src/Ecr.Infrastructure/Persistence/RegistryDeletionStore.cs|Take(1000)|1|archived registries
 screen|src/Ecr.Infrastructure/Persistence/StyleCatalog.cs|Take(MaxStyles)|1|cell styles of a template version
+screen|src/Ecr.Infrastructure/Persistence/TemplateVersionStore.cs|Take(MaxDuplicateDocuments)|2|documents and projects named in a refusal
 told|src/Ecr.Adapters.Excel/ExcelImporter.cs|Take(MaxDeniedCellsShown)|1|examples in a message; the check itself reads everything
 told|src/Ecr.Adapters.PiAf/PiSqlClientCatalog.cs|break at MaxCatalogRows|1|the listing is marked as cut
 told|src/Ecr.Adapters.PiAf/PiSqlClientCatalog.cs|break at PiAfCatalogReader.MaxNodesPerLevel|2|the listing is marked as cut
@@ -151,7 +120,12 @@ told|src/Ecr.Application/Workflow/ReturnedSheets/ListMyReturnedSheetsHandler.cs|
 told|src/Ecr.Application/Workflow/SheetWorkflowNotifier.cs|Take(MaxCandidates)|1|recipients of one event; a cut is logged
 told|src/Ecr.Application/Workflow/SubmitSheetHandler.cs|Take(MaxRequiredInputMessages)|1|the answer has the total or a sign that it is cut
 told|src/Ecr.Infrastructure/Integration/PiAfNaeReader.cs|loop<MaxDepth|1|the listing is marked as incomplete
+told|src/Ecr.Infrastructure/Jobs/ArchiveTamperCheck.cs|Take(MaxRuns)|1|the pass is marked as incomplete
+told|src/Ecr.Infrastructure/Jobs/CalculationConsistencyChecks.cs|Take(MaxConfigRows)|8|a rule that reaches it is marked as incomplete and closes no old finding
 told|src/Ecr.Infrastructure/Jobs/CalculationConsistencyChecks.cs|Take(MaxRowFindingsPerDocumentPeriod)|1|findings named one by one; the rest is one finding with a number
+told|src/Ecr.Infrastructure/Jobs/CalculationConsistencyChecks.cs|Take(MaxRowsPerDocumentPeriod)|4|a rule that reaches it is marked as incomplete and closes no old finding
+told|src/Ecr.Infrastructure/Jobs/ConsistencyCheckJob.cs|Take(MaxIssues)|4|a rule that reaches it is marked as incomplete and closes no old finding
+told|src/Ecr.Infrastructure/Jobs/ConsistencyCheckJob.cs|Take(MaxPeriods)|1|a rule that reaches it is marked as incomplete and closes no old finding
 told|src/Ecr.Infrastructure/Jobs/DatasetRangeCheckJob.cs|Take(MaxRowsPerDataset)|1|rows of a data set in the journal; marked as cut
 told|src/Ecr.Infrastructure/Jobs/FlertCompositionSyncJob.cs|Take(FlertCompositionSyncJob.MaxListedIssues)|1|examples in a message with the number
 told|src/Ecr.Infrastructure/Jobs/PeriodStateJob.cs|Take(MaxDetailItems)|2|items kept in the details; the number is separate
@@ -186,12 +160,15 @@ bounded|src/Ecr.Domain/Services/CellWindowRule.cs|loop<MaxGap|1|months searched 
 bounded|src/Ecr.Infrastructure/Jobs/DbJobQueue.cs|Take(60)|1|characters of a code
 bounded|src/Ecr.Infrastructure/Jobs/EditAutoRecalculation.cs|Take(100)|1|months of one year
 bounded|src/Ecr.Infrastructure/Jobs/FormulaRecalculationJob.cs|loop<MaxPasses|1|more passes than the links of a chain times the months of a year
+bounded|src/Ecr.Infrastructure/Jobs/PartitionCheckJob.cs|Take(MaxBoundaries)|1|the newest boundaries are counted; two ahead are enough
+bounded|src/Ecr.Infrastructure/Jobs/ProjectRolloverJob.cs|Take(UnownedHistoryDepth)|1|the last message is in the newest journal rows; beyond them it is sent once more
 bounded|src/Ecr.Infrastructure/Jobs/QuartzJobScheduler.cs|loop<IntervalSamples|1|timing of a loop, not a read
 bounded|src/Ecr.Infrastructure/Jobs/RecalculationJob.Nightly.cs|Take(MaxPeriods * 4)|1|periods of one project: a year has twelve
 bounded|src/Ecr.Infrastructure/Jobs/RecalculationJob.cs|Take(MaxPeriods * Math.Max(1, documentIds.Count))|1|periods of one project: a year has twelve
 bounded|src/Ecr.Infrastructure/Jobs/RecalculationJob.cs|Take(MaxPeriods)|1|periods of one project: a year has twelve
 bounded|src/Ecr.Infrastructure/Jobs/RecalculationRevalidation.cs|Take(MaxMonths)|1|months of one document year
 bounded|src/Ecr.Infrastructure/Jobs/SourceCascadePendingGate.cs|loop<RegistryImpactRecalculationRequest.MaxHops|2|the cascade itself stops at the same link
+bounded|src/Ecr.Infrastructure/Notifications/ProjectRolloverRecipientStore.cs|Take(MaxRows)|1|at most 100 rows are accepted when the list is saved
 bounded|src/Ecr.Infrastructure/Persistence/ApprovalQueueStore.cs|Take(Domain.Entities.Documents.EditAssignment.MaxPerDocument * Math.Max(1, ids.Length))|1|the same limit is enforced when an assignment is saved
 bounded|src/Ecr.Infrastructure/Persistence/CellSourceBindingStore.cs|Take(MaxZonePairs)|1|time zone and state pairs; the rule needs to know whether there are two
 bounded|src/Ecr.Infrastructure/Persistence/DocumentCalcStatusStore.cs|Take(MaxActive)|1|live jobs of one document
@@ -208,6 +185,7 @@ bounded|src/Ecr.Infrastructure/Persistence/RowStore.cs|Take(MaxOrphanReport)|1|r
 bounded|src/Ecr.Infrastructure/Persistence/StaleResultsByIdsQuery.cs|TOP(2147483647)|1|the largest int: only keeps the order inside a subquery
 bounded|src/Ecr.Infrastructure/Persistence/StaleResultsMapCache.cs|Take(Math.Max(MaxIncremental, ids.Count) + 1)|1|one row for each document asked
 bounded|src/Ecr.Infrastructure/Persistence/StaleResultsYear.cs|Take(MaxPeriodsInYear)|1|period keys of one year: at most 99
+bounded|src/Ecr.Infrastructure/Persistence/UnitStore.cs|Take(MaxRawPairs)|1|beyond it the foreign key refuses the deletion
 bounded|src/Ecr.Worker/Isolation/WorkerSupervisor.cs|loop<Max.Ticks|1|timing of a loop, not a read
 batch|src/Ecr.Application/Calculations/Subjects/CalcSubjectSync/SyncProbe.cs|Take(map.Count - (MaxEntries * 3 / 4))|1|eviction from a cache
 batch|src/Ecr.Application/Integration/GapFinder.cs|break at MaxGaps|1|gaps collected in one go; the next look finds the rest

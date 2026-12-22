@@ -1274,7 +1274,6 @@ public sealed class DocumentStore(
             .AsNoTracking()
             .Where(r => r.TemplateVersionId == templateVersionId)
             .OrderBy(r => r.Id)
-            .Take(MaxRules)
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
@@ -1288,7 +1287,6 @@ public sealed class DocumentStore(
             .Where(s => s.TemplateVersionId == templateVersionId && s.SheetGroup != null)
             .OrderBy(s => s.Id)
             .Select(s => new { s.Id, s.SheetGroup })
-            .Take(MaxSheets)
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
@@ -1333,7 +1331,6 @@ public sealed class DocumentStore(
             .AsNoTracking()
             .Where(r => r.TemplateVersionId == templateVersionId)
             .OrderBy(r => r.Id)
-            .Take(MaxRules)
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
@@ -3090,9 +3087,6 @@ public sealed class DocumentStore(
 
     /// <summary>Who made the latest approval event that nothing took back, and the display name, if the user exists.</summary>
     private sealed record ApproverRow(int? UserId, string? DisplayName);
-
-    /// <summary>Стеля кількості правил складу в одній версії.</summary>
-    private const int MaxRules = 500;
 
     /// <summary>Стеля кількості аркушів у версії; у чинному шаблоні їх 24.</summary>
     private const int MaxSheets = 500;

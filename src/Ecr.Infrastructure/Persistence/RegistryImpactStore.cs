@@ -37,7 +37,7 @@ public sealed class RegistryImpactStore(EcrDbContext db) : IRegistryImpactStore
         int registryDefId, IReadOnlyCollection<int>? projectIds, int take, CancellationToken ct)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(take);
-        var limit = Math.Min(take, IRegistryImpactStore.MaxRows);
+        int? limit = take == int.MaxValue ? null : take;
 
         if (projectIds is { Count: 0 })
         {

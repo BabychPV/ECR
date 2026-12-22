@@ -70,7 +70,6 @@ internal static class MaterializationTargets
     /// <param name="periodKeys">Лише ці періоди (разом із <paramref name="projectId"/>).</param>
     /// <param name="periodEndNotBefore">Грубий фільтр: період кінчається не раніше цієї дати.</param>
     /// <param name="periodStartNotAfter">Грубий фільтр: період починається не пізніше цієї дати.</param>
-    /// <param name="limit">Стеля пар «документ + період» за один виклик.</param>
     /// <param name="ct">Токен скасування.</param>
     /// <remarks>
     /// ⛔ RC14B P3-2: екземпляри (<c>doc.TableInstance</c>) створюються ліниво - першим читанням таблиць
@@ -88,7 +87,6 @@ internal static class MaterializationTargets
         IReadOnlyCollection<int>? periodKeys,
         DateOnly? periodEndNotBefore,
         DateOnly? periodStartNotAfter,
-        int limit,
         CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(db);
@@ -200,7 +198,6 @@ internal static class MaterializationTargets
                 .OrderBy(x => x.BeforeMappingVersion)
                 .ThenBy(x => x.PeriodKeyValue)
                 .ThenBy(x => x.DocumentId)
-                .Take(limit)
                 .ToListAsync(ct)
                 .ConfigureAwait(false);
 
@@ -255,7 +252,6 @@ internal static class MaterializationTargets
     /// <param name="periodKeys">Лише ці періоди (разом із <paramref name="projectId"/>).</param>
     /// <param name="periodEndNotBefore">Грубий фільтр: період кінчається не раніше цієї дати.</param>
     /// <param name="periodStartNotAfter">Грубий фільтр: період починається не пізніше цієї дати.</param>
-    /// <param name="limit">Стеля; найсвіжіші періоди першими.</param>
     /// <param name="ct">Токен скасування.</param>
     public static async Task<List<MaterializationTarget>> FindAsync(
         EcrDbContext db,
@@ -264,7 +260,6 @@ internal static class MaterializationTargets
         IReadOnlyCollection<int>? periodKeys,
         DateOnly? periodEndNotBefore,
         DateOnly? periodStartNotAfter,
-        int limit,
         CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(db);
@@ -367,14 +362,12 @@ internal static class MaterializationTargets
         // ⚠ Distinct: кілька мапінгів однієї сутності в одну таблицю — одна
         // задача на екземпляр, а не по задачі на мапінг.
         //
-        // ⚠ Найсвіжіші першими: за переповнення стелі відсікатися мають
-        // найстаріші періоди, а не поточний.
+        // The newest first: their jobs are enqueued, and so run, before the older ones.
         var rows = await query
             .Distinct()
             .OrderByDescending(x => x.PeriodKeyValue)
             .ThenBy(x => x.TableInstanceId)
             .ThenBy(x => x.SourceEntityId)
-            .Take(limit)
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
