@@ -25,6 +25,7 @@ import { notificationCloseButtonProps, showApiError, showDone } from '@/shared/u
 import { useDurationIndicator } from '@/shared/ui/useDurationIndicator';
 import { DurationProgress } from '@/shared/ui/DurationProgress';
 import { t } from '@/shared/i18n';
+import { ComparedValue } from '@/shared/ui/ComparedValue';
 import { useSettledAction } from '@/features/grid/settleEdits';
 import { localized } from '@/shared/i18n/localized';
 
@@ -395,8 +396,8 @@ export function ImportPanel({
                             <Table.Tr key={cell.columnCode}>
                               <Table.Td>{cell.columnCode}</Table.Td>
                               <Table.Td>{show(cell.excelCell)}</Table.Td>
-                              <Table.Td>{show(cell.theirs)}</Table.Td>
-                              <Table.Td>{show(cell.mine)}</Table.Td>
+                              <Table.Td><ComparedValue text={show(cell.theirs)} against={show(cell.mine)} /></Table.Td>
+                              <Table.Td><ComparedValue text={show(cell.mine)} against={show(cell.theirs)} /></Table.Td>
                             </Table.Tr>
                           ))}
                         </Table.Tbody>
@@ -472,8 +473,8 @@ export function ImportPanel({
                           <Table.Td>{tableOf(change)}</Table.Td>
                           <Table.Td>{change.rowKey}</Table.Td>
                           <Table.Td>{change.columnCode}</Table.Td>
-                          <Table.Td>{show(change.roundedFrom)}</Table.Td>
-                          <Table.Td>{show(change.newValue)}</Table.Td>
+                          <Table.Td><ComparedValue text={show(change.roundedFrom)} /></Table.Td>
+                          <Table.Td><ComparedValue text={show(change.newValue)} /></Table.Td>
                         </Table.Tr>
                       ))}
                     </Table.Tbody>
@@ -499,9 +500,9 @@ export function ImportPanel({
                       <Table.Td>{tableOf(change)}</Table.Td>
                       <Table.Td>{change.rowKey}</Table.Td>
                       <Table.Td>{change.columnCode}</Table.Td>
-                      <Table.Td>{show(change.oldValue)}</Table.Td>
+                      <Table.Td><ComparedValue text={show(change.oldValue)} against={show(change.newValue)} /></Table.Td>
                       <Table.Td>
-                        {show(change.newValue)}
+                        <ComparedValue text={show(change.newValue)} against={show(change.oldValue)} />
                         {isRounded(change) && (
                           // ⚠ The mark carries the number from the file as text, not only as
                           // a hint: a hint is read neither by a screen reader nor by

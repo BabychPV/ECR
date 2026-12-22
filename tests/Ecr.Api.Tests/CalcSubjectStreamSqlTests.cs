@@ -33,7 +33,7 @@ namespace Ecr.Api.Tests;
 /// <c>DeleteKeys</c> — червоніє <see cref="Синк_зберігає_рядки_раз_а_звірка_видаляє_зниклу_подію"/>.
 /// </remarks>
 [Collection("SqlServer")]
-public sealed class CalcSubjectStreamSqlTests(SqlServerFixture sql)
+public sealed partial class CalcSubjectStreamSqlTests(SqlServerFixture sql)
 {
     /// <summary>✎ integ-pi-sync-chunked: синк читає лише до «зараз + доба» — «зараз» після події пільгового вікна (10.01.2027).</summary>
     private static readonly DateTime Now = new(2027, 2, 1, 9, 0, 0, DateTimeKind.Utc);
@@ -54,7 +54,8 @@ public sealed class CalcSubjectStreamSqlTests(SqlServerFixture sql)
         var first = await SyncAsync(f);
 
         Assert.Equal(3, first.RowsUpserted);
-        Assert.Equal([202603, 202701], first.EnqueuedPeriods);
+        // ✎ fx-flert-sync-months-outside-project (AC-1): 202701 (the grace window) lies outside every project — not queued.
+        Assert.Equal([202603], first.EnqueuedPeriods);
         await using (var db = f.Builder.CreateContext())
         {
             Assert.Equal(3, await db.CalcSubjectSourceRows.CountAsync(r => r.CalcSubjectId == f.SubjectId));
@@ -82,6 +83,89 @@ public sealed class CalcSubjectStreamSqlTests(SqlServerFixture sql)
         await using var check = f.Builder.CreateContext();
         Assert.Equal(["E1", "E3"], await check.CalcSubjectSourceRows.Where(r => r.CalcSubjectId == f.SubjectId)
             .OrderBy(r => r.RowKey).Select(r => r.RowKey).ToListAsync());
+    }
+
+    /// <summary>
+    /// ✎ sync-months-outside-project (AC-1), the OLD stream rules (links are not enforced): a month outside every linked project stays
+    /// dirty; once a project of that year is linked, the next sync queues it, although the source rows did not change.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "sync-months-outside-project")]
+    public async Task Місяць_поза_проєктами_лишається_брудним_і_ставиться_коли_прив_язано_проєкт_його_року()
+    {
+        var f = await ArrangeAsync();
+        f.View.Rows = [Row("E1", Utc(2026, 3, 5), "North", 10m), Row("E3", Utc(2027, 1, 10), "North", 1m)];
+        Assert.Equal([202603], (await SyncAsync(f)).EnqueuedPeriods);
+        Assert.Equal([202701], await DirtyAsync(f));
+        Assert.Empty((await SyncAsync(f)).EnqueuedPeriods);
+        Assert.Equal([202701], await DirtyAsync(f));
+
+        var next = await LinkYear2027Async(f);
+        await using (var db = f.Builder.CreateContext())
+        {
+            Assert.NotEqual(StreamEnforcement.Enforced, await db.Projects.Where(p => p.Id == next).Select(p => p.StreamEnforcement).SingleAsync());
+        }
+
+        Assert.Equal([202701], (await SyncAsync(f)).EnqueuedPeriods);
+        Assert.Empty(await DirtyAsync(f));
+    }
+
+    /// <summary>
+    /// ✎ sync-months-outside-project: a stream with NO linked project (e.g. a shadow stream for the parity check) has no «outside» — all as
+    /// before: the sync queues its dirty months, a person can run it, nothing is marked, the approval is allowed.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "sync-months-outside-project")]
+    public async Task Потік_без_жодної_прив_язки_працює_як_раніше()
+    {
+        var f = await ArrangeAsync();
+        f.View.Rows = [Row("E1", Utc(2026, 3, 5), "North", 10m), Row("E3", Utc(2027, 1, 10), "North", 1m)];
+        await SyncAsync(f);
+        Assert.Equal([202701], await DirtyAsync(f));
+        await using (var db = f.Builder.CreateContext())
+        {
+            await db.CalcSubjectProjectFilters.Where(l => l.CalcSubjectId == f.SubjectId).ExecuteDeleteAsync();
+            await db.CalcSubjectProjects.Where(l => l.CalcSubjectId == f.SubjectId).ExecuteDeleteAsync();
+        }
+
+        Assert.Equal([202701], (await SyncAsync(f)).EnqueuedPeriods);
+        await using (var provider = Provider(f.View))
+        await using (var scope = provider.CreateAsyncScope())
+        await using (var db = f.Builder.CreateContext())
+        {
+            var jobs = Substitute.For<IBackgroundJobScheduler>();
+            await CalcSubjectMonthProbe
+                .Service(db, Now, scope.ServiceProvider.GetRequiredService<ICalcSubjectSyncStore>(), jobs)
+                .StartRunAsync(f.SubjectId, 202701, default);
+            await jobs.Received(1).EnqueueCoalescedAsync<ICalcSubjectStreamRunJob>(
+                CalcSubjectService.TargetKey(f.SubjectId, 202701), Arg.Any<object>(), Arg.Any<CancellationToken>(), Arg.Any<int?>());
+        }
+
+        await RunAsync(f, 202701);
+
+        // Even a month left dirty (a job that could not be queued) is not marked: this rule does not apply to a stream without links.
+        await using (var provider = Provider(f.View))
+        await using (var scope = provider.CreateAsyncScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<ICalcSubjectSyncStore>().MarkDirtyAsync(f.SubjectId, 202701, default);
+        }
+
+        await using (var db = f.Builder.CreateContext())
+        {
+            Assert.False((await CalcSubjectMonthProbe.MonthAsync(db, f.SubjectId, 202701, Now)).GetProperty("OutsideProjects").GetBoolean());
+        }
+
+        await CalcSubjectMonthProbe.AssertReasonAsync(sql.ConnectionString, f.Builder.CreateContext, f.SubjectId, 202701, null, Now);
+    }
+
+    private static async Task<IReadOnlyList<int>> DirtyAsync(Fixture f)
+    {
+        await using var db = f.Builder.CreateContext();
+        return (await db.CalcSubjectSyncStates.AsNoTracking().SingleAsync(s => s.CalcSubjectId == f.SubjectId)).Dirty();
     }
 
     [Fact]

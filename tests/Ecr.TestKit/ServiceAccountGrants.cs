@@ -46,8 +46,11 @@ public static partial class ServiceAccountGrants
     ];
 
     /// <summary>
-    /// Табличні функції (inline TVF) для звітів і вʼюх — право <c>SELECT</c> (<c>EXECUTE</c> на TVF не видається, а
-    /// <c>db_datareader</c> покриває лише таблиці й вʼюхи). CALC-PI PR-2a: <c>rpt.fn_PermitWindows</c> — вікна дії дозволів.
+    /// Табличні функції (inline TVF) для звітів і вʼюх — право <c>SELECT</c> (<c>EXECUTE</c> на TVF не видається).
+    /// CALC-PI PR-2a: <c>rpt.fn_PermitWindows</c> — вікна дії дозволів.
+    /// ✎ sync-months-outside-project: <c>db_datareader</c> covers inline table functions too (checked: a member of that role alone
+    /// reads <c>rpt.fn_CalcSubjectMonthState</c>; <c>ServiceAccountLeastPrivilegeTests</c> calls it through the approval), so a new
+    /// function needs no line here and no new GRANT on an installation. The listed one stays: it is in the runbooks.
     /// </summary>
     public static readonly IReadOnlyList<string> TableFunctions = ["rpt.fn_PermitWindows"];
 
