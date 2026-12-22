@@ -198,7 +198,7 @@ export function CalcSubjectPanel({
           <Group gap="xs" wrap="nowrap" justify="flex-end" onClick={(event) => event.stopPropagation()}>
             <span>{String(p.resultRows)}</span>
             <Button
-              size="compact-xs"
+              size="xs"
               variant="subtle"
               color="statusWarning"
               data-testid={`flaring-rejected-${String(p.periodKey)}`}
