@@ -52416,7 +52416,7 @@
       "get": {
         "parameters": [
           {
-            "description": "Суб'єкт.",
+            "description": "Calc-subject.",
             "in": "path",
             "name": "id",
             "required": true,
@@ -52427,7 +52427,7 @@
             }
           },
           {
-            "description": "Період РРРРММ.",
+            "description": "Period YYYYMM.",
             "in": "path",
             "name": "periodKey",
             "required": true,

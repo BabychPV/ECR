@@ -2375,9 +2375,9 @@ export interface paths {
                 query?: never;
                 header?: never;
                 path: {
-                    /** @description Суб'єкт. */
+                    /** @description Calc-subject. */
                     id: number;
-                    /** @description Період РРРРММ. */
+                    /** @description Period YYYYMM. */
                     periodKey: number;
                 };
                 cookie?: never;
