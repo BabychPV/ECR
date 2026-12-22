@@ -524,13 +524,13 @@ public sealed partial class DocumentVersionMigrationTests
     private async Task<FormulaSheet> AddFormulaSheetAsync(
         Scenario s, string code, bool approved = false, bool inTarget = true, string expression = "2 * 21",
         string[]? sourceRows = null, string[]? targetRows = null, bool included = true, string? targetExpression = null,
-        string? emptyRow = null)
+        string? emptyRow = null, bool copyable = false)
     {
         await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
         var rows = sourceRows ?? ["R1"];
-        var source = await AddFormulaStructureAsync(db, s.Doc.TemplateVersionId, code, rows, expression).ConfigureAwait(false);
+        var source = await AddFormulaStructureAsync(db, s.Doc.TemplateVersionId, code, rows, expression, copyable).ConfigureAwait(false);
         var target = inTarget
-            ? await AddFormulaStructureAsync(db, s.TargetVersionId, code, targetRows ?? rows, targetExpression ?? expression).ConfigureAwait(false)
+            ? await AddFormulaStructureAsync(db, s.TargetVersionId, code, targetRows ?? rows, targetExpression ?? expression, copyable).ConfigureAwait(false)
             : default;
 
         if (included)
@@ -575,7 +575,7 @@ public sealed partial class DocumentVersionMigrationTests
     }
 
     private static async Task<(int Sheet, int Table, int Formula, IReadOnlyList<int> Rows)> AddFormulaStructureAsync(
-        EcrDbContext db, int versionId, string code, string[] rowKeys, string expression)
+        EcrDbContext db, int versionId, string code, string[] rowKeys, string expression, bool copyable = false)
     {
         // The structure of a published version is protected by a trigger: it is a draft while the test adds the sheet.
         var status = await db.TemplateVersions.AsNoTracking()
@@ -583,6 +583,7 @@ public sealed partial class DocumentVersionMigrationTests
         await db.Database.ExecuteSqlInterpolatedAsync(
             $"UPDATE cfg.TemplateVersion SET Status = {(int)TemplateVersionStatus.Draft} WHERE Id = {versionId};").ConfigureAwait(false);
         var sheet = new SheetDef(versionId, EcrCode.Create(code), Name(code), 5);
+        sheet.SetCopyable(copyable);
         db.SheetDefs.Add(sheet);
         await db.SaveChangesAsync().ConfigureAwait(false);
         var table = new TableDef(
