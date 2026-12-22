@@ -774,16 +774,9 @@ public sealed class ListCalculationBindingsHandler(
             .ListTableNamesAsync([.. found.Select(b => b.TableDefId).Distinct()], ct)
             .ConfigureAwait(false);
 
-        // ⚠ F-21: колонка — кодом, а не голим `ColumnDefId` («193 / 6017»).
-        // Прив'язок у методології — одиниці, тож по запиту на колонку.
-        var columnCodes = new Dictionary<int, string>();
-        foreach (var columnDefId in found.Select(b => b.ColumnDefId).Distinct())
-        {
-            if (await bindings.FindColumnAsync(columnDefId, ct).ConfigureAwait(false) is { } column)
-            {
-                columnCodes[columnDefId] = column.Code;
-            }
-        }
+        // F-21: the column by its code, not a bare `ColumnDefId` ("193 / 6017"). One command for the whole list: a methodology
+        // collects thousands of bindings, because every template version keeps its own copies.
+        var columnCodes = await bindings.ListBoundColumnCodesAsync(methodologyId, ct).ConfigureAwait(false);
 
         return [.. found.Select(b =>
         {
