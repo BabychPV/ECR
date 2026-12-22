@@ -2,8 +2,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { queryKeys } from '@/api/queryKeys';
 import type { PatchCellStylesResponse, TableSliceDto } from '@/api/types';
 import type { CellStylesVariables } from './cellStylesMutation';
-import { pageEntriesOf, updatePagesWithRows } from './paging/pageCache';
-import { loadedSliceOf } from './paging/pagedRows';
+import { loadedSliceOf, pageEntriesOf, updatePagesWithRows } from './paging/pagedRows';
 import { rowKeyOfCellKey } from './permissions';
 
 // ⛔ Grid chunk budget (`check-bundle-budget.mjs`): the write body is a separate chunk, loaded with the first write.

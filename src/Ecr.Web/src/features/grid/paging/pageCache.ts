@@ -1,7 +1,9 @@
 import type { Query, QueryClient } from '@tanstack/react-query';
 import { queryKeys, sliceAddressOf, slicePartOf } from '@/api/queryKeys';
 import type { RowDto, TableSliceDto } from '@/api/types';
-import { pageOf, type CompactRowsPageDto, type SliceFrame, type SlicePage } from './pageFetch';
+import { fetchOpen, pageOf, type CompactRowsPageDto, type SliceFrame, type SlicePage } from './pageFetch';
+import { mergeLoaded } from './pagedSource';
+import { takeMissedInvalidation } from '../sliceCache';
 
 /** Pages kept per view (DESIGN §1): the rest leave the cache, least recently used first. */
 export const PageLru = 12;
@@ -32,7 +34,7 @@ const addressId = (at: SliceAddress): string => `${String(at.tableInstanceId)}:$
  * entry's own "read" keeps its rows: the table's re-read is the frame's, which marks the pages stale (R6) or rewrites page 0 - the
  * loader then re-reads the visible ones by position.
  */
-function writePage(client: QueryClient, queryKey: readonly unknown[], page: SlicePage): void {
+export function writePage(client: QueryClient, queryKey: readonly unknown[], page: SlicePage): void {
   const cache = client.getQueryCache();
   if (cache.find({ queryKey, exact: true }) === undefined) {
     cache.build(client, { queryKey, queryFn: () => client.getQueryData<SlicePage>(queryKey) ?? page, structuralSharing: false });
@@ -40,14 +42,25 @@ function writePage(client: QueryClient, queryKey: readonly unknown[], page: Slic
   client.setQueryData(queryKey, page);
 }
 
+/** Frame reads started per table (`inst:period` → count): a read overtaken by a newer one stores nothing (G1-01, `frameQueryOptions`). */
+const opens = new WeakMap<QueryClient, Map<string, number>>();
+
+const countOf = (store: typeof writes, client: QueryClient, at: SliceAddress): number => store.get(client)?.get(addressId(at)) ?? 0;
+
+function bump(store: typeof writes, client: QueryClient, at: SliceAddress): number {
+  let byTable = store.get(client);
+  if (byTable === undefined) store.set(client, (byTable = new Map()));
+  const n = (byTable.get(addressId(at)) ?? 0) + 1;
+  byTable.set(addressId(at), n);
+  return n;
+}
+
 export function writeCountOf(client: QueryClient, at: SliceAddress): number {
-  return writes.get(client)?.get(addressId(at)) ?? 0;
+  return countOf(writes, client, at);
 }
 
 function noteWrite(client: QueryClient, at: SliceAddress): void {
-  let byTable = writes.get(client);
-  if (byTable === undefined) writes.set(client, (byTable = new Map()));
-  byTable.set(addressId(at), (byTable.get(addressId(at)) ?? 0) + 1);
+  bump(writes, client, at);
 }
 
 /** Last use of a page entry (`queryHash` → tick): the LRU order, not the write order. */
@@ -132,7 +145,7 @@ export function storePage(client: QueryClient, at: SliceAddress, dto: CompactRow
 }
 
 /** R7 for any rows response: a changed rowset goes into the frame first and pages of the old order leave the cache. */
-function syncFrame(client: QueryClient, at: SliceAddress, dto: CompactRowsPageDto): SliceFrame | undefined {
+export function syncFrame(client: QueryClient, at: SliceAddress, dto: CompactRowsPageDto): SliceFrame | undefined {
   const frameKey = queryKeys.slices.frame(at.tableInstanceId, at.periodKey);
   const frame = client.getQueryData<SliceFrame>(frameKey);
   if (frame === undefined) return undefined;
@@ -146,7 +159,7 @@ function syncFrame(client: QueryClient, at: SliceAddress, dto: CompactRowsPageDt
 }
 
 /** Keeps the `PageLru` most recently used pages of the view; the view state (`'view'`) is never touched here (R4). */
-function evict(client: QueryClient, at: SliceAddress, viewToken: string): void {
+export function evict(client: QueryClient, at: SliceAddress, viewToken: string): void {
   const used = lastUsed.get(client);
   const pages = pagesOf(client, at, viewToken).sort((a, b) => (used?.get(b.queryHash) ?? 0) - (used?.get(a.queryHash) ?? 0));
   for (const query of pages.slice(PageLru)) {
@@ -195,24 +208,6 @@ export function findLoadedRow(
   return undefined;
 }
 
-/** Stores rows read by key (`POST …/rows/by-keys`) as an entry of `KeyedView`; `null` - no frame to expand them against. */
-export function storeKeyedRows(client: QueryClient, at: SliceAddress, dto: CompactRowsPageDto): SlicePage | null {
-  const frame = syncFrame(client, at, dto);
-  if (frame === undefined) return null;
-  const page = pageOf(frame, dto);
-  // The same rows in loaded pages take the fresh copy too (version, values): one row, one truth in the cache. A read, not a write:
-  // the write counter stays.
-  const fresh = new Map(page.slice.rows.map((row) => [row.rowKey, row]));
-  updatePagesWithRows(client, at, fresh, (slice) => ({ ...slice, rows: slice.rows.map((row) => fresh.get(row.rowKey) ?? row) }), false);
-  const n = (keyedSeq += 1);
-  writePage(client, queryKeys.slices.page(at.tableInstanceId, at.periodKey, KeyedView, n), page);
-  touchPages(client, at, KeyedView, [n]);
-  evict(client, at, KeyedView);
-
-  return page;
-}
-
-let keyedSeq = 0;
 
 /** Every page entry of the table (all views, by-key rows too) becomes stale without a request: the next read takes fresh rows. */
 export function markPagesStale(client: QueryClient, at: SliceAddress): Promise<void> {
@@ -273,4 +268,137 @@ export function invalidateUnsettled(client: QueryClient, at: SliceAddress, settl
     },
     refetchType: 'none',
   });
+}
+
+// ── Rows of the table for readers (DESIGN §3/§6): the frame query, rows by key, the loaded slice ─────────────────────────────
+
+/**
+ * Rows asked with the open request (frame + page 0 in ONE request, DESIGN §1). The server cuts its page size from Options
+ * (`pageRows` in the frame); rows past `pageRows` are stored as a partial next page and re-read in full when needed.
+ */
+export const OpenRows = 100;
+
+/** `POST …/rows/by-keys` takes at most this many keys per call (`Documents:Paging:MaxRows`); more - in sequential chunks. */
+export const MaxRowsPerRequest = 2000;
+
+/**
+ * The `'frame'` query of a table, shared by the grid and every reader that needs columns before the grid mounted (dialogs, restore):
+ * whoever reads first pays the open request, the rest take the cache.
+ *
+ * - no frame yet - open (`compact?rows=OpenRows`): frame + page 0 from one response;
+ * - a re-read of a table that fits in one page - the same open (one request, as before paging);
+ * - a re-read of a bigger table - the frame alone (`rows=0`); every page entry becomes stale first, so the visible pages are
+ *   re-read by the grid's loader and cached off-screen pages on scroll-back (R6).
+ */
+export function frameQueryOptions(client: QueryClient, documentId: number, at: SliceAddress) {
+  const queryKey = queryKeys.slices.frame(at.tableInstanceId, at.periodKey);
+
+  return {
+    queryKey,
+    // Perf: see `applySliceCachePolicy` (`replaceEqualDeep` on maps with tens of thousands of keys).
+    structuralSharing: false,
+    // ⛔ No `signal`: a query whose `signal` was read is CANCELLED when its last observer unmounts, and the grid's remount (lazy
+    // tables, a re-keyed sheet) then paid a second open request (e2e `lazyTables`: 2 grids, 4 opens). The read runs to its end.
+    queryFn: async (): Promise<SliceFrame> => {
+      const cached = client.getQueryData<SliceFrame>(queryKey);
+      const rows = cached === undefined ? OpenRows : cached.totalRows <= cached.pageRows ? cached.pageRows : 0;
+      const before = writeCountOf(client, at);
+      const started = bump(opens, client, at);
+      const opened = await fetchOpen(documentId, at.tableInstanceId, rows);
+      // ⛔ G1-01: a read overtaken by a newer one (an own write re-reads with `refetchType: 'all'`, cancelling this one) writes
+      // NOTHING - its response may predate the write; the newer read stores. A write that landed meanwhile without a re-read
+      // (colour, by-key rows): the frame is stored, its rows are not - the pages are only marked stale and re-read.
+      if (countOf(opens, client, at) !== started) return opened.frame;
+      const raced = writeCountOf(client, at) !== before;
+      if (cached !== undefined || raced) await markPagesStale(client, at);
+      storeOpened(client, at, opened.frame, raced && cached !== undefined ? null : opened.page);
+
+      return opened.frame;
+    },
+  } as const;
+}
+
+/** The frame from the cache, else read (open request) - for readers outside the grid. */
+export function ensureFrame(client: QueryClient, documentId: number, at: SliceAddress): Promise<SliceFrame> {
+  const cached = client.getQueryData<SliceFrame>(queryKeys.slices.frame(at.tableInstanceId, at.periodKey));
+  if (cached !== undefined) return Promise.resolve(cached);
+
+  return client.fetchQuery(frameQueryOptions(client, documentId, at));
+}
+
+/** Keys of rows that are not loaded or only stale (a write needs them read first). */
+export function missingRowKeys(client: QueryClient, at: SliceAddress, rowKeys: Iterable<string>): string[] {
+  return [...new Set(rowKeys)].filter((rowKey) => rowKey !== '' && findLoadedRow(client, at, rowKey, true) === undefined);
+}
+
+/**
+ * DESIGN §3 «materialize before writing»: rows named by key that are not loaded (or only stale) are read with `POST …/rows/by-keys`
+ * (≤ `MaxRowsPerRequest` keys per call, sequential) before an edit goes out, so it carries the current `rowVersion`, permissions
+ * and defaults. `fresh` - read them all anyway (restore checks versions against the server, not the cache).
+ * Rows the server does not return do not exist (deleted) or are not readable.
+ */
+export async function ensureRows(
+  client: QueryClient,
+  documentId: number,
+  at: SliceAddress,
+  rowKeys: Iterable<string>,
+  options: { readonly fresh?: boolean } = {},
+): Promise<void> {
+  const wanted = options.fresh === true ? [...new Set(rowKeys)].filter((rowKey) => rowKey !== '') : missingRowKeys(client, at, rowKeys);
+  if (wanted.length === 0) return;
+  // The server's `Documents:Paging:MaxRows` (frame `paging.maxRows`) caps one call; 2000 is its default.
+  const chunk = (await ensureFrame(client, documentId, at)).maxRows ?? MaxRowsPerRequest;
+  // ⛔ Bundle (PSS-20): the by-key read is loaded with its first use - an edit of a row that is not loaded, restore, a dialog.
+  const { readRowsByKeys } = await import('./byKeys');
+  await readRowsByKeys(client, documentId, at, wanted, chunk);
+}
+
+/**
+ * What used to be `getQueryData(slices.one(…))` for everything but display: the frame + every LOADED row (pages of the natural
+ * order, then rows read by key). `undefined` - the table was never read. ⛔ Not the full table: a row that is not loaded is
+ * absent here, exactly as it was absent before the slice arrived - call `ensureRows` first where a row must be known.
+ */
+export function loadedSliceOf(client: QueryClient, at: SliceAddress): TableSliceDto | undefined {
+  const frame = client.getQueryData<SliceFrame>(queryKeys.slices.frame(at.tableInstanceId, at.periodKey));
+  if (frame === undefined) return undefined;
+  const ordered = [...loadedPages(client, at, frame.rowsetToken).values()].map((entry) => entry.page);
+  const keyed = pageEntriesOf(client, at)
+    .filter((entry) => entry.queryKey[4] === KeyedView)
+    .map((entry) => entry.page);
+
+  return mergeLoaded(frame, ordered, keyed);
+}
+
+/**
+ * `ensureRows` + `loadedSliceOf`: the slice to build a write from. ⛔ Synchronous (no `await`, no microtask) when every row is
+ * loaded - the usual case: the save paths register their rows «in flight» right after this, and a second save started in the
+ * same tick must see that (AN-104). A failed read leaves the rows unknown, as before paging (the edit's own `baseVersion`).
+ */
+export function sliceForRows(
+  client: QueryClient,
+  documentId: number,
+  at: SliceAddress,
+  rowKeys: Iterable<string>,
+): TableSliceDto | undefined | Promise<TableSliceDto | undefined> {
+  const keys = [...rowKeys];
+  if (missingRowKeys(client, at, keys).length === 0 || client.getQueryData(queryKeys.slices.frame(at.tableInstanceId, at.periodKey)) === undefined) {
+    return loadedSliceOf(client, at);
+  }
+
+  return ensureRows(client, documentId, at, keys)
+    .catch(() => undefined)
+    .then(() => loadedSliceOf(client, at));
+}
+
+/**
+ * ⛔ C1-01/X2-05: the grid is shown again after an invalidation it MISSED while hidden (recalculation, import) and its frame is
+ * still invalidated - the table must be re-read first. `isInvalidated` alone is not enough: every own save leaves it too, and
+ * going back to the grid must not cost a read then. Reading clears the mark.
+ * ⚠ Bundle: this import of `sliceCache` (which imports this module) keeps both in ONE chunk (PSS-20).
+ */
+export function missedWhileHidden(client: QueryClient, at: SliceAddress): boolean {
+  return (
+    takeMissedInvalidation(at.tableInstanceId, at.periodKey) &&
+    client.getQueryState(queryKeys.slices.frame(at.tableInstanceId, at.periodKey))?.isInvalidated === true
+  );
 }

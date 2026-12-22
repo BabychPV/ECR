@@ -8,8 +8,7 @@ import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { UseQueryResult } from '@tanstack/react-query';
 import { apiFetch, EcrApiError, isSessionClosed, type RequiredInputCell } from '@/api/client';
 import { usePagedSlice } from './paging/usePagedSlice';
-import { loadedSliceOf, sliceForRows } from './paging/pagedRows';
-import { PlaceholderCellClass } from './paging/pagedSource';
+import { loadedSliceOf, PlaceholderCellClass, sliceForRows } from './paging/pagedRows';
 import './paging/placeholderRows.css';
 import { queryKeys } from '@/api/queryKeys';
 import type {

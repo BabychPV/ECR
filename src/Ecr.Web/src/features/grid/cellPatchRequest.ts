@@ -2,7 +2,7 @@ import type { QueryClient } from '@tanstack/react-query';
 import { apiFetch, isSessionClosed, sessionUserHeaders } from '@/api/client';
 import { queryKeys } from '@/api/queryKeys';
 import type { PatchCell, PatchCellsRequest, PatchCellsResponse } from '@/api/types';
-import { updatePagesWithRows } from './paging/pageCache';
+import { updatePagesWithRows } from './paging/pagedRows';
 import { applyPatchToSlice } from './sliceApply';
 import { hasConfirmed } from './confirmedEdits';
 import { overrideReasonOf } from './overrideReasons';

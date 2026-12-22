@@ -3,8 +3,7 @@ import { useQueries, useQuery, useQueryClient, type QueryClient } from '@tanstac
 import { queryKeys } from '@/api/queryKeys';
 import type { DocumentTableDto, ValidationFindingDto } from '@/api/types';
 import type { SliceFrame } from '@/features/grid/paging/pageFetch';
-import { loadedSliceOf } from '@/features/grid/paging/pagedRows';
-import { rowPositionIn } from '@/features/grid/paging/pagedSource';
+import { loadedSliceOf, rowPositionIn } from '@/features/grid/paging/pagedRows';
 import {
   calculationIssuesKey,
   calculationIssuesYearKey,

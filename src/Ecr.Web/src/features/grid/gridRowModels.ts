@@ -1,7 +1,7 @@
 import type { TableSliceDto } from '@/api/types';
 import { editorValueOf } from './cellValue';
 import { effectiveDefault } from './rowDefaults';
-import { isPlaceholderRow } from './paging/pagedSource';
+import { isPlaceholderRow } from './paging/pagedRows';
 
 /** Row in the grid model: values by column codes plus a service key. */
 export type GridRow = Record<string, unknown> & { __rowKey: string };

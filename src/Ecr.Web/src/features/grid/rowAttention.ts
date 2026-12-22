@@ -53,13 +53,23 @@ export function describeColumns(slice: TableSliceDto, codes: ReadonlySet<string>
 
 /** Slice columns in which the server rejected at least one cell (of row `rowKey`, if given) because of a closed period. */
 export function lockedColumnsOf(slice: TableSliceDto, rowKey?: string): Set<string> {
-  const rows = rowKey === undefined ? slice.rows : slice.rows.filter((row) => row.rowKey === rowKey);
+  const rowKeys = rowKey === undefined ? slice.rows.map((row) => row.rowKey) : slice.rows.some((row) => row.rowKey === rowKey) ? [rowKey] : [];
+  return lockedColumnsOfKeys(slice, rowKeys);
+}
+
+function lockedColumnsOfKeys(slice: TableSliceDto, rowKeys: readonly string[]): Set<string> {
   const codes = new Set<string>();
   for (const column of slice.columns) {
-    if (rows.some((row) => slice.cellPermissions[cellKey(row.rowKey, column.code)] === 'PeriodClosed')) codes.add(column.code);
+    if (rowKeys.some((key) => slice.cellPermissions[cellKey(key, column.code)] === 'PeriodClosed')) codes.add(column.code);
   }
 
   return codes;
+}
+
+/** Whether any cell of the slice is closed by its period - most tables have none, and then no row needs a look. */
+function hasClosedCells(slice: TableSliceDto): boolean {
+  for (const key in slice.cellPermissions) if (slice.cellPermissions[key] === 'PeriodClosed') return true;
+  return false;
 }
 
 /** Month of a `MonthsInColumns` table column (D-441): number 1..12 and the period it corresponds to. */
@@ -120,8 +130,11 @@ export function lockedRowsOf(
 ): LockedRowItem[] {
   const own: ColumnMonth = { monthNumber: slice.periodKey % 100, periodKey: slice.periodKey };
   const items: LockedRowItem[] = [];
+  if (!hasClosedCells(slice)) return items;
+  // ⛔ Paging: this runs on every page that lands - per row its OWN cells only (a per-row scan of the whole table was rows²,
+  // seconds of main thread on a 5 000-row table, `rowAttention.lockedRowsScale.test.ts`).
   for (const [index, row] of slice.rows.entries()) {
-    const codes = lockedColumnsOf(slice, row.rowKey);
+    const codes = lockedColumnsOfKeys(slice, [row.rowKey]);
     if (codes.size === 0) continue;
     const first = slice.columns.find((column) => codes.has(column.code));
     const months = new Map<number, number>();

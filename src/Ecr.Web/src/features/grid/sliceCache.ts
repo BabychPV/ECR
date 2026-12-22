@@ -1,7 +1,7 @@
 import type { Query, QueryClient } from '@tanstack/react-query';
 import { isSliceKey, queryKeys, sliceAddressOf, slicePartOf } from '@/api/queryKeys';
 import type { DocumentTableDto, TableSliceDto } from '@/api/types';
-import { loadedPages, markPagesStale, storeOpened, writeCountOf } from './paging/pageCache';
+import { loadedPages, markPagesStale, storeOpened, writeCountOf } from './paging/pagedRows';
 import type { SliceFrame } from './paging/pageFetch';
 
 /**

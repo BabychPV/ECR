@@ -66,6 +66,52 @@ describe('usePagedSlice (DESIGN §1/§6)', () => {
     expect(result.current.complete).toBe(false);
   });
 
+  it('a grid unmounted while its table opens and mounted again (lazy tables, a re-keyed sheet) pays ONE open request', async () => {
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    server();
+    const answer = apiFetch.getMockImplementation();
+    apiFetch.mockImplementation(async (url: string) => {
+      if (url.includes('/compact?rows=')) await held;
+      return answer?.(url);
+    });
+    const c = client();
+    const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={c}>{children}</QueryClientProvider>;
+    const first = renderHook(() => usePagedSlice(1, At.tableInstanceId, At.periodKey), { wrapper });
+    first.unmount();
+    const second = renderHook(() => usePagedSlice(1, At.tableInstanceId, At.periodKey), { wrapper });
+    release();
+
+    await waitFor(() => expect(second.result.current.data?.rows).toHaveLength(Total));
+    expect(apiFetch.mock.calls.filter(([url]) => String(url).includes('/compact'))).toHaveLength(1);
+  });
+
+  it('a colour removed from a loaded row stays removed: per-cell maps come from the pages, never from the open response kept in the frame', async () => {
+    const red = { backgroundHex: '#ff0000', foregroundHex: null, isBold: false };
+    const green = { ...red, backgroundHex: '#00ff00' };
+    server();
+    const { result, c } = mount();
+    await waitFor(() => expect(result.current.data).toBeDefined());
+    // The open response's page 0 carried a style; the frame entry was cut from the same response.
+    const frameKey = queryKeys.slices.frame(At.tableInstanceId, At.periodKey);
+    act(() => {
+      const frame = c.getQueryData<{ slice: object }>(frameKey);
+      c.setQueryData(frameKey, { ...frame, slice: { ...frame?.slice, cellStyles: { 'r1:amount': red } } });
+    });
+    await waitFor(() => expect(result.current.data?.cellStyles?.['r1:amount']).toBeUndefined());
+
+    act(() => {
+      updatePagesWithRows(c, At, new Set(['r1']), (slice) => ({ ...slice, cellStyles: { 'r1:amount': green } }));
+    });
+    await waitFor(() => expect(result.current.data?.cellStyles?.['r1:amount']).toEqual(green));
+    act(() => {
+      updatePagesWithRows(c, At, new Set(['r1']), (slice) => ({ ...slice, cellStyles: {} }));
+    });
+    await waitFor(() => expect(result.current.data?.cellStyles?.['r1:amount']).toBeUndefined());
+  });
+
   it('a jump to the end reads the pages in view; the placeholders fill and the source keeps its length', async () => {
     server();
     const { result } = mount();
@@ -78,6 +124,19 @@ describe('usePagedSlice (DESIGN §1/§6)', () => {
     // Only the pages around the viewport (and the open's neighbour prefetch) - never the ones it jumped over.
     expect(pageReads().every((url) => /from=(100|[89]00)&/.test(url))).toBe(true);
     expect(result.current.data?.rows).toHaveLength(Total);
+  });
+
+  it('StrictMode (dev, e2e stand): the effect re-run does not leave the page loader disposed - a jump still reads its pages', async () => {
+    server();
+    const c = client();
+    const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={c}>{children}</QueryClientProvider>;
+    const { result } = renderHook(() => usePagedSlice(1, At.tableInstanceId, At.periodKey), { wrapper, reactStrictMode: true });
+    await waitFor(() => expect(result.current.data).toBeDefined());
+
+    act(() => result.current.onViewport(950, 999));
+
+    await waitFor(() => expect(result.current.data?.rows[975]?.rowKey).toBe('r975'));
+    expect(pageReads().some((url) => url.includes('rows?from=900&count=100&rowset=t1'))).toBe(true);
   });
 
   it('R6: a recalculation re-read marks pages stale; the visible page is read again, off-screen ones wait for scroll-back', async () => {
@@ -104,6 +163,30 @@ describe('usePagedSlice (DESIGN §1/§6)', () => {
 
     await waitFor(() => expect(result.current.data?.rows[555]?.cells.amount).toBe('5550'));
     expect(pageReads().filter((url) => url.includes('from=500')).length).toBe(before + 1);
+  });
+
+  it('marked stale WITHOUT a re-read (only another period was recalculated, `refetchType: none`): no page request; the visible page is read once the table is re-read', async () => {
+    let scale = 1;
+    server({ scale: () => scale });
+    const { c, result } = mount();
+    await waitFor(() => expect(result.current.data).toBeDefined());
+    act(() => result.current.onViewport(250, 260));
+    await waitFor(() => expect(result.current.data?.rows[255]?.cells.amount).toBe('255'));
+    await new Promise((resolve) => setTimeout(resolve, 120));
+    const before = pageReads().length;
+
+    scale = 10;
+    // `runInvalidate` for a scope this table is NOT in: everything else of the cache is stale without a request.
+    await act(() => c.invalidateQueries({ queryKey: queryKeys.slices.all(), refetchType: 'none' }));
+    await new Promise((resolve) => setTimeout(resolve, 200));
+
+    expect(pageReads()).toHaveLength(before);
+    expect(result.current.data?.rows[255]?.cells.amount).toBe('255');
+
+    // The table itself is re-read (shown again, F5-less refresh): now the visible stale page is read too.
+    await act(() => c.refetchQueries({ queryKey: queryKeys.slices.frame(At.tableInstanceId, At.periodKey) }));
+
+    await waitFor(() => expect(result.current.data?.rows[255]?.cells.amount).toBe('2550'));
   });
 
   it('G1-01: an own write while a page is read drops that response; the page is read again with the saved value', async () => {

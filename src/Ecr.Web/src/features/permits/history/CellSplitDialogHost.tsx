@@ -1,7 +1,6 @@
 import { useEffect, useState, type JSX } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { findLoadedRow } from '@/features/grid/paging/pageCache';
-import { ensureRows, loadedSliceOf } from '@/features/grid/paging/pagedRows';
+import { ensureRows, findLoadedRow, loadedSliceOf } from '@/features/grid/paging/pagedRows';
 import { CellSplitDialog } from './CellSplitDialog';
 import { rowDisplayName } from './rowName';
 import { cellKey, permitGridMarksOf } from './splitModel';
