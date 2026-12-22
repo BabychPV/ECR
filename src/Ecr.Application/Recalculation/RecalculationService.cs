@@ -283,11 +283,15 @@ public sealed class RecalculationService(
 
         var instance = await rowStore.ResolveTableInstanceAsync(tableInstanceId, ct).ConfigureAwait(false);
 
+        // allowClosed: the user's own edit was allowed when it was written, so its formulas follow even if the month closes in
+        // between (AC-3) - refused, the closed month would keep the new input next to the old formula for good. Only cells of
+        // THIS month that depend on the edit; readers in other months go through RecalculateFromOtherPeriodsAsync and are
+        // refused in a closed month. Do not "fix" this to false. An archive and an approved sheet are refused here too.
         // RS: правка комірки копії — «вид» цієї копії (instance.SheetCopyId), правка оригіналу — оригінал.
         return await RunAsync(
                 instance, dirty, ct, changedColumns: changedColumns, approverEditSheets: approverEditSheets,
                 inputColumns: inputColumns, shared: shared, writeSubmitted: true,
-                submittedWritten: submittedWritten, submittedYearWritten: submittedYearWritten)
+                submittedWritten: submittedWritten, submittedYearWritten: submittedYearWritten, allowClosed: true)
             .ConfigureAwait(false);
     }
 
@@ -338,7 +342,7 @@ public sealed class RecalculationService(
             written += await RunAsync(
                     representative, dirty: null, ct, sheetDefId: null, heldSheet: null, instances,
                     changedColumns, sources, shared: shared, writeSubmitted: true,
-                    submittedWritten: submittedWritten, submittedYearWritten: submittedYearWritten)
+                    submittedWritten: submittedWritten, submittedYearWritten: submittedYearWritten, allowClosed: false)
                 .ConfigureAwait(false);
         }
 
@@ -407,16 +411,17 @@ public sealed class RecalculationService(
     /// </param>
     /// <param name="submittedYearWritten">✎ B79: подані місяці року при записі не-місячної комірки (див. <see cref="RecalculateAsync"/>).</param>
     /// <param name="writeApproved">✎ B80 N5 (D-554): писати й ЗАТВЕРДЖЕНІ аркуші — лише явне перекриття адміністратора (<c>Calculation.RecalculateApprovedDependents</c>); інакше затверджені не пишуться ніколи.</param>
+    /// <param name="allowClosed">The run may write a closed month outside the project window (administrator bypass, AC-45).</param>
     public Task<int> RecalculateAllAsync(
         long documentId, PeriodKey periodKey, CancellationToken ct, int? sheetDefId = null,
         HashSet<(int TableDefId, int ColumnDefId)>? changedColumns = null, bool writeSubmitted = false,
         HashSet<(int SheetDefId, long? CopyId)>? submittedWritten = null,
         HashSet<(int PeriodKey, int SheetDefId)>? submittedYearWritten = null,
-        bool writeApproved = false)
+        bool writeApproved = false, bool allowClosed = false)
         => RecalculateDocumentAsync(
             documentId, periodKey, sheetDefId, heldSheet: null, ScopeFilter.All, ct, changedColumns, writeSubmitted,
             submittedWritten: submittedWritten, submittedYearWritten: submittedYearWritten,
-            writeApproved: writeApproved);
+            writeApproved: writeApproved, allowClosed: allowClosed);
 
     /// <inheritdoc />
     /// <remarks>
@@ -430,16 +435,20 @@ public sealed class RecalculationService(
     public Task<int> RecalculateSheetUnderSubmitLockAsync(
         long documentId, int sheetDefId, PeriodKey periodKey, CancellationToken ct, long? sheetCopyId = null)
         => RecalculateDocumentAsync(
-            documentId, periodKey, sheetDefId, heldSheet: (sheetDefId, sheetCopyId), ScopeFilter.Of(sheetCopyId), ct);
+            documentId, periodKey, sheetDefId, heldSheet: (sheetDefId, sheetCopyId), ScopeFilter.Of(sheetCopyId), ct,
+            allowClosed: true); // see RecalculateSheetForSubmitAsync
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<FormulaErrorCell>> RecalculateSheetForSubmitAsync(
         long documentId, int sheetDefId, PeriodKey periodKey, CancellationToken ct, long? sheetCopyId = null)
     {
+        // allowClosed: submit and approval decide themselves, by the access rules, whether the month takes the action, and hold the
+        // sheet exclusively here. A period check would let the action pass and leave its numbers out. Do not "fix" this to false;
+        // an archive is refused here too.
         var errors = new List<FormulaErrorCell>();
         await RecalculateDocumentAsync(
                 documentId, periodKey, sheetDefId, heldSheet: (sheetDefId, sheetCopyId), ScopeFilter.Of(sheetCopyId), ct,
-                errorSink: errors)
+                errorSink: errors, allowClosed: true)
             .ConfigureAwait(false);
         return errors;
     }
@@ -452,7 +461,7 @@ public sealed class RecalculationService(
         List<FormulaErrorCell>? errorSink = null,
         HashSet<(int SheetDefId, long? CopyId)>? submittedWritten = null,
         HashSet<(int PeriodKey, int SheetDefId)>? submittedYearWritten = null,
-        bool writeApproved = false)
+        bool writeApproved = false, bool allowClosed = false)
     {
         var instances = await rowStore
             .GetTableInstancesAsync(documentId, periodKey, ct)
@@ -475,7 +484,7 @@ public sealed class RecalculationService(
                     errorSink: errorSink,
                     submittedWritten: submittedWritten,
                     submittedYearWritten: submittedYearWritten,
-                    writeApproved: writeApproved)
+                    writeApproved: writeApproved, allowClosed: allowClosed)
                 .ConfigureAwait(false);
         }
 
@@ -522,6 +531,12 @@ public sealed class RecalculationService(
     /// за агрегатом року (якір річної розкладки, B60); <c>null</c> — не збирати. Після коміту.
     /// </param>
     /// <param name="writeApproved">✎ B80 N5 (D-554): писати й ЗАТВЕРДЖЕНІ аркуші — лише явне перекриття адміністратора; інакше затверджені не пишуться ніколи.</param>
+    /// <param name="allowClosed">A closed month may be written (<see cref="IPeriodStore.HoldForRecalculationAsync"/>); an archived one never.</param>
+    /// <returns>Number of cells written (after commit).</returns>
+    /// <remarks>
+    /// integ-recalc-atomic-visibility (DESIGN step 1): computation (<see cref="ComputeAsync"/>) and write
+    /// (<see cref="ApplyAsync"/>) are split; here they run back to back, as before.
+    /// </remarks>
     private async Task<int> RunAsync(
         TableInstanceRef instance, DirtySet? dirty, CancellationToken ct, int? sheetDefId = null,
         (int SheetDefId, long? CopyId)? heldSheet = null, IReadOnlyList<TableInstanceRef>? knownInstances = null,
@@ -533,7 +548,107 @@ public sealed class RecalculationService(
         List<FormulaErrorCell>? errorSink = null,
         HashSet<(int SheetDefId, long? CopyId)>? submittedWritten = null,
         HashSet<(int PeriodKey, int SheetDefId)>? submittedYearWritten = null,
-        bool writeApproved = false)
+        bool writeApproved = false, bool allowClosed = false)
+    {
+        var pending = await ComputeAsync(
+                instance, dirty, ct, sheetDefId, heldSheet, knownInstances, changedColumns, crossPeriodSources,
+                approverEditSheets, inputColumns, shared, writeSubmitted, errorSink, submittedWritten,
+                submittedYearWritten, writeApproved, allowClosed)
+            .ConfigureAwait(false);
+
+        if (pending is null)
+        {
+            return 0;
+        }
+
+        // integ-recalc-atomic-visibility: inside a recalculation step the write waits for the period switch; the step's
+        // own later reads (methodologies, later formulas) see the values through the overlay.
+        if (FormulaWriteDeferral.Current is { } deferral)
+        {
+            deferral.Add(pending);
+            return pending.ByInstance.Values.Sum(cells => cells.Count);
+        }
+
+        return await ApplyAsync(pending, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// integ-recalc-atomic-visibility (DESIGN 1, 5): until the returned scope is disposed, formula passes of this execution
+    /// context are computed but not written; the caller writes each period with <see cref="ApplyDeferredAsync"/> inside the
+    /// transaction that switches the period's methodology run. Disposing without applying discards them (cancel, failure).
+    /// </summary>
+    /// <param name="maxCells">Unwritten cell limit of the step (<see cref="FormulaWriteDeferral.MaxCellsKey"/>, DESIGN 2).</param>
+    /// <returns>The deferral scope.</returns>
+    public FormulaWriteDeferral BeginDeferredWrites(int maxCells = FormulaWriteDeferral.DefaultMaxCells)
+        => FormulaWriteDeferral.Begin(maxCells);
+
+    /// <summary>
+    /// integ-recalc-atomic-visibility: writes the deferred formula passes of one period (values, audit, error state) in the
+    /// ambient transaction of the caller (the period switch); the output sets are filled only from what was written.
+    /// </summary>
+    /// <param name="deferral">The deferral scope.</param>
+    /// <param name="periodKey">Period.</param>
+    /// <param name="outputs">Where to collect changed columns and written submitted sheets (per attempt).</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <param name="holdMonth">
+    /// Given - written in the switch of the period's methodology run, which reads and holds the month itself, once for its
+    /// formulas and results: called after the sheets of a pass and before its first cell (again for a further pass - the
+    /// switch does it once). <c>null</c> - outside a switch: every pass re-checks the month in its own transaction, by the rule
+    /// it was computed with. In the switch (review MED-3) a sheet approved since its values were computed, whose values the
+    /// methodologies read through the overlay, refuses the switch (<c>ECR-CALC-0409</c> recalcStateChanged) instead of being
+    /// skipped - skipped, its old values would stay next to results computed from the new ones.
+    /// </param>
+    /// <param name="sheetsHeld">
+    /// The caller already holds sheet locks in this transaction (review MED-2, X6-02): no sheet lock is waited for here. In the
+    /// switch this also goes for every pass after the first (a sheet copy): the first one's sheets and the month are held.
+    /// </param>
+    /// <returns>Number of cells written.</returns>
+    public async Task<int> ApplyDeferredAsync(
+        FormulaWriteDeferral deferral, int periodKey, FormulaWriteOutputs outputs, CancellationToken ct,
+        Func<CancellationToken, Task>? holdMonth = null, bool sheetsHeld = false)
+    {
+        ArgumentNullException.ThrowIfNull(deferral);
+        ArgumentNullException.ThrowIfNull(outputs);
+
+        var written = 0;
+        foreach (var pending in deferral.Pending(periodKey))
+        {
+            written += await ApplyAsync(
+                    pending with
+                    {
+                        ChangedColumns = outputs.ChangedColumns,
+                        SubmittedWritten = outputs.SubmittedWritten,
+                        SubmittedYearWritten = outputs.SubmittedYearWritten,
+                    },
+                    ct,
+                    sheetsHeld,
+                    holdMonth is not null ? sheet => deferral.Overlaid(periodKey, sheet) : null,
+                    holdMonth)
+                .ConfigureAwait(false);
+            sheetsHeld |= holdMonth is not null;
+        }
+
+        return written;
+    }
+
+    /// <summary>
+    /// integ-recalc-atomic-visibility: computes the formulas of the pass without writing anything. Parameters as in
+    /// <see cref="RunAsync"/>; <paramref name="inputColumns"/> and <paramref name="errorSink"/> are filled here (they do not
+    /// depend on the write), the other output sets in <see cref="ApplyAsync"/> after commit.
+    /// </summary>
+    /// <returns>What to write; <c>null</c> - nothing to write (neither values nor error state).</returns>
+    private async Task<PendingFormulaWrite?> ComputeAsync(
+        TableInstanceRef instance, DirtySet? dirty, CancellationToken ct, int? sheetDefId = null,
+        (int SheetDefId, long? CopyId)? heldSheet = null, IReadOnlyList<TableInstanceRef>? knownInstances = null,
+        HashSet<(int TableDefId, int ColumnDefId)>? changedColumns = null,
+        IReadOnlyCollection<CrossPeriodSource>? crossPeriodSources = null,
+        IReadOnlySet<int>? approverEditSheets = null,
+        HashSet<(int TableDefId, int ColumnDefId)>? inputColumns = null,
+        RecalculationSharedLoad? shared = null, bool writeSubmitted = false,
+        List<FormulaErrorCell>? errorSink = null,
+        HashSet<(int SheetDefId, long? CopyId)>? submittedWritten = null,
+        HashSet<(int PeriodKey, int SheetDefId)>? submittedYearWritten = null,
+        bool writeApproved = false, bool allowClosed = false)
     {
         var periodKey = new PeriodKey(instance.PeriodKey);
 
@@ -572,7 +687,7 @@ public sealed class RecalculationService(
             // Повний прогін, звужений до іншого аркуша, копію цього аркуша не чіпає.
             if (sheetDefId is { } narrowed && narrowed != copyScope.SheetDefId)
             {
-                return 0;
+                return null;
             }
         }
 
@@ -738,7 +853,7 @@ public sealed class RecalculationService(
 
         if (targets.Count == 0 && !relationsActive)
         {
-            return 0;
+            return null;
         }
 
         // ⛔ D-575 (рішення людини 23.11, варіант B): формули НЕ ВІДКРИТОГО періоду (Scheduled активного проєкту) не
@@ -754,7 +869,7 @@ public sealed class RecalculationService(
         if (evaluationState is { AwaitingOpen: true })
         {
             await DropAwaitingOpenErrorsAsync(allInstances, periodKey, ct).ConfigureAwait(false);
-            return 0;
+            return null;
         }
 
         // ✎ D-461: комірки з ручним значенням замість формули — ОДИН запит на прогін (індекс за періодом × екземпляром),
@@ -1174,8 +1289,33 @@ public sealed class RecalculationService(
 
         if (written == 0 && errorDelta.IsEmpty)
         {
-            return 0;
+            return null;
         }
+
+        return new PendingFormulaWrite(
+            instance, periodKey, instances, tables, byInstance, errorDelta, stored, rowKeyByRowIdByInstance,
+            evaluationState, openAnchorYear, IsCrossPeriodPass: crossPeriodSources is not null, overridesActive,
+            heldSheet, approverEditSheets, writeSubmitted, writeApproved, allowClosed, changedColumns, submittedWritten,
+            submittedYearWritten);
+    }
+
+    /// <summary>
+    /// integ-recalc-atomic-visibility: writes what <see cref="ComputeAsync"/> computed in one transaction - values,
+    /// audit and error state; the caller's output sets (changed columns, submitted sheets) only from what was written.
+    /// </summary>
+    /// <param name="pending">The computed pass.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <param name="sheetsHeld">The caller holds sheet locks already: no sheet lock is waited for (X6-02).</param>
+    /// <param name="refuseIfApproved">Sheets whose approval refuses the write instead of skipping it (review MED-3).</param>
+    /// <param name="holdMonth">The switch's own check and hold of the month; <c>null</c> - this write checks and holds it.</param>
+    /// <returns>Number of cells written.</returns>
+    private async Task<int> ApplyAsync(
+        PendingFormulaWrite pending, CancellationToken ct, bool sheetsHeld = false, Func<int, bool>? refuseIfApproved = null,
+        Func<CancellationToken, Task>? holdMonth = null)
+    {
+        var (instance, periodKey, instances, tables, byInstance, errorDelta, stored, rowKeyByRowIdByInstance,
+            evaluationState, openAnchorYear, crossPeriodPass, overridesActive, heldSheet, approverEditSheets,
+            writeSubmitted, writeApproved, allowClosed, changedColumns, submittedWritten, submittedYearWritten) = pending;
 
         // ⛔ `IsLateEdit` ОБЧИСЛЮЄТЬСЯ і тут (`D-70`, директива №09 `W8` п.6).
         // Похідне число, пораховане в `Grace`, — така сама пізня зміна, як і
@@ -1192,7 +1332,7 @@ public sealed class RecalculationService(
         // WW-03 (рішення людини 13.10, п. 6): похідна зміна від правки ІНШОГО місяця — не «пізня».
         // ✎ recalc-window (рішення людини 12.12–13.12): число, перераховане в місяці, закритому для вводу (у вікні проєкту),
         // «пізнім» НЕ є — обчислене значення не правка людини; слід зміни — запис «перераховано після закриття вводу».
-        var isLateEdit = crossPeriodSources is null && periodState == Domain.Enums.PeriodState.Grace;
+        var isLateEdit = !crossPeriodPass && periodState == Domain.Enums.PeriodState.Grace;
 
         // ✎ B104: прогін ВІДКРИТОГО якоря в Grace пише не-місячні цілі року — вони «пізні» за річним правилом
         // (AnnualPeriodRule.IsLate: є Grace і немає Open), як PATCH не-місячної колонки; місячні цілі (C_M01, таблиці
@@ -1312,8 +1452,29 @@ public sealed class RecalculationService(
                     writeApproved,
                     annualWritable is null ? null : (openAnchorYear!, annualSheets!, annualWritable),
                     submittedSheets,
-                    submittedMonths)
+                    submittedMonths,
+                    sheetsHeld,
+                    refuseIfApproved)
                 .ConfigureAwait(false);
+
+            // The period may have been closed, or the project archived, since the run read its state: it is read again here and
+            // the period's row is held to the commit, so a number of a closed month never changes - not even for a moment.
+            // After the sheets (closing takes no sheet lock - no cycle); one command per write transaction. In the switch the
+            // job does it (its results fall under the same check).
+            if (holdMonth is not null)
+            {
+                await holdMonth(token).ConfigureAwait(false);
+            }
+            else
+            {
+                var denial = await periods
+                    .HoldForRecalculationAsync(instance.DocumentId, periodKey.Value, allowClosed, token)
+                    .ConfigureAwait(false);
+                if (denial != Calculations.RecalculationWriteDenial.None)
+                {
+                    throw Calculations.RecalculationWritePolicy.ChangedMidRun(denial, instance.DocumentId, periodKey.Value);
+                }
+            }
 
             // ⛔ O2 (ФВ-9.8, замір I2). Доти тіло нижче виконувалося НА КОЖЕН
             // екземпляр: `ReadCellsAsync` → `MERGE doc.CellValue` →
@@ -1450,6 +1611,32 @@ public sealed class RecalculationService(
 
         return applied;
     }
+
+    /// <summary>
+    /// integ-recalc-atomic-visibility (DESIGN 1): a computed, not yet written formula pass of one view of a document
+    /// period - values by instance, the error-state delta and everything the write takes from the computation. Lives one step.
+    /// </summary>
+    internal sealed record PendingFormulaWrite(
+        TableInstanceRef Instance,
+        PeriodKey PeriodKey,
+        IReadOnlyList<TableInstanceRef> Instances,
+        Dictionary<int, Domain.Entities.Configuration.TableDef> Tables,
+        Dictionary<long, Dictionary<CellAddress, CellRecord>> ByInstance,
+        FormulaErrorDelta ErrorDelta,
+        Dictionary<CellKey, CellValueData> Stored,
+        Dictionary<long, Dictionary<long, string>> RowKeyByRowIdByInstance,
+        PeriodEvaluationState? EvaluationState,
+        IReadOnlyList<int>? OpenAnchorYear,
+        bool IsCrossPeriodPass,
+        bool OverridesActive,
+        (int SheetDefId, long? CopyId)? HeldSheet,
+        IReadOnlySet<int>? ApproverEditSheets,
+        bool WriteSubmitted,
+        bool WriteApproved,
+        bool AllowClosed,
+        HashSet<(int TableDefId, int ColumnDefId)>? ChangedColumns,
+        HashSet<(int SheetDefId, long? CopyId)>? SubmittedWritten,
+        HashSet<(int PeriodKey, int SheetDefId)>? SubmittedYearWritten);
 
     /// <summary>✎ C-1 (далі C-5, C-11): що завантажувач періодів бере й віддає понад значення комірок.</summary>
     private sealed class PeriodLoadExtras
@@ -1750,6 +1937,8 @@ public sealed class RecalculationService(
     /// <c>null</c> — не збирати.
     /// </param>
     /// <param name="writeApproved">✎ B80 N5 (D-554): писати й ЗАТВЕРДЖЕНІ аркуші — лише явне перекриття адміністратора (<c>Calculation.RecalculateApprovedDependents</c>); інакше затверджені не пишуться ніколи.</param>
+    /// <param name="sheetsHeld">The caller holds sheet locks already (the methodology switch): no wait at all (X6-02).</param>
+    /// <param name="refuseIfApproved">Review MED-3: approved sheets that refuse instead of being skipped.</param>
     private async Task<IReadOnlySet<(int SheetDefId, long? CopyId)>> EnterSheetsAsync(
         long documentId, PeriodKey periodKey, IEnumerable<(int SheetDefId, long? CopyId)> sheets,
         (int SheetDefId, long? CopyId)? heldSheet, CancellationToken ct,
@@ -1757,10 +1946,14 @@ public sealed class RecalculationService(
         (IReadOnlyList<int> Months, IReadOnlySet<(int SheetDefId, long? CopyId)> Sheets,
             HashSet<(int SheetDefId, long? CopyId)> Writable)? openAnchor = null,
         HashSet<(int SheetDefId, long? CopyId)>? submittedByFlag = null,
-        Dictionary<(int SheetDefId, long? CopyId), List<int>>? submittedMonths = null)
+        Dictionary<(int SheetDefId, long? CopyId), List<int>>? submittedMonths = null,
+        bool sheetsHeld = false,
+        Func<int, bool>? refuseIfApproved = null)
     {
         var writable = new HashSet<(int SheetDefId, long? CopyId)>();
-        var holdsAny = false;
+
+        // ⛔ X6-02 (review MED-2): the switch of a methodology run enters here holding its guard sheets - no wait at all then.
+        var holdsAny = sheetsHeld;
 
         // ✎ B79: подані місяці аркуша річної розкладки — для позначки при записі не-місячної комірки.
         // ✎ Квіз 16.11 (дефект): правка погоджувача (D-442) знімає позначку лише своєму аркушу × МІСЯЦЮ — періоду прогону,
@@ -1843,6 +2036,27 @@ public sealed class RecalculationService(
             }
 
             holdsAny = true;
+
+            // ⛔ Review MED-3 (data integrity): approved after the step computed it, its new values already went into the
+            // methodology results of this switch through the overlay - skipping it would commit results next to the old values.
+            if (status == Domain.Enums.DocumentStatus.Approved
+                && !writeApproved
+                && refuseIfApproved?.Invoke(sheetDefId) == true)
+            {
+                throw new Errors.ConcurrencyConflictException(
+                    "ECR-CALC-0409",
+                    $"Sheet {sheetDefId.ToString(System.Globalization.CultureInfo.InvariantCulture)} of document "
+                    + $"{documentId.ToString(System.Globalization.CultureInfo.InvariantCulture)} was approved during the recalculation: "
+                    + "the results were not applied.",
+                    new Dictionary<string, object?>
+                    {
+                        ["messageKey"] = "err.ECR-CALC-0409.recalcStateChanged",
+                        // Text: the stored reason of a job keeps only strings (JobFailureText.ForStored).
+                        ["documentId"] = documentId.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                        ["periodKey"] = periodKey.Value.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                        ["sheetDefId"] = sheetDefId.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                    });
+            }
 
             // ✎ UAT-recalc-ux (слово людини 07.11: «тільки погоджені не мають перераховуватися»): ЯВНИЙ повний
             // перерахунок (`RecalculationJob`, `writeSubmitted`) пише й поданий аркуш; затверджений — ніколи.

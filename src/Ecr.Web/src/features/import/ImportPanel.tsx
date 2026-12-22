@@ -14,6 +14,7 @@ import type {
 } from '@/api/types';
 import { denyText } from '@/features/grid/permissions';
 import { useOpenerFocusReturn } from '@/features/projects/useOpenerFocusReturn';
+import { refreshAfterDataChange } from '@/features/grid/refreshAfterDataChange';
 import { invalidateSlices } from '@/features/grid/sliceCache';
 import { followRecalculation } from '@/features/grid/useCellPatch';
 import { followImportJob } from './followImportJob';
@@ -24,6 +25,7 @@ import { notificationCloseButtonProps, showApiError, showDone } from '@/shared/u
 import { useDurationIndicator } from '@/shared/ui/useDurationIndicator';
 import { DurationProgress } from '@/shared/ui/DurationProgress';
 import { t } from '@/shared/i18n';
+import { ComparedValue } from '@/shared/ui/ComparedValue';
 import { useSettledAction } from '@/features/grid/settleEdits';
 import { localized } from '@/shared/i18n/localized';
 
@@ -164,7 +166,7 @@ export function ImportPanel({
       // mounted slice of the application. The remaining slices are marked stale
       // without any request — they are re-read when they are shown.
       await invalidateSlices(queryClient, { documentId, periodKey });
-      await queryClient.invalidateQueries({ queryKey: ['document', documentId, periodKey] });
+      await refreshAfterDataChange(queryClient, documentId, { kind: 'period', periodKey });
 
       // ⛔ W-1 (audit 2026-11): the workbook queued a formula job — computed columns are re-read when it
       // COMPLETES (the same follower outside the component as after a cell edit, N-1; the panel may already
@@ -352,9 +354,13 @@ export function ImportPanel({
                 <Stack gap="xs">
                   {(preview.warnings ?? []).map((key) => (
                     <Text key={key} size="sm">
-                      {/* The key is a literal (guard EndpointCoverageTests): the server sends only
-                          ImportMessageKeys.OutdatedWorkbook; an unknown key — a generic heading. */}
-                      {key === 'import.outdatedWorkbook' ? t('import.outdatedWorkbook') : t('import.warningsTitle')}
+                      {/* The keys are literals (guard EndpointCoverageTests): the server sends only these two
+                          (ImportMessageKeys); an unknown key — a generic heading. */}
+                      {key === 'import.outdatedWorkbook'
+                        ? t('import.outdatedWorkbook')
+                        : key === 'import.otherPeriodsNotCompared'
+                          ? t('import.otherPeriodsNotCompared')
+                          : t('import.warningsTitle')}
                     </Text>
                   ))}
                 </Stack>
@@ -390,8 +396,8 @@ export function ImportPanel({
                             <Table.Tr key={cell.columnCode}>
                               <Table.Td>{cell.columnCode}</Table.Td>
                               <Table.Td>{show(cell.excelCell)}</Table.Td>
-                              <Table.Td>{show(cell.theirs)}</Table.Td>
-                              <Table.Td>{show(cell.mine)}</Table.Td>
+                              <Table.Td><ComparedValue text={show(cell.theirs)} against={show(cell.mine)} /></Table.Td>
+                              <Table.Td><ComparedValue text={show(cell.mine)} against={show(cell.theirs)} /></Table.Td>
                             </Table.Tr>
                           ))}
                         </Table.Tbody>
@@ -467,8 +473,8 @@ export function ImportPanel({
                           <Table.Td>{tableOf(change)}</Table.Td>
                           <Table.Td>{change.rowKey}</Table.Td>
                           <Table.Td>{change.columnCode}</Table.Td>
-                          <Table.Td>{show(change.roundedFrom)}</Table.Td>
-                          <Table.Td>{show(change.newValue)}</Table.Td>
+                          <Table.Td><ComparedValue text={show(change.roundedFrom)} /></Table.Td>
+                          <Table.Td><ComparedValue text={show(change.newValue)} /></Table.Td>
                         </Table.Tr>
                       ))}
                     </Table.Tbody>
@@ -494,9 +500,9 @@ export function ImportPanel({
                       <Table.Td>{tableOf(change)}</Table.Td>
                       <Table.Td>{change.rowKey}</Table.Td>
                       <Table.Td>{change.columnCode}</Table.Td>
-                      <Table.Td>{show(change.oldValue)}</Table.Td>
+                      <Table.Td><ComparedValue text={show(change.oldValue)} against={show(change.newValue)} /></Table.Td>
                       <Table.Td>
-                        {show(change.newValue)}
+                        <ComparedValue text={show(change.newValue)} against={show(change.oldValue)} />
                         {isRounded(change) && (
                           // ⚠ The mark carries the number from the file as text, not only as
                           // a hint: a hint is read neither by a screen reader nor by

@@ -39,7 +39,7 @@ public sealed class ExportCalcSubjectResultsHandler(
     public static readonly IReadOnlyList<string> Headers =
     [
         "SubjectCode", "SubjectName", "PeriodKey", "PeriodStatus", "SourceRowKey", "OutputCode", "Value", "UnitCode",
-        "MethodologyCode", "MethodologyVersion",
+        "MethodologyCode", "MethodologyVersion", "OutdatedReason",
     ];
 
     /// <summary>Будує книгу.</summary>
@@ -89,6 +89,7 @@ public sealed class ExportCalcSubjectResultsHandler(
             [
                 r.SubjectCode, r.SubjectName, r.PeriodKey.ToString(CultureInfo.InvariantCulture), r.PeriodStatus, r.SourceRowKey,
                 r.OutputCode, r.Value.ToString(CultureInfo.InvariantCulture), r.UnitCode, r.MethodologyCode, r.MethodologyVersion,
+                r.OutdatedReason,
             ]),
         ];
 

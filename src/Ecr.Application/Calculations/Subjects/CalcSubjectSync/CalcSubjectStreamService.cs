@@ -91,6 +91,15 @@ public sealed class CalcSubjectStreamService(
     /// <summary>✎ project-window (етап 4, §7.3): проєкти прив'язок потоку в різних часових поясах.</summary>
     public const string ProjectTimeZoneKey = "err.ECR-CALC-0409.calcSubjectStreamProjectTimeZone";
 
+    /// <summary>Sources of a Permit view column: the matching fields of <c>rpt.usp_GenerateCalcSubjectViews</c> (Kind 3).</summary>
+    private static readonly HashSet<string> PermitViewSources = new(
+        ["PermitNumber", "PermitValidFrom", "PermitValidTo", "PermitLabel", "PermitFlagField", "PermitUnknown", "PermitFormValue"],
+        StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Sources of a Service view column: the row fields of <c>rpt.usp_GenerateCalcSubjectViews</c> (Kind 4).</summary>
+    private static readonly HashSet<string> ServiceViewSources = new(
+        ["RowKey", "EventId", "SourceTime", "RowDate", "PeriodKey", "SubjectCode"], StringComparer.OrdinalIgnoreCase);
+
     /// <summary>Конфігурація потоку.</summary>
     /// <param name="id">Потік.</param>
     /// <param name="ct">Скасування.</param>
@@ -260,7 +269,7 @@ public sealed class CalcSubjectStreamService(
                     "source", state?.SourceRows ?? 0, state?.LastStatus ?? "Never", mode.WithNotes(await LocalizedAsync(state?.Message, ct).ConfigureAwait(false))),
                 new CalcSubjectPipelineStepDto("stored", rows.Count, null, null),
                 .. links.Select(l => new CalcSubjectPipelineStepDto("project", perProject[l.ProjectId], l.ProjectCode, null)),
-                new CalcSubjectPipelineStepDto("outsideProjects", outside, null, null),
+                new CalcSubjectPipelineStepDto("outsideProjects", outside, OutsideMonths(rows, state, links), null),
                 new CalcSubjectPipelineStepDto("deletesSkipped", state?.SkippedDeletes ?? 0, null, null),
                 new CalcSubjectPipelineStepDto("slotsDropped", state?.DroppedSlots ?? 0, null, null),
                 new CalcSubjectPipelineStepDto("approvedConflicts", state?.ApprovedConflicts ?? 0, null, null),
@@ -277,6 +286,20 @@ public sealed class CalcSubjectStreamService(
                 }),
                 new CalcSubjectPipelineStepDto("reportView", view is null ? 0 : 1, view, view is null ? "rpt view not generated" : null),
             ]);
+    }
+
+    /// <summary>
+    /// ✎ sync-months-outside-project: months (<c>yyyyMM,…</c>) that have rows or an uncalculated change and lie in no linked project;
+    /// <c>null</c> — none.
+    /// </summary>
+    private static string? OutsideMonths(
+        IReadOnlyList<StoredCalcSubjectRow> rows, CalcSubjectSyncStateInfo? state, IReadOnlyList<CalcSubjectProjectLink> links)
+    {
+        var months = rows.Select(r => r.PeriodKey).OfType<int>().Concat(state?.DirtyPeriods ?? []).Distinct()
+            .Where(p => StreamOwner.OutsideProjects(p, links))
+            .Order()
+            .ToList();
+        return months.Count == 0 ? null : string.Join(',', months);
     }
 
     /// <summary>
@@ -456,6 +479,8 @@ public sealed class CalcSubjectStreamService(
         Require(config.Slots.Select(s => s.Name.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).Count() == config.Slots.Count, "slots");
         Require(config.ViewColumns.Select(c => c.ColumnName.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).Count() == config.ViewColumns.Count, "viewColumns");
         Require(config.Projects.Select(p => p.ProjectId).Distinct().Count() == config.Projects.Count, "projects");
+        Require(config.ViewColumns.All(c => Enum.TryParse<CalcSubjectViewColumnKind>(c.Kind, true, out var kind) && Enum.IsDefined(kind)), "viewColumns.kind");
+        Require(config.ViewColumns.All(ViewSourceKnown), "viewColumns.sourceName");
 
         // ✎ fx-calc-streams-live-ready (AC-1): власний запит потоку читає межі періоду — без них синк читав би все джерело, а
         // ID-звірка не мала б меж.
@@ -537,7 +562,9 @@ public sealed class CalcSubjectStreamService(
         AddIf(needed, config.PermitFormColumn, "permitFormColumn");
         needed.AddRange(config.RowMethodologies.Select(r => (r.Column!, "rowMethodologies.column")));
         needed.AddRange(config.Projects.SelectMany(p => p.Filter).Select(r => (r.Column!, "projects.filter.column")));
-        needed.AddRange(config.ViewColumns.Select(c => (c.SourceName, "viewColumns.sourceName")));
+        needed.AddRange(config.ViewColumns
+            .Where(c => Enum.Parse<CalcSubjectViewColumnKind>(c.Kind, true) == CalcSubjectViewColumnKind.Input)
+            .Select(c => (c.SourceName, "viewColumns.sourceName")));
         if (needed.FirstOrDefault(n => !produced.Contains(n.Column.Trim())) is { Column: not null } absent)
         {
             throw Invalid(
@@ -605,6 +632,20 @@ public sealed class CalcSubjectStreamService(
             await jobs.UnscheduleAsync<ICalcSubjectSyncJob>(payload, ct).ConfigureAwait(false);
         }
     }
+
+    /// <summary>
+    /// fx-stream-clone-viewcolumns-422: the source of a non-Input view column is not a column of the stream rows. Output names a
+    /// methodology output; Permit and Service name the fixed fields that <c>rpt.usp_GenerateCalcSubjectViews</c> knows (the same
+    /// lists as there). Input is checked against the first rows of the stream query.
+    /// </summary>
+    private static bool ViewSourceKnown(CalcSubjectViewColumnDto column)
+        => !string.IsNullOrWhiteSpace(column.SourceName)
+           && Enum.Parse<CalcSubjectViewColumnKind>(column.Kind, true) switch
+           {
+               CalcSubjectViewColumnKind.Permit => PermitViewSources.Contains(column.SourceName.Trim()),
+               CalcSubjectViewColumnKind.Service => ServiceViewSources.Contains(column.SourceName.Trim()),
+               _ => true,
+           };
 
     private static void AddIf(List<(string, string)> list, string? column, string field)
     {
@@ -789,7 +830,7 @@ public sealed record CalcSubjectPipelineDto(int SubjectId, IReadOnlyList<CalcSub
 /// <summary>Крок ланцюга.</summary>
 /// <param name="Step">source, stored, project, outsideProjects, deletesSkipped, slotsDropped, approvedConflicts, (✎ project-window 4d, лише під новими правилами потоків: withoutProject, frozenPeriods, deferredChanges), openPeriods, calculatedPeriods, approvedPeriods, rejectedRows, results; ✎ calc-pi-2b: permitMatched, permitUnknown (Label — поле-прапорець; <c>null</c> — жодне правило не збіглося), reportView (Label — ім'я вʼюхи rpt.cs_*).</param>
 /// <param name="Count">Кількість.</param>
-/// <param name="Label">Підпис (код проєкту, стан джерела).</param>
+/// <param name="Label">Підпис (код проєкту, стан джерела; outsideProjects — the months, <c>yyyyMM,…</c>).</param>
 /// <param name="Message">Повідомлення.</param>
 public sealed record CalcSubjectPipelineStepDto(string Step, int Count, string? Label, string? Message);
 

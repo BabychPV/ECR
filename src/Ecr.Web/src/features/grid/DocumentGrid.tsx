@@ -1,5 +1,5 @@
-import { lazy, memo, Suspense, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type JSX } from 'react';
-import { ActionIcon, Badge, Button, Group, Popover, Stack, Text } from '@mantine/core';
+import { Fragment, lazy, memo, Suspense, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type JSX } from 'react';
+import { ActionIcon, Badge, Button, Group, Popover, Stack, Text, VisuallyHidden } from '@mantine/core';
 import { useMediaQuery } from '@mantine/hooks';
 import { RevoGrid } from '@revolist/react-datagrid';
 import { RevoGridDefaults } from './revoGridDefaults';
@@ -35,7 +35,7 @@ import './cellColorMenuBar.css';
 import { useCellStyles } from './useCellStyles';
 import { OptimisticMaxCells, areaChunks, areaOf, colourableCells, headerStyleProps, scopeRange, userStyleOf, withRowStyle, withUserStyle, type StyleScope } from './userCellStyle';
 import { cellDisplayMemo, cellText, isNumericColumn, isTextColumnType, sameColumnValue } from './cellValue';
-import { columnIndexOf, rowIndexOf } from './rowIndex';
+import { columnIndexOf, entryIndexOf, rowIndexOf } from './rowIndex';
 import { planPaste, type PasteRejection } from './clipboard';
 import { parseClipboard, toClipboard } from './tsvClipboard';
 import {
@@ -50,7 +50,7 @@ import {
 } from './edits';
 import { NumericTypes, numericInputProblem, showNumericProblem } from './numericInput';
 import { captureRange, isRangeEdit, type RangeEditDetail } from './rangeEdit';
-import { hasCurrentVersion, type OpenConflict } from './conflictModel';
+import { editsOverTheirs, type OpenConflict } from './conflictModel';
 import { cellStateClass, cellStateOf, gridReadOnlyFor, rowsLockedBySheet, sheetLockClass, type LocalCellFlags } from './cellState';
 import { isMissingColumns, isSliceEmpty } from './emptiness';
 import { columnWidth, fitRowLabelWidth, stepRowLabelWidth, widthsFromEvent } from './columnWidths';
@@ -151,7 +151,16 @@ const NoReasons: readonly RejectedCellReason[] = [];
 const GridBindingHost = lazy(() => import('@/features/piBinding/GridBindingHost'));
 // ✎ doc-header-1366-4 (PSS-20 budget, the RowLockDialog chunk pulls in the grid): colour palette is a lazy module; while loading -
 // a placeholder with the same markup and size (buttons disabled), so the panel does not jump. Loading starts when the grid mounts.
+// ✎ integ-table-filter-sort: the query bar and the filter engine are lazy (grid chunk budget); preloaded on grid mount.
+const loadTableQueryBar = async (): Promise<{ default: typeof import('./TableQueryBar').TableQueryBar }> => {
+  const [bar] = await Promise.all([import('./TableQueryBar'), loadTableQueryEngine()]);
+  return { default: bar.TableQueryBar };
+};
+const TableQueryBar = lazy(loadTableQueryBar);
 const RequiredInputsBlockedAlert = lazy(async () => ({ default: (await import('./requiredInputsAlert')).RequiredInputsBlockedAlert }));
+// Grid chunk budget: the counter shows only when required cells are empty; preloaded on grid mount, its row has a constant height.
+const loadNeedsInputCounter = () => import('./NeedsInputCounter');
+const NeedsInputCounter = lazy(async () => ({ default: (await loadNeedsInputCounter()).NeedsInputCounter }));
 const loadCellColorMenu = () => import('./CellColorMenu');
 const CellColorMenu = lazy(async () => ({ default: (await loadCellColorMenu()).CellColorMenu }));
 
@@ -215,7 +224,6 @@ import { clearNeedsInput, installNeedsInputKeys, publishNeedsInput, stepNeedsInp
 import { useNoticeHost } from '@/features/documents/notices/noticeStore';
 import { useOpenStatus } from '@/features/documents/notices/useOpenStatus';
 import { NoticeRow } from '@/features/documents/notices/NoticeRow';
-import { NeedsInputCounter } from './NeedsInputCounter';
 import { getRequiredInputs, requiredInputsKey } from './requiredInputsServer';
 import { calculationIssuesKey, calculationIssuesYearKey, getCalculationIssues } from '@/features/calculationIssues/api';
 // ⚠ The STORE cell key under its own name: this file already has `cellKey`
@@ -266,6 +274,8 @@ import { GridStatusBar } from './GridStatusBar';
 import { useOutOfWindowMarks } from './outOfWindowMarks';
 import {
   columnTotals,
+  isTotalableColumn,
+  totalOfColumn,
   isTotalsRow,
   totalsRow,
   type ColumnTotal,
@@ -285,7 +295,7 @@ import {
 import { useAddRow } from './useAddRow';
 import { DeleteRowControl } from './DeleteRowControl';
 import { useRowHeight } from '@/shared/theme/preferences';
-import { t } from '@/shared/i18n';
+import { language, t } from '@/shared/i18n';
 import { useMonthColumnMonths, useMonthColumnStatuses, type MarkedMonthStatus } from '@/features/grid/monthColumnStatus';
 import { formatPeriodKey } from '@/shared/format/periodKey';
 import { pickDecisionMonth, useDecisionView, type DecisionView } from '@/features/workflow/decisionTarget';
@@ -324,8 +334,8 @@ import {
   lookupTargetsQuery,
   useLookupTargetsSource,
 } from '@/features/registries/lookupTargets';
-import { splitTargetOfEditStart, withPermitMarks } from '@/features/permits/history/gridPermitMarks';
-import { NoPermitMarks, permitGridMarksOf, splitRefusalOf, type SplitRefusal } from '@/features/permits/history/splitModel';
+import { splitRefusalOf, type SplitRefusal } from '@/features/permits/history/splitRefusal';
+import { usePermitGridMarks } from '@/features/permits/history/usePermitGridMarks';
 import { requestCellSplit } from '@/features/permits/history/splitRequest';
 import { usePermitHistory } from '@/features/permits/history/usePermitHistory';
 import { localized } from '@/shared/i18n/localized';
@@ -337,6 +347,12 @@ import { gridBindingTargetOf, PiBindPermission } from '@/features/piBinding/grid
 import type { GridBindingRequest } from '@/features/piBinding/GridBindingHost';
 import { can, MeQueryKey, type MeDto } from '@/shared/session/useSession';
 import { GridHeight } from '@/features/grid/gridFitHeight';
+import { useTableQueryState } from './tableQueryState';
+import { FilterButtonFace } from './FilterButtonFace';
+import { useToolbarFit } from './toolbarFit';
+import { useTableQueryView, wholeTableOf } from './useTableQueryView';
+import type { QueryContext } from './tableQuery';
+import { isEmptyQuery, loadTableQueryEngine, nextSort, NoStaleRows, useTableQueryEngine } from './tableQueryBasics';
 
 /** Grid properties. */
 interface DocumentGridProps {
@@ -424,7 +440,7 @@ interface DocumentGridProps {
  * technical keys would take width from the data while explaining nothing.
  */
 function hasRowLabels(slice: TableSliceDto): boolean {
-  return slice.rows.some((row) => row.label !== null && row.label.length > 0);
+  return wholeTableOf(slice).rows.some((row) => row.label !== null && row.label.length > 0);
 }
 
 /**
@@ -462,6 +478,8 @@ function dataColumnIndexOf(gridColumnIndex: number, data: TableSliceDto): number
  * same mechanism as for the other columns.
  */
 const RowLabelColumnWidth = 260;
+
+const NoGroupCounts: ReadonlyMap<string, { readonly shown: number; readonly total: number }> = new Map();
 
 /** ARIA fixes on top of the built-in `WCAGPlugin` (see `gridAria.ts`). The array is stable: a new one on every render would recreate the plugins. */
 const GridPlugins = [GridAriaPlugin];
@@ -622,13 +640,27 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   const fullSlice = slice.data;
   const manualIndex = useMemo(() => manualIndexOf(fullSlice), [fullSlice]);
   const filteringManual = manualOnly && manualIndex.rowKeys.size > 0;
-  const view = useMemo(
+  const baseView = useMemo(
     () =>
       fullSlice === undefined || !filteringManual
         ? fullSlice
         : { ...fullSlice, rows: fullSlice.rows.filter((row) => manualIndex.rowKeys.has(row.rowKey)) },
     [fullSlice, filteringManual, manualIndex],
   );
+  // ✎ integ-table-filter-sort: column filters/sorting — one more VIEW over `baseView` (0 server requests, the table
+  // query key does not change; stored values, `Ordinal`, `RowKey` are untouched). Edited values come from `queryContextRef`.
+  const [tableQuery, setTableQuery] = useTableQueryState(tableDefId);
+  const queryContextRef = useRef<QueryContext>({});
+  const filterRowsRef = useRef<HTMLDivElement>(null);
+  const queryEngine = useTableQueryEngine(!isEmptyQuery(tableQuery));
+  useEffect(() => {
+    void loadTableQueryBar();
+    void loadNeedsInputCounter();
+  }, []);
+  const queryView = useTableQueryView(baseView, tableQuery, queryContextRef, queryEngine);
+  const view = queryView.view;
+  const appliedQuery = queryView.applied;
+  const cancelQuery = useCallback(() => setTableQuery(appliedQuery), [setTableQuery, appliedQuery]);
 
   // AN-142: a submitted sheet with a cell editable (by the server's decision) — the anchor text — is not locked entirely.
   const readOnly = useMemo(
@@ -1275,6 +1307,31 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   const [navigated, setNavigated] = useState<{ key: string; seq: number } | null>(null);
   const navigatedCell = navigated?.key ?? null;
 
+  // ✎ integ-table-filter-sort (review #1416): a navigation target hidden by the table FILTER is not silently dropped —
+  // the query bar says so and offers "clear filter"; that clears the filters (sort stays) and replays the target locally.
+  const [hiddenTarget, setHiddenTarget] = useState<CellNavigationRequest | null>(null);
+  const [replayTarget, setReplayTarget] = useState<CellNavigationRequest | null>(null);
+  const replaySeq = useRef(-1_000_000);
+  const hiddenByFilter = useCallback(
+    (rowKey: string): boolean =>
+      tableQuery.filters.length > 0 && baseView !== undefined && cellCoordinateOf(baseView, false, rowKey, null) !== null,
+    [tableQuery.filters.length, baseView],
+  );
+  const showHiddenRow = useCallback(() => {
+    if (hiddenTarget === null) return;
+    setTableQuery({ ...tableQuery, filters: [] });
+    replaySeq.current -= 1;
+    setReplayTarget({ ...hiddenTarget, seq: replaySeq.current });
+    setHiddenTarget(null);
+  }, [hiddenTarget, tableQuery, setTableQuery]);
+  const dismissHiddenRow = useCallback(() => setHiddenTarget(null), []);
+  const hiddenRowText = useMemo(() => {
+    if (hiddenTarget === null || hiddenTarget.rowKey === null || tableQuery.filters.length === 0 || fullSlice === undefined) return null;
+    const index = fullSlice.rows.findIndex((row) => row.rowKey === hiddenTarget.rowKey);
+
+    return index < 0 ? null : (fullSlice.rows[index]?.label ?? `#${String(index + 1)}`);
+  }, [hiddenTarget, tableQuery.filters.length, fullSlice]);
+
   // ⚠ Client marks are separate from the slice: the server knows neither about unsaved
   // edits nor that a value was rounded on paste right here.
   const flags = useMemo<LocalCellFlags>(
@@ -1489,23 +1546,25 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
 
   // ✎ PS-P2: ids of closed entries that are absent from the list on the date —
   // their name is fetched separately, instead of a raw id in the cell.
+  // ⛔ From the WHOLE table, not the filtered view: otherwise every filter gives a new list, and with it the row states for Issues
+  // are worked out again (fx-table-filter-freeze-counts); the filter's own value list also names rows that are hidden now.
   const unlistedRequests = useMemo(() => {
-    if (data === undefined) return [];
+    if (fullSlice === undefined) return [];
 
     return lookupRegistryCodes.flatMap(({ id, code }) => {
-      const columnCodes = data.columns
+      const columnCodes = fullSlice.columns
         .filter((column) => column.dataType === 'Lookup' && column.lookupRegistryDefId === id)
         .map((column) => column.code);
       if (columnCodes.length === 0) return [];
 
       const ids = unlistedIdsOf(
-        data.rows.flatMap((row) => columnCodes.map((columnCode) => row.cells[columnCode])),
+        fullSlice.rows.flatMap((row) => columnCodes.map((columnCode) => row.cells[columnCode])),
         lookupEntriesByRegistryId.get(id),
       );
 
       return ids.length === 0 ? [] : [{ registryId: id, code, ids }];
     });
-  }, [data, lookupRegistryCodes, lookupEntriesByRegistryId]);
+  }, [fullSlice, lookupRegistryCodes, lookupEntriesByRegistryId]);
 
   const unlistedDetailsByRegistryId = useUnlistedLookupDetails(unlistedRequests, accessDocumentId);
   const unlistedLabelsByRegistryId = useMemo(
@@ -1540,7 +1599,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
     return rowLookupProblemsOf(
       fullSlice,
       (registryId, id) => {
-        const listed = lookupEntriesByRegistryId.get(registryId)?.find((entry) => entry.id === id);
+        const listed = entryIndexOf(lookupEntriesByRegistryId.get(registryId))?.get(id);
         if (listed !== undefined) return { label: listed.display || listed.code, validFrom: listed.validFrom, validTo: listed.validTo };
         const detail = unlistedDetailsByRegistryId.get(registryId)?.get(id);
 
@@ -1568,7 +1627,8 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   // ✎ B51 (3): registry entry name — for the name of a row without a label (dynamic table: "Type of equipment").
   const lookupLabel = useCallback(
     (registryId: number, id: number): string | undefined => {
-      const listed = lookupEntriesByRegistryId.get(registryId)?.find((entry) => entry.id === id);
+      // By an index: this is asked for every row (sorting by a list column, names of closed rows), and a registry may have 50,000 entries.
+      const listed = entryIndexOf(lookupEntriesByRegistryId.get(registryId))?.get(id);
       if (listed !== undefined) return listed.display || listed.code;
       const detail = unlistedDetailsByRegistryId.get(registryId)?.get(id);
 
@@ -1660,7 +1720,8 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   // ⛔ `P2`: totals are computed from the DEFERRED `data` — the first grid paint (the first
   // visible cell) does not wait for the sum of 232 columns; the totals row is filled in
   // by the next render, before the first scroll.
-  const totalsData = useDeferredValue(data);
+  // ✎ integ-table-filter-sort Q1: the totals row covers ALL table rows (document values), not only the shown ones.
+  const totalsData = useDeferredValue(baseView);
   const totals = useMemo(
     () =>
       totalsData === undefined ? new Map<string, ColumnTotal>() : columnTotals(totalsData, { pending, overrides }),
@@ -1671,6 +1732,59 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   // tooltip, and a new map (deferred computation, every edit) would rebuild
   // 232 column definitions and make RevoGrid process them again. We read the tooltip at the moment of
   // drawing from a `ref`; the totals cell itself is redrawn with a `pinnedTotals` change.
+  // ✎ integ-table-filter-sort: a header click sorts, with Shift — adds the next level (slice columns only).
+  const headerShift = useRef(false);
+  const onHeaderSort = useCallback(
+    (event: { detail?: { prop?: unknown } }) => {
+      const prop = event.detail?.prop;
+      if (typeof prop !== 'string' || fullSlice?.columns.some((column) => column.code === prop) !== true) return;
+      setTableQuery({ ...tableQuery, sort: nextSort(tableQuery.sort, prop, headerShift.current) });
+    },
+    [fullSlice, tableQuery, setTableQuery],
+  );
+  const focusGrid = useCallback(() => {
+    document.activeElement?.closest('[data-grid-toolbar], [data-tq-rows]')?.parentElement?.querySelector<HTMLElement>('revo-grid')?.focus();
+  }, []);
+  // Shown rows that no longer match the conditions after edits (only with active filters): the row mark and the
+  // "Refresh" indicator. ✎ fx-table-filter-row-hatch: from `pending` itself, not a deferred copy — the mark lands in the
+  // same render as the edit (the columns rebuild for `flags` anyway), and an unchanged set keeps its identity.
+  const deferredPending = useDeferredValue(pending);
+  const staleRowsRef = useRef<ReadonlySet<string>>(NoStaleRows);
+  const staleRows = useMemo(
+    () =>
+      // While a new query is worked out the shown rows are those of the previous one: nothing is «no longer matching».
+      baseView === undefined || tableQuery.filters.length === 0 || view === undefined || queryEngine === null || queryView.busy ||
+      // Just worked out with these very values.
+      (queryView.basis?.base === baseView && queryView.basis.context.pending === pending && queryView.basis.context.overrides === overrides)
+        ? NoStaleRows
+        : queryEngine.sameOrNext(
+            staleRowsRef.current,
+            queryEngine.nonMatchingKeys(baseView, view.rows.map((row) => row.rowKey), tableQuery, { ...queryContextRef.current, pending, overrides }),
+          ),
+    [baseView, view, tableQuery, pending, overrides, queryEngine, queryView.busy, queryView.basis],
+  );
+  staleRowsRef.current = staleRows;
+  const staleCount = staleRows.size;
+  const staleRowsDescriptionId = `ecr-row-stale-${String(tableInstanceId)}`;
+  const shownSum = useMemo(() => {
+    if (view === undefined || queryView.result === null || queryView.busy) return null;
+    const code = [...tableQuery.filters.map((f) => f.col), ...tableQuery.sort.map((x) => x.col)].find((c) =>
+      view.columns.some((column) => column.code === c && isTotalableColumn(column)),
+    );
+    const column = view.columns.find((item) => item.code === code);
+    if (column === undefined) return null;
+    const total = totalOfColumn(view, column, { pending: deferredPending, overrides });
+
+    return { header: column.header, sum: total?.sum ?? '0', shown: queryView.result.matched, total: queryView.result.total };
+  }, [view, queryView.result, queryView.busy, tableQuery, deferredPending, overrides]);
+  queryContextRef.current = {
+    pending,
+    overrides,
+    // ✎ integ-table-filter-sort (review #1415): text sorts by the reader's UI alphabet (en / ru / kz).
+    locale: language(),
+    labelOf: (column, value) =>
+      column.lookupRegistryDefId === null ? value : (lookupLabel(column.lookupRegistryDefId, Number(value)) ?? value),
+  };
   const totalsRef = useRef(totals);
   totalsRef.current = totals;
   const totalsView = useMemo<Pick<ReadonlyMap<string, ColumnTotal>, 'get'>>(
@@ -1830,7 +1944,17 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   // ✎ D-603: PI hint texts — a lazy module, only for a slice with bindings (grid chunk budget).
   const piText = usePiText(data?.sourceCells);
 
-  const columns = useMemo(
+  // Only with active FILTERS: "k of n" is not needed when only sorting is applied.
+  const groupCounts = useMemo(
+    () => (tableQuery.filters.length === 0 || queryView.result === null ? undefined : queryView.result.groups),
+    [tableQuery.filters.length, queryView.result],
+  );
+  const sortDirs = useMemo(
+    () => new Map(tableQuery.sort.map((item) => [item.col, item.dir === 'asc' ? ('ascending' as const) : ('descending' as const)])),
+    [tableQuery.sort],
+  );
+  const markStale = staleRows.size > 0 ? queryEngine?.withStaleRowMark : undefined;
+  const plainColumns = useMemo(
     () =>
       data === undefined
         ? []
@@ -1855,6 +1979,8 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
             monthDecision,
             needsHeader,
             piText,
+            sortDirs,
+            groupCounts ?? NoGroupCounts,
           ),
     [
       data,
@@ -1877,7 +2003,13 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
       tableDefId,
       monthDecision,
       piText,
+      sortDirs,
+      groupCounts,
     ],
+  );
+  const columns = useMemo(
+    () => markStale?.(plainColumns, staleRows, staleRowsDescriptionId, rowKeyOf) ?? plainColumns,
+    [plainColumns, markStale, staleRows, staleRowsDescriptionId],
   );
 
   // Group headers (up to 3 levels): the grid gets the `ColumnData` tree; the formula and status panels
@@ -1912,10 +2044,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
     );
   }, [data?.columns, registryTargets]);
   const permitHistory = usePermitHistory(documentId, periodKey, hasPermitColumn && tableDefId !== undefined);
-  const permitMarks = useMemo(
-    () => (tableDefId === undefined ? NoPermitMarks : permitGridMarksOf(permitHistory.data, tableDefId, sheetCopyId)),
-    [permitHistory.data, tableDefId, sheetCopyId],
-  );
+  const permitMarks = usePermitGridMarks(permitHistory.data, hasPermitColumn ? tableDefId : undefined, sheetCopyId);
   // ✎ B139 (B75): row locks of this table — one request per document and period (a shared key for all grids).
   const lockTable = useMemo(
     () => (sheetCode === undefined || tableCode === undefined ? null : { sheetCode, tableCode, sheetCopyId }),
@@ -1932,7 +2061,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   );
   const frozenColumns = useMemo(() => {
     const frozen = applyFrozenColumns(columns, frozenCount);
-    const marked = data === undefined ? frozen : withPermitMarks(frozen, data, permitMarks, rowKeyOf);
+    const marked = data === undefined ? frozen : (permitMarks?.mark(frozen, data, rowKeyOf) ?? frozen);
 
     return withRowLockMarks(marked, locksByRow, rowKeyOf);
   }, [columns, frozenCount, data, permitMarks, locksByRow]);
@@ -1941,13 +2070,12 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   const onBeforeEditStart = useCallback(
     (event: CustomEvent<{ prop?: unknown; model?: unknown }>) => {
       if (tableDefId === undefined) return;
-      const target = splitTargetOfEditStart(
-        permitMarks,
+      const target = permitMarks?.splitTarget(
         event.detail,
         { documentId, periodKey, tableInstanceId, tableDefId, sheetCopyId },
         rowKeyOf,
       );
-      if (target === null) return;
+      if (target === null || target === undefined) return;
 
       event.preventDefault();
       requestCellSplit(target);
@@ -2987,13 +3115,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   const keepMine = useCallback(async () => {
     if (shownConflict === null) return;
 
-    const versions = new Map(
-      shownConflict.conflicts
-        .filter(hasCurrentVersion)
-        .map((conflict) => [conflict.rowKey, conflict.currentVersion] as const),
-    );
-
-    const edits = [...pending.values()].filter((edit) => versions.has(edit.rowKey));
+    const { edits, versions } = editsOverTheirs(pending.values(), shownConflict.conflicts);
 
     setOpenConflict(null);
     await save(edits, versions);
@@ -3031,10 +3153,19 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   // ⚠ The emptiness rule is in the pure module `emptiness.ts`, not here: it
   // differs for a fixed and a dynamic table (`S-13`), and that is why it must be
   // verified separately from the grid, which is not rendered in jsdom.
+  // ⛔ AC-0 22.12: judged by the LOADED slice, not by the filtered view: with a filter that matches nothing a fixed table
+  // claimed «no rows for the selected period» and took the filter bar away — the filter could not be cleared, even by a reload.
   const sliceEmpty = useCallback(
-    (loaded: TableSliceDto) => isSliceEmpty(loaded, allowsDynamicRows),
-    [allowsDynamicRows],
+    (shownSlice: TableSliceDto) => isSliceEmpty(fullSlice ?? shownSlice, allowsDynamicRows),
+    [fullSlice, allowsDynamicRows],
   );
+  /** The table has rows, but the filter shows none of them. */
+  const noFilterMatch =
+    !queryView.busy &&
+    tableQuery.filters.length > 0 &&
+    queryView.result !== null &&
+    queryView.result.total > 0 &&
+    (queryView.result.matched === 0 || data?.rows.length === 0);
 
   /** Whether it is specifically about columns — what is written in the empty state depends on this. */
   const noColumns = isMissingColumns(data);
@@ -3265,36 +3396,44 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
    * staying on the table.
    */
   useEffect(() => {
-    if (navigateTo === null || navigateTo.rowKey === null || data === undefined) return;
+    const request = navigateTo ?? replayTarget;
+    if (request === null || request.rowKey === null || data === undefined) return;
+    // ✎ integ-table-filter-sort: while the lazy filter engine loads the grid shows the UNFILTERED slice — wait for the view.
+    if (!isEmptyQuery(tableQuery) && (queryEngine === null || queryView.busy)) return;
 
     const node = gridContainer.current;
     if (node === null) return;
 
-    const request = navigateTo;
     const labeled = hasRowLabels(data);
-    const coordinate = cellCoordinateOf(data, labeled, navigateTo.rowKey, navigateTo.columnCode);
+    const coordinate = cellCoordinateOf(data, labeled, request.rowKey, request.columnCode);
+    const done = (): void => {
+      completeCellNavigation(request.seq);
+      setReplayTarget((current) => (current?.seq === request.seq ? null : current));
+    };
 
     if (coordinate === null) {
-      completeCellNavigation(request.seq);
+      setHiddenTarget(hiddenByFilter(request.rowKey) ? request : null);
+      done();
       return;
     }
+    setHiddenTarget(null);
 
     const column = data.columns[dataColumnIndexOf(coordinate.x, data)];
     // ✎ Review M4 (4): `FirstRowKey` — the highlight key by the real row navigated to.
-    const rowKey = data.rows[coordinate.y]?.rowKey ?? navigateTo.rowKey;
+    const rowKey = data.rows[coordinate.y]?.rowKey ?? request.rowKey;
     if (column !== undefined) {
       setNavigated({ key: cellKey(rowKey, column.code), seq: request.seq });
     }
 
-    void revealGridCell(node, coordinate, pinnedStartRef.current, navigateTo.keepPage !== true, navigateTo.keepPage === true)
+    void revealGridCell(node, coordinate, pinnedStartRef.current, request.keepPage !== true, request.keepPage === true)
       .then((revealed) => {
         // ⛔ A programmatic `setCellsFocus` does NOT send the `focuscell` DOM event (only the human cursor sends it), so without this
         // the formula bar and inspector (History "This cell", Info) would not see the cell navigated to from
         // a remark or from the sheet log, although the highlight and focus are on it.
         if (revealed) publishFocus(tableInstanceId, periodKey, { rowIndex: coordinate.y, columnIndex: coordinate.x });
       })
-      .finally(() => completeCellNavigation(request.seq));
-  }, [navigateTo, data, tableInstanceId, periodKey]);
+      .finally(done);
+  }, [navigateTo, replayTarget, data, tableInstanceId, periodKey, tableQuery, queryEngine, queryView.busy, hiddenByFilter]);
 
   // ⚠ The timer is separate from the navigation: the request finishes right after focus, and
   // cleaning up the navigation effect would extinguish the highlight before it is seen.
@@ -3321,7 +3460,10 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
       if (cell === undefined) return;
 
       const coordinate = cellCoordinateOf(data, hasRowLabels(data), cell.rowKey, cell.columnCode);
-      if (coordinate === null) return;
+      if (coordinate === null) {
+        if (tableDefId !== undefined && hiddenByFilter(cell.rowKey)) setHiddenTarget({ tableDefId, rowKey: cell.rowKey, columnCode: cell.columnCode, seq: 0 });
+        return;
+      }
 
       manualCursor.current = next;
       setNavigated({ key: cellKey(cell.rowKey, cell.columnCode), seq: -1 - next });
@@ -3331,7 +3473,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
         })
         .catch(() => undefined);
     },
-    [manualIndex, data, tableInstanceId, periodKey],
+    [manualIndex, data, tableInstanceId, periodKey, tableDefId, hiddenByFilter],
   );
 
   // ⚠ `FR-14.26`: the spinner on the button — only after 100 ms of the action, not from the first frame.
@@ -3344,7 +3486,11 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   const narrowMedia = useMediaQuery(NarrowToolbarQuery, false, { getInitialValueInEffect: false }) === true;
   const midWidth = useMediaQuery(PanelNarrowQuery, false, { getInitialValueInEffect: false }) === true;
   const sidePanelOpen = useSidePanelOpen();
-  const narrowToolbar = narrowMedia || (midWidth && sidePanelOpen);
+  const narrowByWindow = narrowMedia || (midWidth && sidePanelOpen);
+  // Longer languages: the window is wide enough, the words are not short enough — measured on the toolbar itself.
+  const toolbarRef = useRef<HTMLDivElement>(null);
+  const tightToolbar = useToolbarFit(toolbarRef, !narrowByWindow && data !== undefined, language());
+  const narrowToolbar = narrowByWindow || tightToolbar;
   const [moreOpened, setMoreOpened] = useState(false);
   const addRowDenial = useMemo(() => (data === undefined ? null : addRowDenialOf(data)), [data]);
 
@@ -3416,17 +3562,24 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
         <Suspense fallback={null}>
         <ConflictPanel
           conflict={shownConflict}
+          // ✎ integ-table-filter-sort AC-D: label and "Row N" by the DOCUMENT rows, not the filtered/sorted view —
+          // a conflicting row may be hidden, and its number must not change with the sort.
           rowLabel={(rowKey) => {
-            const row = data.rows.find((candidate) => candidate.rowKey === rowKey);
+            const row = (fullSlice ?? data).rows.find((candidate) => candidate.rowKey === rowKey);
 
             return row === undefined ? rowKey : rowLabelOf(row);
           }}
           rowOrdinal={(rowKey) => {
-            const index = data.rows.findIndex((candidate) => candidate.rowKey === rowKey);
+            const index = (fullSlice ?? data).rows.findIndex((candidate) => candidate.rowKey === rowKey);
 
             return index < 0 ? null : index + 1;
           }}
           columnHeader={(code) => data.columns.find((column) => column.code === code)?.header ?? code}
+          columnOf={(code) => {
+            const column = data.columns.find((candidate) => candidate.code === code);
+
+            return column === undefined ? undefined : { column, labelOf: lookupLabel, units: units.data };
+          }}
           busy={isPending}
           onKeepMine={() => void keepMine()}
           onDiscardMine={discardMine}
@@ -3517,8 +3670,9 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
        * colour, freezing; conditional buttons — at the end of the zone), row actions on the right; statuses — a separate status row under
        * the panel (constant height: the grid does not jump either).
        */}
-      <div className="ecr-grid-toolbar" data-grid-toolbar="" key={historyRevision}>
+      <div ref={toolbarRef} className="ecr-grid-toolbar" data-grid-toolbar="">
       <Group gap="xs" className="ecr-grid-toolbar-zone" data-grid-toolbar-zone="edit">
+        <Fragment key={`edit-${String(historyRevision)}`}>
         {/* ✎ AC-5 (doc-flow-ui-polish): the button is disabled — a short explanation why (the sheet is read-only / nothing to undo). */}
         <Button
           variant="default"
@@ -3573,78 +3727,39 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
             </Suspense>
           </Popover.Dropdown>
         </Popover>
-        {/* ✎ D-461: restore the formula in the selected manual cells (Delete does the same).
-            ✎ D-603: manual instead of PI — "Restore value from PI" (the same PATCH `null`). */}
-        {restorableCells.length > 0 && view !== undefined && (
-          <Button variant="default" onClick={restoreFormula} data-restore-formula>
-            {restoreLabelOf(overrideKindOf(view, restorableCells), restorableCells.length)}
-          </Button>
-        )}
-        {piBindTarget !== null && (
-          <Button
-            variant="default"
-            onClick={() => setPiBindRequest((previous) => ({ target: piBindTarget, seq: (previous?.seq ?? 0) + 1 }))}
-            data-pi-bind-cell=""
+        </Fragment>
+        {/* ✎ 22.12 (owner 11.12: no empty bands in the document): «+ Filter» stands here, not in a row of its own. It is outside the
+            keyed parts: they are rebuilt after every edit, which would close the open filter editor. */}
+        {baseView !== undefined && (
+          <Suspense
+            fallback={
+              <Button variant="default" className="ecr-tq-add" data-disabled tabIndex={-1} aria-hidden="true">
+                <FilterButtonFace />
+              </Button>
+            }
           >
-            {t('piBinding.bindRow')}
-          </Button>
-        )}
-        {piBindRequest !== null && (
-          <Suspense fallback={null}>
-            <GridBindingHost request={piBindRequest} onSaved={() => void refetchSlice()} />
+            <TableQueryBar
+              slice={baseView}
+              query={tableQuery}
+              onChange={setTableQuery}
+              shown={queryView.result?.matched ?? 0}
+              total={queryView.result?.total ?? 0}
+              staleCount={staleCount}
+              busy={queryView.busy}
+              onCancel={cancelQuery}
+              onRefresh={queryView.refresh}
+              onEscape={focusGrid}
+              context={queryContextRef.current}
+              hiddenRow={hiddenRowText}
+              onShowHiddenRow={showHiddenRow}
+              onDismissHiddenRow={dismissHiddenRow}
+              noMatch={noFilterMatch}
+              rowsRef={filterRowsRef}
+            />
           </Suspense>
         )}
-        {/*
-         * ⛔ `U-16`. The MAIN panel button stood here — "Save (N)", always
-         * visible and almost always disabled — and it contradicted the work
-         * model. The model is AUTOSAVE (`autosave.ts`, a per-document
-         * debounce): a correct edit after Enter arrives by itself, `pending`
-         * becomes empty, and the button stays "Save (0)" disabled. Its counter
-         * appeared exactly when the server REJECTED an edit — i.e. the label
-         * promised "this many changes await saving", and showed "this many changes
-         * failed to save".
-         *
-         * ⛔ The chosen model: autosave stays the ONLY way to
-         * save, and the button stops pretending that it does the saving. It
-         * appears ONLY when there is something to do by hand — when the last
-         * save was rejected and edits are still not accepted — and names what
-         * it really does: "Retry save (N)".
-         *
-         * ⚠ Exactly `saveStatus === 'error'`, not just `pending.size > 0`:
-         * between pressing Enter and the debounce firing, edits also lie in
-         * `pending`, and a "retry" button in that window would mean "repeat
-         * what has not been tried yet". That window is covered by the "saving"
-         * indicator next to it, not by the button.
-         *
-         * ⚠ Save behaviour is NOT changed: autosave is deliberate, and
-         * no call of it was removed here — only the label and the
-         * visibility of the button changed.
-         */}
-        {/*
-         * ⚠ `V-01`: and also when the last batch went through but rejected cells
-         * remain: autosave no longer carries them, so a retry is only by hand.
-         */}
-        {(((saveStatus === 'error' || failedSave) && !busyWaiting) || rejections.size > 0) && pending.size > 0 && (
-          <Button
-            loading={saveLoading}
-            onClick={() => {
-              if (isPending) return;
-              void save([...pending.values()]);
-            }}
-            data-testid="grid-retry-save"
-          >
-            {t('grid.retrySave', { count: pending.size })}
-          </Button>
-        )}
-        {/* ✎ fx-doc-workflow-ux AC-2 (A-07): a rejected edit cannot be retried — it can only be returned to the saved value. */}
-        {(((saveStatus === 'error' || failedSave) && !busyWaiting) || rejections.size > 0) && pending.size > 0 && (
-          <Button variant="default" onClick={discardUnsaved} data-testid="grid-discard-unsaved">
-            {t('grid.discardUnsaved', { count: pending.size })}
-          </Button>
-        )}
-
       </Group>
-      <Group gap="xs" className="ecr-grid-toolbar-zone ecr-grid-toolbar-zone--rows" data-grid-toolbar-zone="rows">
+      <Group gap="xs" className="ecr-grid-toolbar-zone ecr-grid-toolbar-zone--rows" data-grid-toolbar-zone="rows" key={`rows-${String(historyRevision)}`}>
         {/* ⛔ The button exists only where rows are added by the user, and disappears on
             reaching the ceiling. Shown in a `Fixed` table, it would promise what
             the server will reject: the row composition there is set by the template, and an "extra"
@@ -3654,7 +3769,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
             variant="default"
             loading={addRowLoading}
             disabled={
-              addRowDenial !== null || (maxDynamicRows !== null && (data?.rows.length ?? 0) >= maxDynamicRows)
+              addRowDenial !== null || (maxDynamicRows !== null && (fullSlice?.rows.length ?? 0) >= maxDynamicRows)
             }
             // ✎ D9: the reason — as the button tooltip (a disabled button has no `title` text of its own).
             title={addRowDenial?.hint}
@@ -3683,6 +3798,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
                   tableInstanceId={tableInstanceId}
                   periodKey={periodKey}
                   slice={data}
+                  documentRows={fullSlice?.rows}
                   onDeleted={() => void slice.refetch()}
                 />
               )}
@@ -3749,6 +3865,14 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
           where the eye looks for "what is in the cell I am standing on". Under the grid it
           would be covered by the pinned totals row. */}
       {/* ✎ fx-live-b64-meds AC-3: the hint and the status row — in ONE row (status on the right), without a separate 28 px strip between the hint and the column headers. */}
+      {/* The rows of the table filter (chips, «no match»): nothing without a filter; with one, their height is kept from the first
+          paint, so a filter restored from the session does not move the grid when its lazy module arrives. */}
+      <div ref={filterRowsRef} className="ecr-tq-rows" data-tq-rows="" {...(isEmptyQuery(tableQuery) ? {} : { 'data-reserved': '' })} />
+      {staleRows.size > 0 && (
+        <VisuallyHidden id={staleRowsDescriptionId} data-row-stale-description="">
+          {t('grid.query.rowStale')}
+        </VisuallyHidden>
+      )}
       <div className="ecr-grid-hintrow">
       {data !== undefined && (
         <GridFormulaBar
@@ -3765,7 +3889,10 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
       )}
 
       {/* ✎ fx-grid-toolbar-gap: the status row — UNDER the "Select a cell…" hint (constant height, buttons and grid do not move), not between the panel and the hint: there it left an empty ~60 px strip. */}
-      <Group gap="xs" className="ecr-grid-statusline" data-grid-statusline="">
+      {/* ⛔ 22.12: everything that comes and goes while a person works stands HERE, not in the toolbar: statuses, «Retry save», «Discard»,
+          «Restore formula», «Bind row». In the toolbar such a button wrapped it to a second line and the table jumped by 32 px exactly
+          when a save had failed. This line never wraps: long texts end with an ellipsis and have a `title`. */}
+      <Group gap="xs" wrap="nowrap" className="ecr-grid-statusline" data-grid-statusline="">
         {/*
          * ⚠ A visible indicator (`B-35`, `#38`): the operator must see whether
          * the edit reached the server, not guess from silence. `idle` is not
@@ -3780,23 +3907,27 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
          * (`W4.2`) for untouched Mantine colours.
          */}
         {(saveStatus === 'saving' || saveStatus === 'saved') && !busyWaiting && (
-          <Text size="xs" c="dimmed" role="status" aria-live="polite" data-save-status={saveStatus}>
+          <Text size="xs" c="dimmed" role="status" aria-live="polite" data-save-status={saveStatus} title={t(saveStatus === 'saving' ? 'grid.saving' : 'grid.saved')}>
             {t(saveStatus === 'saving' ? 'grid.saving' : 'grid.saved')}
           </Text>
         )}
         {/* ✎ 25.11: unfilled required columns (Warn) — one button here, the list in a popup. */}
         {/* ✎ DOCUX L2: "N required cells empty ‹ ›" — counts cells (template, methodologies, calculation issues); F8 / Shift+F8. */}
-        <NeedsInputCounter
-          cells={needsCells}
-          tableDefId={tableDefId}
-          tableInstanceId={tableInstanceId}
-          periodKey={periodKey}
-          columnHeader={(code) => data?.columns.find((column) => column.code === code)?.header ?? code}
-          rowLabel={(rowKey) => (data === undefined ? rowKey : rowDisplayName(data, rowKey))}
-        />
+        {needsCells.length > 0 && (
+          <Suspense fallback={null}>
+            <NeedsInputCounter
+              cells={needsCells}
+              tableDefId={tableDefId}
+              tableInstanceId={tableInstanceId}
+              periodKey={periodKey}
+              columnHeader={(code) => data?.columns.find((column) => column.code === code)?.header ?? code}
+              rowLabel={(rowKey) => (data === undefined ? rowKey : rowDisplayName(data, rowKey))}
+            />
+          </Suspense>
+        )}
         {/* ⚠ AN-123: neutral, like "saving", — not a failure colour. */}
         {busyWaiting && (
-          <Text size="xs" c="dimmed" role="status" aria-live="polite" data-save-status="waiting">
+          <Text size="xs" c="dimmed" role="status" aria-live="polite" data-save-status="waiting" title={t('grid.saveWaitingBusy')}>
             {t('grid.saveWaitingBusy')}
           </Text>
         )}
@@ -3817,7 +3948,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
          */}
         {/* ✎ fx-discard-chip: the chip — only while there are unsaved cells; after "Discard mine" `saveStatus` stays `error`, but there are no edits. */}
         {(((saveStatus === 'error' || failedSave) && !busyWaiting) || rejections.size > 0) && pending.size > 0 && (
-          <Badge color="statusError" variant="light" role="alert" data-save-status="error">
+          <Badge color="statusError" variant="light" role="alert" data-save-status="error" title={t('grid.saveFailedMark')}>
             {t('grid.saveFailedMark')}
           </Badge>
         )}
@@ -3840,26 +3971,97 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
          * it did not do.
          */}
         {recalc.outcome === 'running' && (
-          <Text size="xs" c="dimmed" role="status" aria-live="polite" data-recalc-status="running">
+          <Text size="xs" c="dimmed" role="status" aria-live="polite" data-recalc-status="running" title={t('grid.recalculating')}>
             {t('grid.recalculating')}
           </Text>
         )}
         {recalc.outcome === 'succeeded' && recalc.finishedAt !== null && (
-          <Text size="xs" c="dimmed" role="status" aria-live="polite" data-recalc-status="succeeded">
+          <Text size="xs" c="dimmed" role="status" aria-live="polite" data-recalc-status="succeeded" title={t('grid.recalculated', { time: recalc.finishedAt })}>
             {t('grid.recalculated', { time: recalc.finishedAt })}
           </Text>
         )}
         {recalc.outcome === 'failed' && (
-          <Badge color="statusWarning" variant="light" role="alert" data-recalc-status="failed">
+          <Badge color="statusWarning" variant="light" role="alert" data-recalc-status="failed" title={t('grid.recalcFailed')}>
             {t('grid.recalcFailed')}
           </Badge>
         )}
+        {/* ✎ D-461: restore the formula in the selected manual cells (Delete does the same).
+            ✎ D-603: manual instead of PI — "Restore value from PI" (the same PATCH `null`). */}
+        {restorableCells.length > 0 && view !== undefined && (
+          <Button variant="default" onClick={restoreFormula} data-restore-formula>
+            {restoreLabelOf(overrideKindOf(view, restorableCells), restorableCells.length)}
+          </Button>
+        )}
+        {piBindTarget !== null && (
+          <Button
+            variant="default"
+            onClick={() => setPiBindRequest((previous) => ({ target: piBindTarget, seq: (previous?.seq ?? 0) + 1 }))}
+            data-pi-bind-cell=""
+          >
+            {t('piBinding.bindRow')}
+          </Button>
+        )}
+        {piBindRequest !== null && (
+          <Suspense fallback={null}>
+            <GridBindingHost request={piBindRequest} onSaved={() => void refetchSlice()} />
+          </Suspense>
+        )}
+        {/*
+         * ⛔ `U-16`. The MAIN panel button stood here — "Save (N)", always
+         * visible and almost always disabled — and it contradicted the work
+         * model. The model is AUTOSAVE (`autosave.ts`, a per-document
+         * debounce): a correct edit after Enter arrives by itself, `pending`
+         * becomes empty, and the button stays "Save (0)" disabled. Its counter
+         * appeared exactly when the server REJECTED an edit — i.e. the label
+         * promised "this many changes await saving", and showed "this many changes
+         * failed to save".
+         *
+         * ⛔ The chosen model: autosave stays the ONLY way to
+         * save, and the button stops pretending that it does the saving. It
+         * appears ONLY when there is something to do by hand — when the last
+         * save was rejected and edits are still not accepted — and names what
+         * it really does: "Retry save (N)".
+         *
+         * ⚠ Exactly `saveStatus === 'error'`, not just `pending.size > 0`:
+         * between pressing Enter and the debounce firing, edits also lie in
+         * `pending`, and a "retry" button in that window would mean "repeat
+         * what has not been tried yet". That window is covered by the "saving"
+         * indicator next to it, not by the button.
+         *
+         * ⚠ Save behaviour is NOT changed: autosave is deliberate, and
+         * no call of it was removed here — only the label and the
+         * visibility of the button changed.
+         */}
+        {/*
+         * ⚠ `V-01`: and also when the last batch went through but rejected cells
+         * remain: autosave no longer carries them, so a retry is only by hand.
+         */}
+        {(((saveStatus === 'error' || failedSave) && !busyWaiting) || rejections.size > 0) && pending.size > 0 && (
+          <Button
+            loading={saveLoading}
+            onClick={() => {
+              if (isPending) return;
+              void save([...pending.values()]);
+            }}
+            title={t('grid.retrySave', { count: pending.size })}
+            data-testid="grid-retry-save"
+          >
+            {t('grid.retrySave', { count: pending.size })}
+          </Button>
+        )}
+        {/* ✎ fx-doc-workflow-ux AC-2 (A-07): a rejected edit cannot be retried — it can only be returned to the saved value. */}
+        {(((saveStatus === 'error' || failedSave) && !busyWaiting) || rejections.size > 0) && pending.size > 0 && (
+          <Button variant="default" onClick={discardUnsaved} title={t('grid.discardUnsaved', { count: pending.size })} data-testid="grid-discard-unsaved">
+            {t('grid.discardUnsaved', { count: pending.size })}
+          </Button>
+        )}
+
 
       </Group>
       </div>
 
       {/* ✎ integ-sheet-open-table AC-4: a table with no rows says so in words (not an empty field) and offers "Add row". */}
-      {allowsDynamicRows && data !== undefined && data.rows.length === 0 && (
+      {allowsDynamicRows && !noFilterMatch && data !== undefined && data.rows.length === 0 && (
         <Group gap="xs" className="ecr-grid-no-rows" data-grid-no-rows="">
           <Text size="sm" c="dimmed">
             {t('grid.noRowsYet')}
@@ -3921,6 +4123,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
         // ✎ AC-A12b: RevoGrid swallows mousedown, so focus stayed on a button outside the grid (the "required cells" counter after
         // Escape), and Enter after clicking a cell opened the list instead of the editor. A click on the grid removes focus from an element outside it.
         onPointerDownCapture={(event) => {
+          headerShift.current = event.shiftKey;
           const active = document.activeElement;
           if (active instanceof HTMLElement && active !== document.body && !event.currentTarget.contains(active)) {
             active.blur();
@@ -3951,6 +4154,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
           onBeforerangeedit={onBeforeRangeEdit}
           onAfteredit={onAfterEdit}
           onAftercolumnresize={onColumnResize}
+          onHeaderclick={onHeaderSort}
           style={{ height: GridHeight }}
         />
       </div>
@@ -3964,6 +4168,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
           columns={columns}
           rows={rows}
           pending={pending}
+          shownSum={shownSum}
         />
       )}
 
@@ -4089,6 +4294,12 @@ export function gridColumns(
 
   // ✎ D-603: lazy PI texts module (`usePiText`); `null` — not loaded yet (the mark exists, the tooltip is generic).
   piText: PiText | null = loadedPiText(),
+
+  // ✎ integ-table-filter-sort: column → sort direction of the view (header `aria-sort`); other columns have no attribute.
+  sortDirs: ReadonlyMap<string, 'ascending' | 'descending'> = new Map(),
+
+  // ✎ integ-table-filter-sort AC-1: group row → "k of n" shown rows (only with an active filter).
+  groupCounts: ReadonlyMap<string, { readonly shown: number; readonly total: number }> = new Map(),
 ): ColumnRegular[] {
   // ⚠ The type is declared EXPLICITLY, not inferred from `map`. Without it the lambdas
   // inside (`readonly`, `cellProperties`, `cellTemplate`) lose the
@@ -4146,7 +4357,7 @@ export function gridColumns(
 
     const headerStyled = headerStyleProps(slice.headerStyle);
     const headerProperties =
-      requiredHint === null && !isNumeric && headerStyled === null && !decisionTarget
+      requiredHint === null && !isNumeric && headerStyled === null && !decisionTarget && !sortDirs.has(column.code)
         ? null
         : {
             // ✎ fx-issues-counters-1215: `aria-required` — only for a template column (the whole column is required); a methodology column
@@ -4164,6 +4375,7 @@ export function gridColumns(
                     .join(' '),
                 }
               : {}),
+            ...(sortDirs.has(column.code) ? { 'aria-sort': sortDirs.get(column.code) } : {}),
             ...(targetKind === null ? {} : { 'data-decision-target': targetKind === 'Submitted' ? 'decide' : 'return' }),
             ...(headerStyled === null ? {} : { style: headerStyled.style }),
           };
@@ -4661,7 +4873,10 @@ export function gridColumns(
           // a label or a technical key. `title` — so a long label can
           // be read in full without stretching the column.
           cellTemplate: (createElement, cell) => {
-            const label = String(cell.model[RowLabelProp] ?? '');
+            const groupCount = groupCounts.get(rowKeyOf(cell.model));
+            const label =
+              String(cell.model[RowLabelProp] ?? '') +
+              (groupCount === undefined ? '' : ` (${t('grid.query.groupCount', { shown: groupCount.shown, total: groupCount.total })})`);
 
             // ✎ UAT 08.11 (Water Report, "Sea Water Intake"): a red row with a "!" sign had a reason only
             // by colour. Now — in words next to the label, and "!" is a button that opens Issues on this item.

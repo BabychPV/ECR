@@ -866,7 +866,8 @@ public sealed partial class CrossPeriodRoutedSqlTests(SqlServerFixture sql)
         }
 
         await PatchAsync(
-            world, jobs, routing: true, book: false, new PatchRow("B132LEG", version, [new PatchCell($"M{OwnerMonth}", 1m)]));
+            world, jobs, routing: true, book: false, new PatchRow(
+                "B132LEG", version, [new PatchCell($"M{OwnerMonth}", 1m, Expected: new ExpectedCellValue(null))]));
 
         var owner = Assert.Single(
             payloads,

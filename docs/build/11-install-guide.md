@@ -673,6 +673,14 @@ Developer/Evaluation-подібному стенді, де ліцензія ці
 працює на `Quartz` (`-DisableWorker`, SQL Server Express, втрачений `Environment` після оновлення), `EcrApi` пише
 попередження в журнал старту, а перевірка `worker` на `/health/ready` жовтіє. Вибір режиму — runbook п. 10.4.
 
+✎ 2026-12-21 (fx-recalc-queue-mode-fail-closed, P1): **`Jobs:Queue:Mode` обов'язковий поза Development.** У
+`appsettings.json` типового значення більше немає: без ключа (`ECR_Jobs__Queue__Mode` у `Services\EcrApi\Environment`
+або `Jobs:Queue:Mode` у `%ProgramData%\ECR\config\appsettings.Production.json`) `EcrApi` не стартує й пише рядок
+`Jobs:Queue:Mode = «»: required outside Development …`; недійсне значення (описка, число) теж зупиняє старт, а не
+дає `Quartz` мовчки. `deploy-ecr.ps1` пише ключ сам на кожній установці й оновленні (`Database` зі службою
+`EcrWorker`, `Quartz` без неї, або лишає значення файлу майданчика). Явний `Quartz` у Production — дозволений
+(мала інсталяція), з попередженням, як і раніше. Примітки до оновлення — `docs/release-notes/queue-mode-fail-closed.md`.
+
 **Без воркера** — додати до виклику 2.2 (і до КОЖНОГО наступного оновлення,
 розділ 4 — MSI не пам'ятає цей вибір):
 
@@ -687,7 +695,8 @@ Developer/Evaluation-подібному стенді, де ліцензія ці
 вимкнути), але режим Api MSI не пише: `EcrApi` лишається `InProcess`, служба
 простоює, доки режим не задано вручну (розділ 9, ті самі дві змінні; те саме
 після КОЖНОГО оновлення MSI — воно стирає `Environment`, розділ 4) —
-`docs/build/10-installer.md` §1.6, §7.
+`docs/build/10-installer.md` §1.6, §7. ✎ 2026-12-21: без `ECR_Jobs__Queue__Mode` (або ключа у файлі майданчика)
+`EcrApi` після такого `msiexec` не стартує — задай `Database` (зі службою) чи `Quartz` разом із рядком підключення.
 
 **Перевірка.** `/health/ready` → перевірка `worker`: `Healthy` — пул бере
 задачі або Api рахує сам; `Degraded` — Api налаштовано на `Worker`, а служби
@@ -1077,6 +1086,11 @@ Windows-обліковий запис: є звичайна форма логін
 
 ## 4. Оновлення на нову версію {#4-оновлення}
 
+✎ 2026-12-21 (PR #1452, CI `msi-service-start`): `deploy-ecr.ps1` більше не пише **порожній** запис у
+`Services\EcrApi|EcrWorker\Environment` (на свіжій установці він ставав першим, і SCM не передавав службі
+жодної змінної — `EcrApi` падав з «рядок підключення не заданий»). На оновленні наявні порожні записи
+`Environment` прибираються при першому записі скриптом; решта записів не змінюється.
+
 ⚠ ✎ 2026-11-02 (`DB-1`): **служба під логіном без `db_owner` — три нові права до старту нової версії.** Без
 першого падає кожен запис рядка й комірки, без двох інших не генеруються вʼюхи SSRS (`reportviews` = Degraded).
 Виконати після кроку 2 (схема) `deploy-ecr.ps1` і до старту служб; повний перелік — п. 2.3, нотатка —
@@ -1386,6 +1400,7 @@ Stop-Service EcrApi
 | Вхід «вдається», далі `401` на кожен запит (з сервера працює) | HTTP при `Auth:RequireHttps = true`: `Secure`-cookie по HTTP не відсилається | Розділ 2.7: HTTPS із сертифіката замовника (`-HttpsThumbprint`), проксі або — лише стенд — `-AllowHttp` |
 | `deploy-ecr.ps1`: «Транспорт не обрано» | не задано жодного з `-HttpsThumbprint` / `-BehindHttpsProxy` / `-AllowHttp` | Розділ 2.7; параметр потрібен на кожному оновленні |
 | `deploy-ecr.ps1`: «.NET SDK не знайдено, а він потрібен для: …» | запуск без `-MsiPath` (кличеться `build-msi.ps1`) або схема не з пакета й без `-SkipSchema` (кличеться `dotnet ef`) | На чистому сервері — `-MsiPath` і запуск із пакета майстра (`sql\` і `migration.sql` поруч зі скриптом) або `-SkipSchema`; SDK для цього шляху не потрібен |
+| `EcrApi` не стартує, у журналі (`%ProgramData%\ECR\logs`) Critical `Jobs:Queue:Mode = «»: required outside Development …` | ✎ 2026-12-21: режиму черги немає ні в `Environment` служби, ні у файлі майданчика (ручний `msiexec` стер `Environment`, власний запуск без `deploy-ecr.ps1`); типового значення в `appsettings.json` більше немає | Перезапустити `deploy-ecr.ps1` (пише ключ сам) або розділ 9 нижче: `ECR_Jobs__Queue__Mode=Database` (зі службою `EcrWorker`) чи `Quartz` (без неї) |
 | `InvalidOperationException`: рядок підключення не заданий | `-ConnectionString` не передавали, або він не потрапив у реєстр служби | Розділ 9 нижче — задати вручну, або перезапустити `deploy-ecr.ps1` з `-ConnectionString` |
 | Форма входу малює `⟦...⟧` замість тексту | Каталог UI-рядків не завантажився (мережа/API), а не помилка перекладу | Перевірити `/api/v1/ui-strings` (чи що є фактичним шляхом), дивитись мережеву вкладку браузера |
 | `npm : cannot be loaded because running scripts is disabled` | Execution Policy | `Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass -Force`, або викликати `npm.cmd` замість `npm` |
@@ -1426,6 +1441,11 @@ Restart-Service EcrApi
 власника явно (`SetOwner('BUILTIN\Administrators')`) на порожньому файлі з захищеним ACL і лише потім
 пише пароль; вручну після `Set-Content` перевірте `(Get-Acl $secret).Owner` і за потреби
 виправте його тим самим `Set-Acl`. Найнадійніше — не вручну, а `deploy-ecr.ps1 -BootstrapPassword`.
+
+✎ 2026-12-21 (fx-recalc-queue-mode-fail-closed): окрім рядка підключення, службі `EcrApi` потрібен режим черги
+`ECR_Jobs__Queue__Mode` (`Database` зі службою `EcrWorker`, інакше `Quartz`) — без нього вона не стартує. Задається
+тим самим фрагментом нижче (`$name = 'ECR_Jobs__Queue__Mode'`, `$value = 'Database'`), якщо його немає у
+`%ProgramData%\ECR\config\appsettings.Production.json`.
 
 Рядок підключення живе у
 `HKLM:\SYSTEM\CurrentControlSet\Services\EcrApi\Environment`

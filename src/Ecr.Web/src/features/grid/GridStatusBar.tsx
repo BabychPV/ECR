@@ -6,6 +6,7 @@ import { t } from '@/shared/i18n';
 import type { TotalsEdit } from './gridTotals';
 import { useSelectedRange } from './selectionStore';
 import { selectionStats } from './selectionStats';
+import { isDataRow } from './tableQueryBasics';
 
 interface GridStatusBarProps {
   readonly tableInstanceId: number;
@@ -17,6 +18,8 @@ interface GridStatusBarProps {
   readonly rows: readonly Record<string, unknown>[];
   /** Unsaved edits of the slice, key - `rowKey:columnCode`. */
   readonly pending?: ReadonlyMap<string, TotalsEdit>;
+  /** Sum of the query column over the SHOWN rows (only with an active filter): "Σ Name: 12 of 40 shown". */
+  readonly shownSum?: { readonly header: string; readonly sum: string; readonly shown: number; readonly total: number } | null;
 }
 
 /**
@@ -50,6 +53,10 @@ function GridStatusBarView(props: GridStatusBarProps): JSX.Element {
     [slice, columns, rows, range, pending],
   );
 
+  // Rows of data, as «N of M rows» of the filter counts them; group, balance and note rows are named separately.
+  const dataRows = useMemo(() => slice.rows.filter(isDataRow).length, [slice]);
+  const structureRows = slice.rows.length - dataRows;
+
   return (
     <Group
       gap="md"
@@ -58,9 +65,20 @@ function GridStatusBarView(props: GridStatusBarProps): JSX.Element {
       px="xs"
       data-testid="grid-status-bar"
     >
+      {props.shownSum !== null && props.shownSum !== undefined && (
+        <Text size="xs" c="dimmed" data-testid="grid-status-shown-sum">
+          {t('grid.query.shownSum', {
+            column: props.shownSum.header,
+            sum: formatDecimal(props.shownSum.sum) ?? props.shownSum.sum,
+            shown: props.shownSum.shown,
+            total: props.shownSum.total,
+          })}
+        </Text>
+      )}
       {stats === null ? (
         <Text size="xs" c="dimmed" data-testid="grid-status-size">
-          {t('grid.status.size', { rows: props.slice.rows.length, columns: props.slice.columns.length })}
+          {t('grid.status.size', { rows: dataRows, columns: props.slice.columns.length })}
+          {structureRows > 0 && ` · ${t('grid.query.structureRows', { count: structureRows })}`}
         </Text>
       ) : (
         <>

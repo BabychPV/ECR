@@ -52,7 +52,12 @@ public sealed class RecalculationJobBudgetTests(SqlServerFixture sql)
 
         Assert.Single(logger.Warnings);
         var (_, message) = progress.Reports[^1];
-        Assert.True(JobProgressMessageCodec.TryDecode(message, out var envelope));
+        Assert.True(JobProgressMessageCodec.TryDecode(message, out var step));
+
+        // integ-recalc-atomic-visibility step 4: a year run is a chain in every queue mode, its step wraps the message
+        // ("period k of N", jobs.chainStep) - the over-budget envelope is inside.
+        Assert.Equal("jobs.chainStep", step.Key);
+        var envelope = step.Inner!;
         Assert.Equal(RecalculationBudgetMonitor.OverBudgetKey, envelope.Key);
         Assert.Equal("700", envelope.Params!["seconds"]);
         Assert.Equal("600", envelope.Params["limit"]);

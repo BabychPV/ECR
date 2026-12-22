@@ -172,7 +172,7 @@ public sealed class PatchCellsYearLayoutPreviousTests
     private Task<PatchCellsResponse> Write(IMonthColumnRouter router)
         => Handler(router).HandleAsync(
             new PatchCellsRequest(ViewInstance, ViewPeriod, "UserEdit",
-                [new PatchRow(RowKeyValue, "0x0A", [new PatchCell("Permit_M09", EntryId)])]),
+                [new PatchRow(RowKeyValue, "0x0A", [new PatchCell("Permit_M09", EntryId, Expected: new ExpectedCellValue(EntryId))])]),
             CancellationToken.None);
 
     [Fact] [Trait(TestCategories.Stage, TestCategories.Stage6)]
@@ -220,7 +220,7 @@ public sealed class PatchCellsYearLayoutPreviousTests
 
         var response = await Handler(Router(yearLayout: false)).HandleAsync(
             new PatchCellsRequest(ViewInstance, ViewPeriod, "UserEdit",
-                [new PatchRow(RowKeyValue, "0x0A", [new PatchCell("Permit_M09", EntryId + 1)])]),
+                [new PatchRow(RowKeyValue, "0x0A", [new PatchCell("Permit_M09", EntryId + 1, Expected: new ExpectedCellValue(EntryId))])]),
             CancellationToken.None);
 
         Assert.Equal(1, response.AppliedCells);

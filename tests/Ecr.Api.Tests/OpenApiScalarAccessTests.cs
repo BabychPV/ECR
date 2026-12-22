@@ -64,6 +64,9 @@ public sealed class OpenApiScalarAccessTests(SqlServerFixture sql)
             Environment.SetEnvironmentVariable("ECR_Auth__DataProtection__AllowUnprotectedKeys", "true");
 
             builder.UseEnvironment("Production");
+
+            // fx-recalc-queue-mode-fail-closed: Production states the queue mode explicitly (no silent Quartz default).
+            builder.UseSetting(Ecr.Infrastructure.Jobs.DbBackgroundJobScheduler.ModeKey, "Quartz");
             builder.ConfigureLogging(logging =>
             {
                 // ⚠ Той самий прийом, що й у EcrApiFactory: типові

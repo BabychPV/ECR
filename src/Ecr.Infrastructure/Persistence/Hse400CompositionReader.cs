@@ -23,6 +23,10 @@ namespace Ecr.Infrastructure.Persistence;
 /// виклику дешевими запитами (без читання комірок), тож правка джерела дає інший відбиток і склад читається наново —
 /// застарілого значення кеш не віддає за побудовою.
 ///
+/// perf-recalc-source-scan: a job that writes none of the source documents reads the instance list, the stamp and the composition
+/// once (<see cref="CalculationJobCache"/>); a change of the source during such a job is used by the next one, and the state
+/// recorded at the start (<c>SourceStateJson</c>) shows the months as out of date. Approved months are read on every call.
+///
 /// Стан-ворота <see cref="DocumentSourceState.ApprovedOnly"/> лишає з документа лише затверджені місяці (A2, варіант (a):
 /// місяць без затвердження — без рядків). За <see cref="DocumentSourceState.Any"/> запиту станів немає.
 /// </remarks>
@@ -73,15 +77,24 @@ public sealed class Hse400CompositionReader(
                     where !s.IsDeleted
                     join d in db.TableDefs.AsNoTracking() on s.Id equals d.SheetDefId
                     where readable.Contains(d.Id)
-                    select new { d.Id, d.Code, YearLayout = v.Layout == TemplateLayout.YearWithMonthColumns })
+                    select new { d.Id, d.Code, YearLayout = v.Layout == TemplateLayout.YearWithMonthColumns, d.ZeroInputMonthGivesZeroResults })
                 .ToListAsync(ct);
         }, ct).ConfigureAwait(false);
 
         var streamByTable = new Dictionary<int, string>();
         var yearLayoutTables = new HashSet<int>();
+
+        // integ-source-doc-reader-generic: tables whose all-zero input month gives zero results (TableDef data, not a rule for
+        // every source template).
+        var zeroMonthTables = new HashSet<int>();
         foreach (var table in allTables)
         {
             streamByTable[table.Id] = table.Code;
+            if (table.ZeroInputMonthGivesZeroResults)
+            {
+                zeroMonthTables.Add(table.Id);
+            }
+
             if (table.YearLayout)
             {
                 yearLayoutTables.Add(table.Id);
@@ -97,15 +110,46 @@ public sealed class Hse400CompositionReader(
 
         // ⛔ Документ проєкту золотих тестів (Project.ExcludeFromSources, no-hardcode-templates PR6) — синтетичний ввід: без цього
         // виключення «найбільший Id за рік» узяв би його, щойно робочий документ створено раніше за золотий.
-        var instances = await (
+        Task<List<SourceInstance>> InstancesAsync() => (
                 from i in db.TableInstances.AsNoTracking()
                 where tableIds.Contains(i.TableDefId) && i.SheetCopyId == null
                 join doc in db.Documents.AsNoTracking() on i.DocumentId equals doc.Id
                 join project in db.Projects.AsNoTracking() on doc.ProjectId equals project.Id
                 where !project.ExcludeFromSources
                 where projectId == null || doc.ProjectId == projectId
-                select new { i.Id, i.DocumentId, i.TableDefId, i.PeriodKeyValue, Monthly = project.PeriodKind == PeriodKind.Monthly })
-            .ToListAsync(ct).ConfigureAwait(false);
+                select new SourceInstance(i.Id, i.DocumentId, i.TableDefId, i.PeriodKeyValue, project.PeriodKind == PeriodKind.Monthly))
+            .ToListAsync(ct);
+
+        // perf-recalc-source-scan, part 2: this list is a scan of doc.TableInstance; a job that writes NONE of the listed documents reads
+        // it once (25 times per month before), by the same rule as the row stamp below. All documents are checked, not only the
+        // chosen ones: an older document of the source template may become the chosen one of another year by the job's own write.
+        // No documents at all - nothing shows whose they would be, so the list is read again. A foreign change (a new or excluded
+        // document) is seen by the next job or after ForgetForeignData: the source state recorded at the start names the document.
+        var job = CalculationJobCache.Current;
+        List<SourceInstance> instances;
+        var foreign = false;
+        if (job is null)
+        {
+            instances = await InstancesAsync().ConfigureAwait(false);
+        }
+        else
+        {
+            var readNow = false;
+            instances = await job.GetOrAddAsync(
+                $"{CacheScope(projectId)}|hse400-composition:instances:g{job.ForeignGeneration}",
+                () =>
+                {
+                    readNow = true;
+                    return InstancesAsync();
+                },
+                ct).ConfigureAwait(false);
+            foreign = instances.Count > 0 && !instances.Exists(i => job.MayWrite(i.DocumentId));
+            if (!foreign && !readNow)
+            {
+                instances = await InstancesAsync().ConfigureAwait(false);
+            }
+        }
+
         if (instances.Count == 0)
         {
             return new Hse400Composition([], [], []);
@@ -214,8 +258,7 @@ public sealed class Hse400CompositionReader(
             // documents (a consumer's document job: doc 96 read them 18 times per press). A job of the source document (or one that
             // writes unknown things) - every time, as before: it changes these rows itself. A foreign write in the middle of a job is seen by the next job:
             // the consumer records the source state at start (SourceStateJson), so the next press will recalculate it.
-            var job = CalculationJobCache.Current;
-            var (stamp, currentRuns) = job is not null && !documentPeriods.Exists(d => job.MayWrite(d.DocumentId))
+            var (stamp, currentRuns) = job is not null && foreign
                 ? await job.GetOrAddAsync(
                         $"{CacheScope(projectId)}|hse400-composition:stamp:g{job.ForeignGeneration}:{approvedOnly}|{periodsJson}|{instancesJson}", StampAsync, ct)
                     .ConfigureAwait(false)
@@ -230,180 +273,206 @@ public sealed class Hse400CompositionReader(
                 rowCount,
                 rowStamp ?? [],
                 rowSum,
-                streamByTable,
+                streamByTable.ToDictionary(t => t.Key, t => zeroMonthTables.Contains(t.Key) ? $"{t.Value}|zero-month" : t.Value),
                 rowDefs.Select(r => (r.TableDefId, r.RowKeyValue, r.Ordinal, ExportOf(r.ExportName, r.ExportAliasesJson))),
                 monthColumns.Select(c => (c.Id, c.TableDefId, c.Code, (int)c.Month)),
                 currentRuns,
                 approved?.Select(a => (a.DocumentId, a.TableDefId, a.Year, a.Month)) ?? []);
-            if (cache!.TryGet(CacheScope(projectId), fingerprint, out var hit))
+
+            // The same fingerprint means the same composition: the job keeps it (no re-read when other jobs push it out of the process
+            // cache), and parallel branches of the job wait for one read.
+            return job is not null && foreign
+                ? await job.GetOrAddAsync($"{CacheScope(projectId)}|hse400-composition:value:{fingerprint}", CachedAsync, ct).ConfigureAwait(false)
+                : await CachedAsync().ConfigureAwait(false);
+        }
+
+        return await ComposeAsync().ConfigureAwait(false);
+
+        async Task<Hse400Composition> CachedAsync()
+        {
+            if (cache!.TryGet(CacheScope(projectId), fingerprint!, out var hit))
             {
                 return hit;
             }
+
+            var composition = await ComposeAsync().ConfigureAwait(false);
+            cache.Set(CacheScope(projectId), fingerprint!, composition);
+            return composition;
         }
 
-        var tableRows = await db.TableRows.AsNoTracking()
-            .Where(r => periodKeys.Contains(r.PeriodKeyValue) && instanceIds.Contains(r.TableInstanceId) && !r.IsDeleted)
-            .Select(r => new { r.Id, r.TableInstanceId, r.RowKeyValue })
-            .ToListAsync(ct).ConfigureAwait(false);
-        var rowById = tableRows.ToDictionary(r => r.Id);
-
-        var cells = await db.CellValues.AsNoTracking()
-            .Where(c => periodKeys.Contains(c.PeriodKeyValue)
-                        && chosenTableIds.Contains(c.TableDefId)
-                        && monthColumnIds.Contains(c.ColumnDefId)
-                        && c.ValueNumeric != null
-                        && !c.IsEmpty)
-            .Select(c => new { c.TableRowId, c.ColumnDefId, Value = c.ValueNumeric!.Value })
-            .ToListAsync(ct).ConfigureAwait(false);
-
-        var instanceById = chosen.ToDictionary(i => i.Id);
-        var found = new List<(int Year, int TableDefId, int Ordinal, Hse400DocumentCell Cell, long InstanceId)>();
-
-        bool Passes(long documentId, int tableDefId, int year, int month)
-            => approved is null || approved.Contains((documentId, tableDefId, year, month));
-
-        // Місяць таблиці, де введено хоч щось і ВСЕ введене — нуль: (рік, таблиця, місяць) → усі нулі?
-        var inputMonths = new Dictionary<(int Year, int TableDefId, int Month), bool>();
-
-        int OrdinalOf(int tableDefId, string rowKey)
-            => ordinals.TryGetValue(tableDefId, out var byKey) && byKey.TryGetValue(rowKey, out var ordinal)
-                ? ordinal
-                : int.MaxValue;
-
-        foreach (var cell in cells)
+        async Task<Hse400Composition> ComposeAsync()
         {
-            if (!rowById.TryGetValue(cell.TableRowId, out var row)
-                || IsCalculated(instanceById[row.TableInstanceId].TableDefId, row.RowKeyValue))
+            var tableRows = await db.TableRows.AsNoTracking()
+                .Where(r => periodKeys.Contains(r.PeriodKeyValue) && instanceIds.Contains(r.TableInstanceId) && !r.IsDeleted)
+                .Select(r => new { r.Id, r.PeriodKeyValue, r.TableInstanceId, r.RowKeyValue })
+                .ToListAsync(ct).ConfigureAwait(false);
+            var rowById = tableRows.ToDictionary(r => r.Id);
+
+            // ✎ perf-cellvalue-cross-doc-scan (P1): cells of the CHOSEN instances' rows only, by a seek on the key
+            // (PeriodKey, TableRowId). Before, the filter was only period x table x column: the cells of EVERY document using the same
+            // tables (other projects, older documents) were read and dropped in memory, and there is no TableDefId index - a scan of
+            // doc.CellValue (16.8 M rows on the live copy, a month step 78-255 s). Lists go as one JSON parameter each (OPENJSON, as
+            // the stamp above): no 2100-parameter ceiling, a stable query text; LOOP JOIN - the row list outside, a PK seek inside.
+            List<CellRead> cells = [];
+            if (tableRows.Count > 0 && monthColumnIds.Count > 0)
             {
-                continue;
+                var rowsJson = System.Text.Json.JsonSerializer.Serialize(tableRows.Select(r => new[] { (long)r.PeriodKeyValue, r.Id }));
+                var columnsJson = System.Text.Json.JsonSerializer.Serialize(monthColumnIds);
+                cells = await db.Database.SqlQuery<CellRead>($"""
+                        SELECT c.TableRowId, c.ColumnDefId, c.ValueNumeric AS Value
+                        FROM OPENJSON({rowsJson}) WITH (PeriodKey int '$[0]', TableRowId bigint '$[1]') AS r
+                        INNER LOOP JOIN [doc].[CellValue] AS c ON c.PeriodKey = r.PeriodKey AND c.TableRowId = r.TableRowId
+                        WHERE c.ColumnDefId IN (SELECT CAST([value] AS int) FROM OPENJSON({columnsJson}))
+                          AND c.ValueNumeric IS NOT NULL
+                          AND c.IsEmpty = 0
+                        """).ToListAsync(ct).ConfigureAwait(false);
             }
 
-            var instance = instanceById[row.TableInstanceId];
-            var year = instance.PeriodKeyValue / 100;
-            if (!Passes(instance.DocumentId, instance.TableDefId, year, monthByColumn[cell.ColumnDefId]))
-            {
-                continue;
-            }
+            var instanceById = chosen.ToDictionary(i => i.Id);
+            var found = new List<(int Year, int TableDefId, int Ordinal, Hse400DocumentCell Cell, long InstanceId)>();
 
-            var inputMonth = (year, instance.TableDefId, monthByColumn[cell.ColumnDefId]);
-            inputMonths[inputMonth] = (!inputMonths.TryGetValue(inputMonth, out var allZero) || allZero) && cell.Value == 0m;
-            found.Add((year, instance.TableDefId, OrdinalOf(instance.TableDefId, row.RowKeyValue), new Hse400DocumentCell(
-                year, monthByColumn[cell.ColumnDefId], streamByTable[instance.TableDefId], row.RowKeyValue, cell.Value),
-                instance.Id));
-        }
+            bool Passes(long documentId, int tableDefId, int year, int month)
+                => approved is null || approved.Contains((documentId, tableDefId, year, month));
 
-        // Розрахункові рядки F_<X>: числа актуального прогону, колонка місяця — у коді виходу.
-        foreach (var document in documentPeriods)
-        {
-            var current = await results.ReadCurrentAsync(document.DocumentId, document.PeriodKeyValue, ct)
-                .ConfigureAwait(false);
-            foreach (var result in current)
+            // Місяць таблиці, де введено хоч щось і ВСЕ введене — нуль: (рік, таблиця, місяць) → усі нулі?
+            var inputMonths = new Dictionary<(int Year, int TableDefId, int Month), bool>();
+
+            int OrdinalOf(int tableDefId, string rowKey)
+                => ordinals.TryGetValue(tableDefId, out var byKey) && byKey.TryGetValue(rowKey, out var ordinal)
+                    ? ordinal
+                    : int.MaxValue;
+
+            foreach (var cell in cells)
             {
-                if (result.SourceRowKey is not { } rowKey
-                    || result.TableInstanceId is not { } instanceId
-                    || !instanceById.TryGetValue(instanceId, out var instance)
-                    || !IsCalculated(instance.TableDefId, rowKey)
-                    || !monthByCode.TryGetValue(instance.TableDefId, out var months)
-                    || !months.TryGetValue(result.OutputCode, out var month))
+                if (!rowById.TryGetValue(cell.TableRowId, out var row)
+                    || IsCalculated(instanceById[row.TableInstanceId].TableDefId, row.RowKeyValue))
                 {
                     continue;
                 }
 
+                var instance = instanceById[row.TableInstanceId];
                 var year = instance.PeriodKeyValue / 100;
-                if (!Passes(instance.DocumentId, instance.TableDefId, year, month))
+                if (!Passes(instance.DocumentId, instance.TableDefId, year, monthByColumn[cell.ColumnDefId]))
                 {
                     continue;
                 }
 
-                found.Add((year, instance.TableDefId, OrdinalOf(instance.TableDefId, rowKey), new Hse400DocumentCell(
-                    year, month, streamByTable[instance.TableDefId], rowKey, result.Value, IsCalculated: true), instance.Id));
-            }
-        }
-
-        // ⚠ Паритет зі старою системою: на місяці, де весь ввід таблиці — нулі, стара система рахувала й зберігала 0
-        // (довідник LAND_HSE400_COMPOSITION має там нулі), а модуль місячних колонок гасить ділення на 0 і не пише
-        // результат — Land отримував би #N/A замість 0 і губив результати (scratch 11.11: 84 результати Land за
-        // FG_HMB M09). Тому порожній F_ такого місяця — 0. Місяць із ненульовим вводом не чіпаємо: там порожній F_ —
-        // справжня відсутність (стара система: continue).
-        var calculatedFound = found
-            .Where(f => f.Cell.IsCalculated)
-            .Select(f => (f.Year, f.TableDefId, f.Cell.Month, Key: f.Cell.RowKey.ToUpperInvariant()))
-            .ToHashSet();
-        foreach (var ((year, tableDefId, month), allZero) in inputMonths)
-        {
-            if (!allZero)
-            {
-                continue;
+                var inputMonth = (year, instance.TableDefId, monthByColumn[cell.ColumnDefId]);
+                inputMonths[inputMonth] = (!inputMonths.TryGetValue(inputMonth, out var allZero) || allZero) && cell.Value == 0m;
+                found.Add((year, instance.TableDefId, OrdinalOf(instance.TableDefId, row.RowKeyValue), new Hse400DocumentCell(
+                    year, monthByColumn[cell.ColumnDefId], streamByTable[instance.TableDefId], row.RowKeyValue, cell.Value),
+                    instance.Id));
             }
 
-            foreach (var rowKey in rowDefs
-                         .Where(r => r.TableDefId == tableDefId && r.CalculationRole != Domain.Enums.RowCalculationRole.None)
-                         .Select(r => r.RowKeyValue)
-                         .Distinct(StringComparer.OrdinalIgnoreCase))
+            // Розрахункові рядки F_<X>: числа актуального прогону, колонка місяця — у коді виходу.
+            foreach (var document in documentPeriods)
             {
-                if (!calculatedFound.Contains((year, tableDefId, month, rowKey.ToUpperInvariant())))
+                var current = await results.ReadCurrentAsync(document.DocumentId, document.PeriodKeyValue, ct)
+                    .ConfigureAwait(false);
+                foreach (var result in current)
                 {
-                    found.Add((year, tableDefId, OrdinalOf(tableDefId, rowKey),
-                        new Hse400DocumentCell(year, month, streamByTable[tableDefId], rowKey, 0m, IsCalculated: true), 0L));
+                    if (result.SourceRowKey is not { } rowKey
+                        || result.TableInstanceId is not { } instanceId
+                        || !instanceById.TryGetValue(instanceId, out var instance)
+                        || !IsCalculated(instance.TableDefId, rowKey)
+                        || !monthByCode.TryGetValue(instance.TableDefId, out var months)
+                        || !months.TryGetValue(result.OutputCode, out var month))
+                    {
+                        continue;
+                    }
+
+                    var year = instance.PeriodKeyValue / 100;
+                    if (!Passes(instance.DocumentId, instance.TableDefId, year, month))
+                    {
+                        continue;
+                    }
+
+                    found.Add((year, instance.TableDefId, OrdinalOf(instance.TableDefId, rowKey), new Hse400DocumentCell(
+                        year, month, streamByTable[instance.TableDefId], rowKey, result.Value, IsCalculated: true), instance.Id));
                 }
             }
-        }
 
-        // ✎ b14 document-move P1 (H1/H3): у місячному проєкті версії «рік + місячні колонки» місяць m має ВЛАСНИКА —
-        // екземпляр періоду рік·100+m (Q-17). Значення власника перемагає копію в іншому екземплярі (січнева копія
-        // перенесеного річного документа, F_ старого «всі місяці» прогону) — незалежно від порядку рядків SQL. Інший
-        // екземпляр — лише коли власник не має значення; різні значення одного рівня — значення немає (як
-        // MonthRowResultOverlay), а не «перше». Власник береться з уже обраних екземплярів — жодного зайвого запиту.
-        var entered = found;
-        found = OwnerFirst(found, chosen.Where(i => i.Monthly && yearLayoutTables.Contains(i.TableDefId))
-            .ToDictionary(i => (i.TableDefId, i.PeriodKeyValue), i => i.Id));
-
-        // ✎ land-gas-silent-zero: місяці потоків, де все введене — нулі (після вибору власника місяця); рядків складу не змінює.
-        // Місяць, де копії показника суперечать (OwnerFirst лишив його без значення), не «порожній»: хоч одна копія не нуль.
-        var kept = found.Select(InputKeyOf).ToHashSet();
-        var conflicted = entered
-            .Where(f => !f.Cell.IsCalculated && !kept.Contains(InputKeyOf(f)))
-            .Select(f => new Hse400EmptyMonth(f.Year, f.Cell.Month, f.Cell.Stream))
-            .ToHashSet();
-        var emptyMonths = Hse400EmptyMonths.Find(found.Select(f => f.Cell)).Where(m => !conflicted.Contains(m)).ToList();
-
-        // ✎ no-hardcode-templates PR2: імена показників — з ДАНИХ рядків шаблону (RowDef.ExportName/ExportAliases), однаково
-        // для будь-якого шаблону-джерела; склад рядків — версії шаблону документа цього року.
-        var exportRows = rowDefs
-            .GroupBy(r => r.TableDefId)
-            .ToDictionary(
-                g => g.Key,
-                g => (IReadOnlyList<SourceExportRow>)g.OrderBy(r => r.Ordinal)
-                    .Select(r => SourceExportNames.Row(r.RowKeyValue, r.ExportName, r.ExportAliasesJson))
-                    .ToList());
-        var rows = new List<Hse400CompositionRow>();
-        foreach (var group in found
-                     .GroupBy(f => (f.Year, f.TableDefId, f.Cell.Month))
-                     .OrderBy(g => g.Key.Year).ThenBy(g => g.Key.TableDefId).ThenBy(g => g.Key.Month))
-        {
-            if (group.Key.Month is < 1 or > 12 || !exportRows.TryGetValue(group.Key.TableDefId, out var exportTable))
+            // ⚠ Паритет зі старою системою: на місяці, де весь ввід таблиці — нулі, стара система рахувала й зберігала 0
+            // (довідник LAND_HSE400_COMPOSITION має там нулі), а модуль місячних колонок гасить ділення на 0 і не пише
+            // результат — Land отримував би #N/A замість 0 і губив результати (scratch 11.11: 84 результати Land за
+            // FG_HMB M09). Тому порожній F_ такого місяця — 0. Місяць із ненульовим вводом не чіпаємо: там порожній F_ —
+            // справжня відсутність (стара система: continue).
+            var calculatedFound = found
+                .Where(f => f.Cell.IsCalculated)
+                .Select(f => (f.Year, f.TableDefId, f.Cell.Month, Key: f.Cell.RowKey.ToUpperInvariant()))
+                .ToHashSet();
+            foreach (var ((year, tableDefId, month), allZero) in inputMonths)
             {
-                continue;
+                if (!allZero || !zeroMonthTables.Contains(tableDefId))
+                {
+                    continue;
+                }
+
+                foreach (var rowKey in rowDefs
+                             .Where(r => r.TableDefId == tableDefId && r.CalculationRole != Domain.Enums.RowCalculationRole.None)
+                             .Select(r => r.RowKeyValue)
+                             .Distinct(StringComparer.OrdinalIgnoreCase))
+                {
+                    if (!calculatedFound.Contains((year, tableDefId, month, rowKey.ToUpperInvariant())))
+                    {
+                        found.Add((year, tableDefId, OrdinalOf(tableDefId, rowKey),
+                            new Hse400DocumentCell(year, month, streamByTable[tableDefId], rowKey, 0m, IsCalculated: true), 0L));
+                    }
+                }
             }
 
-            var values = new Dictionary<string, decimal>(StringComparer.OrdinalIgnoreCase);
-            foreach (var f in group.OrderBy(f => f.Ordinal))
+            // ✎ b14 document-move P1 (H1/H3): у місячному проєкті версії «рік + місячні колонки» місяць m має ВЛАСНИКА —
+            // екземпляр періоду рік·100+m (Q-17). Значення власника перемагає копію в іншому екземплярі (січнева копія
+            // перенесеного річного документа, F_ старого «всі місяці» прогону) — незалежно від порядку рядків SQL. Інший
+            // екземпляр — лише коли власник не має значення; різні значення одного рівня — значення немає (як
+            // MonthRowResultOverlay), а не «перше». Власник береться з уже обраних екземплярів — жодного зайвого запиту.
+            var entered = found;
+            found = OwnerFirst(found, chosen.Where(i => i.Monthly && yearLayoutTables.Contains(i.TableDefId))
+                .ToDictionary(i => (i.TableDefId, i.PeriodKeyValue), i => i.Id));
+
+            // ✎ land-gas-silent-zero: місяці потоків, де все введене — нулі (після вибору власника місяця); рядків складу не змінює.
+            // Місяць, де копії показника суперечать (OwnerFirst лишив його без значення), не «порожній»: хоч одна копія не нуль.
+            var kept = found.Select(InputKeyOf).ToHashSet();
+            var conflicted = entered
+                .Where(f => !f.Cell.IsCalculated && !kept.Contains(InputKeyOf(f)))
+                .Select(f => new Hse400EmptyMonth(f.Year, f.Cell.Month, f.Cell.Stream))
+                .ToHashSet();
+            var emptyMonths = Hse400EmptyMonths.Find(found.Where(f => zeroMonthTables.Contains(f.TableDefId)).Select(f => f.Cell))
+                .Where(m => !conflicted.Contains(m)).ToList();
+
+            // ✎ no-hardcode-templates PR2: імена показників — з ДАНИХ рядків шаблону (RowDef.ExportName/ExportAliases), однаково
+            // для будь-якого шаблону-джерела; склад рядків — версії шаблону документа цього року.
+            var exportRows = rowDefs
+                .GroupBy(r => r.TableDefId)
+                .ToDictionary(
+                    g => g.Key,
+                    g => (IReadOnlyList<SourceExportRow>)g.OrderBy(r => r.Ordinal)
+                        .Select(r => SourceExportNames.Row(r.RowKeyValue, r.ExportName, r.ExportAliasesJson))
+                        .ToList());
+            var rows = new List<Hse400CompositionRow>();
+            foreach (var group in found
+                         .GroupBy(f => (f.Year, f.TableDefId, f.Cell.Month))
+                         .OrderBy(g => g.Key.Year).ThenBy(g => g.Key.TableDefId).ThenBy(g => g.Key.Month))
             {
-                values.TryAdd(f.Cell.RowKey, f.Cell.Value);
+                if (group.Key.Month is < 1 or > 12 || !exportRows.TryGetValue(group.Key.TableDefId, out var exportTable))
+                {
+                    continue;
+                }
+
+                var values = new Dictionary<string, decimal>(StringComparer.OrdinalIgnoreCase);
+                foreach (var f in group.OrderBy(f => f.Ordinal))
+                {
+                    values.TryAdd(f.Cell.RowKey, f.Cell.Value);
+                }
+
+                var stream = streamByTable[group.Key.TableDefId];
+                rows.AddRange(SourceExportNames.Resolve(exportTable, values)
+                    .Select(x => new Hse400CompositionRow(group.Key.Year, group.Key.Month, stream, x.Key, x.Value)));
             }
 
-            var stream = streamByTable[group.Key.TableDefId];
-            rows.AddRange(SourceExportNames.Resolve(exportTable, values)
-                .Select(x => new Hse400CompositionRow(group.Key.Year, group.Key.Month, stream, x.Key, x.Value)));
+            IReadOnlyCollection<int> years = [.. documentByYear.Keys];
+            return new Hse400Composition(rows, years, emptyMonths);
         }
-
-        IReadOnlyCollection<int> years = [.. documentByYear.Keys];
-        if (cache is not null && fingerprint is not null)
-        {
-            cache.Set(CacheScope(projectId), fingerprint, new Hse400Composition(rows, years, emptyMonths));
-        }
-
-        return new Hse400Composition(rows, years, emptyMonths);
     }
 
     /// <summary>Назва для розрахунків і запасні імена рядка — у відбиток кешу (зміна назви дає новий склад).</summary>
@@ -473,7 +542,8 @@ public sealed class Hse400CompositionReader(
 
     /// <summary>
     /// ✎ debts-1216-perf: опис шаблону — з кешу задачі перерахунку (<see cref="CalculationJobCache"/>), поза задачею — читання як
-    /// доти. Дані (екземпляри, версії рядків, прогони, затвердження, комірки) сюди НЕ йдуть: задача сама їх змінює.
+    /// доти. Data (instances, row versions, runs, cells) does NOT go here: the job may change it, so it is kept by the job only when
+    /// the job writes none of the source documents (see <see cref="ReadCompositionAsync"/>); approvals are never kept.
     /// </summary>
     /// <remarks>✎ огляд #1284 LOW: кожна гілка чекає зі своїм <paramref name="ct"/> — скасована гілка не валить інших.</remarks>
     private Task<T> PerJobAsync<T>(string key, Func<Task<T>> load, CancellationToken ct)
@@ -483,6 +553,12 @@ public sealed class Hse400CompositionReader(
 
     /// <summary>Штамп рядків (<c>COUNT</c>, <c>MAX</c> і сума версій) для відбитка кешу.</summary>
     private sealed record RowStamp(long Cnt, byte[]? MaxVersion, decimal? SumVersion);
+
+    /// <summary>An original instance of a source table; <c>Monthly</c> - its project has month periods.</summary>
+    private sealed record SourceInstance(long Id, long DocumentId, int TableDefId, int PeriodKeyValue, bool Monthly);
+
+    /// <summary>A month cell of a chosen instance's row (composition read).</summary>
+    private sealed record CellRead(long TableRowId, int ColumnDefId, decimal Value);
 
     /// <summary>
     /// Область кешу: сервер + база + шаблон + довідник (інша база чи зв'язка не ділять запису) + ✎ hse400-direct-ref P1:

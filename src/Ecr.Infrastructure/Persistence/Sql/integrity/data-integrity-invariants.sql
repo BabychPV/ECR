@@ -79,6 +79,9 @@ SELECT TOP (@Limit + 1)
 OPTION (RECOMPILE);
 
 -- @rule CALC_UNMARKED_INPUT_CHANGE
+-- "Marked" = the stale marker shows the period out of date: an input change after the run start in EITHER journal (the product
+-- predicate StaleInputChanges, fx-stale-on-row-delete). Since that fix the row change itself marks the period, so a finding here
+-- means the marker and this file disagree on what an input change is.
 WITH cur AS (
     SELECT r.Id, r.PeriodKey, r.DocumentId, r.StartedAt
       FROM calc.CalculationRun AS r
@@ -104,6 +107,10 @@ SELECT TOP (@Limit + 1)
                      FROM aud.CellChange AS c
                     WHERE c.DocumentId = e.DocumentId AND c.PeriodKey = e.PeriodKey AND c.ChangedAt > e.StartedAt
                       AND c.Origin NOT IN (N'Recalculation', N'CalcError', N'CalcErrorResolved'))
+   AND NOT EXISTS (SELECT 1
+                     FROM aud.RowChange AS m
+                    WHERE m.DocumentId = e.DocumentId AND m.PeriodKey = e.PeriodKey AND m.ChangedAt > e.StartedAt
+                      AND m.Origin NOT IN (N'Recalculation', N'CalcError', N'CalcErrorResolved'))
  GROUP BY e.DocumentId, e.PeriodKey
  ORDER BY MIN(rc.Id)
 OPTION (RECOMPILE);
@@ -185,4 +192,20 @@ SELECT TOP (@Limit + 1)
         HAVING COUNT(*) > 1) AS s
  GROUP BY s.CalcSubjectId
  ORDER BY s.CalcSubjectId
+OPTION (RECOMPILE);
+
+-- @rule CALC_SUBJECT_FAILED_AFTER_CURRENT
+-- The numbers of a subject month come from a run older than its last failed one. A refused run (the period was approved, a newer
+-- run is current) is not a failure: rpt.fn_CalcSubjectMonthState decides. An approved month is skipped: its numbers are what the
+-- owner approved (the approval now refuses such months, so only older approvals can be here), and nothing can be recalculated
+-- until the month is returned to work - the finding would be there every night. The views still name the reason.
+SELECT TOP (@Limit + 1)
+       CAST(ms.CalcSubjectId AS bigint) AS EntityId, ms.PeriodKey, CAST(NULL AS bigint) AS DocumentId, ms.FailedRunId AS RunId,
+       CAST(CONCAT(N'current run ', ms.CurrentRunId) AS nvarchar(400)) AS Info, 1 AS Cnt
+  FROM rpt.fn_CalcSubjectMonthState() AS ms
+ WHERE ms.FailedRunId > ms.CurrentRunId AND @ProjectId IS NULL
+   AND (@CalcSubjectId IS NULL OR ms.CalcSubjectId = @CalcSubjectId)
+   AND NOT EXISTS (SELECT 1 FROM calc.CalcSubjectPeriod AS p
+                    WHERE p.CalcSubjectId = ms.CalcSubjectId AND p.PeriodKey = ms.PeriodKey AND p.Status = 1)
+ ORDER BY ms.CalcSubjectId, ms.PeriodKey
 OPTION (RECOMPILE);

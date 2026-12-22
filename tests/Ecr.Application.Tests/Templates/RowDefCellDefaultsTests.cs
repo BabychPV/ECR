@@ -176,4 +176,23 @@ public sealed class RowDefCellDefaultsTests
         Assert.Equal("R1", error.Details["rowKey"]);
         Assert.Empty(_table.Rows);
     }
+
+    /// <summary>integ-source-doc-reader-generic: a too long formula target is 422 with a catalogue key, not a 500.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait("Finding", "integ-source-doc-reader-generic")]
+    public async Task Too_long_calculation_target_is_rejected_422()
+    {
+        var longest = new string('x', RowDef.MaxCalculationTargetLength);
+        await Save().HandleAsync(1, _table.Id, "R1", Command(null) with { CalculationTarget = $" {longest} " }, CancellationToken.None);
+        Assert.Equal(longest, _table.Rows.Single().CalculationTarget); // the limit is on the trimmed name
+
+        var error = await Assert.ThrowsAsync<BusinessRuleException>(() => Save().HandleAsync(
+            1, _table.Id, "R2", Command(null) with { CalculationTarget = longest + "x" }, CancellationToken.None));
+
+        Assert.Equal("ECR-TMPL-0422", error.ErrorCode);
+        Assert.Equal("err.ECR-TMPL-0422.calculationTargetTooLong", error.Details!["messageKey"]);
+        Assert.Equal("R2", error.Details["rowKey"]);
+        Assert.Single(_table.Rows);
+    }
 }

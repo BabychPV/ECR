@@ -199,14 +199,21 @@ public sealed class Hse400DocumentReader(
         var versionIds = current.Values.ToList();
 
         // ✎ no-hardcode PR4: таблиця джерела — та, яку DOCVALUE може читати («місяці в колонках» чи місячні колонки), а не код зі списку потоків.
+        // integ-source-doc-reader-generic (Q3): tables without month columns are listed too, so a DOCVALUE on one is rejected with a
+        // clear error instead of "no such table" / reading nothing.
+        // Two plain queries: the table list, then the readable ids. The readable set stays a filter, never a value computed for
+        // every table (SourceLinksQueryShapeTests).
+        var ofVersions =
+            from s in db.SheetDefs.AsNoTracking()
+            where versionIds.Contains(s.TemplateVersionId) && !s.IsDeleted
+            join d in db.TableDefs.AsNoTracking() on s.Id equals d.SheetDefId
+            where !d.IsDeleted
+            select new { s.TemplateVersionId, d.Id, d.Code };
+        var allTables = await ofVersions.ToListAsync(ct).ConfigureAwait(false);
         var readable = SourceLinks.ReadableTableIds(db);
-        var tables = await (
-                from s in db.SheetDefs.AsNoTracking()
-                where versionIds.Contains(s.TemplateVersionId) && !s.IsDeleted
-                join d in db.TableDefs.AsNoTracking() on s.Id equals d.SheetDefId
-                where readable.Contains(d.Id)
-                select new { s.TemplateVersionId, d.Id, d.Code })
-            .ToListAsync(ct).ConfigureAwait(false);
+        var readableIds = (await ofVersions.Where(t => readable.Contains(t.Id)).Select(t => t.Id)
+            .ToListAsync(ct).ConfigureAwait(false)).ToHashSet();
+        var tables = allTables.Where(t => readableIds.Contains(t.Id)).ToList();
         var tableIds = tables.Select(t => t.Id).ToList();
         var rowKeys = (await db.RowDefs.AsNoTracking()
                 .Where(r => tableIds.Contains(r.TableDefId) && !r.IsDeleted)
@@ -236,9 +243,14 @@ public sealed class Hse400DocumentReader(
             // ✎ hse400-direct-ref P2 (AC-20): кандидати — усі шаблони «один документ на проєкт», але DOCVALUE читає лише
             // таблиці з місяцями в колонках (✎ no-hardcode PR4, SourceLinks.ReadableTableIds). Шаблон без жодної такої таблиці — не джерело: у вибір
             // редактора й у перевірку він не потрапляє (DOCVALUE на нього — «невідомий шаблон-джерело», а не порожній перелік).
+            var withoutMonths = allTables
+                .Where(t => t.TemplateVersionId == versionId && !readableIds.Contains(t.Id))
+                .Select(t => t.Code)
+                .Order(StringComparer.Ordinal)
+                .ToList();
             if (own.Count > 0)
             {
-                shapes.Add(new SourceTemplateShape(template.Code, own));
+                shapes.Add(new SourceTemplateShape(template.Code, own, withoutMonths));
             }
         }
 

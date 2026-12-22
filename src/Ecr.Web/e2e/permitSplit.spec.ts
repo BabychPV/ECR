@@ -1,4 +1,5 @@
 import { expect, test, type APIRequestContext, type APIResponse, type BrowserContext, type Page } from '@playwright/test';
+import { overSeen, type SeenRow } from './seenCell';
 
 /**
  * Feature (j), human 08.11 (ACCEPTANCE-1108-post15 j1–j7): a permit changes mid-month — the row keeps its permit history
@@ -46,7 +47,7 @@ interface World {
 }
 
 async function patchCells(request: APIRequestContext, world: World, rowKey: string, cells: { columnCode: string; value: unknown }[]): Promise<APIResponse> {
-  const slice = await ok<{ rows: { rowKey: string; rowVersion: string }[] }>(
+  const slice = await ok<{ rows: SeenRow[] }>(
     await request.get(`/api/v1/documents/${String(world.documentId)}/tables/${String(world.instanceId)}`),
     'зріз',
   );
@@ -54,7 +55,7 @@ async function patchCells(request: APIRequestContext, world: World, rowKey: stri
   return request.patch(`/api/v1/documents/${String(world.documentId)}/cells`, {
     data: {
       tableInstanceId: world.instanceId, periodKey: world.periodKey, origin: 'UserEdit',
-      rows: [{ rowKey, baseVersion: row?.rowVersion, cells: cells.map((cell) => ({ ...cell, isEmpty: false })) }],
+      rows: [{ rowKey, baseVersion: row?.rowVersion, cells: cells.map((cell) => overSeen(row, { ...cell, isEmpty: false })) }],
     },
   });
 }

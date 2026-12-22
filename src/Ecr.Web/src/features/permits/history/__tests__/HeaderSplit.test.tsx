@@ -199,7 +199,7 @@ describe('HeaderSplitBanner (jh2/jh3)', () => {
     await waitFor(() => expect(saveCellSplits).toHaveBeenCalled());
     expect(saveCellSplits).toHaveBeenCalledWith(3, {
       periodKey: 202602,
-      items: [{ tableInstanceId: 51, rowKey: 'NO2', columnCode: 'Feb', baseVersion: 'V1', parts: ['12.6', '14.1'] }],
+      items: [{ tableInstanceId: 51, rowKey: 'NO2', columnCode: 'Feb', baseVersion: 'V1', parts: ['12.6', '14.1'], expected: { value: null } }],
     });
   });
 

@@ -11,10 +11,12 @@ namespace Ecr.Infrastructure.Persistence;
 /// </summary>
 public sealed class CalculationBindingStore(EcrDbContext db) : ICalculationBindingStore
 {
-    /// <summary>Selection ceiling: bindings per methodology are tens, not thousands.</summary>
+    /// <summary>Default ceiling of DISTINCT "output × scale" pairs (<see cref="OutputScalePairsCap"/>): above it the read refuses.</summary>
     /// <remarks>
-    /// The same limit and for the same reason as in the other stores: a data error without
-    /// it would look like slowness rather than like an error.
+    /// ⛔ fx-publish-duplicate-binding: no read of this store is cut silently. Binding ROWS are thousands per methodology and
+    /// per template version (every template version keeps its own copies), so a row cut hid the live version's bindings:
+    /// the publish inserted them again (500, <c>UQ_CalculationBinding</c>). Reads are complete and stay narrowed by key
+    /// (methodology, template version, table ids) — never the whole table.
     /// </remarks>
     private const int MaxBindings = 5_000;
 
@@ -63,7 +65,6 @@ public sealed class CalculationBindingStore(EcrDbContext db) : ICalculationBindi
             .Where(b => b.MethodologyId == methodologyId)
             .OrderBy(b => b.ColumnDefId)
             .ThenBy(b => b.OutputCode)
-            .Take(MaxBindings)
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
@@ -95,7 +96,6 @@ public sealed class CalculationBindingStore(EcrDbContext db) : ICalculationBindi
             .Where(t => tableDefIds.Contains(t.Id))
             .OrderBy(t => t.Id)
             .Select(t => new { t.Id, t.Code, t.NameL10n })
-            .Take(MaxBindings)
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
@@ -147,7 +147,6 @@ public sealed class CalculationBindingStore(EcrDbContext db) : ICalculationBindi
                 select new { ColumnCode = column.Code, RegistryCode = registry.Code })
             .OrderBy(r => r.ColumnCode)
             .ThenBy(r => r.RegistryCode)
-            .Take(MaxBindings)
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
@@ -178,7 +177,6 @@ public sealed class CalculationBindingStore(EcrDbContext db) : ICalculationBindi
                 join version in db.TemplateVersions.AsNoTracking() on sheet.TemplateVersionId equals version.Id
                 orderby table.Id
                 select new { TableDefId = table.Id, VersionId = version.Id, version.TemplateId })
-            .Take(MaxBindings)
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
@@ -276,7 +274,6 @@ public sealed class CalculationBindingStore(EcrDbContext db) : ICalculationBindi
                 select column.Id)
             .Distinct()
             .OrderBy(id => id)
-            .Take(MaxBindings)
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
@@ -304,7 +301,6 @@ public sealed class CalculationBindingStore(EcrDbContext db) : ICalculationBindi
                 orderby methodology.Code, table.Code, column.Code, binding.OutputCode
                 select new UnpublishedMethodologyBinding(
                     methodology.Id, methodology.Code, table.Code, column.Code, binding.OutputCode))
-            .Take(MaxBindings)
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
@@ -490,7 +486,6 @@ public sealed class CalculationBindingStore(EcrDbContext db) : ICalculationBindi
                                                     && v.Status == TemplateVersionStatus.Published
                                                     && (db.MethodologyRules.Any(r => r.MethodologyVersionId == v.Id && r.IsActive)
                                                         || db.MethodologyCategoryRules.Any(r => r.MethodologyVersionId == v.Id)))))
-            .Take(MaxBindings)
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
@@ -506,8 +501,9 @@ public sealed class CalculationBindingStore(EcrDbContext db) : ICalculationBindi
     /// <para>
     /// Periods: every period of the document that has any table instance, in a year in which the document has an instance
     /// of a bound table. A year-layout table (months in columns) may live only on the year anchor while its month columns
-    /// are computed by period m — so the bound table's own instance periods are not enough. Only periods that already have
-    /// a calculation run of the document or its project (a never-calculated period has no results to refresh). One query.
+    /// are computed by period m — so the bound table's own instance periods are not enough. Only periods that have results:
+    /// a Succeeded/Current/Superseded run of the document or its project (Failed-only, Running-only or never calculated —
+    /// nothing to refresh). One query.
     /// </para>
     /// </remarks>
     public async Task<IReadOnlyList<BoundDocumentPeriod>> ListBoundDocumentPeriodsAsync(
@@ -544,8 +540,12 @@ public sealed class CalculationBindingStore(EcrDbContext db) : ICalculationBindi
                 where period.PeriodEnd >= endFrom && (endBefore == null || period.PeriodEnd < endBefore)
                 // fx-publish-recalc-uncalculated: a publish refreshes results — a period with no calculation run of the
                 // document or of its whole project (D-557, the calc-status rule) has nothing computed with the old version.
+                // fx-publish-failed-run-counts: only a run that PRODUCED results counts (Succeeded / Current / Superseded);
+                // a Failed or still Running run alone left nothing to refresh. A Failed run after a good one still counts:
+                // the good run's results are what the period shows.
                 where db.CalculationRuns.Any(r => r.ProjectId == document.ProjectId && r.PeriodKey == instance.PeriodKeyValue
-                                                  && (r.DocumentId == instance.DocumentId || r.DocumentId == null))
+                                                  && (r.DocumentId == instance.DocumentId || r.DocumentId == null)
+                                                  && ResultStatuses.Contains(r.Status))
                 select new { instance.DocumentId, instance.PeriodKeyValue, period.PeriodEnd })
             .Distinct()
             .ToListAsync(ct)
@@ -558,4 +558,8 @@ public sealed class CalculationBindingStore(EcrDbContext db) : ICalculationBindi
 
     /// <inheritdoc />
     public void Add(CalculationBinding binding) => db.CalculationBindings.Add(binding);
+
+    /// <summary>Run statuses whose run produced results (<see cref="Ecr.Domain.Entities.Calculations.CalculationRun.Complete"/>, current switch).</summary>
+    private static readonly string[] ResultStatuses =
+        ["Succeeded", Ecr.Domain.Entities.Calculations.CalculationRun.CurrentStatus, Ecr.Domain.Entities.Calculations.CalculationRun.SupersededStatus];
 }

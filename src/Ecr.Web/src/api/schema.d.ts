@@ -2359,6 +2359,85 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/calc-subjects/{id}/periods/{periodKey}/rejections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * ✎ sync-months-outside-project (AC-2): rows the methodology rejected in the last finished run of the period, each
+         *     with its reason (the missing source document and month, or the rule).
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Calc-subject. */
+                    id: number;
+                    /** @description Period YYYYMM. */
+                    periodKey: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CalcSubjectRejectionsDto"];
+                        "text/json": components["schemas"]["CalcSubjectRejectionsDto"];
+                        "text/plain": components["schemas"]["CalcSubjectRejectionsDto"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/calc-subjects/{id}/periods/{periodKey}/reopen": {
         parameters: {
             query?: never;
@@ -41854,6 +41933,31 @@ export interface components {
              */
             since: null | string;
         };
+        /** @description ✎ sync-months-outside-project (AC-D): the last finished run of a month. */
+        CalcSubjectAttemptDto: {
+            /**
+             * @description Known cause of the failure: `sourceProjectMissing` or `sourceProjectArchived`; `null` — not failed or not
+             *     known (also runs stored before the code).
+             */
+            cause?: null | string;
+            /** @description The run failed: nothing of it is current. */
+            failed: boolean;
+            /**
+             * Format: date-time
+             * @description When it finished (UTC).
+             */
+            finishedAt: string;
+            /**
+             * Format: int32
+             * @description All rejected rows of the run (the first 1000 with a reason each: `GET …/rejections`).
+             */
+            rowsRejected: number;
+            /**
+             * Format: int64
+             * @description Run.
+             */
+            runId: number;
+        };
         /** @description Суб'єкт розрахунку. */
         CalcSubjectDto: {
             /** @description Код. */
@@ -41907,11 +42011,22 @@ export interface components {
              *     погоджений лишається як є (екран: «склад змінено після погодження»).
              */
             compositionChanged?: boolean;
+            lastAttempt?: null | components["schemas"]["CalcSubjectAttemptDto"];
             /**
              * Format: int64
              * @description Останній прогін.
              */
             lastRunId: null | number;
+            /**
+             * @description ✎ sync-months-outside-project: why the numbers are out of date — `OutsideProjects` (the source changed and the month is in
+             *     no linked project) or `LastRunFailed`; `null` — they are not. While it is set, approval is refused.
+             */
+            outdatedReason?: null | string;
+            /**
+             * @description ✎ sync-months-outside-project: the month lies in no project linked to the stream. It is not recalculated; the owner decides
+             *     about its earlier numbers.
+             */
+            outsideProjects?: boolean;
             /**
              * Format: int32
              * @description Період РРРРММ.
@@ -41956,7 +42071,7 @@ export interface components {
              * @description Кількість.
              */
             count: number;
-            /** @description Підпис (код проєкту, стан джерела). */
+            /** @description Підпис (код проєкту, стан джерела; outsideProjects — the months, `yyyyMM,…`). */
             label: null | string;
             /** @description Повідомлення. */
             message: null | string;
@@ -41995,6 +42110,40 @@ export interface components {
              * @description До (виключно).
              */
             toUtc: string;
+        };
+        /** @description ✎ sync-months-outside-project (AC-2): one rejected row. */
+        CalcSubjectRejectionDto: {
+            /** @description Source document template whose value of the month the row did not get; `null` — the row was rejected by its own data. */
+            missingSourceCode: null | string;
+            missingSourceName: null | components["schemas"]["LocalizedText"];
+            /** @description Source row key. */
+            rowKey: string;
+            /**
+             * Format: int32
+             * @description Row number in the source, from 1; 0 — unknown.
+             */
+            rowNumber: number;
+            /** @description The script reason (`reject when` condition). */
+            rule: null | string;
+            /** @description `noMethodologyRule` — no methodology rule of the stream matched the row; `null` — a script rule (`Rule`). */
+            ruleCode?: null | string;
+        };
+        /** @description ✎ sync-months-outside-project (AC-2): rejected rows of the last finished run of a month. */
+        CalcSubjectRejectionsDto: {
+            /** @description The run failed. */
+            failed: boolean;
+            /** @description The first rows by row number (1000 at most: no more are stored). */
+            items: components["schemas"]["CalcSubjectRejectionDto"][];
+            /**
+             * Format: int64
+             * @description Run; `null` — the month has no finished run.
+             */
+            runId: null | number;
+            /**
+             * Format: int32
+             * @description All rejected rows of the run, also those that are not listed.
+             */
+            total: number;
         };
         /** @description Один результат. */
         CalcSubjectResultDto: {
@@ -43842,6 +43991,7 @@ export interface components {
             baseVersion: string;
             /** @description The month column (or a numeric column of a table without month columns). */
             columnCode: string;
+            expected?: null | components["schemas"]["ExpectedCellValue"];
             /** @description Part values A, B, … in date order; `null` — not entered yet. */
             parts: unknown[];
             /** @description Row key. */
@@ -44593,6 +44743,8 @@ export interface components {
              * @description int RowDto.Ordinal; немає — 0.
              */
             o: null | number;
+            /** @description string? RowDto.ParentRowKey; absent - `null`. */
+            p?: null | string;
             s: null | components["schemas"]["CellStyleDto"];
             /** @description string RowDto.RowKind. */
             t: string;
@@ -47751,6 +47903,11 @@ export interface components {
             isWeak?: boolean;
             tag?: components["schemas"]["StringSegment"];
         };
+        /** @description The value seen in a cell; an object, so that "the cell was empty" differs from "not said". */
+        ExpectedCellValue: {
+            /** @description Raw value; `null` - the cell was empty. */
+            value: unknown;
+        };
         /** @description Запит на експорт. */
         ExportRequest: {
             /** @description `xlsx` (типово), `csv` (zip, файл на таблицю) або `json` — ФВ-4.2. */
@@ -50465,6 +50622,7 @@ export interface components {
              * @description Попередня чинна; `null` — перша версія.
              */
             previousVersionId: null | number;
+            recalculation?: null | components["schemas"]["PublishRecalculationOutcome"];
             /**
              * @description Попередження публікації — те, що не валить її, але має бути
              *     показане (№05 §7): оголошений і невжитий аргумент.
@@ -51913,6 +52071,7 @@ export interface components {
         PatchCell: {
             /** @description Код колонки. */
             columnCode: string;
+            expected?: null | components["schemas"]["ExpectedCellValue"];
             /**
              * @description Явна порожнеча.
              * @default false
@@ -54664,6 +54823,29 @@ export interface components {
             /** @description Токен чернетки, яку публікують. */
             rowVersion: string;
         };
+        /**
+         * @description What the recalculation after a methodology publish queued (fx-publish-failed-run-counts AC-2): shown to the publisher
+         *     with the results diff, so a failure to queue is not only a log line.
+         */
+        PublishRecalculationOutcome: {
+            /** @description The candidates could not be read at all: nothing was queued and the count is unknown. */
+            failed: boolean;
+            /**
+             * Format: int32
+             * @description Document periods whose enqueue failed — to be recalculated manually.
+             */
+            failedPeriods: number;
+            /**
+             * Format: int32
+             * @description Queued jobs, one per document and year.
+             */
+            queuedJobs: number;
+            /**
+             * Format: int32
+             * @description Document periods queued for recalculation (closed periods and approved sheets are not).
+             */
+            queuedPeriods: number;
+        };
         /** @description Запит на публікацію чернетки опису. */
         PublishRegistryDefinitionRequest: {
             /** @description Версія чернетки, яку публікують. */
@@ -57117,6 +57299,7 @@ export interface components {
         /** @description Рядок у відповіді на запис/читання через цей обробник. */
         RowDefDto: {
             calculationRole?: components["schemas"]["RowCalculationRole"];
+            calculationTarget?: null | string;
             cellDefaults?: null | {
                 [key: string]: string;
             };
@@ -57168,6 +57351,12 @@ export interface components {
              * @description Позиція.
              */
             ordinal: number;
+            /**
+             * @description fx-table-filter-nested-groups: row key of the template parent (`RowDef.ParentRowDefId`) in the same table, so groups
+             *     nest (Group -&gt; Group -&gt; Item). `null` - a root template row, a parent that is deleted, or a user-added row (no
+             *     `RowDef`): the client then places the row by row order.
+             */
+            parentRowKey?: null | string;
             /** @description Ідентичність рядка. */
             rowKey: string;
             /** @description Режим рядків таблиці. */
@@ -57892,6 +58081,8 @@ export interface components {
         /** @description Налаштування рядка фіксованої таблиці чернетки (`W5.2`). */
         SaveRowDefRequest: {
             calculationRole?: null | components["schemas"]["RowCalculationRole"];
+            /** @description Short formula target of a calculated row (`&lt;ns&gt;_&lt;table&gt;_&lt;target&gt;`); `""` - remove; `null` - keep. */
+            calculationTarget?: null | string;
             /**
              * @description ✎ B175: значення комірок рядка за замовчуванням, код колонки → текст (Lookup — код запису; `""` — прибрати
              *     дефолт колонки). `null` — не чіпати наявні; `{}` — прибрати всі.
@@ -58016,6 +58207,8 @@ export interface components {
             ordinal: null | number;
             /** @description Спосіб формування рядків. */
             rowMode: components["schemas"]["TableRowMode"];
+            /** @description Read as a source, an all-zero input month gives zero calculated results; `null` - keep (a new table: off). */
+            zeroInputMonthGivesZeroResults?: null | boolean;
         };
         /** @description Налаштування зв'язку між таблицями (`ФВ-2.12`). */
         SaveTableRelationRequest: {
@@ -60945,6 +61138,8 @@ export interface components {
             rowMode: components["schemas"]["TableRowMode"];
             /** @description Рядки таблиці в порядку `Ordinal`. */
             rows: components["schemas"]["TemplateRowDto"][];
+            /** @description Read as a source, an all-zero input month gives zero calculated results. */
+            zeroInputMonthGivesZeroResults?: boolean;
         };
         /**
          * @description Розкладка таблиці: як періоди лягають на структуру.
@@ -61927,6 +62122,7 @@ export interface components {
         /** @description Рядок таблиці. */
         TemplatePackageRowDto: {
             calculationRole?: null | components["schemas"]["RowCalculationRole"];
+            calculationTarget?: null | string;
             cellDefaults: null | {
                 [key: string]: string;
             };
@@ -62007,6 +62203,7 @@ export interface components {
             rows: components["schemas"]["TemplatePackageRowDto"][];
             storageMode: components["schemas"]["CellStorageMode"];
             validationRules: components["schemas"]["TemplatePackageValidationRuleDto"][];
+            zeroInputMonthGivesZeroResults?: null | boolean;
         };
         /** @description Таблиця версії за кодами. */
         TemplatePackageTableRefDto: {
@@ -62079,6 +62276,8 @@ export interface components {
             allowManualOverride?: boolean;
             /** @description ✎ no-hardcode PR11: роль рядка в розрахунку таблиці «місяці в колонках». */
             calculationRole?: components["schemas"]["RowCalculationRole"];
+            /** @description Short formula target of a calculated row; `null` - only the full row key addresses it. */
+            calculationTarget?: null | string;
             /** @description ✎ no-hardcode-templates: імена, які рядок дає як запасне джерело, → пріоритет; `null` — немає. */
             exportAliases?: null | {
                 [key: string]: number;

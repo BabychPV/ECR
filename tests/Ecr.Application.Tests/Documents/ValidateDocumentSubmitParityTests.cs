@@ -103,12 +103,28 @@ public sealed class ValidateDocumentSubmitParityTests
         Assert.Equal(SourceMonthApprovalCheck.MessageKey, message.MessageKey);
         Assert.Equal(ValidationSeverity.Error, message.Severity);
         Assert.Equal("11", message.Params!["sourceDocumentId"]);
+
+        // This gate lasts until a person approves the source month (often weeks), so it is counted: the list must not show 0 while
+        // Issues shows one error and submit refuses. Only the short-lived gates (a recalculation or a cascade is running) stay out.
         Assert.Equal(1, _saved!.ErrorCount);
+        Assert.Contains(SourceMonthApprovalCheck.MessageKey, _saved.MessagesJson, StringComparison.Ordinal);
 
         // Та сама відмова, що кидає «Подати» (одна перевірка, не копія).
         var refusal = await SourceMonthApprovalCheck.FindAsync(_sourceGate, DocumentId, Period, "Подання", CancellationToken.None);
         Assert.Equal(refusal!.Message, message.Message);
         Assert.Equal(refusal.ErrorCode, message.RuleCode);
+    }
+
+    /// <summary>The second long-lived gate (the project has no source document) is counted too.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage1)]
+    public async Task У_проєкті_немає_документа_джерела_ворота_рахуються_у_збереженій_кількості()
+    {
+        _sourceGate.FindUnapprovedSourceMonthAsync(DocumentId, Period, Arg.Any<CancellationToken>())
+            .Returns(new UnapprovedSourceMonth(0, 202601, "P-HSE", "HSE400", SourceProjectMissing: true));
+
+        Assert.Equal(SourceMonthApprovalCheck.ProjectMissingMessageKey, Assert.Single(await RunAsync()).MessageKey);
+        Assert.Equal(1, _saved!.ErrorCount);
     }
 
     [Fact]
@@ -123,6 +139,7 @@ public sealed class ValidateDocumentSubmitParityTests
         Assert.Equal(SourceCascadePendingCheck.OwnRecalculationMessageKey, message.MessageKey);
         Assert.Equal(ValidationSeverity.Error, message.Severity);
         Assert.False(HiddenValidationIssues.IsPlaceholder(message));
+        Assert.Equal(0, _saved!.ErrorCount);
     }
 
     [Fact]
@@ -167,5 +184,50 @@ public sealed class ValidateDocumentSubmitParityTests
 
         Assert.Empty(await RunAsync());
         Assert.Equal(0, _saved!.ErrorCount);
+    }
+
+    /// <summary>
+    /// S-19 (fx-scenarios-validation-count, folded into lane/fx-validation-stored-count-transient): "Check" runs while the
+    /// PATCH's own formula job is live, so its answer carries the transient gate <c>ownRecalculationPending</c>; the job ends
+    /// before Issues is read, and the reader recounts the gate live (gone). The stored counts (list row, summary) must equal
+    /// the Issues count after the job — so they leave the gate out — while the gate stays in <c>MessagesJson</c> for the
+    /// reader. Without the fix the stored <c>ErrorCount</c> is 2 against 1 error in Issues. The CI flake itself («Expected 3,
+    /// Actual 2») compared the POST answer with Issues: same gate, but the answer stays a snapshot of its moment.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage1)]
+    public async Task S19_збережена_кількість_помилок_дорівнює_Issues_після_задачі_а_ворота_лишаються_в_повідомленнях()
+    {
+        // A persistent finding (orphaned rows) and the transient gate while the job is live.
+        _rows.GetOrphanedRowIdsAsync(DocumentId, Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<IReadOnlyList<long>>([71]));
+        _methodologies.GetMethodologyIdsBoundToTablesAsync(Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<IReadOnlyList<int>>([5]));
+        _methodologies.GetCalculationFreshnessAsync(DocumentId, Period, Arg.Any<IReadOnlyCollection<int>?>(), Arg.Any<CancellationToken>())
+            .Returns(new CalculationFreshness(null, null));
+        _cascadeGate.GetPendingReasonAsync(DocumentId, Period, Arg.Any<CancellationToken>())
+            .Returns(CascadePendingReason.OwnRecalculation);
+
+        var posted = await RunAsync();
+
+        // The job finishes between the two calls.
+        _cascadeGate.GetPendingReasonAsync(DocumentId, Period, Arg.Any<CancellationToken>())
+            .Returns(CascadePendingReason.None);
+        _results.GetLatestAsync(DocumentId, Period, Arg.Any<CancellationToken>()).Returns(_ => _saved);
+        var documents = Substitute.For<IDocumentStore>();
+        documents.GetTemplateVersionIdAsync(DocumentId, Arg.Any<CancellationToken>()).Returns(TemplateVersionId);
+        var reader = new GetValidationResultHandler(
+            _results, documents, _metadata, _access, _user, Substitute.For<ITemplateVersionStore>(), Substitute.For<IUiStringCatalog>(),
+            methodologies: _methodologies, rowStore: _rows, cascadeGate: _cascadeGate);
+
+        var read = (await reader.ReadAsync(DocumentId, new PeriodKey(Period), CancellationToken.None))!.Messages;
+
+        Assert.Contains(posted, m => m.MessageKey == SourceCascadePendingCheck.OwnRecalculationMessageKey);
+        Assert.DoesNotContain(read, Ecr.Application.Documents.Issues.SheetMonthState.IsTransientGate);
+        Assert.Contains(read, m => m.MessageKey == SubmitBlockChecks.OrphanedRowsMessageKey);
+        Assert.Equal(read.Count(m => m.Severity == ValidationSeverity.Error), _saved!.ErrorCount);
+        Assert.Equal(read.Count(m => m.Severity == ValidationSeverity.Warning), _saved.WarningCount);
+        Assert.Contains(SourceCascadePendingCheck.OwnRecalculationMessageKey, _saved.MessagesJson, StringComparison.Ordinal);
+        await _results.Received(1).SaveAsync(Arg.Any<ValidationSummary>(), Arg.Any<CancellationToken>());
     }
 }

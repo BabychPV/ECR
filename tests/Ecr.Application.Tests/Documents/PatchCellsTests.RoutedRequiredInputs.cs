@@ -45,9 +45,9 @@ public sealed partial class PatchCellsTests
     };
 
     /// <summary>Таблиця 3 «місяці в колонках» з методологією й фільтром D-425, запит — з місяця 202609.</summary>
-    private void RoutedTable(int requiredColumnId, bool routing)
+    private void RoutedTable(int requiredColumnId, bool routing, RequiredInputSeverity severity = RequiredInputSeverity.Warn)
     {
-        WithMethodology(RequiredInputSeverity.Warn, matchJson: StatusAndCategoryRule, requiredColumnId: requiredColumnId);
+        WithMethodology(severity, matchJson: StatusAndCategoryRule, requiredColumnId: requiredColumnId);
 
         ColumnDef Column(int id, string code, int ordinal, CellDataType type)
         {
@@ -165,7 +165,7 @@ public sealed partial class PatchCellsTests
     {
         RoutedTable(requiredColumnId: 12, routing: true);
 
-        var response = await Handler().HandleAsync(MonthRequest(new PatchCell("Category", null)), CancellationToken.None);
+        var response = await Handler().HandleAsync(MonthRequest(new PatchCell("Category", null, Expected: new ExpectedCellValue("Engine"))), CancellationToken.None);
 
         Assert.Equal(1, response.AppliedCells);
         var warning = Assert.Single(response.Validation, m => m.RuleCode == "ECR-CALC-0437");
@@ -189,10 +189,30 @@ public sealed partial class PatchCellsTests
         // Правило збігається лише на значеннях власника (статус 77, Category Engine); вимога — Fuel, не ключ.
         RoutedTable(requiredColumnId: FuelColumnId, routing: true);
 
-        var response = await Handler().HandleAsync(MonthRequest(new PatchCell("Fuel", null)), CancellationToken.None);
+        var response = await Handler().HandleAsync(MonthRequest(new PatchCell("Fuel", null, Expected: new ExpectedCellValue("Diesel"))), CancellationToken.None);
 
         var warning = Assert.Single(response.Validation, m => m.RuleCode == "ECR-CALC-0437");
         Assert.Equal("Fuel", warning.ColumnCode);
+    }
+
+    /// <summary>
+    /// fx-shared-value-edit-in-approved-month: a required input of level Block that is kept in the first month of the year
+    /// cannot be cleared from another month; nothing is written. (Level Warn only warns, see the test above.)
+    /// </summary>
+    [Fact] [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait("Requirement", "MethodologyRequiredInput")]
+    [Trait("Requirement", "fx-shared-value-edit-in-approved-month")]
+    public async Task Month_view_clearing_a_block_level_input_kept_in_the_first_month_is_refused()
+    {
+        RoutedTable(requiredColumnId: FuelColumnId, routing: true, severity: RequiredInputSeverity.Block);
+
+        await Assert.ThrowsAsync<Ecr.Application.Errors.BusinessRuleException>(
+            () => Handler().HandleAsync(
+                MonthRequest(new PatchCell("Fuel", null, Expected: new ExpectedCellValue("Diesel"))), CancellationToken.None));
+
+        await _cells.DidNotReceive().ApplyBatchAsync(
+            Arg.Any<IReadOnlyCollection<CellChangeSet>>(), Arg.Any<CancellationToken>());
+        await _cells.DidNotReceive().ApplyAsync(Arg.Any<CellChangeSet>(), Arg.Any<CancellationToken>());
     }
 
     [Fact] [Trait(TestCategories.Stage, TestCategories.Stage7)]
