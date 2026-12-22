@@ -259,14 +259,15 @@ internal sealed partial class DocumentSourceIssues
             new Microsoft.Data.SqlClient.SqlParameter(
                 "@tab", System.Text.Json.JsonSerializer.Serialize(sources.SelectMany(s => s.TableIds.Select(t => new { d = s.DocumentId, t })))));
 
+    /// <summary>
+    /// The asked (document, period) and (document, table) pairs. perf-recalc-source-scan: instances are joined by the whole key
+    /// (<c>PeriodKey, DocumentId, TableDefId</c> - a seek on <c>UQ_TableInstance</c>); without the period each read scans the
+    /// instances of all documents of the database.
+    /// </summary>
     private const string SourcesCte =
         """
         WITH s AS (SELECT j.D, j.P FROM OPENJSON(@src) WITH (D bigint '$.d', P int '$.p') AS j),
-             t AS (SELECT j.D, j.T FROM OPENJSON(@tab) WITH (D bigint '$.d', T int '$.t') AS j),
-             inst AS (SELECT i.Id, i.DocumentId
-                        FROM doc.TableInstance AS i
-                        JOIN t ON t.D = i.DocumentId AND t.T = i.TableDefId
-                       WHERE i.SheetCopyId IS NULL)
+             t AS (SELECT j.D, j.T FROM OPENJSON(@tab) WITH (D bigint '$.d', T int '$.t') AS j)
         """;
 
     /// <summary>Statement of <see cref="TokensAsync"/>; parameters <c>@src</c> (document, period) and <c>@tab</c> (document, table).</summary>
@@ -276,9 +277,11 @@ internal sealed partial class DocumentSourceIssues
         SELECT s.D AS Doc, CONCAT(N'R', s.P, N'=', rs.Cnt, N':', rs.Sm) AS Value
           FROM s
          OUTER APPLY (SELECT COUNT_BIG(*) AS Cnt, SUM(CAST(CAST(r.RowVersion AS bigint) AS decimal(38, 0))) AS Sm
-                        FROM doc.TableRow AS r
-                       WHERE r.IsDeleted = 0 AND r.PeriodKey = s.P
-                         AND r.TableInstanceId IN (SELECT inst.Id FROM inst WHERE inst.DocumentId = s.D)) AS rs
+                        FROM t
+                        JOIN doc.TableInstance AS i ON i.PeriodKey = s.P AND i.DocumentId = s.D AND i.TableDefId = t.T
+                                                   AND i.SheetCopyId IS NULL
+                        JOIN doc.TableRow AS r ON r.PeriodKey = s.P AND r.TableInstanceId = i.Id
+                       WHERE t.D = s.D AND r.IsDeleted = 0) AS rs
         UNION ALL
         SELECT res.DocumentId, CONCAT(N'C', res.PeriodKey, N'=', COUNT_BIG(*), N':', MAX(res.Id))
           FROM calc.CalculationResult AS res
@@ -292,7 +295,12 @@ internal sealed partial class DocumentSourceIssues
                AND (cr.DocumentId = s.D OR (cr.DocumentId IS NULL AND cr.ProjectId = d.ProjectId))
         """;
 
-    /// <summary>Statement of <see cref="FingerprintsAsync"/>; the same parameters. Its values are stored and compared later.</summary>
+    /// <summary>Statement of <see cref="FingerprintsAsync"/>; the same parameters.</summary>
+    /// <remarks>
+    /// Its values are stored in runs and compared later: a change of any value marks every calculated month as out of date.
+    /// A row always has the period of its instance (<c>FK_TableRow_Instance</c>); a result has no such key, so a result whose
+    /// instance is not in its own period is looked up in the other periods (the last branch, executed only for such a result).
+    /// </remarks>
     internal const string SourceFingerprintSql =
         SourcesCte + "\n" +
         """
@@ -300,19 +308,30 @@ internal sealed partial class DocumentSourceIssues
                CONCAT(rs.Cnt, N':', rs.Sm, N'|F2:', fs.Cnt, N':', fs.A, N':', fs.B) AS Value
           FROM s
          OUTER APPLY (SELECT COUNT_BIG(*) AS Cnt, SUM(CAST(CAST(r.RowVersion AS bigint) AS decimal(38, 0))) AS Sm
-                        FROM doc.TableRow AS r
-                       WHERE r.IsDeleted = 0 AND r.PeriodKey = s.P
-                         AND r.TableInstanceId IN (SELECT inst.Id FROM inst WHERE inst.DocumentId = s.D)) AS rs
+                        FROM t
+                        JOIN doc.TableInstance AS i ON i.PeriodKey = s.P AND i.DocumentId = s.D AND i.TableDefId = t.T
+                                                   AND i.SheetCopyId IS NULL
+                        JOIN doc.TableRow AS r ON r.PeriodKey = s.P AND r.TableInstanceId = i.Id
+                       WHERE t.D = s.D AND r.IsDeleted = 0) AS rs
          OUTER APPLY (SELECT COUNT_BIG(*) AS Cnt,
                              SUM(CAST(CAST(SUBSTRING(h.H, 1, 8) AS bigint) AS decimal(38, 0))) AS A,
                              SUM(CAST(CAST(SUBSTRING(h.H, 9, 8) AS bigint) AS decimal(38, 0))) AS B
                         FROM calc.CalculationRun AS cr
                         JOIN calc.CalculationResult AS res ON res.CalculationRunId = cr.Id
-                        JOIN inst ON inst.Id = res.TableInstanceId AND inst.DocumentId = s.D
                        CROSS APPLY (SELECT HASHBYTES('SHA2_256', CONCAT(res.TableInstanceId, N'|', res.SourceRowKey, N'|',
                                            res.OutputCode, N'|', CONVERT(nvarchar(80), res.[Value]))) AS H) AS h
                        WHERE cr.Status = N'Current' AND res.PeriodKey = s.P AND res.DocumentId = s.D
                          AND res.SourceRowKey LIKE N'F[_]%'
+                         AND 1 = CASE
+                                 WHEN EXISTS (SELECT 1 FROM doc.TableInstance AS i WHERE i.PeriodKey = s.P AND i.Id = res.TableInstanceId)
+                                 THEN CASE WHEN EXISTS (SELECT 1 FROM t
+                                                          JOIN doc.TableInstance AS i ON i.PeriodKey = s.P AND i.DocumentId = s.D
+                                                                                     AND i.TableDefId = t.T AND i.SheetCopyId IS NULL
+                                                         WHERE t.D = s.D AND i.Id = res.TableInstanceId) THEN 1 ELSE 0 END
+                                 WHEN EXISTS (SELECT 1 FROM t
+                                                JOIN doc.TableInstance AS i ON i.DocumentId = s.D AND i.TableDefId = t.T
+                                                                           AND i.SheetCopyId IS NULL
+                                               WHERE t.D = s.D AND i.Id = res.TableInstanceId) THEN 1 ELSE 0 END
                          AND (cr.DocumentId = s.D
                               OR (cr.DocumentId IS NULL
                                   AND cr.ProjectId = (SELECT d.ProjectId FROM doc.Document AS d WHERE d.Id = s.D)
