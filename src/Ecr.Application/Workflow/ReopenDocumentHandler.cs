@@ -288,7 +288,7 @@ public sealed class ReopenDocumentHandler(
             toRecalculate = unlocked is null || approvedAt is null
                 ? []
                 : await unlocked
-                    .MarkAsync(new UnlockedMonths(projectId, documentId, periodKey, approvedAt), innerCt).ConfigureAwait(false);
+                    .MarkAsync(new UnlockedMonths(projectId, documentId, [periodKey], new ReturnedSheet(sheetDefId, approvedAt.Value)), innerCt).ConfigureAwait(false);
 
             // RS (Q5): збір пише лише в оригінал — для копії наздоганяти нічого.
             if (sheetCopyId is null)

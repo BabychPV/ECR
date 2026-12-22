@@ -8,8 +8,13 @@ namespace Ecr.Application.Ports;
 /// </summary>
 /// <remarks>
 /// <para>
+/// The last run is one that calculated the whole document (<c>ModuleProfile.InputsScope</c>). A run of one sheet leaves the other
+/// sheets at the old version, and a run that recorded no scope (before it was recorded, a reader pass, a project run) is not
+/// trusted: at worst such a month is calculated once more.
+/// </para>
+/// <para>
 /// Called where a month changes from «may not be recalculated» to «may» (<see cref="ICalculationTrigger.FilterRecalculableAsync"/>):
-/// a sheet returned to work, a changed project window, a project returned from the archive. NOT called when a period is reopened
+/// a sheet returned to work, a project window that was over and is open again, a project returned from the archive. NOT called when a period is reopened
 /// (by a person, for one document, by the year job): that is possible only while the project window is open, and inside the window
 /// a closed month is recalculated anyway - the migration has already marked and queued it.
 /// </para>
@@ -36,7 +41,7 @@ public interface IUnlockedMonthRecalculation
     /// </returns>
     public Task<IReadOnlyList<CalculationTarget>> MarkAsync(UnlockedMonths scope, CancellationToken ct);
 
-    /// <summary>After the commit: one coalesced job per document and month. Never throws (a failure is logged).</summary>
+    /// <summary>After the commit: one job per document and set of months. Never throws (a failure is logged).</summary>
     /// <param name="targets">Result of <see cref="MarkAsync"/>.</param>
     /// <param name="ct">Cancellation token.</param>
     public Task EnqueueAsync(IReadOnlyCollection<CalculationTarget> targets, CancellationToken ct);
@@ -45,8 +50,12 @@ public interface IUnlockedMonthRecalculation
 /// <summary>Months that were opened for recalculation.</summary>
 /// <param name="ProjectId">Project.</param>
 /// <param name="DocumentId">One document; <c>null</c> - every document of the project.</param>
-/// <param name="PeriodKey">One month; <c>null</c> - every month of the project.</param>
-/// <param name="CalculatedNotAfter">
-/// When the opened sheet was approved: a later run of the document skipped it, so its numbers are not newer than this.
-/// </param>
-public sealed record UnlockedMonths(int ProjectId, long? DocumentId = null, int? PeriodKey = null, DateTime? CalculatedNotAfter = null);
+/// <param name="PeriodKeys">Months; <c>null</c> - every month of the project.</param>
+/// <param name="Returned">The approved sheet that was returned to work; <c>null</c> - the months opened in another way.</param>
+public sealed record UnlockedMonths(
+    int ProjectId, long? DocumentId = null, IReadOnlyCollection<int>? PeriodKeys = null, ReturnedSheet? Returned = null);
+
+/// <summary>An approved sheet returned to work: a run of the document after the approval skipped it.</summary>
+/// <param name="SheetDefId">Sheet.</param>
+/// <param name="ApprovedAt">When it was approved (UTC): its numbers are not newer than this.</param>
+public sealed record ReturnedSheet(int SheetDefId, DateTime ApprovedAt);

@@ -1,6 +1,8 @@
 // src/Ecr.Infrastructure/Jobs/UnlockedMonthRecalculation.cs
 using System.Text.Json;
+using Ecr.Application.Calculations;
 using Ecr.Application.Documents;
+using Ecr.Application.Documents.VersionMigration;
 using Ecr.Application.Ports;
 using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Persistence;
@@ -14,6 +16,7 @@ namespace Ecr.Infrastructure.Jobs;
 public sealed partial class UnlockedMonthRecalculation(
     EcrDbContext db,
     ICalculationTrigger trigger,
+    IClock clock,
     ILogger<UnlockedMonthRecalculation>? logger = null) : IUnlockedMonthRecalculation
 {
     private readonly ILogger _logger = logger ?? (ILogger)NullLogger.Instance;
@@ -23,23 +26,34 @@ public sealed partial class UnlockedMonthRecalculation(
     {
         ArgumentNullException.ThrowIfNull(scope);
 
+        // The whole-document run is the last calculation of the month (ModuleProfile.InputsScope); see the port for the rest.
+        var periods = scope.PeriodKeys is null ? null : JsonSerializer.Serialize(scope.PeriodKeys);
+        var returnedSheet = scope.Returned?.SheetDefId;
+        var approvedAt = scope.Returned?.ApprovedAt;
         var migrated = await db.Database
             .SqlQuery<MonthRow>($"""
-                SELECT d.Id AS DocumentId, p.PeriodKey AS PeriodKey
+                SELECT d.Id AS DocumentId, p.PeriodKey AS PeriodKey,
+                       CONVERT(nvarchar(30), run.CalculatedAt, 126) AS CalculatedAt,
+                       CONVERT(nvarchar(30), run.LastRunAt, 126) AS LastRunAt
                   FROM doc.Period AS p
                   JOIN doc.Document AS d ON d.ProjectId = p.ProjectId
-                  OUTER APPLY (SELECT MAX(r.StartedAt) AS StartedAt
+                  OUTER APPLY (SELECT MAX(r.StartedAt) AS LastRunAt,
+                                      MAX(CASE WHEN CASE WHEN ISJSON(r.ModulesProfileJson) = 1
+                                                         THEN JSON_VALUE(r.ModulesProfileJson, '$.inputsScope') END
+                                                    = {ModuleProfile.DocumentInputsScope}
+                                               THEN r.StartedAt END) AS CalculatedAt
                                  FROM calc.CalculationRun AS r
                                 WHERE r.Status = 'Current' AND r.ProjectId = d.ProjectId AND r.PeriodKey = p.PeriodKey
                                   AND (r.DocumentId = d.Id OR r.DocumentId IS NULL)) AS run
                  WHERE p.ProjectId = {scope.ProjectId}
-                   AND ({scope.PeriodKey} IS NULL OR p.PeriodKey = {scope.PeriodKey})
+                   AND ({periods} IS NULL OR p.PeriodKey IN (SELECT CAST(k.[value] AS int) FROM OPENJSON({periods}) AS k))
                    AND ({scope.DocumentId} IS NULL OR d.Id = {scope.DocumentId})
                    AND EXISTS (SELECT 1 FROM doc.TableInstance AS ti
                                 WHERE ti.PeriodKey = p.PeriodKey AND ti.DocumentId = d.Id
                                   AND ti.ModifiedAt > ti.CreatedAt
-                                  AND (run.StartedAt IS NULL OR ti.ModifiedAt > run.StartedAt
-                                       OR ti.ModifiedAt > {scope.CalculatedNotAfter}))
+                                  AND (run.CalculatedAt IS NULL OR ti.ModifiedAt > run.CalculatedAt
+                                       OR (ti.ModifiedAt > {approvedAt} AND ti.TableDefId IN
+                                             (SELECT t.Id FROM cfg.TableDef AS t WHERE t.SheetDefId = {returnedSheet}))))
                 """)
             .ToListAsync(ct)
             .ConfigureAwait(false);
@@ -56,32 +70,35 @@ public sealed partial class UnlockedMonthRecalculation(
             return [];
         }
 
-        // Rows added by the migrations since the last run: template rows, never filled in, newer than the instance and the run, and
-        // not journalled since the run. The entry has the time of the opening - from now on the row counts for this month.
-        var months = JsonSerializer.Serialize(targets.Select(t => new { d = t.DocumentId, p = t.PeriodKey.Value }));
+        // Rows added by the migrations since the last calculation: template rows, never filled in, newer than the instance and that
+        // calculation (in a returned sheet - than its approval). A row already journalled after the last run of any scope is seen by
+        // the staleness predicate, which compares with that run. The entry has the time of the opening - from now on the row counts
+        // for this month - by the clock that also gives the start of a run.
+        var open = targets.Select(t => (t.DocumentId, t.PeriodKey.Value)).ToHashSet();
+        var months = JsonSerializer.Serialize(migrated
+            .Where(m => open.Contains((m.DocumentId, m.PeriodKey)))
+            .Select(m => new { d = m.DocumentId, p = m.PeriodKey, c = m.CalculatedAt, l = m.LastRunAt }));
+        var now = clock.UtcNow;
         var journalled = await db.Database
             .ExecuteSqlAsync(
                 $"""
                 INSERT aud.RowChange (ChangedAt, DocumentId, PeriodKey, TableInstanceId, TableDefId, TableRowId, RowKey,
                                       Action, ChangedByUserId, Origin, CorrelationId)
-                SELECT SYSUTCDATETIME(), ti.DocumentId, r.PeriodKey, ti.Id, ti.TableDefId, r.Id, r.RowKey,
+                SELECT {now}, ti.DocumentId, r.PeriodKey, ti.Id, ti.TableDefId, r.Id, r.RowKey,
                        1, 0, {CellChangeOrigins.VersionMigration}, NULL
-                  FROM OPENJSON({months}) WITH (d bigint, p int) AS m
-                  JOIN doc.Document AS d ON d.Id = m.d
+                  FROM OPENJSON({months}) WITH (d bigint, p int, c datetime2(3), l datetime2(3)) AS m
                   JOIN doc.TableInstance AS ti ON ti.PeriodKey = m.p AND ti.DocumentId = m.d
                   JOIN doc.TableRow AS r ON r.PeriodKey = ti.PeriodKey AND r.TableInstanceId = ti.Id
-                  OUTER APPLY (SELECT MAX(c.StartedAt) AS StartedAt
-                                 FROM calc.CalculationRun AS c
-                                WHERE c.Status = 'Current' AND c.ProjectId = d.ProjectId AND c.PeriodKey = m.p
-                                  AND (c.DocumentId = d.Id OR c.DocumentId IS NULL)) AS run
                  WHERE ti.ModifiedAt > ti.CreatedAt
                    AND r.RowDefId IS NOT NULL AND r.IsDeleted = 0
                    AND r.ModifiedAt > ti.CreatedAt
-                   AND (run.StartedAt IS NULL OR r.ModifiedAt > run.StartedAt OR r.ModifiedAt > {scope.CalculatedNotAfter})
+                   AND (m.c IS NULL OR r.ModifiedAt > m.c
+                        OR (r.ModifiedAt > {approvedAt}
+                            AND ti.TableDefId IN (SELECT t.Id FROM cfg.TableDef AS t WHERE t.SheetDefId = {returnedSheet})))
                    AND NOT EXISTS (SELECT 1 FROM doc.CellValue AS cv WHERE cv.PeriodKey = r.PeriodKey AND cv.TableRowId = r.Id)
                    AND NOT EXISTS (SELECT 1 FROM aud.RowChange AS rc
                                     WHERE rc.DocumentId = m.d AND rc.PeriodKey = m.p AND rc.TableRowId = r.Id
-                                      AND (run.StartedAt IS NULL OR rc.ChangedAt > run.StartedAt))
+                                      AND (m.l IS NULL OR rc.ChangedAt > m.l))
                 """,
                 ct)
             .ConfigureAwait(false);
@@ -94,8 +111,8 @@ public sealed partial class UnlockedMonthRecalculation(
         // it, and a failure to queue rolls the opening back. The in-memory queue is asked after the commit (EnqueueAsync).
         if (trigger.EnlistsInCallerTransaction)
         {
-            var queued = await trigger.RequestManyAsync(targets, ct).ConfigureAwait(false);
-            LogQueued(_logger, targets.Count, queued.Count);
+            var queued = await MigrationRecalculation.RequestMonthsAsync(trigger, targets, ct).ConfigureAwait(false);
+            LogQueued(_logger, targets.Count, queued);
             return [];
         }
 
@@ -113,8 +130,8 @@ public sealed partial class UnlockedMonthRecalculation(
 
         try
         {
-            var queued = await trigger.RequestManyAsync(targets, ct).ConfigureAwait(false);
-            LogQueued(_logger, targets.Count, queued.Count);
+            var queued = await MigrationRecalculation.RequestMonthsAsync(trigger, targets, ct).ConfigureAwait(false);
+            LogQueued(_logger, targets.Count, queued);
         }
         catch (Exception ex) when (ex is not OutOfMemoryException and not OperationCanceledException)
         {
@@ -122,7 +139,8 @@ public sealed partial class UnlockedMonthRecalculation(
         }
     }
 
-    private sealed record MonthRow(long DocumentId, int PeriodKey);
+    /// <summary>A migrated month; the moments are ISO 8601 text: they only travel back to the second statement.</summary>
+    private sealed record MonthRow(long DocumentId, int PeriodKey, string? CalculatedAt, string? LastRunAt);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Months opened after a version migration: {Targets}; {Queued} recalculations enqueued.")]
     private static partial void LogQueued(ILogger logger, int targets, int queued);
