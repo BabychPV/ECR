@@ -651,6 +651,7 @@ public static class DependencyInjection
         // ✎ D-575: перерахунок документів періоду, що вийшов зі Scheduled — `PeriodStateJob` і зміна політики зсувів.
         services.AddScoped<IOpenedPeriodRecalculation, Jobs.OpenedPeriodRecalculation>();
         services.AddScoped<IUnlockedMonthRecalculation, Jobs.UnlockedMonthRecalculation>();
+        services.AddScoped<IProjectMonthsRecalculationJob, Jobs.ProjectMonthsRecalculationJob>();
         services.AddScoped<Jobs.ArchiveJob>();
         services.AddScoped<Jobs.ConsistencyCheckJob>();
         services.AddScoped<Jobs.PartitionCheckJob>();

@@ -18,6 +18,7 @@ namespace Ecr.Infrastructure.Jobs;
 public sealed partial class UnlockedMonthRecalculation(
     EcrDbContext db,
     ICalculationTrigger trigger,
+    IBackgroundJobScheduler jobs,
     IClock clock,
     ILogger<UnlockedMonthRecalculation>? logger = null) : IUnlockedMonthRecalculation
 {
@@ -107,10 +108,14 @@ public sealed partial class UnlockedMonthRecalculation(
         }
 
         // The queue in the database commits the job together with the opening: submit and approve never see the open month without
-        // it, and a failure to queue rolls the opening back. The in-memory queue is asked after the commit (EnqueueAsync).
-        if (trigger.EnlistsInCallerTransaction)
+        // it, and a failure to queue rolls the opening back. Many documents - one job of the project that asks for each of them
+        // after the commit: asking takes about half a second per document, and here the project is locked. The in-memory queue is
+        // asked after the commit (EnqueueAsync).
+        if (jobs.EnlistsInCallerTransaction)
         {
-            var queued = await MigrationRecalculation.RequestMonthsAsync(trigger, targets, ct).ConfigureAwait(false);
+            var queued = scope.DocumentId is null
+                ? await MigrationRecalculation.EnqueueProjectMonthsAsync(jobs, scope.ProjectId, targets, ct).ConfigureAwait(false)
+                : await MigrationRecalculation.RequestMonthsAsync(trigger, targets, ct).ConfigureAwait(false);
             LogQueued(_logger, targets.Count, queued);
             return [];
         }

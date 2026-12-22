@@ -33,7 +33,8 @@ public interface IUnlockedMonthRecalculation
     /// <remarks>
     /// A migration that changed only formulas leaves nothing to journal; until the recalculation ends the month is held by
     /// <see cref="ISourceCascadePendingGate"/> (submit and approve are refused while a job of the document is alive). Therefore a
-    /// queue that takes part in the transaction (<see cref="ICalculationTrigger.EnlistsInCallerTransaction"/>) gets the jobs here.
+    /// queue that takes part in the transaction (<see cref="IBackgroundJobScheduler.EnlistsInCallerTransaction"/>) gets the work here:
+    /// the job of one document, or for the documents of a project one <see cref="IProjectMonthsRecalculationJob"/>.
     /// </remarks>
     /// <param name="scope">Which months were opened.</param>
     /// <param name="ct">Cancellation token.</param>

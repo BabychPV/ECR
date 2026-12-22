@@ -117,7 +117,11 @@ public sealed partial class DocumentVersionMigrationTests
             await MigrateRecordingJobsAsync(s).ConfigureAwait(true);
         }
 
-        var target = CalculationTrigger.AutoTargetOf(s.Doc.DocumentId, s.Doc.PeriodKey);
+        // One document - its own job. A window may open many documents: in the transaction only the job of the project.
+        var target = !sheet && enlists
+            ? ProjectMonthsRecalculationTarget.Of(Assert.Single(ProjectMonthsRecalculationRequest.Of(
+                s.Doc.ProjectId, [new CalculationTarget(s.Doc.DocumentId, s.Doc.PeriodKey)])))
+            : CalculationTrigger.AutoTargetOf(s.Doc.DocumentId, s.Doc.PeriodKey);
         var committed = new List<bool>();
         var jobs = new TailRecordingScheduler
         {

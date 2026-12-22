@@ -1,0 +1,93 @@
+// src/Ecr.Infrastructure/Jobs/ProjectMonthsJobs.cs
+using Ecr.Application.Ports;
+using Ecr.Infrastructure.Persistence;
+using Microsoft.Data.SqlClient;
+using Microsoft.EntityFrameworkCore;
+
+namespace Ecr.Infrastructure.Jobs;
+
+/// <summary>
+/// The one place that finds a live <see cref="IProjectMonthsRecalculationJob"/> by a document it names. Its queue row has no
+/// <c>DocumentId</c>, so a reader that shows or holds a document by its recalculation jobs must ask here too.
+/// </summary>
+/// <remarks>
+/// Only live rows of this job type and of the project of the document are read: a seek by the prefix of the target in the two
+/// filtered indexes of the target. <c>FORCESEEK</c> fails loudly if the plan ever becomes a scan of the live queue.
+/// The prefix is a range up to <c>Z</c> (a fingerprint is hexadecimal): SQL Server has no seek for a <c>LIKE</c> whose pattern is a
+/// column.
+/// </remarks>
+internal static class ProjectMonthsJobs
+{
+    /// <summary><c>itg.JobProgress.JobCode</c> of the job.</summary>
+    public static readonly string Code = typeof(IProjectMonthsRecalculationJob).FullName!;
+
+    /// <summary>Start of <c>TargetKey</c> of every such job.</summary>
+    public static readonly string AnyTargetPrefix = DbBackgroundJobScheduler.TargetKeyOf<IProjectMonthsRecalculationJob>("project");
+
+    /// <summary>
+    /// Rows <c>(JobId, TargetKey, State, PeriodKey)</c>: the live jobs that name the document <c>@doc</c>, one row per named month.
+    /// </summary>
+    public static readonly string LiveMonthsOfDocumentSql =
+        LiveMonthsPart("Queued") + "\nUNION ALL\n" + LiveMonthsPart("Running");
+
+    /// <summary>Rows <c>(JobId, TargetKey, State)</c>: every live job of this type, from the keys of the indexes, without payloads.</summary>
+    public static readonly string LiveKeysSql = LiveKeysPart("Queued") + "\nUNION ALL\n" + LiveKeysPart("Running");
+
+    private static readonly string NameAnySql = $"""
+        SELECT CASE WHEN EXISTS (
+            SELECT 1
+              FROM (SELECT live.Payload
+                      FROM OPENJSON(@jobs) AS j
+                      JOIN itg.JobProgress AS live ON live.JobId = CAST(j.[value] AS nvarchar(100))
+                     WHERE EXISTS (SELECT 1
+                                     FROM OPENJSON(@documents) WITH (d bigint) AS s
+                                     JOIN doc.Document AS owner ON owner.Id = s.d
+                                    WHERE live.TargetKey LIKE CONCAT(N'{AnyTargetPrefix}', owner.ProjectId, N'-months-%'))) AS q
+             CROSS APPLY OPENJSON(q.Payload, '$.documents') WITH (document bigint, months nvarchar(max) AS JSON) AS named
+             CROSS APPLY OPENJSON(named.months) AS month
+              JOIN OPENJSON(@documents) WITH (d bigint, y int) AS w
+                ON w.d = named.document AND w.y = CAST(month.[value] AS int) / 100) THEN 1 ELSE 0 END AS Value
+        """;
+
+    /// <summary>Start of <c>TargetKey</c> of the jobs of a project.</summary>
+    /// <param name="projectId">Project.</param>
+    public static string TargetPrefixOf(int projectId)
+        => DbBackgroundJobScheduler.TargetKeyOf<IProjectMonthsRecalculationJob>(ProjectMonthsRecalculationTarget.PrefixOf(projectId));
+
+    /// <summary>
+    /// Whether the jobs named one of the documents for its year. By <c>JobId</c>, whatever the state is now: a job that has ended
+    /// since its key was read has already queued the documents, and the caller did not see their jobs yet. Payloads are opened only
+    /// for the projects of these documents.
+    /// </summary>
+    /// <param name="db">Context.</param>
+    /// <param name="jobIds">Jobs seen alive.</param>
+    /// <param name="documents">Documents and years.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public static async Task<bool> NameAnyAsync(
+        EcrDbContext db, IReadOnlyCollection<string> jobIds, IReadOnlyCollection<(long DocumentId, int Year)> documents, CancellationToken ct)
+        => await db.Database
+            .SqlQueryRaw<int>(
+                NameAnySql,
+                new SqlParameter("@jobs", System.Text.Json.JsonSerializer.Serialize(jobIds)),
+                new SqlParameter("@documents", System.Text.Json.JsonSerializer.Serialize(documents.Select(d => new { d = d.DocumentId, y = d.Year }))))
+            .SingleAsync(ct).ConfigureAwait(false) == 1;
+
+    private static string LiveMonthsPart(string state) => $"""
+        SELECT live.JobId, live.TargetKey, live.[State], CAST(month.[value] AS int) AS PeriodKey
+          FROM doc.Document AS owner
+         CROSS APPLY (SELECT q.JobId, q.TargetKey, q.[State], q.Payload
+                        FROM itg.JobProgress AS q WITH (INDEX(UX_JobProgress_Target_{state}), FORCESEEK)
+                       WHERE q.[State] = '{state}' AND q.TargetKey IS NOT NULL
+                         AND q.TargetKey >= CONCAT(N'{AnyTargetPrefix}', owner.ProjectId, N'-months-')
+                         AND q.TargetKey < CONCAT(N'{AnyTargetPrefix}', owner.ProjectId, N'-months-Z')) AS live
+         CROSS APPLY OPENJSON(live.Payload, '$.documents') WITH (document bigint, months nvarchar(max) AS JSON) AS named
+         CROSS APPLY OPENJSON(named.months) AS month
+         WHERE owner.Id = @doc AND named.document = @doc
+        """;
+
+    private static string LiveKeysPart(string state) => $"""
+        SELECT q.JobId, q.TargetKey, q.[State]
+          FROM itg.JobProgress AS q WITH (INDEX(UX_JobProgress_Target_{state}), FORCESEEK)
+         WHERE q.[State] = '{state}' AND q.TargetKey IS NOT NULL AND q.TargetKey LIKE N'{AnyTargetPrefix}%'
+        """;
+}

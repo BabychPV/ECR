@@ -73,30 +73,62 @@ public static partial class MigrationRecalculation
     }
 
     /// <summary>
-    /// Queues the documents whose rows the migration removed, added or restored: one job per document and set of months
+    /// Queues the documents whose rows the migration removed, added or restored: one job of the project that asks for them
+    /// (<see cref="EnqueueProjectMonthsAsync"/>), with the in-memory queue one job per document and set of months
     /// (<see cref="RequestMonthsAsync"/>). Never throws.
     /// </summary>
+    /// <param name="jobs">Queue.</param>
     /// <param name="trigger">Recalculation trigger.</param>
     /// <param name="log">Logger.</param>
     /// <param name="projectId">Project.</param>
     /// <param name="targets">Document and period pairs with changed rows.</param>
     /// <param name="ct">Cancellation token.</param>
     public static async Task EnqueueRowChangesAsync(
-        ICalculationTrigger trigger, ILogger log, int projectId, IReadOnlyCollection<CalculationTarget> targets, CancellationToken ct)
+        IBackgroundJobScheduler jobs, ICalculationTrigger trigger, ILogger log, int projectId,
+        IReadOnlyCollection<CalculationTarget> targets, CancellationToken ct)
     {
+        ArgumentNullException.ThrowIfNull(jobs);
         ArgumentNullException.ThrowIfNull(trigger);
         ArgumentNullException.ThrowIfNull(log);
         ArgumentNullException.ThrowIfNull(targets);
 
         try
         {
-            var queued = await RequestMonthsAsync(trigger, targets, ct).ConfigureAwait(false);
+            var queued = jobs.EnlistsInCallerTransaction
+                ? await EnqueueProjectMonthsAsync(jobs, projectId, targets, ct).ConfigureAwait(false)
+                : await RequestMonthsAsync(trigger, targets, ct).ConfigureAwait(false);
             LogRowsQueued(log, projectId, targets.Count, queued);
         }
         catch (Exception ex) when (ex is not OutOfMemoryException and not OperationCanceledException)
         {
             LogFailed(log, ex, projectId);
         }
+    }
+
+    /// <summary>
+    /// Writes one job that will ask for these months (<see cref="IProjectMonthsRecalculationJob"/>): the same number of commands for
+    /// one document and for hundreds. Only for the queue in the database: the in-memory queue keeps no payload where
+    /// <see cref="ISourceCascadePendingGate"/> could read which documents wait.
+    /// </summary>
+    /// <param name="jobs">Queue.</param>
+    /// <param name="projectId">Project.</param>
+    /// <param name="targets">Document and period pairs; duplicates are merged.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>Number of jobs: one per <see cref="ProjectMonthsRecalculationRequest.MaxDocuments"/> documents.</returns>
+    public static async Task<int> EnqueueProjectMonthsAsync(
+        IBackgroundJobScheduler jobs, int projectId, IReadOnlyCollection<CalculationTarget> targets, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(jobs);
+
+        var requests = ProjectMonthsRecalculationRequest.Of(projectId, targets);
+        foreach (var request in requests)
+        {
+            await jobs.EnqueueCoalescedDelayedAsync<IProjectMonthsRecalculationJob>(
+                    ProjectMonthsRecalculationTarget.Of(request), request, TimeSpan.Zero, ct, createdByUserId: null)
+                .ConfigureAwait(false);
+        }
+
+        return requests.Count;
     }
 
     /// <summary>

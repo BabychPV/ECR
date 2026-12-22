@@ -637,7 +637,10 @@ public sealed class ArchiveRestoreTransferTests(SqlServerFixture sql)
 
             Assert.Equal((int)ProjectStatus.Active, await ScalarAsync<int>($"SELECT Status FROM doc.Project WHERE Id = {doc.ProjectId}"));
             Assert.Equal(
-                calculatedAfterMigration ? [] : [CalculationTrigger.AutoTargetOf(doc.DocumentId, doc.PeriodKey)],
+                calculatedAfterMigration
+                    ? []
+                    : [ProjectMonthsRecalculationTarget.Of(Assert.Single(ProjectMonthsRecalculationRequest.Of(
+                        doc.ProjectId, [new CalculationTarget(doc.DocumentId, doc.PeriodKey)])))],
                 queued);
             Assert.Equal(calculatedAfterMigration ? 0 : 1, await ScalarAsync<int>($"""
                 SELECT COUNT(*) FROM aud.RowChange
@@ -698,7 +701,7 @@ public sealed class ArchiveRestoreTransferTests(SqlServerFixture sql)
         var queue = new OnlyRequests(new ArchiveRestoreQueue(db), requestIds, afterList);
         var unarchiving = new ProjectUnarchiving(
             new PeriodStore(db, clock), new ProjectWindowStore(db), queue, new UnitOfWork(db, clock), new AuditWriter(db), notifier,
-            unlocked: queued is null ? null : new UnlockedMonthRecalculation(db, Trigger(db, clock, queued), clock));
+            unlocked: queued is null ? null : Unlocked(db, clock, queued));
         var executor = new ProbeRestoreExecutor(db, capabilities, sql.ConnectionString, behavior);
         var timing = new ArchiveTransferTiming(
             TimeSpan.FromMinutes(15), TimeSpan.FromMinutes(30), TimeSpan.FromSeconds(15), async (delay, _) =>
@@ -718,21 +721,22 @@ public sealed class ArchiveRestoreTransferTests(SqlServerFixture sql)
         return new Arranged(job, executor, window, mails, planning, restoreMails);
     }
 
-    /// <summary>The real trigger over a queue that takes part in the transaction and records the targets.</summary>
-    private static CalculationTrigger Trigger(EcrDbContext db, TestClock clock, List<string> queued)
+    /// <summary>The real recalculation of opened months over a queue that takes part in the transaction and records the targets.</summary>
+    private static UnlockedMonthRecalculation Unlocked(EcrDbContext db, TestClock clock, List<string> queued)
     {
         var jobs = Substitute.For<IBackgroundJobScheduler>();
         jobs.EnlistsInCallerTransaction.Returns(true);
-        jobs.EnqueueCoalescedAsync<IRecalculationJob>(
-                Arg.Any<string>(), Arg.Any<object?>(), Arg.Any<CancellationToken>(), Arg.Any<int?>())
+        jobs.EnqueueCoalescedDelayedAsync<IProjectMonthsRecalculationJob>(
+                Arg.Any<string>(), Arg.Any<object?>(), Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>(), Arg.Any<int?>())
             .Returns(call =>
             {
                 Assert.NotNull(db.Database.CurrentTransaction);
                 queued.Add(call.ArgAt<string>(0));
                 return Task.FromResult("job");
             });
-        return new CalculationTrigger(
+        var trigger = new CalculationTrigger(
             jobs, new PeriodStore(db, clock), new WorkflowStore(db), new DocumentStore(db), new DocumentSheetCopyStore(db));
+        return new UnlockedMonthRecalculation(db, trigger, jobs, clock);
     }
 
     /// <summary>Заархівований річний проєкт з однією клітинкою й рядком; закриті періоди.</summary>

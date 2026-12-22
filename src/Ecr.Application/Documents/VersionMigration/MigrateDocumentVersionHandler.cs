@@ -1324,7 +1324,7 @@ public sealed class MigrateDocumentVersionHandler(
             // fx-migration-rowchange-audit: rows changed without a formula change - the numbers of these documents may differ,
             // so they are queued. The project job above covers the rows too: never both.
             await MigrationRecalculation
-                .EnqueueRowChangesAsync(calculation, log, projectId, rowChanges, CancellationToken.None)
+                .EnqueueRowChangesAsync(jobs, calculation, log, projectId, rowChanges, CancellationToken.None)
                 .ConfigureAwait(false);
         }
 

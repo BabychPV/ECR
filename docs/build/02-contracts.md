@@ -2637,6 +2637,18 @@ public sealed record UnlockedMonths(
 public sealed record ReturnedSheet(int SheetDefId, DateTime ApprovedAt);
 ```
 
+#### `IProjectMonthsRecalculationJob`
+
+fx-reopen-after-version-migration: marker of the job that asks for the recalculation of the named months of many documents of one project. The transaction that opens the months of a project writes this one job (`MigrationRecalculation.EnqueueProjectMonthsAsync`; more only above 1000 documents); after the commit the job asks for each document (`ICalculationTrigger`), one job per document and year. While it is `Queued` or `Running`, `ISourceCascadePendingGate` holds the documents it names and their consumers. Documents that failed go to a new job with the next `Attempt` (30, 60, 120 s), then the job is `Failed`. Only for the queue in the database.
+
+```csharp
+public interface IProjectMonthsRecalculationJob : IBackgroundJob;
+
+public sealed record DocumentMonths(long Document, IReadOnlyList<int> Months);
+
+public sealed record ProjectMonthsRecalculationRequest(int ProjectId, IReadOnlyList<DocumentMonths> Documents, int Attempt = 0);
+```
+
 #### `ICollectionScheduleStore`
 
 Розклади збору (`ext.CollectionSchedule`) для редагування з інтерфейсу (`BE-21b`, ФВ-14.3). Окремо від `ICollectionStore`: той обслуговує ПРОГІН збору і живе в адаптерах джерела, а цей — конфігурацію, яку править людина. Розклад завжди віддається разом із кодом і підписом сутності джерела (`ScheduledSourceEntity`): сам по собі він має лише `SourceEntityId`, і перелік із голими числами не каже, ЩО збирається за цим cron.

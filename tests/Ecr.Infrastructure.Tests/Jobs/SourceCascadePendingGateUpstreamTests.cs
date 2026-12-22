@@ -74,6 +74,79 @@ public sealed class SourceCascadePendingGateUpstreamTests(SqlServerFixture sql)
         }
     }
 
+    /// <summary>
+    /// The job of a project that will queue the SOURCE document holds the consumer, as the job of the source itself does. A source it
+    /// does not name, another year and a template that is no consumer are not held.
+    /// </summary>
+    /// <param name="state">State of the job.</param>
+    [Theory]
+    [InlineData("Queued")]
+    [InlineData("Running")]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "F5")]
+    public async Task Job_of_a_project_that_names_the_source_holds_the_consumer(string state)
+    {
+        var w = await ArrangeAsync();
+        Assert.True(await HoldsAsync(w.Source.DocumentId, w.Source.PeriodKey.Value, w.Consumer));
+        Assert.False(await HoldsAsync(w.Source.DocumentId, w.Source.PeriodKey.Value, w.Other));
+        Assert.False(await HoldsAsync(w.Source.DocumentId + 1_000_000, w.Source.PeriodKey.Value, w.Consumer));
+        Assert.False(await HoldsAsync(w.Source.DocumentId, w.Source.PeriodKey.Value + 100, w.Consumer));
+
+        async Task<bool> HoldsAsync(long named, int period, TestDocument document)
+        {
+            var request = Assert.Single(ProjectMonthsRecalculationRequest.Of(
+                w.Source.ProjectId, [new CalculationTarget(named, new Ecr.Domain.ValueObjects.PeriodKey(period))]));
+            var target = DbBackgroundJobScheduler.TargetKeyOf<IProjectMonthsRecalculationJob>(ProjectMonthsRecalculationTarget.Of(request));
+            await InsertAsync(target, state, documentId: null, System.Text.Json.JsonSerializer.Serialize(request, System.Text.Json.JsonSerializerOptions.Web));
+            try
+            {
+                return await ReasonAsync(w, document) == CascadePendingReason.SourceCascade;
+            }
+            finally
+            {
+                await SetStateAsync(target, "Succeeded");
+            }
+        }
+    }
+
+    /// <summary>
+    /// Projects whose numbers share a prefix (1 and 12): the job of a project is found for its own document and for the consumer of its
+    /// document, the jobs of the other two projects are not, even when they name the same document.
+    /// </summary>
+    /// <param name="attempt">Repeated attempt: its target has a suffix.</param>
+    [Theory]
+    [InlineData(0)]
+    [InlineData(3)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "F5")]
+    public async Task Jobs_of_projects_with_a_common_number_prefix_are_not_mixed(int attempt)
+    {
+        var w = await ArrangeAsync();
+        var project = w.Source.ProjectId;
+        Assert.Equal((CascadePendingReason.OwnRecalculation, CascadePendingReason.SourceCascade), await HeldAsync(project));
+        Assert.Equal((CascadePendingReason.None, CascadePendingReason.None), await HeldAsync((project * 10) + 2));
+        if (project >= 10)
+        {
+            Assert.Equal((CascadePendingReason.None, CascadePendingReason.None), await HeldAsync(project / 10));
+        }
+
+        async Task<(CascadePendingReason Own, CascadePendingReason Consumer)> HeldAsync(int jobProject)
+        {
+            var request = Assert.Single(ProjectMonthsRecalculationRequest.Of(
+                jobProject, [new CalculationTarget(w.Source.DocumentId, w.Source.PeriodKey)])) with { Attempt = attempt };
+            var target = DbBackgroundJobScheduler.TargetKeyOf<IProjectMonthsRecalculationJob>(ProjectMonthsRecalculationTarget.Of(request));
+            await InsertAsync(target, "Queued", documentId: null, System.Text.Json.JsonSerializer.Serialize(request, System.Text.Json.JsonSerializerOptions.Web));
+            try
+            {
+                return (await ReasonAsync(w, w.Source), await ReasonAsync(w, w.Consumer));
+            }
+            finally
+            {
+                await SetStateAsync(target, "Succeeded");
+            }
+        }
+    }
+
     [Fact]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "F5")]

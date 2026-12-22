@@ -140,7 +140,7 @@ public sealed partial class CalculationTriggerBatchTests
         var trigger = new CalculationTrigger(jobs, world.Periods(), world.Workflow(), world.Documents(), world.Copies());
 
         await MigrationRecalculation.EnqueueRowChangesAsync(
-            trigger, NullLogger.Instance, projectId: 7,
+            jobs, trigger, NullLogger.Instance, projectId: 7,
             [.. from d in new long[] { 1, 2, 3 } from m in PeriodKeys where d != 3 || m == 202602 select new CalculationTarget(d, new PeriodKey(m))],
             CancellationToken.None);
 
