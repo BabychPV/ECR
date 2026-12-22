@@ -1,5 +1,9 @@
 using System.Globalization;
 using System.Text.RegularExpressions;
+using Ecr.Domain.Entities.Calculations;
+using Ecr.Domain.Entities.External;
+using Ecr.Domain.Enums;
+using Ecr.Domain.ValueObjects;
 using Ecr.TestKit;
 using Microsoft.Data.SqlClient;
 using Xunit;
@@ -65,6 +69,74 @@ public sealed partial class CalcSubjectMonthStateCostTests(SqlServerFixture sql,
         Assert.True(view - (2 * perRow) < 2 * issues, $"{view} logical reads for {issues} issues (table alone {perRow}): the month state is computed per row again");
     }
 
+    /// <summary>
+    /// The generated view of a stream reads one source row at a time, so its own cost is per row; the reason must not add reads of
+    /// the run, project, sync-state or period tables per row. The spool of the month state (tempdb memory) is printed apart.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "sync-months-outside-project")]
+    public async Task Вʼюха_потоку_не_читає_стану_місяця_на_кожен_рядок()
+    {
+        const string join = "LEFT JOIN rpt.fn_CalcSubjectMonthState() AS ms ON ms.CalcSubjectId = r.CalcSubjectId AND ms.CurrentRunId = r.CalculationRunId AND ms.PeriodKey = r.PeriodKey";
+        const string column = ",\n       ms.OutdatedReason AS [_OutdatedReason]";
+        var f = await PurgeKit.ArrangeAsync(sql, 202807);
+        var tag = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
+        int subject;
+        await using (var db = f.Builder.CreateContext())
+        {
+            LocalizedText name = new(new Dictionary<string, string> { ["en"] = "cost" });
+            var source = new DataSource(EcrCode.Create("CSC_" + tag), name, ExternalTransport.Sql, "sql://test", "secret-" + tag);
+            db.DataSources.Add(source);
+            await db.SaveChangesAsync();
+            var entity = new SourceEntity(source.Id, "CSC_VIEW_" + tag, RegistrySourceKind.External, SourceEntityKind.TemplateView);
+            db.SourceEntities.Add(entity);
+            await db.SaveChangesAsync();
+            var stream = new CalcSubject(
+                "CSC_" + tag, "Cost " + tag, source.Id, string.Empty, "EventId", "Start", f.MethodologyId, CalcSubjectGrain.Event, null,
+                new CalcSubjectStreamSettings(entity.Id, "EventId", null, null, null, null, null, CalcSubjectUnpackKind.None, null, null, false, null));
+            db.CalcSubjects.Add(stream);
+            await db.SaveChangesAsync();
+            db.CalcSubjectViewColumns.Add(new CalcSubjectViewColumn(stream.Id, 1, CalcSubjectViewColumnKind.Output, "Y", "Y_out", "Number", true));
+            await db.SaveChangesAsync();
+            subject = stream.Id;
+        }
+
+        await using var connection = new SqlConnection(sql.ConnectionString);
+        await connection.OpenAsync();
+        await ExecuteAsync(connection, Seed(subject, f.VersionId, f.UnitId));
+        await ExecuteAsync(connection, $$$"""
+            INSERT calc.CalcSubjectSourceRow (CalcSubjectId, RowKey, EventId, SourceTime, PeriodKey, ValuesJson, ValuesHash, SyncedAt)
+            SELECT {{{subject}}}, CONCAT(r.PeriodKey, N'-', r.SourceRowKey), r.SourceRowKey, SYSUTCDATETIME(), r.PeriodKey, N'{"Vol":1}', 'x', SYSUTCDATETIME()
+              FROM calc.CalculationResult AS r WHERE r.CalcSubjectId = {{{subject}}};
+            UPDATE STATISTICS calc.CalcSubjectSourceRow;
+            EXEC rpt.usp_GenerateCalcSubjectViews @CalcSubjectId = {{{subject}}};
+            """);
+        var view = "rpt.[cs_CSC_" + tag + "]";
+        try
+        {
+            var definition = ((string)(await ScalarAsync(connection, $"SELECT OBJECT_DEFINITION(OBJECT_ID(N'{view}'))"))!).Replace("\r\n", "\n", StringComparison.Ordinal);
+            Assert.Contains(join, definition, StringComparison.Ordinal);
+            Assert.Contains(column, definition, StringComparison.Ordinal);
+            var body = definition[(definition.IndexOf("\nSELECT", StringComparison.Ordinal) + 1)..].TrimEnd().TrimEnd(';')
+                .Replace(join, string.Empty, StringComparison.Ordinal).Replace(column, string.Empty, StringComparison.Ordinal);
+            foreach (var (where, rows) in new[] { ("_PeriodKey BETWEEN 209501 AND 209512", Months * RowsPerMonth), ("_PeriodKey = 209506", RowsPerMonth) })
+            {
+                Assert.Equal(rows, Convert.ToInt32(
+                    await ScalarAsync(connection, $"SELECT COUNT(*) FROM {view} WHERE {where} AND _OutdatedReason = N'LastRunFailed'"), CultureInfo.InvariantCulture));
+                var before = await ReadsByTableAsync(connection, $"SELECT * INTO #t FROM ({body}) AS v WHERE {where}");
+                var now = await ReadsByTableAsync(connection, $"SELECT * INTO #t FROM {view} WHERE {where}");
+                output.WriteLine($"cs view {where}: tables {before.Tables} -> {now.Tables} reads, spools {before.Spools} -> {now.Spools}, {rows} rows");
+                Assert.True(now.Tables - before.Tables < rows, $"{where}: {before.Tables} -> {now.Tables} table reads for {rows} rows: the month state is read per row");
+            }
+        }
+        finally
+        {
+            await ExecuteAsync(connection, $"DROP VIEW IF EXISTS {view};");
+        }
+    }
+
     /// <summary>Per month: one Current run with results and issues, then three Failed runs with a summary and issues.</summary>
     private static string Seed(int subject, int version, int unit) => $$$"""
         DECLARE @json nvarchar(max) = N'{"calcSubject":{"rowsRejected":1,"issues":[' + REPLICATE(CAST(N'{"rowKey":"EV1","reason":"x"},' AS nvarchar(max)), 99) + N'{}]}}';
@@ -86,12 +158,27 @@ public sealed partial class CalcSubjectMonthStateCostTests(SqlServerFixture sql,
     /// <summary>Sum of logical reads of all tables, worktables included.</summary>
     private static async Task<int> ReadsAsync(SqlConnection connection, string statement)
     {
-        var total = 0;
+        var (tables, spools) = await ReadsByTableAsync(connection, statement);
+        return tables + spools;
+    }
+
+    /// <summary>Logical reads of the tables and, apart, of the worktables (spools).</summary>
+    private static async Task<(int Tables, int Spools)> ReadsByTableAsync(SqlConnection connection, string statement)
+    {
+        var (tables, spools) = (0, 0);
         void Count(object sender, SqlInfoMessageEventArgs e)
         {
             foreach (Match match in LogicalReads().Matches(e.Message))
             {
-                total += int.Parse(match.Groups[1].Value, CultureInfo.InvariantCulture);
+                var reads = int.Parse(match.Groups[2].Value, CultureInfo.InvariantCulture);
+                if (match.Groups[1].Value is "Worktable" or "Workfile")
+                {
+                    spools += reads;
+                }
+                else
+                {
+                    tables += reads;
+                }
             }
         }
 
@@ -105,8 +192,8 @@ public sealed partial class CalcSubjectMonthStateCostTests(SqlServerFixture sql,
             connection.InfoMessage -= Count;
         }
 
-        Assert.True(total > 0, "no STATISTICS IO output");
-        return total;
+        Assert.True(tables > 0, "no STATISTICS IO output");
+        return (tables, spools);
     }
 
     private static async Task ExecuteAsync(SqlConnection connection, string text)
@@ -121,6 +208,6 @@ public sealed partial class CalcSubjectMonthStateCostTests(SqlServerFixture sql,
         return await command.ExecuteScalarAsync();
     }
 
-    [GeneratedRegex(@", logical reads (\d+)", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
+    [GeneratedRegex(@"Table '([^']+)'[^,]*, logical reads (\d+)", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
     private static partial Regex LogicalReads();
 }

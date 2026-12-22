@@ -49,6 +49,25 @@ internal static class CalcSubjectMonthProbe
             connectionString, $"SELECT DISTINCT OutdatedReason FROM rpt.v_FlaringResults WHERE CalcSubjectId = {subjectId} AND PeriodKey = {periodKey}");
         Assert.Equal([reason], inView); // the old numbers are still there, with the mark
 
+        // The generated view of the stream (rows of the source, so a month without rows gives nothing); dropped again: other tests
+        // of the collection count the generated views.
+        var generated = await ColumnAsync(
+            connectionString, $"SELECT rpt.fn_SafeViewName(N'cs_' + Code) FROM calc.CalcSubject WHERE Id = {subjectId} AND SourceEntityId IS NOT NULL");
+        if (generated is [{ } stream])
+        {
+            _ = await ColumnAsync(connectionString, $"EXEC rpt.usp_GenerateCalcSubjectViews @CalcSubjectId = {subjectId}");
+            try
+            {
+                Assert.All(
+                    await ColumnAsync(connectionString, $"SELECT DISTINCT _OutdatedReason FROM rpt.[{stream}] WHERE _PeriodKey = {periodKey}"),
+                    value => Assert.Equal(reason, value));
+            }
+            finally
+            {
+                _ = await ColumnAsync(connectionString, $"DROP VIEW rpt.[{stream}]; SELECT 1");
+            }
+        }
+
         RegistryWorkbook? book = null;
         var writer = Substitute.For<IRegistryWorkbookWriter>();
         writer.WriteAsync(Arg.Do<IReadOnlyList<RegistryWorkbook>>(b => book = b[0]), Arg.Any<CancellationToken>()).Returns(_ => new MemoryStream());

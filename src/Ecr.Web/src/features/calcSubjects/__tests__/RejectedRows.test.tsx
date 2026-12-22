@@ -156,6 +156,15 @@ describe('відхилені рядки й місяць без результа�
     expect(await screen.findByText('The last run failed, so the numbers are out of date. Recalculate the period first, then approve.')).toBeTruthy();
   });
 
+  it('погоджений місяць, чий прогін упав до погодження, — свій текст, без поради перерахувати', async () => {
+    serve([{ ...Earlier, status: 'Approved', approvedAt: '2097-12-21T08:00:00Z', outsideProjects: false, outdatedReason: 'LastRunFailed' }]);
+    await show();
+
+    expect(await note()).toBe(
+      `${formatPeriodKey(209711)} was approved with the numbers of an earlier calculation: the last calculation before the approval failed. To calculate it again, first return the month to work.`,
+    );
+  });
+
   it('рядок без правила методології — перекладена причина, а не англійський текст рушія', () => {
     const text = rejectionReason(
       { rowNumber: 1, rowKey: 'EV1', rule: 'no methodology rule of the stream matched the row', missingSourceCode: null, missingSourceName: null, ruleCode: 'noMethodologyRule' },

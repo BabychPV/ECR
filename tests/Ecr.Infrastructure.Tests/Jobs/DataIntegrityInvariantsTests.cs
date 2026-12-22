@@ -71,16 +71,18 @@ public sealed class DataIntegrityInvariantsTests(SqlServerFixture sql)
 
     /// <summary>
     /// ✎ sync-months-outside-project: a Current subject run with a newer Failed run. An older failure and a refused run (the period was
-    /// approved, a newer run is current) are not findings.
+    /// approved, a newer run is current) are not findings. Nor is an approved month whose run failed BEFORE the approval: its numbers
+    /// are what the owner approved, and nothing can be recalculated until the month is returned to work.
     /// </summary>
     [Theory]
     [InlineData(1, "{}", 1)]
+    [InlineData(1, "{}", 0, true)]
     [InlineData(-1, "{}", 0)]
     [InlineData(1, "{\"calcSubject\":{\"failure\":\"periodApproved\"}}", 0)]
     [InlineData(1, "{\"calcSubject\":{\"failure\":\"newerRunCurrent\"}}", 0)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "sync-months-outside-project")]
-    public async Task Current_subject_run_with_a_newer_failed_run_is_reported(int failedAfter, string summary, int expected)
+    public async Task Current_subject_run_with_a_newer_failed_run_is_reported(int failedAfter, string summary, int expected, bool approvedLater = false)
     {
         var f = await Persistence.PurgeKit.ArrangeAsync(sql, 202805);
         await using var db = f.Builder.CreateContext();
@@ -92,6 +94,14 @@ public sealed class DataIntegrityInvariantsTests(SqlServerFixture sql)
             {
                 await db.CalculationRuns.Where(r => r.Id == run).ExecuteUpdateAsync(s => s.SetProperty(r => r.ModulesProfileJson, summary));
             }
+        }
+
+        if (approvedLater)
+        {
+            await db.Database.ExecuteSqlAsync($"""
+                INSERT calc.CalcSubjectPeriod (CalcSubjectId, PeriodKey, Status, SourceRows, ResultRows, LastRunId, ApprovedAt, ApprovedByUserId)
+                SELECT CalcSubjectId, PeriodKey, 1, 1, 1, Id, {Now.AddHours(1)}, 1 FROM calc.CalculationRun WHERE CalcSubjectId = {subject} AND Status = N'Current'
+                """);
         }
 
         var outcomes = await new DataIntegrityInvariantChecks(db, Now).RunAllAsync(100, CancellationToken.None, calcSubjectId: subject);
