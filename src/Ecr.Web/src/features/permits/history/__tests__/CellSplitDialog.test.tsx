@@ -92,7 +92,7 @@ describe('CellSplitDialog (j2)', () => {
     await waitFor(() => expect(onClose).toHaveBeenCalled());
     expect(saveCellSplits).toHaveBeenCalledWith(3, {
       periodKey: 202602,
-      items: [{ tableInstanceId: 41, rowKey: 'R1', columnCode: 'Feb', baseVersion: 'AAAB', parts: ['5.8', '6.6'], expected: { value: '12.4000000000' }, expectedParts: [null, null] }],
+      items: [{ tableInstanceId: 41, rowKey: 'R1', columnCode: 'Feb', baseVersion: 'AAAB', parts: ['5.8', '6.6'], expected: { value: '12.4' }, expectedParts: [null, null] }],
     });
   });
 
