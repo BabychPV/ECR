@@ -49,6 +49,8 @@ const tick = (ms: number): Promise<void> => act(async () => void (await vi.advan
 beforeEach(() => {
   vi.spyOn(Math, 'random').mockReturnValue(0.5);
   vi.useFakeTimers();
+  requests.length = 0;
+  changedAfter = null;
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   vi.stubGlobal(
     'fetch',
@@ -103,4 +105,50 @@ it('while the notices chunk loads: Refresh works, a foreign change made meanwhil
   await tick(30_000);
   expect(requests[2]?.searchParams.get('since')).toBe('2');
   expect(screen.getByTestId('sheet-live-banner').getAttribute('data-live-tables')).toBe('11');
+});
+
+it('the chunk fails to load once: the sheet and Refresh work, the click loads it again and the notices come', async () => {
+  vi.resetModules();
+  const original = await vi.importActual<typeof import('../SheetLiveNotices')>('@/features/grid/liveRefresh/SheetLiveNotices');
+  let loads = 0;
+  vi.doMock('@/features/grid/liveRefresh/SheetLiveNotices', () => {
+    loads += 1;
+    if (loads === 1) throw new Error('Failed to fetch dynamically imported module');
+    return original;
+  });
+  const { useSheetLiveRefresh: fresh } = await import('../SheetLiveRefresh');
+  const Sheet = (): JSX.Element => {
+    const live = fresh({ documentId: 7, periodKey: Period, tables: Tables });
+    return (
+      <>
+        {live.banner}
+        {live.button}
+      </>
+    );
+  };
+  render(
+    <MantineProvider>
+      <QueryClientProvider client={client}>
+        <Sheet />
+      </QueryClientProvider>
+    </MantineProvider>,
+  );
+  await vi.waitFor(() => expect(loads).toBe(1));
+  await tick(10);
+  expect(requests).toHaveLength(1);
+  // Without the chunk nobody polls.
+  await tick(20_000);
+  expect(requests).toHaveLength(1);
+
+  fireEvent.click(screen.getByTestId('sheet-refresh'));
+  await act(async () => void (await import('@/features/grid/liveRefresh/SheetLiveNotices')));
+  await tick(300);
+  expect(loads).toBe(2);
+  expect(screen.getByTestId('sheet-refresh').getAttribute('aria-busy')).toBe('false');
+  expect(requests).toHaveLength(2);
+
+  changedAfter = 3;
+  await tick(30_000);
+  expect(requests[2]?.searchParams.get('since')).toBe('2');
+  expect(screen.getByTestId('sheet-live-banner')).toBeDefined();
 });
