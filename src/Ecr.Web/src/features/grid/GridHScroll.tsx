@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState, type JSX, type PointerEvent as ReactPointerEvent, type WheelEvent as ReactWheelEvent } from 'react';
 import { t } from '@/shared/i18n';
-import './gridHScroll.css';
 
 /** RevoGrid's own horizontal scroll that reports the position (`scrollLeft`) — the grid's standard "virtual" scroll. */
 /** Smallest thumb width, px (so that with a very wide table there is something to grab). */

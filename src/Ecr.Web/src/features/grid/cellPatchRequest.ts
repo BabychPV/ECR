@@ -8,7 +8,7 @@ import { applyPatchToSlice } from './sliceApply';
 import { hasConfirmed } from './confirmedEdits';
 import { overrideReasonOf } from './overrideReasons';
 import { calculationResultsKey } from '@/features/methodologies/calculationResultsKey';
-import { refreshCalcIssuesAfterSave } from '@/features/calculationIssues/refreshIssues';
+import { whenRefreshIssues } from '@/features/calculationIssues/refreshIssuesPiece';
 import { noteDocumentChanged, noteSavedCells } from '@/features/documents/issues/savedEdits';
 
 /*
@@ -304,7 +304,7 @@ export function refreshStaleness(
   // A change without cells (a row added or deleted, `refreshAfterDataChange`): the chip waits for its consequences the same way.
   else noteDocumentChanged(documentId);
   // ✎ DOCUX L1 (BUG-6): a row from the calculation problem list was fixed - the list is re-read immediately (strip above the grid).
-  refreshCalcIssuesAfterSave(queryClient, documentId, savedRowKeys);
+  whenRefreshIssues(queryClient, documentId, (module) => module.refreshCalcIssuesAfterSave(queryClient, documentId, savedRowKeys));
 
   const summaryKey = ['document', documentId, periodKey] as const;
   const summary = queryClient.getQueryData<{ resultsStale?: boolean | null }>(summaryKey);

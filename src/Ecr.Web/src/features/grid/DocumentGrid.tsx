@@ -60,6 +60,7 @@ import { boolCellDisplay, createBoolCellEditor } from './BoolCellEditor';
 import { createUnitCellEditor, unitCellDisplay, unitIdOfCode } from './UnitCellEditor';
 import { createDateCellEditor } from './DateCellEditor';
 import type { RoundedCell } from './rounding';
+import { attachLater } from './attachLater';
 import { copyPiece, pastePiece, revealGridCell, revealPiece, type PastePiece } from './gridPieces';
 import {
   addRowDenialOf,
@@ -162,6 +163,7 @@ const RequiredInputsBlockedAlert = lazy(async () => ({ default: (await import('.
 // Grid chunk budget: the counter shows only when required cells are empty; preloaded on grid mount, its row has a constant height.
 const loadNeedsInputCounter = () => import('./NeedsInputCounter');
 const NeedsInputCounter = lazy(async () => ({ default: (await loadNeedsInputCounter()).NeedsInputCounter }));
+const loadStickyGroupLabels = () => import('./stickyGroupLabels');
 const loadCellColorMenu = () => import('./CellColorMenu');
 const CellColorMenu = lazy(async () => ({ default: (await loadCellColorMenu()).CellColorMenu }));
 
@@ -210,7 +212,7 @@ import { beginInFlight, deferUntilInFlightSettles, inFlightEdit, splitByInFlight
 import { saveInParts, type PartResult } from './saveInParts';
 import { createGridRowsCache, RowLabelProp, rowLabelOf, type GridRow } from './gridRowModels';
 import { GridAriaPlugin } from './gridAria';
-import { attachStickyGroupLabels, withHeaderGroups } from './headerGroups';
+import { withHeaderGroups } from './headerGroups';
 import { mergePatchNotices, type PatchNotice } from './patchNotices';
 import { dedupeRequiredInputs } from './requiredInputsDedupe';
 import {
@@ -227,6 +229,7 @@ import { useNoticeHost } from '@/features/documents/notices/noticeStore';
 import { useOpenStatus } from '@/features/documents/notices/useOpenStatus';
 import { NoticeRow } from '@/features/documents/notices/NoticeRow';
 import { getRequiredInputs, requiredInputsKey } from './requiredInputsServer';
+import { preloadRefreshIssues } from '@/features/calculationIssues/refreshIssuesPiece';
 import { calculationIssuesKey, calculationIssuesYearKey, getCalculationIssues } from '@/features/calculationIssues/api';
 // ⚠ The STORE cell key under its own name: this file already has `cellKey`
 // from `permissions.ts`, and although both produce `rowKey:columnCode`, the key of the edits
@@ -614,6 +617,8 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
     void loadNeedsInputCounter();
     pastePiece.preload();
     revealPiece.preload();
+    preloadRefreshIssues();
+    void loadStickyGroupLabels().catch(() => undefined);
   }, []);
   useEffect(() => {
     if (longTable) copyPiece.preload();
@@ -3493,21 +3498,10 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
         // ⛔ T5-02: Ctrl+C in the commit window, when `copy` flies to `<body>`.
         installCopyDefer(node, () => writeDeferredCopyRef.current()),
         // Group headers: the group label is centred over the visible part of the cell when scrolling.
-        attachStickyGroupLabels(node),
+        attachLater(loadStickyGroupLabels(), (module) => module.attachStickyGroupLabels(node)),
         // Full text of a truncated header, group or cell: delegated listeners on the root, one tooltip.
         // ✎ doc-header-1366-4 (PSS-20 budget): the tooltip is needed only on hover - the module loads separately right after mounting.
-        (() => {
-          let uninstall: (() => void) | undefined;
-          let disposed = false;
-          void import('./truncationTooltip').then((module) => {
-            if (!disposed) uninstall = module.installTruncationTooltip(node);
-          });
-
-          return () => {
-            disposed = true;
-            uninstall?.();
-          };
-        })(),
+        attachLater(import('./truncationTooltip'), (module) => module.installTruncationTooltip(node)),
         (() => {
           const tracker = trackEditorTouched(node);
           editorTouched.current = tracker;

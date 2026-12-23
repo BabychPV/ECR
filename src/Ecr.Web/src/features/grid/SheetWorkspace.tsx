@@ -10,7 +10,7 @@ import { focusSoon } from '@/shared/a11y/focus';
 import { localized } from '@/shared/i18n/localized';
 import { t } from '@/shared/i18n';
 import { useUrlState } from '@/shared/ui/useUrlState';
-import { GridHScroll } from './GridHScroll';
+import { GridHScroll } from './GridHScrollSlot';
 import { GridKeyHint } from './GridKeyHint';
 import { useSheetLiveRefresh } from './liveRefresh/SheetLiveRefresh';
 import { SheetTables, type SheetTablesProps } from './SheetTables';
