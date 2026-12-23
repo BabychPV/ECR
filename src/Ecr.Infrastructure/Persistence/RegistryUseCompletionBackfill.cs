@@ -237,7 +237,13 @@ public sealed partial class RegistryUseCompletionBackfill(
     private async Task<int> TemplateAsync(RegistryUseCompletionState state, int id, CancellationToken ct)
     {
         var before = await TemplateMarkAsync(id, ct).ConfigureAwait(false);
-        var uses = before is null ? [] : await reader.OfTemplateAsync(id, ct).ConfigureAwait(false);
+        var (uses, unreadable) = before is null ? ([], []) : await reader.OfTemplateAsync(id, ct).ConfigureAwait(false);
+        if (unreadable.Count > 0)
+        {
+            Log(l => LogUnreadable(
+                l, id, unreadable.Count, string.Join("; ", unreadable.Take(MaxRetries)) + (unreadable.Count > MaxRetries ? "; ..." : string.Empty)));
+        }
+
         return await WriteAsync(
                 state, before,
                 token => TemplateMarkAsync(id, token),

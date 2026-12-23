@@ -94,6 +94,33 @@ public static class TemplateRegistryUses
         return result;
     }
 
+    /// <summary>Live formulas that do not parse, as "sheet / table / column or row": nothing is recorded for them.</summary>
+    /// <param name="version">Version with its structure.</param>
+    /// <param name="formulaEngine">Parser of the formulas.</param>
+    public static IReadOnlyList<string> Unreadable(TemplateVersion version, IFormulaEngine formulaEngine)
+    {
+        ArgumentNullException.ThrowIfNull(version);
+        ArgumentNullException.ThrowIfNull(formulaEngine);
+
+        return
+        [
+            .. from sheet in version.Sheets
+               where !sheet.IsDeleted
+               from table in sheet.Tables
+               where !table.IsDeleted
+               from formula in table.Formulas
+               where !formula.IsDeleted && formulaEngine.Parse(formula.Expression, formula.Dialect).Expression is null
+               select string.Join(
+                   " / ",
+                   new[]
+                   {
+                       sheet.Code, table.Code,
+                       table.Rows.FirstOrDefault(r => r.Id == formula.RowDefId)?.RowKey,
+                       table.Columns.FirstOrDefault(c => c.Id == formula.ColumnDefId)?.Code,
+                   }.Where(part => part is not null)),
+        ];
+    }
+
     private static IEnumerable<(ColumnDef Column, int RegistryId, bool HasDefault)> LookupColumns(TemplateVersion version)
         => from table in PublishChecks.LiveTables(version.Sheets)
            from column in table.Columns

@@ -42,12 +42,14 @@ internal static class StaleFormulaRegistries
     /// </remarks>
     public static string BranchOfSet(string documents, string period, bool month) => $"""
         SELECT x.DocumentId AS DocumentId, {(month ? "reads.At" : "rd.DataChangedAt")} AS At
-          FROM (SELECT TOP (2147483647) n.DocumentId AS DocumentId, {FullCalculation.SinceOrAssumed("r")} AS Since
+          FROM (SELECT TOP (2147483647) n.DocumentId AS DocumentId, n.RunId AS RunId, r.StartedAt AS StartedAt,
+                       {FullCalculation.SinceOrAssumed("r")} AS Since
                   FROM {NewestRuns(documents, period)} AS n
                   JOIN calc.CalculationRun AS r ON r.Id = n.RunId) AS x
           {(month
               ? ChangedReadsOf(period)
               : ReadsOf(period, document: null) + " JOIN cfg.RegistryDef AS rd ON rd.Id = reads.RegistryDefId AND rd.DataChangedAt > x.Since")}
+           AND {NotCalculatedSince(month ? "reads.At" : "rd.DataChangedAt", "x", period)}
         """;
 
     /// <summary>
@@ -70,6 +72,47 @@ internal static class StaleFormulaRegistries
           JOIN calc.CalculationRun AS r ON r.Id = x.RunId
           {reads}
           JOIN cfg.RegistryDef AS rd ON rd.Id = reads.RegistryDefId AND rd.DataChangedAt > {FullCalculation.SinceOrAssumed("r")}
+           AND {NotCalculatedSince("rd.DataChangedAt", "r", period)}
+        """;
+
+    /// <summary>
+    /// Condition: the change is later than the run, or the run left out a sheet that reads the registry. Otherwise one approved sheet would
+    /// keep the whole month out of date for ever, however often the others are calculated.
+    /// </summary>
+    /// <remarks>
+    /// A run leaves out the sheets that are approved when it reads them (it is refused if one is approved later), and all but one if it is
+    /// a run of one sheet. The approval at that time comes from the journal; the state alone does not know it once the sheet was
+    /// returned and approved again, and an old state may have no journal.
+    /// <para>⛔ <c>CASE</c>, not <c>OR</c>: the tables are read only for a change between the moment of the month and the start of its run.</para>
+    /// </remarks>
+    /// <param name="at">Moment of the change.</param>
+    /// <param name="run">Source with <c>StartedAt</c> of the run; <c>x</c> has its id and the document, <c>reads</c> the registry.</param>
+    /// <param name="period">Period as it is written in the statement.</param>
+    private static string NotCalculatedSince(string at, string run, string period) => $"""
+        CASE WHEN {at} > {run}.StartedAt THEN 1
+             WHEN EXISTS (SELECT 1
+                            FROM calc.CalculationRun AS lr
+                            JOIN doc.TableInstance AS lt ON lt.DocumentId = x.DocumentId AND lt.PeriodKey = {period}
+                            JOIN cfg.TableDef AS ld ON ld.Id = lt.TableDefId
+                            LEFT JOIN wf.ApprovalState AS st
+                              ON st.DocumentId = lt.DocumentId AND st.SheetDefId = ld.SheetDefId AND st.PeriodKey = lt.PeriodKey
+                             AND (st.SheetCopyId = lt.SheetCopyId OR (st.SheetCopyId IS NULL AND lt.SheetCopyId IS NULL))
+                           WHERE lr.Id = x.RunId
+                             AND EXISTS (SELECT 1
+                                           FROM cfg.FormulaDef AS lf
+                                           JOIN cfg.RegistryUse AS lu
+                                             ON lu.SourceKind = 0 AND lu.SourceId = lf.Id AND lu.RegistryDefId = reads.RegistryDefId
+                                          WHERE lf.TableDefId = lt.TableDefId AND lf.IsDeleted = 0)
+                             AND ({FullCalculation.SinceOfSheet("lr", "ld.SheetDefId")} IS NULL
+                                  OR (st.ApprovedAt <= COALESCE(lr.FinishedAt, lr.StartedAt)
+                                      AND (st.Status = 2 OR st.ReopenedAt > lr.StartedAt))
+                                  OR (SELECT TOP (1) ev.ToStatus
+                                        FROM wf.ApprovalEvent AS ev
+                                       WHERE ev.DocumentId = lt.DocumentId AND ev.PeriodKey = lt.PeriodKey AND ev.SheetDefId = ld.SheetDefId
+                                         AND (ev.SheetCopyId = lt.SheetCopyId OR (ev.SheetCopyId IS NULL AND lt.SheetCopyId IS NULL))
+                                         AND ev.At <= COALESCE(lr.FinishedAt, lr.StartedAt)
+                                       ORDER BY ev.At DESC, ev.Id DESC) = 2)) THEN 1
+             ELSE 0 END = 1
         """;
 
     /// <summary>The newest current run of each document, its own or of the whole project.</summary>

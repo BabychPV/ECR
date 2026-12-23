@@ -18,6 +18,11 @@ public sealed partial class RegistryUseCompletionBackfill
     [LoggerMessage(Level = LogLevel.Warning, Message = "Registry uses of the {Kind} version {VersionId} were not recorded ({Type}: {Error}).")]
     private static partial void LogVersionFailed(ILogger logger, string kind, int versionId, string type, string error);
 
+    [LoggerMessage(Level = LogLevel.Warning,
+        Message = "Registry uses of template version {VersionId}: {Count} formulas can't be parsed any more, so a change of a registry they "
+                  + "read does not mark their months out of date. Correct them in a new version of the template: {Formulas}.")]
+    private static partial void LogUnreadable(ILogger logger, int versionId, int count, string formulas);
+
     [LoggerMessage(Level = LogLevel.Information, Message = "Registry uses of published versions: another instance records them now.")]
     private static partial void LogElsewhere(ILogger logger);
 

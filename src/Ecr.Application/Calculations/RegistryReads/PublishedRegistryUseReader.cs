@@ -28,16 +28,19 @@ public sealed class PublishedRegistryUseReader(
     /// <summary>Uses of the formulas of a template version.</summary>
     /// <param name="templateVersionId">Version.</param>
     /// <param name="ct">Cancellation token.</param>
-    public async Task<IReadOnlyList<RegistryUse>> OfTemplateAsync(int templateVersionId, CancellationToken ct)
+    /// <returns>The uses, and the formulas that no longer parse: a publication refuses them, but an earlier one had another parser.</returns>
+    public async Task<(IReadOnlyList<RegistryUse> Uses, IReadOnlyList<string> Unreadable)> OfTemplateAsync(
+        int templateVersionId, CancellationToken ct)
     {
         var version = await templateVersions.GetWithStructureAsync(templateVersionId, ct).ConfigureAwait(false);
 
         // From the formulas, not from cfg.FormulaDependency: an old version may have no rows there.
         var dependencies = PublishChecks.Dependencies(version, formulaEngine);
-        return TemplateRegistryUses.CanExist(version, dependencies)
+        var uses = TemplateRegistryUses.CanExist(version, dependencies)
             ? TemplateRegistryUses.Of(
                 version, dependencies, formulaEngine, await registries.ListDefinitionsAsync(ct).ConfigureAwait(false))
             : [];
+        return (uses, TemplateRegistryUses.Unreadable(version, formulaEngine));
     }
 
     /// <summary>Uses of a methodology version, by its current engine.</summary>

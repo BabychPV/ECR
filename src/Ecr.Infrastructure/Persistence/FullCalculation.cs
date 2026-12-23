@@ -38,11 +38,22 @@ internal static class FullCalculation
     /// never a value.
     /// </param>
     public static string Since(string run) => $"""
-        COALESCE({run}.FullAsOfUtc,
-                 CASE WHEN CASE WHEN ISJSON({run}.ModulesProfileJson) = 1
-                                THEN JSON_VALUE({run}.ModulesProfileJson, '$.inputsScope') END = N'{ModuleProfile.DocumentInputsScope}'
-                      THEN {run}.StartedAt END)
+        COALESCE({run}.FullAsOfUtc, CASE WHEN {Scope(run)} = {WholeDocument} THEN {run}.StartedAt END)
         """;
+
+    /// <summary>
+    /// SQL expression: the start of the run if it calculated this sheet - it was full or a run of this very sheet - otherwise <c>NULL</c>.
+    /// ⚠ The sheets a document run left out as approved are not recorded in it: the caller looks at the approval.
+    /// </summary>
+    /// <param name="run">Alias of <c>calc.CalculationRun</c>, as in <see cref="Since"/>.</param>
+    /// <param name="sheetDefId">Sheet as it is written in the statement.</param>
+    public static string SinceOfSheet(string run, string sheetDefId)
+        => $"CASE WHEN {Scope(run)} IN ({WholeDocument}, CONCAT(N'sheet:', {sheetDefId})) THEN {run}.StartedAt END";
+
+    private const string WholeDocument = $"N'{ModuleProfile.DocumentInputsScope}'";
+
+    private static string Scope(string run)
+        => $"CASE WHEN ISJSON({run}.ModulesProfileJson) = 1 THEN JSON_VALUE({run}.ModulesProfileJson, '$.inputsScope') END";
 
     /// <summary>
     /// Lenient, SQL: <c>FullAsOfUtc</c>, then <c>InputsAsOfUtc</c> (the run carried older results over), then the start of the run.
