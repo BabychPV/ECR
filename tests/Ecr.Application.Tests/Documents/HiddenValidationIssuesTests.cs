@@ -65,6 +65,24 @@ public sealed class HiddenValidationIssuesTests
         _metadata.GetAsync(TemplateVersionId, Arg.Any<CancellationToken>()).Returns(_snapshot);
     }
 
+    /// <summary>The text of the note comes from the reader's catalogue; without the key it is English, never the key itself.</summary>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [InlineData("text of the catalogue", "text of the catalogue")]
+    [InlineData("", HiddenValidationIssues.HiddenWarningFallback)]
+    [InlineData(null, HiddenValidationIssues.HiddenWarningFallback)]
+    public void Note_about_hidden_warnings_is_read_from_the_catalogue(string? stored, string expected)
+    {
+        var strings = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (stored is not null)
+        {
+            strings[HiddenValidationIssues.HiddenWarningKey] = stored;
+        }
+
+        Assert.Equal(expected, HiddenValidationIssues.HiddenWarning(new Ecr.Application.Ports.UiStringCatalog("ru", 1, strings)).Message);
+        Assert.Equal(HiddenValidationIssues.HiddenWarningFallback, HiddenValidationIssues.HiddenWarning(null).Message);
+    }
+
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
     [Trait("Requirement", "ФВ-6.6")]
