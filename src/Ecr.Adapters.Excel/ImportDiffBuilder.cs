@@ -1089,6 +1089,10 @@ public sealed class ImportDiffBuilder
 /// (closed / submitted / approved): they reject the whole batch on apply. Unchanged ones do not get here.
 /// <c>null</c> - there are none (or a plan from before this change).
 /// </param>
+/// <param name="Splits">
+/// fx-import-split-month: changes of cells whose value is divided between permits, taken out of <paramref name="Changes"/> and
+/// <paramref name="Overwritable"/>. Written only for a cell the person marked. <c>null</c> - there are none.
+/// </param>
 public sealed record TableDiff(
     long TableInstanceId,
     int PeriodKey,
@@ -1097,7 +1101,32 @@ public sealed record TableDiff(
     IReadOnlyDictionary<string, string> RowVersions,
     IReadOnlyList<ImportChange>? Overwritable = null,
     IReadOnlyList<DeniedCellRef>? HiddenDenied = null,
-    IReadOnlyList<PeriodDeniedRef>? PeriodDenied = null);
+    IReadOnlyList<PeriodDeniedRef>? PeriodDenied = null,
+    IReadOnlyList<SplitChange>? Splits = null);
+
+/// <summary>A change over a value divided between permits.</summary>
+/// <param name="Change">The change as it would be without the split.</param>
+/// <param name="Parts">The parts the preview showed: the apply refuses (409) when they are different by then.</param>
+/// <param name="ChangedSinceExport">The row was changed after the export: a marked cell goes to the journal as an overwrite.</param>
+public sealed record SplitChange(
+    ImportChange Change, IReadOnlyList<ImportSplitPart> Parts, bool ChangedSinceExport)
+{
+    /// <summary>Only an empty workbook cell can replace a split: one number does not say which permit it belongs to.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool CanReplace => Change.IsEmptied;
+
+    /// <summary>The part values by their numbers, as the write path compares them.</summary>
+    public IReadOnlyList<decimal?> PartValues()
+    {
+        var values = new decimal?[Parts.Count == 0 ? 0 : Parts.Max(p => p.PartNo)];
+        foreach (var part in Parts)
+        {
+            values[part.PartNo - 1] = part.Value;
+        }
+
+        return values;
+    }
+}
 
 /// <summary>A changed cell rejected by the period state of its monthly column (P53): row, column, reason (<c>EditDenyReason</c>).</summary>
 /// <param name="RowKey">Row.</param>

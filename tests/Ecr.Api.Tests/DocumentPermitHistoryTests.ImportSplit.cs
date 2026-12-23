@@ -6,6 +6,10 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using ClosedXML.Excel;
 using Ecr.Adapters.Excel;
+using Ecr.Domain.Entities.Configuration;
+using Ecr.Domain.Entities.Documents;
+using Ecr.Domain.Enums;
+using Ecr.Domain.ValueObjects;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
@@ -34,12 +38,12 @@ public sealed partial class DocumentPermitHistoryTests
     public async Task An_empty_workbook_cell_removes_a_split_only_with_the_mark(string periodEnd, string from, bool header)
     {
         var s = await ArrangeSplitAsync(periodEnd, header).ConfigureAwait(true);
+        var other = await TextColumnAsync(s).ConfigureAwait(true);
         using var app = new EcrApiFactory(sql);
         using var client = await SignedInAsync(app, s.UserName).ConfigureAwait(true);
         await DivideAsync(app, client, s, from, header, 5.5m, 7.25m).ConfigureAwait(true);
-        var other = Assert.Single(await MoreColumnsAsync(s, 1).ConfigureAwait(true));
 
-        var preview = await PreviewBookAsync(app, client, s, (s.DataColumnCode, null), (other, 30m)).ConfigureAwait(true);
+        var preview = await PreviewBookAsync(app, client, s, (s.DataColumnCode, null), (other, "new")).ConfigureAwait(true);
 
         Assert.Equal([other], preview.GetProperty("changes").EnumerateArray().Select(c => c.GetProperty("columnCode").GetString()));
         var split = Assert.Single(preview.GetProperty("splitCells").EnumerateArray());
@@ -57,7 +61,7 @@ public sealed partial class DocumentPermitHistoryTests
         Assert.True(plain.Status == HttpStatusCode.OK, $"{plain.Status}: {plain.Body}\n{app.ErrorsText}");
         Assert.Equal(12.75m, await CellAsync(s).ConfigureAwait(true));
         Assert.Equal(Entered(5.5m, 7.25m), await StoredPartsAsync(s).ConfigureAwait(true));
-        Assert.Equal(30m, await CellOfAsync(s, other).ConfigureAwait(true));
+        Assert.Equal("new", await CellOfAsync(s, other).ConfigureAwait(true));
 
         // With the mark the cell is cleared with its parts, and the journal keeps what they were.
         preview = await PreviewBookAsync(app, client, s, (s.DataColumnCode, null)).ConfigureAwait(true);
@@ -80,11 +84,11 @@ public sealed partial class DocumentPermitHistoryTests
     public async Task A_split_changed_after_the_preview_refuses_the_whole_workbook()
     {
         var s = await ArrangeSplitAsync("2026-01-31", header: false).ConfigureAwait(true);
+        var other = await TextColumnAsync(s).ConfigureAwait(true);
         using var app = new EcrApiFactory(sql);
         using var client = await SignedInAsync(app, s.UserName).ConfigureAwait(true);
         await DivideAsync(app, client, s, "2026-01-15", header: false, 5m, null).ConfigureAwait(true);
-        var other = Assert.Single(await MoreColumnsAsync(s, 1).ConfigureAwait(true));
-        var preview = await PreviewBookAsync(app, client, s, (s.DataColumnCode, null), (other, 30m)).ConfigureAwait(true);
+        var preview = await PreviewBookAsync(app, client, s, (s.DataColumnCode, null), (other, "new")).ConfigureAwait(true);
 
         Assert.Equal(HttpStatusCode.OK, (await SplitAsync(client, s, 6m, null).ConfigureAwait(true)).StatusCode);
         var (status, body) = await ApplyBookAsync(client, s, preview, s.DataColumnCode).ConfigureAwait(true);
@@ -94,7 +98,7 @@ public sealed partial class DocumentPermitHistoryTests
         Assert.Equal(s.DataColumnCode, conflict.GetProperty("columnCode").GetString());
         Assert.Equal([6m, null], conflict.GetProperty("theirParts").EnumerateArray().Select(DecimalOf));
         Assert.Equal(12m, await CellAsync(s).ConfigureAwait(true));
-        Assert.Equal(12m, await CellOfAsync(s, other).ConfigureAwait(true));
+        Assert.Equal("old", await CellOfAsync(s, other).ConfigureAwait(true));
         Assert.Equal(Entered(6m, null), await StoredPartsAsync(s).ConfigureAwait(true));
     }
 
@@ -129,11 +133,11 @@ public sealed partial class DocumentPermitHistoryTests
     public async Task One_number_over_a_split_is_named_and_not_written_and_the_rest_is()
     {
         var s = await ArrangeSplitAsync("2026-01-31", header: false).ConfigureAwait(true);
+        var other = await TextColumnAsync(s).ConfigureAwait(true);
         using var app = new EcrApiFactory(sql);
         using var client = await SignedInAsync(app, s.UserName).ConfigureAwait(true);
         await DivideAsync(app, client, s, "2026-01-15", header: false, 5.5m, 7.25m).ConfigureAwait(true);
-        var other = Assert.Single(await MoreColumnsAsync(s, 1).ConfigureAwait(true));
-        var preview = await PreviewBookAsync(app, client, s, (s.DataColumnCode, 40m), (other, 30m)).ConfigureAwait(true);
+        var preview = await PreviewBookAsync(app, client, s, (s.DataColumnCode, 40m), (other, "new")).ConfigureAwait(true);
 
         var split = Assert.Single(preview.GetProperty("splitCells").EnumerateArray());
         Assert.False(split.GetProperty("canReplace").GetBoolean());
@@ -143,13 +147,53 @@ public sealed partial class DocumentPermitHistoryTests
         Assert.Equal(HttpStatusCode.UnprocessableEntity, forced.Status);
         Assert.Equal(
             "err.ECR-IMP-0422.splitNotReplaceable", JsonDocument.Parse(forced.Body).RootElement.GetProperty("messageKey").GetString());
-        Assert.Equal(12m, await CellOfAsync(s, other).ConfigureAwait(true));
+        Assert.Equal("old", await CellOfAsync(s, other).ConfigureAwait(true));
 
         var plain = await ApplyBookAsync(client, s, preview).ConfigureAwait(true);
         Assert.True(plain.Status == HttpStatusCode.OK, $"{plain.Status}: {plain.Body}\n{app.ErrorsText}");
         Assert.Equal(12.75m, await CellAsync(s).ConfigureAwait(true));
         Assert.Equal(Entered(5.5m, 7.25m), await StoredPartsAsync(s).ConfigureAwait(true));
-        Assert.Equal(30m, await CellOfAsync(s, other).ConfigureAwait(true));
+        Assert.Equal("new", await CellOfAsync(s, other).ConfigureAwait(true));
+    }
+
+    /// <summary>
+    /// Two permits share the month, but nobody has divided it yet: one number is named with the permits and their days, and it no
+    /// longer stops the whole workbook at the apply.
+    /// </summary>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-import-split-month")]
+    [InlineData("2026-01-31", "2026-01-15", false)]
+    [InlineData("2026-01-31", "2026-01-15", true)]
+    [InlineData("2026-03-31", "2026-02-15", false)]
+    [InlineData("2026-12-31", "2026-07-01", true)]
+    public async Task One_number_for_a_month_two_permits_share_is_named_with_the_permits(string periodEnd, string from, bool header)
+    {
+        var s = await ArrangeSplitAsync(periodEnd, header).ConfigureAwait(true);
+        var other = await TextColumnAsync(s).ConfigureAwait(true);
+        using var app = new EcrApiFactory(sql);
+        using var client = await SignedInAsync(app, s.UserName).ConfigureAwait(true);
+        using var added = header
+            ? await AddHeaderAsync(client, s, s.MidJanId, from).ConfigureAwait(true)
+            : await AddRowAsync(client, s, s.MidJanId, from).ConfigureAwait(true);
+        Assert.Equal(HttpStatusCode.OK, added.StatusCode);
+
+        var preview = await PreviewBookAsync(app, client, s, (s.DataColumnCode, 40m), (other, "new")).ConfigureAwait(true);
+
+        var split = Assert.Single(preview.GetProperty("splitCells").EnumerateArray());
+        Assert.False(split.GetProperty("canReplace").GetBoolean());
+        var parts = split.GetProperty("parts").EnumerateArray().ToList();
+        Assert.Equal(2, parts.Count);
+        Assert.Equal(("2026-01-01", from), (parts[0].GetProperty("dayFrom").GetString(), parts[1].GetProperty("dayFrom").GetString()));
+        Assert.Equal(periodEnd, parts[1].GetProperty("dayTo").GetString());
+        Assert.All(parts, p => Assert.Equal(JsonValueKind.Null, p.GetProperty("value").ValueKind));
+        Assert.All(parts, p => Assert.False(string.IsNullOrWhiteSpace(p.GetProperty("permit").GetString())));
+
+        var (status, body) = await ApplyBookAsync(client, s, preview).ConfigureAwait(true);
+        Assert.True(status == HttpStatusCode.OK, $"{status}: {body}\n{app.ErrorsText}");
+        Assert.Equal(12m, await CellAsync(s).ConfigureAwait(true));
+        Assert.Equal("new", await CellOfAsync(s, other).ConfigureAwait(true));
     }
 
     /// <summary>
@@ -162,12 +206,12 @@ public sealed partial class DocumentPermitHistoryTests
     public async Task The_mark_of_a_row_changed_after_the_export_does_not_take_a_split_with_it()
     {
         var s = await ArrangeSplitAsync("2026-01-31", header: false).ConfigureAwait(true);
+        var other = await TextColumnAsync(s).ConfigureAwait(true);
         using var app = new EcrApiFactory(sql);
         using var client = await SignedInAsync(app, s.UserName).ConfigureAwait(true);
         var exported = await RowVersionAsync(s).ConfigureAwait(true);
         await DivideAsync(app, client, s, "2026-01-15", header: false, 5.5m, 7.25m).ConfigureAwait(true);
-        var other = Assert.Single(await MoreColumnsAsync(s, 1).ConfigureAwait(true));
-        var preview = await PreviewBookAsync(app, client, s, exported, (s.DataColumnCode, null), (other, 30m)).ConfigureAwait(true);
+        var preview = await PreviewBookAsync(app, client, s, exported, (s.DataColumnCode, null), (other, "new")).ConfigureAwait(true);
 
         Assert.Equal([other], preview.GetProperty("overwritable").EnumerateArray().Select(c => c.GetProperty("columnCode").GetString()));
         Assert.Equal([other], preview.GetProperty("rejected").EnumerateArray().Select(c => c.GetProperty("columnCode").GetString()));
@@ -175,7 +219,7 @@ public sealed partial class DocumentPermitHistoryTests
 
         var row = await ApplyBookAsync(client, s, preview, columnCode: null, markRow: true).ConfigureAwait(true);
         Assert.True(row.Status == HttpStatusCode.OK, $"{row.Status}: {row.Body}\n{app.ErrorsText}");
-        Assert.Equal(30m, await CellOfAsync(s, other).ConfigureAwait(true));
+        Assert.Equal("new", await CellOfAsync(s, other).ConfigureAwait(true));
         Assert.Equal(12.75m, await CellAsync(s).ConfigureAwait(true));
         Assert.Equal(Entered(5.5m, 7.25m), await StoredPartsAsync(s).ConfigureAwait(true));
     }
@@ -201,12 +245,12 @@ public sealed partial class DocumentPermitHistoryTests
     }
 
     private Task<JsonElement> PreviewBookAsync(
-        EcrApiFactory app, HttpClient client, Scenario s, params (string Code, decimal? Value)[] cells)
+        EcrApiFactory app, HttpClient client, Scenario s, params (string Code, object? Value)[] cells)
         => PreviewBookAsync(app, client, s, null, cells);
 
     /// <summary>Previews a workbook with the given cells of the scenario's row; <c>null</c> — the cell is empty in the workbook.</summary>
     private async Task<JsonElement> PreviewBookAsync(
-        EcrApiFactory app, HttpClient client, Scenario s, string? exportedVersion, params (string Code, decimal? Value)[] cells)
+        EcrApiFactory app, HttpClient client, Scenario s, string? exportedVersion, params (string Code, object? Value)[] cells)
     {
         await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
         var tableDefId = await db.TableInstances.AsNoTracking()
@@ -221,9 +265,9 @@ public sealed partial class DocumentPermitHistoryTests
         var main = workbook.Worksheets.Add("MAIN");
         for (var i = 0; i < cells.Length; i++)
         {
-            if (cells[i].Value is { } number)
+            if (cells[i].Value is { } value)
             {
-                main.Cell(2, i + 1).Value = number;
+                main.Cell(2, i + 1).Value = XLCellValue.FromObject(value, CultureInfo.InvariantCulture);
             }
         }
 
@@ -267,7 +311,22 @@ public sealed partial class DocumentPermitHistoryTests
         return (applied.StatusCode, await applied.Content.ReadAsStringAsync().ConfigureAwait(false));
     }
 
-    private async Task<decimal?> CellOfAsync(Scenario s, string columnCode)
+    /// <summary>A text column of the same table: text is never divided, so it shows that the rest of the workbook goes in.</summary>
+    private async Task<string> TextColumnAsync(Scenario s)
+    {
+        await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
+        var table = await db.ColumnDefs.Where(c => c.Id == s.DataColumnId).Select(c => c.TableDefId).SingleAsync().ConfigureAwait(false);
+        var column = new ColumnDef(
+            table, EcrCode.Create($"T{Guid.NewGuid().ToString("N")[..8].ToUpperInvariant()}"), Text("Note"), 30, CellDataType.String);
+        db.ColumnDefs.Add(column);
+        await db.SaveChangesAsync().ConfigureAwait(false);
+        db.CellValues.Add(new CellValue(
+            new CellAddress(new PeriodKey(202601), s.RowId, column.Id), table, new CellValueData { ValueString = "old" }));
+        await db.SaveChangesAsync().ConfigureAwait(false);
+        return column.Code.ToString();
+    }
+
+    private async Task<string?> CellOfAsync(Scenario s, string columnCode)
     {
         await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
         var tableDefId = await db.ColumnDefs.AsNoTracking()
@@ -276,6 +335,6 @@ public sealed partial class DocumentPermitHistoryTests
         var columnId = columns.Single(c => c.Code.ToString() == columnCode).Id;
         return await db.CellValues.AsNoTracking()
             .Where(c => c.TableRowId == s.RowId && c.ColumnDefId == columnId)
-            .Select(c => c.ValueNumeric).SingleOrDefaultAsync().ConfigureAwait(false);
+            .Select(c => c.ValueString).SingleOrDefaultAsync().ConfigureAwait(false);
     }
 }

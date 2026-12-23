@@ -4,6 +4,7 @@ using Ecr.Application.Common;
 using Ecr.Application.Documents;
 using Ecr.Application.Documents.Dto;
 using Ecr.Application.Errors;
+using Ecr.Application.Permits.History;
 using Ecr.Application.Ports;
 using Ecr.Application.Security;
 using Ecr.Domain.Entities.Configuration;
@@ -59,7 +60,11 @@ public sealed class ExcelImporter(
 
     // ✎ B20: group and sheet copy names - for the name of a copy sheet in preview rows ("Vessel 2"). `null` - no names
     // (manual constructions in tests); always resolved in the container.
-    IDocumentSheetCopyStore? sheetCopies = null) : IExcelImporter
+    IDocumentSheetCopyStore? sheetCopies = null,
+
+    // fx-import-split-month: cells divided between permits. `null` - none (manual constructions in tests); always resolved in the
+    // container.
+    ImportSplitCells? splitCells = null) : IExcelImporter
 {
     /// <summary>Empty slice - a table without any row or non-empty cell.</summary>
     private static readonly IReadOnlyDictionary<string, long> EmptyRowIds =
@@ -345,13 +350,19 @@ public sealed class ExcelImporter(
 
             // ✎ B20/B27: every preview row comes with its instance (an overwrite marks exactly it) and, in a group with
             // copies, with the name of the copy sheet.
-            diff = WithSource(diff, block.TableInstanceId, sheetCopyNames.GetValueOrDefault(block.TableInstanceId));
+            diffs.Add(WithSource(diff, block.TableInstanceId, sheetCopyNames.GetValueOrDefault(block.TableInstanceId)));
+        }
 
-            diffs.Add(diff);
+        diffs = await SetSplitsAsideAsync(documentId, period, diffs, validBlocks.ConvertAll(v => v.Table), copyOf, rowIdsBatch, slicesBatch, ct)
+            .ConfigureAwait(false);
+        foreach (var diff in diffs)
+        {
             changes.AddRange(diff.Changes);
             rejected.AddRange(diff.Rejected);
             overwritable.AddRange(diff.Overwritable ?? []);
         }
+
+        var splitsShown = diffs.SelectMany(d => d.Splits ?? []).Select(Shown).ToList();
 
         // ⛔ `V-10`: values outside table rows (an empty document, a row under
         // a table) - a refusal with an explanation, not a silent skip, after which
@@ -388,8 +399,102 @@ public sealed class ExcelImporter(
             // One warning is enough: the older one says the same and more.
             OutdatedWorkbook(map) ? [ImportMessageKeys.OutdatedWorkbook]
             : notCompared ? [ImportMessageKeys.OtherPeriodsNotCompared]
-            : null);
+            : null,
+            splitsShown.Count == 0 ? null : splitsShown);
     }
+
+    /// <summary>
+    /// fx-import-split-month: takes the changes of cells divided between permits out of the plan - without the person's mark the
+    /// import does not write them, and the rest of the workbook goes in.
+    /// </summary>
+    /// <param name="documentId">Document.</param>
+    /// <param name="period">Period of the workbook.</param>
+    /// <param name="diffs">Table diffs, in the order of <paramref name="tables"/>.</param>
+    /// <param name="tables">Table of each diff.</param>
+    /// <param name="copyOf">Sheet copy of each table instance.</param>
+    /// <param name="rowIds">Rows of each instance, already read.</param>
+    /// <param name="slices">Cells of each instance, already read.</param>
+    /// <param name="ct">Cancellation.</param>
+    private async Task<List<TableDiff>> SetSplitsAsideAsync(
+        long documentId, PeriodKey period, List<TableDiff> diffs, List<TableDef> tables,
+        Dictionary<long, long?> copyOf,
+        IReadOnlyDictionary<long, IReadOnlyDictionary<string, long>> rowIds,
+        IReadOnlyDictionary<long, IReadOnlyList<CellRecord>> slices,
+        CancellationToken ct)
+    {
+        if (splitCells is null)
+        {
+            return diffs;
+        }
+
+        var columnIds = tables.DistinctBy(t => t.Id).ToDictionary(
+            t => t.Id, t => t.Columns.Where(c => !c.IsDeleted).ToDictionary(c => c.Code, c => c.Id, StringComparer.Ordinal));
+        ImportCellAddress AddressOf(int index, ImportChange change)
+            => new(tables[index].Id, copyOf[diffs[index].TableInstanceId], change.RowKey, columnIds[tables[index].Id][change.ColumnCode]);
+
+        var writes = diffs
+            .SelectMany((d, i) => d.Changes.Concat(d.Overwritable ?? []).Select(c => (Address: AddressOf(i, c), Number: !c.IsEmptied)))
+            .ToDictionary(w => w.Address, w => w.Number);
+        if (writes.Count == 0)
+        {
+            return diffs;
+        }
+
+        var instanceOf = diffs
+            .Select((d, i) => (Key: (tables[i].Id, copyOf[d.TableInstanceId]), d.TableInstanceId))
+            .ToDictionary(x => x.Key, x => x.TableInstanceId);
+        var permitCells = new Lazy<Dictionary<(long Instance, long RowId, int ColumnId), long?>>(() => slices
+            .SelectMany(s => s.Value.Where(c => c.Value.ValueRegistryEntryId is not null), (s, c) => (Instance: s.Key, Cell: c))
+            .ToDictionary(
+                x => (x.Instance, x.Cell.Address.TableRowId, x.Cell.Address.ColumnDefId), x => x.Cell.Value.ValueRegistryEntryId));
+        long? RowPermitOf(ImportCellAddress cell)
+        {
+            var instance = instanceOf[(cell.TableDefId, cell.SheetCopyId)];
+            return rowIds.TryGetValue(instance, out var ids) && ids.TryGetValue(cell.RowKey, out var rowId)
+                ? permitCells.Value.GetValueOrDefault((instance, rowId, cell.ColumnDefId))
+                : null;
+        }
+
+        var parts = await splitCells.FindAsync(documentId, period, tables, writes, RowPermitOf, ct).ConfigureAwait(false);
+        if (parts.Count == 0)
+        {
+            return diffs;
+        }
+
+        return
+        [
+            .. diffs.Select((diff, i) =>
+            {
+                List<SplitChange> SplitsOf(IEnumerable<ImportChange> list, bool changedSinceExport)
+                    => [.. list.Where(c => parts.ContainsKey(AddressOf(i, c)))
+                        .Select(c => new SplitChange(c, parts[AddressOf(i, c)], changedSinceExport))];
+                List<SplitChange> splits = [.. SplitsOf(diff.Changes, false), .. SplitsOf(diff.Overwritable ?? [], true)];
+                if (splits.Count == 0)
+                {
+                    return diff;
+                }
+
+                // The conflict "changed after export" of such a cell goes too: the mark of the row would not write it.
+                var aside = splits.Select(s => (s.Change.RowKey, s.Change.ColumnCode)).ToHashSet();
+                return diff with
+                {
+                    Changes = [.. diff.Changes.Where(c => !aside.Contains((c.RowKey, c.ColumnCode)))],
+                    Overwritable = diff.Overwritable?.Where(c => !aside.Contains((c.RowKey, c.ColumnCode))).ToList(),
+                    Rejected =
+                    [
+                        .. diff.Rejected.Where(r => !(aside.Contains((r.RowKey, r.ColumnCode))
+                            && string.Equals(r.MessageKey, ImportMessageKeys.RowChangedSinceExport, StringComparison.Ordinal))),
+                    ],
+                    Splits = splits,
+                };
+            }),
+        ];
+    }
+
+    /// <summary>The divided cell as the preview shows it.</summary>
+    private static ImportSplitCell Shown(SplitChange split) => new(
+        split.Change.RowKey, split.Change.ColumnCode, split.Change.OldValue, split.Change.NewValue, split.CanReplace, split.Parts,
+        split.Change.TableCode, split.Change.TableNameL10n, split.Change.SheetNameL10n, split.Change.TableInstanceId);
 
     /// <summary>
     /// Whether the table has changes of cells kept in the rows of another period about which the workbook does not say what
@@ -594,6 +699,9 @@ public sealed class ExcelImporter(
         var ownerRecalcs = new List<PatchCellsHandler.WorkbookOwnerRecalc>();
         long seedTableInstanceId = 0;
         var diffs = plan.Tables.Where(t => t.Changes.Count > 0).ToList();
+        var seenParts = diffs
+            .SelectMany(d => d.Splits ?? [], (d, s) => (Key: (d.TableInstanceId, s.Change.RowKey, s.Change.ColumnCode), Split: s))
+            .ToDictionary(x => x.Key, x => x.Split.PartValues());
 
         var period = new PeriodKey(plan.PeriodKey);
         var (sheets, templateVersions, monthSheets) = await SheetsInLockOrderAsync(documentId, period, plan, ct).ConfigureAwait(false);
@@ -764,7 +872,11 @@ public sealed class ExcelImporter(
 
                                     // A cell of another month is protected by the value the person saw in the preview,
                                     // the row version from it says nothing about such a cell.
-                                    Expected: new ExpectedCellValue(c.OldValue)))]))]))
+                                    Expected: new ExpectedCellValue(c.OldValue),
+
+                                    // The parts the preview showed; none for a cell that was not divided then.
+                                    ExpectedParts: seenParts.GetValueOrDefault(
+                                        (diff.TableInstanceId, c.RowKey, c.ColumnCode), [])))]))]))
                     .ToList();
 
                 IReadOnlyList<PatchCellsResponse> responses;
@@ -875,7 +987,9 @@ public sealed class ExcelImporter(
         // ✎ B27: the mark is on (table, row, INSTANCE): the same table with the same row key stands on every
         // copy sheet, and without the instance a mark on the "Vessel 2" row overwrote "Vessel 1" too. Instance `null` -
         // a pre-B27 client: the former behaviour (all instances with this table and row).
-        var wanted = new HashSet<(string TableCode, string RowKey, long? TableInstanceId)>();
+        // fx-import-split-month: a mark with a column is about one divided cell, a mark without it - about the row; neither implies
+        // the other.
+        var wanted = new HashSet<(string TableCode, string RowKey, long? TableInstanceId, string? ColumnCode)>();
         foreach (var row in overwriteRows)
         {
             if (row?.TableCode is null || row.RowKey is null)
@@ -883,10 +997,10 @@ public sealed class ExcelImporter(
                 throw OverwriteNotConflict(row?.TableCode, row?.RowKey);
             }
 
-            wanted.Add((row.TableCode, row.RowKey, row.TableInstanceId));
+            wanted.Add((row.TableCode, row.RowKey, row.TableInstanceId, row.ColumnCode));
         }
 
-        var matched = new HashSet<(string TableCode, string RowKey, long? TableInstanceId)>();
+        var matched = new HashSet<(string TableCode, string RowKey, long? TableInstanceId, string? ColumnCode)>();
         var overwritten = new Dictionary<long, IReadOnlySet<string>>();
         var tables = new List<TableDiff>(plan.Tables.Count);
 
@@ -894,11 +1008,17 @@ public sealed class ExcelImporter(
         {
             var taken = (diff.Overwritable ?? [])
                 .Where(c => c.TableCode is not null
-                            && (wanted.Contains((c.TableCode, c.RowKey, diff.TableInstanceId))
-                                || wanted.Contains((c.TableCode, c.RowKey, null))))
+                            && (wanted.Contains((c.TableCode, c.RowKey, diff.TableInstanceId, null))
+                                || wanted.Contains((c.TableCode, c.RowKey, null, null))))
+                .ToList();
+            var replaced = (diff.Splits ?? [])
+                .Where(s => s.CanReplace
+                            && s.Change.TableCode is not null
+                            && (wanted.Contains((s.Change.TableCode, s.Change.RowKey, diff.TableInstanceId, s.Change.ColumnCode))
+                                || wanted.Contains((s.Change.TableCode, s.Change.RowKey, null, s.Change.ColumnCode))))
                 .ToList();
 
-            if (taken.Count == 0)
+            if (taken.Count == 0 && replaced.Count == 0)
             {
                 tables.Add(diff);
                 continue;
@@ -906,17 +1026,28 @@ public sealed class ExcelImporter(
 
             foreach (var change in taken)
             {
-                matched.Add((change.TableCode!, change.RowKey, diff.TableInstanceId));
-                matched.Add((change.TableCode!, change.RowKey, null));
+                matched.Add((change.TableCode!, change.RowKey, diff.TableInstanceId, null));
+                matched.Add((change.TableCode!, change.RowKey, null, null));
             }
 
-            overwritten[diff.TableInstanceId] = taken.Select(c => c.RowKey).ToHashSet(StringComparer.Ordinal);
-            tables.Add(diff with { Changes = [.. diff.Changes, .. taken] });
+            foreach (var change in replaced.Select(s => s.Change))
+            {
+                matched.Add((change.TableCode!, change.RowKey, diff.TableInstanceId, change.ColumnCode));
+                matched.Add((change.TableCode!, change.RowKey, null, change.ColumnCode));
+            }
+
+            overwritten[diff.TableInstanceId] = taken
+                .Concat(replaced.Where(s => s.ChangedSinceExport).Select(s => s.Change))
+                .Select(c => c.RowKey)
+                .ToHashSet(StringComparer.Ordinal);
+            tables.Add(diff with { Changes = [.. diff.Changes, .. taken, .. replaced.Select(s => s.Change)] });
         }
 
         if (wanted.FirstOrDefault(w => !matched.Contains(w)) is { TableCode: not null } stray)
         {
-            throw OverwriteNotConflict(stray.TableCode, stray.RowKey);
+            throw stray.ColumnCode is null
+                ? OverwriteNotConflict(stray.TableCode, stray.RowKey)
+                : SplitNotReplaceable(stray.TableCode, stray.RowKey, stray.ColumnCode);
         }
 
         return (plan with { Tables = tables }, overwritten);
@@ -932,6 +1063,19 @@ public sealed class ExcelImporter(
                 ["messageKey"] = "err.ECR-IMP-0422.overwriteNotConflict",
                 ["tableCode"] = tableCode ?? string.Empty,
                 ["rowKey"] = rowKey ?? string.Empty,
+            });
+
+    /// <summary>Refusal: the marked cell is not a divided one the workbook leaves empty.</summary>
+    private static BusinessRuleException SplitNotReplaceable(string tableCode, string rowKey, string columnCode)
+        => new(
+            "ECR-IMP-0422",
+            "Only a divided cell that is empty in the workbook can be replaced.",
+            new Dictionary<string, object?>(StringComparer.Ordinal)
+            {
+                ["messageKey"] = "err.ECR-IMP-0422.splitNotReplaceable",
+                ["tableCode"] = tableCode,
+                ["rowKey"] = rowKey,
+                ["columnCode"] = columnCode,
             });
 
     /// <summary>
@@ -1047,7 +1191,8 @@ public sealed class ExcelImporter(
         return
         [
             .. conflicts.Where(conflict =>
-                !previewed.TryGetValue((conflict.RowKey, conflict.ColumnCode), out var old)
+                conflict.TheirParts is not null
+                || !previewed.TryGetValue((conflict.RowKey, conflict.ColumnCode), out var old)
                 || !SameScalar(old, conflict.TheirValue)),
         ];
     }

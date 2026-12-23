@@ -541,8 +541,8 @@ public sealed partial class PatchCellsHandler
     /// <param name="context">Request context.</param>
     /// <param name="changes">What the request has written.</param>
     /// <param name="seenByPerson">
-    /// A person cleared the cell in the table: parts that were not on the screen are not removed (409). A workbook and a source have
-    /// no parts to show, so there the journal alone keeps what is gone.
+    /// A person cleared the cell, in the table or by a workbook whose preview showed the parts: parts that were not on the screen are
+    /// not removed (409). A source has no screen, so there the journal alone keeps what is gone.
     /// </param>
     /// <param name="ct">Cancellation.</param>
     /// <remarks>
