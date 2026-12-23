@@ -112,6 +112,7 @@ told|src/Ecr.Adapters.PiAf/PiSqlClientCatalog.cs|break at MaxCatalogRows|1|the l
 told|src/Ecr.Adapters.PiAf/PiSqlClientCatalog.cs|break at PiAfCatalogReader.MaxNodesPerLevel|2|the listing is marked as cut
 told|src/Ecr.Adapters.PiAf/PiSqlClientObjects.cs|break at MaxCatalogRows|1|the listing is marked as cut
 told|src/Ecr.Api/Health/ReportDatasetsHealthCheck.cs|Take(MaxListed)|2|names in a health text
+told|src/Ecr.Application/Calculations/BindingOverview.cs|Take(MaxNames)|2|codes named in a line of the summary; the full counts stand next to them and the page says "and N more"
 told|src/Ecr.Application/Calculations/CalculationPlan.cs|Take(ICalculationIssueStore.MaxPerTable)|1|examples kept in the profile of a run
 told|src/Ecr.Application/Calculations/CalculationPlan.cs|Take(MissingArgumentsKept)|1|examples kept in the profile of a run
 told|src/Ecr.Application/Calculations/CalculationPlan.cs|Take(UnmatchedKeysKept)|1|examples kept in the profile of a run
@@ -130,7 +131,7 @@ told|src/Ecr.Application/Documents/PatchCellsHandler.PermitValidity.cs|Take(MaxC
 told|src/Ecr.Application/Documents/PatchCellsHandler.SeenValue.cs|Take(MaxConflictDetails)|1|the answer has the total or a sign that it is cut
 told|src/Ecr.Application/Documents/VersionMigration/MigrateDocumentVersionHandler.cs|Take(MaxGuardedOverwriteItems)|1|the answer has the total or a sign that it is cut
 told|src/Ecr.Application/Documents/VersionMigration/MigrateDocumentVersionHandler.cs|Take(MaxItems)|2|the answer has the total or a sign that it is cut
-told|src/Ecr.Application/Documents/VersionMigration/MigrateDocumentVersionHandler.cs|Take(MaxLockedItems)|3|the answer has the total or a sign that it is cut
+told|src/Ecr.Application/Documents/VersionMigration/MigrateDocumentVersionHandler.cs|Take(MaxLockedItems)|4|the answer has the total or a sign that it is cut
 told|src/Ecr.Application/Documents/VersionMigration/MigrateDocumentVersionHandler.cs|Take(MaxMappingKeysListed)|1|the answer has the total or a sign that it is cut
 told|src/Ecr.Application/Integration/RawData/RawDataHandler.cs|Take(MaxIntervals)|1|the answer has the total or a sign that it is cut
 told|src/Ecr.Application/Integration/RawData/RawDataHandler.cs|Take(MaxTags)|1|the answer has the total or a sign that it is cut

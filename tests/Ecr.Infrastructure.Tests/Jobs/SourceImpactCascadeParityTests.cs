@@ -16,6 +16,7 @@ using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
 using NSubstitute;
 using Xunit;
+using Xunit.Abstractions;
 
 namespace Ecr.Infrastructure.Tests.Jobs;
 
@@ -45,7 +46,7 @@ namespace Ecr.Infrastructure.Tests.Jobs;
 [Trait(TestCategories.Stage, TestCategories.Stage8)]
 [Trait(TestCategories.Category, TestCategories.Integration)]
 [Trait("Finding", "PERF-06")]
-public sealed partial class SourceImpactCascadeParityTests(SqlServerFixture sql) : DbJobQueueTestsBase(sql)
+public sealed partial class SourceImpactCascadeParityTests(SqlServerFixture sql, ITestOutputHelper output) : DbJobQueueTestsBase(sql)
 {
     private const int YearKey = (SourceDependencyWorld.Year * 100) + 1;
 

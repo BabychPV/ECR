@@ -63,6 +63,7 @@ public sealed class ValidateDocumentSubmitParityTests
         _access.BuildProfileAsync(9, Arg.Any<CancellationToken>()).Returns(_profile);
         _access.CanReadDocumentAsync(Arg.Any<AccessProfile>(), DocumentId, Arg.Any<CancellationToken>())
             .Returns(EditDecision.Allow());
+        _access.CanReadDocumentAsync(Arg.Any<AccessProfile>(), 11, Arg.Any<CancellationToken>()).Returns(EditDecision.Allow());   // the source
         _access.ReadScopeAsync(Arg.Any<AccessProfile>(), DocumentId, Arg.Any<CancellationToken>())
             .Returns(DocumentReadScope.For(
                 new AccessBuilder().Grant(ResourceKind.Project, AccessBuilder.ProjectId, GrantLevel.Read).Build(),
@@ -111,7 +112,8 @@ public sealed class ValidateDocumentSubmitParityTests
         Assert.Contains(SourceMonthApprovalCheck.MessageKey, _saved.MessagesJson, StringComparison.Ordinal);
 
         // Та сама відмова, що кидає «Подати» (одна перевірка, не копія).
-        var refusal = await SourceMonthApprovalCheck.FindAsync(_sourceGate, DocumentId, Period, "Подання", CancellationToken.None);
+        var refusal = await SourceMonthApprovalCheck.FindAsync(
+            _sourceGate, DocumentId, Period, "Подання", CancellationToken.None, (_, _) => Task.FromResult(true));
         Assert.Equal(refusal!.Message, message.Message);
         Assert.Equal(refusal.ErrorCode, message.RuleCode);
     }
@@ -141,6 +143,23 @@ public sealed class ValidateDocumentSubmitParityTests
         Assert.Equal(ValidationSeverity.Error, message.Severity);
         Assert.False(HiddenValidationIssues.IsPlaceholder(message));
         Assert.Equal(0, _saved!.ErrorCount);
+    }
+
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage1)]
+    [Trait("Finding", "fx-source-state-misses-computed-cell")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Changed_source_data_is_shown_by_the_check_unless_a_recalculation_is_already_queued(bool queued)
+    {
+        _cascadeGate.GetPendingReasonAsync(DocumentId, Period, Arg.Any<CancellationToken>())
+            .Returns(queued ? CascadePendingReason.SourceCascade : CascadePendingReason.None);
+        _cascadeGate.SourceDataChangedAsync(DocumentId, Period, null, null, Arg.Any<CancellationToken>()).Returns(true);
+
+        var message = Assert.Single(await RunAsync());
+
+        Assert.Equal(queued ? SourceCascadePendingCheck.MessageKey : "err.ECR-SUB-4221.sourceDataChanged", message.MessageKey);
+        Assert.Equal(ValidationSeverity.Error, message.Severity);
     }
 
     [Fact]

@@ -67,7 +67,7 @@ public interface IMaterializationScheduler
 
     /// <summary>
     /// fx-permit-rows-approved-month: creates the rows of the permit in the tables of the returned sheet that did not get them,
-    /// because the month was submitted or approved when they appeared. Called after the return is committed, whatever the queue.
+    /// because the month was approved when they appeared. Called after the return is committed, whatever the queue.
     /// </summary>
     /// <param name="documentId">Document.</param>
     /// <param name="sheetDefId">Sheet.</param>

@@ -28,11 +28,13 @@ public sealed class CheckIssueCountsTests
                 Finding("ISSUES-OUTDATED", 0, null, ValidationSeverity.Info),
                 Finding("ECR-SUB-4221", 0, null) with { MessageKey = "err.ECR-SUB-4221.ownRecalculationPending" },
                 Finding("ECR-SUB-4221", 0, null) with { MessageKey = "err.ECR-SUB-4221.sourceMonthNotApproved" },
+                Finding("ECR-SUB-4221", 0, null) with { MessageKey = "err.ECR-SUB-4221.sourceMonthNotApprovedHidden" },
+                Finding("ECR-SUB-4221", 0, null) with { MessageKey = "err.ECR-SUB-4221.sourceDataChanged" },
             ],
             SheetOfTable);
 
         Assert.Equal(
-            new List<CheckSheetCount> { new(3, 1, 2, 0, 0), new(4, 1, 3, 0, 3) }, counts.Sheets);
+            new List<CheckSheetCount> { new(0, 1, 0, 0, 0), new(3, 1, 2, 0, 0), new(4, 1, 3, 0, 3) }, counts.Sheets);
         Assert.Equal(new List<CheckEmptyRequiredRow> { new(41, "R1", 0), new(41, "R2", 1) }, counts.EmptyRequired);
     }
 

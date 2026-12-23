@@ -99,20 +99,22 @@ public sealed class DocumentListSourceIssuesTests(SqlServerFixture sql)
     }
 
     /// <summary>
-    /// A new kind of source issue must be given a place in the list: counted now, counted by the check, or shown by the mark of the row.
+    /// A new kind of source issue must be given a place in the list: counted now, a finding of the check, noted by the check, or
+    /// shown by the mark of the row.
     /// </summary>
     [Fact]
     public void Every_kind_of_source_issue_has_its_place_in_the_list()
     {
         string[] now = [ISourceIssueReader.SourceMonthNotApproved, ISourceIssueReader.SourceProjectMissing];
-        string[] check = [ISourceIssueReader.SourceMonthEmpty, ISourceIssueReader.SourceStreamAmbiguous];
+        string[] finding = [ISourceIssueReader.SourceChangedAfterCalculation];
+        string[] check = [ISourceIssueReader.SourceMonthEmpty, ISourceIssueReader.SourceStreamAmbiguous, ISourceIssueReader.SourceChangedInClosedMonth];
         string[] mark = [ISourceIssueReader.SourceChangedAfterApproval];
 
         var kinds = typeof(ISourceIssueReader).GetFields(BindingFlags.Public | BindingFlags.Static)
             .Where(f => f.IsLiteral && f.FieldType == typeof(string))
             .Select(f => (string)f.GetRawConstantValue()!);
 
-        Assert.Equal([.. now.Concat(check).Concat(mark).Order(StringComparer.Ordinal)], kinds.Order(StringComparer.Ordinal).ToArray());
+        Assert.Equal([.. now.Concat(finding).Concat(check).Concat(mark).Order(StringComparer.Ordinal)], kinds.Order(StringComparer.Ordinal).ToArray());
     }
 
     private async Task<string> CommandsAsync(TestDocument land, int documents)

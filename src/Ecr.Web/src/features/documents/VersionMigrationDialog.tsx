@@ -37,6 +37,9 @@ export function refusalText(reason: string): string {
       return t('documents.migrateRefusalGuarded');
     case 'sheetsLocked':
       return t('documents.migrateRefusalSheetsLocked');
+    // The header belongs to every month: an approved one keeps its registry entry.
+    case 'headerEntryApproved':
+      return t('documents.migrateRefusalHeaderApproved');
     // ✎ V-7: manual values (D-461) on submitted/approved sheets that the target does not allow.
     case 'lockedOverridesLost':
       return t('documents.migrateRefusalLockedOverrides');

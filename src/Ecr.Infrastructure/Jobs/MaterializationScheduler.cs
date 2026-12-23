@@ -195,17 +195,14 @@ public sealed partial class MaterializationScheduler(
     private async Task<List<int>> YearSheetsHeldBackByAsync(int sheetDefId, CancellationToken ct)
     {
         var allMonthTables = monthRouter?.AllVersions == true;
-        var read =
-            from d in db.FormulaDependencies
-            join f in db.FormulaDefs on d.FormulaDefId equals f.Id
-            join reader in db.TableDefs on f.TableDefId equals reader.Id
-            join source in db.TableDefs on d.TableDefId equals source.Id
-            where reader.SheetDefId == sheetDefId && !f.IsDeleted
-                  && (d.DependsOnKind == 0 || d.DependsOnKind == 3 || d.DependsOnKind == 5)
-            select source.SheetDefId;
+
+        // Two statements: "this sheet OR a sheet its formulas read" in one of them made the server read the whole
+        // dependency table again for every sheet of the database (11.7 million pages, 50 seconds).
+        var sheets = await YearSharedTables.SheetsReadByAsync(db, sheetDefId, ct).ConfigureAwait(false);
+        sheets.Add(sheetDefId);
 
         return await YearSharedTables.Of(db, allMonthTables)
-            .Where(t => t.SheetDefId == sheetDefId || read.Contains(t.SheetDefId))
+            .Where(t => sheets.Contains(t.SheetDefId))
             .Select(t => t.SheetDefId)
             .Distinct()
             .ToListAsync(ct)

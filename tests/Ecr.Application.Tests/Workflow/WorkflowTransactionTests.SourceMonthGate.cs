@@ -94,6 +94,38 @@ public sealed partial class WorkflowTransactionTests
         Assert.Equal(DocumentStatus.Rejected, await StatusAsync(world).ConfigureAwait(true));
     }
 
+    /// <summary>The same refusal in the other form of its text; the action stays refused.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "source-month-names")]
+    public async Task A_refusal_follows_the_rule_of_Issues(bool submit)
+    {
+        var world = await ArrangeAsync(submitted: !submit).ConfigureAwait(true);
+        var gate = Gate(Missing());
+        var access = submit ? Access() : AccessAt(Step(ordinal: 1, next: 2));
+        access.CanReadDocumentAsync(Arg.Any<AccessProfile>(), SourceDocumentId, Arg.Any<CancellationToken>())
+            .Returns(EditDecision.Deny(EditDenyReason.NoGrant));
+
+        await using var db = CreateContext();
+        var error = await Assert.ThrowsAsync<BusinessRuleException>(() => submit
+                ? Submit(world, db, access, sourceMonthGate: gate)
+                    .HandleAsync(world.DocumentId, world.SheetDefId, PeriodKeyValue, CancellationToken.None)
+                : new ApproveSheetHandler(
+                        new WorkflowStore(db), access, new UnitOfWork(db), Approver(), new TestClock(Now), new AuditWriter(db), Documents(world),
+                        sourceMonthGate: gate)
+                    .HandleAsync(world.DocumentId, world.SheetDefId, PeriodKeyValue, true, null, CancellationToken.None))
+            .ConfigureAwait(true);
+
+        Assert.Equal(ErrorCodes.SubmitBlocked, error.ErrorCode);
+        Assert.Equal(["messageKey", "sourcePeriodKey"], error.Details!.Keys.Order(StringComparer.Ordinal));
+        Assert.Equal("err.ECR-SUB-4221.sourceMonthNotApprovedHidden", error.Details["messageKey"]);
+        Assert.Equal("202601", error.Details["sourcePeriodKey"]);
+        Assert.DoesNotContain("9099001", error.Message, StringComparison.Ordinal);
+    }
+
     /// <summary>Контроль: ворота мовчать — остаточне затвердження як доти.</summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage3)]

@@ -22,7 +22,10 @@ namespace Ecr.Infrastructure.Persistence;
 /// <list type="bullet">
 /// <item><see cref="ISourceIssueReader.SourceMonthNotApproved"/>, <see cref="ISourceIssueReader.SourceProjectMissing"/> — counted
 /// here, from the source as it is now: approving the source changes the number at once;</item>
-/// <item><see cref="ISourceIssueReader.SourceMonthEmpty"/>, <see cref="ISourceIssueReader.SourceStreamAmbiguous"/> — need the results
+/// <item><see cref="ISourceIssueReader.SourceChangedAfterCalculation"/> — refuses the submission, so a check has it among its findings
+/// and it is counted from them;</item>
+/// <item><see cref="ISourceIssueReader.SourceMonthEmpty"/>, <see cref="ISourceIssueReader.SourceStreamAmbiguous"/>,
+/// <see cref="ISourceIssueReader.SourceChangedInClosedMonth"/> — need the results
 /// and cells of the document, so they are counted when a check is saved (<see cref="CheckSourceNote"/>). The note names the state of
 /// the source and the run it was counted on; if either is another one now, the list shows «N+»;</item>
 /// <item><see cref="ISourceIssueReader.SourceChangedAfterApproval"/> — only of an approved month; the list row has its own mark for it
@@ -66,12 +69,12 @@ internal sealed class DocumentSourceNotes(EcrDbContext db, IDependencyGraphProvi
     /// </summary>
     /// <param name="documentId">Document.</param>
     /// <param name="periodKey">Month.</param>
-    /// <param name="emptyMonths">Reads the notes themselves, as the panel does.</param>
+    /// <param name="issues">Reads the notes themselves, as the panel does: kind, source document and month.</param>
     /// <param name="ct">Cancellation token.</param>
     public async Task<CheckSourceNote?> OfCheckAsync(
-        long documentId, int periodKey, Func<Task<IReadOnlyList<SourceEmptyMonthRow>>> emptyMonths, CancellationToken ct)
+        long documentId, int periodKey, Func<Task<IReadOnlyCollection<(string Kind, long SourceDocumentId, int MonthNumber)>>> issues, CancellationToken ct)
     {
-        ArgumentNullException.ThrowIfNull(emptyMonths);
+        ArgumentNullException.ThrowIfNull(issues);
         var consumers = await ConsumersAsync(ct).ConfigureAwait(false);
         if (consumers.Count == 0)
         {
@@ -97,7 +100,7 @@ internal sealed class DocumentSourceNotes(EcrDbContext db, IDependencyGraphProvi
             .MaxAsync(ct).ConfigureAwait(false) ?? 0;
 
         // The panel: one item for a kind and a source document, its number is the number of months.
-        var count = (await emptyMonths().ConfigureAwait(false)).DistinctBy(m => (m.Kind, m.SourceDocumentId, m.MonthNumber)).Count();
+        var count = (await issues().ConfigureAwait(false)).Distinct().Count();
         return new CheckSourceNote(count, state, run);
     }
 

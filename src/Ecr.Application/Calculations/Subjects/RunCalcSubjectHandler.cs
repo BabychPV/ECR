@@ -191,6 +191,9 @@ public sealed class RunCalcSubjectHandler(
                     throw Rule(ErrorCodes.MethodologyConflict, NewerRunKey,
                         $"Period {periodKey} of calculation {subject.Code} was already calculated by a newer run: results of run {runId} were not written.",
                         subject.Code, periodKey);
+                case CalcSubjectCompleteOutcome.WindowClosed:
+                    // The window closed between the guard above and the write: nothing was written, the run is already Failed.
+                    throw await CalcSubjectWindowGuard.ResultsRefusedAsync(streamLinks, subject, periodKey, runId, ct).ConfigureAwait(false);
             }
 
             return new CalcSubjectRunResult(

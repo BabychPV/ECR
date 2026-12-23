@@ -55,7 +55,7 @@ public sealed partial class SourceEventSyncAnnualTests
         Assert.Equal(first, await StoredValuesAsync(stand));
 
         // Аркуш подано; у PI змінився об'єм травневої події — значення прочитано (лише воно), а комірка лишилась.
-        await SubmitSheetAsync(stand);
+        await DecideSheetAsync(stand, DocumentStatus.Approved);
         source.Result = new SourceEventResult([Ev("FEB", Feb, 1m), Ev("MAY", May, 3m)], false, null);
         await RunAsync(stand, source);
 

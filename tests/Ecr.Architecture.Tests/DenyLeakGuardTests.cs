@@ -166,6 +166,10 @@ public sealed partial class DenyLeakGuardTests
             (1, "feature (j) jh1: поле шапки, яке пише сам автор запиту (permitGap) — після гранта на проєкт; шапка — не Column/Table"),
         ["src/Ecr.Application/Permits/History/PermitHistoryHandlers.cs | деталь headerFieldCode | fieldCode"] =
             (1, "feature (j) jh1: те саме поле шапки запиту (foreignRegistry/deletedEntry/inactiveEntry), як у DocumentHeaderHandlers"),
+        ["src/Ecr.Application/Permits/History/PermitHistorySupport.cs | текст | columnCode"] =
+            (1, "echo of the column code of the request itself, after RequireTableVisibleAsync: the same text for a code that does not exist"),
+        ["src/Ecr.Application/Permits/History/PermitHistorySupport.cs | текст | fieldCode"] =
+            (1, "echo of the header field code of the request itself; a header field is neither a column nor a table"),
         ["src/Ecr.Application/Documents/DocumentHeaderHandlers.cs | текст | missingCode"] =
             (1, "D-12: поле шапки, яке пише сам автор запиту (неіснуючий запис довідника); шапка — не Column/Table"),
         ["src/Ecr.Application/Documents/DocumentHeaderHandlers.cs | деталь headerFieldCode | missingCode"] =
@@ -174,8 +178,6 @@ public sealed partial class DenyLeakGuardTests
             (1, "D-PS: коди порожніх обов'язкових полів ШАПКИ (не Column/Table, видимості у шапки немає); значень немає"),
         ["src/Ecr.Application/Workflow/SubmitSheetHandler.cs | текст | emptyCodes.Count"] =
             (1, "D-PS: число порожніх обов'язкових полів шапки, не колонка і не значення"),
-        ["src/Ecr.Application/Documents/GetTableSliceHandler.cs | текст | code"] =
-            (4, "ключ «рядок:колонка» лише для колонок, що пройшли CanReadColumn (причини/підтвердження — у SlicePermissionMaps); CELL-STYLE L3b — оформлення комірок лише видимих колонок відповіді; D-461 — ручні значення лише видимих колонок відповіді; ✎ C-1 (D-475) — стан помилок формул лише видимих колонок відповіді, джерело — лише видиме (CanReadTable/CanReadColumn)"),
         ["src/Ecr.Application/Documents/SlicePermissionMaps.cs | текст | code"] =
             (2, "перф зрізу: ключ «рядок:колонка» причин/підтверджень, винесений з GetTableSliceHandler; лише колонки, що пройшли CanReadColumn (S6)"),
         ["src/Ecr.Application/Documents/CellStyleAccessPolicy.cs | текст | cell.ColumnCode"] =

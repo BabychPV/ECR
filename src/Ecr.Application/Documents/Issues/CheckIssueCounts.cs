@@ -44,7 +44,8 @@ public sealed record CheckIssueCounts(
 
     /// <summary>Gates of a check that the list never counts from it: they pass, or are read live.</summary>
     public static readonly IReadOnlyList<string> LiveGateKeys =
-        [.. SheetMonthState.ShortLivedGateKeys, SourceMonthApprovalCheck.MessageKey, SourceMonthApprovalCheck.ProjectMissingMessageKey];
+        [.. SheetMonthState.ShortLivedGateKeys, SourceMonthApprovalCheck.MessageKey, SourceMonthApprovalCheck.HiddenMessageKey,
+            SourceMonthApprovalCheck.ProjectMissingMessageKey];
 
     /// <summary>Rule «a required cell is empty».</summary>
     public const string EmptyRequiredCellRule = "ECR-CELL-0422";
@@ -146,8 +147,8 @@ public sealed record CheckIssueCounts(
 }
 
 /// <summary>
-/// Months of the source document without data, or with an ambiguous condition, that the document read. Found from the results and cells
-/// of the document, so they are counted with the check, not by the list.
+/// Months of the source document without data, or with an ambiguous condition, that the document read, and closed months calculated from
+/// source data that has changed since. Found from the results and cells of the document, so they are counted with the check, not by the list.
 /// </summary>
 /// <param name="Count">How many the Issues panel shows.</param>
 /// <param name="State">State of the source it was counted on.</param>

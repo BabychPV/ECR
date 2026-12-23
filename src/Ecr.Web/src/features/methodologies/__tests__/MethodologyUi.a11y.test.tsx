@@ -4,6 +4,7 @@ import { loadCatalog } from '@/shared/i18n';
 import { describe as describeViolations, findViolations } from '@/test/a11y';
 import { RouteShell, Themes } from '@/test/__tests__/a11yFixtures';
 import { MethodologyVersionsPage } from '@/pages/admin/MethodologyVersionsPage';
+import { issue, summary, SummaryUrl, templateVersion } from './bindingFixtures';
 
 /**
  * The methodology page after the formula engine was removed from the interface (✎ 24.11, "only our new
@@ -43,7 +44,17 @@ function mockApi(): void {
         });
       }
       if (url.endsWith('/api/v1/methodologies/1/versions')) return json(Versions);
-      if (url.endsWith('/api/v1/methodologies/1/bindings')) return json([]);
+      if (url.endsWith(SummaryUrl)) {
+        return json(
+          summary(60, [
+            templateVersion(4, {
+              automatic: { tables: 9, outputs: 6, pairs: 54, columns: 54 },
+              issues: [issue('OutputWithoutColumn', ['T1'], ['OUT_SUM'], 0), issue('Condition', ['T2'], ['OUT_A'], 6)],
+            }),
+            templateVersion(3, { isCurrent: false, status: 'Deprecated' }),
+          ]),
+        );
+      }
       if (url.endsWith('/api/v1/methodologies/1/trace-steps')) return json({ traceSteps: false });
       if (url.includes('/api/v1/methodologies/1/publications')) return json([]);
 
@@ -76,6 +87,7 @@ describe('Сторінка методології (лише скрипти) — 
     expect(screen.queryByTestId('formula-history')).toBeNull();
     expect(screen.getByTestId('methodology-section-toggle-publications').getAttribute('aria-expanded')).toBe('false');
 
+    await screen.findByTestId('binding-issues', {}, { timeout: 20_000 });
     const collapsed = await findViolations(container);
     expect(collapsed, describeViolations(collapsed)).toHaveLength(0);
 

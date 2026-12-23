@@ -47,22 +47,7 @@ public static partial class MigrationRecalculation
 
         try
         {
-            var jobId = await jobs
-                .EnqueueCoalescedAsync<IRecalculationJob>(
-                    TargetOf(projectId),
-                    new
-                    {
-                        projectId,
-                        periodKey = (int?)null,
-                        triggeredByUserId = (int?)null,
-                        requestedAt,
-                    },
-                    ct,
-                    createdByUserId: null)
-                .ConfigureAwait(false);
-            LogQueued(log, projectId, formulaTables, jobId);
-
-            return jobId;
+            return await EnqueueOrThrowAsync(jobs, log, requestedAt, projectId, formulaTables, ct).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OutOfMemoryException and not OperationCanceledException)
         {
@@ -70,6 +55,41 @@ public static partial class MigrationRecalculation
 
             return null;
         }
+    }
+
+    /// <summary>
+    /// The same enqueue, but a failure throws: the recalculation intent (integ-recalc-self-heal, <c>RecalcIntents</c>) is then
+    /// retried by the outbox dispatcher instead of being lost.
+    /// </summary>
+    /// <param name="jobs">Scheduler.</param>
+    /// <param name="log">Logger.</param>
+    /// <param name="requestedAt">When the migration committed.</param>
+    /// <param name="projectId">Project.</param>
+    /// <param name="formulaTables">Tables with added/changed formulas (for the log).</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>Job id.</returns>
+    public static async Task<string> EnqueueOrThrowAsync(
+        IBackgroundJobScheduler jobs, ILogger log, DateTime requestedAt, int projectId, int formulaTables, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(jobs);
+        ArgumentNullException.ThrowIfNull(log);
+
+        var jobId = await jobs
+            .EnqueueCoalescedAsync<IRecalculationJob>(
+                TargetOf(projectId),
+                new
+                {
+                    projectId,
+                    periodKey = (int?)null,
+                    triggeredByUserId = (int?)null,
+                    requestedAt,
+                },
+                ct,
+                createdByUserId: null)
+            .ConfigureAwait(false);
+        LogQueued(log, projectId, formulaTables, jobId);
+
+        return jobId;
     }
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Project {ProjectId} version migration: formulas added/changed in tables: {Tables}; recalculation {JobId} enqueued.")]
