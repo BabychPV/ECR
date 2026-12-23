@@ -121,8 +121,8 @@ public sealed class RegistryImpactStore(EcrDbContext db) : IRegistryImpactStore
         var consumers = templateIds.Distinct().ToList();
 
         // The version function once per project, template and month: in a query over the table instances it was called for each of them
-        // (200 documents: 7.3 s of CPU at every approval of a source sheet). The two reads are those of #1516, whose only difference is
-        // the condition on the state of the period.
+        // (200 documents: 7.3 s of CPU at every approval of a source sheet). The two reads are those of #1516, which differs in
+        // the condition on the state of the period and does not narrow the second read to the templates found.
         var groups = await (
                 from pair in db.Documents.AsNoTracking().Select(d => new { d.ProjectId, d.TemplateId }).Distinct()
                 join project in db.Projects.AsNoTracking() on pair.ProjectId equals project.Id
@@ -146,9 +146,13 @@ public sealed class RegistryImpactStore(EcrDbContext db) : IRegistryImpactStore
 
         var projectIds = groups.Select(g => g.ProjectId).Distinct().ToList();
         var periodKeys = groups.Select(g => g.PeriodKey).Distinct().ToList();
+        // Documents of the templates found only; NULL is the main template of the project and is in the list on its own.
+        var ownTemplates = groups.Select(g => g.TemplateId).OfType<int>().Distinct().ToList();
+        var mainTemplate = groups.Exists(g => g.TemplateId is null);
         var months = await (
                 from d in db.Documents.AsNoTracking()
                 where projectIds.Contains(d.ProjectId)
+                      && ((mainTemplate && d.TemplateId == null) || (d.TemplateId != null && ownTemplates.Contains(d.TemplateId.Value)))
                 join period in db.Periods.AsNoTracking() on d.ProjectId equals period.ProjectId
                 where periodKeys.Contains(period.PeriodKeyValue)
                       && (anyPeriodState || period.State == PeriodState.Open || period.State == PeriodState.Grace)
