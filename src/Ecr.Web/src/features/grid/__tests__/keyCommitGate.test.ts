@@ -837,3 +837,74 @@ describe('T5-03: Ctrl+V/Ctrl+C одразу після стрілки чекаю
     grid.dispose();
   });
 });
+
+/** fx-click-right-after-enter: the grid's late step is told from the focus of a click by `next`; the real grid - `clickAfterEnterLive.spec.ts`. */
+describe('a click while the grid is still stepping', () => {
+  beforeEach(() => { vi.useFakeTimers(); });
+  afterEach(() => { vi.useRealTimers(); document.body.replaceChildren(); });
+
+  function stand(): { container: HTMLElement; lost: ReturnType<typeof vi.fn>; enter: () => void; click: () => void; focus: (next?: object) => boolean; dispose: () => void } {
+    const container = document.createElement('div');
+    container.innerHTML = '<div class="rgCell"></div><div class="edit-input-wrapper"><input></div>';
+    document.body.appendChild(container);
+    const lost = vi.fn();
+    const dispose = installKeyCommitGate(container, lost);
+    const cell = container.querySelector('.rgCell') as HTMLElement;
+    const send = (type: string, detail: object): boolean => cell.dispatchEvent(new CustomEvent(type, { bubbles: true, cancelable: true, detail }));
+
+    return {
+      container, lost, dispose,
+      enter: () => {
+        const input = container.querySelector('input') as HTMLInputElement;
+        input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+        send('celledit', {});
+        input.parentElement?.remove();
+      },
+      click: () => {
+        cell.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+        if (send('applyfocus', {})) send('focuscell', {});
+      },
+      // What the grid does when its step comes; `false` - refused.
+      focus: (next) => send('applyfocus', next === undefined ? {} : { next }),
+    };
+  }
+
+  it('the step after Enter is refused once; the click and the steps after it are not', () => {
+    const { enter, click, focus, dispose } = stand();
+    enter();
+    click();
+    click(); // a second click does not forget the step
+    expect(focus()).toBe(true);
+    expect(focus({ y: 1 })).toBe(false);
+    expect(focus({ y: 1 })).toBe(true);
+    dispose();
+  });
+
+  it('without a click the step goes on', () => {
+    const { enter, focus, dispose } = stand();
+    enter();
+    expect(focus({ y: 1 })).toBe(true);
+    dispose();
+  });
+
+  it('a step that never comes (another section took the focus) does not refuse a later one', () => {
+    const { enter, click, focus, dispose } = stand();
+    enter();
+    click();
+    vi.advanceTimersByTime(400);
+    expect(focus({ y: 1 })).toBe(true);
+    dispose();
+  });
+
+  it('characters typed before the click are dropped with a word, an Enter alone without one', () => {
+    for (const [key, times] of [['5', 1], ['Enter', 0]] as const) {
+      const { container, lost, enter, click, dispose } = stand();
+      enter();
+      container.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+      click();
+      expect(lost, key).toHaveBeenCalledTimes(times);
+      dispose();
+      container.remove();
+    }
+  });
+});
