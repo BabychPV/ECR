@@ -1543,19 +1543,8 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   // their name is fetched separately, instead of a raw id in the cell.
   // ⛔ From the WHOLE table, not the filtered view: otherwise every filter gives a new list, and with it the row states for Issues
   // are worked out again (fx-table-filter-freeze-counts); the filter's own value list also names rows that are hidden now.
-  // ✎ Paging: a value chosen in the filter may stand in no row that is read (a kept filter): its name is asked for as well. As text: a filter
-  // that names nothing new gives the same requests.
-  const chosenIds = useMemo(
-    () => JSON.stringify(tableQuery.filters.flatMap((filter) => {
-      const column = filter.vs === undefined ? undefined : fullSlice?.columns.find((candidate) => candidate.code === filter.col);
-
-      return column?.dataType === 'Lookup' ? unlistedIdsOf(filter.vs ?? [], lookupEntriesByRegistryId.get(column.lookupRegistryDefId ?? 0)).map((id) => [column.lookupRegistryDefId, id]) : [];
-    })),
-    [tableQuery.filters, fullSlice, lookupEntriesByRegistryId],
-  );
-  const unlistedRequests = useMemo(() => {
+  const unlistedInRows = useMemo(() => {
     if (fullSlice === undefined) return [];
-    const chosen = JSON.parse(chosenIds) as [number, number][];
 
     return lookupRegistryCodes.flatMap(({ id, code }) => {
       const columnCodes = fullSlice.columns
@@ -1564,13 +1553,28 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
       if (columnCodes.length === 0) return [];
 
       const ids = unlistedIdsOf(
-        [...chosen.filter(([registryId]) => registryId === id).map(([, entry]) => entry), ...fullSlice.rows.flatMap((row) => columnCodes.map((columnCode) => row.cells[columnCode]))],
+        fullSlice.rows.flatMap((row) => columnCodes.map((columnCode) => row.cells[columnCode])),
         lookupEntriesByRegistryId.get(id),
       );
 
       return ids.length === 0 ? [] : [{ registryId: id, code, ids }];
     });
-  }, [fullSlice, chosenIds, lookupRegistryCodes, lookupEntriesByRegistryId]);
+  }, [fullSlice, lookupRegistryCodes, lookupEntriesByRegistryId]);
+  // ✎ Paging: a value chosen in the filter may stand in no row that is read (a kept filter): its name is asked for as well. ⛔ As text, and only
+  // what the rows do not ask for: a filter that brings nothing new leaves the requests, and the row states with them, as they are.
+  const unlistedChosen = useMemo(
+    () => JSON.stringify(tableQuery.filters.flatMap((filter) => {
+      const column = filter.vs === undefined ? undefined : fullSlice?.columns.find((candidate) => candidate.code === filter.col);
+      const registry = column?.dataType === 'Lookup' ? lookupRegistryCodes.find(({ id }) => id === column.lookupRegistryDefId) : undefined;
+      if (registry === undefined) return [];
+      const asked = unlistedInRows.filter(({ registryId }) => registryId === registry.id).flatMap((request) => request.ids);
+      const ids = unlistedIdsOf(filter.vs ?? [], lookupEntriesByRegistryId.get(registry.id)).filter((id) => !asked.includes(id));
+
+      return ids.length === 0 ? [] : [{ registryId: registry.id, code: registry.code, ids }];
+    })),
+    [tableQuery.filters, fullSlice, lookupRegistryCodes, lookupEntriesByRegistryId, unlistedInRows],
+  );
+  const unlistedRequests = useMemo(() => [...unlistedInRows, ...(JSON.parse(unlistedChosen) as typeof unlistedInRows)], [unlistedInRows, unlistedChosen]);
 
   const unlistedDetailsByRegistryId = useUnlistedLookupDetails(unlistedRequests, accessDocumentId);
   const unlistedLabelsByRegistryId = useMemo(
