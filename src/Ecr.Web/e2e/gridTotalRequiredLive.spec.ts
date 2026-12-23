@@ -74,6 +74,11 @@ async function createDocument(page: Page, made: Made, run: string): Promise<{ do
         defaultValue: null, displayFormat: null, lookupFilter: null, lookupRegistryDefId: null, styleId: null, unitId: null,
       },
     }), 'column');
+  // A template with a required column is published only when a rule or a formula covers it.
+  await ok(
+    await api.put(`${base}/tables/${String(table.id)}/validation-rules/VOLUME_NOT_NEGATIVE`, {
+      data: { columnDefId: null, expression: '[VOLUME] >= 0', isActive: true, messageL10n: { en: 'Volume must not be negative' }, scope: 1, severity: 'Warning' },
+    }), 'rule');
   for (const [index, row] of Rows.entries()) {
     await ok(
       await api.put(`${base}/tables/${String(table.id)}/rows/${row.key}`, {
@@ -148,7 +153,8 @@ test.describe('Total and a required cell of a table', () => {
       await dataCell(page, 1, /^\s*20([.,]0+)?\s*$/).click();
       await page.waitForTimeout(200);
       await page.keyboard.press('Delete');
-      const message = page.getByTestId('required-kept');
+      // The document shows it in its common strip of messages, not inside the table.
+      const message = page.getByRole('alert').filter({ hasText: 'The saved value was not removed' });
       await expect(message).toBeVisible({ timeout: 30_000 });
       await expect(message).toContainText('VOLUME');
       await expect(message).toContainText('Unit 2');
