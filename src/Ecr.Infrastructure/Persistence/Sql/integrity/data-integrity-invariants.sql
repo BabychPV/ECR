@@ -305,7 +305,8 @@ OPTION (RECOMPILE);
 
 -- @rule FIELD_ROLE_MISSING
 -- A registry the application reads by field roles, without one of them: the header of a published permit type, a registry whose
--- entries are substances of a methodology (without the role the entry code is taken), the NAE tree.
+-- entries are substances of a methodology (without the role the entry code is taken), the NAE tree. A type with only ONE of the
+-- two emission tables is reported on its header: the import needs both.
 -- Not about numbers of one project or subject: skipped when the pass has such a scope.
 WITH need AS (
     SELECT t.HeaderRegistryDefId AS RegistryDefId, v.Role
@@ -325,6 +326,14 @@ WITH need AS (
                     (N'air.sources', N'air.y2'), (N'air.sourceSubstances', N'air.source'), (N'air.sourceSubstances', N'air.substance'),
                     (N'air.sourceSubstances', N'air.gramsPerSecond'), (N'air.sourceSubstances', N'air.mgPerNm3'), (N'air.sourceSubstances', N'air.tonsPerYear')) AS v (TableRole, Role)
         ON v.TableRole = t.SystemRole
+    UNION
+    SELECT p.HeaderRegistryDefId, v.Role
+      FROM cfg.PermitTypeDef AS p
+     CROSS JOIN (VALUES (N'air.sources'), (N'air.sourceSubstances')) AS v (Role)
+     WHERE p.Status = 1
+       AND EXISTS (SELECT 1 FROM cfg.PermitTypeTable AS t
+                    WHERE t.PermitTypeDefId = p.Id AND t.SystemRole IN (N'air.sources', N'air.sourceSubstances'))
+       AND NOT EXISTS (SELECT 1 FROM cfg.PermitTypeTable AS t WHERE t.PermitTypeDefId = p.Id AND t.SystemRole = v.Role)
     UNION
     SELECT e.RegistryDefId, N'substance.code'
       FROM (SELECT DISTINCT SubstanceEntryId FROM calc.MethodologySubstance) AS s

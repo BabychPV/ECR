@@ -142,10 +142,23 @@ public static class PermitTypeDefinitionValidator
         RequireRoles(
             "*", content.Tables.Select(t => (t.Code, t.SystemRole)),
             new HashSet<string>(StringComparer.Ordinal) { AirLimits.AirLimitsSchema.SourcesRole, AirLimits.AirLimitsSchema.SubstancesRole });
-        var known = AirLimits.AirLimitsSchema.ColumnRoles.Values.ToHashSet(StringComparer.Ordinal);
+
+        // Стовпець таблиці дозволу - поле довідника, тож може мати й роль поля довідника (її дало оновлення або пакет).
+        var known = AirLimits.AirLimitsSchema.ColumnRoles.Values.Concat(Registries.RegistryFieldRoles.Allowed.Keys).ToHashSet(StringComparer.Ordinal);
         foreach (var table in content.Tables)
         {
             RequireRoles(table.Code, table.Columns.Select(c => (c.Code, c.SystemRole)), known);
+            foreach (var column in table.Columns)
+            {
+                if (column.SystemRole is { } role
+                    && Registries.RegistryFieldRoles.Allowed.TryGetValue(role, out var types)
+                    && !types.Any(t => string.Equals(t.ToString(), column.DataType, StringComparison.Ordinal)))
+                {
+                    throw Invalid(
+                        $"Роль «{role}» не лягає на тип {column.DataType} стовпця «{column.Code}».", "err.ECR-PRM-0422.roleType",
+                        ("tableCode", table.Code), ("item", column.Code), ("role", role), ("allowed", string.Join(", ", types)));
+                }
+            }
         }
     }
 

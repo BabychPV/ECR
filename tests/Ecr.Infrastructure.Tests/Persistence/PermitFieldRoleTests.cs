@@ -195,6 +195,27 @@ public sealed class PermitFieldRoleTests(SqlServerFixture sql)
             ["PERMIT=", "Substance_Code=substance.code", "Note="], stored.Fields.OrderBy(f => f.Ordinal).Select(f => $"{f.Code}={f.SystemRole}"));
     }
 
+    /// <summary>Review of 24.12: the report views show such a type, the import does not know it - somebody has to be told.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task Type_with_only_one_of_the_two_emission_tables_is_reported()
+    {
+        await using var h = await PermitHarness.CreateAsync(sql, PermitHarness.EverythingWithData);
+        await PermitFixtures.PublishTypeAsync(h, TypeCode);
+        Assert.Null(await FindingKeyAsync("air.sourceSubstances"));
+        await using (var db = sql.CreateContext())
+        {
+            await db.Database.ExecuteSqlAsync($"""
+                UPDATE t SET t.SystemRole = N'air.sources'
+                  FROM cfg.PermitTypeTable AS t JOIN cfg.PermitTypeDef AS p ON p.Id = t.PermitTypeDefId
+                 WHERE p.Code = {TypeCode} AND t.Code = N'Limits'
+                """);
+        }
+
+        Assert.Equal("consistency.finding.FIELD_ROLE_MISSING", await FindingKeyAsync("air.sourceSubstances"));
+    }
+
     private static PermitTypeColumnDto Column(string code, bool key, int order)
         => new(code, PermitFixtures.Name(code), "String", null, key, key, null, null, null, null, null, null, null, order);
 
