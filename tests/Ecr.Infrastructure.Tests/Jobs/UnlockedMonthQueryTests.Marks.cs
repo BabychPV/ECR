@@ -256,7 +256,7 @@ public sealed partial class UnlockedMonthQueryTests
     /// The entry of a row has the time the row was added, not the time of the opening: the row is newer than the approval of February,
     /// made before the migration, and older than the approval of March, made after it. A row that has an entry gets no second one, also
     /// when a run came after the entry, and then the row was typed in and emptied and the document migrated again: a later entry would make
-    /// the row look newer.
+    /// the row look newer. Nor does a value typed in and removed again after the migration, without an entry (the document "touched").
     /// </summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
@@ -266,10 +266,11 @@ public sealed partial class UnlockedMonthQueryTests
     {
         await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
         var (chain, tableIds) = await BuildTablesAsync(db, rows: 10);
-        var ids = await AddDocumentsAsync(db, chain, 5);
-        var (plain, ranSince, journalled, opened, emptied) = (ids[0], ids[1], ids[2], ids[3], ids[4]);
+        var ids = await AddDocumentsAsync(db, chain, 6);
+        var (plain, ranSince, journalled, opened, emptied, touched) = (ids[0], ids[1], ids[2], ids[3], ids[4], ids[5]);
         await AddInstancesAsync(db, from d in ids from t in tableIds select (d, t, true));
         AddRun(db, chain.ProjectId, Months[0], plain, Older, "doc", current: true);
+        AddRun(db, chain.ProjectId, Months[0], touched, Older, "doc", current: true);
         AddRun(db, chain.ProjectId, Months[0], ranSince, Newer, "sheet:1", current: true);
         AddRun(db, chain.ProjectId, Months[0], journalled, Newer, "sheet:1", current: true);
         AddRun(db, chain.ProjectId, Months[0], opened, Newer, "sheet:1", current: true);
@@ -290,6 +291,9 @@ public sealed partial class UnlockedMonthQueryTests
               FROM doc.TableRow AS r JOIN doc.TableInstance AS i ON i.PeriodKey = r.PeriodKey AND i.Id = r.TableInstanceId
              WHERE i.DocumentId = {emptied} AND r.ModifiedAt = {Migrated};
             UPDATE doc.TableInstance SET ModifiedAt = {Newer} WHERE DocumentId = {emptied};
+            UPDATE r SET ModifiedAt = {Newer}
+              FROM doc.TableRow AS r JOIN doc.TableInstance AS i ON i.PeriodKey = r.PeriodKey AND i.Id = r.TableInstanceId
+             WHERE i.DocumentId = {touched} AND r.ModifiedAt = {Migrated};
             """);
         var before = await LastEntryAsync(db);
         bool January(CalculationTarget t) => t.PeriodKey.Value == Months[0];
@@ -299,7 +303,7 @@ public sealed partial class UnlockedMonthQueryTests
         Assert.Equal(
             await db.Database.SqlQuery<long>($"""
                 SELECT r.Id AS Value FROM doc.TableRow AS r JOIN doc.TableInstance AS i ON i.PeriodKey = r.PeriodKey AND i.Id = r.TableInstanceId
-                 WHERE i.PeriodKey = {Months[0]} AND i.DocumentId IN ({plain}, {ranSince}) AND r.ModifiedAt = {Migrated}
+                 WHERE i.PeriodKey = {Months[0]} AND i.DocumentId IN ({plain}, {ranSince}, {touched}) AND r.ModifiedAt IN ({Migrated}, {Newer})
                 """).OrderBy(r => r).ToListAsync(),
             await RowEntriesAsync(db, before));
         Assert.Equal(new[] { Migrated }, await db.Database.SqlQuery<DateTime>(
