@@ -37,7 +37,7 @@ public static class FormulaRecalcOutcome
     public static IReadOnlyList<int> WrittenPeriodsOf(string state, string? rawMessage)
     {
         if (!string.Equals(state, "Succeeded", StringComparison.Ordinal)
-            || !JobProgressMessageCodec.TryDecode(rawMessage, out var envelope)
+            || !TryDecodeOwn(rawMessage, out var envelope)
             || !string.Equals(envelope.Key, DoneKey, StringComparison.Ordinal)
             || envelope.Params is not { } p
             || !p.TryGetValue(PeriodsParam, out var csv)
@@ -62,7 +62,7 @@ public static class FormulaRecalcOutcome
     public static int? WrittenCountOf(string state, string? rawMessage)
     {
         if (!string.Equals(state, "Succeeded", StringComparison.Ordinal)
-            || !JobProgressMessageCodec.TryDecode(rawMessage, out var envelope))
+            || !TryDecodeOwn(rawMessage, out var envelope))
         {
             return null;
         }
@@ -79,5 +79,21 @@ public static class FormulaRecalcOutcome
                && written >= 0
             ? written
             : null;
+    }
+
+    /// <summary>The summary of the formula job; another message may stand in front of it (<c>Inner</c>).</summary>
+    private static bool TryDecodeOwn(string? rawMessage, out JobProgressMessageEnvelope envelope)
+    {
+        if (!JobProgressMessageCodec.TryDecode(rawMessage, out envelope))
+        {
+            return false;
+        }
+
+        while (envelope.Inner is { } inner && envelope.Key is not (DoneKey or NoneKey))
+        {
+            envelope = inner;
+        }
+
+        return true;
     }
 }

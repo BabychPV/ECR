@@ -239,7 +239,13 @@ public sealed class DocumentSourceStateTests(SqlServerFixture sql)
         }
         else
         {
-            Assert.Equal(first, second);
+            // The state of the month stays; the draft copy the run calculated has entries of its own beside it.
+            var states = System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, string>>(second!)!;
+            var copies = states.Where(p => p.Key.StartsWith('s')).ToList();
+            Assert.NotEmpty(copies);
+            Assert.All(copies, p => Assert.StartsWith($"s{w.World.Land.SheetDefId}c", p.Key, StringComparison.Ordinal));
+            Assert.Equal(first, System.Text.Json.JsonSerializer.Serialize(
+                new SortedDictionary<string, string>(states.Except(copies).ToDictionary(p => p.Key, p => p.Value), StringComparer.Ordinal)));
         }
 
         Assert.Equal(expected, (await ListAsync(w)).Count == 1);
@@ -390,6 +396,8 @@ public sealed class DocumentSourceStateTests(SqlServerFixture sql)
             await db.SaveChangesAsync();
             versionId = version.Id;
         }
+        await CalculatedRow.EnsureAsync(
+            db, await db.TableInstances.Where(i => i.Id == w.InstanceId).Select(i => i.TableDefId).FirstAsync(), "F_CH4");
         var unitId = await db.Units.AsNoTracking().OrderBy(u => u.Id).Select(u => u.Id).FirstAsync();
         await db.Database.ExecuteSqlInterpolatedAsync($"""
             INSERT INTO calc.CalculationResult
