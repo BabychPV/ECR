@@ -168,7 +168,7 @@ public sealed partial class RefusalNamesGuardTests
     [GeneratedRegex("""\["(sheetDefId|sheetCode|tableDefId|tableCode|columnDefId|columnCode)"\]\s*=""")]
     private static partial Regex Code();
 
-    [GeneratedRegex("""\["messageKey"\]\s*=\s*"([^"]+)\"""")]
+    [GeneratedRegex("""\["messageKey"\]\s*=\s*"([^"]+)" """, RegexOptions.IgnorePatternWhitespace)]
     private static partial Regex LiteralKey();
 
     /// <summary>A row of the English catalogue; a changed text has another text after it, not a number.</summary>

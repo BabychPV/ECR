@@ -47,7 +47,7 @@ public sealed class MessageNamesTests
     public void A_stored_message_is_read_in_the_language_of_the_reader(string language, string expected)
     {
         var stored = MessageNames.ForStorage(
-            new Dictionary<string, object?> { ["sheetDefId"] = "1234", [MessageNames.SheetName] = Pumps, ["rows"] = new[] { "R1" } });
+            new Dictionary<string, object?> { ["sheetDefId"] = "1234", [MessageNames.SheetName] = Pumps, ["rows"] = 3 });
 
         var read = MessageNames.FromStorage(stored, language);
 

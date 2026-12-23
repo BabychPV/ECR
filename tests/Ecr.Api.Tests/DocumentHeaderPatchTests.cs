@@ -57,7 +57,7 @@ public sealed class DocumentHeaderPatchTests(SqlServerFixture sql)
         if (status == DocumentStatus.Approved)
         {
             // The sheet and the month to reopen: the person must not search for them.
-            Assert.Matches(@"^\S+: \d\d\.\d{4}$", problem.GetProperty("sheets").GetString());
+            Assert.Matches(@"^Sheet \S+: \d\d\.\d{4}$", problem.GetProperty("sheets").GetString());
         }
 
         Assert.Equal($"Document{status}", problem.GetProperty("reason").GetString());

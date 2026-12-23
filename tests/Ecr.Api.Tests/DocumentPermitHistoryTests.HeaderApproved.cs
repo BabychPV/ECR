@@ -122,9 +122,9 @@ public sealed partial class DocumentPermitHistoryTests
             ("ECR-ACCS-0403", messageKey, "DocumentApproved"),
             (problem.GetProperty("errorCode").GetString(), problem.GetProperty("messageKey").GetString(), problem.GetProperty("reason").GetString()));
         await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
-        var code = await db.TableInstances.Where(t => t.Id == s.TableInstanceId)
+        var sheet = await db.TableInstances.Where(t => t.Id == s.TableInstanceId)
             .Join(db.TableDefs, t => t.TableDefId, d => d.Id, (_, d) => d.SheetDefId)
-            .Join(db.SheetDefs, id => id, h => h.Id, (_, h) => h.Code).SingleAsync().ConfigureAwait(false);
-        Assert.Equal($"{code}: {month}", problem.GetProperty("sheets").GetString());
+            .Join(db.SheetDefs, id => id, h => h.Id, (_, h) => h).AsNoTracking().SingleAsync().ConfigureAwait(false);
+        Assert.Equal($"{sheet.NameL10n.Get("en")}: {month}", problem.GetProperty("sheets").GetString());
     }
 }
