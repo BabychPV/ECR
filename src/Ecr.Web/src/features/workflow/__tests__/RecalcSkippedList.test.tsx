@@ -79,7 +79,7 @@ describe('RecalcSkippedList', () => {
     const links = screen.getAllByRole('link');
     expect(links.map((l) => l.textContent)).toEqual(['Land 89 · Vessel 1 · 202602', 'Land 89 · Vessel 2 · 202602']);
     expect(links[1]?.getAttribute('href')).toBe(
-      `/documents/89?${new URLSearchParams({ periodKey: '202602', sheet: sheetTabKey('S161', 77) }).toString()}`,
+      `/documents/89?${new URLSearchParams({ periodKey: '202602', focusMonth: '2', sheet: sheetTabKey('S161', 77) }).toString()}`,
     );
     expect(links[1]?.getAttribute('href')).not.toBe(links[0]?.getAttribute('href'));
   });
