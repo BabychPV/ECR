@@ -6,7 +6,7 @@ import { queryKeys } from '@/api/queryKeys';
 import type { PatchCellsRequest, PatchCellsResponse } from '@/api/types';
 import { compactSlice } from '../../sliceFetch';
 import { applyPatchToSlice } from '../../sliceApply';
-import { updatePagesWithRows } from '../pageCache';
+import { pageEntriesOf, updatePagesWithRows } from '../pageCache';
 import { isPlaceholderRow } from '../pagedSource';
 import { usePagedSlice } from '../usePagedSlice';
 import { At, client, pageDto } from './paging.fixtures';
@@ -191,6 +191,33 @@ describe('usePagedSlice (DESIGN §1/§6)', () => {
 
     release();
     await waitFor(() => expect(result.current.data?.rows[555]?.cells.amount).toBe('5550'));
+    expect(result.current.outdated).toBe(false);
+  });
+
+  it('scrolling a settled view does not go through its rows', async () => {
+    server();
+    const c = client();
+    const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={c}>{children}</QueryClientProvider>;
+    const view = { token: 'view:1', order: Array.from({ length: 80 }, (_, i) => `r${String(79 - i)}`), onGone: () => undefined };
+    const { result } = renderHook(() => usePagedSlice(1, At.tableInstanceId, At.periodKey, { view }), { wrapper });
+    await waitFor(() => expect(result.current.view?.rows[0]?.rowKey).toBe('r79'));
+    act(() => result.current.onViewport(0, 30));
+
+    let walks = 0;
+    for (const { page } of pageEntriesOf(c, At)) {
+      const rows = page.slice.rows;
+      Object.defineProperty(rows, Symbol.iterator, {
+        value: () => {
+          walks += 1;
+          return Array.prototype[Symbol.iterator].call(rows);
+        },
+      });
+    }
+    act(() => {
+      for (let first = 1; first <= 40; first += 1) result.current.onViewport(first, first + 30);
+    });
+
+    expect(walks).toBe(0);
     expect(result.current.outdated).toBe(false);
   });
 
