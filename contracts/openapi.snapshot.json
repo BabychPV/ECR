@@ -2455,6 +2455,14 @@
             "$ref": "#/components/schemas/BindingCountsDto",
             "description": "Full counts."
           },
+          "months": {
+            "description": "Months (1 to 12) without a link; empty for the other kinds.",
+            "items": {
+              "format": "int32",
+              "type": "integer"
+            },
+            "type": "array"
+          },
           "outputCodes": {
             "description": "The first outputs.",
             "items": {
@@ -2478,7 +2486,8 @@
           "state",
           "tableCodes",
           "outputCodes",
-          "counts"
+          "counts",
+          "months"
         ],
         "type": "object"
       },
@@ -2523,6 +2532,7 @@
           "OutputMissing",
           "OutputWithoutColumn",
           "NotConnected",
+          "MonthNotLinked",
           "SwitchedOff",
           "Condition",
           "OtherTable",

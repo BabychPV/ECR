@@ -89,6 +89,16 @@ public interface ICalculationBindingStore
     /// <param name="ct">Cancellation token.</param>
     public Task<IReadOnlyList<BoundTable>> ListBoundTablesAsync(IReadOnlyCollection<int> tableDefIds, CancellationToken ct);
 
+    /// <summary>
+    /// Links of the tables (<c>cfg.MonthInputAlias</c>) that say which column holds an output in a month: all links of the outputs and
+    /// all links of calculated columns. One command.
+    /// </summary>
+    /// <param name="tableDefIds">Tables.</param>
+    /// <param name="outputCodes">Outputs.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public Task<IReadOnlyList<TableMonthLink>> ListOutputMonthLinksAsync(
+        IReadOnlyCollection<int> tableDefIds, IReadOnlyCollection<string> outputCodes, CancellationToken ct);
+
     /// <summary>The current version of each named template: the one published last, as for the tables a publication binds; one command.</summary>
     /// <param name="templateIds">Templates.</param>
     /// <param name="ct">Cancellation token.</param>
@@ -368,6 +378,11 @@ public sealed record BindingFact(
     string OutputCode,
     string MatchJson,
     bool IsActive);
+
+/// <summary>A link of a template: which column of the table holds the name in the month.</summary>
+/// <param name="TableDefId">Table.</param>
+/// <param name="Link">Link.</param>
+public sealed record TableMonthLink(int TableDefId, Domain.Services.MonthLink Link);
 
 /// <summary>A bound table with its template version.</summary>
 /// <param name="TableDefId">Table.</param>
