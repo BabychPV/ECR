@@ -1035,11 +1035,13 @@ public sealed partial class SourceEventSyncJobTests(SqlServerFixture sql)
         Assert.Empty(trigger.ReceivedCalls());
     }
 
-    [Fact]
+    [Theory]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Directive", "HSE301-EFSYNC")]
-    public async Task ПоданняМіжРішеннямІВидаленням_РядокЛишається()
+    [InlineData(DocumentStatus.Approved)]
+    [InlineData(DocumentStatus.Submitted)]
+    public async Task Sheet_decided_between_the_plan_and_the_removal_keeps_the_row(DocumentStatus status)
     {
         // ⛔ L3-04: стан аркуша читався ДО транзакції видалення. Подання між рішенням і видаленням
         // (тут — перехоплювач на останньому запиті рішення) інакше видаляло рядок з уже поданого
@@ -1057,6 +1059,11 @@ public sealed partial class SourceEventSyncJobTests(SqlServerFixture sql)
             await using var db = sql.CreateContext();
             var state = new ApprovalState(stand.DocumentId, sheetDefId, 202601);
             state.Submit(stand.HumanId, Now);
+            if (status == DocumentStatus.Approved)
+            {
+                state.Approve(stand.HumanId, Now);
+            }
+
             db.ApprovalStates.Add(state);
             await db.SaveChangesAsync();
         });
@@ -1155,9 +1162,9 @@ public sealed partial class SourceEventSyncJobTests(SqlServerFixture sql)
     {
         // ⛔ L6-02 (писар): аркуш таблиці читається ПІСЛЯ блокування `doc-structure`, а не до нього. Перенос версії,
         // що зафіксувався, поки видалення чекало, міняє аркуш таблиці; прочитаний до очікування `sheetDefId` був би
-        // застарілим, і гард «аркуш поданий» перевіряв би не той аркуш.
+        // застарілим, і гард «аркуш затверджений» перевіряв би не той аркуш.
         // Жорстке видалення cfg.TableDef неможливе (14 зовнішніх ключів), тому перенос моделюємо його реальним
-        // наслідком: таблиця переїжджає на інший аркуш (нова версія шаблону), де період уже ПОДАНО. Повторне
+        // наслідком: таблиця переїжджає на інший аркуш (нова версія шаблону), де період уже ЗАТВЕРДЖЕНО. Повторне
         // читання після блокування бачить новий аркуш і відмовляє; читання до блокування видалило б рядок.
         // Мутація: перенести ReadSheetDefIdAsync перед TryAppLockAsync(StructureResourceOf) — тест червоний.
         await using var stand = await ArrangeAsync();
@@ -1182,6 +1189,7 @@ public sealed partial class SourceEventSyncJobTests(SqlServerFixture sql)
 
             var state = new ApprovalState(stand.DocumentId, newSheetId, 202601);
             state.Submit(stand.HumanId, Now);
+            state.Approve(stand.HumanId, Now);
             db.ApprovalStates.Add(state);
             await db.SaveChangesAsync();
         }
@@ -1567,7 +1575,7 @@ public sealed partial class SourceEventSyncJobTests(SqlServerFixture sql)
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Directive", "HSE301-EFSYNC")]
     [Trait("Finding", "audit-B4")]
-    public async Task B4_Поданий_аркуш_рядок_не_видаляється_а_пишеться_подія_покриття_і_журнал_порожній()
+    public async Task B4_Approved_sheet_keeps_its_rows_and_the_coverage_journal_says_so_once()
     {
         await using var stand = await ArrangeAsync();
         var trigger = Substitute.For<ICalculationTrigger>();
@@ -1580,6 +1588,7 @@ public sealed partial class SourceEventSyncJobTests(SqlServerFixture sql)
         {
             var state = new ApprovalState(stand.DocumentId, sheetDefId, 202601);
             state.Submit(stand.HumanId, Now);
+            state.Approve(stand.HumanId, Now);
             db.ApprovalStates.Add(state);
             await db.SaveChangesAsync();
         }
@@ -1592,7 +1601,7 @@ public sealed partial class SourceEventSyncJobTests(SqlServerFixture sql)
         Assert.Equal(0, await JournalCountAsync(stand));
         Assert.Empty(trigger.ReceivedCalls());
 
-        // D-464: поданий аркуш — ОДНА зведена подія на період (запис E2 і видалення E1 пропущено), а не по події.
+        // D-464: затверджений аркуш — ОДНА зведена подія на період (запис E2 і видалення E1 пропущено), а не по події.
         Assert.Equal(
             1,
             Convert.ToInt32(
@@ -1608,6 +1617,65 @@ public sealed partial class SourceEventSyncJobTests(SqlServerFixture sql)
                     $"SELECT COUNT(*) FROM itg.CollectionCoverage WHERE SourceEntityId = {stand.EntityId} "
                     + "AND (Details LIKE N'%eventRemovalSheetSubmitted%' OR Details LIKE N'%eventWriteFailed%')"),
                 CultureInfo.InvariantCulture));
+    }
+
+    /// <summary>
+    /// fx-submitted-sheet-source-data (owner, 21.12): values of the rows that are there come into a submitted sheet, which stays
+    /// submitted. A new event adds no row and a missing one removes none; the history says how many wait. After the return the next
+    /// collection adds and removes them.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-submitted-sheet-source-data")]
+    public async Task Submitted_sheet_takes_new_values_of_its_rows_and_its_rows_wait_for_the_return()
+    {
+        await using var stand = await ArrangeAsync();
+        var trigger = Substitute.For<ICalculationTrigger>();
+        var source = new FakeEventSource(Ev("E1", Start, End), Ev("E2", Start.AddHours(1), End.AddHours(1)));
+        await RunAsync(stand, source, trigger: trigger);
+        var before = await CellsAsync(stand, "EF-E2");
+
+        var sheetDefId = Convert.ToInt32(
+            await ScalarAsync($"SELECT SheetDefId FROM cfg.TableDef WHERE Id = {stand.TableDefId}"), CultureInfo.InvariantCulture);
+        await using (var db = sql.CreateContext())
+        {
+            var state = new ApprovalState(stand.DocumentId, sheetDefId, 202601);
+            state.Submit(stand.HumanId, Now);
+            db.ApprovalStates.Add(state);
+            await db.SaveChangesAsync();
+        }
+
+        trigger.ClearReceivedCalls();
+        source.Result = new SourceEventResult(
+            [Ev("E2", Start.AddHours(1), End.AddHours(3)), Ev("E3", Start.AddHours(2), End.AddHours(2))], false, null);
+        await RunAsync(stand, source, trigger: trigger);
+
+        Assert.Equal(["EF-E1", "EF-E2"], (await RowsAsync(stand)).Select(r => r.RowKey).Order(StringComparer.Ordinal));
+        Assert.NotEqual(before, await CellsAsync(stand, "EF-E2"));
+        Assert.Equal(0, await JournalCountAsync(stand));
+        Assert.NotEmpty(trigger.ReceivedCalls());
+        Assert.Equal(
+            "cells=1,rowsWaitToAdd=1,rowsWaitToRemove=1",
+            await ScalarAsync($"SELECT STRING_AGG(Reason, N',') WITHIN GROUP (ORDER BY Reason) FROM wf.ApprovalEvent WHERE DocumentId = {stand.DocumentId} AND Action = 7"));
+        Assert.Equal(
+            (int)DocumentStatus.Submitted,
+            Convert.ToInt32(
+                await ScalarAsync(
+                    $"SELECT Status FROM wf.ApprovalState WHERE DocumentId = {stand.DocumentId} AND SheetDefId = {sheetDefId} AND PeriodKey = 202601"),
+                CultureInfo.InvariantCulture));
+
+        // Returned to work: the next run does what waited.
+        await using (var db = sql.CreateContext())
+        {
+            var state = await db.ApprovalStates.SingleAsync(s => s.DocumentId == stand.DocumentId && s.PeriodKey == 202601);
+            state.Reject(stand.HumanId, "again", Now.AddHours(1));
+            await db.SaveChangesAsync();
+        }
+
+        await RunAsync(stand, source, trigger: trigger);
+        Assert.Equal(["EF-E2", "EF-E3"], (await RowsAsync(stand)).Select(r => r.RowKey).Order(StringComparer.Ordinal));
+        Assert.Equal(1, await JournalCountAsync(stand));
     }
 
     [Fact]

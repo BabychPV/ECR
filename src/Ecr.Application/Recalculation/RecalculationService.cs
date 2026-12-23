@@ -1849,7 +1849,12 @@ public sealed class RecalculationService(
                         ChangedByUserId: SystemUserId,
 
                         // Сховище прапорця набору не читає (лише аудит нижче); «пізній», якщо пізній хоч один запис.
-                        item.Records.Any(r => isLateEdit(item.Target, r))))],
+                        item.Records.Any(r => isLateEdit(item.Target, r)))
+                    {
+                        // The rows keep their versions (above), so the documents that read this one learn about the new numbers
+                        // from the version of the instance. Only changed numbers get here.
+                        TouchesInstance = true,
+                    })],
             ct).ConfigureAwait(false);
 
         // ⛔ `DAT-02` п. 2: аудит пишеться рівно по `Records`, тобто по тому,

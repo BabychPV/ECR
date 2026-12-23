@@ -27,7 +27,7 @@ namespace Ecr.Infrastructure.Tests.Jobs;
 /// </remarks>
 [Trait(TestCategories.Stage, TestCategories.Stage5)]
 [Trait("Requirement", "D-577")]
-public sealed class EditAutoRecalculationQuartzReviewTests : IAsyncLifetime
+public sealed partial class EditAutoRecalculationQuartzReviewTests : IAsyncLifetime
 {
     private static readonly TimeSpan Safety = TimeSpan.FromSeconds(30);
 

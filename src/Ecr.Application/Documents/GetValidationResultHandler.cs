@@ -104,7 +104,10 @@ public sealed class GetValidationResultHandler(
         var narrowed = scope is not null && DocumentSheetVisibility.IsProjectNarrowed(scope.InPeriod(periodKey));
         // ✎ live b39 A: збережені тимчасові ворота ("документ перераховується") — лише кеш: рахуються наново (лише коли вони є в знімку).
         var gates = stored.Exists(Issues.SheetMonthState.IsTransientGate)
-            ? await Issues.SheetMonthState.LiveGatesAsync(sourceMonthGate, cascadeGate, documentId, periodKey.Value, ct).ConfigureAwait(false)
+            ? await Issues.SheetMonthState.LiveGatesAsync(
+                sourceMonthGate, cascadeGate, documentId, periodKey.Value, ct,
+                token => RecalculateDocumentHandler.MayRecalculateWholeAsync(access, profile, documentId, periodKey, token),
+                SourceDocumentNames.For(access, profile)).ConfigureAwait(false)
             : null;
         return Issues.SheetMonthState.Reconcile(
             stored, live, Issues.SheetMonthState.ValidationCache(validatedAt, freshness), revealChangedAt: !narrowed, gates);
@@ -154,6 +157,12 @@ public sealed class GetValidationResultHandler(
             .ConfigureAwait(false);
         await DocumentVisibility.RequireVisibleAsync(access, profile, documentId, Permission, ct).ConfigureAwait(false);
         months = await DocumentVisibility.VisiblePeriodsAsync(access, profile, documentId, months, ct).ConfigureAwait(false);
+
+        // The limits of each month ask for the version of that month: one query for all of them.
+        if (monthRouter is not null)
+        {
+            await monthRouter.PrimeDocumentsAsync(documentId, months, ct).ConfigureAwait(false);
+        }
 
         var runs = new List<(int Period, StoredValidationResult Stored)>(months.Count);
         foreach (var month in months)
@@ -238,7 +247,10 @@ public sealed class GetValidationResultHandler(
         // бачить — той самий фільтр, що й у `ValidateDocumentHandler`.
         var readable = stored.Count == 0
             ? null
-            : (await access.ReadScopeAsync(profile, documentId, ct).ConfigureAwait(false))?.InPeriod(periodKey);
+            : await MonthOwnerReadScope.InPeriodAsync(
+                    monthRouter, metadata, documentId, periodKey,
+                    await access.ReadScopeAsync(profile, documentId, ct).ConfigureAwait(false), ct)
+                .ConfigureAwait(false);
         // ⛔ Приховані помилки — одним знеособленим зауваженням
         // (`HiddenValidationIssues`), а не мовчки: інакше читач, чиї зауваження
         // всі під забороною, бачить «зауважень немає» при заблокованому поданні.

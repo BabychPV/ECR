@@ -1,7 +1,4 @@
-import { lazy, Suspense, useState, type ComponentProps, type JSX } from 'react';
-import type { ConfirmModal as ConfirmModalImpl } from '@/shared/ui/ConfirmModal';
-import type { ReasonModal as ReasonModalImpl } from '@/shared/ui/ReasonModal';
-import type { SourceImpactModal as SourceImpactModalImpl } from './SourceImpactModal';
+import { lazy, Suspense, useState, type ComponentType, type JSX } from 'react';
 
 /**
  * Confirmation dialogs for the document screen, loaded on the FIRST
@@ -16,14 +13,6 @@ import type { SourceImpactModal as SourceImpactModalImpl } from './SourceImpactM
  * ⛔ The wrappers are here, not in `shared/ui/**`: the dialogs themselves are there, and their static
  * import is needed by all the other pages, which pay for it in their own chunk.
  */
-const ConfirmModalChunk = lazy(async () => ({
-  default: (await import('@/shared/ui/ConfirmModal')).ConfirmModal,
-}));
-
-const ReasonModalChunk = lazy(async () => ({
-  default: (await import('@/shared/ui/ReasonModal')).ReasonModal,
-}));
-
 /** `true` from the first open and forever (until the owner unmounts). */
 function useEverOpened(opened: boolean): boolean {
   const [ever, setEver] = useState(opened);
@@ -44,43 +33,35 @@ function useEverOpened(opened: boolean): boolean {
  */
 function ignore(): void {}
 
-export function LazyConfirmModal(props: ComponentProps<typeof ConfirmModalImpl>): JSX.Element | null {
-  const mounted = useEverOpened(props.opened);
-  if (!mounted) return null;
-
-  return (
-    <Suspense fallback={null}>
-      <ConfirmModalChunk {...props} onConfirm={props.opened ? props.onConfirm : ignore} />
-    </Suspense>
-  );
+interface DialogProps {
+  readonly opened: boolean;
+  readonly onConfirm: (...args: never[]) => void;
 }
 
-export function LazyReasonModal(props: ComponentProps<typeof ReasonModalImpl>): JSX.Element | null {
-  const mounted = useEverOpened(props.opened);
-  if (!mounted) return null;
+/** One wrapper for every dialog here: the first open loads its chunk, a closed one does not confirm. */
+function lazyDialog<P extends DialogProps>(load: () => Promise<ComponentType<P>>): (props: P) => JSX.Element | null {
+  const Chunk = lazy(async () => ({ default: (await load()) as ComponentType<DialogProps> }));
 
-  return (
-    <Suspense fallback={null}>
-      <ReasonModalChunk {...props} onConfirm={props.opened ? props.onConfirm : ignore} />
-    </Suspense>
-  );
+  return function LazyDialog(props) {
+    if (!useEverOpened(props.opened)) return null;
+
+    return (
+      <Suspense fallback={null}>
+        <Chunk {...props} onConfirm={props.opened ? props.onConfirm : ignore} />
+      </Suspense>
+    );
+  };
 }
 
-const SourceImpactModalChunk = lazy(async () => ({
-  default: (await import('./SourceImpactModal')).SourceImpactModal,
-}));
+export const LazyConfirmModal = lazyDialog(async () => (await import('@/shared/ui/ConfirmModal')).ConfirmModal);
+
+export const LazyReasonModal = lazyDialog(async () => (await import('@/shared/ui/ReasonModal')).ReasonModal);
+
+/** The approval dialog with the list of what changed since the submission. */
+export const LazyApproveModal = lazyDialog(async () => (await import('./approveModalEntry')).loadApproveModal());
 
 /**
  * ✎ B80 N5 (D-554): the dialog for the impact of an action on a source on dependent documents — a separate chunk (budget `D-132`): needed only
  * when the server says there is an impact. A closed dialog does not confirm (B145), like the rest.
  */
-export function LazySourceImpactModal(props: ComponentProps<typeof SourceImpactModalImpl>): JSX.Element | null {
-  const mounted = useEverOpened(props.opened);
-  if (!mounted) return null;
-
-  return (
-    <Suspense fallback={null}>
-      <SourceImpactModalChunk {...props} onConfirm={props.opened ? props.onConfirm : ignore} />
-    </Suspense>
-  );
-}
+export const LazySourceImpactModal = lazyDialog(async () => (await import('./SourceImpactModal')).SourceImpactModal);

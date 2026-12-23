@@ -371,10 +371,16 @@ public sealed partial class DocumentPermitHistoryTests(SqlServerFixture sql)
 
         return new Scenario(
             document.DocumentId, instanceId, userName, user.Id, rowKey, permitColumnCode, dataColumnCode.ToString(),
-            midJan.Id, feb.Id, document.RowIds[0], document.ColumnDefIds[1]);
+            midJan.Id, feb.Id, document.RowIds[0], document.ColumnDefIds[1])
+        {
+            Document = document,
+        };
     }
 
     private sealed record Scenario(
         long DocumentId, long TableInstanceId, string UserName, int UserId, string RowKey, string PermitColumnCode,
-        string DataColumnCode, long MidJanId, long FebId, long RowId, int DataColumnId);
+        string DataColumnCode, long MidJanId, long FebId, long RowId, int DataColumnId)
+    {
+        public TestDocument? Document { get; init; }
+    }
 }

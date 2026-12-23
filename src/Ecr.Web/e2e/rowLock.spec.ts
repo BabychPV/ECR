@@ -1,4 +1,5 @@
 import { expect, test, type APIResponse, type Browser, type BrowserContext } from '@playwright/test';
+import { firstDataCell } from './gridCells';
 
 /**
  * B139 (B75 lane 2) проти РЕАЛЬНОГО сервера стенда (`tools/e2e-stand.ps1`, workflow `e2e-stand`, `-Grep rowLock`):
@@ -164,7 +165,7 @@ test.describe('rowLock: блокування рядків документа н�
       const page = await admin.newPage();
       await page.goto(`/documents/${DocumentId}?periodKey=${PeriodKey}`);
       const grid = page.locator('revo-grid').first();
-      const firstCell = grid.locator('revogr-data .rgCell').first();
+      const firstCell = firstDataCell(grid);
       await expect(firstCell, 'рядки сітки не завантажилися').toBeVisible({ timeout: 60_000 });
 
       const lockButton = page.locator('[data-row-lock-open]').first();
@@ -307,7 +308,7 @@ test.describe('rowLock: блокування рядків документа н�
       const page = await operator.newPage();
       await page.goto(`/documents/${DocumentId}?periodKey=${PeriodKey}`);
       const grid = page.locator('revo-grid').first();
-      const firstCell = grid.locator('revogr-data .rgCell').first();
+      const firstCell = firstDataCell(grid);
       await expect(firstCell, 'рядки сітки не завантажилися').toBeVisible({ timeout: 60_000 });
       await expect(page.locator('[data-row-lock-open]'), 'не власник без права бачить «Lock rows…»').toHaveCount(0);
 

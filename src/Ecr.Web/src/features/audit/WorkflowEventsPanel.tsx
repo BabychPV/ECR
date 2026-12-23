@@ -19,11 +19,12 @@ import { useDebouncedFilter } from '@/shared/ui/useDebouncedFilter';
 import { useUrlNumber, useUrlState } from '@/shared/ui/useUrlState';
 import { t } from '@/shared/i18n';
 import { formatPeriodKey } from '@/shared/format';
+import { sourceRefreshText } from '@/features/workflow/sourceRefresh';
 import { humanizeIdentifier } from './auditLabels';
 import './auditTable.css';
 
 /** Approval journal actions — the same values that `wf.ApprovalEvent.Action` writes. */
-const WorkflowActions = ['Submit', 'Approve', 'ApproveStep', 'Reject', 'Reopen', 'Recall'] as const;
+const WorkflowActions = ['Submit', 'Approve', 'ApproveStep', 'Reject', 'Reopen', 'Recall', 'SourceRefreshed'] as const;
 
 /** Comment length in a cell: the rest is in `title` (full text) and in the CSV. */
 export const CommentCellMaxChars = 140;
@@ -44,9 +45,16 @@ export function workflowActionLabel(action: string): string {
       return t('audit.workflowAction.Reopen');
     case 'Recall':
       return t('audit.workflowAction.Recall');
+    case 'SourceRefreshed':
+      return t('workflow.eventAction.SourceRefreshed');
     default:
       return humanizeIdentifier(action);
   }
+}
+
+/** The comment of a person; for source data after the submission — what came, in words. */
+function commentText(event: WorkflowEventPage['items'][number]): string | null {
+  return event.action === 'SourceRefreshed' ? sourceRefreshText(event.comment) : (event.comment ?? null);
 }
 
 /** Comment for a cell: plain text truncated with «…»; the full one is in `title`. */
@@ -185,12 +193,12 @@ export function WorkflowEventsPanel({ from, to }: { from: string; to: string }):
                         {formatPeriodKey(event.periodKey) || String(event.periodKey)}
                       </Text>
                     </Table.Td>
-                    <Table.Td title={event.comment ?? undefined} data-audit-comment="">
-                      {event.comment === null || event.comment === undefined ? (
+                    <Table.Td title={commentText(event) ?? undefined} data-audit-comment="">
+                      {commentText(event) === null ? (
                         '—'
                       ) : (
                         <Text size="sm" style={{ wordBreak: 'break-word' }}>
-                          {clippedComment(event.comment)}
+                          {clippedComment(commentText(event) ?? '')}
                         </Text>
                       )}
                     </Table.Td>

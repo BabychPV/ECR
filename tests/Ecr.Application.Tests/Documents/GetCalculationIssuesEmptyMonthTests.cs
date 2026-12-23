@@ -75,8 +75,8 @@ public sealed class GetCalculationIssuesEmptyMonthTests
         var access = Substitute.For<IAccessDecisionService>();
         access.BuildProfileAsync(9, Arg.Any<CancellationToken>()).Returns(profile);
         access.CanReadDocumentAsync(Arg.Any<AccessProfile>(), Document, Arg.Any<CancellationToken>()).Returns(EditDecision.Allow());
-        access.CanReadDocumentAsync(Arg.Any<AccessProfile>(), Source, Arg.Any<CancellationToken>())
-              .Returns(sourceVisible ? EditDecision.Allow() : EditDecision.Deny(EditDenyReason.NoGrant));
+        access.CanReadDocumentsAsync(Arg.Any<AccessProfile>(), Arg.Any<IReadOnlyCollection<long>>(), Arg.Any<CancellationToken>())
+              .Returns(new Dictionary<long, EditDecision> { [Source] = sourceVisible ? EditDecision.Allow() : EditDecision.Deny(EditDenyReason.NoGrant) });
         access.ReadScopeAsync(Arg.Any<AccessProfile>(), Document, Arg.Any<CancellationToken>())
               .Returns(call => DocumentReadScope.For(call.Arg<AccessProfile>(), AccessBuilder.ProjectId, snapshot));
 

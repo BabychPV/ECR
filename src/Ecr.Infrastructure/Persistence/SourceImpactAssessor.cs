@@ -147,7 +147,7 @@ internal sealed partial class SourceImpactAssessor(
             {
                 var routed = await Jobs.SourceCascadeRouting
                     .ConsumersAsync(
-                        snapshot, impact, binding.EdgeKey, year, month, onCycle: null, ct, anyPeriodState: true,
+                        snapshot, impact, binding.EdgeKey, year, month, onCycle: null, ct,
                         sourceProjectId: source.ProjectId)
                     .ConfigureAwait(false);
                 foreach (var (consumer, row) in routed.SelectMany(r => r.Rows.Select(row => (r, row))))
@@ -401,17 +401,38 @@ internal sealed partial class SourceImpactAssessor(
             .Where(p => projectIds.Contains(p.ProjectId) && periodKeys.Contains(p.PeriodKeyValue))
             .Select(p => new { p.ProjectId, p.PeriodKeyValue, p.State })
             .ToDictionaryAsync(p => (p.ProjectId, p.PeriodKeyValue), p => p.State, ct).ConfigureAwait(false);
-        var versions = (await (
-                    from i in db.TableInstances.AsNoTracking()
-                    where documentIds.Contains(i.DocumentId) && periodKeys.Contains(i.PeriodKeyValue) && i.SheetCopyId == null
-                    join d in db.Documents.AsNoTracking() on i.DocumentId equals d.Id
-                    from pv in db.TemplateVersions.AsNoTracking()
-                    where pv.Id == (d.TemplateId == null ? EcrDbContext.VersionOf(d.ProjectId, i.PeriodKeyValue) : EcrDbContext.TemplateVersionOf(d.ProjectId, d.TemplateId.Value, i.PeriodKeyValue))
-                    select new { i.DocumentId, i.PeriodKeyValue, VersionId = pv.Id, pv.TemplateId })
-                .Distinct()
-                .ToListAsync(ct).ConfigureAwait(false))
-            .GroupBy(v => (v.DocumentId, v.PeriodKeyValue))
-            .ToDictionary(g => g.Key, g => g.First());
+        // The months in which a document has tables, and their versions asked once per project, template and month. The months come from the
+        // tables, not from the calendar: a later reader is also found by its tables alone.
+        var instances = db.TableInstances.AsNoTracking()
+            .Where(i => documentIds.Contains(i.DocumentId) && periodKeys.Contains(i.PeriodKeyValue) && i.SheetCopyId == null);
+        var withTables = await instances
+            .Select(i => new { i.DocumentId, i.PeriodKeyValue })
+            .Distinct()
+            .ToListAsync(ct).ConfigureAwait(false);
+        var versionOfMonth = await MonthTemplateVersions.FindAsync(
+                db,
+                from i in instances
+                join d in db.Documents.AsNoTracking() on i.DocumentId equals d.Id
+                select new ProjectTemplateMonth { ProjectId = d.ProjectId, TemplateId = d.TemplateId, PeriodKey = i.PeriodKeyValue },
+                ct)
+            .ConfigureAwait(false);
+        var foundVersionIds = versionOfMonth.Values.OfType<int>().Distinct().ToList();
+        var templateOfVersion = await db.TemplateVersions.AsNoTracking()
+            .Where(v => foundVersionIds.Contains(v.Id))
+            .Select(v => new { v.Id, v.TemplateId })
+            .ToDictionaryAsync(v => v.Id, v => v.TemplateId, ct).ConfigureAwait(false);
+        var versions = new Dictionary<(long DocumentId, int PeriodKey), (int VersionId, int TemplateId)>();
+        foreach (var month in withTables)
+        {
+            // A month without a version is not listed, as before.
+            if (facts.TryGetValue(month.DocumentId, out var owner)
+                && versionOfMonth.GetValueOrDefault((owner.ProjectId, owner.TemplateId, month.PeriodKeyValue)) is { } versionId
+                && templateOfVersion.TryGetValue(versionId, out var versionTemplateId))
+            {
+                versions[(month.DocumentId, month.PeriodKeyValue)] = (versionId, versionTemplateId);
+            }
+        }
+
         var (minKey, maxKey) = (periodKeys.Min(), periodKeys.Max());
         var approvedStates = (await (
                     from st in db.ApprovalStates.AsNoTracking()

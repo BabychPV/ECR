@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { firstDataCell } from './gridCells';
 
 /**
  * T4-02 (P1): Ctrl+V мовчки не вставляє після відкриття/закриття редактора
@@ -27,7 +28,7 @@ test.describe('Вставка після редактора комірки (T4-0
     await page.keyboard.press('Enter');
     await page.waitForURL((url) => !url.pathname.startsWith('/login'), { timeout: 30_000 });
     await page.goto(`/documents/${DocumentId}?periodKey=${PeriodKey}`);
-    await expect(page.locator('revo-grid').first().locator('revogr-data .rgCell').first()).toBeVisible({
+    await expect(firstDataCell(page.locator('revo-grid').first())).toBeVisible({
       timeout: 30_000,
     });
   }

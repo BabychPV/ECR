@@ -186,6 +186,70 @@ public sealed class DbJobQueueOrderTests(SqlServerFixture sql) : DbJobQueueTests
     }
 
     /// <summary>
+    /// fx-recalc-yield-reclaim-gap: two workers, long presses of two people, and other people press all the time. A long press that
+    /// gave up its slot gets the next free one, before everybody who came later, although the other long press still runs: a press is
+    /// claimed under the whole ceiling, never under the smaller one of system jobs. So it advances one month per other press.
+    /// </summary>
+    /// <remarks>MUTATIONS: the passes for presses use the ceiling of system jobs - red (nobody is claimed while one press runs); a
+    /// press between its steps is not claimed in the pass for presses - red.</remarks>
+    [Fact]
+    public async Task Long_press_gets_the_next_free_slot_after_the_one_it_gave_way_to()
+    {
+        const int months = 12;
+        await InsertAsync(1, "long", "{}", waitedSeconds: 5, userId: 7);
+        await InsertAsync(1, "other-long", "{}", waitedSeconds: 4, userId: 8);
+        await using var host = CeilingHost(ceiling: 2);
+        var press = await ClaimedAsync(host, "long");
+        await ClaimedAsync(host, "other-long");   // keeps its slot to the end of the test
+
+        for (var month = 1; month <= months; month++)
+        {
+            await InsertAsync(1, "small", "{}", waitedSeconds: 0, userId: 100 + month);
+            await Task.Delay(5);   // the rule lets a person wait one millisecond; a slower machine only waits longer
+            await EndMonthAsync(host, press, Started);
+            var small = await ClaimedAsync(host, "small");
+            Assert.Null(await ClaimAsync(host));   // both slots are taken
+
+            // Somebody else presses before the slot is free again: he came later than the long press.
+            await InsertAsync(1, "small", "{}", waitedSeconds: 0, userId: 200 + month);
+            Assert.True(await host.Queue.CompleteAsync(small.Claim, CancellationToken.None));
+            press = await ClaimedAsync(host, "long");
+
+            await EndMonthAsync(host, press, Started);
+            small = await ClaimedAsync(host, "small");
+            Assert.True(await host.Queue.CompleteAsync(small.Claim, CancellationToken.None));
+            press = await ClaimedAsync(host, "long");
+        }
+    }
+
+    /// <summary>
+    /// Two long presses of ONE person do not take both slots from the others: while one runs, people who press later go before the
+    /// other. It waits no longer than the running one's month: then that one gives up its slot and stands behind it.
+    /// </summary>
+    [Fact]
+    public async Task Second_long_press_of_a_person_waits_at_most_for_the_month_of_his_first()
+    {
+        await InsertAsync(1, "long", "{}", waitedSeconds: 5, userId: 7);
+        await InsertAsync(1, "own-long", "{}", waitedSeconds: 4, userId: 7);
+        await using var host = CeilingHost(ceiling: 2);
+        var press = await ClaimedAsync(host, "long");
+        var own = await ClaimedAsync(host, "own-long");
+        await InsertAsync(1, "small", "{}", waitedSeconds: 0, userId: 101);
+        await Task.Delay(5);
+        await EndMonthAsync(host, press, Started);
+        for (var other = 0; other < 3; other++)
+        {
+            var small = await ClaimedAsync(host, "small");
+            await InsertAsync(1, "small", "{}", waitedSeconds: 0, userId: 102 + other);
+            Assert.True(await host.Queue.CompleteAsync(small.Claim, CancellationToken.None));
+        }
+
+        await ClaimedAsync(host, "small");
+        await EndMonthAsync(host, own, Started);
+        await ClaimedAsync(host, "long");
+    }
+
+    /// <summary>
     /// Review N2: places kept for interactive work are not taken by cascades of a person's edit - a press starts at once; only the
     /// recalculation after an own edit may use them, as before.
     /// </summary>
@@ -226,6 +290,15 @@ public sealed class DbJobQueueOrderTests(SqlServerFixture sql) : DbJobQueueTests
         }
 
         return false;
+    }
+
+    /// <summary>Claims once: it must be the job with this name.</summary>
+    private static async Task<ClaimedJob> ClaimedAsync(Host host, string name)
+    {
+        var job = await ClaimAsync(host);
+        Assert.True(job is not null, $"{name}: nothing was claimed although a slot is free");
+        Assert.StartsWith(name + "-", job.Claim.JobId, StringComparison.Ordinal);
+        return job;
     }
 
     private static Task<ClaimedJob?> ClaimAsync(Host host)

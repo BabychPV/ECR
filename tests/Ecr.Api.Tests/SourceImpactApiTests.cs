@@ -13,6 +13,7 @@ using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.Entities.Workflow;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace Ecr.Api.Tests;
@@ -29,7 +30,7 @@ namespace Ecr.Api.Tests;
 /// (<c>group.All(...)</c> → <c>true</c>) → червоніє «незатверджений Land не вимагає підтвердження».
 /// </remarks>
 [Collection("SqlServer")]
-public sealed class SourceImpactApiTests(SqlServerFixture sql) : IAsyncLifetime
+public sealed partial class SourceImpactApiTests(SqlServerFixture sql) : IAsyncLifetime
 {
     private readonly List<int> ownerScoped = [];
 
@@ -483,6 +484,58 @@ public sealed class SourceImpactApiTests(SqlServerFixture sql) : IAsyncLifetime
             $"SELECT DetailsJson AS Value FROM aud.SecurityEvent WHERE EventType = 'ApprovedDependentsRecalculationRequested'")
             .ToListAsync().ConfigureAwait(true);
         Assert.DoesNotContain(rows, r => r.Contains(needle, StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// "Check", the stored result of it (one month and the year view) and Issues follow one rule: a reader of the source document gets
+    /// its key, another reader only the month. The check of the first person doesn't decide what the second one gets.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "source-month-names")]
+    public async Task A_finding_about_a_source_month_follows_the_rule_of_Issues(bool sourceVisible)
+    {
+        var s = await ArrangeAsync(DocumentSourcePolicy.Warn, sourceApproved: false, landApproved: false, sourceVisible: sourceVisible)
+            .ConfigureAwait(true);
+        string key;
+        await using (var db = sql.CreateContext())
+        {
+            key = $"SRC-{Guid.NewGuid():N}";
+            await db.Documents.Where(d => d.Id == s.World.Source.DocumentId)
+                .ExecuteUpdateAsync(d => d.SetProperty(x => x.BusinessKey, key)).ConfigureAwait(true);
+        }
+
+        using var app = new EcrApiFactory(sql);
+        using var client = await SignedInAsync(app, s.User).ConfigureAwait(true);
+        var expected = "err.ECR-SUB-4221.sourceMonthNotApproved" + (sourceVisible ? string.Empty : "Hidden");
+        var document = string.Create(CultureInfo.InvariantCulture, $"/api/v1/documents/{s.World.Land.DocumentId}");
+
+        using var check = await client.PostAsJsonAsync(new Uri($"{document}/validate", UriKind.Relative), new { periodKey = March }).ConfigureAwait(true);
+        await AssertAnswerAsync(check).ConfigureAwait(true);
+
+        // The background check stores its result for every reader.
+        using (var scope = app.Services.CreateScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<Ecr.Application.Documents.ValidateDocumentHandler>()
+                .RevalidateAsSystemAsync(s.World.Land.DocumentId, new PeriodKey(March), CancellationToken.None).ConfigureAwait(true);
+        }
+
+        foreach (var view in new[] { string.Empty, "&year=true" })
+        {
+            using var read = await client.GetAsync(
+                new Uri(string.Create(CultureInfo.InvariantCulture, $"{document}/validation?periodKey={March}{view}"), UriKind.Relative)).ConfigureAwait(true);
+            await AssertAnswerAsync(read).ConfigureAwait(true);
+        }
+
+        async Task AssertAnswerAsync(HttpResponseMessage response)
+        {
+            var body = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+            Assert.True(response.StatusCode == HttpStatusCode.OK, $"{response.StatusCode}: {body}\n{app.ErrorsText}");
+            Assert.Contains($"\"{expected}\"", body, StringComparison.Ordinal);
+            Assert.True(sourceVisible || !body.Contains(key, StringComparison.Ordinal), body);
+        }
     }
 
     /// <summary>
