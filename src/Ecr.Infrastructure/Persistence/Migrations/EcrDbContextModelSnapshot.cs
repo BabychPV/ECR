@@ -2270,6 +2270,10 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                     b.Property<int>("Ordinal")
                         .HasColumnType("int");
 
+                    b.Property<string>("SystemRole")
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
                     b.Property<int>("TemplateVersionId")
                         .HasColumnType("int");
 
@@ -2281,6 +2285,11 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                     b.HasIndex("TemplateVersionId", "Code")
                         .IsUnique()
                         .HasDatabaseName("UQ_HeaderFieldDef");
+
+                    b.HasIndex("TemplateVersionId", "SystemRole")
+                        .IsUnique()
+                        .HasDatabaseName("UX_HeaderFieldDef_SystemRole")
+                        .HasFilter("[SystemRole] IS NOT NULL AND [IsDeleted] = 0");
 
                     b.ToTable("HeaderFieldDef", "cfg", t =>
                         {

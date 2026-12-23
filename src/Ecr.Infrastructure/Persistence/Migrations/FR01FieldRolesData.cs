@@ -27,6 +27,32 @@ public static class FieldRolesMigrationSql
                                    WHERE o.RegistryDefId = f.RegistryDefId AND o.SystemRole = v.Role);');
         """;
 
+    /// <summary>
+    /// Roles of registry fields and of the document header. Every registry with the known code gets the role, because until now
+    /// every registry with that code was read: results stay the same.
+    /// </summary>
+    public const string FillRegistryAndHeaderRoles = """
+        EXEC(N'UPDATE f
+                  SET f.SystemRole = N''substance.code''
+                 FROM cfg.RegistryFieldDef AS f
+                WHERE f.Code = N''SUBSTANCE_CODE'' AND f.DataType IN (0, 1, 2) AND f.SystemRole IS NULL
+                  AND NOT EXISTS (SELECT 1 FROM cfg.RegistryFieldDef AS o
+                                   WHERE o.RegistryDefId = f.RegistryDefId AND o.SystemRole = N''substance.code'');
+               UPDATE f
+                  SET f.SystemRole = N''nae.code''
+                 FROM cfg.RegistryFieldDef AS f
+                WHERE f.Code = N''NaeCode'' AND f.DataType = 0 AND f.SystemRole IS NULL
+                  AND NOT EXISTS (SELECT 1 FROM cfg.RegistryFieldDef AS o
+                                   WHERE o.RegistryDefId = f.RegistryDefId AND o.SystemRole = N''nae.code'');
+               UPDATE h
+                  SET h.SystemRole = N''document.facility''
+                 FROM cfg.HeaderFieldDef AS h
+                WHERE h.Code = N''Facility'' AND h.DataType IN (0, 5) AND h.IsDeleted = 0 AND h.SystemRole IS NULL
+                  AND NOT EXISTS (SELECT 1 FROM cfg.HeaderFieldDef AS o
+                                   WHERE o.TemplateVersionId = h.TemplateVersionId AND o.SystemRole = N''document.facility''
+                                     AND o.IsDeleted = 0);');
+        """;
+
     /// <summary>Upgrade log: published types without a role the application needs. Never an error: the upgrade goes on.</summary>
     public const string ReportMissingPermitRoles = """
         EXEC(N'DECLARE @missing nvarchar(max) = STUFF((

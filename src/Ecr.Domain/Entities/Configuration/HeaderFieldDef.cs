@@ -67,6 +67,25 @@ public sealed class HeaderFieldDef : Entity<int>
     /// <summary>Позиція поля в шапці.</summary>
     public void Reorder(int ordinal) => Ordinal = ordinal;
 
+    /// <summary>
+    /// ✎ integ-registry-field-roles (людина 22.12, без зашитих кодів): системна роль поля (<c>document.facility</c>) — за нею
+    /// застосунок знаходить поле, код якого задає шаблон. <c>null</c> — звичайне поле. Роль унікальна в межах версії.
+    /// </summary>
+    public string? SystemRole { get; private set; }
+
+    /// <summary>Призначає системну роль (<c>null</c> — зняти).</summary>
+    /// <param name="role">Роль.</param>
+    /// <exception cref="ArgumentOutOfRangeException">Порожня або довша за 64 символи.</exception>
+    public void AssignSystemRole(string? role)
+    {
+        if (role is not null && (string.IsNullOrWhiteSpace(role) || role.Length > 64))
+        {
+            throw new ArgumentOutOfRangeException(nameof(role), role, "Системна роль поля — 1..64 символи.");
+        }
+
+        SystemRole = role;
+    }
+
     /// <summary>Обов'язковість заповнення.</summary>
     public void SetRequired(bool required) => IsRequired = required;
 

@@ -65,6 +65,32 @@ public sealed class FR01FieldRolesMigrationTests(SqlServerFixture sql)
 
     [Fact]
     [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "integ-registry-field-roles")]
+    public async Task Substance_and_nae_fields_get_their_roles_by_code_and_type()
+    {
+        await using var database = await OwnDatabaseBeforeMigrationAsync();
+        var cs = database.ConnectionString;
+        await ExecuteAsync(cs, """
+            INSERT INTO cfg.RegistryDef (Code, NameL10n, IsTemporal, SourceKind, DefinitionVersion, IsActive)
+            VALUES (N'SUBST', N'{"en":"S"}', 0, 0, 1, 1), (N'TREE', N'{"en":"T"}', 0, 0, 1, 1);
+            INSERT INTO cfg.RegistryFieldDef (RegistryDefId, Code, NameL10n, DataType, Ordinal)
+            SELECT d.Id, v.Field, N'{"en":"x"}', v.DataType, v.Ordinal
+              FROM (VALUES (N'SUBST', N'SUBSTANCE_CODE', 2, 1), (N'SUBST', N'NaeCode', 2, 2),
+                           (N'TREE', N'NaeCode', 0, 1), (N'TREE', N'Other', 0, 2)) AS v (Registry, Field, DataType, Ordinal)
+              JOIN cfg.RegistryDef AS d ON d.Code = v.Registry;
+            """);
+
+        await MigrateAsync(cs, UnderTest);
+
+        Assert.Equal("SUBST.SUBSTANCE_CODE=substance.code; TREE.NaeCode=nae.code", await ScalarAsync<string>(cs, """
+            SELECT STRING_AGG(CONCAT(d.Code, N'.', f.Code, N'=', f.SystemRole), N'; ') WITHIN GROUP (ORDER BY d.Code, f.Code)
+              FROM cfg.RegistryFieldDef AS f JOIN cfg.RegistryDef AS d ON d.Id = f.RegistryDefId
+             WHERE d.Code IN (N'SUBST', N'TREE') AND f.SystemRole IS NOT NULL
+            """));
+    }
+
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "integ-permit-field-roles")]
     public async Task Idempotent_script_twice_gives_the_same_roles()
     {
