@@ -73,6 +73,9 @@ public sealed class MonthRoutedCellStore(
     /// <summary>Year prefetches made (tests: a plain session never prefetches the year).</summary>
     internal int OwnerYearPrefetches { get; private set; }
 
+    /// <summary>PR5 part 2: owner-read sessions started from depth 0 — each one begins with an empty owner cache (tests).</summary>
+    internal int OwnerSessionStarts { get; private set; }
+
     // PR3 review: open year sessions (multi-period passes); a plain session inside one keeps the year mode.
     private int _yearSessions;
 
@@ -86,6 +89,11 @@ public sealed class MonthRoutedCellStore(
     /// <inheritdoc />
     public IDisposable BeginOwnerReadSession(bool prefetchYear)
     {
+        if (_sessionDepth == 0)
+        {
+            OwnerSessionStarts++;
+        }
+
         _sessionDepth++;
         if (prefetchYear)
         {

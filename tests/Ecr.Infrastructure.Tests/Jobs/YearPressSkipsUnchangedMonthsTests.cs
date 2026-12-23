@@ -972,7 +972,42 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests(SqlServerFixture 
             Substitute.For<ICurrentUser>(),
             clock);
 
-    private static RecalculationService FormulaService()
+    /// <summary>PR5 part 2: owner-read sessions opened from depth 0 (an outer session keeps the owner cache of the inner ones).</summary>
+    private int _outerOwnerSessions;
+
+    private int _ownerSessionDepth;
+
+    /// <summary>A cell store that only counts owner-read sessions started from depth 0 (each starts with an empty owner cache).</summary>
+    private ICellStore OwnerSessions
+    {
+        get
+        {
+            var store = Substitute.For<ICellStore, IOwnerReadSession>();
+            ((IOwnerReadSession)store).BeginOwnerReadSession(Arg.Any<bool>()).Returns(_ =>
+            {
+                if (_ownerSessionDepth++ == 0)
+                {
+                    _outerOwnerSessions++;
+                }
+
+                return new OwnerSessionEnd(() => _ownerSessionDepth--);
+            });
+            return store;
+        }
+    }
+
+    private sealed class OwnerSessionEnd(Action end) : IDisposable
+    {
+        private Action? _end = end;
+
+        public void Dispose()
+        {
+            _end?.Invoke();
+            _end = null;
+        }
+    }
+
+    private RecalculationService FormulaService()
     {
         var rows = Substitute.For<IRowStore>();
         rows.GetTableInstancesAsync(Arg.Any<long>(), Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>())
@@ -986,7 +1021,7 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests(SqlServerFixture 
             .Returns(new Dictionary<string, ExpressionValue>());
 
         return new(
-            Substitute.For<ICellStore>(),
+            OwnerSessions,
             rows,
             Substitute.For<IPeriodStore>(),
             Substitute.For<IMetadataCache>(),
