@@ -242,7 +242,7 @@ public sealed record GuardedOverwriteItem(
 
 /// <summary>Подана або затверджена пара «аркуш × період» у звіті переносу (LP-32).</summary>
 /// <param name="DocumentId">Документ проєкту.</param>
-/// <param name="SheetCode">Код аркуша вихідної версії; копія — з номером: <c>GAS (2)</c>.</param>
+/// <param name="SheetCode">Sheet code of the source version; a copy of the sheet has its number: <c>GAS (2)</c>.</param>
 /// <param name="PeriodKey">Період.</param>
 /// <param name="Status"><c>Submitted</c> або <c>Approved</c>.</param>
 /// <param name="Affected"><c>true</c> — перенос зачепив би цей аркуш (відмова); <c>false</c> — переноситься без змін.</param>
