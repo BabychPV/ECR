@@ -82,27 +82,37 @@ public sealed partial class UnlockedMonthRecalculation(
     private static async Task<List<RunRow>> RunsAsync(EcrDbContext db, UnlockedMonths scope, CancellationToken ct)
     {
         static string Runs(string columns, string document) => $$"""
-            SELECT r.DocumentId, r.PeriodKey, r.StartedAt, {{FullCalculation.Since("r")}} AS CalculatedAt
-              FROM doc.Period AS p
-              JOIN calc.CalculationRun AS r WITH (FORCESEEK(UX_CalculationRun_Current ({{columns}})))
-                ON r.ProjectId = p.ProjectId AND r.PeriodKey = p.PeriodKey{{document}}
-             WHERE p.ProjectId = {0} AND r.Status = 'Current'
-               AND ({1} IS NULL OR p.PeriodKey IN (SELECT CAST(k.[value] AS int) FROM OPENJSON({1}) AS k))
+            SELECT TOP (2147483647) c.DocumentId, c.StartedAt, {{FullCalculation.Since("c")}} AS CalculatedAt
+              FROM calc.CalculationRun AS c WITH (FORCESEEK(UX_CalculationRun_Current ({{columns}})))
+             WHERE c.ProjectId = {0} AND c.PeriodKey = p.PeriodKey AND c.Status = 'Current'{{document}}
             """;
 
         const string Document = "ProjectId, PeriodKey, DocumentId";
-        var text = scope.DocumentId is null
+        var ofMonth = scope.DocumentId is null
             ? Runs("ProjectId, PeriodKey", "")
-            : $"{Runs(Document, " AND r.DocumentId = {2}")}\nUNION ALL\n{Runs(Document, " AND r.DocumentId IS NULL")}";
-        return await db.Database
-            .SqlQuery<RunRow>(FormattableStringFactory.Create(text + "\nOPTION (RECOMPILE)", scope.ProjectId, Periods(scope), scope.DocumentId))
+            : $"{Runs(Document, " AND c.DocumentId = {2}")}\nUNION ALL\n{Runs(Document, " AND c.DocumentId IS NULL")}";
+        var runs = await db.Database
+            .SqlQuery<RunRow>(FormattableStringFactory.Create($$"""
+                SELECT r.DocumentId, p.PeriodKey, r.StartedAt, r.CalculatedAt
+                  FROM doc.Period AS p
+                 CROSS APPLY ({{ofMonth}}) AS r
+                 WHERE p.ProjectId = {0}
+                   AND ({1} IS NULL OR p.PeriodKey IN (SELECT CAST(k.[value] AS int) FROM OPENJSON({1}) AS k))
+                OPTION (RECOMPILE)
+                """, scope.ProjectId, Periods(scope), scope.DocumentId))
             .ToListAsync(ct)
             .ConfigureAwait(false);
+        return runs.ConvertAll(r => r with
+        {
+            StartedAt = DateTime.SpecifyKind(r.StartedAt, DateTimeKind.Utc),
+            CalculatedAt = r.CalculatedAt is { } at ? DateTime.SpecifyKind(at, DateTimeKind.Utc) : null,
+        });
     }
 
     /// <summary>The months of the documents with a table that a migration changed.</summary>
     private static async Task<List<MigratedRow>> MigratedAsync(EcrDbContext db, UnlockedMonths scope, CancellationToken ct)
-        => await db.Database
+    {
+        var months = await db.Database
             .SqlQuery<MigratedRow>($"""
                 SELECT ti.DocumentId, ti.PeriodKey, MAX(ti.ModifiedAt) AS MigratedAt,
                        MAX(CASE WHEN t.SheetDefId = {scope.Returned?.SheetDefId} THEN ti.ModifiedAt END) AS ReturnedSheetMigratedAt
@@ -120,6 +130,12 @@ public sealed partial class UnlockedMonthRecalculation(
                 """)
             .ToListAsync(ct)
             .ConfigureAwait(false);
+        return months.ConvertAll(m => m with
+        {
+            MigratedAt = DateTime.SpecifyKind(m.MigratedAt, DateTimeKind.Utc),
+            ReturnedSheetMigratedAt = m.ReturnedSheetMigratedAt is { } at ? DateTime.SpecifyKind(at, DateTimeKind.Utc) : null,
+        });
+    }
 
     private static string? Periods(UnlockedMonths scope) => scope.PeriodKeys is null ? null : JsonSerializer.Serialize(scope.PeriodKeys);
 
