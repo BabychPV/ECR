@@ -193,7 +193,7 @@ public sealed class CanReadDocumentsBatchTests(SqlServerFixture sql) : IDisposab
         return role.Id;
     }
 
-    private static Task SetModeAsync(EcrDbContext db, TestDocument document, DocumentAccessMode mode)
+    private static Task<int> SetModeAsync(EcrDbContext db, TestDocument document, DocumentAccessMode mode)
         => db.Projects.Where(p => p.Id == document.ProjectId).ExecuteUpdateAsync(p => p.SetProperty(x => x.DocumentAccessMode, mode));
 
     /// <summary>Other tests of the shared database expect the usual mode.</summary>
