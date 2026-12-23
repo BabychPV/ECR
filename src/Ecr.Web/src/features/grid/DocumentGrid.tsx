@@ -270,6 +270,7 @@ import {
   type CellNavigationRequest,
 } from './cellNavigation';
 import { GridFormulaBar } from './GridFormulaBar';
+import { useFirstRowsGuard } from './firstRowsGuard';
 import { GridStatusBar } from './GridStatusBar';
 import { useOutOfWindowMarks } from './outOfWindowMarks';
 import {
@@ -1317,6 +1318,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
    */
   const firstRows = data === undefined && slice.isPending && head.data !== undefined && head.data.totalRows > head.data.slice.rows.length ? head.data : null;
   const drawn = data ?? firstRows?.slice;
+  const refuseOnFirstRows = useCallback(() => showWarning(t('grid.firstRowsWait')), []);
 
   /**
    * Highlighted navigation target from a remark (`FR-5.6`).
@@ -1775,10 +1777,11 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   const onHeaderSort = useCallback(
     (event: { detail?: { prop?: unknown } }) => {
       const prop = event.detail?.prop;
+      if (fullSlice === undefined) refuseOnFirstRows();
       if (typeof prop !== 'string' || fullSlice?.columns.some((column) => column.code === prop) !== true) return;
       setTableQuery({ ...tableQuery, sort: nextSort(tableQuery.sort, prop, headerShift.current) });
     },
-    [fullSlice, tableQuery, setTableQuery],
+    [fullSlice, tableQuery, setTableQuery, refuseOnFirstRows],
   );
   const focusGrid = useCallback(() => {
     document.activeElement?.closest('[data-grid-toolbar], [data-tq-rows]')?.parentElement?.querySelector<HTMLElement>('revo-grid')?.focus();
@@ -2644,6 +2647,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
    */
   const onBeforeEdit = useCallback(
     (event: { detail: unknown; preventDefault: () => void }) => {
+      if (data === undefined) event.preventDefault();
       if (data === undefined || readOnly) return;
 
       const detail = event.detail as
@@ -2782,6 +2786,11 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
    */
   const onBeforeRangeEdit = useCallback(
     (event: { detail: unknown; preventDefault: () => void }) => {
+      // Filling by dragging has no key: on the first rows it is refused here.
+      if (data === undefined) {
+        event.preventDefault();
+        refuseOnFirstRows();
+      }
       if (data === undefined || readOnly || !isRangeEdit(event.detail)) return;
 
       const detail = event.detail;
@@ -2828,7 +2837,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
 
       proceed();
     },
-    [data, readOnly, applyRangeEdit, tableInstanceId, periodKey],
+    [data, readOnly, applyRangeEdit, tableInstanceId, periodKey, refuseOnFirstRows],
   );
 
   const onConfirmBatch = useCallback(() => {
@@ -3202,6 +3211,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
 
   const gridListenersCleanup = useRef<(() => void)[]>([]);
   const gridContainer = useRef<HTMLDivElement | null>(null);
+  useFirstRowsGuard(firstRows !== null, gridContainer, refuseOnFirstRows);
 
   // AN-39/L8-16: a paste 70-250 ms after Enter (macro, scanner) landed in the PREVIOUS cell -
   // focus had not moved yet. Here it is deferred until the end of the commit window (`keyCommitGate`); the buffer
