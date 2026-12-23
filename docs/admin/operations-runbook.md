@@ -548,6 +548,7 @@ IF @@ROWCOUNT = 0
 | `Sources:DeleteRetentionDays` | ні | `30` | Ціле число, не менше 0. ✎ integ-source-delete-cascade: 0 — стерти при найближчому проході. |
 | `Sources:PurgeBatchSize` | ні | `5000` | Ціле число, не менше 100. |
 | `Sources:TestTimeoutSeconds` | ні | `90` | Ціле число, не менше 1. Не більше 90: дедлайн перевірки з'єднання з джерелом, с (source-test-hang). |
+| `Startup:SeedOnly` | ні | — | `true` або `false`. Seed and exit: no background jobs, no requests (setup-dev-db.ps1 -Upgrade). |
 | `Startup:WarmDocumentOpen` | ні | `true` | `true` або `false`. |
 | `Startup:WarmEditPath` | ні | `true` | `true` або `false`. |
 | `Startup:WarmEditPathMaxVersions` | ні | `20` | Ціле число, не менше 1. |
@@ -568,6 +569,7 @@ IF @@ROWCOUNT = 0
 | `Telemetry:OtlpEndpoint` | так, якщо `Telemetry:Enabled` = true | *порожньо* | Формат перевіряється на старті (див. текст відмови служби). |
 | `Telemetry:OtlpProtocol` | ні | `Grpc` | Одне з: значення переліку OtlpExportProtocol (зовнішня бібліотека). |
 | `Telemetry:ServiceName` | ні | `ecr-api` | Значення на старті не перевіряється. |
+| `Templates:MonthColumnCode` | ні | `{code}_M{month:00}` | Формат перевіряється на старті (див. текст відмови служби). |
 | `Transport:Https:CertificateThumbprint` | ні | *порожньо* | Значення на старті не перевіряється. |
 | `Transport:Https:Port` | ні | `0` | Ціле число, не менше 0. |
 <!-- /generated:config -->

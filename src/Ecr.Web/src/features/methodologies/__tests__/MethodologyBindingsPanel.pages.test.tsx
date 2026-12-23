@@ -37,6 +37,8 @@ const Strings: Record<string, string> = {
   'methodologies.bindKind.columnDeleted': 'Column deleted',
   'methodologies.bindKind.outputWithoutColumn': 'No column',
   'methodologies.bindNext.outputWithoutColumn': 'Add a column',
+  'methodologies.bindKind.monthNotLinked': 'Some months have no column',
+  'methodologies.bindNext.monthNotLinked': 'Without a column: {months}',
   'methodologies.bindKind.switchedOff': 'Switched off',
   'methodologies.bindNext.switchedOff': 'Switch it on',
   'methodologies.bindCount.tables.one': '{count} table',
@@ -125,6 +127,22 @@ describe('MethodologyBindingsPanel: the summary', () => {
     await show(summary(53, [templateVersion(4, { automatic: { ...Automatic, pairs: 53 } })]));
 
     expect(await screen.findByText('Connected automatically: 9 tables, 6 outputs')).toBeTruthy();
+  }, 30_000);
+
+  // The template links eleven months: which one is left out is the whole point of the line.
+  it('names the months the template does not link', async () => {
+    await show(
+      summary(11, [
+        templateVersion(4, {
+          issues: [issue('MonthNotLinked', ['T1'], ['OUT_A'], 0, [3, 12]), issue('MonthNotLinked', ['T2'], ['OUT_A'], 0, [1])],
+        }),
+      ]),
+    );
+
+    const line = (await screen.findByText('Without a column: March, December')).closest('tr') as HTMLElement;
+    expect(within(line).getByText('Some months have no column')).toBeTruthy();
+    expect(within(line).queryByRole('button')).toBeNull();
+    expect(screen.getByText('Without a column: January')).toBeTruthy();
   }, 30_000);
 
   it('names each exception with its next step and opens exactly its rows', async () => {

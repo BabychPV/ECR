@@ -42153,6 +42153,8 @@ export interface components {
         BindingIssueDto: {
             /** @description Full counts. */
             counts: components["schemas"]["BindingCountsDto"];
+            /** @description Months (1 to 12) without a link; empty for the other kinds. */
+            months: number[];
             /** @description The first outputs. */
             outputCodes: string[];
             /** @description Kind. */
@@ -42177,7 +42179,7 @@ export interface components {
          * @description How a binding, or a result without one, compares with what the program connects by itself.
          * @enum {unknown}
          */
-        BindingState: "Automatic" | "ColumnDeleted" | "OutputMissing" | "OutputWithoutColumn" | "NotConnected" | "SwitchedOff" | "Condition" | "OtherTable" | "FormulaColumn" | "OtherName" | "NotCompared";
+        BindingState: "Automatic" | "ColumnDeleted" | "OutputMissing" | "OutputWithoutColumn" | "NotConnected" | "MonthNotLinked" | "SwitchedOff" | "Condition" | "OtherTable" | "FormulaColumn" | "OtherName" | "NotCompared";
         /** @description Bindings of a methodology in short: what is automatic, and only what is not in detail. */
         BindingSummaryDto: {
             /** @description Script version the bindings are compared with; null when the methodology has none. */
