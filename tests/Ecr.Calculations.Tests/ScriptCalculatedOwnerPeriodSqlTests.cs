@@ -256,7 +256,9 @@ public sealed class ScriptCalculatedOwnerPeriodSqlTests(SqlServerFixture sql)
         return results;
     }
 
-    /// <param name="approvedMonth">Month approved while all three month columns were bound; <c>null</c> - none.</param>
+    /// <summary>
+    /// Present bindings of the first <c>boundMonths</c> month columns; <c>approvedMonth</c> was approved while all three were bound.
+    /// </summary>
     private static IMethodologyStore Methodologies(World world, int boundMonths = 3, int? approvedMonth = null)
     {
         List<ColumnResultBinding> Bound(int months) => [.. Enumerable.Range(1, months).Select(m => new ColumnResultBinding(
