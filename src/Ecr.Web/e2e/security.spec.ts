@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { firstDataCell } from './gridCells';
 
 /**
  * Гранти на `/admin/security` дійсно керують доступом іншої сесії (Q-258).
@@ -451,7 +452,7 @@ async function pasteFirstCell(page: Page, value: string): Promise<void> {
   // ⚠ `.rgCell` — клас комірки самого RevoGrid (`CELL_CLASS`), а `revogr-data`
   // відсікає заголовки й службові колонки; Playwright пронизує тіньове дерево
   // CSS-селектором, тож перша комірка ТІЛА досяжна напряму.
-  await grid.locator('revogr-data .rgCell').first().click();
+  await firstDataCell(grid).click();
 
   await page.evaluate(async (text) => {
     await navigator.clipboard.writeText(text);

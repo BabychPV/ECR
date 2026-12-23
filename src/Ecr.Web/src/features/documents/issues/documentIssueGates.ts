@@ -5,13 +5,22 @@ import type { ValidationFindingDto } from '@/api/types';
  * the `messageKey` of the server response, not by the address («tableDefId = 0 → header») and not by the text.
  *
  * - `sourceMonth` / `sourceProject` — the source month (HSE400) is not approved / the project has no source document;
+ * - `sourceMonthHidden` — the same source month for a reader who may not open the source document: there is nothing to open;
  * - `sourceOutdated` — the month was calculated from source data that has changed since; recalculating the sheet clears it;
  * - `recalcPending` — a document recalculation or a cascade from the source is running (passes by itself);
  * - `orphans` — rows with a lost reference to a registry;
  * - `hidden` — the depersonalized «there are remarks outside your visibility» (S6): no place by design;
  * - `other` — an unknown (new) gate key: shown with the server text, without guesses about the reason.
  */
-export type GateKind = 'sourceMonth' | 'sourceProject' | 'sourceOutdated' | 'recalcPending' | 'orphans' | 'hidden' | 'other';
+export type GateKind =
+  | 'sourceMonth'
+  | 'sourceMonthHidden'
+  | 'sourceProject'
+  | 'sourceOutdated'
+  | 'recalcPending'
+  | 'orphans'
+  | 'hidden'
+  | 'other';
 
 /** The final submission refusal (`ErrorCodes.SubmitBlocked`) — the code of all gates and of the «results are out of date» refusal. */
 export const SubmitBlockedRule = 'ECR-SUB-4221';
@@ -19,6 +28,7 @@ export const SubmitBlockedRule = 'ECR-SUB-4221';
 /** Gate catalog keys — the same as on the server (`SourceMonthApprovalCheck`, `SourceCascadePendingCheck`, `SubmitBlockChecks`). */
 export const GateKeys = {
   sourceMonth: 'err.ECR-SUB-4221.sourceMonthNotApproved',
+  sourceMonthHidden: 'err.ECR-SUB-4221.sourceMonthNotApprovedHidden',
   sourceProject: 'err.ECR-SUB-4221.sourceProjectMissing',
   sourceOutdated: 'err.ECR-SUB-4221.sourceDataChanged',
   cascadePending: 'err.ECR-SUB-4221.sourceCascadePending',
@@ -40,6 +50,8 @@ export function gateOf(finding: ValidationFindingDto): GateKind | null {
       return 'hidden';
     case GateKeys.sourceMonth:
       return 'sourceMonth';
+    case GateKeys.sourceMonthHidden:
+      return 'sourceMonthHidden';
     case GateKeys.sourceProject:
       return 'sourceProject';
     case GateKeys.sourceOutdated:

@@ -15,7 +15,7 @@ namespace Ecr.Application.Documents;
 /// таблиці (<see cref="GetTableSliceHandler"/>) і перегляд прив'язки дозволу (B44). Інакше другий читач став би бічним
 /// ходом до значень, які перший маскує.
 /// </remarks>
-internal static class MonthOwnerReadScope
+public static class MonthOwnerReadScope
 {
     /// <summary>
     /// What the reader sees of the document in a period, whole: the limits of the period without the columns whose owner month is
@@ -27,11 +27,15 @@ internal static class MonthOwnerReadScope
     /// <param name="viewPeriod">Period of the list.</param>
     /// <param name="anyPeriod">Read limits of the document without a period.</param>
     /// <param name="ct">Cancellation.</param>
-    /// <remarks>Routing off - the limits of the period themselves, no read of the database.</remarks>
+    /// <remarks>Routing off, or a reader without limits by month - the limits of the period themselves, no read of the database.</remarks>
     public static async Task<DocumentReadScope> InPeriodAsync(
         IMonthColumnRouter? router, IMetadataCache? metadata, long documentId, PeriodKey viewPeriod, DocumentReadScope anyPeriod, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(anyPeriod);
+        if (!anyPeriod.DependsOnPeriod)
+        {
+            return anyPeriod.InPeriod(viewPeriod);
+        }
 
         return anyPeriod.InPeriod(viewPeriod).Without(
             await OwnerScopeMask.BlockedColumnIdsAsync(router, metadata, anyPeriod, documentId, viewPeriod, ct).ConfigureAwait(false));

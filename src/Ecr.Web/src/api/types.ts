@@ -358,6 +358,15 @@ export type RenameMethodologyRequest = Schemas['RenameMethodologyRequest'];
 /** Прив'язка виходу методології до колонки документа (`D-69`). */
 export type CalculationBindingDto = Schemas['CalculationBindingDto'];
 
+/** Bindings of a methodology in short: the automatic part in numbers, the rest as lines (ms-bindings-summary). */
+export type BindingSummaryDto = Schemas['BindingSummaryDto'];
+export type BindingTemplateVersionDto = Schemas['BindingTemplateVersionDto'];
+export type BindingIssueDto = Schemas['BindingIssueDto'];
+export type BindingCountsDto = Schemas['BindingCountsDto'];
+export type BindingState = Schemas['BindingState'];
+export type BindingRowDto = Schemas['BindingRowDto'];
+export type BindingPageDto = Schemas['PagedResultOfBindingRowDto'];
+
 /** Запис прив'язки виходу до колонки. */
 export type SaveCalculationBindingRequest = Schemas['SaveCalculationBindingRequest'];
 

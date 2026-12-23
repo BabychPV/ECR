@@ -118,6 +118,30 @@ internal sealed record PermitHistoryRow(
         => AnnualDecisionRecheck.EnsureAsync(
             gate, documentId, Table.SheetDefId, Instance.SheetCopyId, Decision, 1, ct,
             AnnualDecisionRecheck.GoverningPeriod(Decision, Instance.PeriodKey));
+
+    /// <summary>
+    /// In the transaction of a history write, before the segments are locked: the decision above asked only the opened month, but the
+    /// history is one for all months. A change from <paramref name="validFrom"/> on is refused when an approved month of the row's sheet
+    /// ends on or after that day.
+    /// </summary>
+    public async Task EnsureNoApprovedMonthAsync(
+        long documentId, DateOnly validFrom, IDocumentDeletionStore workflowFacts, IPeriodStore periods, IAccessDecisionService access,
+        IDocumentStore documents, IMetadataCache metadata, bool undo, CancellationToken ct)
+    {
+        var facts = await workflowFacts.LockWorkflowFactsAsync(documentId, ct).ConfigureAwait(false);
+        if (!facts.SheetStates.Any(s => s.Status == DocumentStatus.Approved && s.SheetCopyId == Instance.SheetCopyId))
+        {
+            return;
+        }
+
+        var project = ProjectId is { } id ? await periods.FindProjectAsync(id, ct).ConfigureAwait(false) : null;
+        var ends = (project?.Periods ?? []).ToDictionary(p => p.PeriodKeyValue, p => p.PeriodEnd);
+        var version = await metadata.GetAsync(Instance.TemplateVersionId, ct).ConfigureAwait(false);
+        await HeaderApprovalRule.EnsureNoApprovedMonthOfRowAsync(
+            access, documents, metadata, Profile, documentId, facts.SheetStates,
+            period => !ends.TryGetValue(period, out var end) || end >= validFrom,
+            version.Sheets.First(s => s.Id == Table.SheetDefId).Code, Instance.SheetCopyId, undo, ct).ConfigureAwait(false);
+    }
 }
 
 /// <summary>
