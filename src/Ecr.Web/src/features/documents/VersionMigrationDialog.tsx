@@ -90,6 +90,13 @@ export function itemKindText(kind: string): string {
     // The number of values of such an item is the number of submitted or approved months that would show another value.
     case 'LockedMonthValue':
       return t('documents.migrateKindLockedMonthValue');
+    // Reported only: empty rows (the number of values is the number of rows) and totals of the year; the new value names the months.
+    case 'LockedMonthRowsAppear':
+      return t('documents.migrateKindLockedMonthRowsAppear');
+    case 'LockedMonthRowsDisappear':
+      return t('documents.migrateKindLockedMonthRowsDisappear');
+    case 'YearTotalFormula':
+      return t('documents.migrateKindYearTotalFormula');
     default:
       return kind;
   }
@@ -635,6 +642,11 @@ function MigrationReport({ report }: { readonly report: VersionMigrationReport }
                   {item.field !== null && item.field !== undefined && (
                     <Text span size="xs" c="dimmed">
                       {` ${item.field}: ${item.oldValue ?? '—'} → ${item.newValue ?? '—'}`}
+                    </Text>
+                  )}
+                  {(item.field === null || item.field === undefined) && item.newValue !== null && item.newValue !== undefined && (
+                    <Text span size="xs" c="dimmed">
+                      {` ${item.newValue}`}
                     </Text>
                   )}
                 </Table.Td>

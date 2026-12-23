@@ -27,6 +27,7 @@ internal sealed class SharedColumnGraph
     private const byte FixedPeriod = 5;
 
     private readonly Dictionary<int, SharedColumn> _columns = [];
+    private readonly Dictionary<int, (int SheetDefId, string Path)> _tables = [];
 
     /// <summary>Column → what is calculated from it; a methodology is a node with its id negated.</summary>
     private readonly Dictionary<int, HashSet<int>> _readers = [];
@@ -48,6 +49,7 @@ internal sealed class SharedColumnGraph
             {
                 var live = table.Columns.Where(c => !c.IsDeleted).ToList();
                 tables[table.Id] = live;
+                _tables[table.Id] = (sheet.Id, $"{sheet.Code}.{table.Code}");
                 foreach (var column in live)
                 {
                     _columns[column.Id] = new SharedColumn(sheet.Id, table.Id, $"{sheet.Code}.{table.Code}.{column.Code}", column.IsMonthColumn);
@@ -98,6 +100,9 @@ internal sealed class SharedColumnGraph
 
     /// <summary>The column of the target version; <c>null</c> - not a live one.</summary>
     public SharedColumn? Find(int columnDefId) => _columns.GetValueOrDefault(columnDefId);
+
+    /// <summary>The sheet and the path of a live table of the target version.</summary>
+    public (int SheetDefId, string Path)? FindTable(int tableDefId) => _tables.TryGetValue(tableDefId, out var table) ? table : null;
 
     /// <summary>Whether the value is a total of the year (see the remarks of the class).</summary>
     public bool IsTotal(int columnDefId) => _totals.Contains(columnDefId);

@@ -242,7 +242,7 @@ public sealed record GuardedOverwriteItem(
 
 /// <summary>Подана або затверджена пара «аркуш × період» у звіті переносу (LP-32).</summary>
 /// <param name="DocumentId">Документ проєкту.</param>
-/// <param name="SheetCode">Код аркуша вихідної версії.</param>
+/// <param name="SheetCode">Код аркуша вихідної версії; копія — з номером: <c>GAS (2)</c>.</param>
 /// <param name="PeriodKey">Період.</param>
 /// <param name="Status"><c>Submitted</c> або <c>Approved</c>.</param>
 /// <param name="Affected"><c>true</c> — перенос зачепив би цей аркуш (відмова); <c>false</c> — переноситься без змін.</param>
@@ -1757,10 +1757,26 @@ public sealed class MigrateDocumentVersionHandler(
             return null;
         }
 
-        var planned = await PlanAsync(
-            documentId, projectId, sourceVersionId, target, mode, archived, dryRun: true, renames, acceptGuardedOverwrite, lookupRemaps,
-            allowLockedDocuments, ct).ConfigureAwait(false);
-        return planned.AnchorFill is { } fill ? new PreparedAnchorFill(state, sourceVersionId, planned.Plan.FromPeriodKey, fill) : null;
+        for (var last = false; ; last = true)
+        {
+            var planned = await PlanAsync(
+                documentId, projectId, sourceVersionId, target, mode, archived, dryRun: true, renames, acceptGuardedOverwrite, lookupRemaps,
+                allowLockedDocuments, ct).ConfigureAwait(false);
+            if (planned.AnchorFill is not { } fill)
+            {
+                return null;
+            }
+
+            // Somebody saved meanwhile: read once more here, where nobody waits. After that only the reading under the lock is left.
+            var prepared = new PreparedAnchorFill(state, sourceVersionId, planned.Plan.FromPeriodKey, fill);
+            if (last || await store.ReadContentStateAsync(projectId, ct).ConfigureAwait(false) is not { } after
+                || string.Equals(after, state, StringComparison.Ordinal))
+            {
+                return prepared;
+            }
+
+            state = after;
+        }
     }
 
     /// <summary>Підготовлені мапи Lookup: вхід планувальника, прочитані значення, цілі поза парою версій.</summary>
@@ -1845,7 +1861,7 @@ public sealed class MigrateDocumentVersionHandler(
         // чіпається ніколи. Рахується ДО LP-32: запис у поданий/затверджений аркуш якоря — це зачеплений аркуш.
         var anchorFill = VersionMigrationAnchorFill.None;
         VersionMigrationAnchorFill? readFill = null;
-        if (yearTransition && plan.SharedColumns.Count > 0)
+        if (yearTransition && (plan.SharedColumns.Count > 0 || scope.LockedSheets > 0))
         {
             anchorFill = prepared is not null && prepared.SourceVersionId == sourceVersionId && prepared.FromPeriodKey == plan.FromPeriodKey
                          && string.Equals(prepared.State, await store.ReadContentStateAsync(projectId, ct).ConfigureAwait(false), StringComparison.Ordinal)
@@ -2067,7 +2083,7 @@ public sealed class MigrateDocumentVersionHandler(
 
         // First of all what a submitted or approved month would show differently: it decides whether to return the month to work.
         ordered.InsertRange(0, (changes?.Columns ?? []).Select(c => new VersionMigrationItem(
-            c.Path, LockedMonthValueKind, ChangeClass.Presentation, c.Months)));
+            c.Path, LockedMonthValueKind, ChangeClass.Presentation, c.Months)).Concat(changes?.Notices ?? []));
 
         var dto = new DocumentVersionMigrationDto(
             documentId, projectId, scope.DocumentIds.Count,
@@ -2314,11 +2330,11 @@ public sealed class MigrateDocumentVersionHandler(
             }
         }
 
-        var hidden = plan.HiddenColumns.Count == 0
+        var hidden = plan.HiddenColumns.Count == 0 && plan.AddedColumns.Count == 0
             ? []
             : await store.ListHiddenValuesAsync(
                 [.. states.Where(s => string.Equals(s.Status, nameof(DocumentStatus.Approved), StringComparison.Ordinal)).Select(s => s.DocumentId).Distinct()],
-                plan.HiddenColumns, plan.FromPeriodKey, ct).ConfigureAwait(false);
+                plan.HiddenColumns, plan.AddedColumns, plan.FromPeriodKey, ct).ConfigureAwait(false);
 
         return LockedMonthChanges.Find(
             states, plan, new SharedColumnGraph(to, dependencies, methodologies), fill.LockedChanges, yearTarget, otherBindings, hidden,
@@ -2381,7 +2397,8 @@ public sealed class MigrateDocumentVersionHandler(
         var items = scope.LockedSheetRefs
             .Select(l => new LockedSheetItem(
                 l.DocumentId,
-                codes.GetValueOrDefault(l.SheetDefId) ?? string.Create(CultureInfo.InvariantCulture, $"#{l.SheetDefId}"),
+                (codes.GetValueOrDefault(l.SheetDefId) ?? string.Create(CultureInfo.InvariantCulture, $"#{l.SheetDefId}"))
+                    + (l.CopyOrdinal is { } copy ? string.Create(CultureInfo.InvariantCulture, $" ({copy})") : string.Empty),
                 l.PeriodKey,
                 l.Status,
                 Affected: Touched(l) || Changed(l)))
@@ -2567,7 +2584,7 @@ public sealed class MigrateDocumentVersionHandler(
                     "err.ECR-DOC-0409.migrateSheetsLocked" =>
                         $"Перенос зачепив би подані або затверджені аркуші: {dto.LockedSheetsAffected}. Спершу поверніть їх у роботу.",
                     "err.ECR-DOC-0409.migrateLockedMonths" =>
-                        $"The move would change values that submitted or approved months show: {dto.LockedSheetsAffected}. Return them to work first.",
+                        $"The move would change values that submitted or approved months show: {DependentMonthsRule.Describe((dto.LockedSheetItems ?? []).Where(i => i.Affected).Select(i => (i.SheetCode, i.PeriodKey)))}. Return them to work first.",
                     _ => "Перенос зняв би ручні значення замість формул на поданих або затверджених аркушах: значень "
                          + $"{dto.LockedOverridesLost}, аркушів {dto.LockedOverrideItems?.Count ?? 0}. Спершу поверніть їх у роботу.",
                 },
@@ -2588,6 +2605,11 @@ public sealed class MigrateDocumentVersionHandler(
                             .Select(i => string.Create(CultureInfo.InvariantCulture, $"{i.SheetCode}|{i.PeriodKey}|{i.Status}"))
                             .ToList()
                         : null,
+
+                    // The same sheets and months for the text: GAS: 01.2026, 03.2026; GAS (2): 03.2026.
+                    ["months"] = dto.LockedSheetItems is null
+                        ? null
+                        : DependentMonthsRule.Describe(dto.LockedSheetItems.Where(i => i.Affected).Select(i => (i.SheetCode, i.PeriodKey))),
 
                     // Codes of the first columns, for the text; no values.
                     ["columns"] = DescribeColumns(dto.Items),

@@ -26,7 +26,9 @@ public sealed record VersionMigrationStart(DateTime StartedAt, IReadOnlyList<Cal
 /// <param name="PeriodKey">Період.</param>
 /// <param name="Status"><c>Submitted</c> або <c>Approved</c>.</param>
 /// <param name="SheetCopyId">The copy of the sheet the state belongs to; <c>null</c> - the original.</param>
-public sealed record VersionMigrationLockedSheet(long DocumentId, int SheetDefId, int PeriodKey, string Status, long? SheetCopyId = null);
+/// <param name="CopyOrdinal">Number of the copy (2, 3 …); <c>null</c> - the original.</param>
+public sealed record VersionMigrationLockedSheet(
+    long DocumentId, int SheetDefId, int PeriodKey, string Status, long? SheetCopyId = null, short? CopyOrdinal = null);
 
 /// <summary>A month in which a column the target version hides holds a number.</summary>
 /// <param name="DocumentId">Document.</param>
@@ -319,15 +321,18 @@ public interface IDocumentVersionMigrationStore
         => Task.FromResult<IReadOnlyList<VersionMigrationBinding>>([]);
 
     /// <summary>
-    /// Months in which the columns hold a value: a stored one, or a result of a methodology bound to the column. A store without them (a
-    /// test) has none.
+    /// Months in which the columns hold a value: a stored one, or a result of a methodology bound to the column. For an added column that
+    /// is a result another column already had: the month shows it as soon as the version binds the column. A store without them (a test)
+    /// has none.
     /// </summary>
     /// <param name="documentIds">Documents with an approved month.</param>
     /// <param name="columns">Columns the target version hides.</param>
+    /// <param name="added">Columns the target version adds.</param>
     /// <param name="fromPeriodKey">The first month of the move.</param>
     /// <param name="ct">Cancellation.</param>
     public Task<IReadOnlyList<VersionMigrationHiddenValue>> ListHiddenValuesAsync(
-        IReadOnlyCollection<long> documentIds, IReadOnlyList<VersionMigrationColumn> columns, int fromPeriodKey, CancellationToken ct)
+        IReadOnlyCollection<long> documentIds, IReadOnlyList<VersionMigrationColumn> columns, IReadOnlyList<VersionMigrationAddedColumn> added,
+        int fromPeriodKey, CancellationToken ct)
         => Task.FromResult<IReadOnlyList<VersionMigrationHiddenValue>>([]);
 
     /// <summary>

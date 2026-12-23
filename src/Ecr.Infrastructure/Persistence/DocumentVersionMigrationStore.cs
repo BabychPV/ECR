@@ -2,7 +2,6 @@ using System.Text.Json;
 using Ecr.Application.Documents;
 using Ecr.Application.Documents.VersionMigration;
 using Ecr.Application.Ports;
-using Ecr.Application.Security;
 using Ecr.Domain.Enums;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
@@ -289,7 +288,11 @@ public sealed partial class DocumentVersionMigrationStore(
                 PairDocuments(projectId),
                 a => a.DocumentId,
                 d => d.Id,
-                (a, _) => new { a.DocumentId, a.SheetDefId, a.PeriodKey, a.Status, a.SheetCopyId })
+                (a, _) => new
+                {
+                    a.DocumentId, a.SheetDefId, a.PeriodKey, a.Status, a.SheetCopyId,
+                    CopyOrdinal = db.DocumentSheets.Where(s => s.Id == a.SheetCopyId).Select(s => (short?)s.CopyOrdinal).FirstOrDefault(),
+                })
             .OrderBy(a => a.DocumentId).ThenBy(a => a.SheetDefId).ThenBy(a => a.PeriodKey)
             .ToListAsync(ct)
             .ConfigureAwait(false);
@@ -299,7 +302,7 @@ public sealed partial class DocumentVersionMigrationStore(
             [.. cells.Select(c => new VersionMigrationCellUsage(c.ColumnDefId, c.RowDefId, c.Values))],
             header.ToDictionary(h => h.HeaderFieldDefId, h => h.Values),
             locked.Count,
-            [.. locked.Select(a => new VersionMigrationLockedSheet(a.DocumentId, a.SheetDefId, a.PeriodKey, a.Status.ToString(), a.SheetCopyId))]);
+            [.. locked.Select(a => new VersionMigrationLockedSheet(a.DocumentId, a.SheetDefId, a.PeriodKey, a.Status.ToString(), a.SheetCopyId, a.CopyOrdinal))]);
     }
 
     /// <inheritdoc />
@@ -678,7 +681,7 @@ public sealed partial class DocumentVersionMigrationStore(
         int projectId, VersionMigrationPlan plan, int maxConflicts, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(plan);
-        if (plan.AnchorColumns.Count == 0 && plan.SharedColumns.Count == 0)
+        if (plan.Tables.Count == 0)
         {
             return VersionMigrationAnchorFill.None;
         }
@@ -794,7 +797,8 @@ public sealed partial class DocumentVersionMigrationStore(
                 while (await reader.ReadAsync(ct).ConfigureAwait(false))
                 {
                     lockedChanges.Add(new VersionMigrationLockedChange(
-                        reader.GetInt64(0), reader.GetInt32(1), reader.GetInt32(2), reader.GetInt32(3), (LockedChangeKind)reader.GetByte(4)));
+                        reader.GetInt64(0), reader.GetInt32(1), reader.GetInt32(2), reader.GetInt32(3), (LockedChangeKind)reader.GetByte(4),
+                        reader.GetInt32(5)));
                 }
             }
 
@@ -1763,9 +1767,10 @@ public sealed partial class DocumentVersionMigrationStore(
     /// <inheritdoc />
     /// <remarks>One seek per table, month and column asked for; a move that was interrupted has the values on the target column.</remarks>
     public async Task<IReadOnlyList<VersionMigrationHiddenValue>> ListHiddenValuesAsync(
-        IReadOnlyCollection<long> documentIds, IReadOnlyList<VersionMigrationColumn> columns, int fromPeriodKey, CancellationToken ct)
+        IReadOnlyCollection<long> documentIds, IReadOnlyList<VersionMigrationColumn> columns, IReadOnlyList<VersionMigrationAddedColumn> added,
+        int fromPeriodKey, CancellationToken ct)
     {
-        if (documentIds.Count == 0 || columns.Count == 0)
+        if (documentIds.Count == 0 || columns.Count + added.Count == 0)
         {
             return [];
         }
@@ -1774,15 +1779,17 @@ public sealed partial class DocumentVersionMigrationStore(
         var documents = JsonSerializer.Serialize(documentIds);
         var pairs = JsonSerializer.Serialize(columns.SelectMany(c => new[]
         {
-            new { s = c.SourceColumnDefId, n = c.TargetColumnDefId }, new { s = c.TargetColumnDefId, n = c.TargetColumnDefId },
-        }));
+            new { s = c.SourceColumnDefId, n = c.TargetColumnDefId, t = (int?)null },
+            new { s = c.TargetColumnDefId, n = c.TargetColumnDefId, t = (int?)null },
+        }).Concat(added.Select(c => new { s = c.ColumnDefId, n = c.ColumnDefId, t = (int?)c.SourceTableDefId })));
         return await db.Database
             .SqlQuery<VersionMigrationHiddenValue>($"""
-                SELECT DISTINCT ti.DocumentId, ti.SheetCopyId, x.n AS ColumnDefId, ti.PeriodKey
+                SELECT DISTINCT ti.DocumentId, ti.SheetCopyId, c.n AS ColumnDefId, ti.PeriodKey
                 FROM   OPENJSON({documents}) d
                 JOIN   doc.TableInstance ti ON ti.DocumentId = CAST(d.[value] AS bigint) AND ti.PeriodKey >= {fromPeriodKey}
-                JOIN   cfg.ColumnDef c      ON c.TableDefId = ti.TableDefId
-                JOIN   OPENJSON({pairs}) WITH (s int, n int) x ON x.s = c.Id
+                JOIN   (SELECT p.s AS Id, p.n, p.t, d.TableDefId, d.IsMonthColumn, d.MonthNumber
+                        FROM   OPENJSON({pairs}) WITH (s int, n int, t int) p JOIN cfg.ColumnDef d ON d.Id = p.s) c
+                       ON ti.TableDefId IN (c.TableDefId, c.t) AND (c.t IS NULL OR c.IsMonthColumn = 0 OR c.MonthNumber = ti.PeriodKey % 100)
                 WHERE  EXISTS (SELECT 1 FROM doc.TableRow r
                                JOIN   doc.CellValue cv ON cv.PeriodKey = r.PeriodKey AND cv.TableRowId = r.Id AND cv.ColumnDefId = c.Id AND cv.IsEmpty = 0
                                WHERE  r.PeriodKey = ti.PeriodKey AND r.TableInstanceId = ti.Id AND r.IsDeleted = 0)
@@ -1800,14 +1807,15 @@ public sealed partial class DocumentVersionMigrationStore(
     /// <remarks>
     /// Whoever writes a cell also touches its row (<c>NormalizedCellStore.TouchRowsAsync</c>), so the rows stand for the cells. The SUM of
     /// the row versions, not the largest one: a transaction that wrote earlier and commits later leaves the largest as it is. A
-    /// recalculation is seen by its run, a manual value by its row and by the number of marks. About 2,000 pages for 65,000 rows.
+    /// methodology run is seen by its state and its end (an unfinished run was counted when it started), the recalculation of formulas by
+    /// the version of the table it wrote: it doesn't touch the rows. A manual value is seen by its row and by the number of marks. About 2,000 pages for 65,000 rows.
     /// </remarks>
     public async Task<string?> ReadContentStateAsync(int projectId, CancellationToken ct)
     {
         using var timeout = ExtendTimeout();
         return await db.Database
             .SqlQuery<string>($"""
-                SELECT CONCAT(i.n, N':', i.v, N'|', r.n, N':', r.v, N'|', a.n, N':', a.v, N'|', s.n, N':', s.v, N'|', o.n, N'|', c.n, N':', c.m,
+                SELECT CONCAT(i.n, N':', i.v, N'|', r.n, N':', r.v, N'|', a.n, N':', a.v, N'|', s.n, N':', s.v, N'|', o.n, N'|', c.n, N':', c.m, N':', c.cur, N':', c.fin,
                               N'|', p.n, N':', p.m, N'|', b.n, N':', b.v) AS Value
                 FROM  (SELECT COUNT_BIG(*) AS n, SUM(CAST(CAST(ti.RowVersion AS bigint) AS decimal(38, 0))) AS v
                        FROM   doc.Document d JOIN doc.TableInstance ti ON ti.DocumentId = d.Id WHERE d.ProjectId = {projectId}) i
@@ -1825,7 +1833,9 @@ public sealed partial class DocumentVersionMigrationStore(
                             JOIN   doc.TableInstance ti        ON ti.DocumentId = d.Id
                             JOIN   doc.CellFormulaOverride x   ON x.PeriodKey = ti.PeriodKey AND x.TableInstanceId = ti.Id
                             WHERE  d.ProjectId = {projectId}) o
-                CROSS JOIN (SELECT COUNT_BIG(*) AS n, MAX(x.Id) AS m FROM calc.CalculationRun x WHERE x.ProjectId = {projectId}) c
+                CROSS JOIN (SELECT COUNT_BIG(*) AS n, MAX(x.Id) AS m, SUM(CASE WHEN x.Status = N'Current' THEN 1 ELSE 0 END) AS cur,
+                                   CONVERT(varchar(30), MAX(x.FinishedAt), 126) AS fin
+                            FROM   calc.CalculationRun x WHERE x.ProjectId = {projectId}) c
                 CROSS JOIN (SELECT COUNT_BIG(*) AS n, MIN(x.PeriodKey) AS m FROM doc.Period x WHERE x.ProjectId = {projectId}) p
                 CROSS JOIN (SELECT COUNT_BIG(*) AS n, SUM(CAST(x.Id AS bigint)) AS v FROM cfg.PermitSheetBinding x WHERE x.IsActive = 1 AND x.Mode = 0) b
                 """)
@@ -3084,8 +3094,12 @@ public sealed partial class DocumentVersionMigrationStore(
     /// ⚠ The hash joins and their order are written down: the optimizer expects some hundred rows from the table variables and would
     /// seek the first month for every cell (measured 23.12: 1.2 million cells, 15.6 million pages and 38 s of CPU; now 0.3 million, 12 s).
     /// Kinds: 1 an entered value differs or stands in one of the two only, 2 the same for a calculated one, 3 the move fills the
-    /// first month, 4 a value of the month's own column on a row the first month will not have. A result of a methodology is kept per
-    /// month and not compared: any result of a locked month in a table with a shared calculated column is kind 2.
+    /// first month, 4 a value on a row the first month will not have, 5 a value on a row only the first month has, 6 and 7 the same rows
+    /// without a value (counted, no refusal). A value is a stored one or the default of the column. Rows of the template itself are no
+    /// difference: the year has them in every month. A submitted month counts like an approved one: here two states hold a month, not
+    /// the one of <c>SourceMonthRule</c>. A result of a methodology is kept per
+    /// month and not compared: any result of a locked month or of the first month in a table with a shared calculated column is
+    /// kind 2.
     /// Skipped for an interrupted move that goes on (the marker is set): it was checked before its first change, and since then
     /// nobody could save or approve.
     /// </remarks>
@@ -3098,13 +3112,13 @@ public sealed partial class DocumentVersionMigrationStore(
         FROM   wf.ApprovalState a
         JOIN   @docs d    ON d.Id = a.DocumentId
         JOIN   @anchors y ON y.Yr = a.PeriodKey / 100
-        WHERE  a.SheetCopyId IS NULL AND a.Status IN ({{SourceMonthRule.KeepingStatesSql}})
+        WHERE  a.SheetCopyId IS NULL AND a.Status IN ({{(byte)DocumentStatus.Submitted}}, {{(byte)DocumentStatus.Approved}})
           AND  NOT EXISTS (SELECT 1 FROM @archivedDocs x WHERE x.AnchorPeriod = y.PeriodKey AND x.DocumentId = a.DocumentId)
           AND  NOT EXISTS (SELECT 1 FROM doc.Project p WHERE p.Id = @projectId AND ISJSON(p.ExternalSettingsJson) = 1
                              AND JSON_VALUE(p.ExternalSettingsJson, '$.migratingTo') IS NOT NULL);
 
         DECLARE @differences TABLE (DocumentId bigint NOT NULL, TableDefId int NOT NULL, ColumnDefId int NOT NULL, PeriodKey int NOT NULL,
-                                    Kind tinyint NOT NULL);
+                                    Kind tinyint NOT NULL, RowCnt int NOT NULL DEFAULT 0);
         IF EXISTS (SELECT 1 FROM @lockedMonths)
         BEGIN
             DECLARE @shared TABLE (n int PRIMARY KEY);
@@ -3196,9 +3210,10 @@ public sealed partial class DocumentVersionMigrationStore(
             SELECT DocumentId, TableDefId, ColumnDefId, AnchorPeriod, 3 FROM @first WHERE Copied > 0;
 
             DECLARE @lostRows TABLE (PeriodKey int NOT NULL, Id bigint NOT NULL, DocumentId bigint NOT NULL, TableDefId int NOT NULL,
-                                     PRIMARY KEY (PeriodKey, Id));
-            INSERT @lostRows (PeriodKey, Id, DocumentId, TableDefId)
-            SELECT r.PeriodKey, r.Id, mi.DocumentId, mi.TableDefId
+                                     OfTemplate bit NOT NULL, PRIMARY KEY (PeriodKey, Id));
+            INSERT @lostRows (PeriodKey, Id, DocumentId, TableDefId, OfTemplate)
+            SELECT r.PeriodKey, r.Id, mi.DocumentId, mi.TableDefId,
+                   CASE WHEN EXISTS (SELECT 1 FROM cfg.RowDef rd WHERE rd.TableDefId = mi.TableDefId AND rd.IsDeleted = 0 AND rd.RowKey = r.RowKey) THEN 1 ELSE 0 END
             FROM   @monthInst mi
             JOIN   @lockedMonths l   ON l.DocumentId = mi.DocumentId AND l.PeriodKey = mi.PeriodKey
             JOIN   doc.TableRow r    ON r.PeriodKey = mi.PeriodKey AND r.TableInstanceId = mi.Id AND r.IsDeleted = 0
@@ -3215,12 +3230,65 @@ public sealed partial class DocumentVersionMigrationStore(
                                  AND  x.TableDefId = mi.TableDefId AND rd.RowKey = r.RowKey)
             OPTION (RECOMPILE);
 
+            -- Rows only the first month has, or gets by the move: a locked month would show them too.
+            DECLARE @firstRows TABLE (AnchorPeriod int NOT NULL, DocumentId bigint NOT NULL, TableDefId int NOT NULL, RowKey nvarchar(100) NOT NULL,
+                                      PRIMARY KEY (AnchorPeriod, DocumentId, TableDefId, RowKey));
+            INSERT @firstRows (AnchorPeriod, DocumentId, TableDefId, RowKey)
+            SELECT f.AnchorPeriod, f.DocumentId, f.TableDefId, f.RowKey
+            FROM  (SELECT ai.PeriodKey AS AnchorPeriod, ai.DocumentId, ai.TableDefId, r.RowKey
+                   FROM   @anchorInst ai
+                   JOIN   doc.TableRow r ON r.PeriodKey = ai.PeriodKey AND r.TableInstanceId = ai.Id AND r.IsDeleted = 0
+                   WHERE  ai.CopyId = 0
+                   UNION
+                   SELECT nr.AnchorPeriod, nr.DocumentId, nr.TableDefId, nr.RowKey FROM @needRows nr WHERE nr.CopyId = 0) f
+            WHERE  EXISTS (SELECT 1 FROM @lockedMonths l WHERE l.DocumentId = f.DocumentId AND l.AnchorPeriod = f.AnchorPeriod AND l.PeriodKey <> f.AnchorPeriod)
+              AND  EXISTS (SELECT 1 FROM @tableMap t WHERE t.n = f.TableDefId)
+              AND  NOT EXISTS (SELECT 1 FROM cfg.RowDef rd WHERE rd.TableDefId = f.TableDefId AND rd.IsDeleted = 0 AND rd.RowKey = f.RowKey)
+            OPTION (RECOMPILE);
+
+            DECLARE @gainedRows TABLE (PeriodKey int NOT NULL, DocumentId bigint NOT NULL, TableDefId int NOT NULL, RowKey nvarchar(100) NOT NULL,
+                                       AnchorPeriod int NOT NULL, PRIMARY KEY (PeriodKey, DocumentId, TableDefId, RowKey));
+            IF EXISTS (SELECT 1 FROM @firstRows)
+                INSERT @gainedRows (PeriodKey, DocumentId, TableDefId, RowKey, AnchorPeriod)
+                SELECT l.PeriodKey, f.DocumentId, f.TableDefId, f.RowKey, f.AnchorPeriod
+                FROM   @firstRows f
+                JOIN   @lockedMonths l ON l.DocumentId = f.DocumentId AND l.AnchorPeriod = f.AnchorPeriod AND l.PeriodKey <> f.AnchorPeriod
+                WHERE  NOT EXISTS (SELECT 1
+                                   FROM   @monthInst mi
+                                   JOIN   doc.TableRow r ON r.PeriodKey = mi.PeriodKey AND r.TableInstanceId = mi.Id AND r.IsDeleted = 0
+                                   WHERE  mi.CopyId = 0 AND mi.DocumentId = f.DocumentId AND mi.PeriodKey = l.PeriodKey
+                                     AND  mi.TableDefId = f.TableDefId AND r.RowKey = f.RowKey)
+                OPTION (RECOMPILE);
+
+            -- An empty cell is not stored: the row shows the default value of a visible column, of a month's column only in its month.
+            DECLARE @defaults TABLE (TableDefId int NOT NULL, ColumnDefId int NOT NULL, MonthNumber int NULL, PRIMARY KEY (TableDefId, ColumnDefId));
+            INSERT @defaults (TableDefId, ColumnDefId, MonthNumber)
+            SELECT DISTINCT cd.TableDefId, cd.Id, CASE WHEN cd.IsMonthColumn = 1 THEN cd.MonthNumber END
+            FROM   @tableMap t
+            JOIN   cfg.ColumnDef cd ON cd.TableDefId = t.n AND cd.IsDeleted = 0 AND cd.IsHidden = 0 AND cd.DefaultValue <> N'';
+
+            INSERT @differences (DocumentId, TableDefId, ColumnDefId, PeriodKey, Kind)
+            SELECT DISTINCT g.DocumentId, g.TableDefId, a.ColumnDefId, g.PeriodKey, 5
+            FROM   @gainedRows g
+            JOIN   @after a ON a.AnchorPeriod = g.AnchorPeriod AND a.DocumentId = g.DocumentId AND a.TableDefId = g.TableDefId AND a.RowKey = g.RowKey
+            UNION
+            SELECT DISTINCT g.DocumentId, g.TableDefId, v.ColumnDefId, g.PeriodKey, 5
+            FROM   @gainedRows g
+            JOIN   @defaults v ON v.TableDefId = g.TableDefId AND (v.MonthNumber IS NULL OR v.MonthNumber = g.PeriodKey % 100)
+            UNION
+            SELECT DISTINCT r.DocumentId, r.TableDefId, v.ColumnDefId, r.PeriodKey, 4
+            FROM   @lostRows r
+            JOIN   @defaults v ON v.TableDefId = r.TableDefId AND (v.MonthNumber IS NULL OR v.MonthNumber = r.PeriodKey % 100)
+            WHERE  r.OfTemplate = 0
+            OPTION (RECOMPILE);
+
             INSERT @differences (DocumentId, TableDefId, ColumnDefId, PeriodKey, Kind)
             SELECT DISTINCT r.DocumentId, r.TableDefId, cd.Id, r.PeriodKey, 4
             FROM   @lostRows r
             JOIN   doc.CellValue cv ON cv.PeriodKey = r.PeriodKey AND cv.TableRowId = r.Id AND cv.IsEmpty = 0
             LEFT JOIN @columnMap cm ON cm.o = cv.ColumnDefId
-            JOIN   cfg.ColumnDef cd ON cd.Id = COALESCE(cm.n, cv.ColumnDefId) AND cd.IsMonthColumn = 1 AND cd.MonthNumber = r.PeriodKey % 100
+            JOIN   cfg.ColumnDef cd ON cd.Id = COALESCE(cm.n, cv.ColumnDefId) AND ((cd.IsMonthColumn = 1 AND cd.MonthNumber = r.PeriodKey % 100)
+                                                                                         OR (cd.IsMonthColumn = 0 AND r.OfTemplate = 0))
             UNION ALL
             SELECT DISTINCT mi.DocumentId, mi.TableDefId, ct.n, mi.PeriodKey, 2
             FROM   @monthInst mi
@@ -3233,10 +3301,43 @@ public sealed partial class DocumentVersionMigrationStore(
                                                             AND res.CalculationRunId = run.Id AND res.TableInstanceId = mi.Id AND res.Kind IN (0, 1)
                            WHERE  run.ProjectId = @projectId AND run.PeriodKey = mi.PeriodKey AND run.Status = N'Current'
                              AND  (run.DocumentId = mi.DocumentId OR run.DocumentId IS NULL))
+            UNION ALL
+            SELECT DISTINCT ai.DocumentId, ai.TableDefId, ct.n, l.PeriodKey, 2
+            FROM   @anchorInst ai
+            JOIN   @lockedMonths l ON l.DocumentId = ai.DocumentId AND l.AnchorPeriod = ai.PeriodKey AND l.PeriodKey <> ai.PeriodKey
+            JOIN   OPENJSON(@calculatedColumns) WITH (n int, t int) ct ON ct.t = ai.TableDefId
+            WHERE  ai.CopyId = 0
+              AND  EXISTS (SELECT 1
+                           FROM   calc.CalculationRun run
+                           JOIN   calc.CalculationResult res ON res.PeriodKey = ai.PeriodKey AND res.DocumentId = ai.DocumentId
+                                                            AND res.CalculationRunId = run.Id AND res.TableInstanceId = ai.Id AND res.Kind IN (0, 1)
+                           WHERE  run.ProjectId = @projectId AND run.PeriodKey = ai.PeriodKey AND run.Status = N'Current'
+                             AND  (run.DocumentId = ai.DocumentId OR run.DocumentId IS NULL))
+            OPTION (RECOMPILE);
+
+            INSERT @differences (DocumentId, TableDefId, ColumnDefId, PeriodKey, Kind, RowCnt)
+            SELECT g.DocumentId, g.TableDefId, 0, g.PeriodKey, 6, COUNT(*)
+            FROM   @gainedRows g
+            WHERE  NOT EXISTS (SELECT 1 FROM @after a
+                               WHERE  a.AnchorPeriod = g.AnchorPeriod AND a.DocumentId = g.DocumentId AND a.TableDefId = g.TableDefId AND a.RowKey = g.RowKey)
+              AND  NOT EXISTS (SELECT 1 FROM @defaults v WHERE v.TableDefId = g.TableDefId AND (v.MonthNumber IS NULL OR v.MonthNumber = g.PeriodKey % 100))
+            GROUP BY g.DocumentId, g.TableDefId, g.PeriodKey
+            UNION ALL
+            SELECT r.DocumentId, r.TableDefId, 0, r.PeriodKey, 7, COUNT(*)
+            FROM   @lostRows r
+            WHERE  r.OfTemplate = 0
+              AND  NOT EXISTS (SELECT 1
+                               FROM   doc.CellValue cv
+                               LEFT JOIN @columnMap cm ON cm.o = cv.ColumnDefId
+                               JOIN   cfg.ColumnDef cd ON cd.Id = COALESCE(cm.n, cv.ColumnDefId)
+                                                      AND (cd.IsMonthColumn = 0 OR cd.MonthNumber = r.PeriodKey % 100)
+                               WHERE  cv.PeriodKey = r.PeriodKey AND cv.TableRowId = r.Id AND cv.IsEmpty = 0)
+              AND  NOT EXISTS (SELECT 1 FROM @defaults v WHERE v.TableDefId = r.TableDefId AND (v.MonthNumber IS NULL OR v.MonthNumber = r.PeriodKey % 100))
+            GROUP BY r.DocumentId, r.TableDefId, r.PeriodKey
             OPTION (RECOMPILE);
         END
 
-        SELECT DocumentId, TableDefId, ColumnDefId, PeriodKey, Kind FROM @differences;
+        SELECT DocumentId, TableDefId, ColumnDefId, PeriodKey, Kind, RowCnt FROM @differences;
         """;
 
     /// <summary>Екземпляри таблиць (їх мало: документи × таблиці × періоди) — одним оператором.</summary>

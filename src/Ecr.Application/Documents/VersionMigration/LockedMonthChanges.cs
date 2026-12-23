@@ -26,6 +26,24 @@ internal sealed class LockedMonthChanges
     public IEnumerable<(string Path, int Months)> Columns
         => _columns.Select(c => (c.Key, c.Value.Count)).OrderBy(c => c.Key, StringComparer.Ordinal);
 
+    private readonly Dictionary<(string Path, string Kind), (long Rows, SortedSet<int> Months)> _notices = [];
+
+    /// <summary>Kind of a report item: empty rows an approved month would get; the number is the rows.</summary>
+    internal const string RowsAppearKind = "LockedMonthRowsAppear";
+
+    /// <summary>Kind of a report item: empty rows an approved month would no longer show; the number is the rows.</summary>
+    internal const string RowsDisappearKind = "LockedMonthRowsDisappear";
+
+    /// <summary>Kind of a report item: a total of the year with another formula; approved months show the new number.</summary>
+    internal const string YearTotalKind = "YearTotalFormula";
+
+    /// <summary>What changes in the months without a refusal: empty rows, and totals of the year calculated by another formula.</summary>
+    public IEnumerable<VersionMigrationItem> Notices
+        => _notices.OrderBy(n => n.Key.Path, StringComparer.Ordinal).ThenBy(n => n.Key.Kind, StringComparer.Ordinal)
+            .Select(n => new VersionMigrationItem(
+                n.Key.Path, n.Key.Kind, ChangeClass.Presentation, n.Value.Rows,
+                NewValue: Permits.Validity.PermitMonthCoverage.DescribePeriods(n.Value.Months)));
+
     /// <summary>Finds them.</summary>
     /// <param name="states">Submitted and approved sheets, on the source version.</param>
     /// <param name="plan">The plan: its sheets and the shared columns with a new or changed formula.</param>
@@ -33,7 +51,9 @@ internal sealed class LockedMonthChanges
     /// <param name="values">Differences the store found (only for a move from "a copy per month" to "a year").</param>
     /// <param name="yearTarget">The target version keeps the year in one copy.</param>
     /// <param name="bindingColumns">Columns the target version binds to other results (<see cref="VersionMigrationBindings"/>).</param>
-    /// <param name="hidden">Months in which a column the target version hides holds a number.</param>
+    /// <param name="hidden">
+    /// Months in which a column the target version hides holds a number, or a column it adds would show a result at once.
+    /// </param>
     /// <param name="yearSource">The source version keeps the year in one copy.</param>
     /// <param name="periodKeys">The calendar of the project.</param>
     public static LockedMonthChanges Find(
@@ -96,8 +116,20 @@ internal sealed class LockedMonthChanges
                     continue;
                 }
 
+                if (change.Kind is LockedChangeKind.EmptyRowShown or LockedChangeKind.EmptyRowNotShown)
+                {
+                    if (graph.FindTable(change.TableDefId) is { } table
+                        && year.Any(l => l.PeriodKey == change.PeriodKey && l.TargetSheetDefId == table.SheetDefId))
+                    {
+                        result.Notice(
+                            table.Path, change.Kind == LockedChangeKind.EmptyRowShown ? RowsAppearKind : RowsDisappearKind, change.Rows, change.PeriodKey);
+                    }
+
+                    continue;
+                }
+
                 var sheet = graph.Find(change.ColumnDefId)?.SheetDefId;
-                var readers = change.Kind == LockedChangeKind.RowNotShown ? new HashSet<int>() : graph.ReaderSheets(change.ColumnDefId);
+                var readers = change.Kind is LockedChangeKind.RowNotShown or LockedChangeKind.RowShown ? new HashSet<int>() : graph.ReaderSheets(change.ColumnDefId);
                 result.Add(graph, change.ColumnDefId, year.Where(l =>
                     l.PeriodKey == change.PeriodKey
                     && ((l.TargetSheetDefId == sheet && change.Kind != LockedChangeKind.CopiedIntoFirstMonth)
@@ -107,6 +139,19 @@ internal sealed class LockedMonthChanges
             // The recalculation writes the first month; a sheet approved there is not written. A submitted month is recalculated
             // anyway, with a mark (B79), so only the approved ones count.
             var notRecalculated = year.Where(l => l.PeriodKey == first && l.IsApproved).Select(l => l.TargetSheetDefId).ToHashSet();
+            foreach (var total in plan.SharedFormulaColumnIds.Where(graph.IsTotal))
+            {
+                // Owner, 22.12: a total of the year may change. The person reads it before the move, not after it.
+                var column = graph.Find(total)!;
+                if (!notRecalculated.Contains(column.SheetDefId))
+                {
+                    foreach (var month in year.Where(l => l.IsApproved && l.TargetSheetDefId == column.SheetDefId))
+                    {
+                        result.Notice(column.Path, YearTotalKind, 0, month.PeriodKey);
+                    }
+                }
+            }
+
             var formulas = plan.SharedFormulaColumnIds
                 .Where(c => !graph.IsTotal(c) && graph.Find(c) is { } f && !notRecalculated.Contains(f.SheetDefId))
                 .ToList();
@@ -125,6 +170,13 @@ internal sealed class LockedMonthChanges
         }
 
         return result;
+    }
+
+    private void Notice(string path, string kind, int rows, int periodKey)
+    {
+        var (before, months) = _notices.GetValueOrDefault((path, kind), (0, []));
+        months.Add(periodKey);
+        _notices[(path, kind)] = (before + rows, months);
     }
 
     private void Add(SharedColumnGraph graph, int columnDefId, IEnumerable<Locked> months)

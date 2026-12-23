@@ -114,10 +114,12 @@ public sealed record VersionMigrationAnchorFill(
 /// <summary>A difference between a month in which something is submitted or approved and the first month of its year.</summary>
 /// <param name="DocumentId">Document.</param>
 /// <param name="TableDefId">Table of the TARGET version.</param>
-/// <param name="ColumnDefId">Column of the TARGET version.</param>
+/// <param name="ColumnDefId">Column of the TARGET version; 0 for a difference that is only a row.</param>
 /// <param name="PeriodKey">Month.</param>
 /// <param name="Kind">What differs.</param>
-public sealed record VersionMigrationLockedChange(long DocumentId, int TableDefId, int ColumnDefId, int PeriodKey, LockedChangeKind Kind);
+/// <param name="Rows">How many rows; only for the two kinds of empty rows.</param>
+public sealed record VersionMigrationLockedChange(
+    long DocumentId, int TableDefId, int ColumnDefId, int PeriodKey, LockedChangeKind Kind, int Rows = 0);
 
 /// <summary>What differs between a locked month and the first month (the numbers are those of the statement).</summary>
 public enum LockedChangeKind : byte
@@ -131,8 +133,17 @@ public enum LockedChangeKind : byte
     /// <summary>The move fills the first month with the value of a later one; the month is the first one.</summary>
     CopiedIntoFirstMonth = 3,
 
-    /// <summary>A value of the month's own column on a row the first month will not have; a year shows only the rows of the first.</summary>
+    /// <summary>A value on a row the first month will not have, also a default one; a year shows only the rows of the first.</summary>
     RowNotShown = 4,
+
+    /// <summary>A row of the first month that the month does not have, with a value the month would show on it.</summary>
+    RowShown = 5,
+
+    /// <summary>The same row without any value: only reported (<see cref="VersionMigrationLockedChange.Rows"/>).</summary>
+    EmptyRowShown = 6,
+
+    /// <summary>An empty row of the month that the first month will not have: only reported.</summary>
+    EmptyRowNotShown = 7,
 }
 
 /// <summary>Пара «документ × таблиця цільової версії × період якоря», куди пише крок якоря.</summary>

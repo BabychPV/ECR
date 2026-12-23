@@ -136,6 +136,9 @@ describe('VersionMigrationDialog: ручні значення замість ф�
   it('names the kinds of an approved month that would change', () => {
     expect(itemKindText('LockedMonthValue')).toBe('⟦documents.migrateKindLockedMonthValue⟧');
     expect(itemKindText('DefaultValue')).toBe('⟦documents.migrateKindDefaultValue⟧');
+    expect(itemKindText('LockedMonthRowsAppear')).toBe('⟦documents.migrateKindLockedMonthRowsAppear⟧');
+    expect(itemKindText('LockedMonthRowsDisappear')).toBe('⟦documents.migrateKindLockedMonthRowsDisappear⟧');
+    expect(itemKindText('YearTotalFormula')).toBe('⟦documents.migrateKindYearTotalFormula⟧');
   });
 
   it('V-7: refusalText знає причину lockedOverridesLost', () => {
