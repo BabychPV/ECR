@@ -17,7 +17,7 @@ import { Link } from "react-router-dom";
 import { apiFetch, EcrApiError } from "@/api/client";
 import type { DocumentSummary, JobStatus } from "@/api/types";
 import { formatDateOnly, formatDateTime, formatNumber, parseDateOnly } from "@/shared/format";
-import { useFocusAfterBusy } from "@/shared/a11y/focus";
+import { useFocusAfterBusy } from '@/shared/a11y/focusHooks';
 import { t } from "@/shared/i18n";
 import { Banner } from "@/shared/ui/Banner";
 import { ConfirmModal } from "@/shared/ui/ConfirmModal";

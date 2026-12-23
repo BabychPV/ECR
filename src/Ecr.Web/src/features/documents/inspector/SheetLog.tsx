@@ -3,7 +3,7 @@ import { Badge, Box, Button, Checkbox, Group, Text } from '@mantine/core';
 import { auditValueText, rowText } from '@/features/audit/auditValue';
 import { originLabel } from '@/features/audit/CellChangesTable';
 import { formatPeriodKey } from '@/shared/format/periodKey';
-import { useSheetActivity, type SheetActivityItem } from '@/features/workflow/api';
+import { useSheetActivity, type SheetActivityItem } from '@/features/workflow/sheetActivityApi';
 import { t } from '@/shared/i18n';
 import { localized } from '@/shared/i18n/localized';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';

@@ -355,7 +355,7 @@ function checkBudget(budget: Budget): void {
  * and the abort are checked between chunks.
  */
 async function partText(
-  bytes: Uint8Array,
+  bytes: Uint8Array<ArrayBuffer>,
   entry: ZipEntry,
   budget: Budget,
   maxChars: number,
@@ -447,7 +447,7 @@ export function itemWatcher(needed: number): (text: string) => boolean {
 }
 
 interface Book {
-  readonly bytes: Uint8Array;
+  readonly bytes: Uint8Array<ArrayBuffer>;
   readonly entries: ReadonlyMap<string, ZipEntry>;
   sheets: ReadonlyMap<string, string> | null;
   readonly results: Map<string, ColumnSamples>;
@@ -455,7 +455,7 @@ interface Book {
 
 const books = new WeakMap<Blob, Promise<Book>>();
 
-function readBytes(file: Blob): Promise<Uint8Array> {
+function readBytes(file: Blob): Promise<Uint8Array<ArrayBuffer>> {
   if (typeof file.arrayBuffer === 'function') return file.arrayBuffer().then((buffer) => new Uint8Array(buffer));
 
   return new Promise((resolve, reject) => {
