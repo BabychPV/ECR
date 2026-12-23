@@ -37,6 +37,7 @@ public sealed partial class UnlockedMonthRecalculation(
             targets = await trigger
                 .FilterRecalculableAsync([.. returned.Select(p => new CalculationTarget(document, new PeriodKey(p)))], ct)
                 .ConfigureAwait(false);
+            await MarkReturnedAsync(document, scope.Returned.SheetDefId, targets, ct).ConfigureAwait(false);
         }
 
         // The queue in the database commits the job together with the opening: submit and approve never see the open month without
@@ -58,6 +59,44 @@ public sealed partial class UnlockedMonthRecalculation(
     /// <inheritdoc />
     public async Task MarkMigratedAsync(int projectId, IReadOnlyCollection<CalculationTarget>? changed, CancellationToken ct)
         => await MarkCoreAsync(new UnlockedMonths(projectId), changed, addedRows: false, ct).ConfigureAwait(false);
+
+    /// <summary>
+    /// Says that the results of the returned sheet are out of date, until a run that starts later. Without it a calculation that starts
+    /// and fails for good leaves the old number, and the sheet can be submitted with it. A month without a run has nothing to mark.
+    /// </summary>
+    private async Task MarkReturnedAsync(long documentId, int sheetDefId, IReadOnlyList<CalculationTarget> months, CancellationToken ct)
+    {
+        if (months.Count == 0)
+        {
+            return;
+        }
+
+        var keys = JsonSerializer.Serialize(months.Select(m => m.PeriodKey.Value));
+        var marked = await db.Database
+            .ExecuteSqlAsync(
+                $"""
+                INSERT aud.RowChange (ChangedAt, DocumentId, PeriodKey, TableInstanceId, TableDefId, TableRowId, RowKey,
+                                      Action, ChangedByUserId, Origin, CorrelationId)
+                SELECT {clock.UtcNow}, {documentId}, ti.PeriodKey, ti.Id, ti.TableDefId, 0, N'', 3, 0, {CellChangeOrigins.SheetReturned}, NULL
+                  FROM OPENJSON({keys}) AS k
+                 CROSS APPLY (SELECT TOP (1) i.PeriodKey, i.Id, i.TableDefId
+                                FROM doc.TableInstance AS i
+                                JOIN cfg.TableDef AS t ON t.Id = i.TableDefId
+                               WHERE i.PeriodKey = CAST(k.[value] AS int) AND i.DocumentId = {documentId} AND t.SheetDefId = {sheetDefId}
+                               ORDER BY t.Ordinal, i.Id) AS ti
+                 WHERE EXISTS (SELECT 1
+                                 FROM calc.CalculationRun AS r
+                                 JOIN doc.Document AS d ON d.ProjectId = r.ProjectId
+                                WHERE d.Id = {documentId} AND r.PeriodKey = ti.PeriodKey AND r.Status = 'Current'
+                                  AND (r.DocumentId = {documentId} OR r.DocumentId IS NULL))
+                """,
+                ct)
+            .ConfigureAwait(false);
+        if (marked > 0)
+        {
+            StaleCountsEpoch.Find(db)?.MarkDirty(db, months.Select(t => (t.PeriodKey.Value, t.DocumentId)));
+        }
+    }
 
     /// <summary>The months of the scope whose template version changed after their last calculation, whatever their state is.</summary>
     /// <remarks>

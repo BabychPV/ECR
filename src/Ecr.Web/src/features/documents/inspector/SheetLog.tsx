@@ -165,7 +165,11 @@ function RowChangeRow({ item, month }: { item: SheetActivityItem; month: JSX.Ele
   ]
     .filter((part) => part.length > 0)
     .join(' · ');
-  const where = outOfDate ? t('inspector.resultsOutOfDateHint') : row;
+  const where = outOfDate
+    ? item.origin === 'SheetReturned'
+      ? t('inspector.resultsOutOfDateReturnedHint')
+      : t('inspector.resultsOutOfDateHint')
+    : row;
 
   return (
     <div role="listitem" className="ecr-insp-hist" data-inspector-sheet-event={item.action ?? 'RowChange'}>

@@ -8,6 +8,7 @@ using Ecr.Infrastructure.Jobs;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using NSubstitute;
 using Xunit;
 
 namespace Ecr.Api.Tests;
@@ -121,6 +122,69 @@ public sealed partial class MethodologyScriptEndToEndTests
         var answer = await submitted.Content.ReadAsStringAsync().ConfigureAwait(true);
         var result = Assert.Single(await ResultsAsync(u.Worker, s).ConfigureAwait(true), r => r.Output == "OUT_B");
         Assert.True(result.Stale && submitted.StatusCode == HttpStatusCode.UnprocessableEntity, $"{result} / {submitted.StatusCode}: {answer}");
+    }
+
+    /// <summary>
+    /// The month was closed by the end of the project window, or with its project in the archive, while a new version of its methodology was
+    /// published. Open again, it shows the number of today's version, or says that it is out of date.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-returned-month-old-inputs")]
+    public async Task A_month_opened_with_its_project_does_not_show_the_number_of_the_old_methodology(bool archived)
+    {
+        var s = await ArrangeAsync(209911, ["OUT_A"], [("gas", 10m)]).ConfigureAwait(true);
+        var archive = Substitute.For<IArchivedYearCheck>();
+        archive.ArchivedPeriodKeysAsync(Arg.Any<int>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<IReadOnlyList<int>>([]));
+        using var app = new EcrApiFactory(sql) { ExtraServices = services => services.AddScoped(_ => archive) };
+        var u = await SignInAllAsync(app, s).ConfigureAwait(true);
+        var m = await CreateScriptVersionAsync(u.Author, "A").ConfigureAwait(true);
+        await SaveTextAsync(u.Author, m, $"rows from {s.TableCode};\noutput OUT_A : t = row.{s.ValueColumn} * 2;").ConfigureAwait(true);
+        await AddGoldenAsync(u.Author, m, s, rowIndex: 0, value: 10m, extra: [], expected: """{"OUT_A":20}""").ConfigureAwait(true);
+        await PublishAsync(u.Publisher, m).ConfigureAwait(true);
+        await RecalculateAsync(app, u.Worker, s).ConfigureAwait(true);
+
+        await using (var db = s.Builder.CreateContext())
+        {
+            await db.Database.ExecuteSqlAsync($"""
+                UPDATE doc.Period SET State = {(byte)PeriodState.Closed} WHERE ProjectId = {s.Document.ProjectId};
+                UPDATE doc.Project SET PeriodStart = '2024-01-01', PeriodEnd = '2024-12-31', WindowOffsetDays = 0 WHERE Id = {s.Document.ProjectId};
+                """).ConfigureAwait(true);
+            if (archived)
+            {
+                await db.Database.ExecuteSqlAsync(
+                    $"UPDATE doc.Project SET Status = {(byte)ProjectStatus.Archived}, ClosedAt = SYSUTCDATETIME() WHERE Id = {s.Document.ProjectId};")
+                    .ConfigureAwait(true);
+            }
+        }
+
+        var next = await NewVersionAsync(u.Author, m).ConfigureAwait(true);
+        await SaveTextAsync(u.Author, next, $"rows from {s.TableCode};\noutput OUT_A : t = row.{s.ValueColumn} * 3;").ConfigureAwait(true);
+        await AddGoldenAsync(u.Author, next, s, rowIndex: 0, value: 10m, extra: [], expected: """{"OUT_A":30}""").ConfigureAwait(true);
+        using var published = await u.Publisher.PostAsJsonAsync(
+            new Uri(Root(next) + "/publish", UriKind.Relative), new { changeReason = "v2", effectiveFrom = "2099-02-01" }).ConfigureAwait(true);
+        Assert.Equal(HttpStatusCode.OK, published.StatusCode);
+        await DrainDocumentJobsAsync(app, u.Worker, s).ConfigureAwait(true);
+        Assert.Equal(20m, Assert.Single(await ResultsAsync(u.Worker, s).ConfigureAwait(true)).Value);
+
+        using var admin = await SignInAsync(app, ["Document.View", "Project.Manage", "Project.Unarchive"], s, GrantLevel.Manage).ConfigureAwait(true);
+        var project = $"/api/v1/projects/{s.Document.ProjectId}/";
+        using var opened = archived
+            ? await admin.PostAsJsonAsync(
+                new Uri(project + "unarchive", UriKind.Relative),
+                new { reason = "correction", windowOffsetDays = ProjectWindowSettings.MaxOffsetDays }).ConfigureAwait(true)
+            : await admin.PutAsJsonAsync(
+                new Uri(project + "window", UriKind.Relative),
+                new { offsetDays = ProjectWindowSettings.MaxOffsetDays, reason = "correction" }).ConfigureAwait(true);
+        Assert.True(opened.IsSuccessStatusCode, await opened.Content.ReadAsStringAsync().ConfigureAwait(true));
+        await DrainDocumentJobsAsync(app, u.Worker, s).ConfigureAwait(true);
+
+        var result = Assert.Single(await ResultsAsync(u.Worker, s).ConfigureAwait(true));
+        Assert.True(result.Value == 30m || result.Stale, $"shown as up to date: {result}");
     }
 
     /// <summary>Fails in a way that isn't repeated.</summary>
