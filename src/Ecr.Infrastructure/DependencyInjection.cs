@@ -201,6 +201,7 @@ public static class DependencyInjection
         services.AddScoped<IRowChangeAudit, RowChangeAudit>();
         services.AddScoped<IWorkflowStore, WorkflowStore>();
         services.AddScoped<IApprovedContentStore, ApprovedContentStore>();
+        services.AddSingleton<ApprovedBindingSetCache>();
         services.AddScoped<ISheetEditGate, SheetEditGate>();
         services.AddSingleton(new SheetEditGatePolicy(TimeSpan.FromSeconds(Math.Clamp(
             ReadInt(configuration, "Database:SheetLockTimeoutSeconds", SheetEditGatePolicy.DefaultLockTimeoutSeconds),

@@ -398,7 +398,7 @@ public sealed class GetTableSliceHandler(
                 .ApplyAsync(
                     documentId,
                     instance.PeriodKey,
-                    [new Calculations.OverlayTable(tableInstanceId, table.Id, rowIds, cells, calculated, owners)],
+                    [new Calculations.OverlayTable(tableInstanceId, table.Id, rowIds, cells, calculated, owners, instance.SheetCopyId)],
                     ct)
                 .ConfigureAwait(false);
 
@@ -414,7 +414,7 @@ public sealed class GetTableSliceHandler(
             {
                 // B80 N0: на маршрутизованому місячному документі місяць m — з екземпляра періоду-власника m.
                 cells = await new Calculations.MonthRowResultOverlay(methodologies, results, monthRouter, archivedCalculations)
-                    .ApplyAsync(documentId, instance.PeriodKey, tableInstanceId, table, rowIds, cells, monthColumns, ct)
+                    .ApplyAsync(documentId, instance.PeriodKey, tableInstanceId, table, rowIds, cells, monthColumns, ct, instance.SheetCopyId)
                     .ConfigureAwait(false);
             }
 

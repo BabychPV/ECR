@@ -3668,6 +3668,17 @@ public sealed partial class RecalculationJob(
 
         var bindings = await BindingPairsAsync(db, tableDefIds, ct).ConfigureAwait(false);
 
+        // R4: an approved month keeps the methodologies it was approved with. Without this a binding switched off later would leave
+        // the results of the approved sheet out of the next run for good. Read only when the months have approved sheets at all.
+        Dictionary<(int Period, int TableDefId), List<int>> approvedMethodologies = skippedSheets.Values.Any(s => s.Count > 0) || request.IncludeApproved
+            ? (await ApprovedBindingReads
+                    .ReadAsync(db, cache: null, request.DocumentId, scopeKeys, tableDefIds, present: false, ct)
+                    .ConfigureAwait(false))
+                .Approved
+                .Where(a => a.SheetCopyId is null)
+                .ToDictionary(a => (a.PeriodKey, a.TableDefId), a => a.Items.Select(i => i.MethodologyId).Distinct().Order().ToList())
+            : [];
+
         // ⛔ RC15 (P2-A/P2-C): які таблиці прогін ПЕРЕРАХОВУЄ («активні») — а які ні:
         //  - область аркуша: лише таблиці цього аркуша;
         //  - весь документ: усі, КРІМ пропущених (поданих/затверджених) аркушів періоду.
@@ -3683,13 +3694,17 @@ public sealed partial class RecalculationJob(
         var methodologiesByTable = bindings
             .GroupBy(b => b.TableDefId)
             .ToDictionary(g => g.Key, g => g.Select(b => b.MethodologyId).Distinct().ToList());
+        List<int> methodologiesOf(InstanceRow row)
+            => approvedMethodologies.GetValueOrDefault((row.PeriodKeyValue, row.TableDefId))
+               ?? methodologiesByTable.GetValueOrDefault(row.TableDefId)
+               ?? [];
 
         var touchedByPeriod = instances
             .Where(IsActive)
             .GroupBy(i => i.PeriodKeyValue)
             .ToDictionary(
                 g => g.Key,
-                g => g.SelectMany(i => methodologiesByTable.GetValueOrDefault(i.TableDefId) ?? []).ToHashSet());
+                g => g.SelectMany(i => methodologiesOf(i)).ToHashSet());
 
         // ✎ MS (план §13.1, §13.9): методології-скрипти, що ЧИТАЮТЬ таблицю активного екземпляра, і всі, хто читає
         // результати перерахованих, — теж перераховуються, АЛЕ не на затверджених аркушах (D-328, D-493, B79):
@@ -3697,7 +3712,7 @@ public sealed partial class RecalculationJob(
         // отримує ту саму позначку «пропущено, затверджений» (SheetLogAsync), що й формульний залежний.
         var blockedReaders = new HashSet<(int Period, int SheetDefId)>();
         await ExtendTouchedWithScriptReadersAsync(
-                instances, IsActive, skippedSheets, methodologiesByTable, touchedByPeriod, blockedReaders, ct)
+                instances, IsActive, skippedSheets, methodologiesOf, touchedByPeriod, blockedReaders, ct)
             .ConfigureAwait(false);
 
         var carryByPeriod = new Dictionary<int, IReadOnlyCollection<int>>();
@@ -3706,7 +3721,7 @@ public sealed partial class RecalculationJob(
         {
             var touched = touchedByPeriod.GetValueOrDefault(group.Key) ?? [];
             var carry = group
-                .SelectMany(i => methodologiesByTable.GetValueOrDefault(i.TableDefId) ?? [])
+                .SelectMany(i => methodologiesOf(i))
                 .Where(id => !touched.Contains(id))
                 .Distinct()
                 .Order()
@@ -3718,7 +3733,7 @@ public sealed partial class RecalculationJob(
                 // Таблиця, де одна методологія рахується (спільна з активним аркушем), а інша переноситься: рядки,
                 // які закрила перенесена, цей прогін бачить «без правила».
                 var partial = group
-                    .Where(i => (methodologiesByTable.GetValueOrDefault(i.TableDefId) ?? []).Any(id => !touched.Contains(id)))
+                    .Where(i => methodologiesOf(i).Any(id => !touched.Contains(id)))
                     .Select(i => i.Id)
                     .ToHashSet();
                 if (partial.Count > 0)
@@ -3759,7 +3774,7 @@ public sealed partial class RecalculationJob(
         foreach (var i in instances.Where(IsApproved))
         {
             var touchedHere = touchedByPeriod.GetValueOrDefault(i.PeriodKeyValue);
-            var shared = (methodologiesByTable.GetValueOrDefault(i.TableDefId) ?? [])
+            var shared = methodologiesOf(i)
                 .Where(m => touchedHere?.Contains(m) ?? false)
                 .ToList();
             if (shared.Count == 0)
@@ -3779,11 +3794,9 @@ public sealed partial class RecalculationJob(
         var recomputedOnSubmitted = 0;
         var byPeriod = instances
             .Where(i => !IsApproved(i))
-            .SelectMany(i => bindings
-                .Where(b => b.TableDefId == i.TableDefId
-                            && (touchedByPeriod.GetValueOrDefault(i.PeriodKeyValue)?.Contains(b.MethodologyId) ?? false))
-                .Select(b => new PeriodBindingRow(
-                    i.PeriodKeyValue, new CalculationBindingRef(i.Id, b.MethodologyId))))
+            .SelectMany(i => methodologiesOf(i)
+                .Where(m => touchedByPeriod.GetValueOrDefault(i.PeriodKeyValue)?.Contains(m) ?? false)
+                .Select(m => new PeriodBindingRow(i.PeriodKeyValue, new CalculationBindingRef(i.Id, m))))
             .GroupBy(row => row.PeriodKeyValue)
             .ToDictionary(
                 group => group.Key,
@@ -3827,7 +3840,7 @@ public sealed partial class RecalculationJob(
     /// <param name="instances">Екземпляри таблиць документа в скоупі.</param>
     /// <param name="isActive">Чи екземпляр перераховується цим прогоном.</param>
     /// <param name="approvedSheets">Затверджені аркуші за періодами (<see cref="ApprovedSheetsAsync"/>): їх не перераховує жоден прогін.</param>
-    /// <param name="methodologiesByTable">Методології, прив'язані до таблиць (за <c>TableDefId</c>).</param>
+    /// <param name="methodologiesOf">Methodologies of an instance: those of the approval for an approved month, the present ones otherwise.</param>
     /// <param name="touchedByPeriod">Зачеплені методології за періодами; доповнюється на місці.</param>
     /// <param name="blockedReaders">
     /// Затверджені аркуші (період, аркуш) із читачами, які довелося б перерахувати, але затвердження не дозволяє: для них
@@ -3849,7 +3862,7 @@ public sealed partial class RecalculationJob(
         IReadOnlyList<InstanceRow> instances,
         Func<InstanceRow, bool> isActive,
         Dictionary<int, HashSet<int>> approvedSheets,
-        Dictionary<int, List<int>> methodologiesByTable,
+        Func<InstanceRow, List<int>> methodologiesOf,
         Dictionary<int, HashSet<int>> touchedByPeriod,
         HashSet<(int Period, int SheetDefId)> blockedReaders,
         CancellationToken ct)
@@ -3896,7 +3909,7 @@ public sealed partial class RecalculationJob(
             var recalculable = instances
                 .Where(i => i.PeriodKeyValue == period
                             && !(approvedSheets.TryGetValue(period, out var approved) && approved.Contains(i.SheetDefId)))
-                .SelectMany(i => methodologiesByTable.GetValueOrDefault(i.TableDefId) ?? [])
+                .SelectMany(i => methodologiesOf(i))
                 .ToHashSet();
             var blocked = new HashSet<int>();
             foreach (var reader in readers.Where(r => codes.Contains(r.TableCode)))
@@ -3933,7 +3946,7 @@ public sealed partial class RecalculationJob(
             foreach (var i in instances.Where(i => i.PeriodKeyValue == period
                                                    && approvedSheets.TryGetValue(period, out var approved)
                                                    && approved.Contains(i.SheetDefId)
-                                                   && (methodologiesByTable.GetValueOrDefault(i.TableDefId) ?? []).Any(m => blocked.Contains(m) && !touched.Contains(m))))
+                                                   && methodologiesOf(i).Any(m => blocked.Contains(m) && !touched.Contains(m))))
             {
                 blockedReaders.Add((period, i.SheetDefId));
             }

@@ -7,7 +7,7 @@ namespace Ecr.Architecture.Tests;
 /// <summary>
 /// R4: an approved month shows the result it was approved with, so whoever turns a binding into a shown or stored result must ask
 /// the approval first. A reader that is forgotten shows another number than the others. Therefore every place that reads the live
-/// bindings or the approved sets is listed here with its class; a new one is red until somebody has decided about it.
+/// bindings or the approved sets directly is listed here with its class (who goes through <c>ResultBindings</c> is safe already); a new one is red until somebody has decided about it.
 /// </summary>
 /// <remarks>Mutation: add <c>db.CalculationBindings</c> to any other file, or remove a line of the list - red.</remarks>
 public sealed partial class ApprovedBindingReadersGuardTests
@@ -15,7 +15,7 @@ public sealed partial class ApprovedBindingReadersGuardTests
     /// <summary>What a place has to do with an approved month.</summary>
     private enum Use
     {
-        /// <summary>Shows, exports, checks or carries over results of a document month: has to ask the approval (part 2 of R4).</summary>
+        /// <summary>Shows, exports, checks or carries over results of a document month: asks the approval.</summary>
         Result,
 
         /// <summary>Works on the bindings themselves, on a template version or a methodology: always the live ones.</summary>
@@ -30,39 +30,36 @@ public sealed partial class ApprovedBindingReadersGuardTests
 
     private static readonly Dictionary<string, (Use Use, int Places, string Reason)> Reviewed = new(StringComparer.Ordinal)
     {
-        ["src/Ecr.Application/Calculations/CalculatedCellOverlay.cs"] = (Use.Result, 2, "Calculated cells of the grid, of exports and of filters."),
-        ["src/Ecr.Application/Calculations/MonthRowResultOverlay.cs"] = (Use.Result, 2, "Results of the month rows of a year table."),
         ["src/Ecr.Application/Calculations/Scripting/ScriptEnvironmentChecker.cs"] = (Use.Definition, 1, "Checks a script against the tables of a version."),
-        ["src/Ecr.Application/Documents/CalculationYear/CalculationYearViewBuilder.cs"] = (Use.Result, 2, "Year view of the results."),
-        ["src/Ecr.Application/Documents/GetCalculationResultsHandler.cs"] = (Use.Result, 2, "Results panel."),
-        ["src/Ecr.Application/Documents/PatchCellsHandler.Workbook.cs"] = (Use.Result, 1, "Which cells of a workbook are results and not input."),
-        ["src/Ecr.Application/Documents/RowStatusVisibility.cs"] = (Use.Result, 1, "Whose row status is shown."),
-        ["src/Ecr.Calculations/ScriptCalculationModule.cs"] = (Use.Result, 1, "Results of other months and documents, read for a script."),
-        ["src/Ecr.Calculations/ScriptRuntime.cs"] = (Use.Result, 1, "Results of another table, read by a script."),
+        ["src/Ecr.Application/Documents/CalculationYear/CalculationYearViewBuilder.cs"] = (Use.Result, 1, "Year view: the archive's copy of a month, under what the approvals hold."),
+        ["src/Ecr.Application/Documents/PatchCellsHandler.Workbook.cs"] = (Use.Planning, 1, "Required inputs of the rows an edit touches; an approved month is not edited."),
+        ["src/Ecr.Application/Ports/IApprovedResultBindings.cs"] = (Use.Result, 2, "The way of every result reader: the approval first, then the present bindings or the archive's copy."),
+        ["src/Ecr.Calculations/ScriptCalculationModule.cs"] = (Use.Planning, 1, "Order of the methodologies in one run; an approved sheet is not calculated."),
         ["src/Ecr.Domain/Entities/Workflow/ApprovalState.cs"] = (Use.Approval, 3, "The row mark of the approval."),
         ["src/Ecr.Infrastructure/DocumentDependencies/MethodologyRegistryEdges.cs"] = (Use.Definition, 2, "Dependency graph of a version."),
-        ["src/Ecr.Infrastructure/Jobs/CalculationConsistencyChecks.cs"] = (Use.Result, 3, "Compares results with bindings; an approved month must not become a finding."),
+        ["src/Ecr.Infrastructure/Jobs/CalculationConsistencyChecks.cs"] = (Use.Result, 4, "Results against bindings: an approved month against those of its approval; the others look at the template."),
         ["src/Ecr.Infrastructure/Jobs/ConsistencyCheckJob.cs"] = (Use.Definition, 2, "Formula columns of a version without any source."),
         ["src/Ecr.Infrastructure/Jobs/EditAutoRecalculation.cs"] = (Use.Planning, 3, "What an edit has to recalculate; an approved month is not edited."),
         ["src/Ecr.Infrastructure/Jobs/RecalculationJob.Selective.cs"] = (Use.Planning, 2, "Methodologies of a run of some tables."),
-        ["src/Ecr.Infrastructure/Jobs/RecalculationJob.cs"] = (Use.Result, 2, "Pairs table and methodology: also what an approved sheet carries over to the next run."),
+        ["src/Ecr.Infrastructure/Jobs/RecalculationJob.cs"] = (Use.Result, 2, "Pairs table and methodology of a run; approved sheets take theirs from ApprovedBindingReads."),
+        ["src/Ecr.Infrastructure/Persistence/ApprovedBindingReads.cs"] = (Use.Result, 2, "Reads present bindings and approvals in one command."),
         ["src/Ecr.Infrastructure/Persistence/ApprovedBindingSetSql.cs"] = (Use.Approval, 9, "The only text that writes the sets."),
         ["src/Ecr.Infrastructure/Persistence/ApprovedContentMigrationSql.cs"] = (Use.Approval, 8, "Copies for the way back of the migration."),
         ["src/Ecr.Infrastructure/Persistence/ArchivedCalculationSnapshotStore.cs"] = (Use.Result, 1, "Bindings of an archived month, from the archive's copy."),
         ["src/Ecr.Infrastructure/Persistence/CalculationBindingStore.cs"] = (Use.Definition, 12, "Editor of the bindings and what a methodology change touches."),
-        ["src/Ecr.Infrastructure/Persistence/CalculationIssueStore.cs"] = (Use.Result, 1, "Issues of tables nobody binds any more."),
-        ["src/Ecr.Infrastructure/Persistence/CalculationRowStatusStore.cs"] = (Use.Result, 2, "Row statuses of bound methodologies."),
+        ["src/Ecr.Infrastructure/Persistence/CalculationIssueStore.cs"] = (Use.Result, 2, "Issues of tables nobody binds; an approved month keeps its own."),
+        ["src/Ecr.Infrastructure/Persistence/CalculationRowStatusStore.cs"] = (Use.Result, 4, "Row statuses of bound methodologies; an approved month keeps its own."),
         ["src/Ecr.Infrastructure/Persistence/DataLineageReader.cs"] = (Use.Definition, 2, "Where the data of a methodology comes from."),
-        ["src/Ecr.Infrastructure/Persistence/DirectSourceProjectCheck.cs"] = (Use.Result, 1, "Which sources the results of a document month use."),
+        ["src/Ecr.Infrastructure/Persistence/DirectSourceProjectCheck.cs"] = (Use.Result, 2, "Which sources the results of a document use: present bindings and those of the approvals."),
         ["src/Ecr.Infrastructure/Persistence/DocumentVersionMigrationStore.cs"] = (Use.Definition, 3, "Compares the bindings of two versions."),
         ["src/Ecr.Infrastructure/Persistence/MappingPreviewStore.cs"] = (Use.Definition, 1, "Which columns a mapping may not target."),
-        ["src/Ecr.Infrastructure/Persistence/MethodologyStore.cs"] = (Use.Result, 6, "The read behind the result readers; the others are lists for a methodology or a run."),
+        ["src/Ecr.Infrastructure/Persistence/MethodologyStore.cs"] = (Use.Definition, 6, "Lists for a template, a methodology or a run; results go through GetResultBindingsAsync."),
         ["src/Ecr.Infrastructure/Persistence/RegistryDeletionStore.cs"] = (Use.Definition, 1, "Is a registry named in a binding."),
         ["src/Ecr.Infrastructure/Persistence/RegistryStore.cs"] = (Use.Definition, 1, "Is a registry named in a binding."),
         ["src/Ecr.Infrastructure/Persistence/ScriptRuntimeStore.cs"] = (Use.Planning, 1, "Tables of the methodologies a script reads."),
         ["src/Ecr.Infrastructure/Persistence/Sql/03-archive-proc.sql"] = (Use.Result, 13, "The archive of a month copies its bindings; the restore writes the sets of approved sheets."),
-        ["src/Ecr.Infrastructure/Persistence/Sql/05-rpt-views.sql"] = (Use.Result, 11, "Report views; the last two are the lists of methodologies and outputs."),
-        ["src/Ecr.Infrastructure/Persistence/Sql/12-archive-tables.sql"] = (Use.Result, 3, "Bindings in effect per month."),
+        ["src/Ecr.Infrastructure/Persistence/Sql/05-rpt-views.sql"] = (Use.Result, 14, "Report views; the last two are the lists of methodologies and outputs."),
+        ["src/Ecr.Infrastructure/Persistence/Sql/12-archive-tables.sql"] = (Use.Result, 7, "Bindings in effect per month."),
         ["src/Ecr.Infrastructure/Persistence/TemplatePackageDraftWriter.cs"] = (Use.Definition, 1, "Import of a template."),
         ["src/Ecr.Infrastructure/Persistence/TemplatePackageReader.cs"] = (Use.Definition, 1, "Export of a template."),
         ["src/Ecr.Infrastructure/Persistence/TemplateVersionDiscardStore.cs"] = (Use.Definition, 1, "Deletes a version nobody uses."),

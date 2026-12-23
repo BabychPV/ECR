@@ -13,8 +13,17 @@ namespace Ecr.Infrastructure.Persistence;
 /// лише щоб тест міг перевірити відмову на малій стелі; продукт іде через
 /// конструктор з одним параметром і бере <see cref="MaxChildren"/>.
 /// </param>
-public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethodologyStore
+public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethodologyStore, IApprovedResultBindings
 {
+    private readonly ApprovedBindingSetCache? _approvedSets;
+
+    /// <summary>Store with the approved sets of this process in memory.</summary>
+    /// <param name="db">Database context.</param>
+    /// <param name="approvedSets">Approved sets already read.</param>
+    public MethodologyStore(EcrDbContext db, ApprovedBindingSetCache approvedSets)
+        : this(db, MaxChildren)
+        => _approvedSets = approvedSets;
+
     /// <summary>Сховище зі стелею констант за замовчуванням.</summary>
     /// <param name="db">Контекст бази.</param>
     public MethodologyStore(EcrDbContext db)
@@ -1283,24 +1292,60 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
             return [];
         }
 
-        var methodologyIds = bindings.Select(b => b.MethodologyId).Distinct().ToList();
-
-        var versions = await IdPortions.ReadAsync(
-                methodologyIds,
-                portion => db.MethodologyVersions
-                    .AsNoTracking()
-                    .Where(v => portion.Contains(v.MethodologyId))
-                    .OrderBy(v => v.Id)
-                    .Select(v => new { v.Id, v.MethodologyId }),
-                ct)
-            .ConfigureAwait(false);
-
-        var byMethodology = versions.ToLookup(v => v.MethodologyId, v => v.Id);
+        var byMethodology = await VersionsOfAsync([.. bindings.Select(b => b.MethodologyId).Distinct()], ct).ConfigureAwait(false);
 
         return bindings.ConvertAll(b => new ColumnResultBinding(
             b.TableDefId, b.ColumnDefId, b.MethodologyId, b.OutputCode, b.MatchJson,
             [.. byMethodology[b.MethodologyId]]));
     }
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// As many commands as <see cref="GetColumnResultBindingsAsync"/>: bindings with approvals, then versions. An approved set this
+    /// process has not read yet costs one more, once.
+    /// </remarks>
+    public async Task<ResultBindings> GetResultBindingsAsync(
+        long documentId, IReadOnlyCollection<int> periodKeys, IReadOnlyCollection<int> tableDefIds, bool present, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(periodKeys);
+        ArgumentNullException.ThrowIfNull(tableDefIds);
+        if (tableDefIds.Count == 0)
+        {
+            return new ResultBindings([], []);
+        }
+
+        var (live, approved) = await ApprovedBindingReads
+            .ReadAsync(db, _approvedSets, documentId, periodKeys, tableDefIds, present, ct)
+            .ConfigureAwait(false);
+        List<int> methodologyIds =
+            [.. live.Concat(approved.SelectMany(a => a.Items)).Select(b => b.MethodologyId).Distinct()];
+        if (methodologyIds.Count == 0)
+        {
+            return new ResultBindings([], [.. approved.Select(a => new ApprovedTableBindings(a.PeriodKey, a.SheetCopyId, a.TableDefId, []))]);
+        }
+
+        var byMethodology = await VersionsOfAsync(methodologyIds, ct).ConfigureAwait(false);
+        var versions = methodologyIds.ToDictionary(m => m, m => (IReadOnlyList<int>)[.. byMethodology[m]]);
+        ColumnResultBinding Full(ApprovedSetItem b)
+            => new(b.TableDefId, b.ColumnDefId, b.MethodologyId, b.OutputCode, b.MatchJson, versions[b.MethodologyId]);
+
+        return new ResultBindings(
+            [.. live.Select(Full)],
+            [.. approved.Select(a => new ApprovedTableBindings(a.PeriodKey, a.SheetCopyId, a.TableDefId, [.. a.Items.Select(Full)]))]);
+    }
+
+    /// <summary>All versions of the methodologies: a withdrawn one is still the one that calculated its months.</summary>
+    private async Task<ILookup<int, int>> VersionsOfAsync(List<int> methodologyIds, CancellationToken ct)
+        => (await IdPortions.ReadAsync(
+                    methodologyIds,
+                    portion => db.MethodologyVersions
+                        .AsNoTracking()
+                        .Where(v => portion.Contains(v.MethodologyId))
+                        .OrderBy(v => v.Id)
+                        .Select(v => new { v.Id, v.MethodologyId }),
+                    ct)
+                .ConfigureAwait(false))
+            .ToLookup(v => v.MethodologyId, v => v.Id);
 
     /// <inheritdoc />
     /// <remarks>

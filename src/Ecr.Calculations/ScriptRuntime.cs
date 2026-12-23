@@ -301,14 +301,16 @@ public sealed class ScriptRuntime
             return EmptyCalculated;
         }
 
-        var bindings = (await _data.Methodologies
-                .GetColumnResultBindingsAsync([reference.TableDefId], ct)
-                .ConfigureAwait(false))
-            .Where(b => b.TableDefId == reference.TableDefId
-                        && wanted.ContainsKey(b.ColumnDefId)
-                        && b.MethodologyId != _descriptor.MethodologyId)
-            .ToList();
-        if (bindings.Count == 0)
+        // R4: a script that reads an approved month gets the numbers this month was approved with. Which months own a column is known
+        // only below, so all months of the year are asked for: that is the same one command.
+        IReadOnlyCollection<int> months = _data.MonthRouter is { Enabled: true }
+            ? [.. Enumerable.Range(1, 12).Select(m => (reference.PeriodKey / 100 * 100) + m).Append(reference.PeriodKey).Distinct()]
+            : [reference.PeriodKey];
+        var read = await ResultBindings
+            .ReadAsync(_data.Methodologies, reference.DocumentId, months, [reference.TableDefId], ct)
+            .ConfigureAwait(false);
+        bool IsRead(ColumnResultBinding b) => wanted.ContainsKey(b.ColumnDefId) && b.MethodologyId != _descriptor.MethodologyId;
+        if (!read.OfAnyMonth(reference.TableDefId).Any(IsRead))
         {
             return EmptyCalculated;
         }
@@ -320,6 +322,13 @@ public sealed class ScriptRuntime
                 .OwnerPeriodsAsync(_data.MonthRouter, reference.DocumentId, reference, table, wanted.Keys.ToHashSet(), ct)
                 .ConfigureAwait(false);
         bool IsForeign(ColumnResultBinding binding) => owners?.ContainsKey(binding.ColumnDefId) == true;
+
+        // The order inside a column stays: the largest id is the last.
+        var bindings = wanted.Keys
+            .GroupBy(c => owners is not null && owners.TryGetValue(c, out var owner) ? owner : reference.PeriodKey)
+            .SelectMany(columns => read.Of(columns.Key, reference.SheetCopyId, reference.TableDefId)
+                .Where(b => IsRead(b) && columns.Contains(b.ColumnDefId)))
+            .ToList();
         var ownBindings = bindings.Where(b => !IsForeign(b)).ToList();
         var foreignBindings = bindings.Where(IsForeign).ToList();
 
