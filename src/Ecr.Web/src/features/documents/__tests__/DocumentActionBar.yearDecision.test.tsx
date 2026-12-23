@@ -635,8 +635,8 @@ describe('банер річної розкладки (рецензія №3)', (
     expect(document.body.textContent).not.toContain('the old reason');
   });
 
-  it('M1 (в): місяць, відкритий для правок, чия подія випала з довгої відповіді року, все одно має банер', async () => {
-    const many = Array.from({ length: 80 }, (_, i) => submitted(Jan, `2026-06-01T10:${String(i % 60).padStart(2, '0')}:00Z`, 'S2'));
+  it('M1 (в): місяць, відкритий для правок, чия подія випала з відповіді року будь-якої довжини, все одно має банер', async () => {
+    const many = Array.from({ length: 3 }, (_, i) => submitted(Jan, `2026-06-01T10:${String(i % 60).padStart(2, '0')}:00Z`, 'S2'));
     const reopened = { ...returned(Mar, 'one more meter', '2026-04-05T10:00:00Z'), action: 'Reopen', fromState: 'Approved', toState: 'Draft' };
     show({ 1: 'Submitted', 3: 'Draft' }, {
       state: 'Submitted', submit: { targetPeriodKey: null, periods: [] },
@@ -644,6 +644,14 @@ describe('банер річної розкладки (рецензія №3)', (
     });
     await choose(Mar);
     await waitFor(() => expect(reason()).toBe('«one more meter»'));
+    expect(historyAsked(Mar)).toHaveLength(1);
+  });
+
+  it('рік без жодної події нічого не обрізав: місяці-чернетки журналу не питають', async () => {
+    show({ 1: 'Draft', 3: 'Draft' }, { state: 'Draft', submit: { targetPeriodKey: null, periods: [] }, history: {} });
+    await choose(Mar);
+    await waitFor(() => expect(gets.some((url) => url.includes('/workflow/history') && url.includes('year=true'))).toBe(true));
+    expect(historyAsked(Mar)).toHaveLength(0);
   });
 
   it('підказка повернутого місяця в стрічці називає його причину; решта — без неї', async () => {
