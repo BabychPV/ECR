@@ -3,10 +3,12 @@
   NULL), so a binding change would still reach them. This script gives them the bindings that apply today; earlier ones are
   stored nowhere, therefore what such a month shows does not change now.
   They hold no row mark either (ApprovedRowMark is NULL), so nothing tells their rows from the rows added to the year later. The
-  script works the mark out from the row journal (aud.RowChange). It writes the mark only: no row is hidden, changed or deleted.
+  script works the mark out from the row journal (aud.RowChange). Rows added to the year after the approval are then hidden in the
+  approved month (doc.TableRow.IsDeleted) and recorded in wf.ApprovedHiddenRow: returning the month to work shows them again, with
+  their keys and values. A row with an entered value is never hidden, and the first month keeps the rows of the whole year.
 
   1. DryRun writes nothing. It prints the list and its token. The owner of the data reads the list.
-  2. Apply needs that token (the dry run takes any word: sqlcmd refuses an empty value). If the approvals or the bindings changed since the list was made, the token differs and nothing
+  2. Apply needs that token (the dry run takes any word: sqlcmd refuses an empty value). If the approvals, the bindings or the rows changed since the list was made, the token differs and nothing
      is written: make the list again. Everything is written in one transaction, so an interrupted run leaves nothing half done
      and is simply started again. A second Apply finds nothing to do.
 
@@ -23,9 +25,10 @@
   usp_RestoreYear uses it; noApproval: the version works without approval); 4 = rows of year tables that need a look, see below;
   5 = totals and the token.
 
-  Finding in result set 4, per approved month and row (rows of the template are never listed):
+  Finding in result set 4, per approved month and row (rows of the template are never listed). Hide = 1: Apply hides the row in the
+  month; HiddenRows in the totals is their number.
     addedLater         - added to the year after the approval: from now on it does not count as a row of this month
-    hasValues          - the same, but the month has a value entered in such a row: every row of this month goes on counting
+    hasValues          - the same, but this month has a value entered in the row: the row stays and goes on counting
     cannotTell         - the journal cannot tell whether the row or the approval came first: the row goes on counting
     journalStartsLater - the month was approved before the journal began, or has no approval time: every row goes on counting (one line
                          per month, without a row)
@@ -67,7 +70,7 @@ IF @frzMode = 'Apply'
 BEGIN
     BEGIN TRANSACTION;
     DECLARE @frzHold bigint = (SELECT COUNT_BIG(*) FROM wf.ApprovalState WITH (UPDLOCK, HOLDLOCK)
-                              WHERE Status = 2 AND (ApprovedBindingSetId IS NULL OR ApprovedRowMark IS NULL));
+                              WHERE Status = 2);
     SET @frzHold = (SELECT COUNT_BIG(*) FROM cfg.CalculationBinding WITH (HOLDLOCK) WHERE IsActive = 1);
 END;
 
@@ -83,7 +86,19 @@ SELECT a.Id, a.SheetDefId, a.ApprovedAt,
 FROM   wf.ApprovalState a
 JOIN   cfg.SheetDef sd ON sd.Id = a.SheetDefId
 JOIN   cfg.TemplateVersion v ON v.Id = sd.TemplateVersionId
-WHERE  a.Status = 2 AND (a.ApprovedBindingSetId IS NULL OR a.ApprovedRowMark IS NULL);
+WHERE  a.Status = 2
+  AND  (a.ApprovedBindingSetId IS NULL OR a.ApprovedRowMark IS NULL
+        -- or the month has its mark and got rows after it all the same: the build before this one still added them
+        OR (a.SheetCopyId IS NULL
+            AND EXISTS (SELECT 1
+                        FROM   cfg.TableDef t
+                        JOIN   doc.TableInstance ti ON ti.PeriodKey = a.PeriodKey AND ti.DocumentId = a.DocumentId AND ti.TableDefId = t.Id
+                                                   AND ti.SheetCopyId IS NULL
+                        JOIN   doc.TableRow own ON own.PeriodKey = ti.PeriodKey AND own.TableInstanceId = ti.Id
+                        WHERE  t.SheetDefId = a.SheetDefId AND t.IsDeleted = 0 AND (t.LayoutKind = 0 OR (t.LayoutKind = 3 AND v.Layout = 1))
+                          AND  own.IsDeleted = 0 AND own.RowDefId IS NULL AND own.Id > a.ApprovedRowMark
+                          AND  a.PeriodKey > (SELECT MIN(p.PeriodKey) FROM doc.Document d JOIN doc.Period p ON p.ProjectId = d.ProjectId
+                                              WHERE d.Id = a.DocumentId AND p.PeriodKey / 100 = a.PeriodKey / 100))));
 
 -- One group per sheet: today every month of a sheet follows the same live bindings.
 INSERT INTO @frz (Grp, SheetDefId)
@@ -110,17 +125,19 @@ WHERE  s.Skipped IS NULL AND s.NeedsSet = 1
 -- id it knows at the approval, High = the first row added after it. The journal is read once, whatever the number of approvals.
 DROP TABLE IF EXISTS #frzRow, #frzMark;
 CREATE TABLE #frzMark (StateId bigint NOT NULL PRIMARY KEY, DocumentId bigint NOT NULL, SheetDefId int NOT NULL, PeriodKey int NOT NULL,
-                       IsOriginal bit NOT NULL, ApprovedAt datetime2(3) NULL, Low bigint NULL, High bigint NULL, Mark bigint NULL);
-INSERT INTO #frzMark (StateId, DocumentId, SheetDefId, PeriodKey, IsOriginal, ApprovedAt)
-SELECT a.Id, a.DocumentId, a.SheetDefId, a.PeriodKey, CASE WHEN a.SheetCopyId IS NULL THEN 1 ELSE 0 END, a.ApprovedAt
+                       IsOriginal bit NOT NULL, ApprovedAt datetime2(3) NULL, Low bigint NULL, High bigint NULL, Mark bigint NULL,
+                       Known bit NOT NULL);
+INSERT INTO #frzMark (StateId, DocumentId, SheetDefId, PeriodKey, IsOriginal, ApprovedAt, Known)
+SELECT a.Id, a.DocumentId, a.SheetDefId, a.PeriodKey, CASE WHEN a.SheetCopyId IS NULL THEN 1 ELSE 0 END, a.ApprovedAt,
+       CASE WHEN a.ApprovedRowMark IS NULL THEN 0 ELSE 1 END
 FROM   @frzState s
 JOIN   wf.ApprovalState a ON a.Id = s.StateId
-WHERE  s.Skipped IS NULL AND s.NeedsMark = 1;
+WHERE  s.Skipped IS NULL;
 
 WITH e AS (
     SELECT ChangedAt AS At, 0 AS Moment, TableRowId AS Id, CASE WHEN Action = 1 THEN TableRowId END AS AddedId FROM aud.RowChange
     UNION ALL
-    SELECT DISTINCT ApprovedAt, 1, NULL, NULL FROM #frzMark WHERE ApprovedAt IS NOT NULL),
+    SELECT DISTINCT ApprovedAt, 1, NULL, NULL FROM #frzMark WHERE ApprovedAt IS NOT NULL AND Known = 0),
 b AS (
     SELECT At, Moment, MAX(Id) OVER (ORDER BY At, Moment ROWS UNBOUNDED PRECEDING) AS Low,
            MIN(AddedId) OVER (ORDER BY At DESC, Moment DESC ROWS UNBOUNDED PRECEDING) AS High
@@ -128,7 +145,8 @@ b AS (
 UPDATE m
 SET    m.Low = b.Low, m.High = b.High
 FROM   #frzMark m
-JOIN   b ON b.Moment = 1 AND b.At = m.ApprovedAt;
+JOIN   b ON b.Moment = 1 AND b.At = m.ApprovedAt
+WHERE  m.Known = 0;
 
 -- Two saves at the same moment can be journalled the other way round: then the first LARGER id counts.
 UPDATE m
@@ -140,6 +158,11 @@ WHERE  m.High <= m.Low;
 -- added after it, and for a sheet copy (its rows are its own).
 UPDATE #frzMark SET Mark = High - 1 WHERE IsOriginal = 1 AND Low IS NOT NULL AND High IS NOT NULL;
 
+-- A mark that is there is certain: no journal, no doubt.
+UPDATE m SET m.Low = a.ApprovedRowMark, m.Mark = a.ApprovedRowMark
+FROM   #frzMark m JOIN wf.ApprovalState a ON a.Id = m.StateId
+WHERE  m.Known = 1;
+
 -- Tables with rows of the whole year: the first month holds the rows, another month has a row with the same key.
 CREATE TABLE #frzRow (StateId bigint NOT NULL, TableDefId int NOT NULL, RowId bigint NOT NULL, RowKey nvarchar(100) COLLATE DATABASE_DEFAULT NOT NULL,
                       MonthRowId bigint NULL, Finding varchar(20) NOT NULL, PRIMARY KEY (StateId, RowId));
@@ -147,7 +170,7 @@ INSERT INTO #frzRow (StateId, TableDefId, RowId, RowKey, MonthRowId, Finding)
 SELECT x.StateId, x.TableDefId, x.RowId, x.RowKey, x.MonthRowId, x.Finding
 FROM  (SELECT m.StateId, t.Id AS TableDefId, r.Id AS RowId, r.RowKey, own.Id AS MonthRowId,
               CASE WHEN own.Id IS NULL
-                        THEN CASE WHEN v.Layout = 1 AND r.Id <= ISNULL(m.Mark, r.Id) THEN 'notInMonth' END
+                        THEN CASE WHEN m.Known = 0 AND v.Layout = 1 AND r.Id <= ISNULL(m.Mark, r.Id) THEN 'notInMonth' END
                    WHEN m.Low IS NULL THEN 'journalStartsLater'
                    WHEN r.Id > m.Mark AND own.Id > m.Mark THEN 'addedLater'
                    WHEN r.Id > m.Low AND own.Id > m.Low THEN 'cannotTell' END AS Finding
@@ -166,16 +189,15 @@ FROM  (SELECT m.StateId, t.Id AS TableDefId, r.Id AS RowId, r.RowKey, own.Id AS 
 WHERE  x.Finding IS NOT NULL
 OPTION (RECOMPILE);
 
--- Somebody entered a value in such a row of the month itself: nothing of that month is taken away, it is only listed.
+-- Somebody entered a value in such a row of the month itself: the row is never taken away, it is only listed. The mark is one number for
+-- the month, so it has to be above that row; the other rows added later are hidden all the same.
 UPDATE r
 SET    r.Finding = 'hasValues'
 FROM   #frzRow r
-JOIN  (SELECT DISTINCT later.StateId
-       FROM   #frzRow later
-       JOIN   #frzMark m ON m.StateId = later.StateId
-       JOIN   doc.CellValue c ON c.PeriodKey = m.PeriodKey AND c.TableRowId = later.MonthRowId AND c.IsEmpty = 0 AND c.IsCalculated = 0
-       WHERE  later.Finding = 'addedLater' AND later.MonthRowId <> later.RowId) held ON held.StateId = r.StateId
-WHERE  r.Finding = 'addedLater';
+JOIN   #frzMark m ON m.StateId = r.StateId
+WHERE  r.Finding = 'addedLater' AND r.MonthRowId <> r.RowId
+  AND  EXISTS (SELECT 1 FROM doc.CellValue c
+               WHERE c.PeriodKey = m.PeriodKey AND c.TableRowId = r.MonthRowId AND c.IsEmpty = 0 AND c.IsCalculated = 0);
 UPDATE m SET m.Mark = NULL FROM #frzMark m WHERE EXISTS (SELECT 1 FROM #frzRow r WHERE r.StateId = m.StateId AND r.Finding = 'hasValues');
 -- END row marks
 
@@ -212,10 +234,11 @@ ORDER BY a.DocumentId, sd.Code, a.PeriodKey;
 
 SELECT Skipped AS NotTouched, COUNT(*) AS Approvals FROM @frzState WHERE Skipped IS NOT NULL GROUP BY Skipped;
 
-SELECT m.DocumentId, d.BusinessKey, sd.Code AS Sheet, t.Code AS TableCode, m.PeriodKey, r.RowId, r.RowKey, r.Finding
-FROM  (SELECT StateId, TableDefId, RowId, RowKey, Finding FROM #frzRow WHERE Finding <> 'journalStartsLater'
+SELECT m.DocumentId, d.BusinessKey, sd.Code AS Sheet, t.Code AS TableCode, m.PeriodKey, r.RowId, r.RowKey, r.Finding, r.Hide
+FROM  (SELECT StateId, TableDefId, RowId, RowKey, Finding, CASE WHEN Finding = 'addedLater' AND MonthRowId <> RowId THEN 1 ELSE 0 END AS Hide
+       FROM   #frzRow WHERE Finding <> 'journalStartsLater'
        UNION ALL
-       SELECT DISTINCT StateId, NULL, NULL, NULL, Finding FROM #frzRow WHERE Finding = 'journalStartsLater') r
+       SELECT DISTINCT StateId, NULL, NULL, NULL, Finding, 0 FROM #frzRow WHERE Finding = 'journalStartsLater') r
 JOIN   #frzMark m ON m.StateId = r.StateId
 JOIN   doc.Document d ON d.Id = m.DocumentId
 JOIN   cfg.SheetDef sd ON sd.Id = m.SheetDefId
@@ -223,14 +246,15 @@ LEFT JOIN cfg.TableDef t ON t.Id = r.TableDefId
 ORDER BY m.DocumentId, sd.Code, m.PeriodKey, t.Code, r.RowId;
 
 SELECT @frzMode AS Mode, DB_NAME() AS DatabaseName, ISNULL(SUM(CAST(NeedsSet AS int)), 0) AS Approvals,
-       ISNULL(SUM(CAST(NeedsMark AS int)), 0) AS RowMarks, @frzList AS Token
+       ISNULL(SUM(CAST(NeedsMark AS int)), 0) AS RowMarks,
+       (SELECT COUNT(*) FROM #frzRow WHERE Finding = 'addedLater' AND MonthRowId <> RowId) AS HiddenRows, @frzList AS Token
 FROM   @frzState WHERE Skipped IS NULL;
 
 IF @frzMode = 'DryRun'
     RETURN;
 
 IF @frzToken <> @frzList
-    THROW 51904, 'Freeze: the token is not the one of this list. Approvals or bindings changed since the dry run: make the list again.', 1;
+    THROW 51904, 'Freeze: the token is not the one of this list. Approvals, bindings or rows changed since the dry run: make the list again.', 1;
 
 -- BEGIN approved-binding-set (the same text everywhere, see ApprovedBindingSetSql)
 -- One hash per binding, then one of all: SQL Server 2016 joins texts only by FOR XML, and that fails on a control character.
@@ -291,7 +315,21 @@ UPDATE a
 SET    a.ApprovedRowMark = ISNULL(m.Mark, @frzPresent)
 FROM   wf.ApprovalState a
 JOIN   #frzMark m ON m.StateId = a.Id
-WHERE  a.Status = 2 AND a.ApprovedRowMark IS NULL;
+WHERE  a.Status = 2 AND (a.ApprovedRowMark IS NULL OR m.Mark IS NULL);
+DECLARE @frzMarks int = @@ROWCOUNT;
 
-SELECT @frzFrozen AS Frozen, @@ROWCOUNT AS RowMarks;
+-- The record first: a hidden row without one would be lost, because reopening finds the rows by it.
+INSERT INTO wf.ApprovedHiddenRow (ApprovalStateId, TableRowId)
+SELECT f.StateId, f.MonthRowId
+FROM   #frzRow f
+WHERE  f.Finding = 'addedLater' AND f.MonthRowId <> f.RowId
+  AND  NOT EXISTS (SELECT 1 FROM wf.ApprovedHiddenRow h WHERE h.ApprovalStateId = f.StateId AND h.TableRowId = f.MonthRowId);
+UPDATE r
+SET    r.IsDeleted = 1
+FROM   #frzRow f
+JOIN   #frzMark m      ON m.StateId = f.StateId
+JOIN   doc.TableRow r  ON r.PeriodKey = m.PeriodKey AND r.Id = f.MonthRowId
+WHERE  f.Finding = 'addedLater' AND f.MonthRowId <> f.RowId AND r.IsDeleted = 0;
+
+SELECT @frzFrozen AS Frozen, @frzMarks AS RowMarks, @@ROWCOUNT AS HiddenRows;
 COMMIT;
