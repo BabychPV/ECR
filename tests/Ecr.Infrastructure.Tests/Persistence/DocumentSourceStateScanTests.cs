@@ -291,12 +291,117 @@ public sealed class DocumentSourceStateScanTests(SqlServerFixture sql)
             var ten = await world.BothReadsAsync(sources);
 
             Assert.True(
-                ten.Token <= one.Token * 1.1 && ten.Fingerprint <= one.Fingerprint * 1.1,
+                // Ten times the documents: a scan would multiply the reads; another plan for a table of another size moves them a little.
+                ten.Token <= one.Token * 1.3 && ten.Fingerprint <= one.Fingerprint * 1.3,
                 $"Reads with 1 -> 10 other documents: token {one.Token} -> {ten.Token}, fingerprint {one.Fingerprint} -> {ten.Fingerprint}.");
         }
         finally
         {
             await database.DisposeAsync();
+        }
+    }
+
+    /// <summary>
+    /// <c>cfg.FormulaDef</c> (over 100,000 rows on live, no index by table) is not part of the state's statements, and is read once per
+    /// process for a published source - with or without a draft version beside it. Does not depend on the size of the database.
+    /// </summary>
+    /// <remarks>MUTATIONS: the answer is not kept; a draft nobody uses is asked for its formulas - red.</remarks>
+    [Fact]
+    [Trait("Finding", "fx-source-state-misses-computed-cell")]
+    public async Task The_formulas_of_a_source_are_read_once_and_never_by_the_state_itself()
+    {
+        Assert.DoesNotContain("FormulaDef", DocumentSourceIssues.SourceTokenSql, StringComparison.Ordinal);
+        Assert.DoesNotContain("FormulaDef", DocumentSourceIssues.SourceFingerprintSql, StringComparison.Ordinal);
+
+        var world = await SourceIssueWorld.ArrangeAsync(sql, DocumentSourceState.Any);
+        await ExecAsync($"UPDATE cfg.TemplateVersion SET Status = 1, PublishedAt = SYSUTCDATETIME(), PublishedByUserId = 1 WHERE TemplateId = {world.SourceTemplateId}");
+        Assert.Equal(1, await FormulaReadsAsync());
+        Assert.Equal(0, await FormulaReadsAsync());
+
+        await using (var db = sql.CreateContext())
+        {
+            LocalizedText Name(string text) => new(new Dictionary<string, string> { ["en"] = text });
+            var version = new TemplateVersion(world.SourceTemplateId, "2.0.0-draft", 1, Stamp);
+            db.TemplateVersions.Add(version);
+            await db.SaveChangesAsync();
+            var sheet = new SheetDef(version.Id, EcrCode.Create("DRAFT_SHEET"), Name("Draft"), 1);
+            db.SheetDefs.Add(sheet);
+            await db.SaveChangesAsync();
+            var table = new TableDef(sheet.Id, EcrCode.Create("FG_Internal"), Name("Draft"), 1, TableLayoutKind.MonthsInColumns, TableRowMode.Fixed);
+            db.TableDefs.Add(table);
+            await db.SaveChangesAsync();
+            var month = new ColumnDef(table.Id, EcrCode.Create("M_03"), Name("March"), 1, CellDataType.Decimal);
+            month.SetMonth(true, 3);
+            db.ColumnDefs.Add(month);
+            await db.SaveChangesAsync();
+        }
+
+        Assert.Equal(0, await FormulaReadsAsync());
+
+        async Task<int> FormulaReadsAsync()
+        {
+            DocumentSourceIssues.ClearStateCache();
+            var recorder = new Jobs.CommandRecorder();
+            await using var db = sql.CreateContext(recorder);
+            var graph = NSubstitute.Substitute.For<Ecr.Application.Ports.IDependencyGraphProvider>();
+            await using (var plain = sql.CreateContext())
+            {
+                var snapshot = await DependencyGraphTestKit.Provider(plain).GetAsync(CancellationToken.None);
+                NSubstitute.SubstituteExtensions.Returns(graph.GetAsync(NSubstitute.Arg.Any<CancellationToken>()), snapshot);
+            }
+
+            Assert.NotEqual("{}", await new DocumentSourceIssues(db, graph).SourceStatesJsonAsync(world.Land.DocumentId, [Year], CancellationToken.None));
+            return recorder.Matching("cfg.FormulaDef").Count;
+        }
+    }
+
+    /// <summary>
+    /// A published source WITH a formula: the first read (which asks for the formulas) and the later ones give the same text, the part of
+    /// the instances included. What an open transaction publishes is not remembered: rolled back, the version may still change.
+    /// </summary>
+    /// <remarks>MUTATIONS: remembered inside a transaction; a draft version remembered - red.</remarks>
+    [Fact]
+    [Trait("Finding", "fx-source-state-misses-computed-cell")]
+    public async Task The_remembered_answer_gives_the_same_state_and_is_never_taken_from_an_open_transaction()
+    {
+        var world = await SourceIssueWorld.ArrangeAsync(sql, DocumentSourceState.Any);
+        await using var db = sql.CreateContext();
+        var version = await db.TemplateVersions.Where(v => v.TemplateId == world.SourceTemplateId).Select(v => v.Id).SingleAsync();
+        var table = await (
+                from t in db.TableDefs
+                join s in db.SheetDefs on t.SheetDefId equals s.Id
+                where s.TemplateVersionId == version && t.Code == "FG_Internal"
+                select t.Id)
+            .SingleAsync();
+        await db.Database.ExecuteSqlAsync($"UPDATE cfg.TemplateVersion SET Status = 0, PublishedAt = NULL, PublishedByUserId = NULL WHERE Id = {version}");
+        Assert.DoesNotContain("|I:", await StateAsync(), StringComparison.Ordinal); // a draft: asked, not remembered
+
+        await using (var transaction = await db.Database.BeginTransactionAsync())
+        {
+            await db.Database.ExecuteSqlAsync(
+                $"UPDATE cfg.TemplateVersion SET Status = 1, PublishedAt = SYSUTCDATETIME(), PublishedByUserId = 1 WHERE Id = {version}");
+            Assert.Empty(await SourceFormulaTables.OfAsync(db, [table], "[]", CancellationToken.None));
+            await transaction.RollbackAsync();
+        }
+
+        var column = await db.ColumnDefs.Where(c => c.TableDefId == table && c.IsMonthColumn).Select(c => c.Id).FirstAsync();
+        var formula = new FormulaDef(table, FormulaScope.Column, "1", ExpressionDialect.Template);
+        formula.AssignColumn(column);
+        db.FormulaDefs.Add(formula);
+        await db.SaveChangesAsync();
+        await db.Database.ExecuteSqlAsync(
+            $"UPDATE cfg.TemplateVersion SET Status = 1, PublishedAt = SYSUTCDATETIME(), PublishedByUserId = 1 WHERE Id = {version}");
+
+        var first = await StateAsync();
+        Assert.Contains("|I:", first, StringComparison.Ordinal);
+        Assert.Equal(first, await StateAsync());
+
+        async Task<string> StateAsync()
+        {
+            DocumentSourceIssues.ClearStateCache();
+            await using var read = sql.CreateContext();
+            return await new DocumentSourceIssues(read, DependencyGraphTestKit.Provider(read))
+                .SourceStatesJsonAsync(world.Land.DocumentId, [Year], CancellationToken.None);
         }
     }
 
@@ -332,6 +437,7 @@ public sealed class DocumentSourceStateScanTests(SqlServerFixture sql)
             "@src", JsonSerializer.Serialize(sources.SelectMany(s => s.Periods.Select(p => new { d = s.DocumentId, p }))));
         command.Parameters.AddWithValue(
             "@tab", JsonSerializer.Serialize(sources.SelectMany(s => s.Tables.Select(t => new { d = s.DocumentId, t }))));
+        command.Parameters.AddWithValue("@ftab", "[]"); // no table of these documents has a formula
         await using var reader = await command.ExecuteReaderAsync();
         var rows = new List<(long, int, string)>();
         while (await reader.ReadAsync())

@@ -112,6 +112,8 @@ public sealed partial class DocumentSourceIssuesAnyTests
             }
         }
 
+        // The new documents gave the dependency graph a new revision, and the list of sources is cached by it: read once more, not counted.
+        await SourceCostAsync(documents[0]);
         DocumentSourceIssues.ClearStateCache();
         var computed = DocumentSourceIssues.StateComputations;
         var costs = new List<int>();
