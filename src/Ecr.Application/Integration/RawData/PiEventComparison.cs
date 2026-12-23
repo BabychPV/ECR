@@ -47,7 +47,7 @@ public enum PiValueReason
     /// <summary>Періоду чи екземпляра таблиці ще немає.</summary>
     PeriodNotOpen,
 
-    /// <summary>Аркуш поданий чи затверджений — запис до повернення.</summary>
+    /// <summary>Аркуш затверджений — запис до повернення.</summary>
     SheetLocked,
 
     /// <summary>Стеля рядків таблиці.</summary>
@@ -126,7 +126,7 @@ public static class PiEventComparison
         var target = SourceEventPeriods.Locate(link.StartUtc, context.Periods);
         if (link.TableInstanceId is null)
         {
-            if (target is not null && context.LockedPeriods.Contains(target.PeriodKey)
+            if (target is not null && context.RowsKeptPeriods.Contains(target.PeriodKey)
                 && target.State is PeriodState.Open or PeriodState.Grace && link.Status != SourceEventLinkStatus.Open)
             {
                 return PiValueReason.SheetLocked;

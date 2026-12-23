@@ -4586,6 +4586,7 @@ public sealed partial class RecalculationJob(
                 .ConfigureAwait(false))
             .ToDictionary(x => x.Id, x => (x.SheetDefId, x.SheetCopyId));
 
+        var resultNumbers = new Dictionary<(long DocumentId, int SheetDefId, long CopyKey), int>();
         foreach (var guard in recalculated.Where(g => submittedDocuments.Contains(g.DocumentId)))
         {
             var changed = await runs
@@ -4609,6 +4610,7 @@ public sealed partial class RecalculationJob(
                     if (submitted.Contains(scopeKey))
                     {
                         changes.Add(guard.DocumentId, period, sheet.SheetDefId, sheet.SheetCopyId);
+                        resultNumbers[scopeKey] = resultNumbers.GetValueOrDefault(scopeKey) + change.Numbers;
                     }
                     else if (inputClosedDocuments.Contains(guard.DocumentId) && !approved.Contains(scopeKey))
                     {
@@ -4617,6 +4619,8 @@ public sealed partial class RecalculationJob(
                 }
             }
         }
+
+        await SubmittedSheetResultNote.WriteAsync(db, clock.UtcNow, period, resultNumbers, ct).ConfigureAwait(false);
     }
 
     /// <summary>Відмова D2-03: стан аркуша чи періоду змінився під час перерахунку.</summary>

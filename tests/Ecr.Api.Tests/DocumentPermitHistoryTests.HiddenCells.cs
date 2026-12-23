@@ -106,13 +106,13 @@ public sealed partial class DocumentPermitHistoryTests
         }
     }
 
-    private static EcrApiFactory YearApp(SqlServerFixture sql)
+    private static EcrApiFactory YearApp(SqlServerFixture sql, TimeSpan? templateWindow = null)
     {
         // The year layout routes its months by itself, whatever the flag says.
         Environment.SetEnvironmentVariable(RoutingFlag, "false");
         try
         {
-            var app = new EcrApiFactory(sql);
+            var app = new EcrApiFactory(sql, revisionWindow: templateWindow);
             _ = app.Services;
             return app;
         }
@@ -196,7 +196,7 @@ public sealed partial class DocumentPermitHistoryTests
             })).ConfigureAwait(false);
     }
 
-    private async Task<string> HistoryReaderAsync(YearScenario s, HistoryReader reader)
+    private async Task<string> HistoryReaderAsync(YearScenario s, HistoryReader reader, params string[] permissions)
     {
         await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
         var projectId = await db.Documents.AsNoTracking()
@@ -211,6 +211,7 @@ public sealed partial class DocumentPermitHistoryTests
 
         db.RolePermissions.Add(new RolePermission(role.Id, "Document.View"));
         db.RolePermissions.Add(new RolePermission(role.Id, "Registry.View"));
+        db.RolePermissions.AddRange(permissions.Select(p => new RolePermission(role.Id, p)));
         var assignment = new RoleAssignment(role.Id, user.Id, null);
         if (reader is HistoryReader.January or HistoryReader.September)
         {

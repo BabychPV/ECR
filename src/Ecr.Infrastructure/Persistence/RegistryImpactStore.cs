@@ -162,9 +162,13 @@ public sealed class RegistryImpactStore(
 
         var projectIds = groups.Select(g => g.ProjectId).Distinct().ToList();
         var periodKeys = groups.Select(g => g.PeriodKey).Distinct().ToList();
+        // Documents of the templates found only; NULL is the main template of the project and is in the list on its own.
+        var ownTemplates = groups.Select(g => g.TemplateId).OfType<int>().Distinct().ToList();
+        var mainTemplate = groups.Exists(g => g.TemplateId is null);
         var months = await (
                 from d in db.Documents.AsNoTracking()
                 where projectIds.Contains(d.ProjectId)
+                      && ((mainTemplate && d.TemplateId == null) || (d.TemplateId != null && ownTemplates.Contains(d.TemplateId.Value)))
                 join period in db.Periods.AsNoTracking() on d.ProjectId equals period.ProjectId
                 where periodKeys.Contains(period.PeriodKeyValue)
                       && (period.State != PeriodState.Closed || everyClosed || windowed.Contains(d.ProjectId)
@@ -180,7 +184,8 @@ public sealed class RegistryImpactStore(
             .Select(m => (Month: m, Group: groupOf[(m.ProjectId, m.TemplateId, m.PeriodKey)]))
             .Select(m => new
             {
-                m.Month.Id, m.Month.BusinessKey, m.Month.ProjectId, m.Month.PeriodKey, m.Group.State, m.Group.PeriodKind, m.Group.VersionId,
+                m.Month.Id, m.Month.BusinessKey, m.Month.ProjectId, m.Month.TemplateId, m.Month.PeriodKey, m.Group.State, m.Group.PeriodKind,
+                m.Group.VersionId,
             })
             .OrderBy(r => r.Id).ThenBy(r => r.PeriodKey)
             .ToList();
@@ -204,7 +209,7 @@ public sealed class RegistryImpactStore(
         // копіями в діапазоні чи версія з аркушем, що копіюється, — увесь рік. (D): власник місяця — на версії, що звужує (рік
         // зі змішаними версіями — інакше увесь рік).
         HashSet<long> wholeYear = [];
-        Dictionary<long, int?> ownerVersion = [];
+        Dictionary<(int ProjectId, int? TemplateId, int OwnerKey), int?> ownerVersion = [];
         if (routedMonth is { } routed && routedVersions is { Count: > 0 })
         {
             var versions = routedVersions.ToList();
@@ -229,24 +234,27 @@ public sealed class RegistryImpactStore(
             {
                 var found = await db.Documents.AsNoTracking()
                     .Where(d => docs.Contains(d.Id))
-                    .Select(d => new
+                    .Select(d => new { d.ProjectId, d.TemplateId })
+                    .Distinct()
+                    .Select(p => new
                     {
-                        d.Id,
-                        Version = d.TemplateId == null
-                            ? EcrDbContext.VersionOf(d.ProjectId, ownerKey)
-                            : EcrDbContext.TemplateVersionOf(d.ProjectId, d.TemplateId.Value, ownerKey),
+                        p.ProjectId,
+                        p.TemplateId,
+                        Version = (int?)(p.TemplateId == null
+                            ? EcrDbContext.VersionOf(p.ProjectId, ownerKey)
+                            : EcrDbContext.TemplateVersionOf(p.ProjectId, p.TemplateId.Value, ownerKey)),
                     })
                     .ToListAsync(ct)
                     .ConfigureAwait(false);
                 foreach (var f in found)
                 {
-                    ownerVersion[(f.Id * 1_000_000) + ownerKey] = f.Version;
+                    ownerVersion[(f.ProjectId, f.TemplateId, ownerKey)] = f.Version;
                 }
             }
         }
 
-        bool OwnerOnRoutedVersion(long documentId, int ownerKey)
-            => ownerVersion.TryGetValue((documentId * 1_000_000) + ownerKey, out var v) && v is { } version
+        bool OwnerOnRoutedVersion(int projectId, int? templateId, int ownerKey)
+            => ownerVersion.TryGetValue((projectId, templateId, ownerKey), out var v) && v is { } version
                && routedVersions!.Contains(version);
 
         // B179 L2: обсяг «місяць» — лише період, що володіє місяцем (те саме правило, що ворота затверджених місяців).
@@ -256,7 +264,7 @@ public sealed class RegistryImpactStore(
                         || routedVersions is null
                         || !routedVersions.Contains(r.VersionId)
                         || wholeYear.Contains(r.Id)
-                        || !OwnerOnRoutedVersion(r.Id, (r.PeriodKey / 100 * 100) + owned)
+                        || !OwnerOnRoutedVersion(r.ProjectId, r.TemplateId, (r.PeriodKey / 100 * 100) + owned)
                         || !MonthOwnerRouting.Narrows(r.PeriodKind, owners.Contains((r.ProjectId, (r.PeriodKey / 100 * 100) + owned)))
                         || r.PeriodKey % 100 == owned)
             .Select(r => new RegistryImpactRow(r.Id, r.BusinessKey, r.ProjectId, r.PeriodKey, r.State, string.Empty))];

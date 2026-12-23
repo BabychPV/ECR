@@ -1,6 +1,7 @@
 import { expect, test, type Page, type Response } from '@playwright/test';
 import { expectFocusRing, expectFocusTrapped, expectFocusVisible, focusState } from './focus';
 import { chooseSubmitPeriod, confirmSubmit } from './submitPeriod';
+import { firstDataCell } from './gridCells';
 
 /**
  * Прохід оператора **без миші** від входу до виходу (`ФВ-14.16`, `D-141`).
@@ -182,7 +183,7 @@ test.describe('Прохід оператора без миші (ФВ-14.16)', ()
     // 14.9 с. Вставка в сітку без рядків не породжувала жодного `PATCH`, і
     // прохід мовчки йшов подавати незмінений аркуш.
     await expect(
-      grid.locator('revogr-data .rgCell').first(),
+      firstDataCell(grid),
       'рядки сітки не завантажилися',
     ).toBeVisible({ timeout: 60_000 });
 

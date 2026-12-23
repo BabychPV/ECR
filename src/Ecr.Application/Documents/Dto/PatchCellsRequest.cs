@@ -33,6 +33,13 @@ public sealed record PatchCellsRequest(
     public const int MaxCells = 50_000;
 
     /// <summary>
+    /// Codes of the sources the values come from, by row key and column: set by the integration, written to the journal of
+    /// changes. Not part of the contract: a client can't name a source.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public IReadOnlyDictionary<(string RowKey, int ColumnDefId), string>? Sources { get; init; }
+
+    /// <summary>
     /// Відхиляє батч понад <see cref="MaxCells"/> — ДО будь-якої роботи з базою.
     /// </summary>
     /// <remarks>

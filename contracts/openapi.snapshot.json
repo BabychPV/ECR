@@ -1730,6 +1730,13 @@
               "string"
             ]
           },
+          "seenChanges": {
+            "description": "`token` of `GET …/sheets/{sheetDefId}/changes-since-submission` the person had on the screen: numbers written after it\nwas read refuse the approval (`409 err.ECR-DOC-0409.changedSinceSeen` with `count`). Optional: without it the server\ndoesn't compare.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "sheetCopyId": {
             "description": "RS: копія аркуша; `null` — оригінал.",
             "format": "int64",
@@ -7726,6 +7733,96 @@
         "required": [
           "level",
           "reason"
+        ],
+        "type": "object"
+      },
+      "ChangesSinceSubmissionPage": {
+        "description": "A page of what changed in a sheet since it was submitted.",
+        "properties": {
+          "items": {
+            "description": "Cells, the submitted value against the present one; newest first.",
+            "items": {
+              "$ref": "#/components/schemas/SheetActivityItem"
+            },
+            "type": "array"
+          },
+          "nextCursor": {
+            "description": "Cursor of the next page; `null` — the end.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "submittedAt": {
+            "description": "Moment of the submission; `null` — the sheet is not submitted, nothing to show.",
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "token": {
+            "description": "What the reader has seen; goes back with the approval. Only on the first page of a submitted sheet.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "totals": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ChangesSinceSubmissionTotals",
+                "description": "How much changed; only on the first page of a submitted sheet."
+              }
+            ]
+          }
+        },
+        "required": [
+          "submittedAt",
+          "token",
+          "totals",
+          "items",
+          "nextCursor"
+        ],
+        "type": "object"
+      },
+      "ChangesSinceSubmissionTotals": {
+        "description": "How much changed in a sheet since it was submitted.",
+        "properties": {
+          "cells": {
+            "description": "Cells whose value differs from the submitted one.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "moreCells": {
+            "description": "Only the newest changes have been counted: there may be more cells than Cells.",
+            "type": "boolean"
+          },
+          "resultChanges": {
+            "description": "Changes of results of methodologies; they are not in the list, only counted.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "rowsWaitToAdd": {
+            "description": "New rows of the source; they are added when the sheet is returned to work.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "rowsWaitToRemove": {
+            "description": "Rows the source has no more; they are removed when the sheet is returned to work.",
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "cells",
+          "moreCells",
+          "resultChanges",
+          "rowsWaitToAdd",
+          "rowsWaitToRemove"
         ],
         "type": "object"
       },
@@ -39029,6 +39126,13 @@
               "integer"
             ]
           },
+          "source": {
+            "description": "Code of the source a value came from; `null` — not a value of a source.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "tableCode": {
             "description": "Правка й рядок: код таблиці.",
             "type": [
@@ -67370,6 +67474,135 @@
         "summary": "Маркер змін даних аркуша за період. Право `Document.View`; доступ — як на читання аркуша.",
         "tags": [
           "SheetChanges"
+        ]
+      }
+    },
+    "/api/v1/documents/{id}/sheets/{sheetDefId}/changes-since-submission": {
+      "get": {
+        "parameters": [
+          {
+            "description": "Document.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Sheet.",
+            "in": "path",
+            "name": "sheetDefId",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Period.",
+            "in": "query",
+            "name": "periodKey",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Copy of the sheet; without it — the original.",
+            "in": "query",
+            "name": "sheetCopyId",
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Page size; `0` — 50, at most 100.",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Cursor of the next page.",
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangesSinceSubmissionPage"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangesSinceSubmissionPage"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangesSinceSubmissionPage"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "What changed in a submitted sheet since its submission: totals (first page), then one entry per cell, the submitted value\nagainst the present one, newest first. A sheet that is not submitted — an empty list.",
+        "tags": [
+          "DocumentWorkflowHistory"
         ]
       }
     },

@@ -543,7 +543,7 @@ public sealed class DocumentsController(
         await approve
             .HandleAsync(
                 id, request.SheetDefId, request.PeriodKey, request.Approved, request.Reason, request.SheetCopyId,
-                ToConfirmation(request.ConfirmedImpact), request.ExpectedStatusRevision, ct)
+                ToConfirmation(request.ConfirmedImpact), request.ExpectedStatusRevision, ct, request.SeenChanges)
             .ConfigureAwait(false);
 
         return NoContent();
@@ -1097,9 +1097,15 @@ public sealed record SheetWorkflowRequest(
 /// момент рішення — <c>409 err.ECR-DOC-0409.approvalStateChanged</c> (з поточною <c>statusRevision</c>). Необов'язкова:
 /// без неї сервер не порівнює (старий клієнт; місяць річного аркуша, який погоджувач не відкривав).
 /// </param>
+/// <param name="SeenChanges">
+/// <c>token</c> of <c>GET …/sheets/{sheetDefId}/changes-since-submission</c> the person had on the screen: numbers written after it
+/// was read refuse the approval (<c>409 err.ECR-DOC-0409.changedSinceSeen</c> with <c>count</c>). Optional: without it the server
+/// doesn't compare.
+/// </param>
 public sealed record ApproveSheetRequest(
     int SheetDefId, int PeriodKey, bool Approved, string? Reason, long? SheetCopyId = null,
-    ConfirmedImpactRequest? ConfirmedImpact = null, string? ExpectedStatusRevision = null);
+    ConfirmedImpactRequest? ConfirmedImpact = null, string? ExpectedStatusRevision = null,
+    string? SeenChanges = null);
 
 /// <summary>B80 N5: запит явного перерахунку затверджених залежних.</summary>
 /// <param name="SheetDefId">Аркуш-джерело.</param>

@@ -1,6 +1,7 @@
 import { expect, test, type Browser, type Locator, type Page, type Response } from '@playwright/test';
 import { chooseSubmitPeriod, submitAndConfirm } from './submitPeriod';
 import { SlicePath, sliceBody } from './sliceWire';
+import { firstDataCell } from './gridCells';
 
 /**
  * CELL-STYLE L4: колір комірки «як в Excel» проти РЕАЛЬНОГО сервера стенда (`tools/e2e-stand.ps1`, workflow
@@ -520,7 +521,7 @@ async function openDocument(page: Page): Promise<SliceRef> {
   await page.goto(DocumentUrl);
   await expect(page.getByRole('heading').first(), 'документ не відрендерився').toBeVisible({ timeout: 30_000 });
   await expect(
-    page.locator('revo-grid').first().locator('revogr-data .rgCell').first(),
+    firstDataCell(page.locator('revo-grid').first()),
     'рядки сітки не завантажилися',
   ).toBeVisible({ timeout: 60_000 });
 
@@ -697,11 +698,11 @@ async function makeSheetEditable(page: Page): Promise<void> {
 async function submitSheet(page: Page): Promise<void> {
   await page.goto(DocumentUrl);
   const grid = page.locator('revo-grid').first();
-  await expect(grid.locator('revogr-data .rgCell').first(), 'рядки сітки не завантажилися').toBeVisible({
+  await expect(firstDataCell(grid), 'рядки сітки не завантажилися').toBeVisible({
     timeout: 60_000,
   });
 
-  await grid.locator('revogr-data .rgCell').first().click();
+  await firstDataCell(grid).click();
   await page.evaluate(async () => {
     await navigator.clipboard.writeText('101');
   });

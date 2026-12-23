@@ -300,8 +300,13 @@ public sealed partial class DocumentPermitHistoryTests
         => PreviewBookAsync(app, client, s, null, cells);
 
     /// <summary>Previews a workbook with the given cells of the scenario's row; <c>null</c> — the cell is empty in the workbook.</summary>
-    private async Task<JsonElement> PreviewBookAsync(
+    private Task<JsonElement> PreviewBookAsync(
         EcrApiFactory app, HttpClient client, Scenario s, string? exportedVersion, params (string Code, object? Value)[] cells)
+        => PreviewBookAsync(app, client, (s.DocumentId, s.TableInstanceId, 202601, s.RowKey), exportedVersion, cells);
+
+    private async Task<JsonElement> PreviewBookAsync(
+        EcrApiFactory app, HttpClient client, (long DocumentId, long TableInstanceId, int Period, string RowKey) s, string? exportedVersion,
+        (string Code, object? Value)[] cells)
     {
         await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
         var tableDefId = await db.TableInstances.AsNoTracking()
@@ -327,7 +332,7 @@ public sealed partial class DocumentPermitHistoryTests
             Columns: [.. cells.Select((c, i) => new ExcelColumnRef(ids[c.Code], c.Code, i + 1, false, null))],
             Rows: [new ExcelRowRef(s.RowKey, 2, Version: exportedVersion)]);
         workbook.Worksheets.Add(ExcelWorkbookMap.SheetName).Cell(1, 1).Value =
-            JsonSerializer.Serialize(new ExcelWorkbookMap(s.DocumentId, 202601, templateVersionId, [block]), MapJson);
+            JsonSerializer.Serialize(new ExcelWorkbookMap(s.DocumentId, s.Period, templateVersionId, [block]), MapJson);
         using var stream = new MemoryStream();
         workbook.SaveAs(stream);
 

@@ -44,6 +44,7 @@ namespace Ecr.Application.Audit;
 /// ✎ Борги 27.11 (п. 5): рядок правки додала людина (ключ поза рядками шаблону) — без мітки й номера клієнт показує «рядок,
 /// доданий користувачем», а не технічний ключ (<see cref="Ports.CellChangeView.RowAddedByUser"/>).
 /// </param>
+/// <param name="Source">Code of the source a value came from; <c>null</c> — not a value of a source.</param>
 public sealed record SheetActivityItem(
     string Kind,
     DateTime At,
@@ -68,7 +69,8 @@ public sealed record SheetActivityItem(
     int? RowOrdinal = null,
     LocalizedText? OldValueLabelL10n = null,
     LocalizedText? NewValueLabelL10n = null,
-    bool RowAddedByUser = false);
+    bool RowAddedByUser = false,
+    string? Source = null);
 
 /// <summary>Сторінка журналу дій аркуша.</summary>
 /// <param name="Items">Рядки, найновіші перші.</param>
@@ -254,16 +256,7 @@ public sealed class SheetActivityQuery(
         items = await CellChangeRowPositions.WithScreenPositionsAsync(items, rowStore, metadata, ct).ConfigureAwait(false);
 
         var rows = items
-            .Select(c => new Row(c.ChangedAt, CellTag, c.Id, new SheetActivityItem(
-                SheetActivityKinds.CellEdit, c.ChangedAt,
-                !Documents.CellChangeOrigins.IsHuman(c.Origin)
-                    ? SystemActor
-                    : c.ChangedByDisplayName ?? "#" + c.ChangedByUserId.ToString(CultureInfo.InvariantCulture),
-                c.Origin, c.PeriodKey, c.RowKey, c.RowLabelL10n, c.ColumnDefId, c.ColumnCode, c.ColumnHeaderL10n,
-                c.ColumnDataType, c.TableCode, c.TableNameL10n, c.OldValue, c.NewValue,
-                Action: null, FromState: null, ToState: null, Reason: null, ColumnScale: c.ColumnScale,
-                RowOrdinal: c.RowOrdinal, OldValueLabelL10n: c.OldValueLabelL10n, NewValueLabelL10n: c.NewValueLabelL10n,
-                RowAddedByUser: c.RowAddedByUser)))
+            .Select(c => new Row(c.ChangedAt, CellTag, c.Id, ToItem(c)))
             .ToList();
 
         return (rows, result.NextCursor is not null);
@@ -347,7 +340,31 @@ public sealed class SheetActivityQuery(
                 ct)
             .ConfigureAwait(false);
 
-        var views = items.Select(r => (r.TableInstanceId, Item: new SheetActivityItem(
+        var views = items.Select(r => (r.TableInstanceId, Item: ToItem(r))).ToList();
+
+        // ✎ fx-b48-meds AC-2: номер рядка на екрані (як у правок комірок), а не службовий ключ.
+        var placed = await CellChangeRowPositions.WithScreenPositionsAsync(views, rowStore, metadata, ct).ConfigureAwait(false);
+
+        return [.. items.Select((r, i) => new Row(r.ChangedAt, RowTag, r.Id, placed[i]))];
+    }
+
+    /// <summary>A change of a value as an item of the journal.</summary>
+    internal static SheetActivityItem ToItem(CellChangeView c)
+        => new SheetActivityItem(
+            SheetActivityKinds.CellEdit, c.ChangedAt,
+            !Documents.CellChangeOrigins.IsHuman(c.Origin)
+                ? SystemActor
+                : c.ChangedByDisplayName ?? "#" + c.ChangedByUserId.ToString(CultureInfo.InvariantCulture),
+            c.Origin, c.PeriodKey, c.RowKey, c.RowLabelL10n, c.ColumnDefId, c.ColumnCode, c.ColumnHeaderL10n,
+            c.ColumnDataType, c.TableCode, c.TableNameL10n, c.OldValue, c.NewValue,
+            Action: null, FromState: null, ToState: null, Reason: null, ColumnScale: c.ColumnScale,
+            RowOrdinal: c.RowOrdinal, OldValueLabelL10n: c.OldValueLabelL10n, NewValueLabelL10n: c.NewValueLabelL10n,
+            RowAddedByUser: c.RowAddedByUser,
+            Source: c.Origin == Documents.CellChangeOrigins.Integration ? c.Reason : null);
+
+    /// <summary>A row added, removed or restored as an item of the journal.</summary>
+    internal static SheetActivityItem ToItem(RowChangeView r)
+        => new SheetActivityItem(
             SheetActivityKinds.RowChange, r.ChangedAt,
             !Documents.CellChangeOrigins.IsHuman(r.Origin)
                 ? SystemActor
@@ -360,13 +377,7 @@ public sealed class SheetActivityQuery(
                 RowChangeAction.Deleted => SheetActivityKinds.RowDeleted,
                 _ => r.RowKey.Length == 0 ? SheetActivityKinds.ResultsOutOfDate : SheetActivityKinds.RowRestored,
             },
-            FromState: null, ToState: null, Reason: null))).ToList();
-
-        // ✎ fx-b48-meds AC-2: номер рядка на екрані (як у правок комірок), а не службовий ключ.
-        var placed = await CellChangeRowPositions.WithScreenPositionsAsync(views, rowStore, metadata, ct).ConfigureAwait(false);
-
-        return [.. items.Select((r, i) => new Row(r.ChangedAt, RowTag, r.Id, placed[i]))];
-    }
+            FromState: null, ToState: null, Reason: null);
 
     private sealed record Row(DateTime At, int Tag, long Id, SheetActivityItem Item);
 }
