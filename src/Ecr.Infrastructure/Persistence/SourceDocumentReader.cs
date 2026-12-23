@@ -1,4 +1,4 @@
-// src/Ecr.Infrastructure/Persistence/Hse400DocumentReader.cs
+// src/Ecr.Infrastructure/Persistence/SourceDocumentReader.cs
 using Ecr.Application.Ports;
 using Ecr.Application.Registries;
 using Ecr.Domain.Entities.Configuration;
@@ -11,7 +11,7 @@ namespace Ecr.Infrastructure.Persistence;
 
 /// <summary>
 /// ✎ hse400-direct-ref P1 (людина 30.11, P-1130-HSE400-DIRECT / -PROJ): <see cref="ISourceDocumentValues"/> над
-/// документом HSE400 ПРОЄКТУ — ті самі правила складу, що в <see cref="Hse400CompositionReader"/> (власник місяця,
+/// документом HSE400 ПРОЄКТУ — ті самі правила складу, що в <see cref="SourceDocumentCompositionReader"/> (власник місяця,
 /// F_ з актуальних прогонів, «нульовий місяць → F_ = 0», кеш PERF-11), але без довідника й без підміни.
 /// </summary>
 /// <remarks>
@@ -37,11 +37,11 @@ namespace Ecr.Infrastructure.Persistence;
 /// <param name="results">Результати прогонів (розрахункові рядки <c>F_&lt;X&gt;</c>).</param>
 /// <param name="cache">Кеш складу (один на процес); <c>null</c> — без кешу.</param>
 /// <param name="logger">Журнал конфліктів власника місяця.</param>
-public sealed class Hse400DocumentReader(
+public sealed class SourceDocumentReader(
     EcrDbContext db,
     ICalculationResultStore results,
-    Hse400CompositionCache? cache = null,
-    ILogger<Hse400CompositionReader>? logger = null) : ISourceDocumentValues
+    SourceDocumentCompositionCache? cache = null,
+    ILogger<SourceDocumentCompositionReader>? logger = null) : ISourceDocumentValues
 {
     /// <inheritdoc />
     public async Task<int?> ProjectOfDocumentAsync(long documentId, CancellationToken ct)
@@ -63,7 +63,7 @@ public sealed class Hse400DocumentReader(
             .FirstOrDefaultAsync(ct).ConfigureAwait(false);
         var approvedOnly = state == DocumentSourceState.ApprovedOnly;
 
-        var loader = new Hse400CompositionReader(db, results, templateCode, cache, logger);
+        var loader = new SourceDocumentCompositionReader(db, results, templateCode, cache, logger);
         var (rows, years) = await loader.ReadDocumentsAsync(approvedOnly, ct, projectId).ConfigureAwait(false);
         if (!years.Contains(year))
         {
@@ -102,7 +102,7 @@ public sealed class Hse400DocumentReader(
 
     /// <inheritdoc />
     /// <remarks>
-    /// ⚠ Ті самі умови, що й вибір документа року в <see cref="Hse400CompositionReader"/> (оригінал, проєкт, рік), але БЕЗ
+    /// ⚠ Ті самі умови, що й вибір документа року в <see cref="SourceDocumentCompositionReader"/> (оригінал, проєкт, рік), але БЕЗ
     /// «найбільшого Id» і без відсіву таблиць-потоків: перевірка доступу бере надмножину, щоб не розійтися з читанням, якщо
     /// правило вибору зміниться.
     /// </remarks>
@@ -127,7 +127,7 @@ public sealed class Hse400DocumentReader(
 
     /// <inheritdoc />
     /// <remarks>
-    /// Документ року — той самий вибір, що в читанні (<see cref="Hse400CompositionReader"/>: найбільший Id серед екземплярів
+    /// Документ року — той самий вибір, що в читанні (<see cref="SourceDocumentCompositionReader"/>: найбільший Id серед екземплярів
     /// оригіналу проєкту за рік); затверджені місяці — ворота «лише затверджене» (<see cref="DocumentSourceGate.ApprovedMonthTimesAsync"/>:
     /// стани оригіналу аркуша, місяці за періодом-власником). Частина — таблиця-потік шаблону (те, що читає DOCVALUE).
     /// </remarks>
@@ -135,7 +135,7 @@ public sealed class Hse400DocumentReader(
     {
         ArgumentNullException.ThrowIfNull(templateCode);
 
-        // ✎ огляд #1115 LOW: лише таблиці, які DOCVALUE справді читає (SourceLinks.ReadableTableIds, як у Hse400CompositionReader), —
+        // ✎ огляд #1115 LOW: лише таблиці, які DOCVALUE справді читає (SourceLinks.ReadableTableIds, як у SourceDocumentCompositionReader), —
         // затвердження аркуша без них перерахунку не дає. ✎ no-hardcode PR4: правило з даних, а не список кодів потоків.
         var readable = SourceLinks.ReadableTableIds(db);
         var tables = await (

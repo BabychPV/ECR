@@ -69,7 +69,7 @@ public sealed class RecalculationService(
     IFormulaErrorStore? formulaErrors = null,
 
     // ✎ hse400-direct-ref P1: значення документа-джерела ПРОЄКТУ документа прогону для DOCVALUE. Необов'язковий: без
-    // нього DOCVALUE дає «немає даних» (null, причина «немає проєкту»); DI підставляє Hse400DocumentReader.
+    // нього DOCVALUE дає «немає даних» (null, причина «немає проєкту»); DI підставляє SourceDocumentReader.
     ISourceDocumentValues? sourceDocuments = null) : ISubmitRecalculation
 {
     /// <summary>

@@ -46,6 +46,20 @@ describe('the value a save replaces', () => {
     expect(edits.map((item) => [item.columnCode, item.before])).toEqual([['C1', '50.0000000000000000'], ['C2', '1']]);
   });
 
+  it('clearing says which divided values were on screen; none is an empty list, and a value never says it', () => {
+    expect(cellOf(edit({ value: null, beforeParts: ['5.0', null] }))).toMatchObject({ value: null, expectedParts: ['5.0', null] });
+    expect(cellOf(edit({ value: null }))).toMatchObject({ expectedParts: [] });
+    expect(cellOf(edit({ value: null, isEmpty: true }))).toMatchObject({ expectedParts: [] });
+    expect(cellOf(edit({ beforeParts: ['5.0'] }))).not.toHaveProperty('expectedParts');
+  });
+
+  it('"Keep mine" over divided values takes the ones just shown and leaves the value of the cell as it was', () => {
+    const { edits } = editsOverTheirs([edit({ value: null, before: '12' })], [conflict({ theirValue: null, theirParts: ['4', null] })]);
+
+    expect(edits[0]).toMatchObject({ before: '12', beforeParts: ['4', null] });
+    expect(cellOf(edits[0] as PendingEdit)).toMatchObject({ expected: { value: '12' }, expectedParts: ['4', null] });
+  });
+
   it('a cell somebody has cleared is replaced as an empty one', () => {
     const { edits } = editsOverTheirs([edit({ before: '11' })], [conflict({ theirValue: null })]);
 

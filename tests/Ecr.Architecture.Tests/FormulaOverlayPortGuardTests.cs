@@ -96,11 +96,11 @@ public sealed partial class FormulaOverlayPortGuardTests
         ["src/Ecr.Infrastructure/Persistence/ArchiveAwareCellReader.cs"] =
             "the archive half of NormalizedCellStore slice reads - its result passes FormulaOverlay.Apply there; archived "
             + "periods are not recalculated (B69), so they have no unwritten formulas",
-        ["src/Ecr.Infrastructure/Persistence/Hse400CompositionReader.cs"] =
+        ["src/Ecr.Infrastructure/Persistence/SourceDocumentCompositionReader.cs"] =
             "reads the SOURCE document (HSE400) of a consumer (Land) - another document; the layer holds only the "
             + "recalculated document's own formulas, and the source's formulas are written by its own jobs",
         ["src/Ecr.Infrastructure/Persistence/SourceEmptyMonths.cs"] =
-            "empty months of the HSE400 source document - another document, the same reason as Hse400CompositionReader",
+            "empty months of the HSE400 source document - another document, the same reason as SourceDocumentCompositionReader",
         ["src/Ecr.Infrastructure/Persistence/FormulaOverrideStore.cs"] =
             "manual overrides (values a user typed instead of a formula) for version migration (ReadProjectAsync) and "
             + "their release (UPDATE IsCalculated) - user actions under the document locks, not methodology inputs",
@@ -149,7 +149,7 @@ public sealed partial class FormulaOverlayPortGuardTests
             .ToHashSet(StringComparer.Ordinal);
 
         // Direct implementations of those ports, then (transitively) the concrete readers and caches they use - a port often
-        // delegates to one (ISourceDocumentValues -> Hse400CompositionCache -> Hse400CompositionReader).
+        // delegates to one (ISourceDocumentValues -> SourceDocumentCompositionCache -> SourceDocumentCompositionReader).
         // The port itself (its five slice reads apply the layer - see below) and the job (the main guard) are not readers.
         var infrastructure = production
             .Where(f => f.Path.StartsWith("src/Ecr.Infrastructure/", StringComparison.Ordinal)

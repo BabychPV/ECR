@@ -57,7 +57,7 @@ public sealed class SourceLinksQueryShapeTests(SqlServerFixture sql)
                 .SetProperty(v => v.PublishedAt, DateTime.UtcNow)
                 .SetProperty(v => v.PublishedByUserId, 1), ct);
 
-        await new Hse400DocumentReader(db, NSubstitute.Substitute.For<Ecr.Application.Ports.ICalculationResultStore>())
+        await new SourceDocumentReader(db, NSubstitute.Substitute.For<Ecr.Application.Ports.ICalculationResultStore>())
             .ListSourceTemplatesAsync(ct);
 
         var text = Assert.Single(recorder.Matching("[ColumnDef]")).Text;

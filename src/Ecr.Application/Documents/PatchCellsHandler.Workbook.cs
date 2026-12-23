@@ -931,7 +931,7 @@ public sealed partial class PatchCellsHandler
         // ✎ Feature (j): cells the workbook clears take their split parts with them — the book's transaction.
         foreach (var item in active)
         {
-            await ClearPartsOfClearedCellsAsync(item.Context, item.Applied!, ct).ConfigureAwait(false);
+            await ClearPartsOfClearedCellsAsync(item.Context, item.Applied!, seenByPerson: false, ct).ConfigureAwait(false);
         }
 
         // Попередні значення для аудиту: фізичні адреси власників додаються до прочитаних на вході.

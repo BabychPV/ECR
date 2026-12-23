@@ -176,23 +176,7 @@ public sealed partial class DocumentPermitHistoryTests
         Assert.Equal(HttpStatusCode.OK, (await SplitAsync(client, s, 5.5m, 7.25m).ConfigureAwait(true)).StatusCode);
         Assert.Equal(2, await PartCountAsync(s).ConfigureAwait(true));
 
-        var response = await client.PatchAsJsonAsync(
-            new Uri($"/api/v1/documents/{s.DocumentId.ToString(CultureInfo.InvariantCulture)}/cells", UriKind.Relative),
-            new
-            {
-                tableInstanceId = s.TableInstanceId,
-                periodKey = 202601,
-                origin = "UserEdit",
-                rows = new[]
-                {
-                    new
-                    {
-                        rowKey = s.RowKey,
-                        baseVersion = await RowVersionAsync(s).ConfigureAwait(true),
-                        cells = new[] { new { columnCode = s.DataColumnCode, value = (object?)null } },
-                    },
-                },
-            }).ConfigureAwait(true);
+        var response = await ClearSeenAsync(client, s, [5.5m, 7.25m]).ConfigureAwait(true);
         var body = await response.Content.ReadAsStringAsync().ConfigureAwait(true);
 
         Assert.True(response.StatusCode == HttpStatusCode.OK, $"{response.StatusCode}: {body}\n{app.ErrorsText}");
@@ -210,6 +194,7 @@ public sealed partial class DocumentPermitHistoryTests
         return (int)(await command.ExecuteScalarAsync().ConfigureAwait(false))!;
     }
 
+    /// <summary>Saves the parts as a dialog that has just been opened does: it says which parts are stored now.</summary>
     private async Task<HttpResponseMessage> SplitAsync(HttpClient client, Scenario s, decimal? a, decimal? b)
         => await client.PutAsJsonAsync(
             new Uri($"{Base(s)}/splits", UriKind.Relative),
@@ -225,6 +210,7 @@ public sealed partial class DocumentPermitHistoryTests
                         columnCode = s.DataColumnCode,
                         baseVersion = await RowVersionAsync(s).ConfigureAwait(false),
                         parts = new[] { a, b },
+                        expectedParts = (await StoredPartsAsync(s).ConfigureAwait(false)).Select(p => p.Value).ToArray(),
                     },
                 },
             }).ConfigureAwait(false);
