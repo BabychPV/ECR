@@ -2135,6 +2135,11 @@ namespace Ecr.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("TableDefId")
+                        .HasDatabaseName("IX_FormulaDef_Table");
+
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("TableDefId"), new[] { "IsDeleted" });
+
                     b.ToTable("FormulaDef", "cfg", t =>
                         {
                             t.HasTrigger("TR_FormulaDef_Immutable");

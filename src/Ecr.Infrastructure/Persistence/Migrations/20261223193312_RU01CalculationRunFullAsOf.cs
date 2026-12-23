@@ -17,11 +17,23 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                 table: "CalculationRun",
                 type: "datetime2(3)",
                 nullable: true);
+
+            migrationBuilder.CreateIndex(
+                name: "IX_FormulaDef_Table",
+                schema: "cfg",
+                table: "FormulaDef",
+                column: "TableDefId")
+                .Annotation("SqlServer:Include", new[] { "IsDeleted" });
         }
 
         /// <inheritdoc />
         protected override void Down(MigrationBuilder migrationBuilder)
         {
+            migrationBuilder.DropIndex(
+                name: "IX_FormulaDef_Table",
+                schema: "cfg",
+                table: "FormulaDef");
+
             migrationBuilder.DropColumn(
                 name: "FullAsOfUtc",
                 schema: "calc",

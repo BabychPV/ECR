@@ -12,7 +12,7 @@ using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 namespace Ecr.Infrastructure.Persistence.Migrations
 {
     [DbContext(typeof(EcrDbContext))]
-    [Migration("20261223192059_RU01CalculationRunFullAsOf")]
+    [Migration("20261223193312_RU01CalculationRunFullAsOf")]
     partial class RU01CalculationRunFullAsOf
     {
         /// <inheritdoc />
@@ -2137,6 +2137,11 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                         .HasColumnType("int");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("TableDefId")
+                        .HasDatabaseName("IX_FormulaDef_Table");
+
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("TableDefId"), new[] { "IsDeleted" });
 
                     b.ToTable("FormulaDef", "cfg", t =>
                         {
