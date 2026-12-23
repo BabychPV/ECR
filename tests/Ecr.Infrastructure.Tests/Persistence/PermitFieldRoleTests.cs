@@ -7,6 +7,7 @@ using Ecr.Application.Permits.Dto;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
 using Ecr.Infrastructure.Jobs;
+using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
@@ -152,6 +153,50 @@ public sealed class PermitFieldRoleTests(SqlServerFixture sql)
         Assert.Equal("North", (await create.CreatePermit.HandleAsync(
             new CreatePermitRequest(TypeCode, "R-3", "North", null, From, To, null), default)).Location);
     }
+
+    /// <summary>
+    /// Review of 24.12 (H1): the database ignores case, so the one-time fill also gives a role to <c>Substance_Code</c> of a permit
+    /// table. The type stays editable and the column keeps the role.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task Type_whose_column_got_a_registry_role_from_the_upgrade_is_changed_and_published()
+    {
+        await using var h = await PermitHarness.CreateAsync(sql, PermitHarness.EverythingWithData);
+        var created = await h.Create.HandleAsync(new CreatePermitTypeRequest(TypeCode, PermitFixtures.Name(TypeCode), "Air"), default);
+        var limits = new PermitTypeTableDto("Limits", PermitFixtures.Name("Limits"), 1, [Column("Substance_Code", key: true, 1)], []);
+        await using var put = await h.NextRequestAsync();
+        var draft = await put.Replace.HandleAsync(
+            TypeCode, new ReplacePermitTypeRequest(created.RowVersion, PermitFixtures.Name(TypeCode), "Air", [limits], []), default);
+        await using var first = await h.NextRequestAsync();
+        await first.Publish.HandleAsync(TypeCode, new PublishPermitTypeRequest("before the upgrade", draft.RowVersion), default);
+        await using (var db = sql.CreateContext())
+        {
+            await db.Database.ExecuteSqlRawAsync(FieldRolesMigrationSql.FillRegistryAndHeaderRoles);
+        }
+
+        await using var open = await h.NextRequestAsync();
+        var next = await open.OpenVersion.HandleAsync(TypeCode, default);
+        var table = Assert.Single(next.Tables);
+        Assert.Equal("substance.code", Assert.Single(table.Columns).SystemRole);
+        await using var change = await h.NextRequestAsync();
+        var changed = await change.Replace.HandleAsync(
+            TypeCode,
+            new ReplacePermitTypeRequest(
+                next.RowVersion, next.NameL10n, next.Category, [table with { Columns = [.. table.Columns, Column("Note", key: false, 2)] }], []),
+            default);
+        await using var publish = await h.NextRequestAsync();
+        await publish.Publish.HandleAsync(TypeCode, new PublishPermitTypeRequest("a column after the upgrade", changed.RowVersion), default);
+
+        await using var read = await h.NextRequestAsync();
+        var stored = await PermitFixtures.TableDefAsync(read, TypeCode, "Limits");
+        Assert.Equal(
+            ["PERMIT=", "Substance_Code=substance.code", "Note="], stored.Fields.OrderBy(f => f.Ordinal).Select(f => $"{f.Code}={f.SystemRole}"));
+    }
+
+    private static PermitTypeColumnDto Column(string code, bool key, int order)
+        => new(code, PermitFixtures.Name(code), "String", null, key, key, null, null, null, null, null, null, null, order);
 
     /// <summary>Message key of the nightly finding about this type naming the role; <c>null</c> - no such finding.</summary>
     private async Task<string?> FindingKeyAsync(string role)

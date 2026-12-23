@@ -5,6 +5,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Ecr.TestKit;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
@@ -82,6 +83,42 @@ public sealed partial class AirLimitsImportHttpTests
         await AssertErrorAsync(app, refused, HttpStatusCode.UnprocessableEntity, "err.ECR-IMP-0422.airNotAirPermit");
     }
 
+    /// <summary>
+    /// Review of 24.12 (H1), through the emission import: the type also has a table with <c>Substance_Code</c>, which the upgrade gave
+    /// a role. "Add as new column" (new version, one more column, publish) works, and the import still finds the tables.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "integ-permit-field-roles")]
+    public async Task Column_is_added_to_an_emission_type_that_also_has_a_substance_code_column()
+    {
+        await PrepareAsync();
+        using var app = new EcrApiFactory(sql);
+        using var client = await SignedInAsync(app, Admin);
+        var type = await CopyOfAirAsync(app, client, substanceTable: true);
+        await using (var db = new Ecr.Infrastructure.Persistence.EcrDbContext(Options()))
+        {
+            await db.Database.ExecuteSqlRawAsync(Ecr.Infrastructure.Persistence.FieldRolesMigrationSql.FillRegistryAndHeaderRoles);
+        }
+
+        var draft = JsonNode.Parse((await ReadAsync(app, await client.PostAsync(
+            new Uri($"/api/v1/permit-types/{type}/new-version", UriKind.Relative), null))).GetRawText())!;
+        var sources = draft["tables"]!.AsArray().Single(t => (string?)t!["systemRole"] == "air.sources")!["columns"]!.AsArray();
+        var added = sources.Single(c => (string?)c!["systemRole"] == "air.siteLabel")!.DeepClone();
+        (added["code"], added["systemRole"], added["order"]) = ("FILE_B", null, sources.Count + 1);
+        sources.Add(added);
+        var saved = await ReadAsync(app, await client.PutAsJsonAsync(new Uri($"/api/v1/permit-types/{type}", UriKind.Relative), draft));
+        _ = await ReadAsync(app, await client.PostAsJsonAsync(
+            new Uri($"/api/v1/permit-types/{type}/publish", UriKind.Relative),
+            new { reason = "a column of the file added", rowVersion = saved.GetProperty("rowVersion").GetString() }));
+
+        var published = await ReadAsync(app, await client.GetAsync(new Uri($"/api/v1/permit-types/{type}", UriKind.Relative)));
+        Assert.Equal("substance.code", published.GetProperty("tables").EnumerateArray()
+            .Single(t => t.GetProperty("code").GetString() == "Own_limits").GetProperty("columns")[0].GetProperty("systemRole").GetString());
+        _ = await ReadAsync(app, await PostFileAsync(client, "/api/v1/air-limits/import/analyse", Small(Synthetic.Bytes, 5), new { typeCode = type }));
+    }
+
     private static readonly string[] SourceProperties =
     [
         "naeCode", "region", "area", "siteLabel", "productionCode", "sourceName", "quantity", "hoursPerYear", "emissionPointName", "sourceType",
@@ -96,7 +133,7 @@ public sealed partial class AirLimitsImportHttpTests
             + " => " + string.Join(';', s.GetProperty("substances").EnumerateArray().Select(x => string.Join(
                 '|', SubstanceProperties.Select(p => x.GetProperty(p).ToString())))))];
 
-    private static async Task<string> CopyOfAirAsync(EcrApiFactory app, HttpClient client, bool otherCodes = true, bool roles = true)
+    private static async Task<string> CopyOfAirAsync(EcrApiFactory app, HttpClient client, bool otherCodes = true, bool roles = true, bool substanceTable = false)
     {
         var code = $"Q{Guid.NewGuid():N}"[..8].ToUpperInvariant();
         string Own(string text) => otherCodes ? "Z" + text.Replace("_", string.Empty, StringComparison.Ordinal) : text;
@@ -130,6 +167,15 @@ public sealed partial class AirLimitsImportHttpTests
         }
 
         Assert.Equal(2, tables.Count);
+        if (substanceTable)
+        {
+            tables.Add(JsonNode.Parse("""
+                {"code":"Own_limits","nameL10n":{"en":"Limits"},"order":3,"rules":[],"columns":[
+                 {"code":"Substance_Code","nameL10n":{"en":"Substance"},"dataType":"String","unitId":null,"required":true,"key":true,"group":null,
+                  "precision":null,"scale":null,"listScope":null,"listRegistryCode":null,"siblingTableCode":null,"choices":null,"order":1}]}
+                """));
+        }
+
         var name = new Dictionary<string, string> { ["en"] = $"Stacks {code}" };
         var created = await ReadAsync(app, await client.PostAsJsonAsync(
             new Uri("/api/v1/permit-types", UriKind.Relative), new { code, nameL10n = name, category = "Air" }));
