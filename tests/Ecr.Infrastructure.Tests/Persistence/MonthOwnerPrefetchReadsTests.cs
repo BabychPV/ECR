@@ -147,8 +147,9 @@ public sealed class MonthOwnerPrefetchReadsTests(SqlServerFixture sql)
     }
 
     /// <summary>
-    /// fx-owner-read-large-month: a table of many rows is read by the primary key only (no second lookup per entered cell), in a
-    /// prefetched year, in a year over the ceiling and without a session; a smaller one keeps its statement.
+    /// fx-owner-read-large-month: a table of many rows with an entered cell per row or more is read by the primary key only (no second
+    /// lookup per entered cell), in a prefetched year, in a year over the ceiling and without a session; a smaller table keeps its
+    /// statement.
     /// </summary>
     /// <param name="threshold">Rows from which a table counts as large; the document has three.</param>
     /// <param name="ceiling">Most owner cells one prefetch may hold; 0 - no session.</param>
@@ -160,7 +161,7 @@ public sealed class MonthOwnerPrefetchReadsTests(SqlServerFixture sql)
     [InlineData(4, MonthRoutedCellStore.DefaultOwnerPrefetchMaxCells, false)]
     [InlineData(4, 10, false)]
     [InlineData(4, 0, false)]
-    public async Task A_table_of_many_rows_is_read_by_the_primary_key(int threshold, int ceiling, bool large)
+    public async Task A_table_of_many_rows_and_entered_cells_is_read_by_the_primary_key(int threshold, int ceiling, bool large)
     {
         var s = await ArrangeAsync(3);
         var recorder = new Recorder();
@@ -174,6 +175,53 @@ public sealed class MonthOwnerPrefetchReadsTests(SqlServerFixture sql)
 
         // Over the ceiling: the read that found it out, and the read of the needed months.
         Assert.Equal(ceiling == 10 ? 2 : 1, recorder.Commands.Count);
+        foreach (var command in recorder.Commands)
+        {
+            Assert.Equal(large ? MonthRoutedCellStore.OwnerCellsOfLargeTableSql : MonthRoutedCellStore.OwnerCellsSql, command.Text);
+            var (byPrimaryKey, indexes) = await LastReadAsync(command);
+            Assert.Equal(large, byPrimaryKey);
+            if (large)
+            {
+                Assert.Equal("[PK_CellValue]", Assert.Single(indexes));
+            }
+        }
+    }
+
+    /// <summary>
+    /// fx-owner-read-large-month: many rows alone are not a reason. With fewer entered cells than rows the primary key would read all
+    /// calculated cells for nothing, so the index of entered cells stays, and the result is the same.
+    /// </summary>
+    [Fact]
+    public async Task A_table_of_many_rows_with_few_entered_cells_keeps_the_index_of_entered_cells()
+    {
+        var s = await ArrangeAsync(3);
+        int[] keys = [.. Enumerable.Range(1, 12).Select(Period)];
+        await using (var arrange = s.Builder.CreateContext())
+        {
+            await arrange.CellValues
+                .Where(c => c.TableDefId == s.Document.TableDefId && keys.Contains(c.PeriodKeyValue) && c.PeriodKeyValue != Period(1))
+                .ExecuteUpdateAsync(u => u.SetProperty(c => c.IsCalculated, true));
+        }
+
+        var recorder = new Recorder();
+        await using var db = sql.CreateContext(recorder);
+        int[] tables = [s.Document.TableDefId];
+        int[] anchors = [Period(1)];
+        var usual = await MonthRoutedCellStore.OwnerCellsOfDocumentAsync(
+            db, s.Document.DocumentId, keys, tables, anchors, CancellationToken.None);
+        var large = await MonthRoutedCellStore.OwnerCellsOfDocumentAsync(
+            db, s.Document.DocumentId, keys, tables, anchors, CancellationToken.None, largeTable: true);
+
+        // 36 rows in the year, entered cells only in the three rows of January.
+        Assert.InRange(usual.Count, 1, 35);
+        Assert.Equal(usual.Select(c => (c.OwnerPeriodKey, c.RowId, c.ColumnDefId, c.ValueNumeric)),
+            large.Select(c => (c.OwnerPeriodKey, c.RowId, c.ColumnDefId, c.ValueNumeric)));
+        Assert.False((await LastReadAsync(recorder.Commands[^1])).ByPrimaryKey);
+    }
+
+    /// <summary>The read of the cells the replayed command ended with: which of the two forms ran, and its indexes of the cell table.</summary>
+    private async Task<(bool ByPrimaryKey, IReadOnlyList<string?> Indexes)> LastReadAsync(Recorded command)
+    {
         await using var connection = new SqlConnection(sql.ConnectionString);
         await connection.OpenAsync();
         await using (var on = connection.CreateCommand())
@@ -182,20 +230,15 @@ public sealed class MonthOwnerPrefetchReadsTests(SqlServerFixture sql)
             await on.ExecuteNonQueryAsync();
         }
 
-        foreach (var command in recorder.Commands)
-        {
-            var indexes = (await PlansAsync(connection, command))
-                .SelectMany(plan => plan.Descendants(plan.Root!.Name.Namespace + "Object"))
-                .Where(o => (string?)o.Attribute("Table") == "[CellValue]")
-                .Select(o => (string?)o.Attribute("Index"))
-                .Distinct()
-                .ToList();
-            Assert.Equal(large ? MonthRoutedCellStore.OwnerCellsOfLargeTableSql : MonthRoutedCellStore.OwnerCellsSql, command.Text);
-            if (large)
-            {
-                Assert.Equal("[PK_CellValue]", Assert.Single(indexes));
-            }
-        }
+        // Only a statement that ran has a plan here, so the last one is the branch that was taken.
+        var last = (await PlansAsync(connection, command))[^1];
+        var ns = last.Root!.Name.Namespace;
+        var text = string.Concat(last.Descendants(ns + "StmtSimple").Select(x => (string?)x.Attribute("StatementText")));
+        Assert.Contains("OwnerPeriodKey", text, StringComparison.Ordinal);
+        return (
+            text.Contains("^ 1 = 1", StringComparison.Ordinal),
+            [.. last.Descendants(ns + "Object").Where(o => (string?)o.Attribute("Table") == "[CellValue]")
+                .Select(o => (string?)o.Attribute("Index")).Distinct()]);
     }
 
     /// <summary>

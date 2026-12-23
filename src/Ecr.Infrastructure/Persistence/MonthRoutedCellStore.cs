@@ -71,8 +71,9 @@ public sealed class MonthRoutedCellStore(
     public int OwnerPrefetchMaxCells { get; init; } = DefaultOwnerPrefetchMaxCells;
 
     /// <summary>
-    /// fx-owner-read-large-month: from so many rows in a viewed table its owner cells are read by the primary key
-    /// (<see cref="OwnerCellsOfLargeTableSql"/>). It decides only the way of reading, never the result.
+    /// fx-owner-read-large-month: from so many rows in a viewed table the read first asks how many entered cells there are and
+    /// chooses the index by that (<see cref="OwnerCellsOfLargeTableSql"/>). Below it the wrong index costs a few tenths of a second at
+    /// most and the question is not asked. It decides only the way of reading, never the result.
     /// </summary>
     internal int LargeTableRows { get; init; } = 1_000;
 
@@ -349,7 +350,10 @@ public sealed class MonthRoutedCellStore(
     /// <see cref="RecalcQueryHintInterceptor"/> leaves batches alone; a read by keys gains nothing from a parallel plan.
     /// </para>
     /// </remarks>
-    internal const string OwnerCellsSql = """
+    internal const string OwnerCellsSql = OwnerInstancesSql + "\n" + OwnerCellsSelect;
+
+    /// <summary>The first part of the owner statements: the instances of the document into <c>@i</c>.</summary>
+    private const string OwnerInstancesSql = """
         DECLARE @i TABLE (PeriodKey int NOT NULL, Id bigint NOT NULL, TableDefId int NOT NULL, IsAnchor bit NOT NULL,
                           PRIMARY KEY (PeriodKey, Id));
         INSERT @i (PeriodKey, Id, TableDefId, IsAnchor)
@@ -357,7 +361,10 @@ public sealed class MonthRoutedCellStore(
           FROM OPENJSON(@periods) WITH (p int '$.p', a bit '$.a') AS w
          INNER LOOP JOIN doc.TableInstance AS i ON i.PeriodKey = w.p AND i.DocumentId = @documentId AND i.SheetCopyId IS NULL
          WHERE i.TableDefId IN (SELECT CAST([value] AS int) FROM OPENJSON(@tables));
+        """;
 
+    /// <summary>The second part: the entered cells of the instances in <c>@i</c>.</summary>
+    private const string OwnerCellsSelect = """
         SELECT TOP (@top)
                c.PeriodKey AS [OwnerPeriodKey], r.Id AS RowId, r.RowKey, c.ColumnDefId, c.TableDefId, c.ValueString, c.ValueNumeric,
                c.ValueDate, c.ValueBool, CAST(c.ValueRegistryEntryId AS bigint) AS ValueRegistryEntryId, c.ValueUnitId, c.IsEmpty,
@@ -373,15 +380,48 @@ public sealed class MonthRoutedCellStore(
         OPTION (MAXDOP 1);
         """;
 
-    /// <summary>The statement of <see cref="OwnerCellsOfDocumentAsync"/> for a table of many rows: the same rows, read by the primary key.</summary>
+    /// <summary>
+    /// The statement of <see cref="OwnerCellsOfDocumentAsync"/> for a table of many rows: the same rows, read in the way that is
+    /// cheaper for the number of entered cells.
+    /// </summary>
     /// <remarks>
+    /// <para>
     /// fx-owner-read-large-month: <c>IX_CellValue_Fill</c> holds only the entered cells but not their values, so every entered cell
-    /// needs a second lookup. That is right for a yearly document (hundreds of entered cells among tens of thousands of calculated
-    /// ones), not for a table with 144 610 entered cells in one month (1.3 s CPU, 0.63 s by the primary key). The condition is
-    /// written so that the filtered index can't answer it; <c>IsCalculated</c> is never null, so the rows are the same.
+    /// needs a second lookup. The primary key has the values but also all calculated cells. Which is cheaper depends on the entered
+    /// cells per row, not on the number of rows (copy of 23.12.2026, reads; CPU median of 6, other work on the PC):
+    /// </para>
+    /// <list type="table">
+    /// <item>22 entered cells per row, about half of all: 317, 1 000, 3 000, 6 430 rows - index 24 642, 77 227, 239 366, 479 444;
+    /// primary key 3 768, 7 257, 18 859, 38 337 (6 430 rows: 4.8 s and 1.2 s).</item>
+    /// <item>0.05-0.6 per row, 1-7 % of all: index 2 110, 4 734, 11 314, 23 099; primary key 3 577, 7 001, 16 882, 33 992
+    /// (6 430 rows: 56 and 231 ms).</item>
+    /// <item>0.3 per row, no calculated cells: almost the same, the index a little cheaper.</item>
+    /// </list>
+    /// <para>
+    /// By the cost of one cell in these numbers the two meet at about one entered cell per row (estimated, not measured), so that is
+    /// the question asked here: the count stops at the number of rows and reads only the index. Where the answer is «few», it about doubles
+    /// the reads of a read that is cheap anyway. <c>IsCalculated ^ 1 = 1</c> is
+    /// <c>IsCalculated = 0</c> written so that the filtered index can't answer it; the column is never null.
+    /// </para>
     /// </remarks>
-    internal static readonly string OwnerCellsOfLargeTableSql =
-        OwnerCellsSql.Replace("c.IsCalculated = 0", "c.IsCalculated ^ 1 = 1", StringComparison.Ordinal);
+    internal static readonly string OwnerCellsOfLargeTableSql = OwnerInstancesSql + "\n" + """
+        DECLARE @rows bigint, @entered bigint;
+        SELECT @rows = COUNT_BIG(*)
+          FROM @i AS i
+         INNER LOOP JOIN doc.TableRow AS r
+            ON r.PeriodKey = i.PeriodKey AND r.TableInstanceId = i.Id AND r.IsDeleted = 0
+        OPTION (MAXDOP 1);
+        SELECT @entered = COUNT_BIG(*)
+          FROM (SELECT TOP (@rows) c.ColumnDefId
+                  FROM @i AS i
+                 INNER LOOP JOIN doc.TableRow AS r
+                    ON r.PeriodKey = i.PeriodKey AND r.TableInstanceId = i.Id AND r.IsDeleted = 0
+                 INNER LOOP JOIN doc.CellValue AS c
+                    ON c.PeriodKey = r.PeriodKey AND c.TableRowId = r.Id AND c.IsCalculated = 0) AS e
+        OPTION (MAXDOP 1);
+        IF @entered = @rows
+        """ + "\n" + OwnerCellsSelect.Replace("c.IsCalculated = 0", "c.IsCalculated ^ 1 = 1", StringComparison.Ordinal)
+        + "\nELSE\n" + OwnerCellsSelect;
 
     /// <summary>
     /// The rows of <see cref="OwnerCellsQuery"/> (without row keys), sorted by period, row and column. The read starts from the
@@ -396,7 +436,7 @@ public sealed class MonthRoutedCellStore(
     /// <param name="maxCells">
     /// Stop after so many cells; which ones is not defined, so a caller that gets this many must not use them. Default: all.
     /// </param>
-    /// <param name="largeTable">Read by the primary key (<see cref="OwnerCellsOfLargeTableSql"/>); the result is the same.</param>
+    /// <param name="largeTable">Choose the index by the number of entered cells (<see cref="OwnerCellsOfLargeTableSql"/>); the result is the same.</param>
     internal static async Task<List<MonthOwnerCellRow>> OwnerCellsOfDocumentAsync(
         EcrDbContext db,
         long documentId,
