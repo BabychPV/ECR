@@ -18,7 +18,12 @@
          just opened, as the grid does);
       6. reports per step: count, errors by HTTP status (409 and 429 apart), p50/p95/p99/max and share within budget;
          JSON + Markdown in -OutDir;
-      7. stops ONLY the process it started (by PID). It never deletes data; PATCH writes synthetic numbers into the copy.
+      7. watches the run every -GuardIntervalSec: with -GuardUrl (a health address of an application that must not suffer)
+         -GuardStrikes slow or failed answers in a row stop it, and so does a processor above -GuardCpuPercent for
+         -GuardCpuSeconds. A stopped run writes its report too and ends with exit code 3 (2: over the budget);
+      8. records the memory of the application with its child processes and of -WatchProcess (names, for example a browser):
+         growth is the last quarter of the run against the first one after the ramp;
+      9. stops ONLY the process it started (by PID). It never deletes data; PATCH writes synthetic numbers into the copy.
     -DryRun: no network, no database, no application - compiles the driver, checks the guards and runs the same engine on
     a fake transport (random delays and canned answers) to prove the statistics and the report end to end.
 
@@ -39,19 +44,30 @@ param(
     [int] $Port = 5790,
     [ValidateSet('Quartz', 'Database')] [string] $QueueMode = 'Database',
     [hashtable] $AppEnv = @{},
-    [int] $Users = 1000,
-    [int] $Sessions = 50,
+    # Text on purpose: PowerShell reads "25,50" as the number 2550. See Read-Count.
+    $Users = '1000',
+    [int] $MaxUsers = 2000,
+    $Sessions = '50',
     [string] $UsersCsv,
-    [int] $DurationSeconds = 900,
-    [int] $RampSeconds = 120,
+    $DurationSeconds = '900',
+    $RampSeconds = '120',
     [int] $ThinkMs = 2400,
     [ValidateRange(0.0, 1.0)] [double] $PatchShare = 0.5,
     [int] $FirstRows = 200,
     [int] $MaxTargets = 200,
+    [switch] $AllowFewerTargets,
     [int] $ProbeLimit = 400,
     [int] $RequestTimeoutSec = 120,
     [int] $StartupTimeoutSec = 300,
     [int] $Seed = 20261221,
+    [string] $GuardUrl,
+    [int] $GuardSlowMs = 2000,
+    [ValidateRange(1, 100)] [int] $GuardStrikes = 3,
+    [ValidateRange(1, 600)] [int] $GuardIntervalSec = 10,
+    [ValidateRange(1, 101)] [int] $GuardCpuPercent = 90,  # 101: the processor is not watched
+    [int] $GuardCpuSeconds = 60,
+    [string[]] $WatchProcess = @(),
+    [ValidateSet('None', 'HealthFails', 'HealthSlow', 'Cpu')] [string] $DryRunFault = 'None',
     [string] $OutDir = (Join-Path $PSScriptRoot 'out'),
     [switch] $DryRun
 )
@@ -66,8 +82,21 @@ foreach ($p in $protected) {
     }
 }
 if (-not $ConfirmCopy) { throw "Refused: pass -ConfirmCopy to state that $Database is a disposable copy." }
-if ($Users -lt 1 -or $Sessions -lt 1) { throw '-Users and -Sessions must be >= 1.' }
-if ($DurationSeconds -lt 1) { throw '-DurationSeconds must be >= 1.' }
+
+# A count is digits only: a list or a number with a separator is refused instead of being read as another number.
+function Read-Count([string] $name, $value, [int] $min) {
+    $number = 0
+    if (@($value).Count -ne 1 -or "$value" -notmatch '^[0-9]+$' -or -not [int]::TryParse("$value", [ref] $number) -or $number -lt $min) {
+        throw "Refused: -$name is '$value'. Pass one whole number from $min, digits only (one run has one number of users)."
+    }
+    return $number
+}
+
+$Users = Read-Count 'Users' $Users 1
+$Sessions = Read-Count 'Sessions' $Sessions 1
+$DurationSeconds = Read-Count 'DurationSeconds' $DurationSeconds 1
+$RampSeconds = Read-Count 'RampSeconds' $RampSeconds 0
+if ($Users -gt $MaxUsers) { throw "Refused: -Users $Users is above -MaxUsers $MaxUsers. If you mean it, pass a bigger -MaxUsers." }
 if (-not $DryRun) {
     if (-not $AppDll -or -not (Test-Path $AppDll)) { throw "Application not found: '$AppDll' (pass -AppDll, a Release build of Ecr.Api.dll)." }
     if (-not $PeriodKey) { throw 'Pass -PeriodKey (an open period of the copy, e.g. 202612).' }
@@ -84,6 +113,113 @@ $budget = [ordered]@{
     'open'          = 1500
     'issues-year'   = 1000
     'patch'         = 120
+}
+
+# --- Helpers (tests/Ecr.Architecture.Tests/UserLoadToolTests.cs runs them one by one) -----------------------------------
+
+# Windows PowerShell 5.1 passes a JSON array on as ONE object, so @(... | ConvertFrom-Json) has one element.
+function ConvertFrom-JsonItems([string] $json) {
+    $parsed = ConvertFrom-Json $json
+    foreach ($item in $parsed) { $item }
+}
+
+# The application reads appsettings.json from its working folder.
+function Get-AppStartArguments([string] $dll, [string] $log) {
+    $file = (Get-Item -LiteralPath $dll).FullName
+    return @{
+        FilePath = 'dotnet'; ArgumentList = "`"$file`""; WorkingDirectory = (Split-Path $file)
+        RedirectStandardOutput = $log; RedirectStandardError = "$log.err"
+    }
+}
+
+function Assert-Targets([int] $found, [int] $patchable, [int] $wanted, [double] $patchShare, [bool] $allowFewer) {
+    if ($found -eq 0) { throw 'Refused: no table with rows was found in this period. Check -PeriodKey and the rights of the account.' }
+    $problems = @()
+    if ($found -lt $wanted) { $problems += "only $found of $wanted targets were found, so users would share documents and the result would describe another load" }
+    if ($patchShare -gt 0 -and $patchable -eq 0) { $problems += 'no table with a writable number was found, so nothing would be saved' }
+    if ($problems.Count -eq 0) { return }
+    $text = $problems -join '; '
+    if (-not $allowFewer) { throw "Refused: $text. Use a copy with more documents, a smaller -Users or -MaxTargets, or pass -AllowFewerTargets." }
+    Write-Warning "$text (-AllowFewerTargets)."
+}
+
+function New-Guard([int] $slowMs, [int] $strikes, [int] $cpuPercent, [int] $cpuSeconds) {
+    return @{ slowMs = $slowMs; strikes = $strikes; cpuPercent = $cpuPercent; cpuSeconds = $cpuSeconds; bad = 0; busySince = $null }
+}
+
+# One look at the health answer (ms; -1 failed; $null not asked) and the processor (percent; $null unknown). Returns why to stop, or nothing.
+function Update-Guard([hashtable] $guard, $healthMs, $cpu, [double] $atSeconds) {
+    if ($null -ne $healthMs) {
+        if ($healthMs -lt 0 -or $healthMs -gt $guard.slowMs) { $guard.bad++ } else { $guard.bad = 0 }
+        if ($guard.bad -ge $guard.strikes) { return "the health address failed or needed more than $($guard.slowMs) ms $($guard.bad) times in a row" }
+    }
+    if ($null -eq $cpu -or $cpu -le $guard.cpuPercent) { $guard.busySince = $null; return }
+    if ($null -eq $guard.busySince) { $guard.busySince = $atSeconds }
+    if ($atSeconds - $guard.busySince -ge $guard.cpuSeconds) { return "the processor was above $($guard.cpuPercent) % for $($guard.cpuSeconds) s" }
+}
+
+function Get-HealthMs([string] $url, [int] $slowMs) {
+    $watch = [System.Diagnostics.Stopwatch]::StartNew()
+    try { $null = Invoke-WebRequest -UseBasicParsing -TimeoutSec ([math]::Max(1, [math]::Ceiling($slowMs / 1000) + 1)) $url; return [int]$watch.ElapsedMilliseconds }
+    catch { return -1 }
+}
+
+function Get-CpuPercent {
+    try { return [int](Get-CimInstance Win32_PerfFormattedData_PerfOS_Processor -Filter "Name='_Total'" -ErrorAction Stop).PercentProcessorTime } catch { return $null }
+}
+
+# Private memory now: the application with its child processes (the job worker), then every watched name.
+function Get-MemorySample([int] $rootId, [string] $rootName, [string[]] $names, [double] $atSeconds) {
+    $ids = @($rootId)
+    try {
+        $all = @(Get-CimInstance Win32_Process -Property ProcessId, ParentProcessId -ErrorAction Stop)
+        for ($i = 0; $i -lt $ids.Count; $i++) { $ids += @($all | Where-Object { $_.ParentProcessId -eq $ids[$i] -and $ids -notcontains $_.ProcessId } | ForEach-Object { [int]$_.ProcessId }) }
+    }
+    catch { }  # no CIM here (Linux): the application alone
+    $sum = { param($list) [math]::Round((@($list) | Measure-Object PrivateMemorySize64 -Sum).Sum / 1MB, 1) }
+    $own = @(Get-Process -Id $ids[0] -ErrorAction SilentlyContinue)
+    if ($own.Count -gt 0) { [pscustomobject]@{ at = $atSeconds; name = $rootName; mb = (& $sum $own) } }
+    if ($ids.Count -gt 1) {
+        $children = @(Get-Process -Id $ids[1..($ids.Count - 1)] -ErrorAction SilentlyContinue)
+        if ($children.Count -gt 0) { [pscustomobject]@{ at = $atSeconds; name = "$rootName, child processes"; mb = (& $sum $children) } }
+    }
+    foreach ($name in $names) {
+        $found = @(Get-Process -Name $name -ErrorAction SilentlyContinue)
+        if ($found.Count -gt 0) { [pscustomobject]@{ at = $atSeconds; name = $name; mb = (& $sum $found) } }
+    }
+}
+
+# Per process: the start, the biggest value, and the growth between the first and the last quarter of the samples after the ramp.
+function Get-MemorySummary($samples, [double] $rampSeconds) {
+    $average = { param($list) (@($list) | Measure-Object mb -Average).Average }
+    foreach ($group in @($samples | Group-Object name)) {
+        $all = @($group.Group | Sort-Object at)
+        $steady = @($all | Where-Object { $_.at -ge $rampSeconds })
+        $part = [math]::Max(1, [math]::Floor($steady.Count / 4))
+        $growth = $null
+        if ($steady.Count -ge 2) { $growth = [math]::Round((& $average ($steady | Select-Object -Last $part)) - (& $average ($steady | Select-Object -First $part)), 1) }
+        [pscustomobject]@{ name = $group.Name; samples = $all.Count; startMb = $all[0].mb; maxMb = ($all | Measure-Object mb -Maximum).Maximum; endMb = $all[-1].mb; growthMb = $growth }
+    }
+}
+
+# Runs the engine and looks at it from outside; the engine ends by its time or because of the guard.
+function Invoke-Watched($engine, [int] $appId, [string] $appName, [double] $intervalSec, [scriptblock] $health, [scriptblock] $cpu) {
+    $guard = New-Guard $GuardSlowMs $GuardStrikes $GuardCpuPercent $GuardCpuSeconds
+    $memory = New-Object System.Collections.ArrayList
+    $why = $null
+    $watch = [System.Diagnostics.Stopwatch]::StartNew()
+    $engine.Start()
+    do {
+        $at = $watch.Elapsed.TotalSeconds
+        foreach ($s in @(Get-MemorySample $appId $appName $WatchProcess $at)) { $null = $memory.Add($s) }
+        if (-not $why) {
+            $why = Update-Guard $guard (& $health) (& $cpu) $at
+            if (-not $why -and -not (Get-Process -Id $appId -ErrorAction SilentlyContinue)) { $why = 'the application under load has ended by itself' }
+            if ($why) { Write-Warning "Stopping the run: $why."; $engine.Stop() }
+        }
+    } while (-not $engine.Wait([int]($intervalSec * 1000)))
+    foreach ($s in @(Get-MemorySample $appId $appName $WatchProcess $watch.Elapsed.TotalSeconds)) { $null = $memory.Add($s) }
+    return @{ stopped = $why; memory = @($memory.ToArray()) }
 }
 
 # --- 2. Driver (C# 5: compiles on Windows PowerShell 5.1 and on PowerShell 7) ------------------------------------------
@@ -202,10 +338,9 @@ namespace EcrUserLoad
 
         public override async Task<Resp> SendAsync(int session, string method, string path, string body, CancellationToken ct)
         {
-            var request = new HttpRequestMessage(new HttpMethod(method), path);
-            if (body != null) request.Content = new StringContent(body, Encoding.UTF8, "application/json");
             try
             {
+                using (var request = new HttpRequestMessage(new HttpMethod(method), path) { Content = body == null ? null : new StringContent(body, Encoding.UTF8, "application/json") })
                 using (var response = await clients[session % clients.Length].SendAsync(request, ct).ConfigureAwait(false))
                 {
                     var text = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
@@ -293,20 +428,32 @@ namespace EcrUserLoad
         public int Iterations { get { return iterations; } }
         public double WallSeconds { get; private set; }
 
-        public void Run()
+        private readonly CancellationTokenSource stop = new CancellationTokenSource();
+        private readonly Stopwatch clock = new Stopwatch();
+        private Task all;
+
+        public void Start()
         {
-            var clock = Stopwatch.StartNew();
-            using (var stop = new CancellationTokenSource(durationMs + rampMs))
+            clock.Start();
+            stop.CancelAfter(durationMs + rampMs);
+            var tasks = new Task[users];
+            for (var i = 0; i < users; i++)
             {
-                var tasks = new Task[users];
-                for (var i = 0; i < users; i++)
-                {
-                    var vu = i;
-                    tasks[i] = Task.Run(() => UserAsync(vu, stop.Token));
-                }
-                Task.WaitAll(tasks);
+                var vu = i;
+                tasks[i] = Task.Run(() => UserAsync(vu, stop.Token));
             }
-            WallSeconds = clock.Elapsed.TotalSeconds;
+            all = Task.WhenAll(tasks);
+        }
+
+        /// <summary>Ends the run early; what was measured so far stays.</summary>
+        public void Stop() { stop.Cancel(); }
+
+        /// <summary>True when every user has finished.</summary>
+        public bool Wait(int milliseconds)
+        {
+            if (!all.Wait(milliseconds)) return false;
+            if (clock.IsRunning) { clock.Stop(); WallSeconds = clock.Elapsed.TotalSeconds; stop.Dispose(); }
+            return true;
         }
 
         private async Task UserAsync(int vu, CancellationToken ct)
@@ -430,7 +577,8 @@ if (-not ('EcrUserLoad.Engine' -as [type])) {
     }
 }
 
-function Write-Report($engine, [string] $mode, [int] $targetCount, [int] $patchTargets) {
+function Write-Report($engine, [string] $mode, [int] $targetCount, [int] $patchTargets, $watched) {
+    $memory = @(Get-MemorySummary $watched.memory $RampSeconds)
     $budgetTable = New-Object 'System.Collections.Generic.Dictionary[string,int]'
     foreach ($k in $budget.Keys) { $budgetTable[$k] = [int]$budget[$k] }
     $stats = $engine.Summary($budgetTable)
@@ -441,6 +589,7 @@ function Write-Report($engine, [string] $mode, [int] $targetCount, [int] $patchT
         durationSeconds = $DurationSeconds; rampSeconds = $RampSeconds; thinkMs = $ThinkMs; patchShare = $PatchShare
         firstRows = $FirstRows; queueMode = $QueueMode; targets = $targetCount; patchTargets = $patchTargets
         wallSeconds = [math]::Round($engine.WallSeconds, 1); iterations = $engine.Iterations
+        stopped = $watched.stopped; memory = $memory; memorySamples = $watched.memory
         rps = if ($engine.WallSeconds -gt 0) { [math]::Round($requests / $engine.WallSeconds, 1) } else { 0 }
         steps = @($stats | ForEach-Object {
             [ordered]@{ name = $_.Name; count = $_.Count; ok = $_.Ok; p50 = $_.P50; p95 = $_.P95; p99 = $_.P99; max = $_.Max
@@ -459,6 +608,9 @@ function Write-Report($engine, [string] $mode, [int] $targetCount, [int] $patchT
         $errors = ($s.Errors.Keys | Sort-Object | ForEach-Object { "$($_)x$($s.Errors[$_])" }) -join ' '
         $md += "| $($s.Name) | $($s.Count) | $($s.Ok) | $($s.P50) | $($s.P95) | $($s.P99) | $($s.Max) | $($s.BudgetMs) | $verdict | $($s.WithinBudgetShare) | $errors |"
     }
+    if ($watched.stopped) { $md = @($md[0], '', "**STOPPED early: $($watched.stopped).** The numbers cover only the part before it.") + $md[1..($md.Count - 1)] }
+    $md += @('', '| memory | samples | start MB | max MB | end MB | growth after the ramp MB |', '|---|---|---|---|---|---|')
+    foreach ($m in $memory) { $md += "| $($m.name) | $($m.samples) | $($m.startMb) | $($m.maxMb) | $($m.endMb) | $(if ($null -eq $m.growthMb) { 'too few samples' } else { $m.growthMb }) |" }
     $md += ''
     $md += 'Statuses: -1 client timeout, -3 connection error; 409 = row version conflict (users sharing a row), 429 = rate limit.'
     $md | Set-Content -Encoding utf8 (Join-Path $OutDir "user-load-$run.md")
@@ -476,8 +628,12 @@ if ($DryRun) {
     $RampSeconds = [math]::Min($RampSeconds, 1); $ThinkMs = [math]::Min($ThinkMs, 50)  # fake transport: short ramp and think
     $engine = New-Object EcrUserLoad.Engine ((New-Object EcrUserLoad.FakeTransport), [EcrUserLoad.Target[]]@($t, $ro), $Users, $Sessions,
         $RampSeconds, $DurationSeconds, $ThinkMs, $PatchShare, $FirstRows, $Seed)
-    $engine.Run()
-    $report = Write-Report $engine 'dry-run' 2 1
+    # The fake run is short, so the guard looks often; -DryRunFault gives it the answers of a server in trouble.
+    $GuardCpuSeconds = [math]::Min($GuardCpuSeconds, 1)
+    $watched = Invoke-Watched $engine $PID 'this script' 0.2 { switch ($DryRunFault) { 'HealthFails' { -1 } 'HealthSlow' { $GuardSlowMs + 1 } default { 1 } } } `
+        { if ($DryRunFault -eq 'Cpu') { 100 } else { 0 } }
+    $report = Write-Report $engine 'dry-run' 2 1 $watched
+    if ($watched.stopped) { Write-Host 'Dry run: the guard stopped the run.'; exit 3 }
     $names = @($report.steps | ForEach-Object { $_.name })
     foreach ($need in 'list', 'document', 'tables', 'slice-first', 'open', 'issues-year') {
         if ($names -notcontains $need) { throw "Dry run: step '$need' was never recorded." }
@@ -511,8 +667,8 @@ foreach ($k in $AppEnv.Keys) { $envs["$k"] = "$($AppEnv[$k])" }
 foreach ($k in $envs.Keys) { [Environment]::SetEnvironmentVariable($k, $envs[$k], 'Process') }
 
 $log = Join-Path $OutDir 'user-load-app.log'
-$app = Start-Process -FilePath (Get-Command dotnet).Source -ArgumentList "`"$AppDll`"" -PassThru -WindowStyle Hidden `
-    -RedirectStandardOutput $log -RedirectStandardError "$log.err"
+$start = Get-AppStartArguments $AppDll $log
+$app = Start-Process @start -PassThru -WindowStyle Hidden
 try {
     $deadline = (Get-Date).AddSeconds($StartupTimeoutSec)
     while ($true) {
@@ -542,7 +698,7 @@ try {
     $probes = 0; $patchTargets = 0
     :docs foreach ($doc in @($documents)) {
         if ($targets.Count -ge $MaxTargets) { break }
-        $tables = @($http.Get(0, "/api/v1/documents/$($doc.id)/tables?periodKey=$PeriodKey") | ConvertFrom-Json)
+        $tables = @(ConvertFrom-JsonItems $http.Get(0, "/api/v1/documents/$($doc.id)/tables?periodKey=$PeriodKey"))
         $readOnly = $null
         foreach ($t in $tables) {
             if ($probes -ge $ProbeLimit) { break docs }
@@ -580,15 +736,17 @@ try {
         }
         if ($readOnly) { $targets.Add($readOnly) }
     }
-    if ($targets.Count -eq 0) { throw "No table with rows among $probes probed tables of period $PeriodKey." }
-    if ($PatchShare -gt 0 -and $patchTargets -eq 0) { Write-Warning 'No writable target found: the run has no PATCH.' }
-    if ($targets.Count -lt $Users) { Write-Warning "$($targets.Count) targets for $Users users: users share documents (PATCH on a shared row can give 409 - reported apart)." }
+    Write-Host "Targets: $($targets.Count) ($patchTargets with a PATCH) among $probes probed tables of $(@($documents).Count) documents."
+    # -MaxTargets is the number asked for: with more users than that they share documents by choice (a 409 on a shared row is reported apart).
+    Assert-Targets $targets.Count $patchTargets ([math]::Min($Users, $MaxTargets)) $PatchShare $AllowFewerTargets
 
     # --- 7. Load ---------------------------------------------------------------------------------------------------------------
     $engine = New-Object EcrUserLoad.Engine ($http, $targets.ToArray(), $Users, $Sessions, $RampSeconds, $DurationSeconds, $ThinkMs,
         $PatchShare, $FirstRows, $Seed)
-    $engine.Run()
-    $report = Write-Report $engine 'http' $targets.Count $patchTargets
+    $health = if ($GuardUrl) { { Get-HealthMs $GuardUrl $GuardSlowMs } } else { { $null } }
+    $watched = Invoke-Watched $engine $app.Id 'application' $GuardIntervalSec $health { Get-CpuPercent }
+    $report = Write-Report $engine 'http' $targets.Count $patchTargets $watched
+    if ($watched.stopped) { exit 3 }
     $failed = @($report.steps | Where-Object { $_.budgetP95 -gt 0 -and ($_.ok -eq 0 -or $_.p95 -gt $_.budgetP95) })
     if ($failed.Count -gt 0) { exit 2 }
 }
