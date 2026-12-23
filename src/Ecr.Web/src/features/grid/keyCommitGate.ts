@@ -94,6 +94,12 @@ interface QueuedKey {
   readonly target: EventTarget | null;
 }
 
+/** A press of the mouse on a cell while the grid was still stepping: waits its turn among the keys. */
+interface QueuedPress {
+  readonly x: number;
+  readonly y: number;
+}
+
 /** State of the commit hold of the grid container (for deferring paste, AN-39/L8-16). */
 interface GateState {
   isCommitting(): boolean;
@@ -167,7 +173,7 @@ export function installKeyCommitGate(container: HTMLElement): () => void {
   const doc = container.ownerDocument;
   let holding: 'commit' | 'open' | 'nav' | null = null;
   let timer: ReturnType<typeof setTimeout> | null = null;
-  let queue: QueuedKey[] = [];
+  let queue: (QueuedKey | QueuedPress)[] = [];
   let afterSettled: (() => void)[] = [];
   // State of the current window (T5-01): when it opened, whether the cell was actually saved
   // (`celledit`), whether `focuscell` happened, whether RevoGrid started opening the editor
@@ -251,6 +257,25 @@ export function installKeyCommitGate(container: HTMLElement): () => void {
     }
   };
 
+  /*
+   * ⛔ fx-month-header-and-gaps: after Enter the grid steps down only ~70 ms later. A click in between was followed by that step: the value
+   * typed next went one row lower or was lost. The press waits for the step and then lands where the person pressed; the keys
+   * typed after it wait for the focus of the new cell ("navigation" window).
+   */
+  const press = ({ x, y }: QueuedPress): void => {
+    const target = doc.elementFromPoint(x, y);
+    if (target === null || !container.contains(target)) return;
+    passing = true;
+    try {
+      for (const type of ['mousedown', 'mouseup', 'click']) {
+        target.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, composed: true, view: doc.defaultView, button: 0, clientX: x, clientY: y }));
+      }
+    } finally {
+      passing = false;
+    }
+    hold('nav');
+  };
+
   const release = (): void => {
     if (timer !== null) clearTimeout(timer);
     timer = null;
@@ -259,7 +284,9 @@ export function installKeyCommitGate(container: HTMLElement): () => void {
     // Replay may open the window again (Enter in the editor) - then the rest stays in the queue.
     while (queue.length > 0 && holding === null) {
       const next = queue.shift();
-      if (next !== undefined) replay(next);
+      if (next === undefined) continue;
+      if ('x' in next) press(next);
+      else replay(next);
     }
 
     // The window is truly closed (the queue did not open a new one) - deferred pastes go into the already
@@ -549,7 +576,18 @@ export function installKeyCommitGate(container: HTMLElement): () => void {
   };
 
   // A mouse click in the field - Excel's "edit mode": arrows move the cursor again.
-  const onPointerDown = (event: Event): void => {
+  const onPointerDown = (event: MouseEvent): void => {
+    if (
+      !passing && (holding === 'commit' || holding === 'nav' || queue.length > 0) && event.button === 0 &&
+      !(event.shiftKey || event.ctrlKey || event.metaKey || event.altKey) &&
+      event.target instanceof Element && !inEditor(event.target) && event.target.closest('.rgCell') !== null
+    ) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      queue.push({ x: event.clientX, y: event.clientY });
+
+      return;
+    }
     typedOpenAt = null;
     if (event.target !== null) typedEditors.delete(event.target);
   };
