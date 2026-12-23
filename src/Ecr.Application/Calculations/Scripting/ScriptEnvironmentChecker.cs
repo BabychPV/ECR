@@ -2,6 +2,7 @@
 using System.Globalization;
 using Ecr.Application.Ports;
 using Ecr.Domain.Enums;
+using Ecr.Domain.Services;
 using Ecr.Domain.ValueObjects;
 using Ecr.Scripting;
 
@@ -24,12 +25,16 @@ public sealed record ScriptEnvironment(
 /// <param name="drafts">Сховище чернеток (коди методологій для пояснення циклу).</param>
 /// <param name="units">Довідник одиниць.</param>
 /// <param name="registries">Довідники.</param>
+/// <param name="monthCodes">Naming of month columns that the template does not link.</param>
 public sealed class ScriptEnvironmentChecker(
     IMethodologyStore methodologies,
     IMethodologyDraftStore drafts,
     IUnitCatalog units,
-    IRegistryStore registries)
+    IRegistryStore registries,
+    MonthColumnCodes? monthCodes = null)
 {
+    private readonly MonthColumnCodes _monthCodes = monthCodes ?? MonthColumnCodes.Default;
+
     /// <summary>Перевіряє скомпільований скрипт.</summary>
     /// <param name="script">Скрипт.</param>
     /// <param name="text">Текст (для місць, яких компілятор не позначив).</param>
@@ -263,7 +268,7 @@ public sealed class ScriptEnvironmentChecker(
         }
     }
 
-    private static void CheckRowFields(
+    private void CheckRowFields(
         CompiledScript script, List<LiveTable> rowTables, HashSet<string> streams, List<ScriptDiagnostic> diagnostics, List<UsedCalculated> used)
     {
         if (rowTables.Count == 0)
@@ -284,9 +289,11 @@ public sealed class ScriptEnvironmentChecker(
         foreach (var field in script.RowFields)
         {
             Resolution? hit = null;
+            LiveTable? byMonth = null;
             foreach (var table in rowTables)
             {
                 var r = Resolve(table, field.Name, field.IsMonthly);
+                byMonth ??= r.NeedsMonth ? table : null;
                 if (r.Found)
                 {
                     hit = r;
@@ -303,12 +310,17 @@ public sealed class ScriptEnvironmentChecker(
             // таблицях шаблону, коли кожне речення з таблицею шаблону читає й потік, може прийти з потоку (схема невідома).
             if (hit is null && !field.IsOptional && templateOnly)
             {
-                diagnostics.Add(UnknownColumn(field.Span, field.Name, names));
+                diagnostics.Add(byMonth is null
+                    ? UnknownColumn(field.Span, field.Name, names)
+                    : ScriptDiagnostic.At(
+                        ScriptEnvironmentCodes.ReadByMonth, field.Span,
+                        $"'{field.Name}' of {byMonth.TableCode} is kept by month: write row.{field.Name}[month], for example row.{field.Name}[period.Month].",
+                        ("column", field.Name), ("table", byMonth.TableCode)));
             }
         }
     }
 
-    private static void CheckAliasColumns(
+    private void CheckAliasColumns(
         CompiledScript script,
         Dictionary<string, LiveTable> resolved,
         List<ScriptDiagnostic> diagnostics,
@@ -619,41 +631,40 @@ public sealed class ScriptEnvironmentChecker(
             [.. pairs]);
     }
 
-    /// <summary>Розв'язання входу в колонку живої таблиці (план 13.2: псевдонім місяця, колонка <c>X_Mmm</c>).</summary>
-    private static Resolution Resolve(LiveTable table, string name, bool monthly)
+    /// <summary>Розв'язання входу в колонку живої таблиці (план 13.2: псевдонім місяця, інакше звичайний код місяця).</summary>
+    private Resolution Resolve(LiveTable table, string name, bool monthly)
     {
-        if (!monthly)
+        if (!monthly && table.Columns.FirstOrDefault(c => string.Equals(c.Code, name, StringComparison.OrdinalIgnoreCase)) is { } exact)
         {
-            var column = table.Columns.FirstOrDefault(c => string.Equals(c.Code, name, StringComparison.OrdinalIgnoreCase));
-            if (column is not null)
-            {
-                return new Resolution(true, column.DataType == CellDataType.Calculated ? column : null);
-            }
-
-            if (DerivedArgumentNames.All.Contains(name, StringComparer.OrdinalIgnoreCase)
-                || table.MonthAliases.Contains(name, StringComparer.OrdinalIgnoreCase))
-            {
-                return new Resolution(true, null);
-            }
-
-            return new Resolution(false, null);
+            return new Resolution(true, exact.DataType == CellDataType.Calculated ? exact : null);
         }
 
-        if (table.MonthAliases.Contains(name, StringComparer.OrdinalIgnoreCase))
+        // Columns that hold the name in some month, a result first: the read of a result makes a dependency, and the search for
+        // cycles starts from it.
+        var monthNames = table.MonthNames(_monthCodes);
+        var held = table.Columns
+            .Where(c => monthNames.NamesOf(c.Id, c.Code, c.IsMonthColumn ? c.MonthNumber : null).Contains(name, StringComparer.OrdinalIgnoreCase))
+            .OrderByDescending(c => c.DataType == CellDataType.Calculated)
+            .ThenBy(c => c.MonthNumber)
+            .FirstOrDefault();
+        var result = held?.DataType == CellDataType.Calculated ? held : null;
+        var isInputName = table.MonthAliases.Contains(name, StringComparer.OrdinalIgnoreCase);
+        if (monthly)
         {
-            return new Resolution(true, null);
+            // Місячна колонка: достатньо, щоб розв'язувався хоч один місяць.
+            return new Resolution(held is not null || isInputName, result);
         }
 
-        // Місячна колонка з кодом `X_Mmm`: достатньо, щоб розв'язувався хоч один місяць.
-        var found = table.Columns.FirstOrDefault(c =>
-            c.IsMonthColumn
-            && c.MonthNumber is { } month
-            && string.Equals(
-                c.Code, name + "_M" + month.ToString("00", CultureInfo.InvariantCulture), StringComparison.OrdinalIgnoreCase));
-        return new Resolution(found is not null, found is not null && found.DataType == CellDataType.Calculated ? found : null);
+        // An entered month column with a link comes as an argument of the month; a result has no value without a month.
+        var found = DerivedArgumentNames.All.Contains(name, StringComparer.OrdinalIgnoreCase) || (result is null && isInputName);
+        return new Resolution(found, null, NeedsMonth: !found && held is not null);
     }
 
-    private sealed record Resolution(bool Found, LiveColumn? Calculated);
+    /// <summary>What a name of the script means in a table.</summary>
+    /// <param name="Found">Read as written.</param>
+    /// <param name="Calculated">Result column behind it.</param>
+    /// <param name="NeedsMonth">The name exists, but only by month.</param>
+    private sealed record Resolution(bool Found, LiveColumn? Calculated, bool NeedsMonth = false);
 
     private sealed record UsedCalculated(LiveTable Table, LiveColumn Column, ScriptSpan Span, bool IsOptional);
 }

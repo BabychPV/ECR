@@ -107,6 +107,18 @@ public sealed class CalculationRejectionReasonsMonthAliasTests
         Assert.Empty(column.NameL10n.Values);
     }
 
+    /// <summary>A linked result is calculated, not entered: a person is not asked to fill it.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Requirement", "ms-bindings-month-metadata")]
+    public async Task A_linked_result_is_not_named_as_a_column_to_fill()
+    {
+        var result = await new World { Arguments = ["Land_Result", "Land_RunningHoursMonthly"] }.Handler()
+            .HandleAsync(Document, Period, null, CancellationToken.None);
+
+        Assert.Equal(["Land_RunningHoursMonthly_M10"], Assert.Single(result.Items).Columns!.Select(c => c.Code));
+    }
+
     private sealed class World
     {
         public required IReadOnlyList<string> Arguments { get; init; }
@@ -139,6 +151,9 @@ public sealed class CalculationRejectionReasonsMonthAliasTests
             var odd = template.Column(table, "Land_Odd_M10");
             odd.SetMonth(true, 5);
 
+            var calculated = template.Column(table, "OCT_RESULT", CellDataType.Calculated);
+            calculated.SetMonth(true, 10);
+
             var aliases = new Dictionary<(int TableDefId, int MonthNumber), IReadOnlyList<MonthInputAlias>>();
             for (var m = 1; m <= 12; m++)
             {
@@ -149,6 +164,11 @@ public sealed class CalculationRejectionReasonsMonthAliasTests
                 if (WithRunningHoursAlias)
                 {
                     list.Add(new MonthInputAlias(table.Id, "Land_RunningHoursMonthly", (byte)m, hours[m - 1].Id));
+                }
+
+                if (m == 10)
+                {
+                    list.Add(new MonthInputAlias(table.Id, "Land_Result", 10, calculated.Id));
                 }
 
                 aliases[(table.Id, m)] = list;

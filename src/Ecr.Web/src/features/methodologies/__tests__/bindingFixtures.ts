@@ -14,12 +14,19 @@ export const ListUrl = '/api/v1/methodologies/1/bindings/page?';
 
 const nothing: BindingCountsDto = { tables: 0, outputs: 0, pairs: 0, columns: 0 };
 
-export function issue(state: BindingState, tableCodes: string[], outputCodes: string[], columns: number): BindingIssueDto {
+export function issue(
+  state: BindingState,
+  tableCodes: string[],
+  outputCodes: string[],
+  columns: number,
+  months: number[] = [],
+): BindingIssueDto {
   return {
     state,
     tableCodes,
     outputCodes,
     counts: { tables: tableCodes.length, outputs: outputCodes.length, pairs: tableCodes.length * outputCodes.length, columns },
+    months,
   };
 }
 

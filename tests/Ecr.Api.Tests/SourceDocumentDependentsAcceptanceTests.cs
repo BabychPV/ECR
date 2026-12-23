@@ -46,7 +46,7 @@ namespace Ecr.Api.Tests;
 /// </para>
 /// </remarks>
 [Collection("SqlServer")]
-public sealed class SourceDocumentDependentsAcceptanceTests(SqlServerFixture sql)
+public sealed partial class SourceDocumentDependentsAcceptanceTests(SqlServerFixture sql)
 {
     private const string RetiredKeyVariable = "ECR_Calculations__Hse400CompositionFromDocument";
     private const string Password = "Source-Dependents-B179-1!";
@@ -314,7 +314,7 @@ public sealed class SourceDocumentDependentsAcceptanceTests(SqlServerFixture sql
     /// <c>FG_Internal</c> з місячною колонкою жовтня й рядком <c>Vddg</c>; споживач — формула колонки, що читає склад за
     /// місяцем, опублікована (ребра видобуває публікація), документ із періодами вересень–листопад; зв'язка <c>Any</c>.
     /// </summary>
-    private async Task<Scenario> ArrangeAsync(bool methodology = false)
+    private async Task<Scenario> ArrangeAsync(bool methodology = false, bool consumerInput = false)
     {
         var tag = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
 
@@ -404,7 +404,8 @@ public sealed class SourceDocumentDependentsAcceptanceTests(SqlServerFixture sql
         }
 
         // Споживач: колонка-формула, що читає склад за місяцем (як мости Density_M10 Land).
-        var consumer = await builder.BuildAsync(PeriodKeyValue, columnCount: 1, rowCount: 1).ConfigureAwait(false);
+        // consumerInput: also a number a person enters (the second column) and a formula of this document that reads it.
+        var consumer = await builder.BuildAsync(PeriodKeyValue, columnCount: consumerInput ? 2 : 1, rowCount: 1).ConfigureAwait(false);
         await builder.AddPeriodInstanceAsync(consumer, new PeriodKey(PeriodKeyValue - 1)).ConfigureAwait(false);
         await builder.AddPeriodInstanceAsync(consumer, new PeriodKey(PeriodKeyValue + 1)).ConfigureAwait(false);
         int consumerColumn;
@@ -427,6 +428,11 @@ public sealed class SourceDocumentDependentsAcceptanceTests(SqlServerFixture sql
                 ExpressionDialect.Template);
             formula.AssignColumn(column.Id);
             db.FormulaDefs.Add(formula);
+            if (consumerInput)
+            {
+                await AddOwnFormulaAsync(db, consumer).ConfigureAwait(false);
+            }
+
             await db.SaveChangesAsync().ConfigureAwait(false);
 
             var store = new TemplateVersionStore(db);
