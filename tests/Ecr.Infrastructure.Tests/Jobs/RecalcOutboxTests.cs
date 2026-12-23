@@ -102,9 +102,12 @@ public sealed partial class RecalcOutboxTests(SqlServerFixture sql)
         await AddAsync();
 
         Assert.Equal(1, await CountAsync("1 = 1"));
+
+        // A part of a publish takes the moment of the server: it only has to differ from the one a running recalculation has seen.
+        var moment = due ? "IS NOT NULL" : "= '2031-05-06T07:10:00'";
         Assert.Equal(
             1,
-            await CountAsync("CreatedAt = '2031-05-06T07:00:00' AND CAST(JSON_VALUE(PayloadJson, '$.changedAt') AS datetime2) = '2031-05-06T07:10:00' "
+            await CountAsync($"CreatedAt = '2031-05-06T07:00:00' AND CAST(JSON_VALUE(PayloadJson, '$.changedAt') AS datetime2) {moment} "
                              + "AND JSON_VALUE(PayloadJson, '$.a') = '1'"));
     }
 

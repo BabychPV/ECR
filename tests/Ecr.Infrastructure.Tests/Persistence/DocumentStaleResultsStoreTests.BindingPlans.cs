@@ -122,8 +122,15 @@ public sealed partial class DocumentStaleResultsStoreTests
                     var reads = cost[table].Reads - before[key][table].Reads;
 
                     // At most six readings, plus some seeks per document (twelve months of its table instances, its runs); a row that is
-                    // looked up by its key costs up to four pages. The bindings have nothing to seek per document.
-                    var rowLimit = (6 * once[table]) + (table == BindingTable ? 0 : 12L * documents);
+                    // looked up by its key costs up to four pages. The bindings have nothing to seek per document. A seek of the runs of
+                    // a document gives all of them, the old ones too.
+                    var perDocument = table switch
+                    {
+                        BindingTable => 0,
+                        "[CalculationRun]" => 12L * (oldRuns + 1),
+                        _ => 12L,
+                    };
+                    var rowLimit = (6 * once[table]) + (perDocument * documents);
                     var readLimit = (4 * rowLimit) + (40L * documents) + 500;
                     if (rows > rowLimit || reads > readLimit)
                     {
