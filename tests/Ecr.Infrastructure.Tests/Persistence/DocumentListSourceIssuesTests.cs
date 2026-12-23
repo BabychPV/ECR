@@ -74,21 +74,25 @@ public sealed class DocumentListSourceIssuesTests(SqlServerFixture sql)
     public async Task Commands_do_not_depend_on_the_number_of_documents()
     {
         var w = await SourceIssueWorld.ArrangeAsync(sql, DocumentSourceState.ApprovedOnly);
-        _ = await CommandsAsync(w.Land, documents: 1);
-        var one = await CommandsAsync(w.Land, documents: 1);
 
-        await using (var db = sql.CreateContext())
+        // Documents made the same way on both sides: another kind of document may cost a command of its own.
+        await AddDocumentsAsync(first: 0, count: 1);
+        _ = await CommandsAsync(w.Land, documents: 2);
+        var few = await CommandsAsync(w.Land, documents: 2);
+        await AddDocumentsAsync(first: 1, count: 59);
+        var many = await CommandsAsync(w.Land, documents: 61);
+        Assert.True(few == many, $"2 documents: {few}; 61 documents: {many}");
+
+        async Task AddDocumentsAsync(int first, int count)
         {
-            var more = Enumerable.Range(0, 60).Select(i => new Document(w.Land.ProjectId, $"SRC{i:D2}{w.Land.DocumentId}", 1, T0)).ToList();
+            await using var db = sql.CreateContext();
+            var more = Enumerable.Range(first, count).Select(i => new Document(w.Land.ProjectId, $"SRC{i:D2}{w.Land.DocumentId}", 1, T0)).ToList();
             db.Documents.AddRange(more);
             await db.SaveChangesAsync();
             var ids = more.Select(d => d.Id).ToList();
             var template = await db.Documents.Where(d => d.Id == w.Land.DocumentId).Select(d => d.TemplateId).SingleAsync();
             await db.Documents.Where(d => ids.Contains(d.Id)).ExecuteUpdateAsync(u => u.SetProperty(d => d.TemplateId, template));
         }
-
-        var many = await CommandsAsync(w.Land, documents: 61);
-        Assert.True(one == many, $"1 document: {one}; 61 documents: {many}");
     }
 
     /// <summary>
