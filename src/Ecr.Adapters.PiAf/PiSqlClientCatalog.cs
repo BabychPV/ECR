@@ -2,6 +2,7 @@ using System.Data;
 using System.Data.Common;
 using System.Data.Odbc;
 using System.Globalization;
+using Ecr.Application.Integration;
 using Ecr.Application.Ports;
 
 namespace Ecr.Adapters.PiAf;
@@ -650,7 +651,7 @@ public sealed partial class PiSqlClientDataSource : ISearchableCatalogSource, IT
         var rows = 0;
         string? last = null;
 
-        while (rows < limit && await reader.ReadAsync(ct).ConfigureAwait(false))
+        while (rows < limit && await reader.ReadRowAsync(ct).ConfigureAwait(false))
         {
             rows++;
             row.Load(reader);
@@ -748,7 +749,7 @@ public sealed partial class PiSqlClientDataSource : ISearchableCatalogSource, IT
         var result = new List<SourceEntityDescriptor>();
         var truncated = false;
 
-        while (await reader.ReadAsync(ct).ConfigureAwait(false))
+        while (await reader.ReadRowAsync(ct).ConfigureAwait(false))
         {
             if (result.Count >= PiAfCatalogReader.MaxNodesPerLevel)
             {
@@ -805,7 +806,7 @@ public sealed partial class PiSqlClientDataSource : ISearchableCatalogSource, IT
         var rows = 0;
         var truncated = false;
 
-        while (await reader.ReadAsync(ct).ConfigureAwait(false))
+        while (await reader.ReadRowAsync(ct).ConfigureAwait(false))
         {
             if (rows++ >= MaxCatalogRows)
             {
@@ -869,7 +870,7 @@ public sealed partial class PiSqlClientDataSource : ISearchableCatalogSource, IT
         var result = new List<SourceEntityDescriptor>();
         var truncated = false;
 
-        while (await reader.ReadAsync(ct).ConfigureAwait(false))
+        while (await reader.ReadRowAsync(ct).ConfigureAwait(false))
         {
             row.Load(reader);
             var element = row.Text("ElementName") ?? string.Empty;

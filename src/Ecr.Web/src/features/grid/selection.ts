@@ -204,28 +204,52 @@ export function selectionOfRangeEvent(
  * @param report Called on every selection change.
  * @param pinnedStart How many columns are pinned on the left AT THE TIME OF THE EVENT (read each time: the user's
  * choice changes, while listeners are attached once).
+ * @param onTotals The selection went to the pinned total row (these global columns), `null` - back to the table. ⛔ `report` is silent there, and
+ * without this a paste on the total row overwrote the last cell of the table that had been selected.
  * @returns Unsubscribe.
  */
 export function trackSelection(
   node: HTMLElement,
   report: (selection: GridSelection) => void,
   pinnedStart: () => number = () => 0,
+  onTotals: (columns: { readonly from: number; readonly to: number } | null) => void = () => undefined,
 ): () => void {
   // Last viewport that had focus: a fallback if the `setrange` event path did not name one. */
   let lastColType: unknown = 'rgCol';
+
+  const tell = (selection: GridSelection): void => {
+    onTotals(null);
+    report(selection);
+  };
+  const totals = (rowType: unknown, colType: unknown, x: unknown, x1: unknown): void => {
+    if (isMainRowViewport({ rowType })) return;
+    const from = globalColumnOf(colType, x, pinnedStart());
+    const to = globalColumnOf(colType, x1, pinnedStart()) ?? from;
+    if (from !== null && to !== null) onTotals({ from: Math.min(from, to), to: Math.max(from, to) });
+  };
 
   const onFocus = (event: Event): void => {
     const detail = (event as CustomEvent<unknown>).detail as { colType?: unknown } | null;
     if (detail !== null && typeof detail === 'object' && detail.colType !== undefined) lastColType = detail.colType;
 
     const selection = selectionOfFocusEvent(detail, pinnedStart());
-    if (selection !== null) report(selection);
+    if (selection !== null) tell(selection);
+    else {
+      const { rowType, focus, end } = (detail ?? {}) as { rowType?: unknown; focus?: { x?: unknown }; end?: { x?: unknown } };
+      totals(rowType, detail?.colType, focus?.x, end?.x);
+    }
   };
 
   const onRange = (event: Event): void => {
     const colType = viewportOfEvent(event) ?? lastColType;
-    const selection = selectionOfRangeEvent((event as CustomEvent<unknown>).detail, pinnedStart(), colType);
-    if (selection !== null) report(selection);
+    const detail = (event as CustomEvent<unknown>).detail as { type?: unknown; x?: unknown; x1?: unknown } | null;
+    // ⛔ The rows of the total row are counted from its own start: its row 0 is not the first row of the table.
+    if (detail !== null && !isMainRowViewport({ rowType: detail.type })) {
+      totals(detail.type, colType, detail.x, detail.x1);
+      return;
+    }
+    const selection = selectionOfRangeEvent(detail, pinnedStart(), colType);
+    if (selection !== null) tell(selection);
   };
 
   node.addEventListener('focuscell', onFocus);

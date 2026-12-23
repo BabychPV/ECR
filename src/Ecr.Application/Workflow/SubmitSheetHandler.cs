@@ -102,7 +102,13 @@ public sealed class SubmitSheetHandler(
 
     // ✎ B2 (L5, дефект 3): сегменти історії дозволу (чинна версія) → версія періоду для перевірки покриття. `null`
     // (тестові фабрики) — Id як є.
-    IColumnPathMapper? columnMapper = null)
+    IColumnPathMapper? columnMapper = null,
+
+    // Q-17: owner month of a column, for the texts of a refusal; `null` - tests.
+    IMonthColumnRouter? monthRouter = null,
+
+    // Text of the note about warnings outside the submitter's view; `null` - tests, the text is English.
+    IUiStringCatalog? uiStrings = null)
 {
     /// <summary>
     /// ✎ Огляд H4: стеля повідомлень у тілі відмови подання (як перелік при відкритті, <c>GetRequiredInputsHandler.MaxCells</c>):
@@ -239,6 +245,10 @@ public sealed class SubmitSheetHandler(
         // зрізу: інакше правка між валідацією і зрізом дала б зріз, якого
         // валідація не бачила. Ціна — правки ЦЬОГО аркуша за ЦЕЙ період чекають
         // секунди подання; правки сусідніх аркушів і інших періодів — ні.
+        // Asked once, before the locks; the refusal comes under them, after the person's rights.
+        var outdated = await SourceCascadePendingCheck
+            .IsOutdatedAsync(cascadeGate, documentId, periodKey, sheetDefId, sheetCopyId, ct).ConfigureAwait(false);
+
         await uow.ExecuteInTransactionAsync(
             async innerCt =>
             {
@@ -268,7 +278,7 @@ public sealed class SubmitSheetHandler(
                 await sheetGate.EnterHeaderAsync(documentId, exclusive: false, innerCt).ConfigureAwait(false);
                 await sheetGate.EnterSubmitOfAsync(documentId, sheetDefId, key, sheetCopyId, innerCt).ConfigureAwait(false);
                 await SubmitUnderLockAsync(
-                        documentId, sheetDefId, periodKey, key, userId, profile, acknowledgeWarnings, sheetCopyId, innerCt)
+                        documentId, sheetDefId, periodKey, key, userId, profile, acknowledgeWarnings, sheetCopyId, outdated, innerCt)
                     .ConfigureAwait(false);
             },
             ct).ConfigureAwait(false);
@@ -291,7 +301,7 @@ public sealed class SubmitSheetHandler(
     /// </summary>
     private async Task SubmitUnderLockAsync(
         long documentId, int sheetDefId, int periodKey, PeriodKey key, int userId, AccessProfile profile,
-        bool acknowledgeWarnings, long? sheetCopyId, CancellationToken ct)
+        bool acknowledgeWarnings, long? sheetCopyId, bool outdated, CancellationToken ct)
     {
         var decision = await access.CanSubmitOfAsync(profile, documentId, sheetDefId, key, sheetCopyId, ct)
                                    .ConfigureAwait(false);
@@ -329,9 +339,16 @@ public sealed class SubmitSheetHandler(
 
         // ✎ F5 (рішення людини «Заборонити, поки йде перерахунок»): місяць ще чекає каскаду від зміни джерела — подання
         // закріпило б числа до перерахунку. Один індексований запит черги; без живої задачі каскаду — нічого.
-        await SourceCascadePendingCheck
-            .EnsureNotPendingAsync(cascadeGate, documentId, periodKey, "Подання", ct)
-            .ConfigureAwait(false);
+        // The same place refuses numbers calculated from source data that has changed since, when nothing is queued to fix them.
+        if (await SourceCascadePendingCheck.FindForSubmissionAsync(
+                cascadeGate, documentId, periodKey, outdated, "Подання", ct,
+                token => Documents.RecalculateDocumentHandler.MayRecalculateWholeAsync(access, profile, documentId, new(periodKey), token),
+                async (id, token) => (await access.CanReadDocumentAsync(profile, id, token).ConfigureAwait(false)).IsAllowed)
+                .ConfigureAwait(false)
+            is { } sourceRefusal)
+        {
+            throw sourceRefusal;
+        }
 
         // ⚠ Рядки з IsOrphaned блокують подання (ФВ-8.13): спільна перевірка з «Перевірити» (SubmitBlockChecks).
         // Перевірка коректна й пропускає, поки прапорець ніхто не ставить.
@@ -685,9 +702,10 @@ public sealed class SubmitSheetHandler(
             // не називаються. Приховані помилки — одним знеособленим
             // зауваженням без числа й адреси (`HiddenValidationIssues`).
             var anyPeriod = await access.ReadScopeAsync(profile, documentId, ct).ConfigureAwait(false);
-            DocumentReadScope? readable = null;
+            var readable = await Documents.MonthOwnerReadScope
+                .InPeriodAsync(monthRouter, metadata, documentId, key, anyPeriod, ct).ConfigureAwait(false);
             var shown = Validation.HiddenValidationIssues.ForViewer(
-                blocking, m => Validation.HiddenValidationIssues.CanSee(readable ??= anyPeriod.InPeriod(key), m));
+                blocking, m => Validation.HiddenValidationIssues.CanSee(readable, m));
             var onlyHidden = shown.Count == 1 && Validation.HiddenValidationIssues.IsPlaceholder(shown[0]);
 
             // ⚠ Число — лише разом із видимими: `messageCount` рахує рядки
@@ -729,9 +747,10 @@ public sealed class SubmitSheetHandler(
         // забороною читання) підтверджувати нема чого — він його не бачить, а
         // нічого не блокуючи, воно не має й тримати подання (`HiddenValidationIssues`).
         var shownWarnings = new List<Validation.ValidationMessage>();
+        DocumentReadScope? warnScope = null;
         if (warnings.Count > 0)
         {
-            var warnScope = await access.ReadScopeAsync(profile, documentId, ct).ConfigureAwait(false);
+            warnScope = await access.ReadScopeAsync(profile, documentId, ct).ConfigureAwait(false);
             DocumentReadScope? warnReadable = null;
             shownWarnings = OrderAsOnScreen(
                 Validation.HiddenValidationIssues.ForViewer(
@@ -741,14 +760,25 @@ public sealed class SubmitSheetHandler(
 
         if (shownWarnings.Count > 0 && !acknowledgeWarnings)
         {
+            // Q-17: a warning in a column whose owner month is closed to the submitter asks for the confirmation as before; its text and
+            // place stand as one note without them.
+            var listable = await Documents.MonthOwnerReadScope
+                .InPeriodAsync(monthRouter, metadata, documentId, key, warnScope!, ct).ConfigureAwait(false);
+            var listed = shownWarnings.FindAll(m => Validation.HiddenValidationIssues.CanSee(listable, m));
+            if (listed.Count < shownWarnings.Count)
+            {
+                var catalog = uiStrings is null ? null : await uiStrings.GetAsync(currentUser.Language, ct).ConfigureAwait(false);
+                listed.Add(Validation.HiddenValidationIssues.HiddenWarning(catalog));
+            }
+
             throw new BusinessRuleException(
                 ErrorCodes.SubmitBlocked,
-                $"Подання потребує підтвердження: попереджень валідації — {shownWarnings.Count}.",
+                $"Подання потребує підтвердження: попереджень валідації — {listed.Count}.",
                 new Dictionary<string, object?>
                 {
                     ["messageKey"] = WarningsNeedConfirmationMessageKey,
-                    ["messages"] = MessageDetails(shownWarnings),
-                    ["messageCount"] = shownWarnings.Count.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                    ["messages"] = MessageDetails(listed),
+                    ["messageCount"] = listed.Count.ToString(System.Globalization.CultureInfo.InvariantCulture),
                 });
         }
 

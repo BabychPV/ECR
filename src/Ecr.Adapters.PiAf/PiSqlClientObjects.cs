@@ -3,6 +3,7 @@ using System.Data.Common;
 using System.Data.Odbc;
 using System.Globalization;
 using System.Text.RegularExpressions;
+using Ecr.Application.Integration;
 using Ecr.Application.Ports;
 
 namespace Ecr.Adapters.PiAf;
@@ -155,7 +156,7 @@ public sealed partial class PiSqlClientDataSource : ISourceObjectCatalog, IViewL
         var truncated = false;
         var scanned = 0;
 
-        while (await reader.ReadAsync(ct).ConfigureAwait(false))
+        while (await reader.ReadRowAsync(ct).ConfigureAwait(false))
         {
             if (++scanned > MaxCatalogRows)
             {
@@ -251,7 +252,7 @@ public sealed partial class PiSqlClientDataSource : ISourceObjectCatalog, IViewL
 
         var order = new List<string>();
         var paths = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
-        while (await reader.ReadAsync(ct).ConfigureAwait(false))
+        while (await reader.ReadRowAsync(ct).ConfigureAwait(false))
         {
             var elementId = Text(id);
             if (elementId.Length == 0)
@@ -314,7 +315,7 @@ public sealed partial class PiSqlClientDataSource : ISourceObjectCatalog, IViewL
         }
 
         var result = new List<string>();
-        while (await reader.ReadAsync(ct).ConfigureAwait(false) && result.Count < MaxElementPaths * 2)
+        while (await reader.ReadRowAsync(ct).ConfigureAwait(false) && result.Count < MaxElementPaths * 2)
         {
             var parent = reader.IsDBNull(path.Value) ? string.Empty : Convert.ToString(reader.GetValue(path.Value), CultureInfo.InvariantCulture) ?? string.Empty;
             var own = name is null || reader.IsDBNull(name.Value) ? string.Empty : Convert.ToString(reader.GetValue(name.Value), CultureInfo.InvariantCulture) ?? string.Empty;
@@ -386,7 +387,7 @@ public sealed partial class PiSqlClientDataSource : ISourceObjectCatalog, IViewL
         var result = new List<IReadOnlyList<object?>>();
         var truncated = false;
 
-        while (await reader.ReadAsync(ct).ConfigureAwait(false))
+        while (await reader.ReadRowAsync(ct).ConfigureAwait(false))
         {
             if (result.Count >= rows)
             {

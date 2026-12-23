@@ -16,6 +16,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using Quartz;
 using Quartz.Impl;
+using Quartz.Impl.Matchers;
 using Quartz.Spi;
 using Xunit;
 
@@ -45,9 +46,6 @@ namespace Ecr.Infrastructure.Tests.Jobs;
 [Trait("Requirement", "ФВ-9.8")]
 public sealed class RecalculationCoalesceTests(SqlServerFixture sql) : DbJobQueueTestsBase(sql)
 {
-    /// <summary>Скільки після звільнення лока чекати старту задачі, що чекала (до виправлення — ~5 с).</summary>
-    private static readonly TimeSpan WakeBudget = TimeSpan.FromSeconds(2);
-
     private static readonly TimeSpan Patience = TimeSpan.FromSeconds(30);
 
     // ── AC-0 / AC-1: формули після PATCH ────────────────────────────────────────────────────────────────────────
@@ -81,15 +79,15 @@ public sealed class RecalculationCoalesceTests(SqlServerFixture sql) : DbJobQueu
             }
 
             Assert.Equal(0, counter.Completed);
+            await OnlyTheReleaseCanStartItAsync(quartz, first);
             var released = Stopwatch.StartNew();
             await held.DisposeAsync();
 
             // ⛔ Остання правка не загублена (не 0) — і порахована одразу, а не через фіксоване відкладення.
             await WaitOutputAsync(doc, (30 + edits) * 2, released);
-            Assert.True(released.Elapsed < WakeBudget, $"Задача стартувала через {released.Elapsed.TotalMilliseconds:0} мс після звільнення лока.");
 
             // ⛔ Рівно ОДИН додатковий прогін (не N).
-            await Task.Delay(500);
+            await NothingLeftToRunAsync(quartz);
             Assert.Equal(1, counter.Completed);
         }
         finally
@@ -139,13 +137,10 @@ public sealed class RecalculationCoalesceTests(SqlServerFixture sql) : DbJobQueu
                 Assert.Equal(first, await jobs.EnqueueCoalescedAsync<IRecalculationJob>(target, payload, CancellationToken.None, manual ? 7 : null));
             }
 
-            var releasedAt = Stopwatch.GetTimestamp();
+            await OnlyTheReleaseCanStartItAsync(quartz, first);
             await held.DisposeAsync();
             await counter.FirstRun.Task.WaitAsync(Patience);
-            var took = Stopwatch.GetElapsedTime(releasedAt, counter.FirstRunTimestamp);
-            Assert.True(took < WakeBudget, $"Перерахунок стартував через {took.TotalMilliseconds:0} мс після звільнення лока.");
-
-            await Task.Delay(500);
+            await NothingLeftToRunAsync(quartz);
             Assert.Equal(1, counter.Completed);
         }
         finally
@@ -183,13 +178,14 @@ public sealed class RecalculationCoalesceTests(SqlServerFixture sql) : DbJobQueu
 
             // Чужий прогін триває ще кілька секунд — запобіжник устигає вирости.
             await Task.Delay(TimeSpan.FromSeconds(6));
-            var releasedAt = Stopwatch.GetTimestamp();
+
+            // The next attempt is never further away than DeferDelay. (Read later than it was set, the distance only gets shorter.)
+            var next = (await DeferredAsync(quartz, first)).GetNextFireTimeUtc();
+            Assert.NotNull(next);
+            Assert.True(next.Value - DateTimeOffset.UtcNow <= RecalculationDocumentLock.DeferDelay, $"next attempt at {next:O}");
             await other!.DisposeAsync(); // звільнення в іншому процесі: DocumentRecalcWaiters його не бачить
 
             await counter.FirstRun.Task.WaitAsync(Patience);
-            var took = Stopwatch.GetElapsedTime(releasedAt, counter.FirstRunTimestamp);
-            var bound = RecalculationDocumentLock.DeferDelay + RecalculationDocumentLock.BusyWait + TimeSpan.FromSeconds(1);
-            Assert.True(took < bound, $"Задача стартувала через {took.TotalMilliseconds:0} мс після звільнення в іншому процесі (межа {bound.TotalMilliseconds:0}).");
         }
         finally
         {
@@ -359,7 +355,7 @@ public sealed class RecalculationCoalesceTests(SqlServerFixture sql) : DbJobQueu
         var claimed = await DocumentRecalcMarks.ClaimStaleAsync(
             Sql.ConnectionString, doc.DocumentId, [new DocumentRecalcMarkRow(doc.DocumentId, doc.PeriodKey.Value, 3)], CancellationToken.None);
         Assert.Single(claimed);
-        await woke.Task.WaitAsync(TimeSpan.FromSeconds(1));
+        await woke.Task.WaitAsync(Patience);
     }
 
     // ── Реєстр очікування (без бази) ─────────────────────────────────────────────────────────────────────────
@@ -373,7 +369,7 @@ public sealed class RecalculationCoalesceTests(SqlServerFixture sql) : DbJobQueu
 
         var woke = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         DocumentRecalcWaiters.Park(documentId, seen, () => { woke.TrySetResult(); return Task.FromResult(true); });
-        await woke.Task.WaitAsync(TimeSpan.FromSeconds(2));
+        await woke.Task.WaitAsync(Patience);
         Assert.Equal(0, DocumentRecalcWaiters.ParkedCount(documentId));
     }
 
@@ -385,12 +381,11 @@ public sealed class RecalculationCoalesceTests(SqlServerFixture sql) : DbJobQueu
         DocumentRecalcWaiters.Park(
             documentId, DocumentRecalcWaiters.Generation(documentId), () => { woke.TrySetResult(); return Task.FromResult(true); });
 
-        await Task.Delay(200);
-        Assert.False(woke.Task.IsCompleted);
         Assert.Equal(1, DocumentRecalcWaiters.ParkedCount(documentId));
+        Assert.False(woke.Task.IsCompleted);
 
         DocumentRecalcWaiters.Release(documentId);
-        await woke.Task.WaitAsync(TimeSpan.FromSeconds(2));
+        await woke.Task.WaitAsync(Patience);
         Assert.Equal(0, DocumentRecalcWaiters.ParkedCount(documentId));
     }
 
@@ -410,7 +405,7 @@ public sealed class RecalculationCoalesceTests(SqlServerFixture sql) : DbJobQueu
         Assert.True(DocumentRecalcWaiters.TrackedCount <= DocumentRecalcWaiters.MaxTracked + 1, $"{DocumentRecalcWaiters.TrackedCount} записів");
         var woke = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         DocumentRecalcWaiters.Park(watched, seen, () => { woke.TrySetResult(); return Task.FromResult(true); });
-        await woke.Task.WaitAsync(TimeSpan.FromSeconds(1));
+        await woke.Task.WaitAsync(Patience);
     }
 
     /// <summary>
@@ -433,11 +428,11 @@ public sealed class RecalculationCoalesceTests(SqlServerFixture sql) : DbJobQueu
         var woke = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         DocumentRecalcWaiters.Park(
             documentId, DocumentRecalcWaiters.Generation(documentId), () => { woke.TrySetResult(); return Task.FromResult(true); });
-        await Task.Delay(200);
+        Assert.Equal(1, DocumentRecalcWaiters.ParkedCount(documentId));
         Assert.False(woke.Task.IsCompleted);
 
         QuartzDocumentFifo.Forget(scheduler, head.Key.Name);
-        await woke.Task.WaitAsync(TimeSpan.FromSeconds(1));
+        await woke.Task.WaitAsync(Patience);
         Assert.Equal(0, DocumentRecalcWaiters.ParkedCount(documentId));
     }
 
@@ -517,6 +512,52 @@ public sealed class RecalculationCoalesceTests(SqlServerFixture sql) : DbJobQueu
 
             Assert.True(clock.Elapsed < Patience, "Задача не відклалась за зайнятим локом.");
             await Task.Delay(20);
+        }
+    }
+
+    /// <summary>The deferred start of the job; waits for it while the job is trying the lock.</summary>
+    private static async Task<ITrigger> DeferredAsync(IScheduler quartz, string jobId)
+    {
+        for (var until = DateTime.UtcNow + Patience; ; await Task.Delay(20))
+        {
+            var deferred = (await quartz.GetTriggersOfJob(new JobKey(jobId)))
+                .Where(t => t.Key.Name.Contains("-deferred-", StringComparison.Ordinal)).ToList();
+            if (deferred.Count == 1)
+            {
+                return deferred[0];
+            }
+
+            Assert.True(DateTime.UtcNow < until, $"{jobId}: {deferred.Count} deferred starts, expected one.");
+        }
+    }
+
+    /// <summary>
+    /// The deferred start is moved an hour away, so that only the release of the lock can start the job in this test. (Before, a start
+    /// within two seconds was the proof, and a busy machine was slower than that.) The key stays: the release finds the trigger by it.
+    /// </summary>
+    private static async Task OnlyTheReleaseCanStartItAsync(IScheduler quartz, string jobId)
+    {
+        ITrigger deferred;
+        do
+        {
+            deferred = await DeferredAsync(quartz, jobId);
+        }
+        while (await quartz.RescheduleJob(
+                   deferred.Key, deferred.GetTriggerBuilder().StartAt(DateTimeOffset.UtcNow.AddHours(1)).Build()) is null);
+    }
+
+    /// <summary>No trigger waits and nothing executes: every run there was going to be has been counted.</summary>
+    private static async Task NothingLeftToRunAsync(IScheduler quartz)
+    {
+        for (var until = DateTime.UtcNow + Patience; ; await Task.Delay(20))
+        {
+            var waiting = await quartz.GetTriggerKeys(GroupMatcher<TriggerKey>.AnyGroup());
+            if (waiting.Count == 0 && (await quartz.GetCurrentlyExecutingJobs()).Count == 0)
+            {
+                return;
+            }
+
+            Assert.True(DateTime.UtcNow < until, "Still waiting to run: " + string.Join(", ", waiting));
         }
     }
 
@@ -612,22 +653,12 @@ public sealed class RecalculationCoalesceTests(SqlServerFixture sql) : DbJobQueu
 public sealed class RunCounter
 {
     private int completed;
-    private long firstRunTicks;
 
     public int Completed => Volatile.Read(ref completed);
 
     public TaskCompletionSource FirstRun { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-    /// <summary>Момент першого прогону (<see cref="Stopwatch.GetTimestamp"/>).</summary>
-    public long FirstRunTimestamp => Interlocked.Read(ref firstRunTicks);
-
-    public void Started()
-    {
-        if (Interlocked.CompareExchange(ref firstRunTicks, Stopwatch.GetTimestamp(), 0) == 0)
-        {
-            FirstRun.TrySetResult();
-        }
-    }
+    public void Started() => FirstRun.TrySetResult();
 
     public void Done() => Interlocked.Increment(ref completed);
 }

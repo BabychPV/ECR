@@ -105,7 +105,8 @@ public sealed class SourceApprovalChangeTriggerTests(SqlServerFixture sql) : DbJ
             world.Source.DocumentId, world.Source.SheetDefId, period, SourceApprovalChange.Approved, ActorId, CancellationToken.None);
         await trigger.OnSourceSheetApprovalChangedAsync(
             world.Source.DocumentId, world.Source.SheetDefId, period, SourceApprovalChange.Approved, ActorId,
-            new ApprovedRecalculationOverride(ActorId, "Act 12"), CancellationToken.None);
+            new ApprovedRecalculationOverride(ActorId, "Act 12", ConfirmedAt: new DateTime(2026, 12, 23, 9, 0, 0, DateTimeKind.Utc)),
+            CancellationToken.None);
 
         var rows = await RowsAsync(world.BindingId);
         Assert.Equal(2, rows.Count);
@@ -115,6 +116,20 @@ public sealed class SourceApprovalChangeTriggerTests(SqlServerFixture sql) : DbJ
         Assert.Contains("\"includeApproved\":true", over.Payload, StringComparison.Ordinal);
         Assert.Contains($"\"overrideUserId\":{ActorId}", over.Payload, StringComparison.Ordinal);
         Assert.Contains("\"overrideReason\":\"Act 12\"", over.Payload, StringComparison.Ordinal);
+        Assert.Contains("\"overrideConfirmedAt\":\"2026-12-23T09:00:00Z\"", over.Payload, StringComparison.Ordinal);
+
+        // Confirmed again while the job waits: one job, with the later moment and its reason; an earlier one changes nothing.
+        foreach (var (reason, hour) in new[] { ("Act 13", 10), ("Act 11", 8) })
+        {
+            await trigger.OnSourceSheetApprovalChangedAsync(
+                world.Source.DocumentId, world.Source.SheetDefId, period, SourceApprovalChange.Approved, ActorId,
+                new ApprovedRecalculationOverride(ActorId, reason, ConfirmedAt: new DateTime(2026, 12, 23, hour, 0, 0, DateTimeKind.Utc)),
+                CancellationToken.None);
+        }
+
+        over = Assert.Single(await RowsAsync(world.BindingId), r => r.TargetKey == TargetKey(world.BindingId, Month) + "-appr");
+        Assert.Contains("\"overrideConfirmedAt\":\"2026-12-23T10:00:00Z\"", over.Payload, StringComparison.Ordinal);
+        Assert.Contains("\"overrideReason\":\"Act 13\"", over.Payload, StringComparison.Ordinal);
     }
 
     /// <summary>

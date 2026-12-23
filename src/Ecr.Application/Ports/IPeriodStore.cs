@@ -305,6 +305,15 @@ public interface IPeriodStore
     public Task<Calculations.RecalculationWindowState> FindProjectRecalculationWindowAsync(int projectId, CancellationToken ct);
 
     /// <summary>
+    /// fx-cascade-skips-closed-months: the projects whose recalculation window is open, by the rule of
+    /// <see cref="FindProjectRecalculationWindowAsync"/>: for selecting many documents in one query.
+    /// </summary>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>Project ids; the default (test doubles) - none.</returns>
+    public Task<IReadOnlyList<int>> ListProjectsInRecalculationWindowAsync(CancellationToken ct)
+        => Task.FromResult<IReadOnlyList<int>>([]);
+
+    /// <summary>
     /// ✎ D-575: ефективний стан періоду документа (як <see cref="FindPeriodStateAsync"/>) разом з ознакою «період ще не
     /// відкрито» — формули такого періоду не обчислюються (<c>RecalculationService</c>).
     /// </summary>

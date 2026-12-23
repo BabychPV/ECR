@@ -83,6 +83,42 @@ public static partial class MethodologyPublishRecalculation
             .Distinct()];
     }
 
+    /// <summary>What a publish recalculates: the calculated periods of the version's range, by document and year.</summary>
+    /// <param name="bindings">Binding store (candidate periods).</param>
+    /// <param name="methodology">Methodology with all its versions loaded.</param>
+    /// <param name="version">The published version.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>Documents and years in order; empty - nothing to recalculate.</returns>
+    public static Task<IReadOnlyList<PublishRecalculationPart>> PlanAsync(
+        ICalculationBindingStore bindings, Methodology methodology, MethodologyVersion version, CancellationToken ct)
+        => PlanAsync(bindings, methodology, version, documentIds: null, ct);
+
+    /// <summary>The same plan, read only for some documents.</summary>
+    /// <param name="bindings">Binding store (candidate periods).</param>
+    /// <param name="methodology">Methodology with all its versions loaded.</param>
+    /// <param name="version">The published version.</param>
+    /// <param name="documentIds">Documents of interest; <c>null</c> - all.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>Documents and years in order; empty - nothing to recalculate.</returns>
+    public static async Task<IReadOnlyList<PublishRecalculationPart>> PlanAsync(
+        ICalculationBindingStore bindings, Methodology methodology, MethodologyVersion version,
+        IReadOnlyCollection<long>? documentIds, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(bindings);
+        if (RangeOf(methodology, version) is not { } range)
+        {
+            return [];
+        }
+
+        var candidates = await bindings
+            .ListBoundDocumentPeriodsAsync(methodology.Id, range.From, range.Before, documentIds, ct)
+            .ConfigureAwait(false);
+        return [.. InRange(methodology, version, candidates)
+            .GroupBy(t => (t.DocumentId, t.PeriodKey.Year))
+            .OrderBy(g => g.Key.DocumentId).ThenBy(g => g.Key.Year)
+            .Select(g => new PublishRecalculationPart(g.Key.DocumentId, g.Key.Year, [.. g.Select(t => t.PeriodKey.Value).Order()], methodology.Id))];
+    }
+
     /// <summary>Queues the recalculation of the version's range — one job per document and year; never throws.</summary>
     /// <param name="bindings">Binding store (candidate periods).</param>
     /// <param name="trigger">Calculation trigger (writable periods, coalesced per-document-year job).</param>
@@ -102,29 +138,18 @@ public static partial class MethodologyPublishRecalculation
 
         try
         {
-            if (RangeOf(methodology, version) is not { } range)
-            {
-                return new PublishRecalculationOutcome(0, 0, 0, Failed: false);
-            }
-
-            var candidates = await bindings
-                .ListBoundDocumentPeriodsAsync(methodology.Id, range.From, range.Before, ct)
-                .ConfigureAwait(false);
-            var targets = InRange(methodology, version, candidates);
+            var plan = await PlanAsync(bindings, methodology, version, ct).ConfigureAwait(false);
             var jobs = 0;
             var queuedPeriods = 0;
             var failedPeriods = 0;
-            foreach (var group in targets
-                         .GroupBy(t => (t.DocumentId, t.PeriodKey.Year))
-                         .OrderBy(g => g.Key.DocumentId).ThenBy(g => g.Key.Year))
+            foreach (var part in plan)
             {
                 // One document failing to enqueue (race, transient DB error) does not stop the rest.
                 try
                 {
                     var queued = await trigger
                         .RequestSourceCascadeAsync(
-                            group.Key.DocumentId, group.Key.Year, [.. group.Select(t => t.PeriodKey.Value)], SourceHop,
-                            CascadeOrigins.SettingsChanged, ct)
+                            part.DocumentId, part.Year, part.PeriodKeys, SourceHop, CascadeOrigins.SettingsChanged, ct)
                         .ConfigureAwait(false);
                     if (queued.JobId is not null)
                     {
@@ -134,17 +159,18 @@ public static partial class MethodologyPublishRecalculation
                 }
                 catch (Exception ex) when (ex is not OutOfMemoryException and not OperationCanceledException)
                 {
-                    failedPeriods += group.Count();
+                    failedPeriods += part.PeriodKeys.Count;
                     if (log is not null)
                     {
-                        LogDocumentFailed(log, ex, methodology.Id, version.Id, group.Key.DocumentId, group.Key.Year);
+                        LogDocumentFailed(log, ex, methodology.Id, version.Id, part.DocumentId, part.Year);
                     }
                 }
             }
 
-            if (log is not null)
+            if (log is not null && RangeOf(methodology, version) is { } range)
             {
-                LogQueued(log, methodology.Id, version.Id, range.From, range.Before, targets.Count, jobs);
+                var targets = plan.Sum(p => p.PeriodKeys.Count);
+                LogQueued(log, methodology.Id, version.Id, range.From, range.Before, targets, jobs);
             }
 
             return new PublishRecalculationOutcome(queuedPeriods, jobs, failedPeriods, Failed: false);
@@ -161,7 +187,7 @@ public static partial class MethodologyPublishRecalculation
     }
 
     /// <summary>Hop of the queued jobs: the first link, like a registry change (<c>RegistryImpactRecalculationJob</c>).</summary>
-    internal const int SourceHop = 1;
+    public const int SourceHop = 1;
 
     [LoggerMessage(EventId = 7341, Level = LogLevel.Information,
         Message = "Methodology {MethodologyId} version {VersionId} published: range {From}..{Before} (empty = open), {Targets} document periods, {Queued} document-year jobs queued.")]
@@ -177,6 +203,17 @@ public static partial class MethodologyPublishRecalculation
         Message = "Methodology {MethodologyId} version {VersionId} published, but its range recalculation was not queued.")]
     private static partial void LogFailed(ILogger logger, Exception exception, int methodologyId, int versionId);
 }
+
+/// <summary>One document and year of a publish recalculation: one job.</summary>
+/// <param name="DocumentId">Document.</param>
+/// <param name="Year">Year.</param>
+/// <param name="PeriodKeys">Its periods in the range of the version.</param>
+/// <param name="MethodologyId">The published methodology: the refusal of submit names it.</param>
+/// <param name="SettledPeriodKeys">
+/// Periods which another recalculation of the whole document has done meanwhile. All of them - the part is closed without a job.
+/// </param>
+public sealed record PublishRecalculationPart(
+    long DocumentId, int Year, IReadOnlyList<int> PeriodKeys, int? MethodologyId = null, IReadOnlyList<int>? SettledPeriodKeys = null);
 
 /// <summary>
 /// What the recalculation after a methodology publish queued (fx-publish-failed-run-counts AC-2): shown to the publisher
