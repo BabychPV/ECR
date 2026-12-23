@@ -364,7 +364,7 @@ export function PeriodPolicyManager({
 
   return (
     <>
-      <Button variant="default" onClick={() => setOpened(true)} aria-describedby={describedBy} aria-label={openerAriaLabel}>
+      <Button variant="default" onClick={() => setOpened(true)} aria-describedby={describedBy} aria-label={openerAriaLabel} data-policy-open="">
         {openerLabel ?? t('periods.managePolicies')}
       </Button>
 

@@ -77,3 +77,60 @@ for (const size of [
     await page.screenshot({ path: `test-results/policy-dialog-${String(size.width)}.png` });
   });
 }
+
+/**
+ * fx-policy-dialog-save-below-768: the list of policies stands above the editor, and the stand gathers policies from other specs. With enough of
+ * them the editor began below the fold, and its pinned buttons went down with it. Here the list is long by itself, in every language.
+ */
+test('policy dialog: many policies do not push Save and Close out of the window - en/ru/kz', async ({ page }) => {
+  test.setTimeout(300_000);
+  await openPolicies(page);
+  const url = page.url();
+  const stamp = String(Date.now());
+  for (let i = 0; i < 15; i += 1) {
+    const made = await page.request.post('/api/v1/projects/period-policies', {
+      data: { code: `E2EPOL${stamp}${String(i)}`, openOffsetDays: 0, graceOffsetDays: 10, hardCloseOffsetDays: 20, yearGraceOffsetDays: 20 },
+    });
+    expect(made.ok(), await made.text()).toBe(true);
+  }
+  const language = async (value: string): Promise<void> => {
+    const set = await page.request.put('/api/v1/me/preferences/language', { headers: { 'Content-Type': 'application/json' }, data: JSON.stringify(value) });
+    expect(set.ok(), value).toBe(true);
+  };
+  const wrong: string[] = [];
+  try {
+    for (const lang of ['en', 'ru', 'kz']) {
+      await language(lang);
+      for (const height of [768, 600]) {
+        await page.setViewportSize({ width: 1366, height });
+        await page.goto(url);
+        await page.locator('[data-policy-open]').first().click();
+        await expect(page.locator('.ecr-polcal-axis .ecr-polcal-month-label').first()).toBeAttached({ timeout: 60_000 });
+        await page.waitForTimeout(700);
+        const problems = await page.locator('.ecr-policy-modal-content').evaluate((dialog) => {
+          const frame = dialog.getBoundingClientRect();
+          const buttons = Array.from(dialog.querySelectorAll('.ecr-polcal-footer button'));
+          const found = buttons.length < 2 ? [`${String(buttons.length)} buttons in the footer`] : [];
+          for (const button of buttons) {
+            const box = button.getBoundingClientRect();
+            const bottom = Math.min(frame.bottom, window.innerHeight);
+            if (box.bottom > bottom + 0.5 || box.top < frame.top || box.right > frame.right + 0.5) {
+              found.push(`${(button.textContent ?? '').trim()}: ${box.top.toFixed(0)}-${box.bottom.toFixed(0)}, the window ends at ${bottom.toFixed(0)}`);
+            }
+          }
+          const chosen = dialog.querySelector('[data-policy-row][data-selected]')?.getBoundingClientRect();
+          const list = dialog.querySelector('[data-policy-list]')?.getBoundingClientRect();
+          if (chosen === undefined) found.push('no chosen policy');
+          else if (list !== undefined && (chosen.top < list.top - 0.5 || chosen.bottom > list.bottom + 0.5)) found.push('the chosen policy is out of sight in the list');
+
+          return found;
+        });
+        wrong.push(...problems.map((problem) => `${lang} ${String(height)} ${problem}`));
+        await page.screenshot({ path: `test-results/policy-dialog-many-${lang}-${String(height)}.png` });
+      }
+    }
+  } finally {
+    await language('en');
+  }
+  expect(wrong, wrong.join(' | ')).toEqual([]);
+});
