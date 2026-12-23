@@ -131,7 +131,8 @@ function ReturnedRow({
           </div>
         )}
         <Group justify="flex-end">
-          <Anchor component={Link} to={approvalQueueHref(item)} size="sm" data-action="open-returned" onClick={onNavigate}>
+          <Anchor component={Link} // The month goes along: a "year" document would otherwise open on another one, without the reason.
+            to={approvalQueueHref(item, { decide: true })} size="sm" data-action="open-returned" onClick={onNavigate}>
             {t('myTasks.returned.open')}
           </Anchor>
         </Group>

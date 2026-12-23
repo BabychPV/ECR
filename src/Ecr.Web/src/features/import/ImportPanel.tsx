@@ -18,6 +18,7 @@ import { refreshAfterDataChange } from '@/features/grid/refreshAfterDataChange';
 import { invalidateSlices } from '@/features/grid/sliceCache';
 import { followRecalculation } from '@/features/grid/useCellPatch';
 import { followImportJob } from './followImportJob';
+import { SplitCellsAlert, hideSplitLeft, showSplitLeft, splitKey } from './SplitCells';
 import { withSheetBusyRetry } from './applyBusyRetry';
 import { calculationResults } from '@/features/methodologies/api';
 import { RecalculateHintId, calculationResultsKey } from '@/features/methodologies/calculationResultsKey';
@@ -93,10 +94,13 @@ export function ImportPanel({
   // unmarked ones. They belong to ONE review: a new review starts from zero.
   const [overwrite, setOverwrite] = useState<ReadonlySet<string>>(() => new Set());
   const [skipRest, setSkipRest] = useState(false);
+  // fx-import-split-month: divided cells the person agreed to clear together with their parts.
+  const [clearSplits, setClearSplits] = useState<ReadonlySet<string>>(() => new Set());
   const setPreview = (next: ImportPreview | null): void => {
     setPreviewState(next);
     setOverwrite(new Set());
     setSkipRest(false);
+    setClearSplits(new Set());
   };
 
   // ⛔ T3-05: after Esc in the review dialog focus fell on `BODY`. The dialog opens after the file has been CHOSEN
@@ -141,6 +145,10 @@ export function ImportPanel({
         }),
       ),
     onSuccess: async (result) => {
+      // Taken before the preview closes: the message after the import repeats what the workbook did NOT write.
+      const notWritten = leftSplits;
+      hideSplitLeft();
+
       // ⛔ F-01: above the threshold (`LargeImportThreshold`, 2000 cells) the server
       // responds `202` with a `jobId` — the import is NOT APPLIED YET. «Imported»
       // here would be untrue: the slices would be re-read before the write, and the person
@@ -154,7 +162,9 @@ export function ImportPanel({
         // otherwise the grid would show data from BEFORE the import, and edits to the imported
         // rows would get `409` on the person's own change. Tracking lives outside the
         // component: the panel may unmount before the job finishes.
-        void followImportJob(queryClient, result.jobId, documentId, periodKey);
+        void followImportJob(queryClient, result.jobId, documentId, periodKey).then((outcome) => {
+          if (outcome === 'succeeded' && notWritten.length > 0) showSplitLeft(notWritten, { documentId, periodKey });
+        });
         return;
       }
 
@@ -177,7 +187,8 @@ export function ImportPanel({
       }
 
       setPreview(null);
-      showDone(t('import.applied'));
+      if (notWritten.length > 0) showSplitLeft(notWritten, { documentId, periodKey });
+      else showDone(t('import.applied'));
 
       // ⚠ P3: recalculation after Apply — formulas only (`recalculationJobId`).
       // The import itself does not recalculate methodology numbers: the changed input leaves them
@@ -253,14 +264,35 @@ export function ImportPanel({
         : { tableCode: row.tableCode, rowKey: row.rowKey },
     );
 
+  const splitCells = preview?.splitCells ?? [];
+  const leftSplits = splitCells.filter((cell) => !clearSplits.has(splitKey(cell)));
+  const clearedCells: ImportOverwriteRow[] = splitCells
+    .filter((cell) => clearSplits.has(splitKey(cell)))
+    .map((cell) => ({
+      tableCode: cell.tableCode ?? '',
+      rowKey: cell.rowKey,
+      tableInstanceId: cell.tableInstanceId ?? null,
+      columnCode: cell.columnCode,
+    }));
+  const marks = [...overwriteRows, ...clearedCells];
+
   const periodColumns = periodRejectedColumns(rejected);
   const blocked = (preview?.conflicts.length ?? 0) > 0 || rejected.length > 0;
   const undecided = unresolved > 0 && !skipRest;
-  const nothingToApply = (preview?.changes.length ?? 0) === 0 && overwriteRows.length === 0;
+  const nothingToApply = (preview?.changes.length ?? 0) === 0 && marks.length === 0;
   const rounded = preview?.changes.filter(isRounded) ?? [];
 
   const toggleOverwrite = (key: string, checked: boolean): void => {
     setOverwrite((current) => {
+      const next = new Set(current);
+      if (checked) next.add(key);
+      else next.delete(key);
+      return next;
+    });
+  };
+
+  const toggleSplit = (key: string, checked: boolean): void => {
+    setClearSplits((current) => {
       const next = new Set(current);
       if (checked) next.add(key);
       else next.delete(key);
@@ -367,8 +399,19 @@ export function ImportPanel({
               </Alert>
             )}
 
-            {preview.changes.length === 0 && !blocked && conflictRows.length === 0 && (
+            {preview.changes.length === 0 && !blocked && conflictRows.length === 0 && splitCells.length === 0 && (
               <Text size="sm">{t('import.noChanges')}</Text>
+            )}
+
+            {splitCells.length > 0 && (
+              <SplitCellsAlert
+                cells={splitCells}
+                marked={clearSplits}
+                onMark={toggleSplit}
+                show={show}
+                onOpen={nothingToApply ? () => setPreview(null) : null}
+                scope={{ documentId, periodKey }}
+              />
             )}
 
             {conflictRows.length > 0 && (
@@ -583,8 +626,8 @@ export function ImportPanel({
                 onClick={() =>
                   settled.run(() =>
                     apply.mutateAsync(
-                      overwriteRows.length > 0
-                        ? { previewToken: preview.previewToken, overwriteRows }
+                      marks.length > 0
+                        ? { previewToken: preview.previewToken, overwriteRows: marks }
                         : { previewToken: preview.previewToken },
                     ),
                   )

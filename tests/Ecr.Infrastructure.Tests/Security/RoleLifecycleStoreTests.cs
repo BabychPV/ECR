@@ -104,10 +104,10 @@ public sealed class RoleLifecycleStoreTests(SqlServerFixture sql)
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage3)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
-    public async Task Роль_за_межею_500_за_кодом_знаходиться_за_Id()
+    public async Task Роль_після_шестисот_інших_за_кодом_є_в_переліку_й_знаходиться_за_Id()
     {
-        // ⛔ Створення ролей не має ліміту, а ListRolesAsync обрізає Take(500) за
-        // кодом: роль із пізнім кодом «не існувала» (404) для видалення й гранту.
+        // ⛔ Roles have no limit when they are created, and the list used to stop at the first 500 by code: a role with a late
+        // code was missing on the screen, and for a deletion or a grant it "did not exist" (404).
         var early = Enumerable.Range(0, 600)
             .Select(i => new Role(EcrCode.Create($"AAA{_tag}_{i:D3}"), Text("bulk")))
             .ToList();
@@ -126,14 +126,14 @@ public sealed class RoleLifecycleStoreTests(SqlServerFixture sql)
             await using var db = Context();
             var store = new UserStore(db);
 
-            Assert.DoesNotContain(await store.ListRolesAsync(CancellationToken.None), r => r.Id == lateId);
+            Assert.Contains(await store.ListRolesAsync(CancellationToken.None), r => r.Id == lateId);
 
             var found = await store.FindRoleAsync(lateId, CancellationToken.None);
             Assert.NotNull(found);
             Assert.Equal($"ZZZ{_tag}".ToUpperInvariant(), found.Code.ToUpperInvariant());
             Assert.Null(await store.FindRoleAsync(int.MaxValue, CancellationToken.None));
 
-            // Код ролі №601 за межею Take(500): дубль знаходиться прямим запитом.
+            // A duplicate code is found by a direct query, wherever the role stands in the list.
             Assert.True(await store.RoleCodeExistsAsync($"ZZZ{_tag}", 0, CancellationToken.None));
             Assert.True(await store.RoleCodeExistsAsync($"zzz{_tag}", 0, CancellationToken.None));
             Assert.False(await store.RoleCodeExistsAsync($"ZZZ{_tag}", lateId, CancellationToken.None));

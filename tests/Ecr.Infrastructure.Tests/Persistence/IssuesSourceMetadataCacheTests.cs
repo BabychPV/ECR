@@ -144,6 +144,111 @@ public sealed class IssuesSourceMetadataCacheTests(SqlServerFixture sql)
         Assert.Contains($"B32NOREV{_tag}", second.Found[SourceIssueWorld.March].Missing);
     }
 
+    /// <summary>
+    /// perf-doc-open-slow-panel-reads F1: the submit gate of a month reads the methodology texts once for all months, not once per
+    /// month (validation for a year asks it per month). Mutation: `revision: null` in the gate - 12 reads for 12 months, red.
+    /// </summary>
+    [Theory]
+    [Trait("Requirement", "perf-doc-open-slow-panel-reads")]
+    [InlineData(1)]
+    [InlineData(12)]
+    public async Task The_gate_reads_methodology_texts_once_for_any_number_of_months(int months)
+    {
+        var consumer = (await SourceIssueWorld.ArrangeAsync(sql, DocumentSourceState.ApprovedOnly)).Land;
+        await AddMonthsAsync(consumer);
+        await FormulaMethodologyAsync(consumer, $"DOCVALUE('GATESRC{_tag}', 'FG_Internal', 'Density20')");
+
+        var recorder = new MethodologyTextReads();
+        await using var db = sql.CreateContext(recorder);
+        var gate = new DocumentSourceMonthGate(db, DependencyGraphTestKit.Provider(db));
+        for (var month = 1; month <= months; month++)
+        {
+            var missing = await gate.FindUnapprovedSourceMonthAsync(consumer.DocumentId, (Year * 100) + month, CancellationToken.None);
+            Assert.Equal($"GATESRC{_tag}", missing?.SourceDocumentKey);
+        }
+
+        Assert.Equal(1, recorder.Count);
+    }
+
+    /// <summary>
+    /// F1, data: the gate sees a methodology published a moment ago, also when the graph still keeps its revision for a while (as in
+    /// the product). Mutation: take the revision from the graph provider - red, the old texts answer "no obstacle".
+    /// </summary>
+    [Fact]
+    [Trait("Requirement", "perf-doc-open-slow-panel-reads")]
+    public async Task The_gate_sees_a_new_methodology_at_once()
+    {
+        var consumer = (await SourceIssueWorld.ArrangeAsync(sql, DocumentSourceState.Any)).Land;
+        await FormulaMethodologyAsync(consumer, "1 + 1");
+        using var memory = new Microsoft.Extensions.Caching.Memory.MemoryCache(new Microsoft.Extensions.Caching.Memory.MemoryCacheOptions());
+        await using var db = sql.CreateContext();
+        var window = TimeSpan.FromMinutes(30);
+        var graph = new Ecr.Infrastructure.DocumentDependencies.DependencyGraphProvider(
+            db, memory, new RealFormulaEngine(), new Ecr.Infrastructure.DocumentDependencies.MethodologyRegistryEdges(db),
+            new Ecr.Infrastructure.Caching.CacheLifetimes(window, window, window));
+        var gate = new DocumentSourceMonthGate(db, graph);
+        Assert.Null(await gate.FindUnapprovedSourceMonthAsync(consumer.DocumentId, SourceIssueWorld.March, CancellationToken.None));
+
+        await FormulaMethodologyAsync(consumer, $"DOCVALUE('NEWSRC{_tag}', 'FG_Internal', 'Density20')", "B");
+
+        var missing = await gate.FindUnapprovedSourceMonthAsync(consumer.DocumentId, SourceIssueWorld.March, CancellationToken.None);
+        Assert.Equal($"NEWSRC{_tag}", missing?.SourceDocumentKey);
+    }
+
+    /// <summary>F1: inside a transaction (submit, approve) the gate reads the database, never the cache.</summary>
+    [Fact]
+    [Trait("Requirement", "perf-doc-open-slow-panel-reads")]
+    public async Task In_a_transaction_the_gate_reads_the_texts_itself()
+    {
+        var consumer = (await SourceIssueWorld.ArrangeAsync(sql, DocumentSourceState.ApprovedOnly)).Land;
+        await FormulaMethodologyAsync(consumer, $"DOCVALUE('TXSRC{_tag}', 'FG_Internal', 'Density20')");
+        var recorder = new MethodologyTextReads();
+        await using var db = sql.CreateContext(recorder);
+        var gate = new DocumentSourceMonthGate(db, DependencyGraphTestKit.Provider(db));
+        _ = await gate.FindUnapprovedSourceMonthAsync(consumer.DocumentId, SourceIssueWorld.March, CancellationToken.None);
+
+        await using var transaction = await db.Database.BeginTransactionAsync();
+        _ = await gate.FindUnapprovedSourceMonthAsync(consumer.DocumentId, SourceIssueWorld.March, CancellationToken.None);
+        await transaction.RollbackAsync();
+
+        Assert.Equal(2, recorder.Count);
+    }
+
+    /// <summary>All months of the year in the project of the consumer (March is there already).</summary>
+    private async Task AddMonthsAsync(TestDocument consumer)
+    {
+        await using var db = sql.CreateContext();
+        foreach (var month in Enumerable.Range(1, 12).Where(m => m != SourceIssueWorld.March % 100))
+        {
+            db.Periods.Add(new Ecr.Domain.Entities.Documents.Period(
+                consumer.ProjectId, new PeriodKey((Year * 100) + month), (byte)month,
+                new DateOnly(Year, month, 1), new DateOnly(Year, month, DateTime.DaysInMonth(Year, month))));
+        }
+
+        await db.SaveChangesAsync();
+    }
+
+    /// <summary>Counts the reads of methodology texts that name a source document.</summary>
+    private sealed class MethodologyTextReads : Microsoft.EntityFrameworkCore.Diagnostics.DbCommandInterceptor
+    {
+        public int Count { get; private set; }
+
+        public override ValueTask<Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<System.Data.Common.DbDataReader>> ReaderExecutingAsync(
+            System.Data.Common.DbCommand command, Microsoft.EntityFrameworkCore.Diagnostics.CommandEventData eventData,
+            Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<System.Data.Common.DbDataReader> result,
+            CancellationToken cancellationToken = default)
+        {
+            ArgumentNullException.ThrowIfNull(command);
+            if (command.CommandText.Contains("[MethodologyFormula]", StringComparison.Ordinal)
+                && command.CommandText.Contains("DOCVALUE", StringComparison.Ordinal))
+            {
+                Count++;
+            }
+
+            return base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
+        }
+    }
+
     private async Task<(int Commands, (Dictionary<int, (string ProjectCode, IReadOnlyList<string> Missing)> Found, List<OwnTemplate> Owners) Result)> ReadAsync(
         TestDocument consumer, string? revision)
     {
@@ -155,10 +260,10 @@ public sealed class IssuesSourceMetadataCacheTests(SqlServerFixture sql)
         return (counter.Tally.Snapshot().Total, result);
     }
 
-    private async Task FormulaMethodologyAsync(TestDocument target, string expression)
+    private async Task FormulaMethodologyAsync(TestDocument target, string expression, string suffix = "")
     {
         await using var db = sql.CreateContext();
-        var methodology = new Methodology(EcrCode.Create($"B32M{_tag}"), new LocalizedText(new Dictionary<string, string> { ["en"] = "m" }));
+        var methodology = new Methodology(EcrCode.Create($"B32M{_tag}{suffix}"), new LocalizedText(new Dictionary<string, string> { ["en"] = "m" }));
         db.Methodologies.Add(methodology);
         await db.SaveChangesAsync();
         var version = new MethodologyVersion(methodology.Id, "1.0", CalculationLevel.Configuration, 1, Now);
@@ -171,4 +276,5 @@ public sealed class IssuesSourceMetadataCacheTests(SqlServerFixture sql)
         await db.SaveChangesAsync();
     }
 }
+
 

@@ -3,6 +3,8 @@ import { cellKey } from './permissions';
 import { formatLocale } from '@/shared/format';
 import { decimalTextOf } from './rounding';
 import { effectiveDefault } from './rowDefaults';
+import { finish, StepRows, type Steps } from './slicedWork';
+import { isDataRow } from './tableQueryBasics';
 
 /**
  * Totals row of the document grid (`UI-08`).
@@ -20,6 +22,9 @@ import { effectiveDefault } from './rowDefaults';
  * `DocumentGrid.gridRows` (edit → confirmed value → cell →
  * column `defaultValue`, `FR-3.8`): diverging from it, the total would show
  * the sum of numbers that are not on the screen.
+ *
+ * ⛔ Ordinary rows only (`isDataRow`, fx-total-ordinary-rows): a balance or a group row already holds a sum of other rows, and
+ * adding it would count them twice.
  *
  * ⛔ The arithmetic is STRING-based, via `BigInt`. `decimal(25,16)` does not fit in a
  * `double`: `Number('1234.1234567890123456')` already loses three digits
@@ -69,7 +74,7 @@ export interface TotalsEdit {
 }
 
 /** Value sources on top of the slice — the same ones `gridRows` sees. */
-interface TotalsOverlay {
+export interface TotalsOverlay {
   /** Unsaved edits of this slice (`pendingStore`), key — `rowKey:columnCode`. */
   readonly pending?: ReadonlyMap<string, TotalsEdit>;
   /** Values confirmed by the operator (`FR-2.16`), key — `rowKey:columnCode`. */
@@ -256,8 +261,8 @@ function carriedTotals(
     let sum = old?.sum ?? '0';
     let count = old?.count ?? 0;
     for (const i of changed) {
-      const minus = addendOf(valueAt(before, i, column, NoOverlay));
-      const plus = addendOf(valueAt(after, i, column, NoOverlay));
+      const minus = addendAt(before, i, column, NoOverlay);
+      const plus = addendAt(after, i, column, NoOverlay);
       if (minus === plus) continue;
       const scale = Math.max(...[sum, minus ?? '', plus ?? ''].map((text) => (text.includes('.') ? text.length - text.indexOf('.') - 1 : 0)));
       sum = unscale(scaledOf(sum, scale) - (minus === null ? 0n : scaledOf(minus, scale)) + (plus === null ? 0n : scaledOf(plus, scale)), scale);
@@ -301,11 +306,32 @@ function addKeyColumns(touched: Set<string>, key: string): void {
   touched.add(key.slice(key.lastIndexOf(':') + 1));
 }
 
+/** The number a row adds to the total of a column; `null`: nothing (an empty cell, or not an ordinary row). */
+function addendAt(slice: TableSliceDto, rowIndex: number, column: ColumnDto, overlay: TotalsOverlay): string | null {
+  const row = slice.rows[rowIndex];
+
+  return row === undefined || !isDataRow(row) ? null : addendOf(valueAt(slice, rowIndex, column, overlay));
+}
+
 export function totalOfColumn(slice: TableSliceDto, column: ColumnDto, overlay: TotalsOverlay): ColumnTotal | null {
+  return finish(columnSteps(slice, column, overlay));
+}
+
+/** Sums the saved values of every column that has no sum yet, with pauses; `columnTotals` then finds them ready. */
+export function* baseTotalsSteps(slice: TableSliceDto): Steps<void> {
+  const base = baseTotalsOf(slice);
+
+  for (const column of slice.columns) {
+    if (isTotalableColumn(column) && !base.has(column.code)) base.set(column.code, yield* columnSteps(slice, column, NoOverlay));
+  }
+}
+
+function* columnSteps(slice: TableSliceDto, column: ColumnDto, overlay: TotalsOverlay): Steps<ColumnTotal | null> {
   const addends: string[] = [];
 
   for (let rowIndex = 0; rowIndex < slice.rows.length; rowIndex++) {
-    const addend = addendOf(valueAt(slice, rowIndex, column, overlay));
+    if (rowIndex % StepRows === StepRows - 1) yield;
+    const addend = addendAt(slice, rowIndex, column, overlay);
     if (addend !== null) addends.push(addend);
   }
 

@@ -8,13 +8,11 @@ namespace Ecr.Infrastructure.Security;
 /// <summary>Джерела доступу до ресурсу для розрізу ФВ-6.16 (D-220).</summary>
 /// <remarks>
 /// ⛔ Відбір призначень — дослівно той, що в <c>AccessDecisionService.LoadAsync</c>: особисті плюс
-/// адресовані SID із квитка, найновіші першими, стеля 200. Чинність рахує ДОМЕН
+/// адресовані SID із квитка, найновіші першими, усі. Чинність рахує ДОМЕН
 /// (<c>RoleAssignment.IsEffectiveOn</c>), а не копія умови в запиті (`H-23a`).
 /// </remarks>
 public sealed class EffectiveAccessStore(EcrDbContext db) : IEffectiveAccessStore
 {
-    private const int MaxAssignments = 200;
-
     /// <inheritdoc />
     public Task<bool> ResourceExistsAsync(ResourceKind kind, int resourceId, CancellationToken ct)
         => kind switch
@@ -106,7 +104,6 @@ public sealed class EffectiveAccessStore(EcrDbContext db) : IEffectiveAccessStor
             .AsNoTracking()
             .Where(a => a.UserId == userId || (a.PrincipalSid != null && groupSids.Contains(a.PrincipalSid)))
             .OrderByDescending(a => a.Id)
-            .Take(MaxAssignments)
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
