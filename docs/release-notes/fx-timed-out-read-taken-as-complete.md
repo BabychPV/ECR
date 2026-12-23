@@ -4,4 +4,6 @@
 
 Now a read that was cancelled is a timeout whatever it returns: the month is read again in smaller parts, or the synchronisation stops with the message that the source did not answer in time and where it goes on. Nothing is written or deleted from such a read.
 
-**After the update.** Nothing to do. No migration, no new right, no new setting.
+The same holds for a stream whose query is read by whole intervals: such a read now has the time limit of a chunk too (`PiSqlClient:SyncChunkTimeoutSeconds`, 300 s), with a message of its own. A driver that never returns from its cancel call no longer holds the synchronisation and the lock of the source.
+
+**After the update.** Nothing to do, unless whole intervals are known to need more than 300 s and only the query timeout of the source was raised: then raise `PiSqlClient:SyncChunkTimeoutSeconds` as well. No migration, no new right, no new setting.
