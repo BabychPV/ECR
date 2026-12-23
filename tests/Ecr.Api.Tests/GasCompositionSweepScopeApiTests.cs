@@ -32,6 +32,8 @@ namespace Ecr.Api.Tests;
 [Collection("SqlServer")]
 public sealed class GasCompositionSweepScopeApiTests(SqlServerFixture sql)
 {
+    private static readonly JsonSerializerOptions PayloadJson = new(JsonSerializerDefaults.Web);
+
     private const string Password = "Gas-Sweep-Scope-Api-2026!";
 
     [Fact]
@@ -99,7 +101,7 @@ public sealed class GasCompositionSweepScopeApiTests(SqlServerFixture sql)
             .SqlQuery<string>($"SELECT TOP 5 Payload AS [Value] FROM itg.JobProgress WHERE JobCode LIKE N'%ICalcSubjectCompositionJob' AND Payload LIKE {pattern} ORDER BY StartedAt DESC")
             .ToListAsync();
         Assert.True(payloads.Count > 0, $"прохід суб'єктів із межами {from}..{to} не поставлено (payload = {pattern})");
-        var parsed = JsonSerializer.Deserialize<SweepScopePayload>(payloads[0], new JsonSerializerOptions(JsonSerializerDefaults.Web));
+        var parsed = JsonSerializer.Deserialize<SweepScopePayload>(payloads[0], PayloadJson);
         return parsed ?? throw new InvalidOperationException("payload проходу порожній");
     }
 

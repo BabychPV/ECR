@@ -23,6 +23,8 @@ public sealed partial class CalcSubjectSyncHandlerTests
         => [.. Enumerable.Range(1, 12).Select(m => new object?[]
             { string.Create(CultureInfo.InvariantCulture, $"E{m:00}"), Utc(2026, m, 5, 0), Utc(2026, m, 6, 0), 1m })];
 
+    private static readonly string[] StepThenRead = ["step", "read"];
+
     private static IEnumerable<string> Texts(int from, int count)
         => Enumerable.Range(from, count).Select(i => i.ToString(CultureInfo.InvariantCulture));
 
@@ -68,7 +70,7 @@ public sealed partial class CalcSubjectSyncHandlerTests
         Assert.Equal(percents.Order(), percents);
 
         // Рівно один крок перед кожним читанням шматка; після останнього шматка — нічого (100 пише задача).
-        Assert.Equal(Enumerable.Range(0, 12).SelectMany(_ => new[] { "step", "read" }), order);
+        Assert.Equal(Enumerable.Range(0, 12).SelectMany(_ => StepThenRead), order);
 
         // Жодного зайвого запиту: ті самі читання джерела, записи й звернення до сховища, що без звіту.
         Assert.Equal(plainSource.Calls.Count, source.Calls.Count);
