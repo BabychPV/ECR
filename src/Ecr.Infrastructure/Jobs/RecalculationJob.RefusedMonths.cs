@@ -1,6 +1,7 @@
 // src/Ecr.Infrastructure/Jobs/RecalculationJob.RefusedMonths.cs
 using System.Globalization;
 using Ecr.Application.Ports;
+using Ecr.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 
 namespace Ecr.Infrastructure.Jobs;
@@ -59,7 +60,10 @@ public sealed partial class RecalculationJob
     private const int DocumentNameShown = 60;
 
     /// <summary>The name people know the document by; without one - its key.</summary>
-    private async Task<string> DocumentNameAsync(long documentId, CancellationToken ct)
+    /// <param name="db">Context.</param>
+    /// <param name="documentId">Document.</param>
+    /// <param name="ct">Cancellation token.</param>
+    internal static async Task<string> DocumentNameAsync(EcrDbContext db, long documentId, CancellationToken ct)
     {
         var document = await db.Documents.AsNoTracking()
             .Where(d => d.Id == documentId)

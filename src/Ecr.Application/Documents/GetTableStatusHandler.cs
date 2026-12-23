@@ -60,7 +60,8 @@ public sealed class GetTableStatusHandler(
     IMetadataCache metadata,
     IValidationResultStore results,
     IAccessDecisionService access,
-    Common.ICurrentUser currentUser)
+    Common.ICurrentUser currentUser,
+    IMonthColumnRouter? monthRouter = null)
 {
     /// <summary>Право на перегляд документа (`02-contracts.md` §9).</summary>
     /// <remarks>
@@ -119,7 +120,11 @@ public sealed class GetTableStatusHandler(
         // ⛔ Колонка під забороною у ВИДИМІЙ таблиці НЕ рахується в заповненості
         // (AU-13 P3-5): кількість заповнених комірок схованої колонки — теж факт
         // про неї. Зауваження (з підсумку перевірки) рахуються як і раніше.
-        var readable = (await access.ReadScopeAsync(profile, documentId, ct).ConfigureAwait(false)).InPeriod(key);
+        // Q-17: a column is counted by the month it belongs to, as in the slice of the table.
+        var readable = await MonthOwnerReadScope
+            .InPeriodAsync(
+                monthRouter, metadata, documentId, key, await access.ReadScopeAsync(profile, documentId, ct).ConfigureAwait(false), ct)
+            .ConfigureAwait(false);
 
         var live = instances.Select(i => i.TableDefId).Where(readable.CanReadTable).ToHashSet();
 

@@ -359,10 +359,8 @@ public sealed partial class CalcSubjectSyncHandler(
             var idReads = new List<IntervalIds>();
             foreach (var (interval, _) in projectIntervals)
             {
-                await EnsureSourceIdleAsync(subject, ct).ConfigureAwait(false);
-                var all = await table
-                    .ReadTableAsync(subject.DataSourceId, queryKey, idQuery ?? fullQuery, QueryParameters(interval.FromUtc, interval.ToUtc, NoWatermark), MaxDeltaRows, ct)
-                    .ConfigureAwait(false);
+                var all = await ReadWholeAsync(
+                    table, subject, queryKey, idQuery ?? fullQuery, interval, NoWatermark, new SavedProgress(false, null), ct).ConfigureAwait(false);
                 idReads.Add(new IntervalIds(interval, EventIds(all, stream.EventIdColumn, subject.Code), all.Truncated));
 
                 cappedInterval |= all.Truncated;
@@ -489,18 +487,10 @@ public sealed partial class CalcSubjectSyncHandler(
                 }
                 else
                 {
-                    if (deltaFiltered || !fullReads.ContainsKey(chunk))
-                    {
-                        await EnsureSourceIdleAsync(subject, ct).ConfigureAwait(false);
-                    }
-
                     result = !deltaFiltered && fullReads.Remove(chunk, out var cached)
                         ? cached
-                        : await table
-                            .ReadTableAsync(
-                                subject.DataSourceId, queryKey, deltaQuery, QueryParameters(chunk.FromUtc, chunk.ToUtc, useModified ? deltaMark : NoWatermark),
-                                MaxDeltaRows, ct)
-                            .ConfigureAwait(false);
+                        : await ReadWholeAsync(
+                            table, subject, queryKey, deltaQuery, chunk, useModified ? deltaMark : NoWatermark, saved, ct).ConfigureAwait(false);
                 }
 
                 if (result.Truncated)
@@ -923,6 +913,38 @@ public sealed partial class CalcSubjectSyncHandler(
         }
     }
 
+    /// <summary>
+    /// A whole interval in one read (a query that cannot be split by months), with the time limit of a chunk: a part of it must not
+    /// become the whole, its IDs decide what is deleted.
+    /// </summary>
+    /// <exception cref="SourceReadTimeoutException">The interval was not read in time; it is not read in parts.</exception>
+    private async Task<ExternalTable> ReadWholeAsync(
+        IExternalTableSource table, CalcSubjectInfo subject, string queryKey, string query, SyncInterval interval, DateTime? modified,
+        SavedProgress saved, CancellationToken ct)
+    {
+        try
+        {
+            return await ReadChunkOnceAsync(table, subject, queryKey, query, interval, modified, ct).ConfigureAwait(false);
+        }
+        catch (SourceReadTimeoutException error) when (!ct.IsCancellationRequested)
+        {
+            throw new SourceReadTimeoutException(
+                ErrorCodes.SourceUnavailable,
+                string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"Stream {subject.Code}: the interval {interval.FromUtc:yyyy-MM-dd HH:mm}Z..{interval.ToUtc:yyyy-MM-dd HH:mm}Z was not read within {settings.ChunkTimeout.TotalSeconds:0} s; nothing of it is written, the next synchronisation reads it again."),
+                new Dictionary<string, object?>
+                {
+                    ["code"] = subject.Code,
+                    [AbandonedKey] = IsAbandoned(error),
+                    [StateMessageDetail] = Envelope(IsAbandoned(error) ? AbandonedKeys : WholeTimeoutKeys, subject.Code, interval, saved),
+                });
+        }
+    }
+
+    /// <summary>Catalogue key of an interval that was not read in time and cannot be read in parts.</summary>
+    private static readonly (string Resume, string Restart) WholeTimeoutKeys = ("extcalc.syncTimeout.whole", "extcalc.syncTimeout.whole");
+
     /// <summary>Ключі каталогу тайм-ауту місяця: (повтор продовжить із {resume}, повтор почне з першого місяця).</summary>
     private static readonly (string Resume, string Restart) TimeoutKeys = ("extcalc.syncTimeout.resume", "extcalc.syncTimeout.restart");
 
@@ -1080,7 +1102,7 @@ public sealed partial class CalcSubjectSyncHandler(
         CancellationToken ct)
     {
         await EnsureSourceIdleAsync(subject, ct).ConfigureAwait(false);
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(settings.ChunkTimeout);
         var token = timeout.Token;
 
@@ -1093,7 +1115,12 @@ public sealed partial class CalcSubjectSyncHandler(
             CancellationToken.None);
         try
         {
-            return await read.WaitAsync(settings.ChunkTimeout, ct).ConfigureAwait(false);
+            // The token that cancels the read also gives it up, and it is asked again when the read has ended: a cancelled read may hold
+            // a part of the rows only. ⛔ The outer wait is for a driver that never returns from its cancel call: that call runs inside
+            // the cancellation of the token, before the inner wait is released. A cancelled sync is released at once.
+            var result = await read.WaitAsync(token).WaitAsync(settings.ChunkTimeout + settings.CancelGrace, ct).ConfigureAwait(false);
+            token.ThrowIfCancellationRequested();
+            return result;
         }
         catch (SourceReadTimeoutException) when (!ct.IsCancellationRequested)
         {
@@ -1104,7 +1131,7 @@ public sealed partial class CalcSubjectSyncHandler(
         {
             // Власна помилка адаптера — як є; сюди — лише тайм-аут шматка.
             var timedOut = System.Diagnostics.Stopwatch.GetTimestamp();
-            await timeout.CancelAsync().ConfigureAwait(false);
+            _ = timeout.CancelAsync(); // not awaited: the driver may never return from its cancel call
 
             // ✎ огляд #1171 M1: наступне читання джерела — лише після ФАКТИЧНОГО завершення скасованого (адаптер закрив команду й
             // з'єднання), а не за часом: інакше новий запит на новому з'єднанні накладається на ще живий. Не завершилось за
@@ -1137,6 +1164,14 @@ public sealed partial class CalcSubjectSyncHandler(
                 TaskScheduler.Default);
             Gate.Remember(subject.DataSourceId, read);
             throw;
+        }
+        finally
+        {
+            // After a cancellation of the sync itself the disposal would wait for the cancel call of the driver, which may never return.
+            if (!ct.IsCancellationRequested)
+            {
+                timeout.Dispose();
+            }
         }
     }
 

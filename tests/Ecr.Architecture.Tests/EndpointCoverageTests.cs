@@ -1478,6 +1478,10 @@ public sealed partial class EndpointCoverageTests
         // `features/projects/CurrentPeriodSetting.tsx`). Прибрати разом із маршрутом.
         "PUT /api/v1/projects/{p}/current-period",
 
+        // ms-bindings-summary: the whole list is read by the deployment scripts (tools/land, tools/hse400), which compare every
+        // binding with the wanted one; the screen reads /bindings/summary and /bindings/page.
+        "GET /api/v1/methodologies/{p}/bindings",
+
         // S14: споживач — сам БРАУЗЕР. Адресу він бере із заголовка
         // `Content-Security-Policy-Report-Only` (`report-uri`/`report-to`) і шле
         // звіт про порушення без жодної участі клієнта застосунку.

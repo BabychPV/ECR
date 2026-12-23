@@ -181,11 +181,18 @@ public sealed class StyleMapper
         // a larger scale is STORAGE precision (Land: 16), not a format: "0.0000000000000000" would show "3.0000000000000000".
         // Such a column stays in the "General" format (shortest representation, no rounding to scale) - like the client
         // grid (`shared/format/number.ts`, `MaxPaddedScale`).
-        if (scale is { } digits && digits <= MaxPaddedScale)
+        // ✎ 2026-12-23 (human: "calculations show full precision"): the scale only PADS zeros, it must not cut the digits the
+        // cell holds - "0.00" showed 12.3456 as 12.35. "0.00#############": two places always, then every further digit up to
+        // Excel's 15 significant digits (so 0.1+0.2 reads 0.30, 1E-9 reads 0.000000001, 12 reads 12.00). Scale 0 pads nothing:
+        // the format stays "General", like the grid (`displayPaddingOf`). One style per column, not per cell.
+        if (scale is { } digits && digits is >= 1 and <= MaxPaddedScale)
         {
-            target.NumberFormat.Format = digits == 0 ? "0" : "0." + new string('0', digits);
+            target.NumberFormat.Format = "0." + new string('0', digits) + new string('#', MaxShownDecimals - digits);
         }
     }
+
+    /// <summary>Decimal places a padded column format can show (zeros up to the scale, then optional <c>#</c>).</summary>
+    public const int MaxShownDecimals = 15;
 
     /// <summary>
     /// Largest column <c>Scale</c> read as a format (zero padding). Mirrors the client's

@@ -61,8 +61,10 @@ public sealed record SourceLink(
     /// <param name="month">Місяць; <c>null</c> — увесь рік.</param>
     /// <param name="includeApproved">Перекриття адміністратора «й затверджені».</param>
     /// <param name="sourceProjectId">Проєкт документа-джерела; <c>null</c> — усі проєкти.</param>
-    public string Target(int year, int? month, bool includeApproved = false, int? sourceProjectId = null)
-        => RegistryImpactRecalculationTarget.ForDirectSourceChange(SourceTemplateId, year, month, sourceProjectId, includeApproved);
+    /// <param name="approvedDropped">The override was asked for and no longer holds.</param>
+    public string Target(int year, int? month, bool includeApproved = false, int? sourceProjectId = null, bool approvedDropped = false)
+        => RegistryImpactRecalculationTarget.ForDirectSourceChange(
+            SourceTemplateId, year, month, sourceProjectId, includeApproved, approvedDropped);
 
     /// <summary>Завдання задачі впливу джерела.</summary>
     /// <param name="reason">Причина (журнал задач).</param>
@@ -71,8 +73,10 @@ public sealed record SourceLink(
     /// <param name="hop">Ланка ланцюжка джерел.</param>
     /// <param name="sourceProjectId">Проєкт документа-джерела; <c>null</c> — усі проєкти.</param>
     /// <param name="approvedOverride">Перекриття адміністратора «й затверджені».</param>
+    /// <param name="approvedDropped">The override was asked for and no longer holds.</param>
     public RegistryImpactRecalculationRequest Request(
-        string reason, int year, int? month, int hop = 0, int? sourceProjectId = null, ApprovedRecalculationOverride? approvedOverride = null)
+        string reason, int year, int? month, int hop = 0, int? sourceProjectId = null, ApprovedRecalculationOverride? approvedOverride = null,
+        bool approvedDropped = false)
         => new(
             0,
             [],
@@ -84,7 +88,9 @@ public sealed record SourceLink(
             OverrideUserId: approvedOverride?.UserId,
             OverrideReason: approvedOverride?.Reason,
             SourceTemplateId: SourceTemplateId,
-            SourceProjectId: sourceProjectId);
+            SourceProjectId: sourceProjectId,
+            ApprovedDropped: approvedDropped,
+            OverrideConfirmedAt: approvedOverride?.ConfirmedAt);
 }
 
 /// <summary>✎ hse400-direct-ref: читання джерел (<see cref="SourceLink"/>) — одне місце.</summary>
@@ -231,23 +237,7 @@ public static class SourceLinks
     public static async Task<List<int>> TableIdsAsync(EcrDbContext db, int sourceTemplateId, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(db);
-        return await TableIdsQuery(db, sourceTemplateId).ToListAsync(ct).ConfigureAwait(false);
-    }
-
-    /// <summary>Запит <see cref="TableIdsAsync"/> (окремо — для сторожа форми SQL у тестах).</summary>
-    /// <param name="db">Контекст.</param>
-    /// <param name="sourceTemplateId">Шаблон-джерело.</param>
-    /// <returns>Запит Id таблиць джерела.</returns>
-    internal static IQueryable<int> TableIdsQuery(EcrDbContext db, int sourceTemplateId)
-    {
-        var readable = ReadableTableIds(db);
-        return from v in db.TemplateVersions.AsNoTracking()
-               where v.TemplateId == sourceTemplateId
-               join s in db.SheetDefs.AsNoTracking() on v.Id equals s.TemplateVersionId
-               where !s.IsDeleted
-               join d in db.TableDefs.AsNoTracking() on s.Id equals d.SheetDefId
-               where readable.Contains(d.Id)
-               select d.Id;
+        return (await TableIdsByTemplateAsync(db, [sourceTemplateId], ct).ConfigureAwait(false))[sourceTemplateId];
     }
 
     /// <summary>
@@ -268,17 +258,19 @@ public static class SourceLinks
             return result;
         }
 
-        var ids = result.Keys.ToList();
-        var readable = ReadableTableIds(db);
-        var rows = await (
-                from v in db.TemplateVersions.AsNoTracking()
-                where ids.Contains(v.TemplateId)
-                join s in db.SheetDefs.AsNoTracking() on v.Id equals s.TemplateVersionId
-                where !s.IsDeleted
-                join d in db.TableDefs.AsNoTracking() on s.Id equals d.SheetDefId
-                where readable.Contains(d.Id)
-                select new { v.TemplateId, d.Id })
-            .ToListAsync(ct).ConfigureAwait(false);
+        // From the templates down by seeks, as the source reader does. As a join over ReadableTableIds it read the month columns of
+        // every template (6,300 pages for a list of a dozen tables). The rule is the same one; a test compares the two.
+        var ids = System.Text.Json.JsonSerializer.Serialize(result.Keys);
+        var rows = await ReadOnceAsync($"source-tables|{ids}", () => db.Database.SqlQuery<SourceTableRow>($"""
+                SELECT v.TemplateId, d.Id
+                  FROM OPENJSON({ids}) WITH (Id int '$') AS t
+                 INNER LOOP JOIN cfg.TemplateVersion AS v WITH (FORCESEEK) ON v.TemplateId = t.Id
+                 INNER LOOP JOIN cfg.SheetDef AS s WITH (FORCESEEK) ON s.TemplateVersionId = v.Id
+                 INNER LOOP JOIN cfg.TableDef AS d WITH (FORCESEEK) ON d.SheetDefId = s.Id
+                 WHERE s.IsDeleted = 0 AND d.IsDeleted = 0
+                   AND EXISTS (SELECT 1 FROM cfg.ColumnDef AS c WITH (FORCESEEK)
+                                WHERE c.TableDefId = d.Id AND c.IsDeleted = 0 AND c.IsMonthColumn = 1 AND c.MonthNumber IS NOT NULL)
+                """).ToListAsync(ct)).ConfigureAwait(false);
         foreach (var row in rows)
         {
             result[row.TemplateId].Add(row.Id);
@@ -286,4 +278,15 @@ public static class SourceLinks
 
         return result;
     }
+
+    /// <summary>Within one read-only request (<see cref="ReadBatchMemo"/>) the value is read once; outside of it - every time.</summary>
+    /// <typeparam name="T">Type of the value.</typeparam>
+    /// <param name="key">Everything the value depends on.</param>
+    /// <param name="read">How to read it.</param>
+    internal static Task<T> ReadOnceAsync<T>(string key, Func<Task<T>> read)
+        where T : notnull
+        => ReadBatchMemo.Current is { } memo ? memo.GetOrAddAsync(key, read) : read();
+
+    /// <summary>A source table and its template.</summary>
+    private sealed record SourceTableRow(int TemplateId, int Id);
 }

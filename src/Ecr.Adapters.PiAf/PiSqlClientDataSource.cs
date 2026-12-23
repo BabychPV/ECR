@@ -214,7 +214,7 @@ public sealed partial class PiSqlClientDataSource(
         var hasElementId = Enumerable.Range(0, reader.FieldCount)
             .Any(i => string.Equals(reader.GetName(i), "ElementId", StringComparison.OrdinalIgnoreCase));
 
-        while (result.Count < MaxCatalogRows && await reader.ReadAsync(ct).ConfigureAwait(false))
+        while (result.Count < MaxCatalogRows && await reader.ReadRowAsync(ct).ConfigureAwait(false))
         {
             var element = reader["ElementName"] as string ?? string.Empty;
             var attribute = reader["AttributeName"] as string ?? string.Empty;
@@ -436,7 +436,7 @@ public sealed partial class PiSqlClientDataSource(
             IsTransientOdbcFailure,
             ct).ConfigureAwait(false);
 
-        if (!await reader.ReadAsync(ct).ConfigureAwait(false))
+        if (!await reader.ReadRowAsync(ct).ConfigureAwait(false))
         {
             return new WindowResult(null, null, 0, null, WindowComputedBy.Server, [], null);
         }
@@ -804,7 +804,7 @@ public sealed partial class PiSqlClientDataSource(
 
         var folder = new SourceEventFolder(template, maxEvents, attributes);
 
-        while (await reader.ReadAsync(ct).ConfigureAwait(false))
+        while (await reader.ReadRowAsync(ct).ConfigureAwait(false))
         {
             var row = Row(reader);
             var id = Text(Column(row, "EventId"));
@@ -857,7 +857,7 @@ public sealed partial class PiSqlClientDataSource(
         var byName = new Dictionary<string, List<SourceEventAttributeDescriptor>>(StringComparer.Ordinal);
         var rows = 0;
 
-        while (rows < MaxCatalogRows && await reader.ReadAsync(ct).ConfigureAwait(false))
+        while (rows < MaxCatalogRows && await reader.ReadRowAsync(ct).ConfigureAwait(false))
         {
             rows++;
             var row = Row(reader);
@@ -1029,7 +1029,7 @@ public sealed partial class PiSqlClientDataSource(
         var rows = 0;
         var complete = true;
 
-        while (rows < ceiling && await reader.ReadAsync(ct).ConfigureAwait(false))
+        while (rows < ceiling && await reader.ReadRowAsync(ct).ConfigureAwait(false))
         {
             rows++;
             var row = Row(reader);
@@ -1127,7 +1127,7 @@ public sealed partial class PiSqlClientDataSource(
         var points = new List<SourceDataPoint>();
         DateTime? previous = null;
 
-        while (points.Count < maxPoints && await reader.ReadAsync(ct).ConfigureAwait(false))
+        while (points.Count < maxPoints && await reader.ReadRowAsync(ct).ConfigureAwait(false))
         {
             var row = Row(reader);
             var timestamp = Utc(Column(row, "Ts"), dataSource, sourcePath);
@@ -1848,14 +1848,14 @@ public sealed partial class PiSqlClientDataSource(
     /// <param name="ct">Скасування.</param>
     internal static async Task<TemplateLookup> LookupAsync(DbDataReader reader, CancellationToken ct)
     {
-        if (!await reader.ReadAsync(ct).ConfigureAwait(false))
+        if (!await reader.ReadRowAsync(ct).ConfigureAwait(false))
         {
             return TemplateLookup.Missing;
         }
 
         var template = reader["Template"] as string;
 
-        return await reader.ReadAsync(ct).ConfigureAwait(false)
+        return await reader.ReadRowAsync(ct).ConfigureAwait(false)
             ? TemplateLookup.AmbiguousName
             : TemplateLookup.Found(template);
     }

@@ -393,6 +393,61 @@ public sealed class PeriodPolicyRecomputeTests
             Arg.Any<CancellationToken>());
     }
 
+    /// <summary>
+    /// integ-recalc-self-heal AC-1 (A2): the recalculation of the month the policy opened is an intent written INSIDE the
+    /// policy transaction; after the commit it goes through the outbox fast path (a failure there is retried by the
+    /// dispatcher), not through a bare after-commit call whose failure was only logged.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait("Card", "integ-recalc-self-heal")]
+    [Trait("AC", "AC-1")]
+    public async Task Opened_month_recalculation_is_an_intent_of_the_policy_transaction()
+    {
+        var at = new DateTime(2026, 11, 9, 6, 0, 0, DateTimeKind.Utc);
+        _policy.UpdateOffsets(20, 15, 45, 45);
+        var project = ProjectBuilder.Project(PeriodKind.Monthly, ZoneId, AccessBuilder.ProjectId);
+        var oct = Make(202610, 10, new DateOnly(2026, 10, 1), new DateOnly(2026, 10, 31));
+        oct.AdvanceTo(PeriodState.Open, at.AddDays(-10));
+        var nov = Make(202611, 11, new DateOnly(2026, 11, 1), new DateOnly(2026, 11, 30));
+        ProjectBuilder.Attach(project, [oct, nov]);
+        project.Activate(at.AddDays(-300));
+        _periods.FindProjectAsync(AccessBuilder.ProjectId, Arg.Any<CancellationToken>()).Returns(project);
+        var clock = Substitute.For<Ecr.Domain.Abstractions.IClock>();
+        clock.UtcNow.Returns(at);
+        var opened = Substitute.For<IOpenedPeriodRecalculation>();
+
+        var inTransaction = false;
+        _uow.ExecuteInTransactionAsync(Arg.Any<Func<CancellationToken, Task>>(), Arg.Any<CancellationToken>())
+            .Returns(async call =>
+            {
+                inTransaction = true;
+                await call.ArgAt<Func<CancellationToken, Task>>(0)(call.ArgAt<CancellationToken>(1));
+                inTransaction = false;
+            });
+        var written = new List<(RecalcIntent Intent, bool InTransaction)>();
+        var outbox = Substitute.For<IRecalcOutbox>();
+        outbox.AddAsync(Arg.Any<RecalcIntent>(), Arg.Any<CancellationToken>())
+            .Returns(call =>
+            {
+                written.Add((call.Arg<RecalcIntent>(), inTransaction));
+                return new RecalcIntentRef(77);
+            });
+
+        await new UpdatePeriodPolicyHandler(
+                _periods, _access, _user, _uow, Substitute.For<IAuditWriter>(), clock, openedRecalculation: opened,
+                recalcOutbox: outbox)
+            .HandleAsync(PolicyId, 0, 15, 45, 45, CancellationToken.None);
+
+        var (intent, insideTransaction) = Assert.Single(written);
+        Assert.True(insideTransaction);
+        Assert.Equal("OpenedPeriod", intent.Kind);
+        Assert.Contains("202611", intent.PayloadJson, StringComparison.Ordinal);
+        Assert.DoesNotContain("202610", intent.PayloadJson, StringComparison.Ordinal);
+        await outbox.Received(1).DispatchNowAsync(new RecalcIntentRef(77), Arg.Any<CancellationToken>());
+        await opened.DidNotReceiveWithAnyArgs().RequestAsync(default, default!, default);
+    }
+
     /// <summary>F13 e1: перевідкритий місяць відпущена політика назад не веде — його тримає дедлайн Reopen.</summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage3)]

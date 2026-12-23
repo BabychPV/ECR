@@ -505,11 +505,35 @@ public sealed class RecalculateDocumentHandler(
     /// <summary>Право, що дає витіснення виконуваного перерахунку того самого документа.</summary>
     internal const string PreemptPermission = "Calculation.Recalculate";
 
-    private static bool HasUnnarrowedRead(Security.AccessProfile profile, int? projectId)
-        => profile.Permissions.Contains(Permission)
+    /// <summary>
+    /// integ-recalc-self-heal: whether the person may press «Recalculate whole document»: the action is shown to the owners of
+    /// <see cref="PreemptPermission"/>, and the server refuses a narrowed role and one that does not see every sheet.
+    /// </summary>
+    /// <param name="access">Access decisions.</param>
+    /// <param name="profile">Profile of the person.</param>
+    /// <param name="documentId">Document.</param>
+    /// <param name="periodKey">Month on the screen.</param>
+    /// <param name="ct">Cancellation token.</param>
+    internal static async Task<bool> MayRecalculateWholeAsync(
+        Security.IAccessDecisionService access, Security.AccessProfile profile, long documentId, PeriodKey periodKey, CancellationToken ct)
+    {
+        var projectId = await access.DocumentProjectIdAsync(documentId, ct).ConfigureAwait(false);
+        if (!HasUnnarrowed(profile, projectId, PreemptPermission) || !HasUnnarrowed(profile, projectId, Permission))
+        {
+            return false;
+        }
+
+        return !DocumentSheetVisibility.HasRestrictions(profile)
+            || (await access.ReadScopeAsync(profile, documentId, ct).ConfigureAwait(false)).InPeriod(periodKey).HiddenSheetIds().Count == 0;
+    }
+
+    private static bool HasUnnarrowedRead(Security.AccessProfile profile, int? projectId) => HasUnnarrowed(profile, projectId, Permission);
+
+    private static bool HasUnnarrowed(Security.AccessProfile profile, int? projectId, string permission)
+        => profile.Permissions.Contains(permission)
            || (projectId is { } id
                && profile.Scoped.TryGetValue(id, out var scoped)
-               && scoped.Permissions.Contains(Permission));
+               && scoped.Permissions.Contains(permission));
 
     /// <summary>Ціль перерахунку: документ і період.</summary>
     /// <param name="documentId">Документ.</param>

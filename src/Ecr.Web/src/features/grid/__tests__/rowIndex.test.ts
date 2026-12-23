@@ -222,8 +222,8 @@ describe('CL-03 · показ Lookup-комірки', () => {
     expect(lookupCellDisplay('1', entries)).toBe('Запис 1');
   });
 
-  it('невідомий запис лишається видимим ідентифікатором, а не порожньою коміркою', () => {
-    expect(lookupCellDisplay(90_001, entries)).toBe('90001');
+  it('невідомий запис — «…»: не порожньо і ніколи не номер (людина 23.12)', () => {
+    expect(lookupCellDisplay(90_001, entries)).toBe('…');
     expect(lookupCellDisplay(null, entries)).toBe('');
   });
 
