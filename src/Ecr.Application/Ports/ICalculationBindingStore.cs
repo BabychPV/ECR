@@ -292,7 +292,10 @@ public interface ICalculationBindingStore
         int methodologyId, DateOnly endFrom, DateOnly? endBefore, CancellationToken ct)
         => Task.FromResult<IReadOnlyList<BoundDocumentPeriod>>([]);
 
-    /// <summary>The same document periods, read only for some documents.</summary>
+    /// <summary>
+    /// The same document periods, read only for some documents and only where the results are shown now: a Current run of the document
+    /// or of its project. Superseded or Succeeded alone shows no numbers, and the store has no index to find such a run cheaply.
+    /// </summary>
     /// <param name="methodologyId">Methodology.</param>
     /// <param name="endFrom">Lower bound of the period end date (inclusive).</param>
     /// <param name="endBefore">Upper bound of the period end date (exclusive); null - open.</param>
