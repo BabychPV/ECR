@@ -205,7 +205,7 @@ describe('DocumentsPage: перегляд року зі смугою 12 міся
 
       const strip = await screen.findByRole('list', { name: /documents\.yearStripLabel/ });
       const march = within(strip).getByRole('link', { name: /month=March 2026/ });
-      expect(march.getAttribute('href')).toBe('/documents/42?periodKey=202603');
+      expect(march.getAttribute('href')).toBe('/documents/42?periodKey=202603&focusMonth=3');
 
       fireEvent.click(march);
       await screen.findByTestId('document-page');
