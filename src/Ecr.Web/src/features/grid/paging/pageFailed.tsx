@@ -18,7 +18,7 @@ function show(id: string, error: unknown, retry: () => void): void {
           {t('grid.rowsNotLoaded')} {problemText(error).title}
         </Text>
         <Button
-          size="compact-sm"
+          size="xs"
           variant="light"
           onClick={() => {
             notifications.hide(id);
