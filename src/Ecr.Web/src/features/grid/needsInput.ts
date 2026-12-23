@@ -179,7 +179,8 @@ export interface NeedsInfoCell {
 }
 
 export function needsInputInfoCells(sources: NeedsInputSources): NeedsInfoCell[] {
-  if (sources.shown === null) return [];
+  // No optional inputs in the answer (most tables): no pass over the rows at all.
+  if (sources.shown === null || sources.server?.some((cell) => cell.level === 'info') !== true) return [];
   const shownByKey = new Map(sources.shown.map((row) => [row.__rowKey, row]));
   const counted = new Set(needsInputCells(sources).map((cell) => `${cell.rowKey}\u0000${cell.columnCode}`));
   const rowKeys = new Set(sources.rows.map((row) => row.rowKey));

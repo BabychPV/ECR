@@ -43,9 +43,13 @@ public interface IPermitHistoryStore
     /// <summary>Removes a tracked segment (saved by the unit of work).</summary>
     public void Remove(PermitSegment segment);
 
-    /// <summary>Parts of ONE month cell, TRACKED, by part number.</summary>
-    public Task<IReadOnlyList<CellPermitPart>> CellPartsAsync(
-        int periodKey, long documentId, int tableDefId, long? sheetCopyId, string rowKey, int columnDefId, CancellationToken ct);
+    /// <summary>
+    /// Parts of cells of ONE table, TRACKED, by part number, locked to the end of the transaction: one command whatever the number
+    /// of cells. The caller takes its cells out of the result: it may hold the parts of others with the same row or column.
+    /// </summary>
+    public Task<IReadOnlyList<CellPermitPart>> LockCellPartsAsync(
+        long documentId, int tableDefId, long? sheetCopyId, IReadOnlyCollection<int> periodKeys, IReadOnlyCollection<string> rowKeys,
+        IReadOnlyCollection<int> columnDefIds, CancellationToken ct);
 
     /// <summary>Adds a part (saved by the unit of work).</summary>
     public void AddPart(CellPermitPart part);

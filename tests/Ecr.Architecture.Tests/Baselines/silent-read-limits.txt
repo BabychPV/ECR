@@ -49,6 +49,7 @@ told|src/Ecr.Application/Documents/GetCalculationStepsHandler.cs|ReadRowStepsAsy
 told|src/Ecr.Application/Documents/GetCalculationStepsHandler.cs|Take(MaxSteps)|1|the answer has a mark or the total
 told|src/Ecr.Application/Documents/PatchCellStylesHandler.cs|Take(AuditRowKeysCap)|1|the answer has the total or a sign that it is cut
 told|src/Ecr.Application/Documents/PatchCellStylesHandler.cs|Take(DeniedReasonsCap)|1|the answer has the total or a sign that it is cut
+told|src/Ecr.Application/Documents/PatchCellsHandler.PermitValidity.cs|Take(MaxConflictDetails)|1|the answer says how many more there are
 told|src/Ecr.Application/Documents/PatchCellsHandler.SeenValue.cs|Take(MaxConflictDetails)|1|the answer has the total or a sign that it is cut
 told|src/Ecr.Application/Documents/RowLocks/RowLockHandlers.cs|Take(10)|2|the number of the rest is named
 told|src/Ecr.Application/Documents/StepApproversResolver.cs|LoadAsync(MaxCandidates)|1|the answer has a mark or the total
@@ -141,6 +142,7 @@ told|src/Ecr.Infrastructure/Persistence/ColumnDefSearchStore.cs|Take(string.IsNu
 told|src/Ecr.Infrastructure/Persistence/DocumentAccessModeStore.cs|Take(MaxItemsPerKind)|2|the refusal has the full counts
 told|src/Ecr.Infrastructure/Persistence/DocumentDeletionStore.cs|Take(DocumentLostData.MaxRows)|1|changes lost with a document; the answer says that the list is cut
 told|src/Ecr.Infrastructure/Persistence/FieldMapConversionStore.cs|Take(IFieldMapConversionStore.MaxCandidates + 1)|1|the handler refuses above the limit
+told|src/Ecr.Infrastructure/Persistence/OverrideMarkOwnerRepair.cs|TOP(20)|1|cells named in the log; all marks are moved, the script lists every one
 told|src/Ecr.Infrastructure/Persistence/Q222UniquePrecheck.cs|TOP(SampleSize)|1|examples in a message
 told|src/Ecr.Infrastructure/Persistence/RegistryDeletionStore.cs|TOP(CountCap.ToString)|1|the number is shown as "at least"
 told|src/Ecr.Infrastructure/Persistence/RegistryStore.cs|TOP(HardReferenceCap)|1|references of one kind; one is enough to refuse

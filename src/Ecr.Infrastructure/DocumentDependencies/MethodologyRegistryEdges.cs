@@ -72,7 +72,7 @@ public sealed class MethodologyRegistryEdges(EcrDbContext db) : IMethodologyRegi
     /// <inheritdoc />
     public async Task<IReadOnlyList<MethodologyRegistryReadRow>> ListReadsAsync(CancellationToken ct)
         => await (
-                from use in db.RegistryUses.AsNoTracking()
+                from use in db.RegistryUses.AsNoTracking().Named()
                 where use.SourceKind == RegistryUse.MethodologyVersionSource
                 join version in db.MethodologyVersions.AsNoTracking() on use.SourceId equals version.Id
                 where version.Status == TemplateVersionStatus.Published

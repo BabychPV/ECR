@@ -208,6 +208,7 @@ public sealed class MethodologyPublishRecalculationTests
         public Task<Domain.Entities.Configuration.CalculationBinding?> FindAsync(int columnDefId, int methodologyId, string outputCode, CancellationToken ct) => throw new NotSupportedException();
         public Task<IReadOnlyList<Domain.Entities.Configuration.CalculationBinding>> ListAsync(int methodologyId, CancellationToken ct) => throw new NotSupportedException();
         public Task<BoundColumnRef?> FindColumnAsync(int columnDefId, CancellationToken ct) => throw new NotSupportedException();
+        public Task<IReadOnlyDictionary<int, string>> ListBoundColumnCodesAsync(int methodologyId, CancellationToken ct) => throw new NotSupportedException();
         public Task<IReadOnlyDictionary<int, IReadOnlyList<string>>> ListColumnCodesAsync(IReadOnlyCollection<int> tableDefIds, CancellationToken ct) => throw new NotSupportedException();
         public Task<IReadOnlyList<int>> ListLiveTableDefIdsAsync(IReadOnlyCollection<int> tableDefIds, CancellationToken ct) => throw new NotSupportedException();
         public Task<IReadOnlyDictionary<string, string>> ListLookupRegistryCodesAsync(IReadOnlyCollection<int> tableDefIds, CancellationToken ct) => throw new NotSupportedException();

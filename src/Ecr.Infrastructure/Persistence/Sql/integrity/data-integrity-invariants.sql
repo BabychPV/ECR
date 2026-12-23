@@ -209,3 +209,96 @@ SELECT TOP (@Limit + 1)
                     WHERE p.CalcSubjectId = ms.CalcSubjectId AND p.PeriodKey = ms.PeriodKey AND p.Status = 1)
  ORDER BY ms.CalcSubjectId, ms.PeriodKey
 OPTION (RECOMPILE);
+
+-- @rule APPROVED_MONTH_CHANGED
+-- A write into an approved month made after the approval, while the approval stands: whatever made it (a person, an import, a
+-- source, a permit, a recalculation). One finding per approved sheet and month; the check repairs nothing.
+-- What the rules allow is not a finding:
+--   * a year sheet (one copy for the year) may get rows after an approval; such a row, its values and its removal stay free;
+--   * its value without a month lies in the anchor month and belongs to every month. A person may change it while no approved month
+--     depends on it, and this file can not see dependencies - so only a write of a source is reported here, for EVERY approved
+--     month of the year older than it.
+-- A row whose time is later than the approval with no journal entry since is reported too: a write past the journal. Its time comes
+-- from the database clock and the approval from the application clock, hence the minute of tolerance.
+WITH app AS (
+    SELECT s.Id, s.DocumentId, s.SheetDefId, s.SheetCopyId, s.PeriodKey, s.ApprovedAt, h.Code AS SheetCode, v.Layout
+      FROM wf.ApprovalState AS s
+      JOIN doc.Document AS d ON d.Id = s.DocumentId
+      JOIN cfg.SheetDef AS h ON h.Id = s.SheetDefId
+      JOIN cfg.TemplateVersion AS v ON v.Id = h.TemplateVersionId
+     WHERE s.Status = 2 AND s.ApprovedAt IS NOT NULL AND v.WorkflowMode = 0 AND @CalcSubjectId IS NULL
+       AND (@ProjectId IS NULL OR d.ProjectId = @ProjectId)),
+tab AS (
+    SELECT a.Id, a.DocumentId, a.SheetCopyId, a.PeriodKey, a.ApprovedAt, a.SheetCode, t.Id AS TableDefId,
+           CASE WHEN a.SheetCopyId IS NULL AND (a.Layout = 1 OR t.LayoutKind = 0) THEN 1 ELSE 0 END AS IsYear
+      FROM app AS a
+      JOIN cfg.TableDef AS t ON t.SheetDefId = a.SheetDefId),
+cellHits AS (
+    SELECT a.Id, a.DocumentId, a.PeriodKey, a.ApprovedAt, a.SheetCopyId, a.SheetCode, c.PeriodKey AS OwnerPeriod, c.TableRowId, c.RowKey,
+           c.ChangedAt, c.Origin, col.IsMonthColumn, col.Code AS ColumnCode, c.ChangedByUserId
+      FROM app AS a
+      JOIN aud.CellChange AS c
+        ON c.DocumentId = a.DocumentId AND c.PeriodKey = a.PeriodKey AND c.ChangedAt > a.ApprovedAt
+       AND c.Origin NOT IN (N'CalcError', N'CalcErrorResolved')
+       AND ISNULL(c.OldValue, N'') <> ISNULL(c.NewValue, N'')
+      JOIN cfg.ColumnDef AS col ON col.Id = c.ColumnDefId
+    UNION ALL
+    SELECT a.Id, a.DocumentId, a.PeriodKey, a.ApprovedAt, a.SheetCopyId, a.SheetCode, c.PeriodKey, c.TableRowId, c.RowKey,
+           c.ChangedAt, c.Origin, col.IsMonthColumn, col.Code AS ColumnCode, c.ChangedByUserId
+      FROM app AS a
+      JOIN aud.CellChange AS c
+        ON c.DocumentId = a.DocumentId AND c.PeriodKey BETWEEN (a.PeriodKey / 100) * 100 AND (a.PeriodKey / 100) * 100 + 99
+       AND c.PeriodKey <> a.PeriodKey AND c.ChangedAt > a.ApprovedAt AND c.Origin = N'Integration'
+       AND ISNULL(c.OldValue, N'') <> ISNULL(c.NewValue, N'')
+      JOIN cfg.ColumnDef AS col ON col.Id = c.ColumnDefId AND col.IsMonthColumn = 0
+     WHERE a.SheetCopyId IS NULL),
+hits AS (
+    SELECT c.Id, c.DocumentId, c.PeriodKey, c.ApprovedAt, c.SheetCode, t.TableDefId, t.IsYear, c.RowKey, c.ChangedAt, c.Origin,
+           c.ColumnCode, c.ChangedByUserId
+      FROM cellHits AS c
+      JOIN doc.TableRow AS r ON r.PeriodKey = c.OwnerPeriod AND r.Id = c.TableRowId
+      JOIN doc.TableInstance AS i ON i.PeriodKey = r.PeriodKey AND i.Id = r.TableInstanceId
+      JOIN tab AS t ON t.Id = c.Id AND t.TableDefId = i.TableDefId
+     WHERE ISNULL(i.SheetCopyId, 0) = ISNULL(c.SheetCopyId, 0)
+       AND ((c.OwnerPeriod = c.PeriodKey AND (t.IsYear = 0 OR c.IsMonthColumn = 1))
+            OR (t.IsYear = 1 AND c.IsMonthColumn = 0 AND c.Origin = N'Integration'))
+    UNION ALL
+    SELECT t.Id, t.DocumentId, t.PeriodKey, t.ApprovedAt, t.SheetCode, t.TableDefId, t.IsYear, rc.RowKey, rc.ChangedAt, rc.Origin,
+           NULL, rc.ChangedByUserId
+      FROM tab AS t
+      JOIN aud.RowChange AS rc
+        ON rc.DocumentId = t.DocumentId AND rc.TableDefId = t.TableDefId AND rc.ChangedAt > t.ApprovedAt
+       AND rc.PeriodKey BETWEEN (t.PeriodKey / 100) * 100 AND (t.PeriodKey / 100) * 100 + 99
+       AND ((t.IsYear = 0 AND rc.PeriodKey = t.PeriodKey) OR (t.IsYear = 1 AND rc.Action = 2))
+      JOIN doc.TableInstance AS i ON i.PeriodKey = rc.PeriodKey AND i.Id = rc.TableInstanceId
+     WHERE ISNULL(i.SheetCopyId, 0) = ISNULL(t.SheetCopyId, 0)
+    UNION ALL
+    SELECT t.Id, t.DocumentId, t.PeriodKey, t.ApprovedAt, t.SheetCode, t.TableDefId, t.IsYear, r.RowKey, r.ModifiedAt, N'not in the journal',
+           NULL, NULL
+      FROM tab AS t
+      JOIN doc.TableInstance AS i
+        ON i.PeriodKey = t.PeriodKey AND i.DocumentId = t.DocumentId AND i.TableDefId = t.TableDefId
+       AND ISNULL(i.SheetCopyId, 0) = ISNULL(t.SheetCopyId, 0)
+      JOIN doc.TableRow AS r
+        ON r.PeriodKey = i.PeriodKey AND r.TableInstanceId = i.Id AND r.ModifiedAt > DATEADD(MINUTE, 1, t.ApprovedAt)
+     WHERE t.IsYear = 0
+       AND NOT EXISTS (SELECT 1 FROM aud.CellChange AS c
+                        WHERE c.DocumentId = t.DocumentId AND c.TableRowId = r.Id AND c.ChangedAt > t.ApprovedAt)
+       AND NOT EXISTS (SELECT 1 FROM aud.RowChange AS rc
+                        WHERE rc.DocumentId = t.DocumentId AND rc.PeriodKey = t.PeriodKey AND rc.TableRowId = r.Id
+                          AND rc.ChangedAt > t.ApprovedAt))
+SELECT TOP (@Limit + 1)
+       x.Id AS EntityId, x.PeriodKey, x.DocumentId, CAST(NULL AS bigint) AS RunId,
+       CAST(CONCAT(x.SheetCode, N': ', MIN(CONCAT(CONVERT(nvarchar(19), x.ChangedAt, 120), N' UTC, ', x.Origin, N', ', x.RowKey, N':' + x.ColumnCode, N', ' + u.DisplayName)))
+            AS nvarchar(400)) AS Info,
+       COUNT(*) AS Cnt
+  FROM hits AS x
+  LEFT JOIN sec.[User] AS u ON u.Id = x.ChangedByUserId
+ WHERE x.IsYear = 0
+    OR NOT EXISTS (SELECT 1 FROM aud.RowChange AS late
+                    WHERE late.DocumentId = x.DocumentId AND late.TableDefId = x.TableDefId AND late.RowKey = x.RowKey AND late.Action = 1
+                      AND late.PeriodKey BETWEEN (x.PeriodKey / 100) * 100 AND (x.PeriodKey / 100) * 100 + 99
+                      AND late.ChangedAt > x.ApprovedAt AND late.ChangedAt <= x.ChangedAt)
+ GROUP BY x.Id, x.PeriodKey, x.DocumentId, x.SheetCode
+ ORDER BY x.Id
+OPTION (RECOMPILE);

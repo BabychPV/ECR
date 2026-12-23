@@ -211,7 +211,7 @@ public sealed class GasCompositionStore(EcrDbContext db) : IGasCompositionStore
         }
 
         var used =
-            from use in db.RegistryUses.AsNoTracking()
+            from use in db.RegistryUses.AsNoTracking().Named()
             where use.SourceKind == RegistryUse.MethodologyVersionSource && registryIds.Contains(use.RegistryDefId)
             join result in db.CalculationResults.AsNoTracking() on use.SourceId equals result.MethodologyVersionId
             join run in db.CalculationRuns.AsNoTracking() on result.CalculationRunId equals run.Id
@@ -255,7 +255,7 @@ public sealed class GasCompositionStore(EcrDbContext db) : IGasCompositionStore
         var registryIds = ids.All.ToList();
 
         var rows = await (
-                from use in db.RegistryUses.AsNoTracking()
+                from use in db.RegistryUses.AsNoTracking().Named()
                 where use.SourceKind == RegistryUse.MethodologyVersionSource && registryIds.Contains(use.RegistryDefId)
                 join result in db.CalculationResults.AsNoTracking() on use.SourceId equals result.MethodologyVersionId
                 join run in db.CalculationRuns.AsNoTracking() on result.CalculationRunId equals run.Id

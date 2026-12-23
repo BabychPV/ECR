@@ -32,8 +32,8 @@ public interface ISystemHealthStore
 /// копій немає або немає права читати <c>msdb</c>.
 /// </param>
 /// <param name="LastErrorAt">Момент останнього провалу задачі чи збору (UTC); <c>null</c> — не було.</param>
-/// <param name="Hse400Source">
-/// B80 (N1): зв'язка HSE400 → склад газу Land; <c>null</c> — зв'язки немає (стан-ворота не визначено).
+/// <param name="SourceDocuments">
+/// One item per source template that a formula or methodology reads, ordered by template code; empty when nothing is read.
 /// </param>
 public sealed record SystemHealthSnapshot(
     HealthJobCounts Jobs,
@@ -41,16 +41,17 @@ public sealed record SystemHealthSnapshot(
     long? FreeSpaceDataDiskGb,
     DateTime? LastBackupAt,
     DateTime? LastErrorAt,
-    HealthHse400SourceFacts? Hse400Source = null);
+    IReadOnlyList<HealthSourceDocumentFacts> SourceDocuments);
 
-/// <summary>B80 (N1): факти зв'язки HSE400 → Land за поточний рік.</summary>
+/// <summary>Facts of one source template for the current year.</summary>
+/// <param name="TemplateCode">Code of the source template.</param>
 /// <param name="ApprovedOnly">Стан-ворота — «лише затверджене».</param>
 /// <param name="ApprovedMonths">
 /// Затверджених місяців обраного документа поточного року (0–12); <c>null</c> — документа поточного року немає.
 /// </param>
 /// <param name="UnapprovedMonthWithData">Є місяць із введеними даними джерела, не затверджений.</param>
-public sealed record HealthHse400SourceFacts(
-    bool ApprovedOnly, int? ApprovedMonths, bool UnapprovedMonthWithData);
+public sealed record HealthSourceDocumentFacts(
+    string TemplateCode, bool ApprovedOnly, int? ApprovedMonths, bool UnapprovedMonthWithData);
 
 /// <summary>Лічильники черги фонових задач.</summary>
 /// <param name="Running">Виконуються зараз.</param>
