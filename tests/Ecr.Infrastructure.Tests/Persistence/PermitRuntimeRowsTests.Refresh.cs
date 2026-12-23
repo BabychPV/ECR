@@ -56,26 +56,27 @@ public sealed partial class PermitRuntimeRowsTests
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
-    public async Task Обробник_оновлення_відхиляє_закритий_період_і_поданий_аркуш_нічого_не_змінюючи()
+    public async Task Refresh_refuses_an_approved_sheet_and_a_closed_period_and_changes_nothing()
     {
         var scene = await ArrangeAsync();
         await using var _ = scene.H;
         var profile = await OpenPeriodProfileAsync(scene);
         await scene.H.SeedPermitAsync(Type, $"N3{_tag}", "Site A", new DateOnly(2026, 1, 15), null, true, ("NEW1", 1m, null));
 
-        // Подано.
+        // Approved.
         await using (var db = scene.NewContext())
         {
             var state = new ApprovalState(scene.DocumentId, scene.Sheet.Doc.SheetDefId, January.Value);
             state.Submit(profile.UserId, Now);
+            state.Approve(profile.UserId, Now);
             db.ApprovalStates.Add(state);
             await db.SaveChangesAsync();
         }
 
-        var submitted = await Assert.ThrowsAsync<AccessDeniedException>(() => HandleAsync(scene, profile, Jobs()));
-        Assert.Equal("ECR-ACCS-0403", submitted.ErrorCode);
-        Assert.Equal("err.ECR-ACCS-0403.addRowDenied", submitted.Details!["messageKey"]);
-        Assert.Equal(nameof(EditDenyReason.DocumentSubmitted), submitted.Details["reason"]?.ToString());
+        var approved = await Assert.ThrowsAsync<AccessDeniedException>(() => HandleAsync(scene, profile, Jobs()));
+        Assert.Equal("ECR-ACCS-0403", approved.ErrorCode);
+        Assert.Equal("err.ECR-ACCS-0403.addRowDenied", approved.Details!["messageKey"]);
+        Assert.Equal(nameof(EditDenyReason.DocumentApproved), approved.Details["reason"]?.ToString());
 
         // Закрито.
         await using (var db = scene.NewContext())
@@ -92,6 +93,41 @@ public sealed partial class PermitRuntimeRowsTests
 
         // Рядки з дозволу створені при заведенні екземпляра (3), нічого не додано.
         Assert.Equal(3, (await scene.RowsAsync()).Count);
+    }
+
+    /// <summary>
+    /// fx-submitted-sheet-source-data (owner, 21.12): the values of a permit are source data too, so the refresh writes them into a
+    /// submitted sheet, asks for the recalculation and leaves the sheet submitted.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-submitted-sheet-source-data")]
+    public async Task Refresh_writes_into_a_submitted_sheet_which_stays_submitted()
+    {
+        var scene = await ArrangeAsync();
+        await using var _ = scene.H;
+        var profile = await OpenPeriodProfileAsync(scene);
+        await scene.H.SeedPermitAsync(Type, $"N3{_tag}", "Site A", new DateOnly(2026, 1, 15), null, true, ("NEW1", 1m, null));
+        await using (var db = scene.NewContext())
+        {
+            var state = new ApprovalState(scene.DocumentId, scene.Sheet.Doc.SheetDefId, January.Value);
+            state.Submit(profile.UserId, Now);
+            db.ApprovalStates.Add(state);
+            await db.SaveChangesAsync();
+        }
+
+        var jobs = Jobs();
+        var result = await HandleAsync(scene, profile, jobs);
+
+        Assert.Equal(1, result.Added);
+        Assert.Equal(4, (await scene.RowsAsync()).Count);
+        await jobs.Received(1).EnqueueCoalescedAsync<IFormulaRecalculationJob>(
+            Arg.Any<string>(), Arg.Any<object?>(), Arg.Any<CancellationToken>(), Arg.Any<int?>());
+        await using var check = scene.NewContext();
+        Assert.Equal(
+            DocumentStatus.Submitted,
+            (await check.ApprovalStates.AsNoTracking().SingleAsync(s => s.DocumentId == scene.DocumentId)).Status);
     }
 
     [Fact]
