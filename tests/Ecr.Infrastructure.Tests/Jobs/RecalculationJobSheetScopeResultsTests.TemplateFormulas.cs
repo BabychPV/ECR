@@ -104,9 +104,9 @@ public sealed partial class RecalculationJobSheetScopeResultsTests
         {
             await db.Database.ExecuteSqlAsync($"""
                 INSERT INTO wf.ApprovalEvent (DocumentId, SheetDefId, PeriodKey, FromStatus, ToStatus, Action, ByUserId, At)
-                VALUES ({document}, {arranged.SecondSheetId}, {period}, 1, 2, N'Approve', 6, {Now}),
-                       ({document}, {arranged.SecondSheetId}, {period}, 2, 0, N'Reopen', 6, {Now.AddMinutes(3)}),
-                       ({document}, {arranged.SecondSheetId}, {period}, 1, 2, N'Approve', 6, {Now.AddMinutes(4)});
+                VALUES ({document}, {arranged.SecondSheetId}, {period}, 1, 2, 2, 6, {Now}),
+                       ({document}, {arranged.SecondSheetId}, {period}, 2, 0, 6, 6, {Now.AddMinutes(3)}),
+                       ({document}, {arranged.SecondSheetId}, {period}, 1, 2, 2, 6, {Now.AddMinutes(4)});
                 UPDATE wf.ApprovalState SET ApprovedAt = {Now.AddMinutes(4)}, ReopenedAt = {Now.AddMinutes(3)}
                  WHERE DocumentId = {document} AND SheetDefId = {arranged.SecondSheetId} AND PeriodKey = {period};
                 """);
