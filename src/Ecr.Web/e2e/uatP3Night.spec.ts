@@ -26,6 +26,35 @@ async function signIn(page: Page): Promise<void> {
   await page.waitForURL((url) => !url.pathname.startsWith('/login'), { timeout: 30_000 });
 }
 
+/** A draft beside the stand's own project, with its template and calendar settings; without documents it can be deleted again. */
+async function secondProject(page: Page): Promise<number> {
+  const list = await page.request.get('/api/v1/projects');
+  expect(list.status(), `GET projects: ${await list.text()}`).toBe(200);
+  const [own] = ((await list.json()) as { items: { id: number; periodKind: string; timeZoneId: string }[] }).items;
+  if (own === undefined) throw new Error('the stand has no project');
+  const templates = await page.request.get(`/api/v1/projects/${String(own.id)}/templates`);
+  expect(templates.status(), `GET templates: ${await templates.text()}`).toBe(200);
+  const primary = ((await templates.json()) as { isPrimary: boolean; currentTemplateVersionId: number }[]).find((one) => one.isPrimary);
+  const policies = await page.request.get('/api/v1/projects/period-policies');
+  expect(policies.status(), `GET period policies: ${await policies.text()}`).toBe(200);
+  const code = `E2EP3N${String(Date.now())}`;
+  const created = await page.request.post('/api/v1/projects', {
+    data: {
+      documentAccessMode: 'Legacy',
+      code,
+      nameL10n: { en: `E2E second project ${code}` },
+      periodKind: own.periodKind,
+      timeZoneId: own.timeZoneId,
+      templateVersionId: primary?.currentTemplateVersionId,
+      periodPolicyId: ((await policies.json()) as { id: number }[])[0]?.id,
+      year: new Date().getUTCFullYear(),
+    },
+  });
+  expect(created.ok(), `POST project: ${String(created.status())} ${await created.text()}`).toBe(true);
+
+  return ((await created.json()) as { projectId: number }).projectId;
+}
+
 async function openDocument(page: Page): Promise<void> {
   await page.goto(DocumentUrl);
   await expect(page.getByTestId('document-actions'), 'у документа немає рядка дій').toBeVisible({ timeout: 60_000 });
@@ -130,25 +159,28 @@ test.describe('uatP3Night Periods page offers Recalculate project', () => {
 test.describe('uatP3Night Documents with all projects shows Recalculate disabled with a reason', () => {
   test('the disabled Recalculate is focusable and tells to choose a project', async ({ page }) => {
     await signIn(page);
-    const projects = await page.request.get('/api/v1/projects');
-    const count = ((await projects.json()) as { items: unknown[] }).items.length;
-    test.skip(count < 2, 'на стенді один проєкт — «All projects» не за замовчуванням');
-
-    await page.goto('/');
-    const button = page.locator('[data-project-recalculate-disabled]');
-    await expect(button, 'за All projects немає недоступної кнопки перерахунку').toBeVisible({ timeout: 60_000 });
-    await expect(button).toHaveAttribute('aria-disabled', 'true');
-    await button.focus();
-    await expect(button).toBeFocused();
-    await expect(page.getByRole('tooltip')).toContainText(/Choose a project|Выберите проект|жобаны таңдаңыз/i, {
-      timeout: 10_000,
-    });
-    // ⚠ `force`, бо `DisabledReason` ставить `aria-disabled="true"`, а Playwright (1.55) вважає таку
-    // кнопку «not enabled» і без `force` чекає до тайм-ауту (CI 42506741735: 55 × «element is not enabled»).
-    // Перевірка не слабшає: справжній клік мишею і Enter із фокуса — і жодного діалогу.
-    await button.click({ force: true });
-    await page.keyboard.press('Enter');
-    await expect(page.getByRole('dialog')).toHaveCount(0);
+    // «All projects» needs two of them. ⛔ The test brings the second one itself: before, it skipped itself when no neighbour had made one.
+    const second = await secondProject(page);
+    try {
+      await page.goto('/');
+      const button = page.locator('[data-project-recalculate-disabled]');
+      await expect(button, 'за All projects немає недоступної кнопки перерахунку').toBeVisible({ timeout: 60_000 });
+      await expect(button).toHaveAttribute('aria-disabled', 'true');
+      await button.focus();
+      await expect(button).toBeFocused();
+      await expect(page.getByRole('tooltip')).toContainText(/Choose a project|Выберите проект|жобаны таңдаңыз/i, {
+        timeout: 10_000,
+      });
+      // ⚠ `force`, бо `DisabledReason` ставить `aria-disabled="true"`, а Playwright (1.55) вважає таку
+      // кнопку «not enabled» і без `force` чекає до тайм-ауту (CI 42506741735: 55 × «element is not enabled»).
+      // Перевірка не слабшає: справжній клік мишею і Enter із фокуса — і жодного діалогу.
+      await button.click({ force: true });
+      await page.keyboard.press('Enter');
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+    } finally {
+      const gone = await page.request.delete(`/api/v1/projects/${String(second)}`);
+      expect(gone.status(), `DELETE of the second project: ${await gone.text()}`).toBe(204);
+    }
   });
 });
 
