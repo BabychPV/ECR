@@ -39,7 +39,7 @@ test.describe('Джерело змінено після затвердження
 
     // Підказка досяжна з клавіатури (`<Hint focusable>`), текст — з каталогу стенда, не ключ.
     await mark.focus();
-    await expect(page.getByRole('tooltip')).toContainText(/HSE400/);
+    await expect(page.getByRole('tooltip')).toContainText(/source document|документ-источник|бастапқы құжат/i);
     await expect(page.getByRole('tooltip')).not.toContainText('documents.sourceChangedHint');
 
     expect(firstId, 'у переліку стенда немає документа').not.toBeNull();
@@ -68,7 +68,7 @@ test.describe('Джерело змінено після затвердження
     const cause = issues.getByTestId('document-calc-issue').filter({ has: page.getByTestId('document-calc-issue-source-hint') });
     await expect(cause, 'причини «джерело змінено» в панелі немає').toBeVisible({ timeout: 30_000 });
     await expect(cause).toHaveAttribute('data-kind', 'sourceChanged');
-    await expect(cause.getByTestId('document-calc-issue-title')).toContainText(/HSE400/);
+    await expect(cause.getByTestId('document-calc-issue-title')).toContainText(/source (document|data)|документ-источник|исходные данные|бастапқы (құжат|деректер)/i);
     await expect(cause.getByTestId('document-calc-issue-source-dates').locator('time')).toHaveCount(2);
     await expect(cause.getByTestId('document-calc-issue-source-hint')).not.toContainText('document.calcIssues');
     await expect(issues.getByTestId('document-calc-issues')).toHaveAttribute('data-blocking', 'false');

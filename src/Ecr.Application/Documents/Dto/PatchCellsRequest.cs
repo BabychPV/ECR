@@ -164,12 +164,18 @@ public sealed record PatchRow(
 /// table with months in columns, a column shared by the whole year). A different value is <c>409 ECR-CELL-0409</c>; such a
 /// cell without this field is refused too. For any other cell the row version decides, as before.
 /// </param>
+/// <param name="ExpectedParts">
+/// Only when a cell is cleared: the values divided between permits that the user saw in it (A, B, …; <c>null</c> - not entered;
+/// an empty list - none). Clearing removes them, so other stored ones are <c>409 ECR-CELL-0409</c>, and so is a request without
+/// this field if there are any.
+/// </param>
 public sealed record PatchCell(
     string ColumnCode,
     object? Value,
     bool IsEmpty = false,
     string? OverrideReason = null,
-    ExpectedCellValue? Expected = null);
+    ExpectedCellValue? Expected = null,
+    IReadOnlyList<decimal?>? ExpectedParts = null);
 
 /// <summary>The value seen in a cell; an object, so that "the cell was empty" differs from "not said".</summary>
 /// <param name="Value">Raw value; <c>null</c> - the cell was empty.</param>

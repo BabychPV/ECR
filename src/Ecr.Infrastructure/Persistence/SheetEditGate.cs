@@ -407,6 +407,94 @@ public sealed class SheetEditGate(EcrDbContext db, SheetEditGatePolicy? policy =
     }
 
     /// <inheritdoc />
+    public async Task<IReadOnlyList<DocumentStatus>> EnterSheetsAsync(
+        long documentId, IReadOnlyList<SheetPeriod> sheets, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(sheets);
+        if (sheets.Count == 0)
+        {
+            return [];
+        }
+
+        ThrowIfGone(documentId);
+        var transaction = db.Database.CurrentTransaction
+                          ?? throw new InvalidOperationException(
+                              "The sheet or document lock is taken only inside a transaction: " +
+                              "outside one it would be released immediately and protect nothing.");
+
+        // The first refused lock ends the batch: the caller fails on it, so the later ones would only be held for nothing.
+        var last = 0;
+        var code = 0;
+        await using (var command = db.Database.GetDbConnection().CreateCommand())
+        {
+            command.Transaction = transaction.GetDbTransaction();
+            command.CommandText = """
+                SET NOCOUNT ON;
+                DECLARE @t TABLE (Ord int PRIMARY KEY, Resource nvarchar(255) NOT NULL);
+                INSERT INTO @t (Ord, Resource)
+                SELECT CONVERT(int, j.[key]) + 1, j.value FROM OPENJSON(@Resources) AS j;
+                DECLARE @ord int = 0, @count int = (SELECT COUNT(*) FROM @t), @resource nvarchar(255), @code int = 0;
+                WHILE @ord < @count AND @code >= 0
+                BEGIN
+                    SET @ord += 1;
+                    SELECT @resource = Resource FROM @t WHERE Ord = @ord;
+                    EXEC @code = sp_getapplock @Resource = @resource, @LockMode = 'Shared',
+                                               @LockOwner = 'Transaction', @LockTimeout = @LockTimeout;
+                END;
+                SELECT @ord, @code;
+                """;
+            command.Parameters.Add(new SqlParameter("@Resources", SqlDbType.NVarChar, -1)
+            {
+                Value = System.Text.Json.JsonSerializer.Serialize(
+                    sheets.Select(s => ResourceOf(documentId, s.SheetDefId, s.PeriodKey, s.SheetCopyId))),
+            });
+            command.Parameters.Add(new SqlParameter("@LockTimeout", SqlDbType.Int)
+            {
+                Value = (int)Math.Min(int.MaxValue, _lockTimeout.TotalMilliseconds),
+            });
+            command.CommandTimeout = (int)Math.Min(
+                int.MaxValue / 2, (Math.Ceiling(_lockTimeout.TotalSeconds) * sheets.Count) + 15);
+
+            await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
+            if (await reader.ReadAsync(ct).ConfigureAwait(false))
+            {
+                (last, code) = (reader.GetInt32(0) - 1, reader.GetInt32(1));
+            }
+        }
+
+        var sheet = sheets[last];
+        ThrowIfRefused(
+            code, ResourceOf(documentId, sheet.SheetDefId, sheet.PeriodKey, sheet.SheetCopyId), SharedMode,
+            () => Busy(documentId, sheet.SheetDefId, new PeriodKey(sheet.PeriodKey), SharedMode, code));
+
+        // The states are read by statements that begin after the last lock (see EnterSharedAsync).
+        var periods = sheets.Select(s => s.PeriodKey).Distinct().ToList();
+        var states = (await db.ApprovalStates
+                .AsNoTracking()
+                .ExceptWorkflowNone(db)
+                .Where(a => a.DocumentId == documentId && periods.Contains(a.PeriodKey))
+                .Select(a => new { a.SheetDefId, a.SheetCopyId, a.PeriodKey, a.Status })
+                .ToListAsync(ct)
+                .ConfigureAwait(false))
+            .GroupBy(a => new SheetPeriod(a.SheetDefId, a.SheetCopyId, a.PeriodKey))
+            .ToDictionary(g => g.Key, g => g.First().Status);
+        var withRowLocks = (await db.RowLocks
+                .AsNoTracking()
+                .Where(x => x.DocumentId == documentId && periods.Contains(x.PeriodKeyValue) && x.ReleasedAt == null)
+                .Select(x => x.PeriodKeyValue)
+                .Distinct()
+                .ToListAsync(ct)
+                .ConfigureAwait(false))
+            .ToHashSet();
+        foreach (var period in periods)
+        {
+            _rowLocksSeen[(documentId, period)] = withRowLocks.Contains(period);
+        }
+
+        return [.. sheets.Select(s => states.GetValueOrDefault(s, DocumentStatus.Draft))];
+    }
+
+    /// <inheritdoc />
     public Task EnterSubmitAsync(long documentId, int sheetDefId, PeriodKey periodKey, CancellationToken ct)
     {
         ThrowIfGone(documentId);

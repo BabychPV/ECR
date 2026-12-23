@@ -64,6 +64,17 @@ public interface IMaterializationScheduler
     /// </remarks>
     public Task EnqueueAfterSheetReturnAsync(long documentId, int sheetDefId, int periodKey, CancellationToken ct)
         => Task.CompletedTask;
+
+    /// <summary>
+    /// fx-permit-rows-approved-month: creates the rows of the permit in the tables of the returned sheet that did not get them,
+    /// because the month was submitted or approved when they appeared. Called after the return is committed, whatever the queue.
+    /// </summary>
+    /// <param name="documentId">Document.</param>
+    /// <param name="sheetDefId">Sheet.</param>
+    /// <param name="periodKey">Month of the sheet.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public Task CreatePermitRowsAfterSheetReturnAsync(long documentId, int sheetDefId, int periodKey, CancellationToken ct)
+        => Task.CompletedTask;
 }
 
 /// <summary>
@@ -84,11 +95,22 @@ public static class SheetMaterializationTrigger
             : Task.CompletedTask;
 
     /// <summary>Виклик після коміту переходу: ставить, лише якщо черга НЕ приєднується до транзакції.</summary>
-    public static Task AfterCommitAsync(
+    /// <remarks>The rows of a permit are created here for every kind of queue: they need the locks of the document in their own order.</remarks>
+    public static async Task AfterCommitAsync(
         IMaterializationScheduler? scheduler, long documentId, int sheetDefId, int periodKey, CancellationToken ct)
-        => scheduler is { EnlistsInCallerTransaction: false }
-            ? scheduler.EnqueueAfterSheetReturnAsync(documentId, sheetDefId, periodKey, ct)
-            : Task.CompletedTask;
+    {
+        if (scheduler is null)
+        {
+            return;
+        }
+
+        if (!scheduler.EnlistsInCallerTransaction)
+        {
+            await scheduler.EnqueueAfterSheetReturnAsync(documentId, sheetDefId, periodKey, ct).ConfigureAwait(false);
+        }
+
+        await scheduler.CreatePermitRowsAfterSheetReturnAsync(documentId, sheetDefId, periodKey, ct).ConfigureAwait(false);
+    }
 }
 
 /// <summary>Які переходи періоду потребують задачі матеріалізації.</summary>

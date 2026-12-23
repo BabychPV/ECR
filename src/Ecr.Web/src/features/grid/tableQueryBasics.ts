@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import type { RowDto } from '@/api/types';
 import type { QuerySort, TableQuery } from './tableQuery';
 
 /**
@@ -13,6 +14,12 @@ export const EmptyQuery: TableQuery = { filters: [], sort: [] };
 
 export function isEmptyQuery(query: TableQuery): boolean {
   return query.filters.length === 0 && query.sort.length === 0;
+}
+
+/** A row that carries data (not structure): not Group/Header/Balance/Note. Every «N rows» on the screen counts these. */
+export function isDataRow(row: Pick<RowDto, 'rowKind'>): boolean {
+  const kind = row.rowKind;
+  return kind !== 'Group' && kind !== 'Header' && kind !== 'Balance' && kind !== 'Note';
 }
 
 /**

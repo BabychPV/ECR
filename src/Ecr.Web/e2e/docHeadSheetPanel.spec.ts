@@ -7,8 +7,8 @@ import { expect, test, type APIRequestContext, type APIResponse, type Page } fro
  * ✎ fx-sheet-header-ui (людина, live b89, документ «Submitted», січень, аркуш зі «Stationary Equipment», ~1866 px, темна тема):
  *  1) ліва панель «Tables of this sheet»: рядок «0 of 1 tables filled on this sheet · Issues: 1» не вміщався в 280/224 px
  *     (`white-space: nowrap`) — виходив за панель і накладався на тулбар сітки (кнопка «Undo»), число після «Issues:» не видно;
- *  2) «Discussion» і «History» стояли в одному ряду з «Issues» — мають стояти ПІД кнопками дій (Return for edits / More /
- *     Approve), праворуч, окремим рядом.
+ *  2) «Discussion» і «History»: 19.12 — під кнопками дій; ✎ 21.12 і 22.12 людина замінила це: у рядку «Document header» праворуч,
+ *     а в документі без нього (як тут — поля шапки не заведені) — у рядку стану одразу за «Issues», ніколи окремим рядком.
  *
  * Геометрія на РЕАЛЬНОМУ стенді (workflow `e2e-stand`, `grep: docHeadSheetPanel`), без назв шаблонів і аркушів у коді: два шаблони
  * (місячний і «рік»), погоджувач, січень подано; ширини 1366 і 1600; панель інспектора закрита й відкрита. Статус таблиць
@@ -238,8 +238,8 @@ async function panelProblems(page: Page): Promise<string[]> {
   });
 }
 
-/** Discussion і History — під кнопками дій (нижче Approve/More/Return), праворуч, без перетинів. */
-async function belowProblems(page: Page): Promise<string[]> {
+/** Документ без «Document header»: Discussion і History — у рядку стану одразу за Issues, у ряду з діями, без перетинів. */
+async function placeProblems(page: Page): Promise<string[]> {
   return page.evaluate(() => {
     const problems: string[] = [];
     const actions = document.querySelector<HTMLElement>('[data-testid="document-actions"]');
@@ -254,16 +254,15 @@ async function belowProblems(page: Page): Promise<string[]> {
     const a = actions.getBoundingClientRect();
     const buttons = Array.from(actions.querySelectorAll<HTMLElement>('button')).map((button) => button.getBoundingClientRect()).filter((r) => r.width > 0);
     const actionsBottom = Math.max(...buttons.map((r) => r.bottom));
-    const actionsRight = Math.max(...buttons.map((r) => r.right));
     const d = discussion.getBoundingClientRect();
     const h = history.getBoundingClientRect();
     const i = issues.getBoundingClientRect();
-    if (d.top < actionsBottom - 1) problems.push(`Discussion не під кнопками дій (top ${d.top.toFixed(0)} < ${actionsBottom.toFixed(0)})`);
-    if (h.top < actionsBottom - 1) problems.push(`History не під кнопками дій (top ${h.top.toFixed(0)} < ${actionsBottom.toFixed(0)})`);
-    if (Math.abs(h.right - actionsRight) > 3) problems.push(`History не вирівняно праворуч з діями (${h.right.toFixed(0)} vs ${actionsRight.toFixed(0)})`);
-    if (Math.abs(d.bottom - h.bottom) > 6 && Math.abs((d.top + d.bottom) / 2 - (h.top + h.bottom) / 2) > 6) problems.push('Discussion і History не в одному ряду');
+    const middle = (r: DOMRect): number => (r.top + r.bottom) / 2;
+    if (Math.abs(middle(d) - middle(i)) > 6) problems.push('Discussion не в ряду з Issues');
+    if (Math.abs(middle(h) - middle(i)) > 6) problems.push('History не в ряду з Issues');
+    if (d.left - i.right > 24 || d.left < i.right - 1) problems.push(`Discussion не одразу за Issues (${(d.left - i.right).toFixed(0)} px)`);
     if (d.right > h.left + 1) problems.push('Discussion накладається на History');
-    if (i.top > actionsBottom - 1) problems.push('Issues теж пішов під дії (має лишитись у ряду з діями)');
+    if (i.top > actionsBottom - 1) problems.push('Issues пішов під дії (має лишитись у ряду з діями)');
     // Перетини між усіма видимими кнопками шапки.
     const all = [
       ...Array.from(actions.querySelectorAll<HTMLElement>('button')),
@@ -303,7 +302,7 @@ async function shots(page: Page, name: string): Promise<void> {
 for (const kind of ['monthly', 'yearly'] as const) {
   for (const size of Widths) {
     for (const withPanel of [false, true]) {
-      test(`docHeadSheetPanel: ${kind} ${String(size.width)} ${withPanel ? 'Issues open' : 'panel closed'} — «Issues: N» in the tables panel fits, Discussion/History under the action buttons`, async ({ page }) => {
+      test(`docHeadSheetPanel: ${kind} ${String(size.width)} ${withPanel ? 'Issues open' : 'panel closed'} — «Issues: N» in the tables panel fits, Discussion/History right after Issues`, async ({ page }) => {
         const arranged = documents.find((candidate) => candidate.kind === kind);
         if (arranged === undefined) throw new Error('документ не підготовлено');
         await page.setViewportSize(size);
@@ -313,7 +312,7 @@ for (const kind of ['monthly', 'yearly'] as const) {
           await expect(page.locator('aside.ecr-insp')).toBeVisible({ timeout: 15_000 });
           await page.waitForTimeout(800);
         }
-        const problems = [...(await panelProblems(page)), ...(await belowProblems(page))];
+        const problems = [...(await panelProblems(page)), ...(await placeProblems(page))];
         await shots(page, `${kind}-${String(size.width)}${withPanel ? '-issues' : ''}`);
         expect(problems, problems.join('\n')).toEqual([]);
       });

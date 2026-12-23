@@ -1,11 +1,11 @@
-// src/Ecr.Application/Registries/Hse400EmptyMonths.cs
+// src/Ecr.Application/Registries/SourceDocumentEmptyMonths.cs
 namespace Ecr.Application.Registries;
 
 /// <summary>Місяць потоку HSE400 без складу газу: введено хоч щось, і ВСЕ введене — нуль.</summary>
 /// <param name="Year">Рік документа.</param>
 /// <param name="Month">Місяць, 1..12.</param>
 /// <param name="Stream">Префікс потоку (<c>FG_Internal</c>).</param>
-public readonly record struct Hse400EmptyMonth(int Year, int Month, string Stream);
+public readonly record struct SourceDocumentEmptyMonth(int Year, int Month, string Stream);
 
 /// <summary>
 /// land-gas-silent-zero (R3): місяці потоків HSE400, де склад «введено нулями», тобто складу насправді немає.
@@ -18,15 +18,15 @@ public readonly record struct Hse400EmptyMonth(int Year, int Month, string Strea
 /// <para>
 /// ⛔ Ознака — місяць потоку цілком, а не нуль окремого показника: окремий 0 законний (LPG_HMB без H2S; викид, округлений
 /// до 0 на 12 знаках). Порожній місяць (нічого не введено) сюди не входить: там <c>#N/A</c> → MissingInputs уже є.
-/// Те саме правило, що «нульовий місяць → F_ = 0» у <c>Hse400CompositionReader</c>; значень не змінює.
+/// Те саме правило, що «нульовий місяць → F_ = 0» у <c>SourceDocumentCompositionReader</c>; значень не змінює.
 /// </para>
 /// </remarks>
-public static class Hse400EmptyMonths
+public static class SourceDocumentEmptyMonths
 {
     /// <summary>Знаходить місяці потоків, де весь введений склад — нулі.</summary>
-    /// <param name="cells">Непорожні числові комірки документа; розрахункові рядки (<see cref="Hse400DocumentCell.IsCalculated"/>) не враховуються.</param>
+    /// <param name="cells">Непорожні числові комірки документа; розрахункові рядки (<see cref="SourceDocumentCell.IsCalculated"/>) не враховуються.</param>
     /// <returns>За роком, місяцем і потоком; потік — у написанні першої комірки.</returns>
-    public static IReadOnlyList<Hse400EmptyMonth> Find(IEnumerable<Hse400DocumentCell> cells)
+    public static IReadOnlyList<SourceDocumentEmptyMonth> Find(IEnumerable<SourceDocumentCell> cells)
     {
         ArgumentNullException.ThrowIfNull(cells);
 
@@ -37,7 +37,7 @@ public static class Hse400EmptyMonths
                 .GroupBy(c => (c.Year, c.Month, Stream: c.Stream.ToUpperInvariant()))
                 .Where(g => g.All(c => c.Value == 0m))
                 .OrderBy(g => g.Key.Year).ThenBy(g => g.Key.Month).ThenBy(g => g.Key.Stream, StringComparer.Ordinal)
-                .Select(g => new Hse400EmptyMonth(g.Key.Year, g.Key.Month, g.First().Stream)),
+                .Select(g => new SourceDocumentEmptyMonth(g.Key.Year, g.Key.Month, g.First().Stream)),
         ];
     }
 }

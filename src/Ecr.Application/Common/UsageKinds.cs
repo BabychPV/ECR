@@ -79,6 +79,9 @@ public static class UsageKinds
     /// <summary>Правило довідника, що читає довідник (ребро <c>cfg.RegistryUse</c>, ФВ-8.14).</summary>
     public const string RegistryRule = "registryRule";
 
+    /// <summary>Row activity filter of a methodology: only rows whose status is a given entry of the registry are calculated.</summary>
+    public const string MethodologyRowFilter = "methodologyRowFilter";
+
     /// <summary>Документ, у комірках чи шапці якого стоїть запис довідника (ФВ-8.14).</summary>
     public const string Document = "document";
 

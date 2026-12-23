@@ -47,7 +47,7 @@ export function HeaderSplitBanner({ documentId, periodKey, tables, readOnly, onR
   // mutate(…, { onSuccess: onClose }) callback, so it never closes (e2e permitHeaderSplit jh3, run 50705627509).
   const dialog =
     splitting === null ? null : (
-      <HeaderSplitDialog documentId={documentId} periodKey={periodKey} lines={splitting} slices={slices} onClose={() => setSplitting(null)} />
+      <HeaderSplitDialog documentId={documentId} periodKey={periodKey} lines={splitting} current={found} slices={slices} onClose={() => setSplitting(null)} />
     );
   if (first === undefined) return splitting === null ? null : <>{null}{dialog}</>;
 
