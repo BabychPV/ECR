@@ -1480,9 +1480,15 @@ public sealed partial class RecalculationJob(
             {
                 foreach (var (_, (run, _)) in periodRuns)
                 {
+                    // A journal that never had a row: IDENT_CURRENT is already 1, the id the first row will get - it would count as seen.
                     await db.Database
                         .ExecuteSqlAsync(
-                            $"UPDATE calc.CalculationRun SET CellChangeWatermark = CAST(IDENT_CURRENT('aud.CellChange') AS bigint) WHERE Id = {run.Id}",
+                            $"""
+                             UPDATE calc.CalculationRun
+                                SET CellChangeWatermark = CASE WHEN EXISTS (SELECT 1 FROM aud.CellChange)
+                                                               THEN CAST(IDENT_CURRENT('aud.CellChange') AS bigint) ELSE 0 END
+                              WHERE Id = {run.Id}
+                             """,
                             ct)
                         .ConfigureAwait(false);
                 }
