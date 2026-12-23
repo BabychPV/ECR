@@ -209,6 +209,10 @@ public sealed class MethodologyPublishRecalculationTests
         public Task<IReadOnlyList<Domain.Entities.Configuration.CalculationBinding>> ListAsync(int methodologyId, CancellationToken ct) => throw new NotSupportedException();
         public Task<BoundColumnRef?> FindColumnAsync(int columnDefId, CancellationToken ct) => throw new NotSupportedException();
         public Task<IReadOnlyDictionary<int, string>> ListBoundColumnCodesAsync(int methodologyId, CancellationToken ct) => throw new NotSupportedException();
+        public Task<IReadOnlyList<BindingFact>> ListBindingFactsAsync(int methodologyId, CancellationToken ct) => throw new NotSupportedException();
+        public Task<IReadOnlyList<TableMonthLink>> ListOutputMonthLinksAsync(IReadOnlyCollection<int> tableDefIds, IReadOnlyCollection<string> outputCodes, CancellationToken ct) => throw new NotSupportedException();
+        public Task<IReadOnlyList<BoundTable>> ListBoundTablesAsync(IReadOnlyCollection<int> tableDefIds, CancellationToken ct) => throw new NotSupportedException();
+        public Task<IReadOnlyList<BoundTemplateVersion>> ListCurrentTemplateVersionsAsync(IReadOnlyCollection<int> templateIds, CancellationToken ct) => throw new NotSupportedException();
         public Task<IReadOnlyDictionary<int, IReadOnlyList<string>>> ListColumnCodesAsync(IReadOnlyCollection<int> tableDefIds, CancellationToken ct) => throw new NotSupportedException();
         public Task<IReadOnlyList<int>> ListLiveTableDefIdsAsync(IReadOnlyCollection<int> tableDefIds, CancellationToken ct) => throw new NotSupportedException();
         public Task<IReadOnlyDictionary<string, string>> ListLookupRegistryCodesAsync(IReadOnlyCollection<int> tableDefIds, CancellationToken ct) => throw new NotSupportedException();

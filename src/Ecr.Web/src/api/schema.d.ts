@@ -12610,6 +12610,83 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/documents/{id}/sheets/{sheetDefId}/changes-since-submission": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What changed in a submitted sheet since its submission: totals (first page), then one entry per cell, the submitted value
+         *     against the present one, newest first. A sheet that is not submitted — an empty list.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description Period. */
+                    periodKey?: number;
+                    /** @description Copy of the sheet; without it — the original. */
+                    sheetCopyId?: number;
+                    /** @description Page size; `0` — 50, at most 100. */
+                    limit?: number;
+                    /** @description Cursor of the next page. */
+                    cursor?: string;
+                };
+                header?: never;
+                path: {
+                    /** @description Document. */
+                    id: number;
+                    /** @description Sheet. */
+                    sheetDefId: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ChangesSinceSubmissionPage"];
+                        "text/json": components["schemas"]["ChangesSinceSubmissionPage"];
+                        "text/plain": components["schemas"]["ChangesSinceSubmissionPage"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/documents/{id}/sheets/{sheetDefId}/copies": {
         parameters: {
             query?: never;
@@ -17142,6 +17219,132 @@ export interface paths {
                         "application/json": components["schemas"]["CalculationBindingDto"][];
                         "text/json": components["schemas"]["CalculationBindingDto"][];
                         "text/plain": components["schemas"]["CalculationBindingDto"][];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/methodologies/{id}/bindings/page": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Bindings in pages, for the screen: search, kind and template version. Permission `Calculation.View`. */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description Part of a table, column, output or condition. */
+                    search?: string;
+                    /** @description Kind, as in the summary; an unknown one is a 422. */
+                    state?: string;
+                    /** @description Only this template version. */
+                    templateVersionId?: number;
+                    /** @description Page size 1..500; 100 by default. */
+                    limit?: number;
+                    /** @description Cursor of the previous page. */
+                    cursor?: string;
+                };
+                header?: never;
+                path: {
+                    /** @description Methodology. */
+                    id: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["PagedResultOfBindingRowDto"];
+                        "text/json": components["schemas"]["PagedResultOfBindingRowDto"];
+                        "text/plain": components["schemas"]["PagedResultOfBindingRowDto"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/methodologies/{id}/bindings/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Bindings in short: the automatic part in numbers, exceptions and problems as lines. Permission `Calculation.View`. */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Methodology. */
+                    id: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["BindingSummaryDto"];
+                        "text/json": components["schemas"]["BindingSummaryDto"];
+                        "text/plain": components["schemas"]["BindingSummaryDto"];
                     };
                 };
                 /** @description Not Found */
@@ -42023,6 +42226,12 @@ export interface components {
             /** @description Причина; обов'язкова при відхиленні. */
             reason: null | string;
             /**
+             * @description `token` of `GET …/sheets/{sheetDefId}/changes-since-submission` the person had on the screen: numbers written after it
+             *     was read refuse the approval (`409 err.ECR-DOC-0409.changedSinceSeen` with `count`). Optional: without it the server
+             *     doesn't compare.
+             */
+            seenChanges?: null | string;
+            /**
              * Format: int64
              * @description RS: копія аркуша; `null` — оригінал.
              */
@@ -42365,6 +42574,94 @@ export interface components {
              * @description Довідник; `null` — відв'язати.
              */
             registryDefId: null | number;
+        };
+        /** @description Size of a group of bindings. */
+        BindingCountsDto: {
+            /**
+             * Format: int32
+             * @description Columns.
+             */
+            columns: number;
+            /**
+             * Format: int32
+             * @description Outputs.
+             */
+            outputs: number;
+            /**
+             * Format: int32
+             * @description Pairs of a table and an output; fewer than tables times outputs when not every table has every output.
+             */
+            pairs: number;
+            /**
+             * Format: int32
+             * @description Tables.
+             */
+            tables: number;
+        };
+        /** @description An exception or a problem of one kind. */
+        BindingIssueDto: {
+            /** @description Full counts. */
+            counts: components["schemas"]["BindingCountsDto"];
+            /** @description Months (1 to 12) without a link; empty for the other kinds. */
+            months: number[];
+            /** @description The first outputs. */
+            outputCodes: string[];
+            /** @description Kind. */
+            state: components["schemas"]["BindingState"];
+            /** @description Codes of the first tables; empty when the script names no table. */
+            tableCodes: string[];
+        };
+        /** @description A binding in the full list. */
+        BindingRowDto: {
+            /** @description Binding. */
+            binding: components["schemas"]["CalculationBindingDto"];
+            /** @description The template version published last. */
+            isCurrentVersion: boolean;
+            /** @description Kind. */
+            state: components["schemas"]["BindingState"];
+            /** @description Template code. */
+            templateCode: string;
+            /** @description Template version number. */
+            templateVersion: string;
+        };
+        /**
+         * @description How a binding, or a result without one, compares with what the program connects by itself.
+         * @enum {unknown}
+         */
+        BindingState: "Automatic" | "ColumnDeleted" | "OutputMissing" | "OutputWithoutColumn" | "NotConnected" | "MonthNotLinked" | "SwitchedOff" | "Condition" | "OtherTable" | "FormulaColumn" | "OtherName" | "NotCompared";
+        /** @description Bindings of a methodology in short: what is automatic, and only what is not in detail. */
+        BindingSummaryDto: {
+            /** @description Script version the bindings are compared with; null when the methodology has none. */
+            scriptVersion: null | string;
+            /** @description Template versions, the current ones first, then the newest. */
+            templateVersions: components["schemas"]["BindingTemplateVersionDto"][];
+            /**
+             * Format: int32
+             * @description All bindings of the methodology.
+             */
+            total: number;
+        };
+        /** @description Bindings of a methodology in one template version. */
+        BindingTemplateVersionDto: {
+            /** @description What the program connected by itself. */
+            automatic: components["schemas"]["BindingCountsDto"];
+            /** @description The version published last. */
+            isCurrent: boolean;
+            /** @description Exceptions and problems, equal ones of several tables as one. */
+            issues: components["schemas"]["BindingIssueDto"][];
+            /** @description Status of the version. */
+            status: components["schemas"]["TemplateVersionStatus"];
+            /** @description Template code. */
+            templateCode: string;
+            /** @description Template name. */
+            templateNameL10n: components["schemas"]["LocalizedText"];
+            /**
+             * Format: int32
+             * @description Template version.
+             */
+            templateVersionId: number;
+            /** @description Version number. */
+            version: string;
         };
         /** @description Перерахунок документа в черзі чи той, що виконується. */
         CalcActiveJobDto: {
@@ -44799,6 +45096,46 @@ export interface components {
             level: null | components["schemas"]["StreamEnforcement"];
             /** @description Причина; обов'язкова. */
             reason: null | string;
+        };
+        /** @description A page of what changed in a sheet since it was submitted. */
+        ChangesSinceSubmissionPage: {
+            /** @description Cells, the submitted value against the present one; newest first. */
+            items: components["schemas"]["SheetActivityItem"][];
+            /** @description Cursor of the next page; `null` — the end. */
+            nextCursor: null | string;
+            /**
+             * Format: date-time
+             * @description Moment of the submission; `null` — the sheet is not submitted, nothing to show.
+             */
+            submittedAt: null | string;
+            /** @description What the reader has seen; goes back with the approval. Only on the first page of a submitted sheet. */
+            token: null | string;
+            totals: null | components["schemas"]["ChangesSinceSubmissionTotals"];
+        };
+        /** @description How much changed in a sheet since it was submitted. */
+        ChangesSinceSubmissionTotals: {
+            /**
+             * Format: int32
+             * @description Cells whose value differs from the submitted one.
+             */
+            cells: number;
+            /** @description Only the newest changes have been counted: there may be more cells than Cells. */
+            moreCells: boolean;
+            /**
+             * Format: int32
+             * @description Changes of results of methodologies; they are not in the list, only counted.
+             */
+            resultChanges: number;
+            /**
+             * Format: int32
+             * @description New rows of the source; they are added when the sheet is returned to work.
+             */
+            rowsWaitToAdd: number;
+            /**
+             * Format: int32
+             * @description Rows the source has no more; they are removed when the sheet is returned to work.
+             */
+            rowsWaitToRemove: number;
         };
         /** @description Запит кратності приєднання. */
         CheckReportDatasetJoinRequest: {
@@ -52521,6 +52858,21 @@ export interface components {
          * @description Сторінка результатів. Ендпоінтів, що повертають «усе», не існує —
          *     перевіряється архітектурним тестом.
          */
+        PagedResultOfBindingRowDto: {
+            /** @description Елементи сторінки. */
+            items: components["schemas"]["BindingRowDto"][];
+            /** @description Курсор наступної сторінки; `null` — кінець. */
+            nextCursor: null | string;
+            /**
+             * Format: int32
+             * @description Загальна кількість; `null`, якщо підрахунок дорогий.
+             */
+            totalCount: null | number;
+        };
+        /**
+         * @description Сторінка результатів. Ендпоінтів, що повертають «усе», не існує —
+         *     перевіряється архітектурним тестом.
+         */
         PagedResultOfCellChangeView: {
             /** @description Елементи сторінки. */
             items: components["schemas"]["CellChangeView"][];
@@ -59800,6 +60152,8 @@ export interface components {
              * @description Лише правка: номер рядка на екрані (як int? CellChangeView.RowOrdinal).
              */
             rowOrdinal?: null | number;
+            /** @description Code of the source a value came from; `null` — not a value of a source. */
+            source?: null | string;
             /** @description Правка й рядок: код таблиці. */
             tableCode: null | string;
             tableNameL10n: null | components["schemas"]["LocalizedText"];

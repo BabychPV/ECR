@@ -76,6 +76,35 @@ public interface ICalculationBindingStore
     public Task<IReadOnlyDictionary<int, string>> ListBoundColumnCodesAsync(int methodologyId, CancellationToken ct);
 
     /// <summary>
+    /// ms-bindings-summary: all bindings of the methodology, switched-off ones included, with what the automatic rule needs to
+    /// know about the column. One command whatever the number of bindings.
+    /// </summary>
+    /// <param name="methodologyId">Methodology.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>Bindings by column and output.</returns>
+    public Task<IReadOnlyList<BindingFact>> ListBindingFactsAsync(int methodologyId, CancellationToken ct);
+
+    /// <summary>The named tables with their template version, removed ones included; one command.</summary>
+    /// <param name="tableDefIds">Tables.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public Task<IReadOnlyList<BoundTable>> ListBoundTablesAsync(IReadOnlyCollection<int> tableDefIds, CancellationToken ct);
+
+    /// <summary>
+    /// Links of the tables (<c>cfg.MonthInputAlias</c>) that say which column holds an output in a month: all links of the outputs and
+    /// all links of calculated columns. One command.
+    /// </summary>
+    /// <param name="tableDefIds">Tables.</param>
+    /// <param name="outputCodes">Outputs.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public Task<IReadOnlyList<TableMonthLink>> ListOutputMonthLinksAsync(
+        IReadOnlyCollection<int> tableDefIds, IReadOnlyCollection<string> outputCodes, CancellationToken ct);
+
+    /// <summary>The current version of each named template: the one published last, as for the tables a publication binds; one command.</summary>
+    /// <param name="templateIds">Templates.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public Task<IReadOnlyList<BoundTemplateVersion>> ListCurrentTemplateVersionsAsync(IReadOnlyCollection<int> templateIds, CancellationToken ct);
+
+    /// <summary>
     /// Коди колонок кожної з названих таблиць — для публікаційної перевірки
     /// «аргумент методології відповідає колонці таблиці, до якої вона
     /// прив'язана» (<c>ECR-CALC-0438</c>).
@@ -324,6 +353,62 @@ public sealed record BoundColumnRef(
     string Code,
     Ecr.Domain.Enums.CellDataType DataType,
     Ecr.Domain.ValueObjects.LocalizedText? Header = null);
+
+/// <summary>A binding with its column, as the automatic rule sees it.</summary>
+/// <param name="Id">Binding.</param>
+/// <param name="TableDefId">Table of the column.</param>
+/// <param name="ColumnDefId">Column.</param>
+/// <param name="ColumnCode">Column code.</param>
+/// <param name="DataType">Column type.</param>
+/// <param name="IsMonthColumn">Month column.</param>
+/// <param name="MonthNumber">Month of a month column.</param>
+/// <param name="IsColumnDeleted">The column was removed from the template.</param>
+/// <param name="OutputCode">Output of the methodology.</param>
+/// <param name="MatchJson">Row condition.</param>
+/// <param name="IsActive">Switched on.</param>
+public sealed record BindingFact(
+    int Id,
+    int TableDefId,
+    int ColumnDefId,
+    string ColumnCode,
+    Ecr.Domain.Enums.CellDataType DataType,
+    bool IsMonthColumn,
+    byte? MonthNumber,
+    bool IsColumnDeleted,
+    string OutputCode,
+    string MatchJson,
+    bool IsActive);
+
+/// <summary>A link of a template: which column of the table holds the name in the month.</summary>
+/// <param name="TableDefId">Table.</param>
+/// <param name="Link">Link.</param>
+public sealed record TableMonthLink(int TableDefId, Domain.Services.MonthLink Link);
+
+/// <summary>A bound table with its template version.</summary>
+/// <param name="TableDefId">Table.</param>
+/// <param name="Code">Table code.</param>
+/// <param name="NameL10n">Table name.</param>
+/// <param name="IsDeleted">The table or its sheet was removed from the template.</param>
+/// <param name="Version">Template version of the table.</param>
+public sealed record BoundTable(
+    int TableDefId, string Code, Ecr.Domain.ValueObjects.LocalizedText NameL10n, bool IsDeleted, BoundTemplateVersion Version);
+
+/// <summary>A template version, as the bindings page names it.</summary>
+/// <param name="Id">Template version.</param>
+/// <param name="TemplateId">Template.</param>
+/// <param name="TemplateCode">Template code.</param>
+/// <param name="TemplateNameL10n">Template name.</param>
+/// <param name="Version">Version number.</param>
+/// <param name="Status">Status.</param>
+/// <param name="PublishedAt">When it was published.</param>
+public sealed record BoundTemplateVersion(
+    int Id,
+    int TemplateId,
+    string TemplateCode,
+    Ecr.Domain.ValueObjects.LocalizedText TemplateNameL10n,
+    string Version,
+    Ecr.Domain.Enums.TemplateVersionStatus Status,
+    DateTime? PublishedAt);
 
 /// <summary>Активна прив'язка колонки до методології без опублікованої версії.</summary>
 /// <param name="MethodologyId">Методологія.</param>

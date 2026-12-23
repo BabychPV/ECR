@@ -3,6 +3,7 @@ using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Entities.Dictionaries;
 using Ecr.Domain.Enums;
+using Ecr.Domain.Services;
 using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
@@ -257,6 +258,7 @@ public sealed class MethodologyScriptAuthoringStoreTests(SqlServerFixture sql)
         string templateCode;
         string tableCode;
         int calculatedId;
+        int resultId;
 
         await using (var seed = builder.CreateContext())
         {
@@ -269,11 +271,15 @@ public sealed class MethodologyScriptAuthoringStoreTests(SqlServerFixture sql)
             // Колонка-результат і видалена колонка (її у відповіді бути не має).
             var calc = new ColumnDef(doc.TableDefId, EcrCode.Create($"CALC_{templateId}"), Name("calc"), 20, CellDataType.Calculated);
             var gone = new ColumnDef(doc.TableDefId, EcrCode.Create($"GONE_{templateId}"), Name("gone"), 21, CellDataType.Decimal);
-            seed.ColumnDefs.AddRange(calc, gone);
+            var result = new ColumnDef(doc.TableDefId, EcrCode.Create($"MAR_{templateId}"), Name("march"), 22, CellDataType.Calculated);
+            result.SetMonth(true, 3);
+            seed.ColumnDefs.AddRange(calc, gone, result);
             await seed.SaveChangesAsync();
             calculatedId = calc.Id;
+            resultId = result.Id;
             gone.SoftDelete(1, Now);
 
+            seed.MonthInputAliases.Add(new MonthInputAlias(doc.TableDefId, "OUT", 3, result.Id));
             seed.MonthInputAliases.Add(new MonthInputAlias(doc.TableDefId, "Hours", 1, doc.MonthColumnDefIds[0]));
             seed.MonthInputAliases.Add(new MonthInputAlias(doc.TableDefId, "Hours", 2, doc.MonthColumnDefIds[1]));
 
@@ -290,14 +296,28 @@ public sealed class MethodologyScriptAuthoringStoreTests(SqlServerFixture sql)
         Assert.Equal(doc.TableDefId, one.TableDefId);
         Assert.Equal(doc.TemplateVersionId, one.TemplateVersionId);
         Assert.Equal(templateCode, one.TemplateCode);
-        Assert.Equal(["Hours"], one.MonthAliases);
+        Assert.Equal(["Hours", "OUT"], one.MonthAliases.Order(StringComparer.Ordinal));
+        Assert.Contains(new MonthLink("OUT", 3, resultId), one.MonthLinks);
+        Assert.Equal(3, one.MonthLinks.Count);
+
+        // The link of a result column always counts, the links of entered columns only when an output has their name.
+        var links = new CalculationBindingStore(read);
+        Assert.Equal(
+            new TableMonthLink(doc.TableDefId, new MonthLink("OUT", 3, resultId)),
+            Assert.Single(await links.ListOutputMonthLinksAsync([doc.TableDefId], [], default)));
+        Assert.Equal(3, (await links.ListOutputMonthLinksAsync([doc.TableDefId], ["hours"], default)).Count);
         Assert.DoesNotContain(one.Columns, c => c.Code.StartsWith("GONE_", StringComparison.Ordinal));
 
-        var calculated = Assert.Single(one.Columns, c => c.DataType == CellDataType.Calculated);
+        var calculated = Assert.Single(one.Columns, c => c.DataType == CellDataType.Calculated && !c.IsMonthColumn);
         Assert.Equal(calculatedId, calculated.Id);
 
         var month = Assert.Single(one.Columns, c => c.IsMonthColumn && c.MonthNumber == 2);
         Assert.Equal(doc.MonthColumnDefIds[1], month.Id);
+
+        // Several codes at once give the same table; an unknown code gives nothing.
+        var several = Assert.Single(await store.FindLiveTablesByCodesAsync([tableCode, "NO_SUCH_TABLE"], default));
+        Assert.Equal((one.TableDefId, one.TemplateVersionId), (several.TableDefId, several.TemplateVersionId));
+        Assert.Equal(one.Columns, several.Columns);
 
         Assert.Single(await store.FindLiveTablesByCodeAsync(tableCode, templateCode, default));
         Assert.Empty(await store.FindLiveTablesByCodeAsync(tableCode, "NO_SUCH_TEMPLATE", default));

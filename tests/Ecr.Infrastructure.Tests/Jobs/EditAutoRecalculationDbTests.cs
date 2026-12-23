@@ -294,7 +294,21 @@ public sealed class EditAutoRecalculationDbTests(SqlServerFixture sql) : DbJobQu
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task M6_правка_місячної_колонки_яку_читають_за_інший_місяць_будить_рік(bool otherMonths)
+    public Task M6_правка_місячної_колонки_яку_читають_за_інший_місяць_будить_рік(bool otherMonths)
+        => EditOfMonthColumnAsync("QTY_M01", link: null, otherMonths, otherMonths ? 3 : 1);
+
+    /// <summary>
+    /// ms-bindings-month-metadata: which name the edited month column belongs to is told by the link of the template, not by its code.
+    /// A column of another scheme wakes the months that read it, a column linked to another name does not wake the readers of its code.
+    /// </summary>
+    [Theory]
+    [Trait("Requirement", "ms-bindings-month-metadata")]
+    [InlineData("JAN_QTY", "QTY", 3)]
+    [InlineData("QTY_M01", "OTHER", 1)]
+    public Task An_edit_wakes_the_months_that_read_the_linked_name(string code, string link, int expected)
+        => EditOfMonthColumnAsync(code, link, otherMonths: true, expected);
+
+    private async Task EditOfMonthColumnAsync(string code, string? link, bool otherMonths, int expected)
     {
         var builder = new TestDocumentBuilder(Sql.ConnectionString);
         var doc = await builder.BuildAsync(periodKey: 202601);
@@ -310,14 +324,22 @@ public sealed class EditAutoRecalculationDbTests(SqlServerFixture sql) : DbJobQu
             await db.SaveChangesAsync();
         }
 
-        var column = new ColumnDef(doc.TableDefId, EcrCode.Create("QTY_M01"),
+        var column = new ColumnDef(doc.TableDefId, EcrCode.Create(code),
             new LocalizedText(new Dictionary<string, string> { ["en"] = "q" }), 1, CellDataType.Decimal);
         column.SetMonth(true, 1);
         typeof(Ecr.Domain.Abstractions.Entity<int>).GetProperty("Id")!.SetValue(column, monthColumn);
         var metadata = Substitute.For<IMetadataCache>();
         metadata.GetAsync(doc.TemplateVersionId, Arg.Any<CancellationToken>()).Returns(new TemplateVersionSnapshot(
             doc.TemplateVersionId, 0, [], new Dictionary<int, ColumnDef> { [monthColumn] = column },
-            new Dictionary<(int, string), RowDef>()));
+            new Dictionary<(int, string), RowDef>())
+        {
+            MonthInputAliases = link is null
+                ? new Dictionary<(int TableDefId, int MonthNumber), IReadOnlyList<MonthInputAlias>>()
+                : new Dictionary<(int TableDefId, int MonthNumber), IReadOnlyList<MonthInputAlias>>
+                {
+                    [(doc.TableDefId, 1)] = [new MonthInputAlias(doc.TableDefId, link, 1, monthColumn)],
+                },
+        });
         var layouts = Substitute.For<ITemplateLayoutRegistry>();
         layouts.HasAny.Returns(true);
         layouts.IsYearVersion(doc.TemplateVersionId).Returns(true);
@@ -329,7 +351,7 @@ public sealed class EditAutoRecalculationDbTests(SqlServerFixture sql) : DbJobQu
             var enqueued = await new EditAutoRecalculation(db, trigger, metadata: metadata, layouts: layouts).OnEditedAsync(
                 doc.DocumentId, [202601], new HashSet<int> { doc.TemplateVersionId },
                 new Dictionary<int, IReadOnlySet<int>> { [202601] = new HashSet<int> { monthColumn } }, CancellationToken.None);
-            Assert.Equal(otherMonths ? 3 : 1, enqueued);
+            Assert.Equal(expected, enqueued);
         }
     }
 

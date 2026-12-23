@@ -775,7 +775,7 @@ public sealed class GetTableSliceHandler(
 
         // ✎ C-1 (D-475): позначки помилок формул — лише коли екземпляр їх має (прапорець із запиту екземпляра).
         var calcErrors = instance.HasFormulaErrors && formulaErrors is not null
-            ? await CalcErrorsAsync(tableInstanceId, instance.PeriodKey, mask, readable, snapshot, ct)
+            ? await CalcErrorsAsync(documentId, tableInstanceId, instance.PeriodKey, mask, anyPeriodScope, snapshot, ct)
                 .ConfigureAwait(false)
             : null;
 
@@ -824,13 +824,38 @@ public sealed class GetTableSliceHandler(
     /// таблицю й колонку (S6). ОДИН запит, лише з прапорцем екземпляра.
     /// </summary>
     private async Task<IReadOnlyDictionary<string, CellCalcErrorDto>?> CalcErrorsAsync(
-        long tableInstanceId, int periodKey, SliceCellMask mask,
-        DocumentReadScope readable, Domain.Entities.Configuration.TemplateVersionSnapshot snapshot, CancellationToken ct)
+        long documentId, long tableInstanceId, int periodKey, SliceCellMask mask,
+        DocumentReadScope anyPeriod, Domain.Entities.Configuration.TemplateVersionSnapshot snapshot, CancellationToken ct)
     {
         var rows = await formulaErrors!
             .ReadInstancesAsync([tableInstanceId], new Domain.ValueObjects.PeriodKey(periodKey), ct)
             .ConfigureAwait(false);
         var result = new Dictionary<string, CellCalcErrorDto>(StringComparer.Ordinal);
+
+        // The source of a mark lies in its own period (Q-17: and its column in its own month), as in the list of calculation issues.
+        var scopes = new Dictionary<int, DocumentReadScope>();
+        async Task<DocumentReadScope> InAsync(int period)
+        {
+            if (!scopes.TryGetValue(period, out var scope))
+            {
+                scopes[period] = scope = await MonthOwnerReadScope
+                    .InPeriodAsync(monthRouter, metadata, documentId, new Domain.ValueObjects.PeriodKey(period), anyPeriod, ct)
+                    .ConfigureAwait(false);
+            }
+
+            return scope;
+        }
+
+        if (monthRouter is not null && anyPeriod.DependsOnPeriod)
+        {
+            // The version of every source month in one statement, not one statement per month.
+            int[] sources = [.. rows
+                .Where(r => r.Kind == Domain.Entities.Calculations.FormulaError.BlockedKind)
+                .Select(r => r.SourcePeriodKey ?? periodKey)
+                .Distinct()];
+            await monthRouter.PrimeDocumentsAsync(documentId, sources, ct).ConfigureAwait(false);
+        }
+
         foreach (var row in rows)
         {
             if (mask.KeyOf(row.TableRowId, row.ColumnDefId) is not { } cell)
@@ -841,6 +866,7 @@ public sealed class GetTableSliceHandler(
             FormulaErrorSourceDto? source = null;
             if (row.Kind == Domain.Entities.Calculations.FormulaError.BlockedKind
                 && row.SourceTableDefId is { } sourceTableId && row.SourceColumnDefId is { } sourceColumnId
+                && await InAsync(row.SourcePeriodKey ?? periodKey).ConfigureAwait(false) is var readable
                 && readable.CanReadTable(sourceTableId) && readable.CanReadColumn(sourceColumnId)
                 && snapshot.Sheets.SelectMany(s => s.Tables).FirstOrDefault(t => t.Id == sourceTableId) is { } sourceTable
                 && sourceTable.Columns.FirstOrDefault(c => c.Id == sourceColumnId) is { } sourceColumn)

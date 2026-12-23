@@ -55,6 +55,12 @@ public sealed record TemplateVersionSnapshot(
         = new Dictionary<(int TableDefId, int MonthNumber), IReadOnlyList<MonthInputAlias>>();
 
     /// <summary>
+    /// ms-bindings-month-metadata: how the month columns are named that the version does not link; set by the metadata cache from the
+    /// setting. It travels with the structure, so nobody who has a snapshot can forget it (<see cref="Services.MonthColumnNames"/>).
+    /// </summary>
+    public Services.MonthColumnCodes MonthCodes { get; init; } = Services.MonthColumnCodes.Default;
+
+    /// <summary>
     /// ✎ B75: версія без подання й затвердження (<c>WorkflowMode.None</c>). Їде проєкцією в запиті аркушів (нового
     /// звернення не додає); режим міняється лише в чернетці, і <c>SetTemplateWorkflowModeHandler</c> скидає знімок.
     /// </summary>

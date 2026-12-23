@@ -254,6 +254,15 @@ public sealed class DocumentReadScope
     /// <summary>Чи враховано в межах надання учасника документа (D-443).</summary>
     public bool HasParticipation => _grants.Count > 0;
 
+    /// <summary>
+    /// Whether these limits can differ between periods: a role limited to months or sheets, a grant to a participant, a project
+    /// where the owner decides. <c>false</c> - every period has the same limits, so whose month a column belongs to changes nothing.
+    /// </summary>
+    public bool DependsOnPeriod
+        => _grants.Count > 0
+           || _profile.IsOwnerScoped(_projectId)
+           || (_profile.Scoped.TryGetValue(_projectId, out var scoped) && scoped.Narrowed.Count > 0);
+
     /// <summary>Ті самі межі, але про дані конкретного періоду (D-214).</summary>
     /// <param name="period">Період, про дані якого питають.</param>
     /// <returns>Нові межі; ці лишаються незмінними.</returns>

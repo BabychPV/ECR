@@ -449,7 +449,8 @@ internal sealed class CalculationRejectionReasons(
                         continue;
                     }
 
-                    if (OtherMonth(column) || (onlyEmpty && TextOf(column).Length > 0))
+                    // ms-bindings-month-metadata: a result of another methodology is calculated, nobody can fill it.
+                    if (column.DataType == CellDataType.Calculated || OtherMonth(column) || (onlyEmpty && TextOf(column).Length > 0))
                     {
                         continue;
                     }

@@ -1004,7 +1004,7 @@ public sealed partial class PatchCellsHandler
 
             // C-3: стан — копії, коли екземпляр належить копії аркуша.
             var status = statuses[(context.Table.SheetDefId, context.Instance.SheetCopyId)];
-            Blamed(item.Id, () => CheckSheetStatus(status, item.Planned));
+            Blamed(item.Id, () => CheckSheetStatus(status, item.Planned, context.Profile));
         }
 
         // ✎ P2-A: стани аркушів періодів місячних колонок — під їхніми блокуваннями, за зростанням (див.
@@ -1015,7 +1015,7 @@ public sealed partial class PatchCellsHandler
             {
                 await EnsureColumnPeriodsEditableAsync(
                         item.Context.Instance.DocumentId, item.Context.Table.SheetDefId, item.Context.ColumnPeriods,
-                        item.Planned, ct, item.Context.AnnualPeriods, item.Context.AnnualTextOnly,
+                        item.Planned, item.Context.Profile, ct, item.Context.AnnualPeriods, item.Context.AnnualTextOnly,
                         dependentInputWritten: item.Context.DependentInputWritten,
                         readerSheets: item.Context.DependentReaderSheets,
                         approvedBeforeRow: item.Context.ApprovedBeforeRows)

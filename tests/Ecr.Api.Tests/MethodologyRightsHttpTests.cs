@@ -78,6 +78,8 @@ public sealed class MethodologyRightsHttpTests(SqlServerFixture sql)
         new("GET required-inputs", HttpMethod.Get, "/api/v1/methodologies/{m}/versions/{v}/required-inputs", null, "Calculation.View"),
         new("GET tests", HttpMethod.Get, "/api/v1/methodologies/{m}/versions/{v}/tests", null, "Calculation.View"),
         new("GET bindings", HttpMethod.Get, "/api/v1/methodologies/{m}/bindings", null, "Calculation.View"),
+        new("GET bindings page", HttpMethod.Get, "/api/v1/methodologies/{m}/bindings/page", null, "Calculation.View"),
+        new("GET bindings summary", HttpMethod.Get, "/api/v1/methodologies/{m}/bindings/summary", null, "Calculation.View"),
         new("POST simulate", HttpMethod.Post, "/api/v1/methodologies/{m}/simulate",
             new { methodologyVersionId = 0, periodKey = 202601 }, "Calculation.View"),
     ];

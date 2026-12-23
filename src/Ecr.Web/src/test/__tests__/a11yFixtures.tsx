@@ -724,6 +724,37 @@ export const MethodologyCoverageFixture = {
   ],
 };
 
+/** Bindings of a methodology in short: a problem, an exception and an earlier version, so that both badges are scanned. */
+const BindingSummaryFixture = {
+  scriptVersion: 'V1',
+  total: 9,
+  templateVersions: [
+    {
+      templateVersionId: 4,
+      templateCode: 'PLANT',
+      templateNameL10n: { values: { en: 'Plant' } },
+      version: '1.4',
+      status: 'Published',
+      isCurrent: true,
+      automatic: { tables: 2, outputs: 2, pairs: 4, columns: 4 },
+      issues: [
+        { state: 'OutputWithoutColumn', tableCodes: ['T1'], outputCodes: ['CO2'], counts: { tables: 1, outputs: 1, pairs: 1, columns: 0 }, months: [] },
+        { state: 'Condition', tableCodes: ['T2'], outputCodes: ['NOX'], counts: { tables: 1, outputs: 1, pairs: 1, columns: 1 }, months: [] },
+      ],
+    },
+    {
+      templateVersionId: 3,
+      templateCode: 'PLANT',
+      templateNameL10n: { values: { en: 'Plant' } },
+      version: '1.3',
+      status: 'Deprecated',
+      isCurrent: false,
+      automatic: { tables: 2, outputs: 2, pairs: 4, columns: 4 },
+      issues: [],
+    },
+  ],
+};
+
 export function emptyBodyFor(url: string): unknown {
   if (url.includes('/campaign/documents')) return CampaignDocumentsFixture;
 
@@ -977,6 +1008,7 @@ export function emptyBodyFor(url: string): unknown {
   // ⚠ Версії методології — чернетка-скрипт і формульна історія: без них `MethodologyVersionsPage` показує лише
   // «немає версії-скрипта».
   if (/\/methodologies\/\d+\/versions$/.test(url)) return MethodologyVersionsFixture;
+  if (/\/methodologies\/\d+\/bindings\/summary$/.test(url)) return BindingSummaryFixture;
 
 
   if (/\/versions\/\d+\/coverage$/.test(url)) return MethodologyCoverageFixture;
