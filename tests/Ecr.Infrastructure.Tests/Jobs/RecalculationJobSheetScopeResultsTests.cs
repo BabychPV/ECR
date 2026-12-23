@@ -257,6 +257,45 @@ public sealed class RecalculationJobSheetScopeResultsTests(SqlServerFixture sql)
     }
 
     /// <summary>
+    /// R4: a binding switched off after the approval must not take the results of the approved sheet with it. The run that comes next
+    /// carries them over by the methodologies of the approval; without that they would be gone for good, not only from the screen.
+    /// </summary>
+    /// <remarks>Mutation: <c>methodologiesOf</c> of the present bindings only - B is gone after the first run.</remarks>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_binding_switched_off_later_does_not_take_the_results_of_an_approved_sheet(bool sharedMethodology)
+    {
+        var arranged = await ArrangeAsync(submitSecondSheet: false, sharedMethodology: sharedMethodology);
+        await RunJobAsync(arranged, SheetRequest(arranged, sheetDefId: null), label: 1_000m, stampTables: true);
+        var before = await ShapeAsync(arranged);
+
+        await SubmitSecondSheetAsync(arranged);
+        await using (var db = arranged.Builder.CreateContext())
+        {
+            await using var tx = await db.Database.BeginTransactionAsync();
+            var content = await new ApprovedContentStore(db).CaptureAsync(arranged.SecondSheetId, CancellationToken.None);
+            var state = await db.ApprovalStates.SingleAsync(
+                a => a.DocumentId == arranged.Document.DocumentId && a.SheetDefId == arranged.SecondSheetId);
+            state.HoldApprovedContent(content.BindingSetId, content.RowMark);
+            await db.SaveChangesAsync();
+            await db.Database.ExecuteSqlAsync(
+                $"UPDATE b SET b.IsActive = 0 FROM cfg.CalculationBinding b JOIN cfg.TableDef t ON t.Id = b.TableDefId WHERE t.SheetDefId = {arranged.SecondSheetId}");
+            await tx.CommitAsync();
+        }
+
+        await RunJobAsync(arranged, SheetRequest(arranged, sheetDefId: null), label: 2_000m, stampTables: true);
+        await RunJobAsync(arranged, SheetRequest(arranged, sheetDefId: null), label: 3_000m, stampTables: true);
+
+        // The open sheet has the numbers of the last run, the approved one those of the run before the approval.
+        List<string> expected = [.. before];
+        expected[expected.IndexOf("A|1001")] = "A|3001";
+        Assert.Equal(expected.Order(StringComparer.Ordinal), (await ShapeAsync(arranged)).Order(StringComparer.Ordinal));
+    }
+
+    /// <summary>
     /// D-557, шлях legacy: результати до D-401 не мають <c>TableInstanceId</c> (NULL) — затверджений екземпляр у такому
     /// документі не відрізнити за результатами, тож він лишається за старим правилом (рахується), а не губить числа
     /// (перенос за екземплярами нічого б не знайшов).
