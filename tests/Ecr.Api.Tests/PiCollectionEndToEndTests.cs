@@ -219,13 +219,34 @@ public sealed class PiCollectionEndToEndTests(SqlServerFixture sql)
             Assert.Contains("DocumentSubmitted", body, StringComparison.Ordinal);
             Assert.Equal(8m, await stand.CellAsync(stand.ColumnA));
 
-            // Approved: frozen - a new PI value does not reach the cell, no new run.
-            await stand.ApproveSheetAsync();
+            // The person who approves sees the submitted value, the present one and the source.
+            var seen = await stand.ChangesSinceSubmissionAsync();
+            var change = seen.Items.Single(i => i.ColumnDefId == stand.ColumnA);
+            Assert.Equal((4m, 8m), (decimal.Parse(change.OldValue!, CultureInfo.InvariantCulture), decimal.Parse(change.NewValue!, CultureInfo.InvariantCulture)));
+            Assert.Equal(stand.SourceCode, change.Source);
+            Assert.Equal(seen.CellCount, seen.Items.Count);
+
+            // Another value arrives between the list and the click: refused, with how many, and the sheet stays submitted.
+            pi.Set(Flow, Mid.AddHours(6), 7.5m);
+            await stand.CollectAsync(From, To);
+            var stale = await stand.ApproveAsync(seen.Token);
+            var refusal = await stale.Content.ReadAsStringAsync();
+            Assert.Equal(HttpStatusCode.Conflict, stale.StatusCode);
+            Assert.Contains("err.ECR-DOC-0409.changedSinceSeen", refusal, StringComparison.Ordinal);
+            Assert.Equal(DocumentStatus.Submitted, await stand.SheetStatusAsync());
+
+            // Read again: approved. From then on frozen - a new PI value does not reach the cell, no new run.
+            var again = await stand.ChangesSinceSubmissionAsync();
+            Assert.NotEqual(seen.Token, again.Token);
+            var approved = await stand.ApproveAsync(again.Token);
+            Assert.True(approved.IsSuccessStatusCode, await approved.Content.ReadAsStringAsync());
+            var last = await stand.EmissionAsync();
             pi.Set(Flow, Mid.AddHours(6), 9.5m);
             await stand.CollectAsync(From, To);
 
-            Assert.Equal(8m, await stand.CellAsync(stand.ColumnA));
-            Assert.Equal(refreshed.RunId, (await stand.EmissionAsync()).RunId);
+            Assert.Equal(9m, await stand.CellAsync(stand.ColumnA));
+            Assert.Equal(last.RunId, (await stand.EmissionAsync()).RunId);
+            Assert.Null((await stand.ChangesSinceSubmissionAsync()).Token);
         }
         finally
         {
@@ -736,7 +757,7 @@ public sealed class PiCollectionEndToEndTests(SqlServerFixture sql)
 
             userId = user.Id;
             db.RoleAssignments.Add(new RoleAssignment(role.Id, user.Id, null));
-            db.ResourceGrants.Add(new ResourceGrant(role.Id, ResourceKind.Project, doc.ProjectId, GrantLevel.Submit));
+            db.ResourceGrants.Add(new ResourceGrant(role.Id, ResourceKind.Project, doc.ProjectId, GrantLevel.Approve));
             await db.SaveChangesAsync();
         }
 
@@ -1076,6 +1097,19 @@ public sealed class PiCollectionEndToEndTests(SqlServerFixture sql)
                 .Select(s => s.Status)
                 .SingleAsync();
         }
+
+        /// <summary>The list the person who approves reads.</summary>
+        public async Task<Ecr.Application.Audit.ChangesSinceSubmissionPage> ChangesSinceSubmissionAsync()
+            => (await client.GetFromJsonAsync<Ecr.Application.Audit.ChangesSinceSubmissionPage>(
+                new Uri(
+                    $"/api/v1/documents/{doc.DocumentId}/sheets/{doc.SheetDefId}/changes-since-submission?periodKey={doc.PeriodKey.Value}",
+                    UriKind.Relative)))!;
+
+        /// <summary>The approval of a person who read the list with this token.</summary>
+        public Task<HttpResponseMessage> ApproveAsync(string? seenChanges)
+            => client.PostAsJsonAsync(
+                new Uri($"/api/v1/documents/{doc.DocumentId}/approve", UriKind.Relative),
+                new { doc.SheetDefId, PeriodKey = doc.PeriodKey.Value, Approved = true, SeenChanges = seenChanges });
 
         /// <summary>Code of the source of the stand.</summary>
         public string SourceCode { get; private set; } = string.Empty;
