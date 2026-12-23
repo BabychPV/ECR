@@ -154,6 +154,7 @@ told|src/Ecr.Application/Workflow/SubmitSheetHandler.cs|Take(MaxRequiredInputMes
 told|src/Ecr.Infrastructure/Integration/PiAfNaeReader.cs|loop<MaxDepth|1|the listing is marked as incomplete
 told|src/Ecr.Infrastructure/Jobs/CalculationConsistencyChecks.cs|Take(MaxRowFindingsPerDocumentPeriod)|1|findings named one by one; the rest is one finding with a number
 told|src/Ecr.Infrastructure/Jobs/DatasetRangeCheckJob.cs|Take(MaxRowsPerDataset)|1|rows of a data set in the journal; marked as cut
+told|src/Ecr.Infrastructure/Jobs/ExcelImportJob.cs|Take(JobProgressMessageCodec.MaxEncodedLength)|1|the answer has the total or a sign that it is cut
 told|src/Ecr.Infrastructure/Jobs/FlertCompositionSyncJob.cs|Take(FlertCompositionSyncJob.MaxListedIssues)|1|examples in a message with the number
 told|src/Ecr.Infrastructure/Jobs/PeriodStateJob.cs|Take(MaxDetailItems)|2|items kept in the details; the number is separate
 told|src/Ecr.Infrastructure/Jobs/RecalculationJob.cs|Take(NoMatchingRuleRowsShown)|4|row numbers named in a message that carries the full count
