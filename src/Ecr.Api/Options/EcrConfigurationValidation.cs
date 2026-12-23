@@ -240,6 +240,7 @@ public static partial class EcrConfigurationValidation
         "Security:Csp:ReportOnly",
         "Security:Csp:Enforce",
         "Health:WarmupOnStart",
+        Ecr.Api.Startup.StartupSequence.SeedOnlyKey, // Seed and exit: no background jobs, no requests (setup-dev-db.ps1 -Upgrade).
         Infrastructure.Jobs.EditPathWarmer.EnabledKey,
         Infrastructure.Jobs.FirstEditWarmer.EnabledKey,
         Infrastructure.Jobs.DocumentOpenWarmer.EnabledKey,
