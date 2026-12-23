@@ -3,6 +3,7 @@ using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
 using Microsoft.Data.SqlClient;
+using Microsoft.EntityFrameworkCore;
 using Xunit;
 
 namespace Ecr.Infrastructure.Tests.Persistence;
@@ -107,6 +108,107 @@ public sealed class CellWriteLockOrderTests(SqlServerFixture sql)
         await Task.WhenAll(Task.Run(() => Writer(false, 1000)), Task.Run(() => Writer(true, 2000)));
 
         Assert.Equal(0, deadlocks);
+    }
+
+    /// <summary>
+    /// The write of calculated numbers also updates the rows of the table instances (<see cref="CellChangeSet.TouchesInstance"/>). An
+    /// edit, a formula write and a cascade write other columns of the SAME three instances, each with its sets in another order: no
+    /// cell keeps them apart, so only the order of the instance rows (period, then id) does.
+    /// </summary>
+    /// <remarks>MUTATION: without <c>OrderBy(g => g.Key)</c> in <c>TouchInstancesAsync</c> the two calculated writes lock in opposite order - red.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "fx-source-state-misses-computed-cell")]
+    public async Task An_edit_a_formula_write_and_a_cascade_on_the_same_instances_do_not_deadlock()
+    {
+        const int rounds = 20;
+        const int batches = 10;
+        var ct = CancellationToken.None;
+        var fx = await BuildAsync(rowCount: 4, ct);
+        TestPeriodInstance[] forward = [fx.P1, fx.P2, fx.P3];
+        TestPeriodInstance[] backward = [fx.P3, fx.P2, fx.P1];
+        var before = await InstanceVersionsAsync();
+        var victims = 0;
+
+        for (var round = 0; round < rounds; round++)
+        {
+            using var together = new Barrier(3);
+            await Task.WhenAll(
+                Writer(together, forward, column: 0, calculated: false, round),
+                Writer(together, forward, column: 1, calculated: true, round),
+                Writer(together, backward, column: 2, calculated: true, round));
+        }
+
+        Assert.Equal(0, victims);
+
+        // The instance rows were really written, all three of them.
+        var after = await InstanceVersionsAsync();
+        Assert.Equal(3, after.Count);
+        Assert.All(after, pair => Assert.NotEqual(before[pair.Key], pair.Value));
+
+        // Nothing of the last round is lost.
+        await using var db = fx.Builder.CreateContext();
+        const decimal last = ((rounds - 1) * batches) + batches - 1;
+        foreach (var instance in forward)
+        {
+            var values = await db.CellValues.AsNoTracking()
+                .Where(c => c.PeriodKeyValue == instance.PeriodKey.Value && instance.RowIds.Contains(c.TableRowId))
+                .Select(c => c.ValueNumeric)
+                .ToListAsync(ct);
+            Assert.Equal(instance.RowIds.Count * 3, values.Count(v => v == last));
+        }
+
+        Task Writer(Barrier together, TestPeriodInstance[] order, int column, bool calculated, int round) => Task.Factory.StartNew(
+            async () =>
+            {
+                await using var context = fx.Builder.CreateContext();
+                var store = new NormalizedCellStore(context);
+                together.SignalAndWait(TimeSpan.FromSeconds(30));
+                for (var i = 0; i < batches; i++)
+                {
+                    var value = (round * batches) + i;
+                    try
+                    {
+                        await store.ApplyBatchAsync([.. order.Select(p => Column(p, column, calculated, value))], ct);
+                    }
+                    catch (SqlException ex) when (ex.Number == 1205)
+                    {
+                        Interlocked.Increment(ref victims);
+                    }
+                }
+            },
+            ct, TaskCreationOptions.LongRunning, TaskScheduler.Default).Unwrap();
+
+        // As the writers of the product: an edit touches its rows, a calculated write the instance.
+        CellChangeSet Column(TestPeriodInstance instance, int column, bool calculated, decimal value) => new(
+            instance.TableInstanceId,
+            [.. instance.RowIds.Select(r => new CellRecord(
+                new CellAddress(instance.PeriodKey, r, fx.Doc.ColumnDefIds[column]), fx.Doc.TableDefId, new CellValueData { ValueNumeric = value }))],
+            [],
+            calculated ? [] : [.. instance.RowIds],
+            ChangedByUserId: 1,
+            IsLateEdit: false)
+        {
+            TouchesInstance = calculated,
+        };
+
+        async Task<Dictionary<long, string>> InstanceVersionsAsync()
+        {
+            await using var connection = new SqlConnection(sql.ConnectionString);
+            await connection.OpenAsync(ct);
+            await using var command = connection.CreateCommand();
+            command.CommandText = "SELECT Id, CAST(RowVersion AS bigint) FROM doc.TableInstance WHERE DocumentId = @d;";
+            command.Parameters.AddWithValue("@d", fx.Doc.DocumentId);
+            await using var reader = await command.ExecuteReaderAsync(ct);
+            var versions = new Dictionary<long, string>();
+            while (await reader.ReadAsync(ct))
+            {
+                versions[reader.GetInt64(0)] = reader.GetInt64(1).ToString(System.Globalization.CultureInfo.InvariantCulture);
+            }
+
+            return versions;
+        }
     }
 
     private async Task<Fixture> BuildAsync(int rowCount, CancellationToken ct)
