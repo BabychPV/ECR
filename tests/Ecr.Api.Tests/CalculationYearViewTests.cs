@@ -317,7 +317,7 @@ public sealed class CalculationYearViewTests(SqlServerFixture sql)
         Assert.True(year.Status == HttpStatusCode.OK, $"{year.Status}: {year.Body}\n{app.ErrorsText}");
 
         var months = Values(Row(year, s.DynKey, s.OutHidden).Row);
-        Assert.Equal(approved ? null : 3m, months[0]);
+        Assert.Equal(approved ? (decimal?)null : 3m, months[0]);
         Assert.Equal(5m, months[1]);
     }
 

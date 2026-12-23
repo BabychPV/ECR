@@ -627,7 +627,7 @@ public sealed class ServiceAccountLeastPrivilegeTests(ServiceAccountLeastPrivile
         {
             await using var tx = await db.Database.BeginTransactionAsync();
             var content = await new ApprovedContentStore(db).CaptureAsync(doc.SheetDefId, CancellationToken.None);
-            var state = new ApprovalState(doc.DocumentId, doc.SheetDefId, doc.PeriodKey);
+            var state = new ApprovalState(doc.DocumentId, doc.SheetDefId, doc.PeriodKey.Value);
             state.Submit(UserId, Now);
             state.Approve(UserId, Now);
             state.HoldApprovedContent(content.BindingSetId, content.RowMark);

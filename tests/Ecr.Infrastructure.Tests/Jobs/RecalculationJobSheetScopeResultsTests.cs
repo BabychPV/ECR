@@ -326,7 +326,8 @@ public sealed class RecalculationJobSheetScopeResultsTests(SqlServerFixture sql)
         await RunJobAsync(arranged, SheetRequest(arranged, sheetDefId: null), label: 2_000m, stampTables: true);
         await RunJobAsync(arranged, SheetRequest(arranged, sheetDefId: null), label: 3_000m, stampTables: true);
 
-        Assert.Equal(approved ? ["A|1001", "B|1001"] : ["B|3001"], await ShapeAsync(arranged));
+        List<string> expected = approved ? ["A|1001", "B|1001"] : ["B|3001"];
+        Assert.Equal(expected, await ShapeAsync(arranged));
         if (approved)
         {
             await using var db = arranged.Builder.CreateContext();

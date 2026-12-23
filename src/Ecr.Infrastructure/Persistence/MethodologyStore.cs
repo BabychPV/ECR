@@ -1362,10 +1362,15 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
             return new ResultBindings([], [.. approved.Select(a => new ApprovedTableBindings(a.PeriodKey, a.SheetCopyId, a.TableDefId, []))]);
         }
 
-        var byMethodology = withVersions ? await VersionsOfAsync(methodologyIds, ct).ConfigureAwait(false) : null;
-        var versions = methodologyIds.ToDictionary(m => m, m => (IReadOnlyList<int>)(byMethodology is null ? [] : [.. byMethodology[m]]));
+        var versions = new Dictionary<int, IReadOnlyList<int>>();
+        if (withVersions)
+        {
+            var byMethodology = await VersionsOfAsync(methodologyIds, ct).ConfigureAwait(false);
+            versions = methodologyIds.ToDictionary(m => m, m => (IReadOnlyList<int>)[.. byMethodology[m]]);
+        }
+
         ColumnResultBinding Full(ApprovedSetItem b)
-            => new(b.TableDefId, b.ColumnDefId, b.MethodologyId, b.OutputCode, b.MatchJson, versions[b.MethodologyId]);
+            => new(b.TableDefId, b.ColumnDefId, b.MethodologyId, b.OutputCode, b.MatchJson, versions.GetValueOrDefault(b.MethodologyId) ?? []);
 
         return new ResultBindings(
             [.. live.Select(Full)],

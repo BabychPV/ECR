@@ -22,7 +22,7 @@ public static class ApprovedMonths
         await using var db = sql.CreateContext();
         await using var tx = await db.Database.BeginTransactionAsync().ConfigureAwait(false);
         var content = await new ApprovedContentStore(db).CaptureAsync(sheetDefId, CancellationToken.None).ConfigureAwait(false);
-        var state = new ApprovalState(documentId, sheetDefId, period);
+        var state = new ApprovalState(documentId, sheetDefId, period.Value);
         state.Submit(1, Now);
         state.Approve(1, Now);
         state.HoldApprovedContent(content.BindingSetId, content.RowMark);
