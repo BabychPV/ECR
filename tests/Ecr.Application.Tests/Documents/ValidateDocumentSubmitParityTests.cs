@@ -142,6 +142,23 @@ public sealed class ValidateDocumentSubmitParityTests
         Assert.Equal(0, _saved!.ErrorCount);
     }
 
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage1)]
+    [Trait("Finding", "fx-source-state-misses-computed-cell")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Changed_source_data_is_shown_by_the_check_unless_a_recalculation_is_already_queued(bool queued)
+    {
+        _cascadeGate.GetPendingReasonAsync(DocumentId, Period, Arg.Any<CancellationToken>())
+            .Returns(queued ? CascadePendingReason.SourceCascade : CascadePendingReason.None);
+        _cascadeGate.SourceDataChangedAsync(DocumentId, Period, null, null, Arg.Any<CancellationToken>()).Returns(true);
+
+        var message = Assert.Single(await RunAsync());
+
+        Assert.Equal(queued ? SourceCascadePendingCheck.MessageKey : "err.ECR-SUB-4221.sourceDataChanged", message.MessageKey);
+        Assert.Equal(ValidationSeverity.Error, message.Severity);
+    }
+
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage1)]
     public async Task Осиротілі_рядки_Перевірити_називає_число_як_відмова_подання()

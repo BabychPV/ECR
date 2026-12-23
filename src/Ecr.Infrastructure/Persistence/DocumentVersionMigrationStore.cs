@@ -332,6 +332,22 @@ public sealed partial class DocumentVersionMigrationStore(
     }
 
     /// <inheritdoc />
+    public async Task<IReadOnlyList<ApprovedSheetMonth>> ListApprovedMonthsAsync(IReadOnlyCollection<long> documentIds, CancellationToken ct)
+    {
+        var ids = documentIds.ToList();
+        var months = await (
+                from state in db.ApprovalStates.AsNoTracking()
+                join sheet in db.SheetDefs.AsNoTracking() on state.SheetDefId equals sheet.Id
+                where state.Status == DocumentStatus.Approved && ids.Contains(state.DocumentId)
+                select new { state.DocumentId, sheet.Code, state.PeriodKey })
+            .Distinct()   // a copy of a sheet has a state of its own
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        return [.. months.OrderBy(m => m.DocumentId).ThenBy(m => m.PeriodKey).ThenBy(m => m.Code, StringComparer.Ordinal)
+            .Select(m => new ApprovedSheetMonth(m.DocumentId, m.Code, m.PeriodKey))];
+    }
+
+    /// <inheritdoc />
     public Task ApplyAsync(int projectId, int targetVersionId, VersionMigrationPlan plan, CancellationToken ct)
         => ApplyAsync(projectId, targetVersionId, plan, onStep: null, ct);
 

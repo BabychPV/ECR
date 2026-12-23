@@ -7,7 +7,7 @@ import type { ColumnDto, RegistryEntryDto, TableSliceDto } from '@/api/types';
 import { gridColumns } from '../DocumentGrid';
 import { NoLocalFlags } from '../cellState';
 import { lookupCellDisplay } from '../LookupCellEditor';
-import { unlistedEntryLabel, unlistedIdsOf, useUnlistedLookupLabels } from '../unlistedLookupEntries';
+import { unlistedEntryLabel, unlistedIdsOf, unlistedLabelsOf, useUnlistedLookupLabels } from '../unlistedLookupEntries';
 
 const apiFetch = vi.hoisted(() => vi.fn());
 vi.mock('@/api/client', async (importOriginal) => ({
@@ -65,13 +65,15 @@ describe('unlistedEntryLabel', () => {
 });
 
 describe('lookupCellDisplay з підписами закритих', () => {
-  it('запис у переліку — назва; закритий — підпис; невідомий — сирий id', () => {
+  it('запис у переліку — назва; закритий — підпис; невідомий — «…», а не номер', () => {
     const entries = [entry(1, 'Казахстан')];
     const unlisted = new Map([[5, 'Старий (закрито)']]);
 
     expect(lookupCellDisplay(1, entries, unlisted)).toBe('Казахстан');
     expect(lookupCellDisplay(5, entries, unlisted)).toBe('Старий (закрито)');
-    expect(lookupCellDisplay(7, entries, unlisted)).toBe('7');
+    // Never the identifier (owner 23.12, fx-head-preview-raw-codes): «…» until its name is there.
+    expect(lookupCellDisplay(7, entries, unlisted)).toBe('…');
+    expect(unlistedLabelsOf(Object.assign(new Map(), { refused: [{ registryId: 1, id: 7 }] })).get(1)?.get(7)).toBe('⟦grid.nameUnknown⟧');
   });
 });
 

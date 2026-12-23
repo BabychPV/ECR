@@ -40,6 +40,9 @@ export function refusalText(reason: string): string {
     // A shared value of a year template: the month would show another value without anything written into it.
     case 'lockedMonthsChange':
       return t('documents.migrateRefusalLockedMonths');
+    // The header belongs to every month: an approved one keeps its registry entry.
+    case 'headerEntryApproved':
+      return t('documents.migrateRefusalHeaderApproved');
     // ✎ V-7: manual values (D-461) on submitted/approved sheets that the target does not allow.
     case 'lockedOverridesLost':
       return t('documents.migrateRefusalLockedOverrides');
