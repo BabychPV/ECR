@@ -86,6 +86,42 @@ public sealed class GetWorkflowHistoryHandlerTests
         Assert.Equal(GetWorkflowHistoryHandler.Permission, error.Details!["permission"]);
     }
 
+    /// <summary>A year's answer that was cut says so on its oldest event; a whole one says nothing.</summary>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [InlineData(0, false)]
+    [InlineData(1, true)]
+    public async Task Обрізана_відповідь_року_каже_про_це_найстаршою_подією(int beyondLimit, bool cut)
+    {
+        // Two months share the limit: each fits alone, only together they may not.
+        const int inFebruary = 5;
+        var workflow = Substitute.For<IWorkflowStore>();
+        Month(workflow, 202601, GetWorkflowHistoryHandler.MaxEvents - inFebruary + beyondLimit, At);
+        Month(workflow, 202602, inFebruary, At.AddDays(30));
+
+        var history = await YearHandler(workflow).HandleAsync(DocumentId, PeriodKeyValue, CancellationToken.None, year: true)
+                                                 .ConfigureAwait(true);
+
+        Assert.Equal(GetWorkflowHistoryHandler.MaxEvents, history.Count);
+        Assert.Equal(cut ? true : null, history[^1].OlderOmitted);
+        Assert.All(history.SkipLast(1), e => Assert.Null(e.OlderOmitted));
+    }
+
+    /// <summary>One month alone over the limit: the store itself has more than was read.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    public async Task Один_місяць_понад_стелю_теж_обрізана_відповідь()
+    {
+        var workflow = Substitute.For<IWorkflowStore>();
+        Month(workflow, 202601, GetWorkflowHistoryHandler.MaxEvents + 50, At);
+
+        var history = await YearHandler(workflow).HandleAsync(DocumentId, PeriodKeyValue, CancellationToken.None, year: true)
+                                                 .ConfigureAwait(true);
+
+        Assert.Equal(GetWorkflowHistoryHandler.MaxEvents, history.Count);
+        Assert.True(history[^1].OlderOmitted);
+    }
+
     // ────────────────────────────── збірка ────────────────────────────
 
     private static AccessBuilder Reader()
@@ -105,7 +141,30 @@ public sealed class GetWorkflowHistoryHandlerTests
         return workflow;
     }
 
-    private static GetWorkflowHistoryHandler Handler(IWorkflowStore workflow, AccessBuilder profile)
+    /// <summary>The store gives the newest <c>take</c> events of the month, as the real one does.</summary>
+    private static void Month(IWorkflowStore workflow, int period, int count, DateTime from)
+    {
+        var events = Enumerable.Range(0, count)
+            .Select(i => new ApprovalEventRecord(
+                "S1", DocumentStatus.Draft, DocumentStatus.Submitted, ApprovalAction.Submit, UserId, "Olena Koval", from.AddMinutes(-i), null, null))
+            .ToList();
+        workflow.GetHistoryAsync(DocumentId, new PeriodKey(period), Arg.Any<int>(), Arg.Any<CancellationToken>())
+                .Returns(call => events.Take(call.ArgAt<int>(2)).ToList());
+    }
+
+    private static GetWorkflowHistoryHandler YearHandler(IWorkflowStore workflow)
+    {
+        var router = Substitute.For<IMonthColumnRouter>();
+        router.Enabled.Returns(true);
+        router.GetDocumentAsync(DocumentId, Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>())
+              .Returns(new MonthRoutingDocument(DocumentId, AccessBuilder.ProjectId, 1));
+        router.RoutesComputedVersion(1).Returns(true);
+        router.YearPeriodKeysAsync(AccessBuilder.ProjectId, 2026, Arg.Any<CancellationToken>()).Returns((IReadOnlyList<int>)[202601, 202602]);
+
+        return Handler(workflow, Reader(), router);
+    }
+
+    private static GetWorkflowHistoryHandler Handler(IWorkflowStore workflow, AccessBuilder profile, IMonthColumnRouter? router = null)
     {
         var access = Substitute.For<IAccessDecisionService>();
         access.BuildProfileAsync(UserId, Arg.Any<CancellationToken>()).Returns(profile.Build());
@@ -126,6 +185,6 @@ public sealed class GetWorkflowHistoryHandlerTests
                      DocumentId, AccessBuilder.ProjectId, "DOC-501", At, 1,
                      new Dictionary<string, string>(StringComparer.Ordinal)));
 
-        return new GetWorkflowHistoryHandler(new GetDocumentHandler(documents, access, user), workflow, access, user);
+        return new GetWorkflowHistoryHandler(new GetDocumentHandler(documents, access, user), workflow, access, user, router);
     }
 }

@@ -15,7 +15,14 @@ public sealed record ValidationSummary(
     int ErrorCount,
     int WarningCount,
     int InfoCount,
-    string MessagesJson);
+    string MessagesJson)
+{
+    /// <summary>
+    /// Issues by sheet for the document list; the store saves them with the findings. <c>null</c> — not counted (and always
+    /// <c>null</c> in a result that was read).
+    /// </summary>
+    public Documents.Issues.CheckIssueCounts? IssueCounts { get; init; }
+}
 
 /// <summary>Збереження підсумків валідації.</summary>
 /// <remarks>

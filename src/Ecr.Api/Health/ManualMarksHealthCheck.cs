@@ -8,7 +8,7 @@ namespace Ecr.Api.Health;
 
 /// <summary>
 /// Check <c>manualmarks</c>: manual values over formulas whose mark could not be moved to the month of the value at the start
-/// (<see cref="OverrideMarkOwnerRepair"/>). The next recalculation may overwrite such a value.
+/// (<see cref="OverrideMarkOwnerRepair"/>). No recalculation runs until they are moved (<see cref="IManualMarkProtection"/>).
 /// </summary>
 /// <remarks>
 /// ⛔ Only <c>Degraded</c>: data entry works. ⚠ No command unless the start has failed; then one read tells whether anything is
@@ -46,9 +46,9 @@ public sealed class ManualMarksHealthCheck(
         return HealthCheckResult.Degraded(
             await Text(
                 "health.manualmarks.failed",
-                "Manual values over formulas are not protected yet: {count}. The next recalculation may overwrite them. See the "
-                + "service log for the cell list and the cause, remove the cause and restart the service; run "
-                + "tools/diagnostics/override-marks-lost-values.sql to see what is left.",
+                "Manual values over formulas are not protected yet: {count}. No recalculation runs until they are, or it would "
+                + "overwrite them. See the service log for the cell list and the cause; once the cause is removed, the next "
+                + "recalculation protects them by itself. Run tools/diagnostics/override-marks-lost-values.sql to see what is left.",
                 new Dictionary<string, string>(StringComparer.Ordinal) { ["count"] = count },
                 cancellationToken).ConfigureAwait(false),
             data: new Dictionary<string, object>(StringComparer.Ordinal) { ["waiting"] = count });
