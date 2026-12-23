@@ -30,7 +30,8 @@ public sealed class RowStatusVisibility(
         long documentId, IReadOnlyCollection<int> periodKeys, DocumentReadScope anyPeriod, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(periodKeys);
-        if (monthRouter is { Enabled: true })
+        ArgumentNullException.ThrowIfNull(anyPeriod);
+        if (monthRouter is { Enabled: true } && anyPeriod.DependsOnPeriod)
         {
             await monthRouter.PrimeDocumentsAsync(documentId, periodKeys, ct).ConfigureAwait(false);
         }

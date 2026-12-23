@@ -727,7 +727,7 @@ public sealed class GetTableSliceHandler(
             return scope;
         }
 
-        if (monthRouter is not null)
+        if (monthRouter is not null && anyPeriod.DependsOnPeriod)
         {
             // The version of every source month in one statement, not one statement per month.
             int[] sources = [.. rows

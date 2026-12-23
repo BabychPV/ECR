@@ -67,6 +67,11 @@ public sealed class GetRequiredInputsHandler(
         }
 
         var all = await ScanAsync(tableInstanceId, period, plan, table, snapshot, ct).ConfigureAwait(false);
+        if (!anyPeriod.DependsOnPeriod)
+        {
+            return ToDto(tableInstanceId, all, plan, table, readable);
+        }
+
         var blocked = await MonthOwnerReadScope
             .BlockedColumnsAsync(monthRouter, documentId, table, instance.PeriodKey, anyPeriod, ct)
             .ConfigureAwait(false);

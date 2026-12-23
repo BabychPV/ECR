@@ -247,13 +247,22 @@ public sealed partial class PatchCellsHandler
     /// What the author of the batch sees of the table: the limits of the opened month without the columns whose own month is
     /// outside them (Q-17), as in the slice of the table.
     /// </summary>
-    /// <remarks>Asked only when an answer is about to name a column that the batch does not write: a clean save does not pay for it.</remarks>
+    /// <remarks>
+    /// Asked only when an answer is about to name a column that the batch does not write: a clean save does not pay for it. Nor does
+    /// a reader whose limits are the same in every month.
+    /// </remarks>
     private async Task<DocumentReadScope> ReadableColumnsAsync(RequestContext context, CancellationToken ct)
     {
         var period = context.Instance.PeriodKey;
         var anyPeriod = await access.ReadScopeAsync(context.Profile, context.Instance.DocumentId, ct).ConfigureAwait(false);
 
-        return anyPeriod.InPeriod(new PeriodKey(period)).Without(
+        var opened = anyPeriod.InPeriod(new PeriodKey(period));
+        if (!anyPeriod.DependsOnPeriod)
+        {
+            return opened;
+        }
+
+        return opened.Without(
             await MonthOwnerReadScope
                 .BlockedColumnsAsync(monthRouter, context.Instance.DocumentId, context.Table, period, anyPeriod, ct)
                 .ConfigureAwait(false));
