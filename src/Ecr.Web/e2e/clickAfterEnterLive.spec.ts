@@ -169,6 +169,75 @@ test.describe('clickAfterEnter: what is typed after a click goes into the clicke
     });
   }
 
+  test('a refused number and at once a click: nothing of it is saved, the reason is said, the click is carried out', async ({ page }) => {
+    const wrong: string[] = [];
+    for (const typed of ['ab', '1e400', '1234567890123456']) {
+      for (const key of ['', 'ArrowDown']) {
+        await open(page, '?big=200x20');
+        await (await cell(page, 'QTY', 1)).click();
+        await page.waitForTimeout(400);
+        const box = await (await cell(page, 'QTY', 5)).boundingBox();
+        if (box === null) throw new Error('the target cell is not on the screen');
+        for (const one of typed) await page.keyboard.press(one);
+        if (key !== '') await page.keyboard.press(key);
+        await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+        await page.keyboard.press('9');
+        await page.keyboard.press('Enter');
+        // At once: the message goes away by itself before the saved values have settled.
+        const told = await page.locator('.mantine-Notification-root', { hasText: 'numberInput' }).first().waitFor({ timeout: 3_000 }).then(() => true, () => false);
+        const got = (await sent(page)).join(' ');
+        if (got !== 'R6.QTY=9' || !told) wrong.push(`${typed} ${key}: ${got || 'nothing'}${told ? '' : ', without a word'}`);
+      }
+    }
+    expect(wrong, wrong.join(' | ')).toEqual([]);
+  });
+
+  test('a value that has to be confirmed and at once a click: it is asked for the whole value, and it goes where it was typed', async ({ page }) => {
+    const wrong: string[] = [];
+    for (const key of ['', '', 'ArrowDown', 'Tab']) {
+      await open(page, '?big=200x20&confirm=1');
+      await (await cell(page, 'QTY', 1)).click();
+      await page.waitForTimeout(400);
+      const box = await (await cell(page, 'QTY', 5)).boundingBox();
+      if (box === null) throw new Error('the target cell is not on the screen');
+      await page.keyboard.press('7');
+      await page.keyboard.press('5');
+      if (key !== '') await page.keyboard.press(key);
+      await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+      const dialog = page.getByRole('dialog');
+      await expect(dialog).toBeVisible({ timeout: 10_000 });
+      await page.waitForTimeout(500);
+      const early = (await patches(page)).join(' ');
+      await dialog.getByRole('button', { name: /confirmProceed/ }).click();
+      await expect(dialog).toHaveCount(0);
+      const got = (await sent(page)).join(' ');
+      if (early !== '' || got !== 'R2.QTY=75') wrong.push(`${key}: before the answer «${early}», after it «${got}»`);
+    }
+    expect(wrong, wrong.join(' | ')).toEqual([]);
+  });
+
+  for (const place of ['a column header', 'a button above the table'] as const) test(`two digits and at once a click on ${place}: the whole value or a word, never a part of it`, async ({ page }) => {
+    const wrong: string[] = [];
+    for (let i = 0; i < 6; i += 1) {
+      await open(page, '?big=200x20');
+      await (await cell(page, 'QTY', 1)).click();
+      await page.waitForTimeout(400);
+      const aim = place === 'a column header' ? page.locator('revo-grid .rgHeaderCell[aria-colindex]', { hasText: /^D2\b/ }) : page.locator('[data-tq-add]');
+      const box = await aim.first().boundingBox();
+      if (box === null) throw new Error(`${place} is not on the screen`);
+      await page.keyboard.press('7');
+      await page.keyboard.press('5');
+      await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+      await page.waitForTimeout(2_500);
+      const got = (await patches(page)).join(' ');
+      const field = page.locator('.edit-input-wrapper input');
+      const inField = (await field.count()) > 0 ? await field.first().inputValue() : '';
+      const told = (await page.locator('.mantine-Notification-root').count()) > 0;
+      if (!((got === 'R2.QTY=75') || (got === '' && (inField === '75' || told)))) wrong.push(`${got || 'nothing'}, field «${inField}»${told ? ', told' : ''}`);
+    }
+    expect(wrong, wrong.join(' | ')).toEqual([]);
+  });
+
   test('on a machine four times slower', async ({ page }) => {
     const cdp = await page.context().newCDPSession(page);
     await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
