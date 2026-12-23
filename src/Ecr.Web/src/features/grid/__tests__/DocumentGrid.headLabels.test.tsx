@@ -215,10 +215,9 @@ describe('the first rows of a table that is still loading', () => {
     table.whole();
     await rows('400');
     // The cell it leads to is marked by its class; before, with three rows, there was nothing to mark and nothing was given up.
-    const amount = flat(grid.columns).find((one) => one.prop === 'AMOUNT') as unknown as { readonly cellProperties: (cell: unknown) => { readonly class?: string } };
     const model = grid.source?.find((row) => row['__rowKey'] === 'r0300');
     await waitFor(() => {
-      const now = flat(grid.columns).find((one) => one.prop === 'AMOUNT') as unknown as typeof amount;
+      const now = flat(grid.columns).find((one) => one.prop === 'AMOUNT') as unknown as { readonly cellProperties: (cell: unknown) => unknown };
       expect(JSON.stringify(now.cellProperties({ model, prop: 'AMOUNT' }))).toContain('ecr-cell-nav-target');
     });
   });
