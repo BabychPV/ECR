@@ -182,6 +182,14 @@ public static class TemplateImportPlanner
 
         AddDependencyNotes(package, registries, permitTypes, warnings);
 
+        if (TemplatePackageFormerReaderRules.AppliedTo(package.TemplateVersion) is { Count: > 0 } formerRules)
+        {
+            var formerTables = TemplateImportMessages.List(formerRules);
+            warnings.Add(TemplateImportMessages.Issue(
+                "formerReaderRules", "formerReaderRules", package.Template.Code,
+                $"The package has no source reader settings for the tables {formerTables}: the former rules are applied.", ("tables", formerTables)));
+        }
+
         foreach (var warning in package.Warnings ?? [])
         {
             warnings.Add(TemplateImportMessages.Issue(

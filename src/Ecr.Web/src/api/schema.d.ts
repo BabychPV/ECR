@@ -43701,6 +43701,8 @@ export interface components {
              *     лишає користувача з тим самим питанням.
              */
             theirOrigin: null | string;
+            /** @description The stored values divided between permits (A, B, …; `null` - not entered), when they are what differs; otherwise `null`. */
+            theirParts?: null | unknown[];
             /**
              * @description Відображуване ім'я автора останньої зміни. Правка в сітці (`UserEdit`)
              *     та імпорт книги Excel (`Import`, `ImportOverwrite`) — ім'я людини,
@@ -43992,6 +43994,11 @@ export interface components {
             /** @description The month column (or a numeric column of a table without month columns). */
             columnCode: string;
             expected?: null | components["schemas"]["ExpectedCellValue"];
+            /**
+             * @description The part values the user saw (A, B, …; `null` — not entered). Other stored parts are
+             *                 `409 ECR-CELL-0409`, and so is a request without this field, unless the parts are stored already.
+             */
+            expectedParts?: null | unknown[];
             /** @description Part values A, B, … in date order; `null` — not entered yet. */
             parts: unknown[];
             /** @description Row key. */
@@ -52073,6 +52080,12 @@ export interface components {
             columnCode: string;
             expected?: null | components["schemas"]["ExpectedCellValue"];
             /**
+             * @description Only when a cell is cleared: the values divided between permits that the user saw in it (A, B, …; `null` - not entered;
+             *     an empty list - none). Clearing removes them, so other stored ones are `409 ECR-CELL-0409`, and so is a request without
+             *     this field if there are any.
+             */
+            expectedParts?: null | unknown[];
+            /**
              * @description Явна порожнеча.
              * @default false
              */
@@ -53094,6 +53107,10 @@ export interface components {
         };
         /** @description Попередження перегляду. */
         PermitPreviewWarningDto: {
+            /** @description Values of the catalogue text of the case (how many cells, which months); `null` — it has none. */
+            args?: null | {
+                [key: string]: string;
+            };
             /** @description Стабільний код. */
             code: string;
             /** @description Пояснення. */
@@ -60802,20 +60819,8 @@ export interface components {
         };
         /** @description Прапори розрахунків цього процесу (B105). */
         SystemFactsCalculationsDto: {
-            /**
-             * Format: int32
-             * @description B80: затверджених місяців обраного документа HSE400 поточного року (0–12); `null` — зв'язки або документа
-             *     поточного року немає.
-             */
-            hse400ApprovedMonths?: null | number;
-            /** @description B80 (N1): стан-ворота джерела HSE400 — `any` або `approvedOnly`; `null` — джерела немає. */
-            hse400SourceState?: null | string;
-            /**
-             * @description B80: `true` — документ HSE400 поточного року є і зв'язка або ще на `any` (Land читає й незатверджене), або
-             *     на `approvedOnly`, а місяць із введеними даними не затверджений (Land цього місяця без складу).
-             * @default false
-             */
-            hse400SourceWarning: boolean;
+            /** @description One item per source template that a formula or methodology reads, ordered by template code; empty when nothing is read. */
+            sourceDocuments: components["schemas"]["SystemFactsSourceDocumentDto"][];
         };
         /** @description Стан БД: лише число й мітки часу, без шляхів чи імен. */
         SystemFactsDbDto: {
@@ -60875,6 +60880,23 @@ export interface components {
              * @description Коли стартував процес, UTC.
              */
             startedAt: string;
+        };
+        /** @description State of one source template in the current year. */
+        SystemFactsSourceDocumentDto: {
+            /**
+             * Format: int32
+             * @description Approved months of the chosen source document (0-12); `null` - no document this year.
+             */
+            approvedMonths: null | number;
+            /** @description Gate of the source: `any` or `approvedOnly`. */
+            state: string;
+            /** @description Code of the source template. */
+            templateCode: string;
+            /**
+             * @description `true` - the document exists and either the gate is still `any`, or it is `approvedOnly` and a month with entered data is
+             *     not approved.
+             */
+            warning: boolean;
         };
         /** @description Лічильники джерел збору: лише числа, без назв і адрес. */
         SystemFactsSourcesDto: {

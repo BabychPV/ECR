@@ -355,6 +355,8 @@ describe('відновлення незбережених правок післ�
 
       await screen.findByRole('alert');
       fireEvent.click(screen.getByRole('button', { name: '⟦login.restoreEdits.discard⟧' }));
+      // ✎ fx-lost-edits-login-discard: стирає лише друга кнопка — з числом правок.
+      fireEvent.click(await screen.findByRole('button', { name: '⟦login.restoreEdits.confirmDiscard (count=3)⟧' }));
       await screen.findByText('home');
 
       expect(traceKeys(sessionStorage)).toEqual([]);

@@ -94,7 +94,7 @@ public sealed partial class DocumentVersionMigrationTests
             await using (var scope = app.Services.CreateAsyncScope())
             {
                 await scope.ServiceProvider.GetRequiredService<ICalculationTrigger>()
-                    .RequestSourceCascadeAsync(documents[1], months[0] / 100, [months[0]], 1, CancellationToken.None).ConfigureAwait(true);
+                    .RequestSourceCascadeAsync(documents[1], months[0] / 100, [months[0]], 1, CascadeOrigins.System, CancellationToken.None).ConfigureAwait(true);
             }
 
             await SetMonthsJobStateAsync(s, documents[0], "Running").ConfigureAwait(true);

@@ -120,16 +120,19 @@ public sealed class ProjectMonthsRecalculationJobTests
 
         public World()
         {
-            _trigger.RequestSourceCascadeAsync(default, default, default!, default, default).ReturnsForAnyArgs(call =>
+            _trigger.RequestSourceCascadeAsync(default, default, default!, default, default, default).ReturnsForAnyArgs(call =>
             {
+                // The months wait for another template version: a chain that already runs must not take them over.
+                Assert.Equal(CascadeOrigins.SettingsChanged, call.Arg<CascadeOrigins>());
                 var document = call.ArgAt<long>(0);
                 var periods = call.ArgAt<IReadOnlyCollection<int>>(2);
                 ThrowIfFailing(document);
                 Queued.Add((document, periods.Count));
                 return Task.FromResult(new SourceCascadeEnqueued("job", [.. periods]));
             });
-            _trigger.RequestManyAsync(default!, default).ReturnsForAnyArgs(call =>
+            _trigger.RequestManyAsync(default!, default, default).ReturnsForAnyArgs(call =>
             {
+                Assert.Equal(CascadeOrigins.SettingsChanged, call.Arg<CascadeOrigins>());
                 var targets = call.ArgAt<IReadOnlyCollection<CalculationTarget>>(0);
                 foreach (var target in targets)
                 {

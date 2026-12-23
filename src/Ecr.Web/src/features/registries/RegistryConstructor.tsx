@@ -1,5 +1,7 @@
 import type { JSX } from 'react';
+import { Link } from 'react-router-dom';
 import {
+  Anchor,
   Badge,
   Button,
   Checkbox,
@@ -229,12 +231,32 @@ export function RegistryFields({
  * of what someone intended: an `Association` with zero relations will not appear here
  * at all, which is more honest than an empty row "configured but not filled".
  */
+/** What to do with a published relation that is no longer needed: a required field does not accept an empty value. */
+function unneededRelationHints(definition: RegistryDefinitionDto): string[] {
+  const linked = new Set(definition.relations.map((relation) => relation.fieldCode));
+  const fields = definition.fields.filter((field) => linked.has(field.code));
+  const codes = (required: boolean): string => fields.filter((field) => field.isRequired === required).map((field) => field.code).join(', ');
+  const [optional, required] = [codes(false), codes(true)];
+
+  return [
+    ...(optional === '' ? [] : [t('registries.relationsLeaveEmptyHint', { fields: optional })]),
+    ...(required === '' ? [] : [t('registries.relationsRequiredHint', { fields: required })]),
+  ];
+}
+
 export function RegistryRelations({
   definition,
   canEdit = false,
   registryOptions = [],
   linkEdits = {},
   onChangeLink,
+  newFields = [],
+  entryCount = null,
+  levelOptions = [],
+  recordsPath,
+  onAddRelation,
+  onChangeField,
+  onRemoveField,
 }: {
   readonly definition: RegistryDefinitionDto;
   /** FR-8.12: whether the link target may be changed (`Registry.EditDefinition`). */
@@ -242,7 +264,41 @@ export function RegistryRelations({
   readonly registryOptions?: readonly { readonly value: string; readonly label: string }[];
   readonly linkEdits?: LinkEdits;
   readonly onChangeLink?: (fieldId: number, target: number | null) => void;
+  /** New fields of this session, the same drafts as on the Fields tab; the links among them are shown here. */
+  readonly newFields?: readonly FieldDraft[];
+  readonly entryCount?: number | null;
+  readonly levelOptions?: readonly { value: string; label: string }[];
+  /** Where the records of this registry are edited. */
+  readonly recordsPath?: string;
+  /** Adds a new link field; without it there is no «Add relation». */
+  readonly onAddRelation?: () => void;
+  readonly onChangeField?: (index: number, field: FieldDraft) => void;
+  readonly onRemoveField?: (index: number) => void;
 }): JSX.Element {
+  const added = newFields.map((draft, index) => ({ draft, index })).filter(({ draft }) => draft.dataType === 'Lookup');
+  const focus = useListFocus(added.length);
+  const mayAdd = canEdit && onAddRelation !== undefined;
+
+  const heading = (
+    <Group justify="space-between" align="center">
+      <Title order={2} size="h5">
+        {t('registries.tabRelations')}
+      </Title>
+      {mayAdd && (
+        <Button
+          ref={focus.addButton}
+          variant="default"
+          onClick={() => {
+            focus.added();
+            onAddRelation();
+          }}
+        >
+          {t('registries.addRelation')}
+        </Button>
+      )}
+    </Group>
+  );
+
   // FR-8.12 (ent5 P3-6): non-key `Lookup` fields WITHOUT a link target have no relation — they are not in
   // `relations`, so after "remove the link" and saving there would be nowhere to bring the target back from.
   const unlinked = definition.fields.filter(
@@ -250,33 +306,69 @@ export function RegistryRelations({
       && !definition.relations.some((r) => r.fieldCode === f.code),
   );
 
+  // A relation is a `Lookup` field, so a new one is the draft of such a field, saved and published with the others.
+  const forms = added.length > 0 && onChangeField !== undefined && onRemoveField !== undefined && (
+    <>
+      {added.map(({ draft, index }) => (
+        <RegistryFieldForm
+          key={`new-${String(index)}`}
+          definition={definition}
+          draft={draft}
+          index={index}
+          otherNew={newFields}
+          canEdit={canEdit}
+          mayBeRequired={entryCount === 0}
+          registryOptions={registryOptions}
+          unitOptions={[]}
+          levelOptions={levelOptions}
+          linkOnly
+          onChange={(field) => onChangeField(index, field)}
+          onRemove={() => {
+            focus.removed();
+            onRemoveField(index);
+          }}
+        />
+      ))}
+      <Text size="xs" c="dimmed">
+        {added.some(({ draft }) => !isFieldComplete(draft, entryCount === 0))
+          ? t('registries.fieldIncomplete')
+          : t('registries.newRelationHint')}
+      </Text>
+    </>
+  );
+
   if (definition.relations.length === 0 && unlinked.length === 0 && Object.keys(linkEdits).length === 0) {
     return (
-      <Stack gap="xs">
-        <Title order={2} size="h5">
-          {t('registries.tabRelations')}
-        </Title>
-        <Text c="dimmed">{t('registries.noRelations')}</Text>
-        {/* ⚠ There is deliberately no own "add relation" button: a relation is a consequence of a `Lookup`
-            field. Without this row an empty tab read as "the feature was not finished". */}
-        <Text size="xs" c="dimmed">
-          {t('registries.tabHint.relationsEmpty')}
-        </Text>
+      <Stack gap="xs" ref={focus.container}>
+        {heading}
+        {added.length === 0 && (
+          <>
+            <Text c="dimmed">{t('registries.noRelations')}</Text>
+            {/* ⚠ Without this row an empty tab read as "the feature was not finished". */}
+            <Text size="xs" c="dimmed">
+              {mayAdd ? t('registries.relationsEmptyAdd') : t('registries.tabHint.relationsEmpty')}
+            </Text>
+          </>
+        )}
+        {forms}
       </Stack>
     );
   }
 
   return (
-    <Stack gap="xs">
-      <Title order={2} size="h5">
-        {t('registries.tabRelations')}
-      </Title>
+    <Stack gap="xs" ref={focus.container}>
+      {heading}
       <Text size="xs" c="dimmed">
         {t('registries.relationsHint')}
       </Text>
       {canEdit && (
         <Text size="xs" c="dimmed">
-          {t('registries.relationsEditHint')}
+          {[t('registries.relationsEditHint'), t('registries.relationsRemoveHint'), ...unneededRelationHints(definition), ''].join(' ')}
+          {recordsPath !== undefined && (
+            <Anchor component={Link} to={recordsPath} size="xs">
+              {t('registries.relationsOpenRecords')}
+            </Anchor>
+          )}
         </Text>
       )}
 
@@ -286,6 +378,7 @@ export function RegistryRelations({
             <Table.Th>{t('registries.relationKind')}</Table.Th>
             <Table.Th>{t('registries.field')}</Table.Th>
             <Table.Th>{t('registries.target')}</Table.Th>
+            <Table.Th>{t('registries.relationSource')}</Table.Th>
             <Table.Th>{t('registries.links')}</Table.Th>
           </Table.Tr>
         </Table.Thead>
@@ -364,6 +457,9 @@ export function RegistryRelations({
                   );
                 })()}
               </Table.Td>
+              <Table.Td>
+                {relation.fieldCode === null ? t('registries.relationSource.data') : t('registries.relationSource.field')}
+              </Table.Td>
               <Table.Td>{relation.linkCount ?? '—'}</Table.Td>
             </Table.Tr>
           ))}
@@ -391,12 +487,15 @@ export function RegistryRelations({
                     />
                   )}
                 </Table.Td>
+                <Table.Td>{t('registries.relationSource.field')}</Table.Td>
                 <Table.Td>—</Table.Td>
               </Table.Tr>
             );
           })}
         </Table.Tbody>
       </Table>
+
+      {forms}
     </Stack>
   );
 }

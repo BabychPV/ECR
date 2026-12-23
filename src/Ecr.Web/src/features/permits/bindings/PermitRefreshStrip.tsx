@@ -151,7 +151,7 @@ export function PermitRefreshStrip({ documentId, periodKey, tables, readOnly }: 
               ) : null}
               {outcome.summary.warnings.map((warning) => (
                 <Text size="sm" key={`${warning.code}:${warning.text}`}>
-                  {warningText(warningKind(warning))}
+                  {warningText(warningKind(warning), warning.args)}
                 </Text>
               ))}
             </>

@@ -52,6 +52,14 @@ public readonly record struct EditDecision(
     public int? ColumnPeriod { get; init; }
 
     /// <summary>
+    /// fx-integration-approved-month: a write of an integration into a year sheet is governed by the state of its own period,
+    /// but the value belongs to other months too: the owner month of a month column, all months of the year for a shared value.
+    /// The write takes the locks of these months and reads their states again under them. <c>null</c> — nothing but its own
+    /// period (also for every write of a person: there <see cref="ColumnPeriod"/> and <see cref="AnnualPeriods"/> do this).
+    /// </summary>
+    public IntegrationMonths? IntegrationMonths { get; init; }
+
+    /// <summary>
     /// Q-17 (<c>Collection:MonthColumnRouting</c>): ключі періодів календаря року, агрегат яких керував цим рішенням
     /// (введений не-місячний стовпець чи склад рядків таблиці «місяці в колонках», <see cref="AnnualPeriodRule"/>);
     /// <c>null</c> — рішення не річне. Запис бере блокування ВСІХ цих періодів за зростанням ключа й повторює
@@ -154,3 +162,11 @@ public readonly record struct EditDecision(
     public static EditDecision AllowMarked(string? detail)
         => new(true, EditDenyReason.None, detail, OutOfWindowMark: true);
 }
+
+/// <summary>Months an integration write reads again under their locks (<see cref="EditDecision.IntegrationMonths"/>).</summary>
+/// <param name="Periods">Keys of the months.</param>
+/// <param name="Shared">
+/// The value is shared by the months: an approved one refuses it, a submitted one doesn't. Otherwise it is the column of
+/// one month, which a submitted sheet refuses as well.
+/// </param>
+public sealed record IntegrationMonths(IReadOnlyList<int> Periods, bool Shared);

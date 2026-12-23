@@ -273,7 +273,6 @@ import { GridFormulaBar } from './GridFormulaBar';
 import { GridStatusBar } from './GridStatusBar';
 import { useOutOfWindowMarks } from './outOfWindowMarks';
 import {
-  columnTotals,
   isTotalableColumn,
   totalOfColumn,
   isTotalsRow,
@@ -281,6 +280,7 @@ import {
   type ColumnTotal,
   type GridTotalsRow,
 } from './gridTotals';
+import { useColumnTotals } from './useColumnTotals';
 import { AsyncBoundary } from '@/shared/ui/AsyncBoundary';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
 import { showWarning } from '@/shared/ui/notify';
@@ -292,6 +292,7 @@ import {
   rejectedCellReasons,
   type RejectedCellReason,
 } from './saveErrors';
+import { clearedRequired, isAmong, requiredKeptText, restoreLabel } from './requiredKept';
 import { useAddRow } from './useAddRow';
 import { DeleteRowControl } from './DeleteRowControl';
 import { useRowHeight } from '@/shared/theme/preferences';
@@ -337,6 +338,7 @@ import {
 import { splitRefusalOf, type SplitRefusal } from '@/features/permits/history/splitRefusal';
 import { usePermitGridMarks } from '@/features/permits/history/usePermitGridMarks';
 import { requestCellSplit } from '@/features/permits/history/splitRequest';
+import { permitHistoryKey } from '@/features/permits/history/api';
 import { usePermitHistory } from '@/features/permits/history/usePermitHistory';
 import { localized } from '@/shared/i18n/localized';
 import { withRowLockMarks } from '@/features/rowLocks/gridRowLockMarks';
@@ -1022,6 +1024,11 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
               conflicts: error.conflicts as CellConflictDto[],
               more: moreConflictsOf(error),
             });
+
+            // Divided values somebody else has entered: the marks and the split window show them as well.
+            if ((error.conflicts as CellConflictDto[]).some((conflict) => conflict.theirParts != null)) {
+              void queryClient.invalidateQueries({ queryKey: permitHistoryKey(documentId, periodKey) });
+            }
           }
 
           if (error instanceof EcrApiError && error.isRequiredInputMissing) {
@@ -1096,7 +1103,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
         endInFlight();
       }
     },
-    [patch, periodKey, tableInstanceId, queryClient],
+    [patch, documentId, periodKey, tableInstanceId, queryClient],
   );
 
   /**
@@ -1114,8 +1121,11 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
    * ⚠ Sending is IMMEDIATE, as before: paste from Excel is one deliberate action, and
    * there is nothing to wait for with a debounce.
    */
+  // The divided values the marks show (set below, where the marks are): clearing a cell says which ones the person saw.
+  const seenPartsRef = useRef<((edit: PendingEdit) => PendingEdit) | null>(null);
   const saveThroughStore = useCallback(
-    (edits: PendingEdit[]) => {
+    (planned: PendingEdit[]) => {
+      const edits = seenPartsRef.current === null ? planned : planned.map(seenPartsRef.current);
       // ⛔ As a batch, not a `putPendingEdit` loop: one-by-one each cell copied
       // the whole slice and notified subscribers — pasting 30,000 cells became
       // quadratic in the synchronous `onPaste`.
@@ -1360,15 +1370,35 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   // (of other cells) went through: "Saved" next to a red corner without a reason
   // would read as "everything saved". Row-level refusals (`ECR-CALC-0437`) do not
   // come here — they have their own, fuller banner (`requiredInputBlocked`).
+  // fx-clear-required-cell: cleared required cells get ONE message of their own (row, column, «the saved value is kept»), not the
+  // general count; the rest of the refusals keep their text next to it.
+  const keptRequired = useMemo(() => clearedRequired(slice.data, rejections), [slice.data, rejections]);
+  const otherReasons = useMemo(
+    () => saveErrorReasons.filter((reason) => !isAmong(keptRequired, reason)),
+    [saveErrorReasons, keptRequired],
+  );
+  const onlyKeptRequired = keptRequired.length > 0 && saveErrorReasons.length > 0 && otherReasons.length === 0;
   const saveErrorText = useMemo(() => {
-    if (saveError !== null) return saveError;
+    const kept = keptRequired.length === 0 ? [] : [requiredKeptText(slice.data, keptRequired)];
+    if (saveError !== null) return [...kept, ...(onlyKeptRequired ? [] : [saveError])].join(' ');
 
     const reasons = new Set(
-      [...rejections.values()].filter((r) => r.scope === 'cell').map((r) => r.message),
+      [...rejections.values()].filter((r) => r.scope === 'cell' && !isAmong(keptRequired, r.edit)).map((r) => r.message),
     );
 
-    return reasons.size === 0 ? null : [...reasons].join(' ');
-  }, [saveError, rejections]);
+    return kept.length + reasons.size === 0 ? null : [...kept, ...reasons].join(' ');
+  }, [saveError, rejections, keptRequired, onlyKeptRequired, slice.data]);
+  /** Drops the clearing of these cells: the saved value was never removed and shows again. */
+  const restoreRequired = useCallback(() => {
+    for (const cell of keptRequired) discardPendingEdit(tableInstanceId, periodKey, cell);
+    // A confirmed clearing also lives in the local basis, which would keep the cell empty on the screen.
+    const keys = new Set(keptRequired.map((cell) => cellKey(cell.rowKey, cell.columnCode)));
+    setOverrides((current) => new Map([...current].filter(([key]) => !keys.has(key))));
+    if (onlyKeptRequired) {
+      setSaveError(null);
+      setSaveErrorReasons([]);
+    }
+  }, [keptRequired, onlyKeptRequired, tableInstanceId, periodKey]);
 
   // ⛔ Directive registry-lookup, PR A4: `ColumnDto.lookupRegistryDefId` is the
   // registry ID, and the entries endpoint is addressed by CODE
@@ -1722,11 +1752,8 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   // by the next render, before the first scroll.
   // ✎ integ-table-filter-sort Q1: the totals row covers ALL table rows (document values), not only the shown ones.
   const totalsData = useDeferredValue(baseView);
-  const totals = useMemo(
-    () =>
-      totalsData === undefined ? new Map<string, ColumnTotal>() : columnTotals(totalsData, { pending, overrides }),
-    [totalsData, pending, overrides],
-  );
+  // ✎ fx-total-ordinary-rows: and the sum itself goes in slices, so a long table does not hold the page.
+  const totals = useColumnTotals(totalsData, { pending, overrides });
 
   // ⛔ `P2`: columns do NOT depend on the totals map directly. It is needed only by the totals cell
   // tooltip, and a new map (deferred computation, every edit) would rebuild
@@ -2045,6 +2072,9 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   }, [data?.columns, registryTargets]);
   const permitHistory = usePermitHistory(documentId, periodKey, hasPermitColumn && tableDefId !== undefined);
   const permitMarks = usePermitGridMarks(permitHistory.data, hasPermitColumn ? tableDefId : undefined, sheetCopyId);
+  useEffect(() => {
+    seenPartsRef.current = permitMarks?.withSeenParts ?? null;
+  }, [permitMarks]);
   // ✎ B139 (B75): row locks of this table — one request per document and period (a shared key for all grids).
   const lockTable = useMemo(
     () => (sheetCode === undefined || tableCode === undefined ? null : { sheetCode, tableCode, sheetCopyId }),
@@ -3508,7 +3538,8 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
         data={data}
         splitRefusal={saveError !== null ? splitRefusal : null}
         splitTarget={tableDefId === undefined ? null : { documentId, periodKey, tableInstanceId, tableDefId, sheetCopyId }}
-        reasons={saveError !== null ? saveErrorReasons : NoReasons}
+        reasons={saveError !== null ? otherReasons : NoReasons}
+        restore={keptRequired.length === 0 ? null : { label: restoreLabel(keptRequired.length), run: restoreRequired }}
       />
     </Suspense>
   ) : null;
@@ -3525,6 +3556,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
               text={`${t('grid.saveError')}: ${saveErrorText ?? ''}`}
               testId="notice-save-error"
               actions={[
+                ...(keptRequired.length > 0 ? [{ label: restoreLabel(keptRequired.length), run: restoreRequired }] : []),
                 ...(pending.size > 0 ? [{ label: t('grid.retrySave', { count: pending.size }), run: () => void save([...pending.values()]) }] : []),
                 ...(pending.size > 0 ? [{ label: t('grid.discardUnsaved', { count: pending.size }), run: discardUnsaved }] : []),
                 { label: t('document.notices.details'), run: openStatus },
@@ -3979,11 +4011,19 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
             {t('grid.recalculating')}
           </Text>
         )}
-        {recalc.outcome === 'succeeded' && recalc.finishedAt !== null && (
-          <Text size="xs" c="dimmed" role="status" aria-live="polite" data-recalc-status="succeeded" title={t('grid.recalculated', { time: recalc.finishedAt })}>
-            {t('grid.recalculated', { time: recalc.finishedAt })}
-          </Text>
-        )}
+        {/* Never over an old number: not while it is being re-read, not when the re-read failed (the error with «Retry» stands above), not
+            while new rows wait for the cell editor to close (`sourceRows`). */}
+        {recalc.outcome === 'succeeded' && recalc.finishedAt !== null && !slice.isFetching && (() => {
+          const state = slice.error !== null ? 'notRead' : sourceRows === rows ? 'succeeded' : 'held';
+          const text =
+            state === 'notRead' ? t('grid.recalculatedNotRead') : state === 'held' ? t('grid.recalculatedHeld') : t('grid.recalculated', { time: recalc.finishedAt });
+
+          return (
+            <Text size="xs" c="dimmed" role="status" aria-live="polite" data-recalc-status={state} title={text}>
+              {text}
+            </Text>
+          );
+        })()}
         {recalc.outcome === 'failed' && (
           <Badge color="statusWarning" variant="light" role="alert" data-recalc-status="failed" title={t('grid.recalcFailed')}>
             {t('grid.recalcFailed')}

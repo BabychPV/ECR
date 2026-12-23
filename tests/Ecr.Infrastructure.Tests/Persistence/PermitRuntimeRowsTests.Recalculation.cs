@@ -138,6 +138,7 @@ public sealed partial class PermitRuntimeRowsTests
         Assert.Empty(jobs.ReceivedCalls());
 
         await using var direct = scene.NewContext();
+        await using var transaction = await direct.Database.BeginTransactionAsync(); // as on the opening of a sheet
         var result = await NewService(direct).MaterializeAsync(scene.DocumentId, January, [scene.Sheet.Doc.TableDefId], default);
         Assert.Equal(0, result.Rows);
         Assert.Contains(result.Warnings, w => w.Case == "periodClosed");

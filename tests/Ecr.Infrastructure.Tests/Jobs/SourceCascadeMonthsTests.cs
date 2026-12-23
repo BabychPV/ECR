@@ -228,7 +228,7 @@ public sealed class SourceCascadeMonthsTests(SqlServerFixture sql) : DbJobQueueT
         {
             for (var i = 0; i < 200; i++)
             {
-                var queued = await trigger.RequestSourceCascadeAsync(first + i, 2099, [Period(month)], 1, CancellationToken.None);
+                var queued = await trigger.RequestSourceCascadeAsync(first + i, 2099, [Period(month)], 1, CascadeOrigins.System, CancellationToken.None);
                 Assert.NotNull(queued.JobId);
             }
         }
@@ -251,8 +251,8 @@ public sealed class SourceCascadeMonthsTests(SqlServerFixture sql) : DbJobQueueT
         const long document = 9_600_700;
         await using var host = NewHost();
         var trigger = Trigger(host);
-        var first = await trigger.RequestSourceCascadeAsync(document, 2099, [Period(3)], firstHop, CancellationToken.None);
-        var second = await trigger.RequestSourceCascadeAsync(document, 2099, [Period(5)], secondHop, CancellationToken.None);
+        var first = await trigger.RequestSourceCascadeAsync(document, 2099, [Period(3)], firstHop, CascadeOrigins.System, CancellationToken.None);
+        var second = await trigger.RequestSourceCascadeAsync(document, 2099, [Period(5)], secondHop, CascadeOrigins.System, CancellationToken.None);
 
         Assert.Equal(first.JobId, second.JobId);
         var row = Assert.Single(await CascadeRowsAsync()).Value;
@@ -276,7 +276,7 @@ public sealed class SourceCascadeMonthsTests(SqlServerFixture sql) : DbJobQueueT
 
         var trigger = Trigger(jobs);
         Assert.False(trigger.CoalescesCascadePeriods);
-        var queued = await trigger.RequestSourceCascadeAsync(9_600_500, 2099, [Period(3), Period(5)], 1, CancellationToken.None);
+        var queued = await trigger.RequestSourceCascadeAsync(9_600_500, 2099, [Period(3), Period(5)], 1, CascadeOrigins.System, CancellationToken.None);
 
         Assert.Equal([Period(3), Period(5)], queued.Periods);
         Assert.Equal(

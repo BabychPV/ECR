@@ -259,13 +259,25 @@ public enum IntegrationValueKind
 /// D-462 (Q-17, option A): cells of columns whose owner is a CLOSED period (the year anchor) were not written:
 /// <c>rowKey:columnCode@periodKey</c>; the rest of the batch was written. <c>null</c> — there are none.
 /// </param>
+/// <param name="SkippedApprovedMonth">
+/// Cells that were not written because of the state of another month: shared columns of a year sheet with an approved month,
+/// and the column of a month for which the sheet is submitted or approved. The rest of the batch was written.
+/// <c>null</c> — there are none.
+/// </param>
 public sealed record IntegrationWriteResult(
     int Applied,
     IReadOnlyList<string> KeptManual,
     IReadOnlyList<string>? AwaitingConfirmation = null,
     IReadOnlyList<string>? WriteConflicts = null,
     IReadOnlyList<string>? Rejected = null,
-    IReadOnlyList<string>? SkippedClosedPeriod = null);
+    IReadOnlyList<string>? SkippedClosedPeriod = null,
+    IReadOnlyList<ApprovedMonthSkip>? SkippedApprovedMonth = null);
+
+/// <summary>A value of a source that waits because of a submitted or approved month.</summary>
+/// <param name="Cell"><c>rowKey:columnCode</c>.</param>
+/// <param name="Value">The value that was not written; <c>null</c> — the source clears the cell.</param>
+/// <param name="Months">The months to return to work, for a person: <c>202601</c>, or <c>SHEET 202601</c> where the refusal names sheets.</param>
+public sealed record ApprovedMonthSkip(string Cell, object? Value, string Months);
 
 /// <summary>
 /// Collection coverage log (<c>itg.CollectionCoverage</c>).

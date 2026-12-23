@@ -30,6 +30,11 @@ public sealed class RowDefExportNamesCloneTests(SqlServerFixture sql)
             await setup.Database.ExecuteSqlRawAsync(
                 "UPDATE cfg.RowDef SET ExportName = {0}, ExportAliasesJson = {1} WHERE Id = {2}",
                 ["C6_1_mass", aliases, doc.RowDefIds[0]], ct);
+
+            // integ-source-doc-reader-generic: the source reader settings are copied too (rule of the table, target of the row).
+            await setup.Database.ExecuteSqlRawAsync(
+                "UPDATE cfg.RowDef SET CalculationTarget = {0} WHERE Id = {1}; UPDATE cfg.TableDef SET ZeroInputMonthGivesZeroResults = 1 WHERE Id = {2}",
+                ["C6", doc.RowDefIds[0], doc.TableDefId], ct);
         }
 
         int cloneId;
@@ -51,5 +56,7 @@ public sealed class RowDefExportNamesCloneTests(SqlServerFixture sql)
         Assert.Equal("C6_1_mass", copy.ExportName);
         Assert.Equal(2, copy.ExportAliases["C6_C10_mass"]);
         Assert.All(cloned.Where(r => r.RowKeyValue != source.RowKeyValue), r => Assert.Null(r.ExportName));
+        Assert.Equal("C6", copy.CalculationTarget);
+        Assert.True(await read.TableDefs.Where(t => t.Id == copy.TableDefId).Select(t => t.ZeroInputMonthGivesZeroResults).SingleAsync(ct));
     }
 }

@@ -243,8 +243,10 @@ public sealed class MethodologyPublishRecalculationTests
             => throw new NotSupportedException();
 
         public Task<SourceCascadeEnqueued> RequestSourceCascadeAsync(
-            long documentId, int year, IReadOnlyCollection<int> periodKeys, int sourceHop, CancellationToken ct)
+            long documentId, int year, IReadOnlyCollection<int> periodKeys, int sourceHop, CascadeOrigins origins, CancellationToken ct)
         {
+            // A chain that already runs has read the old version: without this mark it could close the cascade.
+            Assert.Equal(CascadeOrigins.SettingsChanged, origins);
             Assert.Equal(1, sourceHop);
             if (documentId == FailingDocument)
             {
