@@ -244,7 +244,7 @@ export function computedEditsOf(
 export function rejectionMarksOf(
   error: unknown,
   attempted: readonly PendingEdit[],
-): readonly { edit: PendingEdit; message: string; scope: 'cell' | 'row' }[] {
+): readonly { edit: PendingEdit; message: string; scope: 'cell' | 'row'; requiredValue?: true }[] {
   if (!(error instanceof EcrApiError)) return [];
   // ⛔ AN-123 (`R1-03`/`R2-01`): `409 ECR-DOC-4091 lockTimeout` is transient, like `5xx`:
   // before N-3 the same lock wait yielded `500`, and edits stayed
@@ -301,5 +301,21 @@ export function rejectionMarksOf(
     edit,
     message: named.get(`${edit.rowKey}:${edit.columnCode}`) ?? refusalText(error),
     scope: 'cell' as const,
+    ...(isRequiredValueRefusal(error, edit) ? { requiredValue: true as const } : {}),
   }));
 }
+
+/**
+ * Whether the server refused exactly the empty value of this cell. The check of the column itself answers with this code, and for
+ * an empty value it checks only that the column is required (`ColumnDef.Validate`); a rule of the template has a code of its own.
+ */
+function isRequiredValueRefusal(error: EcrApiError, edit: PendingEdit): boolean {
+  const cells = error.problem.extensions2?.['cells'];
+  if (!Array.isArray(cells)) return false;
+
+  const ofCell = (cells as RequiredInputCell[]).filter((cell) => cell.rowKey === edit.rowKey && cell.columnCode === edit.columnCode);
+
+  return ofCell.length > 0 && ofCell.every((cell) => cell.ruleCode === ColumnCheckCode);
+}
+
+const ColumnCheckCode = 'ECR-CELL-0422';
