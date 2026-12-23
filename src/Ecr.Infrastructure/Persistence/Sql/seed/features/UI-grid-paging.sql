@@ -2,11 +2,21 @@
 INSERT INTO #I18N ([Key], Lang, Val)
 SELECT v.[Key], v.Lang, v.Val
   FROM (VALUES
+    (N'grid.copyLoading', N'ru', N'Загружаются строки для копирования… Нажмите Esc, чтобы остановить.'),
+    (N'grid.copyLoading', N'kz', N'Көшіруге арналған жолдар жүктелуде… Тоқтату үшін Esc басыңыз.'),
+    (N'grid.copyTotalsLoading', N'ru', N'Итоги ещё загружаются и будут скопированы, когда придут. Нажмите Esc, чтобы остановить.'),
+    (N'grid.copyTotalsLoading', N'kz', N'Қорытындылар әлі жүктелуде, келгенде көшіріледі. Тоқтату үшін Esc басыңыз.'),
+    (N'grid.copyDone', N'ru', N'Скопировано в буфер обмена. Строк: {count}.'),
+    (N'grid.copyDone', N'kz', N'Алмасу буферіне көшірілді. Жолдар: {count}.'),
+    (N'grid.copyNotRead', N'ru', N'Ничего не скопировано: данные для копирования не загрузились или таблица за это время изменилась. Проверьте соединение и скопируйте ещё раз (Ctrl+C).'),
+    (N'grid.copyNotRead', N'kz', N'Ештеңе көшірілмеді: көшіретін деректер жүктелмеді немесе кесте осы уақытта өзгерді. Байланысты тексеріп, қайта көшіріңіз (Ctrl+C).'),
+    (N'grid.copyCancelled', N'ru', N'Копирование остановлено. В буфере обмена осталось то, что было раньше.'),
+    (N'grid.copyCancelled', N'kz', N'Көшіру тоқтатылды. Алмасу буферінде бұрынғы мазмұн қалды.'),
+    (N'grid.copyRefused', N'ru', N'Строки готовы, но браузер не разрешил странице записать их в буфер обмена. Оставайтесь на этой странице и нажмите Ctrl+C ещё раз в течение минуты.'),
+    (N'grid.copyRefused', N'kz', N'Жолдар дайын, бірақ браузер бетке алмасу буферіне жазуға рұқсат бермеді. Осы бетте қалып, бір минут ішінде Ctrl+C пернелерін қайта басыңыз.'),
+    (N'grid.cutLoading', N'ru', N'Ничего не вырезано: часть выделенных строк ещё не загружена, и вырезание очистило бы значения, которых вы не видели. Скопируйте их (Ctrl+C), затем прокрутите к строкам и очистите их клавишей Delete.'),
+    (N'grid.cutLoading', N'kz', N'Ештеңе қиып алынбады: таңдалған жолдардың бір бөлігі әлі жүктелмеген, қиып алу сіз көрмеген мәндерді өшірер еді. Оларды көшіріңіз (Ctrl+C), содан кейін жолдарға айналдырып, Delete пернесімен тазалаңыз.'),
     (N'grid.rowLoading', N'ru', N'Строка загружается — её можно будет изменить, как только она появится.'),
-    (N'grid.copyLoading', N'ru', N'Ничего не скопировано: часть выделенных строк ещё не загружена. Прокрутите к ним или выделите меньше строк и скопируйте ещё раз.'),
-    (N'grid.copyLoading', N'kz', N'Ештеңе көшірілмеді: таңдалған жолдардың бір бөлігі әлі жүктелмеген. Оларға дейін айналдырыңыз немесе азырақ жол таңдап, қайта көшіріңіз.'),
-    (N'grid.copyTotalsLoading', N'ru', N'Ничего не скопировано: итоги ещё не загружены. Подождите, пока они появятся, и скопируйте ещё раз.'),
-    (N'grid.copyTotalsLoading', N'kz', N'Ештеңе көшірілмеді: қорытындылар әлі жүктелмеген. Олар пайда болғанша күтіп, қайта көшіріңіз.'),
     (N'grid.editRowGone', N'ru', N'Строки уже нет в таблице: значение «{value}» не сохранено.'),
     (N'grid.editRowGone', N'kz', N'Жол кестеде енді жоқ: «{value}» мәні сақталмады.'),
     (N'grid.jumpRowGone', N'ru', N'Перейти некуда: этой строки уже нет в таблице, её удалили. Обновите список, из которого вы перешли.'),
@@ -41,9 +51,14 @@ GO
 INSERT INTO #UiEn ([Key], Lang, Val, Scope)
 SELECT v.[Key], v.Lang, v.Val, v.Scope
   FROM (VALUES
+    (N'grid.copyLoading', N'en', N'Reading the rows to copy… Press Esc to stop.', 1),
+    (N'grid.copyTotalsLoading', N'en', N'The totals are still loading and will be copied when they arrive. Press Esc to stop.', 1),
+    (N'grid.copyDone', N'en', N'Copied to the clipboard. Rows: {count}.', 1),
+    (N'grid.copyNotRead', N'en', N'Nothing was copied: the data to copy could not be loaded, or the table changed meanwhile. Check the connection and copy again (Ctrl+C).', 1),
+    (N'grid.copyCancelled', N'en', N'Copying was stopped. The clipboard still holds what was there before.', 1),
+    (N'grid.copyRefused', N'en', N'The rows are ready, but the browser did not let the page write to the clipboard. Stay on this page and press Ctrl+C again within a minute.', 1),
+    (N'grid.cutLoading', N'en', N'Nothing was cut: some of the selected rows are not loaded yet, and cutting would clear values you have not seen. Copy them with Ctrl+C, then scroll to the rows and clear them with Delete.', 1),
     (N'grid.rowLoading', N'en', N'This row is loading — you can change it as soon as it appears.', 1),
-    (N'grid.copyLoading', N'en', N'Nothing was copied: some of the selected rows are not loaded yet. Scroll to them or select fewer rows, and copy again.', 1),
-    (N'grid.copyTotalsLoading', N'en', N'Nothing was copied: the totals are not loaded yet. Wait until they appear and copy again.', 1),
     (N'grid.editRowGone', N'en', N'The row is no longer in the table: the value “{value}” was not saved.', 1),
     (N'grid.jumpRowGone', N'en', N'There is nowhere to go: the row is no longer in the table, it was deleted. Refresh the list you came from.', 1),
     (N'grid.rowsNotLoaded', N'en', N'Some rows were not loaded, they are shown in grey. Reason:', 1),

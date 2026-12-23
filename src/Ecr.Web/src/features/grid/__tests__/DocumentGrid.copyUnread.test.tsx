@@ -14,16 +14,11 @@ import { compactSlice } from '../sliceFetch';
  * portions the server allows, and the whole block goes to the clipboard. The browser lets a page write only within the keypress, so the write is
  * started at once and waits for the text. Escape, closing the table and another copy stop the reading; the rows read for it are not kept.
  */
-interface GridProps { readonly source?: readonly Record<string, unknown>[]; readonly pinnedBottomSource?: readonly unknown[] }
-let grid: GridProps = {};
+interface GridProps { readonly source?: readonly unknown[] }
 const said = vi.hoisted(() => ({ warning: vi.fn(), done: vi.fn() }));
 vi.mock('@/shared/ui/notify', async (importOriginal) => ({ ...(await importOriginal<typeof import('@/shared/ui/notify')>()), showWarning: said.warning, showDone: said.done }));
 vi.mock('@revolist/react-datagrid', () => ({
-  RevoGrid: (props: GridProps) => {
-    grid = props;
-
-    return <div data-testid="revogrid-stub" data-rows={String(props.source?.length ?? 0)} />;
-  },
+  RevoGrid: (props: GridProps) => <div data-testid="revogrid-stub" data-rows={String(props.source?.length ?? 0)} />,
 }));
 
 const [Total, PageRows, MaxRows] = [900, 50, 200];
@@ -98,11 +93,13 @@ const copy = (): boolean => fireEvent.copy(node(), { clipboardData: { setData } 
 const loading = (): string | null => document.querySelector('[data-copy-loading]')?.textContent ?? null;
 const pages = (client: QueryClient): number => client.getQueryCache().getAll().filter((query) => slicePartOf(query.queryKey) === 'page').length;
 
+const textOf = (blob: Blob): Promise<string> =>
+  new Promise((resolve) => { const reader = new FileReader(); reader.onload = () => resolve(String(reader.result)); reader.readAsText(blob); });
 /** The clipboard of the browser: `write` is called in the keypress and takes the text when it is there. */
 const written: string[] = [];
 const write = vi.fn(async (items: readonly { readonly parts: Record<string, Promise<Blob>> }[]) => {
   const blob = await items[0]?.parts['text/plain'];
-  if (blob !== undefined) written.push(await blob.text());
+  if (blob !== undefined) written.push(await textOf(blob));
 });
 function giveClipboard(clipboard: Record<string, unknown> | undefined): void {
   Object.defineProperty(navigator, 'clipboard', { configurable: true, value: clipboard });
@@ -122,7 +119,6 @@ afterEach(() => {
   vi.unstubAllGlobals();
   Reflect.deleteProperty(navigator, 'clipboard');
   Reflect.deleteProperty(document, 'execCommand');
-  grid = {};
 });
 
 describe('a copy over rows that are not read yet', () => {
@@ -237,7 +233,7 @@ describe('a copy over rows that are not read yet', () => {
 });
 
 describe('a cut over rows that are not read yet', () => {
-  it.each([[600, 610], [48, 60]])('rows %i-%i: refused in words that say what to do, nothing is copied and nothing cleared', async (from, to) => {
+  it.each([[600, 610], [0, 610]])('rows %i-%i: refused in words that say what to do, nothing is copied and nothing cleared', async (from, to) => {
     await open();
     select(from, to);
     const reached = vi.fn();

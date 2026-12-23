@@ -60,7 +60,7 @@ import { boolCellDisplay, createBoolCellEditor } from './BoolCellEditor';
 import { createUnitCellEditor, unitCellDisplay, unitIdOfCode } from './UnitCellEditor';
 import { createDateCellEditor } from './DateCellEditor';
 import type { RoundedCell } from './rounding';
-import { pastePiece, revealGridCell, revealPiece, type PastePiece } from './gridPieces';
+import { copyPiece, pastePiece, revealGridCell, revealPiece, type PastePiece } from './gridPieces';
 import {
   addRowDenialOf,
   cellKey,
@@ -615,6 +615,9 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
     pastePiece.preload();
     revealPiece.preload();
   }, []);
+  useEffect(() => {
+    if (longTable) copyPiece.preload();
+  }, [longTable]);
   const localView = useTableQueryView(baseView, longTable ? EmptyQuery : tableQuery, queryContextRef, queryEngine);
   const queryView = longTable
     ? { ...localView, result: serverQuery.view?.result ?? null, refresh: serverQuery.refresh, busy: serverQuery.busy, applied: serverQuery.view?.query ?? EmptyQuery }
@@ -2892,7 +2895,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
     request?.apply();
   }, [batchConfirm]);
 
-  /** ⛔ Paging: rows not loaded yet would be copied as empty cells, totals not counted yet as well. */
+  /** ⛔ Paging: rows not loaded yet would be copied as empty cells, totals not counted yet as well; `why` - what is waited for. */
   const copyReach = useCallback((): LoadingPlace | null => {
     if (data === undefined) return null;
     if (totalsSelection.current !== null) return { place: 'totals', why: totalsNote === null ? null : t('grid.copyTotalsLoading') };
@@ -2901,6 +2904,50 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
 
     return { place: 'rows', why: rows.some((row) => row.rowKey === '') ? t('grid.copyLoading') : null };
   }, [data, totalsNote]);
+
+  /** The selected cells of the total row, as text; `null` - there is no total row. */
+  const totalsText = useCallback(
+    (chosen: { readonly from: number; readonly to: number }): string | null => {
+      const sums = pinnedTotals[0];
+      if (data === undefined || sums === undefined) return null;
+      const codes = [...(hasRowLabels(data) ? [RowLabelProp] : []), ...data.columns.map((column) => column.code)];
+
+      return toClipboard([codes.slice(chosen.from, chosen.to + 1).map((code) => cellText(sums[code]))]);
+    },
+    [data, pinnedTotals],
+  );
+
+  /** The block a copy takes: the selected rows and columns, or the whole table when nothing is selected. */
+  const selectedBlock = useCallback((data: TableSliceDto) => {
+    // ⛔ `selection.current.range.from/toColumn` are indexes in the grid (see
+    // `dataColumnIndexOf`): without the correction Ctrl+C on a table with row labels
+    // copied a window shifted by one column, and beyond the selected
+    // range could pick up an extra column.
+    const range =
+      selection.current === null
+        ? null
+        : clampSelection(
+            {
+              ...selection.current.range,
+              fromColumn: dataColumnIndexOf(selection.current.range.fromColumn, data),
+              toColumn: dataColumnIndexOf(selection.current.range.toColumn, data),
+            },
+            data.rows.length,
+            data.columns.length,
+          );
+    const columns = range === null ? data.columns : data.columns.slice(range.fromColumn, range.toColumn + 1);
+
+    return {
+      first: range?.fromRow ?? 0,
+      last: range?.toRow ?? data.rows.length - 1,
+      columns,
+      // ⛔ `cellText`, not `String(...)`: after `e470777a` a decimal arrives
+      // as a string at the column scale, and `String()` would put
+      // `5.0000000000` instead of `5` into the buffer — into EVERY cell of the sheet the operator
+      // then pastes into Excel. The number is the same, the sheet is unreadable.
+      textOf: (rows: readonly TableSliceDto['rows'][number][]): string => toClipboard(rows.map((row) => columns.map((column) => cellText(row.cells[column.code])))),
+    };
+  }, []);
 
   /**
    * Ctrl+C: gives the SELECTION in a format Excel accepts.
@@ -2924,48 +2971,16 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   const copyText = useCallback((): string | null => {
     if (data === undefined) return null;
     // A copy that waited for the keys before it: the selection is another one than when it was pressed.
-    const blocked = copyReach()?.why ?? null;
-    if (blocked !== null) {
-      showWarning(blocked);
-      return null;
-    }
+    if ((copyReach()?.why ?? null) !== null) return null;
 
     // The total row: its own numbers, not those of the cell selected in the table before.
-    const onTotals = totalsSelection.current;
-    const sums = pinnedTotals[0];
-    if (onTotals !== null && sums !== undefined) {
-      const codes = [...(hasRowLabels(data) ? [RowLabelProp] : []), ...data.columns.map((column) => column.code)];
+    const onTotals = totalsSelection.current === null ? null : totalsText(totalsSelection.current);
+    if (onTotals !== null) return onTotals;
 
-      return toClipboard([codes.slice(onTotals.from, onTotals.to + 1).map((code) => cellText(sums[code]))]);
-    }
+    const { first, last, textOf } = selectedBlock(data);
 
-    // ⛔ `selection.current.range.from/toColumn` are indexes in the grid (see
-    // `dataColumnIndexOf`): without the correction Ctrl+C on a table with row labels
-    // copied a window shifted by one column, and beyond the selected
-    // range could pick up an extra column.
-    const range =
-      selection.current === null
-        ? null
-        : clampSelection(
-            {
-              ...selection.current.range,
-              fromColumn: dataColumnIndexOf(selection.current.range.fromColumn, data),
-              toColumn: dataColumnIndexOf(selection.current.range.toColumn, data),
-            },
-            data.rows.length,
-            data.columns.length,
-          );
-
-    const rows = range === null ? data.rows : data.rows.slice(range.fromRow, range.toRow + 1);
-    const columns =
-      range === null ? data.columns : data.columns.slice(range.fromColumn, range.toColumn + 1);
-
-    // ⛔ `cellText`, not `String(...)`: after `e470777a` a decimal arrives
-    // as a string at the column scale, and `String()` would put
-    // `5.0000000000` instead of `5` into the buffer — into EVERY cell of the sheet the operator
-    // then pastes into Excel. The number is the same, the sheet is unreadable.
-    return toClipboard(rows.map((row) => columns.map((column) => cellText(row.cells[column.code]))));
-  }, [data, pinnedTotals, copyReach]);
+    return textOf(data.rows.slice(first, last + 1));
+  }, [data, totalsText, copyReach, selectedBlock]);
 
   const onCopy = useCallback(
     (event: React.ClipboardEvent<HTMLDivElement>) => {
@@ -3313,7 +3328,21 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   const gridContainer = useRef<HTMLDivElement | null>(null);
   // ⛔ fx-head-preview-raw-codes with paging: what is typed for a row that is still loading must not land when the row arrives («851» → «51»).
   useLoadingRowGuard(gridContainer, (kind) => {
-    if (kind === 'copy') return copyReach();
+    if (kind !== 'edit') {
+      const reach = copyReach();
+      if (reach === null || copyPiece.now()?.isPutting() === true) return null;
+      // ⛔ A cut is refused: it clears the cells right after the copy, and here the person has not seen the values, and the copy may still fail.
+      // The total row is never cleared: there a cut is a copy.
+      if (kind === 'cut' && reach.place === 'rows') return reach.why === null ? reach : { ...reach, why: t('grid.cutLoading') };
+
+      return {
+        ...reach,
+        instead: () => {
+          const node = gridContainer.current;
+          if (node === null || !deferWhileCommitting(node, () => writeDeferredCopyRef.current())) startUnreadCopy();
+        },
+      };
+    }
     const anchor = selection.current?.anchor;
     if (data === undefined || readOnly || totalsSelection.current !== null || anchor === undefined) return null;
 
@@ -3340,6 +3369,48 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
 
   onPasteRef.current = onPaste;
 
+  // ✎ Paging: what a copy waits for (`paging/copyUnread.ts`): the rows of the block, read for it alone, or the totals on their way.
+  const [copyWaits, setCopyWaits] = useState<string | null>(null);
+  const totalsArrived = useRef<((ready: boolean) => void) | null>(null);
+  const queryToken = serverQuery.view?.token;
+  const nowRef = useRef({ queryToken, totalsText });
+  nowRef.current = { queryToken, totalsText };
+  useEffect(() => {
+    if (totalsStatus === 'loading') return;
+    totalsArrived.current?.(totalsStatus !== 'unavailable');
+    totalsArrived.current = null;
+  }, [totalsStatus, queryToken]);
+  useEffect(() => () => copyPiece.now()?.leaveTable(gridContainer), [documentId, tableInstanceId, periodKey]);
+  const startUnreadCopy = (): void => {
+    const reach = copyReach();
+    if (data === undefined || reach === null || reach.why === null) return;
+    const onTotals = totalsSelection.current;
+    const { first, last, columns, textOf } = selectedBlock(data);
+    const start = (piece: NonNullable<ReturnType<typeof copyPiece.now>>): Promise<void> =>
+      piece.copyUnread({
+        owner: gridContainer,
+        block: JSON.stringify([tableInstanceId, periodKey, queryToken, onTotals ?? [first, last, columns.map((column) => column.code)]]),
+        busy: (on) => setCopyWaits(on ? reach.why : null),
+        read: (signal) =>
+          onTotals !== null
+            ? new Promise((resolve, reject) => {
+                if (totalsStatus !== 'loading') reject(new Error('No totals now.'));
+                totalsArrived.current = (ready) => {
+                  // Totals of another set of rows are not those the person was copying.
+                  const text = ready && queryToken === nowRef.current.queryToken ? nowRef.current.totalsText(onTotals) : null;
+                  if (text === null) reject(new Error('No totals.'));
+                  else resolve({ text, rows: 1 });
+                };
+              })
+            : piece
+                .readRange(queryClient, documentId, { tableInstanceId, periodKey }, data, shownOrder, first, last, signal)
+                .then((rows) => ({ text: textOf(rows), rows: rows.length })),
+      });
+    const piece = copyPiece.now();
+    if (piece !== null) void start(piece);
+    else void copyPiece.get().then((loaded) => (loaded === null ? undefined : start(loaded)));
+  };
+
   // T4-08 (copy of L8-16 for Ctrl+C): Ctrl+C right after Enter copied the PREVIOUS selection -
   // focus and selection had not moved yet. In the commit window copying is deferred until its end
   // and writes the text of the NEW selection via `navigator.clipboard` (the event's `clipboardData` is then
@@ -3349,6 +3420,10 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   copyTextRef.current = copyText;
   const writeDeferredCopyRef = useRef((): void => undefined);
   writeDeferredCopyRef.current = (): void => {
+    if ((copyReach()?.why ?? null) !== null) {
+      startUnreadCopy();
+      return;
+    }
     const text = copyTextRef.current();
     if (text !== null) void navigator.clipboard?.writeText(text).catch(() => undefined);
   };
@@ -3985,6 +4060,11 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
         {pastesLoading > 0 && (
           <Text size="xs" c="dimmed" role="status" data-paste-loading="" title={t('grid.pasteLoading')}>
             {t('grid.pasteLoading')}
+          </Text>
+        )}
+        {copyWaits !== null && (
+          <Text size="xs" c="dimmed" role="status" data-copy-loading="" title={copyWaits}>
+            {copyWaits}
           </Text>
         )}
         {(saveStatus === 'saving' || saveStatus === 'saved') && !busyWaiting && (

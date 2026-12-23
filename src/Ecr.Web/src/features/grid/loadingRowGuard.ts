@@ -9,10 +9,12 @@ const MessageEveryMs = 4_000;
 export interface LoadingPlace {
   readonly place: string;
   readonly why: string | null;
+  /** The action reads its rows itself: it is not refused but goes this way. */
+  readonly instead?: () => void;
 }
 
-/** What is about to act: `copy` reaches the whole selection, everything else the selected cell. */
-export type LoadingAction = 'edit' | 'copy';
+/** What is about to act: `copy` and `cut` reach the whole selection, everything else the selected cell. */
+export type LoadingAction = 'edit' | 'copy' | 'cut';
 
 /** Keys that change the selected cell. Shortcuts go on: undo and a paste read the rows they need first, saving does not touch the cell. */
 function edits(event: KeyboardEvent): boolean {
@@ -48,15 +50,19 @@ export function useLoadingRowGuard(
       // An open field belongs to a row that was here when it opened; its value finds the row by itself.
       if (!inside || (target instanceof Element && target.closest('input,textarea,select,[contenteditable="true"]') !== null)) return;
       if (event instanceof KeyboardEvent && !edits(event)) return;
-      const cell = now.current.reached(event.type === 'copy' ? 'copy' : 'edit');
+      const cell = now.current.reached(event.type === 'copy' || event.type === 'cut' ? event.type : 'edit');
       if (cell === null) return;
       const at = performance.now();
       // The row has just come, and the person is still typing the word that was refused: its rest is refused as well.
-      const rest = event.type !== 'copy' && cell.place === last.place && at - last.at <= QuietMs;
+      const rest = cell.instead === undefined && cell.place === last.place && at - last.at <= QuietMs;
       const why = cell.why ?? (rest ? last.why : null);
       if (why === null) return;
       event.preventDefault();
       event.stopImmediatePropagation();
+      if (cell.instead !== undefined) {
+        cell.instead();
+        return;
+      }
       last = { place: cell.place, at, why };
       if (why === told.why && at - told.at < MessageEveryMs) return;
       told = { at, why };
