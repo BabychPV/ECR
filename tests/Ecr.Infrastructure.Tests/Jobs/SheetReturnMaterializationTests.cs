@@ -19,7 +19,7 @@ namespace Ecr.Infrastructure.Tests.Jobs;
 /// з мапінгами збору на ВЕСЬ період (річний — увесь рік); аркуш без мапінгів — жодної задачі.
 /// </summary>
 [Collection("SqlServer")]
-public sealed class SheetReturnMaterializationTests(SqlServerFixture sql)
+public sealed partial class SheetReturnMaterializationTests(SqlServerFixture sql)
 {
     private static readonly DateTime Now = new(2026, 10, 31, 9, 0, 0, DateTimeKind.Utc);
 
