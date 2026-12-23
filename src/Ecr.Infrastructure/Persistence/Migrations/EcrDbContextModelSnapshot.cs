@@ -1718,6 +1718,61 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Ecr.Domain.Entities.Configuration.ApprovedBindingSet", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<byte[]>("ContentHash")
+                        .IsRequired()
+                        .HasColumnType("binary(32)");
+
+                    b.Property<int>("SheetDefId")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SheetDefId", "ContentHash")
+                        .IsUnique()
+                        .HasDatabaseName("UQ_ApprovedBindingSet");
+
+                    b.ToTable("ApprovedBindingSet", "cfg");
+                });
+
+            modelBuilder.Entity("Ecr.Domain.Entities.Configuration.ApprovedBindingSetItem", b =>
+                {
+                    b.Property<int>("SetId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("BindingId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("ColumnDefId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("MatchJson")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<int>("MethodologyId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("OutputCode")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<int>("TableDefId")
+                        .HasColumnType("int");
+
+                    b.HasKey("SetId", "BindingId");
+
+                    b.ToTable("ApprovedBindingSetItem", "cfg");
+                });
+
             modelBuilder.Entity("Ecr.Domain.Entities.Configuration.CalculationBinding", b =>
                 {
                     b.Property<int>("Id")
@@ -8620,8 +8675,14 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                     b.Property<DateTime?>("ApprovedAt")
                         .HasColumnType("datetime2(3)");
 
+                    b.Property<int?>("ApprovedBindingSetId")
+                        .HasColumnType("int");
+
                     b.Property<int?>("ApprovedByUserId")
                         .HasColumnType("int");
+
+                    b.Property<long?>("ApprovedRowMark")
+                        .HasColumnType("bigint");
 
                     b.Property<int?>("CurrentStepId")
                         .HasColumnType("int");
@@ -9276,6 +9337,16 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("FK_RecalcApproval_RequestedBy");
+                });
+
+            modelBuilder.Entity("Ecr.Domain.Entities.Configuration.ApprovedBindingSetItem", b =>
+                {
+                    b.HasOne("Ecr.Domain.Entities.Configuration.ApprovedBindingSet", null)
+                        .WithMany()
+                        .HasForeignKey("SetId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("FK_ApprovedBindingSetItem_Set");
                 });
 
             modelBuilder.Entity("Ecr.Domain.Entities.Configuration.CalculationBinding", b =>
@@ -11144,6 +11215,12 @@ namespace Ecr.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("Ecr.Domain.Entities.Workflow.ApprovalState", b =>
                 {
+                    b.HasOne("Ecr.Domain.Entities.Configuration.ApprovedBindingSet", null)
+                        .WithMany()
+                        .HasForeignKey("ApprovedBindingSetId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("FK_ApprState_BindingSet");
+
                     b.HasOne("Ecr.Domain.Entities.Documents.Document", null)
                         .WithMany()
                         .HasForeignKey("DocumentId")
