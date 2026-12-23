@@ -388,7 +388,8 @@ public sealed partial class MaterializeCollectedDataJob(
         {
             await SettleNoDataAsync(
                     task,
-                    [.. maps.Where(m => noData.Any(n => n.MapId == m.Id)).Select(m => (m.TargetRowKey!, targets[m.Id]))],
+                    [.. maps.Where(m => noData.Any(n => n.MapId == m.Id)).Select(m => (m, targets[m.Id]))],
+                    zone,
                     ct)
                 .ConfigureAwait(false);
         }

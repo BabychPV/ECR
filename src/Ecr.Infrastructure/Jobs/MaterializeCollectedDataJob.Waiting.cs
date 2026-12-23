@@ -39,12 +39,13 @@ public sealed partial class MaterializeCollectedDataJob
     }
 
     /// <summary>
-    /// Mapped cells without data in the whole month. A value shared by the months of a year is left alone: another month may have
-    /// brought it.
+    /// Mapped cells without data in the whole month. A value shared by the months of a year is settled only when the source has no point
+    /// for it in any of them: another month may have brought it.
     /// </summary>
-    private async Task SettleNoDataAsync(MaterializeTask task, List<(string RowKey, int ColumnDefId)> cells, CancellationToken ct)
+    private async Task SettleNoDataAsync(
+        MaterializeTask task, List<(EntityFieldMap Map, int ColumnDefId)> empty, TimeZoneInfo zone, CancellationToken ct)
     {
-        if (waiting is null || cells.Count == 0)
+        if (waiting is null || empty.Count == 0)
         {
             return;
         }
@@ -62,19 +63,67 @@ public sealed partial class MaterializeCollectedDataJob
             return;
         }
 
-        var ids = cells.Select(c => c.ColumnDefId).Distinct().ToList();
-        var ofMonth = table.Shared
-            ? (await db.ColumnDefs.AsNoTracking().Where(c => ids.Contains(c.Id) && c.IsMonthColumn).Select(c => c.Id).ToListAsync(ct)
-                .ConfigureAwait(false)).ToHashSet()
-            : [.. ids];
-        var empty = cells.Where(c => ofMonth.Contains(c.ColumnDefId)).Select(c => (c.RowKey.ToUpperInvariant(), c.ColumnDefId)).ToHashSet();
-        await SettleAsync(
-                await WaitingAsync(task, table.TableDefId, ct).ConfigureAwait(false),
-                w => w.TableInstanceId == task.TableInstanceId && w.PeriodKey == task.PeriodKey
-                     && empty.Contains((w.RowKey.ToUpperInvariant(), w.ColumnDefId)),
-                plannedAt,
-                ct)
-            .ConfigureAwait(false);
+        var cells = empty
+            .GroupBy(e => (RowKey: e.Map.TargetRowKey!.ToUpperInvariant(), e.ColumnDefId))
+            .ToDictionary(g => g.Key, g => g.Select(e => e.Map).ToList());
+        var year = task.PeriodKey / 100;
+        var stored = (await WaitingAsync(task, table.TableDefId, ct).ConfigureAwait(false))
+            .Where(w => w.DocumentId == task.DocumentId && w.PeriodKey / 100 == year
+                        && cells.ContainsKey((w.RowKey.ToUpperInvariant(), w.ColumnDefId)))
+            .ToList();
+        if (stored.Count == 0)
+        {
+            return;
+        }
+
+        var months = new HashSet<int>();
+        if (table.Shared)
+        {
+            var ids = stored.Select(w => w.ColumnDefId).Distinct().ToList();
+            months = [.. await db.ColumnDefs.AsNoTracking().Where(c => ids.Contains(c.Id) && c.IsMonthColumn).Select(c => c.Id)
+                .ToListAsync(ct).ConfigureAwait(false)];
+        }
+
+        var settled = new HashSet<WaitingCellValue>();
+        foreach (var value in stored)
+        {
+            var ofYear = table.Shared && !months.Contains(value.ColumnDefId);
+            if (ofYear
+                ? !await HasPointsInYearAsync(task.SourceEntityId, cells[(value.RowKey.ToUpperInvariant(), value.ColumnDefId)], year, zone, ct)
+                    .ConfigureAwait(false)
+                : value.TableInstanceId == task.TableInstanceId || months.Contains(value.ColumnDefId))
+            {
+                settled.Add(value);
+            }
+        }
+
+        await SettleAsync(stored, settled.Contains, plannedAt, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Whether a mapping has a usable point in the year. A fold over time also uses the last point before a month, so for it every point
+    /// up to the end of the year counts. A day is added on both sides: it is better to leave a line than to lose a value.
+    /// </summary>
+    private async Task<bool> HasPointsInYearAsync(int sourceEntityId, List<EntityFieldMap> maps, int year, TimeZoneInfo zone, CancellationToken ct)
+    {
+        var first = TimeZoneInfo.ConvertTimeToUtc(new DateTime(year, 1, 1), zone).AddDays(-1);
+        var end = TimeZoneInfo.ConvertTimeToUtc(new DateTime(year + 1, 1, 1), zone).AddDays(1);
+        foreach (var map in maps.DistinctBy(m => (m.SourceField, CollectedFold.IsTimeFold(m.Aggregation!.Value))))
+        {
+            var from = CollectedFold.IsTimeFold(map.Aggregation!.Value) ? DateTime.MinValue : first;
+            if (await db.RawDataPoints
+                    .AsNoTracking()
+                    .AnyAsync(
+                        p => p.SourceEntityId == sourceEntityId && p.SourcePath == map.SourceField && p.Timestamp >= from && p.Timestamp < end
+                             && p.ValueNumeric != null && (p.Quality == null || p.Quality == "Good"),
+                        ct)
+                    .ConfigureAwait(false))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private Task<List<WaitingCellValue>> WaitingAsync(MaterializeTask task, int tableDefId, CancellationToken ct)

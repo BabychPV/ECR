@@ -474,7 +474,8 @@ public sealed partial class SourceEventSyncAnnualTests(SqlServerFixture sql)
             services.GetRequiredService<ICoverageJournal>(),
             services.GetRequiredService<IntegrationActor>(),
             clock,
-            options: options);
+            options: options,
+            waiting: services.GetRequiredService<Ecr.Application.Documents.Waiting.WaitingValueRecorder>());
 
         // ⚠ Без вікна — повна звірка (як розклад і негайний синк); `to` — «зараз» годинника.
         await job.ExecuteAsync(

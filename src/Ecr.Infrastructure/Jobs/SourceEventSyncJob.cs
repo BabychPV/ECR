@@ -66,7 +66,10 @@ public sealed partial class SourceEventSyncJob(
     SourceEventSyncOptions? options = null,
 
     // Whether the installation keeps the values of ALL tables with months in columns once a year (the old flag).
-    IMonthColumnRouter? monthRouter = null) : ISourceEventSyncJob
+    IMonthColumnRouter? monthRouter = null,
+
+    // Values held back by an approved month: those of events the source has no longer are settled here.
+    Application.Documents.Waiting.WaitingValueRecorder? waiting = null) : ISourceEventSyncJob
 {
     private readonly ILogger _logger = (ILogger?)logger ?? NullLogger.Instance;
 
@@ -885,12 +888,17 @@ public sealed partial class SourceEventSyncJob(
         // ⛔ D-464: стан аркуша таблиці мапінгу за ВСІ періоди — одним запитом. Поданий/затверджений аркуш —
         // без запису й без видалення (планувальник: SheetLocked), а в журнал — ОДНА подія на період за прогін.
         // B2: період «до X» — стан аркуша СТАРОЇ версії (стани погодження перенос «з місяця» не переписує).
-        var sheetDefId = await db.TableDefs
+        var mapped = await db.TableDefs
             .AsNoTracking()
             .Where(t => t.Id == map.TableDefId)
-            .Select(t => (int?)t.SheetDefId)
+            .Select(t => new
+            {
+                t.SheetDefId,
+                Waits = db.WaitingCellValues.Any(w => w.SourceEntityId == map.SourceEntityId && w.MapId == map.Id),
+            })
             .FirstOrDefaultAsync(ct)
             .ConfigureAwait(false);
+        var sheetDefId = mapped?.SheetDefId;
         var lockedSheets = sheetDefId is { } sheet
             ? await LockedSheetsAsync(map.DocumentId, sheet, foreignSheets, ct).ConfigureAwait(false)
             : [];
@@ -936,6 +944,11 @@ public sealed partial class SourceEventSyncJob(
 
         // ── Етап 1: запис рядків.
         var appliedPeriods = new HashSet<int>();
+        if (mapped is { Waits: true })
+        {
+            await SettleGoneEventsAsync(map, plan, periods, (from, to), now, waiting?.Now ?? now, ct).ConfigureAwait(false);
+        }
+
         var writes = await WriteRowsAsync(map, plan, SourceEventAction.Write, fields, foreign, tz, units, appliedPeriods, ct).ConfigureAwait(false);
 
         // Events of an approved month: the writer refuses them as before and records which values wait for its return.

@@ -1,4 +1,5 @@
 // tests/Ecr.Infrastructure.Tests/Jobs/MaterializeSharedValueNewestMonthTests.cs
+using Ecr.Application.Documents.Waiting;
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.External;
 using Ecr.Domain.Enums;
@@ -155,6 +156,37 @@ public sealed class MaterializeSharedValueNewestMonthTests(SqlServerFixture sql)
         Assert.InRange(year - month, 0, 2);
     }
 
+    /// <summary>
+    /// The shared number waits for the return of an approved month, and January has no data. It goes on waiting while another month of
+    /// the year has data for it, and is settled when the source has none in the whole year.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-held-back-values")]
+    public async Task A_shared_number_waits_while_any_month_of_the_year_has_data(bool data)
+    {
+        await using var stand = await ArrangeAsync(yearSheet: true);
+        if (data)
+        {
+            await PointsAsync(stand, (2, 20m));
+        }
+
+        var chain = stand.Chain;
+        await stand.Db.Database.ExecuteSqlAsync($"""
+            INSERT ext.WaitingCellValue (PeriodKey, TableInstanceId, RowKey, ColumnDefId, Origin, DocumentId, TableDefId, Value, Reason,
+                                         BlockersJson, SourceEntityId, MapId, Since, LastSeenAt)
+            SELECT 202601, {chain.TableInstanceId}, m.TargetRowKey, m.TargetColumnDefId, 1, {chain.DocumentId}, {chain.TableDefId}, N'20', 1,
+                   N'[]', m.SourceEntityId, m.Id, '2026-04-01', '2026-04-01'
+              FROM ext.EntityFieldMap AS m WHERE m.SourceEntityId = {stand.EntityId}
+            """);
+
+        _ = await RunAsync(stand, "202601");
+        Assert.Equal(data ? 1 : 0, await stand.Db.WaitingCellValues.CountAsync(w => w.DocumentId == chain.DocumentId));
+    }
+
     private static DateTime At(int month) => new(2026, month, 10, 0, 0, 0, DateTimeKind.Utc);
 
     private static async Task PointsAsync(Stand stand, params (int Month, decimal Value)[] values)
@@ -196,7 +228,9 @@ public sealed class MaterializeSharedValueNewestMonthTests(SqlServerFixture sql)
             var job = new MaterializeCollectedDataJob(
                 db, patcher, journal,
                 new IntegrationActor(db, new Ecr.Application.Common.JobActorScope()),
-                recalculation: null, clock: new TestClock(Now));
+                recalculation: null, clock: new TestClock(Now),
+                waiting: new WaitingValueRecorder(
+                    new WaitingValueStore(db), Substitute.For<ISheetEditGate>(), new UnitOfWork(db), new TestClock(Now)));
             await job.ExecuteAsync(
                 new MaterializeTask(
                     stand.EntityId, stand.Chain.ProjectId, stand.Chain.DocumentId, stand.Instances[month], month,
