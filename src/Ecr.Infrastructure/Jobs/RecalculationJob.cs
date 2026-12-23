@@ -1634,7 +1634,7 @@ public sealed partial class RecalculationJob(
             {
                 throw new JobDeferredException(
                     RecalculationDocumentLock.LockWaitDeferDelay(request.DocumentId),
-                    "Document data is busy with a long operation; recalculation deferred.",
+                    RecalculationDocumentLock.DeferReason(ex),
                     RecalculationDocumentLock.Resource(request.DocumentId));
             }
 

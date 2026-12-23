@@ -268,7 +268,7 @@ public sealed partial class FormulaRecalculationJob(
                     // `RecalculationJob`). Транзакція відкочена — нічого не записано.
                     deferral ??= new JobDeferredException(
                         RecalculationDocumentLock.LockWaitDeferDelay(documentId),
-                        "Document data is busy with a long operation; recalculation deferred.",
+                        RecalculationDocumentLock.DeferReason(ex),
                         RecalculationDocumentLock.Resource(documentId));
                     postponed.Add((slot, item));
                     db.ChangeTracker.Clear();

@@ -222,19 +222,25 @@ public sealed class RowLocalPreview(
 
     /// <summary>Column → the month its cells are kept in, for the columns the opened month does not own.</summary>
     /// <remarks>
-    /// By the template version of the opened month: an older month may be on another version than the project is now. Asked
-    /// only when there is something to show; the calendar has been read by the routing of the save.
+    /// The table is of the template version of the opened month: an older month may be on another version than the project is
+    /// now. No command after a save: the calendar has been read by its routing.
     /// </remarks>
     private async Task<IReadOnlyDictionary<int, int>> OwnersAsync(
         TableInstanceRef instance, TableDef table, PeriodKey period, CancellationToken ct)
     {
-        if (monthRouter is not { Enabled: true } || instance.SheetCopyId is not null || !monthRouter.AppliesToTable(table)
-            || await monthRouter.GetDocumentAsync(instance.DocumentId, period, ct).ConfigureAwait(false) is not { } document)
+        if (monthRouter is not { Enabled: true } || instance.SheetCopyId is not null)
         {
             return NoOwners;
         }
 
-        var foreign = await monthRouter.ForeignColumnsAsync(document, table, period, ct).ConfigureAwait(false);
+        var projectId = instance.ProjectId
+                        ?? (await monthRouter.GetDocumentAsync(instance.DocumentId, period, ct).ConfigureAwait(false))?.ProjectId;
+        if (projectId is null)
+        {
+            return NoOwners;
+        }
+
+        var foreign = await monthRouter.ForeignColumnsAsync(projectId.Value, table, period, ct).ConfigureAwait(false);
         return foreign.ToDictionary(f => f.Column.Id, f => f.OwnerPeriod.Value);
     }
 

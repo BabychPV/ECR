@@ -2995,7 +2995,7 @@ public sealed class AccessDecisionService(
                 overrideFacts = await FormulaOverrideFacts
                     .LoadAsync(
                         db, snapshot, [.. group.Select(i => (i.Id, i.TableDefId))], periodKey, ct, cellBindings,
-                        await OverrideOwnersAsync([.. group.Select(i => (i, snapshot))], periodKey, ct).ConfigureAwait(false))
+                        await OverrideOwnersAsync([.. group.Select(i => (i, snapshot, projectId))], periodKey, ct).ConfigureAwait(false))
                     .ConfigureAwait(false);
             }
 
@@ -3300,7 +3300,8 @@ public sealed class AccessDecisionService(
     /// replace, and never a copy of a sheet: it keeps all its cells, and so its marks, in its own month.
     /// </summary>
     private async Task<Dictionary<long, OverrideOwners>> OverrideOwnersAsync(
-        IReadOnlyList<(SliceInstance Instance, TemplateVersionSnapshot Snapshot)> instances, PeriodKey periodKey, CancellationToken ct)
+        IReadOnlyList<(SliceInstance Instance, TemplateVersionSnapshot Snapshot, int ProjectId)> instances, PeriodKey periodKey,
+        CancellationToken ct)
     {
         var result = new Dictionary<long, OverrideOwners>();
         if (monthRouter is not { Enabled: true })
@@ -3308,38 +3309,21 @@ public sealed class AccessDecisionService(
             return result;
         }
 
-        var tables = new Dictionary<long, (SliceInstance Instance, TableDef Table)>();
-        foreach (var (instance, snapshot) in instances)
+        foreach (var (instance, snapshot, projectId) in instances)
         {
-            if (instance.SheetCopyId is null
-                && snapshot.Sheets.SelectMany(s => s.Tables).FirstOrDefault(t => t.Id == instance.TableDefId) is { } table
-                && monthRouter.AppliesToTable(table)
-                && Application.Documents.FormulaOverride.FormulaOverridePolicy.For(table).HasTargets)
-            {
-                tables[instance.Id] = (instance, table);
-            }
-        }
-
-        if (tables.Count == 0)
-        {
-            return result;
-        }
-
-        // One command for any number of documents, with the template version of the opened month.
-        var routed = await monthRouter.ResolveInstancesAsync([.. tables.Keys], periodKey, ct).ConfigureAwait(false);
-        foreach (var (id, (instance, table)) in tables)
-        {
-            if (!routed.TryGetValue(id, out var resolved))
+            if (instance.SheetCopyId is not null
+                || snapshot.Sheets.SelectMany(s => s.Tables).FirstOrDefault(t => t.Id == instance.TableDefId) is not { } table
+                || !Application.Documents.FormulaOverride.FormulaOverridePolicy.For(table).HasTargets)
             {
                 continue;
             }
 
             var columns = await Application.Documents.FormulaOverride.ComputedColumnOwners
-                .ForAsync(monthRouter, resolved.Document, table, periodKey, ct)
+                .ForAsync(monthRouter, projectId, table, periodKey, ct)
                 .ConfigureAwait(false);
             if (columns.Count > 0)
             {
-                result[id] = new OverrideOwners(instance.DocumentId, instance.TableDefId, columns);
+                result[instance.Id] = new OverrideOwners(instance.DocumentId, instance.TableDefId, columns);
             }
         }
 
@@ -3426,7 +3410,7 @@ public sealed class AccessDecisionService(
         var bindingsOf = new Dictionary<int, Ecr.Application.Documents.CellSources.CellSourceBindingSet?>();
         foreach (var byPeriod in covered.GroupBy(g => g.Key.PeriodKeyValue))
         {
-            var routed = new List<(SliceInstance Instance, TemplateVersionSnapshot Snapshot)>();
+            var routed = new List<(SliceInstance Instance, TemplateVersionSnapshot Snapshot, int ProjectId)>();
             var instances = new List<(long InstanceId, int TableDefId, TemplateVersionSnapshot Snapshot, Ecr.Application.Documents.CellSources.CellSourceBindingSet? Bindings)>();
             foreach (var group in byPeriod)
             {
@@ -3439,7 +3423,8 @@ public sealed class AccessDecisionService(
                 }
 
                 instances.AddRange(group.Select(i => (i.Id, i.TableDefId, snapshot, cellBindings)));
-                routed.AddRange(group.Select(i => (i, snapshot)));
+                var projectId = batch.StateOf(group.Key.DocumentId, group.Key.PeriodKeyValue)!.ProjectId;
+                routed.AddRange(group.Select(i => (i, snapshot, projectId)));
             }
 
             foreach (var (id, facts) in await FormulaOverrideFacts

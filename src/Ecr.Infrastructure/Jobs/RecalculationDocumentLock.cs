@@ -108,10 +108,18 @@ public static class RecalculationDocumentLock
 
         var tagged = ex is Ecr.Application.Errors.ConcurrencyConflictException busy
                      && busy.ErrorCode == Ecr.Domain.Errors.ErrorCodes.SheetBusy
-                     && busy.Details?.GetValueOrDefault("messageKey") is LockWaitGuard.MessageKey;
+                     && busy.Details?.GetValueOrDefault("messageKey") is LockWaitGuard.MessageKey or ManualMarkProtection.MessageKey;
 
         return tagged || LockWaitGuard.FindLockWaitTimeout(ex) is not null;
     }
+
+    /// <summary>What the deferred job says: the person looks for the reason there.</summary>
+    /// <param name="ex">The error of the job (<see cref="IsLockWaitTimeout"/>).</param>
+    public static string DeferReason(Exception ex)
+        => ex is Ecr.Application.Errors.ConcurrencyConflictException busy
+           && busy.Details?.GetValueOrDefault("messageKey") is ManualMarkProtection.MessageKey
+            ? busy.Message
+            : "Document data is busy with a long operation; recalculation deferred.";
 
     /// <summary>Бере ексклюзивний лок документа, чекаючи не довше за <paramref name="timeout"/>.</summary>
     /// <param name="db">Контекст задачі — джерело рядка з'єднання.</param>
