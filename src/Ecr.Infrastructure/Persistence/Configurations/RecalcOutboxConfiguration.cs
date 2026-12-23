@@ -8,6 +8,7 @@ namespace Ecr.Infrastructure.Persistence.Configurations;
 /// <remarks>
 /// <para>
 /// <c>IX_RecalcOutbox_Pending</c> — the dispatcher cycle reads only due pending rows: one seek, whatever the history size.
+/// The two included columns are the rest of its condition: without them SQL Server reads the whole table instead.
 /// </para>
 /// <para>
 /// ⛔ <c>UX_RecalcOutbox_Dedup</c> — two pending, UNCLAIMED intents with the same kind and key are one. A claimed intent is
@@ -30,6 +31,7 @@ public sealed class RecalcOutboxConfiguration : IEntityTypeConfiguration<RecalcO
 
         builder.HasIndex(x => new { x.AvailableAt, x.Id })
             .HasDatabaseName("IX_RecalcOutbox_Pending")
+            .IncludeProperties(x => new { x.ClaimedUntil, x.DispatchedAt })
             .HasFilter("[DispatchedAt] IS NULL");
         builder.HasIndex(x => new { x.Kind, x.DedupKey })
             .HasDatabaseName("UX_RecalcOutbox_Dedup")

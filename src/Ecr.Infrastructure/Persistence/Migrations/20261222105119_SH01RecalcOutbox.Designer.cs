@@ -7478,6 +7478,8 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                         .HasDatabaseName("IX_RecalcOutbox_Pending")
                         .HasFilter("[DispatchedAt] IS NULL");
 
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("AvailableAt", "Id"), new[] { "ClaimedUntil", "DispatchedAt" });
+
                     b.HasIndex("Kind", "DedupKey")
                         .IsUnique()
                         .HasDatabaseName("UX_RecalcOutbox_Dedup")

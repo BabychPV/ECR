@@ -45,7 +45,8 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                 schema: "itg",
                 table: "RecalcOutbox",
                 columns: new[] { "AvailableAt", "Id" },
-                filter: "[DispatchedAt] IS NULL");
+                filter: "[DispatchedAt] IS NULL")
+                .Annotation("SqlServer:Include", new[] { "ClaimedUntil", "DispatchedAt" });
 
             migrationBuilder.CreateIndex(
                 name: "UX_RecalcOutbox_Dedup",
