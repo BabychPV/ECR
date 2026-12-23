@@ -461,12 +461,25 @@ public sealed class PatchDocumentHeaderHandler(
         var facts = await workflowFacts.LockWorkflowFactsAsync(documentId, ct).ConfigureAwait(false);
         _ = await documentLock.FindForUpdateAsync(documentId, ct).ConfigureAwait(false);
 
+        // The same values again change nothing, so there is nothing to refuse.
+        var stored = await headers.GetValuesAsync(documentId, ct).ConfigureAwait(false);
+        if (string.Equals(HeaderVersion.Of(stored), baseVersion, StringComparison.OrdinalIgnoreCase)
+            && requested.All(pair => Same(stored.GetValueOrDefault(pair.Key), pair.Value)))
+        {
+            return 0;
+        }
+
+        // The header belongs to every month of the document.
+        var states = await HeaderApprovalRule.InForceAsync(documents, documentId, facts.SheetStates, ct).ConfigureAwait(false);
+        await HeaderApprovalRule
+            .EnsureNoApprovedMonthAsync(access, documents, metadata, profile, documentId, states, _ => true, ct).ConfigureAwait(false);
+
         // ⛔ Причина відмови не називає стан (і наявність) схованого від читача аркуша: найсуворіший
         // стан рахується по видимих, а схований поданий/погоджений аркуш дає ту саму загальну
         // «подано» (Submitted), без розрізнення Submitted/Approved.
         var hidden = await DocumentSheetVisibility
-            .HiddenStatesAsync(access, profile, documentId, facts.SheetStates, ct).ConfigureAwait(false);
-        var strictest = Strictest(facts.SheetStates.Except(hidden));
+            .HiddenStatesAsync(access, profile, documentId, states, ct).ConfigureAwait(false);
+        var strictest = Strictest(states.Except(hidden));
         if (strictest == DocumentStatus.Draft && hidden.Any(s => s.Status is DocumentStatus.Submitted or DocumentStatus.Approved))
         {
             strictest = DocumentStatus.Submitted;
@@ -474,10 +487,10 @@ public sealed class PatchDocumentHeaderHandler(
 
         EnsureEditable(profile, project, strictest, ownerUserId);
 
-        // ⚠ Читання ПІСЛЯ блокування: під RCSI знімок береться на початку
-        // оператора, тож цей оператор бачить правку, яка зафіксувалася, поки
+        // ⚠ Прочитано ПІСЛЯ блокування (вище): під RCSI знімок береться на початку
+        // оператора, тож той оператор бачить правку, яка зафіксувалася, поки
         // ми чекали на UPDLOCK.
-        var current = await headers.GetValuesAsync(documentId, ct).ConfigureAwait(false);
+        var current = stored;
         var actual = HeaderVersion.Of(current);
         if (!string.Equals(actual, baseVersion, StringComparison.OrdinalIgnoreCase))
         {
@@ -494,7 +507,7 @@ public sealed class PatchDocumentHeaderHandler(
         // ⚠ Лише справді змінені поля: запис «того самого» не лишає ні рядка
         // в журналі, ні перерахунку, ні нової дати зміни документа.
         var changes = requested
-            .Where(pair => !Equals(current.GetValueOrDefault(pair.Key), pair.Value))
+            .Where(pair => !Same(current.GetValueOrDefault(pair.Key), pair.Value))
             .ToDictionary(pair => pair.Key, pair => pair.Value);
 
         if (changes.Count == 0)
@@ -770,17 +783,26 @@ public sealed class PatchDocumentHeaderHandler(
                 });
         }
 
+        throw Locked(decision.Reason);
+    }
+
+    /// <summary>A field without a row and a field stored as empty are the same: no value.</summary>
+    private static bool Same(Domain.ValueObjects.DocumentHeaderValueData? stored, Domain.ValueObjects.DocumentHeaderValueData requested)
+        => Equals(stored ?? Domain.ValueObjects.DocumentHeaderValueData.Empty, requested);
+
+    /// <summary>The refusal for a state of the document; approved months have one of their own (<see cref="HeaderApprovalRule"/>).</summary>
+    internal static AccessDeniedException Locked(EditDenyReason reason)
+
         // ⚠ Код — той самий, що для комірок поданого аркуша (`ECR-ACCS-0403` із
         // `reason`); відрізняє лише ключ тексту: «комірок у батчі» тут немає.
-        throw new AccessDeniedException(
+        => new(
             "ECR-ACCS-0403",
-            $"Шапку документа не можна змінити: {decision.Reason}.",
+            $"Шапку документа не можна змінити: {reason}.",
             new Dictionary<string, object?>
             {
                 ["messageKey"] = "err.ECR-ACCS-0403.headerLocked",
-                ["reason"] = decision.Reason.ToString(),
+                ["reason"] = reason.ToString(),
             });
-    }
 
     /// <summary>Найсуворіший стан серед аркуш × період: <c>Approved</c> над <c>Submitted</c> над рештою.</summary>
     private static DocumentStatus Strictest(IEnumerable<Domain.Entities.Workflow.ApprovalState> states)

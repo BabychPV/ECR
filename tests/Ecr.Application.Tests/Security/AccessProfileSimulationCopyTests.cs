@@ -91,6 +91,7 @@ public sealed class AccessProfileSimulationCopyTests
         HasDocumentParticipations = true,
         OwnerScopedProjectIds = new HashSet<int> { 3 },
         IsIntegrationWriter = true,
+        BringsSourceValues = true,
     };
 
     private static AccessProfile AdministratorOfAll() => new AccessProfile

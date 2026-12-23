@@ -3274,6 +3274,30 @@ CREATE TABLE itg.DocumentRecalcMark
 GO
 ```
 
+```sql
+-- integ-recalc-self-heal: намір перерахунку, записаний у транзакції самої зміни; диспетчер (Api) ставить задачі
+-- після коміту й повторює невдалу постановку. Рядки пише й бере лише застосунок.
+CREATE TABLE itg.RecalcOutbox
+(
+    Id           bigint        IDENTITY(1,1) NOT NULL,
+    Kind         varchar(40)   NOT NULL,   -- обробник: MigrationRecalc, OpenedPeriod, MethodologyPublished, SourceApproval, DocumentPeriods
+    DedupKey     nvarchar(200) NOT NULL,   -- той самий вид і ключ = та сама робота
+    PayloadJson  nvarchar(max) NOT NULL,
+    CreatedAt    datetime2(3)  NOT NULL,
+    AvailableAt  datetime2(3)  NOT NULL,   -- раніше не брати (пауза після невдачі)
+    ClaimedUntil datetime2(3)  NULL,       -- диспетчер тримає рядок до цього моменту
+    Attempts     int           NOT NULL,
+    LastError    nvarchar(400) NULL,       -- остання помилка або причина закриття без перерахунку
+    DispatchedAt datetime2(3)  NULL,       -- NULL = ще чекає
+    CONSTRAINT PK_RecalcOutbox PRIMARY KEY (Id)
+);
+CREATE INDEX IX_RecalcOutbox_Pending ON itg.RecalcOutbox (AvailableAt, Id)
+    INCLUDE (ClaimedUntil, DispatchedAt) WHERE DispatchedAt IS NULL;
+CREATE UNIQUE INDEX UX_RecalcOutbox_Dedup ON itg.RecalcOutbox (Kind, DedupKey)
+    WHERE DispatchedAt IS NULL AND ClaimedUntil IS NULL;
+CREATE INDEX IX_RecalcOutbox_Dispatched ON itg.RecalcOutbox (DispatchedAt) WHERE DispatchedAt IS NOT NULL;
+```
+
 ---
 
 <a id="arc"></a>

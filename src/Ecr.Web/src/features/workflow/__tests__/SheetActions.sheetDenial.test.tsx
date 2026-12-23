@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeAll, afterAll } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
+import { NothingChangedSinceSubmission, changesAreRead } from '@/test/approveDialog';
 import { MantineProvider } from '@mantine/core';
 import { Notifications } from '@mantine/notifications';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -56,6 +57,7 @@ beforeAll(async () => {
         });
       }
             // ✎ PB2-P2-2: the buttons are shown by the server response; the 403 below is a refusal that came after it (a race).
+      if (url.includes('/changes-since-submission')) return json(NothingChangedSinceSubmission);
       if (url.includes('/approver-edit')) return json({ canApproverEdit: true });
       if (url.includes('/api/v1/me')) return json(Me);
       if (url.includes('/recall?')) return json({ canRecall: false });
@@ -106,7 +108,7 @@ describe('SheetActions: відмова погодження з назвою ар
     );
 
     fireEvent.click(await screen.findByRole('button', { name: /workflow\.approve\W?$/i }));
-    const dialog = await screen.findByRole('dialog', {}, { timeout: 10_000 });
+    const dialog = await changesAreRead(await screen.findByRole('dialog', {}, { timeout: 10_000 }));
     const confirm = Array.from(dialog.querySelectorAll('button')).find((b) => /workflow\.approve/.test(b.textContent ?? ''));
     fireEvent.click(confirm as HTMLElement);
 

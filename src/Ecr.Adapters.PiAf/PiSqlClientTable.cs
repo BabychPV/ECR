@@ -367,7 +367,7 @@ public sealed partial class PiSqlClientDataSource : IExternalTableSource, IExter
         var columns = Enumerable.Range(0, reader.FieldCount).Select(reader.GetName).ToList();
         var rows = new List<IReadOnlyList<object?>>();
         var truncated = false;
-        while (await reader.ReadAsync(ct).ConfigureAwait(false))
+        while (await reader.ReadRowAsync(ct).ConfigureAwait(false))
         {
             if (rows.Count >= maxRows)
             {

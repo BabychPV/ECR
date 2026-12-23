@@ -152,13 +152,23 @@ public sealed class PiEventComparisonTests
             cells is null ? null : column => cells.FirstOrDefault(c => c.ColumnDefId == column),
             _ => true);
 
-    private static PiEventMapContext Context(PeriodState state = PeriodState.Open, bool locked = false)
+    /// <summary>A submitted sheet: an event without a row waits for the return, a row that is there is written.</summary>
+    [Fact]
+    public void Submitted_sheet_holds_back_only_events_without_a_row()
+    {
+        Assert.Equal(PiValueReason.SheetLocked, PiEventComparison.LinkReason(Link(row: false), Context(rowsKept: true)));
+        Assert.Null(PiEventComparison.LinkReason(Link(row: true), Context(rowsKept: true)));
+        Assert.Equal(PiValueReason.SheetLocked, PiEventComparison.LinkReason(Link(row: true), Context(locked: true)));
+    }
+
+    private static PiEventMapContext Context(PeriodState state = PeriodState.Open, bool locked = false, bool rowsKept = false)
         => new(
             [StartField, VolumeField, CategoryField],
             new Dictionary<int, byte?> { [2] = 4 },
             null,
             [new SourceEventPeriod(202601, state, new Period.UtcRange(new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc), new DateTime(2027, 1, 1, 0, 0, 0, DateTimeKind.Utc)))],
-            locked ? new HashSet<int> { 202601 } : new HashSet<int>());
+            locked ? new HashSet<int> { 202601 } : new HashSet<int>(),
+            locked || rowsKept ? new HashSet<int> { 202601 } : new HashSet<int>());
 
     private static PiEventLink Link(bool row, SourceEventLinkStatus status = SourceEventLinkStatus.Synced, bool end = true)
         => new(

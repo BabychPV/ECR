@@ -1,4 +1,4 @@
-import { useCallback, useDeferredValue, useMemo, useRef, useState, type JSX } from 'react';
+import { useState, type JSX } from 'react';
 import {
   Alert,
   Badge,
@@ -16,7 +16,7 @@ import {
 import { ResizableModal } from '@/shared/ui/ResizableModal';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type {
-  CalculationBindingDto,
+  BindingSummaryDto,
   MethodologyDraftVersionDto,
   MethodologyRequiredInputDto,
   RequiredInputSeverity,
@@ -28,7 +28,7 @@ import { AsyncBoundary } from '@/shared/ui/AsyncBoundary';
 import { Hint } from '@/shared/ui/Hint';
 import { showApiError, showDone } from '@/shared/ui/notify';
 import {
-  calculationBindings,
+  bindingSummary,
   deleteMethodologyRequiredInput,
   methodologyDerivedInputs,
   methodologyRequiredInputs,
@@ -36,14 +36,13 @@ import {
   saveMethodologyModes,
   saveMethodologyRequiredInput,
 } from './api';
+import { BindingOverview } from './BindingOverview';
 import { ColumnDefPicker, savedColumnLabel } from './ColumnDefPicker';
 import { InputColumnLabel, useInputColumnNames } from './InputColumnLabel';
 import { InputSourceCell, InputStreams, useMethodologyInputSources } from './InputSources';
 import { MethodologySection } from './MethodologySection';
 import { calendarModeLabel, numericModeLabel, traceLevelLabel } from './versionModeLabels';
 import { usePendingLoading } from '@/features/common/usePendingLoading';
-import { InfiniteListFooter } from '@/features/common/infiniteList/InfiniteListFooter';
-import { MaxAutoRows, type InfinitePager } from '@/features/common/infiniteList/useInfiniteScroll';
 
 /**
  * Methodology panels remaining after the formula engine was removed from the UI (human decision 24.11:
@@ -431,161 +430,6 @@ interface BindingDraft {
   readonly isNew: boolean;
 }
 
-/** Rows drawn at first and added while scrolling. */
-const BindingsPortion = 100;
-
-/** Bindings with the text in what the row shows: table, column, output or condition; the case does not matter. */
-function bindingsWith(list: readonly CalculationBindingDto[], text: string): readonly CalculationBindingDto[] {
-  const wanted = text.trim().toLowerCase();
-  if (wanted === '') return list;
-
-  return list.filter((binding) =>
-    [binding.tableCode ?? binding.tableDefId, binding.columnCode ?? binding.columnDefId, binding.outputCode, binding.matchJson].some((value) =>
-      String(value).toLowerCase().includes(wanted),
-    ),
-  );
-}
-
-/** The search above the list: with thousands of bindings the wanted one may stand at the very end. */
-function SearchableBindings({
-  list,
-  editable,
-  onEdit,
-}: {
-  readonly list: readonly CalculationBindingDto[];
-  readonly editable: boolean;
-  readonly onEdit: (binding: CalculationBindingDto) => void;
-}): JSX.Element {
-  const [text, setText] = useState('');
-  const applied = useDeferredValue(text);
-  const found = useMemo(() => bindingsWith(list, applied), [list, applied]);
-  const input = useRef<HTMLInputElement | null>(null);
-
-  return (
-    <>
-      <Group gap="xs" align="flex-end">
-        <TextInput
-          ref={input}
-          type="search"
-          size="xs"
-          style={{ flex: 1 }}
-          label={t('methodologies.bindingSearch')}
-          value={text}
-          onChange={(event) => setText(event.currentTarget.value)}
-        />
-        {text !== '' && (
-          <Button
-            size="xs"
-            variant="default"
-            onClick={() => {
-              setText('');
-              input.current?.focus();
-            }}
-          >
-            {t('methodologies.bindingSearchClear')}
-          </Button>
-        )}
-      </Group>
-      {found.length === 0 ? (
-        <Text size="sm" c="dimmed" role="status">
-          {t('methodologies.bindingSearchNone', { count: list.length, text: applied.trim() })}
-        </Text>
-      ) : (
-        // A new search starts from its first rows.
-        <BindingsTable
-          key={applied}
-          list={found}
-          found={applied.trim() === '' ? undefined : t('methodologies.bindingSearchFound', { found: found.length, count: list.length })}
-          editable={editable}
-          onEdit={onEdit}
-        />
-      )}
-    </>
-  );
-}
-
-/**
- * Rows of the bindings list. A methodology collects thousands of bindings (every template version keeps its own copies), so
- * they are drawn in portions; the footer says how many there are. Above `MaxAutoRows` one press adds that many rows: the
- * bindings of the current template version have the largest column ids and stand at the end.
- */
-function BindingsTable({
-  list,
-  found,
-  editable,
-  onEdit,
-}: {
-  readonly list: readonly CalculationBindingDto[];
-  /** How many bindings the search has found; without a search - nothing. */
-  readonly found: string | undefined;
-  readonly editable: boolean;
-  readonly onEdit: (binding: CalculationBindingDto) => void;
-}): JSX.Element {
-  const [limit, setLimit] = useState(BindingsPortion);
-  const shown = Math.min(limit, list.length);
-  const fetchNextPage = useCallback((): Promise<void> => {
-    setLimit((value) => value + (value >= MaxAutoRows ? MaxAutoRows : BindingsPortion));
-    return Promise.resolve();
-  }, []);
-  const pager = useMemo<InfinitePager>(
-    () => ({
-      hasNextPage: shown < list.length,
-      isFetching: false,
-      isFetchingNextPage: false,
-      isFetchNextPageError: false,
-      error: null,
-      fetchNextPage,
-    }),
-    [shown, list.length, fetchNextPage],
-  );
-
-  return (
-    <>
-      <Table striped withTableBorder>
-        <Table.Thead>
-          <Table.Tr>
-            <Table.Th>{t('methodologies.tableDefId')}</Table.Th>
-            <Table.Th>{t('methodologies.columnDefId')}</Table.Th>
-            <Table.Th>{t('methodologies.outputCode')}</Table.Th>
-            <Table.Th>{t('methodologies.matchJson')}</Table.Th>
-            <Table.Th>{t('methodologies.active')}</Table.Th>
-            <Table.Th />
-          </Table.Tr>
-        </Table.Thead>
-        <Table.Tbody>
-          {list.slice(0, shown).map((binding) => (
-            <Table.Tr key={binding.id}>
-              {/* ⚠ F-21: table and column by codes, not "193 / 6017";
-                  the identifier remains only as a fallback. */}
-              <Table.Td>{binding.tableCode ?? binding.tableDefId}</Table.Td>
-              <Table.Td>{binding.columnCode ?? binding.columnDefId}</Table.Td>
-              <Table.Td>{binding.outputCode}</Table.Td>
-              <Table.Td>
-                <Text size="sm" ff="monospace">
-                  {binding.matchJson}
-                </Text>
-              </Table.Td>
-              <Table.Td>{binding.isActive ? '✓' : '—'}</Table.Td>
-              <Table.Td>
-                {editable && (
-                  <Button
-                    size="xs"
-                    variant="subtle"
-                    onClick={() => onEdit(binding)}
-                  >
-                    {t('methodologies.editFormula')}
-                  </Button>
-                )}
-              </Table.Td>
-            </Table.Tr>
-          ))}
-        </Table.Tbody>
-      </Table>
-      <InfiniteListFooter pager={pager} shown={shown} total={list.length} found={found} />
-    </>
-  );
-}
-
 /**
  * Bindings of a methodology to document columns (`D-69`).
  *
@@ -596,6 +440,9 @@ function BindingsTable({
  * ⚠ The panel is on the VERSION screen, although the binding belongs to the methodology: it is here that
  * a person sees the output codes being bound to, and a separate screen would force
  * keeping them in one's head.
+ *
+ * ms-bindings-summary: the program creates nearly all bindings itself when the methodology is published, so the panel says that in
+ * one line and lists only what is different; the full list opens on request (`BindingOverview.tsx`).
  */
 export function MethodologyBindingsPanel({
   methodologyId,
@@ -607,9 +454,9 @@ export function MethodologyBindingsPanel({
   const queryClient = useQueryClient();
   const [editing, setEditing] = useState<BindingDraft | null>(null);
 
-  const bindings = useQuery({
-    queryKey: queryKeys.methodologies.bindings(methodologyId),
-    queryFn: () => calculationBindings(methodologyId),
+  const summary = useQuery({
+    queryKey: queryKeys.methodologies.bindingSummary(methodologyId),
+    queryFn: () => bindingSummary(methodologyId),
   });
 
   const save = useMutation({
@@ -652,20 +499,21 @@ export function MethodologyBindingsPanel({
         )}
     >
 
-      <AsyncBoundary<CalculationBindingDto[]>
-        isPending={bindings.isPending}
-        error={bindings.error}
-        data={bindings.data}
-        isEmpty={(list) => list.length === 0}
+      <AsyncBoundary<BindingSummaryDto>
+        isPending={summary.isPending}
+        error={summary.error}
+        data={summary.data}
+        isEmpty={(data) => data.templateVersions.length === 0}
         emptyTitle={t('methodologies.noBindings')}
         emptyHint={t('methodologies.noBindingsHint')}
         skeleton="table"
-        onRetry={() => void bindings.refetch()}
+        onRetry={() => void summary.refetch()}
       >
-        {(list) => (
-          <SearchableBindings
+        {(data) => (
+          <BindingOverview
             key={methodologyId}
-            list={list}
+            methodologyId={methodologyId}
+            summary={data}
             editable={editable}
             onEdit={(binding) =>
               setEditing({

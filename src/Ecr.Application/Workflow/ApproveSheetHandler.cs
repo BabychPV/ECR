@@ -1,4 +1,5 @@
-﻿using Ecr.Application.Common;
+﻿using Ecr.Application.Calculations;
+using Ecr.Application.Common;
 using Ecr.Application.Errors;
 using Ecr.Application.Ports;
 using Ecr.Application.Security;
@@ -40,7 +41,15 @@ public sealed class ApproveSheetHandler(
     ISourceImpactAssessor? sourceImpact = null,
     // ✎ F5: місяць споживача, що ще чекає каскаду від зміни джерела (HSE400, D-566), не затверджується (на жодному кроці
     // маршруту); `null` — тестові фабрики обробника.
-    ISourceCascadePendingGate? cascadeGate = null)
+    ISourceCascadePendingGate? cascadeGate = null,
+    // integ-recalc-self-heal (A4): the dependents' recalculation as an intent in the approval transaction; `null` — the old
+    // after-commit trigger call.
+    IRecalcOutbox? recalcOutbox = null,
+    // fx-submitted-sheet-source-data: the decision belongs to the numbers the person saw; null only in factories of tests.
+    Audit.SheetChangesSinceSubmission? changes = null,
+    // Q-17: owner month of a column, for the texts of a refusal; `null` - test factories.
+    IMonthColumnRouter? monthRouter = null,
+    IMetadataCache? metadata = null)
 {
     /// <summary>✎ Аудит BL-1: ключ відмови «аркуш змінився, відколи погоджувач його відкрив».</summary>
     public const string StateChangedMessageKey = "err.ECR-DOC-0409.approvalStateChanged";
@@ -140,10 +149,15 @@ public sealed class ApproveSheetHandler(
     /// не порівнюється (необов'язкове поле контракту: старий клієнт, місяць річного аркуша без живого опитування).
     /// </param>
     /// <param name="ct">Токен скасування.</param>
+    /// <param name="seenChanges">
+    /// The token of the list of changes since the submission the person had on the screen; anything written after it was read
+    /// refuses the approval. <c>null</c> — not compared (an older client; a rejection doesn't vouch for the numbers).
+    /// </param>
     /// <exception cref="ConcurrencyConflictException">Стан аркуша змінився після того, як погоджувач його побачив.</exception>
     public async Task HandleAsync(
         long documentId, int sheetDefId, int periodKey, bool approved, string? reason, long? sheetCopyId,
-        SourceImpactConfirmation? confirmedImpact, string? expectedStatusRevision, CancellationToken ct)
+        SourceImpactConfirmation? confirmedImpact, string? expectedStatusRevision, CancellationToken ct,
+        string? seenChanges = null)
     {
         var userId = currentUser.UserId
                      ?? throw new AccessDeniedException(
@@ -199,7 +213,11 @@ public sealed class ApproveSheetHandler(
         // (1205) виконує його вдруге; стан, прочитаний до транзакції й уже
         // змінений першою спробою (`ApproveStep`), на повторі дав би
         // `wrongState` замість затвердження.
+        var changesScope = approved && seenChanges is not null && changes is not null
+            ? await changes.ScopeAsync(documentId, sheetDefId, key, sheetCopyId, ct).ConfigureAwait(false)
+            : null;
         var finalApproved = false;
+        RecalcIntentRef? sourceIntent = null;
         // ✎ B80 N5: перекриття «й затверджені залежні» (право + причина перевірено в транзакції); після коміту — у тригер.
         var approvedOverride = new System.Runtime.CompilerServices.StrongBox<ApprovedRecalculationOverride?>(null);
         await uow.ExecuteInTransactionAsync(
@@ -223,6 +241,12 @@ public sealed class ApproveSheetHandler(
                 // інша, і підпис під невиданими числами не ставиться. Порівняння — тут, після виняткового блокування
                 // аркуша, в тій самій транзакції, що й перехід; збереження з застарілим `RowVersion` і так падає 409.
                 EnsureSameRevision(state, expectedStatusRevision);
+
+                // Under the exclusive lock no write into the sheet is under way, so the comparison holds until the commit.
+                if (changesScope is not null)
+                {
+                    await changes!.EnsureSeenAsync(changesScope, state, seenChanges!, innerCt).ConfigureAwait(false);
+                }
 
                 // ⛔ R5-W1 / W1-05 (TOCTOU): роль кроку маршруту — ПІСЛЯ читання
                 // стану, у тій самій транзакції. Рішення до транзакції бачило
@@ -252,6 +276,16 @@ public sealed class ApproveSheetHandler(
                         .InsideTransactionAsync(materialization, documentId, sheetDefId, periodKey, innerCt)
                         .ConfigureAwait(false);
                 }
+
+                // integ-recalc-self-heal (A4): the dependents' recalculation commits with the final approval; the last write (see Reopen).
+                sourceIntent = await recalcOutbox
+                    .TryAddAsync(
+                        finalApproved && sourceTrigger is not null
+                            ? Calculations.RecalcIntents.ForSourceApproval(
+                                documentId, sheetDefId, periodKey, SourceApprovalChange.Approved, userId, approvedOverride.Value, clock.UtcNow)
+                            : null,
+                        innerCt)
+                    .ConfigureAwait(false);
             },
             ct).ConfigureAwait(false);
 
@@ -265,11 +299,15 @@ public sealed class ApproveSheetHandler(
         // ✎ B80 (T-A): після коміту; тригер сам вирішує за зв'язкою (ApprovedOnly) і не кидає на збій постановки.
         if (finalApproved && sourceTrigger is not null)
         {
-            await (approvedOverride.Value is { } over
-                    ? sourceTrigger.OnSourceSheetApprovalChangedAsync(
-                        documentId, sheetDefId, periodKey, SourceApprovalChange.Approved, userId, over, ct)
-                    : sourceTrigger.OnSourceSheetApprovalChangedAsync(
-                        documentId, sheetDefId, periodKey, SourceApprovalChange.Approved, userId, ct))
+            await recalcOutbox
+                .AfterCommitAsync(
+                    sourceIntent,
+                    () => approvedOverride.Value is { } over
+                        ? sourceTrigger.OnSourceSheetApprovalChangedAsync(
+                            documentId, sheetDefId, periodKey, SourceApprovalChange.Approved, userId, over, ct)
+                        : sourceTrigger.OnSourceSheetApprovalChangedAsync(
+                            documentId, sheetDefId, periodKey, SourceApprovalChange.Approved, userId, ct),
+                    ct)
                 .ConfigureAwait(false);
         }
 
@@ -303,7 +341,8 @@ public sealed class ApproveSheetHandler(
         CancellationToken ct)
     {
         var anyPeriod = await access.ReadScopeAsync(profile, documentId, ct).ConfigureAwait(false);
-        var readable = anyPeriod.InPeriod(key);
+        var readable = await Documents.MonthOwnerReadScope
+            .InPeriodAsync(monthRouter, metadata, documentId, key, anyPeriod, ct).ConfigureAwait(false);
         var shown = Validation.HiddenValidationIssues.ForViewer([.. errors], m => Validation.HiddenValidationIssues.CanSee(readable, m));
         var onlyHidden = shown.Count == 1 && Validation.HiddenValidationIssues.IsPlaceholder(shown[0]);
 
@@ -390,13 +429,17 @@ public sealed class ApproveSheetHandler(
             // маршруту (підписувати дані без затвердженого джерела немає сенсу; проміжний підпис теж). Відхилення
             // (approved = false) не блокується. Під блокуванням аркуша, до зрізу й зміни стану; за Any — нічого.
             await SourceMonthApprovalCheck
-                .EnsureApprovedAsync(sourceMonthGate, documentId, periodKey, "Затвердження", ct)
+                .EnsureApprovedAsync(
+                    sourceMonthGate, documentId, periodKey, "Затвердження", ct, Documents.SourceDocumentNames.For(access, profile))
                 .ConfigureAwait(false);
 
             // ✎ F5: місяць ще чекає каскаду від зміни джерела — затверджений аркуш каскад не переписує, тож підпис закріпив
             // би застарілі числа. Будь-який крок маршруту; відхилення не блокується.
             await SourceCascadePendingCheck
-                .EnsureNotPendingAsync(cascadeGate, documentId, periodKey, "Затвердження", ct)
+                .EnsureNotPendingAsync(
+                    cascadeGate, documentId, periodKey, "Затвердження", ct,
+                    token => Documents.RecalculateDocumentHandler.MayRecalculateWholeAsync(access, profile, documentId, new(periodKey), token),
+                    Documents.SourceDocumentNames.For(access, profile))
                 .ConfigureAwait(false);
 
             // ⛔ Проміжний крок НЕ робить аркуш затвердженим (`ФВ-5.17`).

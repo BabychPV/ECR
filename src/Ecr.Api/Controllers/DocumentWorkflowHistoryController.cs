@@ -18,7 +18,8 @@ public sealed class DocumentWorkflowHistoryController(
     Ecr.Application.Audit.GetSheetActivityHandler sheetActivity,
     RecallSheetHandler recall,
     GetSubmissionTargetHandler submissionTarget,
-    GetApproverEditAvailabilityHandler approverEdit) : ControllerBase
+    GetApproverEditAvailabilityHandler approverEdit,
+    Ecr.Application.Audit.SheetChangesSinceSubmission sinceSubmission) : ControllerBase
 {
     /// <summary>Що подасть «Подати» на аркуші (D-441): найраніший неподаний період у стані <c>Open</c>/<c>Grace</c>, наступний неподаний, відкриті періоди для вибору і статуси місячних колонок. Право <c>Document.View</c>.</summary>
     /// <param name="id">Документ.</param>
@@ -107,6 +108,26 @@ public sealed class DocumentWorkflowHistoryController(
         long id, int sheetDefId, [FromQuery] int periodKey, [FromQuery] int? author, [FromQuery] bool includeSystem,
         [FromQuery] int limit, [FromQuery] string? cursor, CancellationToken ct, [FromQuery] bool year = false)
         => Ok(await sheetActivity.HandleAsync(id, sheetDefId, periodKey, author, includeSystem, limit, cursor, ct, year).ConfigureAwait(false));
+
+    /// <summary>
+    /// What changed in a submitted sheet since its submission: totals (first page), then one entry per cell, the submitted value
+    /// against the present one, newest first. A sheet that is not submitted — an empty list.
+    /// </summary>
+    /// <param name="id">Document.</param>
+    /// <param name="sheetDefId">Sheet.</param>
+    /// <param name="periodKey">Period.</param>
+    /// <param name="sheetCopyId">Copy of the sheet; without it — the original.</param>
+    /// <param name="limit">Page size; <c>0</c> — 50, at most 100.</param>
+    /// <param name="cursor">Cursor of the next page.</param>
+    /// <param name="ct">Cancellation token.</param>
+    [HttpGet("{id:long}/sheets/{sheetDefId:int}/changes-since-submission")]
+    [ProducesResponseType<Ecr.Application.Audit.ChangesSinceSubmissionPage>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
+    public async Task<IActionResult> ChangesSinceSubmission(
+        long id, int sheetDefId, [FromQuery] int periodKey, [FromQuery] long? sheetCopyId, [FromQuery] int limit,
+        [FromQuery] string? cursor, CancellationToken ct)
+        => Ok(await sinceSubmission.HandleAsync(id, sheetDefId, periodKey, sheetCopyId, limit, cursor, ct).ConfigureAwait(false));
 
     /// <summary>
     /// Відкликання поданого аркуша автором: <c>Submitted → Draft</c> з причиною.
