@@ -25,7 +25,7 @@ public static class SourceCascadePendingCheck
     /// </summary>
     public const string OwnRecalculationMessageKey = "err.ECR-SUB-4221.ownRecalculationPending";
 
-    /// <summary>Catalog key: the recalculation is stored but not queued yet, the system tries again (<see cref="CascadePendingReason.NotQueued"/>).</summary>
+    /// <summary>Catalog key: the recalculation is stored but not queued yet, the system does it by itself (<see cref="CascadePendingReason.NotQueued"/>).</summary>
     public const string NotQueuedMessageKey = "err.ECR-SUB-4221.recalculationNotQueued";
 
     /// <summary>
@@ -123,7 +123,7 @@ public static class SourceCascadePendingCheck
         return new Validation.ValidationMessage(
             Domain.Enums.ValidationSeverity.Warning,
             ErrorCodes.SubmitBlocked,
-            "The recalculation of this document is stored but could not be queued yet; the numbers may be out of date.",
+            "The recalculation of this document is stored and still waits to be queued; the numbers may be out of date.",
             TableDefId: 0,
             RowKey: null,
             ColumnCode: null,
