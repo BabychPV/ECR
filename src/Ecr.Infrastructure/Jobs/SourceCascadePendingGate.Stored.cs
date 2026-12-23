@@ -2,14 +2,20 @@ using System.Text.Json;
 using Ecr.Application.Calculations;
 using Ecr.Application.Ports;
 using Ecr.Domain.Enums;
+using Ecr.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 
 namespace Ecr.Infrastructure.Jobs;
 
 /// <summary>
 /// integ-recalc-self-heal: the recalculations stored with their change that are not queued yet (<see cref="IRecalcOutbox"/>: migration,
-/// opened months, changed rows, approval of a source) and the live jobs of a project that will queue the documents. Unlike a publish
-/// they hold only for <see cref="HoldMinutesKey"/>; after that "Validate" warns (<see cref="CascadePendingReason.NotQueuedOverdue"/>).
+/// opened months, changed rows, approval of a source) and the live jobs of a project that will queue the documents.
+/// <para>
+/// A migration and changed rows hold until they are queued: an approved sheet is not recalculated later, so an old number would stay for
+/// good. The way out while the queue is broken: a recalculation of the whole document that began after the change. Opened months and the
+/// approval of a source hold only for <see cref="HoldMinutesKey"/>; after that "Validate" warns
+/// (<see cref="CascadePendingReason.NotQueuedOverdue"/>). So does an intent that cannot be read: nobody knows which documents it names.
+/// </para>
 /// </summary>
 public sealed partial class SourceCascadePendingGate
 {
@@ -108,10 +114,12 @@ public sealed partial class SourceCascadePendingGate
     {
         var intents = new WaitingIntents(clock?.UtcNow, HoldLimit());
         var reason = await FindReasonAsync(documentId, periodKey, intents, ct).ConfigureAwait(false);
-        if (reason == CascadePendingReason.None && intents.OwnSince is { } changed
+        if (reason is CascadePendingReason.None or CascadePendingReason.NotQueued && intents.OwnSince is { } changed
             && await CalculatedAfterAsync(documentId, periodKey, changed, ct).ConfigureAwait(false))
         {
-            intents.DropOwn();
+            // The numbers are right although the intent still waits: only what the sources of the document wait for is left.
+            intents = new WaitingIntents(clock?.UtcNow, HoldLimit(), ignoreOwn: true);
+            reason = await FindReasonAsync(documentId, periodKey, intents, ct).ConfigureAwait(false);
         }
 
         _last = (documentId, periodKey, reason is CascadePendingReason.None or CascadePendingReason.NotQueued ? intents.Found : null);
@@ -119,15 +127,26 @@ public sealed partial class SourceCascadePendingGate
     }
 
     /// <summary>
-    /// Whether the numbers of the month come from a run that read its data after the change: somebody has recalculated the document
-    /// although the intent still waits. One statement, asked only for an intent over the limit.
+    /// Whether the numbers of the month come from a run of the whole document that read its data after the change: somebody has
+    /// recalculated it although the intent still waits. One statement, asked only when such an intent is there.
     /// </summary>
-    private Task<bool> CalculatedAfterAsync(long documentId, int periodKey, DateTime changed, CancellationToken ct)
-        => (from d in db.Documents.AsNoTracking()
-            join r in db.CalculationRuns.AsNoTracking() on (int?)d.ProjectId equals r.ProjectId
-            where d.Id == documentId && r.PeriodKey == periodKey && r.Status == Domain.Entities.Calculations.CalculationRun.CurrentStatus
-                  && (r.DocumentId == null || r.DocumentId == documentId) && (r.InputsAsOfUtc ?? r.StartedAt) > changed
-            select r.Id).AnyAsync(ct);
+    private async Task<bool> CalculatedAfterAsync(long documentId, int periodKey, DateTime changed, CancellationToken ct)
+        => await db.Database.SqlQueryRaw<int>(
+                CalculatedAfterSql,
+                new Microsoft.Data.SqlClient.SqlParameter("@d", documentId),
+                new Microsoft.Data.SqlClient.SqlParameter("@p", periodKey),
+                new Microsoft.Data.SqlClient.SqlParameter("@changed", System.Data.SqlDbType.DateTime2) { Value = changed })
+            .SingleAsync(ct).ConfigureAwait(false) == 1;
+
+    private static string CalculatedAfterSql => $"""
+        SELECT CASE WHEN EXISTS (
+            SELECT 1
+              FROM doc.Document AS d
+              JOIN calc.CalculationRun AS r ON r.ProjectId = d.ProjectId
+             WHERE d.Id = @d AND r.PeriodKey = @p AND r.DocumentId = @d AND r.Status = '{Domain.Entities.Calculations.CalculationRun.CurrentStatus}'
+               AND COALESCE(r.InputsAsOfUtc, r.StartedAt) > @changed
+               AND {FullCalculation.Since("r")} IS NOT NULL) THEN 1 ELSE 0 END AS Value
+        """;
 
     private TimeSpan HoldLimit()
         => TimeSpan.FromMinutes(
@@ -154,8 +173,9 @@ public sealed partial class SourceCascadePendingGate
     /// <param name="Since">When its change was last made (UTC).</param>
     /// <param name="Periods">Its periods for every document of the project; <c>null</c> - all, or <paramref name="Documents"/>.</param>
     /// <param name="Documents">Its documents with their periods; <c>null</c> - every document of the project.</param>
+    /// <param name="Limited">It holds only up to the limit.</param>
     private sealed record StoredIntent(
-        DateTime Since, IReadOnlyList<int>? Periods, IReadOnlyList<RecalcIntents.DocumentPeriodsItem>? Documents)
+        DateTime Since, IReadOnlyList<int>? Periods, IReadOnlyList<RecalcIntents.DocumentPeriodsItem>? Documents, bool Limited = true)
     {
         /// <summary>The intents of the project among the rows of the statement.</summary>
         public static IEnumerable<StoredIntent> In(IEnumerable<GateRow> rows) => rows.Where(r => r.Kind == "I").Select(Of);
@@ -169,8 +189,8 @@ public sealed partial class SourceCascadePendingGate
                 {
                     RecalcIntents.OpenedPeriod => new(since, RecalcIntents.Read<RecalcIntents.OpenedPeriodPayload>(row.Payload!).PeriodKeys, null),
                     RecalcIntents.DocumentPeriods
-                        => new(since, null, RecalcIntents.Read<RecalcIntents.DocumentPeriodsPayload>(row.Payload!).Documents),
-                    _ => new(since, null, null),
+                        => new(since, null, RecalcIntents.Read<RecalcIntents.DocumentPeriodsPayload>(row.Payload!).Documents, Limited: false),
+                    _ => new(since, null, null, Limited: row.TargetKey != RecalcIntents.MigrationRecalc),
                 };
             }
             catch (Exception ex) when (ex is JsonException or InvalidOperationException or NotSupportedException)
@@ -194,49 +214,40 @@ public sealed partial class SourceCascadePendingGate
 
     /// <summary>Applies the limit to the intents of one question and remembers what is told to the person.</summary>
     /// <param name="now">The time of the question; <c>null</c> (tests) - no clock: every intent counts as just stored, so it holds.</param>
-    /// <param name="limit">How long an intent holds.</param>
-    private sealed class WaitingIntents(DateTime? now, TimeSpan limit)
+    /// <param name="limit">How long an intent with a limit holds.</param>
+    /// <param name="ignoreOwn">The document was calculated after the changes behind its own intents: only those of its sources count.</param>
+    private sealed class WaitingIntents(DateTime? now, TimeSpan limit, bool ignoreOwn = false)
     {
-        private WaitingRecalculation? _ofSources;
-
         /// <summary>The intent that holds longest, otherwise the oldest one over the limit; <c>null</c> - none.</summary>
         public WaitingRecalculation? Found { get; private set; }
 
         /// <summary>The last change behind the intents of the document itself; <c>null</c> - only its sources wait, or nothing.</summary>
         public DateTime? OwnSince { get; private set; }
 
-        /// <summary>The document was calculated after <see cref="OwnSince"/>: only the intents of its sources are left.</summary>
-        public void DropOwn() => (Found, OwnSince) = (_ofSources, null);
-
         /// <summary>Forgets what was found: the question is asked again.</summary>
-        public void Clear() => (Found, OwnSince, _ofSources) = (null, null, null);
+        public void Clear() => (Found, OwnSince) = (null, null);
 
         /// <summary>Whether one of the intents still holds the month.</summary>
         /// <param name="waiting">Intents that change the numbers of the document.</param>
         /// <param name="own">They recalculate the document itself, not a source it reads.</param>
         public bool Hold(IEnumerable<StoredIntent> waiting, bool own = false)
         {
-            foreach (var intent in waiting)
+            foreach (var intent in own && ignoreOwn ? [] : waiting)
             {
                 var age = now is { } asked ? asked - intent.Since : TimeSpan.Zero;
-                var found = new WaitingRecalculation(
-                    Math.Max(0, (int)age.TotalMinutes), age < limit ? (int)Math.Ceiling((limit - age).TotalMinutes) : 0);
-                Found = Longest(Found, found);
+                int? held = !intent.Limited ? null : age < limit ? (int)Math.Ceiling((limit - age).TotalMinutes) : 0;
+                Found = Longest(Found, new WaitingRecalculation(Math.Max(0, (int)age.TotalMinutes), held, OfSource: !own));
                 if (own)
                 {
                     OwnSince = OwnSince is { } known && known > intent.Since ? known : intent.Since;
                 }
-                else
-                {
-                    _ofSources = Longest(_ofSources, found);
-                }
             }
 
-            return Found is { HeldMinutes: > 0 };
+            return Found is not null and not { HeldMinutes: 0 };
         }
 
         private static WaitingRecalculation Longest(WaitingRecalculation? known, WaitingRecalculation next)
-            => known is null || next.HeldMinutes > known.HeldMinutes
+            => known is null || (next.HeldMinutes ?? int.MaxValue) > (known.HeldMinutes ?? int.MaxValue)
                || (next.HeldMinutes == known.HeldMinutes && next.WaitingMinutes > known.WaitingMinutes)
                 ? next
                 : known;

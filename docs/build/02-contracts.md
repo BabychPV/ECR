@@ -7632,8 +7632,10 @@ integ-access-gaps AC-19 (✎ 17.12): чинні передачі (не прос�
   перерахунок проєкту після переносу версії (`project{id}-migrate-recalc`), доки не поставить завдань документів.
   integ-recalc-self-heal: a recalculation stored with its change (`itg.RecalcOutbox`: migration, opened months, changed rows, approval or return of a source sheet)
   and not queued yet holds the documents it concerns, and their consumers, the same way with `messageKey`
-  **`err.ECR-SUB-4221.recalculationNotQueued`** (`minutes`: at most so long). `Jobs:RecalcOutbox:SubmitHoldMinutes` (default 5) after its last change it
-  holds nothing; `POST /documents/{id}/validate` then returns the warning **`err.ECR-SUB-4221.recalculationOverdue`** (`minutes`: how
+  **`err.ECR-SUB-4221.recalculationNotQueued`** (`minutes`: at most so long). A migration and changed rows hold until they are queued or a run of the whole
+  document began after the change (an approved sheet is not recalculated later): `messageKey` **`….recalculationNotQueuedRecalculate`**, for a source document
+  **`….recalculationNotQueuedSource`**. The others (opened months, approval of a source, an unreadable intent) `Jobs:RecalcOutbox:SubmitHoldMinutes` (default 5) after their last change
+  hold nothing; `POST /documents/{id}/validate` then returns the warning **`err.ECR-SUB-4221.recalculationOverdue`** (`minutes`: how
   long it waits), unless the refusal `staleMethodologyResults` is already there. A methodology publish has no such limit (see below). Каскад залежних
   документа (`-dependents…`) і ланки джерел — як доти, `sourceCascadePending` (текст `D-567` без змін).
   ✎ integ-recalc-self-heal: після публікації методології ворота тримають рік і тоді, коли перерахунок ще не поставлено в чергу

@@ -10,7 +10,7 @@ namespace Ecr.Infrastructure.Tests.Jobs;
 /// A version migration leaves its recalculation in the outbox as well. Until the jobs exist, the submit gate
 /// holds the documents the intent names and the consumers of these documents.
 /// </summary>
-/// <remarks>Mutation: drop the rows <c>M</c> or <c>I</c> of <c>ProjectRecalcIntents</c> from the statement of the gate - red.</remarks>
+/// <remarks>Mutation: drop the kind of the intent from <c>StoredIntentsSql</c> or <c>ClaimedOfProject</c> - red.</remarks>
 public sealed partial class SourceCascadePendingGatePublishIntentTests
 {
     [Theory]
@@ -45,10 +45,10 @@ public sealed partial class SourceCascadePendingGatePublishIntentTests
             await SetAsync(id, state);
             var held = await HeldAsync();
             Assert.True(
-                held == (CascadePendingReason.OwnRecalculation, CascadePendingReason.SourceCascade, CascadePendingReason.None), $"{state}: {held}");
+                held == (CascadePendingReason.NotQueued, CascadePendingReason.NotQueued, CascadePendingReason.None), $"{state}: {held}");
 
             // The shorter statement, of an installation without source links.
-            Assert.Equal(CascadePendingReason.OwnRecalculation, await PlainReasonAsync(w.Source.DocumentId, 202601, graphWithEdges: false));
+            Assert.Equal(CascadePendingReason.NotQueued, await PlainReasonAsync(w.Source.DocumentId, 202601, graphWithEdges: false));
         }
 
         await SetAsync(id, Intent.Dispatched);
@@ -58,7 +58,10 @@ public sealed partial class SourceCascadePendingGatePublishIntentTests
             => (await ConsumerReasonAsync(w, w.Source), await ConsumerReasonAsync(w, w.Consumer), await ConsumerReasonAsync(w, w.Other));
     }
 
-    /// <summary>The document itself is held by one command; the payloads cost a second one only a document that has sources.</summary>
+    /// <summary>
+    /// A document nothing waits for costs one command; one more when it is held (was it calculated after the change?) and one for the
+    /// payloads of a document that has sources.
+    /// </summary>
     [Fact]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Card", "integ-recalc-self-heal")]
@@ -74,24 +77,27 @@ public sealed partial class SourceCascadePendingGatePublishIntentTests
             return recorder.Commands.Count;
         }
 
-        Assert.Equal((1, 2, 1), (await CommandsAsync(w.Source), await CommandsAsync(w.Consumer), await CommandsAsync(w.Other)));
+        Assert.Equal((2, 2, 1), (await CommandsAsync(w.Source), await CommandsAsync(w.Consumer), await CommandsAsync(w.Other)));
     }
 
-    /// <summary>A payload that cannot be read refuses nobody: neither its own project nor the consumers.</summary>
+    /// <summary>
+    /// A payload that cannot be read: nobody knows its documents, so it holds the project its key names, up to the limit. Without a
+    /// readable key nor payload it refuses nobody.
+    /// </summary>
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Card", "integ-recalc-self-heal")]
-    public async Task Broken_payload_of_a_project_intent_holds_nobody(bool claimed)
+    public async Task Broken_payload_of_a_project_intent_holds_only_its_own_project(bool claimed)
     {
         var w = await ArrangeConsumerAsync();
         await InsertAsync(
             ProjectIntent("rows", w.Source.ProjectId, w.Source.DocumentId, March) with { PayloadJson = "not json" },
             claimed ? Intent.Claimed : Intent.Waiting);
 
-        Assert.Equal(CascadePendingReason.None, await ConsumerReasonAsync(w, w.Source));
-        Assert.Equal(CascadePendingReason.None, await ConsumerReasonAsync(w, w.Consumer));
+        Assert.Equal(claimed ? CascadePendingReason.None : CascadePendingReason.NotQueued, await ConsumerReasonAsync(w, w.Source));
+        Assert.Equal(CascadePendingReason.None, await ConsumerReasonAsync(w, w.Other));
     }
 
     private static RecalcIntent ProjectIntent(string change, int projectId, long documentId, int periodKey) => change switch

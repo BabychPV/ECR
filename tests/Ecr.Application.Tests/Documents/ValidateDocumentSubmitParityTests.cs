@@ -179,6 +179,22 @@ public sealed class ValidateDocumentSubmitParityTests
         Assert.Equal((stale ? 1 : 0, heldMinutes == 0 && !stale ? 1 : 0), (_saved!.ErrorCount, _saved.WarningCount));
     }
 
+    /// <summary>Without a limit the refusal names the way out: Recalculate for the document itself, none for a source document.</summary>
+    [Theory]
+    [InlineData(false, SourceCascadePendingCheck.RecalculateMessageKey)]
+    [InlineData(true, SourceCascadePendingCheck.SourceNotQueuedMessageKey)]
+    [Trait(TestCategories.Stage, TestCategories.Stage1)]
+    [Trait("Card", "integ-recalc-self-heal")]
+    public async Task Refusal_without_a_limit_says_what_to_do(bool ofSource, string expected)
+    {
+        _cascadeGate.GetPendingReasonAsync(DocumentId, Period, Arg.Any<CancellationToken>()).Returns(CascadePendingReason.NotQueued);
+        _cascadeGate.GetWaitingAsync(DocumentId, Period, Arg.Any<CancellationToken>()).Returns(new WaitingRecalculation(900, null, ofSource));
+
+        var message = Assert.Single(await RunAsync());
+
+        Assert.Equal((expected, ValidationSeverity.Error), (message.MessageKey, message.Severity));
+    }
+
     [Theory]
     [Trait(TestCategories.Stage, TestCategories.Stage1)]
     [Trait("Finding", "fx-source-state-misses-computed-cell")]

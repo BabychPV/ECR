@@ -40,6 +40,41 @@ public sealed partial class SourceCascadePendingGateUpstreamTests
                 DateTime.UtcNow, autoBindings: [])).Consumer);
     }
 
+    /// <summary>
+    /// An approved sheet is not recalculated later, so a migration and changed rows hold however long they wait: the document itself and
+    /// the documents that read it. The way out is a run of the whole document after the change; a run of one sheet is none.
+    /// </summary>
+    /// <param name="kind">What was stored.</param>
+    [Theory]
+    [InlineData("migration")]
+    [InlineData("rows")]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Card", "integ-recalc-self-heal")]
+    public async Task Migration_and_changed_rows_hold_without_a_limit_until_the_whole_document_is_calculated(string kind)
+    {
+        var w = await ArrangeAsync();
+        var changed = DateTime.UtcNow.AddDays(-1);
+        var intent = kind == "migration"
+            ? RecalcIntents.ForMigration(w.Source.ProjectId, 1, changed)
+            : RecalcIntents.ForDocumentPeriods(w.Source.ProjectId, [new(w.Source.DocumentId, w.Source.PeriodKey)])!;
+        Assert.Equal((CascadePendingReason.NotQueued, CascadePendingReason.NotQueued), await HeldAsync());
+
+        await RunAsync(w.Source, changed.AddMinutes(-1));
+        Assert.Equal((CascadePendingReason.NotQueued, CascadePendingReason.NotQueued), await HeldAsync());
+        await RunAsync(w.Source, changed.AddMinutes(10), $"sheet:{w.Source.SheetDefId}");
+        Assert.Equal((CascadePendingReason.NotQueued, CascadePendingReason.NotQueued), await HeldAsync());
+
+        // The document itself is right now. The one that reads it still waits: the jobs of the intent wake it.
+        await RunAsync(w.Source, changed.AddMinutes(10));
+        Assert.Equal((CascadePendingReason.None, CascadePendingReason.NotQueued), await HeldAsync());
+
+        async Task<(CascadePendingReason Source, CascadePendingReason Consumer)> HeldAsync()
+        {
+            var (source, consumer, _) = await WithIntentAsync(w, intent, changed);
+            return (source, consumer);
+        }
+    }
+
     /// <summary>An intent older than the limit holds nothing; a new change that merged into it holds again.</summary>
     [Fact]
     [Trait(TestCategories.Category, TestCategories.Integration)]
@@ -47,7 +82,7 @@ public sealed partial class SourceCascadePendingGateUpstreamTests
     public async Task Hold_counts_from_the_last_change()
     {
         var w = await ArrangeAsync();
-        var intent = RecalcIntents.ForMigration(w.Source.ProjectId, 1, DateTime.UtcNow);
+        var intent = RecalcIntents.ForOpenedPeriods(w.Source.ProjectId, [w.Source.PeriodKey.Value])!;
         Assert.Equal(CascadePendingReason.NotQueuedOverdue, (await WithIntentAsync(w, intent, DateTime.UtcNow.AddHours(-1))).Source);
 
         var changedAgain = intent with
@@ -100,7 +135,7 @@ public sealed partial class SourceCascadePendingGateUpstreamTests
     {
         var w = await ArrangeAsync();
         var changed = DateTime.UtcNow.AddHours(-1);
-        var intent = RecalcIntents.ForMigration(w.Source.ProjectId, 1, changed);
+        var intent = RecalcIntents.ForOpenedPeriods(w.Source.ProjectId, [w.Source.PeriodKey.Value])!;
 
         await RunAsync(w.Source, changed.AddMinutes(-1));
         await RunAsync(w.Consumer, changed.AddMinutes(10));
@@ -116,18 +151,20 @@ public sealed partial class SourceCascadePendingGateUpstreamTests
         await RunAsync(w.Consumer, changed.AddMinutes(-1));
         Assert.Equal(CascadePendingReason.NotQueuedOverdue, (await WithIntentAsync(w, approval, changed, autoBindings: [])).Consumer);
 
-        async Task RunAsync(TestDocument document, DateTime startedAt)
-        {
-            await using var db = new EcrDbContext(new DbContextOptionsBuilder<EcrDbContext>().UseSqlServer(sql.ConnectionString).Options);
-            await db.CalculationRuns
-                .Where(r => r.ProjectId == document.ProjectId && r.Status == CalculationRun.CurrentStatus)
-                .ExecuteUpdateAsync(u => u.SetProperty(r => r.Status, CalculationRun.SupersededStatus));
-            var run = new CalculationRun(document.ProjectId, document.PeriodKey.Value, null, startedAt, document.DocumentId);
-            run.Complete("Succeeded", startedAt.AddSeconds(1), "{}", errorMessage: null);
-            run.MakeCurrent();
-            db.CalculationRuns.Add(run);
-            await db.SaveChangesAsync();
-        }
+    }
+
+    /// <summary>The current run of the month, with the scope it recorded.</summary>
+    private async Task RunAsync(TestDocument document, DateTime startedAt, string scope = ModuleProfile.DocumentInputsScope)
+    {
+        await using var db = new EcrDbContext(new DbContextOptionsBuilder<EcrDbContext>().UseSqlServer(sql.ConnectionString).Options);
+        await db.CalculationRuns
+            .Where(r => r.ProjectId == document.ProjectId && r.Status == CalculationRun.CurrentStatus)
+            .ExecuteUpdateAsync(u => u.SetProperty(r => r.Status, CalculationRun.SupersededStatus));
+        var run = new CalculationRun(document.ProjectId, document.PeriodKey.Value, null, startedAt, document.DocumentId);
+        run.Complete("Succeeded", startedAt.AddSeconds(1), $$"""{"inputsScope":"{{scope}}"}""", errorMessage: null);
+        run.MakeCurrent();
+        db.CalculationRuns.Add(run);
+        await db.SaveChangesAsync();
     }
 
     /// <summary>The answers for the three documents while the intent waits; due far in the future, so no dispatcher takes it.</summary>

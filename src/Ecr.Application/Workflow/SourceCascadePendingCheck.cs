@@ -28,6 +28,12 @@ public static class SourceCascadePendingCheck
     /// <summary>Catalog key: the recalculation is stored but not queued yet, the system does it by itself (<see cref="CascadePendingReason.NotQueued"/>).</summary>
     public const string NotQueuedMessageKey = "err.ECR-SUB-4221.recalculationNotQueued";
 
+    /// <summary>Catalog key: the same without a time limit; recalculating the whole document is the way out.</summary>
+    public const string RecalculateMessageKey = "err.ECR-SUB-4221.recalculationNotQueuedRecalculate";
+
+    /// <summary>Catalog key: the same without a time limit, for a source document; there is nothing to press here.</summary>
+    public const string SourceNotQueuedMessageKey = "err.ECR-SUB-4221.recalculationNotQueuedSource";
+
     /// <summary>
     /// Catalog key of a WARNING, not of a refusal: the recalculation has not been queued for longer than the limit
     /// (<see cref="CascadePendingReason.NotQueuedOverdue"/>).
@@ -165,7 +171,12 @@ public static class SourceCascadePendingCheck
                     $"Refused: the recalculation of period {periodKey} of document {documentId} is stored but not queued yet."),
                 new Dictionary<string, object?>
                 {
-                    ["messageKey"] = NotQueuedMessageKey,
+                    ["messageKey"] = waiting switch
+                    {
+                        { HeldMinutes: null, OfSource: true } => SourceNotQueuedMessageKey,
+                        { HeldMinutes: null } => RecalculateMessageKey,
+                        _ => NotQueuedMessageKey,
+                    },
                     ["periodKey"] = periodKey.ToString(CultureInfo.InvariantCulture),
                     ["minutes"] = Math.Max(1, waiting?.HeldMinutes ?? 1).ToString(CultureInfo.InvariantCulture),
                 });

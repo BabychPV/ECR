@@ -70,8 +70,11 @@ public interface ISourceCascadePendingGate
 
 /// <summary>A recalculation stored with the change that needs it (<see cref="IRecalcOutbox"/>) and not queued yet.</summary>
 /// <param name="WaitingMinutes">Whole minutes since the change.</param>
-/// <param name="HeldMinutes">Submit and approve wait at most this many minutes more; 0 - they do not wait any longer.</param>
-public sealed record WaitingRecalculation(int WaitingMinutes, int HeldMinutes);
+/// <param name="HeldMinutes">
+/// Submit and approve wait at most this many minutes more; 0 - they do not wait any longer; <c>null</c> - until it is queued.
+/// </param>
+/// <param name="OfSource">A source document waits for it, not the document itself: recalculating the document is no way out.</param>
+public sealed record WaitingRecalculation(int WaitingMinutes, int? HeldMinutes, bool OfSource = false);
 
 /// <summary>A published methodology whose recalculation of a document is not queued yet.</summary>
 /// <param name="IntentId">Stored recalculation, as the service log names it.</param>
@@ -100,7 +103,8 @@ public enum CascadePendingReason
 
     /// <summary>
     /// A stored recalculation of the document (or of a source it reads) is not queued yet: the queue failed and the system tries
-    /// again. It holds the month like a job, but only for a limited time.
+    /// again. It holds the month like a job: opened months and the approval of a source for a limited time, a migration and changed rows
+    /// until they are queued or the whole document is calculated after the change.
     /// </summary>
     NotQueued = 3,
 
