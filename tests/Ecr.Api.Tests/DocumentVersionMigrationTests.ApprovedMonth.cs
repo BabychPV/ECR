@@ -68,6 +68,24 @@ public sealed partial class DocumentVersionMigrationTests
                     .Select(a => a.Status).SingleAsync().ConfigureAwait(false));
             });
 
+    /// <summary>The source version has no approval: an old «Approved» holds nothing, and nobody could return the month to work.</summary>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-migration-changes-approved-month")]
+    public Task An_old_approval_of_a_version_without_approval_does_not_refuse_the_move()
+        => SharedMoveAsync(
+            [new(YearAnchor, SharedRow, 7m), new(November, SharedRow, 55m)], [(November, true)],
+            async (client, y, _) =>
+            {
+                await using (var db = y.Builder.CreateContext())
+                {
+                    await db.Database.ExecuteSqlInterpolatedAsync(
+                        $"UPDATE cfg.TemplateVersion SET WorkflowMode = {(byte)WorkflowMode.None} WHERE Id = {y.SourceVersionId}").ConfigureAwait(false);
+                }
+
+                await AssertAppliedAsync(client, y).ConfigureAwait(false);
+            });
+
     /// <summary>A copy of the sheet is approved on its own: the values of the original are not what it shows.</summary>
     [Fact]
     [Trait(TestCategories.Category, TestCategories.Integration)]

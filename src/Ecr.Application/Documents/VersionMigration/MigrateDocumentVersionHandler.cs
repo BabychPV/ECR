@@ -2228,7 +2228,8 @@ public sealed class MigrateDocumentVersionHandler(
         VersionMigrationScope scope, VersionMigrationPlan plan, VersionMigrationAnchorFill fill, TemplateVersion source, TemplateVersion target,
         TemplateVersionSnapshot to, IReadOnlyList<int> periodKeys, CancellationToken ct)
     {
-        if (scope.LockedSheetRefs is not { Count: > 0 } states)
+        // A version without submission and approval has only old states: they hold nothing, and nobody could return such a month to work.
+        if (scope.LockedSheetRefs is not { Count: > 0 } states || source.WorkflowMode == WorkflowMode.None)
         {
             return null;
         }
