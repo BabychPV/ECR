@@ -377,7 +377,13 @@ public sealed partial class RecalculationJob
     /// Records what the month's new run changed (<see cref="MonthNumbersHistory"/>), and when watching - whether a month that would have been
     /// left out has got other numbers after all.
     /// </summary>
+    /// <param name="runId">The new run.</param>
+    /// <param name="documentId">Document.</param>
+    /// <param name="period">Month.</param>
+    /// <param name="profile">Profile of the new run, not stored yet.</param>
+    /// <param name="outputs">Outputs with other numbers; <c>null</c> - not known.</param>
     /// <param name="watched">The month is in the plan only because an earlier month was recalculated.</param>
+    /// <param name="ct">Cancellation token.</param>
     /// <returns>The changed columns; <c>null</c> - not known.</returns>
     private async Task<IReadOnlyCollection<int>?> RecordMonthChangesAsync(
         long runId, long documentId, int period, ModuleProfile profile, IReadOnlyCollection<ChangedOutput>? outputs, bool watched,

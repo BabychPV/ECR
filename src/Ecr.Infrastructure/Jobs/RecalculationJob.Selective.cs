@@ -83,6 +83,7 @@ public sealed partial class RecalculationJob
     /// <param name="request">Завдання документа (кроку).</param>
     /// <param name="open">Відкриті періоди скоупу ланцюжка за зростанням (для плану — усі відкриті року).</param>
     /// <param name="ct">Токен скасування.</param>
+    /// <param name="stepwise">A cascade starts with its own months only; those that read a change join after each step.</param>
     private async Task<ChainPlanDecision> PlanChainAsync(
         RecalculationRequest request, IReadOnlyList<int> open, CancellationToken ct, bool stepwise = false)
     {

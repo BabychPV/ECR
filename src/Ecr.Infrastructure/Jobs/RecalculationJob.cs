@@ -2254,6 +2254,7 @@ public sealed partial class RecalculationJob(
     /// <param name="ct">Токен скасування.</param>
     /// <param name="alsoExclude">✎ PSS-04 / огляд M3: періоди-читачі, яких прохід не ставить (решта ланцюжка порахує їх сама).</param>
     /// <param name="handledByChain">Review MED-1(b): readers an in-process chain already handled; filled with new ones.</param>
+    /// <param name="changes">Month to its changed columns, when only the scripts that read them are to follow; <c>null</c> - every reader.</param>
     /// <remarks>
     /// <para>
     /// Читач періоду Q — методологія-скрипт, що читає (<c>calc.MethodologyReadTable</c>) таблицю документа, у якої колонка
