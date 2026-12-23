@@ -271,7 +271,7 @@ public sealed class ScriptPreviewRunner(
         }
 
         return new ScriptPreviewTable(
-            tableInstanceId,
+            instance.TableInstanceId,
             tableCode,
             allKeys.Count,
             selected.Count,
