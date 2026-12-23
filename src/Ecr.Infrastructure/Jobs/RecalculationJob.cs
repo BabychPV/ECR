@@ -279,6 +279,7 @@ public sealed partial class RecalculationJob(
         }
 
         var first = Parse(payload);
+        await ReadWaitingPartsAsync(first, ct).ConfigureAwait(false);
         using var shared = CalculationJobCache.Begin(first.DocumentId > 0 ? first.DocumentId : null);
         var started = Stopwatch.GetTimestamp();
         while (true)
@@ -384,6 +385,7 @@ public sealed partial class RecalculationJob(
             payload = cursor.Next;
         }
 
+        await ReadWaitingPartsAsync(first, ct).ConfigureAwait(false);
         using var shared = CalculationJobCache.Begin(first.DocumentId);
 
         // ⛔ Review MED-1(b) (coordinator handoff 21.12: Quartz year x2 against main, SQL CPU x2): what main's year job did
@@ -591,6 +593,12 @@ public sealed partial class RecalculationJob(
 
         // ✎ CALC-ENGINE-PERF (крок 7): одне з'єднання на всю область задачі.
         commandTimeout?.HoldConnection();
+
+        // integ-recalc-self-heal: before the first read of an input; a claim that shares its cache read them before that cache.
+        if (shared is null)
+        {
+            await ReadWaitingPartsAsync(request, ct).ConfigureAwait(false);
+        }
 
         // ✎ PSS-04 (D-561, рішення людини 20.11): перерахунок документа за кілька періодів у черзі в базі — ЛАНЦЮЖОК кроків
         // по одному періоду: крок рахує формули й методології свого періоду, робить його актуальним (CompleteAsync),
@@ -1325,6 +1333,7 @@ public sealed partial class RecalculationJob(
                 }
             }
 
+            await ReadUnwritableMonthsAsync(request, ct).ConfigureAwait(false);
             var unchangedPeriods = new HashSet<int>();
             foreach (var (period, (run, profile)) in periodRuns)
             {
@@ -1344,6 +1353,7 @@ public sealed partial class RecalculationJob(
 
                         // integ-recalc-atomic-visibility: what this attempt wrote of the period's deferred formulas.
                         FormulaWriteOutputs? formulaOutputs = null;
+                        var waitingParts = _waitingParts;
 
                         // Review LOW-3: a newer run of the document is already current - this switch is refused as
                         // superseded, and its (older) formulas are discarded, not written over the newer state.
@@ -1433,9 +1443,13 @@ public sealed partial class RecalculationJob(
                                             && await MarkNumbersUnchangedAsync(run.Id, request.DocumentId, period, token)
                                                 .ConfigureAwait(false) > 0;
                                     }
+
+                                    waitingParts = await SettleWaitingPartsAsync(request, projectId, period, run.Id, token)
+                                        .ConfigureAwait(false);
                                 },
                                 purgeLater: supersededRuns)
                             .ConfigureAwait(false);
+                        _waitingParts = waitingParts;
                         submittedChanges.UnionWith(periodResultChanges);
                         if (periodUnchanged)
                         {
