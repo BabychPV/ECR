@@ -52,9 +52,10 @@ public sealed class SheetChangesSinceSubmission(
     public const string ChangedSinceSeenMessageKey = "err.ECR-DOC-0409.changedSinceSeen";
 
     /// <summary>
-    /// How many records of the journal one page looks at. Measured at 10,000 to 200,000 records after the submission: 500 cost
-    /// about 0.2 s and 20,000 pages of the server, 2,000 cost 0.5 s and 67,000. Fewer changes than this are counted exactly; the
-    /// rest is behind «load more», and the count says «at least».
+    /// How many records of the journal one page looks at. Measured at 100,000 records after the submission: with 500 the first
+    /// page costs 10,000 to 14,000 pages of the server, a later one about 7,000, or 15,000 when all its cells came back to the
+    /// submitted value. The price grows with this number. Fewer changes than this are counted exactly; the rest is behind
+    /// «load more», and the count says «at least».
     /// </summary>
     public const int RecordsPerPage = 500;
 
