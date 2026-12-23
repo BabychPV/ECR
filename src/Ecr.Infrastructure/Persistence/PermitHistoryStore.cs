@@ -85,12 +85,22 @@ public sealed class PermitHistoryStore(EcrDbContext db) : IPermitHistoryStore
     }
 
     /// <inheritdoc />
+    /// <remarks>
+    /// The parts of a month have the ids of its own template version, so the table is found by its sheet and table codes: opened in a
+    /// month after a move, the row has the parts of the months before it as well.
+    /// </remarks>
     public Task<bool> RowHasPartsOfAsync(
         long documentId, int tableDefId, long? sheetCopyId, string rowKey, long registryEntryId, CancellationToken ct)
-        => db.CellPermitParts.AsNoTracking().AnyAsync(
-            p => p.DocumentId == documentId && p.TableDefId == tableDefId && p.SheetCopyId == sheetCopyId
-                 && p.RowKey == rowKey && p.RegistryEntryId == registryEntryId,
-            ct);
+        => (from p in db.CellPermitParts.AsNoTracking()
+            where p.DocumentId == documentId && p.SheetCopyId == sheetCopyId
+                  && p.RowKey == rowKey && p.RegistryEntryId == registryEntryId
+            join own in db.TableDefs.AsNoTracking() on p.TableDefId equals own.Id
+            join ownSheet in db.SheetDefs.AsNoTracking() on own.SheetDefId equals ownSheet.Id
+            from asked in db.TableDefs.AsNoTracking()
+            where asked.Id == tableDefId && asked.Code == own.Code
+            join askedSheet in db.SheetDefs.AsNoTracking() on asked.SheetDefId equals askedSheet.Id
+            where askedSheet.Code == ownSheet.Code
+            select p.Id).AnyAsync(ct);
 
     /// <inheritdoc />
     public void Add(PermitSegment segment) => db.PermitSegments.Add(segment);
