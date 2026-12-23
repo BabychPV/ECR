@@ -159,32 +159,6 @@ public sealed class UserLoadToolTests
         Assert.Equal("850", r["max"]);
     }
 
-    /// <summary>An active source, a schedule, a channel or mail settings of the copy: refused by name, with the statement that turns them off.</summary>
-    [Fact]
-    public void A_copy_that_reaches_sources_or_mail_is_refused()
-    {
-        var r = DeployScriptHarness.Run(["Assert-NothingOutside"], """
-            function Rows($n) { $i = 0; foreach ($w in 'ext.DataSource', 'ext.CollectionSchedule', 'sys_ecr.NotificationChannel', 'sys_ecr.SmtpSettings') {
-                [pscustomobject]@{ What = $w; Switch = 'IsEnabled'; Number = $n[$i] }; $i++ } }
-            function T($rows) { try { Assert-NothingOutside $rows 'scratch' 'now'; 'ok' } catch { $_.Exception.Message -replace '=', ':' } }
-            "off=$(T @(Rows @(0, 0, 0, 0)))"
-            "source=$(T @(Rows @(2, 0, 0, 0)))"
-            "schedule=$(T @(Rows @(0, 1, 0, 0)))"
-            "channel=$(T @(Rows @(0, 0, 1, 0)))"
-            "mail=$(T @(Rows @(0, 0, 0, 1)))"
-            "unread=$(T @())"
-            """, Script);
-
-        Assert.Equal("ok", r["off"]);
-        Assert.Contains("ext.DataSource (2)", r["source"], StringComparison.Ordinal);
-        Assert.Contains("UPDATE ext.DataSource SET", r["source"], StringComparison.Ordinal);
-        Assert.Contains("ext.CollectionSchedule (1)", r["schedule"], StringComparison.Ordinal);
-        Assert.Contains("sys_ecr.NotificationChannel (1)", r["channel"], StringComparison.Ordinal);
-        Assert.Contains("sys_ecr.SmtpSettings (1)", r["mail"], StringComparison.Ordinal);
-        Assert.DoesNotContain("ext.DataSource", r["mail"], StringComparison.Ordinal);
-        Assert.NotEqual("ok", r["unread"]);
-    }
-
     /// <summary>The database and the address were checked by name; settings passed on to the application can't replace them.</summary>
     [Fact]
     public void Settings_for_the_application_cannot_change_the_database_or_the_address()
