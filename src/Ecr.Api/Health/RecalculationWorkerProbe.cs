@@ -1,5 +1,7 @@
+using System.Data;
 using Ecr.Application.Ports;
 using Ecr.Infrastructure.Persistence;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Win32;
 
@@ -92,7 +94,7 @@ public sealed class RecalculationWorkerProbe(EcrDbContext db) : IRecalculationWo
         var stalled = await db.Database
             .SqlQuery<int>($"""
                 SELECT COUNT(*) AS Value FROM itg.JobProgress
-                WHERE Lane = {JobLanes.Recalc} AND [State] = 'Queued'
+                WHERE Lane = {RecalcLane()} AND [State] = 'Queued'
                   AND AvailableAt <= DATEADD(second, -{stallSeconds}, SYSUTCDATETIME())
                 """)
             .SingleAsync(ct).ConfigureAwait(false);
@@ -100,11 +102,18 @@ public sealed class RecalculationWorkerProbe(EcrDbContext db) : IRecalculationWo
         var live = await db.Database
             .SqlQuery<int>($"""
                 SELECT COUNT(*) AS Value FROM itg.JobProgress
-                WHERE Lane = {JobLanes.Recalc} AND [State] = 'Running'
+                WHERE Lane = {RecalcLane()} AND [State] = 'Running'
                   AND LeaseUntil >= SYSUTCDATETIME()
                 """)
             .SingleAsync(ct).ConfigureAwait(false);
 
         return new RecalculationQueueState(stalled, live);
     }
+
+    /// <summary>
+    /// The lane as <c>varchar</c>, like its column: a string goes as <c>nvarchar</c>, and on a SQL collation the index is then
+    /// scanned, not sought. A parameter belongs to one command.
+    /// </summary>
+    private static SqlParameter RecalcLane()
+        => new("@lane", SqlDbType.VarChar, JobLanes.MaxLength) { Value = JobLanes.Recalc };
 }

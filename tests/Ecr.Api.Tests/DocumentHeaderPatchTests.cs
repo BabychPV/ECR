@@ -51,7 +51,15 @@ public sealed class DocumentHeaderPatchTests(SqlServerFixture sql)
         // `reason` = причина з `EditRules`), — відрізняє лише ключ тексту.
         var problem = await ProblemAsync(response, HttpStatusCode.Forbidden, app).ConfigureAwait(true);
         Assert.Equal("ECR-ACCS-0403", problem.GetProperty("errorCode").GetString());
-        Assert.Equal("err.ECR-ACCS-0403.headerLocked", problem.GetProperty("messageKey").GetString());
+        Assert.Equal(
+            status == DocumentStatus.Approved ? "err.ECR-ACCS-0403.headerApprovedMonths" : "err.ECR-ACCS-0403.headerLocked",
+            problem.GetProperty("messageKey").GetString());
+        if (status == DocumentStatus.Approved)
+        {
+            // The sheet and the month to reopen: the person must not search for them.
+            Assert.Matches(@"^\S+: \d\d\.\d{4}$", problem.GetProperty("sheets").GetString());
+        }
+
         Assert.Equal($"Document{status}", problem.GetProperty("reason").GetString());
 
         Assert.Null(await StoredAreaAsync(s).ConfigureAwait(true));

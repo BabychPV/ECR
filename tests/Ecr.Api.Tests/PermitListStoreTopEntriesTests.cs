@@ -1,5 +1,4 @@
 ﻿// tests/Ecr.Api.Tests/PermitListStoreTopEntriesTests.cs
-using System.Diagnostics;
 using Ecr.Domain.Entities.Dictionaries;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.ValueObjects;
@@ -17,7 +16,7 @@ namespace Ecr.Api.Tests;
 /// </summary>
 /// <remarks>
 /// Мутаційний доказ: повернути корельований COUNT (запис береться, якщо записів перед ним менше за N) - результат той самий,
-/// але запит на 20 тис. записів іде ~23 с проти менш як 3 с і падає на межі часу нижче.
+/// але запит на 20 тис. записів читає мільйони сторінок і падає на межі читань нижче.
 /// </remarks>
 [Collection("SqlServer")]
 public sealed class PermitListStoreTopEntriesTests(SqlServerFixture sql)
@@ -71,9 +70,12 @@ public sealed class PermitListStoreTopEntriesTests(SqlServerFixture sql)
         var store = new PermitListStore(read);
         await store.ListTopActiveEntriesAsync([bigId], 4, CancellationToken.None); // прогрів EF
 
-        var clock = Stopwatch.StartNew();
+        // Pages, not seconds: the work is the same on a busy machine. The server counts them for the session of `read`.
+        await read.Database.OpenConnectionAsync();
+        var session = (await read.Database.SqlQueryRaw<int>("SELECT CAST(@@SPID AS int) AS Value").ToListAsync()).Single();
+        var before = await PagesReadAsync(session);
         var top = await store.ListTopActiveEntriesAsync([bigId, smallId, emptyId], 4, CancellationToken.None);
-        clock.Stop();
+        var pages = await PagesReadAsync(session) - before;
 
         Assert.Equal(2, top.Count);
         Assert.False(top.ContainsKey(emptyId));
@@ -85,6 +87,15 @@ public sealed class PermitListStoreTopEntriesTests(SqlServerFixture sql)
         Assert.Equal(expected, top[bigId].Select(e => e.Code).ToList());
         Assert.Equal(["S1", "S2", "S3"], top[smallId].Select(e => e.Code));
 
-        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(3), $"TOP-N по 20 тис. записів зайняв {clock.Elapsed.TotalMilliseconds:F0} мс.");
+        Assert.True(pages is > 0 and < 20_000, $"TOP-N of 20 000 entries read {pages} pages.");
+    }
+
+    /// <summary>Pages the session has read so far, asked on a connection of its own.</summary>
+    private async Task<long> PagesReadAsync(int session)
+    {
+        await using var other = sql.CreateContext();
+        return (await other.Database
+            .SqlQuery<long>($"SELECT logical_reads AS Value FROM sys.dm_exec_sessions WHERE session_id = {session}")
+            .ToListAsync()).Single();
     }
 }

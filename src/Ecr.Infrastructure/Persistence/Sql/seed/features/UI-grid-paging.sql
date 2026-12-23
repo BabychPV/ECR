@@ -3,6 +3,10 @@ INSERT INTO #I18N ([Key], Lang, Val)
 SELECT v.[Key], v.Lang, v.Val
   FROM (VALUES
     (N'grid.rowLoading', N'ru', N'Строка загружается — её можно будет изменить, как только она появится.'),
+    (N'grid.copyLoading', N'ru', N'Ничего не скопировано: часть выделенных строк ещё не загружена. Прокрутите к ним или выделите меньше строк и скопируйте ещё раз.'),
+    (N'grid.copyLoading', N'kz', N'Ештеңе көшірілмеді: таңдалған жолдардың бір бөлігі әлі жүктелмеген. Оларға дейін айналдырыңыз немесе азырақ жол таңдап, қайта көшіріңіз.'),
+    (N'grid.copyTotalsLoading', N'ru', N'Ничего не скопировано: итоги ещё не загружены. Подождите, пока они появятся, и скопируйте ещё раз.'),
+    (N'grid.copyTotalsLoading', N'kz', N'Ештеңе көшірілмеді: қорытындылар әлі жүктелмеген. Олар пайда болғанша күтіп, қайта көшіріңіз.'),
     (N'grid.editRowGone', N'ru', N'Строки уже нет в таблице: значение «{value}» не сохранено.'),
     (N'grid.editRowGone', N'kz', N'Жол кестеде енді жоқ: «{value}» мәні сақталмады.'),
     (N'grid.jumpRowGone', N'ru', N'Перейти некуда: этой строки уже нет в таблице, её удалили. Обновите список, из которого вы перешли.'),
@@ -38,6 +42,8 @@ INSERT INTO #UiEn ([Key], Lang, Val, Scope)
 SELECT v.[Key], v.Lang, v.Val, v.Scope
   FROM (VALUES
     (N'grid.rowLoading', N'en', N'This row is loading — you can change it as soon as it appears.', 1),
+    (N'grid.copyLoading', N'en', N'Nothing was copied: some of the selected rows are not loaded yet. Scroll to them or select fewer rows, and copy again.', 1),
+    (N'grid.copyTotalsLoading', N'en', N'Nothing was copied: the totals are not loaded yet. Wait until they appear and copy again.', 1),
     (N'grid.editRowGone', N'en', N'The row is no longer in the table: the value “{value}” was not saved.', 1),
     (N'grid.jumpRowGone', N'en', N'There is nowhere to go: the row is no longer in the table, it was deleted. Refresh the list you came from.', 1),
     (N'grid.rowsNotLoaded', N'en', N'Some rows were not loaded, they are shown in grey. Reason:', 1),

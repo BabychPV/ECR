@@ -247,6 +247,7 @@ import { installF2Edit } from './f2Edit';
 import { installEnterKeyCompat } from './keyboardCompat';
 import {
   deferWhileCommitting,
+  installPasteQueue,
   installCopyDefer,
   installKeyCommitGate,
   isInCellEditor,
@@ -272,6 +273,7 @@ import {
   type CellNavigationTarget,
 } from './cellNavigation';
 import { GridFormulaBar } from './GridFormulaBar';
+import { useLoadingRowGuard, type LoadingPlace } from './loadingRowGuard';
 import { GridStatusBar } from './GridStatusBar';
 import { useOutOfWindowMarks } from './outOfWindowMarks';
 import {
@@ -736,6 +738,8 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
    * dragging.
    */
   const selection = useRef<GridSelection | null>(null);
+  /** The columns selected in the pinned total row; `null` - the selection is in the table (`selection`). */
+  const totalsSelection = useRef<{ readonly from: number; readonly to: number } | null>(null);
 
   /**
    * Unsaved edits of THIS slice — a view over the document store
@@ -1221,6 +1225,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
     // ⚠ Selection also belongs to THIS slice: row index 50 in another table
     // points to other data, and a paste would start from a foreign anchor.
     selection.current = null;
+    totalsSelection.current = null;
 
     // ⚠ And focus — for the same reason (`UI-08`): the formula bar would show
     // the expression of the column with the same number, but from another table.
@@ -2110,6 +2115,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
     if (lastFrozenCount.current === frozenCount) return;
     lastFrozenCount.current = frozenCount;
     selection.current = null;
+    totalsSelection.current = null;
     publishFocus(tableInstanceId, periodKey, null);
     publishSelection(tableInstanceId, periodKey, null);
   }, [frozenCount, tableInstanceId, periodKey]);
@@ -2323,6 +2329,12 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
       if (text.length === 0) return;
 
       event.preventDefault();
+
+      // ⛔ fx-paste-right-after-enter: an arrow from the last row leads into the total row, and the paste overwrote that last row.
+      if (totalsSelection.current !== null) {
+        showWarning(t('grid.pasteOnTotals'));
+        return;
+      }
 
       // ⛔ Audit 2026-09-16 §10.1: a hard anchor stood here
       // `{ rowIndex: 0, columnIndex: 0 }`. The operator clicked row 50, column
@@ -2816,6 +2828,11 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
       if (data === undefined || readOnly || !isRangeEdit(event.detail)) return;
 
       const detail = event.detail;
+      // Delete over several cells of the total row: they must not even look empty until the next drawing.
+      if (Object.values(detail.models).some(isTotalsRow)) {
+        event.preventDefault();
+        return;
+      }
       // ⛔ Paging: a fill or a clear that reaches rows not loaded yet would change the loaded ones and silently skip the rest — refused whole.
       if (Object.keys(detail.data).some((index) => rowKeyOf(detail.models[index]) === '')) {
         event.preventDefault();
@@ -2874,6 +2891,16 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
     request?.apply();
   }, [batchConfirm]);
 
+  /** ⛔ Paging: rows not loaded yet would be copied as empty cells, totals not counted yet as well. */
+  const copyReach = useCallback((): LoadingPlace | null => {
+    if (data === undefined) return null;
+    if (totalsSelection.current !== null) return { place: 'totals', why: totalsNote === null ? null : t('grid.copyTotalsLoading') };
+    const range = selection.current?.range;
+    const rows = range === undefined ? data.rows : data.rows.slice(range.fromRow, range.toRow + 1);
+
+    return { place: 'rows', why: rows.some((row) => row.rowKey === '') ? t('grid.copyLoading') : null };
+  }, [data, totalsNote]);
+
   /**
    * Ctrl+C: gives the SELECTION in a format Excel accepts.
    *
@@ -2895,6 +2922,21 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   // no longer has the event and writes via `navigator.clipboard`.
   const copyText = useCallback((): string | null => {
     if (data === undefined) return null;
+    // A copy that waited for the keys before it: the selection is another one than when it was pressed.
+    const blocked = copyReach()?.why ?? null;
+    if (blocked !== null) {
+      showWarning(blocked);
+      return null;
+    }
+
+    // The total row: its own numbers, not those of the cell selected in the table before.
+    const onTotals = totalsSelection.current;
+    const sums = pinnedTotals[0];
+    if (onTotals !== null && sums !== undefined) {
+      const codes = [...(hasRowLabels(data) ? [RowLabelProp] : []), ...data.columns.map((column) => column.code)];
+
+      return toClipboard([codes.slice(onTotals.from, onTotals.to + 1).map((code) => cellText(sums[code]))]);
+    }
 
     // ⛔ `selection.current.range.from/toColumn` are indexes in the grid (see
     // `dataColumnIndexOf`): without the correction Ctrl+C on a table with row labels
@@ -2922,7 +2964,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
     // `5.0000000000` instead of `5` into the buffer — into EVERY cell of the sheet the operator
     // then pastes into Excel. The number is the same, the sheet is unreadable.
     return toClipboard(rows.map((row) => columns.map((column) => cellText(row.cells[column.code]))));
-  }, [data]);
+  }, [data, pinnedTotals, copyReach]);
 
   const onCopy = useCallback(
     (event: React.ClipboardEvent<HTMLDivElement>) => {
@@ -3070,6 +3112,8 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
       if (isInCellEditor(event.target)) return;
       if (event.target instanceof Element && event.target.closest('input,textarea,select,[contenteditable="true"]') !== null) return;
 
+      // The total row: the reason of the cell selected before would be a wrong one.
+      if (totalsSelection.current !== null) return;
       const anchor = selection.current?.anchor;
       if (anchor === undefined) return;
 
@@ -3266,6 +3310,17 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
 
   const gridListenersCleanup = useRef<(() => void)[]>([]);
   const gridContainer = useRef<HTMLDivElement | null>(null);
+  // ⛔ fx-head-preview-raw-codes with paging: what is typed for a row that is still loading must not land when the row arrives («851» → «51»).
+  useLoadingRowGuard(gridContainer, (kind) => {
+    if (kind === 'copy') return copyReach();
+    const anchor = selection.current?.anchor;
+    if (data === undefined || readOnly || totalsSelection.current !== null || anchor === undefined) return null;
+
+    return {
+      place: `${String(anchor.rowIndex)}:${String(anchor.columnIndex)}`,
+      why: data.rows[anchor.rowIndex]?.rowKey === '' ? t('grid.rowLoading') : null,
+    };
+  }, showWarning);
 
   // ✎ Paging: the rows in view → the pages to read (prefetch, aborts, LRU - `pageLoader.ts`). ⛔ Nothing here waits: scrolling over
   // rows that are not loaded shows grey placeholders, filled when their page lands.
@@ -3282,35 +3337,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
     [onViewport, rowSize],
   );
 
-  // AN-39/L8-16: a paste 70-250 ms after Enter (macro, scanner) landed in the PREVIOUS cell -
-  // focus had not moved yet. Here it is deferred until the end of the commit window (`keyCommitGate`); the buffer
-  // text is read synchronously (`clipboardData` is unavailable afterwards).
-  const onPasteGated = useCallback(
-    (event: React.ClipboardEvent<HTMLDivElement>) => {
-      const container = gridContainer.current;
-      const text = event.clipboardData.getData('text/plain');
-
-      if (container !== null && text.length > 0 && !isInCellEditor(event.target)) {
-        const target = event.target;
-        const deferred = deferWhileCommitting(container, () =>
-          onPasteRef.current({
-            target,
-            clipboardData: { getData: () => text },
-            preventDefault: () => undefined,
-          } as unknown as React.ClipboardEvent<HTMLDivElement>),
-        );
-
-        if (deferred) {
-          event.preventDefault();
-          return;
-        }
-      }
-
-      onPaste(event);
-    },
-    [onPaste],
-  );
-  onPasteRef.current = onPasteGated;
+  onPasteRef.current = onPaste;
 
   // T4-08 (copy of L8-16 for Ctrl+C): Ctrl+C right after Enter copied the PREVIOUS selection -
   // focus and selection had not moved yet. In the commit window copying is deferred until its end
@@ -3354,6 +3381,13 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
         // ⛔ T3-01: fast input (scanner, macro) must not glue values together —
         // keys after Enter/Tab are queued until the focus move finishes.
         installKeyCommitGate(node, () => showWarning(t('grid.typedBeforeClickLost'))),
+        // ⛔ fx-paste-right-after-enter: Ctrl+V while the grid is still busy with the keys before it - after them, into the cell they lead to.
+        installPasteQueue(
+          node,
+          (text) =>
+            onPasteRef.current({ target: node, clipboardData: { getData: () => text }, preventDefault: () => undefined } as unknown as React.ClipboardEvent<HTMLDivElement>),
+          (why) => showWarning(t(why === 'nowhere' ? 'grid.pasteNowhere' : why === 'field' ? 'grid.pasteNotHere' : 'grid.pasteTableClosed')),
+        ),
         // ⛔ T5-02: Ctrl+C in the commit window, when `copy` flies to `<body>`.
         installCopyDefer(node, () => writeDeferredCopyRef.current()),
         // Group headers: the group label is centred over the visible part of the cell when scrolling.
@@ -3410,7 +3444,14 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
           selection.current = next;
           // ✎ UI-23: the status row under the grid reads the selection from the store.
           publishSelection(tableInstanceId, periodKey, next.range);
-        }, () => pinnedStartRef.current),
+        }, () => pinnedStartRef.current, (columns) => {
+          totalsSelection.current = columns;
+          // ⛔ The buttons read the stores: with the cell of before in them «Restore formula», the colours or «Delete row» acted on a row that is
+          // no longer selected. Now they are off, with their reason.
+          if (columns === null) return;
+          publishSelection(tableInstanceId, periodKey, null);
+          publishFocus(tableInstanceId, periodKey, null);
+        }),
 
         // ⛔ `UI-08`: focus is published to the STORE, not to component state.
         // State here would cost a rebuild of the whole column description (`gridColumns`,
@@ -3426,6 +3467,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
           go: (cell) => {
             const range = { fromRow: cell.rowIndex, toRow: cell.rowIndex, fromColumn: cell.columnIndex, toColumn: cell.columnIndex };
             selection.current = { anchor: cell, range };
+            totalsSelection.current = null;
             publishSelection(tableInstanceId, periodKey, range);
             void revealGridCell(node, { x: cell.columnIndex, y: cell.rowIndex }, pinnedStartRef.current, false).then((revealed) => {
               if (revealed) publishFocus(tableInstanceId, periodKey, cell);
@@ -3702,7 +3744,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
       onRetry={() => void slice.refetch()}
     >
       {() => (
-    <Stack gap="xs" onPaste={onPasteGated} onCopy={onCopyGated} onKeyDown={onKeyDown}>
+    <Stack gap="xs" onPaste={onPaste} onCopy={onCopyGated} onKeyDown={onKeyDown}>
       {/*
        * ⛔ The first thing visible: the registry did not load. Before, there was
        * NOTHING here — the dropdown in the cell just became empty, and the operator
@@ -4437,8 +4479,7 @@ export function gridColumns(
         ? entriesOfLevel(lookupEntriesByRegistryId.get(column.lookupRegistryDefId) ?? [], column.lookupFilter)
         : null;
 
-    // ⚠ For the EDITOR "still in flight" and "empty" are different states (`X-13`); for
-    // display both give the raw identifier, so there is nothing to distinguish there.
+    // ⚠ For the EDITOR "still in flight" and "empty" are different states (`X-13`); for display both give the soft «…», never the identifier.
     const lookupEditorEntries =
       lookupEntries !== null &&
       column.lookupRegistryDefId !== null &&
@@ -4609,7 +4650,7 @@ export function gridColumns(
       ...(column.dataType === 'Unit'
         ? {
             editor: createUnitCellEditor(units),
-            cellTemplate: (_h, props: { value?: unknown }) => unitCellDisplay(props.value, units ?? []),
+            cellTemplate: (_h, props: { value?: unknown }) => unitCellDisplay(props.value, units),
           }
         : {}),
 

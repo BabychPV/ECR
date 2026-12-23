@@ -73,6 +73,23 @@ public sealed class DependencyGraphInUseVersionsTests(SqlServerFixture sql)
         Assert.DoesNotContain(closed.TemplateVersionId, actual);
     }
 
+    /// <summary>
+    /// fx-cascade-skips-closed-months: a closed month of an active project is still recalculated, so its version stays in the graph
+    /// (after the end of the year every month is closed, and the edges would be gone while the project window is open).
+    /// </summary>
+    [Fact]
+    [Trait("Requirement", "fx-cascade-skips-closed-months")]
+    public async Task The_version_of_a_closed_month_of_an_active_project_stays_in_the_graph()
+    {
+        var closed = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync(209403);
+        await using var db = sql.CreateContext();
+        await db.Periods.Where(p => p.ProjectId == closed.ProjectId).ExecuteUpdateAsync(x => x.SetProperty(p => p.State, PeriodState.Closed));
+        Assert.DoesNotContain(closed.TemplateVersionId, await DependencyGraphProvider.InUseVersionsAsync(db, CancellationToken.None));
+
+        await db.Projects.Where(p => p.Id == closed.ProjectId).ExecuteUpdateAsync(x => x.SetProperty(p => p.Status, ProjectStatus.Active));
+        Assert.Contains(closed.TemplateVersionId, await DependencyGraphProvider.InUseVersionsAsync(db, CancellationToken.None));
+    }
+
     /// <summary>Мутація: джерела через граф (як у першій редакції P2) — звернень більше за одне, червоний.</summary>
     [Fact]
     public async Task Джерела_гарячих_шляхів_один_запит()
