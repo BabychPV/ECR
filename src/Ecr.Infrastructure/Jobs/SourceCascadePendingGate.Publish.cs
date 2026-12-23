@@ -1,3 +1,4 @@
+using System.Data.Common;
 using System.Globalization;
 using System.Text.Json;
 using Ecr.Application.Calculations;
@@ -101,7 +102,10 @@ public sealed partial class SourceCascadePendingGate
     /// itself, read only for these documents.
     /// </summary>
     /// <remarks>
-    /// The version comes from the key of the intent, the payload is not read at all.
+    /// ⛔ The gate reads the publishes of ALL documents, so one broken publish must not refuse everybody. The version comes from the key
+    /// of the intent, the payload is not read at all. When the plan of one publish cannot be made, that publish holds the documents
+    /// bound to its methodology; when not even the version is known, nobody. A failure of the database is not caught: it is not about
+    /// this publish, and the transaction of the caller may be broken by it.
     /// </remarks>
     private async Task<bool> HeldByPublishAsync(
         List<GateRow> rows, long documentId, int periodKey, HashSet<(long DocumentId, int Year)> targets, CancellationToken ct)
@@ -139,7 +143,7 @@ public sealed partial class SourceCascadePendingGate
                 continue;
             }
 
-            var reached = await ReachedAsync(bindings, methodology, versionId, documents, ct).ConfigureAwait(false);
+            var reached = await ReachedAsync(bindings, methodology, versionId, row, documents, ct).ConfigureAwait(false);
             if (targets.Where(reached.Contains).Select(t => (long?)t.DocumentId).OrderBy(id => id == documentId ? 0 : 1).FirstOrDefault()
                 is { } held)
             {
@@ -151,13 +155,45 @@ public sealed partial class SourceCascadePendingGate
         return false;
     }
 
-    private static async Task<HashSet<(long DocumentId, int Year)>> ReachedAsync(
-        CalculationBindingStore bindings, Methodology methodology, int versionId, long[] documents, CancellationToken ct)
+    private async Task<HashSet<(long DocumentId, int Year)>> ReachedAsync(
+        CalculationBindingStore bindings, Methodology methodology, int versionId, GateRow row, long[] documents, CancellationToken ct)
     {
-        var plan = await MethodologyPublishRecalculation
-            .PlanAsync(bindings, methodology, methodology.Versions.First(v => v.Id == versionId), documents, ct)
-            .ConfigureAwait(false);
-        return [.. plan.Select(p => (p.DocumentId, p.Year))];
+        try
+        {
+            var plan = await MethodologyPublishRecalculation
+                .PlanAsync(bindings, methodology, methodology.Versions.First(v => v.Id == versionId), documents, ct)
+                .ConfigureAwait(false);
+            return [.. plan.Select(p => (p.DocumentId, p.Year))];
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException and not OutOfMemoryException && !IsOfDatabase(ex))
+        {
+            problems?.PlanFailed(row.IntentId ?? 0, versionId, ex);
+        }
+
+        var bound = await (
+                from document in db.Documents.AsNoTracking()
+                where documents.Contains(document.Id)
+                join period in db.Periods.AsNoTracking() on document.ProjectId equals period.ProjectId
+                join instance in db.TableInstances.AsNoTracking()
+                    on new { period.PeriodKeyValue, DocumentId = document.Id } equals new { instance.PeriodKeyValue, instance.DocumentId }
+                where db.CalculationBindings.Any(b => b.IsActive && b.MethodologyId == methodology.Id && b.TableDefId == instance.TableDefId)
+                select new { instance.DocumentId, Year = instance.PeriodKeyValue / 100 })
+            .Distinct()
+            .ToListAsync(ct).ConfigureAwait(false);
+        return [.. bound.Select(b => (b.DocumentId, b.Year))];
+    }
+
+    private static bool IsOfDatabase(Exception ex)
+    {
+        for (var e = ex; e is not null; e = e.InnerException)
+        {
+            if (e is DbException)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static int? VersionOf(GateRow publish)
