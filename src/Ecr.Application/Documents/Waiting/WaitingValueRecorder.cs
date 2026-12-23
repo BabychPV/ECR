@@ -64,6 +64,7 @@ public sealed class WaitingValueRecorder(IWaitingValueStore store, ISheetEditGat
 
         var results = new WaitingHoldResult?[real.Count];
         var same = new List<int>();
+        var lines = 0;
         for (var i = 0; i < real.Count; i++)
         {
             var hold = real[i];
@@ -80,16 +81,16 @@ public sealed class WaitingValueRecorder(IWaitingValueStore store, ISheetEditGat
             if (plan.Added.Count + plan.Changed.Count + plan.Removed.Count == 0)
             {
                 same.Add(i);
+                lines += known.Count;
                 continue;
             }
 
             results[i] = await SaveAsync(hold with { Write = hold.Write with { HasStored = known.Count > 0 } }, ct).ConfigureAwait(false);
         }
 
-        var seen = same.Select(i => real[i].Write).Where(w => w.Outcomes.Any(o => o.Result == WaitingCellResult.Held)).ToList();
-        var complete = seen.Count == 0
-                       || await store.TouchAsync(seen, clock.UtcNow, ct).ConfigureAwait(false)
-                       >= seen.Sum(w => w.Outcomes.Count(o => o.Result == WaitingCellResult.Held));
+        // Also a line whose value was not written for another reason: this run has read the source later than one that began before it.
+        var complete = lines == 0
+                       || await store.TouchAsync([.. same.Select(i => real[i].Write)], clock.UtcNow, ct).ConfigureAwait(false) >= lines;
         foreach (var i in same)
         {
             // A line went away between the read and the update: an older run has removed it. It is saved anew, under the locks.

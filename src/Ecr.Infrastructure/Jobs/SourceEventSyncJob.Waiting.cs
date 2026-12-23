@@ -3,6 +3,7 @@ using Ecr.Application.Integration.SourceEvents;
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.External;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 
 namespace Ecr.Infrastructure.Jobs;
 
@@ -18,6 +19,8 @@ public sealed partial class SourceEventSyncJob
     /// <param name="periods">Periods of the project.</param>
     /// <param name="window">What was read (UTC).</param>
     /// <param name="now">Time of the run.</param>
+    /// <param name="dayCopyOnlyIds">Events the source returned only as a copy of the day template: they are not judged.</param>
+    /// <param name="linkByEventId">Links of the mapping: the row of an event.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>Rows of the mapping that have waiting values.</returns>
     private async Task<IReadOnlySet<string>> SettleGoneEventsAsync(
@@ -26,6 +29,8 @@ public sealed partial class SourceEventSyncJob
         IReadOnlyList<SourceEventPeriod> periods,
         (DateTime From, DateTime To) window,
         DateTime now,
+        IReadOnlySet<string> dayCopyOnlyIds,
+        Dictionary<string, SourceEventLink> linkByEventId,
         CancellationToken ct)
     {
         if (waiting is null || _mark is null)
@@ -59,9 +64,16 @@ public sealed partial class SourceEventSyncJob
         // Where the installation keeps a value once a year, the cell of an event may lie in another month than the event.
         var rows = monthRouter?.Enabled == true ? brought.Select(b => b.RowKey).ToHashSet(StringComparer.Ordinal) : [];
 
+        // Events that are in the source, though this run cannot say anything about them: the same exceptions as for a deletion of rows.
+        var unjudged = (plan.Unjudged ?? new HashSet<string>())
+            .Concat(dayCopyOnlyIds)
+            .Select(id => (linkByEventId.GetValueOrDefault(id)?.RowKey ?? IntegrationRowUpsert.EventRowKey(id)).ToUpperInvariant())
+            .ToHashSet(StringComparer.Ordinal);
+
         await waiting.ReleaseAsync(
                 [.. stored
                     .Where(w => read.Contains(w.PeriodKey)
+                                && !unjudged.Contains(w.RowKey.ToUpperInvariant())
                                 && !brought.Contains((w.RowKey.ToUpperInvariant(), w.PeriodKey))
                                 && !rows.Contains(w.RowKey.ToUpperInvariant()))
                     .GroupBy(w => (w.DocumentId, w.TableDefId, w.TableInstanceId, w.PeriodKey))
@@ -126,6 +138,11 @@ public sealed partial class SourceEventSyncJob
             _ = await WriteRowsAsync(map, asked, hold: true, fields, foreign, tz, units, [], ct).ConfigureAwait(false);
         }
     }
+
+    [LoggerMessage(
+        Level = LogLevel.Warning,
+        Message = "SourceEventSyncJob: which events of an approved month wait was not recorded for document {DocumentId}, instance {TableInstanceId}, period {PeriodKey}; the next sync does it.")]
+    private static partial void LogWaitingNotRecorded(ILogger logger, Exception exception, long documentId, long tableInstanceId, int periodKey);
 
     /// <summary>Times are stored to the millisecond.</summary>
     private static bool Differs(DateTime? stored, DateTime? read)

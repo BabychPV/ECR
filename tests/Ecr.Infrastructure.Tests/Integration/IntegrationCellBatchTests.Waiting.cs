@@ -234,6 +234,12 @@ public sealed partial class IntegrationCellBatchTests
 
             Assert.Equal(1, (await WriteFromSourceAsync(stand, add: 1m)).Written!.Applied);
             Assert.Equal([$"{OwnerPeriod} 13 PeriodClosed"], (await WaitingAsync(stand)).Select(Describe));
+
+            // Seen again with nothing new: the line still grows younger than the runs that began before.
+            var before = Assert.Single(await WaitingAsync(stand)).RowVersion;
+            _ = await WriteFromSourceAsync(stand, add: 1m);
+            var after = Assert.Single(await WaitingAsync(stand)).RowVersion;
+            Assert.True(after.AsSpan().SequenceCompareTo(before) > 0);
         }
         finally
         {

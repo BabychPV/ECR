@@ -1,5 +1,6 @@
 // tests/Ecr.Infrastructure.Tests/Jobs/SourceEventSyncAnnualTests.Waiting.cs
 using System.Reflection;
+using Ecr.Application.Errors;
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Workflow;
 using Ecr.TestKit;
@@ -35,6 +36,12 @@ public sealed partial class SourceEventSyncAnnualTests
 
         source.Result = new SourceEventResult([Ev("FEB", Feb, 1m)], true, null);
         await RunAsync(stand, source, at: Now.AddHours(2));
+        Assert.Equal(["EF-JUL", "EF-MAY"], await WaitingRowsAsync(stand));
+
+        // The source has it, but only as a copy of the day template, which is never written: that is not a deletion.
+        source.Result = new SourceEventResult(
+            [Ev("FEB", Feb, 1m), Ev("MAY", May, 5m), Ev("JUL", Jul, 1m) with { TemplateName = "FlareEvent_Day" }], false, null);
+        await RunAsync(stand, source, at: Now.AddHours(2).AddMinutes(30));
         Assert.Equal(["EF-JUL", "EF-MAY"], await WaitingRowsAsync(stand));
 
         source.Result = new SourceEventResult([Ev("FEB", Feb, 1m), Ev("MAY", May, 5m)], false, null);
@@ -73,6 +80,27 @@ public sealed partial class SourceEventSyncAnnualTests
         Assert.Equal(["EF-FEB", "EF-JUL"], await RowKeysAsync(stand));
         Assert.Equal(3m, await VolumeAsync(stand, "EF-FEB"));
         Assert.Empty(await WaitingRowsAsync(stand));
+    }
+
+    /// <summary>The lock is refused while the waiting events are recorded: the sync ends as usual, and the next one records them.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-held-back-values")]
+    public async Task Refused_lock_while_recording_does_not_fail_the_sync()
+    {
+        await using var stand = await ArrangeAsync();
+        var source = new FakeEventSource(Ev("FEB", Feb, 1m));
+        await RunAsync(stand, source);
+        await ApproveSheetAsync(stand);
+        source.Result = new SourceEventResult([Ev("FEB", Feb, 1m), Ev("JUL", Jul, 1m)], false, null);
+
+        await using var provider = BuildProvider(beforeLocks: () => throw new BusinessRuleException("ECR-DOC-4091", "Busy (test)."));
+        await RunAsync(stand with { Provider = provider }, source, at: Now.AddHours(1));
+        Assert.Empty(await WaitingRowsAsync(stand));
+
+        await RunAsync(stand, source, at: Now.AddHours(2));
+        Assert.Equal(["EF-JUL"], await WaitingRowsAsync(stand));
     }
 
     /// <summary>Events of an approved sheet that have not changed since they were written are not compared again at every sync.</summary>

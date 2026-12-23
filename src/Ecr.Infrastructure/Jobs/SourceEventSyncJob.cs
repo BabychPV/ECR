@@ -945,7 +945,7 @@ public sealed partial class SourceEventSyncJob(
 
         // ── Етап 1: запис рядків.
         var appliedPeriods = new HashSet<int>();
-        var waitingRows = await SettleGoneEventsAsync(map, plan, periods, (from, to), now, ct).ConfigureAwait(false);
+        var waitingRows = await SettleGoneEventsAsync(map, plan, periods, (from, to), now, dayCopyOnlyIds, linkByEventId, ct).ConfigureAwait(false);
         var writes = await WriteRowsAsync(
                 map, [.. plan.Items.Where(i => i.Action == SourceEventAction.Write)], hold: false, fields, foreign, tz, units, appliedPeriods, ct)
             .ConfigureAwait(false);
@@ -2211,9 +2211,18 @@ public sealed partial class SourceEventSyncJob(
 
             if (hold)
             {
-                await patcher
-                    .HoldRowsAsync(map.DocumentId, group.Key.Instance, new PeriodKey(group.Key.PeriodKey), rows, ct)
-                    .ConfigureAwait(false);
+                try
+                {
+                    await patcher
+                        .HoldRowsAsync(map.DocumentId, group.Key.Instance, new PeriodKey(group.Key.PeriodKey), rows, ct)
+                        .ConfigureAwait(false);
+                }
+                catch (EcrException refusal)
+                {
+                    // Busy, or the project moves to another version: the sync itself is done, and the next one records these events.
+                    LogWaitingNotRecorded(_logger, refusal, map.DocumentId, group.Key.Instance, group.Key.PeriodKey);
+                }
+
                 continue;
             }
 

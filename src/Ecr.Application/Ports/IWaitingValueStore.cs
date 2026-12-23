@@ -31,7 +31,7 @@ public interface IWaitingValueStore
     /// <param name="ct">Cancellation token.</param>
     public Task SaveAsync(WaitingValuePlan plan, CancellationToken ct);
 
-    /// <summary>Notes that the held cells of the writes still wait: their lines grow younger than every run that began before. One command.</summary>
+    /// <summary>Notes that the cells of the writes that are not settled still wait: their lines grow younger than every run that began before. One command.</summary>
     /// <param name="writes">Outcomes of a run.</param>
     /// <param name="utcNow">Time of the run.</param>
     /// <param name="ct">Cancellation token.</param>
