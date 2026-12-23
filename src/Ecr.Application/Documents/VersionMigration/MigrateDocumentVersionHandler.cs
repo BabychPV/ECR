@@ -1078,7 +1078,7 @@ public sealed class MigrateDocumentVersionHandler(
 
             ThrowIfRefused(
                 dto, foreignKeys, plan.RenameConflicts, acceptGuardedOverwrite, plan.LookupGuardedValues,
-                planned.AssignmentConflicts);
+                planned.AssignmentConflicts, plan.MonthLinkConflicts);
 
             // ⛔ Без підтвердженого бекапу великий перенос не стартує: частина комірок фіксується діапазонами, відкат -
             // лише відновленням з копії. Перевіряється ДО маркера - відмова нічого не залишає.
@@ -2337,7 +2337,8 @@ public sealed class MigrateDocumentVersionHandler(
 
     private static void ThrowIfRefused(
         DocumentVersionMigrationDto dto, IReadOnlyList<string> foreignKeys, IReadOnlyList<string>? renameConflicts = null,
-        bool acceptGuardedOverwrite = false, long lookupGuardedValues = 0, int assignmentConflicts = 0)
+        bool acceptGuardedOverwrite = false, long lookupGuardedValues = 0, int assignmentConflicts = 0,
+        IReadOnlyList<VersionMigrationMonthLinkConflict>? monthLinkConflicts = null)
     {
         // ACC-OW: значення під новою формулою за згодою не «змінюють тлумачення» — у відмові лишається решта.
         var guardedValues = acceptGuardedOverwrite ? dto.GuardedValues - (dto.GuardedOverwritable ?? 0L) : dto.GuardedValues;
@@ -2416,6 +2417,8 @@ public sealed class MigrateDocumentVersionHandler(
                     ? "err.ECR-SCHM-0422.migrateStructural"
                     : dto.Refusals.Contains("renameConflict")
                     ? "err.ECR-SCHM-0422.migrateRenameConflict"
+                    : monthLinkConflicts is { Count: > 0 }
+                    ? "err.ECR-SCHM-0422.migrateMonthLinkConflict"
                     : dto.Refusals.Contains("lookupValuesNotMapped") && dto.LostValues == 0 && otherGuardedValues == 0
                         ? "err.ECR-SCHM-0422.migrateLookupNotMapped"
                     : dto.Refusals.Contains("lookupLockedDocuments") && dto.LostValues == 0 && otherGuardedValues == 0
@@ -2450,6 +2453,20 @@ public sealed class MigrateDocumentVersionHandler(
                 ["mappingColumns"] = dto.MappingsUnmappedKeys is { Count: > 0 } ? dto.MappingsUnmappedKeys : null,
                 // ⚠ Лише коди шаблону (шлях → цільовий код); значень і документів тут немає.
                 ["renameConflicts"] = renameConflicts is { Count: > 0 } ? renameConflicts : null,
+
+                // months-by-data: the first pair of columns by name in the message, all pairs as data (template codes only).
+                ["first"] = monthLinkConflicts?.Select(c => c.First).FirstOrDefault(),
+                ["second"] = monthLinkConflicts?.Select(c => c.Second).FirstOrDefault(),
+                ["name"] = monthLinkConflicts?.Select(c => c.Name).FirstOrDefault(),
+                ["month"] = monthLinkConflicts is { Count: > 0 } ? monthLinkConflicts[0].Month.ToString(CultureInfo.InvariantCulture) : null,
+                ["conflictCount"] = monthLinkConflicts is { Count: > 0 }
+                    ? monthLinkConflicts.Count.ToString(CultureInfo.InvariantCulture)
+                    : null,
+                ["monthLinkConflicts"] = monthLinkConflicts is { Count: > 0 }
+                    ? monthLinkConflicts.Take(MaxItems).Select(c => string.Create(
+                            CultureInfo.InvariantCulture, $"{c.First}|{c.Second}|{c.Name}|{c.Month}"))
+                        .ToList()
+                    : null,
                 // ✎ LAND-YEAR L3: немісячні колонки зі значеннями без місячних цілей у річній версії (лише шляхи шаблону).
                 ["monthColumnsUnmapped"] = dto.MonthColumnsUnmapped is { Count: > 0 } ? dto.MonthColumnsUnmapped : null,
                 // ✎ LAND-YEAR L3 (B-static): адреси немісячних комірок, де місяці не згодні (лише коди шаблону й ключ рядка;
