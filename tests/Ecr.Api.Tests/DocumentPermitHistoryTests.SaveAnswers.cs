@@ -74,7 +74,7 @@ public sealed partial class DocumentPermitHistoryTests
                 await WriteSeptemberAsync(app, writer, s).ConfigureAwait(true);
             }
 
-            using var client = await SignedInAsync(app, await HistoryReaderAsync(s, reader).ConfigureAwait(true)).ConfigureAwait(true);
+            using var client = await SignedInAsync(app, await PermitPickerAsync(s, reader).ConfigureAwait(true)).ConfigureAwait(true);
             var (body, _) = await SavedAsync(
                 app, client, s, s.AnchorInstanceId, YearAnchor, s.PermitColumnCode, permit, HttpStatusCode.UnprocessableEntity)
                 .ConfigureAwait(true);
@@ -132,11 +132,11 @@ public sealed partial class DocumentPermitHistoryTests
             var january = await RequireSeptemberAsync(s, RequiredInputSeverity.Warn).ConfigureAwait(true);
             var permit = await AddHalfYearPermitAsync(s, stored: false).ConfigureAwait(true);
             using var app = YearApp(sql, RequestCommands.TemplateWindow);
-            using var client = await SignedInAsync(app, await HistoryReaderAsync(s, HistoryReader.January).ConfigureAwait(true)).ConfigureAwait(true);
+            using var client = await SignedInAsync(app, await PermitPickerAsync(s, HistoryReader.January).ConfigureAwait(true)).ConfigureAwait(true);
 
-            Task<(string Body, int Commands)> SaveAsync(string value) => SavedAsync(
+            Task<(string Body, CommandTallySnapshot Commands)> SaveAsync(string value) => SavedAsync(
                 app, client, s, s.AnchorInstanceId, YearAnchor, january, value, HttpStatusCode.OK);
-            Task<(string Body, int Commands)> PickAsync() => SavedAsync(
+            Task<(string Body, CommandTallySnapshot Commands)> PickAsync() => SavedAsync(
                 app, client, s, s.AnchorInstanceId, YearAnchor, s.PermitColumnCode, permit, HttpStatusCode.UnprocessableEntity);
 
             _ = await SaveAsync("3").ConfigureAwait(true);
@@ -149,10 +149,12 @@ public sealed partial class DocumentPermitHistoryTests
 
             _ = await PickAsync().ConfigureAwait(true);
             var refused = await PickAsync().ConfigureAwait(true);
+            Assert.Contains("err.ECR-CELL-4223.permitNotCoveringMonths", refused.Body, StringComparison.Ordinal);
 
             Assert.True(
-                saved.Commands <= SavedCommands && refused.Commands <= RefusedCommands,
-                $"SQL commands: saved {saved.Commands} (was {SavedCommands}), refused {refused.Commands} (was {RefusedCommands}).");
+                saved.Commands.Total <= SavedCommands && refused.Commands.Total <= RefusedCommands,
+                $"SQL commands: saved {saved.Commands.Total} (was {SavedCommands}), refused {refused.Commands.Total} (was {RefusedCommands}).\n"
+                + $"Saved:\n{saved.Commands.Format()}\nRefused:\n{refused.Commands.Format()}");
         }
         finally
         {
@@ -160,11 +162,22 @@ public sealed partial class DocumentPermitHistoryTests
         }
     }
 
+    /// <summary>
+    /// The same reader who may also pick a permit: a role limited to months never gives that right, and without it the pick is refused as
+    /// an entry that does not exist, before the months are looked at.
+    /// </summary>
+    private async Task<string> PermitPickerAsync(YearScenario s, HistoryReader reader)
+    {
+        var name = await HistoryReaderAsync(s, reader).ConfigureAwait(false);
+        await AddRightAsync(name, "Registry.View").ConfigureAwait(false);
+        return name;
+    }
+
     private const int SavedCommands = 53;
     private const int RefusedCommands = 33;
 
     /// <summary>Saves one cell as the page does and returns the text of the answer and the SQL commands of the request.</summary>
-    private static async Task<(string Body, int Commands)> SavedAsync(
+    private static async Task<(string Body, CommandTallySnapshot Commands)> SavedAsync(
         EcrApiFactory app, HttpClient client, YearScenario s, long instanceId, int period, string columnCode, object value,
         HttpStatusCode expected)
     {
@@ -193,7 +206,7 @@ public sealed partial class DocumentPermitHistoryTests
         // Compared as text, whatever the serializer escapes.
         using (body)
         {
-            return (JsonSerializer.Serialize(body.RootElement, Readable), commands.Total);
+            return (JsonSerializer.Serialize(body.RootElement, Readable), commands);
         }
     }
 
