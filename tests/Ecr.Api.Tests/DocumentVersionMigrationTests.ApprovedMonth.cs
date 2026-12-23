@@ -2,6 +2,7 @@
 using System.Net;
 using System.Text.Json;
 using Ecr.Application.Documents.VersionMigration;
+using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Entities.Workflow;
 using Ecr.Domain.Enums;
@@ -153,6 +154,50 @@ public sealed partial class DocumentVersionMigrationTests
             (client, y, _) => AssertAppliedAsync(client, y),
             dynamicRows: true);
 
+    /// <summary>
+    /// Results of a methodology are kept per month and the year shows those of the first month: a result of an approved month in a
+    /// table with a shared calculated column refuses.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-migration-changes-approved-month")]
+    public Task A_result_of_an_approved_month_in_a_shared_calculated_column_refuses(bool hasResult)
+        => SharedMoveAsync(
+            [new(YearAnchor, SharedRow, 55m), new(November, SharedRow, 55m)], [(November, true)],
+            async (client, y, sheets) =>
+            {
+                if (!hasResult)
+                {
+                    await AssertAppliedAsync(client, y).ConfigureAwait(false);
+                    return;
+                }
+
+                await using (var db = y.Builder.CreateContext())
+                {
+                    var instance = await db.TableInstances.Where(t => t.PeriodKeyValue == November && t.TableDefId == sheets.Source.Table)
+                        .Select(t => t.Id).SingleAsync().ConfigureAwait(false);
+                    var version = await ResultVersionAsync(db).ConfigureAwait(false);
+                    var startedAt = new DateTime(2026, 11, 17, 1, 0, 0, DateTimeKind.Utc);
+                    var run = new CalculationRun(y.Doc.ProjectId, November, triggeredByUserId: null, startedAt, y.Doc.DocumentId);
+                    run.Complete("Succeeded", startedAt.AddSeconds(1), "{}", errorMessage: null);
+                    run.MakeCurrent();
+                    db.CalculationRuns.Add(run);
+                    await db.SaveChangesAsync().ConfigureAwait(false);
+                    var unit = await db.Units.AsNoTracking().OrderBy(u => u.Id).Select(u => u.Id).FirstAsync().ConfigureAwait(false);
+                    await db.Database.ExecuteSqlAsync($"""
+                        INSERT INTO calc.CalculationResult
+                            (Id, CalculationRunId, MethodologyVersionId, PeriodKey, DocumentId, TableInstanceId, SourceRowKey, OutputCode, Value, UnitId)
+                        VALUES (NEXT VALUE FOR calc.CalculationResultSeq, {run.Id}, {version}, {November}, {y.Doc.DocumentId}, {instance},
+                                {SharedRow}, N'E_CO2', CAST(1 AS decimal(34,16)), {unit})
+                        """).ConfigureAwait(false);
+                }
+
+                await AssertRefusedAsync(client, y, $"{SharedSheetCode}|{November}|Approved").ConfigureAwait(false);
+            },
+            methodologyColumn: true);
+
     /// <summary>AC-P: the check is part of the statement that plans the first month, whatever the number of approved months.</summary>
     [Fact]
     [Trait(TestCategories.Category, TestCategories.Integration)]
@@ -203,17 +248,17 @@ public sealed partial class DocumentVersionMigrationTests
 
     private async Task SharedMoveAsync(
         SharedCell[] cells, (int Period, bool Approved)[] states, Func<HttpClient, YearScenario, SharedSheets, Task> act,
-        (string Before, string After)? formulas = null, bool dynamicRows = false, bool approveCopy = false)
+        (string Before, string After)? formulas = null, bool dynamicRows = false, bool approveCopy = false, bool methodologyColumn = false)
     {
         SharedStructure? target = null;
-        var y = await ArrangeYearAsync(targetMonths: 12, (db, versionId) => target = AddSharedStructure(db, versionId, formulas?.After, dynamicRows))
+        var y = await ArrangeYearAsync(targetMonths: 12, (db, versionId) => target = AddSharedStructure(db, versionId, formulas?.After, dynamicRows, methodologyColumn))
             .ConfigureAwait(false);
         try
         {
             SharedStructure source;
             await using (var db = y.Builder.CreateContext())
             {
-                source = AddSharedStructure(db, y.SourceVersionId, formulas?.Before, dynamicRows);
+                source = AddSharedStructure(db, y.SourceVersionId, formulas?.Before, dynamicRows, methodologyColumn);
                 var document = await db.Documents.Include(d => d.Sheets).SingleAsync(d => d.Id == y.Doc.DocumentId).ConfigureAwait(false);
                 document.IncludeSheet(source.Sheet);
                 await db.SaveChangesAsync().ConfigureAwait(false);
@@ -261,7 +306,7 @@ public sealed partial class DocumentVersionMigrationTests
         return state;
     }
 
-    private static SharedStructure AddSharedStructure(EcrDbContext db, int versionId, string? formula, bool dynamicRows)
+    private static SharedStructure AddSharedStructure(EcrDbContext db, int versionId, string? formula, bool dynamicRows, bool methodologyColumn)
     {
         var sheet = new SheetDef(versionId, EcrCode.Create(SharedSheetCode), Name("Shared"), 9);
         db.SheetDefs.Add(sheet);
@@ -282,6 +327,11 @@ public sealed partial class DocumentVersionMigrationTests
         {
             calculated = new ColumnDef(table.Id, EcrCode.Create("FSM"), Name("Shared calculated value"), 2, CellDataType.Formula);
             db.ColumnDefs.Add(calculated);
+        }
+
+        if (methodologyColumn)
+        {
+            db.ColumnDefs.Add(new ColumnDef(table.Id, EcrCode.Create("KSM"), Name("Result of a methodology"), 4, CellDataType.Calculated));
         }
 
         if (dynamicRows)
