@@ -49,6 +49,24 @@ public sealed class MonthResultLinkTests
     }
 
     /// <summary>
+    /// The calculation reads a month by the rule of the publication: a column linked to another name is not taken by its code (M1),
+    /// and a name with a link is not completed by the usual codes (M2).
+    /// </summary>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage4)]
+    [Trait("Requirement", "ms-bindings-month-metadata")]
+    [InlineData("Other", 2, "Res_M02")]
+    [InlineData("Res", 1, "Res_M01")]
+    public async Task A_column_the_template_does_not_give_to_the_name_is_not_read(string name, byte month, string column)
+    {
+        var stand = Stand("rows from T1;\noutput Y: kg = row.Res[2];", "Res_M01", "Res_M02", linked: false);
+        stand.WithMonthAlias("T1", name, month, column);
+
+        Assert.Empty(await stand.Module.ReadsBindingsAsync(
+            stand.Methodology, stand.Main.InstanceId, new DateOnly(2099, 1, 31), CancellationToken.None));
+    }
+
+    /// <summary>
     /// Whether a row has data in a month is told by the entered month columns. A result is not entered: with it in the list a row
     /// without any data of the month would become a missing input.
     /// </summary>

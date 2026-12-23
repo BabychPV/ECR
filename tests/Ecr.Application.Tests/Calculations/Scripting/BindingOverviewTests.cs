@@ -122,7 +122,52 @@ public sealed class BindingOverviewTests
         Assert.Equal(Enumerable.Range(1, linked), _facts.Select(f => f.ColumnDefId));
         Assert.All(_facts, f => Assert.Equal("OUT_A", f.OutputCode));
         Assert.Equal(new BindingCountsDto(Tables: 1, Outputs: 1, Pairs: 1, Columns: linked), version.Automatic);
-        Assert.Equal((BindingState.OutputWithoutColumn, "OUT_B"), (Assert.Single(version.Issues).State, version.Issues[0].OutputCodes[0]));
+        Assert.Contains(version.Issues, i => i.State == BindingState.OutputWithoutColumn && i.OutputCodes[0] == "OUT_B");
+
+        // Eleven links of twelve: a result is shown nowhere for a month, and the page says for which one.
+        Assert.Equal(linked == 12 ? 0 : 1, version.Issues.Count(i => i.State.ToString() == "MonthNotLinked"));
+    }
+
+    /// <summary>
+    /// M1: a column that the template links to an output belongs to it alone. Its code may still look like a month of another output,
+    /// and that output stands first in the script.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage4)]
+    [Trait("Requirement", "ms-bindings-month-metadata")]
+    public async Task A_column_linked_to_another_output_is_not_taken_by_name()
+    {
+        Script(Text);
+        AddLive(100, "T1", Column(5, "OUT_A_M05", 5), Column(6, "OUT_A_M06", 6));
+        _live[0] = _live[0] with { MonthLinks = [new MonthColumnLink("OUT_B", 5, 5)] };
+
+        await PublishAsync();
+
+        Assert.Equal([(5, "OUT_B"), (6, "OUT_A")], _facts.Select(f => (f.ColumnDefId, f.OutputCode)).Order());
+        Assert.Equal(2, Assert.Single((await SummaryAsync()).TemplateVersions).Automatic.Columns);
+    }
+
+    /// <summary>
+    /// M2: a partly linked output is not completed by names, in the publication as in the calculation: the usual code of month 12 is
+    /// not connected, and the page does not offer it to the next publication.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage4)]
+    [Trait("Requirement", "ms-bindings-month-metadata")]
+    public async Task A_partly_linked_output_names_its_unlinked_month()
+    {
+        Script("rows from T1;\nvar h = row.Hours;\noutput OUT_A : t = h;");
+        AddLive(100, "T1", [.. Enumerable.Range(1, 12).Select(m => Column(m, $"OUT_A_M{m:00}", (byte)m))]);
+        _live[0] = _live[0] with
+        {
+            MonthLinks = [.. Enumerable.Range(1, 11).Select(m => new MonthColumnLink("OUT_A", (byte)m, m))],
+        };
+
+        await PublishAsync();
+
+        Assert.Equal(Enumerable.Range(1, 11), _facts.Where(f => f.OutputCode == "OUT_A").Select(f => f.ColumnDefId));
+        var issue = Assert.Single(Assert.Single((await SummaryAsync()).TemplateVersions).Issues);
+        Assert.Equal("MonthNotLinked", issue.State.ToString());
     }
 
     /// <summary>

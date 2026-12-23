@@ -358,6 +358,29 @@ public sealed class ScriptEnvironmentCheckerTests
         Assert.Equal([ScriptEnvironmentCodes.ReadsOwnOutput], Codes(own));
     }
 
+    /// <summary>M4: a result by month read without a month is not an unknown column: the message says how to write it.</summary>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage4)]
+    [Trait("Requirement", "ms-bindings-month-metadata")]
+    [InlineData("Res_M01", false)]
+    [InlineData("JAN_RES", true)]
+    public async Task A_result_by_month_read_without_a_month_says_how_to_read_it(string january, bool linked)
+    {
+        var table = ScriptTestKit.Table(
+            "T1", [ScriptTestKit.Column(2, january, CellDataType.Calculated, month: 1)], aliases: linked ? ["Res"] : [])
+            with
+            {
+                MonthLinks = linked ? [new MonthColumnLink("Res", 1, 2)] : [],
+            };
+
+        var environment = await CheckAsync(
+            "rows from T1;\nvar r = row.Res;\noutput O : t = r;", ScriptTestKit.Checker(ScriptTestKit.Store(table)));
+
+        var diagnostic = Assert.Single(environment.Diagnostics);
+        Assert.Equal("readByMonth", diagnostic.Code);
+        Assert.Equal("Res", diagnostic.Params["column"]);
+    }
+
     // --- одиниці виразів (13.4): дзеркало перевірки одиниць методологій ---
 
     [Theory]
