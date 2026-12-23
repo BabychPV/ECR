@@ -44,13 +44,14 @@ public sealed class AddRowPermitHandler(
     IAuditWriter audit,
     ICurrentUser currentUser,
     IClock clock,
+    IDocumentDeletionStore workflowFacts,
+    IPeriodStore periods,
+    IDocumentStore documents,
     IPermitRegistryIndex? permitTargets = null,
     Groups.ILookupTargetResolver? groups = null,    // F13 p223 (1): the stored Issues of the change's year are re-run after the write. `null` (tests) — not re-run.
     ValidateDocumentHandler? revalidate = null,
     IValidationResultStore? validationResults = null,
-    IPeriodStore? periods = null,    // ✎ C-10: межі періоду комірки для одиниці поділу (квартал/рік). `null` (тести) — як для місячного.
     ISheetEditGate? sheetGate = null,    // ✎ B79 (Q9): повторна перевірка річного рішення під замками аркушів року.
-    IDocumentStore? documents = null,    // ✎ B2 (L5, дефект 2): версія сегментів (чинна) для перекладу цілі запису. `null` (тести) — Id екземпляра.
     IColumnPathMapper? columnMapper = null,    // ✎ B2 (L5, дефект 2): колонка версії періоду → колонка версії сегментів.
     IMonthColumnRouter? monthRouter = null)    // Q-17: owner month of a column; `null` - tests.
 {
@@ -133,6 +134,8 @@ public sealed class AddRowPermitHandler(
         {
             // ✎ B79 (Q9): річне рішення про комірку дозволу — повторно під замками аркушів року, до будь-якого запису.
             await row.EnsureStillEditableAsync(sheetGate, documentId, innerCt).ConfigureAwait(false);
+            await row.EnsureNoApprovedMonthAsync(documentId, request.ValidFrom, workflowFacts, periods, access, documents, metadata, undo: false, innerCt)
+                .ConfigureAwait(false);
 
             // ⛔ D-1: та сама шкала, на якій рахувались дата й розрив, — під UPDLOCK+HOLDLOCK до коміту.
             PermitHistoryRules.EnsureUnchanged(
@@ -150,9 +153,7 @@ public sealed class AddRowPermitHandler(
         }, ct).ConfigureAwait(false);
 
         await PermitHistoryRevalidation.RunAsync(revalidate, validationResults, documentId, request.ValidFrom.Year, ct).ConfigureAwait(false);
-        var bounds = periods is null
-            ? null
-            : await periods.FindPeriodBoundsAsync(documentId, row.Instance.PeriodKey, ct).ConfigureAwait(false);
+        var bounds = await periods.FindPeriodBoundsAsync(documentId, row.Instance.PeriodKey, ct).ConfigureAwait(false);
         var readable = await MonthOwnerReadScope.InPeriodAsync(
                 monthRouter, metadata, documentId, new PeriodKey(row.Instance.PeriodKey),
                 await access.ReadScopeAsync(row.Profile, documentId, ct).ConfigureAwait(false), ct)
@@ -176,12 +177,13 @@ public sealed class UndoRowPermitHandler(
     IAuditWriter audit,
     ICurrentUser currentUser,
     IClock clock,
+    IDocumentDeletionStore workflowFacts,
+    IPeriodStore periods,
+    IDocumentStore documents,
     IPermitRegistryIndex? permitTargets = null,    // F13 p223 (1): the stored Issues of the change's year are re-run after the write. `null` (tests) — not re-run.
     ValidateDocumentHandler? revalidate = null,
     IValidationResultStore? validationResults = null,
-    IPeriodStore? periods = null,    // ✎ C-10: див. AddRowPermitHandler.
     ISheetEditGate? sheetGate = null,    // ✎ B79 (Q9): див. AddRowPermitHandler.
-    IDocumentStore? documents = null,    // ✎ B2 (L5, дефект 2): див. AddRowPermitHandler.
     IColumnPathMapper? columnMapper = null,
     IMonthColumnRouter? monthRouter = null)    // Q-17: see AddRowPermitHandler.
 {
@@ -218,6 +220,8 @@ public sealed class UndoRowPermitHandler(
         {
             // ✎ B79 (Q9): річне рішення — повторно під замками аркушів року.
             await row.EnsureStillEditableAsync(sheetGate, documentId, innerCt).ConfigureAwait(false);
+            await row.EnsureNoApprovedMonthAsync(documentId, last.ValidFrom, workflowFacts, periods, access, documents, metadata, undo: true, innerCt)
+                .ConfigureAwait(false);
 
             PermitHistoryRules.EnsureUnchanged(
                 segments.Select(s => s.Id),
@@ -242,9 +246,7 @@ public sealed class UndoRowPermitHandler(
         }, ct).ConfigureAwait(false);
 
         await PermitHistoryRevalidation.RunAsync(revalidate, validationResults, documentId, last.ValidFrom.Year, ct).ConfigureAwait(false);
-        var bounds = periods is null
-            ? null
-            : await periods.FindPeriodBoundsAsync(documentId, row.Instance.PeriodKey, ct).ConfigureAwait(false);
+        var bounds = await periods.FindPeriodBoundsAsync(documentId, row.Instance.PeriodKey, ct).ConfigureAwait(false);
         var readable = await MonthOwnerReadScope.InPeriodAsync(
                 monthRouter, metadata, documentId, new PeriodKey(row.Instance.PeriodKey),
                 await access.ReadScopeAsync(row.Profile, documentId, ct).ConfigureAwait(false), ct)
