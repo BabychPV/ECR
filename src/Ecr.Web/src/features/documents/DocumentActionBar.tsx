@@ -6,7 +6,8 @@ import { exportFormatOptions, type ExportFormat } from '@/features/export/export
 import { decisionLabel, periodLabel, RecalculateKbd, submitLabel, useSheetActions, type SheetActionsModel } from '@/features/workflow/SheetActions';
 import { Hint } from '@/shared/ui/Hint';
 import type { DocumentLock } from './documentLock';
-import { useWorkflowHistory } from '@/features/workflow/api';
+import { useQueryClient } from '@tanstack/react-query';
+import { useWorkflowHistory, workflowHistoryQuery } from '@/features/workflow/api';
 import { DocumentSheetBanner, returnReasonsOf } from './DocumentSheetBanner';
 import { DocumentSaveState } from './DocumentSaveState';
 import { DocumentToolbar } from './DocumentToolbar';
@@ -178,6 +179,7 @@ export function DocumentActionBar({
   const actionsPending = actions.submitPending || actions.decisionPending;
   // ✎ LIVE-STATUS: a foreign transition, the new state is on the way — process buttons are in place but unavailable (focus stays).
   const staleProps = actions.stale ? { 'data-disabled': true, 'aria-disabled': true } : {};
+  const queryClient = useQueryClient();
   const month = useActionMonth(documentId, sheetDefId, actions, decideMonth);
   // ✎ P-1204-ACTION-BAR-A: a yearly document — actions only of the SELECTED month and without its name; the rest — as before.
   const eff = month.active
@@ -267,6 +269,17 @@ export function DocumentActionBar({
   // The hint of a returned month in the strip names the reason; the same year request as the banner's.
   const someReturned = chosenMonth !== undefined && actions.monthStates.some((m) => m.status === 'Rejected');
   const yearHistory = useWorkflowHistory(documentId, periodKey, someReturned, sheetCopyId ?? null, true);
+  // The states of the months are polled, the history is not: a month somebody returned meanwhile needs its reason. No change - no request.
+  const stateSignature = chosenMonth === undefined ? null : actions.monthStates.flatMap((m) => [m.periodKey, m.status]).join();
+  const knownStates = useRef<{ readonly of: string; readonly signature: string } | null>(null);
+  useEffect(() => {
+    if (stateSignature === null || stateSignature === '') return;
+    const of = `${String(documentId)}:${String(periodKey)}:${String(sheetDefId)}:${String(sheetCopyId)}`;
+    const before = knownStates.current;
+    knownStates.current = { of, signature: stateSignature };
+    if (before === null || before.of !== of || before.signature === stateSignature) return;
+    void queryClient.invalidateQueries({ queryKey: workflowHistoryQuery(documentId, periodKey, sheetCopyId ?? null, true).queryKey, exact: true });
+  }, [queryClient, documentId, periodKey, sheetDefId, sheetCopyId, stateSignature]);
   const returnReasons = useMemo(
     () => returnReasonsOf(someReturned ? yearHistory.data : undefined, sheetCode, sheetCopyId ?? null),
     [someReturned, yearHistory.data, sheetCode, sheetCopyId],

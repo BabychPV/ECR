@@ -120,6 +120,7 @@ test('yearPageAfterJob: a job that wrote only November (February, December) show
   await expect(typed, 'the text being typed').toHaveValue('77');
   await expect(await cell(page, 'Result 11', 1)).toHaveText(shows(42));
   await expect(recalculated, '«Recalculated» over the old number').toHaveCount(0);
+  await expect(page.locator('[data-recalc-status="held"]'), 'says when the number will appear').toBeVisible();
   await page.keyboard.press('Escape');
   await expect(await cell(page, 'Result 11', 1), 'the number after the editor has closed').toHaveText(shows(62), { timeout: 5_000 });
   await expect(recalculated).toBeVisible();

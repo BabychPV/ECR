@@ -129,7 +129,7 @@ export function StepTraceModal({
                   </Group>
                   {/* ✎ docvalue-missing-message: #N/A from DOCVALUE — the human reason (the same text as in the issues card). */}
                   {step.error === '#N/A' && /DOCVALUE\s*\(/i.test(step.expression ?? '') && (
-                    <Text size="sm" data-testid="step-trace-hse400-cause">
+                    <Text size="sm" data-testid="step-trace-source-cause">
                       {t('inspector.issues.calc.hse400.why')}
                     </Text>
                   )}

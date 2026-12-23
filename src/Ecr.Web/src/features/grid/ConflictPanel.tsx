@@ -2,6 +2,7 @@ import type { JSX, ReactNode } from 'react';
 import { Alert, Button, Group, List, Text } from '@mantine/core';
 import type { CellConflictDto } from '@/api/types';
 import { isHumanOrigin } from '@/features/audit/api';
+import { formatDecimal } from '@/shared/format/number';
 import { t } from '@/shared/i18n';
 import { ComparedValue, sentenceWithValues } from '@/shared/ui/ComparedValue';
 import { conflictValues, type ConflictColumn } from './conflictValue';
@@ -119,6 +120,12 @@ export function conflictAuthor(conflict: CellConflictDto): string {
 }
 
 function itemText(item: CellConflictDto, row: string, column: string, source: ConflictColumn | undefined): ReactNode {
+  if (item.theirParts != null) {
+    const parts = item.theirParts.map((part) => (part == null ? '—' : (formatDecimal(part) ?? String(part)))).join(' + ');
+
+    return t('grid.conflictParts', { row, column, parts });
+  }
+
   const [yours, theirs] = conflictValues(item.yourValue, item.theirValue, source);
 
   return sentenceWithValues(

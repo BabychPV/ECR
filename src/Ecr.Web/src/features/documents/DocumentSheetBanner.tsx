@@ -222,7 +222,7 @@ function SheetStateBanner({
   readonly month: boolean;
   readonly yearOf?: number;
 }): JSX.Element {
-  const history = useMonthHistory(documentId, periodKey, sheetCopyId, yearOf, true);
+  const history = useMonthHistory(documentId, periodKey, sheetCode, sheetCopyId, yearOf, state);
   const period = periodLabel(periodKey);
   // ✎ D-6: "Submitted 17 Sep by D. Akhmetova · April 2026" — the month in the heading, so it does not read as about the anchor.
   const monthSuffix = month ? ` · ${period}` : '';
@@ -323,7 +323,7 @@ function ReturnedBanner({
   readonly sheetCopyId: number | null;
   readonly yearOf?: number;
 }): JSX.Element | null {
-  const history = useMonthHistory(documentId, periodKey, sheetCopyId, yearOf, false);
+  const history = useMonthHistory(documentId, periodKey, sheetCode, sheetCopyId, yearOf, 'Draft');
   const latest = Array.isArray(history)
     ? (history.find((event) => isEventOfSheet(event, sheetCode, sheetCopyId)) ?? null)
     : null;
@@ -344,36 +344,46 @@ function widerLock(lock: DocumentLock | null): boolean {
   return lock === 'projectArchived' || lock === 'periodClosed' || lock === 'periodNotOpen';
 }
 
+/** A year's answer shorter than this was not cut: a draft without events there simply has none, and nothing more is asked. */
+const LongYear = 50;
+
 /**
  * Events of one month. In a "year" document (`yearOf` — its page period) they come from ONE request for the whole year, so choosing
  * another month asks the server for nothing.
+ *
+ * ⛔ The year's answer holds only the newest events, of all sheets together, and may be older than the month's state. It is trusted only when
+ * the NEWEST event of THIS sheet in this month led into the state the month has; otherwise the month is asked for by itself. (Review of
+ * #1502: events of other sheets hid that ours was gone, and an older reason could stand there as the present one.)
  */
 function useMonthHistory(
   documentId: number,
   periodKey: number,
+  sheetCode: string,
   sheetCopyId: number | null,
   yearOf: number | undefined,
-  /** The state of the month says it has an event (submitted, approved, returned); a draft may have none. */
-  hasEvent: boolean,
+  state: string,
 ): readonly WorkflowEvent[] | undefined {
   const { data } = useWorkflowHistory(documentId, yearOf ?? periodKey, true, sheetCopyId, yearOf !== undefined);
   const own = yearOf === undefined || !Array.isArray(data) ? data : data.filter((event) => event.periodKey === periodKey);
-  // The server gives only the newest events of the year. A month that must have one and has none was pushed out of them: it is asked for
-  // by itself. No copy of the server's limit here - it could change there alone.
-  const pushedOut = hasEvent && yearOf !== undefined && Array.isArray(data) && own?.length === 0;
-  const single = useWorkflowHistory(documentId, periodKey, pushedOut, sheetCopyId);
+  const newest = Array.isArray(own) ? own.find((event) => isEventOfSheet(event, sheetCode, sheetCopyId)) : undefined;
+  const missing =
+    yearOf !== undefined && Array.isArray(data) && newest?.toState !== state && (state !== 'Draft' || newest !== undefined || data.length >= LongYear);
+  const single = useWorkflowHistory(documentId, periodKey, missing, sheetCopyId);
 
-  return pushedOut ? single.data : own;
+  return missing ? single.data : own;
 }
 
 /** Reason of the last return of every month of the year that has one — for the hint of the month strip. */
 export function returnReasonsOf(events: readonly WorkflowEvent[] | undefined, sheetCode: string, sheetCopyId: number | null): ReadonlyMap<number, string> {
   const reasons = new Map<number, string>();
   if (!Array.isArray(events)) return reasons;
+  const seen = new Set<number>();
   for (const event of events as readonly WorkflowEvent[]) {
     const month = event.periodKey ?? null;
-    if (month === null || reasons.has(month) || event.toState !== 'Rejected' || !isEventOfSheet(event, sheetCode, sheetCopyId)) continue;
-    reasons.set(month, event.reason ?? '');
+    if (month === null || seen.has(month) || !isEventOfSheet(event, sheetCode, sheetCopyId)) continue;
+    // Only the newest event of the month speaks: the reason of an earlier return is not the present one.
+    seen.add(month);
+    if (event.toState === 'Rejected') reasons.set(month, event.reason ?? '');
   }
 
   return reasons;

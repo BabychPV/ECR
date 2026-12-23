@@ -290,7 +290,7 @@ public sealed class CalculationJobCache : IDisposable
 
     // ✎ hse400-direct-ref P2 (AC-8, decision): the project is not in the key — the registry snapshot is shared by all projects (and the substitution of
     // the B80 link composition before P4 picks the document in all projects, as before); DOCVALUE values are not cached here — they are read by
-    // Hse400DocumentReader with its own per-project cache (Hse400CompositionCache, CacheScope "|p{id}").
+    // SourceDocumentReader with its own per-project cache (SourceDocumentCompositionCache, CacheScope "|p{id}").
     private static string SourceKey(IReadOnlyList<int> ids, DateTime? asOf)
         => string.Join(',', ids) + "|" + (asOf?.Ticks.ToString(CultureInfo.InvariantCulture) ?? "-");
 
