@@ -63,13 +63,15 @@ function monthProblem(period: CalcSubjectPeriod): { readonly badge: string; read
   const year = Math.trunc(period.periodKey / 100);
   const result = period.lastRunId === null ? t('flaring.noResultHint', params) : t('flaring.lastRunFailedHint', params);
   const reason =
-    attempt.rowsRejected > 0
-      ? t('flaring.failed.rowsRejected', { count: attempt.rowsRejected })
-      : attempt.cause === 'sourceProjectMissing'
-        ? t('flaring.failed.sourceProjectMissing', { year })
-        : attempt.cause === 'sourceProjectArchived'
-          ? t('flaring.failed.sourceProjectArchived', { year })
-          : t('flaring.failed.unknown');
+    attempt.cause === 'windowClosed'
+      ? t('flaring.failed.windowClosed')
+      : attempt.rowsRejected > 0
+        ? t('flaring.failed.rowsRejected', { count: attempt.rowsRejected })
+        : attempt.cause === 'sourceProjectMissing'
+          ? t('flaring.failed.sourceProjectMissing', { year })
+          : attempt.cause === 'sourceProjectArchived'
+            ? t('flaring.failed.sourceProjectArchived', { year })
+            : t('flaring.failed.unknown');
   return { badge: period.lastRunId === null ? t('flaring.noResult') : t('flaring.lastRunFailed'), text: `${result} ${reason}` };
 }
 

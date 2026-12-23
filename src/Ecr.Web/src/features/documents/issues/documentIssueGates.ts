@@ -33,6 +33,9 @@ export const GateKeys = {
   sourceOutdated: 'err.ECR-SUB-4221.sourceDataChanged',
   cascadePending: 'err.ECR-SUB-4221.sourceCascadePending',
   ownRecalculation: 'err.ECR-SUB-4221.ownRecalculationPending',
+  // A methodology was published and its recalculation starts in a moment. When it keeps failing, the server sends other keys
+  // (`publishFailing…`): those do not pass by themselves, so they are shown with the server text (`other`).
+  publishWaiting: 'err.ECR-SUB-4221.publishWaiting',
   orphans: 'err.ECR-SUB-4221.orphanedRows',
   hidden: 'err.ECR-SUB-4221.hiddenIssues',
   staleResults: 'err.ECR-SUB-4221.staleMethodologyResults',
@@ -55,6 +58,7 @@ export function gateOf(finding: ValidationFindingDto): GateKind | null {
       return 'sourceOutdated';
     case GateKeys.cascadePending:
     case GateKeys.ownRecalculation:
+    case GateKeys.publishWaiting:
       return 'recalcPending';
     case GateKeys.orphans:
       return 'orphans';

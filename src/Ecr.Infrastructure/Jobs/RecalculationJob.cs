@@ -212,6 +212,30 @@ public sealed partial class RecalculationJob(
     private Task<bool> DocumentExistsAsync(long documentId, CancellationToken ct)
         => db.Documents.AsNoTracking().AnyAsync(d => d.Id == documentId, ct);
 
+    /// <summary>Catalog key: nothing was recalculated, the month was approved after the override was confirmed.</summary>
+    public const string ApprovedLaterKey = "jobs.recalcApprovedLater";
+
+    /// <summary>Whether a sheet of the document's month was approved after «approved too» was confirmed: nobody confirmed it.</summary>
+    /// <remarks>One command, by the key of the document's month. A job queued before the moment was kept is not limited.</remarks>
+    private async Task<bool> ApprovedAfterConfirmationAsync(RecalculationRequest request, CancellationToken ct)
+        => request is { IncludeApproved: true, OverrideConfirmedAt: { } confirmedAt, PeriodKey: { } period }
+           && await db.ApprovalStates.AsNoTracking()
+               .AnyAsync(
+                   s => s.DocumentId == request.DocumentId && s.PeriodKey == period
+                        && s.Status == Domain.Enums.DocumentStatus.Approved && s.ApprovedAt > confirmedAt,
+                   ct)
+               .ConfigureAwait(false);
+
+    /// <summary>The same right before the write, with the sheets held: approved while the job calculated - the retry leaves it out.</summary>
+    /// <exception cref="ConcurrencyConflictException"><c>ECR-CALC-0409</c> <c>recalcStateChanged</c>.</exception>
+    private async Task RefuseIfApprovedLaterAsync(RecalculationRequest request, int period, CancellationToken ct)
+    {
+        if (await ApprovedAfterConfirmationAsync(request, ct).ConfigureAwait(false))
+        {
+            throw StateChanged(request.DocumentId, period, sheetDefId: null);
+        }
+    }
+
     private async Task ReportDocumentDeletedAsync(long documentId, IJobProgress progress, CancellationToken ct)
     {
         if (logger is not null)
@@ -255,6 +279,7 @@ public sealed partial class RecalculationJob(
         }
 
         var first = Parse(payload);
+        await ReadWaitingPartsAsync(first, ct).ConfigureAwait(false);
         using var shared = CalculationJobCache.Begin(first.DocumentId > 0 ? first.DocumentId : null);
         var started = Stopwatch.GetTimestamp();
         while (true)
@@ -360,6 +385,7 @@ public sealed partial class RecalculationJob(
             payload = cursor.Next;
         }
 
+        await ReadWaitingPartsAsync(first, ct).ConfigureAwait(false);
         using var shared = CalculationJobCache.Begin(first.DocumentId);
 
         // ⛔ Review MED-1(b) (coordinator handoff 21.12: Quartz year x2 against main, SQL CPU x2): what main's year job did
@@ -510,6 +536,25 @@ public sealed partial class RecalculationJob(
             return;
         }
 
+        if (await ApprovedAfterConfirmationAsync(request, ct).ConfigureAwait(false))
+        {
+            // Confirmed for the months approved then: this one was approved later, so the run goes on without the override.
+            request = request with { IncludeApproved = false };
+            if (await FanOutSkipAsync(request, ct).ConfigureAwait(false) == RecalculationWriteDenial.SheetsSubmitted)
+            {
+                await progress
+                    .ReportKeyAsync(
+                        100, ApprovedLaterKey,
+                        new Dictionary<string, string>(StringComparer.Ordinal)
+                        {
+                            ["period"] = request.PeriodKey!.Value.ToString(CultureInfo.InvariantCulture),
+                        },
+                        ct)
+                    .ConfigureAwait(false);
+                return;
+            }
+        }
+
         // ✎ PSS-15 (D-562): роки нічного розкладу визначаються в момент виконання (тригер ставиться на старті і живе через
         // Новий рік) і в дочірні задачі йдуть уже числом. Розклад проєкту (є планувальник) вибирає їх сам — поточний і
         // попередній у пільговому строку (NightlyYears); тут — лише шлях без розкладу: поточний рік.
@@ -548,6 +593,12 @@ public sealed partial class RecalculationJob(
 
         // ✎ CALC-ENGINE-PERF (крок 7): одне з'єднання на всю область задачі.
         commandTimeout?.HoldConnection();
+
+        // integ-recalc-self-heal: before the first read of an input; a claim that shares its cache read them before that cache.
+        if (shared is null)
+        {
+            await ReadWaitingPartsAsync(request, ct).ConfigureAwait(false);
+        }
 
         // ✎ PSS-04 (D-561, рішення людини 20.11): перерахунок документа за кілька періодів у черзі в базі — ЛАНЦЮЖОК кроків
         // по одному періоду: крок рахує формули й методології свого періоду, робить його актуальним (CompleteAsync),
@@ -1298,6 +1349,7 @@ public sealed partial class RecalculationJob(
                 }
             }
 
+            await ReadUnwritableMonthsAsync(request, ct).ConfigureAwait(false);
             var unchangedPeriods = new HashSet<int>();
             foreach (var (period, (run, profile)) in periodRuns)
             {
@@ -1317,6 +1369,7 @@ public sealed partial class RecalculationJob(
 
                         // integ-recalc-atomic-visibility: what this attempt wrote of the period's deferred formulas.
                         FormulaWriteOutputs? formulaOutputs = null;
+                        var waitingParts = _waitingParts;
 
                         // Review LOW-3: a newer run of the document is already current - this switch is refused as
                         // superseded, and its (older) formulas are discarded, not written over the newer state.
@@ -1352,6 +1405,7 @@ public sealed partial class RecalculationJob(
                                         if (!monthHeld)
                                         {
                                             await HoldMonthAsync(projectId, period, guards, request, t).ConfigureAwait(false);
+                                            await RefuseIfApprovedLaterAsync(request, period, t).ConfigureAwait(false);
                                             monthHeld = true;
                                         }
                                     }
@@ -1405,9 +1459,13 @@ public sealed partial class RecalculationJob(
                                             && await MarkNumbersUnchangedAsync(run.Id, request.DocumentId, period, token)
                                                 .ConfigureAwait(false) > 0;
                                     }
+
+                                    waitingParts = await SettleWaitingPartsAsync(request, projectId, period, run.Id, token)
+                                        .ConfigureAwait(false);
                                 },
                                 purgeLater: supersededRuns)
                             .ConfigureAwait(false);
+                        _waitingParts = waitingParts;
                         submittedChanges.UnionWith(periodResultChanges);
                         if (periodUnchanged)
                         {
@@ -1443,7 +1501,17 @@ public sealed partial class RecalculationJob(
                 foreach (var period in deferredFormulas.PendingPeriods)
                 {
                     var outputs = new FormulaWriteOutputs();
-                    await formulas.ApplyDeferredAsync(deferredFormulas, period, outputs, ct).ConfigureAwait(false);
+
+                    // «Approved too» with a moment: the month and the approvals are read again with the sheets held, as in a switch.
+                    Func<CancellationToken, Task>? hold = request is { IncludeApproved: true, OverrideConfirmedAt: not null }
+                        ? async token =>
+                        {
+                            await HoldMonthAsync(projectId, period, [new SheetGuard(request.DocumentId, [], [])], request, token)
+                                .ConfigureAwait(false);
+                            await RefuseIfApprovedLaterAsync(request, period, token).ConfigureAwait(false);
+                        }
+                        : null;
+                    await formulas.ApplyDeferredAsync(deferredFormulas, period, outputs, ct, hold).ConfigureAwait(false);
                     deferredFormulas.Committed(period);
                     if (outputs.ChangedColumns.Count > 0)
                     {
@@ -1893,7 +1961,7 @@ public sealed partial class RecalculationJob(
                // clears only data of other documents. A job queued because a setting changed needs a claim of its own.
                && !candidate.SettingsChanged
                && (coverer.SheetDefId is null || coverer.SheetDefId == candidate.SheetDefId)
-               && (coverer.IncludeApproved || !candidate.IncludeApproved)
+               && (!candidate.IncludeApproved || CoversOverride(coverer, candidate))
                && (!coverer.ForeignOwnerPass || candidate.ForeignOwnerPass)
                && coverer.SourceHop <= candidate.SourceHop
                && SameAttribution(coverer.TriggeredByUserId, candidate.TriggeredByUserId)
@@ -1901,6 +1969,11 @@ public sealed partial class RecalculationJob(
                // ✎ Огляд B26: закритий період задачі рахує лише прогін, якому адміністратор його відкрив; інакше покривна
                // пропустить закритий якір (формули лише для нього), а запарковану SettleParked закрила б «виконаною».
                && (candidate.AdminClosedPeriods?.All(coverer.AllowsClosed) ?? true);
+
+    /// <summary>The covering run may rewrite everything the candidate may: its confirmation is not the earlier one.</summary>
+    private static bool CoversOverride(RecalculationRequest coverer, RecalculationRequest candidate)
+        => coverer.IncludeApproved
+           && (coverer.OverrideConfirmedAt is not { } until || candidate.OverrideConfirmedAt <= until);
 
     /// <summary>
     /// integ-recalc-queue: a source cascade that waits is the chain's own work when EVERY month of it is still ahead
@@ -5674,6 +5747,9 @@ public sealed partial class RecalculationJob(
 /// </param>
 /// <param name="OverrideUserId">Хто ввімкнув перекриття (для журналу записів аркушів).</param>
 /// <param name="OverrideReason">Причина перекриття (обов'язкова; у журнал записів аркушів).</param>
+/// <param name="OverrideConfirmedAt">
+/// When the override was confirmed (<see cref="ApprovedRecalculationOverride.ConfirmedAt"/>): a month approved later stays as it is.
+/// </param>
 /// <param name="ChainAfter">
 /// ✎ PSS-04 (<c>D-561</c>): крок ланцюжка (перерахунок документа за кілька періодів у черзі в базі) — останній уже
 /// зроблений період; цей крок рахує ПЕРШИЙ період скоупу після нього. <c>null</c> — перший крок (чи не ланцюжок).
@@ -5778,6 +5854,7 @@ public sealed record RecalculationRequest(
     bool IncludeApproved = false,
     int? OverrideUserId = null,
     string? OverrideReason = null,
+    DateTime? OverrideConfirmedAt = null,
     int? ChainAfter = null,
     int[]? ChainDone = null,
     long? ChainElapsedMs = null,

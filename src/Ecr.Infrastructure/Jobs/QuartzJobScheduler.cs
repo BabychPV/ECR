@@ -536,9 +536,11 @@ public sealed partial class QuartzJobScheduler(
         // ✎ PERF-06b (D-572, live Quartz): перерахунок документа зливає місяці правки джерела (sourceMonths) об'єднанням —
         // спершу в задачу цілі, що чекає й зареєстрована (QuartzPayloadMerges, межа — взяття адаптером), як черга в базі.
         var months = typeof(TJob) == typeof(IRecalculationJob);
-        var json = months ? JsonSerializer.Serialize(payload, PayloadOptions) : null;
+        // A source change carries the confirmation of approved months too: a later one goes into the job that waits.
+        var merges = months || typeof(TJob) == typeof(IRegistryImpactRecalculationJob);
+        var json = merges ? JsonSerializer.Serialize(payload, PayloadOptions) : null;
         // ✎ Огляд M4/M5: і решта полів злиття (ланка джерел, звільнення погоджувача, «пропустити, якщо актуально») — як у базі.
-        if (months && QuartzPayloadMerges.MergeOpen(
+        if (merges && QuartzPayloadMerges.MergeOpen(
                 instance.SchedulerName, prefix, json!, QuartzRecalculationMerge.Merge, out var merged, out var revision) is { } open)
         {
             await StartNowIfDelayedAsync(instance, open, delay, ct).ConfigureAwait(false);
@@ -586,7 +588,7 @@ public sealed partial class QuartzJobScheduler(
 
             // ✎ PERF-06b: тіло перерахунку — відкрите для злиття наступних постановок, поки адаптер його не взяв (огляд M4/M5:
             // будь-яке, не лише з місяцями, — злиття полів ланки й звільнень, QuartzRecalculationMerge).
-            if (months)
+            if (merges)
             {
                 QuartzPayloadMerges.Open(instance.SchedulerName, prefix, json!, created);
             }

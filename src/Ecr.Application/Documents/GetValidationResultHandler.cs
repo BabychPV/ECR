@@ -105,7 +105,9 @@ public sealed class GetValidationResultHandler(
         // ✎ live b39 A: збережені тимчасові ворота ("документ перераховується") — лише кеш: рахуються наново (лише коли вони є в знімку).
         var gates = stored.Exists(Issues.SheetMonthState.IsTransientGate)
             ? await Issues.SheetMonthState.LiveGatesAsync(
-                sourceMonthGate, cascadeGate, documentId, periodKey.Value, ct, maySeeSource: SourceDocumentNames.For(access, profile)).ConfigureAwait(false)
+                sourceMonthGate, cascadeGate, documentId, periodKey.Value, ct,
+                token => RecalculateDocumentHandler.MayRecalculateWholeAsync(access, profile, documentId, periodKey, token),
+                SourceDocumentNames.For(access, profile)).ConfigureAwait(false)
             : null;
         return Issues.SheetMonthState.Reconcile(
             stored, live, Issues.SheetMonthState.ValidationCache(validatedAt, freshness), revealChangedAt: !narrowed, gates);

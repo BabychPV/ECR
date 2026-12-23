@@ -30,7 +30,7 @@ namespace Ecr.Api.Tests;
 /// (<c>group.All(...)</c> → <c>true</c>) → червоніє «незатверджений Land не вимагає підтвердження».
 /// </remarks>
 [Collection("SqlServer")]
-public sealed class SourceImpactApiTests(SqlServerFixture sql) : IAsyncLifetime
+public sealed partial class SourceImpactApiTests(SqlServerFixture sql) : IAsyncLifetime
 {
     private readonly List<int> ownerScoped = [];
 
