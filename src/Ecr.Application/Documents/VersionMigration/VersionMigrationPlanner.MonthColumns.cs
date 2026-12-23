@@ -171,7 +171,7 @@ public static partial class VersionMigrationPlanner
         var byCodeOnly = new List<ColumnDef>();
         for (var m = 1; m <= 12; m++)
         {
-            var linked = LinkedTarget(links, tablePath, targetLinks, names, column, m, entered);
+            var linked = LinkedTarget(links, tablePath, targetLinks, names, m, entered);
             if (Usable(linked, m))
             {
                 found.Add(linked!);

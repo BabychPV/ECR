@@ -20,8 +20,9 @@ public sealed partial record VersionMigrationPlan
 /// <summary>Planner, part months-by-data: which new month column holds the same data as the old one.</summary>
 /// <remarks>
 /// ⛔ Not the rule of the calculation (<see cref="Domain.Services.MonthColumnNames"/>). There a link says under which name a methodology
-/// reads a column, and a linked column is never taken by its code. Here the code is the identity of the data: a new column linked to the
-/// old name and month wins, and without one the column with the matching code is taken, whatever it is linked to (the plan notes it).
+/// reads a column, and a linked column is never taken by its code. Here the code is the identity of the data: a column whose code both
+/// versions have moves by it, whatever it is linked to (the plan notes it). A link is asked only for a column whose code is gone.
+/// Links that moved to other columns can't be told from codes that did, and following them would put numbers into another column.
 /// </remarks>
 public static partial class VersionMigrationPlanner
 {
@@ -77,7 +78,7 @@ public static partial class VersionMigrationPlanner
     /// conflict if there are values to move.
     /// </summary>
     private static ColumnDef? LinkedTarget(
-        MonthLinkOutcome links, string tablePath, List<LinkedMonth> targetLinks, List<string> names, ColumnDef column, int month, long values)
+        MonthLinkOutcome links, string tablePath, List<LinkedMonth> targetLinks, List<string> names, int month, long values)
     {
         var candidates = new List<ColumnDef>();
         foreach (var name in names)
@@ -91,7 +92,7 @@ public static partial class VersionMigrationPlanner
             candidates.AddRange(claimants);
         }
 
-        return candidates.Find(c => string.Equals(c.Code, column.Code, StringComparison.Ordinal)) ?? candidates.FirstOrDefault();
+        return candidates.FirstOrDefault();
     }
 
     /// <summary>The conflicts as items of the report, so that the preview names both columns.</summary>
@@ -110,8 +111,8 @@ public static partial class VersionMigrationPlanner
     }
 
     /// <summary>
-    /// Old month columns whose data lies in a new column with another code: both are linked to the same month of the same name. An old
-    /// column without links is looked for by the name in its code, and only when the new version has no column with its code.
+    /// Old month columns whose code is gone and whose data lies in a new column with another code: both are linked to the same month of
+    /// the same name. An old column without links is looked for by the name in its code.
     /// </summary>
     private static Dictionary<int, ColumnDef> PairByLink(
         MonthLinkOutcome links, string tablePath, TableDef from, TableDef to, List<LinkedMonth> sourceLinks, List<LinkedMonth> targetLinks,
@@ -125,20 +126,19 @@ public static partial class VersionMigrationPlanner
 
         var sourceByCode = Live(from.Columns).ToDictionary(c => c.Code, StringComparer.Ordinal);
         var targetCodes = Live(to.Columns).Select(c => c.Code).ToHashSet(StringComparer.Ordinal);
-        var linked = sourceLinks.Select(l => l.Column.Id).ToHashSet();
         foreach (var column in Live(from.Columns).Where(c => c is { IsMonthColumn: true, MonthNumber: not null }))
         {
             // The map of renames is the word of a person and decides before.
-            if ((!linked.Contains(column.Id) && targetCodes.Contains(column.Code))
+            if (targetCodes.Contains(column.Code)
                 || columnRenames?.Any(r => string.Equals(r.FromColumnCode, column.Code, StringComparison.Ordinal)) == true)
             {
                 continue;
             }
 
             var found = LinkedTarget(
-                links, tablePath, targetLinks, NamesOfData(links, sourceLinks, column), column, column.MonthNumber!.Value,
+                links, tablePath, targetLinks, NamesOfData(links, sourceLinks, column), column.MonthNumber!.Value,
                 Count(valuesByColumn, column.Id));
-            if (found is not null && !string.Equals(found.Code, column.Code, StringComparison.Ordinal))
+            if (found is not null)
             {
                 pairs[column.Id] = found;
             }
