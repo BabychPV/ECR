@@ -60,7 +60,7 @@ told|src/Ecr.Application/Calculations/Scripting/Migration/FinalizeFormulasHandle
 told|src/Ecr.Application/Calculations/Scripting/Migration/ScriptMigrationHandlers.cs|Take(ScriptMigrationKeys.MaxDetails)|2|examples in a refusal; the whole step is refused
 told|src/Ecr.Application/Calculations/Subjects/CalcSubjectService.cs|LastAttemptRejectionsAsync(MaxRejectedRows)|1|the answer has a mark or the total
 told|src/Ecr.Application/Calculations/Subjects/CalcSubjectService.cs|Take(MaxResultRows)|1|the answer has the total or a sign that it is cut
-told|src/Ecr.Application/Calculations/Subjects/CalcSubjectSync/CalcSubjectSyncHandler.cs|ReadTableAsync(MaxDeltaRows)|3|a longer delta is refused
+told|src/Ecr.Application/Calculations/Subjects/CalcSubjectSync/CalcSubjectSyncHandler.cs|ReadTableAsync(MaxDeltaRows)|1|a longer delta is refused
 told|src/Ecr.Application/Calculations/Subjects/RunCalcSubjectHandler.cs|ReadTableAsync(MaxSourceRows)|1|a longer table is refused
 told|src/Ecr.Application/Calculations/Subjects/RunCalcSubjectHandler.cs|Take(MaxReportedRejections)|2|examples in a message; the check itself reads everything
 told|src/Ecr.Application/DocumentDependencies/CollectionGraph.cs|Take(GetDependencyGraphHandler.MaxEvidencePerEdge)|1|evidence of one edge

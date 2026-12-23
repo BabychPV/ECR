@@ -219,6 +219,9 @@ public sealed class RecalculateImpactedHandlerTests
         _impact.ListImpactedAsync(
                 RegistryId, Arg.Any<IReadOnlyCollection<int>?>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns(ci => Task.FromResult<IReadOnlyList<RegistryImpactRow>>([.. rows.Take(ci.ArgAt<int>(2))]));
+        _impact.ListOfferedForDocumentsAsync(RegistryId, Arg.Any<IReadOnlyCollection<long>>(), Arg.Any<CancellationToken>())
+            .Returns(ci => Task.FromResult<IReadOnlyList<RegistryImpactRow>>(
+                [.. rows.Where(r => ci.ArgAt<IReadOnlyCollection<long>>(1).Contains(r.DocumentId))]));
 
         await Handler().HandleAsync(Code, new RecalculateImpactedRequest(null, "r"), default);
         Assert.Equal(Documents, Enqueued().DocumentIds.Count);
