@@ -1,4 +1,4 @@
-// tests/Ecr.Infrastructure.Tests/Persistence/Hse400DocumentReaderTests.cs
+// tests/Ecr.Infrastructure.Tests/Persistence/SourceDocumentReaderTests.cs
 using Ecr.Application.Ports;
 using Ecr.Application.Registries;
 using Ecr.Domain.Entities.Calculations;
@@ -15,7 +15,7 @@ using Xunit;
 namespace Ecr.Infrastructure.Tests.Persistence;
 
 /// <summary>
-/// ✎ hse400-direct-ref P1 (P-1130-HSE400-PROJ / -NOSRC; AC-4, AC-10, AC-13): <see cref="Hse400DocumentReader"/> на справжньому
+/// ✎ hse400-direct-ref P1 (P-1130-HSE400-PROJ / -NOSRC; AC-4, AC-10, AC-13): <see cref="SourceDocumentReader"/> на справжньому
 /// SQL Server — документ HSE400 того самого шаблону у двох проєктах: кожен проєкт читає СВІЙ, проєкт без HSE400 — «немає
 /// даних», проєкт золотих тестів — не джерело; ворота подання блокують документ із <c>DOCVALUE</c> у проєкті без HSE400.
 /// </summary>
@@ -31,7 +31,7 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 [Trait(TestCategories.Stage, TestCategories.Stage8)]
 [Trait(TestCategories.Category, TestCategories.Integration)]
 [Trait("Finding", "hse400-direct-ref")]
-public sealed partial class Hse400DocumentReaderTests(SqlServerFixture sql)
+public sealed partial class SourceDocumentReaderTests(SqlServerFixture sql)
 {
     private const int Year = 2096;
     private const int Month = 10;
@@ -71,7 +71,7 @@ public sealed partial class Hse400DocumentReaderTests(SqlServerFixture sql)
     public async Task Кеш_не_змішує_проєкти()
     {
         var s = await ArrangeAsync();
-        var cache = new Hse400CompositionCache();
+        var cache = new SourceDocumentCompositionCache();
 
         foreach (var (project, value) in new[] { (s.ProjectA, 0.81m), (s.ProjectB, 0.55m), (s.ProjectA, 0.81m) })
         {
@@ -156,13 +156,13 @@ public sealed partial class Hse400DocumentReaderTests(SqlServerFixture sql)
     /// direct-ref-2 AC-3: за <c>ApprovedOnly</c> шаблону-джерела <c>DOCVALUE</c> бачить лише затверджені місяці — і крізь кеш,
     /// наповнений за <c>Any</c>; рік документа лишається (порожній, а не «немає документа»).
     /// </summary>
-    /// <remarks>Мутація: <c>approvedOnly = false</c> у <c>Hse400DocumentReader.GetAsync</c> — червоний.</remarks>
+    /// <remarks>Мутація: <c>approvedOnly = false</c> у <c>SourceDocumentReader.GetAsync</c> — червоний.</remarks>
     [Fact]
     [Trait("Requirement", "direct-ref-2-AC-3")]
     public async Task ApprovedOnly_читає_лише_затверджені_місяці()
     {
         var s = await ArrangeAsync();
-        var cache = new Hse400CompositionCache();
+        var cache = new SourceDocumentCompositionCache();
         Assert.Equal(0.81m, Single(await ReadAsync(s, s.ProjectA, cache)));
 
         await using (var db = sql.CreateContext())
@@ -312,13 +312,13 @@ public sealed partial class Hse400DocumentReaderTests(SqlServerFixture sql)
             a.TableDefId, without.TableDefId, a.ColumnDefIds[0], without.ColumnDefIds[0]);
     }
 
-    private async Task<SourceDocumentData?> ReadAsync(Scene s, int projectId, Hse400CompositionCache? cache = null)
+    private async Task<SourceDocumentData?> ReadAsync(Scene s, int projectId, SourceDocumentCompositionCache? cache = null)
     {
         await using var db = sql.CreateContext();
         return await Reader(db, cache).GetAsync(projectId, s.TemplateCode, Year, CancellationToken.None);
     }
 
-    private static Hse400DocumentReader Reader(EcrDbContext db, Hse400CompositionCache? cache = null)
+    private static SourceDocumentReader Reader(EcrDbContext db, SourceDocumentCompositionCache? cache = null)
         => new(db, EmptyResults(), cache);
 
     private static ICalculationResultStore EmptyResults()

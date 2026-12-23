@@ -125,6 +125,45 @@ describe('numbers next to the values of a list filter', () => {
   });
 });
 
+describe('a list with more than 200 values', () => {
+  // 1,000 permits: the frequent ones first, the rare one last; it exists in one row only.
+  const table = ((): TableSliceDto => {
+    const base = slice(3000, 'flat');
+
+    return { ...base, rows: base.rows.map((row, i) => ({ ...row, cells: { ...row.cells, PERMIT: i === 2999 ? '777777' : String(1000 + (i % 999)) } })) };
+  })();
+  const texts = (): string[] => Array.from(document.querySelectorAll('[data-tq-editor] .mantine-Checkbox-label')).map((label) => label.textContent ?? '');
+  const note = (): string => document.querySelector('[data-tq-values-shown]')?.textContent ?? '';
+  const type = (value: string): void => { fireEvent.change(document.querySelector('[data-tq-value-search]') as HTMLInputElement, { target: { value } }); };
+
+  it('says «200 of N», and the search goes over all N; a chosen value stays in sight', async () => {
+    bar(table, query([]));
+    await numbersOf('PERMIT');
+    expect(texts()).toHaveLength(200);
+    expect(note()).toBe('⟦grid.query.valuesShown (shown=200, total=1000)⟧');
+    expect(texts()).not.toContain('777777 (1)');
+
+    type('7777');
+    expect(texts()).toEqual(['777777 (1)']);
+    expect(note()).toBe('⟦grid.query.valuesFound (total=1)⟧');
+    fireEvent.click(screen.getByRole('checkbox', { name: '777777 (1)' }));
+
+    type('no such');
+    expect(note()).toBe('⟦grid.query.noValues⟧');
+    expect(texts()).toEqual(['777777 (1)']); // chosen: it can still be taken off
+    type('');
+    expect(texts()[0]).toBe('777777 (1)');
+    expect(texts()).toHaveLength(201);
+  });
+
+  it('a short list has neither the note nor the search', async () => {
+    bar(slice(600, 'flat'), query([]));
+    await numbersOf('PERMIT');
+    expect(document.querySelector('[data-tq-value-search]')).toBeNull();
+    expect(note()).toBe('');
+  });
+});
+
 describe('«N of M rows» and the status bar count rows of data', () => {
   for (const shape of ['flat', 'groups', 'nested groups'] as const) {
     it.each([[['REGION', 'PERMIT']], [['REGION', 'PERMIT', 'QTY']]])(`${shape}: conditions %j`, (active) => {

@@ -557,10 +557,11 @@ export interface FacetValue {
 /**
  * Values of a column for its `in` condition. The number is how many rows would be shown if ONLY this value were chosen here, with all
  * OTHER conditions of the query in force (the column's own conditions are left out). Values that would show nothing stay in the list,
- * last and with 0. Up to 200 most frequent; blank under key `''`.
+ * last and with 0. ⛔ ALL values: the list on the screen is shortened by the filter editor, which says so and searches over all of them.
+ * Blank under key `''`.
  */
-export function facetValues(slice: TableSliceDto, column: ColumnDto, query: TableQuery, context: QueryContext = {}, limit = 200): FacetValue[] {
-  return finish(facetValuesSteps(slice, column, query, context, limit));
+export function facetValues(slice: TableSliceDto, column: ColumnDto, query: TableQuery, context: QueryContext = {}): FacetValue[] {
+  return finish(facetValuesSteps(slice, column, query, context));
 }
 
 export function* facetValuesSteps(
@@ -568,7 +569,6 @@ export function* facetValuesSteps(
   column: ColumnDto,
   query: TableQuery,
   context: QueryContext = {},
-  limit = 200,
 ): Steps<FacetValue[]> {
   const others = query.filters.filter((filter) => filter.col !== column.code);
   const kinds = others.length === 0 ? new Map<string, { column: ColumnDto; kind: FilterKind }>() : kindsOf(slice, context);
@@ -590,12 +590,12 @@ export function* facetValuesSteps(
     counts.set(value, (counts.get(value) ?? 0) + (shown ? 1 : 0));
   }
 
-  return [...counts].map(([value, count]) => ({ value, count })).sort((a, b) => b.count - a.count).slice(0, limit);
+  return [...counts].map(([value, count]) => ({ value, count })).sort((a, b) => b.count - a.count);
 }
 
 /** Column values with counts over the whole table (no other condition). */
-export function distinctValues(slice: TableSliceDto, column: ColumnDto, context: QueryContext = {}, limit = 200): FacetValue[] {
-  return facetValues(slice, column, { filters: [], sort: [] }, context, limit);
+export function distinctValues(slice: TableSliceDto, column: ColumnDto, context: QueryContext = {}): FacetValue[] {
+  return facetValues(slice, column, { filters: [], sort: [] }, context);
 }
 
 // The row mark is here, in the lazy engine, not in `tableQueryBasics.ts`: a row can only be stale once a filter has been

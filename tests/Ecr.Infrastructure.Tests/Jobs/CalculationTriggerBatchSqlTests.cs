@@ -58,7 +58,7 @@ public sealed class CalculationTriggerBatchSqlTests(SqlServerFixture sql, ITestO
         var batch = new List<string>();
         await using (var db = builder.CreateContext())
         {
-            await Trigger(db, Recording(batch)).RequestManyAsync(targets, CancellationToken.None);
+            await Trigger(db, Recording(batch)).RequestManyAsync(targets, CascadeOrigins.System, CancellationToken.None);
         }
 
         Assert.Equal(single.Order(StringComparer.Ordinal), batch.Order(StringComparer.Ordinal));
@@ -79,7 +79,7 @@ public sealed class CalculationTriggerBatchSqlTests(SqlServerFixture sql, ITestO
         foreach (var n in new[] { 1, 10, 100 })
         {
             var targets = documents.Take(n).Select(d => new CalculationTarget(d, chain.PeriodKey)).ToList();
-            batch[n] = await CountAsync(builder, trigger => trigger.RequestManyAsync(targets, CancellationToken.None));
+            batch[n] = await CountAsync(builder, trigger => trigger.RequestManyAsync(targets, CascadeOrigins.System, CancellationToken.None));
             single[n] = await CountAsync(builder, async trigger =>
             {
                 foreach (var target in targets)
@@ -121,7 +121,7 @@ public sealed class CalculationTriggerBatchSqlTests(SqlServerFixture sql, ITestO
             }, DbQueue);
             var single = await QueuedAsync(builder, documents, purge: true);
 
-            batch[n] = await CountAsync(builder, trigger => trigger.RequestManyAsync(targets, CancellationToken.None), DbQueue);
+            batch[n] = await CountAsync(builder, trigger => trigger.RequestManyAsync(targets, CascadeOrigins.System, CancellationToken.None), DbQueue);
             var batched = await QueuedAsync(builder, documents, purge: true);
 
             output.WriteLine($"DB queue N={n}: batch {batch[n]} SQL, {batched.Count} jobs");

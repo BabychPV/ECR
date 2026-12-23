@@ -226,6 +226,11 @@ public sealed class FormulaOverrideRecalculationRaceTests(SqlServerFixture sql)
             IReadOnlyCollection<CellAddress> addresses, CancellationToken ct)
             => Inner.ReadAsync(addresses, ct);
 
+        public Task<IReadOnlyList<RoutedOverrideMark>> ReadRoutedInstanceAsync(
+            long tableInstanceId, long documentId, int tableDefId, PeriodKey periodKey,
+            IReadOnlyDictionary<int, int> ownerPeriods, CancellationToken ct)
+            => Inner.ReadRoutedInstanceAsync(tableInstanceId, documentId, tableDefId, periodKey, ownerPeriods, ct);
+
         public Task<IReadOnlyList<ProjectFormulaOverride>> ReadProjectAsync(int projectId, CancellationToken ct)
             => Inner.ReadProjectAsync(projectId, ct);
 

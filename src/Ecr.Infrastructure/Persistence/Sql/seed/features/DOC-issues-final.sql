@@ -23,10 +23,10 @@ SELECT v.[Key], v.Lang, v.Val
   FROM (VALUES
     (N'inspector.issues.kind.gate', N'ru', N'Блокировки подачи'),
     (N'inspector.issues.kind.gate', N'kz', N'Тапсыруды тоқтататындар'),
-    (N'inspector.issues.why.gateSourceMonth', N'ru', N'Подача невозможна, пока не утверждён месяц документа-источника: откройте HSE400 и утвердите его.'),
-    (N'inspector.issues.why.gateSourceMonth', N'kz', N'Дереккөз құжатының айы бекітілмейінше тапсыру мүмкін емес: HSE400 ашып, оны бекітіңіз.'),
-    (N'inspector.issues.why.gateSourceProject', N'ru', N'В проекте нет документа-источника (HSE400) за этот год; подача невозможна, пока его не создадут.'),
-    (N'inspector.issues.why.gateSourceProject', N'kz', N'Жобада осы жылға дереккөз құжаты (HSE400) жоқ; ол жасалмайынша тапсыру мүмкін емес.'),
+    (N'inspector.issues.why.gateSourceMonth', N'ru', N'Подача невозможна, пока не утверждён месяц документа-источника: откройте этот документ и утвердите месяц.'),
+    (N'inspector.issues.why.gateSourceMonth', N'kz', N'Дереккөз құжатының айы бекітілмейінше тапсыру мүмкін емес: сол құжатты ашып, айды бекітіңіз.'),
+    (N'inspector.issues.why.gateSourceProject', N'ru', N'В проекте нет документа-источника за этот год; подача невозможна, пока его не создадут.'),
+    (N'inspector.issues.why.gateSourceProject', N'kz', N'Жобада осы жылға дереккөз құжаты жоқ; ол жасалмайынша тапсыру мүмкін емес.'),
     (N'inspector.issues.why.gateOrphans', N'ru', N'Строки потеряли ссылку на справочник; откройте листы, найдите их и исправьте или удалите, иначе лист не подать.'),
     (N'inspector.issues.why.gateOrphans', N'kz', N'Жолдар анықтамалыққа сілтемесін жоғалтты; парақтарды ашып, оларды түзетіңіз немесе жойыңыз, әйтпесе парақты тапсыру мүмкін емес.'),
     (N'inspector.issues.dependent', N'ru', N'+ ещё не обновлено зависимых ячеек: {count}'),
@@ -40,8 +40,8 @@ INSERT INTO #UiEn ([Key], Lang, Val, Scope)
 SELECT v.[Key], v.Lang, v.Val, v.Scope
   FROM (VALUES
     (N'inspector.issues.kind.gate', N'en', N'Submission blockers', 1),
-    (N'inspector.issues.why.gateSourceMonth', N'en', N'Submission is blocked until the source document month is approved: open HSE400 and approve it.', 1),
-    (N'inspector.issues.why.gateSourceProject', N'en', N'The project has no source document (HSE400) for this year; submission is blocked until it is created.', 1),
+    (N'inspector.issues.why.gateSourceMonth', N'en', N'Submission is blocked until the source document month is approved: open the source document and approve it.', 1),
+    (N'inspector.issues.why.gateSourceProject', N'en', N'The project has no source document for this year; submission is blocked until it is created.', 1),
     (N'inspector.issues.why.gateOrphans', N'en', N'Rows lost their registry reference; open the sheets, find them and fix or remove them, otherwise the sheet cannot be submitted.', 1),
     (N'inspector.issues.dependent', N'en', N'+ {count} dependent cells not updated yet', 1)
        ) AS v ([Key], Lang, Val, Scope)

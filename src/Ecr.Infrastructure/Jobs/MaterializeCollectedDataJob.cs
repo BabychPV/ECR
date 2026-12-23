@@ -56,7 +56,10 @@ public sealed partial class MaterializeCollectedDataJob(
     IntegrationActor actor,
     ICalculationTrigger? recalculation = null,
     IClock? clock = null,
-    ILogger<MaterializeCollectedDataJob>? logger = null) : IMaterializeCollectedDataJob
+    ILogger<MaterializeCollectedDataJob>? logger = null,
+
+    // Whether the installation keeps the values of ALL tables with months in columns once a year (the old flag).
+    IMonthColumnRouter? monthRouter = null) : IMaterializeCollectedDataJob
 {
     private readonly ILogger _logger = (ILogger?)logger ?? NullLogger.Instance;
 
@@ -352,8 +355,10 @@ public sealed partial class MaterializeCollectedDataJob(
         // тестах) кінець невідомий — подій немає; контейнер годинник завжди дає.
         var now = clock?.UtcNow;
 
-        var (aggregated, overCeiling, unitFailures, partial, noData) =
-            await AggregateAsync(task, maps, targets, RangeOf, now, ct).ConfigureAwait(false);
+        var folded = await AggregateAsync(task, maps, targets, RangeOf, now, ct).ConfigureAwait(false);
+        await NameDoubleMappingsAsync(task, folded.Doubles, ct).ConfigureAwait(false);
+        var (aggregated, overCeiling, unitFailures, partial, noData, _) =
+            await LeaveSharedToNewestMonthAsync(task, folded, maps, targets, months, zone, ct).ConfigureAwait(false);
 
         // ⛔ D2-02 (HU-13 Q2, варіант A): часткове число ЗАПИСАНО, але не мовчки —
         // подія з часткою покриття; поле без придатних точок НЕ записано й не
@@ -439,6 +444,10 @@ public sealed partial class MaterializeCollectedDataJob(
         events.AddRange((written.SkippedClosedPeriod ?? []).Select(cell => new CoverageEvent(
             task.SourceEntityId, periodKey, CollectionCoverage.SkippedPeriodClosed,
             CoverageDetails.OwnerPeriodClosed(cell))));
+
+        // fx-integration-approved-month: a shared value of a year with an approved month is not written, and not silently.
+        events.AddRange((written.SkippedApprovedMonth ?? []).Select(skip => new CoverageEvent(
+            task.SourceEntityId, periodKey, CollectionCoverage.SkippedWriteConflict, CoverageDetails.ApprovedMonth(skip))));
 
         events.AddRange(rejected.Select(cell => new CoverageEvent(
             task.SourceEntityId, periodKey, CollectionCoverage.SkippedWriteConflict,
@@ -538,6 +547,7 @@ public sealed partial class MaterializeCollectedDataJob(
         var awaiting = new List<string>();
         var conflicts = new List<string>();
         var closed = new List<string>();
+        var approved = new List<ApprovedMonthSkip>();
         var refused = new List<(IntegrationCellValue Cell, string Code)>();
 
         foreach (var cell in cells)
@@ -553,6 +563,7 @@ public sealed partial class MaterializeCollectedDataJob(
                 awaiting.AddRange(one.AwaitingConfirmation ?? []);
                 conflicts.AddRange(one.WriteConflicts ?? []);
                 closed.AddRange(one.SkippedClosedPeriod ?? []);
+                approved.AddRange(one.SkippedApprovedMonth ?? []);
             }
             catch (Exception ex) when (IsCellVerdict(ex))
             {
@@ -577,7 +588,7 @@ public sealed partial class MaterializeCollectedDataJob(
                 r.Code))
             .ToList();
 
-        return (new IntegrationWriteResult(applied, kept, awaiting, conflicts, SkippedClosedPeriod: closed), rejected);
+        return (new IntegrationWriteResult(applied, kept, awaiting, conflicts, SkippedClosedPeriod: closed, SkippedApprovedMonth: approved), rejected);
     }
 
     /// <summary>Відмова через поданий чи затверджений аркуш (причина відмови в подробицях — ім'я причини обробника).</summary>
@@ -654,7 +665,7 @@ public sealed partial class MaterializeCollectedDataJob(
         DateTime? now,
         CancellationToken ct)
     {
-        var result = new List<IntegrationCellValue>(maps.Count);
+        var result = new CellWinners(maps.Count);
         var partial = new List<PartialField>();
         var noData = new List<NoDataField>();
         var overCeiling = new List<string>();
@@ -735,7 +746,7 @@ public sealed partial class MaterializeCollectedDataJob(
                 if (outcome.Kind == FoldOutcomeKind.Clear)
                 {
                     // ⛔ D-462: комірку ОЧИЩУЄМО тим самим патчером (порожньо, не 0).
-                    result.Add(new IntegrationCellValue(map.TargetRowKey!, targets[map.Id], null));
+                    result.Add(map, targets[map.Id], null);
                     continue;
                 }
 
@@ -768,11 +779,11 @@ public sealed partial class MaterializeCollectedDataJob(
                     continue;
                 }
 
-                result.Add(new IntegrationCellValue(map.TargetRowKey!, targets[map.Id], storable));
+                result.Add(map, targets[map.Id], storable);
             }
         }
 
-        return new Aggregation(result, overCeiling, unitFailures, partial, noData);
+        return new Aggregation(result.Values, overCeiling, unitFailures, partial, noData, result.Doubles);
     }
 
     /// <summary>Результат згортки періоду.</summary>
@@ -781,12 +792,14 @@ public sealed partial class MaterializeCollectedDataJob(
     /// <param name="UnitFailures">Мапінги, чиє значення не переводиться в цільову одиницю.</param>
     /// <param name="Partial">Записані значення з покриттям нижче <see cref="MinPercentGood"/>.</param>
     /// <param name="NoData">Мапінги без придатних точок у періоді — не записано.</param>
+    /// <param name="Doubles">Cells that more than one mapping has a value for; the mappings in the order of their numbers.</param>
     private sealed record Aggregation(
         IReadOnlyList<IntegrationCellValue> Values,
         IReadOnlyList<string> OverCeiling,
         IReadOnlyList<string> UnitFailures,
         IReadOnlyList<PartialField> Partial,
-        IReadOnlyList<NoDataField> NoData);
+        IReadOnlyList<NoDataField> NoData,
+        IReadOnlyList<DoubleMapped> Doubles);
 
     /// <summary>Мапінг, записаний із неповним покриттям.</summary>
     private sealed record PartialField(string Field, int MapId, decimal PercentGood);

@@ -81,6 +81,7 @@ public sealed partial class DocumentPermitHistoryTests
                             columnCode = s.SepColumnCode,
                             baseVersion = row.GetProperty("rowVersion").GetString(),
                             parts = new decimal?[] { 5m, null },
+                            expectedParts = new decimal?[] { null, null },
                         },
                         new
                         {
@@ -89,6 +90,7 @@ public sealed partial class DocumentPermitHistoryTests
                             columnCode = janColumnCode,
                             baseVersion = row.GetProperty("rowVersion").GetString(),
                             parts = new decimal?[] { 1m, 2m },
+                            expectedParts = new decimal?[] { null, null },
                         },
                     },
                 }).ConfigureAwait(true);

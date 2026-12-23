@@ -337,6 +337,7 @@ import {
 import { splitRefusalOf, type SplitRefusal } from '@/features/permits/history/splitRefusal';
 import { usePermitGridMarks } from '@/features/permits/history/usePermitGridMarks';
 import { requestCellSplit } from '@/features/permits/history/splitRequest';
+import { permitHistoryKey } from '@/features/permits/history/api';
 import { usePermitHistory } from '@/features/permits/history/usePermitHistory';
 import { localized } from '@/shared/i18n/localized';
 import { withRowLockMarks } from '@/features/rowLocks/gridRowLockMarks';
@@ -348,7 +349,7 @@ import type { GridBindingRequest } from '@/features/piBinding/GridBindingHost';
 import { can, MeQueryKey, type MeDto } from '@/shared/session/useSession';
 import { GridHeight } from '@/features/grid/gridFitHeight';
 import { useTableQueryState } from './tableQueryState';
-import { FilterButtonFace } from './FilterButtonFace';
+import { FilterButtonFace, HistoryButtonFace } from './FilterButtonFace';
 import { useToolbarFit } from './toolbarFit';
 import { useTableQueryView, wholeTableOf } from './useTableQueryView';
 import type { QueryContext } from './tableQuery';
@@ -1022,6 +1023,11 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
               conflicts: error.conflicts as CellConflictDto[],
               more: moreConflictsOf(error),
             });
+
+            // Divided values somebody else has entered: the marks and the split window show them as well.
+            if ((error.conflicts as CellConflictDto[]).some((conflict) => conflict.theirParts != null)) {
+              void queryClient.invalidateQueries({ queryKey: permitHistoryKey(documentId, periodKey) });
+            }
           }
 
           if (error instanceof EcrApiError && error.isRequiredInputMissing) {
@@ -1096,7 +1102,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
         endInFlight();
       }
     },
-    [patch, periodKey, tableInstanceId, queryClient],
+    [patch, documentId, periodKey, tableInstanceId, queryClient],
   );
 
   /**
@@ -1114,8 +1120,11 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
    * ⚠ Sending is IMMEDIATE, as before: paste from Excel is one deliberate action, and
    * there is nothing to wait for with a debounce.
    */
+  // The divided values the marks show (set below, where the marks are): clearing a cell says which ones the person saw.
+  const seenPartsRef = useRef<((edit: PendingEdit) => PendingEdit) | null>(null);
   const saveThroughStore = useCallback(
-    (edits: PendingEdit[]) => {
+    (planned: PendingEdit[]) => {
+      const edits = seenPartsRef.current === null ? planned : planned.map(seenPartsRef.current);
       // ⛔ As a batch, not a `putPendingEdit` loop: one-by-one each cell copied
       // the whole slice and notified subscribers — pasting 30,000 cells became
       // quadratic in the synchronous `onPaste`.
@@ -2045,6 +2054,9 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   }, [data?.columns, registryTargets]);
   const permitHistory = usePermitHistory(documentId, periodKey, hasPermitColumn && tableDefId !== undefined);
   const permitMarks = usePermitGridMarks(permitHistory.data, hasPermitColumn ? tableDefId : undefined, sheetCopyId);
+  useEffect(() => {
+    seenPartsRef.current = permitMarks?.withSeenParts ?? null;
+  }, [permitMarks]);
   // ✎ B139 (B75): row locks of this table — one request per document and period (a shared key for all grids).
   const lockTable = useMemo(
     () => (sheetCode === undefined || tableCode === undefined ? null : { sheetCode, tableCode, sheetCopyId }),
@@ -3677,18 +3689,22 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
         <Button
           variant="default"
           disabled={readOnly || !history.current.canUndo}
-          title={readOnly ? t('grid.undoRedo.readOnly') : history.current.canUndo ? undefined : t('grid.undo.empty')}
+          className="ecr-tb-short"
+          aria-label={t('grid.undo')}
+          title={readOnly ? t('grid.undoRedo.readOnly') : t(history.current.canUndo ? 'grid.undo' : 'grid.undo.empty')}
           onClick={() => applyHistory(history.current.undo())}
         >
-          {t('grid.undo')}
+          <HistoryButtonFace>{t('grid.undo')}</HistoryButtonFace>
         </Button>
         <Button
           variant="default"
           disabled={readOnly || !history.current.canRedo}
-          title={readOnly ? t('grid.undoRedo.readOnly') : history.current.canRedo ? undefined : t('grid.redo.empty')}
+          className="ecr-tb-short"
+          aria-label={t('grid.redo')}
+          title={readOnly ? t('grid.undoRedo.readOnly') : t(history.current.canRedo ? 'grid.redo' : 'grid.redo.empty')}
           onClick={() => applyHistory(history.current.redo())}
         >
-          {t('grid.redo')}
+          <HistoryButtonFace redo>{t('grid.redo')}</HistoryButtonFace>
         </Button>
         <Suspense fallback={<CellColorMenuPlaceholder scope={styleScope} />}>
         <CellColorMenu
@@ -3975,11 +3991,19 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
             {t('grid.recalculating')}
           </Text>
         )}
-        {recalc.outcome === 'succeeded' && recalc.finishedAt !== null && (
-          <Text size="xs" c="dimmed" role="status" aria-live="polite" data-recalc-status="succeeded" title={t('grid.recalculated', { time: recalc.finishedAt })}>
-            {t('grid.recalculated', { time: recalc.finishedAt })}
-          </Text>
-        )}
+        {/* Never over an old number: not while it is being re-read, not when the re-read failed (the error with «Retry» stands above), not
+            while new rows wait for the cell editor to close (`sourceRows`). */}
+        {recalc.outcome === 'succeeded' && recalc.finishedAt !== null && !slice.isFetching && (() => {
+          const state = slice.error !== null ? 'notRead' : sourceRows === rows ? 'succeeded' : 'held';
+          const text =
+            state === 'notRead' ? t('grid.recalculatedNotRead') : state === 'held' ? t('grid.recalculatedHeld') : t('grid.recalculated', { time: recalc.finishedAt });
+
+          return (
+            <Text size="xs" c="dimmed" role="status" aria-live="polite" data-recalc-status={state} title={text}>
+              {text}
+            </Text>
+          );
+        })()}
         {recalc.outcome === 'failed' && (
           <Badge color="statusWarning" variant="light" role="alert" data-recalc-status="failed" title={t('grid.recalcFailed')}>
             {t('grid.recalcFailed')}

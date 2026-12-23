@@ -650,7 +650,7 @@ public sealed class GetTableSliceHandler(
             styleDecisions, keyById, columns.ToDictionary(c => c.Id, c => c.Code));
 
         var (formulaOverride, sourceCells) = await FormulaOverrideAsync(
-                table, instance.TemplateVersionId, tableInstanceId, instance.PeriodKey, keyById, mask, profile,
+                table, instance, tableInstanceId, keyById, mask, profile,
                 anyPeriodScope.ProjectId, ct)
             .ConfigureAwait(false);
 
@@ -753,15 +753,16 @@ public sealed class GetTableSliceHandler(
     private async Task<(FormulaOverrideSliceDto? Override, IReadOnlyDictionary<string, CellSourceSliceDto>? Sources)>
         FormulaOverrideAsync(
         Domain.Entities.Configuration.TableDef table,
-        int templateVersionId,
+        TableInstanceRef instance,
         long tableInstanceId,
-        int periodKey,
         Dictionary<long, string> keyById,
         SliceCellMask mask,
         AccessProfile profile,
         int projectId,
         CancellationToken ct)
     {
+        var templateVersionId = instance.TemplateVersionId;
+        var periodKey = instance.PeriodKey;
         var policy = FormulaOverride.FormulaOverridePolicy.For(table);
         var bindings = cellSources is null
             ? null
@@ -808,13 +809,25 @@ public sealed class GetTableSliceHandler(
         var manual = new Dictionary<string, FormulaManualCellDto>(StringComparer.Ordinal);
         if (formulaOverrides is not null)
         {
-            var marks = await formulaOverrides
-                .ReadInstanceAsync(tableInstanceId, new Domain.ValueObjects.PeriodKey(periodKey), ct)
-                .ConfigureAwait(false);
+            // A cell kept in another month has its mark there: read by the key of the row, in one command as before. Whether the
+            // reader may see it is decided by the mask, wherever the mark lies.
+            var period = new Domain.ValueObjects.PeriodKey(periodKey);
+            var owners = instance.SheetCopyId is null
+                ? await FormulaOverride.ComputedColumnOwners.ForAsync(
+                        monthRouter, instance.DocumentId, table, period, ct)
+                    .ConfigureAwait(false)
+                : null;
+            IEnumerable<(string? RowKey, FormulaOverrideMark Mark)> marks = owners is { Count: > 0 }
+                ? (await formulaOverrides
+                        .ReadRoutedInstanceAsync(tableInstanceId, instance.DocumentId, table.Id, period, owners, ct)
+                        .ConfigureAwait(false))
+                    .Select(m => ((string?)m.RowKey, m.Mark))
+                : (await formulaOverrides.ReadInstanceAsync(tableInstanceId, period, ct).ConfigureAwait(false))
+                    .Select(m => (keyById.GetValueOrDefault(m.TableRowId), m));
 
-            foreach (var mark in marks)
+            foreach (var (rowKey, mark) in marks)
             {
-                if (mask.KeyOf(mark.TableRowId, mark.ColumnDefId) is { } key)
+                if (mask.KeyOf(rowKey, mark.ColumnDefId) is { } key)
                 {
                     var cell = new FormulaManualCellDto(mark.Reason, mark.SetByDisplayName, mark.SetAt);
                     if (mark.SourceKind == Domain.Entities.Documents.CellOverrideSourceKind.Pi)

@@ -13,6 +13,7 @@ internal sealed class SliceCellMask
 {
     private readonly IReadOnlyDictionary<long, string> _rowKeyById;
     private readonly Dictionary<int, string> _codeById;
+    private HashSet<string>? _rowKeys;
 
     /// <summary>Builds the mask.</summary>
     /// <param name="rowKeyById">Rows of the answer.</param>
@@ -28,6 +29,9 @@ internal sealed class SliceCellMask
     /// <summary>Codes of the columns whose cells the reader may see, by column id.</summary>
     public IReadOnlyDictionary<int, string> CodeById => _codeById;
 
+    /// <summary>Built only when a part asks by row key: most slices have no manual mark.</summary>
+    private HashSet<string> RowKeys => _rowKeys ??= _rowKeyById.Values.ToHashSet(StringComparer.Ordinal);
+
     /// <summary>The reader may see the cells of the column.</summary>
     /// <param name="columnId">Column.</param>
     public bool Sees(int columnId) => _codeById.ContainsKey(columnId);
@@ -37,4 +41,10 @@ internal sealed class SliceCellMask
     /// <param name="columnId">Column.</param>
     public string? KeyOf(long rowId, int columnId)
         => _codeById.TryGetValue(columnId, out var code) && _rowKeyById.TryGetValue(rowId, out var rowKey) ? $"{rowKey}:{code}" : null;
+
+    /// <summary>The same address by the key of the row: a mark kept in another month has the row id of that month.</summary>
+    /// <param name="rowKey">Key of the row; <c>null</c> - not a row of the answer.</param>
+    /// <param name="columnId">Column.</param>
+    public string? KeyOf(string? rowKey, int columnId)
+        => rowKey is not null && _codeById.TryGetValue(columnId, out var code) && RowKeys.Contains(rowKey) ? $"{rowKey}:{code}" : null;
 }
