@@ -132,7 +132,8 @@ public sealed partial class MonthMirrorRowsApiTests
 
     private async Task<CommandTallySnapshot> MeasurePatchAsync(int[] approved, params string[] keys)
     {
-        var s = await ArrangeAsync(instanceMonths: [1, 2, 3, 4, 10, 11]).ConfigureAwait(false);
+        int[] months = [1, 2, 3, 4, 10, 11];
+        var s = await ArrangeAsync(instanceMonths: months).ConfigureAwait(false);
         foreach (var month in approved)
         {
             await ApproveAsync(s, month, markIsKnown: true).ConfigureAwait(false);
@@ -148,7 +149,7 @@ public sealed partial class MonthMirrorRowsApiTests
         foreach (var key in keys)
         {
             Assert.Equal(
-                new[] { 1, 2, 3, 4, 10, 11 }.Except(approved).Select(m => 202600 + m),
+                months.Except(approved).Select(m => 202600 + m),
                 (await LiveRowsAsync(s, key).ConfigureAwait(false)).Select(r => r.Period));
         }
 
