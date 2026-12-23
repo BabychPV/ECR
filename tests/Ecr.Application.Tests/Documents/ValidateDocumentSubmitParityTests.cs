@@ -144,7 +144,7 @@ public sealed class ValidateDocumentSubmitParityTests
 
     /// <summary>
     /// The recalculation is stored but not queued: a refusal while it may hold the month, only a warning after the limit, and no
-    /// warning where the refusal "the results are out of date" says the same.
+    /// warning where the refusal "the results are out of date" says the same. The warning may last for hours, so the saved check counts it.
     /// </summary>
     [Theory]
     [InlineData(4, false)]
@@ -174,7 +174,7 @@ public sealed class ValidateDocumentSubmitParityTests
             _ => (SourceCascadePendingCheck.NotQueuedMessageKey, ValidationSeverity.Error, "4"),
         };
         Assert.Equal((key, severity, minutes), (message.MessageKey, message.Severity, message.Params!.GetValueOrDefault("minutes")));
-        Assert.Equal((stale ? 1 : 0, 0), (_saved!.ErrorCount, _saved.WarningCount));
+        Assert.Equal((stale ? 1 : 0, heldMinutes == 0 && !stale ? 1 : 0), (_saved!.ErrorCount, _saved.WarningCount));
     }
 
     [Theory]
