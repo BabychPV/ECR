@@ -1,0 +1,181 @@
+using System.Text.Json;
+using Ecr.Application.Ports;
+using Ecr.Domain.Enums;
+
+namespace Ecr.Application.Documents.VersionMigration;
+
+/// <summary>
+/// Submitted and approved months that would show another value after the move although the version changes nothing on their sheet
+/// (owner, 22.12: an approved month never changes by itself), and the columns with these values.
+/// </summary>
+/// <remarks>
+/// In a year template a non-month value belongs to the first month and every month shows it. So a month changes when the first month
+/// has another value than the month's own copy, and when the recalculation after the move writes the shared column anew.
+/// Only originals: a copy of a sheet keeps and shows the values of each month itself, also in a year template.
+/// </remarks>
+internal sealed class LockedMonthChanges
+{
+    private readonly HashSet<(long DocumentId, int SheetDefId, int PeriodKey)> _months = [];
+    private readonly Dictionary<string, HashSet<(long, int, int)>> _columns = new(StringComparer.Ordinal);
+
+    /// <summary>Document, sheet of the SOURCE version and month, as the states of the sheets are kept until the move ends.</summary>
+    public IReadOnlySet<(long DocumentId, int SheetDefId, int PeriodKey)> Months => _months;
+
+    /// <summary>Column of the target version (<c>SHEET.TABLE.COLUMN</c>) → how many of the months show it.</summary>
+    public IEnumerable<(string Path, int Months)> Columns
+        => _columns.Select(c => (c.Key, c.Value.Count)).OrderBy(c => c.Key, StringComparer.Ordinal);
+
+    /// <summary>Finds them.</summary>
+    /// <param name="states">Submitted and approved sheets, on the source version.</param>
+    /// <param name="plan">The plan: its sheets and the shared columns with a new or changed formula.</param>
+    /// <param name="graph">The columns of the target version.</param>
+    /// <param name="values">Differences the store found (only for a move from "a copy per month" to "a year").</param>
+    /// <param name="yearTarget">The target version keeps the year in one copy.</param>
+    /// <param name="bindingColumns">Columns the target version binds to other results (<see cref="VersionMigrationBindings"/>).</param>
+    /// <param name="periodKeys">The calendar of the project.</param>
+    public static LockedMonthChanges Find(
+        IReadOnlyList<VersionMigrationLockedSheet> states, VersionMigrationPlan plan, SharedColumnGraph graph,
+        IReadOnlyList<VersionMigrationLockedChange> values, bool yearTarget, IReadOnlyCollection<int> bindingColumns,
+        IReadOnlyList<int> periodKeys)
+    {
+        var result = new LockedMonthChanges();
+        var locked = states
+            .Where(s => s.SheetCopyId is null && plan.Sheets.ContainsKey(s.SheetDefId))
+            .Select(s => new Locked(
+                s.DocumentId, s.SheetDefId, plan.Sheets[s.SheetDefId], s.PeriodKey,
+                string.Equals(s.Status, nameof(DocumentStatus.Approved), StringComparison.Ordinal)))
+            .ToList();
+
+        // The number comes from the binding of the version at once, in every layout, also in the first month.
+        var bySheet = locked.ToLookup(l => l.TargetSheetDefId);
+        foreach (var column in bindingColumns)
+        {
+            result.Add(graph, column, bySheet[graph.Find(column)?.SheetDefId ?? 0]);
+        }
+
+        if (!yearTarget)
+        {
+            return result;
+        }
+
+        var firstOfYear = periodKeys.GroupBy(p => p / 100).ToDictionary(g => g.Key, g => g.Min());
+        var changesOf = values.ToLookup(v => (v.DocumentId, Year: v.PeriodKey / 100));
+        foreach (var year in locked.GroupBy(l => (l.DocumentId, Year: l.PeriodKey / 100)))
+        {
+            var first = firstOfYear.GetValueOrDefault(year.Key.Year);
+            foreach (var change in changesOf[year.Key])
+            {
+                // An approved month shows a total anew with every open month, a different one is no change of the month.
+                if (change.Kind == LockedChangeKind.Calculated && graph.IsTotal(change.ColumnDefId))
+                {
+                    continue;
+                }
+
+                var sheet = graph.Find(change.ColumnDefId)?.SheetDefId;
+                var readers = change.Kind == LockedChangeKind.RowNotShown ? new HashSet<int>() : graph.ReaderSheets(change.ColumnDefId);
+                result.Add(graph, change.ColumnDefId, year.Where(l =>
+                    l.PeriodKey == change.PeriodKey
+                    && ((l.TargetSheetDefId == sheet && change.Kind != LockedChangeKind.CopiedIntoFirstMonth)
+                        || (l.IsApproved && readers.Contains(l.TargetSheetDefId)))));
+            }
+
+            // The recalculation writes the first month; a sheet approved there is not written. A submitted month is recalculated
+            // anyway, with a mark (B79), so only the approved ones count.
+            var notRecalculated = year.Where(l => l.PeriodKey == first && l.IsApproved).Select(l => l.TargetSheetDefId).ToHashSet();
+            var formulas = plan.SharedFormulaColumnIds
+                .Where(c => !graph.IsTotal(c) && graph.Find(c) is { } f && !notRecalculated.Contains(f.SheetDefId))
+                .ToList();
+            var copied = changesOf[year.Key].Where(c => c.Kind == LockedChangeKind.CopiedIntoFirstMonth).Select(c => c.ColumnDefId).Distinct();
+            var rewritten = graph.Downstream(formulas.Concat(copied), notRecalculated).Concat(formulas).ToHashSet();
+            if (rewritten.Count == 0)
+            {
+                continue;
+            }
+
+            var approved = year.Where(l => l.IsApproved && l.PeriodKey != first).ToLookup(l => l.TargetSheetDefId);
+            foreach (var column in rewritten)
+            {
+                result.Add(graph, column, approved[graph.Find(column)!.SheetDefId]);
+            }
+        }
+
+        return result;
+    }
+
+    private void Add(SharedColumnGraph graph, int columnDefId, IEnumerable<Locked> months)
+    {
+        foreach (var month in months)
+        {
+            var key = (month.DocumentId, month.SourceSheetDefId, month.PeriodKey);
+            _months.Add(key);
+            if (graph.Find(columnDefId) is { } column)
+            {
+                if (!_columns.TryGetValue(column.Path, out var shown))
+                {
+                    _columns[column.Path] = shown = [];
+                }
+
+                shown.Add(key);
+            }
+        }
+    }
+
+    private sealed record Locked(long DocumentId, int SourceSheetDefId, int TargetSheetDefId, int PeriodKey, bool IsApproved);
+}
+
+/// <summary>
+/// Whether the target version binds a column both versions have to other results of methodologies. An approved month shows its number
+/// through the binding of the version, so another set changes it without any recalculation, in every layout.
+/// </summary>
+/// <remarks>
+/// ⚠ R4 part 2 removes this class with its only call: from then on an approved month reads the bindings it was approved with
+/// (<c>cfg.ApprovedBindingSet</c>), and a move may change the live ones.
+/// </remarks>
+internal static class VersionMigrationBindings
+{
+    /// <summary>
+    /// Columns of the target version whose active bindings differ from those of their source column: methodology, output and
+    /// condition, in the order of the binding id (the largest one wins when two match a cell).
+    /// </summary>
+    /// <param name="bindings">Active bindings of both versions.</param>
+    /// <param name="columns">Pairs of the plan. A column the target adds or splits into months is none of them.</param>
+    public static IReadOnlyCollection<int> ChangedColumns(
+        IReadOnlyList<VersionMigrationBinding> bindings, IReadOnlyList<VersionMigrationColumn> columns)
+    {
+        ArgumentNullException.ThrowIfNull(bindings);
+        ArgumentNullException.ThrowIfNull(columns);
+
+        var map = columns.ToDictionary(c => c.SourceColumnDefId, c => c.TargetColumnDefId);
+        var byColumn = bindings.OrderBy(b => b.Id).ToLookup(b => b.ColumnDefId);
+        return [.. columns
+            .Where(c => !byColumn[c.SourceColumnDefId].Select(b => Content(b, map))
+                .SequenceEqual(byColumn[c.TargetColumnDefId].Select(b => Content(b, map)), StringComparer.Ordinal))
+            .Select(c => c.TargetColumnDefId)];
+    }
+
+    /// <summary>The keys of a condition are column ids of a version: those of the source are read as their target columns.</summary>
+    private static string Content(VersionMigrationBinding binding, Dictionary<int, int> map)
+    {
+        var invariant = System.Globalization.CultureInfo.InvariantCulture;
+        var match = binding.MatchJson.Trim();
+        try
+        {
+            using var json = JsonDocument.Parse(match);
+            if (json.RootElement.ValueKind == JsonValueKind.Object)
+            {
+                match = string.Join(",", json.RootElement.EnumerateObject()
+                    .Select(p => (Key: int.TryParse(p.Name, System.Globalization.NumberStyles.None, invariant, out var id) && map.TryGetValue(id, out var mapped)
+                        ? mapped.ToString(invariant)
+                        : p.Name, Value: p.Value.GetRawText()))
+                    .OrderBy(p => p.Key, StringComparer.Ordinal)
+                    .Select(p => $"{p.Key}:{p.Value}"));
+            }
+        }
+        catch (JsonException)
+        {
+            // Not JSON: compared as it is.
+        }
+
+        return string.Create(invariant, $"{binding.MethodologyId}|{binding.OutputCode.ToUpperInvariant()}|{match}");
+    }
+}

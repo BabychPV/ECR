@@ -250,7 +250,7 @@ public static partial class VersionMigrationPlanner
         var newRows = new List<VersionMigrationNewRow>();
         var conflicts = new List<string>();
         var formulaChanges = new List<string>();
-        var sharedFormulaSheets = new HashSet<int>();
+        var sharedFormulas = new HashSet<int>();
         var overwrites = new List<GuardedOverwriteItem>();
         var month = monthColumns ? new MonthOutcome(target) : null;
 
@@ -356,11 +356,7 @@ public static partial class VersionMigrationPlanner
                 CompareColumns(items, columns, conflicts, tablePath, table, otherTable, valuesByColumn, columnRenames, month, unitRelabels, derived);
                 CompareRows(items, rows, newRows, tablePath, table, otherTable, valuesByRow);
                 CompareFormulas(formulaChanges, tablePath, table, otherTable, columns, rows);
-                if (ChangesSharedFormula(table, otherTable, columns, rows))
-                {
-                    sharedFormulaSheets.Add(sheet.Id);
-                }
-
+                sharedFormulas.UnionWith(ChangedSharedFormulas(table, otherTable, columns, rows));
                 CompareCellFormulas(items, overwrites, sheet.Code.ToString(), table.Code.ToString(), tablePath, table, otherTable, valuesByCell);
 
                 if (renamedFrom is not null)
@@ -444,7 +440,7 @@ public static partial class VersionMigrationPlanner
             conflicts.Count == 0 ? null : conflicts, touched)
         {
             FormulaChanges = [.. formulaChanges.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)],
-            SharedFormulaSheetIds = sharedFormulaSheets,
+            SharedFormulaColumnIds = sharedFormulas,
             LookupRemaps = lookupOutcome.Rows,
             LookupRemappedValues = lookupOutcome.Remapped,
             LookupGuardedValues = lookupOutcome.Guarded,
@@ -495,17 +491,18 @@ public static partial class VersionMigrationPlanner
     }
 
     /// <summary>
-    /// Whether a new or changed formula writes a non-month column both versions have. A column the target adds is not one: nobody
-    /// has approved a value of it.
+    /// Non-month columns both versions have that a new or changed formula writes. A column the target adds is not one: nobody has
+    /// approved a value of it.
     /// </summary>
-    private static bool ChangesSharedFormula(
+    private static IEnumerable<int> ChangedSharedFormulas(
         TableDef from, TableDef to, IReadOnlyList<VersionMigrationColumn> columnMap, Dictionary<int, int> rowMap)
     {
         var existing = columnMap.Select(c => c.TargetColumnDefId).ToHashSet();
         var targetColumns = Live(to.Columns).ToDictionary(c => c.Id);
         return ChangedFormulas(from, to, columnMap, rowMap)
             .SelectMany(f => TargetColumnsOf(f, targetColumns))
-            .Any(c => !c.IsMonthColumn && existing.Contains(c.Id));
+            .Where(c => !c.IsMonthColumn && existing.Contains(c.Id))
+            .Select(c => c.Id);
     }
 
     /// <summary>The live formulas of the target table that the source table does not have with the same text and dialect.</summary>
@@ -566,7 +563,14 @@ public static partial class VersionMigrationPlanner
     private static bool TouchesLockedSheet(VersionMigrationItem item)
         => item.ChangeClass >= ChangeClass.Guarded
            || string.Equals(item.Kind, "Renamed", StringComparison.Ordinal)
-           || string.Equals(item.Kind, MonthColumnsKind, StringComparison.Ordinal);
+           || string.Equals(item.Kind, MonthColumnsKind, StringComparison.Ordinal)
+           || string.Equals(item.Kind, DefaultValueKind, StringComparison.Ordinal);
+
+    /// <summary>
+    /// Kind of a report item: another default value of a column or of a row. It moves nothing, but an empty cell is not stored and a
+    /// person sees the default there, in an approved month too.
+    /// </summary>
+    public const string DefaultValueKind = "DefaultValue";
 
     /// <summary>
     /// Запис мапи для таблиці: з вказаним аркушем має перевагу над записом «на будь-якому аркуші».
@@ -719,6 +723,10 @@ public static partial class VersionMigrationPlanner
                     nameof(ColumnDef.IsRequired), "optional", "required"));
             }
 
+            DefaultValueDiff(items, path, column.DefaultValue, other.DefaultValue);
+
+            // ⚠ Question to the owner (23.12): fewer digits (DisplayFormat) and a hidden column change what an approved month looks like,
+            // not its number. Until the answer they stay presentation and don't touch the sheet.
             PresentationDiff(items, path, nameof(ColumnDef.HeaderL10n), column.HeaderL10n, other.HeaderL10n);
             PresentationDiff(items, path, nameof(ColumnDef.Ordinal), column.Ordinal, other.Ordinal);
             PresentationDiff(items, path, nameof(ColumnDef.DisplayFormat), column.DisplayFormat, other.DisplayFormat);
@@ -729,6 +737,14 @@ public static partial class VersionMigrationPlanner
                      .Where(c => Live(from.Columns).All(s => s.Code != c.Code) && !renamedTargets.Contains(c.Id)))
         {
             items.Add(new($"{tablePath}.{added.Code}", "Added", ChangeClass.Safe, 0));
+        }
+    }
+
+    private static void DefaultValueDiff(List<VersionMigrationItem> items, string path, string? before, string? after)
+    {
+        if (!string.Equals(before ?? string.Empty, after ?? string.Empty, StringComparison.Ordinal))
+        {
+            items.Add(new(path, DefaultValueKind, ChangeClass.Presentation, 0, nameof(ColumnDef.DefaultValue), before, after));
         }
     }
 
@@ -749,6 +765,7 @@ public static partial class VersionMigrationPlanner
             }
 
             map[row.Id] = other.Id;
+            DefaultValueDiff(items, path, row.CellDefaultsJson, other.CellDefaultsJson);
             PresentationDiff(items, path, nameof(RowDef.LabelL10n), row.LabelL10n, other.LabelL10n);
             PresentationDiff(items, path, nameof(RowDef.Ordinal), row.Ordinal, other.Ordinal);
 
@@ -874,7 +891,7 @@ public static partial class VersionMigrationPlanner
     /// шаблонів — числові підсумки, а колонку іншого типу перерахунок пропускає. Обчислювані колонки рахувала й стара
     /// версія (або це окрема зміна типу — Guarded у <c>CompareColumns</c>).
     /// </remarks>
-    private static IEnumerable<ColumnDef> TargetColumnsOf(FormulaDef formula, IReadOnlyDictionary<int, ColumnDef> targetColumns)
+    internal static IEnumerable<ColumnDef> TargetColumnsOf(FormulaDef formula, IReadOnlyDictionary<int, ColumnDef> targetColumns)
     {
         if (formula.ColumnDefId is { } single)
         {

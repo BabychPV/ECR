@@ -76,10 +76,10 @@ public sealed partial record VersionMigrationPlan
     public IReadOnlyList<ColumnDef> SharedColumns { get; init; } = [];
 
     /// <summary>
-    /// fx-migration-changes-approved-month: sheets of the source version where the target adds or changes a formula of an existing
-    /// non-month column. In a year template the recalculation after the move writes that column for all months at once.
+    /// fx-migration-changes-approved-month: non-month columns both versions have (ids of the target) with a new or changed formula. In
+    /// a year template the recalculation after the move writes such a column, and what reads it, for all months at once.
     /// </summary>
-    public IReadOnlySet<int> SharedFormulaSheetIds { get; init; } = new HashSet<int>();
+    public IReadOnlySet<int> SharedFormulaColumnIds { get; init; } = new HashSet<int>();
 }
 
 /// <summary>
@@ -104,18 +104,33 @@ public sealed record VersionMigrationAnchorFill(
     /// </summary>
     public long SkippedArchived { get; init; }
 
-    /// <summary>
-    /// fx-migration-changes-approved-month: submitted or approved months that would show another value after the move (a shared value,
-    /// or a value of their own on a row the first month does not have).
-    /// </summary>
+    /// <summary>fx-migration-changes-approved-month: where a submitted or approved month and the first month of its year differ.</summary>
     public IReadOnlyList<VersionMigrationLockedChange> LockedChanges { get; init; } = [];
 }
 
-/// <summary>A submitted or approved month whose shown values the move would change.</summary>
+/// <summary>A difference between a month in which something is submitted or approved and the first month of its year.</summary>
 /// <param name="DocumentId">Document.</param>
-/// <param name="SheetDefId">Sheet of the TARGET version.</param>
+/// <param name="TableDefId">Table of the TARGET version.</param>
+/// <param name="ColumnDefId">Column of the TARGET version.</param>
 /// <param name="PeriodKey">Month.</param>
-public sealed record VersionMigrationLockedChange(long DocumentId, int SheetDefId, int PeriodKey);
+/// <param name="Kind">What differs.</param>
+public sealed record VersionMigrationLockedChange(long DocumentId, int TableDefId, int ColumnDefId, int PeriodKey, LockedChangeKind Kind);
+
+/// <summary>What differs between a locked month and the first month (the numbers are those of the statement).</summary>
+public enum LockedChangeKind : byte
+{
+    /// <summary>An entered value is another one, or only one of the two months has it.</summary>
+    Entered = 1,
+
+    /// <summary>The same for a calculated value or a result of a methodology.</summary>
+    Calculated = 2,
+
+    /// <summary>The move fills the first month with the value of a later one; the month is the first one.</summary>
+    CopiedIntoFirstMonth = 3,
+
+    /// <summary>A value of the month's own column on a row the first month will not have; a year shows only the rows of the first.</summary>
+    RowNotShown = 4,
+}
 
 /// <summary>Пара «документ × таблиця цільової версії × період якоря», куди пише крок якоря.</summary>
 /// <param name="DocumentId">Документ.</param>

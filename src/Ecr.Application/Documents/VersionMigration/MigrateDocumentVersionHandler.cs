@@ -330,7 +330,10 @@ public sealed class MigrateDocumentVersionHandler(
 
     // The mark "out of date" of the months the migration queues, in its own transaction. `null` (direct constructor in tests) -
     // nothing is marked beyond the row journal.
-    IUnlockedMonthRecalculation? unlocked = null)
+    IUnlockedMonthRecalculation? unlocked = null,
+
+    // Which methodologies read which tables, for the shared columns a move would change. `null` (direct constructor in tests) - none.
+    IScriptRuntimeStore? scripts = null)
 {
     private readonly bool _fromMonthEnabled = migrationOptions?.FromMonthEnabled ?? false;
 
@@ -1803,9 +1806,10 @@ public sealed class MigrateDocumentVersionHandler(
             }
         }
 
-        var changedMonths = SourceSheetsOf(anchorFill.LockedChanges.Select(c => (c.DocumentId, c.SheetDefId, c.PeriodKey)), plan);
-        changedMonths.UnionWith(MonthsOfSharedFormulas(scope.LockedSheetRefs, plan, target.Layout, range.PeriodKeys));
-        var locked = ClassifyLocked(scope, plan, from, AnchorWrittenSheets(anchorFill, plan, to), changedMonths);
+        var changes = await FindLockedMonthChangesAsync(scope, plan, anchorFill, source, target, to, range.PeriodKeys, ct).ConfigureAwait(false);
+        var locked = ClassifyLocked(
+            scope, plan, from, AnchorWrittenSheets(anchorFill, plan, to),
+            changes?.Months ?? new HashSet<(long DocumentId, int SheetDefId, int PeriodKey)>());
         if (locked.Touched > 0)
         {
             refusals.Add("sheetsLocked");
@@ -1966,6 +1970,10 @@ public sealed class MigrateDocumentVersionHandler(
             .ThenByDescending(i => i.ChangeClass)
             .ThenBy(i => i.Path, StringComparer.Ordinal)
             .ToList();
+
+        // First of all what a submitted or approved month would show differently: it decides whether to return the month to work.
+        ordered.InsertRange(0, (changes?.Columns ?? []).Select(c => new VersionMigrationItem(
+            c.Path, LockedMonthValueKind, ChangeClass.Presentation, c.Months)));
 
         var dto = new DocumentVersionMigrationDto(
             documentId, projectId, scope.DocumentIds.Count,
@@ -2166,26 +2174,50 @@ public sealed class MigrateDocumentVersionHandler(
     /// </summary>
     internal const string LockedMonthsChangeRefusal = "lockedMonthsChange";
 
+    /// <summary>Kind of a report item: a column a submitted or approved month would show with another value; the number is the months.</summary>
+    internal const string LockedMonthValueKind = "LockedMonthValue";
+
+    /// <summary>How many columns the refusal names; the preview lists them all.</summary>
+    private const int NamedColumns = 3;
+
     /// <summary>
-    /// Approved months a changed formula of a shared column would change: the recalculation after the move writes the column into the
-    /// first month of the year and every month shows it. With the first month of the same sheet approved too nothing writes it.
+    /// The months of <see cref="LockedMonthsChangeRefusal"/>. Without a submitted or approved sheet nothing is read.
     /// </summary>
-    /// <remarks>Only an approved month: a submitted one is recalculated anyway, with a mark (B79).</remarks>
-    private static HashSet<(long DocumentId, int SheetDefId, int PeriodKey)> MonthsOfSharedFormulas(
-        IReadOnlyList<VersionMigrationLockedSheet>? states, VersionMigrationPlan plan, TemplateLayout targetLayout, IReadOnlyList<int> periodKeys)
+    private async Task<LockedMonthChanges?> FindLockedMonthChangesAsync(
+        VersionMigrationScope scope, VersionMigrationPlan plan, VersionMigrationAnchorFill fill, TemplateVersion source, TemplateVersion target,
+        TemplateVersionSnapshot to, IReadOnlyList<int> periodKeys, CancellationToken ct)
     {
-        if (targetLayout != TemplateLayout.YearWithMonthColumns || plan.SharedFormulaSheetIds.Count == 0 || states is null)
+        if (scope.LockedSheetRefs is not { Count: > 0 } states)
         {
-            return [];
+            return null;
         }
 
-        var firstOfYear = periodKeys.GroupBy(p => p / 100).ToDictionary(g => g.Key, g => g.Min());
-        var approved = states
-            .Where(s => s.SheetCopyId is null && plan.SharedFormulaSheetIds.Contains(s.SheetDefId)
-                        && string.Equals(s.Status, nameof(DocumentStatus.Approved), StringComparison.Ordinal))
-            .Select(s => (s.DocumentId, s.SheetDefId, s.PeriodKey))
-            .ToHashSet();
-        return [.. approved.Where(s => !approved.Contains((s.DocumentId, s.SheetDefId, firstOfYear.GetValueOrDefault(s.PeriodKey / 100))))];
+        var bindings = await store.ListBindingsAsync(source.Id, target.Id, ct).ConfigureAwait(false);
+        var otherBindings = VersionMigrationBindings.ChangedColumns(bindings, plan.Columns);   // ⚠ R4 part 2 removes this call
+
+        // The graph is needed only where the recalculation or the first month can change a shared value.
+        var yearTarget = target.Layout == TemplateLayout.YearWithMonthColumns;
+        var needsGraph = yearTarget && (plan.SharedFormulaColumnIds.Count > 0 || fill.LockedChanges.Count > 0);
+        IReadOnlyList<FormulaDependency> dependencies = [];
+        SharedColumnMethodologies? methodologies = null;
+        if (needsGraph)
+        {
+            dependencies = await templates.ListFormulaDependenciesAsync(target.Id, ct).ConfigureAwait(false);
+            var tables = to.Sheets.Where(s => !s.IsDeleted).SelectMany(s => s.Tables).Where(t => !t.IsDeleted).ToList();
+            var outputs = tables.SelectMany(t => t.Columns)
+                .Where(c => !c.IsDeleted && !c.IsMonthColumn && c.DataType == CellDataType.Calculated).Select(c => c.Id).ToHashSet();
+            if (outputs.Count > 0 && scripts is not null)
+            {
+                methodologies = new SharedColumnMethodologies(
+                    await scripts.GetReadersOfTablesAsync([.. tables.Select(t => t.Code).Distinct(StringComparer.OrdinalIgnoreCase)], ct)
+                        .ConfigureAwait(false),
+                    await scripts.GetDependencyEdgesAsync(ct).ConfigureAwait(false),
+                    [.. bindings.Where(b => outputs.Contains(b.ColumnDefId)).Select(b => (b.ColumnDefId, b.MethodologyId))]);
+            }
+        }
+
+        return LockedMonthChanges.Find(
+            states, plan, new SharedColumnGraph(to, dependencies, methodologies), fill.LockedChanges, yearTarget, otherBindings, periodKeys);
     }
 
     /// <summary>
@@ -2219,7 +2251,7 @@ public sealed class MigrateDocumentVersionHandler(
     private static LockedClassification ClassifyLocked(
         VersionMigrationScope scope, VersionMigrationPlan plan, TemplateVersionSnapshot from,
         HashSet<(long DocumentId, int SheetDefId, int PeriodKey)> anchorWritten,
-        HashSet<(long DocumentId, int SheetDefId, int PeriodKey)> changedMonths)
+        IReadOnlySet<(long DocumentId, int SheetDefId, int PeriodKey)> changedMonths)
     {
         if (scope.LockedSheets == 0)
         {
@@ -2388,6 +2420,16 @@ public sealed class MigrateDocumentVersionHandler(
                 ["versionId"] = versionId.ToString(CultureInfo.InvariantCulture),
             });
 
+    /// <summary>The first columns of <see cref="LockedMonthValueKind"/> as text: <c>GAS.T1.C2, GAS.T1.C5 (+3)</c>.</summary>
+    private static string? DescribeColumns(IReadOnlyList<VersionMigrationItem> items)
+    {
+        var columns = items.Where(i => string.Equals(i.Kind, LockedMonthValueKind, StringComparison.Ordinal)).Select(i => i.Path).ToList();
+        return columns.Count == 0
+            ? null
+            : string.Join(", ", columns.Take(NamedColumns))
+              + (columns.Count > NamedColumns ? string.Create(CultureInfo.InvariantCulture, $" (+{columns.Count - NamedColumns})") : string.Empty);
+    }
+
     private static void ThrowIfRefused(
         DocumentVersionMigrationDto dto, IReadOnlyList<string> foreignKeys, IReadOnlyList<string>? renameConflicts = null,
         bool acceptGuardedOverwrite = false, long lookupGuardedValues = 0, int assignmentConflicts = 0)
@@ -2442,6 +2484,9 @@ public sealed class MigrateDocumentVersionHandler(
                             .Select(i => string.Create(CultureInfo.InvariantCulture, $"{i.SheetCode}|{i.PeriodKey}|{i.Status}"))
                             .ToList()
                         : null,
+
+                    // Codes of the first columns, for the text; no values.
+                    ["columns"] = DescribeColumns(dto.Items),
 
                     // ✎ V-7: лише кількість і коди аркушів / періоди / статуси, без значень.
                     ["lockedOverrides"] = dto.LockedOverridesLost?.ToString(CultureInfo.InvariantCulture),

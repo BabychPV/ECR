@@ -133,6 +133,11 @@ describe('VersionMigrationDialog: ручні значення замість ф�
     expect(document.querySelector('[data-migrate-locked-overrides]')).toBeNull();
   });
 
+  it('names the kinds of an approved month that would change', () => {
+    expect(itemKindText('LockedMonthValue')).toBe('⟦documents.migrateKindLockedMonthValue⟧');
+    expect(itemKindText('DefaultValue')).toBe('⟦documents.migrateKindDefaultValue⟧');
+  });
+
   it('V-7: refusalText знає причину lockedOverridesLost', () => {
     // ⛔ Мутація: приберіть `case 'lockedOverridesLost'` — у діалозі буде сирий код причини замість тексту.
     expect(refusalText('lockedOverridesLost')).toBe('⟦documents.migrateRefusalLockedOverrides⟧');

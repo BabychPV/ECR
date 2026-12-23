@@ -28,6 +28,14 @@ public sealed record VersionMigrationStart(DateTime StartedAt, IReadOnlyList<Cal
 /// <param name="SheetCopyId">The copy of the sheet the state belongs to; <c>null</c> - the original.</param>
 public sealed record VersionMigrationLockedSheet(long DocumentId, int SheetDefId, int PeriodKey, string Status, long? SheetCopyId = null);
 
+/// <summary>An active binding of a column to a result of a methodology (<c>cfg.CalculationBinding</c>).</summary>
+/// <param name="Id">Id; the largest one wins when two bindings match a cell.</param>
+/// <param name="ColumnDefId">Column.</param>
+/// <param name="MethodologyId">Methodology.</param>
+/// <param name="OutputCode">Output.</param>
+/// <param name="MatchJson">Condition; its keys are column ids.</param>
+public sealed record VersionMigrationBinding(int Id, int ColumnDefId, int MethodologyId, string OutputCode, string MatchJson);
+
 /// <summary>Непорожнє значення шапки документа проєкту (мапа Lookup: вхід планувальника й аудиту).</summary>
 /// <param name="DocumentId">Документ.</param>
 /// <param name="HeaderFieldDefId">Поле шапки вихідної версії.</param>
@@ -267,6 +275,16 @@ public interface IDocumentVersionMigrationStore
         int sourceVersionId, IReadOnlyDictionary<int, int> columnMap,
         IReadOnlyDictionary<int, IReadOnlyList<int>> monthColumnMap, CancellationToken ct)
         => CountUnmappedBindingsAsync(sourceVersionId, columnMap, ct);
+
+    /// <summary>
+    /// Active bindings of the columns of both versions to results of methodologies, in the order of their ids. A store without them
+    /// (a test) has none.
+    /// </summary>
+    /// <param name="sourceVersionId">The version the documents are on.</param>
+    /// <param name="targetVersionId">The version they move to.</param>
+    /// <param name="ct">Cancellation.</param>
+    public Task<IReadOnlyList<VersionMigrationBinding>> ListBindingsAsync(int sourceVersionId, int targetVersionId, CancellationToken ct)
+        => Task.FromResult<IReadOnlyList<VersionMigrationBinding>>([]);
 
     /// <summary>
     /// ✎ LAND-YEAR L3 (B-static): що зробить крок «немісячне значення → якір року» переходу на рік. Для кожної комірки

@@ -167,23 +167,24 @@ public sealed class VersionMigrationFormulaChangesTests
     [InlineData("[A] + 1", " [A] + 1 ", false, false)]
     [InlineData("[A] + 1", "[A] + 2", true, false)]
     [Trait("Requirement", "fx-migration-changes-approved-month")]
-    public void A_changed_formula_of_a_shared_column_names_its_sheet(string? before, string after, bool month, bool counts)
+    public void A_changed_formula_of_a_shared_column_names_the_column(string? before, string after, bool month, bool counts)
     {
         var from = Version(1, [new Col("A", CellDataType.Decimal, null), new Col("F", CellDataType.Formula, before, Month: month)]);
         var to = Version(2, [new Col("A", CellDataType.Decimal, null), new Col("F", CellDataType.Formula, after, Month: month)]);
 
-        Assert.Equal(counts ? new[] { from.Sheets[0].Id } : Array.Empty<int>(), Plan(from, to).SharedFormulaSheetIds.ToArray());
+        var changed = to.Sheets[0].Tables.Single().Columns.Single(c => c.Code == "F").Id;
+        Assert.Equal(counts ? new[] { changed } : Array.Empty<int>(), Plan(from, to).SharedFormulaColumnIds.ToArray());
     }
 
     [Fact]
     [Trait("Requirement", "fx-migration-changes-approved-month")]
-    public void A_formula_of_a_column_the_target_adds_names_no_sheet()
+    public void A_formula_of_a_column_the_target_adds_is_not_named()
     {
         var plan = Plan(
             Version(1, [new Col("A", CellDataType.Decimal, null)]),
             Version(2, [new Col("A", CellDataType.Decimal, null), new Col("F", CellDataType.Formula, "[A] + 1")]));
 
-        Assert.Empty(plan.SharedFormulaSheetIds);
+        Assert.Empty(plan.SharedFormulaColumnIds);
         Assert.NotEmpty(plan.FormulaChanges);
     }
 

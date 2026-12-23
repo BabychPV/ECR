@@ -81,6 +81,12 @@ export function itemKindText(kind: string): string {
     // ✎ D-461: a manual value instead of a formula will not move over as manual — the cell is again calculated by the formula of the target version.
     case 'OverrideLost':
       return t('documents.migrateKindOverrideLost');
+    // An empty cell shows the default value of its column or row, in an approved month too.
+    case 'DefaultValue':
+      return t('documents.migrateKindDefaultValue');
+    // The number of values of such an item is the number of submitted or approved months that would show another value.
+    case 'LockedMonthValue':
+      return t('documents.migrateKindLockedMonthValue');
     default:
       return kind;
   }
