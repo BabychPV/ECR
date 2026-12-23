@@ -145,9 +145,11 @@ describe('gridColumns — числова колонка вирівнюється
   });
 
   it('Total of a column without a unit says that the rows may have different ones; with a unit it does not', () => {
-    const columns = built(slice([column({ code: 'C1' }), column({ code: 'C2', unitSymbol: 't' })], { C1: '5', C2: '7' }));
+    const data = slice([column({ code: 'C1' }), column({ code: 'C2', unitSymbol: 't' })], { C1: '5', C2: '7' });
+    const columns = gridColumns(data, false, NoLocalFlags, {}, noRequiredInput, new Map(), new Map(), columnTotals(data));
     const title = (code: string): string => String(cellProps(columns, code, { __rowKey: TotalsRowKey })['title'] ?? '');
 
+    expect(title('C1')).toContain('grid.totalsCellHint');
     expect(title('C1')).toContain('grid.totalsNoUnitHint');
     expect(title('C2')).toContain('grid.totalsCellHint');
     expect(title('C2')).not.toContain('grid.totalsNoUnitHint');
