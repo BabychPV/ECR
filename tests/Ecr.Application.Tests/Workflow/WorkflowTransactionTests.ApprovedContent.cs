@@ -1,5 +1,6 @@
 // tests/Ecr.Application.Tests/Workflow/WorkflowTransactionTests.ApprovedContent.cs
 using Ecr.Application.Ports;
+using Ecr.Application.Security;
 using Ecr.Application.Workflow;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Entities.Workflow;
