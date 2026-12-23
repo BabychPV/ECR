@@ -6,6 +6,11 @@ Now such a number is kept in the table `ext.WaitingCellValue`: the cell, the num
 
 If the month is returned while the source is being read, the number is written, not lost. A nightly check asks the sources again for numbers that nothing holds back any more, and removes lines whose cell or mapping no longer exists. If other changes to the same row prevented a write at every attempt, the job comes again after five minutes, also for months outside the ordinary window.
 
-Not shown to people in this version: the list in the document's Issues comes separately. Limits from a permit are not kept yet.
+**In the document.** Such numbers are a line in Issues, one per sheet and month: the cell, the approved number, the number of the source. The cells have a mark in their corner, the month strip shows how many wait. It is a warning and blocks nothing. The document list counts them too. Who may reopen the month sees two answers:
 
-**After the update.** A new empty table (migration `WV01WaitingCellValue`), no new right, no new setting. A number that was held back before the update appears when its source is read for that month again. An ordinary collection reads only its own window, so for older months that is a collection started by hand for the period, or the return of the month.
+- **Reopen the month for edits**: the numbers are written by themselves.
+- **Leave as approved**: the line goes, no number and no state changes. The sheet's history says who decided and when. "Left as approved" at the end of the list shows these numbers again and takes the decision back. If the source brings another number for a cell, or the month is approved again, the line returns.
+
+Others see the numbers and whom to ask. Limits from a permit are not kept yet.
+
+**After the update.** A new empty table (migration `WV01WaitingCellValue`), no new right (the one for reopening is asked), no new setting. A number that was held back before the update appears when its source is read for that month again. An ordinary collection reads only its own window, so for older months that is a collection started by hand for the period, or the return of the month.

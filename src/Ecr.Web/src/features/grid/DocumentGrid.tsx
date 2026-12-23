@@ -93,6 +93,7 @@ import {
   type PiText,
 } from './piCells';
 import { calcErrorHint, calcErrorOf } from './calcError';
+import { useWaitingCells, waitingCellKey, waitingTableKey } from './waitingMarks';
 import { markOverrideReason, overrideReasonOf, previousOverrideReasonOf } from './overrideReasons';
 import {
   publishTableAttention,
@@ -1985,6 +1986,9 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
     [tableQuery.sort],
   );
   const markStale = staleRows.size > 0 ? queryEngine?.withStaleRowMark : undefined;
+  const waitingCells = useWaitingCells(
+    sheetCode === undefined || tableCode === undefined ? null : waitingTableKey(sheetCode, tableCode, sheetCopyId ?? null),
+  );
   const plainColumns = useMemo(
     () =>
       data === undefined
@@ -2012,6 +2016,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
             piText,
             sortDirs,
             groupCounts ?? NoGroupCounts,
+            waitingCells,
           ),
     [
       data,
@@ -2036,6 +2041,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
       piText,
       sortDirs,
       groupCounts,
+      waitingCells,
     ],
   );
   const columns = useMemo(
@@ -4288,6 +4294,9 @@ export function gridColumns(
 
   // ✎ integ-table-filter-sort AC-1: group row → "k of n" shown rows (only with an active filter).
   groupCounts: ReadonlyMap<string, { readonly shown: number; readonly total: number }> = new Map(),
+
+  // Cells whose source has another value than the approved one (`waitingMarks`).
+  waitingCells: ReadonlySet<string> = new Set(),
 ): ColumnRegular[] {
   // ⚠ The type is declared EXPLICITLY, not inferred from `map`. Without it the lambdas
   // inside (`readonly`, `cellProperties`, `cellTemplate`) lose the
@@ -4662,6 +4671,10 @@ export function gridColumns(
           calcError === null ? null : calcError.kind === 'Blocked' ? 'ecr-cell-calc-stale' : 'ecr-cell-calc-error';
         const calcErrorHintText = calcError === null ? null : calcErrorHint(calcError);
 
+        // The source has another value than the approved one: a corner on top of the state, the words in `title`.
+        const sourceWaits = waitingCells.size > 0 && waitingCells.has(waitingCellKey(rowKey, column.code));
+        const sourceWaitsClass = sourceWaits ? 'ecr-cell-source-waits' : null;
+
         // ⛔ Directive registry-lookup / cell-style, PR B2: the template
         // author's styling is a LAYER UNDER any state (`cellStateOf` above),
         // not a replacement: it is computed ALWAYS, regardless of whether
@@ -4716,6 +4729,7 @@ export function gridColumns(
           manualClass === null &&
           piClass === null &&
           calcErrorClass === null &&
+          sourceWaitsClass === null &&
           appearance === undefined
         ) {
           return numericClass === null
@@ -4753,6 +4767,7 @@ export function gridColumns(
 
         const hint = [
           calcErrorHintText,
+          sourceWaits ? t('issues.waiting.cellHint') : null,
           orphanedHint,
           manualHint,
           piHint,
@@ -4779,6 +4794,7 @@ export function gridColumns(
             manualClass,
             piClass,
             calcErrorClass,
+            sourceWaitsClass,
             numericClass,
             appearanceClass,
           ]

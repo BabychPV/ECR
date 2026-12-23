@@ -683,7 +683,7 @@ ull - there are no earlier ones. */
       })
     | null;
   readonly reject: { readonly ask: () => void; readonly periodKey: number | null } | null;
-  readonly reopen: (DecisionPeriod & { readonly ask: () => void }) | null;
+  readonly reopen: (DecisionPeriod & { readonly ask: () => void; readonly askFor: (periodKey: number) => void }) | null;
   /**
    * ✎ D-6 (item 4): recall - separate from the "Approve" target: one item per each month this person can recall
    * (yearly layout, "Recall: <month>"); outside it - one item without a month (`periodKey: null`). Empty - nothing.
@@ -2094,6 +2094,7 @@ export function useSheetActions({
     reopen: canReopen
       ? {
           ask: () => askFresh('reopen', reopenMonthKey ?? periodKey),
+          askFor: (key: number) => askFresh('reopen', key),
           periodKey: monthly ? reopenMonthKey : null,
           options: reopenOptions,
           pick: (key: number) => pickDecisionMonth(documentId, sheetDefId, key, 'Approved'),
