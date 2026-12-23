@@ -204,7 +204,7 @@ public sealed class ReopenDocumentHandler(
                 }
             }
 
-            throw ReopenDenied(sheetDefId, reopenDecision);
+            throw await ReopenDeniedAsync(documentId, sheetDefId, sheetCopyId, reopenDecision, ct).ConfigureAwait(false);
         }
 
         // ⛔ Блокування періоду, перевірка стану і запис — В ОДНІЙ транзакції
@@ -253,7 +253,7 @@ public sealed class ReopenDocumentHandler(
                     throw WrongState(state.Status);
                 }
 
-                throw ReopenDenied(sheetDefId, inner);
+                throw await ReopenDeniedAsync(documentId, sheetDefId, sheetCopyId, inner, innerCt).ConfigureAwait(false);
             }
 
             var fromStatus = state.Status;
@@ -367,19 +367,22 @@ public sealed class ReopenDocumentHandler(
             });
 
     /// <summary>Відмова рішення про повернення — та сама до транзакції й у ній (C-8).</summary>
-    private static AccessDeniedException ReopenDenied(int sheetDefId, EditDecision decision)
+    private async Task<AccessDeniedException> ReopenDeniedAsync(
+        long documentId, int sheetDefId, long? sheetCopyId, EditDecision decision, CancellationToken ct)
         => new AccessDeniedException(
             "ECR-ACCS-0403",
             $"Повернення аркуша {sheetDefId} у роботу відхилено: {decision.Reason}.",
-            new Dictionary<string, object?>
-            {
-                ["messageKey"] = "err.ECR-ACCS-0403.reopenDenied",
-                ["sheetDefId"] = sheetDefId.ToString(System.Globalization.CultureInfo.InvariantCulture),
-                ["reason"] = decision.Reason.ToString(),
-                // PM-PASS-A-P3 п.7a: ключ каталогу, як у Approve/Submit - `detail` локалізується, а не сире ім'я enum.
-                // ✎ UI-тест 20.11: гранти — власний текст дії («немає права повернути лист у роботу»), а не «редагувати комірку».
-                ["reasonKey"] = DenyReasonKey(decision.Reason),
-            });
+            await Documents.RefusedSheet.NameAsync(
+                new Dictionary<string, object?>
+                {
+                    ["messageKey"] = "err.ECR-ACCS-0403.reopenDenied",
+                    ["sheetDefId"] = sheetDefId.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                    ["reason"] = decision.Reason.ToString(),
+                    // PM-PASS-A-P3 п.7a: ключ каталогу, як у Approve/Submit - `detail` локалізується, а не сире ім'я enum.
+                    // ✎ UI-тест 20.11: гранти — власний текст дії («немає права повернути лист у роботу»), а не «редагувати комірку».
+                    ["reasonKey"] = DenyReasonKey(decision.Reason),
+                },
+                documents, documentId, sheetDefId, sheetCopyId, ct).ConfigureAwait(false));
 
     /// <summary>Ключ причини відмови повернення: гранти — текст дії, решта — загальний <c>deny.*</c>.</summary>
     /// <param name="reason">Причина рішення про права.</param>

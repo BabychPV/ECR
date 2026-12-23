@@ -262,6 +262,7 @@ public static class CellValueReader
             {
                 ["messageKey"] = AmbiguousMessageKey,
                 ["columnCode"] = column.Code,
+                ["columnName"] = column.HeaderL10n,
                 ["expected"] = ExpectedType.Number.Code,
                 ["actualKind"] = value.GetType().Name,
                 ["value"] = value as string,
@@ -310,6 +311,7 @@ public static class CellValueReader
                 {
                     ["messageKey"] = "err.ECR-CELL-0422.tooManyIntegerDigits",
                     ["columnCode"] = column.Code,
+                    ["columnName"] = column.HeaderL10n,
                     ["maxIntegerDigits"] = StorageIntegerDigits.ToString(CultureInfo.InvariantCulture),
                 })
             : decimal.Round(number, StorageScale, MidpointRounding.AwayFromZero) == number
@@ -321,6 +323,7 @@ public static class CellValueReader
                 {
                     ["messageKey"] = "err.ECR-CELL-0422.tooManyDecimals",
                     ["columnCode"] = column.Code,
+                    ["columnName"] = column.HeaderL10n,
                     ["maxScale"] = StorageScale.ToString(CultureInfo.InvariantCulture),
                 });
 
@@ -370,6 +373,7 @@ public static class CellValueReader
             {
                 ["messageKey"] = AmbiguousDateMessageKey,
                 ["columnCode"] = column.Code,
+                ["columnName"] = column.HeaderL10n,
                 ["expected"] = ExpectedType.Date.Code,
                 ["actualKind"] = nameof(String),
                 ["value"] = text,
@@ -455,6 +459,7 @@ public static class CellValueReader
             {
                 ["messageKey"] = expected.MessageKey,
                 ["columnCode"] = column.Code,
+                ["columnName"] = column.HeaderL10n,
                 ["expected"] = expected.Code,
                 ["actualKind"] = value.GetType().Name,
             });

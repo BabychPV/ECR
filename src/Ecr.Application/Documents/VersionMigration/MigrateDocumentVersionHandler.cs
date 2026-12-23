@@ -1082,7 +1082,10 @@ public sealed class MigrateDocumentVersionHandler(
             // The one refusal of every way that writes the header. An archived project says more about itself.
             if (planned.HeaderMonths is { Count: > 0 } headerMonths && !dto.Refusals.Contains("projectArchived"))
             {
-                throw HeaderApprovalRule.Refusal(headerMonths.Select(m => (m.SheetCode, m.PeriodKey)));
+                var sheets = (await metadata.GetAsync(current, innerCt).ConfigureAwait(false)).Sheets;
+                throw HeaderApprovalRule.Refusal(
+                    [.. headerMonths.Select(m => (m.SheetCode, m.PeriodKey))],
+                    sheets.DistinctBy(s => s.Code).ToDictionary(s => s.Code, s => s.NameL10n, StringComparer.Ordinal));
             }
 
             ThrowIfRefused(
