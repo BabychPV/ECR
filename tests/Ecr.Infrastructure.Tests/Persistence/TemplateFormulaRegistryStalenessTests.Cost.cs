@@ -42,7 +42,8 @@ public sealed partial class TemplateFormulaRegistryStalenessTests
         await connection.OpenAsync();
         await using var command = connection.CreateCommand();
 #pragma warning disable CA2100 // The text is the query of the product.
-        command.CommandText = $"SET LANGUAGE us_english; SET STATISTICS IO ON;\n{query.ToQueryString()}";
+        command.CommandText = "SET LANGUAGE us_english; SET STATISTICS IO ON;\n"
+                              + query.ToQueryString().Replace("DECLARE p", "DECLARE @p", StringComparison.Ordinal);
 #pragma warning restore CA2100
         await command.ExecuteNonQueryAsync();
         Assert.Contains(messages, m => m.Contains("Table 'CalculationRun'", StringComparison.Ordinal));
