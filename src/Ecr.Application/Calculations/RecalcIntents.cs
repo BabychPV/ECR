@@ -63,13 +63,14 @@ public static class RecalcIntents
     /// <param name="change">Approved or reopened.</param>
     /// <param name="userId">Who acted.</param>
     /// <param name="approvedOverride">Admin override «approved dependents too»; <c>null</c> — none.</param>
+    /// <param name="at">When the person acted: the override holds only for a limited time after it.</param>
     public static RecalcIntent ForSourceApproval(
         long documentId, int sheetDefId, int periodKey, SourceApprovalChange change, int? userId,
-        ApprovedRecalculationOverride? approvedOverride)
+        ApprovedRecalculationOverride? approvedOverride, DateTime at)
         => Create(
             SourceApproval,
-            Invariant($"doc{documentId}:sheet{sheetDefId}:p{periodKey}:{change}:u{userId}:o{approvedOverride?.UserId}:{approvedOverride?.Reason}"),
-            new SourceApprovalPayload(documentId, sheetDefId, periodKey, change, userId, approvedOverride));
+            Invariant($"doc{documentId}:sheet{sheetDefId}:p{periodKey}:{change}:u{userId}:o{approvedOverride?.UserId}:{approvedOverride?.ImpactHash}:{approvedOverride?.Reason}"),
+            new SourceApprovalPayload(documentId, sheetDefId, periodKey, change, userId, approvedOverride, at));
 
     /// <summary>Intent of given documents × periods of one project.</summary>
     /// <remarks>
@@ -118,7 +119,7 @@ public static class RecalcIntents
     /// <summary>A4 payload.</summary>
     public sealed record SourceApprovalPayload(
         long DocumentId, int SheetDefId, int PeriodKey, SourceApprovalChange Change, int? UserId,
-        ApprovedRecalculationOverride? ApprovedOverride);
+        ApprovedRecalculationOverride? ApprovedOverride, DateTime At);
 
     /// <summary>Payload of <see cref="DocumentPeriods"/>.</summary>
     public sealed record DocumentPeriodsPayload(int ProjectId, IReadOnlyList<DocumentPeriodsItem> Documents);

@@ -122,7 +122,7 @@ public sealed partial class RecalcOutboxRealHandlersTests(SqlServerFixture sql, 
                 "A1 rows" => RecalcIntents.ForDocumentPeriods(Gone, [new(Gone, live.Document.PeriodKey)])!,
                 "A2" => RecalcIntents.ForOpenedPeriods(Gone, [PeriodKeyValue]),
                 "A3" => RecalcIntents.ForMethodologyPublish(Gone, Gone),
-                _ => RecalcIntents.ForSourceApproval(Gone, live.Document.SheetDefId, PeriodKeyValue, SourceApprovalChange.Approved, 7, null),
+                _ => RecalcIntents.ForSourceApproval(Gone, live.Document.SheetDefId, PeriodKeyValue, SourceApprovalChange.Approved, 7, null, Now),
             },
         };
         var clock = new TestClock(Now);
@@ -238,7 +238,7 @@ public sealed partial class RecalcOutboxRealHandlersTests(SqlServerFixture sql, 
                 return new(
                     doc,
                     RecalcIntents.ForSourceApproval(
-                        doc.DocumentId, doc.SheetDefId, PeriodKeyValue, SourceApprovalChange.Approved, 7, null),
+                        doc.DocumentId, doc.SheetDefId, PeriodKeyValue, SourceApprovalChange.Approved, 7, null, Now),
                     typeof(IRegistryImpactRecalculationJob), $"{nameof(IRegistryImpactRecalculationJob)}~src-t{doc.TemplateId}-");
         }
     }

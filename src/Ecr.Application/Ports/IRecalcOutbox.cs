@@ -26,7 +26,8 @@ public readonly record struct RecalcIntentRef(long Id);
 /// With <paramref name="Done"/> = <c>true</c>: nothing was enqueued and never will be (the target is deleted or archived); the
 /// reason stays in <c>itg.RecalcOutbox.LastError</c>. <c>null</c> — dispatched normally.
 /// </param>
-public sealed record RecalcIntentOutcome(bool Done, object? Detail = null, string? ClosedReason = null)
+/// <param name="Note">Dispatched, but not as it was asked for: what is different and why; kept in the same column.</param>
+public sealed record RecalcIntentOutcome(bool Done, object? Detail = null, string? ClosedReason = null, string? Note = null)
 {
     /// <summary>Closes the intent without a recalculation.</summary>
     /// <param name="reason">Why, for the admin.</param>

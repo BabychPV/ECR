@@ -249,16 +249,6 @@ public sealed class ApproveSheetHandler(
                 // ✎ B80 (T-A): лише ОСТАТОЧНИЙ крок (стан став Approved) і лише оригінал аркуша; проміжний крок — ні.
                 finalApproved = approved && sheetCopyId is null && state.Status == DocumentStatus.Approved;
 
-                // integ-recalc-self-heal (A4): the dependents' recalculation commits with the final approval.
-                sourceIntent = await recalcOutbox
-                    .TryAddAsync(
-                        finalApproved && sourceTrigger is not null
-                            ? Calculations.RecalcIntents.ForSourceApproval(
-                                documentId, sheetDefId, periodKey, SourceApprovalChange.Approved, userId, approvedOverride.Value)
-                            : null,
-                        innerCt)
-                    .ConfigureAwait(false);
-
                 // ⛔ D-462: відхилення — аркуш знову редагований; черга в базі — постановка тут, останнім оператором.
                 // RS (Q5): збір пише лише в оригінал — повернута копія наздоганяти сирий шар не має чого.
                 if (!approved && sheetCopyId is null)
@@ -267,6 +257,16 @@ public sealed class ApproveSheetHandler(
                         .InsideTransactionAsync(materialization, documentId, sheetDefId, periodKey, innerCt)
                         .ConfigureAwait(false);
                 }
+
+                // integ-recalc-self-heal (A4): the dependents' recalculation commits with the final approval; the last write (see Reopen).
+                sourceIntent = await recalcOutbox
+                    .TryAddAsync(
+                        finalApproved && sourceTrigger is not null
+                            ? Calculations.RecalcIntents.ForSourceApproval(
+                                documentId, sheetDefId, periodKey, SourceApprovalChange.Approved, userId, approvedOverride.Value, clock.UtcNow)
+                            : null,
+                        innerCt)
+                    .ConfigureAwait(false);
             },
             ct).ConfigureAwait(false);
 

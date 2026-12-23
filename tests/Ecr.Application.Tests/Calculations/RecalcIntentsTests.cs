@@ -17,11 +17,11 @@ public sealed class RecalcIntentsTests
     public void Every_part_of_a_source_approval_that_decides_the_work_is_in_its_key()
     {
         static RecalcIntent Of(int? user, ApprovedRecalculationOverride? over)
-            => RecalcIntents.ForSourceApproval(1, 2, 202601, SourceApprovalChange.Approved, user, over);
+            => RecalcIntents.ForSourceApproval(1, 2, 202601, SourceApprovalChange.Approved, user, over, DateTime.UnixEpoch);
 
         RecalcIntent[] different =
         [
-            Of(7, null), Of(8, null), Of(7, new(7, "Act 1")), Of(7, new(7, "Act 2")), Of(7, new(8, "Act 1")),
+            Of(7, null), Of(8, null), Of(7, new(7, "Act 1")), Of(7, new(7, "Act 1", "impact 1")), Of(7, new(7, "Act 1", "impact 2")), Of(7, new(7, "Act 2")), Of(7, new(8, "Act 1")),
             Of(7, new(7, new string('x', 400))), Of(7, new(7, new string('x', 401))),
         ];
         Assert.Equal(different.Length, different.Select(i => i.DedupKey).Distinct().Count());

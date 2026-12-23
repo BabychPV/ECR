@@ -220,7 +220,7 @@ public sealed partial class RecalcOutbox(
                 outcome = await handler.DispatchAsync(row.PayloadJson, token).ConfigureAwait(false);
                 if (outcome.Done)
                 {
-                    await MarkDispatchedAsync(context, id, outcome.ClosedReason, token).ConfigureAwait(false);
+                    await MarkDispatchedAsync(context, id, outcome.ClosedReason ?? outcome.Note, token).ConfigureAwait(false);
                 }
                 else
                 {
@@ -242,6 +242,10 @@ public sealed partial class RecalcOutbox(
             if (outcome?.ClosedReason is { } reason)
             {
                 LogClosed(_logger, id, claimed!.Kind, reason);
+            }
+            else if (outcome?.Note is { } note)
+            {
+                LogNote(_logger, id, claimed!.Kind, note);
             }
 
             return outcome;
@@ -341,6 +345,9 @@ public sealed partial class RecalcOutbox(
     [LoggerMessage(Level = LogLevel.Information,
         Message = "Recalculation intent {IntentId} ({Kind}) closed without a recalculation: {Reason}.")]
     private static partial void LogClosed(ILogger logger, long intentId, string kind, string reason);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Recalculation intent {IntentId} ({Kind}) dispatched, but not as asked: {Note}.")]
+    private static partial void LogNote(ILogger logger, long intentId, string kind, string note);
 
     [LoggerMessage(Level = LogLevel.Warning,
         Message = "Recalculation intent {IntentId} ({Kind}) attempt {Attempts} failed: {Error}. It is retried after a backoff.")]

@@ -279,16 +279,6 @@ public sealed class ReopenDocumentHandler(
             // ✎ B80 (T-B): лише вихід із Approved і лише оригінал; Reopen поданого джерело залежних не міняв.
             reopenedFromApproved = sheetCopyId is null && fromStatus == DocumentStatus.Approved;
 
-            // integ-recalc-self-heal (A4): the dependents' recalculation commits with the reopen.
-            sourceIntent = await recalcOutbox
-                .TryAddAsync(
-                    reopenedFromApproved && sourceTrigger is not null
-                        ? Calculations.RecalcIntents.ForSourceApproval(
-                            documentId, sheetDefId, periodKey, SourceApprovalChange.Reopened, userId, approvedOverride)
-                        : null,
-                    innerCt)
-                .ConfigureAwait(false);
-
             // `BE-11`: перехід і його причина — у журнал тим самим комітом.
             await workflow.AddEventAsync(
                 ApprovalEvent.For(state, fromStatus, ApprovalAction.Reopen, userId, now, reason),
@@ -303,6 +293,17 @@ public sealed class ReopenDocumentHandler(
                     .InsideTransactionAsync(materialization, documentId, sheetDefId, periodKey, innerCt)
                     .ConfigureAwait(false);
             }
+
+            // integ-recalc-self-heal (A4): the dependents' recalculation commits with the reopen. ⛔ The intent is the last write of
+            // every change: all of them take the locks of the job queue first and those of the outbox after.
+            sourceIntent = await recalcOutbox
+                .TryAddAsync(
+                    reopenedFromApproved && sourceTrigger is not null
+                        ? Calculations.RecalcIntents.ForSourceApproval(
+                            documentId, sheetDefId, periodKey, SourceApprovalChange.Reopened, userId, approvedOverride, now)
+                        : null,
+                    innerCt)
+                .ConfigureAwait(false);
         }, ct).ConfigureAwait(false);
 
         if (sheetCopyId is null)

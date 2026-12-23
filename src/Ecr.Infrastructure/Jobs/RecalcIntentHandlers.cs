@@ -1,13 +1,16 @@
 using System.Globalization;
+using System.Text.Json;
 using Ecr.Application.Calculations;
 using Ecr.Application.Documents.VersionMigration;
 using Ecr.Application.Ports;
+using Ecr.Domain.Abstractions;
 using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.Entities.Integration;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 
 namespace Ecr.Infrastructure.Jobs;
@@ -99,9 +102,27 @@ public sealed class DocumentPeriodsIntentHandler(EcrDbContext db, ICalculationTr
 /// project has nothing left to recalculate. A deleted source document wakes its consumers itself
 /// (<see cref="SourceApprovalChangeTrigger.OnSourceDocumentDeletedAsync"/>); without its project the target would be the
 /// consumers of EVERY project.
+/// <para>
+/// ⛔ «Approved dependents too» was confirmed for certain months in a certain state, and an intent may be dispatched much later (a
+/// long failure, a restored backup). The override is used only while the sheet is still approved (or reopened) as it was, the
+/// approved dependents are exactly the confirmed ones and the act is not older than <see cref="OverrideHoursKey"/>. Otherwise the
+/// dependents that are not approved are recalculated, the approved ones stay, and the person is told: in the job and in the
+/// security journal, next to the confirmation.
+/// </para>
 /// </remarks>
-public sealed class SourceApprovalIntentHandler(EcrDbContext db, SourceApprovalChangeTrigger trigger) : IRecalcIntentHandler
+public sealed class SourceApprovalIntentHandler(
+    EcrDbContext db, SourceApprovalChangeTrigger trigger, ISourceImpactAssessor impact, IAuditWriter audit, IClock clock,
+    IConfiguration configuration) : IRecalcIntentHandler
 {
+    /// <summary>Configuration key: hours after the confirmation in which approved dependents may still be recalculated.</summary>
+    public const string OverrideHoursKey = "Jobs:RecalcOutbox:ApprovedOverrideHours";
+
+    /// <summary>Default of <see cref="OverrideHoursKey"/>: a working day and the night after it, enough to repair a failed queue.</summary>
+    public const int DefaultOverrideHours = 24;
+
+    /// <summary>Security journal: approved dependents were asked for and not recalculated.</summary>
+    public const string OverrideDroppedEventType = "SourceImpactOverrideDropped";
+
     /// <inheritdoc />
     public string Kind => RecalcIntents.SourceApproval;
 
@@ -117,10 +138,67 @@ public sealed class SourceApprovalIntentHandler(EcrDbContext db, SourceApprovalC
             return RecalcIntentOutcome.Closed(reason);
         }
 
+        var dropped = p.ApprovedOverride is { } asked ? await WhyDroppedAsync(p, asked, ct).ConfigureAwait(false) : null;
         await trigger
-            .ApplyApprovalChangeAsync(p.DocumentId, p.SheetDefId, p.PeriodKey, p.Change, p.UserId, p.ApprovedOverride, ct)
+            .ApplyApprovalChangeAsync(
+                p.DocumentId, p.SheetDefId, p.PeriodKey, p.Change, p.UserId, dropped is null ? p.ApprovedOverride : null, ct,
+                approvedDropped: dropped is not null)
             .ConfigureAwait(false);
-        return new RecalcIntentOutcome(true);
+        if (dropped is null)
+        {
+            return new RecalcIntentOutcome(true);
+        }
+
+        await audit
+            .WriteSecurityEventAsync(
+                new SecurityEventRecord(
+                    clock.UtcNow,
+                    OverrideDroppedEventType,
+                    TargetUserId: null,
+                    TargetRoleId: null,
+                    JsonSerializer.Serialize(new
+                    {
+                        sourceDocumentId = p.DocumentId,
+                        sheetDefId = p.SheetDefId,
+                        periodKey = p.PeriodKey,
+                        confirmedAt = p.At,
+                        impactHash = p.ApprovedOverride!.ImpactHash,
+                        reason = p.ApprovedOverride.Reason,
+                        why = dropped,
+                    }),
+                    p.UserId,
+                    CorrelationId: null),
+                ct)
+            .ConfigureAwait(false);
+        return new RecalcIntentOutcome(true, Note: $"Approved dependents were left as they are: {dropped}");
+    }
+
+    /// <summary>Why the confirmed override may no longer be used; <c>null</c> - it holds.</summary>
+    private async Task<string?> WhyDroppedAsync(
+        RecalcIntents.SourceApprovalPayload p, ApprovedRecalculationOverride asked, CancellationToken ct)
+    {
+        var hours = int.TryParse(configuration[OverrideHoursKey], NumberStyles.None, CultureInfo.InvariantCulture, out var set) && set > 0
+            ? set
+            : DefaultOverrideHours;
+        if (clock.UtcNow - p.At > TimeSpan.FromHours(hours))
+        {
+            return string.Create(CultureInfo.InvariantCulture, $"more than {hours} hours passed after the confirmation");
+        }
+
+        var status = await db.ApprovalStates.AsNoTracking()
+            .Where(s => s.DocumentId == p.DocumentId && s.SheetDefId == p.SheetDefId && s.PeriodKey == p.PeriodKey && s.SheetCopyId == null)
+            .Select(s => (DocumentStatus?)s.Status)
+            .FirstOrDefaultAsync(ct)
+            .ConfigureAwait(false);
+        if ((status == DocumentStatus.Approved) != (p.Change == SourceApprovalChange.Approved))
+        {
+            return "the source sheet was approved or reopened again after the confirmation";
+        }
+
+        var now = await impact.AssessAsync(p.DocumentId, p.SheetDefId, p.PeriodKey, p.Change, ct).ConfigureAwait(false);
+        return string.Equals(now.Hash, asked.ImpactHash, StringComparison.Ordinal)
+            ? null
+            : "the approved dependents are no longer the ones that were confirmed";
     }
 }
 

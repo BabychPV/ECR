@@ -213,6 +213,6 @@ public static class SourceImpactCheck
                 ct).ConfigureAwait(false);
         }
 
-        return overrideRequested ? new ApprovedRecalculationOverride(userId, reason!) : null;
+        return overrideRequested ? new ApprovedRecalculationOverride(userId, reason!, impact.Hash) : null;
     }
 }

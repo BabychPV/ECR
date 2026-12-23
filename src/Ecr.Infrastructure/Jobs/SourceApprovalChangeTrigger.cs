@@ -68,9 +68,10 @@ public sealed partial class SourceApprovalChangeTrigger(
     /// <param name="userId">Who acted.</param>
     /// <param name="approvedOverride">Admin override; <c>null</c> — none.</param>
     /// <param name="ct">Cancellation token.</param>
+    /// <param name="approvedDropped">The override was asked for and no longer holds: the job tells the person.</param>
     public async Task ApplyApprovalChangeAsync(
         long documentId, int sheetDefId, int periodKey, SourceApprovalChange change, int? userId,
-        ApprovedRecalculationOverride? approvedOverride, CancellationToken ct)
+        ApprovedRecalculationOverride? approvedOverride, CancellationToken ct, bool approvedDropped = false)
     {
         var all = await SourceLinks.LoadAsync(db, ct).ConfigureAwait(false);
         if (all.Count == 0)
@@ -109,7 +110,7 @@ public sealed partial class SourceApprovalChangeTrigger(
             await EnqueueAsync(
                     binding, periodKey / 100, monthly ? periodKey % 100 : null,
                     string.Create(CultureInfo.InvariantCulture, $"{binding.Describe}: {periodKey} {verb}"),
-                    userId, ct, approvedOverride, projectId)
+                    userId, ct, approvedOverride, projectId, approvedDropped)
                 .ConfigureAwait(false);
         }
     }
@@ -252,10 +253,10 @@ public sealed partial class SourceApprovalChangeTrigger(
 
     private Task<string> EnqueueAsync(
         SourceLink binding, int year, int? month, string reason, int? userId, CancellationToken ct,
-        ApprovedRecalculationOverride? approvedOverride = null, int? sourceProjectId = null)
+        ApprovedRecalculationOverride? approvedOverride = null, int? sourceProjectId = null, bool approvedDropped = false)
         => jobs.EnqueueCoalescedAsync<IRegistryImpactRecalculationJob>(
-            binding.Target(year, month, includeApproved: approvedOverride is not null, sourceProjectId),
-            binding.Request(reason, year, month, hop: 0, sourceProjectId, approvedOverride),
+            binding.Target(year, month, includeApproved: approvedOverride is not null, sourceProjectId, approvedDropped),
+            binding.Request(reason, year, month, hop: 0, sourceProjectId, approvedOverride, approvedDropped),
             ct,
             createdByUserId: userId);
 
