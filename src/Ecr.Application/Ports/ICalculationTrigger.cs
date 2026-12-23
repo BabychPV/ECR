@@ -60,11 +60,12 @@ public interface ICalculationTrigger
     /// a constant number of round-trips per batch, not per document.
     /// </summary>
     /// <param name="targets">Pairs; duplicates are merged (the queue would merge them into one job anyway).</param>
+    /// <param name="origins">What caused the recalculation; required, so that a changed setting cannot be forgotten.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>Enqueued jobs by pair; pairs without a job are absent.</returns>
     /// <remarks>The default implementation is one by one (test fakes); the real one is <c>CalculationTrigger</c>.</remarks>
     public async Task<IReadOnlyDictionary<CalculationTarget, string>> RequestManyAsync(
-        IReadOnlyCollection<CalculationTarget> targets, CancellationToken ct)
+        IReadOnlyCollection<CalculationTarget> targets, CascadeOrigins origins, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(targets);
         var queued = new Dictionary<CalculationTarget, string>();
@@ -153,6 +154,22 @@ public interface ICalculationTrigger
         => RequestAsync(documentId, periodKey, ct);
 
     /// <summary>
+    /// integ-recalc-queue: the source document's own recalculation after a PERSON's edit. The job carries that origin to the
+    /// cascade of its consumers, which the queue then treats like a person's work (<see cref="QueueYieldRule"/>).
+    /// </summary>
+    /// <param name="documentId">Document.</param>
+    /// <param name="periodKey">Period.</param>
+    /// <param name="sourceMonths">Months of the edit, as in the overload above; <c>null</c> - the whole period.</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns>As <see cref="RequestAsync(long, PeriodKey, CancellationToken)"/>.</returns>
+    /// <remarks>Default (test fakes) - without the origin.</remarks>
+    public Task<string?> RequestAfterPersonEditAsync(
+        long documentId, PeriodKey periodKey, IReadOnlyCollection<int>? sourceMonths, CancellationToken ct)
+        => sourceMonths is null
+            ? RequestAsync(documentId, periodKey, ct)
+            : RequestAsync(documentId, periodKey, sourceMonths, ct);
+
+    /// <summary>
     /// B63: enqueues a recalculation of a document DEPENDENT on a changed registry or source document (RT-25, HSE400 3b,
     /// FLERT F6) — only approved sheets are skipped, submitted ones are recalculated with a mark for the approver.
     /// </summary>
@@ -221,11 +238,12 @@ public interface ICalculationTrigger
     /// <param name="year">Календарний рік періодів.</param>
     /// <param name="periodKeys">Періоди споживача (ключі <c>yyyyMM</c> року <paramref name="year"/>).</param>
     /// <param name="sourceHop">Ланка ланцюжка джерел (≥ 1).</param>
+    /// <param name="origins">What caused the cascade; required, so that a changed setting cannot be forgotten (review N3).</param>
     /// <param name="ct">Токен скасування.</param>
     /// <returns>Задача і періоди, які вона рахуватиме; без задачі — жоден період не дозволяє запису.</returns>
     /// <remarks>Типова реалізація — поперіодно (фейки тестів).</remarks>
     public async Task<SourceCascadeEnqueued> RequestSourceCascadeAsync(
-        long documentId, int year, IReadOnlyCollection<int> periodKeys, int sourceHop, CancellationToken ct)
+        long documentId, int year, IReadOnlyCollection<int> periodKeys, int sourceHop, CascadeOrigins origins, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(periodKeys);
         string? last = null;
@@ -241,6 +259,7 @@ public interface ICalculationTrigger
 
         return new SourceCascadeEnqueued(last, queued);
     }
+
 }
 
 /// <summary>✎ integ-calc-trigger-batch: пара «документ × період» пакетної постановки (<see cref="ICalculationTrigger.RequestManyAsync"/>).</summary>
@@ -260,3 +279,20 @@ public sealed record SourceCascadeEnqueued(string? JobId, IReadOnlyList<int> Per
 /// <param name="UserId">Who enabled the override.</param>
 /// <param name="Reason">Reason (not empty).</param>
 public sealed record ApprovedRecalculationOverride(int UserId, string Reason);
+
+/// <summary>integ-recalc-queue: what caused a recalculation the system queues; the queue treats them differently.</summary>
+[Flags]
+public enum CascadeOrigins
+{
+    /// <summary>A number of a source document, changed by the system.</summary>
+    System = 0,
+
+    /// <summary>A person's edit of the source: a person waits for the numbers (<see cref="QueueYieldRule"/>).</summary>
+    PersonEdit = 1,
+
+    /// <summary>
+    /// A setting the calculation reads: a published methodology version, another template version of the document, a registry, the
+    /// state of a source. A chain that already runs has read the old one, so it never does this cascade's work.
+    /// </summary>
+    SettingsChanged = 2,
+}

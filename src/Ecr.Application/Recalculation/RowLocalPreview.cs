@@ -43,6 +43,11 @@ public interface IRowLocalPreview
 /// Компонент не з'являвся одразу ні на зміну коду, ні на повернення формули, а чекав фонового перерахунку (на живому 38 с).
 /// Без сховища позначок формула з дозволом не рахується (консервативно, як було).
 /// </para>
+/// <para>
+/// A column kept in another month of the year: the cells read here are the ones of the opened month only, so a formula that
+/// READS such a column is not calculated (it would show a number without that month), and a formula that WRITES one looks for
+/// its manual value at the owner. The page keeps the stored number until the background recalculation.
+/// </para>
 /// </remarks>
 public sealed class RowLocalPreview(
     IMetadataCache metadata,
@@ -51,8 +56,11 @@ public sealed class RowLocalPreview(
     IPeriodStore periods,
     IUnitCatalog unitCatalog,
     IRegistryStore registryStore,
-    IFormulaOverrideStore? formulaOverrides = null) : IRowLocalPreview
+    IFormulaOverrideStore? formulaOverrides = null,
+    IMonthColumnRouter? monthRouter = null) : IRowLocalPreview
 {
+    private static readonly IReadOnlyDictionary<int, int> NoOwners = new Dictionary<int, int>();
+
     /// <inheritdoc />
     public async Task<IReadOnlyList<ComputedCellDto>?> PreviewAsync(
         TableInstanceRef instance, IReadOnlyDictionary<string, long> editedRows, CancellationToken ct)
@@ -72,13 +80,19 @@ public sealed class RowLocalPreview(
             return null;
         }
 
-        var previewable = Previewable(table, index);
+        var previewable = Previewable(table, index, NoOwners);
         if (previewable.Count == 0)
         {
             return null;
         }
 
         var period = new PeriodKey(instance.PeriodKey);
+        var owners = await OwnersAsync(instance, table, period, ct).ConfigureAwait(false);
+        if (owners.Count > 0 && (previewable = Previewable(table, index, owners)).Count == 0)
+        {
+            return null;
+        }
+
         var columns = table.Columns.Where(c => !c.IsDeleted).ToList();
         var rowKeyById = editedRows.ToDictionary(pair => pair.Value, pair => pair.Key);
 
@@ -88,12 +102,10 @@ public sealed class RowLocalPreview(
         var stored = await cellStore.ReadCellsAsync(addresses, ct).ConfigureAwait(false);
 
         // ✎ D-461: позначки ручних значень — лише коли серед формул перегляду є формула з дозволом (одне читання).
-        var manualAddresses = previewable.Where(p => p.Formula.AllowManualOverride)
-            .SelectMany(p => editedRows.Values.Select(rowId => new CellAddress(period, rowId, p.Column.Id)))
-            .ToList();
-        HashSet<CellAddress> manual = manualAddresses.Count == 0 || formulaOverrides is null
-            ? new HashSet<CellAddress>()
-            : (await formulaOverrides.ReadAsync(manualAddresses, ct).ConfigureAwait(false)).Keys.ToHashSet();
+        var manual = await ManualAsync(
+                instance, period, editedRows, [.. previewable.Where(p => p.Formula.AllowManualOverride).Select(p => p.Column.Id)],
+                owners, ct)
+            .ConfigureAwait(false);
 
         var values = new Dictionary<CellKey, ExpressionValue>();
         foreach (var (address, cell) in stored)
@@ -156,7 +168,7 @@ public sealed class RowLocalPreview(
                 var address = new CellAddress(period, rowId, column.Id);
 
                 // ✎ D-461: ручне значення формула не перезаписує й у перегляді; залежні читають його (уже в `values`).
-                if (manual.Contains(address))
+                if (manual.Contains((rowKey, column.Id)))
                 {
                     continue;
                 }
@@ -208,9 +220,51 @@ public sealed class RowLocalPreview(
         return result;
     }
 
+    /// <summary>Column → the month its cells are kept in, for the columns the opened month does not own.</summary>
+    /// <remarks>
+    /// By the template version of the opened month: an older month may be on another version than the project is now. Asked
+    /// only when there is something to show; the calendar has been read by the routing of the save.
+    /// </remarks>
+    private async Task<IReadOnlyDictionary<int, int>> OwnersAsync(
+        TableInstanceRef instance, TableDef table, PeriodKey period, CancellationToken ct)
+    {
+        if (monthRouter is not { Enabled: true } || instance.SheetCopyId is not null || !monthRouter.AppliesToTable(table)
+            || await monthRouter.GetDocumentAsync(instance.DocumentId, period, ct).ConfigureAwait(false) is not { } document)
+        {
+            return NoOwners;
+        }
+
+        var foreign = await monthRouter.ForeignColumnsAsync(document, table, period, ct).ConfigureAwait(false);
+        return foreign.ToDictionary(f => f.Column.Id, f => f.OwnerPeriod.Value);
+    }
+
+    /// <summary>The cells of the edited rows that hold a manual value; one command, or none when no formula allows it.</summary>
+    private async Task<HashSet<(string RowKey, int ColumnDefId)>> ManualAsync(
+        TableInstanceRef instance, PeriodKey period, IReadOnlyDictionary<string, long> editedRows, HashSet<int> columnIds,
+        IReadOnlyDictionary<int, int> owners, CancellationToken ct)
+    {
+        if (columnIds.Count == 0 || formulaOverrides is null)
+        {
+            return [];
+        }
+
+        if (columnIds.Any(owners.ContainsKey))
+        {
+            var marks = await formulaOverrides
+                .ReadRoutedInstanceAsync(instance.TableInstanceId, instance.DocumentId, instance.TableDefId, period, owners, ct)
+                .ConfigureAwait(false);
+            return [.. marks.Select(m => (m.RowKey, m.Mark.ColumnDefId))];
+        }
+
+        var keyById = editedRows.ToDictionary(r => r.Value, r => r.Key);
+        var addresses = editedRows.Values.SelectMany(rowId => columnIds.Select(c => new CellAddress(period, rowId, c))).ToList();
+        return [.. (await formulaOverrides.ReadAsync(addresses, ct).ConfigureAwait(false)).Keys
+            .Select(a => (keyById[a.TableRowId], a.ColumnDefId))];
+    }
+
     /// <summary>Формули колонок таблиці, які безпечно порахувати за одним рядком, у порядку обчислення.</summary>
     private List<(FormulaDef Formula, Ecr.Expressions.Parsing.ParsedExpression Parsed, ColumnDef Column)> Previewable(
-        TableDef table, RecalculationPlanBuilder.SnapshotIndex index)
+        TableDef table, RecalculationPlanBuilder.SnapshotIndex index, IReadOnlyDictionary<int, int> owners)
     {
         var own = index.Formulas.Values.Where(f => f.Table.Id == table.Id).Select(f => f.Formula).ToList();
 
@@ -251,7 +305,7 @@ public sealed class RowLocalPreview(
             }
 
             var reads = new HashSet<int>();
-            if (!CollectReads(parsed.Root, columnsByCode, reads))
+            if (!CollectReads(parsed.Root, columnsByCode, reads) || reads.Any(owners.ContainsKey))
             {
                 continue;
             }

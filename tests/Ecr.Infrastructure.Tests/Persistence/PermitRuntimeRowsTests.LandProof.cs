@@ -89,7 +89,7 @@ public sealed partial class PermitRuntimeRowsTests
         await using var db = scene.Builder.CreateContext();
         var service = new PermitBindingService(
             db, new BulkCellLoader(sql.ConnectionString, 1000), store, types, resolver, snapshots, headers, registries,
-            periods, cells, audit, new TestClock(Now));
+            periods, cells, audit, Substitute.For<IRowChangeAudit>(), Substitute.For<ISheetEditGate>(), new TestClock(Now));
 
         var result = await service.MaterializeAsync(scene.Chain.DocumentId, scene.Chain.PeriodKey, [scene.Chain.TableDefId], default);
         var empty = await service.MaterializeAsync(scene.Chain.DocumentId, scene.Chain.PeriodKey, [], default);

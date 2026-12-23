@@ -95,6 +95,7 @@ public sealed partial class PermitRuntimeRowsTests
         }
 
         await using var direct = scene.NewContext();
+        await using var transaction = await direct.Database.BeginTransactionAsync(); // as on the opening of a sheet
         var service = NewService(direct);
         var (result, seen) = await MeasureAsync(
             () => service.MaterializeAsync(scene.DocumentId, January, [scene.Sheet.Doc.TableDefId], default));

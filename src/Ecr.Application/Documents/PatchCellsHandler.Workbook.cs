@@ -866,7 +866,9 @@ public sealed partial class PatchCellsHandler
         // ✎ D-461: позначки ручних значень — тією самою транзакцією й ПЕРЕД значеннями (див. поштучний шлях).
         foreach (var item in active)
         {
-            await ApplyFormulaOverrideMarksAsync(item.Context, item.Applied!, now, ct).ConfigureAwait(false);
+            await ApplyFormulaOverrideMarksAsync(
+                    item.Context, item.Applied!, routedItems.GetValueOrDefault(item.Id), now, ct)
+                .ConfigureAwait(false);
         }
 
         IReadOnlyDictionary<long, IReadOnlyDictionary<long, string>> written;

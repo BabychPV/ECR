@@ -75,7 +75,7 @@ public sealed class SourceCascadePendingGateQuartzTests(SqlServerFixture sql)
         Assert.False(trigger.CoalescesCascadePeriods);
 
         var enqueued = await trigger.RequestSourceCascadeAsync(
-            w.Consumer.DocumentId, w.Year, [w.Consumer.PeriodKey.Value], 1, CancellationToken.None);
+            w.Consumer.DocumentId, w.Year, [w.Consumer.PeriodKey.Value], 1, CascadeOrigins.System, CancellationToken.None);
         var jobId = enqueued.JobId!;
         Assert.Equal([w.Consumer.PeriodKey.Value], enqueued.Periods);
         Assert.StartsWith(
