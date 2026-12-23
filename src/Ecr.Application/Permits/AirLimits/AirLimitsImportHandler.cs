@@ -172,7 +172,7 @@ public sealed class AirLimitsImportHandler(
         }
 
         var header = await accessor.Data.ReadAsync(tables.Header, [permitId], ct).ConfigureAwait(false);
-        var number = header.TryGetValue(permitId, out var row) ? row.Text("Permit_Number") ?? string.Empty : string.Empty;
+        var number = header.TryGetValue(permitId, out var row) ? tables.PermitNumber(row) ?? string.Empty : string.Empty;
 
         var request = new ImportRequest(
             new ImportScope(permitId.ToString(CultureInfo.InvariantCulture), air.Key()),

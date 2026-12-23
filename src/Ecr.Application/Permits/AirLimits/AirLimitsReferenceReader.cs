@@ -78,7 +78,7 @@ public sealed class AirLimitsReferenceReader(AirLimitsSettingsAccessor accessor)
                     return new RegistryEntryReferenceDto(
                         "permit",
                         g.Key,
-                        permit.Text("Permit_Number") ?? permit.Entry.Code,
+                        tables.PermitNumber(permit) ?? permit.Entry.Code,
                         AirLimitsSchema.TypeCode,
                         permit.Entry.ValidFrom,
                         permit.Entry.ValidTo,

@@ -146,6 +146,25 @@ public sealed class RegistryFieldDef : Entity<int>
     /// </returns>
     public bool IsRequiredFor(int? entryLevelId) => IsRequired && (LevelId is null || LevelId == entryLevelId);
 
+    /// <summary>
+    /// ✎ integ-permit-field-roles (людина 21.12, без зашитих кодів): системна роль поля (<c>permit.number</c>…) — за нею
+    /// застосунок знаходить поле, код якого задають дані. <c>null</c> — звичайне поле. Роль унікальна в межах довідника.
+    /// </summary>
+    public string? SystemRole { get; private set; }
+
+    /// <summary>Призначає системну роль (<c>null</c> — зняти).</summary>
+    /// <param name="role">Роль.</param>
+    /// <exception cref="ArgumentOutOfRangeException">Порожня або довша за 64 символи.</exception>
+    public void AssignSystemRole(string? role)
+    {
+        if (role is not null && (string.IsNullOrWhiteSpace(role) || role.Length > 64))
+        {
+            throw new ArgumentOutOfRangeException(nameof(role), role, "Системна роль поля — 1..64 символи.");
+        }
+
+        SystemRole = role;
+    }
+
     /// <summary>Вказує одиницю значення поля.</summary>
     /// <param name="unitId">Одиниця; <c>null</c> — безрозмірне.</param>
     public void MeasureIn(int? unitId) => UnitId = unitId;

@@ -1,5 +1,6 @@
 // src/Ecr.Application/Permits/PermitInput.cs
 using Ecr.Application.Permits.Dto;
+using Ecr.Domain.Entities.Configuration;
 
 namespace Ecr.Application.Permits;
 
@@ -49,33 +50,50 @@ internal static class PermitInput
         }
     }
 
-    /// <summary>Значення полів шапки за кодами полів реєстру.</summary>
+    /// <summary>Значення полів шапки за кодами полів реєстру; код поля дає роль.</summary>
+    /// <param name="header">Реєстр шапки типу.</param>
     /// <param name="number">Номер.</param>
     /// <param name="location">Розташування.</param>
     /// <param name="issueDate">Дата видачі.</param>
     /// <param name="actualEnd">Фактична дата закінчення.</param>
     /// <param name="flags">Прапорці звітних форм.</param>
     /// <param name="clearEmpty"><c>true</c> - порожнє очищає поле (зміна); <c>false</c> - порожнє не пишеться (створення).</param>
+    /// <exception cref="Errors.BusinessRuleException"><c>ECR-PRM-0422 headerRoleMissing</c>: значенню немає куди записатися.</exception>
     internal static Dictionary<string, object?> HeaderValues(
-        string number, string? location, DateOnly? issueDate, DateOnly? actualEnd, PermitReportingFlags? flags, bool clearEmpty)
+        RegistryDef header, string number, string? location, DateOnly? issueDate, DateOnly? actualEnd, PermitReportingFlags? flags,
+        bool clearEmpty)
     {
-        var values = new Dictionary<string, object?> { ["Permit_Number"] = number };
+        var roles = PermitHeaderRoles.Of(header);
+        var values = new Dictionary<string, object?> { [roles.CodeToWrite(PermitFieldRoles.Number)] = number };
 
-        void Put(string code, object? value)
+        void Put(string role, object? value)
         {
-            if (value is not null || clearEmpty)
+            if (value is not null)
             {
-                values[code] = value;
+                values[roles.CodeToWrite(role)] = value;
+            }
+            else if (clearEmpty && roles.Find(role) is { } field)
+            {
+                values[field.Code] = null;
             }
         }
 
-        Put("Location", location);
-        Put("Issue_Date", issueDate);
-        Put("Actual_End_Date", actualEnd);
-        values["Form_300"] = flags?.Form300 ?? false;
-        values["Form_301"] = flags?.Form301 ?? false;
-        values["Form_302"] = flags?.Form302 ?? false;
-        values["TOx"] = flags?.Tox ?? false;
+        // Знятий прапорець без поля - це «поля немає», а не втрачене значення; ввімкнений без поля - відмова.
+        void PutFlag(string role, bool value)
+        {
+            if (value || roles.Find(role) is not null)
+            {
+                values[roles.CodeToWrite(role)] = value;
+            }
+        }
+
+        Put(PermitFieldRoles.Location, location);
+        Put(PermitFieldRoles.IssueDate, issueDate);
+        Put(PermitFieldRoles.ActualEnd, actualEnd);
+        PutFlag(PermitFieldRoles.Form300, flags?.Form300 ?? false);
+        PutFlag(PermitFieldRoles.Form301, flags?.Form301 ?? false);
+        PutFlag(PermitFieldRoles.Form302, flags?.Form302 ?? false);
+        PutFlag(PermitFieldRoles.Tox, flags?.Tox ?? false);
         return values;
     }
 }

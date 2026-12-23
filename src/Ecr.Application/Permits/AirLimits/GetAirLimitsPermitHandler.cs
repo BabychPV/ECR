@@ -33,8 +33,8 @@ public sealed class GetAirLimitsPermitHandler(
 
         var data = accessor.Data;
         var tables = await data.TablesAsync(ct).ConfigureAwait(false);
-        var number = (await data.ReadAsync(tables.Header, [permitId], ct).ConfigureAwait(false)).GetValueOrDefault(permitId)?.Text("Permit_Number")
-                     ?? entry.Code;
+        var header = (await data.ReadAsync(tables.Header, [permitId], ct).ConfigureAwait(false)).GetValueOrDefault(permitId);
+        var number = (header is null ? null : tables.PermitNumber(header)) ?? entry.Code;
 
         var sourceIds = await data.EntriesPointingAtAsync(tables.Sources, PermitHeaderFields.PermitFieldCode, [permitId], ct).ConfigureAwait(false);
         var sources = await data.ReadAsync(tables.Sources, sourceIds, ct).ConfigureAwait(false);

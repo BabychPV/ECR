@@ -1,5 +1,7 @@
 // tests/Ecr.Infrastructure.Tests/Persistence/PermitFieldRoleTests.cs
 using Ecr.Application.Common;
+using Ecr.Application.Errors;
+using Ecr.Application.Permits;
 using Ecr.Application.Permits.Bindings;
 using Ecr.Application.Permits.Dto;
 using Ecr.Domain.Entities.Configuration;
@@ -109,6 +111,42 @@ public sealed class PermitFieldRoleTests(SqlServerFixture sql)
 
         var shown = await read.Get.HandleAsync(TypeCode, default);
         Assert.Equal(OtherCodes, shown.HeaderFields.Select(f => f.Code));
+    }
+
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task Value_without_a_field_of_its_role_is_refused_and_publishing_again_gives_the_role_back()
+    {
+        await using var h = await PermitHarness.CreateAsync(sql, PermitHarness.EverythingWithData);
+        await PermitFixtures.PublishTypeAsync(h, TypeCode);
+        await using (var db = sql.CreateContext())
+        {
+            await db.Database.ExecuteSqlAsync($"""
+                UPDATE f SET f.SystemRole = NULL
+                  FROM cfg.RegistryFieldDef AS f JOIN cfg.PermitTypeDef AS t ON t.HeaderRegistryDefId = f.RegistryDefId
+                 WHERE t.Code = {TypeCode} AND f.SystemRole = {PermitFieldRoles.Location}
+                """);
+        }
+
+        await using var refused = await h.NextRequestAsync();
+        var error = await Assert.ThrowsAsync<BusinessRuleException>(() => refused.CreatePermit.HandleAsync(
+            new CreatePermitRequest(TypeCode, "R-1", "North", null, From, To, null), default));
+        Assert.Equal("err.ECR-PRM-0422.headerRoleMissing", error.Details!["messageKey"]);
+        Assert.Equal((PermitFieldRoles.Location, $"PRM_{TypeCode}"), (error.Details["role"], error.Details["registryCode"]));
+
+        // Nothing to lose - nothing to refuse.
+        await using var empty = await h.NextRequestAsync();
+        Assert.Null((await empty.CreatePermit.HandleAsync(new CreatePermitRequest(TypeCode, "R-2", null, null, From, To, null), default)).Location);
+
+        await using var open = await h.NextRequestAsync();
+        var draft = await open.OpenVersion.HandleAsync(TypeCode, default);
+        await using var publish = await h.NextRequestAsync();
+        await publish.Publish.HandleAsync(TypeCode, new PublishPermitTypeRequest("give the role back to the field", draft.RowVersion), default);
+
+        await using var create = await h.NextRequestAsync();
+        Assert.Equal("North", (await create.CreatePermit.HandleAsync(
+            new CreatePermitRequest(TypeCode, "R-3", "North", null, From, To, null), default)).Location);
     }
 
     /// <summary>Publishes the usual test type, then renames every header field to a code unknown to the application.</summary>

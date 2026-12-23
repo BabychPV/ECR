@@ -8,16 +8,13 @@ namespace Ecr.Application.Permits.Bindings;
 /// ⚠ РОБОЧЕ ПРИПУЩЕННЯ (FEATURE-PERMITS R6, підтвердження замовника — до PM-10). Шляху документ → об'єкт у моделі
 /// немає: <c>Document</c> має лише <c>ProjectId</c> і <c>BusinessKey</c>. Тому об'єкт документа - це поле шапки версії
 /// шаблону з КОНСТАНТНИМ кодом <see cref="HeaderFieldCode"/> (<c>String</c> або <c>Lookup</c>), а дозвіл знаходиться
-/// порівнянням його значення (для <c>Lookup</c> - назви обраного запису) з полем <c>Location</c> шапки дозволу без
+/// порівнянням його значення (для <c>Lookup</c> - назви обраного запису) з полем шапки дозволу, що має роль <see cref="PermitFieldRoles.Location"/>, без
 /// урахування регістру. Код живе тільки тут: зміна рішення про об'єкт - це правка одного рядка.
 /// </remarks>
 public static class PermitBindingFacility
 {
     /// <summary>Код поля шапки шаблону, що називає об'єкт документа.</summary>
     public const string HeaderFieldCode = "Facility";
-
-    /// <summary>Код поля шапки дозволу, з яким порівнюється об'єкт.</summary>
-    public const string PermitLocationFieldCode = "Location";
 
     /// <summary>Чи збігаються назви об'єкта документа й розташування дозволу (без регістру, з обрізанням пробілів).</summary>
     /// <param name="facility">Об'єкт документа.</param>

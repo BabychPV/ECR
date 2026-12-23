@@ -1,5 +1,6 @@
 // src/Ecr.Application/Permits/PermitHeaderFields.cs
 using Ecr.Application.Permits.Dto;
+using Ecr.Domain.Entities.Configuration;
 
 namespace Ecr.Application.Permits;
 
@@ -21,18 +22,47 @@ public static class PermitHeaderFields
     /// <summary>Група прапорців звітних форм.</summary>
     public const string ReportingGroup = "Reporting_forms";
 
-    /// <summary>Усі поля шапки в порядку показу.</summary>
-    public static IReadOnlyList<PermitTypeColumnDto> All { get; } =
+    /// <summary>
+    /// З чим система СТВОРЮЄ шапку нового типу: роль поля і його перший опис. ⛔ Коди тут — лише для створення: далі поле
+    /// знаходять за роллю (<see cref="PermitHeaderRoles"/>), і тип може мати будь-які коди.
+    /// </summary>
+    private static readonly IReadOnlyList<(string Role, PermitTypeColumnDto Field)> Defaults =
     [
-        Field("Permit_Number", "Permit number", "Номер разрешения", "String", required: true, key: true, 1),
-        Field("Location", "Location", "Расположение", "String", required: false, key: false, 2),
-        Field("Issue_Date", "Issue date", "Дата выдачи", "Date", required: false, key: false, 3),
-        Field("Actual_End_Date", "Actual end date", "Фактическая дата окончания", "Date", required: false, key: false, 4),
-        Field("Form_300", "Reported in form 300", "Входит в форму 300", "Bool", false, false, 5, ReportingGroup),
-        Field("Form_301", "Reported in form 301", "Входит в форму 301", "Bool", false, false, 6, ReportingGroup),
-        Field("Form_302", "Reported in form 302", "Входит в форму 302", "Bool", false, false, 7, ReportingGroup),
-        Field("TOx", "Reported in TOx", "Входит в TOx", "Bool", false, false, 8, ReportingGroup),
+        (PermitFieldRoles.Number, Field("Permit_Number", "Permit number", "Номер разрешения", "String", required: true, key: true, 1)),
+        (PermitFieldRoles.Location, Field("Location", "Location", "Расположение", "String", required: false, key: false, 2)),
+        (PermitFieldRoles.IssueDate, Field("Issue_Date", "Issue date", "Дата выдачи", "Date", required: false, key: false, 3)),
+        (PermitFieldRoles.ActualEnd, Field("Actual_End_Date", "Actual end date", "Фактическая дата окончания", "Date", required: false, key: false, 4)),
+        (PermitFieldRoles.Form300, Field("Form_300", "Reported in form 300", "Входит в форму 300", "Bool", false, false, 5, ReportingGroup)),
+        (PermitFieldRoles.Form301, Field("Form_301", "Reported in form 301", "Входит в форму 301", "Bool", false, false, 6, ReportingGroup)),
+        (PermitFieldRoles.Form302, Field("Form_302", "Reported in form 302", "Входит в форму 302", "Bool", false, false, 7, ReportingGroup)),
+        (PermitFieldRoles.Tox, Field("TOx", "Reported in TOx", "Входит в TOx", "Bool", false, false, 8, ReportingGroup)),
     ];
+
+    /// <summary>Поля шапки типу в порядку показу: код — той, що поле має в типі; без поля з роллю — код створення.</summary>
+    /// <param name="header">Реєстр шапки; <c>null</c> чи без полів — тип ще не публікували.</param>
+    public static IReadOnlyList<PermitTypeColumnDto> For(RegistryDef? header)
+    {
+        var roles = header is null ? null : PermitHeaderRoles.Of(header);
+        return [.. Defaults.Select(d => roles?.Find(d.Role) is { } field ? d.Field with { Code = field.Code } : d.Field)];
+    }
+
+    /// <summary>
+    /// Дає роль кожному полю, яке публікація щойно створила (або яке лишилося без ролі, хоч має код створення).
+    /// Роль, яку вже має інше поле, не переноситься.
+    /// </summary>
+    /// <param name="header">Реєстр шапки після збереження опису.</param>
+    internal static void AssignRoles(RegistryDef header)
+    {
+        var roles = PermitHeaderRoles.Of(header);
+        foreach (var (role, field) in Defaults)
+        {
+            if (roles.Find(role) is null
+                && header.Fields.FirstOrDefault(f => f.SystemRole is null && string.Equals(f.Code, field.Code, StringComparison.Ordinal)) is { } target)
+            {
+                target.AssignSystemRole(role);
+            }
+        }
+    }
 
     /// <summary>Код реєстру шапки типу.</summary>
     /// <param name="typeCode">Код типу.</param>

@@ -252,7 +252,7 @@ public sealed class AirLimitsImportTarget(
                 continue;
             }
 
-            var label = permits.TryGetValue(owner, out var permit) ? permit.Text("Permit_Number") : null;
+            var label = permits.TryGetValue(owner, out var permit) ? tables.PermitNumber(permit) : null;
             var scope = mine && (!air.Holds(row) || naeCode.StartsWith('#')) ? ScopeLabel(row) : null;
 
             var values = new Dictionary<string, object?>(StringComparer.Ordinal) { ["naeCode"] = naeCode };

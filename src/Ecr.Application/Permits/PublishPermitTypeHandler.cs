@@ -204,18 +204,21 @@ public sealed class PublishPermitTypeHandler(
         PermitTypeDef type, RegistryDef header, PermitTypeContent content, string reason, int userId,
         Security.AccessProfile profile, Dictionary<int, PermitFieldMeta> metas, CancellationToken ct)
     {
-        var fields = PermitHeaderFields.All
+        // Поля з роллю лишаються зі своїми кодами; решта створюється з кодами за замовчуванням.
+        var columns = PermitHeaderFields.For(header);
+        var fields = columns
             .Select(f => new RegistryFieldSaveDto(
                 IdOf(header, f.Code), f.Code, Localized(f.NameL10n), f.DataType, f.Order, f.Required, f.Key, null, null))
             .ToList();
 
-        var keyDtos = await KeysAsync(header, [PermitHeaderFields.All[0].Code], ct).ConfigureAwait(false);
+        var keyDtos = await KeysAsync(header, [.. columns.Where(c => c.Key).Select(c => c.Code)], ct).ConfigureAwait(false);
         var rules = await RulesAsync(header, content.Rules, ct).ConfigureAwait(false);
 
         await apply.ApplyAsync(header, new SaveRegistryDefinitionDto(fields, rules, reason, keyDtos), "PublishPermitType", userId, profile, ct)
             .ConfigureAwait(false);
 
-        UpsertMetas(type, header, PermitHeaderFields.All, metas, listIds: new Dictionary<string, int>(), siblingDefs: null);
+        PermitHeaderFields.AssignRoles(header);
+        UpsertMetas(type, header, columns, metas, listIds: new Dictionary<string, int>(), siblingDefs: null);
     }
 
     private async Task ApplyTableAsync(

@@ -16,7 +16,8 @@ internal static class PermitTypeAssembler
     /// <summary>Повне визначення: чернетка, якщо вона є, інакше опубліковане.</summary>
     /// <param name="type">Тип.</param>
     /// <param name="content">Показаний склад.</param>
-    internal static PermitTypeDto ToDto(PermitTypeDef type, PermitTypeContent content)
+    /// <param name="header">Реєстр шапки (коди її полів); <c>null</c> - відповідь на запис, коди за замовчуванням.</param>
+    internal static PermitTypeDto ToDto(PermitTypeDef type, PermitTypeContent content, RegistryDef? header = null)
     {
         ArgumentNullException.ThrowIfNull(type);
         ArgumentNullException.ThrowIfNull(content);
@@ -35,7 +36,7 @@ internal static class PermitTypeAssembler
             draftVersion,
             type.HasDraft,
             Convert.ToBase64String(type.RowVersion),
-            PermitHeaderFields.All,
+            PermitHeaderFields.For(header),
             content.Tables,
             content.Rules,
             type.PublishedAt,
@@ -217,7 +218,8 @@ public sealed class GetPermitTypeHandler(
 
         var content = await PermitTypeAssembler
             .ShownAsync(type, new PermitTypeReader(registries, permits), ct).ConfigureAwait(false);
+        var header = await registries.FindDefinitionByIdAsync(type.HeaderRegistryDefId, ct).ConfigureAwait(false);
 
-        return PermitTypeAssembler.ToDto(type, content);
+        return PermitTypeAssembler.ToDto(type, content, header);
     }
 }

@@ -66,6 +66,14 @@ internal sealed class AirTables
     /// <summary>Substance registry; <c>null</c> when it does not exist.</summary>
     public RegistryDef? SubstanceRegistry { get; init; }
 
+    /// <summary>Permit number of a header row (field of role <see cref="PermitFieldRoles.Number"/>); <c>null</c> - empty.</summary>
+    /// <param name="permit">Row of <see cref="Header"/>.</param>
+    public string? PermitNumber(AirRow permit)
+    {
+        ArgumentNullException.ThrowIfNull(permit);
+        return PermitHeaderRoles.Of(Header).Find(PermitFieldRoles.Number) is { } field ? permit.Text(field.Code) : null;
+    }
+
     /// <summary>Id of a field by code.</summary>
     public static int Field(RegistryDef def, string code)
         => def.Fields.FirstOrDefault(f => string.Equals(f.Code, code, StringComparison.OrdinalIgnoreCase))?.Id

@@ -64,6 +64,20 @@ internal static class PermitErrors
             "Номер дозволу обов'язковий.",
             new Dictionary<string, object?> { ["messageKey"] = "err.ECR-PRM-0422.numberRequired" });
 
+    /// <summary><c>422 ECR-PRM-0422 headerRoleMissing</c>: жодне поле шапки не має ролі, у яку треба записати значення.</summary>
+    /// <param name="registryCode">Реєстр шапки типу.</param>
+    /// <param name="role">Роль (<see cref="PermitFieldRoles"/>).</param>
+    internal static BusinessRuleException HeaderRoleMissing(string registryCode, string role)
+        => new(
+            ErrorCodes.PermitTypeInvalid,
+            $"Шапка дозволів «{registryCode}» не має поля з роллю «{role}».",
+            new Dictionary<string, object?>
+            {
+                ["messageKey"] = "err.ECR-PRM-0422.headerRoleMissing",
+                ["registryCode"] = registryCode,
+                ["role"] = role,
+            });
+
     /// <summary><c>422 ECR-PRM-0422 numberTooLong</c>.</summary>
     /// <param name="max">Найбільша довжина.</param>
     internal static BusinessRuleException NumberTooLong(int max)
