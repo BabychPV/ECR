@@ -2313,11 +2313,16 @@ public sealed class MigrateDocumentVersionHandler(
         }
 
         var bindings = await store.ListBindingsAsync(source.Id, target.Id, ct).ConfigureAwait(false);
-        var otherBindings = VersionMigrationBindings.ChangedColumns(bindings, plan.Columns);   // ⚠ R4 part 2 removes this call
+        var otherBindings = VersionMigrationBindings.ChangedColumns(bindings, plan.Columns);
+
+        // The next calculation of the first month writes the result of another binding, and every formula that reads the column: the same
+        // as a changed formula. Only the shared columns, a column of a month keeps its month.
+        var shared = to.Sheets.SelectMany(s => s.Tables).SelectMany(t => t.Columns).Where(c => !c.IsMonthColumn).Select(c => c.Id).ToHashSet();
         plan = plan with
         {
             SharedFormulaColumnIds = plan.SharedFormulaColumnIds
-                .Concat(VersionMigrationBindings.AddedColumns(bindings, plan.Columns, to, [.. plan.Tables.Values])).ToHashSet(),
+                .Concat(VersionMigrationBindings.AddedColumns(bindings, plan.Columns, to, [.. plan.Tables.Values]))
+                .Concat(otherBindings.Where(shared.Contains)).ToHashSet(),
         };
 
         // The graph is needed only where the recalculation or the first month can change a shared value.

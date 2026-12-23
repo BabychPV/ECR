@@ -215,8 +215,9 @@ internal readonly record struct LockedMonth(long DocumentId, int SheetDefId, lon
 /// through the binding of the version, so another set changes it without any recalculation, in every layout.
 /// </summary>
 /// <remarks>
-/// ⚠ R4 part 2 removes this class with its only call: from then on an approved month reads the bindings it was approved with
-/// (<c>cfg.ApprovedBindingSet</c>), and a move may change the live ones.
+/// ⚠ After R4 part 2 an approved month reads the bindings it was approved with (<c>cfg.ApprovedBindingSet</c>), so a column bound
+/// otherwise no longer refuses by itself: only the argument <c>bindingColumns</c> of <see cref="LockedMonthChanges.Find"/> goes. The
+/// formulas that read the column are stored in the first month and still change: the rest of this class stays.
 /// </remarks>
 internal static class VersionMigrationBindings
 {
