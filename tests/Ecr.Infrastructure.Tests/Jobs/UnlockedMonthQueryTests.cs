@@ -109,10 +109,13 @@ public sealed class UnlockedMonthQueryTests(SqlServerFixture sql)
         Assert.Equal(runs, found);
         Console.WriteLine(FormattableString.Invariant($"MONTHS {hint}, months {months}: {rows} rows and {reads} pages for {runs} runs, at most {most} rows in one step ({step})"));
 
-        // Twice, because the runs of a document and those of the whole project are two branches; a lookup is a few pages.
-        Assert.InRange(rows, runs, 3 * runs);
+        // Twice, because the runs of a document and those of the whole project are two branches; a lookup is a few pages. A plan that
+        // knows no values may scan the whole table, with the runs of other tests - also at most twice.
+        await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
+        var stored = hint == "RECOMPILE" ? runs : await db.CalculationRuns.CountAsync();
+        Assert.InRange(rows, runs, 3 * stored);
         Assert.True(reads <= 12 * runs, $"{reads} pages for {runs} runs");
-        Assert.True(most <= 3 * runs, $"{step}: {most} rows for {runs} runs");
+        Assert.True(most <= 3 * stored, $"{step}: {most} rows for {runs} runs");
     }
 
     /// <summary>
