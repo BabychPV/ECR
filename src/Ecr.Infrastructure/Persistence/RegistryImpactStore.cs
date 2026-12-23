@@ -49,7 +49,15 @@ public sealed class RegistryImpactStore(
         }
 
         var inWindow = await InWindowAsync(ct).ConfigureAwait(false) ?? [];
-        return await QueryAsync(registryDefId, Visible(projectIds), limit, ct, inWindow: inWindow, exceptApproved: true).ConfigureAwait(false);
+        var rows = await QueryAsync(registryDefId, Visible(projectIds), ct, inWindow: inWindow).ConfigureAwait(false);
+
+        // The months with every sheet approved go BEFORE the limit: nobody recalculates them, and closed months are mostly approved, so
+        // they would fill the list. The rows are read without a limit for that; sorting them costs the same with and without it.
+        var approved = await FullyApprovedMonths
+            .FindAsync(db, [.. rows.Select(r => (r.DocumentId, r.PeriodKey)).Distinct()], ct)
+            .ConfigureAwait(false);
+        var offered = rows.Where(r => !approved.Contains((r.DocumentId, r.PeriodKey)));
+        return [.. limit is { } top ? offered.Take(top) : offered];
     }
 
     /// <inheritdoc />
@@ -74,7 +82,7 @@ public sealed class RegistryImpactStore(
 
         var ids = documentIds.Distinct().ToList();
         return QueryAsync(
-            registryDefId, db.Documents.AsNoTracking().Where(d => ids.Contains(d.Id)), limit: null, ct, anyState: true);
+            registryDefId, db.Documents.AsNoTracking().Where(d => ids.Contains(d.Id)), ct, anyState: true);
     }
 
     /// <inheritdoc />
@@ -84,7 +92,7 @@ public sealed class RegistryImpactStore(
     /// (<c>GasCompositionRules.RequireUnlocked</c>), so no closed month can be out of date because of it.
     /// </remarks>
     public Task<IReadOnlyList<RegistryImpactRow>> ListImpactedForYearAsync(int registryDefId, int year, CancellationToken ct)
-        => QueryAsync(registryDefId, db.Documents.AsNoTracking(), limit: null, ct, (year * 100, (year * 100) + 99));
+        => QueryAsync(registryDefId, db.Documents.AsNoTracking(), ct, (year * 100, (year * 100) + 99));
 
     /// <inheritdoc />
     /// <remarks>
@@ -126,31 +134,56 @@ public sealed class RegistryImpactStore(
         var windowed = inWindow ?? [];
         var knowsNow = clock is not null;
         var now = clock?.UtcNow ?? default;
-        var rows = await (
-                from instance in db.TableInstances.AsNoTracking()
-                where instance.SheetCopyId == null
-                      && instance.PeriodKeyValue >= firstPeriod && instance.PeriodKeyValue <= lastPeriod
-                join d in db.Documents.AsNoTracking() on instance.DocumentId equals d.Id
-                join project in db.Projects.AsNoTracking() on d.ProjectId equals project.Id
-                join period in db.Periods.AsNoTracking()
-                    on new { d.ProjectId, PeriodKey = instance.PeriodKeyValue }
-                    equals new { period.ProjectId, PeriodKey = period.PeriodKeyValue }
-                where period.State != PeriodState.Closed || everyClosed || windowed.Contains(d.ProjectId)
-                      || (knowsNow && db.DocumentPeriodReopens.Any(x => x.DocumentId == d.Id && x.PeriodKeyValue == instance.PeriodKeyValue
-                                                                        && x.ClosedAt == null && x.OpenUntil > now))
-                let versionId = d.TemplateId == null
-                    ? EcrDbContext.VersionOf(d.ProjectId, instance.PeriodKeyValue)
-                    : EcrDbContext.TemplateVersionOf(d.ProjectId, d.TemplateId.Value, instance.PeriodKeyValue)
+        // The version function once per project, template and month: in a query over the table instances it was called for each of them,
+        // with closed months counted for a whole year of tables.
+        var groups = await (
+                from pair in db.Documents.AsNoTracking().Select(d => new { d.ProjectId, d.TemplateId }).Distinct()
+                join project in db.Projects.AsNoTracking() on pair.ProjectId equals project.Id
+                join period in db.Periods.AsNoTracking() on pair.ProjectId equals period.ProjectId
+                where period.PeriodKeyValue >= firstPeriod && period.PeriodKeyValue <= lastPeriod
+                      && (period.State != PeriodState.Closed || everyClosed || windowed.Contains(pair.ProjectId)
+                          || (knowsNow && db.DocumentPeriodReopens.Any(x => x.PeriodKeyValue == period.PeriodKeyValue && x.ClosedAt == null
+                                                                            && x.OpenUntil > now
+                                                                            && db.Documents.Any(o => o.Id == x.DocumentId && o.ProjectId == pair.ProjectId))))
+                let versionId = pair.TemplateId == null
+                    ? EcrDbContext.VersionOf(pair.ProjectId, period.PeriodKeyValue)
+                    : EcrDbContext.TemplateVersionOf(pair.ProjectId, pair.TemplateId.Value, period.PeriodKeyValue)
                 where db.TemplateVersions.Any(v => consumers.Contains(v.TemplateId) && v.Id == versionId)
                 select new
                 {
-                    d.Id, d.BusinessKey, d.ProjectId, PeriodKey = instance.PeriodKeyValue, period.State, project.PeriodKind,
-                    VersionId = versionId,
+                    pair.ProjectId, pair.TemplateId, PeriodKey = period.PeriodKeyValue, period.State, project.PeriodKind, VersionId = versionId,
                 })
-            .Distinct()
-            .OrderBy(r => r.Id).ThenBy(r => r.PeriodKey)
             .ToListAsync(ct)
             .ConfigureAwait(false);
+        if (groups.Count == 0)
+        {
+            return [];
+        }
+
+        var projectIds = groups.Select(g => g.ProjectId).Distinct().ToList();
+        var periodKeys = groups.Select(g => g.PeriodKey).Distinct().ToList();
+        var months = await (
+                from d in db.Documents.AsNoTracking()
+                where projectIds.Contains(d.ProjectId)
+                join period in db.Periods.AsNoTracking() on d.ProjectId equals period.ProjectId
+                where periodKeys.Contains(period.PeriodKeyValue)
+                      && (period.State != PeriodState.Closed || everyClosed || windowed.Contains(d.ProjectId)
+                          || (knowsNow && db.DocumentPeriodReopens.Any(x => x.DocumentId == d.Id && x.PeriodKeyValue == period.PeriodKeyValue
+                                                                            && x.ClosedAt == null && x.OpenUntil > now)))
+                      && db.TableInstances.Any(i => i.PeriodKeyValue == period.PeriodKeyValue && i.DocumentId == d.Id && i.SheetCopyId == null)
+                select new { d.Id, d.BusinessKey, d.ProjectId, d.TemplateId, PeriodKey = period.PeriodKeyValue })
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        var groupOf = groups.ToDictionary(g => (g.ProjectId, g.TemplateId, g.PeriodKey));
+        var rows = months
+            .Where(m => groupOf.ContainsKey((m.ProjectId, m.TemplateId, m.PeriodKey)))
+            .Select(m => (Month: m, Group: groupOf[(m.ProjectId, m.TemplateId, m.PeriodKey)]))
+            .Select(m => new
+            {
+                m.Month.Id, m.Month.BusinessKey, m.Month.ProjectId, m.Month.PeriodKey, m.Group.State, m.Group.PeriodKind, m.Group.VersionId,
+            })
+            .OrderBy(r => r.Id).ThenBy(r => r.PeriodKey)
+            .ToList();
 
         // ✎ PERF-06b (D-572): ребро «комірка періоду-власника місяця» — у місячному проєкті лише період (рік, m), якщо він є в
         // календарі проєкту (будь-який стан: закритий власник не рахується, а інші періоди цю комірку не рахують). Без
@@ -236,7 +269,6 @@ public sealed class RegistryImpactStore(
     /// <summary>Спільне тіло вибірок: документи — з <paramref name="documents"/>.</summary>
     /// <param name="registryDefId">Довідник.</param>
     /// <param name="documents">Документи, серед яких шукати.</param>
-    /// <param name="limit">Стеля рядків; <c>null</c> — без стелі (межа — сам <paramref name="documents"/>).</param>
     /// <param name="ct">Токен скасування.</param>
     /// <param name="sourcePeriods">
     /// Зміна документа-джерела (HSE400 3b): межі ключів періодів результатів (включно), без умови
@@ -244,16 +276,13 @@ public sealed class RegistryImpactStore(
     /// </param>
     /// <param name="anyState">Periods of every state: the caller applies the rule itself.</param>
     /// <param name="inWindow">Projects whose closed months may be recalculated.</param>
-    /// <param name="exceptApproved">Without the months in which every sheet is approved: nobody would recalculate them.</param>
     private async Task<IReadOnlyList<RegistryImpactRow>> QueryAsync(
         int registryDefId,
         IQueryable<Ecr.Domain.Entities.Documents.Document> documents,
-        int? limit,
         CancellationToken ct,
         (int From, int To)? sourcePeriods = null,
         bool anyState = false,
-        IReadOnlyList<int>? inWindow = null,
-        bool exceptApproved = false)
+        IReadOnlyList<int>? inWindow = null)
     {
         var anyRun = sourcePeriods is not null;
         var changedAt = anyRun
@@ -305,27 +334,9 @@ public sealed class RegistryImpactStore(
                 MethodologyCode = methodology.Code,
             };
 
-        if (exceptApproved)
-        {
-            // Every sheet of the document in the period is approved: the composition rule of WorkflowStore.AllSheetsApprovedAsync; a
-            // document without a composition - every state it has is approved (CalculationTrigger.AllApproved).
-            var composition = ApprovalSheetScope.InScope(db);
-            query = query
-                .Where(r => !db.ApprovalStates.Any(a => a.DocumentId == r.Id && a.PeriodKey == r.PeriodKey && a.Status == DocumentStatus.Approved)
-                            || composition.Any(s => s.DocumentId == r.Id && PeriodSheetRule.StateOf(s, r.PeriodKey) != null
-                                && !db.ApprovalStates.Any(a => a.DocumentId == r.Id && a.PeriodKey == r.PeriodKey
-                                    && a.SheetDefId == PeriodSheetRule.StateOf(s, r.PeriodKey) && a.Status == DocumentStatus.Approved
-                                    && ((s.CopyOfId == null && a.SheetCopyId == null) || a.SheetCopyId == s.Id)))
-                            || (!composition.Any(s => s.DocumentId == r.Id && PeriodSheetRule.StateOf(s, r.PeriodKey) != null)
-                                && db.ApprovalStates.Any(a => a.DocumentId == r.Id && a.PeriodKey == r.PeriodKey && a.Status != DocumentStatus.Approved)))
-                .Expand(db);
-        }
-
-        var ordered = query
+        var rows = await query
             .Distinct()
-            .OrderBy(r => r.Id).ThenBy(r => r.PeriodKey).ThenBy(r => r.MethodologyCode);
-
-        var rows = await (limit is { } top ? ordered.Take(top) : ordered)
+            .OrderBy(r => r.Id).ThenBy(r => r.PeriodKey).ThenBy(r => r.MethodologyCode)
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
