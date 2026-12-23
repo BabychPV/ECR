@@ -242,10 +242,12 @@ public sealed class GetValidationResultHandler(
         // ⛔ S6 (ФВ-6.6): підсумок збережено цілком (його читає подання), а
         // читачеві віддаються лише повідомлення про таблиці й колонки, які він
         // бачить — той самий фільтр, що й у `ValidateDocumentHandler`.
-        var anyPeriod = stored.Count == 0 ? null : await access.ReadScopeAsync(profile, documentId, ct).ConfigureAwait(false);
-        var readable = anyPeriod is null
+        var readable = stored.Count == 0
             ? null
-            : await MonthOwnerReadScope.InPeriodAsync(monthRouter, metadata, documentId, periodKey, anyPeriod, ct).ConfigureAwait(false);
+            : await MonthOwnerReadScope.InPeriodAsync(
+                    monthRouter, metadata, documentId, periodKey,
+                    await access.ReadScopeAsync(profile, documentId, ct).ConfigureAwait(false), ct)
+                .ConfigureAwait(false);
         // ⛔ Приховані помилки — одним знеособленим зауваженням
         // (`HiddenValidationIssues`), а не мовчки: інакше читач, чиї зауваження
         // всі під забороною, бачить «зауважень немає» при заблокованому поданні.
