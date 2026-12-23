@@ -947,6 +947,35 @@ describe('a click while the grid is still stepping', () => {
     dispose();
   });
 
+  it('a click while the editor is only opening, then a paste: it goes into the clicked cell, which is a cell to go to', () => {
+    const { container, click, focus, dispose } = stand();
+    const cell = container.querySelector('.rgCell') as HTMLElement;
+    const wrapper = container.querySelector('.edit-input-wrapper') as HTMLElement;
+    const input = wrapper.querySelector('input') as HTMLInputElement;
+    wrapper.remove();
+    input.addEventListener('keydown', (event) => {
+      if (event.key !== 'Enter') return;
+      input.dispatchEvent(new CustomEvent('celledit', { bubbles: true }));
+      wrapper.remove();
+    });
+    const run = vi.fn();
+    const refused = vi.fn();
+    const stop = installPasteQueue(container, run, refused);
+    cell.dispatchEvent(new KeyboardEvent('keydown', { key: '7', bubbles: true, cancelable: true }));
+    click();
+    const paste = new Event('paste', { bubbles: true, cancelable: true });
+    Object.defineProperty(paste, 'clipboardData', { value: { getData: () => '42' } });
+    cell.dispatchEvent(paste);
+    container.appendChild(wrapper);
+    input.focus(); // the editor of the cell before has opened: its Enter goes in, it saves and closes
+    expect(focus({ y: 1 })).toBe(false);
+    vi.advanceTimersByTime(1_000);
+    expect(refused).not.toHaveBeenCalled();
+    expect(run).toHaveBeenCalledWith('42');
+    stop();
+    dispose();
+  });
+
   it('a paste or copy waiting for the step is dropped by a click, with a word; one asked for after the click runs', () => {
     const { container, lost, enter, click, focus, dispose } = stand();
     const early = vi.fn();

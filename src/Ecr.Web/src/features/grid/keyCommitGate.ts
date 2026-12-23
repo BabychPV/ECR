@@ -361,6 +361,7 @@ export function installKeyCommitGate(container: HTMLElement, onTypedLost: () => 
       if (left && holding === 'commit') {
         staleSteps = 1;
         focusSeen = true;
+        onTyped = false; // the selection is on the clicked cell already, not on the value just saved
       }
     }
 
