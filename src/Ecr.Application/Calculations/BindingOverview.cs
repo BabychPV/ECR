@@ -68,7 +68,7 @@ public sealed class BindingOverview
         var methodology = await drafts.FindAsync(methodologyId, ct).ConfigureAwait(false)
             ?? throw new NotFoundException(
                 "ECR-CALC-0404",
-                $"Методології {methodologyId} не існує.",
+                $"Methodology {methodologyId} does not exist.",
                 new Dictionary<string, object?>
                 {
                     ["messageKey"] = "err.ECR-CALC-0404.methodology",

@@ -44,7 +44,7 @@ public sealed class GetBindingSummaryHandler(
 /// <param name="TemplateVersionId">Template version.</param>
 public sealed record BindingListFilter(string? Search = null, string? State = null, int? TemplateVersionId = null);
 
-/// <summary>Прив'язки методології до колонок документів (<c>D-69</c>), сторінками.</summary>
+/// <summary>Bindings of a methodology to document columns (<c>D-69</c>), in pages.</summary>
 public sealed class ListCalculationBindingsHandler(
     ICalculationBindingStore bindings,
     IMethodologyDraftStore drafts,
@@ -53,7 +53,7 @@ public sealed class ListCalculationBindingsHandler(
     ICurrentUser currentUser,
     IClock clock)
 {
-    /// <summary>Право на читання (`02-contracts.md` §9).</summary>
+    /// <summary>Permission.</summary>
     public const string Permission = "Calculation.View";
 
     /// <summary>Reads a page: current template versions first, then the newest; inside a version by table, column and output.</summary>
