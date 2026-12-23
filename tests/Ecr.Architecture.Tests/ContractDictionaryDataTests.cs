@@ -56,6 +56,29 @@ public sealed class ContractDictionaryDataTests
     [Fact]
     [Trait(TestCategories.Category, TestCategories.Architecture)]
     [Trait("Requirement", "RC15-L4")]
+    public void Приклад_має_форми_справжніх_списків_і_код_без_префікса_червоний()
+    {
+        // Коми, лапки, «ялинки», дужки, скісна риска й дуже довга назва - те, на чому ламається розбір CSV.
+        var files = LoadFiles();
+        var names = new[] { "area.csv", "contractor.csv", "location.csv" }
+            .SelectMany(f => ContractDictionaryChecker.ParseCsv(Encoding.UTF8.GetString(files[f])).Skip(1))
+            .Select(r => r[1]).ToList();
+        foreach (var mark in new[] { ",", "\"", "«", "(", "/" })
+        {
+            Assert.Contains(names, n => n.Contains(mark, StringComparison.Ordinal));
+        }
+
+        Assert.True(names.Max(n => n.Length) > 350);
+
+        var rows = ContractDictionaryChecker.ParseCsv(Encoding.UTF8.GetString(files["area.csv"]));
+        rows[1][0] = "AREA_001";
+        files["area.csv"] = Encoding.UTF8.GetBytes(ContractDictionaryChecker.ToCsv(rows));
+        Assert.Contains(ContractDictionaryChecker.Validate(files), p => p.Contains("без префікса", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Architecture)]
+    [Trait("Requirement", "RC15-L4")]
     public void Дубль_коду_червоний()
     {
         var files = LoadFiles();
@@ -181,6 +204,15 @@ internal static partial class ContractDictionaryChecker
         "area.csv", "region.csv", "onoffshore.csv", "activity.csv",
     };
 
+    /// <summary>Префікс кодів вигаданого прикладу (справжні списки лежать поза git і його не мають).</summary>
+    private const string ExamplePrefix = "EX_";
+
+    // Довідники замовника: у репозиторії вигадані. Область, суша/море й вид робіт - загальні, вони справжні.
+    private static readonly HashSet<string> Invented = new(StringComparer.Ordinal)
+    {
+        "area.csv", "contractor.csv", "location.csv", "permit.csv",
+    };
+
     [GeneratedRegex("^[A-Za-z][A-Za-z0-9_]{0,63}$")]
     private static partial Regex CodePattern();
 
@@ -291,9 +323,16 @@ internal static partial class ContractDictionaryChecker
                 problems.Add($"{at}: ordinal має бути {i + 1} (порядок рядків Excel).");
             }
 
-            if (name == "permit.csv" && !string.Equals(code, full.Replace('-', '_'), StringComparison.Ordinal))
+            if (name == "permit.csv" && !string.Equals(code, ExamplePrefix + full.Replace('-', '_'), StringComparison.Ordinal))
             {
-                problems.Add($"{at}: код Permit має бути номером з заміною «-» на «_».");
+                problems.Add($"{at}: код Permit має бути {ExamplePrefix} і номером з заміною «-» на «_».");
+            }
+
+            // Приклад репозиторію видно за кодом: якщо він потрапить у справжню базу, його записи можна знайти й прибрати,
+            // а справжній список не вважатиметься вже завантаженим.
+            if (Invented.Contains(name) && !code.StartsWith(ExamplePrefix, StringComparison.Ordinal))
+            {
+                problems.Add($"{at}: код прикладу без префікса {ExamplePrefix}.");
             }
         }
     }
