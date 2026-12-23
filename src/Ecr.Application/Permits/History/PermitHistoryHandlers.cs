@@ -273,6 +273,8 @@ public sealed class UndoRowPermitHandler(
 /// </summary>
 /// <remarks>
 /// ⛔ The same rights as a header write (project Write grant + <see cref="EditRules"/> on the document state).
+/// An approved month from the month of the date on refuses (<see cref="HeaderApprovalRule"/>), under the same locks as a header write.
+/// A submitted month doesn't: it is not approved yet, and its checks run again at the approval.
 /// </remarks>
 public sealed class AddHeaderPermitHandler(
     IPermitHistoryStore store,
@@ -286,6 +288,8 @@ public sealed class AddHeaderPermitHandler(
     IAuditWriter audit,
     ICurrentUser currentUser,
     IClock clock,
+    ISheetEditGate documentGate,
+    IDocumentDeletionStore workflowFacts,
     IPermitRegistryIndex? permitTargets = null,
     Groups.ILookupTargetResolver? groups = null,    // F13 p223 (1): the stored Issues of the change's year are re-run after the write. `null` (tests) — not re-run.
     ValidateDocumentHandler? revalidate = null,
@@ -366,6 +370,9 @@ public sealed class AddHeaderPermitHandler(
         var segment = PermitSegment.ForHeader(documentId, header.Field.Id, request.ValidFrom, next.Id, header.Profile.UserId, now);
         await uow.ExecuteInTransactionAsync(async innerCt =>
         {
+            await header.EnterWriteAsync(documentId, request.ValidFrom, documentGate, workflowFacts, access, documents, metadata, innerCt)
+                .ConfigureAwait(false);
+
             // ⛔ D-1: та сама шкала шапки, на якій рахувались дата й розрив, — під UPDLOCK+HOLDLOCK до коміту.
             PermitHistoryRules.EnsureUnchanged(
                 segments.Select(s => s.Id),
@@ -420,6 +427,8 @@ public sealed class UndoHeaderPermitHandler(
     IAuditWriter audit,
     ICurrentUser currentUser,
     IClock clock,
+    ISheetEditGate documentGate,
+    IDocumentDeletionStore workflowFacts,
     IPermitRegistryIndex? permitTargets = null,    // F13 p223 (1): the stored Issues of the change's year are re-run after the write. `null` (tests) — not re-run.
     ValidateDocumentHandler? revalidate = null,
     IValidationResultStore? validationResults = null)
@@ -455,6 +464,9 @@ public sealed class UndoHeaderPermitHandler(
         var now = clock.UtcNow;
         await uow.ExecuteInTransactionAsync(async innerCt =>
         {
+            await header.EnterWriteAsync(documentId, last.ValidFrom, documentGate, workflowFacts, access, documents, metadata, innerCt)
+                .ConfigureAwait(false);
+
             PermitHistoryRules.EnsureUnchanged(
                 segments.Select(s => s.Id),
                 await store.LockHeaderSegmentsAsync(documentId, header.Field.Id, innerCt).ConfigureAwait(false));
