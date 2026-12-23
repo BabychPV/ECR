@@ -188,6 +188,10 @@ function slice(): Record<string, unknown> {
       // AU-13 N1: зі стилем шапки QTY має одиницю — рядок `.ecr-header-unit` на заливці перевіряє axe.
       column('QTY', 1, 'Decimal', false, headerStyle() === undefined ? null : 't'),
       ...(calcEnabled() ? [column('TOTAL', 2, 'Decimal', true)] : []),
+      // `?text=1` — a text column, a yes/no column and a last number column beside QTY (`e2e/pasteAfterKeyLive.spec.ts`).
+      ...(new URLSearchParams(window.location.search).get('text') === '1'
+        ? [column('NOTE', 2, 'String', false), column('ACTIVE', 3, 'Bool', false), column('LAST', 4, 'Decimal', false)]
+        : []),
       ...(wide() ? Array.from({ length: WideExtraColumns }, (_, i) => column(`D${String(i + 1)}`, i + 3, 'Decimal', false)) : []),
     ],
     rows: Array.from({ length: wide() ? WideRowCount : StandRowCount }, (_, index) => {

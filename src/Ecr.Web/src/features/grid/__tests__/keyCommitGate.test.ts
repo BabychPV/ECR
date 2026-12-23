@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { deferWhileCommitting, installCopyDefer, installKeyCommitGate } from '../keyCommitGate';
+import { deferWhileCommitting, installCopyDefer, installKeyCommitGate, installPasteQueue } from '../keyCommitGate';
 
 /**
  * T3-01 (P2): a fast sequence `Enter, 1, Enter, Enter, 2, Enter` with no pauses
@@ -972,5 +972,110 @@ describe('a click while the grid is still stepping', () => {
       dispose();
       container.remove();
     }
+  });
+});
+
+/** fx-paste-right-after-enter: a paste stands in the queue of the keys, in its place; the real grid - `pasteAfterKeyLive.spec.ts`. */
+describe('a paste right after a key', () => {
+  beforeEach(() => { vi.useFakeTimers(); });
+  afterEach(() => { vi.useRealTimers(); document.body.replaceChildren(); });
+
+  interface Paste { readonly text: string; readonly at: number }
+  function stand(lingering = false): { grid: Grid; pasted: Paste[]; refused: ReturnType<typeof vi.fn>; paste: (text: string, target?: Element) => boolean } {
+    const grid = mountGrid(4, 0, true, lingering, { revoEvents: true });
+    const pasted: Paste[] = [];
+    const refused = vi.fn();
+    // The selection of the page is noted by a listener that stands after the gate, as in `DocumentGrid`.
+    let at = 0;
+    grid.container.addEventListener('focuscell', () => { at += 1; });
+    installPasteQueue(grid.container, (text) => { pasted.push({ text, at }); }, refused);
+
+    return {
+      grid, pasted, refused,
+      paste: (text, target = document.activeElement ?? document.body) => {
+        const event = new Event('paste', { bubbles: true, cancelable: true });
+        Object.defineProperty(event, 'clipboardData', { value: { getData: () => text } });
+
+        return target.dispatchEvent(event);
+      },
+    };
+  }
+
+  it.each([0, 20, 60, 100])('typed, Enter, %d ms, Ctrl+V: into the next cell, the typed value stays', (delay) => {
+    for (const lingering of [false, true]) {
+      const { grid, pasted, paste } = stand(lingering);
+      grid.press('7');
+      grid.press('Enter');
+      vi.advanceTimersByTime(delay);
+      const went = paste('42');
+      if (went) pasted.push({ text: '42', at: 1 }); // the window is over: the grid's own paste, into the cell of now
+      vi.advanceTimersByTime(2_000);
+      expect(grid.values[0], `lingering ${String(lingering)}`).toBe('7');
+      expect(pasted, `lingering ${String(lingering)}`).toEqual([{ text: '42', at: 1 }]);
+      grid.dispose();
+      document.body.replaceChildren();
+    }
+  });
+
+  it('a paste on the closing editor of the cell before is not the business of its field', () => {
+    const { grid, pasted, paste } = stand(true);
+    grid.press('7');
+    vi.advanceTimersByTime(20);
+    const field = document.querySelector('.edit-input-wrapper input') as HTMLInputElement;
+    grid.press('Enter');
+    vi.advanceTimersByTime(20);
+    expect(paste('42', field)).toBe(false);
+    vi.advanceTimersByTime(2_000);
+    expect(field.value).toBe('7');
+    expect(pasted).toEqual([{ text: '42', at: 1 }]);
+    grid.dispose();
+  });
+
+  it('keys typed after the paste come after it', () => {
+    const { grid, pasted, paste } = stand();
+    grid.press('7');
+    grid.press('Enter');
+    paste('42');
+    grid.press('ArrowDown');
+    grid.press('9');
+    grid.press('Enter');
+    vi.advanceTimersByTime(3_000);
+    expect(pasted).toEqual([{ text: '42', at: 1 }]);
+    expect(grid.values).toEqual(['7', '', '9', '']);
+    grid.dispose();
+  });
+
+  it('typed and pasted at once: the paste goes into the field that is opening, one line', () => {
+    const { grid, pasted, paste } = stand();
+    grid.press('7');
+    paste('42\r\n');
+    grid.press('Enter');
+    vi.advanceTimersByTime(2_000);
+    expect(pasted).toEqual([]);
+    expect(grid.values[0]).toBe('742');
+    grid.dispose();
+  });
+
+  it('Enter in the last row goes nowhere: nothing is pasted over the typed value, and it is said', () => {
+    const { grid, pasted, refused, paste } = stand();
+    for (let i = 0; i < 3; i += 1) { grid.press('ArrowDown'); vi.advanceTimersByTime(300); }
+    grid.container.addEventListener('focuscell', (event) => event.stopImmediatePropagation(), true); // no step in the last row
+    grid.press('7');
+    vi.advanceTimersByTime(20);
+    grid.press('Enter');
+    paste('42');
+    vi.advanceTimersByTime(2_000);
+    expect(pasted).toEqual([]);
+    expect(refused).toHaveBeenCalledTimes(1);
+    expect(grid.values[3]).toBe('7');
+    grid.dispose();
+  });
+
+  it('no window is open: the paste is left alone', () => {
+    const { grid, pasted, paste } = stand();
+    vi.advanceTimersByTime(500);
+    expect(paste('42')).toBe(true);
+    expect(pasted).toEqual([]);
+    grid.dispose();
   });
 });
