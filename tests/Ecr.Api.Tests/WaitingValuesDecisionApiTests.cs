@@ -219,7 +219,8 @@ public sealed class WaitingValuesDecisionApiTests(SqlServerFixture sql)
             {
                 await using var db = builder.CreateContext();
                 await db.ApprovalStates.Where(a => a.DocumentId == doc.DocumentId && which.Contains(a.PeriodKey))
-                    .ExecuteUpdateAsync(s => s.SetProperty(a => a.Status, DocumentStatus.Draft).SetProperty(a => a.ReopenedAt, at));
+                    .ExecuteUpdateAsync(s => s.SetProperty(a => a.Status, DocumentStatus.Draft).SetProperty(a => a.ReopenedAt, at)
+                        .SetProperty(a => a.ReopenedByUserId, 1).SetProperty(a => a.ReopenReason, "test"));
             }
 
             var seen = await ReadAsync();
