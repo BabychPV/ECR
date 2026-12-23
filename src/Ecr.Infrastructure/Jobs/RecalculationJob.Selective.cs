@@ -897,7 +897,7 @@ public sealed partial class RecalculationJob
     /// next time (safe) rather than a skip.
     /// </remarks>
     private async Task<SeenSourceStates?> SourceWatermarksAsync(
-        long documentId, int year, IReadOnlyList<(int Month, DateTime Since)> months, CancellationToken ct, MonthProbe? probe)
+        long documentId, int year, IReadOnlyList<(int Month, DateTime Since)> months, MonthProbe? probe, CancellationToken ct)
     {
         if (dependencyGraph is null)
         {
@@ -992,7 +992,7 @@ public sealed partial class RecalculationJob
             .ToDictionary(g => g.Key, g => g.ToList());
 
         var rows = new HashSet<(int P, DateTime Since, long Document, int? Covering, int? Anchor)>();
-        var seen = await SourceWatermarksAsync(documentId, year, months, ct, probe).ConfigureAwait(false);
+        var seen = await SourceWatermarksAsync(documentId, year, months, probe, ct).ConfigureAwait(false);
         foreach (var (consumerTemplateId, source) in sources)
         {
             var edges = snapshot?.TemplateDependencies
