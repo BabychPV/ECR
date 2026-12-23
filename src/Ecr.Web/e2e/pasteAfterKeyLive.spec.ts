@@ -32,6 +32,8 @@ interface Case {
   readonly paste: string;
   /** What must have gone to the server; with `orWord` nothing pasted is right as well, if it is said. */
   readonly want: readonly string[]; readonly orWord?: true;
+  /** The key leads into the total row: nothing may be pasted there after any pause. */
+  readonly intoTotals?: true;
 }
 const cases: readonly Case[] = [
   { name: 'text: a word after Enter', from: ['NOTE', 0], typed: 'a', key: 'Enter', paste: 'Gas', want: ['R1.NOTE=a', 'R2.NOTE=Gas'] },
@@ -41,7 +43,7 @@ const cases: readonly Case[] = [
   { name: 'after an arrow', from: ['QTY', 0], typed: '7', key: 'ArrowDown', paste: '42', want: ['R1.QTY=7', 'R2.QTY=42'] },
   { name: 'a block of Excel after Enter', from: ['QTY', 0], typed: '7', key: 'Enter', paste: '42\tGas\r\n43\tOil\r\n', want: ['R1.QTY=7', 'R2.NOTE=Gas', 'R2.QTY=42', 'R3.NOTE=Oil', 'R3.QTY=43'] },
   { name: 'after Enter in the last row', from: ['QTY', 7], typed: '7', key: 'Enter', paste: '42', want: ['R8.QTY=7'], orWord: true },
-  { name: 'after an arrow in the last row', from: ['QTY', 7], typed: '7', key: 'ArrowDown', paste: '42', want: ['R8.QTY=7'], orWord: true },
+  { name: 'after an arrow in the last row', from: ['QTY', 7], typed: '7', key: 'ArrowDown', paste: '42', want: ['R8.QTY=7'], orWord: true, intoTotals: true },
   { name: 'after an arrow in the last column', from: ['LAST', 0], typed: '7', key: 'ArrowRight', paste: '42', want: ['R1.LAST=7'], orWord: true },
   { name: 'after Enter and Shift in the last row', from: ['QTY', 7], typed: '7', key: 'Enter', then: 'Shift', paste: '42', want: ['R8.QTY=7'], orWord: true },
   { name: 'by Shift+Insert after Enter', from: ['QTY', 0], typed: '7', key: 'Enter', by: 'Shift+Insert', paste: '42', want: ['R1.QTY=7', 'R2.QTY=42'] },
@@ -75,7 +77,7 @@ for (const one of cases) {
         const typedKept = got.split(' ').includes(one.want.find((want) => want.startsWith(`R${String(one.from[1] + 1)}.${one.from[0]}`)) ?? '');
         const told = (await page.locator('.mantine-Notification-root').count()) > 0;
         // After a pause the person sees where the selection is: in the last row it is a paste over that very cell, on purpose.
-        const onPurpose = one.orWord === true && delay === 400;
+        const onPurpose = one.orWord === true && one.intoTotals !== true && delay === 400;
         const right = onPurpose || (got === one.want.join(' ') && (one.orWord !== true || told));
         if (!right) {
           const what = `${String(delay)} ms: ${got === '' ? 'nothing' : got}${typedKept ? '' : ' (typed value gone)'}${told ? ', told' : ', without a word'}`;

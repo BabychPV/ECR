@@ -4,7 +4,7 @@ import { MantineProvider } from '@mantine/core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ColumnDto, TableSliceDto } from '@/api/types';
 import { cancelAutosave } from '../autosave';
-import { resetPending } from '../pendingStore';
+import { pendingSlice, resetPending } from '../pendingStore';
 import { DocumentGrid } from '../DocumentGrid';
 // The grid loads it when it mounts; here it must be ready at the first paste.
 import '../pastePlan';
@@ -68,6 +68,17 @@ vi.mock('@revolist/react-datagrid', () => ({
         }
       >
         select-range
+      </button>
+      <button
+        type="button"
+        onClick={(event) =>
+          // An arrow from the last row, or a click: the pinned total row, column C2.
+          event.currentTarget.dispatchEvent(
+            new CustomEvent('focuscell', { bubbles: true, composed: true, detail: { rowType: 'rowPinEnd', colType: 'rgCol', focus: { x: 1, y: 0 }, end: { x: 1, y: 0 } } }),
+          )
+        }
+      >
+        focus-total-c2
       </button>
       <button
         type="button"
@@ -179,6 +190,9 @@ function column(code: string, ordinal: number): ColumnDto {
   };
 }
 
+const warned = vi.hoisted(() => vi.fn());
+vi.mock('@/shared/ui/notify', async (importOriginal) => ({ ...(await importOriginal<typeof import('@/shared/ui/notify')>()), showWarning: warned }));
+
 /** A 4x3 slice: enough so that the anchor (0,0) and the anchor (3,C2) do not coincide. */
 function sliceFixture(): TableSliceDto {
   return {
@@ -274,6 +288,7 @@ afterEach(() => {
   // would end up in the next one's `PATCH`.
   cancelAutosave();
   resetPending();
+  warned.mockClear();
   vi.unstubAllGlobals();
 });
 
@@ -332,6 +347,36 @@ describe('DocumentGrid: вставка йде у ВИДІЛЕНУ комірку
     await waitFor(() => expect(patched).toHaveLength(1));
 
     expect(patched[0]?.cells.map((cell) => cell.columnCode)).toEqual(['C2', 'C3']);
+  });
+});
+
+describe('DocumentGrid: the total row is selected', () => {
+  it('a paste changes nothing in the table and says so; after a click on a cell it goes there', async () => {
+    mockServer();
+    show();
+    const stub = await screen.findByTestId('revogrid-stub');
+    fireEvent.click(screen.getByRole('button', { name: 'focus-r3-c2' }));
+    fireEvent.click(screen.getByRole('button', { name: 'focus-total-c2' }));
+    fireEvent.paste(stub, clipboard('42'));
+    expect(pendingSlice(1, 202609).size).toBe(0);
+    expect(warned).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole('button', { name: 'focus-r3-c2' }));
+    fireEvent.paste(stub, clipboard('42'));
+    await waitFor(() => expect(patched).toHaveLength(1));
+    expect(patched[0]?.rowKey).toBe('r3');
+    expect(warned).toHaveBeenCalledTimes(1);
+  });
+
+  it('a copy gives the total, not the cell selected in the table before', async () => {
+    mockServer(() => ({ ...sliceFixture(), rows: sliceFixture().rows.map((row, i) => ({ ...row, cells: { C1: '1', C2: String(i + 1), C3: '1' } })) }));
+    show();
+    const stub = await screen.findByTestId('revogrid-stub');
+    fireEvent.click(screen.getByRole('button', { name: 'focus-r3-c2' }));
+    fireEvent.click(screen.getByRole('button', { name: 'focus-total-c2' }));
+    const event = clipboard('');
+    fireEvent.copy(stub, event);
+    expect(event.clipboardData.setData).toHaveBeenCalledWith('text/plain', '10\n');
   });
 });
 

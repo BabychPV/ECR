@@ -805,6 +805,8 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
    * dragging.
    */
   const selection = useRef<GridSelection | null>(null);
+  /** The columns selected in the pinned total row; `null` - the selection is in the table (`selection`). */
+  const totalsSelection = useRef<{ readonly from: number; readonly to: number } | null>(null);
 
   /**
    * Unsaved edits of THIS slice — a view over the document store
@@ -1278,6 +1280,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
     // ⚠ Selection also belongs to THIS slice: row index 50 in another table
     // points to other data, and a paste would start from a foreign anchor.
     selection.current = null;
+    totalsSelection.current = null;
 
     // ⚠ And focus — for the same reason (`UI-08`): the formula bar would show
     // the expression of the column with the same number, but from another table.
@@ -2129,6 +2132,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
     if (lastFrozenCount.current === frozenCount) return;
     lastFrozenCount.current = frozenCount;
     selection.current = null;
+    totalsSelection.current = null;
     publishFocus(tableInstanceId, periodKey, null);
     publishSelection(tableInstanceId, periodKey, null);
   }, [frozenCount, tableInstanceId, periodKey]);
@@ -2224,6 +2228,12 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
       if (text.length === 0) return;
 
       event.preventDefault();
+
+      // ⛔ fx-paste-right-after-enter: an arrow from the last row leads into the total row, and the paste overwrote that last row.
+      if (totalsSelection.current !== null) {
+        showWarning(t('grid.pasteOnTotals'));
+        return;
+      }
 
       // ⛔ Audit 2026-09-16 §10.1: a hard anchor stood here
       // `{ rowIndex: 0, columnIndex: 0 }`. The operator clicked row 50, column
@@ -2853,6 +2863,15 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   const copyText = useCallback((): string | null => {
     if (data === undefined) return null;
 
+    // The total row: its own numbers, not those of the cell selected in the table before.
+    const onTotals = totalsSelection.current;
+    const sums = pinnedTotals[0];
+    if (onTotals !== null && sums !== undefined) {
+      const codes = [...(hasRowLabels(data) ? [RowLabelProp] : []), ...data.columns.map((column) => column.code)];
+
+      return toClipboard([codes.slice(onTotals.from, onTotals.to + 1).map((code) => cellText(sums[code]))]);
+    }
+
     // ⛔ `selection.current.range.from/toColumn` are indexes in the grid (see
     // `dataColumnIndexOf`): without the correction Ctrl+C on a table with row labels
     // copied a window shifted by one column, and beyond the selected
@@ -2879,7 +2898,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
     // `5.0000000000` instead of `5` into the buffer — into EVERY cell of the sheet the operator
     // then pastes into Excel. The number is the same, the sheet is unreadable.
     return toClipboard(rows.map((row) => columns.map((column) => cellText(row.cells[column.code]))));
-  }, [data]);
+  }, [data, pinnedTotals]);
 
   const onCopy = useCallback(
     (event: React.ClipboardEvent<HTMLDivElement>) => {
@@ -3304,7 +3323,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
           selection.current = next;
           // ✎ UI-23: the status row under the grid reads the selection from the store.
           publishSelection(tableInstanceId, periodKey, next.range);
-        }, () => pinnedStartRef.current),
+        }, () => pinnedStartRef.current, (columns) => { totalsSelection.current = columns; }),
 
         // ⛔ `UI-08`: focus is published to the STORE, not to component state.
         // State here would cost a rebuild of the whole column description (`gridColumns`,
@@ -3320,6 +3339,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
           go: (cell) => {
             const range = { fromRow: cell.rowIndex, toRow: cell.rowIndex, fromColumn: cell.columnIndex, toColumn: cell.columnIndex };
             selection.current = { anchor: cell, range };
+            totalsSelection.current = null;
             publishSelection(tableInstanceId, periodKey, range);
             void revealGridCell(node, { x: cell.columnIndex, y: cell.rowIndex }, pinnedStartRef.current, false).then((revealed) => {
               if (revealed) publishFocus(tableInstanceId, periodKey, cell);

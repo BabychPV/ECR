@@ -1120,6 +1120,26 @@ describe('a paste right after a key', () => {
     }
   });
 
+  it('Tab in the last column leaves the field open: it is closed, nothing is put into it, and it is said', () => {
+    for (const gap of [0, 100, 400]) {
+      const { grid, pasted, refused, paste } = stand();
+      grid.press('7');
+      vi.advanceTimersByTime(20);
+      grid.press('Tab'); // the model takes no step here, as the grid in its last column
+      vi.advanceTimersByTime(gap);
+      const went = paste('42');
+      vi.advanceTimersByTime(2_000);
+      expect(document.querySelector('.edit-input-wrapper'), `gap ${String(gap)}`).toBeNull();
+      expect(grid.values[0]).toBe('7');
+      expect(pasted).toEqual([]);
+      // Once the window is over the selection is seen on that very cell: a paste is an ordinary one.
+      expect(went ? [] : refused.mock.calls, `gap ${String(gap)}`).toEqual(gap === 400 ? [] : [['nowhere']]);
+      expect(went).toBe(gap === 400);
+      grid.dispose();
+      document.body.replaceChildren();
+    }
+  });
+
   it('at the edge, but a cell was clicked in between: the paste goes there', () => {
     const { grid, pasted, refused, paste } = edge();
     const other = document.createElement('div');
