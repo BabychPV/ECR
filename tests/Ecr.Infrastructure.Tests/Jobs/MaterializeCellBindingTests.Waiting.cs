@@ -26,8 +26,8 @@ public sealed partial class MaterializeCellBindingTests
     public async Task Collected_number_of_an_approved_month_waits_until_it_is_written_or_needs_no_write(bool returned)
     {
         var stand = await MonthlyStandAsync(PeriodState.Open);
-        await using var _ = stand;
-        _ = await stand.BindAsync(1, AggregationKind.Sum, CellWindowSpec.CalendarMonth);
+        await using var cleanup = stand;
+        await stand.BindAsync(1, AggregationKind.Sum, CellWindowSpec.CalendarMonth);
         await stand.PointsAsync(Local2026, 31 * 24, _ => 1m);
         await using var provider = BuildProvider();
         await RunInScopeAsync(provider, stand);
