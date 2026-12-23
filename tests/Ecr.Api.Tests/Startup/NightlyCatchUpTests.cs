@@ -1,5 +1,6 @@
 // tests/Ecr.Api.Tests/Startup/NightlyCatchUpTests.cs
 using Ecr.Api.Startup;
+using Ecr.Application.Health.JobWindows;
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Integration;
 using Ecr.Infrastructure.Jobs;
@@ -22,7 +23,8 @@ namespace Ecr.Api.Tests;
 /// </remarks>
 public sealed class NightlyCatchUpTests
 {
-    private static readonly DateTime Now = new(2026, 11, 12, 13, 0, 0, DateTimeKind.Utc);
+    /// <summary>Night by the built-in window (02:15-05:00) in <see cref="TimeZoneInfo.Utc"/>.</summary>
+    private static readonly DateTime Now = new(2026, 11, 12, 3, 0, 0, DateTimeKind.Utc);
 
     [Fact]
     public async Task Задача_остання_відмітка_якої_старша_за_добу_ставиться_в_чергу_одразу()
@@ -30,13 +32,13 @@ public sealed class NightlyCatchUpTests
         var scheduler = Substitute.For<IBackgroundJobScheduler>();
         var lastRuns = new Dictionary<string, DateTime>(StringComparer.Ordinal)
         {
-            // 12.11 00:15 пропущено: остання перевірка — 11.11 00:15, тобто 36 год 45 хв тому.
+            // 12.11 00:15 пропущено: остання перевірка — 11.11 00:15, тобто 26 год 45 хв тому.
             [ConsistencyCheckJob.Code] = new(2026, 11, 11, 0, 15, 0, DateTimeKind.Utc),
             // Свіжа — не чіпаємо.
             [SupersededResultsSweepJob.Code] = Now.AddHours(-2),
         };
 
-        var missed = await NightlyCatchUp.EnqueueMissedAsync(lastRuns, scheduler, Now, CancellationToken.None);
+        var missed = await NightlyCatchUp.EnqueueMissedAsync(lastRuns, scheduler, Now, CancellationToken.None, zone: TimeZoneInfo.Utc);
 
         Assert.Equal([ConsistencyCheckJob.Code], missed);
         await scheduler.Received(1).EnqueueCoalescedAsync<ConsistencyCheckJob>(
@@ -77,6 +79,118 @@ public sealed class NightlyCatchUpTests
     }
 
     [Fact]
+    [Trait("Card", "pc3-perf-consistency-orphans")]
+    public async Task Daytime_restart_with_an_old_check_does_not_start_it_and_the_light_jobs_still_catch_up()
+    {
+        var scheduler = Substitute.For<IBackgroundJobScheduler>();
+        var day = new DateTime(2026, 11, 12, 13, 0, 0, DateTimeKind.Utc);
+        var lastRuns = NightlyCatchUp.Codes.ToDictionary(code => code, _ => day.AddDays(-3), StringComparer.Ordinal);
+
+        var missed = await NightlyCatchUp.EnqueueMissedAsync(lastRuns, scheduler, day, CancellationToken.None, Night("02:15-05:00"), TimeZoneInfo.Utc);
+
+        Assert.Equal(NightlyCatchUp.Codes.Where(code => code != ConsistencyCheckJob.Code), missed);
+        await scheduler.DidNotReceive().EnqueueCoalescedAsync<ConsistencyCheckJob>(
+            Arg.Any<string>(), Arg.Any<object?>(), Arg.Any<CancellationToken>(), Arg.Any<int?>());
+    }
+
+    [Fact]
+    [Trait("Card", "pc3-perf-consistency-orphans")]
+    public async Task Night_restart_starts_an_old_check_once()
+    {
+        var scheduler = Substitute.For<IBackgroundJobScheduler>();
+        var lastRuns = new Dictionary<string, DateTime>(StringComparer.Ordinal) { [ConsistencyCheckJob.Code] = Now.AddDays(-3) };
+
+        Assert.Equal(
+            [ConsistencyCheckJob.Code],
+            await NightlyCatchUp.EnqueueMissedAsync(lastRuns, scheduler, Now, CancellationToken.None, Night("02:15-05:00"), TimeZoneInfo.Utc));
+
+        // The run is in the journal from its first second: a second instance or another restart the same night adds nothing.
+        // Two instances that start together share one coalescing key.
+        lastRuns[ConsistencyCheckJob.Code] = Now.AddSeconds(5);
+        Assert.Empty(await NightlyCatchUp.EnqueueMissedAsync(
+            lastRuns, scheduler, Now.AddMinutes(40), CancellationToken.None, Night("02:15-05:00"), TimeZoneInfo.Utc));
+        await scheduler.Received(1).EnqueueCoalescedAsync<ConsistencyCheckJob>("nightly-catch-up", null, Arg.Any<CancellationToken>());
+    }
+
+    /// <summary>The window is local time of the server: across midnight, in another zone, on the nights the clock is moved.</summary>
+    [Theory]
+    [InlineData("22:00-02:00", "UTC", "2026-11-12T23:40:00Z", true)]
+    [InlineData("22:00-02:00", "UTC", "2026-11-12T00:30:00Z", true)]
+    [InlineData("22:00-02:00", "UTC", "2026-11-12T02:00:00Z", false)]
+    [InlineData("22:00-02:00", "UTC", "2026-11-12T12:00:00Z", false)]
+    [InlineData("02:15-05:00", "Asia/Tashkent", "2026-11-11T21:30:00Z", true)]
+    [InlineData("02:15-05:00", "Asia/Tashkent", "2026-11-12T02:30:00Z", false)]
+    // Spring forward (29.03, 02:00 -> 03:00): 01:59 is not night yet, 03:00 is.
+    [InlineData("02:15-05:00", "Europe/Berlin", "2026-03-29T00:59:00Z", false)]
+    [InlineData("02:15-05:00", "Europe/Berlin", "2026-03-29T01:00:00Z", true)]
+    [InlineData("02:15-05:00", "Europe/Berlin", "2026-03-29T03:00:00Z", false)]
+    // Fall back (25.10, 03:00 -> 02:00): 02:30 comes twice, both are night; the window ends at 05:00 winter time.
+    [InlineData("02:15-05:00", "Europe/Berlin", "2026-10-25T00:30:00Z", true)]
+    [InlineData("02:15-05:00", "Europe/Berlin", "2026-10-25T01:30:00Z", true)]
+    [InlineData("02:15-05:00", "Europe/Berlin", "2026-10-25T03:59:00Z", true)]
+    [InlineData("02:15-05:00", "Europe/Berlin", "2026-10-25T04:00:00Z", false)]
+    [Trait("Card", "pc3-perf-consistency-orphans")]
+    public async Task Old_check_starts_only_inside_the_night_window(string window, string zone, string at, bool started)
+    {
+        var now = DateTimeOffset.Parse(at, System.Globalization.CultureInfo.InvariantCulture).UtcDateTime;
+        var lastRuns = new Dictionary<string, DateTime>(StringComparer.Ordinal) { [ConsistencyCheckJob.Code] = now.AddDays(-3) };
+
+        var missed = await NightlyCatchUp.EnqueueMissedAsync(
+            lastRuns, Substitute.For<IBackgroundJobScheduler>(), now, CancellationToken.None, Night(window),
+            TimeZoneInfo.FindSystemTimeZoneById(zone));
+
+        Assert.Equal(started, missed.Contains(ConsistencyCheckJob.Code));
+    }
+
+    /// <summary>The schedule still comes this night: the check runs once, by the schedule. After it, or outside the window - by the catch-up.</summary>
+    [Theory]
+    [InlineData("03:30", false)]
+    [InlineData("02:15", true)]
+    [InlineData("06:00", true)]
+    [Trait("Card", "pc3-perf-consistency-orphans")]
+    public async Task Night_restart_before_the_scheduled_time_leaves_the_check_to_the_schedule(string time, bool started)
+    {
+        var lastRuns = new Dictionary<string, DateTime>(StringComparer.Ordinal) { [ConsistencyCheckJob.Code] = Now.AddDays(-3) };
+
+        var missed = await NightlyCatchUp.EnqueueMissedAsync(
+            lastRuns, Substitute.For<IBackgroundJobScheduler>(), Now, CancellationToken.None, Night("02:15-05:00"), TimeZoneInfo.Utc,
+            JobWindow.Parse(JobWindowKind.DailyAt, time));
+
+        Assert.Equal(started, missed.Contains(ConsistencyCheckJob.Code));
+    }
+
+    /// <summary>The window set on the screen wins over the configuration, for the catch-up as for the cleanup job.</summary>
+    [Fact]
+    [Trait("Card", "pc3-perf-consistency-orphans")]
+    public async Task Night_window_set_on_the_screen_is_the_one_in_force()
+    {
+        var night = await Night("02:15-05:00").WithLiveWindowAsync(new ScreenWindow("22:00-01:00"), CancellationToken.None);
+
+        Assert.False(night.InNightWindowAt(Now, TimeZoneInfo.Utc));
+        Assert.True(night.InNightWindowAt(Now.AddHours(-3), TimeZoneInfo.Utc));
+    }
+
+    /// <summary>Job times with one value set on the screen for every job.</summary>
+    private sealed class ScreenWindow(string value) : IJobWindowSettings
+    {
+        public ValueTask<EffectiveJobWindow> GetAsync(JobWindowDefinition definition, CancellationToken ct)
+            => ValueTask.FromResult(JobWindowCatalog.Resolve(definition, value, ConfiguredValue(definition)));
+
+        public string? ConfiguredValue(JobWindowDefinition definition) => null;
+
+        public string? ConfiguredDeploymentWindows() => null;
+
+        public void Invalidate()
+        {
+        }
+    }
+
+    private static SupersededPurgeOptions Night(string window)
+        => SupersededPurgeOptions.Read(new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?> { [SupersededPurgeOptions.NightWindowKey] = window })
+            .Build());
+
+    [Fact]
     public async Task Прибирання_ставиться_раніше_за_перевірку_узгодженості()
     {
         // ⚠ Порядок постановки: прибирання першим, перевірка — останньою (межа NON_CURRENT_RUN_ROWS спирається на
@@ -85,7 +199,7 @@ public sealed class NightlyCatchUpTests
         var stale = Now.AddDays(-3);
         var lastRuns = NightlyCatchUp.Codes.ToDictionary(code => code, _ => stale, StringComparer.Ordinal);
 
-        var missed = await NightlyCatchUp.EnqueueMissedAsync(lastRuns, scheduler, Now, CancellationToken.None);
+        var missed = await NightlyCatchUp.EnqueueMissedAsync(lastRuns, scheduler, Now, CancellationToken.None, zone: TimeZoneInfo.Utc);
 
         Assert.Equal(NightlyCatchUp.Codes, missed);
         Assert.Equal(SupersededResultsSweepJob.Code, missed[0]);
@@ -106,7 +220,7 @@ public sealed class NightlyCatchUpTests
         var scheduler = Substitute.For<IBackgroundJobScheduler>();
         var lastRuns = NightlyCatchUp.Codes.ToDictionary(code => code, _ => Now.AddDays(-3), StringComparer.Ordinal);
 
-        await NightlyCatchUp.EnqueueMissedAsync(lastRuns, scheduler, Now, CancellationToken.None);
+        await NightlyCatchUp.EnqueueMissedAsync(lastRuns, scheduler, Now, CancellationToken.None, zone: TimeZoneInfo.Utc);
 
         var calls = scheduler.ReceivedCalls()
             .Where(c => c.GetMethodInfo().Name == nameof(IBackgroundJobScheduler.EnqueueCoalescedAsync))
@@ -142,7 +256,7 @@ public sealed class NightlyCatchUpTests
         var lastRuns = NightlyCatchUp.Codes.ToDictionary(code => code, _ => Now.AddDays(-3), StringComparer.Ordinal);
 
         var error = await Record.ExceptionAsync(
-            () => NightlyCatchUp.EnqueueMissedAsync(lastRuns, scheduler, Now, CancellationToken.None));
+            () => NightlyCatchUp.EnqueueMissedAsync(lastRuns, scheduler, Now, CancellationToken.None, zone: TimeZoneInfo.Utc));
 
         await scheduler.Received(1).EnqueueCoalescedAsync<ConsistencyCheckJob>(
             Arg.Any<string>(), Arg.Any<object?>(), Arg.Any<CancellationToken>(), Arg.Any<int?>());
@@ -163,7 +277,7 @@ public sealed class NightlyCatchUpTests
         var lastRuns = NightlyCatchUp.Codes.ToDictionary(code => code, _ => Now.AddDays(-3), StringComparer.Ordinal);
 
         await Assert.ThrowsAsync<OperationCanceledException>(
-            () => NightlyCatchUp.EnqueueMissedAsync(lastRuns, scheduler, Now, CancellationToken.None));
+            () => NightlyCatchUp.EnqueueMissedAsync(lastRuns, scheduler, Now, CancellationToken.None, zone: TimeZoneInfo.Utc));
         await scheduler.DidNotReceive().EnqueueCoalescedAsync<ConsistencyCheckJob>(
             Arg.Any<string>(), Arg.Any<object?>(), Arg.Any<CancellationToken>(), Arg.Any<int?>());
     }
@@ -181,7 +295,7 @@ public sealed class NightlyCatchUpTests
 
         // Навіть усередині вікна прибирання (вікно взято навколо Now).
         var purge = SupersededPurgeOptions.Read(new ConfigurationBuilder()
-            .AddInMemoryCollection(new Dictionary<string, string?> { [SupersededPurgeOptions.NightWindowKey] = "12:00-14:00" })
+            .AddInMemoryCollection(new Dictionary<string, string?> { [SupersededPurgeOptions.NightWindowKey] = "02:00-04:00" })
             .Build());
         var missed = await NightlyCatchUp.EnqueueMissedAsync(
             new Dictionary<string, DateTime>(StringComparer.Ordinal), scheduler, Now, CancellationToken.None, purge, TimeZoneInfo.Utc);

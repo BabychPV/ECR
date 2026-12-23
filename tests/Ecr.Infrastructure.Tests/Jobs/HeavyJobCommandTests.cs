@@ -122,7 +122,17 @@ public sealed class HeavyJobCommandTests(SqlServerFixture sql)
             new TestClock(new DateTime(2026, 3, 1, 3, 0, 0, DateTimeKind.Utc)),
             Substitute.For<IConsistencyMetrics>());
 
-        await job.ExecuteAsync(null, Substitute.For<IJobProgress>(), CancellationToken.None);
+        // The rows are read only while no trusted key rules out a row without its instance; here the key is left untrusted, so
+        // that the partition predicate of that read stays under test.
+        await ExecuteAsync("ALTER TABLE doc.TableRow NOCHECK CONSTRAINT FK_TableRow_Instance; ALTER TABLE doc.TableRow WITH NOCHECK CHECK CONSTRAINT FK_TableRow_Instance;");
+        try
+        {
+            await job.ExecuteAsync(null, Substitute.For<IJobProgress>(), CancellationToken.None);
+        }
+        finally
+        {
+            await ExecuteAsync("ALTER TABLE doc.TableRow WITH CHECK CHECK CONSTRAINT FK_TableRow_Instance;");
+        }
 
         // Обидві партиційовані таблиці, і кожна — окремим рядком: мовчазна
         // відсутність запиту по одній із них означала б, що перевірка просто
@@ -198,13 +208,15 @@ public sealed class HeavyJobCommandTests(SqlServerFixture sql)
     /// <c>ClosedAt</c> мають приватні сетери, а проводити проєкт через увесь
     /// життєвий цикл заради однієї властивості команди — це вже інший тест.
     /// </remarks>
-    private async Task MarkArchivedAsync(int projectId)
+    private Task MarkArchivedAsync(int projectId)
+        => ExecuteAsync($"UPDATE doc.Project SET Status = 4, ClosedAt = '2020-01-01' WHERE Id = {projectId};");
+
+    private async Task ExecuteAsync(string text)
     {
         await using var connection = new SqlConnection(sql.ConnectionString);
         await connection.OpenAsync(CancellationToken.None);
         await using var command = connection.CreateCommand();
-        command.CommandText =
-            $"UPDATE doc.Project SET Status = 4, ClosedAt = '2020-01-01' WHERE Id = {projectId};";
+        command.CommandText = text;
         await command.ExecuteNonQueryAsync(CancellationToken.None);
     }
 }
