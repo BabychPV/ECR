@@ -179,7 +179,7 @@ internal readonly record struct RowSegmentTarget(int TableDefId, int ColumnDefId
 /// <summary>A header permit field resolved for a history write.</summary>
 internal sealed record PermitHistoryHeader(
     AccessProfile Profile, int ProjectId, int TemplateVersionId, TemplateVersionSnapshot Snapshot, HeaderFieldDef Field,
-    long BaseEntryId, IReadOnlyList<Domain.Entities.Documents.Period> Periods)
+    long BaseEntryId, IReadOnlyList<Domain.Entities.Documents.Period> ProjectPeriods)
 {
     /// <summary>
     /// First in the transaction of a history write, in the order of a header write: the structure, the header, the states of the
@@ -194,7 +194,7 @@ internal sealed record PermitHistoryHeader(
             await gate.EnterStructureAsync(documentId, exclusive: false, ct).ConfigureAwait(false), TemplateVersionId, documentId);
         await gate.EnterHeaderAsync(documentId, exclusive: true, ct).ConfigureAwait(false);
         var facts = await workflowFacts.LockWorkflowFactsAsync(documentId, ct).ConfigureAwait(false);
-        var ends = Periods.ToDictionary(p => p.PeriodKeyValue, p => p.PeriodEnd);
+        var ends = ProjectPeriods.ToDictionary(p => p.PeriodKeyValue, p => p.PeriodEnd);
         await HeaderApprovalRule.EnsureNoApprovedMonthAsync(
             access, documents, metadata, Profile, documentId, facts.SheetStates,
             period => !ends.TryGetValue(period, out var end) || end >= validFrom, ct).ConfigureAwait(false);
