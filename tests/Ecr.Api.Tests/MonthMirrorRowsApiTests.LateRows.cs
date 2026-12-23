@@ -50,14 +50,42 @@ public sealed partial class MonthMirrorRowsApiTests
         Assert.Equal([202601, Oct, 202611], (await LiveRowsAsync(s, "LATE").ConfigureAwait(true)).Select(r => r.Period));
     }
 
-    /// <summary>The user adds the row while looking at the approved month: answered as before, never with an error.</summary>
+    /// <summary>
+    /// The user looks at an approved month and adds a row: it would not appear there. Refused, with the month and what to do; the row
+    /// is added nowhere. Without a known mark too: an additional empty row changes what was approved.
+    /// </summary>
     [Theory]
     [Trait(TestCategories.Stage, TestCategories.Stage3)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "R4-approved-rows")]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task Row_added_from_the_view_of_an_approved_month_is_added_to_the_year(bool withValues)
+    [InlineData(11, true)]
+    [InlineData(11, false)]
+    [InlineData(1, true)] // the first month of the year, which holds the rows of all months
+    public async Task Row_is_not_added_while_an_approved_month_is_shown(int month, bool markIsKnown)
+    {
+        var shown = 202600 + month;
+        var s = await ArrangeAsync(instanceMonths: [1, 10, 11]).ConfigureAwait(true);
+        await ApproveAsync(s, month, markIsKnown).ConfigureAwait(true);
+        var (app, client) = await BootAsync(s, flag: true).ConfigureAwait(true);
+        using var _ = app;
+        using var __ = client;
+
+        var body = await ExpectAsync(app, HttpStatusCode.Forbidden, PostRowAsync(client, s, shown, "HERE")).ConfigureAwait(true);
+
+        Assert.Contains("err.ECR-ACCS-0403.addRowMonthApproved", body, StringComparison.Ordinal);
+        Assert.Contains($"{month:00}.2026", body, StringComparison.Ordinal);
+        Assert.Empty(await LiveRowsAsync(s, "HERE").ConfigureAwait(true));
+
+        // The second way the text names.
+        await ExpectAsync(app, HttpStatusCode.Created, PostRowAsync(client, s, Oct, "HERE")).ConfigureAwait(true);
+    }
+
+    /// <summary>A new row with values (PATCH, workbook) from the view of an approved month: still added to the year.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "R4-approved-rows")]
+    public async Task Row_with_values_from_the_view_of_an_approved_month_is_added_to_the_year()
     {
         var s = await ArrangeAsync(instanceMonths: [1, 10, 11]).ConfigureAwait(true);
         await ApproveAsync(s, 11, markIsKnown: true).ConfigureAwait(true);
@@ -65,9 +93,7 @@ public sealed partial class MonthMirrorRowsApiTests
         using var _ = app;
         using var __ = client;
 
-        await (withValues
-            ? ExpectAsync(app, HttpStatusCode.OK, PatchNewRowAsync(client, s, 202611, "HERE", ("PLAIN", 4m)))
-            : ExpectAsync(app, HttpStatusCode.Created, PostRowAsync(client, s, 202611, "HERE"))).ConfigureAwait(true);
+        await ExpectAsync(app, HttpStatusCode.OK, PatchNewRowAsync(client, s, 202611, "HERE", ("PLAIN", 4m))).ConfigureAwait(true);
 
         Assert.Superset(new HashSet<int> { 202601, Oct }, (await LiveRowsAsync(s, "HERE").ConfigureAwait(true)).Select(r => r.Period).ToHashSet());
     }

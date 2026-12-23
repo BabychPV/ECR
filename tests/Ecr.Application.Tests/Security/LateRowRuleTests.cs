@@ -22,6 +22,21 @@ public sealed class LateRowRuleTests
     public void Row_with_an_id_above_the_mark_is_late(long rowId, bool late)
         => Assert.Equal(late, LateRowRule.IsLate(Approved(Feb), Row(rowId)));
 
+    /// <summary>
+    /// A row of the template belongs to every month whatever its id: a version migration may have given it a new one. A row from a permit
+    /// is a row like any other: the month was approved without it.
+    /// </summary>
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void Row_of_the_template_is_never_late(bool ofTemplate, bool late)
+    {
+        var row = Row(501) with { IsTemplateRow = ofTemplate };
+
+        Assert.Equal(late, LateRowRule.IsLate(Approved(Feb), row));
+        Assert.Equal(late ? [(Sheet, Feb)] : [], LateRowRule.OlderApprovals([Approved(Feb)], row));
+    }
+
     [Fact]
     public void Without_a_mark_nothing_is_late()
         => Assert.False(LateRowRule.IsLate(Approved(Feb, mark: null), Row(501)));

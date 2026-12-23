@@ -1,7 +1,9 @@
 // tests/Ecr.Infrastructure.Tests/Persistence/LateRowMirrorTests.cs
 using System.Runtime.CompilerServices;
 using Ecr.Application.Errors;
+using Ecr.Application.Permits.Bindings;
 using Ecr.Application.Ports;
+using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.Entities.Workflow;
 using Ecr.Domain.Enums;
@@ -78,6 +80,34 @@ public sealed class LateRowMirrorTests(SqlServerFixture sql, ITestOutputHelper o
 
         var before = Enumerable.Range(0, 3).Select(i => $"ROW{i}");
         Assert.Equal(late ? ["LATE0", "LATE1", .. before] : before, await KeysAsync(w, w.First, Nov));
+    }
+
+    /// <summary>
+    /// A row of the template belongs to the approved month although its id is new. A row from a permit is no row of the
+    /// template: the month was approved without it.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task First_opening_of_an_approved_month_keeps_later_rows_of_the_template_and_leaves_out_those_of_a_permit()
+    {
+        var w = await ArrangeAsync(tables: 1, rows: 1);
+        await ApproveAsync(w, withMark: true);
+        await using (var db = w.Builder.CreateContext())
+        {
+            var def = new RowDef(w.First.TableDefId, RowKey.Create("NOW"), 1, new LocalizedText(new Dictionary<string, string> { ["en"] = "Now" }), RowKind.Item);
+            db.RowDefs.Add(def);
+            await db.SaveChangesAsync();
+            var id = await new BulkCellLoader(sql.ConnectionString, 1000).ReserveIdsAsync("doc.TableRowSeq", 2, default);
+            // The key the row had in an earlier version: opening the month does not make this row from the template itself.
+            db.TableRows.Add(new TableRow(new PeriodKey(Jan), id, w.First.TableInstanceId, RowKey.Create("BEFORE"), 1, Now, def.Id));
+            db.TableRows.Add(new TableRow(new PeriodKey(Jan), id + 1, w.First.TableInstanceId, RowKey.Create(PermitRowPlanner.RowKeyFor(77)), 2, Now));
+            await db.SaveChangesAsync();
+        }
+
+        await OpenAsync(w);
+
+        Assert.Equal(["BEFORE", "NOW", "ROW0"], (await KeysAsync(w, w.First, Nov)).Order(StringComparer.Ordinal));
     }
 
     /// <summary>The month is being approved: whether a row is later than the approval is known only after it.</summary>

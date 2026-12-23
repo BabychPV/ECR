@@ -18,7 +18,11 @@ public sealed record SheetMonthApproval(
 /// <param name="SheetCopyId">Sheet copy of the row; <c>null</c> - the original.</param>
 /// <param name="RowId">Id of the row in the first month of the year; for a sheet copy - its own id.</param>
 /// <param name="MirrorIds">Month to the id of the row's live mirror in that month.</param>
-public sealed record RowOfYear(int SheetDefId, long? SheetCopyId, long RowId, IReadOnlyDictionary<int, long> MirrorIds);
+public sealed record RowOfYear(int SheetDefId, long? SheetCopyId, long RowId, IReadOnlyDictionary<int, long> MirrorIds)
+{
+    /// <summary>Whether the template defines the row (<c>TableRow.RowDefId</c>).</summary>
+    public bool IsTemplateRow { get; init; }
+}
 
 /// <summary>
 /// R4, the one rule of late rows: a row added after a month was approved is no part of what was approved, so that month neither
