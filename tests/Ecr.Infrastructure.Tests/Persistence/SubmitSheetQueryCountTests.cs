@@ -95,6 +95,20 @@ public sealed class SubmitSheetQueryCountTests(SqlServerFixture sql)
     /// </summary>
     private const int MaxCommandsRequiredInputs = MaxCommandsBound + 7;
 
+    /// <summary>
+    /// The commands before the transaction, when no edit waits yet. Every submission asks whether the source data changed since the
+    /// calculation (<c>DocumentSourceIssues.ListAsync</c>): the version of the source settings, one aggregate over <c>cfg.Template</c>;
+    /// if the database has a source at all, also the approval states of this document's month and the source state its run
+    /// recorded. No recorded state, as here - the question ends. They grow neither with the tables nor with the documents.
+    /// Exactly these: one more must turn the test red. The ceilings above exist because of the exclusive lock and hold inside the transaction.
+    /// </summary>
+    private static readonly string[] CommandsBeforeLocks =
+    [
+        "SourceStateChangedAt",
+        "SELECT [a].[Id], [a].[PeriodKey], [a].[Status], [a].[ApprovedAt]",
+        "SELECT [d].[Id] AS [Consumer]",
+    ];
+
     private static readonly AsyncLocal<StrongBox<bool>?> Measuring = new();
 
     private static int _counter;
@@ -108,9 +122,7 @@ public sealed class SubmitSheetQueryCountTests(SqlServerFixture sql)
     [Trait("Requirement", "P3")]
     public async Task Подання_аркуша_робить_стільки_ж_звернень_до_БД_на_3_і_на_12_таблицях(bool bindLastTable, bool requiredInputs)
     {
-        // Розігрів: перше подання в процесі платить за модель EF і кеш планів.
         var warm = await ArrangeAsync(tableCount: 1, bindLastTable, requiredInputs);
-        await SubmitMeasuredAsync(warm, requiredInputs);
 
         // ⚠ Прив'язана саме ОСТАННЯ таблиця аркуша: поштучний цикл, що
         // виходить на першій прив'язаній, пройшов би тоді всі N таблиць.
@@ -118,8 +130,22 @@ public sealed class SubmitSheetQueryCountTests(SqlServerFixture sql)
         var small = await ArrangeAsync(tableCount: 3, bindLastTable, requiredInputs);
         var large = await ArrangeAsync(tableCount: 12, bindLastTable, requiredInputs);
 
-        var (smallCount, smallDetail) = await SubmitMeasuredAsync(small, requiredInputs);
-        var (largeCount, largeDetail) = await SubmitMeasuredAsync(large, requiredInputs);
+        // A source in the database, as a database in use has one. Without it the question ends at the first command, so the number
+        // depended on whether an earlier test had left a source behind.
+        var source = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync(monthColumns: 1);
+        await using (var db = CreateContext())
+        {
+            await db.Templates.Where(t => t.Id == source.TemplateId)
+                .ExecuteUpdateAsync(x => x.SetProperty(t => t.SingleDocumentPerProject, true));
+        }
+
+        // The first submission pays for the EF model and the plan cache. It comes after ALL documents are arranged: the settings of the
+        // sources are remembered for one set of templates (SourceLinks.LoadCachedAsync, read before the transaction and its locks),
+        // and every arranged document adds a template, so the next submission reads them once more, whatever its number of tables.
+        await SubmitMeasuredAsync(warm, requiredInputs);
+
+        var (smallCount, _, smallDetail) = await SubmitMeasuredAsync(small, requiredInputs);
+        var (largeCount, largeLocked, largeDetail) = await SubmitMeasuredAsync(large, requiredInputs);
 
         // ⛔ Подання справді зняло всі клітинки — інакше «мало звернень»
         // доводило б лише, що зріз порожній.
@@ -137,8 +163,11 @@ public sealed class SubmitSheetQueryCountTests(SqlServerFixture sql)
 
         var ceiling = requiredInputs ? MaxCommandsRequiredInputs : bindLastTable ? MaxCommandsBound : MaxCommandsUnbound;
         Assert.True(
-            largeCount <= ceiling,
-            $"Подання: {largeCount} звернень до БД, стеля {ceiling}.\n{largeDetail}");
+            largeLocked <= ceiling,
+            $"Submission: {largeLocked} commands inside the transaction, ceiling {ceiling}.\n{largeDetail}");
+        Assert.True(
+            largeCount - largeLocked == CommandsBeforeLocks.Length && Array.TrueForAll(CommandsBeforeLocks, c => CountOf(largeDetail, c) == 1),
+            $"Submission: {largeCount - largeLocked} commands before the transaction, expected these: {string.Join("; ", CommandsBeforeLocks)}.\n{largeDetail}");
     }
 
     [Fact]
@@ -205,7 +234,7 @@ public sealed class SubmitSheetQueryCountTests(SqlServerFixture sql)
     }
 
     /// <summary>Одне подання під лічильником; повертає число звернень і їх розклад.</summary>
-    private async Task<(int Total, string Detail)> SubmitMeasuredAsync(Scenario doc, bool requiredInputs = false)
+    private async Task<(int Total, int Locked, string Detail)> SubmitMeasuredAsync(Scenario doc, bool requiredInputs = false)
     {
         await using var db = CreateContext();
         var handler = BuildSubmit(db, doc, requiredInputs);
@@ -250,7 +279,7 @@ public sealed class SubmitSheetQueryCountTests(SqlServerFixture sql)
             detail.AppendLine(CultureInfo.InvariantCulture, $"  {++i,2}. {(flat.Length > 160 ? flat[..160] + "…" : flat)}");
         }
 
-        return (seen.Total, detail.ToString());
+        return (seen.Total, seen.InTransaction, detail.ToString());
     }
 
     private async Task<(string Payload, string Hash, IReadOnlyList<SubmissionPayloadCell> Cells)> SubmittedAsync(Scenario doc)

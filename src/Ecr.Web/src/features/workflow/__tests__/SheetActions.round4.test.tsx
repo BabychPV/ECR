@@ -1,5 +1,6 @@
 import { confirmSubmit } from '@/test/confirmSubmit';
 import { isValidElement, type ReactElement } from 'react';
+import { NothingChangedSinceSubmission, changesAreRead } from '@/test/approveDialog';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MantineProvider } from '@mantine/core';
@@ -44,6 +45,7 @@ function mockFetch(options: { grants: Record<string, string>; jobState?: string;
       const url = String(input);
 
       // ✎ PB2-P2-2: Approve/Reject on a submitted sheet — by the server's answer; here the approver has an Approve grant.
+      if (url.includes('/changes-since-submission')) return json(NothingChangedSinceSubmission);
       if (url.includes('/approver-edit')) return json({ canApproverEdit: options.grants['Project:7'] === 'Approve' });
 
       if (url.includes('/api/v1/me')) {
@@ -237,7 +239,7 @@ describe('X-05, X-25: «Approve» — контрастний токен і пі�
       fireEvent.click(approve);
       expect(posts).toHaveLength(0);
 
-      const dialog = await screen.findByRole('dialog');
+      const dialog = await changesAreRead(await screen.findByRole('dialog'));
       expect(dialog.textContent).toContain('workflow.approveHint');
 
       const confirm = [...dialog.querySelectorAll('button')].find((button) =>

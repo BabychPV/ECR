@@ -253,9 +253,10 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests
     /// A new current March run of the source with result <c>F_1 = <paramref name="value"/></c>; the previous current
     /// run is made non-current (results replacement, as in a real recalculation).
     /// </summary>
-    private async Task SourceRunAsync(TestDocument source, decimal value, DateTime at)
+    private async Task SourceRunAsync(TestDocument source, decimal value, DateTime at, string rowKey = "F_1")
     {
         await using var db = Sql.CreateContext();
+        await CalculatedRow.EnsureAsync(db, source.TableDefId, rowKey);
         await db.Database.ExecuteSqlAsync($"""
             UPDATE calc.CalculationRun SET Status = N'Superseded'
              WHERE DocumentId = {source.DocumentId} AND PeriodKey = 202603 AND Status = N'Current';
@@ -265,7 +266,7 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests
             INSERT INTO calc.CalculationResult
                 (Id, CalculationRunId, MethodologyVersionId, PeriodKey, DocumentId, SourceRowKey, OutputCode, Value, UnitId, TableInstanceId)
             VALUES (NEXT VALUE FOR calc.CalculationResultSeq, @run, {_methodologyVersionId}, 202603, {source.DocumentId},
-                    N'F_1', N'CO2', {value}, {_unitId}, {source.TableInstanceId});
+                    {rowKey}, N'CO2', {value}, {_unitId}, {source.TableInstanceId});
             """);
     }
 

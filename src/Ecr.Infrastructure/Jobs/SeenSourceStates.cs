@@ -90,6 +90,12 @@ internal sealed class SeenSourceStates(
         return same ? false : null;
     }
 
+    /// <summary>Whether the current run of the month recorded a state of this source.</summary>
+    /// <param name="month">The consumer month.</param>
+    /// <param name="prefix">Source and document.</param>
+    public bool Knows(int month, string prefix)
+        => recorded.GetValueOrDefault(month) is { } seen && seen.Keys.Any(k => k.StartsWith(prefix, StringComparison.Ordinal));
+
     /// <summary>Whether the recorded states contain v1 fingerprints (then <c>nowLegacy</c> is needed too).</summary>
     /// <param name="recorded">The recorded month states.</param>
     public static bool HasLegacy(IEnumerable<IReadOnlyDictionary<string, string>?> recorded)

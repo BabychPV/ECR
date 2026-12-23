@@ -63,7 +63,10 @@ public sealed class GetRowCalculationStatusHandler(
             var required = await visibility
                 .RequiredColumnsAsync([(instance.TemplateVersionId, instance.TableDefId)], ct)
                 .ConfigureAwait(false);
-            if (!RowStatusVisibility.CanSee(required, readable, instance.TableDefId))
+            var status = key.IsValid
+                ? (await visibility.StatusScopesAsync(documentId, [periodKey], scope, ct).ConfigureAwait(false))[periodKey]
+                : scope;
+            if (!RowStatusVisibility.CanSee(required, readable, status, instance.TableDefId))
             {
                 return From([]);
             }

@@ -50,8 +50,7 @@ public sealed class ScriptEnvironmentChecker(
         await CheckSubstancesAsync(script, text, methodologyId, diagnostics, ct).ConfigureAwait(false);
 
         var (resolved, streams) = await ResolveTablesAsync(script, methodologyId, diagnostics, ct).ConfigureAwait(false);
-        var rowTables = script.Rows
-            .SelectMany(r => r.Tables)
+        var rowTables = ScriptOutputColumns.RowTables(script)
             .Select(t => resolved.GetValueOrDefault(t.ToString()))
             .OfType<LiveTable>()
             .DistinctBy(t => t.TableDefId)

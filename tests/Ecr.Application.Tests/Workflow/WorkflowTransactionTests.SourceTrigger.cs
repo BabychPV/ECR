@@ -5,6 +5,8 @@ using Ecr.Application.Workflow;
 using Ecr.Domain.Enums;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
 using Xunit;
 
@@ -135,6 +137,76 @@ public sealed partial class WorkflowTransactionTests
         Assert.Equal(DocumentStatus.Draft, await StatusAsync(world, copyId).ConfigureAwait(true));
         await trigger.DidNotReceiveWithAnyArgs()
             .OnSourceSheetApprovalChangedAsync(default, default, default, default, default, default);
+    }
+
+    /// <summary>
+    /// integ-recalc-self-heal AC-1 (A4): the final approval of a source sheet writes the dependents' recalculation as an
+    /// intent in ITS transaction; the enqueue fails once right after the commit (injected) and the dispatcher cycle still
+    /// enqueues it within the bound (2 minutes of the clock).
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Card", "integ-recalc-self-heal")]
+    [Trait("AC", "AC-1")]
+    public async Task A4_final_approval_enqueue_failing_after_commit_is_dispatched_within_the_bound()
+    {
+        var world = await ArrangeAsync(submitted: true).ConfigureAwait(true);
+        var trigger = Substitute.For<ISourceApprovalChangeTrigger>();
+        await ApproveWithTriggerAsync(world, Step(ordinal: 1, next: 2), trigger, committed: null).ConfigureAwait(true);
+
+        var clock = new TestClock(Now);
+        var handler = new FailOnceIntentHandler("SourceApproval");
+        await using var db = CreateContext();
+        await db.Database.ExecuteSqlRawAsync("DELETE FROM itg.RecalcOutbox WHERE Kind = 'SourceApproval';").ConfigureAwait(true);
+        await using var scopes = new ServiceCollection()
+            .AddScoped(_ => CreateContext())
+            .AddSingleton(Substitute.For<IBackgroundJobScheduler>())
+            .AddSingleton<IRecalcIntentHandler>(handler)
+            .BuildServiceProvider();
+        var outbox = new Ecr.Infrastructure.Jobs.RecalcOutbox(db, scopes.GetRequiredService<IServiceScopeFactory>(), clock);
+
+        await new ApproveSheetHandler(
+                new WorkflowStore(db), AccessAt(Step(ordinal: 2, next: null)), new UnitOfWork(db), Approver(), clock,
+                new AuditWriter(db), Documents(world), sourceTrigger: trigger, recalcOutbox: outbox)
+            .HandleAsync(world.DocumentId, world.SheetDefId, PeriodKeyValue, approved: true, reason: null, CancellationToken.None)
+            .ConfigureAwait(true);
+
+        Assert.Equal(DocumentStatus.Approved, await StatusAsync(world).ConfigureAwait(true));
+        Assert.Equal(1, handler.Calls);
+
+        var waited = TimeSpan.Zero;
+        var dispatched = 0;
+        while (dispatched == 0 && waited < TimeSpan.FromMinutes(2))
+        {
+            clock.Advance(TimeSpan.FromSeconds(5));
+            waited += TimeSpan.FromSeconds(5);
+            dispatched = await outbox.DispatchOnceAsync(CancellationToken.None).ConfigureAwait(true);
+        }
+
+        Assert.Equal(1, dispatched);
+        Assert.Equal(2, handler.Calls);
+        Assert.Contains($"\"documentId\":{world.DocumentId}", handler.LastPayload, StringComparison.Ordinal);
+        Assert.Contains("\"change\":0", handler.LastPayload, StringComparison.Ordinal);
+    }
+
+    /// <summary>Intent handler that throws on its first call (the enqueue right after the commit).</summary>
+    private sealed class FailOnceIntentHandler(string kind) : IRecalcIntentHandler
+    {
+        public int Calls { get; private set; }
+
+        public string LastPayload { get; private set; } = string.Empty;
+
+        public string Kind => kind;
+
+        public Task<RecalcIntentOutcome> DispatchAsync(string payloadJson, CancellationToken ct)
+        {
+            Calls++;
+            LastPayload = payloadJson;
+            return Calls == 1
+                ? throw new InvalidOperationException("injected enqueue failure")
+                : Task.FromResult(new RecalcIntentOutcome(true));
+        }
     }
 
     private async Task ApproveWithTriggerAsync(

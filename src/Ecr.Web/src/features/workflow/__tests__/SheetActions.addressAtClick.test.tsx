@@ -1,5 +1,6 @@
 import { confirmSubmit } from '@/test/confirmSubmit';
 import type { JSX } from 'react';
+import { NothingChangedSinceSubmission, changesAreRead } from '@/test/approveDialog';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, waitFor, fireEvent } from '@testing-library/react';
 import { MantineProvider } from '@mantine/core';
@@ -42,6 +43,7 @@ function mockFetch(): void {
       const url = String(input);
 
       // ✎ PB2-P2-2: Approve on a submitted sheet is by the server answer; here the user approves.
+      if (url.includes('/changes-since-submission')) return json(NothingChangedSinceSubmission);
       if (url.includes('/approver-edit')) return json({ canApproverEdit: true });
       if (url.includes('/api/v1/me')) return json(CurrentUser);
 
@@ -184,7 +186,7 @@ describe('AN-77 N3-01: адреса дії знімається в мить кл
     const view = render(tree(2, 202601, 'Submitted'));
 
     fireEvent.click(await screen.findByRole('button', { name: /approve/i }));
-    const dialog = await screen.findByRole('dialog');
+    const dialog = await changesAreRead(await screen.findByRole('dialog'));
 
     view.rerender(tree(3, 202601, 'Submitted'));
 

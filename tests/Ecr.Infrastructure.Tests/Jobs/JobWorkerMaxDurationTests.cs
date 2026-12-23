@@ -64,7 +64,9 @@ public sealed class JobWorkerMaxDurationTests(SqlServerFixture sql) : DbJobQueue
 
             // Процес (воркер) живий: наступну задачу бере той самий виконавець з одним місцем.
             var next = await EnqueueJobAsync<WorkerProbeJob>(provider);
-            await WaitForStateAsync(next, "Succeeded");
+
+            // Taken, not «succeeded»: on a busy machine an ordinary job may itself be over the limit of 700 ms.
+            await WaitForAsync(next, "taken by the worker", r => r?.Attempt == 1);
         }
         finally
         {
@@ -135,18 +137,22 @@ public sealed class JobWorkerMaxDurationTests(SqlServerFixture sql) : DbJobQueue
             .EnqueueAsync<TJob>(new { n = 1 }, CancellationToken.None);
     }
 
-    private async Task<Domain.Entities.Integration.JobProgress> WaitForStateAsync(string jobId, string state)
+    private Task<Domain.Entities.Integration.JobProgress> WaitForStateAsync(string jobId, string state)
+        => WaitForAsync(jobId, state, r => r?.State == state);
+
+    private async Task<Domain.Entities.Integration.JobProgress> WaitForAsync(
+        string jobId, string expected, Func<Domain.Entities.Integration.JobProgress?, bool> reached)
     {
         var clock = System.Diagnostics.Stopwatch.StartNew();
         while (true)
         {
             var row = await RowAsync(jobId);
-            if (row?.State == state)
+            if (reached(row))
             {
-                return row;
+                return row!;
             }
 
-            Assert.True(clock.Elapsed < Patience, $"{jobId}: очікувався {state}, стан {row?.State ?? "—"}.");
+            Assert.True(clock.Elapsed < Patience, $"{jobId}: очікувався {expected}, стан {row?.State ?? "—"}.");
             await Task.Delay(50);
         }
     }

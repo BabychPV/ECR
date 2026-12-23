@@ -117,17 +117,17 @@ public sealed class GetSheetActivityHandler(
 
         // ✎ B73 (V-4 для журналу аркуша): `aud.CellChange` незмінний і після переносу проєкту лишається на Id колонок
         // старої версії — межі журналу = видимі колонки поточної версії РАЗОМ з їхнім родоводом (і в парах власників).
-        (columns, owners) = await WithLineageAsync(columns, owners, documentId, ct).ConfigureAwait(false);
+        (columns, owners) = await WithLineageAsync(columnPaths, columns, owners, documentId, ct).ConfigureAwait(false);
 
         // ✎ B102: так само `aud.RowChange` лишається на TableDefId старої версії — межі журналу рядків = видимі таблиці
         // РАЗОМ з їхнім родоводом (лише від уже видимих: схована таблиця не дає й свого родоводу).
-        tables = await WithTableLineageAsync(tables, documentId, ct).ConfigureAwait(false);
+        tables = await WithTableLineageAsync(columnPaths, tables, documentId, ct).ConfigureAwait(false);
         if (yearPeriods is not null)
         {
             var widened = new List<SheetActivityPeriod>(yearPeriods.Count);
             foreach (var p in yearPeriods)
             {
-                widened.Add(p with { VisibleTableIds = await WithTableLineageAsync(p.VisibleTableIds, documentId, ct).ConfigureAwait(false) });
+                widened.Add(p with { VisibleTableIds = await WithTableLineageAsync(columnPaths, p.VisibleTableIds, documentId, ct).ConfigureAwait(false) });
             }
 
             yearPeriods = widened;
@@ -197,8 +197,8 @@ public sealed class GetSheetActivityHandler(
     /// <paramref name="owners"/> не потрапила, тож і її родоводу немає — правки до переносу так само приховані.
     /// Без маппера чи без інших версій — набори дослівно як були.
     /// </remarks>
-    private async Task<(IReadOnlyList<int> Columns, IReadOnlyList<Ports.CellChangeOwnerColumns>? Owners)> WithLineageAsync(
-        IReadOnlyList<int> columns, IReadOnlyList<Ports.CellChangeOwnerColumns>? owners, long documentId, CancellationToken ct)
+    internal static async Task<(IReadOnlyList<int> Columns, IReadOnlyList<Ports.CellChangeOwnerColumns>? Owners)> WithLineageAsync(
+        Ports.IColumnPathMapper? columnPaths, IReadOnlyList<int> columns, IReadOnlyList<Ports.CellChangeOwnerColumns>? owners, long documentId, CancellationToken ct)
     {
         if (columnPaths is null || columns.Count == 0)
         {
@@ -223,7 +223,8 @@ public sealed class GetSheetActivityHandler(
     /// (<see cref="Ports.IColumnPathMapper.TableLineageAsync"/>, ОДИН виклик на запит).
     /// </summary>
     /// <remarks>⛔ Лише розширення від ВЖЕ видимих (Deny таблиці відсікає до родоводу). Без маппера — як було.</remarks>
-    private async Task<IReadOnlyList<int>> WithTableLineageAsync(IReadOnlyList<int> tables, long documentId, CancellationToken ct)
+    internal static async Task<IReadOnlyList<int>> WithTableLineageAsync(
+        Ports.IColumnPathMapper? columnPaths, IReadOnlyList<int> tables, long documentId, CancellationToken ct)
     {
         if (columnPaths is null || tables.Count == 0)
         {
@@ -234,7 +235,7 @@ public sealed class GetSheetActivityHandler(
         return [.. tables.SelectMany(id => lineage.GetValueOrDefault(id) ?? [id]).Distinct().Order()];
     }
 
-    private static NotFoundException NotFound(long documentId)
+    internal static NotFoundException NotFound(long documentId)
         => new(
             "ECR-DOC-0404",
             $"Document {documentId} not found.",

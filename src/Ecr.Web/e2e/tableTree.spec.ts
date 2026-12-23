@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { firstDataCell } from './gridCells';
 
 /**
  * Дерево таблиць документа і режим «одна таблиця» (`UI-22`) — на живому стенді.
@@ -38,7 +39,7 @@ test.describe('Дерево таблиць документа (UI-22)', () => {
     await expect(tree.getByRole('treeitem')).toHaveCount(ExpectedTables, { timeout: 30_000 });
 
     const grid = page.locator('revo-grid:visible');
-    await expect(grid.locator('revogr-data .rgCell').first(), 'рядки першої таблиці не з’явилися').toBeVisible({
+    await expect(firstDataCell(grid), 'рядки першої таблиці не з’явилися').toBeVisible({
       timeout: 60_000,
     });
     console.log(`[ui22] перша сітка з даними за ${String(Date.now() - startedAt)} мс`);
@@ -84,7 +85,7 @@ test.describe('Дерево таблиць документа (UI-22)', () => {
     await page.goto(`/documents/${DocumentId}?periodKey=${PeriodKey}`);
 
     const first = page.locator('[data-table-selected="true"]');
-    await expect(first.locator('revogr-data .rgCell').first()).toBeVisible({ timeout: 60_000 });
+    await expect(firstDataCell(first)).toBeVisible({ timeout: 60_000 });
     const firstId = await first.getAttribute('data-table-slot');
 
     const items = page.getByRole('tree').getByRole('treeitem');

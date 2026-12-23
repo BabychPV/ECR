@@ -180,7 +180,11 @@ public sealed class ExcelImporter(
         // is an oracle: by substituting numbers into the workbook one could read hidden data
         // without any read right. Hidden data is not given to the comparison
         // at all (see below and `ImportDiffBuilder.Build`).
-        var readable = (await access.ReadScopeAsync(profile, documentId, ct).ConfigureAwait(false)).InPeriod(period);
+        // Q-17: a column of another month is judged by its own month, as in the slice of the table and in the export.
+        var readable = await MonthOwnerReadScope
+            .InPeriodAsync(
+                monthRouter, metadata, documentId, period, await access.ReadScopeAsync(profile, documentId, ct).ConfigureAwait(false), ct)
+            .ConfigureAwait(false);
 
         var diffs = new List<TableDiff>(map.Tables.Count);
         var changes = new List<ImportChange>();

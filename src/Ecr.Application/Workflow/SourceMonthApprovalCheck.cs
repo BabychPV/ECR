@@ -16,6 +16,9 @@ public static class SourceMonthApprovalCheck
     /// <summary>Ключ каталогу відмови.</summary>
     public const string MessageKey = "err.ECR-SUB-4221.sourceMonthNotApproved";
 
+    /// <summary>The same for a reader who may not open the source document: the month and whom to ask.</summary>
+    public const string HiddenMessageKey = "err.ECR-SUB-4221.sourceMonthNotApprovedHidden";
+
     /// <summary>✎ hse400-direct-ref P1 (AC-4): ключ каталогу «у проєкті немає документа-джерела (HSE400)».</summary>
     public const string ProjectMissingMessageKey = "err.ECR-SUB-4221.sourceProjectMissing";
 
@@ -25,10 +28,12 @@ public static class SourceMonthApprovalCheck
     /// <param name="periodKey">Період аркуша.</param>
     /// <param name="action">Назва дії для тексту в журналі («Подання», «Затвердження»).</param>
     /// <param name="ct">Токен скасування.</param>
+    /// <param name="maySeeSource">Whether the reader may open the source document (its id); <c>null</c> - no, it is not named.</param>
     public static async Task EnsureApprovedAsync(
-        ISourceMonthApprovalGate? gate, long documentId, int periodKey, string action, CancellationToken ct)
+        ISourceMonthApprovalGate? gate, long documentId, int periodKey, string action, CancellationToken ct,
+        Func<long, CancellationToken, Task<bool>>? maySeeSource = null)
     {
-        var refusal = await FindAsync(gate, documentId, periodKey, action, ct).ConfigureAwait(false);
+        var refusal = await FindAsync(gate, documentId, periodKey, action, ct, maySeeSource).ConfigureAwait(false);
         if (refusal is not null)
         {
             throw refusal;
@@ -40,7 +45,8 @@ public static class SourceMonthApprovalCheck
     /// показує її знахідкою. <c>null</c> — ворота немає або місяць джерела затверджено.
     /// </summary>
     public static async Task<BusinessRuleException?> FindAsync(
-        ISourceMonthApprovalGate? gate, long documentId, int periodKey, string action, CancellationToken ct)
+        ISourceMonthApprovalGate? gate, long documentId, int periodKey, string action, CancellationToken ct,
+        Func<long, CancellationToken, Task<bool>>? maySeeSource = null)
     {
         if (gate is null)
         {
@@ -67,6 +73,18 @@ public static class SourceMonthApprovalCheck
                     ["projectCode"] = missing.SourceProjectCode,
                     ["template"] = missing.SourceDocumentKey,
                     ["year"] = (missing.SourcePeriodKey / 100).ToString(CultureInfo.InvariantCulture),
+                });
+        }
+
+        if (maySeeSource is null || !await maySeeSource(missing.SourceDocumentId, ct).ConfigureAwait(false))
+        {
+            return new BusinessRuleException(
+                ErrorCodes.SubmitBlocked,
+                string.Create(CultureInfo.InvariantCulture, $"{action}: month {missing.SourcePeriodKey} of a source document is not approved yet."),
+                new Dictionary<string, object?>
+                {
+                    ["messageKey"] = HiddenMessageKey,
+                    ["sourcePeriodKey"] = missing.SourcePeriodKey.ToString(CultureInfo.InvariantCulture),
                 });
         }
 

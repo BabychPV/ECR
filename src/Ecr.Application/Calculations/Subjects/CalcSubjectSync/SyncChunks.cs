@@ -144,6 +144,12 @@ public sealed record CalcSubjectSyncOptions(TimeSpan ChunkTimeout, TimeSpan Chun
     public TimeSpan AbandonLimit { get; init; } = TimeSpan.FromSeconds(DefaultAbandonLimitSeconds);
 
     /// <summary>
+    /// How long after the timeout of a chunk the sync still waits for the driver to take the cancellation. A driver that never returns
+    /// from its cancel call must not hold the sync and the lock of the source until a restart.
+    /// </summary>
+    public TimeSpan CancelGrace { get; init; } = TimeSpan.FromSeconds(5);
+
+    /// <summary>
     /// ✎ integ-pi-sync-b71 (огляд L): загальна межа читання джерела одним синком (лок джерела тримається весь синк). Довше — синк
     /// зупиняється з записаним; повтор продовжує з межі. Типово — <see cref="DefaultReadBudgetMinutes"/>.
     /// </summary>

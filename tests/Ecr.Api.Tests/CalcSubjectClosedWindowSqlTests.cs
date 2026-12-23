@@ -54,7 +54,7 @@ namespace Ecr.Api.Tests;
 /// </para>
 /// </remarks>
 [Collection("SqlServer")]
-public sealed class CalcSubjectClosedWindowSqlTests(SqlServerFixture sql)
+public sealed partial class CalcSubjectClosedWindowSqlTests(SqlServerFixture sql)
 {
     /// <summary>Момент публікації версії методології.</summary>
     private static readonly DateTime Published = new(2097, 1, 2, 9, 0, 0, DateTimeKind.Utc);
@@ -568,22 +568,28 @@ public sealed class CalcSubjectClosedWindowSqlTests(SqlServerFixture sql)
 
         public int Month { get; set; } = 2;
 
+        /// <summary>What happens elsewhere while the run is reading its source.</summary>
+        public Func<Task> WhileReading { get; set; } = () => Task.CompletedTask;
+
         public ExternalTransport Transport => ExternalTransport.Sql;
 
         public Task<ExternalTable> ReadTableAsync(
             int dataSourceId, string queryKey, string? fallbackQuery, int maxRows, CancellationToken ct)
             => ReadTableAsync(dataSourceId, queryKey, fallbackQuery, new Dictionary<string, object?>(), maxRows, ct);
 
-        public Task<ExternalTable> ReadTableAsync(
+        public async Task<ExternalTable> ReadTableAsync(
             int dataSourceId,
             string queryKey,
             string? fallbackQuery,
             IReadOnlyDictionary<string, object?> parameters,
             int maxRows,
             CancellationToken ct)
-            => Task.FromResult(new ExternalTable(
+        {
+            await WhileReading();
+            return new ExternalTable(
                 ["EFID", "StartTime", "Volume"],
                 [.. Rows.Select(r => (IReadOnlyList<object?>)new object?[] { r[0], new DateTime(2097, Month, 5, 10, 0, 0), r[2] })],
-                false));
+                false);
+        }
     }
 }

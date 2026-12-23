@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { firstDataCell } from './gridCells';
 
 /**
  * L8-08, відповідь «Піти»: збереження впало (`500`), правка лишилась у сховищі; закриття вкладки питає
@@ -25,7 +26,7 @@ test.describe('«Піти» у beforeunload (L8-08)', () => {
     await page.keyboard.press('Enter');
     await page.waitForURL((url) => !url.pathname.startsWith('/login'), { timeout: 30_000 });
     await page.goto(`/documents/${DocumentId}?periodKey=${PeriodKey}`);
-    await expect(page.locator('revo-grid').first().locator('revogr-data .rgCell').first()).toBeVisible({
+    await expect(firstDataCell(page.locator('revo-grid').first())).toBeVisible({
       timeout: 30_000,
     });
   }

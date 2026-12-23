@@ -117,6 +117,9 @@ function textIndexOf(entries: readonly RegistryEntryDto[]): TextIndex {
   return built;
 }
 
+/** In the place of a name that has not arrived yet. */
+export const NameOnItsWay = '…';
+
 /**
  * The cell's current selected entry — a number (`ValueRegistryEntryId`) or
  * a string representation of the same number (RevoGrid does not guarantee which
@@ -136,10 +139,9 @@ function currentEntryId(value: unknown): number | null {
  * Display of a `Lookup` cell's value outside editing: `entry.Display`
  * (`DisplayL10n` in the interface language), not the raw `ValueRegistryEntryId`.
  *
- * ⚠ An entry that is not in the list (reference deleted, stale cache) —
- * fallback to the identifier itself as TEXT, not an empty string and not an error:
- * the cell has data, and hiding it from the user would mean showing
- * an empty cell that actually holds something.
+ * ⛔ Never the identifier: to a person «7525» is a wrong value, not a missing name (fx-head-preview-raw-codes, owner 23.12). A name that is still on
+ * its way (the list, or a closed entry asked for separately) is «…» - not an empty cell, it does hold something. An entry that the server
+ * does not give has its words in `unlisted` (`unlistedLookupEntries.ts`).
  */
 export function lookupCellDisplay(
   value: unknown,
@@ -150,8 +152,8 @@ export function lookupCellDisplay(
   if (id === null) return '';
 
   // PS-P2: a closed entry is not in the list for the date — its label ("name
-  // (closed)") is supplied by `unlistedLookupEntries.ts`; without it the id remains.
-  return displayIndexOf(entries).get(id) ?? unlisted?.get(id) ?? String(id);
+  // (closed)") is supplied by `unlistedLookupEntries.ts`.
+  return displayIndexOf(entries).get(id) ?? unlisted?.get(id) ?? NameOnItsWay;
 }
 
 /**
