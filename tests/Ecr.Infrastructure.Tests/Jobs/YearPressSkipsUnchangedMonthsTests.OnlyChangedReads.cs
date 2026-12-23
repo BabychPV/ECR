@@ -1,0 +1,267 @@
+// tests/Ecr.Infrastructure.Tests/Jobs/YearPressSkipsUnchangedMonthsTests.OnlyChangedReads.cs
+using Ecr.Application.Calculations;
+using Ecr.Application.Documents;
+using Ecr.Application.Ports;
+using Ecr.Domain.Entities.Configuration;
+using Ecr.Domain.Enums;
+using Ecr.Domain.ValueObjects;
+using Ecr.Infrastructure.Jobs;
+using Ecr.TestKit;
+using Xunit;
+
+namespace Ecr.Infrastructure.Tests.Jobs;
+
+/// <summary>
+/// perf-chain-only-months-that-read-changes: a later month is recalculated only if a number it reads has changed. Measured on a copy:
+/// one edit of January recalculated 12 months of each of 50 readers, and in 550 of the 600 runs no number changed.
+/// </summary>
+/// <remarks>
+/// A month too many is a cost, a month too few is a wrong number: every "unknown" row here must recalculate. The changes are rows of
+/// <c>aud.CellChange</c> (what the formula recalculation writes) or results of the stand-in methodology.
+/// </remarks>
+public sealed partial class YearPressSkipsUnchangedMonthsTests
+{
+    private const string OnlyChangedReads = "perf-chain-only-months-that-read-changes";
+
+    /// <summary>March changed a computed column nobody reads in another month: only March runs, and the next press finds nothing behind.</summary>
+    [Fact]
+    [Trait("Requirement", OnlyChangedReads)]
+    public async Task A_change_nobody_reads_recalculates_only_its_month()
+    {
+        var (builder, document) = await ArrangeAsync();
+        var (changed, read) = (await ComputedColumnAsync(document), await ComputedColumnAsync(document));
+        await ReadsAsync(document, read, kind: 5, offset: 3);
+        await RecalculatedAsync(document, 202603, changed, Baseline.AddMinutes(1));
+
+        Assert.Equal([202603], await CascadeAsync(builder, document, Press, 202603));
+
+        // The months left out are neither behind nor recalculated by the next press.
+        Assert.Equal([202601], (await PressAsync(builder, document, screen: 202601, Press.AddHours(1))).Steps);
+    }
+
+    /// <summary>March was recalculated and nothing changed: nobody follows, although April to June read it.</summary>
+    [Fact]
+    [Trait("Requirement", OnlyChangedReads)]
+    public async Task An_unchanged_month_of_a_cascade_moves_nobody()
+    {
+        var (builder, document) = await ArrangeAsync();
+        await ReadsAsync(document, await ComputedColumnAsync(document), kind: 5, offset: 3);
+
+        Assert.Equal([202603], await CascadeAsync(builder, document, Press, 202603));
+    }
+
+    /// <summary>March changed the column April to June read: all of them follow.</summary>
+    [Fact]
+    [Trait("Requirement", OnlyChangedReads)]
+    public async Task A_change_later_months_read_recalculates_them()
+    {
+        var (builder, document) = await ArrangeAsync();
+        var read = await ComputedColumnAsync(document);
+        await ReadsAsync(document, read, kind: 5, offset: 3);
+        await RecalculatedAsync(document, 202603, read, Baseline.AddMinutes(1));
+
+        Assert.Equal([202603, 202604, 202605, 202606], await CascadeAsync(builder, document, Press, 202603));
+    }
+
+    /// <summary>
+    /// A to B to C: April reads a column of March, May reads another column of April, which April's own run changes; June reads
+    /// nothing that changed.
+    /// </summary>
+    [Fact]
+    [Trait("Requirement", OnlyChangedReads)]
+    public async Task A_change_is_followed_from_month_to_month_as_far_as_it_reaches()
+    {
+        var (builder, document) = await ArrangeAsync();
+        var (ofMarch, ofApril) = (await ComputedColumnAsync(document), await ComputedColumnAsync(document));
+        await ReadsAsync(document, ofMarch, kind: 3, offset: -1);
+        await ReadsAsync(document, ofApril, kind: 3, offset: -1);
+        await RecalculatedAsync(document, 202603, ofMarch, Baseline.AddMinutes(1));
+        _runnerFactory = at => new ChangingRunner(
+            new WritingRunner(builder, _methodologyVersionId, _unitId, at),
+            period => period == 202604 ? RecalculatedAsync(document, 202604, ofApril, at) : Task.CompletedTask);
+
+        Assert.Equal([202603, 202604, 202605], await CascadeAsync(builder, document, Press, 202603));
+    }
+
+    /// <summary>
+    /// The chain is gone after March (the process ended, the job was cancelled). A repeated cascade finds March unchanged; the months that
+    /// read the first change are still behind and must run.
+    /// </summary>
+    /// <param name="secondChange">Whether March changed once more in between, in a column nobody reads.</param>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait("Requirement", OnlyChangedReads)]
+    public async Task A_chain_that_ended_after_the_changed_month_loses_no_reader(bool secondChange)
+    {
+        var (builder, document) = await ArrangeAsync();
+        var (read, unread) = (await ComputedColumnAsync(document), await ComputedColumnAsync(document));
+        await ReadsAsync(document, read, kind: 5, offset: 3);
+        await RecalculatedAsync(document, 202603, read, Baseline.AddMinutes(1));
+
+        await using (var host = NewHost())
+        {
+            var jobId = await Scheduler(host).EnqueueCoalescedAsync<IRecalculationJob>(
+                CalculationTrigger.SourceCascadeTargetOf(document.DocumentId, Year), CascadePayload(document, 202603),
+                CancellationToken.None);
+            var steps = new List<int>();
+            await StepAsync(builder, host, Press, steps, null);
+            Assert.Equal([202603], steps);
+            await ExecAsync("UPDATE itg.JobProgress SET [State] = 'Cancelled' WHERE JobId = @id;", jobId);
+        }
+
+        if (secondChange)
+        {
+            await RecalculatedAsync(document, 202603, unread, Press.AddMinutes(10));
+        }
+
+        Assert.Equal(
+            [202603, 202604, 202605, 202606],
+            await CascadeAsync(builder, document, Press.AddMinutes(20), 202603));
+    }
+
+    /// <summary>A changed result counts through the column its output fills: April to June follow only if they read that column.</summary>
+    [Theory]
+    [InlineData(true, new[] { 202603, 202604, 202605, 202606 })]
+    [InlineData(false, new[] { 202603 })]
+    [Trait("Requirement", OnlyChangedReads)]
+    public async Task A_changed_result_moves_the_readers_of_its_column(bool readsTheResult, int[] expected)
+    {
+        var (builder, document) = await ArrangeAsync();
+
+        // Column 1 is filled by the methodology of the stand-in (output "tons"), see ArrangeAsync.
+        await MakeComputedAsync(document.ColumnDefIds[1]);
+        await ReadsAsync(document, readsTheResult ? document.ColumnDefIds[1] : await ComputedColumnAsync(document), kind: 5, offset: 3);
+        _valueShift = 1;
+
+        Assert.Equal(expected, await CascadeAsync(builder, document, Press, 202603));
+    }
+
+    /// <summary>The formula of a month column runs in its own month only: a reader in June's column does not wake April and May.</summary>
+    [Fact]
+    [Trait("Requirement", OnlyChangedReads)]
+    public async Task A_formula_of_a_month_column_reads_only_in_its_month()
+    {
+        var (builder, document) = await ArrangeAsync();
+        var read = await ComputedColumnAsync(document, month: 3);
+        await ReadsAsync(document, read, kind: 0, offset: null, targetMonth: 6);
+        await RecalculatedAsync(document, 202603, read, Baseline.AddMinutes(1));
+
+        Assert.Equal([202603, 202606], await CascadeAsync(builder, document, Press, 202603));
+    }
+
+    /// <summary>A read of a whole table or range names no column: unknown, so every later month follows any change.</summary>
+    [Fact]
+    [Trait("Requirement", OnlyChangedReads)]
+    public async Task A_read_without_a_column_follows_any_change()
+    {
+        var (builder, document) = await ArrangeAsync();
+        var changed = await ComputedColumnAsync(document, month: 3);
+        await ReadsAsync(document, column: null, kind: 0, offset: null);
+        await RecalculatedAsync(document, 202603, changed, Baseline.AddMinutes(1));
+
+        Assert.Equal([202603, 202604, 202605, 202606], await CascadeAsync(builder, document, Press, 202603));
+    }
+
+    /// <summary>An entered value counts like a computed one: April reads what a person typed in March, May and June do not.</summary>
+    [Fact]
+    [Trait("Requirement", OnlyChangedReads)]
+    public async Task An_entered_value_counts_as_a_change()
+    {
+        var (builder, document) = await ArrangeAsync();
+        var entered = await ColumnAsync(document.TableDefId, CellDataType.Decimal, month: null);
+        await ReadsAsync(document, entered, kind: 3, offset: -1);
+        await CellChangeAsync(document, 202603, entered, CellChangeOrigins.UserEdit, Baseline.AddMinutes(1));
+
+        Assert.Equal([202603, 202604], await CascadeAsync(builder, document, Press, 202603));
+    }
+
+    /// <summary>A row was added to, deleted from or moved in March: which numbers that changes is unknown, so the readers follow.</summary>
+    [Fact]
+    [Trait("Requirement", OnlyChangedReads)]
+    public async Task A_changed_row_set_is_unknown_and_moves_the_readers()
+    {
+        var (builder, document) = await ArrangeAsync();
+        await ReadsAsync(document, await ComputedColumnAsync(document), kind: 5, offset: 3);
+        await using (var db = Sql.CreateContext())
+        {
+            await Microsoft.EntityFrameworkCore.RelationalDatabaseFacadeExtensions.ExecuteSqlAsync(db.Database, $"""
+                INSERT INTO aud.RowChange (ChangedAt, DocumentId, PeriodKey, TableInstanceId, TableDefId, TableRowId, RowKey, Action,
+                                           ChangedByUserId, Origin)
+                SELECT {Baseline.AddMinutes(1)}, i.DocumentId, i.PeriodKey, i.Id, i.TableDefId, {document.RowIds[0]}, N'R9', 1, 1, N'UserEdit'
+                  FROM doc.TableInstance AS i
+                 WHERE i.DocumentId = {document.DocumentId} AND i.PeriodKey = 202603
+                """);
+        }
+
+        Assert.Equal([202603, 202604, 202605, 202606], await CascadeAsync(builder, document, Press, 202603));
+    }
+
+    /// <summary>One cascade over <paramref name="periods"/> until its job is done; the months that got a new run, in order.</summary>
+    private async Task<List<int>> CascadeAsync(TestDocumentBuilder builder, TestDocument document, DateTime at, params int[] periods)
+    {
+        await using var host = NewHost();
+        var jobId = await Scheduler(host).EnqueueCoalescedAsync<IRecalculationJob>(
+            CalculationTrigger.SourceCascadeTargetOf(document.DocumentId, Year), CascadePayload(document, periods), CancellationToken.None);
+        var steps = new List<int>();
+        while (await StepAsync(builder, host, at, steps, null))
+        {
+        }
+
+        Assert.Equal("Succeeded", (await RowAsync(jobId))!.State);
+        return steps;
+    }
+
+    /// <summary>A computed cell of the month rewritten by the formula recalculation.</summary>
+    private Task RecalculatedAsync(TestDocument document, int period, int columnDefId, DateTime at)
+        => CellChangeAsync(document, period, columnDefId, CellChangeOrigins.Recalculation, at);
+
+    private async Task<int> ComputedColumnAsync(TestDocument document, byte? month = null)
+        => await ColumnAsync(document.TableDefId, CellDataType.Formula, month);
+
+    private async Task MakeComputedAsync(int columnDefId)
+        => await ExecAsync("UPDATE cfg.ColumnDef SET DataType = 8 WHERE Id = CAST(@id AS int);", columnDefId.ToString(System.Globalization.CultureInfo.InvariantCulture));
+
+    /// <summary>A formula that reads <paramref name="column"/> (<c>null</c> - the whole table) of another month.</summary>
+    /// <param name="document">Document.</param>
+    /// <param name="column">The column read.</param>
+    /// <param name="kind">Kind of the dependency (5 - the month named by <paramref name="offset"/>, 3 - relative).</param>
+    /// <param name="offset">Offset or number of the month.</param>
+    /// <param name="targetMonth">The formula belongs to the month column of this month; <c>null</c> - to a column of every month.</param>
+    private async Task ReadsAsync(TestDocument document, int? column, byte kind, short? offset, byte? targetMonth = null)
+    {
+        // The formula is in a table without month columns unless it belongs to one of them: such a formula runs in every month.
+        var table = document.TableDefId;
+        if (targetMonth is null)
+        {
+            await using var tables = Sql.CreateContext();
+            var plain = new TableDef(
+                document.SheetDefId, EcrCode.Create($"RD_{Guid.NewGuid().ToString("N")[..8]}"),
+                new LocalizedText(new Dictionary<string, string> { ["en"] = "reader" }), 2, TableLayoutKind.Static, TableRowMode.Fixed);
+            tables.TableDefs.Add(plain);
+            await tables.SaveChangesAsync();
+            table = plain.Id;
+        }
+
+        var target = await ColumnAsync(table, CellDataType.Formula, targetMonth);
+        await using var db = Sql.CreateContext();
+        var formula = new FormulaDef(table, FormulaScope.Column, "1", ExpressionDialect.Template);
+        formula.AssignColumn(target);
+        db.FormulaDefs.Add(formula);
+        await db.SaveChangesAsync();
+        db.FormulaDependencies.Add(FormulaDependency.ForFormula(formula.Id, kind, document.TableDefId, null, column, null, offset, 0));
+        await db.SaveChangesAsync();
+    }
+
+    /// <summary>The stand-in methodology, and what the month's own run changes besides its results.</summary>
+    private sealed class ChangingRunner(ICalculationRunner inner, Func<int, Task> change) : ICalculationRunner
+    {
+        public async Task<ModuleProfile> RunAsync(
+            long calculationRunId, long documentId, PeriodKey periodKey, IReadOnlyList<CalculationBindingRef> bindings,
+            IJobProgress progress, CancellationToken ct)
+        {
+            await change(periodKey.Value);
+            return await inner.RunAsync(calculationRunId, documentId, periodKey, bindings, progress, ct);
+        }
+    }
+}
