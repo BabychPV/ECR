@@ -50,9 +50,9 @@ public sealed class SubmittedSheetChangesTests(SqlServerFixture sql)
 
         // Page by page: nothing lost, nothing twice.
         var first = Assert.Single((await store.ReadCellsAsync(scope, 1, 100, null, CancellationToken.None)).Cells);
-        var second = Assert.Single((await store.ReadCellsAsync(scope, 1, 100, (first.ChangedAt, first.Id), CancellationToken.None)).Cells);
+        var second = Assert.Single((await store.ReadCellsAsync(scope, 1, 100, new JournalPosition(first.ChangedAt, first.Id), CancellationToken.None)).Cells);
         Assert.Equal("7,12", $"{first.NewValue},{second.NewValue}");
-        Assert.Empty((await store.ReadCellsAsync(scope, 1, 100, (second.ChangedAt, second.Id), CancellationToken.None)).Cells);
+        Assert.Empty((await store.ReadCellsAsync(scope, 1, 100, new JournalPosition(second.ChangedAt, second.Id), CancellationToken.None)).Cells);
 
         // A column the reader doesn't see gives neither an entry nor a count.
         var hidden = scope with { ColumnDefIds = [doc.ColumnDefIds[0]] };
@@ -101,7 +101,7 @@ public sealed class SubmittedSheetChangesTests(SqlServerFixture sql)
             Cell(doc, 2, 0, 3, "g", "h"), Cell(doc, 2, 0, 4, "h", "g"), Cell(doc, 0, 1, 4, "i", "j"), Cell(doc, 0, 0, 5, "e", "f"));
         var store = new AuditReader(db);
         var seen = new List<string>();
-        (DateTime, long)? after = null;
+        JournalPosition? after = null;
         var calls = 0;
         do
         {

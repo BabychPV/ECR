@@ -26,7 +26,12 @@ public sealed record SubmittedSheetMark(
 /// <param name="Cells">The first of them.</param>
 /// <param name="Count">How many there are in the window.</param>
 /// <param name="ReadUpTo">Where the window ends; <c>null</c> — nothing is older, everything has been looked at.</param>
-public sealed record SubmittedSheetCells(IReadOnlyList<CellChangeView> Cells, int Count, (DateTime At, long Id)? ReadUpTo);
+public sealed record SubmittedSheetCells(IReadOnlyList<CellChangeView> Cells, int Count, JournalPosition? ReadUpTo);
+
+/// <summary>Place in the journal of cells, in its order: the moment, then the number.</summary>
+/// <param name="At">Moment, UTC.</param>
+/// <param name="Id">Number of the record.</param>
+public readonly record struct JournalPosition(DateTime At, long Id);
 
 /// <summary>
 /// What changed in a sheet since it was submitted: the numbers the person who approves has to see before the decision.
@@ -55,5 +60,5 @@ public interface ISubmittedSheetChangeStore
     /// <param name="after">Where the last call stopped; <c>null</c> — from the start.</param>
     /// <param name="ct">Cancellation token.</param>
     public Task<SubmittedSheetCells> ReadCellsAsync(
-        SubmittedSheetScope scope, int take, int window, (DateTime At, long Id)? after, CancellationToken ct);
+        SubmittedSheetScope scope, int take, int window, JournalPosition? after, CancellationToken ct);
 }

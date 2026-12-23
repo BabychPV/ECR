@@ -52,11 +52,11 @@ public sealed class SheetChangesSinceSubmission(
     public const string ChangedSinceSeenMessageKey = "err.ECR-DOC-0409.changedSinceSeen";
 
     /// <summary>
-    /// How many records of the journal one page looks at. Measured: about 0.3 s of the server for a page at 10,000 and at 100,000
-    /// records after the submission; 10,000 records per page took over a second. The rest is behind «load more», and the count
-    /// says «at least».
+    /// How many records of the journal one page looks at. Measured at 10,000 to 200,000 records after the submission: 500 cost
+    /// about 0.2 s and 20,000 pages of the server, 2,000 cost 0.5 s and 67,000. Fewer changes than this are counted exactly; the
+    /// rest is behind «load more», and the count says «at least».
     /// </summary>
-    public const int RecordsPerPage = 2_000;
+    public const int RecordsPerPage = 500;
 
     private const int CellTag = 0;
 
@@ -97,7 +97,7 @@ public sealed class SheetChangesSinceSubmission(
         var at = DateTime.SpecifyKind(submittedAt, DateTimeKind.Utc);
         if (ActivityCursor.Decode(cursor) is { } after)
         {
-            var more = await ReadPageAsync(scope, size, (after.At, after.Id), ct).ConfigureAwait(false);
+            var more = await ReadPageAsync(scope, size, new JournalPosition(after.At, after.Id), ct).ConfigureAwait(false);
             return new ChangesSinceSubmissionPage(at, null, null, more.Items, more.Next);
         }
 
@@ -217,14 +217,14 @@ public sealed class SheetChangesSinceSubmission(
     }
 
     private async Task<(IReadOnlyList<SheetActivityItem> Items, string? Next, int Count, bool MoreCells)> ReadPageAsync(
-        SubmittedSheetScope scope, int size, (DateTime At, long Id)? after, CancellationToken ct)
+        SubmittedSheetScope scope, int size, JournalPosition? after, CancellationToken ct)
     {
         var read = await store.ReadCellsAsync(scope, size + 1, RecordsPerPage, after, ct).ConfigureAwait(false);
-        var stopped = read.Cells.Count > size ? (read.Cells[size - 1].ChangedAt, read.Cells[size - 1].Id) : read.ReadUpTo;
+        var stopped = read.Cells.Count > size ? new JournalPosition(read.Cells[size - 1].ChangedAt, read.Cells[size - 1].Id) : read.ReadUpTo;
         var cells = await LookupValueLabels.WithLabelsAsync([.. read.Cells.Take(size)], registries, ct).ConfigureAwait(false);
         cells = await CellChangeRowPositions.WithScreenPositionsAsync(cells, rowStore, metadata, ct).ConfigureAwait(false);
         return (
-            [.. cells.Select(SheetActivityQuery.ToItem)], stopped is { } s ? ActivityCursor.Encode(s.Item1, CellTag, s.Item2) : null,
+            [.. cells.Select(SheetActivityQuery.ToItem)], stopped is { } s ? ActivityCursor.Encode(s.At, CellTag, s.Id) : null,
             read.Count, read.ReadUpTo is not null);
     }
 }

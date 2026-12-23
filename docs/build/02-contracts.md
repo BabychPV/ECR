@@ -2488,15 +2488,17 @@ public interface IAuditWriter
 #### `ISubmittedSheetChangeStore`
 
 What changed in a submitted sheet since its submission (fx-submitted-sheet-source-data): the numbers the person who approves reads
-before the decision. Every method is a constant number of commands; a token made of the number of records goes back with the approval
-(`ApproveSheetRequest.SeenChanges`), and `409 err.ECR-DOC-0409.changedSinceSeen` with `count` refuses numbers not seen.
+before the decision. Every method is one command; the token of the list goes back with the approval (`ApproveSheetRequest.SeenChanges`),
+and `409 err.ECR-DOC-0409.changedSinceSeen` with `count` refuses numbers not seen: cells of the sheet and results of methodologies.
+A page looks at a limited number of records (`window`), so it has the same price whatever has changed; the count is exact when all
+the records fit, otherwise the screen says «at least».
 
 ```csharp
 public interface ISubmittedSheetChangeStore
 {
-    Task<SubmittedSheetTotals> CountAsync(SubmittedSheetScope scope, CancellationToken ct);
-    Task<IReadOnlyList<SubmittedSheetRow>> ReadRowsAsync(SubmittedSheetScope scope, int take, (bool Removed, long Id)? after, CancellationToken ct);
-    Task<IReadOnlyList<CellChangeView>> ReadCellsAsync(SubmittedSheetScope scope, int take, (DateTime At, long Id)? after, CancellationToken ct);
+    Task<SubmittedSheetMark> ReadMarkAsync(SubmittedSheetScope scope, long knownResultNote, CancellationToken ct);
+    Task<long> CountRecordsAsync(SubmittedSheetScope scope, CancellationToken ct);
+    Task<SubmittedSheetCells> ReadCellsAsync(SubmittedSheetScope scope, int take, int window, JournalPosition? after, CancellationToken ct);
 }
 ```
 

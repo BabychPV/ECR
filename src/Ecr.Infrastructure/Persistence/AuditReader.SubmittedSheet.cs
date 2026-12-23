@@ -34,15 +34,16 @@ public sealed partial class AuditReader : ISubmittedSheetChangeStore
 
     /// <summary>
     /// The newest records of the sheet (<c>@window</c> of them, from the cursor on), one per cell, against the submitted value: the
-    /// old one of the first record of the cell. The seeks go only to the records of the window (<c>IX_CellChange_Cell</c>), so a
-    /// page has the same price whatever has changed since the submission. ⚠ The hints are measured: without them the optimizer asked
-    /// for the newer record and the first one of EVERY change of the month before it took the page.
+    /// old one of the first record of the cell. When the window holds everything since the submission, that record is in it and
+    /// nothing else is read; otherwise one seek per cell and month (<c>IX_CellChange_Cell</c>), so a page has the same price
+    /// whatever has changed. ⚠ The hint is measured: without it the optimizer asked for the first record of EVERY change of the
+    /// month before it took the page.
     /// </summary>
     private static string NetCells(string position, string newerThanTheWindow) => $"""
         DECLARE @w TABLE (Id bigint NOT NULL, ChangedAt datetime2(3) NOT NULL, PeriodKey int NOT NULL, TableRowId bigint NOT NULL,
-                          ColumnDefId int NOT NULL, PRIMARY KEY (ChangedAt, Id));
-        INSERT INTO @w (Id, ChangedAt, PeriodKey, TableRowId, ColumnDefId)
-        SELECT TOP (@window) c.Id, c.ChangedAt, c.PeriodKey, c.TableRowId, c.ColumnDefId
+                          ColumnDefId int NOT NULL, OldValue nvarchar(max) NULL, NewValue nvarchar(max) NULL, PRIMARY KEY (ChangedAt, Id));
+        INSERT INTO @w (Id, ChangedAt, PeriodKey, TableRowId, ColumnDefId, OldValue, NewValue)
+        SELECT TOP (@window) c.Id, c.ChangedAt, c.PeriodKey, c.TableRowId, c.ColumnDefId, c.OldValue, c.NewValue
           FROM aud.CellChange AS c
          WHERE {OfTheSheet("c")}
            AND c.PeriodKey IN (SELECT PeriodKey FROM @scope){position}
@@ -51,42 +52,56 @@ public sealed partial class AuditReader : ISubmittedSheetChangeStore
         SET @read = @@ROWCOUNT;
         SELECT TOP (1) @endAt = ChangedAt, @endId = Id FROM @w ORDER BY ChangedAt, Id;
 
-        DECLARE @parts TABLE (P int NOT NULL PRIMARY KEY);
-        DECLARE @lastPart int = (SELECT $PARTITION.pf_AuditByMonth(MAX(ChangedAt)) FROM @w);
-        WITH parts AS (
-            SELECT $PARTITION.pf_AuditByMonth(@since) AS P
-            UNION ALL
-            SELECT P + 1 FROM parts WHERE P < @lastPart)
-        INSERT INTO @parts (P) SELECT P FROM parts OPTION (MAXRECURSION 0);
+        -- Rows are fewer than cells: whether a row is still there is asked once per row.
+        DECLARE @rows TABLE (PeriodKey int NOT NULL, TableRowId bigint NOT NULL, PRIMARY KEY (PeriodKey, TableRowId));
+        INSERT INTO @rows (PeriodKey, TableRowId)
+        SELECT w.PeriodKey, w.TableRowId
+          FROM (SELECT DISTINCT PeriodKey, TableRowId FROM @w) AS w
+          JOIN doc.TableRow AS lr ON lr.PeriodKey = w.PeriodKey AND lr.Id = w.TableRowId AND lr.IsDeleted = 0
+          JOIN doc.TableInstance AS li ON li.PeriodKey = lr.PeriodKey AND li.Id = lr.TableInstanceId
+         WHERE li.SheetCopyId = @copy OR (li.SheetCopyId IS NULL AND @copy IS NULL)
+        OPTION (LOOP JOIN);
 
-        DECLARE @net TABLE (Id bigint NOT NULL, ChangedAt datetime2(3) NOT NULL, FirstOld nvarchar(max) NULL, PRIMARY KEY (ChangedAt, Id));
-        INSERT INTO @net (Id, ChangedAt, FirstOld)
-        SELECT c.Id, c.ChangedAt, f.OldValue
-          FROM (SELECT w.*, ROW_NUMBER() OVER (PARTITION BY PeriodKey, TableRowId, ColumnDefId ORDER BY ChangedAt DESC, Id DESC) AS Latest
+        DECLARE @cell TABLE (Id bigint NOT NULL, ChangedAt datetime2(3) NOT NULL, PeriodKey int NOT NULL, TableRowId bigint NOT NULL,
+                             ColumnDefId int NOT NULL, FirstOld nvarchar(max) NULL, NewValue nvarchar(max) NULL, PRIMARY KEY (ChangedAt, Id));
+        INSERT INTO @cell (Id, ChangedAt, PeriodKey, TableRowId, ColumnDefId, FirstOld, NewValue)
+        SELECT w.Id, w.ChangedAt, w.PeriodKey, w.TableRowId, w.ColumnDefId, w.FirstOld, w.NewValue
+          FROM (SELECT w.*, ROW_NUMBER() OVER (PARTITION BY PeriodKey, TableRowId, ColumnDefId ORDER BY ChangedAt DESC, Id DESC) AS Latest,
+                       FIRST_VALUE(OldValue) OVER (PARTITION BY PeriodKey, TableRowId, ColumnDefId
+                                                   ORDER BY ChangedAt, Id ROWS UNBOUNDED PRECEDING) AS FirstOld
                   FROM @w AS w) AS w
-         INNER LOOP JOIN aud.CellChange AS c ON c.ChangedAt = w.ChangedAt AND c.Id = w.Id
-         -- The moment first, by one seek into each month since the submission, then the first record of that moment: the index is
-         -- in the order of the moments only within a month, and otherwise all the records of the cell would be read.
-         CROSS APPLY (SELECT TOP (1) b.ChangedAt
-                        FROM @parts AS p
-                       CROSS APPLY (SELECT TOP (1) o.ChangedAt
-                                      FROM aud.CellChange AS o WITH (FORCESEEK (IX_CellChange_Cell (DocumentId, TableRowId, ColumnDefId, ChangedAt)))
-                                     WHERE {OfTheSheet("o")} AND $PARTITION.pf_AuditByMonth(o.ChangedAt) = p.P
-                                       AND o.ChangedAt <= w.ChangedAt AND o.PeriodKey = w.PeriodKey AND o.TableRowId = w.TableRowId AND o.ColumnDefId = w.ColumnDefId
-                                     ORDER BY o.ChangedAt) AS b
-                       ORDER BY b.ChangedAt) AS m
-         CROSS APPLY (SELECT TOP (1) o.OldValue
-                        FROM aud.CellChange AS o WITH (FORCESEEK (IX_CellChange_Cell (DocumentId, TableRowId, ColumnDefId, ChangedAt)))
-                       WHERE {OfTheSheet("o")}
-                         AND o.ChangedAt = m.ChangedAt AND o.PeriodKey = w.PeriodKey AND o.TableRowId = w.TableRowId AND o.ColumnDefId = w.ColumnDefId
-                       ORDER BY o.Id) AS f
-         WHERE w.Latest = 1 AND ISNULL(f.OldValue, N'') <> ISNULL(c.NewValue, N''){newerThanTheWindow}
-           AND EXISTS (SELECT 1 FROM doc.TableRow AS lr
-                         JOIN doc.TableInstance AS li ON li.PeriodKey = lr.PeriodKey AND li.Id = lr.TableInstanceId
-                        WHERE lr.PeriodKey = w.PeriodKey AND lr.Id = w.TableRowId AND lr.IsDeleted = 0
-                          AND (li.SheetCopyId = @copy OR (li.SheetCopyId IS NULL AND @copy IS NULL)))
-        OPTION (LOOP JOIN, MAXDOP 1);
-        SET @cells = @@ROWCOUNT;
+          JOIN @rows AS r ON r.PeriodKey = w.PeriodKey AND r.TableRowId = w.TableRowId
+         WHERE w.Latest = 1{newerThanTheWindow};
+
+        IF @read = @window
+        BEGIN
+            -- The first record may be older than the window. The index is in the order of the moments only within a month, so one seek
+            -- into each month since the submission; records of one moment are told apart by the number.
+            DECLARE @lastPart int = (SELECT $PARTITION.pf_AuditByMonth(MAX(ChangedAt)) FROM @w);
+            DECLARE @parts TABLE (P int NOT NULL PRIMARY KEY);
+            WITH parts AS (
+                SELECT $PARTITION.pf_AuditByMonth(@since) AS P
+                UNION ALL
+                SELECT P + 1 FROM parts WHERE P < @lastPart)
+            INSERT INTO @parts (P) SELECT P FROM parts OPTION (MAXRECURSION 0);
+
+            UPDATE w SET FirstOld = f.OldValue
+              FROM @cell AS w
+             CROSS APPLY (SELECT TOP (1) b.OldValue
+                            FROM @parts AS p
+                           CROSS APPLY (SELECT TOP (1) WITH TIES o.ChangedAt, o.Id, o.OldValue
+                                          FROM aud.CellChange AS o
+                                               WITH (FORCESEEK (IX_CellChange_Cell (DocumentId, TableRowId, ColumnDefId, ChangedAt)))
+                                         WHERE {OfTheSheet("o")} AND $PARTITION.pf_AuditByMonth(o.ChangedAt) = p.P
+                                           AND o.ChangedAt <= w.ChangedAt AND o.PeriodKey = w.PeriodKey
+                                           AND o.TableRowId = w.TableRowId AND o.ColumnDefId = w.ColumnDefId
+                                         ORDER BY o.ChangedAt) AS b
+                           ORDER BY b.ChangedAt, b.Id) AS f
+            OPTION (LOOP JOIN, MAXDOP 1);
+        END;
+
+        DELETE FROM @cell WHERE ISNULL(FirstOld, N'') = ISNULL(NewValue, N'');
+        SET @cells = (SELECT COUNT(*) FROM @cell);
 
         """;
 
@@ -138,7 +153,7 @@ public sealed partial class AuditReader : ISubmittedSheetChangeStore
 
     /// <inheritdoc />
     public async Task<SubmittedSheetCells> ReadCellsAsync(
-        SubmittedSheetScope scope, int take, int window, (DateTime At, long Id)? after, CancellationToken ct)
+        SubmittedSheetScope scope, int take, int window, JournalPosition? after, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(scope);
         await using var connection = new SqlConnection(db.Database.GetConnectionString());
@@ -172,7 +187,7 @@ public sealed partial class AuditReader : ISubmittedSheetChangeStore
         command.CommandText = ScopePrelude + NetCells(position, newer) + PageWithNames(
             $"""
             SELECT {string.Join(", ", CellChangeColumns.Split(',', StringSplitOptions.TrimEntries).Select(c => c == "OldValue" ? "t.FirstOld AS OldValue" : "c." + c))}
-              FROM (SELECT TOP (@take) * FROM @net ORDER BY ChangedAt DESC, Id DESC) AS t
+              FROM (SELECT TOP (@take) * FROM @cell ORDER BY ChangedAt DESC, Id DESC) AS t
              INNER LOOP JOIN aud.CellChange AS c ON c.ChangedAt = t.ChangedAt AND c.Id = t.Id
             """,
             fromArchive: "CAST(0 AS bit)",
@@ -180,7 +195,7 @@ public sealed partial class AuditReader : ISubmittedSheetChangeStore
         var page = (await ReadCellRowsAsync(command, ct).ConfigureAwait(false)).Select(r => r.View).ToList();
         return new SubmittedSheetCells(
             page, (int)cells.Value,
-            (int)read.Value < window ? null : (DateTime.SpecifyKind((DateTime)endAt.Value, DateTimeKind.Utc), (long)endId.Value));
+            (int)read.Value < window ? null : new JournalPosition(DateTime.SpecifyKind((DateTime)endAt.Value, DateTimeKind.Utc), (long)endId.Value));
 
         SqlParameter Output(string name, SqlDbType type)
         {
