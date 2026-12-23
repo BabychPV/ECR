@@ -167,17 +167,18 @@ public sealed partial class PatchCellsHandler
 
         if (restoreCandidates.Count > 0)
         {
-            // Нові рядки (тимчасові адреси) позначок не мають — питати нема про що.
-            var existing = formulaOverrides is null
+            // The mark lies where the value does: a cell of another month at its owner's address. New rows (temporary
+            // addresses) have no marks of their own, but the owner of their column may have one.
+            var markAt = await MarkAddressesAsync(context, planned, restoreCandidates.ConvertAll(c => c.Address), ct)
+                .ConfigureAwait(false);
+            var existing = formulaOverrides is null || markAt.Count == 0
                 ? new Dictionary<CellAddress, CellFormulaOverride>()
-                : await formulaOverrides
-                    .ReadAsync([.. restoreCandidates.Select(c => c.Address).Where(a => !IsPlaceholder(a.TableRowId))], ct)
-                    .ConfigureAwait(false);
+                : await formulaOverrides.ReadAsync([.. markAt.Values.Distinct()], ct).ConfigureAwait(false);
 
             List<(CellAddress Address, int BindingId)>? piRestores = null;
             foreach (var (address, cell) in restoreCandidates)
             {
-                if (existing.TryGetValue(address, out var mark))
+                if (markAt.TryGetValue(address, out var at) && existing.TryGetValue(at, out var mark))
                 {
                     plan.Restores.Add(cell);
                     if (mark.SourceKind == CellOverrideSourceKind.Pi && mark.BindingId is { } bindingId)
@@ -202,6 +203,35 @@ public sealed partial class PatchCellsHandler
 
         context.OverridePlan = plan.IsEmpty ? null : plan;
         return planned with { Upserts = upserts, Deletes = deletes };
+    }
+
+    /// <summary>
+    /// Where the marks of the given cells lie: at the owner's address for a cell of another month (one read of the year's
+    /// instances and one per owner month, only when such a cell is there), at the cell itself otherwise. A cell that has no
+    /// row to be kept in is left out: it has no mark.
+    /// </summary>
+    private async Task<Dictionary<CellAddress, CellAddress>> MarkAddressesAsync(
+        RequestContext context, CellChangeLists planned, List<CellAddress> cells, CancellationToken ct)
+    {
+        var plan = await PlanOwnerBaselineAsync(
+                [(context, planned, [.. cells.Select(c => c.ColumnDefId).Distinct()])], ct)
+            .ConfigureAwait(false);
+        var ownerOf = plan?.OwnerToLogical.ToDictionary(p => p.Value, p => p.Key) ?? [];
+
+        var result = new Dictionary<CellAddress, CellAddress>();
+        foreach (var cell in cells.Distinct())
+        {
+            if (ownerOf.TryGetValue(cell, out var owner))
+            {
+                result[cell] = owner;
+            }
+            else if (plan?.Shadowed.Contains(cell) != true && !IsPlaceholder(cell.TableRowId))
+            {
+                result[cell] = cell;
+            }
+        }
+
+        return result;
     }
 
     /// <summary>✎ D-603: діючі прив'язки таблиці батчу до PI; порожньо — немає (чи сховища немає в тестах).</summary>
@@ -445,16 +475,27 @@ public sealed partial class PatchCellsHandler
            && plan.Reasons.ContainsKey(key);
 
     /// <summary>
-    /// Ставить і знімає позначки <c>doc.CellFormulaOverride</c> у поточній транзакції — за СПРАВЖНІМИ адресами
-    /// (після створення нових рядків).
+    /// Sets and clears the marks (<c>doc.CellFormulaOverride</c>) in the current transaction, at the addresses the VALUES are
+    /// written to.
     /// </summary>
+    /// <remarks>
+    /// ⛔ After the routing (<see cref="RouteForeignOwnersAsync"/>), never before it: the value of a cell of another month goes
+    /// to the instance of that month, and so must its mark. The recalculation of the owner's month looks for marks in its own
+    /// instance; a mark left at the opened month is not found, and the job wrote the computed number over the manual one.
+    /// </remarks>
     private async Task ApplyFormulaOverrideMarksAsync(
-        RequestContext context, CellChangeLists applied, DateTime now, CancellationToken ct)
+        RequestContext context, CellChangeLists written, RoutedWrite? routed, DateTime now, CancellationToken ct)
     {
         if (context.OverridePlan is not { } plan || formulaOverrides is null)
         {
             return;
         }
+
+        var applied = routed?.Physical ?? written;
+        long InstanceOf(CellAddress address)
+            => routed is not null && address.PeriodKey != context.PeriodKey
+                ? routed.OwnerInstances[address.PeriodKey.Value]
+                : context.Instance.TableInstanceId;
 
         var marks = new List<CellFormulaOverride>();
         foreach (var upsert in applied.Upserts)
@@ -465,9 +506,9 @@ public sealed partial class PatchCellsHandler
                 // перечитує під спільним замком її рядка в команді постановки.
                 marks.Add(plan.SourceBindings.TryGetValue(key, out var bindingId)
                     ? CellFormulaOverride.ReplacingPi(
-                        upsert.Address, context.Instance.TableInstanceId, bindingId, reason, context.UserId, now)
+                        upsert.Address, InstanceOf(upsert.Address), bindingId, reason, context.UserId, now)
                     : new CellFormulaOverride(
-                        upsert.Address, context.Instance.TableInstanceId, reason, context.UserId, now));
+                        upsert.Address, InstanceOf(upsert.Address), reason, context.UserId, now));
             }
         }
 
@@ -503,7 +544,8 @@ public sealed partial class PatchCellsHandler
             throw CalculatedCellRefusal();
         }
 
-        await ReconcileSourceRestoresAsync(context, applied, ct).ConfigureAwait(false);
+        // A value of PI is never of another month (`RefuseRoutedInput`), so the lists of the request are the ones to correct.
+        await ReconcileSourceRestoresAsync(context, written, ct).ConfigureAwait(false);
     }
 
     /// <summary>Причини ручних значень за адресами застосованих змін — для журналу.</summary>
