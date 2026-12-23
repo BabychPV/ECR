@@ -13041,9 +13041,14 @@
         "description": "Permit history of a document and how many cells still need a split.",
         "properties": {
           "cellsNeedingSplit": {
-            "description": "Cells with entered data in a month shared by two permits and not split yet.",
+            "description": "Cells with entered data in a month shared by two permits and not split yet, hidden ones included.",
             "format": "int32",
             "type": "integer"
+          },
+          "hasHidden": {
+            "default": false,
+            "description": "The history of a permit cell or a month cell of a listed row is left out: the reader may not see it.",
+            "type": "boolean"
           },
           "header": {
             "description": "Header fields with history.",

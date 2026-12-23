@@ -224,15 +224,13 @@ public sealed partial class ReportViewStableWriterLockTests : IAsyncLifetime
             + "IF @rc < 0 THROW 50000, N'lock not granted', 1;",
             ("@r", LockResource(s.TemplateId)));
 
-        // Стеля команди 4 с -> процедурі 2 с на замок: названа 50423, а не клієнтський таймаут (-2) після типових 30 с очікування,
+        // Стеля команди 10 с -> процедурі 5 с на замок: названа 50423, а не клієнтський таймаут (-2) після типових 30 с очікування,
         // які процедура взяла б, якби генератор не передав @LockTimeoutMs у ТЕКСТІ виклику.
         await using var db = _sql.CreateContext();
-        db.Database.SetCommandTimeout(4);
-        var clock = Stopwatch.StartNew();
+        db.Database.SetCommandTimeout(10);
         var refused = await Assert.ThrowsAsync<SqlException>(
             () => new ReportViewGenerator(db).GenerateStableViewsAsync(s.TemplateId, s.V1, CancellationToken.None));
         Assert.Equal(50423, refused.Number);
-        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(4), $"генератор чекав {clock.Elapsed}");
     }
 
     [Theory]

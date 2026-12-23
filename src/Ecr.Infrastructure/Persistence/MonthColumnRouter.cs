@@ -187,14 +187,47 @@ public sealed class MonthColumnRouter : IMonthColumnRouter
             .FirstOrDefaultAsync(ct)
             .ConfigureAwait(false);
 
-        var found = row is null ? null : new MonthRoutingDocument(row.Id, row.ProjectId, row.TemplateVersionId);
-        if (found is not null && !RoutesVersion(found.TemplateVersionId))
+        return Remember(documentId, periodValue, row?.ProjectId, row?.TemplateVersionId ?? 0);
+    }
+
+    /// <summary>Keeps the document of the period, or that there is none: no monthly project, or its version is not routed.</summary>
+    private MonthRoutingDocument? Remember(long documentId, int periodKey, int? projectId, int templateVersionId)
+        => _periodDocuments[(documentId, periodKey)] = projectId is { } project && RoutesVersion(templateVersionId)
+            ? new MonthRoutingDocument(documentId, project, templateVersionId)
+            : null;
+
+    /// <inheritdoc />
+    public async Task PrimeDocumentsAsync(long documentId, IReadOnlyCollection<int> periodKeys, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(periodKeys);
+
+        var missing = Enabled ? periodKeys.Where(p => !_periodDocuments.ContainsKey((documentId, p))).Distinct().ToList() : [];
+        if (missing.Count < 2)
         {
-            found = null;
+            return;
         }
 
-        _periodDocuments[(documentId, periodValue)] = found;
-        return found;
+        var rows = await (
+                from d in _db.Documents.AsNoTracking()
+                where d.Id == documentId
+                join p in _db.Projects.AsNoTracking() on d.ProjectId equals p.Id
+                where p.PeriodKind == PeriodKind.Monthly
+                join period in _db.Periods.AsNoTracking() on p.Id equals period.ProjectId
+                where missing.Contains(period.PeriodKeyValue)
+                select new
+                {
+                    ProjectId = p.Id,
+                    period.PeriodKeyValue,
+                    TemplateVersionId = d.TemplateId == null
+                        ? EcrDbContext.VersionOf(d.ProjectId, period.PeriodKeyValue)
+                        : EcrDbContext.TemplateVersionOf(d.ProjectId, d.TemplateId.Value, period.PeriodKeyValue),
+                })
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        foreach (var row in rows)
+        {
+            _ = Remember(documentId, row.PeriodKeyValue, row.ProjectId, row.TemplateVersionId);
+        }
     }
 
     /// <inheritdoc />

@@ -96,6 +96,10 @@ public sealed class ValidateDocumentHandlerTests
             .Returns(new AccessBuilder { UserId = 9 }.Permission("Document.View").Build());
         _access.CanReadDocumentAsync(Arg.Any<AccessProfile>(), DocumentId, Arg.Any<CancellationToken>())
             .Returns(EditDecision.Allow());
+
+        // A reader without denies, by the structure the test has at the time of the call.
+        _access.ReadScopeAsync(Arg.Any<AccessProfile>(), DocumentId, Arg.Any<CancellationToken>())
+            .Returns(async _ => ReadScopes.Everything(await _metadata.GetAsync(TemplateVersionId, CancellationToken.None)));
     }
 
     private static (SheetDef Sheet, TableDef Table) TableWithRule(int tableDefId, int columnId)
@@ -194,15 +198,7 @@ public sealed class ValidateDocumentHandlerTests
         ValidationSummary? saved = null;
         await _results.SaveAsync(Arg.Do<ValidationSummary>(s => saved = s), Arg.Any<CancellationToken>());
 
-        try
-        {
-            await handler.HandleAsync(DocumentId, new PeriodKey(Period), CancellationToken.None);
-        }
-        catch (NullReferenceException)
-        {
-            // ReadScopeAsync не налаштовано в цьому файлі (повертає null): фільтр видимості після
-            // збереження підсумку нас тут не цікавить — предмет тесту сам підсумок.
-        }
+        await handler.HandleAsync(DocumentId, new PeriodKey(Period), CancellationToken.None);
 
         Assert.NotNull(saved);
         Assert.Equal(1, saved!.ErrorCount);
@@ -343,14 +339,7 @@ public sealed class ValidateDocumentHandlerTests
         ValidationSummary? saved = null;
         await _results.SaveAsync(Arg.Do<ValidationSummary>(s => saved = s), Arg.Any<CancellationToken>());
 
-        try
-        {
-            await Handler().HandleAsync(DocumentId, new PeriodKey(Period), CancellationToken.None);
-        }
-        catch (NullReferenceException)
-        {
-            // ReadScopeAsync не налаштовано в цьому файлі — див. тест D-230 вище.
-        }
+        await Handler().HandleAsync(DocumentId, new PeriodKey(Period), CancellationToken.None);
 
         Assert.NotNull(saved);
         Assert.Equal(1, saved!.ErrorCount);
@@ -392,14 +381,7 @@ public sealed class ValidateDocumentHandlerTests
         ValidationSummary? saved = null;
         await _results.SaveAsync(Arg.Do<ValidationSummary>(s => saved = s), Arg.Any<CancellationToken>());
 
-        try
-        {
-            await Handler().HandleAsync(DocumentId, new PeriodKey(Period), CancellationToken.None);
-        }
-        catch (NullReferenceException)
-        {
-            // ReadScopeAsync не налаштовано в цьому файлі — див. тест D-230 вище.
-        }
+        await Handler().HandleAsync(DocumentId, new PeriodKey(Period), CancellationToken.None);
 
         Assert.NotNull(saved);
         Assert.Equal(errors, saved!.ErrorCount);
@@ -442,14 +424,7 @@ public sealed class ValidateDocumentHandlerTests
         ValidationSummary? saved = null;
         await _results.SaveAsync(Arg.Do<ValidationSummary>(s => saved = s), Arg.Any<CancellationToken>());
 
-        try
-        {
-            await Handler().HandleAsync(DocumentId, new PeriodKey(Period), CancellationToken.None);
-        }
-        catch (NullReferenceException)
-        {
-            // ReadScopeAsync не налаштовано в цьому файлі — предмет тесту сам підсумок.
-        }
+        await Handler().HandleAsync(DocumentId, new PeriodKey(Period), CancellationToken.None);
 
         Assert.NotNull(saved);
         Assert.Equal(1, saved!.ErrorCount);
@@ -472,13 +447,7 @@ public sealed class ValidateDocumentHandlerTests
         ValidationSummary? saved = null;
         await _results.SaveAsync(Arg.Do<ValidationSummary>(s => saved = s), Arg.Any<CancellationToken>());
 
-        try
-        {
-            await Handler().HandleAsync(DocumentId, new PeriodKey(Period), CancellationToken.None);
-        }
-        catch (NullReferenceException)
-        {
-        }
+        await Handler().HandleAsync(DocumentId, new PeriodKey(Period), CancellationToken.None);
 
         Assert.NotNull(saved);
         Assert.Equal(0, saved!.ErrorCount);
