@@ -131,8 +131,8 @@ describe('DocumentGrid: a required cell cannot be cleared', () => {
 
   // The advice «restore it or type a new value» helps only against the check of the required value; a new value would be refused too.
   it.each([
-    ['a missing right', { status: 403, errorCode: 'ECR-SEC-0403', messageKey: 'err.ECR-SEC-0403.deniedCells', detail: 'You have no right to change this cell.', deniedCount: '1' }],
-    ['an approved month', { status: 409, errorCode: 'ECR-DOC-4090', messageKey: 'err.ECR-DOC-4090.monthApproved', detail: 'The month is approved.' }],
+    ['a missing right', { status: 403, errorCode: 'ECR-ACCS-0403', messageKey: 'err.ECR-ACCS-0403.deniedCells', detail: 'You have no right to change this cell.', deniedCount: '1' }],
+    ['an approved month', { status: 409, errorCode: 'ECR-DOC-0409', messageKey: 'err.ECR-DOC-0409.monthApproved', detail: 'The month is approved.' }],
     [
       'a conflict',
       { status: 409, errorCode: 'ECR-CELL-0409', messageKey: 'err.ECR-CELL-0409.batchStale', detail: 'Somebody else has changed the cell.', conflicts: [{ rowKey: 'R1', columnCode: 'C1' }] },
