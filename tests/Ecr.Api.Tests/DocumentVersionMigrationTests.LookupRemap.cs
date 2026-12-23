@@ -481,9 +481,9 @@ public sealed partial class DocumentVersionMigrationTests
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "ФВ-7.5")]
-    public async Task Затверджений_документ_без_прапора_відмова_422_а_сухий_прогін_називає_кількість()
+    public async Task Поданий_документ_без_прапора_відмова_422_а_сухий_прогін_називає_кількість()
     {
-        var l = await ArrangeLookupAsync(submitted: true, approved: true).ConfigureAwait(true);
+        var l = await ArrangeLookupAsync(submitted: true).ConfigureAwait(true);
         var before = await SnapshotAsync(l.S).ConfigureAwait(true);
 
         using var app = new EcrApiFactory(sql);
@@ -514,9 +514,9 @@ public sealed partial class DocumentVersionMigrationTests
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "ФВ-7.5")]
-    public async Task Затверджений_документ_з_прапором_шапка_ремапиться_а_в_аудиті_locked_true()
+    public async Task Поданий_документ_з_прапором_шапка_ремапиться_а_в_аудиті_locked_true()
     {
-        var l = await ArrangeLookupAsync(submitted: true, approved: true).ConfigureAwait(true);
+        var l = await ArrangeLookupAsync(submitted: true).ConfigureAwait(true);
 
         using var app = new EcrApiFactory(sql);
         using var client = await SignedInAsync(app, l.S.UserName).ConfigureAwait(true);
@@ -542,7 +542,7 @@ public sealed partial class DocumentVersionMigrationTests
     [Trait("Requirement", "ФВ-7.5")]
     public async Task Фоновий_перенос_закритого_документа_без_прапора_падає_ECR_SCHM_0422_а_з_прапором_проходить()
     {
-        var l = await ArrangeLookupAsync(submitted: true, approved: true).ConfigureAwait(true);
+        var l = await ArrangeLookupAsync(submitted: true).ConfigureAwait(true);
         var before = await SnapshotAsync(l.S).ConfigureAwait(true);
 
         using var app = new EcrApiFactory(sql);
@@ -566,6 +566,40 @@ public sealed partial class DocumentVersionMigrationTests
             .ConfigureAwait(true);
         Assert.True(ok.GetProperty("state").GetString() == "Succeeded", $"задача: {ok.GetRawText()}\n{app.ErrorsText}");
         Assert.Equal((l.NewField, (long?)l.GoodNew), await StoredLookupAsync(l).ConfigureAwait(true));
+    }
+
+    /// <summary>
+    /// Owner, 23.12 (instead of the decision of 21.10): with an approved month the entry of the header stays, whatever the person
+    /// agreed to; the months are reopened first. The preview lists them.
+    /// </summary>
+    [Theory]
+    [InlineData(null)]
+    [InlineData(true)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-header-entry-approved-month")]
+    public async Task An_approved_month_keeps_the_entry_of_the_header_also_with_the_consent(bool? consent)
+    {
+        var l = await ArrangeLookupAsync(submitted: true, approved: true).ConfigureAwait(true);
+        var before = await SnapshotAsync(l.S).ConfigureAwait(true);
+        using var app = new EcrApiFactory(sql);
+        using var client = await SignedInAsync(app, l.S.UserName).ConfigureAwait(true);
+
+        var dry = await ReadJsonAsync(await PostRemapAsync(client, l, dryRun: true, allowLocked: consent, pairs: [(l.OldEntry, l.GoodNew)])
+            .ConfigureAwait(true)).ConfigureAwait(true);
+        Assert.False(dry.GetProperty("canApply").GetBoolean(), dry.ToString());
+        Assert.Contains("headerEntryApproved", dry.GetProperty("refusals").EnumerateArray().Select(r => r.GetString()));
+        Assert.Equal(1, dry.GetProperty("lockedSheetsAffected").GetInt32());
+        var month = Assert.Single(dry.GetProperty("lockedSheetItems").EnumerateArray());
+        Assert.Equal(
+            (l.S.Doc.PeriodKey.Value, "Approved", true),
+            (month.GetProperty("periodKey").GetInt32(), month.GetProperty("status").GetString(), month.GetProperty("affected").GetBoolean()));
+
+        var response = await PostRemapAsync(client, l, dryRun: false, allowLocked: consent, pairs: [(l.OldEntry, l.GoodNew)]).ConfigureAwait(true);
+        var problem = await AssertProblemAsync(
+            response, HttpStatusCode.Forbidden, "ECR-ACCS-0403", "err.ECR-ACCS-0403.headerApprovedMonths").ConfigureAwait(true);
+        Assert.Contains($"{l.S.Doc.SheetCode}: 01.2026", problem, StringComparison.Ordinal);
+        Assert.Equal(before, await SnapshotAsync(l.S).ConfigureAwait(true));
+        Assert.Equal((l.OldField, (long?)l.OldEntry), await StoredLookupAsync(l).ConfigureAwait(true));
     }
 
     [Fact]

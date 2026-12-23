@@ -852,6 +852,12 @@ public enum CalcSubjectCompleteOutcome
     /// <c>Failed</c>.
     /// </summary>
     NewerRunCurrent,
+
+    /// <summary>
+    /// ✎ integ-recalc-self-heal: the window of the month's owner project closed while the run was calculating: nothing is written,
+    /// the run <c>Failed</c> with <c>CalcSubjectRunFailure.WindowClosed</c>.
+    /// </summary>
+    WindowClosed,
 }
 
 /// <summary>✎ project-window (етап 4, §7.6): проєкт прив'язки суб'єкта для власника місяця.</summary>

@@ -2606,7 +2606,7 @@
         "description": "✎ sync-months-outside-project (AC-D): the last finished run of a month.",
         "properties": {
           "cause": {
-            "description": "Known cause of the failure: `sourceProjectMissing` or `sourceProjectArchived`; `null` — not failed or not\nknown (also runs stored before the code).",
+            "description": "Known cause of the failure: `sourceProjectMissing`, `sourceProjectArchived` or `windowClosed`; `null` — not failed or not\nknown (also runs stored before the code).",
             "type": [
               "null",
               "string"
@@ -21943,7 +21943,7 @@
             ]
           },
           "allowLockedDocuments": {
-            "description": "Необов'язкове (відсутнє або `null` = `false`): згода переписати значення Lookup у ШАПЦІ документів, що мають\nподані чи затверджені аркуші (`lookupRemaps`). Без згоди такі документи — `422 ECR-SCHM-0422`\n(`migrateLookupLockedDocuments`), нічого не записано; їх кількість сухий прогін показує до згоди\n(`lockedDocumentCount`). Не впливає на подані/затверджені аркуші (`409 sheetsLocked`) і на перенос без мап.",
+            "description": "Необов'язкове (відсутнє або `null` = `false`): згода переписати значення Lookup у ШАПЦІ документів, що мають\nподані чи затверджені аркуші (`lookupRemaps`). Без згоди такі документи — `422 ECR-SCHM-0422`\n(`migrateLookupLockedDocuments`), нічого не записано; їх кількість сухий прогін показує до згоди\n(`lockedDocumentCount`). Не впливає на подані/затверджені аркуші (`409 sheetsLocked`) і на перенос без мап. Документ із затвердженим місяцем не переписується і зі згодою: `403 ECR-ACCS-0403` (`headerApprovedMonths`).",
             "type": [
               "null",
               "boolean"
@@ -32123,7 +32123,7 @@
         "type": "object"
       },
       "RegistryImpactItemDto": {
-        "description": "Документ відкритого періоду, зачеплений правкою довідника.",
+        "description": "Документ із місяцем, який можна перерахувати, зачеплений правкою довідника.",
         "properties": {
           "businessKey": {
             "description": "Бізнес-ключ документа.",

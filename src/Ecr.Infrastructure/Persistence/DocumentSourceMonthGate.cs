@@ -34,9 +34,12 @@ namespace Ecr.Infrastructure.Persistence;
 /// <param name="graph">Граф залежностей документів: споживачі зв'язки (B179 L6; ручний перелік не читається).</param>
 /// <param name="emptyMonths">✎ land-gas-silent-zero: місяці джерела без складу; <c>null</c> (тести воріт) — не читаються.</param>
 /// <param name="mentions">b25: кеш формул версій із <c>DOCVALUE</c>; <c>null</c> — без кешу.</param>
+/// <param name="pending">Whether a recalculation of the month is queued; <c>null</c> (tests) - not asked.</param>
+/// <param name="periods">Periods and the project window: which months may still be recalculated; <c>null</c> (tests) - all.</param>
 public sealed class DocumentSourceMonthGate(
     EcrDbContext db, IDependencyGraphProvider graph, SourceEmptyMonths? emptyMonths = null,
-    FormulaMentionCache? mentions = null)
+    FormulaMentionCache? mentions = null, ISourceCascadePendingGate? pending = null,
+    IPeriodStore? periods = null)
     : ISourceMonthApprovalGate, ISourceIssueReader
 {
     /// <inheritdoc />
@@ -62,7 +65,41 @@ public sealed class DocumentSourceMonthGate(
             new SourceEmptyMonths(
                 db, graph, sp.GetRequiredService<ICalculationResultStore>(), sp.GetService<SourceDocumentCompositionCache>(),
                 mentions: mentions),
-            mentions);
+            mentions,
+            sp.GetService<ISourceCascadePendingGate>(),
+            sp.GetService<IPeriodStore>());
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<SourceIssueRow>> ListOutdatedMonthsAsync(
+        long documentId, IReadOnlyCollection<int> periodKeys, CancellationToken ct)
+    {
+        var rows = (await new DocumentSourceIssues(db, graph).ListAsync(documentId, periodKeys, ct, drafts: true).ConfigureAwait(false))
+            .ConvertAll(f => f.Row);
+        if (rows.Count == 0)
+        {
+            return rows;
+        }
+
+        var closed = await ClosedMonths.OfAsync(periods, documentId, [.. rows.Select(r => r.PeriodKey).Distinct()], ct).ConfigureAwait(false);
+        rows = rows.ConvertAll(r => closed.Contains(r.PeriodKey) ? r with { Kind = ISourceIssueReader.SourceChangedInClosedMonth } : r);
+
+        // Without any live job nothing can be pending: one query instead of one per month.
+        if (pending is null
+            || !await db.JobProgresses.AsNoTracking().AnyAsync(j => j.State == "Queued" || j.State == "Running", ct).ConfigureAwait(false))
+        {
+            return rows;
+        }
+
+        foreach (var periodKey in rows.Select(r => r.PeriodKey).Distinct().ToList())
+        {
+            if (await pending.IsPendingAsync(documentId, periodKey, ct).ConfigureAwait(false))
+            {
+                rows.RemoveAll(r => r.PeriodKey == periodKey);
+            }
+        }
+
+        return rows;
     }
 
     /// <inheritdoc />

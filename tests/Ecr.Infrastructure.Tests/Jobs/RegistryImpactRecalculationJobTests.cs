@@ -16,11 +16,11 @@ namespace Ecr.Infrastructure.Tests.Jobs;
 
 /// <summary>
 /// Батьківська задача перерахунку зачеплених (RT-25) на справжній базі: розкладає набір на
-/// <see cref="ICalculationTrigger"/> лише для відкритих періодів і лише для названих документів.
+/// <see cref="ICalculationTrigger"/> лише для названих документів (чи можна перерахувати місяць, вирішує тригер).
 /// </summary>
 /// <remarks>
 /// Мутаційні докази: прибрати <c>wanted.Contains</c> → <see cref="Тригер_лише_для_названих_документів"/> червоний;
-/// набір з payload без звірки зі сховищем → <see cref="Закритий_період_не_ставиться_навіть_з_payload"/> червоний;
+/// фільтр стану періоду у сховищі → <see cref="A_closed_month_is_asked_for_like_an_open_one"/> червоний;
 /// прибрати try/catch навколо <c>RequestDependentsAsync</c> → <see cref="Збій_одного_документа_не_перериває_решту_і_видно_у_завершенні"/>
 /// червоний (другий документ не ставиться); прибрати <c>LogRequestFailed</c> або <c>InnerException</c> →
 /// <see cref="Збій_постановки_журналюється_з_причиною_і_рахується_окремо_від_пропущених"/> червоний;
@@ -52,7 +52,8 @@ public sealed class RegistryImpactRecalculationJobTests(SqlServerFixture sql)
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
-    public async Task Закритий_період_не_ставиться_навіть_з_payload()
+    [Trait("Requirement", "fx-cascade-skips-closed-months")]
+    public async Task A_closed_month_is_asked_for_like_an_open_one()
     {
         var registryId = await NewRegistryAsync();
         var closed = await ArrangeDocumentAsync(registryId, PeriodState.Closed);
@@ -60,7 +61,8 @@ public sealed class RegistryImpactRecalculationJobTests(SqlServerFixture sql)
 
         await RunAsync(trigger, registryId, closed.DocumentId);
 
-        await trigger.DidNotReceiveWithAnyArgs().RequestDependentsAsync(default, default, default);
+        // Whether the month may be recalculated is decided by the trigger, by the rule every recalculation uses.
+        await trigger.Received(1).RequestDependentsAsync(closed.DocumentId, closed.PeriodKey, Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -124,7 +126,7 @@ public sealed class RegistryImpactRecalculationJobTests(SqlServerFixture sql)
         var trigger = Substitute.For<ICalculationTrigger>();
         trigger.RequestDependentsAsync(Arg.Any<long>(), Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<string?>("recalc-1"));
-        return trigger;
+        return trigger.PeriodByPeriod();
     }
 
     private Task RunAsync(ICalculationTrigger trigger, int registryId, params long[] documentIds)

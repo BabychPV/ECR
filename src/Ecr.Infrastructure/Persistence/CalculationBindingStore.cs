@@ -1,7 +1,10 @@
 // src/Ecr.Infrastructure/Persistence/CalculationBindingStore.cs
+using System.Data;
+using System.Text.Json;
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 
 namespace Ecr.Infrastructure.Persistence;
@@ -506,8 +509,13 @@ public sealed class CalculationBindingStore(EcrDbContext db) : ICalculationBindi
     /// nothing to refresh). One query.
     /// </para>
     /// </remarks>
-    public async Task<IReadOnlyList<BoundDocumentPeriod>> ListBoundDocumentPeriodsAsync(
+    public Task<IReadOnlyList<BoundDocumentPeriod>> ListBoundDocumentPeriodsAsync(
         int methodologyId, DateOnly endFrom, DateOnly? endBefore, CancellationToken ct)
+        => ListBoundDocumentPeriodsAsync(methodologyId, endFrom, endBefore, documentIds: null, ct);
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<BoundDocumentPeriod>> ListBoundDocumentPeriodsAsync(
+        int methodologyId, DateOnly endFrom, DateOnly? endBefore, IReadOnlyCollection<long>? documentIds, CancellationToken ct)
     {
         var methodologyIds = new HashSet<int> { methodologyId };
         var frontier = new List<int> { methodologyId };
@@ -526,14 +534,21 @@ public sealed class CalculationBindingStore(EcrDbContext db) : ICalculationBindi
             frontier = [.. importers.Where(methodologyIds.Add)];
         }
 
+        if (documentIds is not null)
+        {
+            return await ListBoundPeriodsOfAsync(methodologyIds, endFrom, endBefore, documentIds, ct).ConfigureAwait(false);
+        }
+
         var ids = methodologyIds.ToList();
+        var instances = db.TableInstances.AsNoTracking();
+
         var boundYears =
-            from instance in db.TableInstances.AsNoTracking()
+            from instance in instances
             where db.CalculationBindings.Any(b => b.IsActive && ids.Contains(b.MethodologyId) && b.TableDefId == instance.TableDefId)
             select new { instance.DocumentId, Year = instance.PeriodKeyValue / 100 };
 
         var rows = await (
-                from instance in db.TableInstances.AsNoTracking()
+                from instance in instances
                 where boundYears.Any(y => y.DocumentId == instance.DocumentId && y.Year == instance.PeriodKeyValue / 100)
                 join document in db.Documents.AsNoTracking() on instance.DocumentId equals document.Id
                 join period in db.Periods.AsNoTracking()
@@ -556,6 +571,52 @@ public sealed class CalculationBindingStore(EcrDbContext db) : ICalculationBindi
             .OrderBy(r => r.DocumentId).ThenBy(r => r.PeriodKeyValue)
             .Select(r => new BoundDocumentPeriod(r.DocumentId, r.PeriodKeyValue, r.PeriodEnd))];
     }
+
+    // From the documents to the months of their project, and every other table by its key: the query of the full list begins with the
+    // instances and the runs of everybody, and the submit gate asks for one document while a publish is not divided yet.
+    // The seek hints leave only this order: with small tables the server began with the months and documents of everybody again.
+    // The status is a literal: the index of the current runs has it in its filter.
+    private const string BoundPeriodsOfDocumentsSql = """
+        /* ecr:bound-periods-of-documents */
+        SELECT d.Id AS DocumentId, p.PeriodKey, p.PeriodEnd
+          FROM OPENJSON(@documents) WITH (Id bigint '$') AS x
+          JOIN doc.Document AS d WITH (FORCESEEK(PK_Document(Id))) ON d.Id = x.Id
+          JOIN doc.Period AS p WITH (FORCESEEK(UQ_Period(ProjectId))) ON p.ProjectId = d.ProjectId
+         WHERE p.PeriodEnd >= @from AND (@before IS NULL OR p.PeriodEnd < @before)
+           AND EXISTS (SELECT 1 FROM doc.TableInstance AS i WITH (FORCESEEK(UQ_TableInstance(PeriodKey, DocumentId)))
+                        WHERE i.PeriodKey = p.PeriodKey AND i.DocumentId = d.Id)
+           AND (EXISTS (SELECT 1 FROM calc.CalculationRun AS r WITH (FORCESEEK(UX_CalculationRun_Current(ProjectId, PeriodKey, DocumentId)))
+                         WHERE r.ProjectId = p.ProjectId AND r.PeriodKey = p.PeriodKey AND r.DocumentId = d.Id AND r.[Status] = 'Current')
+             OR EXISTS (SELECT 1 FROM calc.CalculationRun AS r WITH (FORCESEEK(UX_CalculationRun_Current(ProjectId, PeriodKey, DocumentId)))
+                         WHERE r.ProjectId = p.ProjectId AND r.PeriodKey = p.PeriodKey AND r.DocumentId IS NULL AND r.[Status] = 'Current'))
+           AND EXISTS (SELECT 1
+                         FROM doc.Period AS q
+                         JOIN doc.TableInstance AS t WITH (FORCESEEK(UQ_TableInstance(PeriodKey, DocumentId)))
+                           ON t.PeriodKey = q.PeriodKey AND t.DocumentId = d.Id
+                         JOIN cfg.ColumnDef AS c ON c.TableDefId = t.TableDefId
+                         JOIN cfg.CalculationBinding AS b WITH (FORCESEEK(UQ_CalculationBinding(ColumnDefId))) ON b.ColumnDefId = c.Id
+                        WHERE q.ProjectId = p.ProjectId AND q.PeriodKey / 100 = p.PeriodKey / 100 AND b.IsActive = 1
+                          AND b.MethodologyId IN (SELECT m.Id FROM OPENJSON(@methodologies) WITH (Id int '$') AS m))
+         ORDER BY d.Id, p.PeriodKey
+        """;
+
+    /// <summary>The bound periods of some documents whose results are shown now (a current run of the document or of its project).</summary>
+    private async Task<IReadOnlyList<BoundDocumentPeriod>> ListBoundPeriodsOfAsync(
+        IReadOnlyCollection<int> methodologyIds, DateOnly endFrom, DateOnly? endBefore, IReadOnlyCollection<long> documentIds, CancellationToken ct)
+    {
+        var rows = await db.Database
+            .SqlQueryRaw<BoundPeriodRow>(
+                BoundPeriodsOfDocumentsSql,
+                new SqlParameter("@documents", SqlDbType.NVarChar, -1) { Value = JsonSerializer.Serialize(documentIds) },
+                new SqlParameter("@methodologies", SqlDbType.NVarChar, -1) { Value = JsonSerializer.Serialize(methodologyIds) },
+                new SqlParameter("@from", SqlDbType.Date) { Value = endFrom },
+                new SqlParameter("@before", SqlDbType.Date) { Value = endBefore is { } before ? before : DBNull.Value })
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        return [.. rows.Select(r => new BoundDocumentPeriod(r.DocumentId, r.PeriodKey, r.PeriodEnd))];
+    }
+
+    private sealed record BoundPeriodRow(long DocumentId, int PeriodKey, DateOnly PeriodEnd);
 
     /// <inheritdoc />
     public void Add(CalculationBinding binding) => db.CalculationBindings.Add(binding);

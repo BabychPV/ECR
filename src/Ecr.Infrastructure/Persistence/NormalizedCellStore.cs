@@ -942,6 +942,7 @@ public sealed class NormalizedCellStore(EcrDbContext db, ArchiveAwareCellReader?
                     await TouchRowsAsync(connection, joined, sets, versions, ct).ConfigureAwait(false);
                     await DeleteAsync(connection, joined, deletes, ct).ConfigureAwait(false);
                     upsertRows = await UpsertAsync(connection, joined, upserts, ct).ConfigureAwait(false);
+                    await TouchInstancesAsync(connection, joined, sets, ct).ConfigureAwait(false);
                 },
                 ct).ConfigureAwait(false);
             LastUpsertRowsAffected = upsertRows;
@@ -957,6 +958,7 @@ public sealed class NormalizedCellStore(EcrDbContext db, ArchiveAwareCellReader?
         await TouchRowsAsync(connection, tx, sets, versions, ct).ConfigureAwait(false);
         await DeleteAsync(connection, tx, deletes, ct).ConfigureAwait(false);
         LastUpsertRowsAffected = await UpsertAsync(connection, tx, upserts, ct).ConfigureAwait(false);
+        await TouchInstancesAsync(connection, tx, sets, ct).ConfigureAwait(false);
 
         await tx.CommitAsync(ct).ConfigureAwait(false);
 
@@ -1231,6 +1233,33 @@ public sealed class NormalizedCellStore(EcrDbContext db, ArchiveAwareCellReader?
             }
 
             command.CommandText = sql.ToString();
+            await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// Raises the version of the table instances whose calculated numbers the batch changed (<see cref="CellChangeSet.TouchesInstance"/>).
+    /// Last write of the batch: the instance rows are held to the commit, and adding a row to the same table waits for them.
+    /// The lock also means that no other write of this table can commit an older version later. Order: period, then id.
+    /// </summary>
+    private static async Task TouchInstancesAsync(
+        SqlConnection connection, SqlTransaction tx, IReadOnlyList<CellChangeSet> sets, CancellationToken ct)
+    {
+        var byPeriod = sets
+            .Where(s => s.TouchesInstance)
+            .SelectMany(s => s.Upserts.Select(u => u.Address).Concat(s.Deletes).Select(a => (Period: a.PeriodKey.Value, s.TableInstanceId)))
+            .Distinct()
+            .GroupBy(x => x.Period, x => x.TableInstanceId)
+            .OrderBy(g => g.Key);
+        foreach (var group in byPeriod)
+        {
+            await using var command = connection.CreateCommand();
+            command.Transaction = tx;
+            AddInt32(command, "@pk", group.Key);
+            command.CommandText = $"""
+                UPDATE doc.TableInstance SET ModifiedAt = SYSUTCDATETIME()
+                WHERE PeriodKey = @pk AND Id IN ({string.Join(',', group.Order())});
+                """;
             await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
         }
     }

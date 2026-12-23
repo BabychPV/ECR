@@ -46,7 +46,7 @@ namespace Ecr.Infrastructure.Tests.Jobs;
 [Trait(TestCategories.Stage, TestCategories.Stage5)]
 [Trait(TestCategories.Category, TestCategories.Integration)]
 [Trait("Finding", "PSS-04")]
-public sealed class RecalculationYearPerPeriodCommitTests(SqlServerFixture sql) : DbJobQueueTestsBase(sql)
+public sealed partial class RecalculationYearPerPeriodCommitTests(SqlServerFixture sql) : DbJobQueueTestsBase(sql)
 {
     private static readonly DateTime Now = new(2026, 11, 20, 10, 0, 0, DateTimeKind.Utc);
 

@@ -124,6 +124,28 @@ public sealed class CiE2eStandCancelTests
             "мітка має йти ПІСЛЯ вердикту: червоний вердикт обриває завдання до неї");
     }
 
+    /// <summary>
+    /// fx-e2e-ref-default: a manual run without <c>ref</c> tests the commit it was started from. The default was <c>dev/integration</c>, long
+    /// behind main, and nobody was told; all parts test the one commit the plan has seen.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage1)]
+    [Trait(TestCategories.Category, TestCategories.Architecture)]
+    public void A_manual_run_without_ref_tests_the_commit_it_was_started_from()
+    {
+        var text = Read();
+        var on = Code(text[..text.IndexOf("\npermissions:", StringComparison.Ordinal)]);
+
+        Assert.Matches(@"(?m)^      ref:\s*\n(        .+\n)*?        required: false\s*\n        default: ''\s*$", on);
+        Assert.DoesNotContain("default: dev/integration", on, StringComparison.Ordinal);
+        Assert.Contains(
+            "ref: ${{ github.event_name == 'workflow_dispatch' && needs.plan.outputs.sha || '' }}", Job(text, "shard"), StringComparison.Ordinal);
+
+        var summary = Job(text, "e2e");
+        Assert.Contains("### Tested: \\`$SHA\\`", summary, StringComparison.Ordinal);
+        Assert.Contains("| all | **$total** | **$skipped** |", summary, StringComparison.Ordinal);
+    }
+
     private static string Job(string text, string id)
     {
         var lines = text.Split('\n');
