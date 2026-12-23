@@ -6,10 +6,10 @@ Now such a number is kept in the table `ext.WaitingCellValue`: the cell, the num
 
 If the month is returned while the source is being read, the number is written, not lost. A nightly check asks the sources again for numbers that nothing holds back any more, and removes lines whose cell or mapping no longer exists. If other changes to the same row prevented a write at every attempt, the job comes again after five minutes, also for months outside the ordinary window.
 
-**In the document.** Such numbers are a line in Issues, one per sheet and month: the cell, the approved number, the number of the source. The cells have a mark in their corner, the month strip shows how many wait. It is a warning and blocks nothing. The document list counts them too. Who may reopen the month sees two answers:
+**In the document.** Such numbers are a line in Issues, one for all numbers that the same approved months hold back, and it names all these months: the cell, the approved number, the number of the source. The cells have a mark in their corner, the month strip shows how many wait. It is a warning and blocks nothing. The document list counts them too. Who may reopen the month sees two answers:
 
 - **Reopen the month for edits**: the numbers are written by themselves.
-- **Leave as approved**: the line goes, no number and no state changes. The sheet's history says who decided and when. "Left as approved" at the end of the list shows these numbers again and takes the decision back. If the source brings another number for a cell, or the month is approved again, the line returns.
+- **Leave as approved**: the line goes, no number and no state changes. The sheet's history says who decided and when. "Left as approved" at the end of the list shows these numbers again and takes the decision back. The line returns if the source brings another number for a cell, or if the approved number itself becomes another. A later approval of the same numbers asks nothing again.
 
 Others see the numbers and whom to ask. Limits from a permit are not kept yet.
 
