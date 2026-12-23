@@ -25,7 +25,7 @@ namespace Ecr.Infrastructure.Tests.Jobs;
 /// <c>UpstreamPends</c> без перевірки шаблону-споживача (усі ребра графа) — червоний парний «не-споживач».
 /// </remarks>
 [Collection("SqlServer")]
-public sealed class SourceCascadePendingGateUpstreamTests(SqlServerFixture sql)
+public sealed partial class SourceCascadePendingGateUpstreamTests(SqlServerFixture sql)
 {
     [Fact]
     [Trait(TestCategories.Category, TestCategories.Integration)]

@@ -7548,9 +7548,9 @@ integ-access-gaps AC-19 (✎ 17.12): чинні передачі (не прос�
   формул документа (натискання, `-auto`, прохід читача, формули, SHEETNAME); тоді той самий 422 `ECR-SUB-4221` несе
   `messageKey` **`err.ECR-SUB-4221.ownRecalculationPending`** (перерахунок документа в черзі або йде). Так само тримає
   перерахунок проєкту після переносу версії (`project{id}-migrate-recalc`), доки не поставить завдань документів.
-  integ-recalc-self-heal: a recalculation stored with its change (`itg.RecalcOutbox`: `MigrationRecalc`, `OpenedPeriod`, `DocumentPeriods`) and
-  not queued yet holds the documents it names, and their consumers, the same way with `messageKey`
-  **`err.ECR-SUB-4221.recalculationNotQueued`** (`minutes`: at most so long). After `Jobs:RecalcOutbox:SubmitHoldMinutes` (default 5) it
+  integ-recalc-self-heal: a recalculation stored with its change (`itg.RecalcOutbox`: migration, opened months, changed rows, methodology publish, approval or return of a source sheet)
+  and not queued yet holds the documents it concerns, and their consumers, the same way with `messageKey`
+  **`err.ECR-SUB-4221.recalculationNotQueued`** (`minutes`: at most so long). `Jobs:RecalcOutbox:SubmitHoldMinutes` (default 5) after its last change it
   holds nothing; `POST /documents/{id}/validate` then returns the warning **`err.ECR-SUB-4221.recalculationOverdue`** (`minutes`: how
   long it waits), unless the refusal `staleMethodologyResults` is already there. Каскад залежних
   документа (`-dependents…`) і ланки джерел — як доти, `sourceCascadePending` (текст `D-567` без змін).

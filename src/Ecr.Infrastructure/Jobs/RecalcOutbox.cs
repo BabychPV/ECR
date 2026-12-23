@@ -64,6 +64,8 @@ public sealed partial class RecalcOutbox(
     private static readonly TimeSpan[] Backoff =
         [TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(30), TimeSpan.FromMinutes(2), TimeSpan.FromMinutes(10)];
 
+    // The same work is already waiting: the row keeps its place (CreatedAt) and remembers the moment of this change, so submit waits
+    // for it as long as for a new one (SourceCascadePendingGate). The key is the same, so the rest of the payload is the same too.
     private const string AddSql = """
         DECLARE @id bigint = (SELECT TOP (1) Id FROM itg.RecalcOutbox WITH (UPDLOCK, HOLDLOCK)
                               WHERE Kind = @kind AND DedupKey = @key AND DispatchedAt IS NULL AND ClaimedUntil IS NULL);
@@ -73,11 +75,19 @@ public sealed partial class RecalcOutbox(
             VALUES (@kind, @key, @payload, @now, @available, 0);
             SET @id = CAST(SCOPE_IDENTITY() AS bigint);
         END
+        ELSE
+            UPDATE itg.RecalcOutbox SET PayloadJson = JSON_MODIFY(PayloadJson, '$.changedAt', CONVERT(nvarchar(30), @now, 126))
+             WHERE Id = @id AND ISJSON(PayloadJson) = 1;
         SELECT @id AS Value;
         """;
 
     // The dispatcher and other changes write the same table meanwhile: the seek per key locks only the places of these parts.
     private const string AddDueSql = """
+        UPDATE t SET PayloadJson = JSON_MODIFY(t.PayloadJson, '$.changedAt', CONVERT(nvarchar(30), @now, 126))
+        FROM OPENJSON(@parts) WITH (k nvarchar(200)) AS n
+        JOIN itg.RecalcOutbox AS t WITH (UPDLOCK, HOLDLOCK, FORCESEEK) ON t.Kind = @kind AND t.DedupKey = n.k
+        WHERE t.DispatchedAt IS NULL AND t.ClaimedUntil IS NULL AND ISJSON(t.PayloadJson) = 1
+        OPTION (LOOP JOIN);
         INSERT INTO itg.RecalcOutbox (Kind, DedupKey, PayloadJson, CreatedAt, AvailableAt, Attempts)
         SELECT @kind, n.k, n.p, @now, @now, 0
         FROM OPENJSON(@parts) WITH (k nvarchar(200), p nvarchar(max)) AS n

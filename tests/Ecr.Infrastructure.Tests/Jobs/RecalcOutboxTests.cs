@@ -67,6 +67,47 @@ public sealed partial class RecalcOutboxTests(SqlServerFixture sql)
         Assert.Equal(1, await CountAsync("DispatchedAt IS NULL"));
     }
 
+    /// <summary>A merged intent keeps its place and its first moment, and remembers when the change was made again.</summary>
+    /// <param name="due">Written by a handler as a part that is due at once.</param>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Card", "integ-recalc-self-heal")]
+    public async Task Merged_intent_remembers_the_moment_of_the_last_change(bool due)
+    {
+        await ClearAsync();
+        await using var db = Context();
+        var clock = new TestClock(Start);
+        var outbox = Outbox(db, clock, enlist: false, new CountingHandler());
+        var intent = new RecalcIntent(CountingHandler.TestKind, "same", "{\"a\":1}");
+        Task AddAsync() => new UnitOfWork(db).ExecuteInTransactionAsync(
+            async t =>
+            {
+                if (due)
+                {
+                    await outbox.AddDueAsync(intent.Kind, [intent], t);
+                }
+                else
+                {
+                    await outbox.AddAsync(intent, t);
+                }
+            },
+            CancellationToken.None);
+
+        await AddAsync();
+        Assert.Equal(1, await CountAsync("JSON_VALUE(PayloadJson, '$.changedAt') IS NULL"));
+
+        clock.Advance(TimeSpan.FromMinutes(10));
+        await AddAsync();
+
+        Assert.Equal(1, await CountAsync("1 = 1"));
+        Assert.Equal(
+            1,
+            await CountAsync("CreatedAt = '2031-05-06T07:00:00' AND CAST(JSON_VALUE(PayloadJson, '$.changedAt') AS datetime2) = '2031-05-06T07:10:00' "
+                             + "AND JSON_VALUE(PayloadJson, '$.a') = '1'"));
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
