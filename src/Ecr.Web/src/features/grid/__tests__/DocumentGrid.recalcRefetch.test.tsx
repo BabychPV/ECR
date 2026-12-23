@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import { MantineProvider } from '@mantine/core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -17,8 +17,8 @@ vi.mock('@revolist/react-datagrid', () => ({
   RevoGrid: () => <div data-testid="revogrid-stub" />,
 }));
 
-// Кінець однієї задачі сторінка опрацьовує один раз — кожному випадку, де це важить, свій номер.
-const job = vi.hoisted(() => ({ id: 'IFormulaRecalculationJob#42' }));
+// The page handles the end of one job once, so every test (and every retry of it) has a job of its own, whatever ran before.
+const job = vi.hoisted(() => ({ id: '', number: 42 }));
 
 vi.mock('@/features/grid/useCellPatch', async () => {
   const actual = await vi.importActual<typeof import('@/features/grid/useCellPatch')>('@/features/grid/useCellPatch');
@@ -98,6 +98,11 @@ function show(): void {
   );
 }
 
+beforeEach(() => {
+  job.number += 1;
+  job.id = `IFormulaRecalculationJob#${String(job.number)}`;
+});
+
 afterEach(() => {
   cancelAutosave();
   resetPending();
@@ -117,7 +122,6 @@ describe('DocumentGrid: зріз після перерахунку (D-1, CL-01)'
 
   // Огляд #1502, L1: перечитати не вдалося — «Recalculated» над старими числами було б неправдою.
   it('перечитування впало — замість «Recalculated» сказано, що нових чисел не прочитано', async () => {
-    job.id = 'IFormulaRecalculationJob#43';
     stubFetch('Succeeded', true);
     show();
 
