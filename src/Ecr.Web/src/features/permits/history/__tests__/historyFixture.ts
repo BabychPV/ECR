@@ -37,5 +37,5 @@ export function seaWaterRow(overrides: Partial<RowPermitHistory> = {}): RowPermi
 }
 
 export function historyOf(...rows: RowPermitHistory[]): DocumentPermitHistory {
-  return { header: [], rows, cellsNeedingSplit: 1 };
+  return { header: [], rows, cellsNeedingSplit: 1, hasHidden: false };
 }

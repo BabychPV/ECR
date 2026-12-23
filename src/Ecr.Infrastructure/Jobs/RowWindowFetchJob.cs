@@ -343,6 +343,11 @@ public sealed partial class RowWindowFetchJob(
             .Where(e => map.Sources.Select(s => s.SourceEntityId).Contains(e.Id))
             .ToDictionaryAsync(e => e.Id, ct)
             .ConfigureAwait(false);
+        foreach (var entity in entities.Values)
+        {
+            _sourceCodes[entity.Id] = entity.Code;
+        }
+
         var dataSources = await db.DataSources
             .AsNoTracking()
             .Where(s => entities.Values.Select(e => e.DataSourceId).Contains(s.Id))
@@ -543,6 +548,9 @@ public sealed partial class RowWindowFetchJob(
         };
     }
 
+    /// <summary>Codes of the sources of this run, for the journal of changes (as many as the maps name).</summary>
+    private readonly Dictionary<int, string> _sourceCodes = [];
+
     /// <summary>
     /// The row has no source, no valid window or no data any more: a number that waited for the return of a month will not come. A
     /// refusal of the source says nothing about it.
@@ -575,6 +583,7 @@ public sealed partial class RowWindowFetchJob(
             .Select(i => new IntegrationCellValue(i.RowKey, view.Target, i.Fold!.ValueTarget!.Value)
             {
                 Waiting = new WaitingValueSource(WaitingValueOrigin.RowWindow, i.SourceEntityId, view.Map.Id, _mark),
+                Source = _sourceCodes.GetValueOrDefault(i.SourceEntityId),
             })
             .ToList();
         if (cells.Count == 0)
@@ -881,7 +890,7 @@ public sealed partial class RowWindowFetchJob(
         /// <summary>Чинний запис провенансу комірки ДО цього прогону; <c>null</c> — не підтягували.</summary>
         public RowWindowValue? Previous { get; set; }
 
-        /// <summary>The value was not written because a submitted or approved month shows the cell.</summary>
+        /// <summary>The value was not written because an approved month shows the cell.</summary>
         public ApprovedMonthSkip? Waiting { get; set; }
 
         public RowWindowValueStatus Status { get; private set; } = fold?.Status ?? RowWindowValueStatus.InvalidWindow;

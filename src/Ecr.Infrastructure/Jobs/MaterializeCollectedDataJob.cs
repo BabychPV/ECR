@@ -428,8 +428,9 @@ public sealed partial class MaterializeCollectedDataJob(
 
         await progress.ReportKeyAsync(60, "jobs.materializeWriting", ct).ConfigureAwait(false);
 
+        var source = await SourceCodeAsync(task.SourceEntityId, ct).ConfigureAwait(false);
         var (written, rejected) = await WriteAsync(
-                task, periodKey, [.. aggregated.Select(c => c with { Waiting = c.Waiting is { } source ? source with { Mark = _mark } : null })], ct)
+                task, periodKey, [.. aggregated.Select(c => c with { Source = source, Waiting = c.Waiting is { } from ? from with { Mark = _mark } : null })], ct)
             .ConfigureAwait(false);
         _conflicts = written.WriteConflicts is { Count: > 0 };
         await ComeAgainAfterConflictAsync(task, ct).ConfigureAwait(false);
@@ -621,7 +622,7 @@ public sealed partial class MaterializeCollectedDataJob(
         return (new IntegrationWriteResult(applied, kept, awaiting, conflicts, SkippedClosedPeriod: closed, SkippedApprovedMonth: approved), rejected);
     }
 
-    /// <summary>Відмова через поданий чи затверджений аркуш (причина відмови в подробицях — ім'я причини обробника).</summary>
+    /// <summary>Відмова через затверджений аркуш (причина відмови в подробицях — ім'я причини обробника).</summary>
     private static bool IsSheetLocked(AccessDeniedException ex)
         => ex.Details?.GetValueOrDefault("reason") is "DocumentSubmitted" or "DocumentApproved";
 
@@ -665,6 +666,10 @@ public sealed partial class MaterializeCollectedDataJob(
                 ["fields"] = details,
             });
     }
+
+    /// <summary>Code of the source, for the journal of changes.</summary>
+    private Task<string?> SourceCodeAsync(int sourceEntityId, CancellationToken ct)
+        => db.SourceEntities.AsNoTracking().Where(e => e.Id == sourceEntityId).Select(e => e.Code).FirstOrDefaultAsync(ct);
 
     /// <summary>Згортає сирі точки ПЕРІОДУ екземпляра в одне значення на мапінг.</summary>
     /// <param name="task">Завдання.</param>

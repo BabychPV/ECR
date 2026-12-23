@@ -138,7 +138,7 @@ public sealed partial class IntegrationCellBatchTests(SqlServerFixture sql)
             Assert.True(many[0].Applied == 2, seen);
             Assert.True(many[1].Refusal is not null, seen);
             Assert.True(many[2] is { Applied: 1, Kept: "1" }, seen);
-            Assert.True(many[3].Refusal is not null, seen);
+            Assert.True(many[3] is { Applied: 2, Refusal: null }, seen); // a submitted sheet takes values of a source
             Assert.True(many[4].Refusal is not null, seen);
             Assert.True(many[5].Applied == 2, seen);
             Assert.True(many[6] is { Applied: 2, Refusal: null }, seen);
@@ -258,15 +258,15 @@ public sealed partial class IntegrationCellBatchTests(SqlServerFixture sql)
     }
 
     /// <summary>
-    /// An event or a row window of March writes the column of May while the sheet is submitted or approved for May: May stays
-    /// as it was, the cell is named in the answer, and the other cell of the same write is stored.
+    /// An event or a row window of March writes the column of May. The sheet is submitted for May: the value is written, and the
+    /// history of May says so. It is approved for May: May stays as it was and the cell is named in the answer.
     /// </summary>
     /// <param name="approved">May is approved; otherwise only submitted.</param>
     [Theory]
     [Trait("Requirement", "fx-integration-approved-month")]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task Column_of_a_submitted_or_approved_month_is_not_written_from_another_month(bool approved)
+    public async Task Column_of_a_month_is_written_from_another_month_until_it_is_approved(bool approved)
     {
         // An approved May also refuses the shared value (it is a value of May too), so there nothing is written.
         var arranged = await ArrangeAsync([approved ? Case.RoutedOwnerApproved : Case.RoutedOwnerSubmitted]);
@@ -280,10 +280,9 @@ public sealed partial class IntegrationCellBatchTests(SqlServerFixture sql)
             var written = await scope.ServiceProvider.GetRequiredService<ICellPatcher>().ApplyIntegrationAsync(
                 stand.Chain.DocumentId, stand.Chain.TableInstanceId, stand.Chain.PeriodKey, Cells(stand), CancellationToken.None);
 
-            Assert.Equal(approved ? 0 : 1, written.Applied);
+            Assert.Equal(approved ? 0 : 2, written.Applied);
             var month = await ScalarAsync($"SELECT Code FROM cfg.ColumnDef WHERE Id = {stand.Chain.MonthColumnDefIds[(OwnerPeriod % 100) - 1]}");
-            Assert.Contains(written.SkippedApprovedMonth ?? [], s => s.Cell == $"{stand.RowKey}:{month}" && s.Months == $"{OwnerPeriod}" && s.Value is not null);
-            Assert.DoesNotContain($"{OwnerPeriod}@", await StateAsync(stand), StringComparison.Ordinal);
+            await AssertOwnerMonthAsync(stand, written, $"{stand.RowKey}:{month}", approved);
         }
         finally
         {
@@ -292,7 +291,7 @@ public sealed partial class IntegrationCellBatchTests(SqlServerFixture sql)
     }
 
     /// <summary>
-    /// The same when May is submitted or approved after the write has read the states and before it takes its locks: the
+    /// The same when May gets its state after the write has read the states and before it takes its locks: the
     /// states are read again under the locks, and the write is planned anew.
     /// </summary>
     /// <param name="approved">May is approved; otherwise only submitted.</param>
@@ -300,7 +299,7 @@ public sealed partial class IntegrationCellBatchTests(SqlServerFixture sql)
     [Trait("Requirement", "fx-integration-approved-month")]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task Month_submitted_or_approved_just_before_the_locks_is_not_written(bool approved)
+    public async Task Month_submitted_just_before_the_locks_is_written_and_an_approved_one_is_not(bool approved)
     {
         var arranged = await ArrangeAsync([Case.Routed]);
         try
@@ -331,11 +330,10 @@ public sealed partial class IntegrationCellBatchTests(SqlServerFixture sql)
                 stand.Chain.DocumentId, stand.Chain.TableInstanceId, stand.Chain.PeriodKey, Cells(stand), CancellationToken.None);
 
             Assert.Equal(1, fired);
-            Assert.Equal(approved ? 0 : 1, written.Applied);
+            Assert.Equal(approved ? 0 : 2, written.Applied);
             Assert.Null(written.WriteConflicts);
             var month = await ScalarAsync($"SELECT Code FROM cfg.ColumnDef WHERE Id = {stand.Chain.MonthColumnDefIds[(OwnerPeriod % 100) - 1]}");
-            Assert.Contains(written.SkippedApprovedMonth ?? [], s => s.Cell == $"{stand.RowKey}:{month}" && s.Months == $"{OwnerPeriod}" && s.Value is not null);
-            Assert.DoesNotContain($"{OwnerPeriod}@", await StateAsync(stand), StringComparison.Ordinal);
+            await AssertOwnerMonthAsync(stand, written, $"{stand.RowKey}:{month}", approved);
             if (approved)
             {
                 Assert.Equal(before, await StateAsync(stand));
@@ -344,6 +342,74 @@ public sealed partial class IntegrationCellBatchTests(SqlServerFixture sql)
         finally
         {
             await RevokeAsync(arranged.RoleId);
+        }
+    }
+
+    /// <summary>
+    /// A collection that waits behind the submission is journaled after it, so the person who approves is shown its values: the
+    /// moment of a write is taken under the lock of the sheet, and is never earlier than the submission the lock shows.
+    /// </summary>
+    /// <param name="aheadMinutes">How far the clock of the server that took the submission is ahead.</param>
+    [Theory]
+    [InlineData(0)]
+    [InlineData(30)]
+    public async Task Write_that_waited_behind_the_submission_is_journaled_after_it(int aheadMinutes)
+    {
+        var arranged = await ArrangeAsync([Case.Open]);
+        try
+        {
+            var stand = arranged.Stands[0];
+            var period = stand.Chain.PeriodKey.Value;
+            var fired = 0;
+            await using var provider = BuildProvider(beforeLocks: async () =>
+            {
+                if (Interlocked.Exchange(ref fired, 1) == 0)
+                {
+                    await Task.Delay(20);
+                    await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
+                    var state = new ApprovalState(stand.Chain.DocumentId, stand.Chain.SheetDefId, period);
+                    state.Submit(userId: 1, DateTime.UtcNow.AddMinutes(aheadMinutes));
+                    db.ApprovalStates.Add(state);
+                    await db.SaveChangesAsync(CancellationToken.None);
+                }
+            });
+            await using var scope = provider.CreateAsyncScope();
+            using var author = await scope.ServiceProvider.GetRequiredService<IntegrationActor>().EnterAsync(CancellationToken.None);
+
+            var written = await scope.ServiceProvider.GetRequiredService<ICellPatcher>().ApplyIntegrationAsync(
+                stand.Chain.DocumentId, stand.Chain.TableInstanceId, stand.Chain.PeriodKey, Cells(stand), CancellationToken.None);
+
+            Assert.Equal(1, fired);
+            Assert.Equal(2, written.Applied);
+            var journal = await ScalarAsync(
+                "SELECT CONCAT(SUM(CASE WHEN c.ChangedAt > a.SubmittedAt THEN 1 ELSE 0 END), ' of ', COUNT(*)) FROM aud.CellChange AS c "
+                + "JOIN wf.ApprovalState AS a ON a.DocumentId = c.DocumentId AND a.PeriodKey = c.PeriodKey "
+                + $"WHERE c.DocumentId = {stand.Chain.DocumentId} AND c.PeriodKey = {period}");
+            Assert.Equal("2 of 2", $"{journal}");
+        }
+        finally
+        {
+            await RevokeAsync(arranged.RoleId);
+        }
+    }
+
+    private async Task AssertOwnerMonthAsync(Stand stand, IntegrationWriteResult written, string cell, bool approved)
+    {
+        var state = await StateAsync(stand);
+        var noted = await ScalarAsync(
+            $"SELECT COUNT(*) FROM wf.ApprovalEvent WHERE DocumentId = {stand.Chain.DocumentId} AND PeriodKey = {OwnerPeriod} "
+            + "AND Action = 7 AND Reason = N'cells=1'");
+        if (approved)
+        {
+            Assert.Contains(written.SkippedApprovedMonth ?? [], s => s.Cell == cell && s.Months == $"{OwnerPeriod}" && s.Value is not null);
+            Assert.DoesNotContain($"{OwnerPeriod}@", state, StringComparison.Ordinal);
+            Assert.Equal("0", $"{noted}");
+        }
+        else
+        {
+            Assert.Empty(written.SkippedApprovedMonth ?? []);
+            Assert.Contains($"{OwnerPeriod}@", state, StringComparison.Ordinal);
+            Assert.Equal("1", $"{noted}");
         }
     }
 

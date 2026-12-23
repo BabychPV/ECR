@@ -13,6 +13,7 @@ using Ecr.Domain.Entities.Integration;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
 using Ecr.Domain.Errors;
+using Ecr.Domain.Entities.Workflow;
 using Ecr.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
@@ -87,6 +88,9 @@ public sealed partial class SourceEventSyncJob(
     private Dictionary<int, int> _confirmedRemovals = [];
     private int _actorUserId;
 
+    /// <summary>Code of the source of this run, for the journal of changes.</summary>
+    private string? _sourceCode;
+
     // D-465: зв'язки, зняті цим мапінгом без рядка (передача братньому шаблону, зниклі без рядка) — їхні значення
     // атрибутів знімаються разом із записом значень мапінгу.
     private readonly List<long> _droppedLinkIds = [];
@@ -144,6 +148,8 @@ public sealed partial class SourceEventSyncJob(
                          $"Source entity {request.SourceEntityId} does not exist or is disabled: nothing to synchronize.",
                          "err.ECR-INT-0503.sourceEntityUnavailable",
                          ("sourceEntityId", request.SourceEntityId.ToString(CultureInfo.InvariantCulture)));
+
+        _sourceCode = entity.Code;
 
         // ⛔ Q-1 (людина 06.11, «а»): шаблон `…_Day` — добова КОПІЯ кореневих подій із власними ID. Його події не
         // пишуться ніколи — ні як свої (подвоєння рядків), ні як братні (передача рядка копії, яка не синхронізується).
@@ -928,6 +934,7 @@ public sealed partial class SourceEventSyncJob(
                         period.PeriodKey,
                         period.State,
                         instances.TryGetValue(period.PeriodKey, out var instanceId) ? instanceId : null,
+                        lockedSheets.TryGetValue(period.PeriodKey, out var status) && SourceMonthRule.Keeps(status),
                         lockedSheets.ContainsKey(period.PeriodKey));
             },
             map.FilterAttribute,
@@ -1000,6 +1007,11 @@ public sealed partial class SourceEventSyncJob(
                 new PeriodKey(periodKey),
                 CollectionCoverage.SkippedPeriodClosed,
                 CoverageDetails.EventSheetLocked(counts.Writes, counts.Removals, lockedSheets[periodKey])));
+        }
+
+        if (sheetDefId is { } mapSheet)
+        {
+            await NoteWaitingRowsAsync(map.DocumentId, mapSheet, foreignSheets, report, lockedSheets, ct).ConfigureAwait(false);
         }
 
         foreach (var (periodKey, count) in report.OpenAtPeriodClose.OrderBy(p => p.Key))
@@ -1623,7 +1635,7 @@ public sealed partial class SourceEventSyncJob(
                 SELECT Status, 0 AS Rank FROM wf.ApprovalState
                  WHERE @sheet IS NOT NULL AND DocumentId = @document AND SheetDefId = @sheet AND PeriodKey = @period
                    AND SheetCopyId IS NULL -- RS: події джерел пишуть лише в оригінал; стан копії його не замикає
-                   AND Status IN ({SourceMonthRule.KeepingStatesSql})
+                   AND Status IN ({SourceMonthRule.RowKeepingStatesSql})
                 UNION ALL
                 SELECT a.Status, 1 FROM wf.ApprovalState AS a WITH (HOLDLOCK)
                  WHERE @yearTable IS NOT NULL AND a.DocumentId = @document AND a.Status = @approved
@@ -1718,6 +1730,56 @@ public sealed partial class SourceEventSyncJob(
         }
 
         return null;
+    }
+
+    /// <summary>
+    /// A submitted sheet keeps its set of rows: its history says how many rows of the source wait for the return, new ones and
+    /// ones the source has no more. One command for all the months. A run repeats every few minutes, so the row is written only
+    /// when more rows wait than the history of this submission has said already.
+    /// </summary>
+    private async Task NoteWaitingRowsAsync(
+        long documentId, int sheetDefId, Dictionary<int, int> foreignSheets, MapReport report,
+        Dictionary<int, DocumentStatus> lockedSheets, CancellationToken ct)
+    {
+        var waiting = report.SheetLocked
+            .Where(p => lockedSheets.GetValueOrDefault(p.Key) == DocumentStatus.Submitted)
+            .SelectMany(p => new[]
+            {
+                (Period: p.Key, Word: SourceRefreshWords.RowsWaitToAdd, Count: p.Value.Writes),
+                (Period: p.Key, Word: SourceRefreshWords.RowsWaitToRemove, Count: p.Value.Removals),
+            })
+            .Where(w => w.Count > 0)
+            .Select(w => new
+            {
+                p = w.Period,
+                s = foreignSheets.TryGetValue(w.Period, out var old) ? old : sheetDefId,
+                w = w.Word,
+                n = w.Count,
+            })
+            .ToList();
+        if (waiting.Count == 0)
+        {
+            return;
+        }
+
+        await db.Database.ExecuteSqlRawAsync(
+            """
+            INSERT INTO wf.ApprovalEvent (DocumentId, SheetDefId, PeriodKey, FromStatus, ToStatus, Action, ByUserId, [At], Reason)
+            SELECT a.DocumentId, a.SheetDefId, a.PeriodKey, a.Status, a.Status, {0}, NULL, {1}, CONCAT(m.w, N'=', m.n)
+              FROM OPENJSON({2}) WITH (p int, s int, w nvarchar(40), n int) AS m
+              JOIN wf.ApprovalState AS a
+                ON a.DocumentId = {3} AND a.SheetDefId = m.s AND a.PeriodKey = m.p AND a.SheetCopyId IS NULL
+             WHERE a.Status = {4}
+               AND NOT EXISTS (SELECT 1 FROM wf.ApprovalEvent AS e
+                                WHERE e.DocumentId = a.DocumentId AND e.SheetDefId = a.SheetDefId AND e.PeriodKey = a.PeriodKey
+                                  AND e.SheetCopyId IS NULL AND e.Action = {0} AND e.[At] >= a.SubmittedAt
+                                  AND e.Reason LIKE CONCAT(m.w, N'=%') AND TRY_CAST(SUBSTRING(e.Reason, LEN(m.w) + 2, 20) AS int) >= m.n);
+            """,
+            [
+                (byte)ApprovalAction.SourceRefreshed, clock.UtcNow, JsonSerializer.Serialize(waiting), documentId,
+                (byte)DocumentStatus.Submitted,
+            ],
+            ct).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -2200,6 +2262,7 @@ public sealed partial class SourceEventSyncJob(
                     rows.Add(new IntegrationRowUpsert(item.RowKey, built.Cells)
                     {
                         Waiting = new WaitingValueSource(WaitingValueOrigin.Event, map.SourceEntityId, map.Id, _mark),
+                        Source = _sourceCode,
                     });
                 }
             }
@@ -2396,7 +2459,7 @@ public sealed partial class SourceEventSyncJob(
             .AsNoTracking()
             .OriginalOnly() // RS: стан КОПІЇ не замикає запис в оригінал
             .Where(a => a.DocumentId == documentId && sheetIds.Contains(a.SheetDefId)
-                        && (a.Status == DocumentStatus.Submitted || a.Status == DocumentStatus.Approved))
+                        && SourceMonthRule.RowKeepingStates.Contains(a.Status))
             .Select(a => new { a.PeriodKey, a.SheetDefId, a.Status })
             .ToListAsync(ct)
             .ConfigureAwait(false);

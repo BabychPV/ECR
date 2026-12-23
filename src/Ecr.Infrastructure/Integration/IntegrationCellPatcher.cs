@@ -131,7 +131,7 @@ public sealed partial class IntegrationCellPatcher(
             .Select(w => new Target(
                 w.TableInstanceId,
                 w.PeriodKey,
-                [.. w.Cells.Select(c => new PlannedCell(c.RowKey, c.ColumnDefId, c.Value) { Governed = c.Governed, Waiting = c.Waiting })],
+                [.. w.Cells.Select(c => new PlannedCell(c.RowKey, c.ColumnDefId, c.Value) { Governed = c.Governed, Waiting = c.Waiting, Source = c.Source })],
                 rowsOf: null))
             .ToList();
 
@@ -181,7 +181,7 @@ public sealed partial class IntegrationCellPatcher(
         }
 
         var cells = rows
-            .SelectMany(r => r.Cells.Select(c => new PlannedCell(r.RowKey, c.ColumnDefId, c.Value.Raw, c.Value.Kind) { Waiting = r.Waiting }))
+            .SelectMany(r => r.Cells.Select(c => new PlannedCell(r.RowKey, c.ColumnDefId, c.Value.Raw, c.Value.Kind) { Waiting = r.Waiting, Source = r.Source }))
             .ToList();
 
         if (cells.Count == 0)
@@ -212,7 +212,17 @@ public sealed partial class IntegrationCellPatcher(
 
         /// <summary>What brings the value (<see cref="IntegrationCellValue.Waiting"/>).</summary>
         public WaitingValueSource? Waiting { get; init; }
+
+        /// <summary>Code of the source, for the journal of changes.</summary>
+        public string? Source { get; init; }
     }
+
+    /// <summary>Codes of the sources by cell; <c>null</c> — the caller named none.</summary>
+    private static Dictionary<(string, int), string>? SourcesOf(IReadOnlyList<PlannedCell> cells)
+        => cells.Any(c => c.Source is not null)
+            ? cells.Where(c => c.Source is not null).DistinctBy(c => (c.RowKey, c.ColumnDefId))
+                .ToDictionary(c => (c.RowKey, c.ColumnDefId), c => c.Source!)
+            : null;
 
     /// <summary>Writing document rows (<see cref="ApplyIntegrationRowsAsync"/>), not collection cells.</summary>
     /// <param name="DocumentId">Document — for the period bounds in the check of registry entry validity.</param>
@@ -321,7 +331,10 @@ public sealed partial class IntegrationCellPatcher(
                     : await patch
                     .HandleManyAsync(
                         [.. writing.Select(t => new PatchCellsRequest(
-                            t.TableInstanceId, t.PeriodKey.Value, Ecr.Application.Documents.CellChangeOrigins.Integration, t.Plan!.Rows))],
+                            t.TableInstanceId, t.PeriodKey.Value, Ecr.Application.Documents.CellChangeOrigins.Integration, t.Plan!.Rows)
+                        {
+                            Sources = SourcesOf(t.Cells),
+                        })],
                         ct)
                     .ConfigureAwait(false);
             }
@@ -749,7 +762,7 @@ public sealed partial class IntegrationCellPatcher(
     /// </para>
     /// <para>
     /// fx-integration-approved-month: the second list is <c>rowKey:columnCode</c> of the columns of another month for which
-    /// the sheet is submitted or approved, with that month. A write into the sheet's own month is refused there; a write from another month
+    /// the sheet is approved, with that month. A write into the sheet's own month is refused there; a write from another month
     /// has no decision about the owner's state, so it is taken out here. Shared columns are not in it: they have their own
     /// rule (<c>WithheldAsync</c>). A version without a workflow has no such states.
     /// </para>

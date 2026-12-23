@@ -354,6 +354,7 @@ public static class DependencyInjection
         services.AddScoped<Workflow.GetWorkflowHistoryHandler>();
         services.AddScoped<Audit.SheetActivityQuery>();
         services.AddScoped<Audit.GetSheetActivityHandler>();
+        services.AddScoped<Audit.SheetChangesSinceSubmission>();
         services.AddScoped<Documents.ListDocumentVersionsHandler>();
         services.AddScoped<Documents.CompareDocumentVersionsHandler>();
         services.AddScoped<Workflow.RecallSheetHandler>();

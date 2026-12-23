@@ -63,6 +63,9 @@
     `e2e-stand.ps1` передають `-Force` самі: свою тимчасову базу вони вже перевірили
     за власною позначкою (`Ecr_Smoke_Temp`/`Ecr_E2E_Temp`) до виклику цього скрипту.
 
+.PARAMETER Collation
+    Collation of a NEW database (`-Upgrade` leaves the one it has). Default SQL_Latin1_General_CP1_CI_AS.
+
 .PARAMETER StartupTimeoutSec
     Скільки чекати `/health/live` застосунку на старті із сідом. Умовчання 60 с
     (як і раніше); холодному CI-раннеру дають більше параметром.
@@ -122,6 +125,12 @@ param(
     # звітував «seed виконано» (інцидент 13.10). Зайнятий порт — відмова з PID власника.
     [ValidateRange(0, 65535)]
     [int] $AppPort = 0,
+
+    # The collation is chosen, not taken from the server. The default is the one of databases created without COLLATE (stands,
+    # and customers who created the base by hand); the product's reference is the other one (02a, 1.0). The smoke test and the
+    # browser tests run on this database, so they see plans the tests on the reference collation do not.
+    [ValidateSet('SQL_Latin1_General_CP1_CI_AS', 'Latin1_General_100_CI_AS_SC')]
+    [string] $Collation = 'SQL_Latin1_General_CP1_CI_AS',
 
     # L10-13: див. `.PARAMETER Force`. Без нього наявна база без позначки `Ecr_DevDb` не видаляється.
     [switch] $Force
@@ -395,7 +404,8 @@ CREATE DATABASE [$Database]$(if ($DataPath) { @"
 
 ON PRIMARY (NAME = N'$Database', FILENAME = N'$DataPath\$Database.mdf')
 LOG ON      (NAME = N'${Database}_log', FILENAME = N'$DataPath\${Database}_log.ldf')
-"@ });
+"@ })
+COLLATE $Collation;
 "@
 
 # ⛔ L10-13: позначка «цю базу створив setup-dev-db.ps1» — ДО решти кроків. Без неї

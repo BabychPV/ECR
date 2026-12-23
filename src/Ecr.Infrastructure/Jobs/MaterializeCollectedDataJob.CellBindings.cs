@@ -670,6 +670,7 @@ public sealed partial class MaterializeCollectedDataJob
             .ConfigureAwait(false);
 
         var instanceById = instances.ToDictionary(i => i.Id);
+        var source = await SourceCodeAsync(task.SourceEntityId, ct).ConfigureAwait(false);
         var toWrite = new List<(BoundInstance Instance, IntegrationCellValue Cell)>();
         foreach (var row in rows)
         {
@@ -695,6 +696,7 @@ public sealed partial class MaterializeCollectedDataJob
             toWrite.Add((instance, new IntegrationCellValue(cell.Binding.RowKey, cell.Binding.ColumnDefId, fold.Value, Governed: true)
             {
                 Waiting = new WaitingValueSource(WaitingValueOrigin.Collection, task.SourceEntityId, cell.Binding.EntityFieldMapId, _mark),
+                Source = source,
             }));
         }
 

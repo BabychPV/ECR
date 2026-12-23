@@ -272,9 +272,10 @@ public static class EditRules
         //
         // ✎ P-1201-SUBMIT-LOCK (людина 01.12; скасовує D-442): подане не править ніхто — ні погоджувач, ні власник, ні
         // супервізор. Редагувати — після Reject/Recall/Reopen.
+        // fx-submitted-sheet-source-data: values of a source are not an edit of a person (SourceMonthRule).
         switch (context.SheetStatus)
         {
-            case DocumentStatus.Submitted:
+            case DocumentStatus.Submitted when !SourceMonthRule.LetsThrough(profile, context.SheetStatus):
                 return EditDecision.Deny(EditDenyReason.DocumentSubmitted);
 
             case DocumentStatus.Approved:
