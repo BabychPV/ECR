@@ -37,6 +37,9 @@ before it.
 recalculated, the finished months are new and the others still show their previous numbers. If a month fails, it and the months after it keep
 the previous numbers. Before, new formulas could stand next to old results.
 
+**The page says which numbers you see.** While a month is being recalculated, the words "previous results shown" stand next to the state of
+the calculation, with the months they are about. If the new results are ready but the table still shows the old ones, press "Refresh".
+
 **The job says what it left out.** If a month is closed or approved, the last message of the job names the document, the months, the reason
 and the next step. Example: 'Document "Site A 2026", not recalculated because they are approved: 2026-01, 2026-02. These months keep their
 previous numbers. To recalculate them, reopen their sheets for edits, then recalculate the document.'
@@ -131,3 +134,9 @@ COMMIT;
 
 The step of the note `methodology-substance-registry-use.md` is needed at the same moment. The findings, their numbers and the times of the checks stay. Checks without the counts are not touched, so the script can run twice. The new
 build reads both forms.
+
+## 7. After the update: reload the page
+
+Tabs that were open during the update, or while going back to the previous build, need a reload. Pasting and "go to cell" now load their part
+of the page when they are used, and an old tab doesn't find it any more. It then says "Nothing was pasted" and asks for a reload; no data is
+lost, paste again afterwards.
