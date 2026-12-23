@@ -70,8 +70,8 @@ public sealed class ReclassifySourceEntitiesSqlTests(SqlServerFixture sql)
         access.BuildProfileAsync(1, Arg.Any<CancellationToken>())
             .Returns(new AccessBuilder { UserId = 1 }.Permission(CreateSourceEntityHandler.Permission).Build());
         var connections = Substitute.For<IDataSourceStore>();
-        connections.FindAsync(sourceId, Arg.Any<CancellationToken>())
-            .Returns(await db.DataSources.AsNoTracking().SingleAsync(s => s.Id == sourceId));
+        var connection = await db.DataSources.AsNoTracking().SingleAsync(s => s.Id == sourceId);
+        connections.FindAsync(sourceId, Arg.Any<CancellationToken>()).Returns(connection);
         var catalog = Substitute.For<ISourceCatalogReader>();
         catalog.AttributesAsync(sourceId, Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns([]);
         catalog.BrowseAsync(sourceId, null, Arg.Any<CancellationToken>()).Returns(
