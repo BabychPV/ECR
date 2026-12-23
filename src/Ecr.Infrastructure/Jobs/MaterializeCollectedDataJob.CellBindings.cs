@@ -865,6 +865,8 @@ public sealed partial class MaterializeCollectedDataJob
     /// <remarks>
     /// By the journal of changes, not by a mark of this run: it also finds what a run left that was given up. A document never
     /// calculated has no result that could look current, and is not asked for on every run. One command for all of them.
+    /// ⛔ Both hints: without them the plan read the whole table of runs for every document and walked the journal by time.
+    /// Measured on a copy (5.9 million journal rows): 200 documents 280,000 pages, with the hints 3,900; 624 - 12,000.
     /// </remarks>
     private async Task RequestOwedAsync(int projectId, List<CalculationTarget> unchanged, CancellationToken ct)
     {
@@ -879,7 +881,7 @@ public sealed partial class MaterializeCollectedDataJob
                 SELECT j.DocumentId, j.PeriodKey
                   FROM OPENJSON({pairs}) WITH (DocumentId bigint '$.d', PeriodKey int '$.k') AS j
                  CROSS APPLY (SELECT MAX(r.StartedAt) AS StartedAt
-                                FROM calc.CalculationRun AS r
+                                FROM calc.CalculationRun AS r WITH (FORCESEEK(UX_CalculationRun_Current (ProjectId, PeriodKey)))
                                WHERE r.Status = N'Current'
                                  AND r.ProjectId = {projectId}
                                  AND r.PeriodKey = j.PeriodKey
@@ -892,7 +894,7 @@ public sealed partial class MaterializeCollectedDataJob
                                                          AND c.CalculationRunId = r.Id)))) AS run
                  WHERE run.StartedAt IS NOT NULL
                    AND EXISTS (SELECT 1
-                                 FROM aud.CellChange AS a
+                                 FROM aud.CellChange AS a WITH (FORCESEEK, INDEX(IX_CellChange_DocPeriodChanged))
                                 WHERE a.DocumentId = j.DocumentId
                                   AND a.PeriodKey = j.PeriodKey
                                   AND a.ChangedAt > run.StartedAt
