@@ -8,30 +8,50 @@ using Xunit;
 namespace Ecr.Infrastructure.Tests.Persistence;
 
 /// <summary>
-/// ⚡ fx-source-links-perf-b75: «таблиці джерела» — гарячий запит (проблеми документа, ціль подання, оцінка впливу). Після
-/// fx-source-tables-month-rule правило «є місячна колонка» стояло корельованим <c>EXISTS</c> по <c>cfg.ColumnDef</c> усередині
-/// <c>IN (SELECT … FROM cfg.TableDef …)</c>: на копії live (1473 таблиці, 150 тис. колонок) — ~3,4 млн логічних читань і ~19 с
-/// на виклик. Сторож форми SQL (детермінований, без таймінгу) і сторож правила після переписування.
+/// fx-source-links-perf-b75: "the tables of a source" is asked on hot paths (issues, submission, impact). A correlated <c>EXISTS</c> over all
+/// tables once cost 3.4 million reads and 19 s on a copy of live. The list for given templates is read by seeks from the template
+/// (<see cref="SourceLinks.TableIdsByTemplateAsync"/>); the rule itself stays in <see cref="SourceLinks.ReadableTableIds"/>.
 /// </summary>
-/// <remarks>
-/// ⛔ Мутація: <c>ReadableTableIds</c> назад на «<c>TableDefs</c> + <c>ColumnDefs.Any(…)</c>» — <see cref="Таблиці_джерела_без_корельованого_EXISTS_по_колонках"/> червоний.
-/// Без умови <c>!c.IsDeleted</c> або <c>!d.IsDeleted</c> — <see cref="Прибрана_місячна_колонка_чи_таблиця_не_робить_таблицю_джерелом"/> червоний.
-/// </remarks>
+/// <remarks>Without <c>IsDeleted = 0</c> of the column or the table - <see cref="Прибрана_місячна_колонка_чи_таблиця_не_робить_таблицю_джерелом"/> is red.</remarks>
 [Collection("SqlServer")]
 public sealed class SourceLinksQueryShapeTests(SqlServerFixture sql)
 {
+    /// <summary>The list of source tables is read down from the template by seeks and names the tables of the shared rule.</summary>
+    /// <remarks>MUTATION: <c>c.IsMonthColumn = 1</c> or <c>d.IsDeleted = 0</c> dropped from the statement - red.</remarks>
     [Fact]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "no-hardcode-templates")]
-    public async Task Таблиці_джерела_без_корельованого_EXISTS_по_колонках()
+    public async Task The_tables_of_a_source_equal_the_shared_rule_for_every_template()
     {
+        var ct = CancellationToken.None;
+        var builder = new TestDocumentBuilder(sql.ConnectionString);
+        var source = await builder.BuildAsync(monthColumns: 2, ct: ct);
+        await builder.AddTableAsync(source, TableLayoutKind.PerPeriodInstance, monthColumns: 0, ct: ct);
+        var deletedColumn = await builder.AddTableAsync(source, TableLayoutKind.PerPeriodInstance, monthColumns: 1, ct: ct);
+        var deletedTable = await builder.AddTableAsync(source, TableLayoutKind.PerPeriodInstance, monthColumns: 1, ct: ct);
+        var second = await builder.AddTableAsync(source, TableLayoutKind.PerPeriodInstance, monthColumns: 3, ct: ct);
         await using var db = sql.CreateContext();
+        await db.ColumnDefs.Where(c => c.TableDefId == deletedColumn.TableDefId && c.IsMonthColumn)
+            .ExecuteUpdateAsync(x => x.SetProperty(c => c.IsDeleted, true), ct);
+        await db.TableDefs.Where(d => d.Id == deletedTable.TableDefId).ExecuteUpdateAsync(x => x.SetProperty(d => d.IsDeleted, true), ct);
 
-        var text = SourceLinks.TableIdsQuery(db, 1).ToQueryString();
+        var templates = await db.Templates.AsNoTracking().OrderByDescending(t => t.Id).Select(t => t.Id).Take(50).ToListAsync(ct);
+        var read = await SourceLinks.TableIdsByTemplateAsync(db, templates, ct);
 
-        // Місячні колонки — один напівз'єднаний набір (одне сканування), а не EXISTS на кожен рядок cfg.TableDef.
-        Assert.DoesNotContain("EXISTS", text, StringComparison.OrdinalIgnoreCase);
-        Assert.Single(System.Text.RegularExpressions.Regex.Matches(text, @"\[ColumnDef\]"));
+        var readable = SourceLinks.ReadableTableIds(db);
+        var expected = await (
+                from v in db.TemplateVersions
+                where templates.Contains(v.TemplateId)
+                join s in db.SheetDefs on v.Id equals s.TemplateVersionId
+                where !s.IsDeleted
+                join d in db.TableDefs on s.Id equals d.SheetDefId
+                where readable.Contains(d.Id)
+                select new { v.TemplateId, d.Id })
+            .ToListAsync(ct);
+        Assert.Equal(
+            expected.Select(e => (e.TemplateId, e.Id)).Order(),
+            read.SelectMany(t => t.Value.Select(id => (TemplateId: t.Key, Id: id))).Order());
+        Assert.Equal([source.TableDefId, second.TableDefId], read[source.TemplateId].Order());
     }
 
     /// <summary>
