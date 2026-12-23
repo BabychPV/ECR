@@ -751,6 +751,25 @@ public sealed class DocumentHeaderHandlersTests
         await AssertNothingWrittenAsync();
     }
 
+    /// <summary>The same value again changes nothing, so an approved month doesn't refuse it; another value still does.</summary>
+    [Theory]
+    [InlineData("Kashagan", false)]
+    [InlineData("Tengiz", true)]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait("Requirement", "fx-header-entry-approved-month")]
+    public async Task The_same_value_of_an_approved_document_is_not_refused(string value, bool refused)
+    {
+        var version = await VersionOfAsync(new() { [_area.Id] = new() { ValueString = "Kashagan" } });
+        SheetIs(DocumentStatus.Approved);
+
+        var error = await Record.ExceptionAsync(() => Patch().HandleAsync(
+            DocumentId, Request(version, new PatchHeaderField("Area", value, false)), CancellationToken.None));
+
+        Assert.Equal(refused, error is AccessDeniedException);
+        Assert.True(refused || error is null, error?.ToString());
+        await AssertNothingWrittenAsync();
+    }
+
     /// <summary>
     /// Симуляція відмовляє ДО блокувань — правило <see cref="EditRules"/> питається
     /// першим разом без стану аркушів.
