@@ -1,0 +1,162 @@
+/*
+  R4: months approved before the update hold no copy of their result bindings yet (wf.ApprovalState.ApprovedBindingSetId is
+  NULL), so a binding change would still reach them. This script gives them the bindings that apply today; earlier ones are
+  stored nowhere, therefore what such a month shows does not change now.
+
+  1. DryRun writes nothing. It prints the list and its token. The owner of the data reads the list.
+  2. Apply needs that token. If the approvals or the bindings changed since the list was made, the token differs and nothing
+     is written: make the list again. Everything is written in one transaction, so an interrupted run leaves nothing half done
+     and is simply started again. A second Apply finds nothing to do.
+
+  Stop the application and the worker first (an old build would go on approving without a copy).
+
+    sqlcmd -S <server> -E -d <database> -I -b -W -s ";" -v Mode="DryRun" Token="" AllowLive="0" -i Freeze-ApprovedBindings.sql -o list.txt
+    sqlcmd -S <server> -E -d <database> -I -b -W -s ";" -v Mode="Apply" Token="<token of the list>" AllowLive="0" -i Freeze-ApprovedBindings.sql
+
+  Result sets: 1 = per sheet of a template version: approvals to freeze, bindings, approvals with a binding changed after the
+  approval; 2 = those approvals one by one; 3 = approvals that are not touched and why (archived: the archive has its own copy,
+  usp_RestoreYear uses it; noApproval: the version works without approval); 4 = totals and the token.
+  The list has document and template names: do not publish it. ASCII only.
+*/
+SET NOCOUNT ON;
+SET XACT_ABORT ON;
+SET ANSI_NULLS ON;
+SET QUOTED_IDENTIFIER ON;
+SET LOCK_TIMEOUT 60000;
+
+DECLARE @frzMode varchar(10) = '$(Mode)', @frzToken varchar(64) = '$(Token)', @frzAllowLive varchar(1) = '$(AllowLive)';
+
+IF @frzMode NOT IN ('DryRun', 'Apply') THROW 51901, 'Freeze: Mode must be DryRun or Apply.', 1;
+IF DB_NAME() IN (N'ECR', N'FLERT', N'EcrLegacyProd') THROW 51902, 'Freeze: refusing this database (legacy or foreign).', 1;
+IF @frzMode = 'Apply' AND DB_NAME() = N'EcrLandUi' AND @frzAllowLive <> '1'
+    THROW 51903, 'Freeze: refusing to write into the live database without AllowLive=1 (decision of the owner).', 1;
+
+DECLARE @frz TABLE (Grp int NOT NULL PRIMARY KEY, SheetDefId int NOT NULL, ContentHash binary(32) NULL, SetId int NULL);
+DECLARE @frzItem TABLE (Grp int NOT NULL, BindingId int NOT NULL, TableDefId int NOT NULL, ColumnDefId int NOT NULL,
+                        MethodologyId int NOT NULL, OutputCode nvarchar(64) NOT NULL, MatchJson nvarchar(max) NOT NULL,
+                        PRIMARY KEY (Grp, BindingId));
+DECLARE @frzNew TABLE (Id int NOT NULL PRIMARY KEY, SheetDefId int NOT NULL, ContentHash binary(32) NOT NULL);
+DECLARE @frzState TABLE (StateId bigint NOT NULL PRIMARY KEY, SheetDefId int NOT NULL, ApprovedAt datetime2 NULL,
+                         Skipped varchar(20) NULL, ChangedAfter bit NOT NULL DEFAULT 0);
+
+BEGIN TRANSACTION;
+
+INSERT INTO @frzState (StateId, SheetDefId, ApprovedAt, Skipped)
+SELECT a.Id, a.SheetDefId, a.ApprovedAt,
+       CASE WHEN EXISTS (SELECT 1 FROM arc.CalcSnapshotPeriod m WHERE m.PeriodKey = a.PeriodKey) THEN 'archived'
+            WHEN v.WorkflowMode <> 0 THEN 'noApproval' END
+FROM   wf.ApprovalState a WITH (UPDLOCK, HOLDLOCK)
+JOIN   cfg.SheetDef sd ON sd.Id = a.SheetDefId
+JOIN   cfg.TemplateVersion v ON v.Id = sd.TemplateVersionId
+WHERE  a.Status = 2 AND a.ApprovedBindingSetId IS NULL;
+
+-- One group per sheet: today every month of a sheet follows the same live bindings.
+INSERT INTO @frz (Grp, SheetDefId)
+SELECT DISTINCT SheetDefId, SheetDefId FROM @frzState WHERE Skipped IS NULL;
+
+INSERT INTO @frzItem (Grp, BindingId, TableDefId, ColumnDefId, MethodologyId, OutputCode, MatchJson)
+SELECT g.Grp, b.Id, b.TableDefId, b.ColumnDefId, b.MethodologyId, b.OutputCode, b.MatchJson
+FROM   @frz g
+JOIN   cfg.TableDef t ON t.SheetDefId = g.SheetDefId
+JOIN   cfg.CalculationBinding b WITH (HOLDLOCK) ON b.TableDefId = t.Id
+WHERE  b.IsActive = 1;
+
+UPDATE s
+SET    s.ChangedAfter = 1
+FROM   @frzState s
+WHERE  s.Skipped IS NULL
+  AND  EXISTS (SELECT 1
+               FROM   aud.StructureChange c
+               JOIN   cfg.CalculationBinding b ON b.Id = c.EntityId
+               JOIN   cfg.TableDef t ON t.Id = b.TableDefId
+               WHERE  c.EntityType = N'cfg.CalculationBinding' AND t.SheetDefId = s.SheetDefId AND c.ChangedAt > s.ApprovedAt);
+
+DECLARE @frzList varchar(64) = CONVERT(varchar(64), HASHBYTES('SHA2_256', CONCAT(
+    (SELECT STRING_AGG(CAST(CONCAT(StateId, '|', SheetDefId, '|', CONVERT(varchar(30), ApprovedAt, 126)) AS nvarchar(max)), N';')
+            WITHIN GROUP (ORDER BY StateId) FROM @frzState WHERE Skipped IS NULL), N'#',
+    (SELECT STRING_AGG(CAST(CONCAT(Grp, '|', BindingId, '|', ColumnDefId, '|', MethodologyId, '|', OutputCode, '|', MatchJson) AS nvarchar(max)), N';')
+            WITHIN GROUP (ORDER BY Grp, BindingId) FROM @frzItem))), 2);
+
+SELECT tp.Code AS Template, v.Version AS TemplateVersion, sd.Code AS Sheet, COUNT(*) AS Approvals,
+       (SELECT COUNT(*) FROM @frzItem i WHERE i.Grp = s.SheetDefId) AS Bindings, SUM(CAST(s.ChangedAfter AS int)) AS ChangedAfterApproval
+FROM   @frzState s
+JOIN   cfg.SheetDef sd ON sd.Id = s.SheetDefId
+JOIN   cfg.TemplateVersion v ON v.Id = sd.TemplateVersionId
+JOIN   cfg.Template tp ON tp.Id = v.TemplateId
+WHERE  s.Skipped IS NULL
+GROUP BY tp.Code, v.Version, sd.Code, s.SheetDefId
+ORDER BY 1, 2, 3;
+
+SELECT a.DocumentId, d.BusinessKey, sd.Code AS Sheet, a.SheetCopyId, a.PeriodKey, a.ApprovedAt
+FROM   @frzState s
+JOIN   wf.ApprovalState a ON a.Id = s.StateId
+JOIN   doc.Document d ON d.Id = a.DocumentId
+JOIN   cfg.SheetDef sd ON sd.Id = a.SheetDefId
+WHERE  s.ChangedAfter = 1
+ORDER BY a.DocumentId, sd.Code, a.PeriodKey;
+
+SELECT Skipped AS NotTouched, COUNT(*) AS Approvals FROM @frzState WHERE Skipped IS NOT NULL GROUP BY Skipped;
+
+SELECT @frzMode AS Mode, DB_NAME() AS DatabaseName, COUNT(*) AS Approvals, @frzList AS Token FROM @frzState WHERE Skipped IS NULL;
+
+IF @frzMode = 'DryRun'
+BEGIN
+    ROLLBACK;
+    RETURN;
+END;
+
+IF @frzToken <> @frzList
+    THROW 51904, 'Freeze: the token is not the one of this list. Approvals or bindings changed since the dry run: make the list again.', 1;
+
+-- BEGIN approved-binding-set (the same text everywhere, see ApprovedBindingSetSql)
+UPDATE g
+SET    g.ContentHash = HASHBYTES('SHA2_256', ISNULL(c.Content, N''))
+FROM   @frz g
+OUTER APPLY (SELECT STRING_AGG(CAST(CONCAT(i.BindingId, N'|', i.TableDefId, N'|', i.ColumnDefId, N'|', i.MethodologyId, N'|',
+                                           DATALENGTH(i.OutputCode), N'|', i.OutputCode, N'|',
+                                           DATALENGTH(i.MatchJson), N'|', i.MatchJson, N';') AS nvarchar(max)), N'')
+                    WITHIN GROUP (ORDER BY i.BindingId) AS Content
+             FROM   @frzItem i
+             WHERE  i.Grp = g.Grp) c;
+
+UPDATE g
+SET    g.SetId = s.Id
+FROM   @frz g
+JOIN   cfg.ApprovedBindingSet s ON s.SheetDefId = g.SheetDefId AND s.ContentHash = g.ContentHash;
+
+IF EXISTS (SELECT 1 FROM @frz WHERE SetId IS NULL)
+BEGIN
+    DELETE FROM @frzNew;
+
+    INSERT INTO cfg.ApprovedBindingSet (SheetDefId, ContentHash)
+    OUTPUT inserted.Id, inserted.SheetDefId, inserted.ContentHash INTO @frzNew (Id, SheetDefId, ContentHash)
+    SELECT DISTINCT g.SheetDefId, g.ContentHash
+    FROM   @frz g
+    WHERE  g.SetId IS NULL
+      AND  NOT EXISTS (SELECT 1 FROM cfg.ApprovedBindingSet s WITH (UPDLOCK, HOLDLOCK)
+                       WHERE s.SheetDefId = g.SheetDefId AND s.ContentHash = g.ContentHash);
+
+    INSERT INTO cfg.ApprovedBindingSetItem (SetId, BindingId, TableDefId, ColumnDefId, MethodologyId, OutputCode, MatchJson)
+    SELECT n.Id, i.BindingId, i.TableDefId, i.ColumnDefId, i.MethodologyId, i.OutputCode, i.MatchJson
+    FROM   @frzNew n
+    JOIN   (SELECT SheetDefId, ContentHash, MIN(Grp) AS Grp FROM @frz WHERE SetId IS NULL GROUP BY SheetDefId, ContentHash) f
+           ON f.SheetDefId = n.SheetDefId AND f.ContentHash = n.ContentHash
+    JOIN   @frzItem i ON i.Grp = f.Grp;
+
+    UPDATE g
+    SET    g.SetId = s.Id
+    FROM   @frz g
+    JOIN   cfg.ApprovedBindingSet s ON s.SheetDefId = g.SheetDefId AND s.ContentHash = g.ContentHash
+    WHERE  g.SetId IS NULL;
+END;
+-- END approved-binding-set
+
+UPDATE a
+SET    a.ApprovedBindingSetId = g.SetId
+FROM   wf.ApprovalState a
+JOIN   @frzState s ON s.StateId = a.Id
+JOIN   @frz g ON g.SheetDefId = s.SheetDefId
+WHERE  s.Skipped IS NULL AND a.Status = 2 AND a.ApprovedBindingSetId IS NULL;
+
+SELECT @@ROWCOUNT AS Frozen;
+COMMIT;

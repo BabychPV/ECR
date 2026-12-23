@@ -71,6 +71,10 @@ public sealed class EcrDbContext(DbContextOptions<EcrDbContext> options)
 
     public DbSet<CalculationBinding> CalculationBindings => Set<CalculationBinding>();
 
+    /// <summary>R4: the bindings approved sheets were approved with.</summary>
+    public DbSet<ApprovedBindingSet> ApprovedBindingSets => Set<ApprovedBindingSet>();
+    public DbSet<ApprovedBindingSetItem> ApprovedBindingSetItems => Set<ApprovedBindingSetItem>();
+
     // uom
     public DbSet<Dimension> Dimensions => Set<Dimension>();
     public DbSet<Unit> Units => Set<Unit>();

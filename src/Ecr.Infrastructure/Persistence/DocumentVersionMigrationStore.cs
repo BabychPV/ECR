@@ -2951,6 +2951,8 @@ public sealed partial class DocumentVersionMigrationStore(
         JOIN   @sheetMap m ON m.o = a.SheetDefId
         WHERE  a.PeriodKey >= @fromPeriod;
 
+        -- R4: the bindings an approval holds follow it to the new sheet, table and columns.
+        """ + "\n" + ApprovedBindingSetSql.Translate + "\n" + """
         UPDATE e
         SET    e.SheetDefId = m.n
         FROM   wf.ApprovalEvent e

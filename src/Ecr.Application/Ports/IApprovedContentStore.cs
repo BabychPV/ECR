@@ -1,0 +1,21 @@
+// src/Ecr.Application/Ports/IApprovedContentStore.cs
+namespace Ecr.Application.Ports;
+
+/// <summary>What a sheet month is approved with (R4): its result bindings and the border between its rows and later ones.</summary>
+/// <param name="BindingSetId">The stored set of bindings (<c>cfg.ApprovedBindingSet</c>).</param>
+/// <param name="RowMark">Rows with a larger id were added after the approval.</param>
+public sealed record ApprovedContent(int BindingSetId, long RowMark);
+
+/// <summary>Stores the content of an approval.</summary>
+public interface IApprovedContentStore
+{
+    /// <summary>
+    /// Stores the active bindings of the sheet as they are now and returns what the approval has to remember. Only inside the
+    /// transaction of the approval, under the exclusive lock of the sheet: whoever creates rows holds the same lock before
+    /// taking ids, so no row of the approved month gets an id above the mark.
+    /// </summary>
+    /// <param name="sheetDefId">The approved sheet.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>The set and the row mark.</returns>
+    public Task<ApprovedContent> CaptureAsync(int sheetDefId, CancellationToken ct);
+}

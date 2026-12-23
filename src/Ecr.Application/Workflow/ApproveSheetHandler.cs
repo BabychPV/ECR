@@ -40,7 +40,9 @@ public sealed class ApproveSheetHandler(
     ISourceImpactAssessor? sourceImpact = null,
     // ✎ F5: місяць споживача, що ще чекає каскаду від зміни джерела (HSE400, D-566), не затверджується (на жодному кроці
     // маршруту); `null` — тестові фабрики обробника.
-    ISourceCascadePendingGate? cascadeGate = null)
+    ISourceCascadePendingGate? cascadeGate = null,
+    // R4: what the sheet is approved with (bindings, row mark), stored with the final step; `null` - test factories.
+    IApprovedContentStore? approvedContent = null)
 {
     /// <summary>✎ Аудит BL-1: ключ відмови «аркуш змінився, відколи погоджувач його відкрив».</summary>
     public const string StateChangedMessageKey = "err.ECR-DOC-0409.approvalStateChanged";
@@ -442,6 +444,13 @@ public sealed class ApproveSheetHandler(
             }
 
             state.ApproveStep(userId, now, step?.NextStepId);
+
+            // R4: the final step only, for the original and for a sheet copy; under the exclusive lock of the sheet.
+            if (state.Status == DocumentStatus.Approved && approvedContent is not null)
+            {
+                var content = await approvedContent.CaptureAsync(sheetDefId, ct).ConfigureAwait(false);
+                state.HoldApprovedContent(content.BindingSetId, content.RowMark);
+            }
 
             // `BE-11`: проміжний крок — окрема дія, стан лишається `Submitted`.
             var action = step is { NextStepId: not null } ? ApprovalAction.ApproveStep : ApprovalAction.Approve;

@@ -1,0 +1,124 @@
+// src/Ecr.Infrastructure/Persistence/ApprovedBindingSetSql.cs
+namespace Ecr.Infrastructure.Persistence;
+
+/// <summary>
+/// R4: the ONLY text that writes <c>cfg.ApprovedBindingSet</c>. The approval and the version migration use it from here;
+/// <c>arc.usp_RestoreYear</c> and <c>tools/approved-content/Freeze-ApprovedBindings.sql</c> hold a copy, and
+/// <c>ApprovedBindingSetSqlTests</c> compares the copies: another hash would store equal content twice.
+/// </summary>
+public static class ApprovedBindingSetSql
+{
+    /// <summary>Input: the groups (one per approved content) and their bindings. Filled by the caller.</summary>
+    public const string Declare = """
+        DECLARE @frz TABLE (Grp int NOT NULL PRIMARY KEY, SheetDefId int NOT NULL, ContentHash binary(32) NULL, SetId int NULL);
+        DECLARE @frzItem TABLE (Grp int NOT NULL, BindingId int NOT NULL, TableDefId int NOT NULL, ColumnDefId int NOT NULL,
+                                MethodologyId int NOT NULL, OutputCode nvarchar(64) NOT NULL, MatchJson nvarchar(max) NOT NULL,
+                                PRIMARY KEY (Grp, BindingId));
+        DECLARE @frzNew TABLE (Id int NOT NULL PRIMARY KEY, SheetDefId int NOT NULL, ContentHash binary(32) NOT NULL);
+        """;
+
+    /// <summary>Output: <c>@frz.SetId</c> of every group. Inside a transaction.</summary>
+    /// <remarks>
+    /// The usual case (the content is known) reads without locks: a set never changes. Only a missing one is inserted, under
+    /// a range lock on the unique hash: two approvals with the same new content wait for each other instead of one failing.
+    /// </remarks>
+    public const string Save = """
+        -- BEGIN approved-binding-set (the same text everywhere, see ApprovedBindingSetSql)
+        UPDATE g
+        SET    g.ContentHash = HASHBYTES('SHA2_256', ISNULL(c.Content, N''))
+        FROM   @frz g
+        OUTER APPLY (SELECT STRING_AGG(CAST(CONCAT(i.BindingId, N'|', i.TableDefId, N'|', i.ColumnDefId, N'|', i.MethodologyId, N'|',
+                                                   DATALENGTH(i.OutputCode), N'|', i.OutputCode, N'|',
+                                                   DATALENGTH(i.MatchJson), N'|', i.MatchJson, N';') AS nvarchar(max)), N'')
+                            WITHIN GROUP (ORDER BY i.BindingId) AS Content
+                     FROM   @frzItem i
+                     WHERE  i.Grp = g.Grp) c;
+
+        UPDATE g
+        SET    g.SetId = s.Id
+        FROM   @frz g
+        JOIN   cfg.ApprovedBindingSet s ON s.SheetDefId = g.SheetDefId AND s.ContentHash = g.ContentHash;
+
+        IF EXISTS (SELECT 1 FROM @frz WHERE SetId IS NULL)
+        BEGIN
+            DELETE FROM @frzNew;
+
+            INSERT INTO cfg.ApprovedBindingSet (SheetDefId, ContentHash)
+            OUTPUT inserted.Id, inserted.SheetDefId, inserted.ContentHash INTO @frzNew (Id, SheetDefId, ContentHash)
+            SELECT DISTINCT g.SheetDefId, g.ContentHash
+            FROM   @frz g
+            WHERE  g.SetId IS NULL
+              AND  NOT EXISTS (SELECT 1 FROM cfg.ApprovedBindingSet s WITH (UPDLOCK, HOLDLOCK)
+                               WHERE s.SheetDefId = g.SheetDefId AND s.ContentHash = g.ContentHash);
+
+            INSERT INTO cfg.ApprovedBindingSetItem (SetId, BindingId, TableDefId, ColumnDefId, MethodologyId, OutputCode, MatchJson)
+            SELECT n.Id, i.BindingId, i.TableDefId, i.ColumnDefId, i.MethodologyId, i.OutputCode, i.MatchJson
+            FROM   @frzNew n
+            JOIN   (SELECT SheetDefId, ContentHash, MIN(Grp) AS Grp FROM @frz WHERE SetId IS NULL GROUP BY SheetDefId, ContentHash) f
+                   ON f.SheetDefId = n.SheetDefId AND f.ContentHash = n.ContentHash
+            JOIN   @frzItem i ON i.Grp = f.Grp;
+
+            UPDATE g
+            SET    g.SetId = s.Id
+            FROM   @frz g
+            JOIN   cfg.ApprovedBindingSet s ON s.SheetDefId = g.SheetDefId AND s.ContentHash = g.ContentHash
+            WHERE  g.SetId IS NULL;
+        END;
+        -- END approved-binding-set
+        """;
+
+    /// <summary>One sheet, its active bindings now (<c>@sheetDefId</c>); returns the set and the row mark.</summary>
+    public const string Capture = "SET NOCOUNT ON;\n" + Declare + "\n" + """
+        INSERT INTO @frz (Grp, SheetDefId) VALUES (1, @sheetDefId);
+
+        INSERT INTO @frzItem (Grp, BindingId, TableDefId, ColumnDefId, MethodologyId, OutputCode, MatchJson)
+        SELECT 1, b.Id, b.TableDefId, b.ColumnDefId, b.MethodologyId, b.OutputCode, b.MatchJson
+        FROM   cfg.CalculationBinding b
+        JOIN   cfg.TableDef t ON t.Id = b.TableDefId
+        WHERE  t.SheetDefId = @sheetDefId AND b.IsActive = 1;
+        """ + "\n" + Save + "\n" + """
+        DECLARE @frzMark bigint = NEXT VALUE FOR doc.TableRowSeq;
+        SELECT SetId AS BindingSetId, @frzMark AS RowMark FROM @frz;
+        """;
+
+    /// <summary>
+    /// Version migration, after the approvals have moved to the new sheets: their sets follow. A set is per sheet, so an
+    /// approval on a new sheet needs its own; a table or column the new version does not have drops out, as its cells do.
+    /// Needs <c>@docs</c>, <c>@columnMap</c>, <c>@monthColumnMap</c> and <c>@fromPeriod</c> of the migration.
+    /// </summary>
+    public const string Translate = Declare + "\n" + """
+        DECLARE @frzState TABLE (StateId bigint NOT NULL PRIMARY KEY, Grp int NOT NULL, OldSetId int NOT NULL, SheetDefId int NOT NULL, Mon int NOT NULL);
+
+        INSERT INTO @frzState (StateId, Grp, OldSetId, SheetDefId, Mon)
+        SELECT x.Id, DENSE_RANK() OVER (ORDER BY x.OldSetId, x.SheetDefId, x.Mon), x.OldSetId, x.SheetDefId, x.Mon
+        FROM  (SELECT a.Id, a.ApprovedBindingSetId AS OldSetId, a.SheetDefId,
+                      -- the month decides only where a column without month becomes one column per month
+                      CASE WHEN EXISTS (SELECT 1 FROM cfg.ApprovedBindingSetItem i
+                                        JOIN @monthColumnMap mm ON mm.o = i.ColumnDefId
+                                        WHERE i.SetId = a.ApprovedBindingSetId)
+                           THEN a.PeriodKey % 100 ELSE 0 END AS Mon
+               FROM   wf.ApprovalState a
+               JOIN   @docs d ON d.Id = a.DocumentId
+               JOIN   cfg.ApprovedBindingSet s ON s.Id = a.ApprovedBindingSetId
+               WHERE  a.PeriodKey >= @fromPeriod AND s.SheetDefId <> a.SheetDefId) x;
+
+        IF EXISTS (SELECT 1 FROM @frzState)
+        BEGIN
+        INSERT INTO @frz (Grp, SheetDefId) SELECT DISTINCT Grp, SheetDefId FROM @frzState;
+
+        INSERT INTO @frzItem (Grp, BindingId, TableDefId, ColumnDefId, MethodologyId, OutputCode, MatchJson)
+        SELECT g.Grp, i.BindingId, COALESCE(c.t, mm.t), COALESCE(c.n, mm.n), i.MethodologyId, i.OutputCode, i.MatchJson
+        FROM  (SELECT DISTINCT Grp, OldSetId, Mon FROM @frzState) g
+        JOIN   cfg.ApprovedBindingSetItem i ON i.SetId = g.OldSetId
+        LEFT JOIN @columnMap c       ON c.o = i.ColumnDefId
+        LEFT JOIN @monthColumnMap mm ON mm.o = i.ColumnDefId AND mm.m = g.Mon
+        WHERE  c.o IS NOT NULL OR mm.o IS NOT NULL;
+        """ + "\n" + Save + "\n" + """
+        UPDATE a
+        SET    a.ApprovedBindingSetId = g.SetId
+        FROM   wf.ApprovalState a
+        JOIN   @frzState s ON s.StateId = a.Id
+        JOIN   @frz g      ON g.Grp = s.Grp;
+        END;
+        """;
+}
