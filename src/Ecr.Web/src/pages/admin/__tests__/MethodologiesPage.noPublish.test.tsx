@@ -20,15 +20,15 @@ import { testTheme } from '@/test/render';
  * button block» → the button appears, the test is red.
  */
 
-const methodology = {
+/** Built anew for every test: one of them changed the shared version, and the other one failed when it ran second. */
+const methodology = (version: { readonly engine: string; readonly versionNumber: number } = { engine: 'Script', versionNumber: 1 }) => ({
   id: 1,
   code: 'M1',
   nameL10n: { values: { en: 'Test Methodology' } },
   versions: [
     {
       id: 10,
-      versionNumber: 1,
-      engine: 'Script',
+      ...version,
       level: 'Standard',
       status: 'Draft',
       effectiveFrom: null,
@@ -36,7 +36,7 @@ const methodology = {
       traceLevel: 'None',
     },
   ],
-};
+});
 
 const json = (body: unknown): Response =>
   new Response(JSON.stringify(body), {
@@ -44,7 +44,7 @@ const json = (body: unknown): Response =>
     headers: { 'Content-Type': 'application/json' },
   });
 
-function mockFetch(): void {
+function mockFetch(served = methodology()): void {
   vi.stubGlobal(
     'fetch',
     vi.fn(async (input: RequestInfo | URL) => {
@@ -65,7 +65,7 @@ function mockFetch(): void {
         });
       }
 
-      if (url.includes('/api/v1/methodologies')) return json([methodology]);
+      if (url.includes('/api/v1/methodologies')) return json([served]);
 
       return json(null);
     }),
@@ -105,8 +105,7 @@ describe('MethodologiesPage: публікація — лише на екрані
   });
 
   it('формульна версія в переліку не показується і в редактор не веде (P-1124-1)', async () => {
-    methodology.versions[0] = { ...methodology.versions[0]!, engine: 'Formulas', versionNumber: 7 };
-    mockFetch();
+    mockFetch(methodology({ engine: 'Formulas', versionNumber: 7 }));
 
     render(
       <MantineProvider theme={testTheme}>

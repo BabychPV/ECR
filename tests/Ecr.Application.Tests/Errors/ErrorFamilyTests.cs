@@ -131,7 +131,7 @@ public sealed class ErrorFamilyTests
 
         var error = await Assert.ThrowsAsync<NotFoundException>(
             () => handler.HandleAsync(
-                sourceProjectId: 404, newCode: "KASH_2027", CancellationToken.None));
+                sourceProjectId: 404, newCode: "NORD_2027", CancellationToken.None));
 
         Assert.Equal("ECR-PRJ-0404", error.ErrorCode);
     }

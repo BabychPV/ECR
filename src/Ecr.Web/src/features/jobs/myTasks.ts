@@ -1,6 +1,7 @@
 import type { JobSummary } from '@/api/types';
 import { t } from '@/shared/i18n';
 import { SucceededWithIssues } from '@/features/workflow/jobFollow';
+import { monthQuery } from '@/shared/documentMonth';
 
 /**
  * States in which the user's OWN task is still waiting for something.
@@ -108,7 +109,7 @@ export function myTaskMessage(job: JobSummary): string | null {
  * A literal, not `generatePath`: `features` do not import `app` (like `myTaskDocumentHref`).
  */
 export function staleDocumentHref(documentId: number, periodKey: number): string {
-  return `/documents/${String(documentId)}?periodKey=${String(periodKey)}`;
+  return `/documents/${String(documentId)}?${monthQuery(periodKey)}`;
 }
 
 /**

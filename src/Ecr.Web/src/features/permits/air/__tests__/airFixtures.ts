@@ -56,7 +56,7 @@ export function source(id: number, nae: string, patch: Partial<AirSource> = {}):
 export function card(patch: Partial<AirLimitsPermit> = {}): AirLimitsPermit {
   return {
     permitId: 5,
-    permitNumber: 'KZ87VCZ14622157',
+    permitNumber: 'KZ09TST00000009',
     typeCode: 'AIR',
     validFrom: '2024-01-01',
     validTo: '2027-01-01',
@@ -120,7 +120,7 @@ export function analysis(patch: Partial<AirAnalysis['analysis']> = {}): AirAnaly
 export function preview(patch: Partial<AirPreview['preview']> = {}): AirPreview {
   return {
     permitId: 5,
-    permitNumber: 'KZ87VCZ14622157',
+    permitNumber: 'KZ09TST00000009',
     region: 'ATYRAU',
     area: 'OFFSHORE',
     scopeInNaeTree: true,
@@ -142,15 +142,15 @@ export function preview(patch: Partial<AirPreview['preview']> = {}): AirPreview 
         },
       ],
       missing: [
-        { kind: 'nae', code: '3544', groupLabel: '211 Island DC05', resolved: null, row: 40 },
-        { kind: 'nae', code: '3545', groupLabel: '211 Island DC05', resolved: null, row: 41 },
+        { kind: 'nae', code: '3544', groupLabel: '211 Island TC05', resolved: null, row: 40 },
+        { kind: 'nae', code: '3545', groupLabel: '211 Island TC05', resolved: null, row: 41 },
       ],
       replace: {
         confirmationRequired: true,
-        thisOwner: { ownerKey: '5', label: 'KZ87VCZ14622157', parents: 371, children: 2610 },
+        thisOwner: { ownerKey: '5', label: 'KZ09TST00000009', parents: 371, children: 2610 },
         otherOwners: [
-          { ownerKey: '7', label: 'KZ46VCZ14622410', parents: 12, children: 96 },
-          { ownerKey: '9', label: 'KZ79UKR00003155', parents: 3, children: 24 },
+          { ownerKey: '7', label: 'KZ05TST00000005', parents: 12, children: 96 },
+          { ownerKey: '9', label: 'KZ08TST00000008', parents: 3, children: 24 },
         ],
       },
       diff: { newParents: 2, changedParents: 10, unchangedParents: 361, removedParents: 0, skippedParents: 0, children: 2624, newChildren: 0, changedChildren: 0, removedChildren: 0 },
@@ -165,14 +165,14 @@ export function preview(patch: Partial<AirPreview['preview']> = {}): AirPreview 
 export function result(): AirImportResult {
   return {
     permitId: 5,
-    permitNumber: 'KZ87VCZ14622157',
+    permitNumber: 'KZ09TST00000009',
     region: 'ATYRAU',
     area: 'OFFSHORE',
     sources: 373,
     substances: 2624,
     createdNae: 2,
     replacedOwn: 371,
-    replacedOthers: [{ ownerKey: '7', label: 'KZ46VCZ14622410', parents: 12, children: 96 }],
+    replacedOthers: [{ ownerKey: '7', label: 'KZ05TST00000005', parents: 12, children: 96 }],
     diff: { newParents: 2, changedParents: 10, unchangedParents: 361, removedParents: 0, skippedParents: 0, children: 2624, newChildren: 0, changedChildren: 0, removedChildren: 0 },
     fingerprint: 'fp-1-abcdefghijkl',
     fileSha256: 'abc',
@@ -199,7 +199,7 @@ export function tree(): NaeTree {
     isHierarchical: true,
     levels: [],
     registryCode: 'NAE_TREE',
-    nodes: [node(1, null, 'Atyrau', 'REGION'), node(2, 1, 'Offshore', 'AREA'), node(3, 2, 'DC05_Island', 'SITE'), node(4, 3, '1085', 'SRC')],
+    nodes: [node(1, null, 'Atyrau', 'REGION'), node(2, 1, 'Offshore', 'AREA'), node(3, 2, 'TC05_Island', 'SITE'), node(4, 3, '1085', 'SRC')],
   };
 }
 
@@ -243,7 +243,7 @@ type ScopeKindName = 'Registry' | 'List' | 'Text';
 
 /**
  * AIR-ON-AIR scope columns (GET /air-limits/scope-fields). Region: Atyrau (NAE ATYRAU, has areas), Mangistau (no areas), Nowhere (not
- * in the NAE tree). Area: Offshore/Onshore complex (NAE areas of Atyrau), Bautino base (a work area, no NAE counterpart).
+ * in the NAE tree). Area: Offshore/Onshore complex (NAE areas of Atyrau), Area 004 (a work area, no NAE counterpart).
  */
 export function scopeFields(regionKind: ScopeKindName = 'Registry', areaKind: ScopeKindName = 'Registry', patch: { regionFound?: boolean; areaFound?: boolean; areaRequired?: boolean } = {}): AirScopeFields {
   const entry = (kind: ScopeKindName, id: number, code: string, name: string, naeRegion: string | null, naeArea: string | null) => ({
@@ -261,7 +261,7 @@ export function scopeFields(regionKind: ScopeKindName = 'Registry', areaKind: Sc
   const areas = areaKind === 'Text' ? [] : [
     entry(areaKind, 21, 'AREA_OFF', 'Offshore complex', null, 'OFFSHORE'),
     entry(areaKind, 22, 'AREA_ON', 'Onshore complex', null, 'ONSHORE'),
-    entry(areaKind, 23, 'AREA_BAU', 'Bautino base', null, null),
+    entry(areaKind, 23, 'AREA_004', 'Area 004', null, null),
   ];
   const found = (value: boolean | undefined): boolean => value ?? true;
 

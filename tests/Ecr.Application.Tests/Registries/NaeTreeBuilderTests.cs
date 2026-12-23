@@ -60,9 +60,9 @@ public sealed class NaeTreeBuilderTests
     public void Build__full_path_makes_region_area_site_equipment_source()
     {
         var plan = Build(
-            E(@"Atyrau_Air\Offshore\Island_A", null, null),
-            E(@"Atyrau_Air\Offshore\Island_A\Generator", "Atyrau", "Offshore"),
-            E(@"Atyrau_Air\Offshore\Island_A\Generator\1085", "Atyrau", "Offshore", "Gen 1", "Ген 1"));
+            E(@"Atyrau_Air\Offshore\Islet_X", null, null),
+            E(@"Atyrau_Air\Offshore\Islet_X\Generator", "Atyrau", "Offshore"),
+            E(@"Atyrau_Air\Offshore\Islet_X\Generator\1085", "Atyrau", "Offshore", "Gen 1", "Ген 1"));
 
         Assert.Equal(
             [NaeTreeSchema.LevelRegion, NaeTreeSchema.LevelArea, NaeTreeSchema.LevelSite, NaeTreeSchema.LevelEquipment, NaeTreeSchema.LevelSource],

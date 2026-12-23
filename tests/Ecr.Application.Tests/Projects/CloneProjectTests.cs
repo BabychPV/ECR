@@ -35,8 +35,8 @@ public sealed class CloneProjectTests
     private const int ManagerRoleId = 1;
 
     private readonly Project _source = new(
-        EcrCode.Create("KASH_2026"),
-        new LocalizedText(new Dictionary<string, string> { ["en"] = "Kashagan" }),
+        EcrCode.Create("NORD_2026"),
+        new LocalizedText(new Dictionary<string, string> { ["en"] = "Nordfield" }),
         new DateOnly(2026, 1, 1),
         new DateOnly(2026, 12, 31),
         templateVersionId: 42,
@@ -98,7 +98,7 @@ public sealed class CloneProjectTests
     [Trait("Requirement", "ФВ-1.2")]
     public async Task Клон_успадковує_версію_шаблону_а_не_шаблон()
     {
-        await Handler().HandleAsync(1, "KASH_2027", CancellationToken.None);
+        await Handler().HandleAsync(1, "NORD_2027", CancellationToken.None);
 
         // ⛔ Проєкт прив'язаний до ВЕРСІЇ, а не до шаблону: публікація нової
         // версії не змінює вже прив'язані проєкти автоматично. Інакше форма,
@@ -111,11 +111,11 @@ public sealed class CloneProjectTests
     [Trait("Requirement", "ФВ-1.3")]
     public async Task Клон_копіює_налаштування()
     {
-        await Handler().HandleAsync(1, "KASH_2027", CancellationToken.None);
+        await Handler().HandleAsync(1, "NORD_2027", CancellationToken.None);
 
         var clone = Cloned();
 
-        Assert.Equal("KASH_2027", clone.Code);
+        Assert.Equal("NORD_2027", clone.Code);
 
         // ✎ project-window (етап 2, рішення 24-A): власник клону — той, хто клонує.
         Assert.Equal(9, clone.OwnerUserId);
@@ -136,7 +136,7 @@ public sealed class CloneProjectTests
     [Trait("Requirement", "ФВ-1.3")]
     public async Task Клон_зсуває_рік_і_не_несе_ані_періодів_ані_даних()
     {
-        await Handler().HandleAsync(1, "KASH_2027", CancellationToken.None);
+        await Handler().HandleAsync(1, "NORD_2027", CancellationToken.None);
 
         var clone = Cloned();
 
@@ -161,7 +161,7 @@ public sealed class CloneProjectTests
     [Trait("Requirement", "ФВ-1.3")]
     public async Task Клонування_потрапляє_в_аудит()
     {
-        await Handler().HandleAsync(1, "KASH_2027", CancellationToken.None);
+        await Handler().HandleAsync(1, "NORD_2027", CancellationToken.None);
 
         // ⚠ Клон проєкту — структурна зміна конфігурації, і через рік питання
         // «звідки взявся цей проєкт» має мати відповідь.
@@ -177,7 +177,7 @@ public sealed class CloneProjectTests
         _user.UserId.Returns((int?)null);
 
         await Assert.ThrowsAsync<Application.Errors.AccessDeniedException>(
-            () => Handler().HandleAsync(1, "KASH_2027", CancellationToken.None));
+            () => Handler().HandleAsync(1, "NORD_2027", CancellationToken.None));
 
         await _periods.DidNotReceive().AddProjectAsync(Arg.Any<Project>(), Arg.Any<CancellationToken>());
     }
@@ -190,7 +190,7 @@ public sealed class CloneProjectTests
         // на щойно клонований проєкт — не міг сам активувати/архівувати чи
         // погодити власний клон, доки хтось не видасть грант окремим кроком
         // (той самий клас дефекту, що Q-179 уже виправив для СТВОРЕННЯ).
-        await Handler().HandleAsync(1, "KASH_2027", CancellationToken.None);
+        await Handler().HandleAsync(1, "NORD_2027", CancellationToken.None);
 
         var clone = Cloned();
 
@@ -229,7 +229,7 @@ public sealed class CloneProjectTests
             .Returns(new List<ResourceGrantDto>());
         _users.LockRoleForUpdateAsync(scopedRoleId, Arg.Any<CancellationToken>()).Returns(true);
 
-        await Handler().HandleAsync(1, "KASH_2027", CancellationToken.None);
+        await Handler().HandleAsync(1, "NORD_2027", CancellationToken.None);
 
         // ⛔ S1-02: грант `Project:клон` на PlantManager творцеві не діє (клон поза
         // його областю), зате дістався б УСІМ безобласним носіям PlantManager.
@@ -254,7 +254,7 @@ public sealed class CloneProjectTests
                 .Build());
 
         var denied = await Assert.ThrowsAsync<Application.Errors.AccessDeniedException>(
-            () => Handler().HandleAsync(1, "KASH_2027", CancellationToken.None));
+            () => Handler().HandleAsync(1, "NORD_2027", CancellationToken.None));
 
         Assert.Equal("ECR-AUTH-0403", denied.ErrorCode);
         await _periods.DidNotReceive().AddProjectAsync(Arg.Any<Project>(), Arg.Any<CancellationToken>());

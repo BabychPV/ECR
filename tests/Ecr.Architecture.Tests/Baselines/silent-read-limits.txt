@@ -169,6 +169,7 @@ told|src/Ecr.Infrastructure/Persistence/RegistryStore.cs|Take(HardReferenceCap)|
 told|src/Ecr.Infrastructure/Persistence/Sql/03-archive-proc.sql|TOP(10)|1|examples in a message
 told|src/Ecr.Infrastructure/Persistence/Sql/17-rpt-datasets.sql|TOP(500)|1|value counts of a preview; the procedure is a preview only
 bounded|src/Ecr.Adapters.Excel/ExcelExporter.cs|loop<ColumnHeaderGroupDef.MaxDepth|1|guard against a cycle, far above the deepest tree
+bounded|src/Ecr.Adapters.Excel/ImportColumnNames.cs|loop<ColumnHeaderGroupDef.MaxDepth|1|guard against a cycle, far above the deepest tree
 bounded|src/Ecr.Api/Controllers/DocumentAfterSaveController.cs|Take(MaxMonths)|1|slices or months asked by the grid; the rest is read on its own
 bounded|src/Ecr.Api/Controllers/DocumentAfterSaveController.cs|Take(MaxSettleTables)|1|slices or months asked by the grid; the rest is read on its own
 bounded|src/Ecr.Api/Security/CspReportParser.cs|Take(MaxReportsPerRequest)|1|fixed size: mentions of a message, bytes of an address, reports of a request

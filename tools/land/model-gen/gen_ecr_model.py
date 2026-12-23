@@ -1347,6 +1347,7 @@ stat_cols += af_attr_bridges.apply(out, _ro_all, _cat_rules, _af_attrs, set(CALC
 # ---- похідні аргументи зі словників C# (Land_Power, Category1 - довідник LAND_NAE_GROUP; Land_MassFraction - мости
 # за кодом речовини і фрагмент): nae_group_bridges.py. Після af_attr_bridges: потребує мосту Land_NAE і записів unresolved.
 import nae_group_bridges  # noqa: E402
+import example_registries  # noqa: E402
 stat_cols += nae_group_bridges.apply(out, registries, _af_attrs)
 
 cfs = []
@@ -1603,6 +1604,9 @@ for _s in out['sheets']:
 print('B175 row cellDefaults:', len(_b175))
 print('styles:', len(out['styles']), [(s['code'], s['columns'], s['headers'], s['tables']) for s in out['styles']])
 print('cf row-scoped:', len(out['conditionalFormatsRowScoped']))
+# записи довідників замовника - у приватний файл поза репозиторієм; у модель іде приклад (example_registries.py)
+_private = example_registries.split(registries)
+json.dump(_private, open('registry-entries.json', 'w', encoding='utf-8'), ensure_ascii=False, indent=1)
 out['registries'] = list(registries.values())
 out['stats'] = {'excelSheets': len(X['sheets']), 'reportSheets': len(out['sheets']), 'tables': stat_tables, 'columns': stat_cols,
                 'registries': len(registries), 'registryEntries': sum(len(r['entries']) for r in registries.values())}

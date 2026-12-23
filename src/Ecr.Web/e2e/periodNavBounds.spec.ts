@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { firstDataCell } from './gridCells';
 
 /**
  * PERIODNAV (P1): стрілка періоду не виходить за період проєкту; адреса з періодом поза проєктом не
@@ -59,8 +60,16 @@ test.describe('Період документа: межі проєкту (PERIODN
     await expect(next).toBeEnabled({ timeout: 30_000 });
     await expect(page.locator('[data-doc-sheet-strip]').first()).toBeVisible({ timeout: 30_000 });
 
-    const room = await page.evaluate(() => document.documentElement.scrollHeight - window.innerHeight);
-    test.skip(room < 60, 'сторінка не прокручується - міряти нічого');
+    // ⛔ The page is measured when its table stands, not its skeleton: the skeleton was taller than the page, 182 px of room at 1.1 s were none at
+    // 1.6 s, and the scroll position fell to 0 (51430932400). A finished page fits an ordinary window, so the window is low: before, the test
+    // either met the skeleton or skipped itself.
+    await page.setViewportSize({ width: 1366, height: 420 });
+    await expect(firstDataCell(page.locator('revo-grid').first()), 'сітка періоду не намалювалась').toBeVisible({ timeout: 60_000 });
+    const roomNow = (): Promise<number> => page.evaluate(() => document.documentElement.scrollHeight - window.innerHeight);
+    let room = -1;
+    await expect
+      .poll(async () => { const last = room; room = await roomNow(); return room === last ? room : -1; }, { message: 'the page does not come to rest with room to scroll', intervals: [500], timeout: 30_000 })
+      .toBeGreaterThanOrEqual(150);
     const target = Math.min(400, room);
     await page.evaluate((y) => window.scrollTo(0, y), target);
     const startY = await page.evaluate(() => window.scrollY);

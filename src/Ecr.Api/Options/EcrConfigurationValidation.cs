@@ -240,6 +240,7 @@ public static partial class EcrConfigurationValidation
         "Security:Csp:ReportOnly",
         "Security:Csp:Enforce",
         "Health:WarmupOnStart",
+        Ecr.Api.Startup.StartupSequence.SeedOnlyKey, // Seed and exit: no background jobs, no requests (setup-dev-db.ps1 -Upgrade).
         Infrastructure.Jobs.EditPathWarmer.EnabledKey,
         Infrastructure.Jobs.FirstEditWarmer.EnabledKey,
         Infrastructure.Jobs.DocumentOpenWarmer.EnabledKey,
@@ -304,6 +305,9 @@ public static partial class EcrConfigurationValidation
 
     /// <summary>Ключ адреси OTLP-колектора.</summary>
     public const string OtlpEndpointKey = "Telemetry:OtlpEndpoint";
+
+    /// <summary>Naming of month columns that the template does not link.</summary>
+    public const string MonthColumnCodeKey = "Templates:MonthColumnCode";
 
     /// <summary>Ключ адреси приймача звітів CSP.</summary>
     public const string CspReportUriKey = "Security:Csp:ReportUri";
@@ -408,6 +412,15 @@ public static partial class EcrConfigurationValidation
                 problems.Add(Describe(
                     $"{SmtpAllowedPortsKey}:{child.Key}", text, "очікується порт — ціле число від 1 до 65535"));
             }
+        }
+
+        // ms-bindings-month-metadata: with a broken pattern no month column would be found by its code, and nothing would say so.
+        if (Value(configuration, MonthColumnCodeKey) is { } monthCode
+            && !Ecr.Domain.Services.MonthColumnCodes.TryParse(monthCode, out _))
+        {
+            problems.Add(Describe(
+                MonthColumnCodeKey, monthCode,
+                "expected {code} and {month} or {month:00}, each once, with a letter or an underscore between them, for example {code}_M{month:00}"));
         }
 
         // S14: значення дописується в заголовок політики — `;`, пробіл чи керівний

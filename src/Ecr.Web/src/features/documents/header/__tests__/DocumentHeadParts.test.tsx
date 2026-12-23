@@ -96,11 +96,10 @@ describe('чип місяця і легенда — та сама палітра
     expect(screen.getByTestId('document-head-title').textContent).toBe('January 2026');
   });
 
-  it('стан невідомий — порожній чип без кольору стану', () => {
+  it('no state (a month the table does not have) - no chip, not an empty frame', () => {
     show(<MonthHead periodKey={202603} status={null} />);
-    const chip = screen.getByTestId('document-head-status');
-    expect(chip.getAttribute('data-cell')).toBe('unknown');
-    expect(chip.textContent).toBe('');
+    expect(screen.getByTestId('document-head-month').textContent).toBe('March 2026');
+    expect(screen.queryByTestId('document-head-status')).toBeNull();
   });
 
 });

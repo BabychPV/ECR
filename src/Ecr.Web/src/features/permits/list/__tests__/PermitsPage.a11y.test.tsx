@@ -79,7 +79,7 @@ describe('Перелік дозволів — доступність', { timeout
           <PermitsPage />
         </Shell>,
       );
-      await screen.findByText('KZ06VCZ14825472');
+      await screen.findByText('KZ01TST00000001');
       await expectClean(filled.container);
       filled.unmount();
 
@@ -100,7 +100,7 @@ describe('Перелік дозволів — доступність', { timeout
           <PermitsPage />
         </Shell>,
       );
-      await screen.findByText('KZ06VCZ14825472');
+      await screen.findByText('KZ01TST00000001');
       const row = within(screen.getByRole('table')).getAllByRole('row')[3]!;
       fireEvent.click(within(row).getByRole('button', { name: /Actions for permit/ }));
       await screen.findAllByRole('menuitem');
@@ -115,7 +115,7 @@ describe('Перелік дозволів — доступність', { timeout
           <PermitsPage />
         </Shell>,
       );
-      await screen.findByText('KZ06VCZ14825472');
+      await screen.findByText('KZ01TST00000001');
       fireEvent.click(screen.getByRole('button', { name: text('permits.empty.new') }));
       // Майстер - ледачий чанк: у навантаженому CI 1 с findBy за замовчуванням замало (run 39337728834 і локальний 19/20).
       const lazy = { timeout: 10_000 };
@@ -151,7 +151,7 @@ describe('Перелік дозволів — доступність', { timeout
           <PermitsPage />
         </Shell>,
       );
-      await screen.findByText('KZ06VCZ14825472');
+      await screen.findByText('KZ01TST00000001');
 
       const rows = within(screen.getByRole('table')).getAllByRole('row');
       fireEvent.click(within(rows[3]!).getByRole('button', { name: /Actions for permit/ }));

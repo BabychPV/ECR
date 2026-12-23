@@ -7,6 +7,7 @@ import { t } from '@/shared/i18n';
 import { showDone } from '@/shared/ui/notify';
 import { problemText } from '@/shared/ui/problemText';
 import { accessModeBusyItems, useSetDocumentAccessMode, type AccessModeBusyItem, type DocumentAccessMode } from './documentAccessMode';
+import { monthQuery } from '@/shared/documentMonth';
 
 /**
  * ✎ P-1129-ACCESS: the project document access mode — state, explanation and switch (an administrator with
@@ -102,7 +103,7 @@ export function DocumentAccessModeRow({
 function busyHref(item: AccessModeBusyItem): string {
   const base = `/documents/${String(item.documentId)}`;
 
-  return item.kind === 'SubmittedSheet' ? (item.periodKey === null ? base : `${base}?periodKey=${String(item.periodKey)}`) : `${base}?panel=edit-assignments`;
+  return item.kind === 'SubmittedSheet' ? (item.periodKey === null ? base : `${base}?${monthQuery(item.periodKey)}`) : `${base}?panel=edit-assignments`;
 }
 
 /** Key literals, not a template: the catalog guards look for `t('…')` statically. */

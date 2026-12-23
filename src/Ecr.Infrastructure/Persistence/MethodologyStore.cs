@@ -939,7 +939,7 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
         var aliases = await db.MonthInputAliases
             .AsNoTracking()
             .Where(a => tableIds.Contains(a.TableDefId))
-            .Select(a => new { a.TableDefId, a.Alias })
+            .Select(a => new { a.TableDefId, a.Alias, a.MonthNumber, a.ColumnDefId })
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
@@ -953,7 +953,10 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
                 l.TableCode,
                 [.. columns.Where(c => c.TableDefId == l.TableDefId)
                     .Select(c => new LiveColumn(c.Id, c.Code, c.DataType, c.IsMonthColumn, c.MonthNumber, c.UnitId))],
-                [.. aliases.Where(a => a.TableDefId == l.TableDefId).Select(a => a.Alias).Distinct(StringComparer.OrdinalIgnoreCase)])),
+                [.. aliases.Where(a => a.TableDefId == l.TableDefId).Select(a => a.Alias).Distinct(StringComparer.OrdinalIgnoreCase)])
+            {
+                MonthLinks = [.. aliases.Where(a => a.TableDefId == l.TableDefId).Select(a => new Domain.Services.MonthLink(a.Alias, a.MonthNumber, a.ColumnDefId))],
+            }),
         ];
     }
 

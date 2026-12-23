@@ -96,6 +96,14 @@ function respond(): void {
         });
       }
 
+      // The bindings panel asks for a summary object (not a list); the server always sends `templateVersions`.
+      if (/\/methodologies\/\d+\/bindings\/summary$/.test(path)) {
+        return new Response(JSON.stringify({ scriptVersion: null, total: 0, templateVersions: [] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+
       // ⚠ The remaining page requests (formulas, units) are irrelevant for this assertion
       // — but the response shape must be an array, otherwise the page would crash
       // not for the reason the test checks.
