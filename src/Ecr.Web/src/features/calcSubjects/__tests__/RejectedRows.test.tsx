@@ -183,6 +183,9 @@ describe('відхилені рядки й місяць без результа�
     const row = (await within(dialog).findByText('EV1')).closest('tr');
     expect(row?.textContent).toContain(`No data in the source document «Test composition» for ${last}.`);
     expect(row?.textContent).toContain('Rejected by the calculation rules: no_composition');
+    // Each reason says what to do next.
+    expect(row?.textContent).toContain('Fill it in and recalculate the month.');
+    expect(row?.textContent).toContain('Correct the row in the source or the rule, then recalculate.');
   });
 
   it('кожен відхилений рядок — з перекладеною причиною: джерело й місяць або правило', async () => {

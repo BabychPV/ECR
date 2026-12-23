@@ -137,6 +137,8 @@ public static partial class EcrConfigurationValidation
 
         ("Jobs:RecalcOutbox:IntervalSeconds", 1), // how often recalculations that could not be queued are tried again; one short read when there are none
         ("Jobs:RecalcOutbox:RetentionDays", 1), // how long the record of a queued recalculation is kept
+        // Unwritten formula cells one step may hold in memory: zero would refuse every recalculation.
+        (Ecr.Application.Recalculation.FormulaWriteDeferral.MaxCellsKey, 1),
 
         // ✎ PERF-04 (D-564d): місця воркера Api — від одного.
         (Infrastructure.Jobs.JobWorkerOptions.ApiMaxConcurrencyKey, 1),
