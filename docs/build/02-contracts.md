@@ -3751,7 +3751,7 @@ public interface IMethodologySourceReadStore
 
 «Які документи зачепила правка довідника» (RT-25, FEATURE-REGISTRY-TABLES §5.10): документи
 ВІДКРИТИХ періодів (`Open`/`Grace`), чий актуальний прогін дав числа за версією методології, що
-читає довідник (`cfg.RegistryUse`, `SourceKind = 1`). Закриті періоди не повертаються (`D-39`).
+читає довідник (`cfg.RegistryUse`, `SourceKind = 1`). ✎ 2026-12-23: закритий для вводу місяць повертається, доки його можна перерахувати (вікно проєкту відкрите або місяць відкрито для документа); інші закриті — ні (`D-39`).
 
 ```csharp
 public interface IRegistryImpactStore
@@ -5256,7 +5256,8 @@ public sealed class NotFoundException(string errorCode, string message)
 | `err.ECR-SCHM-0422.migrateAssignmentsConflict` | 422 | D-10-b (аудит 2026-11): мапа перейменовує таблицю `X → Y`, а в документі проєкту передача зрізу (`doc.EditAssignment`) з тим самим зрізом під `Y` уже є — перейменування передачі `X` дало б зайнятий ключ зрізу (`UQ_EditAssignment`) (`refusals` має `assignmentsConflict`; `details.assignmentConflicts` — кількість таких передач, без виконавців і зрізів). Відмова на етапі плану: сухий прогін уже показує причину, застосування — 422 до маркера переносу. Обмін кодів `X ↔ Y` рахується так само. Ланцюжок `X → Y`, `Y → Z` в одній мапі теж відмовляє (консервативно): передача під `Y` рахується зайнятою, хоч сама й переїжджає на `Z`. Спершу зняти одну з двох передач |
 | `err.ECR-SCHM-0422.migrateLookupRemapInvalid` | 422 | мапа Lookup шапки (`lookupRemaps`) зі зламаною формою або змістом: `kind` не `header` (колонки Lookup не підтримуються), порожній код, неприпустимі id, дубль `from` чи цілі, перевищення ліміту (≤ `maxTargets` цілей, ≤ `maxPairs` пар) або `from` не з довідника вихідної версії поля; форма перевіряється одразу в постановці |
 | `err.ECR-SCHM-0422.migrateLookupNotMapped` | 422 | мапа Lookup не покриває всі вжиті значення шапки придатним записом (запису немає в мапі, або `to` відсутній/з чужого довідника/неактивний/видалений/нечинний у вікні проєкту; `refusals` має `lookupValuesNotMapped`); нічого не записано; звіт несе id записів без відповідника (`lookupRemapReport[].unmappedEntryIds`, `targetNotUsable`) |
-| `err.ECR-SCHM-0422.migrateLookupLockedDocuments` | 422 | мапа Lookup переписала б шапку документів із поданими/затвердженими аркушами без згоди (`allowLockedDocuments` не `true`; `refusals` має `lookupLockedDocuments`; `details.lockedDocumentCount` — кількість документів); нічого не записано. Рішення людини 21.10 («давай А») |
+| `err.ECR-SCHM-0422.migrateLookupLockedDocuments` | 422 | мапа Lookup переписала б шапку документів із поданими/затвердженими аркушами без згоди (`allowLockedDocuments` не `true`; `refusals` має `lookupLockedDocuments`; `details.lockedDocumentCount` — кількість документів); нічого не записано. Рішення людини 21.10 («давай А»); ✎ 23.12: лише для поданих, із затвердженим місяцем — `headerApprovedMonths` |
+| `err.ECR-ACCS-0403.headerApprovedMonths` | 403 | the header of a document with approved months: `PATCH …/header`, a header permit added or undone from a date (approved months from that date on), `migrate-version` with `lookupRemaps` also with `allowLockedDocuments` (`refusals` of the preview has `headerEntryApproved`); `sheets` names sheets and months, `reason = DocumentApproved`. Only hidden approved sheets: `headerLocked`. Owner, 23.12 |
 | `err.ECR-SCHM-0422.migrateBackupRequired` | 422 | великий перенос (від 500 000 значень, `MigrateDocumentVersionHandler.BackupConfirmationThreshold`) без `backupConfirmation` у запиті (шлях і/або час резервної копії, ≤ 500 символів); `details.transferredValues`, `details.threshold`; нічого не записано, маркер не ставиться. Значення пишеться в журнал безпеки (`DocumentVersionMigrationStarted`, `DocumentVersionMigrated`). Рішення людини 21.10 («б») |
 | `err.ECR-SCHM-0422.migrateFromMonthDisabled` | 422 | RPT-STABLE Part B: `range = FromMonth`, а прапор `Documents:VersionMigration:FromMonthEnabled` = `false` (типово до B2); стан прапора віддає `GET /documents/{id}/migrate-version` (`fromMonthEnabled`) |
 | `err.ECR-SCHM-0422.migrateFromMonthRequired` | 422 | RPT-STABLE Part B: `range = FromMonth` без `fromPeriodKey`; нічого не змінено |
@@ -7559,6 +7560,13 @@ integ-access-gaps AC-19 (✎ 17.12): чинні передачі (не прос�
   формул документа (натискання, `-auto`, прохід читача, формули, SHEETNAME); тоді той самий 422 `ECR-SUB-4221` несе
   `messageKey` **`err.ECR-SUB-4221.ownRecalculationPending`** («триває перерахунок цього документа»). Каскад залежних
   документа (`-dependents…`) і ланки джерел — як доти, `sourceCascadePending` (текст `D-567` без змін).
+  ✎ integ-recalc-self-heal: після публікації методології ворота тримають рік і тоді, коли перерахунок ще не поставлено в чергу
+  (`itg.RecalcOutbox`), без обмеження в часі. Той самий 422 `ECR-SUB-4221` (і знахідка `validate`) несе один із ключів
+  **`err.ECR-SUB-4221.publishWaiting`** (почнеться сам), **`….publishFailing`** (не вдається поставити; читач може перерахувати
+  документ сам), **`….publishFailingNoRight`** (те саме, читач не має права), **`….publishSourceFailing`** (чекає документ-джерело; читачеві без доступу до нього — **`….publishSourceFailingHidden`** без його назви, як у панелі проблем),
+  **`….publishNotPrepared`** (не складено навіть перелік документів). Деталі: `methodology`; крім `publishWaiting` — `attempts`,
+  `minutes` (до наступної спроби), `nextAttemptAt` (UTC), `months` (`yyyy-MM, …`), `intentId`, для джерела — `sourceDocument`.
+  Успішний перерахунок усього документа, що почався після публікації, закриває її частину, коли охоплено всі місяці.
 - ✎ B80 N4 (R3.2) — `GET /documents/{id}/calculation-issues` (і `?year=true`): нове необов'язкове поле
   **`sourceIssues`** (`SourceIssueDto[] | null`, лише додаванням) у `CalculationIssuesDto`. Запис: `kind`, `monthNumber`
   (місяць споживача 1–12), `sourcePeriodKey` (`yyyyMM`), `sourceDocumentId`, `sourceProjectCode`, `sourceDocumentKey`,
@@ -7573,6 +7581,14 @@ integ-access-gaps AC-19 (✎ 17.12): чинні передачі (не прос�
   видимість, що 404 читань документа), не називається: `sourceDocumentId`, `sourceProjectCode`, `sourceDocumentKey` і
   `sourceApprovedAt` — `null`; вид і місяці лишаються (D-6). Порт `ISourceIssueReader` (реалізація — та сама
   `DocumentSourceMonthGate`).
+- ✎ fx-source-state-misses-computed-cell — `sourceIssues` має ще вид **`SourceChangedAfterCalculation`** (зв'язка `any`): період
+  споживача НЕ затверджено, його числа пораховано за старішими даними джерела, і задачі перерахунку в черзі немає. Подання такого
+  аркуша — 422 `ECR-SUB-4221` з `messageKey` **`err.ECR-SUB-4221.sourceDataChanged`** (`periodKey`); знімає перерахунок САМОГО
+  аркуша, затверджений сусідній аркуш не заважає (прогін частини місяця пише стан джерела за аркушем, ключі `s{аркуш}/…` у
+  `CalculationRun.SourceStateJson`). Затвердження цієї перевірки не має. Відбиток джерела з формулами несе частину `|I:` — суму
+  версій `doc.TableInstance` (запис формул рядків не чіпає); запис без неї для такого джерела — «змінено» один раз. Задача, що не
+  змогла поставити залежних у чергу, — `Succeeded` з підсумком `jobs.dependentsNotQueued`. Місяць закрито й вікно проєкту
+  закінчилось (перерахунок відмовив би) — вид **`SourceChangedInClosedMonth`**: попередження без відмови подання.
 - ✎ hse400-direct-ref P1 (P-1130-HSE400-DIRECT/-PROJ/-NOSRC) — функція `DOCVALUE('HSE400', таблиця, рядок)` формул шаблону
   й методологій (рік — з періоду, місяць — `MonthNumber` колонки, інакше місяць періоду; проєкт — документа прогону).
   Порт `ISourceDocumentValues` (реалізація `SourceDocumentReader`): `ProjectOfDocumentAsync`, `GetAsync(projectId,

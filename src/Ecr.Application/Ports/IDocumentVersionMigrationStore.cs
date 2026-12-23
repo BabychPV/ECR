@@ -22,6 +22,12 @@ public sealed record VersionMigrationScope(
 /// <param name="Status"><c>Submitted</c> або <c>Approved</c>.</param>
 public sealed record VersionMigrationLockedSheet(long DocumentId, int SheetDefId, int PeriodKey, string Status);
 
+/// <summary>An approved month of a sheet or of its copy.</summary>
+/// <param name="DocumentId">Document.</param>
+/// <param name="SheetCode">Code of the sheet.</param>
+/// <param name="PeriodKey">Month.</param>
+public sealed record ApprovedSheetMonth(long DocumentId, string SheetCode, int PeriodKey);
+
 /// <summary>Непорожнє значення шапки документа проєкту (мапа Lookup: вхід планувальника й аудиту).</summary>
 /// <param name="DocumentId">Документ.</param>
 /// <param name="HeaderFieldDefId">Поле шапки вихідної версії.</param>
@@ -197,6 +203,15 @@ public interface IDocumentVersionMigrationStore
     /// <param name="ct">Токен скасування.</param>
     public Task<IReadOnlyList<HeaderLookupValueRow>> ListHeaderLookupValuesAsync(
         int projectId, IReadOnlyCollection<int> headerFieldDefIds, int max, CancellationToken ct);
+
+    /// <summary>
+    /// Approved months of the documents, of all their months whatever the range of the move: the header belongs to every month. A store
+    /// without them (a test) has none.
+    /// </summary>
+    /// <param name="documentIds">Documents.</param>
+    /// <param name="ct">Cancellation.</param>
+    public Task<IReadOnlyList<ApprovedSheetMonth>> ListApprovedMonthsAsync(IReadOnlyCollection<long> documentIds, CancellationToken ct)
+        => Task.FromResult<IReadOnlyList<ApprovedSheetMonth>>([]);
 
     /// <summary>
     /// How many grants (of any kind: prohibition and permission) are on the listed sheets,

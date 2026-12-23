@@ -245,6 +245,10 @@ public sealed class SubmitSheetHandler(
         // зрізу: інакше правка між валідацією і зрізом дала б зріз, якого
         // валідація не бачила. Ціна — правки ЦЬОГО аркуша за ЦЕЙ період чекають
         // секунди подання; правки сусідніх аркушів і інших періодів — ні.
+        // Asked once, before the locks; the refusal comes under them, after the person's rights.
+        var outdated = await SourceCascadePendingCheck
+            .IsOutdatedAsync(cascadeGate, documentId, periodKey, sheetDefId, sheetCopyId, ct).ConfigureAwait(false);
+
         await uow.ExecuteInTransactionAsync(
             async innerCt =>
             {
@@ -274,7 +278,7 @@ public sealed class SubmitSheetHandler(
                 await sheetGate.EnterHeaderAsync(documentId, exclusive: false, innerCt).ConfigureAwait(false);
                 await sheetGate.EnterSubmitOfAsync(documentId, sheetDefId, key, sheetCopyId, innerCt).ConfigureAwait(false);
                 await SubmitUnderLockAsync(
-                        documentId, sheetDefId, periodKey, key, userId, profile, acknowledgeWarnings, sheetCopyId, innerCt)
+                        documentId, sheetDefId, periodKey, key, userId, profile, acknowledgeWarnings, sheetCopyId, outdated, innerCt)
                     .ConfigureAwait(false);
             },
             ct).ConfigureAwait(false);
@@ -297,7 +301,7 @@ public sealed class SubmitSheetHandler(
     /// </summary>
     private async Task SubmitUnderLockAsync(
         long documentId, int sheetDefId, int periodKey, PeriodKey key, int userId, AccessProfile profile,
-        bool acknowledgeWarnings, long? sheetCopyId, CancellationToken ct)
+        bool acknowledgeWarnings, long? sheetCopyId, bool outdated, CancellationToken ct)
     {
         var decision = await access.CanSubmitOfAsync(profile, documentId, sheetDefId, key, sheetCopyId, ct)
                                    .ConfigureAwait(false);
@@ -335,9 +339,16 @@ public sealed class SubmitSheetHandler(
 
         // ✎ F5 (рішення людини «Заборонити, поки йде перерахунок»): місяць ще чекає каскаду від зміни джерела — подання
         // закріпило б числа до перерахунку. Один індексований запит черги; без живої задачі каскаду — нічого.
-        await SourceCascadePendingCheck
-            .EnsureNotPendingAsync(cascadeGate, documentId, periodKey, "Подання", ct)
-            .ConfigureAwait(false);
+        // The same place refuses numbers calculated from source data that has changed since, when nothing is queued to fix them.
+        if (await SourceCascadePendingCheck.FindForSubmissionAsync(
+                cascadeGate, documentId, periodKey, outdated, "Подання", ct,
+                token => Documents.RecalculateDocumentHandler.MayRecalculateWholeAsync(access, profile, documentId, new(periodKey), token),
+                async (id, token) => (await access.CanReadDocumentAsync(profile, id, token).ConfigureAwait(false)).IsAllowed)
+                .ConfigureAwait(false)
+            is { } sourceRefusal)
+        {
+            throw sourceRefusal;
+        }
 
         // ⚠ Рядки з IsOrphaned блокують подання (ФВ-8.13): спільна перевірка з «Перевірити» (SubmitBlockChecks).
         // Перевірка коректна й пропускає, поки прапорець ніхто не ставить.

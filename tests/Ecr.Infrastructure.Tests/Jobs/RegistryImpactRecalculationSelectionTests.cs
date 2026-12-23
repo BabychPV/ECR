@@ -47,6 +47,7 @@ public sealed class RegistryImpactRecalculationSelectionTests
         var trigger = Substitute.For<ICalculationTrigger>();
         trigger.RequestDependentsAsync(Arg.Any<long>(), Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<string?>("recalc-1"));
+        trigger.PeriodByPeriod();
 
         var progress = Substitute.For<IJobProgress>();
         string? done = null;

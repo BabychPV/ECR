@@ -163,7 +163,11 @@ public sealed class GetCalculationIssuesHandler(
             return null;
         }
 
-        var rows = await sourceIssues.ListSourceIssuesAsync(documentId, periodKeys, ct).ConfigureAwait(false);
+        IReadOnlyList<SourceIssueRow> rows =
+        [
+            .. await sourceIssues.ListSourceIssuesAsync(documentId, periodKeys, ct).ConfigureAwait(false),
+            .. await sourceIssues.ListOutdatedMonthsAsync(documentId, periodKeys, ct).ConfigureAwait(false),
+        ];
         var empty = await VisibleEmptyMonthsAsync(profile, documentId, periodKeys, ct).ConfigureAwait(false);
         if (rows.Count == 0 && empty.Count == 0)
         {

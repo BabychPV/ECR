@@ -437,7 +437,10 @@ public sealed class ApproveSheetHandler(
             // ✎ F5: місяць ще чекає каскаду від зміни джерела — затверджений аркуш каскад не переписує, тож підпис закріпив
             // би застарілі числа. Будь-який крок маршруту; відхилення не блокується.
             await SourceCascadePendingCheck
-                .EnsureNotPendingAsync(cascadeGate, documentId, periodKey, "Затвердження", ct)
+                .EnsureNotPendingAsync(
+                    cascadeGate, documentId, periodKey, "Затвердження", ct,
+                    token => Documents.RecalculateDocumentHandler.MayRecalculateWholeAsync(access, profile, documentId, new(periodKey), token),
+                    async (id, token) => (await access.CanReadDocumentAsync(profile, id, token).ConfigureAwait(false)).IsAllowed)
                 .ConfigureAwait(false);
 
             // ⛔ Проміжний крок НЕ робить аркуш затвердженим (`ФВ-5.17`).
