@@ -97,10 +97,6 @@ public sealed class ColumnPathMapper(EcrDbContext db) : IColumnPathMapper
         return result;
     }
 
-    /// <summary>The maximum number of rounds of expanding the rename chain (A@v1 → B@v2 → C@v3 …).</summary>
-    /// <remarks>The chain is bounded by the number of template versions; the limit is a guard against a cycle in the data, not a business rule.</remarks>
-    internal const int MaxLineageRounds = 8;
-
     /// <summary>
     /// ✎ B127: a <c>cfg.ColumnRename</c> pair <c>r</c> applies to a document only if it was applied by the transfer of the document's PROJECT
     /// (<c>cfg.ColumnRenameProject</c>, a lookup by PK) or it is an obsolete global one (written before B127, the project is unknown).
@@ -171,7 +167,9 @@ public sealed class ColumnPathMapper(EcrDbContext db) : IColumnPathMapper
 
         // The expansion boundary: the Ids still to be expanded → the requesting columns whose lineages they belong to.
         var frontier = result.Keys.ToDictionary(id => id, id => new HashSet<int> { id });
-        for (var round = 0; round < MaxLineageRounds && frontier.Count > 0; round++)
+        // Ends by itself: a source goes on to the next round only when it is new to its owner, so a loop in the renames does not
+        // repeat. A limit on the rounds cut a long chain, and the oldest versions of a column were not found.
+        while (frontier.Count > 0)
         {
             var json = "[" + string.Join(",", frontier.Keys.Select(v => v.ToString(CultureInfo.InvariantCulture))) + "]";
             var rows = await db.Database
@@ -248,7 +246,9 @@ public sealed class ColumnPathMapper(EcrDbContext db) : IColumnPathMapper
         }
 
         var frontier = result.Keys.ToDictionary(id => id, id => new HashSet<int> { id });
-        for (var round = 0; round < MaxLineageRounds && frontier.Count > 0; round++)
+        // Ends by itself: a source goes on to the next round only when it is new to its owner, so a loop in the renames does not
+        // repeat. A limit on the rounds cut a long chain, and the oldest versions of a column were not found.
+        while (frontier.Count > 0)
         {
             var json = "[" + string.Join(",", frontier.Keys.Select(v => v.ToString(CultureInfo.InvariantCulture))) + "]";
             var rows = await db.Database

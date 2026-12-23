@@ -177,7 +177,7 @@ public sealed partial class DocumentVersionMigrationTests
 
     /// <summary>
     /// A document run skips an approved sheet, so the returned sheet is still at the old version and is queued. The run did count
-    /// the row added to another sheet: that row is not journalled a second time.
+    /// the row added to another sheet: that row is not journalled a second time, but the returned sheet is marked.
     /// </summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
@@ -199,6 +199,8 @@ public sealed partial class DocumentVersionMigrationTests
 
             Assert.Single(jobs.Calls, c => c.TargetKey == CalculationTrigger.AutoTargetOf(s.Doc.DocumentId, s.Doc.PeriodKey));
             Assert.Empty(await RowJournalAsync(db, s.Doc.DocumentId).ConfigureAwait(true));
+            Assert.True(await ResultsStaleAsync(db, s).ConfigureAwait(true));
+            Assert.True(await SheetStaleAsync(db, s).ConfigureAwait(true));
         }
         finally
         {

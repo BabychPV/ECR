@@ -20,8 +20,8 @@ namespace Ecr.Infrastructure.Persistence;
 /// </summary>
 /// <remarks>
 /// <para>
-/// Порожній місяць — <see cref="Hse400EmptyMonths"/> із того самого читання, що й склад для Land
-/// (<see cref="Hse400CompositionReader"/>, його кеш); стан-ворота й проєкт — джерела (<see cref="SourceLink"/>), тож за
+/// Порожній місяць — <see cref="SourceDocumentEmptyMonths"/> із того самого читання, що й склад для Land
+/// (<see cref="SourceDocumentCompositionReader"/>, його кеш); стан-ворота й проєкт — джерела (<see cref="SourceLink"/>), тож за
 /// <c>ApprovedOnly</c> незатверджений місяць сюди не потрапляє (його називає <c>SourceMonthNotApproved</c>). Від тексту формул
 /// (<c>REGFIND</c> довідника складу чи <c>DOCVALUE</c>) ознака не залежить.
 /// </para>
@@ -49,7 +49,7 @@ public sealed partial class SourceEmptyMonths(
     EcrDbContext db,
     IDependencyGraphProvider graph,
     ICalculationResultStore results,
-    Hse400CompositionCache? cache,
+    SourceDocumentCompositionCache? cache,
     FormulaMentionCache? mentions = null)
 {
     private static readonly Parser Parser = new();
@@ -129,8 +129,11 @@ public sealed partial class SourceEmptyMonths(
     {
         var bindings = await DocumentSourceMonthGate
             .ConsumerBindingsByPeriodAsync(db, graph, documentId, periodKeys, ct, includeAny: true).ConfigureAwait(false);
-        var compositions = new Dictionary<(int SourceTemplateId, int? ProjectId), IReadOnlyList<Hse400EmptyMonth>>();
+        var compositions = new Dictionary<(int SourceTemplateId, int? ProjectId), IReadOnlyList<SourceDocumentEmptyMonth>>();
         var months = new List<EmptyMonth>();
+
+        // perf-issues-year-panel-1s: only the years of the asked periods; the source documents of other years are not read.
+        var years = (From: periodKeys.Min() / 100, To: periodKeys.Max() / 100);
         foreach (var (periodKey, links) in bindings.OrderBy(b => b.Key))
         {
             foreach (var binding in links)
@@ -138,8 +141,8 @@ public sealed partial class SourceEmptyMonths(
                 var key = (binding.Id, binding.SourceProjectId);
                 if (!compositions.TryGetValue(key, out var empty))
                 {
-                    compositions[key] = empty = (await new Hse400CompositionReader(db, results, binding.Link.TemplateCode, cache)
-                        .ReadCompositionAsync(binding.State == DocumentSourceState.ApprovedOnly, ct, binding.SourceProjectId)
+                    compositions[key] = empty = (await new SourceDocumentCompositionReader(db, results, binding.Link.TemplateCode, cache)
+                        .ReadCompositionAsync(binding.State == DocumentSourceState.ApprovedOnly, ct, binding.SourceProjectId, years)
                         .ConfigureAwait(false)).EmptyMonths;
                 }
 

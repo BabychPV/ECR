@@ -346,7 +346,8 @@ describe('doc-flow-ui-polish: підписи й пояснення', () => {
 
     const panel = await screen.findByTestId('grid-conflict');
     expect(panel.textContent).not.toContain(rowId);
-    expect(panel.textContent).toContain('row=⟦grid.rowLabelHeader⟧ 1');
+    // «Row» каже саме речення («Row {row}, column …») — тут лише номер, інакше «Row Row 1».
+    expect(panel.textContent).toMatch(/row=1\b/);
   });
 
   it('AC-5: Undo/Redo без історії вимкнені й пояснюють чому', async () => {

@@ -83,7 +83,8 @@ public sealed class SaveCalculationBindingMarksTests
             .Returns(call => call.ArgAt<IReadOnlyCollection<long>>(0).Distinct()
                 .ToDictionary(id => id, id => (PeriodState?)(call.ArgAt<int>(1) == Closed ? PeriodState.Closed : PeriodState.Open)));
         _trigger.RequestSourceCascadeAsync(
-                Arg.Any<long>(), Arg.Any<int>(), Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
+                Arg.Any<long>(), Arg.Any<int>(), Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<int>(), Arg.Any<CascadeOrigins>(),
+                Arg.Any<CancellationToken>())
             .Returns(call =>
             {
                 int[] periods = [.. call.ArgAt<IReadOnlyCollection<int>>(2).Order()];
@@ -157,7 +158,8 @@ public sealed class SaveCalculationBindingMarksTests
         await Handler().HandleAsync(MethodologyId, ColumnDefId, "OUT1", "{}", true, request.Token);
 
         await _trigger.Received(1).RequestSourceCascadeAsync(
-            100, 2026, Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<int>(), Arg.Is<CancellationToken>(token => !token.CanBeCanceled));
+            100, 2026, Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<int>(), CascadeOrigins.SettingsChanged,
+            Arg.Is<CancellationToken>(token => !token.CanBeCanceled));
     }
 
     /// <summary>Control: the same value again is no change at all; a binding that stays switched off alters nothing.</summary>
@@ -368,7 +370,8 @@ public sealed class SaveCalculationBindingMarksTests
     {
         Months(Month(100, 202609));
         _trigger.RequestSourceCascadeAsync(
-                Arg.Any<long>(), Arg.Any<int>(), Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
+                Arg.Any<long>(), Arg.Any<int>(), Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<int>(), Arg.Any<CascadeOrigins>(),
+                Arg.Any<CancellationToken>())
             .ThrowsAsync(new InvalidOperationException("queue down"));
 
         Assert.Equal("OUT1", (await SaveAsync()).OutputCode);

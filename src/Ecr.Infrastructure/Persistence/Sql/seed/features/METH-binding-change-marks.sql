@@ -57,6 +57,7 @@ OPTION (RECOMPILE);
 GO
 -- METH:binding-change-marks ── кінець секції ──
 -- METH:binding-change-marks ── changed texts: a month is out of date also after a change of the calculation settings ──
+-- The two hints were changed before by MIGR:row-journal (template version); its rows bring an older base straight to this text.
 INSERT INTO #UiChanged ([Key], Lang, OldVal, NewVal)
 SELECT v.[Key], v.Lang, v.OldVal, v.NewVal
   FROM (VALUES
@@ -70,23 +71,23 @@ SELECT v.[Key], v.Lang, v.OldVal, v.NewVal
      N'Соңғы қайта есептеуден кейін кіріс мәндері өзгерді, сондықтан бұл сандар енді деректерге сәйкес келмейді. Тапсыру алдында парақты қайта есептеңіз.',
      N'Соңғы қайта есептеуден кейін кіріс деректері немесе есептеу баптаулары өзгерді, сондықтан бұл сандар ескірген. Тапсыру алдында парақты қайта есептеңіз.'),
     (N'document.staleResults.hint', N'en',
-     N'Input data was changed after the last calculation. Recalculate to refresh the results.',
-     N'Input data or calculation settings were changed after the last calculation. Recalculate to refresh the results.'),
+     N'Input data or the template version was changed after the last calculation. Recalculate to refresh the results.',
+     N'Input data, calculation settings or the template version were changed after the last calculation. Recalculate to refresh the results.'),
     (N'document.staleResults.hint', N'ru',
-     N'Входные данные изменены после последнего расчёта. Пересчитайте, чтобы обновить результаты.',
-     N'Входные данные или настройки расчёта изменены после последнего расчёта. Пересчитайте, чтобы обновить результаты.'),
+     N'Входные данные или версия шаблона изменены после последнего расчёта. Пересчитайте, чтобы обновить результаты.',
+     N'Входные данные, настройки расчёта или версия шаблона изменены после последнего расчёта. Пересчитайте, чтобы обновить результаты.'),
     (N'document.staleResults.hint', N'kz',
-     N'Кіріс деректер соңғы есептеуден кейін өзгерген. Нәтижелерді жаңарту үшін қайта есептеңіз.',
-     N'Кіріс деректер немесе есептеу баптаулары соңғы есептеуден кейін өзгерген. Нәтижелерді жаңарту үшін қайта есептеңіз.'),
+     N'Кіріс деректер немесе үлгі нұсқасы соңғы есептеуден кейін өзгерген. Нәтижелерді жаңарту үшін қайта есептеңіз.',
+     N'Кіріс деректер, есептеу баптаулары немесе үлгі нұсқасы соңғы есептеуден кейін өзгерген. Нәтижелерді жаңарту үшін қайта есептеңіз.'),
     (N'document.staleResults.hintSince', N'en',
-     N'Input data was changed on {date}, after the last calculation. Recalculate to refresh the results.',
-     N'Input data or calculation settings were changed on {date}, after the last calculation. Recalculate to refresh the results.'),
+     N'Input data or the template version was changed on {date}, after the last calculation. Recalculate to refresh the results.',
+     N'Input data, calculation settings or the template version were changed on {date}, after the last calculation. Recalculate to refresh the results.'),
     (N'document.staleResults.hintSince', N'ru',
-     N'Входные данные изменены {date}, после последнего расчёта. Пересчитайте, чтобы обновить результаты.',
-     N'Входные данные или настройки расчёта изменены {date}, после последнего расчёта. Пересчитайте, чтобы обновить результаты.'),
+     N'Входные данные или версия шаблона изменены {date}, после последнего расчёта. Пересчитайте, чтобы обновить результаты.',
+     N'Входные данные, настройки расчёта или версия шаблона изменены {date}, после последнего расчёта. Пересчитайте, чтобы обновить результаты.'),
     (N'document.staleResults.hintSince', N'kz',
-     N'Кіріс деректер {date} күні, соңғы есептеуден кейін өзгерген. Нәтижелерді жаңарту үшін қайта есептеңіз.',
-     N'Кіріс деректер немесе есептеу баптаулары {date} күні, соңғы есептеуден кейін өзгерген. Нәтижелерді жаңарту үшін қайта есептеңіз.')
+     N'Кіріс деректер немесе үлгі нұсқасы {date} күні, соңғы есептеуден кейін өзгерген. Нәтижелерді жаңарту үшін қайта есептеңіз.',
+     N'Кіріс деректер, есептеу баптаулары немесе үлгі нұсқасы {date} күні, соңғы есептеуден кейін өзгерген. Нәтижелерді жаңарту үшін қайта есептеңіз.')
        ) AS v ([Key], Lang, OldVal, NewVal);
 GO
 -- METH:binding-change-marks ── кінець секції ──

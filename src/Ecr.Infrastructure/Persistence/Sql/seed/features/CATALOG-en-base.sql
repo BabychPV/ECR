@@ -715,7 +715,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'err.ECR-SUB-4221.orphanedRows',          N'en', N'The sheet cannot be submitted: {rowCount} row(s) lost their registry entry.', 1),
     (N'err.ECR-SUB-4221.validationBlocked',     N'en', N'The sheet cannot be submitted: {messageCount} blocking validation error(s).', 1),
     -- F-02/F-05 follow-up: a bound methodology result is stale (inputs changed after the calculation run) — submission is blocked until a recalculation.
-    (N'err.ECR-SUB-4221.staleMethodologyResults', N'en', N'The sheet cannot be submitted: methodology results are stale — document inputs changed after the calculation run. Recalculate before submitting.', 1),
+    (N'err.ECR-SUB-4221.staleMethodologyResults', N'en', N'The sheet cannot be submitted: its results are out of date — the inputs of the document or its template version changed after the calculation run. Recalculate before submitting.', 1),
     (N'err.ECR-PRD-4223.reopenPeriodFirst',     N'en', N'Period {periodKey} is closed: reopen the period first, then the sheet.', 1),
     (N'err.ECR-DOC-0409.reopenWrongState',      N'en', N'Only a submitted or approved sheet can be returned to work; the sheet is {status}.', 1),
     (N'err.ECR-DOC-0409.submitWrongState',      N'en', N'Only a draft or rejected sheet can be submitted; the sheet is {status}.', 1),
@@ -1854,7 +1854,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'grid.formulaBarValue',            N'en', N'Value: {value}', 1),
     (N'grid.formulaBarNoValue',          N'en', N'(empty)', 1),
     (N'grid.totalsRowLabel',             N'en', N'Total', 1),
-    (N'grid.totalsCellHint',             N'en', N'Sum of {count} filled cells in this column', 1),
+    (N'grid.totalsCellHint',             N'en', N'Sum of {count} filled cells of the ordinary rows in this column. Balance, group and note rows are not added.', 1),
     (N'health.noChecks',                 N'en', N'No health checks are registered', 1),
     (N'health.noChecksHint',             N'en', N'The server returned an empty report. That is a server configuration problem, not an empty system.', 1),
     (N'health.noDbDetails',              N'en', N'The database check returned no details', 1),
@@ -3913,8 +3913,8 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'integrationAudit.scheduleDependencyCleared', N'en', N'Dependency of collection schedule {id} cleared: schedule {deleted} of entity "{entity}" was deleted.', 1),
     -- COLL:p3-audit-key ── кінець секції ──
     -- COLL:stale-ui ── банер "результати застаріли" у картці документа; ru/kz — порцією COLL:stale-ui нижче ──
-    (N'document.staleResults.hint', N'en', N'Input data or calculation settings were changed after the last calculation. Recalculate to refresh the results.', 1),
-    (N'document.staleResults.hintSince', N'en', N'Input data or calculation settings were changed on {date}, after the last calculation. Recalculate to refresh the results.', 1),
+    (N'document.staleResults.hint', N'en', N'Input data, calculation settings or the template version were changed after the last calculation. Recalculate to refresh the results.', 1),
+    (N'document.staleResults.hintSince', N'en', N'Input data, calculation settings or the template version were changed on {date}, after the last calculation. Recalculate to refresh the results.', 1),
     (N'documents.filterStale', N'en', N'Needs recalculation ({count})', 1),
     (N'documents.filterStaleNoCount', N'en', N'Needs recalculation', 1),
     (N'nav.documents.staleCount', N'en', N'{count} need recalculation', 1),

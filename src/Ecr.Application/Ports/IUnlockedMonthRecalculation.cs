@@ -3,8 +3,9 @@ namespace Ecr.Application.Ports;
 
 /// <summary>
 /// fx-reopen-after-version-migration: months that may be recalculated AGAIN after a template version migration they sat out
-/// closed, approved or archived. The migration does not mark such a month for a row the template only added; once the month opens,
-/// its last run is older than the migration, so the month is marked out of date and queued.
+/// closed, approved or archived. The migration does not mark such a month; once the month opens, its last run is older than the
+/// migration, so the month is marked out of date and queued. The rule: a result is calculated from today's rows and formulas, or
+/// it is marked as out of date - also when the queued job is lost or fails for good.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -28,12 +29,13 @@ public interface IUnlockedMonthRecalculation
 {
     /// <summary>
     /// Inside the transaction that opens the months, after its changes are saved: finds the months whose last calculation is older
-    /// than their last migration and journals the rows added since, so that the one staleness predicate sees them.
+    /// than their last migration, journals the rows added since and marks every migrated sheet of these months
+    /// (<see cref="RowChangeRecord"/> without a row), whatever the migration changed, so that the one staleness predicate sees them.
     /// </summary>
     /// <remarks>
-    /// A migration that changed only formulas leaves nothing to journal; until the recalculation ends the month is held by
-    /// <see cref="ISourceCascadePendingGate"/> (submit and approve are refused while a job of the document is alive). Therefore a
-    /// queue that takes part in the transaction (<see cref="ICalculationTrigger.EnlistsInCallerTransaction"/>) gets the jobs here.
+    /// Until the recalculation ends the month is also held by <see cref="ISourceCascadePendingGate"/> (submit and approve are refused
+    /// while a job of the document is alive). Therefore a queue that takes part in the transaction (<see cref="IBackgroundJobScheduler.EnlistsInCallerTransaction"/>) gets the work here:
+    /// the job of one document, or for the documents of a project one <see cref="IProjectMonthsRecalculationJob"/>.
     /// </remarks>
     /// <param name="scope">Which months were opened.</param>
     /// <param name="ct">Cancellation token.</param>
@@ -41,6 +43,15 @@ public interface IUnlockedMonthRecalculation
     /// Months to enqueue after the commit; empty - no migration since the last calculation, or the jobs are already queued.
     /// </returns>
     public Task<IReadOnlyList<CalculationTarget>> MarkAsync(UnlockedMonths scope, CancellationToken ct);
+
+    /// <summary>
+    /// Inside the transaction that switches the version: the same mark, by the same statement, for the months the migration is about
+    /// to queue. Months that may not be recalculated (closed, approved, archived, a draft project) are not marked. Queues nothing.
+    /// </summary>
+    /// <param name="projectId">Project.</param>
+    /// <param name="changed">Months whose rows changed; <c>null</c> - every migrated month (the project job recalculates them all).</param>
+    /// <param name="ct">Cancellation token.</param>
+    public Task MarkMigratedAsync(int projectId, IReadOnlyCollection<CalculationTarget>? changed, CancellationToken ct);
 
     /// <summary>After the commit: one job per document and set of months. Never throws (a failure is logged).</summary>
     /// <param name="targets">Result of <see cref="MarkAsync"/>.</param>

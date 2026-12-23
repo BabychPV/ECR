@@ -436,6 +436,7 @@ public sealed partial class EndpointCoverageTests
                 "jobs.kind.excelImport", "jobs.kind.materializeCollectedData",
                 "jobs.kind.collection", "jobs.kind.sourceEventSync", "jobs.kind.rowWindowFetch", "jobs.kind.revalidateDocument",
                 "jobs.kind.consistencyCheck", "jobs.kind.orphanScan", "jobs.kind.registryImpactRecalculation",
+                "jobs.kind.projectMonthsRecalculation",
                 "jobs.kind.migrateDocumentVersion", "jobs.kind.outboxFlush", "jobs.kind.flertCompositionSync", "jobs.kind.calcSubjectRun",
                 "jobs.kind.calcSubjectComposition",
                 "jobs.kind.calcSubjectSync",

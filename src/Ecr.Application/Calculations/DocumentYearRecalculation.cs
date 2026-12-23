@@ -7,7 +7,10 @@ namespace Ecr.Application.Calculations;
 /// (<see cref="ICalculationTrigger.RequestSourceCascadeAsync"/>). One loop for a published version of a methodology
 /// (<see cref="MethodologyPublishRecalculation"/>) and for a changed binding (<see cref="BindingChangeRecalculation"/>).
 /// </summary>
-/// <remarks>The trigger drops the months that may not be written: not open yet, closed, archived, approved in full.</remarks>
+/// <remarks>
+/// The trigger drops the months that may not be written: not open yet, closed, archived, approved in full.
+/// Always <see cref="CascadeOrigins.SettingsChanged"/>: a run that has begun read the old settings and must not take this work.
+/// </remarks>
 internal static class DocumentYearRecalculation
 {
     /// <summary>Hop of the queued jobs: the first link, like a registry change (<c>RegistryImpactRecalculationJob</c>).</summary>
@@ -34,7 +37,8 @@ internal static class DocumentYearRecalculation
             {
                 var queued = await trigger
                     .RequestSourceCascadeAsync(
-                        group.Key.DocumentId, group.Key.Year, [.. group.Select(t => t.PeriodKey.Value)], SourceHop, ct)
+                        group.Key.DocumentId, group.Key.Year, [.. group.Select(t => t.PeriodKey.Value)], SourceHop,
+                        CascadeOrigins.SettingsChanged, ct)
                     .ConfigureAwait(false);
                 if (queued.JobId is not null)
                 {

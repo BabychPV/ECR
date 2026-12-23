@@ -7,6 +7,7 @@ using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace Ecr.Api.Tests;
@@ -138,7 +139,7 @@ public sealed partial class DocumentVersionMigrationTests
 
     /// <summary>
     /// A migration interrupted after the range that removed an empty row: the resumed run does not see the row again, the marker
-    /// still has its month, once. The completion removes the marker with it.
+    /// still has its month, once, so the completion marks its results as out of date, once. The completion removes the marker with it.
     /// </summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
@@ -147,9 +148,15 @@ public sealed partial class DocumentVersionMigrationTests
     public async Task Resumed_migration_keeps_the_month_an_empty_row_was_removed_from()
     {
         var s = await ArrangeAsync(Target.DropsRow2).ConfigureAwait(true);
+        await ProjectWindowAsync(s, open: true).ConfigureAwait(true);
         var row = Assert.Single(await TargetRowDefsAsync(s).ConfigureAwait(true));
         var plan = OnlyLabelsPlan(s, [row, row], 2) with { Rows = new Dictionary<int, int> { [s.Doc.RowDefIds[0]] = row } };
+        await using (var before = new TestDocumentBuilder(sql.ConnectionString).CreateContext())
+        {
+            await ResultRunAsync(before, s, await ResultVersionAsync(before).ConfigureAwait(true), DateTime.UtcNow.AddHours(-1)).ConfigureAwait(true);
+        }
 
+        IReadOnlyList<CalculationTarget> removed = [];
         for (var attempt = 0; attempt < 2; attempt++)
         {
             await BeginAsync(s, plan).ConfigureAwait(true);
@@ -159,14 +166,33 @@ public sealed partial class DocumentVersionMigrationTests
 
             var start = await store.ReadMigrationStartAsync(s.Doc.ProjectId, CancellationToken.None).ConfigureAwait(true);
             Assert.Equal(new CalculationTarget(s.Doc.DocumentId, s.Doc.PeriodKey), Assert.Single(start!.RemovedRowMonths));
+            removed = start.RemovedRowMonths;
         }
 
-        await using var db = new EcrDbContext(new DbContextOptionsBuilder<EcrDbContext>().UseSqlServer(sql.ConnectionString).Options);
-        await using var tx = await db.Database.BeginTransactionAsync().ConfigureAwait(true);
-        await new DocumentVersionMigrationStore(db)
-            .CompleteAsync(s.Doc.ProjectId, s.TargetVersionId, plan, null, null, CancellationToken.None).ConfigureAwait(true);
-        await tx.CommitAsync().ConfigureAwait(true);
-        Assert.Null(await ProjectJsonAsync(s).ConfigureAwait(true));
+        using var app = QueueHost(database: true);
+        await using var services = app.Services.CreateAsyncScope();
+        var db = services.ServiceProvider.GetRequiredService<EcrDbContext>();
+        var unlocked = services.ServiceProvider.GetRequiredService<IUnlockedMonthRecalculation>();
+        try
+        {
+            await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+            {
+                await using var tx = await db.Database.BeginTransactionAsync().ConfigureAwait(true);
+                await new DocumentVersionMigrationStore(db)
+                    .CompleteAsync(s.Doc.ProjectId, s.TargetVersionId, plan, null, null, CancellationToken.None).ConfigureAwait(true);
+                await unlocked.MarkMigratedAsync(s.Doc.ProjectId, removed, CancellationToken.None).ConfigureAwait(true);
+                await unlocked.MarkMigratedAsync(s.Doc.ProjectId, removed, CancellationToken.None).ConfigureAwait(true);
+                await tx.CommitAsync().ConfigureAwait(true);
+            }).ConfigureAwait(true);
+
+            Assert.Null(await ProjectJsonAsync(s).ConfigureAwait(true));
+            Assert.True(await ResultsStaleAsync(db, s).ConfigureAwait(true));
+            Assert.Equal(1, await SheetMarksAsync(db, [s.Doc.DocumentId]).ConfigureAwait(true));
+        }
+        finally
+        {
+            await SupersedeRunsAsync(db, s).ConfigureAwait(true);
+        }
     }
 
     private async Task BeginAsync(Scenario s, VersionMigrationPlan plan)

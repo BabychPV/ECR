@@ -41,7 +41,7 @@ public sealed class FlertCompositionTests
 
     /// <summary>
     /// ✎ fx-shadow-stream-binding (live b64): FG-методології читали <c>DOCVALUE("HSE400", t, "F_Density20")</c> — ключ рядка шаблону,
-    /// а читач HSE400 (і перевірка виразу) знає лише імена показників (Hse400CompositionMapping: <c>Density20</c>), тож кожен
+    /// а читач HSE400 (і перевірка виразу) знає лише імена показників (SourceDocumentCompositionMapping: <c>Density20</c>), тож кожен
     /// FG-рядок відхилявся hse400_composition_missing. Кожне DOCVALUE згенерованих скриптів — ім'я, яке справжнє відображення дає
     /// для рядка <c>F_&lt;X&gt;</c> шаблону.
     /// </summary>

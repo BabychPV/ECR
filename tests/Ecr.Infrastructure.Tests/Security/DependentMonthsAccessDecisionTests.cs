@@ -178,12 +178,29 @@ public sealed class DependentMonthsAccessDecisionTests(SqlServerFixture sql) : I
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "B79")]
-    public async Task Інтеграція_пише_а_симуляція_бачить_SimulationReadOnly_а_не_місяці()
+    public async Task Integration_keeps_the_rule_of_an_approved_month_and_a_simulation_sees_SimulationReadOnly()
     {
         var w = await ArrangeAsync();
         await StateAsync(w, Jan, DocumentStatus.Approved);
         var own = Writer(w);
-        var integration = new AccessProfile
+        var integration = IntegrationOf(own);
+        var simulation = new AccessBuilder { UserId = w.UserId }
+            .Grant(ResourceKind.Project, w.Doc.ProjectId, GrantLevel.Write)
+            .Build(simulation: true, simulatedFor: 42);
+
+        var byIntegration = await BatchAsync(w, integration, w.Cell(w.Fuel));
+        var bySimulation = await BatchAsync(w, simulation, w.Cell(w.Fuel));
+        var byUser = await BatchAsync(w, own, w.Cell(w.Fuel));
+
+        Assert.Equal(EditDenyReason.DependentMonthsLocked, byIntegration[w.Cell(w.Fuel)].Reason);
+        Assert.Equal(new[] { Jan }, byIntegration[w.Cell(w.Fuel)].BlockingMonths);
+        Assert.Equal(EditDenyReason.SimulationReadOnly, bySimulation[w.Cell(w.Fuel)].Reason);
+        Assert.Null(bySimulation[w.Cell(w.Fuel)].BlockingMonths);
+        Assert.Equal(EditDenyReason.DependentMonthsLocked, byUser[w.Cell(w.Fuel)].Reason);
+    }
+
+    private static AccessProfile IntegrationOf(AccessProfile own)
+        => new()
         {
             OwnerScopedProjectIds = new HashSet<int>(),
             CacheKey = own.CacheKey + "|integration-job",
@@ -195,18 +212,36 @@ public sealed class DependentMonthsAccessDecisionTests(SqlServerFixture sql) : I
             RoleIds = own.RoleIds,
             IsIntegrationWriter = true,
         };
-        var simulation = new AccessBuilder { UserId = w.UserId }
-            .Grant(ResourceKind.Project, w.Doc.ProjectId, GrantLevel.Write)
-            .Build(simulation: true, simulatedFor: 42);
 
-        var byIntegration = await BatchAsync(w, integration, w.Cell(w.Fuel));
-        var bySimulation = await BatchAsync(w, simulation, w.Cell(w.Fuel));
-        var byUser = await BatchAsync(w, own, w.Cell(w.Fuel));
+    /// <summary>
+    /// A shared value that a formula of another sheet reads: the approved month of THAT sheet shows a number made from it, so
+    /// an integration doesn't change it either. A column nobody reads stays open.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-integration-approved-month")]
+    public async Task Integration_keeps_the_shared_value_an_approved_month_of_another_sheet_reads()
+    {
+        var w = await ArrangeAsync(readerOnOtherSheet: true);
+        int reader;
+        await using (var db = w.Builder.CreateContext())
+        {
+            reader = await db.FormulaDefs.Where(f => f.Id == w.FormulaId)
+                .Join(db.TableDefs, f => f.TableDefId, t => t.Id, (f, t) => t.SheetDefId).SingleAsync();
+            var state = new ApprovalState(w.Doc.DocumentId, reader, Jan);
+            state.Submit(w.UserId, Now.AddDays(-2));
+            state.Approve(w.UserId, Now.AddDays(-1));
+            db.ApprovalStates.Add(state);
+            await db.SaveChangesAsync();
+        }
 
-        Assert.True(byIntegration[w.Cell(w.Fuel)].IsAllowed);
-        Assert.Equal(EditDenyReason.SimulationReadOnly, bySimulation[w.Cell(w.Fuel)].Reason);
-        Assert.Null(bySimulation[w.Cell(w.Fuel)].BlockingMonths);
-        Assert.Equal(EditDenyReason.DependentMonthsLocked, byUser[w.Cell(w.Fuel)].Reason);
+        var free = w.Cell(w.Doc.ColumnDefIds[2]);
+        var decisions = await BatchAsync(w, IntegrationOf(Writer(w)), w.Cell(w.Fuel), free);
+
+        Assert.Equal(EditDenyReason.DependentMonthsLocked, decisions[w.Cell(w.Fuel)].Reason);
+        Assert.Equal(new[] { Jan }, decisions[w.Cell(w.Fuel)].BlockingMonths);
+        Assert.True(decisions[free].IsAllowed);
     }
 
     [Fact]

@@ -112,6 +112,65 @@ public sealed class EditReaderCheckSqlTests(SqlServerFixture sql, ITestOutputHel
         Assert.Equal(WholeYear, await QueuedAsync(s, yearLayout: true, db));
     }
 
+    /// <summary>
+    /// fx-silent-limits-recalc: the reader is the last of 501 published versions bound to the table, or the edited column is the
+    /// last of 20 001 fields of a script. Both were cut without a word (500 versions, 20 000 fields): the other months of the
+    /// year were not queued and kept the old number.
+    /// </summary>
+    [Theory]
+    [InlineData(500, 0)]
+    [InlineData(0, 20_000)]
+    public async Task A_reader_beyond_the_old_limits_wakes_the_year(int olderVersions, int otherFields)
+    {
+        var s = await ArrangeAsync();
+        var version = 0;
+        var tag = "ERL" + Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
+        try
+        {
+            // Older versions bound to the same column; each has recorded that it reads nothing of the table.
+            await ExecuteAsync(
+                $"""
+                INSERT INTO calc.Methodology (Code, NameL10n)
+                SELECT TOP ({olderVersions}) CONCAT(N'{tag}_', ROW_NUMBER() OVER (ORDER BY (SELECT NULL))), CONCAT(NCHAR(123), N'"en":"m"', NCHAR(125))
+                  FROM sys.all_columns;
+                INSERT INTO calc.MethodologyVersion
+                       (MethodologyId, Version, Level, Status, CreatedAt, CreatedByUserId, Engine, PublishedAt, EffectiveFrom, ChangeReason)
+                SELECT m.Id, N'1.0', 1, {(int)TemplateVersionStatus.Published}, SYSUTCDATETIME(), 1, {(int)MethodologyEngine.Script},
+                       SYSUTCDATETIME(), '2026-01-01', N'limit' FROM calc.Methodology AS m WHERE m.Code LIKE N'{tag}%';
+                INSERT INTO calc.MethodologyReadField (MethodologyVersionId, FieldCode, OtherMonths)
+                SELECT v.Id, N'', 0 FROM calc.MethodologyVersion AS v JOIN calc.Methodology AS m ON m.Id = v.MethodologyId WHERE m.Code LIKE N'{tag}%';
+                INSERT INTO cfg.CalculationBinding (TableDefId, ColumnDefId, MethodologyId, OutputCode, MatchJson, IsActive)
+                SELECT {s.Doc.TableDefId}, @id, m.Id, N'E', CONCAT(NCHAR(123), NCHAR(125)), 1 FROM calc.Methodology AS m WHERE m.Code LIKE N'{tag}%';
+                """,
+                s.Doc.ColumnDefIds[^1]);
+            Assert.Equal(OnlyEdited, await QueuedAsync(s, yearLayout: true));
+
+            version = await BindAsync(s, s.Doc.TableDefId, s.Doc.ColumnDefIds[^1], Reader.ScriptReads);
+            await ExecuteAsync(
+                $"""
+                INSERT INTO calc.MethodologyReadField (MethodologyVersionId, FieldCode, OtherMonths)
+                SELECT TOP ({otherFields}) @id, CONCAT(N'A_', ROW_NUMBER() OVER (ORDER BY (SELECT NULL))), 0
+                  FROM sys.all_columns AS a CROSS JOIN sys.all_columns AS b
+                """,
+                version);
+
+            Assert.Equal(WholeYear, await QueuedAsync(s, yearLayout: true));
+        }
+        finally
+        {
+            await ExecuteAsync(
+                $"""
+                DELETE b FROM cfg.CalculationBinding AS b JOIN calc.Methodology AS m ON m.Id = b.MethodologyId WHERE m.Code LIKE N'{tag}%';
+                DELETE f FROM calc.MethodologyReadField AS f JOIN calc.MethodologyVersion AS v ON v.Id = f.MethodologyVersionId
+                       JOIN calc.Methodology AS m ON m.Id = v.MethodologyId WHERE m.Code LIKE N'{tag}%';
+                DELETE v FROM calc.MethodologyVersion AS v JOIN calc.Methodology AS m ON m.Id = v.MethodologyId WHERE m.Code LIKE N'{tag}%';
+                DELETE FROM calc.Methodology WHERE Code LIKE N'{tag}%';
+                DELETE FROM calc.MethodologyReadField WHERE MethodologyVersionId = @id AND FieldCode LIKE N'A[_]%';
+                """,
+                version);
+        }
+    }
+
     /// <summary>AC-P (c): the reader check next to 1 and next to 20 documents: one seek per period key of the year.</summary>
     /// <remarks>
     /// Not "equal to the page": a seek of an empty range that lands on the end of an index page reads on into the next ones,

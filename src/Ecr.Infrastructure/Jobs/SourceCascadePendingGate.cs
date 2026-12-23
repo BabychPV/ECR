@@ -63,6 +63,12 @@ namespace Ecr.Infrastructure.Jobs;
 /// ⚠ Затвердження джерела за <c>ApprovedOnly</c> ставить задачу впливу ПІСЛЯ свого коміту (<c>SourceApprovalChangeTrigger</c>)
 /// — між комітом і постановкою (мілісекунди) ворота її не бачать.
 /// </para>
+/// <para>
+/// The job of the project that will queue the recalculation of opened or migrated months (<see cref="ProjectMonthsJobs"/>) holds
+/// the documents it names, and the consumers of these documents, exactly as their own jobs would: it is read by the same statement,
+/// so there is no gap when it hands over to them. The recalculation of a whole project after a migration (<c>project{id}-migrate-recalc</c>)
+/// is read the same way: it holds every document of the project until it has queued their jobs.
+/// </para>
 /// </remarks>
 /// <param name="db">Контекст (запит іде в його підключенні й транзакції обробника).</param>
 /// <param name="gateCache">Знімок активних зв'язок хука джерела; <c>null</c> — ланок джерел не перевіряти (тести).</param>
@@ -83,7 +89,8 @@ public sealed class SourceCascadePendingGate(
     // формул документа — будь-яка ціль (каскад, залежні, натискання, -auto, -dependents-approved, прохід читача, задача формул
     // людини -formula-u{id}) і без цілі (постановка без цілі в Quartz): кожна з них переписує обчислені числа і будить читачів
     // в інших періодах року (якір із річними підсумками, [Period:#k]). `R` — перерахунок, `F` — формули.
-    private const string CascadeSql = """
+    // Kind M: the job of the project that will queue the document (ProjectMonthsJobs); it holds the year like the job of the document.
+    private static readonly string CascadeSql = """
         /* ecr:f5-cascade-gate */
         SELECT CASE WHEN q.JobCode = @formulaCode OR e.Tk LIKE @formulaLike THEN N'F' ELSE N'R' END AS Kind,
                e.Tk AS TargetKey, q.[State] AS State, q.Payload AS Payload,
@@ -94,7 +101,16 @@ public sealed class SourceCascadePendingGate(
         """ + "\n" + EffectiveTarget + "\n" + """
          WHERE q.DocumentId = @doc AND q.DocumentId IS NOT NULL AND q.[State] IN ('Queued', 'Running')
            AND (q.JobCode IN (@recalcCode, @formulaCode) OR e.Tk LIKE @recalcLike OR e.Tk LIKE @formulaLike)
-        """;
+        UNION ALL
+        SELECT N'M', months.TargetKey, months.[State], NULL, NULL, NULL, NULL, NULL, @doc, months.PeriodKey / 100
+          FROM (
+        """ + "\n" + ProjectMonthsJobs.LiveMonthsOfDocumentSql + "\n" + """
+               ) AS months
+         WHERE months.PeriodKey / 100 = @period / 100
+        UNION ALL
+        SELECT N'M', migrated.TargetKey, migrated.[State], NULL, NULL, NULL, NULL, NULL, @doc, @period / 100
+          FROM (
+        """ + "\n" + ProjectMonthsJobs.LiveMigratedProjectSql + "\n) AS migrated";
 
     // ⛔ Огляд b9: ціль у черзі в базі — `{тип задачі}~{ціль}` (DbBackgroundJobScheduler.TargetKeyOf).
     private static readonly string AnyRecalcLike = DbBackgroundJobScheduler.TargetKeyOf<IRecalculationJob>("doc") + "%";
@@ -169,6 +185,10 @@ public sealed class SourceCascadePendingGate(
             "IX_JobProgress_State_UpdatedAt",
             "q.[State] IN ('Queued', 'Running') AND q.TargetKey IS NULL AND q.Lane IS NULL AND e.Tk IS NOT NULL")
         + "\nUNION ALL\n" + DocumentLinksSql
+
+        // Kind P: keys of live project jobs (JobId in the payload column); their payload is read only when the consumer has sources.
+        + "\nUNION ALL\nSELECT N'P', keys.TargetKey, keys.[State], keys.JobId, NULL, NULL, NULL, NULL, NULL, NULL\n  FROM (\n"
+        + ProjectMonthsJobs.LiveKeysSql + "\n) AS keys WHERE @t IS NOT NULL"
         + "\nUNION ALL\nSELECT N'T', NULL, NULL, NULL, @t, CAST(@kind AS int), NULL, NULL, NULL, NULL;";
 
     /// <inheritdoc />
@@ -200,7 +220,7 @@ public sealed class SourceCascadePendingGate(
         // ✎ b11 (огляд координатора 24.11): причина — для тексту відмови. Каскад залежних документа (`-dependents…`) —
         // це каскад від зміни джерела (D-567); будь-яка інша власна задача (натискання, -auto, прохід читача, формули,
         // SHEETNAME) — власний перерахунок документа.
-        var own = rows.Where(r => r.Kind is "R" or "F" && HoldsYear(r, documentPrefix, year)).ToList();
+        var own = rows.Where(r => r.Kind == "M" || (r.Kind is "R" or "F" && HoldsYear(r, documentPrefix, year))).ToList();
         if (own.Count > 0)
         {
             return own.Exists(r => IsDependentsCascade(r, documentPrefix))
@@ -241,13 +261,23 @@ public sealed class SourceCascadePendingGate(
                 ? r.SourceTemplateId is { } t && templates.Contains(t)
                 : r.Kind == "S" && SourceChangeReachesTemplates(upstream, templates, r))
             .ToList();
-        if (candidates.Count == 0)
+        List<string> projectJobs = templates.Count == 0 ? [] : [.. rows.Where(r => r.Kind == "P").Select(r => r.Payload!)];
+        if (candidates.Count == 0 && projectJobs.Count == 0)
         {
             return CascadePendingReason.None;
         }
 
         var sources = await ActualSourcesAsync(upstream, templates, consumer, year, ConsumerProjectAsync, ct).ConfigureAwait(false);
-        return candidates.Exists(r => ResolvedPends(upstream, sources, r)) ? CascadePendingReason.SourceCascade : CascadePendingReason.None;
+        if (candidates.Exists(r => ResolvedPends(upstream, sources, r)))
+        {
+            return CascadePendingReason.SourceCascade;
+        }
+
+        // A source that a job of its project will queue: the same as a live job of the source document.
+        return projectJobs.Count > 0 && sources.Count > 0
+               && await ProjectMonthsJobs.NameAnyAsync(db, projectJobs, [.. sources.Select(s => (s.DocumentId, s.Year))], ct).ConfigureAwait(false)
+            ? CascadePendingReason.SourceCascade
+            : CascadePendingReason.None;
     }
 
     /// <summary>

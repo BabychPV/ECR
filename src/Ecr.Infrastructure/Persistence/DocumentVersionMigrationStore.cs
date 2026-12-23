@@ -2382,7 +2382,7 @@ public sealed partial class DocumentVersionMigrationStore(
         -- A row that was already deleted (the UPDATE touches it again, e.g. on a resumed migration) is not journalled twice.
         -- Only a row the current run has a result of: a removed row never holds a value (the plan refuses, dataLoss), and an
         -- empty row nobody calculated has no number of its own (coordinator decision, #1449). A formula may still count it: its
-        -- month is queued without a mark, see removedRowMonths below. A result without TableInstanceId was
+        -- month is marked as a whole and queued, see removedRowMonths below. A result without TableInstanceId was
         -- recorded before D-401. Seeks on IX_CalculationResult_DocRun down to the table instance, not a read of the document.
         -- The table is the one of the target version (when it has one): the submit gate asks about the current version.
         INSERT aud.RowChange (ChangedAt, DocumentId, PeriodKey, TableInstanceId, TableDefId, TableRowId, RowKey,

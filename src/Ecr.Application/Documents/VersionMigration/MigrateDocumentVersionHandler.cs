@@ -330,7 +330,11 @@ public sealed class MigrateDocumentVersionHandler(
 
     // fx-binding-change-marks-months: a submitted or approved sheet whose bindings differ counts as touched. `null` (direct constructor in
     // tests) - bindings are not compared.
-    ICalculationBindingStore? bindings = null)
+    ICalculationBindingStore? bindings = null,
+
+    // The mark "out of date" of the months the migration queues, in its own transaction. `null` (direct constructor in tests) -
+    // nothing is marked beyond the row journal.
+    IUnlockedMonthRecalculation? unlocked = null)
 {
     private readonly bool _fromMonthEnabled = migrationOptions?.FromMonthEnabled ?? false;
 
@@ -1296,11 +1300,17 @@ public sealed class MigrateDocumentVersionHandler(
 
             await store.CompleteAsync(projectId, target.Id, plan, onStep, BeforeCellsAsync, innerCt).ConfigureAwait(false);
 
-            // An empty removed row is not journalled (nothing is marked as out of date), but a formula may count it: its month is
-            // queued together with the journalled ones.
+            // An empty removed row is not journalled, but a formula may count it: its month is queued together with the journalled ones.
             rowChanges = migrationStart is { } start
                 ? [.. (await store.ListRowChangesAsync(projectId, start.StartedAt, innerCt).ConfigureAwait(false)).Union(start.RemovedRowMonths)]
                 : [];
+
+            // The jobs are queued after the commit and may fail for good: until then the months below must not look up to date. The
+            // project job (a formula changed) recalculates every month, otherwise only the months with changed rows are queued.
+            if (unlocked is not null && (formulaTables > 0 || rowChanges.Count > 0))
+            {
+                await unlocked.MarkMigratedAsync(projectId, formulaTables > 0 ? null : rowChanges, innerCt).ConfigureAwait(false);
+            }
         }, ct).ConfigureAwait(false);
 
         // ⛔ Профіль у кеші не бачить зміни грантів, яка не рухає відбиток груп
@@ -1340,7 +1350,7 @@ public sealed class MigrateDocumentVersionHandler(
             // fx-migration-rowchange-audit: rows changed without a formula change - the numbers of these documents may differ,
             // so they are queued. The project job above covers the rows too: never both.
             await MigrationRecalculation
-                .EnqueueRowChangesAsync(calculation, log, projectId, rowChanges, CancellationToken.None)
+                .EnqueueRowChangesAsync(jobs, calculation, log, projectId, rowChanges, CancellationToken.None)
                 .ConfigureAwait(false);
         }
 
@@ -1527,7 +1537,8 @@ public sealed class MigrateDocumentVersionHandler(
     /// не січня зсувається на січень цього року (рішення людини 30.10) - попередження.
     /// </summary>
     private async Task<RangeInfo> ResolveRangeAsync(
-        int projectId, TemplateVersion target, TemplateVersionSnapshot from, TemplateVersionSnapshot to, CancellationToken ct)
+        int projectId, TemplateVersion source, TemplateVersion target, TemplateVersionSnapshot from, TemplateVersionSnapshot to,
+        CancellationToken ct)
     {
         if (target.Status != TemplateVersionStatus.Published)
         {
@@ -1564,8 +1575,12 @@ public sealed class MigrateDocumentVersionHandler(
             throw RangeError("err.ECR-SCHM-0422.migrateFromMonthInvalid", $"Period {requested} does not belong to project {projectId}.", ("periodKey", requested));
         }
 
-        var hasMonths = from.Sheets.Concat(to.Sheets).SelectMany(s => s.Tables)
-            .Any(t => !t.IsDeleted && t.LayoutKind == TableLayoutKind.MonthsInColumns);
+        // A version of the year layout keeps one copy of EVERY table for the year, also with no "months in columns" table: split
+        // between two versions, the values in the anchor month and the approvals of the later months would not see each other.
+        var hasMonths = source.Layout == TemplateLayout.YearWithMonthColumns
+                        || target.Layout == TemplateLayout.YearWithMonthColumns
+                        || from.Sheets.Concat(to.Sheets).SelectMany(s => s.Tables)
+                            .Any(t => !t.IsDeleted && t.LayoutKind == TableLayoutKind.MonthsInColumns);
         var (effective, shifted) = Ecr.Domain.ValueObjects.ProjectVersionTimeline.EffectiveFrom(requested, hasMonths);
 
         // Січень року X міг бути до початку проєкту: беремо перший наявний період не раніше за нього.
@@ -1719,7 +1734,7 @@ public sealed class MigrateDocumentVersionHandler(
         var from = await metadata.GetAsync(sourceVersionId, ct).ConfigureAwait(false);
         var to = await metadata.GetAsync(target.Id, ct).ConfigureAwait(false);
         EnsureRangeAllowed();   // також для фонової задачі: прапор могли вимкнути між постановкою і стартом
-        var range = await ResolveRangeAsync(projectId, target, from, to, ct).ConfigureAwait(false);
+        var range = await ResolveRangeAsync(projectId, source, target, from, to, ct).ConfigureAwait(false);
         var scope = await store.ReadScopeAsync(projectId, range.FromPeriodKey, ct).ConfigureAwait(false);
 
         // Без мап нових читань немає: шлях і кількість запитів як до мап Lookup.

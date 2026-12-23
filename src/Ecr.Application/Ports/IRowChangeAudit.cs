@@ -16,6 +16,11 @@ public enum RowChangeAction : byte
 }
 
 /// <summary>Запис журналу рядків (<c>aud.RowChange</c>).</summary>
+/// <remarks>
+/// An entry without a row (<c>TableRowId = 0</c>, empty <c>RowKey</c>, action <see cref="RowChangeAction.Restored"/>) is written only by
+/// <see cref="IUnlockedMonthRecalculation"/>: the version of the whole sheet changed after its last calculation, so its results are
+/// out of date. The sheet log shows it as <see cref="Audit.SheetActivityKinds.ResultsOutOfDate"/>.
+/// </remarks>
 /// <param name="ChangedAt">Момент у UTC — партиційний ключ.</param>
 /// <param name="DocumentId">Документ.</param>
 /// <param name="PeriodKey">Звітний період екземпляра таблиці.</param>

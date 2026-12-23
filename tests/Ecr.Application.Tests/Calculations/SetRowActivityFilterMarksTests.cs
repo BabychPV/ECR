@@ -50,7 +50,8 @@ public sealed class SetRowActivityFilterMarksTests
             .Returns(call => call.ArgAt<IReadOnlyCollection<long>>(0).Distinct()
                 .ToDictionary(id => id, id => (PeriodState?)(call.ArgAt<int>(1) == Closed ? PeriodState.Closed : PeriodState.Open)));
         _trigger.RequestSourceCascadeAsync(
-                Arg.Any<long>(), Arg.Any<int>(), Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
+                Arg.Any<long>(), Arg.Any<int>(), Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<int>(), Arg.Any<CascadeOrigins>(),
+                Arg.Any<CancellationToken>())
             .Returns(call =>
             {
                 int[] periods = [.. call.ArgAt<IReadOnlyCollection<int>>(2).Order()];
@@ -110,7 +111,8 @@ public sealed class SetRowActivityFilterMarksTests
         await SaveAsync(null, "STATUS:Running", MethodologyEngine.Formulas, request.Token);
 
         await _trigger.Received(1).RequestSourceCascadeAsync(
-            100, 2026, Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<int>(), Arg.Is<CancellationToken>(token => !token.CanBeCanceled));
+            100, 2026, Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<int>(), CascadeOrigins.SettingsChanged,
+            Arg.Is<CancellationToken>(token => !token.CanBeCanceled));
     }
 
     /// <summary>Control: a script chooses its rows itself, so the change is recorded and no month is queued.</summary>

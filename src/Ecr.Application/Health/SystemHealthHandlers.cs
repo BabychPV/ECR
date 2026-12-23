@@ -184,38 +184,37 @@ public sealed record SystemFactsResponse(
     SystemFactsCalculationsDto Calculations);
 
 /// <summary>Прапори розрахунків цього процесу (B105).</summary>
-/// <param name="Hse400SourceState">
-/// B80 (N1): стан-ворота джерела HSE400 — <c>any</c> або <c>approvedOnly</c>; <c>null</c> — джерела немає.
+/// <param name="SourceDocuments">
+/// One item per source template that a formula or methodology reads, ordered by template code; empty when nothing is read.
 /// </param>
-/// <param name="Hse400ApprovedMonths">
-/// B80: затверджених місяців обраного документа HSE400 поточного року (0–12); <c>null</c> — зв'язки або документа
-/// поточного року немає.
-/// </param>
-/// <param name="Hse400SourceWarning">
-/// B80: <c>true</c> — документ HSE400 поточного року є і зв'язка або ще на <c>any</c> (Land читає й незатверджене), або
-/// на <c>approvedOnly</c>, а місяць із введеними даними не затверджений (Land цього місяця без складу).
-/// </param>
-public sealed record SystemFactsCalculationsDto(
-    string? Hse400SourceState = null,
-    int? Hse400ApprovedMonths = null,
-    bool Hse400SourceWarning = false)
+public sealed record SystemFactsCalculationsDto(IReadOnlyList<SystemFactsSourceDocumentDto> SourceDocuments)
 {
-    /// <summary>Факти джерела HSE400 зі знімка.</summary>
-    /// <param name="snapshot">Знімок.</param>
+    /// <summary>Source document facts of the snapshot.</summary>
+    /// <param name="snapshot">The snapshot.</param>
     public static SystemFactsCalculationsDto Of(SystemHealthSnapshot snapshot)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
-        if (snapshot.Hse400Source is not { } facts)
-        {
-            return new SystemFactsCalculationsDto();
-        }
 
         return new SystemFactsCalculationsDto(
-            facts.ApprovedOnly ? "approvedOnly" : "any",
-            facts.ApprovedMonths,
-            facts.ApprovedMonths is not null && (!facts.ApprovedOnly || facts.UnapprovedMonthWithData));
+        [
+            .. snapshot.SourceDocuments.Select(facts => new SystemFactsSourceDocumentDto(
+                facts.TemplateCode,
+                facts.ApprovedOnly ? "approvedOnly" : "any",
+                facts.ApprovedMonths,
+                facts.ApprovedMonths is not null && (!facts.ApprovedOnly || facts.UnapprovedMonthWithData))),
+        ]);
     }
 }
+
+/// <summary>State of one source template in the current year.</summary>
+/// <param name="TemplateCode">Code of the source template.</param>
+/// <param name="State">Gate of the source: `any` or `approvedOnly`.</param>
+/// <param name="ApprovedMonths">Approved months of the chosen source document (0-12); `null` - no document this year.</param>
+/// <param name="Warning">
+/// `true` - the document exists and either the gate is still `any`, or it is `approvedOnly` and a month with entered data is
+/// not approved.
+/// </param>
+public sealed record SystemFactsSourceDocumentDto(string TemplateCode, string State, int? ApprovedMonths, bool Warning);
 
 /// <summary>Лічильники черги фонових задач.</summary>
 /// <param name="Running">Виконуються зараз.</param>

@@ -6345,6 +6345,13 @@
               "string"
             ]
           },
+          "theirParts": {
+            "description": "The stored values divided between permits (A, B, …; `null` - not entered), when they are what differs; otherwise `null`.",
+            "type": [
+              "null",
+              "array"
+            ]
+          },
           "theirUser": {
             "description": "Відображуване ім'я автора останньої зміни. Правка в сітці (`UserEdit`)\nта імпорт книги Excel (`Import`, `ImportOverwrite`) — ім'я людини,\nяка їх зробила; `system` — зміна не людини (перерахунок, інтеграція,\nміграція); `null` — автор невідомий. Ніколи не логін і не SID\n(R-A2, D-86).",
             "type": [
@@ -6939,6 +6946,13 @@
                 "$ref": "#/components/schemas/ExpectedCellValue",
                 "description": "The month value the user saw, as in `PATCH …/cells`: the sum of the parts replaces it."
               }
+            ]
+          },
+          "expectedParts": {
+            "description": "The part values the user saw (A, B, …; `null` — not entered). Other stored parts are\n            `409 ECR-CELL-0409`, and so is a request without this field, unless the parts are stored already.",
+            "type": [
+              "null",
+              "array"
             ]
           },
           "parts": {
@@ -17895,6 +17909,13 @@
       "ImportOverwriteRow": {
         "description": "Рядок книги, для якого людина свідомо перезаписує чужу правку, зроблену\nпісля експорту (AN-114, D-338).",
         "properties": {
+          "columnCode": {
+            "description": "fx-import-split-month: the mark is about ONE cell whose value is divided between permits (`ImportPreview.SplitCells`):\nreplace it together with its parts. `null` — the mark of a row changed after the export, which never touches a divided cell.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "rowKey": {
             "description": "Рядок (як `rowKey` відмови-конфлікту перегляду).",
             "type": "string"
@@ -17964,6 +17985,16 @@
               "$ref": "#/components/schemas/ImportRejection"
             },
             "type": "array"
+          },
+          "splitCells": {
+            "description": "fx-import-split-month: cells divided between permits that the workbook would write: over the parts already entered, or with one\nnumber for a month, quarter or year two permits share. They are in neither\nChanges nor Overwritable: without the person's mark the import does not write them.\n`null` — there are none.",
+            "items": {
+              "$ref": "#/components/schemas/ImportSplitCell"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
           },
           "warnings": {
             "description": "✎ AN-118 (R1-02). Ключі попереджень про книгу загалом (каталог D-95), які\nне забороняють застосування, але людина має їх бачити до нього:\n`import.outdatedWorkbook` — книгу вивантажено до того, як карта почала\nнести версії рядків і відбитки комірок, тож значення, яких у ній не\nчіпали, можуть повернути новіші чужі. `null` — попереджень немає.",
@@ -18201,6 +18232,151 @@
           "Warning",
           "Error"
         ]
+      },
+      "ImportSplitCell": {
+        "description": "A cell of the workbook over a value divided between permits (fx-import-split-month).",
+        "properties": {
+          "canReplace": {
+            "description": "`true` — the person may mark the cell, and its value goes with the parts. `false` — the workbook has one number, which\n        does not say which permit it belongs to: a part for each permit is entered in the split window.",
+            "type": "boolean"
+          },
+          "columnCode": {
+            "description": "Column.",
+            "type": "string"
+          },
+          "excelCell": {
+            "description": "Address of the cell in the workbook: rows that people added have no name of their own.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "newValue": {
+            "description": "The value from the workbook; `null` — the cell is empty there."
+          },
+          "oldValue": {
+            "description": "The stored value, the sum of the parts."
+          },
+          "parts": {
+            "description": "The parts stored now, in date order.",
+            "items": {
+              "$ref": "#/components/schemas/ImportSplitPart"
+            },
+            "type": "array"
+          },
+          "partsHidden": {
+            "default": false,
+            "description": "The person may not see the permits of this table: Parts is empty and the cell can't be marked; somebody who\nsees the permits has to decide.",
+            "type": "boolean"
+          },
+          "rowKey": {
+            "description": "Row.",
+            "type": "string"
+          },
+          "sheetCopyId": {
+            "description": "Sheet copy, for the split window; `null` — a sheet without copies.",
+            "format": "int64",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "sheetNameL10n": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/LocalizedText",
+                "description": "Name of the sheet copy; `null` — a sheet without copies."
+              }
+            ]
+          },
+          "tableCode": {
+            "description": "Table.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "tableDefId": {
+            "default": 0,
+            "description": "Table, for the split window.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "tableInstanceId": {
+            "description": "Instance of the table; goes back in the mark.",
+            "format": "int64",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "tableNameL10n": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/LocalizedText",
+                "description": "Name of the table."
+              }
+            ]
+          }
+        },
+        "required": [
+          "rowKey",
+          "columnCode",
+          "oldValue",
+          "newValue",
+          "canReplace",
+          "parts"
+        ],
+        "type": "object"
+      },
+      "ImportSplitPart": {
+        "description": "One part of a divided value.",
+        "properties": {
+          "dayFrom": {
+            "description": "First day.",
+            "format": "date",
+            "type": "string"
+          },
+          "dayTo": {
+            "description": "Last day (inclusive).",
+            "format": "date",
+            "type": "string"
+          },
+          "partNo": {
+            "description": "1 = part A, 2 = part B, … in date order.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "permit": {
+            "description": "The permit as people know it; `null` — its record is gone.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "value": {
+            "description": "The value; `null` — not entered yet.",
+            "format": "decimal",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "partNo",
+          "permit",
+          "dayFrom",
+          "dayTo",
+          "value"
+        ],
+        "type": "object"
       },
       "ImportStats": {
         "description": "Counters of a parse.",
@@ -23851,6 +24027,13 @@
               }
             ]
           },
+          "expectedParts": {
+            "description": "Only when a cell is cleared: the values divided between permits that the user saw in it (A, B, …; `null` - not entered;\nan empty list - none). Clearing removes them, so other stored ones are `409 ECR-CELL-0409`, and so is a request without\nthis field if there are any.",
+            "type": [
+              "null",
+              "array"
+            ]
+          },
           "isEmpty": {
             "default": false,
             "description": "Явна порожнеча.",
@@ -25871,6 +26054,16 @@
       "PermitPreviewWarningDto": {
         "description": "Попередження перегляду.",
         "properties": {
+          "args": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Values of the catalogue text of the case (how many cells, which months); `null` — it has none.",
+            "type": [
+              "null",
+              "object"
+            ]
+          },
           "code": {
             "description": "Стабільний код.",
             "type": "string"
@@ -42680,27 +42873,17 @@
       "SystemFactsCalculationsDto": {
         "description": "Прапори розрахунків цього процесу (B105).",
         "properties": {
-          "hse400ApprovedMonths": {
-            "description": "B80: затверджених місяців обраного документа HSE400 поточного року (0–12); `null` — зв'язки або документа\nпоточного року немає.",
-            "format": "int32",
-            "type": [
-              "null",
-              "integer"
-            ]
-          },
-          "hse400SourceState": {
-            "description": "B80 (N1): стан-ворота джерела HSE400 — `any` або `approvedOnly`; `null` — джерела немає.",
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "hse400SourceWarning": {
-            "default": false,
-            "description": "B80: `true` — документ HSE400 поточного року є і зв'язка або ще на `any` (Land читає й незатверджене), або\nна `approvedOnly`, а місяць із введеними даними не затверджений (Land цього місяця без складу).",
-            "type": "boolean"
+          "sourceDocuments": {
+            "description": "One item per source template that a formula or methodology reads, ordered by template code; empty when nothing is read.",
+            "items": {
+              "$ref": "#/components/schemas/SystemFactsSourceDocumentDto"
+            },
+            "type": "array"
           }
         },
+        "required": [
+          "sourceDocuments"
+        ],
         "type": "object"
       },
       "SystemFactsDbDto": {
@@ -42822,6 +43005,38 @@
           "db",
           "about",
           "calculations"
+        ],
+        "type": "object"
+      },
+      "SystemFactsSourceDocumentDto": {
+        "description": "State of one source template in the current year.",
+        "properties": {
+          "approvedMonths": {
+            "description": "Approved months of the chosen source document (0-12); `null` - no document this year.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "state": {
+            "description": "Gate of the source: `any` or `approvedOnly`.",
+            "type": "string"
+          },
+          "templateCode": {
+            "description": "Code of the source template.",
+            "type": "string"
+          },
+          "warning": {
+            "description": "`true` - the document exists and either the gate is still `any`, or it is `approvedOnly` and a month with entered data is\nnot approved.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "templateCode",
+          "state",
+          "approvedMonths",
+          "warning"
         ],
         "type": "object"
       },
@@ -49151,6 +49366,13 @@
           "fromState": {
             "description": "Стан до дії (`DocumentStatus`).",
             "type": "string"
+          },
+          "olderOmitted": {
+            "description": "Only `year=true`, on the last (oldest) event of an answer that was cut: `true` - the year has older events that did not\nfit; `null` - nothing is missing. The client asks for a month by itself only then.",
+            "type": [
+              "null",
+              "boolean"
+            ]
           },
           "periodKey": {
             "description": "✎ LAND-YEAR L6: лише `year=true` — період (місяць року) події; `null` — відповідь одного періоду.",

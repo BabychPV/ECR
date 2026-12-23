@@ -207,6 +207,50 @@ public sealed partial class DocumentVersionMigrationTests
         Assert.Equal((202601, s.TargetVersionId), (only.FromPeriodKey, only.TemplateVersionId));
     }
 
+    /// <summary>
+    /// fx-integration-approved-month: a year sheet is one copy for the year also when its version has no "months in columns" table
+    /// (rule b14). A move from the middle of the year split it: its shared values lay in the anchor month of the old version, its
+    /// later months and their approvals in the new one, so neither side saw the approvals of the other.
+    /// </summary>
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "RPT-STABLE")]
+    public async Task A_year_sheet_without_month_columns_moves_as_a_whole_year(bool yearSource, bool yearTarget)
+    {
+        var s = await ArrangeAsync(Target.AddsC4Only, periodKey: 202601).ConfigureAwait(true);
+        var builder = new TestDocumentBuilder(sql.ConnectionString);
+        await builder.AddPeriodAsync(s.Doc, new PeriodKey(202512)).ConfigureAwait(true);
+        await AddMonthsAsync(s, 202602, 202603).ConfigureAwait(true);
+        await using (var db = builder.CreateContext())
+        {
+            var source = await db.TableDefs.Where(t => t.Id == s.Doc.TableDefId)
+                .Join(db.SheetDefs, t => t.SheetDefId, h => h.Id, (_, h) => h.TemplateVersionId).SingleAsync().ConfigureAwait(true);
+            var target = s.TargetVersionId;
+            var year = (byte)TemplateLayout.YearWithMonthColumns;
+            await db.Database.ExecuteSqlAsync(
+                $"UPDATE cfg.TemplateVersion SET Layout = {year} WHERE (Id = {source} AND {yearSource} = 1) OR (Id = {target} AND {yearTarget} = 1)")
+                .ConfigureAwait(true);
+        }
+
+        using var flag = FromMonthOn();
+        using var app = new EcrApiFactory(sql);
+        using var client = await SignedInAsync(app, s.UserName).ConfigureAwait(true);
+
+        var dry = await PostRangeAsync(client, s, dryRun: true, "FromMonth", 202603).ConfigureAwait(true);
+        var body = await dry.Content.ReadAsStringAsync().ConfigureAwait(true);
+
+        Assert.True(dry.StatusCode == HttpStatusCode.OK, $"{dry.StatusCode}: {body}");
+        var report = JsonDocument.Parse(body).RootElement;
+        Assert.Equal(202601, report.GetProperty("effectiveFromPeriodKey").GetInt32());
+        Assert.Contains(
+            report.GetProperty("warnings").EnumerateArray(),
+            w => w.GetProperty("code").GetString() == "effectiveFromShiftedToJanuary");
+    }
+
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
