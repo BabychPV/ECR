@@ -196,7 +196,8 @@ export function installKeyCommitGate(container: HTMLElement, onTypedLost: () => 
    * itself is right (the grid knows its row and column), so only the late step is refused.
    */
   let staleSteps = 0;
-  let staleOverdue = false;
+  /** The deadline has passed once already (`overdue`). */
+  let deadlineSeen = false;
   /** How many of the first waiting keys were typed before the click: they belong to the editor of the cell the person left. */
   let beforeClick = 0;
   // A1-03: commit by arrow - no focus transition, the window only waits for the editor to close.
@@ -316,38 +317,46 @@ export function installKeyCommitGate(container: HTMLElement, onTypedLost: () => 
    * the editor does not open or is already closed. Otherwise the window stays held,
    * up to the `MaxHoldMs` ceiling.
    */
+  /**
+   * The fallback deadline, and one round after it. ⛔ On a page that was blocked for longer our timer runs first and sees the time gone,
+   * while the grid's step (its timer was set earlier, but comes due later than our poll) still waits its turn: the keys were let go into
+   * the old cell (CPU x4: ArrowDown, 2, 0 gave «2» in R1 and «0» in R2, 1 of 30).
+   */
+  const overdue = (elapsed: number): boolean => {
+    if (elapsed < CommitSettleMs) return false;
+    if (deadlineSeen) return true;
+    deadlineSeen = true;
+
+    return false;
+  };
+
   const settled = (): boolean => {
     const elapsed = Date.now() - startedAt;
 
     // Until the stale step has come, no key: the grid closes any open editor when its step is refused. It may never come (another section
-    // of the grid took the focus); its timer was set before ours, so one more round after the deadline is enough.
+    // of the grid took the focus).
     if (staleSteps > 0) {
-      if (elapsed < CommitSettleMs) return false;
-      if (!staleOverdue) {
-        staleOverdue = true;
-
-        return false;
-      }
+      if (!overdue(elapsed)) return false;
       staleSteps = 0;
     }
-    if (elapsed >= MaxHoldMs) return true;
+    if (elapsed >= MaxHoldMs) return overdue(elapsed);
 
     // ⛔ `focuscell` arrives earlier than DOM focus returns to the grid (live CPU ×4 log:
     // focuscell 52074, `<body>` still active, focusin 52097): a character on `<body>` in this gap
     // bypassed the queue - the editor opened not "typed-in" ("204" instead of "20" and "4").
-    if (holding === 'nav') return elapsed >= CommitSettleMs || (navPending <= 0 && container.contains(doc.activeElement));
+    if (holding === 'nav') return (navPending <= 0 && container.contains(doc.activeElement)) || overdue(elapsed);
 
     if (holding === 'commit') {
       if (inPlace) return editorClosed();
 
       // Enter did not save the cell (list without a variant, editor stayed open) - as before.
-      if (!saved) return (focusSeen && editorClosed()) || elapsed >= CommitSettleMs;
+      if (!saved) return (focusSeen && editorClosed()) || overdue(elapsed);
 
       // ⛔ T4-01: `focuscell` arrives EARLIER than RevoGrid removes the old
       // editor (log at 50 ms interval: focuscell 1543 → focusin DIV 1545).
       // An Enter replayed at that moment hit the still-live `<input>` of the previous
       // cell. So the window closes only when the editor is no longer in the DOM.
-      return editorClosed() && (focusSeen || elapsed >= CommitSettleMs);
+      return editorClosed() && (focusSeen || overdue(elapsed));
     }
 
     if (!editorClosed()) editorSeen = true;
@@ -374,6 +383,7 @@ export function installKeyCommitGate(container: HTMLElement, onTypedLost: () => 
     focusSeen = false;
     editRequested = false;
     editorSeen = false;
+    deadlineSeen = false;
     if (timer !== null) clearTimeout(timer);
     timer = setTimeout(tick, PollMs);
   };
@@ -445,6 +455,7 @@ export function installKeyCommitGate(container: HTMLElement, onTypedLost: () => 
     if (holding === 'nav' && staleSteps === 0 && queue.length === 0 && NavKeys.has(key) && !inEditor(target)) {
       navPending += 1;
       startedAt = Date.now();
+      deadlineSeen = false;
 
       return;
     }
@@ -620,7 +631,7 @@ export function installKeyCommitGate(container: HTMLElement, onTypedLost: () => 
     const lost = waited || queue.some(isTyped);
     queue = [];
     beforeClick = 0;
-    staleOverdue = false;
+    deadlineSeen = false;
     // The larger one: a second click must not forget the step the first one is still waiting for.
     staleSteps = Math.max(staleSteps, holding === 'nav' ? navPending : focusSeen || inPlace ? 0 : 1);
 
