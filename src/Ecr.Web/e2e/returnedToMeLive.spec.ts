@@ -1,5 +1,7 @@
 import { expect, test, type APIRequestContext, type Browser, type BrowserContext } from '@playwright/test';
 
+import { submitWhenRecalcDone } from './calcIdle';
+
 /**
  * ✎ D-449: «Повернуто на доопрацювання» у «My tasks» (`GET /api/v1/me/returned-sheets`) проти РЕАЛЬНОГО сервера стенда
  * (`tools/e2e-stand.ps1`, workflow `e2e-stand`, `-Grep returnedToMeLive`).
@@ -105,8 +107,11 @@ async function reopenToDraft(request: APIRequestContext, sheetDefId: number, why
 }
 
 async function submit(request: APIRequestContext, sheetDefId: number): Promise<void> {
-  const response = await request.post(`/api/v1/documents/${DocumentId}/submit`, {
-    data: { sheetDefId, periodKey: Number(PeriodKey), acknowledgeWarnings: true },
+  // The file edits a cell right before it submits: the server refuses until the recalculation of that edit has ended.
+  const response = await submitWhenRecalcDone(request, DocumentId, {
+    sheetDefId,
+    periodKey: Number(PeriodKey),
+    acknowledgeWarnings: true,
   });
   expect(response.status(), `submit: ${await response.text()}`).toBe(204);
 }

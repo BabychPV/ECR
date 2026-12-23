@@ -27,6 +27,18 @@ public static partial class StartupSequence
     /// <summary>Пауза між спробами.</summary>
     private static readonly TimeSpan RetryDelay = TimeSpan.FromSeconds(3);
 
+    /// <summary>
+    /// <c>true</c>: the process brings the data up to date (seed and the repairs beside it) and ends with code 0. It takes no background job and
+    /// queues none, so nothing of its work is left behind as a failed job; the next ordinary start does all of that. Set by
+    /// <c>setup-dev-db.ps1 -Upgrade</c>; default <c>false</c>.
+    /// </summary>
+    public const string SeedOnlyKey = "Startup:SeedOnly";
+
+    /// <summary>Whether this start is for the seed only (<see cref="SeedOnlyKey"/>).</summary>
+    /// <param name="configuration">The configuration of the host.</param>
+    /// <returns><c>true</c> - the host must not run.</returns>
+    public static bool IsSeedOnly(IConfiguration configuration) => configuration.GetValue<bool>(SeedOnlyKey);
+
     /// <summary>Виконує кроки старту в порядку, заданому B01 §6.3.</summary>
     public static async Task RunEcrStartupSequenceAsync(this WebApplication app)
     {
@@ -216,6 +228,14 @@ public static partial class StartupSequence
         await AwaitingOpenStartupStep.RunAsync(app.Services, logger, CancellationToken.None).ConfigureAwait(false);
         Lap(logger, lap, "4e D-575");
 
+        // ⛔ From here on the steps are about background jobs and about serving requests. A seed-only process is stopped right after the seed: a job
+        // it had taken stayed behind as «Failed» after every update.
+        if (IsSeedOnly(app.Configuration))
+        {
+            LogSeedOnlyDone(logger);
+            return;
+        }
+
         // 5) ПОКИНУТІ фонові задачі. ⛔ Задача, яку виконував процес, що
         //     впав, лишається `Running`/`Queued` у базі НАЗАВЖДИ — процеса,
         //     який мав позначити її `Failed`, уже немає. Без цього кроку така
@@ -370,6 +390,9 @@ public static partial class StartupSequence
             LogStepTiming(logger, step, ageMs);
         }
     }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Startup: seed only (Startup:SeedOnly) - done, no background jobs; the process ends.")]
+    private static partial void LogSeedOnlyDone(ILogger logger);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Startup: delayed enqueues lost by a restart, re-enqueued: {Count}.")]
     private static partial void LogDelayedRecovered(ILogger logger, int count);

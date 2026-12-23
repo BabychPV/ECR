@@ -1,7 +1,7 @@
 // src/Ecr.Application/Calculations/Scripting/ScriptOutputColumns.cs
-using System.Globalization;
 using Ecr.Application.Ports;
 using Ecr.Domain.Enums;
+using Ecr.Domain.Services;
 using Ecr.Scripting;
 
 namespace Ecr.Application.Calculations.Scripting;
@@ -22,27 +22,29 @@ public static class ScriptOutputColumns
     /// <summary>Columns of a table named by the script that take the output.</summary>
     /// <param name="table">Table.</param>
     /// <param name="outputCode">Output.</param>
-    public static IEnumerable<LiveColumn> Of(LiveTable table, string outputCode)
+    /// <param name="monthNames">Which name each month column of the table holds.</param>
+    public static IEnumerable<LiveColumn> Of(LiveTable table, string outputCode, MonthColumnNames monthNames)
     {
         ArgumentNullException.ThrowIfNull(table);
-        return table.Columns.Where(c => IsColumnOf(outputCode, c.Code, c.DataType, c.IsMonthColumn, c.MonthNumber));
+        return table.Columns.Where(c => IsColumnOf(outputCode, c, monthNames));
     }
 
-    /// <summary>Whether the column takes the output: calculated, with the code of the output or, for a month column, of its month.</summary>
+    /// <summary>
+    /// Whether the column takes the output: a calculated column with the code of the output or, of the month columns, the ones that hold
+    /// its name. A column the template links to another name is never taken by its code.
+    /// </summary>
     /// <param name="outputCode">Output.</param>
-    /// <param name="columnCode">Column code.</param>
-    /// <param name="dataType">Column type.</param>
-    /// <param name="isMonthColumn">Month column.</param>
-    /// <param name="monthNumber">Month of a month column.</param>
-    public static bool IsColumnOf(string outputCode, string columnCode, CellDataType dataType, bool isMonthColumn, byte? monthNumber)
-        => dataType == CellDataType.Calculated
-           && (string.Equals(columnCode, outputCode, StringComparison.OrdinalIgnoreCase)
-               || (isMonthColumn
-                   && monthNumber is { } month
-                   && string.Equals(
-                       columnCode,
-                       outputCode + "_M" + month.ToString("00", CultureInfo.InvariantCulture),
-                       StringComparison.OrdinalIgnoreCase)));
+    /// <param name="column">Column.</param>
+    /// <param name="monthNames">Which name each month column of the table holds.</param>
+    public static bool IsColumnOf(string outputCode, LiveColumn column, MonthColumnNames monthNames)
+    {
+        ArgumentNullException.ThrowIfNull(column);
+        ArgumentNullException.ThrowIfNull(monthNames);
+        return column.DataType == CellDataType.Calculated
+               && ((string.Equals(column.Code, outputCode, StringComparison.OrdinalIgnoreCase) && !monthNames.IsLinked(column.Id))
+                   || monthNames.NamesOf(column.Id, column.Code, column.IsMonthColumn ? column.MonthNumber : null)
+                       .Contains(outputCode, StringComparer.OrdinalIgnoreCase));
+    }
 
     /// <summary>Tables whose rows the script calculates (<c>rows from</c>): only these are connected automatically.</summary>
     /// <param name="script">Script.</param>

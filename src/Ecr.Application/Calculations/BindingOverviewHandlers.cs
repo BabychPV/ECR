@@ -7,6 +7,7 @@ using Ecr.Application.Ports;
 using Ecr.Application.Security;
 using Ecr.Domain.Abstractions;
 using Ecr.Domain.Errors;
+using Ecr.Domain.Services;
 
 namespace Ecr.Application.Calculations;
 
@@ -15,6 +16,7 @@ public sealed class GetBindingSummaryHandler(
     ICalculationBindingStore bindings,
     IMethodologyDraftStore drafts,
     IMethodologyStore methodologies,
+    MonthColumnCodes monthCodes,
     IAccessDecisionService access,
     ICurrentUser currentUser,
     IClock clock)
@@ -32,7 +34,7 @@ public sealed class GetBindingSummaryHandler(
 
         var overview = await BindingOverview
             .LoadAsync(
-                methodologyId, withLiveTables: true, bindings, drafts, methodologies, DateOnly.FromDateTime(clock.UtcNow), ct)
+                methodologyId, withLiveTables: true, bindings, drafts, methodologies, monthCodes, DateOnly.FromDateTime(clock.UtcNow), ct)
             .ConfigureAwait(false);
         return overview.Summarize();
     }
@@ -50,6 +52,7 @@ public sealed class GetBindingPageHandler(
     ICalculationBindingStore bindings,
     IMethodologyDraftStore drafts,
     IMethodologyStore methodologies,
+    MonthColumnCodes monthCodes,
     IAccessDecisionService access,
     ICurrentUser currentUser,
     IClock clock)
@@ -102,7 +105,7 @@ public sealed class GetBindingPageHandler(
 
         var overview = await BindingOverview
             .LoadAsync(
-                methodologyId, withLiveTables: false, bindings, drafts, methodologies, DateOnly.FromDateTime(clock.UtcNow), ct)
+                methodologyId, withLiveTables: false, bindings, drafts, methodologies, monthCodes, DateOnly.FromDateTime(clock.UtcNow), ct)
             .ConfigureAwait(false);
 
         var search = filter.Search?.Trim();

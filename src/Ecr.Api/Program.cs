@@ -338,6 +338,13 @@ app.ReportTransport();
 // 6) прогрів кешу         7) перевірка запасу партицій
 await app.RunEcrStartupSequenceAsync();
 
+// The hosted services (job queues, schedules) start in app.Run(): a process for the seed only ends before it.
+if (StartupSequence.IsSeedOnly(app.Configuration))
+{
+    await app.DisposeAsync();
+    return;
+}
+
 /*
  * ⛔ `ExceptionHandlingMiddleware` — НАЙЗОВНІШНІЙ (`S-23`). Доти зовні стояв
  * `CorrelationIdMiddleware`, тобто виняток, кинутий у ньому самому, не мав кому
