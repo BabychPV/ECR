@@ -1,0 +1,89 @@
+// tests/Ecr.Infrastructure.Tests/Persistence/ApprovedContentMigrationTests.cs
+using Ecr.Infrastructure.Persistence;
+using Ecr.TestKit;
+using Microsoft.Data.SqlClient;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
+using Xunit;
+
+namespace Ecr.Infrastructure.Tests.Persistence;
+
+/// <summary>R4: going back one version and forward again must not lose what an approved month was approved with.</summary>
+/// <remarks>Mutation: leave <c>KeepCopies</c> out of <c>Down</c>, or the comparison of <c>ApprovedAt</c> out of <c>Up</c> - red.</remarks>
+[Collection("SqlServer")]
+[Trait(TestCategories.Stage, TestCategories.Stage3)]
+[Trait(TestCategories.Category, TestCategories.Integration)]
+public sealed class ApprovedContentMigrationTests(SqlServerFixture sql)
+{
+    private const string Name = "_ApprovedMonthContent";
+
+    [Fact]
+    public async Task Down_and_up_again_give_the_same_approval_its_content_back()
+    {
+        var cs = await CreateDatabaseAsync("_R4");
+        await using var db = new EcrDbContext(new DbContextOptionsBuilder<EcrDbContext>().UseSqlServer(cs).Options);
+        var all = db.Database.GetMigrations().ToList();
+        var index = all.FindIndex(m => m.EndsWith(Name, StringComparison.Ordinal));
+        Assert.True(index > 0, $"There is no migration *{Name}.");
+        var migrator = db.GetService<IMigrator>();
+        await migrator.MigrateAsync(all[index]);
+
+        await db.Database.ExecuteSqlRawAsync("""
+            ALTER TABLE wf.ApprovalState NOCHECK CONSTRAINT ALL;
+            INSERT INTO cfg.ApprovedBindingSet (SheetDefId, ContentHash) VALUES (70, 0x01), (70, 0x02);
+            INSERT INTO cfg.ApprovedBindingSetItem (SetId, BindingId, TableDefId, ColumnDefId, MethodologyId, OutputCode, MatchJson)
+            SELECT Id, 5, 6, 7, 8, N'OUT', N'{{}}' FROM cfg.ApprovedBindingSet WHERE ContentHash = 0x02;
+            INSERT INTO wf.ApprovalState (DocumentId, SheetDefId, PeriodKey, Status, ApprovedAt, ApprovedBindingSetId, ApprovedRowMark)
+            SELECT v.D, 70, 202601, 2, '2026-02-01', s.Id, 900 FROM (VALUES (1), (2)) v(D) JOIN cfg.ApprovedBindingSet s ON s.ContentHash = 0x02;
+            """);
+
+        await migrator.MigrateAsync(all[index - 1]);
+        Assert.Equal(0, await CountAsync(cs, "sys.columns WHERE name = N'ApprovedBindingSetId' AND object_id = OBJECT_ID(N'wf.ApprovalState')"));
+
+        // The second sheet was reopened and approved again meanwhile: what it holds is not known.
+        await db.Database.ExecuteSqlRawAsync("UPDATE wf.ApprovalState SET ApprovedAt = '2026-03-01' WHERE DocumentId = 2;");
+        await migrator.MigrateAsync(all[index]);
+
+        Assert.Equal(1, await CountAsync(cs, """
+            wf.ApprovalState a JOIN cfg.ApprovedBindingSetItem i ON i.SetId = a.ApprovedBindingSetId
+            WHERE a.DocumentId = 1 AND a.ApprovedRowMark = 900 AND i.BindingId = 5 AND i.OutputCode = N'OUT'
+            """));
+        Assert.Equal(1, await CountAsync(cs, "wf.ApprovalState WHERE DocumentId = 2 AND ApprovedBindingSetId IS NULL AND ApprovedRowMark IS NULL"));
+        Assert.Equal(2, await CountAsync(cs, "cfg.ApprovedBindingSet"));
+        Assert.Equal(0, await CountAsync(cs, "sys.tables WHERE name LIKE N'KeptApproved%'"));
+    }
+
+    private async Task<string> CreateDatabaseAsync(string suffix)
+    {
+        var builder = new SqlConnectionStringBuilder(sql.ConnectionString);
+        var name = builder.InitialCatalog + suffix;
+        builder.InitialCatalog = "master";
+        await using (var connection = new SqlConnection(builder.ConnectionString))
+        {
+            await connection.OpenAsync();
+            await using var command = connection.CreateCommand();
+            command.CommandText = $"""
+                IF DB_ID(N'{name}') IS NOT NULL
+                BEGIN
+                    ALTER DATABASE [{name}] SET SINGLE_USER WITH ROLLBACK IMMEDIATE;
+                    DROP DATABASE [{name}];
+                END
+                CREATE DATABASE [{name}]{TestDatabaseFiles.Clause(name)} COLLATE Latin1_General_100_CI_AS_SC;
+                """;
+            await command.ExecuteNonQueryAsync();
+        }
+
+        builder.InitialCatalog = name;
+        return builder.ConnectionString;
+    }
+
+    private static async Task<int> CountAsync(string connectionString, string from)
+    {
+        await using var connection = new SqlConnection(connectionString);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = "SELECT COUNT(*) FROM " + from;
+        return (int)(await command.ExecuteScalarAsync())!;
+    }
+}

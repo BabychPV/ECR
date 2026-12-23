@@ -43,6 +43,7 @@ public sealed class ArchiveCalcSnapshotTests(SqlServerFixture sql)
     private const int PurgeNeighbourPeriod = 203907;
     private const int MismatchPeriod = 203808;
     private const int BackfillPeriod = 203809;
+    private const int ApprovedPeriod = 203810;
 
     private static readonly string[] SnapshotTables =
         ["arc.CalculationResult", "arc.CalcSnapshotRun", "arc.CalcSnapshotBinding", "arc.CalcSnapshotPeriod"];
@@ -526,6 +527,50 @@ public sealed class ArchiveCalcSnapshotTests(SqlServerFixture sql)
         }
 
         return ids;
+    }
+
+    /// <summary>
+    /// R4: a restored year follows the live bindings again, except its approved sheets: they take the bindings the archive kept.
+    /// A set stored at the approval is not replaced, and a sheet that is not approved gets none.
+    /// </summary>
+    /// <remarks>Mutation: remove the block «R4» from <c>usp_RestoreYear</c> - red.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task A_restored_approved_month_keeps_the_bindings_of_the_archive()
+    {
+        var (doc, seed) = await ArrangeAsync(ApprovedPeriod);
+        var (submitted, _) = await ArrangeAsync(ApprovedPeriod);
+        await ExecuteAsync($"""
+            INSERT INTO wf.ApprovalState (DocumentId, SheetDefId, PeriodKey, Status, ApprovedAt)
+            VALUES ({doc.DocumentId}, {doc.SheetDefId}, {ApprovedPeriod}, 2, '2038-11-01'),
+                   ({submitted.DocumentId}, {submitted.SheetDefId}, {ApprovedPeriod}, 1, NULL);
+            """);
+        var kept = await ScalarAsync<int>(
+            $"SELECT COUNT(*) FROM cfg.CalculationBinding WHERE IsActive = 1 AND TableDefId = {doc.TableDefId}");
+        await ArchiveAsync(doc.ProjectId, ApprovedPeriod);
+        await ExecuteAsync($"UPDATE cfg.CalculationBinding SET IsActive = 0, OutputCode = N'OUT_X' WHERE Id = {seed.BindingA};");
+
+        await RestoreAsync(doc.ProjectId, ApprovedPeriod);
+
+        Assert.Equal(
+            "OUT_A",
+            await ScalarAsync<string>($"""
+                SELECT i.OutputCode FROM wf.ApprovalState a JOIN cfg.ApprovedBindingSetItem i ON i.SetId = a.ApprovedBindingSetId
+                 WHERE a.DocumentId = {doc.DocumentId} AND i.BindingId = {seed.BindingA}
+                """));
+        Assert.Equal(kept, await ScalarAsync<int>($"""
+            SELECT COUNT(*) FROM wf.ApprovalState a JOIN cfg.ApprovedBindingSetItem i ON i.SetId = a.ApprovedBindingSetId
+             WHERE a.DocumentId = {doc.DocumentId}
+            """));
+        Assert.Equal(1, await ScalarAsync<int>(
+            $"SELECT COUNT(*) FROM wf.ApprovalState WHERE DocumentId = {submitted.DocumentId} AND ApprovedBindingSetId IS NULL"));
+
+        // The next archive and restore see the live binding switched off; the set of the approval stays.
+        var set = await ScalarAsync<int>($"SELECT ApprovedBindingSetId FROM wf.ApprovalState WHERE DocumentId = {doc.DocumentId}");
+        await ArchiveAsync(doc.ProjectId, ApprovedPeriod);
+        await RestoreAsync(doc.ProjectId, ApprovedPeriod);
+        Assert.Equal(set, await ScalarAsync<int>($"SELECT ApprovedBindingSetId FROM wf.ApprovalState WHERE DocumentId = {doc.DocumentId}"));
     }
 
     private async Task<(TestDocument Doc, CalcSnapshotSeed Seed)> ArrangeAsync(int period)
