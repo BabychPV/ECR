@@ -208,7 +208,8 @@ test.describe('Конструктор довідника: записи, вкла
       await page.reload();
       await page.getByRole('tab', { name: 'Relations' }).click({ timeout: 30_000 });
       await expect(row).toHaveCount(1, { timeout: 30_000 });
-      await expect(row).toContainText(target);
+      // The target can be changed here, so it is the value of a list, not text.
+      await expect(row.getByRole('textbox')).toHaveValue(`${targetName} (${target})`);
       await expect(row).toContainText('Field of this registry');
       await expect(form).toHaveCount(0);
       await testInfo.attach(`relation-${hierarchical ? 'hierarchical' : 'flat'}`, {
