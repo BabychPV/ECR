@@ -47,6 +47,7 @@ public sealed partial class ApprovedBindingReadersGuardTests
         ["src/Ecr.Infrastructure/Jobs/ConsistencyCheckJob.cs"] = (Use.Definition, 2, "Formula columns of a version without any source."),
         ["src/Ecr.Infrastructure/Jobs/EditAutoRecalculation.cs"] = (Use.Planning, 3, "What an edit has to recalculate; an approved month is not edited."),
         ["src/Ecr.Infrastructure/Jobs/FirstEditWarmer.cs"] = (Use.Definition, 1, "Warms the query plan; the answer is dropped."),
+        ["src/Ecr.Infrastructure/Jobs/RecalculationJob.ChangedReads.cs"] = (Use.Planning, 2, "Which later months follow a change: the columns an output fills, and whether the bindings are those of the previous run."),
         ["src/Ecr.Infrastructure/Jobs/RecalculationJob.Selective.cs"] = (Use.Planning, 2, "Methodologies of a run of some tables."),
         ["src/Ecr.Infrastructure/Jobs/RecalculationJob.cs"] = (Use.Result, 2, "Pairs table and methodology of a run; approved sheets take theirs from ApprovedBindingReads."),
         ["src/Ecr.Infrastructure/Jobs/SourceCascadePendingGate.Publish.cs"] = (Use.Planning, 1, "Whether a publish will recalculate a document that is being submitted; approved sheets are not recalculated."),

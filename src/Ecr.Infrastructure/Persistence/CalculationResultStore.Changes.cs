@@ -96,15 +96,25 @@ public sealed partial class CalculationResultStore
         SELECT DISTINCT CONCAT(d.MethodologyId, N':', d.OutputCode) AS Value
           FROM different d
          WHERE d.TableInstanceId IS NULL
-            OR d.TableInstanceId NOT IN (SELECT CAST(j.[value] AS bigint) FROM OPENJSON(@carried) j)
+            OR CONCAT(d.MethodologyId, N':', d.TableInstanceId) NOT IN
+               (SELECT j.[value] COLLATE DATABASE_DEFAULT FROM OPENJSON(@carried) j)
         """;
 
     /// <inheritdoc />
     public async Task<IReadOnlyCollection<ChangedOutput>?> ChangedOutputsAsync(
         long calculationRunId, long documentId, int periodKey, IReadOnlyCollection<int> methodologyIds,
-        IReadOnlyCollection<long> carriedTables, CancellationToken ct)
+        IReadOnlyCollection<ResultCarryOver> carried, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(methodologyIds);
+        ArgumentNullException.ThrowIfNull(carried);
+        string[] carriedPairs =
+        [
+            .. from item in carried
+               where item.DocumentId == documentId
+               from methodology in item.MethodologyIds
+               from table in item.TableInstanceIds ?? []
+               select string.Create(CultureInfo.InvariantCulture, $"{methodology}:{table}"),
+        ];
         if (methodologyIds.Count == 0)
         {
             return [];
@@ -116,7 +126,7 @@ public sealed partial class CalculationResultStore
             var changed = await db.Database
                 .SqlQueryRaw<string>(
                     ChangedOutputsSql,
-                    new SqlParameter("@carried", System.Text.Json.JsonSerializer.Serialize(carriedTables)),
+                    new SqlParameter("@carried", System.Text.Json.JsonSerializer.Serialize(carriedPairs)),
                     new SqlParameter("@periodKey", periodKey),
                     new SqlParameter("@documentId", documentId),
                     new SqlParameter("@newRun", calculationRunId),

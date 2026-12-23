@@ -153,12 +153,12 @@ public interface ICalculationResultStore
     /// <param name="documentId">Document.</param>
     /// <param name="periodKey">Month of the run.</param>
     /// <param name="methodologyIds">Methodologies the run recalculated.</param>
-    /// <param name="carriedTables">Tables whose numbers the switch carries over unchanged (approved sheets): not compared.</param>
+    /// <param name="carried">What the switch carries over unchanged (approved sheets): those methodologies of those tables are not compared.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>Empty - no number changed; <c>null</c> - not known (the default, for test doubles).</returns>
     public Task<IReadOnlyCollection<ChangedOutput>?> ChangedOutputsAsync(
         long calculationRunId, long documentId, int periodKey, IReadOnlyCollection<int> methodologyIds,
-        IReadOnlyCollection<long> carriedTables, CancellationToken ct)
+        IReadOnlyCollection<ResultCarryOver> carried, CancellationToken ct)
         => Task.FromResult<IReadOnlyCollection<ChangedOutput>?>(null);
 
     /// <summary>

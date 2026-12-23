@@ -1008,8 +1008,13 @@ public sealed class RecalculationJobSheetScopeResultsTests(SqlServerFixture sql)
         var period = arranged.Document.PeriodKey.Value;
         Assert.Equal(
             [new ChangedOutput(methodologyA, "tonsA")],
-            await store.ChangedOutputsAsync(gone, documentId, period, [methodologyA], carriedTables: [], default));
-        Assert.Empty((await store.ChangedOutputsAsync(gone, documentId, period, [methodologyA], [tableA!.Value], default))!);
+            await store.ChangedOutputsAsync(gone, documentId, period, [methodologyA], carried: [], default));
+        Assert.Empty((await store.ChangedOutputsAsync(
+            gone, documentId, period, [methodologyA], [new ResultCarryOver(documentId, [methodologyA], [tableA!.Value])], default))!);
+
+        // The table is carried over for ANOTHER methodology only: the numbers of this one are compared.
+        Assert.Single((await store.ChangedOutputsAsync(
+            gone, documentId, period, [methodologyA], [new ResultCarryOver(documentId, [methodologyB], [tableA!.Value])], default))!);
         Assert.Empty((await store.ChangedOutputsAsync(same, documentId, period, [methodologyA], [], default))!);
     }
 

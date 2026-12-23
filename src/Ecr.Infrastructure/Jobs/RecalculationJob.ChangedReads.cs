@@ -483,10 +483,9 @@ public sealed partial class RecalculationJob
         IReadOnlyCollection<int>? columns = null;
         if (previous?.History is { } history && history.Setup == setup.Setup && history.Tables == setup.Tables)
         {
-            long[] carried = [.. (carryOver ?? []).Where(c => c.DocumentId == documentId).SelectMany(c => c.TableInstanceIds ?? [])];
             var outputs = await runs
                 .ChangedOutputsAsync(
-                    runId, documentId, period, [.. guards.SelectMany(g => g.Bindings).Select(b => b.MethodologyId).Distinct()], carried, ct)
+                    runId, documentId, period, [.. guards.SelectMany(g => g.Bindings).Select(b => b.MethodologyId).Distinct()], carryOver ?? [], ct)
                 .ConfigureAwait(false);
             columns = await ChangedColumnsAsync(documentId, period, previous, outputs, ct).ConfigureAwait(false);
         }
