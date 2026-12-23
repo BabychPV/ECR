@@ -620,6 +620,75 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests
     private Action<int>? _beforeWatching;
 
     /// <summary>
+    /// A statement that only the watching needs runs into the time limit, before the inputs are read or inside the switch of the month: the
+    /// months are calculated and switched all the same, and what is missing is "not known", which keeps the skipping off.
+    /// </summary>
+    [Theory]
+    [InlineData("WITH used AS")]
+    [InlineData("SELECT DISTINCT TOP (@p0) c.ColumnDefId AS Value")]
+    [Trait("Requirement", OnlyChangedReads)]
+    public async Task A_timeout_of_a_statement_of_the_watching_fails_no_month(string statement)
+    {
+        var (builder, document) = await ArrangeAsync();
+        var (changed, read) = (await ComputedColumnAsync(document), await ComputedColumnAsync(document));
+        await ReadsAsync(document, read, kind: 5, offset: 3);
+        await RecalculatedAsync(document, 202603, changed, Baseline.AddMinutes(1));
+        var slow = new Statements(statement, makeSlow: true);
+        _interceptor = slow;
+        var log = new RecordingLogger();
+        _logger = log;
+
+        Assert.Equal([202603, 202604, 202605, 202606], await CascadeAsync(builder, document, Press, 202603));
+
+        Assert.True(slow.Seen >= 4, $"the statement was asked {slow.Seen} times");
+        Assert.Equal(Months, await CurrentPeriodsAsync(document.DocumentId));
+        Assert.DoesNotContain(log.Entries, e => e.Level == LogLevel.Error);
+        Assert.Contains(log.Entries, e => e.Level == LogLevel.Warning && e.Text.Contains("not known what", StringComparison.Ordinal));
+        Assert.DoesNotContain(log.Entries, e => e.Text.Contains("numbers did not change: 2026", StringComparison.Ordinal));
+    }
+
+    /// <summary>The old and the new results of a month are compared once in its switch, whoever asks: the comparison grows with the month.</summary>
+    [Fact]
+    [Trait("Requirement", OnlyChangedReads)]
+    public async Task The_results_of_a_month_are_compared_once()
+    {
+        var (builder, document) = await ArrangeAsync();
+        await ReadsAsync(document, await ComputedColumnAsync(document), kind: 5, offset: 3);
+        var compared = new Statements("EXCEPT SELECT * FROM actual", makeSlow: false);
+        _interceptor = compared;
+
+        Assert.Equal([202603, 202604, 202605, 202606], await CascadeAsync(builder, document, Press, 202603));
+
+        Assert.Equal(4, compared.Seen);
+    }
+
+    private Microsoft.EntityFrameworkCore.Diagnostics.IInterceptor? _interceptor;
+
+    /// <summary>Counts the statements that contain a text and, if asked, lets them run into the time limit of the client.</summary>
+    private sealed class Statements(string text, bool makeSlow) : Microsoft.EntityFrameworkCore.Diagnostics.DbCommandInterceptor
+    {
+        public int Seen { get; private set; }
+
+        public override ValueTask<Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<System.Data.Common.DbDataReader>> ReaderExecutingAsync(
+            System.Data.Common.DbCommand command, Microsoft.EntityFrameworkCore.Diagnostics.CommandEventData eventData,
+            Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<System.Data.Common.DbDataReader> result,
+            CancellationToken cancellationToken = default)
+        {
+            if (command.CommandText.Contains(text, StringComparison.Ordinal))
+            {
+                Seen++;
+                if (makeSlow)
+                {
+                    command.CommandTimeout = 1;
+                    command.CommandText = "WAITFOR DELAY '00:00:20'; " + command.CommandText;
+                }
+            }
+
+            return ValueTask.FromResult(result);
+        }
+    }
+
+    /// <summary>
     /// The press that calculates only what has changed is watched too: April to June are behind March by "month reads month", nobody reads
     /// what March changed, and the run of April changes a number all the same.
     /// </summary>
