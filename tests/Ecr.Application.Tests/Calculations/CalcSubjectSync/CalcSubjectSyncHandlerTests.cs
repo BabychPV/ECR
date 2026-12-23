@@ -1401,7 +1401,7 @@ public sealed partial class CalcSubjectSyncHandlerTests
     /// The same for a query that is read by whole intervals (review of #1533, M1): the list of IDs that decides what is deleted, and the
     /// read of the changes after it. A part of either is not the interval.
     /// </summary>
-    /// <remarks>Mutation: either read past the common method - the case writes.</remarks>
+    /// <remarks>Mutation: either read past the common method - its case waits without an end, and the limit of 30 s makes it red.</remarks>
     [Theory]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
     [Trait("Requirement", "fx-flaky-subject-sync-timeout")]
@@ -1429,7 +1429,8 @@ public sealed partial class CalcSubjectSyncHandlerTests
         source.BeforeRead = (_, _, ct) => Interlocked.Increment(ref reads) == lateRead ? CancelledAsync(ct) : Task.CompletedTask;
         var writes = Capture(store);
 
-        var error = await Assert.ThrowsAsync<Ecr.Application.Errors.SourceReadTimeoutException>(() => handler.SyncAsync(SubjectId, null, default));
+        var error = await Assert.ThrowsAsync<Ecr.Application.Errors.SourceReadTimeoutException>(
+            () => handler.SyncAsync(SubjectId, null, default).WaitAsync(TimeSpan.FromSeconds(30)));
 
         Assert.Equal(lateRead, source.Calls.Count);
         Assert.Empty(writes);

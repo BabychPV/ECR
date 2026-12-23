@@ -378,7 +378,48 @@ public sealed partial class FormulaRecalculationJob(
                 }
             }
 
+            // The months written before the failure are committed and the retry finds them unchanged: the dependents hear of them now.
+            await AnnounceAsync(writtenPeriods, ct).ConfigureAwait(false);
             throw;
+        }
+        catch (Exception) when (writtenPeriods.Count > 0)
+        {
+            // Cancelled: the job may never run again, and its token is of no use any more.
+            db.ChangeTracker.Clear();
+            using var limit = new CancellationTokenSource(CancelledAnnouncementLimit);
+            try
+            {
+                await AnnounceAsync(writtenPeriods, limit.Token).ConfigureAwait(false);
+            }
+            catch (Exception) when (limit.IsCancellationRequested)
+            {
+                // No answer in time: the recorded source state still marks the months (DocumentSourceIssues), the stop goes on.
+            }
+
+            throw;
+        }
+
+        // Tells the dependents of a source document about changed months; the numbers are committed by then.
+        async Task AnnounceAsync(IEnumerable<int> periodKeys, CancellationToken token)
+        {
+            int[] changedPeriods = [.. periodKeys.Order()];
+            if (completionHook is null || documentId == 0 || changedPeriods.Length == 0)
+            {
+                return;
+            }
+
+            // ⛔ perf: версії шаблонів — з уже прочитаних екземплярів проходу, щоб хук відсіяв не-джерело без бази.
+            var announced = new ChangedPeriodsDictionary
+            {
+                [documentId] = changedPeriods,
+                TemplateVersionIds = shared.TemplateVersionsOf(documentId, changedPeriods),
+                ChangedColumns = changedColumnsByPeriod.ToDictionary(p => p.Key, p => (IReadOnlySet<int>)p.Value),
+                PersonEdit = humanEdits.Count > 0,
+            };
+            await (seedPeriods.Count > 0
+                    ? completionHook.OnCellsEditedAsync(announced, token)
+                    : completionHook.OnSucceededAsync(announced, sourceHop: 0, token))
+                .ConfigureAwait(false);
         }
 
         if (deferral is not null)
@@ -386,46 +427,32 @@ public sealed partial class FormulaRecalculationJob(
             // ⛔ D-8: повтор отримає ЛИШЕ початковий payload; джерела відкладених періодів-читачів — окремою постановкою
             // (злиттям на ту саму ціль документа, тож дублікати зливаються й з самою відкладеною задачею).
             await RequeueSourcesAsync(documentId, postponed, ct).ConfigureAwait(false);
+            await AnnounceAsync(writtenPeriods, ct).ConfigureAwait(false);
             throw deferral;
         }
 
-        await progress
-            .ReportKeyAsync(
-                100,
-                FormulaRecalcOutcome.DoneKey,
-                new Dictionary<string, string>(StringComparer.Ordinal)
-                {
-                    [FormulaRecalcOutcome.WrittenParam] = written.ToString(CultureInfo.InvariantCulture),
-                    [FormulaRecalcOutcome.PeriodsParam] =
-                        string.Join(',', writtenPeriods.Select(p => p.ToString(CultureInfo.InvariantCulture))),
-                },
-                ct)
-            .ConfigureAwait(false);
+        var summary = new JobProgressMessageEnvelope(
+            FormulaRecalcOutcome.DoneKey,
+            new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                [FormulaRecalcOutcome.WrittenParam] = written.ToString(CultureInfo.InvariantCulture),
+                [FormulaRecalcOutcome.PeriodsParam] =
+                    string.Join(',', writtenPeriods.Select(p => p.ToString(CultureInfo.InvariantCulture))),
+            });
+        await progress.ReportAsync(100, JobProgressMessageCodec.Encode(summary), ct).ConfigureAwait(false);
 
         // B179 L2 (Q1): УСПІШНИЙ прохід — документ-джерело змінився в періодах насіння й записаних; хук сам вирішує, чи
-        // документ — джерело зв'язки за Any. Відкладений чи провалений прохід сюди не доходить. Ланка — 0: правка
+        // документ — джерело зв'язки за Any. Інші проходи кажуть лише про записані місяці (вище). Ланка — 0: правка
         // людини (чи читача іншого періоду) починає ланцюжок заново.
         // ✎ B179 L2b: прохід із НАСІННЯМ (правка комірок) — `OnCellsEditedAsync`: хук ставить власний перерахунок методологій
         // джерела, а споживачів — уже його успіх. Прохід лише з міжперіодних джерел (його ставить `CrossPeriodFanOut`, зокрема
         // сам `RecalculationJob`) — як у L2: власного перерахунку не ставить, тож петлі «перерахунок → формули → перерахунок» немає.
-        if (completionHook is not null && documentId != 0)
+        await AnnounceAsync(writtenPeriods.Union(seedPeriods), ct).ConfigureAwait(false);
+        if (completionHook?.QueueingFailed == true)
         {
-            var changedPeriods = writtenPeriods.Union(seedPeriods).Order().ToArray();
-            if (changedPeriods.Length > 0)
-            {
-                // ⛔ perf: версії шаблонів — з уже прочитаних екземплярів проходу, щоб хук відсіяв не-джерело без бази.
-                var changed = new ChangedPeriodsDictionary
-                {
-                    [documentId] = changedPeriods,
-                    TemplateVersionIds = shared.TemplateVersionsOf(documentId, changedPeriods),
-                    ChangedColumns = changedColumnsByPeriod.ToDictionary(p => p.Key, p => (IReadOnlySet<int>)p.Value),
-                    PersonEdit = humanEdits.Count > 0,
-                };
-                await (seedPeriods.Count > 0
-                        ? completionHook.OnCellsEditedAsync(changed, ct)
-                        : completionHook.OnSucceededAsync(changed, sourceHop: 0, ct))
-                    .ConfigureAwait(false);
-            }
+            await DependentsNotQueued
+                .ReportAsync(progress, summary, await RecalculationJob.DocumentNameAsync(db, documentId, ct).ConfigureAwait(false), ct)
+                .ConfigureAwait(false);
         }
 
         // ✎ D-577 (Q2): прохід із НАСІННЯМ (правка людини) — тихий автоперерахунок методологій документа за періоди правки
@@ -451,6 +478,9 @@ public sealed partial class FormulaRecalculationJob(
                 .ConfigureAwait(false);
         }
     }
+
+    /// <summary>How long a cancelled job may still tell the dependents about the months it has written: a service that stops waits for it.</summary>
+    private static readonly TimeSpan CancelledAnnouncementLimit = TimeSpan.FromSeconds(5);
 
     /// <summary>
     /// RS: насіння періоду, розкладене за «видами» — оригінал і кожна копія аркуша (екземпляр-представник + його насіння).

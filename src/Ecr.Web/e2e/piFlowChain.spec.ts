@@ -57,16 +57,19 @@ test.describe('piFlowChain: збір у графі і «Show chain» звітн�
   test('piFlowChain: шаблон у графі показує, з якого джерела і якої сутності PI його наповнює збір', async ({ page }) => {
     test.slow();
     await page.setViewportSize({ width: 1366, height: 768 });
-    let templateId = 0;
+    // Its own template: taking «the first one of the stand» made this test depend on what other specs had left there - moved to another part of
+    // the run it found none and was skipped without a word (ci-e2e-shard-balance).
+    const templateId = 9_000_100;
     await page.route(/\/api\/v1\/dependency-graph$/, async (route) => {
       const response = await route.fetch();
       const body = (await response.json()) as {
         nodes: { kind: string; id: number; code: string; entityKind?: string | null; ownerCode?: string | null }[];
         edges: unknown[];
-        levels: { templateIds: number[] }[];
+        levels: { level: number; templateIds: number[] }[];
       };
-      templateId = body.levels.flatMap((l) => l.templateIds)[0] ?? 0;
+      body.levels.push({ level: 0, templateIds: [templateId] });
       body.nodes.push(
+        { kind: 'template', id: templateId, code: 'E2E_FLOW_T' },
         { kind: 'source', id: Collector.sourceId, code: Collector.sourceCode },
         { kind: 'sourceEntity', id: Collector.entityId, code: Collector.entityCode, entityKind: Collector.entityKind, ownerCode: Collector.ownerCode },
       );
@@ -84,7 +87,6 @@ test.describe('piFlowChain: збір у графі і «Show chain» звітн�
     await signIn(page);
     await page.goto('/admin/dependency-graph');
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible({ timeout: 30_000 });
-    test.skip(templateId === 0, 'ECR_E2E_OPTIONAL: на стенді немає жодного шаблону в графі.');
 
     const node = page.locator(`[data-template-id="${String(templateId)}"]`).first();
     await node.click();

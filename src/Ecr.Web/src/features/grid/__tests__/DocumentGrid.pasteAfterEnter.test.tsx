@@ -22,17 +22,28 @@ vi.mock('@/features/grid/clipboard', async (importOriginal) => {
  * cell - focus had not moved yet, and the native `paste` is not queued in keyCommitGate.
  * Now the paste is deferred until the end of the commit window.
  *
- * The grid stub carries the editor wrapper: Enter in it opens the delay window (250 ms).
+ * The grid stub carries the editor wrapper: Enter in it opens the delay window (250 ms) and closes the editor, as in the real grid
+ * (a paste over an editor that is still open belongs into its field: `keyCommitGate.test.ts`).
  */
-vi.mock('@revolist/react-datagrid', () => ({
-  RevoGrid: () => (
-    <div data-testid="revogrid-stub">
-      <div className="edit-input-wrapper">
-        <input data-testid="editor-input" />
-      </div>
-    </div>
-  ),
-}));
+vi.mock('@revolist/react-datagrid', async () => {
+  const { useState } = await import('react');
+
+  return {
+    RevoGrid: () => {
+      const [open, setOpen] = useState(true);
+
+      return (
+        <div data-testid="revogrid-stub">
+          {open && (
+            <div className="edit-input-wrapper">
+              <input data-testid="editor-input" onKeyDown={(event) => { if (event.key === 'Enter') setOpen(false); }} />
+            </div>
+          )}
+        </div>
+      );
+    },
+  };
+});
 
 const column: ColumnDto = {
   code: 'C1',

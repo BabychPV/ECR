@@ -476,6 +476,49 @@ public sealed class SourceMonthsQuartzTests(SqlServerFixture sql) : IAsyncLifeti
             SourceCascadePendingGate.Affects(
                 new PeriodScope(PeriodScopeKind.Year, 0b1_1111_1111_1110), 2099, 10, SourceDependencyWorld.Period(month), kind));
     /// <summary>
+    /// fx-cascade-skips-closed-months: in the year layout (month columns) a closed month of the consumer follows its source too, and
+    /// only that month; a change without a month - all of them, closed or open.
+    /// </summary>
+    [Theory]
+    [InlineData(9, new[] { 9 })]
+    [InlineData(10, new[] { 10 })]
+    [InlineData(null, new[] { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12 })]
+    [Trait("Requirement", "fx-cascade-skips-closed-months")]
+    public async Task A_closed_month_of_a_year_layout_follows_its_source(int? month, int[] expected)
+    {
+        var w = await ArrangeAsync(misplaced: false);
+        await using var db = Context();
+        await db.Projects.Where(p => p.Id == w.Consumer.ProjectId)
+            .ExecuteUpdateAsync(s => s.SetProperty(p => p.Status, ProjectStatus.Active));
+        var lastClosed = SourceDependencyWorld.Period(9);
+        Assert.Equal(9, await db.Periods.Where(p => p.ProjectId == w.Consumer.ProjectId && p.PeriodKeyValue <= lastClosed
+                                                     && p.PeriodKeyValue > SourceDependencyWorld.Year * 100)
+            .ExecuteUpdateAsync(s => s.SetProperty(p => p.State, PeriodState.Closed)));
+
+        var jobs = Substitute.For<IBackgroundJobScheduler>();
+        jobs.MergesCascadePeriods.Returns(true);
+        var cascades = new ConcurrentBag<string>();
+        jobs.EnqueueCoalescedDelayedAsync<IRecalculationJob>(
+                Arg.Any<string>(), Arg.Do<object?>(p => cascades.Add(JsonSerializer.Serialize(p, System.Text.Json.JsonSerializerOptions.Web))),
+                Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>(), Arg.Any<int?>())
+            .Returns("cascade");
+        var clock = new TestClock(Now);
+        var trigger = new CalculationTrigger(
+            jobs, new PeriodStore(db, clock), new WorkflowStore(db), new DocumentStore(db), new DocumentSheetCopyStore(db));
+
+        await new RegistryImpactRecalculationJob(
+                new RegistryImpactStore(db, new PeriodStore(db, clock), clock), trigger, graph: SourceDependencyWorld.Graph(db))
+            .ExecuteAsync(
+                new RegistryImpactRecalculationRequest(0, [], "test", SourceDependencyWorld.Year, month, SourceTemplateId: w.BindingId),
+                Substitute.For<IJobProgress>(), CancellationToken.None);
+
+        var payload = JsonDocument.Parse(Assert.Single(cascades)).RootElement;
+        Assert.Equal(
+            expected.Select(SourceDependencyWorld.Period),
+            payload.GetProperty("cascadePeriods").EnumerateArray().Select(e => e.GetInt32()));
+    }
+
+    /// <summary>
     /// Контроль черги в базі (не погіршено): той самий звужений набір — каскад споживача лише за період 10; без місяця — рік.
     /// </summary>
     [Theory]

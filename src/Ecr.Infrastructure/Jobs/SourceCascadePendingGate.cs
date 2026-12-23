@@ -87,13 +87,14 @@ namespace Ecr.Infrastructure.Jobs;
 /// <param name="db">Контекст (запит іде в його підключенні й транзакції обробника).</param>
 /// <param name="gateCache">Знімок активних зв'язок хука джерела; <c>null</c> — ланок джерел не перевіряти (тести).</param>
 /// <param name="graph">Граф залежностей (споживачі зв'язок); <c>null</c> — ланок джерел не перевіряти (тести).</param>
-/// <param name="clock">Clock for the time of the next attempt; <c>null</c> - the clock of the system.</param>
+/// <param name="periods">Periods and the project window (<see cref="SourceDataChangedAsync"/>); <c>null</c> (tests) - every month may be recalculated.</param>
+/// <param name="clock">Clock for the time of the next attempt; <c>null</c> (tests) - the minutes to it are not counted.</param>
 /// <param name="reader">Whose language the name of a methodology is in; <c>null</c> - English.</param>
 /// <param name="problems">Log of the publishes whose plan cannot be made; <c>null</c> - silent.</param>
 /// <param name="configuration">Source of <see cref="HoldMinutesKey"/>; <c>null</c> - the default limit (tests).</param>
 public sealed partial class SourceCascadePendingGate(
     EcrDbContext db, SourceBindingGateCache? gateCache = null, IDependencyGraphProvider? graph = null,
-    IClock? clock = null, ICurrentUser? reader = null, PublishPlanProblems? problems = null,
+    IPeriodStore? periods = null, IClock? clock = null, ICurrentUser? reader = null, PublishPlanProblems? problems = null,
     IConfiguration? configuration = null) : ISourceCascadePendingGate
 {
     // ✎ D-567 (4), b10: дзеркало Quartz у пам'яті (D-563, малі інсталяції; live — Quartz/InProcess) — рядок прогресу без
@@ -246,6 +247,15 @@ public sealed partial class SourceCascadePendingGate(
 
     private static readonly string ExtendedWithSourcePartsSql = ExtendedSql + "\nUNION ALL\n" + SourcePartsSql;
 
+    /// <inheritdoc />
+    public async Task<bool> SourceDataChangedAsync(long documentId, int periodKey, int? sheetDefId, long? sheetCopyId, CancellationToken ct)
+        => graph is not null
+           && (await new DocumentSourceIssues(db, graph)
+                   .ListAsync(documentId, [periodKey], ct, drafts: true, sheet: sheetDefId is { } id ? (id, sheetCopyId) : null)
+                   .ConfigureAwait(false)).Count > 0
+           // A month no recalculation may write: a refusal that tells to recalculate could not be removed.
+           && (await ClosedMonths.OfAsync(periods, documentId, [periodKey], ct).ConfigureAwait(false)).Count == 0;
+
     /// <summary>The reason that holds the month; a stored recalculation over the limit is only remembered in <paramref name="intents"/>.</summary>
     private async Task<CascadePendingReason> FindReasonAsync(
         long documentId, int periodKey, WaitingIntents intents, CancellationToken ct)
@@ -388,8 +398,9 @@ public sealed partial class SourceCascadePendingGate(
             new("@formulaCode", typeof(IFormulaRecalculationJob).FullName!),
             new("@recalcLike", QueueKey(documentPrefix) + "%"),
             new("@formulaLike", DbBackgroundJobScheduler.TargetKeyOf<IFormulaRecalculationJob>(documentPrefix) + "formula%"),
-            KindParameter("@partKind", RecalcIntents.MethodologyDocument),
-            KindParameter("@publishKind", RecalcIntents.MethodologyPublished),
+            // varchar as the column: with a SQL collation an nvarchar value converts the column, and the forced seek is refused (error 8622).
+            new("@partKind", System.Data.SqlDbType.VarChar, RecalcOutboxItem.KindMaxLength) { Value = RecalcIntents.MethodologyDocument },
+            new("@publishKind", System.Data.SqlDbType.VarChar, RecalcOutboxItem.KindMaxLength) { Value = RecalcIntents.MethodologyPublished },
             new("@partLike", System.Data.SqlDbType.NVarChar, RecalcOutboxItem.DedupKeyMaxLength)
                 { Value = PartsOf(documentId, periodKey / 100) + "%" },
         ];
@@ -400,10 +411,6 @@ public sealed partial class SourceCascadePendingGate(
 
         return db.Database.SqlQueryRaw<GateRow>(statement, [.. parameters]).ToListAsync(ct);
     }
-
-    // varchar as the column: with a SQL collation an nvarchar value converts the column, and the forced seek is refused (error 8622).
-    private static SqlParameter KindParameter(string name, string kind)
-        => new(name, System.Data.SqlDbType.VarChar, RecalcOutboxItem.KindMaxLength) { Value = kind };
 
     /// <summary>What holds the document itself: its live jobs, the parts of a publish and the stored recalculations that are not jobs yet.</summary>
     /// <remarks>A live job first: while the document is being recalculated, a part that keeps failing is not what to act on.</remarks>
