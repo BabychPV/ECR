@@ -3459,6 +3459,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
    * scrolled to the table. Inventing a "nearest" row is worse than honestly
    * staying on the table.
    */
+  const revealing = useRef('');
   useEffect(() => {
     const request = navigateTo ?? replayTarget;
     if (request === null || request.rowKey === null || data === undefined) return;
@@ -3490,6 +3491,11 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
       return;
     }
     setHiddenTarget(null);
+
+    // The request stays until the grid is at the cell; rows that come meanwhile run this again: a second jump only if the cell has moved.
+    const goal = `${String(request.seq)}:${String(coordinate.x)}:${String(coordinate.y)}`;
+    if (revealing.current === goal) return;
+    revealing.current = goal;
 
     const column = data.columns[dataColumnIndexOf(coordinate.x, data)];
     // ✎ Review M4 (4): `FirstRowKey` — the highlight key by the real row navigated to.
