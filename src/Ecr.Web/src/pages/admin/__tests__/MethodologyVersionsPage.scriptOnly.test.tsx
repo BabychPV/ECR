@@ -106,7 +106,7 @@ describe('MethodologyVersionsPage: лише редактор скрипта', { 
     expect(document.querySelector('.monaco-editor')).toBeNull();
 
     // Methodology panels are in place.
-    expect(screen.getByTestId('bindings-panel')).toBeTruthy();
+    expect(await screen.findByTestId('bindings-panel')).toBeTruthy(); // a lazy panel
     expect(screen.getByTestId('publications-panel')).toBeTruthy();
     expect(screen.getByTestId('trace-panel')).toBeTruthy();
   });
