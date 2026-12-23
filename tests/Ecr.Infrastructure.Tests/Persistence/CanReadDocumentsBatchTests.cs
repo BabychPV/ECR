@@ -1,0 +1,208 @@
+// tests/Ecr.Infrastructure.Tests/Persistence/CanReadDocumentsBatchTests.cs
+using Ecr.Application.Common;
+using Ecr.Application.Security;
+using Ecr.Domain.Entities.Documents;
+using Ecr.Domain.Entities.Security;
+using Ecr.Domain.Enums;
+using Ecr.Domain.ValueObjects;
+using Ecr.Infrastructure.Caching;
+using Ecr.Infrastructure.Persistence;
+using Ecr.Infrastructure.Security;
+using Ecr.TestKit;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
+using NSubstitute;
+using Xunit;
+
+namespace Ecr.Infrastructure.Tests.Persistence;
+
+/// <summary>
+/// The decision about reading several documents: the same answers as one by one, and the number of commands doesn't grow with the
+/// number of documents, also for documents that no project role opens.
+/// </summary>
+[Collection("SqlServer")]
+[Trait(TestCategories.Category, TestCategories.Integration)]
+[Trait("Requirement", "source-month-names")]
+public sealed class CanReadDocumentsBatchTests(SqlServerFixture sql) : IDisposable
+{
+    private static readonly AsyncLocal<bool> Measuring = new();
+    private readonly MemoryCache memory = new(new MemoryCacheOptions());
+
+    /// <summary>Why the person may or may not open the document.</summary>
+    public enum Way
+    {
+        ProjectGrant,
+        Assignment,
+        AssignmentOfPersonWithoutRights,
+        Nothing,
+        DeputyOfItsSheet,
+        DeputyOfAnotherSheet,
+    }
+
+    public void Dispose() => memory.Dispose();
+
+    [Fact]
+    public async Task Answers_as_one_by_one()
+    {
+        var ways = Enum.GetValues<Way>();
+        var (reader, documents) = await ArrangeAsync(ways);
+        try
+        {
+            await using var db = sql.CreateContext();
+            var service = Service(db);
+            var profile = await service.BuildProfileAsync(reader, CancellationToken.None);
+            const long Missing = long.MaxValue - 7;
+
+            var together = await service.CanReadDocumentsAsync(
+                profile, [.. documents.Select(d => d.DocumentId), documents[0].DocumentId, Missing], CancellationToken.None);
+
+            Assert.False(together.ContainsKey(Missing));
+            Assert.Equal(
+                [true, true, false, false, true, false],
+                documents.Select(d => together[d.DocumentId].IsAllowed));
+            foreach (var document in documents)
+            {
+                var single = await service.CanReadDocumentAsync(profile, document.DocumentId, CancellationToken.None);
+                Assert.Equal((single.IsAllowed, single.Reason), (together[document.DocumentId].IsAllowed, together[document.DocumentId].Reason));
+            }
+        }
+        finally
+        {
+            await CleanAsync(documents);
+        }
+    }
+
+    [Theory]
+    [InlineData(Way.Assignment)]
+    [InlineData(Way.DeputyOfItsSheet)]
+    [InlineData(Way.Nothing)]
+    public async Task One_and_ten_documents_take_the_same_number_of_commands(Way way)
+    {
+        // The first two keep the profile on the long way: an assignment and a narrowed role exist in every case.
+        var (reader, documents) = await ArrangeAsync([Way.Assignment, Way.DeputyOfItsSheet, .. Enumerable.Repeat(way, 10)]);
+        try
+        {
+            await using var db = sql.CreateContext();
+            var service = Service(db);
+            var profile = await service.BuildProfileAsync(reader, CancellationToken.None);
+            long[] ids = [.. documents.Skip(2).Select(d => d.DocumentId)];
+            _ = await service.CanReadDocumentsAsync(profile, ids, CancellationToken.None);   // the caches of the profiles
+
+            using var counter = new SqlClientCommandCounter(new CommandTally(), _ => Measuring.Value);
+            var one = await CountAsync(ids[..1]);
+            var ten = await CountAsync(ids);
+
+            Assert.True(one is > 0 and <= 8, $"one document: {one} commands");
+            Assert.True(ten == one, $"one document: {one} commands, ten: {ten}");
+
+            async Task<int> CountAsync(long[] asked)
+            {
+                counter.Tally.Reset();
+                Measuring.Value = true;
+                try
+                {
+                    Assert.Equal(asked.Length, (await service.CanReadDocumentsAsync(profile, asked, CancellationToken.None))
+                        .Count(d => d.Value.IsAllowed == (way != Way.Nothing)));
+                }
+                finally
+                {
+                    Measuring.Value = false;
+                }
+
+                return counter.Tally.Snapshot().Total;
+            }
+        }
+        finally
+        {
+            await CleanAsync(documents);
+        }
+    }
+
+    private AccessDecisionService Service(EcrDbContext db) => new(
+        db, new MetadataCache(memory, db), new AccessProfileCache(memory), new TestClock(DateTime.UtcNow), Substitute.For<ICurrentUser>(),
+        new WorkflowStore(db));
+
+    /// <summary>One document in a project of its own for every way.</summary>
+    private async Task<(int Reader, List<TestDocument> Documents)> ArrangeAsync(IReadOnlyList<Way> ways)
+    {
+        var builder = new TestDocumentBuilder(sql.ConnectionString);
+        var now = DateTime.UtcNow;
+        await using var db = builder.CreateContext();
+        var reader = await UserAsync(db);
+        var manager = await UserAsync(db);
+        var former = await UserAsync(db);
+        var viewer = await RoleAsync(db, "Document.View");
+        var managers = await RoleAsync(db, "Document.View");
+        db.RoleAssignments.AddRange(new RoleAssignment(viewer, reader, null), new RoleAssignment(managers, manager, null));
+        await db.SaveChangesAsync();
+
+        var documents = new List<TestDocument>();
+        foreach (var way in ways)
+        {
+            var document = await builder.BuildAsync(columnCount: 1, rowCount: 1);
+            documents.Add(document);
+            db.DocumentSheets.Add(new DocumentSheet(document.DocumentId, document.SheetDefId));
+            switch (way)
+            {
+                case Way.ProjectGrant:
+                    db.ResourceGrants.Add(new ResourceGrant(viewer, ResourceKind.Project, document.ProjectId, GrantLevel.Read));
+                    break;
+                case Way.Assignment or Way.AssignmentOfPersonWithoutRights:
+                    db.ResourceGrants.Add(new ResourceGrant(managers, ResourceKind.Project, document.ProjectId, GrantLevel.Manage));
+                    var giver = way == Way.Assignment ? manager : former;
+                    var assignment = new EditAssignment(
+                        document.DocumentId, EditAssignmentSlice.Create(document.SheetCode, tableCode: null, monthNumber: null, periodKey: null),
+                        isExclusive: false, delegatedByUserId: giver, handoffId: Guid.NewGuid(), createdByUserId: giver, utcNow: now,
+                        level: GrantLevel.Write);
+                    assignment.AddRecipient(reader, giver, now);
+                    new EditAssignmentStore(db).Add(assignment);
+                    break;
+                case Way.DeputyOfItsSheet or Way.DeputyOfAnotherSheet:
+                    var deputy = await RoleAsync(db, "Document.View", "Document.ViewAll", "Document.ActAsDeputy");
+                    db.ResourceGrants.Add(new ResourceGrant(deputy, ResourceKind.Project, document.ProjectId, GrantLevel.Submit));
+                    var narrowed = new RoleAssignment(deputy, reader, null);
+                    narrowed.SetScope(RoleAssignmentScope.Create(
+                        [document.ProjectId], [way == Way.DeputyOfItsSheet ? document.SheetCode : "ANOTHER"]));
+                    db.RoleAssignments.Add(narrowed);
+                    await SetModeAsync(db, document, DocumentAccessMode.OwnerScoped);
+                    break;
+            }
+
+            await db.SaveChangesAsync();
+        }
+
+        return (reader, documents);
+    }
+
+    private static async Task<int> UserAsync(EcrDbContext db)
+    {
+        var name = $"rdb_{Guid.NewGuid():N}"[..20];
+        var user = new User(name, name, AuthProvider.Local);
+        db.Users.Add(user);
+        await db.SaveChangesAsync();
+        return user.Id;
+    }
+
+    private static async Task<int> RoleAsync(EcrDbContext db, params string[] permissions)
+    {
+        var role = new Role(EcrCode.Create($"RDB_{Guid.NewGuid():N}"[..20]), new LocalizedText(new Dictionary<string, string> { ["en"] = "Read batch" }));
+        db.Roles.Add(role);
+        await db.SaveChangesAsync();
+        db.RolePermissions.AddRange(permissions.Select(p => new RolePermission(role.Id, p)));
+        await db.SaveChangesAsync();
+        return role.Id;
+    }
+
+    private static Task SetModeAsync(EcrDbContext db, TestDocument document, DocumentAccessMode mode)
+        => db.Projects.Where(p => p.Id == document.ProjectId).ExecuteUpdateAsync(p => p.SetProperty(x => x.DocumentAccessMode, mode));
+
+    /// <summary>Other tests of the shared database expect the usual mode.</summary>
+    private async Task CleanAsync(List<TestDocument> documents)
+    {
+        await using var db = sql.CreateContext();
+        foreach (var document in documents)
+        {
+            await SetModeAsync(db, document, default);
+        }
+    }
+}
