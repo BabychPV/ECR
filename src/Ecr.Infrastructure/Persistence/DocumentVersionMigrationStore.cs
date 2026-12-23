@@ -2258,7 +2258,7 @@ public sealed partial class DocumentVersionMigrationStore(
     /// Прелюдія кожної команди: мапи, документи, періоди й екземпляри таблиць проєкту — у табличних змінних,
     /// з параметрів. Стану між командами немає (#-таблиці були б DDL, який сторож не пускає).
     /// </summary>
-    private const string Prelude = """
+    internal const string Prelude = """
         SET XACT_ABORT ON;
 
         -- ✎ B74 P3 (D-576): лише документи шаблону пари (@templateId; основний — і TemplateId NULL). Кожен оператор
@@ -2709,7 +2709,10 @@ public sealed partial class DocumentVersionMigrationStore(
     /// екземпляри, рядки, потім комірки (порожня заглушка оновлюється, відсутня вставляється, рядок — <c>ModifiedAt</c>);
     /// кількості — у <c>@copied</c>, <c>@rowsCreated</c>, <c>@instancesCreated</c>. Конфліктні групи не пишуться ніколи.
     /// </remarks>
-    private const string AnchorFillSql = $$"""
+    private const string AnchorFillSql = AnchorScopeSql + AnchorCandidatesSql + AnchorWriteSql;
+
+    /// <summary>What the step looks at: the first months, the tables of the documents in them and in the later months.</summary>
+    internal const string AnchorScopeSql = """
         DECLARE @anchorCols TABLE (n int PRIMARY KEY);
         INSERT @anchorCols (n) SELECT DISTINCT CAST(value AS int) FROM OPENJSON(@anchorColumns);
 
@@ -2805,49 +2808,81 @@ public sealed partial class DocumentVersionMigrationStore(
         FROM   @monthInst mi
         WHERE  EXISTS (SELECT 1 FROM @archivedDocs ad WHERE ad.AnchorPeriod = mi.AnchorPeriod AND ad.DocumentId = mi.DocumentId);
 
+        """;
+
+    /// <summary>What can be copied: <c>@cand</c> (values), <c>@groups</c> (one per cell of the first month), <c>@needRows</c> (rows it lacks).</summary>
+    internal const string AnchorCandidatesSql = """
         DECLARE @cand TABLE (
             DocumentId bigint NOT NULL, CopyId bigint NOT NULL, TableDefId int NOT NULL, RowKey nvarchar(100) NOT NULL,
             ColumnDefId int NOT NULL, PeriodKey int NOT NULL, AnchorPeriod int NOT NULL,
             AnchorInstId bigint NULL, AnchorRowId bigint NULL, H binary(32) NOT NULL,
             ValueString nvarchar(1000) NULL, ValueNumeric decimal(34, 16) NULL, ValueDate datetime2(3) NULL, ValueBool bit NULL,
             ValueRegistryEntryId int NULL, ValueUnitId int NULL);
+        -- The rows of the later months, each paired once with its row of the first month. Per row, not per cell: the server expects a
+        -- handful of rows from a table variable, and looking the first month up for every cell read 32 million pages for 1.1 million
+        -- cells. The joins and their order are written down for the same reason.
+        DECLARE @pairs TABLE (PeriodKey int NOT NULL, RowId bigint NOT NULL, DocumentId bigint NOT NULL, CopyId bigint NOT NULL,
+                              TableDefId int NOT NULL, RowKey nvarchar(100) NOT NULL, RowDefId int NULL, AnchorPeriod int NOT NULL,
+                              AnchorInstId bigint NULL, AnchorRowId bigint NULL, INDEX IX_pairs CLUSTERED (PeriodKey, RowId));
+        INSERT @pairs (PeriodKey, RowId, DocumentId, CopyId, TableDefId, RowKey, RowDefId, AnchorPeriod, AnchorInstId, AnchorRowId)
+        SELECT m.PeriodKey, m.RowId, m.DocumentId, m.CopyId, m.TableDefId, m.RowKey, m.RowDefId, m.AnchorPeriod, m.AnchorInstId, a.Id
+        FROM  (SELECT ai.PeriodKey, ai.Id AS InstId, ar.RowKey, ar.Id
+               FROM   @anchorInst ai
+               INNER LOOP JOIN doc.TableRow ar ON ar.PeriodKey = ai.PeriodKey AND ar.TableInstanceId = ai.Id AND ar.IsDeleted = 0) a
+        RIGHT HASH JOIN
+              (SELECT mi.PeriodKey, r.Id AS RowId, mi.DocumentId, mi.CopyId, mi.TableDefId, r.RowKey, r.RowDefId, mi.AnchorPeriod,
+                      ai.Id AS AnchorInstId
+               FROM   @monthInst mi
+               LEFT JOIN @anchorInst ai ON ai.PeriodKey = mi.AnchorPeriod AND ai.DocumentId = mi.DocumentId
+                                       AND ai.CopyId = mi.CopyId AND ai.TableDefId = mi.TableDefId
+               INNER LOOP JOIN doc.TableRow r ON r.PeriodKey = mi.PeriodKey AND r.TableInstanceId = mi.Id AND r.IsDeleted = 0
+               WHERE  (r.RowDefId IS NULL OR EXISTS (SELECT 1 FROM @rowMap m WHERE m.o = r.RowDefId OR m.n = r.RowDefId))
+                 -- Таблиця з прив'язкою дозволу без екземпляра якоря — екземпляр створить відкриття (див. @missingInst).
+                 AND  NOT (ai.Id IS NULL
+                           AND NOT EXISTS (SELECT 1 FROM @missingInst x
+                                           WHERE x.AnchorPeriod = mi.AnchorPeriod AND x.DocumentId = mi.DocumentId
+                                             AND x.CopyId = mi.CopyId AND x.TableDefId = mi.TableDefId)
+                           AND EXISTS (SELECT 1 FROM cfg.PermitSheetBinding b
+                                       WHERE b.SheetTableDefId = mi.TableDefId AND b.IsActive = 1 AND b.Mode = 0))) m
+              ON a.PeriodKey = m.AnchorPeriod AND a.InstId = m.AnchorInstId AND a.RowKey = m.RowKey
+        OPTION (RECOMPILE);
+
+        -- Значення якоря (на цільовій колонці або ще на вихідній, до важкої частини) — недоторканне.
+        DECLARE @firstHas TABLE (PeriodKey int NOT NULL, RowId bigint NOT NULL, Col int NOT NULL, PRIMARY KEY (PeriodKey, RowId, Col));
+        INSERT @firstHas (PeriodKey, RowId, Col)
+        SELECT DISTINCT cv.PeriodKey, cv.TableRowId, k.Col
+        FROM   @anchorInst ai
+        INNER LOOP JOIN doc.TableRow ar  ON ar.PeriodKey = ai.PeriodKey AND ar.TableInstanceId = ai.Id AND ar.IsDeleted = 0
+        INNER LOOP JOIN doc.CellValue cv ON cv.PeriodKey = ar.PeriodKey AND cv.TableRowId = ar.Id AND cv.IsEmpty = 0
+        LEFT HASH JOIN @columnMap cm     ON cm.o = cv.ColumnDefId
+        CROSS APPLY (SELECT COALESCE(cm.n, cv.ColumnDefId) AS Col) k
+        INNER HASH JOIN @anchorCols ac   ON ac.n = k.Col
+        OPTION (RECOMPILE);
+
         INSERT @cand (DocumentId, CopyId, TableDefId, RowKey, ColumnDefId, PeriodKey, AnchorPeriod, AnchorInstId, AnchorRowId, H,
                       ValueString, ValueNumeric, ValueDate, ValueBool, ValueRegistryEntryId, ValueUnitId)
-        SELECT mi.DocumentId, mi.CopyId, mi.TableDefId, r.RowKey, k.Col, cv.PeriodKey, mi.AnchorPeriod, ai.Id, ar.Id,
+        SELECT v.DocumentId, v.CopyId, v.TableDefId, v.RowKey, v.Col, v.PeriodKey, v.AnchorPeriod, v.AnchorInstId, v.AnchorRowId,
                CAST(HASHBYTES('SHA2_256', CONCAT(
-                   N's', LEN(cv.ValueString), N':', cv.ValueString,
-                   N'|n', CONVERT(nvarchar(64), cv.ValueNumeric),
-                   N'|d', CONVERT(nvarchar(30), cv.ValueDate, 126),
-                   N'|b', CONVERT(nvarchar(1), cv.ValueBool),
-                   N'|r', cv.ValueRegistryEntryId,
-                   N'|u', cv.ValueUnitId)) AS binary(32)),
-               cv.ValueString, cv.ValueNumeric, cv.ValueDate, cv.ValueBool, cv.ValueRegistryEntryId, cv.ValueUnitId
-        FROM   @monthInst mi
-        JOIN   doc.TableRow r       ON r.PeriodKey = mi.PeriodKey AND r.TableInstanceId = mi.Id
-        JOIN   doc.CellValue cv     ON cv.PeriodKey = r.PeriodKey AND cv.TableRowId = r.Id
-        LEFT JOIN @columnMap cm     ON cm.o = cv.ColumnDefId
-        CROSS APPLY (SELECT COALESCE(cm.n, cv.ColumnDefId) AS Col) k
-        JOIN   @anchorCols ac       ON ac.n = k.Col
-        LEFT JOIN @anchorInst ai    ON ai.PeriodKey = mi.AnchorPeriod AND ai.DocumentId = mi.DocumentId
-                                   AND ai.CopyId = mi.CopyId AND ai.TableDefId = mi.TableDefId
-        LEFT JOIN doc.TableRow ar   ON ar.PeriodKey = ai.PeriodKey AND ar.TableInstanceId = ai.Id
-                                   AND ar.RowKey = r.RowKey AND ar.IsDeleted = 0
-        WHERE  r.IsDeleted = 0
-          AND  (r.RowDefId IS NULL OR EXISTS (SELECT 1 FROM @rowMap m WHERE m.o = r.RowDefId OR m.n = r.RowDefId))
-          -- Таблиця з прив'язкою дозволу без екземпляра якоря — екземпляр створить відкриття (див. @missingInst).
-          AND  NOT (ai.Id IS NULL
-                    AND NOT EXISTS (SELECT 1 FROM @missingInst x WHERE x.AnchorPeriod = mi.AnchorPeriod AND x.DocumentId = mi.DocumentId
-                                      AND x.CopyId = mi.CopyId AND x.TableDefId = mi.TableDefId)
-                    AND EXISTS (SELECT 1 FROM cfg.PermitSheetBinding b WHERE b.SheetTableDefId = mi.TableDefId AND b.IsActive = 1 AND b.Mode = 0))
-          AND  cv.IsEmpty = 0
-          AND  cv.IsCalculated = 0
+                   N's', LEN(v.ValueString), N':', v.ValueString,
+                   N'|n', CONVERT(nvarchar(64), v.ValueNumeric),
+                   N'|d', CONVERT(nvarchar(30), v.ValueDate, 126),
+                   N'|b', CONVERT(nvarchar(1), v.ValueBool),
+                   N'|r', v.ValueRegistryEntryId,
+                   N'|u', v.ValueUnitId)) AS binary(32)),
+               v.ValueString, v.ValueNumeric, v.ValueDate, v.ValueBool, v.ValueRegistryEntryId, v.ValueUnitId
+        FROM   @firstHas h
+        RIGHT HASH JOIN
+              (SELECT p.PeriodKey, p.RowId, p.DocumentId, p.CopyId, p.TableDefId, p.RowKey, p.AnchorPeriod, p.AnchorInstId, p.AnchorRowId,
+                      k.Col, cv.ColumnDefId, cv.ValueString, cv.ValueNumeric, cv.ValueDate, cv.ValueBool, cv.ValueRegistryEntryId, cv.ValueUnitId
+               FROM   @pairs p
+               INNER LOOP JOIN doc.CellValue cv ON cv.PeriodKey = p.PeriodKey AND cv.TableRowId = p.RowId AND cv.IsEmpty = 0 AND cv.IsCalculated = 0
+               LEFT HASH JOIN @columnMap cm     ON cm.o = cv.ColumnDefId
+               CROSS APPLY (SELECT COALESCE(cm.n, cv.ColumnDefId) AS Col) k
+               INNER HASH JOIN @anchorCols ac   ON ac.n = k.Col) v
+              ON h.PeriodKey = v.AnchorPeriod AND h.RowId = v.AnchorRowId AND h.Col = v.Col
+        WHERE  h.RowId IS NULL
           AND  NOT EXISTS (SELECT 1 FROM doc.CellFormulaOverride fo
-                           WHERE fo.PeriodKey = cv.PeriodKey AND fo.TableRowId = cv.TableRowId AND fo.ColumnDefId = cv.ColumnDefId)
-          -- Значення якоря (на цільовій колонці або ще на вихідній, до важкої частини) — недоторканне.
-          AND  NOT EXISTS (SELECT 1 FROM doc.CellValue av
-                           WHERE av.PeriodKey = ar.PeriodKey AND av.TableRowId = ar.Id AND av.IsEmpty = 0
-                             AND (av.ColumnDefId = k.Col
-                                  OR EXISTS (SELECT 1 FROM @columnMap x WHERE x.n = k.Col AND x.o = av.ColumnDefId)))
+                           WHERE fo.PeriodKey = v.PeriodKey AND fo.TableRowId = v.RowId AND fo.ColumnDefId = v.ColumnDefId)
         OPTION (RECOMPILE);
 
         DECLARE @groups TABLE (AnchorPeriod int NOT NULL, DocumentId bigint NOT NULL, CopyId bigint NOT NULL, TableDefId int NOT NULL,
@@ -2866,24 +2901,28 @@ public sealed partial class DocumentVersionMigrationStore(
         DECLARE @needRows TABLE (AnchorPeriod int NOT NULL, DocumentId bigint NOT NULL, CopyId bigint NOT NULL, TableDefId int NOT NULL,
                                  RowKey nvarchar(100) NOT NULL, AnchorInstId bigint NULL, RowDefId int NULL, Ordinal int NULL,
                                  PRIMARY KEY (AnchorPeriod, DocumentId, CopyId, TableDefId, RowKey));
+        DECLARE @newDefs TABLE (d int PRIMARY KEY);
+        INSERT @newDefs (d) SELECT DISTINCT d FROM OPENJSON(@newRows) WITH (d int) WHERE d IS NOT NULL;
+
+        -- A table left out of @pairs above has no groups either.
         INSERT @needRows (AnchorPeriod, DocumentId, CopyId, TableDefId, RowKey, AnchorInstId)
-        SELECT DISTINCT mi.AnchorPeriod, mi.DocumentId, mi.CopyId, mi.TableDefId, r.RowKey, ai.Id
+        SELECT DISTINCT p.AnchorPeriod, p.DocumentId, p.CopyId, p.TableDefId, p.RowKey, p.AnchorInstId
         FROM   (SELECT DISTINCT AnchorPeriod, DocumentId, CopyId, TableDefId FROM @groups WHERE Kinds = 1) t
-        JOIN   @monthInst mi        ON mi.AnchorPeriod = t.AnchorPeriod AND mi.DocumentId = t.DocumentId
-                                   AND mi.CopyId = t.CopyId AND mi.TableDefId = t.TableDefId
-        JOIN   doc.TableRow r       ON r.PeriodKey = mi.PeriodKey AND r.TableInstanceId = mi.Id AND r.IsDeleted = 0
-        LEFT JOIN @anchorInst ai    ON ai.PeriodKey = mi.AnchorPeriod AND ai.DocumentId = mi.DocumentId
-                                   AND ai.CopyId = mi.CopyId AND ai.TableDefId = mi.TableDefId
-        WHERE  (r.RowDefId IS NULL OR EXISTS (SELECT 1 FROM @rowMap m WHERE m.o = r.RowDefId OR m.n = r.RowDefId))
-          AND  NOT EXISTS (SELECT 1 FROM OPENJSON(@newRows) WITH (d int) nw WHERE nw.d = r.RowDefId)
-          AND  NOT EXISTS (SELECT 1 FROM doc.TableRow ar
-                           WHERE ar.PeriodKey = ai.PeriodKey AND ar.TableInstanceId = ai.Id AND ar.RowKey = r.RowKey AND ar.IsDeleted = 0)
+        JOIN   @pairs p             ON p.AnchorPeriod = t.AnchorPeriod AND p.DocumentId = t.DocumentId
+                                   AND p.CopyId = t.CopyId AND p.TableDefId = t.TableDefId
+        WHERE  p.AnchorRowId IS NULL
+          AND  NOT EXISTS (SELECT 1 FROM @newDefs nw WHERE nw.d = p.RowDefId)
           -- Фіксовані рядки екземпляра, який створює крок (a′), заводяться разом із ним (у сухому прогоні їх ще немає).
           AND  NOT EXISTS (SELECT 1 FROM @missingInst x
                            JOIN   cfg.RowDef rd ON rd.TableDefId = x.TableDefId AND rd.IsDeleted = 0
-                           WHERE  x.AnchorPeriod = mi.AnchorPeriod AND x.DocumentId = mi.DocumentId AND x.CopyId = mi.CopyId
-                             AND  x.TableDefId = mi.TableDefId AND rd.RowKey = r.RowKey);
+                           WHERE  x.AnchorPeriod = p.AnchorPeriod AND x.DocumentId = p.DocumentId AND x.CopyId = p.CopyId
+                             AND  x.TableDefId = p.TableDefId AND rd.RowKey = p.RowKey)
+        OPTION (RECOMPILE);
 
+        """;
+
+    /// <summary>The answer (<c>@apply = 0</c>) or the write.</summary>
+    private const string AnchorWriteSql = $$"""
         DECLARE @needInst TABLE (AnchorPeriod int NOT NULL, DocumentId bigint NOT NULL, CopyId bigint NOT NULL, TableDefId int NOT NULL,
                                  PRIMARY KEY (AnchorPeriod, DocumentId, CopyId, TableDefId));
         INSERT @needInst (AnchorPeriod, DocumentId, CopyId, TableDefId)
