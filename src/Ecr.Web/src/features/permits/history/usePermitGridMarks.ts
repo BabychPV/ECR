@@ -47,7 +47,7 @@ export function usePermitGridMarks(
     if (needed && marks === null) void loadMarks().then(setMarks);
   }, [needed, marks]);
 
-  const found = useMemo(() => {
+  const found = useMemo<GridPermitMarks | null>(() => {
     if (marks === null || tableDefId === undefined) return null;
     const cells = marks.permitGridMarksOf(history, tableDefId, sheetCopyId);
     if (cells.rows.size === 0) return null;
