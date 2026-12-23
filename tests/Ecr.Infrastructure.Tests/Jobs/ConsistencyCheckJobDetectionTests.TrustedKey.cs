@@ -1,0 +1,162 @@
+using System.Text.Json;
+using Ecr.Application.Ports;
+using Ecr.Application.Registries;
+using Ecr.Infrastructure.Jobs;
+using Ecr.Infrastructure.Persistence;
+using Ecr.TestKit;
+using Microsoft.Data.SqlClient;
+using Microsoft.EntityFrameworkCore;
+using NSubstitute;
+using Xunit;
+
+namespace Ecr.Infrastructure.Tests.Jobs;
+
+/// <summary>
+/// Rows without a table instance (<c>BROKEN_FK</c>): the read is skipped only while a trusted foreign key rules such rows out.
+/// </summary>
+/// <remarks>The database is shared by the collection: every test sets the state of the key it needs and leaves the key trusted.</remarks>
+public sealed partial class ConsistencyCheckJobDetectionTests
+{
+    private const string InstanceKey = "FK_TableRow_Instance";
+
+    [Theory]
+    [InlineData(InstanceKey)]
+    [InlineData("FK_Renamed_By_Dba")]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Card", "pc3-perf-consistency-orphans")]
+    public async Task Trusted_key_rows_without_instance_are_not_read_and_the_rest_is_still_checked(string keyName)
+    {
+        var doc = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync(rowCount: 1, ct: CancellationToken.None);
+        await InsertOrphanCellAsync(doc, -900_301);
+        var staleRowId = -(long)doc.RowIds[0];
+        await RunSqlAsync($"""
+            INSERT aud.ConsistencyIssue (DetectedAt, Severity, RuleCode, EntityType, EntityId, Message)
+            VALUES ('2026-01-05', 3, N'BROKEN_FK', N'doc.TableRow', {staleRowId}, N'old finding');
+            """);
+        await TrustInstanceKeyAsync();
+        if (keyName != InstanceKey)
+        {
+            await RunSqlAsync($"EXEC sp_rename N'doc.{InstanceKey}', N'{keyName}', N'OBJECT';");
+        }
+
+        try
+        {
+            var recorder = await RunRecordedAsync();
+
+            Assert.Empty(InstanceReads(recorder));
+
+            // The other rules look at the data as before, and a finding of this rule that is no longer true goes away.
+            Assert.NotEmpty(recorder.Matching("[doc].[CellValue]"));
+            Assert.NotNull(await FindIssueAsync("ORPHANED_CELL", "doc.CellValue", doc.RowIds[0]));
+            Assert.Null(await FindIssueAsync("BROKEN_FK", "doc.TableRow", staleRowId));
+
+            // Not read, yet complete: the screen says "guaranteed by the database key", not "not run".
+            Assert.Equal((0, true, true), await LastTallyAsync("BROKEN_FK"));
+            Assert.Equal((true, false), await CompleteAndSkippedAsync("ORPHANED_CELL"));
+        }
+        finally
+        {
+            if (keyName != InstanceKey)
+            {
+                await RunSqlAsync($"EXEC sp_rename N'doc.{keyName}', N'{InstanceKey}', N'OBJECT';");
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData("disabled")]
+    [InlineData("untrusted")]
+    [InlineData("missing")]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Card", "pc3-perf-consistency-orphans")]
+    public async Task Key_that_guarantees_nothing_rows_are_read_and_the_orphan_is_found(string state)
+    {
+        var doc = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync(rowCount: 1, ct: CancellationToken.None);
+        var orphanRowId = await new BulkCellLoader(sql.ConnectionString, 1000)
+            .ReserveIdsAsync("doc.TableRowSeq", 1, CancellationToken.None);
+
+        try
+        {
+            await RunSqlAsync($"""
+                ALTER TABLE doc.TableRow NOCHECK CONSTRAINT {InstanceKey};
+                INSERT doc.TableRow (PeriodKey, Id, TableInstanceId, RowKey, Ordinal, ModifiedAt)
+                VALUES ({doc.PeriodKey.Value}, {orphanRowId}, -900302, N'ORPHAN-ROW', 1, SYSUTCDATETIME());
+                """);
+            if (state == "untrusted")
+            {
+                await RunSqlAsync($"ALTER TABLE doc.TableRow WITH NOCHECK CHECK CONSTRAINT {InstanceKey};");
+            }
+            else if (state == "missing")
+            {
+                await RunSqlAsync($"ALTER TABLE doc.TableRow DROP CONSTRAINT {InstanceKey};");
+            }
+
+            var recorder = await RunRecordedAsync();
+
+            Assert.NotEmpty(InstanceReads(recorder));
+            Assert.Equal((byte)3, (await FindIssueAsync("BROKEN_FK", "doc.TableRow", orphanRowId))?.Severity);
+            Assert.Equal((true, false), await CompleteAndSkippedAsync("BROKEN_FK"));
+        }
+        finally
+        {
+            await RunSqlAsync($"DELETE doc.TableRow WHERE PeriodKey = {doc.PeriodKey.Value} AND Id = {orphanRowId};");
+            await TrustInstanceKeyAsync();
+        }
+    }
+
+    /// <summary>Commands of the rule: rows read against their instances.</summary>
+    private static List<SeenCommand> InstanceReads(CommandRecorder recorder)
+        => [.. recorder.Matching("FROM [doc].[TableRow] AS").Where(c => c.Text.Contains("[doc].[TableInstance]", StringComparison.Ordinal))];
+
+    private async Task<CommandRecorder> RunRecordedAsync()
+    {
+        var recorder = new CommandRecorder();
+        await using var db = new EcrDbContext(new DbContextOptionsBuilder<EcrDbContext>()
+            .UseSqlServer(sql.ConnectionString)
+            .AddInterceptors(recorder)
+            .Options);
+
+        // Daytime on purpose: the job itself has no time gate, a run asked for by a person works at any hour.
+        await new ConsistencyCheckJob(
+                db, Substitute.For<IOrphanScanner>(), new TestClock(new DateTime(2026, 2, 1, 13, 0, 0, DateTimeKind.Utc)),
+                Substitute.For<IConsistencyMetrics>())
+            .ExecuteAsync(null, Substitute.For<IJobProgress>(), CancellationToken.None);
+
+        return recorder;
+    }
+
+    private async Task<(bool Complete, bool Skipped)> CompleteAndSkippedAsync(string ruleCode)
+    {
+        var (_, complete, skipped) = await LastTallyAsync(ruleCode);
+        return (complete, skipped);
+    }
+
+    private async Task<(int Found, bool Complete, bool Skipped)> LastTallyAsync(string ruleCode)
+    {
+        await using var db = sql.CreateContext();
+        var details = await db.MaintenanceRuns.AsNoTracking()
+            .Where(r => r.JobCode == ConsistencyCheckJob.Code)
+            .OrderByDescending(r => r.Id)
+            .Select(r => r.DetailsJson)
+            .FirstAsync(CancellationToken.None);
+        using var json = JsonDocument.Parse(details!);
+        var check = json.RootElement.GetProperty("checks").EnumerateArray()
+            .Single(c => c.GetProperty("code").GetString() == ruleCode);
+        return (check.GetProperty("found").GetInt32(), check.GetProperty("complete").GetBoolean(), check.GetProperty("skipped").GetBoolean());
+    }
+
+    /// <summary>The key as a deployment leaves it: present, enabled, trusted.</summary>
+    private Task TrustInstanceKeyAsync() => RunSqlAsync($"""
+        EXEC arc.usp_RestoreArchiveConstraints;
+        ALTER TABLE doc.TableRow WITH CHECK CHECK CONSTRAINT {InstanceKey};
+        """);
+
+    private async Task RunSqlAsync(string text)
+    {
+        await using var connection = new SqlConnection(sql.ConnectionString);
+        await connection.OpenAsync(CancellationToken.None);
+        await ExecuteAsync(connection, text);
+    }
+}
