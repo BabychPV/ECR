@@ -49,6 +49,41 @@ public sealed class RecalcOutboxHealthDbTests(SqlServerFixture sql)
         }
     }
 
+    /// <summary>A large publish: old due parts wait in line while others are dispatched. A failing one is reported all the same.</summary>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Card", "integ-recalc-self-heal")]
+    public async Task Long_line_that_moves_is_healthy()
+    {
+        var now = new DateTime(2020, 1, 1, 12, 0, 0, DateTimeKind.Utc).AddMinutes(Random.Shared.Next(1_000_000) * 60);
+        var prefix = $"line{Guid.NewGuid():N}";
+        await using var db = sql.CreateContext();
+        async Task AddAsync(string key, int availableMinutesAgo, int attempts, DateTime? dispatchedAt)
+            => await db.Database.ExecuteSqlAsync($"""
+                INSERT INTO itg.RecalcOutbox (Kind, DedupKey, PayloadJson, CreatedAt, AvailableAt, Attempts, DispatchedAt)
+                VALUES ('HealthTest', {prefix + key}, N'null', {now.AddMinutes(-90)}, {now.AddMinutes(-availableMinutesAgo)}, {attempts}, {dispatchedAt})
+                """);
+        try
+        {
+            await AddAsync("a", 40, 0, null);
+            await AddAsync("b", 40, 0, null);
+            await AddAsync("old", 40, 0, now.AddMinutes(-16));
+            var stopped = await WaitingAsync(now);
+            Assert.True(stopped >= 2);
+
+            await AddAsync("recent", 40, 0, now.AddMinutes(-1));
+            var failing = await WaitingAsync(now);
+            Assert.True(failing <= stopped - 2);
+
+            await AddAsync("failing", 40, RecalcOutboxHealthCheck.FailedAttempts, null);
+            Assert.Equal(failing + 1, await WaitingAsync(now));
+        }
+        finally
+        {
+            await db.Database.ExecuteSqlAsync($"DELETE FROM itg.RecalcOutbox WHERE DedupKey LIKE {prefix + "%"}");
+        }
+    }
+
     private async Task<int> WaitingAsync(DateTime now)
     {
         await using var db = sql.CreateContext();
