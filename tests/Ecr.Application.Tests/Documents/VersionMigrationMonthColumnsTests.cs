@@ -231,18 +231,48 @@ public sealed class VersionMigrationMonthColumnsTests
         AssertAllMoved(twelve, 78);
     }
 
-    /// <summary>months-by-data: the links swap the codes of two families; every value follows its name.</summary>
+    /// <summary>
+    /// months-by-data: the new version swaps the links of two families. Swapped links can't be told from swapped codes, so a code that
+    /// both versions have stays the identity of the data, and the plan notes which columns are linked to another name now.
+    /// </summary>
     [Fact]
     [Trait("Requirement", "months-by-data")]
-    public void The_link_wins_over_an_equal_code()
+    public void An_equal_code_wins_over_the_link()
     {
         var source = Yearly(1, 1000, m => $"F_M{m:00}", (_, _) => ["G"], m => $"Q_{m}", ["H"]);
         var target = Yearly(2, 2000, m => $"F_M{m:00}", (_, _) => ["H"], m => $"Q_{m}", ["G"]);
 
         var plan = Plan(source, target, [.. MonthCells(1000), .. MonthCells(1100)], monthColumns: false);
 
-        AssertPairs(plan, m => 2100 + m, m => 2000 + m);
+        AssertPairs(plan, m => 2000 + m, m => 2100 + m);
         AssertAllMoved(plan, 156);
+        Assert.Equal(
+            [("G", "H", 78L), ("H", "G", 78L)],
+            plan.Items.Where(i => i.Kind == VersionMigrationPlanner.TakenByCodeKind)
+                .Select(i => (i.OldValue, i.NewValue, i.Values)).Order());
+    }
+
+    /// <summary>
+    /// months-by-data: the new version gives the name to other columns and keeps the old ones. The numbers stay where they were: neither
+    /// moved into the other family (<paramref name="otherExisted"/> = false) nor refused without a way out (true).
+    /// </summary>
+    [Theory]
+    [Trait("Requirement", "months-by-data")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_name_given_to_other_columns_does_not_empty_the_old_ones(bool otherExisted)
+    {
+        var source = otherExisted
+            ? Yearly(1, 1000, m => $"F_M{m:00}", (_, _) => ["X"], m => $"Q_M{m:00}", [])
+            : Yearly(1, 1000, m => $"F_M{m:00}", (_, _) => ["X"]);
+        var target = Yearly(2, 2000, m => $"F_M{m:00}", (_, _) => [], m => $"Q_M{m:00}", ["X"]);
+
+        var plan = Plan(source, target, otherExisted ? [.. MonthCells(1000), .. MonthCells(1100)] : MonthCells(1000), monthColumns: false);
+
+        AssertPairs(plan, m => 2000 + m, otherExisted ? m => 2100 + m : null);
+        AssertAllMoved(plan, otherExisted ? 156 : 78);
+        Assert.Empty(plan.MonthLinkConflicts);
+        Assert.DoesNotContain(plan.Items, i => i.Kind == "Renamed");
     }
 
     /// <summary>
