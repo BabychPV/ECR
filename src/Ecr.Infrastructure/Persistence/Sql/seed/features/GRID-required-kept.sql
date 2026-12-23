@@ -27,3 +27,15 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
 OPTION (RECOMPILE);
 GO
 -- GRID:required-kept -- end --
+
+-- GRID:required-kept -- changed texts: what Total adds; a database that is updated gets them only from here --
+INSERT INTO #UiChanged ([Key], Lang, OldVal, NewVal)
+SELECT v.[Key], v.Lang, v.OldVal, v.NewVal
+  FROM (VALUES
+    (N'grid.totalsCellHint', N'en', N'Sum of {count} filled cells in this column', N'Sum of {count} filled cells of the ordinary rows in this column. Balance, group and note rows are not added.'),
+    (N'grid.totalsCellHint', N'ru', N'Сумма заполненных ячеек этого столбца (ячеек: {count})', N'Сумма заполненных ячеек обычных строк этого столбца (ячеек: {count}). Строки баланса, групп и примечаний не прибавляются.'),
+    (N'grid.totalsCellHint', N'kz', N'Осы бағандағы толтырылған {count} ұяшықтың қосындысы', N'Осы бағандағы қарапайым жолдардың толтырылған {count} ұяшығының қосындысы. Баланс, топ және ескертпе жолдары қосылмайды.')
+       ) AS v ([Key], Lang, OldVal, NewVal)
+OPTION (RECOMPILE);
+GO
+-- GRID:required-kept -- end --
