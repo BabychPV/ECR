@@ -62,6 +62,26 @@ public sealed class CalculationRejectionReasonsMonthAliasTests
         Assert.Equal("Running hours per month (h) · Oct", column.NameL10n.Get("en"));
     }
 
+    /// <summary>
+    /// months-by-data: the same header stands over the twelve month columns, so the message names the month. The month is the
+    /// binding of the column: a code that is the name of a month (here of another one) neither gives nor replaces it.
+    /// </summary>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Requirement", "months-by-data")]
+    [InlineData("Volume_M10")]
+    [InlineData("OctVolume")]
+    [InlineData("Oct")]
+    [InlineData("March")]
+    public async Task The_message_names_the_month_of_the_column_whatever_its_code(string code)
+    {
+        var result = await new World { Arguments = ["Land_Volume"], VolumeCode = code }.Handler()
+            .HandleAsync(Document, Period, null, CancellationToken.None);
+
+        var column = Assert.Single(Assert.Single(result.Items).Columns!);
+        Assert.Equal((code, "Volume (m3) · Oct"), (column.Code, column.NameL10n.Get("en")));
+    }
+
     /// <summary>Doc 96 рядок 3: обидва входи — колонки жовтня, а вхід, якого в таблиці справді немає, — входом.</summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
@@ -115,6 +135,9 @@ public sealed class CalculationRejectionReasonsMonthAliasTests
 
         public bool FillOctoberFuel { get; init; }
 
+        /// <summary>Code of an October column linked to <c>Land_Volume</c>; <c>null</c> — no such column.</summary>
+        public string? VolumeCode { get; init; }
+
         public GetCalculationIssuesHandler Handler()
         {
             var template = new TemplateBuilder { TemplateVersionId = 11 };
@@ -135,6 +158,10 @@ public sealed class CalculationRejectionReasonsMonthAliasTests
                 fuel.Add(f);
             }
 
+            var volume = VolumeCode is null ? null : template.Column(table, VolumeCode);
+            volume?.SetMonth(true, 10);
+            volume?.Rename(new LocalizedText(new Dictionary<string, string> { ["en"] = "Volume (m3)" }));
+
             // Пастка: код «<X>_M10», але прив'язка — травень; жовтнева колонка для `Land_Odd` її не підміняє.
             var odd = template.Column(table, "Land_Odd_M10");
             odd.SetMonth(true, 5);
@@ -146,6 +173,11 @@ public sealed class CalculationRejectionReasonsMonthAliasTests
                 {
                     new(table.Id, "Land_Measure_FuelSubstanceConsumptionOrPumpedVolume", (byte)m, fuel[m - 1].Id),
                 };
+                if (volume is not null && m == 10)
+                {
+                    list.Add(new MonthInputAlias(table.Id, "Land_Volume", 10, volume.Id));
+                }
+
                 if (WithRunningHoursAlias)
                 {
                     list.Add(new MonthInputAlias(table.Id, "Land_RunningHoursMonthly", (byte)m, hours[m - 1].Id));

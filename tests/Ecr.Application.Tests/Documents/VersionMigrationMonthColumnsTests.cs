@@ -107,6 +107,52 @@ public sealed class VersionMigrationMonthColumnsTests
         Assert.Equal(12, plan.LostValues);
     }
 
+    /// <summary>
+    /// months-by-data: the link of the template decides before the code. <c>F</c> is linked to <c>JanVolume..DecVolume</c>, while
+    /// <c>F_M01..F_M12</c> are linked to another name: the values of <c>F</c> must not land in the columns of that name.
+    /// </summary>
+    [Theory]
+    [Trait("Requirement", "months-by-data")]
+    [InlineData("G_M")]
+    [InlineData("F_M")]
+    public void The_link_decides_before_the_code(string otherPrefix)
+    {
+        var plan = Plan(Source(), LinkedTarget(otherPrefix), [new VersionMigrationCellUsage(SourceF, null, 12)], monthColumns: true);
+
+        Assert.Equal(Enumerable.Range(1, 12).Select(m => 3000 + m).ToList(), plan.MonthColumns.Select(c => c.TargetColumnDefId).ToList());
+        Assert.Equal((12L, 0L), (plan.MonthTransferredValues, plan.LostValues));
+    }
+
+    /// <summary>months-by-data: the codes name other months than the columns are bound to; the binding and the link decide.</summary>
+    [Fact]
+    [Trait("Requirement", "months-by-data")]
+    public void The_month_of_the_column_decides_not_the_number_in_its_code()
+    {
+        var target = Target(months: 12, code: m => $"F_M{(m % 12) + 1:00}", aliasF: true);
+        var plan = Plan(Source(), target, [new VersionMigrationCellUsage(SourceF, null, 12)], monthColumns: true);
+
+        Assert.Equal(
+            Enumerable.Range(1, 12).Select(m => (m, 2000 + m)).ToList(),
+            plan.MonthColumns.Select(c => (c.MonthNumber, c.TargetColumnDefId)).ToList());
+    }
+
+    /// <summary>The columns of <c>F</c> have codes of another scheme; next to them are the month columns of the name <c>G</c>.</summary>
+    private static TemplateVersionSnapshot LinkedTarget(string otherPrefix)
+    {
+        string[] names = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+        var (sheet, table) = Shell(2);
+        var aliases = new Dictionary<(int, int), IReadOnlyList<MonthInputAlias>>();
+        for (var m = 1; m <= 12; m++)
+        {
+            Add(table, 2000 + m, $"{otherPrefix}{m:00}", CellDataType.Decimal, month: (byte)m);
+            Add(table, 3000 + m, $"{names[m - 1]}Volume", CellDataType.Decimal, month: (byte)m);
+            aliases[(table.Id, m)] =
+                [new MonthInputAlias(table.Id, "G", (byte)m, 2000 + m), new MonthInputAlias(table.Id, "F", (byte)m, 3000 + m)];
+        }
+
+        return Snapshot(2, sheet) with { MonthInputAliases = aliases };
+    }
+
     private static VersionMigrationPlan Plan(
         TemplateVersionSnapshot source, TemplateVersionSnapshot target, IReadOnlyList<VersionMigrationCellUsage> values, bool monthColumns)
         => VersionMigrationPlanner.Plan(source, target, values, new Dictionary<int, long>(), monthColumns: monthColumns);
