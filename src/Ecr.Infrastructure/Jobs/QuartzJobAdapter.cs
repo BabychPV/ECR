@@ -305,7 +305,7 @@ public sealed partial class QuartzJobAdapter(
             if (JobDeferral.IsExhausted(since, now, maxDeferral))
             {
                 var waited = now - since!.Value;
-                LogDeferralExhausted(logger, jobId, typeName ?? "—", deferred.Resource ?? "—", JobDeferral.Format(waited));
+                LogDeferralExhausted(logger, jobId, typeName ?? "—", deferred.Resource ?? deferred.ExhaustedKey ?? "—", JobDeferral.Format(waited));
                 Observability.InfrastructureMetrics.RecordJobFailed(typeName, "deferral_exhausted");
 
                 // ✎ Огляд b11 №3 (LOW): злиття, що прийшли під час виконання, і комірки самої задачі — у чергу ДО запису
@@ -320,11 +320,11 @@ public sealed partial class QuartzJobAdapter(
                             async () =>
                             {
                                 await progress.ReportAsync(
-                                        jobId, 0, JobDeferral.Envelope(deferred.Resource, waited), now, CancellationToken.None)
+                                        jobId, 0, JobDeferral.Envelope(deferred, waited), now, CancellationToken.None)
                                     .ConfigureAwait(false);
                                 await FinishAsync(
                                         progress, jobId, "Failed",
-                                        $"The job was deferred for {JobDeferral.Format(waited)} waiting for resource {deferred.Resource ?? "—"} and was stopped.",
+                                        JobDeferral.ErrorText(deferred, waited),
                                         clock, CancellationToken.None)
                                     .ConfigureAwait(false);
                             })

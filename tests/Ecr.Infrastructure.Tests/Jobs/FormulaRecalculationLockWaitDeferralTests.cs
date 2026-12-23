@@ -57,6 +57,23 @@ public sealed class FormulaRecalculationLockWaitDeferralTests(SqlServerFixture s
         Assert.Equal(Input * 2, await LiveOutputAsync(doc));
     }
 
+    /// <summary>Manual marks that are not moved: deferred with their own reason, not with the document lock.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "D-461")]
+    public async Task Manual_marks_not_moved_defer_the_job_with_their_own_reason()
+    {
+        var (doc, job, request, _) = await ArrangeAsync(ManualMarksDeferralTests.Refusal);
+
+        var deferred = await Assert.ThrowsAsync<JobDeferredException>(
+            () => job.ExecuteAsync(request, new Progress(), CancellationToken.None));
+
+        Assert.Equal(JobDeferral.ManualMarksKey, deferred.ExhaustedKey);
+        Assert.Null(deferred.Resource);
+        Assert.Equal(StaleOutput, await LiveOutputAsync(doc));
+    }
+
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
     [Trait(TestCategories.Category, TestCategories.Integration)]

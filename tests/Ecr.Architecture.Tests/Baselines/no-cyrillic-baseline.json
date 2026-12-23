@@ -2814,7 +2814,7 @@
   "src/Ecr.Web/src/pages/projects/ProjectLayout.tsx|comment": 10,
   "src/Ecr.Web/src/pages/projects/ProjectLifecycleTab.tsx|comment": 37,
   "src/Ecr.Web/src/pages/projects/ProjectsPage.tsx|comment": 8,
-  "src/Ecr.Web/src/shared/a11y/focus.ts|comment": 26,
+  "src/Ecr.Web/src/shared/a11y/focus.ts|comment": 12,
   "src/Ecr.Web/src/shared/a11y/routeInteraction.ts|comment": 8,
   "src/Ecr.Web/src/shared/dates/DateInputWithStyles.ts|comment": 18,
   "src/Ecr.Web/src/shared/dates/DateOnlyInput.tsx|comment": 12,

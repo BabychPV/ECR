@@ -30,7 +30,7 @@ import {
 import { localized } from '@/shared/i18n/localized';
 import { Timestamp } from '@/shared/ui/Timestamp';
 import { t } from '@/shared/i18n';
-import { useListFocus } from '@/shared/a11y/focus';
+import { useListFocus } from '@/shared/a11y/focusHooks';
 import { RegistryFieldForm } from './RegistryFieldForm';
 import './registryConstructor.css';
 
