@@ -263,6 +263,53 @@ public sealed class FormulaRecalculationDocumentPassSqlTests(SqlServerFixture sq
     }
 
     /// <summary>
+    /// fx-source-state-misses-computed-cell (2): March (the edit) and April (its reader) are committed, May fails. The retry carries
+    /// only the edit of March and finds April unchanged. The dependents of the source must still hear about April - from the failed
+    /// pass or from the retry - and also when the pass is cancelled and never repeated.
+    /// </summary>
+    [Theory]
+    [Trait("Finding", "fx-source-state-misses-computed-cell")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Months_committed_before_a_failure_reach_the_dependents(bool cancelledForGood)
+    {
+        var world = await ArrangeAsync(Chain);
+        await SetInputAsync(world, 3, 100m);
+        var request = new FormulaRecalculationRequest(
+            world.Instance(3).InstanceId, Period(3), [Seed(world, 3)], world.Doc.DocumentId);
+        var before = await OutputAsync(world, 4);
+
+        var told = new HashSet<int>();
+        var hook = Substitute.For<IRecalculationCompletionHook>();
+        hook.OnCellsEditedAsync(
+                Arg.Do<IReadOnlyDictionary<long, int[]>>(s => told.UnionWith(s[world.Doc.DocumentId])), Arg.Any<CancellationToken>())
+            .Returns(Task.CompletedTask);
+        hook.OnSucceededAsync(
+                Arg.Do<IReadOnlyDictionary<long, int[]>>(s => told.UnionWith(s[world.Doc.DocumentId])), Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns(Task.CompletedTask);
+
+        var periods = Periods(world);
+        periods.FindPeriodStateAsync(world.Doc.DocumentId, Period(5), Arg.Any<CancellationToken>())
+            .Returns(_ => Task.FromException<PeriodState?>(
+                cancelledForGood ? new OperationCanceledException() : new InvalidOperationException("boom")));
+        await using (var db = world.Builder.CreateContext())
+        {
+            await Assert.ThrowsAnyAsync<Exception>(() => Job(db, world, Substitute.For<IBackgroundJobScheduler>(), periods, hook)
+                .ExecuteAsync(request, new CapturingJobProgress(), CancellationToken.None));
+        }
+
+        Assert.NotEqual(before, await OutputAsync(world, 4)); // April really was written by the failed pass
+        if (!cancelledForGood)
+        {
+            await using var db = world.Builder.CreateContext();
+            await Job(db, world, Substitute.For<IBackgroundJobScheduler>(), Periods(world), hook)
+                .ExecuteAsync(request, new CapturingJobProgress(), CancellationToken.None);
+        }
+
+        Assert.Contains(Period(4), told);
+    }
+
+    /// <summary>
     /// ⛔ D-8: «отруйний» період-читач падає детерміновано. Кожна перепостановка несе Hops + 1, тож ланцюжок задач
     /// обривається на <c>MaxHops</c> (а не ставить себе без кінця). Мутація: перепоставляти з тими самими Hops — цикл не
     /// завершується, ліміт ітерацій тесту спрацьовує (червоне).
@@ -304,7 +351,49 @@ public sealed class FormulaRecalculationDocumentPassSqlTests(SqlServerFixture sq
         Assert.True(runs <= Ecr.Infrastructure.Jobs.CrossPeriodFanOut.MaxHops + 2, $"Ланцюжок не обірвався: {runs} запусків.");
     }
 
-    private FormulaRecalculationJob Job(EcrDbContext db, World world, IBackgroundJobScheduler jobs, IPeriodStore periods)
+    /// <summary>
+    /// The write of formula numbers raises the version of the table instance of each month where a number changed, and of no other;
+    /// the rows keep theirs. The same recalculation once more writes nothing and raises nothing.
+    /// </summary>
+    [Fact]
+    [Trait("Finding", "fx-source-state-misses-computed-cell")]
+    public async Task A_changed_formula_number_raises_the_version_of_its_table_instance_only()
+    {
+        var world = await ArrangeAsync(Chain);
+        await SetInputAsync(world, 6, 100m);
+        var request = new FormulaRecalculationRequest(
+            world.Instance(6).InstanceId, Period(6), [Seed(world, 6)], world.Doc.DocumentId);
+        var (instances, rows) = await VersionsAsync(world);
+
+        await RunJobAsync(world, request, new RecordingAuditWriter());
+        var (after, rowsAfter) = await VersionsAsync(world);
+        await RunJobAsync(world, request, new RecordingAuditWriter());
+        var (again, _) = await VersionsAsync(world);
+
+        Assert.Equal([Period(6), Period(7)], after.Where(v => v.Value != instances[v.Key]).Select(v => v.Key).Order());
+        Assert.Equal(rows, rowsAfter);
+        Assert.Equal(after, again);
+    }
+
+    private async Task<(Dictionary<int, long> Instances, Dictionary<int, long> Rows)> VersionsAsync(World world)
+    {
+        await using var db = world.Builder.CreateContext();
+        var instances = await db.TableInstances.AsNoTracking()
+            .Where(i => i.DocumentId == world.Doc.DocumentId)
+            .Select(i => new { i.Id, i.PeriodKeyValue, i.RowVersion })
+            .ToListAsync();
+        var ids = instances.Select(i => i.Id).ToList();
+        var rows = await db.TableRows.AsNoTracking()
+            .Where(r => ids.Contains(r.TableInstanceId))
+            .Select(r => new { r.PeriodKeyValue, r.RowVersion })
+            .ToListAsync();
+        static long Number(byte[] version) => System.Buffers.Binary.BinaryPrimitives.ReadInt64BigEndian(version);
+        return (instances.GroupBy(i => i.PeriodKeyValue).ToDictionary(g => g.Key, g => g.Sum(i => Number(i.RowVersion))),
+            rows.GroupBy(r => r.PeriodKeyValue).ToDictionary(g => g.Key, g => g.Sum(r => Number(r.RowVersion))));
+    }
+
+    private FormulaRecalculationJob Job(
+        EcrDbContext db, World world, IBackgroundJobScheduler jobs, IPeriodStore periods, IRecalculationCompletionHook? hook = null)
     {
         var bulk = new BulkCellLoader(sql.ConnectionString, 1000);
         // Віяло бачить звичайні стани періодів (подається лише АРКУШ квітня, період не закрито): «зайнятість» кидає тільки
@@ -312,7 +401,7 @@ public sealed class FormulaRecalculationDocumentPassSqlTests(SqlServerFixture sq
         var fanOut = new CrossPeriodFanOut(
             new RowStore(db, bulk, new TestClock(Now)), Versions(world), Periods(world), jobs, db);
 
-        return new FormulaRecalculationJob(Formulas(db, world, new RecordingAuditWriter()), db, fanOut, periods);
+        return new FormulaRecalculationJob(Formulas(db, world, new RecordingAuditWriter()), db, fanOut, periods, completionHook: hook);
     }
 
     // ── завершення ───────────────────────────────────────────────────────────

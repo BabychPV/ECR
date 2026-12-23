@@ -128,6 +128,31 @@ public sealed partial class WorkflowTransactionTests
         Assert.NotEqual(DocumentStatus.Submitted, await StatusAsync(world).ConfigureAwait(true));
     }
 
+    /// <summary>
+    /// fx-source-state-misses-computed-cell, part C: nothing is queued, but the numbers of the month come from older source data.
+    /// Submission would fix them in the snapshot, so it refuses and names the reason; the person recalculates and submits.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "fx-source-state-misses-computed-cell")]
+    public async Task Submission_of_a_month_calculated_from_older_source_data_is_refused()
+    {
+        var world = await ArrangeAsync().ConfigureAwait(true);
+        var gate = CascadeGate(pending: false);
+        gate.SourceDataChangedAsync(world.DocumentId, PeriodKeyValue, Arg.Any<CancellationToken>()).Returns(true);
+
+        await using var db = CreateContext();
+        var error = await Assert.ThrowsAsync<BusinessRuleException>(
+                () => Submit(world, db, Access(), cascadeGate: gate)
+                    .HandleAsync(world.DocumentId, world.SheetDefId, PeriodKeyValue, CancellationToken.None))
+            .ConfigureAwait(true);
+
+        AssertCascadeRefusal(error, "err.ECR-SUB-4221.sourceDataChanged");
+        Assert.NotEqual(DocumentStatus.Submitted, await StatusAsync(world).ConfigureAwait(true));
+        Assert.Equal(0, await SnapshotsAsync(world.DocumentId).ConfigureAwait(true));
+    }
+
     private static ISourceCascadePendingGate CascadeGate(bool pending)
         => CascadeGate(pending ? CascadePendingReason.SourceCascade : CascadePendingReason.None);
 

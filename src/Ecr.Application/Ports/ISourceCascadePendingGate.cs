@@ -27,6 +27,16 @@ public interface ISourceCascadePendingGate
     /// <param name="periodKey">Період аркуша, що подають чи затверджують.</param>
     /// <param name="ct">Токен скасування.</param>
     public Task<CascadePendingReason> GetPendingReasonAsync(long documentId, int periodKey, CancellationToken ct);
+
+    /// <summary>
+    /// The numbers of this month were calculated from source data that has changed since, and nothing is queued that would calculate
+    /// them again (the queueing or the job failed, "recalculate dependents" is off). Asked only when nothing is pending.
+    /// </summary>
+    /// <param name="documentId">Consumer document.</param>
+    /// <param name="periodKey">Period of the sheet being submitted.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>Whether the month must be recalculated before it can be submitted.</returns>
+    public Task<bool> SourceDataChangedAsync(long documentId, int periodKey, CancellationToken ct) => Task.FromResult(false);
 }
 
 /// <summary>Причина, з якої ворота F5 тримають період (<see cref="ISourceCascadePendingGate.GetPendingReasonAsync"/>).</summary>

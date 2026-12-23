@@ -77,6 +77,42 @@ public sealed class SourceDocumentChangeHookTests(SqlServerFixture sql) : DbJobQ
         Assert.Empty(await ParentRowsAsync(bindingId));
     }
 
+    /// <summary>
+    /// fx-source-state-misses-computed-cell (1): the queue refuses once (a short database or scheduler outage). The dependents must be
+    /// queued all the same; today the failure is only logged.
+    /// </summary>
+    [Fact]
+    [Trait("Finding", "fx-source-state-misses-computed-cell")]
+    public async Task A_failed_queueing_is_repeated()
+    {
+        var world = new SourceDependencyWorld(Sql);
+        var (registryId, _) = world.Link();
+        var source = await world.DocumentAsync([Month]);
+        await world.BindingAsync(source.TemplateId, registryId);
+
+        var queued = 0;
+        var calls = 0;
+        var jobs = Substitute.For<IBackgroundJobScheduler>();
+        jobs.EnqueueCoalescedAsync<IRegistryImpactRecalculationJob>(
+                Arg.Any<string>(), Arg.Any<object?>(), Arg.Any<CancellationToken>(), Arg.Any<int?>())
+            .Returns(_ =>
+            {
+                if (++calls == 1)
+                {
+                    throw new InvalidOperationException("queue is down");
+                }
+
+                queued++;
+                return Task.FromResult("job");
+            });
+        await using var host = NewHost();
+        await new SourceDocumentChangeHook(host.Db, jobs)
+            .OnSucceededAsync(
+                new Dictionary<long, int[]> { [source.DocumentId] = [SourceDependencyWorld.Period(Month)] }, 0, CancellationToken.None);
+
+        Assert.Equal(1, queued);
+    }
+
     /// <summary>Документ не шаблону-джерела — нічого.</summary>
     [Fact]
     public async Task Документ_іншого_шаблону_нічого_не_ставить()
