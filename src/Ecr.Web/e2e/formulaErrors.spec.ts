@@ -297,7 +297,7 @@ test('C-1 formula errors (помилка формули): value kept, dependents
   await expect(page.getByTestId('document-calc-issue-title')).toContainText('Formula error: division by zero (#DIV/0)');
   // Корінь C і не оновлена D — дві комірки.
   await expect(page.getByTestId('document-calc-issue-count')).toContainText('2 cells');
-  await expect(page.getByTestId('document-calc-issue-open-hse400'), 'HSE400 тут ні до чого').toHaveCount(0);
+  await expect(page.getByTestId('document-calc-issue-open-source-document'), 'HSE400 тут ні до чого').toHaveCount(0);
   const details = page.getByTestId('document-calc-issues-details-toggle');
   await expect(details).toHaveAttribute('aria-expanded', 'false');
   await expect(page.getByTestId('document-formula-error')).toBeHidden();

@@ -15,7 +15,7 @@ namespace Ecr.Infrastructure.Tests.Jobs;
 
 /// <summary>
 /// PR5 AC-5 (hard DoD from review #1354): a whole-document press keeps ONE job cache for all months, so the source stamp
-/// (HSE400 composition, <see cref="Hse400CompositionReader"/>) taken in the first month would serve every later month. A source
+/// (HSE400 composition, <see cref="SourceDocumentCompositionReader"/>) taken in the first month would serve every later month. A source
 /// write in the middle of the chain enqueues the consumer's auto recalculation; the chain parks it (its month is covered) and
 /// must then read the source again — otherwise the parked job is closed as done and the new source value never arrives.
 /// </summary>
@@ -40,7 +40,7 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests
 
         await WriteSourceAsync(builder, source, 0.51m);
 
-        var composition = new Hse400CompositionCache();
+        var composition = new SourceDocumentCompositionCache();
         string? autoJob = null;
         _runnerFactory = at => new CompositionRunner(
             builder, _methodologyVersionId, _unitId, at, templateCode, source.ProjectId, composition,
@@ -187,7 +187,7 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests
     /// </summary>
     private sealed class CompositionRunner(
         TestDocumentBuilder builder, int methodologyVersionId, int unitId, DateTime at, string templateCode, int sourceProjectId,
-        Hse400CompositionCache composition, Func<int, Task> afterRun)
+        SourceDocumentCompositionCache composition, Func<int, Task> afterRun)
         : ICalculationRunner
     {
         public async Task<ModuleProfile> RunAsync(
@@ -205,7 +205,7 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests
 
             await using (var db = builder.CreateContext())
             {
-                var read = await new Hse400CompositionReader(db, results, templateCode, composition)
+                var read = await new SourceDocumentCompositionReader(db, results, templateCode, composition)
                     .ReadDocumentsAsync(approvedOnly: false, ct, sourceProjectId);
                 var value = read.Rows.Single().Value;
 
