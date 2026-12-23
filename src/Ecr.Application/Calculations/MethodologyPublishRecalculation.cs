@@ -157,7 +157,8 @@ public static partial class MethodologyPublishRecalculation
 
             if (log is not null && RangeOf(methodology, version) is { } range)
             {
-                LogQueued(log, methodology.Id, version.Id, range.From, range.Before, plan.Sum(p => p.PeriodKeys.Count), jobs);
+                var targets = plan.Sum(p => p.PeriodKeys.Count);
+                LogQueued(log, methodology.Id, version.Id, range.From, range.Before, targets, jobs);
             }
 
             return new PublishRecalculationOutcome(queuedPeriods, jobs, failedPeriods, Failed: false);
