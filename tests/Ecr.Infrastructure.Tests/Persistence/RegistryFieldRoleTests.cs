@@ -91,9 +91,11 @@ public sealed class RegistryFieldRoleTests(SqlServerFixture sql)
         await using var h = await PermitHarness.CreateAsync(sql, [SaveRegistryDefinitionHandler.Permission, "Registry.Publish"]);
         var handler = new SaveRegistryDefinitionHandler(
             h.Registries, h.Uow, h.Audit, h.Access, h.User, h.Clock, new UnitCatalog(h.Db), h.Keys, h.KeyService);
-        var fields = (await ReadAsync()).Fields.OrderBy(f => f.Ordinal).Select(f => new RegistryFieldSaveDto(
+        var current = await ReadAsync();
+        var fields = current.Fields.OrderBy(f => f.Ordinal).Select(f => new RegistryFieldSaveDto(
             f.Id, f.Code, f.NameL10n, f.DataType.ToString(), f.Ordinal, f.IsRequired, f.IsKey, null, null,
             SystemRole: roles.Single(r => r.Code == f.Code).Role)).ToList();
-        await handler.HandleAsync(_code, new SaveRegistryDefinitionDto(fields, [], "roles of the fields in a test"), default);
+        await handler.HandleAsync(_code, new SaveRegistryDefinitionDto(fields, [], "roles of the fields in a test"), default,
+            current.DefinitionVersion.ToString(System.Globalization.CultureInfo.InvariantCulture));
     }
 }
