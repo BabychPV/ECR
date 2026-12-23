@@ -47,7 +47,7 @@ const patches = (page: Page): Promise<string[]> =>
 interface Place { readonly column: string; readonly row: number }
 
 /** 7 into `from`, Enter (or an arrow), a click on `to` after `delay`, 9, Enter; what is wrong, or nothing. */
-async function round(page: Page, from: Place, to: Place, delay: number, key = 'Enter'): Promise<string | null> {
+async function round(page: Page, from: Place, to: Place, delay: number, key = 'Enter', typed = '7'): Promise<string | null> {
   const fromKey = await keyOf(page, from.row);
   const box = await (await cell(page, to.column, to.row)).boundingBox();
   await (await cell(page, from.column, from.row)).click();
@@ -63,7 +63,7 @@ async function round(page: Page, from: Place, to: Place, delay: number, key = 'E
     }, { capture: true, once: true });
   });
   if (box === null) throw new Error('the target cell is not on the screen');
-  await page.keyboard.press('7');
+  for (const digit of typed) await page.keyboard.press(digit);
   await page.keyboard.press(key);
   if (delay > 0) await page.waitForTimeout(delay);
   await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
@@ -71,7 +71,7 @@ async function round(page: Page, from: Place, to: Place, delay: number, key = 'E
   await page.keyboard.press('Enter');
   const got = (await sent(page)).join(' ');
   const toKey = await page.evaluate(() => (window as unknown as { __pressedRow?: string }).__pressedRow ?? 'none');
-  const want = [`${fromKey}.${from.column}=7`, `${toKey}.${to.column}=9`].sort().join(' ');
+  const want = [`${fromKey}.${from.column}=${typed}`, `${toKey}.${to.column}=9`].sort().join(' ');
 
   return got === want ? null : `${String(delay)} ms: ${got || 'nothing'} instead of ${want}`;
 }
@@ -153,6 +153,18 @@ test.describe('clickAfterEnter: what is typed after a click goes into the clicke
   test('after an arrow instead of Enter', async ({ page }) => {
     await allDelays(page, '', () => Promise.resolve({ from: { column: 'QTY', row: 0 }, to: { column: 'QTY', row: 4 } }), 'ArrowDown');
   });
+
+  for (const key of ['ArrowDown', 'Tab', 'Enter']) {
+    test(`two digits, ${key} and at once a click on a cell that has a value`, async ({ page }) => {
+      const wrong: string[] = [];
+      for (let i = 0; i < 6; i += 1) {
+        await open(page, '?big=200x20');
+        const problem = await round(page, { column: 'QTY', row: 1 }, { column: 'QTY', row: 5 }, 0, key, '75');
+        if (problem !== null) wrong.push(problem);
+      }
+      expect(wrong, wrong.join(' | ')).toEqual([]);
+    });
+  }
 
   test('on a machine four times slower', async ({ page }) => {
     const cdp = await page.context().newCDPSession(page);

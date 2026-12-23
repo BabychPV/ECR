@@ -947,6 +947,39 @@ describe('a click while the grid is still stepping', () => {
     dispose();
   });
 
+  /*
+   * ⛔ Real keys, main run 51310219935: «7», an arrow, a click on R5, «9» gave R6=9. The click had already ended the edit in the grid, so the arrow
+   * sent into the old field was a step of its own from the clicked cell, and only one step (that of the Enter) was refused.
+   */
+  it.each([
+    ['an arrow', ['7', 'ArrowDown'], ['Enter'], 0],
+    ['Tab', ['7', 'Tab'], ['Enter'], 0],
+    ['a word and an arrow', ['7', '5', 'ArrowDown'], ['5', 'Enter'], 0],
+    ['an arrow and a key for the cell it leads to', ['7', 'ArrowDown', '8'], ['Enter'], 1],
+    ['Enter and a key for the cell it leads to', ['7', 'Enter', '8'], ['Enter'], 1],
+    ['an arrow in a field opened to be edited', ['Enter', 'ArrowLeft', '5'], ['5', 'Enter'], 0],
+  ] as const)('a click while the editor is only opening, after %s: the field gets no key that moves the selection', (_name, keys, into, told) => {
+    const { container, lost, click, dispose } = stand();
+    const cell = container.querySelector('.rgCell') as HTMLElement;
+    const wrapper = container.querySelector('.edit-input-wrapper') as HTMLElement;
+    const input = wrapper.querySelector('input') as HTMLInputElement;
+    const seen: string[] = [];
+    wrapper.remove();
+    input.addEventListener('keydown', (event) => { seen.push(event.key); });
+    for (const key of keys) cell.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+    click();
+    container.appendChild(wrapper);
+    // The grid itself listens on the document: for it the clicked cell is the current one, and a character or Enter would open that.
+    const grid = vi.fn();
+    document.addEventListener('keydown', grid);
+    input.focus();
+    document.removeEventListener('keydown', grid);
+    expect(grid).not.toHaveBeenCalled();
+    expect(seen).toEqual(into);
+    expect(lost).toHaveBeenCalledTimes(told);
+    dispose();
+  });
+
   it('a click while the editor is only opening, then a paste: it goes into the clicked cell, which is a cell to go to', () => {
     const { container, click, focus, dispose } = stand();
     const cell = container.querySelector('.rgCell') as HTMLElement;
