@@ -250,13 +250,13 @@ public sealed partial class RegistryUseCompletionBackfillTests(SqlServerFixture 
 
     private RegistryUseCompletionBackfill Backfill(
         EcrDbContext db, IReadOnlyCollection<int> templates, IReadOnlyCollection<int> methodologies, Func<Task>? afterRead = null,
-        int? revision = null)
+        int? revision = null, Microsoft.Extensions.Logging.ILogger? logger = null)
     {
         var store = new MethodologyStore(db);
         var reader = new PublishedRegistryUseReader(
             new TemplateVersionStore(db), store, new CalculationBindingStore(db), new RegistryStore(db), new RegistryKeyStore(db),
             new RealFormulaEngine(), new ScriptSourceCompiler(new MethodologyDraftStore(db), store));
-        return new RegistryUseCompletionBackfill(db, reader, new RegistryUseStore(db))
+        return new RegistryUseCompletionBackfill(db, reader, new RegistryUseStore(db), logger)
         {
             StateKey = StateKey,
             Revision = revision ?? RegistryUseCompletionBackfill.CurrentRevision,
@@ -264,6 +264,47 @@ public sealed partial class RegistryUseCompletionBackfillTests(SqlServerFixture 
             OnlyMethodologies = methodologies,
             AfterRead = afterRead,
         };
+    }
+
+    /// <summary>
+    /// A formula of an earlier publication that the parser refuses today: the other formulas of the version are recorded, and the log says
+    /// which one is missing - version, sheet, table and place - with its reason, not only that something was skipped.
+    /// </summary>
+    [Fact]
+    public async Task Formula_that_does_not_parse_is_named_in_the_log()
+    {
+        var registry = await RegistryAsync("P");
+        var document = await _builder.BuildAsync();
+        await FormulaAsync(document, $"REGCOUNT('{registry.Code}'");
+        var good = await FormulaAsync(document, $"REGCOUNT('{registry.Code}')");
+        await PublishTemplateAsync(document);
+        var log = new ListLogger();
+
+        await using (var db = _builder.CreateContext())
+        {
+            await Backfill(db, [document.TemplateVersionId], [], afterRead: null, revision: null, log).RunAsync(CancellationToken.None);
+        }
+
+        Assert.Equal(registry.Id, Assert.Single(await UsesAsync(good, 0)).Registry);
+        await using var read = _builder.CreateContext();
+        var table = await read.TableDefs.Where(t => t.Id == document.TableDefId).Select(t => t.Code).SingleAsync();
+        var column = await read.ColumnDefs.Where(c => c.Id == document.ColumnDefIds[1]).Select(c => c.Code).SingleAsync();
+        var line = Assert.Single(log.Lines, l => l.Contains($"{document.SheetCode} / {table} / {column}", StringComparison.Ordinal));
+        Assert.Contains(document.TemplateVersionId.ToString(System.Globalization.CultureInfo.InvariantCulture), line, StringComparison.Ordinal);
+    }
+
+    private sealed class ListLogger : Microsoft.Extensions.Logging.ILogger
+    {
+        public List<string> Lines { get; } = [];
+
+        public IDisposable? BeginScope<TState>(TState state)
+            where TState : notnull => null;
+
+        public bool IsEnabled(Microsoft.Extensions.Logging.LogLevel logLevel) => true;
+
+        public void Log<TState>(
+            Microsoft.Extensions.Logging.LogLevel logLevel, Microsoft.Extensions.Logging.EventId eventId, TState state, Exception? exception,
+            Func<TState, Exception?, string> formatter) => Lines.Add(formatter(state, exception));
     }
 
     private async Task<RegistryUseCompletionState> StateAsync()
