@@ -959,6 +959,109 @@ describe('a click while the grid is still stepping', () => {
  * fx-click-waits-for-value: what was typed for a cell is saved whole before a click is carried out. The model is the real grid as measured: a character
  * opens a field that gets the focus later; a click moves the selection at once, and closes the field with what it holds by then.
  */
+/**
+ * fx-enter-type-lost: the grid draws and removes a field on a frame of the page. On a loaded machine, or in a page that is not on the screen, that
+ * takes seconds, and the queue used to give up after 1.5 s: «20» typed after Enter went to a grid that ignores characters while it edits.
+ */
+describe('the grid draws late: no key is lost, however long it takes', () => {
+  beforeEach(() => { vi.useFakeTimers(); });
+  afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); document.body.replaceChildren(); });
+
+  /** The real grid as measured: what is edited is known at once (`selectionStore`), the field follows it on the next frame; frames come every `frameMs`. */
+  function late(frameMs: number): { press: (...keys: string[]) => void; values: string[]; lost: ReturnType<typeof vi.fn>; dispose: () => void; neverDraws: () => void } {
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation((run) => setTimeout(() => run(performance.now()), frameMs) as unknown as number);
+    vi.spyOn(window, 'cancelAnimationFrame').mockImplementation((id) => clearTimeout(id));
+    const root = document.createElement('div');
+    const grid = root.appendChild(document.createElement('revogr-overlay-selection'));
+    document.body.appendChild(root);
+    const values = ['', '', '', ''];
+    let row = 0;
+    let edit: string | null = null;
+    let draws = true;
+    Object.assign(grid, { selectionStore: { get: (key: string) => (key === 'edit' ? edit : null) } });
+    const send = (type: string): boolean => grid.dispatchEvent(new CustomEvent(type, { bubbles: true, cancelable: true, detail: {} }));
+    const draw = (): void => {
+      requestAnimationFrame(() => {
+        const drawn = grid.querySelector('.edit-input-wrapper');
+        if (edit === null) drawn?.remove();
+        else if (drawn === null && draws) {
+          const wrapper = grid.appendChild(document.createElement('div'));
+          wrapper.className = 'edit-input-wrapper';
+          const input = wrapper.appendChild(document.createElement('input'));
+          input.value = edit;
+          input.addEventListener('keydown', (event) => {
+            if (event.key === 'Tab') { values[row] = input.value; send('celledit'); }
+            if (event.key === 'Escape') { edit = null; draw(); }
+            if (event.key !== 'Enter' || edit === null) return;
+            values[row] = input.value;
+            send('celledit');
+            setTimeout(() => { row += 1; edit = null; draw(); send('focuscell'); }, 70);
+          });
+          setTimeout(() => input.focus(), 0);
+        }
+      });
+    };
+    grid.addEventListener('keydown', (event) => {
+      if (edit === null && event.key === 'ArrowDown') setTimeout(() => { row += 1; send('focuscell'); }, 70);
+      if (edit !== null || (event.key !== 'Enter' && event.key.length !== 1)) return; // while it edits, the grid ignores every other key
+      edit = event.key === 'Enter' ? '' : event.key;
+      send('setedit');
+      draw();
+    });
+    const lost = vi.fn();
+    const dispose = installKeyCommitGate(root, lost);
+
+    return {
+      values, lost, dispose,
+      neverDraws: () => { draws = false; },
+      press: (...keys) => {
+        for (const key of keys) {
+          const active = document.activeElement;
+          const target = active instanceof HTMLInputElement ? active : grid;
+          const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
+          target.dispatchEvent(event);
+          if (!event.defaultPrevented && target instanceof HTMLInputElement && key.length === 1) target.value += key;
+        }
+      },
+    };
+  }
+
+  it.each([16, 500, 1_000, 3_000, 20_000])('Enter, 20, Enter, Enter, 5, Enter with a frame every %d ms: both values whole, each in its row', (frameMs) => {
+    const { press, values, lost, dispose } = late(frameMs);
+    press('Enter', '2', '0', 'Enter', 'Enter', '5', 'Enter');
+    vi.advanceTimersByTime(frameMs * 8 + 5_000);
+    expect(values).toEqual(['20', '5', '', '']);
+    expect(lost).not.toHaveBeenCalled();
+    dispose();
+  });
+
+  it('typed without Enter: whole as well', () => {
+    const { press, values, dispose } = late(3_000);
+    press('2', '0', 'Enter');
+    vi.advanceTimersByTime(30_000);
+    expect(values[0]).toBe('20');
+    dispose();
+  });
+
+  it('typed and left by an arrow, however late the field: the arrow leaves the cell, the next number goes into the next one', () => {
+    const { press, values, dispose } = late(3_000);
+    press('2', '0', 'ArrowDown', '5', 'Enter');
+    vi.advanceTimersByTime(60_000);
+    expect(values).toEqual(['20', '5', '', '']);
+    dispose();
+  });
+
+  it('frames come, but this field never does: the keys do not wait for ever, and it is said that they are gone', () => {
+    const { press, values, lost, neverDraws, dispose } = late(16);
+    neverDraws();
+    press('Enter', '2', '0');
+    vi.advanceTimersByTime(10_000);
+    expect(lost).toHaveBeenCalledTimes(1);
+    expect(values[0]).toBe('');
+    dispose();
+  });
+});
+
 describe('a click while the field is only opening waits for the value', () => {
   beforeEach(() => { vi.useFakeTimers(); });
   afterEach(() => { vi.useRealTimers(); document.body.replaceChildren(); });

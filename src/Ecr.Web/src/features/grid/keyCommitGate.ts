@@ -42,6 +42,8 @@ export const OpenSettleMs = 200;
  * focused), the window stays held, but no longer than this ceiling.
  */
 export const MaxHoldMs = 1500;
+/** The grid draws a field on the next frame or two; with this many gone by it will not come. Counted in frames: a hidden page has none. */
+const MaxHoldFrames = 60;
 /** Step for checking the end of the transition while the window is open. */
 const PollMs = 4;
 
@@ -301,6 +303,33 @@ export function installKeyCommitGate(container: HTMLElement, onTypedLost: () => 
   const overlay = (): Element | null => container.querySelector('revogr-overlay-selection');
   const editorClosed = (): boolean => container.querySelector(EditWrapper) === null;
 
+  /**
+   * Whether the grid is still to draw what it has decided: a field for the cell it edits, or its removal. ⛔ It draws on a frame of the page, and
+   * on a loaded machine or in a page that is not on the screen the frame comes after seconds: a limit in milliseconds let the keys go to a grid that
+   * was editing without a field yet, and it ignores characters then (Enter, 20: the 20 was gone). `null` - this grid does not tell.
+   */
+  const drawingLate = (): 'field' | 'removal' | null => {
+    let known = false;
+    let editing = false;
+    for (const one of container.querySelectorAll('revogr-overlay-selection')) {
+      const store = (one as Element & { readonly selectionStore?: { readonly get: (key: 'edit') => unknown } }).selectionStore;
+      if (store === undefined) continue;
+      known = true;
+      editing ||= (store.get('edit') ?? null) !== null;
+    }
+    if (!known || editing !== editorClosed()) return null;
+
+    return editing ? 'field' : 'removal';
+  };
+
+  /** Frames since the window opened: that many of them without a change, and it is not a late frame any more. */
+  let frames = 0;
+  let frame: number | null = null;
+  const countFrame = (): void => {
+    frames += 1;
+    frame = holding === null ? null : requestAnimationFrame(countFrame);
+  };
+
   const resolveTarget = (queued: QueuedKey): EventTarget => {
     const active = document.activeElement;
     if (active instanceof HTMLInputElement && inEditor(active) && container.contains(active)) return active;
@@ -416,6 +445,11 @@ export function installKeyCommitGate(container: HTMLElement, onTypedLost: () => 
     timer = null;
     holding = null;
     staleSteps = 0;
+    if (drawingLate() === 'field') {
+      // The page draws, and this field never came: the keys for it have no place.
+      if (queue.some(isTyped)) onTypedLost();
+      queue = [];
+    }
 
     // Replay may open the window again (Enter in the editor) - then the rest stays in the queue.
     while (queue.length > 0 && holding === null) {
@@ -492,6 +526,7 @@ export function installKeyCommitGate(container: HTMLElement, onTypedLost: () => 
 
   const settled = (): boolean => {
     const elapsed = Date.now() - startedAt;
+    if (drawingLate() !== null && frames < MaxHoldFrames) return false;
 
     // Until the stale step has come, no key: the grid closes any open editor when its step is refused. It may never come (another section
     // of the grid took the focus).
@@ -549,6 +584,8 @@ export function installKeyCommitGate(container: HTMLElement, onTypedLost: () => 
     editRequested = false;
     editorSeen = false;
     deadlineSeen = false;
+    frames = 0;
+    frame ??= requestAnimationFrame(countFrame);
     if (timer !== null) clearTimeout(timer);
     timer = setTimeout(tick, PollMs);
   };
@@ -771,7 +808,7 @@ export function installKeyCommitGate(container: HTMLElement, onTypedLost: () => 
 
     // Only the standard text editor (`<input>` directly in the wrapper): custom editors
     // (list, date, units) have their own arrows.
-    const typed = typedOpenAt !== null && Date.now() - typedOpenAt < MaxHoldMs;
+    const typed = typedOpenAt !== null && (holding === 'open' || Date.now() - typedOpenAt < MaxHoldMs);
     typedOpenAt = null;
     if (typed && target instanceof HTMLInputElement && target.parentElement?.matches(EditWrapper) === true) {
       typedEditors.add(target);
@@ -899,6 +936,7 @@ export function installKeyCommitGate(container: HTMLElement, onTypedLost: () => 
     doc.removeEventListener('mouseup', onMouseRest, true);
     container.removeEventListener('dblclick', onMouseRest, true);
     if (timer !== null) clearTimeout(timer);
+    if (frame !== null) cancelAnimationFrame(frame);
     for (const waiting of queue) waiting.paste?.refused('closed');
     if (queue.some((one) => one.paste === undefined && isTyped(one))) onTypedLost();
     queue = [];
