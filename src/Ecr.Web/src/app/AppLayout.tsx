@@ -203,7 +203,7 @@ function sessionLanguageOf(profileLanguage: string): string {
  */
 const NavbarWidth = 260;
 
-/** Saved settings that do not answer must not keep the person out: then the page opens in the language of the profile. */
+/** Saved settings, or the texts of their language, that do not come must not keep the person out: the page opens in the language of the profile. */
 const LongestLanguageWaitMs = 3_000;
 
 const NavbarIconsOnlyWidth = 64;
@@ -365,13 +365,14 @@ export function AppLayout(): JSX.Element {
   const loginChoice = loginChosenLanguage();
   const [languageKnown, setLanguageKnown] = useState(false);
   const languageSettled = useCallback(() => setLanguageKnown(true), []);
+  const [waited, setWaited] = useState(false);
   const signedIn = me !== undefined;
   useEffect(() => {
     if (!signedIn) return undefined;
-    const timer = setTimeout(languageSettled, LongestLanguageWaitMs);
+    const timer = setTimeout(() => setWaited(true), LongestLanguageWaitMs);
 
     return () => clearTimeout(timer);
-  }, [signedIn, languageSettled]);
+  }, [signedIn]);
   usePreferenceSync(me !== undefined, me !== undefined ? loginChoice : null, languageSettled);
 
   // Приватний каталог рядків тягнеться після входу і мовою сесії (D-114).
@@ -390,7 +391,11 @@ export function AppLayout(): JSX.Element {
   // одночасно, тож звичайне відкриття не довшає й запитів не додається. Одне правило для всіх запитів, а не перелік.
   // ⚠ Лише до першого показу: мова, обрана пізніше, відкриту сторінку не забирає.
   const [shown, setShown] = useState(false);
-  const ready = me === undefined || (languageKnown && isCatalogResolved(language(), 'private'));
+  // Після межі очікування - як і до цього правила: щойно є тексти мовою профілю (налаштування чи їхній каталог не відповіли).
+  const ready =
+    me === undefined ||
+    (languageKnown && isCatalogResolved(language(), 'private')) ||
+    (waited && isCatalogResolved(sessionLanguageOf(me.language), 'private'));
   useEffect(() => {
     if (ready && me !== undefined) setShown(true);
   }, [ready, me]);
