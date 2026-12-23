@@ -19,18 +19,18 @@ public sealed partial class DocumentSourceIssuesAnyTests
         var w = await ArrangeAsync();
         await ApproveLandAsync(w);
         await MakeDraftAsync(w);
-        Assert.Empty(await ListAsync(w.World.Land.DocumentId));
+        Assert.Empty(await OutdatedAsync(w));
 
         await ChangeSourceRowAsync(w);
 
-        var issue = Assert.Single(await ListAsync(w.World.Land.DocumentId));
+        var issue = Assert.Single(await OutdatedAsync(w));
         Assert.Equal(DraftKind, issue.Kind);
         Assert.Equal((March, 3, March), (issue.PeriodKey, issue.MonthNumber, issue.SourcePeriodKey));
         Assert.Equal(w.World.Source.DocumentId, issue.SourceDocumentId);
         Assert.Null(issue.ApprovedAt);
 
         await RecordCurrentStateAsync(w); // what a recalculation of the document records
-        Assert.Empty(await ListAsync(w.World.Land.DocumentId));
+        Assert.Empty(await OutdatedAsync(w));
     }
 
     /// <summary>
@@ -60,7 +60,7 @@ public sealed partial class DocumentSourceIssuesAnyTests
 
         await ChangeSourceRowAsync(w);
 
-        Assert.Empty(await ListAsync(w.World.Land.DocumentId));
+        Assert.Empty(await OutdatedAsync(w));
     }
 
     /// <summary>Submission asks the same question: yes after the change, no after the recalculation, never for an unchanged source.</summary>
@@ -86,6 +86,14 @@ public sealed partial class DocumentSourceIssuesAnyTests
         Ecr.Application.Ports.ISourceCascadePendingGate gate =
             new Ecr.Infrastructure.Jobs.SourceCascadePendingGate(db, gateCache: null, DependencyGraphTestKit.Provider(db));
         return await gate.SourceDataChangedAsync(w.World.Land.DocumentId, March, CancellationToken.None);
+    }
+
+    private async Task<IReadOnlyList<Ecr.Application.Ports.SourceIssueRow>> OutdatedAsync(AnyWorld w)
+    {
+        await using var db = sql.CreateContext();
+        Ecr.Application.Ports.ISourceIssueReader reader =
+            new Ecr.Infrastructure.Persistence.DocumentSourceMonthGate(db, DependencyGraphTestKit.Provider(db));
+        return await reader.ListOutdatedMonthsAsync(w.World.Land.DocumentId, [March], CancellationToken.None);
     }
 
     private async Task MakeDraftAsync(AnyWorld w)
