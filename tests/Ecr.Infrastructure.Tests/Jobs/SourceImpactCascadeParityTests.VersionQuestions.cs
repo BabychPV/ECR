@@ -1,0 +1,337 @@
+// tests/Ecr.Infrastructure.Tests/Jobs/SourceImpactCascadeParityTests.VersionQuestions.cs
+using System.Data.Common;
+using System.Globalization;
+using Ecr.Application.Ports;
+using Ecr.Domain.Entities.Configuration;
+using Ecr.Domain.Entities.Documents;
+using Ecr.Domain.Enums;
+using Ecr.Domain.ValueObjects;
+using Ecr.Infrastructure.Persistence;
+using Ecr.TestKit;
+using Microsoft.EntityFrameworkCore;
+using Xunit;
+
+namespace Ecr.Infrastructure.Tests.Jobs;
+
+/// <summary>
+/// source-impact-versions: every approval of a source sheet assesses its consumers, and the template version of a month was asked per TABLE
+/// of every consumer (200 documents: 112,639 pages, 7.3 s of CPU). It is asked once per project, template and month; the answer is the same.
+/// </summary>
+/// <remarks>
+/// A scalar function called for every row inside ONE statement does not show in a number of commands. So three more things are pinned: the
+/// shape of the statements (the function never stands over the rows of <c>doc.TableInstance</c>), the executions of the function as the
+/// server counts them, and the logical reads of the session. The shape is the check that always works: a server that inlines scalar
+/// functions counts no executions at all.
+/// </remarks>
+public sealed partial class SourceImpactCascadeParityTests
+{
+    /// <summary>1 document with 1 table, 10 documents, 10 documents with 6 tables: the same commands and the same questions.</summary>
+    [Fact]
+    [Trait("Requirement", "source-impact-versions")]
+    public async Task Template_versions_are_not_asked_per_document_or_table()
+    {
+        const int Months = 3;
+        const int AddedDocuments = 9;
+        const int AddedTables = 5;
+        var (source, consumer, sheetDefId, _) = await ArrangeAsync(
+            spreadSource: false, crossMonth: false, approveFebruary: true, DocumentSourceState.ApprovedOnly);
+
+        var one = await MeasureVersionQuestionsAsync(source, consumer, sheetDefId);
+
+        var documents = new List<long> { consumer.DocumentId };
+        for (var i = 0; i < AddedDocuments; i++)
+        {
+            var added = await AddConsumerAsync(source.ProjectId, consumer.TemplateId);
+            await AddInstancesAsync([added], consumer.TableDefId, FirstQuarter);
+            documents.Add(added);
+        }
+
+        var ten = await MeasureVersionQuestionsAsync(source, consumer, sheetDefId);
+
+        for (var i = 0; i < AddedTables; i++)
+        {
+            await AddInstancesAsync(documents, await AddTableAsync(consumer.SheetDefId, i), FirstQuarter);
+        }
+
+        var tables = await MeasureVersionQuestionsAsync(source, consumer, sheetDefId);
+
+        var numbers = $"1 document {one}; 10 documents {ten}; 10 documents with 6 tables {tables}";
+        output.WriteLine(numbers);
+        Assert.Equal(Months, one.Impact.Consumers.Count);
+        Assert.Equal(Months * documents.Count, ten.Impact.Consumers.Count);
+        Assert.Equal(ten.Impact.Hash, tables.Impact.Hash);
+        Assert.True(one.Commands == ten.Commands && one.Commands == tables.Commands, numbers);
+
+        // One more question per month is the most that another plan may add; per table there would be hundreds.
+        Assert.True(ten.FunctionCalls - one.FunctionCalls <= 2 * Months, numbers);
+        Assert.True(tables.FunctionCalls - one.FunctionCalls <= 2 * Months, numbers);
+
+        // Less than one page for every table instance added: one question about a version alone reads several.
+        Assert.True(tables.StoreReads - ten.StoreReads < documents.Count * AddedTables * Months, numbers);
+
+        foreach (var cost in new[] { one, ten, tables })
+        {
+            Assert.Contains(cost.AssessorStatements, AsksVersion);
+            Assert.All(cost.AssessorStatements.Where(AsksVersion), AssertNotPerTable);
+
+            // The consumers and the month that owns the change: pairs (project, template) first, the function over them.
+            var store = cost.StoreStatements.Where(AsksVersion).ToList();
+            Assert.Equal(2, store.Count);
+            Assert.All(store, text =>
+            {
+                Assert.Contains("SELECT DISTINCT", text, StringComparison.Ordinal);
+                Assert.DoesNotContain("[TableInstance]", text, StringComparison.Ordinal);
+            });
+        }
+    }
+
+    /// <summary>
+    /// The answer on a mixed set: a closed approved month, an approved one, an open one, months on different template versions, a document
+    /// with several tables, one with a sheet copy, one that has only a copy, one without instances (its year is archived).
+    /// </summary>
+    [Fact]
+    [Trait("Requirement", "source-impact-versions")]
+    public async Task Consumers_and_warnings_of_a_mixed_set_are_the_same()
+    {
+        var (source, consumer, sheetDefId, _) = await ArrangeAsync(
+            spreadSource: false, crossMonth: false, approveFebruary: true, DocumentSourceState.ApprovedOnly, closeApprovedJanuary: true);
+        await MarchOnAnotherVersionAsync(source.ProjectId, consumer);
+
+        var severalTables = await AddConsumerAsync(source.ProjectId, consumer.TemplateId);
+        await AddInstancesAsync([severalTables], consumer.TableDefId, FirstQuarter);
+        await AddInstancesAsync([severalTables], await AddTableAsync(consumer.SheetDefId, 1), FirstQuarter);
+
+        var withCopy = await AddConsumerAsync(source.ProjectId, consumer.TemplateId);
+        var copyOfOne = await AddCopyAsync(withCopy, consumer.SheetDefId);
+        await AddInstancesAsync([withCopy], consumer.TableDefId, [2]);
+        await AddInstancesAsync([withCopy], consumer.TableDefId, [2], copyOfOne);
+        await new SourceDependencyWorld(Sql).SetSheetAsync(consumer with { DocumentId = withCopy }, 2, DocumentStatus.Approved);
+
+        var onlyCopy = await AddConsumerAsync(source.ProjectId, consumer.TemplateId);
+        await AddInstancesAsync([onlyCopy], consumer.TableDefId, [2], await AddCopyAsync(onlyCopy, consumer.SheetDefId));
+        var withoutInstances = await AddConsumerAsync(source.ProjectId, consumer.TemplateId);
+
+        // A document without its own template lives on the main template of its project.
+        var mainTemplate = await new SourceDependencyWorld(Sql).DocumentAsync([1, 2]);
+
+        var check = await AssessAsync(source, sheetDefId, SourceApprovalChange.Approved, null, withPlan: false);
+
+        var (january, february, march) = (SourceDependencyWorld.Period(1), SourceDependencyWorld.Period(2), SourceDependencyWorld.Period(3));
+        Assert.Equal(
+            [
+                (consumer.DocumentId, january, true, false, SourceImpactReasons.SkipClosed, 1),
+                (consumer.DocumentId, february, true, false, SourceImpactReasons.SkipApproved, 1),
+                (consumer.DocumentId, march, false, true, null, 0),
+                (severalTables, january, false, false, SourceImpactReasons.SkipClosed, 1),
+                (severalTables, february, false, true, null, 1),
+                (severalTables, march, false, true, null, 0),
+                (withCopy, february, false, true, (string?)null, 1),
+            ],
+            check.Consumers.Select(c => (c.DocumentId, c.PeriodKey, c.Approved, c.WillRecalculate, c.SkipReason, c.Sheets.Count)));
+        Assert.All(check.Consumers, c => Assert.True(c.PolicyRelevant));
+        Assert.Equal(DocumentSourcePolicy.Warn, check.Policy);
+        Assert.True(check.Required);
+        Assert.Equal(2, check.ApprovedCount);
+
+        // The dialog (with the plan of the cascade) gives the print that the approval compares.
+        var get = await AssessAsync(source, sheetDefId, SourceApprovalChange.Approved, null, withPlan: true);
+        Assert.Equal(check.Hash, get.Hash);
+
+        // The rows of the store, for the assessment and for the cascade, against the statement they were read with before.
+        await using var db = Sql.CreateContext();
+        int[] templates = [consumer.TemplateId, mainTemplate.TemplateId];
+        foreach (var anyPeriodState in new[] { true, false })
+        {
+            var before = await RowsPerTableAsync(db, templates, anyPeriodState);
+            var now = await new RegistryImpactStore(db).ListRoutedConsumersAsync(
+                templates, january, march, month: null, routedMonth: null, routedVersions: null, anyPeriodState, CancellationToken.None);
+
+            Assert.Equal(before, now);
+            Assert.Equal(anyPeriodState, now.Any(r => r.PeriodState == PeriodState.Closed));
+            Assert.Contains(now, r => r.DocumentId == mainTemplate.DocumentId);
+            Assert.DoesNotContain(now, r => r.DocumentId == onlyCopy || r.DocumentId == withoutInstances);
+        }
+    }
+
+    private static bool AsksVersion(string statement) => statement.Contains("VersionOf]", StringComparison.Ordinal);
+
+    /// <summary>Table instances may stand only in the DISTINCT subquery below the function, never beside or above it.</summary>
+    private static void AssertNotPerTable(string statement)
+    {
+        var instances = statement.IndexOf("[TableInstance]", StringComparison.Ordinal);
+        if (instances < 0)
+        {
+            return;
+        }
+
+        var distinct = statement.IndexOf("SELECT DISTINCT", StringComparison.Ordinal);
+        Assert.True(
+            distinct >= 0 && distinct < instances && statement.LastIndexOf("VersionOf]", StringComparison.Ordinal) < distinct,
+            "The version function runs for every table instance:" + Environment.NewLine + statement);
+    }
+
+    /// <summary>Cost of the check inside the approval, and of the read of the consumers alone (with the owner of the changed month).</summary>
+    private async Task<VersionCost> MeasureVersionQuestionsAsync(TestDocument source, TestDocument consumer, int sheetDefId)
+    {
+        await using var db = Sql.CreateContext();
+
+        // One open connection: the session counters are not reset between commands.
+        await db.Database.OpenConnectionAsync();
+        var graph = SourceDependencyWorld.Graph(db);
+        await graph.GetAsync(CancellationToken.None); // The snapshot is a cache of the process, not a part of the cost.
+        VersionCost? best = null;
+        for (var run = 0; run < 4; run++)
+        {
+            db.ChangeTracker.Clear();
+            var assessor = new SourceImpactAssessor(db, graph, NewJob(db), periodStore: new PeriodStore(db, new TestClock(Now)));
+            var (assessorReadsBefore, callsBefore) = await ServerCountersAsync(db);
+            SourceImpact? impact = null;
+            var statements = await StatementsAsync(db, async () => impact = await assessor.AssessAsync(
+                source.DocumentId, sheetDefId, YearKey, SourceApprovalChange.Approved, CancellationToken.None));
+            var (readsBefore, callsAfter) = await ServerCountersAsync(db);
+            var store = await StatementsAsync(db, () => new RegistryImpactStore(db).ListRoutedConsumersAsync(
+                [consumer.TemplateId], SourceDependencyWorld.Period(1), SourceDependencyWorld.Period(12), month: null, routedMonth: 2,
+                new HashSet<int> { consumer.TemplateVersionId }, anyPeriodState: true, CancellationToken.None));
+            var (readsAfter, _) = await ServerCountersAsync(db);
+
+            // The first runs also pay for compiling the plans and creating statistics.
+            var cost = new VersionCost(impact!, statements, store, callsAfter - callsBefore, readsBefore - assessorReadsBefore, readsAfter - readsBefore);
+            best = best is null || cost.StoreReads < best.StoreReads ? cost : best;
+        }
+
+        return best!;
+    }
+
+    private static async Task<List<string>> StatementsAsync(EcrDbContext db, Func<Task> action)
+    {
+        var connection = db.Database.GetDbConnection();
+        var texts = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        using (var counter = new SqlClientCommandCounter(new CommandTally(), command =>
+               {
+                   if (!ReferenceEquals(command.Connection, connection))
+                   {
+                       return false;
+                   }
+
+                   texts.Enqueue(command.CommandText ?? string.Empty);
+                   return true;
+               }))
+        {
+            await action();
+            counter.AssertObserved();
+        }
+
+        return [.. texts];
+    }
+
+    private static async Task<(long Reads, long Calls)> ServerCountersAsync(EcrDbContext db)
+    {
+        await using DbCommand command = db.Database.GetDbConnection().CreateCommand();
+        command.CommandText = """
+            SELECT (SELECT s.logical_reads FROM sys.dm_exec_sessions s WHERE s.session_id = @@SPID),
+                   (SELECT ISNULL(SUM(f.execution_count), 0) FROM sys.dm_exec_function_stats f
+                    WHERE f.database_id = DB_ID()
+                      AND f.object_id IN (OBJECT_ID(N'doc.fn_TemplateVersionOf'), OBJECT_ID(N'doc.fn_VersionOf')));
+            """;
+        await using var reader = await command.ExecuteReaderAsync();
+        await reader.ReadAsync();
+        return (reader.GetInt64(0), Convert.ToInt64(reader.GetValue(1), CultureInfo.InvariantCulture));
+    }
+
+    /// <summary>The read of the consumers as it was: the version function for every table instance. The reference for the answer.</summary>
+    private static async Task<List<RegistryImpactRow>> RowsPerTableAsync(EcrDbContext db, int[] templates, bool anyPeriodState)
+    {
+        var (first, last) = (SourceDependencyWorld.Period(1), SourceDependencyWorld.Period(3));
+        var rows = await (
+                from instance in db.TableInstances.AsNoTracking()
+                where instance.SheetCopyId == null && instance.PeriodKeyValue >= first && instance.PeriodKeyValue <= last
+                join d in db.Documents.AsNoTracking() on instance.DocumentId equals d.Id
+                join period in db.Periods.AsNoTracking()
+                    on new { d.ProjectId, PeriodKey = instance.PeriodKeyValue }
+                    equals new { period.ProjectId, PeriodKey = period.PeriodKeyValue }
+                where anyPeriodState || period.State == PeriodState.Open || period.State == PeriodState.Grace
+                let versionId = d.TemplateId == null
+                    ? EcrDbContext.VersionOf(d.ProjectId, instance.PeriodKeyValue)
+                    : EcrDbContext.TemplateVersionOf(d.ProjectId, d.TemplateId.Value, instance.PeriodKeyValue)
+                where db.TemplateVersions.Any(v => templates.Contains(v.TemplateId) && v.Id == versionId)
+                select new { d.Id, d.BusinessKey, d.ProjectId, PeriodKey = instance.PeriodKeyValue, period.State })
+            .Distinct()
+            .OrderBy(r => r.Id).ThenBy(r => r.PeriodKey)
+            .ToListAsync();
+        return [.. rows.Select(r => new RegistryImpactRow(r.Id, r.BusinessKey, r.ProjectId, r.PeriodKey, r.State, string.Empty))];
+    }
+
+    /// <summary>January and February stay on the version of the consumer, March is on a newer version that has no sheets.</summary>
+    private async Task MarchOnAnotherVersionAsync(int projectId, TestDocument consumer)
+    {
+        await using var db = Sql.CreateContext();
+        var newer = new TemplateVersion(consumer.TemplateId, $"0.9.0.{Guid.NewGuid():N}"[..20], 1, Now);
+        db.TemplateVersions.Add(newer);
+        await db.SaveChangesAsync();
+        db.ProjectTemplateVersions.AddRange(
+            new ProjectTemplateVersion(projectId, consumer.TemplateId, SourceDependencyWorld.Period(1), consumer.TemplateVersionId),
+            new ProjectTemplateVersion(projectId, consumer.TemplateId, SourceDependencyWorld.Period(3), newer.Id));
+        await db.SaveChangesAsync();
+    }
+
+    private async Task<long> AddConsumerAsync(int projectId, int templateId)
+    {
+        await using var db = Sql.CreateContext();
+        var document = new Document(projectId, $"SIV{Guid.NewGuid():N}"[..16], 1, Now, templateId);
+        db.Documents.Add(document);
+        await db.SaveChangesAsync();
+        return document.Id;
+    }
+
+    private async Task<int> AddTableAsync(int sheetDefId, int number)
+    {
+        await using var db = Sql.CreateContext();
+        var code = $"SIV_{number}";
+        var table = new TableDef(
+            sheetDefId, EcrCode.Create(code), new LocalizedText(new Dictionary<string, string> { ["en"] = code }), 100 + number,
+            TableLayoutKind.PerPeriodInstance, TableRowMode.Fixed);
+        db.TableDefs.Add(table);
+        await db.SaveChangesAsync();
+        return table.Id;
+    }
+
+    /// <summary>The sheet and its copy in the composition of the document; returns the copy.</summary>
+    private async Task<long> AddCopyAsync(long documentId, int sheetDefId)
+    {
+        await using var db = Sql.CreateContext();
+        var original = new DocumentSheet(documentId, sheetDefId);
+        db.DocumentSheets.Add(original);
+        await db.SaveChangesAsync();
+        var copy = original.CreateCopy(2);
+        db.DocumentSheets.Add(copy);
+        await db.SaveChangesAsync();
+        return copy.Id;
+    }
+
+    private async Task AddInstancesAsync(List<long> documents, int tableDefId, int[] months, long? sheetCopyId = null)
+    {
+        await using var db = Sql.CreateContext();
+        var next = await new BulkCellLoader(Sql.ConnectionString, 1000)
+            .ReserveIdsAsync("doc.TableInstanceSeq", documents.Count * months.Length, CancellationToken.None);
+        foreach (var documentId in documents)
+        {
+            foreach (var month in months)
+            {
+                db.TableInstances.Add(new TableInstance(
+                    new PeriodKey(SourceDependencyWorld.Period(month)), next++, documentId, tableDefId, Now, sheetCopyId));
+            }
+        }
+
+        await db.SaveChangesAsync();
+    }
+
+    private sealed record VersionCost(
+        SourceImpact Impact, List<string> AssessorStatements, List<string> StoreStatements, long FunctionCalls, long AssessorReads,
+        long StoreReads)
+    {
+        public int Commands => AssessorStatements.Count;
+
+        public override string ToString()
+            => string.Create(CultureInfo.InvariantCulture, $"commands={Commands} functionCalls={FunctionCalls} assessorReads={AssessorReads} storeReads={StoreReads}");
+    }
+}
