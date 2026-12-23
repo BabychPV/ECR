@@ -12,8 +12,10 @@ SELECT v.[Key], v.Lang, v.Val
     (N'methodologies.bindAllFine', N'kz', N'Ерекше жағдайлар мен мәселелер жоқ.'),
     (N'methodologies.bindNoCurrent', N'ru', N'К этой методике не привязан ни один столбец действующих версий шаблонов.'),
     (N'methodologies.bindNoCurrent', N'kz', N'Бұл әдістемеге үлгілердің қолданыстағы нұсқаларының ешбір бағаны байланыстырылмаған.'),
-    (N'methodologies.bindWhat', N'ru', N'Что'),
-    (N'methodologies.bindWhat', N'kz', N'Не'),
+    (N'methodologies.bindWhat', N'ru', N'Что отличается'),
+    (N'methodologies.bindWhat', N'kz', N'Айырмашылығы'),
+    (N'methodologies.bindHow', N'ru', N'Как подключено'),
+    (N'methodologies.bindHow', N'kz', N'Қалай қосылған'),
     (N'methodologies.bindColumns', N'ru', N'Столбцы'),
     (N'methodologies.bindColumns', N'kz', N'Бағандар'),
     (N'methodologies.bindNextStep', N'ru', N'Что делать'),
@@ -42,8 +44,8 @@ SELECT v.[Key], v.Lang, v.Val
     (N'methodologies.bindHideAll', N'kz', N'Толық тізімді жасыру'),
     (N'methodologies.bindOnly', N'ru', N'Только: {what}, {version}'),
     (N'methodologies.bindOnly', N'kz', N'Тек: {what}, {version}'),
-    (N'methodologies.bindWiden', N'ru', N'Показать и остальные'),
-    (N'methodologies.bindWiden', N'kz', N'Қалғандарын да көрсету'),
+    (N'methodologies.bindWiden', N'ru', N'Показать все привязки'),
+    (N'methodologies.bindWiden', N'kz', N'Барлық байланыстыруларды көрсету'),
     (N'methodologies.bindNoneLeft', N'ru', N'Таких привязок нет. Измените или очистите поиск.'),
     (N'methodologies.bindNoneLeft', N'kz', N'Мұндай байланыстырулар жоқ. Іздеуді өзгертіңіз немесе тазалаңыз.'),
     (N'methodologies.bindKind.automatic', N'ru', N'Автоматически'),
@@ -128,7 +130,8 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'methodologies.bindCompared', N'en', N'Compared with script version {version}', 1),
     (N'methodologies.bindAllFine', N'en', N'No exceptions and no problems.', 1),
     (N'methodologies.bindNoCurrent', N'en', N'No column of a current template version is bound to this methodology.', 1),
-    (N'methodologies.bindWhat', N'en', N'What', 1),
+    (N'methodologies.bindWhat', N'en', N'What is different', 1),
+    (N'methodologies.bindHow', N'en', N'How it is connected', 1),
     (N'methodologies.bindColumns', N'en', N'Columns', 1),
     (N'methodologies.bindNextStep', N'en', N'What to do', 1),
     (N'methodologies.bindProblem', N'en', N'Problem', 1),
@@ -143,7 +146,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'methodologies.bindShowAll', N'en', N'Show all bindings: {count}', 1),
     (N'methodologies.bindHideAll', N'en', N'Hide the full list', 1),
     (N'methodologies.bindOnly', N'en', N'Only: {what}, {version}', 1),
-    (N'methodologies.bindWiden', N'en', N'Show the rest too', 1),
+    (N'methodologies.bindWiden', N'en', N'Show all bindings', 1),
     (N'methodologies.bindNoneLeft', N'en', N'There are no such bindings. Change or clear the search.', 1),
     (N'methodologies.bindKind.automatic', N'en', N'Automatic', 1),
     (N'methodologies.bindKind.columnDeleted', N'en', N'The column was deleted', 1),
@@ -180,6 +183,24 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'methodologies.bindCount.columns.other', N'en', N'{count} columns', 1),
     (N'err.ECR-REQ-0422.bindingListInvalid', N'en', N'The address of the bindings list is not valid ({parameter}). Open the methodology again.', 1)
        ) AS v ([Key], Lang, Val, Scope)
+OPTION (RECOMPILE);
+GO
+-- METH:bindings-summary -- end --
+
+-- METH:bindings-summary -- the empty state says what to do next
+INSERT INTO #UiChanged ([Key], Lang, OldVal, NewVal)
+SELECT v.[Key], v.Lang, v.OldVal, v.NewVal
+  FROM (VALUES
+    (N'methodologies.noBindingsHint', N'en',
+     N'Without a binding recalculation succeeds and computes nothing: an empty set of bindings is not an error.',
+     N'Until there is one, recalculation gives no results. Publish the methodology: the program then binds its outputs to the columns itself. Or press “Add binding”.'),
+    (N'methodologies.noBindingsHint', N'ru',
+     N'Без привязки пересчёт завершается успешно и ничего не рассчитывает: пустой набор привязок — не ошибка.',
+     N'Пока её нет, пересчёт не даёт результатов. Опубликуйте методику: программа сама привяжет её выходы к столбцам. Или нажмите «Добавить привязку».'),
+    (N'methodologies.noBindingsHint', N'kz',
+     N'Байланыстырусыз қайта есептеу сәтті аяқталады және ештеңе есептемейді: байланыстырулардың бос жиынтығы қате емес.',
+     N'Ол болмайынша, қайта есептеу нәтиже бермейді. Әдістемені жариялаңыз: бағдарлама оның шығыстарын бағандарға өзі байланыстырады. Немесе «Байланыстыру қосу» түймесін басыңыз.')
+       ) AS v ([Key], Lang, OldVal, NewVal)
 OPTION (RECOMPILE);
 GO
 -- METH:bindings-summary -- end --

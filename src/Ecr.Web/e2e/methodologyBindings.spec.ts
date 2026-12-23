@@ -213,7 +213,7 @@ test.describe('Methodology bindings: the summary', () => {
     await expect(dialog).toBeHidden();
     await expect(issue('SwitchedOff')).toHaveCount(0);
 
-    await list.getByRole('button', { name: 'Show the rest too' }).click();
+    await list.getByRole('button', { name: 'Show all bindings', exact: true }).click();
     await expect(rows).toHaveCount(100);
     const status = list.locator('[data-infinite-status]');
     await expect(status).toHaveText(`Showing 100 of ${String(total)}`);

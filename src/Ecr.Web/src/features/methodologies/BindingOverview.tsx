@@ -378,7 +378,7 @@ function FullList({
                       <Table.Th>{t('methodologies.columnDefId')}</Table.Th>
                       <Table.Th>{t('methodologies.outputCode')}</Table.Th>
                       <Table.Th>{t('methodologies.matchJson')}</Table.Th>
-                      <Table.Th>{t('methodologies.bindWhat')}</Table.Th>
+                      <Table.Th>{t('methodologies.bindHow')}</Table.Th>
                       <Table.Th />
                     </Table.Tr>
                   </Table.Thead>

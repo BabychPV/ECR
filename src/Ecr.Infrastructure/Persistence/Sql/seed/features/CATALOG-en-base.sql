@@ -1498,7 +1498,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'methodologies.addBinding', N'en', N'Add binding', 1),
     (N'methodologies.bindingSaved', N'en', N'The binding has been saved.', 1),
     (N'methodologies.noBindings', N'en', N'This methodology is bound to no column', 1),
-    (N'methodologies.noBindingsHint', N'en', N'Without a binding recalculation succeeds and computes nothing: an empty set of bindings is not an error.', 1),
+    (N'methodologies.noBindingsHint', N'en', N'Until there is one, recalculation gives no results. Publish the methodology: the program then binds its outputs to the columns itself. Or press “Add binding”.', 1),
     (N'methodologies.tableDefId', N'en', N'Table', 1),
     (N'methodologies.columnDefId', N'en', N'Column', 1),
     (N'methodologies.columnDefIdHint', N'en', N'The receiving column. The table is derived from it: two fields about the same thing drift apart silently.', 1),
