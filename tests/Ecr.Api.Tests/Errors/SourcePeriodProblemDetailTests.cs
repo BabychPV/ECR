@@ -59,8 +59,9 @@ public sealed class SourcePeriodProblemDetailTests
         gate.FindUnapprovedSourceMonthAsync(7, 202601, Arg.Any<CancellationToken>())
             .Returns(new UnapprovedSourceMonth(9, 202601, "HSE400", "HSE400_2026M"));
 
+        Func<long, CancellationToken, Task<bool>> mayOpen = (_, _) => Task.FromResult(true);
         var middleware = new ExceptionHandlingMiddleware(
-            _ => SourceMonthApprovalCheck.EnsureApprovedAsync(gate, 7, 202601, "Подання", CancellationToken.None, (_, _) => Task.FromResult(true)),
+            _ => SourceMonthApprovalCheck.EnsureApprovedAsync(gate, 7, 202601, "Подання", CancellationToken.None, mayOpen),
             NullLogger<ExceptionHandlingMiddleware>.Instance);
 
         await middleware.InvokeAsync(context);
