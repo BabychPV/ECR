@@ -195,7 +195,7 @@ public sealed class SourceApprovalIntentHandler(
                         reason = p.ApprovedOverride.Reason,
                         why = dropped,
                     }),
-                    p.UserId,
+                    p.ApprovedOverride.UserId,
                     CorrelationId: null),
                 ct)
             .ConfigureAwait(false);
