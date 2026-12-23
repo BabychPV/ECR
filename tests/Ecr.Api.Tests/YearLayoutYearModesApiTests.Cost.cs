@@ -14,11 +14,11 @@ public sealed partial class YearLayoutYearModesApiTests
 {
     /// <summary>The answer for a whole year: what a month with issues costs in SQL commands.</summary>
     /// <param name="what">Issues without a rule, step errors, or stored results of "Check".</param>
-    /// <param name="tenMoreMonths">Measured ceiling for ten more months; the read limits of a month add nothing to it.</param>
+    /// <param name="tenMoreMonths">Commands of ten more months, measured before the read limits asked for the owner months: they add none.</param>
     [Theory]
     [Trait(TestCategories.Stage, TestCategories.Stage3)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
-    [InlineData("rule", 35)]
+    [InlineData("rule", 30)]
     [InlineData("step", 0)]
     [InlineData("check", 40)]
     public async Task Commands_of_a_year_answer_for_two_and_twelve_months(string what, int tenMoreMonths)
