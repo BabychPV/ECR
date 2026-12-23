@@ -98,35 +98,49 @@ public sealed class B25ReaderBoundsQueryShapeTests(SqlServerFixture sql)
             await LateEditsAsync(many.DocumentId, many.ColumnDefIds[0], 1_000);
         }
 
-        await using var db = sql.CreateContext();
-        var store = new DocumentStore(db);
-        var pages = 0;
-        await db.Database.OpenConnectionAsync();
-        await db.Database.ExecuteSqlRawAsync("SET STATISTICS IO ON;");
-        ((SqlConnection)db.Database.GetDbConnection()).InfoMessage += (_, e) =>
-        {
-            var read = System.Text.RegularExpressions.Regex.Match(e.Message, "'CellChange'.*?logical reads (\\d+)");
-            pages += read.Success ? int.Parse(read.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture) : 0;
-        };
+        var fewPages = await LateEditPagesAsync(few.DocumentId, expected: true);
+        var manyPages = await LateEditPagesAsync(many.DocumentId, expected: true);
+        _ = await LateEditPagesAsync(none.DocumentId, expected: false);
 
-        var fewPages = await PagesAsync(few.DocumentId, expected: true);
-        var manyPages = await PagesAsync(many.DocumentId, expected: true);
-        _ = await PagesAsync(none.DocumentId, expected: false);
-
-        Assert.True(fewPages > 0, "The reads of aud.CellChange were not seen.");
         Assert.True(manyPages <= fewPages + 3, $"10 late edits: {fewPages} pages, 10 000: {manyPages}.");
+    }
 
-        async Task<int> PagesAsync(long documentId, bool expected)
+    /// <summary>
+    /// Pages of <c>aud.CellChange</c> that the mark of the document reads, for one month and for all. The command of the store is recorded
+    /// and run again with <c>ExecuteNonQuery</c>: the messages of <c>STATISTICS IO</c> do not reach an asynchronous reader.
+    /// </summary>
+    private async Task<int> LateEditPagesAsync(long documentId, bool expected)
+    {
+        var commands = new CommandCopies("aud.CellChange");
+        await using (var db = sql.CreateContext(commands))
         {
+            var store = new DocumentStore(db);
             foreach (var period in new int?[] { Period, null })
             {
-                pages = 0;
                 Assert.Equal(expected, await store.HasVisibleLateEditsAsync(
                     documentId, new PeriodKeyFilter(period), default, CancellationToken.None));
             }
-
-            return pages;
         }
+
+        Assert.Equal(2, commands.Copies.Count);
+
+        var messages = new List<string>();
+        await using var connection = new SqlConnection(sql.ConnectionString);
+        connection.InfoMessage += (_, e) => messages.Add(e.Message);
+        await connection.OpenAsync();
+        foreach (var (text, parameters) in commands.Copies)
+        {
+            await using var replay = connection.CreateCommand();
+            replay.CommandText = "SET STATISTICS IO ON;\n" + text;
+            replay.Parameters.AddRange(parameters);
+            await replay.ExecuteNonQueryAsync();
+        }
+
+        var pages = messages
+            .SelectMany(m => System.Text.RegularExpressions.Regex.Matches(m, @"'CellChange'\.\s+Scan count \d+, logical reads (\d+)"))
+            .Sum(m => int.Parse(m.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture));
+        Assert.True(pages > 0, "No STATISTICS IO line for CellChange. Received: " + string.Join(" | ", messages));
+        return pages;
     }
 
     [Fact]
@@ -374,6 +388,26 @@ public sealed class B25ReaderBoundsQueryShapeTests(SqlServerFixture sql)
             ArgumentNullException.ThrowIfNull(command);
             Texts.Add(command.CommandText);
             ParameterChars.Add(command.Parameters.Cast<DbParameter>().Sum(p => p.Value is string s ? s.Length : 0));
+            return base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
+        }
+    }
+
+    /// <summary>Copies of the commands that read a table, to run them again.</summary>
+    private sealed class CommandCopies(string table) : DbCommandInterceptor
+    {
+        public List<(string Text, SqlParameter[] Parameters)> Copies { get; } = [];
+
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
+        {
+            ArgumentNullException.ThrowIfNull(command);
+            if (command.CommandText.Contains(table, StringComparison.Ordinal))
+            {
+                Copies.Add((
+                    command.CommandText,
+                    [.. command.Parameters.Cast<SqlParameter>().Select(p => (SqlParameter)((ICloneable)p).Clone())]));
+            }
+
             return base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
         }
     }
