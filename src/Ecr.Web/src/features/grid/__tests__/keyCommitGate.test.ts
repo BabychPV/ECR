@@ -345,6 +345,16 @@ describe('installKeyCommitGate: швидкий ввід не склеює зна
     ];
     for (const init of combos) {
       for (const target of [holder, document.body]) {
+        if (target === document.body && (init.key === 'z' || init.key === 's')) {
+          // Undo and save are the table's own: from the page they are handed to it at once, not held either.
+          const given: string[] = [];
+          const note = (event: Event): void => { given.push((event as KeyboardEvent).key); };
+          grid.container.addEventListener('keydown', note);
+          expect(fire(target, init).prevented).toBe(true);
+          grid.container.removeEventListener('keydown', note);
+          expect(given).toEqual([init.key]);
+          continue;
+        }
         const result = fire(target, init);
         expect(result.delivered, `${init.key} -> ${target instanceof Element ? target.tagName : ''}`).toBe(true);
         expect(result.prevented).toBe(false);

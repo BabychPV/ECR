@@ -7,9 +7,10 @@ import { expect, test, type Page } from '@playwright/test';
  */
 const Stand = '/_key-commit-gate/document?big=200x20';
 
-const shown = (page: Page, row: number, column: string) => page.locator(`revo-grid revogr-data[type="rgRow"] .rgCell[data-rgcol="${column}"][data-rgrow="${String(row)}"]`).first();
+const shown = (page: Page, row: number, column: string) => page.locator(`revo-grid revogr-data[type="rgRow"] .rgCell[aria-colindex="${column}"][data-rgrow="${String(row)}"]`).first();
+/** The place in the whole table: the pinned columns are counted in a section of their own. */
 const column = async (page: Page, header: string): Promise<string> =>
-  String(Number(await page.locator('revo-grid .rgHeaderCell[aria-colindex]', { hasText: new RegExp(`^${header}\\b`) }).first().getAttribute('aria-colindex')) - 1);
+  String(await page.locator('revo-grid .rgHeaderCell[aria-colindex]', { hasText: new RegExp(`^${header}\\b`) }).first().getAttribute('aria-colindex'));
 const sent = (page: Page): Promise<string[]> =>
   page.evaluate(() =>
     ((window as unknown as { __standPatches?: { rowKey: string; cells: { columnCode: string; value: unknown }[] }[] }).__standPatches ?? [])
@@ -25,7 +26,7 @@ const keyboardIn = (page: Page): Promise<string> =>
 /** Filter D1 > 10 and sort by D2 (one click on the header). */
 async function arrange(page: Page): Promise<void> {
   await page.goto(Stand);
-  await expect(shown(page, 0, '0')).toBeVisible({ timeout: 60_000 });
+  await expect(shown(page, 0, '1')).toBeVisible({ timeout: 60_000 });
   await page.waitForTimeout(500);
   if ((await page.locator('[data-tq-clear]').count()) === 0) {
     await page.locator('[data-tq-add]').first().click();
@@ -82,8 +83,11 @@ for (const one of cases) {
       if (!(await sent(page)).includes(`${rows[4] ?? '?'}.${one.header}=7`)) wrong.push(`after an arrow: ${(await sent(page)).slice(-2).join(' ')} instead of ${rows[4] ?? '?'}=7`);
       const count = (await sent(page)).length;
       await page.keyboard.press('Control+z');
-      await page.waitForTimeout(1_200);
-      const undone = (await sent(page)).slice(count);
+      let undone: string[] = [];
+      for (let i = 0; i < 20 && undone.length === 0; i += 1) {
+        await page.waitForTimeout(300);
+        undone = (await sent(page)).slice(count);
+      }
       if (undone.at(-1) !== want[4]) wrong.push(`Ctrl+Z: ${undone.join(' ') || 'nothing'} instead of ${want[4] ?? ''}`);
       expect(wrong, wrong.join('\n')).toEqual([]);
     });

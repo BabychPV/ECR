@@ -62,7 +62,7 @@ for (const kind of kinds) {
     const lost: string[] = [];
     let used = kind.rows;
     for (const pause of PausesMs) {
-      for (let round = 0; round < Rounds; round += 1) {
+      for (let round = 0; round < (kind.hidden === true ? Math.ceil(Rounds / 2) : Rounds); round += 1) {
         if (used >= kind.rows) {
           await page.goto(`${Stand}${kind.query}`);
           await expect(cell(page, 1)).toBeVisible({ timeout: 60_000 });

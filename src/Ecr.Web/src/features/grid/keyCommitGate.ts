@@ -28,7 +28,8 @@
  * typing speed is not delayed - the window opens only after Enter/Tab.
  */
 
-import { acceptsOutsidePaste } from './bodyPaste';
+import { acceptsOutsidePaste, ModalSelector } from './bodyPaste';
+import { gridShortcut } from './shortcutKey';
 import { isContainerRendered } from './containerRendered';
 import { isEnterKeyEvent } from './keyboardCompat';
 
@@ -674,6 +675,21 @@ export function installKeyCommitGate(container: HTMLElement, onTypedLost: (why: 
      * the editor on a character from `<body>` (listener on the document), but there was no "open" window: the Enter after it arrived before the field got focus, and
      * the grid in edit mode ignored it. For the active grid, a character/Enter from `<body>` is treated as from inside.
      */
+    /*
+     * fx-enter-type-lost: the grid keeps the browser's focus on the cell element itself. When that row is drawn anew (a filtered or sorted table, new
+     * data) the element goes and the focus falls to `<body>`. Arrows and characters still work, RevoGrid listens on the document; undo, redo and
+     * save are ours, listened to on the table, and did nothing. The focus goes back and the key with it.
+     */
+    if (detached && activeGrid === container && (event.ctrlKey || event.metaKey) && gridShortcut(event) !== null && isContainerRendered(container) && doc.querySelector(ModalSelector) === null) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      const grid = container.querySelector<HTMLElement>('revo-grid') ?? container;
+      grid.focus({ preventScroll: true });
+      grid.dispatchEvent(new KeyboardEvent('keydown', { key: event.key, code: event.code, ctrlKey: event.ctrlKey, metaKey: event.metaKey, shiftKey: event.shiftKey, altKey: event.altKey, bubbles: true, cancelable: true }));
+
+      return;
+    }
+
     const openFromBody =
       !inside &&
       detached &&
