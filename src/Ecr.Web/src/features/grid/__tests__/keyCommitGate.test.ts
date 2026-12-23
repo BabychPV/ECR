@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { installBodyPasteRedirect } from '../bodyPaste';
-import { deferWhileCommitting, installCopyDefer, installKeyCommitGate, installPasteQueue } from '../keyCommitGate';
+import { deferWhileCommitting, hasWaitingKeys, MaxQueuedKeys, installCopyDefer, installKeyCommitGate, installPasteQueue } from '../keyCommitGate';
 
 /**
  * T3-01 (P2): a fast sequence `Enter, 1, Enter, Enter, 2, Enter` with no pauses
@@ -1113,6 +1113,15 @@ describe('the grid draws late: no key is lost, however long it takes', () => {
     dispose();
   });
 
+  it('the queue has an end: what is beyond it is not taken, and that is said once', () => {
+    const { press, lost, dispose } = late(3_000);
+    press('Enter', ...Array.from({ length: MaxQueuedKeys + 40 }, () => '1'));
+    expect(lost).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(10_000);
+    expect(document.querySelector<HTMLInputElement>('.edit-input-wrapper input')?.value).toHaveLength(MaxQueuedKeys);
+    dispose();
+  });
+
   it('frames come, but this field never does: the keys do not wait for ever, and it is said that they are gone', () => {
     const { press, values, lost, neverDraws, dispose } = late(16);
     neverDraws();
@@ -1327,6 +1336,80 @@ describe('a click while the field is only opening waits for the value', () => {
     vi.advanceTimersByTime(3_000);
     expect(log).toEqual(saved);
     expect(lost).not.toHaveBeenCalled();
+    dispose();
+  });
+
+  const outside = (type: string, on: Element): boolean => on.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true }));
+
+  // Review M1: the first character is with the grid, not in the queue.
+  it('one digit, a click on a link that closes the table at once: it is said', () => {
+    const { press, log, lost, dispose } = table({ drawn: 1_000 });
+    const link = document.body.appendChild(document.createElement('a'));
+    press('7');
+    outside('mousedown', link);
+    outside('mouseup', link);
+    dispose();
+    vi.advanceTimersByTime(3_000);
+    expect(log).toEqual([]);
+    expect(lost).toHaveBeenCalledTimes(1);
+    expect(lost).toHaveBeenCalledWith('late');
+  });
+
+  it('one digit and the table is closed without a click: it is said; with nothing typed nothing is', () => {
+    for (const [keys, times] of [[['7'], 1], [['Enter'], 0]] as const) {
+      const { press, lost, dispose } = table({ drawn: 1_000 });
+      press(...keys);
+      dispose();
+      expect(lost, keys.join()).toHaveBeenCalledTimes(times);
+      document.body.replaceChildren();
+    }
+  });
+
+  it('a double click outside before the field is drawn: the value is saved once, and no other cell opens', () => {
+    const { press, log, lost, root, dispose } = table({ drawn: 1_000 });
+    const button = document.body.appendChild(document.createElement('button'));
+    const opened: string[] = [];
+    root.addEventListener('setedit', () => opened.push('open'));
+    press('7', '5');
+    for (const type of ['mousedown', 'mouseup', 'mousedown', 'mouseup']) outside(type, button);
+    vi.advanceTimersByTime(5_000);
+    expect(log).toEqual(['R0=75']);
+    expect(opened).toEqual(['open']);
+    expect(root.querySelector('input')).toBeNull();
+    expect(lost).not.toHaveBeenCalled();
+    dispose();
+  });
+
+  it('a click outside, and the field takes no Enter (a list without that entry): it is said', () => {
+    const { press, lost, dispose } = table({ drawn: 100, stays: true });
+    const button = document.body.appendChild(document.createElement('button'));
+    press('7', '5');
+    outside('mousedown', button);
+    outside('mouseup', button);
+    vi.advanceTimersByTime(5_000);
+    expect(lost).toHaveBeenCalledTimes(1);
+    dispose();
+  });
+
+  it('a field that takes no text from the queue (a number or date field of the browser): the character is not dropped in silence', () => {
+    const { press, root, lost, dispose } = table({ opens: 20 });
+    press('7');
+    (root.querySelector('input') as HTMLInputElement).type = 'date';
+    press('5');
+    vi.advanceTimersByTime(1_000);
+    expect(lost).toHaveBeenCalledWith('late');
+    dispose();
+  });
+
+  it('keys that wait are an unsaved change', () => {
+    const { press, root, dispose } = table({ drawn: 1_000 });
+    expect(hasWaitingKeys(root)).toBe(false);
+    press('7');
+    expect(hasWaitingKeys(root)).toBe(true);
+    press('5', 'Enter');
+    expect(hasWaitingKeys(root)).toBe(true);
+    vi.advanceTimersByTime(5_000);
+    expect(hasWaitingKeys(root)).toBe(false);
     dispose();
   });
 

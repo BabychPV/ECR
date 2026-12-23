@@ -106,10 +106,6 @@ for (const kind of kinds) {
       }
     }
     console.log(`[enterThenType] ${kind.name}: ${JSON.stringify(seen)}`);
-    if (kind.hidden === true) {
-      for (const one of lost) console.log(`[enterThenType hidden] ${one}`);
-      return;
-    }
     expect(lost, lost.join('\n')).toEqual([]);
   });
 }

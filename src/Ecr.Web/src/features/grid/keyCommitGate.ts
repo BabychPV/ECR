@@ -126,6 +126,12 @@ interface QueuedPaste {
 /** `nowhere` - no next cell, the value just typed is still the selected one; `field` - the open editor takes no text; `closed` - the table is gone. */
 export type PasteRefusal = 'nowhere' | 'field' | 'closed';
 
+/** Why something typed was not carried out: a click came before its cell, or its field was not there (`late`). */
+export type TypedLost = 'click' | 'late';
+
+/** So many keys wait at most: a key held down on a page that does not draw must not fill the memory. More than anybody types ahead. */
+export const MaxQueuedKeys = 500;
+
 /** A key that would change a cell: a character, Delete, Backspace; or a paste. */
 const isTyped = ({ init: { key = '' }, paste }: QueuedKey): boolean => paste !== undefined || key.length === 1 || key === 'Delete' || key === 'Backspace';
 
@@ -135,6 +141,8 @@ interface GateState {
   afterSettled(run: () => void): void;
   /** `false` - nothing is held, the paste goes its ordinary way. */
   enqueue(paste: QueuedPaste): boolean;
+  /** Something typed is not in a field yet: closing the page now would lose it. */
+  waiting(): boolean;
 }
 
 const gates = new WeakMap<HTMLElement, GateState>();
@@ -229,9 +237,10 @@ export function installPasteQueue(container: HTMLElement, run: (text: string) =>
 /**
  * Installs the key queue on the grid container; returns an unsubscribe function.
  *
- * @param onTypedLost keys (or a paste) that came faster than the grid could step were dropped, because a click took the person elsewhere.
+ * @param onTypedLost keys (or a paste) that came faster than the grid could step were dropped: a click took the person elsewhere (`click`), or the
+ *   field for them did not open in time or takes no text (`late`).
  */
-export function installKeyCommitGate(container: HTMLElement, onTypedLost: () => void = () => undefined): () => void {
+export function installKeyCommitGate(container: HTMLElement, onTypedLost: (why: TypedLost) => void = () => undefined): () => void {
   const doc = container.ownerDocument;
   let holding: 'commit' | 'open' | 'nav' | null = null;
   let timer: ReturnType<typeof setTimeout> | null = null;
@@ -294,8 +303,10 @@ export function installKeyCommitGate(container: HTMLElement, onTypedLost: () => 
     afterSettled: (run) => {
       afterSettled.push(run);
     },
+    waiting: () => typedWaits(),
     enqueue: (paste) => {
       if (holding === null) return false;
+      if (queueFull()) return true;
       queue.push({ init: {}, target: null, paste });
 
       return true;
@@ -384,8 +395,22 @@ export function installKeyCommitGate(container: HTMLElement, onTypedLost: () => 
       inEditor(target) &&
       isPrintable(event)
     ) {
-      insert(target, event.key);
+      if (!insert(target, event.key)) onTypedLost('late');
     }
+  };
+
+  /** The first character is with the grid already, not in the queue, until its field is there. */
+  const typedWaits = (): boolean =>
+    queue.some((one) => one.paste === undefined && isTyped(one)) || (holding === 'open' && editRequested && typedOpenAt !== null && editorClosed());
+
+  /** The queue takes no more; said once, until it has been worked off. */
+  let fullSaid = false;
+  const queueFull = (): boolean => {
+    if (queue.length < MaxQueuedKeys) return false;
+    if (!fullSaid) onTypedLost('late');
+    fullSaid = true;
+
+    return true;
   };
 
   const mouseWaits = (): boolean => queue.some((one) => one.mouse !== undefined);
@@ -429,7 +454,7 @@ export function installKeyCommitGate(container: HTMLElement, onTypedLost: () => 
     const cell = same ? target : container.querySelector(`${section} .rgCell[data-rgrow="${String(row)}"][data-rgcol="${String(column)}"]`);
     if (cell === null) {
       // The cell has gone (scrolled away): what was typed after the click has no place.
-      if (queue.some(isTyped)) onTypedLost();
+      if (queue.some(isTyped)) onTypedLost('late');
       queue = [];
       return;
     }
@@ -449,11 +474,12 @@ export function installKeyCommitGate(container: HTMLElement, onTypedLost: () => 
     staleSteps = 0;
     if (drawingLate() === 'field') {
       // The page draws, and this field never came: the keys for it have no place.
-      if (queue.some(isTyped)) onTypedLost();
+      if (typedWaits() || queue.some(isTyped)) onTypedLost('late');
       queue = [];
     }
 
     // Replay may open the window again (Enter in the editor) - then the rest stays in the queue.
+    fullSaid = false;
     const stuck = frames >= MaxHoldFrames;
     while (queue.length > 0 && holding === null) {
       // The key before (Esc) has closed a field that is still on the page: the next one must not go into it.
@@ -464,6 +490,8 @@ export function installKeyCommitGate(container: HTMLElement, onTypedLost: () => 
       const next = queue.shift();
       if (next === undefined) continue;
       if (next.finish === true) {
+        // As above: a list without that entry stays open, and the grid drops its text now.
+        if (!editorClosed()) onTypedLost('late');
         // A cell was clicked since: the selection is its own.
         if (queue.length > 0) continue;
         void container.querySelector<Element & { clearFocus?: () => Promise<void> }>('revo-grid')?.clearFocus?.();
@@ -480,7 +508,7 @@ export function installKeyCommitGate(container: HTMLElement, onTypedLost: () => 
         }
         closedForClick = false;
         // Still open after Enter: a list without that entry. The grid drops such a text at the click, and the person hears about it.
-        if (!editorClosed()) onTypedLost();
+        if (!editorClosed()) onTypedLost('click');
         replayMouse(next.mouse);
         continue;
       }
@@ -685,6 +713,7 @@ export function installKeyCommitGate(container: HTMLElement, onTypedLost: () => 
     if (holding !== null) {
       event.preventDefault();
       event.stopImmediatePropagation();
+      if (queueFull()) return;
       queue.push({
         init: {
           key,
@@ -872,7 +901,7 @@ export function installKeyCommitGate(container: HTMLElement, onTypedLost: () => 
       return;
     }
     if (!onCell && !inEditor(event.target)) fillField();
-    if (onCell && holding !== null && clickAhead()) onTypedLost();
+    if (onCell && holding !== null && clickAhead()) onTypedLost('click');
     if (onCell) onTyped = false;
     typedOpenAt = null;
     if (event.target !== null) typedEditors.delete(event.target);
@@ -894,7 +923,7 @@ export function installKeyCommitGate(container: HTMLElement, onTypedLost: () => 
   const leaveTable = (event: MouseEvent): void => {
     // ⛔ A click that still waits is older than this one: carried out later, it would take the selection and the next keys back.
     const first = queue.findIndex((one) => one.mouse !== undefined);
-    if (first >= 0 && queue.splice(first).some(isTyped)) onTypedLost();
+    if (first >= 0 && queue.splice(first).some(isTyped)) onTypedLost('click');
     closedForClick = false;
     pressedOutside = event.screenX + event.screenY;
     fillField();
@@ -906,6 +935,11 @@ export function installKeyCommitGate(container: HTMLElement, onTypedLost: () => 
     const dragged = Math.abs((pressedOutside ?? 0) - event.screenX - event.screenY) > 10;
     pressedOutside = null;
     if (dragged) return;
+    if (finishing()) {
+      // A second click outside: the first one has arranged everything. Another Enter would open the next cell.
+      event.preventDefault();
+      return;
+    }
     if (holding === 'open' && editRequested && !editorSeen && editorClosed() && (typedOpenAt !== null || queue.some(isTyped))) {
       // ⛔ The field is not drawn yet. Ended here, the edit would lose what was typed, or save its first character (51336163607: 75 became 7).
       // The grid is asked to leave it (`mouseupHandle` heeds that), and the queue closes the field itself once the value is in it.
@@ -952,10 +986,15 @@ export function installKeyCommitGate(container: HTMLElement, onTypedLost: () => 
     if (timer !== null) clearTimeout(timer);
     if (frame !== null) cancelAnimationFrame(frame);
     for (const waiting of queue) waiting.paste?.refused('closed');
-    if (queue.some((one) => one.paste === undefined && isTyped(one))) onTypedLost();
+    if (typedWaits()) onTypedLost('late');
     queue = [];
     afterSettled = [];
     holding = null;
     if (gates.get(container) !== undefined) gates.delete(container);
   };
+}
+
+/** Something typed in this table still waits for its field (`beforeunload` asks then, as for an open field). */
+export function hasWaitingKeys(container: HTMLElement): boolean {
+  return gates.get(container)?.waiting() ?? false;
 }
