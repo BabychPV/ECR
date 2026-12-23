@@ -1,5 +1,6 @@
 // tests/Ecr.Api.Tests/Startup/NightlyCatchUpTests.cs
 using Ecr.Api.Startup;
+using Ecr.Application.Health.JobWindows;
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Integration;
 using Ecr.Infrastructure.Jobs;
@@ -139,6 +140,49 @@ public sealed class NightlyCatchUpTests
             TimeZoneInfo.FindSystemTimeZoneById(zone));
 
         Assert.Equal(started, missed.Contains(ConsistencyCheckJob.Code));
+    }
+
+    /// <summary>The schedule still comes this night: the check runs once, by the schedule. After it, or outside the window - by the catch-up.</summary>
+    [Theory]
+    [InlineData("03:30", false)]
+    [InlineData("02:15", true)]
+    [InlineData("06:00", true)]
+    [Trait("Card", "pc3-perf-consistency-orphans")]
+    public async Task Night_restart_before_the_scheduled_time_leaves_the_check_to_the_schedule(string time, bool started)
+    {
+        var lastRuns = new Dictionary<string, DateTime>(StringComparer.Ordinal) { [ConsistencyCheckJob.Code] = Now.AddDays(-3) };
+
+        var missed = await NightlyCatchUp.EnqueueMissedAsync(
+            lastRuns, Substitute.For<IBackgroundJobScheduler>(), Now, CancellationToken.None, Night("02:15-05:00"), TimeZoneInfo.Utc,
+            JobWindow.Parse(JobWindowKind.DailyAt, time));
+
+        Assert.Equal(started, missed.Contains(ConsistencyCheckJob.Code));
+    }
+
+    /// <summary>The window set on the screen wins over the configuration, for the catch-up as for the cleanup job.</summary>
+    [Fact]
+    [Trait("Card", "pc3-perf-consistency-orphans")]
+    public async Task Night_window_set_on_the_screen_is_the_one_in_force()
+    {
+        var night = await Night("02:15-05:00").WithLiveWindowAsync(new ScreenWindow("22:00-01:00"), CancellationToken.None);
+
+        Assert.False(night.InNightWindowAt(Now, TimeZoneInfo.Utc));
+        Assert.True(night.InNightWindowAt(Now.AddHours(-3), TimeZoneInfo.Utc));
+    }
+
+    /// <summary>Job times with one value set on the screen for every job.</summary>
+    private sealed class ScreenWindow(string value) : IJobWindowSettings
+    {
+        public ValueTask<EffectiveJobWindow> GetAsync(JobWindowDefinition definition, CancellationToken ct)
+            => ValueTask.FromResult(JobWindowCatalog.Resolve(definition, value, ConfiguredValue(definition)));
+
+        public string? ConfiguredValue(JobWindowDefinition definition) => null;
+
+        public string? ConfiguredDeploymentWindows() => null;
+
+        public void Invalidate()
+        {
+        }
     }
 
     private static SupersededPurgeOptions Night(string window)

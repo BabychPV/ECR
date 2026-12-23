@@ -240,7 +240,19 @@ public sealed class ConsistencyCheckJob(
         Collect(await OrphanedCellsAsync(periodKeys, ct).ConfigureAwait(false), OrphanedCellRule, "doc.CellValue", periodsComplete);
 
         await progress.ReportKeyAsync(40, "jobs.consistencyBrokenRefs", ct).ConfigureAwait(false);
-        Collect(await BrokenReferencesAsync(periodKeys, ct).ConfigureAwait(false), BrokenFkRule, "doc.TableRow", periodsComplete);
+        // A trusted key on exactly the compared columns makes such rows impossible, so the whole of doc.TableRow is not read for them.
+        // Not read, yet complete: `skipped` with `complete` is what the screen shows as "guaranteed by a database key".
+        var rowsGuaranteed = await TrustedForeignKey
+            .GuaranteesAsync(
+                db, "doc.TableRow", "doc.TableInstance", [("PeriodKey", "PeriodKey"), ("TableInstanceId", "Id")], ct)
+            .ConfigureAwait(false);
+        Collect(
+            rowsGuaranteed ? [] : await BrokenReferencesAsync(periodKeys, ct).ConfigureAwait(false),
+            BrokenFkRule, "doc.TableRow", rowsGuaranteed || periodsComplete);
+        if (rowsGuaranteed)
+        {
+            checks[BrokenFkRule] = checks[BrokenFkRule] with { Skipped = true };
+        }
 
         await progress.ReportKeyAsync(60, "jobs.consistencyArchiveCheck", ct).ConfigureAwait(false);
         var archive = await ArchiveChecksumsAsync(ct).ConfigureAwait(false);
@@ -467,6 +479,10 @@ public sealed class ConsistencyCheckJob(
     /// ключ їх не тримає: перевірити посилання може лише ця задача. У
     /// нормалізованій моделі те саме тримає FK, і знахідок тут не буває — саме
     /// тому ненульовий результат означає або гібрид, або зламане обмеження.
+    /// <para>
+    /// Called only when <see cref="TrustedForeignKey"/> finds no enabled and trusted key for this relation: the read costs every page
+    /// of <c>doc.TableRow</c>.
+    /// </para>
     /// </remarks>
     private async Task<List<ConsistencyIssue>> BrokenReferencesAsync(
         IReadOnlyList<int> periodKeys, CancellationToken ct)

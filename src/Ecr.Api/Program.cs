@@ -303,6 +303,8 @@ builder.Services.AddHealthChecks()
     // Нічне прибирання прогонів (D-560), що зупинилось на журналі чи з іншої причини, — жовтим (fx-purge-logfull-degraded).
     .AddCheck<Ecr.Api.Health.CalcPurgeHealthCheck>("calcpurge", tags: ["ready"])
     .AddCheck<Ecr.Api.Health.SnapshotPurgeHealthCheck>("snapshotpurge", tags: ["ready"])
+    // The consistency check starts by itself only at night; overdue (the service is down every night) - yellow.
+    .AddCheck<Ecr.Api.Health.ConsistencyCheckHealthCheck>("consistency", tags: ["ready"])
     // Стирання з кошика джерел зупинене блоком (напівстерте теж) — жовтим (fx-source-delete-followups AC-1).
     .AddCheck<Ecr.Api.Health.SourceTrashHealthCheck>("sourcetrash", tags: ["ready"])
     // integ-recalc-self-heal: recalculations stored with their change that cannot be queued.

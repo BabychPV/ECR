@@ -106,6 +106,24 @@ public sealed partial class ConsistencyCheckJobDetectionTests
         }
     }
 
+    /// <summary>Only a key on the very columns that the read compares counts; a nullable column is not checked by the server.</summary>
+    [Theory]
+    [InlineData("doc.TableRow", "doc.TableInstance", "PeriodKey>PeriodKey,TableInstanceId>Id", true)]
+    [InlineData("doc.TableRow", "doc.TableInstance", "PeriodKey>PeriodKey,Id>Id", false)]
+    [InlineData("doc.TableRow", "doc.TableInstance", "PeriodKey>Id,TableInstanceId>PeriodKey", false)]
+    [InlineData("doc.TableInstance", "doc.TableRow", "PeriodKey>PeriodKey,Id>TableInstanceId", false)]
+    [InlineData("doc.CellValue", "dic.RegistryEntry", "ValueRegistryEntryId>Id", false)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Card", "pc3-perf-consistency-orphans")]
+    public async Task Key_counts_only_when_it_covers_the_compared_columns(string child, string parent, string pairs, bool expected)
+    {
+        await TrustInstanceKeyAsync();
+        await using var db = sql.CreateContext();
+
+        var columns = pairs.Split(',').Select(p => p.Split('>')).Select(p => (p[0], p[1])).ToList();
+        Assert.Equal(expected, await TrustedForeignKey.GuaranteesAsync(db, child, parent, columns, CancellationToken.None));
+    }
+
     /// <summary>Commands of the rule: rows read against their instances.</summary>
     private static List<SeenCommand> InstanceReads(CommandRecorder recorder)
         => [.. recorder.Matching("FROM [doc].[TableRow] AS").Where(c => c.Text.Contains("[doc].[TableInstance]", StringComparison.Ordinal))];

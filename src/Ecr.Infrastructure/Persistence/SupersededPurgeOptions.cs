@@ -194,6 +194,31 @@ public sealed record SupersededPurgeOptions(
         }
     }
 
+    /// <summary>
+    /// The same options with the night window set on the "Background jobs" screen, if one is set there; the configuration key is only
+    /// the initial value. One place for the cleanup job and for the catch-up at start.
+    /// </summary>
+    /// <param name="windows">Live job times; <c>null</c> - the configured window stays.</param>
+    /// <param name="ct">Cancellation.</param>
+    public async Task<SupersededPurgeOptions> WithLiveWindowAsync(
+        Application.Ports.IJobWindowSettings? windows, CancellationToken ct)
+    {
+        if (windows is null
+            || Application.Health.JobWindows.JobWindowCatalog.Find(Application.Health.JobWindows.JobWindowCatalog.SupersededSweepCode)
+                is not { } definition)
+        {
+            return this;
+        }
+
+        var effective = await windows.GetAsync(definition, ct).ConfigureAwait(false);
+        if (effective.Source != Application.Health.JobWindows.JobWindowSource.System || effective.Window.End is not { } end)
+        {
+            return this;
+        }
+
+        return this with { NightWindowStart = effective.Window.Start, NightWindowEnd = end, NightWindowInvalid = false };
+    }
+
     /// <summary>Чи момент <paramref name="utcNow"/> у поясі <paramref name="zone"/> — усередині нічного вікна.</summary>
     /// <param name="utcNow">Момент (UTC).</param>
     /// <param name="zone">Пояс вікна (пояс сервера).</param>
