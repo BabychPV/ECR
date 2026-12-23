@@ -225,29 +225,32 @@ public sealed partial class DocumentVersionMigrationTests
                     return;
                 }
 
-                await using (var db = y.Builder.CreateContext())
-                {
-                    var instance = await db.TableInstances.Where(t => t.PeriodKeyValue == November && t.TableDefId == sheets.Source.Table)
-                        .Select(t => t.Id).SingleAsync().ConfigureAwait(false);
-                    var version = await ResultVersionAsync(db).ConfigureAwait(false);
-                    var startedAt = new DateTime(2026, 11, 17, 1, 0, 0, DateTimeKind.Utc);
-                    var run = new CalculationRun(y.Doc.ProjectId, November, triggeredByUserId: null, startedAt, y.Doc.DocumentId);
-                    run.Complete("Succeeded", startedAt.AddSeconds(1), "{}", errorMessage: null);
-                    run.MakeCurrent();
-                    db.CalculationRuns.Add(run);
-                    await db.SaveChangesAsync().ConfigureAwait(false);
-                    var unit = await db.Units.AsNoTracking().OrderBy(u => u.Id).Select(u => u.Id).FirstAsync().ConfigureAwait(false);
-                    await db.Database.ExecuteSqlAsync($"""
-                        INSERT INTO calc.CalculationResult
-                            (Id, CalculationRunId, MethodologyVersionId, PeriodKey, DocumentId, TableInstanceId, SourceRowKey, OutputCode, Value, UnitId)
-                        VALUES (NEXT VALUE FOR calc.CalculationResultSeq, {run.Id}, {version}, {November}, {y.Doc.DocumentId}, {instance},
-                                {SharedRow}, N'E_CO2', CAST(1 AS decimal(34,16)), {unit})
-                        """).ConfigureAwait(false);
-                }
-
+                await AddResultAsync(y, sheets.Source.Table).ConfigureAwait(false);
                 await AssertRefusedAsync(client, y, $"{SharedSheetCode}|{November}|Approved").ConfigureAwait(false);
             },
             methodologyColumn: true);
+
+    /// <summary>A result E_CO2 of the document in November, in the current run.</summary>
+    private static async Task AddResultAsync(YearScenario y, int sourceTable)
+    {
+        await using var db = y.Builder.CreateContext();
+        var instance = await db.TableInstances.Where(t => t.PeriodKeyValue == November && t.TableDefId == sourceTable)
+            .Select(t => t.Id).SingleAsync().ConfigureAwait(false);
+        var version = await ResultVersionAsync(db).ConfigureAwait(false);
+        var startedAt = new DateTime(2026, 11, 17, 1, 0, 0, DateTimeKind.Utc);
+        var run = new CalculationRun(y.Doc.ProjectId, November, triggeredByUserId: null, startedAt, y.Doc.DocumentId);
+        run.Complete("Succeeded", startedAt.AddSeconds(1), "{}", errorMessage: null);
+        run.MakeCurrent();
+        db.CalculationRuns.Add(run);
+        await db.SaveChangesAsync().ConfigureAwait(false);
+        var unit = await db.Units.AsNoTracking().OrderBy(u => u.Id).Select(u => u.Id).FirstAsync().ConfigureAwait(false);
+        await db.Database.ExecuteSqlAsync($"""
+            INSERT INTO calc.CalculationResult
+                (Id, CalculationRunId, MethodologyVersionId, PeriodKey, DocumentId, TableInstanceId, SourceRowKey, OutputCode, Value, UnitId)
+            VALUES (NEXT VALUE FOR calc.CalculationResultSeq, {run.Id}, {version}, {November}, {y.Doc.DocumentId}, {instance},
+                    {SharedRow}, N'E_CO2', CAST(1 AS decimal(34,16)), {unit})
+            """).ConfigureAwait(false);
+    }
 
     /// <summary>AC-P: the check is part of the statement that plans the first month, whatever the number of approved months.</summary>
     [Fact]

@@ -4,6 +4,7 @@ using System.Reflection;
 using System.Text.Json;
 using Ecr.Application.Documents.VersionMigration;
 using Ecr.Application.Ports;
+using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
@@ -73,13 +74,14 @@ public sealed partial class DocumentVersionMigrationTests
     /// binding shows another number in every month at once, without any recalculation.
     /// </summary>
     [Theory]
-    [InlineData("same", false)]
-    [InlineData("condition", true)]
-    [InlineData("added", true)]
-    [InlineData("inactive", false)]
+    [InlineData("same", false, false)]
+    [InlineData("condition", true, false)]
+    [InlineData("condition", true, true)]
+    [InlineData("added", true, false)]
+    [InlineData("inactive", false, false)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "fx-migration-changes-approved-month")]
-    public async Task Another_set_of_bindings_refuses(string change, bool refused)
+    public async Task Another_set_of_bindings_refuses(string change, bool refused, bool approveCopy)
     {
         int methodology;
         await using (var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext())
@@ -91,9 +93,10 @@ public sealed partial class DocumentVersionMigrationTests
         await SharedMoveAsync(
             [new(YearAnchor, SharedRow, 55m), new(November, SharedRow, 55m)], [(November, true)],
             (client, y, _) => refused
-                ? AssertRefusedAsync(client, y, $"{SharedSheetCode}|{November}|Approved")
+                ? AssertRefusedAsync(client, y, $"{SharedSheetCode}{(approveCopy ? " (2)" : string.Empty)}|{November}|Approved")
                 : AssertAppliedAsync(client, y),
             methodologyColumn: true,
+            approveCopy: approveCopy,
             extend: (db, s, target) =>
             {
                 var column = db.ColumnDefs.Where(c => c.TableDefId == s.Table && c.DataType == CellDataType.Calculated).Select(c => c.Id).Single();
@@ -171,6 +174,147 @@ public sealed partial class DocumentVersionMigrationTests
                 }
             });
 
+    /// <summary>
+    /// A column only the target has: its default value is a number in every empty cell. A bound column shows a result the month has
+    /// already. An empty new column, one bound to an output without results and the column of another month show nothing.
+    /// </summary>
+    [Theory]
+    [InlineData("empty", null)]
+    [InlineData("default", "sheetsLocked")]
+    [InlineData("bound", LockedMonthsChange)]
+    [InlineData("boundWithoutResult", null)]
+    [InlineData("boundInOctober", null)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-migration-changes-approved-month")]
+    public async Task An_added_column_refuses_only_when_it_shows_a_number(string added, string? refusal)
+    {
+        int methodology;
+        await using (var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext())
+        {
+            var version = await ResultVersionAsync(db).ConfigureAwait(true);
+            methodology = await db.MethodologyVersions.Where(v => v.Id == version).Select(v => v.MethodologyId).SingleAsync().ConfigureAwait(true);
+        }
+
+        await SharedMoveAsync(
+            [new(YearAnchor, SharedRow, 55m), new(November, SharedRow, 55m)], [(November, true)],
+            async (client, y, sheets) =>
+            {
+                if (added is "bound" or "boundInOctober")
+                {
+                    await AddResultAsync(y, sheets.Source.Table).ConfigureAwait(false);
+                }
+
+                await (refusal is null
+                    ? AssertAppliedAsync(client, y)
+                    : AssertRefusedAsync(
+                        client, y, $"{SharedSheetCode}|{November}|Approved", refusal,
+                        refusal == LockedMonthsChange ? "err.ECR-DOC-0409.migrateLockedMonths" : "err.ECR-DOC-0409.migrateSheetsLocked"))
+                    .ConfigureAwait(false);
+            },
+            extend: (db, s, target) =>
+            {
+                if (!target)
+                {
+                    return;
+                }
+
+                var bound = added.StartsWith("bound", StringComparison.Ordinal);
+                var column = new ColumnDef(s.Table, EcrCode.Create("NSM"), Name("New"), 9, bound ? CellDataType.Calculated : CellDataType.Decimal);
+                if (bound)
+                {
+                    // A column of a month: a shared one is judged by the results of the table anyway.
+                    column.SetMonth(true, added == "boundInOctober" ? 10 : 11);
+                }
+
+                if (added == "default")
+                {
+                    column.SetPresentation("5", displayFormat: null, styleId: null);
+                }
+
+                db.ColumnDefs.Add(column);
+                db.SaveChanges();
+                if (bound)
+                {
+                    db.CalculationBindings.Add(new CalculationBinding(s.Table, column.Id, methodology, "E_CO2", "{}"));
+                    db.SaveChanges();
+                }
+            }).ConfigureAwait(true);
+    }
+
+    /// <summary>
+    /// The year shows the rows of the first month. A row with a value that would appear in or disappear from the approved month refuses,
+    /// also when the value is only the default of a column or a total; an empty row is reported with the month and moves.
+    /// </summary>
+    [Theory]
+    [InlineData(YearAnchor, null, null, false)]
+    [InlineData(YearAnchor, "5", null, true)]
+    [InlineData(YearAnchor, null, 3, true)]
+    [InlineData(November, null, null, false)]
+    [InlineData(November, "5", null, true)]
+    [InlineData(November, null, 3, true)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-migration-changes-approved-month")]
+    public Task A_row_only_one_of_the_months_has_refuses_only_with_a_value(int month, string? defaultValue, int? total, bool refused)
+        => SharedMoveAsync(
+            [new(YearAnchor, "D1", null, Month: 1m), new(November, "D1", null, Month: 2m), new(month, "D2", null, Calculated: total)],
+            [(November, true)],
+            async (client, y, _) =>
+            {
+                if (refused)
+                {
+                    await AssertRefusedAsync(client, y, $"{SharedSheetCode}|{November}|Approved").ConfigureAwait(false);
+                    return;
+                }
+
+                using var dry = await PostYearAsync(client, y, dryRun: true).ConfigureAwait(false);
+                var items = JsonDocument.Parse(await dry.Content.ReadAsStringAsync().ConfigureAwait(false)).RootElement.GetProperty("items");
+                var notice = Assert.Single(items.EnumerateArray(), i => i.GetProperty("kind").GetString()!.StartsWith("LockedMonthRows", StringComparison.Ordinal));
+                Assert.Equal(
+                    (month == YearAnchor ? "LockedMonthRowsAppear" : "LockedMonthRowsDisappear", SharedSheetCode + ".TSM", 1, "11.2099"),
+                    (notice.GetProperty("kind").GetString(), notice.GetProperty("path").GetString(), notice.GetProperty("values").GetInt32(),
+                        notice.GetProperty("newValue").GetString()));
+                await AssertAppliedAsync(client, y).ConfigureAwait(false);
+            },
+            formulas: ("1", "1"), dynamicRows: true,
+            extend: (db, s, target) =>
+            {
+                if (defaultValue is not null)
+                {
+                    db.ColumnDefs.Single(c => c.Id == s.Month).SetPresentation(defaultValue, displayFormat: null, styleId: null);
+                    db.SaveChanges();
+                }
+
+                if (target)
+                {
+                    AddDependency(db, s.Table, s.Table, s.Month!.Value);
+                }
+            });
+
+    /// <summary>A total of the year may change (owner, 22.12); the plan says so before the move.</summary>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-migration-changes-approved-month")]
+    public Task The_plan_names_a_total_of_the_year_with_another_formula()
+        => SharedMoveAsync(
+            [new(YearAnchor, "D1", 55m, Calculated: 1m, Month: 1m), new(November, "D1", 55m, Calculated: 1m, Month: 2m)], [(November, true)],
+            async (client, y, _) =>
+            {
+                using var dry = await PostYearAsync(client, y, dryRun: true).ConfigureAwait(false);
+                var report = JsonDocument.Parse(await dry.Content.ReadAsStringAsync().ConfigureAwait(false)).RootElement;
+                Assert.True(report.GetProperty("canApply").GetBoolean());
+                var notice = Assert.Single(
+                    report.GetProperty("items").EnumerateArray(), i => i.GetProperty("kind").GetString() == "YearTotalFormula");
+                Assert.Equal((SharedSheetCode + ".TSM.FSM", "11.2099"), (notice.GetProperty("path").GetString(), notice.GetProperty("newValue").GetString()));
+            },
+            formulas: ("1", "2"), dynamicRows: true,
+            extend: (db, s, target) =>
+            {
+                if (target)
+                {
+                    AddDependency(db, s.Table, s.Table, s.Month!.Value);
+                }
+            });
+
     /// <summary>The preview and the refusal name the columns: sheet, table, column.</summary>
     [Fact]
     [Trait(TestCategories.Category, TestCategories.Integration)]
@@ -188,18 +332,20 @@ public sealed partial class DocumentVersionMigrationTests
                 using var refused = await PostYearAsync(client, y, dryRun: false).ConfigureAwait(false);
                 var problem = JsonDocument.Parse(await refused.Content.ReadAsStringAsync().ConfigureAwait(false)).RootElement;
                 Assert.Equal(SharedSheetCode + ".TSM.VSM", problem.GetProperty("columns").GetString());
+                Assert.Equal(SharedSheetCode + ": 11.2099", problem.GetProperty("months").GetString());
             });
 
     /// <summary>
     /// The months are compared before the documents are locked. Nothing changed since: not read again. Somebody saved the first month in
-    /// between: read again under the lock, and the move refuses.
+    /// between: read once more before the lock, and under it only after another save.
     /// </summary>
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [InlineData(0, 1)]
+    [InlineData(1, 2)]
+    [InlineData(2, 3)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "fx-migration-changes-approved-month")]
-    public Task The_comparison_runs_before_the_lock_and_again_only_after_a_change(bool changed)
+    public Task The_comparison_runs_before_the_lock_and_again_only_after_a_change(int saves, int expectedReads)
         => SharedMoveAsync(
             [new(YearAnchor, SharedRow, 55m), new(November, SharedRow, 55m)], [(November, true)],
             async (_, y, sheets) =>
@@ -211,7 +357,7 @@ public sealed partial class DocumentVersionMigrationTests
                         new DocumentVersionMigrationStore(sp.GetRequiredService<EcrDbContext>()),
                         async () =>
                         {
-                            if (++reads != 1 || !changed)
+                            if (++reads > saves)
                             {
                                 return;
                             }
@@ -229,8 +375,8 @@ public sealed partial class DocumentVersionMigrationTests
                 using var response = await PostYearAsync(client, y, dryRun: false).ConfigureAwait(false);
 
                 var text = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
-                Assert.True(response.StatusCode == (changed ? HttpStatusCode.Conflict : HttpStatusCode.OK), $"{response.StatusCode}: {text}");
-                Assert.Equal(changed ? 2 : 1, reads);
+                Assert.True(response.StatusCode == (saves > 0 ? HttpStatusCode.Conflict : HttpStatusCode.OK), $"{response.StatusCode}: {text}");
+                Assert.Equal(expectedReads, reads);
             });
 
     /// <summary>What the mark of the content must see: every write of a cell touches its row, an approval and a manual value have their own.</summary>
@@ -257,6 +403,23 @@ public sealed partial class DocumentVersionMigrationTests
                     .ExecuteUpdateAsync(u => u.SetProperty(a => a.RejectedReason, "changed")).ConfigureAwait(false);
                 states.Add(await StateAsync().ConfigureAwait(false));
                 await db.CellFormulaOverrides.Where(o => o.PeriodKeyValue == 209909).ExecuteDeleteAsync().ConfigureAwait(false);
+                states.Add(await StateAsync().ConfigureAwait(false));
+
+
+                // The recalculation of formulas writes cells and raises the version of the table, not of the rows.
+                await db.TableInstances.Where(t => t.PeriodKeyValue == November && t.TableDefId == sheets.Source.Table)
+                    .ExecuteUpdateAsync(u => u.SetProperty(t => t.ModifiedAt, DateTime.UtcNow)).ConfigureAwait(false);
+                states.Add(await StateAsync().ConfigureAwait(false));
+
+                // A run is counted when it starts; its results are there only when it ends.
+                var startedAt = new DateTime(2026, 11, 17, 1, 0, 0, DateTimeKind.Utc);
+                var run = new CalculationRun(y.Doc.ProjectId, November, triggeredByUserId: null, startedAt, y.Doc.DocumentId);
+                db.CalculationRuns.Add(run);
+                await db.SaveChangesAsync().ConfigureAwait(false);
+                states.Add(await StateAsync().ConfigureAwait(false));
+                run.Complete("Succeeded", startedAt.AddSeconds(1), "{}", errorMessage: null);
+                run.MakeCurrent();
+                await db.SaveChangesAsync().ConfigureAwait(false);
                 states.Add(await StateAsync().ConfigureAwait(false));
 
                 Assert.DoesNotContain(null, states);
