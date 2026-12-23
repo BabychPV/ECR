@@ -127,7 +127,7 @@ describe('підказки: після крапки', () => {
     { codes: ['JanVolume', 'FebVolume'], monthAliases: ['Volume'] },
     { codes: ['Quantity_M02', 'Quantity_M01'], monthAliases: ['Volume'] },
   ])('row. offers the value by month under the name a script can read: $codes', ({ codes, monthAliases }) => {
-    const columns = codes.map((code) => ({ code, dataType: 'Number', isMonthColumn: true }));
+    const columns = codes.map((code, i) => ({ code, dataType: 'Number', isMonthColumn: true, monthNumber: i + 1 }));
     const result = at('var x = row.|', { outline: null, tables: [{ tableCode: 'T1', columns, monthAliases }] });
 
     expect(result.filter((i) => i.isSnippet).map((i) => i.insertText)).toEqual(['Volume[${1:period.Month}]']);
