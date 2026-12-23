@@ -196,7 +196,8 @@ public sealed class WaitingValuesDecisionApiTests(SqlServerFixture sql)
             }
 
             await ObserveAsync(builder, doc, rowKey, "7.5", new WaitingBlocker(doc.SheetDefId, null, months, true));
-            var decider = await AddUserAsync(builder, doc, GrantLevel.Approve, mayReopen: true);
+            // The list gives the number of a year only to a reader without limits by month (HidesInSomeMonth).
+            var decider = await AddUserAsync(builder, doc, GrantLevel.Approve, mayReopen: true, wholeProject: true);
             using var app = CreateApp(routing: false);
             using var client = await SignInAsync(app, decider);
 
@@ -327,7 +328,7 @@ public sealed class WaitingValuesDecisionApiTests(SqlServerFixture sql)
     }
 
     private static async Task<(string Name, string Password)> AddUserAsync(
-        TestDocumentBuilder builder, TestDocument doc, GrantLevel level, bool mayReopen)
+        TestDocumentBuilder builder, TestDocument doc, GrantLevel level, bool mayReopen, bool wholeProject = false)
     {
         var name = $"test_wv_{Guid.NewGuid():N}"[..24];
         var password = $"T{Guid.NewGuid():N}!a1";
@@ -347,8 +348,12 @@ public sealed class WaitingValuesDecisionApiTests(SqlServerFixture sql)
         }
 
         var assignment = new RoleAssignment(role.Id, user.Id, null);
-        assignment.SetScope(RoleAssignmentScope.Create(
-            [doc.ProjectId], periodFrom: new PeriodKey(First), periodTo: new PeriodKey((First / 100 * 100) + 12)));
+        if (!wholeProject)
+        {
+            assignment.SetScope(RoleAssignmentScope.Create(
+                [doc.ProjectId], periodFrom: new PeriodKey(First), periodTo: new PeriodKey((First / 100 * 100) + 12)));
+        }
+
         db.RoleAssignments.Add(assignment);
         db.ResourceGrants.Add(new ResourceGrant(role.Id, ResourceKind.Project, doc.ProjectId, level));
         await db.SaveChangesAsync();
