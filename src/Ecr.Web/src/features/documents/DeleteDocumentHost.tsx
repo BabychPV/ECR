@@ -1,7 +1,7 @@
 import { useEffect, useState, type JSX } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
-import { deleteDocument } from './api';
+import { deleteDocument } from './documentActionsApi';
 import { lostDataLines, type LostDataRow } from './lostData';
 import { LazyConfirmModal } from '@/features/workflow/lazyDialogs';
 import { showDone } from '@/shared/ui/notify';

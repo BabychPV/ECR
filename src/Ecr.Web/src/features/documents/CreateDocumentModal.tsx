@@ -7,7 +7,7 @@ import type { components } from '@/api/schema';
 import type { CreateDocumentRequest, DocumentIdResponse } from '@/api/types';
 import { projectsQuery } from '@/features/projects/allProjects';
 import { fetchProjectTemplates, projectTemplatesKey } from '@/features/projects/projectTemplatesApi';
-import { listDocuments } from './api';
+import { listDocuments } from './documentListApi';
 import { groupRuleViolations } from './groupRuleViolations';
 import { localized } from '@/shared/i18n/localized';
 import { Banner } from '@/shared/ui/Banner';

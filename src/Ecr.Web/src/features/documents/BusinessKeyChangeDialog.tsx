@@ -2,7 +2,7 @@ import type { JSX } from 'react';
 import { Button, Group, Modal, Stack, Textarea, TextInput } from '@mantine/core';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
 import { t } from '@/shared/i18n';
-import { BusinessKeyMaxLength } from './api';
+import { BusinessKeyMaxLength } from './documentActionsApi';
 
 /** The form state is held by `useBusinessKeyChangeAction`; the dialog only draws it. */
 export interface BusinessKeyChangeDialogProps {
