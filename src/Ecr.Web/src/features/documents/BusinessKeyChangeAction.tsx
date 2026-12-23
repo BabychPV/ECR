@@ -5,7 +5,7 @@ import { can, useSession, type MeDto } from '@/shared/session/useSession';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
 import { hasProjectGrant, roleGrantsApply } from './projectGrant';
 import { t } from '@/shared/i18n';
-import { ChangeDocumentKeyPermission } from './api';
+import { ChangeDocumentKeyPermission } from './documentActionsApi';
 
 /**
  * Mutation, form fields and dialog — a separate chunk (`D-132`, `BusinessKeyChangeHost`); loaded on first open,

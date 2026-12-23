@@ -9,6 +9,8 @@ import { cancelAutosave, scheduleAutosave, useDocumentPending } from '../autosav
 import { pendingSlice, putPendingEdit, resetPending } from '../pendingStore';
 import { PatchCellsMaxCells } from '../patchParts';
 import { DocumentGrid } from '../DocumentGrid';
+// The grid loads it when it mounts; here it must be ready at the first paste.
+import '../pastePlan';
 
 /**
  * PSS-17 through the grid: Ctrl+V on 51,000 cells (1,020 rows × 50 columns) - two `PATCH`es in sequence, each within

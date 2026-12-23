@@ -16,7 +16,7 @@ import { rowDisplayName } from './rowName';
 import { changedSince, seenNow, storedParts, type SeenCell } from './splitConflict';
 import { SplitConflictNotice } from './SplitConflictNotice';
 import { dayMonth, dottedDate, shortDecimal, splitUnitLabel, totalOfParts, wireDecimal, type SplitCellValue } from './splitModel';
-import { useSaveCellSplits } from './usePermitHistory';
+import { useSaveCellSplits } from './usePermitChanges';
 
 const PartLetters = 'ABCDEFGH';
 
