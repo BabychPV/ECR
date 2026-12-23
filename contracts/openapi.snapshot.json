@@ -49565,6 +49565,14 @@
             "description": "Row.",
             "type": "string"
           },
+          "scale": {
+            "description": "Digits after the point the table shows; `null` — not a number.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
           "shared": {
             "description": "The value belongs to every period of the year.",
             "type": "boolean"
@@ -49612,6 +49620,7 @@
           "rowKey",
           "columnCode",
           "dataType",
+          "scale",
           "rowExists",
           "approved",
           "source",

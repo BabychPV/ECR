@@ -36,6 +36,7 @@ public sealed record WaitingIssueDto(
 /// <param name="RowKey">Row.</param>
 /// <param name="ColumnCode">Column.</param>
 /// <param name="DataType">Type of the column: how to show the two values.</param>
+/// <param name="Scale">Digits after the point the table shows; <c>null</c> — not a number.</param>
 /// <param name="RowExists">Whether the row is in the table; <c>false</c> — the source brings a new one.</param>
 /// <param name="Approved">What stands in the cell; <c>null</c> — it is empty.</param>
 /// <param name="Source">What the source has; <c>null</c> — it clears the cell.</param>
@@ -43,7 +44,7 @@ public sealed record WaitingIssueDto(
 /// <param name="Reason">Why the last run did not write it.</param>
 public sealed record WaitingIssueValueDto(
     string? SheetCode, string TableCode, long? SheetCopyId, int PeriodKey, bool Shared, string RowKey, string ColumnCode, string DataType,
-    bool RowExists, string? Approved, string? Source, string? SourceName, string Reason);
+    int? Scale, bool RowExists, string? Approved, string? Source, string? SourceName, string Reason);
 
 /// <summary>Builds <see cref="WaitingIssueDto"/> for one reader.</summary>
 public sealed class WaitingIssues(
@@ -101,7 +102,7 @@ public sealed class WaitingIssues(
                     [
                         .. i.Values.Take(ShownValues).Select(v => found.Rows[v]).Select(r => new WaitingIssueValueDto(
                             found.ScopeOf(r.Value.PeriodKey).SheetCodeOf(r.SheetDefId), r.TableCode, r.SheetCopyId, r.Value.PeriodKey,
-                            r.Shared, r.Value.RowKey, r.ColumnCode, r.DataType.ToString(), r.RowExists, r.Approved, r.Source, r.SourceName,
+                            r.Shared, r.Value.RowKey, r.ColumnCode, r.DataType.ToString(), r.Scale, r.RowExists, r.Approved, r.Source, r.SourceName,
                             r.Value.Reason.ToString())),
                     ]);
             }),

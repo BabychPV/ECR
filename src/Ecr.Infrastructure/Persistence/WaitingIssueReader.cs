@@ -43,6 +43,7 @@ public sealed class WaitingIssueReader(EcrDbContext db, IMonthColumnRouter? mont
                     TableCode = t.Code,
                     ColumnCode = c.Code,
                     c.DataType,
+                    c.Scale,
                     Shared = !c.IsMonthColumn && shared.Any(s => s.Id == w.TableDefId),
                     RowExists = r != null,
                     Number = v == null ? null : v.ValueNumeric,
@@ -100,6 +101,7 @@ public sealed class WaitingIssueReader(EcrDbContext db, IMonthColumnRouter? mont
                     r.TableCode,
                     r.ColumnCode,
                     r.DataType,
+                    r.Scale,
                     r.Shared,
                     r.RowExists,
                     r.DataType == CellDataType.Lookup

@@ -50,6 +50,7 @@ const valueOf = (template: Template, rowKey: string, partial: Partial<WaitingIss
   rowKey,
   columnCode: template.column,
   dataType: 'Decimal',
+  scale: 2,
   rowExists: true,
   approved: '5',
   source: '6',
@@ -131,7 +132,7 @@ describe.each(Templates)('values that wait for an approved month, template $shee
     show(template, issues);
     const rows = within(row()).getAllByRole('row').slice(1);
     expect(rows).toHaveLength(3);
-    expect(rows[0]!.textContent).toBe(`row a, column ${template.column}56`);
+    expect(rows[0]!.textContent).toBe(`Row a, column ${template.column}5.006.00`);
     expect(rows[1]!.textContent).toContain('issues.waiting.empty');
     expect(rows[2]!.textContent).toContain('issues.waiting.newRow');
     fireEvent.click(document.querySelector('[data-waiting-all]')!);

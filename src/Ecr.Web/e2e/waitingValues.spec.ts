@@ -210,7 +210,7 @@ for (const layout of Layouts) {
     await openIssues(page, world);
     await expect(line).toHaveCount(1);
     await expect(line).toHaveAttribute('data-waiting-period', String(world.approved));
-    await expect(numbers).toHaveText([/^3(\.0+)?$/, /^7\.50?$/]);
+    await expect(numbers).toHaveText(['3.00', '7.50']);
     await expect(line.locator('[data-waiting-reopen]')).toBeVisible();
     await expect(mark).toHaveCount(1);
     await expect(mark).toHaveAttribute('title', /source has another value/i);
@@ -229,7 +229,7 @@ for (const layout of Layouts) {
     ]);
     expect(refused.status()).toBe(409);
     await expect(page.getByText(/The source has brought other values/).first()).toBeVisible();
-    await expect(numbers).toHaveText([/^3(\.0+)?$/, /^8(\.0+)?$/], { timeout: 30_000 });
+    await expect(numbers).toHaveText(['3.00', '8.00'], { timeout: 30_000 });
 
     // Left as approved: no line and no marks, the approved number stays, the way back is at the end of the list, also after a reload.
     await leave.click();
@@ -240,7 +240,7 @@ for (const layout of Layouts) {
     await expect(line).toHaveCount(0);
     await toggle.click();
     const left = page.locator('[data-waiting-left-list]');
-    await expect(numbersOf(left)).toHaveText([/^3(\.0+)?$/, /^8(\.0+)?$/]);
+    await expect(numbersOf(left)).toHaveText(['3.00', '8.00']);
     await expect(left).toContainText(/Decided by/);
     await checkLook(page, left, `${layout.sheet}-left`);
     const history = await ok<{ action: string; reason: string | null }[]>(
@@ -254,7 +254,7 @@ for (const layout of Layouts) {
     await expect(line).toHaveCount(0, { timeout: 30_000 });
     sourceBrings(world, '9');
     await openIssues(page, world);
-    await expect(numbers).toHaveText([/^3(\.0+)?$/, /^9(\.0+)?$/]);
+    await expect(numbers).toHaveText(['3.00', '9.00']);
 
     // The other answer: the ordinary dialog of the reopening for exactly this month; then there is nothing left to decide.
     await line.locator('[data-waiting-reopen]').click();

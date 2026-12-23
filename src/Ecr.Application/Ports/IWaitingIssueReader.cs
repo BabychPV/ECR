@@ -34,6 +34,7 @@ public sealed record WaitingIssueFacts(
 /// <param name="TableCode">Table.</param>
 /// <param name="ColumnCode">Column.</param>
 /// <param name="DataType">Type of the column.</param>
+/// <param name="Scale">Digits after the point the table shows; <c>null</c> — not a number.</param>
 /// <param name="Shared">The value belongs to every period of the year.</param>
 /// <param name="RowExists">Whether the row is in the table; <c>false</c> — the source brings a new one.</param>
 /// <param name="Approved">What stands in the cell, as text; <c>null</c> — it is empty.</param>
@@ -47,6 +48,7 @@ public sealed record WaitingIssueRow(
     string TableCode,
     string ColumnCode,
     CellDataType DataType,
+    byte? Scale,
     bool Shared,
     bool RowExists,
     string? Approved,

@@ -3,6 +3,7 @@ import { Button, Group, Text } from '@mantine/core';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import type { DocumentTableDto } from '@/api/types';
 import { auditValueText } from '@/features/audit/auditValue';
+import { atLineStart } from '@/features/grid/rowKeyText';
 import { formatDateTime } from '@/shared/format/datetime';
 import { t } from '@/shared/i18n';
 import type { IssueNames, IssueTarget } from './documentIssuesModel';
@@ -30,8 +31,9 @@ interface WaitingIssueRowProps extends WaitingContext {
   readonly onGoSheet?: (() => void) | undefined;
 }
 
-function shownValue(value: string | null, dataType: string): string {
-  return value === null ? t('issues.waiting.empty') : auditValueText(value, dataType);
+/** As the table shows it: the two numbers have the same digits after the point. */
+function shownValue(value: string | null, cell: WaitingIssueValue): string {
+  return value === null ? t('issues.waiting.empty') : auditValueText(value, cell.dataType, cell.scale);
 }
 
 /** Cell, what is approved, what the source has. */
@@ -53,9 +55,9 @@ function ValuesTable({ issue, tables, names }: Pick<WaitingContext, 'tables' | '
         <tbody>
           {values.map((value) => (
             <tr key={keyOf(value)} data-waiting-cell={`${value.rowKey}|${value.columnCode}`}>
-              <th scope="row">{waitingCellName(value, tables, names)}</th>
-              <td>{value.rowExists ? shownValue(value.approved, value.dataType) : t('issues.waiting.newRow')}</td>
-              <td className="ecr-waiting-new">{shownValue(value.source, value.dataType)}</td>
+              <th scope="row">{atLineStart(waitingCellName(value, tables, names))}</th>
+              <td>{value.rowExists ? shownValue(value.approved, value) : t('issues.waiting.newRow')}</td>
+              <td className="ecr-waiting-new">{shownValue(value.source, value)}</td>
             </tr>
           ))}
         </tbody>
@@ -195,7 +197,7 @@ export function LeftAsApproved({ left, sheetNameOf, ...context }: WaitingContext
 
   return (
     <div className="ecr-waiting-left" data-waiting-left-list="">
-      <Button size="xs" variant="subtle" color="gray" aria-expanded={open} onClick={() => setOpen((value) => !value)} data-waiting-left-toggle="">
+      <Button size="xs" variant="subtle" aria-expanded={open} onClick={() => setOpen((value) => !value)} data-waiting-left-toggle="">
         {`${open ? '▴' : '▾'} ${t('issues.waiting.leftFooter', { count: left.reduce((sum, issue) => sum + issue.count, 0) })}`}
       </Button>
       {open &&

@@ -63994,6 +63994,11 @@ export interface components {
             rowExists: boolean;
             /** @description Row. */
             rowKey: string;
+            /**
+             * Format: int32
+             * @description Digits after the point the table shows; `null` — not a number.
+             */
+            scale: null | number;
             /** @description The value belongs to every period of the year. */
             shared: boolean;
             /** @description Sheet of the cell; not always the one to reopen. */
