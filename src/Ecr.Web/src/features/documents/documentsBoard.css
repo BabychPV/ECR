@@ -208,10 +208,6 @@
   flex: none;
 }
 
-.ecr-board-noissues {
-  color: var(--ecr-muted);
-}
-
 /* Макет: `@media (max-width:640px){.work-board{grid-template-columns:1fr}}`. */
 @media (max-width: 640px) {
   .ecr-board,

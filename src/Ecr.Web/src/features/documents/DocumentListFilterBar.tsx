@@ -4,7 +4,7 @@ import { FilterInline, FilterRow, readerOnlyDescription } from '@/shared/ui/Filt
 import { t } from '@/shared/i18n';
 import { statusKey } from '@/shared/ui/StatusBadge';
 import { useFieldDraft } from '@/shared/ui/useFieldDraft';
-import type { DocumentStateFilter } from './api';
+import type { DocumentStateFilter } from './documentListApi';
 import { useDocumentListSummary } from './api';
 import { DocumentStateFilters, parseStateFilter, type DocumentListFilters } from './documentListFilters';
 

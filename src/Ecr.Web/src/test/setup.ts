@@ -189,5 +189,5 @@ if (typeof window !== 'undefined') {
     }
 
     return nwsapiMatches.call(this, selectors);
-  };
+  } as Element['matches'];
 }

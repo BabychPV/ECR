@@ -62,6 +62,25 @@ public sealed class RecalculationJobSqlStallDeferralTests(SqlServerFixture sql)
         Assert.StartsWith("A database error", run.ErrorMessage, StringComparison.Ordinal);
     }
 
+    /// <summary>Manual marks that are not moved: deferred with their own reason, not with the document lock.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "D-461")]
+    public async Task Manual_marks_not_moved_defer_the_job_with_their_own_reason()
+    {
+        var builder = new TestDocumentBuilder(sql.ConnectionString);
+        var document = await builder.BuildAsync();
+        await using var db = builder.CreateContext();
+        var job = Job(db, RowsThrowing(ManualMarksDeferralTests.Refusal()), new RecordingRunner(null));
+
+        var deferred = await Assert.ThrowsAsync<JobDeferredException>(
+            () => job.ExecuteAsync(Request(document), NoOpProgress.Instance, CancellationToken.None));
+
+        Assert.Equal(JobDeferral.ManualMarksKey, deferred.ExhaustedKey);
+        Assert.Null(deferred.Resource);
+    }
+
     /// <summary>
     /// P2-1: маркування прогонів <c>Failed</c> теж падає зі зупинкою (<c>-2</c>) — відкладення має пріоритет:
     /// виняток маркування не підміняє початковий, задача не йде в <c>JobRetryPolicy</c> сирим <c>SqlException</c>.

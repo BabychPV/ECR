@@ -168,7 +168,11 @@ function mockFetch(months: Months, options: MockOptions = {}): void {
         if (url.includes('year=true')) {
           const all = Object.entries(options.history ?? {}).filter(([key]) => options.pushedOut?.includes(Number(key)) !== true).flatMap(([key, events]) => events.filter((event) => (event as { sheetCode?: string }).sheetCode !== (options.pushedOutOf?.[Number(key)] ?? '')).map((event) => ({ ...(event as { at: string }), periodKey: Number(key) })));
 
-          return json(all.sort((x, y) => y.at.localeCompare(x.at)));
+          all.sort((x, y) => y.at.localeCompare(x.at));
+          // Обрізану відповідь сервер позначає на найстаршій події.
+          const cut = options.pushedOut !== undefined || options.pushedOutOf !== undefined;
+
+          return json(all.map((event, i) => (cut && i === all.length - 1 ? { ...event, olderOmitted: true } : event)));
         }
         const period = Number(/periodKey=(\d+)/.exec(url)?.[1]);
 
@@ -637,8 +641,8 @@ describe('банер річної розкладки (рецензія №3)', (
     expect(document.body.textContent).not.toContain('the old reason');
   });
 
-  it('M1 (в): місяць, відкритий для правок, чия подія випала з довгої відповіді року, все одно має банер', async () => {
-    const many = Array.from({ length: 80 }, (_, i) => submitted(Jan, `2026-06-01T10:${String(i % 60).padStart(2, '0')}:00Z`, 'S2'));
+  it('M1 (в): місяць, відкритий для правок, чия подія випала з відповіді року будь-якої довжини, все одно має банер', async () => {
+    const many = Array.from({ length: 3 }, (_, i) => submitted(Jan, `2026-06-01T10:${String(i % 60).padStart(2, '0')}:00Z`, 'S2'));
     const reopened = { ...returned(Mar, 'one more meter', '2026-04-05T10:00:00Z'), action: 'Reopen', fromState: 'Approved', toState: 'Draft' };
     show({ 1: 'Submitted', 3: 'Draft' }, {
       state: 'Submitted', submit: { targetPeriodKey: null, periods: [] },
@@ -646,6 +650,7 @@ describe('банер річної розкладки (рецензія №3)', (
     });
     await choose(Mar);
     await waitFor(() => expect(reason()).toBe('«one more meter»'));
+    expect(historyAsked(Mar)).toHaveLength(1);
   });
 
   it('підказка повернутого місяця в стрічці називає його причину; решта — без неї', async () => {
