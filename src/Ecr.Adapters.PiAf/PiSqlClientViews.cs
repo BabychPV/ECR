@@ -3,6 +3,7 @@ using System.Data.Common;
 using System.Data.Odbc;
 using System.Text;
 using Ecr.Application.Errors;
+using Ecr.Application.Integration;
 using Ecr.Application.Ports;
 using Ecr.Domain.Enums;
 
@@ -360,7 +361,7 @@ public sealed partial class PiSqlClientDataSource
         var complete = rejections.Count == 0;
         var read = 0;
 
-        while (read < ceiling && await reader.ReadAsync(ct).ConfigureAwait(false))
+        while (read < ceiling && await reader.ReadRowAsync(ct).ConfigureAwait(false))
         {
             read++;
             var row = Row(reader);
@@ -415,7 +416,7 @@ public sealed partial class PiSqlClientDataSource
 
         var folder = new SourceEventFolder(template, maxEvents, attributes);
 
-        while (await reader.ReadAsync(ct).ConfigureAwait(false))
+        while (await reader.ReadRowAsync(ct).ConfigureAwait(false))
         {
             var row = Row(reader);
             var id = Text(idColumn is null ? null : Column(row, idColumn));

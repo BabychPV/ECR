@@ -221,6 +221,37 @@ public sealed class RegistryImpactStoreTests(SqlServerFixture sql)
         Assert.Single(await ImpactAsync(f.RegistryId));
     }
 
+    /// <summary>
+    /// A document without a composition: one approved sheet does not make the month approved while another state of the month is open;
+    /// it does when every state the month has is approved.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-cascade-skips-closed-months")]
+    public async Task Without_a_composition_one_open_sheet_keeps_the_month_in_the_list()
+    {
+        var f = await ArrangeAsync(PeriodState.Open);
+        await using var db = Context();
+        Assert.False(await db.DocumentSheets.AnyAsync(s => s.DocumentId == f.Document.DocumentId));
+        var second = new SheetDef(
+            f.Document.TemplateVersionId, EcrCode.Create($"S2_{_tag}"),
+            new LocalizedText(new Dictionary<string, string> { ["en"] = "Second" }), 2);
+        db.SheetDefs.Add(second);
+        await db.SaveChangesAsync();
+
+        await ApproveAsync(f.Document, sheetCopyId: null);
+        var open = new Ecr.Domain.Entities.Workflow.ApprovalState(f.Document.DocumentId, second.Id, f.Document.PeriodKey.Value);
+        open.Submit(userId: 5, Now);
+        db.ApprovalStates.Add(open);
+        await db.SaveChangesAsync();
+        Assert.Single(await ImpactAsync(f.RegistryId));
+
+        open.Approve(userId: 6, Now);
+        await db.SaveChangesAsync();
+        Assert.Empty(await ImpactAsync(f.RegistryId));
+    }
+
     private async Task ApproveAsync(TestDocument document, long? sheetCopyId)
     {
         await using var db = Context();

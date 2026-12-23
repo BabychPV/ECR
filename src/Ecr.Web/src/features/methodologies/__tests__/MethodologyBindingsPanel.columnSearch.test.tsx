@@ -4,6 +4,7 @@ import { MantineProvider } from '@mantine/core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { loadCatalog } from '@/shared/i18n';
 import { testTheme } from '@/test/render';
+import { summary, SummaryUrl } from './bindingFixtures';
 
 /**
  * The directive "search a column by name instead of a bare ColumnDefId", panel
@@ -72,8 +73,8 @@ function mockApi(): { puts: { columnDefId: number; outputCode: string; body: unk
         return json({ languageCode: 'en', revision: 1, strings: Strings });
       }
 
-      if (url.endsWith('/api/v1/methodologies/1/bindings') && method === 'GET') {
-        return json([]);
+      if (url.endsWith(SummaryUrl) && method === 'GET') {
+        return json(summary(0, []));
       }
 
       if (url.includes('/api/v1/column-defs/search') && method === 'GET') {

@@ -80,8 +80,13 @@ function bar(table: TableSliceDto, active: TableQuery, context: QueryContext = {
 }
 
 async function numbersOf(code: string): Promise<[string, number, boolean][]> {
-  fireEvent.click(document.querySelector('[data-tq-add]') as HTMLElement);
-  fireEvent.click(await waitFor(() => { const el = document.querySelector(`[data-tq-column="${code}"]`); expect(el).not.toBeNull(); return el as HTMLElement; }));
+  // A column with a condition is opened by its mark: «+ Filter» doesn't offer it again (fx-filter-list-hides-filtered-columns).
+  const mark = document.querySelector(`[data-tq-chip="${code}"] button`);
+  if (mark !== null) fireEvent.click(mark);
+  else {
+    fireEvent.click(document.querySelector('[data-tq-add]') as HTMLElement);
+    fireEvent.click(await waitFor(() => { const el = document.querySelector(`[data-tq-column="${code}"]`); expect(el).not.toBeNull(); return el as HTMLElement; }));
+  }
   await waitFor(() => expect(screen.queryAllByRole('checkbox').length).toBeGreaterThan(0));
 
   return Array.from(document.querySelectorAll('[data-tq-editor] .mantine-Checkbox-root')).map((root) => {

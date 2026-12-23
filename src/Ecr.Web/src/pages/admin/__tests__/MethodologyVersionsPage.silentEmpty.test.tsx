@@ -146,8 +146,8 @@ function mockApi(options: Scenario): void {
       /** A response that will not come: the request stays in flight until the end of the test. */
       const never = (): Promise<Response> => new Promise<Response>(() => {});
 
-      if (url.endsWith('/api/v1/methodologies/1/bindings')) {
-        return json([]);
+      if (url.endsWith('/api/v1/methodologies/1/bindings/summary')) {
+        return json({ scriptVersion: null, total: 0, templateVersions: [] });
       }
 
       if (url.endsWith('/api/v1/methodologies/1/versions')) {

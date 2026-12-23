@@ -393,7 +393,6 @@ public sealed partial class MaterializeCollectedDataJob(
                 folded, maps, targets, months, zone, ct)
             .ConfigureAwait(false);
         var (_, overCeiling, unitFailures, _, noData, _) = folded;
-        var aggregated = shares[0].Folded.Values;
         List<PartialField> partial = [.. shares.SelectMany(s => s.Folded.Partial).DistinctBy(p => p.MapId)];
 
         // ⛔ D2-02 (HU-13 Q2, варіант A): часткове число ЗАПИСАНО, але не мовчки —
@@ -438,6 +437,9 @@ public sealed partial class MaterializeCollectedDataJob(
 
         await progress.ReportKeyAsync(60, "jobs.materializeWriting", ct).ConfigureAwait(false);
 
+        var source = await SourceCodeAsync(task.SourceEntityId, ct).ConfigureAwait(false);   // named in the journal of changes, in every document
+        shares = [.. shares.Select(s => (s.Instances, s.Folded with { Values = [.. s.Folded.Values.Select(c => c with { Source = source })] }))];
+
         if (instances is { Count: > 1 })
         {
             await WriteTableAsync(
@@ -450,7 +452,7 @@ public sealed partial class MaterializeCollectedDataJob(
         List<RejectedCell> rejected;
         try
         {
-            (written, rejected) = await WriteAsync(task, periodKey, aggregated, ct).ConfigureAwait(false);
+            (written, rejected) = await WriteAsync(task, periodKey, shares[0].Folded.Values, ct).ConfigureAwait(false);
         }
         catch (Exception ex) when (instances is not null && !ct.IsCancellationRequested)
         {
@@ -700,7 +702,7 @@ public sealed partial class MaterializeCollectedDataJob(
         return (new IntegrationWriteResult(applied, kept, awaiting, conflicts, SkippedClosedPeriod: closed, SkippedApprovedMonth: approved), rejected);
     }
 
-    /// <summary>Відмова через поданий чи затверджений аркуш (причина відмови в подробицях — ім'я причини обробника).</summary>
+    /// <summary>Відмова через затверджений аркуш (причина відмови в подробицях — ім'я причини обробника).</summary>
     private static bool IsSheetLocked(AccessDeniedException ex)
         => ex.Details?.GetValueOrDefault("reason") is "DocumentSubmitted" or "DocumentApproved";
 
@@ -755,6 +757,10 @@ public sealed partial class MaterializeCollectedDataJob(
                 ["fields"] = details,
             });
     }
+
+    /// <summary>Code of the source, for the journal of changes.</summary>
+    private Task<string?> SourceCodeAsync(int sourceEntityId, CancellationToken ct)
+        => db.SourceEntities.AsNoTracking().Where(e => e.Id == sourceEntityId).Select(e => e.Code).FirstOrDefaultAsync(ct);
 
     /// <summary>Згортає сирі точки ПЕРІОДУ екземпляра в одне значення на мапінг.</summary>
     /// <param name="task">Завдання.</param>

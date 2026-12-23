@@ -1,4 +1,5 @@
 import { expect, test, type APIResponse, type Locator, type Page } from '@playwright/test';
+import { firstDataCell } from './gridCells';
 
 /**
  * ui-sheet-focus на живому стенді: згортання панелі таблиць (A), таблиця на весь екран (B),
@@ -77,7 +78,7 @@ test.describe('Фокус на таблиці аркуша (ui-sheet-focus)', ()
       expect(height, 'сітка на всю висоту вікна').toBeGreaterThan(viewport * 0.6);
 
       // Правка комірки всередині.
-      const cell = grid.locator('revogr-data .rgCell').first();
+      const cell = firstDataCell(grid);
       await editCell(page, cell);
 
       // Esc у редакторі скасовує правку, але НЕ виходить з режиму.
@@ -99,7 +100,7 @@ test.describe('Фокус на таблиці аркуша (ui-sheet-focus)', ()
 
     // Клавіша та посилання.
     // Ctrl+Shift+Enter ×10 (вхід і вихід), щоразу ПІСЛЯ правки й збереження: колись флейкало саме після PATCH.
-    const cell = page.locator('revo-grid:visible revogr-data .rgCell').first();
+    const cell = firstDataCell(page.locator('revo-grid:visible'));
     for (let i = 0; i < KeyRepeats; i += 1) {
       await editCell(page, cell);
       await expect(page.locator('revogr-edit')).toHaveCount(0);

@@ -115,7 +115,7 @@ public sealed class SourceDocumentFanOutTests(SqlServerFixture sql) : DbJobQueue
     /// fx-cascade-skips-closed-months: a dependent month closed for input is recalculated while the project window is open
     /// (submitted too), an approved one never, and after the end of the window none of them - in both queue modes.
     /// </summary>
-    /// <remarks>Mutation: a filter of period states in <c>ListRoutedConsumersAsync</c> - red.</remarks>
+    /// <remarks>Mutation: a filter of period states in <c>ListTemplateConsumersRoutedAsync</c> - red.</remarks>
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -171,6 +171,44 @@ public sealed class SourceDocumentFanOutTests(SqlServerFixture sql) : DbJobQueue
     }
 
     /// <summary>
+    /// Two source templates in one project: a change of each recalculates the closed month of its own consumers and of the document that
+    /// reads both, not of the other source's consumers.
+    /// </summary>
+    [Fact]
+    public async Task Each_of_two_sources_in_a_project_moves_the_closed_month_of_its_own_consumers()
+    {
+        var world = new SourceDependencyWorld(Sql);
+        var (firstLink, firstCode) = world.Link();
+        var (secondLink, secondCode) = world.Link();
+        var firstSource = await world.DocumentAsync([Month]);
+        var secondSource = await world.DocumentAsync([Month]);
+        await SourceDependencyWorld.MoveAsync(Sql, secondSource.DocumentId, firstSource.ProjectId);
+        var firstReader = await world.DocumentAsync([Month], firstCode);
+        var secondReader = await world.DocumentAsync([Month], secondCode);
+        var both = await world.DocumentAsync([Month], firstCode);
+        await using (var db = Sql.CreateContext())
+        {
+            var code = await db.Templates.Where(t => t.Id == secondSource.TemplateId).Select(t => t.Code).SingleAsync();
+            var formula = new FormulaDef(
+                both.TableDefId, FormulaScope.Column, $"DOCVALUE('{code}', 'FG_Internal', 'Density20')", ExpressionDialect.Template);
+            formula.AssignColumn(both.ColumnDefIds[2]);
+            db.FormulaDefs.Add(formula);
+            await db.SaveChangesAsync();
+        }
+
+        var first = await world.BindingAsync(firstSource.TemplateId, firstLink);
+        var second = await world.BindingAsync(secondSource.TemplateId, secondLink);
+        await world.CloseAsync(both, Month);
+        await ActivateAsync(both);
+
+        Assert.Equal(Targets(firstReader, both), (await RunAsync(Request(first, Month, hop: 0))).Keys.Order(StringComparer.Ordinal));
+        Assert.Equal(Targets(secondReader, both), (await RunAsync(Request(second, Month, hop: 0))).Keys.Order(StringComparer.Ordinal));
+
+        static IEnumerable<string> Targets(params TestDocument[] documents)
+            => documents.Select(d => SourceDependencyWorld.DependentsTarget(d, Month)).Order(StringComparer.Ordinal);
+    }
+
+    /// <summary>
     /// Review L1 of #1516: closed months of a project whose window has ended are left out before the trigger, which would read four
     /// times per document and year only to refuse them; a month reopened for the document stays.
     /// </summary>
@@ -199,6 +237,46 @@ public sealed class SourceDocumentFanOutTests(SqlServerFixture sql) : DbJobQueue
             [closed.TemplateId], int.MinValue, int.MaxValue, null, CancellationToken.None);
 
         Assert.Equal(asked, rows.Any(r => r.DocumentId == closed.DocumentId));
+    }
+
+    /// <summary>
+    /// After the end of the window a month reopened for ONE document of the project brings back that document only, not the other
+    /// documents of the same template with the same closed month.
+    /// </summary>
+    [Fact]
+    public async Task A_month_reopened_for_one_document_does_not_bring_back_its_neighbours()
+    {
+        var world = new SourceDependencyWorld(Sql);
+        var reopened = await world.DocumentAsync([Month]);
+        await world.CloseAsync(reopened, Month);
+        await ActivateAsync(reopened);
+        var now = Now.AddYears(100);
+        var period = SourceDependencyWorld.Period(Month);
+        await using var db = Sql.CreateContext();
+
+        // A neighbour of the same project and template with the same month.
+        var own = await db.Documents.AsNoTracking().SingleAsync(d => d.Id == reopened.DocumentId);
+        var neighbour = new Ecr.Domain.Entities.Documents.Document(
+            own.ProjectId, $"NB{Guid.NewGuid().ToString("N")[..8].ToUpperInvariant()}", 1, Now, own.TemplateId);
+        db.Documents.Add(neighbour);
+        await db.SaveChangesAsync();
+        var instance = await new BulkCellLoader(Sql.ConnectionString, 1000).ReserveIdsAsync("doc.TableInstanceSeq", 1, CancellationToken.None);
+        db.TableInstances.Add(new Ecr.Domain.Entities.Documents.TableInstance(
+            new Ecr.Domain.ValueObjects.PeriodKey(period), instance, neighbour.Id, reopened.TableDefId, Now));
+        db.DocumentPeriodReopens.Add(Ecr.Domain.Entities.Documents.DocumentPeriodReopen.Open(
+            reopened.DocumentId, period, now.AddDays(1), "test", 1, now));
+        await db.SaveChangesAsync();
+
+        async Task<long[]> AskedAsync(DateTime at)
+        {
+            var clock = new TestClock(at);
+            var rows = await new RegistryImpactStore(db, new PeriodStore(db, clock), clock)
+                .ListTemplateConsumersAsync([reopened.TemplateId], period, period, null, CancellationToken.None);
+            return [.. rows.Select(r => r.DocumentId).Order()];
+        }
+
+        Assert.Equal([reopened.DocumentId, neighbour.Id], await AskedAsync(Now)); // the window is open: both
+        Assert.Equal([reopened.DocumentId], await AskedAsync(now)); // it has ended: only the reopened one
     }
 
     /// <summary>The project of the document has a window: active, its year has not ended.</summary>

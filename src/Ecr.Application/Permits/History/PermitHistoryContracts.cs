@@ -104,6 +104,8 @@ public sealed record HeaderPermitHistoryDto(string FieldCode, IReadOnlyList<Perm
 /// <summary>Permit history of a document and how many cells still need a split.</summary>
 /// <param name="Header">Header fields with history.</param>
 /// <param name="Rows">Rows with history (only those the reader can see).</param>
-/// <param name="CellsNeedingSplit">Cells with entered data in a month shared by two permits and not split yet.</param>
+/// <param name="CellsNeedingSplit">Cells with entered data in a month shared by two permits and not split yet, hidden ones included.</param>
+/// <param name="HasHidden">The history of a permit cell or a month cell of a listed row is left out: the reader may not see it.</param>
 public sealed record DocumentPermitHistoryDto(
-    IReadOnlyList<HeaderPermitHistoryDto> Header, IReadOnlyList<RowPermitHistoryDto> Rows, int CellsNeedingSplit);
+    IReadOnlyList<HeaderPermitHistoryDto> Header, IReadOnlyList<RowPermitHistoryDto> Rows, int CellsNeedingSplit,
+    bool HasHidden = false);

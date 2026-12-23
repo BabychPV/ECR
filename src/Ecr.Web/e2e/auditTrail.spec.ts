@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { firstDataCell } from './gridCells';
 
 /**
  * UI-38: журнал змін комірок у формі макета (`docs/design/hybrid/screens-ops.js`, `/admin/audit`):
@@ -80,7 +81,7 @@ async function makeSheetEditable(page: Page): Promise<void> {
 
 /** Вставка в першу комірку тіла сітки і підтвердження сервера (`data-save-status="saved"`). */
 async function pasteFirstCell(page: Page, value: string): Promise<void> {
-  await page.locator('revo-grid').first().locator('revogr-data .rgCell').first().click();
+  await firstDataCell(page.locator('revo-grid').first()).click();
   await page.evaluate(async (text) => {
     await navigator.clipboard.writeText(text);
   }, value);

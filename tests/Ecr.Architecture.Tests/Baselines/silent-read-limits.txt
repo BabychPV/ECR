@@ -46,6 +46,7 @@ told|src/Ecr.Adapters.PiAf/PiSqlClientObjects.cs|break at MaxCatalogRows|1|the l
 told|src/Ecr.Adapters.PiAf/PiSqlClientViews.cs|ReadEntityRowsAsync(MaxCatalogRows)|1|the answer has a mark or the total
 told|src/Ecr.Api/Health/ReportDatasetsHealthCheck.cs|Take(MaxListed)|2|names in a health text
 told|src/Ecr.Api/Health/SourceTrashHealthCheck.cs|Take(MaxCodes)|1|the count stands beside the examples
+told|src/Ecr.Application/Calculations/BindingOverview.cs|Take(MaxNames)|2|codes named in a line of the summary; the full counts stand next to them and the page says "and N more"
 told|src/Ecr.Application/Calculations/CalculationPlan.cs|Take(ICalculationIssueStore.MaxPerTable)|1|examples kept in the profile of a run
 told|src/Ecr.Application/Calculations/CalculationPlan.cs|Take(MissingArgumentsKept)|1|examples kept in the profile of a run
 told|src/Ecr.Application/Calculations/CalculationPlan.cs|Take(UnmatchedKeysKept)|1|examples kept in the profile of a run
@@ -82,7 +83,7 @@ told|src/Ecr.Application/Documents/VersionMigration/MigrateDocumentVersionHandle
 told|src/Ecr.Application/Documents/VersionMigration/MigrateDocumentVersionHandler.cs|ReadAnchorFillAsync(MaxItems)|1|examples of conflicts; the count refuses the move
 told|src/Ecr.Application/Documents/VersionMigration/MigrateDocumentVersionHandler.cs|Take(MaxGuardedOverwriteItems)|1|the answer has the total or a sign that it is cut
 told|src/Ecr.Application/Documents/VersionMigration/MigrateDocumentVersionHandler.cs|Take(MaxItems)|2|the answer has the total or a sign that it is cut
-told|src/Ecr.Application/Documents/VersionMigration/MigrateDocumentVersionHandler.cs|Take(MaxLockedItems)|3|the answer has the total or a sign that it is cut
+told|src/Ecr.Application/Documents/VersionMigration/MigrateDocumentVersionHandler.cs|Take(MaxLockedItems)|4|the answer has the total or a sign that it is cut
 told|src/Ecr.Application/Documents/VersionMigration/MigrateDocumentVersionHandler.cs|Take(MaxMappingKeysListed)|1|the answer has the total or a sign that it is cut
 told|src/Ecr.Application/Integration/GetJobStatisticsHandler.cs|ReadAsync(MaxRuns)|1|the answer has a mark or the total
 told|src/Ecr.Application/Integration/JobStatistics.cs|Take(MaxGroups)|1|the number of groups stands beside them; the slowest are named as such

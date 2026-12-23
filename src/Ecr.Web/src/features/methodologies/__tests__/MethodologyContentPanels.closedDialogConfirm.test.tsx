@@ -7,6 +7,7 @@ import {
 } from '@/features/methodologies/MethodologyContentPanels';
 import { holdWrites, renderKeepMounted, settle } from '@/test/closedDialogProbe';
 import { holdReads } from '@/test/heldReads';
+import { row, summary, SummaryUrl, templateVersion } from './bindingFixtures';
 
 /**
  * B149 (group 3, "the body is removed together with the state"): the methodology edit dialogs (✎ 24.11: the required inputs and
@@ -23,11 +24,18 @@ import { holdReads } from '@/test/heldReads';
 const Base = '/api/v1/methodologies/1';
 const Version = `${Base}/versions/2`;
 
+const RequiredInput = { id: 1, columnDefId: 6017, columnCode: 'Qty', severity: 'Block', hintL10n: null, hasActiveBinding: true };
+const Binding = row(1, 'Automatic', { tableDefId: 193, tableCode: 'Fuel', columnDefId: 6017, columnCode: 'Qty', outputCode: 'CO2' });
+
 interface Case {
   readonly name: string;
   readonly panel: () => JSX.Element;
   readonly list: string;
   readonly item: unknown;
+  /** What the list address answers. */
+  readonly answer: unknown;
+  /** The button that opens the list, if it is closed at first. */
+  readonly opens?: RegExp;
   readonly put: string;
 }
 
@@ -36,23 +44,17 @@ const Cases: readonly Case[] = [
     name: "обов'язковий вхід",
     panel: () => <MethodologyRequiredInputsPanel methodologyId={1} versionId={2} editable />,
     list: `${Version}/required-inputs`,
-    item: { id: 1, columnDefId: 6017, columnCode: 'Qty', severity: 'Block', hintL10n: null, hasActiveBinding: true },
+    item: RequiredInput,
+    answer: [RequiredInput],
     put: `PUT ${Version}/required-inputs/6017`,
   },
   {
     name: "прив'язка",
     panel: () => <MethodologyBindingsPanel methodologyId={1} editable />,
-    list: `${Base}/bindings`,
-    item: {
-      id: 1,
-      tableDefId: 193,
-      tableCode: 'Fuel',
-      columnDefId: 6017,
-      columnCode: 'Qty',
-      outputCode: 'CO2',
-      matchJson: '{}',
-      isActive: true,
-    },
+    list: `${Base}/bindings/page`,
+    item: Binding.binding,
+    answer: { items: [Binding], nextCursor: null, totalCount: 1 },
+    opens: /bindShowAll/,
     put: `PUT ${Base}/bindings/6017/CO2`,
   },
 ];
@@ -65,13 +67,15 @@ describe('B149: діалоги змісту версії методології 
   it.each(Cases)('$name: ні під час перечитування, ні після закриття другого PUT немає', async (probe) => {
     const server = holdWrites({
       read: (url) => {
-        if (url === probe.list) return [probe.item];
+        if (url.split('?')[0] === probe.list) return probe.answer;
+        if (url === SummaryUrl) return summary(1, [templateVersion(4)]);
         return [];
       },
       write: () => ({ body: probe.item }),
     });
     const reads = holdReads((url) => url === probe.list);
     renderKeepMounted(probe.panel());
+    if (probe.opens !== undefined) fireEvent.click(await screen.findByRole('button', { name: probe.opens }));
 
     fireEvent.click(await screen.findByRole('button', { name: '⟦methodologies.editFormula⟧' }));
     const save = await screen.findByRole('button', { name: '⟦methodologies.save⟧' });

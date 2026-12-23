@@ -180,14 +180,26 @@ public sealed class AuditWriter(EcrDbContext db, StaleCountsEpoch? staleEpoch = 
             var rows = command.Parameters.Add("@changes", SqlDbType.Structured);
             rows.TypeName = CellChangeTvpTypeName;
             rows.Value = ToRecords(chunk);
+            command.Parameters.Add("@submitted", SqlDbType.TinyInt).Value = (byte)Domain.Enums.DocumentStatus.Submitted;
 
+            // The person who approves is shown what the journal has after the submission (AuditReader.SubmittedSheet). A write
+            // takes its moment before it waits for the lock of the sheet, and another server may have another clock, so a write
+            // into a submitted month is never journaled before the submission it already sees.
             command.CommandText = """
                 INSERT INTO aud.CellChange
                     (ChangedAt, PeriodKey, DocumentId, TableRowId, RowKey, ColumnDefId,
                      OldValue, NewValue, ChangedByUserId, Origin, IsLateEdit, CorrelationId, IsOutOfWindow, IsOverwrite, Reason)
-                SELECT ChangedAt, PeriodKey, DocumentId, TableRowId, RowKey, ColumnDefId,
-                       OldValue, NewValue, ChangedByUserId, Origin, IsLateEdit, CorrelationId, IsOutOfWindow, IsOverwrite, Reason
-                FROM @changes;
+                SELECT CASE WHEN c.ChangedAt <= s.At THEN DATEADD(MILLISECOND, 1, s.At) ELSE c.ChangedAt END,
+                       c.PeriodKey, c.DocumentId, c.TableRowId, c.RowKey, c.ColumnDefId,
+                       c.OldValue, c.NewValue, c.ChangedByUserId, c.Origin, c.IsLateEdit, c.CorrelationId, c.IsOutOfWindow, c.IsOverwrite,
+                       c.Reason
+                FROM @changes AS c
+                LEFT JOIN (SELECT a.DocumentId, a.PeriodKey, MAX(a.SubmittedAt) AS At
+                             FROM (SELECT DISTINCT DocumentId, PeriodKey FROM @changes) AS d
+                             JOIN wf.ApprovalState AS a ON a.DocumentId = d.DocumentId AND a.PeriodKey = d.PeriodKey
+                            WHERE a.Status = @submitted
+                            GROUP BY a.DocumentId, a.PeriodKey) AS s
+                  ON s.DocumentId = c.DocumentId AND s.PeriodKey = c.PeriodKey;
                 """;
 
             await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);

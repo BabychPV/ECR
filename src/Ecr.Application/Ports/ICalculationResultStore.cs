@@ -234,7 +234,8 @@ public sealed record SupersededRun(long RunId, int PeriodKey, long? DocumentId);
 /// Екземпляр таблиці зміненого числа (D-401); <c>null</c> — результат без екземпляра: викликач відносить зміну до всіх
 /// таблиць, до яких методологія прив'язана.
 /// </param>
-public sealed record ChangedResultScope(int MethodologyId, long? TableInstanceId);
+/// <param name="Numbers">How many numbers are different (a number that came or went counts too).</param>
+public sealed record ChangedResultScope(int MethodologyId, long? TableInstanceId, int Numbers = 1);
 
 /// <summary>Актуальний прогін документа й збережений профіль (D14).</summary>
 /// <param name="RunId">Прогін.</param>

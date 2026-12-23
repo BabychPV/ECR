@@ -464,6 +464,9 @@ IF @@ROWCOUNT = 0
 | `Jobs:Queue:Mode` | так, поза Development (`deploy-ecr.ps1` пише сам) | *порожньо* | Одне з: Quartz, Database. |
 | `Jobs:Queue:PollIntervalMs` | ні | — | Ціле число, не менше 1. |
 | `Jobs:QueueDepth:RefreshSeconds` | ні | `15` | Ціле число, не менше 5. |
+| `Jobs:RecalcOutbox:ApprovedOverrideHours` | ні | `24` | Ціле число, не менше 1. how long after the confirmation a delayed recalculation may still rewrite approved months |
+| `Jobs:RecalcOutbox:IntervalSeconds` | ні | `5` | Ціле число, не менше 1. how often recalculations that could not be queued are tried again; one short read when there are none |
+| `Jobs:RecalcOutbox:RetentionDays` | ні | `7` | Ціле число, не менше 1. how long the record of a queued recalculation is kept |
 | `Jobs:Recalculation:CellChangeSkewSeconds` | ні | `3600` | Ціле число, не менше 60. |
 | `Jobs:Recalculation:Executor` | ні | `InProcess` | Одне з: InProcess, Worker. |
 | `Jobs:Recalculation:FanOutMaxConcurrency` | ні | — | Ціле число, не менше 1. |
@@ -582,6 +585,13 @@ IF @@ROWCOUNT = 0
 | `/health/live` | анонімно | нічого: процес відповідає |
 | `/health/ready` | анонімно | `db`, `jobs`, `sources`, `worker` (п. 10), `reportviews` (п. 12), `tzdata` (п. 13), `transport` (п. 11) — ✎ 2026-09-30, порядок як у `Program.cs`. Подробиці `db` приховано. ✎ 2026-12-02 (D-585): опис і `data` решти перевірок видно лише після входу або запитом **із самого сервера** (`localhost` чи власне ім'я сервера, без проксі); анонімний запит з мережі отримує назви перевірок, стани й загальну фразу |
 | `/health/db` | будь-який користувач після входу (право `System.ViewHealth` **не** потрібне) | редакція, RCSI, файлові групи, запас партицій `pf_ByPeriodKey`, обмеження режиму, кільце ключів Data Protection |
+
+`recalcoutbox` (`Degraded`): перерахунки, які збережено разом зі зміною, але хоч раз не вдалося поставити в чергу, або 15 хвилин ніхто не
+бере жодного (служба, що ставить їх, не працює: перезапустити). Числа таких документів старі, а після публікації методології їхні
+аркуші ще й не можна подати. Причина — в тексті картки (з правом `System.ViewHealth`) і в журналі служби за словами
+`Recalculation intent`; після її усунення система поставить їх сама. Документ після публікації звільняє і «Recalculate whole
+document» у ньому: коли перераховано всі місяці публікації, запис закривається з поміткою `Settled by run …`. Виправляти таблицю
+`itg.RecalcOutbox` запитами не треба.
 
 HTTP-код: `Healthy` і `Degraded` дають **200**, `Unhealthy` — **503**. Моніторинг
 має читати поле `status` у JSON, а не лише код відповіді.
