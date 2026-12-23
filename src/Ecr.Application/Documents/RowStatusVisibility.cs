@@ -16,20 +16,27 @@ namespace Ecr.Application.Documents;
 public sealed class RowStatusVisibility(IMethodologyStore methodologies, IRowExclusion exclusion)
 {
     /// <summary>Columns a reader must read to see the statuses of each table; a table that is absent is closed.</summary>
+    /// <param name="documentId">Document.</param>
+    /// <param name="periodKeys">Months whose statuses are shown.</param>
     /// <param name="tables">Template version × table.</param>
     /// <param name="ct">Cancellation.</param>
+    /// <remarks>
+    /// R4: an approved month was calculated by the bindings of its approval. The columns of all months together are asked for: more
+    /// columns only close more, never open.
+    /// </remarks>
     public async Task<IReadOnlyDictionary<int, IReadOnlyCollection<int>>> RequiredColumnsAsync(
+        long documentId, IReadOnlyCollection<int> periodKeys,
         IReadOnlyCollection<(int TemplateVersionId, int TableDefId)> tables, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(tables);
         var distinct = tables.Distinct().ToList();
-        var bindings = await methodologies
-            .GetColumnResultBindingsAsync([.. distinct.Select(t => t.TableDefId).Distinct()], ct)
+        var bindings = await ResultBindings
+            .ReadAsync(methodologies, documentId, periodKeys, [.. distinct.Select(t => t.TableDefId).Distinct()], ct)
             .ConfigureAwait(false);
         var result = new Dictionary<int, IReadOnlyCollection<int>>();
         foreach (var (templateVersionId, tableDefId) in distinct)
         {
-            var own = bindings.Where(b => b.TableDefId == tableDefId).ToList();
+            var own = bindings.OfAnyMonth(tableDefId);
             if (own.Count == 0)
             {
                 continue;

@@ -71,6 +71,10 @@ public sealed class EcrDbContext(DbContextOptions<EcrDbContext> options)
 
     public DbSet<CalculationBinding> CalculationBindings => Set<CalculationBinding>();
 
+    /// <summary>R4: the bindings approved sheets were approved with.</summary>
+    public DbSet<ApprovedBindingSet> ApprovedBindingSets => Set<ApprovedBindingSet>();
+    public DbSet<ApprovedBindingSetItem> ApprovedBindingSetItems => Set<ApprovedBindingSetItem>();
+
     // uom
     public DbSet<Dimension> Dimensions => Set<Dimension>();
     public DbSet<Unit> Units => Set<Unit>();
@@ -214,6 +218,7 @@ public sealed class EcrDbContext(DbContextOptions<EcrDbContext> options)
     public DbSet<ApprovalRoute> ApprovalRoutes => Set<ApprovalRoute>();
     public DbSet<ApprovalStep> ApprovalSteps => Set<ApprovalStep>();
     public DbSet<ApprovalState> ApprovalStates => Set<ApprovalState>();
+    public DbSet<ApprovedHiddenRow> ApprovedHiddenRows => Set<ApprovedHiddenRow>();
     public DbSet<ApprovalEvent> ApprovalEvents => Set<ApprovalEvent>();
     public DbSet<ValidationResult> ValidationResults => Set<ValidationResult>();
     public DbSet<SubmissionSnapshot> SubmissionSnapshots => Set<SubmissionSnapshot>();

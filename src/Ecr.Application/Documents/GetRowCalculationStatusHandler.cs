@@ -61,7 +61,7 @@ public sealed class GetRowCalculationStatusHandler(
 
             // ⛔ Review MED-3: the status column (or a result column) is hidden from this reader — nothing to say (as «no status»).
             var required = await visibility
-                .RequiredColumnsAsync([(instance.TemplateVersionId, instance.TableDefId)], ct)
+                .RequiredColumnsAsync(documentId, [periodKey], [(instance.TemplateVersionId, instance.TableDefId)], ct)
                 .ConfigureAwait(false);
             if (!RowStatusVisibility.CanSee(required, readable, instance.TableDefId))
             {

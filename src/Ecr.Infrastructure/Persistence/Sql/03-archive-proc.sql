@@ -1465,6 +1465,107 @@ BEGIN
             SET @k = @k + 1;
         END
 
+        -- R4: from here on the restored months would follow the present bindings, and the archive's own copy goes below. An
+        --    approved sheet that holds no bindings yet takes them from that copy: the month keeps the result it was approved with.
+        DECLARE @frz TABLE (Grp int NOT NULL PRIMARY KEY, SheetDefId int NOT NULL, ContentHash binary(32) NULL, SetId int NULL);
+        DECLARE @frzItem TABLE (Grp int NOT NULL, BindingId int NOT NULL, TableDefId int NOT NULL, ColumnDefId int NOT NULL,
+                                MethodologyId int NOT NULL, OutputCode nvarchar(64) NOT NULL, MatchJson nvarchar(max) NOT NULL,
+                                PRIMARY KEY (Grp, BindingId));
+        DECLARE @frzNew TABLE (Id int NOT NULL PRIMARY KEY, SheetDefId int NOT NULL, ContentHash binary(32) NOT NULL);
+        DECLARE @frzMonth TABLE (Grp int NOT NULL PRIMARY KEY, PeriodKey int NOT NULL, SheetDefId int NOT NULL);
+
+        INSERT INTO @frzMonth (Grp, PeriodKey, SheetDefId)
+        SELECT ROW_NUMBER() OVER (ORDER BY x.PeriodKey, x.SheetDefId), x.PeriodKey, x.SheetDefId
+        FROM  (SELECT DISTINCT a.PeriodKey, a.SheetDefId
+               FROM   wf.ApprovalState AS a
+               JOIN   arc.CalcSnapshotPeriod AS m ON m.PeriodKey = a.PeriodKey
+               JOIN   cfg.SheetDef AS sd ON sd.Id = a.SheetDefId
+               JOIN   cfg.TemplateVersion AS v ON v.Id = sd.TemplateVersionId
+               WHERE  a.PeriodKey BETWEEN @FromPeriodKey AND @ToPeriodKey
+                 AND  a.Status = 2 AND a.ApprovedBindingSetId IS NULL AND v.WorkflowMode = 0
+                 -- Only where the archive has this sheet of the document. After a version migration the approval is on the sheet of the
+                 -- new version and the copy on the tables of the old one: nothing would match, and an EMPTY set would say "approved
+                 -- without bindings". Unknown stays NULL.
+                 AND  EXISTS (SELECT 1 FROM arc.TableInstance AS ti JOIN cfg.TableDef AS t ON t.Id = ti.TableDefId
+                                 WHERE ti.PeriodKey = a.PeriodKey AND ti.DocumentId = a.DocumentId AND t.SheetDefId = a.SheetDefId)) AS x;
+
+        INSERT INTO @frz (Grp, SheetDefId) SELECT Grp, SheetDefId FROM @frzMonth;
+
+        INSERT INTO @frzItem (Grp, BindingId, TableDefId, ColumnDefId, MethodologyId, OutputCode, MatchJson)
+        SELECT f.Grp, b.Id, b.TableDefId, b.ColumnDefId, b.MethodologyId, b.OutputCode, b.MatchJson
+        FROM   @frzMonth AS f
+        JOIN   cfg.TableDef AS t ON t.SheetDefId = f.SheetDefId
+        JOIN   arc.CalcSnapshotBinding AS b ON b.PeriodKey = f.PeriodKey AND b.TableDefId = t.Id
+        WHERE  b.IsActive = 1;
+
+        -- BEGIN approved-binding-set (the same text everywhere, see ApprovedBindingSetSql)
+        UPDATE g
+        SET    g.ContentHash = HASHBYTES('SHA2_256', ISNULL(c.Content, N''))
+        FROM   @frz g
+        OUTER APPLY (SELECT STRING_AGG(CAST(CONCAT(i.BindingId, N'|', i.TableDefId, N'|', i.ColumnDefId, N'|', i.MethodologyId, N'|',
+                                                   DATALENGTH(i.OutputCode), N'|', i.OutputCode, N'|',
+                                                   DATALENGTH(i.MatchJson), N'|', i.MatchJson, N';') AS nvarchar(max)), N'')
+                            WITHIN GROUP (ORDER BY i.BindingId) AS Content
+                     FROM   @frzItem i
+                     WHERE  i.Grp = g.Grp) c;
+
+        UPDATE g
+        SET    g.SetId = s.Id
+        FROM   @frz g
+        JOIN   cfg.ApprovedBindingSet s ON s.SheetDefId = g.SheetDefId AND s.ContentHash = g.ContentHash;
+
+        IF EXISTS (SELECT 1 FROM @frz WHERE SetId IS NULL)
+        BEGIN
+            DELETE FROM @frzNew;
+
+            INSERT INTO cfg.ApprovedBindingSet (SheetDefId, ContentHash)
+            OUTPUT inserted.Id, inserted.SheetDefId, inserted.ContentHash INTO @frzNew (Id, SheetDefId, ContentHash)
+            SELECT DISTINCT g.SheetDefId, g.ContentHash
+            FROM   @frz g
+            WHERE  g.SetId IS NULL
+              AND  NOT EXISTS (SELECT 1 FROM cfg.ApprovedBindingSet s WITH (UPDLOCK, HOLDLOCK)
+                               WHERE s.SheetDefId = g.SheetDefId AND s.ContentHash = g.ContentHash);
+
+            INSERT INTO cfg.ApprovedBindingSetItem (SetId, BindingId, TableDefId, ColumnDefId, MethodologyId, OutputCode, MatchJson)
+            SELECT n.Id, i.BindingId, i.TableDefId, i.ColumnDefId, i.MethodologyId, i.OutputCode, i.MatchJson
+            FROM   @frzNew n
+            JOIN   (SELECT SheetDefId, ContentHash, MIN(Grp) AS Grp FROM @frz WHERE SetId IS NULL GROUP BY SheetDefId, ContentHash) f
+                   ON f.SheetDefId = n.SheetDefId AND f.ContentHash = n.ContentHash
+            JOIN   @frzItem i ON i.Grp = f.Grp;
+
+            UPDATE g
+            SET    g.SetId = s.Id
+            FROM   @frz g
+            JOIN   cfg.ApprovedBindingSet s ON s.SheetDefId = g.SheetDefId AND s.ContentHash = g.ContentHash
+            WHERE  g.SetId IS NULL;
+        END;
+        -- END approved-binding-set
+
+        UPDATE a
+        SET    a.ApprovedBindingSetId = g.SetId
+        FROM   wf.ApprovalState AS a
+        JOIN   @frzMonth AS f ON f.PeriodKey = a.PeriodKey AND f.SheetDefId = a.SheetDefId
+        JOIN   @frz AS g ON g.Grp = f.Grp
+        WHERE  a.Status = 2 AND a.ApprovedBindingSetId IS NULL
+          AND  EXISTS (SELECT 1 FROM arc.TableInstance AS ti JOIN cfg.TableDef AS t ON t.Id = ti.TableDefId
+                                 WHERE ti.PeriodKey = a.PeriodKey AND ti.DocumentId = a.DocumentId AND t.SheetDefId = a.SheetDefId);
+
+        -- What stays unknown is said in the journal of the run (and counted by the health check `approvedcontent`).
+        UPDATE r
+        SET    r.ErrorMessage = LEFT(CONCAT(r.ErrorMessage + N' ', N'Approved sheet months without stored result bindings: ', u.N,
+                                            N'. They follow the present bindings. Run tools/approved-content/Freeze-ApprovedBindings.sql.'), 2000)
+        FROM   itg.ArchiveRun AS r
+        JOIN   @Runs AS rr ON rr.RunId = r.Id
+        JOIN  (SELECT dd.ProjectId, COUNT(*) AS N
+               FROM   wf.ApprovalState AS a
+               JOIN   doc.Document AS dd ON dd.Id = a.DocumentId
+               JOIN   arc.CalcSnapshotPeriod AS m ON m.PeriodKey = a.PeriodKey
+               JOIN   cfg.SheetDef AS sd ON sd.Id = a.SheetDefId
+               JOIN   cfg.TemplateVersion AS v ON v.Id = sd.TemplateVersionId
+               WHERE  a.PeriodKey BETWEEN @FromPeriodKey AND @ToPeriodKey
+                 AND  a.Status = 2 AND a.ApprovedBindingSetId IS NULL AND v.WorkflowMode = 0
+               GROUP BY dd.ProjectId) AS u ON u.ProjectId = rr.ProjectId;
+
         DELETE FROM arc.CellValue     WHERE PeriodKey BETWEEN @FromPeriodKey AND @ToPeriodKey;
         DELETE FROM arc.TableRow      WHERE PeriodKey BETWEEN @FromPeriodKey AND @ToPeriodKey;
         DELETE FROM arc.TableInstance WHERE PeriodKey BETWEEN @FromPeriodKey AND @ToPeriodKey;

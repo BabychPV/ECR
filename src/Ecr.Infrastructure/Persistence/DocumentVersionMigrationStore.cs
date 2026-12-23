@@ -2954,6 +2954,14 @@ public sealed partial class DocumentVersionMigrationStore(
 
     /// <summary>6. Склад документа і робочий процес: аркуш той самий, змінився лише його опис.</summary>
     private const string WorkflowSql = """
+        -- R4: the hidden rows of an approval go before it (foreign key without cascade).
+        DELETE h
+        FROM   wf.ApprovedHiddenRow h
+        JOIN   wf.ApprovalState a ON a.Id = h.ApprovalStateId
+        JOIN   @docs d ON d.Id = a.DocumentId
+        WHERE  a.PeriodKey >= @fromPeriod
+          AND  NOT EXISTS (SELECT 1 FROM @sheetMap m WHERE m.o = a.SheetDefId);
+
         DELETE a
         FROM   wf.ApprovalState a
         JOIN   @docs d ON d.Id = a.DocumentId
@@ -2967,6 +2975,8 @@ public sealed partial class DocumentVersionMigrationStore(
         JOIN   @sheetMap m ON m.o = a.SheetDefId
         WHERE  a.PeriodKey >= @fromPeriod;
 
+        -- R4: the bindings an approval holds follow it to the new sheet, table and columns.
+        """ + "\n" + ApprovedBindingSetSql.Translate + "\n" + """
         UPDATE e
         SET    e.SheetDefId = m.n
         FROM   wf.ApprovalEvent e
