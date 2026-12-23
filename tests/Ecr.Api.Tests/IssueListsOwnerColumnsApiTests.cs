@@ -3,6 +3,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Ecr.Application.Ports;
+using Ecr.Application.Validation;
 using Ecr.Application.Workflow;
 using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Entities.Configuration;
@@ -136,6 +137,38 @@ public sealed class IssueListsOwnerColumnsApiTests(SqlServerFixture sql, ITestOu
         AssertFindings(s, stored.RootElement, november);
     }
 
+    /// <summary>A finding of a row, a table or the whole sheet names no column: whoever reads the table reads it.</summary>
+    [Fact]
+    public async Task Findings_without_a_column_stay_visible_when_a_month_is_closed()
+    {
+        var s = await ArrangeAsync(ValidationSeverity.Error, formulaErrors: false).ConfigureAwait(true);
+        var table = s.Doc.TableDefId;
+        ValidationMessage Finding(string rule, string? row, string? column)
+            => new(ValidationSeverity.Error, rule, $"text-{rule}", table, row, column, BlocksSave: false);
+        var sheet = Finding("OF-SHEET", null, null) with
+        {
+            Params = new Dictionary<string, string> { [HiddenValidationIssues.SheetTablesParam] = $"{table}" },
+        };
+        await using (var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext())
+        {
+            db.ValidationResults.Add(new ValidationResult(
+                s.Doc.DocumentId, Oct, DateTime.UtcNow, 4, 0, 0, JsonSerializer.Serialize(
+                    new[] { Finding("OF-ROW", "any-row", null), Finding("OF-TABLE", null, null), sheet, Finding("OF-M11", "any-row", s.M11) })));
+            await db.SaveChangesAsync().ConfigureAwait(true);
+        }
+
+        await using var session = await OpenAsync(s, Reader.October).ConfigureAwait(true);
+        using var stored = await session.GetAsync($"validation?periodKey={Oct}").ConfigureAwait(true);
+        var messages = stored.RootElement.GetProperty("messages");
+        var rules = messages.EnumerateArray().Select(m => m.GetProperty("ruleCode").GetString()).ToList();
+
+        Assert.Contains("OF-ROW", rules);
+        Assert.Contains("OF-TABLE", rules);
+        Assert.Contains("OF-SHEET", rules);
+        Assert.DoesNotContain("OF-M11", rules);
+        Assert.Equal(1, HiddenNotes(messages));
+    }
+
     [Fact]
     public async Task A_stored_check_of_a_reader_of_both_months_is_masked_for_a_reader_of_one()
     {
@@ -229,7 +262,7 @@ public sealed class IssueListsOwnerColumnsApiTests(SqlServerFixture sql, ITestOu
     private async Task<Session> OpenAsync(Scenario s, Reader reader)
     {
         Environment.SetEnvironmentVariable(FlagVariable, reader == Reader.RoutingOff ? null : "true");
-        var app = new EcrApiFactory(sql);
+        var app = new EcrApiFactory(sql, revisionWindow: RequestCommands.TemplateWindow);
         var client = app.CreateClient();
         var session = new Session(app, client, s.Doc.DocumentId);
         var user = reader == Reader.BothMonths ? s.OctoberNovember : s.OctoberOnly;

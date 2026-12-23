@@ -14,6 +14,14 @@ namespace Ecr.Api.Tests;
 /// </remarks>
 internal static class RequestCommands
 {
+    /// <summary>Window of the template cache for an application whose commands are counted.</summary>
+    /// <remarks>
+    /// The structure of a DRAFT template, which the test documents have, is cached for five seconds only. On a slow machine it ran
+    /// out between the warm-up and the counted request, and the request read the structure again: commands of the template, not of
+    /// the rows or months that the test compares.
+    /// </remarks>
+    public static readonly TimeSpan TemplateWindow = TimeSpan.FromMinutes(10);
+
     /// <summary>Sends the request and counts its commands.</summary>
     /// <param name="client">Signed-in client of the application.</param>
     /// <param name="request">The request; a <c>traceparent</c> is added here.</param>

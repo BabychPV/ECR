@@ -61,7 +61,7 @@ public sealed partial class YearLayoutYearModesApiTests
                 await db.SaveChangesAsync().ConfigureAwait(false);
             }
 
-            using var app = CreateApp();
+            using var app = CreateApp(RequestCommands.TemplateWindow);
             using var client = await SignInAsync(app, await AddUserAsync(s, Jan, Jan + 11).ConfigureAwait(false)).ConfigureAwait(false);
             var url = $"/api/v1/documents/{s.Doc.DocumentId}/{(what == "check" ? "validation" : "calculation-issues")}?periodKey={Jan}&year=true";
             await GetJsonAsync(app, client, url).ConfigureAwait(false);
