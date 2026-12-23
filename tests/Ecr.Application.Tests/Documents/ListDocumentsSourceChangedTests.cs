@@ -86,6 +86,25 @@ public sealed class ListDocumentsSourceChangedTests
         Assert.Null(Assert.Single(result.Items).SourceChangedPeriods);
     }
 
+    /// <summary>
+    /// fx-doc-list-year-issue-counts: the number of a document that reads a source document is «at least» — the list does not know the
+    /// notes about the source. No number, no mark; a document without its own template is not called exact.
+    /// </summary>
+    [Fact]
+    public async Task Number_of_a_document_that_reads_a_source_is_marked_at_least()
+    {
+        Page(
+            Doc(1, "Draft") with { ErrorCount = 2, WarningCount = 1, TemplateId = 7 },
+            Doc(2, "Draft") with { ErrorCount = 0, WarningCount = 0, TemplateId = 8 },
+            Doc(3, "Draft") with { TemplateId = 7 },
+            Doc(4, "Draft") with { ErrorCount = 0, WarningCount = 0 });
+        _reader.ConsumerTemplateIdsAsync(Arg.Any<CancellationToken>()).Returns(new HashSet<int> { 7 });
+
+        var result = await Handler(_reader).HandleAsync(null, Period, null, mine: false, hasLateEdits: null, new CursorRequest(50), default);
+
+        Assert.Equal(new bool?[] { true, false, null, true }, result.Items.Select(d => d.IssuesAtLeast));
+    }
+
     private ListDocumentsHandler Handler(ISourceIssueReader? reader)
         => new(_documents, _access, _user, Substitute.For<IDocumentListSummaryStore>(), sourceIssues: reader);
 

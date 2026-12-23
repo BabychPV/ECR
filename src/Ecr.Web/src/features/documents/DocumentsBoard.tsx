@@ -6,7 +6,7 @@ import { t } from '@/shared/i18n';
 import { localized } from '@/shared/i18n/localized';
 import { SegmentBar } from '@/shared/ui/SegmentBar';
 import { Timestamp } from '@/shared/ui/Timestamp';
-import { EyeIcon, IssueCount } from './DocumentListMarks';
+import { DocumentIssues, EyeIcon } from './DocumentListMarks';
 import { documentYearState, hasSheetStates, sheetLabels } from './documentSheets';
 import { boardColumns, type BoardColumnId } from './documentsBoardModel';
 import { DocumentStateBadge, NoApprovalState } from './NoApprovalChip';
@@ -74,7 +74,6 @@ export function DocumentsBoard({ documents, documentHref, projectCode, onQuickLo
                 const name = localized(document.nameL10n);
                 const code = projectCode(document.projectId);
                 const state = documentYearState(document, startedOf?.(document.projectId));
-                const errors = document.errorCount;
 
                 return (
                   <li
@@ -141,13 +140,7 @@ export function DocumentsBoard({ documents, documentHref, projectCode, onQuickLo
                         {document.resultsStale === true && <StaleResultsMark since={document.resultsStaleSince} />}
                         {/* ✎ D-446: staleness is not determined — part of the document is closed to the reader. */}
                         {document.resultsStaleUndetermined === 'PartiallyHidden' && <StaleResultsUndeterminedMark />}
-                        {errors === null || errors === undefined ? (
-                          <span className="ecr-board-noissues" title={t('documents.issues')}>
-                            —
-                          </span>
-                        ) : errors > 0 ? (
-                          <IssueCount count={errors} />
-                        ) : null}
+                        <DocumentIssues document={document} hideZero />
                       </span>
                     </div>
                   </li>

@@ -1,10 +1,12 @@
 ﻿import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { JSX } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MantineProvider } from '@mantine/core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { testTheme } from '@/test/render';
 import { CalcStatusChip } from '../CalcStatusChip';
-import { calcStatusOf, type CalcActiveJob, type CardStaleness, type DocumentCalcStatus, type LocalRecalc } from '../calcStatusModel';
+import { calcStatusOf, NoPreviousMonths, previousMonthsAfter, previousShown, showsPreviousState, type CalcActiveJob, type CardStaleness, type DocumentCalcStatus, type LocalRecalc } from '../calcStatusModel';
+import { useNotices, useRegisterNoticeLine } from '../../notices/noticeStore';
 import { CalcStatusPollMs } from '../useDocumentCalcStatus';
 
 /**
@@ -249,3 +251,128 @@ describe('CalcStatusChip', () => {
   });
 });
 
+/**
+ * integ-recalc-atomic-visibility step 5 (human decision 21.12): a month switches in one transaction, so while a run still
+ * has the shown month ahead, the screen says that the previous calculated state is shown.
+ */
+describe('showsPreviousState', () => {
+  it('the shown month is being recalculated, or is later in the same year of a multi-step run', () => {
+    expect(showsPreviousState(dto({ activeJobs: [job({ currentPeriodKey: 202601, stepTotal: 1, stepDone: 0 })] }), 202601)).toBe(true);
+    expect(showsPreviousState(dto({ periodKey: 202605, activeJobs: [job({ currentPeriodKey: 202603 })] }), 202605)).toBe(true);
+  });
+
+  it('not for a month already switched, another year, a one-step run of another month, a queued job that has not begun or no response', () => {
+    expect(showsPreviousState(dto({ periodKey: 202602, activeJobs: [job({ currentPeriodKey: 202603 })] }), 202602)).toBe(false);
+    expect(showsPreviousState(dto({ periodKey: 202702, activeJobs: [job({ currentPeriodKey: 202612 })] }), 202702)).toBe(false);
+    expect(showsPreviousState(dto({ periodKey: 202605, activeJobs: [job({ currentPeriodKey: 202603, stepTotal: 1 })] }), 202605)).toBe(false);
+    expect(showsPreviousState(dto({ activeJobs: [job({ state: 'Queued', stepDone: 0, currentPeriodKey: 202601 })] }), 202601)).toBe(false);
+    expect(showsPreviousState(dto({ activeJobs: [job({ currentPeriodKey: null })] }), 202601)).toBe(false);
+    expect(showsPreviousState(undefined, 202601)).toBe(false);
+  });
+
+  it('a year-layout document: any running month of its year', () => {
+    expect(showsPreviousState(dto({ year: 2026, activeJobs: [job({ currentPeriodKey: 202611 })] }), 202601)).toBe(true);
+    expect(showsPreviousState(dto({ year: 2026, activeJobs: [job({ currentPeriodKey: 202701 })] }), 202601)).toBe(false);
+  });
+
+  it('every kind of run, the automatic one after an edit too', () => {
+    for (const kind of ['manual', 'auto', 'cascade', 'scheduled']) {
+      expect(showsPreviousState(dto({ activeJobs: [job({ kind, currentPeriodKey: 202601, stepDone: null, stepTotal: null })] }), 202601), kind).toBe(true);
+    }
+  });
+
+  it('a run that waits in the queue between two months has begun: the state stays', () => {
+    const between = job({ state: 'Queued', stepDone: 1, currentPeriodKey: 202602 });
+    expect(showsPreviousState(dto({ periodKey: 202605, activeJobs: [between] }), 202605)).toBe(true);
+    expect(showsPreviousState(dto({ periodKey: 202601, activeJobs: [between] }), 202601)).toBe(false);
+    expect(showsPreviousState(dto({ activeJobs: [job({ state: 'Queued', stepDone: null, currentPeriodKey: 202601 })] }), 202601)).toBe(false);
+  });
+});
+
+describe('previousMonthsAfter, previousShown', () => {
+  const after = (state: typeof NoPreviousMonths, jobs: CalcActiveJob[], receivedAt: number, year: number | null = 2026) =>
+    previousMonthsAfter(state, 96, 202601, dto({ year, activeJobs: jobs }), receivedAt);
+  const table = (readAt: number, documentId = 96) => ({ documentId, periodKey: 202601, readAt, problem: null });
+
+  it('a month is passed when the run is no longer on it or before it; the same answer changes nothing', () => {
+    const first = after(NoPreviousMonths, [job({ currentPeriodKey: 202611, stepDone: 10, stepTotal: 12 })], 100);
+    expect(first.months).toEqual([{ periodKey: 202611, passedAt: null }, { periodKey: 202612, passedAt: null }]);
+    expect(after(first, [job({ currentPeriodKey: 202611, stepDone: 10, stepTotal: 12 })], 200)).toBe(first);
+    const last = after(first, [job({ currentPeriodKey: 202612, stepDone: 11, stepTotal: 12 })], 300);
+    expect(last.months).toEqual([{ periodKey: 202611, passedAt: 300 }, { periodKey: 202612, passedAt: null }]);
+    const ended = after(last, [], 400);
+    expect(after(ended, [], 500)).toBe(ended);
+    expect(ended.months.map((month) => month.passedAt)).toEqual([300, 400]);
+
+    // The next run begins the month again.
+    expect(after(ended, [job({ currentPeriodKey: 202611, stepDone: 10, stepTotal: 12 })], 600).months.map((month) => month.passedAt)).toEqual([null, null]);
+  });
+
+  it('a begun job that names no month passes none; no answer changes nothing; another page starts anew', () => {
+    const first = after(NoPreviousMonths, [job({ currentPeriodKey: 202612 })], 100);
+    expect(after(first, [job({ currentPeriodKey: null })], 200)).toBe(first);
+    expect(previousMonthsAfter(first, 96, 202601, undefined, 0)).toBe(first);
+    expect(previousMonthsAfter(first, 97, 202601, undefined, 0).months).toEqual([]);
+    expect(previousMonthsAfter(first, 97, 202601, dto(), 300).months).toEqual([]);
+  });
+
+  it('old while any visible table of the page was read before the month was passed: another sheet from the cache too', () => {
+    const ended = after(after(NoPreviousMonths, [job({ currentPeriodKey: 202612 })], 100), [], 400);
+    expect(previousShown(ended, [table(399)])).toEqual({ months: [202612], ahead: false, problem: null });
+    expect(previousShown(ended, [table(400)])).toBeNull();
+    expect(previousShown(ended, [table(400), table(50)])?.months).toEqual([202612]);
+    expect(previousShown(ended, [table(50, 97)])).toBeNull();
+    expect(previousShown(ended, [])).toBeNull();
+  });
+});
+
+describe('CalcStatusChip: previous results', () => {
+  const chip = (): HTMLElement => screen.getByTestId('calc-status-chip');
+  const description = (): string => document.getElementById(chip().getAttribute('aria-describedby') ?? '')?.textContent ?? '';
+
+  it('the chip itself says it; the sentence and who started the run are in its description and popover; gone after the switch', async () => {
+    show([
+      dto({ activeJobs: [job({ currentPeriodKey: 202601, own: false, startedByDisplayName: 'Ivan P.' })] }),
+      dto({ activeJobs: [job({ currentPeriodKey: 202602, stepDone: 4, own: false, startedByDisplayName: 'Ivan P.' })] }),
+    ]);
+    await waitFor(() => expect(chip().textContent).toContain('calcStatus.previousResults'));
+    // The words that matter now come instead of the starter: the chip stays short.
+    expect(chip().textContent).not.toContain('calcStatus.startedBy');
+    expect(description()).toContain('calcStatus.previousStateShown');
+    expect(description()).toContain('calcStatus.startedBy (name=Ivan P.)');
+    fireEvent.click(chip());
+    const popover = await screen.findByRole('dialog');
+    expect(popover.textContent).toContain('calcStatus.previousStateShown');
+    expect(popover.textContent).toContain('calcStatus.startedBy (name=Ivan P.)');
+
+    await waitFor(() => expect(chip().textContent).not.toContain('calcStatus.previousResults'), { timeout: 4_000 });
+    expect(kind()).toBe('running');
+    expect(chip().textContent).toContain('calcStatus.startedBy (name=Ivan P.)');
+    expect(chip().getAttribute('aria-describedby')).toBeNull();
+  });
+
+  it('it stays while the run waits in the queue between two months, next to the queue hint', async () => {
+    show([dto({ activeJobs: [job({ state: 'Queued', queuePosition: 1, stepDone: 1, currentPeriodKey: 202601 })] })]);
+    await waitFor(() => expect(kind()).toBe('queued'));
+    expect(chip().textContent).toContain('calcStatus.previousResults');
+    expect(description()).toContain('calcStatus.queuedNext');
+    expect(description()).toContain('calcStatus.previousStateShown');
+  });
+
+  it('nothing goes to the row above the grid: it would move the grid', async () => {
+    render(
+      <MantineProvider theme={testTheme}>
+        <Probe />
+      </MantineProvider>,
+    );
+    show([dto({ activeJobs: [job({ currentPeriodKey: 202601 })] })]);
+    await waitFor(() => expect(kind()).toBe('running'));
+    expect(screen.getByTestId('probe').textContent).toBe('0');
+  });
+});
+
+/** The row above the grid, as the document page mounts it: it would accept a notice. */
+function Probe(): JSX.Element {
+  useRegisterNoticeLine();
+  return <span data-testid="probe">{useNotices().length}</span>;
+}
