@@ -262,6 +262,12 @@ public sealed class ApprovalQueueStore(EcrDbContext db) : IApprovalQueueStore
     /// <remarks>
     /// ✎ D-449. ⚠ ONE query per portion (the name of who returned — as a subquery in the same round trip): no N+1.
     /// <para>
+    /// perf-doc-open-slow-panel-reads: what depends on the template version of a document (a version without approval, a sheet that is in
+    /// the document) is checked afterwards, for the found states only (<see cref="ActualReturnsAsync"/>). In one query it was worked
+    /// out for every state before the person was looked at: 463 ms and 20 000 reads for an empty answer. Portions are read until
+    /// <c>take</c> rows have passed, so a short answer still means "there are no more".
+    /// </para>
+    /// <para>
     /// Two kinds of return (coordinator's decision, agreed with the mail events of lane C):
     /// <list type="bullet">
     /// <item><c>Rejected</c> — rejection by the approver: who/when — <c>ApprovedByUserId</c>/<c>ApprovedAt</c> (set by
@@ -297,11 +303,8 @@ public sealed class ApprovalQueueStore(EcrDbContext db) : IApprovalQueueStore
             return [];
         }
 
-        // ✎ B138: a sheet of a version without approval is "returned" to nobody.
-        // ✎ B144 (measurement): versions without approval — in advance; if there are none — the query is exactly the one before B138.
-        var noneVersionIds = await db.NoneVersionIdsAsync(ct).ConfigureAwait(false);
         var returned =
-            from a in db.ApprovalStates.AsNoTracking().ExceptWorkflowNone(db, noneVersionIds)
+            from a in db.ApprovalStates.AsNoTracking()
             join d in db.Documents.AsNoTracking() on a.DocumentId equals d.Id
             where a.Status == DocumentStatus.Rejected
                   || (a.Status == DocumentStatus.Draft
@@ -342,72 +345,111 @@ public sealed class ApprovalQueueStore(EcrDbContext db) : IApprovalQueueStore
             Reason = x.a.Status == DocumentStatus.Rejected ? x.a.RejectedReason : x.a.ReopenReason,
         });
 
+        // Not smaller than this: with a short page and many rows that drop out there would be many round trips.
+        var portionSize = Math.Max(take, 100);
+        var found = new List<ReturnedSheetCandidate>();
+        var position = after;
+        while (true)
+        {
+            var portion = query;
+            if (position is not null)
+            {
+                var at = new DateTime(position.ReturnedAtTicks, DateTimeKind.Utc);
+                var id = position.StateId;
+                portion = portion.Where(x => x.ReturnedAt > at || (x.ReturnedAt == at && x.Id > id));
+            }
+
+            var page = await portion
+                .OrderBy(x => x.ReturnedAt)
+                .ThenBy(x => x.Id)
+                .Take(portionSize)
+                .Select(x => new
+                {
+                    x.Id,
+                    x.DocumentId,
+                    x.ProjectId,
+                    x.BusinessKey,
+                    x.NameL10n,
+                    x.CreatedByUserId,
+                    x.SubmittedByUserId,
+                    x.SheetDefId,
+                    x.SheetCopyId,
+                    x.PeriodKey,
+                    x.DocumentTemplateId,
+                    x.Reopened,
+                    x.ReturnedAt,
+                    x.ReturnedByUserId,
+                    x.Reason,
+                    ReturnedByDisplayName = db.Users
+                        .Where(u => u.Id == x.ReturnedByUserId)
+                        .Select(u => u.DisplayName)
+                        .FirstOrDefault(),
+                })
+                .ToListAsync(ct)
+                .ConfigureAwait(false);
+
+            var actual = page.Count == 0
+                ? []
+                : await ActualReturnsAsync([.. page.Select(x => x.Id)], requireIncludedSheet, ct).ConfigureAwait(false);
+            found.AddRange(page
+                .Where(x => actual.Contains(x.Id))
+                .Take(take - found.Count)
+                .Select(x => new ReturnedSheetCandidate(
+                    x.Id,
+                    x.DocumentId,
+                    x.ProjectId,
+                    x.BusinessKey,
+                    x.NameL10n,
+                    x.CreatedByUserId,
+                    x.SheetDefId,
+                    x.PeriodKey,
+                    DateTime.SpecifyKind(x.ReturnedAt, DateTimeKind.Utc),
+                    x.ReturnedByDisplayName,
+                    x.Reason ?? string.Empty)
+                {
+                    SubmittedByUserId = x.SubmittedByUserId,
+                    ReturnedByUserId = x.ReturnedByUserId,
+                    Kind = x.Reopened ? ReturnKind.Reopened : ReturnKind.Rejected,
+                    SheetCopyId = x.SheetCopyId,
+                    DocumentTemplateId = x.DocumentTemplateId,
+                }));
+
+            if (page.Count < portionSize || found.Count >= take)
+            {
+                return found;
+            }
+
+            position = new ReturnedSheetsCursor(page[^1].ReturnedAt.Ticks, page[^1].Id);
+        }
+    }
+
+    /// <summary>Which of the found states count: the version of the document has approval, and the sheet is in the document if that is asked.</summary>
+    /// <param name="stateIds">Found states (one portion).</param>
+    /// <param name="requireIncludedSheet">Whether the sheet must be in the document.</param>
+    /// <param name="ct">Cancellation token.</param>
+    private async Task<HashSet<long>> ActualReturnsAsync(long[] stateIds, bool requireIncludedSheet, CancellationToken ct)
+    {
+        // ✎ B138: a sheet of a version without approval is "returned" to nobody.
+        // ✎ B144 (measurement): versions without approval — in advance; if there are none — no filter is added.
+        var noneVersionIds = await db.NoneVersionIdsAsync(ct).ConfigureAwait(false);
+        if (noneVersionIds.Length == 0 && !requireIncludedSheet)
+        {
+            return [.. stateIds];
+        }
+
+        var states = db.ApprovalStates.AsNoTracking()
+            .Where(a => stateIds.Contains(a.Id))
+            .ExceptWorkflowNone(db, noneVersionIds);
+
         // ✎ B2 (L5, defect 1): as in "For approval" — the composition sheet by the state period's version (`PeriodSheetRule.StateOf`).
         if (requireIncludedSheet)
         {
-            query = query.Where(x => db.DocumentSheets.Any(
-                    s => s.DocumentId == x.DocumentId && PeriodSheetRule.StateOf(s, x.PeriodKey) == x.SheetDefId && s.IsIncluded
-                         && ((x.SheetCopyId == null && s.CopyOfId == null) || s.Id == x.SheetCopyId)))
+            states = states.Where(a => db.DocumentSheets.Any(
+                    s => s.DocumentId == a.DocumentId && PeriodSheetRule.StateOf(s, a.PeriodKey) == a.SheetDefId && s.IsIncluded
+                         && ((a.SheetCopyId == null && s.CopyOfId == null) || s.Id == a.SheetCopyId)))
                 .Expand(db);
         }
 
-        if (after is not null)
-        {
-            var at = new DateTime(after.ReturnedAtTicks, DateTimeKind.Utc);
-            var id = after.StateId;
-            query = query.Where(x => x.ReturnedAt > at || (x.ReturnedAt == at && x.Id > id));
-        }
-
-        var page = await query
-            .OrderBy(x => x.ReturnedAt)
-            .ThenBy(x => x.Id)
-            .Take(take)
-            .Select(x => new
-            {
-                x.Id,
-                x.DocumentId,
-                x.ProjectId,
-                x.BusinessKey,
-                x.NameL10n,
-                x.CreatedByUserId,
-                x.SubmittedByUserId,
-                x.SheetDefId,
-                x.SheetCopyId,
-                x.PeriodKey,
-                x.DocumentTemplateId,
-                x.Reopened,
-                x.ReturnedAt,
-                x.ReturnedByUserId,
-                x.Reason,
-                ReturnedByDisplayName = db.Users
-                    .Where(u => u.Id == x.ReturnedByUserId)
-                    .Select(u => u.DisplayName)
-                    .FirstOrDefault(),
-            })
-            .ToListAsync(ct)
-            .ConfigureAwait(false);
-
-        return
-        [
-            .. page.Select(x => new ReturnedSheetCandidate(
-                x.Id,
-                x.DocumentId,
-                x.ProjectId,
-                x.BusinessKey,
-                x.NameL10n,
-                x.CreatedByUserId,
-                x.SheetDefId,
-                x.PeriodKey,
-                DateTime.SpecifyKind(x.ReturnedAt, DateTimeKind.Utc),
-                x.ReturnedByDisplayName,
-                x.Reason ?? string.Empty)
-            {
-                SubmittedByUserId = x.SubmittedByUserId,
-                ReturnedByUserId = x.ReturnedByUserId,
-                Kind = x.Reopened ? ReturnKind.Reopened : ReturnKind.Rejected,
-                SheetCopyId = x.SheetCopyId,
-                DocumentTemplateId = x.DocumentTemplateId,
-            }),
-        ];
+        return [.. await states.Select(a => a.Id).ToListAsync(ct).ConfigureAwait(false)];
     }
 }

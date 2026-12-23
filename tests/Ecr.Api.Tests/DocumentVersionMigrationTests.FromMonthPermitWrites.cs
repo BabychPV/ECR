@@ -109,7 +109,7 @@ public sealed partial class DocumentVersionMigrationTests
             OpenPeriods = [209902, 209903],
             BeforeMigrateAsync = async x =>
             {
-                await L2GrantAsync(x, "Registry.View").ConfigureAwait(false);
+                await L2GrantAsync(x, "Registry.View", "Document.Import").ConfigureAwait(false);
                 permit = await L5ArrangeRowPermitHistoryAsync(x).ConfigureAwait(false);
                 x.App.Services.GetRequiredService<IPermitRegistryIndex>().Invalidate();
             },

@@ -20,9 +20,6 @@ public sealed class PermitRegistryIndex(IServiceScopeFactory scopes) : IPermitRe
     /// <inheritdoc />
     public void Dispose() => _refresh.Dispose();
 
-    /// <summary>Ceiling of rows per query: permit types and groups are tens.</summary>
-    private const int MaxRows = 10_000;
-
     private readonly SemaphoreSlim _refresh = new(1, 1);
     private volatile Snapshot? _snapshot;
 
@@ -66,13 +63,11 @@ public sealed class PermitRegistryIndex(IServiceScopeFactory scopes) : IPermitRe
             .Where(t => t.Status == PermitTypeStatus.Published)
             .Select(t => t.HeaderRegistryDefId)
             .OrderBy(id => id)
-            .Take(MaxRows)
             .ToListAsync(ct)
             .ConfigureAwait(false);
         var groups = await db.PermitGroups.AsNoTracking()
             .Select(g => g.RegistryDefId)
             .OrderBy(id => id)
-            .Take(MaxRows)
             .ToListAsync(ct)
             .ConfigureAwait(false);
 

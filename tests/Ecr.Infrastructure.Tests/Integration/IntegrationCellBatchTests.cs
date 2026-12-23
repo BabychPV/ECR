@@ -165,8 +165,8 @@ public sealed partial class IntegrationCellBatchTests(SqlServerFixture sql)
     [Fact]
     public async Task Запис_пакета_одна_команда_значень_журналу_й_дотику_на_будь_яке_N()
     {
-        var small = await MeasureAsync(2);
-        var large = await MeasureAsync(6);
+        var (small, smallCellReads) = await MeasureAsync(2);
+        var (large, largeCellReads) = await MeasureAsync(6);
 
         foreach (var category in new[] { "MERGE doc.CellValue", "INSERT aud.CellChange", "UPDATE d", "UPDATE r" })
         {
@@ -176,10 +176,11 @@ public sealed partial class IntegrationCellBatchTests(SqlServerFixture sql)
         }
 
         // Чинні значення — однаково на будь-якому N (план патчера + попередні значення обробника).
-        foreach (var category in new[] { "SELECT doc.CellValue" })
-        {
-            Assert.True(small[category] == large[category], $"{category}: {small[category]} / {large[category]}\n{large.Format()}");
-        }
+        // Counted by what a command reads, not by its first words: the read by address starts from the asked rows
+        // (FROM OPENJSON ... JOIN doc.CellValue), so the category "SELECT doc.CellValue" does not see it.
+        Assert.True(
+            smallCellReads > 0 && smallCellReads == largeCellReads,
+            $"reads of doc.CellValue: {smallCellReads} (N=2) / {largeCellReads} (N=6)\n{large.Format()}");
 
         // ✎ D-603/D-118: контексти прав (знімок, умови й стан аркуша, позначки, видимість), замки аркуша, шапка й стан
         // пізньої правки — теж пакетом: звернення до даних документів (doc.*, wf.*, замки) однакові на будь-якому N.
@@ -205,7 +206,7 @@ public sealed partial class IntegrationCellBatchTests(SqlServerFixture sql)
         Assert.True(perInstance <= 14, $"на екземпляр {perInstance}:\n{large.Format()}");
     }
 
-    private async Task<CommandTallySnapshot> MeasureAsync(int documents)
+    private async Task<(CommandTallySnapshot Tally, int CellReads)> MeasureAsync(int documents)
     {
         var arranged = await ArrangeAsync([.. Enumerable.Repeat(Case.Open, documents)]);
         try
@@ -215,7 +216,21 @@ public sealed partial class IntegrationCellBatchTests(SqlServerFixture sql)
             using var author = await scope.ServiceProvider.GetRequiredService<IntegrationActor>().EnterAsync(CancellationToken.None);
             var patcher = scope.ServiceProvider.GetRequiredService<ICellPatcher>();
 
-            using var counter = new SqlClientCommandCounter(new CommandTally(), _ => Measuring.Value is { Value: true });
+            var cellReads = 0;
+            using var counter = new SqlClientCommandCounter(new CommandTally(), command =>
+            {
+                if (Measuring.Value is not { Value: true })
+                {
+                    return false;
+                }
+
+                if (CellRead().IsMatch(command.CommandText))
+                {
+                    Interlocked.Increment(ref cellReads);
+                }
+
+                return true;
+            });
             var flag = new StrongBox<bool>(true);
             Measuring.Value = flag;
             IReadOnlyList<IntegrationBatchOutcome> outcomes;
@@ -234,7 +249,7 @@ public sealed partial class IntegrationCellBatchTests(SqlServerFixture sql)
 
             Assert.All(outcomes, o => Assert.Equal(2, o.Written?.Applied));
             counter.AssertObserved();
-            return counter.Tally.Snapshot();
+            return (counter.Tally.Snapshot(), cellReads);
         }
         finally
         {
@@ -711,6 +726,10 @@ public sealed partial class IntegrationCellBatchTests(SqlServerFixture sql)
             _ => "c",
         };
     }
+
+    /// <summary>A command that reads <c>doc.CellValue</c>, whatever it starts with; the target of a write is not a read.</summary>
+    [GeneratedRegex(@"(?<!DELETE\s+)\b(FROM|JOIN)\s+\[?doc\]?\.\[?CellValue\b", RegexOptions.IgnoreCase)]
+    private static partial Regex CellRead();
 
     [GeneratedRegex("(?<p>(?<k>documentId|tableInstanceId|rowId|columnDefId)\"?:|(?<k>doc))(?<v>\\d+)", RegexOptions.IgnoreCase)]
     private static partial Regex Ids();
