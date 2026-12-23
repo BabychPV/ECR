@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState, type JSX } from 'react';
+import { useCallback, useDeferredValue, useMemo, useRef, useState, type JSX } from 'react';
 import {
   Alert,
   Badge,
@@ -434,6 +434,76 @@ interface BindingDraft {
 /** Rows drawn at first and added while scrolling. */
 const BindingsPortion = 100;
 
+/** Bindings with the text in what the row shows: table, column, output or condition; the case does not matter. */
+function bindingsWith(list: readonly CalculationBindingDto[], text: string): readonly CalculationBindingDto[] {
+  const wanted = text.trim().toLowerCase();
+  if (wanted === '') return list;
+
+  return list.filter((binding) =>
+    [binding.tableCode ?? binding.tableDefId, binding.columnCode ?? binding.columnDefId, binding.outputCode, binding.matchJson].some((value) =>
+      String(value).toLowerCase().includes(wanted),
+    ),
+  );
+}
+
+/** The search above the list: with thousands of bindings the wanted one may stand at the very end. */
+function SearchableBindings({
+  list,
+  editable,
+  onEdit,
+}: {
+  readonly list: readonly CalculationBindingDto[];
+  readonly editable: boolean;
+  readonly onEdit: (binding: CalculationBindingDto) => void;
+}): JSX.Element {
+  const [text, setText] = useState('');
+  const applied = useDeferredValue(text);
+  const found = useMemo(() => bindingsWith(list, applied), [list, applied]);
+  const input = useRef<HTMLInputElement | null>(null);
+
+  return (
+    <>
+      <Group gap="xs" align="flex-end">
+        <TextInput
+          ref={input}
+          type="search"
+          size="xs"
+          style={{ flex: 1 }}
+          label={t('methodologies.bindingSearch')}
+          value={text}
+          onChange={(event) => setText(event.currentTarget.value)}
+        />
+        {text !== '' && (
+          <Button
+            size="xs"
+            variant="default"
+            onClick={() => {
+              setText('');
+              input.current?.focus();
+            }}
+          >
+            {t('methodologies.bindingSearchClear')}
+          </Button>
+        )}
+      </Group>
+      {found.length === 0 ? (
+        <Text size="sm" c="dimmed" role="status">
+          {t('methodologies.bindingSearchNone', { count: list.length, text: applied.trim() })}
+        </Text>
+      ) : (
+        // A new search starts from its first rows.
+        <BindingsTable
+          key={applied}
+          list={found}
+          found={applied.trim() === '' ? undefined : t('methodologies.bindingSearchFound', { found: found.length, count: list.length })}
+          editable={editable}
+          onEdit={onEdit}
+        />
+      )}
+    </>
+  );
+}
+
 /**
  * Rows of the bindings list. A methodology collects thousands of bindings (every template version keeps its own copies), so
  * they are drawn in portions; the footer says how many there are. Above `MaxAutoRows` one press adds that many rows: the
@@ -441,10 +511,13 @@ const BindingsPortion = 100;
  */
 function BindingsTable({
   list,
+  found,
   editable,
   onEdit,
 }: {
   readonly list: readonly CalculationBindingDto[];
+  /** How many bindings the search has found; without a search - nothing. */
+  readonly found: string | undefined;
   readonly editable: boolean;
   readonly onEdit: (binding: CalculationBindingDto) => void;
 }): JSX.Element {
@@ -508,7 +581,7 @@ function BindingsTable({
           ))}
         </Table.Tbody>
       </Table>
-      <InfiniteListFooter pager={pager} shown={shown} total={list.length} />
+      <InfiniteListFooter pager={pager} shown={shown} total={list.length} found={found} />
     </>
   );
 }
@@ -590,7 +663,7 @@ export function MethodologyBindingsPanel({
         onRetry={() => void bindings.refetch()}
       >
         {(list) => (
-          <BindingsTable
+          <SearchableBindings
             key={methodologyId}
             list={list}
             editable={editable}

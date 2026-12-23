@@ -52,6 +52,7 @@ export function RegistryFieldForm({
   registryOptions,
   unitOptions,
   levelOptions = [],
+  linkOnly = false,
   onChange,
   onRemove,
 }: {
@@ -65,6 +66,8 @@ export function RegistryFieldForm({
   readonly unitOptions: readonly { value: string; label: string }[];
   /** Levels of a hierarchical registry; empty - the registry is flat, there is no level choice. */
   readonly levelOptions?: readonly { value: string; label: string }[];
+  /** The form of a new relation: the type is a link and there is nothing to choose. */
+  readonly linkOnly?: boolean;
   readonly onChange: (field: FieldDraft) => void;
   readonly onRemove: () => void;
 }): JSX.Element {
@@ -77,7 +80,7 @@ export function RegistryFieldForm({
       <Stack gap="xs">
         <Group justify="space-between" align="center">
           <Text fw={600} size="sm">
-            {t('registries.fieldForm.title')}
+            {linkOnly ? t('registries.newRelation') : t('registries.fieldForm.title')}
           </Text>
           <Button
             size="xs"
@@ -110,24 +113,26 @@ export function RegistryFieldForm({
           onChange={(event) => onChange({ ...draft, name: event.currentTarget.value })}
         />
 
-        <Select
-          allowDeselect={false}
-          label={t('registries.dataType')}
-          description={typeHint(draft.dataType)}
-          disabled={!canEdit}
-          value={draft.dataType}
-          data={[...EditableFieldDataTypes]}
-          onChange={(next) => {
-            if (next === null) return;
-            const dataType = next as FieldDataType;
-            onChange({
-              ...draft,
-              dataType,
-              lookupRegistryDefId: dataType === 'Lookup' ? draft.lookupRegistryDefId : null,
-              unitId: NumericFieldTypes.includes(dataType) ? draft.unitId : null,
-            });
-          }}
-        />
+        {!linkOnly && (
+          <Select
+            allowDeselect={false}
+            label={t('registries.dataType')}
+            description={typeHint(draft.dataType)}
+            disabled={!canEdit}
+            value={draft.dataType}
+            data={[...EditableFieldDataTypes]}
+            onChange={(next) => {
+              if (next === null) return;
+              const dataType = next as FieldDataType;
+              onChange({
+                ...draft,
+                dataType,
+                lookupRegistryDefId: dataType === 'Lookup' ? draft.lookupRegistryDefId : null,
+                unitId: NumericFieldTypes.includes(dataType) ? draft.unitId : null,
+              });
+            }}
+          />
+        )}
 
         {isLookup && (
           <>
