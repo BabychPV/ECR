@@ -284,6 +284,15 @@ public interface IDocumentVersionMigrationStore
         => CountUnmappedBindingsAsync(sourceVersionId, columnMap, ct);
 
     /// <summary>
+    /// A mark of everything <see cref="ReadAnchorFillAsync"/> reads of the documents of the project: equal marks, equal answer. The long
+    /// reading can so be done before the documents are locked; under the lock only the mark is read again. <c>null</c> - the store has
+    /// none (a test), then the reading is done under the lock.
+    /// </summary>
+    /// <param name="projectId">Project.</param>
+    /// <param name="ct">Cancellation.</param>
+    public Task<string?> ReadContentStateAsync(int projectId, CancellationToken ct) => Task.FromResult<string?>(null);
+
+    /// <summary>
     /// Active bindings of the columns of both versions to results of methodologies, in the order of their ids. A store without them
     /// (a test) has none.
     /// </summary>

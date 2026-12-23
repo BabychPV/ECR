@@ -1779,6 +1779,43 @@ public sealed partial class DocumentVersionMigrationStore(
     }
 
     /// <inheritdoc />
+    /// <remarks>
+    /// Whoever writes a cell also touches its row (<c>NormalizedCellStore.TouchRowsAsync</c>), so the rows stand for the cells. The SUM of
+    /// the row versions, not the largest one: a transaction that wrote earlier and commits later leaves the largest as it is. A
+    /// recalculation is seen by its run, a manual value by its row and by the number of marks. About 2,000 pages for 65,000 rows.
+    /// </remarks>
+    public async Task<string?> ReadContentStateAsync(int projectId, CancellationToken ct)
+    {
+        using var timeout = ExtendTimeout();
+        return await db.Database
+            .SqlQuery<string>($"""
+                SELECT CONCAT(i.n, N':', i.v, N'|', r.n, N':', r.v, N'|', a.n, N':', a.v, N'|', s.n, N':', s.v, N'|', o.n, N'|', c.n, N':', c.m,
+                              N'|', p.n, N':', p.m, N'|', b.n, N':', b.v) AS Value
+                FROM  (SELECT COUNT_BIG(*) AS n, SUM(CAST(CAST(ti.RowVersion AS bigint) AS decimal(38, 0))) AS v
+                       FROM   doc.Document d JOIN doc.TableInstance ti ON ti.DocumentId = d.Id WHERE d.ProjectId = {projectId}) i
+                CROSS JOIN (SELECT COUNT_BIG(*) AS n, SUM(CAST(CAST(x.RowVersion AS bigint) AS decimal(38, 0))) AS v
+                            FROM   doc.Document d
+                            JOIN   doc.TableInstance ti ON ti.DocumentId = d.Id
+                            JOIN   doc.TableRow x       ON x.PeriodKey = ti.PeriodKey AND x.TableInstanceId = ti.Id
+                            WHERE  d.ProjectId = {projectId}) r
+                CROSS JOIN (SELECT COUNT_BIG(*) AS n, SUM(CAST(CAST(x.RowVersion AS bigint) AS decimal(38, 0))) AS v
+                            FROM   doc.Document d JOIN wf.ApprovalState x ON x.DocumentId = d.Id WHERE d.ProjectId = {projectId}) a
+                CROSS JOIN (SELECT COUNT_BIG(*) AS n, SUM(CAST(CAST(x.RowVersion AS bigint) AS decimal(38, 0))) AS v
+                            FROM   doc.Document d JOIN doc.DocumentSheet x ON x.DocumentId = d.Id WHERE d.ProjectId = {projectId}) s
+                CROSS JOIN (SELECT COUNT_BIG(*) AS n
+                            FROM   doc.Document d
+                            JOIN   doc.TableInstance ti        ON ti.DocumentId = d.Id
+                            JOIN   doc.CellFormulaOverride x   ON x.PeriodKey = ti.PeriodKey AND x.TableInstanceId = ti.Id
+                            WHERE  d.ProjectId = {projectId}) o
+                CROSS JOIN (SELECT COUNT_BIG(*) AS n, MAX(x.Id) AS m FROM calc.CalculationRun x WHERE x.ProjectId = {projectId}) c
+                CROSS JOIN (SELECT COUNT_BIG(*) AS n, MIN(x.PeriodKey) AS m FROM doc.Period x WHERE x.ProjectId = {projectId}) p
+                CROSS JOIN (SELECT COUNT_BIG(*) AS n, SUM(CAST(x.Id AS bigint)) AS v FROM cfg.PermitSheetBinding x WHERE x.IsActive = 1 AND x.Mode = 0) b
+                """)
+            .SingleAsync(ct)
+            .ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
     public async Task<IReadOnlyList<CollectionMappingRef>> ListCollectionMappingsAsync(
         int sourceVersionId, CancellationToken ct)
     {
@@ -2983,6 +3020,8 @@ public sealed partial class DocumentVersionMigrationStore(
     /// <remarks>
     /// Compared in sets: every cell of a locked month is read once and looked up in the first month, the differences are counted per
     /// column and month. A cell the month has not is found by the numbers: the first month has more cells than the month matched.
+    /// ⚠ The hash joins and their order are written down: the optimizer expects some hundred rows from the table variables and would
+    /// seek the first month for every cell (measured 23.12: 1.2 million cells, 15.6 million pages and 38 s of CPU; now 0.3 million, 12 s).
     /// Kinds: 1 an entered value differs or stands in one of the two only, 2 the same for a calculated one, 3 the move fills the
     /// first month, 4 a value of the month's own column on a row the first month will not have. A result of a methodology is kept per
     /// month and not compared: any result of a locked month in a table with a shared calculated column is kind 2.
@@ -3010,70 +3049,70 @@ public sealed partial class DocumentVersionMigrationStore(
             DECLARE @shared TABLE (n int PRIMARY KEY);
             INSERT @shared (n) SELECT DISTINCT CAST(value AS int) FROM OPENJSON(@sharedColumns);
 
+            -- What the first month will have: its own cells and those the move copies.
+            DECLARE @after TABLE (AnchorPeriod int NOT NULL, DocumentId bigint NOT NULL, TableDefId int NOT NULL, RowKey nvarchar(100) NOT NULL,
+                                  ColumnDefId int NOT NULL, ValueString nvarchar(1000) NULL, ValueNumeric decimal(34, 16) NULL,
+                                  ValueDate datetime2(3) NULL, ValueBool bit NULL, ValueRegistryEntryId int NULL, ValueUnitId int NULL,
+                                  IsCalculated bit NOT NULL, IsCopied bit NOT NULL,
+                                  PRIMARY KEY (AnchorPeriod, DocumentId, TableDefId, RowKey, ColumnDefId));
+            INSERT @after (AnchorPeriod, DocumentId, TableDefId, RowKey, ColumnDefId, ValueString, ValueNumeric, ValueDate, ValueBool,
+                           ValueRegistryEntryId, ValueUnitId, IsCalculated, IsCopied)
+            SELECT ai.PeriodKey, ai.DocumentId, ai.TableDefId, r.RowKey, k.Col, cv.ValueString, cv.ValueNumeric, cv.ValueDate, cv.ValueBool,
+                   cv.ValueRegistryEntryId, cv.ValueUnitId, cv.IsCalculated, 0
+            FROM   @anchorInst ai
+            JOIN   @anchors y        ON y.PeriodKey = ai.PeriodKey
+            JOIN   doc.TableRow r    ON r.PeriodKey = ai.PeriodKey AND r.TableInstanceId = ai.Id AND r.IsDeleted = 0
+            JOIN   doc.CellValue cv  ON cv.PeriodKey = r.PeriodKey AND cv.TableRowId = r.Id AND cv.IsEmpty = 0
+            LEFT JOIN @columnMap cm  ON cm.o = cv.ColumnDefId
+            CROSS APPLY (SELECT COALESCE(cm.n, cv.ColumnDefId) AS Col) k
+            JOIN   @shared s         ON s.n = k.Col
+            WHERE  ai.CopyId = 0
+              AND  EXISTS (SELECT 1 FROM @lockedMonths l WHERE l.DocumentId = ai.DocumentId AND l.AnchorPeriod = ai.PeriodKey)
+            UNION ALL
+            SELECT DISTINCT c.AnchorPeriod, c.DocumentId, c.TableDefId, c.RowKey, c.ColumnDefId, c.ValueString, c.ValueNumeric, c.ValueDate, c.ValueBool,
+                   c.ValueRegistryEntryId, c.ValueUnitId, 0, 1
+            FROM   @cand c
+            JOIN   @groups g ON g.AnchorPeriod = c.AnchorPeriod AND g.DocumentId = c.DocumentId AND g.CopyId = c.CopyId
+                            AND g.TableDefId = c.TableDefId AND g.RowKey = c.RowKey AND g.ColumnDefId = c.ColumnDefId AND g.Kinds = 1
+            WHERE  c.CopyId = 0
+              AND  EXISTS (SELECT 1 FROM @lockedMonths l WHERE l.DocumentId = c.DocumentId AND l.AnchorPeriod = c.AnchorPeriod)
+            OPTION (RECOMPILE);
+
             -- Per month and column: cells that differ from the first month, and cells of the first month they were compared with.
             DECLARE @compared TABLE (DocumentId bigint NOT NULL, TableDefId int NOT NULL, ColumnDefId int NOT NULL, PeriodKey int NOT NULL,
                                      Entered int NOT NULL, Calculated int NOT NULL, FirstEntered int NOT NULL, FirstCalculated int NOT NULL);
             INSERT @compared (DocumentId, TableDefId, ColumnDefId, PeriodKey, Entered, Calculated, FirstEntered, FirstCalculated)
-            SELECT mi.DocumentId, mi.TableDefId, k.Col, mi.PeriodKey,
-                   SUM(CASE WHEN e.Same = 0 AND cv.IsCalculated = 0 THEN 1 ELSE 0 END),
-                   SUM(CASE WHEN e.Same = 0 AND cv.IsCalculated = 1 THEN 1 ELSE 0 END),
-                   SUM(CASE WHEN av.IsCalculated = 0 OR (av.TableRowId IS NULL AND g.Kinds = 1) THEN 1 ELSE 0 END),
-                   SUM(CASE WHEN av.IsCalculated = 1 THEN 1 ELSE 0 END)
-            FROM   @monthInst mi
-            JOIN   @lockedMonths l     ON l.DocumentId = mi.DocumentId AND l.PeriodKey = mi.PeriodKey
-            JOIN   doc.TableRow r      ON r.PeriodKey = mi.PeriodKey AND r.TableInstanceId = mi.Id AND r.IsDeleted = 0
-            JOIN   doc.CellValue cv    ON cv.PeriodKey = r.PeriodKey AND cv.TableRowId = r.Id AND cv.IsEmpty = 0
-            LEFT JOIN @columnMap cm    ON cm.o = cv.ColumnDefId
-            CROSS APPLY (SELECT COALESCE(cm.n, cv.ColumnDefId) AS Col) k
-            JOIN   @shared s           ON s.n = k.Col
-            LEFT JOIN @anchorInst ai   ON ai.PeriodKey = mi.AnchorPeriod AND ai.DocumentId = mi.DocumentId AND ai.CopyId = 0
-                                      AND ai.TableDefId = mi.TableDefId
-            LEFT JOIN doc.TableRow ar  ON ar.PeriodKey = ai.PeriodKey AND ar.TableInstanceId = ai.Id AND ar.RowKey = r.RowKey AND ar.IsDeleted = 0
-            LEFT JOIN doc.CellValue av ON av.PeriodKey = ar.PeriodKey AND av.TableRowId = ar.Id AND av.ColumnDefId = cv.ColumnDefId AND av.IsEmpty = 0
-            LEFT JOIN @groups g        ON g.AnchorPeriod = mi.AnchorPeriod AND g.DocumentId = mi.DocumentId AND g.CopyId = 0
-                                      AND g.TableDefId = mi.TableDefId AND g.RowKey = r.RowKey AND g.ColumnDefId = k.Col AND g.Kinds = 1
-            CROSS APPLY (SELECT CASE
-                       WHEN av.TableRowId IS NOT NULL
-                            THEN CASE WHEN EXISTS (SELECT cv.ValueString, cv.ValueNumeric, cv.ValueDate, cv.ValueBool, cv.ValueRegistryEntryId, cv.ValueUnitId
-                                                   INTERSECT
-                                                   SELECT av.ValueString, av.ValueNumeric, av.ValueDate, av.ValueBool, av.ValueRegistryEntryId, av.ValueUnitId)
-                                      THEN 1 ELSE 0 END
-                       -- The first month gets the value all months agree on; a calculated or manual one took no part in that.
-                       WHEN g.Kinds = 1 AND cv.IsCalculated = 0
-                            AND NOT EXISTS (SELECT 1 FROM doc.CellFormulaOverride fo
-                                            WHERE fo.PeriodKey = cv.PeriodKey AND fo.TableRowId = cv.TableRowId AND fo.ColumnDefId = cv.ColumnDefId)
-                            THEN 1
-                       ELSE 0 END AS Same) e
-            WHERE  mi.CopyId = 0
-            GROUP BY mi.DocumentId, mi.TableDefId, k.Col, mi.PeriodKey
-            OPTION (RECOMPILE);
+            SELECT m.DocumentId, m.TableDefId, m.Col, m.PeriodKey,
+                   SUM(CASE WHEN e.Same = 0 AND m.IsCalculated = 0 THEN 1 ELSE 0 END),
+                   SUM(CASE WHEN e.Same = 0 AND m.IsCalculated = 1 THEN 1 ELSE 0 END),
+                   SUM(CASE WHEN a.IsCalculated = 0 THEN 1 ELSE 0 END), SUM(CASE WHEN a.IsCalculated = 1 THEN 1 ELSE 0 END)
+            FROM   @after a
+            RIGHT HASH JOIN (SELECT mi.DocumentId, mi.TableDefId, mi.PeriodKey, mi.AnchorPeriod, r.RowKey, k.Col, cv.ValueString, cv.ValueNumeric,
+                          cv.ValueDate, cv.ValueBool, cv.ValueRegistryEntryId, cv.ValueUnitId, cv.IsCalculated
+                   FROM   @lockedMonths l
+                   JOIN   @monthInst mi       ON mi.DocumentId = l.DocumentId AND mi.PeriodKey = l.PeriodKey AND mi.CopyId = 0
+                   JOIN   doc.TableRow r      ON r.PeriodKey = mi.PeriodKey AND r.TableInstanceId = mi.Id AND r.IsDeleted = 0
+                   JOIN   doc.CellValue cv    ON cv.PeriodKey = r.PeriodKey AND cv.TableRowId = r.Id AND cv.IsEmpty = 0
+                   LEFT HASH JOIN @columnMap cm ON cm.o = cv.ColumnDefId
+                   CROSS APPLY (SELECT COALESCE(cm.n, cv.ColumnDefId) AS Col) k
+                   INNER HASH JOIN @shared s    ON s.n = k.Col) m
+                ON a.AnchorPeriod = m.AnchorPeriod AND a.DocumentId = m.DocumentId AND a.TableDefId = m.TableDefId
+                                   AND a.RowKey = m.RowKey AND a.ColumnDefId = m.Col
+            CROSS APPLY (SELECT CASE WHEN a.RowKey IS NOT NULL
+                                      AND EXISTS (SELECT m.ValueString, m.ValueNumeric, m.ValueDate, m.ValueBool, m.ValueRegistryEntryId, m.ValueUnitId
+                                                  INTERSECT
+                                                  SELECT a.ValueString, a.ValueNumeric, a.ValueDate, a.ValueBool, a.ValueRegistryEntryId, a.ValueUnitId)
+                                     THEN 1 ELSE 0 END AS Same) e
+            GROUP BY m.DocumentId, m.TableDefId, m.Col, m.PeriodKey
+            OPTION (HASH GROUP, RECOMPILE);
 
-            -- What the first month will have: its own cells and those the move copies.
             DECLARE @first TABLE (DocumentId bigint NOT NULL, TableDefId int NOT NULL, ColumnDefId int NOT NULL, AnchorPeriod int NOT NULL,
                                   Entered int NOT NULL, Calculated int NOT NULL, Copied int NOT NULL);
             INSERT @first (DocumentId, TableDefId, ColumnDefId, AnchorPeriod, Entered, Calculated, Copied)
-            SELECT x.DocumentId, x.TableDefId, x.ColumnDefId, x.AnchorPeriod, SUM(x.Entered), SUM(x.Calculated), SUM(x.Copied)
-            FROM  (SELECT ai.DocumentId, ai.TableDefId, k.Col AS ColumnDefId, ai.PeriodKey AS AnchorPeriod,
-                          SUM(CASE WHEN cv.IsCalculated = 0 THEN 1 ELSE 0 END) AS Entered,
-                          SUM(CASE WHEN cv.IsCalculated = 1 THEN 1 ELSE 0 END) AS Calculated, 0 AS Copied
-                   FROM   @anchorInst ai
-                   JOIN   @anchors y        ON y.PeriodKey = ai.PeriodKey
-                   JOIN   doc.TableRow r    ON r.PeriodKey = ai.PeriodKey AND r.TableInstanceId = ai.Id AND r.IsDeleted = 0
-                   JOIN   doc.CellValue cv  ON cv.PeriodKey = r.PeriodKey AND cv.TableRowId = r.Id AND cv.IsEmpty = 0
-                   LEFT JOIN @columnMap cm  ON cm.o = cv.ColumnDefId
-                   CROSS APPLY (SELECT COALESCE(cm.n, cv.ColumnDefId) AS Col) k
-                   JOIN   @shared s         ON s.n = k.Col
-                   WHERE  ai.CopyId = 0
-                     AND  EXISTS (SELECT 1 FROM @lockedMonths l WHERE l.DocumentId = ai.DocumentId AND l.AnchorPeriod = ai.PeriodKey)
-                   GROUP BY ai.DocumentId, ai.TableDefId, k.Col, ai.PeriodKey
-                   UNION ALL
-                   SELECT g.DocumentId, g.TableDefId, g.ColumnDefId, g.AnchorPeriod, COUNT(*), 0, COUNT(*)
-                   FROM   @groups g
-                   WHERE  g.CopyId = 0 AND g.Kinds = 1
-                     AND  EXISTS (SELECT 1 FROM @lockedMonths l WHERE l.DocumentId = g.DocumentId AND l.AnchorPeriod = g.AnchorPeriod)
-                   GROUP BY g.DocumentId, g.TableDefId, g.ColumnDefId, g.AnchorPeriod) x
-            GROUP BY x.DocumentId, x.TableDefId, x.ColumnDefId, x.AnchorPeriod
-            OPTION (RECOMPILE);
+            SELECT DocumentId, TableDefId, ColumnDefId, AnchorPeriod, SUM(CASE WHEN IsCalculated = 0 THEN 1 ELSE 0 END),
+                   SUM(CASE WHEN IsCalculated = 1 THEN 1 ELSE 0 END), SUM(CASE WHEN IsCopied = 1 THEN 1 ELSE 0 END)
+            FROM   @after
+            GROUP BY DocumentId, TableDefId, ColumnDefId, AnchorPeriod;
 
             WITH d AS (
                 SELECT x.DocumentId, x.TableDefId, x.ColumnDefId, x.PeriodKey, SUM(x.Entered) AS Entered, SUM(x.Calculated) AS Calculated

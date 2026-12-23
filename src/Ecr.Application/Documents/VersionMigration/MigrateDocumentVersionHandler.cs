@@ -1027,6 +1027,11 @@ public sealed class MigrateDocumentVersionHandler(
         var current = 0;
         var sameVersion = false;
         VersionMigrationStepReporter? onStep = null;
+
+        // The long reading of the first month, before anybody has to wait for the move.
+        var prepared = await PrepareAnchorFillAsync(
+            documentId, projectId, request.SourceVersionId, target, mode, archived, renames, acceptGuardedOverwrite, lookupRemaps,
+            allowLockedDocuments, ct).ConfigureAwait(false);
         await uow.ExecuteInTransactionAsync(async innerCt =>
         {
             // ⛔ План перераховується ПІД блоком рядка проєкту: між сухим
@@ -1075,7 +1080,7 @@ public sealed class MigrateDocumentVersionHandler(
 
             planned = await PlanAsync(
                 documentId, projectId, current, target, mode, archived, dryRun: false, renames,
-                acceptGuardedOverwrite, lookupRemaps, allowLockedDocuments, innerCt).ConfigureAwait(false);
+                acceptGuardedOverwrite, lookupRemaps, allowLockedDocuments, innerCt, prepared).ConfigureAwait(false);
             var (dto, plan, foreignKeys) = (planned.Dto, planned.Plan, planned.ForeignKeys);
             ThrowIfRefused(
                 dto, foreignKeys, plan.RenameConflicts, acceptGuardedOverwrite, plan.LookupGuardedValues,
@@ -1703,7 +1708,37 @@ public sealed class MigrateDocumentVersionHandler(
         ExtendedMappingRemap Extended,
         IReadOnlyList<HeaderLookupValueRow> LookupRows,
         int AssignmentConflicts = 0,
-        bool YearTransition = false);
+        bool YearTransition = false,
+        VersionMigrationAnchorFill? AnchorFill = null);
+
+    /// <summary>What the first month of a year needs, read before the documents are locked.</summary>
+    /// <param name="State">The mark of the content before the reading (<see cref="IDocumentVersionMigrationStore.ReadContentStateAsync"/>).</param>
+    /// <param name="SourceVersionId">The version the documents were on.</param>
+    /// <param name="FromPeriodKey">The first month of the move.</param>
+    /// <param name="Fill">The answer.</param>
+    private sealed record PreparedAnchorFill(string State, int SourceVersionId, int FromPeriodKey, VersionMigrationAnchorFill Fill);
+
+    /// <summary>
+    /// Only for a move from "a copy per month" to "a year": its comparison of the months reads every cell of the documents, and under the
+    /// lock nobody could save meanwhile. The rest of the plan is made again under the lock as before.
+    /// </summary>
+    private async Task<PreparedAnchorFill?> PrepareAnchorFillAsync(
+        long documentId, int projectId, int sourceVersionId, TemplateVersion target, VersionMigrationMode mode, bool archived,
+        IReadOnlyList<VersionMigrationTableRename>? renames, bool acceptGuardedOverwrite, IReadOnlyList<VersionMigrationLookupRemap>? lookupRemaps,
+        bool allowLockedDocuments, CancellationToken ct)
+    {
+        if (sourceVersionId == target.Id || target.Layout != TemplateLayout.YearWithMonthColumns
+            || (await versions.GetAsync(sourceVersionId, ct).ConfigureAwait(false)).Layout != TemplateLayout.PerMonthCopies
+            || await store.ReadContentStateAsync(projectId, ct).ConfigureAwait(false) is not { } state)
+        {
+            return null;
+        }
+
+        var planned = await PlanAsync(
+            documentId, projectId, sourceVersionId, target, mode, archived, dryRun: true, renames, acceptGuardedOverwrite, lookupRemaps,
+            allowLockedDocuments, ct).ConfigureAwait(false);
+        return planned.AnchorFill is { } fill ? new PreparedAnchorFill(state, sourceVersionId, planned.Plan.FromPeriodKey, fill) : null;
+    }
 
     /// <summary>Підготовлені мапи Lookup: вхід планувальника, прочитані значення, цілі поза парою версій.</summary>
     private sealed record LookupPrepared(
@@ -1715,7 +1750,8 @@ public sealed class MigrateDocumentVersionHandler(
         long documentId, int projectId, int sourceVersionId, TemplateVersion target,
         VersionMigrationMode mode, bool archived, bool dryRun,
         IReadOnlyList<VersionMigrationTableRename>? renames, bool acceptGuardedOverwrite,
-        IReadOnlyList<VersionMigrationLookupRemap>? lookupRemaps, bool allowLockedDocuments, CancellationToken ct)
+        IReadOnlyList<VersionMigrationLookupRemap>? lookupRemaps, bool allowLockedDocuments, CancellationToken ct,
+        PreparedAnchorFill? prepared = null)
     {
         var source = await versions.GetAsync(sourceVersionId, ct).ConfigureAwait(false);
         var from = await metadata.GetAsync(sourceVersionId, ct).ConfigureAwait(false);
@@ -1785,9 +1821,14 @@ public sealed class MigrateDocumentVersionHandler(
         // якорі — вони створюються); місяці не згодні — відмова з переліком, система мовчки не вибирає; значення якоря не
         // чіпається ніколи. Рахується ДО LP-32: запис у поданий/затверджений аркуш якоря — це зачеплений аркуш.
         var anchorFill = VersionMigrationAnchorFill.None;
+        VersionMigrationAnchorFill? readFill = null;
         if (yearTransition && plan.SharedColumns.Count > 0)
         {
-            anchorFill = await store.ReadAnchorFillAsync(projectId, plan, MaxItems, ct).ConfigureAwait(false);
+            anchorFill = prepared is not null && prepared.SourceVersionId == sourceVersionId && prepared.FromPeriodKey == plan.FromPeriodKey
+                         && string.Equals(prepared.State, await store.ReadContentStateAsync(projectId, ct).ConfigureAwait(false), StringComparison.Ordinal)
+                ? prepared.Fill
+                : await store.ReadAnchorFillAsync(projectId, plan, MaxItems, ct).ConfigureAwait(false);
+            readFill = anchorFill;
             if (plan.AnchorColumns.Count == 0)
             {
                 // Only calculated shared columns: the step that fills the first month does not run, the comparison still counts.
@@ -2024,7 +2065,7 @@ public sealed class MigrateDocumentVersionHandler(
 
         return new PlannedMigration(
             dto, plan, foreignKeys, extendedPlan.Remap with { CollectionMappingIds = collectionPlan.RemapIds }, lookup.Rows,
-            assignmentConflicts, yearTransition);
+            assignmentConflicts, yearTransition, readFill);
     }
 
     /// <summary>

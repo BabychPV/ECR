@@ -1,11 +1,17 @@
 // tests/Ecr.Api.Tests/DocumentVersionMigrationTests.ApprovedMonthDepth.cs
+using System.Net;
+using System.Reflection;
 using System.Text.Json;
+using Ecr.Application.Documents.VersionMigration;
+using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace Ecr.Api.Tests;
@@ -183,6 +189,119 @@ public sealed partial class DocumentVersionMigrationTests
                 var problem = JsonDocument.Parse(await refused.Content.ReadAsStringAsync().ConfigureAwait(false)).RootElement;
                 Assert.Equal(SharedSheetCode + ".TSM.VSM", problem.GetProperty("columns").GetString());
             });
+
+    /// <summary>
+    /// The months are compared before the documents are locked. Nothing changed since: not read again. Somebody saved the first month in
+    /// between: read again under the lock, and the move refuses.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-migration-changes-approved-month")]
+    public Task The_comparison_runs_before_the_lock_and_again_only_after_a_change(bool changed)
+        => SharedMoveAsync(
+            [new(YearAnchor, SharedRow, 55m), new(November, SharedRow, 55m)], [(November, true)],
+            async (_, y, sheets) =>
+            {
+                var reads = 0;
+                using var baseApp = CreateYearApp();
+                using var app = baseApp.WithWebHostBuilder(b => b.ConfigureTestServices(services =>
+                    services.AddScoped<IDocumentVersionMigrationStore>(sp => ForwardingStore.Create(
+                        new DocumentVersionMigrationStore(sp.GetRequiredService<EcrDbContext>()),
+                        async () =>
+                        {
+                            if (++reads != 1 || !changed)
+                            {
+                                return;
+                            }
+
+                            await using var db = y.Builder.CreateContext();
+                            await db.Database.ExecuteSqlAsync($"""
+                                UPDATE cv SET cv.ValueNumeric = 7 FROM doc.CellValue cv WHERE cv.PeriodKey = {YearAnchor} AND cv.ColumnDefId = {sheets.Source.Value};
+                                UPDATE r SET r.ModifiedAt = SYSUTCDATETIME() FROM doc.TableRow r
+                                JOIN   doc.TableInstance ti ON ti.PeriodKey = r.PeriodKey AND ti.Id = r.TableInstanceId
+                                WHERE  ti.PeriodKey = {YearAnchor} AND ti.TableDefId = {sheets.Source.Table};
+                                """).ConfigureAwait(false);
+                        }))));
+                using var client = await SignedInAsync(app, y.UserName, baseApp).ConfigureAwait(false);
+
+                using var response = await PostYearAsync(client, y, dryRun: false).ConfigureAwait(false);
+
+                var text = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+                Assert.True(response.StatusCode == (changed ? HttpStatusCode.Conflict : HttpStatusCode.OK), $"{response.StatusCode}: {text}");
+                Assert.Equal(changed ? 2 : 1, reads);
+            });
+
+    /// <summary>What the mark of the content must see: every write of a cell touches its row, an approval and a manual value have their own.</summary>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-migration-changes-approved-month")]
+    public Task The_mark_of_the_content_sees_every_change()
+        => SharedMoveAsync(
+            [new(YearAnchor, SharedRow, 55m), new(November, SharedRow, 55m)], [],
+            async (_, y, sheets) =>
+            {
+                await using var db = y.Builder.CreateContext();
+                var store = new DocumentVersionMigrationStore(db);
+                var states = new List<string?> { await StateAsync().ConfigureAwait(false) };
+                Assert.Equal(states[0], await StateAsync().ConfigureAwait(false));
+
+                await db.TableRows.Where(r => r.PeriodKeyValue == November && r.RowKeyValue == SharedRow)
+                    .ExecuteUpdateAsync(u => u.SetProperty(r => r.ModifiedAt, DateTime.UtcNow)).ConfigureAwait(false);
+                states.Add(await StateAsync().ConfigureAwait(false));
+                db.ApprovalStates.Add(StateOf(y, sheets.Source.Sheet, November, approved: false));
+                await db.SaveChangesAsync().ConfigureAwait(false);
+                states.Add(await StateAsync().ConfigureAwait(false));
+                await db.ApprovalStates.Where(a => a.DocumentId == y.Doc.DocumentId && a.PeriodKey == November)
+                    .ExecuteUpdateAsync(u => u.SetProperty(a => a.RejectedReason, "changed")).ConfigureAwait(false);
+                states.Add(await StateAsync().ConfigureAwait(false));
+                await db.CellFormulaOverrides.Where(o => o.PeriodKeyValue == 209909).ExecuteDeleteAsync().ConfigureAwait(false);
+                states.Add(await StateAsync().ConfigureAwait(false));
+
+                Assert.DoesNotContain(null, states);
+                Assert.Equal(states.Count, states.Distinct(StringComparer.Ordinal).Count());
+
+                Task<string?> StateAsync() => store.ReadContentStateAsync(y.Doc.ProjectId, CancellationToken.None);
+            });
+
+    /// <summary>The real store; the test acts after each reading of the first month.</summary>
+    public class ForwardingStore : DispatchProxy
+    {
+        private IDocumentVersionMigrationStore _inner = null!;
+        private Func<Task> _afterFill = null!;
+
+        internal static IDocumentVersionMigrationStore Create(IDocumentVersionMigrationStore inner, Func<Task> afterFill)
+        {
+            var proxy = Create<IDocumentVersionMigrationStore, ForwardingStore>();
+            var store = (ForwardingStore)(object)proxy;
+            (store._inner, store._afterFill) = (inner, afterFill);
+            return proxy;
+        }
+
+        protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
+        {
+            object? result;
+            try
+            {
+                result = targetMethod!.Invoke(_inner, args);
+            }
+            catch (TargetInvocationException ex) when (ex.InnerException is { } inner)
+            {
+                System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(inner);
+                throw;
+            }
+
+            return result is Task<VersionMigrationAnchorFill> fill ? AfterAsync(fill) : result;
+        }
+
+        private async Task<VersionMigrationAnchorFill> AfterAsync(Task<VersionMigrationAnchorFill> fill)
+        {
+            var answer = await fill.ConfigureAwait(false);
+            await _afterFill().ConfigureAwait(false);
+            return answer;
+        }
+    }
 
     /// <summary>SHM with FSM, SHR with BSR that reads FSM; the numbers of SHR are equal in both months; only SHR is approved.</summary>
     private Task ReaderMoveAsync(SharedCell[] cells, (string Before, string After) formulas, bool refused)
