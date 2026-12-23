@@ -841,7 +841,7 @@ public sealed partial class RowWindowFetchJob(
         /// <summary>Чинний запис провенансу комірки ДО цього прогону; <c>null</c> — не підтягували.</summary>
         public RowWindowValue? Previous { get; set; }
 
-        /// <summary>The value was not written because a submitted or approved month shows the cell.</summary>
+        /// <summary>The value was not written because an approved month shows the cell.</summary>
         public ApprovedMonthSkip? Waiting { get; set; }
 
         public RowWindowValueStatus Status { get; private set; } = fold?.Status ?? RowWindowValueStatus.InvalidWindow;

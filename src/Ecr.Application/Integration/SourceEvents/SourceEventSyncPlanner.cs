@@ -28,7 +28,7 @@ public enum SourceEventAction
     KeepAsIs,
 
     /// <summary>
-    /// D-464: період відкритий, але аркуш таблиці поданий чи затверджений — запис пропущено (патчер однаково відмовив
+    /// D-464: період відкритий, але аркуш таблиці затверджений — запис пропущено (патчер однаково відмовив
     /// би), зв'язок не змінюється. Подія дійде після повернення / відкликання / перевідкриття аркуша (негайний синк).
     /// </summary>
     SheetLocked,
@@ -39,7 +39,7 @@ public enum SourceEventAction
 /// <param name="State">Стан періоду.</param>
 /// <param name="TableInstanceId">Екземпляр таблиці мапінгу в цьому періоді; <c>null</c> — його ще немає.</param>
 /// <param name="SheetLocked">
-/// D-464: аркуш таблиці мапінгу в цьому періоді поданий чи затверджений — запис рядків заборонено до повернення.
+/// D-464: аркуш таблиці мапінгу в цьому періоді затверджений — запис рядків заборонено до повернення.
 /// </param>
 public sealed record SourceEventPeriodTarget(int PeriodKey, PeriodState State, long? TableInstanceId, bool SheetLocked = false);
 
@@ -174,7 +174,7 @@ public sealed record SourceEventSyncPlan(
 /// (<c>Truncated = false</c>, без <c>ErrorCode</c>): усічене читання не доводить зникнення.</item>
 /// <item>Закритий період — нуль записів; рядок прив'язаної події, чий початок переїхав в інший період,
 /// не переноситься.</item>
-/// <item>D-464: поданий чи затверджений аркуш періоду — нуль записів (<see cref="SourceEventAction.SheetLocked"/>),
+/// <item>D-464: затверджений аркуш періоду — нуль записів (<see cref="SourceEventAction.SheetLocked"/>),
 /// зв'язок не змінюється.</item>
 /// </list>
 /// </remarks>
@@ -481,7 +481,7 @@ public static class SourceEventSyncPlanner
             return new SourceEventPlanItem(ev, SourceEventAction.PeriodClosed, link, rowKey, target);
         }
 
-        // ⛔ D-464: поданий/затверджений аркуш — без запису (раніше кожен прогін слав патчеру кожну подію року й
+        // ⛔ D-464: затверджений аркуш — без запису (раніше кожен прогін слав патчеру кожну подію року й
         // писав по події покриття на кожну відмову). Зв'язок не чіпаємо: після повернення аркуша подія запишеться.
         return target.SheetLocked
             ? new SourceEventPlanItem(ev, SourceEventAction.SheetLocked, link, rowKey, target)

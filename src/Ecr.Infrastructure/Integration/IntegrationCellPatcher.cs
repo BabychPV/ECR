@@ -702,7 +702,7 @@ public sealed class IntegrationCellPatcher(
     /// </para>
     /// <para>
     /// fx-integration-approved-month: the second list is <c>rowKey:columnCode</c> of the columns of another month for which
-    /// the sheet is submitted or approved, with that month. A write into the sheet's own month is refused there; a write from another month
+    /// the sheet is approved, with that month. A write into the sheet's own month is refused there; a write from another month
     /// has no decision about the owner's state, so it is taken out here. Shared columns are not in it: they have their own
     /// rule (<c>WithheldAsync</c>). A version without a workflow has no such states.
     /// </para>

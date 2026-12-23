@@ -8,7 +8,7 @@ using Microsoft.Extensions.Logging;
 namespace Ecr.Infrastructure.Jobs;
 
 /// <summary>
-/// fx-permit-rows-approved-month: the rows of a permit that a submitted or approved month did not get when its table was created.
+/// fx-permit-rows-approved-month: the rows of a permit that a approved month did not get when its table was created.
 /// </summary>
 public sealed partial class MaterializationScheduler
 {

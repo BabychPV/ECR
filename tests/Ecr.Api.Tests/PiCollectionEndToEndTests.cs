@@ -576,13 +576,12 @@ public sealed class PiCollectionEndToEndTests(SqlServerFixture sql)
     }
 
     /// <summary>
-    /// ✎ D-462 (річний період, рішення власника продукту): ручний збір за РІК → комірка (сума року) → результат;
-    /// аркуш подано — виправлення й видалення з PI до комірки не доходять; аркуш відкликано — комірка наздоганяє
-    /// сирий шар за ВЕСЬ рік, перерахунок дає новий результат.
+    /// D-462 (a period of a year) and fx-submitted-sheet-source-data: a collection by hand for the YEAR fills the cell with the sum
+    /// of the year and the result follows; the sheet is submitted, and corrections and removals in PI still reach the cell at once,
+    /// without a recall.
     /// </summary>
     /// <remarks>
-    /// ⛔ МУТАЦІЯ: прибрати <c>SheetMaterializationTrigger.AfterCommitAsync</c> у <c>RecallSheetHandler</c> — після
-    /// відкликання задачі матеріалізації немає, комірка лишається 4, тест червоний.
+    /// Mutation: add <c>Submitted</c> to the states <c>SourceMonthRule</c> keeps from a source — the cell stays as submitted, red.
     /// </remarks>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage7)]

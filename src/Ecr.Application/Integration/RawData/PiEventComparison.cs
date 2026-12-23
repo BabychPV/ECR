@@ -47,7 +47,7 @@ public enum PiValueReason
     /// <summary>Періоду чи екземпляра таблиці ще немає.</summary>
     PeriodNotOpen,
 
-    /// <summary>Аркуш поданий чи затверджений — запис до повернення.</summary>
+    /// <summary>Аркуш затверджений — запис до повернення.</summary>
     SheetLocked,
 
     /// <summary>Стеля рядків таблиці.</summary>

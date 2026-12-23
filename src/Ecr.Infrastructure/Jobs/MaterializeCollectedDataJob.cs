@@ -593,7 +593,7 @@ public sealed partial class MaterializeCollectedDataJob(
         return (new IntegrationWriteResult(applied, kept, awaiting, conflicts, SkippedClosedPeriod: closed, SkippedApprovedMonth: approved), rejected);
     }
 
-    /// <summary>Відмова через поданий чи затверджений аркуш (причина відмови в подробицях — ім'я причини обробника).</summary>
+    /// <summary>Відмова через затверджений аркуш (причина відмови в подробицях — ім'я причини обробника).</summary>
     private static bool IsSheetLocked(AccessDeniedException ex)
         => ex.Details?.GetValueOrDefault("reason") is "DocumentSubmitted" or "DocumentApproved";
 
