@@ -9734,7 +9734,80 @@ export interface paths {
             };
         };
         put?: never;
-        post?: never;
+        /**
+         * The same list with a search over ALL values: `totalDistinct` and `truncated` are those of the matches. POST,
+         *     because the text may be document data: an address ends up in logs and in the browser history.
+         * @description 422 `err.ECR-REQ-0422.tableQuerySearchTooLong` - longer than `Documents:Paging:MaxSearchLength`.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Document. */
+                    documentId: number;
+                    /** @description Table instance. */
+                    tableInstanceId: number;
+                    /** @description Column code. */
+                    code: string;
+                };
+                cookie?: never;
+            };
+            /** @description Cancellation. */
+            requestBody: {
+                content: {
+                    "application/*+json": components["schemas"]["ColumnDistinctRequest"];
+                    "application/json": components["schemas"]["ColumnDistinctRequest"];
+                    "text/json": components["schemas"]["ColumnDistinctRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ColumnDistinctDto"];
+                        "text/json": components["schemas"]["ColumnDistinctDto"];
+                        "text/plain": components["schemas"]["ColumnDistinctDto"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
         delete?: never;
         options?: never;
         head?: never;
@@ -9804,6 +9877,85 @@ export interface paths {
                 };
                 /** @description Unprocessable Entity */
                 422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/documents/{documentId}/tables/{tableInstanceId}/manual-cells": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Manual values of the whole table: how many the reader sees and one step of ‹ ›. The answer has the same size for one manual
+         *     cell and for tens of thousands.
+         * @description The step goes from the place of the cell the reader stands on, so a manual value taken back or a deleted row meanwhile gives the
+         *     nearest manual cell, with the new count.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description 1 - the next manual cell, -1 - the previous one, 0 - only the count. */
+                    step?: number;
+                    /** @description Row of the cell the reader stands on; without it the step starts at the first (the last) one. */
+                    rowKey?: string;
+                    /** @description Its column. */
+                    columnCode?: string;
+                    /** @description Its number among the manual cells, from the earlier answer. */
+                    index?: number;
+                };
+                header?: never;
+                path: {
+                    /** @description Document. */
+                    documentId: number;
+                    /** @description Table instance. */
+                    tableInstanceId: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ManualCellsDto"];
+                        "text/json": components["schemas"]["ManualCellsDto"];
+                        "text/plain": components["schemas"]["ManualCellsDto"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -45006,7 +45158,7 @@ export interface components {
         /**
          * @description Set filter list of one column (`GET …/columns/{code}/distinct`, owner decision 21.12): the first
          *     int ColumnDistinctDto.Cap values by count; with bool ColumnDistinctDto.Truncated the list shows «showing N of M, refine by search»
-         *     (`grid.query.distinctTruncated`).
+         *     (`grid.query.valuesShown`).
          */
         ColumnDistinctDto: {
             /**
@@ -45016,13 +45168,18 @@ export interface components {
             cap: number;
             /**
              * Format: int32
-             * @description Distinct values in all (M).
+             * @description Distinct values in all (M); with a search - all that match it.
              */
             totalDistinct: number;
             /** @description There are more distinct values than int ColumnDistinctDto.Cap. */
             truncated: boolean;
             /** @description Values, most frequent first. */
             values: components["schemas"]["DistinctValueDto"][];
+        };
+        /** @description Search in the set filter list (`POST …/columns/{code}/distinct`): in the body, because it may be document data. */
+        ColumnDistinctRequest: {
+            /** @description Part of a value, or of the label of a lookup value, in any case; `null` or blank - no search. */
+            search: null | string;
         };
         /** @description Опис колонки для клієнта. */
         ColumnDto: {
@@ -45177,7 +45334,7 @@ export interface components {
         CompactRowsPageDto: {
             /**
              * Format: int32
-             * @description Grid position of the first row; `null` for `by-keys`.
+             * @description Grid position of the first row; for `by-keys` - only with ONE key (a jump to a row that is not loaded), otherwise `null`.
              */
             from: null | number;
             /** @description The rows and their maps. */
@@ -45245,6 +45402,11 @@ export interface components {
             /** @description Коди колонок, на які посилаються індекси в IReadOnlyList&lt;object?&gt; CompactRowDto.Cells. */
             cellColumns: string[];
             formats?: null | components["schemas"]["CompactFormatMapDto"];
+            /**
+             * @description doc-server-paging: page response only - whether ANY live row of the table has a label, also one that is not loaded: the
+             *     client lays the label column out from the first screen and the other columns never shift.
+             */
+            hasRowLabels?: null | boolean;
             /**
              * @description ✎ perf-open (all1217): лише сторінкова відповідь (`rows` чи `cursor` + `limit`) — непрозорий курсор наступної
              *     сторінки; немає — сторінка остання.
@@ -50661,6 +50823,37 @@ export interface components {
         /** @description ✎ project-window етап 7, порція 2 (P7b): чинне вікно обслуговування нічного перенесення для банера всім користувачам. */
         MaintenanceWindowView: {
             window: null | components["schemas"]["MaintenanceWindowNotice"];
+        };
+        /** @description One manual cell. */
+        ManualCellDto: {
+            /** @description Column. */
+            columnCode: string;
+            /**
+             * Format: int32
+             * @description 0-based number among the manual cells.
+             */
+            index: number;
+            /**
+             * Format: int32
+             * @description 0-based place of the row in the grid's own order: the row need not be loaded to be shown.
+             */
+            position: number;
+            /** @description Row. */
+            rowKey: string;
+        };
+        /**
+         * @description Manual cells of a table longer than one page (`GET …/tables/{id}/manual-cells`): the counter and one ‹ › step. The size does
+         *     not depend on how many there are, so the cells themselves are never sent as a list.
+         */
+        ManualCellsDto: {
+            cell: null | components["schemas"]["ManualCellDto"];
+            /**
+             * Format: int32
+             * @description Manual cells the reader sees.
+             */
+            count: number;
+            /** @description Opaque id of the set; it changes when a manual value is set or taken away. */
+            token: string;
         };
         /** @description A field matched to a column. */
         MappedColumn: {
@@ -61785,6 +61978,8 @@ export interface components {
         TableQueryResultDto: {
             /** @description «k of n» of every group row. */
             groups: components["schemas"]["GroupCountDto"][];
+            /** @description With `manualOnly`: the set of manual cells the view was made of (string ManualCellsDto.Token); otherwise `null`. */
+            manualToken?: null | string;
             /**
              * Format: int32
              * @description Shown data rows.
@@ -61797,8 +61992,20 @@ export interface components {
              * @description All data rows.
              */
             total: number;
+            /**
+             * @description Sum and addend count per summed visible column over the MATCHING data rows; a column without addends is absent, a column
+             *     the reader does not see never appears.
+             */
+            totals: {
+                [key: string]: components["schemas"]["ColumnTotalDto"];
+            };
             /** @description Opaque id of this result (cache key of the view's pages); the same order, the same token. */
             viewToken: string;
+            /**
+             * @description As in `GET …/totals`, for the rows and the totals alike: every edit with a row version at or below it is in them, none
+             *     above it is; `null` - not settled.
+             */
+            watermark: null | string;
         };
         /**
          * @description Зв'язок між таблицями версії, як його бачить редактор (`ФВ-2.12`,
@@ -62055,6 +62262,12 @@ export interface components {
         TableViewQuery: {
             /** @description Conditions, all must hold. */
             filters: components["schemas"]["QueryFilter"][];
+            /**
+             * @description Only rows with a manual value the reader sees (ManualCellIndex): the other conditions, the sort and the counts are over
+             *     those rows, as in a table of one page.
+             * @default false
+             */
+            manualOnly: boolean;
             /** @description Sort levels, first one first. */
             sort: components["schemas"]["QuerySort"][];
         };

@@ -8342,7 +8342,7 @@
         "type": "object"
       },
       "ColumnDistinctDto": {
-        "description": "Set filter list of one column (`GET …/columns/{code}/distinct`, owner decision 21.12): the first\nint ColumnDistinctDto.Cap values by count; with bool ColumnDistinctDto.Truncated the list shows «showing N of M, refine by search»\n(`grid.query.distinctTruncated`).",
+        "description": "Set filter list of one column (`GET …/columns/{code}/distinct`, owner decision 21.12): the first\nint ColumnDistinctDto.Cap values by count; with bool ColumnDistinctDto.Truncated the list shows «showing N of M, refine by search»\n(`grid.query.valuesShown`).",
         "properties": {
           "cap": {
             "description": "The cap (N), from `Documents:Paging:DistinctCap`.",
@@ -8350,7 +8350,7 @@
             "type": "integer"
           },
           "totalDistinct": {
-            "description": "Distinct values in all (M).",
+            "description": "Distinct values in all (M); with a search - all that match it.",
             "format": "int32",
             "type": "integer"
           },
@@ -8371,6 +8371,22 @@
           "truncated",
           "totalDistinct",
           "cap"
+        ],
+        "type": "object"
+      },
+      "ColumnDistinctRequest": {
+        "description": "Search in the set filter list (`POST …/columns/{code}/distinct`): in the body, because it may be document data.",
+        "properties": {
+          "search": {
+            "description": "Part of a value, or of the label of a lookup value, in any case; `null` or blank - no search.",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "search"
         ],
         "type": "object"
       },
@@ -8775,7 +8791,7 @@
         "description": "doc-server-paging (PR 1): rows of one page of a table (`GET …/rows?from&amp;count&amp;rowset`,\n`POST …/rows/by-keys`).",
         "properties": {
           "from": {
-            "description": "Grid position of the first row; `null` for `by-keys`.",
+            "description": "Grid position of the first row; for `by-keys` - only with ONE key (a jump to a row that is not loaded), otherwise `null`.",
             "format": "int32",
             "type": [
               "null",
@@ -8945,6 +8961,13 @@
                 "$ref": "#/components/schemas/CompactFormatMapDto",
                 "description": "✎ D3: частина IReadOnlyDictionary&lt;string, CellFormatDto&gt;? TableSliceDto.CellFormats групами; решта — у мапі зрізу."
               }
+            ]
+          },
+          "hasRowLabels": {
+            "description": "doc-server-paging: page response only - whether ANY live row of the table has a label, also one that is not loaded: the\nclient lays the label column out from the first screen and the other columns never shift.",
+            "type": [
+              "null",
+              "boolean"
             ]
           },
           "nextCursor": {
@@ -19949,6 +19972,67 @@
         },
         "required": [
           "window"
+        ],
+        "type": "object"
+      },
+      "ManualCellDto": {
+        "description": "One manual cell.",
+        "properties": {
+          "columnCode": {
+            "description": "Column.",
+            "type": "string"
+          },
+          "index": {
+            "description": "0-based number among the manual cells.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "position": {
+            "description": "0-based place of the row in the grid's own order: the row need not be loaded to be shown.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "rowKey": {
+            "description": "Row.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "rowKey",
+          "columnCode",
+          "position",
+          "index"
+        ],
+        "type": "object"
+      },
+      "ManualCellsDto": {
+        "description": "Manual cells of a table longer than one page (`GET …/tables/{id}/manual-cells`): the counter and one ‹ › step. The size does\nnot depend on how many there are, so the cells themselves are never sent as a list.",
+        "properties": {
+          "cell": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ManualCellDto",
+                "description": "The cell of the step; `null` - none was asked for, or there are no manual cells."
+              }
+            ]
+          },
+          "count": {
+            "description": "Manual cells the reader sees.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "token": {
+            "description": "Opaque id of the set; it changes when a manual value is set or taken away.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "count",
+          "token",
+          "cell"
         ],
         "type": "object"
       },
@@ -43771,6 +43855,13 @@
             },
             "type": "array"
           },
+          "manualToken": {
+            "description": "With `manualOnly`: the set of manual cells the view was made of (string ManualCellsDto.Token); otherwise `null`.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "matched": {
             "description": "Shown data rows.",
             "format": "int32",
@@ -43788,9 +43879,23 @@
             "format": "int32",
             "type": "integer"
           },
+          "totals": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/ColumnTotalDto"
+            },
+            "description": "Sum and addend count per summed visible column over the MATCHING data rows; a column without addends is absent, a column\nthe reader does not see never appears.",
+            "type": "object"
+          },
           "viewToken": {
             "description": "Opaque id of this result (cache key of the view's pages); the same order, the same token.",
             "type": "string"
+          },
+          "watermark": {
+            "description": "As in `GET …/totals`, for the rows and the totals alike: every edit with a row version at or below it is in them, none\nabove it is; `null` - not settled.",
+            "type": [
+              "null",
+              "string"
+            ]
           }
         },
         "required": [
@@ -43798,7 +43903,9 @@
           "matched",
           "total",
           "rowKeys",
-          "groups"
+          "groups",
+          "totals",
+          "watermark"
         ],
         "type": "object"
       },
@@ -44237,6 +44344,11 @@
               "$ref": "#/components/schemas/QueryFilter"
             },
             "type": "array"
+          },
+          "manualOnly": {
+            "default": false,
+            "description": "Only rows with a manual value the reader sees (ManualCellIndex): the other conditions, the sort and the counts are over\nthose rows, as in a table of one page.",
+            "type": "boolean"
           },
           "sort": {
             "description": "Sort levels, first one first.",
@@ -64162,6 +64274,149 @@
         "tags": [
           "TableQuery"
         ]
+      },
+      "post": {
+        "description": "422 `err.ECR-REQ-0422.tableQuerySearchTooLong` - longer than `Documents:Paging:MaxSearchLength`.",
+        "parameters": [
+          {
+            "description": "Document.",
+            "in": "path",
+            "name": "documentId",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Table instance.",
+            "in": "path",
+            "name": "tableInstanceId",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Column code.",
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/ColumnDistinctRequest"
+              }
+            },
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ColumnDistinctRequest"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ColumnDistinctRequest"
+              }
+            }
+          },
+          "description": "Cancellation.",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ColumnDistinctDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ColumnDistinctDto"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ColumnDistinctDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "The same list with a search over ALL values: `totalDistinct` and `truncated` are those of the matches. POST,\nbecause the text may be document data: an address ends up in logs and in the browser history.",
+        "tags": [
+          "TableQuery"
+        ]
       }
     },
     "/api/v1/documents/{documentId}/tables/{tableInstanceId}/compact": {
@@ -64282,6 +64537,136 @@
         "summary": "✎ perf-doc93: той самий зріз у компактній формі (CompactTableSliceDto) — для сітки документа.",
         "tags": [
           "Cells"
+        ]
+      }
+    },
+    "/api/v1/documents/{documentId}/tables/{tableInstanceId}/manual-cells": {
+      "get": {
+        "description": "The step goes from the place of the cell the reader stands on, so a manual value taken back or a deleted row meanwhile gives the\nnearest manual cell, with the new count.",
+        "parameters": [
+          {
+            "description": "Document.",
+            "in": "path",
+            "name": "documentId",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Table instance.",
+            "in": "path",
+            "name": "tableInstanceId",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "1 - the next manual cell, -1 - the previous one, 0 - only the count.",
+            "in": "query",
+            "name": "step",
+            "schema": {
+              "default": 0,
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Row of the cell the reader stands on; without it the step starts at the first (the last) one.",
+            "in": "query",
+            "name": "rowKey",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Its column.",
+            "in": "query",
+            "name": "columnCode",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Its number among the manual cells, from the earlier answer.",
+            "in": "query",
+            "name": "index",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ManualCellsDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ManualCellsDto"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ManualCellsDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        },
+        "summary": "Manual values of the whole table: how many the reader sees and one step of ‹ ›. The answer has the same size for one manual\ncell and for tens of thousands.",
+        "tags": [
+          "TableQuery"
         ]
       }
     },
