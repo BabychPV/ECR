@@ -383,6 +383,31 @@ public sealed class FormulaRecalculationDocumentPassSqlTests(SqlServerFixture sq
         Assert.Equal([Period(3)], Assert.Single(told)); // not April: it was not written
     }
 
+    /// <summary>The dependents could not be queued: the job succeeds, its numbers are written, and its summary says what to do.</summary>
+    [Fact]
+    [Trait("Finding", "fx-source-state-misses-computed-cell")]
+    public async Task A_job_whose_dependents_could_not_be_queued_succeeds_and_says_so()
+    {
+        var world = await ArrangeAsync(Chain);
+        await SetInputAsync(world, 3, 100m);
+        var before = await OutputAsync(world, 3);
+        var hook = Substitute.For<IRecalculationCompletionHook>();
+        hook.QueueingFailed.Returns(true);
+        var progress = new CapturingJobProgress();
+
+        await using (var db = world.Builder.CreateContext())
+        {
+            await Job(db, world, Substitute.For<IBackgroundJobScheduler>(), Periods(world), hook).ExecuteAsync(
+                new FormulaRecalculationRequest(world.Instance(3).InstanceId, Period(3), [Seed(world, 3)], world.Doc.DocumentId),
+                progress, CancellationToken.None);
+        }
+
+        Assert.NotEqual(before, await OutputAsync(world, 3));
+        Assert.True(JobProgressMessageCodec.TryDecode(progress.Last, out var summary));
+        Assert.Equal("jobs.dependentsNotQueued", summary.Key);
+        Assert.NotEmpty(summary.Params!["document"]);
+    }
+
     /// <summary>
     /// The write of formula numbers raises the version of the table instance of each month where a number changed, and of no other;
     /// the rows keep theirs. The same recalculation once more writes nothing and raises nothing.

@@ -104,25 +104,10 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests
     {
         const string rowKey = "TOTAL_CO2";
         var (builder, document, sources) = await SeenSourceAsync();
-        await using (var db = Sql.CreateContext())
-        {
-            var row = new RowDef(
-                sources[0].TableDefId, RowKey.Create(rowKey), 90,
-                new LocalizedText(new Dictionary<string, string> { ["en"] = rowKey }), RowKind.Item);
-            row.SetCalculationRole(RowCalculationRole.Calculated);
-            db.RowDefs.Add(row);
-            await db.SaveChangesAsync();
-            await db.Database.ExecuteSqlAsync(
-                $"UPDATE calc.CalculationResult SET SourceRowKey = {rowKey} WHERE DocumentId = {sources[0].DocumentId} AND PeriodKey = 202603");
-        }
-
+        await SourceRunAsync(sources[0], 1.5m, SeenSource.AddMinutes(-1), rowKey);
         var seen = await PressAsync(builder, document, screen: 202601, SeenSource.AddMinutes(1), full: true);
         Assert.Equal(Months, seen.Steps);
-        await using (var db = Sql.CreateContext())
-        {
-            await db.Database.ExecuteSqlAsync(
-                $"UPDATE calc.CalculationResult SET Value = 77 WHERE DocumentId = {sources[0].DocumentId} AND PeriodKey = 202603 AND SourceRowKey = {rowKey}");
-        }
+        await SourceRunAsync(sources[0], 77m, SeenSource.AddMinutes(2), rowKey);
 
         var run = await PressAsync(builder, document, screen: 202601, SeenSource.AddMinutes(5));
 
@@ -185,6 +170,35 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests
         var run = await PressAsync(builder, document, screen: 202601, SeenSource.AddMinutes(5));
 
         Assert.Equal([202601, 202603], run.Steps);
+    }
+
+    /// <summary>
+    /// Year layout: a formula number in a column that is not a month belongs to the whole year, so every month of the consumer is
+    /// calculated again, once.
+    /// </summary>
+    [Fact]
+    [Trait("Finding", Finding)]
+    public async Task A_recalculated_formula_cell_of_the_year_wakes_every_month_once()
+    {
+        var (builder, document, source) = await SeenFormulaSourceAsync();
+        int column;
+        await using (var db = Sql.CreateContext())
+        {
+            var total = new ColumnDef(
+                source.TableDefId, EcrCode.Create($"TOT_{Guid.NewGuid().ToString("N")[..8]}"),
+                new LocalizedText(new Dictionary<string, string> { ["en"] = "total" }), 95, CellDataType.Formula);
+            db.ColumnDefs.Add(total);
+            await db.SaveChangesAsync();
+            column = total.Id;
+        }
+
+        await WriteFormulaNumberAsync(source, 42m, SeenSource.AddMinutes(1), column);
+
+        var first = await PressAsync(builder, document, screen: 202601, SeenSource.AddMinutes(5));
+        var second = await PressAsync(builder, document, screen: 202601, SeenSource.AddMinutes(10));
+
+        Assert.Equal(Months, first.Steps);
+        Assert.Equal([202601], second.Steps);
     }
 
     /// <summary>A formula number in a sheet COPY of the source is not read by the consumer and does not wake it.</summary>
@@ -256,9 +270,9 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests
     }
 
     /// <summary>A calculated number of the source's March, written as the recalculation of formulas writes it.</summary>
-    private async Task WriteFormulaNumberAsync(TestDocument source, decimal value, DateTime at)
+    private async Task WriteFormulaNumberAsync(TestDocument source, decimal value, DateTime at, int? columnDefId = null)
     {
-        var column = source.MonthColumnDefIds[2];
+        var column = columnDefId ?? source.MonthColumnDefIds[2];
         await using (var db = Sql.CreateContext())
         {
             await new NormalizedCellStore(db, new ArchiveAwareCellReader(db)).ApplyAsync(

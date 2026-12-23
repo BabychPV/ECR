@@ -113,6 +113,28 @@ public sealed class SourceDocumentChangeHookTests(SqlServerFixture sql) : DbJobQ
         Assert.Equal(1, queued);
     }
 
+    /// <summary>The queue stays down: the hook gives up after its repeats, does not throw, and says so to the job.</summary>
+    [Fact]
+    [Trait("Finding", "fx-source-state-misses-computed-cell")]
+    public async Task A_queueing_that_keeps_failing_is_reported_not_thrown()
+    {
+        var world = new SourceDependencyWorld(Sql);
+        var (registryId, _) = world.Link();
+        var source = await world.DocumentAsync([Month]);
+        await world.BindingAsync(source.TemplateId, registryId);
+        var jobs = Substitute.For<IBackgroundJobScheduler>();
+        jobs.EnqueueCoalescedAsync<IRegistryImpactRecalculationJob>(
+                Arg.Any<string>(), Arg.Any<object?>(), Arg.Any<CancellationToken>(), Arg.Any<int?>())
+            .Returns<Task<string>>(_ => throw new InvalidOperationException("queue is down"));
+        await using var host = NewHost();
+        var hook = new SourceDocumentChangeHook(host.Db, jobs);
+
+        await hook.OnSucceededAsync(
+            new Dictionary<long, int[]> { [source.DocumentId] = [SourceDependencyWorld.Period(Month)] }, 0, CancellationToken.None);
+
+        Assert.True(hook.QueueingFailed);
+    }
+
     /// <summary>
     /// A source job that is postponed twice and then succeeds announces its month three times; one job waits in the queue.
     /// </summary>
