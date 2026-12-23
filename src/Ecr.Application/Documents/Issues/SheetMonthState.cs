@@ -354,6 +354,8 @@ public sealed class SheetMonthState(IMethodologyStore methodologies, DocumentSta
         Workflow.SourceCascadePendingCheck.PublishSourceFailingMessageKey,
         Workflow.SourceCascadePendingCheck.PublishSourceFailingHiddenMessageKey,
         Workflow.SourceCascadePendingCheck.PublishNotPreparedMessageKey,
+        Workflow.SourceCascadePendingCheck.QueueFailingMessageKey,
+        Workflow.SourceCascadePendingCheck.QueueSourceFailingMessageKey,
     };
 
     /// <summary>Чи це тимчасові ворота подання (<see cref="TransientGateKeys"/>).</summary>
@@ -368,8 +370,8 @@ public sealed class SheetMonthState(IMethodologyStore methodologies, DocumentSta
     /// The transient gates that end by themselves in seconds or minutes (a recalculation or a source cascade is running): left out
     /// of the stored validation counts, because nothing recounts those when the job ends. The other <see cref="TransientGateKeys"/>
     /// (source month not approved, no source document) last until a person acts, often for weeks, so they are counted: otherwise the
-    /// document list shows 0 errors while Issues shows one and submit refuses. A publish whose recalculation cannot be started, and any
-    /// other recalculation that waits over the limit, are counted too: that may last for hours.
+    /// document list shows 0 errors while Issues shows one and submit refuses. A recalculation that cannot be started, and one
+    /// that cannot be read, are counted too: that may last for hours.
     /// </summary>
     public static readonly IReadOnlySet<string> ShortLivedGateKeys = new HashSet<string>(StringComparer.Ordinal)
     {

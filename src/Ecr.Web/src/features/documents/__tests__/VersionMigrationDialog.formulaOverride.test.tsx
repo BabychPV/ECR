@@ -133,6 +133,12 @@ describe('VersionMigrationDialog: ручні значення замість ф�
     expect(document.querySelector('[data-migrate-locked-overrides]')).toBeNull();
   });
 
+  it('months-by-data: the note and the conflict have their own texts', () => {
+    expect(itemKindText('TakenByCode')).toBe('⟦documents.migrateKindTakenByCode⟧');
+    expect(itemKindText('MonthLinkConflict')).toBe('⟦documents.migrateKindMonthLinkConflict⟧');
+    expect(refusalText('monthLinkConflict')).toBe('⟦documents.migrateRefusalMonthLinkConflict⟧');
+  });
+
   it('V-7: refusalText знає причину lockedOverridesLost', () => {
     // ⛔ Мутація: приберіть `case 'lockedOverridesLost'` — у діалозі буде сирий код причини замість тексту.
     expect(refusalText('lockedOverridesLost')).toBe('⟦documents.migrateRefusalLockedOverrides⟧');

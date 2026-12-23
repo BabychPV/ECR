@@ -25,17 +25,11 @@ public static class SourceCascadePendingCheck
     /// </summary>
     public const string OwnRecalculationMessageKey = "err.ECR-SUB-4221.ownRecalculationPending";
 
-    /// <summary>Catalog key: the recalculation is stored but not queued yet, the system does it by itself (<see cref="CascadePendingReason.NotQueued"/>).</summary>
+    /// <summary>Catalog key: a stored recalculation of the project cannot be read (<see cref="CascadePendingReason.NotQueued"/>).</summary>
     public const string NotQueuedMessageKey = "err.ECR-SUB-4221.recalculationNotQueued";
 
-    /// <summary>Catalog key: the same without a time limit; recalculating the whole document is the way out.</summary>
-    public const string RecalculateMessageKey = "err.ECR-SUB-4221.recalculationNotQueuedRecalculate";
-
-    /// <summary>Catalog key: the same without a time limit, for a source document; there is nothing to press here.</summary>
-    public const string SourceNotQueuedMessageKey = "err.ECR-SUB-4221.recalculationNotQueuedSource";
-
     /// <summary>
-    /// Catalog key of a WARNING, not of a refusal: the recalculation has not been queued for longer than the limit
+    /// Catalog key of a WARNING, not of a refusal: that recalculation is older than the limit
     /// (<see cref="CascadePendingReason.NotQueuedOverdue"/>).
     /// </summary>
     public const string OverdueMessageKey = "err.ECR-SUB-4221.recalculationOverdue";
@@ -57,6 +51,12 @@ public static class SourceCascadePendingCheck
 
     /// <summary>The publish could not even be divided into documents: a recalculation by hand does not help.</summary>
     public const string PublishNotPreparedMessageKey = "err.ECR-SUB-4221.publishNotPrepared";
+
+    /// <summary>The recalculation of the document after a change of its project cannot be queued.</summary>
+    public const string QueueFailingMessageKey = "err.ECR-SUB-4221.queueFailing";
+
+    /// <summary>The same for a recalculation after a change of a source document.</summary>
+    public const string QueueSourceFailingMessageKey = "err.ECR-SUB-4221.queueSourceFailing";
 
     /// <summary>All texts about a published methodology.</summary>
     public static IReadOnlyList<string> PublishMessageKeys { get; } =
@@ -168,17 +168,13 @@ public static class SourceCascadePendingCheck
                 ErrorCodes.SubmitBlocked,
                 string.Create(
                     CultureInfo.InvariantCulture,
-                    $"Refused: the recalculation of period {periodKey} of document {documentId} is stored but not queued yet."),
+                    $"Refused: a stored recalculation of the project of document {documentId} cannot be read (intent {waiting?.IntentId})."),
                 new Dictionary<string, object?>
                 {
-                    ["messageKey"] = waiting switch
-                    {
-                        { HeldMinutes: null, OfSource: true } => SourceNotQueuedMessageKey,
-                        { HeldMinutes: null } => RecalculateMessageKey,
-                        _ => NotQueuedMessageKey,
-                    },
+                    ["messageKey"] = NotQueuedMessageKey,
                     ["periodKey"] = periodKey.ToString(CultureInfo.InvariantCulture),
                     ["minutes"] = Math.Max(1, waiting?.HeldMinutes ?? 1).ToString(CultureInfo.InvariantCulture),
+                    ["intentId"] = waiting?.IntentId.ToString(CultureInfo.InvariantCulture),
                 });
         }
 
@@ -189,6 +185,24 @@ public static class SourceCascadePendingCheck
         }
 
         var own = reason == CascadePendingReason.OwnRecalculation;
+        if (await gate.GetQueueHoldAsync(documentId, periodKey, ct).ConfigureAwait(false) is { } failing)
+        {
+            return new BusinessRuleException(
+                ErrorCodes.SubmitBlocked,
+                string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"{action}: period {periodKey} of document {documentId} waits for a recalculation that could not be queued (intent {failing.IntentId}, failed attempts: {failing.FailedAttempts})."),
+                new Dictionary<string, object?>
+                {
+                    ["messageKey"] = own ? QueueFailingMessageKey : QueueSourceFailingMessageKey,
+                    ["periodKey"] = periodKey.ToString(CultureInfo.InvariantCulture),
+                    ["attempts"] = failing.FailedAttempts.ToString(CultureInfo.InvariantCulture),
+                    ["minutes"] = failing.RetryInMinutes.ToString(CultureInfo.InvariantCulture),
+                    ["nextAttemptAt"] = failing.NextAttemptAt.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture),
+                    ["intentId"] = failing.IntentId.ToString(CultureInfo.InvariantCulture),
+                });
+        }
+
         var message = own
             ? string.Create(
                 CultureInfo.InvariantCulture,
@@ -207,8 +221,8 @@ public static class SourceCascadePendingCheck
     }
 
     /// <summary>
-    /// The warning of "Validate" after <see cref="FindAsync"/> found no refusal: a stored recalculation waits longer than it may hold
-    /// the month, so nothing stops the submission although the numbers may be old.
+    /// The warning of "Validate" after <see cref="FindAsync"/> found no refusal: a stored recalculation that cannot be read is older than it
+    /// may hold the month, so nothing stops the submission although the numbers may be old.
     /// </summary>
     /// <param name="gate">The gate; <c>null</c> - no check.</param>
     /// <param name="documentId">Document.</param>
@@ -227,7 +241,7 @@ public static class SourceCascadePendingCheck
         return new Validation.ValidationMessage(
             Domain.Enums.ValidationSeverity.Warning,
             ErrorCodes.SubmitBlocked,
-            "The recalculation of this document is stored and still waits to be queued; the numbers may be out of date.",
+            "A stored recalculation of this project cannot be read; the numbers of this document may be out of date.",
             TableDefId: 0,
             RowKey: null,
             ColumnCode: null,
@@ -237,6 +251,7 @@ public static class SourceCascadePendingCheck
             {
                 ["periodKey"] = periodKey.ToString(CultureInfo.InvariantCulture),
                 ["minutes"] = waiting.WaitingMinutes.ToString(CultureInfo.InvariantCulture),
+                ["intentId"] = waiting.IntentId.ToString(CultureInfo.InvariantCulture),
             });
     }
 

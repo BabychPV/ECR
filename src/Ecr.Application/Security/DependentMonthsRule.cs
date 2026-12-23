@@ -1,6 +1,8 @@
 using System.Globalization;
 using Ecr.Application.Errors;
+using Ecr.Application.Localization;
 using Ecr.Domain.Enums;
+using Ecr.Domain.ValueObjects;
 
 namespace Ecr.Application.Security;
 
@@ -74,6 +76,20 @@ public static class DependentMonthsRule
             .GroupBy(m => m.Sheet, StringComparer.Ordinal)
             .OrderBy(g => g.Key, StringComparer.Ordinal)
             .Select(g => $"{g.Key}: {Permits.Validity.PermitMonthCoverage.DescribePeriods(g.Select(m => m.Period))}"));
+
+    /// <summary>The same text with the names of the sheets, in every language they have; a sheet without a name is called by its code.</summary>
+    /// <param name="months">Sheet code and period key, in any order.</param>
+    /// <param name="names">Names of the sheets by code. ⛔ Only of sheets the person may see.</param>
+    public static LocalizedText Describe(
+        IReadOnlyCollection<(string Sheet, int Period)> months, IReadOnlyDictionary<string, LocalizedText> names)
+    {
+        ArgumentNullException.ThrowIfNull(months);
+        ArgumentNullException.ThrowIfNull(names);
+
+        return MessageNames.Compose(
+            months.Select(m => names.GetValueOrDefault(m.Sheet)),
+            language => Describe(months.Select(m => (MessageNames.Text(names.GetValueOrDefault(m.Sheet), language, m.Sheet), m.Period))));
+    }
 
     /// <summary>
     /// Рішення з урахуванням правила: дозвіл на стовпець із залежними розрахунками стає відмовою

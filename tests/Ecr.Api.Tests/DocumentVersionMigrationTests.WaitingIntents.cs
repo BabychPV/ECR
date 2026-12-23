@@ -95,14 +95,13 @@ public sealed partial class DocumentVersionMigrationTests
     }
 
     /// <summary>
-    /// There is no job yet, only the stored intent (the queue failed): submit and approve are refused as for a job. Dispatched, or
-    /// older than the limit, it holds nothing.
+    /// There is no job yet, only the stored intent (the queue failed): submit and approve are refused as for a job, however old it is.
+    /// Dispatched, it holds nothing. One that cannot be read holds only up to the limit; after that "Validate" warns.
     /// </summary>
     /// <param name="kind">Kind of the intent.</param>
     [Theory]
     [InlineData(RecalcIntents.MigrationRecalc)]
     [InlineData(RecalcIntents.DocumentPeriods)]
-    [InlineData(RecalcIntents.OpenedPeriod)]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Card", "integ-recalc-self-heal")]
@@ -119,7 +118,7 @@ public sealed partial class DocumentVersionMigrationTests
         {
             foreach (var action in new[] { "submit", "approve" })
             {
-                await StoreIntentAsync(intent, DateTime.UtcNow).ConfigureAwait(true);
+                await StoreIntentAsync(intent, DateTime.UtcNow.AddDays(-1)).ConfigureAwait(true);
                 Assert.True(await HeldAsync(app, s.Doc.DocumentId, month).ConfigureAwait(true));
                 using (var refused = await SheetActionAsync(client, s, action).ConfigureAwait(true))
                 {
@@ -129,6 +128,11 @@ public sealed partial class DocumentVersionMigrationTests
                 await EndIntentsAsync(intent).ConfigureAwait(true);
                 await AssertPassesAsync(client, s, action, app).ConfigureAwait(true);
             }
+
+            intent = IntentOf(RecalcIntents.DocumentPeriods, s.Doc.ProjectId, s.Doc.DocumentId, month) with { PayloadJson = "not json" };
+            await StoreIntentAsync(intent, DateTime.UtcNow).ConfigureAwait(true);
+            Assert.True(await HeldAsync(app, s.Doc.DocumentId, month).ConfigureAwait(true));
+            await EndIntentsAsync(intent).ConfigureAwait(true);
 
             await StoreIntentAsync(intent, DateTime.UtcNow.AddHours(-1)).ConfigureAwait(true);
             Assert.False(await HeldAsync(app, s.Doc.DocumentId, month).ConfigureAwait(true));
@@ -162,8 +166,6 @@ public sealed partial class DocumentVersionMigrationTests
         [
             IntentOf(RecalcIntents.DocumentPeriods, project, document + 1_000_000, month),
             IntentOf(RecalcIntents.DocumentPeriods, project, document, month + 100),
-            IntentOf(RecalcIntents.OpenedPeriod, project, document, month + 100),
-            IntentOf(RecalcIntents.OpenedPeriod, otherProject, document, month),
             IntentOf(RecalcIntents.MigrationRecalc, otherProject, document, month),
         ];
         using var app = QueueHost(database: true);
@@ -241,7 +243,6 @@ public sealed partial class DocumentVersionMigrationTests
         => kind switch
         {
             RecalcIntents.MigrationRecalc => RecalcIntents.ForMigration(projectId, 1, DateTime.UtcNow),
-            RecalcIntents.OpenedPeriod => RecalcIntents.ForOpenedPeriods(projectId, [periodKey]),
             _ => RecalcIntents.ForDocumentPeriods(projectId, [new CalculationTarget(documentId, new PeriodKey(periodKey))])!,
         };
 

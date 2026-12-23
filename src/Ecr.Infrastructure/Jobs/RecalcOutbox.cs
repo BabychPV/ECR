@@ -70,8 +70,6 @@ public sealed partial class RecalcOutbox(
     private static readonly TimeSpan[] Backoff =
         [TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(30), TimeSpan.FromMinutes(2), TimeSpan.FromMinutes(10)];
 
-    // The same work is already waiting: the row keeps its place (CreatedAt) and remembers the moment of this change, so submit waits
-    // for it as long as for a new one (SourceCascadePendingGate). The key is the same, so the rest of the payload is the same too.
     private const string AddSql = """
         DECLARE @id bigint = (SELECT TOP (1) Id FROM itg.RecalcOutbox WITH (UPDLOCK, HOLDLOCK)
                               WHERE Kind = @kind AND DedupKey = @key AND DispatchedAt IS NULL AND ClaimedUntil IS NULL);
@@ -81,9 +79,6 @@ public sealed partial class RecalcOutbox(
             VALUES (@kind, @key, @payload, @now, @available, 0);
             SET @id = CAST(SCOPE_IDENTITY() AS bigint);
         END
-        ELSE
-            UPDATE itg.RecalcOutbox SET PayloadJson = JSON_MODIFY(PayloadJson, '$.changedAt', CONVERT(nvarchar(30), @now, 126))
-             WHERE Id = @id AND ISJSON(PayloadJson) = 1;
         SELECT @id AS Value;
         """;
 

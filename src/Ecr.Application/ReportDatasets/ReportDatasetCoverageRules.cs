@@ -13,7 +13,19 @@ public sealed record DatasetTableKey(string TemplateCode, string SheetCode, stri
 /// <summary>Колонка таблиці в одній версії шаблону.</summary>
 /// <param name="Code">Код колонки.</param>
 /// <param name="DataType">Тип даних.</param>
-public sealed record TemplateTableColumn(string Code, CellDataType DataType);
+/// <param name="Month">Month the column is bound to; <c>null</c> - not a month column.</param>
+public sealed record TemplateTableColumn(string Code, CellDataType DataType, byte? Month = null)
+{
+    /// <summary>
+    /// Name under which a "month is a row" view gives the values of this month column; <c>null</c> - it gives the column as it is.
+    /// </summary>
+    /// <remarks>
+    /// ⚠ The rule of <c>rpt.usp_GenerateMonthView</c>, not of the calculation: the month is the binding of the column, the name is in its
+    /// usual code, and links (<c>cfg.MonthInputAlias</c>) are not asked, because the view does not ask them. When the view does, this
+    /// is the one place to change: a warning must say what the view really gives.
+    /// </remarks>
+    public string? MonthFamily => Month is { } month ? Domain.Services.MonthColumnCodes.Default.NameOf(Code, month) : null;
+}
 
 /// <summary>Таблиця в одній версії шаблону.</summary>
 /// <param name="TemplateVersionId">Версія шаблону.</param>
@@ -308,12 +320,9 @@ public static class ReportDatasetCoverageRules
     private static bool Has(TemplateTableVersion version, string code, IReadOnlyList<DatasetColumnRename> renames)
         => version.Columns.Any(c => Same(c.Code, code) || ReportDatasetAutoMapper.Linked(code, c.Code, renames));
 
-    /// <summary>Чи має версія місячну родину <c>&lt;код&gt;_M01..&lt;код&gt;_M12</c> (хоч одну колонку).</summary>
+    /// <summary>Whether a "month is a row" view gives the name from month columns of the version (at least one).</summary>
     private static bool HasMonthFamily(TemplateTableVersion version, string code)
-        => version.Columns.Any(c => c.Code.Length == code.Length + 4
-            && c.Code.StartsWith(code, StringComparison.OrdinalIgnoreCase)
-            && c.Code[code.Length] == '_' && c.Code[code.Length + 1] is 'M' or 'm'
-            && int.TryParse(c.Code.AsSpan(code.Length + 2), NumberStyles.None, CultureInfo.InvariantCulture, out var m) && m is >= 1 and <= 12);
+        => version.Columns.Any(c => c.MonthFamily is { } family && Same(family, code));
 
     /// <summary>Родина типу; <c>null</c> — тип значення з типу колонки не видно (формула, одиниця).</summary>
     private static string? Family(CellDataType type) => type switch

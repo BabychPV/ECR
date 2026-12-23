@@ -81,6 +81,32 @@ public sealed class EcrConfigurationValidationTests(SqlServerFixture sql)
         Assert.Empty(EcrConfigurationValidation.Validate(Config((key, "1"))));
     }
 
+    /// <summary>
+    /// The overdue limits of the nightly cards: 1 to 720 hours. A larger one warned nobody, and one above the range of a time span made
+    /// <c>/health/ready</c> answer 503 and dropped the catch-up of all nightly jobs.
+    /// </summary>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait("Card", "pc3-perf-consistency-orphans")]
+    [InlineData("Jobs:ConsistencyCheck:OverdueAfterHours")]
+    [InlineData("Calculations:SupersededPurge:NotDeletingAfterHours")]
+    public void Overdue_limit_outside_the_allowed_hours_stops_the_start(string key)
+    {
+        foreach (var value in new[] { "0", "721", "300000000", "two days" })
+        {
+            var problem = Assert.Single(EcrConfigurationValidation.Validate(Config((key, value))));
+            Assert.StartsWith(key + " = «" + value + "»", problem, StringComparison.Ordinal);
+        }
+
+        Assert.Empty(EcrConfigurationValidation.Validate(Config((key, "1"))));
+        Assert.Empty(EcrConfigurationValidation.Validate(Config((key, "720"))));
+
+        // A value that got past the start (a live reload) does not break the page or the catch-up.
+        var purge = Ecr.Infrastructure.Persistence.SupersededPurgeOptions.Read(
+            Config(("Calculations:SupersededPurge:NotDeletingAfterHours", "300000000")));
+        Assert.Equal(TimeSpan.FromHours(720), purge.NotDeletingAfter);
+    }
+
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage7)]
     [Trait("Requirement", "ent6-S4")]

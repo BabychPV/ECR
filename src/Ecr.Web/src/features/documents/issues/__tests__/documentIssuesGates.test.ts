@@ -104,8 +104,11 @@ describe('AC-0: ворота документа — свій вид, ціль і
     expect(gateOf(gate(GateKeys.sourceMonth, { tableDefId: 1 }))).toBeNull();
   });
 
-  it('a publish that keeps failing does not pass by itself: it is an item with the text of the server', () => {
-    for (const key of ['publishFailing', 'publishFailingNoRight', 'publishSourceFailing', 'publishSourceFailingHidden', 'publishNotPrepared']) {
+  it('a recalculation that cannot be queued does not pass by itself: it is an item with the text of the server', () => {
+    for (const key of [
+      'publishFailing', 'publishFailingNoRight', 'publishSourceFailing', 'publishSourceFailingHidden', 'publishNotPrepared',
+      'queueFailing', 'queueSourceFailing',
+    ]) {
       const messageKey = `err.ECR-SUB-4221.${key}`;
       const { items, calcState } = buildDocumentIssues(sources({ messages: [gate(messageKey)] }));
 
