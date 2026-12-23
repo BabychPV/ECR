@@ -197,7 +197,7 @@ Close the panel with the cross in its top right corner.
 
 - Selecting “Calculated with issues …” shows the calculation state: when it ran, which months are not recalculated (approved, closed, not open yet) and what started the recalculation (“automatic after your edits”, “scheduled”, “after a source document changed”). If it failed, there is a “Retry” button.
 
-![The calculation state](img/user/calc-status-popover.webp)
+Picture follows: The calculation state.
 
 ## 4.20. Working with the table: hints and helper windows
 
