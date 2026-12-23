@@ -145,6 +145,55 @@ async function cutPieces(root: Locator): Promise<string[]> {
   });
 }
 
+/**
+ * fx-message-bar-covers-inspector: what stands under the message bar, after the person has scrolled to it: every value and button of the
+ * panel, the end of the table card and the last item of the menu. Also a line that starts with a comma, and «Row Row 1».
+ */
+async function covered(page: Page, panel: Locator): Promise<string[]> {
+  const found: string[] = [];
+  const bar = page.getByTestId('document-notice-line');
+  if ((await bar.getAttribute('data-floating')) !== 'true') return ['the message bar is not there: nothing is measured'];
+  const under = async (target: Locator, name: string): Promise<void> => {
+    await target.evaluate((element) => element.scrollIntoView({ block: 'end' }));
+    const a = await target.boundingBox();
+    const b = await bar.boundingBox();
+    if (a === null || b === null) return void found.push(`${name}: not on the screen`);
+    if (Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x) > 1 && Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y) > 1) {
+      found.push(`${name}: under the message bar (bottom ${(a.y + a.height).toFixed(0)}, bar from ${b.y.toFixed(0)})`);
+    }
+    if (a.y + a.height > (page.viewportSize()?.height ?? 0) + 1) found.push(`${name}: cannot be scrolled into the window`);
+  };
+  await under(panel.locator('[data-conflict-cell]').last(), 'last value');
+  await under(panel.getByTestId('grid-conflict-keep'), '«Keep mine»');
+  await under(panel.getByTestId('grid-conflict-discard'), '«Discard mine»');
+  await under(page.getByTestId('grid-status-bar').first(), 'status line under the table');
+  await under(page.locator('nav').locator('button:visible, a:visible').last(), 'last item of the menu');
+  found.push(
+    ...(await panel.evaluate((element) => {
+      const problems: string[] = [];
+      for (const item of Array.from(element.querySelectorAll('[data-conflict-cell]'))) {
+        const text = (item as HTMLElement).innerText;
+        if (/^(Row Row|Строка Строка|Жол Жол)/.test(text)) problems.push(`the word is said twice: ${text.slice(0, 20)}`);
+        const walker = document.createTreeWalker(item, NodeFilter.SHOW_TEXT);
+        for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
+          const own = node.textContent ?? '';
+          const at = own.search(/\S/);
+          if (at < 0 || !/[,.;]/.test(own.charAt(at))) continue;
+          const range = document.createRange();
+          range.setStart(node, at);
+          range.setEnd(node, at + 1);
+          const mark = range.getBoundingClientRect();
+          if (mark.left - item.getBoundingClientRect().left < 4) problems.push(`a line starts with «${own.charAt(at)}»`);
+        }
+      }
+
+      return problems;
+    })),
+  );
+
+  return found;
+}
+
 test('conflictValues: every kind of value is readable whole in the conflict panel - en/ru/kz × 1366/1600', async ({ page: admin, browser }) => {
   await signIn(admin);
   const world = await arrange(admin.request);
@@ -179,6 +228,7 @@ test('conflictValues: every kind of value is readable whole in the conflict pane
         const name = `${language}-${String(width)}`;
         await page.screenshot({ path: `${Shots}/${name}.png` });
         cut.push(...(await cutPieces(panel)).map((piece) => `${name} ${piece}`));
+        cut.push(...(await covered(page, panel)).map((piece) => `${name} ${piece}`));
 
         // A list entry by its name, as in the cell.
         const item = (code: string): Locator => panel.locator(`[data-conflict-cell$=":${code}"]`);
@@ -195,6 +245,7 @@ test('conflictValues: every kind of value is readable whole in the conflict pane
           await page.keyboard.press('Enter');
           await expect(item('NOTE')).toContainText(TheirText);
           cut.push(...(await cutPieces(panel)).map((piece) => `${name} opened ${piece}`));
+          cut.push(...(await covered(page, panel)).map((piece) => `${name} opened ${piece}`));
           await page.screenshot({ path: `${Shots}/${name}-opened.png` });
         }
 

@@ -6,7 +6,7 @@ import { formatDecimal } from '@/shared/format/number';
 import { t } from '@/shared/i18n';
 import { ComparedValue, sentenceWithValues } from '@/shared/ui/ComparedValue';
 import { conflictValues, type ConflictColumn } from './conflictValue';
-import { rowKeyText } from './rowKeyText';
+import { isOpaqueRowKey } from './rowKeyText';
 import { conflictTimeLabel } from './useCellPatch';
 import { hasCurrentVersion, type OpenConflict } from './conflictModel';
 
@@ -67,7 +67,11 @@ export function ConflictPanel({
   const rowText = (rowKey: string): string => {
     const label = rowLabel(rowKey);
 
-    return label === rowKey ? rowKeyText(rowKey, rowOrdinal?.(rowKey) ?? null) : label;
+    if (label !== rowKey) return label;
+    const ordinal = rowOrdinal?.(rowKey) ?? null;
+
+    // The sentences say «Row {row}» themselves: here only the number, or it reads «Row Row 1».
+    return isOpaqueRowKey(rowKey) ? (ordinal === null ? '—' : String(ordinal)) : rowKey;
   };
 
   return (

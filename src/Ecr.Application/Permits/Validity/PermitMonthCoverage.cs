@@ -221,6 +221,11 @@ public static class PermitMonthCoverage
             : DescribeRange(run.First, run.Last)));
     }
 
+    /// <summary><see cref="DescribeMonthsNumeric"/> of month period keys (<c>yyyyMM</c>).</summary>
+    /// <param name="periodKeys">Period keys, in any order.</param>
+    public static string DescribePeriods(IEnumerable<int> periodKeys)
+        => DescribeMonthsNumeric([.. periodKeys.Select(p => new DateOnly(p / 100, p % 100, 1))]);
+
     /// <summary>Consecutive months grouped: (first month, last month) of each run, in order.</summary>
     /// <param name="months">Months (first days).</param>
     public static IReadOnlyList<(DateOnly First, DateOnly Last)> Runs(IReadOnlyList<DateOnly> months)

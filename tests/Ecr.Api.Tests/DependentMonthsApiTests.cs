@@ -568,7 +568,9 @@ public sealed class DependentMonthsApiTests(SqlServerFixture sql)
         if (!deleted)
         {
             Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
-            Assert.Contains("err.ECR-ROW-0409.monthDataLocked", body, StringComparison.Ordinal);
+            // The value is of the whole year, not of a month: the reason, the months and the next step are its own.
+            Assert.Contains("err.ECR-ROW-0409.sharedValueOfApprovedMonths", body, StringComparison.Ordinal);
+            Assert.Contains($"01.{Year}", body, StringComparison.Ordinal);
         }
     }
 
@@ -859,7 +861,7 @@ public sealed class DependentMonthsApiTests(SqlServerFixture sql)
     {
         const string NewKey = "NEWROW3";
         var s = await ArrangeAsync(readerOnOtherSheet: true).ConfigureAwait(true);
-        var (readerId, _, readerCopy) = s.ReaderSheet!.Value;
+        var (readerId, readerCode, readerCopy) = s.ReaderSheet!.Value;
         using var app = Boot();
         using var client = await SignInAsync(app, s.Writer).ConfigureAwait(true);
         await ExpectAsync(app, HttpStatusCode.OK, CreateRowAsync(client, s, NewKey, alias)).ConfigureAwait(true);
@@ -876,7 +878,9 @@ public sealed class DependentMonthsApiTests(SqlServerFixture sql)
         if (!deleted)
         {
             Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
-            Assert.Contains("err.ECR-ROW-0409.monthDataLocked", body, StringComparison.Ordinal);
+            // The same refusal as for a month of the row's own sheet. March is open here, so the sheet to return it on is named.
+            Assert.Contains("err.ECR-ROW-0409.sharedValueOfApprovedMonths", body, StringComparison.Ordinal);
+            Assert.Contains($"\"months\":\"{readerCode}: 03.{Year}\"", body, StringComparison.Ordinal);
         }
     }
 

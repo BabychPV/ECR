@@ -84,7 +84,7 @@ describe('ReturnedSheetsSection', () => {
     expect(reason.textContent).toBe('Row 3 <b>totals</b> do not match.\nCheck units.');
     expect(reason.querySelector('b')).toBeNull();
     expect(el.querySelector('a[data-action="open-returned"]')?.getAttribute('href')).toBe(
-      '/documents/11?periodKey=202609&sheet=Stationary',
+      '/documents/11?periodKey=202609&sheet=Stationary&decide=202609', // the month goes along: a year document would open on another one
     );
     expect(screen.queryByTestId('my-tasks-returned-more')).toBeNull();
     expect(calls[0]).toBe('/api/v1/me/returned-sheets?limit=50');
