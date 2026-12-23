@@ -1,4 +1,5 @@
 // src/Ecr.Application/Documents/Waiting/LeaveAsApprovedHandler.cs
+using Ecr.Application.Common;
 using Ecr.Application.Errors;
 using Ecr.Application.Ports;
 using Ecr.Application.Security;

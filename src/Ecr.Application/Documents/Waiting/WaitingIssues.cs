@@ -1,4 +1,5 @@
 // src/Ecr.Application/Documents/Waiting/WaitingIssues.cs
+using Ecr.Application.Common;
 using Ecr.Application.Ports;
 using Ecr.Application.Security;
 using Ecr.Application.Workflow;
