@@ -1,4 +1,5 @@
 {
+  "exampleData": true,
   "$comment": "Маніфест шапки вкладки «2. Contract» у порядку Excel. kind: Lookup | String | Service. Service (FileNumber, Version) — не HeaderFieldDef: read-only з Document.BusinessKey і версії шаблону.",
   "permitLookup": { "default": "LAND_PERMIT", "allowed": ["LAND_PERMIT", "PRM_AIR"], "$comment": "Довідник-ціль поля Permit. LAND_PERMIT - до рішення про перемикання; PRM_AIR - шапка типу дозволу Permits (після ремапу значень, див. tools/land/README.md). Перемикається параметром -PermitLookup скриптів." },
   "fields": [

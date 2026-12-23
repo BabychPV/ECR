@@ -42,6 +42,10 @@
 
 .PARAMETER BaseUrl            Адреса API (за замовчуванням http://localhost:5094).
 .PARAMETER ModelPath          land-template.model.json.
+.PARAMETER ExampleData        Довідники - з вигаданого прикладу репозиторію (коди EX_*), лише для нової тестової бази. Без цього прапора і
+                              без приватної теки ($env:ECR_PRIVATE_DATA або C:\EcrData\private) етапи Registries/Contract/All
+                              зупиняються. Є в базі хоч один довідник Land - відмова до першого запису; тому Registries і
+                              Contract з прикладом - одним запуском (LandPrivateData.Lib.ps1).
 .PARAMETER ScriptDir          Тексти методологій ECR Script + маніфест паритету parity-verified.json (за замовчуванням
                               docs/delivery/reference-data/land-template/script). ✎ integ-ms-builders-script: пакет AF
                               (af-land-package.json) збирач більше не імпортує - тексти з нього отримано конвертером з паритетом.
@@ -118,6 +122,8 @@ param(
     # -Stage YearMonths + Template: у яку версію будувати річну LAND_UI. Порожньо - наступна після останньої опублікованої
     # (1.0.18.0 -> 1.0.19.0); чернетка цього номера - продовження; опублікована річна - повтор без змін.
     [string]$YearMonthsTargetVersion,
+    # Довідники - з прикладу репозиторію: лише база без жодного довідника Land.
+    [switch]$ExampleData,
     [switch]$DryRun
 )
 
@@ -276,6 +282,11 @@ if ($buildUserGap) {
 # ---------- модель ----------
 Log "Модель: $modelFile"
 $Mdl = Get-Content -LiteralPath $modelFile -Raw -Encoding UTF8 | ConvertFrom-Json
+. (Join-Path $here 'LandPrivateData.Lib.ps1')
+# -DryRun моделлю лише рахує, тож приватних списків не потребує.
+$writesRegistries = -not $DryRun -and @($Stage | Where-Object { $_ -in 'All', 'Registries', 'Contract' }).Count -gt 0
+$exampleRegistries = @(Use-LandPrivateRegistryEntries -Model $Mdl -Example:$ExampleData -Unused:(-not $writesRegistries))
+if ($writesRegistries -and $exampleRegistries.Count) { Write-Warning "EXAMPLE DATA / приклад: $($exampleRegistries -join ', ') - вигадані записи, лише для нової тестової бази." }
 Log ("Аркушів {0}, таблиць {1}, колонок {2}, довідників {3}" -f $Mdl.stats.reportSheets, $Mdl.stats.tables, $Mdl.stats.columns, $Mdl.stats.registries)
 $cellFormulaCount = 0
 foreach ($sh in @($Mdl.sheets)) { foreach ($tb in @($sh.tables)) { $cellFormulaCount += @($tb.cellFormulas | Where-Object { $_ }).Count } }
@@ -405,6 +416,11 @@ function Ensure-Registry($reg) {
         $null = Api POST '/api/v1/registries' @{ code = $code; nameL10n = @{ en = [string]$reg.nameEn }; isTemporal = $false }
     }
     $d = (Api GET "/api/v1/registries/$code/definition").Json
+    if (-not (Test-LandEntriesAllowed -ExampleData (Test-LandExampleRegistry $reg) -RegistryExisted ($null -ne $def))) {
+        Log "  ${code}: довідник уже є, приклад до нього не застосовується"
+        $S.Registries[$code] = [int]$d.id
+        return 0
+    }
     $has = @($d.fields) | Where-Object { $_.code -eq 'NAME' -or ($reg.fieldNames -and $reg.fieldNames -contains $_.code) }
     if (-not $has) {
         $fields = @()
@@ -460,6 +476,14 @@ function Ensure-Registry($reg) {
     $S.Registries[$code] = [int]$d.id
     return $created
 }
+# Перевірка прикладу - один раз, до першого запису. $false: облікового запису збірки ще немає (створить етап Accounts), тоді
+# вона йде одразу після нього - він довідників не чіпає.
+function Test-ExampleTarget {
+    if (-not $Acc.ContainsKey($BuildUser)) { return $false }
+    $null = LoginAs $BuildUser
+    Assert-LandExampleTarget @((Api GET '/api/v1/registries').Json | Where-Object { $_ } | ForEach-Object { [string]$_.code })
+    return $true
+}
 function Stage-Registries {
     Log '== Registries =='
     LoginAs $BuildUser
@@ -502,7 +526,7 @@ function RegEntryIdByCode([string]$regCode, [string]$code) {
 function Stage-Contract {
     Log '== Contract (довідники вкладки 2. Contract) =='
     $pw = ConvertTo-SecureString $Acc[$BuildUser] -AsPlainText -Force
-    & (Join-Path $here 'Import-ContractDictionaries.ps1') -BaseUrl $BaseUrl -User $BuildUser -Password $pw -ConfirmStand $childStand
+    & (Join-Path $here 'Import-ContractDictionaries.ps1') -BaseUrl $BaseUrl -User $BuildUser -Password $pw -ConfirmStand $childStand -ExampleData:$ExampleData
 }
 
 # ==================== Template ====================
@@ -2155,7 +2179,7 @@ function Stage-Data {
 function Set-DocumentHeader([int]$docId) {
     $h = (Api GET "/api/v1/documents/$docId/header").Json
     $today = (Get-Date).ToUniversalTime().ToString('yyyy-MM-dd')
-    $pick = @{ Area = @('LAND_AREA', 'Island'); Contractor = @('LAND_CONTRACTOR', 'AGS'); Region = @('LAND_REGION', 'Mangistau'); Location = @('LAND_LOCATION', 'LQB')
+    $pick = @{ Area = @('LAND_AREA', 'AREA_015'); Contractor = @('LAND_CONTRACTOR', 'CTR_007'); Region = @('LAND_REGION', 'Mangistau'); Location = @('LAND_LOCATION', 'LOC_002')
         OnOffshore = @('LAND_ONOFFSHORE', 'Onshore'); TypeOfActivity = @('LAND_ACTIVITY', 'Operation'); Permit = @('LAND_PERMIT', '') }
     # ⛔ Реальні номери дозволів у git не лежать: номер - параметр -PermitNumber (приклад: KZ01TEST0001) або ключ Permit
     # у зовнішньому JSON -PermitPickFile ({"Permit":"<номер>"}, файл поза git, напр. .sync-local\permits\header-pick.json).
@@ -2177,7 +2201,7 @@ function Set-DocumentHeader([int]$docId) {
     foreach ($k in $pick.Keys) {
         $entriesQuery = if ($pick[$k][0] -like 'PRM_*') { "documentId=$docId" } else { "asOf=$today" }
         $es = @((Api GET "/api/v1/registries/$($pick[$k][0])/entries?$entriesQuery").Json)
-        $e = $es | Where-Object { ([string]$_.display).Trim() -like "$($pick[$k][1])*" } | Select-Object -First 1
+        $e = $es | Where-Object { [string]$_.code -in $pick[$k][1], "EX_$($pick[$k][1])" -or ([string]$_.display).Trim() -like "$($pick[$k][1])*" } | Select-Object -First 1
         if ($null -eq $e) { $e = $es | Select-Object -First 1 }
         if ($e) { $fields += @{ code = $k; value = [int]$e.id; isEmpty = $false } }
     }
@@ -2371,10 +2395,15 @@ function Fill-FullDocument([int]$docId) {
 }
 
 & {
+    $checkExample = $ExampleData -and $writesRegistries
+    $exampleChecked = $checkExample -and (Test-ExampleTarget)
     if (Want 'Accounts') { Stage-Accounts }
+    if ($checkExample -and -not $exampleChecked -and -not (Test-ExampleTarget)) { throw "Немає облікового запису '$BuildUser': потрібен етап Accounts." }
     if (Want 'Units') { Stage-Units }
+    # Contract - окремий скрипт із тією самою перевіркою: з прикладом він іде ДО Registries, що створює решту довідників Land.
+    if ($checkExample -and (Want 'Contract')) { Stage-Contract }
     if (Want 'Registries') { Stage-Registries }
-    if (Want 'Contract') { Stage-Contract }
+    if (-not $checkExample -and (Want 'Contract')) { Stage-Contract }
     if (Want 'Template') { Stage-Template }
     if (Want 'Project') { Stage-Project }
     if (Want 'Documents') { Stage-Documents }

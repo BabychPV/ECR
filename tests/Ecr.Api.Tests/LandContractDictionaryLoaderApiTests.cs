@@ -68,10 +68,10 @@ public sealed class LandContractDictionaryLoaderApiTests(SqlServerFixture sql)
         var area = await GetEntriesAsync(client, loader.Code("LAND_AREA")).ConfigureAwait(true);
         Assert.Equal(25, area.Count);
         var detail = await client.GetFromJsonAsync<JsonElement>(
-            new Uri($"/api/v1/registries/{loader.Code("LAND_AREA")}/entries/{area.First(e => e.Code == "AREA_002").Id}", UriKind.Relative))
+            new Uri($"/api/v1/registries/{loader.Code("LAND_AREA")}/entries/{area.First(e => e.Code == "EX_AREA_002").Id}", UriKind.Relative))
             .ConfigureAwait(true);
         var values = detail.GetProperty("displayL10n").GetProperty("values");
-        Assert.Equal("Atyrau training center/Data Center", values.GetProperty("en").GetString());
+        Assert.Equal("Area 002", values.GetProperty("en").GetString());
         Assert.False(string.IsNullOrWhiteSpace(values.GetProperty("ru").GetString()));
         Assert.Contains(
             " - ", detail.GetProperty("values").GetProperty("NAME").GetString(), StringComparison.Ordinal);
@@ -80,7 +80,23 @@ public sealed class LandContractDictionaryLoaderApiTests(SqlServerFixture sql)
         var permit = await GetEntriesAsync(client, loader.Code("LAND_PERMIT")).ConfigureAwait(true);
         Assert.Equal(9, permit.Count);
         Assert.All(permit, e => Assert.Null(e.ValidTo));
-        Assert.Contains(permit, e => e.Code == "KZ79UKR00003155_2023_2030");
+        Assert.Contains(permit, e => e.Code == "EX_KZ08TST00000008_2023_2030");
+
+        // Кома, лапки й дуже довга назва доходять до бази без втрат.
+        var contractors = await GetEntriesAsync(client, loader.Code("LAND_CONTRACTOR")).ConfigureAwait(true);
+        Assert.Equal("Contractor 005, \"Sample\" LLP (branch)", await NameAsync("LAND_CONTRACTOR", contractors, "EX_CTR_005").ConfigureAwait(true));
+        var locations = await GetEntriesAsync(client, loader.Code("LAND_LOCATION")).ConfigureAwait(true);
+        Assert.Equal("Объект 001 «Пример», цех/склад", await NameAsync("LAND_LOCATION", locations, "EX_LOC_001").ConfigureAwait(true));
+        var longest = await NameAsync("LAND_LOCATION", locations, "EX_LOC_007").ConfigureAwait(true);
+        Assert.True(longest!.Length > 350, $"{longest.Length}");
+
+        async Task<string?> NameAsync(string registry, List<EntryRow> entries, string code)
+        {
+            var entry = await client.GetFromJsonAsync<JsonElement>(
+                new Uri($"/api/v1/registries/{loader.Code(registry)}/entries/{entries.First(e => e.Code == code).Id}", UriKind.Relative))
+                .ConfigureAwait(true);
+            return entry.GetProperty("values").GetProperty("NAME").GetString();
+        }
     }
 
     [Fact]

@@ -12,11 +12,11 @@ public sealed class PermitSelectionTests
     [Fact]
     public void Назва_об_єкта_порівнюється_без_регістру_і_пробілів_за_будь_якою_з_назв()
     {
-        var site = Permit(1, "Kashagan Field");
+        var site = Permit(1, "Nordfield Field");
 
-        Assert.Equal(1, Choose([site], ["  kashagan field "])?.EntryId);
-        Assert.Equal(1, Choose([site], ["KGN", "KASHAGAN FIELD"])?.EntryId);
-        Assert.Null(Choose([site], ["Kashagan"]));
+        Assert.Equal(1, Choose([site], ["  nordfield field "])?.EntryId);
+        Assert.Equal(1, Choose([site], ["NDF", "NORDFIELD FIELD"])?.EntryId);
+        Assert.Null(Choose([site], ["Nordfield"]));
         Assert.Null(Choose([site], []));
         Assert.Null(Choose([site], ["  "]));
     }

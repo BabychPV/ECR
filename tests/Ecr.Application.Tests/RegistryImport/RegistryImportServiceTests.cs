@@ -303,12 +303,12 @@ public sealed class RegistryImportServiceTests
         var target = new FakeRegistryImportTarget();
         var nae = new FakeReferenceResolver(INaeResolver.NaeKind, ["0003", "0004"]);
         var service = Service(target, nae, AllSubstances());
-        var create = new[] { new MissingResolution("nae", "6001", MissingAction.Create, "node-DC05") };
+        var create = new[] { new MissingResolution("nae", "6001", MissingAction.Create, "node-TC05") };
 
         await service.CommitAsync(File(), Era, Request(create), default);
 
         var created = Assert.Single(target.Created);
-        Assert.Equal(("nae", "6001", "node-DC05", "Site two"), (created.Kind, created.Code, created.UnderNode, created.GroupLabel));
+        Assert.Equal(("nae", "6001", "node-TC05", "Site two"), (created.Kind, created.Code, created.UnderNode, created.GroupLabel));
         Assert.Equal("Source C", created.Values["sourceName"]);
         Assert.Equal(["0003", "0004", "6001"], target.Stored.Select(p => p.Key));
     }

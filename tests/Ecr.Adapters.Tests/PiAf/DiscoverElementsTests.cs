@@ -151,12 +151,12 @@ public sealed class DiscoverElementsTests
         var pi = new RoutingHandler()
             .On("/piwebapi/elements?path=" + Uri.EscapeDataString(plant), """{"WebId":"E-P","Id":"p"}""")
             .On("/piwebapi/elements/E-P/elements?searchFullHierarchy=false",
-                "{\"Items\":[{\"Id\":\"" + G1 + "\",\"Name\":\"Island_A\",\"TemplateName\":\"Air_Area\",\"Path\":\"" + escaped + "\\\\Island_A\"},"
+                "{\"Items\":[{\"Id\":\"" + G1 + "\",\"Name\":\"Islet_X\",\"TemplateName\":\"Air_Area\",\"Path\":\"" + escaped + "\\\\Islet_X\"},"
                 + "{\"Id\":\"" + G2 + "\",\"Name\":\"Folder\",\"TemplateName\":\"\",\"Path\":\"" + escaped + "\\\\Folder\"}]}");
 
         var result = await WebApi(pi).DiscoverElementsAsync(1, plant, CancellationToken.None);
 
-        Assert.Equal([("Island_A", "Air_Area"), ("Folder", null)], result.Elements.Select(e => (e.Name, e.TemplateName)));
+        Assert.Equal([("Islet_X", "Air_Area"), ("Folder", null)], result.Elements.Select(e => (e.Name, e.TemplateName)));
     }
 
     [Fact]
@@ -165,12 +165,12 @@ public sealed class DiscoverElementsTests
     {
         using var table = Elements(withPath: true);
         table.Columns.Add("TemplateName", typeof(string));
-        table.Rows.Add(Guid.Parse(G1), "Island_A", @"\\AF\Db\Island_A", "Air_Area");
+        table.Rows.Add(Guid.Parse(G1), "Islet_X", @"\\AF\Db\Islet_X", "Air_Area");
         table.Rows.Add(Guid.Parse(G2), "Folder", DBNull.Value, DBNull.Value);
 
         var result = await PiSqlClientDataSource.ReadElementsAsync(table.CreateDataReader(), 100, CancellationToken.None);
 
-        Assert.Equal([("Island_A", "Air_Area"), ("Folder", null)], result.Elements.Select(e => (e.Name, e.TemplateName)));
+        Assert.Equal([("Islet_X", "Air_Area"), ("Folder", null)], result.Elements.Select(e => (e.Name, e.TemplateName)));
 
         // Без колонки — як і раніше, шаблону немає.
         using var plain = Elements(withPath: false);

@@ -20,7 +20,7 @@ namespace Ecr.Application.Tests.Documents;
 /// для версії-СКРИПТА виключають рядки рівно за <c>active when</c> скрипта — тим самим правилом, що й розрахунок
 /// (<c>ScriptRowSelector</c>), через один провайдер <see cref="IRowExclusion"/>. До F1 вони читали прапорець контейнера
 /// <c>Methodology.RowActivityFilter</c>, якого розрахунок для скрипта не читає: рядок, який розрахунок виключив, отримував
-/// «Required» (скрин людини 29.11, doc 96 «6.11 Bolashak», Status = Inactive).
+/// «Required» (скрин людини 29.11, doc 96 «6.11 Plantfield», Status = Inactive).
 /// </summary>
 /// <remarks>
 /// Мутація (локально, не комітити): у <c>MethodologyRequiredInputs.EvaluateRow</c> прибрати пропуск

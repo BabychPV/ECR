@@ -123,7 +123,7 @@ async function arrangeDocument(request: APIRequestContext, stamp: string, kind: 
     const header = await ok<{ version: string }>(await request.get(`${api}/header`), 'header');
     await ok(
       await request.patch(`${api}/header`, {
-        data: { fields: [{ code: 'Area', isEmpty: false, value: 'Island A' }, { code: 'Division', isEmpty: false, value: 'Contractor or Company division' }], baseVersion: header.version },
+        data: { fields: [{ code: 'Area', isEmpty: false, value: 'Area 015' }, { code: 'Division', isEmpty: false, value: 'Contractor or Company division' }], baseVersion: header.version },
       }),
       'header values',
     );

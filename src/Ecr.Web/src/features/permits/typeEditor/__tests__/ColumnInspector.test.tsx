@@ -277,6 +277,6 @@ describe('choicesFromText', () => {
 
   it('через «;» теж (AIR-ON-AIR, людина 02.11), і разом із рядками', () => {
     expect(choicesFromText('a; b;c')).toEqual(['a', 'b', 'c']);
-    expect(choicesFromText('Offshore;Onshore\nBautino base;;\r\n')).toEqual(['Offshore', 'Onshore', 'Bautino base']);
+    expect(choicesFromText('Offshore;Onshore\nArea 004;;\r\n')).toEqual(['Offshore', 'Onshore', 'Area 004']);
   });
 });
