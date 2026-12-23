@@ -35,14 +35,14 @@ function Resolve-LandContractDir {
     param([string]$Explicit, [Parameter(Mandatory)][string]$ExampleDir, [switch]$Example)
     if ($Example -and -not $Explicit) { return $ExampleDir }
     $private = [IO.Path]::Combine((Get-LandPrivateRoot), 'land-contract')
-    $dir = if ($Explicit) { $Explicit }
+    $dataFolder = if ($Explicit) { $Explicit }
     elseif ([IO.File]::Exists([IO.Path]::Combine($private, 'header-fields.json'))) { $private }
     else { $ExampleDir }
-    $manifest = Join-Path $dir 'header-fields.json'
-    if (-not (Test-Path -LiteralPath $manifest) -or ((Test-LandExampleDir $dir) -and -not $Example)) {
+    $manifest = Join-Path $dataFolder 'header-fields.json'
+    if (-not (Test-Path -LiteralPath $manifest) -or ((Test-LandExampleDir $dataFolder) -and -not $Example)) {
         throw "[LAND-NO-PRIVATE-DATA] Private lists not found: $private. Copy them there (or pass -DataDir). -ExampleData loads invented entries into a NEW test database only."
     }
-    return $dir
+    return $dataFolder
 }
 
 function Test-LandEntriesAllowed {
