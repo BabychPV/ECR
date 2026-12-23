@@ -2820,7 +2820,9 @@ public sealed partial class DocumentVersionMigrationStore(
             ValueRegistryEntryId int NULL, ValueUnitId int NULL);
         -- The rows of the later months, each paired once with its row of the first month. Per row, not per cell: the server expects a
         -- handful of rows from a table variable, and looking the first month up for every cell read 32 million pages for 1.1 million
-        -- cells. The joins and their order are written down for the same reason.
+        -- cells. The joins and their order are written down for the same reason. ⚠ A hash join keeps its LEFT side in memory: below the
+        -- small tables stand on the left and the cells stream past them, so the memory doesn't grow with the number of documents (with
+        -- the cells on the left 151 documents took 1.5 GB). MAX_GRANT_PERCENT is the ceiling: beyond it the work goes to tempdb.
         DECLARE @pairs TABLE (PeriodKey int NOT NULL, RowId bigint NOT NULL, DocumentId bigint NOT NULL, CopyId bigint NOT NULL,
                               TableDefId int NOT NULL, RowKey nvarchar(100) NOT NULL, RowDefId int NULL, AnchorPeriod int NOT NULL,
                               AnchorInstId bigint NULL, AnchorRowId bigint NULL, INDEX IX_pairs CLUSTERED (PeriodKey, RowId));
@@ -2850,14 +2852,15 @@ public sealed partial class DocumentVersionMigrationStore(
         -- Значення якоря (на цільовій колонці або ще на вихідній, до важкої частини) — недоторканне.
         DECLARE @firstHas TABLE (PeriodKey int NOT NULL, RowId bigint NOT NULL, Col int NOT NULL, PRIMARY KEY (PeriodKey, RowId, Col));
         INSERT @firstHas (PeriodKey, RowId, Col)
-        SELECT DISTINCT cv.PeriodKey, cv.TableRowId, k.Col
-        FROM   @anchorInst ai
-        INNER LOOP JOIN doc.TableRow ar  ON ar.PeriodKey = ai.PeriodKey AND ar.TableInstanceId = ai.Id AND ar.IsDeleted = 0
-        INNER LOOP JOIN doc.CellValue cv ON cv.PeriodKey = ar.PeriodKey AND cv.TableRowId = ar.Id AND cv.IsEmpty = 0
-        LEFT HASH JOIN @columnMap cm     ON cm.o = cv.ColumnDefId
-        CROSS APPLY (SELECT COALESCE(cm.n, cv.ColumnDefId) AS Col) k
-        INNER HASH JOIN @anchorCols ac   ON ac.n = k.Col
-        OPTION (RECOMPILE);
+        SELECT DISTINCT cv.PeriodKey, cv.TableRowId, ac.n
+        FROM   @anchorCols ac
+        INNER HASH JOIN (@columnMap cm
+            RIGHT HASH JOIN (@anchorInst ai
+                INNER LOOP JOIN doc.TableRow ar  ON ar.PeriodKey = ai.PeriodKey AND ar.TableInstanceId = ai.Id AND ar.IsDeleted = 0
+                INNER LOOP JOIN doc.CellValue cv ON cv.PeriodKey = ar.PeriodKey AND cv.TableRowId = ar.Id AND cv.IsEmpty = 0)
+              ON cm.o = cv.ColumnDefId)
+          ON ac.n = COALESCE(cm.n, cv.ColumnDefId)
+        OPTION (RECOMPILE, MAX_GRANT_PERCENT = 25);
 
         INSERT @cand (DocumentId, CopyId, TableDefId, RowKey, ColumnDefId, PeriodKey, AnchorPeriod, AnchorInstId, AnchorRowId, H,
                       ValueString, ValueNumeric, ValueDate, ValueBool, ValueRegistryEntryId, ValueUnitId)
@@ -2873,17 +2876,18 @@ public sealed partial class DocumentVersionMigrationStore(
         FROM   @firstHas h
         RIGHT HASH JOIN
               (SELECT p.PeriodKey, p.RowId, p.DocumentId, p.CopyId, p.TableDefId, p.RowKey, p.AnchorPeriod, p.AnchorInstId, p.AnchorRowId,
-                      k.Col, cv.ColumnDefId, cv.ValueString, cv.ValueNumeric, cv.ValueDate, cv.ValueBool, cv.ValueRegistryEntryId, cv.ValueUnitId
-               FROM   @pairs p
-               INNER LOOP JOIN doc.CellValue cv ON cv.PeriodKey = p.PeriodKey AND cv.TableRowId = p.RowId AND cv.IsEmpty = 0 AND cv.IsCalculated = 0
-               LEFT HASH JOIN @columnMap cm     ON cm.o = cv.ColumnDefId
-               CROSS APPLY (SELECT COALESCE(cm.n, cv.ColumnDefId) AS Col) k
-               INNER HASH JOIN @anchorCols ac   ON ac.n = k.Col) v
+                      ac.n AS Col, cv.ColumnDefId, cv.ValueString, cv.ValueNumeric, cv.ValueDate, cv.ValueBool, cv.ValueRegistryEntryId, cv.ValueUnitId
+               FROM   @anchorCols ac
+               INNER HASH JOIN (@columnMap cm
+                   RIGHT HASH JOIN (@pairs p
+                       INNER LOOP JOIN doc.CellValue cv ON cv.PeriodKey = p.PeriodKey AND cv.TableRowId = p.RowId AND cv.IsEmpty = 0 AND cv.IsCalculated = 0)
+                     ON cm.o = cv.ColumnDefId)
+                 ON ac.n = COALESCE(cm.n, cv.ColumnDefId)) v
               ON h.PeriodKey = v.AnchorPeriod AND h.RowId = v.AnchorRowId AND h.Col = v.Col
         WHERE  h.RowId IS NULL
           AND  NOT EXISTS (SELECT 1 FROM doc.CellFormulaOverride fo
                            WHERE fo.PeriodKey = v.PeriodKey AND fo.TableRowId = v.RowId AND fo.ColumnDefId = v.ColumnDefId)
-        OPTION (RECOMPILE);
+        OPTION (RECOMPILE, MAX_GRANT_PERCENT = 25);
 
         DECLARE @groups TABLE (AnchorPeriod int NOT NULL, DocumentId bigint NOT NULL, CopyId bigint NOT NULL, TableDefId int NOT NULL,
                                RowKey nvarchar(100) NOT NULL, ColumnDefId int NOT NULL, Kinds int NOT NULL,
@@ -3104,15 +3108,16 @@ public sealed partial class DocumentVersionMigrationStore(
             DECLARE @shared TABLE (n int PRIMARY KEY);
             INSERT @shared (n) SELECT DISTINCT CAST(value AS int) FROM OPENJSON(@sharedColumns);
 
-            -- What the first month will have: its own cells and those the move copies.
+            -- What the first month will have: its own cells and those the move copies. A text as its hash: short in memory, and 'a' and 'A'
+            -- are two different texts whatever the collation of the database.
             DECLARE @after TABLE (AnchorPeriod int NOT NULL, DocumentId bigint NOT NULL, TableDefId int NOT NULL, RowKey nvarchar(100) NOT NULL,
-                                  ColumnDefId int NOT NULL, ValueString nvarchar(1000) NULL, ValueNumeric decimal(34, 16) NULL,
+                                  ColumnDefId int NOT NULL, TextHash binary(32) NULL, ValueNumeric decimal(34, 16) NULL,
                                   ValueDate datetime2(3) NULL, ValueBool bit NULL, ValueRegistryEntryId int NULL, ValueUnitId int NULL,
                                   IsCalculated bit NOT NULL, IsCopied bit NOT NULL,
                                   PRIMARY KEY (AnchorPeriod, DocumentId, TableDefId, RowKey, ColumnDefId));
-            INSERT @after (AnchorPeriod, DocumentId, TableDefId, RowKey, ColumnDefId, ValueString, ValueNumeric, ValueDate, ValueBool,
+            INSERT @after (AnchorPeriod, DocumentId, TableDefId, RowKey, ColumnDefId, TextHash, ValueNumeric, ValueDate, ValueBool,
                            ValueRegistryEntryId, ValueUnitId, IsCalculated, IsCopied)
-            SELECT ai.PeriodKey, ai.DocumentId, ai.TableDefId, r.RowKey, k.Col, cv.ValueString, cv.ValueNumeric, cv.ValueDate, cv.ValueBool,
+            SELECT ai.PeriodKey, ai.DocumentId, ai.TableDefId, r.RowKey, k.Col, CAST(HASHBYTES('SHA2_256', cv.ValueString) AS binary(32)), cv.ValueNumeric, cv.ValueDate, cv.ValueBool,
                    cv.ValueRegistryEntryId, cv.ValueUnitId, cv.IsCalculated, 0
             FROM   @anchorInst ai
             JOIN   @anchors y        ON y.PeriodKey = ai.PeriodKey
@@ -3124,14 +3129,14 @@ public sealed partial class DocumentVersionMigrationStore(
             WHERE  ai.CopyId = 0
               AND  EXISTS (SELECT 1 FROM @lockedMonths l WHERE l.DocumentId = ai.DocumentId AND l.AnchorPeriod = ai.PeriodKey)
             UNION ALL
-            SELECT DISTINCT c.AnchorPeriod, c.DocumentId, c.TableDefId, c.RowKey, c.ColumnDefId, c.ValueString, c.ValueNumeric, c.ValueDate, c.ValueBool,
+            SELECT DISTINCT c.AnchorPeriod, c.DocumentId, c.TableDefId, c.RowKey, c.ColumnDefId, CAST(HASHBYTES('SHA2_256', c.ValueString) AS binary(32)), c.ValueNumeric, c.ValueDate, c.ValueBool,
                    c.ValueRegistryEntryId, c.ValueUnitId, 0, 1
             FROM   @cand c
             JOIN   @groups g ON g.AnchorPeriod = c.AnchorPeriod AND g.DocumentId = c.DocumentId AND g.CopyId = c.CopyId
                             AND g.TableDefId = c.TableDefId AND g.RowKey = c.RowKey AND g.ColumnDefId = c.ColumnDefId AND g.Kinds = 1
             WHERE  c.CopyId = 0
               AND  EXISTS (SELECT 1 FROM @lockedMonths l WHERE l.DocumentId = c.DocumentId AND l.AnchorPeriod = c.AnchorPeriod)
-            OPTION (RECOMPILE);
+            OPTION (RECOMPILE, MAX_GRANT_PERCENT = 25);
 
             -- Per month and column: cells that differ from the first month, and cells of the first month they were compared with.
             DECLARE @compared TABLE (DocumentId bigint NOT NULL, TableDefId int NOT NULL, ColumnDefId int NOT NULL, PeriodKey int NOT NULL,
@@ -3142,24 +3147,26 @@ public sealed partial class DocumentVersionMigrationStore(
                    SUM(CASE WHEN e.Same = 0 AND m.IsCalculated = 1 THEN 1 ELSE 0 END),
                    SUM(CASE WHEN a.IsCalculated = 0 THEN 1 ELSE 0 END), SUM(CASE WHEN a.IsCalculated = 1 THEN 1 ELSE 0 END)
             FROM   @after a
-            RIGHT HASH JOIN (SELECT mi.DocumentId, mi.TableDefId, mi.PeriodKey, mi.AnchorPeriod, r.RowKey, k.Col, cv.ValueString, cv.ValueNumeric,
+            RIGHT HASH JOIN (SELECT mi.DocumentId, mi.TableDefId, mi.PeriodKey, mi.AnchorPeriod, r.RowKey, s.n AS Col,
+                          CAST(HASHBYTES('SHA2_256', cv.ValueString) AS binary(32)) AS TextHash, cv.ValueNumeric,
                           cv.ValueDate, cv.ValueBool, cv.ValueRegistryEntryId, cv.ValueUnitId, cv.IsCalculated
-                   FROM   @lockedMonths l
-                   JOIN   @monthInst mi       ON mi.DocumentId = l.DocumentId AND mi.PeriodKey = l.PeriodKey AND mi.CopyId = 0
-                   JOIN   doc.TableRow r      ON r.PeriodKey = mi.PeriodKey AND r.TableInstanceId = mi.Id AND r.IsDeleted = 0
-                   JOIN   doc.CellValue cv    ON cv.PeriodKey = r.PeriodKey AND cv.TableRowId = r.Id AND cv.IsEmpty = 0
-                   LEFT HASH JOIN @columnMap cm ON cm.o = cv.ColumnDefId
-                   CROSS APPLY (SELECT COALESCE(cm.n, cv.ColumnDefId) AS Col) k
-                   INNER HASH JOIN @shared s    ON s.n = k.Col) m
+                   FROM   @shared s
+                   INNER HASH JOIN (@columnMap cm
+                       RIGHT HASH JOIN (@lockedMonths l
+                           JOIN   @monthInst mi          ON mi.DocumentId = l.DocumentId AND mi.PeriodKey = l.PeriodKey AND mi.CopyId = 0
+                           INNER LOOP JOIN doc.TableRow r   ON r.PeriodKey = mi.PeriodKey AND r.TableInstanceId = mi.Id AND r.IsDeleted = 0
+                           INNER LOOP JOIN doc.CellValue cv ON cv.PeriodKey = r.PeriodKey AND cv.TableRowId = r.Id AND cv.IsEmpty = 0)
+                         ON cm.o = cv.ColumnDefId)
+                     ON s.n = COALESCE(cm.n, cv.ColumnDefId)) m
                 ON a.AnchorPeriod = m.AnchorPeriod AND a.DocumentId = m.DocumentId AND a.TableDefId = m.TableDefId
                                    AND a.RowKey = m.RowKey AND a.ColumnDefId = m.Col
             CROSS APPLY (SELECT CASE WHEN a.RowKey IS NOT NULL
-                                      AND EXISTS (SELECT m.ValueString, m.ValueNumeric, m.ValueDate, m.ValueBool, m.ValueRegistryEntryId, m.ValueUnitId
+                                      AND EXISTS (SELECT m.TextHash, m.ValueNumeric, m.ValueDate, m.ValueBool, m.ValueRegistryEntryId, m.ValueUnitId
                                                   INTERSECT
-                                                  SELECT a.ValueString, a.ValueNumeric, a.ValueDate, a.ValueBool, a.ValueRegistryEntryId, a.ValueUnitId)
+                                                  SELECT a.TextHash, a.ValueNumeric, a.ValueDate, a.ValueBool, a.ValueRegistryEntryId, a.ValueUnitId)
                                      THEN 1 ELSE 0 END AS Same) e
             GROUP BY m.DocumentId, m.TableDefId, m.Col, m.PeriodKey
-            OPTION (HASH GROUP, RECOMPILE);
+            OPTION (HASH GROUP, RECOMPILE, MAX_GRANT_PERCENT = 25);
 
             DECLARE @first TABLE (DocumentId bigint NOT NULL, TableDefId int NOT NULL, ColumnDefId int NOT NULL, AnchorPeriod int NOT NULL,
                                   Entered int NOT NULL, Calculated int NOT NULL, Copied int NOT NULL);

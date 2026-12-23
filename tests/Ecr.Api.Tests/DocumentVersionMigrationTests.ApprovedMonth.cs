@@ -86,6 +86,33 @@ public sealed partial class DocumentVersionMigrationTests
                 await AssertAppliedAsync(client, y).ConfigureAwait(false);
             });
 
+    /// <summary>A text that differs only in case or in a space at its end is another text, whatever the collation of the database.</summary>
+    [Theory]
+    [InlineData("Unit a", "Unit A")]
+    [InlineData("Unit a", "Unit a ")]
+    [InlineData("Unit a", "Unit a")]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-migration-changes-approved-month")]
+    public Task A_text_of_an_approved_month_is_compared_exactly(string first, string november)
+        => SharedMoveAsync(
+            [new(YearAnchor, SharedRow, 7m), new(November, SharedRow, 7m)], [(November, true)],
+            async (client, y, sheets) =>
+            {
+                await using (var db = y.Builder.CreateContext())
+                {
+                    foreach (var (period, text) in new[] { (YearAnchor, first), (November, november) })
+                    {
+                        await db.CellValues.Where(c => c.PeriodKeyValue == period && c.ColumnDefId == sheets.Source.Value)
+                            .ExecuteUpdateAsync(c => c.SetProperty(x => x.ValueString, text).SetProperty(x => x.ValueNumeric, (decimal?)null))
+                            .ConfigureAwait(false);
+                    }
+                }
+
+                await (first == november
+                    ? AssertAppliedAsync(client, y)
+                    : AssertRefusedAsync(client, y, $"{SharedSheetCode}|{November}|Approved")).ConfigureAwait(false);
+            });
+
     /// <summary>A copy of the sheet is approved on its own: the values of the original are not what it shows.</summary>
     [Fact]
     [Trait(TestCategories.Category, TestCategories.Integration)]
