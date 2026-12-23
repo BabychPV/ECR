@@ -24,9 +24,9 @@
       8. records the memory of the application with its child processes and of -WatchProcess (names, for example a browser):
          growth is the last quarter of the run against the first one after the ramp;
       9. stops ONLY the process it started (by PID). It never deletes data; PATCH writes synthetic numbers into the copy.
-     10. refuses to start while the copy can reach the outside world: an active data source, an enabled collection schedule,
-         an enabled notification channel or mail settings. It names them, prints the statement that turns them off and looks
-         again after the application has started. It never changes them itself; the mail server of the configuration is hidden.
+     10. refuses to start while the copy can reach real sources or people (tools/copy-harmless.ps1 -Check: mail, channels,
+         schedules, sources, alert flags) and looks again after the application has started. It changes none of them itself;
+         a mail server in the configuration of this PC is hidden from the application.
     -DryRun: no network, no database, no application - compiles the driver, checks the guards and runs the same engine on
     a fake transport (random delays and canned answers) to prove the statistics and the report end to end.
 
@@ -150,23 +150,6 @@ function Assert-Targets([int] $found, [int] $patchable, [int] $wanted, [double] 
     Write-Warning "$text (-AllowFewerTargets)."
 }
 
-# What of the copy could reach a real source or a mailbox during the run: one row per kind with the number of enabled ones.
-$outsideSql = @'
-SELECT N'ext.DataSource' AS What, N'IsActive' AS Switch, COUNT(*) AS Number FROM ext.DataSource WHERE IsActive = 1
-UNION ALL SELECT N'ext.CollectionSchedule', N'IsEnabled', COUNT(*) FROM ext.CollectionSchedule WHERE IsEnabled = 1
-UNION ALL SELECT N'sys_ecr.NotificationChannel', N'IsEnabled', COUNT(*) FROM sys_ecr.NotificationChannel WHERE IsEnabled = 1
-UNION ALL SELECT N'sys_ecr.SmtpSettings', N'IsEnabled', COUNT(*) FROM sys_ecr.SmtpSettings WHERE IsEnabled = 1
-'@
-
-function Assert-NothingOutside($rows, [string] $database, [string] $when) {
-    if (@($rows).Count -ne 4) { throw "Refused $($when): the sources and the mail of $database could not be checked." }
-    $on = @($rows | Where-Object { [int]$_.Number -gt 0 })
-    if ($on.Count -eq 0) { return }
-    $names = ($on | ForEach-Object { "$($_.What) ($($_.Number))" }) -join ', '
-    $sql = ($on | ForEach-Object { "UPDATE $($_.What) SET $($_.Switch) = 0 WHERE $($_.Switch) = 1;" }) -join ' '
-    throw "Refused $($when): $database still has something switched on that reaches real sources or sends messages: $names. Run this in the COPY and start again: USE [$database]; $sql"
-}
-
 # -AppEnv is for settings of the application; the database and the address were checked above and stay as they are.
 function Assert-AppEnv([hashtable] $values) {
     foreach ($k in $values.Keys) {
@@ -174,13 +157,11 @@ function Assert-AppEnv([hashtable] $values) {
     }
 }
 
-function Read-Rows([string] $connection, [string] $sql) {
-    $c = New-Object System.Data.SqlClient.SqlConnection $connection
-    try {
-        $c.Open(); $cmd = $c.CreateCommand(); $cmd.CommandText = $sql; $cmd.CommandTimeout = 60
-        $table = New-Object System.Data.DataTable; $table.Load($cmd.ExecuteReader()); foreach ($row in $table.Rows) { $row }
-    }
-    finally { $c.Dispose() }
+# tools/copy-harmless.ps1 knows what reaches real sources or people; it names what is still on and refuses.
+function Assert-Harmless {
+    $a = @{ Server = $Server; Database = $Database; CopyPattern = '.'; Check = $true }   # -ConfirmCopy already says that it is a copy
+    if ($SqlLogin) { $a.SqlLogin = $SqlLogin }
+    & (Join-Path (Split-Path $PSScriptRoot) 'copy-harmless.ps1') @a
 }
 
 function New-Guard([int] $slowMs, [int] $strikes, [int] $cpuPercent, [int] $cpuSeconds) {
@@ -699,7 +680,7 @@ $csb = New-Object System.Data.SqlClient.SqlConnectionStringBuilder
 $csb['Server'] = $Server; $csb['Database'] = $Database; $csb['TrustServerCertificate'] = $true; $csb['Application Name'] = 'ecr-user-load'
 if ($SqlLogin) { $csb['User ID'] = $SqlLogin; $csb['Password'] = $env:ECR_SQL_PASSWORD } else { $csb['Integrated Security'] = $true }
 $cs = $csb.ConnectionString
-Assert-NothingOutside @(Read-Rows $cs $outsideSql) $Database 'before the start'
+Assert-Harmless
 $envs = @{
     'ECR_ConnectionStrings__Ecr'                    = $cs
     'ASPNETCORE_URLS'                               = $base
@@ -726,7 +707,7 @@ try {
         Start-Sleep -Seconds 2
     }
 
-    Assert-NothingOutside @(Read-Rows $cs $outsideSql) $Database 'after the start of the application'  # its seed may switch something on
+    Assert-Harmless  # its seed may switch something on
 
     # --- 5. Sessions -------------------------------------------------------------------------------------------------------
     $http = New-Object EcrUserLoad.HttpTransport ($base, $Sessions, $RequestTimeoutSec)
