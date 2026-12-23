@@ -312,7 +312,7 @@ public sealed partial class DocumentVersionMigrationTests
 
     private static async Task PutSharedAsync(EcrDbContext db, long documentId, SharedStructure s, int period, SharedCell[] rows)
     {
-        var instance = await db.Database.SqlQuery<long>($"SELECT NEXT VALUE FOR doc.TableInstanceSeq AS Value").SingleAsync().ConfigureAwait(false);
+        var instance = (await db.Database.SqlQuery<long>($"SELECT NEXT VALUE FOR doc.TableInstanceSeq AS Value").ToListAsync().ConfigureAwait(false))[0];
         await db.Database.ExecuteSqlAsync($"""
             INSERT doc.TableInstance (PeriodKey, Id, DocumentId, TableDefId, CreatedAt, ModifiedAt, SheetCopyId)
             VALUES ({period}, {instance}, {documentId}, {s.Table}, SYSUTCDATETIME(), SYSUTCDATETIME(), NULL)
@@ -321,7 +321,7 @@ public sealed partial class DocumentVersionMigrationTests
         var ordinal = 0;
         foreach (var cell in rows)
         {
-            var row = await db.Database.SqlQuery<long>($"SELECT NEXT VALUE FOR doc.TableRowSeq AS Value").SingleAsync().ConfigureAwait(false);
+            var row = (await db.Database.SqlQuery<long>($"SELECT NEXT VALUE FOR doc.TableRowSeq AS Value").ToListAsync().ConfigureAwait(false))[0];
             await db.Database.ExecuteSqlAsync($"""
                 INSERT doc.TableRow (PeriodKey, Id, TableInstanceId, RowKey, RowDefId, Ordinal, IsDeleted, IsOrphaned, ModifiedAt)
                 VALUES ({period}, {row}, {instance}, {cell.RowKey}, {s.Row}, {++ordinal}, 0, 0, SYSUTCDATETIME())
