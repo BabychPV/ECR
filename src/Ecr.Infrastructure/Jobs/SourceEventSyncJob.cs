@@ -75,6 +75,9 @@ public sealed partial class SourceEventSyncJob(
 
     private readonly SourceEventSyncOptions _options = options ?? SourceEventSyncOptions.Default;
 
+    // Of ONE run, as the state below: null - the source had nothing waiting when the run began.
+    private long? _mark;
+
     // Стан ОДНОГО прогону (екземпляр задачі — scoped, на прогін новий).
     private string _runId = string.Empty;
     /// <summary>
@@ -204,6 +207,9 @@ public sealed partial class SourceEventSyncJob(
         // ⛔ Одне читання на сутність: мапінги (документи ділянок) ділять відповідь, а Truncated —
         // ознака саме цього читання. Відмова джерела — виняток адаптера, задача стає Failed.
         // D-464: читання — одним запитом на вікно або помісячно (`PiSqlClient:EventQueryChunk`).
+        // Before the reading: what another run finds waiting from now on, this run does not remove.
+        _mark = waiting is null ? null : await waiting.BeginIfWaitingAsync(entity.Id, ct).ConfigureAwait(false);
+
         SourceEventResult read;
         EventsTruncation? truncatedAfterPaging;
         // ✎ integ-pi-source-wizard lane 3: сутність з ролями колонок читається за ролями; дельта — лише з межею від розкладу.
@@ -888,17 +894,12 @@ public sealed partial class SourceEventSyncJob(
         // ⛔ D-464: стан аркуша таблиці мапінгу за ВСІ періоди — одним запитом. Поданий/затверджений аркуш —
         // без запису й без видалення (планувальник: SheetLocked), а в журнал — ОДНА подія на період за прогін.
         // B2: період «до X» — стан аркуша СТАРОЇ версії (стани погодження перенос «з місяця» не переписує).
-        var mapped = await db.TableDefs
+        var sheetDefId = await db.TableDefs
             .AsNoTracking()
             .Where(t => t.Id == map.TableDefId)
-            .Select(t => new
-            {
-                t.SheetDefId,
-                Waits = db.WaitingCellValues.Any(w => w.SourceEntityId == map.SourceEntityId && w.MapId == map.Id),
-            })
+            .Select(t => (int?)t.SheetDefId)
             .FirstOrDefaultAsync(ct)
             .ConfigureAwait(false);
-        var sheetDefId = mapped?.SheetDefId;
         var lockedSheets = sheetDefId is { } sheet
             ? await LockedSheetsAsync(map.DocumentId, sheet, foreignSheets, ct).ConfigureAwait(false)
             : [];
@@ -944,15 +945,10 @@ public sealed partial class SourceEventSyncJob(
 
         // ── Етап 1: запис рядків.
         var appliedPeriods = new HashSet<int>();
-        if (mapped is { Waits: true })
-        {
-            await SettleGoneEventsAsync(map, plan, periods, (from, to), now, waiting?.Now ?? now, ct).ConfigureAwait(false);
-        }
-
-        var writes = await WriteRowsAsync(map, plan, SourceEventAction.Write, fields, foreign, tz, units, appliedPeriods, ct).ConfigureAwait(false);
-
-        // Events of an approved month: the writer refuses them as before and records which values wait for its return.
-        _ = await WriteRowsAsync(map, plan, SourceEventAction.SheetLocked, fields, foreign, tz, units, appliedPeriods, ct).ConfigureAwait(false);
+        var waitingRows = await SettleGoneEventsAsync(map, plan, periods, (from, to), now, ct).ConfigureAwait(false);
+        var writes = await WriteRowsAsync(
+                map, [.. plan.Items.Where(i => i.Action == SourceEventAction.Write)], hold: false, fields, foreign, tz, units, appliedPeriods, ct)
+            .ConfigureAwait(false);
 
         // ⛔ L3-03: патчер ділить із задачею scoped-контекст і на гонці за рядок робить
         // ChangeTracker.Clear() — зв'язки відчеплено, і зміни етапу 2 (Written, Missing, Rekey…)
@@ -1090,6 +1086,10 @@ public sealed partial class SourceEventSyncJob(
             // D-465: значення атрибутів за цим прочитанням — лише змінене, одним MERGE на сторінку зв'язків (після
             // збереження: новий зв'язок уже має Id). Зняті без рядка зв'язки забирають свої значення тим самим кроком.
             await WriteAttributeValuesAsync(plan, linkByEventId, now, ct).ConfigureAwait(false);
+
+            // Events of an approved month: which of their values wait for its return. After the attributes are stored: they tell which
+            // events have changed since they were written, also when this step fails and the next run has to do it.
+            await HoldLockedEventsAsync(map, plan, linkByEventId, waitingRows, fields, foreign, tz, units, ct).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
@@ -2146,8 +2146,8 @@ public sealed partial class SourceEventSyncJob(
     /// <summary>Етап 1: пише рядки подій по екземплярах таблиць і збирає наслідок на кожен ключ рядка.</summary>
     private async Task<Dictionary<string, RowOutcome>> WriteRowsAsync(
         SourceEventMap map,
-        SourceEventSyncPlan plan,
-        SourceEventAction action,
+        IReadOnlyList<SourceEventPlanItem> items,
+        bool hold,
         IReadOnlyList<SourceEventFieldPlan> fields,
         Dictionary<long, (int TableDefId, int SheetDefId, int Period)> foreign,
         TimeZoneInfo tz,
@@ -2159,8 +2159,7 @@ public sealed partial class SourceEventSyncJob(
         var ownColumnIds = fields.ToDictionary(f => f.ColumnCode, f => f.ColumnDefId, StringComparer.Ordinal);
         MappingTargetResolver? resolver = null;
 
-        var groups = plan.Items
-            .Where(i => i.Action == action)
+        var groups = items
             .GroupBy(i => (Instance: i.Target!.TableInstanceId!.Value, i.Target.PeriodKey));
 
         foreach (var group in groups)
@@ -2200,13 +2199,21 @@ public sealed partial class SourceEventSyncJob(
                 {
                     rows.Add(new IntegrationRowUpsert(item.RowKey, built.Cells)
                     {
-                        Waiting = new WaitingValueSource(WaitingValueOrigin.Event, map.SourceEntityId, map.Id),
+                        Waiting = new WaitingValueSource(WaitingValueOrigin.Event, map.SourceEntityId, map.Id, _mark),
                     });
                 }
             }
 
             if (rows.Count == 0)
             {
+                continue;
+            }
+
+            if (hold)
+            {
+                await patcher
+                    .HoldRowsAsync(map.DocumentId, group.Key.Instance, new PeriodKey(group.Key.PeriodKey), rows, ct)
+                    .ConfigureAwait(false);
                 continue;
             }
 

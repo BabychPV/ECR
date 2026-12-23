@@ -1,6 +1,7 @@
 // src/Ecr.Infrastructure/Jobs/WaitingValueSweep.cs
 using Ecr.Application.Documents.Waiting;
 using Ecr.Application.Ports;
+using Ecr.Application.Security;
 using Ecr.Domain.Abstractions;
 using Ecr.Domain.Entities.External;
 using Ecr.Domain.Enums;
@@ -26,7 +27,7 @@ public sealed partial class WaitingValueSweep(
 {
     private const int DocumentsPerQuery = 500;
 
-    /// <summary>Values with nowhere to go: no instance, no column, a deleted row, or a mapping that is deleted or switched off.</summary>
+    /// <summary>Values with nowhere to go: no instance, no column, a deleted row, or a mapping or binding that is deleted or switched off.</summary>
     public const string DeleteGoneSql = """
         DELETE w
           FROM ext.WaitingCellValue AS w
@@ -37,7 +38,13 @@ public sealed partial class WaitingValueSweep(
                 AND NOT EXISTS (SELECT 1 FROM doc.TableRow AS r
                                  WHERE r.PeriodKey = w.PeriodKey AND r.TableInstanceId = w.TableInstanceId AND r.RowKey = w.RowKey
                                    AND r.IsDeleted = 0))
-            OR (w.Origin = 1 AND NOT EXISTS (SELECT 1 FROM ext.EntityFieldMap AS m WHERE m.Id = w.MapId AND m.IsActive = 1))
+            OR (w.Origin = 1
+                AND NOT EXISTS (SELECT 1 FROM ext.EntityFieldMap AS m
+                                 WHERE m.Id = w.MapId AND m.IsActive = 1
+                                   AND (m.TargetRowKey = w.RowKey
+                                        OR EXISTS (SELECT 1 FROM ext.CellSourceBinding AS b
+                                                    WHERE b.EntityFieldMapId = m.Id AND b.RowKey = w.RowKey AND b.ColumnDefId = w.ColumnDefId
+                                                      AND b.IsActive = 1))))
             OR (w.Origin = 2 AND NOT EXISTS (SELECT 1 FROM ext.SourceEventMap AS m WHERE m.Id = w.MapId AND m.IsActive = 1))
             OR (w.Origin = 3 AND NOT EXISTS (SELECT 1 FROM ext.RowWindowMap AS m WHERE m.Id = w.MapId AND m.IsActive = 1));
         """;
@@ -57,6 +64,8 @@ public sealed partial class WaitingValueSweep(
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
+        // States that hold a value back by either rule: of the cell's own month, or of a month that reads a shared value.
+        List<DocumentStatus> keeping = [.. Enum.GetValues<DocumentStatus>().Where(s => SourceMonthRule.Keeps(s) || DependentMonthsRule.Blocks(s))];
         var now = clock.UtcNow;
         var queued = 0;
         foreach (var documents in groups.GroupBy(g => g.DocumentId).OrderBy(g => g.Key).Chunk(DocumentsPerQuery))
@@ -64,7 +73,7 @@ public sealed partial class WaitingValueSweep(
             var ids = documents.Select(d => d.Key).ToList();
             var states = (await db.ApprovalStates
                     .AsNoTracking()
-                    .Where(a => ids.Contains(a.DocumentId) && a.Status == DocumentStatus.Approved)
+                    .Where(a => ids.Contains(a.DocumentId) && keeping.Contains(a.Status))
                     .Select(a => new { a.DocumentId, a.SheetDefId, a.SheetCopyId, a.PeriodKey, a.Status })
                     .ToListAsync(ct)
                     .ConfigureAwait(false))
@@ -83,10 +92,18 @@ public sealed partial class WaitingValueSweep(
                          .Distinct()
                          .Order())
             {
-                await scheduler
-                    .EnqueueAfterSheetReturnAsync(target.DocumentId, target.SheetDefId, target.PeriodKey, ct)
-                    .ConfigureAwait(false);
-                queued++;
+                try
+                {
+                    await scheduler
+                        .EnqueueAfterSheetReturnAsync(target.DocumentId, target.SheetDefId, target.PeriodKey, ct)
+                        .ConfigureAwait(false);
+                    queued++;
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    // One document must not keep the others from being asked; the next night tries again.
+                    LogNotQueued(logger, ex, target.DocumentId, target.SheetDefId, target.PeriodKey);
+                }
             }
         }
 
@@ -102,4 +119,9 @@ public sealed partial class WaitingValueSweep(
         Level = LogLevel.Information,
         Message = "Values waiting for the return of an approved month: {Deleted} had no cell or mapping any more; sources asked again for {Queued} sheets and months.")]
     private static partial void LogSwept(ILogger logger, int deleted, int queued);
+
+    [LoggerMessage(
+        Level = LogLevel.Warning,
+        Message = "Values waiting for the return of an approved month: the sources of document {DocumentId}, sheet {SheetDefId}, period {PeriodKey} were not asked again.")]
+    private static partial void LogNotQueued(ILogger logger, Exception exception, long documentId, int sheetDefId, int periodKey);
 }

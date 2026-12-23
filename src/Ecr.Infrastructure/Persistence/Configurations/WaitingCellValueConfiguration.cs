@@ -29,8 +29,11 @@ public sealed class WaitingCellValueConfiguration : IEntityTypeConfiguration<Wai
         builder.Property(x => x.Since).HasColumnType("datetime2(3)");
         builder.Property(x => x.LastSeenAt).HasColumnType("datetime2(3)");
 
-        // What waits in a document (its issues, the list of documents); what a source has waiting (the job asks before it reads).
-        builder.HasIndex(x => new { x.DocumentId, x.PeriodKey }).HasDatabaseName("IX_WaitingCellValue_Document");
+        builder.Property(x => x.RowVersion).IsRowVersion();
+
+        // Whether a table of a document has anything waiting (asked for every instance written) and what waits in a document; what a
+        // source has waiting (the job asks before it reads).
+        builder.HasIndex(x => new { x.DocumentId, x.TableDefId, x.PeriodKey }).HasDatabaseName("IX_WaitingCellValue_Document");
         builder.HasIndex(x => new { x.SourceEntityId, x.MapId }).HasDatabaseName("IX_WaitingCellValue_Source");
     }
 }

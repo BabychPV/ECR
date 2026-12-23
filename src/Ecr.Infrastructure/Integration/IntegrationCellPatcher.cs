@@ -262,6 +262,9 @@ public sealed partial class IntegrationCellPatcher(
         /// <summary>A month that held its cells back was returned meanwhile: the next attempt plans the write from the present states.</summary>
         public bool PlanAgain { get; set; }
 
+        /// <summary>The same at the LAST attempt: these cells are neither written nor waiting, so they are told as a conflict.</summary>
+        public HashSet<string> Unsettled { get; } = new(StringComparer.Ordinal);
+
         public bool Pending => Written is null && Failure is null;
     }
 
@@ -279,7 +282,6 @@ public sealed partial class IntegrationCellPatcher(
 
         await ResolveTargetsAsync(targets, ct).ConfigureAwait(false);
 
-        var plannedAt = waiting?.Now ?? default;
         var pending = targets.Where(t => t.Pending).ToList();
         for (var attempt = 1; pending.Count > 0; attempt++)
         {
@@ -374,7 +376,7 @@ public sealed partial class IntegrationCellPatcher(
             pending = raced;
         }
 
-        await ReleaseAsync(targets, plannedAt, ct).ConfigureAwait(false);
+        await ReleaseAsync(targets, ct).ConfigureAwait(false);
     }
 
     private static List<string>? RejectedOf(WritePlan plan) => plan.Rejected.Count == 0 ? null : plan.Rejected;

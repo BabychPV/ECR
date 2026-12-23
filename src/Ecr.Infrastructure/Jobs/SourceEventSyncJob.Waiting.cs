@@ -18,20 +18,19 @@ public sealed partial class SourceEventSyncJob
     /// <param name="periods">Periods of the project.</param>
     /// <param name="window">What was read (UTC).</param>
     /// <param name="now">Time of the run.</param>
-    /// <param name="plannedAt">When the run began to write.</param>
     /// <param name="ct">Cancellation token.</param>
-    private async Task SettleGoneEventsAsync(
+    /// <returns>Rows of the mapping that have waiting values.</returns>
+    private async Task<IReadOnlySet<string>> SettleGoneEventsAsync(
         SourceEventMap map,
         SourceEventSyncPlan plan,
         IReadOnlyList<SourceEventPeriod> periods,
         (DateTime From, DateTime To) window,
         DateTime now,
-        DateTime plannedAt,
         CancellationToken ct)
     {
-        if (waiting is null || plan.MissingSuppressed || plan.SourceEmpty)
+        if (waiting is null || _mark is null)
         {
-            return;
+            return new HashSet<string>();
         }
 
         var stored = await db.WaitingCellValues
@@ -39,6 +38,11 @@ public sealed partial class SourceEventSyncJob
             .Where(w => w.SourceEntityId == map.SourceEntityId && w.MapId == map.Id && w.Origin == WaitingValueOrigin.Event)
             .ToListAsync(ct)
             .ConfigureAwait(false);
+        var rowKeys = stored.Select(w => w.RowKey.ToUpperInvariant()).ToHashSet(StringComparer.Ordinal);
+        if (stored.Count == 0 || plan.MissingSuppressed || plan.SourceEmpty)
+        {
+            return rowKeys;
+        }
 
         // A month that is not over yet counts too when the reading goes up to now.
         var read = periods
@@ -64,8 +68,63 @@ public sealed partial class SourceEventSyncJob
                     .Select(g => new WaitingValueWrite(
                         g.Key.DocumentId, g.Key.TableDefId, g.Key.TableInstanceId, g.Key.PeriodKey, WaitingValueOrigin.Event,
                         [.. g.Select(w => new WaitingCellOutcome(new WaitingCellAddress(w.RowKey, w.ColumnDefId), WaitingCellResult.Settled))]))],
-                plannedAt,
+                _mark,
                 ct)
             .ConfigureAwait(false);
+        return rowKeys;
     }
+
+    /// <summary>
+    /// Records which values of an approved month wait. Only events that are new, have changed since they were last written, or wait
+    /// already: the rest is not compared again at every sync (D-464).
+    /// </summary>
+    private async Task HoldLockedEventsAsync(
+        SourceEventMap map,
+        SourceEventSyncPlan plan,
+        Dictionary<string, SourceEventLink> linkByEventId,
+        IReadOnlySet<string> waitingRows,
+        IReadOnlyList<SourceEventFieldPlan> fields,
+        Dictionary<long, (int TableDefId, int SheetDefId, int Period)> foreign,
+        TimeZoneInfo tz,
+        UnitCatalogSnapshot? units,
+        CancellationToken ct)
+    {
+        var locked = waiting is null ? [] : plan.Items.Where(i => i.Action == SourceEventAction.SheetLocked).ToList();
+        if (locked.Count == 0)
+        {
+            return;
+        }
+
+        SourceEventLink? LinkOf(SourceEventPlanItem item)
+            => item.Link is { } state ? linkByEventId.GetValueOrDefault(state.SourceEventId) : null;
+
+        var written = locked.Select(LinkOf).Where(l => l is { HasRow: true, Id: > 0 }).Select(l => l!.Id).Distinct().ToList();
+        var changed = written.Count == 0
+            ? []
+            : (await db.SourceEventLinks
+                    .AsNoTracking()
+                    .Where(l => written.Contains(l.Id)
+                                && db.SourceEventAttributeValues.Any(v => v.LinkId == l.Id && v.ChangedAt > l.LastSyncAt))
+                    .Select(l => l.Id)
+                    .ToListAsync(ct)
+                    .ConfigureAwait(false))
+                .ToHashSet();
+
+        List<SourceEventPlanItem> asked =
+        [
+            .. locked.Where(i => LinkOf(i) is not { HasRow: true } link
+                                 || Differs(link.StartUtc, i.Event.StartUtc)
+                                 || Differs(link.EndUtc, i.Event.EndUtc)
+                                 || changed.Contains(link.Id)
+                                 || waitingRows.Contains(i.RowKey.ToUpperInvariant())),
+        ];
+        if (asked.Count > 0)
+        {
+            _ = await WriteRowsAsync(map, asked, hold: true, fields, foreign, tz, units, [], ct).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>Times are stored to the millisecond.</summary>
+    private static bool Differs(DateTime? stored, DateTime? read)
+        => stored is { } a && read is { } b ? Math.Abs((a - b).TotalMilliseconds) >= 1 : stored != read;
 }

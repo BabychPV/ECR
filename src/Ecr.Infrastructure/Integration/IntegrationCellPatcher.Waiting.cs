@@ -5,6 +5,7 @@ using Ecr.Application.Ports;
 using Ecr.Application.Security;
 using Ecr.Domain.Abstractions;
 using Ecr.Domain.Entities.External;
+using Ecr.Domain.ValueObjects;
 using Microsoft.EntityFrameworkCore;
 
 namespace Ecr.Infrastructure.Integration;
@@ -44,6 +45,10 @@ public sealed partial class IntegrationCellPatcher
             {
                 target.PlanAgain = true;
             }
+            else if (!result.StillBlocked)
+            {
+                target.Unsettled.UnionWith(target.Plan!.SkippedApproved.Select(s => s.Cell));
+            }
         }
     }
 
@@ -75,12 +80,76 @@ public sealed partial class IntegrationCellPatcher
         return results.Exists(r => r.Result is { StillBlocked: false });
     }
 
+    /// <inheritdoc />
+    public async Task HoldRowsAsync(
+        long documentId, long tableInstanceId, PeriodKey periodKey, IReadOnlyList<IntegrationRowUpsert> rows, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(rows);
+        var cells = rows
+            .SelectMany(r => r.Cells.Select(c => new PlannedCell(r.RowKey, c.ColumnDefId, c.Value.Raw, c.Value.Kind) { Waiting = r.Waiting }))
+            .ToList();
+        if (waiting is null || cells.Count == 0)
+        {
+            return;
+        }
+
+        var target = new Target(tableInstanceId, periodKey, cells, new RowsOf(documentId));
+        await ResolveTargetsAsync([target], ct).ConfigureAwait(false);
+        if (target.Pending)
+        {
+            using (access?.ReuseSliceContexts())
+            {
+                await PlanAsync([target], ct).ConfigureAwait(false);
+            }
+        }
+
+        if (target.Failure is { } failure)
+        {
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(failure);
+        }
+
+        // What the plan would write waits for the month of the sheet; what it leaves out has its own reason.
+        var planned = target.Plan!.Rows.SelectMany(r => r.Cells.Select(c => $"{r.RowKey}:{c.ColumnCode}")).ToHashSet(StringComparer.Ordinal);
+        List<WaitingBlocker> month = [OwnMonth(periodKey.Value)];
+        var held = LeftOut(target);
+        held.AddRange(Recorded(target)
+            .Where(c => planned.Contains(c.Address))
+            .Select(c => Outcome(c.Cell, WaitingCellResult.Held, WaitingValueReason.ApprovedMonth, month)));
+        if (held.Count > 0)
+        {
+            var results = await SaveAsync([(target, held)], ct).ConfigureAwait(false);
+            if (results.Select(r => r.Result.Refusal).FirstOrDefault(r => r is not null) is { } refusal)
+            {
+                System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(refusal);
+            }
+        }
+
+        if (target.HasWaiting)
+        {
+            await waiting
+                .ReleaseAsync(
+                    [.. await SettledAsync(target, planned, ct).ConfigureAwait(false)],
+                    cells.Select(c => c.Waiting?.Mark).Where(m => m is not null).Min(), ct)
+                .ConfigureAwait(false);
+        }
+    }
+
     /// <summary>
     /// After the write: what is written, unchanged or held by a person does not wait any more; what met a conflict or was refused by a
     /// rule goes on waiting, with the new value and reason.
     /// </summary>
-    private async Task ReleaseAsync(List<Target> targets, DateTime plannedAt, CancellationToken ct)
+    private async Task ReleaseAsync(List<Target> targets, CancellationToken ct)
     {
+        foreach (var target in targets.Where(t => t.Unsettled.Count > 0 && t.Written is not null))
+        {
+            var others = (target.Written!.SkippedApprovedMonth ?? []).Where(s => !target.Unsettled.Contains(s.Cell)).ToList();
+            target.Written = target.Written with
+            {
+                WriteConflicts = [.. (target.Written.WriteConflicts ?? []).Union(target.Unsettled, StringComparer.Ordinal)],
+                SkippedApprovedMonth = others.Count == 0 ? null : others,
+            };
+        }
+
         var asked = waiting is null ? [] : targets.Where(t => t.HasWaiting && !t.Pending).ToList();
         if (asked.Count == 0)
         {
@@ -124,7 +193,10 @@ public sealed partial class IntegrationCellPatcher
         }
 
         _ = await SaveAsync(left, ct).ConfigureAwait(false);
-        await waiting!.ReleaseAsync(settled, plannedAt, ct).ConfigureAwait(false);
+
+        // One call has one writer, so one mark; without a mark nothing was waiting when the writer began, and nothing is removed.
+        var mark = asked.SelectMany(t => t.Cells).Select(c => c.Waiting?.Mark).Where(m => m is not null).Min();
+        await waiting!.ReleaseAsync(settled, mark, ct).ConfigureAwait(false);
     }
 
     /// <summary>All cells of the call but those left out by the plan and <paramref name="unwritten"/>.</summary>

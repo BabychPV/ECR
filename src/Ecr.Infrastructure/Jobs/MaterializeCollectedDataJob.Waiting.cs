@@ -22,7 +22,6 @@ public sealed partial class MaterializeCollectedDataJob
         int tableDefId,
         List<BindingFold> folds,
         HashSet<(long InstanceId, string RowKey, int ColumnDefId)> toWrite,
-        DateTime plannedAt,
         CancellationToken ct)
     {
         var looked = folds
@@ -33,7 +32,6 @@ public sealed partial class MaterializeCollectedDataJob
                 await WaitingAsync(task, tableDefId, ct).ConfigureAwait(false),
                 w => looked.Contains((w.PeriodKey, w.RowKey.ToUpperInvariant(), w.ColumnDefId))
                      && !toWrite.Contains((w.TableInstanceId, w.RowKey.ToUpperInvariant(), w.ColumnDefId)),
-                plannedAt,
                 ct)
             .ConfigureAwait(false);
     }
@@ -50,7 +48,6 @@ public sealed partial class MaterializeCollectedDataJob
             return;
         }
 
-        var plannedAt = waiting.Now;
         var shared = YearSharedTables.Of(db, monthRouter?.AllVersions == true);
         var table = await db.TableInstances
             .AsNoTracking()
@@ -97,7 +94,7 @@ public sealed partial class MaterializeCollectedDataJob
             }
         }
 
-        await SettleAsync(stored, settled.Contains, plannedAt, ct).ConfigureAwait(false);
+        await SettleAsync(stored, settled.Contains, ct).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -126,6 +123,27 @@ public sealed partial class MaterializeCollectedDataJob
         return false;
     }
 
+    /// <summary>How long the same job waits before it comes again after a conflict: the person who edits the row is done by then.</summary>
+    public static readonly TimeSpan ConflictRetryDelay = TimeSpan.FromMinutes(5);
+
+    /// <summary>
+    /// The rows were changed at every attempt: the values are neither written nor waiting. An ordinary collection queues only the months
+    /// of its own window, so for an older month nothing else would bring them. The same job, one per target in the queue.
+    /// </summary>
+    private async Task ComeAgainAfterConflictAsync(MaterializeTask task, CancellationToken ct)
+    {
+        if (_conflicts && jobs is not null)
+        {
+            _ = await jobs
+                .EnqueueCoalescedDelayedAsync<IMaterializeCollectedDataJob>(
+                    string.Create(
+                        System.Globalization.CultureInfo.InvariantCulture,
+                        $"conflict-e{task.SourceEntityId}-i{task.TableInstanceId}-p{task.PeriodKey}"),
+                    task, ConflictRetryDelay, ct)
+                .ConfigureAwait(false);
+        }
+    }
+
     private Task<List<WaitingCellValue>> WaitingAsync(MaterializeTask task, int tableDefId, CancellationToken ct)
         => db.WaitingCellValues
             .AsNoTracking()
@@ -133,7 +151,7 @@ public sealed partial class MaterializeCollectedDataJob
             .ToListAsync(ct);
 
     private async Task SettleAsync(
-        List<WaitingCellValue> stored, Func<WaitingCellValue, bool> settled, DateTime plannedAt, CancellationToken ct)
+        List<WaitingCellValue> stored, Func<WaitingCellValue, bool> settled, CancellationToken ct)
     {
         if (waiting is null)
         {
@@ -146,7 +164,7 @@ public sealed partial class MaterializeCollectedDataJob
                     .Select(g => new WaitingValueWrite(
                         g.Key.DocumentId, g.Key.TableDefId, g.Key.TableInstanceId, g.Key.PeriodKey, WaitingValueOrigin.Collection,
                         [.. g.Select(w => new WaitingCellOutcome(new WaitingCellAddress(w.RowKey, w.ColumnDefId), WaitingCellResult.Settled))]))],
-                plannedAt,
+                _mark,
                 ct)
             .ConfigureAwait(false);
     }

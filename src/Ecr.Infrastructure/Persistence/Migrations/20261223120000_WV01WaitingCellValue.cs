@@ -29,7 +29,8 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                     SourceEntityId = table.Column<int>(type: "int", nullable: true),
                     MapId = table.Column<int>(type: "int", nullable: true),
                     Since = table.Column<DateTime>(type: "datetime2(3)", nullable: false),
-                    LastSeenAt = table.Column<DateTime>(type: "datetime2(3)", nullable: false)
+                    LastSeenAt = table.Column<DateTime>(type: "datetime2(3)", nullable: false),
+                    RowVersion = table.Column<byte[]>(type: "rowversion", rowVersion: true, nullable: false)
                 },
                 constraints: table =>
                 {
@@ -42,7 +43,7 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                 name: "IX_WaitingCellValue_Document",
                 schema: "ext",
                 table: "WaitingCellValue",
-                columns: new[] { "DocumentId", "PeriodKey" });
+                columns: new[] { "DocumentId", "TableDefId", "PeriodKey" });
 
             migrationBuilder.CreateIndex(
                 name: "IX_WaitingCellValue_Source",

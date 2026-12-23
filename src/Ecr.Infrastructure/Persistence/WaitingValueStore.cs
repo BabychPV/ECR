@@ -23,7 +23,7 @@ public sealed class WaitingValueStore(EcrDbContext db) : IWaitingValueStore
     /// <summary>The waiting values of the asked cells, each by its key.</summary>
     public const string ReadSql = $"""
         SELECT w.PeriodKey, w.TableInstanceId, w.RowKey, w.ColumnDefId, w.Origin, w.DocumentId, w.TableDefId, w.Value, w.Reason,
-               w.BlockersJson, w.SourceEntityId, w.MapId, w.Since, w.LastSeenAt
+               w.BlockersJson, w.SourceEntityId, w.MapId, w.Since, w.LastSeenAt, w.RowVersion
           FROM (SELECT DISTINCT PeriodKey, TableInstanceId, RowKey, ColumnDefId, Origin FROM {CellsFromJson}) AS c
           JOIN ext.WaitingCellValue AS w
             ON w.PeriodKey = c.PeriodKey AND w.TableInstanceId = c.TableInstanceId AND w.RowKey = c.RowKey
@@ -57,15 +57,30 @@ public sealed class WaitingValueStore(EcrDbContext db) : IWaitingValueStore
                      s.BlockersJson, s.SourceEntityId, s.MapId, s.Since, s.LastSeenAt);
         """;
 
+    /// <summary>Notes that values still wait; a narrow update that raises <c>RowVersion</c>.</summary>
+    public const string TouchSql = $"""
+        UPDATE w
+           SET LastSeenAt = @now
+          FROM (SELECT DISTINCT PeriodKey, TableInstanceId, RowKey, ColumnDefId, Origin FROM {CellsFromJson}) AS c
+          JOIN ext.WaitingCellValue AS w
+            ON w.PeriodKey = c.PeriodKey AND w.TableInstanceId = c.TableInstanceId AND w.RowKey = c.RowKey
+           AND w.ColumnDefId = c.ColumnDefId AND w.Origin = c.Origin;
+        """;
+
+    /// <summary>
+    /// Lines written from now on have a higher row version, those of transactions still open included
+    /// (<c>MIN_ACTIVE_ROWVERSION</c>, not <c>@@DBTS</c>).
+    /// </summary>
+    private const string MarkSql = "SELECT CAST(MIN_ACTIVE_ROWVERSION() AS bigint) AS Value";
+
     /// <summary>Removes settled values, except those a later run has found waiting.</summary>
     public const string ReleaseSql = $"""
-        SET NOCOUNT ON;
         DELETE w
           FROM (SELECT DISTINCT PeriodKey, TableInstanceId, RowKey, ColumnDefId, Origin FROM {CellsFromJson}) AS c
           JOIN ext.WaitingCellValue AS w
             ON w.PeriodKey = c.PeriodKey AND w.TableInstanceId = c.TableInstanceId AND w.RowKey = c.RowKey
            AND w.ColumnDefId = c.ColumnDefId AND w.Origin = c.Origin
-         WHERE w.LastSeenAt <= @plannedAt;
+         WHERE CAST(w.RowVersion AS bigint) < @mark;
         """;
 
     /// <inheritdoc />
@@ -124,7 +139,39 @@ public sealed class WaitingValueStore(EcrDbContext db) : IWaitingValueStore
     }
 
     /// <inheritdoc />
-    public async Task ReleaseAsync(IReadOnlyCollection<WaitingValueWrite> writes, DateTime plannedAt, CancellationToken ct)
+    public async Task<int> TouchAsync(IReadOnlyCollection<WaitingValueWrite> writes, DateTime utcNow, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(writes);
+        return await db.Database
+            .ExecuteSqlRawAsync(
+                TouchSql,
+                [
+                    Json("@cells", Cells(writes, o => o.Result == WaitingCellResult.Held)),
+                    new SqlParameter("@now", SqlDbType.DateTime2) { Scale = 3, Value = utcNow },
+                ],
+                ct)
+            .ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
+    public async Task<long> MarkAsync(CancellationToken ct)
+        => (await db.Database.SqlQueryRaw<long>(MarkSql).ToListAsync(ct).ConfigureAwait(false))[0];
+
+    /// <inheritdoc />
+    public async Task<long?> MarkIfWaitingAsync(int sourceEntityId, CancellationToken ct)
+    {
+        var mark = await db.Database
+            .SqlQuery<long>($"""
+                SELECT CAST(MIN_ACTIVE_ROWVERSION() AS bigint) AS Value
+                 WHERE EXISTS (SELECT 1 FROM ext.WaitingCellValue AS w WHERE w.SourceEntityId = {sourceEntityId})
+                """)
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        return mark.Count == 0 ? null : mark[0];
+    }
+
+    /// <inheritdoc />
+    public async Task ReleaseAsync(IReadOnlyCollection<WaitingValueWrite> writes, long mark, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(writes);
         _ = await db.Database
@@ -132,7 +179,7 @@ public sealed class WaitingValueStore(EcrDbContext db) : IWaitingValueStore
                 ReleaseSql,
                 [
                     Json("@cells", Cells(writes, o => o.Result == WaitingCellResult.Settled)),
-                    new SqlParameter("@plannedAt", SqlDbType.DateTime2) { Scale = 3, Value = plannedAt },
+                    new SqlParameter("@mark", SqlDbType.BigInt) { Value = mark },
                 ],
                 ct)
             .ConfigureAwait(false);

@@ -53,6 +53,10 @@ public sealed partial class RowWindowFetchJob(
 {
     private readonly ILogger _logger = (ILogger?)logger ?? NullLogger.Instance;
 
+    // Of ONE run: the job is scoped, a new one for each run.
+    private long? _mark;
+    private bool _conflicts;
+
     /// <summary>Код задачі в черзі.</summary>
     public static string Code => "row-window-fetch";
 
@@ -88,7 +92,12 @@ public sealed partial class RowWindowFetchJob(
                 from d in db.Documents.AsNoTracking()
                 join p in db.Projects.AsNoTracking() on d.ProjectId equals p.Id
                 where d.Id == instance.DocumentId
-                select new { p.Id, p.TimeZoneId })
+                select new
+                {
+                    p.Id,
+                    p.TimeZoneId,
+                    Waits = db.WaitingCellValues.Any(w => w.PeriodKey == request.PeriodKey && w.TableInstanceId == instance.Id),
+                })
             .FirstOrDefaultAsync(ct)
             .ConfigureAwait(false);
 
@@ -146,6 +155,10 @@ public sealed partial class RowWindowFetchJob(
 
         await progress.ReportKeyAsync(20, "jobs.rowWindowReading", ct).ConfigureAwait(false);
 
+        // Before any window is read: what another run finds waiting from now on, this run does not remove.
+        _mark = project.Waits && waiting is not null ? await waiting.BeginAsync(ct).ConfigureAwait(false) : null;
+        _conflicts = false;
+
         var totals = new Totals();
         var budget = MaxRowsPerRun;
         var applied = 0;
@@ -159,6 +172,15 @@ public sealed partial class RowWindowFetchJob(
             applied += done.Applied;
             budget -= done.Fetched;
             truncated |= wasTruncated;
+        }
+
+        // The rows were changed at every attempt: the same windows again, whatever their age (RowWindowFetch.NeedsFetch).
+        if (_conflicts && jobs is not null)
+        {
+            _ = await jobs
+                .EnqueueCoalescedDelayedAsync<IRowWindowFetchJob>(
+                    RowWindowFetchTarget.Of(instance.Id), request, MaterializeCollectedDataJob.ConflictRetryDelay, ct, createdByUserId: null)
+                .ConfigureAwait(false);
         }
 
         // ⛔ Стеля рядків не губить решту: продовження в черзі (злиття з чергою — та сама ціль).
@@ -531,7 +553,7 @@ public sealed partial class RowWindowFetchJob(
             .Where(i => i.Status is RowWindowValueStatus.NoData or RowWindowValueStatus.InvalidWindow or RowWindowValueStatus.NotApplicable)
             .Select(i => new WaitingCellOutcome(new WaitingCellAddress(i.RowKey, view.Target), WaitingCellResult.Settled))
             .ToList();
-        if (waiting is null || none.Count == 0)
+        if (waiting is null || _mark is null || none.Count == 0)
         {
             return;
         }
@@ -539,7 +561,7 @@ public sealed partial class RowWindowFetchJob(
         await waiting.ReleaseAsync(
                 [new WaitingValueWrite(
                     instance.DocumentId, instance.TableDefId, instance.Id, instance.PeriodKeyValue, WaitingValueOrigin.RowWindow, none)],
-                waiting.Now,
+                _mark,
                 ct)
             .ConfigureAwait(false);
     }
@@ -552,7 +574,7 @@ public sealed partial class RowWindowFetchJob(
             .Where(i => i.Fold is { Status: RowWindowValueStatus.Fetched or RowWindowValueStatus.Partial, ValueTarget: not null })
             .Select(i => new IntegrationCellValue(i.RowKey, view.Target, i.Fold!.ValueTarget!.Value)
             {
-                Waiting = new WaitingValueSource(WaitingValueOrigin.RowWindow, i.SourceEntityId, view.Map.Id),
+                Waiting = new WaitingValueSource(WaitingValueOrigin.RowWindow, i.SourceEntityId, view.Map.Id, _mark),
             })
             .ToList();
         if (cells.Count == 0)
@@ -625,8 +647,9 @@ public sealed partial class RowWindowFetchJob(
         return applied;
     }
 
-    private static void Distribute(List<Item> items, IntegrationWriteResult written)
+    private void Distribute(List<Item> items, IntegrationWriteResult written)
     {
+        _conflicts |= written.WriteConflicts is { Count: > 0 };
         Mark(items, written.KeptManual, RowWindowValueStatus.KeptManual, null);
         Mark(items, written.WriteConflicts ?? [], RowWindowValueStatus.SourceError, WriteConflictCode);
         Mark(items, written.AwaitingConfirmation ?? [], RowWindowValueStatus.SourceError, NeedsConfirmationCode);

@@ -328,13 +328,14 @@ public sealed partial class IntegrationCellBatchTests
 
             return false;
         });
+        var brings = Brings with { Mark = await scope.ServiceProvider.GetRequiredService<WaitingValueRecorder>().BeginAsync(CancellationToken.None) };
         Measuring.Value = flag;
         try
         {
             return Assert.Single(await scope.ServiceProvider.GetRequiredService<ICellPatcher>().ApplyIntegrationBatchAsync(
                 [new IntegrationInstanceWrite(
                     stand.Chain.DocumentId, stand.Chain.TableInstanceId, stand.Chain.PeriodKey,
-                    [.. Cells(stand).Select(c => c with { Value = c.Value + add, Waiting = Brings })])],
+                    [.. Cells(stand).Select(c => c with { Value = c.Value + add, Waiting = brings })])],
                 CancellationToken.None));
         }
         finally

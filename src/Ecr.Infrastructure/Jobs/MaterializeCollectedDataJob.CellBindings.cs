@@ -628,7 +628,6 @@ public sealed partial class MaterializeCollectedDataJob
         bool waits,
         CancellationToken ct)
     {
-        var plannedAt = waiting?.Now ?? default;
         var foldsJson = new SqlParameter("@folds", SqlDbType.NVarChar, -1)
         {
             Value = JsonSerializer.Serialize(folds.Select(f => new
@@ -695,7 +694,7 @@ public sealed partial class MaterializeCollectedDataJob
 
             toWrite.Add((instance, new IntegrationCellValue(cell.Binding.RowKey, cell.Binding.ColumnDefId, fold.Value, Governed: true)
             {
-                Waiting = new WaitingValueSource(WaitingValueOrigin.Collection, task.SourceEntityId, cell.Binding.EntityFieldMapId),
+                Waiting = new WaitingValueSource(WaitingValueOrigin.Collection, task.SourceEntityId, cell.Binding.EntityFieldMapId, _mark),
             }));
         }
 
@@ -703,7 +702,7 @@ public sealed partial class MaterializeCollectedDataJob
         {
             await SettleBindingsAsync(
                     task, tableDefId, folds, [.. toWrite.Select(w => (w.Instance.Id, w.Cell.RowKey.ToUpperInvariant(), w.Cell.ColumnDefId))],
-                    plannedAt, ct)
+                    ct)
                 .ConfigureAwait(false);
         }
 
@@ -768,6 +767,7 @@ public sealed partial class MaterializeCollectedDataJob
                         task.SourceEntityId, periodKey, CollectionCoverage.SkippedWriteConflict, CoverageDetails.CellRejected(cell.Cell, cell.Code))));
 
                     applied += written.Applied;
+                    _conflicts |= written.WriteConflicts is { Count: > 0 };
 
                     // ⛔ HSE301 A4: нові числа — перерахунок документа за період; черга зливає дублікати (ICalculationTrigger).
                     if (written.Applied > 0)

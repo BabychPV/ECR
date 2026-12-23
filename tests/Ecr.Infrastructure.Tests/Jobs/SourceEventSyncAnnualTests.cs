@@ -459,13 +459,14 @@ public sealed partial class SourceEventSyncAnnualTests(SqlServerFixture sql)
         DateTime? to = null,
         IReadOnlyList<SourceEventRemovalConfirmation>? confirm = null,
         SourceEventSyncOptions? options = null,
-        IJobProgress? progress = null)
+        IJobProgress? progress = null,
+        DateTime? at = null)
     {
         await using var scope = stand.Provider.CreateAsyncScope();
         var services = scope.ServiceProvider;
 
         var clock = Substitute.For<IClock>();
-        clock.UtcNow.Returns(Now);
+        clock.UtcNow.Returns(at ?? Now);
 
         var job = new SourceEventSyncJob(
             services.GetRequiredService<EcrDbContext>(),
@@ -479,7 +480,7 @@ public sealed partial class SourceEventSyncAnnualTests(SqlServerFixture sql)
 
         // ⚠ Без вікна — повна звірка (як розклад і негайний синк); `to` — «зараз» годинника.
         await job.ExecuteAsync(
-            new SourceEventSyncRequest(stand.EntityId, from, to ?? Now, confirm is { Count: > 0 }, confirm),
+            new SourceEventSyncRequest(stand.EntityId, from, to ?? at ?? Now, confirm is { Count: > 0 }, confirm),
             progress ?? Substitute.For<IJobProgress>(),
             CancellationToken.None);
     }

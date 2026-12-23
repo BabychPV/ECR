@@ -118,6 +118,9 @@ public sealed class WaitingCellValue
     /// <summary>When a run last found it waiting (UTC).</summary>
     public DateTime LastSeenAt { get; private set; }
 
+    /// <summary>Grows whenever a run finds the value waiting, on the clock of the database: an older run cannot remove the line.</summary>
+    public byte[] RowVersion { get; private set; } = [];
+
     /// <summary>How often <see cref="LastSeenAt"/> is written while nothing else changes.</summary>
     public static readonly TimeSpan SeenEvery = TimeSpan.FromDays(1);
 

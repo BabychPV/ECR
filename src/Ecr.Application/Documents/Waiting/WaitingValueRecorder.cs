@@ -27,13 +27,21 @@ public sealed record WaitingHoldResult(bool StillBlocked, EcrException? Refusal 
 /// </summary>
 /// <remarks>
 /// The order matters: a value that waits is saved before the rest is written, so a failure in between loses nothing — the job runs
-/// again as a whole. The release comes after the commit of the write and removes only what the run itself has seen: a failure before it
-/// leaves a line too many until the next run, never one too few.
+/// again as a whole. The release comes after the commit of the write. It removes a line only if no run has found the value waiting since
+/// this run began to read its source (<see cref="IWaitingValueStore.MarkAsync"/>): a run that did has the newer number, and only its line
+/// tells that the number waits. Every sighting counts, also one that changes nothing. A failure before the release leaves a line too
+/// many until the next run, never one too few.
 /// </remarks>
 public sealed class WaitingValueRecorder(IWaitingValueStore store, ISheetEditGate gate, IUnitOfWork uow, IClock clock)
 {
-    /// <summary>Time of the run, taken before it reads the cells (<see cref="ReleaseAsync"/>).</summary>
-    public DateTime Now => clock.UtcNow;
+    /// <summary>To be called BEFORE the run reads its source; the result goes into <see cref="WaitingValueSource.Mark"/>.</summary>
+    /// <param name="ct">Cancellation token.</param>
+    public Task<long> BeginAsync(CancellationToken ct) => store.MarkAsync(ct);
+
+    /// <summary>The same, or <c>null</c> when the source has nothing waiting.</summary>
+    /// <param name="sourceEntityId">Source.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public Task<long?> BeginIfWaitingAsync(int sourceEntityId, CancellationToken ct) => store.MarkIfWaitingAsync(sourceEntityId, ct);
 
     /// <summary>Saves the cells that were not written, each instance in short transactions of its own.</summary>
     /// <param name="holds">Instances with such cells.</param>
@@ -50,17 +58,20 @@ public sealed class WaitingValueRecorder(IWaitingValueStore store, ISheetEditGat
         var approved = await ApprovedAsync(holds, ct).ConfigureAwait(false);
         var real = holds.Select(h => h with { Write = WithCopies(h, approved) }).ToList();
 
-        // The same values wait as in the last run, day after day: read once for all, no transaction and no lock.
+        // The same values wait as in the last run, day after day: one read and one narrow update for all, no transaction and no lock.
         var stored = (await store.ReadAsync([.. real.Select(h => h.Write)], ct).ConfigureAwait(false))
             .ToLookup(v => (v.TableInstanceId, v.PeriodKey));
 
-        var results = new List<WaitingHoldResult>(real.Count);
-        foreach (var hold in real)
+        var results = new WaitingHoldResult?[real.Count];
+        var same = new List<int>();
+        for (var i = 0; i < real.Count; i++)
         {
+            var hold = real[i];
+
             // A cell that nothing blocks any more: the write is planned again.
             if (hold.Write.Outcomes.Any(o => o is { Result: WaitingCellResult.Held, Blockers: null or { Count: 0 } }))
             {
-                results.Add(new WaitingHoldResult(StillBlocked: false));
+                results[i] = new WaitingHoldResult(StillBlocked: false);
                 continue;
             }
 
@@ -68,27 +79,44 @@ public sealed class WaitingValueRecorder(IWaitingValueStore store, ISheetEditGat
             var plan = WaitingValuePlan.Of(known, hold.Write, clock.UtcNow);
             if (plan.Added.Count + plan.Changed.Count + plan.Removed.Count == 0)
             {
-                results.Add(new WaitingHoldResult(StillBlocked: true));
+                same.Add(i);
                 continue;
             }
 
-            results.Add(await SaveAsync(hold with { Write = hold.Write with { HasStored = known.Count > 0 } }, ct).ConfigureAwait(false));
+            results[i] = await SaveAsync(hold with { Write = hold.Write with { HasStored = known.Count > 0 } }, ct).ConfigureAwait(false);
         }
 
-        return results;
+        var seen = same.Select(i => real[i].Write).Where(w => w.Outcomes.Any(o => o.Result == WaitingCellResult.Held)).ToList();
+        var complete = seen.Count == 0
+                       || await store.TouchAsync(seen, clock.UtcNow, ct).ConfigureAwait(false)
+                       >= seen.Sum(w => w.Outcomes.Count(o => o.Result == WaitingCellResult.Held));
+        foreach (var i in same)
+        {
+            // A line went away between the read and the update: an older run has removed it. It is saved anew, under the locks.
+            results[i] = complete
+                ? new WaitingHoldResult(StillBlocked: true)
+                : await SaveAsync(real[i] with { Write = real[i].Write with { HasStored = true } }, ct).ConfigureAwait(false);
+        }
+
+        return [.. results.Select(r => r!)];
     }
 
     /// <summary>Removes the settled cells; no command when nothing waited in these instances.</summary>
     /// <param name="writes">Outcomes of the run.</param>
-    /// <param name="plannedAt"><see cref="Now"/> before the run read the cells.</param>
+    /// <param name="mark"><see cref="BeginAsync"/> of the run; <c>null</c> — nothing was waiting when it began: it removes nothing.</param>
     /// <param name="ct">Cancellation token.</param>
-    public async Task ReleaseAsync(IReadOnlyCollection<WaitingValueWrite> writes, DateTime plannedAt, CancellationToken ct)
+    public async Task ReleaseAsync(IReadOnlyCollection<WaitingValueWrite> writes, long? mark, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(writes);
+        if (mark is not { } since)
+        {
+            return;
+        }
+
         var settled = writes.Where(w => w.HasStored && w.Outcomes.Any(o => o.Result == WaitingCellResult.Settled)).ToList();
         if (settled.Count > 0)
         {
-            await store.ReleaseAsync(settled, plannedAt, ct).ConfigureAwait(false);
+            await store.ReleaseAsync(settled, since, ct).ConfigureAwait(false);
         }
     }
 
@@ -121,6 +149,10 @@ public sealed class WaitingValueRecorder(IWaitingValueStore store, ISheetEditGat
                         var write = hold.Write with { Outcomes = step.Cells };
                         var stored = await store.ReadAsync([write], innerCt).ConfigureAwait(false);
                         await store.SaveAsync(WaitingValuePlan.Of(stored, write, clock.UtcNow), innerCt).ConfigureAwait(false);
+                        if (stored.Count > 0)
+                        {
+                            _ = await store.TouchAsync([write], clock.UtcNow, innerCt).ConfigureAwait(false);
+                        }
                     },
                     ct).ConfigureAwait(false);
             }

@@ -29,20 +29,20 @@ public sealed partial class SourceEventSyncAnnualTests
 
         await ApproveSheetAsync(stand);
         source.Result = new SourceEventResult([Ev("FEB", Feb, 1m), Ev("MAY", May, 5m), Ev("JUL", Jul, 1m)], false, null);
-        await RunAsync(stand, source);
+        await RunAsync(stand, source, at: Now.AddHours(1));
         Assert.Equal(["EF-JUL", "EF-MAY"], await WaitingRowsAsync(stand));
         Assert.Equal(1m, await VolumeAsync(stand, "EF-MAY"));
 
         source.Result = new SourceEventResult([Ev("FEB", Feb, 1m)], true, null);
-        await RunAsync(stand, source);
+        await RunAsync(stand, source, at: Now.AddHours(2));
         Assert.Equal(["EF-JUL", "EF-MAY"], await WaitingRowsAsync(stand));
 
         source.Result = new SourceEventResult([Ev("FEB", Feb, 1m), Ev("MAY", May, 5m)], false, null);
-        await RunAsync(stand, source);
+        await RunAsync(stand, source, at: Now.AddHours(3));
         Assert.Equal(["EF-MAY"], await WaitingRowsAsync(stand));
 
         await ExecuteAsync($"DELETE FROM wf.ApprovalState WHERE DocumentId = {stand.DocumentId}");
-        await RunAsync(stand, source);
+        await RunAsync(stand, source, at: Now.AddHours(4));
         Assert.Empty(await WaitingRowsAsync(stand));
         Assert.Equal(5m, await VolumeAsync(stand, "EF-MAY"));
     }
@@ -65,11 +65,11 @@ public sealed partial class SourceEventSyncAnnualTests
 
         await using var provider = BuildProvider(
             beforeLocks: () => ExecuteAsync($"DELETE FROM wf.ApprovalState WHERE DocumentId = {stand.DocumentId}"));
-        await RunAsync(stand with { Provider = provider }, source);
+        await RunAsync(stand with { Provider = provider }, source, at: Now.AddHours(1));
         Assert.Equal(["EF-FEB"], await RowKeysAsync(stand));
         Assert.Equal(1m, await VolumeAsync(stand, "EF-FEB"));
 
-        await RunAsync(stand, source);
+        await RunAsync(stand, source, at: Now.AddHours(2));
         Assert.Equal(["EF-FEB", "EF-JUL"], await RowKeysAsync(stand));
         Assert.Equal(3m, await VolumeAsync(stand, "EF-FEB"));
         Assert.Empty(await WaitingRowsAsync(stand));
@@ -89,7 +89,7 @@ public sealed partial class SourceEventSyncAnnualTests
 
         var calls = new List<string>();
         await using var provider = BuildProvider(patcherCalls: calls);
-        await RunAsync(stand with { Provider = provider }, source);
+        await RunAsync(stand with { Provider = provider }, source, at: Now.AddHours(1));
 
         Assert.Empty(calls);
     }

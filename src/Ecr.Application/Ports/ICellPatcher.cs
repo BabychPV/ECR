@@ -70,6 +70,19 @@ public interface ICellPatcher
         => throw new NotSupportedException($"{GetType().Name} не пише рядків від інтеграції.");
 
     /// <summary>
+    /// Records which values of the rows wait for the return of an approved month (<c>ext.WaitingCellValue</c>) and writes no cell, also
+    /// when the month has been returned meanwhile: the return has queued the job that writes them.
+    /// </summary>
+    /// <param name="documentId">Document.</param>
+    /// <param name="tableInstanceId">Table instance.</param>
+    /// <param name="periodKey">Its period, whose sheet is approved.</param>
+    /// <param name="rows">Rows as they would be written.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public Task HoldRowsAsync(
+        long documentId, long tableInstanceId, PeriodKey periodKey, IReadOnlyList<IntegrationRowUpsert> rows, CancellationToken ct)
+        => Task.CompletedTask;
+
+    /// <summary>
     /// ✎ D-118 / D-603 (рішення власника 18.12): пакетний режим того самого запису — багато екземплярів одним викликом.
     /// Кожен екземпляр дає рівно той наслідок, що й <see cref="ApplyIntegrationAsync"/> на ньому.
     /// </summary>

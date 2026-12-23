@@ -6927,6 +6927,12 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                     b.Property<byte>("Reason")
                         .HasColumnType("tinyint");
 
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
                     b.Property<DateTime>("Since")
                         .HasColumnType("datetime2(3)");
 
@@ -6942,7 +6948,7 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                     b.HasKey("PeriodKey", "TableInstanceId", "RowKey", "ColumnDefId", "Origin")
                         .HasName("PK_WaitingCellValue");
 
-                    b.HasIndex("DocumentId", "PeriodKey")
+                    b.HasIndex("DocumentId", "TableDefId", "PeriodKey")
                         .HasDatabaseName("IX_WaitingCellValue_Document");
 
                     b.HasIndex("SourceEntityId", "MapId")

@@ -31,14 +31,33 @@ public interface IWaitingValueStore
     /// <param name="ct">Cancellation token.</param>
     public Task SaveAsync(WaitingValuePlan plan, CancellationToken ct);
 
+    /// <summary>Notes that the held cells of the writes still wait: their lines grow younger than every run that began before. One command.</summary>
+    /// <param name="writes">Outcomes of a run.</param>
+    /// <param name="utcNow">Time of the run.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>How many lines there were.</returns>
+    public Task<int> TouchAsync(IReadOnlyCollection<WaitingValueWrite> writes, DateTime utcNow, CancellationToken ct);
+
     /// <summary>
-    /// Removes the settled cells of the writes. One command. A value that a later run has found waiting since
-    /// <paramref name="plannedAt"/> stays.
+    /// The point in the history of the database from which lines are younger than the run that asks. To be taken BEFORE the run reads its
+    /// source. Not a clock: it comes from the row versions, so the clocks of the nodes do not matter.
+    /// </summary>
+    /// <param name="ct">Cancellation token.</param>
+    public Task<long> MarkAsync(CancellationToken ct);
+
+    /// <summary>The same, or <c>null</c> when the source has nothing waiting. One command.</summary>
+    /// <param name="sourceEntityId">Source.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public Task<long?> MarkIfWaitingAsync(int sourceEntityId, CancellationToken ct);
+
+    /// <summary>
+    /// Removes the settled cells of the writes. One command. A line that any run has found waiting after <paramref name="mark"/> stays:
+    /// that run has read the source later than this one.
     /// </summary>
     /// <param name="writes">Outcomes of a run; only <see cref="WaitingCellResult.Settled"/> counts.</param>
-    /// <param name="plannedAt">When the run began to read the cells (UTC).</param>
+    /// <param name="mark"><see cref="MarkAsync"/> of the run.</param>
     /// <param name="ct">Cancellation token.</param>
-    public Task ReleaseAsync(IReadOnlyCollection<WaitingValueWrite> writes, DateTime plannedAt, CancellationToken ct);
+    public Task ReleaseAsync(IReadOnlyCollection<WaitingValueWrite> writes, long mark, CancellationToken ct);
 
     /// <summary>What waits in the document in the given periods, by period, table, row and column; the reader's rights are the caller's.</summary>
     /// <param name="documentId">Document.</param>
@@ -58,7 +77,11 @@ public sealed record ApprovedSheetMonth(long DocumentId, int SheetDefId, long? C
 /// <param name="Origin">Kind of the source.</param>
 /// <param name="SourceEntityId">Source; <c>null</c> — a permit.</param>
 /// <param name="MapId">Mapping of the source or binding of the permit.</param>
-public sealed record WaitingValueSource(WaitingValueOrigin Origin, int? SourceEntityId, int? MapId);
+/// <param name="Mark">
+/// <see cref="IWaitingValueStore.MarkAsync"/> taken before the source was read; <c>null</c> — nothing was waiting then: this run removes
+/// no line, the next one does.
+/// </param>
+public sealed record WaitingValueSource(WaitingValueOrigin Origin, int? SourceEntityId, int? MapId, long? Mark = null);
 
 /// <summary>What one run found in one instance: an outcome for every bound cell it looked at, also for those without data.</summary>
 /// <param name="DocumentId">Document.</param>

@@ -62,9 +62,16 @@ public sealed partial class MaterializeCollectedDataJob(
     IMonthColumnRouter? monthRouter = null,
 
     // Values held back by an approved month: this job settles the cells it looked at and has nothing to write to.
-    Application.Documents.Waiting.WaitingValueRecorder? waiting = null) : IMaterializeCollectedDataJob
+    Application.Documents.Waiting.WaitingValueRecorder? waiting = null,
+
+    // The same job again after a conflict at every attempt. `null` (a direct constructor in tests) — only the journal tells.
+    IBackgroundJobScheduler? jobs = null) : IMaterializeCollectedDataJob
 {
     private readonly ILogger _logger = (ILogger?)logger ?? NullLogger.Instance;
+
+    // Of ONE run: the job is scoped, a new one for each run.
+    private long? _mark;
+    private bool _conflicts;
 
     [LoggerMessage(
         Level = LogLevel.Information,
@@ -198,6 +205,10 @@ public sealed partial class MaterializeCollectedDataJob(
             return;
         }
 
+        // Before any point is read: what another run finds waiting from now on, this run does not remove.
+        _mark = period is { Waits: true } && waiting is not null ? await waiting.BeginAsync(ct).ConfigureAwait(false) : null;
+        _conflicts = false;
+
         // ✎ D-603: прив'язки комірок до PI — власним шляхом і ДО мапінгів: таблиця може мати лише прив'язки (якір —
         // «сирий» мапінг без адресата), і ранні виходи гілки мапінгів нижче їх не мають зупиняти. Відмова за одиницями
         // прив'язок — разом із відмовою мапінгів (`ThrowIfUnitFailures`), після запису решти.
@@ -207,6 +218,7 @@ public sealed partial class MaterializeCollectedDataJob(
                     task, period.State, period.PeriodStart, period.PeriodEnd, period.TimeZoneId, period.Waits, ct)
                 .ConfigureAwait(false);
 
+        await ComeAgainAfterConflictAsync(task, ct).ConfigureAwait(false);
         await progress.ReportKeyAsync(10, "jobs.materializeReadingMappings", ct).ConfigureAwait(false);
 
         // ⚠ Беруться лише МАТЕРІАЛІЗОВАНІ мапінги: `TargetRowKey IS NULL`
@@ -416,7 +428,11 @@ public sealed partial class MaterializeCollectedDataJob(
 
         await progress.ReportKeyAsync(60, "jobs.materializeWriting", ct).ConfigureAwait(false);
 
-        var (written, rejected) = await WriteAsync(task, periodKey, aggregated, ct).ConfigureAwait(false);
+        var (written, rejected) = await WriteAsync(
+                task, periodKey, [.. aggregated.Select(c => c with { Waiting = c.Waiting is { } source ? source with { Mark = _mark } : null })], ct)
+            .ConfigureAwait(false);
+        _conflicts = written.WriteConflicts is { Count: > 0 };
+        await ComeAgainAfterConflictAsync(task, ct).ConfigureAwait(false);
 
         // ⛔ Конфлікт із правкою людини НЕ мовчазний: людина виправила навмисно,
         // і інтеграція не має права це стерти — але й приховати факт теж.

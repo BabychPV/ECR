@@ -81,7 +81,15 @@ public sealed partial class OrphanScanJob(
         // The same night, after the scan: values of sources that wait for the return of an approved month.
         if (waitingValues is not null)
         {
-            _ = await waitingValues.RunAsync(ct).ConfigureAwait(false);
+            try
+            {
+                _ = await waitingValues.RunAsync(ct).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                // The scan itself is done: its result must not be lost with this check, which runs again the next night.
+                LogWaitingValuesFailed(logger, ex);
+            }
         }
     }
 
@@ -95,4 +103,7 @@ public sealed partial class OrphanScanJob(
         Level = LogLevel.Information,
         Message = "orphan-scan: обхід набору ЗАМКНУВСЯ (всього {Cycles}); мітка часу — {CompletedAt}.")]
     private static partial void LogCycle(ILogger logger, int cycles, DateTime? completedAt);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "The nightly check of values that wait for the return of an approved month failed.")]
+    private static partial void LogWaitingValuesFailed(ILogger logger, Exception exception);
 }
