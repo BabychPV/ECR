@@ -345,6 +345,54 @@ public sealed partial class IntegrationCellBatchTests(SqlServerFixture sql)
         }
     }
 
+    /// <summary>
+    /// A collection that waits behind the submission is journaled after it, so the person who approves is shown its values: the
+    /// moment of a write is taken under the lock of the sheet, and is never earlier than the submission the lock shows.
+    /// </summary>
+    /// <param name="aheadMinutes">How far the clock of the server that took the submission is ahead.</param>
+    [Theory]
+    [InlineData(0)]
+    [InlineData(30)]
+    public async Task Write_that_waited_behind_the_submission_is_journaled_after_it(int aheadMinutes)
+    {
+        var arranged = await ArrangeAsync([Case.Open]);
+        try
+        {
+            var stand = arranged.Stands[0];
+            var period = stand.Chain.PeriodKey.Value;
+            var fired = 0;
+            await using var provider = BuildProvider(beforeLocks: async () =>
+            {
+                if (Interlocked.Exchange(ref fired, 1) == 0)
+                {
+                    await Task.Delay(20);
+                    await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
+                    var state = new ApprovalState(stand.Chain.DocumentId, stand.Chain.SheetDefId, period);
+                    state.Submit(userId: 1, DateTime.UtcNow.AddMinutes(aheadMinutes));
+                    db.ApprovalStates.Add(state);
+                    await db.SaveChangesAsync(CancellationToken.None);
+                }
+            });
+            await using var scope = provider.CreateAsyncScope();
+            using var author = await scope.ServiceProvider.GetRequiredService<IntegrationActor>().EnterAsync(CancellationToken.None);
+
+            var written = await scope.ServiceProvider.GetRequiredService<ICellPatcher>().ApplyIntegrationAsync(
+                stand.Chain.DocumentId, stand.Chain.TableInstanceId, stand.Chain.PeriodKey, Cells(stand), CancellationToken.None);
+
+            Assert.Equal(1, fired);
+            Assert.Equal(2, written.Applied);
+            var journal = await ScalarAsync(
+                "SELECT CONCAT(SUM(CASE WHEN c.ChangedAt > a.SubmittedAt THEN 1 ELSE 0 END), ' of ', COUNT(*)) FROM aud.CellChange AS c "
+                + "JOIN wf.ApprovalState AS a ON a.DocumentId = c.DocumentId AND a.PeriodKey = c.PeriodKey "
+                + $"WHERE c.DocumentId = {stand.Chain.DocumentId} AND c.PeriodKey = {period}");
+            Assert.Equal("2 of 2", $"{journal}");
+        }
+        finally
+        {
+            await RevokeAsync(arranged.RoleId);
+        }
+    }
+
     private async Task AssertOwnerMonthAsync(Stand stand, IntegrationWriteResult written, string cell, bool approved)
     {
         var state = await StateAsync(stand);
