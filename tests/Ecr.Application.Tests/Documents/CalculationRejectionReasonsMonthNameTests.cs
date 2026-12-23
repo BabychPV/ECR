@@ -139,8 +139,38 @@ public sealed class CalculationRejectionReasonsMonthNameTests
         Assert.Null(item.Columns);
     }
 
+    /// <summary>
+    /// months-by-data: the table binds October to a column, so a column with the code <c>Sep</c> (separator, not September) is an
+    /// ordinary input and is named in October too.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Requirement", "months-by-data")]
+    public async Task A_code_like_a_month_is_no_month_where_the_table_binds_months()
+    {
+        var result = await new World { Formula = "@Sep + @Land_Factor", BoundMonths = true }.Handler()
+            .HandleAsync(Document, 202610, null, CancellationToken.None);
+
+        Assert.Equal(["Sep"], Assert.Single(result.Items).Columns!.Select(c => c.Code));
+    }
+
+    /// <summary>The names of the months as the language resources have them.</summary>
+    private static FakeUiStringCatalog MonthTexts()
+    {
+        var texts = new FakeUiStringCatalog();
+        for (var m = 1; m <= 12; m++)
+        {
+            texts.Add("en", $"periods.month.{m}", Months[m - 1]);
+        }
+
+        return texts;
+    }
+
     private sealed class World
     {
+        /// <summary>Adds a column <c>Sep</c> and a month column of October with its binding.</summary>
+        public bool BoundMonths { get; init; }
+
         public required string Formula { get; init; }
 
         public bool Zeros { get; init; }
@@ -162,6 +192,12 @@ public sealed class CalculationRejectionReasonsMonthNameTests
             var months = Months.Select(m => template.Column(table, m)).ToList();
             _ = template.Column(table, "C_R", CellDataType.String);
             _ = template.Column(table, "ECW_EC_tons", CellDataType.Calculated);
+            if (BoundMonths)
+            {
+                _ = template.Column(table, "Sep");
+                template.Column(table, "Volume_M10").SetMonth(true, 10);
+            }
+
             var snapshot = template.Build();
 
             var builder = new AccessBuilder { UserId = 9 }
@@ -266,7 +302,7 @@ public sealed class CalculationRejectionReasonsMonthNameTests
 
             return new GetCalculationIssuesHandler(
                 issues, access, user, rowStore, cells, metadata, periods, methodologies,
-                columnMapper: null, formulaEngine: new RealFormulaEngine(), results: results);
+                columnMapper: null, formulaEngine: new RealFormulaEngine(), results: results, texts: MonthTexts());
         }
     }
 }
