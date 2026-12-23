@@ -321,6 +321,43 @@ public sealed class ScriptEnvironmentCheckerTests
         Assert.Equal("ALPHA -> BETA -> GAMMA -> ALPHA", diagnostic.Params["path"]);
     }
 
+    /// <summary>
+    /// ms-bindings-month-metadata: month columns of a result with codes of another scheme, linked to the name the script reads. The
+    /// source methodology is registered (its dependency and the search for cycles start from it), as with the codes X_M01, X_M02.
+    /// </summary>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage4)]
+    [Trait("Requirement", "ms-bindings-month-metadata")]
+    [InlineData("Res_M01", "Res_M02", false)]
+    [InlineData("JAN_RES", "FEB_RES", true)]
+    public async Task A_result_read_by_month_registers_its_source_whatever_the_codes(string january, string february, bool linked)
+    {
+        var table = ScriptTestKit.Table(
+            "T1",
+            [
+                ScriptTestKit.Column(1, "Hours"),
+                ScriptTestKit.Column(2, january, CellDataType.Calculated, month: 1),
+                ScriptTestKit.Column(3, february, CellDataType.Calculated, month: 2),
+            ],
+            aliases: linked ? ["Res"] : [])
+            with
+            {
+                MonthLinks = linked ? [new MonthColumnLink("Res", 1, 2), new MonthColumnLink("Res", 2, 3)] : [],
+            };
+        var store = ScriptTestKit.Store(table);
+        store.GetColumnResultBindingsAsync(Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<IReadOnlyList<ColumnResultBinding>>(
+                [new ColumnResultBinding(100, 2, 7, "X", "{}", [70]), new ColumnResultBinding(100, 3, 7, "X", "{}", [70])]));
+        var checker = ScriptTestKit.Checker(store);
+
+        var foreign = await CheckAsync("rows from T1;\nvar r = row.Res[2];\noutput O : t = r;", checker, methodologyId: 1);
+        Assert.Empty(foreign.Diagnostics);
+        Assert.Equal([7], foreign.ResultSourceMethodologyIds);
+
+        var own = await CheckAsync("rows from T1;\nvar r = row.Res[2];\noutput O : t = r;", checker, methodologyId: 7);
+        Assert.Equal([ScriptEnvironmentCodes.ReadsOwnOutput], Codes(own));
+    }
+
     // --- одиниці виразів (13.4): дзеркало перевірки одиниць методологій ---
 
     [Theory]

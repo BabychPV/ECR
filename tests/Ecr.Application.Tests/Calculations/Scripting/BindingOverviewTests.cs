@@ -84,6 +84,41 @@ public sealed class BindingOverviewTests
     }
 
     /// <summary>
+    /// ms-bindings-month-metadata: the month columns of an output have codes of another scheme, the template links them to the output.
+    /// The publication connects exactly the linked columns and the page calls them automatic; a link to an input connects nothing.
+    /// </summary>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage4)]
+    [Trait("Requirement", "ms-bindings-month-metadata")]
+    [InlineData(12)]
+    [InlineData(11)]
+    public async Task Linked_month_columns_are_connected_whatever_their_codes(int linked)
+    {
+        Script(Text);
+        AddLive(100, "T1",
+        [
+            .. Enumerable.Range(1, 12).Select(m => Column(m, $"MONTH{m}_CO2", (byte)m)),
+            new LiveColumn(20, "MONTH1_IN", CellDataType.Decimal, true, 1, null),
+        ]);
+        _live[0] = _live[0] with
+        {
+            MonthLinks =
+            [
+                .. Enumerable.Range(1, linked).Select(m => new MonthColumnLink("OUT_A", (byte)m, m)),
+                new MonthColumnLink("OUT_B", 1, 20),
+            ],
+        };
+
+        await PublishAsync();
+        var version = Assert.Single((await SummaryAsync()).TemplateVersions);
+
+        Assert.Equal(Enumerable.Range(1, linked), _facts.Select(f => f.ColumnDefId));
+        Assert.All(_facts, f => Assert.Equal("OUT_A", f.OutputCode));
+        Assert.Equal(new BindingCountsDto(Tables: 1, Outputs: 1, Pairs: 1, Columns: linked), version.Automatic);
+        Assert.Equal((BindingState.OutputWithoutColumn, "OUT_B"), (Assert.Single(version.Issues).State, version.Issues[0].OutputCodes[0]));
+    }
+
+    /// <summary>
     /// ⛔ A name proves nothing: a table the script does not name has columns with the codes of its outputs. They are not
     /// "not connected", and a binding to one of them is not automatic.
     /// </summary>
