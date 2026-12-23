@@ -112,13 +112,14 @@ public sealed partial class DocumentPermitHistoryTests
         await db.SaveChangesAsync().ConfigureAwait(false);
     }
 
-    private async Task AssertApprovedAsync(HttpResponseMessage response, Scenario s, string month, EcrApiFactory app)
+    private async Task AssertApprovedAsync(
+        HttpResponseMessage response, Scenario s, string month, EcrApiFactory app, string messageKey = HeaderApprovedKey)
     {
         var body = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
         Assert.True(response.StatusCode == HttpStatusCode.Forbidden, $"{response.StatusCode}: {body}\n{app.ErrorsText}");
         var problem = JsonDocument.Parse(body).RootElement;
         Assert.Equal(
-            ("ECR-ACCS-0403", HeaderApprovedKey, "DocumentApproved"),
+            ("ECR-ACCS-0403", messageKey, "DocumentApproved"),
             (problem.GetProperty("errorCode").GetString(), problem.GetProperty("messageKey").GetString(), problem.GetProperty("reason").GetString()));
         await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
         var code = await db.TableInstances.Where(t => t.Id == s.TableInstanceId)

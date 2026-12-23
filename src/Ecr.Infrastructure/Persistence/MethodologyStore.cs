@@ -862,14 +862,26 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
     }
 
     /// <inheritdoc />
-    public async Task<IReadOnlyList<LiveTable>> FindLiveTablesByCodeAsync(
+    public Task<IReadOnlyList<LiveTable>> FindLiveTablesByCodeAsync(
         string tableCode, string? templateCode, CancellationToken ct)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(tableCode);
 
+        return LiveTablesAsync(db.TableDefs.Where(t => t.Code == tableCode), templateCode, ct);
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<LiveTable>> FindLiveTablesByCodesAsync(IReadOnlyCollection<string> tableCodes, CancellationToken ct)
+        => tableCodes.Count == 0
+            ? []
+            : await LiveTablesAsync(db.TableDefs.Where(t => tableCodes.Contains(t.Code)), templateCode: null, ct).ConfigureAwait(false);
+
+    private async Task<IReadOnlyList<LiveTable>> LiveTablesAsync(
+        IQueryable<Domain.Entities.Configuration.TableDef> named, string? templateCode, CancellationToken ct)
+    {
         var candidates = await (
-                from table in db.TableDefs.AsNoTracking()
-                where table.Code == tableCode && !table.IsDeleted
+                from table in named.AsNoTracking()
+                where !table.IsDeleted
                 join sheet in db.SheetDefs.AsNoTracking() on table.SheetDefId equals sheet.Id
                 where !sheet.IsDeleted
                 join version in db.TemplateVersions.AsNoTracking() on sheet.TemplateVersionId equals version.Id
