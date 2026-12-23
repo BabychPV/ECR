@@ -1371,7 +1371,7 @@ public sealed partial class CalcSubjectSyncHandlerTests
             await Task.Delay(100, CancellationToken.None); // registered after the wait of the sync, so it runs before it
             _ = ct.Register(() => driver.Wait());
             reading.TrySetResult();
-            await Task.Run(() => driver.Wait());
+            await Task.Run(() => driver.Wait(), CancellationToken.None); // deaf to the cancellation on purpose
         };
         var writes = Capture(store);
         using var person = new CancellationTokenSource();
