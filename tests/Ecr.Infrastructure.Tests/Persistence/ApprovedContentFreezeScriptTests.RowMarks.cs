@@ -16,7 +16,7 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 /// the mark only: rows and values stay.
 /// </summary>
 /// <remarks>
-/// Mutations of the script: no <c>- 1</c> or <c>Low</c> as the mark, no condition on the row of the month itself, no check of entered
+/// Mutations of the script: <c>Low</c> as the mark, no condition on the row of the month itself, no check of entered
 /// values, template rows not left out - each is red here.
 /// </remarks>
 public sealed partial class ApprovedContentFreezeScriptTests
@@ -33,10 +33,13 @@ public sealed partial class ApprovedContentFreezeScriptTests
         var y = await ArrangeYearAsync();
         await AddRowAsync(y, "NOMIRROR", journalled: -2, inMonth: false);
         await AddRowAsync(y, "OLD", journalled: -2);
+        var again = await AddRowAsync(y, "AGAIN", journalled: -2);
         var unknown = await AddRowAsync(y, "UNKNOWN", journalled: null);
         var late = await AddRowAsync(y, "LATE", journalled: 1);
         await AddRowAsync(y, "PERMIT", journalled: null);
         await AddRowAsync(y, "TEMPLATE", journalled: null, ofTemplate: true);
+        // January got the row again under a new id; November has had it all the time, so it is not on the list.
+        await ExecuteAsync($"UPDATE doc.TableRow SET Id = NEXT VALUE FOR doc.TableRowSeq WHERE PeriodKey = {FirstMonth} AND Id = {again.InFirstMonth};");
         await ApproveYearAsync(y, ApprovedAt);
         var before = await RowsAsync(y);
 
