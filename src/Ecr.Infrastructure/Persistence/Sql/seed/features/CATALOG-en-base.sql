@@ -1467,7 +1467,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'methodologies.validFrom', N'en', N'Valid from', 1),
     (N'methodologies.category', N'en', N'Category', 1),
     (N'methodologies.categoryHint', N'en', N'Narrows where the constant applies: default, offshore, a plant name. Empty means it is shared.', 1),
-    (N'methodologies.matchJson', N'en', N'Predicate', 1),
+    (N'methodologies.matchJson', N'en', N'Condition', 1),
     (N'methodologies.active', N'en', N'Active', 1),
     (N'methodologies.requiredInputs', N'en', N'Required input columns', 1),
     (N'methodologies.addRequiredInput', N'en', N'Add required input', 1),

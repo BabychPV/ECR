@@ -16,7 +16,8 @@ const PeriodKey = process.env['ECR_E2E_PERIOD'] ?? '';
 const Months = 12;
 /** Outputs bound by hand to twelve columns each: enough rows for a second page. */
 const Extra = 9;
-const TableCode = 'TBIND';
+/** As long as the codes of real templates: it must not break inside. */
+const TableCode = 'T9_02_EMISSIONS_LONG';
 
 const two = (n: number): string => String(n).padStart(2, '0');
 
@@ -92,7 +93,7 @@ async function publishedTemplate(page: Page, templateCode: string): Promise<Map<
   return new Map((structure.sheets[0]?.tables[0]?.columns ?? []).map((column) => [column.code, column.id]));
 }
 
-/** The page has no sideways scroll, and no cell of the section is cut off by the window. */
+/** The page has no sideways scroll, and no cell of the section is cut off by the window, no code breaks inside. */
 async function fits(page: Page, width: number): Promise<void> {
   await page.setViewportSize({ width, height: 900 });
   const over = await page.evaluate(() => {
@@ -100,10 +101,11 @@ async function fits(page: Page, width: number): Promise<void> {
     const cells = [...(section?.querySelectorAll('td, th, button') ?? [])];
     return {
       page: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      broken: [...(section?.querySelectorAll('[data-code]') ?? [])].filter((code) => code.getClientRects().length > 1).length,
       cut: cells.filter((cell) => cell.getBoundingClientRect().right > document.documentElement.clientWidth).length,
     };
   });
-  expect(over, `at ${String(width)} px`).toEqual({ page: 0, cut: 0 });
+  expect(over, `at ${String(width)} px`).toEqual({ page: 0, broken: 0, cut: 0 });
 }
 
 test.describe('Methodology bindings: the summary', () => {
@@ -223,6 +225,7 @@ test.describe('Methodology bindings: the summary', () => {
 
     await list.getByRole('searchbox').fill('out_x03');
     await expect(rows).toHaveCount(Months);
+    await expect(rows.first()).toContainText('No condition');
     await testInfo.attach('list-search', { body: await page.screenshot(), contentType: 'image/png' });
   });
 });

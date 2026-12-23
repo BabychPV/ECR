@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type JSX } from 'react';
+import { Fragment, useEffect, useRef, useState, type JSX } from 'react';
 import { Badge, Button, Group, Stack, Table, Text, TextInput } from '@mantine/core';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import type {
@@ -24,6 +24,9 @@ import { calculationBindings, type BindingFilter } from './api';
 
 /** How many codes a line names; the rest stands in the hint of the cell. */
 const NamesShown = 4;
+
+/** A binding without a condition is stored as an empty object. */
+const NoCondition = /^\s*\{\s*\}\s*$/;
 
 /** What is written about a kind of bindings: its name and what the author of the methodology can do next. */
 interface KindText {
@@ -84,8 +87,17 @@ function Names({ codes, total }: { readonly codes: readonly string[]; readonly t
   const rest = total - Math.min(codes.length, NamesShown);
 
   return (
-    <Text size="sm" title={codes.join(', ')} style={{ overflowWrap: 'anywhere' }}>
-      {codes.length === 0 ? '—' : codes.slice(0, NamesShown).join(', ')}
+    <Text size="sm" title={codes.join(', ')}>
+      {codes.length === 0 && '—'}
+      {codes.slice(0, NamesShown).map((code, index) => (
+        <Fragment key={code}>
+          {index > 0 && ' '}
+          {/* A line may end between two codes, never inside one: the column is as wide as its longest code. */}
+          <span data-code="" style={{ whiteSpace: 'nowrap' }}>
+            {index < Math.min(codes.length, NamesShown) - 1 ? `${code},` : code}
+          </span>
+        </Fragment>
+      ))}
       {rest > 0 && ` ${t('methodologies.bindMore', { count: rest })}`}
     </Text>
   );
@@ -390,9 +402,15 @@ function FullList({
                         <Table.Td>{row.binding.columnCode}</Table.Td>
                         <Table.Td>{row.binding.outputCode}</Table.Td>
                         <Table.Td>
-                          <Text size="sm" ff="monospace">
-                            {row.binding.matchJson}
-                          </Text>
+                          {NoCondition.test(row.binding.matchJson) ? (
+                            <Text size="sm" c="dimmed">
+                              {t('methodologies.bindNoCondition')}
+                            </Text>
+                          ) : (
+                            <Text size="sm" ff="monospace">
+                              {row.binding.matchJson}
+                            </Text>
+                          )}
                         </Table.Td>
                         <Table.Td>{kindText(row.state).title}</Table.Td>
                         <Table.Td>

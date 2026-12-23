@@ -14,6 +14,8 @@ SELECT v.[Key], v.Lang, v.Val
     (N'methodologies.bindNoCurrent', N'kz', N'Бұл әдістемеге үлгілердің қолданыстағы нұсқаларының ешбір бағаны байланыстырылмаған.'),
     (N'methodologies.bindWhat', N'ru', N'Что отличается'),
     (N'methodologies.bindWhat', N'kz', N'Айырмашылығы'),
+    (N'methodologies.bindNoCondition', N'ru', N'Без условия'),
+    (N'methodologies.bindNoCondition', N'kz', N'Шартсыз'),
     (N'methodologies.bindHow', N'ru', N'Как подключено'),
     (N'methodologies.bindHow', N'kz', N'Қалай қосылған'),
     (N'methodologies.bindColumns', N'ru', N'Столбцы'),
@@ -131,6 +133,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'methodologies.bindAllFine', N'en', N'No exceptions and no problems.', 1),
     (N'methodologies.bindNoCurrent', N'en', N'No column of a current template version is bound to this methodology.', 1),
     (N'methodologies.bindWhat', N'en', N'What is different', 1),
+    (N'methodologies.bindNoCondition', N'en', N'No condition', 1),
     (N'methodologies.bindHow', N'en', N'How it is connected', 1),
     (N'methodologies.bindColumns', N'en', N'Columns', 1),
     (N'methodologies.bindNextStep', N'en', N'What to do', 1),
@@ -187,10 +190,13 @@ OPTION (RECOMPILE);
 GO
 -- METH:bindings-summary -- end --
 
--- METH:bindings-summary -- the empty state says what to do next
+-- METH:bindings-summary -- the empty state says what to do next; a condition is called a condition everywhere
 INSERT INTO #UiChanged ([Key], Lang, OldVal, NewVal)
 SELECT v.[Key], v.Lang, v.OldVal, v.NewVal
   FROM (VALUES
+    (N'methodologies.matchJson', N'en', N'Predicate', N'Condition'),
+    (N'methodologies.matchJson', N'ru', N'Предикат', N'Условие'),
+    (N'methodologies.matchJson', N'kz', N'Предикат', N'Шарт'),
     (N'methodologies.noBindingsHint', N'en',
      N'Without a binding recalculation succeeds and computes nothing: an empty set of bindings is not an error.',
      N'Until there is one, recalculation gives no results. Publish the methodology: the program then binds its outputs to the columns itself. Or press “Add binding”.'),

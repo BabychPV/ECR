@@ -18,6 +18,8 @@ const Strings: Record<string, string> = {
   'methodologies.noBindings': 'No bindings',
   'methodologies.editFormula': 'Edit',
   'methodologies.outputCode': 'Output',
+  'methodologies.matchJson': 'Condition',
+  'methodologies.bindNoCondition': 'No condition',
   'methodologies.bindAutomatic': 'Connected automatically: {size}',
   'methodologies.bindNothingAutomatic': 'Nothing automatic',
   'methodologies.bindCompared': 'Compared with {version}',
@@ -107,6 +109,18 @@ describe('MethodologyBindingsPanel: the summary', () => {
   }, 30_000);
 
   // «9 × 6» would be untrue when one table lacks an output.
+  // The e2e test measures the lines in a browser; here: each code is a piece of its own that does not wrap.
+  it('a code never breaks inside, a line may end between codes', async () => {
+    const codes = ['T9_02_EMISSIONS_LONG', 'T9_04_EMISSIONS_LONG'];
+    await show(summary(2, [templateVersion(4, { issues: [issue('Condition', codes, ['OUT_A'], 2)] })]));
+
+    const cell = (await screen.findByTestId('binding-issues')).querySelector('tbody td:nth-child(2)');
+    expect(cell?.textContent).toBe(codes.join(', '));
+    const pieces = [...(cell?.querySelectorAll<HTMLElement>('[data-code]') ?? [])];
+    expect(pieces.map((piece) => piece.textContent)).toEqual([`${codes[0] ?? ''},`, codes[1]]);
+    expect(pieces.every((piece) => piece.style.whiteSpace === 'nowrap')).toBe(true);
+  }, 30_000);
+
   it('does not multiply when not every table has every output', async () => {
     await show(summary(53, [templateVersion(4, { automatic: { ...Automatic, pairs: 53 } })]));
 
@@ -130,7 +144,7 @@ describe('MethodologyBindingsPanel: the summary', () => {
 
     const missing = (await screen.findByText('No column')).closest('tr') as HTMLElement;
     expect(within(missing).getByText('Add a column')).toBeTruthy();
-    expect(within(missing).getByText('T1, T2, T3, T4 and 2 more')).toBeTruthy();
+    expect(missing.children[1]?.textContent).toBe('T1, T2, T3, T4 and 2 more');
     // There is no binding, so there is nothing to show.
     expect(within(missing).queryByRole('button')).toBeNull();
 
@@ -212,6 +226,17 @@ describe('MethodologyBindingsPanel: the full list', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Clear the search' }));
     await waitFor(() => expect(outputs()).toHaveLength(100));
     expect(document.activeElement).toBe(search);
+  }, 30_000);
+
+  it('an empty condition is said in words, a real one is shown as it is', async () => {
+    await show(all(3), [row(1), row(2, 'Automatic', { matchJson: '{ }' }), row(3, 'Condition', { matchJson: '{"KIND":"x"}' })]);
+    fireEvent.click(await screen.findByRole('button', { name: 'Show all: 3' }));
+
+    await waitFor(() => expect(outputs()).toHaveLength(3));
+    expect(
+      [...screen.getByTestId('binding-list').querySelectorAll('tbody tr')].map((line) => line.children[4]?.textContent),
+    ).toEqual(['No condition', 'No condition', '{"KIND":"x"}']);
+    expect(screen.getByRole('columnheader', { name: 'Condition' })).toBeTruthy();
   }, 30_000);
 
   it('a binding to a deleted column cannot be edited', async () => {

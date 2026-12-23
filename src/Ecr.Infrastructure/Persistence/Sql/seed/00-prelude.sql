@@ -3289,7 +3289,7 @@ SELECT v.[Key], v.Lang, v.Val
     (N'methodologies.validFrom', N'ru', N'Действует с'),
     (N'methodologies.category', N'ru', N'Категория'),
     (N'methodologies.categoryHint', N'ru', N'Сужает область применения константы: default, offshore, название установки. Пусто — общая.'),
-    (N'methodologies.matchJson', N'ru', N'Предикат')
+    (N'methodologies.matchJson', N'ru', N'Условие')
        ) AS v ([Key], Lang, Val)
 OPTION (RECOMPILE);
 GO
@@ -6103,7 +6103,7 @@ SELECT v.[Key], v.Lang, v.Val
     (N'methodologies.validFrom', N'kz', N'Жарамдылық басы'),
     (N'methodologies.category', N'kz', N'Санат'),
     (N'methodologies.categoryHint', N'kz', N'Константаның қолданылу аясын тарылтады: default, offshore, қондырғы атауы. Бос болса — ортақ.'),
-    (N'methodologies.matchJson', N'kz', N'Предикат')
+    (N'methodologies.matchJson', N'kz', N'Шарт')
        ) AS v ([Key], Lang, Val)
 OPTION (RECOMPILE);
 GO
