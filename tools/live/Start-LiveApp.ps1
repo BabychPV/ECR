@@ -44,6 +44,7 @@ try {
     $env:ECR_ConnectionStrings__Ecr = "Server=$Server;Database=$Database;Trusted_Connection=True;TrustServerCertificate=True"
     $env:ECR_Bootstrap__Password = 'unused-after-first-start-Aa1'
     $env:ASPNETCORE_URLS = "http://localhost:$ApiPort"
+    foreach ($k in 'ECR_Startup__SeedOnly', 'Startup__SeedOnly') { Remove-Item "Env:$k" -ErrorAction SilentlyContinue }
     $env:ECR_Auth__RequireHttps = 'false'
     $env:ECR_Auth__DataProtection__AllowUnprotectedKeys = 'true'
     foreach ($k in 'ECR_Retention__SubmissionSnapshots__DeleteEnabled', 'Retention__SubmissionSnapshots__DeleteEnabled') { $v = [Environment]::GetEnvironmentVariable($k); if ($v -and $v -match '^(?i)true$') { throw "$k=true is forbidden" }; Remove-Item "Env:$k" -ErrorAction SilentlyContinue }

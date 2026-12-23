@@ -664,7 +664,7 @@ if ($Documents -gt 0 -or $Upgrade) {
 
             if ($api.HasExited) {
                 if ($Upgrade -and $api.ExitCode -eq 0) { $ready = $true; break }
-                throw "Застосунок завершився з кодом $($api.ExitCode). Лог: $log"
+                throw "Застосунок завершився з кодом $($api.ExitCode). Лог: $log ; помилки: $log.err (останні рядки: $((Get-Content -LiteralPath "$log.err" -Tail 5 -ErrorAction SilentlyContinue) -join ' | '))"
             }
 
             if ($Upgrade) { continue }
