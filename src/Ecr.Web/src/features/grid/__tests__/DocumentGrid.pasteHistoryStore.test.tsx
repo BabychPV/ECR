@@ -8,6 +8,8 @@ import type { ColumnDto, TableSliceDto } from '@/api/types';
 import { cancelAutosave, useDocumentPending } from '../autosave';
 import { pendingSlice, resetPending, subscribePending } from '../pendingStore';
 import { DocumentGrid } from '../DocumentGrid';
+// The grid loads it when it mounts; here it must be ready at the first paste.
+import '../pastePlan';
 
 /**
  * Paste and Undo/Redo go the same way as an ordinary edit (continuation of `V-01`).

@@ -736,9 +736,14 @@ public sealed class DocumentStore(
         var statesByDocument = await StatesBatchAsync(
             [.. page1.Select(d => d.Id)], period, ct).ConfigureAwait(false);
 
-        // BE-09: так само ОДИН запит на сторінку — лічильники останньої перевірки.
-        var findingsByDocument = await LatestFindingsBatchAsync(
-            [.. page1.Select(d => d.Id)], period, ct).ConfigureAwait(false);
+        // fx-doc-list-year-issue-counts: issues of the month, or of the whole year when no month is asked for — ONE command for the
+        // page, the same source as the counter «With issues» (`DocumentIssueCounts`). Neither month nor year: not known.
+        IssueMonths? issueMonths = period.Value is { } issueMonth
+            ? IssueMonths.Month(issueMonth)
+            : filter.Year is { } issueYear ? IssueMonths.Year(issueYear) : null;
+        var issuesByDocument = issueMonths is { } months
+            ? await DocumentIssueCounts.OfDocumentsAsync(db, [.. page1.Select(d => d.Id)], months, ct).ConfigureAwait(false)
+            : new Dictionary<long, DocumentIssueCount>();
 
         // BE-09b: і позначка пізніх правок — теж ОДИН запит на сторінку.
         var late = await LateEditsBatchAsync([.. page1.Select(d => d.Id)], period, ct, filter).ConfigureAwait(false);
@@ -779,12 +784,12 @@ public sealed class DocumentStore(
                 sheets = WithoutApprovalStates(sheets);
             }
 
-            // ⛔ Немає підсумку — `null`, а не нуль: документ не перевіряли.
-            var findings = findingsByDocument.GetValueOrDefault(d.Id);
+            // ⛔ Not in the answer: `null`, not zero — nothing was checked in these months.
+            DocumentIssueCount? issues = issuesByDocument.TryGetValue(d.Id, out var counted) ? counted : null;
 
             items.Add(new DocumentSummary(
                 d.Id, d.ProjectId, d.BusinessKey, d.CreatedAt, d.SheetCount, ToStateMap(sheets), d.NameL10n,
-                d.ModifiedAt, d.ModifiedByDisplayName, findings?.ErrorCount, findings?.WarningCount,
+                d.ModifiedAt, d.ModifiedByDisplayName, issues?.Errors, issues?.Warnings,
                 late.Contains(d.Id), sheets, includedByDocument.GetValueOrDefault(d.Id), d.OwnerDisplayName,
                 d.EventApprover is { } approver ? approver.DisplayName : d.StateApproverDisplayName,
                 staleByDocument is null ? null : staleByDocument.ContainsKey(d.Id),
@@ -2168,42 +2173,6 @@ public sealed class DocumentStore(
                 IReadOnlyList<DocumentSheetState> (g) => ToSheets([.. g]));
     }
 
-    /// <summary>Лічильники ОСТАННЬОГО підсумку перевірки для сторінки документів — одним запитом.</summary>
-    /// <remarks>
-    /// ⚠ Читання збереженого підсумку, не повторний прогін (<c>BE-09</c>).
-    /// Документа без підсумку у словнику НЕМАЄ — і саме це дає <c>null</c>.
-    /// Два підсумки з однаковим <c>RunAt</c> — рідкість; береться пізніше записаний (більший <c>Id</c>).
-    /// </remarks>
-    private async Task<IReadOnlyDictionary<long, LatestFindings>> LatestFindingsBatchAsync(
-        IReadOnlyList<long> documentIds, PeriodKeyFilter period, CancellationToken ct)
-    {
-        if (period.Value is not { } periodKey || documentIds.Count == 0)
-        {
-            return new Dictionary<long, LatestFindings>();
-        }
-
-        var latest = await db.ValidationResults
-            .AsNoTracking()
-            .Where(v => documentIds.Contains(v.DocumentId)
-                        && v.PeriodKey == periodKey
-                        && v.RunAt == db.ValidationResults
-                            .Where(x => x.DocumentId == v.DocumentId && x.PeriodKey == periodKey)
-                            .Max(x => x.RunAt))
-            // ⚠ Порядок визначає, КОТРИЙ із двох підсумків з однаковим `RunAt`
-            // бере `g.First()` нижче: пізніше записаний (більший `Id`), а не
-            // той, що план запиту віддав першим (EF 10102).
-            .OrderBy(v => v.DocumentId)
-            .ThenByDescending(v => v.Id)
-            .Select(v => new LatestFindings(v.DocumentId, v.ErrorCount, v.WarningCount))
-            .Take(documentIds.Count * MaxRunTies)
-            .ToListAsync(ct)
-            .ConfigureAwait(false);
-
-        return latest
-            .GroupBy(f => f.DocumentId)
-            .ToDictionary(g => g.Key, g => g.First());
-    }
-
     /// <summary>Фільтр зведеного стану документа за період (<c>BE-09b</c>).</summary>
     /// <remarks>
     /// ⛔ Правило — ТЕ САМЕ, що в смузі (<see cref="DocumentListSummaryStore"/>):
@@ -3049,12 +3018,6 @@ public sealed class DocumentStore(
 
         return found;
     }
-
-    /// <summary>Лічильники останньої перевірки одного документа.</summary>
-    private sealed record LatestFindings(long DocumentId, int ErrorCount, int WarningCount);
-
-    /// <summary>Скільки підсумків з однаковим <c>RunAt</c> допускаємо на документ.</summary>
-    private const int MaxRunTies = 4;
 
     /// <summary>
     /// Рядок переліку документів.

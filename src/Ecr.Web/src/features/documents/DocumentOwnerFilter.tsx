@@ -4,7 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { t } from '@/shared/i18n';
 import { listPartOption } from '@/shared/ui/listPart';
 import { useDebouncedFilter } from '@/shared/ui/useDebouncedFilter';
-import { listDocumentOwners } from './api';
+import { listDocumentOwners } from './documentListApi';
 import type { OwnerFilterValue } from './documentListFilters';
 
 interface DocumentOwnerFilterProps {

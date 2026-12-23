@@ -344,9 +344,6 @@ function widerLock(lock: DocumentLock | null): boolean {
   return lock === 'projectArchived' || lock === 'periodClosed' || lock === 'periodNotOpen';
 }
 
-/** A year's answer shorter than this was not cut: a draft without events there simply has none, and nothing more is asked. */
-const LongYear = 50;
-
 /**
  * Events of one month. In a "year" document (`yearOf` — its page period) they come from ONE request for the whole year, so choosing
  * another month asks the server for nothing.
@@ -354,6 +351,7 @@ const LongYear = 50;
  * ⛔ The year's answer holds only the newest events, of all sheets together, and may be older than the month's state. It is trusted only when
  * the NEWEST event of THIS sheet in this month led into the state the month has; otherwise the month is asked for by itself. (Review of
  * #1502: events of other sheets hid that ours was gone, and an older reason could stand there as the present one.)
+ * A draft may have no event at all: it is asked for only when the server says the answer was cut (`olderOmitted` on its oldest event).
  */
 function useMonthHistory(
   documentId: number,
@@ -367,7 +365,7 @@ function useMonthHistory(
   const own = yearOf === undefined || !Array.isArray(data) ? data : data.filter((event) => event.periodKey === periodKey);
   const newest = Array.isArray(own) ? own.find((event) => isEventOfSheet(event, sheetCode, sheetCopyId)) : undefined;
   const missing =
-    yearOf !== undefined && Array.isArray(data) && newest?.toState !== state && (state !== 'Draft' || newest !== undefined || data.length >= LongYear);
+    yearOf !== undefined && Array.isArray(data) && newest?.toState !== state && (state !== 'Draft' || newest !== undefined || data.at(-1)?.olderOmitted === true);
   const single = useWorkflowHistory(documentId, periodKey, missing, sheetCopyId);
 
   return missing ? single.data : own;

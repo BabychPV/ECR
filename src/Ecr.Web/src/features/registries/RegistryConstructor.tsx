@@ -32,7 +32,7 @@ import { ListPartNote } from '@/shared/ui/ListPartNote';
 import type { ListPart } from '@/shared/ui/listPart';
 import { Timestamp } from '@/shared/ui/Timestamp';
 import { t } from '@/shared/i18n';
-import { useListFocus } from '@/shared/a11y/focus';
+import { useListFocus } from '@/shared/a11y/focusHooks';
 import { RegistryFieldForm } from './RegistryFieldForm';
 import './registryConstructor.css';
 
