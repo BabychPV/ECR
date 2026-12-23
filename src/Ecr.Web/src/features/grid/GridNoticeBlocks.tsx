@@ -22,16 +22,28 @@ export interface SaveErrorAlertProps {
   /** Split target without a row/column; `null` — the split is unavailable (no table template). */
   readonly splitTarget: Omit<SplitTarget, 'rowKey' | 'columnCode'> | null;
   readonly reasons: readonly RejectedCellReason[];
+  /** Cleared required cells whose saved value can be restored; `null`: none. */
+  readonly restore: { readonly label: string; readonly run: () => void } | null;
 }
 
 /**
  * ⛔ Q-30x (High): the ONLY place that says WHY it was not saved. The text is exactly what the server named (FR-14.24).
  * ✎ `U-17`: one rejection — one message.
  */
-export function SaveErrorAlert({ text, data, splitRefusal, splitTarget, reasons }: SaveErrorAlertProps): JSX.Element {
+export function SaveErrorAlert({ text, data, splitRefusal, splitTarget, reasons, restore }: SaveErrorAlertProps): JSX.Element {
   return (
-    <Alert color="statusError" title={t('grid.saveError')} role="alert">
+    <Alert
+      color="statusError"
+      title={t('grid.saveError')}
+      role="alert"
+      {...(restore === null ? {} : { 'data-testid': 'required-kept' })}
+    >
       <Text size="sm">{text}</Text>
+      {restore !== null && (
+        <Button size="xs" variant="subtle" mt="xs" onClick={restore.run}>
+          {restore.label}
+        </Button>
+      )}
       {splitRefusal !== null && splitTarget !== null && (
         // ✎ (j) j3: the refusal names the month cells; each opens its split.
         <Group gap="xs" mt="xs" data-testid="save-error-split">
